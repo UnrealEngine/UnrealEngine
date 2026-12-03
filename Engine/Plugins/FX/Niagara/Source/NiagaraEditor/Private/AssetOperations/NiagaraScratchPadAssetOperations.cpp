@@ -128,14 +128,14 @@ void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<T
 	{
 		// A call nested in a dynamic input removed earlier in the loop has already left its graph.
 		UEdGraph* Graph = Caller->GetGraph();
-		FGuid EmitterHandleId;
-		if (Graph == nullptr || !Graph->Nodes.Contains(Caller) || !FindStackEmitterHandleId(System, *Caller, EmitterHandleId))
+		FNiagaraEmitterHandle EmitterHandle;
+		if (Graph == nullptr || !Graph->Nodes.Contains(Caller) || !FindStackEmitterHandle(System, *Caller, EmitterHandle))
 		{
 			continue;
 		}
 		if (Script.GetUsage() == ENiagaraScriptUsage::Module)
 		{
-			RemoveModule(System, EmitterHandleId, *Caller, false);
+			RemoveModule(System, EmitterHandle, *Caller, false);
 		}
 		else if (UEdGraphPin* OverridePin = ScratchPadPrivate::FindDynamicInputOverridePin(*Caller))
 		{
@@ -222,8 +222,13 @@ bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGu
 		{
 			continue;
 		}
+		FNiagaraEmitterHandle CallerStackEmitterHandle;
 		FGuid CallerEmitterHandleId;
-		if (!FindStackEmitterHandleId(System, *Caller, CallerEmitterHandleId))
+		if (FindStackEmitterHandle(System, *Caller, CallerStackEmitterHandle))
+		{
+			CallerEmitterHandleId = CallerStackEmitterHandle.GetId();
+		}
+		else
 		{
 			const UNiagaraScript* CallingScript = Caller->GetTypedOuter<UNiagaraScript>();
 			UObject* CallingOwner = nullptr;

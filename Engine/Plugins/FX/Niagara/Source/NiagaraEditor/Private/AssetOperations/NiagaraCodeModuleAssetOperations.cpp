@@ -358,8 +358,8 @@ namespace CodeModulePrivate
 			}
 			else if (UNiagaraSystem* System = Caller->GetTypedOuter<UNiagaraSystem>())
 			{
-				FGuid EmitterHandleId;
-				if (FindStackEmitterHandleId(*System, *Caller, EmitterHandleId) && !EmitterHandleId.IsValid())
+				FNiagaraEmitterHandle EmitterHandle;
+				if (FindStackEmitterHandle(*System, *Caller, EmitterHandle) && !EmitterHandle.GetId().IsValid())
 				{
 					Scripts = { System->GetSystemSpawnScript(), System->GetSystemUpdateScript() };
 				}

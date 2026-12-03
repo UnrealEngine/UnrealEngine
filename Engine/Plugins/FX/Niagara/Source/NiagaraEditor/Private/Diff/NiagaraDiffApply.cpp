@@ -1141,7 +1141,8 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceModule.Node == nullptr)
 		{
-			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, TargetHandleId, *TargetModule.Node, false)) //-V595
+			const FNiagaraEmitterHandle* TargetHandle = TargetHandleId.IsValid() ? FindChainEmitterHandle(Chain, TargetSystem) : nullptr;
+			if (!UE::Niagara::AssetOperations::RemoveModule(TargetSystem, TargetHandle != nullptr ? *TargetHandle : FNiagaraEmitterHandle(), *TargetModule.Node, false)) //-V595
 			{
 				OutError = LOCTEXT("ModuleRemoveFailed", "The module couldn't be removed, e.g. because it's inherited from a parent emitter.");
 				return false;

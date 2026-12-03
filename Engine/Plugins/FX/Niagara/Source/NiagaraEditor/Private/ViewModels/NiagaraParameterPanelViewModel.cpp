@@ -2604,27 +2604,27 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(
 	if (InOldVar.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString) || InOldVar.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString))
 	{
 		// Without the emitter, the selected emitters are the ones being worked on.
-		TArray<FGuid> EmitterHandleIds;
+		TArray<FNiagaraEmitterHandle> EmitterHandles;
 		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
 		{
 			if (InOptionalEmitter != nullptr ? Handle.GetInstance().Emitter == InOptionalEmitter : SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds().Contains(Handle.GetId()))
 			{
-				EmitterHandleIds.Add(Handle.GetId());
+				EmitterHandles.Add(Handle);
 			}
 		}
-		for (const FGuid& EmitterHandleId : EmitterHandleIds)
+		for (const FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
-			UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, EmitterHandleId, { Parameter }, TOptional<FName>(), false);
+			UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, EmitterHandle, { Parameter }, TOptional<FName>(), false);
 		}
 	}
 	else
 	{
-		UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, FGuid(), { Parameter }, TOptional<FName>(), false);
+		UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, FNiagaraEmitterHandle(), { Parameter }, TOptional<FName>(), false);
 	}
 	Refresh();
 }
 
-void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters)
+void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters)
 {
 	if (&OwningSystem == &SystemViewModel->GetSystem())
 	{

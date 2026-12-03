@@ -247,7 +247,7 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 	It("Setting a definition rebuilds the module in place for the calls to it, in one transaction", [this]()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
-		UNiagaraNodeFunctionCall* Caller = Module != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
+		UNiagaraNodeFunctionCall* Caller = Module != nullptr ? AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
 		if (!TestNotNull(TEXT("The module is placed"), Caller))
 		{
 			return;
@@ -280,8 +280,8 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 	It("A changed default reaches placed values still at the old one, and keeps values changed in the stack", [this]()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
-		UNiagaraNodeFunctionCall* Untouched = Module != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
-		UNiagaraNodeFunctionCall* Changed = Module != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
+		UNiagaraNodeFunctionCall* Untouched = Module != nullptr ? AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
+		UNiagaraNodeFunctionCall* Changed = Module != nullptr ? AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
 		UNiagaraScript* Update = UpdateScript();
 		if (!TestNotNull(TEXT("The module"), Module) || !TestNotNull(TEXT("The first call is placed"), Untouched) || !TestNotNull(TEXT("The second call is placed"), Changed) || !TestNotNull(TEXT("The update script"), Update))
 		{
@@ -335,8 +335,8 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 	{
 		UNiagaraScript* Module = CreateSizeModule(500.0f);
 		const int32 NumModules = UpdateModules().Num();
-		const bool bPlaced = Module != nullptr && AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) != nullptr
-			&& AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *Module, INDEX_NONE) != nullptr;
+		const bool bPlaced = Module != nullptr && AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) != nullptr
+			&& AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *Module, INDEX_NONE) != nullptr;
 		if (!TestNotNull(TEXT("The module"), Module) || !TestTrue(TEXT("The module is placed in two stacks"), bPlaced))
 		{
 			return;
@@ -447,7 +447,7 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 				TArray<FText> Errors;
 				UNiagaraScript* Module = CreateScratchCodeModule(*System, TEXT("SetSize"), MakeSizeDefinition(1.0f), Errors, bShouldTransact);
 				TestNotNull(TEXT("Creating succeeds"), Module);
-				TestTrue(TEXT("Placing succeeds"), Module != nullptr && AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE, FAddModuleOptions(), bShouldTransact) != nullptr);
+				TestTrue(TEXT("Placing succeeds"), Module != nullptr && AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE, FAddModuleOptions(), bShouldTransact) != nullptr);
 				TestTrue(TEXT("Setting succeeds"), Module != nullptr && SetCodeModule(*Module, MakeSizeDefinition(2.0f), Errors, bShouldTransact));
 				TestTrue(TEXT("Removing succeeds"), Module != nullptr && RemoveScratchModule(*System, *Module, Errors, bShouldTransact));
 			}
@@ -468,7 +468,7 @@ void FNiagaraCodeModuleAssetOperationsSpec::Define()
 	{
 		TArray<FText> Errors;
 		UNiagaraScript* Module = CreateScratchCodeModule(*System, TEXT("WriteOnly"), MakeWriteOnlyDefinition(), Errors);
-		UNiagaraNodeFunctionCall* Caller = Module != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
+		UNiagaraNodeFunctionCall* Caller = Module != nullptr ? AddModule(*System, System->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Module, INDEX_NONE) : nullptr;
 		UNiagaraScriptSource* Source = Module != nullptr ? Cast<UNiagaraScriptSource>(Module->GetLatestSource()) : nullptr;
 		if (!TestNotNull(TEXT("The module is placed"), Caller) || !TestNotNull(TEXT("The module's graph"), Source))
 		{

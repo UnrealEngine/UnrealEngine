@@ -20,6 +20,7 @@
 struct FCreateWidgetForActionData;
 class FDelegateHandle;
 class FMenuBuilder;
+struct FNiagaraEmitterHandle;
 struct FNiagaraGraphParameterReference;
 class FNiagaraObjectSelection;
 class FNiagaraScriptViewModel;
@@ -435,7 +436,7 @@ private:
 
 	void OnParameterRenamedExternally(const FNiagaraVariableBase& InOldVar, const FNiagaraVariableBase& InNewVar, UNiagaraEmitter* InOptionalEmitter);
 	void OnParameterRemovedExternally(const FNiagaraVariableBase& InOldVar, UNiagaraEmitter* InOptionalEmitter); 
-	void OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters);
+	void OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters);
 
 
 private:

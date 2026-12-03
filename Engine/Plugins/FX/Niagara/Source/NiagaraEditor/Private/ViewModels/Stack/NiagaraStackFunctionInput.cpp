@@ -24,6 +24,7 @@
 #include "NiagaraEditorSettings.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraMessageManager.h"
 #include "NiagaraMessages.h"
@@ -2967,9 +2968,9 @@ void UNiagaraStackFunctionInput::DeleteInput()
 		NodeAssignment->RemoveParameter(Var);
 		if (CachedSysViewModel->GetSystemStackViewModel())
 			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
-		FGuid EmitterHandleId;
-		const bool bCleared = UE::Niagara::AssetOperations::FindStackEmitterHandleId(CachedSysViewModel->GetSystem(), *NodeAssignment, EmitterHandleId)
-			&& UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(CachedSysViewModel->GetSystem(), EmitterHandleId, { Var }, StackContextNamespace, false);
+		FNiagaraEmitterHandle EmitterHandle;
+		const bool bCleared = UE::Niagara::AssetOperations::FindStackEmitterHandle(CachedSysViewModel->GetSystem(), *NodeAssignment, EmitterHandle)
+			&& UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(CachedSysViewModel->GetSystem(), EmitterHandle, { Var }, StackContextNamespace, false);
 		if (!bCleared)
 		{
 			// Still referenced, so nothing announced the change; the relay refreshes the parameter panel's usage.

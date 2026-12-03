@@ -11,9 +11,11 @@
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
+#include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
@@ -94,6 +96,7 @@ BEGIN_DEFINE_SPEC(FNiagaraModuleAssetOperationsSpec, "Niagara.Editor.AssetOperat
 	UNiagaraNodeOutput* UpdateOutput = nullptr;
 	FNiagaraVariable RemovalColor;
 
+	const FNiagaraEmitterHandle& EmitterHandle() const { return System->GetEmitterHandles()[0]; }
 	void CreateModel(bool bReadOnly = false, bool bProcessingOnly = false);
 	UNiagaraStackModuleItem* FindModuleItem(FGuid Id, bool bSystemStack = false);
 	TArray<FGuid> GetModuleOrder();
@@ -264,7 +267,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		FNiagaraStackGraphUtilities::CleanUpStaleRapidIterationParameters(*Script, Emitter);
 		TestTrue(TEXT("Rapid parameter belongs to the existing module"), Script->RapidIterationParameters.IndexOf(RapidParameter) != INDEX_NONE);
 
-		TestTrue(TEXT("Native removal succeeds"), RemoveModule(*System, EmitterId, *Module));
+		TestTrue(TEXT("Native removal succeeds"), RemoveModule(*System, EmitterHandle(), *Module));
 		TestTrue(TEXT("Stack reconnects its neighbors"), GetModuleOrder() == RemovedOrder);
 		TestFalse(TEXT("Module is removed from the graph"), Graph->Nodes.Contains(Module));
 		TestFalse(TEXT("Parameter input is removed"), Graph->Nodes.Contains(ParameterInput));
@@ -295,7 +298,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			{
 				const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedEdits", "Edit modules"));
 				SetModuleEnabled(*PreviousModule, false, bShouldTransact);
-				TestTrue(TEXT("Grouped removal succeeds"), RemoveModule(*System, EmitterId, *Module, bShouldTransact));
+				TestTrue(TEXT("Grouped removal succeeds"), RemoveModule(*System, EmitterHandle(), *Module, bShouldTransact));
 			}
 			TestTrue(TEXT("Undo grouped edits succeeds"), GEditor->UndoTransaction());
 			TestTrue(TEXT("Undo restores module order"), GetModuleOrder() == InitialOrder);
@@ -326,7 +329,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			// Same shape as the external edit utilities' module removal; undo reallocates the system's handle array.
 			const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "SystemRemoval", "Remove module with system"));
 			System->Modify();
-			TestTrue(TEXT("Removal inside a system transaction succeeds"), RemoveModule(*System, EmitterId, *Module, false));
+			TestTrue(TEXT("Removal inside a system transaction succeeds"), RemoveModule(*System, EmitterHandle(), *Module, false));
 		}
 		TestTrue(TEXT("Undo system removal succeeds"), GEditor->UndoTransaction());
 		TestTrue(TEXT("Undo leaves handle views on the live handles"), HandlesAreLive());
@@ -466,7 +469,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		UNiagaraCurveSelectionViewModel* Curves = Model->GetCurveSelectionViewModel();
 		const FDelegateHandle CurveHandle = Curves->OnRefreshed().AddLambda([&CurveRefreshes]() { ++CurveRefreshes; });
 
-		TestTrue(TEXT("Native removal with live views succeeds"), RemoveModule(*System, EmitterId, *Module));
+		TestTrue(TEXT("Native removal with live views succeeds"), RemoveModule(*System, EmitterHandle(), *Module));
 		TestEqual(TEXT("Matching item forwards removal once"), ItemNotifications, 1);
 		TestEqual(TEXT("Unrelated item does not forward removal"), NeighborNotifications, 0);
 		TestEqual(TEXT("Module removal refreshes curves before returning"), CurveRefreshes, 1);
@@ -692,7 +695,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		const FDelegateHandle OtherHandle = OtherCurves->OnRefreshed().AddLambda([&OtherCurveRefreshes]() { ++OtherCurveRefreshes; });
 
 		Model->Cleanup();
-		TestTrue(TEXT("Removal succeeds after matching view cleanup"), RemoveModule(*System, EmitterId, *Module));
+		TestTrue(TEXT("Removal succeeds after matching view cleanup"), RemoveModule(*System, EmitterHandle(), *Module));
 		TestEqual(TEXT("Other asset's view ignores removal"), OtherCurveRefreshes, 0);
 		OtherCurves->OnRefreshed().Remove(OtherHandle);
 		OtherModel->Cleanup();
@@ -739,7 +742,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			}
 			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "Bound", "Colour bound"));
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
-			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Write));
 			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
 			TestEqual(TEXT("The cleanup is announced once, inside the transaction"), Cleared.CountInsideTransaction, 1);
 			TestEqual(TEXT("It is one undo step"), GEditor->Trans->GetQueueLength(), 1);
@@ -759,7 +762,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				return;
 			}
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
-			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Write));
 			TestEqual(TEXT("The binding is kept"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), RemovalColor.GetName());
 			TestEqual(TEXT("Nothing is announced"), Cleared.Count, 0);
 		});
@@ -778,7 +781,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Write));
 			TestTrue(TEXT("The particle binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
 		});
 
@@ -787,9 +790,9 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			const FNiagaraVariable UserValue(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RemovalValue"));
 			AddUserParameter(*System, UserValue, false);
 			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "UserAdded", "User parameter added"));
-			RemoveUnreferencedParameterUsers(*System, FGuid(), { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.NotAParameterUser")) });
+			RemoveUnreferencedParameterUsers(*System, FNiagaraEmitterHandle(), { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.NotAParameterUser")) });
 			TestEqual(TEXT("Nothing to clear records nothing"), GEditor->Trans->GetQueueLength(), 0);
-			RemoveUnreferencedParameterUsers(*System, FGuid(), { UserValue });
+			RemoveUnreferencedParameterUsers(*System, FNiagaraEmitterHandle(), { UserValue });
 			TestEqual(TEXT("The exposed parameter is removed"), System->GetExposedParameters().IndexOf(UserValue), INDEX_NONE);
 			TestEqual(TEXT("It is one undo step"), GEditor->Trans->GetQueueLength(), 1);
 			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
@@ -813,7 +816,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestTrue(TEXT("The panel listens to the native notification"), OnParameterUsersRemoved().IsBoundToObject(&Panel.Get()));
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Relayed(Model->OnParameterRemovedExternally());
-			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Write));
 			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
 			TestEqual(TEXT("The cleanup runs once"), Cleared.Count, 1);
 			TestEqual(TEXT("The view model no longer relays the targets to the panel"), Relayed.Count, 0);
@@ -906,7 +909,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter FirstRelayed(Model->OnParameterRemovedExternally());
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter SecondRelayed(SecondModel->OnParameterRemovedExternally());
-			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Write));
 			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
 			TestEqual(TEXT("The cleanup runs once, not once per editor"), Cleared.Count, 1);
 			TestEqual(TEXT("Neither editor relays the targets"), FirstRelayed.Count + SecondRelayed.Count, 0);
@@ -936,12 +939,12 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				Named->OnSearchCompleted().Remove(NamedHandle);
 				Other->OnSearchCompleted().Remove(OtherHandle);
 			};
-			OnParameterUsersRemoved().Broadcast(*System, EmitterId, { RemovalColor });
+			OnParameterUsersRemoved().Broadcast(*System, EmitterHandle(), { RemovalColor });
 			Named->Tick();
 			Other->Tick();
 			TestEqual(TEXT("A particle parameter refreshes the named emitter's stack"), NamedRefreshes, 1);
 			TestEqual(TEXT("A particle parameter leaves the other emitter's stack alone"), OtherRefreshes, 0);
-			OnParameterUsersRemoved().Broadcast(*System, EmitterId, { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RemovalValue")) });
+			OnParameterUsersRemoved().Broadcast(*System, EmitterHandle(), { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RemovalValue")) });
 			Named->Tick();
 			Other->Tick();
 			TestEqual(TEXT("A User parameter refreshes the named emitter's stack"), NamedRefreshes, 2);
@@ -959,7 +962,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		{
 			return;
 		}
-		TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Module));
+		TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterHandle(), *Module));
 		const TSharedPtr<const FNiagaraScriptRuntimeData> After = System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemSpawnScript, FGuid());
 		TestTrue(TEXT("The runtime data is rebuilt"), After.IsValid() && After != Before);
 	});
@@ -989,10 +992,10 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			UNiagaraScript* Script = CreateOwnedModule();
 			const int32 NumModules = UpdateModules().Num();
 			System->KillAllActiveCompilations();
-			UNiagaraNodeFunctionCall* First = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, 0);
+			UNiagaraNodeFunctionCall* First = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, 0);
 			TestTrue(TEXT("Inserting at 0 puts it first"), First != nullptr && UpdateModules().Num() == NumModules + 1 && UpdateModules()[0] == First);
 			TestTrue(TEXT("And requests a compile"), System->HasOutstandingCompilationRequests());
-			UNiagaraNodeFunctionCall* Last = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			UNiagaraNodeFunctionCall* Last = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
 			TestTrue(TEXT("INDEX_NONE appends it"), Last != nullptr && UpdateModules().Last() == Last);
 			TestTrue(TEXT("Each calls the script"), First != nullptr && Last != nullptr && First->FunctionScript == Script && Last->FunctionScript == Script);
 			TestEqual(TEXT("Each add is a transaction"), GEditor->Trans->GetQueueLength(), 2);
@@ -1010,23 +1013,23 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			UNiagaraScript* Unowned = FNiagaraEditorTestUtilities::CreateTestModuleScript({});
 			UNiagaraScript* Script = CreateOwnedModule();
 			const int32 NumModules = UpdateModules().Num();
-			auto TestRefused = [this, &UpdateModules, NumModules](const TCHAR* What, FGuid InEmitterId, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& InScript, int32 Index)
+			auto TestRefused = [this, &UpdateModules, NumModules](const TCHAR* What, const FNiagaraEmitterHandle& InEmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& InScript, int32 Index)
 			{
 				FText Reason;
-				TestFalse(FString::Printf(TEXT("%s: CanAddModule refuses"), What), CanAddModule(*System, InEmitterId, Usage, UsageId, InScript, Index, Reason));
+				TestFalse(FString::Printf(TEXT("%s: CanAddModule refuses"), What), CanAddModule(*System, InEmitterHandle, Usage, UsageId, InScript, Index, Reason));
 				TestFalse(FString::Printf(TEXT("%s: says why"), What), Reason.IsEmpty());
-				TestNull(FString::Printf(TEXT("%s: AddModule refuses"), What), AddModule(*System, InEmitterId, Usage, UsageId, InScript, Index));
+				TestNull(FString::Printf(TEXT("%s: AddModule refuses"), What), AddModule(*System, InEmitterHandle, Usage, UsageId, InScript, Index));
 				TestEqual(FString::Printf(TEXT("%s: adds nothing"), What), UpdateModules().Num(), NumModules);
 				TestEqual(FString::Printf(TEXT("%s: records no transaction"), What), GEditor->Trans->GetQueueLength(), 0);
 			};
-			TestRefused(TEXT("An index past the end"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, NumModules + 1);
-			TestRefused(TEXT("A negative index other than INDEX_NONE"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, -2);
-			TestRefused(TEXT("A stack the module does not support"), EmitterId, ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE);
-			TestRefused(TEXT("A system stack with an emitter"), EmitterId, ENiagaraScriptUsage::SystemSpawnScript, FGuid(), *Script, INDEX_NONE);
-			TestRefused(TEXT("An emitter stack without one"), FGuid(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
-			TestRefused(TEXT("A simulation stage the emitter does not have"), EmitterId, ENiagaraScriptUsage::ParticleSimulationStageScript, FGuid::NewGuid(), *Script, INDEX_NONE);
-			TestRefused(TEXT("A script that is not a module"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *System->GetSystemSpawnScript(), INDEX_NONE);
-			TestRefused(TEXT("A module neither an asset nor the system's scratch pad"), EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Unowned, INDEX_NONE);
+			TestRefused(TEXT("An index past the end"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, NumModules + 1);
+			TestRefused(TEXT("A negative index other than INDEX_NONE"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, -2);
+			TestRefused(TEXT("A stack the module does not support"), EmitterHandle(), ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A system stack with an emitter"), EmitterHandle(), ENiagaraScriptUsage::SystemSpawnScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("An emitter stack without one"), FNiagaraEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A simulation stage the emitter does not have"), EmitterHandle(), ENiagaraScriptUsage::ParticleSimulationStageScript, FGuid::NewGuid(), *Script, INDEX_NONE);
+			TestRefused(TEXT("A script that is not a module"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *System->GetSystemSpawnScript(), INDEX_NONE);
+			TestRefused(TEXT("A module neither an asset nor the system's scratch pad"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Unowned, INDEX_NONE);
 		});
 
 		It("Calls the version asked for, and refuses a version the script lacks", [this, UpdateModules]()
@@ -1042,17 +1045,17 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "VersionSetup", "Version test setup"));
 			FAddModuleOptions Options;
 			Options.Version = Other->VersionGuid;
-			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options);
+			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options);
 			TestTrue(TEXT("It calls the version asked for"), AddedModule != nullptr && AddedModule->SelectedScriptVersion == Other->VersionGuid);
-			UNiagaraNodeFunctionCall* Exposed = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE);
+			UNiagaraNodeFunctionCall* Exposed = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE);
 			TestTrue(TEXT("No version calls the exposed one"), Exposed != nullptr && Exposed->SelectedScriptVersion == ShapeLocation->GetExposedVersion().VersionGuid);
 
 			FText Reason;
-			TestFalse(TEXT("A version the script lacks is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Reason, FGuid::NewGuid()));
+			TestFalse(TEXT("A version the script lacks is refused"), CanAddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Reason, FGuid::NewGuid()));
 			TestTrue(TEXT("Saying so"), Reason.ToString().Contains(TEXT("has no version")));
 			Options.Version = FGuid::NewGuid();
 			const int32 QueueLength = GEditor->Trans->GetQueueLength();
-			TestNull(TEXT("And not added"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options));
+			TestNull(TEXT("And not added"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), *ShapeLocation, INDEX_NONE, Options));
 			TestEqual(TEXT("Recording nothing"), GEditor->Trans->GetQueueLength(), QueueLength);
 		});
 
@@ -1064,9 +1067,9 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				return;
 			}
 			FText Reason;
-			TestFalse(TEXT("A version is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason, FGuid::NewGuid()));
+			TestFalse(TEXT("A version is refused"), CanAddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason, FGuid::NewGuid()));
 			TestTrue(TEXT("Saying it takes none"), Reason.ToString().Contains(TEXT("is not versioned")));
-			TestTrue(TEXT("No version is accepted"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason));
+			TestTrue(TEXT("No version is accepted"), CanAddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason));
 		});
 
 		It("Takes the target emitter's own scratch pads, not another emitter's", [this, UpdateModules]()
@@ -1080,13 +1083,12 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			}
 			UNiagaraScript* EmitterScratchPad = UE::Niagara::AssetOperations::AddScratchPad(*Container, Container->Scripts, *Source, FName("EmitterScratchPad"), true, false);
 			const int32 NumModules = UpdateModules().Num();
-			UNiagaraNodeFunctionCall* AddedModule = EmitterScratchPad != nullptr ? AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE) : nullptr;
+			UNiagaraNodeFunctionCall* AddedModule = EmitterScratchPad != nullptr ? AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE) : nullptr;
 			TestTrue(TEXT("The emitter's own scratch pad is added"), AddedModule != nullptr && UpdateModules().Num() == NumModules + 1 && AddedModule->FunctionScript == EmitterScratchPad);
 
 			TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-			const FGuid OtherEmitterId = OtherSystem->GetEmitterHandles()[0].GetId();
 			FText Reason;
-			TestFalse(TEXT("Another emitter's scratch pad is refused"), EmitterScratchPad != nullptr && CanAddModule(*OtherSystem, OtherEmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE, Reason));
+			TestFalse(TEXT("Another emitter's scratch pad is refused"), EmitterScratchPad != nullptr && CanAddModule(*OtherSystem, OtherSystem->GetEmitterHandles()[0], ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *EmitterScratchPad, INDEX_NONE, Reason));
 			OtherSystem->KillAllActiveCompilations();
 		});
 
@@ -1106,11 +1108,11 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			}
 			// A merge with the parent replaces these copies, so a local call would be left calling a discarded one.
 			FText Reason;
-			TestFalse(TEXT("With a parent, it is refused"), CanAddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE, Reason));
+			TestFalse(TEXT("With a parent, it is refused"), CanAddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE, Reason));
 
 			EmitterData->RemoveParent();
 			const int32 NumModules = UpdateModules().Num();
-			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE);
+			UNiagaraNodeFunctionCall* AddedModule = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *ParentScratchPad, INDEX_NONE);
 			TestTrue(TEXT("Without a parent, the emitter's parent scratch pad is added"), AddedModule != nullptr && UpdateModules().Num() == NumModules + 1 && AddedModule->FunctionScript == ParentScratchPad);
 		});
 
@@ -1132,7 +1134,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
 			FNiagaraEditorTestUtilities::TScopedDelegateCounter SpawnRestructures(Spawn->OnStructureChanged());
 
-			UNiagaraNodeFunctionCall* ModuleNode = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
+			UNiagaraNodeFunctionCall* ModuleNode = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
 			TestNotNull(TEXT("The add succeeds"), ModuleNode);
 			TestEqual(TEXT("Adding notifies once"), Added.Count, 1);
 			TestEqual(TEXT("Inside its transaction"), Added.CountInsideTransaction, 1);
@@ -1142,7 +1144,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestTrue(TEXT("The open update stack lists it when the add returns"), UpdateItems.ContainsByPredicate([ModuleNode](const UNiagaraStackModuleItem* Item) { return &Item->GetModuleNode() == ModuleNode; }));
 			TestEqual(TEXT("The spawn stack, in the same graph, is not rebuilt"), SpawnRestructures.Count, 0);
 
-			TestNull(TEXT("A refused add"), AddModule(*System, EmitterId, ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE));
+			TestNull(TEXT("A refused add"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), *Script, INDEX_NONE));
 			TestEqual(TEXT("Notifies nothing"), Added.Count, 1);
 
 			Model->Cleanup();
@@ -1161,14 +1163,14 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			Dependency.Id = TEXT("TestDependency");
 			Dependency.Type = ENiagaraModuleDependencyType::PostDependency;
 			Dependent->GetLatestScriptData()->RequiredDependencies.Add(Dependency);
-			UNiagaraNodeFunctionCall* Provided = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Provider, INDEX_NONE);
+			UNiagaraNodeFunctionCall* Provided = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Provider, INDEX_NONE);
 
 			FAddModuleOptions Fixup;
 			Fixup.bFixupIndexForDependencies = true;
-			UNiagaraNodeFunctionCall* Moved = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE, Fixup);
+			UNiagaraNodeFunctionCall* Moved = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE, Fixup);
 			const TArray<UNiagaraNodeFunctionCall*> Modules = UpdateModules();
 			TestTrue(TEXT("Appended, it runs just before the module its dependency must follow"), Provided != nullptr && Moved != nullptr && Modules.IndexOfByKey(Moved) == Modules.IndexOfByKey(Provided) - 1);
-			UNiagaraNodeFunctionCall* Kept = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE);
+			UNiagaraNodeFunctionCall* Kept = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Dependent, INDEX_NONE);
 			TestTrue(TEXT("Without the option, it stays where asked"), Kept != nullptr && UpdateModules().Last() == Kept);
 		});
 
@@ -1178,7 +1180,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			System->KillAllActiveCompilations();
 			FAddModuleOptions Options;
 			Options.bRequestCompile = false;
-			TestNotNull(TEXT("The add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Options));
+			TestNotNull(TEXT("The add succeeds"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Options));
 			TestFalse(TEXT("No compile is requested"), System->HasOutstandingCompilationRequests());
 		});
 
@@ -1227,7 +1229,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				return;
 			}
 			const bool bDragRunsBeforeSolver = Drag->GetLatestScriptData()->RequiredDependencies.ContainsByPredicate([](const FNiagaraModuleDependency& Dependency) { return Dependency.Id == FName(TEXT("SolveForcesAndVelocity")) && Dependency.Type == ENiagaraModuleDependencyType::PostDependency; });
-			UNiagaraNodeFunctionCall* SolverNode = AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Solver, INDEX_NONE);
+			UNiagaraNodeFunctionCall* SolverNode = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Solver, INDEX_NONE);
 			if (!TestTrue(TEXT("Drag must run before the solver"), bDragRunsBeforeSolver) || !TestNotNull(TEXT("The solver is added"), SolverNode))
 			{
 				return;
@@ -1343,8 +1345,217 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 				FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
 				{
 					const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedAdds", "Add modules"));
-					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
-					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterId, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
+					TestNotNull(TEXT("The first add succeeds"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
+					TestNotNull(TEXT("The second add succeeds"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, FAddModuleOptions(), bShouldTransact));
+				}
+				TestEqual(TEXT("Both are the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
+				TestEqual(TEXT("Each add notifies, inside it"), Added.CountInsideTransaction, 2);
+				TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Undo removes both"), UpdateModules().Num(), NumModules);
+				TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+				TestEqual(TEXT("Redo adds both"), UpdateModules().Num(), NumModules + 2);
+			});
+		}
+	});
+
+	Describe("AddSetParametersModule", [this]()
+	{
+		BeforeEach([this]()
+		{
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "SetParametersSetup", "Set Parameters test setup"));
+		});
+
+		auto UpdateModules = [this]()
+		{
+			TArray<UNiagaraNodeFunctionCall*> Modules;
+			FNiagaraStackGraphUtilities::GetOrderedModuleNodes(*Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), Modules);
+			return Modules;
+		};
+		auto MakeEntry = [](const FNiagaraTypeDefinition& Type, FName Name)
+		{
+			FSetParametersEntry Entry;
+			Entry.Target = FNiagaraVariableBase(Type, Name);
+			return Entry;
+		};
+
+		It("Adds a module writing its entries at an index and requests a compile, in a transaction undo and redo replay", [this, UpdateModules, MakeEntry]()
+		{
+			const FLinearColor Red(1.0f, 0.0f, 0.0f, 1.0f);
+			TArray<FSetParametersEntry> Entries = { MakeEntry(FNiagaraTypeDefinition::GetColorDef(), "Particles.Color"), MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles.Mass") };
+			Entries[0].Value = FNiagaraVariant(&Red, sizeof(Red));
+			FString RedDefault;
+			GetDefault<UEdGraphSchema_Niagara>()->TryGetPinDefaultValueFromNiagaraVariant(Entries[0].Target, Entries[0].Value, RedDefault);
+			const int32 NumModules = UpdateModules().Num();
+			System->KillAllActiveCompilations();
+
+			UNiagaraNodeAssignment* Last = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), Entries, INDEX_NONE);
+			if (!TestNotNull(TEXT("The add succeeds"), Last))
+			{
+				return;
+			}
+			TestTrue(TEXT("INDEX_NONE appends it"), UpdateModules().Num() == NumModules + 1 && UpdateModules().Last() == Last);
+			TestTrue(TEXT("And requests a compile"), System->HasOutstandingCompilationRequests());
+			if (TestEqual(TEXT("It writes each entry"), Last->NumTargets(), 2))
+			{
+				TestTrue(TEXT("In the order given"), Last->GetAssignmentTarget(0) == FNiagaraVariable(FNiagaraTypeDefinition::GetColorDef(), "Particles.Color") && Last->GetAssignmentTarget(1) == FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), "Particles.Mass"));
+				TestTrue(TEXT("Holding the value given"), !RedDefault.IsEmpty() && Last->GetAssignmentDefaults()[0] == RedDefault);
+				TestEqual(TEXT("And for no value the default the add menu gives the target"), Last->GetAssignmentDefaults()[1], FNiagaraConstants::GetAttributeDefaultValue(Entries[1].Target));
+			}
+			UNiagaraNodeAssignment* First = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles.SetParametersFirst") }, 0);
+			TestTrue(TEXT("Inserting at 0 puts it first"), First != nullptr && UpdateModules().Num() == NumModules + 2 && UpdateModules()[0] == First);
+			TestEqual(TEXT("Each add is a transaction"), GEditor->Trans->GetQueueLength(), 2);
+
+			TestTrue(TEXT("Undo the insert"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo the append"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Undo leaves the stack as it was"), UpdateModules().Num(), NumModules);
+			TestTrue(TEXT("Redo the append"), GEditor->RedoTransaction());
+			const UNiagaraNodeAssignment* Redone = UpdateModules().Num() == NumModules + 1 ? Cast<UNiagaraNodeAssignment>(UpdateModules().Last()) : nullptr;
+			TestTrue(TEXT("Redo brings it back with its entries"), Redone != nullptr && Redone->NumTargets() == 2 && Redone->GetAssignmentDefaults()[0] == RedDefault);
+		});
+
+		It("Adds an empty module for no entries, as the add menu makes one to fill in", [this, UpdateModules]()
+		{
+			const int32 NumModules = UpdateModules().Num();
+			UNiagaraNodeAssignment* Empty = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), {}, INDEX_NONE);
+			TestTrue(TEXT("The module is added, writing nothing"), Empty != nullptr && Empty->NumTargets() == 0 && UpdateModules().Num() == NumModules + 1);
+		});
+
+		It("Refuses before writing what CanAddSetParametersModule refuses, saying why", [this, UpdateModules, MakeEntry]()
+		{
+			const int32 NumModules = UpdateModules().Num();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			auto TestRefused = [this, &UpdateModules, &Added, NumModules](const TCHAR* What, const FNiagaraEmitterHandle& InEmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, const TCHAR* Needle)
+			{
+				FText Reason;
+				TestFalse(FString::Printf(TEXT("%s: CanAddSetParametersModule refuses"), What), CanAddSetParametersModule(*System, InEmitterHandle, Usage, UsageId, Entries, Index, Reason));
+				TestTrue(FString::Printf(TEXT("%s: says why, mentioning '%s': %s"), What, Needle, *Reason.ToString()), Reason.ToString().Contains(Needle));
+				TestNull(FString::Printf(TEXT("%s: AddSetParametersModule refuses"), What), AddSetParametersModule(*System, InEmitterHandle, Usage, UsageId, Entries, Index));
+				TestEqual(FString::Printf(TEXT("%s: adds nothing"), What), UpdateModules().Num(), NumModules);
+				TestEqual(FString::Printf(TEXT("%s: records no transaction"), What), GEditor->Trans->GetQueueLength(), 0);
+				TestEqual(FString::Printf(TEXT("%s: notifies nothing"), What), Added.Count, 0);
+			};
+			const TArray<FSetParametersEntry> Mass = { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles.Mass") };
+			TestRefused(TEXT("An index past the end"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), Mass, NumModules + 1, TEXT("is outside the stack"));
+			TestRefused(TEXT("A negative index other than INDEX_NONE"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), Mass, -2, TEXT("is outside the stack"));
+			TestRefused(TEXT("A system stack with an emitter"), EmitterHandle(), ENiagaraScriptUsage::SystemSpawnScript, FGuid(), Mass, INDEX_NONE, TEXT("takes no emitter handle"));
+			TestRefused(TEXT("An emitter stack without one"), FNiagaraEmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), Mass, INDEX_NONE, TEXT("needs the emitter's handle"));
+			TestRefused(TEXT("A simulation stage the emitter does not have"), EmitterHandle(), ENiagaraScriptUsage::ParticleSimulationStageScript, FGuid::NewGuid(), Mass, INDEX_NONE, TEXT("has no"));
+			TestRefused(TEXT("A target without a namespace"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Mass") }, INDEX_NONE, TEXT("with its namespace"));
+			TestRefused(TEXT("A target without a type"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition(), "Particles.Mass") }, INDEX_NONE, TEXT("needs a concrete type"));
+			TestRefused(TEXT("A target written twice"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { Mass[0], Mass[0] }, INDEX_NONE, TEXT("more than once"));
+
+			const float One = 1.0f;
+			FSetParametersEntry FloatForColor = MakeEntry(FNiagaraTypeDefinition::GetColorDef(), "Particles.Color");
+			FloatForColor.Value = FNiagaraVariant(&One, sizeof(One));
+			TestRefused(TEXT("A value of another type"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { FloatForColor }, INDEX_NONE, TEXT("the parameter's type"));
+			FSetParametersEntry ObjectValue = MakeEntry(FNiagaraTypeDefinition(UObject::StaticClass()), "Emitter.SetParametersObject");
+			ObjectValue.Value = FNiagaraVariant(TObjectPtr<UObject>(System.Get()));
+			TestRefused(TEXT("An object value"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { ObjectValue }, INDEX_NONE, TEXT("object value"));
+			TestRefused(TEXT("A target with an empty namespace"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles..Mass") }, INDEX_NONE, TEXT("with its namespace"));
+			const int32 Undeclared = 12345;
+			FSetParametersEntry UndeclaredEnum = MakeEntry(FNiagaraTypeDefinition(StaticEnum<ENiagaraExecutionState>()), "Emitter.SetParametersEnum");
+			UndeclaredEnum.Value = FNiagaraVariant(&Undeclared, sizeof(Undeclared));
+			TestRefused(TEXT("An enum value the enum does not declare"), EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { UndeclaredEnum }, INDEX_NONE, TEXT("declares"));
+		});
+
+		It("Takes a value for a static target", [this, MakeEntry]()
+		{
+			const FNiagaraBool True(true);
+			FSetParametersEntry Entry = MakeEntry(FNiagaraTypeDefinition::GetBoolDef().ToStaticDef(), "Emitter.SetParametersStatic");
+			Entry.Value = FNiagaraVariant(&True, sizeof(True));
+			FText Reason;
+			TestTrue(FString::Printf(TEXT("The value is accepted: %s"), *Reason.ToString()), CanAddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::EmitterUpdateScript, FGuid(), { Entry }, INDEX_NONE, Reason));
+			UNiagaraNodeAssignment* Added = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::EmitterUpdateScript, FGuid(), { Entry }, INDEX_NONE);
+			TestTrue(TEXT("And held by the module"), Added != nullptr && Added->NumTargets() == 1 && Added->GetAssignmentDefaults()[0] == TEXT("true"));
+		});
+
+		It("Copies a data interface value into the module's input", [this, MakeEntry]()
+		{
+			UNiagaraDataInterfaceCurve* Source = NewObject<UNiagaraDataInterfaceCurve>(GetTransientPackage());
+			Source->Curve.AddKey(0.0f, 5.0f);
+			FSetParametersEntry Entry = MakeEntry(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), "Emitter.SetParametersCurve");
+			Entry.Value = FNiagaraVariant(Source);
+			UNiagaraNodeAssignment* Added = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::EmitterUpdateScript, FGuid(), { Entry }, INDEX_NONE);
+			if (!TestNotNull(TEXT("The add succeeds"), Added))
+			{
+				return;
+			}
+			TArray<UNiagaraNodeInput*> Inputs;
+			Graph->GetNodesOfClass<UNiagaraNodeInput>(Inputs);
+			const TArray<UNiagaraNodeInput*> Curves = Inputs.FilterByPredicate([](const UNiagaraNodeInput* Input) { return Cast<UNiagaraDataInterfaceCurve>(Input->GetDataInterface()) != nullptr; });
+			if (TestEqual(TEXT("The module has one curve input"), Curves.Num(), 1))
+			{
+				const UNiagaraDataInterfaceCurve* Copy = CastChecked<UNiagaraDataInterfaceCurve>(Curves[0]->GetDataInterface());
+				TestTrue(TEXT("A copy of the value, owned by the graph"), Copy != Source && Copy->Curve == Source->Curve && Copy->IsIn(Graph));
+			}
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			Inputs.Reset();
+			Graph->GetNodesOfClass<UNiagaraNodeInput>(Inputs);
+			TestFalse(TEXT("Undo removes the input with the module"), Inputs.ContainsByPredicate([](const UNiagaraNodeInput* Input) { return Cast<UNiagaraDataInterfaceCurve>(Input->GetDataInterface()) != nullptr; }));
+		});
+
+		It("Notifies once inside its transaction, and requests no compile when told not to", [this, MakeEntry]()
+		{
+			System->KillAllActiveCompilations();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			FAddSetParametersModuleOptions Options;
+			Options.bRequestCompile = false;
+			UNiagaraNodeAssignment* ModuleNode = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles.Mass") }, INDEX_NONE, Options);
+			TestNotNull(TEXT("The add succeeds"), ModuleNode);
+			TestEqual(TEXT("Adding notifies once"), Added.Count, 1);
+			TestEqual(TEXT("Inside its transaction"), Added.CountInsideTransaction, 1);
+			TestTrue(TEXT("For the system and the module"), Added.LastArguments.IsSet() && Added.LastArguments->Get<0>() == System.Get() && Added.LastArguments->Get<1>() == ModuleNode);
+			TestFalse(TEXT("No compile is requested"), System->HasOutstandingCompilationRequests());
+		});
+
+		It("The stack's add menu adds Set Parameters through the native operation, refreshing its stack once and leaving the compile to Auto Compile", [this, UpdateModules]()
+		{
+			CreateModel();
+			TArray<UNiagaraStackScriptItemGroup*> Groups;
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UNiagaraStackScriptItemGroup* const* UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			if (UpdateGroup == nullptr || (*UpdateGroup)->GetAddUtilities() == nullptr)
+			{
+				AddError(TEXT("The open editor shows the particle update stack with its add menu"));
+				return;
+			}
+			UNiagaraStackScriptItemGroup* Update = *UpdateGroup;
+			TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+			Update->GetAddUtilities()->GenerateAddActions(Actions);
+			const TSharedRef<INiagaraStackItemGroupAddAction>* EmptyAction = Actions.FindByPredicate([](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDisplayName().ToString() == TEXT("Set new or existing parameter directly"); });
+			if (!TestNotNull(TEXT("The menu offers an empty Set Parameters module"), EmptyAction))
+			{
+				return;
+			}
+
+			const int32 NumModules = UpdateModules().Num();
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			System->KillAllActiveCompilations();
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Restructures(Update->OnStructureChanged());
+			Update->GetAddUtilities()->ExecuteAddAction(*EmptyAction, INDEX_NONE);
+			const UNiagaraNodeAssignment* Empty = UpdateModules().Num() == NumModules + 1 ? Cast<UNiagaraNodeAssignment>(UpdateModules().Last()) : nullptr;
+			TestTrue(TEXT("The menu adds a Set Parameters module to fill in"), Empty != nullptr && Empty->NumTargets() == 0);
+			TestEqual(TEXT("Through the native operation, which notifies once"), Added.Count, 1);
+			TestEqual(TEXT("The update stack rebuilds once, not again when the menu's add returns"), Restructures.Count, 1);
+			TestEqual(TEXT("In one undo step"), GEditor->Trans->GetQueueLength(), QueueLength + 1);
+			TestFalse(TEXT("With Auto Compile off, nothing requests a compile"), System->HasOutstandingCompilationRequests());
+
+			Update->GetAddUtilities()->ExecuteAddAction(*EmptyAction, 0);
+			TestTrue(TEXT("At an index the user chose, it lands there"), UpdateModules().Num() == NumModules + 2 && UpdateModules()[0] != Empty && UpdateModules()[0]->IsA<UNiagaraNodeAssignment>());
+			TestEqual(TEXT("Also through the native operation"), Added.Count, 2);
+		});
+
+		for (bool bShouldTransact : {true, false})
+		{
+			It(bShouldTransact ? "Joins an outer transaction" : "Opted out records in an outer transaction", [this, bShouldTransact, UpdateModules, MakeEntry]()
+			{
+				const int32 NumModules = UpdateModules().Num();
+				FNiagaraEditorTestUtilities::TScopedDelegateCounter Added(OnModuleAdded());
+				{
+					const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "GroupedSetParameters", "Add Set Parameters modules"));
+					TestNotNull(TEXT("The first add succeeds"), AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetFloatDef(), "Particles.Mass") }, INDEX_NONE, FAddSetParametersModuleOptions(), bShouldTransact));
+					TestNotNull(TEXT("The second add succeeds"), AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { MakeEntry(FNiagaraTypeDefinition::GetColorDef(), "Particles.Color") }, INDEX_NONE, FAddSetParametersModuleOptions(), bShouldTransact));
 				}
 				TestEqual(TEXT("Both are the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
 				TestEqual(TEXT("Each add notifies, inside it"), Added.CountInsideTransaction, 2);

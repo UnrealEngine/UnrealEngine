@@ -2213,12 +2213,13 @@ void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNia
 	}
 }
 
-void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters)
+void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters)
 {
 	if (System != &OwningSystem)
 	{
 		return;
 	}
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
 	// User and System parameters are cleared from every emitter, not only the one named.
 	const bool bAllEmitters = !EmitterHandleId.IsValid() ||
 		Parameters.ContainsByPredicate(

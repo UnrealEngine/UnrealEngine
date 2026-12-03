@@ -538,10 +538,10 @@ namespace NiagaraStackModuleItemIssues {
 		}
 
 		UNiagaraSystem& DependentSystem = DependentSystemViewModel->GetSystem();
-		FGuid TargetEmitterHandleId;
+		FNiagaraEmitterHandle TargetEmitterHandle;
 		FText Reason;
-		if (!UE::Niagara::AssetOperations::FindStackEmitterHandleId(DependentSystem, *TargetOutputNode, TargetEmitterHandleId)
-			|| !UE::Niagara::AssetOperations::CanAddModule(DependentSystem, TargetEmitterHandleId, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Reason))
+		if (!UE::Niagara::AssetOperations::FindStackEmitterHandle(DependentSystem, *TargetOutputNode, TargetEmitterHandle)
+			|| !UE::Niagara::AssetOperations::CanAddModule(DependentSystem, TargetEmitterHandle, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Reason))
 		{
 			FNiagaraEditorUtilities::WarnWithToastAndLog(Reason.IsEmpty() ? LOCTEXT("AddDependencyModuleFailedNoStack", "Failed to add a dependency module because its stack is not in the system.") : Reason);
 			return;
@@ -550,7 +550,7 @@ namespace NiagaraStackModuleItemIssues {
 		UE::Niagara::AssetOperations::FAddModuleOptions Options;
 		Options.bFixupIndexForDependencies = true;
 		Options.bRequestCompile = false;
-		UE::Niagara::AssetOperations::AddModule(DependentSystem, TargetEmitterHandleId, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Options, false);
+		UE::Niagara::AssetOperations::AddModule(DependentSystem, TargetEmitterHandle, TargetOutputNode->GetUsage(), TargetOutputNode->GetUsageId(), *DependencyProviderScript, TargetIndex.GetValue(), Options, false);
 	}
 
 	void GenerateFixesForAddingDependencyProviders(
@@ -1840,11 +1840,10 @@ void UNiagaraStackModuleItem::Delete()
 	const FNiagaraEmitterHandle* EmitterHandle = GetEmitterViewModel().IsValid()
 		? FNiagaraEditorUtilities::GetEmitterHandleForEmitter(GetSystemViewModel()->GetSystem(), GetEmitterViewModel()->GetEmitter())
 		: nullptr;
-	FGuid EmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
 
 	if (IsSystemViewModelValid())
 	{
-		UE::Niagara::AssetOperations::RemoveModule(GetSystemViewModel()->GetSystem(), EmitterHandleId, *FunctionCallNode, false);
+		UE::Niagara::AssetOperations::RemoveModule(GetSystemViewModel()->GetSystem(), EmitterHandle != nullptr ? *EmitterHandle : FNiagaraEmitterHandle(), *FunctionCallNode, false);
 	}
 }
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditApi/NiagaraEditApiCompilationTypes.h"
+#include "EditApi/NiagaraEditApiLiteral.h"
 #include "Misc/Guid.h"
 #include "NiagaraEmitterHandle.h"
 #include "UObject/Object.h"
@@ -123,6 +124,21 @@ struct FNiagaraApiModule
 	bool bInherited = false;
 };
 
+/** One parameter a Set Parameters module writes and the value it sets it to; pass a list of them to add_set_parameters. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraAssignmentEntry"))
+struct FNiagaraApiAssignmentEntry
+{
+	GENERATED_BODY()
+
+	/** The parameter by its full name, such as Particles.Color, and its type. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FNiagaraApiVariableDescriptor Target;
+
+	/** Must have exactly Target's type. Object literals are not supported. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FNiagaraApiLiteral Value;
+};
+
 /** The module stack of one script, addressed by its emitter, usage and usage id; read it again after adding or removing emitters, event handlers or simulation stages. */
 USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptStack"))
 struct FNiagaraApiScriptStack
@@ -143,8 +159,8 @@ struct FNiagaraApiScriptStack
 };
 
 /**
- * Module stacks and the modules in them: read a stack's modules in order, add a module asset or scratch pad at an exact place, and enable,
- * disable or remove a module. A stack is read from get_system_stacks or get_emitter_stacks; an emitter is addressed by its handle, one of
+ * Module stacks and the modules in them: read a stack's modules in order, add a module asset, scratch pad or Set Parameters module at an exact
+ * place, and enable, disable or remove a module. A stack is read from get_system_stacks or get_emitter_stacks; an emitter is addressed by its handle, one of
  * system.get_editor_property("emitter_handles").
  *
  * Stack and module records are snapshots: read them again after an edit. A failure raises and leaves the asset unchanged. An edit is one undo
@@ -183,6 +199,14 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, CPP_Default_Version = "()"))
 	FNiagaraApiModule AddModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact = true);
+
+	/**
+	 * Adds a Set Parameters module, the one get_modules lists with no script, writing each of Entries at Index in execution order, -1 appending.
+	 * Refused with no entries, a parameter written twice, a value not of its parameter's type, or a value the module cannot be added holding,
+	 * such as an object.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiModule AddSetParameters(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const TArray<FNiagaraApiAssignmentEntry>& Entries, int32 Index, bool bShouldTransact = true);
 
 	/** Enables or disables the whole module, including its input nodes. */
 	UFUNCTION(meta = (PythonCallable))
