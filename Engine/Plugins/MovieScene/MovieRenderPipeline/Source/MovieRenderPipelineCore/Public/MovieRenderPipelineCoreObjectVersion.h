@@ -32,6 +32,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Replaced expanded CVar property-bag names with compact, node-local identifiers. */
 		SetCVarNodeUsesCompactPropertyIds,
 
+		/** Show flag overrides are saved by name instead of by show flag index. */
+		ShowFlagsSavedByName,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -39,8 +39,8 @@ public:
 	/** Sets the override state for a specific show flag. */
 	UE_API void SetShowFlagOverridden(const uint32 ShowFlagIndex, const bool bIsOverridden);
 
-	/** Gets the indices of all show flags that have been overridden. */
-	UE_API const TSet<uint32>& GetOverriddenShowFlags() const;
+	/** Gets the indices of all registered show flags that have been overridden. */
+	UE_API TSet<uint32> GetOverriddenShowFlags() const;
 
 	/** Determines if the provided show flag is set to a non-default value. The override state does not impact the value returned. */
 	UE_API bool IsShowFlagSetToDefaultValue(const uint32 ShowFlagIndex) const;
@@ -60,28 +60,39 @@ public:
 	UE_API virtual TArray<TPair<FString, FString>> GetMergedProperties() const override;
 	// ~IMovieGraphTraversableObject interface
 
+	// UObject interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	// ~UObject interface
+
 private:
-	/** Copies the overrides from ShowFlagEnableState to InEngineShowFlags. */
+	/** Copies the overrides from ShowFlagEnableStateByName to InEngineShowFlags. */
 	UE_API void CopyOverridesToShowFlags(FEngineShowFlags& InEngineShowFlags) const;
 
 private:
 	/**
-	 * The show flags which have been marked as overridden in the UI (note this is NOT the enabled/disabled state of the
-	 * flag itself).
+	 * Names of the show flags which have been marked as overridden in the UI (note this is NOT the enabled/disabled
+	 * state of the flag itself). Saved by name because show flag indices change between engine versions.
 	 */
 	UPROPERTY()
-	TSet<uint32> OverriddenShowFlags;
+	TSet<FName> OverriddenShowFlagNames;
 
 	/**
 	 * If the flag has been marked as overridden, this stores the enable/disable state of the flag. Key = show flag
-	 * index, value = enable/disable state of the flag.
+	 * name, value = enable/disable state of the flag.
 	 */
 	UPROPERTY()
-	TMap<uint32, bool> ShowFlagEnableState;
+	TMap<FName, bool> ShowFlagEnableStateByName;
+
+	/** Index-based data saved by older versions, converted to names on load */
+	UPROPERTY()
+	TSet<uint32> OverriddenShowFlags_DEPRECATED;
+
+	UPROPERTY()
+	TMap<uint32, bool> ShowFlagEnableState_DEPRECATED;
 
 	/**
 	 * The default show flag state. Since FEngineShowFlags itself cannot be serialized (it is not a USTRUCT), we need to
-	 * keep track of sparse overrides (ShowFlagEnableState) on top of the base state that these flags are initialized
+	 * keep track of sparse overrides (ShowFlagEnableStateByName) on top of the base state that these flags are initialized
 	 * with (ESFIM_Game, plus any additional flags that a specialized renderer specifies).
 	 */
 	FEngineShowFlags ShowFlags;
