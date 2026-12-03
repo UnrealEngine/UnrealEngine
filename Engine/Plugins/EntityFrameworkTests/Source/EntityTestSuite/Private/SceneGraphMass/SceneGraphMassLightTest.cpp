@@ -5,7 +5,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AutoRTFM.h"
+#include "CapsuleLightEntityComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
@@ -1684,6 +1686,121 @@ bool FSceneGraphMassLightDisabledCVarKeepsActorTest::RunTest(const FString& Para
 {
 	return SceneGraphMassLightTests::ExpectActorPath<verse::sphere_light_component>(*this, /*bMassLightsEnabled*/ false);
 }
+
+#if WITH_EDITOR
+// Color temperature and the capsule falloff are authored through editor-only setters.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightActorPathTemperatureAndFalloffTest, UE_TEST_NAME_ROOT ".ActorPathCarriesTemperatureAndCapsuleFalloff"
+	, SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightActorPathTemperatureAndFalloffTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar DisableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, false};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::capsule_light_component* Light = Fixture.CreateDetachedChildWith<verse::capsule_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	Light->SetUseTemperature(true);
+	Light->SetTemperature(3200.0);
+	Light->SetUseInverseSquaredFalloff(false);
+	Light->SetLightFalloffExponent(4.0);
+
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	const UPointLightComponent* ProxyLight = Cast<UPointLightComponent>(Light->GetProxyLightComponent());
+	UTEST_NOT_NULL(TEXT("A capsule light spawns a point light proxy"), ProxyLight);
+
+	TestTrue(TEXT("UseTemperature staged before scene entry reaches the spawned proxy"), ProxyLight->bUseTemperature != 0);
+	TestEqual(TEXT("Temperature staged before scene entry reaches the spawned proxy"), ProxyLight->Temperature, 3200.0f);
+	TestFalse(TEXT("UseInverseSquaredFalloff staged before scene entry reaches the spawned proxy"), ProxyLight->bUseInverseSquaredFalloff != 0);
+	TestEqual(TEXT("LightFalloffExponent staged before scene entry reaches the spawned proxy"), ProxyLight->LightFalloffExponent, 4.0f);
+
+	Light->SetUseTemperature(false);
+	Light->SetTemperature(9000.0);
+	Light->SetUseInverseSquaredFalloff(true);
+	Light->SetLightFalloffExponent(2.0);
+
+	TestFalse(TEXT("A later UseTemperature write reaches the live proxy"), ProxyLight->bUseTemperature != 0);
+	TestEqual(TEXT("A later Temperature write reaches the live proxy"), ProxyLight->Temperature, 9000.0f);
+	TestTrue(TEXT("A later UseInverseSquaredFalloff write reaches the live proxy"), ProxyLight->bUseInverseSquaredFalloff != 0);
+	TestEqual(TEXT("A later LightFalloffExponent write reaches the live proxy"), ProxyLight->LightFalloffExponent, 2.0f);
+
+	// Removed while the world still has its context, so the proxy actor is not left to the world wrapper's teardown.
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightTemperatureAndFalloffSettersTest, UE_TEST_NAME_ROOT ".TemperatureAndCapsuleFalloffSettersReachLiveFragments"
+	, SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightTemperatureAndFalloffSettersTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+
+	verse::entity* Child = nullptr;
+	verse::capsule_light_component* Light = Fixture.CreateDetachedChildWith<verse::capsule_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	// Two frames cover the entity's deferred creation and the pass that adds the render state.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("The entity has a Mass representation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
+
+	// The view is fetched again after the writes because a write may move the entity.
+	Light->SetUseTemperature(true);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Light->SetTemperature(3200.0);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the temperature writes"), View.IsValid());
+		const FMassLightRadianceFragment* RadianceFragment = View.GetFragmentDataPtr<FMassLightRadianceFragment>();
+		UTEST_NOT_NULL(TEXT("Radiance fragment"), RadianceFragment);
+		TestTrue(TEXT("UseTemperature reaches the live radiance fragment"), RadianceFragment->bUseTemperature != 0);
+		TestEqual(TEXT("Temperature reaches the live radiance fragment"), RadianceFragment->Temperature, 3200.0f);
+	}
+	TestEqual(TEXT("Each temperature write raises the dynamic property signal"), Signals.NumDynamicPropertyChanged, 2);
+	TestEqual(TEXT("A temperature write does not invalidate the render state"), Signals.NumInvalidated, 0);
+
+	Light->SetUseInverseSquaredFalloff(false);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	Light->SetLightFalloffExponent(4.0);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		UTEST_TRUE(TEXT("The entity is still live after the falloff writes"), View.IsValid());
+		const FMassLightFragment* LightFragment = View.GetFragmentDataPtr<FMassLightFragment>();
+		UTEST_NOT_NULL(TEXT("Light fragment"), LightFragment);
+		TestFalse(TEXT("UseInverseSquaredFalloff reaches the live light fragment"), LightFragment->bUseInverseSquaredFalloff != 0);
+		TestEqual(TEXT("LightFalloffExponent reaches the live light fragment"), LightFragment->LightFalloffExponent, 4.0f);
+	}
+	TestEqual(TEXT("Each falloff write invalidates the render state"), Signals.NumInvalidated, 2);
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+#endif // WITH_EDITOR
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightSameValueWriteTest, UE_TEST_NAME_ROOT ".SameValueWriteRaisesNothing", SceneGraphTestFixtures::WorldTestFlags)
 bool FSceneGraphMassLightSameValueWriteTest::RunTest(const FString& Parameters)

@@ -78,6 +78,8 @@ bool FLightEntityComponentFillFragmentsSpotTest::RunTest(const FString& Paramete
 	Spot->SetBloomScale(0.7);
 	Spot->SetUseInverseSquaredFalloff(false);
 	Spot->SetLightFalloffExponent(3.0);
+	Spot->SetUseTemperature(true);
+	Spot->SetTemperature(3200.0);
 #endif // WITH_EDITOR
 
 	const FFilledLightFragments Fragments(*Spot);
@@ -102,6 +104,10 @@ bool FLightEntityComponentFillFragmentsSpotTest::RunTest(const FString& Paramete
 	TestTrue(TEXT("Candelas, like the proxy actor light components"), Fragments.RadianceFragment.IntensityUnits == ELightUnits::Candelas);
 	TestEqual(TEXT("LightColor is the linear conversion of the filter"), Fragments.RadianceFragment.LightColor, FLinearColor(Orange));
 	TestEqual(TEXT("SpecularScale"), Fragments.RadianceFragment.SpecularScale, 0.25f);
+#if WITH_EDITOR
+	TestTrue(TEXT("bUseTemperature"), Fragments.RadianceFragment.bUseTemperature != 0);
+	TestEqual(TEXT("Temperature"), Fragments.RadianceFragment.Temperature, 3200.0f);
+#endif // WITH_EDITOR
 
 	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 750.0f);
 
@@ -151,12 +157,20 @@ bool FLightEntityComponentFillFragmentsCapsuleTest::RunTest(const FString& Param
 	Capsule->SetAttenuationRadius(Eaccessor{}, TOptional<double>(400.0));
 	Capsule->SetSourceRadius(Eaccessor{}, 4.0);
 	Capsule->SetSourceLength(Eaccessor{}, 50.0);
+#if WITH_EDITOR
+	Capsule->SetUseInverseSquaredFalloff(false);
+	Capsule->SetLightFalloffExponent(4.0);
+#endif // WITH_EDITOR
 
 	const FFilledLightFragments Fragments(*Capsule);
 
 	TestTrue(TEXT("A capsule presents as a point light"), Fragments.LightFragment.LightType == EMassLightType::Point);
 	TestEqual(TEXT("SourceRadius"), Fragments.LightFragment.SourceRadius, 4.0f);
 	TestEqual(TEXT("SourceLength"), Fragments.LightFragment.SourceLength, 50.0f);
+#if WITH_EDITOR
+	TestFalse(TEXT("bUseInverseSquaredFalloff"), Fragments.LightFragment.bUseInverseSquaredFalloff != 0);
+	TestEqual(TEXT("LightFalloffExponent"), Fragments.LightFragment.LightFalloffExponent, 4.0f);
+#endif // WITH_EDITOR
 	TestEqual(TEXT("Intensity"), Fragments.RadianceFragment.Intensity, 250.0f);
 	TestEqual(TEXT("AttenuationRadius"), Fragments.InfluenceFragment.AttenuationRadius, 400.0f);
 

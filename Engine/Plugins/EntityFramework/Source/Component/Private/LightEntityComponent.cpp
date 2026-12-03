@@ -298,6 +298,9 @@ namespace verse
 		ProxyLightComponent->SetUseIESBrightness(UseIESIntensity.Get());
 		ProxyLightComponent->SetIESBrightnessScale(static_cast<float>(IESIntensityScale.Get()));
 
+		ProxyLightComponent->SetUseTemperature(UseTemperature.Get());
+		ProxyLightComponent->SetTemperature(static_cast<float>(Temperature.Get()));
+
 		LightProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 #if WITH_EDITOR
 		LightProxy->SetSelectionEntity(GetEntity());
@@ -336,6 +339,8 @@ namespace verse
 		// The same sRGB to linear conversion ULightComponent::SetLightColor applies on the actor path.
 		OutRadiance.LightColor = FLinearColor(Colors::ToFColor(_ColorFilter.Get()));
 		OutRadiance.IntensityUnits = LocalLightIntensityUnits;
+		OutRadiance.bUseTemperature = UseTemperature.Get();
+		OutRadiance.Temperature = static_cast<float>(Temperature.Get());
 		OutRadiance.IndirectLightingScale = static_cast<float>(IndirectLightingIntensity.Get());
 		OutRadiance.VolumetricScatteringIntensity = static_cast<float>(VolumetricScatteringIntensity.Get());
 		OutRadiance.SpecularScale = static_cast<float>(_SpecularScale.Get());
@@ -986,6 +991,24 @@ namespace verse
 		PushLightChange(ELightFragmentFlags::Light, [InIESIntensityScale](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetIESBrightnessScale(static_cast<float>(InIESIntensityScale));
+		});
+	}
+
+	void light_component::SetUseTemperature(const bool bInUseTemperature)
+	{
+		UseTemperature.Init(bInUseTemperature, this);
+		PushLightChange(ELightFragmentFlags::Radiance, [bInUseTemperature](TNotNull<ULightComponent*> ProxyLight)
+		{
+			ProxyLight->SetUseTemperature(bInUseTemperature);
+		});
+	}
+
+	void light_component::SetTemperature(const double InTemperature)
+	{
+		Temperature.Init(InTemperature, this);
+		PushLightChange(ELightFragmentFlags::Radiance, [InTemperature](TNotNull<ULightComponent*> ProxyLight)
+		{
+			ProxyLight->SetTemperature(static_cast<float>(InTemperature));
 		});
 	}
 

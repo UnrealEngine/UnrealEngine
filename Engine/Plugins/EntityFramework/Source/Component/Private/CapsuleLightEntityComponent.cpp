@@ -20,6 +20,7 @@ namespace verse
 		UpdateAttenuationRadius();
 		UpdateSourceRadius();
 		UpdateSourceLength();
+		UpdateFalloff();
 	}
 
 	void capsule_light_component::FillLightFragments(FMassLightFragment& OutLight, FMassLightRadianceFragment& OutRadiance, FMassLightInfluenceFragment& OutInfluence
@@ -31,6 +32,8 @@ namespace verse
 		OutLight.LightType = EMassLightType::Point;
 		OutLight.SourceRadius = static_cast<float>(_SourceRadius.Get());
 		OutLight.SourceLength = static_cast<float>(_SourceLength.Get());
+		OutLight.bUseInverseSquaredFalloff = UseInverseSquaredFalloff.Get();
+		OutLight.LightFalloffExponent = static_cast<float>(LightFalloffExponent.Get());
 		OutRadiance.Intensity = static_cast<float>(_Intensity.Get());
 		OutInfluence.AttenuationRadius = static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 	}
@@ -139,6 +142,15 @@ namespace verse
 		});
 	}
 
+	void capsule_light_component::UpdateFalloff()
+	{
+		PushLightChange<UPointLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<UPointLightComponent*> PointLight)
+		{
+			PointLight->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
+			PointLight->SetLightFalloffExponent(static_cast<float>(LightFalloffExponent.Get()));
+		});
+	}
+
 	void capsule_light_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
 		// The capsule shape only sets where the light comes from; what it lights is the attenuation sphere around the entity, like a sphere light.
@@ -160,4 +172,24 @@ namespace verse
 		const FSphere Sphere(FVector::ZeroVector, _AttenuationRadius.Get().Get(UnsetAttenuationRadius));
 		OutBoundedBox = FBoundedBox::FromFBox(FBox(Sphere));
 	}
-}
+
+	/////////////////////////////////////////////////////////////////////////////////
+	// FN1 Internal Extensions BEGIN
+
+#if WITH_EDITOR
+	void capsule_light_component::SetUseInverseSquaredFalloff(const bool bUseInverseSquaredFalloff)
+	{
+		UseInverseSquaredFalloff.Init(bUseInverseSquaredFalloff, this);
+		UpdateFalloff();
+	}
+
+	void capsule_light_component::SetLightFalloffExponent(const double InLightFalloffExponent)
+	{
+		LightFalloffExponent.Init(InLightFalloffExponent, this);
+		UpdateFalloff();
+	}
+#endif // WITH_EDITOR
+
+	// FN1 Internal Extensions END
+	/////////////////////////////////////////////////////////////////////////////////
+} // namespace verse

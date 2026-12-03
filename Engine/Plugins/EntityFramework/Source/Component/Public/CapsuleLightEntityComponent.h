@@ -45,6 +45,17 @@ public:
 	UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
 	UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 
+	/////////////////////////////////////////////////////////////////////////////////
+	// FN1 Internal Extensions BEGIN
+
+#if WITH_EDITOR
+	UE_API void SetUseInverseSquaredFalloff(bool bUseInverseSquaredFalloff);
+	UE_API void SetLightFalloffExponent(double InLightFalloffExponent);
+#endif // WITH_EDITOR
+
+	// FN1 Internal Extensions END
+	/////////////////////////////////////////////////////////////////////////////////
+
 private:
 
 	UE_API void OnRep__Intensity();
@@ -57,11 +68,21 @@ private:
 	void UpdateAttenuationRadius();
 	void UpdateSourceRadius();
 	void UpdateSourceLength();
+	void UpdateFalloff();
 
 	verse::TPtr<double> _Intensity;
 	verse::TPtr<TOptional<double>> _AttenuationRadius;
 	verse::TPtr<double> _SourceRadius;
 	verse::TPtr<double> _SourceLength;
+
+	/////////////////////////////////////////////////////////////////////////////////
+	// FN1 Internal Extensions BEGIN
+
+	TVal<bool> UseInverseSquaredFalloff;
+	TVal<double> LightFalloffExponent;
+
+	// FN1 Internal Extensions END
+	/////////////////////////////////////////////////////////////////////////////////
 };
 
 }

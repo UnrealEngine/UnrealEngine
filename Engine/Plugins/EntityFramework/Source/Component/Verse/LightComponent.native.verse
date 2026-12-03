@@ -298,5 +298,25 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
     @category("Epic Internal")
     IESIntensityScale<native><epic_internal>:float = 1.0
 
+    ####
+    # Color Temperature settings
+    ####
+
+    @editable:
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
+    @doc("If true, tint the light by the color of a black body at the temperature set in Temperature. If false, the light uses a white (D65) illuminant.")
+    @category("Epic Internal")
+    UseTemperature<native><epic_internal>:logic = false
+
+    @editable_slider(float):
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
+        MinValue := option{1700.0}
+        MaxValue := option{12000.0}
+    @doc("Color temperature of the light in Kelvin. Only applied when UseTemperature is enabled.")
+    @category("Epic Internal")
+    Temperature<native><epic_internal>:float = 6500.0
+
     # FN1 Internal Extensions END
     ###########################################################################

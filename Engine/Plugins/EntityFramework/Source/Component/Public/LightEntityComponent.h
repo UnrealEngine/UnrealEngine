@@ -207,6 +207,8 @@ public:
 	UE_API void SetIESProfileTextureFromProfileTexture(const UTextureLightProfile* InIESProfileTexture);
 	UE_API void SetUseIESIntensity(bool bInUseIESIntensity);
 	UE_API void SetIESIntensityScale(double InIESIntensityScale);
+	UE_API void SetUseTemperature(bool bInUseTemperature);
+	UE_API void SetTemperature(double InTemperature);
 #endif // WITH_EDITOR
 
 	// FN1 Internal Extensions END
@@ -386,6 +388,8 @@ private:
 	TVal<TOptional<TNonNullPtr<verse::texture>>> IESProfileTexture;
 	TVal<bool> UseIESIntensity;
 	TVal<double> IESIntensityScale;
+	TVal<bool> UseTemperature;
+	TVal<double> Temperature;
 
 	// FN1 Internal Extensions END
 	/////////////////////////////////////////////////////////////////////////////////
