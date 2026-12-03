@@ -2460,12 +2460,22 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 				Cluster.COTFS.RuntimeDependencyCacheUsedMissingNum += bLogRuntimeDependencyCache ? 1 : 0;
 				if (PackagePlatformData.IsCommitted() || PackagePlatformData.IsIncrementallySkipped())
 				{
+					// The oplog can only supply the dependencies when the fetched artifacts are valid and the commit
+					// is known to be complete; report both, and the worker that saved a generator, to show which
+					// one failed.
+					TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
+					const FString GeneratorSavedOnWorker = GenerationHelper
+						? GenerationHelper->GetWorkerIdThatSavedGenerator().ToString() : FString(TEXT("<NotGenerator>"));
 					UE_LOGF(LogCook, Error,
 						"RequestCluster could not find dependencies from the oplog when exploring dependencies of package. "
 						"We expected to have those dependencies available, because the package has already been committed. We will fail to add its dependencies to the cook. "
-						"Package=%ls, Platform=%ls, IsCommitted=%d, IsSkipped=%d",
+						"Package=%ls, Platform=%ls, IsCommitted=%d, IsSkipped=%d, ArtifactsValid=%d, "
+						"IsAsyncCommitComplete=%d, CommitStatus=%d, GeneratorSavedOnWorker=%ls",
 						*PackageName.ToString(), *TargetPlatform->PlatformName(),
-						(int32)PackagePlatformData.IsCommitted(), (int32)PackagePlatformData.IsIncrementallySkipped());
+						(int32)PackagePlatformData.IsCommitted(), (int32)PackagePlatformData.IsIncrementallySkipped(),
+						(int32)QueryPlatformData.CookAttachments.Artifacts.IsValid(),
+						(int32)PackagePlatformData.IsAsyncCommitComplete(),
+						(int32)QueryPlatformData.CookAttachments.CommitStatus, *GeneratorSavedOnWorker);
 				}
 				else
 				{
