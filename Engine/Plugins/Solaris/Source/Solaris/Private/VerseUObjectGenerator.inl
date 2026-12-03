@@ -132,6 +132,17 @@ ClassType* FUObjectGenerator::FindOrCreateUObject(BindingDataType& BindingData, 
 			}
 		}
 
+		// If this is a UHT tuple, then change the binding data and return this type
+		if constexpr (bIsStruct)
+		{
+			if (TypedExisting->IsUHTNative() && TypedExisting->IsTuple())
+			{
+				BindingData.ImportType = ESolarisImportType::UHT;
+				BindingData.UEObject = TypedExisting;
+				return TypedExisting;
+			}
+		}
+
 		// For classes and structures, we rename any existing value
 		if constexpr (!bIsEnum)
 		{

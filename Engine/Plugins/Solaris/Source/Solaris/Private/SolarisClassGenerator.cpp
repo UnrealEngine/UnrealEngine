@@ -3041,38 +3041,44 @@ bool FSolClassGenerator::ValidateFunction(const uLang::CFunction* SemanticFuncti
 			}
 		}
 
+		// Like VNI (FNativeInterfaceWriter) and UHT, the native function has one argument per parameter definition.  The definitions
+		// flatten tuple patterns and the argument group of extension methods, so they don't match the elements of the params type
+		// (for example, (Rotation:rotation).GetAngleRadians() has the params type tuple(rotation, tuple()) but one argument).
 		const FProperty* FunctionProperty = CastField<const FProperty>((*NativeFunction)->PropertyLink);
-		int ParamCount = 0;
-		if (const uLang::CTypeBase* ParamsType = Signature.GetParamsType())
+		const int ParamCount = Signature.NumParams();
+		for (const uLang::CDataDefinition* ParamDefinition : Signature.GetParams())
 		{
-			const uLang::CTypeBase& ParamCanonicalType = uLang::SemanticTypeUtils::Canonicalize(*ParamsType);
-			if (ParamCanonicalType.GetNormalType().GetKind() != uLang::ETypeKind::Tuple)
+			// Like VNI (FNativeInterfaceWriter::WriteParamStr), an implicit type parameter has its positive type, and a parameter with a
+			// default value is optional
+			const uLang::CTypeBase* ParamType = ParamDefinition->_ImplicitParam ? ParamDefinition->_ImplicitParam->GetPositiveType() : ParamDefinition->GetType();
+			auto* ParamNode = ParamDefinition->GetIrNode();
+			if (ParamNode && ParamNode->Value())
 			{
-				ParamCount = 1;
-				if (!ValidateFunctionParameter(SemanticFunction, OwningClassBindingData, &ParamCanonicalType, FunctionProperty, ParamCount))
-				{
-					return false;
-				}
-				FunctionProperty = CastField<const FProperty>(FunctionProperty->Next);
+				ParamType = &SemanticProgram->GetOrCreateOptionType(ParamType);
 			}
-			else
+			const uLang::CTypeBase& ParamCanonicalType = uLang::SemanticTypeUtils::Canonicalize(*ParamType);
+			if (!ValidateFunctionParameter(SemanticFunction, OwningClassBindingData, &ParamCanonicalType, FunctionProperty, ParamCount))
 			{
-				const uLang::CNormalType& NormalType = ParamCanonicalType.GetNormalType().GetNormalType();
-				const uLang::CTupleType& TupleType = NormalType.AsChecked<uLang::CTupleType>();
-				ParamCount = TupleType.GetElements().Num();
-				for (const uLang::CTypeBase* CanonicalElementType : TupleType.GetElements())
-				{
-					if (!ValidateFunctionParameter(SemanticFunction, OwningClassBindingData, CanonicalElementType, FunctionProperty, ParamCount))
-					{
-						return false;
-					}
-					FunctionProperty = CastField<const FProperty>(FunctionProperty->Next);
-				}
+				return false;
 			}
+			FunctionProperty = CastField<const FProperty>(FunctionProperty->Next);
 		}
 
+		// Like VNI and UHT (UhtFunction.VerseIncompleteResultArgument), a verse_callable function with an incomplete result (a structure
+		// or a container of structures) can also return void and take the result as its last argument, by non-const reference.  The
+		// argument is an output parameter (the functions UHT generates for modules don't mark it as a reference parameter).
+		const bool bIsIncompleteResultArgument = !bIsIncompleteReturn
+			&& ReturnProperty == nullptr
+			&& SemanticFunction->IsNative()
+			&& FallibleResultType != nullptr
+			&& !FallibleResultType->GetNormalType().IsA<uLang::CVoidType>()
+			&& FunctionProperty != nullptr
+			&& FunctionProperty->Next == nullptr
+			&& FunctionProperty->HasAnyPropertyFlags(CPF_OutParm)
+			&& !FunctionProperty->HasAnyPropertyFlags(CPF_ConstParm | CPF_ReturnParm);
+
 		// Verify we have validated all the expected properties
-		if ((!bIsIncompleteReturn && FunctionProperty != ReturnProperty) || (bIsIncompleteReturn && (FunctionProperty == nullptr || FunctionProperty->Next != ReturnProperty)))
+		if ((!bIsIncompleteReturn && !bIsIncompleteResultArgument && FunctionProperty != ReturnProperty) || (bIsIncompleteReturn && (FunctionProperty == nullptr || FunctionProperty->Next != ReturnProperty)))
 		{
 			Diagnostics->AppendGlitch(
 				{ uLang::EDiagnostic::ErrAssembler_Internal,

@@ -1503,10 +1503,15 @@ struct AUTORTFM_DISABLE FTupleTraits
 
 		const uLang::CNormalType& NormalType = Data.TupleType->GetNormalType();
 		const uLang::CTupleType* TupleType = &NormalType.AsChecked<uLang::CTupleType>();
-		const FSolarisScopeBindingDataSimple* BindingData = Generator.ClassGenerator->FindBindingDataForTuple(ExistingProperty->GetOutermost(), TupleType);
-		ULANG_ASSERTF(BindingData, "Backend binding data missing for tuple type!");
-		if (!ValidateFieldType(ExistingProperty, AsStructProperty->Struct, BindingData->UEObject, TEXT("Struct")))
+		const uLang::CTupleType& CanonicalTupleType = uLang::SemanticTypeUtils::Canonicalize(*TupleType);
+		const uLang::CUTF8String TupleNameUtf8 = Verse::Private::GenerateQualifiedFNameStringFromType(&CanonicalTupleType);
+		const FString TupleName = FULangConversionUtils::ULangStrToFString(TupleNameUtf8);
+		// This does a caseless compare which could still fail.  However, this is a long standing issue with how Verse 
+		// interfaces with UE types and not specific to this code.
+		if (AsStructProperty->Struct->GetFName() != FName(*TupleName, FNAME_Find))
 		{
+			UE_LOGF(LogVersePropertyGenerator, Warning, "Tuple Property '%ls' field 'Struct' doesn't have the expected name.  Got '%ls', expected '%ls'",
+				*ExistingProperty->GetOwnerProperty()->GetName(), *AsStructProperty->Struct->GetName(), *TupleName);
 			return false;
 		}
 		return true;

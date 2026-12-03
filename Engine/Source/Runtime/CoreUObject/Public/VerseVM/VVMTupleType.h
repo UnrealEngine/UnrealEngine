@@ -24,7 +24,7 @@ struct AUTORTFM_DISABLE VTupleType : VType
 	VUniqueString& GetMangledName() const { return *MangledName.Get(); }
 	TArrayView<TWriteBarrier<VValue>> GetElements() { return {Elements, NumElements}; }
 
-	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
+	COREUOBJECT_API UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
 	COREUOBJECT_API void AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct);
 	void RemoveUStruct(FAccessContext Context, UPackage* Package);
 	COREUOBJECT_API bool HasUStruct(FAccessContext Context, UPackage* Package);
@@ -61,14 +61,5 @@ private:
 	TWriteBarrier<VValue> Elements[];
 };
 
-inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced)
-{
-	if (TObjectPtr<UVerseStruct>* Entry = NativeTypes.Find(Package))
-	{
-		return CastChecked<UVerseStruct>(Entry->Get());
-	}
-
-	return CreateUStruct(Context, Package, bIsInstanced);
-}
 } // namespace Verse
 #endif // WITH_VERSE_VM
