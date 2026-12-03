@@ -19119,6 +19119,7 @@ private:
 
         // Scope used by any argument `let`s.
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
+        InstantiationAst._AssociatedScope = ControlScope;
         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
         if (!InstantiationAst._bIsDynamicConcreteType && Class == nullptr)
