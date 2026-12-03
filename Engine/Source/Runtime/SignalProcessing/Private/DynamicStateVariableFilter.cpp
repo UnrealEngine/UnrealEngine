@@ -21,6 +21,11 @@ namespace Audio
 		FilterState.Reset();
 		FilterState.AddDefaulted(InNumChannels);
 
+		// SetFrequency skips a value equal to the current one, so without this a filter left at its default frequency would
+		// never compute a coefficient and would pass audio through unfiltered.
+		KeyVars.G = FMath::Tan(PI * FMath::Clamp(Frequency, MIN_FILTER_FREQUENCY, (SampleRate * 0.5f) - 1.0f) * OneOverSampleRate);
+		bNeedsUpdate = true;
+
 		KneePoints.Init(FVector2D(), 2);
 
 		Reset();
