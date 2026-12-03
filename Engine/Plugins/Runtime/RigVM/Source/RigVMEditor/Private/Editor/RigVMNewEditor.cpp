@@ -46,6 +46,7 @@
 #include "Engine/LevelScriptBlueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/UObjectToken.h"
+#include "UObject/PropertyWrapper.h"
 #include "Widgets/SRigVMEditorSelectedDebugObjectWidget.h"
 
 
@@ -208,6 +209,35 @@ void FRigVMNewEditor::InitAssetEditor(const EToolkitMode::Type Mode, const TShar
 	FWorkflowCentricApplication::InitAssetEditor(Mode, InitToolkitHost, AppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectsToEdit, bInIsToolbarFocusable, bInUseSmallToolbarIcons, InOpenMethod);
 }
 
+namespace RigVMNewEditorImpl
+{
+	// Settings, Class Defaults and variable details build their default value rows straight over the variables
+	// property bag memory, which variable changes and their undo reallocate. Checks what the details view was
+	// built from rather than the UI selection state, which isn't updated when other details are shown.
+	static bool IsInspectorShowingVariablesBag(const SRigVMDetailsInspector& InInspector, FRigVMEditorAssetInterfacePtr InAsset)
+	{
+		const TSharedPtr<IDetailsView> PropertyView = InInspector.GetPropertyView();
+		if (!PropertyView.IsValid() || !InAsset)
+		{
+			return false;
+		}
+
+		// A blueprint backed asset's runtime asset is its generated class, whose CDO is what Class Defaults shows
+		UObject* RuntimeAsset = InAsset->GetRuntimeAssetInterface().GetObject();
+		const UClass* GeneratedClass = Cast<UClass>(RuntimeAsset);
+		const UObject* DefaultsObject = GeneratedClass ? GeneratedClass->GetDefaultObject(false) : RuntimeAsset;
+		for (const TWeakObjectPtr<UObject>& WeakObject : PropertyView->GetSelectedObjects())
+		{
+			const UObject* Object = WeakObject.Get();
+			if (Object && (Object == RuntimeAsset || Object == DefaultsObject || Object->IsA<UPropertyWrapper>()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 void FRigVMNewEditor::HandlePreVariablesChanged(FName InName)
 {
 	if (Inspector && GraphExplorerWidget)
@@ -226,7 +256,8 @@ void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 	// longer identifies anything. Fall back to the reported name once the recorded one has gone, rather
 	// than restoring a name that resolves to nothing and leaves the details panel blank.
 	bool bVariableWasRenamed = false;
-	if (!ElementInDetailsPanel.IsNone())
+	const bool bVariableWasInDetailsPanel = !ElementInDetailsPanel.IsNone();
+	if (bVariableWasInDetailsPanel)
 	{
 		if (FRigVMEditorAssetInterfacePtr Asset = GetRigVMAssetInterface())
 		{
@@ -252,7 +283,16 @@ void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
 	// Refresh details panel
 	if (Inspector)
 	{
-		SelectVariable(ElementInDetailsPanel);
+		// Rebuild Settings or Class Defaults over the reallocated bag right away. Leaving it to the inspector's
+		// next tick would let the next frame read the old memory, and SelectVariable(NAME_None) would blank it.
+		if (!bVariableWasInDetailsPanel && RigVMNewEditorImpl::IsInspectorShowingVariablesBag(*Inspector, GetRigVMAssetInterface()))
+		{
+			RefreshInspector();
+		}
+		else
+		{
+			SelectVariable(ElementInDetailsPanel);
+		}
 		ElementInDetailsPanel = NAME_None;
 	}
 }
@@ -1725,6 +1765,13 @@ void FRigVMNewEditor::RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason)
 	if (bForceFocusOnSelectedNodes)
 	{
 		FocusInspectorOnGraphSelection(GetSelectedNodes(), /*bForceRefresh=*/ true);
+	}
+
+	// Undoing a variable add, remove, rename or retype reallocates the variables property bag without going
+	// through the variables change scope, so rebuild any details rows over it before they are painted again
+	if (Reason == ERefreshRigVMEditorReason::PostUndo && Inspector && RigVMNewEditorImpl::IsInspectorShowingVariablesBag(*Inspector, GetRigVMAssetInterface()))
+	{
+		RefreshInspector();
 	}
 
 	// if (ReplaceReferencesWidget.IsValid())
