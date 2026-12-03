@@ -47,6 +47,7 @@ public:
 			ai.ChannelConfiguration == 2 ||		// Stereo
 			ai.ChannelConfiguration == 3 ||		// L/C/R
 			ai.ChannelConfiguration == 6 ||		// 5.1
+			ai.ChannelConfiguration == 7 ||		// 7.1
 			ai.ChannelConfiguration == 12)))	// 7.1
 		{
 			return 0;

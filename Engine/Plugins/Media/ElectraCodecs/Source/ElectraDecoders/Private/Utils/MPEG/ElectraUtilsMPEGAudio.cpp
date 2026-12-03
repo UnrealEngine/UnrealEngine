@@ -121,7 +121,7 @@ namespace ElectraDecodersUtil
 
 			int32 GetNumberOfChannelsFromChannelConfiguration(uint32 InChannelConfiguration)
 			{
-				static const uint8 NumChannelsForConfig[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 7, 8, 0, 8, 0 };
+				static const uint8 NumChannelsForConfig[16] = { 0, 1, 2, 3, 4, 5, 6, 8, 0, 0, 0, 7, 8, 24, 8, 0 };
 				return InChannelConfiguration < 16 ? NumChannelsForConfig[InChannelConfiguration] : 0;
 			}
 
@@ -340,6 +340,87 @@ namespace ElectraDecodersUtil
 			}
 
 			//int64 remainingBits = bsp.GetRemainingBits();
+			return true;
+		}
+
+		/*
+			Creates an AAC-LC ASC, with hierarchical SBR (AOT 5) or SBR+PS (AOT 29) signaling if requested.
+			InSampleRate is the core rate. PS implies HE.
+			Channels 1-6 map directly, 8 maps to configuration 7; 0, 7 and >8 are rejected.
+		*/
+		bool FAACDecoderConfigurationRecord::CreateLCASC(uint32 InSampleRate, uint32 InNumberOfChannels, bool bInIsHE, bool bInIsPS)
+		{
+			auto GetIndexForRate = [](uint32 InRate) -> uint32
+			{
+				for(uint32 i=0; i<13; ++i)
+				{
+					if (AACUtils::GIndexToSampleRate[i] == InRate)
+					{
+						return i;
+					}
+				}
+				return 15;
+			};
+
+			const bool bIsSBR = bInIsHE || bInIsPS;
+			const uint32 ExtRate = bIsSBR ? InSampleRate * 2 : 0;
+			const uint32 kMaxEscapedRate = (1U << 24) - 1;
+
+			if (InSampleRate == 0 || InSampleRate > kMaxEscapedRate || (bIsSBR && ExtRate > kMaxEscapedRate))
+			{
+				return false;
+			}
+			if (InNumberOfChannels < 1 || InNumberOfChannels == 7 || InNumberOfChannels > 8)
+			{
+				return false;
+			}
+			// PS requires a mono core.
+			if (bInIsPS && InNumberOfChannels != 1)
+			{
+				return false;
+			}
+
+			Reset();
+			CodecSpecificData.Empty();
+
+			ChannelConfiguration = InNumberOfChannels == 8 ? 7 : InNumberOfChannels;
+			SamplingRate = InSampleRate;
+			SamplingFrequencyIndex = GetIndexForRate(InSampleRate);
+			AOT = 2;
+			if (bIsSBR)
+			{
+				ExtAOT = bInIsPS ? 29 : 5;
+				SBRSignal = 1;
+				PSSignal = bInIsPS ? 1 : -1;
+				ExtSamplingFrequency = ExtRate;
+				ExtSamplingFrequencyIndex = GetIndexForRate(ExtRate);
+			}
+
+			Electra::FBitstreamWriter wr;
+			auto PutSamplingFrequency = [&wr](uint32 InIndex, uint32 InRate) -> void
+			{
+				wr.PutBits(InIndex, 4);
+				if (InIndex == 15)
+				{
+					wr.PutBits(InRate, 24);
+				}
+			};
+
+			// With explicit hierarchical signaling the extension AOT comes first, followed by the core AOT.
+			wr.PutBits(bIsSBR ? ExtAOT : AOT, 5);
+			PutSamplingFrequency(SamplingFrequencyIndex, SamplingRate);
+			wr.PutBits(ChannelConfiguration, 4);
+			if (bIsSBR)
+			{
+				PutSamplingFrequency(ExtSamplingFrequencyIndex, ExtSamplingFrequency);
+				wr.PutBits(AOT, 5);
+			}
+			// GASpecificConfig()
+			wr.PutBits(0, 1);		// frameLengthFlag (1024 samples)
+			wr.PutBits(0, 1);		// dependsOnCoreCoder
+			wr.PutBits(0, 1);		// extensionFlag
+			wr.AlignToBytes(0);
+			wr.GetArray(CodecSpecificData);
 			return true;
 		}
 

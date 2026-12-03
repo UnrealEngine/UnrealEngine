@@ -83,11 +83,7 @@ namespace ElectraDecodersUtil
 			inline bool Parse(const TConstArrayView<uint8>& InDCR)
 			{ return ParseFrom(InDCR.GetData(), InDCR.Num()); }
 
-			inline void SetRawData(const TArray<uint8>& InRawData)
-			{ RawData = InRawData; }
-
-			inline const TArray<uint8>& GetRawData() const
-			{ return RawData; }
+			UE_API bool CreateLCASC(uint32 InSampleRate, uint32 InNumberOfChannels, bool bInIsHE, bool bInIsPS);
 
 			UE_API TArray<uint8> CreateESDescriptor() const;
 
@@ -107,7 +103,6 @@ namespace ElectraDecodersUtil
 			uint32 ExtAOT;
 		private:
 			TArray<uint8> CodecSpecificData;
-			TArray<uint8> RawData;
 		};
 
 

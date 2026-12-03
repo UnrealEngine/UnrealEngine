@@ -189,7 +189,7 @@ private:
 	static const IElectraDecoderAudioOutput::EChannelPosition _8[8];
 	static const IElectraDecoderAudioOutput::EChannelPosition * const MostCommonChannelMapping[8];
 };
-const uint8 FElectraAudioDecoderAAC_Apple::NumChannelsForConfig[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 7, 8, 0, 8, 0 };
+const uint8 FElectraAudioDecoderAAC_Apple::NumChannelsForConfig[16] = { 0, 1, 2, 3, 4, 5, 6, 8, 0, 0, 0, 7, 8, 0, 8, 0 };
 const IElectraDecoderAudioOutput::EChannelPosition FElectraAudioDecoderAAC_Apple::_1[1] = { IElectraDecoderAudioOutput::EChannelPosition::C };
 const IElectraDecoderAudioOutput::EChannelPosition FElectraAudioDecoderAAC_Apple::_2[2] = { IElectraDecoderAudioOutput::EChannelPosition::L, IElectraDecoderAudioOutput::EChannelPosition::R };
 const IElectraDecoderAudioOutput::EChannelPosition FElectraAudioDecoderAAC_Apple::_3[3] = { IElectraDecoderAudioOutput::EChannelPosition::C, IElectraDecoderAudioOutput::EChannelPosition::L, IElectraDecoderAudioOutput::EChannelPosition::R };

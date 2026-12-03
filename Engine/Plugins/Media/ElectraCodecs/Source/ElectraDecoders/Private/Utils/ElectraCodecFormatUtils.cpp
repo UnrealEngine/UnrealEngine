@@ -1549,6 +1549,29 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 					InOut.ExtraBoxes.Emplace(Make4CC('e','s','d','s'), (*ESDS)->DataBuffer);
 					esds_Box = InOut.ExtraBoxes.Find(Make4CC('e','s','d','s'));
 				}
+				else if (InOut.DCR.IsEmpty() && InOut.CSD.IsEmpty() && InOut.FourCC == Make4CC('m','p','4','a'))
+				{
+					// In absence of any `esds` box we construct a basic LC-AAC config if at least the sample rate and channel count are set.
+					if (InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
+					{
+						const Electra::FCodecTypeFormat::FAudio& aud(InOut.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
+						// Do this only if we do NOT know an object type yet.
+						if (!aud.ObjectType.IsType<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>())
+						{
+							if (aud.SampleRate && aud.NumChannels)
+							{
+								ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord dcr;
+								const uint32 sr = aud.SampleRate;
+								const uint32 nc = aud.NumChannels;
+								if (dcr.CreateLCASC(sr, nc, false, false))
+								{
+									InOut.DCR = {0,0,0,0};
+									InOut.DCR.Append(dcr.CreateESDescriptor());
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 	}
