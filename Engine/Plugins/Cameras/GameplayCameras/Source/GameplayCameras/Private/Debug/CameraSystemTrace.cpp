@@ -2,6 +2,7 @@
 
 #include "Debug/CameraSystemTrace.h"
 
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Core/CameraSystemEvaluator.h"
 #include "Debug/RootCameraDebugBlock.h"
@@ -155,57 +156,78 @@ public:
 	{
 	}
 
+	/** Returns null when the buffer can't be read, such as a trace from a build with debug block types this one lacks. */
 	FCameraDebugBlock* Read()
 	{
 		check(Archive.IsLoading());
 
-		uint8 Token;
+		uint8 Token = 0;
 
 		Archive << Token;
-		check(Token == TokenBufferStart);
+		if (Token != TokenBufferStart)
+		{
+			return ReadError(TEXT("it doesn't start with a camera debug block buffer"));
+		}
 		Archive << Token;
-		check(Token == TokenSerializerVersion);
-		
-		bool bIsRootBlock = true;
+		if (Token != TokenSerializerVersion)
+		{
+			return ReadError(TEXT("its serializer version is unknown"));
+		}
+
 		while (true)
 		{
+			Token = 0;
 			Archive << Token;
+			if (Archive.IsError())
+			{
+				return ReadError(TEXT("it ends before its end token"));
+			}
 			if (Token == TokenBufferEnd)
 			{
 				break;
 			}
-			else if (Token == TokenBlockStart)
+			else if (Token != TokenBlockStart || !ReadImpl() || Archive.IsError())
 			{
-				ReadImpl();
-			}
-			else
-			{
-				ensure(false);
-				break;
+				// A block of unknown type or layout can't be skipped, so nothing after it can be read either.
+				return ReadError(TEXT("a debug block is of an unknown type or layout"));
 			}
 		}
 
-		SetupRelatedBlocks();
-
-		ensure(BlocksByIndex.IsValidIndex(0));
+		if (!BlocksByIndex.IsValidIndex(0) || !SetupRelatedBlocks())
+		{
+			return ReadError(TEXT("its debug blocks don't form a tree"));
+		}
 		return BlocksByIndex[0];
 	}
 
 private:
 
-	void ReadImpl()
+	FCameraDebugBlock* ReadError(const TCHAR* Reason)
 	{
-		int32 BlockIndex;
+		UE_LOGF(LogCameraSystem, Error, "Can't read a recorded camera system evaluation: %ls.", Reason);
+		return nullptr;
+	}
+
+	bool ReadImpl()
+	{
+		int32 BlockIndex = INDEX_NONE;
 		Archive << BlockIndex;
 
 		FName BlockTypeName;
 		Archive << BlockTypeName;
-		check(BlockTypeName != NAME_None);
+		// Each block takes several bytes, so an index past the buffer size can only come from a misread.
+		if (Archive.IsError() || BlockTypeName == NAME_None || BlockIndex < 0 || BlockIndex > Archive.TotalSize())
+		{
+			return false;
+		}
 
 		FCameraObjectTypeID BlockTypeID = TypeRegistry.FindTypeByName(BlockTypeName);
-		check(BlockTypeID.IsValid());
-		const FCameraObjectTypeInfo* BlockTypeInfo = TypeRegistry.GetTypeInfo(BlockTypeID);
-		check(BlockTypeInfo);
+		const FCameraObjectTypeInfo* BlockTypeInfo = BlockTypeID.IsValid() ? TypeRegistry.GetTypeInfo(BlockTypeID) : nullptr;
+		if (!BlockTypeInfo)
+		{
+			UE_LOGF(LogCameraSystem, Error, "Unknown camera debug block type '%ls' in a recorded camera system evaluation.", *BlockTypeName.ToString());
+			return false;
+		}
 
 		void* NewBlockPtr = Storage.BuildDebugBlockUninitialized(BlockTypeInfo->Sizeof, BlockTypeInfo->Alignof);
 		check(NewBlockPtr);
@@ -214,13 +236,17 @@ private:
 		// This isn't quite correct for complicated inheritance configurations, but we don't
 		// expect those sorts of setups for debug blocks... hopefully.
 		FCameraDebugBlock* NewBlock = reinterpret_cast<FCameraDebugBlock*>(NewBlockPtr);
+		Storage.RegisterInitializedDebugBlock(NewBlock);
 
 		NewBlock->Serialize(Archive);
 
-		uint8 Token;
+		uint8 Token = 0;
 
 		Archive << Token;
-		check(Token == TokenRelatedIndices);
+		if (Token != TokenRelatedIndices)
+		{
+			return false;
+		}
 
 		FRelatedIndices CurRelatedIndices;
 		Archive << CurRelatedIndices.AttachmentIndices;
@@ -228,31 +254,77 @@ private:
 		RelatedIndices.Add(NewBlock, MoveTemp(CurRelatedIndices));
 
 		Archive << Token;
-		check(Token == TokenBlockEnd);
+		if (Token != TokenBlockEnd || BlocksByIndex.IsValidIndex(BlockIndex))
+		{
+			return false;
+		}
 
 		BlocksByIndex.Insert(BlockIndex, NewBlock);
+		return true;
 	}
 
-	void SetupRelatedBlocks()
+	bool SetupRelatedBlocks()
 	{
 		for (const TPair<FCameraDebugBlock*, FRelatedIndices>& Pair : RelatedIndices)
 		{
 			FCameraDebugBlock* CurBlock = Pair.Key;
 
-			for (uint32 AttachmentIndex : Pair.Value.AttachmentIndices)
+			for (int32 AttachmentIndex : Pair.Value.AttachmentIndices)
 			{
-				check(BlocksByIndex.IsValidIndex(AttachmentIndex));
+				if (!BlocksByIndex.IsValidIndex(AttachmentIndex))
+				{
+					return false;
+				}
 				FCameraDebugBlock* AttachedBlock = BlocksByIndex[AttachmentIndex];
 				CurBlock->Attach(AttachedBlock);
 			}
 
-			for (uint32 ChildIndex : Pair.Value.ChildrenIndices)
+			for (int32 ChildIndex : Pair.Value.ChildrenIndices)
 			{
-				check(BlocksByIndex.IsValidIndex(ChildIndex));
+				if (!BlocksByIndex.IsValidIndex(ChildIndex))
+				{
+					return false;
+				}
 				FCameraDebugBlock* ChildBlock = BlocksByIndex[ChildIndex];
 				CurBlock->AddChild(ChildBlock);
 			}
 		}
+
+		// Drawing walks attachments and children recursively, so a cycle would never end. A block may be shared, though.
+		TSet<FCameraDebugBlock*> BlocksBeingVisited;
+		TSet<FCameraDebugBlock*> VisitedBlocks;
+		return !HasCycleFrom(BlocksByIndex[0], BlocksBeingVisited, VisitedBlocks);
+	}
+
+	static bool HasCycleFrom(FCameraDebugBlock* Block, TSet<FCameraDebugBlock*>& BlocksBeingVisited, TSet<FCameraDebugBlock*>& VisitedBlocks)
+	{
+		if (VisitedBlocks.Contains(Block))
+		{
+			return false;
+		}
+		bool bIsBeingVisited = false;
+		BlocksBeingVisited.Add(Block, &bIsBeingVisited);
+		if (bIsBeingVisited)
+		{
+			return true;
+		}
+		for (FCameraDebugBlock* Attachment : Block->GetAttachments())
+		{
+			if (HasCycleFrom(Attachment, BlocksBeingVisited, VisitedBlocks))
+			{
+				return true;
+			}
+		}
+		for (FCameraDebugBlock* Child : Block->GetChildren())
+		{
+			if (HasCycleFrom(Child, BlocksBeingVisited, VisitedBlocks))
+			{
+				return true;
+			}
+		}
+		BlocksBeingVisited.Remove(Block);
+		VisitedBlocks.Add(Block);
+		return false;
 	}
 
 private:

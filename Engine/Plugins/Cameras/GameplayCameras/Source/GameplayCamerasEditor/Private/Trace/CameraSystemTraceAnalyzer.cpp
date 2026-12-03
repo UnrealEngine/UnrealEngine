@@ -30,7 +30,7 @@ bool FCameraSystemTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 	FCameraSystemTraceFrameData FrameData;
 
 	uint64 Cycle = Context.EventData.GetValue<uint64>("Cycle");
-	double RecordingTime = Context.EventData.GetValue<double>("RecordingTime");
+	FrameData.RecordingTime = Context.EventData.GetValue<double>("RecordingTime");
 	FrameData.CameraSystemID = Context.EventData.GetValue<int32>("CameraSystemDebugID");
 	FrameData.EvaluatedLocation.X = Context.EventData.GetValue<double>("EvaluatedLocationX");
 	FrameData.EvaluatedLocation.Y = Context.EventData.GetValue<double>("EvaluatedLocationY");

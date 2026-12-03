@@ -46,6 +46,11 @@ public:
 	GAMEPLAYCAMERAS_API FCameraDebugRenderer(UWorld* InWorld, UCanvas* InCanvasObject, bool bInIsExternalRendering = false);
 	/** Creates a new debug renderer. */
 	GAMEPLAYCAMERAS_API FCameraDebugRenderer(UWorld* InWorld, const FSceneView* InSceneView, FCanvas* InCanvas, bool bInIsExternalRendering = false);
+	/**
+	 * Creates a debug renderer that draws nothing and appends the text wall to OutText instead, with one tab per indent
+	 * level and without color tokens. The text is complete once the renderer is destroyed.
+	 */
+	GAMEPLAYCAMERAS_API explicit FCameraDebugRenderer(FStringBuilderBase& OutText);
 	/** Destroys the debug renderer. */
 	GAMEPLAYCAMERAS_API ~FCameraDebugRenderer();
 
@@ -174,6 +179,7 @@ private:
 
 	float GetIndentMargin() const;
 	void FlushText();
+	void CaptureText(const FStringView Text);
 
 	FVector2f GetNextCardPosition();
 	void GetNextDrawGraphParams(FCameraDebugGraphDrawParams& OutDrawParams, const FText& InGraphName);
@@ -220,11 +226,21 @@ private:
 
 	/** How to visit the next debug blocks. */
 	ECameraDebugDrawVisitFlags VisitFlags;
+
+	/** Where the text wall goes when it is captured instead of drawn. */
+	FStringBuilderBase* CapturedText = nullptr;
+	/** Whether the current line of the captured text has any text yet. */
+	bool bCapturedLineHasText = false;
 };
 
 template<uint8 NumValues>
 inline void FCameraDebugRenderer::DrawGraph(TCameraDebugGraph<NumValues>& InGraph, const FText& InGraphName)
 {
+	if (!Canvas)
+	{
+		return;
+	}
+
 	FCameraDebugGraphDrawParams DrawParams;
 	GetNextDrawGraphParams(DrawParams, InGraphName);
 	DrawParams.SetupDefaultLineColors<NumValues>();

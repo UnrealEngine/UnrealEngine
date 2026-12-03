@@ -36,7 +36,10 @@ public:
 	GAMEPLAYCAMERAS_API static bool IsTraceEnabled();
 	/** Records one frame of camera system evaluation. */
 	GAMEPLAYCAMERAS_API static void TraceEvaluation(UWorld* InWorld, const FCameraSystemEvaluationResult& InResult, FRootCameraDebugBlock& InRootDebugBlock);
-	/** Reads back one frame of camera system evaluation. */
+	/**
+	 * Reads back one frame of camera system evaluation. Returns null, and logs why, when it can't be read, such as a trace
+	 * recorded by a build with debug block types this one doesn't have.
+	 */
 	GAMEPLAYCAMERAS_API static FCameraDebugBlock* ReadEvaluationTrace(TArray<uint8> InSerializedBlocks, FCameraDebugBlockStorage& InStorage);
 };
 

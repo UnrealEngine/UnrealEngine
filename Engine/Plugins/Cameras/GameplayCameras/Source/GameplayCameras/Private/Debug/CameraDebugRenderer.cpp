@@ -131,14 +131,26 @@ FCameraDebugRenderer::FCameraDebugRenderer(UWorld* InWorld, const FSceneView* In
 	Initialize(InWorld, InSceneView, InCanvas, bInIsExternalRendering);
 }
 
+FCameraDebugRenderer::FCameraDebugRenderer(FStringBuilderBase& OutText)
+	: CapturedText(&OutText)
+{
+	// Text capture draws nothing, so it renders to no world, view or canvas.
+	constexpr UWorld* NoWorld = nullptr;
+	constexpr const FSceneView* NoSceneView = nullptr;
+	constexpr FCanvas* NoCanvas = nullptr;
+	constexpr bool bInIsExternalRendering = false;
+	Initialize(NoWorld, NoSceneView, NoCanvas, bInIsExternalRendering);
+}
+
 void FCameraDebugRenderer::Initialize(UWorld* InWorld, const FSceneView* InSceneView, FCanvas* InCanvas, bool bInIsExternalRendering)
 {
 	World = InWorld;
 	bIsExternalRendering = bInIsExternalRendering;
 	DrawColor = FColor::White;
 
-	RenderFont = GEngine->GetSmallFont();
-	MaxCharHeight = RenderFont->GetMaxCharHeight();
+	// Text capture lays nothing out, so it needs no font.
+	RenderFont = CapturedText ? nullptr : GEngine->GetSmallFont();
+	MaxCharHeight = RenderFont ? RenderFont->GetMaxCharHeight() : 0;
 
 	NextDrawPosition = FVector2f{ (float)GGameplayCamerasDebugLeftMargin, (float)GGameplayCamerasDebugTopMargin };
 
@@ -217,11 +229,16 @@ bool FCameraDebugRenderer::NewLine(bool bSkipIfEmptyLine)
 	FlushText();
 
 	const float IndentMargin = GetIndentMargin();
-	const bool bIsLineEmpty = FMath::IsNearlyEqual(NextDrawPosition.X, IndentMargin);
+	const bool bIsLineEmpty = CapturedText ? !bCapturedLineHasText : FMath::IsNearlyEqual(NextDrawPosition.X, IndentMargin);
 	if (!bIsLineEmpty || !bSkipIfEmptyLine)
 	{
 		NextDrawPosition.X = IndentMargin;
 		NextDrawPosition.Y += MaxCharHeight;
+		if (CapturedText)
+		{
+			CapturedText->AppendChar(TEXT('\n'));
+			bCapturedLineHasText = false;
+		}
 		return true;
 	}
 	return false;
@@ -250,7 +267,11 @@ void FCameraDebugRenderer::FlushText()
 	if (LineBuilder.Len() > 0)
 	{
 		int32 ViewHeight = CanvasSize.Y;
-		if (NextDrawPosition.Y < ViewHeight)
+		if (CapturedText)
+		{
+			CaptureText(LineBuilder.ToView());
+		}
+		else if (NextDrawPosition.Y < ViewHeight)
 		{
 			FDebugTextRenderer TextRenderer(Canvas, DrawColor, RenderFont);
 			TextRenderer.LeftMargin = GetIndentMargin();
@@ -262,6 +283,30 @@ void FCameraDebugRenderer::FlushText()
 		// else: text is going off-screen.
 
 		LineBuilder.Reset();
+	}
+}
+
+void FCameraDebugRenderer::CaptureText(const FStringView Text)
+{
+	TStringBuilder<256> PlainText;
+	FDebugTextRenderer::AppendPlainText(Text, PlainText);
+	for (const TCHAR Char : PlainText.ToView())
+	{
+		if (Char == TEXT('\n'))
+		{
+			CapturedText->AppendChar(TEXT('\n'));
+			bCapturedLineHasText = false;
+			continue;
+		}
+		if (!bCapturedLineHasText)
+		{
+			for (int32 Indent = 0; Indent < IndentLevel; ++Indent)
+			{
+				CapturedText->AppendChar(TEXT('\t'));
+			}
+			bCapturedLineHasText = true;
+		}
+		CapturedText->AppendChar(Char);
 	}
 }
 
@@ -322,6 +367,11 @@ void FCameraDebugRenderer::DrawTextBackgroundTile(float Opacity)
 
 void FCameraDebugRenderer::DrawClock(FCameraDebugClock& InClock, const FText& InClockName)
 {
+	if (!Canvas)
+	{
+		return;
+	}
+
 	FCameraDebugClockDrawParams DrawParams;
 	DrawParams.ClockName = InClockName;
 	DrawParams.ClockPosition = GetNextCardPosition();

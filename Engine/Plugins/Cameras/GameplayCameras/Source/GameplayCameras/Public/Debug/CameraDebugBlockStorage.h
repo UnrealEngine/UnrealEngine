@@ -35,6 +35,12 @@ public:
 	{
 		return BuildObjectUninitialized(Sizeof, Alignof);
 	}
+
+	/** Call after constructing a block in memory from BuildDebugBlockUninitialized, or its destructor never runs. */
+	void RegisterInitializedDebugBlock(FCameraDebugBlock* DebugBlock)
+	{
+		RegisterInitializedObject(DebugBlock);
+	}
 };
 
 template<typename BlockType, typename ...ArgTypes>

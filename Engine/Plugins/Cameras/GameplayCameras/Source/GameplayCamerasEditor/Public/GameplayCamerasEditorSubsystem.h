@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
 #include "Math/Color.h"
+#include "Math/Rotator.h"
+#include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "MovieSceneBindingProxy.h"
 #include "Misc/EngineVersionComparison.h"
@@ -187,6 +189,41 @@ struct FGameplayCameraKeyableParameter
 	/** The C++ type of the keyed value, such as "double" or "FVector". */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Gameplay Cameras")
 	FString PropertyType;
+};
+
+/** One evaluation of a camera system, as the Rewind Debugger recorded it. */
+USTRUCT(meta = (PythonType))
+struct FGameplayCameraRecordedEvaluation
+{
+	GENERATED_BODY()
+
+	/**
+	 * Seconds since the recording started, on the Rewind Debugger timeline (as RewindDebuggerToolset's SetScrubTime takes it).
+	 * This is the elapsed time of the camera system's world, which stops while that world is paused, and starts at zero for a
+	 * world created during the recording.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	double RecordingTime = 0.0;
+
+	/** The trace's own time, in seconds, which all worlds share. With CameraSystemId, it identifies this evaluation for GetRecordedCameraEvaluationDetails. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double TraceTime = 0.0;
+
+	/** The camera system that was evaluated: the id the trace gives it, which a camera system created after another one was destroyed can reuse. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 CameraSystemId = 0;
+
+	/** The evaluated camera location. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector Location = FVector::ZeroVector;
+
+	/** The evaluated camera rotation. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	/** The evaluated effective horizontal field of view, in degrees. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float FieldOfView = 0.f;
 };
 
 /**
@@ -430,6 +467,32 @@ public:
 	/** Stop overriding a parameter of a camera reference, as unticking its row does; it goes back to the default value. */
 	UFUNCTION(meta = (PythonCallable))
 	GAMEPLAYCAMERASEDITOR_API void ClearCameraParameterOverride(UObject* Owner, FName ReferenceProperty, const FString& Name);
+
+	/**
+	 * Recorded camera evaluations: what the camera systems evaluated during a Rewind Debugger recording, read from the
+	 * Rewind Debugger's current recording or opened trace. A camera system's evaluation is recorded each time the camera
+	 * system is drawn in a viewport while the Rewind Debugger records.
+	 */
+
+	/**
+	 * The camera evaluations recorded between two recording times (inclusive), in the order they were traced (by TraceTime).
+	 * An evaluation is traced each time its camera system is drawn, so the same evaluation can be listed more than once,
+	 * with different TraceTimes. When several worlds are recorded, each evaluation's RecordingTime is on its own world's clock.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	GAMEPLAYCAMERASEDITOR_API TArray<FGameplayCameraRecordedEvaluation> GetRecordedCameraEvaluations(const double StartTime, const double EndTime);
+
+	/**
+	 * The text the camera debug view shows for one recorded camera evaluation. Each line is one line of the debug view,
+	 * indented with one tab per level, starting at one tab for the category titles. Values the debug view only draws next
+	 * to its on-screen graphics, such as framing corrections, are not included.
+	 * @param TraceTime The TraceTime of an evaluation from GetRecordedCameraEvaluations.
+	 * @param CameraSystemId The CameraSystemId of that evaluation.
+	 * @param Categories The debug categories to include, as GameplayCameras.Debug.Categories names them (such as "nodetree",
+	 *        "directortree", "blendstacks", "services" or "posestats"; "viewfinder" only draws graphics); all of them when empty.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	GAMEPLAYCAMERASEDITOR_API FString GetRecordedCameraEvaluationDetails(const double TraceTime, const int32 CameraSystemId, const TArray<FString>& Categories);
 
 	//~ USubsystem interface
 	GAMEPLAYCAMERASEDITOR_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;

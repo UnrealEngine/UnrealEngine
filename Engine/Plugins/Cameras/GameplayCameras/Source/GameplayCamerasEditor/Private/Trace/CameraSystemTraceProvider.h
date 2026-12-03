@@ -19,6 +19,8 @@ namespace UE::Cameras
 /** Data for one frame of tracing. */
 struct FCameraSystemTraceFrameData
 {
+	/** The world's elapsed recording time, which the Rewind Debugger timeline shows. */
+	double RecordingTime;
 	int32 CameraSystemID;
 	FVector3d EvaluatedLocation;
 	FRotator3d EvaluatedRotation;
@@ -39,7 +41,7 @@ public:
 
 	FCameraSystemTraceProvider(TraceServices::IAnalysisSession& InSession);
 
-	void AppendFrameData(double InRecordingTime, FCameraSystemTraceFrameData&& InFrameData);
+	void AppendFrameData(const double InTraceTime, FCameraSystemTraceFrameData&& InFrameData);
 
 	const FCameraSystemTraceTimeline* GetTimeline() const { return Timeline.Get(); }	
 

@@ -74,8 +74,8 @@ void FCameraSystemRewindDebuggerExtension::Update(float DeltaTime, IRewindDebugg
 
 			FCameraDebugBlock* ReadBlock = FCameraSystemTrace::ReadEvaluationTrace(
 					FoundFrameData->SerializedBlocks, DebugBlockStorage);
-			ensure(ReadBlock && ReadBlock->GetTypeID() == FRootCameraDebugBlock::StaticTypeID());
-			RootDebugBlock = ReadBlock->CastThisChecked<FRootCameraDebugBlock>();
+			// A trace from a build with debug block types this one lacks can't be read; the reader logs why.
+			RootDebugBlock = ReadBlock ? ReadBlock->CastThis<FRootCameraDebugBlock>() : nullptr;
 		}
 	}
 }

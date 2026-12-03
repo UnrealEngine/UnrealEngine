@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Camera/CameraTypes.h"
+#include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Engine/EngineTypes.h"
 #include "GameplayCameras.h"
@@ -159,6 +160,9 @@ public:
 public:
 
 	static float GetStringViewSize(const UFont* Font, TStringView<TCHAR> TextView);
+
+	/** Appends the given text as RenderText would draw it, without its color tokens. */
+	static void AppendPlainText(const TStringView<TCHAR> TextView, FStringBuilderBase& OutText);
 
 private:
 

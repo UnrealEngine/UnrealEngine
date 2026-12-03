@@ -6,6 +6,7 @@
 #include "CanvasTypes.h"
 #include "Debug/CameraDebugColors.h"
 #include "Engine/Font.h"
+#include "Misc/StringBuilder.h"
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
 
@@ -41,8 +42,30 @@ FDebugTextRenderer::FDebugTextRenderer(FCanvas* InCanvas, const FColor& InDrawCo
 	, DrawColor(InDrawColor)
 	, Font(InFont)
 {
-	LineSpacing = InFont->GetMaxCharHeight();
+	// AppendPlainText parses text without a font.
+	LineSpacing = InFont ? InFont->GetMaxCharHeight() : 0.f;
 	LeftMargin = 0;
+}
+
+void FDebugTextRenderer::AppendPlainText(const TStringView<TCHAR> TextView, FStringBuilderBase& OutText)
+{
+	constexpr FCanvas* NoCanvas = nullptr;
+	constexpr const UFont* NoFont = nullptr;
+	FDebugTextRenderer Parser(NoCanvas, FColor::White, NoFont);
+
+	FDebugTextCommandArray Commands;
+	Parser.ParseText(TextView, Commands);
+	for (const FDebugTextCommand& Command : Commands)
+	{
+		if (const FDebugTextDrawCommand* DrawCommand = Command.TryGet<FDebugTextDrawCommand>())
+		{
+			OutText.Append(DrawCommand->TextView);
+		}
+		else if (Command.IsType<FDebugTextNewLineCommand>())
+		{
+			OutText.AppendChar(TEXT('\n'));
+		}
+	}
 }
 
 void FDebugTextRenderer::RenderText(float StartingDrawY, const TStringView<TCHAR> TextView)
@@ -118,10 +141,16 @@ void FDebugTextRenderer::ParseText(const TStringView<TCHAR> TextView, FDebugText
 			}
 			else if (bIsEOF || bIsNL)
 			{
-				// Unclosed token... just treat the whole thing as a string.
+				// Unclosed token... just treat the whole thing as a string, from its opening brace, and go on with the next line.
 				const bool bAddNewLine = bIsNL || (bIsEOF && bEndWithNewLine);
-				AddDrawCommand(RangeStart, RangeCur, bAddNewLine, OutCommands);
-				break;
+				AddDrawCommand(RangeStart - 1, RangeCur, bAddNewLine, OutCommands);
+				bIsInToken = false;
+				if (bIsEOF)
+				{
+					break;
+				}
+				++RangeCur;
+				RangeStart = RangeCur;
 			}
 			else
 			{

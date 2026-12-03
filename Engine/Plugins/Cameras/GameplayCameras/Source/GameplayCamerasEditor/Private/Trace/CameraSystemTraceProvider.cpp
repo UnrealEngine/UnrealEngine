@@ -15,11 +15,11 @@ FCameraSystemTraceProvider::FCameraSystemTraceProvider(TraceServices::IAnalysisS
 	Timeline = MakeShared<FFrameDataPointTimeline>(Session.GetLinearAllocator());
 }
 
-void FCameraSystemTraceProvider::AppendFrameData(double InRecordingTime, FCameraSystemTraceFrameData&& InFrameData)
+void FCameraSystemTraceProvider::AppendFrameData(const double InTraceTime, FCameraSystemTraceFrameData&& InFrameData)
 {
 	Session.WriteAccessCheck();
 
-	Timeline->AppendEvent(InRecordingTime, MoveTemp(InFrameData));
+	Timeline->AppendEvent(InTraceTime, MoveTemp(InFrameData));
 }
 
 }  // namespace UE::Cameras
