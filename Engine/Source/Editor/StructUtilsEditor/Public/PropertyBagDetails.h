@@ -5,6 +5,7 @@
 #include "InstancedStructDetails.h"
 #include "EdGraph/EdGraphPin.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/ObjectKey.h"
 #include "PropertyBagDetails.generated.h"
 
