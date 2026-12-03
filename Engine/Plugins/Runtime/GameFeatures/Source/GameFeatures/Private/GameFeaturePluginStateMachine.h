@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "Containers/Union.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturePluginOperationResult.h"
@@ -547,15 +548,15 @@ enum class EGameFeaturePluginStateType : uint8
 
 struct FDestinationGameFeaturePluginState;
 struct FErrorGameFeaturePluginState;
+namespace UE::GameFeatures
+{
+	struct FStateObjectHandle;
+}
 
 /** Base class for all game feature plugin states */
 struct FGameFeaturePluginState
 {
-	FGameFeaturePluginState(EGameFeaturePluginState InState, FGameFeaturePluginStateMachineProperties& InStateProperties) 
-		: StateProperties(InStateProperties)
-		, State(InState) 
-	{
-	}
+	FGameFeaturePluginState(EGameFeaturePluginState InState, FGameFeaturePluginStateMachineProperties& InStateProperties);
 	virtual ~FGameFeaturePluginState();
 
 	/** Called when this state becomes the active state */
@@ -574,8 +575,6 @@ struct FGameFeaturePluginState
 	/** Called when this state is no longer the active state */
 	virtual void EndState() {}
 
-	/** Returns the type of state this is */
-	virtual EGameFeaturePluginStateType GetStateType() const { return EGameFeaturePluginStateType::Transition; }
 
 	FDestinationGameFeaturePluginState* AsDestinationState();
 	FErrorGameFeaturePluginState* AsErrorState();
@@ -592,6 +591,15 @@ struct FGameFeaturePluginState
 	virtual bool CanBatchProcess() const;
 	bool IsWaitingForBatchProcessing() const;
 	bool WasBatchProcessed() const;
+
+	/**
+	 * Identifies this object for async callbacks, which resolve it again when they run: the state machine destroys the objects of states it
+	 * is not in, so async work that can outlive EndState must capture this rather than `this`.
+	 */
+	UE::GameFeatures::FStateObjectHandle GetStateObjectHandle() const;
+
+	/** Unique per object, never reused, so a handle never resolves to a newer object made for the same state */
+	const uint64 StateObjectSerial;
 
 protected:
 	/** Builds an end FResult with some minimal error information with overrides for common types we 
@@ -626,23 +634,18 @@ struct FDestinationGameFeaturePluginState : public FGameFeaturePluginState
 	/** Attempt to cancel any pending state transition. */
 	virtual void TryCancelState() override final;
 
-	/** Returns the type of state this is */
-	virtual EGameFeaturePluginStateType GetStateType() const override { return EGameFeaturePluginStateType::Destination; }
 
 	/** Process the state's logic to decide if there should be a state transition. */
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override final;
 
+	/** Callbacks of the requests waiting for a destination. Kept by the state machine, so the destination's object can be destroyed. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDestinationStateReached, UGameFeaturePluginStateMachine* /*Machine*/, const UE::GameFeatures::FResult& /*Result*/);
-	FOnDestinationStateReached OnDestinationStateReached;
 };
 
 /** Base class for error game feature plugin states */
 struct FErrorGameFeaturePluginState : public FDestinationGameFeaturePluginState
 {
 	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
-
-	/** Returns the type of state this is */
-	virtual EGameFeaturePluginStateType GetStateType() const override { return EGameFeaturePluginStateType::Error; }
 };
 
 /** Information about a given plugin state, used to expose information to external code */
@@ -678,8 +681,32 @@ public:
 	UPROPERTY(transient)
 	FGameFeaturePluginStateMachineProperties StateProperties;
 
-	/** All state machine state objects */
-	TUniquePtr<FGameFeaturePluginState> AllStates[EGameFeaturePluginState::MAX];
+	/** Returns the object for InState, creating it if the state machine has not needed it yet or has released it. */
+	FGameFeaturePluginState& GetOrCreateState(EGameFeaturePluginState InState);
+
+	/** Returns the object for InState, or null if it does not exist right now. */
+	FGameFeaturePluginState* FindState(EGameFeaturePluginState InState) const;
+
+	/** Returns the state machine InStateProperties belong to */
+	static UGameFeaturePluginStateMachine* FindOwner(const FGameFeaturePluginStateMachineProperties& InStateProperties);
+
+	/** Returns the callbacks waiting for InDestination, adding an empty entry if there is none */
+	FDestinationGameFeaturePluginState::FOnDestinationStateReached& GetOrAddDestinationCallbacks(EGameFeaturePluginState InDestination);
+
+	/** Removes and returns the callbacks waiting for InDestination, empty if there are none */
+	FDestinationGameFeaturePluginState::FOnDestinationStateReached TakeDestinationCallbacks(EGameFeaturePluginState InDestination);
+
+	/**
+	 * Callbacks of pending requests, per destination they wait for. Usually zero or one entry, so a sparse array rather than one delegate
+	 * per state. Callers add and remove, so never hold a reference into it across a broadcast.
+	 */
+	TArray<TPair<EGameFeaturePluginState, FDestinationGameFeaturePluginState::FOnDestinationStateReached>> DestinationCallbacks;
+
+	/**
+	 * State objects, indexed by state. Null until the state machine enters a state (GameFeaturePlugin.TransientStateObjects), and all
+	 * reset again once it settles. Use GetOrCreateState or FindState rather than indexing directly.
+	 */
+	TStaticArray<TUniquePtr<FGameFeaturePluginState>, EGameFeaturePluginState::MAX> AllStates;
 
 	/* Object responsible for scheduling state machine updates when UE::GameFeatures::bUseNewExecutor is true */
 	UE::GameFeatures::FStateMachineExecutor* Executor = nullptr;

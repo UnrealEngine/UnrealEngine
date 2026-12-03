@@ -790,29 +790,44 @@ void UGameFeaturesSubsystem::Deinitialize()
 	GameFeatureDataExternalAssetsPathCache.Reset();
 #endif
 
-	// Delete all state objects so that they don't try to run destructor logic during GC/shutdown in a way that could access 
-	// already-deleted objects (e.g. GEngine, this subsystem)
-	for (TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
+	// Delete all state objects and pending destination callbacks so that they don't try to run destructor logic during GC/shutdown in a way
+	// that could access already-deleted objects (e.g. GEngine, this subsystem). A callback can own a transition context, which notifies this
+	// subsystem's observers when destroyed. A transition context also runs its completion delegate when destroyed, which can request new
+	// transitions and so add callbacks, state objects or state machines: callbacks are destroyed outside the loops, until none are left or a
+	// bounded number of passes, in case a delegate keeps requesting transitions.
+	static constexpr int32 MaxCallbackReleasePasses = 8;
+	TArray<decltype(UGameFeaturePluginStateMachine::DestinationCallbacks)> PendingDestinationCallbacks;
+	auto ReleaseStateMachine = [&PendingDestinationCallbacks](UGameFeaturePluginStateMachine* StateMachine)
 	{
-		if (Pair.Value)
+		if (StateMachine)
 		{
-			for (TUniquePtr<FGameFeaturePluginState>& Ptr : Pair.Value->AllStates)
+			StateMachine->AllStates = {};
+			if (!StateMachine->DestinationCallbacks.IsEmpty())
 			{
-				Ptr.Reset();
+				PendingDestinationCallbacks.Add(MoveTemp(StateMachine->DestinationCallbacks));
 			}
 		}
-	}
+	};
 
-	for (TObjectPtr<UGameFeaturePluginStateMachine> Terminal : TerminalGameFeaturePluginStateMachines)
+	int32 NumPasses = 0;
+	do
 	{
-		if (Terminal)
+		PendingDestinationCallbacks.Empty();
+
+		for (TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
 		{
-			for (TUniquePtr<FGameFeaturePluginState>& Ptr : Terminal->AllStates)
-			{
-				Ptr.Reset();
-			}
+			ReleaseStateMachine(Pair.Value);
+		}
+
+		for (TObjectPtr<UGameFeaturePluginStateMachine> Terminal : TerminalGameFeaturePluginStateMachines)
+		{
+			ReleaseStateMachine(Terminal);
 		}
 	}
+	while (!PendingDestinationCallbacks.IsEmpty() && ++NumPasses < MaxCallbackReleasePasses);
+
+	ensureMsgf(PendingDestinationCallbacks.IsEmpty(), TEXT("Game feature transition callbacks kept requesting transitions during shutdown, callbacks they add are left to GC"));
+	PendingDestinationCallbacks.Empty();
 
 	// After the state machines are gone so any transition context they held has already finished its batch
 	GameFeaturesSubsystem::ShutdownPakUnmountBatching();
