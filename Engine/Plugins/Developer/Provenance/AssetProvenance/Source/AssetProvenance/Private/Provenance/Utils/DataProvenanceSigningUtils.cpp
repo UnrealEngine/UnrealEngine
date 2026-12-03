@@ -35,8 +35,9 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ErrorCodeType> BeginS
 		return MakeError(ErrorCodeType::SigningNotConfigured);
 	}
 
+	const FSensitiveDataSettings Settings = FAssetProvenanceModule::GetChecked().GetSettingsSnapshot().SensitiveData;
 	TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session =
-		SensitiveSigningSessionUtils::BeginWithProjectSettings(InProvenance, InStorageArgs);
+		SensitiveSigningSessionUtils::BeginWithProjectSettings(InProvenance, InStorageArgs, Settings);
 	if (Session.HasError())
 	{
 		return MakeError(InToErrorCode(Session.GetError()));

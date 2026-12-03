@@ -4,21 +4,15 @@
 
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopedSlowTask.h"
-#include "Provenance/Settings/ProvenanceSettings.h"
 
 namespace UE::AssetProvenance::SensitiveStoreWaitUtilsDetail
 {
-static float GetTimeoutSeconds()
-{
-	return GetDefault<UProvenanceSettings>()->SensitiveData.StorageTimeoutSeconds;
-}
-
-bool WaitWithinTimeout(TFunctionRef<bool(FTimespan)> InWaitFor, const FText& InTaskText)
+bool WaitWithinTimeout(TFunctionRef<bool(FTimespan)> InWaitFor, const FText& InTaskText, float InTimeoutSeconds)
 {
 	constexpr float DialogDelaySeconds = 1.f;
 	constexpr double SliceMilliseconds = 100.0;
 
-	const double Deadline = FPlatformTime::Seconds() + GetTimeoutSeconds();
+	const double Deadline = FPlatformTime::Seconds() + InTimeoutSeconds;
 	const FTimespan Slice = FTimespan::FromMilliseconds(SliceMilliseconds);
 
 	FScopedSlowTask SlowTask(0.f, InTaskText);
@@ -36,14 +30,11 @@ bool WaitWithinTimeout(TFunctionRef<bool(FTimespan)> InWaitFor, const FText& InT
 	return true;
 }
 
-Sensitivity::FSensitiveDataStoreError MakeTimeoutError()
+Sensitivity::FSensitiveDataStoreError MakeTimeoutError(float InTimeoutSeconds)
 {
 	using namespace Sensitivity;
 
-	const FString Message = FString::Printf(
-		TEXT("The storage service did not answer within %.1f seconds. "),
-		GetTimeoutSeconds()
-		);
+	const FString Message = FString::Printf(TEXT("The storage service did not answer within %.1f seconds. "), InTimeoutSeconds);
 	return FSensitiveDataStoreError{ .ErrorCode = ESensitiveDataStoreErrorCode::Unavailable, .Message = Message };
 }
 }

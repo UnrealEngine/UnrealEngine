@@ -7,16 +7,11 @@
 #include "IProvenanceC2PAModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "LogProvenanceC2PA.h"
-#include "Misc/Attribute.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/ProvenanceStandardC2PA.h"
-#include "Provenance/Settings/EngineIdentitySettings.h"
-#include "Provenance/Settings/ProvenanceSettings.h"
-#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/Signing/StandardSigningSetupC2PA.h"
-#include "Settings/ProvenanceSettingsPerUserC2PA.h"
-#include "UObject/UObjectGlobals.h"
 
 namespace UE::ProvenanceC2PA
 {
@@ -36,9 +31,16 @@ static FString GetLibraryPath()
 #endif
 }
 
+FProvenanceC2PAModule& FProvenanceC2PAModule::GetChecked()
+{
+	return FModuleManager::GetModuleChecked<FProvenanceC2PAModule>(TEXT("ProvenanceC2PA"));
+}
+
 void FProvenanceC2PAModule::StartupModule()
 {
 #if WITH_C2PA
+	using namespace AssetProvenance;
+
 	const FString LibraryPath = ModuleDetail::GetLibraryPath();
 	if (LibraryPath.IsEmpty())
 	{
@@ -53,17 +55,16 @@ void FProvenanceC2PAModule::StartupModule()
 		return;
 	}
 
-	ProvenanceStandard = MakeShared<FProvenanceStandardC2PA>(
-		TAttribute<FSigningSettingsC2PA>::CreateLambda([] { return GetDefault<UProvenanceSettingsPerUserC2PA>()->SigningSettings; }),
-		TAttribute<FEngineIdentitySettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->EngineIdentity; }),
-		TAttribute<FProvenanceThumbnailSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->Thumbnails; }),
-		TAttribute<AssetProvenance::FSensitiveDataSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->SensitiveData; })
-		);
-	const AssetProvenance::FProvenanceStandardRegistration Registration{
+	SettingsSynchronizer = MakeUnique<FSettingsSynchronizerC2PA>();
+
+	// Workers cannot call IAssetProvenanceModule::Get, so the standard gets the module here.
+	IAssetProvenanceModule& AssetProvenanceModule = IAssetProvenanceModule::Get();
+	ProvenanceStandard = MakeShared<FProvenanceStandardC2PA>(*SettingsSynchronizer, AssetProvenanceModule);
+	const FProvenanceStandardRegistration Registration{
 		.Standard = ProvenanceStandard.ToSharedRef(),
-		.SigningSetup = MakeShared<FStandardSigningSetupC2PA>()
+		.SigningSetup = MakeShared<FStandardSigningSetupC2PA>(*SettingsSynchronizer)
 	};
-	AssetProvenance::IAssetProvenanceModule::Get().RegisterProvenanceStandard(StandardIdentifier, Registration);
+	AssetProvenanceModule.RegisterProvenanceStandard(StandardIdentifier, Registration);
 #endif
 }
 
@@ -78,12 +79,19 @@ void FProvenanceC2PAModule::ShutdownModule()
 		}
 		ProvenanceStandard.Reset();
 	}
+	SettingsSynchronizer.Reset();
 
 	if (LibraryHandle)
 	{
 		FPlatformProcess::FreeDllHandle(LibraryHandle);
 		LibraryHandle = nullptr;
 	}
+}
+
+FSettingsSnapshotC2PA FProvenanceC2PAModule::GetSettingsSnapshot() const
+{
+	check(SettingsSynchronizer);
+	return SettingsSynchronizer->GetSnapshot();
 }
 
 IMPLEMENT_MODULE(FProvenanceC2PAModule, ProvenanceC2PA);

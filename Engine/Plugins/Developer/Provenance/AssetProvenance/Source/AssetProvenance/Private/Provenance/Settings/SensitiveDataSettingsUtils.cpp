@@ -2,14 +2,12 @@
 
 #include "Provenance/Settings/SensitiveDataSettingsUtils.h"
 
-#include "Provenance/Settings/ProvenanceSettings.h"
-
 namespace UE::AssetProvenance::SensitiveDataSettingsUtils
 {
-bool ShouldDropUnstorableSensitiveData()
+bool ShouldDropUnstorableSensitiveData(EUnstorableSensitiveDataHandling InHandling)
 {
 	static_assert(static_cast<int32>(EUnstorableSensitiveDataHandling::Count) == 4, "EUnstorableSensitiveDataHandling gained a value.");
-	switch (GetDefault<UProvenanceSettings>()->SensitiveData.UnstorableSensitiveData)
+	switch (InHandling)
 	{
 	case EUnstorableSensitiveDataHandling::Drop:
 		[[fallthrough]];

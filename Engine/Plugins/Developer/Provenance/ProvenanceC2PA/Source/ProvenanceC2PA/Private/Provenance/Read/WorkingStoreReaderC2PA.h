@@ -17,6 +17,8 @@ class FJsonObject;
 
 namespace UE::ProvenanceC2PA
 {
+class FSettingsSynchronizerC2PA;
+
 /** One recorded ingredient's archive, as it was read. */
 struct FParsedIngredientArchiveC2PA
 {
@@ -46,12 +48,14 @@ public:
 
 	/**
 	 * @param InAssetData The state of the asset being read. Must outlive this object.
+	 * @param InSettingsSynchronizer Read once per rebuild of the readers, to open the archives. Must stay valid while this object is used.
 	 * @param InEngineIdentitySettings How much the readers below may say about the builds the history recorded. Handed
 	 * on rather than read here; only the version being recorded has anything left to decide. @see FHistoryUnrealReaderC2PA
 	 * @param InThumbnailSettings Whether the version being recorded reports the thumbnail it holds.
 	 */
 	FWorkingStoreReaderC2PA(
 		FAssetDataC2PA& InAssetData,
+		const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
 		TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
 		TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings
 		);
@@ -69,7 +73,11 @@ protected:
 
 private:
 
+	/** The asset being read. */
 	FAssetDataC2PA& AssetData;
+
+	/** Read once per rebuild of the readers, to open the archives. */
+	const FSettingsSynchronizerC2PA& SettingsSynchronizer;
 
 	/** Handed to each reader over the recorded version as it is built. */
 	TAttribute<FEngineIdentitySettings> EngineIdentitySettings;

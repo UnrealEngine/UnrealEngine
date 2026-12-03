@@ -6,6 +6,7 @@
 #include "IAssetProvenanceModule.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/Interface/Asset/UnrealAssetProvenanceManager.h"
+#include "Provenance/Settings/ProvenanceSettingsSynchronizer.h"
 #include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Sensitivity/SensitiveDataServiceRegistry.h"
 #include "Templates/SharedPointer.h"
@@ -17,7 +18,7 @@ class FAssetProvenanceModule : public IAssetProvenanceModule
 {
 public:
 
-	/** Loads the module on demand, like IAssetProvenanceModule::Get. */
+	/** On the game thread, loads the module on demand, like IAssetProvenanceModule::Get. Off it, the module must be loaded. */
 	static FAssetProvenanceModule& GetChecked();
 
 	/** GetSigningSetupWorkflow as the concrete type, which also offers PrepareSigning. */
@@ -35,6 +36,7 @@ public:
 	virtual TArray<FProvenanceStandardRef> GetStandards() const override { return RegisteredStandards; }
 	virtual TOptional<FProvenanceStandardRef> GetDefaultStandard() const override;
 	virtual IUnrealAssetProvenanceManager& GetProvenanceAccess() override { return *ProvenanceAccess; }
+	virtual FProvenanceSettingsSnapshot GetSettingsSnapshot() const override { return SettingsSynchronizer->GetSnapshot(); }
 	virtual Sensitivity::ISensitiveDataServiceRegistry& GetSensitiveDataServiceRegistry() override { return SensitiveDataServiceRegistry; }
 	//~ End IAssetProvenanceModule Interface
 
@@ -47,6 +49,9 @@ private:
 
 	/** Shared with every proxy, which may outlive the module during shutdown. */
 	const TSharedRef<FSigningSetupWorkflow> SigningSetupWorkflow = MakeShared<FSigningSetupWorkflow>();
+
+	/** Publishes UProvenanceSettings to other threads. Valid between StartupModule and ShutdownModule. */
+	TUniquePtr<FProvenanceSettingsSynchronizer> SettingsSynchronizer;
 
 	/** Lives exactly as long as the module does, because it watches engine-wide delegates while it exists. */
 	TUniquePtr<FUnrealAssetProvenanceManager> ProvenanceAccess;

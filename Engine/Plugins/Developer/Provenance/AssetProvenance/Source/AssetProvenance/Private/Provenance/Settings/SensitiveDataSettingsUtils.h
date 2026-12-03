@@ -2,9 +2,11 @@
 
 #pragma once
 
-/** Reads what the project settings say about sensitive provenance data. */
+#include "Provenance/Settings/EUnstorableSensitiveDataHandling.h"
+
+/** Interprets what the project settings say about sensitive provenance data. */
 namespace UE::AssetProvenance::SensitiveDataSettingsUtils
 {
-/** @return Whether the project settings ask signing to leave out sensitive data that has nowhere to be stored. */
-bool ShouldDropUnstorableSensitiveData();
+/** @return Whether InHandling asks signing to leave out sensitive data that has nowhere to be stored. */
+bool ShouldDropUnstorableSensitiveData(EUnstorableSensitiveDataHandling InHandling);
 }

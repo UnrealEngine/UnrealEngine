@@ -216,12 +216,18 @@ static bool IsReadableManifestStore(C2paFFI::C2paContext& InContext, const TArra
  * Checked while the caller can still act on it. Nothing removes a recorded ingredient, so data that only fails at
  * signing takes every later signature of the asset down with it.
  *
+ * @param InId The identifier the ingredient is named under.
+ * @param InCapturedData What the capture handed over.
+ * @param InContextSettings Applied to InOutReadContext when it is created.
+ * @param InTrustSettings Applied to InOutReadContext when it is created.
  * @param InOutReadContext The context to read through, created here on first use so that an action names however many
  * ingredients on one context, and an action naming none pays for nothing.
  */
 static TValueOrError<void, AssetProvenance::FAddIngredientError> CheckCapturedData(
 	FStringView InId,
 	const TArray<uint8>& InCapturedData,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	C2paFFI::C2paContext*& InOutReadContext)
 {
 	if (InCapturedData.IsEmpty())
@@ -242,7 +248,7 @@ static TValueOrError<void, AssetProvenance::FAddIngredientError> CheckCapturedDa
 
 	if (!InOutReadContext)
 	{
-		InOutReadContext = C2paContextUtils::CreateWorkingStoreReadContext();
+		InOutReadContext = C2paContextUtils::CreateWorkingStoreReadContext(InContextSettings, InTrustSettings);
 	}
 
 	if (!InOutReadContext)
@@ -442,7 +448,7 @@ TValueOrError<void, AssetProvenance::FAddIngredientError> FActionBuilderC2PA::Ad
 	// capture going stale in between is still noticed. @see CapturePendingIngredients
 	const TArray<uint8> CapturedData = InCaptured->GetExportData();
 	const TValueOrError<void, AssetProvenance::FAddIngredientError> CapturedDataCheck =
-		ActionBuilderDetail::CheckCapturedData(Named.ID, CapturedData, ReadContext);
+		ActionBuilderDetail::CheckCapturedData(Named.ID, CapturedData, ContextSettings, TrustSettings, ReadContext);
 	if (CapturedDataCheck.HasError())
 	{
 		return CapturedDataCheck;

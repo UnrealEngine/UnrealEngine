@@ -9,6 +9,8 @@
 #include "Provenance/Interface/IContentFileProvenance.h"
 #include "Provenance/Read/ManifestStoreReaderC2PA.h"
 #include "Provenance/Settings/EngineIdentitySettings.h"
+#include "Settings/ContextSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -39,13 +41,17 @@ public:
 	 * @param InStore The store already read out of the file. The readers are built from it here rather than passed in
 	 * ready-made, so that the bytes they refer to are this object's copy rather than whoever read the file first.
 	 * @param InEngineIdentitySettings Read when this file is captured as an ingredient, that being a manifest of its own.
+	 * @param InContextSettings Applied to every context this object creates, for reading and for capturing.
+	 * @param InTrustSettings Decides which signers the reads and captures report as trusted.
 	 */
 	FContentFileProvenanceC2PA(
 		TArray<uint8> InContent,
 		TArray<uint8> InDetachedManifest,
 		FString InFormat,
 		TSharedPtr<FJsonObject> InStore,
-		TAttribute<FEngineIdentitySettings> InEngineIdentitySettings
+		TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
+		FContextSettings InContextSettings,
+		FTrustSettings InTrustSettings
 		);
 
 	//~ Begin IContentFileProvenance Interface
@@ -61,10 +67,19 @@ private:
 	/** Empty where the store is inside Content. Declared before the readers for the same reason as Content. */
 	const TArray<uint8> DetachedManifest;
 
+	/** MIME type or extension of Content, or empty to have the library work it out. */
 	const FString Format;
 
+	/** Read when this file is captured as an ingredient. */
 	TAttribute<FEngineIdentitySettings> EngineIdentitySettings;
 
+	/** Applied to every context this object creates. Declared before the readers, which are built with it. */
+	const FContextSettings ContextSettings;
+
+	/** Decides which signers the reads and captures report as trusted. Declared before the readers for the same reason. */
+	const FTrustSettings TrustSettings;
+
+	/** Answers everything Read is asked. */
 	FManifestStoreReaderC2PA ManifestReader;
 
 	/**

@@ -94,7 +94,8 @@ static void LogParentArchiveJson(const FString& InAssetPath, const TArray<uint8>
 		return;
 	}
 
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateWorkingStoreReadContext();
+	const FSettingsSnapshotC2PA Settings = FProvenanceC2PAModule::GetChecked().GetSettingsSnapshot();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateWorkingStoreReadContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return;

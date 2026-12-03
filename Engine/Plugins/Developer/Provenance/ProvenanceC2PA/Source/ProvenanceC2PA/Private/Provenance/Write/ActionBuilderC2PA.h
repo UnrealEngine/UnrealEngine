@@ -17,6 +17,8 @@
 #include "Provenance/Errors/AddIngredientError.h"
 #include "Provenance/Interface/Write/IActionBuilder.h"
 #include "Provenance/Utils/ActionMetaDataBuilder.h"
+#include "Settings/ContextSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
@@ -77,9 +79,13 @@ public:
 	 * identifier is unique or not against data already in hand, with no round trip and nothing to heal. Bytes are the
 	 * exception: provenance data captured from another asset is read here, because only reading it says whether anything
 	 * can be recorded from it. @see c2pa.validateCapturedIngredients
+	 * @param InContextSettings Applied to the context that reads captured data back. Must outlive this object.
+	 * @param InTrustSettings Applied to the same context. Must outlive this object.
 	 */
-	explicit FActionBuilderC2PA(const FManifestHistory& InHistory)
+	FActionBuilderC2PA(const FManifestHistory& InHistory, const FContextSettings& InContextSettings, const FTrustSettings& InTrustSettings)
 		: History(InHistory)
+		, ContextSettings(InContextSettings)
+		, TrustSettings(InTrustSettings)
 	{}
 
 	~FActionBuilderC2PA();
@@ -110,7 +116,14 @@ public:
 
 private:
 
+	/** What has already been recorded. */
 	const FManifestHistory& History;
+
+	/** Applied to ReadContext. */
+	const FContextSettings& ContextSettings;
+
+	/** Applied to ReadContext. */
+	const FTrustSettings& TrustSettings;
 
 	/**
 	 * Reads captured provenance data back to check it, built on the first ingredient that needs it and null until then.

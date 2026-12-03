@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Data/ProvenanceStandardRegistration.h"
+#include "Provenance/Settings/ProvenanceSettingsSnapshot.h"
 #include "Sensitivity/Data/SensitiveDataServiceRef.h"
 #include "Sensitivity/Errors/ESensitiveDataServiceLookupError.h"
 #include "Templates/ValueOrError.h"
@@ -85,6 +86,9 @@ public:
 	/** @return The storage service the project settings name, or why there is none to use. */
 	ASSETPROVENANCE_API TValueOrError<Sensitivity::FSensitiveDataServiceRef, Sensitivity::ESensitiveDataServiceLookupError>
 	GetConfiguredSensitiveDataService();
+
+	/** @return On the game thread, the current UProvenanceSettings. Off it, UProvenanceSettings as last published. */
+	virtual FProvenanceSettingsSnapshot GetSettingsSnapshot() const = 0;
 
 	/**
 	 * @return The one place to read or edit an asset's provenance data.

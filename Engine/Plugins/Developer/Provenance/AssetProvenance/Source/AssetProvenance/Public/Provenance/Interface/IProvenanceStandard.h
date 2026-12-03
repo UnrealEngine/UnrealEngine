@@ -28,6 +28,9 @@ class IManifestBuilder;
 /**
  * A provenance standard's raw entry point: create or import a file's provenance data here. 
  * @see IUnrealAssetProvenanceManager to attach the result to a UObject; this knows nothing about UAssets.
+ *
+ * Do not use an object this standard creates after the standard is unregistered from IAssetProvenanceModule.
+ * Destroying one later is safe.
  */
 class IProvenanceStandard
 {

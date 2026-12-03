@@ -5,6 +5,7 @@
 #include "LogProvenanceC2PA.h"
 #include "Misc/Paths.h"
 #include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/Signing/LocalCredentialUtilsC2PA.h"
 #include "Settings/ProvenanceSettingsPerUserC2PA.h"
 
@@ -33,26 +34,37 @@ static bool IsSigningSetUp(const FSigningSettingsC2PA& InSettings, const LocalCr
 	return bAnythingConfigured && (!PointsAtGeneratedFiles(InSettings, InPaths) || LocalCredentialUtils::AreUsable(InPaths));
 }
 
+/** Points InSettings at the credentials in InPaths and trusts their root. Does not call SaveConfig. */
 static void WriteSettings(UProvenanceSettingsPerUserC2PA& InSettings, const LocalCredentialUtils::FLocalCredentialPaths& InPaths)
 {
-	InSettings.SigningSettings.Algorithm = ESigningAlgorithmC2PA::Es256;
-	InSettings.SigningSettings.CertificateChainFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.CertificateChain);
-	InSettings.SigningSettings.PrivateKeyFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.PrivateKey);
-
 	// Appended, never replacing: the anchors already listed keep trusting what earlier generations and other signers signed.
-	InSettings.TrustSettings.TrustAnchorFiles.AddDefaulted_GetRef().FilePath = ConfiguredPathUtils::ToConfigured(InPaths.TrustAnchor);
+	// Each setter publishes a snapshot. Trust goes first, so no snapshot has credentials whose root it does not trust.
+	FTrustSettings TrustSettings = InSettings.GetTrustSettings();
+	TrustSettings.TrustAnchorFiles.AddDefaulted_GetRef().FilePath = ConfiguredPathUtils::ToConfigured(InPaths.TrustAnchor);
+	InSettings.SetTrustSettings(TrustSettings);
+
+	FSigningSettingsC2PA SigningSettings = InSettings.GetSigningSettings();
+	SigningSettings.Algorithm = ESigningAlgorithmC2PA::Es256;
+	SigningSettings.CertificateChainFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.CertificateChain);
+	SigningSettings.PrivateKeyFile.FilePath = ConfiguredPathUtils::ToConfigured(InPaths.PrivateKey);
+	InSettings.SetSigningSettings(SigningSettings);
 }
 }
 
 namespace UE::ProvenanceC2PA
 {
+FStandardSigningSetupC2PA::FStandardSigningSetupC2PA(const FSettingsSynchronizerC2PA& InSettingsSynchronizer)
+	: SettingsSynchronizer(InSettingsSynchronizer)
+{
+}
+
 AssetProvenance::ESetUpDefaultSigningResult FStandardSigningSetupC2PA::SetUpDefaultSigningIfNeeded()
 {
 	using namespace StandardSigningSetupDetail;
 	using AssetProvenance::ESetUpDefaultSigningResult;
 
 	const LocalCredentialUtils::FLocalCredentialPaths Paths = LocalCredentialUtils::MakePaths();
-	if (IsSigningSetUp(GetDefault<UProvenanceSettingsPerUserC2PA>()->SigningSettings, Paths))
+	if (IsSigningSetUp(GetDefault<UProvenanceSettingsPerUserC2PA>()->GetSigningSettings(), Paths))
 	{
 		return ESetUpDefaultSigningResult::AlreadySetUp;
 	}
@@ -74,7 +86,7 @@ AssetProvenance::ESetUpDefaultSigningResult FStandardSigningSetupC2PA::SetUpDefa
 bool FStandardSigningSetupC2PA::CanSign() const
 {
 #if WITH_C2PA
-	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(GetDefault<UProvenanceSettingsPerUserC2PA>()->SigningSettings);
+	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SettingsSynchronizer.GetSnapshot().Signing);
 	if (!Signer)
 	{
 		return false;

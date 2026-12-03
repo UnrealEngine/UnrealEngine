@@ -17,6 +17,28 @@ class PROVENANCEC2PA_API UProvenanceSettingsGlobalC2PA : public UDeveloperSettin
 
 public:
 
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate& OnChanged() { return OnChangedDelegate; }
+
+	const FProvenanceC2PA_ContextSettings& GetContextSettings() const { return ContextSettings; }
+
+	/** Does not call SaveConfig. */
+	void SetContextSettings(const FProvenanceC2PA_ContextSettings& InContextSettings);
+
+	//~ Begin UObject Interface
+	virtual void PostReloadConfig(FProperty* InPropertyThatWasLoaded) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
+#endif
+	//~ End UObject Interface
+
+private:
+
+	/** How the C2PA library behaves when it reads and signs manifests. */
 	UPROPERTY(EditAnywhere, config, Category = "Context")
 	FProvenanceC2PA_ContextSettings ContextSettings;
+
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate OnChangedDelegate;
 };

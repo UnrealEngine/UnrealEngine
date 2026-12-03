@@ -24,13 +24,44 @@ class ASSETPROVENANCE_API UProvenanceSettings : public UDeveloperSettings
 
 public:
 
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate& OnChanged() { return OnChangedDelegate; }
+
+	const FEngineIdentitySettings& GetEngineIdentity() const { return EngineIdentity; }
+	const FProvenanceThumbnailSettings& GetThumbnails() const { return Thumbnails; }
+	const FAssetProvenance_SensitiveDataSettings& GetSensitiveData() const { return SensitiveData; }
+
+	/** Does not call SaveConfig. */
+	void SetEngineIdentity(const FEngineIdentitySettings& InEngineIdentity);
+
+	/** Does not call SaveConfig. */
+	void SetThumbnails(const FProvenanceThumbnailSettings& InThumbnails);
+
+	/** Does not call SaveConfig. */
+	void SetSensitiveData(const FAssetProvenance_SensitiveDataSettings& InSensitiveData);
+
+	//~ Begin UObject Interface
+	virtual void PostReloadConfig(FProperty* InPropertyThatWasLoaded) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
+#endif
+	//~ End UObject Interface
+
+private:
+
+	/** How the engine identifies itself in signed manifests. */
 	UPROPERTY(EditAnywhere, config, Category = "Engine Identity")
 	FEngineIdentitySettings EngineIdentity;
 
+	/** Whether and how thumbnails are embedded in signed manifests. */
 	UPROPERTY(EditAnywhere, config, Category = "Thumbnails")
 	FProvenanceThumbnailSettings Thumbnails;
 
 	/** Which provenance data is sensitive, and where it is stored instead of being published in a manifest. */
 	UPROPERTY(EditAnywhere, config, Category = "Sensitive Data")
 	FAssetProvenance_SensitiveDataSettings SensitiveData;
+
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate OnChangedDelegate;
 };

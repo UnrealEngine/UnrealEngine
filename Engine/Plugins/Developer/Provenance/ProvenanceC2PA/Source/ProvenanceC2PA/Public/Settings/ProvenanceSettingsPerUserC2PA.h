@@ -19,9 +19,42 @@ class PROVENANCEC2PA_API UProvenanceSettingsPerUserC2PA : public UDeveloperSetti
 	GENERATED_BODY()
 public:
 
+	UProvenanceSettingsPerUserC2PA()
+	{
+		GeneratedCredentialDirectory.Path = TEXT("Saved/Provenance");
+	}
+
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate& OnChanged() { return OnChangedDelegate; }
+
+	const FSigningSettingsC2PA& GetSigningSettings() const { return SigningSettings; }
+	const FProvenanceC2PA_TrustSettings& GetTrustSettings() const { return TrustSettings; }
+	const FDirectoryPath& GetGeneratedCredentialDirectory() const { return GeneratedCredentialDirectory; }
+
+	/** Does not call SaveConfig. */
+	void SetSigningSettings(const FSigningSettingsC2PA& InSigningSettings);
+
+	/** Does not call SaveConfig. */
+	void SetTrustSettings(const FProvenanceC2PA_TrustSettings& InTrustSettings);
+
+	/** Does not call SaveConfig. */
+	void SetGeneratedCredentialDirectory(const FDirectoryPath& InGeneratedCredentialDirectory);
+
+	//~ Begin UObject Interface
+	virtual void PostReloadConfig(FProperty* InPropertyThatWasLoaded) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
+#endif
+	//~ End UObject Interface
+
+private:
+
+	/** The credentials to sign with. */
 	UPROPERTY(EditAnywhere, config, Category = "Signing")
 	FSigningSettingsC2PA SigningSettings;
 
+	/** Which signers are trusted when a manifest is validated. */
 	UPROPERTY(EditAnywhere, config, Category = "Trust")
 	FProvenanceC2PA_TrustSettings TrustSettings;
 
@@ -32,8 +65,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Signing", meta = (RelativeToGameDir))
 	FDirectoryPath GeneratedCredentialDirectory;
 
-	UProvenanceSettingsPerUserC2PA()
-	{
-		GeneratedCredentialDirectory.Path = TEXT("Saved/Provenance");
-	}
+	/** Broadcast after any setting changes: through a setter, in the editor, on undo, or on a config reload. */
+	FSimpleMulticastDelegate OnChangedDelegate;
 };

@@ -11,30 +11,32 @@
 
 namespace UE::AssetProvenance::SensitiveStoreWaitUtilsDetail
 {
-/** @return Whether InWaitFor reported the request done before the project's StorageTimeoutSeconds passed. */
-bool WaitWithinTimeout(TFunctionRef<bool(FTimespan)> InWaitFor, const FText& InTaskText);
+/** @return Whether InWaitFor reported the request done before InTimeoutSeconds passed. */
+bool WaitWithinTimeout(TFunctionRef<bool(FTimespan)> InWaitFor, const FText& InTaskText, float InTimeoutSeconds);
 
-Sensitivity::FSensitiveDataStoreError MakeTimeoutError();
+/** @return The error a request reports when it did not answer within InTimeoutSeconds. */
+Sensitivity::FSensitiveDataStoreError MakeTimeoutError(float InTimeoutSeconds);
 }
 
 namespace UE::AssetProvenance::SensitiveStoreWaitUtils
 {
 /**
- * Waits for InFuture on the calling thread, up to the project's StorageTimeoutSeconds, and shows InTaskText if it takes a while.
+ * Waits for InFuture on the calling thread, up to InTimeoutSeconds, and shows InTaskText if it takes a while.
+ * @param InTimeoutSeconds Usually FSensitiveDataSettings::StorageTimeoutSeconds from the snapshot of the signing call.
  * @return What the storage service answered, or Unavailable if it did not answer in time.
  */
 template<typename ValueType>
 TValueOrError<ValueType, Sensitivity::FSensitiveDataStoreError> WaitForStore(
-	TFuture<TValueOrError<ValueType, Sensitivity::FSensitiveDataStoreError>> InFuture, const FText& InTaskText
+	TFuture<TValueOrError<ValueType, Sensitivity::FSensitiveDataStoreError>> InFuture, const FText& InTaskText, float InTimeoutSeconds
 	)
 {
 	const bool bAnswered = SensitiveStoreWaitUtilsDetail::WaitWithinTimeout(
-		[&InFuture](FTimespan InSlice) { return InFuture.WaitFor(InSlice); }, InTaskText
+		[&InFuture](FTimespan InSlice) { return InFuture.WaitFor(InSlice); }, InTaskText, InTimeoutSeconds
 		);
 	if (!bAnswered)
 	{
 		// The request is abandoned, not cancelled: if it still lands, only the backend's own expiry removes its records.
-		return MakeError(SensitiveStoreWaitUtilsDetail::MakeTimeoutError());
+		return MakeError(SensitiveStoreWaitUtilsDetail::MakeTimeoutError(InTimeoutSeconds));
 	}
 
 	return InFuture.Consume();

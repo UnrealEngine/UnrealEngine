@@ -18,7 +18,12 @@
 namespace UE::ProvenanceC2PA::ContentFileDetail
 {
 static FReadManifestsC2PA ReadManifestsFromContent(
-	TSharedPtr<FJsonObject> InStore, const TArray<uint8>& InContent, const TArray<uint8>& InDetachedManifest, FStringView InFormat
+	TSharedPtr<FJsonObject> InStore,
+	const TArray<uint8>& InContent,
+	const TArray<uint8>& InDetachedManifest,
+	FStringView InFormat,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
 	)
 {
 #if WITH_C2PA
@@ -28,7 +33,9 @@ static FReadManifestsC2PA ReadManifestsFromContent(
 		.Bytes = InContent,
 		.MediaType = FString(InFormat),
 		.DetachedManifest = InDetachedManifest.IsEmpty() ? nullptr : &InDetachedManifest,
-		.bVerify = true };
+		.bVerify = true,
+		.ContextSettings = InContextSettings,
+		.TrustSettings = InTrustSettings };
 	return ReadManifests::BuildManifests(MoveTemp(InStore), Source);
 #else
 	return FReadManifestsC2PA();
@@ -46,10 +53,12 @@ static bool CaptureWorkingStore(
 	const TArray<uint8>& InDetachedManifest,
 	FStringView InFormat,
 	const FEngineIdentitySettings& InEngineIdentity,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	TArray<uint8>& OutArchive)
 {
 #if WITH_C2PA
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(InContextSettings, InTrustSettings);
 	if (!Context)
 	{
 		return false;
@@ -60,7 +69,9 @@ static bool CaptureWorkingStore(
 	// consumer takes the archive's one ingredient either way.
 	if (!InDetachedManifest.IsEmpty())
 	{
-		return ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContent, InFormat, InDetachedManifest, /*InTitle*/ FStringView(), OutArchive);
+		return ParentArchiveUtils::CaptureWithDetachedManifest(
+			*Context, InContextSettings, InTrustSettings, InContent, InFormat, InDetachedManifest, /*InTitle*/ FStringView(), OutArchive
+			);
 	}
 
 	return WorkingStoreUtils::CaptureWorkingStoreFromContentFile(*Context, InContent, InFormat, InEngineIdentity, OutArchive);
@@ -78,12 +89,18 @@ FContentFileProvenanceC2PA::FContentFileProvenanceC2PA(
 	TArray<uint8> InDetachedManifest,
 	FString InFormat,
 	TSharedPtr<FJsonObject> InStore,
-	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings)
+	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
+	FContextSettings InContextSettings,
+	FTrustSettings InTrustSettings)
 	: Content(MoveTemp(InContent))
 	, DetachedManifest(MoveTemp(InDetachedManifest))
 	, Format(MoveTemp(InFormat))
 	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
-	, ManifestReader(ContentFileDetail::ReadManifestsFromContent(MoveTemp(InStore), Content, DetachedManifest, Format))
+	, ContextSettings(MoveTemp(InContextSettings))
+	, TrustSettings(MoveTemp(InTrustSettings))
+	, ManifestReader(
+		ContentFileDetail::ReadManifestsFromContent(MoveTemp(InStore), Content, DetachedManifest, Format, ContextSettings, TrustSettings)
+		)
 {
 }
 
@@ -102,7 +119,10 @@ TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance:
 	// No NeedsManifest case, unlike an asset: nothing here holds changes that signing would settle, so a failure below is
 	// the library refusing the file rather than the file being asked for too early.
 	TArray<uint8> Archive;
-	if (!ContentFileDetail::CaptureWorkingStore(Content, DetachedManifest, Format, EngineIdentitySettings.Get(), Archive))
+	const bool bCaptured = ContentFileDetail::CaptureWorkingStore(
+		Content, DetachedManifest, Format, EngineIdentitySettings.Get(), ContextSettings, TrustSettings, Archive
+		);
+	if (!bCaptured)
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture the content file's provenance, so it cannot be recorded as an ingredient.");
 		return MakeError(AssetProvenance::FCaptureAsIngredientError(AssetProvenance::ECaptureAsIngredientErrorCode::GenericError));

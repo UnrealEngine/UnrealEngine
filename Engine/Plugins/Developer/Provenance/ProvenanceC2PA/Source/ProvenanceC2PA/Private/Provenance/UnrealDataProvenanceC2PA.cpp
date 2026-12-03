@@ -2,12 +2,14 @@
 
 #include "Provenance/UnrealDataProvenanceC2PA.h"
 
+#include "IAssetProvenanceModule.h"
 #include "LogProvenanceC2PA.h"
 #include "Provenance/Data/AssetDataSerializationUtils.h"
 #include "Provenance/Data/CapturedIngredientC2PA.h"
 #include "Provenance/Data/History/Actions/RecordedAction.h"
 #include "Provenance/Data/History/UnsignedChangesUtils.h"
 #include "Provenance/Sensitive/SensitiveItemUtilsC2PA.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/Signing/PendingRollForwardC2PA.h"
 #include "Provenance/Write/EngineIdentityUpdate.h"
 #include "Templates/UnrealTemplate.h"
@@ -227,10 +229,17 @@ static void LogSignedSizes(
  * wrote, which is the whole point: a check fed from the writer's own buffer would pass whether or not the file agrees.
  *
  * @param InPatchedHost Read from the start, so a handle positioned anywhere else has to be rewound first.
+ * @param InFormat The host's media type.
+ * @param InManifest The manifest written into the host.
+ * @param InSettings Sets up the verifying context.
  */
-static bool VerifyPatchedHost(IFileHandle& InPatchedHost, FStringView InFormat, const TArray<uint8>& InManifest)
+static bool VerifyPatchedHost(
+	IFileHandle& InPatchedHost, FStringView InFormat, const TArray<uint8>& InManifest, const FSettingsSnapshotC2PA& InSettings
+	)
 {
-	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InPatchedHost, InFormat, InManifest);
+	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(
+		InPatchedHost, InFormat, InManifest, InSettings.Context, InSettings.Trust
+		);
 	if (!Report)
 	{
 		return false;
@@ -283,9 +292,14 @@ static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& In
  * Captures a file that was just exported with the manifest embedded as the version the asset continues.
  *
  * @param InExportedFile Read in full from the start.
+ * @param InFormat The exported file's media type.
+ * @param InSettings Sets up the verifying context.
+ * @param OutArchive Receives the parent archive.
  * @return Whether OutArchive was filled in. The reason for a failure is already logged.
  */
-static bool CaptureExportedParent(IFileHandle& InExportedFile, FStringView InFormat, TArray<uint8>& OutArchive)
+static bool CaptureExportedParent(
+	IFileHandle& InExportedFile, FStringView InFormat, const FSettingsSnapshotC2PA& InSettings, TArray<uint8>& OutArchive
+	)
 {
 	if (!InExportedFile.Seek(0))
 	{
@@ -294,7 +308,7 @@ static bool CaptureExportedParent(IFileHandle& InExportedFile, FStringView InFor
 	}
 
 	// A verifying context of its own: the manifest embedded in the export is checked as it is captured.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(InSettings.Context, InSettings.Trust);
 	if (!Context)
 	{
 		return false;
@@ -391,6 +405,7 @@ static AssetProvenance::ESignAndEmbedErrorCode ToErrorCode(const FSignAttemptRes
  * @param InManifestSize What that placeholder fixed the manifest at.
  * @param InOptions Whose bVerifyAfterSigning decides whether the manifest is checked against the patched host before the
  * embedder is allowed to keep it.
+ * @param InSettings Sets up the verifying contexts.
  * @return Everything this attempt produced, its verdict included. @see FSignAttemptResult.
  */
 static FSignAttemptResult TrySignAndStore(
@@ -400,7 +415,8 @@ static FSignAttemptResult TrySignAndStore(
 	const FAssetDataC2PA& InAssetData,
 	AssetProvenance::IProvenanceEmbedder& InEmbedder,
 	uint64 InRequestedSize,
-	const AssetProvenance::FSignAndEmbedCustomOptions& InOptions
+	const AssetProvenance::FSignAndEmbedCustomOptions& InOptions,
+	const FSettingsSnapshotC2PA& InSettings
 	)
 {
 	using namespace AssetProvenance;
@@ -432,7 +448,10 @@ static FSignAttemptResult TrySignAndStore(
 
 	// While the host still holds the bytes the manifest was signed against, which is what naming it as a parent requires.
 	TArray<uint8> SuccessorParent;
-	if (!ParentArchiveUtils::CaptureWithDetachedManifest(InContext, *Host.HostBytes, Host.Format, Manifest, /*InTitle*/ FStringView(), SuccessorParent))
+	const bool bCapturedParent = ParentArchiveUtils::CaptureWithDetachedManifest(
+		InContext, InSettings.Context, InSettings.Trust, *Host.HostBytes, Host.Format, Manifest, /*InTitle*/ FStringView(), SuccessorParent
+		);
+	if (!bCapturedParent)
 	{
 		return FSignAttemptResult{ .Result = ETrySignResult::Failed };
 	}
@@ -457,14 +476,14 @@ static FSignAttemptResult TrySignAndStore(
 	// Set by the check, so that a patch the check turned down is reported as a failed check rather than as a write that
 	// failed. The embedder's own failures are the only other way the patch comes back false.
 	bool bCheckRejectedPatch = false;
-	const auto IsPatchAcceptable = [&InOptions, &Host, &Manifest, &bCheckRejectedPatch](IFileHandle& InPatchedHost)
+	const auto IsPatchAcceptable = [&InOptions, &Host, &Manifest, &InSettings, &bCheckRejectedPatch](IFileHandle& InPatchedHost)
 	{
 		if (!InOptions.bVerifyAfterSigning)
 		{
 			return true;
 		}
 
-		const bool bMatches = VerifyPatchedHost(InPatchedHost, Host.Format, Manifest);
+		const bool bMatches = VerifyPatchedHost(InPatchedHost, Host.Format, Manifest, InSettings);
 		bCheckRejectedPatch = !bMatches;
 		return bMatches;
 	};
@@ -512,7 +531,8 @@ static FSignAttemptResult TrySignAndStoreWithRetry(
 	const FEngineIdentitySettings& InEngineIdentity,
 	const FProvenanceThumbnailSettings& InThumbnailSettings,
 	const AssetProvenance::FSignAndEmbedCustomOptions& InOptions,
-	const FSensitiveDataPlanC2PA& InSensitiveData
+	const FSensitiveDataPlanC2PA& InSensitiveData,
+	const FSettingsSnapshotC2PA& InSettings
 	)
 {
 	// Measured once: the envelope is a property of this build rather than of what is being signed, so it is the same
@@ -551,7 +571,7 @@ static FSignAttemptResult TrySignAndStoreWithRetry(
 			? EstimateReservation(ManifestSize, EnvelopeSize)
 			: Attempt.RequiredSize + RetryMargin;
 
-		Attempt = TrySignAndStore(InContext, *Builder, ManifestSize, InAssetData, InEmbedder, RequestedSize, InOptions);
+		Attempt = TrySignAndStore(InContext, *Builder, ManifestSize, InAssetData, InEmbedder, RequestedSize, InOptions, InSettings);
 		if (Attempt.Result != ETrySignResult::Underestimated)
 		{
 			return Attempt;
@@ -609,21 +629,46 @@ static TValueOrError<FSensitiveDataPlanC2PA, ErrorCodeType> MakePlan(
 }
 #endif // WITH_C2PA
 
+namespace UE::ProvenanceC2PA::UnrealDataSettingsDetail
+{
+/** @return The engine identity settings as InModule last published them, read on every Get. InModule must outlive the result. */
+static TAttribute<FEngineIdentitySettings> MakeEngineIdentityAttribute(const AssetProvenance::IAssetProvenanceModule& InModule)
+{
+	return TAttribute<FEngineIdentitySettings>::CreateLambda([&InModule]
+	{
+		return InModule.GetSettingsSnapshot().EngineIdentity;
+	});
+}
+
+/** @return The thumbnail settings as InModule last published them, read on every Get. InModule must outlive the result. */
+static TAttribute<FProvenanceThumbnailSettings> MakeThumbnailAttribute(const AssetProvenance::IAssetProvenanceModule& InModule)
+{
+	return TAttribute<FProvenanceThumbnailSettings>::CreateLambda([&InModule]
+	{
+		return InModule.GetSettingsSnapshot().Thumbnails;
+	});
+}
+}
+
 namespace UE::ProvenanceC2PA
 {
 FUnrealDataProvenanceC2PA::FUnrealDataProvenanceC2PA(
 	FAssetDataC2PA InAssetData,
-	TAttribute<FSigningSettingsC2PA> InSigningSettings,
-	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
-	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
-	TAttribute<AssetProvenance::FSensitiveDataSettings> InSensitiveDataSettings)
+	const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
+	const AssetProvenance::IAssetProvenanceModule& InAssetProvenanceModule
+	)
 	: AssetData(MoveTemp(InAssetData))
-	, SigningSettings(MoveTemp(InSigningSettings))
-	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
-	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
-	, SensitiveDataSettings(MoveTemp(InSensitiveDataSettings))
-	, ManifestReader(AssetData, EngineIdentitySettings, ThumbnailSettings)
-	, UserActionBuilder(AssetData, ThumbnailSettings, VersionFreshnessFlag)
+	, SettingsSynchronizer(InSettingsSynchronizer)
+	, AssetProvenanceModule(InAssetProvenanceModule)
+	, ManifestReader(
+		AssetData,
+		SettingsSynchronizer,
+		UnrealDataSettingsDetail::MakeEngineIdentityAttribute(AssetProvenanceModule),
+		UnrealDataSettingsDetail::MakeThumbnailAttribute(AssetProvenanceModule)
+		)
+	, UserActionBuilder(
+		AssetData, SettingsSynchronizer, UnrealDataSettingsDetail::MakeThumbnailAttribute(AssetProvenanceModule), VersionFreshnessFlag
+		)
 {
 	// Before the caller can reach the builder, so an upgrade is recorded ahead of whatever is recorded next rather than
 	// after it. This is the one place a stored history is loaded into something that can add to it.
@@ -690,14 +735,15 @@ bool FUnrealDataProvenanceC2PA::HasUnsignedChanges() const
 
 bool FUnrealDataProvenanceC2PA::HasSensitiveInfo() const
 {
-	return SensitiveItemUtils::HasSensitive(AssetData.History, SensitiveDataSettings.Get());
+	return SensitiveItemUtils::HasSensitive(AssetData.History, AssetProvenanceModule.GetSettingsSnapshot().SensitiveData);
 }
 
 AssetProvenance::FSensitiveDataCollection FUnrealDataProvenanceC2PA::CollectSensitiveInfo(
 	AssetProvenance::ISensitiveDataCollector& InCollector, const AssetProvenance::ISensitivityAnalyzer* InAnalyzer
 	) const
 {
-	return SensitiveItemUtils::Collect(AssetData.History, SensitiveDataSettings.Get(), InCollector, InAnalyzer);
+	const AssetProvenance::FSensitiveDataSettings SensitiveDataSettings = AssetProvenanceModule.GetSettingsSnapshot().SensitiveData;
+	return SensitiveItemUtils::Collect(AssetData.History, SensitiveDataSettings, InCollector, InAnalyzer);
 }
 
 TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2PA::SignAndEmbedTo(
@@ -717,8 +763,11 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 	}
 
 #if WITH_C2PA
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	const FProvenanceSettingsSnapshot ProvenanceSettings = AssetProvenanceModule.GetSettingsSnapshot();
+
 	const TValueOrError<FSensitiveDataPlanC2PA, ESignAndEmbedErrorCode> SensitiveData = SensitivePlanDetail::MakePlan<ESignAndEmbedErrorCode>(
-		AssetData.History, SensitiveDataSettings.Get(), InSensitiveData
+		AssetData.History, ProvenanceSettings.SensitiveData, InSensitiveData
 		);
 	if (SensitiveData.HasError())
 	{
@@ -727,7 +776,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 
 	// A non-verifying context, because building reads the archives this asset holds, and an archive is bound to an empty
 	// asset and signed with a generated certificate - verifying it fails the read itself.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateWorkingStoreReadContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateWorkingStoreReadContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
@@ -738,8 +787,8 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 		*Context,
 		AssetData.History,
 		AssetData.ParentIngredientArchive,
-		EngineIdentitySettings.Get(),
-		ThumbnailSettings.Get(),
+		ProvenanceSettings.EngineIdentity,
+		ProvenanceSettings.Thumbnails,
 		SensitiveData.GetValue()
 		);
 	if (!Builder)
@@ -758,7 +807,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 	}
 
 	// Built from the settings as they are right now, so that fixing a bad certificate path takes effect on the next export.
-	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SigningSettings.Get());
+	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(Settings.Signing);
 	if (!Signer)
 	{
 		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::SigningNotConfigured);
@@ -778,7 +827,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 
 	// While the file handles are valid: the roll forward needs the signed result read back.
 	TArray<uint8> SuccessorParent;
-	if (!SignAndEmbedDetail::CaptureExportedParent(InDestinationFile, InFormat, SuccessorParent))
+	if (!SignAndEmbedDetail::CaptureExportedParent(InDestinationFile, InFormat, Settings, SuccessorParent))
 	{
 		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
@@ -809,23 +858,26 @@ TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSid
 	}
 
 #if WITH_C2PA
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	const FProvenanceSettingsSnapshot ProvenanceSettings = AssetProvenanceModule.GetSettingsSnapshot();
+
 	// Before the signer, which nothing frees until the context takes it over.
 	const TValueOrError<FSensitiveDataPlanC2PA, ESignToSidecarErrorCode> SensitiveData = SensitivePlanDetail::MakePlan<ESignToSidecarErrorCode>(
-		AssetData.History, SensitiveDataSettings.Get(), InSensitiveData
+		AssetData.History, ProvenanceSettings.SensitiveData, InSensitiveData
 		);
 	if (SensitiveData.HasError())
 	{
 		return SignToSidecarDetail::MakeFailure(SensitiveData.GetError());
 	}
 
-	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SigningSettings.Get());
+	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(Settings.Signing);
 	if (!Signer)
 	{
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::SigningNotConfigured);
 	}
 
 	// Takes over the signer, on failure as well. Signing a detached manifest takes the signer from the builder's context.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateSigningContext(Signer);
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateSigningContext(Settings.Context, Settings.Trust, Signer);
 	if (!Context)
 	{
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
@@ -836,8 +888,8 @@ TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSid
 		*Context,
 		AssetData.History,
 		AssetData.ParentIngredientArchive,
-		EngineIdentitySettings.Get(),
-		ThumbnailSettings.Get(),
+		ProvenanceSettings.EngineIdentity,
+		ProvenanceSettings.Thumbnails,
 		SensitiveData.GetValue()
 		);
 	if (!Builder)
@@ -861,7 +913,10 @@ TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSid
 	// Captured before the sidecar is written, so a failure leaves both the sidecar and the asset untouched.
 	const bool bRollForward = EnumHasAnyFlags(InOptions.Flags, ESignManifestFlags::RollForward);
 	TArray<uint8> SuccessorParent;
-	if (bRollForward && !ParentArchiveUtils::CaptureWithDetachedManifest(*Context, InContentFile, InFormat, Manifest, /*InTitle*/ FStringView(), SuccessorParent))
+	const bool bCapturedParent = bRollForward && ParentArchiveUtils::CaptureWithDetachedManifest(
+		*Context, Settings.Context, Settings.Trust, InContentFile, InFormat, Manifest, /*InTitle*/ FStringView(), SuccessorParent
+		);
+	if (bRollForward && !bCapturedParent)
 	{
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
 	}
@@ -903,10 +958,13 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 		return SignAndEmbedDetail::MakeFailure<AssetProvenance::FSignAndEmbedReport>(AssetProvenance::ESignAndEmbedErrorCode::NothingToSign);
 	}
 
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	const FProvenanceSettingsSnapshot ProvenanceSettings = AssetProvenanceModule.GetSettingsSnapshot();
+
 	// Made once for every attempt below, so a retry builds the same manifest. Before the signer, which nothing frees until
 	// the context takes it over.
 	const TValueOrError<FSensitiveDataPlanC2PA, ESignAndEmbedErrorCode> SensitiveData = SensitivePlanDetail::MakePlan<ESignAndEmbedErrorCode>(
-		AssetData.History, SensitiveDataSettings.Get(), InSensitiveData
+		AssetData.History, ProvenanceSettings.SensitiveData, InSensitiveData
 		);
 	if (SensitiveData.HasError())
 	{
@@ -914,7 +972,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 	}
 
 	// Built from the settings as they are right now, so that fixing a bad certificate path takes effect on the next attempt.
-	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SigningSettings.Get());
+	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(Settings.Signing);
 	if (!Signer)
 	{
 		return SignAndEmbedDetail::MakeFailure<AssetProvenance::FSignAndEmbedReport>(AssetProvenance::ESignAndEmbedErrorCode::SigningNotConfigured);
@@ -922,17 +980,22 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 
 	// The signer is taken over here, on failure as well, so it must not be freed below. Signing against a host goes through
 	// the builder's context rather than taking a signer of its own.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateSigningContext(Signer);
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateSigningContext(Settings.Context, Settings.Trust, Signer);
 	if (!Context)
 	{
 		return SignAndEmbedDetail::MakeFailure<AssetProvenance::FSignAndEmbedReport>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Context); };
 
-	const FEngineIdentitySettings EngineIdentity = EngineIdentitySettings.Get();
-	const FProvenanceThumbnailSettings Thumbnails = ThumbnailSettings.Get();
 	SignAndEmbedDetail::FSignAttemptResult Attempt = SignAndEmbedDetail::TrySignAndStoreWithRetry(
-		*Context, AssetData, InEmbedder, EngineIdentity, Thumbnails, InOptions, SensitiveData.GetValue()
+		*Context,
+		AssetData,
+		InEmbedder,
+		ProvenanceSettings.EngineIdentity,
+		ProvenanceSettings.Thumbnails,
+		InOptions,
+		SensitiveData.GetValue(),
+		Settings
 		);
 	if (Attempt.Result != SignAndEmbedDetail::ETrySignResult::Success)
 	{

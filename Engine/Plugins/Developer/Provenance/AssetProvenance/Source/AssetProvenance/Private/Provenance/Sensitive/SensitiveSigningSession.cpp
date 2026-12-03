@@ -10,9 +10,9 @@
 
 namespace UE::AssetProvenance::SensitiveSigningSessionDetail
 {
-/** Stores what InUpload collected with InWriter, waiting for the backend. @return The transaction to commit. */
+/** Stores what InUpload collected with InWriter, waiting up to InTimeoutSeconds for the backend. @return The transaction to commit. */
 static TValueOrError<TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction>, ESensitiveSigningError> StoreRecords(
-	FSensitiveDataUpload& InUpload, Sensitivity::ISensitiveDataWriter& InWriter, FName InService
+	FSensitiveDataUpload& InUpload, Sensitivity::ISensitiveDataWriter& InWriter, FName InService, float InTimeoutSeconds
 	)
 {
 	using namespace Sensitivity;
@@ -25,7 +25,7 @@ static TValueOrError<TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction>, ES
 			);
 	}
 
-	const TValueOrError<void, FSensitiveDataStoreError> Stored = InUpload.Store(*Transaction);
+	const TValueOrError<void, FSensitiveDataStoreError> Stored = InUpload.Store(*Transaction, InTimeoutSeconds);
 	if (Stored.HasError())
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "The sensitive provenance data could not be stored, so it was not signed. %ls",
@@ -64,17 +64,19 @@ FSensitiveSigningSession::FSensitiveSigningSession(
 	FSensitiveDataPolicy InPolicy,
 	TUniquePtr<FSensitiveDataUpload> InUpload,
 	TUniquePtr<Sensitivity::ISensitiveDataWriter> InWriter,
-	TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction> InTransaction
+	TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction> InTransaction,
+	float InStorageTimeoutSeconds
 	)
 	: Upload(MoveTemp(InUpload))
 	, Writer(MoveTemp(InWriter))
 	, Transaction(MoveTemp(InTransaction))
 	, Policy(MoveTemp(InPolicy))
+	, StorageTimeoutSeconds(InStorageTimeoutSeconds)
 {
 }
 
 TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> FSensitiveSigningSession::BeginStoring(
-	const IDataProvenance& InProvenance, FName InService, FMakeSensitiveDataWriter InMakeWriter
+	const IDataProvenance& InProvenance, FName InService, FMakeSensitiveDataWriter InMakeWriter, float InStorageTimeoutSeconds
 	)
 {
 	using namespace SensitiveSigningSessionDetail;
@@ -102,14 +104,18 @@ TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> FSen
 	}
 
 	TUniquePtr<ISensitiveDataWriter> Writer = MadeWriter.StealValue();
-	TValueOrError<TUniquePtr<ISensitiveDataStoreTransaction>, ESensitiveSigningError> Transaction = StoreRecords(*Upload, *Writer, InService);
+	TValueOrError<TUniquePtr<ISensitiveDataStoreTransaction>, ESensitiveSigningError> Transaction = StoreRecords(
+		*Upload, *Writer, InService, InStorageTimeoutSeconds
+		);
 	if (Transaction.HasError())
 	{
 		return MakeError(Transaction.GetError());
 	}
 
 	const FSensitiveDataPolicy Policy = MakeSignArgs(*Upload, Collection, InService, *Writer);
-	return MakeValue(MakeUnique<FSensitiveSigningSession>(FPrivateToken(), Policy, MoveTemp(Upload), MoveTemp(Writer), Transaction.StealValue()));
+	return MakeValue(MakeUnique<FSensitiveSigningSession>(
+		FPrivateToken(), Policy, MoveTemp(Upload), MoveTemp(Writer), Transaction.StealValue(), InStorageTimeoutSeconds
+		));
 }
 
 TUniquePtr<FSensitiveSigningSession> FSensitiveSigningSession::BeginDropping(const IDataProvenance& InProvenance)
@@ -139,7 +145,9 @@ bool FSensitiveSigningSession::Commit()
 
 	const FText TaskText = NSLOCTEXT("AssetProvenance", "CommittingSensitiveData", "Committing sensitive provenance data...");
 	TFuture<TValueOrError<void, Sensitivity::FSensitiveDataStoreError>> Request = Transaction->Commit();
-	const TValueOrError<void, Sensitivity::FSensitiveDataStoreError> Committed = SensitiveStoreWaitUtils::WaitForStore(MoveTemp(Request), TaskText);
+	const TValueOrError<void, Sensitivity::FSensitiveDataStoreError> Committed = SensitiveStoreWaitUtils::WaitForStore(
+		MoveTemp(Request), TaskText, StorageTimeoutSeconds
+		);
 	if (Committed.HasError())
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "The stored sensitive provenance data could not be committed, so the signature was discarded. %ls",

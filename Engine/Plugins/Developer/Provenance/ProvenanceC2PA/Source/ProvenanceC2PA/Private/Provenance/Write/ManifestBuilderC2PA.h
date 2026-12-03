@@ -13,6 +13,8 @@ struct FAssetDataC2PA;
 
 namespace UE::ProvenanceC2PA
 {
+class FSettingsSynchronizerC2PA;
+
 /**
  * Records what the user did into the asset's history, for a manifest to be built from later.
  *
@@ -28,12 +30,16 @@ public:
 
 	/**
 	 * @param InAssetData The state of the asset being edited. Must outlive this object.
+	 * @param InSettingsSynchronizer Read when an ingredient is captured. Must stay valid while this object is used.
 	 * @param InThumbnailSettings Read on every SetThumbnail, so that turning thumbnails off takes effect straight away.
 	 * @param InVersionFreshnessFlag The owning FUnrealDataProvenanceC2PA's own flag, invalidated here whenever an action, a thumbnail or the
 	 * all-actions statement is recorded. A reference, so that the owner reallocating it is seen immediately.
 	 */
 	FManifestBuilderC2PA(
-		FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InVersionFreshnessFlag
+		FAssetDataC2PA& InAssetData,
+		const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
+		TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
+		TSharedPtr<bool>& InVersionFreshnessFlag
 		);
 
 	//~ Begin IManifestBuilder Interface
@@ -49,7 +55,11 @@ public:
 
 private:
 
+	/** The asset being edited. */
 	FAssetDataC2PA& AssetData;
+
+	/** Read when an ingredient is captured. */
+	const FSettingsSynchronizerC2PA& SettingsSynchronizer;
 
 	/** Whether a thumbnail may be recorded at all. */
 	TAttribute<FProvenanceThumbnailSettings> ThumbnailSettings;

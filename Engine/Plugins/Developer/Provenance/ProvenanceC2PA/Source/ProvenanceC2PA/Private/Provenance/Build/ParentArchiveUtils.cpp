@@ -304,6 +304,8 @@ bool CaptureFromContentFile(
 
 bool CaptureWithDetachedManifest(
 	C2paFFI::C2paContext& InContext,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
@@ -320,12 +322,16 @@ bool CaptureWithDetachedManifest(
 	}
 
 	const TArray<uint8> Manifest(InManifest);
-	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InContentFile, InFormat, Manifest);
+	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(
+		InContentFile, InFormat, Manifest, InContextSettings, InTrustSettings
+		);
 	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, InTitle, Report, OutArchive);
 }
 
 bool CaptureWithDetachedManifest(
 	C2paFFI::C2paContext& InContext,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	const TArray<uint8>& InContent,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
@@ -334,7 +340,9 @@ bool CaptureWithDetachedManifest(
 	)
 {
 	const TArray<uint8> Manifest(InManifest);
-	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InContent, InFormat, Manifest);
+	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(
+		InContent, InFormat, Manifest, InContextSettings, InTrustSettings
+		);
 	return ParentArchiveDetail::CaptureWithReport(InContext, InFormat, Manifest, InTitle, Report, OutArchive);
 }
 }

@@ -7,6 +7,8 @@
 
 namespace UE::ProvenanceC2PA
 {
+class FSettingsSynchronizerC2PA;
+
 /**
  * Sets up C2PA signing with credentials generated on this machine, and adds their root to the configured trust anchors.
  * Also reports whether the configured credentials can sign. Reads UProvenanceSettingsPerUserC2PA, and writes and saves it
@@ -18,9 +20,17 @@ class FStandardSigningSetupC2PA : public AssetProvenance::IProvenanceStandardSig
 {
 public:
 
+	/** @param InSettingsSynchronizer What CanSign reads. Must outlive this object. */
+	explicit FStandardSigningSetupC2PA(const FSettingsSynchronizerC2PA& InSettingsSynchronizer);
+
 	//~ Begin IProvenanceStandardSigningSetup Interface
 	virtual AssetProvenance::ESetUpDefaultSigningResult SetUpDefaultSigningIfNeeded() override;
 	virtual bool CanSign() const override;
 	//~ End IProvenanceStandardSigningSetup Interface
+
+private:
+
+	/** What CanSign reads. */
+	const FSettingsSynchronizerC2PA& SettingsSynchronizer;
 };
 }

@@ -13,11 +13,17 @@ namespace UE::AssetProvenance
 {
 FAssetProvenanceModule& FAssetProvenanceModule::GetChecked()
 {
-	return static_cast<FAssetProvenanceModule&>(IAssetProvenanceModule::Get());
+	// LoadModuleChecked is game thread only.
+	if (IsInGameThread())
+	{
+		return static_cast<FAssetProvenanceModule&>(IAssetProvenanceModule::Get());
+	}
+	return FModuleManager::GetModuleChecked<FAssetProvenanceModule>(TEXT("AssetProvenance"));
 }
 
 void FAssetProvenanceModule::StartupModule()
 {
+	SettingsSynchronizer = MakeUnique<FProvenanceSettingsSynchronizer>();
 	ProvenanceAccess = MakeUnique<FUnrealAssetProvenanceManager>(SigningSetupWorkflow);
 	GenerativeAIAssetTagHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GenerativeAIAssetTagUtils::AddAssetRegistryTag);
 }
@@ -27,6 +33,7 @@ void FAssetProvenanceModule::ShutdownModule()
 	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Remove(GenerativeAIAssetTagHandle);
 	GenerativeAIAssetTagHandle.Reset();
 	ProvenanceAccess.Reset();
+	SettingsSynchronizer.Reset();
 }
 
 void FAssetProvenanceModule::RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration)

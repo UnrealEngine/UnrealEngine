@@ -102,13 +102,17 @@ TOptional<FSensitiveManifestReference> FSensitiveDataUpload::GetReference(FSensi
 	return String ? String : FindReference(BlobIndices, Records.Blobs, Urls->BlobUrls, InHandle);
 }
 
-TValueOrError<void, Sensitivity::FSensitiveDataStoreError> FSensitiveDataUpload::Store(Sensitivity::ISensitiveDataStoreTransaction& InTransaction)
+TValueOrError<void, Sensitivity::FSensitiveDataStoreError> FSensitiveDataUpload::Store(
+	Sensitivity::ISensitiveDataStoreTransaction& InTransaction, float InTimeoutSeconds
+	)
 {
 	using namespace Sensitivity;
 
 	const FText TaskText = NSLOCTEXT("AssetProvenance", "StoringSensitiveData", "Storing sensitive provenance data...");
 	TFuture<TValueOrError<FSensitiveRecordUrls, FSensitiveDataStoreError>> Request = InTransaction.Store(Records);
-	TValueOrError<FSensitiveRecordUrls, FSensitiveDataStoreError> Stored = SensitiveStoreWaitUtils::WaitForStore(MoveTemp(Request), TaskText);
+	TValueOrError<FSensitiveRecordUrls, FSensitiveDataStoreError> Stored = SensitiveStoreWaitUtils::WaitForStore(
+		MoveTemp(Request), TaskText, InTimeoutSeconds
+		);
 	if (Stored.HasError())
 	{
 		return MakeError(Stored.StealError());

@@ -416,7 +416,7 @@ namespace UE::ProvenanceC2PA::LocalCredentialUtils
 {
 FString GetDirectory()
 {
-	const FString& Configured = GetDefault<UProvenanceSettingsPerUserC2PA>()->GeneratedCredentialDirectory.Path;
+	const FString& Configured = GetDefault<UProvenanceSettingsPerUserC2PA>()->GetGeneratedCredentialDirectory().Path;
 	if (Configured.IsEmpty())
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Provenance")));

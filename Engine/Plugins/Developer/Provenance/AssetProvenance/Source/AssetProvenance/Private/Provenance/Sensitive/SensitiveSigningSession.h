@@ -37,22 +37,26 @@ public:
 
 	class FPrivateToken { friend FSensitiveSigningSession; };
 
+	/** @param InStorageTimeoutSeconds How long Commit waits for the backend. Unused without InTransaction. */
 	FSensitiveSigningSession(
 		FPrivateToken,
 		FSensitiveDataPolicy InPolicy,
 		TUniquePtr<FSensitiveDataUpload> InUpload = nullptr,
 		TUniquePtr<Sensitivity::ISensitiveDataWriter> InWriter = nullptr,
-		TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction> InTransaction = nullptr
+		TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction> InTransaction = nullptr,
+		float InStorageTimeoutSeconds = 0.f
 		);
 
 	/**
 	 * Collects the sensitive data of InProvenance's working manifest and stores it, waiting for the backend.
 	 *
+	 * @param InProvenance The data about to be signed.
 	 * @param InService Names the service InMakeWriter makes a writer of. Written into the signed manifest.
 	 * @param InMakeWriter Called only if the working manifest holds sensitive data.
+	 * @param InStorageTimeoutSeconds How long storing, and later Commit, wait for the backend.
 	 */
 	static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginStoring(
-		const IDataProvenance& InProvenance, FName InService, FMakeSensitiveDataWriter InMakeWriter
+		const IDataProvenance& InProvenance, FName InService, FMakeSensitiveDataWriter InMakeWriter, float InStorageTimeoutSeconds
 		);
 
 	/** Signs without the sensitive data of InProvenance's working manifest. */
@@ -88,6 +92,10 @@ private:
 	 */
 	const TUniquePtr<Sensitivity::ISensitiveDataStoreTransaction> Transaction;
 
+	/** What GetPolicy returns. */
 	const FSensitiveDataPolicy Policy;
+
+	/** How long Commit waits for the backend. */
+	const float StorageTimeoutSeconds;
 };
 }

@@ -38,8 +38,13 @@ public:
 	/** @return True if a salt could not be generated for a collected value, which then has no record. */
 	bool HasMissingSalts() const { return bHasMissingSalts; }
 
-	/** Stores every record through InTransaction, waiting for the backend. GetReference answers only after this succeeded. */
-	TValueOrError<void, Sensitivity::FSensitiveDataStoreError> Store(Sensitivity::ISensitiveDataStoreTransaction& InTransaction);
+	/**
+	 * Stores every record through InTransaction, waiting up to InTimeoutSeconds for the backend.
+	 * GetReference answers only after this succeeded.
+	 */
+	TValueOrError<void, Sensitivity::FSensitiveDataStoreError> Store(
+		Sensitivity::ISensitiveDataStoreTransaction& InTransaction, float InTimeoutSeconds
+		);
 
 private:
 

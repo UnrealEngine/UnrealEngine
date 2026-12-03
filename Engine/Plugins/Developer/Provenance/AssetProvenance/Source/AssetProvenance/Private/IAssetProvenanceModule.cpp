@@ -2,7 +2,6 @@
 
 #include "IAssetProvenanceModule.h"
 
-#include "Provenance/Settings/ProvenanceSettings.h"
 #include "Sensitivity/ISensitiveDataServiceRegistry.h"
 #include "Sensitivity/Interface/ISensitiveDataStorageService.h"
 
@@ -24,7 +23,7 @@ IAssetProvenanceModule::GetConfiguredSensitiveDataService()
 {
 	using namespace Sensitivity;
 
-	const FName Configured = GetDefault<UProvenanceSettings>()->SensitiveData.StorageService;
+	const FName Configured = GetSettingsSnapshot().SensitiveData.StorageService;
 	if (Configured.IsNone())
 	{
 		return MakeError(ESensitiveDataServiceLookupError::NotConfigured);

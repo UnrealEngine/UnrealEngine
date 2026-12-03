@@ -9,6 +9,7 @@
 #include "Provenance/Data/History/UnsignedChangesUtils.h"
 #include "Provenance/Read/History/HistoryGenericReaderC2PA.h"
 #include "Provenance/Read/History/HistoryUnrealReaderC2PA.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_C2PA
@@ -23,14 +24,16 @@ namespace UE::ProvenanceC2PA::WorkingStoreReaderDetail
 {
 #if WITH_C2PA
 /** @return How an ingredient or parent archive held in InArchive is read. InArchive must outlive every reader built over it. */
-static FManifestStoreSourceC2PA MakeArchiveSource(const TArray<uint8>& InArchive)
+static FManifestStoreSourceC2PA MakeArchiveSource(const TArray<uint8>& InArchive, const FSettingsSnapshotC2PA& InSettings)
 {
 	return FManifestStoreSourceC2PA{
 		.Bytes = InArchive,
 		.MediaType = Keys::Standard::ManifestStoreMimeType,
 		// An archive is bound to an empty asset and signed with a generated self-signed certificate, so verifying it
 		// would fail the read rather than tell anybody anything.
-		.bVerify = false };
+		.bVerify = false,
+		.ContextSettings = InSettings.Context,
+		.TrustSettings = InSettings.Trust };
 }
 
 /**
@@ -42,15 +45,16 @@ static FManifestStoreSourceC2PA MakeArchiveSource(const TArray<uint8>& InArchive
  * anything. It is the store's *active* manifest, which is why it cannot simply be reported alongside the rest.
  *
  * @param InArchive Must outlive every reader the result holds.
+ * @param InSettings Opens the archive.
  */
-static FReadManifestsC2PA ReadChain(const TArray<uint8>& InArchive)
+static FReadManifestsC2PA ReadChain(const TArray<uint8>& InArchive, const FSettingsSnapshotC2PA& InSettings)
 {
 	if (InArchive.IsEmpty())
 	{
 		return FReadManifestsC2PA();
 	}
 
-	const FManifestStoreSourceC2PA Source = MakeArchiveSource(InArchive);
+	const FManifestStoreSourceC2PA Source = MakeArchiveSource(InArchive, InSettings);
 	const TSharedPtr<FJsonObject> Store = WorkingStoreUtils::ReadStore(Source);
 	if (!Store)
 	{
@@ -125,7 +129,7 @@ static FString FindArchivedManifestLabel(const FReadManifestsC2PA& InChainWithPl
  * Copied because the history's ingredients move whenever one is recorded, and the readers would be left pointing at nothing.
  */
 static FParsedIngredientArchiveC2PA ParseIngredientArchive(
-	const FArchivedIngredient& InIngredient, const TArray<FParsedIngredientArchiveC2PA>& InPrevious
+	const FArchivedIngredient& InIngredient, const TArray<FParsedIngredientArchiveC2PA>& InPrevious, const FSettingsSnapshotC2PA& InSettings
 	)
 {
 	const FParsedIngredientArchiveC2PA* const Previous = InPrevious.FindByPredicate([&InIngredient](const FParsedIngredientArchiveC2PA& InCandidate)
@@ -142,7 +146,7 @@ static FParsedIngredientArchiveC2PA ParseIngredientArchive(
 	FParsedIngredientArchiveC2PA Parsed{ InIngredient.ID, MakeShared<TArray<uint8>>(InIngredient.Archive), nullptr };
 	if (!Parsed.Bytes->IsEmpty())
 	{
-		Parsed.Store = WorkingStoreUtils::ReadStore(MakeArchiveSource(*Parsed.Bytes));
+		Parsed.Store = WorkingStoreUtils::ReadStore(MakeArchiveSource(*Parsed.Bytes, InSettings));
 	}
 
 	return Parsed;
@@ -150,9 +154,12 @@ static FParsedIngredientArchiveC2PA ParseIngredientArchive(
 
 /**
  * @return The manifests InParsed holds, without its placeholder. The result keeps InParsed's bytes alive.
+ * @param InSettings Opens the archive.
  * @param OutArchivedLabel The label of the manifest the archived ingredient carries, or empty if it carries none.
  */
-static FReadManifestsC2PA ReadIngredientChain(const FParsedIngredientArchiveC2PA& InParsed, FString& OutArchivedLabel)
+static FReadManifestsC2PA ReadIngredientChain(
+	const FParsedIngredientArchiveC2PA& InParsed, const FSettingsSnapshotC2PA& InSettings, FString& OutArchivedLabel
+	)
 {
 	OutArchivedLabel.Reset();
 	if (!InParsed.Store)
@@ -160,7 +167,7 @@ static FReadManifestsC2PA ReadIngredientChain(const FParsedIngredientArchiveC2PA
 		return FReadManifestsC2PA();
 	}
 
-	FReadManifestsC2PA Chain = ReadManifests::BuildManifests(InParsed.Store, MakeArchiveSource(*InParsed.Bytes));
+	FReadManifestsC2PA Chain = ReadManifests::BuildManifests(InParsed.Store, MakeArchiveSource(*InParsed.Bytes, InSettings));
 	Chain.OwnedBytes.Add(InParsed.Bytes);
 	OutArchivedLabel = FindArchivedManifestLabel(Chain);
 	ReadManifests::RemoveManifestAt(Chain, Chain.ActiveIndex);
@@ -224,11 +231,13 @@ namespace UE::ProvenanceC2PA
 {
 FWorkingStoreReaderC2PA::FWorkingStoreReaderC2PA(
 	FAssetDataC2PA& InAssetData,
+	const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
 	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
 	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings
 	)
 	: FManifestStoreReaderC2PA(FReadManifestsC2PA())
 	, AssetData(InAssetData)
+	, SettingsSynchronizer(InSettingsSynchronizer)
 	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 {
@@ -293,7 +302,8 @@ void FWorkingStoreReaderC2PA::RefreshManifests() const
 #if WITH_C2PA
 	// The order is load-bearing: the placeholder claim is the only thing that says which manifest in the archive is the
 	// newest, so it is read before it is dropped.
-	FReadManifestsC2PA Chain = WorkingStoreReaderDetail::ReadChain(AssetData.ParentIngredientArchive);
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	FReadManifestsC2PA Chain = WorkingStoreReaderDetail::ReadChain(AssetData.ParentIngredientArchive, Settings);
 	const FString ParentLabel = WorkingStoreReaderDetail::FindParentOfRecorded(Chain);
 	ReadManifests::RemoveManifestAt(Chain, Chain.ActiveIndex);
 
@@ -304,8 +314,8 @@ void FWorkingStoreReaderC2PA::RefreshManifests() const
 	for (int32 IngredientIndex = 0; IngredientIndex < IngredientCount; ++IngredientIndex)
 	{
 		const FParsedIngredientArchiveC2PA& Archive = Parsed.Add_GetRef(
-			WorkingStoreReaderDetail::ParseIngredientArchive(History.Ingredients[IngredientIndex], ParsedIngredientArchives));
-		IngredientChains.Add(WorkingStoreReaderDetail::ReadIngredientChain(Archive, ArchivedLabels[IngredientIndex]));
+			WorkingStoreReaderDetail::ParseIngredientArchive(History.Ingredients[IngredientIndex], ParsedIngredientArchives, Settings));
+		IngredientChains.Add(WorkingStoreReaderDetail::ReadIngredientChain(Archive, Settings, ArchivedLabels[IngredientIndex]));
 	}
 
 	// Only what the history still records, so an ingredient dropped by a signature is not kept alive.

@@ -158,7 +158,7 @@ static bool ShouldNotify()
 	using AssetProvenance::EUnstorableSensitiveDataHandling;
 
 	static_assert(static_cast<int32>(EUnstorableSensitiveDataHandling::Count) == 4, "EUnstorableSensitiveDataHandling gained a value.");
-	switch (GetDefault<UProvenanceSettings>()->SensitiveData.UnstorableSensitiveData)
+	switch (GetDefault<UProvenanceSettings>()->GetSensitiveData().UnstorableSensitiveData)
 	{
 	case EUnstorableSensitiveDataHandling::DropWithNotification:
 		[[fallthrough]];

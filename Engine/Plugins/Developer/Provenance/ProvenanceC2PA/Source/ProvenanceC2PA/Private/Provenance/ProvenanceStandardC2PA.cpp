@@ -3,6 +3,7 @@
 #include "Provenance/ProvenanceStandardC2PA.h"
 
 #include "C2pa/KeyConstantsC2PA.h"
+#include "IAssetProvenanceModule.h"
 #include "LogProvenanceC2PA.h"
 #include "Provenance/Data/AssetDataC2PA.h"
 #include "Provenance/Data/AssetDataSerializationUtils.h"
@@ -11,6 +12,7 @@
 #include "Provenance/Write/HistoryRecordUtils.h"
 #include "Provenance/Data/History/HistoryConversionUtils.h"
 #include "Provenance/Data/History/RecordedPromptUtils.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/UnrealDataProvenanceC2PA.h"
 #include "Provenance/Utils/ActionMetaDataBuilder.h"
 #include "StructUtils/InstancedStruct.h"
@@ -92,7 +94,7 @@ static bool ReadWholeFile(IFileHandle& InContentFile, TArray<uint8>& OutContent)
 }
 
 /** @return The store the file carries, or null if it carries none or it could not be read. */
-static TSharedPtr<FJsonObject> ReadStoreFromFile(const TArray<uint8>& InContent, FStringView InFormat)
+static TSharedPtr<FJsonObject> ReadStoreFromFile(const TArray<uint8>& InContent, FStringView InFormat, const FSettingsSnapshotC2PA& InSettings)
 {
 	const FManifestStoreSourceC2PA Source{
 		.Bytes = InContent,
@@ -101,7 +103,9 @@ static TSharedPtr<FJsonObject> ReadStoreFromFile(const TArray<uint8>& InContent,
 		// Verified, unlike a working store archive: what a file claims is only worth reporting if its signature backs it.
 		.bVerify = true,
 		// Most files carry no provenance at all, and being handed one of those is an answer rather than a fault.
-		.bExpectsStore = false };
+		.bExpectsStore = false,
+		.ContextSettings = InSettings.Context,
+		.TrustSettings = InSettings.Trust };
 
 	return WorkingStoreUtils::ReadStore(Source);
 }
@@ -221,9 +225,13 @@ static bool ReadContentAndSidecar(
 }
 
 /** @return Whether InSidecar is a manifest whose hash matches InContent. A sidecar paired with other content fails here. */
-static bool DoesSidecarBindToContent(const TArray<uint8>& InContent, const TArray<uint8>& InSidecar, FStringView InFormat)
+static bool DoesSidecarBindToContent(
+	const TArray<uint8>& InContent, const TArray<uint8>& InSidecar, FStringView InFormat, const FSettingsSnapshotC2PA& InSettings
+	)
 {
-	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(InContent, InFormat, InSidecar);
+	const TSharedPtr<FJsonObject> Report = ManifestVerificationUtils::ValidateManifestAgainstContent(
+		InContent, InFormat, InSidecar, InSettings.Context, InSettings.Trust
+		);
 	if (!Report)
 	{
 		return false;
@@ -238,19 +246,27 @@ static bool DoesSidecarBindToContent(const TArray<uint8>& InContent, const TArra
 	return true;
 }
 }
+
+namespace UE::ProvenanceC2PA::StandardContentFileDetail
+{
+/** @return The engine identity settings as InModule last published them, read on every Get. InModule must outlive the result. */
+static TAttribute<FEngineIdentitySettings> MakeEngineIdentityAttribute(const AssetProvenance::IAssetProvenanceModule& InModule)
+{
+	return TAttribute<FEngineIdentitySettings>::CreateLambda([&InModule]
+	{
+		return InModule.GetSettingsSnapshot().EngineIdentity;
+	});
+}
+}
 #endif // WITH_C2PA
 
 namespace UE::ProvenanceC2PA
 {
 FProvenanceStandardC2PA::FProvenanceStandardC2PA(
-	TAttribute<FSigningSettingsC2PA> InSigningSettings,
-	TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
-	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
-	TAttribute<AssetProvenance::FSensitiveDataSettings> InSensitiveDataSettings)
-	: SigningSettings(MoveTemp(InSigningSettings))
-	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
-	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
-	, SensitiveDataSettings(MoveTemp(InSensitiveDataSettings))
+	const FSettingsSynchronizerC2PA& InSettingsSynchronizer, const AssetProvenance::IAssetProvenanceModule& InAssetProvenanceModule
+	)
+	: SettingsSynchronizer(InSettingsSynchronizer)
+	, AssetProvenanceModule(InAssetProvenanceModule)
 {
 }
 
@@ -277,9 +293,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNew(
 		AssetData.History, ERecordedActionType::CreatedByHuman, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct::Make(Details)
 		);
 
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 }
 
 TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNewByAI(
@@ -290,8 +304,9 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNewB
 #if WITH_C2PA
 	// Nothing recorded yet, so nothing for an identifier to collide with and no ingredient for AddExistingIngredient to
 	// find. This is the one path where that call can never succeed.
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
 	FAssetDataC2PA AssetData;
-	FActionBuilderC2PA Builder(AssetData.History);
+	FActionBuilderC2PA Builder(AssetData.History, Settings.Context, Settings.Trust);
 	InBuild(Builder);
 
 	// Before anything is recorded, so that a callback naming something a manifest cannot carry starts no history at all.
@@ -302,7 +317,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNewB
 
 	// The inputs the model consumed have to be read while they exist, and this is the only moment they can be recorded
 	// at all: a manifest holds at most one created-or-opened action, so there is no second chance to name them.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return nullptr;
@@ -326,9 +341,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNewB
 	HistoryRecordUtils::AppendAction(
 		AssetData.History, ERecordedActionType::CreatedByAI, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct::Make(Details));
 
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 #else
 	UE_LOGF(LogProvenanceC2PA, Warning, "This build has no C2PA library, so what the model was given cannot be captured and no provenance data can be created.");
 	return nullptr;
@@ -354,13 +367,14 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::StartLinea
 	}
 
 	// Starting afresh would drop the history the content already carries.
-	if (ReadEmbeddedDetail::ReadStoreFromFile(Content, InFormat))
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	if (ReadEmbeddedDetail::ReadStoreFromFile(Content, InFormat, Settings))
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "The content carries provenance data, so it has to be imported rather than started afresh.");
 		return nullptr;
 	}
 
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return nullptr;
@@ -373,9 +387,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::StartLinea
 		return nullptr;
 	}
 
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 #else
 	UE_LOGF(LogProvenanceC2PA, Warning, "This build has no C2PA library, so the content cannot be captured and no provenance data can be started.");
 	return nullptr;
@@ -402,13 +414,22 @@ TUniquePtr<AssetProvenance::IContentFileProvenance> FProvenanceStandardC2PA::Rea
 
 	// Read here rather than left to the object below, so that a file carrying nothing comes back as null rather than as
 	// an object with nothing to say.
-	TSharedPtr<FJsonObject> Store = ReadEmbeddedDetail::ReadStoreFromFile(Content, InFormat);
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	TSharedPtr<FJsonObject> Store = ReadEmbeddedDetail::ReadStoreFromFile(Content, InFormat, Settings);
 	if (!Store)
 	{
 		return nullptr;
 	}
 
-	return MakeUnique<FContentFileProvenanceC2PA>(MoveTemp(Content), TArray<uint8>(), FString(InFormat), MoveTemp(Store), EngineIdentitySettings);
+	return MakeUnique<FContentFileProvenanceC2PA>(
+		MoveTemp(Content),
+		TArray<uint8>(),
+		FString(InFormat),
+		MoveTemp(Store),
+		StandardContentFileDetail::MakeEngineIdentityAttribute(AssetProvenanceModule),
+		Settings.Context,
+		Settings.Trust
+		);
 #else
 	return nullptr;
 #endif
@@ -421,7 +442,8 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportEmbe
 #if WITH_C2PA
 	// No need to check that the library loaded: FProvenanceC2PAModule only constructs and registers this standard
 	// once it has a handle to the DLL, so holding one of these already implies the calls below are safe to make.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return nullptr;
@@ -445,9 +467,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportEmbe
 		return nullptr;
 	}
 
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 #else
 	return nullptr;
 #endif
@@ -483,19 +503,35 @@ TUniquePtr<AssetProvenance::IContentFileProvenance> FProvenanceStandardC2PA::Rea
 	}
 
 	// Reading the store alone would accept a sidecar paired with the wrong content and report it as that content's history.
-	if (!SidecarDetail::DoesSidecarBindToContent(Content, Sidecar, InFormat))
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	if (!SidecarDetail::DoesSidecarBindToContent(Content, Sidecar, InFormat, Settings))
 	{
 		return nullptr;
 	}
 
-	const FManifestStoreSourceC2PA Source{ .Bytes = Content, .MediaType = FString(InFormat), .DetachedManifest = &Sidecar, .bVerify = true };
+	const FManifestStoreSourceC2PA Source{
+		.Bytes = Content,
+		.MediaType = FString(InFormat),
+		.DetachedManifest = &Sidecar,
+		.bVerify = true,
+		.ContextSettings = Settings.Context,
+		.TrustSettings = Settings.Trust
+	};
 	TSharedPtr<FJsonObject> Store = WorkingStoreUtils::ReadStore(Source);
 	if (!Store)
 	{
 		return nullptr;
 	}
 
-	return MakeUnique<FContentFileProvenanceC2PA>(MoveTemp(Content), MoveTemp(Sidecar), FString(InFormat), MoveTemp(Store), EngineIdentitySettings);
+	return MakeUnique<FContentFileProvenanceC2PA>(
+		MoveTemp(Content),
+		MoveTemp(Sidecar),
+		FString(InFormat),
+		MoveTemp(Store),
+		StandardContentFileDetail::MakeEngineIdentityAttribute(AssetProvenanceModule),
+		Settings.Context,
+		Settings.Trust
+		);
 #else
 	return nullptr;
 #endif
@@ -513,7 +549,8 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportSide
 		return nullptr;
 	}
 
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return nullptr;
@@ -522,16 +559,17 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportSide
 
 	// Fails for a sidecar that does not bind to the content, so the asset never continues a history that is not its own.
 	FAssetDataC2PA AssetData;
-	if (!ParentArchiveUtils::CaptureWithDetachedManifest(*Context, Content, InFormat, Sidecar, InOptions.SourceName, AssetData.ParentIngredientArchive))
+	const bool bCaptured = ParentArchiveUtils::CaptureWithDetachedManifest(
+		*Context, Settings.Context, Settings.Trust, Content, InFormat, Sidecar, InOptions.SourceName, AssetData.ParentIngredientArchive
+		);
+	if (!bCaptured)
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture the content and its sidecar as this asset's parent.");
 		return nullptr;
 	}
 
 	ImportEmbeddedDetail::RecordImportConversion(AssetData, InOptions);
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 #else
 	return nullptr;
 #endif
@@ -547,8 +585,6 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::LoadProven
 		return nullptr;
 	}
 
-	return MakeUnique<FUnrealDataProvenanceC2PA>(
-		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
-		);
+	return MakeUnique<FUnrealDataProvenanceC2PA>(MoveTemp(AssetData), SettingsSynchronizer, AssetProvenanceModule);
 }
 }

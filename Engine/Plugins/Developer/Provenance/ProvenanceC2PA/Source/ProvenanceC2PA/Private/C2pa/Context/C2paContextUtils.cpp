@@ -17,10 +17,7 @@
 #include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Settings/ProvenanceSettingsGlobalC2PA.h"
-#include "Settings/ProvenanceSettingsPerUserC2PA.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/UObjectGlobals.h"
 
 namespace UE::ProvenanceC2PA::ContextDetail
 {
@@ -214,25 +211,21 @@ static C2paFFI::C2paContext* CreateContext(
 
 namespace UE::ProvenanceC2PA::C2paContextUtils
 {
-C2paFFI::C2paContext* CreateContext()
+C2paFFI::C2paContext* CreateContext(const FContextSettings& InContextSettings, const FTrustSettings& InTrustSettings)
 {
-	const FContextSettings& ContextSettings = GetDefault<UProvenanceSettingsGlobalC2PA>()->ContextSettings;
-	const FTrustSettings& TrustSettings = GetDefault<UProvenanceSettingsPerUserC2PA>()->TrustSettings;
-	return ContextDetail::CreateContext(ContextSettings, TrustSettings, /*bInVerifyAfterReading*/ true, /*InSigner*/ nullptr);
+	return ContextDetail::CreateContext(InContextSettings, InTrustSettings, /*bInVerifyAfterReading*/ true, /*InSigner*/ nullptr);
 }
 
-C2paFFI::C2paContext* CreateWorkingStoreReadContext()
+C2paFFI::C2paContext* CreateWorkingStoreReadContext(const FContextSettings& InContextSettings, const FTrustSettings& InTrustSettings)
 {
-	const FContextSettings& ContextSettings = GetDefault<UProvenanceSettingsGlobalC2PA>()->ContextSettings;
-	const FTrustSettings& TrustSettings = GetDefault<UProvenanceSettingsPerUserC2PA>()->TrustSettings;
-	return ContextDetail::CreateContext(ContextSettings, TrustSettings, /*bInVerifyAfterReading*/ false, /*InSigner*/ nullptr);
+	return ContextDetail::CreateContext(InContextSettings, InTrustSettings, /*bInVerifyAfterReading*/ false, /*InSigner*/ nullptr);
 }
 
-C2paFFI::C2paContext* CreateSigningContext(C2paFFI::FC2paSigner* InSigner)
+C2paFFI::C2paContext* CreateSigningContext(
+	const FContextSettings& InContextSettings, const FTrustSettings& InTrustSettings, C2paFFI::FC2paSigner* InSigner
+	)
 {
-	const FContextSettings& ContextSettings = GetDefault<UProvenanceSettingsGlobalC2PA>()->ContextSettings;
-	const FTrustSettings& TrustSettings = GetDefault<UProvenanceSettingsPerUserC2PA>()->TrustSettings;
-	return ContextDetail::CreateContext(ContextSettings, TrustSettings, /*bInVerifyAfterReading*/ false, InSigner);
+	return ContextDetail::CreateContext(InContextSettings, InTrustSettings, /*bInVerifyAfterReading*/ false, InSigner);
 }
 }
 

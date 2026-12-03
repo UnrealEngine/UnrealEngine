@@ -5,6 +5,8 @@
 // No WITH_C2PA guard: this says nothing about the library, and the readers holding one are compiled either way.
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Settings/ContextSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
 
 namespace UE::ProvenanceC2PA
 {
@@ -53,5 +55,11 @@ struct FManifestStoreSourceC2PA
 	 * chance that they do - warning about those would fire on every image anybody imports.
 	 */
 	bool bExpectsStore = true;
+
+	/** Applied to the context a read of Bytes creates. Set it from the snapshot of the operation that reads. */
+	FContextSettings ContextSettings;
+
+	/** Decides which signers a read of Bytes reports as trusted. Set it from the same snapshot as ContextSettings. */
+	FTrustSettings TrustSettings;
 };
 }

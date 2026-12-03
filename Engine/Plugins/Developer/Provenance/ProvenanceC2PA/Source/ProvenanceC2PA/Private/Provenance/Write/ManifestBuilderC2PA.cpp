@@ -16,6 +16,7 @@
 #include "Provenance/Data/History/HistoryConversionUtils.h"
 #include "Provenance/Data/History/RecordedPromptUtils.h"
 #include "Provenance/Data/History/PerActionType/PlacementDetails.h"
+#include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/Utils/ActionMetaDataBuilder.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/UnrealTemplate.h"
@@ -76,9 +77,13 @@ static bool RecordFormatChange(
 namespace UE::ProvenanceC2PA
 {
 FManifestBuilderC2PA::FManifestBuilderC2PA(
-	FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InVersionFreshnessFlag
+	FAssetDataC2PA& InAssetData,
+	const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
+	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
+	TSharedPtr<bool>& InVersionFreshnessFlag
 	)
 	: AssetData(InAssetData)
+	, SettingsSynchronizer(InSettingsSynchronizer)
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 	, VersionFreshnessFlag(InVersionFreshnessFlag)
 {
@@ -91,7 +96,8 @@ bool FManifestBuilderC2PA::AddPlacedAction(
 #if WITH_C2PA
 	// Checked against what has already been recorded, which needs no round trip and nothing to heal: an identifier is
 	// unique or not against data already in hand.
-	FActionBuilderC2PA Builder(AssetData.History);
+	const FSettingsSnapshotC2PA Settings = SettingsSynchronizer.GetSnapshot();
+	FActionBuilderC2PA Builder(AssetData.History, Settings.Context, Settings.Trust);
 	InBuild(Builder);
 
 	// Before anything is recorded, so that a callback naming something a manifest cannot carry leaves the history exactly
@@ -109,7 +115,7 @@ bool FManifestBuilderC2PA::AddPlacedAction(
 
 	// Verifying, because capturing an ingredient reads whatever manifest its bytes carry and checking it is the only
 	// thing that entitles this asset to name it.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(Settings.Context, Settings.Trust);
 	if (!Context)
 	{
 		return false;

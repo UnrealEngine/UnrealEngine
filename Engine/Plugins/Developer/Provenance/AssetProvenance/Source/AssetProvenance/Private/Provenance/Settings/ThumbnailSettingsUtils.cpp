@@ -2,14 +2,13 @@
 
 #include "Provenance/Settings/ThumbnailSettingsUtils.h"
 
-#include "Provenance/Settings/ProvenanceSettings.h"
-#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
+#include "AssetProvenanceModule.h"
 
 namespace UE::AssetProvenance::ThumbnailSettingsUtils
 {
-const FProvenanceThumbnailSettings& GetThumbnailSettings()
+FProvenanceThumbnailSettings GetThumbnailSettings()
 {
-	return GetDefault<UProvenanceSettings>()->Thumbnails;
+	return FAssetProvenanceModule::GetChecked().GetSettingsSnapshot().Thumbnails;
 }
 
 bool AreThumbnailsAllowed()

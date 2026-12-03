@@ -2,6 +2,7 @@
 
 #include "Provenance/Interface/Asset/UnrealAssetEditScope.h"
 
+#include "IAssetProvenanceModule.h"
 #include "LogAssetProvenance.h"
 #include "Provenance/Data/Options/EProvenanceSaveFlags.h"
 #include "Provenance/Embed/UnrealAssetProvenanceEmbedder.h"
@@ -163,8 +164,9 @@ TValueOrError<FSignAndEmbedReport, FSignUnrealAssetError> FUnrealAssetEditScope:
 	}
 
 	const Sensitivity::FSensitiveDataStorageArgs StorageArgs{ .Asset = FSoftObjectPath(Asset) };
+	const FSensitiveDataSettings SensitiveDataSettings = IAssetProvenanceModule::Get().GetSettingsSnapshot().SensitiveData;
 	const TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session =
-		SensitiveSigningSessionUtils::BeginWithProjectSettings(ProvenanceRef, StorageArgs);
+		SensitiveSigningSessionUtils::BeginWithProjectSettings(ProvenanceRef, StorageArgs, SensitiveDataSettings);
 	if (Session.HasError())
 	{
 		if (const TOptional<EUnstorableSensitiveDataOutcome> Outcome = ErrorCodeUtils::ToUnstorableSensitiveDataOutcome(Session.GetError()))

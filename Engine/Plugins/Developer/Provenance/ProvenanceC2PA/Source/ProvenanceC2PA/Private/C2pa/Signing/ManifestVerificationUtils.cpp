@@ -73,11 +73,17 @@ static bool HasNoManifestLocator(FStringView InFormat)
 	});
 }
 
-static TSharedPtr<FJsonObject> ValidateManifestAgainstStream(C2paFFI::C2paStream& InContentStream, FStringView InFormat, const TArray<uint8>& InManifest)
+static TSharedPtr<FJsonObject> ValidateManifestAgainstStream(
+	C2paFFI::C2paStream& InContentStream,
+	FStringView InFormat,
+	const TArray<uint8>& InManifest,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
+	)
 {
 	// Its own context rather than the caller's, because this is the one read in the whole flow that has to be verified:
 	// the contexts that write provenance data have verification off so they can read their own working stores back.
-	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext(InContextSettings, InTrustSettings);
 	if (!Context)
 	{
 		return nullptr;
@@ -132,7 +138,13 @@ static TSharedPtr<FJsonObject> ValidateManifestAgainstStream(C2paFFI::C2paStream
 
 namespace UE::ProvenanceC2PA::ManifestVerificationUtils
 {
-TSharedPtr<FJsonObject> ValidateManifestAgainstContent(IFileHandle& InContent, FStringView InFormat, const TArray<uint8>& InManifest)
+TSharedPtr<FJsonObject> ValidateManifestAgainstContent(
+	IFileHandle& InContent,
+	FStringView InFormat,
+	const TArray<uint8>& InManifest,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
+	)
 {
 	const TUniquePtr<FC2paFileHandleStream> ContentStream = FC2paFileHandleStream::Create(InContent);
 	if (!ContentStream)
@@ -141,10 +153,16 @@ TSharedPtr<FJsonObject> ValidateManifestAgainstContent(IFileHandle& InContent, F
 		return nullptr;
 	}
 
-	return ManifestVerificationDetail::ValidateManifestAgainstStream(*ContentStream->GetStream(), InFormat, InManifest);
+	return ManifestVerificationDetail::ValidateManifestAgainstStream(*ContentStream->GetStream(), InFormat, InManifest, InContextSettings, InTrustSettings);
 }
 
-TSharedPtr<FJsonObject> ValidateManifestAgainstContent(const TArray<uint8>& InContent, FStringView InFormat, const TArray<uint8>& InManifest)
+TSharedPtr<FJsonObject> ValidateManifestAgainstContent(
+	const TArray<uint8>& InContent,
+	FStringView InFormat,
+	const TArray<uint8>& InManifest,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
+	)
 {
 	const TUniquePtr<FC2paMemoryStream> ContentStream = FC2paMemoryStream::CreateForRead(InContent);
 	if (!ContentStream)
@@ -153,7 +171,7 @@ TSharedPtr<FJsonObject> ValidateManifestAgainstContent(const TArray<uint8>& InCo
 		return nullptr;
 	}
 
-	return ManifestVerificationDetail::ValidateManifestAgainstStream(*ContentStream->GetStream(), InFormat, InManifest);
+	return ManifestVerificationDetail::ValidateManifestAgainstStream(*ContentStream->GetStream(), InFormat, InManifest, InContextSettings, InTrustSettings);
 }
 
 bool DidDataHashMatch(const TSharedRef<FJsonObject>& InReport)

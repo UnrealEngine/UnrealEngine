@@ -2,20 +2,19 @@
 
 #pragma once
 
-#include "Misc/Attribute.h"
 #include "Provenance/Data/AssetDataC2PA.h"
 #include "Provenance/Interface/IDataProvenance.h"
 #include "Provenance/Read/WorkingStoreReaderC2PA.h"
-#include "Provenance/Settings/EngineIdentitySettings.h"
-#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
-#include "Provenance/Settings/SensitiveDataSettings.h"
 #include "Provenance/Write/ManifestBuilderC2PA.h"
-#include "Settings/SigningSettingsC2PA.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+namespace UE::AssetProvenance { class IAssetProvenanceModule; }
+
 namespace UE::ProvenanceC2PA
 {
+class FSettingsSynchronizerC2PA;
+
 /**
  * Interacts with the C2PA data of a single asset.
  *
@@ -26,18 +25,14 @@ class FUnrealDataProvenanceC2PA : public AssetProvenance::IDataProvenance, publi
 public:
 
 	/**
-	 * @param InSigningSettings Read on every export. Passed in rather than looked up so that this object stays unaware of where the user's
-	 * signing credentials are configured.
-	 * @param InEngineIdentitySettings Read whenever a manifest is started, for the same reason.
-	 * @param InThumbnailSettings Read whenever a thumbnail would be recorded or built into a manifest, for the same reason.
-	 * @param InSensitiveDataSettings Read when collecting sensitive data and again when signing.
+	 * @param InAssetData The state of the asset.
+	 * @param InSettingsSynchronizer The C2PA settings. Each signing call reads them once. Must stay valid while this object is used.
+	 * @param InAssetProvenanceModule The provenance settings. Each signing call reads them once. Must stay valid while this object is used.
 	 */
 	FUnrealDataProvenanceC2PA(
 		FAssetDataC2PA InAssetData,
-		TAttribute<FSigningSettingsC2PA> InSigningSettings,
-		TAttribute<FEngineIdentitySettings> InEngineIdentitySettings,
-		TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
-		TAttribute<AssetProvenance::FSensitiveDataSettings> InSensitiveDataSettings
+		const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
+		const AssetProvenance::IAssetProvenanceModule& InAssetProvenanceModule
 		);
 
 	virtual ~FUnrealDataProvenanceC2PA() override;
@@ -60,22 +55,11 @@ private:
 	/** The state that is serialized into the asset. Everything below is a view onto it. */
 	FAssetDataC2PA AssetData;
 
-	/** Where the credentials to sign an export come from. */
-	TAttribute<FSigningSettingsC2PA> SigningSettings;
+	/** The C2PA settings: the credentials to sign with, and how contexts are set up. Declared before the reader, which is handed it. */
+	const FSettingsSynchronizerC2PA& SettingsSynchronizer;
 
-	/**
-	 * How much this asset discloses about the engine build that made it.
-	 *
-	 * Read when a manifest is built and again when one is read back, so that the answer does not depend on which side of
-	 * a signature it is asked from. Declared before the reader below, which is handed it.
-	 */
-	TAttribute<FEngineIdentitySettings> EngineIdentitySettings;
-
-	/** Whether a manifest this asset produces may say what it looks like. Read both when recording one and when building. */
-	TAttribute<FProvenanceThumbnailSettings> ThumbnailSettings;
-
-	/** Which values the project treats as sensitive, besides the ones marked when recording. */
-	TAttribute<AssetProvenance::FSensitiveDataSettings> SensitiveDataSettings;
+	/** Publishes the provenance settings. Declared before the reader and the builder, which read them. */
+	const AssetProvenance::IAssetProvenanceModule& AssetProvenanceModule;
 
 	/**
 	 * True while the current version is still current: captured ingredients and pending roll forwards taken from it are still valid.

@@ -9,6 +9,8 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Settings/ContextSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
 
 class IFileHandle;
 
@@ -70,6 +72,8 @@ bool CaptureFromContentFile(
  * claim that the parent was checked when it was not. Fails if the manifest does not bind to the content.
  *
  * @param InContext The context to build the archive with. Checking the manifest uses a verifying context of its own.
+ * @param InContextSettings Applied to the verifying context.
+ * @param InTrustSettings Decides which signers the check reports as trusted.
  * @param InContentFile The file InManifest binds to, holding the bytes it was signed against. Read in full once, from the
  * start, to check the manifest against it. Must be called before it is written again.
  * @param InFormat The content's media type. The library needs no handler for it, because the manifest is supplied
@@ -82,6 +86,8 @@ bool CaptureFromContentFile(
  */
 bool CaptureWithDetachedManifest(
 	C2paFFI::C2paContext& InContext,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,
@@ -96,6 +102,8 @@ bool CaptureWithDetachedManifest(
  */
 bool CaptureWithDetachedManifest(
 	C2paFFI::C2paContext& InContext,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings,
 	const TArray<uint8>& InContent,
 	FStringView InFormat,
 	TConstArrayView<uint8> InManifest,

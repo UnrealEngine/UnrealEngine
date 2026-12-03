@@ -295,8 +295,8 @@ bool ReadStoreResource(const FManifestStoreSourceC2PA& InSource, FStringView InU
 	}
 
 	C2paFFI::C2paContext* const Context = InSource.bVerify
-		? C2paContextUtils::CreateContext()
-		: C2paContextUtils::CreateWorkingStoreReadContext();
+		? C2paContextUtils::CreateContext(InSource.ContextSettings, InSource.TrustSettings)
+		: C2paContextUtils::CreateWorkingStoreReadContext(InSource.ContextSettings, InSource.TrustSettings);
 	if (!Context)
 	{
 		return false;
@@ -348,8 +348,8 @@ TSharedPtr<FJsonObject> ReadStore(const FManifestStoreSourceC2PA& InSource)
 	}
 
 	C2paFFI::C2paContext* const Context = InSource.bVerify
-		? C2paContextUtils::CreateContext()
-		: C2paContextUtils::CreateWorkingStoreReadContext();
+		? C2paContextUtils::CreateContext(InSource.ContextSettings, InSource.TrustSettings)
+		: C2paContextUtils::CreateWorkingStoreReadContext(InSource.ContextSettings, InSource.TrustSettings);
 	if (!Context)
 	{
 		return nullptr;

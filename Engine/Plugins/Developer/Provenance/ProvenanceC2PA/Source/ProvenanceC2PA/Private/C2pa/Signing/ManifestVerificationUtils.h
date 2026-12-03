@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "HAL/Platform.h"
+#include "Settings/ContextSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
 #include "Templates/SharedPointer.h"
 
 class FJsonObject;
@@ -25,13 +27,28 @@ namespace UE::ProvenanceC2PA::ManifestVerificationUtils
  * @param InFormat The content's media type. The library needs no handler for it to read the manifest, because the
  * manifest is supplied here rather than extracted from the content. Without a handler it cannot locate the manifest
  * either, which makes the report fail the DataHash. @see RemoveManifestLocationMismatch
+ * @param InManifest The manifest store to check.
+ * @param InContextSettings Applied to the verifying context this creates.
+ * @param InTrustSettings Decides which signers the report calls trusted.
  * @return What the library reported, or null with the reason logged. A manifest that fails to verify still produces a
  * report - saying so is the point.
  */
-TSharedPtr<FJsonObject> ValidateManifestAgainstContent(IFileHandle& InContent, FStringView InFormat, const TArray<uint8>& InManifest);
+TSharedPtr<FJsonObject> ValidateManifestAgainstContent(
+	IFileHandle& InContent,
+	FStringView InFormat,
+	const TArray<uint8>& InManifest,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
+	);
 
 /** The same as the IFileHandle version, for content already in memory. */
-TSharedPtr<FJsonObject> ValidateManifestAgainstContent(const TArray<uint8>& InContent, FStringView InFormat, const TArray<uint8>& InManifest);
+TSharedPtr<FJsonObject> ValidateManifestAgainstContent(
+	const TArray<uint8>& InContent,
+	FStringView InFormat,
+	const TArray<uint8>& InManifest,
+	const FContextSettings& InContextSettings,
+	const FTrustSettings& InTrustSettings
+	);
 
 /** @return Whether InReport says the content matched the hash the manifest binds it to. */
 bool DidDataHashMatch(const TSharedRef<FJsonObject>& InReport);

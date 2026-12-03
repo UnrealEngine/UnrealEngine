@@ -160,7 +160,15 @@ TOptional<FProvenanceValidationResult> ValidateProvenanceData(FStringView InFile
 		return {};
 	}
 
-	const FManifestStoreSourceC2PA Source{ .Bytes = Content, .MediaType = FPaths::GetExtension(FilePath), .bVerify = true, .bExpectsStore = false };
+	const FSettingsSnapshotC2PA Settings = FProvenanceC2PAModule::GetChecked().GetSettingsSnapshot();
+	const FManifestStoreSourceC2PA Source{
+		.Bytes = Content,
+		.MediaType = FPaths::GetExtension(FilePath),
+		.bVerify = true,
+		.bExpectsStore = false,
+		.ContextSettings = Settings.Context,
+		.TrustSettings = Settings.Trust
+	};
 	const TSharedPtr<FJsonObject> Store = WorkingStoreUtils::ReadStore(Source);
 	if (!Store)
 	{

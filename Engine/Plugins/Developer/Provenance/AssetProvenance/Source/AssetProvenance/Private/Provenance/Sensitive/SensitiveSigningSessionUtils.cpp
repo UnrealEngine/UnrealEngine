@@ -2,28 +2,51 @@
 
 #include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
 
-#include "IAssetProvenanceModule.h"
+#include "AssetProvenanceModule.h"
 #include "LogAssetProvenance.h"
 #include "Provenance/Interface/IDataProvenance.h"
-#include "Provenance/Settings/ProvenanceSettings.h"
 #include "Provenance/Settings/SensitiveDataSettingsUtils.h"
 #include "Sensitivity/Data/SensitiveDataServiceRef.h"
 #include "Sensitivity/Data/SensitiveDataStorageArgs.h"
+#include "Sensitivity/ISensitiveDataServiceRegistry.h"
 #include "Sensitivity/Interface/ISensitiveDataStorageService.h"
 
 namespace UE::AssetProvenance::SensitiveSigningSessionUtilsDetail
 {
+/** @return The service InSettings name, or why there is none to use. */
+static TValueOrError<Sensitivity::FSensitiveDataServiceRef, Sensitivity::ESensitiveDataServiceLookupError> FindService(
+	const FSensitiveDataSettings& InSettings
+	)
+{
+	using namespace Sensitivity;
+
+	if (InSettings.StorageService.IsNone())
+	{
+		return MakeError(ESensitiveDataServiceLookupError::NotConfigured);
+	}
+
+	ISensitiveDataServiceRegistry& Registry = FAssetProvenanceModule::GetChecked().GetSensitiveDataServiceRegistry();
+	const TSharedPtr<ISensitiveDataStorageService> Service = Registry.Find(InSettings.StorageService);
+	if (!Service)
+	{
+		return MakeError(ESensitiveDataServiceLookupError::NotRegistered);
+	}
+
+	return MakeValue(FSensitiveDataServiceRef(InSettings.StorageService, Service.ToSharedRef()));
+}
+
 static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginStoringWithService(
 	const IDataProvenance& InProvenance,
 	const Sensitivity::FSensitiveDataServiceRef& InService,
-	const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs
+	const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs,
+	float InStorageTimeoutSeconds
 	)
 {
 	const auto MakeWriter = [&InService, &InStorageArgs]()
 	{
 		return InService.Service->CreateSensitiveDataWriter(InStorageArgs);
 	};
-	return FSensitiveSigningSession::BeginStoring(InProvenance, InService.Identifier, MakeWriter);
+	return FSensitiveSigningSession::BeginStoring(InProvenance, InService.Identifier, MakeWriter, InStorageTimeoutSeconds);
 }
 
 static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginDroppingWithoutService(const IDataProvenance& InProvenance)
@@ -50,15 +73,19 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 }
 
 /** The settings name no storage service, so they decide whether sensitive data is dropped or signing is refused. */
-static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithoutService(const IDataProvenance& InProvenance)
+static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithoutService(
+	const IDataProvenance& InProvenance, const FSensitiveDataSettings& InSettings
+	)
 {
-	return SensitiveDataSettingsUtils::ShouldDropUnstorableSensitiveData()
+	return SensitiveDataSettingsUtils::ShouldDropUnstorableSensitiveData(InSettings.UnstorableSensitiveData)
 		? BeginDroppingWithoutService(InProvenance)
 		: BeginRefusingWithoutService(InProvenance);
 }
 
 /** Refuses whatever the drop setting says: dropping would lose data that the missing service was meant to keep. */
-static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginRefusingUnregistered(const IDataProvenance& InProvenance)
+static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginRefusingUnregistered(
+	const IDataProvenance& InProvenance, const FSensitiveDataSettings& InSettings
+	)
 {
 	TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session = FSensitiveSigningSession::BeginRefusing(InProvenance);
 	if (Session.HasValue())
@@ -66,7 +93,7 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 		return Session;
 	}
 
-	const FString Configured = GetDefault<UProvenanceSettings>()->SensitiveData.StorageService.ToString();
+	const FString Configured = InSettings.StorageService.ToString();
 	UE_LOGF(LogAssetProvenance, Error,
 		"The working manifest holds sensitive provenance data, and the storage service '%ls' named in the Provenance settings is not registered, so it was not signed.",
 		*Configured
@@ -78,7 +105,7 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 }
 
 static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithoutUsableService(
-	const IDataProvenance& InProvenance, Sensitivity::ESensitiveDataServiceLookupError InError
+	const IDataProvenance& InProvenance, const FSensitiveDataSettings& InSettings, Sensitivity::ESensitiveDataServiceLookupError InError
 	)
 {
 	using Sensitivity::ESensitiveDataServiceLookupError;
@@ -87,12 +114,12 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 	switch (InError)
 	{
 	case ESensitiveDataServiceLookupError::NotConfigured:
-		return BeginWithoutService(InProvenance);
+		return BeginWithoutService(InProvenance, InSettings);
 	case ESensitiveDataServiceLookupError::NotRegistered:
-		return BeginRefusingUnregistered(InProvenance);
+		return BeginRefusingUnregistered(InProvenance, InSettings);
 	default:
 		checkNoEntry();
-		return BeginRefusingUnregistered(InProvenance);
+		return BeginRefusingUnregistered(InProvenance, InSettings);
 	}
 }
 }
@@ -100,19 +127,18 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 namespace UE::AssetProvenance::SensitiveSigningSessionUtils
 {
 TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithProjectSettings(
-	const IDataProvenance& InProvenance, const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs
+	const IDataProvenance& InProvenance, const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs, const FSensitiveDataSettings& InSettings
 	)
 {
 	using namespace Sensitivity;
 	using namespace SensitiveSigningSessionUtilsDetail;
 
-	const TValueOrError<FSensitiveDataServiceRef, ESensitiveDataServiceLookupError> Service =
-		IAssetProvenanceModule::Get().GetConfiguredSensitiveDataService();
+	const TValueOrError<FSensitiveDataServiceRef, ESensitiveDataServiceLookupError> Service = FindService(InSettings);
 	if (Service.HasError())
 	{
-		return BeginWithoutUsableService(InProvenance, Service.GetError());
+		return BeginWithoutUsableService(InProvenance, InSettings, Service.GetError());
 	}
 
-	return BeginStoringWithService(InProvenance, Service.GetValue(), InStorageArgs);
+	return BeginStoringWithService(InProvenance, Service.GetValue(), InStorageArgs, InSettings.StorageTimeoutSeconds);
 }
 }
