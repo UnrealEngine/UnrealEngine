@@ -3506,7 +3506,7 @@ class AUTORTFM_DISABLE FInterpreter
 		//       Operand
 		REQUIRE_CONCRETE(Operand);
 
-		UObject* Module = FInstantiationScope::Context.Outer;
+		UObject* Module = FInstantiationScope::Get().Outer;
 		VUniqueString& FieldName = *Op.FieldName.Get();
 
 #if WITH_EDITORONLY_DATA
@@ -3548,12 +3548,12 @@ class AUTORTFM_DISABLE FInterpreter
 		if (!Class.IsStruct())
 		{
 			// CDO subobjects use traditional UE object construction, which also requires they be UObjects.
-			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject);
+			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Get().Flags, RF_DefaultSubObject);
 
 			if (!EnumHasAnyFlags(Class.Flags, VClass::EFlags::CustomAttribute))
 			{
 				// Module-toplevel objects (aka. "globals") are represented as UObjects
-				bNativeRepresentation |= FInstantiationScope::Context.bModuleTopLevel;
+				bNativeRepresentation |= FInstantiationScope::Get().bModuleTopLevel;
 
 				// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
 				// subset of code that uses native Verse interop.
@@ -4163,7 +4163,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Self = Wrapper->SelfPlaceholder.Get(Context);
 		}
 
-		if (UNLIKELY(Verse::FInstantiationScope::Context.bModuleTopLevel)
+		if (UNLIKELY(Verse::FInstantiationScope::Get().bModuleTopLevel)
 			&& Op.bCheckIfVariableAllocationIsAllowed)
 		{
 			RAISE_RUNTIME_ERROR_FORMAT(Context,
@@ -5528,7 +5528,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(NewRef)
 	{
-		if (UNLIKELY(Verse::FInstantiationScope::Context.bModuleTopLevel))
+		if (UNLIKELY(Verse::FInstantiationScope::Get().bModuleTopLevel))
 		{
 			RAISE_RUNTIME_ERROR_FORMAT(Context,
 				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,

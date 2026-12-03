@@ -2,6 +2,13 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "Experimental/Async/ConditionVariable.h"
+#include "HAL/Thread.h"
+#include "Misc/MonotonicTime.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
@@ -174,6 +181,70 @@ static void WithRunningContextAndFrankenGC(const CallbackFn& Callback)
 		FIOContext IOContext = RunningContext.RelinquishAccessForManualStackScanning();
 		IOContext.ReleaseForManualStackScanning();
 	}
+}
+
+// A reusable barrier: each call of ArriveAndWait returns once every worker has called it the same number of times.
+// Waiters block instead of spinning, so on an oversubscribed machine the threads that have not arrived yet get the CPU.
+class FWorkerBarrier
+{
+public:
+	explicit FWorkerBarrier(int32 InNumWorkers)
+		: NumWorkers(InNumWorkers)
+	{
+	}
+
+	// Waits without heap access, so that other threads can reach safepoints and GC handshakes.
+	// No transaction may be active here. Fails the test process if the other workers do not arrive within 30 s.
+	AUTORTFM_DISABLE void ArriveAndWait(FRunningContext Context)
+	{
+		Context.RelinquishAccess([this](FIOContext) {
+			const UE::FMonotonicTimePoint Deadline = UE::FMonotonicTimePoint::Now() + UE::FMonotonicTimeSpan::FromSeconds(30.0);
+			UE::TUniqueLock Lock(Mutex);
+			const uint32 Round = NumCompletedRounds;
+			if (++NumArrived == NumWorkers)
+			{
+				NumArrived = 0;
+				++NumCompletedRounds;
+				Condition.NotifyAll();
+			}
+			while (NumCompletedRounds == Round)
+			{
+				checkf(UE::FMonotonicTimePoint::Now() < Deadline, TEXT("Timed out with %d of %d workers at the barrier"), NumArrived, NumWorkers);
+				Condition.WaitUntil(Mutex, Deadline);
+			}
+		});
+	}
+
+private:
+	UE::FMutex Mutex;
+	UE::FConditionVariable Condition;
+	const int32 NumWorkers;
+	int32 NumArrived = 0;
+	uint32 NumCompletedRounds = 0;
+};
+
+// Start cache access only when all workers have heap access.
+// Run automation assertions after joining the workers.
+AUTORTFM_DISABLE inline void RunWorkers(FRunningContext Parent, int32 NumWorkers, TFunctionRef<void(FRunningContext, int32)> Work)
+{
+	Parent.RelinquishAccess([&](FIOContext) {
+		FWorkerBarrier StartBarrier(NumWorkers);
+		TArray<TUniquePtr<FThread>> Workers;
+		for (int32 Index = 0; Index < NumWorkers; ++Index)
+		{
+			Workers.Add(MakeUnique<FThread>(TEXT("VerseThreadingTest"), [&, Index] {
+				FRunningContext::Create([&](FRunningContext Context) {
+					StartBarrier.ArriveAndWait(Context);
+					// Releasing the context stops its watchdog before the thread exits.
+					Work(Context, Index);
+				});
+			}));
+		}
+		for (const auto& Worker : Workers)
+		{
+			Worker->Join();
+		}
+	});
 }
 
 } // namespace Verse

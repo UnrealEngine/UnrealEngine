@@ -1809,7 +1809,7 @@ TNonNullPtr<verse::asset> verse::Assets::MakeAsset(verse::subtype<verse::asset> 
 
 	FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 	{
 		Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 	}
@@ -1830,7 +1830,7 @@ TNonNullPtr<verse::texture> verse::Assets::MakeTextureAsset(verse::string const&
 
 	FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 	{
 		Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 	}
@@ -1856,7 +1856,7 @@ TNonNullPtr<verse::font_family> verse::Assets::MakeFontFamilyAsset(verse::subtyp
 
 	FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 	{
 		Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 	}

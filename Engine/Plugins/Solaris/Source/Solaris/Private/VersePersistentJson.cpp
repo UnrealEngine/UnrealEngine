@@ -470,7 +470,7 @@ static UObject* ObjectFromPersistentJson(
 	ISolarisModule& SolarisModule = ISolarisModule::Get();
 	TSharedRef<ISolarisRuntime> SolarisRuntime = SolarisModule.GetRuntime();
 	FStaticConstructObjectParameters Parameters(Class);
-	FInstantiationContext InstantiationContext = FInstantiationScope::Context;
+	FInstantiationContext InstantiationContext = FInstantiationScope::Get();
 	if (Verse::bPersistableObjectTransientPackageOuter)
 	{
 		InstantiationContext.Outer = GetTransientPackage();

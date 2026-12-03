@@ -35,7 +35,7 @@ namespace verse::SceneGraph
 
 		FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 		{
 			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 		}
@@ -58,7 +58,7 @@ namespace verse
 
 		FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 		{
 			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 		}
@@ -83,7 +83,7 @@ namespace verse
 
 		FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 		{
 			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 		}

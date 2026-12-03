@@ -1493,7 +1493,7 @@ UObject* USolarisUtilLibrary::GetWorldContext()
 
 void USolarisUtilLibrary::CheckAllocateVar(FName PropertyName)
 {
-	if (Verse::FInstantiationScope::Context.bModuleTopLevel)
+	if (Verse::FInstantiationScope::Get().bModuleTopLevel)
 	{
 		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable, TEXT("Allocating a local mutable variable (%s) during module instantiation is not yet implemented."), *PropertyName.ToString());
 		return;

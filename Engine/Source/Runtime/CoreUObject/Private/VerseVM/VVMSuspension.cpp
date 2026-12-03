@@ -40,8 +40,8 @@ VSuspension::VSuspension(FAllocationContext Context, VEmergentType* EmergentType
 #if WITH_EDITORONLY_DATA
 	, CurrentPackage(Context, Context.GetCurrentPackage())
 #endif
-	, CurrentOuter(Context, FInstantiationScope::Context.Outer)
-	, CurrentFlags(FInstantiationScope::Context.Flags)
+	, CurrentOuter(Context, FInstantiationScope::Get().Outer)
+	, CurrentFlags(FInstantiationScope::Get().Flags)
 {
 }
 

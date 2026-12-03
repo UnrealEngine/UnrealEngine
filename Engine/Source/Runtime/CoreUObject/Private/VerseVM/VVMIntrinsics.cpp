@@ -297,7 +297,7 @@ FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VV
 	FString Path = FString(Arguments[1].StaticCast<VUniqueString>().AsStringView());
 	FString RelativePath = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
 	EPersistenceExternalAccess ExternalAccess = static_cast<EPersistenceExternalAccess>(Arguments[3].AsInt32());
-	UObject* Outer = FInstantiationScope::Context.Outer;
+	UObject* Outer = FInstantiationScope::Get().Outer;
 	VValue ValueType = Arguments[4];
 	Out.SetNonTransactionally(Context, VPersistentMap::Register(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, Outer, ValueType));
 

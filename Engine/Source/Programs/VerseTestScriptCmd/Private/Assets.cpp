@@ -57,7 +57,7 @@ TNonNullPtr<verse::asset> verse::VerseTestScriptCmd::MakeAsset(verse::subtype<ve
 
     FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
     {
         Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
     }
@@ -79,7 +79,7 @@ verse::VerseTestScriptCmd::MakeTextureAsset(verse::string const& AssetPath, doub
 
     FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
     {
         Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
     }

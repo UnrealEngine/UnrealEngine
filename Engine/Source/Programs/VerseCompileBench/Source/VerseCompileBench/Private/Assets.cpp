@@ -32,7 +32,7 @@ TNonNullPtr<verse::asset> verse::VerseCompileBench::MakeAsset(verse::subtype<ver
 
 	FName Name = NAME_None;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
 	{
 		Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
 	}

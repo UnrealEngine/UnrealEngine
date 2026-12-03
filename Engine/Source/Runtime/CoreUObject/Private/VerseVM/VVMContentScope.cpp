@@ -172,7 +172,7 @@ bool FContentScopeGuard::EnforceExecutionTime()
 
 UObject* GetInstantiationOuter()
 {
-	UObject* Outer = Verse::FInstantiationScope::Context.Outer;
+	UObject* Outer = Verse::FInstantiationScope::Get().Outer;
 	if (!Outer && FContentScopeGuard::IsActive())
 	{
 		Outer = const_cast<UObject*>(FContentScopeGuard::GetActiveScope()->GetInstantiationOuter());
@@ -186,6 +186,6 @@ UObject* GetInstantiationOuter()
 
 EObjectFlags GetInstantiationFlags()
 {
-	return Verse::FInstantiationScope::Context.Flags;
+	return Verse::FInstantiationScope::Get().Flags;
 }
 } // namespace verse

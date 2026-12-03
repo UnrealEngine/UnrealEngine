@@ -382,10 +382,10 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 
 	UClass* Class = GetUETypeChecked<UClass>();
 	UObject* Outer = verse::GetInstantiationOuter();
-	EObjectFlags SetFlags = FInstantiationScope::Context.Flags;
+	EObjectFlags SetFlags = FInstantiationScope::Get().Flags;
 
 	FName Name = NAME_None;
-	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || FInstantiationScope::Context.bModuleTopLevel)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || FInstantiationScope::Get().bModuleTopLevel)
 	{
 		// Most CDO and module subobjects will be renamed to something based on their containing field,
 		// to make them more robust against source changes like reordering definitions.

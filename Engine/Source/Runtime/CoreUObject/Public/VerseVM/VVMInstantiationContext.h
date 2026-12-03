@@ -13,15 +13,16 @@ struct FInstantiationContext
 	bool bModuleTopLevel{false};
 };
 
+// Sets the instantiation context until scope exit, then restores the previous one.
+// VerseVM keeps one context per thread. BPVM keeps one for the whole process.
+// A scope opened in a transaction is rolled back on abort, but one opened in AutoRTFM::Open relies on its destructor:
+// if it is still open at the abort, it later restores the value the aborted transaction had set.
 struct FInstantiationScope
 {
-	COREUOBJECT_API static FInstantiationContext Context;
-	FInstantiationContext OldContext;
-
 	explicit FInstantiationScope(const FInstantiationContext& NewContext)
-		: OldContext(Context)
+		: OldContext(GetMutable())
 	{
-		Context = NewContext;
+		GetMutable() = NewContext;
 	}
 
 	FInstantiationScope(const FInstantiationScope&) = delete;
@@ -31,8 +32,19 @@ struct FInstantiationScope
 
 	~FInstantiationScope()
 	{
-		Context = OldContext;
+		GetMutable() = OldContext;
 	}
+
+	// Returns the current instantiation context: the calling thread's in VerseVM, the process's in BPVM.
+	static const FInstantiationContext& Get()
+	{
+		return GetMutable();
+	}
+
+private:
+	COREUOBJECT_API static FInstantiationContext& GetMutable();
+
+	FInstantiationContext OldContext;
 };
 
 // Generate a unique FName like MakeUniqueObjectName, but consistent across content worker and server.
