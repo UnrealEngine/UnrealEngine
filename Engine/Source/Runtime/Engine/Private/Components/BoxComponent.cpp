@@ -49,8 +49,9 @@ void UBoxComponent::SetBoxExtent(FVector NewBoxExtent, bool bUpdateOverlaps)
 template <EShapeBodySetupHelper UpdateBodySetupAction, typename BodySetupType>
 bool InvalidateOrUpdateBoxBodySetup(BodySetupType& ShapeBodySetup, bool bUseArchetypeBodySetup, FVector BoxExtent)
 {
-	check((bUseArchetypeBodySetup && UpdateBodySetupAction == EShapeBodySetupHelper::InvalidateSharingIfStale) || (!bUseArchetypeBodySetup && UpdateBodySetupAction == EShapeBodySetupHelper::UpdateBodySetup));
-	check(ShapeBodySetup->AggGeom.BoxElems.Num() == 1);
+	checkf((bUseArchetypeBodySetup && UpdateBodySetupAction == EShapeBodySetupHelper::InvalidateSharingIfStale) || (!bUseArchetypeBodySetup && UpdateBodySetupAction == EShapeBodySetupHelper::UpdateBodySetup),
+		TEXT("Box body setup action %d doesn't match bUseArchetypeBodySetup=%d."), (int32)UpdateBodySetupAction, bUseArchetypeBodySetup ? 1 : 0);
+	checkf(ShapeBodySetup->AggGeom.BoxElems.Num() == 1, TEXT("Box body setup %s has %d box elements, expected 1."), *GetNameSafe(ShapeBodySetup), ShapeBodySetup->AggGeom.BoxElems.Num());
 	FKBoxElem* se = ShapeBodySetup->AggGeom.BoxElems.GetData();
 
 	// @todo do we allow this now?
@@ -149,15 +150,20 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 
 #if WITH_EDITOR
 			const FEngineShowFlags& Flags = InComponent->ShowFlags;
-			const int32 NumFlags = (int32)FEngineShowFlags::SF_FirstCustom + Flags.CustomShowFlags.Num();
-			SelectedShowFlagIndices.Init(false, NumFlags);
-			for (int32 Index = 0; Index < NumFlags; ++Index)
+
+			auto AddSelectedFlags = [this, &Flags](uint32 FirstIndex, uint32 EndIndex)
 			{
-				if (Flags.GetSingleFlag((uint32)Index))
+				for (uint32 Index = FirstIndex; Index < EndIndex; ++Index)
 				{
-					SelectedShowFlagIndices[Index] = true;
+					if (Flags.GetSingleFlag(Index))
+					{
+						SelectedShowFlagIndices.Add(Index);
+					}
 				}
-			}
+			};
+
+			AddSelectedFlags(0, (uint32)FEngineShowFlags::SF_FirstCustom + Flags.CustomShowFlags.Num());
+			AddSelectedFlags(FEngineShowFlags::SF_FirstModularFlag, FEngineShowFlags::SF_FirstModularFlag + FEngineShowFlags::GetNumModularFlags());
 #endif // WITH_EDITOR
 		}
 
@@ -192,9 +198,10 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 			Result.bDrawRelevance = (IsShown(View) && bProxyVisible) || bShowForCollision;
 #if WITH_EDITOR
 			bool bAreAllSelectedFlagsEnabled = true;
-			for (TConstSetBitIterator<> It(SelectedShowFlagIndices); It; ++It)
+
+			for (const uint32 Index : SelectedShowFlagIndices)
 			{
-				bAreAllSelectedFlagsEnabled &= View->Family->EngineShowFlags.GetSingleFlag(It.GetIndex());
+				bAreAllSelectedFlagsEnabled &= View->Family->EngineShowFlags.GetSingleFlag(Index);
 			}
 
 			Result.bDrawRelevance &= bAreAllSelectedFlagsEnabled;
@@ -205,7 +212,14 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 			return Result;
 		}
 		virtual uint32 GetMemoryFootprint( void ) const override { return( sizeof( *this ) + GetAllocatedSize() ); }
-		uint32 GetAllocatedSize( void ) const { return( FPrimitiveSceneProxy::GetAllocatedSize() ); }
+		uint32 GetAllocatedSize( void ) const
+		{
+#if WITH_EDITOR
+			return FPrimitiveSceneProxy::GetAllocatedSize() + (uint32)SelectedShowFlagIndices.GetAllocatedSize();
+#else // WITH_EDITOR
+			return FPrimitiveSceneProxy::GetAllocatedSize();
+#endif // WITH_EDITOR
+		}
 
 	private:
 		const uint32	bDrawOnlyIfSelected:1;
@@ -213,7 +227,7 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 		const FColor	BoxColor;
 		const float		LineThickness;
 #if WITH_EDITOR
-		TBitArray<>		SelectedShowFlagIndices;
+		TArray<uint32, TInlineAllocator<1>> SelectedShowFlagIndices;
 #endif // WITH_EDITOR
 	};
 

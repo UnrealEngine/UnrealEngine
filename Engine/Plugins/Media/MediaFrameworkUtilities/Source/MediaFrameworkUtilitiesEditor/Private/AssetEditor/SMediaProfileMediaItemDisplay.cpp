@@ -425,7 +425,7 @@ protected:
 			return LOCTEXT("CapturingLabel", "Capturing");
 
 		case EMediaCaptureState::Error:
-			return LOCTEXT("ErrorCapturingLabel", "Error occured while capturing");
+			return LOCTEXT("ErrorCapturingLabel", "Error occurred while capturing");
 			
 		case EMediaCaptureState::StopRequested:
 			return LOCTEXT("StoppingCaptureLabel", "Stopping capture...");
@@ -1085,6 +1085,8 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 	{
 		ShowFlagsCommandList->UnmapAction(FlagCommand.ShowMenuItem);
 	}
+
+	FShowFlagMenuCommands::OnShowFlagCommandsAdded.RemoveAll(ShowFlagsCommandList.Get());
 	bDisplayShowFlags = false;
 
 	UMediaProfile* MediaProfile = GetMediaProfile();

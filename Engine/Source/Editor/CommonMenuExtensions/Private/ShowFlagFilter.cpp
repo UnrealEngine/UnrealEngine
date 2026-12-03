@@ -26,16 +26,17 @@ FShowFlagFilter::FShowFlagFilter(EDefaultMode InDefaultMode)
 	  IncludedFlags(),
 	  ExcludedFlags(),
 	  AllowedFlagIndices(),
-	  bHaveFiltered(false)
+	  NumFilteredMenuItems(INDEX_NONE)
 {
 }
 
 const FShowFlagFilter::FGroupedShowFlagIndices& FShowFlagFilter::GetFilteredIndices(bool bForceRebuild) const
 {
-	if ( bForceRebuild || !bHaveFiltered )
+	const int32 NumMenuItems = GetShowFlagMenuItems().Num();
+	if ( bForceRebuild || NumFilteredMenuItems != NumMenuItems )
 	{
 		RebuildIndexArray();
-		bHaveFiltered = true;
+		NumFilteredMenuItems = NumMenuItems;
 	}
 
 	return AllowedFlagIndices;

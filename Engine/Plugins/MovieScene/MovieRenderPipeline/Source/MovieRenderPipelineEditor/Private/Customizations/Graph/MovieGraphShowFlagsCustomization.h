@@ -81,7 +81,8 @@ protected:
 
 		// Group together the show flags with the groups they show up under in the UI
 		TMap<EShowFlagGroup, TArray<FShowFlagData>> GroupedShowFlags;
-		for (FShowFlagData& ShowFlag : GetShowFlagMenuItems())
+
+		for (const FShowFlagData& ShowFlag : GetShowFlagMenuItems())
 		{
 			// Path Traced Renderer nodes don't show the Lighting Components group because these show flags have no effect on PT renders. Instead,
 			// these are controlled by the dedicated Lighting Components settings for the path tracer.
@@ -91,7 +92,7 @@ protected:
 			}
 			
 			TArray<FShowFlagData>& GroupShowFlags = GroupedShowFlags.FindOrAdd(ShowFlag.Group);
-			GroupShowFlags.Add(MoveTemp(ShowFlag));
+			GroupShowFlags.Add(ShowFlag);
 		}
 
 		// Make each show flag group a group in the UI, and each show flag a row under its respective group

@@ -284,6 +284,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PreviewActors( TArray< AActor* >(), bPreviewInDesktopViewport);
 
 	FLevelViewportCommands::NewStatCommandDelegate.RemoveAll(this);
+	FShowFlagMenuCommands::OnShowFlagCommandsAdded.RemoveAll(this);
 
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>( LevelEditorName );
 	LevelEditor.OnRedrawLevelEditingViewports().RemoveAll( this );
@@ -1244,7 +1245,7 @@ bool SLevelViewport::HandlePlaceDraggedObjects(const FGeometry& MyGeometry, cons
 		// Make sure the drop preview is destroyed
 		// Note that this can run gc, better hold onto our objects!
 		TArray<TStrongObjectPtr<UObject>> DroppedObjectsLocked;
-		Algo::Transform(DroppedObjects, DroppedObjectsLocked, [](UObject* Obj){ return TStrongObjectPtr<UObject>(Obj); }); // Transform to accomodate explicit ctor
+		Algo::Transform(DroppedObjects, DroppedObjectsLocked, [](UObject* Obj){ return TStrongObjectPtr<UObject>(Obj); }); // Transform to accommodate explicit ctor
 		LevelViewportClient->DestroyDropPreviewElements();
 
 		if( !bShowDropContextMenu || !bCreateDropPreview )
@@ -2160,15 +2161,29 @@ void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
 		FExecuteAction::CreateSP(this, &SLevelViewport::ResetPIEShowFlags)
 	);
 
-	for (const FShowFlagMenuCommands::FShowFlagCommand& FlagCommand : FShowFlagMenuCommands::Get().GetCommands())
+	auto MapShowFlagCommands = [this](FUICommandList& PIECommandList, TConstArrayView<FShowFlagMenuCommands::FShowFlagCommand> FlagCommands)
 	{
-		OutCommandList.MapAction(FlagCommand.ShowMenuItem,
-			FExecuteAction::CreateSP(this, &SLevelViewport::TogglePIEShowFlag, FlagCommand.FlagIndex),
-			FCanExecuteAction::CreateStatic(&FEngineShowFlags::IsForceFlagSet, static_cast<uint32>(FlagCommand.FlagIndex)),
-			FIsActionChecked::CreateSP(this, &SLevelViewport::IsPIEShowFlagEnabled, FlagCommand.FlagIndex)
-		);
-	}
-	
+		for (const FShowFlagMenuCommands::FShowFlagCommand& FlagCommand : FlagCommands)
+		{
+			PIECommandList.MapAction(FlagCommand.ShowMenuItem,
+				FExecuteAction::CreateSP(this, &SLevelViewport::TogglePIEShowFlag, FlagCommand.FlagIndex),
+				FCanExecuteAction::CreateStatic(&FEngineShowFlags::IsForceFlagSet, static_cast<uint32>(FlagCommand.FlagIndex)),
+				FIsActionChecked::CreateSP(this, &SLevelViewport::IsPIEShowFlagEnabled, FlagCommand.FlagIndex)
+			);
+		}
+	};
+
+	MapShowFlagCommands(OutCommandList, FShowFlagMenuCommands::Get().GetCommands());
+
+	FShowFlagMenuCommands::OnShowFlagCommandsAdded.RemoveAll(this);
+	FShowFlagMenuCommands::OnShowFlagCommandsAdded.AddSPLambda(this, [MapShowFlagCommands, WeakCommandList = OutCommandList.AsWeak()](TConstArrayView<FShowFlagMenuCommands::FShowFlagCommand> NewFlagCommands)
+	{
+		if (const TSharedPtr<FUICommandList> PIECommandList = WeakCommandList.Pin())
+		{
+			MapShowFlagCommands(*PIECommandList, NewFlagCommands);
+		}
+	});
+
 	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
 	
 	#define MAP_VIEWMODE_ACTION( ViewModeCommand, ViewModeID ) \

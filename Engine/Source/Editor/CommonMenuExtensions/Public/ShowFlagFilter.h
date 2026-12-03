@@ -94,7 +94,7 @@ private:
 	// Flags that have passed the filtering.
 	// These are indices into the GetShowFlagMenuItems() array.
 	mutable FGroupedShowFlagIndices AllowedFlagIndices;
-	mutable bool bHaveFiltered;
+	mutable int32 NumFilteredMenuItems; // GetShowFlagMenuItems().Num() at the last rebuild. The array only grows
 };
 
 #undef UE_API

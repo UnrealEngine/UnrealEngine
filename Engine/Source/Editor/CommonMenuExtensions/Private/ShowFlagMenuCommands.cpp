@@ -49,6 +49,8 @@ namespace
 
 UE_DEFINE_TCOMMANDS(FShowFlagMenuCommands)
 
+FShowFlagMenuCommands::FOnShowFlagCommandsAdded FShowFlagMenuCommands::OnShowFlagCommandsAdded;
+
 FShowFlagMenuCommands::FShowFlagMenuCommands()
 	: TCommands<FShowFlagMenuCommands>
 	(
@@ -295,6 +297,7 @@ void FShowFlagMenuCommands::RegisterCommands()
 
 void FShowFlagMenuCommands::CreateShowFlagCommands()
 {
+	const int32 NumOldCommands = ShowFlagCommands.Num();
 	TBitArray<> ExistingCommands;
 
 	int32 MaxIndex = 0;
@@ -331,6 +334,11 @@ void FShowFlagMenuCommands::CreateShowFlagCommands()
 
 		ShowFlagCommands.Add(FShowFlagCommand(static_cast<FEngineShowFlags::EShowFlag>(ShowFlag.EngineShowFlagIndex), ShowFlagCommand, ShowFlag.DisplayName));
 	}
+
+	if (ShowFlagCommands.Num() > NumOldCommands)
+	{
+		OnShowFlagCommandsAdded.Broadcast(MakeConstArrayView(ShowFlagCommands).RightChop(NumOldCommands));
+	}
 }
 
 void FShowFlagMenuCommands::StaticCreateShowFlagsSubMenu(UToolMenu* Menu, TArray<uint32> FlagIndices, int32 EntryOffset)
@@ -366,14 +374,28 @@ void FShowFlagMenuCommands::BindCommands(FUICommandList& CommandList, const TSha
 
 	UpdateCustomShowFlags();
 
-	for (int32 ArrayIndex = 0; ArrayIndex < ShowFlagCommands.Num(); ++ArrayIndex)
-	{
-		const FShowFlagCommand& ShowFlagCommand = ShowFlagCommands[ArrayIndex];
+	MapCommands(CommandList, Client.ToWeakPtr(), ShowFlagCommands);
 
-		CommandList.MapAction(ShowFlagCommand.ShowMenuItem,
-							  FExecuteAction::CreateStatic(&FShowFlagMenuCommands::ToggleShowFlag, Client.ToWeakPtr(), ShowFlagCommand.FlagIndex),
-							  FCanExecuteAction::CreateStatic(&FEngineShowFlags::IsForceFlagSet, static_cast<uint32>(ShowFlagCommand.FlagIndex)),
-							  FIsActionChecked::CreateStatic(&FShowFlagMenuCommands::IsShowFlagEnabled, Client.ToWeakPtr(), ShowFlagCommand.FlagIndex));
+	// Only a shared command list gets the commands of flags that register later, because the event drops it when it dies.
+	// Binding the list again replaces the client those commands go to
+	if (CommandList.DoesSharedInstanceExist())
+	{
+		OnShowFlagCommandsAdded.RemoveAll(&CommandList);
+		OnShowFlagCommandsAdded.AddSPLambda(&CommandList, [&CommandList, WeakClient = Client.ToWeakPtr()](TConstArrayView<FShowFlagCommand> NewCommands)
+		{
+			MapCommands(CommandList, WeakClient, NewCommands);
+		});
+	}
+}
+
+void FShowFlagMenuCommands::MapCommands(FUICommandList& CommandList, const TWeakPtr<IEditorViewportVisualizationClient>& Client, TConstArrayView<FShowFlagCommand> Commands)
+{
+	for (const FShowFlagCommand& Command : Commands)
+	{
+		CommandList.MapAction(Command.ShowMenuItem,
+							  FExecuteAction::CreateStatic(&FShowFlagMenuCommands::ToggleShowFlag, Client, Command.FlagIndex),
+							  FCanExecuteAction::CreateStatic(&FEngineShowFlags::IsForceFlagSet, static_cast<uint32>(Command.FlagIndex)),
+							  FIsActionChecked::CreateStatic(&FShowFlagMenuCommands::IsShowFlagEnabled, Client, Command.FlagIndex));
 	}
 }
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -67,10 +68,16 @@ public:
 	UE_API const TArray<FShowFlagCommand>& GetCommands() const;
 	UE_API TSharedPtr<const FUICommandInfo> FindCommandForFlag(FEngineShowFlags::EShowFlag FlagIndex) const;
 
+	// Fires with the commands of show flags that registered after the commands were created. BindCommands maps them
+	// into the command lists it bound. Code that maps GetCommands() into its own command list should also map these
+	DECLARE_EVENT_OneParam(FShowFlagMenuCommands, FOnShowFlagCommandsAdded, TConstArrayView<FShowFlagCommand>);
+	static UE_API FOnShowFlagCommandsAdded OnShowFlagCommandsAdded;
+
 private:
 	static void StaticCreateShowFlagsSubMenu(UToolMenu* Menu, TArray<uint32> FlagIndices, int32 EntryOffset);
 	static void ToggleShowFlag(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
 	static bool IsShowFlagEnabled(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
+	static void MapCommands(FUICommandList& CommandList, const TWeakPtr<IEditorViewportVisualizationClient>& Client, TConstArrayView<FShowFlagCommand> Commands);
 
 	FSlateIcon GetShowFlagIcon(const FShowFlagData& Flag) const;
 

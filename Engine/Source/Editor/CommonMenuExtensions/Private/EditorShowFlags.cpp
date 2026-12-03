@@ -38,15 +38,22 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 
 	static bool bInvalidated = false;
 	static bool bFirst = true;
+	const bool bFirstPopulation = bFirst;
 	if(bFirst)
 	{
 		// do this only once
 		bFirst = false;
+		bInvalidated = true;
 		check(IsInGameThread());
 		FEngineShowFlags::OnCustomShowFlagRegistered.AddLambda([&]() {
 			check(IsInGameThread());
 			bInvalidated = true;
 		});
+	}
+
+	if (bInvalidated)
+	{
+		bInvalidated = false;
 
 		// FEngineShowFlags
 		{
@@ -69,10 +76,20 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 				FIterSink(TArray<FShowFlagData>& InShowFlagData, const TMap<FString, FInputChord>& InChordsMap)
 					: ShowFlagData(InShowFlagData), ChordsMap(InChordsMap)
 				{
+					for (const FShowFlagData& Data : ShowFlagData)
+					{
+						SeenIndices.Add(Data.EngineShowFlagIndex);
+					}
 				}
 
 				bool HandleShowFlag(uint32 InIndex, const FString& InName)
 				{
+					// Skip flags that an earlier call added
+					if (SeenIndices.Contains(InIndex))
+					{
+						return true;
+					}
+
 					EShowFlagGroup Group = FEngineShowFlags::FindShowFlagGroup(*InName);
 					if( Group != SFG_Hidden && Group != SFG_Transient )
 					{
@@ -104,6 +121,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 
 				TArray<FShowFlagData>& ShowFlagData;
 				const TMap<FString, FInputChord>& ChordsMap;
+				TSet<uint32> SeenIndices;
 			};
 
 			FIterSink Sink(OutShowFlags, EngineFlagsChords);
@@ -133,30 +151,12 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 				}
 			}
 		};
-		OutShowFlags.Sort(FShowFlagSorter());
-	}
 
-	if (bInvalidated)
-	{
-		bInvalidated = false;
-		TSet<uint32> SeenIndices;
-		for (const FShowFlagData& Data : OutShowFlags)
+		// Sort only on the first call. FShowFlagFilter and FShowFlagMenuCommands store indices into this array
+		if (bFirstPopulation)
 		{
-			SeenIndices.Add(Data.EngineShowFlagIndex);
+			OutShowFlags.Sort(FShowFlagSorter());
 		}
-
-		FEngineShowFlags::IterateCustomFlags([&](uint32 Index, const FString& Name) {
-			if (SeenIndices.Contains(Index))
-			{
-				return true;
-			}
-
-			EShowFlagGroup Group = FEngineShowFlags::FindShowFlagGroup(*Name);
-			FText FlagDisplayName;
-			FEngineShowFlags::FindShowFlagDisplayName(Name, FlagDisplayName);
-			OutShowFlags.Add(FShowFlagData(Name, FlagDisplayName, Index, Group));
-			return true;
-		});
 	}
 
 	return OutShowFlags;
