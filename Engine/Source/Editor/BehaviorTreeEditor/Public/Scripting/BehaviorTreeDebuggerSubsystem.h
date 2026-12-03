@@ -113,8 +113,9 @@ public:
 	static UE_API FBehaviorTreeBreakpointHit GetBreakpointHit(UBehaviorTree* BehaviorTree);
 
 	/**
-	 * The execution step the tree's editor shows: the marks drawn on its main graph nodes and the Blackboard panel's saved and
-	 * current values. With several instances of the tree on the debugged component's stack, the editor of each tree shows its own.
+	 * The execution step the tree's editor shows: the marks and runtime descriptions drawn on its main graph nodes and the
+	 * Blackboard panel's saved and current values. With several instances of the tree on the debugged component's stack, the editor
+	 * of each tree shows its own.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "BehaviorTree|Debugger")
 	static UE_API FBehaviorTreeDebuggerStep GetShownStep(UBehaviorTree* BehaviorTree);

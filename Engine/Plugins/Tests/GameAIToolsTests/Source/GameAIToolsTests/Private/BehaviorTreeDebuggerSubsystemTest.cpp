@@ -32,8 +32,11 @@
 
 namespace UE::GameAIToolsTests::Private
 {
-	/** How long the Play In Editor case may take: the session start, the breakpoint hit and the session end. */
+	/** How long a Play In Editor case may take, from the session start to the session end. */
 	const FTimespan DebuggerSessionTimeout = FTimespan::FromSeconds(60.);
+
+	/** Editor ticks the debugger gets to write the runtime descriptions of a shown step. */
+	constexpr int32 MaxTicksForRuntimeDescriptions = 30;
 
 	/** Upper bound on back steps before the oldest recorded step must refuse one. */
 	constexpr int32 MaxBackSteps = 1000;
@@ -121,12 +124,16 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeDebuggerSubsystemSpec, "System.AI.Scripting.Behav
 	UBehaviorTreeGraphNode* RootComposite = nullptr;
 	/** Finishes at once, so the sequence moves on to WaitTask in the same search. */
 	UBehaviorTreeGraphNode* FinishTask = nullptr;
-	/** Waits for its default five seconds, so the tree sits on it once it is reached. */
+	/** Waits for its default five seconds, sixty in MakeOpenCooldownTree, so the tree sits on it once it is reached. */
 	UBehaviorTreeGraphNode* WaitTask = nullptr;
+	/** A Cooldown decorator on FinishTask; only MakeOpenCooldownTree adds it. */
+	UBehaviorTreeGraphNode* CooldownDecorator = nullptr;
 
 	TWeakObjectPtr<UBehaviorTreeComponent> FirstInstance;
 	TWeakObjectPtr<UBehaviorTreeComponent> SecondInstance;
 	FBehaviorTreeBreakpointHit Hit;
+	/** Editor ticks the off-path case has polled since the shown step had WaitTask active. */
+	int32 TicksOnWait = 0;
 
 	/** A sequence running FinishTask then WaitTask, on a blackboard with one key, open in its editor. False when the fixture could not be built. */
 	bool MakeOpenTree()
@@ -147,6 +154,33 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeDebuggerSubsystemSpec, "System.AI.Scripting.Behav
 		Editor = MakeUnique<UE::GameAIToolsTests::FScopedAssetEditor>(*Tree);
 		return TestNotNull(TEXT("Fixture root composite"), RootComposite) && TestNotNull(TEXT("Fixture finish task"), FinishTask)
 			&& TestNotNull(TEXT("Fixture wait task"), WaitTask) && TestNotNull(TEXT("Fixture editor"), Editor->GetInstance());
+	}
+
+	/**
+	 * MakeOpenTree with a 30 s Cooldown on FinishTask and WaitTask waiting 60 s: the Cooldown passes the first search, which records
+	 * nothing for a passing decorator, and is stamped as the sequence leaves FinishTask, so while the tree sits on WaitTask the
+	 * Cooldown is locked, off the active path and unmarked. False when the fixture could not be built.
+	 */
+	bool MakeOpenCooldownTree()
+	{
+		if (!MakeOpenTree())
+		{
+			return false;
+		}
+		CooldownDecorator = UBehaviorTreeEditingSubsystem::AddDecorator(FinishTask, UBTDecorator_Cooldown::StaticClass());
+		if (!TestNotNull(TEXT("Fixture cooldown decorator"), CooldownDecorator))
+		{
+			return false;
+		}
+		UBTDecorator_Cooldown* Cooldown = Cast<UBTDecorator_Cooldown>(UBehaviorTreeEditingSubsystem::GetNodeInstance(CooldownDecorator));
+		UBTTask_Wait* Wait = Cast<UBTTask_Wait>(UBehaviorTreeEditingSubsystem::GetNodeInstance(WaitTask));
+		if (!TestNotNull(TEXT("Fixture cooldown"), Cooldown) || !TestNotNull(TEXT("Fixture wait"), Wait))
+		{
+			return false;
+		}
+		Cooldown->CoolDownTime = FValueOrBBKey_Float(30.f);
+		Wait->WaitTime = FValueOrBBKey_Float(60.f);
+		return true;
 	}
 
 	/** Queues a one-process Play In Editor session; it starts on a later editor tick. */
@@ -220,9 +254,11 @@ void FBehaviorTreeDebuggerSubsystemSpec::Define()
 			RootComposite = nullptr;
 			FinishTask = nullptr;
 			WaitTask = nullptr;
+			CooldownDecorator = nullptr;
 			FirstInstance.Reset();
 			SecondInstance.Reset();
 			Hit = FBehaviorTreeBreakpointHit();
+			TicksOnWait = 0;
 			Done.Execute();
 		}));
 	});
@@ -522,6 +558,63 @@ void FBehaviorTreeDebuggerSubsystemSpec::Define()
 				TestFalse(TEXT("No hit after the session"), FSubsystem::GetBreakpointHit(Tree).bHit);
 				TestEqual(TEXT("No debuggable instance after the session"), FSubsystem::GetDebuggableInstances(Tree).Num(), 0);
 				return true;
+			});
+			TickedSteps.Run(MoveTemp(Steps), Done);
+		});
+
+		LatentIt(TEXT("Lists an unmarked node off the active path with the runtime description it shows"), DebuggerSessionTimeout
+			, [this](const FDoneDelegate& Done)
+		{
+			if (!MakeOpenCooldownTree() || !TestNull(TEXT("No session runs before the case"), GEditor->PlayWorld.Get()))
+			{
+				Done.Execute();
+				return;
+			}
+			RequestPlaySession();
+
+			TArray<TFunction<bool()>> Steps;
+			Steps.Add([this]()
+			{
+				if (!GEditor->PlayWorld)
+				{
+					return false;
+				}
+				FirstInstance = StartInstance();
+				TestTrue(TEXT("An instance runs the tree"), FirstInstance.IsValid());
+				return true;
+			});
+			Steps.Add([this]()
+			{
+				const FBehaviorTreeDebuggerStep Shown = FSubsystem::GetShownStep(Tree);
+				const FBehaviorTreeDebuggerNodeState* WaitState = FindState(Shown, WaitTask);
+				if (!WaitState || !WaitState->bActive)
+				{
+					return false;
+				}
+				// the Cooldown shows a description from the step that leaves FinishTask until it unlocks at 30 s
+				const FBehaviorTreeDebuggerNodeState* CooldownState = FindState(Shown, CooldownDecorator);
+				if (!CooldownState && ++TicksOnWait < MaxTicksForRuntimeDescriptions)
+				{
+					return false;
+				}
+				if (!TestNotNull(TEXT("The Cooldown is listed while the tree sits on the wait task"), CooldownState))
+				{
+					GEditor->RequestEndPlayMap();
+					return true;
+				}
+				TestTrue(TEXT("The first instance is debugged"), FSubsystem::GetDebuggedInstance(Tree) == FirstInstance.Get());
+				TestFalse(TEXT("The Cooldown is not active"), CooldownState->bActive);
+				TestFalse(TEXT("The Cooldown has no search-passed mark"), CooldownState->bSearchPassed);
+				TestFalse(TEXT("The Cooldown has no search-failed mark"), CooldownState->bSearchFailed);
+				TestEqual(TEXT("The Cooldown is not on the search path"), CooldownState->SearchPathIndex, INDEX_NONE);
+				TestTrue(FString::Printf(TEXT("The Cooldown shows its time left: '%s'"), *CooldownState->RuntimeDescription)
+					, CooldownState->RuntimeDescription.StartsWith(TEXT("unlock in")));
+				GEditor->RequestEndPlayMap();
+				return true;
+			});
+			Steps.Add([]()
+			{
+				return GEditor->PlayWorld == nullptr;
 			});
 			TickedSteps.Run(MoveTemp(Steps), Done);
 		});

@@ -73,7 +73,11 @@ struct FBehaviorTreeDebuggerNodeState
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bBreakpointTrigger = false;
 
-	/** The runtime description the node shows in place of its static one; empty when it shows the static one. */
+	/**
+	 * The runtime description the node shows in place of its static one; empty when it shows the static one.
+	 * For the newest step it is refreshed on every editor tick; for an older step it is the text recorded with that step.
+	 * A composite decorator shows its inner decorators as "[index] text" lines.
+	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString RuntimeDescription;
 };
@@ -126,7 +130,11 @@ struct FBehaviorTreeDebuggerStep
 	UPROPERTY(meta = (PythonReadOnly))
 	double CurrentTimeStamp = 0.0;
 
-	/** The main graph nodes carrying a debugger mark, in graph walk order from the root; with no step shown only a stale breakpoint arrow is left. */
+	/**
+	 * The main graph nodes carrying a debugger mark or showing a runtime description, in graph walk order from the root.
+	 * A node on a branch that is not running is listed with bActive false when it shows one: a Cooldown decorator's time left,
+	 * a Blackboard decorator's value and pass or fail. With no step shown only a stale breakpoint arrow is left.
+	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FBehaviorTreeDebuggerNodeState> Nodes;
 

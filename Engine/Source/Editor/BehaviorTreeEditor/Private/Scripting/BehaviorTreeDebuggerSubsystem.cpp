@@ -678,7 +678,7 @@ FBehaviorTreeDebuggerStep UBehaviorTreeDebuggerSubsystem::GetShownStep(UBehavior
 	{
 		const bool bActive = IsActive(Node);
 		if (!bActive && !Node.bDebuggerMarkSearchSucceeded && !Node.bDebuggerMarkSearchFailed && !Node.bDebuggerMarkSearchTrigger
-			&& !Node.bDebuggerMarkSearchFailedTrigger && !Node.bDebuggerMarkBreakpointTrigger)
+			&& !Node.bDebuggerMarkSearchFailedTrigger && !Node.bDebuggerMarkBreakpointTrigger && Node.DebuggerRuntimeDescription.IsEmpty())
 		{
 			return;
 		}
