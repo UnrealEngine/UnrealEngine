@@ -706,7 +706,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							nullptr,
 							ScopeBindingData);
 
-						auto EmitMemberAssignments = [ScopeBindingData, &CodeGenerator]()
+						auto EmitMemberAssignments = [ScopeBindingData, &CodeGenerator](UVerseClass* VerseClass)
 						{
 							if (ScopeBindingData->UEObject->IsA<UClass>())
 							{
@@ -736,6 +736,10 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 										// If this function returns false, we can assume that a specific glitch was also reported.
 										break;
 									}
+									if (VerseClass)
+									{
+										VerseClass->PropertiesWrittenByInitCDO.Add(Initializer.Property);
+									}
 								}
 							}
 							else
@@ -758,24 +762,13 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 						};
 
 						CodeGenerator.CodegenBeginVerseSTM();
-						EmitMemberAssignments();
+						EmitMemberAssignments(Cast<UVerseClass>(ScopeBindingData->UEObject));
 						CodeGenerator.CodegenEndVerseSTM();
 						if (bGenerateAutoRTFMBytecode)
 						{
 							CodeGenerator.CodegenBeginAutoRTFM();
-							EmitMemberAssignments();
+							EmitMemberAssignments(nullptr);
 							CodeGenerator.CodegenEndAutoRTFM();
-						}
-
-						if (ScopeBindingData->UEObject->IsA<UClass>())
-						{
-							if (UVerseClass* VerseClass = Cast<UVerseClass>(ScopeBindingData->UEObject))
-							{
-								for (const FSolarisScopeBindingData::FDataMemberInitializer& Initializer : ScopeBindingData->DataMemberInitializers)
-								{
-									VerseClass->PropertiesWrittenByInitCDO.Add(Initializer.Property);
-								}
-							}
 						}
 					}
 

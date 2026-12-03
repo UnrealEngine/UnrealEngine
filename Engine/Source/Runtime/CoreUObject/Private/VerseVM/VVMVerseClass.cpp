@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/VersePath.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -907,15 +908,23 @@ bool UVerseClass::CanCreateInstanceDataObject() const
 {
 	return true;
 }
+#endif // WITH_EDITORONLY_DATA
 
 void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot)
 {
 	Super::SerializeDefaultObject(Object, Slot);
 
+	if (Slot.GetUnderlyingArchive().IsLoadingFromCookedPackage())
+	{
+		// Delta serialization compares zeros as equal and can leave the inherited sign bit intact.
+		NormalizeReplicatedFloatDefaults(Object);
+	}
+
+#if WITH_EDITORONLY_DATA
 	AutoRTFM::UnreachableIfClosed();
 	TrackDefaultInitializedProperties(Object);
+#endif
 }
-#endif // WITH_EDITORONLY_DATA
 
 static void MaybeSetHasTransientSubobjectsTrait(UObject* CDO, const FProperty* Property, const UObject* Subobject)
 {
@@ -1809,6 +1818,85 @@ static bool PrePopulateVerseFields_Inner(const UVerseClass* VerseClass, UObject*
 	}
 
 	return bHasFieldAttribute;
+}
+
+static void NormalizeReplicatedDefaultValue(const FProperty* Property, void* Value)
+{
+	if (Property->HasAnyPropertyFlags(CPF_RepSkip))
+	{
+		return;
+	}
+
+	if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		constexpr uint64 NegativeZeroBits = 0x8000'0000'0000'0000ULL;
+		if (BitCast<uint64>(DoubleProperty->GetPropertyValue(Value)) == NegativeZeroBits)
+		{
+			AutoRTFM::Assign(*DoubleProperty->GetPropertyValuePtr(Value), 0.0);
+		}
+		return;
+	}
+
+	if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
+	{
+		constexpr uint32 NegativeZeroBits = 0x8000'0000U;
+		if (BitCast<uint32>(FloatProperty->GetPropertyValue(Value)) == NegativeZeroBits)
+		{
+			AutoRTFM::Assign(*FloatProperty->GetPropertyValuePtr(Value), 0.0f);
+		}
+		return;
+	}
+
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
+		{
+			const FProperty* Member = *It;
+			for (int32 Index = 0; Index < Member->ArrayDim; ++Index)
+			{
+				NormalizeReplicatedDefaultValue(Member, Member->ContainerPtrToValuePtr<void>(Value, Index));
+			}
+		}
+		return;
+	}
+
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		if (void* OptionalValue = OptionalProperty->GetValuePointerForReplaceIfSet(Value))
+		{
+			NormalizeReplicatedDefaultValue(OptionalProperty->GetValueProperty(), OptionalValue);
+		}
+		return;
+	}
+
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		FScriptArrayHelper ArrayHelper(ArrayProperty, Value);
+		const int32 Num = ArrayHelper.Num();
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			NormalizeReplicatedDefaultValue(ArrayProperty->Inner, ArrayHelper.GetRawPtr(Index));
+		}
+	}
+}
+
+// TODO: Remove once the client and editor also run VerseVM. This is only needed for cross-VM replication,
+// where the sign of zero in replicated defaults can differ.
+void UVerseClass::NormalizeReplicatedFloatDefaults(UObject* CDO) const
+{
+	for (const TFieldPath<FProperty>& FieldPath : PropertiesWrittenByInitCDO)
+	{
+		const FProperty* Property = FieldPath.Get();
+		if (!Property || !Property->HasAnyPropertyFlags(CPF_Net))
+		{
+			continue;
+		}
+
+		for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+		{
+			NormalizeReplicatedDefaultValue(Property, Property->ContainerPtrToValuePtr<void>(CDO, Index));
+		}
+	}
 }
 
 void UVerseClass::PrePopulateVerseFields(UObject* CDO)

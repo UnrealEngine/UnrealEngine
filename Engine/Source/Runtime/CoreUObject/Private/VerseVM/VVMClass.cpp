@@ -1412,6 +1412,8 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 		}
 	});
 
+	VerseClass->NormalizeReplicatedFloatDefaults(CDO);
+
 #if WITH_EDITORONLY_DATA
 	VerseClass->TrackDefaultInitializedProperties(CDO);
 #endif

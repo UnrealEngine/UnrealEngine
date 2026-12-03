@@ -293,8 +293,8 @@ public:
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL_OVERRIDE
 	COREUOBJECT_API virtual bool CanCreateInstanceDataObject() const override;
-	COREUOBJECT_API virtual void SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot) override;
 #endif
+	COREUOBJECT_API virtual void SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot) override;
 #if WITH_EDITOR
 	COREUOBJECT_API virtual FTopLevelAssetPath GetReinstancedClassPathName_Impl() const override;
 #endif
@@ -435,6 +435,9 @@ public:
 	 * @param  InObject Object (usually a CDO) whose default sub-objects are to be renamed
 	 */
 	AUTORTFM_DISABLE COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
+
+	/** Canonicalizes signed zero in replicated defaults written by this class's Verse initializer. */
+	COREUOBJECT_API void NormalizeReplicatedFloatDefaults(UObject* CDO) const;
 
 	/**
 	 * Pre-populates verse fields on a CDO by reading properties tagged with the @field attribute

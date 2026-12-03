@@ -27,6 +27,8 @@ public class VerseTestScriptCmd : ModuleRules
 			"ApplicationCore",
 			"Core",
 			"CoreUObject",
+			"IrisCore",
+			"NetCore",
 			"Projects",
 			"Solaris",
 			"SolarisBridge",

@@ -19,6 +19,7 @@
 #include "SolFileSystemBroker.h"
 #include "SolarisCVars.h"
 #include "Templates/Function.h"
+#include "TestIrisDefaultState.h"
 #include "TestSerialization.h"
 #include "TestUtils/PlaceholderObjectForContentScope.h"
 #include "TestUtils/TickQueue.h"
@@ -10087,6 +10088,12 @@ VERSE_API TIfNoRuntimeError<bool> CanCallerAccessEpicInternal(verse::FExecutionC
 
 namespace verse {
 namespace VerseTestScriptCmd {
+
+void ReportNativeAssertionFailure(const TCHAR* Message)
+{
+	uLang::ReportError(GState.CurrentAssert ? GState.CurrentAssert->_Locus : uLang::STextRange{}, TCHAR_TO_UTF8(Message));
+	++GState.NumErrors;
+}
 
 void DebugPrint(const verse::string& String)
 {

@@ -1070,6 +1070,7 @@ bool FUObjectGenerator::InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDia
 {
 	if (UClass* AsClass = Cast<UClass>(TaskInfo.Object))
 	{
+		UVerseClass* VerseClass = Cast<UVerseClass>(AsClass);
 		AsClass->ClearFlags(RF_BeingRegenerated);
 		UObject* CDO = AsClass->GetDefaultObject();
 
@@ -1079,7 +1080,7 @@ bool FUObjectGenerator::InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDia
 			if (TaskInfo.InitCDO)
 			{
 				verse::FTransientContentScopeGuard TransientContentScopeGuard(CDO);
-				const bool bIsModule = Cast<UVerseClass>(AsClass) && (Cast<UVerseClass>(AsClass)->SolClassFlags & EVerseClassFlags::VCLASS_Module);
+				const bool bIsModule = VerseClass && (VerseClass->SolClassFlags & EVerseClassFlags::VCLASS_Module);
 				FInstantiationScope InitCtx({.Outer = CDO, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject, .bModuleTopLevel = bIsModule});
 
 				// #jira SOL-6303: What should we do with a failing transaction?
@@ -1110,9 +1111,13 @@ bool FUObjectGenerator::InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDia
 					// Don't return false, which would prevent dependent link tasks from executing.
 					// Because we don't handle certain link tasks not executing robustly, we instead just log and error and continue linking.
 				}
+				else if (TransactionResult == AutoRTFM::ETransactionResult::Committed && VerseClass)
+				{
+					VerseClass->NormalizeReplicatedFloatDefaults(CDO);
+				}
 
 #if WITH_EDITORONLY_DATA
-				if (UVerseClass* VerseClass = Cast<UVerseClass>(AsClass))
+				if (VerseClass)
 				{
 					VerseClass->TrackDefaultInitializedProperties(CDO);					
 				}
@@ -1122,7 +1127,7 @@ bool FUObjectGenerator::InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDia
 			// Verse CDO should not need Overridable Serialization enabled as it should just have the whole through its init function if any
 			FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/true);
 
-			if (UVerseClass* VerseClass = Cast<UVerseClass>(AsClass))
+			if (VerseClass)
 			{
 				VerseClass->PrePopulateVerseFields(CDO);
 			}
