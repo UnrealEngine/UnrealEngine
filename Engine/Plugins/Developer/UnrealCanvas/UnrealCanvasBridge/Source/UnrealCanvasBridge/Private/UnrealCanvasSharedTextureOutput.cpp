@@ -18,6 +18,7 @@
 #include "RenderingThread.h"
 #include "SharedMemoryMediaOutput.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectBase.h"
 #include "UnrealCanvasBridgeModule.h"
 #endif
 
@@ -123,7 +124,11 @@ void FUnrealCanvasSharedTextureOutput::Stop()
 	CaptureSize.store(FIntPoint::ZeroValue, std::memory_order_release);
 	FlushRenderingCommands();
 
-	Capture->StopCapture(false);
+	// Past the exit purge the capture is destroyed, though this pointer still holds it; its BeginDestroy stopped it.
+	if (UObjectInitialized())
+	{
+		Capture->StopCapture(false);
+	}
 	bStarted = false;
 	FrameSize.store(FIntPoint::ZeroValue);
 
