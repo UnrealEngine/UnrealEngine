@@ -133,7 +133,7 @@ namespace UE::Mass
 		virtual int32 ForceReleaseOne(FMassEntityHandle Handle) = 0;
 
 		/**
-		 * Returns the number of entities that are not free
+		 * Returns the exclusive upper bound on entity indices: the number of allocated slots, free ones included
 		 * For debug purposes only. In multi-threaded environments, the result is going to be out of date
 		 */
 		virtual int32 Num() const = 0;
