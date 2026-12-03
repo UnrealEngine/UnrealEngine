@@ -48,8 +48,6 @@ namespace UE::AIAssistant
 		FString ProjectId;
 	};
 
-	class IHostSignIn;
-
 	struct FWebHostServices
 	{
 		TFunction<EAIAssistantToolAccessPreference()> GetDefaultToolAccessPreference = []() { return EAIAssistantToolAccessPreference::None; };
@@ -101,7 +99,5 @@ namespace UE::AIAssistant
 		// environment is rebuilt for another reason.
 		TFunction<TArray<UE::ToolsetRegistry::FDelegateHandleRaii>(TFunction<void()> OnChanged)>
 			SubscribeToAnalyticsContextChanges;
-		// The host's own sign-in. When unset, the frontend always runs its own sign-in.
-		TSharedPtr<IHostSignIn> HostSignIn;
 	};
 }

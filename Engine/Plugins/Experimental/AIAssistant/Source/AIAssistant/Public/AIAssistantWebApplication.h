@@ -324,19 +324,6 @@ namespace UE::AIAssistant
 		// factory and no host exists yet.
 		void UpdateAgentProcessBinding(bool bAllowAgentProcessBridge);
 
-		// The host's sign-in, or null while the host has no sign-in of its own.
-		IHostSignIn* GetHostSignIn() const;
-
-		// Send the host's sign-in state to the frontend and make sure the frontend can ask the
-		// host to sign in. Does nothing when the host does not own the user's sign-in.
-		void UpdateHostSignIn();
-
-		// Register for sign-in requests from the frontend, unless registered or registering.
-		void RegisterForHostSignInRequests();
-
-		// Handle a sign-in request from the frontend.
-		void OnHostSignInRequest();
-
 		// Get / create the web API.
 		TSharedPtr<FWebApi> EnsureWebApi();
 
@@ -507,8 +494,6 @@ namespace UE::AIAssistant
 		// Registrations that rebuild the environment when the host's analytics context
 		// changes. Unset until EnsureInitialized subscribes.
 		TOptional<TArray<UE::ToolsetRegistry::FDelegateHandleRaii>> AnalyticsContextSubscriptions;
-		// Reference to the host's sign-in change notification delegate.
-		UE::ToolsetRegistry::FDelegateHandleRaii HostSignInChangedHandle;
 		// Reference to a culture change notification delegate.
 		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
 
@@ -546,14 +531,6 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnOpenInCodeEditorHandle;
 		// Handle for show-notification callback registration.
 		TOptional<TTuple<FString, FString>> OnShowNotificationHandle;
-		// Handle for host sign-in request callback registration.
-		TOptional<TTuple<FString, FString>> OnHostSignInRequestHandle;
-		// Whether a host sign-in request registration is in flight. Unlike the registrations
-		// above, this one is attempted on every host sign-in change, not once per page.
-		bool bRegisteringForHostSignInRequests = false;
-		// Identifies the latest host sign-in request registration. A page reset changes it, so a
-		// result that arrives from an earlier page, while the next page registers, is dropped.
-		uint32 HostSignInRequestRegistrationId = 0;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
