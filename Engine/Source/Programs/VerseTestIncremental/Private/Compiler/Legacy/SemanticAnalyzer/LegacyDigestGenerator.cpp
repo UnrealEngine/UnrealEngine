@@ -2255,17 +2255,6 @@ private:
         return true;
     }
 
-    // For a given class, find the nearest ancestor that is public
-    const CClass* PublifySuperclass(const CClass* Class) const
-    {
-        while (Class && !IsUsable(*Class))
-        {
-            Class = Class->_Superclass;
-        }
-
-        return Class;
-    }
-
     // For a given single interface, find the set of nearest ancestors that are all public
     TArray<const CClass*> PublifySuperInterface(const CClass* Interface) const
     {

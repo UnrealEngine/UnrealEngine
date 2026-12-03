@@ -43,7 +43,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(2007, Warning, WarnSemantic_CompatibilityRequirementType,     "") \
     v(2008, Warning, WarnSemantic_CompatibilityRequirementValue,    "") \
     v(2009, Warning, WarnSemantic_UseOfDeprecatedDefinition,        "") \
-    v(2010, Warning, WarnSemantic_EpicPackageTargetingOldVersion,   "") \
     v(2011, Warning, WarnSemantic_DeprecatedFailureOnSetRhs,        "This expression in the right operand of 'set ... = ...' can fail, but the meaning of failure here will change in a future version of Verse. " \
                                                                     "To preserve the current meaning of this code in future versions of Verse, you should move the expression that can fail outside the 'set'.\n" \
                                                                     "For example, if you have the expression:\n" \
@@ -70,7 +69,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(2300, Warning, WarnParser_CommentsAreNotContentInStrings,     "Comments will not be considered part of a string literal's contents in a future version of Verse. To preserve this current behaviour, you can wrap your inline comment with curly braces (e.g. `\"ab {<# comment #>} cd\"`).") \
     v(2301, Warning, WarnParser_SpaceBetweenEqualsAndUnary,         "") \
     v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
-    v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
     v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "Please note using experimental features in your project will prevent you from publishing that project.") \
     v(2305, Warning, WarnSemantic_MissingEntitlementDefinition,     "") \
     v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
@@ -87,7 +85,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3006, Error,   ErrSystem_CannotWriteText,                     "") \
     v(3007, Error,   ErrSystem_CannotCreateDirectory,               "") \
     v(3008, Error,   ErrSystem_CannotDeleteDirectory,               "") \
-    v(3009, Error,   ErrSystem_BadModuleFileName,                   "") \
     v(3010, Error,   ErrSystem_InvalidModuleFile,                   "") \
     v(3011, Error,   ErrSystem_UnexpectedDigestFile,                "") \
     v(3012, Error,   ErrSystem_InconsistentNativeFileExtension,     "") \
@@ -102,7 +99,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3105, Error,   ErrSyntax_ExpectedExpression,                  "Expected an expression and found an invalid character.") \
     v(3106, Error,   ErrSyntax_MalformedPackageFile,                "") \
     v(3107, Error,   ErrSyntax_MalformedProjectFile,                "") \
-    v(3108, Error,   ErrSyntax_MalformedModuleFile,                 "") \
     v(3109, Error,   ErrSyntax_UnrecognizedFloatBitWidth,           "When using a float `f` suffix, the bit width must be specified explicitly. Use `f64` (the only currently acceptable usage) or omit a float suffix if a decimal part is present - i.e. `42f64` or `42.0`") \
     v(3110, Error,   ErrSyntax_CharacterLiteralIsNotUnicodeScalar,  "Character literals must be Unicode scalars, which exclude the surrogate code points 0uD800..0uDFFF.") \
     /* Semantic errors */ \
@@ -111,7 +107,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3502, Error,   ErrSemantic_Unimplemented,                     "Language feature is not yet implemented.") \
     v(3503, Error,   ErrSemantic_AmbiguousTypeVariable,             "") \
     v(3504, Error,   ErrSemantic_UnknownPackageDependency,          "") \
-    v(3505, Error,   ErrSemantic_CircularPackageDependency,         "") \
     v(3506, Error,   ErrSemantic_UnknownIdentifier,                 "Unknown identifier %s.") \
     v(3507, Error,   ErrSemantic_DefinitionNotFromDependentPackage, "") \
     v(3508, Error,   ErrSemantic_UnexpectedNumberOfArguments,       "%s.%s expects %d arguments, but %d given.") \
@@ -123,12 +118,10 @@ enum class EDiagnosticSeverity : uint8_t
     v(3514, Error,   ErrSemantic_RedefinitionOfReservedIdentifier,  "Cannot use reserved identifier `%s` as definition name.") \
     v(3515, Error,   ErrSemantic_MutableMissingType,                "Missing type for `^` or `var` definition.") \
     v(3516, Error,   ErrSemantic_ExpectedPointerType,               "Expected pointer type.") \
-    v(3517, Error,   ErrSemantic_ExpectedDereferencedPointer,       "Expected a dereferenced pointer (e.g. Pointer^)") \
     v(3518, Error,   ErrSemantic_AmbiguousOverload,                 "Ambiguous function overload") \
     v(3519, Error,   ErrSemantic_ConcreteClassDataMemberLacksValue, "") \
     v(3520, Error,   ErrSemantic_ExpectedIterationIterable,         "The right hand side of an iteration mapping (lhs:rhs) must be something such as an array that can be iterated.") \
     v(3521, Error,   ErrSemantic_AsyncRequiresTaskClass,            "Definition of an async function found, but no task class exists.") \
-    v(3522, Error,   ErrSemantic_ExpectedImmediateExpr,             "Found async expression (such as a coroutine call or concurrency primitive) when an immediate expression (such as a function call) was desired.\nMaybe put this code in a coroutine or wrap it in a `branch` or `spawn` to make it immediate?") \
     v(3523, Error,   ErrSemantic_IncorrectOverride,                 "Either override without override attribute, or override attribute without override.") \
     v(3524, Error,   ErrSemantic_ExpectIterable,                    "Needs something to iterate over") \
     v(3525, Error,   ErrSemantic_ExpectedSingleExpression,          "Expected a single expression, but found more than one.") \
@@ -136,8 +129,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3527, Error,   ErrSemantic_PrefixOpNoOperand,                 "Prefix operation without operand.") \
     v(3528, Error,   ErrSemantic_BinaryOpNoOperands,                "Binary operation without operands.") \
     v(3529, Error,   ErrSemantic_BinaryOpExpectedTwoOperands,       "Binary operation requires two operands.") \
-    v(3530, Error,   ErrSemantic_ExpectedCoroutine,                 "A `branch` may only be used within the body of a coroutine.") \
-    v(3531, Error,   ErrSemantic_UnicodeOutOfRange,                 "Unicode character is out of supported range.") \
     v(3532, Error,   ErrSemantic_AmbiguousDefinition,               "This symbol conflicts with another definition in scope.") \
     v(3534, Error,   ErrSemantic_InvalidPositionForReturn,          "Invalid position for return; return must not occur as a subexpression of another return") \
     v(3535, Error,   ErrSemantic_ReturnInFailureContext,            "Explicit return out of a failure context is not allowed") \
@@ -155,7 +146,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3547, Error,   ErrSemantic_ExpectedType,                      "Expected type") \
     v(3548, Error,   ErrSemantic_UnexpectedIdentifier,              "Unexpected identifier") \
     v(3549, Error,   ErrSemantic_LhsNotDefineable,                  "The left hand side of this definition is an expression that cannot be defined.") \
-    v(3550, Error,   ErrSemantic_CannotAccessInstanceMember,        "Can't access instance member `%s.%s` while in `%s` class scope.") \
     v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "`return` and `break` are disallowed in `spawn`.") \
     v(3552, Error,   ErrSemantic_Unsupported, /* dupe of ErrSemantic_Unimplemented? */ "Features that are not implemented yet") \
     v(3553, Error,   ErrSemantic_InvalidAttribute,                  "Unable to create attribute expression") \
@@ -175,23 +165,18 @@ enum class EDiagnosticSeverity : uint8_t
     v(3567, Error,   ErrSemantic_DeferLocation,                     "A `defer` may not be used here - it must be used within a code block such as a routine, `do`, `if` then/else, `for`, `loop`, `branch` or `spawn` and it must be followed by one or more expressions that it executes after.") \
     v(3568, Error,   ErrSemantic_CannotOverrideFinalMember,         "Cannot declare instance data-member `CurrentClass.dataMember` because its `[SuperClass]` already has [an instance/a class] member with the same `final` attribute.") \
     v(3569, Error,   ErrSemantic_FinalSuperclass,                   "Class `[CurrentClass]` cannot be a subclass of the class `[SuperClass]` which has the `final` attribute.") \
-    v(3570, Error,   ErrSemantic_UseOfExperimentalDefinition,       "") \
     v(3571, Error,   ErrSemantic_UnexpectedAbstractClass,           "Cannot instantiate class `[CurrentClass]` because it has the `abstract` attribute. Use a subclass of it.") \
     v(3572, Error,   ErrSemantic_ConstructorFunctionBody,           "Constructor function body must be an archetype instantiation.") \
     v(3573, Error,   ErrSemantic_ConstructorFunctionBodyResultType, "Constructor function result type must exactly match contained archetype instantiation.") \
     v(3574, Error,   ErrSemantic_NoSuperclass,                      "Class `[CurrentClass]` does not have a superclass.") \
  /* v(3575, Error,   **UNUSED**,                                    "") */ \
-    v(3576, Error,   ErrSemantic_FailedResolveOfGenericsSignature,  "Failed to resolve the generic call signature from the call site context.") \
     v(3577, Error,   ErrSemantic_UnexpectedExpression,              "Unexpected expression") \
-    v(3578, Error,   ErrSemantic_ExpectedExprs,                     "Expected one or more expressions in the code block body and found none.") \
     v(3579, Error,   ErrSemantic_InfiniteIteration,                 "To prevent infinite immediate iteration, `loop` must have one or more subexpressions that are either async (such as a coroutine) or a jump out (such as `break` or `return`).") \
     v(3580, Error,   ErrSemantic_ExpectedExternal,                  "external{} macro expected here since the code is a digest.") \
     v(3581, Error,   ErrSemantic_BreakNotInBreakableContext,        "This `break` is not in a breakable context. `break` may currently only be used inside a `loop`.") \
     v(3582, Error,   ErrSemantic_CannotInitDataMemberWithSideEffect,"Expressions with potential side effects cannot be used when defining data-members.") \
     v(3583, Error,   ErrSemantic_StructContainsItself,              "Structs may not contain themselves.") \
-    v(3584, Error,   ErrSemantic_OnlyFunctionsInInterfaceBody,      "Expected function signature in interface definition body.") \
     v(3585, Error,   ErrSemantic_FunctionSignatureMustDeclareReturn,"Function declaration must declare return type or body.") \
-    v(3586, Error,   ErrSemantic_ExpectedTypeDefinition,            "Expected type definition macro (e.g. `class`, `enum`, or `interface`).") \
     v(3587, Error,   ErrSemantic_InvalidScopePath,                  "Invalid scope path") \
     v(3588, Error,   ErrSemantic_AmbiguousIdentifier,               "") \
     v(3589, Error,   ErrSemantic_MultipleSuperClasses,              "Classes may only inherit from a single class") \
@@ -238,10 +223,8 @@ enum class EDiagnosticSeverity : uint8_t
     v(3630, Error,   ErrSemantic_NamedOrOptNonType,                 "Either `%s` should be a type or it is mistakenly being used as a `?named` argument. Also note that parameters do not need to be named with a `?` in the body of their function.") \
     v(3631, Error,   ErrSemantic_MultipleConstructorInvocations,    "Archetype instantiation may have no more than one constructor invocation.") \
     v(3632, Error,   ErrSemantic_AbstractConcreteClass,             "") \
-    v(3633, Error,   ErrSemantic_ConcreteSuperclass,                "") \
     v(3634, Error,   ErrSemantic_UserPackageNotAllowedWithEpicPath, "") \
     v(3635, Error,   ErrSemantic_ConstructorInvocationResultType,   "") \
-    v(3636, Error,   ErrSemantic_ExtensionMethodWithoutContext,     "Calling extension method without context.") \
     v(3637, Error,   ErrSemantic_ReservedOperatorName,              "") \
     v(3638, Error,   ErrSemantic_LocalizesRhsMustBeString,          "Localized messages may only be initialized with a string literal.") \
     v(3639, Error,   ErrSemantic_LocalizesMustSpecifyType,          "Localized messages must specify the 'message' type.") \
@@ -264,7 +247,6 @@ enum class EDiagnosticSeverity : uint8_t
     v(3656, Error,   ErrSemantic_MutuallyExclusiveEffects,          "") \
     v(3657, Error,   ErrSemantic_NonNativeTypeInNativeMember,       "") \
     v(3658, Error,   ErrSemantic_BreakInFailureContext,             "`break` may not be used in a failure context.") \
-    v(3659, Error,   ErrSemantic_UnknownIdentifier_WithUsing,       "Unknown identifier %s in '%s'. Did you forget to specify using { %s }?") \
     v(3660, Error,   ErrSemantic_LogicWithoutExpression,            "Empty logic{} is not allowed, need at least one expression.") \
     v(3661, Error,   ErrSemantic_AccessSpecifierNotAllowedOnLocal,  "Function local data definition '%s' is not allowed to use access level attributes (e.g. <public>, <internal>)") \
     v(3662, Error,   ErrSemantic_PersistableClassDataMemberNotPersistable, "") \

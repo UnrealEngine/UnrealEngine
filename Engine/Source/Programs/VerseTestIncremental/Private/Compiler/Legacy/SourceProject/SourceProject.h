@@ -295,7 +295,6 @@ public:
     void SetPackageFingerprint(FSolFingerprint Fingerprint) { _PackageFingerprint = Fingerprint; }
     void SetDependencyPackages(TArray<CUTF8String>&& PackageNames);
     void AddDependencyPackage(const CUTF8StringView& PackageName);
-    void TruncateVniDestDir(); // Strip parent path from VniDestDir
 
     bool RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet);
 
@@ -352,8 +351,6 @@ public:
     const SPackage& FindOrAddPackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
     void AddSnippet(const uLang::TSRef<ISourceSnippet>& Snippet, const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
     bool RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet);
-
-    void TruncateVniDestDirs(); // Strip parent path from all VniDestDirs
 
     void PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutMap); // Only exposed for testing purposes
     void GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>& Generator);

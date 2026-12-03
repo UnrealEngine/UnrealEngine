@@ -32,8 +32,6 @@ namespace Private
     public: // intended to be private, to limit access, but clang apparently doesn't follow templatized friend decls
         template<class FeatureType> friend class TModularFeatureRegHandle;
 
-        static const TSRef<IModularFeatureRegistry>& GetRegistry();
-        static void SetRegistry(const TSRef<IModularFeatureRegistry>& NewRegistry);
 
         static void Register(const TSRef<IModularFeature>& NewFeature, const RegistryId FeatureId);
         static bool Unregister(const TSRef<IModularFeature>& Feature);

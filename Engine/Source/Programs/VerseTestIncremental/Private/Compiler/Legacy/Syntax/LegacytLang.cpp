@@ -2257,11 +2257,6 @@ namespace VerseLegacy::Verse
             }
         }
 
-        const TNodeRef<Node> MakeStub(const SLocus& Whence)
-        {
-            return TNodeRef<Placeholder>::New(Whence);
-        }
-
         bool Node::HasAttributes() const
         {
             return _Aux && (_Aux->GetChildCount() > 0);
@@ -2298,29 +2293,6 @@ namespace VerseLegacy::Verse
             return GetAttributeIdentifier(AttributeName) != nullptr;
         }
 
-        const Node* Node::TryGetFirstAttributeOfType(NodeType Type) const
-        {
-            if (!_Aux)
-            {
-                return nullptr;
-            }
-
-            for (const auto& Child : _Aux->GetChildren())
-            {
-                // the actual attribute node is wrapped in a dummy Clause (used to preserve comments in the VST)
-                ULANG_ASSERTF(Child->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
-                ULANG_ASSERTF(Child->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
-
-                const Node& Attr = *Child->GetChildren()[0];
-                if (Attr.GetElementType() == Type)
-                {
-                    return &Attr;
-                }
-            }
-
-            return nullptr;
-        }
-
         void Node::EnsureAuxAllocated()
         {
             if (!_Aux.IsValid())
@@ -2352,12 +2324,6 @@ namespace VerseLegacy::Verse
         {
             EnsureAuxAllocated();
             _Aux->AppendChildren(AuxChildren);
-        }
-
-        void Node::AppendAuxAt(const TNodeRef<Node>& AuxChild, int32_t Idx)
-        {
-            EnsureAuxAllocated();
-            _Aux->AppendChildAt(AuxChild, Idx);
         }
 
         void Node::SetAux(const TNodeRef<Clause>& Aux) 
@@ -2577,20 +2543,6 @@ namespace VerseLegacy::Verse
             DestNode->_MappedAstNode = nullptr;
         }
 
-        const char* CommentTypeToString(Comment::EType Type)
-        {
-            switch (Type)
-            {
-            case Comment::EType::block: return "block";
-            case Comment::EType::line: return "line";
-            case Comment::EType::ind: return "ind";
-            case Comment::EType::frag: return "frag";
-            default: break;
-            }
-
-            ULANG_UNREACHABLE();
-        }
-
         TNodeRef<Module> Package::FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName)
         {
             uLang::TOptional<TNodeRef<Module>> FoundModule = FindModule(*this, ModuleName);
@@ -2719,21 +2671,6 @@ namespace VerseLegacy::Verse
         {
             Ident->SetTag<Op>(Op::DotIdentifier);
             AppendChild(Ident);
-        }
-
-        TNodePtr<Clause> PrePostCall::TakeLastArgs()
-        {
-            if (GetChildCount() > 1)
-            {
-                const auto Op = GetChildren().Last()->GetTag<PrePostCall::Op>();
-                if (Op == PrePostCall::SureCall || Op == PrePostCall::FailCall)
-                {
-                    const auto Args = TakeChildAt(GetChildCount() - 1);
-                    return Args.As<Clause>();
-                }
-            }
-
-            return TNodePtr<Clause>();
         }
 
         TNodeRef<Node> PrePostCall::CloneNode() const

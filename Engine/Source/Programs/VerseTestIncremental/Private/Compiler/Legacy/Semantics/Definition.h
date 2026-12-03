@@ -361,12 +361,6 @@ public:
     // If there is none, returns nullptr.
     UE_API const CDefinition* GetEnclosingDefinition() const;
 
-    /// If the definition is explicitly qualified with the `(local:)` identifier.
-    bool IsExplicitlyLocallyQualified() const;
-
-    /// If the definition is implicitly local by virtue of being a definition within a function body/explicitly qualified as `(local:)`.
-    bool IsLocallyQualified() const;
-
     /// Determines the qualifier for this definition, even if not explicitly specified (from the original source).
     UE_API SQualifier GetImplicitQualifier() const;
 

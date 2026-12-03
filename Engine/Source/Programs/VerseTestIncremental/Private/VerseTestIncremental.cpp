@@ -16,6 +16,7 @@
 #include "QueryEngine/QueryRegistry.h"
 #include "QueryEngine/QuerySessionImpl.h"
 #include "QueryFileSystemImpl.h"
+#include "TestScript/LegacyVerseTestScriptCmd.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -182,6 +183,10 @@ public:
 		{
 			Overlay(Arguments.TrimQuotes());
 		}
+		else if (Command == TEXT("test"))
+		{
+			Test(Arguments.TrimQuotes());
+		}
 		else if (Command == TEXT("files"))
 		{
 			PrintFiles();
@@ -287,7 +292,7 @@ public:
 
 	bool HasFailure() const
 	{
-		if (bDesugarFailed)
+		if (bDesugarFailed || bTestFailed)
 		{
 			return true;
 		}
@@ -616,6 +621,35 @@ private:
 		return SearchPaths;
 	}
 
+	// Runs .versetest files with the Legacy test runner, against the packages of the open project.
+	void Test(const FString& Path)
+	{
+		if (Path.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: test <file or directory>");
+			return;
+		}
+		if (!HasProject())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Open the one the tests compile against, such as `open VerseTestScript`.");
+			return;
+		}
+
+		const TArray<FString> SearchPaths = GetSearchPaths(Path);
+		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath) || FPaths::DirectoryExists(SearchPath); });
+		if (FoundPath == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Could not find `%ls`. Looked for:", *Path);
+			for (const FString& SearchPath : SearchPaths)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %ls", *SearchPath);
+			}
+			return;
+		}
+
+		bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, uLang::FilePathUtils::NormalizePath(ToUtf8String(*FoundPath)), /*bVerbose =*/false);
+	}
+
 	void Overlay(const FString& Path)
 	{
 		if (Path.IsEmpty())
@@ -797,6 +831,8 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  test <path>    Run a .versetest file, or every one under a directory, with the Legacy test runner.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 Front end only. The tests compile against the packages of the open project.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");
@@ -823,6 +859,7 @@ private:
 	const FBuildSettings BuildSettings;
 	TArray<FBuildCommand> Builds;
 	bool bDesugarFailed = false;
+	bool bTestFailed = false;
 };
 
 static void PrintUsage()

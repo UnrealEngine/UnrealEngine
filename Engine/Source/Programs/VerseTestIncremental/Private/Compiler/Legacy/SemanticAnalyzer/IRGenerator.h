@@ -16,7 +16,6 @@ namespace VerseLegacy
 
 class CSemanticProgram;
 class CDiagnostics;
-class CSyntaxFunction;
 class CIrGeneratorImpl;
 
 /// Stand-alone IR generator, use _AstProject to fill in _IrProject in CSemanticProgram

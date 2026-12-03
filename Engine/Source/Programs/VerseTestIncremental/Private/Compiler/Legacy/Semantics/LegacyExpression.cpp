@@ -621,12 +621,6 @@ CUTF8String CExprSubtype::GetErrorDesc() const
     return Result + "(..)";
 }
 
-const CTypeType& CExprSubtype::GetSubtypeType() const
-{
-    ULANG_ASSERTF(_TypeType, "GetSubtypeType called on unanalyzed expression");
-    return *_TypeType;
-}
-
 //=======================================================================================
 // CExprMakeMap Methods
 //=======================================================================================
@@ -1679,42 +1673,6 @@ int32_t CAstProject::GetNumPackages() const
         NumPackages += CompilationUnit->Packages().Num();
     }
     return NumPackages;
-}
-
-TOptional<SAssignmentLhsIdentifier> IdentifierOfAssignmentLhs(const CExprAssignment* Assignment)
-{
-    if (!Assignment)
-    {
-        return {};
-    }
-
-    auto SetExpr = AsNullable<CExprSet>(Assignment->Lhs());
-    if (!SetExpr) { return {}; }
-
-    auto PtrToRef = AsNullable<CExprPointerToReference>(SetExpr->Operand());
-    if (!PtrToRef) { return {}; }
-
-    auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
-    if (!IdentifierData) { return {}; }
-
-    return {{PtrToRef, IdentifierData}};
-}
-
-bool HasImplicitClassSelf(const CExprIdentifierData* Expr)
-{
-    if (!Expr)
-    {
-        return false;
-    }
-
-    const CScope& Scope = Expr->_DataDefinition._EnclosingScope.GetLogicalScope();
-    return !Expr->Context()
-        && Scope.AsClass(EClassKind::Class);
-}
-
-bool IsClassMemberAccess(const CExprIdentifierData* Expr)
-{
-    return Expr && (Expr->Context() || HasImplicitClassSelf(Expr));
 }
 
 const CExprInvocation* AsSubscriptCall(const CExpressionBase* Expr, const CSemanticProgram& Program)

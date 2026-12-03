@@ -1522,8 +1522,6 @@ namespace SemanticTypeUtils
 
     const CTypeBase& AsPositive(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
 
-    const CTypeBase& AsNegative(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
-
     /// Constrain `PositiveType1` to be a subtype of `NegativeType2`
     bool Constrain(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
 
@@ -1538,15 +1536,7 @@ namespace SemanticTypeUtils
     /// Determine if argument `PositiveType1` is a match for parameter `NegativeType2`
     bool Matches(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
     
-    void RemoveAdmissableFlowEdges(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
     void RemoveAdmissableFlowEdges(const CFlowType&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    const CTypeBase& SkipIdentityFlowType(const CFlowType&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    const CTypeBase& SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    const CTypeBase& SkipEmptyFlowType(const CTypeBase&);
 
     /// Compute the join of Type1 and Type2: the "least" type that contains all values contained by either Type1 or Type2.
     const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);

@@ -123,8 +123,6 @@ namespace VerseLegacy
 
     inline bool IsCompileFailure(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Failure); }
     inline bool IsAbortedCompile(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Aborted); }
-    inline bool IsCompileIncomplete(ECompilerResult E) { return !E || IsAbortedCompile(E); }
-    inline bool IsCompileComplete(ECompilerResult E)   { return !IsCompileIncomplete(E); }
 
     struct SBuildResults
     {
@@ -220,10 +218,7 @@ namespace VerseLegacy
          * they can be useful to manually run
          */
         const TOptional<TSRef<IParserPass>>&            GetParser() const { return _Params.Parser; }
-        const TSRefArray<IPostVstFilter>&               GetPostVstFilters() const { return _Params.PostVstFilters; }
         const TOptional<TSRef<ISemanticAnalyzerPass>>&  GetSemanticAnalyzer() const { return _Params.SemanticAnalyzer; }
-        const TSRefArray<IPostSemanticAnalysisFilter>&  GetPostSemanticAnalysisFilters() const { return _Params.PostSemanticAnalysisFilters; }
-        const TSRefArray<IPostIrFilter>&                GetPostIrFilters() const { return _Params.PostIrFilters; }
         const TOptional<TSRef<IAssemblerPass>>&         GetAssembler() const { return _Params.Assembler; }
         const VerseLegacy::Verse::Vst::TNodePtr<VerseLegacy::Verse::Vst::Project>&               GetProjectVst() const { return _ProjectVst; }
 
@@ -270,16 +265,6 @@ namespace VerseLegacy
 
         // Extend VstProject with the vst created from SourceProject.
         void FillInVst(VerseLegacy::Verse::Vst::Project* VstProject, SBuildResults& BuildResults, const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
-
-        struct SOrderedPackage
-        {
-            const CSourcePackage* _Package = nullptr;
-            int32_t _DependencyDepth = -1;
-        };
-
-        // Build a list of packages ordered by dependency depth
-        // Returns true if successful, or false if glitches were encountered
-        UE_API bool BuildOrderedPackageList(const CSourceProject& SourceProject, const SBuildContext& BuildContext, TArray<SOrderedPackage>& OutOrderedPackageList) const;
 
         SToolchainParams _Params;
 

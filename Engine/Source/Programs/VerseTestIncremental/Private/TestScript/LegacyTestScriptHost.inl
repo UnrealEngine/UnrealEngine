@@ -1,0 +1,147 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Included by LegacyVerseTestScriptCmd.cpp, inside namespace VerseLegacy, while VERSE_TEST_SCRIPT_RUNTIME is 0:
+// what runs test scripts from this host.
+
+// Builds the environment's packages and one test script, front end only. The static asserts run during the
+// build, from CTestScriptVstFilter. The methods made from the evaluation asserts are analyzed and not called.
+static void RunTestScriptStatic(const TSRef<CSourceProject>& Environment, const CUTF8String& SourceFilePath)
+{
+    VerboseLog(ELogVerbosity::Display, CUTF8String("Begin testing %s", SourceFilePath.AsCString()).AsCString());
+
+    FString SourceTextAsFString;
+    if (!FFileHelper::LoadFileToString(SourceTextAsFString, StringCast<TCHAR>(SourceFilePath.AsCString()).Get()))
+    {
+        AlwaysLog(ELogVerbosity::Error,
+                  CUTF8String("Failed to open file '%s'.", SourceFilePath.AsCString()).AsCString());
+        ++GState.NumErrors;
+        return;
+    }
+    CUTF8String SourceText = FULangConversionUtils::FStringToULangStr(SourceTextAsFString);
+    GState.PathToSource.Empty();
+    GState.PathToSource[SourceFilePath] = SourceText;
+    GState.CurrentSourceFilePath = SourceFilePath;
+    GState.Asserts.Reset();
+    ON_SCOPE_EXIT
+    {
+        GState.CurrentSourceFilePath.Reset();
+        GState.PathToSource.Empty();
+        GState.ScriptPackageNames.Reset();
+    };
+
+    // The script's own package, which depends on every package of the environment.
+    const TSRef<CSourceProject> Project = TSRef<CSourceProject>::New(*Environment);
+    CSourcePackage::SSettings Settings;
+    Settings._VersePath = DefaultVersePath;
+    Settings._VerseScope = DefaultVerseScope;
+    Settings._VerseVersion = Verse::Version::LatestUnstable;
+    Settings._bAllowExperimental = bDefaultAllowExperimental;
+    for (const CSourceProject::SPackage& Package : Project->_Packages)
+    {
+        Settings._DependencyPackages.Add(Package._Package->GetName());
+    }
+    const TSRef<CSourceDataPackage> ScriptPackage = TSRef<CSourceDataPackage>::New(
+        ISolIdeDataSource::DefaultDataSourceName, FilePathUtils::GetDirectory(SourceFilePath), Settings);
+    Project->_Packages.Add({._Package = ScriptPackage});
+    Project->AddSnippet(TSRef<CSourceDataSnippet>::New(CUTF8String(SourceFilePath), Move(SourceText)),
+                        ISolIdeDataSource::DefaultDataSourceName,
+                        DefaultVersePath);
+
+    SBuildManagerParams BuildManagerParams;
+    const TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
+    PBM->SetPathToSource(&GState.PathToSource);
+    PBM->EnableVstReuse();
+
+    SBuildContext BuildContext;
+    BuildContext._Params._Dialect = GState.Dialect;
+    BuildContext._Params._bSemanticAnalysisOnly = true;
+    BuildContext._Params._bVerbose = GState.bVerbose;
+    BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    PBM->BuildProject(*Project, BuildContext);
+
+    for (const TSRef<SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+    {
+        ReportGlitch(Glitch);
+    }
+    if (BuildContext._Diagnostics->HasErrors())
+    {
+        ReportError(STextRange{}, CUTF8String("Failed to compile: %s", SourceFilePath.AsCString()).AsCString());
+        ++GState.NumErrors;
+    }
+}
+
+bool RunTestScripts(const CUTF8String& EnvironmentProjectPath, const CUTF8String& FileOrDirectoryPath, bool bVerbose)
+{
+    GState = SState();
+    GState.bVerbose = bVerbose;
+    GState.bTraceTests = false;
+    GState.bAmalgamateDigests = false;
+    GState.bStopAfterSemanticAnalysis = false;
+    GState.bQualifyIdentifiers = false;
+    GState.bPrintQualifiedCode = false;
+
+    // The tests are written with map removal on. The engine's console variable is not in this program.
+    IConsoleVariable* EnableMapRemoval = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableMapRemoval"));
+    if (!EnableMapRemoval)
+    {
+        EnableMapRemoval = IConsoleManager::Get().RegisterConsoleVariable(
+            TEXT("verse.EnableMapRemoval"), false, TEXT("Whether `set M[K] : false` removes a key from a map."));
+    }
+    const bool bMapRemovalWasEnabled = EnableMapRemoval->GetBool();
+    EnableMapRemoval->Set(true);
+    ON_SCOPE_EXIT
+    {
+        EnableMapRemoval->Set(bMapRemovalWasEnabled);
+    };
+
+    // The asserts make their own build managers, which take their passes from the registered features.
+    TModularFeatureRegHandle<CParserPass> ParserRegistration;
+    TModularFeatureRegHandle<CSemanticAnalyzerPass> SemanticAnalyzerRegistration;
+    TModularFeatureRegHandle<CIrGeneratorPass> IrGeneratorRegistration;
+    TModularFeatureRegHandle<CTestScriptVstFilter> TestScriptVstFilterRegistration(/*bPrintVst =*/false);
+    TModularFeatureRegHandle<CValidateLociVstFilter> ValidateLociVstFilterRegistration;
+    TModularFeatureRegHandle<CValidateExpressionTypesFilter> ValidateExpressionTypesFilterRegistration;
+    TModularFeatureRegHandle<CDeprecatedUsageTelemetryInjection> DeprecatedUsageTelemetryRegistration;
+
+    const TSRef<CDiagnostics> ProjectDiagnostics = TSRef<CDiagnostics>::New();
+    const TSRef<CSourceProject> Environment =
+        TSRef<CSourceFileProject>::New(EnvironmentProjectPath, TSRef<CFileSystem>::New(), ProjectDiagnostics);
+    for (const TSRef<SGlitch>& Glitch : ProjectDiagnostics->GetGlitches())
+    {
+        ReportGlitch(Glitch);
+    }
+    if (ProjectDiagnostics->HasErrors())
+    {
+        return false;
+    }
+
+    const TArray<CUTF8String> SourceFilePaths = EnumerateTestScripts(FileOrDirectoryPath);
+    size_t NumAssertsNotExecuted = 0;
+    for (const CUTF8String& SourceFilePath : SourceFilePaths)
+    {
+        RunTestScriptStatic(Environment, SourceFilePath);
+        NumAssertsNotExecuted += GState.Asserts.Num();
+    }
+
+    AlwaysLog("Processed commands:\n"
+              "  %zu assert_valid\n"
+              "  %zu assert_valid_syntax\n"
+              "  %zu assert_syntax_error\n"
+              "  %zu assert_semantic_error\n"
+              "  %zu assert_ir_error\n"
+              "  %zu assert_roundtrip\n"
+              "  %zu asserts analyzed and not executed\n"
+              "  %zu commands not run\n"
+              "  from %d files, %zu errors.",
+              GState.NumAssertValidCommands,
+              GState.NumAssertValidSyntaxCommands,
+              GState.NumAssertSyntaxErrorCommands,
+              GState.NumAssertSemanticErrorCommands,
+              GState.NumAssertIrErrorCommands,
+              GState.NumAssertRoundtripCommands,
+              NumAssertsNotExecuted,
+              GState.NumNotRunCommands,
+              SourceFilePaths.Num(),
+              GState.NumErrors);
+    return GState.NumErrors == 0;
+}

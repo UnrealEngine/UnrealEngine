@@ -12,9 +12,6 @@ namespace VerseLegacy { class CSemanticProgram; }
 namespace VerseLegacy
 {
 
-// Forward declarations
-enum class EAstNodeSetKey : uintptr_t;
-
 /** Collection of all injection types for the toolchain -- conveniently bundled up for portability. */
 struct SToolchainInjections
 {

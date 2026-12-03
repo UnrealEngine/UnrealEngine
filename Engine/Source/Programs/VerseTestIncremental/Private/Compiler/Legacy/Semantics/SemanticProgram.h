@@ -23,7 +23,6 @@
 
 namespace VerseLegacy
 {
-class CAstModule;
 class CModulePart;
 
 struct SEffectDescriptor

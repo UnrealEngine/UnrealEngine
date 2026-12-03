@@ -39,7 +39,6 @@ struct SEffectInfo
 };
 
 TRangeView<SEffectInfo*, SEffectInfo*> AllEffectInfos();
-SEffectInfo GetEffectInfo(EEffect Effect);
 
 struct SEffectSetBase {};
 

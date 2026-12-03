@@ -520,9 +520,7 @@ public:
     const VerseLegacy::CExpressionBase*         GetLastSubExpr() const       { return _SubExprs.Last(); }
     const TArray<TSRef<CExpressionBase>>& GetSubExprs() const          { return _SubExprs; }
     TArray<TSRef<CExpressionBase>>&       GetSubExprs()                { return _SubExprs; }
-    TArray<TSRef<CExpressionBase>>&&      TakeSubExprs()               { return Move(_SubExprs); }
     void AppendSubExpr(TSRef<CExpressionBase> SubExpr)               { _SubExprs.Add(Move(SubExpr)); }
-    void PrependSubExpr(TSRef<CExpressionBase> SubExpr)              { _SubExprs.Insert(Move(SubExpr), 0); }
     void SetSubExprs(TArray<TSRef<CExpressionBase>>&& AnalyzedExprs) { _SubExprs = Move(AnalyzedExprs); }
     void ReplaceSubExpr(TSRef<CExpressionBase> SubExpr, int32_t Index)
     {
@@ -556,7 +554,6 @@ public:
 
     const TSPtr<CExpressionBase>& Lhs() const { return _Lhs; }
     const TSPtr<CExpressionBase>& Rhs() const { return _Rhs; }
-    TSPtr<CExpressionBase>&& TakeRhs() { return Move(_Rhs); }
     void SetLhs(TSPtr<CExpressionBase>&& NewLhs) { _Lhs = Move(NewLhs); }
     void SetRhs(TSPtr<CExpressionBase>&& NewRhs) { _Rhs = Move(NewRhs); }
 
@@ -787,11 +784,6 @@ public:
     void SetContext(TSPtr<CExpressionBase> Context)
     {
         _Context = Move(Context);
-    }
-
-    void SetQualifier(TSPtr<CExpressionBase> Qualifier)
-    {
-        _Qualifier = Move(Qualifier);
     }
 
     // CAstNode interface.
@@ -1315,10 +1307,6 @@ enum class EMacroClauseTag : uint32_t
 
 constexpr EMacroClauseTag operator| (EMacroClauseTag A, EMacroClauseTag B) { return static_cast<EMacroClauseTag>(static_cast<uint32_t>(A) | static_cast<uint32_t>(B)); }
 constexpr bool HasAnyTags(EMacroClauseTag A, EMacroClauseTag B) { return 0 != (static_cast<uint32_t>(A) & static_cast<uint32_t>(B)); }
-constexpr bool HasAllTags(EMacroClauseTag A, EMacroClauseTag RequiredTags)
-{
-    return RequiredTags == static_cast<EMacroClauseTag>(static_cast<uint32_t>(A) & static_cast<uint32_t>(RequiredTags));
-}
 inline const char* MacroClauseTagAsCString(EMacroClauseTag Tag)
 {
     switch(Tag)
@@ -1619,9 +1607,6 @@ public:
     const TSRef<CExpressionBase>& Lhs() const { return _Lhs; }
     const TSRef<CExpressionBase>& Rhs() const { return _Rhs; }
 
-    TSRef<CExpressionBase>&& TakeLhs() { return Move(_Lhs); }
-    TSRef<CExpressionBase>&& TakeRhs() { return Move(_Rhs); }
-
     void SetLhs(TSRef<CExpressionBase>&& Lhs) { _Lhs = Move(Lhs); }
     void SetRhs(TSRef<CExpressionBase>&& Rhs) { _Rhs = Move(Rhs); }
 
@@ -1641,14 +1626,6 @@ private:
     TSRef<CExpressionBase> _Rhs;
 };
 
-struct SAssignmentLhsIdentifier
-{
-    TSPtr<CExprPointerToReference> PointerToReference;
-    TSPtr<CExprIdentifierData> IdentifierData;
-};
-TOptional<SAssignmentLhsIdentifier> IdentifierOfAssignmentLhs(const CExprAssignment* Assignment /* can be null */);
-bool HasImplicitClassSelf(const CExprIdentifierData* Expr /* can be null */);
-bool IsClassMemberAccess(const CExprIdentifierData* Expr /* can be null */);
 
 
 /**
@@ -2266,7 +2243,6 @@ public:
     {}
     
     const TSRef<CExprCodeBlock>& GetCondition() const { return _Condition; }
-    void SetCondition(TSRef<CExprCodeBlock>&& Condition) { _Condition = Move(Condition); }
 
     const TSPtr<CExpressionBase>& GetThenClause() const { return _ThenClause; }
     void SetThenClause(TSPtr<CExpressionBase>&& ThenClause) { _ThenClause = Move(ThenClause); }
@@ -2443,12 +2419,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ArrayFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "array type"; }
-    
-    const CArrayType* GetArrayType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetArrayType called on unanalyzed expression");
-        return &_TypeType->PositiveType()->GetNormalType().AsChecked<CArrayType>();
-    }
 };
 
 class AUTORTFM_DISABLE CExprGeneratorTypeFormer : public CExprUnaryTypeFormer
@@ -2460,12 +2430,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_GeneratorFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "generator(..)"; }
-
-    const CGeneratorType* GetGeneratorType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetGeneratorType called on unanalyzed expression");
-        return &_TypeType->PositiveType()->GetNormalType().AsChecked<CGeneratorType>();
-    }
 };
 
 class AUTORTFM_DISABLE CExprMapTypeFormer : public CExprTypeFormer
@@ -2487,12 +2451,6 @@ public:
     const TSRef<CExpressionBase>& ValueTypeAst() const { return _ValueTypeAst; }
     void SetValueTypeAst(TSRef<CExpressionBase>&& ValueTypeAst) { _ValueTypeAst = Move(ValueTypeAst); }
 
-    const CMapType* GetMapType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetMapType called on unanalyzed expression");
-        return &_TypeType->PositiveType()->GetNormalType().AsChecked<CMapType>();
-    }
-
     // CExpressionBase interface.
     UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
     
@@ -2513,12 +2471,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_OptionFormer; }
     virtual CUTF8String GetErrorDesc() const override { return "option type"; }
-
-    const COptionType* GetOptionType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetOptionType called on unanalyzed expression");
-        return &_TypeType->NegativeType()->GetNormalType().AsChecked<COptionType>();
-    }
 };
 
 class AUTORTFM_DISABLE CExprSubtype : public CExprUnaryTypeFormer
@@ -2529,8 +2481,6 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Subtype; }
     virtual CUTF8String GetErrorDesc() const override;
-    
-    UE_API const CTypeType& GetSubtypeType() const;
 
     ETypeConstraintFlags _SubtypeConstraint = ETypeConstraintFlags::None;
 };
@@ -2553,12 +2503,6 @@ public:
     virtual EAstNodeType   GetNodeType() const override                      { return EAstNodeType::Invoke_TupleType; }
     virtual CUTF8String    GetErrorDesc() const override                     { return "tuple(..)"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override          { Visitor.VisitArray("ElemTypeExprs", _ElementTypeExprs); }
-    
-    const CTupleType* GetTupleType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetTupleType called on unanalyzed expression");
-        return &_TypeType->PositiveType()->GetNormalType().AsChecked<CTupleType>();
-    }
 
 protected:
 
@@ -2587,12 +2531,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Arrow; }
     virtual CUTF8String  GetErrorDesc() const override { return "function type"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Domain", _Domain); Visitor.Visit("Range", _Range); }
-
-    const CFunctionType* GetFunctionType() const
-    {
-        ULANG_ASSERTF(_TypeType, "GetFunctionType called on unanalyzed expression");
-        return &_TypeType->PositiveType()->GetNormalType().AsChecked<CFunctionType>();
-    }
 
 private:
     TSRef<CExpressionBase> _Domain;
@@ -2948,7 +2886,6 @@ public:
     const TArray<TSRef<CExpressionBase>>& Members() const { return _Members; }
     void SetMembers(TArray<TSRef<CExpressionBase>>&& Members) { _Members = Move(Members); }
     void AppendMember(TSRef<CExpressionBase>&& Member) { _Members.Add(Move(Member)); }
-    void PrependMember(TSRef<CExpressionBase>&& Member) { _Members.Insert(Move(Member), 0); }
     void SetMember(TSRef<CExpressionBase>&& Member, int32_t Index) { _Members[Index] = Move(Member); }
 
     void VisitMembers(SAstVisitor& Visitor) const { Visitor.VisitArray("Members", _Members); }
@@ -3603,7 +3540,6 @@ public:
 
     const CSymbol& GetName() const                     { return _Name; }
     const TSPtr<CExpressionBase>& GetNameIdentifier() const      { return _NameIdentifier; }
-    void SetNameIdentifier(TSPtr<CExpressionBase> NameIdentifier) { _NameIdentifier = Move(NameIdentifier); }
     const TSPtr<CExpressionBase>& GetValue() const     { return _Value; }
     void SetValue(TSPtr<CExpressionBase> Value)        { _Value = Move(Value); }
     virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Invoke_MakeNamed; }
@@ -3883,14 +3819,6 @@ const TOut& AsChecked(const CExpressionBase& Expr)
     const TOut* Result = AsNullable<TOut>(&Expr);
     ULANG_ASSERTF(Result, "Failed to cast expression.");
     return *Result;
-}
-
-inline const char* AsStringLiteral(EAstNodeType Node)
-{
-#define VISIT_AST_NODE_TYPE(Name, Class) if (Node == EAstNodeType::Name) { return #Name; }
-    VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
-#undef VISIT_AST_NODE_TYPE
-        ULANG_UNREACHABLE();
 }
 
 // if Expr is a CallOp like X[A][B]...[Z] then return Expr as a CExprInvocation, otherwise return

@@ -1592,11 +1592,6 @@ const CTypeBase& SemanticTypeUtils::AsPositive(const CTypeBase& Type, const TArr
     return AsPolarity(Type, Substitutions, ETypePolarity::Positive);
 }
 
-const CTypeBase& SemanticTypeUtils::AsNegative(const CTypeBase& Type, const TArray<SInstantiatedTypeVariable>& Substitutions)
-{
-    return AsPolarity(Type, Substitutions, ETypePolarity::Negative);
-}
-
 namespace {
     using TInterfaceSet = TArrayG<const CClass*, TInlineElementAllocator<8>>;
 
@@ -1676,26 +1671,6 @@ namespace {
             }
         }
         return CommonInterfaces;
-    }
-
-    // A simple, O(n^2) check that two arrays contain the same elements in any order, assuming that each array contains a distinct element at most once.
-    template<typename ElementType, typename AllocatorType>
-    bool ArraysHaveSameElementsInAnyOrder(const TArrayG<ElementType, AllocatorType>& A, const TArrayG<ElementType, AllocatorType>& B)
-    {
-        if (A.Num() != B.Num())
-        {
-            return false;
-        }
-
-        for (const ElementType& Element : A)
-        {
-            if (!B.Contains(Element))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     template <
@@ -3106,16 +3081,6 @@ bool SemanticTypeUtils::Matches(const CTypeBase* Type1, const CTypeBase* Type2, 
     return VerseLegacy::Matches(Type1, Type2, UploadedAtFnVersion, Visited);
 }
 
-void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    const CFlowType* FlowType = Type.AsFlowType();
-    if (!FlowType)
-    {
-        return;
-    }
-    RemoveAdmissableFlowEdges(*FlowType, Polarity, UploadedAtFnVersion);
-}
-
 void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
 {
     const CTypeBase* Child = FlowType.GetChild();
@@ -3156,79 +3121,6 @@ void SemanticTypeUtils::RemoveAdmissableFlowEdges(const CFlowType& FlowType, ETy
         NegativeFlowType->FlowEdges().Remove(&FlowType);
         NegativeFlowTypes.Remove(NegativeFlowType);
     }
-}
-
-namespace {
-const CTypeBase* SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-const CTypeBase* SkipIdentityFlowTypeImpl(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    SemanticTypeUtils::RemoveAdmissableFlowEdges(FlowType, Polarity, UploadedAtFnVersion);
-    if (FlowType.FlowEdges().IsEmpty())
-    {
-        if (const CTypeBase* NewChild = SkipIdentityFlowType(*FlowType.GetChild(), Polarity, UploadedAtFnVersion))
-        {
-            FlowType.SetChild(NewChild);
-        }
-        // A flow type whose constraints differ from its child's is not an
-        // identity (see `CFlowType::Constraints`).
-        if (TypeConstraints(*FlowType.GetChild(), Polarity) != FlowType.Constraints())
-        {
-            return nullptr;
-        }
-        return FlowType.GetChild();
-    }
-    return nullptr;
-}
-
-const CTypeBase* SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    const CFlowType* FlowType = Type.AsFlowType();
-    if (!FlowType)
-    {
-        return nullptr;
-    }
-    return SkipIdentityFlowTypeImpl(*FlowType, Polarity, UploadedAtFnVersion);
-}
-}
-
-const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CFlowType& FlowType, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    if (const CTypeBase* NewType = SkipIdentityFlowTypeImpl(FlowType, Polarity, UploadedAtFnVersion))
-    {
-        return *NewType;
-    }
-    return FlowType;
-}
-
-const CTypeBase& SemanticTypeUtils::SkipIdentityFlowType(const CTypeBase& Type, ETypePolarity Polarity, const uint32_t UploadedAtFnVersion)
-{
-    const CFlowType* FlowType = Type.AsFlowType();
-    if (!FlowType)
-    {
-        return Type;
-    }
-    return SkipIdentityFlowType(*FlowType, Polarity, UploadedAtFnVersion);
-}
-
-const CTypeBase& SemanticTypeUtils::SkipEmptyFlowType(const CTypeBase& Type)
-{
-    const CFlowType* FlowType = Type.AsFlowType();
-    if (!FlowType)
-    {
-        return Type;
-    }
-    if (!FlowType->FlowEdges().IsEmpty())
-    {
-        return Type;
-    }
-    // A flow type whose constraints differ from its child's is not empty (see
-    // `CFlowType::Constraints`).
-    if (TypeConstraints(*FlowType->GetChild(), FlowType->Polarity()) != FlowType->Constraints())
-    {
-        return Type;
-    }
-    return *FlowType->GetChild();
 }
 
 namespace {

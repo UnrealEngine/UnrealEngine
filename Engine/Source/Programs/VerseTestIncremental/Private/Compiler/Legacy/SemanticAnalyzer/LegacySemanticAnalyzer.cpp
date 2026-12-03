@@ -878,7 +878,8 @@ public:
         ReturnIsAllowed=0,
         ReturnIsDisallowedDueToNoFunction=1,
         ReturnIsDisallowedDueToFailureContext=2,
-        ReturnIsDisallowedDueToSubexpressionOfAnotherReturn=4
+        ReturnIsDisallowedDueToSubexpressionOfAnotherReturn=4,
+        ReturnIsDisallowedInTypePosition=8
     };
     ULANG_ENUM_BIT_FLAGS(EReturnContext, friend)
 
@@ -923,13 +924,20 @@ public:
             return Temp;
         }
 
-        SExprCtx WithResultIsUsedAsType() const
+        SExprCtx WithResultIsUsedAsType(uint32_t UploadedAtFNVersion) const
         {
-            return With(ResultIsUsedAsType)
+            SExprCtx Temp = With(ResultIsUsedAsType)
                 .WithCompileTimeOnlyEffects()
                 .With(nullptr)
                 .With(NotInReferenceableContext)
                 .With(NotInSetContext);
+            if (VerseFN::UploadedAtFNVersion::TypeExpressionsRequireConverges(UploadedAtFNVersion))
+            {
+                Temp = Temp
+                    .With(EffectSets::Converges | EffectSets::Dictates)
+                    .With(ReturnContext | ReturnIsDisallowedInTypePosition);
+            }
+            return Temp;
         }
 
         SExprCtx WithResultIsUsedAsQualifier() const
@@ -1106,15 +1114,6 @@ public:
             SExprCtx Temp = *this;
             Temp.bAllowNonInvokedReferenceToOverloadedFunction = X;
             return Temp;
-        }
-
-        bool ResultIsUsedAsValue() const
-        {
-            return
-                ResultContext != ResultIsUsedAsType &&
-                ResultContext != ResultIsUsedAsQualifier &&
-                ResultContext != ResultIsCalled &&
-                ResultContext != ResultIsCalledAsMacro;
         }
 
         static SExprCtx Default() { return SExprCtx{}; }
@@ -5331,7 +5330,7 @@ private:
         const CAstPackage* Package = _Context._Package;
         // Compat-constraint packages are compile-only shadows of previously published packages: same
         // Verse paths, no UE types, and their (older) attributes must not override the live classification.
-        if (!Package || Package->_Role == ConstraintPackageRole)
+        if (!Package || Package->_Role == ConstraintPackageRole || !IsAPIScope(Package->_VerseScope))
         {
             return;
         }
@@ -6170,7 +6169,7 @@ private:
                     SuperTypeAst->_Attributes.Reset();
 
                     // Analyze the super type expression.
-                    if (TSPtr<CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType()))
+                    if (TSPtr<CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                     {
                         SuperTypeAst = Move(NewSuperTypeAst.AsRef());
                         DefinitionAst->SetSuperType(TSRef<CExpressionBase>(SuperTypeAst), SuperTypeIndex);
@@ -7125,7 +7124,7 @@ private:
                         if (CapturedTypeAst)
                         {
                             TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
-                            if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType()))
+                            if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                             {
                                 TypeRef = Analyzed.AsRef();
                             }
@@ -8333,11 +8332,6 @@ private:
         const CClass* _Class;
     };
 
-    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const CAttributable& Attributable, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
-    {
-        return FindAllAttributeIdentifiersHack(Attributable._Attributes, AttributeClasses, bReportDuplicates);
-    }
-
     TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const TArray<SAttribute>& Attributes, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
     {
         TArray<SAttributeIdentiferSearchResult> Result;
@@ -9117,7 +9111,7 @@ private:
         {
             if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
                 ParamAst.ValueDomain().AsRef(),
-                SExprCtx::Default().WithResultIsUsedAsType()))
+                SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
             {
                 ParamAst.SetValueDomain(Move(NewTypeAst).AsRef());
             }
@@ -9259,7 +9253,7 @@ private:
         {
             if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
                 ParamAst->ValueDomain().AsRef(),
-                SExprCtx::Default().WithResultIsUsedAsType()))
+                SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
             {
                 ParamAst->SetValueDomain(Move(NewTypeAst).AsRef());
             }
@@ -9871,7 +9865,7 @@ private:
             {
                 {
                     TGuardValue<CScope*> FunctionScopeGuard(_Context._Scope, Function);
-                    if (TSPtr<CExpressionBase> NewReturnTypeAst = AnalyzeExpressionAst(Function->GetReturnTypeAst().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                    if (TSPtr<CExpressionBase> NewReturnTypeAst = AnalyzeExpressionAst(Function->GetReturnTypeAst().AsRef(), SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                     {
                         Function->GetAstNode()->SetValueDomain(Move(NewReturnTypeAst.AsRef()));
                     }
@@ -10148,7 +10142,7 @@ private:
                 {
                     BodyAllowedEffects.DecidesContext = DecidesForbiddenByFunction;
                 }
-                SExprCtx BodyExprCtx = ExprCtx.WithResultIsReturned(&NegativeReturnType).With(BodyAllowedEffects);
+                SExprCtx BodyExprCtx = ExprCtx.With(ExprCtx.ReturnContext & ~ReturnIsDisallowedInTypePosition).WithResultIsReturned(&NegativeReturnType).With(BodyAllowedEffects);
                 SExprArgs BodyExprArgs;
                 SMacroCallDefinitionContext BodyMacroCallDefinitionContext(GetFunctionBodyMacroName(*FunctionDefinitionAst, *Function));
                 BodyMacroCallDefinitionContext._bIsParametric = true;
@@ -11902,6 +11896,10 @@ private:
             else if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToSubexpressionOfAnotherReturn)
             {
                 AppendGlitch(Return, EDiagnostic::ErrSemantic_InvalidPositionForReturn);
+            }
+            else if (ExprCtx.ReturnContext & ReturnIsDisallowedInTypePosition)
+            {
+                AppendGlitch(Return, EDiagnostic::ErrSemantic_InvalidPositionForReturn, "Invalid position for return; return must not occur in a type expression.");
             }
         }
 
@@ -14921,7 +14919,7 @@ private:
     TSPtr<CExpressionBase> AnalyzeOptionTypeFormer(CExprOptionTypeFormer& OptionTypeFormer, const SExprCtx& ExprCtx)
     {
         // Analyze the inner type expression.
-        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(OptionTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(OptionTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             OptionTypeFormer.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -14963,7 +14961,7 @@ private:
     TSPtr<CExpressionBase> AnalyzeArrayTypeFormer(CExprArrayTypeFormer& ArrayTypeFormer, const SExprCtx& ExprCtx)
     {
         // Analyze the inner type expression.
-        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(ArrayTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(ArrayTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             ArrayTypeFormer.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -15010,7 +15008,7 @@ private:
         Invocation.GetMappedVstNode()->AddMapping(&GeneratorAst);
 
         // Analyze the inner type expression.
-        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(GeneratorAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(GeneratorAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             GeneratorAst.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -15098,11 +15096,11 @@ private:
         }
 
         // Analyze the key and value type expressions.
-        if (TSPtr<CExpressionBase> KeyTypeAst = AnalyzeExpressionAst(MapTypeFormer.KeyTypeAsts()[0], ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> KeyTypeAst = AnalyzeExpressionAst(MapTypeFormer.KeyTypeAsts()[0], ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             MapTypeFormer.SetKeyTypeAst(Move(KeyTypeAst.AsRef()), 0);
         }
-        if (TSPtr<CExpressionBase> ValueTypeAst = AnalyzeExpressionAst(MapTypeFormer.ValueTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> ValueTypeAst = AnalyzeExpressionAst(MapTypeFormer.ValueTypeAst(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             MapTypeFormer.SetValueTypeAst(Move(ValueTypeAst.AsRef()));
         }
@@ -15175,7 +15173,7 @@ private:
         // Iterate through elements and replace with any more fully analyzed versions
         for (int32_t Idx = 0; Idx < ArgNum; Idx++)
         {
-            if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst((*TypeExprs)[Idx].AsRef(), ExprCtx.WithResultIsUsedAsType()))
+            if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst((*TypeExprs)[Idx].AsRef(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
             {
                 TupleTypeExpr->ReplaceElementTypeExpr(Move(NewSubExpr), Idx);
             }
@@ -15199,11 +15197,11 @@ private:
     TSPtr<CExpressionBase> AnalyzeArrow(CExprArrow& Arrow, const SExprCtx& ExprCtx)
     {
         // Analyze the domain and range type expressions.
-        if (TSPtr<CExpressionBase> DomainTypeAst = AnalyzeExpressionAst(Arrow.Domain(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> DomainTypeAst = AnalyzeExpressionAst(Arrow.Domain(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             Arrow.SetDomain(Move(DomainTypeAst.AsRef()));
         }
-        if (TSPtr<CExpressionBase> RangeTypeAst = AnalyzeExpressionAst(Arrow.Range(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> RangeTypeAst = AnalyzeExpressionAst(Arrow.Range(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             Arrow.SetRange(Move(RangeTypeAst.AsRef()));
         }
@@ -15319,7 +15317,7 @@ private:
         Invocation.GetMappedVstNode()->AddMapping(&SubtypeAst);
 
         // Analyze the inner type expression.
-        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(SubtypeAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(SubtypeAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
         {
             SubtypeAst.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -17379,7 +17377,7 @@ private:
             {
                 if (TSPtr<CExpressionBase> AnalyzedType = AnalyzeExpressionAst(
                         Def->ValueDomain().AsRef(),
-                        SExprCtx::Default().WithResultIsUsedAsType()))
+                        SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                 {
                     STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
                     if (TypeTypes._PositiveType){ BoundType = TypeTypes._PositiveType;}
@@ -18482,7 +18480,7 @@ private:
                         // We have a legal range and ValueDomain is set, check that they agree on type.
                         auto AnalyzeType = [this, &DefinitionAst, IterationValueType]()
                             {
-                                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                                 {
                                     DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                                 }
@@ -18677,7 +18675,7 @@ private:
                     // We have a legal range and ValueDomain is set, check that they agree on type.
                     auto AnalyzeType = [this, &DefinitionAst, ValueType]()
                         {
-                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                             {
                                 DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                             }
@@ -20106,7 +20104,7 @@ private:
             MacroNameArgs.AnalysisContext = EAnalysisContext::CalleeAlreadyAnalyzed;
             if (TSPtr<CExpressionBase> NewInvocation = AnalyzeInvocation(
                 NewMacroName.As<CExprInvocation>(),
-                ExprCtx.WithResultIsUsedAsType(),
+                ExprCtx.WithResultIsCalledAsMacro(),
                 MacroNameArgs))
             {
                 NewMacroName = NewInvocation.AsRef();
@@ -21434,7 +21432,7 @@ private:
                 TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
 				_Context._DataMembers.Push(DataDefAst->_DataMember.Get());
 				TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
-                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DataDefAst->ValueDomain().AsRef(), ExprCtx.WithResultIsUsedAsType()))
+                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DataDefAst->ValueDomain().AsRef(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
                 {
                     DataDefAst->SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                 }
@@ -22301,7 +22299,7 @@ private:
             SMacroCallDefinitionContext MacroCallDefinitionContext(Identifier._Symbol, Identifier.Qualifier(), Move(Identifier._Attributes), Move(DefinitionAst._Attributes));
             SExprArgs ExprArgs;
             ExprArgs.MacroCallDefinitionContext = &MacroCallDefinitionContext;
-            if (TSPtr<CExpressionBase> NewValue = AnalyzeMacroCall(MacroCallAst, ExprCtx.WithResultIsUsedAsType(), ExprArgs))
+            if (TSPtr<CExpressionBase> NewValue = AnalyzeMacroCall(MacroCallAst, ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion), ExprArgs))
             {
                 DefinitionAst.SetValue(Move(NewValue.AsRef()));
             }
@@ -22372,7 +22370,7 @@ private:
         EnqueueDeferredTypeTask(*TypeAlias, [this, TypeAliasDefinitionAst, &Identifier, TypeAlias, ExprCtx]()
         {
             TGuardValue<CScope*> ScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
-            if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(TypeAliasDefinitionAst->Value().AsRef(), ExprCtx.WithResultIsUsedAsType()))
+            if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(TypeAliasDefinitionAst->Value().AsRef(), ExprCtx.WithResultIsUsedAsType(_Context._Package->_UploadedAtFNVersion)))
             {
                 TypeAliasDefinitionAst->SetValue(Move(NewValue.AsRef()));
             }
@@ -23802,19 +23800,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    CSymbol VerifyAddSymbol(const Vst::Node* VstNode, const CUTF8StringView& Text)
-    {
-        TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
-        if (!OptionalSymbol.IsSet())
-        {
-            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
-            OptionalSymbol = _Program->GetSymbols()->Add(Text.SubViewBegin(CSymbolTable::MaxSymbolLength - 1), true);
-            ULANG_ASSERTF(OptionalSymbol.IsSet(), "Truncated name is too long");
-        }
-        return OptionalSymbol.GetValue();
-    }
-
-    //-------------------------------------------------------------------------------------------------
     CSymbol VerifyAddSymbol(const CAstNode& AstNode, const CUTF8StringView& Text)
     {
         TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
@@ -24540,11 +24525,6 @@ private:
     {
         ULANG_ASSERTF(FunctionVertex._Number != -1, "Expected initialized _Number");
         return !FunctionVertex._OnStack;
-    }
-
-    bool Generalized(const CFunction& Function)
-    {
-        return Generalized(GetFunctionVertex(Function.Index()));
     }
 
     TArray<SFunctionVertex> _FunctionVertices;
