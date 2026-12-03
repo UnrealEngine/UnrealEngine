@@ -15,6 +15,36 @@ bool UOptimusComponentSource::IsUsableAsPrimarySource() const
 	return GetComponentClass()->IsChildOf<USkinnedMeshComponent>();
 }
 
+bool UOptimusComponentSource::IsCompatibleBindingObject(const UObject* InObject) const
+{
+	return InObject && InObject->IsA(GetComponentClass());
+}
+
+// The casts below are the legacy bridge: sources written against the UActorComponent API keep working for actor
+// component bindings without change.
+int32 UOptimusComponentSource::GetLodIndexForObject(const UObject* InObject) const
+{
+	const UActorComponent* Component = Cast<const UActorComponent>(InObject);
+	return Component ? GetLodIndex(Component) : 0;
+}
+
+uint32 UOptimusComponentSource::GetDefaultNumInvocationsForObject(const UObject* InObject, int32 InLod) const
+{
+	const UActorComponent* Component = Cast<const UActorComponent>(InObject);
+	return Component ? GetDefaultNumInvocations(Component, InLod) : 0;
+}
+
+bool UOptimusComponentSource::GetElementCountsForExecutionDomainForObject(
+	FName InDomainName,
+	const UObject* InObject,
+	int32 InLodIndex,
+	TArray<int32>& OutInvocationElementCounts
+	) const
+{
+	const UActorComponent* Component = Cast<const UActorComponent>(InObject);
+	return Component && GetComponentElementCountsForExecutionDomain(InDomainName, Component, InLodIndex, OutInvocationElementCounts);
+}
+
 TArray<const UOptimusComponentSource*> UOptimusComponentSource::GetAllSources()
 {
 	TArray<const UOptimusComponentSource*> ComponentSources;

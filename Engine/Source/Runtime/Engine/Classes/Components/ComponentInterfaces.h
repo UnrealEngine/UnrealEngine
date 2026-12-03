@@ -240,6 +240,12 @@ public:
 	virtual FSkeletalMeshObject* GetMeshObject() const = 0;
 	// The LOD this host expects to render at, which a deformer sizes its dispatch against.
 	virtual int32 GetPredictedLODLevel() const = 0;
+	// The LOD the mesh object renders at, which can differ from the predicted LOD (clamped, or not sent yet).
+	// INDEX_NONE when the host does not know it. Callers then use GetPredictedLODLevel. Not pure so existing hosts compile.
+	virtual int32 GetRenderLODIndex() const
+	{
+		return INDEX_NONE;
+	}
 
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() = 0;
 	inline const IPrimitiveComponent* GetPrimitiveComponentInterface() const

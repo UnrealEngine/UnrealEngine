@@ -65,6 +65,36 @@ public:
 		return false;
 	}
 	
+	/**
+	 * Returns true if InObject can satisfy a binding of this source. The default accepts objects of the component class.
+	 * Sources override this to also accept hosts that are not actor components,
+	 * such as objects that resolve a component interface through the registry.
+	 */
+	UE_API virtual bool IsCompatibleBindingObject(const UObject* InObject) const;
+
+	/**
+	 * Returns the current LOD index of InObject, a binding object of this source that need not be an actor component.
+	 * The default forwards actor components to GetLodIndex and returns 0 for other objects, so existing sources keep working unchanged.
+	 */
+	UE_API virtual int32 GetLodIndexForObject(const UObject* InObject) const;
+
+	/**
+	 * Returns the total number of thread invocations InObject requires at InLod in case of non-unified dispatch.
+	 * The default forwards actor components to GetDefaultNumInvocations and returns 0 for other objects.
+	 */
+	UE_API virtual uint32 GetDefaultNumInvocationsForObject(const UObject* InObject, int32 InLod) const;
+
+	/**
+	 * For a given execution domain and LOD index of InObject, gets the range of the domain as given by InObject.
+	 * The default forwards actor components to GetComponentElementCountsForExecutionDomain and returns false for other objects.
+	 */
+	UE_API virtual bool GetElementCountsForExecutionDomainForObject(
+		FName InDomainName,
+		const UObject* InObject,
+		int32 InLodIndex,
+		TArray<int32>& OutInvocationElementCounts
+		) const;
+
 	/** Returns true if the source can be used by primary bindings. */
 	UE_API virtual bool IsUsableAsPrimarySource() const;
 

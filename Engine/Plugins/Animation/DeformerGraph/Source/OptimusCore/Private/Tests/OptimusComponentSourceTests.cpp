@@ -5,7 +5,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
+#include "Components/ComponentInterfaces.h"
+#include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "ComputeFramework/ComputeGraph.h"
 #include "DataInterfaces/OptimusDataInterfaceAdvancedSkeleton.h"
 #include "DataInterfaces/OptimusDataInterfaceSkinnedMeshRead.h"
 #include "DataInterfaces/OptimusDataInterfaceSkinWeightsAsVertexMask.h"
@@ -15,6 +20,9 @@
 #include "Misc/AutomationTest.h"
 #include "OptimusHelpers.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/TextBuffer.h"
+#include "OptimusComputeGraph.h"
+#include "OptimusDeformer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -26,6 +34,7 @@
 #include "SkeletalRenderPublic.h"
 #include "StateStream/StateStreamGameInterface.h"
 #include "Tests/AutomationCommon.h"
+#include "UObject/UnrealType.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusSkinnedMeshComponentSourceRenderLodTest, "System.Plugins.DeformerGraph.ComponentSource.SkinnedMeshUsesRenderLOD",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -298,6 +307,210 @@ bool FOptimusSkinnedMeshReadOnlyGraphTest::RunTest(const FString& Parameters)
 	FlushRenderingCommands();
 
 	TestTrue(TEXT("The read-only graph has deformed positions to read"), bHasDeformedPositions);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusSkinnedMeshComponentSourceObjectApiTest, "System.Plugins.DeformerGraph.ComponentSource.ObjectApiMatchesComponentApi",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusSkinnedMeshComponentSourceObjectApiTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: this process doesn't render."));
+		return true;
+	}
+
+	USkeletalMesh* SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	if (!TestNotNull(TEXT("The engine skeletal cube loads"), SkeletalMesh))
+	{
+		return false;
+	}
+
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Editor))
+	{
+		AddError(TEXT("Failed to create the test world."));
+		return false;
+	}
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(World, NAME_None, RF_Transient);
+	Component->SetSkeletalMeshAsset(SkeletalMesh);
+	UStaticMeshComponent* OtherComponent = NewObject<UStaticMeshComponent>(World, NAME_None, RF_Transient);
+
+	const UOptimusSkinnedMeshComponentSource* ComponentSource = GetDefault<UOptimusSkinnedMeshComponentSource>();
+	TestTrue(TEXT("A skeletal mesh component is a compatible binding object"), ComponentSource->IsCompatibleBindingObject(Component));
+	TestFalse(TEXT("A component of another class stays incompatible"), ComponentSource->IsCompatibleBindingObject(OtherComponent));
+	TestFalse(TEXT("A null object is not compatible"), ComponentSource->IsCompatibleBindingObject(nullptr));
+
+	const int32 UnregisteredPredictedLOD = 1;
+	Component->SetPredictedLODLevel(UnregisteredPredictedLOD);
+	TestEqual(TEXT("The actor interface has no render LOD before registration"), Component->GetSkinnedMeshComponentInterface()->GetRenderLODIndex(), Component->GetRenderLODIndex());
+	TestEqual(TEXT("Unregistered: the object LOD is the predicted LOD"), ComponentSource->GetLodIndexForObject(Component), UnregisteredPredictedLOD);
+	TestEqual(TEXT("Unregistered: the object LOD equals the component LOD"), ComponentSource->GetLodIndexForObject(Component), ComponentSource->GetLodIndex(Component));
+
+	Component->RegisterComponentWithWorld(World);
+	ON_SCOPE_EXIT
+	{
+		Component->UnregisterComponent();
+	};
+
+	if (!TestNotNull(TEXT("The registered component has a mesh object"), Component->MeshObject))
+	{
+		return false;
+	}
+
+	Component->SetPredictedLODLevel(SkeletalMesh->GetLODNum());
+	const int32 RenderLOD = Component->GetRenderLODIndex();
+	TestEqual(TEXT("The actor interface reports the component render LOD"), Component->GetSkinnedMeshComponentInterface()->GetRenderLODIndex(), RenderLOD);
+	TestEqual(TEXT("The object LOD is the render LOD"), ComponentSource->GetLodIndexForObject(Component), RenderLOD);
+
+	const int32 NumSections = Component->MeshObject->GetSkeletalMeshRenderData().LODRenderData[RenderLOD].RenderSections.Num();
+	TestEqual(TEXT("Object invocations are the render LOD sections"), static_cast<int32>(ComponentSource->GetDefaultNumInvocationsForObject(Component, RenderLOD)), NumSections);
+	TestEqual(TEXT("Object and component invocations match"), ComponentSource->GetDefaultNumInvocationsForObject(Component, RenderLOD), ComponentSource->GetDefaultNumInvocations(Component, RenderLOD));
+
+	for (const FName Domain : ComponentSource->GetExecutionDomains())
+	{
+		TArray<int32> ObjectCounts;
+		TArray<int32> ComponentCounts;
+		TestTrue(*FString::Printf(TEXT("Object counts for %s"), *Domain.ToString()), ComponentSource->GetElementCountsForExecutionDomainForObject(Domain, Component, RenderLOD, ObjectCounts));
+		ComponentSource->GetComponentElementCountsForExecutionDomain(Domain, Component, RenderLOD, ComponentCounts);
+		TestEqual(*FString::Printf(TEXT("One count per section for %s"), *Domain.ToString()), ObjectCounts.Num(), NumSections);
+		TestTrue(*FString::Printf(TEXT("Object and component counts match for %s"), *Domain.ToString()), ObjectCounts == ComponentCounts);
+	}
+	return true;
+}
+
+namespace UE::OptimusCore::Private::Tests
+{
+	// A skinned mesh host that is not an actor component: no asset and no mesh object, only LODs.
+	class FTestSkinnedMeshHost : public ISkinnedMeshComponent
+	{
+	public:
+#if WITH_EDITOR
+		virtual void PostAssetCompilation() override
+		{
+		}
+
+		virtual void PostSkeletalHierarchyChange() override
+		{
+		}
+#endif
+		virtual USkinnedAsset* GetSkinnedAsset() const override
+		{
+			return nullptr;
+		}
+
+		virtual FSkeletalMeshObject* GetMeshObject() const override
+		{
+			return nullptr;
+		}
+
+		virtual int32 GetPredictedLODLevel() const override
+		{
+			return PredictedLOD;
+		}
+
+		virtual int32 GetRenderLODIndex() const override
+		{
+			return RenderLOD;
+		}
+
+		virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override
+		{
+			return nullptr;
+		}
+
+		int32 PredictedLOD = 0;
+		int32 RenderLOD = INDEX_NONE;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusNonComponentBindingObjectTest, "System.Plugins.DeformerGraph.ComponentSource.NonComponentObjectUsesInterface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusNonComponentBindingObjectTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::OptimusCore::Private::Tests;
+
+	UTextBuffer* Host = NewObject<UTextBuffer>(GetTransientPackage(), NAME_None, RF_Transient);
+	const UOptimusSkinnedMeshComponentSource* ComponentSource = GetDefault<UOptimusSkinnedMeshComponentSource>();
+
+	// A deformer with one skeletal mesh binding, and a compute graph inside it as the deformer compiles them.
+	UOptimusDeformer* Deformer = NewObject<UOptimusDeformer>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	if (!TestNotNull(TEXT("The deformer gets a primary binding"), Deformer->AddComponentBinding(nullptr)))
+	{
+		return false;
+	}
+	UOptimusComputeGraph* ComputeGraph = NewObject<UOptimusComputeGraph>(Deformer, NAME_None, RF_Transient);
+
+	TestFalse(TEXT("Without an interface the object is not compatible"), ComponentSource->IsCompatibleBindingObject(Host));
+	TestFalse(TEXT("Without an interface the graph rejects the object"), ComputeGraph->IsBindingObjectCompatible(0, *Host));
+	TestEqual(TEXT("Without an interface the object LOD is 0"), ComponentSource->GetLodIndexForObject(Host), 0);
+
+	FTestSkinnedMeshHost SkinnedHost;
+	SkinnedHost.PredictedLOD = 2;
+	const FComponentInterfaceImplementerHandle Handle = ISkinnedMeshComponent::AddImplementer({UTextBuffer::StaticClass(), [&SkinnedHost](UObject*) -> ISkinnedMeshComponent*
+	{
+		return &SkinnedHost;
+	}});
+	ON_SCOPE_EXIT
+	{
+		ISkinnedMeshComponent::RemoveImplementer(Handle);
+	};
+
+	TestTrue(TEXT("With an interface the object is compatible"), ComponentSource->IsCompatibleBindingObject(Host));
+	TestTrue(TEXT("With an interface the graph accepts the object through the binding's source"), ComputeGraph->IsBindingObjectCompatible(0, *Host));
+	TestEqual(TEXT("Without a render LOD the object LOD is the predicted LOD"), ComponentSource->GetLodIndexForObject(Host), 2);
+	SkinnedHost.RenderLOD = 1;
+	TestEqual(TEXT("The object LOD is the render LOD"), ComponentSource->GetLodIndexForObject(Host), 1);
+
+	TArray<int32> Counts;
+	TestFalse(TEXT("Without a mesh object there are no element counts"), ComponentSource->GetElementCountsForExecutionDomainForObject(UOptimusSkinnedMeshComponentSource::Domains::Vertex, Host, 1, Counts));
+	TestEqual(TEXT("Without a mesh object there are no invocations"), ComponentSource->GetDefaultNumInvocationsForObject(Host, 1), 0u);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusStaleGraphBindingTest, "System.Plugins.DeformerGraph.ComponentSource.StaleGraphBindingIgnoresLiveSource",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusStaleGraphBindingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::OptimusCore::Private::Tests;
+
+	UTextBuffer* Host = NewObject<UTextBuffer>(GetTransientPackage(), NAME_None, RF_Transient);
+	UOptimusDeformer* Deformer = NewObject<UOptimusDeformer>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	if (!TestNotNull(TEXT("The deformer gets a primary binding"), Deformer->AddComponentBinding(nullptr)))
+	{
+		return false;
+	}
+	UOptimusComputeGraph* ComputeGraph = NewObject<UOptimusComputeGraph>(Deformer, NAME_None, RF_Transient);
+	const FArrayProperty* BindingsProperty = FindFProperty<FArrayProperty>(UComputeGraph::StaticClass(), TEXT("Bindings"));
+	if (!TestNotNull(TEXT("The graph has a Bindings property"), BindingsProperty))
+	{
+		return false;
+	}
+	TArray<TObjectPtr<UClass>>& CompiledBindings = *BindingsProperty->ContainerPtrToValuePtr<TArray<TObjectPtr<UClass>>>(ComputeGraph);
+
+	FTestSkinnedMeshHost SkinnedHost;
+	const FComponentInterfaceImplementerHandle Handle = ISkinnedMeshComponent::AddImplementer({UTextBuffer::StaticClass(), [&SkinnedHost](UObject*) -> ISkinnedMeshComponent*
+	{
+		return &SkinnedHost;
+	}});
+	ON_SCOPE_EXIT
+	{
+		ISkinnedMeshComponent::RemoveImplementer(Handle);
+	};
+
+	CompiledBindings = {USkinnedMeshComponent::StaticClass()};
+	TestTrue(TEXT("A graph compiled for the class of the live source asks that source"), ComputeGraph->IsBindingObjectCompatible(0, *Host));
+	CompiledBindings = {UMeshComponent::StaticClass()};
+	TestTrue(TEXT("A legacy graph compiled for UMeshComponent asks the live source"), ComputeGraph->IsBindingObjectCompatible(0, *Host));
+
+	// As if the binding this graph was compiled with was removed and a binding of another class took its index.
+	CompiledBindings = {UStaticMeshComponent::StaticClass()};
+	TestFalse(TEXT("A graph compiled for another class does not trust the live source"), ComputeGraph->IsBindingObjectCompatible(0, *Host));
 	return true;
 }
 

@@ -14,5 +14,6 @@ public:
 	virtual USkinnedAsset* GetSkinnedAsset() const override;
 	virtual FSkeletalMeshObject* GetMeshObject() const override;
 	virtual int32 GetPredictedLODLevel() const override;
+	virtual int32 GetRenderLODIndex() const override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
 };

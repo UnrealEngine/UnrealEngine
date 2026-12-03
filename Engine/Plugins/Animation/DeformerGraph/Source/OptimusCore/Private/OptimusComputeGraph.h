@@ -25,6 +25,7 @@ public:
 
 	// UComputeGraph overrides
 	void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) override;
+	bool IsBindingObjectCompatible(int32 InBindingIndex, const UObject& InBindingObject) const override;
 
 	EMeshDeformerOutputBuffer GetOutputBuffers() const;
 protected:

@@ -3,7 +3,6 @@
 #include "OptimusSkinnedMeshComponentSource.h"
 
 #include "Components/ComponentInterfaces.h"
-#include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -38,26 +37,61 @@ TArray<FName> UOptimusSkinnedMeshComponentSource::GetExecutionDomains() const
 
 int32 UOptimusSkinnedMeshComponentSource::GetLodIndex(const UActorComponent* InComponent) const
 {
-	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent);
-	if (!SkinnedMeshComponent)
-	{
-		return 0;
-	}
-
-	const int32 RenderLODIndex = SkinnedMeshComponent->GetRenderLODIndex();
-	return RenderLODIndex != INDEX_NONE ? RenderLODIndex : SkinnedMeshComponent->GetPredictedLODLevel();
+	return GetLodIndexForObject(InComponent);
 }
 
 uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocations(const UActorComponent* InComponent,
                                                                     int32 InLod) const
 {
-	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent);
-	if (!SkinnedMeshComponent)
+	return GetDefaultNumInvocationsForObject(InComponent, InLod);
+}
+
+bool UOptimusSkinnedMeshComponentSource::GetComponentElementCountsForExecutionDomain(
+	FName InDomainName,
+	const UActorComponent* InComponent,
+	int32 InLodIndex,
+	TArray<int32>& OutInvocationElementCounts
+	) const
+{
+	return GetElementCountsForExecutionDomainForObject(InDomainName, InComponent, InLodIndex, OutInvocationElementCounts);
+}
+
+namespace UE::OptimusCore::Private
+{
+	// Actor skinned mesh components and any other registered host (for example a Scene Graph mesh) resolve this way.
+	static const ISkinnedMeshComponent* FindSkinnedMeshInterface(const UObject* InObject)
+	{
+		return InObject ? TComponentInterfaceProvider<ISkinnedMeshComponent>::Provides(const_cast<UObject*>(InObject)) : nullptr;
+	}
+}
+
+bool UOptimusSkinnedMeshComponentSource::IsCompatibleBindingObject(const UObject* InObject) const
+{
+	// Actor components keep the class rule, so a component of another class fails exactly as before even if it
+	// resolves the interface. The interface rule is only for hosts that are not actor components.
+	if (!InObject || InObject->IsA(UActorComponent::StaticClass()))
+	{
+		return Super::IsCompatibleBindingObject(InObject);
+	}
+	return UE::OptimusCore::Private::FindSkinnedMeshInterface(InObject) != nullptr;
+}
+
+int32 UOptimusSkinnedMeshComponentSource::GetLodIndexForObject(const UObject* InObject) const
+{
+	const ISkinnedMeshComponent* SkinnedMesh = UE::OptimusCore::Private::FindSkinnedMeshInterface(InObject);
+	if (!SkinnedMesh)
 	{
 		return 0;
 	}
 
-	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetMeshObject();
+	const int32 RenderLODIndex = SkinnedMesh->GetRenderLODIndex();
+	return RenderLODIndex != INDEX_NONE ? RenderLODIndex : SkinnedMesh->GetPredictedLODLevel();
+}
+
+uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocationsForObject(const UObject* InObject, int32 InLod) const
+{
+	const ISkinnedMeshComponent* SkinnedMesh = UE::OptimusCore::Private::FindSkinnedMeshInterface(InObject);
+	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMesh ? SkinnedMesh->GetMeshObject() : nullptr;
 	if (!SkeletalMeshObject)
 	{
 		return 0;
@@ -69,20 +103,15 @@ uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocations(const UActor
 	return LodRenderData->RenderSections.Num();
 }
 
-bool UOptimusSkinnedMeshComponentSource::GetComponentElementCountsForExecutionDomain(
+bool UOptimusSkinnedMeshComponentSource::GetElementCountsForExecutionDomainForObject(
 	FName InDomainName,
-	const UActorComponent* InComponent,
+	const UObject* InObject,
 	int32 InLodIndex,
 	TArray<int32>& OutInvocationElementCounts
 	) const
 {
-	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent);
-	if (!SkinnedMeshComponent)
-	{
-		return false;
-	}
-
-	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetMeshObject();
+	const ISkinnedMeshComponent* SkinnedMesh = UE::OptimusCore::Private::FindSkinnedMeshInterface(InObject);
+	const FSkeletalMeshObject* SkeletalMeshObject = SkinnedMesh ? SkinnedMesh->GetMeshObject() : nullptr;
 	if (!SkeletalMeshObject)
 	{
 		return false;

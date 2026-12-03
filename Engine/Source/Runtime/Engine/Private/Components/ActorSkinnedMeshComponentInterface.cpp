@@ -31,6 +31,11 @@ int32 FActorSkinnedMeshComponentInterface::GetPredictedLODLevel() const
 	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetPredictedLODLevel();
 }
 
+int32 FActorSkinnedMeshComponentInterface::GetRenderLODIndex() const
+{
+	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetRenderLODIndex();
+}
+
 IPrimitiveComponent* FActorSkinnedMeshComponentInterface::GetPrimitiveComponentInterface()
 {
 	return USkinnedMeshComponent::GetSkinnedMeshComponent(this)->GetPrimitiveComponentInterface();

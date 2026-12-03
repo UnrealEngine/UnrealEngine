@@ -28,4 +28,8 @@ public:
 	int32 GetLodIndex(const UActorComponent* InComponent) const override;
 	uint32 GetDefaultNumInvocations(const UActorComponent* InComponent, int32 InLod) const override;
 	bool GetComponentElementCountsForExecutionDomain(FName InDomainName, const UActorComponent* InComponent, int32 InLodIndex, TArray<int32>& OutInvocationElementCounts) const override;
+	bool IsCompatibleBindingObject(const UObject* InObject) const override;
+	int32 GetLodIndexForObject(const UObject* InObject) const override;
+	uint32 GetDefaultNumInvocationsForObject(const UObject* InObject, int32 InLod) const override;
+	bool GetElementCountsForExecutionDomainForObject(FName InDomainName, const UObject* InObject, int32 InLodIndex, TArray<int32>& OutInvocationElementCounts) const override;
 };

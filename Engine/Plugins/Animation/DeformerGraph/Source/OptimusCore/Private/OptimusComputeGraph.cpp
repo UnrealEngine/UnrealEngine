@@ -42,6 +42,28 @@ void UOptimusComputeGraph::PostLoad()
 	}
 }
 
+bool UOptimusComputeGraph::IsBindingObjectCompatible(int32 InBindingIndex, const UObject& InBindingObject) const
+{
+	// Actor components keep the binding class rule, which also covers legacy graphs bound to UMeshComponent. Other
+	// hosts ask the component source of the binding (graph binding index == deformer component binding index).
+	if (!InBindingObject.IsA(UActorComponent::StaticClass()))
+	{
+		const UOptimusDeformer* Deformer = Cast<UOptimusDeformer>(GetOuter());
+		const TArray<UOptimusComponentSourceBinding*>* ComponentBindings = Deformer ? &Deformer->GetComponentBindings() : nullptr;
+		const UOptimusComponentSourceBinding* ComponentBinding = ComponentBindings && ComponentBindings->IsValidIndex(InBindingIndex) ? (*ComponentBindings)[InBindingIndex] : nullptr;
+		const UOptimusComponentSource* LiveComponentSource = ComponentBinding ? ComponentBinding->GetComponentSource() : nullptr;
+		// The deformer bindings can be removed or reordered before this graph is recompiled.
+		// The live source is only trusted while it still has the class this graph was compiled with.
+		const UClass* LiveComponentClass = LiveComponentSource ? LiveComponentSource->GetComponentClass().Get() : nullptr;
+		const bool bIsLiveSourceStale = Bindings.IsValidIndex(InBindingIndex) && !(LiveComponentClass && LiveComponentClass->IsChildOf(Bindings[InBindingIndex]));
+		if (const UOptimusComponentSource* ComponentSource = bIsLiveSourceStale ? nullptr : LiveComponentSource)
+		{
+			return ComponentSource->IsCompatibleBindingObject(&InBindingObject);
+		}
+	}
+	return Super::IsBindingObjectCompatible(InBindingIndex, InBindingObject);
+}
+
 static EOptimusDiagnosticLevel ProcessCompilationMessage(UOptimusDeformer* InOwner,	UOptimusNode const* InKernelNode, FString const& InKernelFriendlyName, FComputeKernelCompileMessage const& InMessage)
 {
 	FOptimusCompilerDiagnostic Diagnostic;
