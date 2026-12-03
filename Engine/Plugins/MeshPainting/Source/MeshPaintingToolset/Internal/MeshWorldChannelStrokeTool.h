@@ -125,14 +125,21 @@ public:
 
 	void SetWorld(UWorld* InWorld);
 
+	// Begin UMeshPaintStrokeToolBase Interface.
+	UE_API virtual void GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const override;
+	/** Appends the textures of the channel set that have unsaved changes. */
+	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
+	virtual bool CanCycleTextures() const override { return true; }
+	virtual void CycleTextures(const int32 InDirection) override { CycleChannels(InDirection); }
+	virtual bool CanFill() const override { return true; }
+	virtual void Fill() override { FillChannel(); }
+	// End UMeshPaintStrokeToolBase Interface.
+
 	/** Changes every texel of the channel, as one undo step: to the paint value in Paint, to 0 in Erase, blurred once in Smooth. Does nothing during a drag. */
 	UE_API void FillChannel();
 
 	/** Selects the previous or next channel of the channel set, wrapping around. */
 	UE_API void CycleChannels(const int32 InDirection);
-
-	/** Appends the textures of the channel set that have unsaved changes, for the Save action. */
-	UE_API void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const;
 
 	/** The texture and mapping of the channel, for the World Channel view mode. The texture is the preview while it is shown. False without a paintable channel. */
 	UE_API bool GetDisplayedChannel(UTexture*& OutTexture, UE::MeshPaintingCore::FMeshPaintWorldChannelMapping& OutMapping) const;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintSkeletalMeshAdapter.h"
+#include "MeshPaintDataOps.h"
 #include "MeshPaintSkeletalMeshPropagation.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -525,4 +526,12 @@ TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintSkeletalMeshComponentAdapterFac
 	}
 
 	return nullptr;
+}
+
+void FMeshPaintSkeletalMeshComponentAdapter::ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent)
+{
+	if (USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(&InOutComponent))
+	{
+		UE::MeshPaintingCore::Private::ApplyVertexColorsToAllSkeletalMeshLODs(*this, Component);
+	}
 }

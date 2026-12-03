@@ -29,6 +29,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TexturePaintToolset)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void UTexturePaintToolset::CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel)
 {
 	CopyTextureToRenderTargetTexture(SourceTexture, RenderTargetTexture, GetFeatureLevelShaderPlatform(FeatureLevel));
@@ -452,3 +454,5 @@ void UTexturePaintToolset::RetrieveTexturesForComponent(const UMeshComponent* Co
 		}
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

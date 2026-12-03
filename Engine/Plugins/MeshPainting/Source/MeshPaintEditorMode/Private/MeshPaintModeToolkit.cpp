@@ -36,47 +36,33 @@ FText FMeshPaintModeToolkit::GetBaseToolkitName() const
 
 void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) const
 {
-	// The tabs of one generation of tools. The tools of the other stay registered with the mode.
-	UMeshPaintMode const* Mode = Cast<UMeshPaintMode>(GetScriptableEditorMode().Get());
-	if (Mode != nullptr && Mode->UsesV2Tools())
-	{
-		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexColorV2);
-		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeightsV2);
-		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
-		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2);
-		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_WorldChannelV2);
-		return;
-	}
-
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeights);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAsset);
-	// World channels have no V1 tab of their own, so the V2 one shows with both.
-	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_WorldChannelV2);
+	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_WorldChannel);
 }
 
 
 FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 {
-	// Only the tabs of one generation of tools show, so both carry the same names.
-	if (Palette == UMeshPaintMode::MeshPaintMode_VertexColor || Palette == UMeshPaintMode::MeshPaintMode_VertexColorV2)
+	if (Palette == UMeshPaintMode::MeshPaintMode_VertexColor)
 	{
 		return LOCTEXT("MeshPaintMode_VertexColor", "Vertex\nColor");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_VertexWeights || Palette == UMeshPaintMode::MeshPaintMode_VertexWeightsV2)
+	if (Palette == UMeshPaintMode::MeshPaintMode_VertexWeights)
 	{
 		return LOCTEXT("MeshPaintMode_VertexWeights", "Vertex\nWeights");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColor || Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2)
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColor)
 	{
 		return LOCTEXT("MeshPaintMode_TextureColor", "Texture\nColor");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset || Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset)
 	{
 		return LOCTEXT("MeshPaintMode_TextureAsset", "Textures");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_WorldChannelV2)
+	if (Palette == UMeshPaintMode::MeshPaintMode_WorldChannel)
 	{
 		return LOCTEXT("MeshPaintMode_WorldChannel", "World\nChannels");
 	}
@@ -86,9 +72,9 @@ FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& ToolbarBuilder)
 {
 	TWeakObjectPtr<UEdMode> const Mode = GetScriptableEditorMode();
-	const bool bTextureColorV2 = Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2;
-	const bool bTextureAssetV2 = Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2;
-	if ((!bTextureColorV2 && !bTextureAssetV2) || !Mode.IsValid())
+	const bool bTextureColor = Palette == UMeshPaintMode::MeshPaintMode_TextureColor;
+	const bool bTextureAsset = Palette == UMeshPaintMode::MeshPaintMode_TextureAsset;
+	if ((!bTextureColor && !bTextureAsset) || !Mode.IsValid())
 	{
 		FModeToolkit::BuildToolPalette(Palette, ToolbarBuilder);
 		return;
@@ -103,8 +89,8 @@ void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& Too
 
 	// The paint button is disabled without a GPU backend, the tooltip says why.
 	FMeshPaintEditorModeCommands const& Commands = FMeshPaintEditorModeCommands::Get();
-	TSharedPtr<FUICommandInfo> const PaintCommand = bTextureAssetV2 ? Commands.PaintTextureAssetV2 : Commands.PaintTextureColorV2;
-	const EMeshPaintStrokeTarget Target = bTextureAssetV2 ? EMeshPaintStrokeTarget::TextureAsset : EMeshPaintStrokeTarget::MeshPaintTexture;
+	TSharedPtr<FUICommandInfo> const PaintCommand = bTextureAsset ? Commands.PaintTextureAsset : Commands.PaintTextureColor;
+	const EMeshPaintStrokeTarget Target = bTextureAsset ? EMeshPaintStrokeTarget::TextureAsset : EMeshPaintStrokeTarget::MeshPaintTexture;
 	for (TSharedPtr<FUICommandInfo> const& Command : *PaletteCommands)
 	{
 		if (Command != PaintCommand)
@@ -147,11 +133,6 @@ FText FMeshPaintModeToolkit::GetActiveToolMessage() const
 void FMeshPaintModeToolkit::SetActiveToolMessage(const FText& Message)
 {
 	ActiveToolMessageCache = Message;	
-}
-
-void FMeshPaintModeToolkit::RebuildToolPalettes()
-{
-	UpdatePrimaryModePanel();
 }
 
 void FMeshPaintModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)

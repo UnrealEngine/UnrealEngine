@@ -7,6 +7,8 @@
 #include "Tools/StandardToolModeCommands.h"
 
 
+// The class keeps deprecated members, its constructor and destructor touch them.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FMeshPaintEditorModeCommands : public TCommands<FMeshPaintEditorModeCommands>
 {
 public:
@@ -30,22 +32,18 @@ public:
 	}
 
 public:
+	UE_DEPRECATED(6.0, "The select tools were removed with the legacy paint tools. This command is no longer registered.")
 	TSharedPtr<FUICommandInfo> SelectVertex;
+	UE_DEPRECATED(6.0, "The select tools were removed with the legacy paint tools. This command is no longer registered.")
 	TSharedPtr<FUICommandInfo> SelectTextureColor;
+	UE_DEPRECATED(6.0, "The select tools were removed with the legacy paint tools. This command is no longer registered.")
 	TSharedPtr<FUICommandInfo> SelectTextureAsset;
 
 	TSharedPtr<FUICommandInfo> PaintVertexColor;
-	TSharedPtr<FUICommandInfo> PaintVertexColorV2;
 	TSharedPtr<FUICommandInfo> PaintVertexWeight;
-	TSharedPtr<FUICommandInfo> PaintVertexWeightV2;
 	TSharedPtr<FUICommandInfo> PaintTextureColor;
-	TSharedPtr<FUICommandInfo> PaintTextureColorV2;
 	TSharedPtr<FUICommandInfo> PaintTextureAsset;
-	TSharedPtr<FUICommandInfo> PaintTextureAssetV2;
-	TSharedPtr<FUICommandInfo> PaintWorldChannelV2;
-
-	/** Switches the tabs between the original paint tools and the V2 ones. */
-	TSharedPtr<FUICommandInfo> UseV2Tools;
+	TSharedPtr<FUICommandInfo> PaintWorldChannel;
 
 	TSharedPtr<FUICommandInfo> SwapColor;
 	TSharedPtr<FUICommandInfo> FillVertex;
@@ -80,6 +78,7 @@ public:
 
 	TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> Commands;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 class FMeshPaintingToolActionCommands : public TInteractiveToolCommands<FMeshPaintingToolActionCommands>

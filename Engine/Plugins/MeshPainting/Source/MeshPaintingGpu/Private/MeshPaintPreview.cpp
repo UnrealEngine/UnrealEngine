@@ -490,7 +490,7 @@ namespace UE::MeshPaintingGpu
 
 		Preview->bWithoutComponents |= bInWithoutComponents;
 
-		// Materials may have changed since the last stroke, as V1 finds at the start of each stroke.
+		// Materials may have changed since the last stroke, as the legacy tools found at the start of each stroke.
 		if (!Preview->bShownInStroke)
 		{
 			Preview->bShownInStroke = true;

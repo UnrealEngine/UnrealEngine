@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintStaticMeshAdapter.h"
+#include "MeshPaintDataOps.h"
 #include "MeshPaintNaniteFallbackOverride.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
@@ -542,4 +543,32 @@ TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintStaticMeshComponentAdapterFacto
 	}
 
 	return nullptr;
+}
+
+void FMeshPaintStaticMeshComponentAdapter::ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent)
+{
+	// A spline mesh component is a static mesh component too.
+	if (UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(&InOutComponent))
+	{
+		UE::MeshPaintingCore::Private::ApplyVertexColorsToAllStaticMeshLODs(Component);
+	}
+}
+
+int32 FMeshPaintStaticMeshComponentAdapter::GetTriangleMaterialIndex(const int32 InTriangleIndex) const
+{
+	// The triangles are those of the paint geometry, the full detail duplicate of a Nanite mesh when there is one.
+	FStaticMeshLODResources const* Geometry = (GeometryLODModel != nullptr) ? GeometryLODModel : LODModel;
+	if (Geometry == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	for (FStaticMeshSection const& Section : Geometry->Sections)
+	{
+		const int32 FirstTriangle = (int32)Section.FirstIndex / 3;
+		if (InTriangleIndex >= FirstTriangle && InTriangleIndex < FirstTriangle + (int32)Section.NumTriangles)
+		{
+			return Section.MaterialIndex;
+		}
+	}
+	return INDEX_NONE;
 }

@@ -10,7 +10,7 @@
 #include "MeshPaintCore.h"
 #include "MeshPaintCoreStrokeTool.h"
 #include "MeshPaintStrokeToolBase.h"
-#include "MeshVertexPaintingTool.h"
+#include "MeshPaintToolTypes.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
@@ -166,6 +166,11 @@ public:
 
 	/** Whether strokes paint one LOD only. */
 	UE_API bool IsPaintingSpecificLOD() const;
+
+	// Begin UMeshPaintStrokeToolBase Interface.
+	UE_API virtual void GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const override;
+	UE_API virtual bool IsValidForSelection() const override;
+	// End UMeshPaintStrokeToolBase Interface.
 
 	// Begin UMeshPaintCoreStrokeToolBase Interface.
 	UE_API virtual int32 GetPaintLODIndex() const override;

@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
+UE_DEPRECATED_HEADER(6.0, "Only the removed legacy mesh paint tools used this.")
+
 #include "Math/GenericOctreePublic.h"
 #include "Math/GenericOctree.h"
 

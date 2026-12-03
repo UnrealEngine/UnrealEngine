@@ -10,8 +10,8 @@
 #include "Math/Vector.h"
 #include "MeshPaintCore.h"
 #include "MeshPaintDabPlacement.h"
-#include "MeshPaintInteractions.h"
 #include "MeshPaintStrokeToolBase.h"
+#include "MeshPaintToolTypes.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
@@ -45,8 +45,12 @@ class UMeshPaintCoreStrokeToolBase : public UMeshPaintStrokeToolBase, public IMe
 	GENERATED_BODY()
 
 public:
-	/** Swaps the paint color and the erase color, for a tool that has them. */
-	UE_API virtual void SwapColors();
+	// Begin UMeshPaintStrokeToolBase Interface.
+	virtual bool CanSwapColors() const override { return true; }
+	UE_API virtual void SwapColors() override;
+	virtual bool CanFill() const override { return true; }
+	virtual void Fill() override { FillSelection(); }
+	// End UMeshPaintStrokeToolBase Interface.
 
 	/** Fills what the tool paints on the selection with the paint color at the brush strength, as one undo step. Does nothing during a drag. */
 	UE_API void FillSelection();

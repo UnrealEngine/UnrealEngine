@@ -320,6 +320,16 @@ void UMeshWorldChannelStrokeTool::FillChannel()
 	GetToolManager()->PostInvalidation();
 }
 
+void UMeshWorldChannelStrokeTool::GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const
+{
+	UTexture* DisplayedTexture = nullptr;
+	UE::MeshPaintingCore::FMeshPaintWorldChannelMapping DisplayedMapping;
+	const bool bShown = GetDisplayedChannel(DisplayedTexture, DisplayedMapping);
+	OutVisualization.PaintMode = EMeshPaintVisualizePaintMode::WorldChannel;
+	OutVisualization.Texture = bShown ? DisplayedTexture : nullptr;
+	OutVisualization.WorldChannel = DisplayedMapping;
+}
+
 bool UMeshWorldChannelStrokeTool::GetDisplayedChannel(UTexture*& OutTexture, UE::MeshPaintingCore::FMeshPaintWorldChannelMapping& OutMapping) const
 {
 	UTexture2D* Texture = ChannelTexture.Get();

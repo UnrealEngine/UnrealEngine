@@ -299,14 +299,11 @@ namespace UE::MeshPaintingCore
 
 	void ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& InAdapter, UMeshComponent* InMeshComponent)
 	{
-		if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InMeshComponent))
+		if (InMeshComponent == nullptr)
 		{
-			Private::ApplyVertexColorsToAllStaticMeshLODs(StaticMeshComponent);
+			return;
 		}
-		else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InMeshComponent))
-		{
-			Private::ApplyVertexColorsToAllSkeletalMeshLODs(InAdapter, SkeletalMeshComponent);
-		}
+		InAdapter.ApplyVertexColorsToAllLODs(*InMeshComponent);
 	}
 
 	bool CreateComponentMeshPaintTexture(UStaticMeshComponent* InStaticMeshComponent)

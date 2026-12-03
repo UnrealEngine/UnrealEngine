@@ -46,8 +46,4 @@ public:
 	/** Palette tab to use when entering the tool */
 	UPROPERTY(config)
 	FName DefaultPalette;
-
-	/** Show the tabs of the V2 paint tools in place of those of the original tools. Set with the V2 button of the tabs. */
-	UPROPERTY(config)
-	bool bUseV2Tools = false;
 };

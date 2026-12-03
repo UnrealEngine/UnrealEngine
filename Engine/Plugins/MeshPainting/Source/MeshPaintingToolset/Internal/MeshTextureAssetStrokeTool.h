@@ -94,11 +94,15 @@ class UMeshTextureAssetStrokeTool : public UMeshTextureStrokeToolBase
 public:
 	UE_API UMeshTextureAssetStrokeTool();
 
-	/** Appends the painted texture if it has unsaved changes, for the Save action. */
+	// Begin UMeshPaintStrokeToolBase Interface.
+	UE_API virtual void GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const override;
+	UE_API virtual bool IsValidForSelection() const override;
+	/** Appends the painted texture if it has unsaved changes. */
 	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
-
-	/** Selects the previous or next paintable texture. */
-	UE_API void CycleTextures(const int32 InDirection);
+	virtual bool CanCycleTextures() const override { return true; }
+	/** Selects the previous or next paintable texture, as one undo step. */
+	UE_API virtual void CycleTextures(const int32 InDirection) override;
+	// End UMeshPaintStrokeToolBase Interface.
 
 	/** True if an asset is not in the paintable list, for the picker. */
 	UE_API bool ShouldFilterTextureAsset(const FAssetData& AssetData) const;

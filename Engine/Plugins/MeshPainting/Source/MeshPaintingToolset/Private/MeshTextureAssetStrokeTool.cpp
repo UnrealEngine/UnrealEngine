@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "ScopedTransaction.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -115,12 +116,28 @@ void UMeshTextureAssetStrokeTool::GetModifiedTexturesToSave(TArray<UObject*>& Ou
 	}
 }
 
+void UMeshTextureAssetStrokeTool::GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const
+{
+	OutVisualization.PaintMode = EMeshPaintVisualizePaintMode::TextureAsset;
+	OutVisualization.Texture = GetDisplayedPaintTexture();
+	OutVisualization.UVChannel = GetUVChannel();
+}
+
+bool UMeshTextureAssetStrokeTool::IsValidForSelection() const
+{
+	// Same conditions as the builder of the tool.
+	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsTextureAssetPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::TextureAsset);
+}
+
 void UMeshTextureAssetStrokeTool::CycleTextures(const int32 InDirection)
 {
 	if (AssetProperties == nullptr || PaintableTextures.IsEmpty() || InDirection == 0)
 	{
 		return;
 	}
+
+	const FScopedTransaction Transaction(LOCTEXT("CycleTexture", "Changed Current Texture"));
 
 	UTexture2D const* CurrentTexture = AssetProperties->PaintTexture;
 	int32 CurrentIndex = INDEX_NONE;

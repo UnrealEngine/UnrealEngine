@@ -136,12 +136,11 @@ class UMeshTextureStrokeToolBase : public UMeshPaintCoreStrokeToolBase
 public:
 	UE_API UMeshTextureStrokeToolBase();
 
-	/** Appends the mesh paint textures of the selection that have unsaved changes, for the Save action. */
-	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const;
-
-	// Begin UMeshPaintCoreStrokeToolBase Interface.
+	// Begin UMeshPaintStrokeToolBase Interface.
+	/** Appends the mesh paint textures of the selection that have unsaved changes. */
+	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const override;
 	UE_API virtual void SwapColors() override;
-	// End UMeshPaintCoreStrokeToolBase Interface.
+	// End UMeshPaintStrokeToolBase Interface.
 
 protected:
 	// Begin UMeshPaintCoreStrokeToolBase Interface.
@@ -187,6 +186,11 @@ class UMeshTextureStrokeTool : public UMeshTextureStrokeToolBase
 
 public:
 	UE_API UMeshTextureStrokeTool();
+
+	// Begin UMeshPaintStrokeToolBase Interface.
+	UE_API virtual void GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const override;
+	UE_API virtual bool IsValidForSelection() const override;
+	// End UMeshPaintStrokeToolBase Interface.
 
 protected:
 	UE_API virtual FMeshPaintCommitAction MakeCommitAction() const override;

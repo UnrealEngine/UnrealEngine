@@ -108,7 +108,7 @@ namespace UE::MeshPaintingCore
 			}
 
 			LODInfo.OverrideVertexColors = new FColorVertexBuffer;
-			// Every vertex is overwritten below, white only stands for a mesh without colors, as in the V1 import.
+			// Every vertex is overwritten below, white only stands for a mesh without colors, as in the legacy import.
 			LODInfo.OverrideVertexColors->InitFromSingleColor(FColor::White, NumVertices);
 
 			const uint32 LODUVIndex = FMath::Min((uint32)FMath::Max(UVIndex, 0), NumUVs - 1);

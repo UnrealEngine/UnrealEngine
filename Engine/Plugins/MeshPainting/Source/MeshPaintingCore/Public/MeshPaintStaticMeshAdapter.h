@@ -45,6 +45,8 @@ public:
 	virtual bool IsGeometryPerComponent() const override { return false; }
 	UE_API virtual bool UsesSubstituteGeometry() const override;
 	UE_API virtual bool SupportsGpuTexturePaint() const override;
+	UE_API virtual void ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent) override;
+	UE_API virtual int32 GetTriangleMaterialIndex(const int32 InTriangleIndex) const override;
 	UE_API virtual void PreEdit() override;
 	UE_API virtual void PostEdit() override;
 	virtual bool SupportsVertexColorUpdate() const override { return true; }

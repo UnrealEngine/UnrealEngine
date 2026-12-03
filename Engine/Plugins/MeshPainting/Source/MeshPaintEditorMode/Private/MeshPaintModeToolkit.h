@@ -33,9 +33,6 @@ public:
 
 	void SetActiveToolMessage(const FText&);
 
-	/** Builds the tabs again, after the generation of tools changed. RebuildModeToolPalette does nothing for tabs in the mode panel. */
-	void RebuildToolPalettes();
-
 private:
 	/** A tool broadcasts it when its details need building again. */
 	void OnToolPropertySetsModified();

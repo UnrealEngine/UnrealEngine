@@ -51,6 +51,7 @@ public:
 	/** Painted in the bind pose, the same for every component of the mesh. */
 	virtual bool IsGeometryPerComponent() const override { return false; }
 	virtual bool SupportsGpuTexturePaint() const override { return SkeletalMeshComponent.IsValid(); }
+	UE_API virtual void ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent) override;
 	/** End IMeshPaintGeometryAdapter Overrides */
 		
 	/** Start FBaseMeshPaintGeometryAdapter Overrides */

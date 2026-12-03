@@ -173,6 +173,17 @@ bool UMeshVertexStrokeToolBase::IsMeshAdapterSupported(TSharedPtr<IMeshPaintComp
 	return MeshAdapter.IsValid() && MeshAdapter->SupportsVertexPaint();
 }
 
+void UMeshVertexStrokeToolBase::GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const
+{
+	OutVisualization.PaintMode = EMeshPaintVisualizePaintMode::VertexColor;
+}
+
+bool UMeshVertexStrokeToolBase::IsValidForSelection() const
+{
+	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsVertexPaint();
+}
+
 int32 UMeshVertexStrokeToolBase::GetPaintLODIndex() const
 {
 	return bPaintSpecificLOD ? PaintLODIndex : 0;

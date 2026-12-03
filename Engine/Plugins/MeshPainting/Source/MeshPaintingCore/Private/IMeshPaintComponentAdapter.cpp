@@ -3,12 +3,15 @@
 #include "IMeshPaintComponentAdapter.h"
 
 #include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "MeshPaintDataOps.h"
 #include "MeshPaintingCoreTypes.h"
 #include "MeshPaintTextureAssets.h"
 #include "ObjectCacheContext.h"
@@ -43,6 +46,19 @@ void IMeshPaintComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTe
 {
 	FMaterialUpdateContext MaterialUpdateContext;
 	ApplyOrRemoveTextureOverride(SourceTexture, OverrideTexture, MaterialUpdateContext);
+}
+
+void IMeshPaintComponentAdapter::ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent)
+{
+	// For adapters made before propagation moved into them, see the overrides of the static and skeletal adapters.
+	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(&InOutComponent))
+	{
+		UE::MeshPaintingCore::Private::ApplyVertexColorsToAllStaticMeshLODs(StaticMeshComponent);
+	}
+	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(&InOutComponent))
+	{
+		UE::MeshPaintingCore::Private::ApplyVertexColorsToAllSkeletalMeshLODs(*this, SkeletalMeshComponent);
+	}
 }
 
 void IMeshPaintComponentAdapter::FindTrianglesInSphere(const FVector& ComponentSpaceCenter, const double ComponentSpaceRadius, TArray<uint32>& InOutTriangles) const

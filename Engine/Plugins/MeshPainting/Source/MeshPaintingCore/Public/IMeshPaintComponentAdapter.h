@@ -142,6 +142,12 @@ public:
 	 */
 	virtual void UpdateVertexColors(TConstArrayView<int32> InVertexIndices) {}
 
+	/**
+	 * Remaps the vertex colors painted on LOD 0 of the component onto its other LODs, replacing custom per LOD colors.
+	 * The default handles static and skeletal mesh components and does nothing for others.
+	 */
+	UE_API virtual void ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent);
+
 	/** Default functionality for querying textures from a mesh component which are suitable for texture painting */
 	static UE_API void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
 

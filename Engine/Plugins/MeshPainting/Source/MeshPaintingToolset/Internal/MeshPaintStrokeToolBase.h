@@ -5,6 +5,9 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "InteractiveTool.h"
 #include "Math/Vector.h"
+#include "MeshPaintVisualize.h"
+#include "MeshPaintWorldChannel.h"
+#include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -18,6 +21,7 @@ class FCanvas;
 class IToolsContextRenderAPI;
 class UBrushStampIndicator;
 class ULocalTwoAxisPropertyEditInputBehavior;
+class UTexture;
 
 /** Brush settings shared by the stroke based paint tools. */
 UCLASS(MinimalAPI)
@@ -57,6 +61,17 @@ struct FMeshPaintBrushStamp
 	double HitDistance = 0.0;
 };
 
+/** What the viewport shows while a tool is active, see UMeshPaintStrokeToolBase::GetViewportVisualization. */
+struct FMeshPaintViewportVisualization
+{
+	EMeshPaintVisualizePaintMode::Type PaintMode = EMeshPaintVisualizePaintMode::VertexColor;
+	/** The texture shown by the texture asset and world channel modes. Null shows nothing. */
+	UTexture* Texture = nullptr;
+	int32 UVChannel = 0;
+	/** Set by a world channel tool, the channels it writes and the projection come from it. */
+	TOptional<UE::MeshPaintingCore::FMeshPaintWorldChannelMapping> WorldChannel;
+};
+
 /**
  * Base of the stroke based paint tools: a world radius, strength and hardness brush with its indicator,
  * the six brush hotkeys, the B key drag for radius and strength, and the settings kept for the editor session.
@@ -89,6 +104,29 @@ public:
 	UE_API void DecreaseBrushStrengthAction();
 	UE_API void MakeBrushSofterAction();
 	UE_API void MakeBrushHarderAction();
+
+	// What the mode asks the active tool. The defaults are for a tool without the feature.
+
+	/** What the viewport shows while the tool is active. */
+	virtual void GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const {}
+
+	/** Whether the tool can still paint the current selection. The mode ends it when not. */
+	virtual bool IsValidForSelection() const { return true; }
+
+	/** Appends the textures with unsaved changes, for the Save action. */
+	virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTextures) const {}
+
+	virtual bool CanCycleTextures() const { return false; }
+	/** Goes to the next (1) or previous (-1) texture or channel the tool paints. */
+	virtual void CycleTextures(const int32 InDirection) {}
+
+	virtual bool CanFill() const { return false; }
+	/** Fills what the tool paints on the selection, as one undo step. */
+	virtual void Fill() {}
+
+	virtual bool CanSwapColors() const { return false; }
+	/** Swaps the paint color and the erase color. */
+	virtual void SwapColors() {}
 
 protected:
 	/** Largest dimension of the paint targets, gives the first radius. */

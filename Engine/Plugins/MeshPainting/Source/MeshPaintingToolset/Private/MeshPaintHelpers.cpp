@@ -13,13 +13,12 @@
 #include "MeshPaintAdapterFactory.h"
 #include "MeshPaintDataOps.h"
 #include "MeshPaintSkeletalMeshPropagation.h"
-#include "MeshVertexPaintingTool.h"
+#include "MeshPaintingToolsetTypes.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshComponentLODInfo.h"
-#include "TexturePaintToolset.h"
 #include "UObject/UObjectIterator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
@@ -39,11 +38,14 @@ UMeshPaintingSubsystem::UMeshPaintingSubsystem()
 
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UMeshPaintingSubsystem::HasPaintableMesh(UActorComponent* Component)
 {
 	return Cast<UMeshComponent>(Component) != nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshPaintingSubsystem::RemoveInstanceVertexColors(UObject* Obj)
 {
 	// Currently only static mesh component supports per instance vertex colors so only need to retrieve those and remove colors
@@ -61,6 +63,7 @@ void UMeshPaintingSubsystem::RemoveInstanceVertexColors(UObject* Obj)
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMeshPaintingSubsystem::RemoveComponentInstanceVertexColors(UStaticMeshComponent* StaticMeshComponent)
 {
@@ -86,6 +89,7 @@ void UMeshPaintingSubsystem::RemoveComponentInstanceVertexColors(UStaticMeshComp
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UTexture* UMeshPaintingSubsystem::CreateMeshPaintTexture(UObject* Outer,  uint32 TextureSize)
 {
 	const uint32 AlignedTextureSize = MeshPaintVirtualTexture::GetAlignedTextureSize(TextureSize);
@@ -97,6 +101,7 @@ UTexture* UMeshPaintingSubsystem::CreateMeshPaintTexture(UObject* Outer,  uint32
 
 	return NewTexture;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponent* StaticMeshComponent)
 {
@@ -229,212 +234,6 @@ bool UMeshPaintingSubsystem::PropagateColorsToRawMesh(UStaticMesh* StaticMesh, i
 	return bPropagatedColors;
 }
 
-bool UMeshPaintingSubsystem::PaintVertex(const FVector& InVertexPosition, const FMeshPaintParameters& InParams, FColor& InOutVertexColor)
-{
-	float SquaredDistanceToVertex2D;
-	float VertexDepthToBrush;
-	if (UMeshPaintingSubsystem::IsPointInfluencedByBrush(InVertexPosition, InParams, SquaredDistanceToVertex2D, VertexDepthToBrush))
-	{
-		// Compute amount of paint to apply
-		const float PaintAmount = UMeshPaintingSubsystem::ComputePaintMultiplier(SquaredDistanceToVertex2D, InParams.BrushStrength, InParams.InnerBrushRadius, InParams.BrushRadialFalloffRange, InParams.BrushDepth, InParams.BrushDepthFalloffRange, VertexDepthToBrush);
-			
-		const FLinearColor OldColor = InOutVertexColor.ReinterpretAsLinear();
-		FLinearColor NewColor = OldColor;
-
-		InParams.ApplyVertexDataDelegate.Broadcast(InParams, OldColor, NewColor, PaintAmount);
-
-		// Save the new color
-		InOutVertexColor.R = FMath::Clamp(FMath::RoundToInt(NewColor.R * 255.0f), 0, 255);
-		InOutVertexColor.G = FMath::Clamp(FMath::RoundToInt(NewColor.G * 255.0f), 0, 255);
-		InOutVertexColor.B = FMath::Clamp(FMath::RoundToInt(NewColor.B * 255.0f), 0, 255);
-		InOutVertexColor.A = FMath::Clamp(FMath::RoundToInt(NewColor.A * 255.0f), 0, 255);
-
-		return true;
-	}
-
-	// Out of range
-	return false;
-}
-
-void UMeshPaintingSubsystem::ApplyVertexColorPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount)
-{
-	// Color painting
-
-	if (InParams.bWriteRed)
-	{
-		NewColor.R = (OldColor.R < InParams.BrushColor.R) ? FMath::Min(InParams.BrushColor.R, OldColor.R + PaintAmount) : FMath::Max(InParams.BrushColor.R, OldColor.R - PaintAmount);
-	}
-
-	if (InParams.bWriteGreen)
-	{
-		NewColor.G = (OldColor.G < InParams.BrushColor.G) ? FMath::Min(InParams.BrushColor.G, OldColor.G + PaintAmount) : FMath::Max(InParams.BrushColor.G, OldColor.G - PaintAmount);
-	}
-
-	if (InParams.bWriteBlue)
-	{
-		NewColor.B = (OldColor.B < InParams.BrushColor.B) ? FMath::Min(InParams.BrushColor.B, OldColor.B + PaintAmount) : FMath::Max(InParams.BrushColor.B, OldColor.B - PaintAmount);
-	}
-
-	if (InParams.bWriteAlpha)
-	{
-		NewColor.A = (OldColor.A < InParams.BrushColor.A) ? FMath::Min(InParams.BrushColor.A, OldColor.A + PaintAmount) : FMath::Max(InParams.BrushColor.A, OldColor.A - PaintAmount);
-	}
-}
-
-void UMeshPaintingSubsystem::ApplyVertexWeightPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount)
-{
-	// Total number of texture blend weights we're using
-	check(InParams.TotalWeightCount > 1);
-	check(InParams.TotalWeightCount <= MeshPaintDefs::MaxSupportedWeights);
-
-	// True if we should assume the last weight index is composed of one minus the sum of all
-	// of the other weights.  This effectively allows an additional weight with no extra memory
-	// used, but potentially requires extra pixel shader instructions to render.
-	//
-	// NOTE: If you change the default here, remember to update the MeshPaintWindow UI and strings
-	//
-	// NOTE: Materials must be authored to match the following assumptions!
-	const bool bUsingOneMinusTotal =
-		InParams.TotalWeightCount == 2 ||		// Two textures: Use a lerp() in pixel shader (single value)
-		InParams.TotalWeightCount == 5;			// Five texture: Requires 1.0-sum( R+G+B+A ) in shader
-	check(bUsingOneMinusTotal || InParams.TotalWeightCount <= MeshPaintDefs::MaxSupportedPhysicalWeights);
-
-	// Prefer to use RG/RGB instead of AR/ARG when we're only using 2/3 physical weights
-	const int32 TotalPhysicalWeights = bUsingOneMinusTotal ? InParams.TotalWeightCount - 1 : InParams.TotalWeightCount;
-	const bool bUseColorAlpha =
-		TotalPhysicalWeights != 2 &&			// Two physical weights: Use RG instead of AR
-		TotalPhysicalWeights != 3;				// Three physical weights: Use RGB instead of ARG
-
-	// Index of the blend weight that we're painting
-	check(InParams.PaintWeightIndex >= 0 && InParams.PaintWeightIndex < MeshPaintDefs::MaxSupportedWeights);
-
-	// Convert the color value to an array of weights
-	float Weights[MeshPaintDefs::MaxSupportedWeights];
-	{
-		for (int32 CurWeightIndex = 0; CurWeightIndex < InParams.TotalWeightCount; ++CurWeightIndex)
-		{
-			if (CurWeightIndex == TotalPhysicalWeights)
-			{
-				// This weight's value is one minus the sum of all previous weights
-				float OtherWeightsTotal = 0.0f;
-				for (int32 OtherWeightIndex = 0; OtherWeightIndex < CurWeightIndex; ++OtherWeightIndex)
-				{
-					OtherWeightsTotal += Weights[OtherWeightIndex];
-				}
-				Weights[CurWeightIndex] = 1.0f - OtherWeightsTotal;
-			}
-			else
-			{
-				switch (CurWeightIndex)
-				{
-				case 0:
-					Weights[CurWeightIndex] = bUseColorAlpha ? OldColor.A : OldColor.R;
-					break;
-
-				case 1:
-					Weights[CurWeightIndex] = bUseColorAlpha ? OldColor.R : OldColor.G;
-					break;
-
-				case 2:
-					Weights[CurWeightIndex] = bUseColorAlpha ? OldColor.G : OldColor.B;
-					break;
-
-				case 3:
-					check(bUseColorAlpha);
-					Weights[CurWeightIndex] = OldColor.B;
-					break;
-				}
-			}
-		}
-	}
-
-	// Go ahead any apply paint!	
-	Weights[InParams.PaintWeightIndex] += PaintAmount;
-	Weights[InParams.PaintWeightIndex] = FMath::Clamp(Weights[InParams.PaintWeightIndex], 0.0f, 1.0f);
-	
-
-	// Now renormalize all of the other weights	
-	float OtherWeightsTotal = 0.0f;
-	for (int32 CurWeightIndex = 0; CurWeightIndex < InParams.TotalWeightCount; ++CurWeightIndex)
-	{
-		if (CurWeightIndex != InParams.PaintWeightIndex)
-		{
-			OtherWeightsTotal += Weights[CurWeightIndex];
-		}
-	}
-	const float NormalizeTarget = 1.0f - Weights[InParams.PaintWeightIndex];
-	for (int32 CurWeightIndex = 0; CurWeightIndex < InParams.TotalWeightCount; ++CurWeightIndex)
-	{
-		if (CurWeightIndex != InParams.PaintWeightIndex)
-		{
-			if (OtherWeightsTotal == 0.0f)
-			{
-				Weights[CurWeightIndex] = NormalizeTarget / (InParams.TotalWeightCount - 1);
-			}
-			else
-			{
-				Weights[CurWeightIndex] = Weights[CurWeightIndex] / OtherWeightsTotal * NormalizeTarget;
-			}
-		}
-	}
-
-	// The total of the weights should now always equal 1.0	
-	float WeightsTotal = 0.0f;
-	for (int32 CurWeightIndex = 0; CurWeightIndex < InParams.TotalWeightCount; ++CurWeightIndex)
-	{
-		WeightsTotal += Weights[CurWeightIndex];
-	}
-	check(FMath::IsNearlyEqual(WeightsTotal, 1.0f, 0.01f));
-	
-	// Convert the weights back to a color value	
-	for (int32 CurWeightIndex = 0; CurWeightIndex < InParams.TotalWeightCount; ++CurWeightIndex)
-	{
-		// We can skip the non-physical weights as it's already baked into the others
-		if (CurWeightIndex != TotalPhysicalWeights)
-		{
-			switch (CurWeightIndex)
-			{
-			case 0:
-				if (bUseColorAlpha)
-				{
-					NewColor.A = Weights[CurWeightIndex];
-				}
-				else
-				{
-					NewColor.R = Weights[CurWeightIndex];
-				}
-				break;
-
-			case 1:
-				if (bUseColorAlpha)
-				{
-					NewColor.R = Weights[CurWeightIndex];
-				}
-				else
-				{
-					NewColor.G = Weights[CurWeightIndex];
-				}
-				break;
-
-			case 2:
-				if (bUseColorAlpha)
-				{
-					NewColor.G = Weights[CurWeightIndex];
-				}
-				else
-				{
-					NewColor.B = Weights[CurWeightIndex];
-				}
-				break;
-
-			case 3:
-				NewColor.B = Weights[CurWeightIndex];
-				break;
-			}
-		}
-	}	
-}
-
 FLinearColor UMeshPaintingSubsystem::GenerateColorForTextureWeight(const int32 NumWeights, const int32 WeightIndex)
 {
 	const bool bUsingOneMinusTotal =
@@ -530,72 +329,6 @@ FLinearColor UMeshPaintingSubsystem::GenerateColorForTextureWeight(const int32 N
 	}
 
 	return NewColor;
-}
-
-float UMeshPaintingSubsystem::ComputePaintMultiplier(float SquaredDistanceToVertex2D, float BrushStrength, float BrushInnerRadius, float BrushRadialFalloff, float BrushInnerDepth, float BrushDepthFallof, float VertexDepthToBrush)
-{
-	float PaintAmount = 1.0f;
-	
-	// Compute the actual distance
-	float DistanceToVertex2D = 0.0f;
-	if (SquaredDistanceToVertex2D > KINDA_SMALL_NUMBER)
-	{
-		DistanceToVertex2D = FMath::Sqrt(SquaredDistanceToVertex2D);
-	}
-
-	// Apply radial-based falloff
-	if (DistanceToVertex2D > BrushInnerRadius)
-	{
-		const float RadialBasedFalloff = (DistanceToVertex2D - BrushInnerRadius) / BrushRadialFalloff;
-		PaintAmount *= 1.0f - RadialBasedFalloff;
-	}	
-
-	// Apply depth-based falloff	
-	if (VertexDepthToBrush > BrushInnerDepth)
-	{
-		const float DepthBasedFalloff = (VertexDepthToBrush - BrushInnerDepth) / BrushDepthFallof;
-		PaintAmount *= 1.0f - DepthBasedFalloff;
-	}
-
-	PaintAmount *= BrushStrength;
-
-	return PaintAmount;
-}
-
-bool UMeshPaintingSubsystem::IsPointInfluencedByBrush(const FVector& InPosition, const FMeshPaintParameters& InParams, float& OutSquaredDistanceToVertex2D, float& OutVertexDepthToBrush)
-{
-	// Project the vertex into the plane of the brush
-	FVector BrushSpaceVertexPosition = InParams.InverseBrushToWorldMatrix.TransformPosition(InPosition);
-	FVector2D BrushSpaceVertexPosition2D(BrushSpaceVertexPosition.X, BrushSpaceVertexPosition.Y);
-
-	// Is the brush close enough to the vertex to paint?
-	const float SquaredDistanceToVertex2D = BrushSpaceVertexPosition2D.SizeSquared();
-	if (SquaredDistanceToVertex2D <= InParams.SquaredBrushRadius)
-	{
-		// OK the vertex is overlapping the brush in 2D space, but is it too close or
-		// two far (depth wise) to be influenced?
-		const float VertexDepthToBrush = FMath::Abs(BrushSpaceVertexPosition.Z);
-		if (VertexDepthToBrush <= InParams.BrushDepth)
-		{
-			OutSquaredDistanceToVertex2D = SquaredDistanceToVertex2D;
-			OutVertexDepthToBrush = VertexDepthToBrush;
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool UMeshPaintingSubsystem::IsPointInfluencedByBrush(const FVector2D& BrushSpacePosition, const float BrushRadius, float& OutInRangeValue)
-{
-	const float DistanceToBrush = BrushSpacePosition.SizeSquared();
-	if (DistanceToBrush <= BrushRadius)
-	{
-		OutInRangeValue = DistanceToBrush / BrushRadius;
-		return true;
-	}
-
-	return false;
 }
 
 uint32 UMeshPaintingSubsystem::GetVertexColorBufferSize(UMeshComponent* MeshComponent, int32 LODIndex, bool bInstance)
@@ -846,6 +579,7 @@ void UMeshPaintingSubsystem::SetInstanceColorDataForLOD(UStaticMeshComponent* Me
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshPaintingSubsystem::FillStaticMeshVertexColors(UStaticMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor)
 {
 	UStaticMesh* Mesh = MeshComponent->GetStaticMesh();
@@ -868,7 +602,9 @@ void UMeshPaintingSubsystem::FillStaticMeshVertexColors(UStaticMeshComponent* Me
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshPaintingSubsystem::FillSkeletalMeshVertexColors(USkeletalMeshComponent* MeshComponent, int32 LODIndex, const FColor FillColor, const FColor MaskColor)
 {
 	TUniquePtr< FSkinnedMeshComponentRecreateRenderStateContext > RecreateRenderStateContext;
@@ -903,7 +639,9 @@ void UMeshPaintingSubsystem::FillSkeletalMeshVertexColors(USkeletalMeshComponent
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshPaintingSubsystem::SetColorDataForLOD(USkeletalMesh* SkeletalMesh, int32 LODIndex, const FColor FillColor, const FColor MaskColor )
 {
 	checkf(SkeletalMesh != nullptr, TEXT("Invalid Skeletal Mesh Ptr"));
@@ -946,6 +684,7 @@ void UMeshPaintingSubsystem::SetColorDataForLOD(USkeletalMesh* SkeletalMesh, int
 		SkeletalMesh->GetLODInfo(LODIndex)->bHasPerLODVertexColors = true;
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMeshPaintingSubsystem::ApplyFillWithMask(FColor& InOutColor, const FColor& MaskColor, const FColor& FillColor)
 {
@@ -1024,14 +763,7 @@ void UMeshPaintingSubsystem::RestoreForcedLODs()
 
 void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent)
 {
-	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InMeshComponent))
-	{
-		ApplyVertexColorsToAllLODs(GeometryInfo, StaticMeshComponent);
-	}
-	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InMeshComponent))
-	{
-		ApplyVertexColorsToAllLODs(GeometryInfo, SkeletalMeshComponent);
-	}
+	UE::MeshPaintingCore::ApplyVertexColorsToAllLODs(GeometryInfo, InMeshComponent);
 }
 
 void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UStaticMeshComponent* StaticMeshComponent)
@@ -1186,88 +918,12 @@ FColor UMeshPaintingSubsystem::PickVertexColorFromTextureData(const uint8* MipDa
 }
 
 
-bool UMeshPaintingSubsystem::GetPerVertexPaintInfluencedVertices(FPerVertexPaintActionArgs& InArgs, TSet<int32>& InfluencedVertices)
-{
-	// Retrieve components world matrix
-	const FMatrix& ComponentToWorldMatrix = InArgs.Adapter->GetComponentToWorldMatrix();
-	
-	// Compute the camera position in actor space.  We need this later to check for back facing triangles.
-	const FVector ComponentSpaceCameraPosition(ComponentToWorldMatrix.InverseTransformPosition(InArgs.CameraPosition));
-	const FVector ComponentSpaceBrushPosition(ComponentToWorldMatrix.InverseTransformPosition(InArgs.HitResult.Location));
-
-	// @todo MeshPaint: Input vector doesn't work well with non-uniform scale
-	const float BrushRadius = InArgs.BrushProperties->BrushRadius;
-	const float ComponentSpaceBrushRadius = ComponentToWorldMatrix.InverseTransformVector(FVector(BrushRadius, 0.0f, 0.0f)).Size();
-	const float ComponentSpaceSquaredBrushRadius = ComponentSpaceBrushRadius * ComponentSpaceBrushRadius;
-
-	// Get a list of unique vertices indexed by the influenced triangles
-	InArgs.Adapter->GetInfluencedVertexIndices(ComponentSpaceSquaredBrushRadius, ComponentSpaceBrushPosition, ComponentSpaceCameraPosition, InArgs.BrushProperties->bOnlyFrontFacingTriangles, InfluencedVertices);
-
-	return (InfluencedVertices.Num() > 0);
-}
-
-bool UMeshPaintingSubsystem::ApplyPerVertexPaintAction(FPerVertexPaintActionArgs& InArgs, FPerVertexPaintAction Action)
-{
-	// Get a list of unique vertices indexed by the influenced triangles
-	TSet<int32> InfluencedVertices;
-	GetPerVertexPaintInfluencedVertices(InArgs, InfluencedVertices);
-
-	if (InfluencedVertices.Num())
-	{
-		InArgs.Adapter->PreEdit();
-		for (const int32 VertexIndex : InfluencedVertices)
-		{
-		// Apply the action!			
-			Action.ExecuteIfBound(InArgs, VertexIndex);
-		}
-		InArgs.Adapter->PostEdit();
-	}
-
-	return (InfluencedVertices.Num() > 0);
-}
-
-bool UMeshPaintingSubsystem::ApplyPerTrianglePaintAction(IMeshPaintComponentAdapter* Adapter, const FVector& CameraPosition, const FVector& HitPosition, const UBrushBaseProperties* Settings, FPerTrianglePaintAction Action, bool bOnlyFrontFacingTriangles)
-{
-	// Retrieve components world matrix
-	const FMatrix& ComponentToWorldMatrix = Adapter->GetComponentToWorldMatrix();
-
-	// Compute the camera position in actor space.  We need this later to check for back facing triangles.
-	const FVector ComponentSpaceCameraPosition(ComponentToWorldMatrix.InverseTransformPosition(CameraPosition));
-	const FVector ComponentSpaceBrushPosition(ComponentToWorldMatrix.InverseTransformPosition(HitPosition));
-
-	// @todo MeshPaint: Input vector doesn't work well with non-uniform scale
-	const float BrushRadius = Settings->BrushRadius;
-	const float ComponentSpaceBrushRadius = ComponentToWorldMatrix.InverseTransformVector(FVector(BrushRadius, 0.0f, 0.0f)).Size();
-	const float ComponentSpaceSquaredBrushRadius = ComponentSpaceBrushRadius * ComponentSpaceBrushRadius;
-
-	// Get a list of (optionally front-facing) triangles that are within a reasonable distance to the brush
-	TArray<uint32> InfluencedTriangles = Adapter->SphereIntersectTriangles(
-		ComponentSpaceSquaredBrushRadius,
-		ComponentSpaceBrushPosition,
-		ComponentSpaceCameraPosition,
-		bOnlyFrontFacingTriangles);
-
-	int32 TriangleIndices[3];
-
-	const TArray<uint32>& VertexIndices = Adapter->GetMeshIndices();
-	for (uint32 TriangleIndex : InfluencedTriangles)
-	{
-		// Grab the vertex indices and points for this triangle
-		for (int32 TriVertexNum = 0; TriVertexNum < 3; ++TriVertexNum)
-		{
-			TriangleIndices[TriVertexNum] = VertexIndices[TriangleIndex * 3 + TriVertexNum];
-		}
-
-		Action.Execute(Adapter, TriangleIndex, TriangleIndices);
-	}
-
-	return (InfluencedTriangles.Num() > 0);
-}
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, USkeletalMeshComponent* SkeletalMeshComponent)
 {
 	UE::MeshPaintingCore::ApplyVertexColorsToAllLODs(GeometryInfo, SkeletalMeshComponent);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedPtr<IMeshPaintComponentAdapter> UMeshPaintingSubsystem::GetAdapterForComponent(const UMeshComponent* InComponent) const
 {
@@ -1370,6 +1026,7 @@ void UMeshPaintingSubsystem::CleanUp()
 	FMeshPaintComponentAdapterFactory::CleanupGlobals();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UMeshPaintingSubsystem::FindHitResult(const FRay Ray, FHitResult& BestTraceResult)
 {
 	const FVector& Origin = Ray.Origin;
@@ -1402,6 +1059,28 @@ bool UMeshPaintingSubsystem::FindHitResult(const FRay Ray, FHitResult& BestTrace
 		}
 	}
 	return BestTraceResult.Distance != FLT_MAX;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+namespace UE::MeshPaintingToolset::Private
+{
+	/** The paintable textures of every material of the component. */
+	static void RetrieveTexturesForComponent(UMeshComponent const& InComponent, IMeshPaintComponentAdapter& InAdapter, int32& OutDefaultIndex, TArray<FPaintableTexture>& OutTextures)
+	{
+		OutDefaultIndex = INDEX_NONE;
+		TArray<UMaterialInterface*> UsedMaterials;
+		InComponent.GetUsedMaterials(UsedMaterials);
+		for (int32 MaterialIndex = 0; MaterialIndex < UsedMaterials.Num(); ++MaterialIndex)
+		{
+			int32 DefaultIndexForMaterial = INDEX_NONE;
+			InAdapter.QueryPaintableTextures(MaterialIndex, DefaultIndexForMaterial, OutTextures);
+			// Only one default texture across the materials.
+			if (OutDefaultIndex == INDEX_NONE && DefaultIndexForMaterial != INDEX_NONE)
+			{
+				OutDefaultIndex = DefaultIndexForMaterial;
+			}
+		}
+	}
 }
 
 void UMeshPaintingSubsystem::UpdatePaintSupportState()
@@ -1439,7 +1118,7 @@ void UMeshPaintingSubsystem::UpdatePaintSupportState()
 					// Collect PaintableTextures. This if for both TextureColor painting (MeshPaintTextures on components) and TextureAsset painting (Textures ref'd in materials).
 					int32 DummyDefaultIndex = INDEX_NONE;
 					TArray<FPaintableTexture> PaintableTextures;
-					UTexturePaintToolset::RetrieveTexturesForComponent(MeshComponent, MeshAdapter.Get(), DummyDefaultIndex, PaintableTextures);
+					UE::MeshPaintingToolset::Private::RetrieveTexturesForComponent(*MeshComponent, *MeshAdapter, DummyDefaultIndex, PaintableTextures);
 
 					for (FPaintableTexture const& PaintableTexture : PaintableTextures)
 					{
@@ -1527,6 +1206,7 @@ void UMeshPaintingSubsystem::CacheSelectionData(const int32 PaintLODIndex, const
 	bNeedsRecache = false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FIntPoint UMeshPaintingSubsystem::GetMinMaxUVChannelsToPaint() const
 {
 	// For multiple selection take the value from the component with fewest UV channels.
@@ -1546,6 +1226,7 @@ FIntPoint UMeshPaintingSubsystem::GetMinMaxUVChannelsToPaint() const
 	MaxNumUVs = MaxNumUVs == INDEX_NONE ? 0 : MaxNumUVs;
 	return FIntPoint(MinNumUVs, MaxNumUVs);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()
 {

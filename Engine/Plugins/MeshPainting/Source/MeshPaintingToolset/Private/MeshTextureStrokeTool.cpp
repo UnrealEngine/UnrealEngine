@@ -248,6 +248,18 @@ UMeshTextureStrokeTool::UMeshTextureStrokeTool()
 	PropertyClass = UMeshTextureStrokeToolProperties::StaticClass();
 }
 
+void UMeshTextureStrokeTool::GetViewportVisualization(FMeshPaintViewportVisualization& OutVisualization) const
+{
+	OutVisualization.PaintMode = EMeshPaintVisualizePaintMode::TextureColor;
+}
+
+bool UMeshTextureStrokeTool::IsValidForSelection() const
+{
+	// Same conditions as the builder of the tool.
+	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsTextureColorPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture);
+}
+
 FMeshPaintCommitAction UMeshTextureStrokeTool::MakeCommitAction() const
 {
 	if (StrokeProperties == nullptr || !StrokeProperties->bPropagateToVertexColor)

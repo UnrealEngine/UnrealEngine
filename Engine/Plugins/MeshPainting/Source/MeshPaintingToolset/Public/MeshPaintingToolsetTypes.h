@@ -12,6 +12,7 @@ class UTexture;
 class UTextureRenderTarget2D;
 
 class FMeshPaintParameters;
+/** Unused since 6.0, only the removed legacy mesh paint tools used it. */
 DECLARE_MULTICAST_DELEGATE_FourParams(FApplyVertexPaintData, const FMeshPaintParameters& /* &InParams*/, const FLinearColor& /*OldColor*/, FLinearColor& /*NewColor*/, const float /*PaintAmount*/);
 
 /** Mesh paint color view modes (somewhat maps to EVertexColorViewMode engine enum.) */
@@ -37,7 +38,7 @@ enum class EMeshPaintDataColorViewMode : uint8
 	Blue UMETA(DisplayName = "Blue Channel"),
 };
 
-/** Mesh painting action (paint, erase) */
+/** Mesh painting action (paint, erase). Unused since 6.0, only the removed legacy mesh paint tools used it. */
 enum class EMeshPaintModeAction : uint8
 {
 	/** Paint (add color or increase blending weight) */
@@ -48,7 +49,7 @@ enum class EMeshPaintModeAction : uint8
 };
 
 /** Mesh paint parameters */
-class FMeshPaintParameters
+class UE_DEPRECATED(6.0, "Only the removed legacy mesh paint tools used this.") FMeshPaintParameters
 {
 public:
 	EMeshPaintModeAction PaintAction;
@@ -76,13 +77,14 @@ public:
 };
 
 /** Structure used to hold per-triangle data for texture painting */
-struct FTexturePaintTriangleInfo
+struct UE_DEPRECATED(6.0, "Only the removed legacy mesh paint tools used this.") FTexturePaintTriangleInfo
 {
 	FVector TriVertices[3];
 	FVector2D TrianglePoints[3];
 	FVector2D TriUVs[3];
 };
 
+/** Unused since 6.0, only the removed legacy mesh paint tools used it. Kept because it is reflected. */
 USTRUCT()
 struct FPaintTexture2DData
 {

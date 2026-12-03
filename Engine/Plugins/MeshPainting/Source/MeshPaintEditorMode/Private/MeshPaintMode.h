@@ -6,14 +6,8 @@
 #include "Tools/LegacyEdModeInterfaces.h"
 #include "MeshPaintMode.generated.h"
 
-class UMeshPaintingToolProperties;
-class UMeshVertexPaintingToolProperties;
-class UMeshVertexColorPaintingToolProperties;
-class UMeshVertexWeightPaintingToolProperties;
-class UMeshTexturePaintingToolProperties;
-class UMeshTextureColorPaintingToolProperties;
-class UMeshTextureAssetPaintingToolProperties;
 class UMeshPaintModeSettings;
+struct FMeshPaintViewportVisualization;
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
 class UMeshToolManager;
@@ -36,37 +30,24 @@ public:
 	virtual TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> GetModeCommands() const override;
 	virtual bool AllowsViewportDragTool() const override { return true; }
 
-	static UMeshPaintingToolProperties* GetToolProperties();
-	static UMeshVertexPaintingToolProperties* GetVertexToolProperties();
-	static UMeshVertexColorPaintingToolProperties* GetVertexColorToolProperties();
-	static UMeshVertexWeightPaintingToolProperties* GetVertexWeightToolProperties();
-	static UMeshTexturePaintingToolProperties* GetTextureToolProperties();
-	static UMeshTextureColorPaintingToolProperties* GetTextureColorToolProperties();
-	static UMeshTextureAssetPaintingToolProperties* GetTextureAssetToolProperties();
 	static UMeshPaintMode* GetMeshPaintMode();
+	/** The palette to open for a saved palette name, the vertex color palette for an unknown name. */
 	static FName GetValidPaletteName(const FName InName);
-
-	/** Whether the tabs are those of the V2 paint tools. */
-	bool UsesV2Tools() const;
+	/** What the viewport shows on a palette while its tool is not running, for example while the selection can't be painted. */
+	static void GetPaletteViewportVisualization(const FName InPaletteName, FMeshPaintViewportVisualization& OutVisualization);
+	/** The palette shown, None before the toolkit exists. */
+	FName GetCurrentPaletteName() const;
 
 	static FName MeshPaintMode_VertexColor;
-	static FName MeshPaintMode_VertexColorV2;
 	static FName MeshPaintMode_VertexWeights;
-	static FName MeshPaintMode_VertexWeightsV2;
 	static FName MeshPaintMode_TextureColor;
-	static FName MeshPaintMode_TextureColorV2;
 	static FName MeshPaintMode_TextureAsset;
-	static FName MeshPaintMode_TextureAssetV2;
-	static FName MeshPaintMode_WorldChannelV2;
+	static FName MeshPaintMode_WorldChannel;
 	static FString VertexColorPaintToolName;
-	static FString VertexColorV2PaintToolName;
 	static FString VertexWeightPaintToolName;
-	static FString VertexWeightV2PaintToolName;
 	static FString TextureColorPaintToolName;
-	static FString TextureColorV2PaintToolName;
 	static FString TextureAssetPaintToolName;
-	static FString TextureAssetV2PaintToolName;
-	static FString WorldChannelV2PaintToolName;
+	static FString WorldChannelPaintToolName;
 
 	/** Returns the instance of ComponentClass found in the current Editor selection */
 	template<typename ComponentClass>
@@ -102,8 +83,6 @@ protected:
 	void UpdateOnPostCompile(const TArray<struct FAssetCompileData>& Data);
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstanceMap);
 	void OnResetViewMode();
-	void OnVertexPaintFinished();
-	void OnTextureColorVertexPaintFinished(UMeshComponent* MeshComponent);
 
 	void UpdateCachedDataSizes();
 	void EndPaintToolIfNoLongerValid();
@@ -115,10 +94,8 @@ protected:
 
 	bool IsInPaintTool() const;
 
-	/** Switches the tabs to the other generation of tools on the next tick. */
-	void ToggleToolVersion();
-	/** Ends the active tool, lists the tabs of the chosen generation and goes to the first of them. */
-	void ApplyToolVersion();
+	/** The active paint tool, null when none is. */
+	class UMeshPaintStrokeToolBase* GetActiveStrokeTool() const;
 
 	// Start command bindings
 	void SwapColors();
@@ -185,8 +162,6 @@ protected:
 	int32 CachedMeshPaintTextureAssetUsageCount = 0;
 
 	bool bRecacheValidForPaint = false;
-	/** The V2 button was pressed. The tabs are rebuilt on the tick, not while the button that asked for it is handled. */
-	bool bApplyToolVersion = false;
 
 	FDelegateHandle PaletteChangedHandle;
 	FConsoleVariableSinkHandle CVarDelegateHandle;
