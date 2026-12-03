@@ -8,8 +8,12 @@
 #include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
+#include "Internationalization/Text.h"
+#include "Internationalization/TextNamespaceUtil.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetKey.h"
@@ -20,6 +24,7 @@
 #include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphLayout.h"
+#include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraphTypes.h"
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorModule.h"
@@ -41,6 +46,7 @@
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
+#include "Templates/Function.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Package.h"
 
@@ -56,10 +62,9 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 	{
 		Read,
 		Write,
+		WriteMetadata,
 	};
 
-	// Raises and returns null unless MetaSound is a MetaSound asset the current user may access, and for Write, not a preset,
-	// not locked as externally referenceable, and not in restricted mode.
 	UMetaSoundBuilderBase* FindAssetBuilder(const TCHAR* FunctionName, UObject* MetaSound, EAssetAccess Access)
 	{
 		if (!MetaSound)
@@ -91,10 +96,11 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			return nullptr;
 		}
-		if (Access == EAssetAccess::Write && Metasound::Editor::IsMetaSoundAssetExternallyReferenceable(MetaSound))
+		if (Access != EAssetAccess::Read && Metasound::Editor::IsMetaSoundAssetExternallyReferenceable(MetaSound))
 		{
-			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is %s, so its graph is locked. Duplicate it to make an editable copy"),
-				*ToDisplayPath(MetaSound), *AssetAccessSpecifierAsText(MetaSound->GetPackage()->GetAssetAccessSpecifier()).ToString()));
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is %s, so its %s locked. Duplicate it to make an editable copy"),
+				*ToDisplayPath(MetaSound), *AssetAccessSpecifierAsText(MetaSound->GetPackage()->GetAssetAccessSpecifier()).ToString(),
+				Access == EAssetAccess::Write ? TEXT("graph is") : TEXT("metadata is")));
 			return nullptr;
 		}
 		UMetaSoundBuilderBase& Builder = Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*MetaSound);
@@ -203,6 +209,10 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		Member.DataType = Vertex.TypeName;
 		Member.bIsConstructor = Vertex.AccessType == EMetasoundFrontendVertexAccessType::Value;
 		Member.InterfaceName = FindOwningInterface(Document, Vertex, MemberType);
+		Member.DisplayName = Vertex.Metadata.GetDisplayName();
+		Member.Description = Vertex.Metadata.GetDescription();
+		Member.SortOrder = Vertex.Metadata.SortOrderIndex;
+		Member.bIsAdvancedDisplay = Vertex.Metadata.bIsAdvancedDisplay;
 		return Member;
 	}
 
@@ -248,7 +258,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			&& FGraphBuilder::GetGraphMemberArrayTypeName(ElementTypeName) == DataTypeName;
 	}
 
-	TValueOrError<void, FString> SetGraphVertexDataType(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, FName DataTypeName)
+	TValueOrError<const FMetasoundFrontendClassVertex*, FString> FindGraphVertex(const UObject& MetaSound, const FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName)
 	{
 		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
 		const FMetasoundFrontendClassVertex* Vertex = bIsInput
@@ -259,6 +269,18 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return MakeError(FString::Printf(TEXT("'%s' has no graph %s '%s'"),
 				*ToDisplayPath(&MetaSound), bIsInput ? TEXT("input") : TEXT("output"), *MemberName.ToString()));
 		}
+		return MakeValue(Vertex);
+	}
+
+	TValueOrError<void, FString> SetGraphVertexDataType(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, FName DataTypeName)
+	{
+		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
+		TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found = FindGraphVertex(MetaSound, DocBuilder, MemberType, MemberName);
+		if (Found.HasError())
+		{
+			return MakeError(Found.StealError());
+		}
+		const FMetasoundFrontendClassVertex* Vertex = Found.GetValue();
 		const FName InterfaceName = FindOwningInterface(DocBuilder.GetConstDocumentChecked(), *Vertex, MemberType);
 		if (!InterfaceName.IsNone())
 		{
@@ -303,6 +325,227 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
 		return MakeValue();
+	}
+
+	enum class EInterfaceMemberEdit : uint8
+	{
+		Refuse,
+		Allow,
+	};
+
+	TValueOrError<const FMetasoundFrontendClassVertex*, FString> FindEditableGraphVertex(
+		const UObject& MetaSound,
+		const FMetaSoundFrontendDocumentBuilder& DocBuilder,
+		EMetasoundFrontendClassType MemberType,
+		FName MemberName,
+		const TCHAR* FieldName,
+		EInterfaceMemberEdit InterfaceMemberEdit)
+	{
+		TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found = FindGraphVertex(MetaSound, DocBuilder, MemberType, MemberName);
+		if (Found.HasError() || InterfaceMemberEdit == EInterfaceMemberEdit::Allow)
+		{
+			return Found;
+		}
+		const FName InterfaceName = FindOwningInterface(DocBuilder.GetConstDocumentChecked(), *Found.GetValue(), MemberType);
+		if (!InterfaceName.IsNone())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' belongs to interface '%s', which sets its %s"), *MemberName.ToString(), *InterfaceName.ToString(), FieldName));
+		}
+		return Found;
+	}
+
+	bool HasSameSourceText(const FText& Text, const FText& OtherText)
+	{
+		return FTextInspector::GetSourceStringRef(Text).Equals(FTextInspector::GetSourceStringRef(OtherText), ESearchCase::CaseSensitive);
+	}
+
+	FText MakePackageLocalizedText(UObject& MetaSound, const FText& Text)
+	{
+		if (Text.IsEmpty())
+		{
+			return FText::GetEmpty();
+		}
+		const FString FullNamespace = TextNamespaceUtil::BuildFullNamespace(FString(), TextNamespaceUtil::EnsurePackageNamespace(&MetaSound), true);
+		if (Text.ShouldGatherForLocalization() && FTextInspector::GetNamespace(Text).Get(FString()).Equals(FullNamespace, ESearchCase::CaseSensitive))
+		{
+			return Text;
+		}
+		return FText::AsLocalizable_Advanced(FullNamespace, FGuid::NewGuid().ToString(), FTextInspector::GetSourceStringRef(Text));
+	}
+
+	TArray<FText> MakePackageLocalizedTexts(UObject& MetaSound, TConstArrayView<FText> Texts)
+	{
+		TArray<FText> LocalizedTexts;
+		LocalizedTexts.Reserve(Texts.Num());
+		for (const FText& Text : Texts)
+		{
+			LocalizedTexts.Add(MakePackageLocalizedText(MetaSound, Text));
+		}
+		return LocalizedTexts;
+	}
+
+	FText GetMemberLabel(EMetasoundFrontendClassType MemberType)
+	{
+		return MemberType == EMetasoundFrontendClassType::Input ? LOCTEXT("InputLabel", "Input") : LOCTEXT("OutputLabel", "Output");
+	}
+
+	void RegisterWithViewSync(UObject& MetaSound)
+	{
+		Metasound::Frontend::FMetaSoundAssetRegistrationOptions Options = Metasound::Editor::FGraphBuilder::GetDefaultRegistrationOptions();
+		Options.bForceViewSynchronization = true;
+		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound, MoveTemp(Options));
+	}
+
+	void FinishGraphVertexEdit(UObject& MetaSound, const FGuid& MemberNodeID)
+	{
+		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
+		{
+			AssetBase->GetModifyContext().AddMemberIDsModified({ MemberNodeID });
+		}
+		RegisterWithViewSync(MetaSound);
+	}
+
+	TValueOrError<void, FString> SetGraphVertexDisplayName(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, const FText& DisplayName)
+	{
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found =
+			FindEditableGraphVertex(MetaSound, DocBuilder, MemberType, MemberName, TEXT("display name"), EInterfaceMemberEdit::Refuse);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		if (HasSameSourceText(Found.GetValue()->Metadata.GetDisplayName(), DisplayName))
+		{
+			return MakeValue();
+		}
+
+		const FGuid MemberNodeID = Found.GetValue()->NodeID;
+		FText LocalizedDisplayName = MakePackageLocalizedText(MetaSound, DisplayName);
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphMemberDisplayName", "Set MetaSound {0} '{1}' Display Name"),
+			GetMemberLabel(MemberType), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		if (MemberType == EMetasoundFrontendClassType::Input)
+		{
+			DocBuilder.SetGraphInputDisplayName(MemberName, MoveTemp(LocalizedDisplayName));
+		}
+		else
+		{
+			DocBuilder.SetGraphOutputDisplayName(MemberName, MoveTemp(LocalizedDisplayName));
+		}
+		FinishGraphVertexEdit(MetaSound, MemberNodeID);
+		return MakeValue();
+	}
+
+	TValueOrError<void, FString> SetGraphVertexDescription(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, const FText& Description)
+	{
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found =
+			FindEditableGraphVertex(MetaSound, DocBuilder, MemberType, MemberName, TEXT("description"), EInterfaceMemberEdit::Refuse);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		if (HasSameSourceText(Found.GetValue()->Metadata.GetDescription(), Description))
+		{
+			return MakeValue();
+		}
+
+		const FGuid MemberNodeID = Found.GetValue()->NodeID;
+		FText LocalizedDescription = MakePackageLocalizedText(MetaSound, Description);
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphMemberDescription", "Set MetaSound {0} '{1}' Description"),
+			GetMemberLabel(MemberType), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		if (MemberType == EMetasoundFrontendClassType::Input)
+		{
+			DocBuilder.SetGraphInputDescription(MemberName, MoveTemp(LocalizedDescription));
+		}
+		else
+		{
+			DocBuilder.SetGraphOutputDescription(MemberName, MoveTemp(LocalizedDescription));
+		}
+		FinishGraphVertexEdit(MetaSound, MemberNodeID);
+		return MakeValue();
+	}
+
+	TValueOrError<void, FString> SetGraphVertexSortOrder(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, int32 SortOrder)
+	{
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found =
+			FindEditableGraphVertex(MetaSound, DocBuilder, MemberType, MemberName, TEXT("sort order"), EInterfaceMemberEdit::Allow);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		if (Found.GetValue()->Metadata.SortOrderIndex == SortOrder)
+		{
+			return MakeValue();
+		}
+
+		const FGuid MemberNodeID = Found.GetValue()->NodeID;
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphMemberSortOrder", "Set MetaSound {0} '{1}' Sort Order"),
+			GetMemberLabel(MemberType), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		if (MemberType == EMetasoundFrontendClassType::Input)
+		{
+			DocBuilder.SetGraphInputSortOrderIndex(MemberName, SortOrder);
+		}
+		else
+		{
+			DocBuilder.SetGraphOutputSortOrderIndex(MemberName, SortOrder);
+		}
+		FinishGraphVertexEdit(MetaSound, MemberNodeID);
+		return MakeValue();
+	}
+
+	TValueOrError<void, FString> SetGraphVertexAdvancedDisplay(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, bool bIsAdvancedDisplay)
+	{
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found =
+			FindEditableGraphVertex(MetaSound, DocBuilder, MemberType, MemberName, TEXT("advanced display"), EInterfaceMemberEdit::Refuse);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		if (Found.GetValue()->Metadata.bIsAdvancedDisplay == bIsAdvancedDisplay)
+		{
+			return MakeValue();
+		}
+
+		const FGuid MemberNodeID = Found.GetValue()->NodeID;
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphMemberAdvancedDisplay", "Set MetaSound {0} '{1}' Advanced Display"),
+			GetMemberLabel(MemberType), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		if (MemberType == EMetasoundFrontendClassType::Input)
+		{
+			DocBuilder.SetGraphInputAdvancedDisplay(MemberName, bIsAdvancedDisplay);
+		}
+		else
+		{
+			DocBuilder.SetGraphOutputAdvancedDisplay(MemberName, bIsAdvancedDisplay);
+		}
+		FinishGraphVertexEdit(MetaSound, MemberNodeID);
+		return MakeValue();
+	}
+
+	bool AreTextsEqual(TConstArrayView<FText> Texts, TConstArrayView<FText> OtherTexts)
+	{
+		if (Texts.Num() != OtherTexts.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Texts.Num(); ++Index)
+		{
+			if (!HasSameSourceText(Texts[Index], OtherTexts[Index]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void EditAssetMetadata(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FText& TransactionName, TFunctionRef<void()> Edit)
+	{
+		const FScopedTransaction Transaction(TransactionName);
+		MetaSound.Modify();
+		Edit();
+		DocBuilder.GetConstDocumentChecked().RootGraph.Style.UpdateChangeID();
+		RegisterWithViewSync(MetaSound);
 	}
 
 	void LayOutPage(const TCHAR* FunctionName, UObject* MetaSound, FName PageName, Metasound::Editor::EGraphLayoutMode Mode, const FText& TransactionName)
@@ -466,6 +709,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 					Entry.Location = Node->Style.Display.Locations.CreateConstIterator()->Value;
 					Entry.bHasLocation = true;
 				}
+				Entry.bUnconnectedPinsHidden = Node->Style.bUnconnectedPinsHidden;
 
 				EMetasoundFrontendClassType ClassType = EMetasoundFrontendClassType::Invalid;
 				if (const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node->ClassID))
@@ -948,6 +1192,8 @@ TArray<FMetaSoundGraphMember> UMetaSoundEditorSubsystem::GetGraphVariables(UObje
 		FMetaSoundGraphMember& Member = Members.AddDefaulted_GetRef();
 		Member.Name = Variable.Name;
 		Member.DataType = Variable.TypeName;
+		Member.DisplayName = Variable.DisplayName;
+		Member.Description = Variable.Description;
 	}
 	return Members;
 }
@@ -1063,6 +1309,62 @@ void UMetaSoundEditorSubsystem::SetGraphVariableDefault(UObject* MetaSound, FNam
 	Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(*MetaSound);
 }
 
+void UMetaSoundEditorSubsystem::SetGraphVariableDisplayName(UObject* MetaSound, FName PageName, FName VariableName, const FText& DisplayName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphVariableDisplayName");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const TValueOrError<const FMetasoundFrontendVariable*, FString> Found = FindVariable(DocBuilder, Page.PageID, PageName, VariableName);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return;
+	}
+	if (HasSameSourceText(Found.GetValue()->DisplayName, DisplayName))
+	{
+		return;
+	}
+
+	FText LocalizedDisplayName = MakePackageLocalizedText(*MetaSound, DisplayName);
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphVariableDisplayName", "Set MetaSound Variable '{0}' Display Name"), FText::FromName(VariableName)));
+	MetaSound->Modify();
+	DocBuilder.SetGraphVariableDisplayName(VariableName, MoveTemp(LocalizedDisplayName), &Page.PageID);
+}
+
+void UMetaSoundEditorSubsystem::SetGraphVariableDescription(UObject* MetaSound, FName PageName, FName VariableName, const FText& Description)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphVariableDescription");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const TValueOrError<const FMetasoundFrontendVariable*, FString> Found = FindVariable(DocBuilder, Page.PageID, PageName, VariableName);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return;
+	}
+	if (HasSameSourceText(Found.GetValue()->Description, Description))
+	{
+		return;
+	}
+
+	FText LocalizedDescription = MakePackageLocalizedText(*MetaSound, Description);
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetGraphVariableDescription", "Set MetaSound Variable '{0}' Description"), FText::FromName(VariableName)));
+	MetaSound->Modify();
+	DocBuilder.SetGraphVariableDescription(VariableName, MoveTemp(LocalizedDescription), &Page.PageID);
+}
+
 TArray<FName> UMetaSoundEditorSubsystem::GetGraphPageNames(UObject* MetaSound)
 {
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
@@ -1080,6 +1382,122 @@ TArray<FName> UMetaSoundEditorSubsystem::GetGraphPageNames(UObject* MetaSound)
 		});
 	}
 	return PageNames;
+}
+
+FMetaSoundAssetMetadata UMetaSoundEditorSubsystem::GetMetaSoundMetadata(UObject* MetaSound)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	FMetaSoundAssetMetadata AssetMetadata;
+	if (const UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("GetMetaSoundMetadata"), MetaSound, EAssetAccess::Read))
+	{
+		const FMetasoundFrontendClassMetadata& ClassMetadata = Builder->GetConstBuilder().GetConstDocumentChecked().RootGraph.Metadata;
+		AssetMetadata.DisplayName = ClassMetadata.GetDisplayName();
+		AssetMetadata.Description = ClassMetadata.GetDescription();
+		AssetMetadata.Author = ClassMetadata.GetAuthor();
+		AssetMetadata.Keywords = ClassMetadata.GetKeywords();
+		AssetMetadata.CategoryHierarchy = ClassMetadata.GetCategoryHierarchy();
+		AssetMetadata.Version = ClassMetadata.GetVersion();
+	}
+	return AssetMetadata;
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(UObject* MetaSound, const FText& DisplayName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundDisplayName"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const FText& StoredDisplayName = DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetDisplayName();
+	if (HasSameSourceText(StoredDisplayName, DisplayName))
+	{
+		return;
+	}
+	const FText NewDisplayName = MakePackageLocalizedText(*MetaSound, DisplayName);
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundDisplayName", "Set MetaSound Display Name"),
+		[&DocBuilder, &NewDisplayName]() { DocBuilder.SetDisplayName(NewDisplayName); });
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundDescription(UObject* MetaSound, const FText& Description)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundDescription"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const FText& StoredDescription = DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetDescription();
+	if (HasSameSourceText(StoredDescription, Description))
+	{
+		return;
+	}
+	const FText NewDescription = MakePackageLocalizedText(*MetaSound, Description);
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundDescription", "Set MetaSound Description"),
+		[&DocBuilder, &NewDescription]() { DocBuilder.SetDescription(NewDescription); });
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundAuthor(UObject* MetaSound, const FString& Author)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundAuthor"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	if (DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetAuthor() == Author)
+	{
+		return;
+	}
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundAuthor", "Set MetaSound Author"),
+		[&DocBuilder, &Author]() { DocBuilder.SetAuthor(Author); });
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundKeywords(UObject* MetaSound, const TArray<FText>& Keywords)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundKeywords"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const TArray<FText>& StoredKeywords = DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetKeywords();
+	if (AreTextsEqual(StoredKeywords, Keywords))
+	{
+		return;
+	}
+	const TArray<FText> NewKeywords = MakePackageLocalizedTexts(*MetaSound, Keywords);
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundKeywords", "Set MetaSound Keywords"),
+		[&DocBuilder, &NewKeywords]() { DocBuilder.SetKeywords(NewKeywords); });
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(UObject* MetaSound, const TArray<FText>& CategoryHierarchy)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundCategoryHierarchy"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const TArray<FText>& StoredCategoryHierarchy = DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetCategoryHierarchy();
+	if (AreTextsEqual(StoredCategoryHierarchy, CategoryHierarchy))
+	{
+		return;
+	}
+	const TArray<FText> NewCategoryHierarchy = MakePackageLocalizedTexts(*MetaSound, CategoryHierarchy);
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundCategoryHierarchy", "Set MetaSound Category Hierarchy"),
+		[&DocBuilder, &NewCategoryHierarchy]() { DocBuilder.SetCategoryHierarchy(NewCategoryHierarchy); });
 }
 
 TArray<FMetaSoundGraphInputPageDefault> UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(UObject* MetaSound, FName InputName)
@@ -1210,6 +1628,126 @@ void UMetaSoundEditorSubsystem::SetGraphOutputDataType(UObject* MetaSound, FName
 	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
 	{
 		const TValueOrError<void, FString> Result = SetGraphVertexDataType(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, DataTypeName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputDisplayName(UObject* MetaSound, FName InputName, const FText& DisplayName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputDisplayName");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDisplayName(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, DisplayName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputDescription(UObject* MetaSound, FName InputName, const FText& Description)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputDescription");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDescription(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, Description);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputSortOrder(UObject* MetaSound, FName InputName, int32 SortOrder)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputSortOrder");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexSortOrder(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, SortOrder);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(UObject* MetaSound, FName InputName, bool bIsAdvancedDisplay)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputAdvancedDisplay");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexAdvancedDisplay(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, bIsAdvancedDisplay);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphOutputDisplayName(UObject* MetaSound, FName OutputName, const FText& DisplayName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphOutputDisplayName");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDisplayName(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, DisplayName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphOutputDescription(UObject* MetaSound, FName OutputName, const FText& Description)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphOutputDescription");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDescription(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, Description);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphOutputSortOrder(UObject* MetaSound, FName OutputName, int32 SortOrder)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphOutputSortOrder");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexSortOrder(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, SortOrder);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphOutputAdvancedDisplay(UObject* MetaSound, FName OutputName, bool bIsAdvancedDisplay)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphOutputAdvancedDisplay");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexAdvancedDisplay(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, bIsAdvancedDisplay);
 		if (Result.HasError())
 		{
 			RaiseError(FunctionName, Result.GetError());
@@ -1756,6 +2294,66 @@ void UMetaSoundEditorSubsystem::RemoveNodeInputDefault(UObject* MetaSound, FName
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveNodeInputDefault", "Remove MetaSound Node '{0}' Input '{1}' Value"), FText::FromString(Resolved->Ref), FText::FromName(Input->Name)));
 	MetaSound->Modify();
 	DocBuilder.RemoveNodeInputDefault(Resolved->NodeID, Input->VertexID, &Page.PageID);
+	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+}
+
+void UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(UObject* MetaSound, FName PageName, const FString& Node, bool bUnconnectedPinsHidden)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetNodeUnconnectedPinsHidden");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const FNodeIndex Index(DocBuilder, Page.PageID);
+	const FMetaSoundNodeInstance* Resolved = ResolveNode(FunctionName, Index, Node);
+	if (!Resolved)
+	{
+		return;
+	}
+	const FMetasoundFrontendNode* FrontendNode = DocBuilder.FindNode(Resolved->NodeID, &Page.PageID);
+	check(FrontendNode);
+	const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(FrontendNode->ClassID);
+	if (!Class || Class->Metadata.GetType() != EMetasoundFrontendClassType::External)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' isn't a class node, so it has no Hide Unconnected Pins. Only nodes AddNode can add have it"), *Resolved->Ref));
+		return;
+	}
+	if (FrontendNode->Style.bUnconnectedPinsHidden == bUnconnectedPinsHidden)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(bUnconnectedPinsHidden
+		? FText::Format(LOCTEXT("HideUnconnectedPins", "Hide MetaSound Node '{0}' Unconnected Pins"), FText::FromString(Resolved->Ref))
+		: FText::Format(LOCTEXT("ShowUnconnectedPins", "Show MetaSound Node '{0}' Unconnected Pins"), FText::FromString(Resolved->Ref)));
+	MetaSound->Modify();
+	DocBuilder.SetNodeUnconnectedPinsHidden(Resolved->NodeID, bUnconnectedPinsHidden, &Page.PageID);
+	UEdGraph* EditorGraph = DocBuilder.GetMetasoundAsset().GetGraph();
+	if (EditorGraph && Page.PageID == DocBuilder.GetBuildPageID())
+	{
+		TArray<UMetasoundEditorGraphExternalNode*> EditorNodes;
+		EditorGraph->GetNodesOfClass(EditorNodes);
+		for (UMetasoundEditorGraphExternalNode* EditorNode : EditorNodes)
+		{
+			if (EditorNode->GetNodeID() != Resolved->NodeID)
+			{
+				continue;
+			}
+			EditorNode->Modify();
+			if (bUnconnectedPinsHidden)
+			{
+				EditorNode->AdvancedPinDisplay = ENodeAdvancedPins::Hidden;
+			}
+			else if (!EditorNode->Pins.ContainsByPredicate([](const UEdGraphPin* Pin) { return Pin && Pin->bAdvancedView; }))
+			{
+				EditorNode->AdvancedPinDisplay = ENodeAdvancedPins::NoPins;
+			}
+		}
+	}
 	MarkNodesModified(*MetaSound, { Resolved->NodeID });
 }
 

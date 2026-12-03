@@ -292,11 +292,58 @@ public:
 	static UE_API void SetGraphVariableDefault(UObject* MetaSound, FName PageName, FName VariableName, const FString& Value);
 
 	/**
+	 * Shows DisplayName in place of VariableName on PageName's graph, as the Members panel does. Empty shows the name.
+	 * Raises if the page has no variable VariableName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphVariableDisplayName(UObject* MetaSound, FName PageName, FName VariableName, const FText& DisplayName);
+
+	/** Sets VariableName's description on PageName's graph, as the Members panel does. Raises if the page has no variable VariableName. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphVariableDescription(UObject* MetaSound, FName PageName, FName VariableName, const FText& Description);
+
+	/**
 	 * Pages the MetaSound has a graph for, in project page order. A graph whose page was removed from the
 	 * project settings is left out. Independent of the pages input defaults are stored on.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API TArray<FName> GetGraphPageNames(UObject* MetaSound);
+
+	/** What other graphs show for MetaSound used as a node. Works on a preset. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundAssetMetadata GetMetaSoundMetadata(UObject* MetaSound);
+
+	/**
+	 * Sets MetaSound's node title in other graphs, as its details panel does. Empty shows the asset name. Works on a
+	 * preset. Raises on a MetaSound locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundDisplayName(UObject* MetaSound, const FText& DisplayName);
+
+	/**
+	 * Sets MetaSound's node tooltip in other graphs, as its details panel does. Works on a preset. Raises on a
+	 * MetaSound locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundDescription(UObject* MetaSound, const FText& Description);
+
+	/** Sets MetaSound's author, as its details panel does. Works on a preset. Raises on a MetaSound locked as externally referenceable. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundAuthor(UObject* MetaSound, const FString& Author);
+
+	/**
+	 * Replaces MetaSound's node menu search terms, as its details panel does. Works on a preset. Raises on a MetaSound
+	 * locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundKeywords(UObject* MetaSound, const TArray<FText>& Keywords);
+
+	/**
+	 * Sets MetaSound's node menu path, outermost first, as its details panel does. Empty lists it at the top. Works on
+	 * a preset. Raises on a MetaSound locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundCategoryHierarchy(UObject* MetaSound, const TArray<FText>& CategoryHierarchy);
 
 	/** Defaults InputName stores, one per page, in project page order. Raises if the input doesn't exist. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
@@ -338,6 +385,62 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void SetGraphOutputDataType(UObject* MetaSound, FName OutputName, FName DataTypeName);
+
+	/**
+	 * Shows DisplayName in place of InputName, on the canvas and on this MetaSound's node in other graphs, as the
+	 * Members panel does. Empty shows the name. Raises if the input doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputDisplayName(UObject* MetaSound, FName InputName, const FText& DisplayName);
+
+	/**
+	 * Sets InputName's pin tooltip on this MetaSound's node in other graphs, as the Members panel does. Raises if the
+	 * input doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputDescription(UObject* MetaSound, FName InputName, const FText& Description);
+
+	/**
+	 * Orders InputName's pin on this MetaSound's node in other graphs, as the Members panel does. Higher sorts lower.
+	 * Works on an interface input. Raises if the input doesn't exist.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputSortOrder(UObject* MetaSound, FName InputName, int32 SortOrder);
+
+	/**
+	 * Puts InputName's pin under the advanced arrow on this MetaSound's node in other graphs, as the Members panel's
+	 * Is Advanced Pin does. Raises if the input doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputAdvancedDisplay(UObject* MetaSound, FName InputName, bool bIsAdvancedDisplay);
+
+	/**
+	 * Shows DisplayName in place of OutputName, on the canvas and on this MetaSound's node in other graphs, as the
+	 * Members panel does. Empty shows the name. Raises if the output doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphOutputDisplayName(UObject* MetaSound, FName OutputName, const FText& DisplayName);
+
+	/**
+	 * Sets OutputName's pin tooltip on this MetaSound's node in other graphs, as the Members panel does. Raises if the
+	 * output doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphOutputDescription(UObject* MetaSound, FName OutputName, const FText& Description);
+
+	/**
+	 * Orders OutputName's pin on this MetaSound's node in other graphs, as the Members panel does. Higher sorts lower.
+	 * Works on an interface output. Raises if the output doesn't exist.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphOutputSortOrder(UObject* MetaSound, FName OutputName, int32 SortOrder);
+
+	/**
+	 * Puts OutputName's pin under the advanced arrow on this MetaSound's node in other graphs, as the Members panel's
+	 * Is Advanced Pin does. Raises if the output doesn't exist or belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphOutputAdvancedDisplay(UObject* MetaSound, FName OutputName, bool bIsAdvancedDisplay);
 
 	/**
 	 * The default each graph input plays when the game targets TargetPage on Platform, resolved as the editor's
@@ -491,6 +594,13 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void RemoveNodeInputDefault(UObject* MetaSound, FName PageName, const FString& Node, FName PinName);
+
+	/**
+	 * Shows only Node's connected pins on PageName's canvas, or all of them again, as the node's Hide Unconnected Pins
+	 * command does. Raises if the node is missing or isn't a class node, such as a graph input, output or variable node.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetNodeUnconnectedPinsHidden(UObject* MetaSound, FName PageName, const FString& Node, bool bUnconnectedPinsHidden);
 
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();

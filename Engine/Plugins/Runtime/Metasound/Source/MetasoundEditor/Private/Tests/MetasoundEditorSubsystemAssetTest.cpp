@@ -10,6 +10,9 @@
 #include "Editor/Transactor.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
+#include "Internationalization/Text.h"
+#include "Internationalization/TextNamespaceUtil.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -34,6 +37,7 @@
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundWave.h"
+#include "Templates/Function.h"
 #include "UObject/Package.h"
 #include "UObject/PerPlatformProperties.h"
 #include "UObject/StrongObjectPtr.h"
@@ -508,6 +512,108 @@ BEGIN_DEFINE_SPEC(
 		Options.bForceUniqueClassName = true;
 		Options.bAddToRegistry = true;
 		PresetBuilder->Build(Options);
+	}
+
+	FMetaSoundGraphMember ReadMember(const TArray<FMetaSoundGraphMember>& Members, FName Name)
+	{
+		const FMetaSoundGraphMember* Member = Members.FindByPredicate([Name](const FMetaSoundGraphMember& Candidate) { return Candidate.Name == Name; });
+		if (!Member)
+		{
+			AddError(FString::Printf(TEXT("No member '%s' listed"), *Name.ToString()));
+			return FMetaSoundGraphMember();
+		}
+		return *Member;
+	}
+
+	FMetaSoundGraphMember ReadInput(FName Name)
+	{
+		return ReadMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), Name);
+	}
+
+	FMetaSoundGraphMember ReadOutput(FName Name)
+	{
+		return ReadMember(UMetaSoundEditorSubsystem::GetGraphOutputs(MetaSound.Get()), Name);
+	}
+
+	FMetaSoundGraphMember ReadVariable(FName Name)
+	{
+		return ReadMember(UMetaSoundEditorSubsystem::GetGraphVariables(MetaSound.Get(), DefaultPage), Name);
+	}
+
+	void Undo()
+	{
+		if (TestNotNull(TEXT("Editor"), GEditor))
+		{
+			GEditor->UndoTransaction();
+		}
+	}
+
+	int32 GetUndoQueueLength()
+	{
+		return GEditor && GEditor->Trans ? GEditor->Trans->GetQueueLength() : INDEX_NONE;
+	}
+
+	bool IsMemberModified(const FGuid& MemberNodeID)
+	{
+		const FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound.Get());
+		return AssetBase && AssetBase->GetConstModifyContext().GetMemberIDsModified().Contains(MemberNodeID);
+	}
+
+	void ResetModifyContext()
+	{
+		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound.Get()))
+		{
+			AssetBase->GetModifyContext().Reset();
+		}
+	}
+
+	void WithPublicLock(TFunctionRef<void()> Body)
+	{
+		IConsoleVariable* LockCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.Editor.EnforceMetaverseCompliancePublicLock"));
+		if (!TestNotNull(TEXT("Lock console variable"), LockCVar))
+		{
+			return;
+		}
+		const bool bWasLockEnforced = LockCVar->GetBool();
+		UPackage* MetaSoundPackage = MetaSound->GetPackage();
+		const EAssetAccessSpecifier PreviousSpecifier = MetaSoundPackage->GetAssetAccessSpecifier();
+		IMetaSoundDocumentInterface* DocInterface = CastChecked<IMetaSoundDocumentInterface>(MetaSound.Get());
+		const bool bWasPublished = DocInterface->HasBeenExplicitlyPublished();
+		LockCVar->Set(true, ECVF_SetByCode);
+		MetaSoundPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
+		DocInterface->SetHasBeenExplicitlyPublished(true);
+		ON_SCOPE_EXIT
+		{
+			DocInterface->SetHasBeenExplicitlyPublished(bWasPublished);
+			MetaSoundPackage->SetAssetAccessSpecifier(PreviousSpecifier);
+			LockCVar->Set(bWasLockEnforced, ECVF_SetByCode);
+		};
+		Body();
+	}
+
+	FString LockedError(const TCHAR* What)
+	{
+		return FString::Printf(TEXT("is %s, so its %s is locked. Duplicate it to make an editable copy"),
+			*AssetAccessSpecifierAsText(EAssetAccessSpecifier::Public).ToString(), What);
+	}
+
+	bool IsUnconnectedPinsHidden(const FGuid& NodeID)
+	{
+		const TArray<FMetaSoundNodeInstance> Nodes = GetNodes();
+		const FMetaSoundNodeInstance* Node = FindListed(Nodes, NodeID);
+		if (!Node)
+		{
+			AddError(FString::Printf(TEXT("Node %s not listed"), *NodeID.ToString()));
+			return false;
+		}
+		return Node->bUnconnectedPinsHidden;
+	}
+
+	FName FindInterfaceOutput()
+	{
+		const TArray<FMetaSoundGraphMember> Outputs = UMetaSoundEditorSubsystem::GetGraphOutputs(MetaSound.Get());
+		const FMetaSoundGraphMember* InterfaceOutput = Outputs.FindByPredicate([](const FMetaSoundGraphMember& Output) { return !Output.InterfaceName.IsNone(); });
+		return InterfaceOutput ? InterfaceOutput->Name : NAME_None;
 	}
 
 END_DEFINE_SPEC(FMetaSoundEditorSubsystemAssetSpec)
@@ -2062,6 +2168,376 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				ExpectRaise(FString::Printf(TEXT("'%s' holds the value of variable 'Count'. Remove the variable instead"), *OwnRef),
 					[this, &OwnRef]() { UMetaSoundEditorSubsystem::RemoveNode(MetaSound.Get(), DefaultPage, OwnRef); });
 			}
+		});
+	});
+
+	Describe(TEXT("Member display metadata"), [this]()
+	{
+		It(TEXT("input setters read back through GetGraphInputs"), [this]()
+		{
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("My Gain"));
+				UMetaSoundEditorSubsystem::SetGraphInputDescription(MetaSound.Get(), InputName, INVTEXT("Output level"));
+				UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), InputName, 5);
+				UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(MetaSound.Get(), InputName, true);
+			});
+			const FMetaSoundGraphMember Gain = ReadInput(InputName);
+			TestEqual(TEXT("Display name"), Gain.DisplayName.ToString(), FString(TEXT("My Gain")));
+			TestEqual(TEXT("Description"), Gain.Description.ToString(), FString(TEXT("Output level")));
+			TestEqual(TEXT("Sort order"), Gain.SortOrder, 5);
+			TestTrue(TEXT("Advanced display"), Gain.bIsAdvancedDisplay);
+		});
+
+		It(TEXT("output setters read back through GetGraphOutputs"), [this]()
+		{
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetGraphOutputDisplayName(MetaSound.Get(), "Level", INVTEXT("Out Level"));
+				UMetaSoundEditorSubsystem::SetGraphOutputDescription(MetaSound.Get(), "Level", INVTEXT("Peak level"));
+				UMetaSoundEditorSubsystem::SetGraphOutputSortOrder(MetaSound.Get(), "Level", 7);
+				UMetaSoundEditorSubsystem::SetGraphOutputAdvancedDisplay(MetaSound.Get(), "Level", true);
+			});
+			const FMetaSoundGraphMember Level = ReadOutput("Level");
+			TestEqual(TEXT("Display name"), Level.DisplayName.ToString(), FString(TEXT("Out Level")));
+			TestEqual(TEXT("Description"), Level.Description.ToString(), FString(TEXT("Peak level")));
+			TestEqual(TEXT("Sort order"), Level.SortOrder, 7);
+			TestTrue(TEXT("Advanced display"), Level.bIsAdvancedDisplay);
+		});
+
+		It(TEXT("setters mark the member modified, so an open editor resyncs it"), [this]()
+		{
+			const FMetasoundFrontendClassInput* Input = AssetBuilder().GetConstBuilder().FindGraphInput(InputName);
+			if (!TestNotNull(TEXT("Gain input"), Input))
+			{
+				return;
+			}
+			const FGuid MemberNodeID = Input->NodeID;
+			ResetModifyContext();
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("My Gain")); });
+			TestTrue(TEXT("Display name marks the member"), IsMemberModified(MemberNodeID));
+			ResetModifyContext();
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(MetaSound.Get(), InputName, true); });
+			TestTrue(TEXT("Advanced display marks the member"), IsMemberModified(MemberNodeID));
+		});
+
+		It(TEXT("SetGraphInputSortOrder updates the interface's sort order style"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), InputName, 9); });
+			const FMetasoundFrontendClassInterface& Interface = AssetBuilder().GetConstBuilder().GetConstDocumentChecked().RootGraph.GetDefaultInterface();
+			const int32 InputIndex = Interface.Inputs.IndexOfByPredicate([this](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; });
+			const TArray<int32>& SortOrder = Interface.GetInputStyle().DefaultSortOrder;
+			if (TestTrue(TEXT("Style lists the input"), SortOrder.IsValidIndex(InputIndex)))
+			{
+				TestEqual(TEXT("Style sort order"), SortOrder[InputIndex], 9);
+			}
+		});
+
+		It(TEXT("each setter undoes in one step"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("My Gain")); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), InputName, 5); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphOutputAdvancedDisplay(MetaSound.Get(), "Level", true); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphOutputDescription(MetaSound.Get(), "Level", INVTEXT("Peak level")); });
+			Undo();
+			TestTrue(TEXT("Description undone"), ReadOutput("Level").Description.IsEmpty());
+			TestTrue(TEXT("Advanced display kept"), ReadOutput("Level").bIsAdvancedDisplay);
+			Undo();
+			TestFalse(TEXT("Advanced display undone"), ReadOutput("Level").bIsAdvancedDisplay);
+			Undo();
+			TestEqual(TEXT("Sort order undone"), ReadInput(InputName).SortOrder, 0);
+			TestEqual(TEXT("Display name kept"), ReadInput(InputName).DisplayName.ToString(), FString(TEXT("My Gain")));
+			Undo();
+			TestTrue(TEXT("Display name undone"), ReadInput(InputName).DisplayName.IsEmpty());
+		});
+
+		It(TEXT("texts are stored localizable under the package namespace, with a new key for each new text"), [this]()
+		{
+			const FString PackageNamespace = TextNamespaceUtil::BuildFullNamespace(FString(), TextNamespaceUtil::EnsurePackageNamespace(MetaSound.Get()), true);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, FText::FromString(TEXT("My Gain"))); });
+			const FText First = ReadInput(InputName).DisplayName;
+			TestEqual(TEXT("Namespace"), FTextInspector::GetNamespace(First).Get(FString()), PackageNamespace);
+			TestTrue(TEXT("Gathered for localization"), First.ShouldGatherForLocalization());
+
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, FText::FromString(TEXT("Your Gain"))); });
+			const FText Second = ReadInput(InputName).DisplayName;
+			TestEqual(TEXT("Text"), Second.ToString(), FString(TEXT("Your Gain")));
+			TestNotEqual(TEXT("New key"), FTextInspector::GetKey(Second).Get(FString()), FTextInspector::GetKey(First).Get(FString()));
+		});
+
+		It(TEXT("keywords read back and set again keep their keys, in any order"), [this]()
+		{
+			const FString PackageNamespace = TextNamespaceUtil::BuildFullNamespace(FString(), TextNamespaceUtil::EnsurePackageNamespace(MetaSound.Get()), true);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { FText::FromString(TEXT("laser")), FText::FromString(TEXT("impact")) }); });
+			const TArray<FText> Stored = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()).Keywords;
+			if (!TestEqual(TEXT("Keyword count"), Stored.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("Keyword namespace"), FTextInspector::GetNamespace(Stored[0]).Get(FString()), PackageNamespace);
+
+			ExpectNoRaise([this, &Stored]() { UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { Stored[1], Stored[0], FText::FromString(TEXT("beam")) }); });
+			const TArray<FText> Reordered = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()).Keywords;
+			if (TestEqual(TEXT("Keyword count after reorder"), Reordered.Num(), 3))
+			{
+				TestEqual(TEXT("First keyword"), Reordered[0].ToString(), FString(TEXT("impact")));
+				TestEqual(TEXT("Impact keeps its key"), FTextInspector::GetKey(Reordered[0]).Get(FString()), FTextInspector::GetKey(Stored[1]).Get(FString()));
+				TestEqual(TEXT("Laser keeps its key"), FTextInspector::GetKey(Reordered[1]).Get(FString()), FTextInspector::GetKey(Stored[0]).Get(FString()));
+				TestEqual(TEXT("New keyword namespace"), FTextInspector::GetNamespace(Reordered[2]).Get(FString()), PackageNamespace);
+			}
+		});
+
+		It(TEXT("setting the current value leaves no undo entry"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("My Gain")); });
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("My Gain"));
+				UMetaSoundEditorSubsystem::SetGraphInputDescription(MetaSound.Get(), InputName, FText::GetEmpty());
+				UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), InputName, 0);
+				UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(MetaSound.Get(), InputName, false);
+			});
+			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("raise on an unknown member"), [this]()
+		{
+			ExpectRaise(TEXT("has no graph input 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), "Missing", INVTEXT("X")); });
+			ExpectRaise(TEXT("has no graph input 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphInputDescription(MetaSound.Get(), "Missing", INVTEXT("X")); });
+			ExpectRaise(TEXT("has no graph input 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), "Missing", 1); });
+			ExpectRaise(TEXT("has no graph input 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(MetaSound.Get(), "Missing", true); });
+			ExpectRaise(TEXT("has no graph output 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphOutputDisplayName(MetaSound.Get(), "Missing", INVTEXT("X")); });
+			ExpectRaise(TEXT("has no graph output 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphOutputDescription(MetaSound.Get(), "Missing", INVTEXT("X")); });
+			ExpectRaise(TEXT("has no graph output 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphOutputSortOrder(MetaSound.Get(), "Missing", 1); });
+			ExpectRaise(TEXT("has no graph output 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphOutputAdvancedDisplay(MetaSound.Get(), "Missing", true); });
+		});
+
+		It(TEXT("raise on an interface member, except sort order"), [this]()
+		{
+			const FName OnPlay = "UE.Source.OnPlay";
+			ExpectRaise(TEXT("'UE.Source.OnPlay' belongs to interface 'UE.Source', which sets its display name"),
+				[this, OnPlay]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), OnPlay, INVTEXT("Play")); });
+			ExpectRaise(TEXT("'UE.Source.OnPlay' belongs to interface 'UE.Source', which sets its description"),
+				[this, OnPlay]() { UMetaSoundEditorSubsystem::SetGraphInputDescription(MetaSound.Get(), OnPlay, INVTEXT("Play")); });
+			ExpectRaise(TEXT("'UE.Source.OnPlay' belongs to interface 'UE.Source', which sets its advanced display"),
+				[this, OnPlay]() { UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(MetaSound.Get(), OnPlay, true); });
+			ExpectNoRaise([this, OnPlay]() { UMetaSoundEditorSubsystem::SetGraphInputSortOrder(MetaSound.Get(), OnPlay, 3); });
+			TestEqual(TEXT("Interface input sort order"), ReadInput(OnPlay).SortOrder, 3);
+			TestFalse(TEXT("Interface input not advanced"), ReadInput(OnPlay).bIsAdvancedDisplay);
+
+			const FName InterfaceOutput = FindInterfaceOutput();
+			if (TestFalse(TEXT("An interface output"), InterfaceOutput.IsNone()))
+			{
+				ExpectRaise(TEXT("which sets its display name"),
+					[this, InterfaceOutput]() { UMetaSoundEditorSubsystem::SetGraphOutputDisplayName(MetaSound.Get(), InterfaceOutput, INVTEXT("Out")); });
+				ExpectRaise(TEXT("which sets its description"),
+					[this, InterfaceOutput]() { UMetaSoundEditorSubsystem::SetGraphOutputDescription(MetaSound.Get(), InterfaceOutput, INVTEXT("Out")); });
+				ExpectRaise(TEXT("which sets its advanced display"),
+					[this, InterfaceOutput]() { UMetaSoundEditorSubsystem::SetGraphOutputAdvancedDisplay(MetaSound.Get(), InterfaceOutput, true); });
+				ExpectNoRaise([this, InterfaceOutput]() { UMetaSoundEditorSubsystem::SetGraphOutputSortOrder(MetaSound.Get(), InterfaceOutput, 4); });
+				TestEqual(TEXT("Interface output sort order"), ReadOutput(InterfaceOutput).SortOrder, 4);
+			}
+		});
+
+		It(TEXT("raise on a preset"), [this]()
+		{
+			CreateSavedPreset();
+			const FString Expected = TEXT("is a preset; its graph is rebuilt from its parent, so it can't be edited");
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(Preset.Get(), InputName, INVTEXT("X")); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputDescription(Preset.Get(), InputName, INVTEXT("X")); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputSortOrder(Preset.Get(), InputName, 1); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputAdvancedDisplay(Preset.Get(), InputName, true); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphOutputDisplayName(Preset.Get(), "Level", INVTEXT("X")); });
+		});
+
+		It(TEXT("raise on a MetaSound locked as externally referenceable"), [this]()
+		{
+			WithPublicLock([this]()
+			{
+				const FString Expected = LockedError(TEXT("graph"));
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputDisplayName(MetaSound.Get(), InputName, INVTEXT("X")); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphOutputSortOrder(MetaSound.Get(), "Level", 1); });
+			});
+			TestTrue(TEXT("Display name unchanged"), ReadInput(InputName).DisplayName.IsEmpty());
+		});
+
+		It(TEXT("variable setters read back through GetGraphVariables and undo in one step"), [this]()
+		{
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetGraphVariableDisplayName(MetaSound.Get(), DefaultPage, "Count", INVTEXT("Counter"));
+				UMetaSoundEditorSubsystem::SetGraphVariableDescription(MetaSound.Get(), DefaultPage, "Count", INVTEXT("Hits so far"));
+			});
+			TestEqual(TEXT("Display name"), ReadVariable("Count").DisplayName.ToString(), FString(TEXT("Counter")));
+			TestEqual(TEXT("Description"), ReadVariable("Count").Description.ToString(), FString(TEXT("Hits so far")));
+			Undo();
+			TestTrue(TEXT("Description undone"), ReadVariable("Count").Description.IsEmpty());
+			TestEqual(TEXT("Display name kept"), ReadVariable("Count").DisplayName.ToString(), FString(TEXT("Counter")));
+		});
+
+		It(TEXT("variable setters raise on an unknown variable, a page with no graph, or a preset"), [this]()
+		{
+			ExpectRaise(TEXT("SetGraphVariableDisplayName: Page 'Default' has no variable 'Missing'. Variables: Count"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDisplayName(MetaSound.Get(), DefaultPage, "Missing", INVTEXT("X")); });
+			ExpectRaise(TEXT("SetGraphVariableDescription: Page 'Default' has no variable 'Missing'"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDescription(MetaSound.Get(), DefaultPage, "Missing", INVTEXT("X")); });
+			ExpectRaise(FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDisplayName(MetaSound.Get(), LowPage, "Count", INVTEXT("X")); });
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetGraphVariableDescription(Preset.Get(), DefaultPage, "Count", INVTEXT("X")); });
+		});
+	});
+
+	Describe(TEXT("Asset metadata"), [this]()
+	{
+		It(TEXT("setters read back through GetMetaSoundMetadata"), [this]()
+		{
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), INVTEXT("Laser Hit"));
+				UMetaSoundEditorSubsystem::SetMetaSoundDescription(MetaSound.Get(), INVTEXT("Impact layer"));
+				UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), TEXT("Audio"));
+				UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { INVTEXT("laser"), INVTEXT("impact") });
+				UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), { INVTEXT("Weapons"), INVTEXT("Energy") });
+			});
+			const FMetaSoundAssetMetadata Metadata = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get());
+			TestEqual(TEXT("Display name"), Metadata.DisplayName.ToString(), FString(TEXT("Laser Hit")));
+			TestEqual(TEXT("Description"), Metadata.Description.ToString(), FString(TEXT("Impact layer")));
+			TestEqual(TEXT("Author"), Metadata.Author, FString(TEXT("Audio")));
+			if (TestEqual(TEXT("Keyword count"), Metadata.Keywords.Num(), 2))
+			{
+				TestEqual(TEXT("Second keyword"), Metadata.Keywords[1].ToString(), FString(TEXT("impact")));
+			}
+			if (TestEqual(TEXT("Category depth"), Metadata.CategoryHierarchy.Num(), 2))
+			{
+				TestEqual(TEXT("Outermost category"), Metadata.CategoryHierarchy[0].ToString(), FString(TEXT("Weapons")));
+			}
+			const FMetasoundFrontendVersionNumber& StoredVersion = AssetBuilder().GetConstBuilder().GetConstDocumentChecked().RootGraph.Metadata.GetVersion();
+			TestEqual(TEXT("Version major"), Metadata.Version.Major, StoredVersion.Major);
+			TestEqual(TEXT("Version minor"), Metadata.Version.Minor, StoredVersion.Minor);
+		});
+
+		It(TEXT("each setter undoes in one step"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), INVTEXT("Laser Hit")); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), { INVTEXT("Weapons") }); });
+			Undo();
+			const FMetaSoundAssetMetadata Metadata = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get());
+			TestTrue(TEXT("Category undone"), Metadata.CategoryHierarchy.IsEmpty());
+			TestEqual(TEXT("Display name kept"), Metadata.DisplayName.ToString(), FString(TEXT("Laser Hit")));
+		});
+
+		It(TEXT("setting the current value leaves no undo entry"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { INVTEXT("laser") }); });
+			const FMetaSoundAssetMetadata Current = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get());
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this, &Current]()
+			{
+				UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { INVTEXT("laser") });
+				UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), Current.Author);
+				UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), Current.DisplayName);
+				UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), Current.CategoryHierarchy);
+			});
+			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("setters work on a preset"), [this]()
+		{
+			CreateSavedPreset();
+			ExpectNoRaise([this]()
+			{
+				UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(Preset.Get(), INVTEXT("Laser Hit Preset"));
+				UMetaSoundEditorSubsystem::SetMetaSoundKeywords(Preset.Get(), { INVTEXT("variant") });
+			});
+			const FMetaSoundAssetMetadata Metadata = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(Preset.Get());
+			TestEqual(TEXT("Preset display name"), Metadata.DisplayName.ToString(), FString(TEXT("Laser Hit Preset")));
+			TestEqual(TEXT("Preset keyword count"), Metadata.Keywords.Num(), 1);
+		});
+
+		It(TEXT("setters raise on a MetaSound locked as externally referenceable, reads don't"), [this]()
+		{
+			WithPublicLock([this]()
+			{
+				const FString Expected = LockedError(TEXT("metadata"));
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), INVTEXT("X")); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundDescription(MetaSound.Get(), INVTEXT("X")); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), TEXT("X")); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { INVTEXT("X") }); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), { INVTEXT("X") }); });
+				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()); });
+			});
+			TestTrue(TEXT("Display name unchanged"), UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()).DisplayName.IsEmpty());
+		});
+
+		It(TEXT("setters raise on a read-only MetaSound, and on None"), [this]()
+		{
+			const FName PermissionOwner("MetaSoundEditorSubsystemAssetMetadataTest");
+			const TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(PermissionOwner, TEXT("/Temp/MetaSoundEditorSubsystemAssetTest"));
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
+
+			ExpectRaise(TEXT("is read-only"), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), TEXT("X")); });
+			ExpectRaise(TEXT("SetMetaSoundDisplayName: MetaSound must not be None"), []() { UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(nullptr, INVTEXT("X")); });
+			ExpectRaise(TEXT("GetMetaSoundMetadata: MetaSound must not be None"), []() { UMetaSoundEditorSubsystem::GetMetaSoundMetadata(nullptr); });
+		});
+	});
+
+	Describe(TEXT("Hidden pins"), [this]()
+	{
+		It(TEXT("SetNodeUnconnectedPinsHidden hides and shows a class node's unconnected pins"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			TestFalse(TEXT("Shown by default"), Sine.bUnconnectedPinsHidden);
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, Sine.Ref, true); });
+			TestTrue(TEXT("Hidden"), IsUnconnectedPinsHidden(Sine.NodeID));
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, Sine.Ref, false); });
+			TestFalse(TEXT("Shown again"), IsUnconnectedPinsHidden(Sine.NodeID));
+		});
+
+		It(TEXT("SetNodeUnconnectedPinsHidden marks the node modified and undoes in one step"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound.Get());
+			if (!TestNotNull(TEXT("Asset base"), AssetBase))
+			{
+				return;
+			}
+			AssetBase->GetModifyContext().Reset();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, Sine.Ref, true); });
+			TestTrue(TEXT("Node modified"), AssetBase->GetConstModifyContext().GetNodeIDsModified().Contains(Sine.NodeID));
+			Undo();
+			TestFalse(TEXT("Hidden undone"), IsUnconnectedPinsHidden(Sine.NodeID));
+		});
+
+		It(TEXT("SetNodeUnconnectedPinsHidden with the current state leaves no undo entry"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, Sine.Ref, false); });
+			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("SetNodeUnconnectedPinsHidden raises on a node that isn't a class node"), [this]()
+		{
+			const FMetaSoundNodeInstance InputNode = AddGraphInputNode(InputName);
+			FMetaSoundNodeInstance GetNode;
+			ExpectNoRaise([this, &GetNode]() { GetNode = UMetaSoundEditorSubsystem::AddVariableGetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			for (const FString& Node : { FString(TEXT("Level")), InputNode.Ref, GetNode.Ref })
+			{
+				ExpectRaise(FString::Printf(TEXT("'%s' isn't a class node, so it has no Hide Unconnected Pins"), *Node),
+					[this, &Node]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, Node, true); });
+			}
+		});
+
+		It(TEXT("SetNodeUnconnectedPinsHidden raises on an unknown node, a page with no graph, or a preset"), [this]()
+		{
+			ExpectRaise(TEXT("No node 'Missing' on this page"), [this]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), DefaultPage, TEXT("Missing"), true); });
+			ExpectRaise(FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), LowPage, TEXT("Level"), true); });
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(Preset.Get(), DefaultPage, TEXT("Level"), true); });
 		});
 	});
 }

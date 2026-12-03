@@ -34,6 +34,51 @@ struct FMetaSoundGraphMember
 	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName InterfaceName;
+
+	/** Shown in place of Name. Empty when Name shows. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FText DisplayName;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FText Description;
+
+	/** Orders the member's pin on this MetaSound's node in other graphs. Higher sorts lower. 0 for variables. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 SortOrder = 0;
+
+	/** True when the member's pin sits under the advanced arrow on this MetaSound's node in other graphs. False for variables. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsAdvancedDisplay = false;
+};
+
+/** What other graphs show for a MetaSound used as a node: its title, tooltip and place in the node menu. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundAssetMetadata
+{
+	GENERATED_BODY()
+
+	/** Node title in other graphs. Empty when the asset name shows. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FText DisplayName;
+
+	/** Node tooltip in other graphs. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FText Description;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Author;
+
+	/** Extra search terms for the node menu. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FText> Keywords;
+
+	/** Node menu path, outermost first. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FText> CategoryHierarchy;
+
+	/** Set by MetaSound versioning. No script function sets it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FMetasoundFrontendVersionNumber Version;
 };
 
 /** A graph input's default value on one page. */
@@ -108,6 +153,10 @@ struct FMetaSoundNodeInstance
 	/** True when the node has a canvas position. PlaceUnplacedNodes gives one to a node without. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bHasLocation = false;
+
+	/** True when the canvas shows only the node's connected pins. UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden sets it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bUnconnectedPinsHidden = false;
 };
 
 /** A pin on one node. */
