@@ -86,6 +86,27 @@ public:
 	static UE_API void SetKeyTime(FMovieSceneNumericChannelDescriptor Channel, FMovieSceneNumericKeyDescriptor Key,
 		FFrameNumber NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
+	/** Return a live key's interpolation, as Constant, Linear, Auto, SmartAuto, User or Break. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API EMovieSceneKeyInterpolation GetKeyInterpolation(FMovieSceneNumericChannelDescriptor Channel, FMovieSceneNumericKeyDescriptor Key);
+
+	/** Set the interpolation of live keys, as the Curve Editor does. Every key is checked before any changes. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetKeyInterpolation(FMovieSceneNumericChannelDescriptor Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys,
+		EMovieSceneKeyInterpolation Interpolation);
+
+	/** Whether a live key has weighted tangents. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool IsKeyTangentWeighted(FMovieSceneNumericChannelDescriptor Channel, FMovieSceneNumericKeyDescriptor Key);
+
+	/** Turn tangent weighting on or off for live keys. Turning it on makes Auto and SmartAuto keys User; keys that were unweighted get default weights. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetKeyTangentWeighted(FMovieSceneNumericChannelDescriptor Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys, bool bWeighted);
+
+	/** Set the tangents of live cubic keys to zero, resetting weighted keys to default weights. Constant and linear keys are left alone. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void FlattenKeyTangents(FMovieSceneNumericChannelDescriptor Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys);
+
 	/** Read a live float key's value. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
 	static UE_API float GetFloatKeyValue(FMovieSceneNumericChannelDescriptor Channel, FMovieSceneNumericKeyDescriptor Key);

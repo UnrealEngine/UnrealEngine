@@ -12,9 +12,12 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "ICurveEditorBounds.h"
+#include "KeyParams.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
+#include "LevelSequenceEditorSubsystem.h"
 #include "Math/Range.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameRate.h"
@@ -799,6 +802,99 @@ bool FLevelSequenceEditorCurveEditorTreeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorKeyInterpolationTest,
+	"Sequencer.LevelSequenceEditor.CurveEditor.KeyInterpolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorCurveEditorKeyInterpolationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	// FFrame::KismetExecutionMessage also logs the (empty) script call stack when called from native code.
+	AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	// A transaction the editor has open would take what the fixture below records, and would stop recording once the
+	// test's own buffer took GUndo
+	if (!TestFalse(TEXT("The editor has no transaction open"), GEditor->Trans->IsActive()))
+	{
+		return false;
+	}
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>();
+	const FOpenCurveEditorSequence Fixture;
+	USequencerCurveEditorObject* const CurveEditorObject = Fixture.CurveEditorObject.Get();
+	TestNotNull(TEXT("The Level Sequence Editor subsystem exists"), Subsystem);
+	TestNotNull(TEXT("Sequence opens with a Curve Editor"), CurveEditorObject);
+	if (!Subsystem || !CurveEditorObject)
+	{
+		return false;
+	}
+
+	// The key changes leave transactions that hold this test's curve and sequence. They go into a buffer of the test's
+	// own, so the editor's undo and redo history is never touched.
+	FScopedPrivateTransactionBuffer PrivateTransactionBuffer;
+
+	CurveEditorObject->OpenCurveEditor();
+	const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorObject->GetCurveEditor();
+	if (!TestTrue(TEXT("Curve Editor opens"), CurveEditorObject->IsCurveEditorOpen()) || !CurveEditor.IsValid())
+	{
+		return false;
+	}
+
+	// A curve of the test's own, removed again before the local FRichCurve dies. Its keys are made cubic, since a new
+	// key is linear and a call that wrongly set Linear on it would not show.
+	FRichCurve RichCurve;
+	const FKeyHandle FirstKey = RichCurve.AddKey(0.5f, 1.f);
+	const FKeyHandle MiddleKey = RichCurve.AddKey(1.0f, 2.f);
+	const FKeyHandle LastKey = RichCurve.AddKey(1.5f, 3.f);
+	for (const FKeyHandle Key : { FirstKey, MiddleKey, LastKey })
+	{
+		RichCurve.SetKeyInterpMode(Key, RCIM_Cubic);
+	}
+	const FCurveModelID CurveID = CurveEditor->AddCurve(MakeUnique<FRichCurveEditorModelRaw>(&RichCurve, Fixture.Sequence.Get()));
+
+	// With no key selected in the Curve Editor or Sequencer, each call raises and changes no key, where the Curve
+	// Editor's own commands would change every curve
+	CurveEditor->GetSelection().Clear();
+	const TArray<FRichCurveKey> KeysBefore = RichCurve.GetConstRefOfKeys();
+	AddExpectedErrorPlain(TEXT("SetSelectedKeysInterpolation requires selected keys in the Curve Editor or Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation::Linear);
+	TestTrue(TEXT("SetSelectedKeysInterpolation with nothing selected changes no key"), RichCurve.GetConstRefOfKeys() == KeysBefore);
+	AddExpectedErrorPlain(TEXT("SetSelectedKeysTangentWeighted requires selected keys in the Curve Editor or Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->SetSelectedKeysTangentWeighted(true);
+	TestTrue(TEXT("SetSelectedKeysTangentWeighted with nothing selected changes no key"), RichCurve.GetConstRefOfKeys() == KeysBefore);
+	AddExpectedErrorPlain(TEXT("FlattenSelectedKeyTangents requires selected keys in the Curve Editor or Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->FlattenSelectedKeyTangents();
+	TestTrue(TEXT("FlattenSelectedKeyTangents with nothing selected changes no key"), RichCurve.GetConstRefOfKeys() == KeysBefore);
+
+	CurveEditor->GetSelection().Add(CurveID, ECurvePointType::Key, MiddleKey);
+	Subsystem->SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation::Linear);
+	TestTrue(TEXT("Linear makes the selected key linear"), RichCurve.GetKeyRef(MiddleKey).InterpMode == RCIM_Linear);
+	TestTrue(TEXT("Linear leaves the other keys cubic"),
+		RichCurve.GetKeyRef(FirstKey).InterpMode == RCIM_Cubic && RichCurve.GetKeyRef(LastKey).InterpMode == RCIM_Cubic);
+
+	Subsystem->SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation::Auto);
+	TestTrue(TEXT("Auto makes the selected key cubic with Auto tangents"),
+		RichCurve.GetKeyRef(MiddleKey).InterpMode == RCIM_Cubic && RichCurve.GetKeyRef(MiddleKey).TangentMode == RCTM_Auto);
+
+	Subsystem->SetSelectedKeysTangentWeighted(true);
+	TestTrue(TEXT("Weighting on weights the selected key"), RichCurve.GetKeyRef(MiddleKey).TangentWeightMode != RCTWM_WeightedNone);
+	TestTrue(TEXT("Weighting on leaves the other keys unweighted"),
+		RichCurve.GetKeyRef(FirstKey).TangentWeightMode == RCTWM_WeightedNone && RichCurve.GetKeyRef(LastKey).TangentWeightMode == RCTWM_WeightedNone);
+
+	// Auto again gives the key the slope of this rising curve, so flattening has a tangent to zero
+	Subsystem->SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation::Auto);
+	TestFalse(TEXT("The Auto key has a sloped tangent before flattening"), FMath::IsNearlyZero(RichCurve.GetKeyRef(MiddleKey).LeaveTangent));
+	Subsystem->FlattenSelectedKeyTangents();
+	TestEqual(TEXT("Flatten zeroes the arrive tangent"), RichCurve.GetKeyRef(MiddleKey).ArriveTangent, 0.f);
+	TestEqual(TEXT("Flatten zeroes the leave tangent"), RichCurve.GetKeyRef(MiddleKey).LeaveTangent, 0.f);
+
+	CurveEditor->GetSelection().Clear();
+	CurveEditor->RemoveCurve(CurveID);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorNoSequencerTest,
 	"Sequencer.LevelSequenceEditor.CurveEditor.NoSequencer",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -851,6 +947,43 @@ bool FLevelSequenceEditorCurveEditorNoSequencerTest::RunTest(const FString& Para
 	CurveEditorObject->CollapseAllNodes();
 	AddExpectedErrorPlain(TEXT("SortAllNodes requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
 	CurveEditorObject->SortAllNodes();
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorKeyInterpolationNoSequencerTest,
+	"Sequencer.LevelSequenceEditor.CurveEditor.KeyInterpolationNoSequencer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorCurveEditorKeyInterpolationNoSequencerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	// FFrame::KismetExecutionMessage also logs the (empty) script call stack when called from native code.
+	AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>();
+	TestNotNull(TEXT("The Level Sequence Editor subsystem exists"), Subsystem);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	// Opening a sequence closes any other Level Sequence editor, and closing it leaves no Sequencer active
+	{
+		const FOpenCurveEditorSequence Fixture;
+		if (!TestNotNull(TEXT("Sequence opens with a Curve Editor"), Fixture.CurveEditorObject.Get()))
+		{
+			return false;
+		}
+	}
+
+	AddExpectedErrorPlain(TEXT("SetSelectedKeysInterpolation requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation::Linear);
+	AddExpectedErrorPlain(TEXT("SetSelectedKeysTangentWeighted requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->SetSelectedKeysTangentWeighted(true);
+	AddExpectedErrorPlain(TEXT("FlattenSelectedKeyTangents requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	Subsystem->FlattenSelectedKeyTangents();
 
 	return true;
 }
