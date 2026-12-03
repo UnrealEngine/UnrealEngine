@@ -73,6 +73,29 @@ namespace UE::UAF::Coverage::PoseSearch
 		const double Root = Deviation > UE_SMALL_NUMBER ? InIndex.WeightsSqrt[InDim] * Deviation : InIndex.WeightsSqrt[InDim];
 		return Root * Root;
 	}
+
+	// Every collected bone at the component origin, so the world space root bone of the pose history is its trajectory
+	class FIdentityPoseProvider final : public UE::PoseSearch::IComponentSpacePoseProvider
+	{
+	public:
+		explicit FIdentityPoseProvider(const USkeleton* InSkeleton)
+			: Skeleton(InSkeleton)
+		{
+		}
+
+		virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) override
+		{
+			return FTransform::Identity;
+		}
+
+		virtual const USkeleton* GetSkeletonAsset() const override
+		{
+			return Skeleton;
+		}
+
+	private:
+		const USkeleton* Skeleton = nullptr;
+	};
 }
 
 TEST_CLASS(FUAFPoseSearchIndexTests, "Animation.UAF.Coverage.PoseSearch.Index")
@@ -695,6 +718,86 @@ TEST_CLASS(FUAFPoseSearchMotionMatchingTests, "Animation.UAF.Coverage.PoseSearch
 		}
 		PoseHistory.SetTrajectory(TransformTrajectory);
 		ASSERT_THAT(IsTrue(RunSearch() != INDEX_NONE));
+	}
+
+	// A trajectory override on an FMemStackPoseHistory builds the query of a pose history that holds the overriding trajectory, past and
+	// present samples included, so a Motion Matching node can search with a trajectory newer than the one in its pose history (UE-419004)
+	TEST_METHOD(TrajectoryOverride_BuildsTheQueryOfTheOverridingTrajectory)
+	{
+		using namespace UE::UAF::Coverage::PoseSearch;
+		using namespace UE::PoseSearch;
+
+		UPoseSearchSchema* Schema = MakeSchema(Skeleton);
+		UPoseSearchFeatureChannel_Trajectory* TrajectoryChannel = NewObject<UPoseSearchFeatureChannel_Trajectory>(Schema);
+		// A pose history without future entries resolves past, present and future samples alike through its trajectory
+		TrajectoryChannel->Samples.Reset();
+		for (float Offset : { -0.4f, 0.f, 0.5f })
+		{
+			FPoseSearchTrajectorySample& Sample = TrajectoryChannel->Samples.AddDefaulted_GetRef();
+			Sample.Offset = Offset;
+			Sample.Flags = int32(EPoseSearchTrajectoryFlags::Position) | int32(EPoseSearchTrajectoryFlags::Velocity);
+		}
+		Schema->AddChannel(TrajectoryChannel);
+		FinalizeSchema(Schema);
+
+		// The channel samples relative to the root at time zero, so the two trajectories differ in direction and speed, not only by an offset
+		auto MakeTrajectory = [](const FVector& InVelocity) -> FTransformTrajectory
+		{
+			FTransformTrajectory TransformTrajectory;
+			for (float Time : { -1.f, 0.f, 1.f })
+			{
+				FTransformTrajectorySample& Sample = TransformTrajectory.Samples.AddDefaulted_GetRef();
+				Sample.TimeInSeconds = Time;
+				Sample.Position = InVelocity * Time;
+			}
+			return TransformTrajectory;
+		};
+		const FTransformTrajectory PreviousTrajectory = MakeTrajectory(FVector(100.0, 0.0, 0.0));
+		const FTransformTrajectory CurrentTrajectory = MakeTrajectory(FVector(0.0, 200.0, 0.0));
+
+		// Without a collected pose the search places the root bone at the world origin, whatever the trajectory
+		FIdentityPoseProvider PoseProvider(Skeleton);
+		const TArray<FBoneIndexType> RequiredBones = { RootBoneIndexType };
+		auto CollectPose = [&PoseProvider, &RequiredBones](const FTransformTrajectory& InTrajectory, FPoseHistory& OutPoseHistory)
+		{
+			OutPoseHistory.Initialize_AnyThread(2, 1.f / 30.f);
+			OutPoseHistory.SetTrajectory(InTrajectory);
+			OutPoseHistory.EvaluateComponentSpace_AnyThread(0.f, PoseProvider, /*bStoreScales=*/false, 0.f, 0.f, 0.f, /*bNeedsReset=*/false, /*bCacheBones=*/true, RequiredBones);
+		};
+
+		FPoseHistory CurrentPoseHistory;
+		CollectPose(CurrentTrajectory, CurrentPoseHistory);
+		FPoseHistory PreviousPoseHistory;
+		CollectPose(PreviousTrajectory, PreviousPoseHistory);
+
+		FMemStackPoseHistory OverridePoseHistory;
+		OverridePoseHistory.Init(&PreviousPoseHistory);
+		OverridePoseHistory.SetTrajectoryOverride(&CurrentTrajectory);
+
+		FChooserEvaluationContext ChooserContext(Skeleton);
+		auto BuildQuery = [&ChooserContext, Schema](const IPoseHistory& PoseHistory) -> TArray<float>
+		{
+			// FSearchContext allocates its queries from the thread's FMemStack, which the anim nodes mark per update
+			FMemMark MemMark(FMemStack::Get());
+			FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+			SearchContext.AddRole(DefaultRole, &ChooserContext, &PoseHistory);
+			return TArray<float>(SearchContext.GetOrBuildQuery(Schema));
+		};
+
+		const TArray<float> CurrentQuery = BuildQuery(CurrentPoseHistory);
+		const TArray<float> PreviousQuery = BuildQuery(PreviousPoseHistory);
+		const TArray<float> OverrideQuery = BuildQuery(OverridePoseHistory);
+		ASSERT_THAT(AreEqual(CurrentQuery.Num(), PreviousQuery.Num()));
+		ASSERT_THAT(AreEqual(CurrentQuery.Num(), OverrideQuery.Num()));
+
+		bool bAnyDifferent = false;
+		for (int32 Index = 0; Index < CurrentQuery.Num(); ++Index)
+		{
+			bAnyDifferent |= !FMath::IsNearlyEqual(CurrentQuery[Index], PreviousQuery[Index], 1e-3f);
+			ASSERT_THAT(IsNear(CurrentQuery[Index], OverrideQuery[Index], 1e-3f));
+		}
+		// The comparison above only shows something if the trajectory changes the query
+		ASSERT_THAT(IsTrue(bAnyDifferent));
 	}
 };
 

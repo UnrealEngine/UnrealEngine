@@ -628,6 +628,24 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 		FPoseSearchEvent EventToSearch;
 		Data->EventToSearch.GetValue(Instance, EventToSearch);
 
+		// These outlive SearchContext, which keeps a pointer to the pose history it searches with
+		FTransformTrajectory BoundTrajectory;
+		FMemStackPoseHistory TrajectoryOverridePoseHistory;
+		const UE::PoseSearch::IPoseHistory* PoseHistoryForSearch = PoseHistory;
+		if (Data->TrajectoryOverride.HasBinding())
+		{
+			if (Data->TrajectoryOverride.TryGetBoundValue(Instance, BoundTrajectory))
+			{
+				TrajectoryOverridePoseHistory.Init(PoseHistory);
+				TrajectoryOverridePoseHistory.SetTrajectoryOverride(&BoundTrajectory);
+				PoseHistoryForSearch = &TrajectoryOverridePoseHistory;
+			}
+			else
+			{
+				UE_LOGF(LogPoseSearch, Error, "FMotionMatchingNode::PreUpdate, failed to read the trajectory override from binding '%ls' (the source must be an FTransformTrajectory), searching with the pose history trajectory", *Data->TrajectoryOverride.GetBinding()->SourceVariable.GetName().ToString());
+			}
+		}
+
 		FSearchContext SearchContext(0.f, Data->PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
 
 		FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
@@ -635,7 +653,7 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 		{
 			ChooserEvaluationContext.AddStructViewParam(FStructView::Make(*Instance));
 		}
-		SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
+		SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistoryForSearch);
 
 		// If we can't advance or enough time has elapsed since the last pose jump then search
 		bool bSearch = true;

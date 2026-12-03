@@ -382,7 +382,7 @@ struct FMemStackPoseHistory : public IPoseHistory
 	// IPoseHistory interface
 	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	UE_API virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
-	virtual const FTransformTrajectory& GetTrajectory() const override { check(PoseHistory); return PoseHistory->GetTrajectory(); }
+	virtual const FTransformTrajectory& GetTrajectory() const override { check(PoseHistory); return TrajectoryOverride ? *TrajectoryOverride : PoseHistory->GetTrajectory(); }
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
 	// Experimental, this feature might be removed without warning, not for production use
@@ -391,6 +391,8 @@ struct FMemStackPoseHistory : public IPoseHistory
 	virtual bool IsEmpty() const override { check(PoseHistory); return PoseHistory->IsEmpty() && FutureEntries.IsEmpty(); }
 	virtual const FBoneToTransformMap& GetBoneToTransformMap() const override { check(PoseHistory); return PoseHistory->GetBoneToTransformMap(); }
 	virtual const TConstArrayView<FName> GetCollectedCurves() const override { check(PoseHistory); return PoseHistory->GetCollectedCurves(); }
+
+	UE_API virtual void SetTrajectoryOverride(const FTransformTrajectory* InTrajectory);
 	
 	UE_API virtual int32 GetNumEntries() const override;
 	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
@@ -422,6 +424,7 @@ struct FMemStackPoseHistory : public IPoseHistory
 
 private:
 	const IPoseHistory* PoseHistory = nullptr;
+	const FTransformTrajectory* TrajectoryOverride = nullptr;
 	TArray<FPoseHistoryEntry, TInlineAllocator<4, TMemStackAllocator<>>> FutureEntries;
 };
 
