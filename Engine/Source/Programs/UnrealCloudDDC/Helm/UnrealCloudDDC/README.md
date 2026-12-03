@@ -78,7 +78,24 @@ You can enable the worker deployment by setting
 worker:
   enabled: true
 ```
-We generally recommend using this as it moves background task of a seperate deployment that doesnt take capacity away from your api serving.
+We generally recommend using this as it moves background task of a separate deployment that doesnt take capacity away from your api serving.
 
 Do note that any configuration override that is specified for your api deployment will
 need to be duplicated if it also applies to the worker, if it is not specified under the global section. Most commonly this would be configuration with connection strings like `Scylla` and `S3`.
+
+## DataStore namespace selectors
+
+Both `config.Replication.Replicators` (API) and `worker.config.Replication.Replicators` accept the following entry; configure only the role(s) that should perform this replication:
+
+```yaml
+ReplicatorName: source-metadata
+Version: DataStore
+SourceSite: source
+NamespacesToReplicate: ["*", "!*.user-builds", "!*.temp-builds"]
+DataStoreTableTypes: [Ref, Cid]
+MaxParallelReplications: 64 # Must cover the resolved physical job count.
+```
+
+Omit the legacy singular `Namespace` field when supplying a list. Quote selectors: `*` and `!` have YAML meanings. Wildcards expand concrete `global.namespaces.Policies` keys at process startup, excluding the fallback `*` policy and internal namespace. Exclusions win regardless of order; exclusion-only and empty resolved selections fail startup. Changes require restart.
+
+**A CID pool is skipped if no selected namespace uses it; otherwise its whole contents replicate once**, including mappings used only by excluded namespaces. Use separate pools for strict regional-only metadata. This example excludes suffixes for every project, not names such as `fortnite.user-builds.archive`; it does not change separate Blobs replication. See [DataStore replication](../../docs/datastore.md#wildcard-selection-and-cid-pools) for literal compatibility, worker budgeting and restart/checkpoint behavior.

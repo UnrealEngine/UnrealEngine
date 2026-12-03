@@ -52,8 +52,8 @@ namespace Jupiter
 		}
 	}
 
-	/// <summary>Validates DataStore worker budgets against the configured namespace storage pools.</summary>
-	internal sealed class DataStoreReplicationSettingsValidator(INamespacePolicyResolver namespacePolicyResolver) : IValidateOptions<ReplicationSettings>
+	/// <summary>Validates DataStore namespace expansion and worker budgets against the configured storage pools.</summary>
+	internal sealed class DataStoreReplicationSettingsValidator(INamespacePolicyResolver namespacePolicyResolver, IOptionsMonitor<NamespaceSettings> namespaceSettings) : IValidateOptions<ReplicationSettings>
 	{
 		public ValidateOptionsResult Validate(string? name, ReplicationSettings options)
 		{
@@ -70,7 +70,7 @@ namespace Jupiter
 			{
 				try
 				{
-					NamespaceId[] namespaces = replicator.ResolveNamespaces();
+					NamespaceId[] namespaces = replicator.ResolveNamespaces(namespaceSettings.CurrentValue.Policies.Keys);
 					TableType[] types = replicator.ResolveDataStoreTables();
 					int jobs = types.Contains(TableType.Ref) ? namespaces.Length : 0;
 					HashSet<KeyspaceId> pools = new();
@@ -89,7 +89,7 @@ namespace Jupiter
 							}
 						}
 					}
-					replicator.ResolveDataStoreBudget(jobs + pools.Count);
+					replicator.ResolveDataStoreBudget(jobs + pools.Count, namespaces.Length);
 				}
 				catch (ArgumentException exception)
 				{
@@ -109,27 +109,31 @@ namespace Jupiter
 		public string NamespaceToReplicate { get; set; } = "";
 
 		/// <summary>
-		/// Explicit DataStore namespaces, instead of NamespaceToReplicate. Membership changes require a restart.
-		/// CID replication still includes the entire selected namespace's storage pool.
+		/// DataStore namespace selectors, instead of NamespaceToReplicate: '*' matches configured names and leading '!' excludes matches.
+		/// Exclusions win regardless of order. Membership changes require a restart.
+		/// CID replication includes a whole storage pool if any selected namespace uses it.
 		/// </summary>
 		public List<string>? NamespacesToReplicate { get; init; }
 
-		internal NamespaceId[] ResolveNamespaces()
+		internal NamespaceId[] ResolveNamespaces(IEnumerable<string>? policyNames = null)
+			=> ParseNamespaceSelection().Resolve(policyNames ?? Array.Empty<string>(), out _);
+
+		internal DataStoreNamespaceSelection ParseNamespaceSelection()
 		{
 			bool singular = !String.IsNullOrEmpty(NamespaceToReplicate);
 			if (NamespacesToReplicate != null && (Version != ReplicatorVersion.DataStore || singular || NamespacesToReplicate.Count == 0))
 			{
 				throw new ArgumentException($"Replicator {ReplicatorName}: NamespacesToReplicate requires DataStore and a nonempty list without NamespaceToReplicate.");
 			}
-			IEnumerable<string> names = NamespacesToReplicate ?? new List<string> { NamespaceToReplicate };
-			return names.Select(name =>
+			if (NamespacesToReplicate == null)
 			{
-				if (String.IsNullOrWhiteSpace(name))
+				if (String.IsNullOrWhiteSpace(NamespaceToReplicate))
 				{
 					throw new ArgumentException($"Replicator {ReplicatorName}: a concrete namespace is required.");
 				}
-				return new NamespaceId(name);
-			}).Distinct().OrderBy(ns => ns.ToString(), StringComparer.Ordinal).ToArray();
+				_ = new NamespaceId(NamespaceToReplicate);
+			}
+			return new DataStoreNamespaceSelection(ReplicatorName, NamespacesToReplicate ?? new List<string> { NamespaceToReplicate });
 		}
 
 		internal TableType[] ResolveDataStoreTables()
@@ -144,12 +148,13 @@ namespace Jupiter
 			return selected.Where(type => type is TableType.Ref or TableType.Cid).ToArray();
 		}
 
-		internal int ResolveDataStoreBudget(int jobCount)
+		internal int ResolveDataStoreBudget(int jobCount, int? namespaceCount = null)
 		{
 			int budget = MaxParallelReplications == -1 ? Environment.ProcessorCount : MaxParallelReplications;
 			if (budget <= 0 || budget < jobCount)
 			{
-				throw new ArgumentException($"Replicator {ReplicatorName}: MaxParallelReplications must provide at least {Math.Max(1, jobCount)} workers for {jobCount} replication jobs (resolved budget {budget}).");
+				string selection = namespaceCount.HasValue ? $" from {namespaceCount.Value} resolved namespaces" : "";
+				throw new ArgumentException($"Replicator {ReplicatorName}: MaxParallelReplications must provide at least {Math.Max(1, jobCount)} workers for {jobCount} replication jobs{selection} (resolved budget {budget}).");
 			}
 			return budget;
 		}
@@ -159,12 +164,13 @@ namespace Jupiter
 			List<ValidationResult> results = new();
 			try
 			{
-				NamespaceId[] namespaces = ResolveNamespaces();
+				DataStoreNamespaceSelection selection = ParseNamespaceSelection();
 				if (Version == ReplicatorVersion.DataStore)
 				{
 					TableType[] types = ResolveDataStoreTables();
 					// Options validation also checks the resolved pools; construction checks its actual jobs.
-					int minimumJobs = (types.Contains(TableType.Ref) ? namespaces.Length : 0) + (types.Contains(TableType.Cid) ? 1 : 0);
+					int namespaceCount = selection.RequiresExpansion ? 0 : selection.Resolve(Array.Empty<string>(), out _).Length;
+					int minimumJobs = (types.Contains(TableType.Ref) ? namespaceCount : 0) + (types.Contains(TableType.Cid) ? 1 : 0);
 					ResolveDataStoreBudget(minimumJobs);
 					if (!Enum.IsDefined(DataStoreReplicationMode) || MaxSegmentAge <= TimeSpan.Zero)
 					{

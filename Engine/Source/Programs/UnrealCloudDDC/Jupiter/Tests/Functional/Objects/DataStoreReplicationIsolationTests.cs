@@ -107,6 +107,186 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 	}
 
 	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge, false, false)]
+	[DataRow(DataStoreReplicationMode.Seed, false, false)]
+	[DataRow(DataStoreReplicationMode.Merge, true, false)]
+	[DataRow(DataStoreReplicationMode.Seed, true, false)]
+	[DataRow(DataStoreReplicationMode.Merge, false, true)]
+	[DataRow(DataStoreReplicationMode.Seed, false, true)]
+	[DataRow(DataStoreReplicationMode.Merge, true, true)]
+	[DataRow(DataStoreReplicationMode.Seed, true, true)]
+	public async Task SelectorsFilterNamespacesBeforeSelectingWholeCidPoolsAsync(DataStoreReplicationMode mode, bool cidOnly, bool shared)
+	{
+		await StartAsync();
+		using SourceHandler source = new();
+		string[] included = { "fortnite.sddc", "ue.ddc" };
+		string[] excluded = { "fortnite.user-builds", "fortnite.temp-builds", "ue.user-builds", "ue.temp-builds" };
+		NamespaceSettings policies = _host!.Services.GetRequiredService<IOptionsMonitor<NamespaceSettings>>().CurrentValue;
+		policies.Policies.Clear();
+		foreach (string ns in included.Concat(excluded))
+		{
+			string pool = included.Contains(ns) || shared ? "selected-pool" : "excluded-pool";
+			policies.Policies.Add(ns, new() { StoragePool = pool });
+			source.NamespacePools.Add(ns, pool);
+		}
+		// Only excluded source Ref records reference this mapping; selected Ref records are empty objects.
+		foreach (string ns in excluded)
+		{
+			source.RefPayloads.Add(ns, CbObject.Build(writer => writer.WriteBinaryAttachment("attachment", BlobId.FromBlob(new byte[] { 1 }).AsIoHash())));
+		}
+		using DataStoreReplicator owner = Create(source, mode, tables: cidOnly ? new[] { "Cid" } : new[] { "Ref", "Cid" },
+			namespaces: new() { "*", "!*.user-builds", "!*.temp-builds" });
+		await using ReplicationService service = Service(owner);
+		Assert.HasCount(cidOnly ? 1 : 3, owner.Jobs.ToArray());
+		Assert.IsTrue(await owner.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+		Assert.AreEqual(1, source.Inventories[("selected-pool", TableType.Cid)]);
+		Assert.AreEqual(cidOnly ? 1 : 3, source.Downloads);
+		Assert.IsFalse(source.Inventories.Keys.Any(key => key.Keyspace == "excluded-pool"));
+		Assert.IsFalse(source.DownloadedKeyspaces.Contains("excluded-pool"));
+		foreach (string ns in included)
+		{
+			Assert.AreEqual(1, source.Discoveries[(ns, TableType.Cid)]);
+			Assert.AreEqual(!cidOnly, source.Discoveries.ContainsKey((ns, TableType.Ref)));
+			await AssertStoredAsync(mode, TableType.Ref, ns, !cidOnly);
+			Assert.IsNotNull(service.GetReplicators(new NamespaceId(ns)).Single().State.LastBucket);
+		}
+		foreach (string ns in excluded)
+		{
+			Assert.IsFalse(source.Discoveries.Keys.Any(key => key.Namespace == ns));
+			Assert.IsFalse(source.Inventories.Keys.Any(key => key.Keyspace == ns));
+			Assert.IsFalse(source.DownloadedKeyspaces.Contains(ns));
+			Assert.HasCount(0, service.GetReplicators(new NamespaceId(ns)).ToArray());
+			ReplicationStateKey stateKey = new(new NamespaceId(ns), "isolation", ReplicatorVersion.DataStore, "http://source/");
+			Assert.IsNull(await _host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>()
+				.ReadWithoutRefreshAsync(KeyspaceId.FromNamespace(stateKey.Namespace), stateKey.Prefix, stateKey.Key, default));
+			await AssertStoredAsync(mode, TableType.Ref, ns, expected: false);
+		}
+		await AssertStoredAsync(mode, TableType.Cid, "selected-pool", expected: true);
+		await AssertStoredAsync(mode, TableType.Cid, "excluded-pool", expected: false);
+		int downloads = source.Downloads;
+		Assert.IsFalse(await owner.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+		Assert.AreEqual(downloads, source.Downloads, "Selected pools retain Seed existence checks and Merge receipts.");
+	}
+
+	private async Task AssertStoredAsync(DataStoreReplicationMode mode, TableType type, string keyspace, bool expected)
+	{
+		if (mode == DataStoreReplicationMode.Seed)
+		{
+			List<DataStoreFile> files = new();
+			await foreach (DataStoreFile file in _objects.EnumerateFilesAsync(new KeyspaceId(keyspace), $"Objects/{type}/{keyspace}/ab/", default))
+			{
+				files.Add(file);
+			}
+			Assert.HasCount(expected ? 1 : 0, files);
+			if (expected)
+			{
+				Assert.AreEqual((long)SegmentBytes(type, 1).Length, files[0].Size);
+				if (type == TableType.Cid)
+				{
+					FileInfo downloaded = new(Path.Combine(_root, "assert-seeded-cid"));
+					Assert.IsTrue(await _objects.GetFileAsync(new KeyspaceId(keyspace), $"Objects/{type}/{keyspace}/ab/{files[0].Path}", downloaded, default));
+					CollectionAssert.AreEqual(SegmentBytes(type, 1), await File.ReadAllBytesAsync(downloaded.FullName));
+				}
+			}
+			return;
+		}
+		IDataStoreTableService tables = _host!.Services.GetRequiredService<IDataStoreTableService>();
+		DataStorePartitionValue? value = type == TableType.Ref
+			? await tables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(new KeyspaceId(keyspace), "ab", s_key, default)
+			: await tables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(new KeyspaceId(keyspace), "ab", CidKey(1), default);
+		Assert.AreEqual(expected, value.HasValue);
+		if (expected && type == TableType.Cid)
+		{
+			value!.Value.AsObject(out DataStoreCidRecord record);
+			Assert.AreEqual(1, record.Weight);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge, false)]
+	[DataRow(DataStoreReplicationMode.Seed, false)]
+	[DataRow(DataStoreReplicationMode.Merge, true)]
+	[DataRow(DataStoreReplicationMode.Seed, true)]
+	public async Task RestartSelectionRetainsSharedPoolUntilItsLastIncludedMemberIsRemovedAsync(DataStoreReplicationMode mode, bool cidOnly)
+	{
+		await StartAsync(sharedPool: true);
+		NamespaceSettings policies = _host!.Services.GetRequiredService<IOptionsMonitor<NamespaceSettings>>().CurrentValue;
+		policies.Policies.Clear();
+		policies.Policies.Add("first", new() { StoragePool = "first-pool" });
+		policies.Policies.Add("second", new() { StoragePool = "first-pool" });
+		using SourceHandler source = new() { SharedPool = true };
+		string[] tables = cidOnly ? new[] { "Cid" } : new[] { "Ref", "Cid" };
+		string? checkpoint;
+		using (DataStoreReplicator literal = Create(source, mode, tables: tables))
+		{
+			Assert.IsTrue(await literal.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+			checkpoint = literal.NamespaceViews.Single(view => view.Info.NamespaceToReplicate == new NamespaceId("second")).State.LastBucket;
+			Assert.IsNotNull(checkpoint);
+			ReplicationStateKey stateKey = new(new NamespaceId("second"), "isolation", ReplicatorVersion.DataStore, "http://source/");
+			DataStorePartitionValue? persisted = await _host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>()
+				.ReadWithoutRefreshAsync(KeyspaceId.FromNamespace(stateKey.Namespace), stateKey.Prefix, stateKey.Key, default);
+			Assert.IsTrue(persisted.HasValue);
+			persisted.Value.AsObject(out DataStoreImportReceipt receipt);
+			Assert.IsTrue(receipt.IsCheckpoint);
+			Assert.AreEqual(checkpoint, receipt.LastBucket);
+		}
+		int downloads = source.Downloads;
+		using (DataStoreReplicator equivalent = Create(source, mode, tables: tables, namespaces: new() { "f*", "s*" }))
+		{
+			Assert.IsFalse(await equivalent.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+			Assert.AreEqual(checkpoint, equivalent.NamespaceViews.Single(view => view.Info.NamespaceToReplicate == new NamespaceId("second")).State.LastBucket);
+			Assert.AreEqual(downloads, source.Downloads);
+		}
+		int firstDiscoveries = source.Discoveries.Where(pair => pair.Key.Namespace == "first").Sum(pair => pair.Value);
+		using (DataStoreReplicator oneRemoved = Create(source, mode, tables: tables, namespaces: new() { "f*", "s*", "!first" }))
+		{
+			Assert.HasCount(1, oneRemoved.Jobs.Where(job => job.Type == TableType.Cid).ToArray());
+			Assert.IsFalse(await oneRemoved.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+			Assert.AreEqual(downloads, source.Downloads, "Changing the shared pool owner must retain receipts/existence behavior.");
+			Assert.AreEqual(firstDiscoveries, source.Discoveries.Where(pair => pair.Key.Namespace == "first").Sum(pair => pair.Value));
+		}
+		policies.Policies.Add("third", new() { StoragePool = "third-pool" });
+		source.NamespacePools.Add("third", "third-pool");
+		int poolInventories = source.Inventories[("first-pool", TableType.Cid)];
+		source.Advance();
+		using (DataStoreReplicator lastRemoved = Create(source, mode, tables: tables, namespaces: new() { "f*", "s*", "t*", "!first", "!second" }))
+		{
+			Assert.IsFalse(lastRemoved.Jobs.Any(job => job.Keyspace == new KeyspaceId("first-pool")));
+			Assert.IsTrue(await lastRemoved.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+			Assert.AreEqual(poolInventories, source.Inventories[("first-pool", TableType.Cid)]);
+			Assert.AreEqual(checkpoint, (await _host.Services.GetRequiredService<ReplicatorStateStore>().ReadAsync(new(new NamespaceId("second"), "isolation", ReplicatorVersion.DataStore, "http://source/")))!.LastBucket);
+		}
+		await AssertStoredAsync(mode, TableType.Cid, "first-pool", expected: true);
+	}
+
+	[TestMethod]
+	public async Task NamedPolicyChangesRequireReplicatorRestartAsync()
+	{
+		await StartAsync();
+		using SourceHandler source = new();
+		NamespaceSettings policies = _host!.Services.GetRequiredService<IOptionsMonitor<NamespaceSettings>>().CurrentValue;
+		policies.Policies.Clear();
+		policies.Policies.Add("first", new() { StoragePool = "first-pool" });
+		policies.Policies.Add("second", new() { StoragePool = "second-pool" });
+		List<string> selectors = new() { "*" };
+		using (DataStoreReplicator initial = Create(source, tables: new[] { "Ref" }, namespaces: selectors))
+		{
+			Assert.HasCount(2, initial.NamespaceViews.ToArray());
+			policies.Policies.Add("third", new() { StoragePool = "third-pool" });
+			Assert.IsTrue(await initial.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+			Assert.HasCount(2, initial.NamespaceViews.ToArray());
+			Assert.IsFalse(source.Discoveries.ContainsKey(("third", TableType.Ref)));
+			Assert.IsTrue(source.Discoveries.ContainsKey(("first", TableType.Ref)));
+		}
+		using DataStoreReplicator restarted = Create(source, tables: new[] { "Ref" }, namespaces: selectors);
+		CollectionAssert.AreEqual(new[] { "first", "second", "third" }, restarted.NamespaceViews.Select(view => view.Info.NamespaceToReplicate.ToString()).ToArray());
+		Assert.IsTrue(await restarted.TriggerNewReplicationsAsync().WaitAsync(s_timeout));
+		Assert.AreEqual(2, source.Discoveries[("first", TableType.Ref)]);
+		Assert.AreEqual(1, source.Discoveries[("third", TableType.Ref)]);
+		await AssertStoredAsync(DataStoreReplicationMode.Merge, TableType.Ref, "first", expected: true);
+	}
+
+	[TestMethod]
 	[DataRow(DataStoreReplicationMode.Merge, TableType.Cid, "prefixes", false, false)]
 	[DataRow(DataStoreReplicationMode.Merge, TableType.Cid, "segments", true, false)]
 	[DataRow(DataStoreReplicationMode.Merge, TableType.Cid, "download", false, false)]
@@ -841,6 +1021,8 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 		private int _expectedInventories;
 		private (string Namespace, TableType Type, string Stage)? _gate;
 		internal bool SharedPool { get; init; }
+		internal Dictionary<string, string> NamespacePools { get; } = new();
+		internal Dictionary<string, CbObject> RefPayloads { get; } = new();
 		internal string? Failure { get; init; }
 		internal string FailedNamespace { get; init; } = "first";
 		internal ConcurrentBag<string> DownloadedKeyspaces { get; } = new();
@@ -885,7 +1067,19 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 					return new HttpResponseMessage(HttpStatusCode.NotFound);
 				}
 				Discoveries.AddOrUpdate((ns, type), 1, (_, count) => count + 1);
-				KeyspaceId keyspace = new(type == TableType.Ref ? ns : Failure == "pool" && ns == FailedNamespace ? "wrong-pool" : SharedPool ? "first-pool" : ns + "-pool");
+				string keyspaceName = ns;
+				if (type == TableType.Cid)
+				{
+					if (Failure == "pool" && ns == FailedNamespace)
+					{
+						keyspaceName = "wrong-pool";
+					}
+					else
+					{
+						keyspaceName = NamespacePools.GetValueOrDefault(ns, SharedPool ? "first-pool" : ns + "-pool");
+					}
+				}
+				KeyspaceId keyspace = new(keyspaceName);
 				List<DataStoreReplicationPartition> partitions = Enumerable.Range(0, BlockAllInventories ? Partitions : 1)
 					.Select(index => new DataStoreReplicationPartition(keyspace, index == 0 ? "ab" : index.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
 				return Json(new DataStoreReplicationPartitions(partitions));
@@ -913,7 +1107,7 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 				int round = Volatile.Read(ref _round);
 				DataStoreSegmentReplicationLogEvent segment = _segments.GetOrAdd((path[5], type, round), key =>
 				{
-					byte[] bytes = SegmentBytes(type, round);
+					byte[] bytes = SegmentBytes(type, round, RefPayloads.GetValueOrDefault(key.Keyspace));
 					DataStoreSegmentId id = DataStoreSegmentId.NewId();
 					_bytes[id] = bytes;
 					return new(new KeyspaceId(key.Keyspace), type, "ab", id, bytes.Length);
@@ -934,11 +1128,11 @@ public class DataStoreReplicationIsolationTests : FunctionalTestBase
 
 	private static DataStorePartitionKey CidKey(int version) => DataStoreCidRecord.GetPartitionKey(ContentId.FromBlobIdentifier(BlobId.FromBlob(new byte[] { (byte)version })));
 
-	private static byte[] SegmentBytes(TableType type, int version)
+	private static byte[] SegmentBytes(TableType type, int version, CbObject? refPayload = null)
 	{
 		byte[] mutation = new byte[12];
 		mutation[^1] = (byte)version;
-		byte[] blob = CbObject.Empty.GetView().ToArray();
+		byte[] blob = (refPayload ?? CbObject.Empty).GetView().ToArray();
 		byte[] payload = type == TableType.Ref
 			? DataStoreRefRecord.Serialize(new DataStoreRefRecord(BlobId.FromBlob(blob), blob) { Metadata = new(new CbObjectId(mutation), DateTime.UtcNow.Ticks, false, true) })
 			: DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { (byte)version })) { Weight = version });

@@ -64,7 +64,7 @@ public class ReplicationSettingsTests
 		ReplicationSettings settings = new() { Enabled = true, Replicators = null! };
 		ValidationResult[] results = settings.Validate(new ValidationContext(settings)).ToArray();
 		Assert.IsTrue(results.Any(result => result.MemberNames.Contains(nameof(ReplicationSettings.Replicators))));
-		DataStoreReplicationSettingsValidator validator = new(Mock.Of<INamespacePolicyResolver>());
+		DataStoreReplicationSettingsValidator validator = new(Mock.Of<INamespacePolicyResolver>(), Mock.Of<IOptionsMonitor<NamespaceSettings>>());
 		Assert.IsTrue(validator.Validate(null, settings).Failed);
 		ServiceCollection services = new();
 		services.AddOptions<ReplicationSettings>().Configure(options =>
@@ -165,7 +165,7 @@ public class ReplicationSettingsTests
 	public void ResolvedBudgetValidationLeavesDisabledAndLegacyReplicatorsAlone()
 	{
 		Mock<INamespacePolicyResolver> policies = new(MockBehavior.Strict);
-		DataStoreReplicationSettingsValidator validator = new(policies.Object);
+		DataStoreReplicationSettingsValidator validator = new(policies.Object, Mock.Of<IOptionsMonitor<NamespaceSettings>>());
 		ReplicationSettings settings = new() { Replicators = new() { new() { Version = ReplicatorVersion.DataStore, NamespacesToReplicate = new() { "first", "second" }, MaxParallelReplications = 1 } } };
 		Assert.IsTrue(validator.Validate(null, settings).Succeeded);
 		settings.Enabled = true;

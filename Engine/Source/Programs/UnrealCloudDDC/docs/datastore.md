@@ -472,13 +472,19 @@ The DataStore replicator discovers keyspace/prefix pairs for each selected table
 
 `NamespaceToReplicate` must be a concrete namespace. Ref discovery selects exactly that namespace's keyspace. CID discovery selects the entire source storage pool, including mappings used by other namespaces sharing that pool. The worker rejects discovered keyspaces that differ from the destination namespace's Ref keyspace or normalized CID pool; it does not remap across pools. Shared CID pool transfers can reuse complete-segment receipts from the same source. Payload bytes continue through a separate Blobs replicator.
 
-Deploy source API support before upgrading workers. The updated worker requires the discovery and partition endpoints and does not fall back to the legacy regional inventory. Discovery alone accepts `?namespace=*` or an omitted filter for eligible keyspaces in the configured current-site S3 buckets, using the same bucket mappings as regional enumeration; wildcard replicator configuration is unsupported. Empty or malformed filters are rejected. A concrete namespace without an applicable policy returns 404.
+Deploy source API support before upgrading workers. The updated worker requires the discovery and partition endpoints and does not fall back to the legacy regional inventory. Discovery alone accepts `?namespace=*` or an omitted filter for eligible keyspaces in the configured current-site S3 buckets, using the same bucket mappings as regional enumeration. Replicator selectors instead expand locally as described below; workers send concrete namespace requests, not wildcard discovery requests. Empty or malformed filters are rejected. A concrete namespace without an applicable policy returns 404.
 
 Memory holds the discovery list and each active partition's complete inventory for sorting. Concurrency is bounded, but metadata bytes are not; one very large partition can still require a large response and allocation. This protocol breaks up the serial regional HTTP inventory without eliminating per-partition S3 LIST costs. Measure discovery size/latency, the largest partition inventory, and time to first import before introducing pagination or byte limits.
 
 ### Independent namespace and table passes
 
-A DataStore replicator accepts exactly one namespace configuration: the existing `NamespaceToReplicate` value or a nonempty `NamespacesToReplicate` list. Refs and Blobs replicators require the singular setting. Validation checks the bound settings object: blank, wildcard and malformed entries, empty lists, and both forms together are invalid. Standard configuration-provider behavior applies; an empty YAML collection may be treated as omitted during binding. Names use normal namespace identity rules; duplicates are removed and ordering has no effect on checkpoint identity. The list is an allowlist: no namespace policy enumeration expands it.
+A DataStore replicator accepts exactly one namespace configuration: the existing `NamespaceToReplicate` value or a nonempty `NamespacesToReplicate` list. Refs and Blobs replicators require the singular setting. Validation checks the bound settings object: blank or malformed entries, empty lists, and both forms together are invalid. The singular setting remains concrete-only. Standard configuration-provider behavior applies; an empty YAML collection may be treated as omitted during binding. Names use normal namespace identity rules; duplicates are removed and ordering has no effect on checkpoint identity. The DataStore list supports these selectors:
+
+- `ue.ddc`: a literal namespace, including names using only the fallback policy, as before.
+- `*`, `ue.*`, `*.ddc`: include matching concrete destination `Namespaces:Policies` keys. `*` matches zero or more characters, including dots, across the complete name; multiple stars have no separate meaning.
+- `!ue.user-builds`, `!*.temp-builds`: exclude exact names or matches from the union of positive selections. Exclusions always win, regardless of ordering; a later literal cannot re-include a name.
+
+Matching uses normal ASCII case normalization and ordinal identity. Only `*` and one leading `!` are supported, not regex, `?`, character classes or escaping. At least one positive selector and one resolved namespace are required; use `["*", "!*.temp-builds"]`, not an exclusion-only list. Individual unmatched patterns/exclusions are allowed and logged once at startup (exclusions are matched against the positive selection). Concrete policy keys must be lowercase; malformed or mixed-case keys fail wildcard expansion rather than risk a fallback storage-pool mapping. Selector text still accepts ASCII capitals. Wildcard exclusions alone do not enumerate policy keys when all inclusions are literals. A wildcard never instantiates the fallback policy key `*` or includes `jupiter-internal`; the latter can still be explicitly listed. A source-only namespace or a namespace accepted solely by the fallback policy must be explicitly listed or have a named destination policy. This is local startup expansion, not source discovery or hot membership updates.
 
 ```yaml
 Replication:
@@ -500,9 +506,26 @@ Membership, storage-pool assignments and job budgets take effect after restart. 
 
 Ref discovery excludes unlisted namespaces. CID discovery still covers each selected namespace's **whole storage pool**, including mappings associated with unlisted namespaces in that pool. Use separate pools if regional-only metadata must be excluded, and audit other replicators separately. Namespaces sharing a pool within one configuration share CID inventory and transfer in both Seed and Merge modes. Seed retains its object-existence/copy behavior and does not create merge receipts. Use one replicator with `NamespacesToReplicate` for namespaces that should use the same source, mode, age policy and worker budget. Separate replicator entries remain independent and can duplicate shared-pool CID work.
 
+### Wildcard selection and CID pools
+
+To include all named destination namespaces except user-builds and temp-builds for every project:
+
+```yaml
+NamespacesToReplicate:
+  - "*"
+  - "!*.user-builds"
+  - "!*.temp-builds"
+```
+
+**CID pools are selected after namespace filtering:** a pool is skipped when none of its namespaces are selected, and replicated once in full when any is selected. This also applies to CID-only replication (`DataStoreTableTypes: [Cid]`). If excluded `fortnite.user-builds` and `fortnite.temp-builds` share a dedicated `regional-builds` pool, that pool has no CID work. If included `fortnite.sddc` also uses it, the entire pool replicates, including mappings referenced only by excluded Ref data. Excluded namespaces do not gain status views or checkpoint updates from that shared job. No per-CID Ref ownership filtering occurs; use separate pools if excluded metadata must never cross regions.
+
+Quote wildcard/exclusion strings in YAML. For Fortnite-only exclusions use `"!fortnite.user-builds"` and `"!fortnite.temp-builds"`; the same whole-pool rule applies. Suffix patterns are not namespace-type categories: `!*.user-builds` does not match `fortnite.user-builds.archive` or differently named namespaces.
+
+Adding or removing a named policy, or changing selectors, takes effect after restart. The resolved namespace set, CID pools with their included members, physical job count and worker budget are logged once at construction. Increase the budget if expansion adds more jobs than available workers; the service fails startup rather than silently dropping namespaces or increasing concurrency. Equivalent literal and selector lists retain existing checkpoints and receipts when replicator name/source stay unchanged. Exclusions stop future work after restart without deleting imported data, receipts or checkpoints. Separate Blobs replicators, on-demand transfers and other DataStore replicator entries are unaffected.
+
 Aggregate checkpoints advance after every selected table in that namespace has completed a traversal; they may stay old while a faster table is healthy. Monitor `datastore-replication.pass.duration` (outcomes include completed, completed_with_failures, failed and canceled), `pass.running`, `pass.completed-age`, inventory age/coverage and oldest outstanding age by replicator, namespace and table. Checkpoint-store failures retry independently of imports. A canceled/failed traversal does not complete its checkpoint round. A shared CID traversal contributes to each participating namespace's own round; a source-policy mismatch excludes only that namespace's CID completion. Resetting one namespace invalidates only its own summaries. Physical CID metrics are emitted once under the first namespace in ordinal order for that pool; other namespaces omit CID gauges, while their status still includes the shared running job.
 
-Canary an equivalent singleton list before combining namespaces. Check repeated Ref progress, exclusion of an unlisted namespace and backend/resource limits. Older binaries require restoring singular configurations on rollback; retained names and sources preserve checkpoint identity, and segment receipts remain compatible.
+Canary an equivalent singleton list before combining namespaces. Check repeated Ref progress, exclusion of an unlisted namespace and backend/resource limits. Before rolling back, restore a literal list or singular configuration supported by the older binary; retained names and sources preserve checkpoint identity, and segment receipts remain compatible.
 
 The Helm chart accepts `NamespacesToReplicate` on each `config.Replication.Replicators` or `worker.config.Replication.Replicators` entry. Its legacy singular field is `Namespace`; omit that field when supplying the list. `DataStoreTableTypes` and `MaxSegmentAge` are passed through to the service.
 

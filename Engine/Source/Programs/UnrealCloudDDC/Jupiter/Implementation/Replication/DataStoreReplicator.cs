@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Jupiter.Implementation;
 
@@ -20,9 +21,9 @@ public class DataStoreReplicator : IReplicator
 	private readonly DataStoreNamespaceReplicator[] _namespaces;
 	private bool _disposed;
 
-	public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore, TimeProvider? clock = null)
+	public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver, IDataStoreObjectStore objectStore, IOptionsMonitor<NamespaceSettings> namespaceSettings, TimeProvider? clock = null)
 	{
-		NamespaceId[] namespaces = replicatorSettings.ResolveNamespaces();
+		NamespaceId[] namespaces = replicatorSettings.ParseNamespaceSelection().Resolve(namespaceSettings.CurrentValue.Policies.Keys, out string[] unmatchedSelectors);
 		TableType[] types = replicatorSettings.ResolveDataStoreTables().Where(mergeImporter.SupportsTable).ToArray();
 		if (!Enum.IsDefined(replicatorSettings.DataStoreReplicationMode) || replicatorSettings.MaxSegmentAge <= TimeSpan.Zero)
 		{
@@ -56,7 +57,18 @@ public class DataStoreReplicator : IReplicator
 			}
 			_namespaces = contexts.ToArray();
 			DataStoreReplicationJob[] jobs = Jobs.ToArray();
-			int budget = replicatorSettings.ResolveDataStoreBudget(jobs.Length);
+			int budget = replicatorSettings.ResolveDataStoreBudget(jobs.Length, namespaces.Length);
+			logger.LogInformation("DataStore replicator {Name}: selectors {Selectors} resolved to namespaces {Namespaces}; {JobCount} jobs share {Budget} workers",
+				replicatorSettings.ReplicatorName, String.Join(",", replicatorSettings.NamespacesToReplicate ?? new() { replicatorSettings.NamespaceToReplicate }), String.Join(",", namespaces), jobs.Length, budget);
+			foreach ((KeyspaceId pool, DataStoreReplicationJob job) in cidJobs)
+			{
+				logger.LogInformation("DataStore replicator {Name}: CID pool {Pool} includes namespace members {Namespaces}",
+					replicatorSettings.ReplicatorName, pool, String.Join(",", job.Namespaces.Select(context => context.Info.NamespaceToReplicate)));
+			}
+			foreach (string selector in unmatchedSelectors)
+			{
+				logger.LogWarning("DataStore replicator {Name}: namespace selector {Selector} matched no eligible namespaces in the positive selection", replicatorSettings.ReplicatorName, selector);
+			}
 			for (int index = 0; index < jobs.Length; index++)
 			{
 				DataStoreReplicationJob job = jobs[index];
