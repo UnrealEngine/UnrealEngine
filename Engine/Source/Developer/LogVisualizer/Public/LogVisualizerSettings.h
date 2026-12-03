@@ -136,7 +136,7 @@ private:
 
 struct FCategoryFiltersManager;
 
-UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (PythonType))
 class ULogVisualizerSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()

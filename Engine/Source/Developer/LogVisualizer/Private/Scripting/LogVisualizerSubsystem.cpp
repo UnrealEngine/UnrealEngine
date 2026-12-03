@@ -267,6 +267,19 @@ namespace UE::LogVisualizer::Private
 		return Recorded;
 	}
 
+	// The two row rules of SLogVisualizerTimeline::UpdateVisibility (SVisualLoggerTimeline.cpp) that FVisualLoggerDBRow::IsRowVisible lacks.
+	// Copied because the original is a private widget member that also sets widget and selection state.
+	bool IsRowHiddenByClassFilter(const FVisualLoggerDBRow& Row)
+	{
+		return !FVisualLoggerFilters::Get().MatchObjectName(Row.GetOwnerClassName().ToString());
+	}
+
+	bool IsRowTrivial(const FVisualLoggerDBRow& Row)
+	{
+		const ULogVisualizerSettings* Settings = GetDefault<ULogVisualizerSettings>();
+		return Settings->bIgnoreTrivialLogs && Row.GetItems().Num() <= Settings->TrivialLogsThreshold;
+	}
+
 	// Whether the file at CanonicalPath starts with a Visual Logger frame tag; false for an unreadable or short file.
 	bool IsVisualLoggerFile(const FString& CanonicalPath)
 	{
@@ -487,10 +500,13 @@ bool ULogVisualizerSubsystem::IsWindowOpen()
 
 TArray<FVisualLoggerOwnerInfo> ULogVisualizerSubsystem::GetOwners()
 {
-	UE::LogVisualizer::Private::FlushIntoStore();
+	using namespace UE::LogVisualizer::Private;
+
+	FlushIntoStore();
 
 	TArray<FVisualLoggerOwnerInfo> Owners;
 	const FVisualLoggerDatabase& Database = FVisualLoggerDatabase::Get();
+	const bool bWindowOpen = FLogVisualizerStore::Get().IsWindowOpen();
 	for (FVisualLoggerDatabase::FConstRowIterator It = Database.GetConstRowIterator(); It; ++It)
 	{
 		const TArray<FVisualLogDevice::FVisualLogEntryItem>& Items = It->GetItems();
@@ -501,7 +517,9 @@ TArray<FVisualLoggerOwnerInfo> ULogVisualizerSubsystem::GetOwners()
 		Info.NumEntries = Items.Num();
 		Info.FirstTimeStamp = Items.IsEmpty() ? 0.0 : Items[0].Entry.TimeStamp;
 		Info.LastTimeStamp = Items.IsEmpty() ? 0.0 : Items.Last().Entry.TimeStamp;
-		Info.bVisibleInWindow = Database.IsRowVisible(Info.OwnerName);
+		// the window's own writers can re-show a row the class filter or the trivial rule hides, so those two are evaluated here
+		const bool bHiddenByRowRules = bWindowOpen && (IsRowHiddenByClassFilter(*It) || IsRowTrivial(*It));
+		Info.bVisibleInWindow = Database.IsRowVisible(Info.OwnerName) && !bHiddenByRowRules;
 		Info.bSelected = Database.IsRowSelected(Info.OwnerName);
 		Info.CurrentEntryIndex = It->GetCurrentItemIndex();
 	}
@@ -945,6 +963,25 @@ void ULogVisualizerSubsystem::SetOwnerClassFilter(const TArray<FString>& ClassNa
 		Filters.SelectObject(ClassName);
 	}
 	FLogVisualizer::Get().GetEvents().OnFiltersChanged.Broadcast();
+
+	// the window's handler of that broadcast re-shows every row its entries keep visible, class-filtered ones included;
+	// the menu path does not broadcast
+	// only hiding by class here: showing is left to that handler, and a trivial row hidden here could stay hidden after the preference is turned off
+	if (FLogVisualizerStore::Get().IsWindowOpen())
+	{
+		TArray<FName> ClassFilteredRows;
+		for (FVisualLoggerDatabase::FConstRowIterator It = FVisualLoggerDatabase::Get().GetConstRowIterator(); It; ++It)
+		{
+			if (IsRowHiddenByClassFilter(*It))
+			{
+				ClassFilteredRows.Add(It->GetOwnerName());
+			}
+		}
+		for (const FName Row : ClassFilteredRows)
+		{
+			FVisualLoggerDatabase::Get().SetRowVisibility(Row, false);
+		}
+	}
 }
 
 FString ULogVisualizerSubsystem::GetLogSearchString()
@@ -967,7 +1004,9 @@ void ULogVisualizerSubsystem::SavePersistentFilters()
 	if (!Settings->bPersistentFilters)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
-			TEXT("SavePersistentFilters: 'Persistent Filters' is off in the Visual Logger settings; nothing is saved."));
+			TEXT("SavePersistentFilters: 'Persistent Filters' is off in the Visual Logger settings; nothing is saved. ")
+			TEXT("The setting is under Editor Preferences > Advanced > Visual Logger; ")
+			TEXT("in Python, persistent_filters on the default object of unreal.LogVisualizerSettings."));
 		return;
 	}
 	Settings->SavePersistentData();
@@ -980,7 +1019,9 @@ void ULogVisualizerSubsystem::ClearPersistentFilters()
 	if (!Settings->bPersistentFilters)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
-			TEXT("ClearPersistentFilters: 'Persistent Filters' is off in the Visual Logger settings; nothing is kept."));
+			TEXT("ClearPersistentFilters: 'Persistent Filters' is off in the Visual Logger settings; nothing is kept. ")
+			TEXT("The setting is under Editor Preferences > Advanced > Visual Logger; ")
+			TEXT("in Python, persistent_filters on the default object of unreal.LogVisualizerSettings."));
 		return;
 	}
 	Settings->ClearPersistentData();

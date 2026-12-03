@@ -38,7 +38,11 @@ struct FVisualLoggerOwnerInfo
 	double LastTimeStamp = 0.0;
 
 	/**
-	 * False when an open window hides the row (class filter, owner search, every entry filtered out).
+	 * False when the filters of an open window hide the row: the owner class filter,
+	 * Ignore Trivial Logs (ignore_trivial_logs, trivial_logs_threshold), the owner search, or every entry filtered out.
+	 * The class filter and the trivial rule are read from the filter state on each call, so this is the filters' verdict, not always what is drawn:
+	 * the window can draw such a row again, for example after the row gets a new entry, after a category, search or filter-volume change
+	 * (a trivial row also after SetOwnerClassFilter), and when it opens over captured data.
 	 * Also false after SetOwnerVisible(Owner, false), with or without a window.
 	 * That lasts until an open window recomputes the row's visibility or the window closes, which resets visibility.
 	 */
@@ -356,6 +360,10 @@ enum class EVisualLoggerEntryStep : uint8
  * The store holds them when something captures them.
  * An owner that logs again this tick gets a second entry with the same time stamp.
  * ClearData flushes the recorder too, then drops what reached the store.
+ * The Visual Logger preferences (Editor Preferences > Advanced > Visual Logger) are unreal.LogVisualizerSettings.
+ * Read and write them on its default object:
+ *   unreal.get_default_object(unreal.LogVisualizerSettings).set_editor_property("persistent_filters", True)
+ * A write that changes the value is saved and reaches an open window, as an edit in the preferences page does; unlike the page, it is not clamped.
  */
 UCLASS(MinimalAPI)
 class ULogVisualizerSubsystem : public UEditorSubsystem, public IToolsetProvider
@@ -365,7 +373,8 @@ class ULogVisualizerSubsystem : public UEditorSubsystem, public IToolsetProvider
 public:
 	/**
 	 * Captures recorded entries into the store without the window.
-	 * Captured data persists across play sessions unless "Reset Data With New Session" is on in the Visual Logger settings.
+	 * Captured data persists across play sessions
+	 * unless "Reset Data With New Session" (reset_data_with_new_session) is on in the Visual Logger settings.
 	 * It outlives closing the window while capture is on.
 	 * ClearData empties the store.
 	 * Past MaxEntries the oldest entries of the largest owners are dropped, but every owner keeps its last entry.
@@ -390,7 +399,7 @@ public:
 
 	/**
 	 * Holds incoming entries while paused and delivers them on resume.
-	 * With "Use Players Only For Pause" on, every world gets players-only.
+	 * With "Use Players Only For Pause" (use_players_only_for_pause) on, every world gets players-only.
 	 * Raises when pausing while not recording.
 	 * Stopping the recording resumes.
 	 * Ending the capture (capture off and window closed) resumes and drops the held entries.
@@ -404,8 +413,8 @@ public:
 
 	/**
 	 * Whether the persisted filters were loaded for script use this editor session, or found loaded by an open window.
-	 * While it is false and Persistent Filters is on, the next filter call or ClearData sets it, loading the persisted filters into the live ones
-	 * unless a window is open.
+	 * While it is false and Persistent Filters (persistent_filters) is on, the next filter call or ClearData sets it,
+	 * loading the persisted filters into the live ones unless a window is open.
 	 * Test fixtures that call those functions save this before and restore it after, so a test run does not take the user's load.
 	 */
 	static LOGVISUALIZER_API bool ArePersistentFiltersLoaded();
@@ -584,6 +593,8 @@ public:
 
 	/**
 	 * Replaces the class filter with class names recorded owners use, as GetOwners reports them.
+	 * With a window open the rows of the other classes are hidden, as the Filter by class menu does.
+	 * Rows hidden by Ignore Trivial Logs are shown again by this call, as by any filter change.
 	 * Raises for a name no owner uses.
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
@@ -591,7 +602,7 @@ public:
 
 	/**
 	 * The search string of the Filters bar.
-	 * With "Search Inside Logs" on in the Visual Logger settings it filters the text lines, otherwise the category names.
+	 * With "Search Inside Logs" (search_inside_logs) on in the Visual Logger settings it filters the text lines, otherwise the category names.
 	 * The window's box is not retyped.
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
@@ -606,7 +617,7 @@ public:
 
 	/**
 	 * Writes the filters in use to the per-project editor settings, as closing the window does.
-	 * Raises with "Persistent Filters" off.
+	 * Raises with "Persistent Filters" (persistent_filters) off.
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static void SavePersistentFilters();
@@ -614,7 +625,7 @@ public:
 	/**
 	 * Empties the persisted filters in the settings file.
 	 * The ones in use stay until the editor restarts.
-	 * Raises with "Persistent Filters" off.
+	 * Raises with "Persistent Filters" (persistent_filters) off.
 	 * An open window saves the filters in use again when it closes, undoing the clear.
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
@@ -637,6 +648,7 @@ public:
 	/**
 	 * Hides or shows a row.
 	 * An open window recomputes row visibility from its filters, which overrides this.
+	 * Showing a row that the class filter or Ignore Trivial Logs hides draws it in the window, but its bVisibleInWindow stays false.
 	 * Raises for an unknown owner.
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Write"))

@@ -860,7 +860,8 @@ namespace UE::LogVisualizer::Private
 		}
 		else if (!World->bPlayersOnly && !World->bPlayersOnlyPending)
 		{
-			OutReason = TEXT("the session is not players-only; pause the Visual Logger with 'Use Players Only For Pause' on");
+			OutReason = TEXT("the session is not players-only; pause the Visual Logger with 'Use Players Only For Pause' on ")
+				TEXT("(in Python, use_players_only_for_pause on the default object of unreal.LogVisualizerSettings)");
 		}
 		else if (GEditor == nullptr || GEditor->bIsSimulatingInEditor)
 		{

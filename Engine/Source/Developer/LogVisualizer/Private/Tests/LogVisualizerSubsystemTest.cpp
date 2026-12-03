@@ -56,7 +56,8 @@ namespace UE::LogVisualizer::Tests
 	 * A recording session the tests write into: a Game world with one actor owner, a counting clock so every Log call is its own entry,
 	 * the test category forced to record, and data capture on.
 	 * On destruction it restores what can be read back: the recording, trace and capture flags, the category filter state,
-	 * the persisted filters' load latch, and the settings and each world's players-only flags it touched.
+	 * the persisted filters' load latch, the settings it touched (Ignore Trivial Logs and its threshold included),
+	 * and each world's players-only flags it touched.
 	 * It cannot restore the store (cleared on both ends), a file recording in progress (stopped), the capture cap or a custom time stamp function.
 	 */
 	class FRecordingFixture
@@ -89,6 +90,8 @@ namespace UE::LogVisualizer::Tests
 			bWasUsingPlayersOnlyForPause = GetMutableDefault<ULogVisualizerSettings>()->bUsePlayersOnlyForPause;
 			bWereGraphsEnabled = GetDefault<ULogVisualizerSessionSettings>()->bEnableGraphsVisualization;
 			bWasResettingWithNewSession = GetMutableDefault<ULogVisualizerSettings>()->bResetDataWithNewSession;
+			bWasIgnoringTrivialLogs = GetDefault<ULogVisualizerSettings>()->bIgnoreTrivialLogs;
+			SavedTrivialLogsThreshold = GetDefault<ULogVisualizerSettings>()->TrivialLogsThreshold;
 			// read before the ClearData below, which can load the persisted filters and latch the load
 			bWerePersistentFiltersLoaded = UE::LogVisualizer::Private::FLogVisualizerStore::Get().ArePersistentFiltersLoaded();
 
@@ -179,6 +182,8 @@ namespace UE::LogVisualizer::Tests
 			GetMutableDefault<ULogVisualizerSessionSettings>()->bEnableGraphsVisualization = bWereGraphsEnabled;
 			UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetAutoScrollEnabled(false);
 			GetMutableDefault<ULogVisualizerSettings>()->bResetDataWithNewSession = bWasResettingWithNewSession;
+			GetMutableDefault<ULogVisualizerSettings>()->bIgnoreTrivialLogs = bWasIgnoringTrivialLogs;
+			GetMutableDefault<ULogVisualizerSettings>()->TrivialLogsThreshold = SavedTrivialLogsThreshold;
 			ULogVisualizerSubsystem::SetDataCaptureEnabled(bWasCaptureEnabled);
 			UE::LogVisualizer::Private::FLogVisualizerStore::Get().SetWindowCaptureEnabled(bWasWindowCapturing);
 			Logger.SetIsRecording(bWasRecording);
@@ -249,6 +254,21 @@ namespace UE::LogVisualizer::Tests
 			return bWasResettingWithNewSession;
 		}
 
+		// The live filters as they were before the case.
+		const FVisualLoggerFiltersData& GetSavedFilters() const
+		{
+			return SavedFilters;
+		}
+
+		// Puts back the user's values of the preferences the fixture overrides, before something saves the whole settings config.
+		void RestoreSavedPreferences() const
+		{
+			ULogVisualizerSettings* Settings = GetMutableDefault<ULogVisualizerSettings>();
+			Settings->bResetDataWithNewSession = bWasResettingWithNewSession;
+			Settings->bIgnoreTrivialLogs = bWasIgnoringTrivialLogs;
+			Settings->TrivialLogsThreshold = SavedTrivialLogsThreshold;
+		}
+
 		static const FVisualLoggerCategoryFilterInfo* FindCategory(const TArray<FVisualLoggerCategoryFilterInfo>& Filters, const FName Category)
 		{
 			return Filters.FindByPredicate([Category](const FVisualLoggerCategoryFilterInfo& Info) { return Info.Category == Category; });
@@ -274,7 +294,80 @@ namespace UE::LogVisualizer::Tests
 		bool bWasUsingPlayersOnlyForPause = true;
 		bool bWereGraphsEnabled = false;
 		bool bWasResettingWithNewSession = false;
+		bool bWasIgnoringTrivialLogs = false;
+		int32 SavedTrivialLogsThreshold = 0;
 		bool bWerePersistentFiltersLoaded = false;
+	};
+
+	/**
+	 * Opens the Visual Logger window for a case, or uses the one already open.
+	 * A closing window saves the whole settings config and, with Persistent Filters on, the live filters as the persisted ones.
+	 * So on destruction it puts back the user's preferences and the filters the window loaded before it closes a window it opened.
+	 */
+	class FScopedWindow
+	{
+	public:
+		explicit FScopedWindow(const FRecordingFixture& InFixture)
+			: Fixture(InFixture)
+			, bWasOpen(ULogVisualizerSubsystem::IsWindowOpen())
+		{
+			ULogVisualizerSubsystem::OpenWindow();
+			// what the window loaded from the persisted filters, marked in use so the closing save keeps every category
+			LoadedFilters = FVisualLoggerFilters::Get();
+			for (FCategoryFilter& Filter : LoadedFilters.Categories)
+			{
+				Filter.bIsInUse = true;
+			}
+			// the window's replay can list the test category, which the closing save would then persist for the user
+			const FString TestCategory = FRecordingFixture::CategoryName().ToString();
+			const auto IsTestCategory = [&TestCategory](const FCategoryFilter& Filter) { return Filter.CategoryName == TestCategory; };
+			if (!Fixture.GetSavedFilters().Categories.ContainsByPredicate(IsTestCategory))
+			{
+				LoadedFilters.Categories.RemoveAll(IsTestCategory);
+			}
+		}
+
+		~FScopedWindow()
+		{
+			if (bWasOpen)
+			{
+				return;
+			}
+			const FTabId WindowTab(UE::LogVisualizer::Private::FLogVisualizerStore::WindowTabName);
+			if (const TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->FindExistingLiveTab(WindowTab))
+			{
+				Fixture.RestoreSavedPreferences();
+				FVisualLoggerFilters::Get().InitWith(LoadedFilters);
+				Tab->RequestCloseTab();
+			}
+		}
+
+	private:
+		const FRecordingFixture& Fixture;
+		FVisualLoggerFiltersData LoadedFilters;
+		bool bWasOpen = false;
+	};
+
+	// Two owners of different classes, each with one entry: the fixture's owner and a plain actor.
+	struct FTwoClassOwners
+	{
+		explicit FTwoClassOwners(FRecordingFixture& Fixture)
+		{
+			Plain = Fixture.World->SpawnActor<AActor>();
+			Fixture.Log();
+			++Fixture.Clock;
+			UE_VLOG(Plain, LogVisualLoggerScriptingTest, Log, TEXT("plain"));
+			TestRow = Fixture.OwnerRow();
+			PlainRow = ULogVisualizerSubsystem::GetOwnerName(Plain);
+			TestClass = Fixture.Owner->GetClass()->GetName();
+			PlainClass = Plain->GetClass()->GetName();
+		}
+
+		AActor* Plain = nullptr;
+		FName TestRow;
+		FName PlainRow;
+		FString TestClass;
+		FString PlainClass;
 	};
 
 	/**
@@ -1569,6 +1662,32 @@ void FLogVisualizerSubsystemSpec::Define()
 			TestTrue(TEXT("clear raises when off"), CaptureRaise([]() { ULogVisualizerSubsystem::ClearPersistentFilters(); }).Contains(TEXT("off")));
 		});
 
+		It(TEXT("names the Python preference in the persistent filter errors"), [this]()
+		{
+			ULogVisualizerSettings* Settings = GetMutableDefault<ULogVisualizerSettings>();
+			const bool bWasPersistent = Settings->bPersistentFilters;
+			ON_SCOPE_EXIT
+			{
+				Settings->bPersistentFilters = bWasPersistent;
+			};
+			Settings->bPersistentFilters = false;
+			const FString SaveRaise = CaptureRaise([]() { ULogVisualizerSubsystem::SavePersistentFilters(); });
+			const FString ClearRaise = CaptureRaise([]() { ULogVisualizerSubsystem::ClearPersistentFilters(); });
+			for (const FString* Raised : { &SaveRaise, &ClearRaise })
+			{
+				TestTrue(TEXT("property named"), Raised->Contains(TEXT("persistent_filters")));
+				TestTrue(TEXT("class named"), Raised->Contains(TEXT("unreal.LogVisualizerSettings")));
+			}
+		});
+
+#if WITH_METADATA
+		It(TEXT("exports the preferences to Python"), [this]()
+		{
+			TestTrue(TEXT("ULogVisualizerSettings carries PythonType, on which the docs and errors naming unreal.LogVisualizerSettings rely")
+				, ULogVisualizerSettings::StaticClass()->HasMetaData(TEXT("PythonType")));
+		});
+#endif // WITH_METADATA
+
 		It(TEXT("loads the persisted filters on the first filter call without a window, and only once"), [this]()
 		{
 			// an open window loads the persisted filters itself, so the script path is exercised with the store detached from it
@@ -1710,6 +1829,136 @@ void FLogVisualizerSubsystemSpec::Define()
 			TestTrue(TEXT("visible")
 				, CaptureRaise([]() { ULogVisualizerSubsystem::SetOwnerVisible(TEXT("Nobody"), false); }).Contains(TEXT("unknown owner")));
 			TestTrue(TEXT("remove"), CaptureRaise([]() { ULogVisualizerSubsystem::RemoveOwner(TEXT("Nobody")); }).Contains(TEXT("unknown owner")));
+		});
+
+		// Opens the window for a row case; false, with an info line, when there is no user interface to open it in.
+		const auto OpenWindowFor = [this](TOptional<FScopedWindow>& Window) -> bool
+		{
+			if (!FSlateApplication::IsInitialized())
+			{
+				AddInfo(TEXT("Slate is not initialized, so there is no window to open; the case does not apply"));
+				return false;
+			}
+			Window.Emplace(*Fixture);
+			if (!TestTrue(TEXT("window open"), ULogVisualizerSubsystem::IsWindowOpen()))
+			{
+				return false;
+			}
+			// the user's Ignore Trivial Logs, and the class filter and search string the window loaded, would hide the rows these cases log
+			// the fixture restores all three
+			GetMutableDefault<ULogVisualizerSettings>()->bIgnoreTrivialLogs = false;
+			ULogVisualizerSubsystem::SetOwnerClassFilter({});
+			ULogVisualizerSubsystem::SetLogSearchString(FString());
+			return true;
+		};
+
+		It(TEXT("hides and reports the rows of other classes after SetOwnerClassFilter with the window open"), [this, OpenWindowFor]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			TOptional<FScopedWindow> Window;
+			if (!OpenWindowFor(Window))
+			{
+				return;
+			}
+			const FVisualLoggerDatabase& Database = FVisualLoggerDatabase::Get();
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+			TestTrue(TEXT("own class reported visible"), FRecordingFixture::InfoOf(Owners.TestRow).bVisibleInWindow);
+			TestFalse(TEXT("other class reported hidden"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			TestFalse(TEXT("other class hidden in the window"), Database.IsRowVisible(Owners.PlainRow));
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.PlainClass });
+			TestFalse(TEXT("swapped: first class reported hidden"), FRecordingFixture::InfoOf(Owners.TestRow).bVisibleInWindow);
+			TestTrue(TEXT("swapped: second class reported visible"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			TestFalse(TEXT("swapped: first class hidden in the window"), Database.IsRowVisible(Owners.TestRow));
+			TestTrue(TEXT("swapped: second class shown in the window"), Database.IsRowVisible(Owners.PlainRow));
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({});
+			TestTrue(TEXT("cleared: first reported visible"), FRecordingFixture::InfoOf(Owners.TestRow).bVisibleInWindow);
+			TestTrue(TEXT("cleared: second reported visible"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			TestTrue(TEXT("cleared: first shown in the window"), Database.IsRowVisible(Owners.TestRow));
+			TestTrue(TEXT("cleared: second shown in the window"), Database.IsRowVisible(Owners.PlainRow));
+		});
+
+		It(TEXT("keeps a class-filtered row reported hidden after a new entry and a category change"), [this, OpenWindowFor]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			TOptional<FScopedWindow> Window;
+			if (!OpenWindowFor(Window))
+			{
+				return;
+			}
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+
+			++Fixture->Clock;
+			UE_VLOG(Owners.Plain, LogVisualLoggerScriptingTest, Log, TEXT("plain again"));
+			TestFalse(TEXT("after a new entry"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+
+			ULogVisualizerSubsystem::SetCategoryFilter(FRecordingFixture::CategoryName(), true, EVisualLoggerVerbosity::Log);
+			TestFalse(TEXT("after a category change"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			TestTrue(TEXT("own class still reported visible"), FRecordingFixture::InfoOf(Owners.TestRow).bVisibleInWindow);
+		});
+
+		It(TEXT("reports a trivial row hidden with Ignore Trivial Logs on and the window open"), [this, OpenWindowFor]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			Fixture->Log();
+			TOptional<FScopedWindow> Window;
+			if (!OpenWindowFor(Window))
+			{
+				return;
+			}
+			ULogVisualizerSettings* Settings = GetMutableDefault<ULogVisualizerSettings>();
+			Settings->bIgnoreTrivialLogs = true;
+			Settings->TrivialLogsThreshold = 1;
+			TestTrue(TEXT("two entries pass"), FRecordingFixture::InfoOf(Owners.TestRow).bVisibleInWindow);
+			TestFalse(TEXT("one entry is trivial"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+		});
+
+		It(TEXT("reports SetOwnerVisible, which shows a class-filtered row while the filters still hide it"), [this, OpenWindowFor]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			TOptional<FScopedWindow> Window;
+			if (!OpenWindowFor(Window))
+			{
+				return;
+			}
+			ULogVisualizerSubsystem::SetOwnerVisible(Owners.PlainRow, false);
+			TestFalse(TEXT("hidden by script"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			ULogVisualizerSubsystem::SetOwnerVisible(Owners.PlainRow, true);
+			TestTrue(TEXT("shown by script"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+			ULogVisualizerSubsystem::SetOwnerVisible(Owners.PlainRow, true);
+			TestTrue(TEXT("drawn in the window"), FVisualLoggerDatabase::Get().IsRowVisible(Owners.PlainRow));
+			TestFalse(TEXT("still reported hidden by the class filter"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+		});
+
+		It(TEXT("reports neither the class filter nor trivial rows without a window"), [this]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			UE::LogVisualizer::Private::FLogVisualizerStore& Store = UE::LogVisualizer::Private::FLogVisualizerStore::Get();
+			const TSharedPtr<SVisualLogger> OpenWindow = Store.GetWindow();
+			Store.SetWindow(nullptr);
+			ON_SCOPE_EXIT
+			{
+				Store.SetWindow(OpenWindow);
+			};
+			ULogVisualizerSettings* Settings = GetMutableDefault<ULogVisualizerSettings>();
+			Settings->bIgnoreTrivialLogs = true;
+			Settings->TrivialLogsThreshold = 1;
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+			TestTrue(TEXT("other class reported visible"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
+			// a real window still receives the broadcast through its own delegates and recomputes the row
+			if (!OpenWindow.IsValid())
+			{
+				TestTrue(TEXT("row flag untouched"), FVisualLoggerDatabase::Get().IsRowVisible(Owners.PlainRow));
+			}
+			else
+			{
+				AddInfo(TEXT("a window is open, so the row flag is the window's to recompute and is not asserted"));
+			}
 		});
 	});
 
