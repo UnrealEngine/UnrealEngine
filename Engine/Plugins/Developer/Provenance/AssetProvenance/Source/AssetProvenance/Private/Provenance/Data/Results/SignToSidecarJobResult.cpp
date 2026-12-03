@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Provenance/Data/Results/SignToSidecarJobResult.h"
+
+#include "Misc/AssertionMacros.h"
+
+namespace UE::AssetProvenance
+{
+FSignToSidecarJobResult::FSignToSidecarJobResult(
+	FSignToSidecarJob InJob, TValueOrError<FSignToSidecarWithSettingsResult, FSignToSidecarWithSettingsError> InSigned
+	)
+	: Job(MoveTemp(InJob))
+	, Signed(MoveTemp(InSigned))
+{
+}
+
+FSignToSidecarJobResult::FSignToSidecarJobResult(FSignToSidecarJobResult&& InOther)
+	: Job(MoveTemp(InOther.Job))
+	, Signed(MoveTemp(InOther.Signed))
+{
+}
+
+FSignToSidecarJobResult& FSignToSidecarJobResult::operator=(FSignToSidecarJobResult&& InOther)
+{
+	// Signed first, so the replaced roll forward applies while the replaced data still exists.
+	Signed = MoveTemp(InOther.Signed);
+	Job = MoveTemp(InOther.Job);
+	return *this;
+}
+
+FSignToSidecarJobResult::~FSignToSidecarJobResult() = default;
+
+TUniquePtr<IDataProvenance> FSignToSidecarJobResult::ReleaseProvenance()
+{
+	checkf(Job.Provenance, TEXT("ReleaseProvenance was already called."));
+
+	// Before the data leaves: the caller can hand it to another thread, where the roll forward would race with that thread.
+	if (Signed.HasValue())
+	{
+		Signed.GetValue().Signed.PendingRollForward.Reset();
+	}
+	return MoveTemp(Job.Provenance);
+}
+}

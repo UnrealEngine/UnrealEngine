@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <atomic>
+
 namespace UE::AssetProvenance { class IAssetProvenanceModule; }
 
 namespace UE::ProvenanceC2PA
@@ -66,7 +68,14 @@ private:
 	 * Null until a capture or a pending roll forward needs it. Flipped false and reset by every recorded change, every roll forward, and this
 	 * object's destruction. A fresh one is allocated on the next need, so holders from before and after never share a flag.
 	 */
-	TSharedPtr<bool> VersionFreshnessFlag;
+	TSharedPtr<std::atomic<bool>> VersionFreshnessFlag;
+
+	/**
+	 * True while a signing call runs. Edits, CaptureAsIngredient and other signing calls ensure that it is false.
+	 * CaptureAsIngredient fails because a capture taken now would describe the version before the signature.
+	 * Once the roll forward applies, that capture is already out of date.
+	 */
+	std::atomic<bool> bIsSigning = false;
 
 	/** Reads every version of the asset, the work-in-progress manifest included. Also what ReadWorkingManifest goes through. */
 	FWorkingStoreReaderC2PA ManifestReader;

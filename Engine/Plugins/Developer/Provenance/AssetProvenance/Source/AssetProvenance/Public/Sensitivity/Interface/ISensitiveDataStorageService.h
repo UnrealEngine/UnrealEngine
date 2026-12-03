@@ -19,6 +19,8 @@ struct FSensitiveDataStorageArgs;
  * A kind of backend, registered with IAssetProvenanceModule under an FName that is written into every manifest.
  * Only writers store, and they are created from the service's own configuration. Readers are opened from data read back
  * from manifests, which anyone can write.
+ *
+ * Can be called from any thread.
  */
 class ISensitiveDataStorageService
 {

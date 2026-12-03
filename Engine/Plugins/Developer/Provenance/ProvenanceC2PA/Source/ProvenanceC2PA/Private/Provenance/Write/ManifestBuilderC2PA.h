@@ -8,6 +8,8 @@
 #include "Provenance/Settings/ProvenanceThumbnailSettings.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 // Declared outside the namespace because a USTRUCT cannot live in one.
 struct FAssetDataC2PA;
 
@@ -34,12 +36,14 @@ public:
 	 * @param InThumbnailSettings Read on every SetThumbnail, so that turning thumbnails off takes effect straight away.
 	 * @param InVersionFreshnessFlag The owning FUnrealDataProvenanceC2PA's own flag, invalidated here whenever an action, a thumbnail or the
 	 * all-actions statement is recorded. A reference, so that the owner reallocating it is seen immediately.
+	 * @param bInIsSigning The owning FUnrealDataProvenanceC2PA::bIsSigning. Must outlive this object.
 	 */
 	FManifestBuilderC2PA(
 		FAssetDataC2PA& InAssetData,
 		const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
 		TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
-		TSharedPtr<bool>& InVersionFreshnessFlag
+		TSharedPtr<std::atomic<bool>>& InVersionFreshnessFlag,
+		const std::atomic<bool>& bInIsSigning
 		);
 
 	//~ Begin IManifestBuilder Interface
@@ -65,6 +69,12 @@ private:
 	TAttribute<FProvenanceThumbnailSettings> ThumbnailSettings;
 
 	/** @see the constructor parameter of the same name. */
-	TSharedPtr<bool>& VersionFreshnessFlag;
+	TSharedPtr<std::atomic<bool>>& VersionFreshnessFlag;
+
+	/**
+	 * The owning FUnrealDataProvenanceC2PA::bIsSigning. FScopedSigningC2PA sets it for the length of a signing call, which can run on a worker.
+	 * Every edit checks it first, and ensures and does nothing while it is set, so the signed manifest does not change under the signer.
+	 */
+	const std::atomic<bool>& bIsSigning;
 };
 }

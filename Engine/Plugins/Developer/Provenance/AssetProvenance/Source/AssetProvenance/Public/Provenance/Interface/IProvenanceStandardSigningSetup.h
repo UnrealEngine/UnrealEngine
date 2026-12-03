@@ -10,7 +10,7 @@ namespace UE::AssetProvenance
  * Sets up signing for one provenance standard on this machine, and reports whether its signing works. Optional: register it
  * with the standard, in FProvenanceStandardRegistration::SigningSetup.
  *
- * Used by AssetProvenance right before signing. Implementations must not sign. Game thread only.
+ * Used by AssetProvenance right before signing. Implementations must not sign.
  */
 class IProvenanceStandardSigningSetup
 {
@@ -18,14 +18,14 @@ public:
 
 	/**
 	 * Configures signing with default credentials, e.g. by generating a local key and certificate and saving the per-user
-	 * settings, unless anything is configured already.
+	 * settings, unless anything is configured already. Game thread only.
 	 *
 	 * @return AlreadySetUp, without changing anything, if the user configured credentials, even ones that do not work:
 	 * those are never replaced. Default credentials that stopped working may be replaced.
 	 */
 	virtual ESetUpDefaultSigningResult SetUpDefaultSigningIfNeeded() = 0;
 
-	/** @return Whether signing can create its signer from the current settings. Logs why not. Never sets anything up. */
+	/** @return Whether signing can create its signer from the current settings. Logs why not. Never sets anything up. Any thread. */
 	virtual bool CanSign() const = 0;
 
 	virtual ~IProvenanceStandardSigningSetup() = default;

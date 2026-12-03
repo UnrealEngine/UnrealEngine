@@ -21,9 +21,6 @@ public:
 	/** On the game thread, loads the module on demand, like IAssetProvenanceModule::Get. Off it, the module must be loaded. */
 	static FAssetProvenanceModule& GetChecked();
 
-	/** GetSigningSetupWorkflow as the concrete type, which also offers PrepareSigning. */
-	FSigningSetupWorkflow& GetSigningSetupWorkflowImpl() { return *SigningSetupWorkflow; }
-
 	//~ Begin IModuleInterface Interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

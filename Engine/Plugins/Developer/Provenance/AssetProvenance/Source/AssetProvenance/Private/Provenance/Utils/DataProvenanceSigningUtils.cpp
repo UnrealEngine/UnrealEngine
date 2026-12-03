@@ -10,7 +10,7 @@
 #include "Provenance/Sensitive/SensitiveSigningSession.h"
 #include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
 #include "Provenance/Sensitive/StagedExportFile.h"
-#include "Provenance/Signing/SigningSetupWorkflow.h"
+#include "Provenance/Signing/ISigningSetupWorkflow.h"
 #include "Provenance/Utils/DataProvenanceSigningUtilsPrivate.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
 #include "Sensitivity/Data/SensitiveDataStorageArgs.h"
@@ -26,16 +26,15 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ErrorCodeType> BeginS
 	ErrorCodeType (*InToErrorCode)(ESensitiveSigningError)
 	)
 {
-	check(IsInGameThread());
+	FAssetProvenanceModule& Module = FAssetProvenanceModule::GetChecked();
 
 	// Before the session stores anything, so a missing signer costs no upload.
-	FSigningSetupWorkflow& Workflow = FAssetProvenanceModule::GetChecked().GetSigningSetupWorkflowImpl();
-	if (InProvenance.HasSensitiveInfo() && !Workflow.PrepareSigning(InStandardIdentifier))
+	if (InProvenance.HasSensitiveInfo() && !Module.GetSigningSetupWorkflow().PrepareSigning(InStandardIdentifier))
 	{
 		return MakeError(ErrorCodeType::SigningNotConfigured);
 	}
 
-	const FSensitiveDataSettings Settings = FAssetProvenanceModule::GetChecked().GetSettingsSnapshot().SensitiveData;
+	const FSensitiveDataSettings Settings = Module.GetSettingsSnapshot().SensitiveData;
 	TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session =
 		SensitiveSigningSessionUtils::BeginWithProjectSettings(InProvenance, InStorageArgs, Settings);
 	if (Session.HasError())
@@ -90,6 +89,52 @@ static ESensitiveDataSignOutcome GetOutcome(const FSensitiveSigningSession& InSe
 
 namespace UE::AssetProvenance::DataProvenanceSigningUtils
 {
+UE::Tasks::TTask<FSignAndEmbedToJobResult> LaunchSignAndEmbedTo(FSignAndEmbedToJob InJob)
+{
+	check(IsInGameThread());
+	check(InJob.Provenance && InJob.SourceFile && InJob.DestinationFile);
+
+	// The worker cannot set up signing, so it happens here.
+	ISigningSetupWorkflow& Workflow = FAssetProvenanceModule::GetChecked().GetSigningSetupWorkflow();
+	if (!Workflow.PrepareSigning(InJob.Standard.Identifier))
+	{
+		return UE::Tasks::MakeCompletedTask<FSignAndEmbedToJobResult>(
+			MoveTemp(InJob), MakeError(ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured)
+			);
+	}
+
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob)]() mutable
+	{
+		TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> Signed = SignAndEmbedTo(
+			*Job.Provenance, Job.Standard, *Job.SourceFile, *Job.DestinationFile, Job.Format, Job.Options
+			);
+		return FSignAndEmbedToJobResult(MoveTemp(Job), MoveTemp(Signed));
+	});
+}
+
+UE::Tasks::TTask<FSignToSidecarJobResult> LaunchSignToSidecar(FSignToSidecarJob InJob)
+{
+	check(IsInGameThread());
+	check(InJob.Provenance && InJob.ContentFile && InJob.SidecarFile);
+
+	// The worker cannot set up signing, so it happens here.
+	ISigningSetupWorkflow& Workflow = FAssetProvenanceModule::GetChecked().GetSigningSetupWorkflow();
+	if (!Workflow.PrepareSigning(InJob.Standard.Identifier))
+	{
+		return UE::Tasks::MakeCompletedTask<FSignToSidecarJobResult>(
+			MoveTemp(InJob), MakeError(ESignToSidecarWithSettingsErrorCode::SigningNotConfigured)
+			);
+	}
+
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob)]() mutable
+	{
+		TValueOrError<FSignToSidecarWithSettingsResult, FSignToSidecarWithSettingsError> Signed = SignToSidecar(
+			*Job.Provenance, Job.Standard, *Job.ContentFile, *Job.SidecarFile, Job.Format, Job.Options
+			);
+		return FSignToSidecarJobResult(MoveTemp(Job), MoveTemp(Signed));
+	});
+}
+
 TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> SignAndEmbedTo(
 	IDataProvenance& InProvenance,
 	const FProvenanceStandardRef& InStandard,

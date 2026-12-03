@@ -6,6 +6,8 @@
 #include "Provenance/Data/Unreal/ICapturedIngredient.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 namespace UE::ProvenanceC2PA
 {
 /**
@@ -19,7 +21,7 @@ class FCapturedIngredientC2PA : public AssetProvenance::ICapturedIngredient
 {
 public:
 
-	FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<bool> InFreshnessFlag);
+	FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag);
 
 	//~ Begin ICapturedIngredient Interface
 	virtual bool IsStale() const override;
@@ -30,6 +32,6 @@ private:
 
 	const TArray<uint8>* ExportData;
 
-	TWeakPtr<bool> FreshnessFlag;
+	TWeakPtr<std::atomic<bool>> FreshnessFlag;
 };
 }

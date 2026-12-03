@@ -3,12 +3,17 @@
 #pragma once
 
 #include "Containers/StringFwd.h"
+#include "Provenance/Data/Jobs/SignAndEmbedToJob.h"
+#include "Provenance/Data/Jobs/SignToSidecarJob.h"
 #include "Provenance/Data/Options/SignAndEmbedToOptions.h"
 #include "Provenance/Data/Options/SignToSidecarOptions.h"
+#include "Provenance/Data/Results/SignAndEmbedToJobResult.h"
 #include "Provenance/Data/Results/SignAndEmbedToWithSettingsResult.h"
+#include "Provenance/Data/Results/SignToSidecarJobResult.h"
 #include "Provenance/Data/Results/SignToSidecarWithSettingsResult.h"
 #include "Provenance/Errors/SignAndEmbedToWithSettingsError.h"
 #include "Provenance/Errors/SignToSidecarWithSettingsError.h"
+#include "Tasks/Task.h"
 #include "Templates/ValueOrError.h"
 
 class IFileHandle;
@@ -23,14 +28,39 @@ struct FProvenanceStandardRef;
  * Signs IDataProvenance the way IUnrealAssetProvenance and IUnrealAssetEditScope do: collects the working manifest's sensitive data and
  * uploads it to the storage service the Provenance project settings name, or drops or refuses it as they say.
  * Prefer these over calling IDataProvenance::SignAndEmbedTo / SignToSidecar directly.
- * Blocks while the service stores and commits. Game thread only.
+ * SignAndEmbedTo and SignToSidecar block while the service stores and commits. To sign on a worker, use the launch functions.
  */
 namespace UE::AssetProvenance::DataProvenanceSigningUtils
 {
 /**
+ * Sets up signing on the game thread, then calls SignAndEmbedTo on a worker. The task owns the job until it completes, so nothing else
+ * can edit the data. Get the data back with FSignAndEmbedToJobResult::ReleaseProvenance. Game thread only.
+ * If you wait on the task yourself, move the result out with MoveTemp(Task.GetResult()) on the game thread.
+ * The task can destroy what it still holds on a worker. Wait for the task before InJob.Standard is unregistered.
+ *
+ * @param InJob What to sign, and where. Its data and files must not be null.
+ * @return The task. Already complete with SigningNotConfigured if signing is not set up.
+ * @see FSigningTaskTracker in Provenance/Signing/SigningTaskTracker.h, to get a callback on the game thread when the task completes.
+ */
+ASSETPROVENANCE_API UE::Tasks::TTask<FSignAndEmbedToJobResult> LaunchSignAndEmbedTo(FSignAndEmbedToJob InJob);
+
+/**
+ * Sets up signing on the game thread, then calls SignToSidecar on a worker. The task owns the job until it completes, so nothing else
+ * can edit the data. Get the data back with FSignToSidecarJobResult::ReleaseProvenance. Game thread only.
+ * If you wait on the task yourself, move the result out with MoveTemp(Task.GetResult()) on the game thread.
+ * The task can destroy what it still holds on a worker. Wait for the task before InJob.Standard is unregistered.
+ *
+ * @param InJob What to sign, and where. Its data and files must not be null.
+ * @return The task. Already complete with SigningNotConfigured if signing is not set up.
+ * @see FSigningTaskTracker in Provenance/Signing/SigningTaskTracker.h, to get a callback on the game thread when the task completes.
+ */
+ASSETPROVENANCE_API UE::Tasks::TTask<FSignToSidecarJobResult> LaunchSignToSidecar(FSignToSidecarJob InJob);
+
+/**
  * IDataProvenance::SignAndEmbedTo, with sensitive data handled as the project settings say.
  * InDestinationFile is written only after uploaded records are committed.
  * If committing fails, InDestinationFile is left as it was and the roll forward is cancelled.
+ * Any thread. Sets up signing only on the game thread. Off it, fails with SigningNotConfigured if signing is not set up.
  *
  * @param InProvenance What to sign.
  * @param InStandard The standard InProvenance was created by. Its signing is set up before anything is uploaded.
@@ -52,6 +82,7 @@ ASSETPROVENANCE_API TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmb
  * IDataProvenance::SignToSidecar, with sensitive data handled as the project settings say.
  * OutSidecarFile is written only after uploaded records are committed.
  * If committing fails, OutSidecarFile is left as it was and the roll forward is cancelled.
+ * Any thread. Sets up signing only on the game thread. Off it, fails with SigningNotConfigured if signing is not set up.
  *
  * @param InProvenance What to sign.
  * @param InStandard The standard InProvenance was created by. Its signing is set up before anything is uploaded.

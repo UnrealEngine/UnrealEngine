@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Misc/ScopeRWLock.h"
 #include "Sensitivity/Data/SensitiveDataServiceRef.h"
 #include "Sensitivity/ISensitiveDataServiceRegistry.h"
 #include "Templates/UnrealTemplate.h"
@@ -22,6 +23,12 @@ public:
 	//~ End ISensitiveDataServiceRegistry Interface
 
 private:
+
+	/**
+	 * Guards Services. Register and Unregister take it for writing on the game thread.
+	 * Find and GetNames take it for reading, because signing on a worker looks up the storage service.
+	 */
+	mutable FRWLock Lock;
 
 	/** In registration order. */
 	TArray<FSensitiveDataServiceRef> Services;

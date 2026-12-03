@@ -32,11 +32,17 @@
 
 namespace UE::ProvenanceC2PA::ManifestBuilderDetail
 {
+/** @return Whether the working manifest can be edited. Ensures that no signing call runs on its data. */
+static bool CanEdit(const std::atomic<bool>& bInIsSigning)
+{
+	return ensureMsgf(!bInIsSigning, TEXT("The working manifest was edited while its data was signing. The edit was ignored."));
+}
+
 /**
  * Marks captures and pending roll forwards of the current version stale, and drops the flag so that holders from before and after this change
  * never share one.
  */
-static void InvalidateCurrentVersion(TSharedPtr<bool>& InOutVersionFreshnessFlag)
+static void InvalidateCurrentVersion(TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag)
 {
 	if (InOutVersionFreshnessFlag.IsValid())
 	{
@@ -53,7 +59,7 @@ static void InvalidateCurrentVersion(TSharedPtr<bool>& InOutVersionFreshnessFlag
  */
 static bool RecordFormatChange(
 	FAssetDataC2PA& InOutAssetData,
-	TSharedPtr<bool>& InOutVersionFreshnessFlag,
+	TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag,
 	ERecordedActionType InType,
 	TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild
 	)
@@ -80,12 +86,14 @@ FManifestBuilderC2PA::FManifestBuilderC2PA(
 	FAssetDataC2PA& InAssetData,
 	const FSettingsSynchronizerC2PA& InSettingsSynchronizer,
 	TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings,
-	TSharedPtr<bool>& InVersionFreshnessFlag
+	TSharedPtr<std::atomic<bool>>& InVersionFreshnessFlag,
+	const std::atomic<bool>& bInIsSigning
 	)
 	: AssetData(InAssetData)
 	, SettingsSynchronizer(InSettingsSynchronizer)
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 	, VersionFreshnessFlag(InVersionFreshnessFlag)
+	, bIsSigning(bInIsSigning)
 {
 }
 
@@ -93,6 +101,11 @@ bool FManifestBuilderC2PA::AddPlacedAction(
 	TFunctionRef<void(AssetProvenance::IActionBuilder&)> InBuild,
 	AssetProvenance::EPlacedSourceType InSourceType)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 #if WITH_C2PA
 	// Checked against what has already been recorded, which needs no round trip and nothing to heal: an identifier is
 	// unique or not against data already in hand.
@@ -147,6 +160,11 @@ bool FManifestBuilderC2PA::AddEditByHuman(
 	TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild,
 	AssetProvenance::EHumanEditType InEditType)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 	// Metadata saying nothing is allowed through: an action naming nothing but the edit itself still says the content
 	// changed, which is a claim worth recording and one a signature stands behind.
 	AssetProvenance::FActionMetaDataBuilder Builder;
@@ -176,6 +194,11 @@ bool FManifestBuilderC2PA::AddEditByAI(
 	TOptional<AssetProvenance::FPromptArgs> InPrompt
 	)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 	AssetProvenance::FActionMetaDataBuilder Builder;
 	InBuild(Builder);
 
@@ -205,16 +228,31 @@ bool FManifestBuilderC2PA::AddEditByAI(
 
 bool FManifestBuilderC2PA::AddConvertedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 	return ManifestBuilderDetail::RecordFormatChange(AssetData, VersionFreshnessFlag, ERecordedActionType::Converted, InBuild);
 }
 
 bool FManifestBuilderC2PA::AddTranscodedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 	return ManifestBuilderDetail::RecordFormatChange(AssetData, VersionFreshnessFlag, ERecordedActionType::Transcoded, InBuild);
 }
 
 AssetProvenance::EUpdateAssetInfoResult FManifestBuilderC2PA::UpdateUnrealAssetInfo(const AssetProvenance::FUnrealAssetInfo& InAssetInfo, AssetProvenance::EUpdateAssetInfoFlags InFlags)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return AssetProvenance::EUpdateAssetInfoResult::Failed;
+	}
+
 	FProvenanceC2PA_ManifestMetaData& MetaData = AssetData.History.MetaData;
 	
 	// Reconciled rather than set, and may be called on every save, read and signature
@@ -248,6 +286,11 @@ AssetProvenance::EUpdateAssetInfoResult FManifestBuilderC2PA::UpdateUnrealAssetI
 
 bool FManifestBuilderC2PA::SetThumbnail(FMemoryView InImage, FStringView InMimeType)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return false;
+	}
+
 	const FProvenanceThumbnailSettings Settings = ThumbnailSettings.Get();
 
 	// Refused rather than stored and dropped later: bytes that no manifest will ever carry would still cost the asset the
@@ -290,6 +333,11 @@ bool FManifestBuilderC2PA::SetThumbnail(FMemoryView InImage, FStringView InMimeT
 
 void FManifestBuilderC2PA::SetAllActionsIncluded(AssetProvenance::EAllActionsIncluded InAllIncluded)
 {
+	if (!ManifestBuilderDetail::CanEdit(bIsSigning))
+	{
+		return;
+	}
+
 	// Refused rather than stored, since ManifestFromHistory would have nothing to write for it.
 	if (!ensureMsgf(InAllIncluded < AssetProvenance::EAllActionsIncluded::Count, TEXT("Not a statement about the actions: %d."), static_cast<int32>(InAllIncluded)))
 	{

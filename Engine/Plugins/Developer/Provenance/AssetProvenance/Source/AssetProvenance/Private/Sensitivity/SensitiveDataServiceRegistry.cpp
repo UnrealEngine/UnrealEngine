@@ -9,6 +9,7 @@ namespace UE::AssetProvenance::Sensitivity
 {
 void FSensitiveDataServiceRegistry::Register(FName InIdentifier, const TSharedRef<ISensitiveDataStorageService>& InService)
 {
+	const UE::TWriteScopeLock WriteLock(Lock);
 	const bool bAlreadyContained = Services.ContainsByPredicate([InIdentifier](const FSensitiveDataServiceRef& InRef)
 	{
 		return InRef.Identifier == InIdentifier;
@@ -21,6 +22,7 @@ void FSensitiveDataServiceRegistry::Register(FName InIdentifier, const TSharedRe
 
 void FSensitiveDataServiceRegistry::Unregister(FName InIdentifier)
 {
+	const UE::TWriteScopeLock WriteLock(Lock);
 	const int32 Index = Services.IndexOfByPredicate([InIdentifier](const FSensitiveDataServiceRef& InRef)
 	{
 		return InRef.Identifier == InIdentifier;
@@ -33,6 +35,7 @@ void FSensitiveDataServiceRegistry::Unregister(FName InIdentifier)
 
 TSharedPtr<ISensitiveDataStorageService> FSensitiveDataServiceRegistry::Find(FName InIdentifier) const
 {
+	const UE::TReadScopeLock ReadLock(Lock);
 	const FSensitiveDataServiceRef* const Found = Services.FindByPredicate([InIdentifier](const FSensitiveDataServiceRef& InRef)
 	{
 		return InRef.Identifier == InIdentifier;
@@ -42,6 +45,7 @@ TSharedPtr<ISensitiveDataStorageService> FSensitiveDataServiceRegistry::Find(FNa
 
 TArray<FName> FSensitiveDataServiceRegistry::GetNames() const
 {
+	const UE::TReadScopeLock ReadLock(Lock);
 	TArray<FName> Names;
 	Algo::Transform(Services, Names, &FSensitiveDataServiceRef::Identifier);
 	return Names;

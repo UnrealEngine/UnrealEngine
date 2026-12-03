@@ -4,7 +4,7 @@
 
 namespace UE::ProvenanceC2PA
 {
-FCapturedIngredientC2PA::FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<bool> InFreshnessFlag)
+FCapturedIngredientC2PA::FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag)
 	: ExportData(&InExportData)
 	, FreshnessFlag(MoveTemp(InFreshnessFlag))
 {
@@ -12,7 +12,7 @@ FCapturedIngredientC2PA::FCapturedIngredientC2PA(const TArray<uint8>& InExportDa
 
 bool FCapturedIngredientC2PA::IsStale() const
 {
-	const TSharedPtr<bool> Pinned = FreshnessFlag.Pin();
+	const TSharedPtr<std::atomic<bool>> Pinned = FreshnessFlag.Pin();
 	return !Pinned.IsValid() || !*Pinned;
 }
 

@@ -4,6 +4,7 @@
 
 #include "IAssetProvenanceModule.h"
 #include "LogProvenanceC2PA.h"
+#include "Misc/AssertionMacros.h"
 #include "Provenance/Data/AssetDataSerializationUtils.h"
 #include "Provenance/Data/CapturedIngredientC2PA.h"
 #include "Provenance/Data/History/Actions/RecordedAction.h"
@@ -11,6 +12,7 @@
 #include "Provenance/Sensitive/SensitiveItemUtilsC2PA.h"
 #include "Provenance/Settings/SettingsSynchronizerC2PA.h"
 #include "Provenance/Signing/PendingRollForwardC2PA.h"
+#include "Provenance/Signing/ScopedSigningC2PA.h"
 #include "Provenance/Write/EngineIdentityUpdate.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -24,7 +26,6 @@
 #include "Dom/JsonValue.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/AssertionMacros.h"
 #include "Misc/ScopeExit.h"
 #include "Provenance/Actions/ActionTypeUtilsC2PA.h"
 #include "Provenance/Actions/BuiltInActionsC2PA.h"
@@ -278,7 +279,7 @@ static FAssetDataC2PA MakeSuccessor(const FAssetDataC2PA& InAssetData, TArray<ui
  * Every capture taken so far describes the version before the signature, so they all go stale here. An export can roll
  * forward while one is outstanding, because exporting does not require unsigned changes.
  */
-static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& InOutVersionFreshnessFlag, FAssetDataC2PA&& InSuccessor)
+static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag, FAssetDataC2PA&& InSuccessor)
 {
 	InOutAssetData = MoveTemp(InSuccessor);
 	if (InOutVersionFreshnessFlag.IsValid())
@@ -323,12 +324,12 @@ static bool CaptureExportedParent(
  * @param InOutAssetData, InOutVersionFreshnessFlag The owner's members. Must outlive the result, or the owner must clear the flag first.
  */
 static TUniquePtr<FPendingRollForwardC2PA> MakePendingRollForward(
-	FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& InOutVersionFreshnessFlag, TArray<uint8>&& InSuccessorParent
+	FAssetDataC2PA& InOutAssetData, TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag, TArray<uint8>&& InSuccessorParent
 	)
 {
 	if (!InOutVersionFreshnessFlag.IsValid())
 	{
-		InOutVersionFreshnessFlag = MakeShared<bool>(true);
+		InOutVersionFreshnessFlag = MakeShared<std::atomic<bool>>(true);
 	}
 
 	// Safe to hold the references: this only runs while the owner's flag pins as true, and the owner clears it when destroyed.
@@ -339,7 +340,7 @@ static TUniquePtr<FPendingRollForwardC2PA> MakePendingRollForward(
 		CommitSuccessor(InOutAssetData, InOutVersionFreshnessFlag, MoveTemp(Successor));
 	};
 
-	const TWeakPtr<bool> Freshness = InOutVersionFreshnessFlag;
+	const TWeakPtr<std::atomic<bool>> Freshness = InOutVersionFreshnessFlag;
 	return MakeUnique<FPendingRollForwardC2PA>(MoveTemp(InSuccessorParent), Freshness, MoveTemp(CommitRollForward));
 }
 
@@ -667,7 +668,7 @@ FUnrealDataProvenanceC2PA::FUnrealDataProvenanceC2PA(
 		UnrealDataSettingsDetail::MakeThumbnailAttribute(AssetProvenanceModule)
 		)
 	, UserActionBuilder(
-		AssetData, SettingsSynchronizer, UnrealDataSettingsDetail::MakeThumbnailAttribute(AssetProvenanceModule), VersionFreshnessFlag
+		AssetData, SettingsSynchronizer, UnrealDataSettingsDetail::MakeThumbnailAttribute(AssetProvenanceModule), VersionFreshnessFlag, bIsSigning
 		)
 {
 	// Before the caller can reach the builder, so an upgrade is recorded ahead of whatever is recorded next rather than
@@ -701,6 +702,11 @@ void FUnrealDataProvenanceC2PA::Save(FArchive& OutProvenanceArchive)
 
 TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance::FCaptureAsIngredientError> FUnrealDataProvenanceC2PA::CaptureAsIngredient()
 {
+	if (!ensureMsgf(!bIsSigning, TEXT("An ingredient was captured while its data was signing. The capture failed.")))
+	{
+		return IngredientCaptureDetail::MakeFailure(AssetProvenance::ECaptureAsIngredientErrorCode::GenericError);
+	}
+
 	// Nothing signed yet, so there is no version of this asset to point at and nothing signing could produce one from.
 	// Distinct from having unsigned changes, which signing would clear.
 	if (AssetData.ParentIngredientArchive.IsEmpty())
@@ -720,11 +726,11 @@ TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance:
 	// they all go stale together.
 	if (!VersionFreshnessFlag.IsValid())
 	{
-		VersionFreshnessFlag = MakeShared<bool>(true);
+		VersionFreshnessFlag = MakeShared<std::atomic<bool>>(true);
 	}
 
 	return MakeValue(
-		MakeShared<FCapturedIngredientC2PA>(AssetData.ParentIngredientArchive, TWeakPtr<bool>(VersionFreshnessFlag))
+		MakeShared<FCapturedIngredientC2PA>(AssetData.ParentIngredientArchive, TWeakPtr<std::atomic<bool>>(VersionFreshnessFlag))
 		);
 }
 
@@ -755,6 +761,12 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 	)
 {
 	using namespace AssetProvenance;
+
+	const FScopedSigningC2PA SigningScope(bIsSigning);
+	if (!SigningScope.IsExclusive())
+	{
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(ESignAndEmbedErrorCode::GenericError);
+	}
 
 	// An asset that has recorded nothing and continues nothing has no provenance to export.
 	if (AssetData.History.Actions.IsEmpty() && AssetData.ParentIngredientArchive.IsEmpty())
@@ -851,6 +863,12 @@ TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSid
 	)
 {
 	using namespace AssetProvenance;
+
+	const FScopedSigningC2PA SigningScope(bIsSigning);
+	if (!SigningScope.IsExclusive())
+	{
+		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
+	}
 
 	if (AssetData.History.Actions.IsEmpty() && AssetData.ParentIngredientArchive.IsEmpty())
 	{
@@ -949,6 +967,12 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 	)
 {
 	using namespace AssetProvenance;
+
+	const FScopedSigningC2PA SigningScope(bIsSigning);
+	if (!SigningScope.IsExclusive())
+	{
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedReport>(ESignAndEmbedErrorCode::GenericError);
+	}
 
 #if WITH_C2PA
 	// Nothing recorded means a new manifest would say nothing and cost a signature to say it. Asking the same question as

@@ -48,7 +48,12 @@ class ISensitivityAnalyzer;
  * - changes have been made to .uasset A and .uasset B wants to use A as ingredient.
  *
  * On data created by a standard from IAssetProvenanceModule, the signing functions may first set up default signing.
- * Setup only runs on the game thread: off it, they ensure and use the current settings.
+ * Setup runs only on the game thread. Off it, signing uses the current settings and fails with SigningNotConfigured if they do not work.
+ * To sign off the game thread, call ISigningSetupWorkflow::PrepareSigning on the game thread first.
+ * DataProvenanceSigningUtils::LaunchSignAndEmbedTo does this for you. @see FSigningTaskTracker
+ *
+ * Use one thread at a time. While a signing call runs, do not edit the working manifest, capture an ingredient or start another signing call.
+ * Such calls that start after the signing call started ensure and fail. Earlier ones are not detected.
  *
  * @see ISigningSetupWorkflow
  * @see DataProvenanceSigningUtils, preferred for signing: it handles sensitive data as the project settings say.
@@ -136,8 +141,8 @@ public:
 	 * will describe content that its hash binding does not match.
 	 *
 	 * With ESignManifestFlags::RollForward, InDestinationFile becomes the parent of the next version once the returned roll forward is applied,
-	 * which happens when it is destroyed. Until then HasUnsignedChanges stays true. On failure the asset is unchanged, but InDestinationFile
-	 * may already be written; delete it.
+	 * which happens when it is destroyed. Apply or destroy it before this object is destroyed. Until then HasUnsignedChanges stays true.
+	 * On failure the asset is unchanged, but InDestinationFile may already be written; delete it.
 	 *
 	 * @param InSourceFile The content to embed into, without provenance data. Read from its current position.
 	 * @param InDestinationFile Receives InSourceFile's content with the signed manifest embedded. Must be readable, writable and seekable.
@@ -161,7 +166,8 @@ public:
 	 * Whether InContentFile really holds this asset's exported bytes is not checked; the caller must ensure it does.
 	 *
 	 * With ESignManifestFlags::RollForward, InContentFile becomes the parent of the next version once the returned roll forward is applied,
-	 * which happens when it is destroyed. Until then HasUnsignedChanges stays true. On failure the asset is unchanged.
+	 * which happens when it is destroyed. Apply or destroy it before this object is destroyed. Until then HasUnsignedChanges stays true.
+	 * On failure the asset is unchanged.
 	 *
 	 * @param InContentFile The content the manifest binds to. Read in full from the start.
 	 * @param OutSidecarFile Receives the signed manifest. @see IProvenanceStandard::GetSidecarInfo for how to name it.

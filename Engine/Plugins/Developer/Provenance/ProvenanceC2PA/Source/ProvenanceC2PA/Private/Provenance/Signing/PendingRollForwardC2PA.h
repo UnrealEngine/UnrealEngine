@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <atomic>
+
 namespace UE::ProvenanceC2PA
 {
 /** Rolls the signing provenance forward, making InSuccessorParent its FAssetDataC2PA::ParentIngredientArchive. */
@@ -23,7 +25,9 @@ public:
 	 * @param InOwnerFreshness @see OwnerFreshness
 	 * @param InCommitRollForward Called at most once, only while InOwnerFreshness is still set.
 	 */
-	FPendingRollForwardC2PA(TArray<uint8> InSuccessorParent, TWeakPtr<bool> InOwnerFreshness, FCommitRollForwardC2PA InCommitRollForward);
+	FPendingRollForwardC2PA(
+		TArray<uint8> InSuccessorParent, TWeakPtr<std::atomic<bool>> InOwnerFreshness, FCommitRollForwardC2PA InCommitRollForward
+		);
 
 	virtual ~FPendingRollForwardC2PA() override;
 
@@ -38,7 +42,7 @@ private:
 	TArray<uint8> SuccessorParent;
 
 	/** The owner's VersionFreshnessFlag. Null or false once the owner changed or was destroyed, which makes the roll forward stale. */
-	const TWeakPtr<bool> OwnerFreshness;
+	const TWeakPtr<std::atomic<bool>> OwnerFreshness;
 
 	/** Unset once the roll forward was applied or cancelled. */
 	FCommitRollForwardC2PA CommitRollForward;

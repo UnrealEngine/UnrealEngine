@@ -7,7 +7,7 @@
 namespace UE::ProvenanceC2PA::PendingRollForwardDetail
 {
 static AssetProvenance::ERollForwardResult ApplyOnce(
-	FCommitRollForwardC2PA& InOutCommitRollForward, TArray<uint8>& InOutSuccessorParent, const TWeakPtr<bool>& InOwnerFreshness
+	FCommitRollForwardC2PA& InOutCommitRollForward, TArray<uint8>& InOutSuccessorParent, const TWeakPtr<std::atomic<bool>>& InOwnerFreshness
 	)
 {
 	using AssetProvenance::ERollForwardResult;
@@ -21,7 +21,7 @@ static AssetProvenance::ERollForwardResult ApplyOnce(
 	InOutCommitRollForward = nullptr;
 
 	// Rolling forward replaces the history with what was signed, so anything recorded since would be lost.
-	const TSharedPtr<bool> Freshness = InOwnerFreshness.Pin();
+	const TSharedPtr<std::atomic<bool>> Freshness = InOwnerFreshness.Pin();
 	if (!Freshness || !*Freshness)
 	{
 		return ERollForwardResult::Stale;
@@ -35,7 +35,7 @@ static AssetProvenance::ERollForwardResult ApplyOnce(
 namespace UE::ProvenanceC2PA
 {
 FPendingRollForwardC2PA::FPendingRollForwardC2PA(
-	TArray<uint8> InSuccessorParent, TWeakPtr<bool> InOwnerFreshness, FCommitRollForwardC2PA InCommitRollForward
+	TArray<uint8> InSuccessorParent, TWeakPtr<std::atomic<bool>> InOwnerFreshness, FCommitRollForwardC2PA InCommitRollForward
 	)
 	: SuccessorParent(MoveTemp(InSuccessorParent))
 	, OwnerFreshness(MoveTemp(InOwnerFreshness))

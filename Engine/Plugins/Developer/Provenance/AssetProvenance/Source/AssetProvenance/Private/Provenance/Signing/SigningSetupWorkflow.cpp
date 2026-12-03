@@ -78,6 +78,16 @@ static ESetUpDefaultSigningResult RunSetUp(IProvenanceStandardSigningSetup& InSe
 #endif
 	return InSetup.SetUpDefaultSigningIfNeeded();
 }
+
+/** @return The setup registered under InStandardIdentifier, or null. Any thread. */
+static TSharedPtr<IProvenanceStandardSigningSetup> FindSetup(
+	FRWLock& InLock, const TMap<FName, TSharedRef<IProvenanceStandardSigningSetup>>& InSetups, FName InStandardIdentifier
+	)
+{
+	const UE::TReadScopeLock ReadLock(InLock);
+	const TSharedRef<IProvenanceStandardSigningSetup>* const Setup = InSetups.Find(InStandardIdentifier);
+	return Setup ? TSharedPtr<IProvenanceStandardSigningSetup>(*Setup) : nullptr;
+}
 }
 
 namespace UE::AssetProvenance
@@ -87,30 +97,32 @@ FSigningSetupWorkflow::FSigningSetupWorkflow()
 {
 }
 
+bool FSigningSetupWorkflow::PrepareSigning(FName InStandardIdentifier)
+{
+	EnsureSigningSetUp(InStandardIdentifier);
+
+	const TSharedPtr<IProvenanceStandardSigningSetup> Setup = SigningSetupWorkflowDetail::FindSetup(
+		StandardSetupsLock, StandardSetups, InStandardIdentifier
+		);
+	return !Setup || Setup->CanSign();
+}
+
 bool FSigningSetupWorkflow::IsAutoSetUpDisabledUnattended() const
 {
 	// Not while an automation test runs: tests run unattended too, and suspend setup themselves where they must not set it up.
 	return bIsUnattendedSession && !GIsAutomationTesting && !SigningSetupWorkflowDetail::CVarAllowUnattended.GetValueOnAnyThread();
 }
 
-bool FSigningSetupWorkflow::PrepareSigning(FName InStandardIdentifier)
-{
-	EnsureSigningSetUp(InStandardIdentifier);
-
-	const TSharedRef<IProvenanceStandardSigningSetup>* const Setup = StandardSetups.Find(InStandardIdentifier);
-	return !Setup || (*Setup)->CanSign();
-}
-
 void FSigningSetupWorkflow::EnsureSigningSetUp(FName InStandardIdentifier)
 {
 	using namespace SigningSetupWorkflowDetail;
 
-	if (!ensureMsgf(IsInGameThread(), TEXT("Default signing is only set up on the game thread. Signing continues with the current settings.")))
+	if (!IsInGameThread())
 	{
 		return;
 	}
 
-	const TSharedRef<IProvenanceStandardSigningSetup>* const Setup = StandardSetups.Find(InStandardIdentifier);
+	const TSharedPtr<IProvenanceStandardSigningSetup> Setup = FindSetup(StandardSetupsLock, StandardSetups, InStandardIdentifier);
 	const bool bAlreadyAttempted = AttemptedStandards.Contains(InStandardIdentifier);
 	const bool bIsDisabledUnattended = IsAutoSetUpDisabledUnattended();
 	if (!Setup || !ShouldAttemptSetUp(bIsDisabledUnattended, SuspendCount, bAlreadyAttempted))
@@ -118,12 +130,12 @@ void FSigningSetupWorkflow::EnsureSigningSetUp(FName InStandardIdentifier)
 		// Only when the session being unattended is what stopped setup, since AllowUnattended is what the warning offers.
 		if (Setup && bIsDisabledUnattended && ShouldAttemptSetUp(/*bInIsDisabledUnattended*/ false, SuspendCount, bAlreadyAttempted))
 		{
-			WarnOnceIfUnattendedCannotSign(InStandardIdentifier, **Setup);
+			WarnOnceIfUnattendedCannotSign(InStandardIdentifier, *Setup);
 		}
 		return;
 	}
 
-	const ESetUpDefaultSigningResult Result = RunSetUp(**Setup);
+	const ESetUpDefaultSigningResult Result = RunSetUp(*Setup);
 
 	// Not remembered as an attempt, so that signing is still set up if the user clears the settings later in the session.
 	if (Result == ESetUpDefaultSigningResult::AlreadySetUp)
@@ -163,6 +175,7 @@ void FSigningSetupWorkflow::WarnOnceIfUnattendedCannotSign(FName InStandardIdent
 void FSigningSetupWorkflow::RegisterStandardSetup(FName InStandardIdentifier, const TSharedRef<IProvenanceStandardSigningSetup>& InSetup)
 {
 	check(IsInGameThread());
+	const UE::TWriteScopeLock WriteLock(StandardSetupsLock);
 	const bool bAlreadyRegistered = StandardSetups.Contains(InStandardIdentifier);
 	if (ensureMsgf(!bAlreadyRegistered, TEXT("A signing setup is already registered for '%s'."), *InStandardIdentifier.ToString()))
 	{
@@ -173,6 +186,7 @@ void FSigningSetupWorkflow::RegisterStandardSetup(FName InStandardIdentifier, co
 void FSigningSetupWorkflow::UnregisterStandardSetup(FName InStandardIdentifier)
 {
 	check(IsInGameThread());
+	const UE::TWriteScopeLock WriteLock(StandardSetupsLock);
 	StandardSetups.Remove(InStandardIdentifier);
 }
 

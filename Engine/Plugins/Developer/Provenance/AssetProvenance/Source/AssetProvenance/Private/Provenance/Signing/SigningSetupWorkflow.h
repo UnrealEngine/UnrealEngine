@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Misc/ScopeRWLock.h"
 #include "Provenance/Signing/ISigningSetupWorkflow.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -24,20 +25,14 @@ public:
 
 	//~ Begin ISigningSetupWorkflow Interface
 	virtual FOnDefaultSigningSetUp& OnDefaultSigningSetUp() override { return OnDefaultSigningSetUpDelegate; }
+	virtual bool PrepareSigning(FName InStandardIdentifier) override;
 	virtual bool IsAutoSetUpDisabledUnattended() const override;
 	virtual bool IsAutoSetUpSuspended() const override { return SuspendCount > 0; }
 	//~ End ISigningSetupWorkflow Interface
 
 	/**
-	 * Sets up signing for InStandardIdentifier if needed. @see EnsureSigningSetUp
-	 *
-	 * @return Whether signing can go ahead, as the standard's setup reports it. True if the standard registered no setup.
-	 */
-	bool PrepareSigning(FName InStandardIdentifier);
-
-	/**
 	 * Sets up signing for InStandardIdentifier unless it is suspended, turned off, already attempted, or already set up.
-	 * Ensures and does nothing off the game thread.
+	 * Does nothing off the game thread.
 	 */
 	void EnsureSigningSetUp(FName InStandardIdentifier);
 
@@ -52,19 +47,25 @@ private:
 	/** Logs that nothing will sign because setup is off in this unattended session and InSetup cannot sign. Checks once per standard. */
 	void WarnOnceIfUnattendedCannotSign(FName InStandardIdentifier, const IProvenanceStandardSigningSetup& InSetup);
 
+	/**
+	 * Guards StandardSetups. Registering and unregistering a setup take it for writing on the game thread.
+	 * Lookups take it for reading, because PrepareSigning also runs on workers, where it only asks the setup whether it can sign.
+	 */
+	mutable FRWLock StandardSetupsLock;
+
 	/** Keyed by standard identifier. Standards without an entry are never set up. */
 	TMap<FName, TSharedRef<IProvenanceStandardSigningSetup>> StandardSetups;
 
 	/**
 	 * Standards whose setup succeeded or failed this session. Not attempted again unless RetryEverySign is on.
-	 * A setup that found signing already set up is not remembered.
+	 * A setup that found signing already set up is not remembered. Game thread only.
 	 */
 	TSet<FName> AttemptedStandards;
 
-	/** Standards WarnOnceIfUnattendedCannotSign already checked this session, whether or not it warned. */
+	/** Standards WarnOnceIfUnattendedCannotSign already checked this session, whether or not it warned. Game thread only. */
 	TSet<FName> UnattendedCheckedStandards;
 
-	/** Setup is skipped while above zero. Counts live FScopedAutoSigningSetUpSuspensions. */
+	/** Setup is skipped while above zero. Counts live FScopedAutoSigningSetUpSuspensions. Game thread only. */
 	int32 SuspendCount = 0;
 
 	/**

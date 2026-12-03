@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Provenance/Signing/DefaultSigningSetUpEvent.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::AssetProvenance
 {
@@ -13,6 +14,7 @@ class FScopedAutoSigningSetUpSuspension;
  *
  * Setup runs once per standard per session, right before data created by a standard from IAssetProvenanceModule signs.
  * It is skipped while suspended, when nobody is there to be told, and when turned off by console variable.
+ * Setup runs on the game thread only.
  */
 class ISigningSetupWorkflow
 {
@@ -20,6 +22,13 @@ public:
 
 	/** Broadcast after each setup attempt, with its result. */
 	virtual FOnDefaultSigningSetUp& OnDefaultSigningSetUp() = 0;
+
+	/**
+	 * Sets up default signing for InStandardIdentifier if needed, with the same rules as automatic setup.
+	 * Call it on the game thread before you sign off the game thread. Off the game thread, it only reports whether signing works.
+	 * @return Whether a signer can be created. True if the standard registered no signing setup.
+	 */
+	virtual bool PrepareSigning(FName InStandardIdentifier) = 0;
 
 	/**
 	 * @return Whether automatic setup is off because nobody is there to be told that credentials were generated: in

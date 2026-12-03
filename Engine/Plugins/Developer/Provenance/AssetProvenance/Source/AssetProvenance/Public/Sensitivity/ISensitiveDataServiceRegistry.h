@@ -19,7 +19,8 @@ class ISensitiveDataStorageService;
  * - ISensitiveDataReader retrieves them again by FSensitiveURL;
  * - every record carries an FSalt, stored next to its value.
  *
- * Get the registry from IAssetProvenanceModule::GetSensitiveDataServiceRegistry. Game thread only.
+ * Get the registry from IAssetProvenanceModule::GetSensitiveDataServiceRegistry.
+ * Register and Unregister on the game thread only. Find and GetNames can be called from any thread.
  */
 class ISensitiveDataServiceRegistry
 {
