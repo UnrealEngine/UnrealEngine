@@ -4,7 +4,8 @@ Runs the engine's Python tests after a Python upgrade, in two levels:
 
     python Engine/Source/ThirdParty/Python3/RunPythonTests.py --level smoke --out <results>
     python Engine/Source/ThirdParty/Python3/RunPythonTests.py --level full --out <results> \
-        --plugin-tests <folder> --plugin-project <PySmoke.uproject> [--baseline <index.json>]
+        --plugin-tests <folder> --plugin-project <PySmoke.uproject> [--baseline <index.json>] \
+        [--plugin-project-packaged <PySmokePackaged.uproject>]    # FortniteGame branches
 
 Any Python 3.9 or later runs it (not the engine's: the editor is what's under test). Build the editor first
 (UnrealEditor and ShaderCompileWorker, with -Project=<the project> so its plugins are built too).
@@ -32,6 +33,11 @@ Any Python 3.9 or later runs it (not the engine's: the editor is what's under te
                        plugin's Python run for real). Their scripts are the Collab Hub artifact
                        python-upgrade/tests/plugin-smoke-scripts (download them to --plugin-tests, outside the
                        engine tree; the project they use is made by their make_project.py).
+           plugins_packaged  FortniteGame only (skipped elsewhere): the plugin tests again, on a second project
+                       (make_project.py --packaged, --plugin-project-packaged) that also enables FortniteGame's
+                       PythonDependenciesPackaged, the way the Fortnite editor runs. The pip install must leave the
+                       packaged tree's packages alone, the editor must import them from that tree, and every test
+                       must pass with them.
            automation  Editor.Python+System.Plugins.PythonScriptPlugin+Animation.MLDeformer (--filter to change
                        it), with the renderer unless --nullrhi. Animation.MLDeformer adds a real ML Deformer training
                        run on large content (TrainingProcess: a NeuralMorphModel on the Rampage mesh, 500
@@ -1065,25 +1071,40 @@ def step_rsync(a):
 	        'log': os.path.join(a.out, 'rsync.log')}
 
 
-def step_plugins(a):
+def run_plugin_tests(a, name, project, project_arg, make_args):
 	run_all = os.path.join(a.plugin_tests or '', 'run_all.py')
-	if not a.plugin_tests or not os.path.exists(run_all) or not a.plugin_project:
-		return {'step': 'plugins', 'ok': False, 'seconds': 0, 'exit': None,
+	if not a.plugin_tests or not os.path.exists(run_all) or not project:
+		return {'step': name, 'ok': False, 'seconds': 0, 'exit': None,
 		        'problems': ['not run: needs --plugin-tests (the plugin-smoke-scripts folder, with run_all.py) and '
-		                     '--plugin-project (the project its make_project.py wrote)']}
-	out = os.path.join(a.out, 'plugins')
-	cmd = [sys.executable, run_all, '--engine', ENGINE_ROOT, '--project', a.plugin_project, '--out', out, '--fresh']
+		                     '%s (the project its make_project.py %s wrote)' % (project_arg, make_args)]}
+	out = os.path.join(a.out, name)
+	cmd = [sys.executable, run_all, '--engine', ENGINE_ROOT, '--project', project, '--out', out, '--fresh']
 	if a.expect_python:
 		cmd += ['--expect-python', a.expect_python]
-	rc, secs = run(cmd, os.path.join(a.out, 'plugins.log'), 3 * 3600)
+	rc, secs = run(cmd, os.path.join(a.out, name + '.log'), 3 * 3600)
 	summary = read(os.path.join(out, 'summary.json'))
 	data = json.loads(summary) if summary else {}
 	problems = [] if rc == 0 else ['exit code %s' % rc]
 	problems += ['%s: %s' % (s['step'], '; '.join(s.get('problems') or ['failed'])) for s in data.get('steps', []) if not s.get('ok')]
 	if not data:
-		problems.append('no summary.json (see plugins.log)')
-	return {'step': 'plugins', 'ok': not problems, 'seconds': secs, 'exit': rc, 'problems': problems,
+		problems.append('no summary.json (see %s.log)' % name)
+	return {'step': name, 'ok': not problems, 'seconds': secs, 'exit': rc, 'problems': problems,
 	        'steps': {s['step']: s.get('ok') for s in data.get('steps', [])}, 'summary': os.path.join(out, 'summary.json')}
+
+
+def step_plugins(a):
+	return run_plugin_tests(a, 'plugins', a.plugin_project, '--plugin-project', '--engine <engine root> --out <folder>')
+
+
+def step_plugins_packaged(a):
+	"""The plugin tests again in the editor configuration Fortnite runs: PythonFoundationPackages and the other Python
+	plugins' pip install with FortniteGame's PythonDependenciesPackaged enabled. Their packages must come from the
+	packaged tree (the pip install leaves them alone) and work."""
+	if not os.path.isdir(FN_PACKAGED):
+		return {'step': 'plugins_packaged', 'ok': True, 'seconds': 0, 'exit': None, 'problems': [],
+		        'note': 'no FortniteGame PythonDependenciesPackaged here; nothing to run'}
+	return run_plugin_tests(a, 'plugins_packaged', a.plugin_project_packaged, '--plugin-project-packaged',
+	                        '--engine <engine root> --out <folder> --packaged')
 
 
 def test_results(index_json):
@@ -1128,9 +1149,12 @@ def main():
 	ap.add_argument('--level', choices=('smoke', 'full'), default='smoke')
 	ap.add_argument('--out', required=True, help='results folder (outside the engine tree)')
 	ap.add_argument('--project', default=DEFAULT_PROJECT, help='project for the smoke and automation steps (default EngineTest)')
-	ap.add_argument('--steps', help='comma list from rsync,pycontent,packaged,smoke,plugins,automation (default: the level\'s)')
+	ap.add_argument('--steps', help='comma list from rsync,pycontent,packaged,smoke,plugins,plugins_packaged,automation '
+	                                '(default: the level\'s)')
 	ap.add_argument('--plugin-tests', help='folder with the plugin-smoke-scripts artifact\'s files (run_all.py)')
 	ap.add_argument('--plugin-project', help='the project the plugin tests\' make_project.py wrote (PySmoke.uproject)')
+	ap.add_argument('--plugin-project-packaged', help='FortniteGame only: the project make_project.py --packaged wrote '
+	                                                  '(PySmokePackaged.uproject)')
 	ap.add_argument('--expect-python', help='major.minor the plugins\' pip-install venv must run, e.g. 3.13')
 	ap.add_argument('--filter', default=DEFAULT_FILTER, help='automation test filter (default %s)' % DEFAULT_FILTER)
 	ap.add_argument('--nullrhi', action='store_true', help='run the automation step without a renderer')
@@ -1138,7 +1162,7 @@ def main():
 	a = ap.parse_args()
 	a.out, a.project = os.path.abspath(a.out), os.path.abspath(a.project)
 	no_editor = ['rsync', 'pycontent', 'packaged']
-	steps = a.steps.split(',') if a.steps else no_editor + (['smoke'] if a.level == 'smoke' else ['smoke', 'plugins', 'automation'])
+	steps = a.steps.split(',') if a.steps else no_editor + (['smoke'] if a.level == 'smoke' else ['smoke', 'plugins', 'plugins_packaged', 'automation'])
 	if set(steps) - set(no_editor):
 		if not os.path.exists(editor(True)):
 			print('error: no editor at %s: build UnrealEditor first' % editor(True), file=sys.stderr)
@@ -1148,7 +1172,7 @@ def main():
 			return 2
 	os.makedirs(a.out, exist_ok=True)
 	funcs = {'rsync': step_rsync, 'pycontent': step_pycontent, 'packaged': step_packaged, 'smoke': step_smoke,
-	         'plugins': step_plugins, 'automation': step_automation}
+	         'plugins': step_plugins, 'plugins_packaged': step_plugins_packaged, 'automation': step_automation}
 	results = []
 	start = time.time()
 	for s in steps:
