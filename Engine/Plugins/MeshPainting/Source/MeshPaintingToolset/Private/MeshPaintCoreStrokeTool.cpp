@@ -16,7 +16,7 @@
 #include "Internationalization/Text.h"
 #include "Math/BoxSphereBounds.h"
 #include "Math/UnrealMathUtility.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintSelection.h"
 #include "MeshPaintSession.h"
 #include "ToolContextInterfaces.h"
 
@@ -32,6 +32,15 @@ namespace UE::MeshPaintingToolset::Private
 
 void UMeshPaintCoreStrokeToolBase::Setup()
 {
+	// Before Super::Setup, which sizes the first brush from the selection's bounds.
+	Selection = UE::MeshPaintingToolset::FindSelection(GetToolManager());
+	if (Selection == nullptr)
+	{
+		OwnSelection = MakePimpl<UE::MeshPaintingToolset::FMeshPaintSelection>();
+		Selection = OwnSelection.Get();
+	}
+	Session = &Selection->GetSession();
+
 	Super::Setup();
 
 	// Escape is captured only during a drag, where it drops the stroke and does not reach the editor, which would deselect.
@@ -45,12 +54,7 @@ void UMeshPaintCoreStrokeToolBase::Setup()
 	};
 	AddInputBehavior(CancelStrokeBehavior);
 
-	Session = MakePimpl<UE::MeshPaintingCore::FMeshPaintSession>();
-
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
-	{
-		MeshPaintingSubsystem->Refresh();
-	}
+	Selection->Refresh();
 
 	GetToolManager()->DisplayMessage(GetStartMessage(), EToolMessageLevel::UserNotification);
 }
@@ -60,16 +64,22 @@ void UMeshPaintCoreStrokeToolBase::Shutdown(EToolShutdownType ShutdownType)
 	// A stroke that is still running belongs to a drag that never ended, so its paint is dropped.
 	CancelStroke();
 
-	// The session goes before what its paint geometry was built from.
-	Session.Reset();
+	// The session is emptied before what its paint geometry was built from goes.
+	if (Session != nullptr)
+	{
+		Session->Reset();
+	}
 	OnSessionReleased();
 
 	TargetComponents.Empty();
 
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	if (Selection != nullptr)
 	{
-		MeshPaintingSubsystem->Refresh();
+		Selection->Refresh();
 	}
+	Session = nullptr;
+	Selection = nullptr;
+	OwnSelection.Reset();
 
 	Super::Shutdown(ShutdownType);
 }
@@ -88,8 +98,7 @@ void UMeshPaintCoreStrokeToolBase::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
 
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr || !Session.IsValid())
+	if (Selection == nullptr || Session == nullptr)
 	{
 		return;
 	}
@@ -97,12 +106,12 @@ void UMeshPaintCoreStrokeToolBase::OnTick(float DeltaTime)
 	// Ticked before the recache, so that what a tool rebuilds for its targets is there in the same frame.
 	if (TickTargets())
 	{
-		MeshPaintingSubsystem->Refresh();
+		Selection->Refresh();
 	}
 
-	if (MeshPaintingSubsystem->bNeedsRecache)
+	if (Selection->NeedsRecache())
 	{
-		RecacheTargets(*MeshPaintingSubsystem);
+		RecacheTargets(*Selection);
 	}
 
 	ApplyPendingInput(false, (double)DeltaTime);
@@ -131,7 +140,7 @@ void UMeshPaintCoreStrokeToolBase::OnBeginDrag(const FRay& Ray)
 	CancelStroke();
 
 	const TArray<UMeshComponent*> Components = GetTargetComponents();
-	if (!Session.IsValid() || Components.IsEmpty())
+	if (Session == nullptr || Components.IsEmpty())
 	{
 		return;
 	}
@@ -219,10 +228,10 @@ bool UMeshPaintCoreStrokeToolBase::HitTest(const FRay& Ray, FHitResult& OutHit)
 
 double UMeshPaintCoreStrokeToolBase::EstimateMaximumTargetDimension()
 {
-	if (UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	if (Selection != nullptr)
 	{
 		FBoxSphereBounds::Builder ExtentsBuilder;
-		for (UMeshComponent const* SelectedComponent : MeshPaintingSubsystem->GetSelectedMeshComponents())
+		for (UMeshComponent const* SelectedComponent : Selection->GetSelectedComponents())
 		{
 			ExtentsBuilder += SelectedComponent->Bounds;
 		}
@@ -249,7 +258,7 @@ void UMeshPaintCoreStrokeToolBase::FillSelection()
 	}
 
 	const TArray<UMeshComponent*> Components = GetTargetComponents();
-	if (!Session.IsValid() || Components.IsEmpty())
+	if (Session == nullptr || Components.IsEmpty())
 	{
 		return;
 	}
@@ -298,7 +307,7 @@ bool UMeshPaintCoreStrokeToolBase::TickTargets()
 	return false;
 }
 
-void UMeshPaintCoreStrokeToolBase::OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem)
+void UMeshPaintCoreStrokeToolBase::OnTargetsRecaching(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection)
 {
 }
 
@@ -333,19 +342,20 @@ FText UMeshPaintCoreStrokeToolBase::GetFillDescription() const
 	return LOCTEXT("FillTransaction", "Fill");
 }
 
-void UMeshPaintCoreStrokeToolBase::RecacheTargets(UMeshPaintingSubsystem& InOutSubsystem)
+void UMeshPaintCoreStrokeToolBase::RecacheTargets(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection)
 {
 	// Must run before any paint geometry is built.
-	OnTargetsRecaching(InOutSubsystem);
+	OnTargetsRecaching(InOutSelection);
 
-	// The mode's actions and the paint visualization read the subsystem's paintable components and adapters, as with the other paint tools.
-	InOutSubsystem.ClearPaintableMeshComponents();
-	InOutSubsystem.CacheSelectionData(GetPaintLODIndex(), 0);
+	// The mode's actions and the paint visualization read the selection's paintable components and adapters. Caching
+	// drops the old paint geometry of the session and builds the adapters the strokes then reuse.
+	InOutSelection.ClearPaintableComponents();
+	InOutSelection.CacheSelectionData(GetPaintLODIndex());
 
 	TargetComponents.Reset();
-	for (UMeshComponent* MeshComponent : InOutSubsystem.GetPaintableMeshComponents())
+	for (UMeshComponent* MeshComponent : InOutSelection.GetPaintableComponents())
 	{
-		if (IsTargetComponent(MeshComponent, InOutSubsystem.GetAdapterForComponent(MeshComponent)))
+		if (IsTargetComponent(MeshComponent, InOutSelection.GetAdapterForComponent(MeshComponent)))
 		{
 			TargetComponents.Add(MeshComponent);
 		}
@@ -357,10 +367,9 @@ void UMeshPaintCoreStrokeToolBase::RecacheTargets(UMeshPaintingSubsystem& InOutS
 		UpdateSuggestedRadius();
 	}
 
-	if (Session.IsValid())
+	if (Session != nullptr)
 	{
 		Session->SetComponents(GetTargetComponents());
-		Session->InvalidateGeometry();
 	}
 
 	OnTargetsRecached();
@@ -390,7 +399,7 @@ TArray<FMeshPaintTraceHit> UMeshPaintCoreStrokeToolBase::TraceRays(TConstArrayVi
 	TArray<FMeshPaintTraceHit> Hits;
 
 	const TArray<UMeshComponent*> Components = GetTargetComponents();
-	if (!Session.IsValid() || Components.IsEmpty())
+	if (Session == nullptr || Components.IsEmpty())
 	{
 		Hits.SetNum(InRays.Num());
 		return Hits;

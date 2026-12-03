@@ -22,7 +22,7 @@
 class FMeshPaintNaniteFallbackOverride;
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
-class UMeshPaintingSubsystem;
+namespace UE::MeshPaintingToolset { class FMeshPaintSelection; }
 class UTexture;
 class UTexture2D;
 struct FToolBuilderState;
@@ -150,7 +150,7 @@ protected:
 	UE_API virtual bool IsAirbrushEnabled() const override;
 	UE_API virtual bool ShouldFollowPath() const override;
 	UE_API virtual bool TickTargets() override;
-	UE_API virtual void OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem) override;
+	UE_API virtual void OnTargetsRecaching(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection) override;
 	UE_API virtual void OnStrokeStarting() override;
 	UE_API virtual void OnDabsApplied(TConstArrayView<FMeshPaintTraceHit> InHits) override;
 	UE_API virtual void OnSessionReleased() override;

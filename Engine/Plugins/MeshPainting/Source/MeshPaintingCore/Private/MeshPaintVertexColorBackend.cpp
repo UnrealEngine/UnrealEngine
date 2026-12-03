@@ -8,7 +8,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintBrushMath.h"
 #include "MeshPaintSession.h"
-#include "MeshPaintDataOps.h"
+#include "MeshPaintVertexColors.h"
 
 namespace UE::MeshPaintingCore::Private
 {

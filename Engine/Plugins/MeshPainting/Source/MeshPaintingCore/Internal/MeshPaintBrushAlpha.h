@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class UTexture2D;
 
 namespace UE::MeshPaintingCore
@@ -21,7 +23,7 @@ namespace UE::MeshPaintingCore
 	{
 	public:
 		/** Null when the texture has no readable source. */
-		MESHPAINTINGCORE_API static TSharedPtr<const FMeshPaintBrushAlpha> Create(UTexture2D const* InTexture);
+		UE_API static TSharedPtr<const FMeshPaintBrushAlpha> Create(UTexture2D const* InTexture);
 
 		int32 GetNumMips() const
 		{
@@ -40,7 +42,7 @@ namespace UE::MeshPaintingCore
 		}
 
 		/** Trilinear, clamped addressing, V 0 at the top. */
-		MESHPAINTINGCORE_API float Sample(FVector2f const& InUV, const float InMip) const;
+		UE_API float Sample(FVector2f const& InUV, const float InMip) const;
 
 	private:
 		FMeshPaintBrushAlpha() = default;
@@ -73,3 +75,5 @@ namespace UE::MeshPaintingCore::Private
 		TMap<TObjectKey<UTexture2D>, FEntry> Entries;
 	};
 }
+
+#undef UE_API

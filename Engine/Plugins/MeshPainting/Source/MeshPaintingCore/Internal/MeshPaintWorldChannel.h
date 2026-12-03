@@ -10,6 +10,8 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 namespace UE::MeshPaintingCore
 {
 	/**
@@ -30,21 +32,23 @@ namespace UE::MeshPaintingCore
 		bool bWriteBlue = false;
 		bool bWriteAlpha = false;
 
-		MESHPAINTINGCORE_API FVector2D WorldToUV(FVector const& InWorldPosition) const;
+		UE_API FVector2D WorldToUV(FVector const& InWorldPosition) const;
 
 		/** World XY of the centre of a texel. */
-		MESHPAINTINGCORE_API FVector2D TexelCentreToWorldXY(FIntPoint const& InTexel, FIntPoint const& InTextureSize) const;
+		UE_API FVector2D TexelCentreToWorldXY(FIntPoint const& InTexel, FIntPoint const& InTextureSize) const;
 
 		/** The texels whose centre is inside the clamp rect. */
-		MESHPAINTINGCORE_API FIntRect GetClampTexelRect(FIntPoint const& InTextureSize) const;
+		UE_API FIntRect GetClampTexelRect(FIntPoint const& InTextureSize) const;
 
 		/** Texels a dab can reach, clipped to the clamp rect. Holds the texel under the centre when it is inside, however small the radius. Empty when the dab misses the clamp rect. */
-		MESHPAINTINGCORE_API FIntRect GetDabTexelRect(FVector const& InCentre, const double InRadius, FIntPoint const& InTextureSize) const;
+		UE_API FIntRect GetDabTexelRect(FVector const& InCentre, const double InRadius, FIntPoint const& InTextureSize) const;
 
 		/** World XY rect of the clamp rect. */
-		MESHPAINTINGCORE_API FBox2D GetClampWorldRect() const;
+		UE_API FBox2D GetClampWorldRect() const;
 
 		/** 1 for each channel written. */
-		MESHPAINTINGCORE_API FLinearColor GetWriteMask() const;
+		UE_API FLinearColor GetWriteMask() const;
 	};
 }
+
+#undef UE_API

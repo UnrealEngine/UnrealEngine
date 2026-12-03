@@ -7,6 +7,8 @@
 #include "MeshPaintMode.generated.h"
 
 class UMeshPaintModeSettings;
+class UMeshPaintSelectionContext;
+namespace UE::MeshPaintingToolset { class FMeshPaintSelection; }
 struct FMeshPaintViewportVisualization;
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
@@ -31,6 +33,9 @@ public:
 	virtual bool AllowsViewportDragTool() const override { return true; }
 
 	static UMeshPaintMode* GetMeshPaintMode();
+
+	/** The components the paint tools paint, their adapters and forced LODs. Null while the mode is not open. */
+	UE::MeshPaintingToolset::FMeshPaintSelection* GetSelection() const;
 	/** The palette to open for a saved palette name, the vertex color palette for an unknown name. */
 	static FName GetValidPaletteName(const FName InName);
 	/** What the viewport shows on a palette while its tool is not running, for example while the selection can't be painted. */
@@ -76,7 +81,6 @@ protected:
 	virtual void ActivateDefaultTool() override;
 	virtual void UpdateOnPaletteChange(FName NewPalette);
 	// end UEdMode Interface
-	
 
 	void UpdateSelectedMeshes();
 	void UpdateOnMaterialChange(bool bInvalidateHitProxies);
@@ -155,6 +159,10 @@ protected:
 protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshPaintModeSettings> ModeSettings;
+
+	/** Owns the selection. Also in the tool manager's context object store from Enter to Exit, where the tools find it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMeshPaintSelectionContext> SelectionContext;
 
 	bool bRecacheDataSizes = false;
 	uint32 CachedVertexDataSize = 0;

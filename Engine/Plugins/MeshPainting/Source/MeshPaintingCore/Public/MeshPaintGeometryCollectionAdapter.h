@@ -64,6 +64,9 @@ protected:
 
 	bool bSavedShowBoneColors = false;
 
+	/** Between OnAdded and OnRemoved. Only an added adapter changes its component, also when the geometry collection changes. */
+	bool bAdded = false;
+
 	// Texture override state
 	UE::MeshPaintingToolset::FDefaultTextureOverride TextureOverridesState;
 

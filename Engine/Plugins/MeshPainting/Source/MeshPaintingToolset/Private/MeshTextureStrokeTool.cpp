@@ -13,7 +13,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "InteractiveToolManager.h"
 #include "Internationalization/Text.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintSelection.h"
 #include "MeshPaintNaniteFallbackOverride.h"
 #include "MeshPaintSession.h"
 #include "MeshPaintTargetBackend.h"
@@ -31,8 +31,8 @@
 
 bool UMeshTextureStrokeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr || !MeshPaintingSubsystem->GetSelectionSupportsTextureColorPaint())
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = UE::MeshPaintingToolset::FindSelection(SceneState.ToolManager);
+	if (MeshPaintSelection == nullptr || !MeshPaintSelection->SupportsTextureColorPaint())
 	{
 		return false;
 	}
@@ -82,9 +82,9 @@ void UMeshTextureStrokeToolBase::OnPropertyModified(UObject* PropertySet, FPrope
 	if (Property != nullptr && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bUseFullDetailNaniteFallback))
 	{
 		// The next tick recaches the targets, which builds or releases the duplicates and drops the paint geometry.
-		if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+		if (Selection != nullptr)
 		{
-			MeshPaintingSubsystem->Refresh();
+			Selection->Refresh();
 		}
 	}
 }
@@ -121,7 +121,7 @@ void UMeshTextureStrokeToolBase::SwapColors()
 
 void UMeshTextureStrokeToolBase::OnStrokeStarting()
 {
-	if (StrokeProperties != nullptr && Session.IsValid())
+	if (StrokeProperties != nullptr && Session != nullptr)
 	{
 		Session->SetSeamGutterTexels(StrokeProperties->SeamGutter);
 	}
@@ -129,7 +129,7 @@ void UMeshTextureStrokeToolBase::OnStrokeStarting()
 
 TPimplPtr<FMeshPaintStroke> UMeshTextureStrokeToolBase::MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription)
 {
-	return MakePimpl<FMeshPaintStroke>(InComponents, EMeshPaintStrokeTarget::MeshPaintTexture, InBrush, InDescription, Session.Get());
+	return MakePimpl<FMeshPaintStroke>(InComponents, EMeshPaintStrokeTarget::MeshPaintTexture, InBrush, InDescription, Session);
 }
 
 FText UMeshTextureStrokeToolBase::GetStartMessage() const
@@ -147,7 +147,7 @@ FText UMeshTextureStrokeToolBase::GetFillDescription() const
 	return LOCTEXT("FillTextureTransaction", "Fill Texture");
 }
 
-void UMeshTextureStrokeToolBase::OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem)
+void UMeshTextureStrokeToolBase::OnTargetsRecaching(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection)
 {
 	// Before any paint geometry is built, so that it is built from the duplicates.
 	if (!NaniteFallbackOverride.IsValid())
@@ -158,7 +158,7 @@ void UMeshTextureStrokeToolBase::OnTargetsRecaching(UMeshPaintingSubsystem& InOu
 	TArray<UStaticMesh*> StaticMeshes;
 	if (StrokeProperties != nullptr && StrokeProperties->bUseFullDetailNaniteFallback)
 	{
-		for (UMeshComponent* MeshComponent : InOutSubsystem.GetSelectedMeshComponents())
+		for (UMeshComponent* MeshComponent : InOutSelection.GetSelectedComponents())
 		{
 			UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(MeshComponent);
 			if (StaticMeshComponent != nullptr && !StaticMeshComponent->HasAnyFlags(RF_Transient) && StaticMeshComponent->GetStaticMesh() != nullptr)
@@ -216,8 +216,8 @@ void UMeshTextureStrokeToolBase::OnDabsApplied(TConstArrayView<FMeshPaintTraceHi
 		return;
 	}
 
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr)
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = Selection;
+	if (MeshPaintSelection == nullptr)
 	{
 		return;
 	}
@@ -226,7 +226,7 @@ void UMeshTextureStrokeToolBase::OnDabsApplied(TConstArrayView<FMeshPaintTraceHi
 	for (FMeshPaintTraceHit const& Hit : InHits)
 	{
 		UMeshComponent const* HitComponent = Hit.bHit ? Hit.Component.Get() : nullptr;
-		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (HitComponent != nullptr) ? MeshPaintingSubsystem->GetAdapterForComponent(HitComponent) : nullptr;
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (HitComponent != nullptr) ? MeshPaintSelection->GetAdapterForComponent(HitComponent) : nullptr;
 		// What the GPU can't paint, such as instanced meshes, is painted on the CPU, which has no preview.
 		if (Adapter.IsValid() && !Adapter->SupportsGpuTexturePaint())
 		{
@@ -256,8 +256,8 @@ void UMeshTextureStrokeTool::GetViewportVisualization(FMeshPaintViewportVisualiz
 bool UMeshTextureStrokeTool::IsValidForSelection() const
 {
 	// Same conditions as the builder of the tool.
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsTextureColorPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture);
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = Selection;
+	return MeshPaintSelection != nullptr && MeshPaintSelection->SupportsTextureColorPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture);
 }
 
 FMeshPaintCommitAction UMeshTextureStrokeTool::MakeCommitAction() const

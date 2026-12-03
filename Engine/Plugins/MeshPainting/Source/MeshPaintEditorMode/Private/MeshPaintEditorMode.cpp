@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintEditorMode.h"
-#include "Modules/ModuleManager.h"
-#include "MeshPaintMode.h"
-#include "EditorModeManager.h"
-#include "MeshPaintModeCommands.h"
+
 #include "BrushSettingsCustomization.h"
+#include "EditorModeManager.h"
+#include "MeshPaintMode.h"
+#include "MeshPaintModeCommands.h"
+#include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 
 class FMeshPaintEditorModeModule : public IModuleInterface
@@ -43,7 +44,6 @@ void FMeshPaintEditorModeModule::Register()
 	PropertyModule.RegisterCustomClassLayout("MeshWorldChannelStrokeToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FWorldChannelStrokePaintingSettingsCustomization::MakeInstance));
 }
 
-
 void FMeshPaintEditorModeModule::OnPostEngineInit()
 {
 	Register();
@@ -56,10 +56,8 @@ void FMeshPaintEditorModeModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMeshPaintEditorModeModule::OnPostEngineInit);
 }
 
-
 void FMeshPaintEditorModeModule::ShutdownModule()
 {
-	
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FMeshPaintingToolActionCommands::UnregisterAllToolActions();
@@ -70,23 +68,16 @@ void FMeshPaintEditorModeModule::ShutdownModule()
 	Unregister();
 }
 
-
-
-
 void FMeshPaintEditorModeModule::Unregister()
 {
 }
-
 
 void FMeshPaintEditorModeModule::OnMeshPaintModeButtonClicked()
 {
 	// *Important* - activate the mode first since FEditorModeTools::DeactivateMode will
 	// activate the default mode when the stack becomes empty, resulting in multiple active visible modes.
 	GLevelEditorModeTools().ActivateMode(GetDefault<UMeshPaintMode>()->GetID());
-
 }
-
-
 
 bool FMeshPaintEditorModeModule::IsMeshPaintModeButtonEnabled( )
 {

@@ -26,7 +26,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescription.h"
-#include "MeshPaintDataOps.h"
+#include "MeshPaintTextureData.h"
 #include "MeshPaintGpuSubsystem.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintGpuUtils.h"

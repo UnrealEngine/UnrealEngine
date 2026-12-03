@@ -54,6 +54,17 @@ namespace UE::MeshPaintingCore
 		}
 	}
 
+	void FMeshPaintSession::Reset()
+	{
+		check(IsInGameThread());
+		// States may still use the adapters, so they go first.
+		States.Empty();
+		AdapterCache.Reset();
+		BrushAlphaCache = Private::FBrushAlphaCache();
+		Components.Reset();
+		SeamGutterTexels = GDefaultSeamGutterTexels;
+	}
+
 	void FMeshPaintSession::InvalidateGeometry()
 	{
 		AdapterCache.Reset();

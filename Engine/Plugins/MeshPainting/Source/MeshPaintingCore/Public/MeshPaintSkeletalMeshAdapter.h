@@ -68,6 +68,9 @@ protected:
 
 	/** Skeletal mesh component represented by this adapter */
 	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
+
+	/** Between OnAdded and OnRemoved. Only an added adapter changes its component, also when the component's mesh changes. */
+	bool bAdded = false;
 	/** Skeletal mesh currently set to the Skeletal Mesh Component */
 	TObjectPtr<USkeletalMesh> ReferencedSkeletalMesh;
 	/** Skeletal Mesh resource retrieved from the Skeletal Mesh */

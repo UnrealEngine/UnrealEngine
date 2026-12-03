@@ -9,6 +9,8 @@
 #include "MeshPaintingCoreTypes.h"
 #include "Templates/Function.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
 class UObject;
@@ -34,10 +36,10 @@ namespace UE::MeshPaintingCore
 	};
 
 	/** Whether the V2 backends can paint a texture asset, and why not. HDR and 16 bit sources are paintable. */
-	MESHPAINTINGCORE_API ETextureAssetPaintSupport GetTextureAssetPaintSupport(UTexture2D const* InTexture);
+	UE_API ETextureAssetPaintSupport GetTextureAssetPaintSupport(UTexture2D const* InTexture);
 
 	/** Why a texture can't be painted, for the user. Empty for Paintable. */
-	MESHPAINTINGCORE_API FText GetTextureAssetPaintSupportText(const ETextureAssetPaintSupport InSupport);
+	UE_API FText GetTextureAssetPaintSupportText(const ETextureAssetPaintSupport InSupport);
 
 	/** Consecutive triangles of a mesh. */
 	struct FMeshPaintTriangleRange
@@ -61,7 +63,7 @@ namespace UE::MeshPaintingCore
 		/** Every section of the LOD is listed. */
 		bool bAllSections = false;
 
-		MESHPAINTINGCORE_API bool ContainsTriangle(const int32 InTriangleIndex) const;
+		UE_API bool ContainsTriangle(const int32 InTriangleIndex) const;
 
 		/** Whether the triangle takes paint: any triangle with bAllSections, otherwise one of TriangleRanges. */
 		bool HasTriangle(const int32 InTriangleIndex) const
@@ -71,25 +73,25 @@ namespace UE::MeshPaintingCore
 	};
 
 	/** Material slots of the component whose material samples the texture. Appends, without duplicates. */
-	MESHPAINTINGCORE_API void FindMaterialIndicesSamplingTexture(UMeshComponent const* InComponent, UTexture const* InTexture, TArray<int32>& InOutMaterialIndices);
+	UE_API void FindMaterialIndicesSamplingTexture(UMeshComponent const* InComponent, UTexture const* InTexture, TArray<int32>& InOutMaterialIndices);
 
 	/** Sections of a static mesh LOD that use one of the material slots. LOD 0 reads the full detail duplicate when there is one. */
-	MESHPAINTINGCORE_API FMeshPaintTextureSections FindStaticMeshSections(UStaticMeshComponent const* InComponent, const int32 InLODIndex, TConstArrayView<int32> InMaterialIndices);
+	UE_API FMeshPaintTextureSections FindStaticMeshSections(UStaticMeshComponent const* InComponent, const int32 InLODIndex, TConstArrayView<int32> InMaterialIndices);
 
 	/** LOD 0 sections of a static mesh component whose material samples the texture. Empty for other components. */
-	MESHPAINTINGCORE_API FMeshPaintTextureSections FindSectionsSamplingTexture(UMeshComponent const* InComponent, UTexture const* InTexture, IMeshPaintComponentAdapter const* InAdapter = nullptr);
+	UE_API FMeshPaintTextureSections FindSectionsSamplingTexture(UMeshComponent const* InComponent, UTexture const* InTexture, IMeshPaintComponentAdapter const* InAdapter = nullptr);
 
 	/**
 	 * What a component's paint geometry belongs to: the component itself when its adapter paints geometry of its own (spline
 	 * meshes deform the mesh, geometry collections are posed per component), else the source asset all its components share.
 	 */
-	MESHPAINTINGCORE_API UObject const* GetGeometrySource(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter);
+	UE_API UObject const* GetGeometrySource(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter);
 
 	/** Tells two shapes of one geometry source apart: a hash of the adapter's positions, indices and UVs of the channel when the geometry is the component's own, else 0. */
-	MESHPAINTINGCORE_API uint32 GetGeometryHash(IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel);
+	UE_API uint32 GetGeometryHash(IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel);
 
 	/** The textures a material slot samples, with the UV channel read from the material graph. The body of DefaultQueryPaintableTextures, with the suitability test passed in. */
-	MESHPAINTINGCORE_API void QueryMaterialTextures(UMeshComponent const* InComponent, const int32 InMaterialIndex, TFunctionRef<bool(UTexture const*)> InIsSuitable, int32& OutDefaultIndex, TArray<FPaintableTexture>& InOutTextures);
+	UE_API void QueryMaterialTextures(UMeshComponent const* InComponent, const int32 InMaterialIndex, TFunctionRef<bool(UTexture const*)> InIsSuitable, int32& OutDefaultIndex, TArray<FPaintableTexture>& InOutTextures);
 
 	struct FTextureAssetChoices
 	{
@@ -99,6 +101,8 @@ namespace UE::MeshPaintingCore
 	};
 
 	/** The texture assets every GPU paintable component of the list samples, and which one to select. InFindAdapter gives a component's LOD 0 adapter. */
-	MESHPAINTINGCORE_API FTextureAssetChoices FindPaintableTextureAssets(TConstArrayView<UMeshComponent*> InComponents, TFunctionRef<IMeshPaintComponentAdapter const*(UMeshComponent*)> InFindAdapter,
+	UE_API FTextureAssetChoices FindPaintableTextureAssets(TConstArrayView<UMeshComponent*> InComponents, TFunctionRef<IMeshPaintComponentAdapter const*(UMeshComponent*)> InFindAdapter,
 		UTexture2D const* InCurrentTexture, const int32 InCurrentUVChannel);
 }
+
+#undef UE_API

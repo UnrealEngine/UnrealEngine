@@ -11,7 +11,7 @@
 #include "InteractiveToolActionSet.h"
 #include "InteractiveToolManager.h"
 #include "Math/UnrealMathUtility.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintToolSettingsPersistence.h"
 #include "MeshPaintStrokeBrushMath.h"
 #include "UObject/UnrealType.h"
 

@@ -7,6 +7,8 @@
 
 #include "MeshPaintScriptingSubsystem.generated.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class UMeshComponent;
 class UTexture2D;
 
@@ -31,7 +33,7 @@ public:
 	 * @return The number of components that received paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API int32 PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, UTexture2D* Texture = nullptr, int32 UVChannel = 0, const FText& Description = FText::GetEmpty());
+	UE_API int32 PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, UTexture2D* Texture = nullptr, int32 UVChannel = 0, const FText& Description = FText::GetEmpty());
 
 	/**
 	 * Fills the components with the brush paint color at the brush strength, as one undoable transaction.
@@ -39,11 +41,11 @@ public:
 	 * @return The number of components that received paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API int32 Fill(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, UTexture2D* Texture = nullptr, int32 UVChannel = 0, const FText& Description = FText::GetEmpty());
+	UE_API int32 Fill(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, UTexture2D* Texture = nullptr, int32 UVChannel = 0, const FText& Description = FText::GetEmpty());
 
 	UE_DEPRECATED(6.0, "Use PaintStroke with the TextureAsset target and the texture.")
 	UFUNCTION(meta = (PythonCallable, DeprecatedFunction, DeprecationMessage = "Use paint_stroke with the TEXTURE_ASSET target and the texture."), Category = "MeshPainting")
-	MESHPAINTINGCORE_API int32 PaintTextureStroke(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs);
+	UE_API int32 PaintTextureStroke(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs);
 
 	/**
 	 * Traces rays from RayStarts[i] to RayEnds[i] against the paint geometry of the components.
@@ -62,11 +64,11 @@ public:
 	 * @return One sample per location.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API TArray<FMeshPaintSample> SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance = 10.0f, int32 LODIndex = 0, UTexture2D* Texture = nullptr, int32 UVChannel = 0) const;
+	UE_API TArray<FMeshPaintSample> SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance = 10.0f, int32 LODIndex = 0, UTexture2D* Texture = nullptr, int32 UVChannel = 0) const;
 
 	UE_DEPRECATED(6.0, "Use SamplePaint with the TextureAsset target and the texture.")
 	UFUNCTION(meta = (PythonCallable, DeprecatedFunction, DeprecationMessage = "Use sample_paint with the TEXTURE_ASSET target and the texture."), Category = "MeshPainting")
-	MESHPAINTINGCORE_API TArray<FMeshPaintSample> SampleTexturePaint(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const TArray<FVector>& Locations, float MaxDistance = 10.0f) const;
+	UE_API TArray<FMeshPaintSample> SampleTexturePaint(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const TArray<FVector>& Locations, float MaxDistance = 10.0f) const;
 
 	/**
 	 * Adds a mesh paint texture to the static mesh components that support texture color painting and don't have one, as one undoable transaction.
@@ -84,26 +86,28 @@ public:
 	 * @return Whether a texel took paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API bool PaintWorldChannelStroke(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, bool bSmooth = false, const FText& Description = FText::GetEmpty());
+	UE_API bool PaintWorldChannelStroke(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, bool bSmooth = false, const FText& Description = FText::GetEmpty());
 
 	/**
 	 * Sets the channels the target writes to Value over its whole clamp rect, as one undoable transaction. A Value of 0 clears them.
 	 * @return Whether a texel took paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API bool FillWorldChannel(const FMeshPaintWorldChannelTarget& Channel, float Value = 1.0f, const FText& Description = FText::GetEmpty());
+	UE_API bool FillWorldChannel(const FMeshPaintWorldChannelTarget& Channel, float Value = 1.0f, const FText& Description = FText::GetEmpty());
 
 	/**
 	 * Blurs the channels the target writes once over its whole clamp rect, by the brush strength times its flow, as one undoable transaction.
 	 * @return Whether a texel took paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API bool SmoothWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const FText& Description = FText::GetEmpty());
+	UE_API bool SmoothWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const FText& Description = FText::GetEmpty());
 
 	/**
 	 * Reads the world channel texture at the world XY of each location, all four color channels, linear.
 	 * @return One sample per location. A location on a texel outside the clamp rect of the target, the texels the target paints, gives an invalid sample.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGCORE_API TArray<FMeshPaintSample> SampleWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const TArray<FVector>& Locations) const;
+	UE_API TArray<FMeshPaintSample> SampleWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const TArray<FVector>& Locations) const;
 };
+
+#undef UE_API

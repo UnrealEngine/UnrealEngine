@@ -1,25 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintSkeletalMeshAdapter.h"
-#include "MeshPaintDataOps.h"
-#include "MeshPaintSkeletalMeshPropagation.h"
+
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
-#include "InterchangeGenericAssetsPipelineSharedSettings.h"
-#include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeGenericAssetsPipeline.h"
-#include "StaticMeshAttributes.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
+#include "MeshPaintSkeletalMeshPropagation.h"
+#include "MeshPaintVertexColors.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "StaticMeshAttributes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshPaintSkeletalMeshAdapter, Log, All);
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForSkeletalMeshes
-
-
 
 void UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 LODIndex)
 {
@@ -107,7 +104,6 @@ void UE::MeshPaintingCore::PropagateVertexPaintToSkeletalMesh(USkeletalMesh* Ske
 	SkeletalMesh->CommitMeshDescription(LODIndex);
 }
 
-
 bool FMeshPaintSkeletalMeshComponentAdapter::Construct(UMeshComponent* InComponent, int32 InMeshLODIndex)
 {
 	SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent);
@@ -141,6 +137,8 @@ FMeshPaintSkeletalMeshComponentAdapter::~FMeshPaintSkeletalMeshComponentAdapter(
 
 void FMeshPaintSkeletalMeshComponentAdapter::OnSkeletalMeshChanged()
 {
+	// Only an adapter that was added is added again, a support check or stroke adapter leaves the component alone.
+	const bool bWasAdded = bAdded;
 	OnRemoved();
 	if (SkeletalMeshComponent.IsValid())
 	{
@@ -148,7 +146,10 @@ void FMeshPaintSkeletalMeshComponentAdapter::OnSkeletalMeshChanged()
 		if (SkeletalMeshComponent->GetSkeletalMeshAsset() != nullptr)
 		{
 			Initialize();
-			OnAdded();
+			if (bWasAdded)
+			{
+				OnAdded();
+			}
 		}
 	}
 }
@@ -270,6 +271,7 @@ void FMeshPaintSkeletalMeshComponentAdapter::OnAdded()
 
 	SkeletalMeshComponent->bUseRefPoseOnInitAnim = true;
 	SkeletalMeshComponent->InitAnim(true);
+	bAdded = true;
 
 	// Register callback for when the skeletal mesh is cached underneath us
 	ReferencedSkeletalMesh->OnPostMeshCached().AddRaw(this, &FMeshPaintSkeletalMeshComponentAdapter::OnPostMeshCached);
@@ -277,6 +279,12 @@ void FMeshPaintSkeletalMeshComponentAdapter::OnAdded()
 
 void FMeshPaintSkeletalMeshComponentAdapter::OnRemoved()
 {
+	if (!bAdded)
+	{
+		return;
+	}
+	bAdded = false;
+
 	// We shouldn't assume that the cached skeletal mesh component remains valid.
 	// Components may be destroyed by editor ticks, and be forcibly removed by GC.
 	if (!SkeletalMeshComponent.IsValid())
@@ -508,8 +516,6 @@ UObject* FMeshPaintSkeletalMeshComponentAdapter::GetSourceAsset() const
 	return ReferencedSkeletalMesh.Get();
 }
 
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForSkeletalMeshesFactory
 
 TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintSkeletalMeshComponentAdapterFactory::Construct(class UMeshComponent* InComponent, int32 InMeshLODIndex) const
 {

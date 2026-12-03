@@ -3,6 +3,7 @@
 #include "MeshPaintMode.h"
 
 #include "AssetCompilingManager.h"
+#include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "MeshPaintModeCommands.h"
 #include "EditorViewportClient.h"
@@ -22,10 +23,19 @@
 #include "StaticMeshResources.h"
 #include "PackageTools.h"
 #include "MeshPaintAdapterFactory.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintMeshQueries.h"
 #include "MeshPaintModeHelpers.h"
+#include "MeshPaintSelection.h"
+#include "MeshPaintSharedAssetSave.h"
+#include "MeshPaintTextureBake.h"
 #include "MeshPaintStrokeToolBase.h"
 #include "MeshPaintTargetBackend.h"
+#include "MeshPaintTextureData.h"
+#include "MeshPaintVertexColorImport.h"
+#include "MeshPaintVertexColorImportDialog.h"
+#include "MeshPaintVertexColorTransfer.h"
+#include "MeshPaintVertexColors.h"
+#include "MeshPaintViewportSettings.h"
 #include "MeshTextureAssetStrokeTool.h"
 #include "MeshWorldChannelStrokeTool.h"
 #include "MeshTextureStrokeTool.h"
@@ -136,6 +146,11 @@ UMeshPaintMode::UMeshPaintMode()
 	);
 }
 
+UE::MeshPaintingToolset::FMeshPaintSelection* UMeshPaintMode::GetSelection() const
+{
+	return (SelectionContext != nullptr) ? SelectionContext->Selection.Get() : nullptr;
+}
+
 void UMeshPaintMode::Enter()
 {
 	Super::Enter();
@@ -144,6 +159,12 @@ void UMeshPaintMode::Enter()
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UMeshPaintMode::OnObjectsReplaced);
 	ModeSettings = Cast<UMeshPaintModeSettings>(SettingsObject);
 	
+	// Before the tools and the selection update, which use it.
+	SelectionContext = NewObject<UMeshPaintSelectionContext>(this);
+	SelectionContext->Selection = MakePimpl<UE::MeshPaintingToolset::FMeshPaintSelection>();
+	GetToolManager()->GetContextObjectStore()->AddContextObject(SelectionContext);
+	UE::MeshPaintingToolset::FMeshPaintSelection::SetActive(SelectionContext->Selection.Get());
+
 	FMeshPaintEditorModeCommands ToolManagerCommands = FMeshPaintEditorModeCommands::Get();
 
 	RegisterTool(ToolManagerCommands.PaintVertexColor, VertexColorPaintToolName, NewObject<UMeshVertexColorStrokeToolBuilder>(this));
@@ -191,9 +212,23 @@ void UMeshPaintMode::Exit()
 		}
 	}
 
+	// The tools keep their own pointer to the selection, so the context can leave the store before they shut down.
+	// After Super::Exit the mode has no tool manager.
+	UInteractiveToolManager* ToolManager = GetToolManager();
+	if (SelectionContext != nullptr && ToolManager != nullptr && ToolManager->GetContextObjectStore() != nullptr)
+	{
+		ToolManager->GetContextObjectStore()->RemoveContextObject(SelectionContext);
+	}
+
 	Super::Exit();
 
-	GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->ResetState();
+	// The tools have shut down. Destroying the selection gives back the forced LODs and removes the adapters.
+	if (SelectionContext != nullptr)
+	{
+		UE::MeshPaintingToolset::FMeshPaintSelection::SetActive(nullptr);
+		SelectionContext->Selection.Reset();
+		SelectionContext = nullptr;
+	}
 
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
 	LevelEditor.OnRedrawLevelEditingViewports().RemoveAll(this);
@@ -218,7 +253,10 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 
 	if (bRecacheValidForPaint)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->UpdatePaintSupportState();
+		if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
+		{
+			Selection->UpdatePaintSupportState();
+		}
 		bRecacheValidForPaint = false;
 	}
 
@@ -269,10 +307,10 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	if (ViewportClient->IsPerspective())
 	{
 		// Make sure perspective viewports are still set to real-time
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(ViewportClient, true);
+		UE::MeshPaintEditorMode::SetRealtimeViewport(ViewportClient, true);
 
 		// Set viewport show flags
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(ModeSettings->ColorViewMode, ViewportClient, ActiveTool);
+		UE::MeshPaintEditorMode::SetViewportColorMode(ModeSettings->ColorViewMode, ViewportClient, ActiveTool);
 	}
 }
 
@@ -442,20 +480,19 @@ void UMeshPaintMode::ActorPropChangeNotify()
 	bRecacheValidForPaint = true;
 	// It can also change their paint geometry, a spline mesh's shape or a geometry collection's visible pieces, so the tools
 	// build their adapters again. Refresh removes the old adapters first, they put back what they changed on the components.
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
 	{
-		MeshPaintingSubsystem->Refresh();
+		Selection->Refresh();
 	}
 }
 
 void UMeshPaintMode::UpdateSelectedMeshes()
 {
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
 	{
-		MeshPaintingSubsystem->ResetState();
-		TArray<UMeshComponent*> CurrentMeshComponents = GetSelectedComponents<UMeshComponent>();
-		MeshPaintingSubsystem->AddSelectedMeshComponents(CurrentMeshComponents);
-		MeshPaintingSubsystem->bNeedsRecache = true;
+		Selection->Reset();
+		Selection->AddSelectedComponents(GetSelectedComponents<UMeshComponent>());
+		Selection->SetNeedsRecache();
 	}
 	
 	bRecacheDataSizes = true;
@@ -494,10 +531,10 @@ void UMeshPaintMode::UpdateOnPostCompile(const TArray<FAssetCompileData>& Data)
 
 void UMeshPaintMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstanceMap)
 {
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
 	{
-		MeshPaintingSubsystem->ClearSelectedMeshComponents();
-		MeshPaintingSubsystem->Refresh();
+		Selection->ClearSelectedComponents();
+		Selection->Refresh();
 		UpdateSelectedMeshes();
 	}
 }
@@ -527,18 +564,16 @@ void UMeshPaintMode::PropagateVertexColorsToMesh()
 	if (VertexColorCopyWarning.ShowModal() != FSuppressableWarningDialog::Cancel)
 	{
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionPropogateColors", "Propagating Vertex Colors To Source Meshes"));
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->PropagateVertexColors(StaticMeshComponents);
+		UE::MeshPaintingCore::PropagateVertexColorsToAsset(StaticMeshComponents);
 	}
 }
 
 bool UMeshPaintMode::CanPropagateVertexColorsToMesh() const
 {
 	// Check whether or not our selected Static Mesh Components contain instance based vertex colors (only these can be propagated to the base mesh)
-	int32 NumInstanceVertexColorBytes = 0;
-
-	TArray<UStaticMesh*> StaticMeshes;
-	TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
-	return GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CanPropagateVertexColors(StaticMeshComponents, StaticMeshes, NumInstanceVertexColorBytes);
+	int32 PaintLODIndex = 0;
+	IsVertexPaintOnSpecificLOD(PaintLODIndex);
+	return UE::MeshPaintingCore::CanPropagateVertexColorsToAsset(GetSelectedComponents<UStaticMeshComponent>(), PaintLODIndex);
 }
 
 void UMeshPaintMode::ImportVertexColorsFromFile()
@@ -548,7 +583,7 @@ void UMeshPaintMode::ImportVertexColorsFromFile()
 	{
 		/** Import vertex color to single selected mesh component */
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionImportColors", "Importing Vertex Colors From Texture"));
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->ImportVertexColorsFromTexture(MeshComponents[0]);
+		UE::MeshPaintEditorMode::ImportVertexColorsFromTextureWithDialog(MeshComponents[0]);
 	}
 
 	bRecacheDataSizes = true;
@@ -560,14 +595,15 @@ namespace UE::MeshPaintEditorMode::Private
 	static TArray<UObject*> GetSourceAssets(TConstArrayView<UMeshComponent*> InComponents)
 	{
 		TArray<UObject*> SourceAssets;
-		UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-		if (MeshPaintingSubsystem == nullptr)
+		UMeshPaintMode const* MeshPaintMode = UMeshPaintMode::GetMeshPaintMode();
+		UE::MeshPaintingToolset::FMeshPaintSelection const* Selection = (MeshPaintMode != nullptr) ? MeshPaintMode->GetSelection() : nullptr;
+		if (Selection == nullptr)
 		{
 			return SourceAssets;
 		}
 		for (UMeshComponent* Component : InComponents)
 		{
-			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = MeshPaintingSubsystem->GetAdapterForComponent(Component);
+			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = Selection->GetAdapterForComponent(Component);
 			UObject* SourceAsset = Adapter.IsValid() ? Adapter->GetSourceAsset() : nullptr;
 			if (SourceAsset != nullptr)
 			{
@@ -612,7 +648,7 @@ bool UMeshPaintMode::CanRemoveInstanceVertexColors() const
 	{
 		if (Component != nullptr && Component->GetStaticMesh() != nullptr && Component->GetStaticMesh()->GetNumLODs() > (int32)PaintingMeshLODIndex)
 		{
-			uint32 BufferSize = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetVertexColorBufferSize(Component, PaintingMeshLODIndex, true);
+			uint32 BufferSize = UE::MeshPaintingCore::GetVertexColorBufferSize(*Component, PaintingMeshLODIndex, true);
 
 			if (BufferSize > 0)
 			{
@@ -627,8 +663,7 @@ bool UMeshPaintMode::CanRemoveInstanceVertexColors() const
 bool UMeshPaintMode::CanPasteInstanceVertexColors() const
 {
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
-	const TArray<FPerComponentVertexColorData> CopiedColorsByComponent = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetCopiedColorsByComponent();
-	return GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CanPasteInstanceVertexColors(StaticMeshComponents, CopiedColorsByComponent);
+	return UE::MeshPaintingCore::CanPasteInstanceVertexColors(StaticMeshComponents, UE::MeshPaintingCore::GetMeshPaintClipboard().VertexColors);
 }
 
 bool UMeshPaintMode::CanCopyInstanceVertexColors() const
@@ -637,7 +672,7 @@ bool UMeshPaintMode::CanCopyInstanceVertexColors() const
 	int32 PaintingMeshLODIndex = 0;
 	IsVertexPaintOnSpecificLOD(PaintingMeshLODIndex);
 
-	return GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CanCopyInstanceVertexColors(StaticMeshComponents, PaintingMeshLODIndex);
+	return UE::MeshPaintingCore::CanCopyInstanceVertexColors(StaticMeshComponents, PaintingMeshLODIndex);
 
 }
 
@@ -645,11 +680,11 @@ bool UMeshPaintMode::CanCopyInstanceVertexColors() const
  * Whether a paintable component holds vertex colors painted on a LOD of its own. Asked of the components, not of the
  * flag the subsystem caches with the selection, which is stale after a stroke on a LOD.
  */
-static bool DoPaintableComponentsContainPerLODColors(UMeshPaintingSubsystem& InSubsystem)
+static bool DoPaintableComponentsContainPerLODColors(UE::MeshPaintingToolset::FMeshPaintSelection const& InSelection)
 {
-	for (UMeshComponent* Component : InSubsystem.GetPaintableMeshComponents())
+	for (UMeshComponent* Component : InSelection.GetPaintableComponents())
 	{
-		if (Component != nullptr && InSubsystem.DoesMeshComponentContainPerLODColors(Component))
+		if (Component != nullptr && UE::MeshPaintingCore::DoesMeshComponentContainPerLODColors(*Component))
 		{
 			return true;
 		}
@@ -667,10 +702,14 @@ bool UMeshPaintMode::CanPropagateVertexColorsToLODs() const
 
 	// A LOD painted on its own leaves the other LODs behind, LOD 0 included: any mesh with more than one LOD can be
 	// brought back in step.
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	for (UMeshComponent* Component : MeshPaintingSubsystem->GetPaintableMeshComponents())
+	UE::MeshPaintingToolset::FMeshPaintSelection const* Selection = GetSelection();
+	if (Selection == nullptr)
 	{
-		if (Component != nullptr && MeshPaintingSubsystem->GetNumberOfLODs(Component) > 1)
+		return false;
+	}
+	for (UMeshComponent* Component : Selection->GetPaintableComponents())
+	{
+		if (Component != nullptr && UE::MeshPaintingCore::GetNumberOfLODs(*Component) > 1)
 		{
 			return true;
 		}
@@ -682,16 +721,15 @@ void UMeshPaintMode::CopyInstanceVertexColors()
 {
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	TArray<FPerComponentVertexColorData> CopiedColorsByComponent;
-	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CopyVertexColors(StaticMeshComponents, CopiedColorsByComponent);
-	GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->SetCopiedColorsByComponent(CopiedColorsByComponent);
+	UE::MeshPaintingCore::CopyVertexColors(StaticMeshComponents, CopiedColorsByComponent);
+	UE::MeshPaintingCore::GetMeshPaintClipboard().VertexColors = MoveTemp(CopiedColorsByComponent);
 }
 
 void UMeshPaintMode::PasteInstanceVertexColors()
 {
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionPasteInstColors", "Pasting Per-Instance Vertex Colors"));
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
-	TArray<FPerComponentVertexColorData> CopiedColorsByComponent = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetCopiedColorsByComponent();
-	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->PasteVertexColors(StaticMeshComponents, CopiedColorsByComponent);
+	UE::MeshPaintingCore::PasteVertexColors(StaticMeshComponents, UE::MeshPaintingCore::GetMeshPaintClipboard().VertexColors);
 	
 	bRecacheDataSizes = true;
 }
@@ -727,7 +765,10 @@ void UMeshPaintMode::RemoveInstanceVertexColors()
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->RemoveComponentInstanceVertexColors(Component);
+		if (Component != nullptr)
+		{
+			UE::MeshPaintingCore::RemoveComponentInstanceVertexColors(*Component);
+		}
 	}
 
 	bRecacheDataSizes = true;
@@ -738,9 +779,13 @@ void UMeshPaintMode::PropagateVertexColorsToLODs()
 {
 	//Only show the lost data warning if there is actually some data to lose
 	bool bAbortChange = false;
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	TArray<UMeshComponent*> PaintableComponents = MeshPaintingSubsystem->GetPaintableMeshComponents();
-	const bool bSelectionContainsPerLODColors = DoPaintableComponentsContainPerLODColors(*MeshPaintingSubsystem);
+	UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection();
+	if (Selection == nullptr)
+	{
+		return;
+	}
+	TArray<UMeshComponent*> PaintableComponents = Selection->GetPaintableComponents();
+	const bool bSelectionContainsPerLODColors = DoPaintableComponentsContainPerLODColors(*Selection);
 	if (bSelectionContainsPerLODColors)
 	{
 		//Warn the user they will lose custom painting data
@@ -761,8 +806,8 @@ void UMeshPaintMode::PropagateVertexColorsToLODs()
 		else
 		{
 			// Reset the state flag as we'll be removing all per-lod colors 
-			MeshPaintingSubsystem->ClearSelectionLODColors();
-			GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->RemovePerLODColors(PaintableComponents);
+			Selection->ClearPerLODColorsFlag();
+			UE::MeshPaintingCore::RemovePerLODColors(PaintableComponents);
 		}
 	}
 
@@ -776,15 +821,15 @@ void UMeshPaintMode::PropagateVertexColorsToLODs()
 	{
 		if (SelectedComponent)
 		{
-			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = MeshPaintingSubsystem->GetAdapterForComponent(SelectedComponent);
-			GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->ApplyVertexColorsToAllLODs(*MeshAdapter, SelectedComponent);
+			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = Selection->GetAdapterForComponent(SelectedComponent);
+			UE::MeshPaintingCore::ApplyVertexColorsToAllLODs(*MeshAdapter, SelectedComponent);
 			FComponentReregisterContext ReregisterContext(SelectedComponent);
 		}
 	}
 
 	bRecacheDataSizes = true;
 	
-	MeshPaintingSubsystem->Refresh();
+	Selection->Refresh();
 }
 
 template<typename ComponentClass>
@@ -852,7 +897,6 @@ void UMeshPaintMode::UpdateCachedDataSizes()
 	CachedMeshPaintTextureAssetUsageCount = 0;
 
 	const bool bInstance = true;
-	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
 		// A shared asset can be resolved by more than one selected component; count it once.
 		TSet<UTexture const*> CountedMeshPaintTextures;
@@ -860,10 +904,10 @@ void UMeshPaintMode::UpdateCachedDataSizes()
 		const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 		for (UMeshComponent* MeshComponent : MeshComponents)
 		{
-			int32 NumLODs = MeshPaintingSubsystem->GetNumberOfLODs(MeshComponent);
+			int32 NumLODs = UE::MeshPaintingCore::GetNumberOfLODs(*MeshComponent);
 			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 			{
-				CachedVertexDataSize += MeshPaintingSubsystem->GetVertexColorBufferSize(MeshComponent, LODIndex, bInstance);
+				CachedVertexDataSize += UE::MeshPaintingCore::GetVertexColorBufferSize(*MeshComponent, LODIndex, bInstance);
 			}
 
 			bool bAlreadyCounted = false;
@@ -873,14 +917,14 @@ void UMeshPaintMode::UpdateCachedDataSizes()
 			}
 			if (!bAlreadyCounted)
 			{
-				CachedMeshPaintTextureResourceSize += MeshPaintingSubsystem->GetMeshPaintTextureResourceSize(MeshComponent);
+				CachedMeshPaintTextureResourceSize += UE::MeshPaintingCore::GetMeshPaintTextureResourceSize(*MeshComponent);
 			}
 		}
 
 		const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 		if (StaticMeshComponents.Num() == 1 && StaticMeshComponents[0]->MeshPaintTextureAsset != nullptr)
 		{
-			CachedMeshPaintTextureAssetUsageCount = MeshPaintingSubsystem->GetMeshPaintTextureAssetUsageCount(StaticMeshComponents[0]->MeshPaintTextureAsset);
+			CachedMeshPaintTextureAssetUsageCount = UE::MeshPaintingCore::GetMeshPaintTextureAssetUsageCount(*StaticMeshComponents[0]->MeshPaintTextureAsset);
 		}
 	}
 
@@ -1048,8 +1092,8 @@ void UMeshPaintMode::OnResetViewMode()
 			continue;
 		}
 
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(EMeshPaintDataColorViewMode::Normal, ViewportClient, nullptr);
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(ViewportClient, false);
+		UE::MeshPaintEditorMode::SetViewportColorMode(EMeshPaintDataColorViewMode::Normal, ViewportClient, nullptr);
+		UE::MeshPaintEditorMode::SetRealtimeViewport(ViewportClient, false);
 	}
 }
 
@@ -1125,7 +1169,7 @@ void UMeshPaintMode::SaveMeshPaintTextureToSharedAsset()
 		return;
 	}
 
-	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SaveMeshPaintTextureToSharedAsset(StaticMeshComponents[0]);
+	UE::MeshPaintEditorMode::SaveMeshPaintTextureToSharedAsset(StaticMeshComponents[0]);
 
 	bRecacheDataSizes = true;
 	bRecacheValidForPaint = true;
@@ -1137,7 +1181,7 @@ void UMeshPaintMode::AddMeshPaintTextures()
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->CreateComponentMeshPaintTexture(Component);
+		UE::MeshPaintingCore::CreateComponentMeshPaintTexture(Component);
 	}
 
 	// The paint tool may already be active for the part of the selection that had textures, so it must recache the new ones.
@@ -1163,7 +1207,10 @@ void UMeshPaintMode::RemoveMeshPaintTexture()
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->RemoveComponentMeshPaintTexture(Component);
+		if (Component != nullptr)
+		{
+			UE::MeshPaintingCore::RemoveComponentMeshPaintTexture(*Component);
+		}
 	}
 
 	bRecacheDataSizes = true;
@@ -1188,7 +1235,10 @@ void UMeshPaintMode::CopyMeshPaintTexture()
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	if (StaticMeshComponents.Num() > 0)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->SetCopiedTexture(StaticMeshComponents[0]->GetMeshPaintTexture());
+		if (UTexture* Texture = StaticMeshComponents[0]->GetMeshPaintTexture())
+		{
+			UE::MeshPaintingCore::CopyTextureToClipboard(*Texture);
+		}
 	}
 }
 
@@ -1232,22 +1282,28 @@ bool UMeshPaintMode::CanCopy() const
 void UMeshPaintMode::PasteMeshPaintTexture()
 {
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionPasteMeshPaintTexture", "Pasting Texture Colors"));
-	FImage const& Image = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetCopiedTexture();
+	FImage const& Image = UE::MeshPaintingCore::GetMeshPaintClipboard().Texture;
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
-		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->CreateComponentMeshPaintTexture(Component, Image);
+		if (Component != nullptr)
+		{
+			UE::MeshPaintingCore::CreateComponentMeshPaintTexture(*Component, Image);
+		}
 	}
 
 	bRecacheDataSizes = true;
 	bRecacheValidForPaint = true;
 	
-	GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->Refresh();
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
+	{
+		Selection->Refresh();
+	}
 }
 
 bool UMeshPaintMode::CanPasteMeshPaintTexture() const
 {
-	FImage const& Image = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetCopiedTexture();
+	FImage const& Image = UE::MeshPaintingCore::GetMeshPaintClipboard().Texture;
 	if (Image.GetNumPixels() == 0)
 	{
 		return false;
@@ -1302,7 +1358,7 @@ void UMeshPaintMode::ImportVertexColorsFromMeshPaintTexture()
 	const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 	for (UMeshComponent* Component : MeshComponents)
 	{
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->ImportVertexColorsFromMeshPaintTexture(Component);
+		UE::MeshPaintingCore::ImportVertexColorsFromMeshPaintTexture(*Component);
 	}
 
 	bRecacheDataSizes = true;
@@ -1332,13 +1388,16 @@ void UMeshPaintMode::ImportMeshPaintTextureFromVertexColors()
 	const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 	for (UMeshComponent* Component : MeshComponents)
 	{
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->ImportMeshPaintTextureFromVertexColors(Component);
+		UE::MeshPaintEditorMode::BakeVertexColorsToMeshPaintTexture(Component);
 	}
 
 	bRecacheDataSizes = true;
 	bRecacheValidForPaint = true;
 
-	GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->Refresh();
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
+	{
+		Selection->Refresh();
+	}
 }
 
 bool UMeshPaintMode::CanImportMeshPaintTextureFromVertexColors() const
@@ -1380,16 +1439,19 @@ bool UMeshPaintMode::CanImportMeshPaintTextureFromVertexColors() const
 void UMeshPaintMode::FixTextureColors()
 {
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionFixTextureColors", "Fixing Per-Instance Texture Colors"));
-	GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->FixTextureColors(GetSelectedComponents<UMeshComponent>());
+	UE::MeshPaintingCore::FixTextureColors(GetSelectedComponents<UMeshComponent>());
 
 	bRecacheDataSizes = true;
 
-	GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->Refresh();
+	if (UE::MeshPaintingToolset::FMeshPaintSelection* Selection = GetSelection())
+	{
+		Selection->Refresh();
+	}
 }
 
 bool UMeshPaintMode::CanFixTextureColors() const
 {
-	return GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CanFixTextureColors(GetSelectedComponents<UMeshComponent>());
+	return UE::MeshPaintingCore::CanFixTextureColors(GetSelectedComponents<UMeshComponent>());
 }
 
 bool UMeshPaintMode::CanCycleMeshLODs() const

@@ -14,6 +14,8 @@
 
 #include "MeshPaintWorldChannelTrace.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class UMaterialInterface;
 class UPrimitiveComponent;
 class UTexture;
@@ -35,27 +37,27 @@ enum class EMeshPaintWorldChannelTraceFilter : uint8
 
 namespace UE::MeshPaintingToolset
 {
-	MESHPAINTINGTOOLSET_API UE::MeshPaintingCore::FMeshPaintWorldChannelMapping MakeWorldChannelMapping(FMeshPaintChannelDesc const& InDesc);
+	UE_API UE::MeshPaintingCore::FMeshPaintWorldChannelMapping MakeWorldChannelMapping(FMeshPaintChannelDesc const& InDesc);
 
 	/** Landscape (render, Nanite and collision components) or mesh terrain (MeshPartition static mesh components, found by class path). */
-	MESHPAINTINGTOOLSET_API bool IsTerrainComponent(UPrimitiveComponent const* InComponent);
+	UE_API bool IsTerrainComponent(UPrimitiveComponent const* InComponent);
 
 	/** True when the world holds a component IsTerrainComponent accepts. Walks the object hash of those classes, so not for every frame. */
-	MESHPAINTINGTOOLSET_API bool HasTerrainComponent(UWorld const* InWorld);
+	UE_API bool HasTerrainComponent(UWorld const* InWorld);
 
 	/** Decides which hits the world channel brush accepts. Results are cached per material for the life of the filter. */
 	class FMeshPaintWorldChannelHitFilter
 	{
 	public:
-		MESHPAINTINGTOOLSET_API FMeshPaintWorldChannelHitFilter(UTexture const* InTexture, const EMeshPaintWorldChannelTraceFilter InFilter);
+		UE_API FMeshPaintWorldChannelHitFilter(UTexture const* InTexture, const EMeshPaintWorldChannelTraceFilter InFilter);
 
-		MESHPAINTINGTOOLSET_API bool Accepts(UPrimitiveComponent const* InComponent) const;
+		UE_API bool Accepts(UPrimitiveComponent const* InComponent) const;
 
 		/** First hit along the ray that Accepts. Rejected components are ignored and the ray traced again, up to 16 times. */
-		MESHPAINTINGTOOLSET_API bool FindHit(UWorld* InWorld, FRay const& InRay, FHitResult& OutHit) const;
+		UE_API bool FindHit(UWorld* InWorld, FRay const& InRay, FHitResult& OutHit) const;
 
 		/** True when a loaded material samples the texture. Without one, Uses Channel Texture can't accept any hit. */
-		MESHPAINTINGTOOLSET_API bool HasSamplingMaterials() const;
+		UE_API bool HasSamplingMaterials() const;
 
 	private:
 		void GatherSamplingMaterials() const;
@@ -69,3 +71,5 @@ namespace UE::MeshPaintingToolset
 		mutable TMap<TObjectKey<UMaterialInterface>, bool> MaterialResults;
 	};
 }
+
+#undef UE_API

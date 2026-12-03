@@ -1,19 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintStaticMeshAdapter.h"
-#include "MeshPaintDataOps.h"
-#include "MeshPaintNaniteFallbackOverride.h"
-#include "StaticMeshComponentLODInfo.h"
-#include "StaticMeshResources.h"
+
 #include "ComponentReregisterContext.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Rendering/ColorVertexBuffer.h"
+#include "MeshPaintNaniteFallbackOverride.h"
+#include "MeshPaintVertexColors.h"
 #include "RenderingThread.h"
+#include "Rendering/ColorVertexBuffer.h"
 #include "RHICommandList.h"
-
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForStaticMeshes
+#include "StaticMeshComponentLODInfo.h"
+#include "StaticMeshResources.h"
 
 bool FMeshPaintStaticMeshComponentAdapter::Construct(UMeshComponent* InComponent, int32 InMeshLODIndex)
 {
@@ -525,26 +523,6 @@ void FMeshPaintStaticMeshComponentAdapter::PreEdit()
 	}
 }
 
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForStaticMeshesFactory
-
-TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintStaticMeshComponentAdapterFactory::Construct(class UMeshComponent* InComponent, int32 InMeshLODIndex) const
-{
-	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent))
-	{
-		if (StaticMeshComponent->GetStaticMesh() != nullptr)
-		{
-			TSharedRef<FMeshPaintStaticMeshComponentAdapter> Result = MakeShareable(new FMeshPaintStaticMeshComponentAdapter());
-			if (Result->Construct(InComponent, InMeshLODIndex))
-			{
-				return Result;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
 void FMeshPaintStaticMeshComponentAdapter::ApplyVertexColorsToAllLODs(UMeshComponent& InOutComponent)
 {
 	// A spline mesh component is a static mesh component too.
@@ -571,4 +549,22 @@ int32 FMeshPaintStaticMeshComponentAdapter::GetTriangleMaterialIndex(const int32
 		}
 	}
 	return INDEX_NONE;
+}
+
+
+TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintStaticMeshComponentAdapterFactory::Construct(class UMeshComponent* InComponent, int32 InMeshLODIndex) const
+{
+	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent))
+	{
+		if (StaticMeshComponent->GetStaticMesh() != nullptr)
+		{
+			TSharedRef<FMeshPaintStaticMeshComponentAdapter> Result = MakeShareable(new FMeshPaintStaticMeshComponentAdapter());
+			if (Result->Construct(InComponent, InMeshLODIndex))
+			{
+				return Result;
+			}
+		}
+	}
+
+	return nullptr;
 }

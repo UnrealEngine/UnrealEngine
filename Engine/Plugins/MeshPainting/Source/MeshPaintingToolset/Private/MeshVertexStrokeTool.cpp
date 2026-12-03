@@ -12,7 +12,9 @@
 #include "Internationalization/Text.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintSelection.h"
+#include "MeshPaintMeshQueries.h"
+#include "MeshPaintTextureWeights.h"
 #include "MeshPaintSession.h"
 #include "ToolContextInterfaces.h"
 #include "ToolDataVisualizer.h"
@@ -57,8 +59,8 @@ namespace UE::MeshPaintingToolset::Private
 bool UMeshVertexColorStrokeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
 	// No registered backend is needed: vertex strokes are painted on the CPU, and show while they are painted.
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsVertexPaint();
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = UE::MeshPaintingToolset::FindSelection(SceneState.ToolManager);
+	return MeshPaintSelection != nullptr && MeshPaintSelection->SupportsVertexPaint();
 }
 
 UInteractiveTool* UMeshVertexColorStrokeToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
@@ -68,8 +70,8 @@ UInteractiveTool* UMeshVertexColorStrokeToolBuilder::BuildTool(const FToolBuilde
 
 bool UMeshVertexWeightStrokeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsVertexPaint();
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = UE::MeshPaintingToolset::FindSelection(SceneState.ToolManager);
+	return MeshPaintSelection != nullptr && MeshPaintSelection->SupportsVertexPaint();
 }
 
 UInteractiveTool* UMeshVertexWeightStrokeToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
@@ -95,8 +97,8 @@ void UMeshVertexStrokeToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 	{
 		return;
 	}
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr)
+	UE::MeshPaintingToolset::FMeshPaintSelection* MeshPaintSelection = Selection;
+	if (MeshPaintSelection == nullptr)
 	{
 		return;
 	}
@@ -115,7 +117,7 @@ void UMeshVertexStrokeToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 	for (UMeshComponent const* Component : GetTargetComponents())
 	{
 		// The adapters of the subsystem are for the painted LOD, which is the one shown.
-		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = MeshPaintingSubsystem->GetAdapterForComponent(Component);
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = MeshPaintSelection->GetAdapterForComponent(Component);
 		if (!Adapter.IsValid())
 		{
 			continue;
@@ -180,8 +182,8 @@ void UMeshVertexStrokeToolBase::GetViewportVisualization(FMeshPaintViewportVisua
 
 bool UMeshVertexStrokeToolBase::IsValidForSelection() const
 {
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsVertexPaint();
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = Selection;
+	return MeshPaintSelection != nullptr && MeshPaintSelection->SupportsVertexPaint();
 }
 
 int32 UMeshVertexStrokeToolBase::GetPaintLODIndex() const
@@ -236,17 +238,17 @@ void UMeshVertexStrokeToolBase::OnTargetsRecached()
 
 int32 UMeshVertexStrokeToolBase::GetMaxLODIndexToPaint() const
 {
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr)
+	UE::MeshPaintingToolset::FMeshPaintSelection* MeshPaintSelection = Selection;
+	if (MeshPaintSelection == nullptr)
 	{
 		return 0;
 	}
 
 	int32 MaxLODIndex = TNumericLimits<int32>::Max();
-	for (UMeshComponent const* MeshComponent : MeshPaintingSubsystem->GetSelectedMeshComponents())
+	for (UMeshComponent const* MeshComponent : MeshPaintSelection->GetSelectedComponents())
 	{
 		int32 NumLODs = 0;
-		if (MeshPaintingSubsystem->TryGetNumberOfLODs(MeshComponent, NumLODs) && NumLODs > 0)
+		if (MeshComponent != nullptr && UE::MeshPaintingCore::TryGetNumberOfLODs(*MeshComponent, NumLODs) && NumLODs > 0)
 		{
 			MaxLODIndex = FMath::Min(MaxLODIndex, NumLODs - 1);
 		}
@@ -316,7 +318,7 @@ void UMeshVertexStrokeToolBase::CycleMeshLODs(const int32 InDirection)
 
 TPimplPtr<FMeshPaintStroke> UMeshVertexStrokeToolBase::MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription)
 {
-	return MakePimpl<FMeshPaintStroke>(InComponents, EMeshPaintStrokeTarget::VertexColor, InBrush, InDescription, Session.Get());
+	return MakePimpl<FMeshPaintStroke>(InComponents, EMeshPaintStrokeTarget::VertexColor, InBrush, InDescription, Session);
 }
 
 FMeshPaintBrush UMeshVertexStrokeToolBase::MakeBrush() const
@@ -426,8 +428,7 @@ void UMeshVertexWeightStrokeTool::Setup()
 
 void UMeshVertexWeightStrokeTool::SetBrushColors(FMeshPaintBrush& InOutBrush) const
 {
-	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (WeightProperties == nullptr || MeshPaintingSubsystem == nullptr)
+	if (WeightProperties == nullptr)
 	{
 		return;
 	}
@@ -436,8 +437,8 @@ void UMeshVertexWeightStrokeTool::SetBrushColors(FMeshPaintBrush& InOutBrush) co
 	const int32 NumWeights = (int32)WeightProperties->TextureWeightType;
 	const int32 PaintWeightIndex = FMath::Clamp((int32)WeightProperties->PaintTextureWeightIndex, 0, NumWeights - 1);
 	const int32 EraseWeightIndex = FMath::Clamp((int32)WeightProperties->EraseTextureWeightIndex, 0, NumWeights - 1);
-	InOutBrush.PaintColor = MeshPaintingSubsystem->GenerateColorForTextureWeight(NumWeights, PaintWeightIndex);
-	InOutBrush.EraseColor = MeshPaintingSubsystem->GenerateColorForTextureWeight(NumWeights, EraseWeightIndex);
+	InOutBrush.PaintColor = UE::MeshPaintingToolset::GenerateColorForTextureWeight(NumWeights, PaintWeightIndex);
+	InOutBrush.EraseColor = UE::MeshPaintingToolset::GenerateColorForTextureWeight(NumWeights, EraseWeightIndex);
 
 	// Only the channels that hold weights are written: alpha for two textures, RGB for three, all four for four and five.
 	const bool bWriteColor = NumWeights != 2;

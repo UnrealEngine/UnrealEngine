@@ -24,12 +24,16 @@
 
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
-class UMeshPaintingSubsystem;
 enum class EToolShutdownType : uint8;
 
 namespace UE::MeshPaintingCore
 {
 	class FMeshPaintSession;
+}
+
+namespace UE::MeshPaintingToolset
+{
+	class FMeshPaintSelection;
 }
 
 /**
@@ -90,7 +94,7 @@ protected:
 	UE_API virtual bool TickTargets();
 
 	/** Called before the targets are rebuilt from the selection, and before any paint geometry is built for them. */
-	UE_API virtual void OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem);
+	UE_API virtual void OnTargetsRecaching(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection);
 
 	/** Called after the targets were rebuilt from the selection. */
 	UE_API virtual void OnTargetsRecached();
@@ -140,8 +144,11 @@ protected:
 	virtual bool AllowsMultiselect() const override { return true; }
 	// End IMeshPaintSelectionInterface Interface.
 
-	/** Paint adapters and preview state shared by the strokes and the hover trace. Lives from Setup to Shutdown. */
-	TPimplPtr<UE::MeshPaintingCore::FMeshPaintSession> Session;
+	/** The mesh paint mode's selection, or OwnSelection when the tool runs without the mode. Set from Setup to Shutdown. */
+	UE::MeshPaintingToolset::FMeshPaintSelection* Selection = nullptr;
+
+	/** The selection's session: paint adapters and preview state shared by the strokes, the hover trace and the selection. Set from Setup to Shutdown, reset in Shutdown. */
+	UE::MeshPaintingCore::FMeshPaintSession* Session = nullptr;
 
 	/** The stroke of the current drag. */
 	TPimplPtr<FMeshPaintStroke> Stroke;
@@ -151,7 +158,10 @@ protected:
 
 private:
 	/** Rebuilds the list of paint targets from the selection and drops the paint geometry built for the old one. */
-	void RecacheTargets(UMeshPaintingSubsystem& InOutSubsystem);
+	void RecacheTargets(UE::MeshPaintingToolset::FMeshPaintSelection& InOutSelection);
+
+	/** The selection of a tool that runs without the mesh paint mode. */
+	TPimplPtr<UE::MeshPaintingToolset::FMeshPaintSelection> OwnSelection;
 
 	double GetDabSpacing() const;
 	/** Reads the view up from the current view state, so it follows the camera during a drag. */

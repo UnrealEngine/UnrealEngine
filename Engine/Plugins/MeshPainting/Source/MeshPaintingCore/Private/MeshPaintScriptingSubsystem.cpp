@@ -5,7 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "MeshPaintDataOps.h"
+#include "MeshPaintTextureData.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureAssets.h"
 #include "MeshPaintWorldChannelStroke.h"

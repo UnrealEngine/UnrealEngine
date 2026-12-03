@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MeshPaintDataOps.h"
+#include "MeshPaintVertexColors.h"
 
+#include "ComponentReregisterContext.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -18,11 +19,6 @@
 #include "RenderingThread.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
-#include "VT/MeshPaintVirtualTexture.h"
-
-#if WITH_EDITORONLY_DATA
-#include "RenderCooker/TextureBuildData.h"
-#endif
 
 namespace UE::MeshPaintingCore
 {
@@ -306,23 +302,324 @@ namespace UE::MeshPaintingCore
 		InAdapter.ApplyVertexColorsToAllLODs(*InMeshComponent);
 	}
 
-	bool CreateComponentMeshPaintTexture(UStaticMeshComponent* InStaticMeshComponent)
+	void RemoveComponentInstanceVertexColors(UStaticMeshComponent& InOutComponent)
 	{
-		if (InStaticMeshComponent == nullptr || InStaticMeshComponent->GetMeshPaintTexture() != nullptr || !InStaticMeshComponent->CanMeshPaintTextureColors())
+		if (InOutComponent.GetStaticMesh() == nullptr)
 		{
-			return false;
+			return;
 		}
 
-		InStaticMeshComponent->Modify();
+		// Mark the mesh component as modified
+		InOutComponent.Modify();
 
-		const uint32 TextureSize = InStaticMeshComponent->GetMeshPaintTextureResolution();
-		const uint32 TextureNumMips = FMath::FloorLog2(TextureSize) + 1;
+		// If this is called from the Remove button being clicked the SMC wont be in a Reregister context,
+		// but when it gets called from a Paste or Copy to Source operation it's already inside a more specific
+		// SMCRecreateScene context so we shouldn't put it inside another one.
+		if (InOutComponent.IsRenderStateCreated())
+		{
+			// Detach all instances of this static mesh from the scene.
+			FComponentReregisterContext ComponentReregisterContext(&InOutComponent);
 
-		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(InStaticMeshComponent);
-		NewTexture->GetPartial<FTextureBuildData>().Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
-		NewTexture->UpdateResource();
+			InOutComponent.RemoveInstanceVertexColors();
+		}
+		else
+		{
+			InOutComponent.RemoveInstanceVertexColors();
+		}
+	}
 
-		InStaticMeshComponent->SetMeshPaintTexture(NewTexture);
-		return true;
+	TArray<FColor> GetColorDataForLOD(UStaticMesh const& InStaticMesh, const int32 InLODIndex)
+	{
+		// Retrieve mesh vertex colors from Static mesh render data
+		TArray<FColor> Colors;
+		if (InStaticMesh.GetRenderData()->LODResources.IsValidIndex(InLODIndex))
+		{
+			const FStaticMeshLODResources& LODModel = InStaticMesh.GetRenderData()->LODResources[InLODIndex];
+			const FColorVertexBuffer& ColorBuffer = LODModel.VertexBuffers.ColorVertexBuffer;
+			const uint32 NumColors = ColorBuffer.GetNumVertices();
+			for (uint32 ColorIndex = 0; ColorIndex < NumColors; ++ColorIndex)
+			{
+				Colors.Add(ColorBuffer.VertexColor(ColorIndex));
+			}
+		}
+		return Colors;
+	}
+
+	TArray<FColor> GetInstanceColorDataForLOD(UStaticMeshComponent const& InComponent, const int32 InLODIndex)
+	{
+		TArray<FColor> Colors;
+
+		// Retrieve mesh vertex colors from Static Mesh component instance data
+		if (InComponent.LODData.IsValidIndex(InLODIndex))
+		{
+			const FStaticMeshComponentLODInfo& ComponentLODInfo = InComponent.LODData[InLODIndex];
+			const FColorVertexBuffer* ColorBuffer = ComponentLODInfo.OverrideVertexColors;
+			if (ColorBuffer)
+			{
+				const uint32 NumColors = ColorBuffer->GetNumVertices();
+				for (uint32 ColorIndex = 0; ColorIndex < NumColors; ++ColorIndex)
+				{
+					Colors.Add(ColorBuffer->VertexColor(ColorIndex));
+				}
+			}
+		}
+
+		return Colors;
+	}
+
+	void SetInstanceColorDataForLOD(UStaticMeshComponent& InOutComponent, const int32 InLODIndex, TConstArrayView<FColor> InColors)
+	{
+		const UStaticMesh* Mesh = InOutComponent.GetStaticMesh();
+		if (Mesh == nullptr)
+		{
+			return;
+		}
+
+		FStaticMeshComponentLODInfo& ComponentLodInfo = InOutComponent.LODData[InLODIndex];
+
+		// First release existing buffer
+		if (ComponentLodInfo.OverrideVertexColors)
+		{
+			ComponentLodInfo.ReleaseOverrideVertexColorsAndBlock();
+		}
+
+		// If we are adding colors to LOD > 0 we flag the component to have per-lod painted mesh colors
+		if (InLODIndex > 0)
+		{
+			InOutComponent.bCustomOverrideVertexColorPerLOD = true;
+		}
+
+		// Initialize vertex buffer from given colors
+		ComponentLodInfo.OverrideVertexColors = new FColorVertexBuffer;
+		ComponentLodInfo.OverrideVertexColors->InitFromColorArray(InColors.GetData(), InColors.Num());
+
+		//Update the cache painted vertices
+		ComponentLodInfo.PaintedVertices.Empty();
+		InOutComponent.CachePaintedDataIfNecessary();
+
+		BeginInitResource(ComponentLodInfo.OverrideVertexColors);
+	}
+
+	void FillInstanceColorDataForLOD(UStaticMeshComponent& InOutComponent, const int32 InLODIndex, const FColor InFillColor, const FColor InMaskColor)
+	{
+		const UStaticMesh* Mesh = InOutComponent.GetStaticMesh();
+		if (Mesh == nullptr)
+		{
+			return;
+		}
+
+		const FStaticMeshLODResources& RenderData = Mesh->GetRenderData()->LODResources[InLODIndex];
+		// Ensure we have enough LOD data structs
+		InOutComponent.SetLODDataCount(InLODIndex + 1, InOutComponent.LODData.Num());
+		FStaticMeshComponentLODInfo& ComponentLodInfo = InOutComponent.LODData[InLODIndex];
+
+		if (InMaskColor == FColor::White)
+		{
+			// First release existing buffer
+			if (ComponentLodInfo.OverrideVertexColors)
+			{
+				ComponentLodInfo.ReleaseOverrideVertexColorsAndBlock();
+			}
+
+			// If we are adding colors to LOD > 0 we flag the component to have per-lod painted mesh colors
+			if (InLODIndex > 0)
+			{
+				InOutComponent.bCustomOverrideVertexColorPerLOD = true;
+			}
+
+			// Initialize vertex buffer from given color
+			ComponentLodInfo.OverrideVertexColors = new FColorVertexBuffer;
+			ComponentLodInfo.OverrideVertexColors->InitFromSingleColor(InFillColor, RenderData.GetNumVertices());
+		}
+		else
+		{
+			/** If there is an actual mask apply it to Fill Color when changing the per-vertex color */
+			if (ComponentLodInfo.OverrideVertexColors)
+			{
+				const uint32 NumVertices = ComponentLodInfo.OverrideVertexColors->GetNumVertices();
+				for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				{
+					ApplyFillWithMask(ComponentLodInfo.OverrideVertexColors->VertexColor(VertexIndex), InMaskColor, InFillColor);
+				}
+			}
+			else
+			{
+				// Initialize vertex buffer from given color
+				ComponentLodInfo.OverrideVertexColors = new FColorVertexBuffer;
+				FColor NewFillColor(EForceInit::ForceInitToZero);
+				ApplyFillWithMask(NewFillColor, InMaskColor, InFillColor);
+				ComponentLodInfo.OverrideVertexColors->InitFromSingleColor(NewFillColor, RenderData.GetNumVertices());
+			}
+		}
+
+		//Update the cache painted vertices
+		ComponentLodInfo.PaintedVertices.Empty();
+		InOutComponent.CachePaintedDataIfNecessary();
+
+		BeginInitResource(ComponentLodInfo.OverrideVertexColors);
+	}
+
+	void ApplyFillWithMask(FColor& InOutColor, FColor const& InMaskColor, FColor const& InFillColor)
+	{
+		InOutColor.R = ((InOutColor.R & (~InMaskColor.R)) | (InFillColor.R & InMaskColor.R));
+		InOutColor.G = ((InOutColor.G & (~InMaskColor.G)) | (InFillColor.G & InMaskColor.G));
+		InOutColor.B = ((InOutColor.B & (~InMaskColor.B)) | (InFillColor.B & InMaskColor.B));
+		InOutColor.A = ((InOutColor.A & (~InMaskColor.A)) | (InFillColor.A & InMaskColor.A));
+	}
+
+	uint32 GetVertexColorBufferSize(UMeshComponent const& InComponent, const int32 InLODIndex, const bool bInInstance)
+	{
+		uint32 SizeInBytes = 0;
+
+		// Retrieve component instance vertex color buffer size
+		if (bInInstance)
+		{
+			if (UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(&InComponent))
+			{
+				if (StaticMeshComponent->LODData.IsValidIndex(InLODIndex))
+				{
+					const FStaticMeshComponentLODInfo& InstanceMeshLODInfo = StaticMeshComponent->LODData[InLODIndex];
+					if (InstanceMeshLODInfo.OverrideVertexColors)
+					{
+						SizeInBytes = InstanceMeshLODInfo.OverrideVertexColors->GetAllocatedSize();
+					}
+				}
+			}
+			else if (USkinnedMeshComponent const* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(&InComponent))
+			{
+				if (SkinnedMeshComponent->LODInfo.IsValidIndex(InLODIndex))
+				{
+					const FSkelMeshComponentLODInfo& LODInfo = SkinnedMeshComponent->LODInfo[InLODIndex];
+					if (LODInfo.OverrideVertexColors)
+					{
+						SizeInBytes = LODInfo.OverrideVertexColors->GetAllocatedSize();
+					}
+				}
+			}
+		}
+		// Retrieve static mesh asset vertex color buffer size
+		else
+		{
+			if (UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(&InComponent))
+			{
+				UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh();
+				checkf(StaticMesh != nullptr, TEXT("Invalid static mesh ptr"));
+				if (StaticMesh->GetRenderData()->LODResources.IsValidIndex(InLODIndex))
+				{
+					// count the base mesh color data
+					FStaticMeshLODResources& LODModel = StaticMesh->GetRenderData()->LODResources[InLODIndex];
+					SizeInBytes = LODModel.VertexBuffers.ColorVertexBuffer.GetAllocatedSize();
+				}
+			}
+			else if (USkinnedMeshComponent const* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(&InComponent))
+			{
+				FSkeletalMeshRenderData* RenderData = SkinnedMeshComponent->GetSkeletalMeshRenderData();
+				if (RenderData && RenderData->LODRenderData.IsValidIndex(InLODIndex))
+				{
+					SizeInBytes = RenderData->LODRenderData[InLODIndex].StaticVertexBuffers.ColorVertexBuffer.GetAllocatedSize();
+				}
+			}
+		}
+
+		return SizeInBytes;
+	}
+
+	int32 GetInstanceColorDataBytes(UStaticMeshComponent const& InComponent, const int32 InLODIndex)
+	{
+		const UStaticMesh* StaticMesh = InComponent.GetStaticMesh();
+		if (StaticMesh == nullptr || StaticMesh->GetNumLODs() <= InLODIndex || !InComponent.LODData.IsValidIndex(InLODIndex))
+		{
+			return 0;
+		}
+
+		// count the instance color data
+		const FStaticMeshComponentLODInfo& InstanceMeshLODInfo = InComponent.LODData[InLODIndex];
+		if (InstanceMeshLODInfo.OverrideVertexColors)
+		{
+			return InstanceMeshLODInfo.OverrideVertexColors->GetAllocatedSize();
+		}
+		return 0;
+	}
+
+	bool DoesMeshComponentContainPerLODColors(UMeshComponent const& InComponent)
+	{
+		bool bPerLODColors = false;
+
+		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(&InComponent))
+		{
+			bPerLODColors = StaticMeshComponent->bCustomOverrideVertexColorPerLOD;
+
+			bool bInstancedLODColors = false;
+			if (bPerLODColors)
+			{
+				const int32 NumLODs = StaticMeshComponent->LODData.Num();
+
+				for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
+				{
+					if (StaticMeshComponent->LODData[LODIndex].PaintedVertices.Num() > 0)
+					{
+						bInstancedLODColors = true;
+						break;
+					}
+				}
+			}
+
+			bPerLODColors = bPerLODColors && bInstancedLODColors;
+		}
+		else if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(&InComponent))
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				// Only check LOD level 1 and above
+				for (int32 LODIndex = 1, NumLODs = SkeletalMesh->GetLODNum(); LODIndex < NumLODs; ++LODIndex)
+				{
+					const FSkeletalMeshLODInfo* Info = SkeletalMesh->GetLODInfo(LODIndex);
+					if (Info->bHasPerLODVertexColors)
+					{
+						bPerLODColors = true;
+						break;
+					}
+				}
+			}
+		}
+
+		return bPerLODColors;
+	}
+
+	void RemovePerLODColors(TConstArrayView<UMeshComponent*> InComponents)
+	{
+		//Remove painting on all lowers LODs before doing the propagation
+		for (UMeshComponent* SelectedComponent : InComponents)
+		{
+			UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(SelectedComponent);
+			if (StaticMeshComponent == nullptr || StaticMeshComponent->GetStaticMesh() == nullptr)
+			{
+				continue;
+			}
+
+			// Mark the mesh component as modified
+			StaticMeshComponent->Modify();
+
+			// If this is called from the Remove button being clicked the SMC wont be in a Reregister context,
+			// but when it gets called from a Paste or Copy to Source operation it's already inside a more specific
+			// SMCRecreateScene context so we shouldn't put it inside another one.
+			if (StaticMeshComponent->IsRenderStateCreated())
+			{
+				// Detach all instances of this static mesh from the scene.
+				FComponentReregisterContext ComponentReregisterContext(StaticMeshComponent);
+
+				for (int32 LODIndex = 1; LODIndex < StaticMeshComponent->LODData.Num(); ++LODIndex)
+				{
+					StaticMeshComponent->RemoveInstanceVertexColorsFromLOD(LODIndex);
+				}
+			}
+			else
+			{
+				for (int32 LODIndex = 1; LODIndex < StaticMeshComponent->LODData.Num(); ++LODIndex)
+				{
+					StaticMeshComponent->RemoveInstanceVertexColorsFromLOD(LODIndex);
+				}
+			}
+		}
 	}
 }

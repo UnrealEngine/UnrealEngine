@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "ImageCore.h"
 #include "Math/Ray.h"
+#include "MeshPaintVertexColorTypes.h"
 #include "UObject/Package.h"
 #include "MeshPaintHelpers.generated.h"
 
@@ -35,32 +36,6 @@ class UInteractiveToolPropertySet;
 
 enum class EMeshPaintDataColorViewMode : uint8;
 
-/** struct used to store the color data copied from mesh instance to mesh instance */
-struct FPerLODVertexColorData
-{
-	TArray< FColor > ColorsByIndex;
-	TMap<FVector, FColor> ColorsByPosition;
-};
-
-/** struct used to store the color data copied from mesh component to mesh component */
-struct FPerComponentVertexColorData
-{
-	FPerComponentVertexColorData(const UStaticMesh* InStaticMesh, int32 InComponentIndex)
-		: OriginalMesh(InStaticMesh)
-		, ComponentIndex(InComponentIndex)
-	{
-	}
-
-	/** We match up components by the mesh they use */
-	TWeakObjectPtr<const UStaticMesh> OriginalMesh;
-
-	/** We also match by component index */
-	int32 ComponentIndex;
-
-	/** Vertex colors by LOD */
-	TArray<FPerLODVertexColorData> PerLODVertexColorData;
-};
-
 /** Struct to hold MeshPaint settings on a per mesh basis */
 struct UE_DEPRECATED(6.0, "Only the removed legacy mesh paint tools used this.") FInstanceTexturePaintSettings
 {
@@ -81,19 +56,6 @@ struct UE_DEPRECATED(6.0, "Only the removed legacy mesh paint tools used this.")
 		SelectedTexture = SrcSettings.SelectedTexture;
 		SelectedUVChannel = SrcSettings.SelectedUVChannel;
 	}
-};
-
-/** Struct for some static helper functions to store tool properties. */
-class FMeshPaintToolSettingHelpers
-{
-public:
-	/** Store properties in a property set for later restore in a session. This saves settings per base class so that different class hierarchies can share their base class data. */
-	static void SavePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
-	/** Restore properties in a property that were saved in this session. This restores settings per base class so that different class hierarchies can share their base class data. */
-	static void RestorePropertiesForClassHierarchy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties);
-private:
-	/** Get unique string used to identify property set in cache. */
-	static TCHAR const* GetCacheIdentifier();
 };
 
 /** Unused since 6.0, only the removed legacy mesh paint tools used it. Kept because it is reflected. */
@@ -124,6 +86,10 @@ enum class ETexturePaintWeightIndex : uint8
 	TextureFive
 };
 
+/**
+ * Kept for backwards compatibility. Every member forwards to the plugin's topic files, the selection members to the open
+ * mesh paint mode's selection (they do nothing, or return nothing, while the mode is closed).
+ */
 UCLASS(MinimalAPI)
 class UMeshPaintingSubsystem : public UEngineSubsystem
 {
@@ -221,18 +187,8 @@ public:
 	/** Retrieves the number of bytes used to store the per-instance LOD vertex color data from the mesh component */
 	UE_API void GetInstanceColorDataInfo(const UStaticMeshComponent* StaticMeshComponent, int32 LODIndex, int32& OutTotalInstanceVertexColorBytes);
 
-
-
-
-
-
-
 	/** Generate texture weight color for given number of weights and the to-paint index */
 	UE_API FLinearColor GenerateColorForTextureWeight(const int32 NumWeights, const int32 WeightIndex);
-
-
-
-
 
 	/** Helper function to retrieve vertex color from a UTexture given a UVCoordinate */
 	UE_API FColor PickVertexColorFromTextureData(const uint8* MipData, const FVector2D& UVCoordinate, const UTexture2D* Texture, const FColor ColorMask);	
@@ -257,52 +213,23 @@ public:
 	UE_API void ResetState();
 	UE_API void Refresh();
 	UE_DEPRECATED(6.0, "Only the removed legacy mesh paint tools used this.")
-	bool SelectionContainsPerLODColors() const { return bSelectionContainsPerLODColors; }
-	void ClearSelectionLODColors() { bSelectionContainsPerLODColors = false; }
+	UE_API bool SelectionContainsPerLODColors() const;
+	UE_API void ClearSelectionLODColors();
 	UE_API void UpdatePaintSupportState();
-	bool GetSelectionSupportsVertexPaint() const { return bSelectionSupportsVertexPaint; }
-	bool GetSelectionSupportsTextureColorPaint() const { return bSelectionSupportsTextureColorPaint; }
-	bool GetSelectionSupportsTextureAssetPaint() const { return bSelectionSupportsTextureAssetPaint; }
+	UE_API bool GetSelectionSupportsVertexPaint() const;
+	UE_API bool GetSelectionSupportsTextureColorPaint() const;
+	UE_API bool GetSelectionSupportsTextureAssetPaint() const;
 
 	UE_API FImage const& GetCopiedTexture() const;
 	UE_API void SetCopiedTexture(UTexture* InTexture);
 
 public:
+	/** Set by Refresh. The mesh paint mode's selection keeps its own flag, nothing reads this one. */
 	bool bNeedsRecache;
 
 	/** Unused since 6.0, only the removed legacy mesh paint tools set it. */
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshComponent> LastPaintedComponent;
-
-private:
-	UE_API void CleanUp();
-
-private:
-	/** Map of geometry adapters for each selected mesh component */
-	TMap<FString, TSharedPtr<IMeshPaintComponentAdapter>> ComponentToAdapterMap;
-
-	/** Currently selected mesh components as provided by the mode class */
-	TArray<TWeakObjectPtr<UMeshComponent>> SelectedMeshComponents;
-
-	/** Mesh components within the current selection which are eligible for painting */
-	TArray<TWeakObjectPtr<UMeshComponent>> PaintableComponents;
-
-	/** The forced LOD setting each component had before ForceRenderMeshLOD changed it, given back when the component is no longer painted. */
-	TMap<TWeakObjectPtr<UMeshComponent>, int32> ForcedLODSettings;
-
-	/** Gives every component whose forced LOD ForceRenderMeshLOD changed the setting it had before. */
-	void RestoreForcedLODs();
-
-	/** Contains copied vertex color data */
-	TArray<FPerComponentVertexColorData> CopiedColorsByComponent;
-	bool bSelectionContainsPerLODColors;
-
-	/** Contains copied texture data */
-	FImage CopiedTextureData;
-
-	bool bSelectionSupportsVertexPaint;
-	bool bSelectionSupportsTextureColorPaint;
-	bool bSelectionSupportsTextureAssetPaint;
 };
 
 #undef UE_API

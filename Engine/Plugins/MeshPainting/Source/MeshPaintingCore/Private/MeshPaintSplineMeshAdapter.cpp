@@ -2,11 +2,8 @@
 
 #include "MeshPaintSplineMeshAdapter.h"
 
-#include "StaticMeshResources.h"
 #include "Components/SplineMeshComponent.h"
-
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForSplineMeshes
+#include "StaticMeshResources.h"
 
 bool FMeshPaintSplineMeshComponentAdapter::InitializeVertexData()
 {
@@ -52,9 +49,6 @@ bool FMeshPaintSplineMeshComponentAdapter::InitializeVertexData()
 	return bValid;
 }
 
-
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryAdapterForSplineMeshesFactory
 
 TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintSplineMeshComponentAdapterFactory::Construct(class UMeshComponent* InComponent, int32 MeshLODIndex) const
 {

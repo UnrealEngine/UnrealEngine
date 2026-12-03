@@ -39,6 +39,7 @@ enum class EMeshPaintActiveMode : uint8
 
 enum class EMeshPaintDataColorViewMode : uint8;
 
+/** Kept for backwards compatibility. Every member forwards to the plugin's topic files. */
 UCLASS(MinimalAPI)
 class UMeshPaintModeSubsystem : public UEditorSubsystem
 {
@@ -53,7 +54,6 @@ public:
 
 	/** Sets whether or not the viewport should be real time rendered */
 	UE_API void SetRealtimeViewport(FEditorViewportClient* ViewportClient, bool bRealtime);
-
 
 	/** Helper function to import Vertex Colors from a Texture to the specified MeshComponent (makes use of SImportVertexColorsOptions Widget) */
 	UE_API void ImportVertexColorsFromTexture(UMeshComponent* MeshComponent);
@@ -77,7 +77,6 @@ public:
 		FVector RayDirection;
 		UViewportInteractor* ViewportInteractor;
 	};
-
 
 	UE_API bool RetrieveViewportPaintRays(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI, TArray<FPaintRay>& OutPaintRays);
 

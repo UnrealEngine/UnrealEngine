@@ -14,6 +14,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class UTexture2D;
 
 namespace UE::MeshPaintingCore
@@ -121,7 +123,7 @@ namespace UE::MeshPaintingCore
 	};
 
 	/** Creates the backend that paints a kind of target on the CPU. */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
+	[[nodiscard]] UE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
 
 	/**
 	 * Creates a backend for a kind of target. Returns null when the backend can't run here, for example without a GPU.
@@ -133,16 +135,18 @@ namespace UE::MeshPaintingCore
 	 * Registers the backend that CreateBackend prefers over the CPU backend for a kind of target. Game thread only.
 	 * @param InIsAvailable	Tells whether the factory would accept right now, without creating a backend.
 	 */
-	MESHPAINTINGCORE_API void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory, TFunction<bool()> InIsAvailable);
-	MESHPAINTINGCORE_API void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget);
+	UE_API void RegisterBackendFactory(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendFactory InFactory, TFunction<bool()> InIsAvailable);
+	UE_API void UnregisterBackendFactory(const EMeshPaintStrokeTarget InTarget);
 
 	/** True if a backend is registered for the kind of target and can run here. */
-	MESHPAINTINGCORE_API bool IsRegisteredBackendAvailable(const EMeshPaintStrokeTarget InTarget);
+	UE_API bool IsRegisteredBackendAvailable(const EMeshPaintStrokeTarget InTarget);
 
 	/**
 	 * Creates the backend that paints a kind of target. The registered one is used when its factory accepts and either the
 	 * caller has a session, which is how interactive callers ask for a preview, or MeshPaint.Core.UseRegisteredBackends is set.
 	 * The CPU backend is used otherwise.
 	 */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
+	[[nodiscard]] UE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
 }
+
+#undef UE_API

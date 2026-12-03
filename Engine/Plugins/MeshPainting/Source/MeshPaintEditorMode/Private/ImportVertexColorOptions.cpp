@@ -12,6 +12,7 @@
 #include "Components/StaticMeshComponent.h"
 
 #include "MeshPaintHelpers.h"
+#include "MeshPaintMeshQueries.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImportVertexColorOptions)
@@ -26,15 +27,19 @@ void SImportVertexColorOptionsWindow::Construct(const FArguments& InArgs)
 	Options->LODIndex = 0;
 	Options->UVIndex = 0;
 	
+	// The import dialog always opens the window for a component.
+	check(InArgs._Component != nullptr);
+	UMeshComponent const& Component = *InArgs._Component;
+
 	// Populate max UV index for each LOD in the mesh component
-	const int32 NumLODs = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetNumberOfLODs(InArgs._Component);
+	const int32 NumLODs = UE::MeshPaintingCore::GetNumberOfLODs(Component);
 	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 	{
-		Options->LODToMaxUVMap.Add(LODIndex, GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetNumberOfUVs(InArgs._Component, LODIndex) - 1 );
+		Options->LODToMaxUVMap.Add(LODIndex, UE::MeshPaintingCore::GetNumberOfUVs(Component, LODIndex) - 1);
 	}
 	Options->NumLODs = NumLODs;
 	// Can only import vertex colors to static mesh component instances
-	Options->bCanImportToInstance = InArgs._Component->IsA<UStaticMeshComponent>();
+	Options->bCanImportToInstance = Component.IsA<UStaticMeshComponent>();
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;

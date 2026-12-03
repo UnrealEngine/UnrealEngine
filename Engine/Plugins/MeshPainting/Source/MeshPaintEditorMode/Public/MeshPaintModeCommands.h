@@ -6,7 +6,6 @@
 #include "Tools/InteractiveToolsCommands.h"
 #include "Tools/StandardToolModeCommands.h"
 
-
 // The class keeps deprecated members, its constructor and destructor touch them.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FMeshPaintEditorModeCommands : public TCommands<FMeshPaintEditorModeCommands>
@@ -21,9 +20,7 @@ public:
 			)
 	{}
 
-	/**
-	* Initialize commands
-	*/
+	/** Initialize commands */
 	virtual void RegisterCommands() override;
 
 	static TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> GetCommands()
@@ -80,7 +77,6 @@ public:
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-
 class FMeshPaintingToolActionCommands : public TInteractiveToolCommands<FMeshPaintingToolActionCommands>
 {
 public:
@@ -96,19 +92,11 @@ public:
 
 	virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override;
 
+	// Interface that hides various per-tool action sets
 
-	/**
-	 * interface that hides various per-tool action sets
-	 */
-
-	 /**
-	  * Register all Tool command sets. Call this in module startup
-	  */
+	/** Register all Tool command sets. Call this in module startup */
 	static void RegisterAllToolActions();
-
-	/**
-	 * Unregister all Tool command sets. Call this from module shutdown.
-	 */
+	/** Unregister all Tool command sets. Call this from module shutdown. */
 	static void UnregisterAllToolActions();
 
 	/**

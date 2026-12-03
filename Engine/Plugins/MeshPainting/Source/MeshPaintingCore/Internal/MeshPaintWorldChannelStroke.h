@@ -19,6 +19,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class UTexture2D;
 
 namespace UE::MeshPaintingCore
@@ -52,8 +54,8 @@ namespace UE::MeshPaintingCore
 	using FMeshPaintWorldChannelPreviewFactory = TFunction<TUniquePtr<IMeshPaintWorldChannelPreview>(FMeshPaintSession&)>;
 
 	/** Only one factory, a second registration replaces the first. */
-	MESHPAINTINGCORE_API void RegisterWorldChannelPreviewFactory(FMeshPaintWorldChannelPreviewFactory InFactory);
-	MESHPAINTINGCORE_API void UnregisterWorldChannelPreviewFactory();
+	UE_API void RegisterWorldChannelPreviewFactory(FMeshPaintWorldChannelPreviewFactory InFactory);
+	UE_API void UnregisterWorldChannelPreviewFactory();
 
 	/**
 	 * One stroke on a world channel: dabs are discs in world XY, written to the texels of the channel's clamp rect and write mask.
@@ -63,47 +65,47 @@ namespace UE::MeshPaintingCore
 	{
 	public:
 		/** @param InSession	Optional, needed for the preview. */
-		MESHPAINTINGCORE_API FMeshPaintWorldChannelStroke(UTexture2D* InTexture, FMeshPaintWorldChannelMapping const& InMapping, FMeshPaintBrush const& InBrush, FText const& InTransactionName, FMeshPaintSession* InSession);
+		UE_API FMeshPaintWorldChannelStroke(UTexture2D* InTexture, FMeshPaintWorldChannelMapping const& InMapping, FMeshPaintBrush const& InBrush, FText const& InTransactionName, FMeshPaintSession* InSession);
 		/** Cancels a stroke that has not ended. */
-		MESHPAINTINGCORE_API ~FMeshPaintWorldChannelStroke();
+		UE_API ~FMeshPaintWorldChannelStroke();
 
 		FMeshPaintWorldChannelStroke(FMeshPaintWorldChannelStroke const&) = delete;
 		FMeshPaintWorldChannelStroke& operator=(FMeshPaintWorldChannelStroke const&) = delete;
 
 		/** Whether the texture can be painted. A stroke on a texture that can't changes nothing. */
-		MESHPAINTINGCORE_API ETextureAssetPaintSupport GetSupport() const;
+		UE_API ETextureAssetPaintSupport GetSupport() const;
 
 		/** Paint moves toward the paint color of the brush and Erase toward its erase color. The write mask of the brush is ignored, the channel decides it. */
-		MESHPAINTINGCORE_API void SetBrush(FMeshPaintBrush const& InBrush);
+		UE_API void SetBrush(FMeshPaintBrush const& InBrush);
 
 		/** A dab with bErase set erases when InOp is Paint. */
-		MESHPAINTINGCORE_API void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, const EMeshPaintWorldChannelOp InOp);
+		UE_API void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, const EMeshPaintWorldChannelOp InOp);
 
 		/** Sets every texel of the clamp rect to InValue on the channels written. */
-		MESHPAINTINGCORE_API void Fill(const float InValue);
+		UE_API void Fill(const float InValue);
 
 		/** Blurs every texel of the clamp rect once, as a Smooth dab with no falloff would, by the brush strength times its flow. */
-		MESHPAINTINGCORE_API void SmoothFill();
+		UE_API void SmoothFill();
 
-		MESHPAINTINGCORE_API void UpdatePreview();
+		UE_API void UpdatePreview();
 
 		/** Writes the result into the texture in one undo transaction. */
-		MESHPAINTINGCORE_API void End();
+		UE_API void End();
 
 		/** Leaves the texture as it was. */
-		MESHPAINTINGCORE_API void Cancel();
+		UE_API void Cancel();
 
 		/** Working value of one channel (0 to 3) at a world position, 0 outside the clamp rect. */
-		MESHPAINTINGCORE_API float Sample(FVector const& InWorldPosition, const int32 InChannel) const;
+		UE_API float Sample(FVector const& InWorldPosition, const int32 InChannel) const;
 
 		/** Whether a world position falls on a texel of the clamp rect, where Sample reads the texture. */
-		MESHPAINTINGCORE_API bool IsInClampRect(FVector const& InWorldPosition) const;
+		UE_API bool IsInClampRect(FVector const& InWorldPosition) const;
 
 		/** Texture texels changed by the stroke so far. */
-		MESHPAINTINGCORE_API FIntRect GetPaintedTexelRect() const;
+		UE_API FIntRect GetPaintedTexelRect() const;
 
 		/** Whether a texel took paint, so End writes the texture. */
-		MESHPAINTINGCORE_API bool HasChanges() const;
+		UE_API bool HasChanges() const;
 
 	private:
 		struct FStrokeTexel
@@ -149,3 +151,5 @@ namespace UE::MeshPaintingCore
 		bool bEnded = false;
 	};
 }
+
+#undef UE_API

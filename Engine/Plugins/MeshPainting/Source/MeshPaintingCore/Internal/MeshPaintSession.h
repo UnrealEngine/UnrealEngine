@@ -75,6 +75,9 @@ namespace UE::MeshPaintingCore
 		/** Call once per frame. */
 		UE_API void Tick();
 
+		/** Drops the components, states, adapters and brush alphas and gives back the default seam gutter, as destroying the session would. */
+		UE_API void Reset();
+
 		/** Call when paint geometry may have changed: a mesh was rebuilt, components were replaced, the geometry source was switched. */
 		UE_API void InvalidateGeometry();
 

@@ -6,6 +6,8 @@
 #include "MeshPaintCore.h"
 #include "MeshPaintChannelSet.generated.h"
 
+#define UE_API MESHPAINTINGTOOLSET_API
+
 class UTexture2D;
 
 USTRUCT(BlueprintType)
@@ -56,12 +58,14 @@ public:
 	TArray<FMeshPaintChannelDesc> Channels;
 
 	/** Return a channel with the matching ChannelName. If none is found return nullptr. */
-	MESHPAINTINGTOOLSET_API FMeshPaintChannelDesc const* GetChannelDesc(FName InChannelName) const;
+	UE_API FMeshPaintChannelDesc const* GetChannelDesc(FName InChannelName) const;
 
 	/**
 	 * The channel with the matching name, to paint or sample it with MeshPaintScriptingSubsystem.
 	 * A name the set doesn't have raises a script error and gives a target without a texture.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	MESHPAINTINGTOOLSET_API FMeshPaintWorldChannelTarget GetWorldChannelTarget(FName ChannelName) const;
+	UE_API FMeshPaintWorldChannelTarget GetWorldChannelTarget(FName ChannelName) const;
 };
+
+#undef UE_API

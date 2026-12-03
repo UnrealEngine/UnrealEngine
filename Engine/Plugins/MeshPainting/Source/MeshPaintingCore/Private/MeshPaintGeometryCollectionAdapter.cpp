@@ -1,16 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintGeometryCollectionAdapter.h"
+
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshPaintGeometryCollectionComponentAdapter, Log, All);
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryCollectionComponentAdapter
-
-
 
 bool FMeshPaintGeometryCollectionComponentAdapter::Construct(UMeshComponent* InComponent, int32 InMeshLODIndex)
 {
@@ -45,12 +42,17 @@ UGeometryCollection* FMeshPaintGeometryCollectionComponentAdapter::GetGeometryCo
 
 void FMeshPaintGeometryCollectionComponentAdapter::OnGeometryCollectionChanged()
 {
-	// Remove and re-initialize/add the geometry collection to make sure it is up to date after something changed
+	// Remove and re-initialize/add the geometry collection to make sure it is up to date after something changed.
+	// Only an adapter that was added is added again, a support check or stroke adapter leaves the component alone.
+	const bool bWasAdded = bAdded;
 	OnRemoved();
 	if (HasValidGeometryCollection())
 	{
 		Initialize();
-		OnAdded();
+		if (bWasAdded)
+		{
+			OnAdded();
+		}
 	}
 }
 
@@ -155,6 +157,7 @@ void FMeshPaintGeometryCollectionComponentAdapter::OnAdded()
 	bSavedShowBoneColors = GeometryCollectionComponent->GetShowBoneColors();
 	GeometryCollectionComponent->SetShowBoneColors(false);
 	GeometryCollectionComponent->ForceNativeRendering(true);
+	bAdded = true;
 
 	checkf(GetGeometryCollectionObject(), TEXT("Geometry Collection Component did not have a valid geometry collection object attached"));
 	checkf(GetGeometryCollectionObject()->GetGeometryCollection(), TEXT("Geometry Collection Component did not have valid geometry collection data attached"));
@@ -162,6 +165,12 @@ void FMeshPaintGeometryCollectionComponentAdapter::OnAdded()
 
 void FMeshPaintGeometryCollectionComponentAdapter::OnRemoved()
 {
+	if (!bAdded)
+	{
+		return;
+	}
+	bAdded = false;
+
 	if (GeometryCollectionComponent.IsValid())
 	{
 		GeometryCollectionComponent->SetShowBoneColors(bSavedShowBoneColors);
@@ -331,8 +340,6 @@ bool FMeshPaintGeometryCollectionComponentAdapter::SupportsGpuTexturePaint() con
 	return HasValidGeometryCollection() && GetGeometryCollectionObject()->CustomRendererType == nullptr;
 }
 
-//////////////////////////////////////////////////////////////////////////
-// FMeshPaintGeometryCollectionComponentAdapterFactory
 
 TSharedPtr<IMeshPaintComponentAdapter> FMeshPaintGeometryCollectionComponentAdapterFactory::Construct(class UMeshComponent* InComponent, int32 InMeshLODIndex) const
 {

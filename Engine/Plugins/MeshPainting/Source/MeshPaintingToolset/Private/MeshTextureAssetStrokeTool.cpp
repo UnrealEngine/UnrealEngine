@@ -15,7 +15,8 @@
 #include "InteractiveToolManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "MeshPaintCore.h"
-#include "MeshPaintHelpers.h"
+#include "MeshPaintSelection.h"
+#include "MeshPaintMeshQueries.h"
 #include "MeshPaintSession.h"
 #include "MeshPaintTargetBackend.h"
 #include "MeshPaintTextureAssets.h"
@@ -30,15 +31,10 @@
 namespace MeshTextureAssetStrokeToolPrivate
 {
 	/** What the recent textures remember a texture for: the asset a component shows, shared by every component of it. */
-	static UObject* GetRecentTextureKey(UMeshPaintingSubsystem const* InPaintingSubsystem, UMeshComponent const* InComponent)
+	static UObject* GetRecentTextureKey(UE::MeshPaintingToolset::FMeshPaintSelection const* InSelection, UMeshComponent const* InComponent)
 	{
-		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (InPaintingSubsystem != nullptr) ? InPaintingSubsystem->GetAdapterForComponent(InComponent) : nullptr;
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (InSelection != nullptr) ? InSelection->GetAdapterForComponent(InComponent) : nullptr;
 		return Adapter.IsValid() ? Adapter->GetSourceAsset() : nullptr;
-	}
-
-	static UMeshPaintingSubsystem const* GetPaintingSubsystem()
-	{
-		return (GEngine != nullptr) ? GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>() : nullptr;
 	}
 }
 
@@ -48,8 +44,8 @@ namespace MeshTextureAssetStrokeToolPrivate
 
 bool UMeshTextureAssetStrokeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr || !MeshPaintingSubsystem->GetSelectionSupportsTextureAssetPaint())
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = UE::MeshPaintingToolset::FindSelection(SceneState.ToolManager);
+	if (MeshPaintSelection == nullptr || !MeshPaintSelection->SupportsTextureAssetPaint())
 	{
 		return false;
 	}
@@ -126,8 +122,8 @@ void UMeshTextureAssetStrokeTool::GetViewportVisualization(FMeshPaintViewportVis
 bool UMeshTextureAssetStrokeTool::IsValidForSelection() const
 {
 	// Same conditions as the builder of the tool.
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	return MeshPaintingSubsystem != nullptr && MeshPaintingSubsystem->GetSelectionSupportsTextureAssetPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::TextureAsset);
+	UE::MeshPaintingToolset::FMeshPaintSelection const* MeshPaintSelection = Selection;
+	return MeshPaintSelection != nullptr && MeshPaintSelection->SupportsTextureAssetPaint() && UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::TextureAsset);
 }
 
 void UMeshTextureAssetStrokeTool::CycleTextures(const int32 InDirection)
@@ -191,7 +187,7 @@ UTexture2D* UMeshTextureAssetStrokeTool::GetPaintTexture() const
 UTexture* UMeshTextureAssetStrokeTool::GetDisplayedPaintTexture() const
 {
 	UTexture2D* PaintTexture = GetPaintTexture();
-	if (PaintTexture != nullptr && Session.IsValid())
+	if (PaintTexture != nullptr && Session != nullptr)
 	{
 		if (UTexture* PreviewTexture = Session->FindPreviewTexture(PaintTexture))
 		{
@@ -208,17 +204,11 @@ int32 UMeshTextureAssetStrokeTool::GetUVChannel() const
 
 FIntPoint UMeshTextureAssetStrokeTool::GetMinMaxUVChannels() const
 {
-	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
-	if (MeshPaintingSubsystem == nullptr)
-	{
-		return FIntPoint::ZeroValue;
-	}
-
 	int32 MinNumUVs = INDEX_NONE;
 	int32 MaxNumUVs = INDEX_NONE;
 	for (UMeshComponent const* Component : GetTargetComponents())
 	{
-		const int32 NumUVs = MeshPaintingSubsystem->GetNumberOfUVs(Component, 0);
+		const int32 NumUVs = (Component != nullptr) ? UE::MeshPaintingCore::GetNumberOfUVs(*Component, 0) : 0;
 		MinNumUVs = (MinNumUVs == INDEX_NONE) ? NumUVs : FMath::Min(MinNumUVs, NumUVs);
 		MaxNumUVs = (MaxNumUVs == INDEX_NONE) ? NumUVs : FMath::Max(MaxNumUVs, NumUVs);
 	}
@@ -240,7 +230,7 @@ TPimplPtr<FMeshPaintStroke> UMeshTextureAssetStrokeTool::MakeStroke(TConstArrayV
 	FMeshPaintTextureTarget TextureTarget;
 	TextureTarget.Texture = Texture;
 	TextureTarget.UVChannel = GetUVChannel();
-	return MakePimpl<FMeshPaintStroke>(InComponents, TextureTarget, InBrush, InDescription, Session.Get());
+	return MakePimpl<FMeshPaintStroke>(InComponents, TextureTarget, InBrush, InDescription, Session);
 }
 
 bool UMeshTextureAssetStrokeTool::IsTargetComponent(UMeshComponent* InComponent, TSharedPtr<IMeshPaintComponentAdapter> const& InAdapter) const
@@ -254,14 +244,14 @@ void UMeshTextureAssetStrokeTool::OnTargetsRecached()
 	Super::OnTargetsRecached();
 
 	// Say why a selected mesh takes no paint, rather than leaving the stroke to skip it.
-	UMeshPaintingSubsystem const* PaintingSubsystem = MeshTextureAssetStrokeToolPrivate::GetPaintingSubsystem();
-	if (PaintingSubsystem != nullptr)
+	UE::MeshPaintingToolset::FMeshPaintSelection const* PaintingSelection = Selection;
+	if (PaintingSelection != nullptr)
 	{
 		bool bHasExcluded = false;
 		bool bHasNaniteSkeletalMesh = false;
-		for (UMeshComponent* Component : PaintingSubsystem->GetPaintableMeshComponents())
+		for (UMeshComponent* Component : PaintingSelection->GetPaintableComponents())
 		{
-			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = PaintingSubsystem->GetAdapterForComponent(Component);
+			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = PaintingSelection->GetAdapterForComponent(Component);
 			if (Adapter.IsValid() && Adapter->SupportsTexturePaint() && !Adapter->SupportsGpuTexturePaint())
 			{
 				bHasExcluded = true;
@@ -282,13 +272,13 @@ void UMeshTextureAssetStrokeTool::OnTargetsRecached()
 		}
 	}
 
-	if (AssetProperties == nullptr || PaintingSubsystem == nullptr)
+	if (AssetProperties == nullptr || PaintingSelection == nullptr)
 	{
 		return;
 	}
 
 	const UE::MeshPaintingCore::FTextureAssetChoices Choices = UE::MeshPaintingCore::FindPaintableTextureAssets(GetTargetComponents(),
-		[PaintingSubsystem](UMeshComponent* InComponent) { return PaintingSubsystem->GetAdapterForComponent(InComponent).Get(); },
+		[PaintingSelection](UMeshComponent* InComponent) { return PaintingSelection->GetAdapterForComponent(InComponent).Get(); },
 		AssetProperties->PaintTexture, AssetProperties->UVChannel);
 
 	PaintableTextures.Reset(Choices.Textures.Num());
@@ -356,7 +346,7 @@ void UMeshTextureAssetStrokeTool::OnPaintTextureChanged(const EUVChannelUpdate I
 
 	// A release is ignored while a stroke uses the texture, so the stroke goes first.
 	CancelStroke();
-	if (OldTexture != nullptr && Session.IsValid())
+	if (OldTexture != nullptr && Session != nullptr)
 	{
 		Session->ReleasePaintTexture(OldTexture);
 	}
@@ -390,11 +380,11 @@ void UMeshTextureAssetStrokeTool::AddRecentTexture()
 		return;
 	}
 
-	UMeshPaintingSubsystem const* PaintingSubsystem = MeshTextureAssetStrokeToolPrivate::GetPaintingSubsystem();
+	UE::MeshPaintingToolset::FMeshPaintSelection const* PaintingSelection = Selection;
 	TArray<UObject*> Meshes;
 	for (UMeshComponent* Component : GetTargetComponents())
 	{
-		if (UObject* Mesh = MeshTextureAssetStrokeToolPrivate::GetRecentTextureKey(PaintingSubsystem, Component))
+		if (UObject* Mesh = MeshTextureAssetStrokeToolPrivate::GetRecentTextureKey(PaintingSelection, Component))
 		{
 			Meshes.AddUnique(Mesh);
 		}
@@ -436,11 +426,11 @@ bool UMeshTextureAssetStrokeTool::FindRecentTexture(UTexture2D*& OutTexture, int
 		return false;
 	}
 
-	UMeshPaintingSubsystem const* PaintingSubsystem = MeshTextureAssetStrokeToolPrivate::GetPaintingSubsystem();
+	UE::MeshPaintingToolset::FMeshPaintSelection const* PaintingSelection = Selection;
 	TArray<UObject const*> Meshes;
 	for (UMeshComponent* Component : GetTargetComponents())
 	{
-		if (UObject const* Mesh = MeshTextureAssetStrokeToolPrivate::GetRecentTextureKey(PaintingSubsystem, Component))
+		if (UObject const* Mesh = MeshTextureAssetStrokeToolPrivate::GetRecentTextureKey(PaintingSelection, Component))
 		{
 			Meshes.AddUnique(Mesh);
 		}

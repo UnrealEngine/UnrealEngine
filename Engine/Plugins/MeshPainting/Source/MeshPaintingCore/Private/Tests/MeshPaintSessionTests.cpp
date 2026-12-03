@@ -135,6 +135,24 @@ bool FMeshPaintSessionTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A destroyed component leaves the list"), Session.GetComponents().Num(), 1);
 	}
 
+	{
+		// Reset drops everything a caller left in the session, as destroying it would, and the session stays usable.
+		Tests::FStateCounters ResetCounters;
+		FMeshPaintSession Session;
+		UMeshComponent* Components[] = { Component };
+		Session.SetComponents(Components);
+		Session.SetSeamGutterTexels(2);
+		Session.AddState(TEXT("ResetState"), MakeUnique<Tests::FCountingState>(ResetCounters));
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = Session.GetAdapterCache().FindOrCreate(Component, 0);
+
+		Session.Reset();
+		TestEqual(TEXT("Reset destroys the states"), ResetCounters.NumDestroyed, 1);
+		TestNull(TEXT("Reset forgets the states"), Session.FindState(TEXT("ResetState")));
+		TestEqual(TEXT("Reset forgets the components"), Session.GetComponents().Num(), 0);
+		TestEqual(TEXT("Reset gives back the default seam gutter"), Session.GetSeamGutterTexels(), GDefaultSeamGutterTexels);
+		TestTrue(TEXT("Reset forgets the adapters"), Session.GetAdapterCache().FindOrCreate(Component, 0) != Adapter);
+	}
+
 	World->DestroyActor(Actor);
 	World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
 	return true;

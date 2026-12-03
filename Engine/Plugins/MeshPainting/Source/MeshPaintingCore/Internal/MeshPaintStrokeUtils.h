@@ -15,11 +15,13 @@
 #include "Templates/Tuple.h"
 #include "UObject/ObjectKey.h"
 
+#define UE_API MESHPAINTINGCORE_API
+
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
 class UTexture;
 
-MESHPAINTINGCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMeshPaintCore, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogMeshPaintCore, Log, All);
 
 namespace UE::MeshPaintingCore::Private
 {
@@ -45,19 +47,19 @@ namespace UE::MeshPaintingCore::Private
 	{
 	public:
 		/** Returns null if the component has no valid paint geometry for the LOD. */
-		MESHPAINTINGCORE_API TSharedPtr<IMeshPaintComponentAdapter> FindOrCreate(UMeshComponent* InComponent, const int32 InLODIndex);
+		UE_API TSharedPtr<IMeshPaintComponentAdapter> FindOrCreate(UMeshComponent* InComponent, const int32 InLODIndex);
 
 		/** Forgets every adapter. Adapters that are still in use stay alive until their users let go. */
-		MESHPAINTINGCORE_API void Reset();
+		UE_API void Reset();
 
 	private:
 		TMap<TPair<TObjectKey<UMeshComponent>, int32>, TSharedPtr<IMeshPaintComponentAdapter>> Adapters;
 	};
 
-	MESHPAINTINGCORE_API bool IsMirrored(FMatrix const& InComponentToWorld);
+	UE_API bool IsMirrored(FMatrix const& InComponentToWorld);
 
 	/** Front face normal (not normalized) of a world space triangle. */
-	MESHPAINTINGCORE_API FVector GetFrontFaceNormal(FVector const& InV0, FVector const& InV1, FVector const& InV2, const bool bInMirrored);
+	UE_API FVector GetFrontFaceNormal(FVector const& InV0, FVector const& InV1, FVector const& InV2, const bool bInMirrored);
 
 	bool DoesComponentOverlapSphere(UMeshComponent const* InComponent, FVector const& InCenter, const double InRadius);
 
@@ -65,7 +67,7 @@ namespace UE::MeshPaintingCore::Private
 	TArray<uint32> FindTrianglesInSphere(IMeshPaintComponentAdapter const& InAdapter, FMatrix const& InComponentToWorld, FVector const& InCenter, const double InRadius);
 
 	/** Returns source mip 0 as linear RGBA32F. Fails for textures with several blocks, layers or slices. */
-	MESHPAINTINGCORE_API bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace);
+	UE_API bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace);
 
 	/** Geometry of one target, for closest point queries. */
 	struct FSurface
@@ -94,5 +96,7 @@ namespace UE::MeshPaintingCore::Private
 	};
 
 	/** Finds the point on the surfaces closest to a world location, searching up to InMaxDistance. The first surface wins ties. */
-	MESHPAINTINGCORE_API FClosestSurfacePoint FindClosestSurfacePoint(TConstArrayView<FSurface> InSurfaces, FVector const& InLocation, const double InMaxDistance);
+	UE_API FClosestSurfacePoint FindClosestSurfacePoint(TConstArrayView<FSurface> InSurfaces, FVector const& InLocation, const double InMaxDistance);
 }
+
+#undef UE_API
