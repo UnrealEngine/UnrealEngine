@@ -26,7 +26,7 @@ class Idiagnosable : public IInterface
 
 public:
 	UFUNCTION(Verse = (native_callable))
-	virtual TNonNullPtr<verse::diagnostic> GetDiagnostic();
+	UE_API virtual TNonNullPtr<verse::diagnostic> GetDiagnostic();
 };
 	
 UCLASS(MinimalAPI, Verse = (name = "diagnostic", module = "Verse"))
