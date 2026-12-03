@@ -3522,9 +3522,9 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 				// Allow the scalability system to update its own values during initialization.
 				bool bScalabilityUpdate = (Var->GetFlags() & ECVF_SetByScalability) && (ExistingVar->GetFlags() & ECVF_SetByScalability);
 
-				// This is to prevent cheaters to set a value from an ini of a cvar that is created later
-				// TODO: This is not ideal as it also prevents consolevariables.ini to set the value where we allow that. We could fix that.
-				if(!Var->TestFlags(ECVF_Cheat) && !bScalabilityUpdate)
+				// Only ConsoleVariables.ini may set a cheat cvar that is created later. It can already set cheat cvars that exist when it loads
+				const bool bFromConsoleVariablesIni = (ExistingVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsoleVariablesIni;
+				if((!Var->TestFlags(ECVF_Cheat) || bFromConsoleVariablesIni) && !bScalabilityUpdate)
 				{
 					// The existing one came from the ini, get the value
 					Var->Set(*ExistingVar->GetString(), (EConsoleVariableFlags)((uint32)ExistingVar->GetFlags() & ECVF_SetByMask));

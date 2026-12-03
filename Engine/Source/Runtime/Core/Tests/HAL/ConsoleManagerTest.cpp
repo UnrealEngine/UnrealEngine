@@ -216,6 +216,21 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 		}
 	}
 
+	SECTION("Only ConsoleVariables.ini sets a cheat cvar that registers late")
+	{
+		const uint32 PlaceholderFlags = (uint32)ECVF_Unregistered | (uint32)ECVF_CreatedFromIni;
+		Manager.RegisterConsoleVariable(TEXT("con.TestLateCheatConsoleVariablesIni"), TEXT("5"), TEXT("IAmNoRealVariable"), PlaceholderFlags | (uint32)ECVF_SetByConsoleVariablesIni);
+		Manager.RegisterConsoleVariable(TEXT("con.TestLateCheatSystemSettingsIni"), TEXT("5"), TEXT("IAmNoRealVariable"), PlaceholderFlags | (uint32)ECVF_SetBySystemSettingsIni);
+
+		IConsoleVariable* FromConsoleVariablesIni = Manager.RegisterConsoleVariable(TEXT("con.TestLateCheatConsoleVariablesIni"), 1, TEXT(""), ECVF_Cheat);
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(FromConsoleVariablesIni, false /*bKeepState*/); };
+		IConsoleVariable* FromSystemSettingsIni = Manager.RegisterConsoleVariable(TEXT("con.TestLateCheatSystemSettingsIni"), 1, TEXT(""), ECVF_Cheat);
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(FromSystemSettingsIni, false /*bKeepState*/); };
+
+		CHECK(FromConsoleVariablesIni->GetInt() == 5);
+		CHECK(FromSystemSettingsIni->GetInt() == 1);
+	}
+
 	// We don't load config in Low Level Tests
 	if constexpr (!WITH_LOW_LEVEL_TESTS)
 	{
