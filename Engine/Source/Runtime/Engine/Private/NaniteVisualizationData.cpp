@@ -71,8 +71,8 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("NoDerivativeOps"), LOCTEXT("NoDerivativeOps", "No Derivative Ops"), FModeType::Advanced, NANITE_VISUALIZE_NO_DERIVATIVE_OPS, true);
 		AddVisualizationMode(TEXT("FastClearTiles"), LOCTEXT("FastClearTiles", "Fast Clear Tiles"), FModeType::Advanced, NANITE_VISUALIZE_FAST_CLEAR_TILES, true);				
 		AddVisualizationMode(TEXT("DisplacementScale"), LOCTEXT("DisplacementScale", "DisplacementScale"), FModeType::Advanced, NANITE_VISUALIZE_DISPLACEMENT_SCALE, true);
-		AddVisualizationMode(TEXT("VertexColor"), LOCTEXT("VertexColor", "VertexColor"), FModeType::Advanced, NANITE_VISUALIZE_VERTEX_COLOR, true);
-		AddVisualizationMode(TEXT("MeshPaintTexture"), LOCTEXT("MeshPaintTexture", "Mesh Paint Texture"), FModeType::Advanced, NANITE_VISUALIZE_MESH_PAINT_TEXTURE, true);
+		AddVisualizationMode(TEXT("VertexColor"), LOCTEXT("VertexColor", "Vertex Color"), FModeType::Advanced, NANITE_VISUALIZE_VERTEX_COLOR, true);
+		AddVisualizationMode(TEXT("MeshPaintTexture"), LOCTEXT("MeshPaintTexture", "Texture Color"), FModeType::Advanced, NANITE_VISUALIZE_MESH_PAINT_TEXTURE, true);
 		AddVisualizationMode(TEXT("Voxels"), LOCTEXT("Voxels", "Voxels"), FModeType::Advanced, NANITE_VISUALIZE_VOXELS, false);
 		AddVisualizationMode(TEXT("Assemblies"), LOCTEXT("Assemblies", "Assemblies"), FModeType::Advanced, NANITE_VISUALIZE_ASSEMBLIES, false);
 		AddVisualizationMode(TEXT("Skinning"), LOCTEXT("Skinning", "Skinning"), FModeType::Advanced, NANITE_VISUALIZE_SKINNING, false);
