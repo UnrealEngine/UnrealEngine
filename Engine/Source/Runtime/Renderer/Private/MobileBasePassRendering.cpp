@@ -28,6 +28,7 @@
 #include "RenderCore.h"
 #include "LocalFogVolumeRendering.h"
 #include "DistortionRendering.h"
+#include "GlobalRenderResources.h"
 #include "SceneViewState.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "Visualization/DebugViewModeVisualization.h"
@@ -378,6 +379,19 @@ void SetupMobileBasePassUniformParameters(
 	BasePassParameters.SceneDepthCopyTexture = SystemTextures.DepthDummy;
 	BasePassParameters.SceneDepthCopySampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	SetupDistortionParams(BasePassParameters.DistortionParams, View);
+
+	BasePassParameters.ReflectionCapture.CaptureData = View.MobileReflectionCaptureData ? View.MobileReflectionCaptureData.GetReference() : GUniformBlockDummyBuffer->GetSRV();
+
+	// ALVs do not apply to the scene captures and are never sampled by the depth pre pass. Views rendered outside of the scene renderer (e.g. DrawTileMesh) do not initialize them.
+	const bool bPassSamplesALV = BasePass > EMobileBasePass::DepthPrePass && !bForRealtimeSkyCapture;
+	if (bPassSamplesALV && View.AmbientLightingVolumeViewData.UniformParameters)
+	{
+		BasePassParameters.ALV = *View.AmbientLightingVolumeViewData.UniformParameters;
+	}
+	else
+	{
+		SetDummyAmbientLightingVolumeUniformParameters(GraphBuilder, BasePassParameters.ALV);
+	}
 }
 
 TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(

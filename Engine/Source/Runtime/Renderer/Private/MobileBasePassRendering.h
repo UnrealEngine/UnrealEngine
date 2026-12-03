@@ -25,6 +25,8 @@
 #include "SkyAtmosphereRendering.h"
 #include "RenderUtils.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
+#include "SceneRendering.h"
 #include "DBufferTextures.h"
 #include "MobileSSR.h"
 
@@ -58,6 +60,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileBasePassUniformParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, HalfResLocalFogVolumeViewSampler)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDBufferParameters, DBuffer)
 	SHADER_PARAMETER_STRUCT(FMobileScreenSpaceReflectionParams, SSRParams)
+	SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, ReflectionCapture)
+	SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorCopyTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorCopySampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthCopyTexture)

@@ -88,7 +88,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FElementDrawerPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, MobileReflectionCaptureData)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, BasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, TranslucentBasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
@@ -115,7 +114,6 @@ FElementDrawerPassParameters* CreateElementDrawerPassParameters(
 	{
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-		PassParameters->MobileReflectionCaptureData = View.MobileReflectionCaptureUniformBuffer;
 		PassParameters->InstanceCulling = InstanceCullingManagerForMeshes->GetDummyInstanceCullingUniformBuffer();
 
 		if (GetFeatureLevelShadingPath(View.GetFeatureLevel()) != EShadingPath::Deferred)

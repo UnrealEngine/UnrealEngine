@@ -284,8 +284,14 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 }
 
 #if ES3_1_PROFILE
-// Captures are interleaved in one uniform block, see CreateMobileReflectionCaptureUniformBuffer for the layout.
+// Captures are interleaved in one uniform block, see CreateMobileReflectionCaptureData for the layout.
+// Mobile base pass and deferred lighting shaders read it from the MobileBasePass uniform buffer instead.
+// ReflectionCaptureES31 must be spelled out with a '.' for the uniform buffer source scan to declare it.
+#ifdef MobileReflectionCaptureStruct
+#define GetMobileReflectionCaptureData(CaptureIndex, Offset) MobileReflectionCaptureStruct.CaptureData[(CaptureIndex) * MOBILE_REFLECTION_CAPTURE_FLOAT4_STRIDE + (Offset)]
+#else
 #define GetMobileReflectionCaptureData(CaptureIndex, Offset) ReflectionCaptureES31.CaptureData[(CaptureIndex) * MOBILE_REFLECTION_CAPTURE_FLOAT4_STRIDE + (Offset)]
+#endif
 #define GetReflectionPositionAndRadius(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 0)
 #define GetReflectionPositionLow(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 1)
 #define GetReflectionCaptureProperties(CaptureIndex) GetMobileReflectionCaptureData(CaptureIndex, 2)

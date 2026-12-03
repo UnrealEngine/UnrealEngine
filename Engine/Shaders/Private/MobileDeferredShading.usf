@@ -33,6 +33,8 @@
 #define ReflectionStruct		MobileBasePass.ReflectionsParameters
 #define PreIntegratedGF			ReflectionStruct.PreIntegratedGF
 #define PreIntegratedGFSampler	ReflectionStruct.PreIntegratedGFSampler
+#define MobileReflectionCaptureStruct MobileBasePass.ReflectionCapture
+#define ALVStruct MobileBasePass
 
 #if MATERIAL_SHADER
 #include "/Engine/Generated/Material.ush"

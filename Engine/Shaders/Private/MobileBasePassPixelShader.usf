@@ -17,6 +17,8 @@
 #define ForwardLightStruct MobileBasePass.Forward
 #define ReflectionStruct MobileBasePass.ReflectionsParameters
 #define SubstrateStruct MobileBasePass.Substrate
+#define MobileReflectionCaptureStruct MobileBasePass.ReflectionCapture
+#define ALVStruct MobileBasePass
 
 #ifndef MOBILE_QL_FORCE_DISABLE_PREINTEGRATEDGF
 #define MOBILE_QL_FORCE_DISABLE_PREINTEGRATEDGF 0
@@ -165,7 +167,7 @@
 #endif // MOBILE_USE_TRANSLUCENT_PIXEL_FOG
 
 // Ambient lighting volumes tint the sky light diffuse and specular of translucent materials. Opaque materials are tinted by the mobile deferred lighting passes instead.
-// The per view "ALV" uniform buffer is bound through its static slot by every pass drawing mobile base pass materials (see FMobileRenderPassParameters). It is a real uniform buffer object on GLES, never emulated.
+// The per view ALV data is embedded in the MobileBasePass uniform buffer (ALVStruct above).
 // Not with mobile multi-view: the opaque lighting passes skip ALVs there, so translucency stays consistent with them.
 // Disabled for now on OpenGL 3.1 due to sampler count limitations.
 #define MOBILE_BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME (PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MATERIALBLENDING_ANY_TRANSLUCENT && MOBILE_DEFERRED_SHADING && !MOBILE_MULTI_VIEW && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1))

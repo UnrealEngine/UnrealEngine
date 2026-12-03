@@ -672,7 +672,7 @@ static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCapture
 	OutReflectionCaptureUniformBuffer = TUniformBufferRef<T>::CreateUniformBufferImmediate(SamplePositionsBuffer, UniformBuffer_MultiFrame);
 }
 
-static void CreateMobileReflectionCaptureUniformBuffer(FRHICommandListBase& RHICmdList, const TArray<FReflectionCaptureSortData>& SortedCaptures, TUniformBufferRef<FMobileReflectionCaptureShaderData>& OutReflectionCaptureUniformBuffer)
+static void CreateMobileReflectionCaptureData(FRHICommandListBase& RHICmdList, const TArray<FReflectionCaptureSortData>& SortedCaptures, FShaderResourceViewRHIRef& OutReflectionCaptureData)
 {
 	static_assert(sizeof(FMatrix44f) == 4 * sizeof(FVector4f));
 
@@ -699,11 +699,7 @@ static void CreateMobileReflectionCaptureUniformBuffer(FRHICommandListBase& RHIC
 			EBufferUsageFlags::Static | EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UniformBuffer)
 		.SetInitialState(ERHIAccess::SRVMask);
 	FBufferRHIRef Buffer = UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, CaptureData);
-	FShaderResourceViewRHIRef BufferSRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer));
-
-	FMobileReflectionCaptureShaderData Parameters;
-	Parameters.CaptureData = BufferSRV;
-	OutReflectionCaptureUniformBuffer = TUniformBufferRef<FMobileReflectionCaptureShaderData>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame);
+	OutReflectionCaptureData = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer));
 }
 
 void FReflectionEnvironmentSceneExtension::UpdateSceneData()
@@ -918,11 +914,11 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 		bAnyBlendInProgress)
 	{
 		ReflectionSceneData.ReflectionCaptureUniformBuffer.SafeRelease();
-		ReflectionSceneData.MobileReflectionCaptureUniformBuffer.SafeRelease();
+		ReflectionSceneData.MobileReflectionCaptureData.SafeRelease();
 
 		if (IsMobilePlatform(Scene.GetShaderPlatform()))
 		{
-			CreateMobileReflectionCaptureUniformBuffer(FRHICommandListImmediate::Get(), ReflectionSceneData.SortedCaptures, ReflectionSceneData.MobileReflectionCaptureUniformBuffer);
+			CreateMobileReflectionCaptureData(FRHICommandListImmediate::Get(), ReflectionSceneData.SortedCaptures, ReflectionSceneData.MobileReflectionCaptureData);
 		}
 		else
 		{

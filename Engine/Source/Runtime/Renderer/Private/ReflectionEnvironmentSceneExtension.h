@@ -8,6 +8,7 @@
 #include "Math/Sphere.h"
 #include "ScenePrimitiveId.h"
 #include "RenderResource.h"
+#include "RHIResources.h"
 #include "RendererInterface.h"
 #include "SceneExtensions.h"
 #include "SceneLightId.h"
@@ -20,7 +21,6 @@
 
 class ASceneCaptureCube;
 class FAmbientLightingVolumeSceneProxy;
-class FMobileReflectionCaptureShaderData;
 class FPlanarReflectionSceneProxy;
 class FPrimitiveSceneInfo;
 class FReflectionCaptureData;
@@ -311,7 +311,7 @@ public:
 
 	// Uniforms buffers with a sorted captures
 	TUniformBufferRef<FReflectionCaptureShaderData> ReflectionCaptureUniformBuffer;
-	TUniformBufferRef<FMobileReflectionCaptureShaderData> MobileReflectionCaptureUniformBuffer;
+	FShaderResourceViewRHIRef MobileReflectionCaptureData;
 
 	/**
 	 * As a mobile renderer optimization, when reflection captures change, we need to selectively update only primitives that are affected by the

@@ -143,7 +143,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -456,11 +455,9 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -734,9 +731,7 @@ void RenderReflectionEnvironmentSkyLighting(
 
 	FMobileReflectionEnvironmentSkyLightingPS::FParameters PassParameters;
 	PassParameters.View = View.GetShaderParameters();
-	PassParameters.ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
-	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 
 	// DFAO
 	if (DynamicBentNormalAOTexture != nullptr)
@@ -869,7 +864,6 @@ static void RenderDirectionalLight(
 	FMobileDirectionalLightFunctionPS::FParameters PassParameters;
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
-	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 	PassParameters.LightFunctionAtlas = LightFunctionAtlasUniformBuffer;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionAtlasSlotParameters = GetMobileLightFunctionAtlasSlotParameters(View, DirectionalLight.Proxy, bUseLightFunctionAtlas);
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);

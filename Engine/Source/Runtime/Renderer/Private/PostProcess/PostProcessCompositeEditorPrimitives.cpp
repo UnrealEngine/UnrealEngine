@@ -8,7 +8,6 @@
 #include "MeshPassProcessor.inl"
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
-#include "AmbientLightingVolumeRendering.h"
 #include "PixelShaderUtils.h"
 #include "Substrate/Substrate.h"
 #include "MeshEdgesRendering.h"
@@ -234,11 +233,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEditorPrimitivesPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, MobileReflectionCaptureData)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, BasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, TranslucentBasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV) // Static slot binding for mobile translucent materials.
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FInstanceCullingGlobalUniforms, InstanceCulling)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -351,7 +348,6 @@ static void AddEditorTranslucentPrimitivesPass(
 	PassParameters->View = EditorView.GetShaderParameters();
 	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-	PassParameters->MobileReflectionCaptureData = View.MobileReflectionCaptureUniformBuffer;
 	PassParameters->InstanceCulling = InstanceCullingManager.GetDummyInstanceCullingUniformBuffer();
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
@@ -371,7 +367,6 @@ static void AddEditorTranslucentPrimitivesPass(
 			View,
 			EMobileBasePass::Translucent,
 			ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
-		PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 	}
 
 	GraphBuilder.AddPass(
@@ -463,7 +458,6 @@ void AddEditorPrimitivePass(
 			PassParameters->View = EditorView->GetShaderParameters();
 			PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-			PassParameters->MobileReflectionCaptureData = View.MobileReflectionCaptureUniformBuffer;
 			PassParameters->InstanceCulling = InstanceCullingManager.GetDummyInstanceCullingUniformBuffer();
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(EditorPrimitiveColor, ERenderTargetLoadAction::ELoad);
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(EditorPrimitiveDepth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
@@ -475,7 +469,6 @@ void AddEditorPrimitivePass(
 					View,
 					EMobileBasePass::Translucent,
 					ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
-				PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 			}
 			else if (bTranslucent)
 			{

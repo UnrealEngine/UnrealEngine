@@ -648,7 +648,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			AllocatedReflectionCaptureStateHasChanged = false;
 
 			ReflectionCaptureUniformBuffer.SafeRelease();
-			MobileReflectionCaptureUniformBuffer.SafeRelease();
+			MobileReflectionCaptureData.SafeRelease();
 
 			// Surviving component-owned ALV proxies must not keep stale indices into the emptied arrays.
 			for (FReflectionCaptureProxyBase* Proxy : RegisteredReflectionCaptures)
@@ -812,7 +812,7 @@ void FReflectionEnvironmentCubemapArray::Reset()
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(ReflectionCapture);
 IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FReflectionCaptureShaderData, "ReflectionCaptureSM5", ReflectionCapture);
-IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FMobileReflectionCaptureShaderData, "ReflectionCaptureES31", ReflectionCapture);
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, "ReflectionCaptureES31");
 
 void SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(FVector4f* OutSkyIrradianceEnvironmentMap, const FSHVectorRGB3 SkyIrradiance)
 {

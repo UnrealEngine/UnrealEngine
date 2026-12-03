@@ -345,7 +345,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileCaptureSkyMeshReflectionPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, BasePass)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV) // Static slot binding for mobile translucent materials.
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -808,7 +807,6 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 								const EMobileBasePass BasePass = EMobileBasePass::Opaque;
 								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, ESceneTextureSetupMode::None, {}, true);
-								PassParameters->ALV = CreateDummyAmbientLightingVolumeUniformBuffer(GraphBuilder); // A dummy since ALVs do not apply to the scene captures.
 					
 								if (bUseDepthBuffer)
 								{

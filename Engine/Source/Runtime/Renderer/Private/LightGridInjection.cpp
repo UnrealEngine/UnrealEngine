@@ -606,7 +606,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
-		SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, MobileReflectionCaptureData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileReflectionCaptureShaderData, MobileReflectionCaptureData)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWNumCulledLightsGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightDataGrid32Bit)
@@ -1386,7 +1386,9 @@ FLightGrid LightGridInjection(
 
 	if (IsMobilePlatform(View.GetShaderPlatform()))
 	{
-		PassParameters->MobileReflectionCaptureData = View.MobileReflectionCaptureUniformBuffer;
+		FMobileReflectionCaptureShaderData* MobileReflectionCaptureParameters = GraphBuilder.AllocParameters<FMobileReflectionCaptureShaderData>();
+		MobileReflectionCaptureParameters->CaptureData = View.MobileReflectionCaptureData ? View.MobileReflectionCaptureData.GetReference() : GUniformBlockDummyBuffer->GetSRV();
+		PassParameters->MobileReflectionCaptureData = GraphBuilder.CreateUniformBuffer(MobileReflectionCaptureParameters);
 	}
 	else
 	{

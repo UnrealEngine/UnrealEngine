@@ -6525,7 +6525,7 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 
 		if (IsMobilePlatform(ShaderPlatform))
 		{
-			View.MobileReflectionCaptureUniformBuffer = ReflectionSceneData.MobileReflectionCaptureUniformBuffer;
+			View.MobileReflectionCaptureData = ReflectionSceneData.MobileReflectionCaptureData;
 		}
 		else
 		{

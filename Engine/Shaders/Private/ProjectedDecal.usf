@@ -18,6 +18,7 @@
 	#define SceneTexturesStruct MobileBasePass.SceneTextures
 	#define EyeAdaptationStruct MobileBasePass
 	#define SubstrateStruct MobileBasePass.SubstratePublic
+	#define MobileReflectionCaptureStruct MobileBasePass.ReflectionCapture
 #else
 	#define SceneTexturesStruct DecalPass.SceneTextures
 	#define EyeAdaptationStruct DecalPass
