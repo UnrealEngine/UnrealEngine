@@ -399,6 +399,8 @@ void FUnrealCanvasBridgeModule::HandleEditorPreExit()
 {
 	bEditorExiting = true;
 	UE::UnrealCanvasBridge::EditorRegistry::Withdraw();
+	// The stream's shared output holds a media capture, and the exit purge destroys it before ShutdownModule runs.
+	FUnrealCanvasViewportStreamer::Get().Stop();
 }
 
 void FUnrealCanvasBridgeModule::PublishToEditorRegistry()
