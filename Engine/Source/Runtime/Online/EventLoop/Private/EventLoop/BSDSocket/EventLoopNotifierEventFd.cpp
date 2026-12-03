@@ -52,7 +52,7 @@ void FEventLoopNotifierEventFd::Notify()
 		return;
 	}
 
-#if PLATFORM_WRITES_ARE_SLOW
+#if UE_PLATFORM_EVENTFD_WRITES_ARE_SLOW
 	// eventfd_write is slow enough here to stall the calling thread, which can be the game thread.
 	if (GIOThreadPool)
 	{

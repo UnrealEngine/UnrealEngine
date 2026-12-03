@@ -21,6 +21,7 @@ public class EventLoop : ModuleRules
 		PublicDefinitions.Add(string.Format("HAS_EVENTLOOP_PLATFORM_BSD_SOCKET_HEADER={0}", bHasPlatformBSDSocketHeader ? 1 : 0));
 		PublicDefinitions.Add(string.Format("HAS_PLATFORM_EVENTLOOP_NOTIFIER_EVENTFD={0}", bHasPlatformEventLoopNotifierEventFd ? 1 : 0));
 		PublicDefinitions.Add(string.Format("HAS_EVENTLOOP_NOTIFIER_EVENTFD={0}", bHasEventLoopNotifierEventFd ? 1 : 0));
+		PublicDefinitions.Add(string.Format("UE_PLATFORM_EVENTFD_WRITES_ARE_SLOW={0}", bPlatformEventFdWritesAreSlow ? 1 : 0));
 	}
 
 	public virtual bool bHasPlatformSocketImplementation
@@ -43,4 +44,7 @@ public class EventLoop : ModuleRules
 
 	public virtual bool bHasPlatformEventLoopNotifierEventFd { get { return false; } }
 	public virtual bool bHasEventLoopNotifierEventFd { get { return Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android); } }
+
+	/** Whether writing an eventfd can stall the calling thread, in which case the eventfd notifier hands its write to a worker thread. */
+	public virtual bool bPlatformEventFdWritesAreSlow { get { return Target.IsInPlatformGroup(UnrealPlatformGroup.Android); } }
 }
