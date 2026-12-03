@@ -3,6 +3,7 @@
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
 #include "Compiler/BuildQueries.h"
+#include "Compiler/DeclarationQueries.h"
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
 #include "Compiler/GlitchRecord.h"
@@ -49,6 +50,9 @@
 #include "Compiler/Legacy/HostServices/FileSystem.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "Compiler/Legacy/Semantics/AstPrinter.h"
+#include "Compiler/Legacy/Semantics/Expression.h"
+#include "Compiler/Legacy/Semantics/SemanticProgram.h"
 #include "Compiler/Legacy/SourceProject/PackageRole.h"
 #include "Compiler/Legacy/SourceProject/SourceFileProject.h"
 #include "Compiler/Legacy/SourceProject/SourceProject.h"
@@ -177,6 +181,14 @@ public:
 		else if (Command == TEXT("desugar"))
 		{
 			Desugar();
+		}
+		else if (Command == TEXT("sema"))
+		{
+			Sema(Arguments.TrimQuotes());
+		}
+		else if (Command == TEXT("legacyast"))
+		{
+			PrintLegacyAst(Arguments.TrimQuotes());
 		}
 		else if (Command == TEXT("read"))
 		{
@@ -463,6 +475,97 @@ private:
 		const TQueryHandle<FDesugaredProject> ProjectHandle = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, Settings.UploadedAtFNVersion, Settings.Dialect, FilterSettings);
 		QuerySession.Execute(ProjectHandle);
 		PrintDesugaredProject(*ProjectHandle.Get());
+	}
+
+	// Semantic analysis through the queries, of one package. So far: what each snippet declares.
+	void Sema(const FString& PackageName)
+	{
+		if (ProjectFilePath.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Use `open <project>` first.");
+			return;
+		}
+
+		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
+		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		BeginQuerySession();
+		const FVstFilterSettings FilterSettings{BuildSettings.bTargetVerseVM, BuildSettings.bUObjectLeniency, BuildSettings.bQualifyIdentifiers};
+		const TQueryHandle<FDesugaredProject> ProjectHandle = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, BuildSettings.UploadedAtFNVersion, BuildSettings.Dialect, FilterSettings);
+
+		TArray<TQueryHandle<FDesugaredPackage>> Packages;
+		for (const TQueryHandle<FCompilationUnit>& Unit : ProjectHandle.Get()->CompilationUnits)
+		{
+			for (const FCompilationUnitPackage& UnitPackage : Unit.Get()->Packages)
+			{
+				Packages.Add(UnitPackage.Package);
+			}
+		}
+
+		const uLang::CUTF8String Name = ToUtf8String(PackageName);
+		const TQueryHandle<FDesugaredPackage>* Package = Packages.FindByPredicate([&Name](const TQueryHandle<FDesugaredPackage>& Candidate) { return Name == GetPackageName(Candidate); });
+		if (Package == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: sema <package>, where package is one of:");
+			for (const TQueryHandle<FDesugaredPackage>& Candidate : Packages)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %s", GetPackageName(Candidate));
+			}
+			return;
+		}
+
+		if (Package->Get()->RootModule.Identity.IsZero())
+		{
+			PrintSnippetDeclarations(Package->Get()->Digest);
+		}
+		else
+		{
+			PrintModuleDeclarations(Package->Get()->RootModule);
+		}
+		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
+		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
+	}
+
+	void PrintModuleDeclarations(const TQueryHandle<FDesugaredModule>& ModuleHandle)
+	{
+		const FDesugaredModule* Module = ModuleHandle.Get();
+		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
+		{
+			PrintSnippetDeclarations(SnippetHandle);
+		}
+		for (const TQueryHandle<FDesugaredModule>& Submodule : Module->Submodules)
+		{
+			PrintModuleDeclarations(Submodule);
+		}
+	}
+
+	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
+	// Each line starts with the content hash of what it shows, to see what an edit changes.
+	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredSnippet>& SnippetHandle)
+	{
+		const VerseInc::CExprSnippet* Root = SnippetHandle.Get()->Ast._Root.Get();
+		if (Root == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "  A snippet with errors, which has no Ast");
+			return;
+		}
+
+		const TQueryHandle<FSnippetDeclarations> DeclarationsHandle = QuerySession.RequestQuery(&SnippetDeclarationsQuery, SnippetHandle);
+		UE_LOGF(LogVerseTestIncremental, Display, "  %ls  %s", *LexToString(DeclarationsHandle.GetContentHash()).Left(8), Root->_Path.AsCString());
+
+		for (const TQueryHandle<FDeclaration>& DeclarationHandle : DeclarationsHandle.Get()->Declarations)
+		{
+			const FDeclaration& Declaration = *DeclarationHandle.Get();
+
+			int32 Row = 0;
+			int32 Column = 0;
+			if (const VerseLegacy::Verse::Vst::Node* VstNode = Declaration.Node.Get()->GetMappedVstNode().Get())
+			{
+				Row = VstNode->Whence().BeginRow() + 1;
+				Column = VstNode->Whence().BeginColumn() + 1;
+			}
+			UE_LOGF(LogVerseTestIncremental, Display, "    %ls  %d:%d  %s%s%s  %s", *LexToString(DeclarationHandle.GetContentHash()).Left(8), Row, Column,
+				Declaration.bVar ? "var " : "", Declaration.bLive ? "live " : "", ToString(Declaration.Kind), Declaration.Name.AsCString());
+		}
 	}
 
 	static const char* GetPackageName(const TQueryHandle<FDesugaredPackage>& PackageHandle)
@@ -1004,6 +1107,35 @@ private:
 		}
 	}
 
+	// Prints the Ast the Legacy analyzer left of one package of the last build
+	void PrintLegacyAst(const FString& PackageName) const
+	{
+		const VerseLegacy::CSemanticProgram& Program = *BuildHost.BuildManager->GetProgramContext()._Program;
+		if (!BuildHost.LastProject || !Program._AstProject)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
+			return;
+		}
+
+		const VerseLegacy::CAstPackage* Package = Program._AstProject->FindPackageByName(ToUtf8String(PackageName));
+		if (Package == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: legacyast <package>, where package is one of:");
+			for (const VerseLegacy::CSourceProject::SPackage& SourcePackage : BuildHost.LastProject->_Packages)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %s", SourcePackage._Package->GetName().AsCString());
+			}
+			return;
+		}
+
+		TArray<FString> Lines;
+		ToFString(VerseLegacy::PrintAst(Program, *Package)).ParseIntoArrayLines(Lines);
+		for (const FString& Line : Lines)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "%ls", *Line);
+		}
+	}
+
 	void PrintStats() const
 	{
 		if (Builds.IsEmpty())
@@ -1033,6 +1165,9 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
 		UE_LOGF(LogVerseTestIncremental, Display, "  desugar        Parse and desugar every source file through the queries, without compiling.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. So far it lists what each source file declares.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  legacyast <package>");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 Print the Ast the Legacy analyzer left of one package of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");

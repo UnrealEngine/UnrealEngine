@@ -29,6 +29,18 @@ struct FDesugaredSnippet
 };
 NESS_REFLECT_STRUCT(, FDesugaredSnippet, void, Ast, Names, Glitches);
 
+// A node of a desugared snippet. Null if _Snippet is null.
+struct SAstNodeRef
+{
+	TQueryHandle<FDesugaredSnippet> _Snippet;
+	VerseInc::SAstNodeId _Id;
+
+	bool IsNull() const { return _Snippet.Identity.IsZero(); }
+
+	const VerseInc::CExpressionBase* Get() const;
+};
+NESS_REFLECT_STRUCT(, SAstNodeRef, void, _Snippet, _Id);
+
 // The Ast of one snippet. Vst is the parse or filter output, and Settings are those of the snippet's package.
 // A Vst with errors is not desugared.
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings);

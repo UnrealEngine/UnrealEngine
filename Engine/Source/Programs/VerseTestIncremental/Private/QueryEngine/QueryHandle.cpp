@@ -38,8 +38,18 @@ static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataIte
 	// The chain can grow while the query is suspended, so it is followed again each time.
 	while (GCurrentQuerySession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
 	{
-		// The context is only null for the host, which cannot suspend.
-		checkf(GCurrentQueryContext != nullptr, TEXT("Handle %ls was read by the host before it was finalized."), *LexToString(Handle.Identity));
+		// The context is only null for the external host, which cannot suspend, so
+		// we ask the session to resolve the handle before it goes on. This can happen
+		// if no queries ran that actually opened the handle this session, so the handle
+		// hasn't been bound yet, but the external host wants to read from it. This is
+		// expected to just be a development crutch. The eventual solution would be to
+		// make sure that all handles reachable from the ultimate output are bound before
+		// returning.
+		if (GCurrentQueryContext == nullptr)
+		{
+			GCurrentQuerySession->Execute(Handle);
+			continue;
+		}
 		GCurrentQueryContext->Suspend(FollowForwards(Handle));
 	}
 

@@ -18,7 +18,8 @@
 #include "Compiler/Legacy/SourceProject/VerseVersion.h"
 
 // 1 - initial version
-static const FQueryRegistration GDesugarSnippetQueryRegistration(&DesugarSnippetQuery, "DesugarSnippetQuery", 1);
+// 2 - the nodes of the Ast have ids
+static const FQueryRegistration GDesugarSnippetQueryRegistration(&DesugarSnippetQuery, "DesugarSnippetQuery", 2);
 // 1 - initial version
 // 2 - takes the module's own layout handle
 static const FQueryRegistration GDesugarModuleQueryRegistration(&DesugarModuleQuery, "DesugarModuleQuery", 2);
@@ -27,6 +28,18 @@ static const FQueryRegistration GDesugarPackageQueryRegistration(&DesugarPackage
 // 1 - initial version
 // 2 - takes the build's dialect: in a BPVerse build every package is BPVerse
 static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProjectQuery, "DesugarProjectQuery", 2);
+
+const VerseInc::CExpressionBase* SAstNodeRef::Get() const
+{
+	if (IsNull())
+	{
+		return nullptr;
+	}
+
+	const FDesugaredSnippet* Desugared = _Snippet.Get();
+	check(Desugared != nullptr);
+	return Desugared->Ast.FindNode(_Id);
+}
 
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
 {
@@ -47,7 +60,7 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 	VerseInc::CAstNameList Names;
 
 	VerseLegacy::CDiagnostics Diagnostics;
-	Desugared.Ast._Root = VerseInc::DesugarSnippet(Parsed->Vst, Vst, Names, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion);
+	Desugared.Ast = VerseInc::SAstSnippet(VerseInc::DesugarSnippet(Parsed->Vst, Vst, Names, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion), Names);
 	Desugared.Names = NamesHandle;
 
 	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
