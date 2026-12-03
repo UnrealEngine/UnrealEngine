@@ -126,8 +126,10 @@ public:
 	 * Call on the game thread. Does not predict future eligibility. */
 	PCG_API bool IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported. This always returns nullptr.")
 	PCG_API UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
