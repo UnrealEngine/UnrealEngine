@@ -2041,7 +2041,8 @@ TArray<FActorDesc> ULevelToolset::QueryLoadedActors(
 		{
 			continue;
 		}
-		if (!Tag.IsEmpty() && !Actor->ActorHasTag(TagName))
+		// Tags, not ActorHasTag, which never matches NAME_None: "None" must find the actors GetTags shows it on.
+		if (!Tag.IsEmpty() && !Actor->Tags.Contains(TagName))
 		{
 			continue;
 		}

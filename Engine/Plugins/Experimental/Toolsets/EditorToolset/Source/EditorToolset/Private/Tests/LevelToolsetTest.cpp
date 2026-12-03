@@ -1589,6 +1589,24 @@ void FLevelToolsetSpec::Define()
 			TestFalse(TEXT("Untagged actor excluded"), Paths.Contains(Untagged->GetPathName()));
 		});
 
+		It(TEXT("finds an actor that has a None tag when the tag is \"None\""), [this]()
+		{
+			AActor* WithNone = SpawnTestActor();
+			AActor* Without = SpawnTestActor();
+			if (!TestNotNull(TEXT("Tagged spawned"), WithNone) || !TestNotNull(TEXT("Untagged spawned"), Without))
+			{
+				return;
+			}
+			WithNone->Tags.Add(NAME_None);
+			FActorSearchFilter Filter;
+			Filter.Tag = TEXT("None");
+			const TArray<FActorDesc> Found = ULevelToolset::FindActors(Filter);
+			TSet<FString> Paths;
+			for (const FActorDesc& Desc : Found) { Paths.Add(Desc.ActorPath.ToString()); }
+			TestTrue(TEXT("Actor with a None tag found"), Paths.Contains(WithNone->GetPathName()));
+			TestFalse(TEXT("Actor without it excluded"), Paths.Contains(Without->GetPathName()));
+		});
+
 		It(TEXT("filters by class"), [this]()
 		{
 			AActor* Mesh = SpawnStaticMeshActor();

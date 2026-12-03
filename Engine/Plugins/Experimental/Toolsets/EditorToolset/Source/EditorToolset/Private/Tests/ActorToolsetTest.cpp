@@ -300,6 +300,35 @@ void FActorToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("AddTag raises on an empty tag or \"None\" and adds nothing"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				const FString EmptyError = CaptureError([&]() { UActorToolset::AddTag(Actor, TEXT("")); });
+				TestTrue(TEXT("Empty raises"), EmptyError.Contains(TEXT("not a valid tag")));
+				const FString NoneError = CaptureError([&]() { UActorToolset::AddTag(Actor, TEXT("None")); });
+				TestTrue(TEXT("None raises"), NoneError.Contains(TEXT("not a valid tag")));
+				TestEqual(TEXT("No tags were added"), UActorToolset::GetTags(Actor).Num(), 0);
+			}
+		});
+
+		It(TEXT("RemoveTag clears a None tag that is already on the actor"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				// Tags added by an earlier version, or by Details, can already include None (twice here).
+				Actor->Tags.Add(NAME_None);
+				Actor->Tags.Add(NAME_None);
+				Actor->Tags.Add(TEXT("keep"));
+				TestTrue(TEXT("HasTag sees None"), UActorToolset::HasTag(Actor, TEXT("None")));
+				UActorToolset::RemoveTag(Actor, TEXT("None"));
+				TestFalse(TEXT("HasTag None false after remove"), UActorToolset::HasTag(Actor, TEXT("None")));
+				TestTrue(TEXT("Other tags remain"), UActorToolset::GetTags(Actor) == TArray<FString>({TEXT("keep")}));
+			}
+		});
+
 		It(TEXT("RemoveTag raises when the tag is missing"), [this]()
 		{
 			AActor* Actor = SpawnTestActor();

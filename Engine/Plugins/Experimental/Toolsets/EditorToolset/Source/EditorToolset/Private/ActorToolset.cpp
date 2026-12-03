@@ -123,7 +123,8 @@ bool UActorToolset::HasTag(AActor* Actor, const FString& Tag)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return false;
 	}
-	return Actor->ActorHasTag(FName(*Tag));
+	// Look in Tags directly: ActorHasTag always answers false for NAME_None, so it would hide a None tag that GetTags lists.
+	return Actor->Tags.Contains(FName(*Tag));
 }
 
 void UActorToolset::AddTag(AActor* Actor, const FString& Tag)
@@ -138,7 +139,15 @@ void UActorToolset::AddTag(AActor* Actor, const FString& Tag)
 		return;
 	}
 	const FName TagName(*Tag);
-	if (Actor->ActorHasTag(TagName))
+	// An empty string and "None" both convert to NAME_None, which no tag query can match, so a tag added that way
+	// could never be found or removed again by name.
+	if (TagName.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("\"%s\" is not a valid tag: a tag cannot be empty or \"None\"."), *Tag));
+		return;
+	}
+	if (Actor->Tags.Contains(TagName))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Actor \"%s\" already has tag \"%s\"."), *Actor->GetActorLabel(), *Tag));
@@ -161,7 +170,8 @@ void UActorToolset::RemoveTag(AActor* Actor, const FString& Tag)
 		return;
 	}
 	const FName TagName(*Tag);
-	if (!Actor->ActorHasTag(TagName))
+	// Check Tags directly, not ActorHasTag, so a None tag that is already on the actor can be removed.
+	if (!Actor->Tags.Contains(TagName))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Actor \"%s\" does not have tag \"%s\"."), *Actor->GetActorLabel(), *Tag));
@@ -169,6 +179,7 @@ void UActorToolset::RemoveTag(AActor* Actor, const FString& Tag)
 	}
 	const FScopedTransaction Transaction(LOCTEXT("RemoveTag", "Remove Actor Tag"));
 	ModifyForUndo(Actor);
+	// Removes every entry with this name, so it clears any duplicate None tags in one call.
 	Actor->Tags.Remove(TagName);
 }
 
