@@ -71,7 +71,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	bool bMatchSourceResolution = false;
 
-	/** Advanced: decode the extracted color to linear using the source's color encoding. Disable to write the source's encoded values verbatim (e.g. to keep an sRGB render target sRGB-encoded). */
+	/** Advanced: decode the extracted color to linear using the source's color encoding. Ignored when RenderTarget is an sRGB target (e.g. RTF_RGBA8_SRGB), where linear values are always written so hardware sRGB encoding is applied once. Disable for non-sRGB targets to write the source's encoded values verbatim. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Composite")
 	bool bConvertToLinear = true;
 };

@@ -748,8 +748,36 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 			}
 		}
 
+		// Composite passes write values in Output.Metadata.Encoding without checking hardware sRGB, and
+		// compute passes cannot target sRGB textures directly. Redirect a hardware-sRGB override to a
+		// linear RGBA intermediate (preserving alpha even if scene color has no alpha channel), then
+		// resolve into the sRGB target once (decoding to linear so the RTV applies sRGB encoding a single
+		// time) and report EEncoding::Linear for subsequent SRV readers.
+		FScreenPassRenderTarget DeferredSRGBOverride;
+		if (PassInputs.OverrideOutput.IsValid()
+			&& Private::UsesHardwareSRGBRenderTarget(PassInputs.OverrideOutput.Texture->Desc))
+		{
+			DeferredSRGBOverride = PassInputs.OverrideOutput;
+			const FIntPoint OverrideSize = DeferredSRGBOverride.ViewRect.Size();
+			const FRDGTextureDesc IntermediateDesc = FRDGTextureDesc::Create2D(
+				OverrideSize,
+				PF_FloatRGBA,
+				FClearValueBinding::Black,
+				TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV);
+			const FIntRect IntermediateRect(FIntPoint::ZeroValue, OverrideSize);
+			PassInputs.OverrideOutput = FScreenPassRenderTarget(
+				GraphBuilder.CreateTexture(IntermediateDesc, TEXT("CompositeCore.SRGBIntermediate")),
+				IntermediateRect,
+				ERenderTargetLoadAction::ENoAction);
+		}
+
 		// Register pass and update output
 		Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
+
+		if (DeferredSRGBOverride.IsValid() && Output.Texture.IsValid())
+		{
+			Output = Private::ResolveOutputToSRGBRenderTarget(GraphBuilder, InView, Output, DeferredSRGBOverride);
+		}
 		
 		// Cache the pass output per view
 		CachedOutputsPerView_RenderThread.FindOrAdd(InView.GetViewKey()).Add(Pass, Output);

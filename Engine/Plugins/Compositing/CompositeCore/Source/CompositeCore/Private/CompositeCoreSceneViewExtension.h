@@ -26,6 +26,27 @@ namespace UE
 {
 	namespace CompositeCore
 	{
+		namespace Private
+		{
+			/**
+			 * Returns true when InDesc has TexCreate_SRGB and an 8-bit UNORM render-targetable color format
+			 * (PF_B8G8R8A8 or PF_R8G8B8A8) that performs hardware sRGB conversion on RTV write / SRV read
+			 * across DXGI, Vulkan, and Metal (excluding float/HDR/integer formats that ignore TexCreate_SRGB).
+			 */
+			bool UsesHardwareSRGBRenderTarget(const FRDGTextureDesc& InDesc);
+
+			/**
+			 * Resolves a pass output into a hardware-sRGB render target by decoding its RGB from
+			 * Source.Metadata.Encoding into linear values so the sRGB RTV encodes once, preserving alpha.
+			 * Returns the target wrapped with EEncoding::Linear metadata (hardware SRV decodes on read).
+			 */
+			FPassTexture ResolveOutputToSRGBRenderTarget(
+				FRDGBuilder& GraphBuilder,
+				const FSceneView& InView,
+				const FPassTexture& Source,
+				const FScreenPassRenderTarget& SRGBTarget);
+		}
+
 		/** Collection of external textures scoped to internal RDG access. */
 		struct FScopedExternalTextureMap
 		{

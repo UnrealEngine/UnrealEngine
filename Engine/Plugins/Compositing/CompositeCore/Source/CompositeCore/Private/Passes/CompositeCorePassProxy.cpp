@@ -3,15 +3,36 @@
 #include "Passes/CompositeCorePassProxy.h"
 
 #include "CompositeCoreModule.h"
+#include "CompositeCoreSceneViewExtension.h"
 #include "Passes/CompositeCorePassMergeProxy.h"
 
 #include "FXRenderingUtils.h"
+#include "PixelShaderUtils.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIDefinitions.h"
 #include "SceneView.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+
+DECLARE_GPU_STAT_NAMED(FCompositeCoreResolveSRGB, TEXT("CompositeCore.ResolveSRGB"));
+
+class FCompositeCoreResolveSRGBShader : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FCompositeCoreResolveSRGBShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositeCoreResolveSRGBShader, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
+		SHADER_PARAMETER(FVector2f, DisplayGamma)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FCompositeCoreResolveSRGBShader, "/Plugin/CompositeCore/Private/CompositeCoreResolveSRGB.usf", "MainPS", SF_Pixel);
 
 static TAutoConsoleVariable<int32> CVarCompositeCoreDebugDilationSize(
 	TEXT("CompositeCore.Debug.DilationSize"),
@@ -118,6 +139,85 @@ uint32 UE::CompositeCore::GetInputReconstructionMask(FIntPoint InputSize, FIntPo
 	}
 
 	return (InputSize.X != OutputSize.X ? 1u : 0u) | (InputSize.Y != OutputSize.Y ? 2u : 0u);
+}
+
+bool UE::CompositeCore::Private::UsesHardwareSRGBRenderTarget(const FRDGTextureDesc& InDesc)
+{
+	if (!EnumHasAnyFlags(InDesc.Flags, TexCreate_SRGB))
+	{
+		return false;
+	}
+
+	// Only 8-bit UNORM RGBA/BGRA formats consistently perform hardware sRGB conversion on RTV writes
+	// and SRV reads across DXGI, Vulkan, and Metal. Floating-point, 10-bit/16-bit, and integer formats
+	// ignore TexCreate_SRGB even when a custom render target sets bForceLinearGamma = false.
+	switch (InDesc.Format)
+	{
+	case PF_B8G8R8A8:
+	case PF_R8G8B8A8:
+		return true;
+	default:
+		return false;
+	}
+}
+
+UE::CompositeCore::FPassTexture UE::CompositeCore::Private::ResolveOutputToSRGBRenderTarget(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	const FPassTexture& Source,
+	const FScreenPassRenderTarget& SRGBTarget)
+{
+	check(Source.Texture.IsValid() && SRGBTarget.IsValid());
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreResolveSRGB, "CompositeCore.ResolveSRGB");
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
+	FCompositeCoreResolveSRGBShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCoreResolveSRGBShader::FParameters>();
+
+	const bool bTargetUsesHardwareSRGB = UsesHardwareSRGBRenderTarget(SRGBTarget.Texture->Desc);
+	const bool bSourceUsesHardwareSRGB = UsesHardwareSRGBRenderTarget(Source.Texture.Texture->Desc);
+	const EEncoding EffectiveEncoding = (bTargetUsesHardwareSRGB && !bSourceUsesHardwareSRGB)
+		? Source.Metadata.Encoding
+		: EEncoding::Linear;
+
+	Parameters->ReconstructionMask = Source.Metadata.Filter == SF_Point
+		? 0u
+		: GetInputReconstructionMask(Source.Texture.ViewRect.Size(), SRGBTarget.ViewRect.Size(), EffectiveEncoding);
+
+	FRHISamplerState* Sampler = (Source.Metadata.Filter == SF_Point || Parameters->ReconstructionMask != 0)
+		? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+		: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	float Gamma = 2.2f;
+	if (InView.Family != nullptr && InView.Family->RenderTarget != nullptr)
+	{
+		Gamma = InView.Family->RenderTarget->GetDisplayGamma();
+	}
+
+	Parameters->Input = GetScreenPassTextureInput(Source.Texture, Sampler);
+	Parameters->SvPositionToInputTextureUV =
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(SRGBTarget), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Source.Texture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+	Parameters->SourceEncoding = static_cast<uint32>(EffectiveEncoding);
+	Parameters->DisplayGamma = FVector2f(Gamma, (Gamma > 0.0f) ? (1.0f / Gamma) : 0.0f);
+	Parameters->RenderTargets[0] = SRGBTarget.GetRenderTargetBinding();
+
+	TShaderMapRef<FCompositeCoreResolveSRGBShader> PixelShader(GlobalShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		GlobalShaderMap,
+		RDG_EVENT_NAME("CompositeCore.ResolveSRGB (%dx%d)", SRGBTarget.ViewRect.Width(), SRGBTarget.ViewRect.Height()),
+		PixelShader,
+		Parameters,
+		SRGBTarget.ViewRect);
+
+	FResourceMetadata ResolvedMetadata = Source.Metadata;
+	if (bTargetUsesHardwareSRGB)
+	{
+		// Hardware SRV decodes hardware-sRGB textures to linear on read, so downstream consumers must not decode again.
+		ResolvedMetadata.Encoding = EEncoding::Linear;
+	}
+	return FPassTexture{ SRGBTarget, ResolvedMetadata };
 }
 
 FRHISamplerState* UE::CompositeCore::FResourceMetadata::GetSamplerState() const
@@ -233,8 +333,10 @@ UE::CompositeCore::FPassInputArray::FPassInputArray(
 			&& (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR)
 			&& InLocation >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
-		// After-tonemap scene color may have encoding manually applied, as opposed to _SRGB textures
-		if (InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap)
+		// After-tonemap scene color may have encoding manually applied, as opposed to hardware _SRGB textures
+		// (which decode to linear in hardware on SRV reads and stay EEncoding::Linear).
+		if (InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap
+			&& (!Input.Texture.IsValid() || !Private::UsesHardwareSRGBRenderTarget(Input.Texture.Texture->Desc)))
 		{
 			if ((InView.Family->EngineShowFlags.Tonemapper == 0) || (InView.Family->EngineShowFlags.PostProcessing == 0))
 			{

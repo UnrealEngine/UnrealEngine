@@ -34,6 +34,15 @@ IMPLEMENT_GLOBAL_SHADER(FCompositeRenderTargetExtractionShader, "/Plugin/Composi
 
 namespace UE::Composite::Private
 {
+	namespace
+	{
+		bool UsesHardwareSRGBRenderTarget(const FRDGTextureDesc& InDesc)
+		{
+			return EnumHasAnyFlags(InDesc.Flags, TexCreate_SRGB)
+				&& (InDesc.Format == PF_B8G8R8A8 || InDesc.Format == PF_R8G8B8A8);
+		}
+	}
+
 	FScreenPassTexture AddRenderTargetExtractionPass(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
@@ -106,9 +115,15 @@ namespace UE::Composite::Private
 				const FIntRect TargetRect(FIntPoint::ZeroValue, TargetExtent);
 				FScreenPassRenderTarget ExtractOutput(FScreenPassTexture(TargetTexture, TargetRect), ERenderTargetLoadAction::ENoAction);
 
-				// Decode to linear using the source encoding (matches the merge pass). When the user opts to
-				// preserve the source encoding, force None so the sampled values are written verbatim.
-				const uint32 SourceEncoding = bConvertToLinear ? static_cast<uint32>(Metadata.Encoding) : 0u;
+				// Decode to linear using the source encoding (matches the merge pass). When writing to a hardware
+				// sRGB target (e.g. RTF_RGBA8_SRGB), always decode to linear so the RTV applies sRGB encoding once
+				// rather than double-encoding already-encoded values. For non-sRGB targets (including float targets
+				// whose format ignores TexCreate_SRGB), disabling bConvertToLinear forces None so sampled values
+				// are written verbatim.
+				const bool bTargetUsesHardwareSRGB = UsesHardwareSRGBRenderTarget(TargetTexture->Desc);
+				const bool bInputUsesHardwareSRGB = Input.IsValid() && UsesHardwareSRGBRenderTarget(Input.Texture->Desc);
+				const bool bDecodeSource = !bInputUsesHardwareSRGB && (bConvertToLinear || bTargetUsesHardwareSRGB);
+				const uint32 SourceEncoding = bDecodeSource ? static_cast<uint32>(Metadata.Encoding) : 0u;
 
 				float Gamma = 2.2f;
 				if (InView.Family != nullptr && InView.Family->RenderTarget != nullptr)

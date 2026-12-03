@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/Plugin/CompositeCore/Public/CompositeTextureSampling.ush"
+
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+FScreenTransform SvPositionToInputTextureUV;
+uint SourceEncoding;
+uint ReconstructionMask;
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+float2 DisplayGamma; // (gamma, 1/gamma)
+
+void MainPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0
+	)
+{
+	float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+
+	// Preserve alpha polarity (bInvertedAlpha = 0); only decode RGB to linear so the sRGB RTV encodes once.
+	FCompositeTextureSampling Sampling = MakeCompositeTextureSampling(
+		Input_Extent, float4(Input_UVViewportBilinearMin, Input_UVViewportBilinearMax),
+		SourceEncoding, DisplayGamma.x, 0u);
+
+	OutColor = CompositeSampleTexture(Input_Texture, Input_Sampler, InputUV, Sampling, ReconstructionMask);
+}
