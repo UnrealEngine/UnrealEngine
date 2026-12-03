@@ -8,9 +8,11 @@
 #include "EntityTypedElementSupport.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "LevelEditorSubsystem.h"
+#include "LevelEntity.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 
 #define LOCTEXT_NAMESPACE "EntityElementLevelEditorCommonActionsCustomization"
@@ -121,6 +123,37 @@ void FEntityElementLevelEditorCommonActionsCustomization::CutElements(ITypedElem
 	}
 
 	Super::CutElements(InWorldInterface, Survivors, InWorld, InSelectionSet, InDeletionOptions, Out);
+}
+
+bool FEntityElementLevelEditorCommonActionsCustomization::DeleteElements(ITypedElementWorldInterface* InWorldInterface,
+	TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet,
+	const FTypedElementDeletionOptions& InDeletionOptions)
+{
+	TArray<TWeakObjectPtr<const verse::entity>> Parents;
+	for (const FTypedElementHandle& Handle : InElementHandles)
+	{
+		const verse::entity* Entity = UE::EntityTypedElementSupport::GetEntity(Handle);
+		const verse::entity* Parent = Entity ? Entity->GetParentNative() : nullptr;
+		if (Parent && InSelectionSet && InSelectionSet->IsElementSelected(Handle, FTypedElementIsSelectedOptions()))
+		{
+			Parents.AddUnique(Parent);
+		}
+	}
+
+	const bool bDeleted = Super::DeleteElements(InWorldInterface, InElementHandles, InWorld, InSelectionSet, InDeletionOptions);
+	if (bDeleted)
+	{
+		// Select the surviving parents, like the prefab editor does. Skipping the level entity leaves nothing
+		// selected after a top-level delete, like actors.
+		for (const TWeakObjectPtr<const verse::entity>& Parent : Parents)
+		{
+			if (Parent.IsValid() && !Parent->IsA<verse::level_entity>())
+			{
+				InSelectionSet->SelectElement(UE::EntityTypedElementSupport::GetEntitySelectionElement(Parent.Get()), FTypedElementSelectionOptions());
+			}
+		}
+	}
+	return bDeleted;
 }
 
 void FEntityElementLevelEditorCommonActionsCustomization::DuplicateElements(ITypedElementWorldInterface* InWorldInterface,

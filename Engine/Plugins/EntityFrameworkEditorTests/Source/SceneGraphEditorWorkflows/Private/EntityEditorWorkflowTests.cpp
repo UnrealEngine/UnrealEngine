@@ -17,6 +17,7 @@
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "EntityProxyActor.h"
+#include "EntityTypedElementSupport.h"
 #include "Engine/World.h"
 #include "ExecutionManager.h"
 #include "FileHelpers.h"
@@ -132,6 +133,12 @@ namespace FEntityEditorWorkflowTests
 			GEditor->GetSelectedActors()->DeselectAll();
 			UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(Entity);
 			return true;
+		}
+
+		bool IsEntitySelectedInEditor(TNotNull<const verse::entity*> Entity)
+		{
+			const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
+			return SelectionSet->IsElementSelected(UE::EntityTypedElementSupport::GetEntitySelectionElement(Entity), FTypedElementIsSelectedOptions());
 		}
 
 		bool DeleteSelectedElements(UWorld* World)
@@ -368,6 +375,47 @@ namespace FEntityEditorWorkflowTests
 					GEditor->RedoTransaction();
 
 					TestEqual(TEXT("No root entities after redo"), Helpers::CountRootEntityInstanceInWorld(World), 0);
+				});
+
+				It("Deleting a selected child entity selects its parent", [this]()
+				{
+					UWorld* World = Helpers::GetTestWorld();
+					TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetOrCreateLevelEntityActor(World->PersistentLevel);
+
+					TArray<TNotNull<verse::entity*>> RootEntities = Helpers::GetRootEntityInstancesInWorld(World);
+					REQUIRE(TestEqual("Map has one root entity", RootEntities.Num(), 1));
+					verse::entity* RootEntity = RootEntities[0];
+					REQUIRE(TestTrue("Root entity has owned sub-entities", RootEntity->GetEntities().Num() > 0));
+					verse::entity* ChildEntity = RootEntity->GetEntities()[0];
+
+					REQUIRE(TestTrue("Child entity selected", Helpers::SelectEntityInEditor(ChildEntity, LevelEntityActor)));
+
+					{
+						const FScopedTransaction Transaction(LOCTEXT("DeleteEntities", "Delete Entities"));
+						Helpers::DeleteSelectedElements(World);
+					}
+
+					TestTrue(TEXT("Parent selected after deleting its child"), Helpers::IsEntitySelectedInEditor(RootEntity));
+				});
+
+				It("Deleting a selected root entity does not select the level entity", [this]()
+				{
+					UWorld* World = Helpers::GetTestWorld();
+					TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetOrCreateLevelEntityActor(World->PersistentLevel);
+
+					TArray<TNotNull<verse::entity*>> RootEntities = Helpers::GetRootEntityInstancesInWorld(World);
+					REQUIRE(TestEqual("Map has one root entity", RootEntities.Num(), 1));
+					verse::entity* RootEntity = RootEntities[0];
+
+					REQUIRE(TestTrue("Root entity selected", Helpers::SelectEntityInEditor(RootEntity, LevelEntityActor)));
+
+					{
+						const FScopedTransaction Transaction(LOCTEXT("DeleteEntities", "Delete Entities"));
+						Helpers::DeleteSelectedElements(World);
+					}
+
+					REQUIRE(TestEqual(TEXT("Root entity deleted"), Helpers::CountRootEntityInstanceInWorld(World), 0));
+					TestEqual(TEXT("Nothing selected after deleting a root entity"), GEditor->GetSelectedActors()->GetElementSelectionSet()->GetNumSelectedElements(), 0);
 				});
 			});
 
