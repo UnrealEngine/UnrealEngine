@@ -172,21 +172,37 @@ namespace UE::MVVM::Private
 				continue;
 			}
 
-			// 2) Then a UFunction - only valid on a UClass, and only as the last segment.
+			// 2) Then a UFunction - only valid on a UClass. Before the last segment it must be a getter that returns an
+			// object, which the rest of the path then resolves against. A getter returning a struct can't be followed by
+			// more fields: FMVVMCompiledBindingLibrary::EvaluateFieldPath can't keep the temporary struct as a container.
 			if (UClass* CurrentClass = Cast<UClass>(CurrentStruct))
 			{
 				if (UFunction* FoundFunction = CurrentClass->FindFunctionByName(FName(*Segment)))
 				{
+					OutChain.Emplace(FoundFunction);
+
 					const bool bIsLastSegment = (SegmentIndex == Segments.Num() - 1);
-					if (!bIsLastSegment)
+					if (bIsLastSegment)
 					{
-						OutError = FString::Printf(TEXT("Field '%s' is a function, so it must be the last segment of the path '%s'."), *Segment, *Path);
+						CurrentStruct = nullptr; // leaf
+						continue;
+					}
+
+					if (!UE::MVVM::BindingHelper::IsValidForSourceBinding(FoundFunction))
+					{
+						OutError = FString::Printf(TEXT("Field '%s' in path '%s' is a function that is not a getter (a const function with no arguments that returns a value), so it must be the last segment of the path."), *Segment, *Path);
 						OutChain.Reset();
 						return false;
 					}
 
-					OutChain.Emplace(FoundFunction);
-					CurrentStruct = nullptr; // leaf
+					const FObjectPropertyBase* ReturnObjectProperty = CastField<FObjectPropertyBase>(UE::MVVM::BindingHelper::GetReturnProperty(FoundFunction));
+					if (ReturnObjectProperty == nullptr)
+					{
+						OutError = FString::Printf(TEXT("Field '%s' in path '%s' is a getter that doesn't return an object, so it must be the last segment of the path."), *Segment, *Path);
+						OutChain.Reset();
+						return false;
+					}
+					CurrentStruct = ReturnObjectProperty->PropertyClass;
 					continue;
 				}
 			}

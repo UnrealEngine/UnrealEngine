@@ -98,6 +98,8 @@ public:
 	 * Context can be a UWidget (resolves against the widget's class), a UClass matching a ViewModel already
 	 * registered on WidgetBlueprint or inherited from a parent Widget Blueprint (resolves against that ViewModel), or null (resolves against
 	 * WidgetBlueprint itself, i.e. SelfContext).
+	 * A segment can be a function: the last segment can be any bindable function (e.g. a setter), while an earlier
+	 * segment must be a getter that returns an object (e.g. "GetViewModel.GetName").
 	 * @return a valid path, or an invalid one with OutError set on failure.
 	 */
 	UE_API FMVVMBlueprintPropertyPath ResolvePropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError) const;
