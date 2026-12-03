@@ -1199,6 +1199,123 @@ bool UInstancedActorsEditorScriptingLibrary::IsLiveInstance(const FInstancedActo
 	return Handle.IsValid() && IsValid(Handle.GetManager()) && Handle.GetInstanceActorData()->IsValidInstance(Handle);
 }
 
+namespace UE::InstancedActors::Private
+{
+	/**
+	 * InstanceData's manager when it holds InstanceData and is live and in a world, the conditions FindDeadManagerRefusal edits by; null
+	 * after raising a script error otherwise.
+	 */
+	AInstancedActorsManager* GetLiveManagerOrRaise(UInstancedActorsData& InstanceData)
+	{
+		// tested before anything calls UInstancedActorsData::GetManager(), which asserts on an outer that is not a manager: script reaches
+		// such data objects through the class default object and new_object
+		AInstancedActorsManager* Manager = Cast<AInstancedActorsManager>(InstanceData.GetOuter());
+		if (Manager == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not owned by an Instanced Actors manager")
+				, *InstanceData.GetPathName()));
+			return nullptr;
+		}
+		if (!IsValid(Manager) || Manager->GetWorld() == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is destroyed or no longer in a world"), *Manager->GetPathName()));
+			return nullptr;
+		}
+		// a data object made with the manager as outer, or one an undo took out of the manager, is not the manager's
+		if (!Manager->GetAllInstanceData().Contains(&InstanceData))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a data object of %s"), *InstanceData.GetPathName()
+				, *Manager->GetPathName()));
+			return nullptr;
+		}
+		return Manager;
+	}
+}
+
+FInstancedActorsInstanceInfo UInstancedActorsEditorScriptingLibrary::GetInstanceInfo(const FInstancedActorsInstanceHandle& Handle)
+{
+	using namespace UE::InstancedActors::Private;
+	FInstancedActorsInstanceInfo Info;
+	UInstancedActorsData* InstanceData = Handle.GetInstanceActorData();
+	if (InstanceData == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Handle names no data object (it is unset, or its data object is gone)"));
+		return Info;
+	}
+	AInstancedActorsManager* Manager = GetLiveManagerOrRaise(*InstanceData);
+	if (Manager == nullptr)
+	{
+		return Info;
+	}
+	Info.Manager = Manager;
+	Info.InstanceData = InstanceData;
+	Info.ActorClass = InstanceData->ActorClass;
+	Info.Index = Handle.GetIndex();
+	return Info;
+}
+
+bool UInstancedActorsEditorScriptingLibrary::EqualEqual_InstanceHandle(const FInstancedActorsInstanceHandle& A
+	, const FInstancedActorsInstanceHandle& B)
+{
+	return A == B;
+}
+
+bool UInstancedActorsEditorScriptingLibrary::NotEqual_InstanceHandle(const FInstancedActorsInstanceHandle& A
+	, const FInstancedActorsInstanceHandle& B)
+{
+	return !(A == B);
+}
+
+FInstancedActorsInstanceHandle UInstancedActorsEditorScriptingLibrary::GetInstanceHandleByIndex(UInstancedActorsData* InstanceData, int32 Index)
+{
+	using namespace UE::InstancedActors::Private;
+	if (InstanceData == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("InstanceData is None"));
+		return FInstancedActorsInstanceHandle();
+	}
+	const AInstancedActorsManager* Manager = GetLiveManagerOrRaise(*InstanceData);
+	if (Manager == nullptr)
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	// GetNumInstances counts the spawned entities once the manager spawned them, where the Blueprint node's InstanceTransforms is empty
+	const int32 NumInstances = InstanceData->GetNumInstances();
+	if (NumInstances == 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no instances"), *InstanceData->GetPathName()));
+		return FInstancedActorsInstanceHandle();
+	}
+	// the clamp keeps the index constructor's check out of reach for a data object loaded with more slots than the add path allows
+	const int32 LastIndex = FMath::Min(NumInstances - 1, static_cast<int32>(FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX));
+	if (Index < 0 || Index > LastIndex)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Index %d is out of range; %s has instances 0 to %d"), Index
+			, *InstanceData->GetPathName(), LastIndex));
+		return FInstancedActorsInstanceHandle();
+	}
+	return FInstancedActorsInstanceHandle(*InstanceData, FInstancedActorsInstanceIndex(Index));
+}
+
+bool UInstancedActorsEditorScriptingLibrary::DoesActorClassHaveRegisteredSettings(TSubclassOf<AActor> ActorClass, bool bIncludeSuperClasses)
+{
+	using namespace UE::InstancedActors::Private;
+	if (ActorClass == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ActorClass is None"));
+		return false;
+	}
+	// the registry lookup is process-wide, so any initialized subsystem answers for every world
+	UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (EditorWorld == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no editor world to ask"));
+		return false;
+	}
+	UInstancedActorsSubsystem* Subsystem = GetSubsystemOrRaise(*EditorWorld);
+	return Subsystem != nullptr && Subsystem->DoesActorClassHaveRegisteredSettings(ActorClass, bIncludeSuperClasses);
+}
+
 FInstancedActorsManagerAudit UInstancedActorsEditorScriptingLibrary::GetManagerAudit(const AInstancedActorsManager* Manager)
 {
 	FInstancedActorsManagerAudit Audit;

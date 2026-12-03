@@ -89,6 +89,29 @@ struct FInstancedActorsManagerAudit
 	TArray<FInstancedActorsInstanceDataAudit> PerClass;
 };
 
+/** What an instance handle names: the parts of the name the viewport shows for a selected instance, "{manager}.{class}[{index}]". */
+USTRUCT()
+struct FInstancedActorsInstanceInfo
+{
+	GENERATED_BODY()
+
+	/** The manager that owns the instance. Weak: the info keeps nothing alive. Not saved. */
+	UPROPERTY(Transient, meta = (PythonReadOnly))
+	TWeakObjectPtr<AInstancedActorsManager> Manager;
+
+	/** The manager's data object for the instance's class and tags. Weak, not saved. */
+	UPROPERTY(Transient, meta = (PythonReadOnly))
+	TWeakObjectPtr<UInstancedActorsData> InstanceData;
+
+	/** InstanceData's actor class. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TSubclassOf<AActor> ActorClass;
+
+	/** The instance's index in InstanceData: the number GetInstanceHandleByIndex takes and the viewport prints in "[n]". */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 Index = INDEX_NONE;
+};
+
 /**
  * Script and MCP access to Instanced Actors editing, beside the plugin's own API.
  * Every editing entry validates its input with the rules the editor's viewport and menus apply, raises a script error for a refusal,
@@ -157,6 +180,56 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read", ScriptMethod = "IsLive"), Category = "InstancedActors")
 	static UE_API bool IsLiveInstance(const FInstancedActorsInstanceHandle& Handle);
+
+	/**
+	 * The manager, data object, actor class and index Handle names.
+	 * Does not look at the slot: a removed instance still reports; is_live() tells.
+	 * Raises for a handle that names no data object (a default handle, or one whose data object is gone), a data object no manager
+	 * holds, and a manager that is destroyed or no longer in a world.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read", ScriptMethod = "GetInfo"), Category = "InstancedActors")
+	static UE_API FInstancedActorsInstanceInfo GetInstanceInfo(const FInstancedActorsInstanceHandle& Handle);
+
+	/**
+	 * Value equality: the same data object and index. Two handles whose data objects are both gone are equal when their indices are.
+	 * Equal handles hash the same, so handles work as dict keys and in sets while their data objects live; a key stored before its data
+	 * object was collected is not found afterwards, since the hash drops the data object once it is gone.
+	 * Never raises.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "Equals", ScriptOperator = "=="), Category = "InstancedActors")
+	static UE_API bool EqualEqual_InstanceHandle(const FInstancedActorsInstanceHandle& A, const FInstancedActorsInstanceHandle& B);
+
+	/** The negation of EqualEqual_InstanceHandle. Never raises. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "NotEqual", ScriptOperator = "!="), Category = "InstancedActors")
+	static UE_API bool NotEqual_InstanceHandle(const FInstancedActorsInstanceHandle& A, const FInstancedActorsInstanceHandle& B);
+
+	/**
+	 * The handle of the instance at Index in InstanceData.
+	 * Raises for a None InstanceData, a data object no manager holds (the class default object, one made with new_object), a manager
+	 * that is destroyed or no longer in a world, a data object with no instances, and an Index outside [0, number of instances), naming
+	 * the range.
+	 * A removed slot is in range: its handle is returned and is_live() is False for it.
+	 * Works on a game-world manager after its entities spawned, where the Blueprint node "Get Instance Handle (by Index)" returns an
+	 * empty handle for every index.
+	 * @return The handle; an invalid handle only after a raise.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "InstancedActors")
+	static UE_API FInstancedActorsInstanceHandle GetInstanceHandleByIndex(UInstancedActorsData* InstanceData, int32 Index);
+
+	/**
+	 * Whether ActorClass has an entry in the ActorClassSettingsRegistry: the check InstanceActor makes for
+	 * IA.EditorEnforceActorClassSettingsPresence. At level 1 InstanceActor and ConvertActorsToInstancedActors add the instance of an
+	 * unregistered class and only warn in the Message Log; call this to know.
+	 * The registry must be loaded, or every class reads as unregistered, to this function and to InstanceActor alike: before it finished
+	 * loading, and outside Play In Editor when the project delays data registries until then (bDelayLoadingDataRegistriesUntilPIE).
+	 * At level 0 InstanceActor does not make the check; this function still answers.
+	 * Asks the editor world's Instanced Actors subsystem; the answer is the same in every world.
+	 * Raises for a None ActorClass, no editor world, and an editor world without the Instanced Actors subsystem (one created while
+	 * Play In Editor runs).
+	 * @param bIncludeSuperClasses Also accept an entry for one of ActorClass's super classes, as InstanceActor does.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "InstancedActors")
+	static UE_API bool DoesActorClassHaveRegisteredSettings(TSubclassOf<AActor> ActorClass, bool bIncludeSuperClasses = true);
 
 	/**
 	 * The state IA.AuditInstances prints, as data; works on editor and game-world managers.
