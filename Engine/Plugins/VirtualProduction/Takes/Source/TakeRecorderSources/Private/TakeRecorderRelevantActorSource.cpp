@@ -13,6 +13,7 @@
 #include "Relevancy/TakeRecorderRelevantActorSourceDefaults.h"
 #include "Relevancy/TakeRecorderWorldActorsRelevancyMonitor.h"
 #include "TakeRecorderActorSource.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakesCoreLog.h"
@@ -96,6 +97,7 @@ void UTakeRecorderRelevantActorSource::Initialize()
 			}
 		}
 
+		EmptyIncludeBehavior = Defaults->EmptyIncludeBehavior;
 		CandidateFlags = Defaults->CandidateFlags;
 	}
 }
@@ -121,9 +123,16 @@ TArray<UTakeRecorderSource*> UTakeRecorderRelevantActorSource::PreRecording(ULev
 	{
 		UE_LOGF(LogTakesCore, Warning, "%ls: no candidate flags are set, so no actors will be recorded.", *GetPathName());
 	}
-	else if (bRelevantWhenNoEvaluators && !HasAnyEvaluator() && !UE::TakeRecorderRelevantActorSource::Private::ContainsValidClass(IncludeActorClasses))
+	else if (!UE::TakeRecorderRelevantActorSource::Private::ContainsValidClass(IncludeActorClasses))
 	{
-		UE_LOGF(LogTakesCore, Warning, "%ls: every actor permitted by the candidate flags and excluded classes will be recorded.", *GetPathName());
+		if (EmptyIncludeBehavior == ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordNothing)
+		{
+			UE_LOGF(LogTakesCore, Warning, "%ls: no actor classes are included and the empty include behavior is Record Nothing, so no actors will be recorded.", *GetPathName());
+		}
+		else if (bRelevantWhenNoEvaluators && !HasAnyEvaluator())
+		{
+			UE_LOGF(LogTakesCore, Warning, "%ls: every actor permitted by the candidate flags and excluded classes will be recorded.", *GetPathName());
+		}
 	}
 
 	// This source's MakeMonitor only ever creates a world actors monitor, so the concrete type is known here.
@@ -133,7 +142,11 @@ TArray<UTakeRecorderSource*> UTakeRecorderRelevantActorSource::PreRecording(ULev
 		return NewSources;
 	}
 
-	const TArray<AActor*> RelevantActors = TypedMonitor->Initialize(*World, TakeRuleSets, IncludeActorClasses, ExcludeActorClasses, ActiveCandidateFlags);
+	UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor::FClassFilter ClassFilter;
+	ClassFilter.IncludeActorClasses = IncludeActorClasses;
+	ClassFilter.ExcludeActorClasses = ExcludeActorClasses;
+	ClassFilter.EmptyIncludeBehavior = EmptyIncludeBehavior;
+	const TArray<AActor*> RelevantActors = TypedMonitor->Initialize(*World, TakeRuleSets, ClassFilter, ActiveCandidateFlags);
 
 	// The framework adds returned sources to the sources list and starts them with every other source.
 	for (AActor* Actor : RelevantActors)
@@ -264,7 +277,11 @@ TUniquePtr<UE::TakesCore::ITakeRecorderRelevancyMonitor> UTakeRecorderRelevantAc
 	Settings.Mode = ETakeRecorderRelevancyMode::EveryChange;
 
 	TUniquePtr<UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor> Monitor = MakeUnique<UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor>(Settings);
-	Monitor->Initialize(InWorld, GatherRuleSets(&InWorld), IncludeActorClasses, ExcludeActorClasses, static_cast<ETakeRecorderRelevancyCandidateFlags>(CandidateFlags));
+	UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor::FClassFilter ClassFilter;
+	ClassFilter.IncludeActorClasses = IncludeActorClasses;
+	ClassFilter.ExcludeActorClasses = ExcludeActorClasses;
+	ClassFilter.EmptyIncludeBehavior = EmptyIncludeBehavior;
+	Monitor->Initialize(InWorld, GatherRuleSets(&InWorld), ClassFilter, static_cast<ETakeRecorderRelevancyCandidateFlags>(CandidateFlags));
 	return Monitor;
 }
 
@@ -275,6 +292,11 @@ TArray<FText> UTakeRecorderRelevantActorSource::FindAndGatherWarnings() const
 	if (OverlapsClassAndFlagsWithOtherSource())
 	{
 		Warnings.Add(LOCTEXT("OverlappingClassAndModeWarning", "The class filter and candidate flags setup of this source overlaps another Relevant Actor Source."));
+	}
+
+	if (EmptyIncludeBehavior == ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordNothing && !UE::TakeRecorderRelevantActorSource::Private::ContainsValidClass(IncludeActorClasses))
+	{
+		Warnings.Add(LOCTEXT("EmptyIncludeRecordsNothingWarning", "No actor classes are included and the empty include behavior is Record Nothing, so this source records nothing."));
 	}
 
 	Warnings.Append(GatherRuleSetWarnings());
@@ -304,9 +326,19 @@ bool UTakeRecorderRelevantActorSource::OverlapsClassAndFlagsWithOtherSource() co
 		return false;
 	};
 
-	// An empty include set accepts every actor class
+	// An empty include set accepts every actor class when the behavior is Record Everything, and none when it is Record Nothing
 	const TSet<TSubclassOf<AActor>> AllActors = { AActor::StaticClass() };
-	const TSet<TSubclassOf<AActor>>& ThisIncludes = IncludeActorClasses.IsEmpty() ? AllActors : IncludeActorClasses;
+	const TSet<TSubclassOf<AActor>> NoActors;
+	auto GetEffectiveIncludes = [&AllActors, &NoActors](const UTakeRecorderRelevantActorSource& InSource) -> const TSet<TSubclassOf<AActor>>&
+	{
+		if (!InSource.IncludeActorClasses.IsEmpty())
+		{
+			return InSource.IncludeActorClasses;
+		}
+
+		return InSource.EmptyIncludeBehavior == ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordEverything ? AllActors : NoActors;
+	};
+	const TSet<TSubclassOf<AActor>>& ThisIncludes = GetEffectiveIncludes(*this);
 
 	for (UTakeRecorderSource* Source : Sources->GetSources())
 	{
@@ -322,7 +354,7 @@ bool UTakeRecorderRelevantActorSource::OverlapsClassAndFlagsWithOtherSource() co
 			continue;
 		}
 
-		const TSet<TSubclassOf<AActor>>& OtherIncludes = RelevantSource->IncludeActorClasses.IsEmpty() ? AllActors : RelevantSource->IncludeActorClasses;
+		const TSet<TSubclassOf<AActor>>& OtherIncludes = GetEffectiveIncludes(*RelevantSource);
 
 		for (const TSubclassOf<AActor>& ThisClass : ThisIncludes)
 		{

@@ -1209,6 +1209,10 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 			Header.TemplateName = CachedObjectTemplate->GetName();
 			PostProcessCreatedObjectTemplateImpl(CachedObjectTemplate.Get());
 		}
+		else
+		{
+			UE_LOGF(LogTakesCore, Warning, "Take Recorder: No spawnable template could be found for actor '%ls', so its dynamically added components cannot be recorded.", *GetNameSafe(ActorToRecord));
+		}
 	}
 
 	Header.Guid = CachedObjectBindingGuid;
@@ -2435,7 +2439,10 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	// the same as true possessables: compare against the CDO rather than the spawnable template.
 	// The spawnable template lives in the source sequence and must not be modified during recording.
 	AActor* DestinationActor = (GetRecordToPossessable()) ? Target->GetClass()->GetDefaultObject<AActor>() : CachedObjectTemplate.Get();
-	check(DestinationActor);
+	if (!DestinationActor)
+	{
+		return false;
+	}
 
 	TInlineComponentArray<UActorComponent*> AllChildren;
 	DestinationActor->GetComponents(AllChildren);

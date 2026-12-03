@@ -14,6 +14,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSet.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSetActor.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "TakesCoreLog.h"
 #include "Templates/Casts.h"
 #include "Trace/TakeSourcesTracing.h"
@@ -161,8 +162,7 @@ FTakeRecorderWorldActorsRelevancyMonitor::~FTakeRecorderWorldActorsRelevancyMoni
 TArray<AActor*> FTakeRecorderWorldActorsRelevancyMonitor::Initialize(
 	UWorld& InWorld,
 	TConstArrayView<FTakeRecorderRelevancyRuleSet> InRuleSets,
-	const TSet<TSubclassOf<AActor>>& InIncludeActorClasses,
-	const TSet<TSubclassOf<AActor>>& InExcludeActorClasses,
+	const FClassFilter& InClassFilter,
 	ETakeRecorderRelevancyCandidateFlags InCandidateFlags)
 {
 	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::Initialize);
@@ -179,7 +179,7 @@ TArray<AActor*> FTakeRecorderWorldActorsRelevancyMonitor::Initialize(
 		return {};
 	}
 
-	ClassEvaluator.Reset(InIncludeActorClasses, InExcludeActorClasses);
+	ClassEvaluator.Reset(InClassFilter);
 
 	TArray<AActor*> RelevantActors;
 	if (EnumHasAnyFlags(CandidateFlags, ETakeRecorderRelevancyCandidateFlags::Existing))
@@ -350,10 +350,11 @@ void FTakeRecorderWorldActorsRelevancyMonitor::OnDebugDrawRelevantActors(UCanvas
 
 #endif // UE_ENABLE_DEBUG_DRAWING
 
-void FTakeRecorderWorldActorsRelevancyMonitor::FClassEvaluator::Reset(const TSet<TSubclassOf<AActor>>& InIncludeClasses, const TSet<TSubclassOf<AActor>>& InExcludeClasses)
+void FTakeRecorderWorldActorsRelevancyMonitor::FClassEvaluator::Reset(const FClassFilter& InClassFilter)
 {
-	IncludeClasses = Private::WithoutNullClasses(InIncludeClasses);
-	ExcludeClasses = Private::WithoutNullClasses(InExcludeClasses);
+	ClassFilter.IncludeActorClasses = Private::WithoutNullClasses(InClassFilter.IncludeActorClasses);
+	ClassFilter.ExcludeActorClasses = Private::WithoutNullClasses(InClassFilter.ExcludeActorClasses);
+	ClassFilter.EmptyIncludeBehavior = InClassFilter.EmptyIncludeBehavior;
 	PermittedClassCache.Reset();
 }
 
@@ -371,8 +372,8 @@ bool FTakeRecorderWorldActorsRelevancyMonitor::FClassEvaluator::IsClassPermitted
 	}
 
 	// Rule set actors decide relevancy, so they are never candidates themselves.
-	const bool bIsExcluded = InClass->IsChildOf<ATakeRecorderRelevancyRuleSetActor>() || Private::ClassIsChildOfClassSet(*InClass, ExcludeClasses);
-	const bool bIsIncluded = IncludeClasses.IsEmpty() || Private::ClassIsChildOfClassSet(*InClass, IncludeClasses);
+	const bool bIsExcluded = InClass->IsChildOf<ATakeRecorderRelevancyRuleSetActor>() || Private::ClassIsChildOfClassSet(*InClass, ClassFilter.ExcludeActorClasses);
+	const bool bIsIncluded = ClassFilter.IncludeActorClasses.IsEmpty() ? ClassFilter.EmptyIncludeBehavior == ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordEverything : Private::ClassIsChildOfClassSet(*InClass, ClassFilter.IncludeActorClasses);
 	const bool bIsPermitted = !bIsExcluded && bIsIncluded;
 
 	PermittedClassCache.Add(ClassKey, bIsPermitted);
@@ -394,13 +395,16 @@ void FTakeRecorderWorldActorsRelevancyMonitor::FClassEvaluator::ForEachPermitted
 			}
 		};
 
-	if (IncludeClasses.IsEmpty())
+	if (ClassFilter.IncludeActorClasses.IsEmpty())
 	{
-		ForEachPermittedActorOfClass(AActor::StaticClass());
+		if (ClassFilter.EmptyIncludeBehavior == ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordEverything)
+		{
+			ForEachPermittedActorOfClass(AActor::StaticClass());
+		}
 	}
 	else
 	{
-		for (const TSubclassOf<AActor>& IncludeClass : IncludeClasses)
+		for (const TSubclassOf<AActor>& IncludeClass : ClassFilter.IncludeActorClasses)
 		{
 			ForEachPermittedActorOfClass(IncludeClass);
 		}

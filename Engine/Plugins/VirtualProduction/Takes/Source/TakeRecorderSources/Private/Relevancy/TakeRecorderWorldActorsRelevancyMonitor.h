@@ -13,6 +13,7 @@
 #include "Relevancy/ITakeRecorderRelevancyMonitor.h"
 #include "Relevancy/ObjectKeySet.h"
 #include "Relevancy/TakeRecorderRelevancyMonitor.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectKey.h"
@@ -38,6 +39,19 @@ namespace UE::TakesCore
 class UE_EXPERIMENTAL(6.0, "Take Recorder Relevancy is experimental and may change in a future release.") FTakeRecorderWorldActorsRelevancyMonitor : public FTakeRecorderRelevancyMonitor
 {
 public:
+	/** Which actor classes may become candidates. */
+	struct FClassFilter
+	{
+		/** Only actors of these classes or their subclasses are candidates. When empty, EmptyIncludeBehavior decides. */
+		TSet<TSubclassOf<AActor>> IncludeActorClasses;
+
+		/** Actors of these classes or their subclasses are never candidates. Takes precedence over includes. */
+		TSet<TSubclassOf<AActor>> ExcludeActorClasses;
+
+		/** Whether an empty IncludeActorClasses permits no class or every class. */
+		ETakeRecorderRelevantActorEmptyIncludeBehavior EmptyIncludeBehavior = ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordNothing;
+	};
+
 	/**
 	 * Creates a monitor that is not yet watching a world. Call Initialize to start it.
 	 *
@@ -57,16 +71,14 @@ public:
 	 *
 	 * @param InWorld					World to monitor.
 	 * @param InRuleSets				Rule sets to evaluate. Null evaluators are ignored. See FTakeRecorderRelevancyMonitorSettings::bRelevantWhenNoEvaluators.
-	 * @param InIncludeActorClasses		Only actors of these classes or their subclasses are candidates. Empty means every class.
-	 * @param InExcludeActorClasses		Actors of these classes or their subclasses are never candidates. Takes precedence over includes.
+	 * @param InClassFilter				Which actor classes may become candidates.
 	 * @param InCandidateFlags			Whether spawned actors, existing actors or both are candidates. None means no actor is.
 	 * @return Actors relevant right now. No delegate is fired for them. In FirstChange mode they are already removed from the candidate set.
 	 */
 	TArray<AActor*> Initialize(
 		UWorld& InWorld,
 		TConstArrayView<FTakeRecorderRelevancyRuleSet> InRuleSets,
-		const TSet<TSubclassOf<AActor>>& InIncludeActorClasses,
-		const TSet<TSubclassOf<AActor>>& InExcludeActorClasses,
+		const FClassFilter& InClassFilter,
 		ETakeRecorderRelevancyCandidateFlags InCandidateFlags);
 
 	//~ Begin ITakeRecorderRelevancyMonitor
@@ -78,22 +90,18 @@ private:
 	/** Decides which actor classes may become candidates. */
 	struct FClassEvaluator
 	{
-		/** Classes whose actors may be candidates. Empty means every class. Holds no null entries. */
-		TSet<TSubclassOf<AActor>> IncludeClasses;
-
-		/** Classes whose actors are never candidates. Holds no null entries. */
-		TSet<TSubclassOf<AActor>> ExcludeClasses;
+		/** The class filter in use. Its class sets hold no null entries. Permits nothing until Reset. */
+		FClassFilter ClassFilter;
 
 		/** Result of IsClassPermitted per class, so repeated admissions of one class cost a single lookup. */
 		TMap<FObjectKey, bool> PermittedClassCache;
 
 		/**
-		 * Replaces the class sets and clears the cache. Null entries are dropped.
+		 * Replaces the class filter and clears the cache. Null entries are dropped from the class sets.
 		 *
-		 * @param InIncludeClasses	New include set.
-		 * @param InExcludeClasses	New exclude set.
+		 * @param InClassFilter	New class filter.
 		 */
-		void Reset(const TSet<TSubclassOf<AActor>>& InIncludeClasses, const TSet<TSubclassOf<AActor>>& InExcludeClasses);
+		void Reset(const FClassFilter& InClassFilter);
 
 		/** @return True if actors of InClass may be candidates. */
 		bool IsClassPermitted(const UClass* InClass);

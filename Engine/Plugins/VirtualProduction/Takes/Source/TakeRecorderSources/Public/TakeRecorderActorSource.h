@@ -276,7 +276,7 @@ protected:
 	* Ensure that the Object Template this recording is recording into has the specified component. Used to initialize dynamically added components that don't exist in the CDO.
 	* @param InComponent - The component on the object that we want to check to see if it's a new component.
 	* @param OutComponent - The newly duplicated component for the CDO (if any)
-	* @return True if the given component was duplicated and OutComponent is valid.
+	* @return True if the given component was duplicated and OutComponent is valid. False if there is no object template to add it to.
 	*/
 	bool EnsureObjectTemplateHasComponent(UActorComponent* InComponent, UActorComponent*& OutComponent);
 

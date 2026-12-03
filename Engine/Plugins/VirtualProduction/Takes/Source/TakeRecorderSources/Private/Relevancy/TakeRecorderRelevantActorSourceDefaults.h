@@ -6,6 +6,7 @@
 #include "CoreTypes.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Relevancy/ITakeRecorderRelevancyMonitor.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "TakeRecorderRelevantSourceDefaults.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPtr.h"
@@ -24,9 +25,13 @@ class UE_EXPERIMENTAL(6.0, "Take Recorder Relevancy is experimental and may chan
 	GENERATED_BODY()
 
 public:
-	/** Classes a new source includes. Empty considers every class. */
+	/** Classes a new source includes. When empty, EmptyIncludeBehavior decides which classes are considered. */
 	UPROPERTY(Config, EditAnywhere, Category = "Relevancy")
 	TArray<TSoftClassPtr<AActor>> IncludeActorClasses;
+
+	/** What a new source does when it includes no classes. */
+	UPROPERTY(Config, EditAnywhere, Category = "Relevancy")
+	ETakeRecorderRelevantActorEmptyIncludeBehavior EmptyIncludeBehavior = ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordNothing;
 
 	/** Classes a new source excludes. */
 	UPROPERTY(Config, EditAnywhere, Category = "Relevancy")

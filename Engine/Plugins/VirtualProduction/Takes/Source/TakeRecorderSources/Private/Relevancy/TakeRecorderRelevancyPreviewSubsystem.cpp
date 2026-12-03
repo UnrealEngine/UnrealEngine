@@ -20,6 +20,7 @@
 #include "Relevancy/TakeRecorderRelevancyRuleSetActor.h"
 #include "Relevancy/TakeRecorderWorldActorsRelevancyMonitor.h"
 #include "Stats/Stats.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "TakeRecorderRelevantSource.h"
 #include "TakeRecorderSources.h"
 #include "Templates/Casts.h"
@@ -381,7 +382,9 @@ void UTakeRecorderRelevancyPreviewSubsystem::RebuildPreviews(TConstArrayView<UTa
 	Settings.CandidateClasses.Add(AActor::StaticClass());
 
 	TUniquePtr<UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor> Monitor = MakeUnique<UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor>(Settings);
-	Monitor->Initialize(*World, RuleSets, {}, {}, ETakeRecorderRelevancyCandidateFlags::Existing | ETakeRecorderRelevancyCandidateFlags::Spawned);
+	UE::TakesCore::FTakeRecorderWorldActorsRelevancyMonitor::FClassFilter ClassFilter;
+	ClassFilter.EmptyIncludeBehavior = ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordEverything;
+	Monitor->Initialize(*World, RuleSets, ClassFilter, ETakeRecorderRelevancyCandidateFlags::Existing | ETakeRecorderRelevancyCandidateFlags::Spawned);
 	Previews.Add(MoveTemp(Monitor));
 }
 

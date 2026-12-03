@@ -8,6 +8,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Relevancy/ITakeRecorderRelevancyMonitor.h"
+#include "TakeRecorderRelevantActorEmptyIncludeBehavior.h"
 #include "TakeRecorderRelevantSource.h"
 #include "TakeRecorderSource.h"
 #include "Templates/SubclassOf.h"
@@ -69,7 +70,7 @@ public:
 		MarkPreviewOutOfDate();
 	}
 
-	/** Clears the set of actor classes to include, so every class is considered. Previewed immediately. */
+	/** Clears the set of actor classes to include, so EmptyIncludeBehavior decides which classes are considered. Previewed immediately. */
 	void ResetIncludeActorClasses()
 	{
 		IncludeActorClasses.Reset();
@@ -80,6 +81,13 @@ public:
 	void ResetExcludeActorClasses()
 	{
 		ExcludeActorClasses.Reset();
+		MarkPreviewOutOfDate();
+	}
+
+	/** Sets what happens when no actor class is included. Applies from the next take; previewed immediately. */
+	void SetEmptyIncludeBehavior(ETakeRecorderRelevantActorEmptyIncludeBehavior InEmptyIncludeBehavior)
+	{
+		EmptyIncludeBehavior = InEmptyIncludeBehavior;
 		MarkPreviewOutOfDate();
 	}
 
@@ -118,9 +126,13 @@ protected:
 	UE_API virtual TUniquePtr<UE::TakesCore::ITakeRecorderRelevancyMonitor> MakeMonitor() override;
 	//~ End UTakeRecorderRelevantSource
 
-	/** Only actors of these classes or their subclasses are considered. Empty considers every class. */
+	/** Only actors of these classes or their subclasses are considered. When empty, EmptyIncludeBehavior decides which classes are considered. */
 	UPROPERTY(EditAnywhere, Category = "Relevancy", meta = (AllowAbstract = "true"))
 	TSet<TSubclassOf<AActor>> IncludeActorClasses;
+
+	/** What happens when IncludeActorClasses is empty: no actor is considered, or every actor that is not excluded is. Applies from the next take. */
+	UPROPERTY(EditAnywhere, Category = "Relevancy")
+	ETakeRecorderRelevantActorEmptyIncludeBehavior EmptyIncludeBehavior = ETakeRecorderRelevantActorEmptyIncludeBehavior::RecordNothing;
 
 	/** Actors of these classes or their subclasses are never considered, even if they match an included class. */
 	UPROPERTY(EditAnywhere, Category = "Relevancy", meta = (AllowAbstract = "true"))
