@@ -2,7 +2,8 @@
 
 #include "Elements/PCGMaterialCacheResidency.h"
 
-#include "PCGComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
@@ -427,16 +428,17 @@ void UE::MeshPartition::HandOverPCGMaterialCacheResidencyPins(FPCGContext* Conte
 	}
 
 	// Until now aborts released the pins through the context
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
-		PCGLog::LogWarningOnGraph(LOCTEXT("NoComponent", "No PCG component to own the residency pins, they will be released as this node completes."), Context);
+		PCGLog::LogWarningOnGraph(LOCTEXT("NoManagedResourceContainer", "The execution source has no managed resource container to own the residency pins, they will be released as this node completes."), Context);
 		return;
 	}
 
-	UPCGManagedMaterialCacheResidency* ManagedResidency = FPCGContext::NewObject_AnyThread<UPCGManagedMaterialCacheResidency>(Context, PCGComponent);
+	UPCGManagedMaterialCacheResidency* ManagedResidency = FPCGContext::NewObject_AnyThread<UPCGManagedMaterialCacheResidency>(Context, CastChecked<UObject>(ExecutionSource));
 	ManagedResidency->SetPins(MoveTemp(Pins));
-	PCGComponent->AddToManagedResources(ManagedResidency);
+	ContainerHelper.AddManagedResource(ManagedResidency);
 }
 
 #undef LOCTEXT_NAMESPACE
