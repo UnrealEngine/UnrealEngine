@@ -784,6 +784,8 @@ struct FAdaptiveNavMeshBuildStats
 	int32 CoverageSignificanceMargin = 0;	// ARecastNavMesh::CoverageSignificanceMargin clamped at 0.
 	int32 CoverageTickCount = 0;	// Coverage drain ticks that passed the gates since the last reset.
 	int32 StoppedAtComparisonTickCount = 0;	// Of those, ticks ending at the comparison: candidate lost, no removable held tile or refused removal.
+	int32 NotBuiltBuildCount = 0;	// NotBuilt tiles the coverage walk queued for a build since the last reset.
+	int32 NotBuiltEmptyCount = 0;	// NotBuilt tiles the coverage walk marked Built without a build because the nav octree has nothing for them.
 	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
 	int32 PoolHeadroomInSlots = 0;	// Slots ReleaseHeldTilesToHeadroom keeps free; 0 without a Detour mesh.
 	int32 SlotsPerBuild = 1;	// Pool slots a build in flight takes, FRecastNavMeshGenerator::GetSlotsPerClaim.
@@ -1412,7 +1414,8 @@ protected:
 public:
 	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
 
-	/** Unregisters the tile only when no layer is left at TileCoord; a coord another data chunk still covers stays held. */
+	/** Unregisters the tile and drops its deferred dirty record only when no layer is left at TileCoord; a coord another data chunk still
+	 *  covers stays held. */
 	NAVIGATIONSYSTEM_API void UnregisterExistingTile(const FIntPoint& TileCoord);
 
 	/** Get the CellSize for the given resolution. */
@@ -1604,6 +1607,9 @@ public:
 	/** Returns true when progressive build runs on this navmesh: bEnableProgressiveBuild unless the world's navigation system config
 	 *  overrides it. */
 	NAVIGATIONSYSTEM_API bool IsProgressiveBuildEnabled() const;
+
+	/** Whether this world opts in to adaptive tile coverage. */
+	bool IsAdaptiveCoverageEnabled() const { return bWorldUsesAdaptiveTileCoverage; }
 
 	/** Returns the cached build state for a tile coord. Returns Disabled when progressive build
 	 *  is off, OutOfExtent when the coord is outside the tracked grid. Game-thread only. */
@@ -2022,6 +2028,9 @@ private:
 	 *  not saved with the actor. */
 	ENavConfigOverride ProgressiveBuildWorldOverride;
 	float TilePoolNavBoundsSizeWorldOverrideUU = 0.f;
+
+	/** The world's UNavigationSystemV1::UsesAdaptiveTileCoverage() as ApplyWorldConfigOverrides last cached it. Not saved with the actor. */
+	bool bWorldUsesAdaptiveTileCoverage = false;
 
 	bool IsInEditorWorldPartitionBuildMode() const;
 

@@ -17,7 +17,7 @@ enum class ENavMeshTileDebugOverviewFlags : uint8
 	Held = 1 << 4,			// Kept in the pool when invokers leave (ExistingTileSet).
 	Pending = 1 << 5,		// Queued for a build (PendingDirtyTiles).
 	Running = 1 << 6,		// A build task runs, or the tile is being built synchronously (RunningDirtyTiles, TileGeneratorSync).
-	DeferredDirty = 1 << 7,	// Held tile with a dirty area waiting for an invoker to return (DeferredDirtyTileSet).
+	DeferredDirty = 1 << 7,	// Held or building tile with a dirty area waiting for the coverage drain or an invoker to rebuild it (DeferredDirtyTileSet).
 };
 ENUM_CLASS_FLAGS(ENavMeshTileDebugOverviewFlags)
 

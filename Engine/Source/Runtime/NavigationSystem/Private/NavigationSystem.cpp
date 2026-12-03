@@ -7009,6 +7009,11 @@ void UNavigationSystemModuleConfig::UpdateWithNavSysCDO(const UNavigationSystemV
 
 UNavigationSystemBase* UNavigationSystemModuleConfig::CreateAndConfigureNavigationSystem(UWorld& World) const
 {
+	return CreateAndConfigureNavigationSystem(World, bUseAdaptiveTileCoverage);
+}
+
+UNavigationSystemBase* UNavigationSystemModuleConfig::CreateAndConfigureNavigationSystem(UWorld& World, bool bWorldUsesAdaptiveTileCoverage) const
+{
 	// This should be handled by ShouldCreateNavigationSystemInstance
 	// called from the base class below but this is an early out.
 	if (bCreateOnClient == false && World.GetNetMode() == NM_Client)
@@ -7025,6 +7030,7 @@ UNavigationSystemBase* UNavigationSystemModuleConfig::CreateAndConfigureNavigati
 	
 	if (NavSysInstance)
 	{
+		NavSysInstance->bUseAdaptiveTileCoverage = bWorldUsesAdaptiveTileCoverage;
 		NavSysInstance->bAutoCreateNavigationData = bAutoSpawnMissingNavData;
 		NavSysInstance->bSpawnNavDataInNavBoundsLevel = bSpawnNavDataInNavBoundsLevel;
 		NavSysInstance->bDirtyNavDataPackageOnNavigationGenerationFinished = bDirtyNavDataPackageOnNavigationGenerationFinished;

@@ -296,7 +296,11 @@ class UNavigationSystemV1 : public UNavigationSystemBase
 
 	friend UNavigationSystemModuleConfig;
 
+	bool bUseAdaptiveTileCoverage = false;
+
 public:
+	bool UsesAdaptiveTileCoverage() const { return bUseAdaptiveTileCoverage; }
+
 	NAVIGATIONSYSTEM_API UNavigationSystemV1(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual ~UNavigationSystemV1() = default;
 
@@ -1609,6 +1613,10 @@ public:
 
 	NAVIGATIONSYSTEM_API virtual UNavigationSystemBase* CreateAndConfigureNavigationSystem(UWorld& World) const override;
 
+	/** Opt in to deferred coverage and empty-tile completion for navigation systems created from this config. Set from code only and
+	 *  never saved, so the adaptive preset and saved worlds keep today's behavior; a game that decides per world uses the overload below. */
+	bool bUseAdaptiveTileCoverage = false;
+
 #if WITH_EDITOR
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
@@ -1617,6 +1625,8 @@ protected:
 #if WITH_EDITOR
 	friend UNavigationSystemV1;
 #endif // WITH_EDITOR
+	/** Applies a per-world opt-in without modifying this configuration object. */
+	NAVIGATIONSYSTEM_API UNavigationSystemBase* CreateAndConfigureNavigationSystem(UWorld& World, bool bWorldUsesAdaptiveTileCoverage) const;
 	NAVIGATIONSYSTEM_API void UpdateWithNavSysCDO(const UNavigationSystemV1& NavSysCDO);
 };
 

@@ -1732,6 +1732,8 @@ bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats)
 	OutStats.CoverageSignificanceMargin = GetCoverageSignificanceMargin();
 	OutStats.CoverageTickCount = MyGenerator->NumCoverageTicks;
 	OutStats.StoppedAtComparisonTickCount = MyGenerator->NumCoverageTicksStoppedAtComparison;
+	OutStats.NotBuiltBuildCount = MyGenerator->NumCoverageNotBuiltBuilds;
+	OutStats.NotBuiltEmptyCount = MyGenerator->NumCoverageNotBuiltEmpty;
 	OutStats.bPreserveTiles = MyGenerator->ShouldPreserveExistingTiles();
 	OutStats.LastCoverageTickResult = MyGenerator->LastCoverageTickResult;
 	OutStats.SlotsPerBuild = MyGenerator->GetSlotsPerClaim();
@@ -1896,6 +1898,13 @@ void ARecastNavMesh::UnregisterExistingTile(const FIntPoint& TileCoord)
 	if (DetourMesh == nullptr || DetourMesh->getTileCountAt(TileCoord.X, TileCoord.Y) == 0)
 	{
 		MyGenerator->UnregisterExistingTile(TileCoord);
+		// With adaptive coverage the generator keeps the record, but the detached coord turns NotBuilt and the NotBuilt walk rebuilds it,
+		// so the record would only queue a second rebuild. A build in flight may have read the geometry from before the change, so the
+		// record stays until that build resolves it. Without adaptive coverage the generator already dropped the record.
+		if (IsAdaptiveCoverageEnabled() && !MyGenerator->IsTileBuildInFlight(TileCoord))
+		{
+			MyGenerator->RemoveDeferredDirtyTile(TileCoord);
+		}
 	}
 }
 
@@ -1904,7 +1913,7 @@ bool ARecastNavMesh::RemoveDeferredDirtyTile(const FIntPoint& TileCoord)
 	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
 	if (MyGenerator)
 	{
-		return MyGenerator->DeferredDirtyTileSet.Remove(TileCoord) > 0;
+		return MyGenerator->RemoveDeferredDirtyTile(TileCoord);
 	}
 	return false;
 }
@@ -5143,6 +5152,8 @@ void ARecastNavMesh::ApplyWorldConfigOverrides(const UNavigationSystemConfig* Co
 
 	ProgressiveBuildWorldOverride = Config->GetProgressiveBuildOverride();
 	TilePoolNavBoundsSizeWorldOverrideUU = Config->GetTilePoolNavBoundsSizeUU();
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	bWorldUsesAdaptiveTileCoverage = NavSys && NavSys->UsesAdaptiveTileCoverage();
 }
 
 void ARecastNavMesh::PostLoadPreRebuild()
@@ -5364,7 +5375,7 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 		return;
 	}
 
-	const FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
 	if (MyGenerator == nullptr)
 	{
 		return;
@@ -5502,6 +5513,18 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 	}
 
 	ActiveTiles.Append(TileToAppend);
+
+	// A tile that an invoker newly needs gets its generation attempts back, as changed geometry does. Tiles that stay active keep their count.
+	if (IsAdaptiveCoverageEnabled())
+	{
+		for (const FIntPoint& NewTile : TileToAppend)
+		{
+			if (!OldActiveSet.Contains(NewTile))
+			{
+				MyGenerator->ResetTileGenerationFailures(NewTile);
+			}
+		}
+	}
 
 	TArray<FIntPoint> TilesToRemove;
 
