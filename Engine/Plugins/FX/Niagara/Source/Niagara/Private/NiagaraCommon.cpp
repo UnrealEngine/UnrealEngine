@@ -84,15 +84,15 @@ static FAutoConsoleVariableRef CVarNiagaraLogVerboseWarnings(
 
 FNiagaraSystemUpdateContext::~FNiagaraSystemUpdateContext()
 {
-	// IncrementalCook: Add a ResetContext scope so that dereferences of the Components we gathered do not
-	// record build dependencies from our caller to those components. We are providing an update event
-	// to the components we gathered; we are not using them for any modifications of our caller.
-	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 	CommitUpdate();
 }
 
 void FNiagaraSystemUpdateContext::CommitUpdate()
 {
+	// IncrementalCook: Add a ResetContext scope so that dereferences of the Components we gathered do not
+	// record build dependencies from our caller to those components. We are providing an update event
+	// to the components we gathered; we are not using them for any modifications of our caller.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 	auto DestroyInstanceNotComponent =
 		[this](UNiagaraComponent* Component)
 		{

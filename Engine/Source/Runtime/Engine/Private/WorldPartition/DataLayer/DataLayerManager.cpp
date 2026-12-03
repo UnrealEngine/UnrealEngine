@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/DataLayerSubsystem.h"
@@ -883,13 +885,19 @@ void UDataLayerManager::ResolveActorDescContainerInstanceDataLayersInternal(UAct
 		return;
 	}
 
-	const ULevelStreaming* ContainerLevelStreaming = FLevelUtils::FindStreamingLevel(ContainerOuterWorldPartition->GetTypedOuter<UWorld>()->PersistentLevel);
-	const UWorld* ContainerLevelStreamingWorld = ContainerLevelStreaming ? ContainerLevelStreaming->GetWorld() : nullptr;
-	const UWorldPartition* ContainerOwningWorldPartition = ContainerLevelStreamingWorld && !ContainerLevelStreamingWorld->IsGameWorld() ? ContainerLevelStreamingWorld->GetWorldPartition() : ContainerOuterWorldPartition;
-	const UWorldPartition* DataLayerManagerOwningWorldPartition = GetOuterUWorldPartition();
+	bool bIsContainerOfOwningWorldPartition = false;
+	{
+		// The container can belong to any loaded world. Finding out which world partition it belongs to is not a
+		// build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		const ULevelStreaming* ContainerLevelStreaming = FLevelUtils::FindStreamingLevel(ContainerOuterWorldPartition->GetTypedOuter<UWorld>()->PersistentLevel);
+		const UWorld* ContainerLevelStreamingWorld = ContainerLevelStreaming ? ContainerLevelStreaming->GetWorld() : nullptr;
+		const UWorldPartition* ContainerOwningWorldPartition = ContainerLevelStreamingWorld && !ContainerLevelStreamingWorld->IsGameWorld() ? ContainerLevelStreamingWorld->GetWorldPartition() : ContainerOuterWorldPartition;
+		bIsContainerOfOwningWorldPartition = GetOuterUWorldPartition() == ContainerOwningWorldPartition;
+	}
 
 	// Skip resolving for containers part of another owning world partition
-	if (DataLayerManagerOwningWorldPartition != ContainerOwningWorldPartition)
+	if (!bIsContainerOfOwningWorldPartition)
 	{
 		return;
 	}

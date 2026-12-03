@@ -2,6 +2,8 @@
 
 #include "Settings/ControlRigSettings.h"
 #include "ControlRig.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSettings)
 
@@ -9,7 +11,11 @@ UControlRigSettings::UControlRigSettings(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
-	DefaultShapeLibrary = LoadObject<UControlRigShapeLibrary>(nullptr, TEXT("/ControlRig/Controls/DefaultGizmoLibraryNormalized.DefaultGizmoLibraryNormalized"));
+	{
+		// The default library is not a build input of the package in scope when these settings are constructed.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		DefaultShapeLibrary = LoadObject<UControlRigShapeLibrary>(nullptr, TEXT("/ControlRig/Controls/DefaultGizmoLibraryNormalized.DefaultGizmoLibraryNormalized"));
+	}
 	DefaultRootModule = TEXT("/ControlRig/Modules/Modules56/Root.Root");
 #endif
 }
