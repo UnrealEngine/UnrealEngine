@@ -126,7 +126,7 @@ public:
 	 * Call on the game thread. Does not predict future eligibility. */
 	PCG_API bool IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const;
 
-	/** Returns the registered componentless runtime source, or nullptr if the component has no replacement. Call on the game thread. */
+	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported. This always returns nullptr.")
 	PCG_API UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const;
 
 #if WITH_EDITOR
@@ -306,9 +306,6 @@ private:
 	/** Whether the change detection is enabled which avoids scanning grids when not necessary. */
 	bool IsChangeDetectionEnabled() const;
 
-	void RegisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
-	void UnregisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
-
 #if WITH_EDITOR
 	void RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent);
 	void UnregisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent);
@@ -447,9 +444,6 @@ private:
 
 	/** Maps original component to a cache of VT priming infos. */
 	TMap<TObjectKey<UPCGComponent>, TArray<FPCGVirtualTexturePrimingInfo>> CachedPrimingInfos;
-
-	/** Maps an original PCG component to its runtime gen execution source. This relationship only exists for components whose graphs opt-in to actor-component-less generation. */
-	TMap<TObjectKey<UPCGComponent>, TObjectPtr<UPCGRuntimeGenExecutionSource>> OriginalExecutionSources;
 
 	double TimeToNextTick = 0.0;
 

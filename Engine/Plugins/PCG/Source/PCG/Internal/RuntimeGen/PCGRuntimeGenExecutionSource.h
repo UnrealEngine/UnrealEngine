@@ -10,13 +10,15 @@
 
 #include "PCGRuntimeGenExecutionSource.generated.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 /**
  * Runtime generated execution source, managed by the RuntimeGenScheduler. This execution source is never serialized
  * and does not produce actors/actor-components. It is owned by a concrete original execution source (e.g. a UPCGComponent in the level)
  * which is responsible for providing state (e.g. World, Seed, Transform, etc.).
  */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGRuntimeGenExecutionSource : public UObject, public IPCGGraphExecutionSource
+class UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported.") UPCGRuntimeGenExecutionSource : public UObject, public IPCGGraphExecutionSource
 {
 	GENERATED_BODY()
 
@@ -160,3 +162,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPCGData> SelfData = nullptr;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

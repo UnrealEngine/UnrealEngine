@@ -17,7 +17,6 @@
 #include "Helpers/PCGHelpers.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
 #include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 
@@ -534,10 +533,6 @@ bool FPCGRuntimeGenScheduler::IsGenerationPending(IPCGGraphExecutionSource* InEx
 
 	const IPCGGraphExecutionState& ExecutionState = InExecutionSource->GetExecutionState();
 	IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
-	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* RuntimeSource = OriginalExecutionSources.Find(Cast<UPCGComponent>(OriginalSource)))
-	{
-		OriginalSource = RuntimeSource->Get();
-	}
 
 	if (!OriginalSource)
 	{
@@ -896,12 +891,6 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			continue;
 		}
 
-		// Skip PCG components in actor-componentless mode. They should have registered a UPCGRuntimeGenExecutionSource that will handle generation.
-		if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalExecutionSource); OriginalComponent && OriginalComponent->UseActorComponentlessGeneration())
-		{
-			continue;
-		}
-
 		const IPCGGraphExecutionState& OriginalExecutionState = OriginalExecutionSource->GetExecutionState();
 
 		if (!OriginalExecutionState.GetGraph() || !OriginalExecutionState.IsActive())
@@ -1195,12 +1184,6 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			continue;
 		}
 
-		// Skip PCG components in actor-componentless mode. They should have registered a UPCGRuntimeGenExecutionSource that will handle generation.
-		if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalExecutionSource); OriginalComponent && OriginalComponent->UseActorComponentlessGeneration())
-		{
-			continue;
-		}
-
 		const IPCGGraphExecutionState& OriginalExecutionState = OriginalExecutionSource->GetExecutionState();
 
 		if (!OriginalExecutionState.GetGraph() || !OriginalExecutionState.IsActive())
@@ -1386,14 +1369,6 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 					return;
 				}
 
-				// If the component is still generated while in actor-componentless mode, clean up!
-				if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(OriginalSource); PCGComponent && PCGComponent->UseActorComponentlessGeneration())
-				{
-					const int WriteIndex = SourcesToCleanCounter.fetch_add(1);
-					SourcesToClean[WriteIndex] = { GenerationKey, OriginalSource };
-					return;
-				}
-
 				const FBox GridBounds = GenerationKey.GetCachedBounds().IsSet() ? GenerationKey.GetCachedBounds().GetValue() : OriginalSource->GetExecutionState().GetBounds();
 
 				// Only clean up if all generation sources agreed to clean up.
@@ -1415,14 +1390,6 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 				}
 
 				if (!LocalSource || !OriginalSource->GetExecutionState().IsActive())
-				{
-					const int WriteIndex = SourcesToCleanCounter.fetch_add(1);
-					SourcesToClean[WriteIndex] = { GenerationKey, LocalSource };
-					return;
-				}
-
-				// If the component is still generated while in actor-componentless mode, clean up!
-				if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(OriginalSource); PCGComponent && PCGComponent->UseActorComponentlessGeneration())
 				{
 					const int WriteIndex = SourcesToCleanCounter.fetch_add(1);
 					SourcesToClean[WriteIndex] = { GenerationKey, LocalSource };
@@ -1574,12 +1541,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 			if (!LocalSource)
 			{
-				// @todo_pcg: CreateLocalSource could be moved into the graph execution state interface and generalized for all execution sources.
-				if (UPCGRuntimeGenExecutionSource* OriginalRuntimeGenSource = Cast<UPCGRuntimeGenExecutionSource>(OriginalSource))
-				{
-					LocalSource = OriginalRuntimeGenSource->CreateLocalSource(GridDescriptor.GetGridSize(), GridCoords);
-				}
-				else if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalSource))
+				if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalSource))
 				{
 					// Grab local component and PA if they exist already.
 					TObjectPtr<APCGPartitionActor> PartitionActor = LocalSource ? LocalSource->GetExecutionState().GetTypedTarget<APCGPartitionActor>() : nullptr;
@@ -1911,9 +1873,6 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentRegistered(UPCGComponent* InOri
 #endif
 
 	CacheVirtualTexturePrimingInfos(InOriginalComponent);
-
-	// Try to register as an RG execution source. If this fails, we will treat the original PCG component as the execution source.
-	RegisterOriginalRuntimeGenExecutionSource(InOriginalComponent);
 }
 
 void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InOriginalComponent)
@@ -1976,8 +1935,6 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 	}
 
 	CleanupRemainingSources(InOriginalComponent);
-
-	UnregisterOriginalRuntimeGenExecutionSource(InOriginalComponent);
 }
 
 void FPCGRuntimeGenScheduler::OnOriginalComponentReplaced(const UPCGComponent* InOldComponent, UPCGComponent* InNewComponent)
@@ -1993,15 +1950,6 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentReplaced(const UPCGComponent* I
 		{
 			GenerationKey.SetOriginalSource(InNewComponent);
 		}
-	}
-
-	TObjectPtr<UPCGRuntimeGenExecutionSource> OriginalExecutionSource = nullptr;
-	if (OriginalExecutionSources.RemoveAndCopyValue(InOldComponent, OriginalExecutionSource))
-	{
-		OriginalExecutionSources.Add(InNewComponent, OriginalExecutionSource);
-
-		// Make sure the runtime gen execution source is using the new PCG component.
-		OriginalExecutionSource->SetOwningSource(InNewComponent);
 	}
 
 	TArray<FPCGVirtualTexturePrimingInfo> PrimingInfos;
@@ -2194,13 +2142,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalSource(APCGPartitionActor* InPartition
 			++PCGRuntimeGenSchedulerHelpers::Stats.CleanupCallCounter;
 #endif
 
-			// @todo_pcg: DestroyLocalSource could be moved into the graph execution state interface and generalized for all execution sources.
-			if (UPCGRuntimeGenExecutionSource* RuntimeExecutionSource = Cast<UPCGRuntimeGenExecutionSource>(OriginalExecutionSource))
-			{
-				ensure(!InPartitionActor);
-				RuntimeExecutionSource->DestroyLocalSource(Cast<UPCGRuntimeGenExecutionSource>(InLocalSource));
-			}
-			else if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalExecutionSource); InPartitionActor && ensure(OriginalComponent))
+			if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalExecutionSource); InPartitionActor && ensure(OriginalComponent))
 			{
 				// This performs a CleanupLocalImmediate for us, no need to clean up ourselves.
 				InPartitionActor->RemoveGraphInstance(OriginalComponent);
@@ -2278,15 +2220,6 @@ void FPCGRuntimeGenScheduler::CleanupSource(const FGridGenerationKey& Generation
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
 				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] CLEANUP: '%ls'", *InGeneratedSource->GetExecutionState().GetDebugName());
-			}
-
-			// If an OC tries to clean up but it's been generated via RG execution source instead, make sure to clean that up properly.
-			if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(InGeneratedSource))
-			{
-				if (TObjectPtr<UPCGRuntimeGenExecutionSource> FoundOriginalSource = GetOriginalRuntimeGenExecutionSource(OriginalComponent))
-				{
-					InGeneratedSource = FoundOriginalSource;
-				}
 			}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
@@ -2380,40 +2313,15 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 	IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
 	UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalSource);
 
-	// If we are refreshing a PCG Component that has already been generated as a RuntimeGen Execution Source, then we should make sure to use the correct original source (which is the RG exec source).
-	if (TObjectPtr<UPCGRuntimeGenExecutionSource> FoundOriginalSource = GetOriginalRuntimeGenExecutionSource(OriginalComponent))
-	{
-		OriginalSource = FoundOriginalSource;
-		OriginalComponent = Cast<UPCGComponent>(FoundOriginalSource->GetOwningSource());
-
-		// If the original component was trying to refresh, we should update the registered execution source's properties in case the original component's properties changed.
-		FoundOriginalSource->SetOwningSource(OriginalComponent);
-	}
-	else if (UPCGRuntimeGenExecutionSource* OriginalRuntimeGenSource = Cast<UPCGRuntimeGenExecutionSource>(OriginalSource))
-	{
-		OriginalComponent = Cast<UPCGComponent>(OriginalRuntimeGenSource->GetOwningSource());
-	}
-
 	if (!OriginalSource || !OriginalComponent)
 	{
 		return;
 	}
 
 	// If we are mid way through setting up an original source, early out from this refresh. This guards against refreshes triggered during execution source registration.
-	// Compare against OriginalComponent (UPCGComponent*) rather than OriginalSource, since OriginalSourceBeingRegistered is always a UPCGComponent* and OriginalSource
-	// may not be (e.g. when InExecutionSource is not a UPCGComponent, i.e. a runtime gen execution source, which resolves to its owning component via OriginalComponent).
 	if (OriginalComponent == OriginalSourceBeingRegistered)
 	{
 		return;
-	}
-
-	const bool bUseActorComponentlessGeneration = OriginalComponent->UseActorComponentlessGeneration();
-	const bool bHasExistingRuntimeGenExecutionSource = OriginalExecutionSources.Contains(OriginalComponent);
-
-	if (bUseActorComponentlessGeneration != bHasExistingRuntimeGenExecutionSource)
-	{
-		// We always need to do a deep refresh if we've detected that bUseActorComponentlessGeneration has changed. We will update the original execution source registration after performing the cleanup.
-		bRemovePartitionActors = true;
 	}
 
 	// Trigger a rescan of generation cells for this execution source.
@@ -2577,19 +2485,6 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 		}
 	}
 
-	// Update the original execution source registration after the cleanup has been performed. That way we cleanup the existing source before moving to the new source.
-	if (!ExecutionState.IsLocalSource() && bUseActorComponentlessGeneration != bHasExistingRuntimeGenExecutionSource)
-	{
-		if (bUseActorComponentlessGeneration)
-		{
-			RegisterOriginalRuntimeGenExecutionSource(OriginalComponent);
-		}
-		else
-		{
-			UnregisterOriginalRuntimeGenExecutionSource(OriginalComponent);
-		}
-	}
-
 	if (!ExecutionState.IsLocalSource())
 	{
 		// When an original/non-partitioned execution source is refreshed, we need to dirty the state.
@@ -2708,12 +2603,6 @@ void FPCGRuntimeGenScheduler::AddReferencedObjects(FReferenceCollector& Collecto
 
 	// The level should be keeping the pooled PAs visible to GC. This is just a tentative fix for a crash in GetPartitionActorFromPool(), to understand if the crash is happening because of unreferenced GCed actors.
 	Collector.AddReferencedObjects(PartitionActorPool);
-
-	// Keep runtime gen execution sources alive.
-	for (auto& [OriginalComponent, ExecutionSource] : OriginalExecutionSources)
-	{
-		Collector.AddReferencedObject(ExecutionSource);
-	}
 }
 
 void FPCGRuntimeGenScheduler::CacheVirtualTexturePrimingInfos(UPCGComponent* InOriginalComponent)
@@ -2805,56 +2694,12 @@ bool FPCGRuntimeGenScheduler::IsChangeDetectionEnabled() const
 	return PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableChangeDetection.GetValueOnGameThread();
 }
 
-void FPCGRuntimeGenScheduler::RegisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent)
-{
-	if (InOriginalComponent && InOriginalComponent->UseActorComponentlessGeneration())
-	{
-		if (TObjectPtr<UPCGRuntimeGenExecutionSource> FoundOriginalSource = GetOriginalRuntimeGenExecutionSource(InOriginalComponent))
-		{
-			// If we're already registered, just update the runtime gen execution source to stay up to date.
-			FoundOriginalSource->SetOwningSource(InOriginalComponent);
-		}
-		else
-		{
-			// No existing source found, register a new runtime gen execution source.
-			UPCGRuntimeGenExecutionSource* NewSource = NewObject<UPCGRuntimeGenExecutionSource>();
-			NewSource->Register(InOriginalComponent);
-
-			OriginalExecutionSources.Add(InOriginalComponent, NewSource);
-		}
-	}
-}
-
-void FPCGRuntimeGenScheduler::UnregisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent)
-{
-	if (TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundRuntimeGenSource = OriginalExecutionSources.Find(InOriginalComponent))
-	{
-		if (*FoundRuntimeGenSource)
-		{
-			IPCGGraphExecutionState::FCleanupParams CleanupParams;
-			CleanupParams.bCleanupLocalSources = true;
-			CleanupParams.bReleaseManagedResources = true;
-			CleanupParams.bImmediate = true;
-
-			(*FoundRuntimeGenSource)->Cleanup(CleanupParams);
-			(*FoundRuntimeGenSource)->Unregister();
-			(*FoundRuntimeGenSource)->MarkAsGarbage();
-		}
-
-		OriginalExecutionSources.Remove(InOriginalComponent);
-	}
-}
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const
 {
-	check(IsInGameThread());
-	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundOriginalSource = OriginalExecutionSources.Find(InOriginalComponent); FoundOriginalSource)
-	{
-		return *FoundOriginalSource;
-	}
-
 	return nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 void FPCGRuntimeGenScheduler::RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent)

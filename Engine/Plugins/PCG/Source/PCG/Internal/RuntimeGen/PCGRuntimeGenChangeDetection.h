@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
+#include "PCGGraphExecutionStateInterface.h"
 
 #include "UObject/ObjectKey.h"
 

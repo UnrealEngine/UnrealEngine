@@ -19,7 +19,6 @@
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorWeightedStruct.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "Data/PCGBasePointData.h"
@@ -37,7 +36,6 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -600,13 +598,6 @@ bool FPCGRuntimeGenEditorVisibilityTest::RunTest(const FString&)
 
 namespace
 {
-void EnableActorComponentlessGeneration(PCGTestsCommon::FRuntimeGenTestWorld& Fixture)
-{
-	FBoolProperty* Property = FindFProperty<FBoolProperty>(UPCGComponent::StaticClass(), "bUseActorComponentlessGeneration");
-	check(Property);
-	Property->SetPropertyValue_InContainer(Fixture.Component.Get(), true);
-}
-
 UPCGNode* ConfigureHierarchicalPointGraph(PCGTestsCommon::FRuntimeGenTestWorld& Fixture, const FVector& Center)
 {
 	TArray<FTransform> Transforms;
@@ -643,14 +634,6 @@ TArray<IPCGGraphExecutionSource*> GetLocalSources(const PCGTestsCommon::FRuntime
 	for (UPCGComponent* Component : Fixture.GetLocalComponents())
 	{
 		Sources.Add(Component);
-	}
-
-	for (TObjectIterator<UPCGRuntimeGenExecutionSource> It; It; ++It)
-	{
-		if (IsValid(*It) && It->GetOwningSource() == Fixture.Component.Get() && It->IsLocalSource())
-		{
-			Sources.Add(*It);
-		}
 	}
 
 	return Sources;
@@ -771,27 +754,6 @@ bool CheckHierarchicalLifecycle(FAutomationTestBase& Test, PCGTestsCommon::FRunt
 	const FPCGGridDescriptor OldDescriptor = LocalState.GetGridDescriptor(LocalState.GetGenerationGridSize());
 	const FIntVector OldCoords = LocalState.GetGenerationGridCoords();
 
-	if (UPCGRuntimeGenExecutionSource* RuntimeOriginal = Cast<UPCGRuntimeGenExecutionSource>(OriginalSource))
-	{
-		FBoolProperty* Use2DGridProperty = FindFProperty<FBoolProperty>(UPCGGraph::StaticClass(), "bUse2DGrid");
-		Test.TestNotNull("Graph grid dimensionality property", Use2DGridProperty);
-
-		if (Use2DGridProperty == nullptr)
-		{
-			return false;
-		}
-
-		// Change the owner without refreshing so the old local source remains available for cleanup.
-		Use2DGridProperty->SetPropertyValue_InContainer(Fixture.Graph.Get(), false);
-		const FPCGGridDescriptor NewDescriptor = RuntimeOriginal->GetGridDescriptor(OldDescriptor.GetGridSize());
-		Test.TestFalse("Original source follows the owner's new 3D grid", NewDescriptor.Is2DGrid());
-		Test.TestTrue("Existing local source retains its 2D grid", LocalState.Use2DGrid());
-		Test.TestTrue("Existing local descriptor remains unchanged", LocalState.GetGridDescriptor(OldDescriptor.GetGridSize()) == OldDescriptor);
-		Test.TestTrue("Old grid still resolves its local source", RuntimeOriginal->GetLocalSource(OldDescriptor, OldCoords) == LocalSource);
-		Test.TestNull("New 3D grid cannot reuse a 2D local source", RuntimeOriginal->GetLocalSource(NewDescriptor, OldCoords));
-		Use2DGridProperty->SetPropertyValue_InContainer(Fixture.Graph.Get(), OldDescriptor.Is2DGrid());
-	}
-
 	PCGTestsCommon::SetComponentGridCellOffset(Fixture.Component.Get(), Offset + FVector(400.0, 400.0, 0.0));
 	Test.TestTrue("Existing local descriptor retains its old offset", LocalState.GetGridDescriptor(OldDescriptor.GetGridSize()) == OldDescriptor);
 	UPCGSubsystem::GetInstance(Fixture.World.Get())->RefreshRuntimeGenExecutionSource(LocalSource, EPCGChangeType::GenerationGrid);
@@ -871,42 +833,6 @@ bool FPCGRuntimeGenHiGenShiftedTest::RunTest(const FString&)
 
 	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
 	PCGTestsCommon::SetComponentGridCellOffset(Fixture.Component.Get(), Offset);
-	UPCGNode* CullNode = ConfigureHierarchicalPointGraph(Fixture, Config.BoundsCenter);
-	Fixture.Start();
-
-	return CheckHierarchicalLifecycle(*this, Fixture, CullNode, Offset);
-}
-
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenHiGenActorComponentlessUnshiftedTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.HiGen.ActorComponentlessUnshifted", PCGTestsCommon::TestFlags)
-
-bool FPCGRuntimeGenHiGenActorComponentlessUnshiftedTest::RunTest(const FString&)
-{
-	const FVector Offset = FVector::ZeroVector;
-	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
-	Config.GridSize = EPCGHiGenGrid::Grid8;
-	Config.BoundsCenter = Offset + FVector(400.0, 400.0, 0.0);
-
-	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
-	PCGTestsCommon::SetComponentGridCellOffset(Fixture.Component.Get(), Offset);
-	EnableActorComponentlessGeneration(Fixture);
-	UPCGNode* CullNode = ConfigureHierarchicalPointGraph(Fixture, Config.BoundsCenter);
-	Fixture.Start();
-
-	return CheckHierarchicalLifecycle(*this, Fixture, CullNode, Offset);
-}
-
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenHiGenActorComponentlessShiftedTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.HiGen.ActorComponentlessShifted", PCGTestsCommon::TestFlags)
-
-bool FPCGRuntimeGenHiGenActorComponentlessShiftedTest::RunTest(const FString&)
-{
-	const FVector Offset = FVector(10000.0, -10000.0, 0.0);
-	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
-	Config.GridSize = EPCGHiGenGrid::Grid8;
-	Config.BoundsCenter = Offset + FVector(400.0, 400.0, 0.0);
-
-	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
-	PCGTestsCommon::SetComponentGridCellOffset(Fixture.Component.Get(), Offset);
-	EnableActorComponentlessGeneration(Fixture);
 	UPCGNode* CullNode = ConfigureHierarchicalPointGraph(Fixture, Config.BoundsCenter);
 	Fixture.Start();
 

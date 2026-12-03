@@ -5,6 +5,8 @@
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "Grid/PCGGridDescriptor.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FPCGGridDescriptor FPCGRuntimeGenExecutionState::GetGridDescriptor(uint32 InGridSize) const
 {
 	check(Source);
@@ -338,3 +340,5 @@ void FPCGRuntimeGenExecutionState::SetSource(UPCGRuntimeGenExecutionSource* InSo
 {
 	Source = InSource;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -34,7 +34,6 @@
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "Subsystems/PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
@@ -1503,16 +1502,6 @@ FString UPCGEditorSubsystem::GetNodeDataView(
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: ExecutionSource must implement PCGGraphExecutionSource");
 		return {};
-	}
-
-	if (UPCGComponent* Component = Cast<UPCGComponent>(Source))
-	{
-		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(Component->GetExecutionState().GetSubsystem());
-		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
-		if (UPCGRuntimeGenExecutionSource* RuntimeSource = Scheduler ? Scheduler->GetOriginalRuntimeGenExecutionSource(Component) : nullptr)
-		{
-			Source = RuntimeSource;
-		}
 	}
 
 	const auto MakeStatus = [Source](const FString& Status, const FString& Reason)

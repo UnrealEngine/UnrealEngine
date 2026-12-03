@@ -99,8 +99,6 @@ FRuntimeGenTestWorld::FRuntimeGenTestWorld(const FRuntimeGenTestWorldConfig& Con
 	Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateAtRuntime;
 	Component->SetSchedulingPolicyClass(UPCGSchedulingPolicyDistanceAndDirection::StaticClass());
 
-	SetBoolProperty(Component.Get(), "bOverrideUseActorComponentlessGeneration", true);
-	SetBoolProperty(Component.Get(), "bUseActorComponentlessGeneration", false);
 	Component->SetIsPartitioned(true);
 
 	Graph = NewObject<UPCGGraph>(GetTransientPackage(), NAME_None, RF_Transient);

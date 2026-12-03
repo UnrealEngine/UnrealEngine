@@ -122,20 +122,10 @@ namespace PCGPartitionedComponentBaseTest
 		}
 	};
 
-	bool ConfigureActorBasedRuntimeGeneration(UPCGComponent* InComponent)
+	void ConfigureRuntimeGeneration(UPCGComponent* InComponent)
 	{
-		FBoolProperty* OverrideProperty = FindFProperty<FBoolProperty>(UPCGComponent::StaticClass(), "bOverrideUseActorComponentlessGeneration");
-		FBoolProperty* ComponentlessProperty = FindFProperty<FBoolProperty>(UPCGComponent::StaticClass(), "bUseActorComponentlessGeneration");
-		if (!OverrideProperty || !ComponentlessProperty)
-		{
-			return false;
-		}
-
-		OverrideProperty->SetPropertyValue_InContainer(InComponent, true);
-		ComponentlessProperty->SetPropertyValue_InContainer(InComponent, false);
 		InComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateAtRuntime;
 		InComponent->bActivated = false;
-		return true;
 	}
 
 	/** Hierarchical generation has no public setters: flips the reflected properties, as the details panel does, and notifies the graph when asked. */
@@ -613,7 +603,7 @@ bool FPCGComponentPartitionSynchronizationOrderTest::RunTest(const FString& Para
 	using namespace PCGPartitionedComponentBaseTest;
 	FHarness Harness;
 	UPCGPartitionedComponentOrderTestProbe* Original = Harness.AddComponent<UPCGPartitionedComponentOrderTestProbe>(Harness.SpawnActorAt(CellCenter));
-	UTEST_TRUE("Actor-based runtime generation configured", ConfigureActorBasedRuntimeGeneration(Original));
+	ConfigureRuntimeGeneration(Original);
 	Original->InputType = EPCGComponentInput::Landscape;
 	Original->bOverrideGenerationRadii = true;
 	FStructProperty* RadiusProperty = FindFProperty<FStructProperty>(FPCGRuntimeGenerationRadii::StaticStruct(), "Radius25600");
@@ -689,7 +679,7 @@ bool FPCGComponentPartitionRuntimeRefreshOrderTest::RunTest(const FString& Param
 	UTEST_FALSE("Editor refresh must not be suppressed by commandlet mode", IsRunningCommandlet());
 	FHarness Harness;
 	UPCGComponent* Original = Harness.AddComponent<UPCGComponent>(Harness.SpawnActorAt(CellCenter));
-	UTEST_TRUE("Actor-based runtime generation configured", ConfigureActorBasedRuntimeGeneration(Original));
+	ConfigureRuntimeGeneration(Original);
 	Harness.AssignGraph(Original, Harness.MakeHierarchicalGraph(2));
 	Original->SetIsPartitioned(true);
 	UTEST_NOT_NULL("PCG world actor", Harness.Subsystem->GetPCGWorldActor());

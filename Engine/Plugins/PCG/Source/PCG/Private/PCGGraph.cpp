@@ -79,10 +79,12 @@ namespace PCGGraph
 		true,
 		TEXT("Recompile graph after edits to detect if compiled tasks changed, to avoid unnecessary graph execution"));
 
-	static TAutoConsoleVariable<bool> CVarEnableActorComponentlessGeneration(
+	static TAutoConsoleVariableDeprecated_NoReplace<bool> CVarEnableActorComponentlessGeneration(
 		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration"),
 		false,
-		TEXT("Allows executing runtime PCG graphs without partition actors and local PCG components."));
+		TEXT("6.0"),
+		EShadowCVarBehavior::Warn,
+		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration is deprecated. Actor componentless runtime generation is no longer supported and the value is ignored."));
 
 	bool CanAddNodeToGraph(const UPCGSettings* InSettings, const UPCGGraph* InGraph)
 	{
@@ -2355,11 +2357,6 @@ double UPCGGraph::GetGridCleanupRadiusFromGrid(uint32 Grid) const
 	return GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
 }
 
-bool UPCGGraph::UseActorComponentlessGeneration() const
-{
-	return bUseActorComponentlessGeneration && PCGGraph::CVarEnableActorComponentlessGeneration.GetValueOnAnyThread();
-}
-
 #if WITH_EDITOR
 void UPCGGraph::DisableNotificationsForEditor()
 {
@@ -2877,8 +2874,7 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	}
 	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
-		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
-		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid))
 	{
 		bHiGenSettingsChanged = true;
 	}

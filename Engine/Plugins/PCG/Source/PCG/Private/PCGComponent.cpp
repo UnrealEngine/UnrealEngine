@@ -667,15 +667,12 @@ double UPCGComponent::GetCleanupRadiusFromGrid(uint32 Grid) const
 	return 0;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UPCGComponent::UseActorComponentlessGeneration() const
 {
-	if (bOverrideUseActorComponentlessGeneration)
-	{
-		return bUseActorComponentlessGeneration;
-	}
-
-	return GetGraph() && GetGraph()->UseActorComponentlessGeneration();
+	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FVector UPCGComponent::GetGridCellOffset() const
 {

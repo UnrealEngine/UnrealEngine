@@ -15,6 +15,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRuntimeGenExecutionSource)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void UPCGRuntimeGenExecutionSource::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
@@ -638,3 +640,5 @@ bool UPCGRuntimeGenExecutionSource::UpdateTrackingCache(TArray<FPCGSelectionKey>
 	return ChangeTracker.UpdateTrackingCache(GetGraph(), InOptionalChangedKeys);
 }
 #endif
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

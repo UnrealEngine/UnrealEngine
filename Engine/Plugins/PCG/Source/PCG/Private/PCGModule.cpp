@@ -22,7 +22,6 @@
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
@@ -83,11 +82,10 @@ namespace PCGModule
 
 		virtual TArray<FPCGGraphExecutionSourceDescriptor> GatherExecutionSources() const override
 		{
-			const TStaticArray<const UClass*, 3> ClassToGather =
+			const TStaticArray<const UClass*, 2> ClassToGather =
 			{
 				UPCGComponentBase::StaticClass(),
-				UPCGDefaultExecutionSource::StaticClass(),
-				UPCGRuntimeGenExecutionSource::StaticClass()
+				UPCGDefaultExecutionSource::StaticClass()
 			};
 
 			TArray<UObject*> PCGSources;

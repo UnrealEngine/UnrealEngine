@@ -49,7 +49,6 @@
 #include "ChangeTracking/PCGEditorToolTracker.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
-#include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
 #include "ChangeTracking/PCGRuntimeGenVisibilityTracker.h"
 #include "Compute/Data/PCGRawBufferData.h"
 #include "Data/DataView/PCGDataViewData.h"
@@ -1228,7 +1227,6 @@ void FPCGEditorModule::RegisterTrackerFactories()
 	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass());
 
 	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
-	TrackingRegistry.RegisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGRuntimeGenChangeHandler::MakeInstance));
 }
 
 void FPCGEditorModule::UnregisterTrackerFactories()
@@ -1242,7 +1240,6 @@ void FPCGEditorModule::UnregisterTrackerFactories()
 	TrackingRegistry.UnregisterTerrainClass(ALandscapeProxy::StaticClass());
 
 	TrackingRegistry.UnregisterHandlerFactory(FPCGComponentChangeHandler::GetName());
-	TrackingRegistry.UnregisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName());
 }
 
 void FPCGEditorModule::RegisterPinColorAndIcons()

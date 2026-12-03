@@ -6,7 +6,7 @@
 
 class UPCGRuntimeGenExecutionSource;
 
-class FPCGRuntimeGenExecutionState : public IPCGGraphExecutionState
+class UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported.") FPCGRuntimeGenExecutionState : public IPCGGraphExecutionState
 {
 	/** ~Begin IPCGGraphExecutionState interface */
 public:

@@ -18,7 +18,6 @@
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGVolume.h"
-#include "PCGWorldActor.h"
 #include "Tickable.h"
 #include "Components/BoxComponent.h"
 #include "Containers/Array.h"
@@ -35,8 +34,6 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
-#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
-#include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "Subsystems/PCGSubsystem.h"
 #include "Templates/UnrealTemplate.h"
@@ -49,8 +46,6 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
-#include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyDistanceAndDirection.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -805,183 +800,6 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 	Describe(TEXT("GetNodeDataView"), [this]()
 	{
-		It(TEXT("inspects the componentless runtime source through its original component"), [this]()
-		{
-			TestNotNull(TEXT("Volume"), Volume.Get());
-			if (Volume.Get() == nullptr)
-			{
-				return;
-			}
-
-			TestNotNull(TEXT("NoiseNode"), NoiseNode.Get());
-			if (Volume.Get() == nullptr || NoiseNode.Get() == nullptr)
-			{
-				return;
-			}
-
-			UPCGComponent* Component = Volume->PCGComponent;
-			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World.Get());
-			TestNotNull(TEXT("Component"), Component);
-			if (Component == nullptr)
-			{
-				return;
-			}
-
-			TestNotNull(TEXT("Subsystem"), Subsystem);
-			if (Component == nullptr || Subsystem == nullptr)
-			{
-				return;
-			}
-
-			APCGWorldActor* WorldActor = Subsystem->GetPCGWorldActor();
-			TestNotNull(TEXT("PCG world actor"), WorldActor);
-			if (WorldActor == nullptr)
-			{
-				return;
-			}
-
-			WorldActor->bTreatEditorViewportAsGenerationSource = false;
-			WorldActor->bTreatPlayerControllersAsGenerationSources = false;
-
-			// Runtime capture must have a generation source in the test world, independent of editor viewports.
-			UPCGGenSourceComponent* GenerationSource = NewObject<UPCGGenSourceComponent>(Volume.Get(), NAME_None, RF_Transient);
-			TestNotNull(TEXT("Generation source"), GenerationSource);
-			if (GenerationSource == nullptr)
-			{
-				return;
-			}
-
-			Volume->AddInstanceComponent(GenerationSource);
-			GenerationSource->RegisterComponent();
-
-			for (const FName PropertyName : { FName("bOverrideUseActorComponentlessGeneration"), FName("bUseActorComponentlessGeneration") })
-			{
-				FBoolProperty* Property = FindFProperty<FBoolProperty>(UPCGComponent::StaticClass(), PropertyName);
-				TestNotNull(TEXT("Componentless generation property"), Property);
-				if (Property == nullptr)
-				{
-					return;
-				}
-
-				Property->SetPropertyValue_InContainer(Component, true);
-			}
-
-			// Drain the editor refresh scheduled before switching the component to runtime generation.
-			Subsystem->Tick(1.0f / 30.0f);
-			Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateAtRuntime;
-			Component->SetSchedulingPolicyClass(UPCGSchedulingPolicyDistanceAndDirection::StaticClass());
-			Subsystem->RegisterOrUpdateExecutionSource(Component);
-			const FPCGRuntimeGenScheduler* Scheduler = Subsystem->GetRuntimeGenScheduler();
-			TestNotNull(TEXT("Scheduler"), Scheduler);
-			if (Scheduler == nullptr)
-			{
-				return;
-			}
-
-			UPCGRuntimeGenExecutionSource* RuntimeSource = Scheduler->GetOriginalRuntimeGenExecutionSource(Component);
-			TestNotNull(TEXT("Runtime source"), RuntimeSource);
-			if (RuntimeSource == nullptr)
-			{
-				return;
-			}
-
-			if (!TestTrue(TEXT("Runtime generation paused before first inspection"), Subsystem->PauseRuntimeGeneration()))
-			{
-				return;
-			}
-
-			FString DataView;
-			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-			{
-				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-			});
-
-			IPCGGraphExecutionState& RuntimeState = RuntimeSource->GetExecutionState();
-			TestTrue(TEXT("Capture requested on runtime source"), RuntimeState.GetInspection().IsInspecting());
-			TestFalse(TEXT("Original component inspection is unchanged"), Component->GetExecutionState().GetInspection().IsInspecting());
-			TestTrue(TEXT("Status identifies runtime source"), DataView.Contains(RuntimeSource->GetPathName()));
-			TestTrue(TEXT("First inspection while paused reports unavailable"), DataView.Contains(TEXT("\"unavailable\"")));
-			TestTrue(TEXT("First inspection explains why capture is unavailable"), DataView.Contains(TEXT("Runtime generation is paused")));
-			Subsystem->ResumeRuntimeGeneration();
-			TestTrue(TEXT("First inspection leaves a refresh queued for resume"), Scheduler->IsGenerationPending(RuntimeSource));
-
-			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> ExecutionResult(
-				PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(RuntimeSource));
-			TestNotNull(TEXT("Runtime execution result"), ExecutionResult.Get());
-			if (ExecutionResult.Get() == nullptr)
-			{
-				return;
-			}
-
-			const FPCGTaskId Task = RuntimeState.GetGenerationTaskId();
-			TestTrue(TEXT("Runtime generation scheduled"), Task != InvalidPCGTaskId);
-			if (Task == InvalidPCGTaskId)
-			{
-				return;
-			}
-
-			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-			{
-				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-			});
-
-			TestTrue(TEXT("Active runtime generation reports pending execution"), DataView.Contains(TEXT("\"execution\"")));
-			TestEqual(TEXT("Polling preserves runtime task"), RuntimeState.GetGenerationTaskId(), Task);
-			const double StartTime = FPlatformTime::Seconds();
-			while (DataView.Contains(TEXT("\"pending\"")) && FPlatformTime::Seconds() - StartTime < 30.0)
-			{
-				Subsystem->Tick(1.0f / 30.0f);
-				ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-				{
-					DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-				});
-			}
-
-			TestTrue(TEXT("Runtime generation completed"), RuntimeState.IsGenerated());
-			TestTrue(TEXT("Runtime execution result completes"), ExecutionTestHelpers::WaitForAsyncResult(ExecutionResult.Get(), World.Get()));
-			TestTrue(TEXT("Runtime execution has no scheduling error"), ExecutionResult->Error.IsEmpty());
-			TestEqual(TEXT("Original component returns runtime capture"), ExecutionTestHelpers::CountElementKeys(DataView), 4);
-			if (!RuntimeState.IsGenerated() || ExecutionTestHelpers::CountElementKeys(DataView) != 4)
-			{
-				return;
-			}
-
-			Subsystem->RefreshRuntimeGenExecutionSource(RuntimeSource, EPCGChangeType::Node);
-			TestTrue(TEXT("Deferred refresh preserves generated state until the scheduler ticks"), RuntimeState.IsGenerated());
-			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-			{
-				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-			});
-
-			TestTrue(TEXT("Deferred refresh reports pending instead of returning stale capture"), DataView.Contains(TEXT("\"pending\"")));
-			TestTrue(TEXT("Deferred refresh reports capture as its reason"), DataView.Contains(TEXT("\"capture\"")));
-
-			if (!TestTrue(TEXT("Runtime generation paused"), Subsystem->PauseRuntimeGeneration()))
-			{
-				return;
-			}
-
-			const uint64 CaptureGeneration = RuntimeState.GetInspection().GetExecutedStacksGeneration();
-			TestFalse(TEXT("Paused scheduler reports no pending generation"), Scheduler->IsGenerationPending(RuntimeSource));
-			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-			{
-				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-			});
-
-			TestTrue(TEXT("Paused refresh reports unavailable"), DataView.Contains(TEXT("\"unavailable\"")));
-			TestTrue(TEXT("Paused refresh explains why capture is unavailable"), DataView.Contains(TEXT("Runtime generation is paused")));
-			TestEqual(TEXT("Paused refresh does not return old points"), ExecutionTestHelpers::CountElementKeys(DataView), 0);
-			TestEqual(TEXT("Paused query preserves the existing capture"), RuntimeState.GetInspection().GetExecutedStacksGeneration(), CaptureGeneration);
-			Subsystem->ResumeRuntimeGeneration();
-
-			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
-			{
-				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
-			});
-
-			TestTrue(TEXT("Resumed refresh reports pending until it executes"), DataView.Contains(TEXT("\"pending\"")));
-		});
-
 		It(TEXT("requires an execution source rather than an actor"), [this]()
 		{
 			TestNotNull(TEXT("Volume"), Volume.Get());

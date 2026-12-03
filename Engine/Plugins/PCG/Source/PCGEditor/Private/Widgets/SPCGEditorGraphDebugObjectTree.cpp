@@ -1036,13 +1036,6 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 		}
 
 		UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(PCGSource);
-		UPCGComponent* LegacyComponent = Cast<UPCGComponent>(PCGComponent);
-
-		// Don't show actor-componentless components in the tree view, as they will never be generated and won't have anything to inspect.
-		if (LegacyComponent && LegacyComponent->UseActorComponentlessGeneration() && LegacyComponent->GetExecutionState().IsManagedByRuntimeGenSystem())
-		{
-			return;
-		}
 
 		// Resolve the actor to use as the tree root and the grid hierarchy parent.
 		FPCGEditorGraphDebugObjectItemPtr OwnerItem;

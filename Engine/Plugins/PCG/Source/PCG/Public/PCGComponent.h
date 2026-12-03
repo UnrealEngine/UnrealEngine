@@ -233,7 +233,7 @@ public:
 	/** Compute the runtime cleanup radius for the given (scaled) grid size. */
 	PCG_API double GetCleanupRadiusFromGrid(uint32 Grid) const;
 
-	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
+	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported. This always returns false.")
 	PCG_API bool UseActorComponentlessGeneration() const;
 	
 	PCG_API virtual FVector GetGridCellOffset() const override;
@@ -491,13 +491,15 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
 
-	/** Manual override for the enabling actor componentless generation. */
-	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
-	bool bOverrideUseActorComponentlessGeneration = false;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Actor componentless runtime generation is no longer supported."))
+	bool bOverrideUseActorComponentlessGeneration_DEPRECATED = false;
 
-	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
-	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideUseActorComponentlessGeneration", EditConditionHides))
-	bool bUseActorComponentlessGeneration = false;
+	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Actor componentless runtime generation is no longer supported."))
+	bool bUseActorComponentlessGeneration_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 private:
 	FPCGComponentExecutionState ExecutionState;

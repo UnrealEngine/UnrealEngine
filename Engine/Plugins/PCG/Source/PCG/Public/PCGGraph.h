@@ -585,9 +585,6 @@ public:
 	/** Gets cleanup radius from grid, considering grid size multiplier. */
 	PCG_API double GetGridCleanupRadiusFromGrid(uint32 Grid) const;
 
-	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
-	bool UseActorComponentlessGeneration() const;
-
 #if WITH_EDITOR
 	UPCGEditorGraph* GetEditorGraph() const { return PCGEditorGraph; }
 
@@ -881,10 +878,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	FPCGRuntimeGenerationRadii GenerationRadii;
 
-	// @todo_pcg: This could be on by default/hidden and graphs which need actors/actor-components could create a target actor on demand when necessary.
-	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation|Advanced", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
-	bool bUseActorComponentlessGeneration = false;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(6.0, "Actor componentless runtime generation is no longer supported.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Actor componentless runtime generation is no longer supported."))
+	bool bUseActorComponentlessGeneration_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Console variable names that trigger a runtime PCG refresh of this graph when any of their values change. Disabled in shipping game builds. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
