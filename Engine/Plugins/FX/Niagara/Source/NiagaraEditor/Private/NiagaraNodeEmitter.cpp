@@ -275,7 +275,7 @@ void UNiagaraNodeEmitter::SyncEnabledState()
 			{
 				if (EmitterHandle.GetIsEnabled() == false)
 				{
-					SetEnabledState(ENodeEnabledState::Disabled, false);
+					SetEnabledState(ENodeEnabledState::Disabled, true);
 				}
 				else
 				{

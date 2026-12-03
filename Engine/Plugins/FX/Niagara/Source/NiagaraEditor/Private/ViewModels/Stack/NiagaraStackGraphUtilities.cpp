@@ -3498,8 +3498,8 @@ void FNiagaraStackGraphUtilities::RebuildEmitterNodes(UNiagaraSystem& System)
 		{
 			FGraphNodeCreator<UNiagaraNodeEmitter> EmitterNodeCreator(*SystemGraph);
 			UNiagaraNodeEmitter* EmitterNode = EmitterNodeCreator.CreateNode();
-			EmitterNode->SetOwnerSystem(&System);
 			EmitterNode->SetEmitterHandleId(EmitterHandle.GetId());
+			EmitterNode->SetOwnerSystem(&System);
 			EmitterNode->SetUsage((ENiagaraScriptUsage)(i + (int32)ENiagaraScriptUsage::EmitterSpawnScript));
 			EmitterNode->AllocateDefaultPins();
 			EmitterNodeCreator.Finalize();
