@@ -1341,26 +1341,12 @@ namespace UnrealGameSync
 								});
 							}, ct => LorePerforceSync.TryGetOpenedPathsAsync(perforce, logger, ct), logger, cancellationToken, HasNewerInPerforceAsync, (paths, ct) => LorePerforceSync.TryGetAlwaysWritablePathsAsync(perforce, project, paths, logger, ct),
 								// A backward sync records its files before Lore writes them; a stream switch's sync records the new stream itself
-								(loreSettings != null && LoreSyncedRecords.IsActive(project.DataFolder) && !switchingStreams) ? async (paths, change, ct) => await LorePerforceSync.UpdateHaveTableAsync(perforce, project, paths, change, null, logger, ct) == 0 : null,
-									// Only asked after Lore refuses for local changes, and not for a stream switch (its files are another stream's)
-									switchingStreams ? null : ct => LorePerforceSync.TryGetNewestHaveChangeAsync(perforce, project, relativeSyncPaths, logger, ct));
+								(loreSettings != null && LoreSyncedRecords.IsActive(project.DataFolder) && !switchingStreams) ? async (paths, change, ct) => await LorePerforceSync.UpdateHaveTableAsync(perforce, project, paths, change, null, logger, ct) == 0 : null);
 							syncTelemetryStopwatch.AddData(new { LoreRemote = loreSettings?.Remote, LoreResult = loreTransfer.Reason, LoreUpdated = loreTransfer.Updated, LoreDeleted = loreTransfer.Deleted, LoreBytes = loreTransfer.Bytes, LoreSeconds = loreTransferTimer.Elapsed.TotalSeconds });
 							if (loreTransfer.Result != WorkspaceUpdateResult.Success)
 							{
 								UgsTelemetry.SendEvent("Lore_SyncRefused", new { Project = project.TelemetryProjectIdentifier, Reason = loreTransfer.Reason, Result = loreTransfer.Result.ToString(), MachineName = System.Net.Dns.GetHostName(), UserName = perforce.Settings.UserName });
 								Context.LoreLoginRequired = loreTransfer.LoginRequired;
-								if (loreTransfer.HopChange > 0 && loreSettings != null && LoreSyncedRecords.IsActive(project.DataFolder) && !switchingStreams)
-								{
-									// The sync went through another revision first and then failed: what Lore wrote on the way there is recorded now
-									try
-									{
-										await LorePerforceSync.RecordSyncedFilesAsync(perforce, project, loreSettings, loreTransfer.HopChange, logger, cancellationToken);
-									}
-									catch (Exception ex) when (ex is not OperationCanceledException)
-									{
-										logger.LogWarning("Lore: couldn't record the files Lore wrote on the way ({Message}); the next sync retries.", ex.Message);
-									}
-								}
 								if (!loreTransfer.FilesChanged && previousLoreChangeNumber > 0)
 								{
 									// Lore stopped before writing anything

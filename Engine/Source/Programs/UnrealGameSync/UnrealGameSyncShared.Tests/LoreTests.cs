@@ -1399,18 +1399,6 @@ namespace UnrealGameSync.Tests
 			}
 		}
 
-		[Theory]
-		[InlineData(746928, 780316, 792850, true)] // Perforce's files are at a revision between the workspace's and the target
-		[InlineData(746928, 746928, 792850, false)] // the files are at the workspace's own revision: nothing to go through
-		[InlineData(746928, 792850, 792850, false)] // at the target: the sync itself goes there
-		[InlineData(746928, 800000, 792850, false)] // past the target (a backward sync): no
-		[InlineData(780000, 770000, 792850, false)] // before the workspace's revision: no
-		[InlineData(792850, 780316, 746928, false)] // a backward sync from a newer revision: no
-		public void SyncGoesThroughPerforcesChangelistOnlyWhenBetween(long instance, long candidate, long target, bool expected)
-		{
-			Assert.Equal(expected, LoreSync.ShouldHop(instance, candidate, target));
-		}
-
 		[Fact]
 		public void BatchFilesToResetWithASyncIncludeThePlannedConvertedOnes()
 		{

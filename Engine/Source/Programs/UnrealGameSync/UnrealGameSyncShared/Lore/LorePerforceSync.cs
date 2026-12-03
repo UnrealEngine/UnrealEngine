@@ -408,7 +408,7 @@ namespace UnrealGameSync.Lore
 				plan = PlanDepotPathRecords(relativePaths, change, atChange, have, failedFolders);
 				trace.Set("lookup_ms", timer.ElapsedMilliseconds);
 
-				Queue<IReadOnlyList<(string RelativePath, string DepotFile, string Spec)>> specBatches = new Queue<IReadOnlyList<(string, string, string)>>(plan.Specs.Chunk(DepotPathBatchSize));
+				Queue<IReadOnlyList<(string RelativePath, string DepotFile, string Spec)>> specBatches = new Queue<IReadOnlyList<(string, string, string)>>(plan.Specs.Where(x => !x.Spec.EndsWith("#0", StringComparison.Ordinal)).Chunk(DepotPathBatchSize).Concat(plan.Specs.Where(x => x.Spec.EndsWith("#0", StringComparison.Ordinal)).Chunk(DepotPathBatchSize)));
 				async Task RecordAsync(IPerforceConnection connection)
 				{
 					for (; ; )
@@ -425,6 +425,12 @@ namespace UnrealGameSync.Lore
 						List<string> batchRecorded = new List<string>();
 						await foreach (PerforceResponse<SyncRecord> response in connection.TrySyncAsync(SyncOptions.KeepWorkspaceFiles | SyncOptions.FullDepotSyntax, batch.Select(x => x.Spec).ToList(), cancellationToken))
 						{
+							// With -L, a batch mixing '#0' specs and others can get an info line naming an unrelated open file; the specs still apply
+							if (response.Info != null)
+							{
+								logger.LogDebug("p4 sync -k: {Info}", response.Info.Data.ToString().Trim());
+								continue;
+							}
 							if (response.Succeeded)
 							{
 								batchRecorded.Add(response.Data.DepotFile.ToString());
@@ -608,7 +614,7 @@ namespace UnrealGameSync.Lore
 						List<(string, bool)> results = new List<(string, bool)>();
 						await foreach (PerforceResponse<SyncRecord> response in connection.TrySyncAsync(SyncOptions.PreviewOnly | SyncOptions.KeepWorkspaceFiles, specs, cancellationToken))
 						{
-							if (response.Succeeded && response.Data.Path.Length > 0)
+							if (response.Succeeded && response.Info == null && response.Data.Path.Length > 0)
 							{
 								results.Add((new FileReference(response.Data.Path.ToString()).MakeRelativeTo(project.LocalRootPath).Replace('\\', '/'), response.Data.Action == SyncAction.Deleted));
 							}
@@ -2068,27 +2074,6 @@ namespace UnrealGameSync.Lore
 				}
 			}
 			return opened;
-		}
-
-		/// <summary>
-		/// The newest changelist Perforce has the workspace's files at, under the sync paths (the changelist of the newest have revision), or
-		/// null if Perforce couldn't say or has none of them. For a Lore sync that was refused for local changes: see
-		/// <see cref="LoreSync.TransferAsync"/>.
-		/// </summary>
-		public static async Task<int?> TryGetNewestHaveChangeAsync(IPerforceConnection perforce, ProjectInfo project, IReadOnlyList<string> relativeSyncPaths, ILogger logger, CancellationToken cancellationToken)
-		{
-			try
-			{
-				List<string> syncPaths = relativeSyncPaths.Select(x => project.ClientRootPath + x + "#have").ToList();
-				PerforceResponseList<ChangesRecord> changes = await perforce.TryGetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, syncPaths, cancellationToken);
-				int change = changes.Where(x => x.Succeeded).Select(x => x.Data.Number).DefaultIfEmpty(0).Max();
-				return (change > 0) ? change : null;
-			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
-			{
-				logger.LogWarning("Couldn't ask Perforce which changelist the workspace's files are at: {Message}", ex.Message);
-				return null;
-			}
 		}
 
 		/// <summary>
