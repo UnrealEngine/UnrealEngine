@@ -33,6 +33,11 @@ namespace UE::InterchangeUsdInfoCache::Private
 	static int32 GeometryCacheMaxDepth = DEFAULT_GEOMETRY_CACHE_MAX_DEPTH;
 	static int32 NumPerPrimLocks = DEFAULT_NUM_PER_PRIM_LOCKS;
 
+	// For large stages, the recursive traversals below nest a ParallelFor per prim, leading every worker busy for a long time.
+	// At normal priority that starves the foreground workers, and with them the render command pipes,
+	// which stalls the game thread in FlushRenderingCommands until the traversal is done.
+	constexpr EParallelForFlags BackgroundPriorityFlag = EParallelForFlags::BackgroundPriority;
+
 	// Flags to hint at the state of a prim for the purpose of geometry cache
 	enum class EGeometryCachePrimState : uint8
 	{
@@ -159,6 +164,12 @@ namespace UE::InterchangeUsdInfoCache::Private
 			return Info.GeometryCacheState == EGeometryCachePrimState::ValidRoot;
 		}
 	};
+
+	bool IsTranslationCancelled(const UInterchangeUsdContext& Context)
+	{
+		const UInterchangeUSDTranslator* Translator = Context.GetTranslator();
+		return Translator && Translator->IsCancelRequested();
+	}
 
 	void PreallocateForSubtree(const UE::FSdfPath& SubtreeRootPath, const UE::FUsdStage& Stage, FInterchangeUsdInfoCacheImpl& Impl)
 	{
@@ -346,6 +357,11 @@ namespace UE::InterchangeUsdInfoCache::Private
 			return false;
 		}
 
+		if (Translator->IsCancelRequested())
+		{
+			return false;
+		}
+
 		TOptional<bool> bCanBeCollapsed;
 		for (const TSharedRef<UE::Interchange::USD::FSchemaHandler>& Handler : Translator->GetCurrentSchemaHandlers())
 		{
@@ -400,7 +416,8 @@ namespace UE::InterchangeUsdInfoCache::Private
 				[&](int32 Index)
 				{
 					ChildrenCanBeCollapsed[Index] = RecursiveQueryCanBeCollapsed(Children[Index], Context, Impl);
-				}
+				},
+				BackgroundPriorityFlag
 			);
 
 			for (bool bChildCanBeCollapsed : ChildrenCanBeCollapsed)
@@ -519,6 +536,11 @@ namespace UE::InterchangeUsdInfoCache::Private
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::RecursiveQueryCollapsesChildren);
 
+		if (IsTranslationCancelled(Context))
+		{
+			return;
+		}
+
 		FReadScopeLock ScopeLock{Impl.InfoMapLock};
 		FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
 		{
@@ -591,7 +613,8 @@ namespace UE::InterchangeUsdInfoCache::Private
 				[&](int32 Index)
 				{
 					RecursiveQueryCollapsesChildren(Info.ChildIndices[Index], Context, Impl);
-				}
+				},
+				BackgroundPriorityFlag
 			);
 		}
 	}
@@ -675,6 +698,13 @@ namespace UE::InterchangeUsdInfoCache::Private
 		// With this recursive check for geometry cache, we want to find branches with an animated mesh at the leaf and find the root where they can
 		// meet. This root prim will collapses the static and animated meshes under it into a single geometry cache.
 
+		if (IsTranslationCancelled(Context))
+		{
+			OutDepth = -1;
+			OutState = EGeometryCachePrimState::None;
+			return;
+		}
+
 		FReadScopeLock ScopeLock{Impl.InfoMapLock};
 		UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
 
@@ -699,7 +729,8 @@ namespace UE::InterchangeUsdInfoCache::Private
 			[&Info, &Context, &Impl, bIsInsideSkelRoot, &Depths, &States](int32 Index)
 			{
 				RecursiveCheckForGeometryCache(Info.ChildIndices[Index], Context, Impl, bIsInsideSkelRoot, Depths[Index], States[Index]);
-			}
+			},
+			BackgroundPriorityFlag
 		);
 
 		// A geometry cache "branch" starts from an animated mesh prim for which we assign a depth of 0
@@ -1251,10 +1282,22 @@ void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 		ImplPtr->ReallocatePrimLocks();
 
 		PreallocateForSubtree(UE::FSdfPath::AbsoluteRootPath(), Stage, *ImplPtr);
+		if (IsTranslationCancelled(Context))
+		{
+			return;
+		}
 
 		CollectBoundSkelAnimations(Context, *ImplPtr);
+		if (IsTranslationCancelled(Context))
+		{
+			return;
+		}
 
 		CheckForGeometryCache(Context, *ImplPtr);
+		if (IsTranslationCancelled(Context))
+		{
+			return;
+		}
 
 		const uint64 PseudoRootIndex = 0;
 		RecursiveQueryCollapsesChildren(PseudoRootIndex, Context, *ImplPtr);

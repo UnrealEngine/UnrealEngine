@@ -585,6 +585,16 @@ bool UInterchangeUSDTranslator::DoTranslate(UInterchangeBaseNodeContainer& NodeC
 				const bool bForceReloadLayersFromDisk = true;
 				StageToImport = UnrealUSDWrapper::OpenStage(*FilePath, EUsdInitialLoadSet::LoadAll, bUseStageCache, bForceReloadLayersFromDisk);
 			}
+
+			// Opening the stage can't be interrupted and can take minutes on large stages, so a cancel request
+			// very likely arrived during it
+			if (IsCancelRequested())
+			{
+				// ReleaseSource() only deletes the extracted USDZ folder recorded on the context
+				Context->USDZFilePath = USDZFilePath;
+				Context->DecompressedUSDZRoot = DecompressedUSDZRoot;
+				return false;
+			}
 		}
 
 		if (!StageToImport)
@@ -634,6 +644,11 @@ bool UInterchangeUSDTranslator::DoTranslate(UInterchangeBaseNodeContainer& NodeC
 		HandlerEntries = &Settings->CustomHandlerEntries;
 	}
 	ImplPtr->SchemaHandlers = FSchemaHandlerRegistry::GenerateHandlers(HandlerEntries);
+
+	if (IsCancelRequested())
+	{
+		return false;
+	}
 
 	// Build info cache now that everything is setup
 	Context->SetupInterchangeInfoCache();

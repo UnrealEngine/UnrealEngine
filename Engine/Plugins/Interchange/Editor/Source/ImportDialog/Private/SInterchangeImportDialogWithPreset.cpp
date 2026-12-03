@@ -18,6 +18,7 @@
 #include "Tasks/InterchangeTaskPipeline.h"
 #include "Tasks/InterchangeTaskTranslator.h"
 
+#include "Async/Async.h"
 #include "Async/UniqueLock.h"
 #include "Editor.h"
 #include "Dialogs/Dialogs.h"
@@ -328,6 +329,13 @@ namespace UE::Interchange::ImportDialog
 			return false;
 		}
 
+		// Without multithreading, the tasks below run inline and block on the first paint of a window that is only
+		// shown once this returns
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return false;
+		}
+
 		// Sets here rather than in Construct: only a launched import opens the modal window whose close removes it
 		if (GEditor != nullptr && GEditor->Trans != nullptr)
 		{
@@ -346,38 +354,40 @@ namespace UE::Interchange::ImportDialog
 
 		TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
 
+		// Both tasks below block for as long as the dialog is open, so each gets a dedicated thread rather than a task graph worker.
+		// Holding workers that long starves the engine of them, the render command pipes included, which stalls the game thread in FlushRenderingCommands.
 		TFuture<bool> Future = Promise->GetFuture();
 		Future.Next([ThisWeakPtr, ProceedEventLocal](bool Value)
-			{
-				AsyncTask(ENamedThreads::AnyThread, [ThisWeakPtr, ProceedEventLocal]()
+		{
+			Async(EAsyncExecution::Thread, [ThisWeakPtr, ProceedEventLocal]()
+				{
+					ProceedEventLocal->Wait();
+
+					if (FImportDialogWithPresetPtr ThisPtr = ThisWeakPtr.Pin())
 					{
-						ProceedEventLocal->Wait();
+						ThisPtr->SetImportStatusAsync(EImportStatus::ReadyToTranslate);
+						ReleaseDialogOnGameThread(MoveTemp(ThisPtr));
+					}
 
-						if (FImportDialogWithPresetPtr ThisPtr = ThisWeakPtr.Pin())
-						{
-							ThisPtr->SetImportStatusAsync(EImportStatus::ReadyToTranslate);
-							ReleaseDialogOnGameThread(MoveTemp(ThisPtr));
-						}
-
-						FPlatformProcess::ReturnSynchEventToPool(ProceedEventLocal);
-					});
-			});
+					FPlatformProcess::ReturnSynchEventToPool(ProceedEventLocal);
+				});
+		});
 
 		// Raised here on the game thread, not by the task, so that CloseDialogInternal clearing it is always ordered
 		// after. If the dialog is closed before the task gets to run, the task must see the cleared flag and exit
 		// instead of overwriting it and waiting on a status that will never change again.
 		bImportTaskIsRunning = true;
 
-		AsyncTask(ENamedThreads::AnyThread, [ThisWeakPtr, Promise]()
+		Async(EAsyncExecution::Thread, [ThisWeakPtr, Promise]()
+		{
+			// The loop this runs keeps polling the dialog's state until the dialog clears
+			// bImportTaskIsRunning, which can happen after the dialog itself is gone.
+			if (FImportDialogWithPresetPtr ThisPtr = ThisWeakPtr.Pin())
 			{
-				// The loop this runs keeps polling the dialog's state until the dialog clears
-				// bImportTaskIsRunning, which can happen after the dialog itself is gone.
-				if (FImportDialogWithPresetPtr ThisPtr = ThisWeakPtr.Pin())
-				{
-					ThisPtr->StartAsyncImport(Promise);
-					ReleaseDialogOnGameThread(MoveTemp(ThisPtr));
-				}
-			});
+				ThisPtr->StartAsyncImport(Promise);
+				ReleaseDialogOnGameThread(MoveTemp(ThisPtr));
+			}
+		});
 
 		return true;
 	}
