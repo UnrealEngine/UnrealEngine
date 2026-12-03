@@ -10,13 +10,11 @@
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/GenSources/PCGGenSourceEditorCamera.h"
 #include "RuntimeGen/GenSources/PCGGenSourcePlayer.h"
-#include "RuntimeGen/GenSources/PCGGenSourceWPStreamingSource.h"
 
 #include "Algo/NoneOf.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
-#include "WorldPartition/WorldPartition.h"
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorModule.h"
@@ -97,9 +95,6 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 			AllGenSources.Add(NamedGenSource.Value.GetInterface());
 		}
 	}
-
-	// Support deprecated behavior
-	GatherWorldPartitionGenSources(AllGenSources);
 
 #if WITH_EDITOR
 	// Acquire a generation source for the active editor viewport if one exists.
@@ -252,9 +247,6 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 		}
 	}
 
-	// Support deprecated behavior
-	UpdateWorldPartitionGenSources(InPCGWorldActor);
-
 #if WITH_EDITOR
 	EditorCameraGenSource->EditorViewportClient = nullptr;
 
@@ -275,81 +267,11 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 #endif
 }
 
-void FPCGGenSourceManager::GatherWorldPartitionGenSources(TSet<IPCGGenSourceBase*>& OutGenSources) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	for (TObjectPtr<UPCGGenSourceWPStreamingSource> WPGenSource : WorldPartitionGenSources)
-	{
-		if (WPGenSource)
-		{
-			if (bDirty)
-			{
-				WPGenSource->Tick(Context);
-			}
-
-			OutGenSources.Add(WPGenSource);
-		}
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void FPCGGenSourceManager::UpdateWorldPartitionGenSources(const APCGWorldActor* InPCGWorldActor)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Deprecated : UPCGGenSourceComponent should be used instead
-	// Start by updating, adding and removing WP generation sources if it's needed.
-	// Note: GetStreamingSources only works in GameWorld, so StreamingSources do not act as generation sources in editor.
-	const TArray<FWorldPartitionStreamingSource>* WPStreamingSources = nullptr;
-
-	if (InPCGWorldActor->bEnableWorldPartitionGenerationSources &&
-		InPCGWorldActor->GetWorld() &&
-		InPCGWorldActor->GetWorld()->GetWorldPartition())
-	{
-		// Log deprecation warning once
-		if (!bLoggedWorldPartitionGenSourceWarning && InPCGWorldActor->GetWorld()->IsGameWorld())
-		{
-			UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] APCGWorldActor::bEnableWorldPartitionGenerationSources is deprecated and will be removed. You can disable this property to remove the warning. By default, player controllers act as generation sources and you can use UPCGGenSourceComponent to provide custom generation sources.");
-			bLoggedWorldPartitionGenSourceWarning = true;
-		}
-
-		WPStreamingSources = &InPCGWorldActor->GetWorld()->GetWorldPartition()->GetStreamingSources();
-	}
-
-	const int NumWPStreamingSources = WPStreamingSources ? WPStreamingSources->Num() : 0;
-	const int NumWPGenerationSources = WorldPartitionGenSources.Num();
-	const int NumGenerationSourcesToUpdate = FMath::Min(NumWPStreamingSources, NumWPGenerationSources);
-	const int NumGenerationSourcesToRemove = FMath::Max(0, NumWPGenerationSources - NumWPStreamingSources);
-	const int NumGenerationSourcesToAdd = FMath::Max(0, NumWPStreamingSources - NumWPGenerationSources);
-	check((NumGenerationSourcesToRemove == 0 && NumGenerationSourcesToAdd == 0) || ((NumGenerationSourcesToRemove > 0) != (NumGenerationSourcesToAdd > 0)));
-
-	for (int I = 0; I < NumGenerationSourcesToAdd; ++I)
-	{
-		UPCGGenSourceWPStreamingSource* GenSource = WorldPartitionGenSources.Add_GetRef(NewObject<UPCGGenSourceWPStreamingSource>());
-	}
-
-	check((NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd == 0) || WPStreamingSources);
-	// Implementation note: not really needed but we need to appease the static analysis gods
-	if (WPStreamingSources)
-	{
-		for (int I = 0; I < NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd; ++I)
-		{
-			WorldPartitionGenSources[I]->StreamingSource = &(*WPStreamingSources)[I];
-		}
-	}
-
-	WorldPartitionGenSources.SetNum(NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void FPCGGenSourceManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 #if WITH_EDITOR
 	Collector.AddReferencedObject(EditorCameraGenSource);
 #endif
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Collector.AddReferencedObjects(WorldPartitionGenSources);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (TScriptInterface<IPCGGenSourceBase>& GenSource : RegisteredGenSources)
 	{

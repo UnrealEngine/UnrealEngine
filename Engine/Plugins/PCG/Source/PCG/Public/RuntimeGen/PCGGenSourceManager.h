@@ -11,7 +11,6 @@ class APCGWorldActor;
 class APlayerController;
 class UPCGGenSourceComponent;
 class UPCGGenSourceEditorCamera;
-class UPCGGenSourceWPStreamingSource;
 class UWorld;
 
 /**
@@ -48,9 +47,6 @@ protected:
 	/** Updates tracked generation sources that should be refreshed per tick. */
 	void UpdatePerTickGenSources(const APCGWorldActor* InPCGWorldActor);
 
-	void UpdateWorldPartitionGenSources(const APCGWorldActor* InPCGWorldActor);
-	void GatherWorldPartitionGenSources(TSet<IPCGGenSourceBase*>& OutGenSources) const;
-
 protected:
 	/** Tracks named registered generation sources, such as UPCGGenSourcePlayer. */
 	TMap<FName, TScriptInterface<IPCGGenSourceBase>> RegisteredNamedGenSources;
@@ -62,12 +58,6 @@ protected:
 	/** Tracks the active/main editor viewport client. This is refreshed every tick to keep a handle to whichever viewport is active. */
 	TObjectPtr<UPCGGenSourceEditorCamera> EditorCameraGenSource = nullptr;
 #endif
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Pool of GenSources dedicated to WorldPartition StreamingSources. This list grows as necessary and refreshes every tick. */
-	TArray<TObjectPtr<UPCGGenSourceWPStreamingSource>> WorldPartitionGenSources;
-	bool bLoggedWorldPartitionGenSourceWarning = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bDirty = false;
 	const FPCGRuntimeGenContext& Context;

@@ -47,7 +47,6 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Archive) override;
 	//~ End UObject Interface.
 
 	void MergeFrom(APCGWorldActor* OtherWorldActor);
@@ -80,11 +79,6 @@ public:
 	/** Allows any player controller to be considered as a Runtime Generation Source. Disabling this will require registering generation sources using UPCGGenSourceComponent or IPCGGenSourceBase sub-classing. */
 	UPROPERTY(EditAnywhere, Category = RuntimeGeneration)
 	bool bTreatPlayerControllersAsGenerationSources = true;
-
-	/** Allows World Partition streaming sources to act as Runtime Generation Sources. */
-	UE_DEPRECATED(5.7, "No longer required, by default, player controllers are considered generation sources and additional UPCGGenSourceComponent can be used for more complex use cases")
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RuntimeGeneration, meta = (EditCondition=bEnableWorldPartitionGenerationSources, EditConditionHides))
-	bool bEnableWorldPartitionGenerationSources = false;
 
 private:
 	friend class FPCGTrackingManager;

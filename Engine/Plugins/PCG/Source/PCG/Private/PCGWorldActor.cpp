@@ -333,18 +333,3 @@ void APCGWorldActor::BeginDestroy()
 	UnregisterFromSubsystem();
 	Super::BeginDestroy();
 }
-
-void APCGWorldActor::Serialize(FArchive& Archive)
-{
-	Archive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-
-	if (Archive.IsLoading() && Archive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGDeprecateWorldPartitionGenerationSources)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Default value is now 'false' but when loading older data set default back to 'true' (previous default)
-		bEnableWorldPartitionGenerationSources = true;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	Super::Serialize(Archive);
-}
