@@ -1149,18 +1149,8 @@ void FGetGraphIssuesSpec::Define()
 				FScopedTextureGraphIssueEvaluation Evaluation(Graph);
 				WeakBatch = Evaluation.GetBatch();
 				WeakCycle = Evaluation.GetBatch()->GetCycle();
-#if UE59_COMPAT // UTextureGraphBase::Update is unsafe on 5.9: validate only, as GetGraphIssues does
-				{
-					MixUpdateCyclePtr Cycle = Evaluation.GetBatch()->GetCycle();
-					Cycle->AddTarget(std::make_shared<MixTargetUpdate>(Cycle->GetMix(), 0));
-					Cycle->PushMix(Graph);
-					Graph->TextureGraph->Validate(Cycle);
-					Cycle->PopMix();
-				}
-#else
 				Graph->Update(Evaluation.GetBatch()->GetCycle());
 				TestTrue(TEXT("Evaluation created a pending image output"), bool(Expression->Output));
-#endif
 				TestEqual(TEXT("Diagnostic evaluation did not enqueue work"),
 					TextureGraphEngine::GetScheduler()->NumBatches(), QueuedBefore);
 			}
