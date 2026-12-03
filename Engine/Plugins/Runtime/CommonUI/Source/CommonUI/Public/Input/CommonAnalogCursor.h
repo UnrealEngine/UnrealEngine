@@ -73,6 +73,10 @@ public:
 	UE_API bool IsUsingFakeTouch() const;
 	UE_API bool IsVirtualPointerEnabled() const;
 	UE_API bool IsUsingVirtualPointer() const;
+
+	/** True when Tick moves the cursor onto the focused widget: gamepad or virtual pointer input, the game viewport in the focus path without capture, no free stick movement, and the link setting on. */
+	UE_API bool IsCursorLinkedToFocus() const;
+
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
 	/** Applies the player's Virtual Cursor tuning: SpeedScale multiplies speed; Opacity/HapticIntensity are 0..1. */
@@ -149,6 +153,12 @@ private:
 
 	/** Applies the current opacity to the given cursor widget. Safe to call repeatedly. */
 	UE_API void ApplyVirtualPointerAppearance(UUserWidget* CursorWidget);
+
+	/** True when Tick drives the cursor: gamepad or virtual pointer input, with the game viewport in the focus path and not captured. */
+	UE_API bool CanTickMoveCursor() const;
+
+	/** True when the stick moves the cursor freely rather than the cursor following focus. */
+	UE_API bool IsCursorMovedFreely() const;
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;

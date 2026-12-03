@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SCommonUIEventLogWindow.h"
+#include "CommonUIDebuggerSubsystem.h"
 #include "CommonUIEventLogger.h"
 #include "CommonUIQuery.h"
 #include "CommonUISymbolication.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailsViewArgs.h"
+#include "Editor.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailCustomization.h"
@@ -453,22 +455,20 @@ FText SCommonUIEventLogWindow::GetCallstackText() const
 
 void SCommonUIEventLogWindow::OnStartLogging()
 {
-	FCommonUIEventLoggerConfig Config;
-	Config.BufferSize = PendingBufferSize;
-	Config.bCaptureCallstacks = bCaptureCallstacks;
-	FCommonUIEventLogger::Get().Start(Config);
-	ResetAccumulation();
-}
-
-void SCommonUIEventLogWindow::OnStopLogging()
-{
-	FCommonUIEventLogger::Get().Stop();
+	if (UCommonUIDebuggerSubsystem* Debugger = GEditor->GetEditorSubsystem<UCommonUIDebuggerSubsystem>())
+	{
+		Debugger->StartEventLogging(bCaptureCallstacks, PendingBufferSize);
+		ResetAccumulation();
+	}
 }
 
 void SCommonUIEventLogWindow::OnClearLog()
 {
-	FCommonUIEventLogger::Get().Clear();
-	ResetAccumulation();
+	if (UCommonUIDebuggerSubsystem* Debugger = GEditor->GetEditorSubsystem<UCommonUIDebuggerSubsystem>())
+	{
+		Debugger->ClearEventLog();
+		ResetAccumulation();
+	}
 }
 
 bool SCommonUIEventLogWindow::IsLoggingChecked() const
@@ -492,7 +492,10 @@ void SCommonUIEventLogWindow::OnToggleLogging()
 {
 	if (IsLoggingChecked())
 	{
-		OnStopLogging();
+		if (UCommonUIDebuggerSubsystem* Debugger = GEditor->GetEditorSubsystem<UCommonUIDebuggerSubsystem>())
+		{
+			Debugger->StopEventLogging();
+		}
 	}
 	else
 	{

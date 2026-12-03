@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CommonUIDebuggingModule.h"
+#include "CommonUIDebuggerSubsystem.h"
 #include "CommonUIEventLogger.h"
 #include "CommonUITreeVisualizer.h"
 #include "CoreGlobals.h" // IsEngineStartupModuleLoadingComplete
@@ -84,6 +85,8 @@ FCommonUIDebuggingModule::FCommonUIDebuggingModule()
 
 void FCommonUIDebuggingModule::StartupModule()
 {
+	DebuggerToolsetRegistration.Emplace(UCommonUIDebuggerSubsystem::StaticClass());
+
 	if (IsEngineStartupModuleLoadingComplete())
 	{
 		RegisterTabs();
@@ -98,6 +101,7 @@ void FCommonUIDebuggingModule::StartupModule()
 
 void FCommonUIDebuggingModule::ShutdownModule()
 {
+	DebuggerToolsetRegistration.Reset();
 	UnregisterTabs();
 	FCommonUIEventLogger::Get().Stop();
 	FCommonUITreeVisualizer::Get().Disable();
