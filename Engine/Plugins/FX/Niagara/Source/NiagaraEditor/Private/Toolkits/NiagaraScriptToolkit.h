@@ -214,6 +214,9 @@ private:
 	/** Version management widget */
 	TSharedPtr<class SWidget> VersionsWidget;
 
+	/** Tabs contributed by editor extensions outside of Niagara (UNiagaraEditorSettings::OnGetExternalTabsForAsset). */
+	TArray<TSharedRef<class FWorkflowTabFactory>> ExternalTabSpawners;
+
 	FDelegateHandle OnEditedScriptGraphChangedHandle;
 	
 	bool bChangesDiscarded = false;

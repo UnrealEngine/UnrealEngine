@@ -9,6 +9,7 @@
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
+#include "Framework/Docking/LayoutExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IMessageLogListing.h"
 #include "MessageLogInitializationOptions.h"
@@ -19,6 +20,7 @@
 #include "Modules/ModuleManager.h"
 #include "NiagaraEditorCommands.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -52,6 +54,7 @@
 #include "Widgets/SNiagaraSelectedObjectsDetails.h"
 #include "Widgets/Input/SButton.h"
 #include "ToolMenus.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraScriptToolkit"
 
@@ -152,6 +155,16 @@ void FNiagaraScriptToolkit::RegisterTabSpawners(const TSharedRef<class FTabManag
         .SetDisplayName(LOCTEXT("VersioningTab", "Versioning"))
         .SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Versions"));
+
+	ExternalTabSpawners.Reset();
+	if (OriginalNiagaraScript.Script != nullptr)
+	{
+		GetDefault<UNiagaraEditorSettings>()->GetExternalTabSpawnersForAsset(SharedThis(this), *OriginalNiagaraScript.Script, ExternalTabSpawners);
+	}
+	for (const TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+	{
+		ExternalTabSpawner->RegisterTabSpawner(InTabManager, nullptr).SetGroup(WorkspaceMenuCategoryRef);
+	}
 }
 
 void FNiagaraScriptToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -167,6 +180,11 @@ void FNiagaraScriptToolkit::UnregisterTabSpawners(const TSharedRef<class FTabMan
 	//InTabManager->UnregisterTabSpawner(ParameterDefinitionsTabId);
 	InTabManager->UnregisterTabSpawner(StatsTabId);
 	InTabManager->UnregisterTabSpawner(VersioningTabID);
+	for (const TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+	{
+		InTabManager->UnregisterTabSpawner(ExternalTabSpawner->GetIdentifier());
+	}
+	ExternalTabSpawners.Reset();
 }
 
 FText FNiagaraScriptToolkit::GetGraphEditorDisplayName() const
@@ -315,6 +333,9 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 			)
 		)
 	);
+	const TSharedRef<FLayoutExtender> LayoutExtender = MakeShared<FLayoutExtender>();
+	GetDefault<UNiagaraEditorSettings>()->ExternalExtendLayoutForAsset(LayoutExtender, *InputScript);
+	StandaloneDefaultLayout->ProcessExtensions(*LayoutExtender);
 
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
