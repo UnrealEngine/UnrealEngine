@@ -16,12 +16,12 @@ Perception<public> := module:
 
     @doc("Predicate invoked per touch_detection_event; deciding delivers the event to the subscriber.")
     @experimental
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     touch_filter<public> := type{_(:touch_detection_event)<decides><reads>:void}
 
     # One receiver's subscription to touch events, plus the Active it was sent for each emitter it is still touching.
     @experimental
-    @available{MinUploadedAtFNVersion := 4400}
+    @available{MinUploadedAtFNVersion := 4420}
     touch_subscription<internal> := class(sense_subscription(touch_filter)):
         # The Active event sent for each emitter. It is resent as the Inactive that ends the detection.
         var Delivered<internal>:[touch_emitter_component]touch_detection_event = map{}
@@ -98,7 +98,7 @@ Perception<public> := module:
 
     @doc("Marks an entity as something that perceives touch. Sources collision events from its Meshes. The detector defers subscribing to those mesh events until it has at least one subscriber, and tears the subscriptions down when the last subscriber cancels.")
     @experimental
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     touch_detector_component<public> := class<final_super>(component, sense_subscription_host):
         @doc("Mesh components whose collision events feed this detector. Multiple meshes suit entities like vehicles with many collision-participating meshes but one touch listener. Left empty, the detector uses a mesh_component on its own entity at simulation start.")
         @editable:
@@ -436,7 +436,7 @@ Perception<public> := module:
 
     @doc("Handle to a `touch_detector_component`.")
     @experimental
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     touch_detector_handle<public> := class<computes><final><epic_internal>(component_handle(touch_detector_component)):
         @doc("Return the latest touch_data cached for Emitter. Succeeds while the detector has an open contact with it, fails otherwise. Refreshed on every continuing-collide signal.")
         GetCurrentTouchData<public>(Emitter:component_handle(touch_emitter_component))<decides><transacts>:touch_data =
@@ -445,7 +445,7 @@ Perception<public> := module:
     @doc("Perception event for touch. `DetectionState` is `Active` on the first `mesh_part` contact with an emitter, and the same instance is sent again as `Inactive` when the last part separates. Touch never sends `Instant`.\n{
     }`TouchData` is taken when the contact begins and when it ends. To follow the contact while it lasts, call `Detector.GetCurrentTouchData` during `Active`. Cast an incoming `scene_event` with `touch_detection_event[E]` for typed access.")
     @experimental
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     touch_detection_event<public> := class(sense_detection_event):
         @doc("The emitter that was touched.")
         Emitter<public>:component_handle(touch_emitter_component)

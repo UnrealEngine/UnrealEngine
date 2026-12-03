@@ -18,6 +18,6 @@ entity_handle<public> := class<computes><epic_internal>:
     Entity<epic_internal>:?entity = false
 
 @doc("Returns a handle that refers to the `Target` entity.")
-@available{MinUploadedAtFNVersion := 4400}
+@available{MinUploadedAtFNVersion := 4420}
 MakeEntityHandle<constructor><public>(Target:entity)<computes> := entity_handle:
     Entity := option{Target}

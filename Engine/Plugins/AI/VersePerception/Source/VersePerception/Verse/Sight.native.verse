@@ -12,7 +12,7 @@ Perception<public> := module:
     # Active means an emitter has come into sight and Inactive means it has gone out of sight.
 
     @doc("Sight perception data.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_data<public> := class<castable>:
         @doc("Perceived clarity of the entity from `0.0` (invisible) to `1.0` (fully clear).")
         Clarity<public>:float = 1.0
@@ -22,11 +22,11 @@ Perception<public> := module:
         DetectorPosition<public>:vector3 = vector3{}
 
     @doc("Predicate invoked per sight_detection_event. The event is delivered to the subscriber only when the filter succeeds.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_filter<public> := type{_(:sight_detection_event)<decides><reads>:void}
 
     # One receiver's subscription to sight events, plus a record of which emitters it has already been told about.
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_subscription<internal> := class(sense_subscription(sight_filter)):
         # The Active event sent for each emitter the subscriber believes is in sight. It is resent as the Inactive that ends the detection.
         var Delivered<internal>:[sight_emitter_component]sight_detection_event = map{}
@@ -44,7 +44,7 @@ Perception<public> := module:
             set Event.SightData = Data
 
     @doc("Marks an entity as something that can be seen.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_emitter_component<native><public> := class<final_super>(component):
         @doc("Points on the entity whose visibility determines the entity's visibility.\n{
             }The entity is perceived while any of these points are visible and its transform is inside the detector's cone.\n{
@@ -164,7 +164,7 @@ Perception<public> := module:
         }Subscribers see a `sight_emitter_component`, because it is one - the actor behind it is never\n{
         }surfaced. Attached to the actor's interop entity, so `GetRepresentedEntity` already resolves to the\n{
         }right subject and `Position` already tracks the actor.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     actor_sight_emitter_component<epic_internal><native> := class<final_super>(sight_emitter_component):
 
         # The sight sense already tracks the actor itself, so this emitter does not register.
@@ -178,7 +178,7 @@ Perception<public> := module:
 
     @doc("Marks an entity as something that can see.\n{
         }HalfAngle, Range, and NearClipRadius together define the sight cone, aligned along the entity's Forward axis.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_detector_component<native><public> := class<final_super>(component, sense_subscription_host):
 
         @doc("Cone half-angle in radians. Clamped between `0.0` and `pi`.")
@@ -470,7 +470,7 @@ Perception<public> := module:
                 false
 
     @doc("Handle to a `sight_detector_component`. Use to read the current sight_data for an emitter during an active detection.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_detector_handle<public> := class<computes><final><epic_internal>(component_handle(sight_detector_component)):
         @doc("Returns the current sight_data for the given emitter as seen by this detector.\n{
             }Fails if the detector is not currently detecting the given emitter.")
@@ -484,7 +484,7 @@ Perception<public> := module:
         var Handle<internal>:?component_handle(sight_emitter_component) = false
 
     @doc("Perception event for Sight.")
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_detection_event<public> := class(sense_detection_event):
         @doc("The `sight_emitter_component` that produced this detection.")
         Emitter<public>:component_handle(sight_emitter_component)
@@ -496,7 +496,7 @@ Perception<public> := module:
         var<internal> SightData<public>:sight_data
 
     # Handle returned from `sight_emitter_component.RegisterEmitter`. Cancelling unregisters the emitter.
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_emitter_registration<internal> := class(cancelable):
         # The emitter this handle unregisters.
         Emitter<internal>:sight_emitter_component
@@ -510,7 +510,7 @@ Perception<public> := module:
                 UnregisterSightEmitter(Emitter)
 
     # Handle returned from `sight_detector_component.RegisterDetector`. Cancelling unregisters the detector.
-    @available{MinUploadedAtFNVersion := 4310}
+    @available{MinUploadedAtFNVersion := 4420}
     sight_detector_registration<internal> := class(cancelable):
         # The detector this handle unregisters.
         Detector<internal>:sight_detector_component

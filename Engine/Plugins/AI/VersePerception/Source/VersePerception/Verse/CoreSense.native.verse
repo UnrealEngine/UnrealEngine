@@ -7,7 +7,7 @@ using { /Verse.org/Simulation }
 @available{MinUploadedAtFNVersion := 4310}
 Perception<public> := module:
     @doc("Common fields on every sense detection event.")
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     sense_detection_event<public> := class<castable><unique>(scene_event):
         @doc("The entity this perception attributes to.")
         DetectedEntity<public>:entity_handle
@@ -47,7 +47,7 @@ Perception<public> := module:
             Host.RemoveSubscriptionById(Id)
 
     @doc("Detection lifecycle stage carried on every perception event.")
-    @available{MinUploadedAtFNVersion := 4300}
+    @available{MinUploadedAtFNVersion := 4420}
     sense_detection_state<public><native> := enum<open>:
         @doc("Continuous detection begins.")
         Active,
