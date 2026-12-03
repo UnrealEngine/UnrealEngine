@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/Find.h"
+#include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoStatus.h"
@@ -480,6 +481,14 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 				OutConfig.bDiskQuotaFromCommandLine = true;
 				return Config::ParseSizeParam(ParamValue);
 			}
+#if WITH_EDITOR
+			// The editor shares the game's config, but its install cache is separate and the editor may resize it to a
+			// user setting. Resize never goes below the configured quota, so the editor can configure a smaller one.
+			else if (FString EditorValueStr; GIsEditor && GConfig->GetString(TEXT("OnDemandInstall"), *FString::Printf(TEXT("%s.EditorDiskQuota"), ConfigPrefix), EditorValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(EditorValueStr);
+			}
+#endif // WITH_EDITOR
 			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
 			{
 				return Config::ParseSizeParam(ValueStr);
