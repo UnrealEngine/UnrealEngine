@@ -8,6 +8,7 @@
 #include "DetailFilter.h"
 #include "DetailsViewConfig.h"
 #include "DetailTreeNode.h"
+#include "Engine/TimerHandle.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IDetailsView.h"
 #include "IDetailsViewPrivate.h"
