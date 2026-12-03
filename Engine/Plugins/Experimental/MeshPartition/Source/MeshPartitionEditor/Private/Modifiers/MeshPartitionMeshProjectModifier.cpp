@@ -30,7 +30,7 @@ namespace MegaMeshMeshProjectModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static constexpr FGuid VersionKey(TEXT("63cf0199-4a7d-5e41-fdf7-eb965e6a9b04"));
+			static constexpr FGuid VersionKey(TEXT("8dba926b-b3d1-4f51-9b82-77aa80094cfa"));
 			return VersionKey;
 		}
 
@@ -184,7 +184,8 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 	const Geometry::FDynamicMeshAttributeSet* Attributes = ProjectionMesh.Attributes();
 	const Geometry::FDynamicMeshColorOverlay* ColorOverlay = Attributes && Attributes->HasPrimaryColors() ?
 		Attributes->PrimaryColors() : nullptr;
-	TArray<TFunction<float(int32 Tid, const FVector3f& BaryCoords)>> WeightSamplers; // 1:1 with WeightEntries
+	// 1:1 with WeightEntries. A sampler returns unset where the projection mesh has no value for the triangle.
+	TArray<TFunction<TOptional<float>(int32 Tid, const FVector3f& BaryCoords)>> WeightSamplers;
 	WeightSamplers.SetNum(OptionalParams.WeightEntries.Num());
 
 	if (Attributes)
@@ -198,8 +199,12 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				{
 					continue;
 				}
-				WeightSamplers[EntryIndex] = [ColorOverlay, VertexColorIndex = Entry.VertexColorIndex](int32 Tid, const FVector3f& BaryCoords)
+				WeightSamplers[EntryIndex] = [ColorOverlay, VertexColorIndex = Entry.VertexColorIndex](int32 Tid, const FVector3f& BaryCoords) -> TOptional<float>
 				{
+					if (!ColorOverlay->IsSetTriangle(Tid))
+					{
+						return {};
+					}
 					FVector4f Color;
 					ColorOverlay->GetTriBaryInterpolate(Tid, &BaryCoords.X, &Color.X);
 					return Color[VertexColorIndex];
@@ -217,7 +222,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				{
 					if (Attributes->GetWeightLayer(LayerIndex)->GetName() == Entry.SourceWeightChannelName)
 					{
-						WeightSamplers[EntryIndex] = [&ProjectionMesh, WeightOverlay = Attributes->GetWeightLayer(LayerIndex)](int32 Tid, const FVector3f& BaryCoords)
+						WeightSamplers[EntryIndex] = [&ProjectionMesh, WeightOverlay = Attributes->GetWeightLayer(LayerIndex)](int32 Tid, const FVector3f& BaryCoords) -> TOptional<float>
 						{
 							Geometry::FIndex3i Tri = ProjectionMesh.GetTriangle(Tid);
 							FVector3f TriWeights;
@@ -232,7 +237,9 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 			}
 		}//end initializing sample functions
 	}//end if have attributes
-	
+
+	// Only Min/Max can reject height values, so only they mask weights with bApplyHeightMinMaxBlend
+	const bool bHeightUsesMinMaxBlend = OptionalParams.BlendMode != MeshPartition::EProjectModifierBlendMode::Set;
 
 	for (int VertexIndex = 0; VertexIndex < MeshView.VertexCount(); ++VertexIndex)
 	{
@@ -288,8 +295,15 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 			FVector3d ProjectionSpaceDestination = ProjectionSpaceHitLocation;
 			bool bAdjustedDestination = false;
 			
+			// Set before any early return, since weights use it even where the height is not written
+			HeightFalloffAlpha = Utils::GetRectangleFalloffAlpha(FVector2d(ProjectionSpaceRayOrigin), HeightFalloffData);
+
 			if (OptionalParams.BlendMode != MeshPartition::EProjectModifierBlendMode::Set)
 			{
+				MinMaxHeightDelta = (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Max)
+					? ProjectionOriginalVertPosition.Z - ProjectionSpaceHitLocation.Z
+					: ProjectionSpaceHitLocation.Z - ProjectionOriginalVertPosition.Z;
+
 				if (OptionalParams.BlendSoftnessInProjectionSpace <= 0)
 				{
 					bool bWouldRaise = ProjectionSpaceHitLocation.Z > ProjectionOriginalVertPosition.Z;
@@ -304,7 +318,6 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 					// Apply BlendSoftness
 					if (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Max)
 					{
-						MinMaxHeightDelta = ProjectionOriginalVertPosition.Z - ProjectionSpaceHitLocation.Z;
 						ProjectionSpaceDestination.Z = FMathd::SmoothMax(
 							ProjectionOriginalVertPosition.Z, 
 							ProjectionSpaceHitLocation.Z, 
@@ -312,7 +325,6 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 					}
 					else // MeshPartition::EProjectModifierBlendMode::Min
 					{
-						MinMaxHeightDelta = ProjectionSpaceHitLocation.Z - ProjectionOriginalVertPosition.Z;
 						ProjectionSpaceDestination.Z = FMathd::SmoothMin(
 							ProjectionOriginalVertPosition.Z, 
 							ProjectionSpaceHitLocation.Z, 
@@ -324,7 +336,6 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				}
 			}
 
-			HeightFalloffAlpha = Utils::GetRectangleFalloffAlpha(FVector2d(ProjectionSpaceRayOrigin), HeightFalloffData);
 			if (HeightFalloffAlpha <= UE_DOUBLE_SMALL_NUMBER)
 			{
 				// No need to write if alpha is zero
@@ -366,7 +377,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				// Using custom falloff for weights, not the height one
 				WeightAlpha = Utils::GetRectangleFalloffAlpha(FVector2d(ProjectionSpaceRayOrigin), *WeightFalloffData[WeightEntryIndex]);
 			}
-			if (Entry.HeightMinMaxBlendDistance.IsSet() && MinMaxHeightDelta > -*Entry.HeightMinMaxBlendDistance)
+			if (bHeightUsesMinMaxBlend && Entry.HeightMinMaxBlendDistance.IsSet() && MinMaxHeightDelta > -*Entry.HeightMinMaxBlendDistance)
 			{
 				WeightAlpha *= (Entry.HeightMinMaxBlendDistance == 0.0) ? 0.0 // MinMaxHeightDelta known to be positive if HeightMinMaxBlendDistance was 0, so mask out
 					// Already clamped to be lower than 1 by the if statement above
@@ -376,7 +387,12 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 			if (WeightAlpha >= UE_DOUBLE_SMALL_NUMBER)
 			{
 				const double CurrentValue = MeshView.GetVertexAttributeWeight(Entry.WeightChannelName, VertexIndex);
-				float DesiredValue = WeightSamplers[WeightEntryIndex](HitTid, HitBaryCoordsFloat);
+				const TOptional<float> SampledValue = WeightSamplers[WeightEntryIndex](HitTid, HitBaryCoordsFloat);
+				if (!SampledValue.IsSet())
+				{
+					continue;
+				}
+				const float DesiredValue = *SampledValue;
 
 				if (Entry.BlendMode != MeshPartition::EProjectModifierBlendMode::Set)
 				{
@@ -658,7 +674,7 @@ void UMeshProjectModifier::GatherDependencies(MeshPartition::IDependencyInterfac
 				break;
 			}
 		}
-		if (Entry.bApplyHeightMinMaxBlend)
+		if (BlendMode != MeshPartition::EProjectModifierBlendMode::Set && Entry.bApplyHeightMinMaxBlend)
 		{
 			Dependencies += Entry.HeightMinMaxBlendDistance;
 		}

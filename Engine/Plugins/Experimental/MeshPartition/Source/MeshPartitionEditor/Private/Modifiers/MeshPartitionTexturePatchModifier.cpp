@@ -459,6 +459,12 @@ private:
 	Utils::TAsyncTransform<FData> Data;
 };
 
+// Height blend modes that can reject height values, so weights may use bApplyHeightMinMaxBlend
+static bool IsMinMaxBlendMode(const MeshPartition::ETexturePatchBlendMode BlendMode)
+{
+	return BlendMode == MeshPartition::ETexturePatchBlendMode::Min || BlendMode == MeshPartition::ETexturePatchBlendMode::Max;
+}
+
 // Combines values in using the alpha
 inline double BlendValues(
 	double CurrentValue, double NewValue, double Alpha, MeshPartition::ETexturePatchBlendMode BlendMode,
@@ -535,6 +541,7 @@ public:
 		, LocalBounds(FVector3d(-LocalPatchExtent, -InBackgroundOp.VerticalPatchExtentDown),
 					FVector3d( LocalPatchExtent,  InBackgroundOp.VerticalPatchExtentUp))
 		, MeshToWorld(InMeshToWorld)
+		, bHeightUsesMinMaxBlend(InBackgroundOp.HeightChannel.IsSet() && IsMinMaxBlendMode(InBackgroundOp.HeightChannel->BlendMode))
 	{
 		if (BackgroundOp.HeightChannel)
 		{
@@ -661,7 +668,7 @@ public:
 			double Alpha = FTexturePatchModifierOp::GetAlphaValue(WeightChannelEntry, SamplingCoordinates, Value);
 			Alpha *= FTexturePatchModifierOp::GetFalloffAlpha(LocalPatchExtent, Local2DPosition, WeightChannelEntry, WeightFalloffs[EntryIndex]);
 
-			if (WeightChannelEntry.bApplyHeightMinMaxBlend && MinMaxHeightDelta > -WeightChannelEntry.HeightMinMaxBlendDistance)
+			if (bHeightUsesMinMaxBlend && WeightChannelEntry.bApplyHeightMinMaxBlend && MinMaxHeightDelta > -WeightChannelEntry.HeightMinMaxBlendDistance)
 			{
 				Alpha *= (WeightChannelEntry.HeightMinMaxBlendDistance == 0.0) ? 0.0 // Known to be positive if HeightMinMaxBlendDistance was 0, so mask out
 					// Already clamped to be lower than 1 by the if statement above
@@ -683,6 +690,7 @@ private:
 	FVector2D LocalPatchExtent;
 	const Geometry::FAxisAlignedBox3d LocalBounds;
 	const FTransform3d& MeshToWorld;
+	const bool bHeightUsesMinMaxBlend;
 	FTexturePatchModifierOp::FFalloffData HeightFalloff;
 	TArray<FTexturePatchModifierOp::FFalloffData> WeightFalloffs;
 };
@@ -2240,6 +2248,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 	}
 
 	// dependencies for weight apply
+	const bool bHeightUsesMinMaxBlend = HeightChannel && HeightChannelField && IsMinMaxBlendMode(HeightChannel->BlendMode);
 	for (int32 Index = 0, Num = FMath::Min(WeightChannels.Num(), WeightChannelFields.Num()); Index < Num; ++Index)
 	{
 		const TObjectPtr<MeshPartition::UTexturePatchWeightEntry>& WeightChannel = WeightChannels[Index];
@@ -2255,7 +2264,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 			GatherDependenciesForGetAdjustedTextureValue(Weight, *WeightChannelField);
 			GatherDependenciesForGetAlphaValue(Weight, *WeightChannelField);
 			GatherDependenciesForGetFalloffAlpha(Weight);
-			if (Weight.bApplyHeightMinMaxBlend)
+			if (bHeightUsesMinMaxBlend && Weight.bApplyHeightMinMaxBlend)
 			{
 				Dependencies += Weight.HeightMinMaxBlendDistance;
 			}
