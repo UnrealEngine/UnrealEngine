@@ -52,9 +52,6 @@ FOpenGLTextureFormat GOpenGLTextureFormats[PF_MAX];
 /** Device is necessary for vertex buffers, so they can reach the global device on destruction, and tell it to reset vertex array caches */
 static FOpenGLDynamicRHI* PrivateOpenGLDevicePtr = NULL;
 
-/** true if we're not using UBOs. */
-bool GUseEmulatedUniformBuffers;
-
 bool GOpenGLTexelBufferDrawWait = false;
 static FAutoConsoleVariableRef CVarTexelBufferDrawWait(
 	TEXT("r.OpenGL.TexelBufferDrawWait"),
@@ -919,9 +916,6 @@ static void InitRHICapabilitiesForGL()
 	// OpenGL ES does not support glTextureView
 	GRHISupportsTextureViews = false;
 
-	// By default use emulated UBs on mobile
-	GUseEmulatedUniformBuffers = IsUsingEmulatedUniformBuffers(GMaxRHIShaderPlatform);
-
 	FString FeatureLevelName;
 	GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
 	FString ShaderPlatformName = LegacyShaderPlatformToShaderFormat(GMaxRHIShaderPlatform).ToString();
@@ -1210,14 +1204,6 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 	{
 		EnableIdealGPUCaptureOptions(true);
 
-		// Disable persistent mapping
-		{
-			auto* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("OpenGL.UBODirectWrite"));
-			if (CVar)
-			{
-				CVar->Set(false);
-			}
-		}
 		{
 			auto* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("OpenGL.UseStagingBuffer"));
 			if (CVar)

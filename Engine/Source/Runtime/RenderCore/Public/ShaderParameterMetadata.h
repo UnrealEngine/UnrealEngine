@@ -177,9 +177,6 @@ public:
 	{
 		None = 0,
 
-		/** On platforms that support emulated uniform buffers, disable them for this uniform buffer */
-		NoEmulatedUniformBuffer = 1 << 0,
-
 		/** This struct needs its members reflected for binding information. */
 		NeedsReflectedMembers = 1 << 2,
 

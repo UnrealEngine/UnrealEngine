@@ -574,40 +574,19 @@ typedef TRefCountPtr<FOpenGLEUniformBufferData> FOpenGLEUniformBufferDataRef;
 class FOpenGLUniformBuffer : public FRHIUniformBuffer
 {
 public:
-	/** The GL resource for this uniform buffer. */
-	GLuint Resource;
-
-	/** The offset of the uniform buffer's contents in the resource. */
-	uint32 Offset;
-
-	/** The data range size of uniform buffer's contents in the resource. */
-	uint32 RangeSize;
-
-	/** When using a persistently mapped buffer this is a pointer to the CPU accessible data. */
-	uint8* PersistentlyMappedBuffer;
-
 	/** Unique ID for state shadowing purposes. */
 	uint32 UniqueID;
 
-	/** Emulated uniform data for ES2. */
+	/** CPU copy of the constants, copied into the program's packed uniform arrays at draw time. */
 	FOpenGLEUniformBufferDataRef EmulatedBufferData;
 
-	/** The size of the buffer allocated to hold the uniform buffer contents. May be larger than necessary. */
+	/** The size of EmulatedBufferData. May be larger than necessary. */
 	uint32 AllocatedSize;
 
 	/** True if the uniform buffer is not used across frames. */
 	bool bStreamDraw;
 
-	/** True if the uniform buffer is emulated */
-	bool bIsEmulatedUniformBuffer;
-
-	/** True if Resource belongs to this UniformBuffer */
-	bool bOwnsResource;
-
-	/** Initialization constructor. */
-	FOpenGLUniformBuffer(const FRHIUniformBufferLayout* InLayout);
-
-	void SetGLUniformBufferParams(GLuint InResource, uint32 InOffset, uint8* InPersistentlyMappedBuffer, uint32 InAllocatedSize, FOpenGLEUniformBufferDataRef InEmulatedBuffer, bool bInStreamDraw);
+	FOpenGLUniformBuffer(const FRHIUniformBufferLayout* InLayout, FOpenGLEUniformBufferDataRef InEmulatedBufferData, uint32 InAllocatedSize, bool bInStreamDraw);
 
 	/** Destructor. */
 	~FOpenGLUniformBuffer();

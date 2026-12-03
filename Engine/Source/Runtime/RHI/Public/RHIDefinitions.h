@@ -718,9 +718,6 @@ enum class ERHIUniformBufferFlags : uint8
 {
 	None                    = 0,
 
-	/** Whether to force a real uniform buffer when using emulated uniform buffers */
-	NoEmulatedUniformBuffer = 1 << 0,
-
 	/** Signals if the uniform buffer members need to be included in shader reflection */
 	NeedsReflectedMembers   = 1 << 1,
 

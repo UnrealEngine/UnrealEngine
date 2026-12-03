@@ -1351,19 +1351,8 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 
 		if (BoundUniformBuffers[BufferIndex])
 		{
-			FRHIUniformBuffer* UB = BoundUniformBuffers[BufferIndex];
-			FOpenGLUniformBuffer* GLUB = ((FOpenGLUniformBuffer*)UB);
-			Buffer = GLUB->Resource;
-
-			if (GLUB->bIsEmulatedUniformBuffer)
-			{
-				continue;
-			}
-
-			Size = GLUB->RangeSize;
-			Offset = GLUB->Offset + DynamicOffsets[BufferIndex];
-			// make sure range is within bounds of the buffer
-			ensure(GLUB->AllocatedSize >= (Offset + Size));
+			// Emulated, uploaded by CommitPackedUniformBuffers.
+			continue;
 		}
 		else if (FRHIShaderResourceView* BlockSRV = BoundUniformBlocks[BufferIndex])
 		{
@@ -3455,11 +3444,6 @@ void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgra
 			const FOpenGLUniformBuffer* UniformBuffer = (FOpenGLUniformBuffer*)RHIUniformBuffers[BufferIndex];
 			check(UniformBuffer);
 
-			if (!UniformBuffer->bIsEmulatedUniformBuffer)
-			{
-				continue;
-			}
-
 			const uint32* RESTRICT SourceData = UniformBuffer->EmulatedBufferData->Data.GetData();
 			for (int32 InfoIndex = LastInfoIndex; InfoIndex < UniformBuffersCopyInfo.Num(); ++InfoIndex)
 			{
@@ -3495,11 +3479,6 @@ void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgra
 			}
 
 			const FOpenGLUniformBuffer* UniformBuffer = (FOpenGLUniformBuffer*)RHIUniformBuffers[BufferIndex];
-
-			if (UniformBuffer && !UniformBuffer->bIsEmulatedUniformBuffer)
-			{
-				continue;
-			}
 
 			// Workaround for null UBs (FORT-323429), additional logging here is to give us a chance to investigate the higher level issue causing the null UB.
 #if !UE_BUILD_SHIPPING

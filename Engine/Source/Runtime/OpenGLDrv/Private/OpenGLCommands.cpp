@@ -919,11 +919,6 @@ void FOpenGLDynamicRHI::BindUniformBuffer(EShaderFrequency ShaderFrequency, uint
 	// A regular UB now occupies this slot, clear any stale UBO tracking.
 	PendingState.BoundUniformBlocks[ShaderFrequency][BufferIndex] = nullptr;
 	PendingState.ActiveUniformBlocksMask[ShaderFrequency] &= ~(1u << BufferIndex);
-
-	if (!GUseEmulatedUniformBuffers || !((FOpenGLUniformBuffer*)BufferRHI)->bIsEmulatedUniformBuffer)
-	{
-		PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
-	}
 }
 
 // Worst case GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT across supported devices. Only used to validate offsets.
@@ -2080,14 +2075,11 @@ void FOpenGLDynamicRHI::CommitNonComputeShaderConstants()
 	VERIFY_GL_SCOPE();
 
 	FOpenGLLinkedProgram* LinkedProgram = PendingState.BoundShaderState->LinkedProgram;
-	if (GUseEmulatedUniformBuffers)
+	PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_VERTEX].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_VERTEX, PendingState.BoundUniformBuffers[SF_Vertex], PendingState.BoundUniformBlocks[SF_Vertex], PendingState.BoundShaderState->GetVertexShader()->UniformBuffersCopyInfo);
+	PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_PIXEL].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_PIXEL, PendingState.BoundUniformBuffers[SF_Pixel], PendingState.BoundUniformBlocks[SF_Pixel], PendingState.BoundShaderState->GetPixelShader()->UniformBuffersCopyInfo);
+	if (PendingState.BoundShaderState->GetGeometryShader())
 	{
-		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_VERTEX].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_VERTEX, PendingState.BoundUniformBuffers[SF_Vertex], PendingState.BoundUniformBlocks[SF_Vertex], PendingState.BoundShaderState->GetVertexShader()->UniformBuffersCopyInfo);
-		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_PIXEL].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_PIXEL, PendingState.BoundUniformBuffers[SF_Pixel], PendingState.BoundUniformBlocks[SF_Pixel], PendingState.BoundShaderState->GetPixelShader()->UniformBuffersCopyInfo);
-		if (PendingState.BoundShaderState->GetGeometryShader())
-		{
-			PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_GEOMETRY].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_GEOMETRY, PendingState.BoundUniformBuffers[SF_Geometry], PendingState.BoundUniformBlocks[SF_Geometry], PendingState.BoundShaderState->GetGeometryShader()->UniformBuffersCopyInfo);
-		}
+		PendingState.ShaderParameters[CrossCompiler::SHADER_STAGE_GEOMETRY].CommitPackedUniformBuffers(LinkedProgram, CrossCompiler::SHADER_STAGE_GEOMETRY, PendingState.BoundUniformBuffers[SF_Geometry], PendingState.BoundUniformBlocks[SF_Geometry], PendingState.BoundShaderState->GetGeometryShader()->UniformBuffersCopyInfo);
 	}
 
 	ApplyUniformBlockOffsets(SF_Vertex);

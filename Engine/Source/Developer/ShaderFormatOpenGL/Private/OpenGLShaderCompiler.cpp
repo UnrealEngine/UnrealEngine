@@ -1507,9 +1507,10 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 		}
 		else
 		{
-			const FUniformBufferEntry* UniformBufferEntry = ShaderInput.Environment.UniformBufferMap.Find(Binding->name);
+			// Uniform blocks are bound as real UBOs.
+			const bool bIsUniformBlock = FString(Binding->name).StartsWith(UE::ShaderParameters::UniformBlockCBufferPrefix, ESearchCase::CaseSensitive);
 
-			if (bEmulatedUBs && (UniformBufferEntry == nullptr || !EnumHasAnyFlags(UniformBufferEntry->Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer)))
+			if (bEmulatedUBs && !bIsUniformBlock)
 			{
 				check(UBOIndices);
 				uint32 Index = FPlatformMath::CountTrailingZeros(UBOIndices);

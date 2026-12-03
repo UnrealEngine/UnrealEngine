@@ -512,6 +512,9 @@ FShaderParametersMetadata::FShaderParametersMetadata(
 	else
 	{
 		check(ShaderVariableName);
+		// Reserved for uniform block cbuffers, which shader compilers (e.g. OpenGL) identify by this prefix.
+		checkf(!FStringView(ShaderVariableName).StartsWith(UE::ShaderParameters::UniformBlockCBufferPrefix, ESearchCase::CaseSensitive),
+			TEXT("Uniform buffer %s: shader variable names must not start with %s."), ShaderVariableName, UE::ShaderParameters::UniformBlockCBufferPrefix);
 	}
 	
 	// must ensure the global classes are full initialized before us
@@ -675,11 +678,6 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 	FRHIUniformBufferLayoutInitializer LocalLayoutInitializer(LayoutName);
 	FRHIUniformBufferLayoutInitializer& LayoutInitializer = OutLayoutInitializer ? *OutLayoutInitializer : LocalLayoutInitializer;
 	LayoutInitializer.ConstantBufferSize = Size;
-
-	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer))
-	{
-		EnumAddFlags(LayoutInitializer.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
-	}
 
 	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NeedsReflectedMembers))
 	{
@@ -1196,7 +1194,6 @@ static void RegisterUniformBlockEntries(const TCHAR* UniformBufferName, const FS
 
 			FUniformBufferEntry Entry;
 			Entry.MemberNameBuffer = MakeShareable(new TArray<TCHAR>());
-			EnumAddFlags(Entry.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
 			UniformBufferMap.Add(CBufferName, Entry);
 		}
 		else if (BaseType == UBMT_NESTED_STRUCT && Member.GetNumElements() == 0)
@@ -1225,10 +1222,6 @@ void FShaderParametersMetadata::AddResourceTableEntries(FShaderResourceTableMap&
 	UniformBufferEntry.LayoutHash = IsLayoutInitialized() ? GetLayout().GetHash() : 0;
 	UniformBufferEntry.BindingFlags = BindingFlags;
 
-	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer))
-	{
-		EnumAddFlags(UniformBufferEntry.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
-	}
 	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NeedsReflectedMembers))
 	{
 		EnumAddFlags(UniformBufferEntry.Flags, ERHIUniformBufferFlags::NeedsReflectedMembers);
