@@ -174,32 +174,23 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// A failed COMPLETE carries the error's own text rather than a log level, and folds it to Errors
-	// alongside its status.
+	// A failed COMPLETE folds its status but not its error message: Lore also logs the failure at
+	// ERROR, and that log is what puts it in Errors, so folding the message too would report it twice.
 	{
 		const FString      ErrorMessage = TEXT("repository is locked");
+		const lore_event_t ErrorLog     = MakeLogEvent(LORE_LOG_LEVEL_ERROR, ErrorMessage);
 		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, ErrorMessage);
 
 		FLoreResult Result;
+		FoldEvent(FLoreEventView(ErrorLog), Result, ELoreFoldChannels::All);
 		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::All);
 
-		TestEqual(TEXT("A failed COMPLETE folds its error message into Errors"),
+		TestEqual(TEXT("A failure logged at ERROR and then completed is in Errors once"),
 			Result.Errors, TArray<FString>{ ErrorMessage });
-		TestEqual(TEXT("A failed COMPLETE folds its message nowhere else"), TotalChannelEntries(Result), 1);
-		TestEqual(TEXT("A failed COMPLETE still folds its status"), Result.StatusCode, 3);
-	}
-
-	// A failure without a message adds no empty entry: Errors holds text, not one line per failure.
-	{
-		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, FString());
-
-		FLoreResult Result;
-		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::All);
-
-		TestEqual(FString::Printf(TEXT("A failed COMPLETE without a message folds no text -- %s"),
+		TestEqual(FString::Printf(TEXT("A failed COMPLETE folds no text of its own -- %s"),
 				*DescribeChannels(Result)),
-			TotalChannelEntries(Result), 0);
-		TestEqual(TEXT("A failed COMPLETE without a message still folds its status"), Result.StatusCode, 3);
+			TotalChannelEntries(Result), 1);
+		TestEqual(TEXT("A failed COMPLETE still folds its status"), Result.StatusCode, 3);
 	}
 
 	// COMPLETE carries the status, and only the status: IsSuccess() also wants END, which the fold
@@ -280,9 +271,9 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 			Result.Trace, TArray<FString>{ TEXT("three") });
 		TestEqual(TEXT("A DEBUG log accumulates alongside them"),
 			Result.Debug, TArray<FString>{ TEXT("six") });
-		TestEqual(TEXT("ERROR logs and a failed COMPLETE's message share Errors, in arrival order"),
-			Result.Errors, TArray<FString>{ TEXT("four"), TEXT("seven"), TEXT("nine") });
-		TestEqual(TEXT("Ten mixed events lose nothing"), TotalChannelEntries(Result), 8);
+		TestEqual(TEXT("ERROR logs accumulate in Errors in arrival order, without the failed COMPLETE's message"),
+			Result.Errors, TArray<FString>{ TEXT("four"), TEXT("seven") });
+		TestEqual(TEXT("Ten mixed events lose no log text"), TotalChannelEntries(Result), 7);
 		TestEqual(TEXT("The stream's COMPLETE still folds its status"), Result.StatusCode, 7);
 	}
 
@@ -342,24 +333,12 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 		FoldEvent(FLoreEventView(InfoLog),      Result, ELoreFoldChannels::Errors);
 		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::Errors);
 
-		TestEqual(TEXT("An Errors-only mask keeps both an ERROR log and a failed COMPLETE's message"),
-			Result.Errors, TArray<FString>{ TEXT("error log"), TEXT("failed complete") });
+		TestEqual(TEXT("An Errors-only mask keeps the ERROR log"),
+			Result.Errors, TArray<FString>{ TEXT("error log") });
 		TestEqual(FString::Printf(TEXT("An Errors-only mask drops every other channel -- %s"),
 				*DescribeChannels(Result)),
-			TotalChannelEntries(Result), 2);
-	}
-
-	// A mask without Errors drops a failed COMPLETE's message, and still takes its status.
-	{
-		const lore_event_t FailureEvent = MakeFailedCompleteEvent(7, TEXT("not asked for"));
-
-		FLoreResult Result;
-		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::Warnings);
-
-		TestEqual(FString::Printf(TEXT("A Warnings-only mask drops a failed COMPLETE's message -- %s"),
-				*DescribeChannels(Result)),
-			TotalChannelEntries(Result), 0);
-		TestEqual(TEXT("A Warnings-only mask still folds the status"), Result.StatusCode, 7);
+			TotalChannelEntries(Result), 1);
+		TestEqual(TEXT("An Errors-only mask still folds the status"), Result.StatusCode, 1);
 	}
 
 	// A two-bit mask keeps both of its channels and no others.
@@ -483,7 +462,7 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Folding leaves the outcome unchanged"), Result.IsSuccess());
 	}
 
-	// A failure's message arrives only on its COMPLETE, and the driver folds it from there.
+	// The driver folds a failed COMPLETE's status but not its message, which Lore also logs at ERROR.
 	{
 		const FLoreResult Result = LoreCore::Private::RunSync(Globals,
 			[&LogEvent, &FailedWithMessageEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
@@ -495,11 +474,11 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 			},
 			FLoreEventCallbackConfig([](FLoreEventView, uint64) {}, 0, ELoreFoldChannels::All));
 
-		TestEqual(TEXT("The driver folds a failed COMPLETE's message into Errors"),
-			Result.Errors, TArray<FString>{ TEXT("repository is locked") });
-		TestEqual(FString::Printf(TEXT("The driver folds the log and the message and nothing else -- %s"),
+		TestEqual(TEXT("The driver does not fold a failed COMPLETE's message into Errors"),
+			Result.Errors.Num(), 0);
+		TestEqual(FString::Printf(TEXT("The driver folds the log and nothing else -- %s"),
 				*DescribeChannels(Result)),
-			TotalChannelEntries(Result), 2);
+			TotalChannelEntries(Result), 1);
 		TestEqual(TEXT("A failed COMPLETE sets the status to its code"), Result.StatusCode, 7);
 		TestFalse(TEXT("A failed COMPLETE is not a success"), Result.IsSuccess());
 	}
@@ -1085,11 +1064,11 @@ bool FLoreRunAsyncTest::RunTest(const FString& Parameters)
 
 			TestEqual(TEXT("The driver folds an INFO log into Messages"),
 				Result.Messages, TArray<FString>{ LogMessage });
-			TestEqual(TEXT("The driver folds a failed COMPLETE's message into Errors"),
-				Result.Errors, TArray<FString>{ TEXT("repository is locked") });
+			TestEqual(TEXT("The driver does not fold a failed COMPLETE's message into Errors"),
+				Result.Errors.Num(), 0);
 			TestEqual(FString::Printf(TEXT("The driver folds nowhere else -- %s"),
 					*DescribeChannels(Result)),
-				TotalChannelEntries(Result), 2);
+				TotalChannelEntries(Result), 1);
 			TestEqual(TEXT("A COMPLETE of seven sets the status to seven"), Result.StatusCode, 7);
 			TestFalse(TEXT("A COMPLETE of seven is not a success"), Result.IsSuccess());
 		}

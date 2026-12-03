@@ -16,8 +16,10 @@ namespace LoreCore::Private
 
 /**
  * Accumulates one event's standard payload into Result: log text into the channel its level names,
- * a COMPLETE status into StatusCode, and a COMPLETE error message into Errors. Appends only, so
- * folding a stream accumulates it.
+ * and a COMPLETE status into StatusCode. Appends only, so folding a stream accumulates it.
+ *
+ * A COMPLETE's error message is not folded: Lore also logs the failure at ERROR, so the log already
+ * puts it in Errors, with its trace. The detail stays on the event for a handler that wants it.
  *
  * A channel the caller did not ask for is not transcoded, which is the point of asking. The status
  * is not a channel and is always taken: it is a scalar, and the result means nothing without it.
@@ -71,18 +73,6 @@ void FoldEvent(const FLoreEventView& Event, FLoreResult& Result, ELoreFoldChanne
 	if (const FLoreCompleteEventDataView Complete = Event.AsComplete())
 	{
 		Result.StatusCode = Complete.GetStatus();
-
-		// A failure's message arrives only here, so it is the Errors channel's to take. The message
-		// alone: the code is the status above, and the trace stays on the event for a handler that
-		// wants it.
-		if (EnumHasAnyFlags(Channels, ELoreFoldChannels::Errors))
-		{
-			const FLoreStringView ErrorMessage = Complete.GetError().GetMessage();
-			if (!ErrorMessage.IsEmpty())
-			{
-				Result.Errors.Add(ErrorMessage.ToString());
-			}
-		}
 	}
 
 	// END is a lifetime signal rather than a payload, so it folds to nothing; so does every event
