@@ -11,8 +11,11 @@ class ASTContext;
 class CallExpr;
 class Decl;
 class DeclRefExpr;
+class Expr;
 class FunctionDecl;
+class ParmVarDecl;
 class Sema;
+class SourceLocation;
 class Stmt;
 }  // namespace clang
 
@@ -73,6 +76,14 @@ public:
     // cannot be instantiated, typically an `infer` declaration defined in
     // another TU, it resolves to `enable`.
     autortfm_mode ResolveMode(const FunctionDecl* FD);
+
+    // Called from Sema argument-gathering hooks when an argument is passed to
+    // a parameter. If `Param` carries [[clang::autortfm_arg_must_be_enabled]]
+    // with a true/absent condition, records the argument check to be validated
+    // at end-of-TU after infer resolution settles target modes.
+    void RecordArgMustBeEnabledCheck(const Expr* Arg,
+                                     const ParmVarDecl* Param,
+                                     SourceLocation CallLoc);
 
     // Called from Sema::ActOnEndOfTranslationUnit after pending instantiations
     // have been processed. Resolves and freezes the global remainder as one

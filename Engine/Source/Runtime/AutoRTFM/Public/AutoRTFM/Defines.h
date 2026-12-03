@@ -112,6 +112,17 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 // so it can gate the requirement per template instantiation.
 #define AUTORTFM_CALLER_MUST_BE_ENABLED_IF(...) [[clang::autortfm_caller_must_be_enabled(__VA_ARGS__)]]
 
+// Requires the compiler to verify that the callable argument is not
+// AutoRTFM-disabled. Null pointer constants are rejected. An indirect
+// function pointer is accepted only when forwarded from another parameter
+// with the same requirement.
+#define AUTORTFM_ARG_MUST_BE_ENABLED [[clang::autortfm_arg_must_be_enabled]]
+
+// Applies the AUTORTFM_ARG_MUST_BE_ENABLED annotation if the condition argument
+// evaluates to true. The condition may depend on template parameters, so it can
+// gate the requirement per template instantiation (e.g., delegate user policies).
+#define AUTORTFM_ARG_MUST_BE_ENABLED_IF(...) [[clang::autortfm_arg_must_be_enabled(__VA_ARGS__)]]
+
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
 // AutoRTFM mode of the caller function.
@@ -164,6 +175,8 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define AUTORTFM_OVERRIDE_MAY_DISABLE
 #define AUTORTFM_CALLER_MUST_BE_ENABLED
 #define AUTORTFM_CALLER_MUST_BE_ENABLED_IF(...)
+#define AUTORTFM_ARG_MUST_BE_ENABLED
+#define AUTORTFM_ARG_MUST_BE_ENABLED_IF(...)
 #define AUTORTFM_IMPLICIT_ENABLE
 #define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable

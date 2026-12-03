@@ -1,0 +1,162 @@
+Subject: Add autortfm_arg_must_be_enabled parameter attribute
+
+---
+ clang/include/clang/Basic/Attr.td             |  8 +++++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 18 +++++++++++
+ clang/lib/Sema/SemaDeclAttr.cpp               |  4 +++
+ clang/lib/Sema/SemaExpr.cpp                   |  4 +++
+ clang/lib/Sema/SemaOverload.cpp               |  5 +++
+ .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 31 +++++++++++++++++++
+ 6 files changed, 70 insertions(+)
+
+diff --git a/clang/include/clang/Basic/Attr.td b/clang/include/clang/Basic/Attr.td
+--- a/clang/include/clang/Basic/Attr.td
++++ b/clang/include/clang/Basic/Attr.td
+@@ -2457,6 +2457,14 @@ def AutoRTFMCallerMustBeEnabled : DeclOrStmtAttr {
+   let PragmaAttributeSupport = 1;
+ }
+ 
++def AutoRTFMArgMustBeEnabled : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm_arg_must_be_enabled">, GCC<"autortfm_arg_must_be_enabled">];
++  let Args = [ExprArgument<"Condition", /*opt=*/1>];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[ParmVar]>;
++  let TemplateDependent = 1;
++}
++
+ def AutoRTFMResolvedMode : InheritableAttr {
+   // This attribute has no spellings as it is only ever created implicitly.
+   // It carries the AutoRTFM mode that inference settled on for a function
+diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+--- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
++++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+@@ -14463,6 +14463,24 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
+   "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
+   "from a AutoRTFM-open or AutoRTFM-disabled function">;
+ 
++def err_autortfm_arg_must_be_enabled_disabled : Error<
++  "cannot pass AutoRTFM-disabled "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 to parameter requiring an AutoRTFM-enabled callable">;
++def err_autortfm_arg_must_be_enabled_unverifiable : Error<
++  "cannot verify AutoRTFM mode of indirect function pointer passed to "
++  "parameter requiring an AutoRTFM-enabled callable">;
++def err_autortfm_arg_must_be_enabled_null : Error<
++  "null function pointer cannot be passed to parameter requiring an "
++  "AutoRTFM-enabled callable">;
++def note_autortfm_arg_must_be_enabled_param_here : Note<
++  "parameter requiring an AutoRTFM-enabled callable declared here">;
++def note_autortfm_arg_must_be_enabled_fixit : Note<
++  "to fix, either mark the target function AUTORTFM_ENABLE (or AUTORTFM_OPEN "
++  "if it is intentionally open) or pass the address of an enabled function "
++  "directly">;
++
+ // Symbol-export convention diagnostics (-Wunreal-engine-symbol-export).
+ def warn_export_entire_type : Warning<
+   "%select{class|struct|union|interface}1 %0 should not be exported; export "
+diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
+--- a/clang/lib/Sema/SemaDeclAttr.cpp
++++ b/clang/lib/Sema/SemaDeclAttr.cpp
+@@ -8500,6 +8500,10 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
+     clang::AutoRTFM::handleAutoRTFMCallerMustBeEnabledAttr(S, D, AL);
+     break;
+ 
++  case ParsedAttr::AT_AutoRTFMArgMustBeEnabled:
++    clang::AutoRTFM::handleAutoRTFMArgMustBeEnabledAttr(S, D, AL);
++    break;
++
+   case ParsedAttr::AT_TypeNullable:
+     handleNullableTypeAttr(S, D, AL);
+     break;
+diff --git a/clang/lib/Sema/SemaExpr.cpp b/clang/lib/Sema/SemaExpr.cpp
+--- a/clang/lib/Sema/SemaExpr.cpp
++++ b/clang/lib/Sema/SemaExpr.cpp
+@@ -33,6 +33,7 @@
+ #include "clang/AST/StmtVisitor.h"
+ #include "clang/AST/Type.h"
+ #include "clang/AST/TypeLoc.h"
++#include "clang/AutoRTFM/ModeResolution.h"
+ #include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/Builtins.h"
+ #include "clang/Basic/DiagnosticSema.h"
+@@ -6326,6 +6327,9 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
+       Arg = ArgExpr.getAs<Expr>();
+     }
+ 
++    if (AutoRTFMModeTracker)
++      AutoRTFMModeTracker->RecordArgMustBeEnabledCheck(Arg, Param, CallLoc);
++
+     // Check for array bounds violations for each argument to the call. This
+     // check only triggers warnings when the argument isn't a more complex Expr
+     // with its own checking, such as a BinaryOperator.
+diff --git a/clang/lib/Sema/SemaOverload.cpp b/clang/lib/Sema/SemaOverload.cpp
+--- a/clang/lib/Sema/SemaOverload.cpp
++++ b/clang/lib/Sema/SemaOverload.cpp
+@@ -21,6 +21,7 @@
+ #include "clang/AST/ExprObjC.h"
+ #include "clang/AST/Type.h"
+ #include "clang/AutoRTFM/AutoRTFM.h"
++#include "clang/AutoRTFM/ModeResolution.h"
+ #include "clang/Basic/Diagnostic.h"
+ #include "clang/Basic/DiagnosticOptions.h"
+ #include "clang/Basic/OperatorKinds.h"
+@@ -16090,6 +16091,10 @@ static bool PrepareArgumentsForCallToObjectOfClassType(
+       Arg = DefArg.getAs<Expr>();
+     }
+ 
++    if (S.AutoRTFMModeTracker)
++      S.AutoRTFMModeTracker->RecordArgMustBeEnabledCheck(
++          Arg, Method->getParamDecl(i), LParenLoc);
++
+     MethodArgs.push_back(Arg);
+   }
+   return IsError;
+diff --git a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
+--- a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
++++ b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
+@@ -374,6 +374,30 @@ static void instantiateDependentAutoRTFMCallerMustBeEnabledAttr(
+       S.getASTContext(), *A, Condition));
+ }
+ 
++static void instantiateDependentAutoRTFMArgMustBeEnabledAttr(
++    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
++    const AutoRTFMArgMustBeEnabledAttr *A, const Decl *Tmpl, Decl *New) {
++  Expr *Condition = nullptr;
++  if (Expr *const OldCondition = A->getCondition()) {
++    EnterExpressionEvaluationContext Unevaluated(
++        S, Sema::ExpressionEvaluationContext::ConstantEvaluated);
++    ExprResult Result = S.SubstExpr(OldCondition, TemplateArgs);
++    if (!Result.isInvalid()) {
++      Condition = Result.getAs<Expr>();
++      if (!Condition->isTypeDependent()) {
++        ExprResult Converted = S.PerformContextuallyConvertToBool(Condition);
++        if (!Converted.isInvalid()) {
++          Condition = Converted.get();
++        } else {
++          Condition = nullptr;
++        }
++      }
++    }
++  }
++  New->addAttr(new (S.getASTContext()) AutoRTFMArgMustBeEnabledAttr(
++      S.getASTContext(), *A, Condition));
++}
++
+ // Constructs and adds to New a new instance of CUDALaunchBoundsAttr using
+ // template A as the base and arguments from TemplateArgs.
+ static void instantiateDependentCUDALaunchBoundsAttr(
+@@ -1010,6 +1034,13 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
+       continue;
+     }
+ 
++    if (const auto *AutoRTFMArgMustBeEnabled =
++            dyn_cast<AutoRTFMArgMustBeEnabledAttr>(TmplAttr)) {
++      instantiateDependentAutoRTFMArgMustBeEnabledAttr(
++          *this, TemplateArgs, AutoRTFMArgMustBeEnabled, Tmpl, New);
++      continue;
++    }
++
+     if (const auto *CUDALaunchBounds =
+             dyn_cast<CUDALaunchBoundsAttr>(TmplAttr)) {
+       instantiateDependentCUDALaunchBoundsAttr(*this, TemplateArgs,

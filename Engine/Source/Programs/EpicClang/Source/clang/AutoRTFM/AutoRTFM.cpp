@@ -578,6 +578,52 @@ void handleAutoRTFMCallerMustBeEnabledAttr(Sema &S, Decl *D, const ParsedAttr &A
   D->addAttr(::new (S.Context) AutoRTFMCallerMustBeEnabledAttr(S.Context, AL, Condition));
 }
 
+void handleAutoRTFMArgMustBeEnabledAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.checkAtMostNumArgs(S, 1)) {
+    return;
+  }
+
+  Expr *Condition = nullptr;
+  if (AL.getNumArgs() > 0) {
+    Condition = AL.getArgAsExpr(0);
+    if (!Condition->isValueDependent()) {
+      QualType ConditionQT = Condition->getType();
+      if (!(ConditionQT->isBooleanType() || ConditionQT->isIntegerType())) {
+        S.Diag(AL.getLoc(), diag::err_autortfm_condition_not_bool_or_int)
+            << AL << ConditionQT.getAsString();
+        return;
+      }
+    }
+  }
+
+  if (D->hasAttr<AutoRTFMArgMustBeEnabledAttr>()) {
+    return;
+  }
+
+  D->addAttr(::new (S.Context) AutoRTFMArgMustBeEnabledAttr(S.Context, AL, Condition));
+}
+
+bool ArgMustBeEnabled(const ParmVarDecl* Param) {
+  if (!Param) {
+    return false;
+  }
+  for (const auto* Attr : Param->specific_attrs<AutoRTFMArgMustBeEnabledAttr>()) {
+    const Expr* Condition = Attr->getCondition();
+    if (!Condition) {
+      return true;
+    }
+    if (Condition->isValueDependent() || Condition->isTypeDependent()) {
+      continue;
+    }
+    bool Enabled = false;
+    if (Condition->EvaluateAsBooleanCondition(Enabled, Param->getASTContext()) &&
+        Enabled) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const char* ModeAttributeName(autortfm_mode Mode) {
   switch (Mode) {
     case autortfm_mode_enable:              return "AUTORTFM_ENABLE";

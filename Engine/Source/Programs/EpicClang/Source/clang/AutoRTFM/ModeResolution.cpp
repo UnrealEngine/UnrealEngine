@@ -76,6 +76,17 @@ bool IsCallerMustBeEnabledValidationSuppressed() {
     return NoValidateCallerMustBeEnabledOpt.getValue();
 }
 
+// Mirror of NoValidateDisabledCallsOpt above, for the arg-must-be-enabled
+// validator.
+llvm::cl::opt<bool> NoValidateArgMustBeEnabledOpt(
+    "autortfm-no-validate-arg-must-be-enabled",
+    llvm::cl::desc("Suppress the AutoRTFM arg-must-be-enabled validator"),
+    llvm::cl::init(false));
+
+bool IsArgMustBeEnabledValidationSuppressed() {
+    return NoValidateArgMustBeEnabledOpt.getValue();
+}
+
 // Per-function call-graph entry. The Callees vector holds every direct call
 // edge from this function to another FunctionDecl. Each edge records whether the
 // call is guaranteed open (see Edge::GuaranteedOpen), whether a guard the
@@ -1650,6 +1661,11 @@ struct ModeTracker::Impl {
     // Forwarded from ModeTracker::RecordFunctionBody().
     void RecordFunctionBody(const FunctionDecl* FD, Stmt* Body);
 
+    // Forwarded from ModeTracker::RecordArgMustBeEnabledCheck().
+    void RecordArgMustBeEnabledCheck(const Expr* Arg,
+                                     const ParmVarDecl* Param,
+                                     SourceLocation CallLoc);
+
     // Resolves FD's mode to a final value and never returns autortfm_mode_infer.
     // The mode is computed the first time it is queried, from the functions FD
     // transitively calls, and cached whenever that transitive set is fully known.
@@ -1873,6 +1889,22 @@ private:
     // and the APIs still no-op even under a runtime guard from non-enabled code.
     void ValidateCallerMustBeEnabled();
 
+    // Validates all recorded [[clang::autortfm_arg_must_be_enabled]] argument
+    // checks once infer resolution has settled target modes.
+    void ValidateArgMustBeEnabled();
+
+    struct ArgMustBeEnabledCheck {
+        enum class EKind {
+            DirectFunction,
+            NullPointer,
+            Unverifiable,
+        };
+        EKind Kind;
+        const FunctionDecl* Target = nullptr;
+        const ParmVarDecl* Param = nullptr;
+        SourceLocation ArgLoc;
+    };
+
     // Records the reachable bodies that never passed through Sema's
     // ActOnFinishFunctionBody, the hook that normally feeds RecordFunctionBody.
     // Until this runs they are invisible to every validator. Two kinds arrive that
@@ -1998,6 +2030,8 @@ private:
     // its closure incomplete instead of re-driving it. The outer pass freezes
     // the real answer once its closure is complete.
     llvm::DenseSet<const FunctionDecl*> InProgress;
+
+    llvm::SmallVector<ArgMustBeEnabledCheck, 16> ArgMustBeEnabledChecks;
 
     llvm::AutoRTFM::FExternalMappings ExternalMappings;
 
@@ -2341,6 +2375,9 @@ void ModeTracker::Impl::Finalize() {
         // Reads only unconditionally declared modes, so a partial graph cannot
         // affect it.
         ValidateCallerMustBeEnabled();
+        // Validates [[clang::autortfm_arg_must_be_enabled]] call sites once
+        // target modes have settled.
+        ValidateArgMustBeEnabled();
     }
     // All of the above is discarded with this Sema. When an AST file is being
     // produced, write what was settled onto the declarations so it survives.
@@ -2989,6 +3026,212 @@ void ModeTracker::Impl::ValidateCallerMustBeEnabled() {
     }
 }
 
+namespace {
+
+// Unwraps parens, implicit/explicit no-op casts, default-arg wrappers, etc.
+// to recover a directly referenced FunctionDecl (via `Func` or `&Class::Method`),
+// or distinguishes an explicit null pointer constant from an indirect/opaque
+// function-pointer expression.
+const Expr* StripArgExprWrappers(const Expr* E) {
+    while (E) {
+        E = E->IgnoreParens();
+        if (const auto* DAE = dyn_cast<CXXDefaultArgExpr>(E)) {
+            E = DAE->getExpr();
+            continue;
+        }
+        if (const auto* EWC = dyn_cast<ExprWithCleanups>(E)) {
+            E = EWC->getSubExpr();
+            continue;
+        }
+        if (const auto* MTE = dyn_cast<MaterializeTemporaryExpr>(E)) {
+            E = MTE->getSubExpr();
+            continue;
+        }
+        if (const auto* CE = dyn_cast<CastExpr>(E)) {
+            switch (CE->getCastKind()) {
+            case CK_FunctionToPointerDecay:
+            case CK_NoOp:
+            case CK_LValueToRValue:
+            case CK_BaseToDerivedMemberPointer:
+            case CK_DerivedToBaseMemberPointer:
+                E = CE->getSubExpr();
+                continue;
+            default:
+                break;
+            }
+        }
+        break;
+    }
+    return E;
+}
+
+}  // namespace
+
+void ModeTracker::Impl::RecordArgMustBeEnabledCheck(const Expr* Arg,
+                                                    const ParmVarDecl* Param,
+                                                    SourceLocation CallLoc) {
+    if (!Arg || !Param) {
+        return;
+    }
+    if (Arg->isValueDependent() || Arg->isTypeDependent() ||
+        Param->getType()->isDependentType()) {
+        return;
+    }
+    if (!ArgMustBeEnabled(Param)) {
+        return;
+    }
+
+    const SourceLocation ArgLoc =
+        Arg->getExprLoc().isValid() ? Arg->getExprLoc() : CallLoc;
+    const Expr* Stripped = StripArgExprWrappers(Arg);
+    if (!Stripped) {
+        ArgMustBeEnabledChecks.push_back(
+            {ArgMustBeEnabledCheck::EKind::Unverifiable, nullptr, Param, ArgLoc});
+        return;
+    }
+
+    // Detect explicit null pointer constants (nullptr, 0, NULL).
+    if (Stripped->isNullPointerConstant(
+            S.getASTContext(), Expr::NPC_ValueDependentIsNotNull) !=
+        Expr::NPCK_NotNull) {
+        ArgMustBeEnabledChecks.push_back(
+            {ArgMustBeEnabledCheck::EKind::NullPointer, nullptr, Param, ArgLoc});
+        return;
+    }
+
+    // Direct function reference (`Func`, `&Func`, `&Class::Method`).
+    const Expr* Inner = Stripped;
+    if (const auto* UO = dyn_cast<UnaryOperator>(Inner)) {
+        if (UO->getOpcode() == UO_AddrOf) {
+            Inner = UO->getSubExpr()->IgnoreParens();
+        }
+    }
+    if (const auto* DRE = dyn_cast<DeclRefExpr>(Inner)) {
+        if (const auto* FD = dyn_cast<FunctionDecl>(DRE->getDecl())) {
+            ArgMustBeEnabledChecks.push_back(
+                {ArgMustBeEnabledCheck::EKind::DirectFunction,
+                 FD->getCanonicalDecl(), Param, ArgLoc});
+            return;
+        }
+    }
+
+    // Use the lambda's call operator as the target of the mode check.
+    const QualType StrippedTy = Stripped->getType().getNonReferenceType();
+    if (const CXXRecordDecl* RD = StrippedTy->getAsCXXRecordDecl()) {
+        if (RD->isLambda()) {
+            if (const CXXMethodDecl* CallOp = RD->getLambdaCallOperator()) {
+                ArgMustBeEnabledChecks.push_back(
+                    {ArgMustBeEnabledCheck::EKind::DirectFunction,
+                     CallOp->getCanonicalDecl(), Param, ArgLoc});
+                return;
+            }
+        }
+    }
+
+    // Indirect function pointer or member function pointer variable/expression:
+    // cannot statically verify its AutoRTFM mode.
+    //
+    // Allow forwarding from an enclosing function's own parameter that is
+    // itself marked [[clang::autortfm_arg_must_be_enabled]] (e.g., AddRaw
+    // forwarding InFunc to CreateRaw, or AddLambda forwarding Forward<F>(InFunctor)
+    // to CreateLambda). The outer call site checks the actual argument passed in.
+    const Expr* ForwardInner = Stripped;
+    if (const auto* Call = dyn_cast<CallExpr>(ForwardInner)) {
+        if (Call->getNumArgs() == 1) {
+            if (const FunctionDecl* Callee = Call->getDirectCallee()) {
+                const StringRef Name = Callee->getName();
+                const bool bIsStdForward =
+                    Callee->isInStdNamespace() &&
+                    (Name == "forward" || Name == "move");
+                const bool bIsGlobalUEForward =
+                    Callee->getDeclContext()->isTranslationUnit() &&
+                    (Name == "Forward" || Name == "MoveTemp");
+                if (bIsStdForward || bIsGlobalUEForward) {
+                    ForwardInner = StripArgExprWrappers(Call->getArg(0));
+                }
+            }
+        }
+    }
+    if (const auto* DRE = dyn_cast_or_null<DeclRefExpr>(ForwardInner)) {
+        if (const auto* ForwardingParam = dyn_cast<ParmVarDecl>(DRE->getDecl())) {
+            if (ArgMustBeEnabled(ForwardingParam)) {
+                return;
+            }
+        }
+    }
+
+    ArgMustBeEnabledChecks.push_back(
+        {ArgMustBeEnabledCheck::EKind::Unverifiable, nullptr, Param, ArgLoc});
+}
+
+void ModeTracker::Impl::ValidateArgMustBeEnabled() {
+    if (IsArgMustBeEnabledValidationSuppressed()) {
+        return;
+    }
+    DiagnosticsEngine& Diags = S.getDiagnostics();
+    for (const ArgMustBeEnabledCheck& Check : ArgMustBeEnabledChecks) {
+        switch (Check.Kind) {
+        case ArgMustBeEnabledCheck::EKind::NullPointer:
+            Diags.Report(Check.ArgLoc,
+                         diag::err_autortfm_arg_must_be_enabled_null);
+            if (Check.Param) {
+                Diags.Report(Check.Param->getLocation(),
+                             diag::note_autortfm_arg_must_be_enabled_param_here);
+            }
+            break;
+        case ArgMustBeEnabledCheck::EKind::Unverifiable:
+            Diags.Report(Check.ArgLoc,
+                         diag::err_autortfm_arg_must_be_enabled_unverifiable);
+            if (Check.Param) {
+                Diags.Report(Check.Param->getLocation(),
+                             diag::note_autortfm_arg_must_be_enabled_param_here);
+            }
+            Diags.Report(Check.ArgLoc,
+                         diag::note_autortfm_arg_must_be_enabled_fixit);
+            break;
+        case ArgMustBeEnabledCheck::EKind::DirectFunction: {
+            const FunctionDecl* Target = Check.Target;
+            if (!Target) {
+                continue;
+            }
+            const FModeState TargetState = PeekMode(Target);
+            if (!TargetState.IsFinal()) {
+                // Unsettled infer function (e.g. prefix/PCH); skip rather than
+                // guessing, matching ValidateDisabledCalls.
+                continue;
+            }
+            const autortfm_mode TargetMode =
+                TargetState.ModeOr(autortfm_mode_enable);
+            if (TargetMode != autortfm_mode_disable) {
+                // enable, open, and internal all have closed clones or safe
+                // open trampolines and can be invoked from closed code.
+                continue;
+            }
+            if (S.getLangOpts().AutoRTFMSkipUndeclaredDefaultModeErrors &&
+                ModeRestsOnUndeclaredDefault(Target)) {
+                continue;
+            }
+            Diags.Report(Check.ArgLoc,
+                         diag::err_autortfm_arg_must_be_enabled_disabled)
+                << ClassifyFunctionDecl(Target) << Target;
+            Diags.Report(Target->getLocation(),
+                         diag::note_autortfm_disabled_callee_declared_here)
+                << ClassifyFunctionDecl(Target) << Target;
+            EmitModeAttributeNote(Diags, Target);
+            if (Check.Param) {
+                Diags.Report(Check.Param->getLocation(),
+                             diag::note_autortfm_arg_must_be_enabled_param_here);
+            }
+            Diags.Report(Check.ArgLoc,
+                         diag::note_autortfm_arg_must_be_enabled_fixit);
+            Diags.Report(Check.ArgLoc,
+                         diag::note_autortfm_see_modes_and_attributes_doc);
+            break;
+        }
+        }
+    }
+}
+
 void ModeTracker::Impl::RecordReachableBodies() {
     llvm::SmallVector<const FunctionDecl*, 32> Work;
     llvm::DenseSet<const FunctionDecl*> Seen;
@@ -3008,6 +3251,14 @@ void ModeTracker::Impl::RecordReachableBodies() {
     for (const auto& Pair : CallGraph) {
         for (const CallGraphEntry::Edge& Edge : Pair.second.Callees) {
             Enqueue(Edge.Callee);
+        }
+    }
+    // Also seed direct targets of [[clang::autortfm_arg_must_be_enabled]]
+    // checks so infer-mode functions passed by address get their bodies
+    // recorded and resolved before ValidateArgMustBeEnabled runs.
+    for (const ArgMustBeEnabledCheck& Check : ArgMustBeEnabledChecks) {
+        if (Check.Kind == ArgMustBeEnabledCheck::EKind::DirectFunction) {
+            Enqueue(Check.Target);
         }
     }
 
@@ -3140,7 +3391,8 @@ void ModeTracker::Impl::StampSettledFacts() {
     // modes above are unaffected and still worth carrying; mark nothing.
     if (IsDisabledCallValidationSuppressed() ||
         IsOverrideModeValidationSuppressed() ||
-        IsCallerMustBeEnabledValidationSuppressed()) {
+        IsCallerMustBeEnabledValidationSuppressed() ||
+        IsArgMustBeEnabledValidationSuppressed()) {
         return;
     }
 
@@ -3313,6 +3565,12 @@ ModeTracker::~ModeTracker() = default;
 
 void ModeTracker::RecordFunctionBody(const FunctionDecl* FD, Stmt* Body) {
     impl_->RecordFunctionBody(FD, Body);
+}
+
+void ModeTracker::RecordArgMustBeEnabledCheck(const Expr* Arg,
+                                              const ParmVarDecl* Param,
+                                              SourceLocation CallLoc) {
+    impl_->RecordArgMustBeEnabledCheck(Arg, Param, CallLoc);
 }
 
 autortfm_mode ModeTracker::ResolveMode(const FunctionDecl* FD) {

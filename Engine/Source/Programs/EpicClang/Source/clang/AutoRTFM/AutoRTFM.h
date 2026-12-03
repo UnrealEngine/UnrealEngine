@@ -137,6 +137,15 @@ void handleAutoRTFMImplicitModeAttr(Sema &S, Decl *D, const ParsedAttr &AL);
 // [[clang::autortfm_caller_must_be_enabled]] attribute
 void handleAutoRTFMCallerMustBeEnabledAttr(Sema &S, Decl *D, const ParsedAttr &AL);
 
+// Called by ProcessDeclAttribute() to parse the
+// [[clang::autortfm_arg_must_be_enabled]] attribute
+void handleAutoRTFMArgMustBeEnabledAttr(Sema &S, Decl *D, const ParsedAttr &AL);
+
+// Returns true if the parameter `Param` carries
+// [[clang::autortfm_arg_must_be_enabled]] with a condition that is absent or
+// evaluates to true.
+[[nodiscard]] bool ArgMustBeEnabled(const ParmVarDecl* Param);
+
 // Called by CodeGenModule::SetFunctionAttributes() to apply AutoRTFM function
 // attributes to the declaration (prototype).
 void SetFunctionAttributes(const Decl* D, llvm::Function *F, const LangOptions &LangOpts);
