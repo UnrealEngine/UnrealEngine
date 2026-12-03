@@ -762,7 +762,12 @@ bool UMetaHumanPerformanceExportAnimationSettings::ShouldFilterTargetAsset(const
 
 UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::GetExportAnimationSequenceSettings(const UMetaHumanPerformance* InPerformance)
 {
-	check(InPerformance);
+	// Blueprint and Python callers can pass null, for example when the referenced Performance asset failed to load
+	if (InPerformance == nullptr)
+	{
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to get Animation Sequence export settings. Performance is not valid");
+		return nullptr;
+	}
 
 	UMetaHumanPerformanceExportAnimationSettings* ExportAnimationSettings = GetMutableDefault<UMetaHumanPerformanceExportAnimationSettings>();
 
@@ -814,7 +819,12 @@ UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::
 
 UMetaHumanPerformanceExportLevelSequenceSettings* UMetaHumanPerformanceExportUtils::GetExportLevelSequenceSettings(const UMetaHumanPerformance* InPerformance)
 {
-	check(InPerformance);
+	// Blueprint and Python callers can pass null, for example when the referenced Performance asset failed to load
+	if (InPerformance == nullptr)
+	{
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to get Level Sequence export settings. Performance is not valid");
+		return nullptr;
+	}
 
 	UMetaHumanPerformanceExportLevelSequenceSettings* ExportLevelSequenceSettings = GetMutableDefault<UMetaHumanPerformanceExportLevelSequenceSettings>();
 
@@ -3091,8 +3101,11 @@ bool UMetaHumanPerformanceExportUtils::CanExportIdentity(const class UMetaHumanP
 	{
 		if (InPerformance->Identity != nullptr)
 		{
-			UMetaHumanIdentityFace* Face = InPerformance->Identity->FindPartOfClass<UMetaHumanIdentityFace>();
-			return Face->IsConformalRigValid();
+			// An Identity has no Face part until one is added, and loses it on load when its conformal rig is not valid
+			if (const UMetaHumanIdentityFace* Face = InPerformance->Identity->FindPartOfClass<UMetaHumanIdentityFace>())
+			{
+				return Face->IsConformalRigValid();
+			}
 		}
 	}
 	

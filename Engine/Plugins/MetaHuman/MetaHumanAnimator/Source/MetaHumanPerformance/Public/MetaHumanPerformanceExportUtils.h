@@ -292,11 +292,17 @@ class UMetaHumanPerformanceExportUtils
 
 public:
 
-	/** Returns a UMetaHumanPerformanceExportAnimationSettings configured based on the given Performance */
+	/**
+	 * Returns a UMetaHumanPerformanceExportAnimationSettings configured based on the given Performance.
+	 * Returns nullptr and logs an error if the Performance is not valid.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export Settings")
 	static UE_API UMetaHumanPerformanceExportAnimationSettings* GetExportAnimationSequenceSettings(const class UMetaHumanPerformance* InPerformance);
 
-	/** Returns a UMetaHumanPerformanceExportLevelSequenceSettings configured based on the given Performance */
+	/**
+	 * Returns a UMetaHumanPerformanceExportLevelSequenceSettings configured based on the given Performance.
+	 * Returns nullptr and logs an error if the Performance is not valid.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export Settings")
 	static UE_API UMetaHumanPerformanceExportLevelSequenceSettings* GetExportLevelSequenceSettings(const class UMetaHumanPerformance* InPerformance);
 
