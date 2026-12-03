@@ -24,7 +24,8 @@
 // 2 - a package's settings, files and dialect are each behind their own handle
 static const FQueryRegistration GProjectLayoutQueryRegistration(&ProjectLayoutQuery, "ProjectLayoutQuery", 2);
 // 1 - initial version
-static const FQueryRegistration GPackageFilesQueryRegistration(&PackageFilesQuery, "PackageFilesQuery", 1);
+// 2 - a directory that cannot be enumerated has no files, instead of an empty output
+static const FQueryRegistration GPackageFilesQueryRegistration(&PackageFilesQuery, "PackageFilesQuery", 2);
 // 1 - initial version
 // 2 - each module is behind its own handle
 // 3 - takes the package's settings and files handles
@@ -171,15 +172,16 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 
 void PackageFilesQuery(IQueryContext& Context, TOutputHandle<FPackageFiles> OutHandle, uLang::CUTF8String DirPath)
 {
+	// As CSourceFilePackage::GatherPackageSourceFiles, a directory that cannot be enumerated is a package with no files.
+	FPackageFiles Files;
 	const FDirectoryListing* Listing = Context.ListDirectory(DirPath, /*bRecurse =*/true).Get();
 	if (Listing == nullptr)
 	{
-		OutHandle.FinalizeEmpty();
+		OutHandle.Finalize(MoveTemp(Files));
 		return;
 	}
 
 	// Only the files a package looks at, so that other files do not change the output.
-	FPackageFiles Files;
 	for (const FDirectoryEntry& Entry : Listing->Entries)
 	{
 		if (!Entry.bIsDirectory
@@ -260,17 +262,10 @@ static TQueryHandle<FModuleLayout> MakeModuleLayout(IQueryContext& Context, cons
 
 void PackageModulesQuery(IQueryContext& Context, TOutputHandle<FPackageModules> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, uint32 UploadedAtFNVersion)
 {
-	const FPackageFiles* PackageFiles = Files.Get();
-	if (PackageFiles == nullptr)
-	{
-		OutHandle.FinalizeEmpty();
-		return;
-	}
-
 	// The legacy package works the tree out from the file paths. Nothing is read through the file system.
 	const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 	const uLang::TSRef<VerseLegacy::CSourceFilePackage> SourcePackage = uLang::TSRef<VerseLegacy::CSourceFilePackage>::New(
-		MakePackageDesc(*Settings.Get(), *PackageFiles), uLang::TSRef<VerseLegacy::CFileSystem>::New(), Diagnostics);
+		MakePackageDesc(*Settings.Get(), *Files.Get()), uLang::TSRef<VerseLegacy::CFileSystem>::New(), Diagnostics);
 
 	const uint32 EffectiveVersion = SourcePackage->GetSettings().GetUploadedAtFNVersion(UploadedAtFNVersion);
 

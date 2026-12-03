@@ -21,7 +21,7 @@ struct FParseSettings
 };
 NESS_REFLECT_STRUCT(, FParseSettings, void, VerseVersion, UploadedAtFNVersion);
 
-// A snippet and what was reported while producing it. After a failed parse Vst is a snippet with no children.
+// A snippet and what was reported while producing it. After a failed read or parse Vst is a snippet with no children.
 struct FParsedSnippet
 {
 	SVstSnippet Vst;
@@ -43,6 +43,6 @@ struct SVstNodeRef
 	const VerseLegacy::Verse::Vst::Node* Get() const;
 };
 
-// The file's text, parsed. Empty if the file cannot be read or is UTF-16.
+// The file's text, parsed. A file that cannot be read or is UTF-16 is an error.
 // Parser only: no toolchain injections or Vst filters run.
 void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings);

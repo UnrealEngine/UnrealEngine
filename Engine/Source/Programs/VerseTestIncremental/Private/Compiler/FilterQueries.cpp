@@ -16,11 +16,6 @@ static const FQueryRegistration GFilterSnippetQueryRegistration(&FilterSnippetQu
 void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
 {
 	const FParsedSnippet* ParsedSnippet = Parsed.Get();
-	if (ParsedSnippet == nullptr)
-	{
-		OutHandle.FinalizeEmpty();
-		return;
-	}
 
 	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.
 	if (ParsedSnippet->HasErrors())

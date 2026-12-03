@@ -431,8 +431,7 @@ private:
 
 	static const char* GetPackageName(const TQueryHandle<FDesugaredPackage>& PackageHandle)
 	{
-		const FDesugaredPackage* Package = PackageHandle.Get();
-		return Package != nullptr ? Package->Settings.Get()->Name.AsCString() : "<no directory>";
+		return PackageHandle.Get()->Settings.Get()->Name.AsCString();
 	}
 
 	static void CountModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, int32& NumModules, int32& NumSnippets)
@@ -454,8 +453,7 @@ private:
 		int32 NumAsts = 0;
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
-			const FDesugaredSnippet* Snippet = SnippetHandle.Get();
-			NumAsts += Snippet != nullptr && !Snippet->Names.Identity.IsZero() ? 1 : 0;
+			NumAsts += SnippetHandle.Get()->Names.Identity.IsZero() ? 0 : 1;
 		}
 
 		TAnsiStringBuilder<256> Line;
@@ -495,12 +493,6 @@ private:
 				}
 
 				const FDesugaredPackage* Package = UnitPackage.Package.Get();
-				if (Package == nullptr)
-				{
-					UE_LOGF(LogVerseTestIncremental, Display, "      <no directory>");
-					continue;
-				}
-
 				UE_LOGF(LogVerseTestIncremental, Display, "      %s: dialect %s, Verse version %u, uploaded at %u", GetPackageName(UnitPackage.Package),
 					VerseLegacy::ToString(Package->Dialect.Get()->Dialect), Package->EffectiveVerseVersion, Package->UploadedAtFNVersion);
 				UE_LOGF(LogVerseTestIncremental, Display, "        depends on: %s", Dependencies.Len() > 0 ? Dependencies.ToString() : "nothing");
@@ -525,12 +517,9 @@ private:
 	static void ReportSnippet(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
 	{
 		++NumSnippets;
-		if (const FDesugaredSnippet* Snippet = SnippetHandle.Get())
+		for (const FGlitchRecord& Glitch : SnippetHandle.Get()->Glitches)
 		{
-			for (const FGlitchRecord& Glitch : Snippet->Glitches)
-			{
-				Diagnostics.AppendGlitch(MakeGlitch(Glitch));
-			}
+			Diagnostics.AppendGlitch(MakeGlitch(Glitch));
 		}
 	}
 
@@ -542,11 +531,6 @@ private:
 			return;
 		}
 		const FDesugaredModule* Module = ModuleHandle.Get();
-		if (Module == nullptr)
-		{
-			return;
-		}
-
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
 			ReportSnippet(SnippetHandle, Diagnostics, NumSnippets);
@@ -577,10 +561,6 @@ private:
 			for (const FCompilationUnitPackage& Package : UnitHandle.Get()->Packages)
 			{
 				const FDesugaredPackage* Desugared = Package.Package.Get();
-				if (Desugared == nullptr)
-				{
-					continue;
-				}
 				++Record.NumPackages;
 
 				for (const FGlitchRecord& Glitch : Desugared->Glitches)

@@ -30,7 +30,7 @@ struct FDesugaredSnippet
 NESS_REFLECT_STRUCT(, FDesugaredSnippet, void, Ast, Names, Glitches);
 
 // The Ast of one snippet. Vst is the parse or filter output, and Settings are those of the snippet's package.
-// Empty if Vst is empty. A Vst with errors is not desugared.
+// A Vst with errors is not desugared.
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings);
 
 // A module of a package and what is in it. Its members are its snippets, then its submodules.
@@ -47,7 +47,7 @@ struct FDesugaredModule
 };
 NESS_REFLECT_STRUCT(, FDesugaredModule, void, Name, bLegacyPublic, Snippets, Submodules);
 
-// The module Layout describes. Empty if Layout is.
+// The module Layout describes.
 // The settings are those of the module's package: its snippets are filtered if bFilter, as FilterSnippetQuery says.
 void DesugarModuleQuery(IQueryContext& Context, TOutputHandle<FDesugaredModule> OutHandle, TQueryHandle<FModuleLayout> Layout, FParseSettings ParseSettings, bool bFilter, FVstFilterSettings FilterSettings);
 
@@ -75,7 +75,7 @@ struct FDesugaredPackage
 };
 NESS_REFLECT_STRUCT(, FDesugaredPackage, void, Settings, Dialect, EffectiveVerseVersion, UploadedAtFNVersion, RootModule, Digest, Glitches);
 
-// The package of the three handles, which are those of one FProjectPackage. Empty if Files is.
+// The package of the three handles, which are those of one FProjectPackage.
 // UploadedAtFNVersion is the build's. An external package that has a digest is compiled from it, as the toolchain does.
 void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, TQueryHandle<FPackageDialect> Dialect, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings);
 

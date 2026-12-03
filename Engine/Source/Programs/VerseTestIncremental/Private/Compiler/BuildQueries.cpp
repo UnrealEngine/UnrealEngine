@@ -42,12 +42,9 @@ uLang::TSPtr<VerseLegacy::CSourceFileProject> MakeProject(IQueryContext& Context
 	TArray<bool> PackagesReadOnly;
 	for (const FProjectPackage& Package : Layout->Packages)
 	{
-		if (const FPackageFiles* Files = Package.Files.Get())
-		{
-			const FPackageSettings* PackageSettings = Package.Settings.Get();
-			PackageDescs.Add(MakePackageDesc(*PackageSettings, *Files));
-			PackagesReadOnly.Add(PackageSettings->bReadOnly);
-		}
+		const FPackageSettings* PackageSettings = Package.Settings.Get();
+		PackageDescs.Add(MakePackageDesc(*PackageSettings, *Package.Files.Get()));
+		PackagesReadOnly.Add(PackageSettings->bReadOnly);
 	}
 
 	const uLang::TSRef<VerseLegacy::CDiagnostics> ProjectDiagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();

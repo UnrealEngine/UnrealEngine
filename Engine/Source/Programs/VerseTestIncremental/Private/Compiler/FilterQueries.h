@@ -15,7 +15,7 @@ struct FVstFilterSettings
 };
 NESS_REFLECT_STRUCT(, FVstFilterSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers);
 
-// A copy of the parsed snippet with the VM filter applied, and the glitches of both. Empty if Parsed is empty.
+// A copy of the parsed snippet with the VM filter applied, and the glitches of both.
 // If Parsed has errors the filter does not run, and the output is a copy of Parsed.
 // Only for packages whose scope is not PublicUser; the caller decides.
 void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings);

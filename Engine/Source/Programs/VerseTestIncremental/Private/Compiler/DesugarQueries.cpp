@@ -30,11 +30,6 @@ static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProject
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
 {
 	const FParsedSnippet* Parsed = Vst.Get();
-	if (Parsed == nullptr)
-	{
-		OutHandle.FinalizeEmpty();
-		return;
-	}
 
 	FDesugaredSnippet Desugared;
 	Desugared.Glitches = Parsed->Glitches;
@@ -67,11 +62,6 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 void DesugarModuleQuery(IQueryContext& Context, TOutputHandle<FDesugaredModule> OutHandle, TQueryHandle<FModuleLayout> Layout, FParseSettings ParseSettings, bool bFilter, FVstFilterSettings FilterSettings)
 {
 	const FModuleLayout* ModuleLayout = Layout.Get();
-	if (ModuleLayout == nullptr)
-	{
-		OutHandle.FinalizeEmpty();
-		return;
-	}
 
 	FDesugaredModule Module;
 	Module.Name = ModuleLayout->Name;
@@ -99,11 +89,6 @@ void DesugarModuleQuery(IQueryContext& Context, TOutputHandle<FDesugaredModule> 
 void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, TQueryHandle<FPackageDialect> Dialect, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings)
 {
 	const FPackageModules* Modules = Context.Execute(PackageModulesQuery, Settings, Files, UploadedAtFNVersion).Get();
-	if (Modules == nullptr)
-	{
-		OutHandle.FinalizeEmpty();
-		return;
-	}
 
 	const FPackageSettings* Package = Settings.Get();
 	const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package->Settings;

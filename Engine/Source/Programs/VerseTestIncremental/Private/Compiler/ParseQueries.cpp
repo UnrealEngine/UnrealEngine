@@ -5,15 +5,18 @@
 #include "QueryEngine/QueryRegistry.h"
 
 #include "Memory/MemoryView.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
 #include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/Diagnostics/Glitch.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 
 // 1 - initial version
 // 2 - marks the snippet as always valid, so that the toolchain uses it without parsing again
 // 3 - outputs FParsedSnippet: the Vst with the glitches the parser reported
-static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 3);
+// 4 - a file that cannot be read is a snippet with no children and an error, not an empty output
+static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 4);
 
 bool FParsedSnippet::HasErrors() const
 {
@@ -35,12 +38,25 @@ const VerseLegacy::Verse::Vst::Node* SVstNodeRef::Get() const
 	return Parsed->Vst._Nodes[static_cast<int32>(_Index)];
 }
 
+// As CToolchain::FillInVst reports a snippet that has no text
+static void FinalizeUnreadable(TOutputHandle<FParsedSnippet> OutHandle, const uLang::CUTF8String& Path)
+{
+	const VerseLegacy::SGlitch Glitch(
+		VerseLegacy::SGlitchResult(VerseLegacy::EDiagnostic::ErrSystem_CannotReadText, uLang::CUTF8String("Error getting text contents of snippet `%s`.", *Path)),
+		VerseLegacy::SGlitchLocus());
+
+	FParsedSnippet Parsed;
+	Parsed.Vst = SVstSnippet(VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>::New(Path));
+	Parsed.Glitches.Add(MakeGlitchRecord(Glitch));
+	OutHandle.Finalize(MoveTemp(Parsed));
+}
+
 void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings)
 {
 	const TQueryHandleUntyped Contents = Context.ReadFile(Path);
 	if (Contents.IsEmpty())
 	{
-		OutHandle.FinalizeEmpty();
+		FinalizeUnreadable(OutHandle, Path);
 		return;
 	}
 
@@ -52,7 +68,7 @@ void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Out
 	if (Size >= 2 && (Size & 1) == 0 && ((Data[0] == 0xff && Data[1] == 0xfe) || (Data[0] == 0xfe && Data[1] == 0xff)))
 	{
 		// UTF-16
-		OutHandle.FinalizeEmpty();
+		FinalizeUnreadable(OutHandle, Path);
 		return;
 	}
 

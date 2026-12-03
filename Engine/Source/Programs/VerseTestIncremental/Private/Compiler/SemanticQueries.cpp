@@ -48,11 +48,6 @@ static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourcePro
 				}
 
 				const FParsedSnippet* Snippet = Parsed.Get();
-				if (Snippet == nullptr)
-				{
-					continue;
-				}
-
 				for (const FGlitchRecord& Glitch : Snippet->Glitches)
 				{
 					Diagnostics.AppendGlitch(MakeGlitch(Glitch));

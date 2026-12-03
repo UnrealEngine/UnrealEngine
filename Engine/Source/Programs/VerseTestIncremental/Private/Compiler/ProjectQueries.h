@@ -49,7 +49,6 @@ struct FProjectPackage
 {
 	TQueryHandle<FPackageSettings> Settings;
 
-	// Empty if the package's directory cannot be enumerated
 	TQueryHandle<FPackageFiles> Files;
 
 	TQueryHandle<FPackageDialect> Dialect;
@@ -99,13 +98,13 @@ NESS_REFLECT_STRUCT(, FPackageModules, void, RootModule, DigestPath, Glitches);
 // The packages of the project file at ProjectPath
 void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> OutHandle, uLang::CUTF8String ProjectPath);
 
-// The files of a package under the absolute DirPath. Empty if the directory cannot be enumerated.
+// The files of a package under the absolute DirPath. None if the directory cannot be enumerated.
 void PackageFilesQuery(IQueryContext& Context, TOutputHandle<FPackageFiles> OutHandle, uLang::CUTF8String DirPath);
 
 // The legacy description of a package
 VerseLegacy::SPackageDesc MakePackageDesc(const FPackageSettings& Settings, const FPackageFiles& Files);
 
-// The modules of a package and the snippets in each, in the order the toolchain compiles them. Empty if Files is.
+// The modules of a package and the snippets in each, in the order the toolchain compiles them.
 // Each module is behind its own handle, so that a change to one module is not a change to the others.
 // UploadedAtFNVersion is the build's, which a package's own overrides.
 void PackageModulesQuery(IQueryContext& Context, TOutputHandle<FPackageModules> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, uint32 UploadedAtFNVersion);
