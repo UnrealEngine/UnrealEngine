@@ -471,7 +471,8 @@ namespace UE::Slate::Private::TextJustify
 	/** ICU has no property for the joining scripts, but the sample character it gives a script joins exactly when the script does */
 	static bool IsJoiningScript(const UScriptCode Script)
 	{
-		// IsCursive asks for every letter without a joining type (e.g. all of Latin), so the answers are found once.
+		// IsCursive asks for every letter from U+0600 without a joining type (e.g. Hangul, Devanagari, Thai),
+		// so the answers are found once.
 		// The initialization of a function-local static is thread-safe.
 		static const TBitArray<> JoiningScripts = []()
 		{
