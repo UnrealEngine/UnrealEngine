@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 					"GeometryCore",
 					"InputCore",
 					"InteractiveToolsFramework",
+					"ModelingComponents",
 					"Slate",
 					"SlateCore",
 					"UnrealEd",

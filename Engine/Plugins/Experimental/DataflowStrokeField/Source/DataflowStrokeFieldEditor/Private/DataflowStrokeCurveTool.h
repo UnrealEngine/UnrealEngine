@@ -4,6 +4,7 @@
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Containers/Map.h"
+#include "Dataflow/StrokeField/DataflowStrokeCurveMirror.h"
 #include "Dataflow/StrokeField/DataflowStrokeCurves.h"
 #include "DataflowStrokeFieldConversion.h"
 #include "DataflowEditorTools/DataflowEditorToolBuilder.h"
@@ -23,6 +24,7 @@ class FEditorViewportClient;
 class SEditorViewport;
 class UDataflowContextObject;
 class UDataflowStrokeCurveTool;
+class UPreviewMesh;
 struct FDataflowStrokeCurvesNode;
 
 namespace UE::Dataflow
@@ -125,6 +127,45 @@ public:
 	float ShellOffset = 0.25f;
 };
 
+/**
+* Mirroring of the strokes as they are drawn
+* Only applies to the strokes drawn while it is on and is not stored with the curves,
+* the mirrored copies become curves of their own once committed
+*/
+UCLASS()
+class UDataflowStrokeCurveMirrorProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	* Add a mirrored copy of every stroke drawn from now on to the mirrored angle of the one being drawn from
+	* The mirrored angle is created the first time and reused after that, its curves can then be edited on their own
+	*/
+	UPROPERTY(EditAnywhere, Transient, Category = "Mirror")
+	bool bMirrorStrokes = false;
+
+	/** Axis the mirror plane is perpendicular to */
+	UPROPERTY(EditAnywhere, Transient, Category = "Mirror", meta = (InvalidEnumValues = "None"))
+	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
+
+	/** Position of the mirror plane along the axis, in centimetres */
+	UPROPERTY(EditAnywhere, Transient, Category = "Mirror", meta = (Units = "cm"))
+	float MirrorOffset = 0.0f;
+
+	/** Show the mirror plane in the viewport while mirroring is on */
+	UPROPERTY(EditAnywhere, Transient, Category = "Mirror", meta = (EditCondition = "bMirrorStrokes"))
+	bool bShowMirrorPlane = true;
+
+	UE::Dataflow::StrokeCurves::FMirrorPlane GetMirrorPlane() const
+	{
+		UE::Dataflow::StrokeCurves::FMirrorPlane Plane;
+		Plane.Axis = MirrorAxis;
+		Plane.Offset = MirrorOffset;
+		return Plane;
+	}
+};
+
 UCLASS()
 class UDataflowStrokeCurveToolBuilder : public UInteractiveToolBuilder, public IDataflowEditorToolBuilder
 {
@@ -178,6 +219,9 @@ public:
 
 	/** Drop the open angle and every curve drawn from it. */
 	void DeleteActiveCamera();
+
+	/** Remove a camera and its curves, and shift the curve camera indices that pointed past it */
+	void RemoveCamera(int32 InCameraIndex);
 
 private:
 	//~ Begin UInteractiveTool
@@ -242,6 +286,19 @@ private:
 
 	/** Draw the committed curves in the viewport, lifted off the surface by the node's shell offset. */
 	void RenderCurves(IToolsContextRenderAPI* RenderAPI) const;
+
+	/** Same plane widget as the vertex attribute paint tool, sized on the surface bounds */
+	void CreateMirrorPlaneMesh();
+	void UpdateMirrorPlaneMesh();
+
+	/**
+	* The angle a stroke drawn from the given one is mirrored into, created if there is none yet
+	* Found by matching the mirrored camera against the existing ones, so a mirrored angle mirrored again gives back its source
+	*/
+	int32 FindOrAddMirrorCamera(int32 InSourceCameraIndex, const UE::Dataflow::StrokeCurves::FMirrorPlane& InPlane);
+
+	/** Snap the mirrored copies of the committed strokes onto the surface and add them to the drawing */
+	void AddMirroredCurves(FDataflowStrokeCurves&& InMirroredCurves);
 
 	/**
 	* Take the open angle's curves off the surface and put them back on the canvas as 2D strokes.
@@ -348,6 +405,18 @@ private:
 	/** Separate from Properties so that only these are saved and restored, not the mode or the open angle */
 	UPROPERTY()
 	TObjectPtr<UDataflowStrokeCurveCastProperties> CastProperties;
+
+	UPROPERTY()
+	TObjectPtr<UDataflowStrokeCurveMirrorProperties> MirrorProperties;
+
+	UPROPERTY()
+	TObjectPtr<UPreviewMesh> MirrorPlaneMesh;
+
+	/**
+	* Mirror plane of each stroke on the canvas drawn while mirroring was on, by Doodle primitive id
+	* Taken when the stroke is drawn, so turning mirroring on or off only affects the strokes that come after
+	*/
+	TMap<FGuid, UE::Dataflow::StrokeCurves::FMirrorPlane> CanvasMirrorPlanes;
 
 	TSharedPtr<UE::Doodle::SEditorOverlay> Overlay;
 

@@ -57,6 +57,8 @@ namespace UE::Dataflow::StrokeCurves::Private
 	const FName CameraFieldOfViewAttribute("FieldOfView");
 	const FName CameraViewTypeAttribute("ViewType");
 	const FName CameraOrthoZoomAttribute("OrthoZoom");
+	const FName CameraMirrorAxisAttribute("MirrorAxis");
+	const FName CameraMirrorOffsetAttribute("MirrorOffset");
 
 	/**
 	* Every camera's world to clip transform, flattened row major into one group of scalars:
@@ -130,6 +132,8 @@ namespace UE::Dataflow::StrokeCurves::Private
 		TManagedArray<float>& FieldOfView = Data.AddAttribute<float>(CameraFieldOfViewAttribute, CamerasGroup);
 		TManagedArray<int32>& ViewType = Data.AddAttribute<int32>(CameraViewTypeAttribute, CamerasGroup);
 		TManagedArray<float>& OrthoZoom = Data.AddAttribute<float>(CameraOrthoZoomAttribute, CamerasGroup);
+		TManagedArray<int32>& MirrorAxis = Data.AddAttribute<int32>(CameraMirrorAxisAttribute, CamerasGroup);
+		TManagedArray<float>& MirrorOffset = Data.AddAttribute<float>(CameraMirrorOffsetAttribute, CamerasGroup);
 
 		Data.AddGroup(ProjectionGroup);
 		Data.AddElements(NumCameras * NumProjectionElements, ProjectionGroup);
@@ -145,6 +149,8 @@ namespace UE::Dataflow::StrokeCurves::Private
 			FieldOfView[CameraIdx] = Camera.FOVDegrees;
 			ViewType[CameraIdx] = int32(Camera.ViewType);
 			OrthoZoom[CameraIdx] = Camera.OrthoZoom;
+			MirrorAxis[CameraIdx] = int32(Camera.MirrorAxis.GetValue());
+			MirrorOffset[CameraIdx] = Camera.MirrorOffset;
 
 			const int32 ProjectionBase = CameraIdx * NumProjectionElements;
 			for (int32 Row = 0; Row < 4; ++Row)
@@ -229,6 +235,8 @@ namespace UE::Dataflow::StrokeCurves::Private
 		const TManagedArray<FVector3d>* const LookAt = Data.FindAttribute<FVector3d>(CameraLookAtAttribute, CamerasGroup);
 		const TManagedArray<int32>* const ViewType = Data.FindAttribute<int32>(CameraViewTypeAttribute, CamerasGroup);
 		const TManagedArray<float>* const OrthoZoom = Data.FindAttribute<float>(CameraOrthoZoomAttribute, CamerasGroup);
+		const TManagedArray<int32>* const MirrorAxis = Data.FindAttribute<int32>(CameraMirrorAxisAttribute, CamerasGroup);
+		const TManagedArray<float>* const MirrorOffset = Data.FindAttribute<float>(CameraMirrorOffsetAttribute, CamerasGroup);
 		const TManagedArray<double>* const Projection = Data.FindAttribute<double>(ElementAttribute, ProjectionGroup);
 
 		if (Origin && Direction && FieldOfView)
@@ -259,6 +267,14 @@ namespace UE::Dataflow::StrokeCurves::Private
 				if (OrthoZoom)
 				{
 					Camera.OrthoZoom = (*OrthoZoom)[CameraIdx];
+				}
+
+				// make sure an axis out of range reads as a camera that was not mirrored
+				if (MirrorAxis && MirrorOffset)
+				{
+					const int32 Axis = (*MirrorAxis)[CameraIdx];
+					Camera.MirrorAxis = (Axis >= int32(EAxis::X) && Axis <= int32(EAxis::Z)) ? EAxis::Type(Axis) : EAxis::None;
+					Camera.MirrorOffset = (*MirrorOffset)[CameraIdx];
 				}
 
 				if (bHasProjections)

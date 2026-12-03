@@ -19,14 +19,18 @@
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "InteractiveToolManager.h"
+#include "Generators/RectangleMeshGenerator.h"
 #include "LevelViewportType.h"
+#include "Math/RotationMatrix.h"
 #include "Modes/DoodleEditorDefaultMode.h"
+#include "PreviewMesh.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "SEditorViewport.h"
 #include "Templates/UnrealTemplate.h"
 #include "ToolContextInterfaces.h"
+#include "ToolSetupUtil.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UObject/ReflectedTypeAccessors.h"
 #include "Widgets/InvalidateWidgetReason.h"
@@ -81,6 +85,12 @@ namespace UE::Dataflow::StrokeCurves::Private
 	* Low enough to read as a direction at a glance, high enough that the end is still visible.
 	*/
 	constexpr float StrokeEndBrightness = 0.25f;
+
+	/** Width of the generated mirror plane mesh before it is scaled onto the surface bounds */
+	constexpr double MirrorPlaneMeshSize = 100.0;
+
+	/** How much bigger than the surface bounds the mirror plane is drawn */
+	constexpr double MirrorPlaneMargin = 1.1;
 
 	/** Floor on a restored orthographic zoom, since FEditorViewportClientBase asserts on zero. */
 	constexpr float MinRestoredOrthoZoom = 0.001f;
@@ -212,6 +222,111 @@ namespace UE::Dataflow::StrokeCurves::Private
 
 		return float(FVector::Distance(Top, Bottom));
 	}
+
+	/**
+	* Screen right and up of a view in world space, as FEditorViewportClient::CalcSceneView sets them up
+	* Orthographic views use fixed axes, the others are rotated from their direction with no roll
+	*/
+	void GetViewScreenAxes(EDataflowStrokeViewType InViewType, const FVector& InDirection, FVector& OutRight, FVector& OutUp)
+	{
+		switch (InViewType)
+		{
+		case EDataflowStrokeViewType::Top:    OutRight = FVector(0.0, -1.0, 0.0); OutUp = FVector(-1.0, 0.0, 0.0); break;
+		case EDataflowStrokeViewType::Bottom: OutRight = FVector(0.0, 1.0, 0.0);  OutUp = FVector(-1.0, 0.0, 0.0); break;
+		case EDataflowStrokeViewType::Left:   OutRight = FVector(1.0, 0.0, 0.0);  OutUp = FVector(0.0, 0.0, 1.0); break;
+		case EDataflowStrokeViewType::Right:  OutRight = FVector(-1.0, 0.0, 0.0); OutUp = FVector(0.0, 0.0, 1.0); break;
+		case EDataflowStrokeViewType::Back:   OutRight = FVector(0.0, 1.0, 0.0);  OutUp = FVector(0.0, 0.0, 1.0); break;
+		case EDataflowStrokeViewType::Front:  OutRight = FVector(0.0, -1.0, 0.0); OutUp = FVector(0.0, 0.0, 1.0); break;
+		default:
+			{
+				const FRotationMatrix Rotation(InDirection.Rotation());
+				OutRight = Rotation.GetScaledAxis(EAxis::Y);
+				OutUp = Rotation.GetScaledAxis(EAxis::Z);
+				break;
+			}
+		}
+	}
+
+	/** An orthographic view looking along the mirror axis turns into the one looking the other way */
+	EDataflowStrokeViewType MirrorViewType(EDataflowStrokeViewType InViewType, int32 InAxisIndex)
+	{
+		switch (InViewType)
+		{
+		case EDataflowStrokeViewType::Front:  return InAxisIndex == 0 ? EDataflowStrokeViewType::Back : InViewType;
+		case EDataflowStrokeViewType::Back:   return InAxisIndex == 0 ? EDataflowStrokeViewType::Front : InViewType;
+		case EDataflowStrokeViewType::Left:   return InAxisIndex == 1 ? EDataflowStrokeViewType::Right : InViewType;
+		case EDataflowStrokeViewType::Right:  return InAxisIndex == 1 ? EDataflowStrokeViewType::Left : InViewType;
+		case EDataflowStrokeViewType::Top:    return InAxisIndex == 2 ? EDataflowStrokeViewType::Bottom : InViewType;
+		case EDataflowStrokeViewType::Bottom: return InAxisIndex == 2 ? EDataflowStrokeViewType::Top : InViewType;
+		default:                              return InViewType;
+		}
+	}
+
+	/**
+	* The camera seeing the mirrored drawing the way the source camera sees the drawing
+	*
+	* A reflected camera is not one a viewport can have, since a reflection flips handedness. The viewport
+	* restoring the reflected position and direction sees the same picture flipped along one screen axis,
+	* so the projection is the source one composed with the reflection and that flip. This is what lets the
+	* mirrored angle be reopened with its curves landing back under the strokes on the canvas.
+	*/
+	FDataflowStrokeCamera MirrorCamera(const FDataflowStrokeCamera& InCamera, const UE::Dataflow::StrokeCurves::FMirrorPlane& InPlane)
+	{
+		FDataflowStrokeCamera Mirrored = InCamera;
+		Mirrored.Origin = InPlane.ReflectPosition(InCamera.Origin);
+		Mirrored.Direction = InPlane.ReflectDirection(InCamera.Direction);
+		Mirrored.LookAt = InPlane.ReflectPosition(InCamera.LookAt);
+		Mirrored.ViewType = MirrorViewType(InCamera.ViewType, InPlane.GetAxisIndex());
+
+		FVector SourceRight;
+		FVector SourceUp;
+		GetViewScreenAxes(InCamera.ViewType, InCamera.Direction, SourceRight, SourceUp);
+
+		FVector MirroredRight;
+		FVector MirroredUp;
+		GetViewScreenAxes(Mirrored.ViewType, Mirrored.Direction, MirroredRight, MirroredUp);
+
+		// a point seen at screen x by the source camera has its reflection seen at x times this by the mirrored one
+		const double RightSign = FVector::DotProduct(InPlane.ReflectDirection(MirroredRight), SourceRight) >= 0.0 ? 1.0 : -1.0;
+		const double UpSign = FVector::DotProduct(InPlane.ReflectDirection(MirroredUp), SourceUp) >= 0.0 ? 1.0 : -1.0;
+
+		FMatrix ScreenFlip = FMatrix::Identity;
+		ScreenFlip.M[0][0] = RightSign;
+		ScreenFlip.M[1][1] = UpSign;
+
+		Mirrored.ViewProjection = InPlane.GetReflectionMatrix() * InCamera.ViewProjection * ScreenFlip;
+
+		return Mirrored;
+	}
+
+	/** How far apart two camera positions can be and still count as the same angle, in centimetres */
+	constexpr double MatchingCameraPositionTolerance = 0.1;
+
+	/** Least agreement between two view directions for the cameras to count as the same angle */
+	constexpr double MatchingCameraDirectionTolerance = 0.9999;
+
+	/** Index of the camera looking from the same place in the same way, or INDEX_NONE */
+	int32 FindMatchingCamera(const TArray<FDataflowStrokeCamera>& InCameras, const FDataflowStrokeCamera& InCamera)
+	{
+		const FVector Direction = InCamera.Direction.GetSafeNormal();
+
+		for (int32 CameraIdx = 0; CameraIdx < InCameras.Num(); ++CameraIdx)
+		{
+			const FDataflowStrokeCamera& Camera = InCameras[CameraIdx];
+
+			// zoom and field of view are compared too, a camera framing more of the model would map the canvas differently
+			if (Camera.ViewType == InCamera.ViewType
+				&& FVector::DistSquared(Camera.Origin, InCamera.Origin) <= FMath::Square(MatchingCameraPositionTolerance)
+				&& FVector::DotProduct(Camera.Direction.GetSafeNormal(), Direction) >= MatchingCameraDirectionTolerance
+				&& FMath::IsNearlyEqual(Camera.FOVDegrees, InCamera.FOVDegrees, UE_KINDA_SMALL_NUMBER)
+				&& FMath::IsNearlyEqual(Camera.OrthoZoom, InCamera.OrthoZoom, InCamera.OrthoZoom * UE_KINDA_SMALL_NUMBER))
+			{
+				return CameraIdx;
+			}
+		}
+
+		return INDEX_NONE;
+	}
 }
 
 void UDataflowStrokeCurveToolBuilder::GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject,
@@ -274,6 +389,18 @@ void UDataflowStrokeCurveToolProperties::DeleteAngle()
 
 void UDataflowStrokeCurveTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
 {
+	if (MirrorProperties && PropertySet == MirrorProperties)
+	{
+		UpdateMirrorPlaneMesh();
+
+		// the construction viewport only redraws when asked to, make sure the plane follows the panel
+		if (FEditorViewportClient* const ViewportClient = GetEditorViewportClient())
+		{
+			ViewportClient->Invalidate();
+		}
+		return;
+	}
+
 	if (!Properties || PropertySet != Properties || !Property)
 	{
 		return;
@@ -335,6 +462,10 @@ void UDataflowStrokeCurveTool::Setup()
 	CastProperties->RestoreProperties(this);
 	AddToolPropertySource(CastProperties);
 
+	// not restored, mirroring is meant to be turned on for the strokes about to be drawn rather than left on
+	MirrorProperties = NewObject<UDataflowStrokeCurveMirrorProperties>(this);
+	AddToolPropertySource(MirrorProperties);
+
 	// Lets the artist reopen an angle by clicking one of its curves, rather than having to recognise
 	// it in the list. Claims a click only when one is actually under the cursor, so framing keeps its
 	// camera controls.
@@ -343,6 +474,8 @@ void UDataflowStrokeCurveTool::Setup()
 	AddInputBehavior(ClickBehavior);
 
 	const bool bHasSurface = BuildSurfaceTree();
+
+	CreateMirrorPlaneMesh();
 
 	// Up for the whole session, so the toolbox stays on screen in both modes rather than appearing and
 	// vanishing with the mode. Framing makes it inert instead of taking it away.
@@ -485,7 +618,9 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 		// An angle the artist framed but never drew at would otherwise pile up empty cameras.
 		if (Curves.Cameras.IsValidIndex(ActiveCameraIndex) && ActiveCameraIndex == Curves.Cameras.Num() - 1)
 		{
-			Curves.Cameras.Pop();
+			// through RemoveCamera rather than a pop so a reopened mirrored angle emptied out
+			// is unhooked the same way as one deleted from the panel
+			RemoveCamera(ActiveCameraIndex);
 		}
 
 		ClearScratchScene();
@@ -493,13 +628,17 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 		return false;
 	}
 
-	const FDataflowStrokeCamera& Camera = Curves.Cameras[ActiveCameraIndex];
+	// copied since mirroring can add cameras while the strokes are cast
+	const FDataflowStrokeCamera Camera = Curves.Cameras[ActiveCameraIndex];
 	const FMatrix InverseViewProjection = Camera.ViewProjection.Inverse();
 	const FVector ViewDirection = Camera.Direction.GetSafeNormal();
 
 	const FDataflowStrokeCastSettings DefaultCastSettings = CastProperties ? CastProperties->CastSettings : FDataflowStrokeCastSettings();
 
 	int32 NumCommitted = 0;
+
+	// kept apart until they are snapped onto the surface
+	FDataflowStrokeCurves MirroredCurves;
 
 	for (int32 StrokeIndex = 0; StrokeIndex < FlatView.Strokes.Num(); ++StrokeIndex)
 	{
@@ -510,6 +649,10 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 			: nullptr;
 		const FDataflowStrokeCastSettings& Settings = FoundCastSettings ? *FoundCastSettings : DefaultCastSettings;
 
+		const UE::Dataflow::StrokeCurves::FMirrorPlane* const MirrorPlane = StrokePrimitiveIds.IsValidIndex(StrokeIndex)
+			? CanvasMirrorPlanes.Find(StrokePrimitiveIds[StrokeIndex])
+			: nullptr;
+
 		// A stroke that runs off the silhouette becomes several curves rather than one that jumps the
 		// gap, so the run is closed off whenever a point has no surface under it.
 		FDataflowStrokeCurve Curve;
@@ -517,7 +660,7 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 		Curve.CameraIndex = ActiveCameraIndex;
 		Curve.CastSettings = Settings;
 
-		auto FlushCurve = [this, &Curve, &Stroke, &Settings, &NumCommitted]()
+		auto FlushCurve = [this, &Curve, &Stroke, &Settings, &NumCommitted, MirrorPlane, &MirroredCurves]()
 			{
 				if (!Curve.IsValid())
 				{
@@ -526,6 +669,13 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 				}
 
 				UE::Dataflow::StrokeCurves::SimplifyCurve(Settings.SimplifyTolerance, Curve);
+
+				if (MirrorPlane)
+				{
+					FDataflowStrokeCurve& MirroredCurve = MirroredCurves.Curves.Add_GetRef(Curve);
+					UE::Dataflow::StrokeCurves::MirrorCurve(*MirrorPlane, MirroredCurve);
+					MirroredCurve.CameraIndex = FindOrAddMirrorCamera(ActiveCameraIndex, *MirrorPlane);
+				}
 
 				Curves.Curves.Add(MoveTemp(Curve));
 				++NumCommitted;
@@ -613,6 +763,8 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 		FlushCurve();
 	}
 
+	AddMirroredCurves(MoveTemp(MirroredCurves));
+
 	ClearScratchScene();
 	CaptureBaselineChangeId();
 
@@ -655,8 +807,26 @@ void UDataflowStrokeCurveTool::RefreshSummary()
 
 		// Naming the view is what makes a list of angles tellable apart at a glance, since a front and
 		// a back orthographic view are otherwise only distinguishable by their numbers.
-		const FString ViewName = StaticEnum<EDataflowStrokeViewType>()
-			->GetDisplayNameTextByValue(int64(Curves.Cameras[CameraIdx].ViewType)).ToString();
+		const FDataflowStrokeCamera& Camera = Curves.Cameras[CameraIdx];
+		FString ViewName = StaticEnum<EDataflowStrokeViewType>()
+			->GetDisplayNameTextByValue(int64(Camera.ViewType)).ToString();
+
+		// make sure a mirrored angle can be told apart from one that was drawn, and which one it mirrors
+		// the source is found again by mirroring back, so it drops out of the label once it is deleted
+		if (Camera.IsMirror())
+		{
+			const TCHAR* const AxisName = Camera.MirrorAxis == EAxis::Y ? TEXT("Y") : (Camera.MirrorAxis == EAxis::Z ? TEXT("Z") : TEXT("X"));
+
+			UE::Dataflow::StrokeCurves::FMirrorPlane Plane;
+			Plane.Axis = Camera.MirrorAxis;
+			Plane.Offset = Camera.MirrorOffset;
+			const int32 SourceIndex = UE::Dataflow::StrokeCurves::Private::FindMatchingCamera(Curves.Cameras,
+				UE::Dataflow::StrokeCurves::Private::MirrorCamera(Camera, Plane));
+
+			ViewName += SourceIndex != INDEX_NONE
+				? FString::Format(TEXT(", mirror of Angle {0} across {1}"), { FString::FormatAsNumber(SourceIndex + 1), AxisName })
+				: FString::Format(TEXT(", mirrored across {0}"), { AxisName });
+		}
 
 		Properties->AngleOptions.Add(FString::Format(TEXT("Angle {0} - {1} ({2})"),
 			{ FString::FormatAsNumber(CameraIdx + 1), ViewName, Counted }));
@@ -1023,6 +1193,30 @@ bool UDataflowStrokeCurveTool::RestoreCameraCurvesToScene()
 	return true;
 }
 
+void UDataflowStrokeCurveTool::RemoveCamera(int32 InCameraIndex)
+{
+	if (!Curves.Cameras.IsValidIndex(InCameraIndex))
+	{
+		return;
+	}
+
+	Curves.Curves.RemoveAll([InCameraIndex](const FDataflowStrokeCurve& Curve)
+		{
+			return Curve.CameraIndex == InCameraIndex;
+		});
+
+	Curves.Cameras.RemoveAt(InCameraIndex);
+
+	// Everything after the hole shifts down, so the curves that pointed past it have to follow.
+	for (FDataflowStrokeCurve& Curve : Curves.Curves)
+	{
+		if (Curve.CameraIndex > InCameraIndex)
+		{
+			--Curve.CameraIndex;
+		}
+	}
+}
+
 void UDataflowStrokeCurveTool::DeleteActiveCamera()
 {
 	if (!Curves.Cameras.IsValidIndex(ActiveCameraIndex))
@@ -1037,21 +1231,7 @@ void UDataflowStrokeCurveTool::DeleteActiveCamera()
 	ActiveCameraIndex = INDEX_NONE;
 	bNeedsCurveRestore = false;
 
-	Curves.Curves.RemoveAll([DeletedIndex](const FDataflowStrokeCurve& Curve)
-		{
-			return Curve.CameraIndex == DeletedIndex;
-		});
-
-	Curves.Cameras.RemoveAt(DeletedIndex);
-
-	// Everything after the hole shifts down, so the curves that pointed past it have to follow.
-	for (FDataflowStrokeCurve& Curve : Curves.Curves)
-	{
-		if (Curve.CameraIndex > DeletedIndex)
-		{
-			--Curve.CameraIndex;
-		}
-	}
+	RemoveCamera(DeletedIndex);
 
 	bHasCommittedAnything = true;
 
@@ -1184,6 +1364,7 @@ void UDataflowStrokeCurveTool::ClearScratchScene()
 	// Whatever had been reopened onto the canvas has gone with it.
 	ReopenedCurveCount = 0;
 	CanvasCastSettings.Reset();
+	CanvasMirrorPlanes.Reset();
 }
 
 void UDataflowStrokeCurveTool::AssignCastSettingsToNewStrokes()
@@ -1203,6 +1384,11 @@ void UDataflowStrokeCurveTool::AssignCastSettingsToNewStrokes()
 				if (!CanvasCastSettings.Contains(PrimitiveId))
 				{
 					CanvasCastSettings.Add(PrimitiveId, CastProperties->CastSettings);
+
+					if (MirrorProperties && MirrorProperties->bMirrorStrokes)
+					{
+						CanvasMirrorPlanes.Add(PrimitiveId, MirrorProperties->GetMirrorPlane());
+					}
 				}
 			}
 		};
@@ -1279,19 +1465,8 @@ void UDataflowStrokeCurveTool::RenderCurves(IToolsContextRenderAPI* RenderAPI) c
 
 	const float ShellOffset = CastProperties ? CastProperties->ShellOffset : 0.0f;
 
-	for (const FDataflowStrokeCurve& Curve : Curves.Curves)
+	auto DrawCurve = [PDI, ShellOffset](const FDataflowStrokeCurve& Curve, float Fade)
 	{
-		if (!Curve.IsValid())
-		{
-			continue;
-		}
-
-		// Curves from the angle being worked on stay solid; the rest fade back so they read as
-		// reference for drawing with continuity rather than competing with the live strokes.
-		const float Fade = Curve.CameraIndex == ActiveCameraIndex
-			? 1.0f
-			: UE::Dataflow::StrokeCurves::Private::InactiveCurveOpacity;
-
 		const int32 NumPoints = Curve.Points.Num();
 		const int32 NumSegments = Curve.bClosed ? NumPoints : NumPoints - 1;
 
@@ -1329,7 +1504,151 @@ void UDataflowStrokeCurveTool::RenderCurves(IToolsContextRenderAPI* RenderAPI) c
 			PDI->DrawLine(ShellPosition(Start), ShellPosition(End), Color, SDPG_World,
 				SegmentThickness(Start.Weight, End.Weight));
 		}
+	};
+
+	for (const FDataflowStrokeCurve& Curve : Curves.Curves)
+	{
+		if (!Curve.IsValid())
+		{
+			continue;
+		}
+
+		// Curves from the angle being worked on stay solid; the rest fade back so they read as
+		// reference for drawing with continuity rather than competing with the live strokes.
+		const float Fade = Curve.CameraIndex == ActiveCameraIndex
+			? 1.0f
+			: UE::Dataflow::StrokeCurves::Private::InactiveCurveOpacity;
+
+		DrawCurve(Curve, Fade);
 	}
+}
+
+void UDataflowStrokeCurveTool::CreateMirrorPlaneMesh()
+{
+	UWorld* const World = WorldWeak.Get();
+	if (!World)
+	{
+		return;
+	}
+
+	// same rounded plane and material as UMeshVertexAttributePaintToolBase, so mirroring reads the same in both tools
+	UE::Geometry::FRoundedRectangleMeshGenerator Generator;
+	Generator.Origin = FVector3d::ZeroVector;
+	Generator.Normal = FVector3f::UnitZ();
+	Generator.Width = UE::Dataflow::StrokeCurves::Private::MirrorPlaneMeshSize;
+	Generator.Height = UE::Dataflow::StrokeCurves::Private::MirrorPlaneMeshSize;
+	Generator.WidthVertexCount = 10;
+	Generator.HeightVertexCount = 10;
+	Generator.bScaleUVByAspectRatio = false;
+	Generator.Radius = 10.0;
+	Generator.AngleSamples = 8;
+	Generator.SharpCorners = UE::Geometry::ERoundedRectangleCorner::None;
+	Generator.Generate();
+	const UE::Geometry::FDynamicMesh3 PlaneMesh(&Generator);
+
+	MirrorPlaneMesh = NewObject<UPreviewMesh>(this);
+	MirrorPlaneMesh->CreateInWorld(World, FTransform::Identity);
+	MirrorPlaneMesh->UpdatePreview(&PlaneMesh);
+	MirrorPlaneMesh->SetShadowsEnabled(false);
+
+	if (UMaterialInterface* const PlaneMaterial = ToolSetupUtil::GetDefaultBrushVolumeMaterial(GetToolManager()))
+	{
+		MirrorPlaneMesh->SetMaterial(PlaneMaterial);
+		MirrorPlaneMesh->SetOverrideWireframeRenderMaterial(PlaneMaterial);
+	}
+
+	UpdateMirrorPlaneMesh();
+}
+
+void UDataflowStrokeCurveTool::UpdateMirrorPlaneMesh()
+{
+	if (!MirrorPlaneMesh)
+	{
+		return;
+	}
+
+	const bool bIsVisible = Surface && MirrorProperties && MirrorProperties->bMirrorStrokes && MirrorProperties->bShowMirrorPlane;
+	MirrorPlaneMesh->SetVisible(bIsVisible);
+	if (!bIsVisible)
+	{
+		return;
+	}
+
+	const UE::Dataflow::StrokeCurves::FMirrorPlane Plane = MirrorProperties->GetMirrorPlane();
+	const UE::Geometry::FAxisAlignedBox3d Bounds = Surface->GetBounds(true);
+	const FVector Extents = Bounds.Extents();
+
+	// the plane is generated facing Z, rotate it to face the mirror axis
+	// and scale it to cover the surface with 10% to spare, the generated mesh being MirrorPlaneMeshSize wide
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector PlaneScale = FVector::OneVector;
+	switch (Plane.GetAxisIndex())
+	{
+	case 0:
+		Rotation = FRotator(90.0, 0.0, 0.0);
+		PlaneScale = FVector(Extents.Z, Extents.Y, 1.0);
+		break;
+	case 1:
+		Rotation = FRotator(0.0, 0.0, 90.0);
+		PlaneScale = FVector(Extents.X, Extents.Z, 1.0);
+		break;
+	default:
+		PlaneScale = FVector(Extents.X, Extents.Y, 1.0);
+		break;
+	}
+
+	const double ScaleAdjustment = 2.0 * UE::Dataflow::StrokeCurves::Private::MirrorPlaneMargin / UE::Dataflow::StrokeCurves::Private::MirrorPlaneMeshSize;
+	PlaneScale.X *= ScaleAdjustment;
+	PlaneScale.Y *= ScaleAdjustment;
+
+	FVector Position = FVector(Bounds.Center());
+	Position[Plane.GetAxisIndex()] = Plane.Offset;
+
+	MirrorPlaneMesh->SetTransform(FTransform(Rotation, Position, PlaneScale));
+}
+
+int32 UDataflowStrokeCurveTool::FindOrAddMirrorCamera(int32 InSourceCameraIndex, const UE::Dataflow::StrokeCurves::FMirrorPlane& InPlane)
+{
+	if (!Curves.Cameras.IsValidIndex(InSourceCameraIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	FDataflowStrokeCamera MirroredCamera = UE::Dataflow::StrokeCurves::Private::MirrorCamera(Curves.Cameras[InSourceCameraIndex], InPlane);
+
+	// searched rather than remembered, there are only a handful of angles and this way nothing goes stale when one is deleted
+	// mirroring a mirrored angle gives back its source this way too
+	const int32 MatchingCameraIndex = UE::Dataflow::StrokeCurves::Private::FindMatchingCamera(Curves.Cameras, MirroredCamera);
+	if (MatchingCameraIndex != INDEX_NONE)
+	{
+		return MatchingCameraIndex;
+	}
+
+	MirroredCamera.MirrorAxis = InPlane.Axis;
+	MirroredCamera.MirrorOffset = float(InPlane.Offset);
+
+	return Curves.Cameras.Add(MoveTemp(MirroredCamera));
+}
+
+void UDataflowStrokeCurveTool::AddMirroredCurves(FDataflowStrokeCurves&& InMirroredCurves)
+{
+	if (InMirroredCurves.Curves.IsEmpty())
+	{
+		return;
+	}
+
+	// a model is rarely perfectly symmetric, so snap the copies the same way the node does
+	// to make sure they sit on the surface like the curves they were mirrored from
+	const FDataflowStrokeCurvesNode* const Node = GetNode();
+	if (Node && SurfaceTree)
+	{
+		const FDataflowStrokeCurvesSettings& Settings = Node->GetSettings();
+		UE::Dataflow::StrokeCurves::ReprojectCurves(*SurfaceTree, Settings.SearchRadius, Settings.NormalThreshold, InMirroredCurves);
+		InMirroredCurves.Sanitize();
+	}
+
+	// not using FDataflowStrokeCurves::Append, the camera indices already point into Curves.Cameras
+	Curves.Curves.Append(MoveTemp(InMirroredCurves.Curves));
 }
 
 void UDataflowStrokeCurveTool::OnTick(float DeltaTime)
@@ -1472,6 +1791,11 @@ void UDataflowStrokeCurveTool::Shutdown(EToolShutdownType ShutdownType)
 	if (CastProperties)
 	{
 		CastProperties->SaveProperties(this);
+	}
+	if (MirrorPlaneMesh)
+	{
+		MirrorPlaneMesh->Disconnect();
+		MirrorPlaneMesh = nullptr;
 	}
 
 	CloseOverlay();

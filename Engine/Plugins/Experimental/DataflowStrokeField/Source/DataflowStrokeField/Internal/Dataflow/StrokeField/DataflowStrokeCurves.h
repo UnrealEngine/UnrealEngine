@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "Math/Axis.h"
 #include "Math/Color.h"
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
@@ -207,6 +208,23 @@ struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCamera is experimental.") FDataflowS
 	/** World to clip transform, used to put the curves back on screen when this camera is reopened. */
 	UPROPERTY(EditAnywhere, Category = "Camera")
 	FMatrix ViewProjection = FMatrix::Identity;
+
+	/**
+	* Axis of the plane this camera was mirrored across, or None if it was drawn from
+	* Only used to label the angle, the source is found again by matching cameras rather than stored
+	* so nothing has to be kept in sync when angles are deleted
+	*/
+	UPROPERTY(EditAnywhere, Category = "Camera")
+	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::None;
+
+	/** Position of the plane along MirrorAxis, in centimetres */
+	UPROPERTY(EditAnywhere, Category = "Camera", meta = (Units = "cm"))
+	float MirrorOffset = 0.0f;
+
+	bool IsMirror() const
+	{
+		return MirrorAxis != EAxis::None;
+	}
 };
 
 /** How a drawing is resolved against the surface that reaches the node. */
