@@ -4865,6 +4865,7 @@ namespace ObjectTools
 
 			UPackage* OldPackage = Object->GetOutermost();
 			UPackage* NewPackage = CreatePackage( *PkgName );
+			const bool bNewPackageWasEmpty = UPackage::IsEmptyPackage(NewPackage);
 
 			// if this object is being renamed out of the MyLevel package into a content package, we need to mark it RF_Standalone
 			// so that it will be saved (UWorld::CleanupWorld() clears this flag for all objects inside the package)
@@ -4889,6 +4890,30 @@ namespace ObjectTools
 
 			if (OldPackage)
 			{
+				// Only transfer the persistent GUID if NewPackage had no existing assets (after removing
+				// compatible redirectors) and OldPackage has no remaining non-redirector assets
+				// (e.g., avoid stealing the GUID from a map/multi-asset package or clobbering an existing package)
+				if (bNewPackageWasEmpty && OldPackage != NewPackage)
+				{
+					bool bOldPackageHasOtherAssets = false;
+					ForEachObjectWithPackage(OldPackage, [&bOldPackageHasOtherAssets](UObject* InObject)
+					{
+						if (InObject->IsAsset() && !InObject->IsA<UObjectRedirector>())
+						{
+							bOldPackageHasOtherAssets = true;
+							return false;
+						}
+						return true;
+					}, EGetObjectsFlags::None, RF_Transient | RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
+
+					if (!bOldPackageHasOtherAssets)
+					{
+						// The renamed package keeps the original GUID and the (optional) redirector gets the new one
+						NewPackage->SetPersistentGuid(OldPackage->GetPersistentGuid());
+						OldPackage->SetPersistentGuid(FGuid::NewGuid());
+					}
+				}
+
 #if USE_STABLE_LOCALIZATION_KEYS
 				// Migrate the localization ID to the new package
 				TextNamespaceUtil::ForcePackageNamespace(NewPackage, TextNamespaceUtil::GetPackageNamespace(OldPackage));
