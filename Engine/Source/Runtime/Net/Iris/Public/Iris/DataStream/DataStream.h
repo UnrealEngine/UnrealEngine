@@ -56,7 +56,7 @@ struct FDataStreamIndependentSendInfo
 	/** The connection's smoothed round trip time as the rate group last saw it, and its recent lowest; 0 until there is one. */
 	float SmoothedRoundTripTimeSeconds = 0.0f;
 	float BaselineRoundTripTimeSeconds = 0.0f;
-	/** The group's round trip time shows a queue building up on the route: its rate doesn't rise, and losses lower it more. */
+	/** The group's sustained round trip time shows a queue building up on the route: its rate rises slower or not at all, moves toward its floor, and losses lower it more. */
 	bool bCongested = false;
 };
 
@@ -160,6 +160,9 @@ public:
 
 		// A clock in seconds that only moves forward, from which independent streams earn their send credit. 0 leaves the credit unchanged.
 		double CurrentTimeSeconds = 0.0;
+
+		// The wall clock RoundTripTimeSeconds is measured on, which times the frames independent streams' rate control allows the round trip for. 0 if unknown, which times them on CurrentTimeSeconds.
+		double RealTimeSeconds = 0.0;
 
 		// The connection's round trip time, smoothed over its acknowledged packets, and the share of its outgoing packets recently lost, for independent streams' rate control.
 		float RoundTripTimeSeconds = 0.0f;

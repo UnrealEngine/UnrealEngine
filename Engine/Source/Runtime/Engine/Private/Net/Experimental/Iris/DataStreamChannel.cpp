@@ -321,6 +321,8 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	{
 		.WriteMode = WriteMode,
 		.CurrentTimeSeconds = Connection->Driver ? Connection->Driver->GetElapsedTime() : 0.0,
+		// The frame's dispatch time: one value per frame whichever write comes first, on the clock the round trip time is measured on.
+		.RealTimeSeconds = Connection->Driver ? Connection->Driver->LastTickDispatchRealtime : 0.0,
 		.RoundTripTimeSeconds = Connection->PacketRoundTripSampleCount > 0 ? static_cast<float>(Connection->SmoothedPacketRoundTripSeconds) : Connection->AvgLag,
 		.PacketLossRatio = Connection->GetOutLossPercentage().GetAvgLossPercentage(),
 		.RoundTripSampleCount = Connection->PacketRoundTripSampleCount,
@@ -563,6 +565,7 @@ void UDataStreamChannel::ReceivedAck(int32 PacketId)
 	const FDataStreamChannelRecord& ChannelRecord = WriteRecords.Peek();
 	if (ensureMsgf((uint32)PacketId == ChannelRecord.PacketId, TEXT("PacketId %d != ChannelRecord.PacketId %d, WriteRecords.Num %d"), PacketId, ChannelRecord.PacketId, (int32)WriteRecords.Count()))
 	{
+		DataStreamManager->SetDeliveryTime(Connection->Driver ? Connection->Driver->GetElapsedTime() : 0.0);
 		DataStreamManager->ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus::Delivered, static_cast<const FDataStreamRecord*>(ChannelRecord.Record));
 		WriteRecords.Pop();
 	}
@@ -583,6 +586,7 @@ void UDataStreamChannel::ReceivedNak(int32 PacketId)
 
 	if (ensureMsgf((uint32)PacketId == ChannelRecord.PacketId, TEXT("PacketId %d != ChannelRecord.PacketId %d, WriteRecords.Num %d"), PacketId, ChannelRecord.PacketId, (int32)WriteRecords.Count()))
 	{
+		DataStreamManager->SetDeliveryTime(Connection->Driver ? Connection->Driver->GetElapsedTime() : 0.0);
 		DataStreamManager->ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus::Lost, static_cast<const FDataStreamRecord*>(ChannelRecord.Record));
 		WriteRecords.Pop();
 	}

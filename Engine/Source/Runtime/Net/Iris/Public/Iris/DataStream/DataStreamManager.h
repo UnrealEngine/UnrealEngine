@@ -133,6 +133,14 @@ public:
 	UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed.")
 	IRISCORE_API uint32 GetIndependentBitsInLastPacket() const;
 
+	/**
+	 * The time, on the clock of FBeginWriteParameters::CurrentTimeSeconds, that packet delivery statuses processed from now on are reported at.
+	 * Acknowledgements arrive before a frame's first BeginWrite, so without it the independent streams' rate control counts them at the previous write's time.
+	 * Advances the time the next BeginWrite would set, opening a new frame of packet outcomes and dropping those older than the loss window; a time not later than the current one is ignored.
+	 */
+	UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed.")
+	IRISCORE_API void SetDeliveryTime(double CurrentTimeSeconds);
+
 	UE::Net::Private::FNetExports& GetNetExports();
 
 private:

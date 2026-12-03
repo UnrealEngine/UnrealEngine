@@ -60,43 +60,61 @@ namespace UE::Net::Private
 	static FAutoConsoleVariableRef CVarDataStreamIndependentMildDecreaseFactor(
 		TEXT("net.Iris.DataStream.Independent.MildDecreaseFactor"),
 		DataStreamIndependentMildDecreaseFactor,
-		TEXT("An independent stream rate group's send rate is multiplied by this when one of its packets is lost while the connection has no other loss and no round trip inflation, at most once per round trip. Read when the group is created."));
+		TEXT("An independent stream rate group's send rate is multiplied by this when one of its packets is lost while sustained loss stays within BackgroundLossRatio and the round trip isn't inflated, at most once per round trip. Read when the group is created."));
 
 	static float DataStreamIndependentSevereDecreaseFactor = 0.5f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereDecreaseFactor(
 		TEXT("net.Iris.DataStream.Independent.SevereDecreaseFactor"),
 		DataStreamIndependentSevereDecreaseFactor,
-		TEXT("An independent stream rate group's send rate is multiplied by this on a packet loss once the connection's loss ratio reaches SevereLossRatio or its round trip time reaches SevereRoundTripInflation; in between, the factor is interpolated from MildDecreaseFactor. Read when the group is created."));
+		TEXT("An independent stream rate group's send rate is multiplied by this on a packet loss once the sustained loss ratio reaches SevereLossRatio or the sustained round trip time reaches SevereRoundTripInflation; in between, the factor is interpolated from MildDecreaseFactor. Read when the group is created."));
 
-	static float DataStreamIndependentSevereLossRatio = 1.0f;
+	static float DataStreamIndependentSevereLossRatio = 0.2f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereLossRatio(
 		TEXT("net.Iris.DataStream.Independent.SevereLossRatio"),
 		DataStreamIndependentSevereLossRatio,
-		TEXT("Connection packet loss ratio, 0 to 1, at which an independent stream rate group's send rate gets SevereDecreaseFactor on a loss. Read when the group is created."));
+		TEXT("Sustained packet loss ratio, 0 to 1, at which an independent stream rate group's send rate gets SevereDecreaseFactor on a loss and stops rising: the lowest loss ratio the group's own packet outcomes over LossSustainSeconds support at 95% confidence; other traffic on the connection doesn't count. Between BackgroundLossRatio and this, the decrease and the rise's slowdown grow in proportion; at or under BackgroundLossRatio, any sustained loss above the background is severe. Read when the group is created."));
+
+	static float DataStreamIndependentBackgroundLossRatio = 0.05f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentBackgroundLossRatio(
+		TEXT("net.Iris.DataStream.Independent.BackgroundLossRatio"),
+		DataStreamIndependentBackgroundLossRatio,
+		TEXT("Sustained packet loss ratio, 0 to 1, an independent stream rate group treats as the route's own background loss rather than a sign that its rate is too high: a lossy route such as Wi-Fi loses about as much whatever is sent. Up to it, every loss gets MildDecreaseFactor and the rise isn't slowed. Read when the group is created."));
+
+	static float DataStreamIndependentLossSustainSeconds = 1.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentLossSustainSeconds(
+		TEXT("net.Iris.DataStream.Independent.LossSustainSeconds"),
+		DataStreamIndependentLossSustainSeconds,
+		TEXT("How far back, in seconds whatever the frame rate, an independent stream rate group's own packet outcomes count toward its sustained loss ratio: the lowest loss ratio those outcomes support at 95% confidence, so a lone loss counts for little and many outcomes for close to their ratio; under 10 outcomes the group's own loss doesn't count. At most 10. 0 turns the sustained loss ratio off: every loss gets MildDecreaseFactor, more only with round trip inflation. Read when the group is created."));
 
 	static float DataStreamIndependentSevereRoundTripInflation = 2.0f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereRoundTripInflation(
 		TEXT("net.Iris.DataStream.Independent.SevereRoundTripInflation"),
 		DataStreamIndependentSevereRoundTripInflation,
-		TEXT("The connection's smoothed round trip time, as a multiple of its recent lowest, at which the group's send rate gets SevereDecreaseFactor on a loss. Read when the group is created."));
+		TEXT("The sustained round trip time, as a multiple of its recent lowest, at which the group's send rate stops rising, gets SevereDecreaseFactor on a loss, and takes the whole DelayDecreaseStep without one. Read when the group is created."));
 
 	static float DataStreamIndependentCongestionRoundTripInflation = 1.5f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentCongestionRoundTripInflation(
 		TEXT("net.Iris.DataStream.Independent.CongestionRoundTripInflation"),
 		DataStreamIndependentCongestionRoundTripInflation,
-		TEXT("The connection's smoothed round trip time, as a multiple of its recent lowest, at which the connection counts as congested: the group's send rate stops rising, and a loss lowers it by more than MildDecreaseFactor. Read when the group is created."));
+		TEXT("The sustained round trip time, as a multiple of its recent lowest, at which the connection counts as congested: above it the group's send rate rises slower, moves toward its floor, and a loss lowers it by more than MildDecreaseFactor. Read when the group is created."));
+
+	static float DataStreamIndependentDelaySustainSeconds = 0.5f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentDelaySustainSeconds(
+		TEXT("net.Iris.DataStream.Independent.DelaySustainSeconds"),
+		DataStreamIndependentDelaySustainSeconds,
+		TEXT("How long the connection's smoothed round trip time must stay up before an independent stream rate group counts it as inflated: the sustained round trip time is its lowest over at least this long, so a ping spike or a short frame hitch doesn't move the rate; the smoothing stretches a hitch's rise, so a hitch counts once that stretch outlasts this. 0 takes the smoothed round trip time as it is. Kept to at most an eighth of RoundTripBaselineSeconds, so a sustained rise registers before the baseline follows it. Read when the group is created."));
 
 	static float DataStreamIndependentMinCongestionDelaySeconds = 0.02f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentMinCongestionDelaySeconds(
 		TEXT("net.Iris.DataStream.Independent.MinCongestionDelaySeconds"),
 		DataStreamIndependentMinCongestionDelaySeconds,
-		TEXT("Least rise of the connection's smoothed round trip time over its recent lowest that counts as congestion, so a short round trip's jitter doesn't. Read when the group is created."));
+		TEXT("Least rise of the sustained round trip time over its recent lowest that counts as congestion, so a short round trip's jitter doesn't. Read when the group is created."));
 
 	static float DataStreamIndependentCongestionFrameTimeAllowance = 2.0f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentCongestionFrameTimeAllowance(
 		TEXT("net.Iris.DataStream.Independent.CongestionFrameTimeAllowance"),
 		DataStreamIndependentCongestionFrameTimeAllowance,
-		TEXT("Multiples of the longest recent interval between the connection's writes that its smoothed round trip time may also rise over its recent lowest without counting as congestion: an acknowledgement waits for the next frame on both ends, so long frames lengthen the round trip without any queue on the route. Read when the group is created."));
+		TEXT("Multiples of the longest recent interval between the connection's writes, on the wall clock the round trip time is measured on, that its sustained round trip time may also rise over its recent lowest without counting as congestion: an acknowledgement waits for the next frame on both ends, so long frames lengthen the round trip without any queue on the route. Read when the group is created."));
 
 	static float DataStreamIndependentRoundTripBaselineSeconds = 10.0f;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentRoundTripBaselineSeconds(
@@ -104,11 +122,11 @@ namespace UE::Net::Private
 		DataStreamIndependentRoundTripBaselineSeconds,
 		TEXT("How long the connection's lowest smoothed round trip time, as an independent stream rate group sees it, stays the baseline congestion is measured against; while the group loses packets the baseline keeps its lowest. Read when the group is created."));
 
-	static float DataStreamIndependentSevereDelayDecreaseFactor = 0.7f;
-	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereDelayDecreaseFactor(
-		TEXT("net.Iris.DataStream.Independent.SevereDelayDecreaseFactor"),
-		DataStreamIndependentSevereDelayDecreaseFactor,
-		TEXT("An independent stream rate group's send rate is multiplied by this once per round trip while its round trip inflation is at SevereRoundTripInflation, lost packets or not. 1 leaves it to the losses. Read when the group is created."));
+	static float DataStreamIndependentDelayDecreaseStep = 0.1f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentDelayDecreaseStep(
+		TEXT("net.Iris.DataStream.Independent.DelayDecreaseStep"),
+		DataStreamIndependentDelayDecreaseStep,
+		TEXT("Share, 0 to 1, of the gap between an independent stream rate group's send rate and its floor closed once per round trip while the sustained round trip time is inflated, lost packets or not: this whole share at SevereRoundTripInflation, less below. The rate keeps rising alongside it, slowed by the same inflation. 0 leaves the rate to the losses. Read when the group is created."));
 
 	static int32 DataStreamIndependentMinWriteBytes = 256;
 	static FAutoConsoleVariableRef CVarDataStreamIndependentMinWriteBytes(
@@ -159,6 +177,7 @@ public:
 
 	const FDataStreamIndependentSendInfo* GetIndependentSendInfo(const FName StreamName) const;
 	uint32 GetIndependentBitsInLastPacket() const { return IndependentBitsInLastPacket; }
+	void SetDeliveryTime(double InCurrentTimeSeconds);
 
 	const UDataStream* GetStream(const FName StreamName) const;
 	UDataStream* GetStream(const FName StreamName);
@@ -237,6 +256,7 @@ private:
 	TArray<FRateGroup> RateGroups;
 	UE::Net::EDataStreamWriteMode CurrentWriteMode = UE::Net::EDataStreamWriteMode::Full;
 	double CurrentTimeSeconds = 0.0;
+	double RealTimeSeconds = 0.0;
 	float RoundTripTimeSeconds = 0.0f;
 	uint32 RoundTripSampleCount = 0U;
 	float PacketLossRatio = 0.0f;
@@ -365,6 +385,11 @@ uint32 UDataStreamManager::GetIndependentBitsInLastPacket() const
 	return Impl->GetIndependentBitsInLastPacket();
 }
 
+void UDataStreamManager::SetDeliveryTime(double CurrentTimeSeconds)
+{
+	Impl->SetDeliveryTime(CurrentTimeSeconds);
+}
+
 UE::Net::Private::FNetExports& UDataStreamManager::GetNetExports()
 {
 	return Impl->GetNetExports();
@@ -472,9 +497,10 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::BeginWrite(const UDa
 	if (Params.CurrentTimeSeconds > 0.0)
 	{
 		CurrentTimeSeconds = Params.CurrentTimeSeconds;
+		RealTimeSeconds = Params.RealTimeSeconds;
 		for (FRateGroup& RateGroup : RateGroups)
 		{
-			RateGroup.RateController.Refill(CurrentTimeSeconds, RoundTripTimeSeconds, RoundTripSampleCount);
+			RateGroup.RateController.Refill(CurrentTimeSeconds, RealTimeSeconds, RoundTripTimeSeconds, RoundTripSampleCount);
 		}
 	}
 
@@ -1204,11 +1230,11 @@ void UDataStreamManager::FImpl::ProcessPacketDeliveryStatus(UE::Net::EPacketDeli
 		}
 		if (Status == UE::Net::EPacketDeliveryStatus::Delivered)
 		{
-			RateGroups[GroupIndex].RateController.OnPacketDelivered();
+			RateGroups[GroupIndex].RateController.OnPacketDelivered(CurrentTimeSeconds);
 		}
 		else if (Status == UE::Net::EPacketDeliveryStatus::Lost)
 		{
-			RateGroups[GroupIndex].RateController.OnPacketLost(CurrentTimeSeconds, RoundTripTimeSeconds, PacketLossRatio);
+			RateGroups[GroupIndex].RateController.OnPacketLost(CurrentTimeSeconds, RoundTripTimeSeconds);
 		}
 	}
 
@@ -1435,6 +1461,21 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromIndex(int32 S
 	return ECreateDataStreamResult::Error_MissingDefinition;
 }
 
+void UDataStreamManager::FImpl::SetDeliveryTime(double InCurrentTimeSeconds)
+{
+	if (InCurrentTimeSeconds <= CurrentTimeSeconds)
+	{
+		return;
+	}
+	CurrentTimeSeconds = InCurrentTimeSeconds;
+	// The wall clock of the last write belongs to the previous frame; a group created before the next write starts without one.
+	RealTimeSeconds = 0.0;
+	for (FRateGroup& RateGroup : RateGroups)
+	{
+		RateGroup.RateController.NoteLossFrame(CurrentTimeSeconds);
+	}
+}
+
 int32 UDataStreamManager::FImpl::FindOrAddRateGroup(FName GroupName)
 {
 	const int32 Existing = RateGroups.IndexOfByPredicate([GroupName](const FRateGroup& RateGroup) { return RateGroup.Name == GroupName; });
@@ -1461,7 +1502,10 @@ int32 UDataStreamManager::FImpl::FindOrAddRateGroup(FName GroupName)
 	Config.MinCongestionDelaySeconds = DataStreamIndependentMinCongestionDelaySeconds;
 	Config.CongestionFrameTimeAllowance = DataStreamIndependentCongestionFrameTimeAllowance;
 	Config.RoundTripBaselineSeconds = DataStreamIndependentRoundTripBaselineSeconds;
-	Config.SevereDelayDecreaseFactor = DataStreamIndependentSevereDelayDecreaseFactor;
+	Config.DelayDecreaseStep = DataStreamIndependentDelayDecreaseStep;
+	Config.DelaySustainSeconds = DataStreamIndependentDelaySustainSeconds;
+	Config.LossSustainSeconds = DataStreamIndependentLossSustainSeconds;
+	Config.BackgroundLossRatio = DataStreamIndependentBackgroundLossRatio;
 	Config.BurstSeconds = DataStreamIndependentBurstSeconds;
 
 	FRateGroup& RateGroup = RateGroups.AddDefaulted_GetRef();
@@ -1470,7 +1514,7 @@ int32 UDataStreamManager::FImpl::FindOrAddRateGroup(FName GroupName)
 	RateGroup.RateController.SetConnectionMaxBytesPerSecond(ConnectionMaxBytesPerSecond);
 	if (CurrentTimeSeconds > 0.0)
 	{
-		RateGroup.RateController.Refill(CurrentTimeSeconds, RoundTripTimeSeconds, RoundTripSampleCount);
+		RateGroup.RateController.Refill(CurrentTimeSeconds, RealTimeSeconds, RoundTripTimeSeconds, RoundTripSampleCount);
 	}
 	return RateGroups.Num() - 1;
 }
