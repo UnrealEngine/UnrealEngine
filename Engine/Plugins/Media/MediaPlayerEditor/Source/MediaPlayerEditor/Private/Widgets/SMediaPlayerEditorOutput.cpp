@@ -82,6 +82,9 @@ void SMediaPlayerEditorOutput::Construct(const FArguments& InArgs, UMediaPlayer&
 		{
 			SoundComponent->bIsUISound = true;
 			SoundComponent->bIsPreviewSound = true;
+			// Set the component to output surround sound instead of stereo (the default).
+			// We do not want to lose any surround sound of the media due to a stereo downmix.
+			SoundComponent->Channels = EMediaSoundChannels::Surround;
 			SoundComponent->SetMediaPlayer(&InMediaPlayer);
 			SoundComponent->Initialize();
 			SoundComponent->AddToRoot();
