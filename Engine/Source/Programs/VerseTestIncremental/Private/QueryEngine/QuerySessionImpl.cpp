@@ -46,12 +46,33 @@ void FQuerySession::DestroyLiveObjects()
 	}
 }
 
-void FQuerySession::BeginSession()
+void FQuerySession::BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries)
 {
 	check(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty() && ReadyToExecute.IsEmpty());
 
 	DestroyLiveObjects();
-	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes);
+	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes, TSet<FIoHash>(ChangedExternalQueries));
+}
+
+TArray<FExternalQuery> FQuerySession::GetExternalQueries() const
+{
+	TArray<FExternalQuery> Queries;
+	for (const TPair<FIoHash, TUniquePtr<FExecutionRecord>>& Pair : ExecutionRecords)
+	{
+		const FExecutionRecord& Record = *Pair.Value;
+		if (Record.State != EQueryExecutionState::Completed)
+		{
+			continue;
+		}
+
+		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
+		check(Registration != nullptr);
+		if (Registration->Validation == EQueryValidation::External)
+		{
+			Queries.Add(FExternalQuery{Record.Request.Identity, Record.Request.BaseIdentity, MakeMemoryView(Record.Request.Arguments)});
+		}
+	}
+	return Queries;
 }
 
 void FQuerySession::Execute(const TQueryHandleUntyped& Target)

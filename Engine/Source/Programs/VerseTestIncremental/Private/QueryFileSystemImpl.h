@@ -82,9 +82,9 @@ public:
 	}
 
 	// The actual scan, used by the directory queries
-	virtual bool ScanDirectory(const uLang::CUTF8String& Directory, bool bRecurse, FDirectoryVisitor Visitor) override
+	virtual bool ScanDirectory(const uLang::CUTF8String& Directory, bool bRecurse, EFileAccess Access, FDirectoryVisitor Visitor) override
 	{
-		++NumDirectoryScans;
+		NumDirectoryScans += Access == EFileAccess::Contents ? 1 : 0;
 		return Inner->IterateDirectory(Directory.AsCString(), bRecurse, [&Visitor](const char* Name, const char* DirPath, bool bIsDirectory)
 		{
 			Visitor(Name, DirPath, bIsDirectory);
@@ -112,16 +112,17 @@ public:
 	}
 
 	// The actual read, used by the file queries
-	virtual bool ReadFile(const uLang::CUTF8String& Filename, FAllocator Allocator) override
+	virtual bool ReadFile(const uLang::CUTF8String& Filename, EFileAccess Access, FAllocator Allocator) override
 	{
-		++NumFileReads;
+		const bool bCounted = Access == EFileAccess::Contents;
+		NumFileReads += bCounted ? 1 : 0;
 
 		const uLang::CUTF8String OverlayFilename = GetOverlayFilename(Filename);
 		const uLang::CUTF8String& PhysicalFilename = OverlayFilename.IsFilled() ? OverlayFilename : Filename;
 
-		return Inner->FileRead(PhysicalFilename.AsCString(), [this, &Allocator](size_t NumBytes) -> void*
+		return Inner->FileRead(PhysicalFilename.AsCString(), [this, &Allocator, bCounted](size_t NumBytes) -> void*
 		{
-			NumBytesRead += static_cast<uint64>(NumBytes);
+			NumBytesRead += bCounted ? static_cast<uint64>(NumBytes) : 0;
 			return Allocator(static_cast<uint64>(NumBytes));
 		});
 	}

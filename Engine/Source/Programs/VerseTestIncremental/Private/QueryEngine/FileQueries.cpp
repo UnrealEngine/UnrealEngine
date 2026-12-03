@@ -24,9 +24,9 @@ static const FQueryRegistration GDirectoryHashQueryRegistration(&DirectoryHashQu
 static const FQueryRegistration GDirectoryListingQueryRegistration(&DirectoryListingQuery, "DirectoryListingQuery", 1);
 
 // False if the directory cannot be enumerated
-static bool ScanDirectory(IQueryContext& Context, const uLang::CUTF8String& Path, bool bRecurse, FDirectoryListing& OutListing)
+static bool ScanDirectory(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path, bool bRecurse, EFileAccess Access, FDirectoryListing& OutListing)
 {
-	const bool bScanned = Context.GetFileSystem().ScanDirectory(Path, bRecurse, [&OutListing](const char* Name, const char* DirPath, bool bIsDirectory)
+	const bool bScanned = FileSystem.ScanDirectory(Path, bRecurse, Access, [&OutListing](const char* Name, const char* DirPath, bool bIsDirectory)
 	{
 		OutListing.Entries.Add(FDirectoryEntry{uLang::CUTF8String(Name), uLang::CUTF8String(DirPath), bIsDirectory});
 	});
@@ -40,19 +40,23 @@ static bool ScanDirectory(IQueryContext& Context, const uLang::CUTF8String& Path
 	return bScanned;
 }
 
-void DirectoryHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path, bool bRecurse)
+FIoHash HashDirectory(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path, bool bRecurse)
 {
-	// Until hashes are supplied from outside, the only way to get one is to scan the directory.
 	FDirectoryListing Listing;
-	if (!ScanDirectory(Context, Path, bRecurse, Listing))
+	if (!ScanDirectory(FileSystem, Path, bRecurse, EFileAccess::Hash, Listing))
 	{
-		OutHandle.Finalize(FIoHash());
-		return;
+		return FIoHash();
 	}
 
 	// The content hash DirectoryListingQuery's output gets
 	const TArray64<uint8> Blob = SaveNessBlob(Listing);
-	OutHandle.Finalize(FIoHash::HashBuffer(Blob.GetData(), static_cast<uint64>(Blob.Num())));
+	return FIoHash::HashBuffer(Blob.GetData(), static_cast<uint64>(Blob.Num()));
+}
+
+void DirectoryHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path, bool bRecurse)
+{
+	// Until hashes are supplied from outside, the only way to get one is to scan the directory.
+	OutHandle.Finalize(HashDirectory(Context.GetFileSystem(), Path, bRecurse));
 }
 
 void DirectoryListingQuery(IQueryContext& Context, TOutputHandle<FDirectoryListing> OutHandle, uLang::CUTF8String Path, bool bRecurse, TQueryHandle<FIoHash> ExpectedHash)
@@ -65,7 +69,7 @@ void DirectoryListingQuery(IQueryContext& Context, TOutputHandle<FDirectoryListi
 	}
 
 	FDirectoryListing Listing;
-	if (!ScanDirectory(Context, Path, bRecurse, Listing))
+	if (!ScanDirectory(Context.GetFileSystem(), Path, bRecurse, EFileAccess::Contents, Listing))
 	{
 		// The directory went away after it was hashed. Stands in for aborting the query.
 		UE_LOGF(LogVerseFileQueries, Error, "Could not enumerate `%s`, which was hashed earlier.", Path.AsCString());
@@ -82,18 +86,23 @@ void DirectoryListingQuery(IQueryContext& Context, TOutputHandle<FDirectoryListi
 	}
 }
 
-void FileHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path)
+FIoHash HashFile(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path)
 {
-	// Until hashes are supplied from outside, the only way to get one is to read the file.
 	TArray<uint8> Bytes;
-	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&Bytes](uint64 NumBytes) -> void*
+	const bool bRead = FileSystem.ReadFile(Path, EFileAccess::Hash, [&Bytes](uint64 NumBytes) -> void*
 	{
 		Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
 		return Bytes.GetData();
 	});
 
 	// A zero hash stands for a file that cannot be read
-	OutHandle.Finalize(bRead ? FIoHash::HashBuffer(Bytes.GetData(), static_cast<uint64>(Bytes.Num())) : FIoHash());
+	return bRead ? FIoHash::HashBuffer(Bytes.GetData(), static_cast<uint64>(Bytes.Num())) : FIoHash();
+}
+
+void FileHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path)
+{
+	// Until hashes are supplied from outside, the only way to get one is to read the file.
+	OutHandle.Finalize(HashFile(Context.GetFileSystem(), Path));
 }
 
 void ReadFileQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, uLang::CUTF8String Path, TQueryHandle<FIoHash> ExpectedHash)
@@ -106,7 +115,7 @@ void ReadFileQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, uLang
 	}
 
 	TArray64<uint8> Bytes;
-	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&Bytes](uint64 NumBytes) -> void*
+	const bool bRead = Context.GetFileSystem().ReadFile(Path, EFileAccess::Contents, [&Bytes](uint64 NumBytes) -> void*
 	{
 		Bytes.SetNumUninitialized(static_cast<int64>(NumBytes));
 		return Bytes.GetData();

@@ -50,7 +50,7 @@ static bool AreProducedSchemasCurrent(const FExecutionRecord& Record, const TMap
 	return true;
 }
 
-void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles, const TMap<FString, const FDataItemType*>& SchemaTypes)
+void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles, const TMap<FString, const FDataItemType*>& SchemaTypes, const TSet<FIoHash>& ChangedExternalQueries)
 {
 	// Ness type name to its schema hash now
 	TMap<FString, FIoHash> SchemaHashes;
@@ -80,9 +80,7 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 			Openers.FindOrAdd(Opened.Identity).Add(&Record);
 		}
 
-		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
-		check(Registration != nullptr);
-		if (Registration->Validation == EQueryValidation::External
+		if (ChangedExternalQueries.Contains(Record.Request.Identity)
 			|| !AreOpenedSchemasCurrent(Record, SchemaHashes)
 			|| !AreProducedSchemasCurrent(Record, Handles))
 		{

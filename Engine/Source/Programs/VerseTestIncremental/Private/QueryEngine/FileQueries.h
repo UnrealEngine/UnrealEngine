@@ -11,7 +11,12 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 
-// Hash of the file's bytes, zero if it cannot be opened.
+class IQueryFileSystem;
+
+// Hash of the file's bytes, zero if it cannot be opened
+FIoHash HashFile(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path);
+
+// As HashFile.
 // Depends on nothing the session tracks, so the session has to be told when it is out of date.
 void FileHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path);
 
@@ -33,7 +38,10 @@ struct FDirectoryListing
 };
 NESS_REFLECT_STRUCT(, FDirectoryListing, void, Entries);
 
-// Hash of the directory's saved FDirectoryListing, zero if it cannot be enumerated.
+// Hash of the directory's saved FDirectoryListing, zero if it cannot be enumerated
+FIoHash HashDirectory(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path, bool bRecurse);
+
+// As HashDirectory.
 // Depends on nothing the session tracks, so the session has to be told when it is out of date.
 void DirectoryHashQuery(IQueryContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path, bool bRecurse);
 

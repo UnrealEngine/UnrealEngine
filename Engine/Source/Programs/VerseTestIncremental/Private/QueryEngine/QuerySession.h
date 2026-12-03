@@ -7,6 +7,7 @@
 #include "QueryEngine/QueryRegistry.h"
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Memory/MemoryView.h"
@@ -71,6 +72,16 @@ struct FExecutionRecord
 
 	FQueryRequest Request;
 	FQueryResult Result;
+};
+
+// A completed query registered as EQueryValidation::External
+struct FExternalQuery
+{
+	FIoHash Identity;
+	FIoHash BaseIdentity;
+
+	// The Ness blob of its TQueryArguments. Lives as long as the session.
+	FMemoryView Arguments;
 };
 
 struct FQueryCounters
@@ -149,8 +160,13 @@ public:
 	/**
 	 * Call before the requests of a build, with no query in progress.
 	 * Destroys every live object; one is loaded again when its handle is read. Then runs the stale check, see InvalidateQueries.
+	 * ChangedExternalQueries are the identities of the external queries that would not give the output they have.
+	 * The session cannot tell, so the host works them out from GetExternalQueries. The others keep their results.
 	 */
-	virtual void BeginSession() = 0;
+	virtual void BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries) = 0;
+
+	/** Every completed external query. Its output is the first handle of its identity. */
+	virtual TArray<FExternalQuery> GetExternalQueries() const = 0;
 
 	/**
 	 * Resolves Target: checks or runs the query that produces it and whatever that asks for, until nothing is left

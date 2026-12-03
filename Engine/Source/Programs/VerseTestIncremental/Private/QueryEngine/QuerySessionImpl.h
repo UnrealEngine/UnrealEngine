@@ -67,7 +67,8 @@ public:
 	FQuerySession(const FQuerySession&) = delete;
 	FQuerySession& operator=(const FQuerySession&) = delete;
 
-	virtual void BeginSession() override;
+	virtual void BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries) override;
+	virtual TArray<FExternalQuery> GetExternalQueries() const override;
 	virtual void Execute(const TQueryHandleUntyped& Target) override;
 
 	virtual IQueryFileSystem& GetFileSystem() override { return FileSystem; }

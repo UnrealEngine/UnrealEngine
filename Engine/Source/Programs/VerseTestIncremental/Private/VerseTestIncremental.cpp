@@ -6,9 +6,14 @@
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
 #include "Compiler/GlitchRecord.h"
+#include "Compiler/ParseQueries.h"
+#include "Compiler/ProjectQueries.h"
 #include "NessCtti.h"
 #include "QueryEngine/FileQueries.h"
+#include "QueryEngine/QueryArguments.h"
 #include "QueryEngine/QueryContext.h"
+#include "QueryEngine/QueryHandle.h"
+#include "QueryEngine/QueryRegistry.h"
 #include "QueryEngine/QuerySessionImpl.h"
 #include "QueryFileSystemImpl.h"
 
@@ -27,6 +32,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/OutputDeviceStdOut.h"
 #include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/Boilerplate/ModuleBoilerplate.h"
 #include "Modules/ModuleManager.h"
@@ -320,6 +326,49 @@ private:
 		return uLang::TSRef<VerseLegacy::CProgramBuildManager>::New(Params);
 	}
 
+	// Starts a build. Hashes every file and directory an earlier build asked the hash of,
+	// so that only the hash queries of those that changed run again.
+	void BeginQuerySession()
+	{
+		const FIoHash FileHashQueryIdentity = FindQueryRegistration(&FileHashQuery).BaseIdentity;
+		const FIoHash DirectoryHashQueryIdentity = FindQueryRegistration(&DirectoryHashQuery).BaseIdentity;
+
+		TArray<FIoHash> Changed;
+		for (const FExternalQuery& Query : QuerySession.GetExternalQueries())
+		{
+			FIoHash NewHash;
+			if (Query.BaseIdentity == FileHashQueryIdentity)
+			{
+				TQueryArguments<uLang::CUTF8String> Arguments;
+				const bool bLoaded = LoadNessBlob(Query.Arguments, Arguments);
+				check(bLoaded);
+				NewHash = HashFile(QuerySession.GetFileSystem(), Arguments.Values.Get<0>());
+			}
+			else if (Query.BaseIdentity == DirectoryHashQueryIdentity)
+			{
+				TQueryArguments<uLang::CUTF8String, bool> Arguments;
+				const bool bLoaded = LoadNessBlob(Query.Arguments, Arguments);
+				check(bLoaded);
+				NewHash = HashDirectory(QuerySession.GetFileSystem(), Arguments.Values.Get<0>(), Arguments.Values.Get<1>());
+			}
+			else
+			{
+				// Not one this host can check, so it runs again.
+				Changed.Add(Query.Identity);
+				continue;
+			}
+
+			TQueryHandle<FIoHash> Output;
+			Output.Identity = MakeHandleIdentity(Query.Identity, 0);
+			if (NewHash != *Output.Get())
+			{
+				Changed.Add(Query.Identity);
+			}
+		}
+
+		QuerySession.BeginSession(Changed);
+	}
+
 	void Build()
 	{
 		if (ProjectFilePath.IsEmpty())
@@ -332,7 +381,7 @@ private:
 
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		QuerySession.BeginSession();
+		BeginQuerySession();
 		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&BuildQuery, ProjectFilePath, FBuildSettings());
 		QuerySession.Execute(Handle);
 
@@ -359,8 +408,9 @@ private:
 
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		QuerySession.BeginSession();
-		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&FSession::DesugarProjectQuery, ProjectFilePath, FBuildSettings());
+		BeginQuerySession();
+		const FBuildSettings Settings;
+		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&FSession::DesugarReportQuery, ProjectFilePath, Settings);
 		QuerySession.Execute(Handle);
 
 		const FBuildRecord& Record = *Handle.Get();
@@ -371,65 +421,184 @@ private:
 		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
 		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
+
+		// The same request the report query made, so nothing runs. After the counters, which it would add to.
+		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
+		const TQueryHandle<FDesugaredProject> ProjectHandle = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, Settings.UploadedAtFNVersion, FilterSettings);
+		QuerySession.Execute(ProjectHandle);
+		PrintDesugaredProject(*ProjectHandle.Get());
 	}
 
-	// Desugars every snippet of the open project through DesugarSnippetQuery, and reports the glitches.
-	// For the `desugar` command, until the build uses DesugarSnippetQuery.
-	static void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
+	static const char* GetPackageName(const TQueryHandle<FDesugaredPackage>& PackageHandle)
 	{
-		check(GCurrentBuildHost != nullptr);
+		const FDesugaredPackage* Package = PackageHandle.Get();
+		return Package != nullptr ? Package->Settings.Get()->Name.AsCString() : "<no directory>";
+	}
 
-		FBuildRecord Record;
-		const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
-
-		const uLang::TSPtr<VerseLegacy::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *Diagnostics);
-		if (Project && !Diagnostics->HasErrors())
+	static void CountModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, int32& NumModules, int32& NumSnippets)
+	{
+		const FDesugaredModule* Module = ModuleHandle.Get();
+		++NumModules;
+		NumSnippets += Module->Snippets.Num();
+		for (const TQueryHandle<FDesugaredModule>& Submodule : Module->Submodules)
 		{
-			Record.NumPackages = Project->_Packages.Num();
-			Record.NumSnippets = Project->GetNumSnippets();
+			CountModule(Submodule, NumModules, NumSnippets);
+		}
+	}
 
-			const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
+	// One line per module under the handle, indented by its depth
+	static void PrintModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, int32 Depth)
+	{
+		const FDesugaredModule* Module = ModuleHandle.Get();
 
-			// The same snippets, parsed and filtered the same way, as SemanticBuildQuery gives the toolchain
-			for (const VerseLegacy::CSourceProject::SPackage& Package : Project->_Packages)
+		int32 NumAsts = 0;
+		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
+		{
+			const FDesugaredSnippet* Snippet = SnippetHandle.Get();
+			NumAsts += Snippet != nullptr && !Snippet->Names.Identity.IsZero() ? 1 : 0;
+		}
+
+		TAnsiStringBuilder<256> Line;
+		for (int32 Index = 0; Index < Depth; ++Index)
+		{
+			Line << "  ";
+		}
+		Line << (Module->Name.IsEmpty() ? "<root>" : Module->Name.AsCString());
+		if (Module->bLegacyPublic)
+		{
+			Line << " (has a .vmodule file)";
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "        %s: %d source files, %d desugared, %d submodules", Line.ToString(), Module->Snippets.Num(), NumAsts, Module->Submodules.Num());
+
+		for (const TQueryHandle<FDesugaredModule>& Submodule : Module->Submodules)
+		{
+			PrintModule(Submodule, Depth + 1);
+		}
+	}
+
+	// The compilation units in order, the packages of each with what they depend on, and the modules of each package
+	static void PrintDesugaredProject(const FDesugaredProject& Project)
+	{
+		UE_LOGF(LogVerseTestIncremental, Display, "  Project `%s`: %d compilation units", Project.Name.AsCString(), Project.CompilationUnits.Num());
+
+		for (int32 UnitIndex = 0; UnitIndex < Project.CompilationUnits.Num(); ++UnitIndex)
+		{
+			const FCompilationUnit* Unit = Project.CompilationUnits[UnitIndex].Get();
+			UE_LOGF(LogVerseTestIncremental, Display, "    Unit %d: %d packages", UnitIndex + 1, Unit->Packages.Num());
+
+			for (const FCompilationUnitPackage& UnitPackage : Unit->Packages)
 			{
-				const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
-				if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && Package._Package->_Digest.IsSet())
+				TAnsiStringBuilder<512> Dependencies;
+				for (const TQueryHandle<FDesugaredPackage>& Dependency : UnitPackage.Dependencies)
 				{
+					Dependencies << (Dependencies.Len() > 0 ? ", " : "") << GetPackageName(Dependency);
+				}
+
+				const FDesugaredPackage* Package = UnitPackage.Package.Get();
+				if (Package == nullptr)
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "      <no directory>");
 					continue;
 				}
 
-				const FParseSettings ParseSettings{
-					PackageSettings._VerseVersion.Get(VerseLegacy::Verse::Version::Default),
-					PackageSettings.GetUploadedAtFNVersion(Settings.UploadedAtFNVersion)};
-				const bool bFilter = PackageSettings._VerseScope != VerseLegacy::EVerseScope::PublicUser;
+				UE_LOGF(LogVerseTestIncremental, Display, "      %s: dialect %s, Verse version %u, uploaded at %u", GetPackageName(UnitPackage.Package),
+					VerseLegacy::ToString(Package->Dialect.Get()->Dialect), Package->EffectiveVerseVersion, Package->UploadedAtFNVersion);
+				UE_LOGF(LogVerseTestIncremental, Display, "        depends on: %s", Dependencies.Len() > 0 ? Dependencies.ToString() : "nothing");
 
-				Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const VerseLegacy::CSourceModule& Module)
+				if (!Package->Digest.Identity.IsZero())
 				{
-					for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
-					{
-						TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
-						if (bFilter)
-						{
-							Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
-						}
+					UE_LOGF(LogVerseTestIncremental, Display, "        compiled from its digest");
+				}
+				else
+				{
+					int32 NumModules = 0;
+					int32 NumSnippets = 0;
+					CountModule(Package->RootModule, NumModules, NumSnippets);
+					UE_LOGF(LogVerseTestIncremental, Display, "        %d modules, %d source files", NumModules, NumSnippets);
+					PrintModule(Package->RootModule, 0);
+				}
+			}
+		}
+	}
 
-						if (const FDesugaredSnippet* Desugared = Context.Execute(DesugarSnippetQuery, Parsed, ParseSettings).Get())
-						{
-							for (const FGlitchRecord& Glitch : Desugared->Glitches)
-							{
-								Diagnostics->AppendGlitch(MakeGlitch(Glitch));
-							}
-						}
-					}
-					return true;
-				});
+	// Reports the glitches of the snippet, and counts it.
+	static void ReportSnippet(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
+	{
+		++NumSnippets;
+		if (const FDesugaredSnippet* Snippet = SnippetHandle.Get())
+		{
+			for (const FGlitchRecord& Glitch : Snippet->Glitches)
+			{
+				Diagnostics.AppendGlitch(MakeGlitch(Glitch));
+			}
+		}
+	}
+
+	// Reports the glitches of the snippets in the module and its submodules, and counts the snippets.
+	static void ReportModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
+	{
+		if (ModuleHandle.Identity.IsZero())
+		{
+			return;
+		}
+		const FDesugaredModule* Module = ModuleHandle.Get();
+		if (Module == nullptr)
+		{
+			return;
+		}
+
+		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
+		{
+			ReportSnippet(SnippetHandle, Diagnostics, NumSnippets);
+		}
+
+		for (const TQueryHandle<FDesugaredModule>& SubmoduleHandle : Module->Submodules)
+		{
+			ReportModule(SubmoduleHandle, Diagnostics, NumSnippets);
+		}
+	}
+
+	// Desugars the open project through DesugarProjectQuery, and reports the glitches.
+	// For the `desugar` command, until the build uses the desugar queries.
+	static void DesugarReportQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
+	{
+		FBuildRecord Record;
+		const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
+
+		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
+		const FDesugaredProject* Project = Context.Execute(DesugarProjectQuery, ProjectPath, Settings.UploadedAtFNVersion, FilterSettings).Get();
+		for (const FGlitchRecord& Glitch : Project->Glitches)
+		{
+			Diagnostics->AppendGlitch(MakeGlitch(Glitch));
+		}
+
+		for (const TQueryHandle<FCompilationUnit>& UnitHandle : Project->CompilationUnits)
+		{
+			for (const FCompilationUnitPackage& Package : UnitHandle.Get()->Packages)
+			{
+				const FDesugaredPackage* Desugared = Package.Package.Get();
+				if (Desugared == nullptr)
+				{
+					continue;
+				}
+				++Record.NumPackages;
+
+				for (const FGlitchRecord& Glitch : Desugared->Glitches)
+				{
+					Diagnostics->AppendGlitch(MakeGlitch(Glitch));
+				}
+
+				if (!Desugared->Digest.Identity.IsZero())
+				{
+					ReportSnippet(Desugared->Digest, *Diagnostics, Record.NumSnippets);
+				}
+				ReportModule(Desugared->RootModule, *Diagnostics, Record.NumSnippets);
 			}
 		}
 
 		Record.NumErrors = Diagnostics->GetErrorNum();
 		Record.NumWarnings = Diagnostics->GetWarningNum();
-		Record.bSucceeded = Project && Record.NumErrors == 0;
+		Record.bSucceeded = Record.NumErrors == 0;
 		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 		{
 			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
@@ -439,7 +608,11 @@ private:
 	}
 
 	// 1 - initial version
-	static inline const FQueryRegistration DesugarProjectQueryRegistration{&FSession::DesugarProjectQuery, "DesugarProjectQuery", 1};
+	// 2 - desugars through DesugarModuleQuery, on the layout queries instead of the legacy source project
+	// 3 - reads a package's settings from their own handle
+	// 4 - desugars through DesugarPackageQuery, which desugars a digest too
+	// 5 - was DesugarProjectQuery. Desugars through the query that now has that name.
+	static inline const FQueryRegistration DesugarReportQueryRegistration{&FSession::DesugarReportQuery, "DesugarReportQuery", 5};
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
 	{
@@ -508,7 +681,7 @@ private:
 
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		QuerySession.BeginSession();
+		BeginQuerySession();
 		const TQueryHandle<FReadRecord> Handle = QuerySession.RequestQuery(&FSession::ReadQuery, FullPath);
 		QuerySession.Execute(Handle);
 		const FReadRecord* Record = Handle.Get();

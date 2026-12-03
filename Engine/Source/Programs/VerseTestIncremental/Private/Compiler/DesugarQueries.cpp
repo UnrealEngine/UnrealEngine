@@ -5,12 +5,27 @@
 #include "Compiler/Ast/Desugarer.h"
 #include "QueryEngine/QueryRegistry.h"
 
+#include "Containers/Array.h"
+#include "Math/UnrealMathUtility.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "uLang/Common/Text/FilePathUtils.h"
+#include "uLang/Common/Text/UTF8String.h"
 #include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
 
 // 1 - initial version
 static const FQueryRegistration GDesugarSnippetQueryRegistration(&DesugarSnippetQuery, "DesugarSnippetQuery", 1);
+// 1 - initial version
+// 2 - takes the module's own layout handle
+static const FQueryRegistration GDesugarModuleQueryRegistration(&DesugarModuleQuery, "DesugarModuleQuery", 2);
+// 1 - initial version
+static const FQueryRegistration GDesugarPackageQueryRegistration(&DesugarPackageQuery, "DesugarPackageQuery", 1);
+// 1 - initial version
+static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProjectQuery, "DesugarProjectQuery", 1);
 
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
 {
@@ -46,4 +61,193 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 
 	NamesHandle.Finalize(MoveTemp(Names));
 	OutHandle.Finalize(MoveTemp(Desugared));
+}
+
+// As DesugarModule of the legacy desugarer
+void DesugarModuleQuery(IQueryContext& Context, TOutputHandle<FDesugaredModule> OutHandle, TQueryHandle<FModuleLayout> Layout, FParseSettings ParseSettings, bool bFilter, FVstFilterSettings FilterSettings)
+{
+	const FModuleLayout* ModuleLayout = Layout.Get();
+	if (ModuleLayout == nullptr)
+	{
+		OutHandle.FinalizeEmpty();
+		return;
+	}
+
+	FDesugaredModule Module;
+	Module.Name = ModuleLayout->Name;
+	Module.bLegacyPublic = ModuleLayout->FilePath.ToStringView().EndsWith(".vmodule");
+
+	for (const uLang::CUTF8String& SnippetPath : ModuleLayout->SnippetPaths)
+	{
+		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SnippetPath, ParseSettings);
+		if (bFilter)
+		{
+			Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
+		}
+		Module.Snippets.Add(Context.Execute(DesugarSnippetQuery, Parsed, ParseSettings));
+	}
+
+	for (const TQueryHandle<FModuleLayout>& Submodule : ModuleLayout->Submodules)
+	{
+		Module.Submodules.Add(Context.Execute(DesugarModuleQuery, Submodule, ParseSettings, bFilter, FilterSettings));
+	}
+
+	OutHandle.Finalize(MoveTemp(Module));
+}
+
+// As DesugarPackage of the legacy desugarer, and the part of CToolchain::FillInVst that chooses a package's snippets
+void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, TQueryHandle<FPackageDialect> Dialect, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings)
+{
+	const FPackageModules* Modules = Context.Execute(PackageModulesQuery, Settings, Files, UploadedAtFNVersion).Get();
+	if (Modules == nullptr)
+	{
+		OutHandle.FinalizeEmpty();
+		return;
+	}
+
+	const FPackageSettings* Package = Settings.Get();
+	const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package->Settings;
+
+	FDesugaredPackage Desugared;
+	Desugared.Settings = Settings;
+	Desugared.Dialect = Dialect;
+	Desugared.EffectiveVerseVersion = PackageSettings._VerseVersion.Get(VerseLegacy::Verse::Version::Default);
+	Desugared.UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(UploadedAtFNVersion);
+	Desugared.Glitches = Modules->Glitches;
+
+	if (Desugared.EffectiveVerseVersion < VerseLegacy::Verse::Version::Minimum
+		|| Desugared.EffectiveVerseVersion > VerseLegacy::Verse::Version::Maximum)
+	{
+		VerseLegacy::CDiagnostics Diagnostics;
+		Diagnostics.AppendGlitch({VerseLegacy::EDiagnostic::ErrSystem_InvalidVerseVersion,
+			uLang::CUTF8String("Invalid Verse version for package %s: %u", Package->Name.AsCString(), Desugared.EffectiveVerseVersion)});
+		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
+		{
+			Desugared.Glitches.Add(MakeGlitchRecord(*Glitch));
+		}
+	}
+
+	const FParseSettings ParseSettings{Desugared.EffectiveVerseVersion, Desugared.UploadedAtFNVersion};
+	const bool bFilter = PackageSettings._VerseScope != VerseLegacy::EVerseScope::PublicUser;
+
+	if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && !Modules->DigestPath.IsEmpty())
+	{
+		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Modules->DigestPath, ParseSettings);
+		if (bFilter)
+		{
+			Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
+		}
+		Desugared.Digest = Context.Execute(DesugarSnippetQuery, Parsed, ParseSettings);
+	}
+	else
+	{
+		Desugared.RootModule = Context.Execute(DesugarModuleQuery, Modules->RootModule, ParseSettings, bFilter, FilterSettings);
+	}
+
+	OutHandle.Finalize(MoveTemp(Desugared));
+}
+
+// As DesugarProject of the legacy desugarer
+void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings)
+{
+	const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectPath).Get();
+
+	FDesugaredProject Project;
+	Project.Name = uLang::FilePathUtils::GetNameFromFileOrDir(ProjectPath);
+	Project.Glitches = Layout->Glitches;
+
+	// One per package, for Tarjan's algorithm
+	struct FPackageVertex
+	{
+		const FPackageSettings* Settings = nullptr;
+		FCompilationUnitPackage Package;
+		TArray<int32> Dependencies; // Indices of the vertices this package depends on
+		int32 DepthIndex = INDEX_NONE;
+		int32 LowLink = INDEX_NONE;
+		bool bOnStack = false;
+	};
+	TArray<FPackageVertex> Vertices;
+	for (const FProjectPackage& Package : Layout->Packages)
+	{
+		FPackageVertex& Vertex = Vertices.AddDefaulted_GetRef();
+		Vertex.Settings = Package.Settings.Get();
+		Vertex.Package.Package = Context.Execute(DesugarPackageQuery, Package.Settings, Package.Files, Package.Dialect, UploadedAtFNVersion, FilterSettings);
+	}
+
+	VerseLegacy::CDiagnostics Diagnostics;
+	for (FPackageVertex& Vertex : Vertices)
+	{
+		for (const uLang::CUTF8String& DependencyName : Vertex.Settings->Settings._DependencyPackages)
+		{
+			const int32 DependencyIndex = Vertices.IndexOfByPredicate([&DependencyName](const FPackageVertex& Dependency) { return Dependency.Settings->Name == DependencyName; });
+			if (DependencyIndex != INDEX_NONE)
+			{
+				Vertex.Dependencies.Add(DependencyIndex);
+				Vertex.Package.Dependencies.Add(Vertices[DependencyIndex].Package.Package);
+			}
+			else if (Vertex.Settings->Settings._Role != VerseLegacy::ConstraintPackageRole)
+			{
+				Diagnostics.AppendGlitch({VerseLegacy::EDiagnostic::ErrSemantic_UnknownPackageDependency,
+					uLang::CUTF8String("Package `%s` specifies dependency `%s` which does not exist.", *Vertex.Settings->Name, *DependencyName)});
+			}
+		}
+	}
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
+	{
+		Project.Glitches.Add(MakeGlitchRecord(*Glitch));
+	}
+
+	// Tarjan's algorithm: each strongly connected component is a compilation unit.
+	// It searches depth first, so a unit is made after the units it depends on.
+	TArray<int32> Stack;
+	int32 CurrentDepthIndex = 0;
+	auto StrongConnect = [&Context, &Project, &Vertices, &Stack, &CurrentDepthIndex](int32 V, const auto& StrongConnectRef) -> void
+	{
+		{
+			FPackageVertex& Vertex = Vertices[V];
+			Vertex.DepthIndex = Vertex.LowLink = CurrentDepthIndex++;
+			Stack.Push(V);
+			Vertex.bOnStack = true;
+		}
+
+		for (int32 W : Vertices[V].Dependencies)
+		{
+			if (Vertices[W].DepthIndex == INDEX_NONE)
+			{
+				StrongConnectRef(W, StrongConnectRef);
+				Vertices[V].LowLink = FMath::Min(Vertices[V].LowLink, Vertices[W].LowLink);
+			}
+			else if (Vertices[W].bOnStack)
+			{
+				// W is in the current component. Its depth index and not its low link, as in the original paper.
+				Vertices[V].LowLink = FMath::Min(Vertices[V].LowLink, Vertices[W].DepthIndex);
+			}
+		}
+
+		// V is the root of a component: the stack down to V is that component
+		if (Vertices[V].LowLink == Vertices[V].DepthIndex)
+		{
+			FCompilationUnit Unit;
+			int32 W;
+			do
+			{
+				W = Stack.Pop();
+				Vertices[W].bOnStack = false;
+				Unit.Packages.Add(MoveTemp(Vertices[W].Package));
+			} while (W != V);
+
+			const TOutputHandle<FCompilationUnit> UnitHandle = Context.CreateHandle<FCompilationUnit>();
+			UnitHandle.Finalize(MoveTemp(Unit));
+			Project.CompilationUnits.Add(UnitHandle);
+		}
+	};
+	for (int32 Index = 0; Index < Vertices.Num(); ++Index)
+	{
+		if (Vertices[Index].DepthIndex == INDEX_NONE)
+		{
+			StrongConnect(Index, StrongConnect);
+		}
+	}
+
+	OutHandle.Finalize(MoveTemp(Project));
 }

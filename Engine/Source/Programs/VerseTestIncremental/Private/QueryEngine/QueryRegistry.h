@@ -22,7 +22,7 @@ using FQueryInvoker = void(UPTRINT Function, IQueryContext& Context, const FIoHa
 enum class EQueryValidation : uint8
 {
 	Dependencies, // Out of date when a handle it opened changes content
-	External,     // Opens nothing the session tracks. The session invalidates it.
+	External,     // Opens nothing the session tracks. Out of date when the host says so, see IQuerySession::BeginSession.
 };
 
 // Names a query function. Declare one static instance beside each query.

@@ -19,7 +19,8 @@
 // 3 - reports the glitches of the parse and filter queries, and does not compile after a syntax error
 // 4 - FBuildRecord carries every glitch of the build
 // 5 - makes the source project from the project layout query
-static const FQueryRegistration GBuildQueryRegistration(&BuildQuery, "BuildQuery", 6);
+// 7 - reads a package's settings and files from their own handles
+static const FQueryRegistration GBuildQueryRegistration(&BuildQuery, "BuildQuery", 7);
 
 FBuildHost* GCurrentBuildHost = nullptr;
 
@@ -39,12 +40,13 @@ uLang::TSPtr<VerseLegacy::CSourceFileProject> MakeProject(IQueryContext& Context
 
 	uLang::TArray<VerseLegacy::SPackageDesc> PackageDescs;
 	TArray<bool> PackagesReadOnly;
-	for (const TQueryHandle<FPackageLayout>& PackageHandle : Layout->Packages)
+	for (const FProjectPackage& Package : Layout->Packages)
 	{
-		if (const FPackageLayout* Package = PackageHandle.Get())
+		if (const FPackageFiles* Files = Package.Files.Get())
 		{
-			PackageDescs.Add(Package->Desc);
-			PackagesReadOnly.Add(Package->bReadOnly);
+			const FPackageSettings* PackageSettings = Package.Settings.Get();
+			PackageDescs.Add(MakePackageDesc(*PackageSettings, *Files));
+			PackagesReadOnly.Add(PackageSettings->bReadOnly);
 		}
 	}
 
