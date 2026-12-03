@@ -639,7 +639,7 @@ void ScreenProbeConvertToIrradianceCS(
 				float3 Radiance = ScreenProbeRadiance.Load(int3(ReadIndex, 0)).xyz;
 
 				#if SCREEN_PROBE_EXTRA_AO
-					float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(DispatchThreadId.xy, 0)).x);
+					float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(ReadIndex, 0)).x);
 					float AO = -1.0;
 					float AOWeight = 0.0;
 					if (HitDistance >= 0.0)
