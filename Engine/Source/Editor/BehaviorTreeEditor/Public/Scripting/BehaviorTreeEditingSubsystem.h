@@ -246,6 +246,50 @@ public:
 	static UE_API UBehaviorTreeGraphNode* FindGraphNodeByExecutionIndex(UBehaviorTree* BehaviorTree, int32 ExecutionIndex);
 
 	// ---------------------------------------------------------------- //
+	// Problems and Blackboard key rebinding
+	// ---------------------------------------------------------------- //
+
+	/**
+	 * The problems of the tree's graph as it is now, read without compiling or changing anything: the next compile clamps an
+	 * invalid abort mode of the tree's own decorators, so its problem is reported only until then.
+	 * Every composite, task, decorator, service and composite decorator condition is checked for an unknown or deprecated class
+	 * or no instance at all, the error its instance reports (the editor's error badge), and its top-level blackboard key properties
+	 * against the tree's blackboard (arrays and nested structs are not checked, as the save does not rebind them).
+	 * A decorator under a connected owner is also checked for its observer abort mode, except a root-level decorator; a composite
+	 * decorator's condition only when its output node reaches it.
+	 * An injected decorator is checked for its abort mode and for keys its blackboard (the tree's) lacks or of a type the property
+	 * refuses, which the save rebinds on the copy; its other problems are its subtree's, reported there.
+	 * A Run Behavior task is checked for a subtree blackboard the runtime refuses to run: one that is neither the tree's blackboard
+	 * nor one of its parents, and has the same keys as none of them. The editor's "(Blackboard not compatible)" label uses a narrower
+	 * rule, and also shows it for a subtree without a blackboard, which the runtime runs.
+	 * A composite or task the root does not reach (the compile also stops below a node without an instance), and a condition its
+	 * composite decorator's output node does not reach, are reported as disconnected; a disconnected node's decorators are not
+	 * checked for abort modes.
+	 * Raises for a null tree, a tree with no editor graph and one of another class.
+	 * @return One entry per problem, in the graph's node order, each node's decorators then services after it, a composite
+	 *         decorator's conditions after it. Empty when nothing is wrong.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "BehaviorTree")
+	static UE_API TArray<FBehaviorTreeNodeProblem> GetNodeProblems(UBehaviorTree* BehaviorTree);
+
+	/**
+	 * What saving the tree would do to its nodes' blackboard key properties, without changing anything. On save, every node
+	 * instance in the tree's package checks its top-level FBlackboardKeySelector and FValueOrBlackboardKey properties against its
+	 * blackboard and rebinds one naming a key that is missing or of a type it does not accept: a key selector whose
+	 * bNoneIsAllowedValue is set moves to a key of an allowed type (the first such key of the last blackboard up the parent chain
+	 * that has one) or keeps its key when there is none; any other key selector and every FValueOrBlackboardKey is reset to None.
+	 * Each such property is listed, with what it becomes and why. The save logs each change as a LogBehaviorTree warning whose
+	 * text swaps the two key selector cases. A node without a blackboard is left alone, as the save leaves it.
+	 * Exact for a save that does not compile the tree first, such as EditorAssetLibrary.save_asset or Save All; the Behavior Tree
+	 * editor's own Save compiles first, which also gives an unset key selector that does not accept None a key.
+	 * A tree in the transient package is never saved, so it has none. Raises for a null tree.
+	 * @return One entry per property the save would change or keep invalid; graph nodes first in the graph's node order, then
+	 *         any other node instance in the package. Empty when the save changes nothing.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "BehaviorTree")
+	static UE_API TArray<FBehaviorTreeKeyRebinding> PreviewBlackboardKeyRebindings(UBehaviorTree* BehaviorTree);
+
+	// ---------------------------------------------------------------- //
 	// Structure
 	// ---------------------------------------------------------------- //
 

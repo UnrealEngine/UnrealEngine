@@ -12,7 +12,9 @@
 #include "BehaviorTreeScriptingTypes.generated.h"
 
 class UBTDecorator;
+class UBTNode;
 class UClass;
+class UEdGraphNode;
 
 /**
  * Result of asking whether a graph node may be linked under a parent's output pin, as the
@@ -149,4 +151,75 @@ struct FBehaviorTreeNodeClassInfo
 	/** The class when it is loaded; null for an unloaded Blueprint, see LoadNodeClass. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UClass> LoadedClass = nullptr;
+};
+
+/** What GetNodeProblems found wrong with a node. */
+UENUM()
+enum class EBehaviorTreeNodeProblemKind : uint8
+{
+	/** The node has no instance: its class cannot be found (the graph keeps only the class name), or none is recorded. */
+	UnknownClass,
+	/** The node's class is deprecated. */
+	DeprecatedClass,
+	/** The node instance reports an error of its own, as the node's error badge in the editor shows it. */
+	NodeError,
+	/** The decorator's observer abort mode is not one its parent composite allows; the next compile clamps it, unless the decorator is injected. */
+	InvalidObserverSetup,
+	/**
+	 * A blackboard key property names a key the tree's blackboard lacks or whose type the property does not accept,
+	 * or a key selector that does not accept None is left at None.
+	 */
+	InvalidBlackboardKey,
+	/** A Run Behavior task's subtree uses a blackboard the tree's blackboard cannot run it with. */
+	SubtreeBlackboardIncompatible,
+	/** The node is not reached from the root, or a composite decorator's condition not from its output node, so it does not compile. */
+	Disconnected,
+};
+
+/** One problem GetNodeProblems found on a node of a Behavior Tree graph. */
+USTRUCT()
+struct FBehaviorTreeNodeProblem
+{
+	GENERATED_BODY()
+
+	/** The graph node with the problem: a UBehaviorTreeGraphNode, or a condition node inside a composite decorator's logic graph. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UEdGraphNode> GraphNode = nullptr;
+
+	/** The node instance the problem is about; null for a node without one, such as one whose class is unknown. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UBTNode> NodeInstance = nullptr;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EBehaviorTreeNodeProblemKind Kind = EBehaviorTreeNodeProblemKind::NodeError;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Message;
+};
+
+/** A blackboard key property that saving the tree would rebind, as PreviewBlackboardKeyRebindings reports it. */
+USTRUCT()
+struct FBehaviorTreeKeyRebinding
+{
+	GENERATED_BODY()
+
+	/** The node instance holding the property. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UBTNode> NodeInstance = nullptr;
+
+	/** The name of the FBlackboardKeySelector or FValueOrBlackboardKey property on NodeInstance. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName SelectorProperty;
+
+	/** The key the property names now. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName PreviousKey;
+
+	/** The key the save leaves it naming: None, another key of an allowed type, or PreviousKey when the save finds no replacement. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName NewKey;
+
+	/** Why the save changes the key, or why it keeps an invalid one. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Reason;
 };

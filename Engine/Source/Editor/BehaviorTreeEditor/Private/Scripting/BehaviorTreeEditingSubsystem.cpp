@@ -5,10 +5,13 @@
 #include "AIGraphNode.h"
 #include "AIGraphTypes.h"
 #include "AIGraphUtils.h"
+#include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "AssetScriptingUtils.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BehaviorTreeTypes.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType.h"
+#include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/BTCompositeNode.h"
 #include "BehaviorTree/BTDecorator.h"
 #include "BehaviorTree/BTNode.h"
@@ -16,6 +19,7 @@
 #include "BehaviorTree/BTTaskNode.h"
 #include "BehaviorTree/Composites/BTComposite_SimpleParallel.h"
 #include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
+#include "BehaviorTree/ValueOrBBKey.h"
 #include "BehaviorTreeDebugger.h"
 #include "BehaviorTreeDecoratorGraph.h"
 #include "BehaviorTreeDecoratorGraphNode.h"
@@ -52,6 +56,7 @@
 #include "ToolsetCore/ToolsetPermissionProvider.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeEditingSubsystem)
 
@@ -1662,6 +1667,588 @@ UBehaviorTreeGraphNode* UBehaviorTreeEditingSubsystem::FindGraphNodeByExecutionI
 		}
 	}
 	return nullptr;
+}
+
+// ------------------------------------------------------------------ //
+// Problems and Blackboard key rebinding
+// ------------------------------------------------------------------ //
+
+// Read-only copies, so the engine's save and compile paths stay untouched: the key tests and rebinding of
+// FBlackboardKeySelector::PreSave and FBlackboardKeySelector::InitSelection (AIModule BehaviorTreeTypes.cpp),
+// FValueOrBlackboardKeyBase::PreSave (ValueOrBBKey.cpp) and their property walk in UBTNode::PreSave (BTNode.cpp); the error badge
+// of UpdateAIGraphNodeErrorMessage (AIGraph.cpp) with UBehaviorTreeGraphNode::UpdateErrorMessage; and
+// UBlackboardComponent::IsCompatibleWith (BlackboardComponent.cpp). They decide as those do without writing anything, so a change
+// there must be mirrored here.
+namespace UE::BehaviorTreeEditing::Private
+{
+	FString KeyTypeName(const UBlackboardKeyType* KeyType)
+	{
+		return KeyType ? KeyType->GetClass()->GetName() : FString(TEXT("untyped"));
+	}
+
+	// a key selector's filter as both its PreSave and InitSelection apply it: no filter accepts every key
+	bool SelectorAccepts(const FBlackboardKeySelector& Selector, const UBlackboardKeyType* KeyType)
+	{
+		if (Selector.AllowedTypes.IsEmpty())
+		{
+			return true;
+		}
+		for (UBlackboardKeyType* Allowed : Selector.AllowedTypes)
+		{
+			// the engine dereferences both without a check; a null one accepts nothing here
+			if (KeyType && Allowed && KeyType->IsAllowedByFilter(Allowed))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// bNoneIsAllowedValue is protected and has no getter
+	bool IsNoneAllowed(const FBlackboardKeySelector& Selector)
+	{
+		const FBoolProperty* Property = FindFProperty<FBoolProperty>(FBlackboardKeySelector::StaticStruct(), TEXT("bNoneIsAllowedValue"));
+		return ensureMsgf(Property, TEXT("FBlackboardKeySelector::bNoneIsAllowedValue is no longer a reflected bool"))
+			&& Property->GetPropertyValue_InContainer(&Selector);
+	}
+
+	// why Key fails a property, or unset when the blackboard holds it with a type the property accepts
+	TOptional<FString> FindKeyFault(FName Key, const UBlackboardData& Blackboard, TFunctionRef<bool(const UBlackboardKeyType*)> Accepts)
+	{
+		const FBlackboard::FKey Id = Blackboard.GetKeyID(Key);
+		const FBlackboardEntry* Entry = Id != FBlackboard::InvalidKey ? Blackboard.GetKey(Id) : nullptr;
+		if (!Entry)
+		{
+			return FString::Printf(TEXT("key %s does not exist in blackboard %s"), *Key.ToString(), *Blackboard.GetName());
+		}
+		if (Accepts(Entry->KeyType))
+		{
+			return {};
+		}
+		return FString::Printf(TEXT("key %s in blackboard %s is a %s key, a type the property does not accept")
+			, *Key.ToString(), *Blackboard.GetName(), *KeyTypeName(Entry->KeyType));
+	}
+
+	// InitSelection: the inner break leaves only the key loop, so the last blackboard up the chain with a match wins, and with no
+	// match the selection stays as it is
+	FName FindInitialSelection(const FBlackboardKeySelector& Selector, const UBlackboardData& Blackboard)
+	{
+		FName Selected = Selector.SelectedKeyName;
+		TSet<const UBlackboardData*> Visited;
+		for (const UBlackboardData* It = &Blackboard; It && !Visited.Contains(It); It = It->Parent)
+		{
+			Visited.Add(It);
+			for (const FBlackboardEntry& Entry : It->Keys)
+			{
+				if (Entry.KeyType && SelectorAccepts(Selector, Entry.KeyType))
+				{
+					Selected = Entry.EntryName;
+					break;
+				}
+			}
+		}
+		return Selected;
+	}
+
+	/** A blackboard key property of a node instance whose key fails the blackboard, as UBTNode::PreSave finds it. */
+	struct FKeyFault
+	{
+		FName Property;
+		FName Key;
+		FString Fault;
+		/** The key selector, null for an FValueOrBlackboardKey property. */
+		const FBlackboardKeySelector* Selector = nullptr;
+	};
+
+	// UBTNode::PreSave's walk: top-level struct properties of the instance's class, element 0 of a static array only
+	void ForEachKeyFault(const UBTNode& Instance, const UBlackboardData& Blackboard, TFunctionRef<void(const FKeyFault&)> Visit)
+	{
+		for (TFieldIterator<FStructProperty> It(Instance.GetClass()); It; ++It)
+		{
+			const UScriptStruct* Struct = It->Struct;
+			if (!Struct)
+			{
+				continue;
+			}
+			if (Struct->IsChildOf(FValueOrBlackboardKeyBase::StaticStruct()))
+			{
+				const FValueOrBlackboardKeyBase* Value = It->ContainerPtrToValuePtr<FValueOrBlackboardKeyBase>(&Instance);
+				if (Value && !Value->GetKey().IsNone())
+				{
+					const TOptional<FString> Fault = FindKeyFault(Value->GetKey(), Blackboard
+						, [Value](const UBlackboardKeyType* KeyType) { return Value->IsCompatibleType(KeyType); });
+					if (Fault)
+					{
+						Visit(FKeyFault{ It->GetFName(), Value->GetKey(), *Fault, nullptr });
+					}
+				}
+			}
+			else if (Struct->IsChildOf(FBlackboardKeySelector::StaticStruct()))
+			{
+				const FBlackboardKeySelector* Selector = It->ContainerPtrToValuePtr<FBlackboardKeySelector>(&Instance);
+				if (Selector && !Selector->SelectedKeyName.IsNone())
+				{
+					const TOptional<FString> Fault = FindKeyFault(Selector->SelectedKeyName, Blackboard
+						, [Selector](const UBlackboardKeyType* KeyType) { return SelectorAccepts(*Selector, KeyType); });
+					if (Fault)
+					{
+						Visit(FKeyFault{ It->GetFName(), Selector->SelectedKeyName, *Fault, Selector });
+					}
+				}
+			}
+		}
+	}
+
+	// key selectors left at None that do not accept None; PreSave leaves them, though the BT editor's Save compiles first and fills them
+	void ForEachUnsetKeySelector(const UBTNode& Instance, TFunctionRef<void(FName Property)> Visit)
+	{
+		for (TFieldIterator<FStructProperty> It(Instance.GetClass()); It; ++It)
+		{
+			if (It->Struct && It->Struct->IsChildOf(FBlackboardKeySelector::StaticStruct()))
+			{
+				const FBlackboardKeySelector* Selector = It->ContainerPtrToValuePtr<FBlackboardKeySelector>(&Instance);
+				if (Selector && Selector->SelectedKeyName.IsNone() && !IsNoneAllowed(*Selector))
+				{
+					Visit(It->GetFName());
+				}
+			}
+		}
+	}
+
+	// UBlackboardComponent::IsCompatibleWith, the tree's blackboard standing for the component's
+	bool CanRunSubtreeBlackboard(const UBlackboardData& TreeBlackboard, const UBlackboardData& SubtreeBlackboard)
+	{
+		TSet<const UBlackboardData*> Visited;
+		for (const UBlackboardData* It = &TreeBlackboard; It && !Visited.Contains(It); It = It->Parent)
+		{
+			Visited.Add(It);
+			if (It == &SubtreeBlackboard || It->Keys == SubtreeBlackboard.Keys)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Collects GetNodeProblems' entries for one tree. */
+	struct FProblemCollector
+	{
+		const UBehaviorTree& Tree;
+		const UBehaviorTreeGraph& Graph;
+		/** The nodes the root reaches through output links, stopping at a node without an instance, as the compile does. */
+		TSet<const UEdGraphNode*> Connected;
+		TArray<FBehaviorTreeNodeProblem> Problems;
+
+		FProblemCollector(const UBehaviorTree& InTree, const UBehaviorTreeGraph& InGraph)
+			: Tree(InTree)
+			, Graph(InGraph)
+		{
+			TArray<const UEdGraphNode*> Stack;
+			if (const UBehaviorTreeGraphNode_Root* Root = FindRoot(Graph))
+			{
+				Stack.Add(Root);
+			}
+			while (!Stack.IsEmpty())
+			{
+				const UEdGraphNode* Node = Stack.Pop();
+				if (!Node || Connected.Contains(Node))
+				{
+					continue;
+				}
+				Connected.Add(Node);
+				const UAIGraphNode* AINode = Cast<UAIGraphNode>(Node);
+				if (AINode && !AINode->NodeInstance && !AINode->IsA<UBehaviorTreeGraphNode_Root>())
+				{
+					continue;
+				}
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (Pin && Pin->Direction == EGPD_Output)
+					{
+						for (const UEdGraphPin* Linked : Pin->LinkedTo)
+						{
+							Stack.Add(Linked ? Linked->GetOwningNode() : nullptr);
+						}
+					}
+				}
+			}
+		}
+
+		void Add(UEdGraphNode* GraphNode, UObject* Instance, EBehaviorTreeNodeProblemKind Kind, const FString& Message)
+		{
+			FBehaviorTreeNodeProblem& Problem = Problems.AddDefaulted_GetRef();
+			Problem.GraphNode = GraphNode;
+			Problem.NodeInstance = Cast<UBTNode>(Instance);
+			Problem.Kind = Kind;
+			Problem.Message = Message;
+		}
+
+		// the error badge: an unknown or deprecated class, else the instance's own error
+		void CheckClassAndError(UEdGraphNode& GraphNode, UObject* Instance, const FGraphNodeClassData& ClassData)
+		{
+			if (!Instance)
+			{
+				FString StoredClassName = ClassData.GetClassName();
+				StoredClassName.RemoveFromEnd(TEXT("_C"));
+				// the editor colours any node without an instance as an error, but writes a message only when a class is recorded
+				Add(&GraphNode, nullptr, EBehaviorTreeNodeProblemKind::UnknownClass, StoredClassName.IsEmpty()
+					? FString::Printf(TEXT("The node has no instance and records no class. Referenced by %s"), *GraphNode.GetFullName())
+					: FString::Printf(TEXT("%s class missing. Referenced by %s"), *StoredClassName, *GraphNode.GetFullName()));
+				return;
+			}
+			FString Deprecation = FGraphNodeClassHelper::GetDeprecationMessage(Instance->GetClass());
+			if (Deprecation.IsEmpty())
+			{
+				Deprecation = ClassData.GetDeprecatedMessage();
+			}
+			if (!Deprecation.IsEmpty())
+			{
+				Add(&GraphNode, Instance, EBehaviorTreeNodeProblemKind::DeprecatedClass, Deprecation);
+				return;
+			}
+			if (const UBTNode* BTInstance = Cast<UBTNode>(Instance))
+			{
+				const FString Error = BTInstance->GetErrorMessage();
+				if (!Error.IsEmpty())
+				{
+					Add(&GraphNode, Instance, EBehaviorTreeNodeProblemKind::NodeError, Error);
+				}
+			}
+		}
+
+		// an injected copy is tested as the save tests it, against the blackboard of the tree it was copied into; its unset keys are its subtree's
+		void CheckKeys(UEdGraphNode& GraphNode, UObject* Instance, bool bInjected = false)
+		{
+			UBTNode* BTInstance = Cast<UBTNode>(Instance);
+			if (!BTInstance)
+			{
+				return;
+			}
+			if (bInjected)
+			{
+				if (const UBlackboardData* Blackboard = BTInstance->GetBlackboardAsset())
+				{
+					ForEachKeyFault(*BTInstance, *Blackboard, [this, &GraphNode, BTInstance](const FKeyFault& Fault)
+					{
+						Add(&GraphNode, BTInstance, EBehaviorTreeNodeProblemKind::InvalidBlackboardKey
+							, FString::Printf(TEXT("%s: %s; the save rebinds this injected copy."), *Fault.Property.ToString(), *Fault.Fault));
+					});
+				}
+				return;
+			}
+			ForEachUnsetKeySelector(*BTInstance, [this, &GraphNode, BTInstance](FName Property)
+			{
+				Add(&GraphNode, BTInstance, EBehaviorTreeNodeProblemKind::InvalidBlackboardKey
+					, FString::Printf(TEXT("%s: no key is selected, and the property does not accept None."), *Property.ToString()));
+			});
+			if (const UBlackboardData* Blackboard = Tree.BlackboardAsset)
+			{
+				ForEachKeyFault(*BTInstance, *Blackboard, [this, &GraphNode, BTInstance](const FKeyFault& Fault)
+				{
+					Add(&GraphNode, BTInstance, EBehaviorTreeNodeProblemKind::InvalidBlackboardKey
+						, FString::Printf(TEXT("%s: %s."), *Fault.Property.ToString(), *Fault.Fault));
+				});
+			}
+		}
+
+		// an injected decorator is flagged by the compile but never clamped, so only a decorator of this tree's own is changed by the next compile
+		void CheckAbortMode(UEdGraphNode& GraphNode, UBTDecorator* Decorator, bool bInjected)
+		{
+			if (!Decorator || Decorator->IsFlowAbortModeValid())
+			{
+				return;
+			}
+			const UEnum* ModeEnum = StaticEnum<EBTFlowAbortMode::Type>();
+			TArray<FString> Names;
+			for (const TEnumAsByte<EBTFlowAbortMode::Type> Valid : Decorator->GetValidFlowAbortModes())
+			{
+				Names.Add(ModeEnum->GetNameStringByValue(Valid.GetValue()));
+			}
+			const UBTCompositeNode* Parent = Decorator->GetParentNode();
+			Add(&GraphNode, Decorator, EBehaviorTreeNodeProblemKind::InvalidObserverSetup
+				, FString::Printf(TEXT("Observer aborts %s is not allowed under %s; valid modes: %s.%s")
+					, *ModeEnum->GetNameStringByValue(Decorator->GetFlowAbortMode())
+					, Parent ? *Parent->GetNodeName() : TEXT("no parent composite")
+					, Names.IsEmpty() ? TEXT("none") : *FString::Join(Names, TEXT(", "))
+					, bInjected ? TEXT(" Edit it in the subtree it is injected from.") : TEXT(" The next compile changes it.")));
+		}
+
+		void CheckCompositeDecorator(UBehaviorTreeGraphNode_CompositeDecorator& Composite, bool bCheckAbortModes)
+		{
+			const UBehaviorTreeDecoratorGraph* LogicGraph = Cast<UBehaviorTreeDecoratorGraph>(Composite.GetBoundGraph());
+			if (!LogicGraph)
+			{
+				return;
+			}
+			// what reaches the output node, as UBehaviorTreeDecoratorGraph::CollectDecoratorData walks it: from the first sink, through the
+			// first link of each input pin
+			TSet<const UEdGraphNode*> Reached;
+			TArray<const UEdGraphNode*> Stack;
+			for (const UEdGraphNode* Node : LogicGraph->Nodes)
+			{
+				const UBehaviorTreeDecoratorGraphNode_Logic* Logic = Cast<UBehaviorTreeDecoratorGraphNode_Logic>(Node);
+				if (Logic && Logic->LogicMode == EDecoratorLogicMode::Sink)
+				{
+					Stack.Add(Logic);
+					break;
+				}
+			}
+			while (!Stack.IsEmpty())
+			{
+				const UEdGraphNode* Node = Stack.Pop();
+				if (!Node || Reached.Contains(Node))
+				{
+					continue;
+				}
+				Reached.Add(Node);
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					if (Pin && Pin->Direction == EGPD_Input && Pin->LinkedTo.Num() > 0 && Pin->LinkedTo[0])
+					{
+						Stack.Add(Pin->LinkedTo[0]->GetOwningNode());
+					}
+				}
+			}
+			for (UEdGraphNode* Node : LogicGraph->Nodes)
+			{
+				UBehaviorTreeDecoratorGraphNode_Decorator* Condition = Cast<UBehaviorTreeDecoratorGraphNode_Decorator>(Node);
+				if (!Condition)
+				{
+					continue;
+				}
+				const bool bReached = Reached.Contains(Condition);
+				if (!Composite.bInjectedNode)
+				{
+					CheckClassAndError(*Condition, Condition->NodeInstance, Condition->ClassData);
+					CheckKeys(*Condition, Condition->NodeInstance);
+					if (!bReached)
+					{
+						Add(Condition, Condition->NodeInstance, EBehaviorTreeNodeProblemKind::Disconnected
+							, TEXT("The condition is not connected to its composite decorator's output, so it does not compile."));
+					}
+				}
+				else
+				{
+					CheckKeys(*Condition, Condition->NodeInstance, /*bInjected*/true);
+				}
+				if (bCheckAbortModes && bReached)
+				{
+					CheckAbortMode(*Condition, Cast<UBTDecorator>(Condition->NodeInstance), Composite.bInjectedNode);
+				}
+			}
+		}
+
+		void CheckSubnode(UBehaviorTreeGraphNode& Subnode, bool bCheckAbortModes)
+		{
+			if (UBehaviorTreeGraphNode_CompositeDecorator* Composite = Cast<UBehaviorTreeGraphNode_CompositeDecorator>(&Subnode))
+			{
+				CheckCompositeDecorator(*Composite, bCheckAbortModes);
+				return;
+			}
+			if (!Subnode.bInjectedNode)
+			{
+				CheckClassAndError(Subnode, Subnode.NodeInstance, Subnode.ClassData);
+			}
+			CheckKeys(Subnode, Subnode.NodeInstance, Subnode.bInjectedNode);
+			if (bCheckAbortModes)
+			{
+				CheckAbortMode(Subnode, Cast<UBTDecorator>(Subnode.NodeInstance), Subnode.bInjectedNode);
+			}
+		}
+
+		void CheckSubtree(UBehaviorTreeGraphNode& Node)
+		{
+			const UBTTask_RunBehavior* Run = Cast<UBTTask_RunBehavior>(Node.NodeInstance);
+			const UBehaviorTree* Subtree = Run ? Run->GetSubtreeAsset() : nullptr;
+			const UBlackboardData* SubtreeBlackboard = Subtree ? Subtree->BlackboardAsset.Get() : nullptr;
+			// the runtime runs a subtree without a blackboard, and a tree without one gives the component none to test against
+			if (!SubtreeBlackboard || !Tree.BlackboardAsset || CanRunSubtreeBlackboard(*Tree.BlackboardAsset, *SubtreeBlackboard))
+			{
+				return;
+			}
+			Add(&Node, Node.NodeInstance, EBehaviorTreeNodeProblemKind::SubtreeBlackboardIncompatible
+				, FString::Printf(TEXT("Subtree %s uses blackboard %s, which %s cannot run: it is neither that blackboard nor one of its parents, and has the same keys as none of them.")
+					, *Subtree->GetName(), *SubtreeBlackboard->GetName(), *Tree.BlackboardAsset->GetName()));
+		}
+
+		void CheckNode(UBehaviorTreeGraphNode& Node)
+		{
+			CheckClassAndError(Node, Node.NodeInstance, Node.ClassData);
+			CheckKeys(Node, Node.NodeInstance);
+			const bool bConnected = Connected.Contains(&Node);
+			if (!bConnected)
+			{
+				Add(&Node, Node.NodeInstance, EBehaviorTreeNodeProblemKind::Disconnected
+					, TEXT("The node is not connected to the root, so it does not compile."));
+			}
+			CheckSubtree(Node);
+			// root-level decorators compile without a parent composite, and the editor never flags their abort mode
+			// the compile skips the decorators of a node without an instance, so it neither clamps nor flags theirs
+			const bool bCheckAbortModes = bConnected && Node.NodeInstance && !IsRootComposite(Node, Graph);
+			for (UBehaviorTreeGraphNode* Decorator : Node.Decorators)
+			{
+				if (Decorator)
+				{
+					CheckSubnode(*Decorator, bCheckAbortModes);
+				}
+			}
+			for (UBehaviorTreeGraphNode* Service : Node.Services)
+			{
+				if (Service)
+				{
+					CheckSubnode(*Service, /*bCheckAbortModes*/false);
+				}
+			}
+		}
+	};
+
+	// a save routes PreSave to every object of the package that FSaveContext finds saveable: neither it nor an outer is transient,
+	// garbage or of an abstract, deprecated or replaced class
+	bool IsSavedWithPackage(const UObject& Object, const UPackage& Package)
+	{
+		for (const UObject* It = &Object; It && It != &Package; It = It->GetOuter())
+		{
+			if (!IsValid(It) || It->HasAnyFlags(RF_Transient)
+				|| (!It->HasAnyFlags(RF_ClassDefaultObject) && It->GetClass()->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void AddRebindings(const UBTNode& Instance, TArray<FBehaviorTreeKeyRebinding>& Out)
+	{
+		const UBlackboardData* Blackboard = Instance.GetBlackboardAsset();
+		if (!Blackboard)
+		{
+			return;
+		}
+		ForEachKeyFault(Instance, *Blackboard, [&Instance, Blackboard, &Out](const FKeyFault& Fault)
+		{
+			FBehaviorTreeKeyRebinding& Rebinding = Out.AddDefaulted_GetRef();
+			Rebinding.NodeInstance = const_cast<UBTNode*>(&Instance);
+			Rebinding.SelectorProperty = Fault.Property;
+			Rebinding.PreviousKey = Fault.Key;
+			// PreSave picks another key when None is allowed and resets to None when it is not, the reverse of its log text
+			if (Fault.Selector && IsNoneAllowed(*Fault.Selector))
+			{
+				Rebinding.NewKey = FindInitialSelection(*Fault.Selector, *Blackboard);
+				Rebinding.Reason = Rebinding.NewKey == Fault.Key
+					? FString::Printf(TEXT("The %s; no key of an accepted type exists, so the save keeps the key and warns again on every save."), *Fault.Fault)
+					: FString::Printf(TEXT("The %s; the save moves the selector to %s."), *Fault.Fault, *Rebinding.NewKey.ToString());
+			}
+			else
+			{
+				Rebinding.NewKey = NAME_None;
+				Rebinding.Reason = FString::Printf(TEXT("The %s; the save resets the property to None."), *Fault.Fault);
+			}
+		});
+	}
+} // namespace UE::BehaviorTreeEditing::Private
+
+TArray<FBehaviorTreeNodeProblem> UBehaviorTreeEditingSubsystem::GetNodeProblems(UBehaviorTree* BehaviorTree)
+{
+	using namespace UE::BehaviorTreeEditing::Private;
+	const UBehaviorTreeGraph* Graph = FindGraph(BehaviorTree);
+	if (!Graph)
+	{
+		return {};
+	}
+	FProblemCollector Collector(*BehaviorTree, *Graph);
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		UBehaviorTreeGraphNode* BTNode = Cast<UBehaviorTreeGraphNode>(Node);
+		if (BTNode && !BTNode->IsA<UBehaviorTreeGraphNode_Root>())
+		{
+			Collector.CheckNode(*BTNode);
+		}
+	}
+	return MoveTemp(Collector.Problems);
+}
+
+TArray<FBehaviorTreeKeyRebinding> UBehaviorTreeEditingSubsystem::PreviewBlackboardKeyRebindings(UBehaviorTree* BehaviorTree)
+{
+	using namespace UE::BehaviorTreeEditing::Private;
+	if (!BehaviorTree)
+	{
+		Raise(TEXT("BehaviorTree is null."));
+		return {};
+	}
+	const UPackage* Package = BehaviorTree->GetPackage();
+	// a tree in a transient package is never saved, and the package holds every other transient object
+	if (Package->HasAnyFlags(RF_Transient))
+	{
+		return {};
+	}
+	TArray<UObject*> Objects;
+	GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+	TSet<const UBTNode*> Saved;
+	for (const UObject* Object : Objects)
+	{
+		const UBTNode* Instance = Cast<UBTNode>(Object);
+		if (Instance && IsSavedWithPackage(*Instance, *Package))
+		{
+			Saved.Add(Instance);
+		}
+	}
+
+	// graph nodes first, in the graph's node order as GetNodeProblems lists them, then the package's other node instances
+	TArray<const UBTNode*> Ordered;
+	Ordered.Reserve(Saved.Num());
+	auto Take = [&Saved, &Ordered](const UObject* Instance)
+	{
+		const UBTNode* BTInstance = Cast<UBTNode>(Instance);
+		if (BTInstance && Saved.Remove(BTInstance) > 0)
+		{
+			Ordered.Add(BTInstance);
+		}
+	};
+	if (const UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(BehaviorTree->BTGraph))
+	{
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			const UBehaviorTreeGraphNode* BTNode = Cast<UBehaviorTreeGraphNode>(Node);
+			if (!BTNode)
+			{
+				continue;
+			}
+			Take(BTNode->NodeInstance);
+			for (const TArray<TObjectPtr<UBehaviorTreeGraphNode>>* Bucket : { &BTNode->Decorators, &BTNode->Services })
+			{
+				for (const UBehaviorTreeGraphNode* Subnode : *Bucket)
+				{
+					const UBehaviorTreeGraphNode_CompositeDecorator* Composite = Cast<UBehaviorTreeGraphNode_CompositeDecorator>(Subnode);
+					const UEdGraph* LogicGraph = Composite ? Composite->GetBoundGraph() : nullptr;
+					if (Subnode)
+					{
+						Take(Subnode->NodeInstance);
+					}
+					if (!LogicGraph)
+					{
+						continue;
+					}
+					for (const UEdGraphNode* Inner : LogicGraph->Nodes)
+					{
+						if (const UBehaviorTreeDecoratorGraphNode_Decorator* Condition = Cast<UBehaviorTreeDecoratorGraphNode_Decorator>(Inner))
+						{
+							Take(Condition->NodeInstance);
+						}
+					}
+				}
+			}
+		}
+	}
+	TArray<const UBTNode*> Rest = Saved.Array();
+	Algo::SortBy(Rest, [](const UBTNode* Instance) { return Instance->GetPathName(); });
+	Ordered.Append(Rest);
+
+	TArray<FBehaviorTreeKeyRebinding> Result;
+	for (const UBTNode* Instance : Ordered)
+	{
+		AddRebindings(*Instance, Result);
+	}
+	return Result;
 }
 
 // ------------------------------------------------------------------ //
