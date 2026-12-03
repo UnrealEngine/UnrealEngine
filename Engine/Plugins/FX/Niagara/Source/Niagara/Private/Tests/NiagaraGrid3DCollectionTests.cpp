@@ -52,12 +52,15 @@ bool FNiagaraGrid3DCollectionClearTest::RunTest(const FString& Parameters)
 		bool bReadOutput;
 		float ExpectedValue;
 		float LegacyExpectedValue;
+		// The grid has a second buffer although this stage has no input read, as after a buffered stage
+		bool bSecondBuffer = false;
 	};
 	const FClearCase Cases[] =
 	{
 		{ TEXT("Sparse writes clear reused data"), FIntVector(1, 1, 1), true, false, false, 0.0f, 42.0f },
 		{ TEXT("Empty source clears reused data"), FIntVector(0, 1, 1), true, false, false, 0.0f, 42.0f },
 		{ TEXT("In-place reads preserve data"), FIntVector(1, 1, 1), true, false, true, 42.0f, 42.0f },
+		{ TEXT("In-place reads write the current buffer of a buffered grid"), FIntVector(1, 1, 1), true, false, true, 42.0f, 42.0f, true },
 		{ TEXT("Explicit opt-out preserves data"), FIntVector(1, 1, 1), false, false, false, 42.0f, 42.0f },
 		{ TEXT("Full-grid stage preserves data"), FIntVector(2, 2, 2), true, false, false, 42.0f, 42.0f },
 		{ TEXT("Buffered writes clear destination"), FIntVector(1, 1, 1), true, true, false, 0.0f, 0.0f },
@@ -123,7 +126,7 @@ bool FNiagaraGrid3DCollectionClearTest::RunTest(const FString& Parameters)
 					Grid.PixelFormat = PF_FloatRGBA;
 					Grid.ClearBeforeNonIterationStage = TestCase.bClear;
 					FRDGBuilder GraphBuilder(RHICmdList);
-					for (int32 BufferIndex = 0; BufferIndex < (TestCase.bReadInput ? 2 : 1); ++BufferIndex)
+					for (int32 BufferIndex = 0; BufferIndex < ((TestCase.bReadInput || TestCase.bSecondBuffer) ? 2 : 1); ++BufferIndex)
 					{
 						Grid.BeginSimulate(GraphBuilder, true);
 						AddClearUAVPass(GraphBuilder, Grid.DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(42.0f));

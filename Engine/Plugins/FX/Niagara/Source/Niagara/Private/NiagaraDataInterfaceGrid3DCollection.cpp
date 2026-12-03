@@ -4189,9 +4189,18 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 
 		ProxyData->BeginSimulate(GraphBuilder, Context.IsInputStage());
 
+		const FNiagaraSimStageData& SimStageData = Context.GetSimStageData();
+		const bool bReadsOutputGrid = SimStageData.StageMetaData->OutputReadDataInterfaces.Contains(GetSourceDIName());
+
+		// A stage that reads its output in place has to write the buffer that holds the grid's values. Without an input
+		// read BeginSimulate hands back the first buffer, which is another one once a buffered stage has written the grid.
+		if (bReadsOutputGrid && !Context.IsInputStage() && ProxyData->CurrentData != nullptr)
+		{
+			ProxyData->DestinationData = ProxyData->CurrentData;
+		}
+
 		// If there is an output DI and the stage dispatch count is different from the grid resolution, then we want to consider it for a pre-stage UAV clear.
 		// This is to enable the most common use case of scattered writes to temporary buffers				
-		const FNiagaraSimStageData& SimStageData = Context.GetSimStageData();
 		const FIntVector3& ElementCount = SimStageData.DispatchArgs.ElementCount;
 
 		if (ProxyData->ClearBeforeNonIterationStage &&
@@ -4200,7 +4209,6 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 		{
 			// Preserve aliased data only when this stage reads it in place. Sparse write-only
 			// stages must clear stale values even when they reuse the current buffer.
-			const bool bReadsOutputGrid = SimStageData.StageMetaData->OutputReadDataInterfaces.Contains(GetSourceDIName());
 			if (ProxyData->DestinationData != ProxyData->CurrentData || (CVarNiagaraGrid3DClearSparseWrites.GetValueOnRenderThread() != 0 && !bReadsOutputGrid))
 			{
 				AddClearUAVPass(GraphBuilder, ProxyData->DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(ForceInitToZero));
