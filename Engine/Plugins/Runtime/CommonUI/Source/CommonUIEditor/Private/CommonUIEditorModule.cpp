@@ -31,7 +31,7 @@ void FCommonUIEditorModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("CommonVideoPlayer"));
+		PropertyModule.UnregisterCustomClassLayout(TEXT("CommonVideoPlayer"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("UITag"));
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("UIActionTag"));
 	}

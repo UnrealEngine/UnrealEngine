@@ -176,6 +176,12 @@ FSlateBrush FCommonInputActionDataBase::GetCurrentInputActionIcon(const UCommonI
 	//	return CurrentInputTypeInfo.OverrideBrush;
 	//}
 
+	// GetCurrentInputTypeInfo tolerates a null subsystem, but resolving the brush requires the current input type/gamepad
+	if (!CommonInputSubsystem)
+	{
+		return *FStyleDefaults::GetNoBrush();
+	}
+
 	FSlateBrush SlateBrush;
 	if (UCommonInputPlatformSettings::Get()->TryGetInputBrush(SlateBrush, CurrentInputTypeInfo.GetKey(), CommonInputSubsystem->GetCurrentInputType(), CommonInputSubsystem->GetCurrentGamepadName()))
 	{
@@ -314,6 +320,11 @@ FSlateBrush CommonUI::GetIconForInputActions(const UCommonInputSubsystem* Common
 		}
 	}
 
+	if (!CommonInputSubsystem)
+	{
+		return *FStyleDefaults::GetNoBrush();
+	}
+
 	FSlateBrush SlateBrush;
 	if (UCommonInputPlatformSettings::Get()->TryGetInputBrush(SlateBrush, Keys, CommonInputSubsystem->GetCurrentInputType(), CommonInputSubsystem->GetCurrentGamepadName()))
 	{
@@ -373,6 +384,11 @@ void CommonUI::InjectEnhancedInputForAction(const ULocalPlayer* LocalPlayer, con
 
 FSlateBrush CommonUI::GetIconForEnhancedInputAction(const UCommonInputSubsystem* CommonInputSubsystem, const UInputAction* InputAction)
 {
+	if (!CommonInputSubsystem)
+	{
+		return *FStyleDefaults::GetNoBrush();
+	}
+
 	FKey FirstKeyForCurrentInput = GetFirstKeyForInputType(CommonInputSubsystem->GetLocalPlayer(), CommonInputSubsystem->GetCurrentInputType(), InputAction);
 
 	FSlateBrush SlateBrush;
@@ -440,7 +456,8 @@ bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonI
 	}
 	
 	UCommonInputSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UCommonInputSubsystem>();
-	const FCommonInputTypeInfo& TypeInfo = InputAction->GetInputTypeInfo(InputType, InputSubsystem->GetCurrentGamepadName());
+	const FName GamepadName = InputSubsystem ? InputSubsystem->GetCurrentGamepadName() : FCommonInputDefaults::GamepadGeneric;
+	const FCommonInputTypeInfo& TypeInfo = InputAction->GetInputTypeInfo(InputType, GamepadName);
 	return IsKeyValidForInputType(TypeInfo.GetKey(), InputType);
 }
 

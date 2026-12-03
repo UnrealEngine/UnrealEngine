@@ -31,6 +31,9 @@ void UCommonInputSettings::PostEditChangeProperty(struct FPropertyChangedEvent& 
 	bInputDataLoaded = false;
 	bActionDomainTableLoaded = false;
 	LoadData();
+
+	// Super broadcasts SettingsChangedDelegate, so call it after reloading for listeners to see the new data
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
 

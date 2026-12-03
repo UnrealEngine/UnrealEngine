@@ -74,11 +74,11 @@ class UCommonButtonStyle : public UObject
 
 public:
 	
-	/** Whether or not the style uses a drop shadow */
+	/** Whether or not the style uses a single material brush (SingleMaterialBrush) for all button states */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	bool bSingleMaterial;
 
-	/** The normal (un-selected) brush to apply to each size of this button */
+	/** The brush to apply to all states of this button when bSingleMaterial is true */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (EditCondition = "bSingleMaterial"))
 	FSlateBrush SingleMaterialBrush;
 
@@ -138,7 +138,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	TSubclassOf<UCommonTextStyle> NormalTextStyle;
 
-	/** The text style to use when un-selected */
+	/** The text style to use when un-selected and hovered */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	TSubclassOf<UCommonTextStyle> NormalHoveredTextStyle;
 
@@ -146,7 +146,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	TSubclassOf<UCommonTextStyle> SelectedTextStyle;
 
-	/** The text style to use when un-selected */
+	/** The text style to use when selected and hovered */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	TSubclassOf<UCommonTextStyle> SelectedHoveredTextStyle;
 
@@ -266,10 +266,10 @@ public:
 
 	inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
 
-	/** Called when the button is clicked */
+	/** Called when the button is double-clicked */
 	FOnButtonDoubleClickedEvent HandleDoubleClicked;
 
-	/** Called when the button is clicked */
+	/** Called when the button is double-clicked */
 	UPROPERTY(BlueprintAssignable, Category = "Common Button Internal|Event")
 	FOnButtonClickedEvent OnDoubleClicked;
 
@@ -316,7 +316,7 @@ protected:
 	UPROPERTY()
 	bool bPlayHoverSoundOnDirectFocus = true;
 
-	/** Cached pointer to the underlying slate button owned by this UWidget */
+	/** Cached pointer to the underlying slate box (wrapping the slate button) owned by this UWidget */
 	TSharedPtr<SBox> MyBox;
 
 	/** Cached pointer to the underlying slate button owned by this UWidget */
@@ -354,7 +354,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void DisableButtonWithReason(const FText& DisabledReason);
 
-	/** Change whether this widget is selectable at all. If false and currently selected, will deselect. */
+	/** Change whether this button can be interacted with (hovered, pressed, clicked) without disabling it entirely. */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetIsInteractionEnabled(bool bInIsInteractionEnabled);
 
@@ -388,7 +388,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetIsSelectable(bool bInIsSelectable);
 
-	/** Change whether this widget is selectable at all. If false and currently selected, will deselect. */
+	/** Change whether this button can be clicked while selected. Only applies to buttons that are not toggleable. */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetIsInteractableWhenSelected(bool bInInteractableWhenSelected);
 
@@ -632,7 +632,7 @@ protected:
 	/** Associates this button at its priority with the given key */
 	COMMONUI_API virtual void BindTriggeringInputActionToClick();
 
-	/** Associates this button at its priority with the given key */
+	/** Removes the association between this button and its triggering input action */
 	COMMONUI_API virtual void UnbindTriggeringInputActionToClick();
 
 	UFUNCTION()
@@ -770,11 +770,11 @@ protected:
 	UFUNCTION(BlueprintCallable, meta=(BlueprintProtected="true"), Category = "Common Button")
 	COMMONUI_API void SetSelectedInternal(bool bInSelected, bool bAllowSound = true, bool bBroadcast = true);
 
-	/** Callback fired when input action datatable row changes */
+	/** Callback fired when triggered input action datatable row changes */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Common Button")
 	COMMONUI_API void OnTriggeredInputActionChanged(const FDataTableRowHandle& NewTriggeredAction);
 
-	/** Callback fired when triggered input action datatable row changes */
+	/** Callback fired when triggering input action datatable row changes */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Common Button")
 	COMMONUI_API void OnTriggeringInputActionChanged(const FDataTableRowHandle& NewTriggeredAction);
 
@@ -832,11 +832,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
 	int32 MinHeight;
 	
-	/** The maximum width of the button (only used if greater than the style's maximum) */
+	/** The maximum width of the button (if both are set, the smaller of this and the style's maximum is used; 0 means no maximum) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
 	int32 MaxWidth;
 	
-	/** The maximum height of the button (only used if greater than the style's maximum) */
+	/** The maximum height of the button (if both are set, the smaller of this and the style's maximum is used; 0 means no maximum) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
 	int32 MaxHeight;
 
@@ -896,7 +896,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = "SetPlaySoundOnDirectFocus", Getter = "GetPlaySoundOnDirectFocus", Category = Sound)
 	bool bPlayHoverSoundOnDirectFocus = true;
 
-	/** The type of mouse action required by the user to trigger the button's 'Click' */
+	/** True to render the button at half opacity while interaction is disabled */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Style, meta = (ExposeOnSpawn = true))
 	uint8 bApplyAlphaOnDisable:1;
 

@@ -135,6 +135,8 @@ void UCommonActivatableWidgetContainerBase::ReleaseSlateResources(bool bReleaseC
 	MySwitcher.Reset();
 	ReleasedWidgets.Empty();
 	WidgetList.Reset();
+	// The pending transition ended with the switcher: a stale flag would release the displayed widget after the rebuild
+	bRemoveDisplayedWidgetPostTransition = false;
 
 	if (bResetPoolWhenReleasingSlateResources)
 	{
@@ -427,6 +429,12 @@ void UCommonActivatableWidgetStack::SynchronizeProperties()
 		MySwitcher->GetChildSlot(0)->AttachWidget(RootContentWidget->TakeWidget());
 		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		OnContainedWidgetAdded().Broadcast(*RootContentWidget);
+	}
+	else if (RootContentWidget && MySwitcher && MySwitcher->GetNumWidgets() > 0 && MySwitcher->GetWidget(0).Get() == &SNullWidget::NullWidget.Get())
+	{
+		// The Slate switcher was rebuilt after ReleaseSlateResources (which keeps RootContentWidget), so its blank 0th slot
+		// needs the existing root content re-attached
+		MySwitcher->GetChildSlot(0)->AttachWidget(RootContentWidget->TakeWidget());
 	}
 }
 
