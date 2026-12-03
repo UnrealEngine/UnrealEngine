@@ -25,9 +25,12 @@ void FMetaHumanCharacterPaletteViewportClient::Tick(float InDeltaSeconds)
 	}
 }
 
-void FMetaHumanCharacterPaletteViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+void FMetaHumanCharacterPaletteViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, InCanvas);
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* InCanvas = DrawContext.Canvas;
+
+	FEditorViewportClient::Draw(DrawContext);
 
 	if (!OverlayText.IsEmpty())
 	{

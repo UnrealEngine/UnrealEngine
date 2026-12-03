@@ -84,7 +84,7 @@ void FCompositingViewportClient::Draw(const FSceneView* /*View*/, FPrimitiveDraw
 	// DO NOTHING
 }
 
-void FCompositingViewportClient::Draw(FViewport* /*InViewport*/, FCanvas* /*Canvas*/)
+void FCompositingViewportClient::Draw(const FViewportDrawContext& /*DrawContext*/)
 {
 	if (ElementsContainerPtr.IsValid())
 	{

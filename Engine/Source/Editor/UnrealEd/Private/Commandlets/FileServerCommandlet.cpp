@@ -101,7 +101,7 @@ int32 UFileServerCommandlet::Main( const FString& Params )
 	while (GIsRunning && !IsEngineExitRequested())
 	{
 		GEngine->UpdateTimeAndHandleMaxTickRate();
-		GEngine->Tick(static_cast<float>(FApp::GetDeltaTime()), false);
+		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
 
 		// tick the directory watcher
 		FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::Get().LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));

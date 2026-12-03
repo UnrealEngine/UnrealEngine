@@ -71,8 +71,11 @@ FBox2D FDMXPixelMappingPreviewViewportClient::GetVisibleTextureBoxGraphSpace() c
 	return TextureBox.Overlap(GraphBox);
 }
 
-void FDMXPixelMappingPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FDMXPixelMappingPreviewViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	check(IsInGameThread());
 
 	Canvas->Clear(FColor::Black);

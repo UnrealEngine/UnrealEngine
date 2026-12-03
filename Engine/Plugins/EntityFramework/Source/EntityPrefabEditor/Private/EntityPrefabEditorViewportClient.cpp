@@ -122,7 +122,7 @@ FEntityPrefabEditorViewportClient::~FEntityPrefabEditorViewportClient()
 	}
 }
 
-void FEntityPrefabEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FEntityPrefabEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
 	const FEngineShowFlags EngineShowFlagsBackup = EngineShowFlags;
 
@@ -131,7 +131,7 @@ void FEntityPrefabEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Can
 		EngineShowFlags.SetTemporalAA(true); // Lumen needs this flag to properly converge
 	}
 
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 
 	EngineShowFlags = EngineShowFlagsBackup;
 }

@@ -73,8 +73,10 @@ FBox2D FDMXPixelMappingSourceTextureViewportClient::GetVisibleTextureBoxGraphSpa
 	return TextureBox.Overlap(GraphBox);
 }
 
-void FDMXPixelMappingSourceTextureViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FDMXPixelMappingSourceTextureViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	Canvas->Clear(FColor::Transparent);
 
 	if (!WeakToolkit.IsValid())

@@ -434,8 +434,11 @@ bool UDisplayClusterGameEngine::LoadMap(FWorldContext& WorldContext, FURL URL, c
 	return true;
 }
 
-void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
+void UDisplayClusterGameEngine::Tick(const FEngineTickContext& TickContext)
 {
+	const float DeltaSeconds = TickContext.DeltaSeconds;
+	const bool bIdleMode = TickContext.bIdleMode;
+
 	UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::Tick, Delta=%f, Idle=%d", DeltaSeconds, bIdleMode ? 1 : 0);
 
 	if (CanTick())
@@ -458,7 +461,7 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 		// Perform UGameEngine::Tick() calls for scene actors
 		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform UGameEngine::Tick()");
-		Super::Tick(DeltaSeconds, bIdleMode || bForcedTickIdleMode);
+		Super::Tick(FEngineTickContext{ .DeltaSeconds = DeltaSeconds, .bIdleMode = bIdleMode || bForcedTickIdleMode });
 
 		// Perform PostTick for DisplayCluster module
 		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform PostTick()");
@@ -488,7 +491,7 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 	else
 	{
 		UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::Tick, Tick() is not allowed");
-		Super::Tick(DeltaSeconds, bIdleMode);
+		Super::Tick(TickContext);
 	}
 }
 

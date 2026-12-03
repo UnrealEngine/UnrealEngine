@@ -793,8 +793,11 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 	}
 }
 
-void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+void FMetaHumanCharacterViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* InCanvas = DrawContext.Canvas;
+
 	const UMetaHumanCharacter* Character = WeakCharacter.Get();
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	const bool bShowViewportOverlays = IsValid(Character) && Character->ViewportSettings.bShowViewportOverlays;
@@ -802,7 +805,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 	// Gate the axes indicator on the same overlay toggle as the rest of the HUD.
 	bDrawAxesGame = bShowViewportOverlays;
 
-	FEditorViewportClient::Draw(InViewport, InCanvas);
+	FEditorViewportClient::Draw(DrawContext);
 
 	if (InCanvas && Character && Subsystem && bShowViewportOverlays)
 	{

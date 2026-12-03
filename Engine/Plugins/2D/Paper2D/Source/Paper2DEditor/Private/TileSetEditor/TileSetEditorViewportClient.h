@@ -16,7 +16,7 @@ public:
 	FTileSetEditorViewportClient(UPaperTileSet* InTileSet);
 
 	// FViewportClient interface
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	// End of FViewportClient interface
 
 	// FEditorViewportClient interface

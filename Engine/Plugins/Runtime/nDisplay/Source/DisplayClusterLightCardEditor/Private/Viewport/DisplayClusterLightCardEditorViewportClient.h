@@ -53,7 +53,7 @@ public:
 	// FEditorViewportClient
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
 	virtual bool CanCycleWidgetMode() const override { return false; }

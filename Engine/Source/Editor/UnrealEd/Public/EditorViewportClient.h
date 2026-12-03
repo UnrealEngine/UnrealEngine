@@ -362,7 +362,8 @@ public:
 
 	/** FViewElementDrawer interface */
 	UNREALED_API virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
-	UNREALED_API virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	UNREALED_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
+	using FViewportClient::Draw;
 
 	/**
 	 * Gets the world space cursor info from the current mouse position

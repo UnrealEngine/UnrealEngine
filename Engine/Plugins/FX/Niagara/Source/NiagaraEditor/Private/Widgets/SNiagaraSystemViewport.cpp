@@ -89,7 +89,7 @@ public:
 	// FEditorViewportClient interface
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 ViewIndex = INDEX_NONE) override;
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
@@ -191,8 +191,11 @@ void FNiagaraSystemViewportClient::Tick(float DeltaSeconds)
 	PreviewScene->GetWorld()->Tick(LEVELTICK_All, DeltaSeconds);
 }
 
-void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FNiagaraSystemViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	TSharedPtr<SNiagaraSystemViewport> NiagaraViewport = NiagaraViewportPtr.Pin();
 	UNiagaraComponent* Component = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent() : nullptr;
 	UNiagaraSystem* ParticleSystem = Component ? Component->GetAsset() : nullptr;
@@ -277,7 +280,7 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 
 	if (NiagaraViewport.IsValid() )
 	{
@@ -1549,7 +1552,7 @@ public:
 	// FEditorViewportClient interface
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex = INDEX_NONE) override;
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
@@ -1624,9 +1627,9 @@ void FNiagaraBaselineViewportClient::Tick(float DeltaSeconds)
 	}
 }
 
-void FNiagaraBaselineViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FNiagaraBaselineViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 bool FNiagaraBaselineViewportClient::ShouldOrbitCamera() const

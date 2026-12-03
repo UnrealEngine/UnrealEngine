@@ -56,7 +56,7 @@ void FHLODCompareViewportClient::SyncCameraFrom(const FHLODCompareViewportClient
 	bIsSyncing = false;
 }
 
-void FHLODCompareViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FHLODCompareViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
 	// Pull buffer visualization mode from sibling right before drawing so it's always in sync
 	if (TSharedPtr<FHLODCompareViewportClient> Sibling = SiblingClient.Pin())
@@ -73,7 +73,7 @@ void FHLODCompareViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		Scene->UpdateCaptureContents();
 	}
 
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 void FHLODCompareViewportClient::SyncViewModeFrom(const FHLODCompareViewportClient& Other)

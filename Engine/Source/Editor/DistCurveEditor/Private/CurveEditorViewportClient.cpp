@@ -111,8 +111,11 @@ FCurveEditorViewportClient::~FCurveEditorViewportClient()
 	}
 }
 
-void FCurveEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+void FCurveEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* Viewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	if (!CurveEditorPtr.IsValid())
 	{
 		return;

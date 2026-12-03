@@ -713,6 +713,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FPostRenderDelegateEx, class FRDGBuilder&);
 DECLARE_DELEGATE_RetVal_ThreeParams(EBrowseReturnVal::Type, FBrowseURL, FWorldContext& WorldContext, FURL URL, FString& Error);
 DECLARE_DELEGATE_TwoParams(FPendingLevelUpdate, FWorldContext& Context, float DeltaSeconds);
 
+/** What one engine tick is given. */
+struct FEngineTickContext
+{
+	float DeltaSeconds = 0.0f;
+	bool bIdleMode = false;
+};
+
 /**
  * Type of UObject purge type to be performed by the engine
  */
@@ -2581,7 +2588,13 @@ public:
 #endif // !UE_BUILD_SHIPPING
 
 	/** Update everything. */
-	virtual void Tick( float DeltaSeconds, bool bIdleMode ) PURE_VIRTUAL(UEngine::Tick,);
+	virtual void Tick(const FEngineTickContext& TickContext) PURE_VIRTUAL(UEngine::Tick,);
+
+	UE_DEPRECATED(6.0, "Use Tick with FEngineTickContext instead.")
+	virtual void Tick(float DeltaSeconds, bool bIdleMode) final
+	{
+		Tick(FEngineTickContext{ .DeltaSeconds = DeltaSeconds, .bIdleMode = bIdleMode });
+	}
 
 	/**
 	 * Update FApp::CurrentTime / FApp::DeltaTime while taking into account max tick rate.

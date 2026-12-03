@@ -1828,7 +1828,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UWorld* const World = ViewportClientPtr->GetWorld();
 		FCanvas Canvas(DummyViewport.Get(), nullptr, World, World->GetShaderPlatform());
 		{
-			ViewportClientPtr->Draw(DummyViewport.Get(), &Canvas);
+			ViewportClientPtr->Draw(FViewportDrawContext{ .Viewport = DummyViewport.Get(), .Canvas = &Canvas });
 		}
 		Canvas.Flush_GameThread();
 
@@ -1989,7 +1989,7 @@ void FViewport::Draw()
 			FCanvas Canvas(this, nullptr, World, World ? World->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
 			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
 			{
-				ViewportClientRef.Draw(this, &Canvas);
+				ViewportClientRef.Draw(FViewportDrawContext{ .Viewport = this, .Canvas = &Canvas });
 			}
 			Canvas.Flush_GameThread();
 				
@@ -2092,7 +2092,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FCanvas Canvas(&HitProxyMap, &HitProxyMap, HitProxyWorld, HitProxyWorld ? HitProxyWorld->GetShaderPlatform() : GMaxRHIShaderPlatform, FCanvas::CDM_DeferDrawing,
 			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
 		{
-			ViewportClientPtr->Draw(this, &Canvas);
+			ViewportClientPtr->Draw(FViewportDrawContext{ .Viewport = this, .Canvas = &Canvas });
 		}
 		Canvas.Flush_GameThread();
 

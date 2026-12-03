@@ -22,8 +22,11 @@ FTileSetEditorViewportClient::FTileSetEditorViewportClient(UPaperTileSet* InTile
 {
 }
 
-void FTileSetEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FTileSetEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	// Clear the viewport
 	Canvas->Clear(GetBackgroundColor());
 

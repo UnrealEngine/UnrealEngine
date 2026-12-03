@@ -1829,8 +1829,10 @@ float UGameEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing
 }
 
 
-void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
+void UGameEngine::Tick(const FEngineTickContext& TickContext)
 {
+	const float DeltaSeconds = TickContext.DeltaSeconds;
+	const bool bIdleMode = TickContext.bIdleMode;
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EngineTickMisc);
 	SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick"));
 	SCOPE_CYCLE_COUNTER(STAT_GameEngineTick);

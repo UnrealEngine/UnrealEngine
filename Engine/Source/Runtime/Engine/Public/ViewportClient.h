@@ -21,6 +21,13 @@ struct FStatHitchesData;
 struct FStatUnitData;
 struct FStatThermalsData;
 
+/** What a viewport client's draw is given. */
+struct FViewportDrawContext
+{
+	FViewport* Viewport = nullptr;
+	FCanvas* Canvas = nullptr;
+};
+
 /**
  * An abstract interface to a viewport's client.
  * The viewport's client processes input received by the viewport, and draws the viewport.
@@ -32,7 +39,13 @@ public:
 	virtual void Precache() {}
 	ENGINE_API virtual void RedrawRequested(FViewport* Viewport);
 	ENGINE_API virtual void RequestInvalidateHitProxy(FViewport* Viewport);
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) {}
+	virtual void Draw(const FViewportDrawContext& DrawContext) {}
+
+	UE_DEPRECATED(6.0, "Use Draw with FViewportDrawContext instead.")
+	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) final
+	{
+		Draw(FViewportDrawContext{ .Viewport = Viewport, .Canvas = Canvas });
+	}
 	virtual bool ProcessScreenShots(FViewport* Viewport) { return false; }
 	virtual UWorld* GetWorld() const { return NULL; }
 	virtual struct FEngineShowFlags* GetEngineShowFlags() { return NULL; }

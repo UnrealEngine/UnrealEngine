@@ -167,8 +167,11 @@ namespace UE
 		return ViewFamily;
 	}
 
-	void FCameraViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+	void FCameraViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	{
+		FViewport* Viewport = DrawContext.Viewport;
+		FCanvas* Canvas = DrawContext.Canvas;
+
 		using namespace UE::Engine;
 
 		check(Viewport);

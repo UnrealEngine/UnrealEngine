@@ -18,5 +18,5 @@ public:
 
 	int Value = 42;
 
-	void Tick(float, bool) override {}
+	void Tick(const FEngineTickContext&) override {}
 };

@@ -37,7 +37,7 @@ public:
 
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override { return true; }
 
 	virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex = INDEX_NONE) override;
@@ -112,9 +112,9 @@ void FGeometryCacheEditorViewportClient::Tick(float DeltaSeconds)
 	PreviewScene->GetWorld()->Tick(LEVELTICK_All, DeltaSeconds);
 }
 
-void FGeometryCacheEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FGeometryCacheEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 ////// EDITOR			////////////////

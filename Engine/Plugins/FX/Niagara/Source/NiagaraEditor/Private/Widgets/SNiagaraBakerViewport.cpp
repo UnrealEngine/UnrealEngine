@@ -237,8 +237,10 @@ public:
 	}
 
 	/** FViewportClient interface */
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override
+	virtual void Draw(const FViewportDrawContext& DrawContext) override
 	{
+		FCanvas* Canvas = DrawContext.Canvas;
+
 		Canvas->Clear(FLinearColor::Transparent);
 
 		FNiagaraBakerViewModel* ViewModel = WeakViewModel.Pin().Get();

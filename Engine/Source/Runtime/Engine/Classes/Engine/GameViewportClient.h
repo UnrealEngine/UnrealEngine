@@ -196,7 +196,7 @@ public:
 	ENGINE_API virtual EMouseCursor::Type GetCursor(FViewport* Viewport, int32 X, int32 Y ) override;
 	ENGINE_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	ENGINE_API virtual void Precache() override;
-	ENGINE_API virtual void Draw(FViewport* Viewport,FCanvas* SceneCanvas) override;
+	ENGINE_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	ENGINE_API virtual bool ProcessScreenShots(FViewport* Viewport) override;
 	ENGINE_API virtual TOptional<bool> QueryShowFocus(const EFocusCause InFocusCause) const override;
 	ENGINE_API virtual void LostFocus(FViewport* Viewport) override;

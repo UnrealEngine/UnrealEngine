@@ -23,7 +23,7 @@ protected:
 
 	virtual void Init(IEngineLoop* InEngineLoop) override;
 	virtual void Start() override;
-	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	virtual void Tick(const FEngineTickContext& TickContext) override;
 	
 	virtual FGameInstancePIEResult PreCreatePIEInstances(const bool bAnyBlueprintErrors, const bool bStartInSpectatorMode, const float PIEStartTime, const bool bSupportsOnlinePIE, int32& InNumOnlinePIEInstances) override;
 

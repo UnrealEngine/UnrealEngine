@@ -23,7 +23,7 @@ public:
 
 protected:
 	//~ Begin FViewportClient Interface
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	//~ End FViewportClient Interface
 
 private:

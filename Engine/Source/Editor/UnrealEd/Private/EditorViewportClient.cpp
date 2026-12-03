@@ -4607,8 +4607,11 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	}
 }
 
-void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	FViewport* ViewportBackup = Viewport;
 	Viewport = InViewport ? InViewport : Viewport;
 

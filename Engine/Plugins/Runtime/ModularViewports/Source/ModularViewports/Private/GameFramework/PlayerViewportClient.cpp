@@ -130,8 +130,11 @@ namespace UE::Engine
 		return nullptr;
 	}
 
-	void UPlayerViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+	void UPlayerViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	{
+		FViewport* Viewport = DrawContext.Viewport;
+		FCanvas* Canvas = DrawContext.Canvas;
+
 		check(Viewport);
 		check(Canvas);
 

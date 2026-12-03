@@ -327,7 +327,7 @@ void UFuelMinimalEngine::PreExit()
 	UE::Editor::UnregisterEditorProviders();
 }
 
-void UFuelMinimalEngine::Tick(float DeltaSeconds, bool bIdleMode)
+void UFuelMinimalEngine::Tick(const FEngineTickContext& TickContext)
 {
 }
 

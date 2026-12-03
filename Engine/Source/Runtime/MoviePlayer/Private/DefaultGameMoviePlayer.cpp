@@ -778,7 +778,7 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 
 				if (GEngine && bAllowEngineTick && LoadingScreenAttributes.bAllowEngineTick)
 				{
-					GEngine->Tick(DeltaTime, false);
+					GEngine->Tick(FEngineTickContext{ .DeltaSeconds = DeltaTime, .bIdleMode = false });
 				}
 
 				if (ActiveMovieStreamer.IsValid())

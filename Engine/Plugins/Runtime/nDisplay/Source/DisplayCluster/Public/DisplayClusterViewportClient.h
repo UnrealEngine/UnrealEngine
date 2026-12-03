@@ -17,7 +17,7 @@ public:
 	virtual ~UDisplayClusterViewportClient();
 
 	virtual void Init(struct FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice = true) override;
-	virtual void Draw(FViewport* Viewport, FCanvas* SceneCanvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 	virtual TSharedRef<FSceneViewport> CreateViewport(TSharedPtr<SViewport> InViewportWidget) override;
 

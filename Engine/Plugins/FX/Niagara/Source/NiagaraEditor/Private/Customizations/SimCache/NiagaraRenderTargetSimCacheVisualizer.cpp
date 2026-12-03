@@ -46,8 +46,10 @@ public:
 		ViewModel->OnViewDataChanged().RemoveAll(this);
 	}
 
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override
+	virtual void Draw(const FViewportDrawContext& DrawContext) override
 	{
+		FCanvas* Canvas = DrawContext.Canvas;
+
 		Canvas->Clear(FLinearColor::Transparent);
 
 		const float DPIScaleFactor = ShouldDPIScaleSceneCanvas() ? GetDPIScale() : 1.0f;

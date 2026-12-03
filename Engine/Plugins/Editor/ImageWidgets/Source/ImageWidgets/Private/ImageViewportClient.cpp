@@ -131,8 +131,11 @@ FImageViewportClient::~FImageViewportClient()
 	}
 }
 
-void FImageViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FImageViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	const SImageViewport::FDrawSettings DrawSettings = GetDrawSettings.Execute();
 	CreateOrDestroyCheckerTextureIfSettingsChanged(DrawSettings);
 

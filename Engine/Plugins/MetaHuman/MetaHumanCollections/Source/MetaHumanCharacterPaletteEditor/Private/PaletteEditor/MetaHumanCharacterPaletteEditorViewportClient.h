@@ -11,7 +11,7 @@ public:
 
 	//~Begin FEditorViewportClient interface
 	virtual void Tick(float InDeltaSeconds) override;
-	virtual void Draw(FViewport* InViewport, FCanvas* InCanvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	//~End FEditorViewportClientInterface
 
 	FText OverlayText;

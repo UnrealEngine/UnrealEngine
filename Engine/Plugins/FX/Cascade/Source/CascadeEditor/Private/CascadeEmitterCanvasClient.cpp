@@ -167,8 +167,11 @@ FCascadeEmitterCanvasClient::~FCascadeEmitterCanvasClient()
 {
 }
 
-void FCascadeEmitterCanvasClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FCascadeEmitterCanvasClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	if (!CascadePtr.IsValid())
 	{
 		return;

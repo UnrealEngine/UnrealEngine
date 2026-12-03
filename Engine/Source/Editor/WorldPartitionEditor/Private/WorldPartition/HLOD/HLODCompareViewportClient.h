@@ -16,7 +16,7 @@ public:
 	// FEditorViewportClient interface
 	virtual void PerspectiveCameraMoved() override;
 	virtual void SetViewMode(EViewModeIndex InViewModeIndex) override;
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 	void SyncCameraFrom(const FHLODCompareViewportClient& Other);
 	void SyncViewModeFrom(const FHLODCompareViewportClient& Other);

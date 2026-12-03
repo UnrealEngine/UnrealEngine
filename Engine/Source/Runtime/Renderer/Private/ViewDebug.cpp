@@ -108,7 +108,7 @@ int32 FViewDebugInfo::FPrimitiveInfo::ComputeCurrentLODIndex(int32 PlayerIndex, 
 	ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(PlayerController->Player);
 	if (IsValid(LocalPlayer) && IsValid(LocalPlayer->ViewportClient))
 	{
-		// see: AHUD::GetCoordinateOffset() and UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
+		// see: AHUD::GetCoordinateOffset() and UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		
 		// Create a view family for the game viewport
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(

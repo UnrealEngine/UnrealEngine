@@ -29,7 +29,7 @@ namespace UE::ImageWidgets
 		                     const SImageViewport::FControllerSettings& InControllerSettings);
 		virtual ~FImageViewportClient() override;
 
-		virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
+		virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 		// FEditorViewportClient overrides - begin
 		virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 X, int32 Y) override;

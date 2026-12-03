@@ -192,7 +192,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	while (GIsRunning && !IsEngineExitRequested())
 	{
 		GEngine->UpdateTimeAndHandleMaxTickRate();
-		GEngine->Tick(static_cast<float>(FApp::GetDeltaTime()), false);
+		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
 		
 		// tick the directory watcher
 		DirectoryWatcherModule.Get()->Tick(static_cast<float>(FApp::GetDeltaTime()));

@@ -610,8 +610,11 @@ void FCustomizableObjectEditorViewportClient::Tick(float DeltaSeconds)
 }
 
 
-void FCustomizableObjectEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FCustomizableObjectEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	// Defensive check to avoid unreal crashing inside render if the mesh is degenerated
 	for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Key : SkeletalMeshComponents)
 	{
@@ -645,7 +648,7 @@ void FCustomizableObjectEditorViewportClient::Draw(FViewport* InViewport, FCanva
 	}
 
 
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 
 	FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( InViewport, GetScene(), EngineShowFlags ));
 

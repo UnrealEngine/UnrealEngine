@@ -81,7 +81,7 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 		FApp::SetDeltaTime(CurrentTime - LastTime);
 		LastTime = CurrentTime;
 
-		GEngine->Tick(FApp::GetDeltaTime(), false);
+		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		AutomationWorker.Tick();

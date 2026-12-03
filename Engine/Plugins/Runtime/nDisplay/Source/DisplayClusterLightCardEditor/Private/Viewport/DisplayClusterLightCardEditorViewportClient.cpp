@@ -227,8 +227,11 @@ void FDisplayClusterLightCardEditorViewportClient::Tick(float DeltaSeconds)
 	}
 }
 
-void FDisplayClusterLightCardEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	FViewport* ViewportBackup = Viewport;
 	Viewport = InViewport ? InViewport : Viewport;
 

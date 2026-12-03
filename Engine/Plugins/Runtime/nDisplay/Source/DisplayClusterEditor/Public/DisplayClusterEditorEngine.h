@@ -24,7 +24,7 @@ public:
 	virtual void PreExit() override;
 	virtual void StartPlayInEditorSession(FRequestPlaySessionParams& InRequestParams) override;
 	virtual bool LoadMap(FWorldContext& WorldContext, FURL URL, class UPendingNetGame* Pending, FString& Error) override;
-	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	virtual void Tick(const FEngineTickContext& TickContext) override;
 
 private:
 	ADisplayClusterRootActor* FindDisplayClusterRootActor(UWorld* InWorld);

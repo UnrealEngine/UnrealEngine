@@ -204,7 +204,7 @@ public:
 	UNREALED_API virtual void Init(IEngineLoop* InEngineLoop) override;
 
 	UNREALED_API virtual void PreExit() override;
-	UNREALED_API virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	UNREALED_API virtual void Tick(const FEngineTickContext& TickContext) override;
 	//~ End UEngine Interface.
 
 	/** Builds a list of sprite categories for use in menus */

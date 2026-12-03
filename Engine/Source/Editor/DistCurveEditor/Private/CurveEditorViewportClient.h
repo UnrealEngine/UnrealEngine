@@ -34,7 +34,7 @@ public:
 	virtual ~FCurveEditorViewportClient() override;
 
 	/** FViewportClient interface */
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	virtual void MouseMove(FViewport* Viewport, int32 X, int32 Y) override;
 	virtual void CapturedMouseMove(FViewport* Viewport, int32 X, int32 Y) override;

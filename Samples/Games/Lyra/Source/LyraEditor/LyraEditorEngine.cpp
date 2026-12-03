@@ -32,9 +32,9 @@ void ULyraEditorEngine::Start()
 	Super::Start();
 }
 
-void ULyraEditorEngine::Tick(float DeltaSeconds, bool bIdleMode)
+void ULyraEditorEngine::Tick(const FEngineTickContext& TickContext)
 {
-	Super::Tick(DeltaSeconds, bIdleMode);
+	Super::Tick(TickContext);
 	
 	FirstTickSetup();
 }

@@ -174,8 +174,10 @@ bool UDisplayClusterEditorEngine::LoadMap(FWorldContext& WorldContext, FURL URL,
 	return true;
 }
 
-void UDisplayClusterEditorEngine::Tick(float DeltaSeconds, bool bIdleMode)
+void UDisplayClusterEditorEngine::Tick(const FEngineTickContext& TickContext)
 {
+	const float DeltaSeconds = TickContext.DeltaSeconds;
+
 	// Perform nDisplay Tick
 	if (DisplayClusterModule && bIsActivePIE && bIsNDisplayPIE)
 	{
@@ -186,7 +188,7 @@ void UDisplayClusterEditorEngine::Tick(float DeltaSeconds, bool bIdleMode)
 		DisplayClusterModule->EndFrame(SessionFrameCounter);
 	}
 
-	Super::Tick(DeltaSeconds, bIdleMode);
+	Super::Tick(TickContext);
 
 	// Increment session frame counter
 	++SessionFrameCounter;

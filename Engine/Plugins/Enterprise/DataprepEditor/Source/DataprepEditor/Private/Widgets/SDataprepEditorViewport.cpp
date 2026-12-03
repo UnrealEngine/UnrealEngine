@@ -1466,9 +1466,9 @@ void FDataprepEditorViewportClient::Draw(const FSceneView* View, FPrimitiveDrawI
 #endif
 }
 
-void FDataprepEditorViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+void FDataprepEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, InCanvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 ///////////////////////////////////////////////////////////

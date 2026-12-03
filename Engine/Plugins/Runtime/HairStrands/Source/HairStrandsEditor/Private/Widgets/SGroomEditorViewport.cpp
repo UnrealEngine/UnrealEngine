@@ -45,7 +45,7 @@ public:
 	// FEditorViewportClient interface
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override {
 		return true;
 	};
@@ -108,10 +108,10 @@ void FGroomEditorViewportClient::Tick(float DeltaSeconds)
 	PreviewScene->GetWorld()->Tick(LEVELTICK_All, DeltaSeconds);
 }
 
-void FGroomEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FGroomEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
 	TSharedPtr<SGroomEditorViewport> GroomEditorViewport = GroomEditorViewportPtr.Pin();
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 FLinearColor FGroomEditorViewportClient::GetBackgroundColor() const

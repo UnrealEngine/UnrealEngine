@@ -55,8 +55,11 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 	return *FoundCanvas;
 }
 
-void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* InCanvas = DrawContext.Canvas;
+
 	if (!GEngine)
 	{
 		return;

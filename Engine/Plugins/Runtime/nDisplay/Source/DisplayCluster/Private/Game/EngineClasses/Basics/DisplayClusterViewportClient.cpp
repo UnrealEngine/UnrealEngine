@@ -293,8 +293,11 @@ void UDisplayClusterViewportClient::Init(struct FWorldContext& WorldContext, UGa
 	Super::Init(WorldContext, OwningGameInstance, bCreateNewAudioDevice);
 }
 
-void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
+void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* SceneCanvas = DrawContext.Canvas;
+
 	////////////////////////////////
 	// For any operation mode other than 'Cluster' we use default UGameViewportClient::Draw pipeline
 	const bool bIsNDisplayClusterMode = (GEngine->StereoRenderingDevice.IsValid() && GDisplayCluster->GetOperationMode() == EDisplayClusterOperationMode::Cluster);
@@ -311,7 +314,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 			return;
 		}
 #endif
-		return UGameViewportClient::Draw(InViewport, SceneCanvas);
+		return UGameViewportClient::Draw(DrawContext);
 	}
 
 	//Get world for render
@@ -380,7 +383,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 
 	if (!PlayerController || !LocalPlayer)
 	{
-		return Super::Draw(InViewport, SceneCanvas);
+		return Super::Draw(DrawContext);
 	}
 
 	// Gather all view families first

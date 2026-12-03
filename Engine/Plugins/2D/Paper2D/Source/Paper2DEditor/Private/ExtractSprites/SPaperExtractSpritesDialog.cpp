@@ -42,7 +42,7 @@ public:
 	}
 
 	// FViewportClient interface
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual FLinearColor GetBackgroundColor() const override;
 	// End of FViewportClient interface
 
@@ -55,8 +55,10 @@ private:
 	void DrawRectangle(FCanvas* Canvas, const FLinearColor& Color, const FIntRect& Rect);
 };
 
-void FPaperExtractSpritesViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FPaperExtractSpritesViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	// Clear the viewport 
 	Canvas->Clear(GetBackgroundColor());
 

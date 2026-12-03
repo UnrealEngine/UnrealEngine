@@ -42,7 +42,7 @@ public:
 
 	/** Begin FViewportClient interface */
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;

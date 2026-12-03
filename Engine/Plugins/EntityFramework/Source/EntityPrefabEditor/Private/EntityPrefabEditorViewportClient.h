@@ -27,7 +27,7 @@ public:
 	virtual ~FEntityPrefabEditorViewportClient() override;
 
 	// Begin: FEditorViewportClient interface
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex) override;
 	virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const override;
 	virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;

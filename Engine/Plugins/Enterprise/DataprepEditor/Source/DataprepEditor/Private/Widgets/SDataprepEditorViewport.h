@@ -132,7 +132,7 @@ public:
 
 	/** FViewElementDrawer interface */
 	virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	// End of FViewElementDrawer interface
 
 private:

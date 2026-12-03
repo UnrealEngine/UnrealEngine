@@ -23,7 +23,7 @@ public:
 	virtual ~FTextureEditorViewportClient() override;
 
 	/** FViewportClient interface */
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool InputAxis(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp) override;

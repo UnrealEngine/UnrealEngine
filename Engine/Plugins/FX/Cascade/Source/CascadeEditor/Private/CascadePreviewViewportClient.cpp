@@ -199,8 +199,11 @@ FCascadeEdPreviewViewportClient::~FCascadeEdPreviewViewportClient()
 {
 }
 
-void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FCascadeEdPreviewViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	FCascadeEditor* Cascade = CascadePtr.Pin().Get();
 	if (!Cascade)
 	{
@@ -275,7 +278,7 @@ void FCascadeEdPreviewViewportClient::Draw(FViewport* InViewport, FCanvas* Canva
 	CascadePreviewScene.AddComponent(LineBatcher,FTransform::Identity);
 
 	FVector2D ScaledViewportSize = FVector2D(InViewport->GetSizeXY()) / Canvas->GetDPIScale();
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 
 	EngineShowFlags = SavedEngineShowFlags;
 	FCanvasTextItem TextItem( FVector2D::ZeroVector, FText::GetEmpty(), GEngine->GetTinyFont(), FLinearColor::White );

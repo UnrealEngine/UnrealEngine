@@ -134,7 +134,7 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 	FApp::SetDeltaTime(InDeltaTime);
 
 	// Tick the engine.
-	GEngine->Tick(FApp::GetDeltaTime(), false);
+	GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
 
 	// Finalize any completed async asset compilations (shader maps, static meshes, textures, ...)
 	FAssetCompilingManager::Get().ProcessAsyncTasks(/*bLimitExecutionTime=*/true);

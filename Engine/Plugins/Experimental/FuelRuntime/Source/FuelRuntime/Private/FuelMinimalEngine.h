@@ -83,7 +83,7 @@ public:
 	 * a great deal the host never sets up. The one piece of it a consumer waits on - level-instance
 	 * streaming - is serviced from the core ticker instead (see Init).
 	 */
-	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	virtual void Tick(const FEngineTickContext& TickContext) override;
 
 	//~ End UEngine Interface
 

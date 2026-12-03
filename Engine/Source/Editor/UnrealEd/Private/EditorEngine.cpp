@@ -1883,8 +1883,10 @@ void UEditorEngine::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 	Super::AddReferencedObjects( This, Collector );
 }
 
-void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
+void UEditorEngine::Tick(const FEngineTickContext& TickContext)
 {
+	const float DeltaSeconds = TickContext.DeltaSeconds;
+
 	TGuardValue<bool> ModalAudioUpdateGuard(EditorEnginePrivate::bIsModalAudioUpdateBlocked, true);
 
 	NETWORK_PROFILER(GNetworkProfiler.TrackFrameBegin());

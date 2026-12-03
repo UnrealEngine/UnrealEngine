@@ -62,7 +62,7 @@ namespace UE::Engine
 
 		// FViewportClient interface
 		UE_API virtual UWorld* GetWorld() const override;
-		UE_API virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+		UE_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
 		UE_API virtual EMouseCursor::Type GetCursor(FViewport* Viewport, int32 X, int32 Y) override;
 		UE_API virtual bool RequiresUncapturedAxisInput() const override;
 		UE_API virtual void LostFocus(FViewport* Viewport) override;

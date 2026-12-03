@@ -70,7 +70,7 @@ public:
 	virtual ~FFontEditorViewportClient() override;
 
 	/** FLevelEditorViewportClient interface */
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	
 	/** Determines which texture page was selected. */
@@ -155,8 +155,11 @@ FFontEditorViewportClient::~FFontEditorViewportClient()
 	}
 }
 
-void FFontEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+void FFontEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* Viewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	UFont* Font = FontEditorViewportPtr.Pin()->GetFontEditor().Pin()->GetFont();
 
 	if (!FontEditorViewportPtr.Pin()->IsPreviewViewport())

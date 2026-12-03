@@ -102,7 +102,7 @@ public:
 
 	// FEditorViewportClient interface
 	virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;

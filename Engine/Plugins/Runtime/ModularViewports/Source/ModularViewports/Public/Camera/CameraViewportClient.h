@@ -63,7 +63,7 @@ namespace UE
 
 		// FViewportClient interface
 		UE_API virtual UWorld* GetWorld() const override;
-		UE_API virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+		UE_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
 		UE_API virtual bool InputTouch(FViewport* const Viewport, const FTouchId TouchId, const ETouchType::Type Type,
 			const FVector2D& TouchLocation, const float Force, const uint64 Timestamp) override;
 		// ~FViewportClient interface

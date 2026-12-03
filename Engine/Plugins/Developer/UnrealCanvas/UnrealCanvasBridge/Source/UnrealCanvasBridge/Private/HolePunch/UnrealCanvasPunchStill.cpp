@@ -610,7 +610,7 @@ namespace UE::UnrealCanvas::PunchStill::Private
 		{
 			UWorld* World = Scene->GetWorld();
 			FCanvas Canvas(Viewport.Get(), nullptr, World, World->GetShaderPlatform());
-			Client->Draw(Viewport.Get(), &Canvas);
+			Client->Draw(FViewportDrawContext{ .Viewport = Viewport.Get(), .Canvas = &Canvas });
 			Canvas.Flush_GameThread();
 		}
 

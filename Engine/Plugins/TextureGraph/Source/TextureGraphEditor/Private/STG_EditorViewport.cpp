@@ -59,7 +59,7 @@ public:
 	virtual FLinearColor GetBackgroundColor() const override;
 
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override;
 
 	/**
@@ -125,9 +125,9 @@ void FTG_EditorViewportClient::Tick(float DeltaSeconds)
 }
 
 
-void FTG_EditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FTG_EditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 bool FTG_EditorViewportClient::ShouldOrbitCamera() const

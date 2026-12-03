@@ -34,7 +34,7 @@ namespace UE::AnimDatabase::Editor
 		UE_API TWeakPtr<FAssetEditorToolkit> GetAssetEditorToolkit() const;
 
 		/** Custom Draw Function */
-		UE_API virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+		UE_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 		/** Clears the current warning message */
 		UE_API void ClearWarningMessage();

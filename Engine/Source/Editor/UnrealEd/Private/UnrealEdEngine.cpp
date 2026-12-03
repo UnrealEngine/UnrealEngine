@@ -992,9 +992,11 @@ void UUnrealEdEngine::FinishDestroy()
 }
 
 
-void UUnrealEdEngine::Tick(float DeltaSeconds, bool bIdleMode)
+void UUnrealEdEngine::Tick(const FEngineTickContext& TickContext)
 {
-	Super::Tick( DeltaSeconds, bIdleMode );
+	const float DeltaSeconds = TickContext.DeltaSeconds;
+
+	Super::Tick(TickContext);
 
 	// Increment the "seconds since last autosave" counter, then try to autosave.
 	if (!GSlowTaskOccurred)

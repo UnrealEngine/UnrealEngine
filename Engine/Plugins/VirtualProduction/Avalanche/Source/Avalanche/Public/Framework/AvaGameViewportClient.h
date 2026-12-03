@@ -19,7 +19,7 @@ class UAvaGameViewportClient : public UGameViewportClient
 
 public:
 	//~ Begin FViewportClient
-	virtual void Draw(FViewport* InViewport,FCanvas* InCanvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool IsStatEnabled(const FString& InName) const override;
 	//~ End FViewportClient
 

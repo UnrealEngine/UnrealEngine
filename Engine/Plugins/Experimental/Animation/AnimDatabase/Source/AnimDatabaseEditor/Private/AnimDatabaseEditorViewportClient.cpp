@@ -58,9 +58,11 @@ namespace UE::AnimDatabase::Editor
 		}
 	}
 
-	void FViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+	void FViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	{
-		FEditorViewportClient::Draw(InViewport, Canvas);
+		FCanvas* Canvas = DrawContext.Canvas;
+
+		FEditorViewportClient::Draw(DrawContext);
 
 		if (Canvas && !WarningMessage.IsEmpty())
 		{

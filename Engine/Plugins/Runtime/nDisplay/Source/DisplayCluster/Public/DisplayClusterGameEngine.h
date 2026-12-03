@@ -32,7 +32,7 @@ class DISPLAYCLUSTER_API UDisplayClusterGameEngine
 public:
 	virtual void Init(class IEngineLoop* InEngineLoop) override;
 	virtual void PreExit() override;
-	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	virtual void Tick(const FEngineTickContext& TickContext) override;
 	virtual bool LoadMap(FWorldContext& WorldContext, FURL URL, class UPendingNetGame* Pending, FString& Error) override;
 
 public:

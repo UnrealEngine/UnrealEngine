@@ -37,7 +37,7 @@ public:
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual bool ShouldScaleCameraSpeedByDistance() const override;
-	virtual void Draw(FViewport* InViewport, FCanvas* InCanvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void MouseMove(FViewport* InViewport, int32 X, int32 Y) override;
 	virtual void CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y) override;

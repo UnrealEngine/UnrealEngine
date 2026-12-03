@@ -139,7 +139,7 @@ public:
 	ENGINE_API virtual void Init(class IEngineLoop* InEngineLoop) override;
 	ENGINE_API virtual void Start() override;
 	ENGINE_API virtual void PreExit() override;
-	ENGINE_API virtual void Tick( float DeltaSeconds, bool bIdleMode ) override;
+	ENGINE_API virtual void Tick(const FEngineTickContext& TickContext) override;
 	ENGINE_API virtual float GetMaxTickRate( float DeltaTime, bool bAllowFrameRateSmoothing = true ) const override;
 	ENGINE_API virtual void ProcessToggleFreezeCommand( UWorld* InWorld ) override;
 	ENGINE_API virtual void ProcessToggleFreezeStreamingCommand( UWorld* InWorld ) override;

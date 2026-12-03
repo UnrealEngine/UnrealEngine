@@ -26,7 +26,7 @@ public:
 	// FEditorViewportClient interface
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 ViewIndex = INDEX_NONE) override;
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
@@ -75,10 +75,10 @@ void FNiagaraSimCacheViewportClient::Tick(float DeltaSeconds)
 	PreviewScene->GetWorld()->Tick(LEVELTICK_All, DeltaSeconds);
 }
 
-void FNiagaraSimCacheViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FNiagaraSimCacheViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
 
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 bool FNiagaraSimCacheViewportClient::ShouldOrbitCamera() const

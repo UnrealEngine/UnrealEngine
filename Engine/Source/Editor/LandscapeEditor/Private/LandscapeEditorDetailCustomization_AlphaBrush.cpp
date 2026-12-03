@@ -40,7 +40,7 @@ public:
 	}
 
 	/** FViewportClient interface */
-	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 private:
 	TWeakPtr<STextureMaskThumbnail> Parent;
@@ -163,8 +163,11 @@ private:
 	TSharedPtr<SViewport> ViewportWidget;
 };
 
-void FTextureMaskThumbnailViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+void FTextureMaskThumbnailViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* Viewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	TSharedPtr<STextureMaskThumbnail> PinnedParent = Parent.Pin();
 	if (!PinnedParent.IsValid())
 	{

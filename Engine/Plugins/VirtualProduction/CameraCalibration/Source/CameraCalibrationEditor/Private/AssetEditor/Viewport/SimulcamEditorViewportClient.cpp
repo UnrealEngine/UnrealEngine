@@ -49,8 +49,11 @@ void FSimulcamEditorViewportClient::Tick(float DeltaSeconds)
 	ControllingActorExtraPostProcessBlendWeights.Add(1.0f);
 }
 
-void FSimulcamEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
-{	
+void FSimulcamEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
+{
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+	
 	UTexture* OverrideTexture = ElementsProvider.IsValid() ? ElementsProvider.Pin()->GetOverrideTexture() : nullptr;
 	if (OverrideTexture && OverrideTexture->GetResource())
 	{
@@ -68,7 +71,7 @@ void FSimulcamEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	}
 	
 	PreDraw(InViewport, Canvas);
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FEditorViewportClient::Draw(DrawContext);
 }
 
 void FSimulcamEditorViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)

@@ -100,7 +100,7 @@ public:
 
 	// FViewportClient interface
 	UMG_API virtual UWorld* GetWorld() const override;
-	UMG_API virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
+	UMG_API virtual void Draw(const FViewportDrawContext& DrawContext) override;
 
 	// FUMGViewportClient
 

@@ -133,8 +133,11 @@ void FUMGViewportClient::Tick(float InDeltaTime)
 	}
 }
 
-void FUMGViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FUMGViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	FViewport* ViewportBackup = Viewport;
 	Viewport = InViewport ? InViewport : Viewport;
 

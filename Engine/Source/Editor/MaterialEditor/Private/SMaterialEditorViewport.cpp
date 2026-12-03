@@ -77,7 +77,7 @@ public:
 	virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void Draw(FViewport* Viewport,FCanvas* Canvas) override;
+	virtual void Draw(const FViewportDrawContext& DrawContext) override;
 	virtual bool ShouldOrbitCamera() const override;
 
 	/**
@@ -138,9 +138,12 @@ void FMaterialEditorViewportClient::Tick(float DeltaSeconds)
 }
 
 
-void FMaterialEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
+void FMaterialEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
-	FEditorViewportClient::Draw(InViewport, Canvas);
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
+	FEditorViewportClient::Draw(DrawContext);
 
 	if (MaterialEditorPtr.IsValid())
 	{

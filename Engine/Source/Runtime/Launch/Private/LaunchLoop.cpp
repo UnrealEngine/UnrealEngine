@@ -1594,7 +1594,7 @@ void FEngineLoop::Tick()
 		{
 			SCOPED_NAMED_EVENT(Tick_Engine, SystemColor);
 			// main game engine tick (world, game objects, etc.)
-			GEngine->Tick(FApp::GetDeltaTime(), bIdleMode);
+			GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = bIdleMode });
 		}
 
 		// Latch ownership before teardown so Slate cannot present a stale viewport when this tick skipped the scene render.

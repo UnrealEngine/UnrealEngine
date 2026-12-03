@@ -584,8 +584,11 @@ public:
 	/** Followers take their camera as they draw. The editor ticks its
 	 *  viewport clients newest first, so taking it at tick time drew them one
 	 *  frame behind while the camera moved; every client draws after every tick. */
-	virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override
+	virtual void Draw(const FViewportDrawContext& DrawContext) override
 	{
+		FViewport* InViewport = DrawContext.Viewport;
+		FCanvas* Canvas = DrawContext.Canvas;
+
 		FollowLeaderCamera();
 		FollowLinkedCamera();
 		// The content's first frame is drawn from the page's latest stand-in camera, however late it came, and a
@@ -595,7 +598,7 @@ public:
 			AdoptStandInCamera();
 			PublishLeaderCamera();
 		}
-		FEditorViewportClient::Draw(InViewport, Canvas);
+		FEditorViewportClient::Draw(DrawContext);
 		// The render target now holds this content, so the punch may show it. Revealed any earlier, it shows the
 		// last frame drawn, which is the previous content (a card showing the mesh of the card selected before it).
 		// A hit-proxy pass (mouse picking) or a draw into another viewport (a high-resolution screenshot) leaves

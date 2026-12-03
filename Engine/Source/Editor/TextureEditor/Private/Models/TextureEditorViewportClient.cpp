@@ -182,8 +182,11 @@ FTextureEditorViewportClient::~FTextureEditorViewportClient( )
 /* FViewportClient interface
  *****************************************************************************/
 
-void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
+void FTextureEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* Viewport = DrawContext.Viewport;
+	FCanvas* Canvas = DrawContext.Canvas;
+
 	if (!TextureEditorPtr.IsValid())
 	{
 		return;

@@ -1540,8 +1540,11 @@ EViewStatusForScreenPercentage UGameViewportClient::GetViewStatusForScreenPercen
 	}
 }
 
-void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
+void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 {
+	FViewport* InViewport = DrawContext.Viewport;
+	FCanvas* SceneCanvas = DrawContext.Canvas;
+
 	//Valid SceneCanvas is required.  Make this explicit.
 	check(SceneCanvas);
 	check(GEngine);
