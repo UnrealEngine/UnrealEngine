@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Slate for Wasm (the generic platform text field).
+// Slate for Wasm (FWasmPlatformTextField: the browser's on-screen keyboard).
 
 using UnrealBuildTool;
 

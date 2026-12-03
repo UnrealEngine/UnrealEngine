@@ -11,6 +11,7 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/ICursor.h"
+#include "WasmPlatformApplicationMisc.h"
 
 class FWasmWindow : public FGenericWindow
 {
@@ -112,8 +113,14 @@ public:
 	/** The events of the next pump: the ones a paste key held (it first) and the ones that arrived since */
 	TArray<FEvent> Pending;
 	TSet<int32> KeysDown;
+	/** FWasmPlatformApplicationMisc::SetPageTextField */
+	EWasmPageTextField PageTextField = EWasmPageTextField::None;
+	/** The keys whose key down the page text field took, until their key up */
+	TSet<int32> PageTextFieldKeysDown;
 
 private:
+	/** Whether a key event belongs to the page text field alone (PageTextField), so Slate does not get it */
+	bool IsPageTextFieldKey(const FEvent& Event) const;
 	/** The browser window resized (a rotation): sizes the canvas to its CSS size and tells Slate the window's new size */
 	void HandleResize(const TSharedPtr<FGenericWindow>& Window);
 	/** Whether a window of this definition can be the canvas's window: a Normal, regular window (no menu, tooltip, notification,
