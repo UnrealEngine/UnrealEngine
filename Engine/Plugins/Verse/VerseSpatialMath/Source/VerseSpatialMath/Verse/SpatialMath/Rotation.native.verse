@@ -6,7 +6,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("An abstract representation of an orientation change in 3d-space.")
 @replicatable
-@cpp_name("FVRotation")
+@import_as("/*.FVRotation")
 rotation<native><public> := struct<concrete><predicts><uht_comparable> {}    # Internal structure is opaque
 
 @doc("Makes a `rotation` from `Axis` and `Angle` in radians using a right-handed sign convention (e.g. {

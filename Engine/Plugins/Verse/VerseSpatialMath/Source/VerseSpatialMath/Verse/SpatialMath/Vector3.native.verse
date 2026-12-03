@@ -9,7 +9,7 @@ InternalTolerance<internal>:float= 0.00000001
 
 @doc("3-dimensional vector with `float` components.")
 @replicatable
-@cpp_name("FVVector3")
+@import_as("/*.FVVector3")
 vector3<native><public> := struct<concrete><computes><persistable><uht_comparable><predicts>:
     @editable
     @doc("The Left (was -Y) component of this vector.")

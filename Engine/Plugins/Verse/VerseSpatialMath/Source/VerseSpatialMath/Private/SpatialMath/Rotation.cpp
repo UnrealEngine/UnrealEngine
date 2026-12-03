@@ -15,6 +15,7 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseTuple.h"
 
+#include "VerseSpatialMath.SpatialMath.gen.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Rotation)
 
 namespace verse 
@@ -25,7 +26,7 @@ namespace SpatialMath
 
 void MakeShortestRotationBetween(FVRotation const& InitialRotation, FVRotation const& FinalRotation, FVRotation& Output);
 
-VERSESPATIALMATH_API void MakeRotationRadians(FVVector3 const& Axis, double Angle, FVRotation& Output)
+void MakeRotationRadians(FVVector3 const& Axis, double Angle, FVRotation& Output)
 {
 	FVector3d UnNormalizedAxis = VerseSpatialMath::ToDVector(Axis);
 
@@ -38,36 +39,36 @@ VERSESPATIALMATH_API void MakeRotationRadians(FVVector3 const& Axis, double Angl
 	Output.Quaternion = FQuat4d(NormalizedAxis, -Angle);
 }
 
-VERSESPATIALMATH_API void MakeRotationFromYawPitchRollDegrees(double YawAngle, double PitchAngle, double RollAngle, FVRotation& Output)
+void MakeRotationFromYawPitchRollDegrees(double YawAngle, double PitchAngle, double RollAngle, FVRotation& Output)
 {
 	FRotator Rotator(PitchAngle, YawAngle, RollAngle);
 	FQuat4d Quaternion(Rotator);
 	Output.Quaternion = Quaternion;
 }
 
-VERSESPATIALMATH_API void MakeRotationFromEulerRadians(double LeftAxisAngle, double UpAxisAngle, double ForwardAxisAngle, FVRotation& Output)
+void MakeRotationFromEulerRadians(double LeftAxisAngle, double UpAxisAngle, double ForwardAxisAngle, FVRotation& Output)
 {
 	Output.Quaternion = FQuat4d::MakeFromLUFEuler( {LeftAxisAngle, UpAxisAngle, ForwardAxisAngle} );
 }
 
-VERSESPATIALMATH_API void IdentityRotation(FVRotation& Output)
+void IdentityRotation(FVRotation& Output)
 {
 	Output.Quaternion = FQuat4d::Identity;
 }
 
-VERSESPATIALMATH_API double Distance(FVRotation const& Rotation1, FVRotation const& Rotation2)
+double Distance(FVRotation const& Rotation1, FVRotation const& Rotation2)
 {
 	return 1 - FMath::Abs(Rotation1.Quaternion | Rotation2.Quaternion);
 }
 
-VERSESPATIALMATH_API double AngularDistanceRadians(FVRotation const& Rotation1, FVRotation const& Rotation2)
+double AngularDistanceRadians(FVRotation const& Rotation1, FVRotation const& Rotation2)
 {
 	FVRotation Shortest;
 	MakeShortestRotationBetween(Rotation1, Rotation2, Shortest);
 	return Shortest.Quaternion.GetAngle();
 }
 
-VERSESPATIALMATH_API void operator_U_2a_U(FVRotation const& InitialRotation, FVRotation const& AdditionalRotation, FVRotation& Output)
+void operator_U_2a_U(FVRotation const& InitialRotation, FVRotation const& AdditionalRotation, FVRotation& Output)
 {
 	/* FQuats are C = A * B which yield a quaternion C that logically first applies B then A to any subsequent transformation (right first, then left)
 	 * But in verse it is the opposite, we are doing row vector math so the vector left first, then right and so on
@@ -76,25 +77,25 @@ VERSESPATIALMATH_API void operator_U_2a_U(FVRotation const& InitialRotation, FVR
 	Output.Quaternion.Normalize();
 }
 
-VERSESPATIALMATH_API tuple<double, double, double> operator_U_2eGetYawPitchRollDegrees_U(FVRotation const& Rotation)
+tuple<double, double, double> operator_U_2eGetYawPitchRollDegrees_U(FVRotation const& Rotation)
 {
 	FRotator rotator(Rotation.Quaternion);
 	return { rotator.Yaw, rotator.Pitch, rotator.Roll };
 }
 
-VERSESPATIALMATH_API tuple<double, double, double> operator_U_2eGetEulerRadians_U(FVRotation const& Rotation)
+tuple<double, double, double> operator_U_2eGetEulerRadians_U(FVRotation const& Rotation)
 {
 	TTuple<double, double, double> Eulers = Rotation.Quaternion.ToLUFEuler();
 	return {Eulers.Get<0>(), Eulers.Get<1>(), Eulers.Get<2>()};
 }
 
-VERSESPATIALMATH_API void operator_U_2eGetAxis_U(FVRotation const& Rotation, FVVector3& Output)
+void operator_U_2eGetAxis_U(FVRotation const& Rotation, FVVector3& Output)
 {
 	// Flip the Axis to make it go from LH to RH or to make the angle positive
 	Output = VerseSpatialMath::FromDVector(Rotation.Quaternion.GetRotationAxis() * (Rotation.Quaternion.GetAngle() >= 0.0 ? -1.0 : 1.0) );
 }
 
-VERSESPATIALMATH_API double operator_U_2eGetAngleRadians_U(FVRotation const& Rotation)
+double operator_U_2eGetAngleRadians_U(FVRotation const& Rotation)
 {
 	return FMath::Abs(Rotation.Quaternion.GetAngle());
 }
@@ -110,7 +111,7 @@ void MakeShortestRotationBetween(FVRotation const& InitialRotation, FVRotation c
 	Output = Result;
 }
 
-VERSESPATIALMATH_API void MakeShortestRotationBetween(FVVector3 const& InitialVector, FVVector3 const& FinalVector, FVRotation& Output)
+void MakeShortestRotationBetween(FVVector3 const& InitialVector, FVVector3 const& FinalVector, FVRotation& Output)
 {
 	FVRotation Result;
 	Result.Quaternion = FQuat4d::FindBetween(VerseSpatialMath::ToDVector(InitialVector), VerseSpatialMath::ToDVector(FinalVector));
@@ -118,22 +119,22 @@ VERSESPATIALMATH_API void MakeShortestRotationBetween(FVVector3 const& InitialVe
 	Output = Result;
 }
 
-VERSESPATIALMATH_API void Slerp(FVRotation const& InitialRotation, FVRotation const& FinalRotation, double Ratio, FVRotation& Output)
+void Slerp(FVRotation const& InitialRotation, FVRotation const& FinalRotation, double Ratio, FVRotation& Output)
 {
 	Output.Quaternion = FQuat4d::Slerp(InitialRotation.Quaternion, FinalRotation.Quaternion, Ratio);
 }
 
-VERSESPATIALMATH_API void operator_U_2a_U(FVVector3 const& Vector, FVRotation const& Rotation, FVVector3& Output)
+void operator_U_2a_U(FVVector3 const& Vector, FVRotation const& Rotation, FVVector3& Output)
 {
 	Output = VerseSpatialMath::FromDVector(Rotation.Quaternion.RotateVector(VerseSpatialMath::ToDVector(Vector)));
 }
 
-VERSESPATIALMATH_API void operator_U_2eInvert_U(FVRotation const& Rotation, FVRotation& Output)
+void operator_U_2eInvert_U(FVRotation const& Rotation, FVRotation& Output)
 {
 	Output.Quaternion = Rotation.Quaternion.Inverse();
 }
 
-VERSESPATIALMATH_API void operator_U_2eIsFinite_U(FVRotation const& Rotation, TOptional<FVRotation>& Output)
+void operator_U_2eIsFinite_U(FVRotation const& Rotation, TOptional<FVRotation>& Output)
 {
 	if (FMath::IsFinite(Rotation.Quaternion.X) && FMath::IsFinite(Rotation.Quaternion.Y) && FMath::IsFinite(Rotation.Quaternion.Z) && FMath::IsFinite(Rotation.Quaternion.W))
 	{

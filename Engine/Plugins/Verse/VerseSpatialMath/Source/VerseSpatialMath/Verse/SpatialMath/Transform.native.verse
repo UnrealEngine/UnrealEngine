@@ -6,7 +6,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("A combination of scale, rotation, and translation, applied in that order.")
 @replicatable
-@cpp_name("FVTransform")
+@import_as("/*.FVTransform")
 transform<native><public> := struct<concrete><computes><predicts><uht_comparable>:
     @editable
     @doc("The location of this `transform`.")

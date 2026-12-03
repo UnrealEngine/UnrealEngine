@@ -6,4 +6,8 @@
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
 
+#include "VerseSpatialMath.SpatialMath.gen.h"
+
+#include "VerseSpatialMath.SpatialMath.gen.ipp"
+	
 IMPLEMENT_MODULE(FVerseSpatialMathModule, VerseSpatialMath)
