@@ -1948,6 +1948,8 @@ bool FRigVMCompilerWorkData::RemapInstructionAt(
 		const FRigVMOperand OriginalOperand = *NewOperand;
 		checkf(OriginalOperand == OldOperandArray[j], TEXT("Hit a function with an invalid / non-matching function operand, function %s in package %s"), *InFunctionIdentifier, *Compiler->GetPackage()->GetPathName());
 		*NewOperand = InRemapOperand(OriginalOperand);
+		// The byte code holds operands as raw bytes, and the assigned temporary's padding is uninitialized
+		FRigVMOperand::ZeroPaddedMemoryIfNeeded(NewOperand);
 	}
 
 	if (NewInstruction.OpCode == ERigVMOpCode::Execute)
@@ -3843,6 +3845,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					if (NewOffset != OldOffset)
 					{
 						Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), NewOffset);
+						FRigVMOperand::ZeroPaddedMemoryIfNeeded(&Operand);
 					}
 				}
 			}

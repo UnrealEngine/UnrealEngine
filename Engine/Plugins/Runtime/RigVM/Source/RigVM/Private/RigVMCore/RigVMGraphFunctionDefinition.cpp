@@ -1160,6 +1160,8 @@ bool FRigVMGraphFunctionData::PatchSharedArgumentOperandsIfRequired()
 			{
 				FRigVMOperand* Operand = const_cast<FRigVMOperand*>(&Operands[Index]);
 				UpdateOperand(*Operand);
+				// The byte code holds operands as raw bytes, and the assigned temporary's padding is uninitialized
+				FRigVMOperand::ZeroPaddedMemoryIfNeeded(Operand);
 			}
 		}
 
