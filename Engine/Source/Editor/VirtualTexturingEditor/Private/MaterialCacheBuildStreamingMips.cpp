@@ -194,7 +194,7 @@ namespace MaterialCacheStreamingMips
 		const int32 BlockHeightInTiles = InTexture->GetRuntimeTileCount().Y;
 
 		// Determine actual low mip count against requested blocks
-		const int32 MaxLevel      = FMath::CeilLogTwo(FMath::Max(BlockWidthInTiles, BlockHeightInTiles));
+		const int32 MaxLevel      = InTexture->GetRuntimeMaxLevel();
 		const int32 StreamLowMips = FMath::Clamp(InTexture->GetStreamLowMips(), 0, MaxLevel);
 
 		if (StreamLowMips <= 0)

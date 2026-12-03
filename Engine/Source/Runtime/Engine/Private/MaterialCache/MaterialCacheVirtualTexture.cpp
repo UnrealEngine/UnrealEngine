@@ -7,6 +7,7 @@
 #include "TextureResource.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
+#include "VirtualTexturingFwd.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocator.h"
@@ -31,17 +32,17 @@
 class FMaterialCacheVirtualTextureResource : public FTextureResource
 {
 public:
-	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize, bool bSharedShading, FVirtualTextureBuiltData* InStreamingVTData = nullptr, int32 InStreamLowMips = 0)
+	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InMaxLevel, int32 InTileSize, int32 InTileBorderSize, bool bSharedShading, FVirtualTextureBuiltData* InStreamingVTData = nullptr, int32 InStreamLowMips = 0)
 		: Scene(Scene)
 		, TagLayout(TagLayout)
 		, TileCount(InTileCount)
 		, TileSize(InTileSize)
 		, TileBorderSize(InTileBorderSize)
+		, MaxLevel(InMaxLevel)
 		, bSharedShading(bSharedShading)
 		, StreamingVTData(InStreamingVTData)
 		, StreamLowMips(InStreamLowMips)
 	{
-		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
 	}
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
@@ -195,9 +196,7 @@ int32 UMaterialCacheVirtualTexture::GetMipLevelForWorldTexelSize(float WorldTexe
 		return 0;
 	}
 
-	const int32 MaxLevel = FMath::FloorLog2(static_cast<uint32>(GetRuntimeTileCount().GetMax()));
-
-	return FMath::Min(FMath::FloorToInt32(FMath::Log2(WorldTexelSize / FinestTexelSize)), MaxLevel);
+	return FMath::Min(FMath::FloorToInt32(FMath::Log2(WorldTexelSize / FinestTexelSize)), GetRuntimeMaxLevel());
 }
 
 FMaterialCacheTagLayout UMaterialCacheVirtualTexture::GetRuntimeLayout() const
@@ -305,7 +304,18 @@ FIntPoint UMaterialCacheVirtualTexture::GetRuntimeTileCount() const
 		TaggedTileCount = TileCount;
 	}
 
-	return TaggedTileCount.ComponentMax(FIntPoint(1, 1));
+	TaggedTileCount = TaggedTileCount.ComponentMax(FIntPoint(1, 1));
+
+	return FIntPoint(
+		static_cast<int32>(FMath::Min(FMath::RoundUpToPowerOfTwo(static_cast<uint32>(TaggedTileCount.X)), VIRTUALTEXTURE_MAX_PAGETABLE_SIZE)),
+		static_cast<int32>(FMath::Min(FMath::RoundUpToPowerOfTwo(static_cast<uint32>(TaggedTileCount.Y)), VIRTUALTEXTURE_MAX_PAGETABLE_SIZE))
+	);
+}
+
+int32 UMaterialCacheVirtualTexture::GetRuntimeMaxLevel() const
+{
+	// Count levels from the shorter side and cap to the page table because the allocated virtual texture cannot hold levels past either
+	return FMath::Min<int32>(FMath::CeilLogTwo(static_cast<uint32>(GetRuntimeTileCount().GetMin())), VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE - 1);
 }
 
 void UMaterialCacheVirtualTexture::GetVirtualTextureBuildSettings(FVirtualTextureBuildSettings& OutSettings) const
@@ -380,6 +390,7 @@ FTextureResource* UMaterialCacheVirtualTexture::CreateResource()
 		OwningComponent->GetScene(),
 		GetRuntimeLayout(),
 		GetRuntimeTileCount(),
+		GetRuntimeMaxLevel(),
 		DefaultSettings.TileSize,
 		DefaultSettings.TileBorderSize,
 		bSharedShading,

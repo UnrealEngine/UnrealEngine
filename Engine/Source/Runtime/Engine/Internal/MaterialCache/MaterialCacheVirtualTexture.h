@@ -75,6 +75,9 @@ public:
 	/** Get the number of tiles to be allocated */
 	UE_API FIntPoint GetRuntimeTileCount() const;
 
+	/** Get the coarsest level that can be allocated */
+	UE_API int32 GetRuntimeMaxLevel() const;
+
 	/** World size of a texel at a level */
 	UE_API float GetWorldTexelSize(int32 MipLevel) const;
 
