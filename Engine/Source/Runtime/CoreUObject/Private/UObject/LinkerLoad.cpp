@@ -3174,7 +3174,12 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 		if (FoundClass != nullptr)
 		{
 			DynamicImports.SetNum(0);
-			FoundClass->CallInjectDynamicImportsFor(*this, Export, DynamicImports);
+			{
+				// What the class reads to choose the imports is a build input of this package, not of the package
+				// whose load or save requested it.
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(LinkerRoot->GetFName(), PackageAccessTrackingOps::NAME_Load);
+				FoundClass->CallInjectDynamicImportsFor(*this, Export, DynamicImports);
+			}
 
 			if (DynamicImports.Num() > 0)
 			{

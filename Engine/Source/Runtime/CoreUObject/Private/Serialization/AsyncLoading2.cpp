@@ -13321,12 +13321,15 @@ EAsyncPackageState::Type FAsyncPackage2::PostLoadInstances(FAsyncLoadingThreadSt
 		return EAsyncPackageState::Complete;
 	}
 	const int32 ExportCount = Data.Exports.Num();
+	// What an instance reads is a build input of its own package.
+	UE_TRACK_REFERENCING_PACKAGE_DELAYED_SCOPED(PostLoadInstanceScope, PackageAccessTrackingOps::NAME_PostLoad);
 	while (PostLoadInstanceIndex < ExportCount && !ThreadState.IsTimeLimitExceeded(TEXT("PostLoadInstances")))
 	{
 		const FExportObject& Export = Data.Exports[PostLoadInstanceIndex++];
 
 		if (Export.Object && !(Export.bFiltered || Export.bExportLoadFailed))
 		{
+			UE_TRACK_REFERENCING_PACKAGE_DELAYED(PostLoadInstanceScope, Export.Object->GetPackage());
 			UClass* ObjClass = Export.Object->GetClass();
 			ObjClass->PostLoadInstance(Export.Object);
 		}

@@ -588,6 +588,9 @@ struct FPreloadMembersHelper
 			{
 				if (FLinkerLoad* Linker = CurrentObject->GetLinker())
 				{
+					// Which objects still need loading depends on what was loaded earlier. What loading and walking
+					// one reads is a build input of its own package.
+					UE_TRACK_REFERENCING_PACKAGE_SCOPED(CurrentObject, PackageAccessTrackingOps::NAME_PreLoad);
 					Linker->Preload(CurrentObject);
 					PreloadExternalNativeDependencies(CurrentObject);
 				}

@@ -2164,9 +2164,12 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 			{
 				// Additional operation performed by classes (used for non-native initialization)
 				SCOPED_LOADTIMER(PostLoadInstance);
+				// What an instance reads is a build input of its own package.
+				UE_TRACK_REFERENCING_PACKAGE_DELAYED_SCOPED(PostLoadInstanceScope, PackageAccessTrackingOps::NAME_PostLoad);
 				for (UObject* Obj : ObjLoaded)
 				{
 					UE_MULTI_SCOPED_COOK_STAT(Obj->GetPackage()->GetFName(), EPackageEventStatType::LoadPackage);
+					UE_TRACK_REFERENCING_PACKAGE_DELAYED(PostLoadInstanceScope, Obj->GetPackage());
 					UClass* ObjClass = Obj->GetClass();
 					check(ObjClass);
 					ObjClass->PostLoadInstance(Obj);
