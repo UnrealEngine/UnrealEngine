@@ -1794,6 +1794,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 LogDirtyParticles = 0;
 	FAutoConsoleVariableRef CVarLogDirtyParticles(TEXT("p.LogDirtyParticles"), LogDirtyParticles, TEXT("Logs out which particles are dirty every frame"));
 
+	int32 MarshalDirtyProxiesMinBatchSize = 1;
+	FAutoConsoleVariableRef CVarMarshalDirtyProxiesMinBatchSize(TEXT("p.Chaos.MarshalDirtyProxiesMinBatchSize"), MarshalDirtyProxiesMinBatchSize, TEXT("Minimum number of dirty proxies per ParallelFor batch when marshaling. Sets under half of this run on the calling thread."));
+
 	/** Non-const because ForEachProxy hands out FDirtyProxy&; nothing here writes to it. */
 	static void LogDirtyParticles_External(FDirtySet& DirtyProxiesData)
 	{
@@ -1946,7 +1949,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			default:
 			ensure(0 && TEXT("Unknown proxy type in physics solver."));
 			}
-		});
+		}, MarshalDirtyProxiesMinBatchSize);
 	}
 
 	void FPBDRigidsSolver::ProcessSinglePushedData_Internal(FPushPhysicsData& PushData)

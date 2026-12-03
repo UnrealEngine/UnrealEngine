@@ -199,9 +199,9 @@ public:
 	FDirtyProxy& GetDirtyProxyAt(EPhysicsProxyType ProxyType, int32 Idx) { return DirtyProxyBuckets[(uint32)ProxyType].ProxiesData[Idx]; }
 
 	template <typename Lambda>
-	void ParallelForEachProxy(const Lambda& Func)
+	void ParallelForEachProxy(const Lambda& Func, int32 MinBatchSize = 1)
 	{
-		::ParallelFor( TEXT("Chaos.PF"),DirtyProxyBucketInfo.TotalNum,1, [this,&Func](int32 Idx)
+		::ParallelFor( TEXT("Chaos.PF"),DirtyProxyBucketInfo.TotalNum,FMath::Max(MinBatchSize, 1), [this,&Func](int32 Idx)
 		{
 			int32 BucketIdx, InnerIdx;
 			DirtyProxyBucketInfo.GetBucketIdx(Idx, BucketIdx, InnerIdx);
