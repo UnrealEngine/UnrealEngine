@@ -4,6 +4,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/BinarySearch.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringConv.h"
 #include "Fonts/FontCache.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -15,6 +16,13 @@
 #include "Internationalization/TextChar.h"
 #include "Internationalization/TextTransformer.h"
 #include "Framework/Text/ShapedTextCache.h"
+
+#if UE_ENABLE_ICU
+THIRD_PARTY_INCLUDES_START
+	#include <unicode/uchar.h>
+	#include <unicode/uscript.h>
+THIRD_PARTY_INCLUDES_END
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextLayout)
 
@@ -69,6 +77,27 @@ namespace UE::Slate::Private::TextJustify
 			|| Char == 0xFEFF || (Char >= 0xFFF9 && Char <= 0xFFFB);
 	}
 
+	/** IsTransparentFormatChar, and the format characters outside the BMP (e.g. U+E0001 language tag) */
+	static bool IsTransparentFormatCodepoint(const uint32 Codepoint)
+	{
+		if (Codepoint <= 0xFFFF)
+		{
+			return IsTransparentFormatChar(static_cast<TCHAR>(Codepoint));
+		}
+		return Codepoint == 0x110BD || Codepoint == 0x110CD || (Codepoint >= 0x13430 && Codepoint <= 0x1343F)
+			|| (Codepoint >= 0x1BCA0 && Codepoint <= 0x1BCA3) || (Codepoint >= 0x1D173 && Codepoint <= 0x1D17A)
+			|| Codepoint == 0xE0001 || (Codepoint >= 0xE0020 && Codepoint <= 0xE007F);
+	}
+
+	static uint32 GetCodepointAt(const FString& Text, const int32 Index, const int32 EndIndex)
+	{
+		if (StringConv::IsHighSurrogate(Text[Index]) && Index + 1 < EndIndex && StringConv::IsLowSurrogate(Text[Index + 1]))
+		{
+			return StringConv::EncodeSurrogate(Text[Index], Text[Index + 1]);
+		}
+		return Text[Index];
+	}
+
 	static bool IsWhitespaceClass(const ECharClass CharClass)
 	{
 		return CharClass != ECharClass::Content;
@@ -120,8 +149,6 @@ namespace UE::Slate::Private::TextJustify
 	 * or are content.
 	 * All the characters of a grapheme cluster take the class of its first one, so that blocks never split a cluster.
 	 * A space that carries a mark is drawn as the mark's base, so its cluster is content.
-	 * Leaves OutClasses empty for a line without interior whitespace:
-	 * there is nothing to stretch, so it is laid out like Left.
 	 */
 	static void ClassifyLine(const FTextLayout::FLineModel& LineModel, const int32 FirstRunIndex, const FTextRange& LineRange, IBreakIterator& GraphemeBreakIterator, FCharClasses& OutClasses)
 	{
@@ -155,14 +182,17 @@ namespace UE::Slate::Private::TextJustify
 			for (int32 TextIndex = RangeInLine.BeginIndex; TextIndex < RangeInLine.EndIndex; ++TextIndex)
 			{
 				const TCHAR Char = (*LineModel.Text)[TextIndex];
+				const uint32 Codepoint = GetCodepointAt(*LineModel.Text, TextIndex, RangeInLine.EndIndex);
 				if (bRunHasInvisibleChars && IsSpaceChar(Char))
 				{
 					OutClasses[TextIndex - LineRange.BeginIndex] = ECharClass::InteriorWhitespace;
 				}
-				else if (bRunHasInvisibleChars && IsTransparentFormatChar(Char) && !IsPrependedFormatChar(Char))
+				else if (bRunHasInvisibleChars && IsTransparentFormatCodepoint(Codepoint) && !IsPrependedFormatChar(Char))
 				{
-					IsTransparent[TextIndex - LineRange.BeginIndex] = true;
+					const int32 NumCodeUnits = (Codepoint > 0xFFFF) ? 2 : 1;
+					IsTransparent.SetRange(TextIndex - LineRange.BeginIndex, NumCodeUnits, true);
 					bHasTransparentChars = true;
+					TextIndex += NumCodeUnits - 1;
 				}
 				else
 				{
@@ -254,11 +284,6 @@ namespace UE::Slate::Private::TextJustify
 			}
 			GraphemeBreakIterator.ClearString();
 		}
-
-		if (!OutClasses.Contains(ECharClass::InteriorWhitespace))
-		{
-			OutClasses.Reset();
-		}
 	}
 
 	/**
@@ -284,6 +309,577 @@ namespace UE::Slate::Private::TextJustify
 			NumChars += IsWordSeparator(Text[TextIndex]) ? 1 : 0;
 		}
 		return NumChars;
+	}
+
+	/**
+	 * How a grapheme cluster takes part in the opportunities of ETextJustifyMethod::InterCharacter and Auto
+	 * (see IsOpportunityBetween)
+	 */
+	enum class EUnitKind : uint8
+	{
+		Separator,
+		Ideographic,
+		Cursive,
+		Other,
+		/** Runs without text (e.g. images and widgets). Adjacent objects are one unit. */
+		Object,
+		/** Invisible format characters: skipped when looking for the units on either side of a boundary */
+		Transparent,
+	};
+
+	using FUnitKinds = TArray<EUnitKind, TInlineAllocator<256>>;
+	using FCharFlags = TBitArray<TInlineAllocator<8>>;
+
+#if !UE_ENABLE_ICU
+	struct FCodepointRange
+	{
+		uint32 First;
+		uint32 Last;
+	};
+
+	/** Ranges must be sorted */
+	template <int32 NumRanges>
+	static bool IsInRanges(const FCodepointRange (&Ranges)[NumRanges], const uint32 Codepoint)
+	{
+		for (const FCodepointRange& Range : Ranges)
+		{
+			if (Codepoint < Range.First)
+			{
+				return false;
+			}
+			if (Codepoint <= Range.Last)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Without ICU the engine has no script or width data,
+	 * so the main blocks of the ideographs, kana and their punctuation stand in.
+	 * Hangul isn't one of them: Korean separates its words with spaces.
+	 */
+	static constexpr FCodepointRange IdeographicRanges[] =
+	{
+		{ 0x2E80, 0x2FDF },		// CJK Radicals Supplement, Kangxi Radicals
+		{ 0x3000, 0x30FF },		// CJK Symbols and Punctuation, Hiragana, Katakana
+		{ 0x3100, 0x312F },		// Bopomofo
+		{ 0x3400, 0x4DBF },		// CJK Unified Ideographs Extension A
+		{ 0x4E00, 0x9FFF },		// CJK Unified Ideographs
+		{ 0xF900, 0xFAFF },		// CJK Compatibility Ideographs
+		{ 0xFF00, 0xFF9F },		// Fullwidth Forms, Halfwidth Katakana
+		{ 0x20000, 0x3FFFF },	// Supplementary and Tertiary Ideographic Planes
+	};
+
+	/**
+	 * Without ICU the engine has no joining data, so the blocks of the joining scripts stand in.
+	 * NonJoiningCursiveRanges takes out the digits, punctuation and symbols inside them,
+	 * which don't join and are spaced like other characters.
+	 */
+	static constexpr FCodepointRange CursiveRanges[] =
+	{
+		{ 0x0600, 0x06FF },		// Arabic
+		{ 0x0700, 0x074F },		// Syriac
+		{ 0x0750, 0x077F },		// Arabic Supplement
+		{ 0x07C0, 0x07FF },		// NKo
+		{ 0x0840, 0x085F },		// Mandaic
+		{ 0x0860, 0x08FF },		// Syriac Supplement, Arabic Extended-B, Arabic Extended-A
+		{ 0x1800, 0x18AF },		// Mongolian
+		{ 0xA840, 0xA87F },		// Phags-pa
+		{ 0xFB50, 0xFDFF },		// Arabic Presentation Forms-A
+		{ 0xFE70, 0xFEFF },		// Arabic Presentation Forms-B
+		{ 0x10AC0, 0x10AFF },	// Manichaean
+		{ 0x10B80, 0x10BAF },	// Psalter Pahlavi
+		{ 0x10D00, 0x10D3F },	// Hanifi Rohingya
+		{ 0x10EC0, 0x10EFF },	// Arabic Extended-C
+		{ 0x10F30, 0x10FDF },	// Sogdian, Old Uyghur, Chorasmian
+		{ 0x1E900, 0x1E95F },	// Adlam
+	};
+
+	static constexpr FCodepointRange NonJoiningCursiveRanges[] =
+	{
+		{ 0x0606, 0x060F },		// Arabic radicals, ray, per mille signs, afghani, comma, date separator, poetic verse sign, misra
+		{ 0x061B, 0x061B },		// Arabic semicolon
+		{ 0x061D, 0x061F },		// Arabic end of text mark, triple dot punctuation, question mark
+		{ 0x0660, 0x066D },		// Arabic-Indic digits, percent sign, decimal and thousands separators, five pointed star
+		{ 0x06D4, 0x06D4 },		// Arabic full stop
+		{ 0x06DE, 0x06DE },		// Arabic start of rub el hizb
+		{ 0x06E9, 0x06E9 },		// Arabic place of sajdah
+		{ 0x06F0, 0x06F9 },		// Extended Arabic-Indic digits
+		{ 0x06FD, 0x06FE },		// Arabic sign sindhi ampersand, sindhi postposition men
+		{ 0x0700, 0x070D },		// Syriac punctuation
+		{ 0x07C0, 0x07C9 },		// NKo digits
+		{ 0x07F6, 0x07F9 },		// NKo symbols and punctuation
+		{ 0x07FE, 0x07FF },		// NKo currency signs
+		{ 0x085E, 0x085E },		// Mandaic punctuation
+		{ 0x0888, 0x0888 },		// Arabic raised round dot
+		{ 0x1800, 0x1806 },		// Mongolian punctuation (U+1807 joins on both sides)
+		{ 0x1808, 0x1809 },		// Mongolian Manchu comma and full stop (U+180A causes joining)
+		{ 0x1810, 0x1819 },		// Mongolian digits
+		{ 0xA874, 0xA877 },		// Phags-pa punctuation
+		{ 0xFBB2, 0xFBD2 },		// Arabic symbols
+		{ 0xFD3E, 0xFD4F },		// Ornate parentheses, Arabic honorific ligatures
+		{ 0xFD90, 0xFD91 },		// Arabic honorific ligatures
+		{ 0xFDC8, 0xFDCF },		// Arabic honorific ligatures, Arabic ligature salaamuhu alayna
+		{ 0xFDFC, 0xFDFF },		// Rial sign, Arabic honorific ligatures
+		{ 0x10AC8, 0x10AC8 },	// Manichaean sign ud
+		{ 0x10AF0, 0x10AF6 },	// Manichaean punctuation
+		{ 0x10B99, 0x10B9C },	// Psalter Pahlavi punctuation
+		{ 0x10BAF, 0x10BAF },	// Psalter Pahlavi number one hundred
+		{ 0x10D30, 0x10D39 },	// Hanifi Rohingya digits
+		{ 0x10ED0, 0x10ED8 },	// Arabic Extended-C punctuation and symbols
+		{ 0x10F55, 0x10F59 },	// Sogdian punctuation
+		{ 0x10F86, 0x10F89 },	// Old Uyghur punctuation
+		{ 0x10FC5, 0x10FC8 },	// Chorasmian numbers one to four
+		{ 0x1E950, 0x1E959 },	// Adlam digits
+		{ 0x1E95E, 0x1E95F },	// Adlam punctuation
+	};
+#endif
+
+	/**
+	 * Whether a codepoint is ideographic: Auto stretches the boundaries beside it, and it makes its line ideographic.
+	 * The scripts written without spaces between words (Han, kana, Bopomofo, Yi, Tangut, ...) and the punctuation
+	 * and symbols set with them are wide or fullwidth, and Katakana also has halfwidth forms.
+	 * Hangul is wide too but isn't ideographic, as Korean separates its words with spaces.
+	 * Neither are the wide symbols that belong to no script, which are mostly emoji.
+	 * Only properties built into the ICU library are used: modules that link ICU statically may have their own copy,
+	 * which never loads the ICU data files.
+	 */
+	static bool IsIdeographic(const uint32 Codepoint)
+	{
+		// Nothing before the Hangul Jamo is wide or fullwidth, so Latin and the other alphabets before it cost no lookup
+		if (Codepoint < 0x1100)
+		{
+			return false;
+		}
+#if UE_ENABLE_ICU
+		const UChar32 Char = Codepoint;
+		UErrorCode ErrorCode = U_ZERO_ERROR;
+		if (uscript_getScript(Char, &ErrorCode) == USCRIPT_HANGUL || (u_charType(Char) == U_OTHER_SYMBOL && uscript_hasScript(Char, USCRIPT_COMMON)))
+		{
+			return false;
+		}
+		const int32 Width = u_getIntPropertyValue(Char, UCHAR_EAST_ASIAN_WIDTH);
+		return Width == U_EA_WIDE || Width == U_EA_FULLWIDTH || (Width == U_EA_HALFWIDTH && uscript_hasScript(Char, USCRIPT_KATAKANA));
+#else
+		return IsInRanges(IdeographicRanges, Codepoint);
+#endif
+	}
+
+#if UE_ENABLE_ICU
+	/** ICU has no property for the joining scripts, but the sample character it gives a script joins exactly when the script does */
+	static bool IsJoiningScript(const UScriptCode Script)
+	{
+		// IsCursive asks for every letter without a joining type (e.g. all of Latin), so the answers are found once.
+		// The initialization of a function-local static is thread-safe.
+		static const TBitArray<> JoiningScripts = []()
+		{
+			const int32 NumScripts = u_getIntPropertyMaxValue(UCHAR_SCRIPT) + 1;
+			TBitArray<> Joining(false, NumScripts);
+			for (int32 ScriptIndex = 0; ScriptIndex < NumScripts; ++ScriptIndex)
+			{
+				UChar Sample[4];
+				UErrorCode ErrorCode = U_ZERO_ERROR;
+				const int32 Length = uscript_getSampleString(static_cast<UScriptCode>(ScriptIndex), Sample, UE_ARRAY_COUNT(Sample), &ErrorCode);
+				if (U_FAILURE(ErrorCode) || Length <= 0)
+				{
+					continue;
+				}
+				int32 Offset = 0;
+				UChar32 SampleChar;
+				U16_NEXT(Sample, Offset, Length, SampleChar);
+				const int32 JoiningType = u_getIntPropertyValue(SampleChar, UCHAR_JOINING_TYPE);
+				Joining[ScriptIndex] = JoiningType == U_JT_DUAL_JOINING || JoiningType == U_JT_RIGHT_JOINING || JoiningType == U_JT_LEFT_JOINING;
+			}
+			return Joining;
+		}();
+		return JoiningScripts.IsValidIndex(Script) && JoiningScripts[Script];
+	}
+#endif
+
+	/**
+	 * Whether a codepoint is cursive: a gap beside it would break a joined word.
+	 * The characters that join or cause joining (e.g. tatweel) are, and so are the letters of the joining scripts that
+	 * Unicode gives no joining type, as they are inside the words too: hamza, which joins neither side,
+	 * and the Arabic presentation forms, which are joined already.
+	 * The mathematical Arabic letters are symbols, and digits, punctuation and symbols are spaced like other characters.
+	 * Only data built into the ICU library is used (see IsIdeographic).
+	 */
+	static bool IsCursive(const uint32 Codepoint)
+	{
+		// The joining scripts begin with Arabic at U+0600: nothing before it joins or causes joining
+		if (Codepoint < 0x0600)
+		{
+			return false;
+		}
+#if UE_ENABLE_ICU
+		const UChar32 Char = Codepoint;
+		const int32 JoiningType = u_getIntPropertyValue(Char, UCHAR_JOINING_TYPE);
+		if (JoiningType == U_JT_DUAL_JOINING || JoiningType == U_JT_RIGHT_JOINING || JoiningType == U_JT_LEFT_JOINING || JoiningType == U_JT_JOIN_CAUSING)
+		{
+			return true;
+		}
+		if ((U_GET_GC_MASK(Char) & U_GC_L_MASK) == 0 || u_getIntPropertyValue(Char, UCHAR_DECOMPOSITION_TYPE) == U_DT_FONT)
+		{
+			return false;
+		}
+		UErrorCode ErrorCode = U_ZERO_ERROR;
+		return IsJoiningScript(uscript_getScript(Char, &ErrorCode));
+#else
+		return IsInRanges(CursiveRanges, Codepoint) && !IsInRanges(NonJoiningCursiveRanges, Codepoint);
+#endif
+	}
+
+	/**
+	 * Whether the boundary between two adjacent units of a stretched line is a justification opportunity,
+	 * in either order.
+	 * Under InterWord and Auto, each word separator is an opportunity of its own (see CountStretchableChars),
+	 * so the boundaries beside one aren't counted again.
+	 *
+	 *   Method          Units         Separator  Ideographic  Cursive  Other  Object
+	 *   Auto            Separator     -          -            -        -      -
+	 *                   Ideographic   -          yes          yes      yes    yes
+	 *                   Cursive       -          yes          -        -      -
+	 *                   Other         -          yes          -        -      -
+	 *                   Object        -          yes          -        -      -
+	 *   InterCharacter  Separator     yes        yes          yes      yes    yes
+	 *                   Ideographic   yes        yes          yes      yes    yes
+	 *                   Cursive       yes        yes          -        yes    yes
+	 *                   Other         yes        yes          yes      yes    yes
+	 *                   Object        yes        yes          yes      yes    -
+	 *
+	 * InterWord has none. Other is every other script, digits, punctuation and emoji.
+	 */
+	static bool IsOpportunityBetween(const ETextJustifyMethod Method, const EUnitKind Left, const EUnitKind Right)
+	{
+		if (Left == EUnitKind::Transparent || Right == EUnitKind::Transparent
+			|| (Left == EUnitKind::Cursive && Right == EUnitKind::Cursive)
+			|| (Left == EUnitKind::Object && Right == EUnitKind::Object))
+		{
+			return false;
+		}
+
+		switch (Method)
+		{
+		case ETextJustifyMethod::InterCharacter:
+			return true;
+
+		case ETextJustifyMethod::Auto:
+			return Left != EUnitKind::Separator && Right != EUnitKind::Separator && (Left == EUnitKind::Ideographic || Right == EUnitKind::Ideographic);
+
+		default:
+			return false;
+		}
+	}
+
+	/** Whether the line can have opportunities other than its word separators, and so needs ClassifyUnits */
+	static bool HasUnitOpportunities(const ETextJustifyMethod Method, const FString& Text, const FTextRange& LineRange)
+	{
+		if (Method == ETextJustifyMethod::InterCharacter)
+		{
+			return true;
+		}
+
+		if (Method == ETextJustifyMethod::Auto)
+		{
+			for (int32 TextIndex = LineRange.BeginIndex; TextIndex < LineRange.EndIndex; ++TextIndex)
+			{
+				if (!IsWordSeparator(Text[TextIndex]) && IsIdeographic(GetCodepointAt(Text, TextIndex, LineRange.EndIndex)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static EUnitKind GetUnitKind(const uint32 Codepoint)
+	{
+		if (IsTransparentFormatCodepoint(Codepoint))
+		{
+			return EUnitKind::Transparent;
+		}
+		if (IsIdeographic(Codepoint))
+		{
+			return EUnitKind::Ideographic;
+		}
+		if (IsCursive(Codepoint))
+		{
+			return EUnitKind::Cursive;
+		}
+		return EUnitKind::Other;
+	}
+
+	/**
+	 * Gives every character of [LineRange.BeginIndex, LineRange.EndIndex) the kind of its grapheme cluster,
+	 * and flags the first character of every cluster that has an opportunity before it.
+	 * Only boundaries inside the stretchable part of the line (between its leading and its trailing whitespace)
+	 * are opportunities.
+	 * There is none between two clusters of the same run with ERunAttributes::RigidWhitespace,
+	 * nor between two clusters that aren't word separators in the same run without
+	 * ERunAttributes::DrawsInteriorJustificationGaps.
+	 */
+	static void ClassifyUnits(const ETextJustifyMethod Method, const FTextLayout::FLineModel& LineModel, const int32 FirstRunIndex, const FTextRange& LineRange, const FCharClasses& CharClasses, IBreakIterator& GraphemeBreakIterator, FUnitKinds& OutKinds, FCharFlags& OutOpportunityBefore)
+	{
+		const FString& Text = *LineModel.Text;
+		const int32 NumChars = LineRange.Len();
+		OutKinds.Reset();
+		OutKinds.Init(EUnitKind::Other, NumChars);
+		OutOpportunityBefore.Init(false, NumChars);
+
+		FCharFlags IsObject(false, NumChars);
+		// The run of each character in a rigid run, or in a run that doesn't draw interior gaps, or INDEX_NONE.
+		// Empty when the line has no such run.
+		TArray<int32, TInlineAllocator<256>> RigidRunIndices;
+		TArray<int32, TInlineAllocator<256>> TightRunIndices;
+		auto SetRunIndices = [&LineRange, NumChars](TArray<int32, TInlineAllocator<256>>& RunIndices, const FTextRange& RangeInLine, const int32 RunIndex)
+		{
+			if (RunIndices.IsEmpty())
+			{
+				RunIndices.Init(INDEX_NONE, NumChars);
+			}
+			for (int32 TextIndex = RangeInLine.BeginIndex; TextIndex < RangeInLine.EndIndex; ++TextIndex)
+			{
+				RunIndices[TextIndex - LineRange.BeginIndex] = RunIndex;
+			}
+		};
+		for (int32 RunIndex = FirstRunIndex; RunIndex < LineModel.Runs.Num(); ++RunIndex)
+		{
+			const FTextLayout::FRunModel& RunModel = LineModel.Runs[RunIndex];
+			const FTextRange RunRange = RunModel.GetTextRange();
+			if (RunRange.BeginIndex >= LineRange.EndIndex)
+			{
+				break;
+			}
+
+			const ERunAttributes RunAttributes = RunModel.GetRun()->GetRunAttributes();
+			const FTextRange RangeInLine = RunRange.Intersect(LineRange);
+			if (RangeInLine.IsEmpty())
+			{
+				continue;
+			}
+			if (!EnumHasAnyFlags(RunAttributes, ERunAttributes::SupportsText))
+			{
+				IsObject.SetRange(RangeInLine.BeginIndex - LineRange.BeginIndex, RangeInLine.Len(), true);
+			}
+			else if (EnumHasAnyFlags(RunAttributes, ERunAttributes::RigidWhitespace))
+			{
+				SetRunIndices(RigidRunIndices, RangeInLine, RunIndex);
+			}
+			else if (!EnumHasAnyFlags(RunAttributes, ERunAttributes::DrawsInteriorJustificationGaps))
+			{
+				SetRunIndices(TightRunIndices, RangeInLine, RunIndex);
+			}
+		}
+
+		auto IsStretchable = [&CharClasses](const int32 Index)
+		{
+			return CharClasses[Index] == ECharClass::Content || CharClasses[Index] == ECharClass::InteriorWhitespace;
+		};
+		auto AreInOneRun = [](const TArray<int32, TInlineAllocator<256>>& RunIndices, const int32 IndexA, const int32 IndexB)
+		{
+			return !RunIndices.IsEmpty() && RunIndices[IndexA] != INDEX_NONE && RunIndices[IndexA] == RunIndices[IndexB];
+		};
+
+		GraphemeBreakIterator.SetStringRef(FStringView(*Text + LineRange.BeginIndex, NumChars));
+
+		int32 PreviousUnitIndex = INDEX_NONE;
+		for (int32 ClusterBegin = 0; ClusterBegin < NumChars; )
+		{
+			int32 ClusterEnd = GraphemeBreakIterator.MoveToNext();
+			while (ClusterEnd != INDEX_NONE && ClusterEnd <= ClusterBegin)
+			{
+				ClusterEnd = GraphemeBreakIterator.MoveToNext();
+			}
+			ClusterEnd = (ClusterEnd == INDEX_NONE || ClusterEnd > NumChars) ? NumChars : ClusterEnd;
+
+			// The legacy (non-ICU) iterator moves by UTF-16 code unit
+			if (ClusterEnd < NumChars && StringConv::IsHighSurrogate(Text[LineRange.BeginIndex + ClusterEnd - 1]) && StringConv::IsLowSurrogate(Text[LineRange.BeginIndex + ClusterEnd]))
+			{
+				++ClusterEnd;
+			}
+
+			EUnitKind Kind = EUnitKind::Other;
+			if (IsWhitespaceClass(CharClasses[ClusterBegin]) && !IsTransparentFormatCodepoint(GetCodepointAt(Text, LineRange.BeginIndex + ClusterBegin, LineRange.EndIndex)))
+			{
+				Kind = EUnitKind::Separator;
+			}
+			else if (IsObject[ClusterBegin])
+			{
+				Kind = EUnitKind::Object;
+			}
+			else
+			{
+				// A cluster can start with a prepended format character (e.g. U+0600 before a digit):
+				// it is of the kind of its first visible code point
+				for (int32 Index = ClusterBegin; Index < ClusterEnd && (Index == ClusterBegin || Kind == EUnitKind::Transparent); )
+				{
+					const uint32 Codepoint = GetCodepointAt(Text, LineRange.BeginIndex + Index, LineRange.EndIndex);
+					Kind = GetUnitKind(Codepoint);
+					Index += (Codepoint > 0xFFFF) ? 2 : 1;
+				}
+			}
+
+			for (int32 Index = ClusterBegin; Index < ClusterEnd; ++Index)
+			{
+				OutKinds[Index] = Kind;
+			}
+
+			if (Kind != EUnitKind::Transparent)
+			{
+				// A run that doesn't draw interior gaps still gets the space beside its word separators,
+				// which are blocks of their own
+				auto IsInsideATightRun = [&AreInOneRun, &TightRunIndices, &OutKinds, PreviousUnitIndex, ClusterBegin, Kind]()
+				{
+					return AreInOneRun(TightRunIndices, PreviousUnitIndex, ClusterBegin)
+						&& OutKinds[PreviousUnitIndex] != EUnitKind::Separator && Kind != EUnitKind::Separator;
+				};
+				if (PreviousUnitIndex != INDEX_NONE && IsStretchable(PreviousUnitIndex) && IsStretchable(ClusterBegin)
+					&& !AreInOneRun(RigidRunIndices, PreviousUnitIndex, ClusterBegin) && !IsInsideATightRun()
+					&& IsOpportunityBetween(Method, OutKinds[PreviousUnitIndex], Kind))
+				{
+					OutOpportunityBefore[ClusterBegin] = true;
+				}
+				PreviousUnitIndex = ClusterBegin;
+			}
+			ClusterBegin = ClusterEnd;
+		}
+
+		GraphemeBreakIterator.ClearString();
+	}
+
+	/** The kind of the first visible unit from one end of a block, or Transparent if it has none */
+	static EUnitKind GetBlockEdgeUnitKind(const FUnitKinds& Kinds, const int32 LineBegin, const FTextRange& BlockTextRange, const bool bFromEnd)
+	{
+		for (int32 Step = 0; Step < BlockTextRange.Len(); ++Step)
+		{
+			const int32 TextIndex = bFromEnd ? BlockTextRange.EndIndex - 1 - Step : BlockTextRange.BeginIndex + Step;
+			const EUnitKind Kind = Kinds[TextIndex - LineBegin];
+			if (Kind != EUnitKind::Transparent)
+			{
+				return Kind;
+			}
+		}
+		return EUnitKind::Transparent;
+	}
+
+	/**
+	 * Whether the seam between two visually adjacent blocks of a stretched line is an opportunity.
+	 * When the blocks are logically adjacent too, it is one only if ClassifyUnits flagged that boundary,
+	 * so a cluster that a run or a run renderer splits takes no gap.
+	 */
+	static bool IsOpportunityAtSeam(const ETextJustifyMethod Method, const FUnitKinds& Kinds, const FCharFlags& OpportunityBefore, const int32 LineBegin, const FTextRange& LeftRange, const bool bLeftIsLeftToRight, const FTextRange& RightRange, const bool bRightIsLeftToRight)
+	{
+		const FTextRange* LaterRange = nullptr;
+		if (bLeftIsLeftToRight && bRightIsLeftToRight && LeftRange.EndIndex == RightRange.BeginIndex)
+		{
+			LaterRange = &RightRange;
+		}
+		else if (!bLeftIsLeftToRight && !bRightIsLeftToRight && RightRange.EndIndex == LeftRange.BeginIndex)
+		{
+			LaterRange = &LeftRange;
+		}
+
+		if (LaterRange)
+		{
+			// The flag is on the first visible character after the boundary
+			for (int32 TextIndex = LaterRange->BeginIndex; TextIndex < LaterRange->EndIndex; ++TextIndex)
+			{
+				if (Kinds[TextIndex - LineBegin] != EUnitKind::Transparent)
+				{
+					return OpportunityBefore[TextIndex - LineBegin];
+				}
+			}
+			return false;
+		}
+
+		return IsOpportunityBetween(Method, GetBlockEdgeUnitKind(Kinds, LineBegin, LeftRange, bLeftIsLeftToRight), GetBlockEdgeUnitKind(Kinds, LineBegin, RightRange, !bRightIsLeftToRight));
+	}
+
+	/** How many opportunities a block of a stretched line takes, and where their space goes */
+	struct FBlockShares
+	{
+		/** Spread over the glyph advances of a whitespace block */
+		int32 Stretch = 0;
+		/** Gaps to the left and to the right of the glyphs of a content block */
+		int32 Before = 0;
+		int32 After = 0;
+		/** Gaps between the glyphs of a content block */
+		int32 Interior = 0;
+
+		int32 Num() const { return Stretch + Before + After + Interior; }
+	};
+
+	using FJustificationGap = FTextLayout::FLineView::FJustificationGap;
+
+	/**
+	 * Width of the interior gaps owned by the characters [BeginIndex, EndIndex) of a block:
+	 * a gap belongs to the character before it
+	 */
+	static float SumInteriorGaps(TConstArrayView<FJustificationGap> Gaps, const int32 BeginIndex, const int32 EndIndex)
+	{
+		float Width = 0.0f;
+		for (const FJustificationGap& Gap : Gaps)
+		{
+			Width += (Gap.TextIndex > BeginIndex && Gap.TextIndex <= EndIndex) ? Gap.Width : 0.0f;
+		}
+		return Width;
+	}
+
+	/**
+	 * Maps a content-space X within the stretched glyphs of a block back onto its unstretched glyphs,
+	 * which is what the run hit-tests.
+	 * A point inside an interior gap maps to the boundary that the gap is at.
+	 */
+	static double UnstretchInteriorGaps(const TSharedRef< ILayoutBlock >& Block, TConstArrayView<FJustificationGap> Gaps, const double X, const float Scale)
+	{
+		const TSharedRef< IRun > Run = Block->GetRun();
+		const FTextRange BlockRange = Block->GetTextRange();
+		const bool bIsLeftToRight = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+		const int32 NumGaps = Gaps.Num();
+
+		// Gaps in visual order, and the width of the gaps to the left of each of them
+		auto GetVisualGap = [&Gaps, bIsLeftToRight, NumGaps](const int32 VisualIndex) -> const FJustificationGap&
+		{
+			return Gaps[bIsLeftToRight ? VisualIndex : NumGaps - 1 - VisualIndex];
+		};
+		TArray<float, TInlineAllocator<64>> WidthBefore;
+		WidthBefore.SetNumUninitialized(NumGaps + 1);
+		WidthBefore[0] = 0.0f;
+		for (int32 VisualIndex = 0; VisualIndex < NumGaps; ++VisualIndex)
+		{
+			WidthBefore[VisualIndex + 1] = WidthBefore[VisualIndex] + GetVisualGap(VisualIndex).Width;
+		}
+		auto GetUnstretchedX = [&Run, &Block, &BlockRange, Scale](const FJustificationGap& Gap)
+		{
+			return Run->GetLocationAt(Block, Gap.TextIndex - BlockRange.BeginIndex, Scale).X;
+		};
+
+		// The number of gaps that start at or before X
+		int32 Low = 0;
+		int32 High = NumGaps;
+		while (Low < High)
+		{
+			const int32 Mid = Low + (High - Low) / 2;
+			if (GetUnstretchedX(GetVisualGap(Mid)) + WidthBefore[Mid] <= X)
+			{
+				Low = Mid + 1;
+			}
+			else
+			{
+				High = Mid;
+			}
+		}
+
+		if (Low == 0)
+		{
+			return X;
+		}
+		const int32 VisualIndex = Low - 1;
+		const double GapLeft = GetUnstretchedX(GetVisualGap(VisualIndex));
+		return (X < GapLeft + WidthBefore[Low]) ? GapLeft : X - WidthBefore[Low];
 	}
 }
 
@@ -906,10 +1502,24 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 	// Even a line whose JustificationWidth already reaches it may have room: a format character after a trailing space
 	// keeps that space in the JustificationWidth, but not in the content that is stretched.
 	FCharClasses JustifyCharClasses;
+	FUnitKinds JustifyUnitKinds;
+	FCharFlags JustifyOpportunityBefore;
 	if (FullJustificationWidth.IsSet())
 	{
-		// This re-points GraphemeBreakIterator, which the per-character wrapping loop restores
-		ClassifyLine(LineModel, OutRunIndex, FTextRange(CurrentLineBegin, CurrentLineEnd), *GraphemeBreakIterator, JustifyCharClasses);
+		// These re-point GraphemeBreakIterator, which the per-character wrapping loop restores
+		const FTextRange LineRange(CurrentLineBegin, CurrentLineEnd);
+		ClassifyLine(LineModel, OutRunIndex, LineRange, *GraphemeBreakIterator, JustifyCharClasses);
+		if (HasUnitOpportunities(JustificationMethod, *LineModel.Text, LineRange))
+		{
+			ClassifyUnits(JustificationMethod, LineModel, OutRunIndex, LineRange, JustifyCharClasses, *GraphemeBreakIterator, JustifyUnitKinds, JustifyOpportunityBefore);
+		}
+
+		// A line without opportunities has nothing to stretch, so it gets exactly the blocks of Left
+		if (!JustifyCharClasses.Contains(ECharClass::InteriorWhitespace) && JustifyOpportunityBefore.Find(true) == INDEX_NONE)
+		{
+			JustifyCharClasses.Reset();
+			JustifyUnitKinds.Reset();
+		}
 	}
 
 	FTextRange SoftLineRange = FTextRange(MAX_int32, MIN_int32);
@@ -977,13 +1587,14 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 			BlockStopIndex = FMath::Min(StopIndex, BlockStopIndex);
 		}
 
-		// Justified lines need every stretchable whitespace sequence in a block of its own
+		// Justified lines need every stretchable whitespace sequence in a block of its own.
+		// The other opportunities inside a block are gaps that its run draws between its glyphs.
 		if (JustifyCharClasses.Num() > 0 && BlockBeginIndex < BlockStopIndex)
 		{
 			const ECharClass BlockCharClass = JustifyCharClasses[BlockBeginIndex - CurrentLineBegin];
-			// A whitespace block is stretched as a whole, so the fixed-width spaces, which never stretch,
-			// get blocks of their own
-			const bool bSplitsRigidSpaces = BlockCharClass == ECharClass::InteriorWhitespace;
+			// A whitespace block is stretched as a whole, so the fixed-width spaces get blocks of their own,
+			// unless InterCharacter stretches them too
+			const bool bSplitsRigidSpaces = BlockCharClass == ECharClass::InteriorWhitespace && JustificationMethod != ETextJustifyMethod::InterCharacter;
 			const bool bBlockIsRigidSpace = bSplitsRigidSpaces && IsRigidSpaceChar((*LineModel.Text)[BlockBeginIndex]);
 			for (int32 TextIndex = BlockBeginIndex + 1; TextIndex < BlockStopIndex; ++TextIndex)
 			{
@@ -1098,7 +1709,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 
 		// Positions the blocks left to right, giving each block its extra justification advance (if any),
 		// and returns the line width
-		auto PositionBlocks = [this, &OutSoftLine, &RunTextContext, MaxAboveBaseline, LineModelIndex](TConstArrayView<float> BlockExpansions, FBlockOffsets* OutBlockStarts) -> float
+		auto PositionBlocks = [this, &OutSoftLine, &RunTextContext, MaxAboveBaseline, LineModelIndex](TConstArrayView<float> BlockExpansions, TConstArrayView<FLineView::FBlockJustificationGaps> BlockGaps, FBlockOffsets* OutBlockStarts) -> float
 		{
 			float MaxLineWidth = 0.f;
 			float PrevBlockOutlineWidth = 0.f;
@@ -1117,6 +1728,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 				const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 				const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 				const float BlockExpansion = BlockExpansions.IsEmpty() ? 0.0f : BlockExpansions[Index];
+				const float BlockGapBefore = BlockGaps.IsEmpty() ? 0.0f : BlockGaps[Index].Before;
 
 				if (Index > 0)
 				{
@@ -1129,12 +1741,14 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 				{
 					OutBlockStarts->Add(CurrentHorizontalPos);
 				}
+				CurrentHorizontalPos += BlockGapBefore;
 				Block->SetLocation( FVector2f( CurrentHorizontalPos + BlockKerning, LineModels[ LineModelIndex ].EstimatedVerticalOffset + VerticalOffset ) );
 
 				// Track what the final width would be as each block is added, on the off-chance that one has
 				// such a dramatic outline or shadow that it extends beyond the extent of the final block
-				MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetBlockSize().X + BlockExpansion);
-				CurrentHorizontalPos += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X + BlockExpansion;
+				const float BlockAdvanceAfter = BlockExpansion - BlockGapBefore;
+				MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetBlockSize().X + BlockAdvanceAfter);
+				CurrentHorizontalPos += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X + BlockAdvanceAfter;
 
 				PrevBlockOutlineWidth = BlockOutlineSize.X;
 			}
@@ -1146,23 +1760,46 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 		{
 			BlockStarts.Reserve(OutSoftLine.Num());
 		}
-		LineSize.X = PositionBlocks(TConstArrayView<float>(), JustifyCharClasses.Num() > 0 ? &BlockStarts : nullptr);
+		LineSize.X = PositionBlocks(TConstArrayView<float>(), TConstArrayView<FLineView::FBlockJustificationGaps>(), JustifyCharClasses.Num() > 0 ? &BlockStarts : nullptr);
 		LineDrawWidth = LineSize.X;
 
-		// Stretch the word separators of a justified line so that its content
-		// (everything but trailing whitespace) spans FullJustificationWidth
+		// Stretch the opportunities of a justified line so that its content (everything but trailing whitespace)
+		// spans FullJustificationWidth
 		TArray<float> BlockJustificationExpansions;
+		TArray<FLineView::FBlockJustificationGaps> BlockJustificationGaps;
+		TArray<FLineView::FJustificationGap> InteriorJustificationGaps;
 		TOptional<float> StretchedJustificationWidth;
 		if (JustifyCharClasses.Num() > 0)
 		{
 			const float TargetWidth = FullJustificationWidth.GetValue();
+			const FString& LineText = *LineModel.Text;
 			float ContentLeft = MAX_flt;
 			float ContentRight = -MAX_flt;
 
-			// The number of word separators in each block; only interior whitespace blocks have any
-			TArray<int32, TInlineAllocator<32>> BlockShares;
-			BlockShares.SetNumZeroed(OutSoftLine.Num());
-			int32 NumShares = 0;
+			// An opportunity before the first visible character of a block is at its seam,
+			// which IsOpportunityAtSeam finds past leading format characters
+			auto GetFirstVisibleIndex = [&JustifyUnitKinds, CurrentLineBegin](const FTextRange& BlockTextRange)
+			{
+				int32 FirstVisibleIndex = BlockTextRange.BeginIndex;
+				while (FirstVisibleIndex + 1 < BlockTextRange.EndIndex && JustifyUnitKinds[FirstVisibleIndex - CurrentLineBegin] == EUnitKind::Transparent)
+				{
+					++FirstVisibleIndex;
+				}
+				return FirstVisibleIndex;
+			};
+			auto IsInteriorOpportunity = [&JustifyOpportunityBefore, CurrentLineBegin](const int32 TextIndex)
+			{
+				return static_cast<bool>(JustifyOpportunityBefore[TextIndex - CurrentLineBegin]);
+			};
+			auto IsBlockOfRigidRun = [](const TSharedRef< ILayoutBlock >& Block)
+			{
+				return EnumHasAnyFlags(Block->GetRun()->GetRunAttributes(), ERunAttributes::RigidWhitespace);
+			};
+
+			TArray<FBlockShares, TInlineAllocator<32>> BlockShares;
+			BlockShares.SetNum(OutSoftLine.Num());
+			bool bHasSeamGaps = false;
+			int32 PreviousSeamBlockIndex = INDEX_NONE;
 			for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
 			{
 				const TSharedRef< ILayoutBlock >& Block = OutSoftLine[ Index ];
@@ -1178,31 +1815,156 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 					ContentLeft = FMath::Min(ContentLeft, BlockStarts[Index]);
 					ContentRight = FMath::Max(ContentRight, BlockStarts[Index] + Block->GetBlockSize().X);
 				}
+				if (BlockCharClass == ECharClass::InteriorWhitespace && JustificationMethod != ETextJustifyMethod::InterCharacter)
+				{
+					BlockShares[Index].Stretch += CountStretchableChars(LineText, BlockTextRange);
+				}
+
+				if (JustifyUnitKinds.IsEmpty())
+				{
+					continue;
+				}
+				if (BlockCharClass == ECharClass::LeadingWhitespace || BlockCharClass == ECharClass::TrailingWhitespace)
+				{
+					PreviousSeamBlockIndex = INDEX_NONE;
+					continue;
+				}
+
+				// A whitespace block is stretched as a whole, a content block gets gaps between its glyphs
+				int32 NumInteriorOpportunities = 0;
+				for (int32 TextIndex = GetFirstVisibleIndex(BlockTextRange) + 1; TextIndex < BlockTextRange.EndIndex; ++TextIndex)
+				{
+					NumInteriorOpportunities += IsInteriorOpportunity(TextIndex) ? 1 : 0;
+				}
 				if (BlockCharClass == ECharClass::InteriorWhitespace)
 				{
-					BlockShares[Index] = CountStretchableChars(*LineModel.Text, BlockTextRange);
-					NumShares += BlockShares[Index];
+					BlockShares[Index].Stretch += NumInteriorOpportunities;
 				}
+				else
+				{
+					// The run draws a glyph of several characters (e.g. a ligature) whole,
+					// so a gap inside it would be drawn after it
+					if (NumInteriorOpportunities > 0)
+					{
+						TArray<int32> IndicesInsideGlyphs;
+						Block->GetRun()->GetIndicesInsideGlyphs(Block, Scale, IndicesInsideGlyphs);
+						for (const int32 TextIndex : IndicesInsideGlyphs)
+						{
+							if (TextIndex > BlockTextRange.BeginIndex && TextIndex < BlockTextRange.EndIndex && IsInteriorOpportunity(TextIndex))
+							{
+								JustifyOpportunityBefore[TextIndex - CurrentLineBegin] = false;
+								--NumInteriorOpportunities;
+							}
+						}
+					}
+					BlockShares[Index].Interior += NumInteriorOpportunities;
+				}
+
+				// The other opportunities are at the seams between two visually adjacent blocks of the stretchable
+				// part of the line
+				if (PreviousSeamBlockIndex != INDEX_NONE)
+				{
+					const TSharedRef< ILayoutBlock >& LeftBlock = OutSoftLine[ PreviousSeamBlockIndex ];
+					const bool bLeftIsLeftToRight = LeftBlock->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+					const bool bRightIsLeftToRight = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+					const bool bIsInsideARigidRun = LeftBlock->GetRun() == Block->GetRun() && IsBlockOfRigidRun(Block);
+					if (!bIsInsideARigidRun && IsOpportunityAtSeam(JustificationMethod, JustifyUnitKinds, JustifyOpportunityBefore, CurrentLineBegin, LeftBlock->GetTextRange(), bLeftIsLeftToRight, BlockTextRange, bRightIsLeftToRight))
+					{
+						// Whitespace takes the space beside it.
+						// Otherwise the gap goes after the left block when either block is LTR,
+						// and before the right block of an RTL|RTL seam:
+						// for two blocks of one direction that is the side of the logically earlier block,
+						// which owns the gap as for interior gaps.
+						// At a direction change there is no such side, and the gap is simply between the blocks.
+						const bool bLeftIsWhitespace = JustifyCharClasses[LeftBlock->GetTextRange().BeginIndex - CurrentLineBegin] == ECharClass::InteriorWhitespace;
+						if (bLeftIsWhitespace)
+						{
+							++BlockShares[PreviousSeamBlockIndex].Stretch;
+						}
+						else if (BlockCharClass == ECharClass::InteriorWhitespace)
+						{
+							++BlockShares[Index].Stretch;
+						}
+						else if (bLeftIsLeftToRight || bRightIsLeftToRight)
+						{
+							++BlockShares[PreviousSeamBlockIndex].After;
+							bHasSeamGaps = true;
+						}
+						else
+						{
+							++BlockShares[Index].Before;
+							bHasSeamGaps = true;
+						}
+					}
+				}
+				PreviousSeamBlockIndex = Index;
+			}
+
+			int32 NumShares = 0;
+			for (const FBlockShares& Shares : BlockShares)
+			{
+				NumShares += Shares.Num();
 			}
 
 			const float ExtraSpace = TargetWidth - (ContentRight - ContentLeft);
 			if (NumShares > 0 && ExtraSpace > 0.0f)
 			{
-				// Each block gets the space between two consecutive cumulative shares,
+				// Each opportunity gets the space between two consecutive cumulative shares,
 				// so rounding never makes them add up to more or less than ExtraSpace
 				int32 NumDistributedShares = 0;
+				auto TakeShares = [&NumDistributedShares, NumShares, ExtraSpace](const int32 NumSharesToTake) -> float
+				{
+					const float PreviousCumulativeExpansion = ExtraSpace * NumDistributedShares / NumShares;
+					NumDistributedShares += NumSharesToTake;
+					return ExtraSpace * NumDistributedShares / NumShares - PreviousCumulativeExpansion;
+				};
+
 				BlockJustificationExpansions.SetNumZeroed(OutSoftLine.Num());
+				if (bHasSeamGaps)
+				{
+					BlockJustificationGaps.SetNum(OutSoftLine.Num());
+				}
 				for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
 				{
-					if (BlockShares[Index] > 0)
+					const FBlockShares& Shares = BlockShares[Index];
+					if (Shares.Num() == 0)
 					{
-						const float PreviousCumulativeExpansion = ExtraSpace * NumDistributedShares / NumShares;
-						NumDistributedShares += BlockShares[Index];
-						BlockJustificationExpansions[Index] = ExtraSpace * NumDistributedShares / NumShares - PreviousCumulativeExpansion;
+						continue;
+					}
+					if (Shares.Stretch > 0)
+					{
+						BlockJustificationExpansions[Index] = TakeShares(Shares.Num());
+						continue;
+					}
+
+					const float GapBefore = TakeShares(Shares.Before);
+					float Expansion = GapBefore;
+					if (Shares.Interior > 0)
+					{
+						const FTextRange BlockTextRange = OutSoftLine[Index]->GetTextRange();
+						for (int32 TextIndex = GetFirstVisibleIndex(BlockTextRange) + 1; TextIndex < BlockTextRange.EndIndex; ++TextIndex)
+						{
+							if (IsInteriorOpportunity(TextIndex))
+							{
+								const float Width = TakeShares(1);
+								InteriorJustificationGaps.Add(FLineView::FJustificationGap{ TextIndex, Width });
+								Expansion += Width;
+							}
+						}
+					}
+					const float GapAfter = TakeShares(Shares.After);
+					BlockJustificationExpansions[Index] = Expansion + GapAfter;
+					if (bHasSeamGaps)
+					{
+						BlockJustificationGaps[Index].Before = GapBefore;
+						BlockJustificationGaps[Index].After = GapAfter;
 					}
 				}
 
-				LineSize.X = PositionBlocks(BlockJustificationExpansions, nullptr);
+				// Blocks are in visual order, which isn't the text order on bidirectional lines
+				InteriorJustificationGaps.Sort([](const FLineView::FJustificationGap& A, const FLineView::FJustificationGap& B) { return A.TextIndex < B.TextIndex; });
+
+				LineSize.X = PositionBlocks(BlockJustificationExpansions, BlockJustificationGaps, nullptr);
 
 				// GetLineViewHorizontalDisplayOffset aligns a line by either its full width or its JustificationWidth,
 				// depending on the side its trailing whitespace is on.
@@ -1233,6 +1995,8 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 		LineView.JustificationWidth = StretchedJustificationWidth.IsSet() ? StretchedJustificationWidth.GetValue() : JustificationWidth.Get(LineView.Size.X);
 		LineView.DrawWidth = LineDrawWidth;
 		LineView.BlockJustificationExpansions = MoveTemp(BlockJustificationExpansions);
+		LineView.BlockJustificationGaps = MoveTemp(BlockJustificationGaps);
+		LineView.InteriorJustificationGaps = MoveTemp(InteriorJustificationGaps);
 		LineView.Range = SoftLineRange;
 		LineView.TextBaseDirection = LineModel.TextBaseDirection;
 		LineView.ModelIndex = LineModelIndex;
@@ -1261,6 +2025,28 @@ float FTextLayout::FLineView::GetBlockDisplayWidth(const TSharedRef< ILayoutBloc
 	return (BlockIndex != INDEX_NONE) ? GetBlockDisplayWidth(BlockIndex) : Block->GetBlockSize().X;
 }
 
+float FTextLayout::FLineView::GetBlockGapBefore(int32 BlockIndex) const
+{
+	return BlockJustificationGaps.IsEmpty() ? 0.0f : BlockJustificationGaps[BlockIndex].Before;
+}
+
+float FTextLayout::FLineView::GetBlockGapBefore(const TSharedRef< ILayoutBlock >& Block) const
+{
+	const int32 BlockIndex = BlockJustificationGaps.IsEmpty() ? INDEX_NONE : FindBlockIndex(Block);
+	return (BlockIndex != INDEX_NONE) ? BlockJustificationGaps[BlockIndex].Before : 0.0f;
+}
+
+float FTextLayout::FLineView::GetBlockGlyphsWidth(int32 BlockIndex) const
+{
+	const float DisplayWidth = GetBlockDisplayWidth(BlockIndex);
+	if (BlockJustificationGaps.IsEmpty())
+	{
+		return DisplayWidth;
+	}
+	const FBlockJustificationGaps& Gaps = BlockJustificationGaps[BlockIndex];
+	return DisplayWidth - Gaps.Before - Gaps.After;
+}
+
 int32 FTextLayout::FLineView::FindBlockIndex(const TSharedRef< ILayoutBlock >& Block) const
 {
 	// Blocks are positioned left to right, so look among the blocks at the same location first
@@ -1276,6 +2062,17 @@ int32 FTextLayout::FLineView::FindBlockIndex(const TSharedRef< ILayoutBlock >& B
 
 	// Outlines and shadows can move a block left of the end of an empty block before it
 	return Blocks.IndexOfByKey(Block);
+}
+
+TConstArrayView<FTextLayout::FLineView::FJustificationGap> FTextLayout::FLineView::GetInteriorJustificationGaps(const FTextRange& BlockTextRange) const
+{
+	if (InteriorJustificationGaps.IsEmpty())
+	{
+		return TConstArrayView<FJustificationGap>();
+	}
+	const int32 First = Algo::UpperBoundBy(InteriorJustificationGaps, BlockTextRange.BeginIndex, &FJustificationGap::TextIndex);
+	const int32 End = Algo::LowerBoundBy(InteriorJustificationGaps, BlockTextRange.EndIndex, &FJustificationGap::TextIndex);
+	return TConstArrayView<FJustificationGap>(InteriorJustificationGaps.GetData() + First, FMath::Max(0, End - First));
 }
 
 float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView) const
@@ -1847,21 +2644,36 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 			const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 			const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 
-			// The extra advance of a stretched (whitespace) block is part of that block.
-			// It is spread over the glyph advances of the block, so measurements within it are stretched to match,
+			// The extra advance of a justified block is part of that block.
+			// A whitespace block spreads it over its glyph advances, so measurements within it are stretched to match,
 			// while the padding of outlines and shadows is not.
+			// The gaps beside and between the glyphs of a content block belong to the character before each gap.
 			const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[CurrentBlockIndex];
+			const float BlockGapBefore = LineView.GetBlockGapBefore(CurrentBlockIndex);
+			const float BlockGapAfter = LineView.BlockJustificationGaps.IsEmpty() ? 0.0f : LineView.BlockJustificationGaps[CurrentBlockIndex].After;
+			const TConstArrayView<FLineView::FJustificationGap> InteriorGaps = LineView.GetInteriorJustificationGaps(BlockTextRange);
+			const bool bBlockHasGaps = BlockGapBefore > 0.0f || BlockGapAfter > 0.0f || !InteriorGaps.IsEmpty();
+			const bool bBlockIsLeftToRight = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
 			const float BlockWidth = Block->GetBlockSize().X + BlockExpansion;
 			const float BlockAdvance = Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+			const bool bIsStretchedWhitespace = BlockExpansion > 0.0f && !bBlockHasGaps;
 			// A stretched block without advance (e.g. a lone zero width space) is all expansion,
 			// so only the whole block measures it
-			const bool bIsAllExpansion = BlockExpansion > 0.0f && BlockAdvance <= 0.0f;
-			const float AdvanceStretch = (BlockExpansion > 0.0f && !bIsAllExpansion) ? (BlockAdvance + BlockExpansion) / BlockAdvance : 1.0f;
-			auto MeasureInBlock = [&Run, &RunTextContext, &BlockTextRange, BlockExpansion, AdvanceStretch, bIsAllExpansion, this](int32 BeginIndex, int32 EndIndex) -> float
+			const bool bIsAllExpansion = bIsStretchedWhitespace && BlockAdvance <= 0.0f;
+			const float AdvanceStretch = (bIsStretchedWhitespace && !bIsAllExpansion) ? (BlockAdvance + BlockExpansion) / BlockAdvance : 1.0f;
+			auto MeasureInBlock = [&Run, &RunTextContext, &BlockTextRange, &InteriorGaps, BlockExpansion, AdvanceStretch, bIsStretchedWhitespace, bIsAllExpansion, bBlockHasGaps, bBlockIsLeftToRight, BlockGapBefore, BlockGapAfter, this](int32 BeginIndex, int32 EndIndex) -> float
 			{
-				const float Width = Run->Measure(BeginIndex, EndIndex, Scale, RunTextContext).X;
-				if (BlockExpansion <= 0.0f)
+				float Width = Run->Measure(BeginIndex, EndIndex, Scale, RunTextContext).X;
+				if (!bIsStretchedWhitespace)
 				{
+					if (bBlockHasGaps && BeginIndex < EndIndex)
+					{
+						const bool bReachesBlockBegin = BeginIndex == BlockTextRange.BeginIndex;
+						const bool bReachesBlockEnd = EndIndex == BlockTextRange.EndIndex;
+						Width += (bBlockIsLeftToRight ? bReachesBlockBegin : bReachesBlockEnd) ? BlockGapBefore : 0.0f;
+						Width += (bBlockIsLeftToRight ? bReachesBlockEnd : bReachesBlockBegin) ? BlockGapAfter : 0.0f;
+						Width += UE::Slate::Private::TextJustify::SumInteriorGaps(InteriorGaps, BeginIndex, EndIndex);
+					}
 					return Width;
 				}
 				if (bIsAllExpansion)
@@ -2586,9 +3398,11 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 	{
 		const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[ BlockIndex ];
 
-		// A stretched (whitespace) block also owns its extra advance, spread over its glyph advances,
-		// so map that space back onto the block's glyphs.
-		// The padding of outlines and shadows after them is not stretched.
+		// A justified block also owns its extra advance, so map that space back onto the block's glyphs.
+		// A whitespace block spreads it over its glyph advances,
+		// not over the padding of outlines and shadows after them.
+		// A hit in the gap beside a content block lands on the glyph edge next to it,
+		// and one in a gap between its glyphs lands on the boundary at that gap.
 		double BlockRelativeX = ContentRelative.X;
 		const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[BlockIndex];
 		if (BlockExpansion > 0.0f)
@@ -2596,9 +3410,13 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 			const double BlockLeft = Block->GetLocation().X;
 			const double BlockWidth = Block->GetBlockSize().X;
 			const double BlockAdvance = UE::Slate::Private::TextJustify::GetBlockAdvance(*Block, Scale);
-			if (BlockRelativeX >= BlockLeft && BlockRelativeX < BlockLeft + BlockWidth + BlockExpansion)
+			const float BlockGapBefore = LineView.GetBlockGapBefore(BlockIndex);
+			if (BlockRelativeX >= BlockLeft - BlockGapBefore && BlockRelativeX < BlockLeft - BlockGapBefore + BlockWidth + BlockExpansion)
 			{
-				if (BlockAdvance <= 0.0)
+				const float BlockGapAfter = LineView.BlockJustificationGaps.IsEmpty() ? 0.0f : LineView.BlockJustificationGaps[BlockIndex].After;
+				const TConstArrayView<FLineView::FJustificationGap> InteriorGaps = LineView.GetInteriorJustificationGaps(Block->GetTextRange());
+				const bool bBlockHasGaps = BlockGapBefore > 0.0f || BlockGapAfter > 0.0f || !InteriorGaps.IsEmpty();
+				if (BlockAdvance <= 0.0 && !bBlockHasGaps)
 				{
 					// A stretched block without advance (e.g. a lone zero width space) is all expansion,
 					// which its run cannot hit-test, so take the nearer edge of its whole span
@@ -2610,9 +3428,22 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 					}
 					return FTextLocation(LineView.ModelIndex, (bIsNearerRightEdge == bIsLeftToRight) ? Block->GetTextRange().EndIndex : Block->GetTextRange().BeginIndex);
 				}
-				BlockRelativeX = (BlockRelativeX - BlockLeft < BlockAdvance + BlockExpansion)
-					? BlockLeft + (BlockRelativeX - BlockLeft) * BlockAdvance / (BlockAdvance + BlockExpansion)
-					: BlockRelativeX - BlockExpansion;
+				if (!bBlockHasGaps)
+				{
+					BlockRelativeX = (BlockRelativeX - BlockLeft < BlockAdvance + BlockExpansion)
+						? BlockLeft + (BlockRelativeX - BlockLeft) * BlockAdvance / (BlockAdvance + BlockExpansion)
+						: BlockRelativeX - BlockExpansion;
+				}
+				else
+				{
+					const double GlyphsRight = FMath::Max(BlockLeft, BlockLeft + BlockWidth + (BlockExpansion - BlockGapBefore - BlockGapAfter) - UE_KINDA_SMALL_NUMBER);
+					BlockRelativeX = FMath::Clamp(BlockRelativeX, BlockLeft, GlyphsRight);
+					if (!InteriorGaps.IsEmpty())
+					{
+						BlockRelativeX = UE::Slate::Private::TextJustify::UnstretchInteriorGaps(Block, InteriorGaps, BlockRelativeX, Scale);
+						BlockRelativeX = FMath::Clamp(BlockRelativeX, BlockLeft, FMath::Max(BlockLeft, BlockLeft + BlockWidth - UE_KINDA_SMALL_NUMBER));
+					}
+				}
 			}
 		}
 
@@ -2782,7 +3613,25 @@ FVector2f FTextLayout::GetLocationAt( const FTextLocation& Location, const bool 
 			}
 
 			const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[BlockIndex];
-			if (BlockExpansion > 0.0f)
+			const float BlockGapBefore = LineView.GetBlockGapBefore(BlockIndex);
+			const float BlockGapAfter = LineView.BlockJustificationGaps.IsEmpty() ? 0.0f : LineView.BlockJustificationGaps[BlockIndex].After;
+			const TConstArrayView<FLineView::FJustificationGap> InteriorGaps = LineView.GetInteriorJustificationGaps(BlockRange);
+			if (BlockGapBefore > 0.0f || BlockGapAfter > 0.0f || !InteriorGaps.IsEmpty())
+			{
+				// A gap belongs to the character before it, so the caret before a character sits on its leading edge,
+				// past the gaps before it.
+				// The caret after the last character of the block goes past the gap at its trailing side.
+				// The gap at its leading side is only ever at a change of direction, where it belongs to neither block.
+				const bool bIsLeftToRight = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+				ScreenLocation.X += bIsLeftToRight
+					? UE::Slate::Private::TextJustify::SumInteriorGaps(InteriorGaps, BlockRange.BeginIndex, Offset)
+					: UE::Slate::Private::TextJustify::SumInteriorGaps(InteriorGaps, Offset, BlockRange.EndIndex);
+				if (Offset == BlockRange.EndIndex)
+				{
+					ScreenLocation.X += bIsLeftToRight ? BlockGapAfter : -BlockGapBefore;
+				}
+			}
+			else if (BlockExpansion > 0.0f)
 			{
 				// A whitespace block spreads its expansion over its glyph advances,
 				// which the run measures the caret by.
@@ -4040,6 +4889,22 @@ void FTextLayout::SetJustification( ETextJustify::Type Value )
 	Justification = Value;
 
 	if (bChangesFullJustification && WrappingWidth > 0.0f)
+	{
+		DirtyFlags |= ETextLayoutDirtyState::Layout;
+	}
+}
+
+void FTextLayout::SetJustificationMethod( ETextJustifyMethod Value )
+{
+	if ( JustificationMethod == Value )
+	{
+		return;
+	}
+
+	JustificationMethod = Value;
+
+	// Only lines stretched by ETextJustify::Justify depend on it, and only soft-wrapped lines are stretched
+	if (Justification == ETextJustify::Justify && WrappingWidth > 0.0f)
 	{
 		DirtyFlags |= ETextLayoutDirtyState::Layout;
 	}

@@ -85,6 +85,7 @@ FVector2D FSlateTextBlockLayout::ComputeDesiredSize(const FWidgetDesiredSizeArgs
 	TextLayout->SetTransformPolicy(InWidgetArgs.TransformPolicy);
 	TextLayout->SetMargin(InWidgetArgs.Margin);
 	TextLayout->SetJustification(InWidgetArgs.Justification);
+	TextLayout->SetJustificationMethod(InWidgetArgs.JustificationMethod);
 	TextLayout->SetLineHeightPercentage(InWidgetArgs.LineHeightPercentage);
 	TextLayout->SetApplyLineHeightToBottomLine(InWidgetArgs.ApplyLineHeightToBottomLine);
 

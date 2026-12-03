@@ -94,6 +94,7 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 	SlateEditableTextLayout.SetTextWrapping(InArgs._WrapTextAt, InArgs._AutoWrapText, InArgs._WrappingPolicy);
 	SlateEditableTextLayout.SetMargin(InArgs._Margin);
 	SlateEditableTextLayout.SetJustification(InArgs._Justification);
+	SlateEditableTextLayout.SetJustificationMethod(InArgs._JustificationMethod);
 	SlateEditableTextLayout.SetLineHeightPercentage(InArgs._LineHeightPercentage);
 	SlateEditableTextLayout.SetApplyLineHeightToBottomLine(InArgs._ApplyLineHeightToBottomLine);
 	SlateEditableTextLayout.SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
@@ -242,6 +243,11 @@ void SMultiLineEditableText::SetMargin(TAttribute<FMargin> InMargin)
 void SMultiLineEditableText::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
 	SlateEditableTextLayout.SetJustification(MoveTemp(InJustification));
+}
+
+void SMultiLineEditableText::SetJustificationMethod(TAttribute<ETextJustifyMethod> InJustificationMethod)
+{
+	SlateEditableTextLayout.SetJustificationMethod(MoveTemp(InJustificationMethod));
 }
 
 void SMultiLineEditableText::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)

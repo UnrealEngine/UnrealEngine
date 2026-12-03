@@ -52,6 +52,7 @@ public:
 		, _ReadOnlyForegroundColor()
 		, _FocusedForegroundColor()
 		, _Justification(ETextJustify::Left)
+		, _JustificationMethod(ETextJustifyMethod::InterWord)
 		, _MaximumLength(-1)
 		, _LineHeightPercentage(1.0f)
 		, _IsReadOnly( false )
@@ -116,6 +117,9 @@ public:
 
 		/** How the text should be aligned with the margin. */
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
+
+		/** Where lines are stretched when the justification is ETextJustify::Justify */
+		SLATE_ATTRIBUTE(ETextJustifyMethod, JustificationMethod)
 
 		/** Maximum length of the text. Input will refuse text longer than that. */
 		SLATE_ATTRIBUTE(int32, MaximumLength)
@@ -395,6 +399,9 @@ public:
 
 	/** See Justification attribute */
 	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
+
+	/** See JustificationMethod attribute */
+	SLATE_API void SetJustificationMethod(TAttribute<ETextJustifyMethod> InJustificationMethod);
 
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);

@@ -60,6 +60,16 @@ enum class ERunAttributes : uint8
 	 * rather than hanging past it like invisible whitespace.
 	 */
 	VisibleWhitespace = 1<<2,
+
+	/**
+	 * The run draws FTextLayout::FLineView::InteriorJustificationGaps:
+	 * under ETextJustifyMethod::InterCharacter and Auto,
+	 * ETextJustify::Justify may put space between the characters of its blocks.
+	 * Without it, the blocks of the run only get space beside them, as carets, hit-testing and highlights would
+	 * include gaps that the run doesn't draw. FSlateTextRun sets it; a subclass whose OnPaint doesn't draw through
+	 * FSlateTextRun::OnPaint should clear it.
+	 */
+	DrawsInteriorJustificationGaps = 1<<3,
 };
 ENUM_CLASS_FLAGS(ERunAttributes);
 
@@ -186,5 +196,12 @@ public:
 	virtual const FRunInfo& GetRunInfo() const = 0;
 
 	virtual ERunAttributes GetRunAttributes() const = 0;
+
+	/**
+	 * For runs with ERunAttributes::DrawsInteriorJustificationGaps:
+	 * adds the text indices of the block that are inside a glyph
+	 * drawing several characters (e.g. the i of an fi ligature). ETextJustify::Justify puts no gap there.
+	 */
+	virtual void GetIndicesInsideGlyphs(const TSharedRef< ILayoutBlock >& Block, float Scale, TArray< int32 >& OutTextIndices) const {}
 
 };

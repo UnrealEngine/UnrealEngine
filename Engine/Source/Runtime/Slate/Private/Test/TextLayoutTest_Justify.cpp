@@ -10,18 +10,28 @@
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
 #include "Framework/Text/SlateTextHighlightRunRenderer.h"
 #include "Framework/Text/SlateTextLayout.h"
+#include "Algo/AllOf.h"
+#include "Containers/StringConv.h"
 #include "Fonts/FontCache.h"
+#include "Input/Events.h"
 #include "Input/HittestGrid.h"
+#include "InputCoreTypes.h"
 #include "Internationalization/BreakIterator.h"
 #include "Internationalization/IBreakIterator.h"
 #include "Internationalization/TextChar.h"
 #include "Layout/Geometry.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
+#include "SlateCoreDelegates.h"
+#include "SlateGlobals.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Types/PaintArgs.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
+#include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -91,6 +101,12 @@ namespace UE::SlateCore::Tests::Private::Justify
 	inline float GetExpansion(const FTextLayout::FLineView& LineView, int32 BlockIndex)
 	{
 		return LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[BlockIndex];
+	}
+
+	/** Content-space left edge of the space a block occupies, its gap before its glyphs included */
+	inline float GetBlockDisplayLeft(const FTextLayout::FLineView& LineView, int32 BlockIndex)
+	{
+		return LineView.Blocks[BlockIndex]->GetLocation().X - LineView.GetBlockGapBefore(BlockIndex);
 	}
 
 	/** Grapheme cluster boundaries of a string, both ends included */
@@ -387,6 +403,203 @@ namespace UE::SlateCore::Tests::Private::Justify
 	}
 
 	/**
+	 * Kinds of grapheme clusters,
+	 * for the opportunities that InterCharacter and Auto should find in the scripts of these tests
+	 */
+	enum class ETestUnit : uint8
+	{
+		Separator,
+		Ideographic,
+		Cursive,
+		Format,
+		Other,
+	};
+
+	inline ETestUnit GetTestUnit(const FString& Text, const int32 ClusterBegin)
+	{
+		const TCHAR Char = Text[ClusterBegin];
+		if (FTextChar::IsWhitespace(Char) || Char == TCHAR(0x3000))
+		{
+			return ETestUnit::Separator;
+		}
+		if (Char == ZeroWidthSpace || Char == SoftHyphen || Char == TCHAR(0x200E) || Char == TCHAR(0x2060))
+		{
+			return ETestUnit::Format;
+		}
+		const bool bIsSurrogatePair = StringConv::IsHighSurrogate(Char) && ClusterBegin + 1 < Text.Len() && StringConv::IsLowSurrogate(Text[ClusterBegin + 1]);
+		const uint32 Codepoint = bIsSurrogatePair ? StringConv::EncodeSurrogate(Char, Text[ClusterBegin + 1]) : Char;
+		if (Codepoint == 0xE0001)
+		{
+			return ETestUnit::Format;
+		}
+		// Kana, CJK punctuation and ideographs, but not Hangul
+		// (e.g. its compatibility jamo at U+3130 or its halfwidth forms at U+FFA0)
+		if ((Codepoint >= 0x3000 && Codepoint <= 0x30FF) || (Codepoint >= 0x3400 && Codepoint <= 0x4DBF) || (Codepoint >= 0x4E00 && Codepoint <= 0x9FFF)
+			|| (Codepoint >= 0xFF00 && Codepoint <= 0xFF9F) || (Codepoint >= 0x20000 && Codepoint <= 0x3FFFF))
+		{
+			return ETestUnit::Ideographic;
+		}
+		if (Codepoint >= 0x0600 && Codepoint <= 0x06FF && !(Codepoint >= 0x0660 && Codepoint <= 0x0669) && Codepoint != 0x060C && Codepoint != 0x061F && Codepoint != 0x06D4)
+		{
+			return ETestUnit::Cursive;
+		}
+		return ETestUnit::Other;
+	}
+
+	/**
+	 * The shares of the extra space that the cluster [Boundaries[ClusterIndex], Boundaries[ClusterIndex + 1])
+	 * of a stretched line gets, single spaces assumed:
+	 * a word separator gets one under InterWord and Auto,
+	 * and under InterCharacter one for each side with a cluster on it.
+	 * Any other opportunity belongs to the cluster just before the next visible one,
+	 * unless a separator on either side takes it.
+	 */
+	inline int32 GetExpectedShares(const ETextJustifyMethod Method, const FString& Text, TConstArrayView<int32> Boundaries, const int32 ClusterIndex)
+	{
+		const int32 NumClusters = Boundaries.Num() - 1;
+		auto UnitAt = [&Text, &Boundaries](const int32 Index) { return GetTestUnit(Text, Boundaries[Index]); };
+		auto FindVisible = [&UnitAt, NumClusters](int32 Index, const int32 Step) -> int32
+		{
+			for (; Index >= 0 && Index < NumClusters; Index += Step)
+			{
+				if (UnitAt(Index) != ETestUnit::Format)
+				{
+					return Index;
+				}
+			}
+			return INDEX_NONE;
+		};
+
+		if (UnitAt(ClusterIndex) == ETestUnit::Separator)
+		{
+			if (Method != ETextJustifyMethod::InterCharacter)
+			{
+				return 1;
+			}
+			const int32 Previous = FindVisible(ClusterIndex - 1, -1);
+			const int32 Next = FindVisible(ClusterIndex + 1, 1);
+			return ((Previous != INDEX_NONE && UnitAt(Previous) != ETestUnit::Separator) ? 1 : 0) + ((Next != INDEX_NONE) ? 1 : 0);
+		}
+
+		const int32 Next = FindVisible(ClusterIndex + 1, 1);
+		const int32 Previous = FindVisible(ClusterIndex, -1);
+		if (Next != ClusterIndex + 1 || Next == INDEX_NONE || Previous == INDEX_NONE)
+		{
+			return 0;
+		}
+		const ETestUnit Left = UnitAt(Previous);
+		const ETestUnit Right = UnitAt(Next);
+		if (Left == ETestUnit::Separator || Right == ETestUnit::Separator)
+		{
+			return 0;
+		}
+		switch (Method)
+		{
+		case ETextJustifyMethod::InterCharacter:
+			return (Left == ETestUnit::Cursive && Right == ETestUnit::Cursive) ? 0 : 1;
+		case ETextJustifyMethod::Auto:
+			return (Left == ETestUnit::Ideographic || Right == ETestUnit::Ideographic) ? 1 : 0;
+		default:
+			return 0;
+		}
+	}
+
+	/** The glyphs of a text element that a layout or a widget paints, with the pen of its first glyph */
+	struct FPaintedGlyphs
+	{
+		double Left = 0.0;
+		FShapedGlyphSequencePtr ShapedText;
+	};
+
+	inline TArray<FPaintedGlyphs> GetPaintedGlyphs(const FSlateWindowElementList& ElementList)
+	{
+		TArray<FPaintedGlyphs> Painted;
+		for (const FSlateShapedTextElement& Element : ElementList.GetUncachedDrawElements().Get<static_cast<uint8>(EElementType::ET_ShapedText)>())
+		{
+			if (Element.GetShapedGlyphSequence().IsValid() && !Element.GetShapedGlyphSequence()->GetGlyphsToRender().IsEmpty())
+			{
+				Painted.Add(FPaintedGlyphs{ Element.GetPosition().X, Element.GetShapedGlyphSequence() });
+			}
+		}
+		return Painted;
+	}
+
+	inline TArray<FPaintedGlyphs> PaintGlyphs(const FSlateTextLayout& TextLayout, const FSlateRect& CullingRect)
+	{
+		const FVector2f PaintSize(2000.0f, 2000.0f);
+		TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(PaintSize);
+		FSlateWindowElementList ElementList(Window);
+		FHittestGrid HittestGrid;
+		FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
+		const FGeometry Geometry = FGeometry::MakeRoot(PaintSize, FSlateLayoutTransform());
+		TextLayout.OnPaint(PaintArgs, Geometry, CullingRect, ElementList, 0, FWidgetStyle(), true);
+		return GetPaintedGlyphs(ElementList);
+	}
+
+	/** Prepasses and paints a widget as a window would, and returns the glyphs it draws */
+	inline TArray<FPaintedGlyphs> PaintWidgetGlyphs(const TSharedRef<SWidget>& Widget)
+	{
+		const FVector2f Size(WrapWidth, 400.0f);
+		TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(Size);
+		Window->SetContent(Widget);
+		const FGeometry Geometry = FGeometry::MakeRoot(Size, FSlateLayoutTransform());
+		FHittestGrid HittestGrid;
+		HittestGrid.SetHittestArea(FVector2f::ZeroVector, Size);
+		Widget->SlatePrepass(1.0f);
+		FSlateWindowElementList ElementList(Window);
+		FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
+		Widget->Paint(PaintArgs, Geometry, Geometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
+		return GetPaintedGlyphs(ElementList);
+	}
+
+	/**
+	 * A glyph that only carries the space of a gap between the glyphs of a block: invisible,
+	 * and of no character of its own
+	 */
+	inline bool IsGapGlyph(const FShapedGlyphEntry& Glyph)
+	{
+		return !Glyph.bIsVisible && Glyph.NumCharactersInGlyph == 0 && Glyph.XAdvance > 0;
+	}
+
+	inline int32 CountGapGlyphs(TConstArrayView<FPaintedGlyphs> Painted)
+	{
+		int32 NumGapGlyphs = 0;
+		for (const FPaintedGlyphs& Glyphs : Painted)
+		{
+			NumGapGlyphs += Glyphs.ShapedText->GetGlyphsToRender().FilterByPredicate(&IsGapGlyph).Num();
+		}
+		return NumGapGlyphs;
+	}
+
+	/**
+	 * Where FSlateElementBatcher ends left-to-right text that overflows ClipRight (local to the first pen)
+	 * with an ellipsis:
+	 * at the pen of the first glyph that doesn't fit with the ellipsis after it,
+	 * less the advance of the invisible glyphs just before it.
+	 * InkWidths are the widths the visible glyphs are drawn over.
+	 * Returns a negative value when everything fits.
+	 */
+	inline double GetBatcherEllipsisPen(const TArray<FShapedGlyphEntry>& Glyphs, TConstArrayView<double> InkWidths, const double ClipRight, const double EllipsisWidth)
+	{
+		double LineX = 0.0;
+		double InvisibleAdvance = 0.0;
+		int32 VisibleIndex = 0;
+		for (int32 GlyphIndex = 0; GlyphIndex < Glyphs.Num(); ++GlyphIndex)
+		{
+			const FShapedGlyphEntry& Glyph = Glyphs[GlyphIndex];
+			const double X = LineX + (Glyph.bIsVisible ? Glyph.XOffset : 0);
+			const double Width = Glyph.bIsVisible ? InkWidths[VisibleIndex++] : Glyph.XAdvance;
+			if (X + Width + ((GlyphIndex + 1 < Glyphs.Num()) ? EllipsisWidth : 0.0) >= ClipRight)
+			{
+				return LineX - InvisibleAdvance;
+			}
+			InvisibleAdvance = Glyph.bIsVisible ? 0.0 : InvisibleAdvance + Glyph.XAdvance;
+			LineX += Glyph.XAdvance;
+		}
+		return -1.0;
+	}
+
+	/**
 	 * A line break iterator with a single candidate per paragraph,
 	 * like a custom one that never breaks inside a long phrase
 	 */
@@ -488,6 +701,151 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSharedRef<int32> NumRendererLookups;
 	};
 
+	/** A block that isn't an FDefaultLayoutBlock, as a subclass of FSlateTextRun may make */
+	class FOwnLayoutBlock : public ILayoutBlock
+	{
+	public:
+		FOwnLayoutBlock(const TSharedRef<IRun>& InRun, const FTextRange& InRange, const FVector2f InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr<IRunRenderer>& InRenderer)
+			: Run(InRun), Range(InRange), Size(InSize), TextContext(InTextContext), Renderer(InRenderer)
+		{
+		}
+
+		virtual TSharedRef<IRun> GetRun() const override { return Run; }
+		virtual FTextRange GetTextRange() const override { return Range; }
+		virtual FVector2f GetBlockSize() const override { return Size; }
+		virtual FLayoutBlockTextContext GetTextContext() const override { return TextContext; }
+		virtual TSharedPtr<IRunRenderer> GetRenderer() const override { return Renderer; }
+		virtual void SetLocation(const FVector2f& InLocation) override { Location = InLocation; }
+		virtual FVector2f GetLocation() const override { return Location; }
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		virtual FVector2D GetSize() const override { return FVector2D(Size); }
+		virtual void SetLocationOffset(const FVector2D& InLocationOffset) override { Location = FVector2f(InLocationOffset); }
+		virtual FVector2D GetLocationOffset() const override { return FVector2D(Location); }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		/** Whether the memory after the members, where an FDefaultLayoutBlock has more of its own, is still all zero */
+		bool IsPaddingUntouched() const
+		{
+			return Algo::AllOf(Padding, [](const uint8 Byte) { return Byte == 0; });
+		}
+
+	private:
+		TSharedRef<IRun> Run;
+		FTextRange Range;
+		FVector2f Size;
+		FVector2f Location = FVector2f::ZeroVector;
+		FLayoutBlockTextContext TextContext;
+		TSharedPtr<IRunRenderer> Renderer;
+		uint8 Padding[256] = {};
+	};
+
+	class FOwnBlockTextRun : public FSlateTextRun
+	{
+	public:
+		static TSharedRef<FOwnBlockTextRun> Create(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+		{
+			return MakeShareable(new FOwnBlockTextRun(InText, InStyle, InRange));
+		}
+
+		virtual TSharedRef<ILayoutBlock> CreateBlock(int32 BeginIndex, int32 EndIndex, FVector2D Size, const FLayoutBlockTextContext& TextContext, const TSharedPtr<IRunRenderer>& Renderer) override
+		{
+			TSharedRef<FOwnLayoutBlock> Block = MakeShared<FOwnLayoutBlock>(SharedThis(this), FTextRange(BeginIndex, EndIndex), FVector2f(Size), TextContext, Renderer);
+			Blocks.Add(Block);
+			return Block;
+		}
+
+		TArray<TWeakPtr<FOwnLayoutBlock>> Blocks;
+
+	private:
+		FOwnBlockTextRun(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+			: FSlateTextRun(FRunInfo(), InText, InStyle, InRange)
+		{
+		}
+	};
+
+	/** A text run that overrides BeginLayout without calling FSlateTextRun::BeginLayout */
+	class FOwnBeginLayoutTextRun : public FSlateTextRun
+	{
+	public:
+		static TSharedRef<FOwnBeginLayoutTextRun> Create(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+		{
+			return MakeShareable(new FOwnBeginLayoutTextRun(InText, InStyle, InRange));
+		}
+
+		virtual void BeginLayout() override
+		{
+			++NumLayouts;
+		}
+
+		int32 NumLayouts = 0;
+
+	private:
+		FOwnBeginLayoutTextRun(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+			: FSlateTextRun(FRunInfo(), InText, InStyle, InRange)
+		{
+		}
+	};
+
+	/**
+	 * A text run whose OnPaint would draw its glyphs without the gaps between them,
+	 * so it doesn't declare that it draws them
+	 */
+	class FTightTextRun : public FSlateTextRun
+	{
+	public:
+		static TSharedRef<FTightTextRun> Create(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+		{
+			return MakeShareable(new FTightTextRun(InText, InStyle, InRange));
+		}
+
+		virtual ERunAttributes GetRunAttributes() const override
+		{
+			return ERunAttributes::SupportsText;
+		}
+
+	private:
+		FTightTextRun(const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle, const FTextRange& InRange)
+			: FSlateTextRun(FRunInfo(), InText, InStyle, InRange)
+		{
+		}
+	};
+
+	/**
+	 * Whether a stretched line puts an interior gap before TextIndex.
+	 * Unset when TextIndex starts a line or is on the last line of its paragraph, which has no gaps.
+	 */
+	inline TOptional<bool> HasInteriorGapBefore(const TArray<FTextLayout::FLineView>& LineViews, const int32 TextIndex)
+	{
+		const int32 LineViewIndex = LineViews.IndexOfByPredicate([TextIndex](const FTextLayout::FLineView& LineView) { return LineView.Range.Contains(TextIndex); });
+		if (LineViewIndex == INDEX_NONE || LineViews[LineViewIndex].Range.BeginIndex == TextIndex || IsLastViewOfModel(LineViews, LineViewIndex))
+		{
+			return TOptional<bool>();
+		}
+		return LineViews[LineViewIndex].InteriorJustificationGaps.ContainsByPredicate([TextIndex](const FTextLayout::FLineView::FJustificationGap& Gap) { return Gap.TextIndex == TextIndex; });
+	}
+
+	/**
+	 * Whether a stretched line has a gap before the character at TextIndex, inside a block or between two blocks side by side,
+	 * or unset as for HasInteriorGapBefore
+	 */
+	inline TOptional<bool> HasGapBefore(const TArray<FTextLayout::FLineView>& LineViews, const int32 TextIndex)
+	{
+		const TOptional<bool> bHasInteriorGap = HasInteriorGapBefore(LineViews, TextIndex);
+		if (!bHasInteriorGap.IsSet() || bHasInteriorGap.GetValue())
+		{
+			return bHasInteriorGap;
+		}
+		const FTextLayout::FLineView& LineView = *LineViews.FindByPredicate([TextIndex](const FTextLayout::FLineView& View) { return View.Range.Contains(TextIndex); });
+		const int32 BlockAfter = LineView.Blocks.IndexOfByPredicate([TextIndex](const TSharedRef<ILayoutBlock>& Block) { return Block->GetTextRange().BeginIndex == TextIndex; });
+		const int32 BlockBefore = LineView.Blocks.IndexOfByPredicate([TextIndex](const TSharedRef<ILayoutBlock>& Block) { return Block->GetTextRange().EndIndex == TextIndex; });
+		if (BlockAfter == INDEX_NONE || BlockBefore == INDEX_NONE || FMath::Abs(BlockAfter - BlockBefore) != 1 || LineView.BlockJustificationGaps.IsEmpty())
+		{
+			return false;
+		}
+		const int32 LeftBlock = FMath::Min(BlockAfter, BlockBefore);
+		return LineView.BlockJustificationGaps[LeftBlock].After + LineView.BlockJustificationGaps[LeftBlock + 1].Before > 0.0f;
+	}
+
 	/** Exposes the protected display offset so tests can check where lines end up on screen */
 	class FTestTextLayout : public FSlateTextLayout
 	{
@@ -517,12 +875,23 @@ BEGIN_DEFINE_SPEC(FTextLayoutJustify, "Slate.Core.Text.TextLayout.Justify", EAut
 	void TestJustifiedLinesSpanWrapWidth(float Scale);
 	void TestRightToLeftParagraph(const FString& Paragraph, float Scale);
 	void TestHitTestRoundTrip(const FString& Paragraph, ETextFlowDirection FlowDirection, float Scale = 1.0f);
-	void TestBlocksAreContiguous(const FString& What, const FTextLayout::FLineView& LineView, float InTolerance);
+	/** Unless bAllowsGaps, only whitespace blocks may be stretched, as under ETextJustifyMethod::InterWord */
+	void TestBlocksAreContiguous(const FString& What, const FTextLayout::FLineView& LineView, float InTolerance, bool bAllowsGaps = false);
 	void TestExpansionsAreProportionalToWhitespace(const FString& Paragraph);
 	void TestStretchedLinesSpanWrapWidth(const FString& What, const FString& Paragraph, ETextFlowDirection FlowDirection = ETextFlowDirection::LeftToRight);
 	void TestEqualShares(const FString& What, const FTextLayout::FLineView& LineView, const FString& Text, int32 ContentEnd);
 	void TestHighlightsFollowExpansions(const FString& Paragraph, ETextFlowDirection FlowDirection, float Scale = 1.0f);
 	void TestClusterShares(const FString& What, int32 LineViewIndex, TFunctionRef<int32(TCHAR)> GetExpectedShares, bool bSpansWrapWidth = true);
+	/**
+	 * As TestClusterShares,
+	 * with the shares of each cluster of the line given by its index in the line's cluster boundaries
+	 */
+	void TestUnitShares(const FString& What, int32 LineViewIndex, TFunctionRef<int32(const FString&, TConstArrayView<int32>, int32)> GetExpectedShares, bool bSpansWrapWidth = true);
+	/**
+	 * The lines of TextLayout wrap like those of ReferenceLayout (Left),
+	 * and each stretched one gives every opportunity of Method an equal share
+	 */
+	void TestLinesFollowTheMethod(const FString& What, ETextJustifyMethod Method, bool bExpectsGaps = true);
 	/** The glyphs of the overflow ellipsis in the default style */
 	UE::SlateCore::Tests::Private::Justify::FEllipsisGlyphs GetEllipsisGlyphs();
 	/** Carets on the stretched lines of the layout, trailing whitespace included, stay inside the layout */
@@ -576,7 +945,7 @@ void FTextLayoutJustify::TestCaretsStayInsideTheLayout(const FString& What)
 	TestTrue(FString::Printf(TEXT("%s: some line is stretched"), *What), NumStretchedLines > 0);
 }
 
-void FTextLayoutJustify::TestBlocksAreContiguous(const FString& What, const FTextLayout::FLineView& LineView, float InTolerance)
+void FTextLayoutJustify::TestBlocksAreContiguous(const FString& What, const FTextLayout::FLineView& LineView, float InTolerance, bool bAllowsGaps)
 {
 	using namespace UE::SlateCore::Tests::Private::Justify;
 
@@ -599,22 +968,28 @@ void FTextLayoutJustify::TestBlocksAreContiguous(const FString& What, const FTex
 		const float Expansion = GetExpansion(LineView, BlockIndex);
 
 		TestTrue(FString::Printf(TEXT("%s: block %d has no negative expansion"), *What, BlockIndex), Expansion >= 0.0f);
-		if (!IsWhitespaceBlock(*TextLayout, LineView, Block))
+		if (!bAllowsGaps && !IsWhitespaceBlock(*TextLayout, LineView, Block))
 		{
 			TestEqual(FString::Printf(TEXT("%s: content block %d is not stretched"), *What, BlockIndex), Expansion, 0.0f);
 		}
+		if (!bAllowsGaps)
+		{
+			TestEqual(FString::Printf(TEXT("%s: block %d has no gap before its glyphs"), *What, BlockIndex), LineView.GetBlockGapBefore(BlockIndex), 0.0f);
+		}
+		TestTrue(FString::Printf(TEXT("%s: block %d has its glyphs inside its display width"), *What, BlockIndex), LineView.GetBlockGlyphsWidth(BlockIndex) >= Block->GetBlockSize().X - PreciseTolerance);
 		TestEqual(FString::Printf(TEXT("%s: block %d display width is its size and its expansion"), *What, BlockIndex), LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().X + Expansion, PreciseTolerance);
 		TestEqual(FString::Printf(TEXT("%s: block %d display width by index and by block agree"), *What, BlockIndex), LineView.GetBlockDisplayWidth(BlockIndex), LineView.GetBlockDisplayWidth(Block));
+		TestEqual(FString::Printf(TEXT("%s: block %d gap before by index and by block agree"), *What, BlockIndex), LineView.GetBlockGapBefore(BlockIndex), LineView.GetBlockGapBefore(Block));
 		if (BlockIndex + 1 < LineView.Blocks.Num())
 		{
 			TestEqual(FString::Printf(TEXT("%s: block %d starts where block %d and its expansion end"), *What, BlockIndex + 1, BlockIndex),
-				LineView.Blocks[BlockIndex + 1]->GetLocation().X, LineView.Blocks[BlockIndex]->GetLocation().X + LineView.GetBlockDisplayWidth(BlockIndex), InTolerance);
+				GetBlockDisplayLeft(LineView, BlockIndex + 1), GetBlockDisplayLeft(LineView, BlockIndex) + LineView.GetBlockDisplayWidth(BlockIndex), InTolerance);
 		}
 
 		if (!BlockRange.IsEmpty() && BlockRange.BeginIndex <= LastVisibleIndex)
 		{
 			const int8 Kerning = Block->GetRun()->GetKerning(BlockRange.BeginIndex, TextLayout->GetScale(), Block->GetTextContext());
-			const double UnstretchedLeft = LineView.Blocks[BlockIndex]->GetLocation().X - Kerning - TotalExpansion;
+			const double UnstretchedLeft = GetBlockDisplayLeft(LineView, BlockIndex) - Kerning - TotalExpansion;
 			ContentLeft = FMath::Min(ContentLeft, UnstretchedLeft);
 			ContentRight = FMath::Max(ContentRight, UnstretchedLeft + Block->GetBlockSize().X);
 		}
@@ -629,6 +1004,11 @@ void FTextLayoutJustify::TestBlocksAreContiguous(const FString& What, const FTex
 }
 
 void FTextLayoutJustify::TestClusterShares(const FString& What, int32 LineViewIndex, TFunctionRef<int32(TCHAR)> GetExpectedShares, bool bSpansWrapWidth)
+{
+	TestUnitShares(What, LineViewIndex, [&GetExpectedShares](const FString& Text, TConstArrayView<int32> Boundaries, const int32 ClusterIndex) { return GetExpectedShares(Text[Boundaries[ClusterIndex]]); }, bSpansWrapWidth);
+}
+
+void FTextLayoutJustify::TestUnitShares(const FString& What, int32 LineViewIndex, TFunctionRef<int32(const FString&, TConstArrayView<int32>, int32)> GetExpectedShares, bool bSpansWrapWidth)
 {
 	using namespace UE::SlateCore::Tests::Private::Justify;
 
@@ -664,7 +1044,7 @@ void FTextLayoutJustify::TestClusterShares(const FString& What, int32 LineViewIn
 		const double Advance = FMath::Abs(GetCaretX(*TextLayout, ClusterEnd) - GetCaretX(*TextLayout, ClusterBegin));
 		const double ReferenceAdvance = FMath::Abs(GetCaretX(*ReferenceLayout, ClusterEnd) - GetCaretX(*ReferenceLayout, ClusterBegin));
 		ExtraAdvances.Add(Advance - ReferenceAdvance);
-		ExpectedShares.Add(GetExpectedShares(Text[ClusterBegin]));
+		ExpectedShares.Add(GetExpectedShares(Text, Boundaries, Index));
 		TotalExtraAdvance += ExtraAdvances.Last();
 		TotalExpectedShares += ExpectedShares.Last();
 	}
@@ -678,7 +1058,7 @@ void FTextLayoutJustify::TestClusterShares(const FString& What, int32 LineViewIn
 	TestTrue(FString::Printf(TEXT("%s: line %d is stretched"), *What, LineViewIndex), Share > PreciseTolerance);
 	for (int32 Index = 0; Index < ExtraAdvances.Num(); ++Index)
 	{
-		TestEqual(FString::Printf(TEXT("%s: line %d: the cluster at %d is followed by %d equal shares of stretched whitespace"), *What, LineViewIndex, Boundaries[Index], ExpectedShares[Index]),
+		TestEqual(FString::Printf(TEXT("%s: line %d: the cluster at %d gets %d equal shares of the stretch"), *What, LineViewIndex, Boundaries[Index], ExpectedShares[Index]),
 			ExtraAdvances[Index], ExpectedShares[Index] * Share, static_cast<double>(PreciseTolerance));
 	}
 
@@ -687,6 +1067,35 @@ void FTextLayoutJustify::TestClusterShares(const FString& What, int32 LineViewIn
 		const double ContentWidth = FMath::Abs(GetCaretX(*TextLayout, ContentEnd) - GetCaretX(*TextLayout, LineView.Range.BeginIndex));
 		TestEqual(FString::Printf(TEXT("%s: line %d spans the wrapping width"), *What, LineViewIndex), ContentWidth, static_cast<double>(TextLayout->GetWrappingWidth() * TextLayout->GetScale()), static_cast<double>(PreciseTolerance));
 	}
+}
+
+void FTextLayoutJustify::TestLinesFollowTheMethod(const FString& What, const ETextJustifyMethod Method, const bool bExpectsGaps)
+{
+	using namespace UE::SlateCore::Tests::Private::Justify;
+	using FLineView = FTextLayout::FLineView;
+
+	// The caller lays out the same text as Left in ReferenceLayout: justification never changes where lines wrap
+	const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+	if (!TestTrue(FString::Printf(TEXT("%s: the text wraps"), *What), LineViews.Num() >= 2)
+		|| !TestEqual(FString::Printf(TEXT("%s: as many lines as Left"), *What), LineViews.Num(), ReferenceLayout->GetLineViews().Num()))
+	{
+		return;
+	}
+
+	int32 NumLinesWithGaps = 0;
+	for (int32 LineViewIndex = 0; LineViewIndex < LineViews.Num(); ++LineViewIndex)
+	{
+		const FLineView& LineView = LineViews[LineViewIndex];
+		if (IsLastViewOfModel(LineViews, LineViewIndex))
+		{
+			TestTrue(FString::Printf(TEXT("%s: line %d ends its paragraph and is not stretched"), *What, LineViewIndex), LineView.BlockJustificationExpansions.IsEmpty());
+			continue;
+		}
+		NumLinesWithGaps += LineView.InteriorJustificationGaps.IsEmpty() && LineView.BlockJustificationGaps.IsEmpty() ? 0 : 1;
+		TestBlocksAreContiguous(FString::Printf(TEXT("%s: line %d"), *What, LineViewIndex), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+		TestUnitShares(What, LineViewIndex, [Method](const FString& Text, TConstArrayView<int32> Boundaries, const int32 ClusterIndex) { return GetExpectedShares(Method, Text, Boundaries, ClusterIndex); });
+	}
+	TestTrue(FString::Printf(TEXT("%s: the stretched lines have gaps between their glyphs, or none as expected"), *What), (NumLinesWithGaps > 0) == bExpectsGaps);
 }
 
 void FTextLayoutJustify::TestJustifiedLinesSpanWrapWidth(float Scale)
@@ -866,7 +1275,8 @@ void FTextLayoutJustify::TestHitTestRoundTrip(const FString& Paragraph, ETextFlo
 		if (Block->GetTextRange().BeginIndex > LineView.Range.BeginIndex && !IsWhitespaceBlock(*TextLayout, LineView, Block))
 		{
 			const bool bIsRightToLeft = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::RightToLeft;
-			const float LeadingEdge = Block->GetLocation().X + (bIsRightToLeft ? Block->GetBlockSize().X : 0.0f);
+			// The glyphs of a block with gaps between them span its display width without the gaps beside it
+			const float LeadingEdge = Block->GetLocation().X + (bIsRightToLeft ? LineView.GetBlockGlyphsWidth(BlockIndex) : 0.0f);
 			const FVector2D CaretLocation = FVector2D(FVector2f(TextLayout->GetLocationAt(FTextLocation(0, Block->GetTextRange().BeginIndex), false)));
 			TestEqual(FString::Printf(TEXT("Caret before block %d is at the block"), BlockIndex), CaretLocation.X, static_cast<double>(LeadingEdge + DisplayOffset), static_cast<double>(Tolerance));
 		}
@@ -2655,6 +3065,36 @@ void FTextLayoutJustify::Define()
 		TestEqual(TEXT("The first line ink spans the wrapping width"), InkExtent.Value - InkExtent.Key, ExactWidth, Tolerance);
 	});
 
+	It("KeepsTheSpacesAroundAFormatCharacterOutsideTheBmpAtALineEndUnstretched", [this]()
+	{
+		// A line can end with a space, a language tag (U+E0001) and another space.
+		// The tag is no more content than a ZWSP is, so neither space is stretched under any method
+		const FString Text = TEXT("Alpha beta \U000E0001 gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron.");
+		const int32 TrailingBegin = Text.Find(TEXT(" \U000E0001 "));
+		const int32 LineEnd = TrailingBegin + 4;
+		LayoutParagraphs(*ReferenceLayout, { Text }, ETextJustify::Left, 1.0f, 1000.0f);
+		const float WrapAfterTrailingSpaces = ReferenceLayout->GetLocationAt(FTextLocation(0, LineEnd), false).X + 2.0f;
+		for (const ETextJustifyMethod Method : { ETextJustifyMethod::InterWord, ETextJustifyMethod::InterCharacter, ETextJustifyMethod::Auto })
+		{
+			const FString What = UEnum::GetValueAsString(Method);
+			TextLayout->SetJustificationMethod(Method);
+			LayoutParagraphs(*TextLayout, { Text }, ETextJustify::Justify, 1.0f, WrapAfterTrailingSpaces);
+			const FLineView& LineView = TextLayout->GetLineViews()[0];
+			if (!TestEqual(FString::Printf(TEXT("%s: the first line ends after the second space"), *What), LineView.Range.EndIndex, LineEnd)
+				|| !TestFalse(FString::Printf(TEXT("%s: the first line is stretched"), *What), LineView.BlockJustificationExpansions.IsEmpty()))
+			{
+				continue;
+			}
+			for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); ++BlockIndex)
+			{
+				if (LineView.Blocks[BlockIndex]->GetTextRange().BeginIndex >= TrailingBegin)
+				{
+					TestEqual(FString::Printf(TEXT("%s: trailing block %d is not stretched"), *What, BlockIndex), GetExpansion(LineView, BlockIndex), 0.0f);
+				}
+			}
+		}
+	});
+
 	It("StretchesLinesWrappedPerCharacter", [this]()
 	{
 		// A line break iterator that keeps the whole paragraph as one candidate makes it wrap per character,
@@ -2794,6 +3234,1064 @@ void FTextLayoutJustify::Define()
 		}
 		TestEqual(TEXT("The bullets drawn inside the clip are as wide as the whole password"), DrawnWidth, PasswordWidth, static_cast<double>(Tolerance));
 	});
+
+	It("StretchesEveryClusterBoundaryInterCharacter", [this]()
+	{
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { ParagraphText }, ETextJustify::Justify);
+		LayoutParagraphs(*ReferenceLayout, { ParagraphText }, ETextJustify::Left);
+		TestLinesFollowTheMethod(TEXT("InterCharacter"), ETextJustifyMethod::InterCharacter);
+
+		// Changing the method lays the lines out again, and InterWord is the default
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterWord);
+		TextLayout->UpdateIfNeeded();
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		for (int32 LineViewIndex = 0; LineViewIndex + 1 < LineViews.Num(); ++LineViewIndex)
+		{
+			TestTrue(FString::Printf(TEXT("InterWord again: line %d has no gaps between glyphs"), LineViewIndex), LineViews[LineViewIndex].InteriorJustificationGaps.IsEmpty() && LineViews[LineViewIndex].BlockJustificationGaps.IsEmpty());
+			TestBlocksAreContiguous(FString::Printf(TEXT("InterWord again: line %d"), LineViewIndex), LineViews[LineViewIndex], PreciseTolerance);
+		}
+		TestTrue(TEXT("InterWord is the default method"), ReferenceLayout->GetJustificationMethod() == ETextJustifyMethod::InterWord);
+	});
+
+	It("HitTestsAndHighlightsTheGapsBetweenGlyphs", [this]()
+	{
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		TArray<bool> Directions = { false };
+#if UE_ENABLE_ICU
+		// Without ICU, bidirectional analysis lays every character out left to right
+		Directions.Add(true);
+#endif
+		for (const bool bIsRightToLeft : Directions)
+		{
+			const FString& Paragraph = bIsRightToLeft ? HebrewParagraphText : ParagraphText;
+			const ETextFlowDirection FlowDirection = bIsRightToLeft ? ETextFlowDirection::RightToLeft : ETextFlowDirection::LeftToRight;
+			TextLayout->SetTextFlowDirection(FlowDirection);
+			ReferenceLayout->SetTextFlowDirection(FlowDirection);
+			LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+			LayoutParagraphs(*ReferenceLayout, { Paragraph }, ETextJustify::Left);
+			TestLinesFollowTheMethod(bIsRightToLeft ? TEXT("InterCharacter RTL") : TEXT("InterCharacter LTR"), ETextJustifyMethod::InterCharacter);
+			TestHitTestRoundTrip(Paragraph, FlowDirection);
+			TestHighlightsFollowExpansions(Paragraph, FlowDirection);
+		}
+		TestHitTestRoundTrip(ParagraphText, ETextFlowDirection::LeftToRight, 1.5f);
+		TestHighlightsFollowExpansions(ParagraphText, ETextFlowDirection::LeftToRight, 1.5f);
+		TestFalse(TEXT("At DPI scale, the first line has gaps between its glyphs"), TextLayout->GetLineViews()[0].InteriorJustificationGaps.IsEmpty());
+	});
+
+	It("StretchesIdeographicBoundariesAndWordSeparatorsUnderAuto", [this]()
+	{
+		// Kana, ideographs and their punctuation take gaps on both sides, Hangul and Latin only at their spaces
+		const FString MixedParagraphText = TEXT("The Unreal Engine \u306F\u30B2\u30FC\u30E0\u3084\u6620\u50CF\u3092\u4F5C\u308B\u305F\u3081\u306E tools \u3067\u3059\u3002 \uD55C\uAD6D\uC5B4 \uBB38\uC7A5\uC740 \uB744\uC5B4\uC4F0\uAE30\uB97C \uD569\uB2C8\uB2E4 and \u65E5\u672C\u8A9E\u306E\u6587\u7AE0, mixed with enough English words to wrap.");
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::Auto);
+		TArray<const FString*> Paragraphs = { &MixedParagraphText };
+#if UE_ENABLE_ICU
+		// Without ICU, line breaking only breaks at spaces, which U+3000 isn't one of, so Japanese doesn't wrap
+		Paragraphs.Append({ &CJKParagraphText, &IdeographicSpaceParagraphText });
+#endif
+		for (const FString* Paragraph : Paragraphs)
+		{
+			LayoutParagraphs(*TextLayout, { *Paragraph }, ETextJustify::Justify);
+			LayoutParagraphs(*ReferenceLayout, { *Paragraph }, ETextJustify::Left);
+			TestLinesFollowTheMethod(FString::Printf(TEXT("Auto \"%.8s\""), **Paragraph), ETextJustifyMethod::Auto);
+		}
+
+		// Latin text has no ideographic boundaries, so Auto stretches it as InterWord does
+		LayoutParagraphs(*TextLayout, { ParagraphText }, ETextJustify::Justify);
+		LayoutParagraphs(*ReferenceLayout, { ParagraphText }, ETextJustify::Justify);
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		const TArray<FLineView>& ReferenceLineViews = ReferenceLayout->GetLineViews();
+		if (TestEqual(TEXT("Latin: Auto has the lines of InterWord"), LineViews.Num(), ReferenceLineViews.Num()))
+		{
+			for (int32 LineViewIndex = 0; LineViewIndex < LineViews.Num(); ++LineViewIndex)
+			{
+				if (TestEqual(FString::Printf(TEXT("Latin: line %d has the blocks of InterWord"), LineViewIndex), LineViews[LineViewIndex].Blocks.Num(), ReferenceLineViews[LineViewIndex].Blocks.Num()))
+				{
+					for (int32 BlockIndex = 0; BlockIndex < LineViews[LineViewIndex].Blocks.Num(); ++BlockIndex)
+					{
+						TestEqual(FString::Printf(TEXT("Latin: line %d block %d is where InterWord puts it"), LineViewIndex, BlockIndex), LineViews[LineViewIndex].Blocks[BlockIndex]->GetLocation().X, ReferenceLineViews[LineViewIndex].Blocks[BlockIndex]->GetLocation().X);
+					}
+				}
+			}
+		}
+
+		// InterWord leaves text without word separators as Left
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterWord);
+		LayoutParagraphs(*TextLayout, { CJKParagraphText }, ETextJustify::Justify);
+		for (const FLineView& LineView : TextLayout->GetLineViews())
+		{
+			TestTrue(TEXT("InterWord CJK: no line is stretched"), LineView.BlockJustificationExpansions.IsEmpty());
+		}
+	});
+
+	It("KeepsCursiveLettersJoinedButSpacesTheirDigits", [this]()
+	{
+		// Arabic letters connect, so no gap goes between two of them, while its digits are spaced like other characters
+		const FString ArabicParagraphText = TEXT("\u0645\u0631\u062D\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u0661\u0662\u0663 \u0647\u0630\u0627 \u0646\u0635 \u0639\u0631\u0628\u064A \u0637\u0648\u064A\u0644 \u0639\u0627\u0645 \u0662\u0660\u0662\u0664 \u0645\u0639 \u0623\u0631\u0642\u0627\u0645 \u0648\u0643\u0644\u0645\u0627\u062A \u0643\u062B\u064A\u0631\u0629 \u062C\u062F\u0627 \u0641\u064A \u0627\u0644\u0646\u0647\u0627\u064A\u0629 \u0661\u0662\u0663\u0664 \u0648\u0647\u0630\u0627 \u0643\u0644 \u0634\u064A\u0621.");
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		TextLayout->SetTextFlowDirection(ETextFlowDirection::RightToLeft);
+		ReferenceLayout->SetTextFlowDirection(ETextFlowDirection::RightToLeft);
+		LayoutParagraphs(*TextLayout, { ArabicParagraphText }, ETextJustify::Justify);
+		LayoutParagraphs(*ReferenceLayout, { ArabicParagraphText }, ETextJustify::Left);
+		// Its digits form runs of their own direction, where carets can't measure the gaps, so check where the gaps are
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		if (!TestEqual(TEXT("As many lines as Left"), LineViews.Num(), ReferenceLayout->GetLineViews().Num()) || !TestTrue(TEXT("The text wraps"), LineViews.Num() >= 2))
+		{
+			return;
+		}
+		int32 NumDigitGaps = 0;
+		for (int32 LineViewIndex = 0; LineViewIndex + 1 < LineViews.Num(); ++LineViewIndex)
+		{
+			const FLineView& LineView = LineViews[LineViewIndex];
+			TestBlocksAreContiguous(FString::Printf(TEXT("Line %d"), LineViewIndex), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+			const int32 ContentEnd = GetContentEnd(ArabicParagraphText, LineView.Range);
+			for (int32 TextIndex = LineView.Range.BeginIndex + 1; TextIndex < ContentEnd; ++TextIndex)
+			{
+				const ETestUnit Before = GetTestUnit(ArabicParagraphText, TextIndex - 1);
+				const ETestUnit After = GetTestUnit(ArabicParagraphText, TextIndex);
+				if (Before == ETestUnit::Separator || After == ETestUnit::Separator)
+				{
+					continue;
+				}
+				const bool bHasGap = LineView.InteriorJustificationGaps.ContainsByPredicate([TextIndex](const FLineView::FJustificationGap& Gap) { return Gap.TextIndex == TextIndex; });
+				const bool bJoins = Before == ETestUnit::Cursive && After == ETestUnit::Cursive;
+				TestTrue(FString::Printf(TEXT("Line %d: a gap at %d unless two letters join there"), LineViewIndex, TextIndex), bHasGap == !bJoins);
+				NumDigitGaps += bHasGap ? 1 : 0;
+			}
+		}
+		TestTrue(TEXT("The digits are spaced"), NumDigitGaps > 0);
+	});
+
+	It("NeverPutsAGapInsideAGraphemeCluster", [this]()
+	{
+		const FString ClusterParagraphText = TEXT("Cafe\u0301 na\u0308ive \U0001F468\u200D\U0001F469\u200D\U0001F467 family \u0915\u094D\u0937\u0924\u094D\u0930\u093F\u092F words \U0002000B\U0002000C\U0002000D\U0002000E and some more text to wrap the paragraph over several lines.");
+		const TSet<int32> GraphemeBoundaries = GetGraphemeBoundaries(ClusterParagraphText);
+		if (GraphemeBoundaries.Contains(ClusterParagraphText.Find(TEXT("\u0301"))))
+		{
+			AddInfo(TEXT("Skipped: without ICU, the grapheme iterator puts a boundary before a combining mark"));
+			return;
+		}
+		for (const ETextJustifyMethod Method : { ETextJustifyMethod::InterCharacter, ETextJustifyMethod::Auto })
+		{
+			const TCHAR* What = (Method == ETextJustifyMethod::Auto) ? TEXT("Auto") : TEXT("InterCharacter");
+			TextLayout->SetJustificationMethod(Method);
+			LayoutParagraphs(*TextLayout, { ClusterParagraphText }, ETextJustify::Justify);
+			const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+			int32 NumGaps = 0;
+			for (int32 LineViewIndex = 0; LineViewIndex < LineViews.Num(); ++LineViewIndex)
+			{
+				const FLineView& LineView = LineViews[LineViewIndex];
+				for (const FLineView::FJustificationGap& Gap : LineView.InteriorJustificationGaps)
+				{
+					++NumGaps;
+					TestTrue(FString::Printf(TEXT("%s: the gap at %d is at a grapheme boundary"), What, Gap.TextIndex), GraphemeBoundaries.Contains(Gap.TextIndex));
+				}
+				if (!IsLastViewOfModel(LineViews, LineViewIndex))
+				{
+					TestBlocksAreContiguous(FString::Printf(TEXT("%s: line %d"), What, LineViewIndex), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+				}
+			}
+			TestTrue(FString::Printf(TEXT("%s: the lines have gaps between their glyphs"), What), NumGaps > 0);
+		}
+
+		// Ideographs outside the BMP are ideographs too: under Auto, each of U+2000C..U+2000E has a gap before it,
+		// unless it starts a line or is on the last one
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::Auto);
+		LayoutParagraphs(*TextLayout, { ClusterParagraphText }, ETextJustify::Justify);
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		const int32 FirstIdeograph = ClusterParagraphText.Find(TEXT("\U0002000B"));
+		int32 NumCheckedIdeographs = 0;
+		for (int32 TextIndex = FirstIdeograph + 2; TextIndex <= FirstIdeograph + 6; TextIndex += 2)
+		{
+			const int32 LineViewIndex = LineViews.IndexOfByPredicate([TextIndex](const FLineView& LineView) { return LineView.Range.Contains(TextIndex); });
+			if (LineViewIndex == INDEX_NONE || LineViews[LineViewIndex].Range.BeginIndex == TextIndex || IsLastViewOfModel(LineViews, LineViewIndex))
+			{
+				continue;
+			}
+			++NumCheckedIdeographs;
+			TestTrue(FString::Printf(TEXT("Auto: a gap goes before the ideograph at %d, outside the BMP"), TextIndex),
+				LineViews[LineViewIndex].InteriorJustificationGaps.ContainsByPredicate([TextIndex](const FLineView::FJustificationGap& Gap) { return Gap.TextIndex == TextIndex; }));
+		}
+		TestTrue(TEXT("Auto: some ideograph outside the BMP is inside a stretched line"), NumCheckedIdeographs > 0);
+	});
+
+	It("GivesFormatCharactersNoShareOfTheirOwn", [this]()
+	{
+		// The gap between two letters goes after the format characters between them, once,
+		// also outside the BMP (U+E0001)
+		const FString FormatParagraphText = TEXT("Alpha\u200Bbeta gam\u2060ma de\u200Elta epsilon zeta eta theta io\u2060ta kap\U000E0001pa lambda mu nu xi omicron pi rho sigma tau upsilon.");
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { FormatParagraphText }, ETextJustify::Justify);
+		LayoutParagraphs(*ReferenceLayout, { FormatParagraphText }, ETextJustify::Left);
+		TestLinesFollowTheMethod(TEXT("InterCharacter with format characters"), ETextJustifyMethod::InterCharacter);
+	});
+
+	It("PutsSeamGapsBetweenBlocksAndKeepsTheirCaretsHitTestsAndHighlights", [this]()
+	{
+		TArray<bool> Directions = { false };
+#if UE_ENABLE_ICU
+		// Without ICU, bidirectional analysis lays every character out left to right
+		Directions.Add(true);
+#endif
+		for (const bool bIsRightToLeft : Directions)
+		{
+			const TCHAR* What = bIsRightToLeft ? TEXT("RTL") : TEXT("LTR");
+			const FString Paragraph = bIsRightToLeft ? HebrewParagraphText : FString(TEXT("Alpha betae\u0301 gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron."));
+			// A run renderer splits a word into blocks at Seam, and in LTR also splits a cluster at SplitCluster
+			const int32 Seam = bIsRightToLeft ? 2 : 8;
+			const int32 SplitCluster = bIsRightToLeft ? Seam + 3 : 11;
+			const ETextFlowDirection FlowDirection = bIsRightToLeft ? ETextFlowDirection::RightToLeft : ETextFlowDirection::LeftToRight;
+			TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+			TextLayout->SetTextFlowDirection(FlowDirection);
+			ReferenceLayout->SetTextFlowDirection(FlowDirection);
+			LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+			LayoutParagraphs(*ReferenceLayout, { Paragraph }, ETextJustify::Left);
+			TextLayout->SetRunRenderers({ FTextRunRenderer(0, FTextRange(Seam, SplitCluster), FSlateTextHighlightRunRenderer::Create()) });
+			TextLayout->UpdateIfNeeded();
+			TestLinesFollowTheMethod(FString::Printf(TEXT("%s seams"), What), ETextJustifyMethod::InterCharacter);
+
+			const FLineView& LineView = TextLayout->GetLineViews()[0];
+			const int32 EarlierBlockIndex = FindBlockIndex(LineView, Seam - 1);
+			const int32 LaterBlockIndex = FindBlockIndex(LineView, Seam);
+			if (!TestTrue(FString::Printf(TEXT("%s: the run renderer splits the word into blocks with gaps beside them"), What), EarlierBlockIndex != INDEX_NONE && LaterBlockIndex != INDEX_NONE && LaterBlockIndex != EarlierBlockIndex && !LineView.BlockJustificationGaps.IsEmpty()))
+			{
+				continue;
+			}
+
+			// The logically earlier block owns the gap: after it in LTR, before it (on its left) in RTL
+			const float Gap = bIsRightToLeft ? LineView.BlockJustificationGaps[EarlierBlockIndex].Before : LineView.BlockJustificationGaps[EarlierBlockIndex].After;
+			TestTrue(FString::Printf(TEXT("%s: the seam has a gap"), What), Gap > PreciseTolerance);
+			TestEqual(FString::Printf(TEXT("%s: the later block has no gap of its own at the seam"), What), bIsRightToLeft ? LineView.BlockJustificationGaps[LaterBlockIndex].After : LineView.BlockJustificationGaps[LaterBlockIndex].Before, 0.0f);
+
+			// The earlier block also has gaps between its glyphs, so its block size doesn't reach the seam gap
+			const TSharedRef<ILayoutBlock>& EarlierBlock = LineView.Blocks[EarlierBlockIndex];
+			const float DisplayOffset = TextLayout->GetLineViewHorizontalDisplayOffset(LineView);
+			const float EarlierDisplayLeft = GetBlockDisplayLeft(LineView, EarlierBlockIndex);
+			const double GapMiddle = DisplayOffset + (bIsRightToLeft ? EarlierDisplayLeft + Gap * 0.5f : EarlierDisplayLeft + LineView.GetBlockDisplayWidth(EarlierBlockIndex) - Gap * 0.5f);
+			const double EarlierGlyphsLeft = DisplayOffset + EarlierBlock->GetLocation().X;
+			const double EarlierGlyphsRight = EarlierGlyphsLeft + LineView.GetBlockGlyphsWidth(EarlierBlockIndex);
+			TestTrue(FString::Printf(TEXT("%s: the probe is outside the glyphs of the earlier block"), What), bIsRightToLeft ? GapMiddle < EarlierGlyphsLeft : GapMiddle > EarlierGlyphsRight);
+			const double LineMiddleY = LineView.OffsetY + TextLayout->GetVerticalDisplayOffset() + LineView.TextHeight * 0.5f;
+			TestEqual(FString::Printf(TEXT("%s: hitting the seam gap returns the seam"), What), TextLayout->GetTextLocationAt(FVector2D(GapMiddle, LineMiddleY)).GetOffset(), Seam);
+
+			// The highlight of the renderer covers its blocks and the gap the earlier one owns,
+			// up to the carets at its ends
+			const TArray<TPair<double, double>> Boxes = PaintBoxes(*TextLayout);
+			const double StartCaret = TextLayout->GetLocationAt(FTextLocation(0, Seam), false).X;
+			const double EndCaret = TextLayout->GetLocationAt(FTextLocation(0, SplitCluster), bIsRightToLeft).X;
+			if (TestTrue(FString::Printf(TEXT("%s: the run renderer paints a highlight"), What), Boxes.Num() >= 1))
+			{
+				TestEqual(FString::Printf(TEXT("%s: the highlight starts at a caret"), What), Boxes[0].Key, FMath::Min(StartCaret, EndCaret), static_cast<double>(PreciseTolerance));
+				TestEqual(FString::Printf(TEXT("%s: the highlight ends at a caret"), What), Boxes.Last().Value, FMath::Max(StartCaret, EndCaret), static_cast<double>(PreciseTolerance));
+				for (int32 BoxIndex = 0; BoxIndex + 1 < Boxes.Num(); ++BoxIndex)
+				{
+					TestEqual(FString::Printf(TEXT("%s: highlight box %d ends where the next starts"), What, BoxIndex), Boxes[BoxIndex].Value, Boxes[BoxIndex + 1].Key, static_cast<double>(PreciseTolerance));
+				}
+			}
+
+			// A cluster split between blocks takes no gap
+			if (!bIsRightToLeft)
+			{
+				const int32 ClusterHeadBlockIndex = FindBlockIndex(LineView, SplitCluster - 1);
+				TestTrue(TEXT("LTR: the run renderer splits e and its accent into two blocks"), ClusterHeadBlockIndex != INDEX_NONE && ClusterHeadBlockIndex != FindBlockIndex(LineView, SplitCluster));
+				if (ClusterHeadBlockIndex != INDEX_NONE)
+				{
+					TestEqual(TEXT("LTR: no gap between e and its accent"), LineView.BlockJustificationGaps[ClusterHeadBlockIndex].After, 0.0f);
+				}
+			}
+		}
+	});
+
+	It("NeverEndsTextWithAnEllipsisInsideAGap", [this]()
+	{
+		const FString Paragraph = TEXT("Alpha beta gamma Antidisestablishment and a few more words to finish the paragraph.");
+		LayoutParagraphs(*ReferenceLayout, { TEXT("\u2026") }, ETextJustify::Left);
+		const TArray<FPaintedGlyphs> EllipsisGlyphs = PaintGlyphs(*ReferenceLayout, FSlateRect(0.0f, 0.0f, 2000.0f, 2000.0f));
+		if (!TestEqual(TEXT("The ellipsis is painted"), EllipsisGlyphs.Num(), 1))
+		{
+			return;
+		}
+		const double EllipsisWidth = EllipsisGlyphs[0].ShapedText->GetMeasuredWidth();
+
+		// The same blocks, with and without their gaps
+		ReferenceLayout->SetJustificationMethod(ETextJustifyMethod::InterWord);
+		LayoutParagraphs(*ReferenceLayout, { Paragraph }, ETextJustify::Justify);
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		const FSlateRect CullingRect(0.0f, 0.0f, 2000.0f, TextLayout->GetLineViews()[0].Size.Y);
+		const TArray<FPaintedGlyphs> Justified = PaintGlyphs(*TextLayout, CullingRect);
+		const TArray<FPaintedGlyphs> Unstretched = PaintGlyphs(*ReferenceLayout, CullingRect);
+		TestFalse(TEXT("The first line has gaps between its glyphs"), TextLayout->GetLineViews()[0].InteriorJustificationGaps.IsEmpty());
+		TestTrue(TEXT("The gaps are glyphs of their own"), CountGapGlyphs(Justified) > 0);
+		if (!TestTrue(TEXT("The first line paints the same text elements with and without gaps"), Justified.Num() > 0 && Justified.Num() == Unstretched.Num()))
+		{
+			return;
+		}
+
+		for (int32 ElementIndex = 0; ElementIndex < Justified.Num(); ++ElementIndex)
+		{
+			const TArray<FShapedGlyphEntry>& Glyphs = Justified[ElementIndex].ShapedText->GetGlyphsToRender();
+			const TArray<FShapedGlyphEntry>& UnstretchedGlyphs = Unstretched[ElementIndex].ShapedText->GetGlyphsToRender();
+			const TArray<FShapedGlyphEntry> TextGlyphs = Glyphs.FilterByPredicate([](const FShapedGlyphEntry& Glyph) { return !IsGapGlyph(Glyph); });
+			if (!TestEqual(FString::Printf(TEXT("Element %d draws every glyph once"), ElementIndex), TextGlyphs.Num(), UnstretchedGlyphs.Num()))
+			{
+				continue;
+			}
+			TArray<double> InkWidths;
+			TArray<double> GlyphEnds;
+			double Pen = 0.0;
+			for (int32 GlyphIndex = 0, TextGlyphIndex = 0; GlyphIndex < Glyphs.Num(); ++GlyphIndex)
+			{
+				Pen += Glyphs[GlyphIndex].XAdvance;
+				if (!IsGapGlyph(Glyphs[GlyphIndex]))
+				{
+					TestEqual(FString::Printf(TEXT("Element %d: glyph %d keeps its advance"), ElementIndex, TextGlyphIndex), static_cast<int32>(Glyphs[GlyphIndex].XAdvance), static_cast<int32>(UnstretchedGlyphs[TextGlyphIndex].XAdvance));
+					TestEqual(FString::Printf(TEXT("Element %d: glyph %d keeps its offset"), ElementIndex, TextGlyphIndex), static_cast<int32>(Glyphs[GlyphIndex].XOffset), static_cast<int32>(UnstretchedGlyphs[TextGlyphIndex].XOffset));
+					InkWidths.Add(UnstretchedGlyphs[TextGlyphIndex].XAdvance);
+					GlyphEnds.Add(Pen);
+					++TextGlyphIndex;
+				}
+			}
+
+			// Clip at every pixel of the element: the batcher ends the text with the ellipsis right after a glyph,
+			// never inside a gap, and inside the clip
+			for (double ClipRight = 1.0; ClipRight < Pen; ClipRight += 1.0)
+			{
+				const double EllipsisPen = GetBatcherEllipsisPen(Glyphs, InkWidths, ClipRight, EllipsisWidth);
+				if (EllipsisPen <= 0.0)
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("Element %d clipped at %.0f: the ellipsis follows a glyph"), ElementIndex, ClipRight), GlyphEnds.ContainsByPredicate([EllipsisPen](const double End) { return FMath::IsNearlyEqual(End, EllipsisPen); }));
+				TestTrue(FString::Printf(TEXT("Element %d clipped at %.0f: the ellipsis is inside the clip"), ElementIndex, ClipRight), EllipsisPen + EllipsisWidth < ClipRight + PreciseTolerance);
+			}
+		}
+	});
+
+	It("GivesTheEllipsisOnlyToABlockWhoseGlyphsAreVisible", [this]()
+	{
+		// A culling rect inside the gap after a block's glyphs, as when a text box scrolls:
+		// the gap holds nothing the block draws, so the block can't end the clipped paragraph with an ellipsis
+		const FString Paragraph = TEXT("Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron.");
+		const int32 Seam = 8;
+		TextLayout->SetTextOverflowPolicy(ETextOverflowPolicy::MultilineEllipsis);
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		TextLayout->SetRunRenderers({ FTextRunRenderer(0, FTextRange(Seam, Seam + 2), FSlateTextHighlightRunRenderer::Create()) });
+		TextLayout->UpdateIfNeeded();
+		if (!TestTrue(TEXT("The paragraph wraps"), TextLayout->GetLineViews().Num() >= 2))
+		{
+			return;
+		}
+
+		const FLineView& LineView = TextLayout->GetLineViews()[0];
+		const int32 BlockIndex = FindBlockIndex(LineView, Seam - 1);
+		if (!TestTrue(TEXT("The run renderer splits the word, and the block before the seam has a gap after its glyphs"),
+			BlockIndex != INDEX_NONE && !LineView.BlockJustificationGaps.IsEmpty() && LineView.BlockJustificationGaps[BlockIndex].After > 0.5f))
+		{
+			return;
+		}
+
+		const TSharedRef<ILayoutBlock>& Block = LineView.Blocks[BlockIndex];
+		const double GlyphsRight = TextLayout->GetLineViewHorizontalDisplayOffset(LineView) + Block->GetLocation().X + LineView.GetBlockGlyphsWidth(BlockIndex);
+		const double Gap = LineView.BlockJustificationGaps[BlockIndex].After;
+		const FSlateRect CullingRect(static_cast<float>(GlyphsRight + Gap * 0.25), 0.0f, static_cast<float>(GlyphsRight + Gap * 0.75), LineView.Size.Y + 1.0f);
+		const TArray<FPaintedTextElement> Elements = PaintTextElements(*TextLayout, CullingRect);
+		TestFalse(TEXT("No text element is asked to end with an ellipsis"), Elements.ContainsByPredicate([](const FPaintedTextElement& Element) { return Element.bForcesEllipsis; }));
+	});
+
+	It("StretchesLongWordsWrappedPerCharacterOnlyInterCharacter", [this]()
+	{
+		const FString LongWords = TEXT("Pneumonoultramicroscopicsilicovolcanoconiosis Supercalifragilisticexpialidocious");
+		for (FTestTextLayout* Layout : { TextLayout.Get(), ReferenceLayout.Get() })
+		{
+			Layout->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+		}
+		LayoutParagraphs(*ReferenceLayout, { LongWords }, ETextJustify::Left);
+		for (const ETextJustifyMethod Method : { ETextJustifyMethod::InterWord, ETextJustifyMethod::Auto })
+		{
+			TextLayout->SetJustificationMethod(Method);
+			LayoutParagraphs(*TextLayout, { LongWords }, ETextJustify::Justify);
+			for (const FLineView& LineView : TextLayout->GetLineViews())
+			{
+				TestTrue(TEXT("Without spaces inside its lines, InterWord and Auto leave the text as Left"), LineView.BlockJustificationExpansions.IsEmpty());
+			}
+		}
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { LongWords }, ETextJustify::Justify);
+		TestLinesFollowTheMethod(TEXT("InterCharacter long words"), ETextJustifyMethod::InterCharacter);
+	});
+
+	It("PassesTheJustificationMethodThroughTheTextWidgets", [this]()
+	{
+		const FText Text = FText::FromString(ParagraphText);
+		// Set explicitly, so that no widget depends on Slate.DefaultTextFlowDirection or Slate.DefaultTextShapingMethod
+		const ETextFlowDirection Flow = ETextFlowDirection::LeftToRight;
+		const ETextShapingMethod Shaping = ETextShapingMethod::FullShaping;
+		auto TestWidget = [this](const TCHAR* What, const TSharedRef<SWidget>& DefaultWidget, const TSharedRef<SWidget>& InterCharacterWidget, TFunctionRef<void(ETextJustifyMethod)> SetDefaultWidgetMethod)
+		{
+			TestEqual(FString::Printf(TEXT("%s: InterWord by default, no gaps between glyphs"), What), CountGapGlyphs(PaintWidgetGlyphs(DefaultWidget)), 0);
+			TestTrue(FString::Printf(TEXT("%s: the InterCharacter argument puts gaps between glyphs"), What), CountGapGlyphs(PaintWidgetGlyphs(InterCharacterWidget)) > 0);
+			SetDefaultWidgetMethod(ETextJustifyMethod::InterCharacter);
+			TestTrue(FString::Printf(TEXT("%s: the setter puts gaps between glyphs"), What), CountGapGlyphs(PaintWidgetGlyphs(DefaultWidget)) > 0);
+			SetDefaultWidgetMethod(ETextJustifyMethod::InterWord);
+			TestEqual(FString::Printf(TEXT("%s: the setter takes them away again"), What), CountGapGlyphs(PaintWidgetGlyphs(DefaultWidget)), 0);
+		};
+
+		{
+			const TSharedRef<STextBlock> Widget = SNew(STextBlock).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping);
+			TestWidget(TEXT("STextBlock"), Widget,
+				SNew(STextBlock).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping).JustificationMethod(ETextJustifyMethod::InterCharacter),
+				[&Widget](const ETextJustifyMethod Method) { Widget->SetJustificationMethod(Method); });
+		}
+		{
+			const TSharedRef<SMultiLineEditableText> Widget = SNew(SMultiLineEditableText).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping);
+			TestWidget(TEXT("SMultiLineEditableText"), Widget,
+				SNew(SMultiLineEditableText).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping).JustificationMethod(ETextJustifyMethod::InterCharacter),
+				[&Widget](const ETextJustifyMethod Method) { Widget->SetJustificationMethod(Method); });
+		}
+		{
+			const TSharedRef<SMultiLineEditableTextBox> Widget = SNew(SMultiLineEditableTextBox).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping);
+			TestWidget(TEXT("SMultiLineEditableTextBox"), Widget,
+				SNew(SMultiLineEditableTextBox).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping).JustificationMethod(ETextJustifyMethod::InterCharacter),
+				[&Widget](const ETextJustifyMethod Method) { Widget->SetJustificationMethod(Method); });
+		}
+#if WITH_FANCY_TEXT
+		{
+			const TSharedRef<SRichTextBlock> Widget = SNew(SRichTextBlock).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping);
+			TestWidget(TEXT("SRichTextBlock"), Widget,
+				SNew(SRichTextBlock).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping).JustificationMethod(ETextJustifyMethod::InterCharacter),
+				[&Widget](const ETextJustifyMethod Method) { Widget->SetJustificationMethod(Method); });
+
+			const TSharedRef<SRichTextBlock> BoundWidget = SNew(SRichTextBlock).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).TextFlowDirection(Flow).TextShapingMethod(Shaping).JustificationMethod_Lambda([]() { return ETextJustifyMethod::InterCharacter; });
+			TestTrue(TEXT("SRichTextBlock: the bound method puts gaps between glyphs"), CountGapGlyphs(PaintWidgetGlyphs(BoundWidget)) > 0);
+		}
+#endif // WITH_FANCY_TEXT
+	});
+
+#if WITH_FANCY_TEXT
+	It("LaysOutARichTextBlockAgainWhenItsBoundMethodChanges", [this]()
+	{
+		ETextJustifyMethod BoundMethod = ETextJustifyMethod::InterWord;
+		const TSharedRef<SRichTextBlock> Widget = SNew(SRichTextBlock).Text(FText::FromString(ParagraphText)).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify)
+			.TextFlowDirection(ETextFlowDirection::LeftToRight).TextShapingMethod(ETextShapingMethod::FullShaping)
+			.JustificationMethod_Lambda([&BoundMethod]() { return BoundMethod; });
+		TestEqual(TEXT("The first frame paints no gaps between glyphs"), CountGapGlyphs(PaintWidgetGlyphs(Widget)), 0);
+
+		// Later frames run as an invalidation root runs them: the bound attributes of the widget are updated,
+		// and only an invalidation for layout prepasses it again
+		TGuardValue<bool> FastUpdatePath(GSlateIsOnFastUpdatePath, true);
+		bool bInvalidatesLayout = false;
+		const FDelegateHandle InvalidatedHandle = FSlateCoreDelegates::OnWidgetInvalidated().AddLambda([&bInvalidatesLayout, &Widget](const FSlateWidgetInvalidatedArgs& Args)
+		{
+			bInvalidatesLayout |= Args.Widget == &Widget.Get() && EnumHasAnyFlags(Args.WidgetReason, EInvalidateWidgetReason::Layout);
+		});
+		auto PaintNextFrame = [&bInvalidatesLayout, &Widget]()
+		{
+			bInvalidatesLayout = false;
+			Widget->UpdateAllAttributes();
+			if (bInvalidatesLayout)
+			{
+				Widget->Invalidate(EInvalidateWidgetReason::Prepass);
+			}
+			return CountGapGlyphs(PaintWidgetGlyphs(Widget));
+		};
+		TestEqual(TEXT("A frame without changes paints no gaps between glyphs"), PaintNextFrame(), 0);
+		BoundMethod = ETextJustifyMethod::InterCharacter;
+		TestTrue(TEXT("The frame after the bound method changes to InterCharacter puts gaps between glyphs"), PaintNextFrame() > 0);
+		BoundMethod = ETextJustifyMethod::InterWord;
+		TestEqual(TEXT("The frame after it changes back to InterWord takes them away"), PaintNextFrame(), 0);
+		FSlateCoreDelegates::OnWidgetInvalidated().Remove(InvalidatedHandle);
+	});
+#endif // WITH_FANCY_TEXT
+
+	It("MovesTheCursorVerticallyFromItsColumnAfterTheMethodChanges", [this]()
+	{
+		const FText Text = FText::FromString(ParagraphText);
+		auto MakeWidget = [&Text](const ETextJustifyMethod Method)
+		{
+			return SNew(SMultiLineEditableText).Text(Text).WrapTextAt(WrapWidth).Justification(ETextJustify::Justify).JustificationMethod(Method)
+				.TextFlowDirection(ETextFlowDirection::LeftToRight).TextShapingMethod(ETextShapingMethod::FullShaping);
+		};
+		auto MoveDown = [](const TSharedRef<SMultiLineEditableText>& Widget)
+		{
+			StaticCastSharedRef<SWidget>(Widget)->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Down, FModifierKeysState(), 0, false, 0, 0));
+			return Widget->GetCursorLocation();
+		};
+		auto MoveDownFrom = [&MoveDown](const TSharedRef<SMultiLineEditableText>& Widget, const int32 Offset)
+		{
+			Widget->SlatePrepass(1.0f);
+			Widget->GoTo(FTextLocation(0, Offset));
+			return MoveDown(Widget);
+		};
+
+		const TSharedRef<SMultiLineEditableText> InterWordWidget = MakeWidget(ETextJustifyMethod::InterWord);
+		const TSharedRef<SMultiLineEditableText> InterCharacterWidget = MakeWidget(ETextJustifyMethod::InterCharacter);
+		const TSharedRef<SMultiLineEditableText> ChangedWidget = MakeWidget(ETextJustifyMethod::InterWord);
+		int32 NumOffsetsTheMethodMoves = 0;
+		for (int32 Offset = 0; Offset <= ParagraphText.Len(); ++Offset)
+		{
+			const FTextLocation Expected = MoveDownFrom(InterCharacterWidget, Offset);
+			NumOffsetsTheMethodMoves += (MoveDownFrom(InterWordWidget, Offset) != Expected) ? 1 : 0;
+
+			ChangedWidget->SetJustificationMethod(ETextJustifyMethod::InterWord);
+			ChangedWidget->SlatePrepass(1.0f);
+			ChangedWidget->GoTo(FTextLocation(0, Offset));
+			ChangedWidget->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+			ChangedWidget->SlatePrepass(1.0f);
+			const FTextLocation Actual = MoveDown(ChangedWidget);
+			TestTrue(FString::Printf(TEXT("Down from offset %d lands where it does when the method was set first (%d:%d, expected %d:%d)"), Offset, Actual.GetLineIndex(), Actual.GetOffset(), Expected.GetLineIndex(), Expected.GetOffset()), Actual == Expected);
+		}
+		TestTrue(TEXT("The method moves some carets out of the column of the line below"), NumOffsetsTheMethodMoves > 0);
+	});
+
+	It("PaintsTheGapsOfRunsThatMakeTheirOwnBlocks", [this]()
+	{
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		TSharedRef<FString> Text = MakeShared<FString>(ParagraphText);
+		TSharedRef<FOwnBlockTextRun> Run = FOwnBlockTextRun::Create(Text, TextStyle, FTextRange(0, Text->Len()));
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, TArray<TSharedRef<IRun>>{ Run });
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+
+		const FSlateRect CullingRect(0.0f, 0.0f, 2000.0f, 2000.0f);
+		const TArray<FPaintedGlyphs> Painted = PaintGlyphs(*TextLayout, CullingRect);
+		TestFalse(TEXT("The first line has gaps between its glyphs"), TextLayout->GetLineViews()[0].InteriorJustificationGaps.IsEmpty());
+		TestTrue(TEXT("The run paints the gaps between the glyphs of its own blocks"), CountGapGlyphs(Painted) > 0);
+		const TArray<FPaintedGlyphs> PaintedAgain = PaintGlyphs(*TextLayout, CullingRect);
+		if (TestEqual(TEXT("Painting again paints the same elements"), PaintedAgain.Num(), Painted.Num()))
+		{
+			for (int32 ElementIndex = 0; ElementIndex < Painted.Num(); ++ElementIndex)
+			{
+				TestTrue(FString::Printf(TEXT("Element %d: the run reuses the glyphs it made for the block"), ElementIndex), Painted[ElementIndex].ShapedText == PaintedAgain[ElementIndex].ShapedText);
+			}
+		}
+
+		int32 NumBlocks = 0;
+		for (const TWeakPtr<FOwnLayoutBlock>& WeakBlock : Run->Blocks)
+		{
+			if (const TSharedPtr<FOwnLayoutBlock> Block = WeakBlock.Pin())
+			{
+				++NumBlocks;
+				TestTrue(FString::Printf(TEXT("Painting leaves block [%d, %d) alone"), Block->GetTextRange().BeginIndex, Block->GetTextRange().EndIndex), Block->IsPaddingUntouched());
+			}
+		}
+		TestTrue(TEXT("The layout uses the run's blocks"), NumBlocks > 0);
+	});
+
+	It("ReleasesTheGlyphsItMadeForTheBlocksOfEarlierLayouts", [this]()
+	{
+		// A text run keeps the glyphs it makes for its justified blocks until its next layout,
+		// also when that layout has no gaps between glyphs
+		const FSlateRect CullingRect(0.0f, 0.0f, 2000.0f, 2000.0f);
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { ParagraphText }, ETextJustify::Justify);
+		TArray<TWeakPtr<const FShapedGlyphSequence>> JustifiedGlyphs;
+		for (const FPaintedGlyphs& Painted : PaintGlyphs(*TextLayout, CullingRect))
+		{
+			if (Painted.ShapedText->GetGlyphsToRender().ContainsByPredicate([](const FShapedGlyphEntry& Glyph) { return IsGapGlyph(Glyph); }))
+			{
+				JustifiedGlyphs.Add(Painted.ShapedText);
+			}
+		}
+		if (!TestFalse(TEXT("InterCharacter paints glyphs with gaps between them"), JustifiedGlyphs.IsEmpty()))
+		{
+			return;
+		}
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterWord);
+		TextLayout->UpdateIfNeeded();
+		TestEqual(TEXT("InterWord paints no gaps between glyphs"), CountGapGlyphs(PaintGlyphs(*TextLayout, CullingRect)), 0);
+		TestTrue(TEXT("The glyphs made for the blocks of the InterCharacter layout are released"), Algo::AllOf(JustifiedGlyphs, [](const TWeakPtr<const FShapedGlyphSequence>& Glyphs) { return !Glyphs.IsValid(); }));
+	});
+
+	It("ReleasesTheGlyphsOfEarlierLayoutsOfARunThatOverridesBeginLayout", [this]()
+	{
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		const TSharedRef<FString> Text = MakeShared<FString>(ParagraphText);
+		const TSharedRef<FOwnBeginLayoutTextRun> Run = FOwnBeginLayoutTextRun::Create(Text, TextStyle, FTextRange(0, Text->Len()));
+		const FSlateRect CullingRect(0.0f, 0.0f, 2000.0f, 2000.0f);
+		auto PaintJustifiedGlyphs = [this, &CullingRect]()
+		{
+			TArray<TWeakPtr<const FShapedGlyphSequence>> JustifiedGlyphs;
+			for (const FPaintedGlyphs& Painted : PaintGlyphs(*TextLayout, CullingRect))
+			{
+				if (Painted.ShapedText->GetGlyphsToRender().ContainsByPredicate([](const FShapedGlyphEntry& Glyph) { return IsGapGlyph(Glyph); }))
+				{
+					JustifiedGlyphs.Add(Painted.ShapedText);
+				}
+			}
+			return JustifiedGlyphs;
+		};
+		auto AreReleased = [](const TArray<TWeakPtr<const FShapedGlyphSequence>>& Glyphs)
+		{
+			return Algo::AllOf(Glyphs, [](const TWeakPtr<const FShapedGlyphSequence>& Sequence) { return !Sequence.IsValid(); });
+		};
+
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, TArray<TSharedRef<IRun>>{ Run });
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+		const TArray<TWeakPtr<const FShapedGlyphSequence>> InterCharacterGlyphs = PaintJustifiedGlyphs();
+		if (!TestFalse(TEXT("InterCharacter paints glyphs with gaps between them"), InterCharacterGlyphs.IsEmpty()))
+		{
+			return;
+		}
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterWord);
+		TextLayout->UpdateIfNeeded();
+		TestTrue(TEXT("InterWord paints no gaps between glyphs"), PaintJustifiedGlyphs().IsEmpty());
+		TestTrue(TEXT("The glyphs made for the blocks of the InterCharacter layout are released"), AreReleased(InterCharacterGlyphs));
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		TextLayout->UpdateIfNeeded();
+		const TArray<TWeakPtr<const FShapedGlyphSequence>> RelaidGlyphs = PaintJustifiedGlyphs();
+		TestFalse(TEXT("InterCharacter paints glyphs with gaps between them again"), RelaidGlyphs.IsEmpty());
+		TestTrue(TEXT("Painting the same layout again reuses its glyphs"), Algo::AllOf(PaintJustifiedGlyphs(), [&RelaidGlyphs](const TWeakPtr<const FShapedGlyphSequence>& Sequence)
+			{
+				return RelaidGlyphs.ContainsByPredicate([Painted = Sequence.Pin()](const TWeakPtr<const FShapedGlyphSequence>& Relaid) { return Painted && Relaid.HasSameObject(Painted.Get()); });
+			}));
+		TextLayout->DirtyLayout();
+		TextLayout->UpdateIfNeeded();
+		TestFalse(TEXT("A new InterCharacter layout paints glyphs with gaps between them"), PaintJustifiedGlyphs().IsEmpty());
+		TestTrue(TEXT("The glyphs made for the blocks of the previous InterCharacter layout are released"), AreReleased(RelaidGlyphs));
+		TestTrue(TEXT("The layout called the override of BeginLayout"), Run->NumLayouts > 0);
+	});
+
+	It("GivesRunsThatDontDrawInteriorGapsOnlyTheSpaceBesideThem", [this]()
+	{
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		TSharedRef<FString> Text = MakeShared<FString>();
+		TArray<TSharedRef<IRun>> Runs;
+		TArray<FTextRange> TightRanges;
+		for (int32 Repeat = 0; Repeat < 4; ++Repeat)
+		{
+			const int32 TextBegin = Text->Len();
+			Text->Append(TEXT("Alpha beta"));
+			Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(TextBegin, Text->Len())));
+			const int32 TightBegin = Text->Len();
+			Text->Append(TEXT("gamma delta epsilon"));
+			TightRanges.Emplace(TightBegin, Text->Len());
+			Runs.Add(FTightTextRun::Create(Text, TextStyle, TightRanges.Last()));
+			const int32 TailBegin = Text->Len();
+			Text->Append((Repeat < 3) ? TEXT("zeta eta theta ") : TEXT("zeta eta theta."));
+			Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(TailBegin, Text->Len())));
+		}
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, MoveTemp(Runs));
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		int32 NumTightBlocks = 0;
+		int32 NumStretchedTightSpaces = 0;
+		int32 NumTightSeamGaps = 0;
+		for (int32 LineViewIndex = 0; LineViewIndex + 1 < LineViews.Num(); ++LineViewIndex)
+		{
+			const FLineView& LineView = LineViews[LineViewIndex];
+			TestBlocksAreContiguous(FString::Printf(TEXT("Line %d"), LineViewIndex), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+			TestFalse(FString::Printf(TEXT("Line %d: the text runs have gaps between their glyphs"), LineViewIndex), LineView.InteriorJustificationGaps.IsEmpty());
+			for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); ++BlockIndex)
+			{
+				const TSharedRef<ILayoutBlock>& Block = LineView.Blocks[BlockIndex];
+				const FTextRange BlockRange = Block->GetTextRange();
+				if (!TightRanges.ContainsByPredicate([&BlockRange](const FTextRange& Range) { return Range.Contains(BlockRange.BeginIndex); }))
+				{
+					continue;
+				}
+				if (IsWhitespaceBlock(*TextLayout, LineView, Block))
+				{
+					NumStretchedTightSpaces += (GetExpansion(LineView, BlockIndex) > PreciseTolerance) ? 1 : 0;
+					continue;
+				}
+				++NumTightBlocks;
+				TestTrue(FString::Printf(TEXT("Line %d: no gap inside block [%d, %d)"), LineViewIndex, BlockRange.BeginIndex, BlockRange.EndIndex), LineView.GetInteriorJustificationGaps(BlockRange).IsEmpty());
+				TestEqual(FString::Printf(TEXT("Line %d: block [%d, %d) draws its glyphs over its size"), LineViewIndex, BlockRange.BeginIndex, BlockRange.EndIndex),
+					LineView.GetBlockGlyphsWidth(BlockIndex), Block->GetBlockSize().X, PreciseTolerance);
+				NumTightSeamGaps += (GetExpansion(LineView, BlockIndex) > PreciseTolerance) ? 1 : 0;
+			}
+		}
+		TestTrue(TEXT("Stretched lines hold blocks of the run"), NumTightBlocks > 0);
+		TestTrue(TEXT("The spaces of the run are stretched"), NumStretchedTightSpaces > 0);
+		TestTrue(TEXT("The blocks of the run get gaps beside them"), NumTightSeamGaps > 0);
+	});
+
+	It("KeepsLigaturesWholeInterCharacter", [this]()
+	{
+		const FString LigatureParagraphText = TEXT("The fifth office files fine financial figures for the firm's fifty profitable affiliates in five fields of finance.");
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { LigatureParagraphText }, ETextJustify::Justify);
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		if (!TestTrue(TEXT("The text wraps"), LineViews.Num() >= 2))
+		{
+			return;
+		}
+
+		const TArray<FPaintedGlyphs> Painted = PaintGlyphs(*TextLayout, FSlateRect(0.0f, 0.0f, 2000.0f, 2000.0f));
+		int32 NumLigatures = 0;
+		for (const FPaintedGlyphs& Element : Painted)
+		{
+			double Pen = Element.Left;
+			for (const FShapedGlyphEntry& Glyph : Element.ShapedText->GetGlyphsToRender())
+			{
+				if (Glyph.NumCharactersInGlyph > 0)
+				{
+					// The text is left-to-right, so the caret before a glyph's first character is at its pen
+					TestEqual(FString::Printf(TEXT("The glyph of the character at %d is drawn at its caret"), Glyph.SourceIndex),
+						Pen, static_cast<double>(TextLayout->GetLocationAt(FTextLocation(0, Glyph.SourceIndex), false).X), 1.0);
+				}
+				for (int32 Offset = 1; Offset < Glyph.NumCharactersInGlyph; ++Offset)
+				{
+					++NumLigatures;
+					const TOptional<bool> bHasGap = HasInteriorGapBefore(LineViews, Glyph.SourceIndex + Offset);
+					TestFalse(FString::Printf(TEXT("No gap inside the glyph of the characters at %d"), Glyph.SourceIndex), bHasGap.Get(false));
+				}
+				Pen += Glyph.XAdvance;
+			}
+		}
+		if (NumLigatures == 0)
+		{
+			AddWarning(TEXT("The default font forms no ligature of these characters, so this test checks nothing about them"));
+		}
+		TestTrue(TEXT("The stretched lines have gaps between their glyphs"), LineViews[0].InteriorJustificationGaps.Num() > 0);
+		for (int32 LineViewIndex = 0; LineViewIndex + 1 < LineViews.Num(); ++LineViewIndex)
+		{
+			TestBlocksAreContiguous(FString::Printf(TEXT("Line %d"), LineViewIndex), LineViews[LineViewIndex], PreciseTolerance, /*bAllowsGaps*/true);
+		}
+	});
+
+	It("TreatsAdjacentImagesAsOneUnitInterCharacter", [this]()
+	{
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		static FSlateBrush ImageBrush;
+		ImageBrush.ImageSize = FVector2f(16.0f, 16.0f);
+
+		// Two images between the letters of a word, the first word of a paragraph long enough to wrap
+		TSharedRef<FString> Text = MakeShared<FString>(TEXT("Alpha beta\uFFFC\uFFFCgamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho."));
+		const int32 FirstImageIndex = Text->Find(TEXT("\uFFFC"));
+		TArray<TSharedRef<IRun>> Runs;
+		Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(0, FirstImageIndex)));
+		Runs.Add(FSlateImageRun::Create(FRunInfo(), Text, &ImageBrush, TAttribute<int16>(int16(0)), FTextRange(FirstImageIndex, FirstImageIndex + 1)));
+		Runs.Add(FSlateImageRun::Create(FRunInfo(), Text, &ImageBrush, TAttribute<int16>(int16(0)), FTextRange(FirstImageIndex + 1, FirstImageIndex + 2)));
+		Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(FirstImageIndex + 2, Text->Len())));
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, MoveTemp(Runs));
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+
+		if (!TestTrue(TEXT("The text wraps, so its first line is stretched"), TextLayout->GetLineViews().Num() >= 2))
+		{
+			return;
+		}
+		const FLineView& LineView = TextLayout->GetLineViews()[0];
+		const int32 FirstImageBlockIndex = FindBlockIndex(LineView, FirstImageIndex);
+		const int32 SecondImageBlockIndex = FindBlockIndex(LineView, FirstImageIndex + 1);
+		if (!TestTrue(TEXT("The images are on the first line"), FirstImageBlockIndex > 0 && SecondImageBlockIndex == FirstImageBlockIndex + 1)
+			|| !TestFalse(TEXT("The first line has gaps beside blocks"), LineView.BlockJustificationGaps.IsEmpty()))
+		{
+			return;
+		}
+		TestBlocksAreContiguous(TEXT("Line 0"), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+		for (const int32 ImageBlockIndex : { FirstImageBlockIndex, SecondImageBlockIndex })
+		{
+			TestEqual(FString::Printf(TEXT("Image block %d keeps its size"), ImageBlockIndex), LineView.GetBlockGlyphsWidth(ImageBlockIndex), ImageBrush.ImageSize.X, PreciseTolerance);
+		}
+		TestTrue(TEXT("A gap goes between the letters and the first image"), LineView.BlockJustificationGaps[FirstImageBlockIndex - 1].After > PreciseTolerance);
+		TestEqual(TEXT("No gap goes between the two images"), LineView.BlockJustificationGaps[FirstImageBlockIndex].After + LineView.BlockJustificationGaps[SecondImageBlockIndex].Before, 0.0f);
+		TestTrue(TEXT("A gap goes between the second image and the letters"), LineView.BlockJustificationGaps[SecondImageBlockIndex].After > PreciseTolerance);
+	});
+
+	It("FollowsTheJoiningOfEachCharacter", [this]()
+	{
+		// Mongolian letters around U+1807 (joins on both sides) and U+180A (causes joining), Mongolian digits,
+		// letters of Arabic Extended-C and Chorasmian, a Mongolian Supplement birga between Mongolian letters,
+		// then Tangut, Khitan and Nushu
+		const FString Samples[] = {
+			TEXT("\u182A\u1807\u1820"), TEXT("\u1820\u180A\u182D"), TEXT("\u1811\u1812"),
+			TEXT("\U00010EC3\U00010EC4"), TEXT("\U00010FB0\U00010FB2"), TEXT("\u1820\U00011660\u1820"),
+			TEXT("\U00017000\U00017001\U00017002"), TEXT("\U00018B00\U00018B01\U00018B02"), TEXT("\U0001B170\U0001B171\U0001B172"),
+		};
+		FString Paragraph;
+		TArray<int32> SampleBegins;
+		for (const FString& Sample : Samples)
+		{
+			Paragraph += TEXT("word ");
+			SampleBegins.Add(Paragraph.Len());
+			Paragraph += Sample + TEXT(" ");
+		}
+		Paragraph += TEXT("and enough Latin words to wrap the paragraph over several lines of text.");
+
+		auto TestGap = [this](const TCHAR* What, const TArray<FLineView>& LineViews, const int32 TextIndex, const bool bExpectsGap)
+		{
+			const TOptional<bool> bHasGap = HasInteriorGapBefore(LineViews, TextIndex);
+			if (TestTrue(FString::Printf(TEXT("%s: inside a stretched line"), What), bHasGap.IsSet()))
+			{
+				TestEqual(FString::Printf(TEXT("%s: a gap or none as expected"), What), bHasGap.GetValue(), bExpectsGap);
+			}
+		};
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		TestGap(TEXT("No gap before U+1807"), TextLayout->GetLineViews(), SampleBegins[0] + 1, false);
+		TestGap(TEXT("No gap after U+1807"), TextLayout->GetLineViews(), SampleBegins[0] + 2, false);
+		TestGap(TEXT("No gap before U+180A"), TextLayout->GetLineViews(), SampleBegins[1] + 1, false);
+		TestGap(TEXT("No gap after U+180A"), TextLayout->GetLineViews(), SampleBegins[1] + 2, false);
+		TestGap(TEXT("Mongolian digits are spaced"), TextLayout->GetLineViews(), SampleBegins[2] + 1, true);
+		TestGap(TEXT("No gap between letters of Arabic Extended-C"), TextLayout->GetLineViews(), SampleBegins[3] + 2, false);
+		TestGap(TEXT("No gap between Chorasmian letters"), TextLayout->GetLineViews(), SampleBegins[4] + 2, false);
+		TestGap(TEXT("A gap before a Mongolian Supplement birga"), TextLayout->GetLineViews(), SampleBegins[5] + 1, true);
+		TestGap(TEXT("A gap after a Mongolian Supplement birga"), TextLayout->GetLineViews(), SampleBegins[5] + 3, true);
+
+#if UE_ENABLE_ICU // Without ICU, Auto only knows the main ideographic blocks, which leave out Tangut, Khitan and Nushu
+		// A line can break between two ideographs, so only those after the first that don't start a line are checked
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::Auto);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		const TCHAR* IdeographicScripts[] = { TEXT("Tangut"), TEXT("Khitan"), TEXT("Nushu") };
+		for (int32 ScriptIndex = 0; ScriptIndex < UE_ARRAY_COUNT(IdeographicScripts); ++ScriptIndex)
+		{
+			int32 NumChecked = 0;
+			for (const int32 TextIndex : { SampleBegins[6 + ScriptIndex] + 2, SampleBegins[6 + ScriptIndex] + 4 })
+			{
+				const TOptional<bool> bHasGap = HasInteriorGapBefore(TextLayout->GetLineViews(), TextIndex);
+				if (bHasGap.IsSet())
+				{
+					++NumChecked;
+					TestTrue(FString::Printf(TEXT("Auto: a gap before the %s character at %d"), IdeographicScripts[ScriptIndex], TextIndex), bHasGap.GetValue());
+				}
+			}
+			TestTrue(FString::Printf(TEXT("Auto: some %s character is inside a stretched line"), IdeographicScripts[ScriptIndex]), NumChecked > 0);
+		}
+#endif
+	});
+
+#if UE_ENABLE_ICU
+	It("TakesTheIdeographicCharactersOfAutoFromTheUnicodeData", [this]()
+	{
+		// Parenthesized Hangul, Tangut Components Supplement (Unicode 17), small form variants,
+		// fullwidth Latin and emoji.
+		// Each sample is three units, so the boundaries before its second and third units are checked.
+		struct FSample
+		{
+			const TCHAR* What;
+			FString Text;
+			bool bExpectsGaps;
+		};
+		const FSample Samples[] = {
+			{ TEXT("parenthesized Hangul"), TEXT("\u3200\u3201\u3202"), false },
+			{ TEXT("Tangut Components Supplement"), TEXT("\U00018D80\U00018D81\U00018D82"), true },
+			{ TEXT("small form variants"), TEXT("\uFE50\uFE51\uFE52"), true },
+			{ TEXT("fullwidth Latin"), TEXT("\uFF21\uFF22\uFF23"), true },
+			{ TEXT("emoji"), TEXT("\U0001F389\U0001F38A\U0001F38B"), false },
+		};
+		FString Paragraph;
+		TArray<int32> SampleBegins;
+		for (const FSample& Sample : Samples)
+		{
+			Paragraph += TEXT("word ");
+			SampleBegins.Add(Paragraph.Len());
+			Paragraph += Sample.Text + TEXT(" ");
+		}
+		Paragraph += TEXT("and enough Latin words to wrap the paragraph over several lines of text.");
+
+		// A line can break between these units, so only the boundaries that don't start a line are checked
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::Auto);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		for (int32 SampleIndex = 0; SampleIndex < UE_ARRAY_COUNT(Samples); ++SampleIndex)
+		{
+			const FSample& Sample = Samples[SampleIndex];
+			const int32 UnitLen = Sample.Text.Len() / 3;
+			int32 NumChecked = 0;
+			for (const int32 TextIndex : { SampleBegins[SampleIndex] + UnitLen, SampleBegins[SampleIndex] + 2 * UnitLen })
+			{
+				const TOptional<bool> bHasGap = HasInteriorGapBefore(TextLayout->GetLineViews(), TextIndex);
+				if (bHasGap.IsSet())
+				{
+					++NumChecked;
+					TestEqual(FString::Printf(TEXT("Auto: a gap or none before the %s character at %d"), Sample.What, TextIndex), bHasGap.GetValue(), Sample.bExpectsGaps);
+				}
+			}
+			TestTrue(FString::Printf(TEXT("Auto: some %s character is inside a stretched line"), Sample.What), NumChecked > 0);
+		}
+	});
+
+	It("TakesTheCursiveCharactersFromTheUnicodeData", [this]()
+	{
+		// Arabic symbols and the Arabic Extended-C symbols (Unicode 17) are spaced, while a hamza after an alef
+		// and isolated presentation forms, which don't join their neighbours, are inside their words.
+		// Each sample is three units, so the boundaries before its second and third units are checked.
+		struct FSample
+		{
+			const TCHAR* What;
+			FString Text;
+			bool bExpectsGaps;
+		};
+		const FSample Samples[] = {
+			{ TEXT("Arabic symbols"), TEXT("\u0628\uFBB2\u0628"), true },
+			{ TEXT("Arabic Extended-C symbols"), TEXT("\U00010ED1\U00010ED2\U00010ED3"), true },
+			{ TEXT("hamza"), TEXT("\u0645\u0627\u0621"), false },
+			{ TEXT("isolated presentation forms"), TEXT("\uFEA9\uFE8D\uFEAD"), false },
+		};
+		FString Paragraph;
+		TArray<int32> SampleBegins;
+		for (const FSample& Sample : Samples)
+		{
+			Paragraph += TEXT("word ");
+			SampleBegins.Add(Paragraph.Len());
+			Paragraph += Sample.Text + TEXT(" ");
+		}
+		Paragraph += TEXT("and enough Latin words to wrap the paragraph over several lines of text.");
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		for (int32 SampleIndex = 0; SampleIndex < UE_ARRAY_COUNT(Samples); ++SampleIndex)
+		{
+			const FSample& Sample = Samples[SampleIndex];
+			const int32 UnitLen = Sample.Text.Len() / 3;
+			int32 NumChecked = 0;
+			for (const int32 TextIndex : { SampleBegins[SampleIndex] + UnitLen, SampleBegins[SampleIndex] + 2 * UnitLen })
+			{
+				const TOptional<bool> bHasGap = HasInteriorGapBefore(TextLayout->GetLineViews(), TextIndex);
+				if (bHasGap.IsSet())
+				{
+					++NumChecked;
+					TestEqual(FString::Printf(TEXT("InterCharacter: a gap or none before the %s character at %d"), Sample.What, TextIndex), bHasGap.GetValue(), Sample.bExpectsGaps);
+				}
+			}
+			TestTrue(FString::Printf(TEXT("InterCharacter: some %s character is inside a stretched line"), Sample.What), NumChecked > 0);
+		}
+	});
+
+	It("KeepsArabicWordsWholeInterCharacter", [this]()
+	{
+		// Lam-alef (a ligature), harakat (combining marks), tatweel (join causing) and a Persian word with a ZWNJ.
+		// The ZWNJ only stops two letters of one word from joining, as a letter that doesn't join to the left does,
+		// so no gap goes beside it either: a gap there would split the word as the space that the ZWNJ stands in for.
+		// The last sample has an Arabic comma between two words, which is spaced, so the test can't pass without gaps.
+		// Each entry of Gaps is the expectation at the boundary before the character at that offset (from 1).
+		struct FSample
+		{
+			const TCHAR* What;
+			FString Text;
+			TArray<bool> Gaps;
+		};
+		const FSample Samples[] = {
+			{ TEXT("lam-alef"), TEXT("\u0644\u0627"), { false } },
+			{ TEXT("harakat"), TEXT("\u0643\u064E\u062A\u064E\u0628\u064E"), { false, false, false, false, false } },
+			{ TEXT("tatweel"), TEXT("\u0628\u0640\u0640\u0628"), { false, false, false } },
+			{ TEXT("ZWNJ"), TEXT("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"), { false, false, false, false, false, false, false } },
+			{ TEXT("Arabic comma"), TEXT("\u0643\u062A\u0628\u060C\u0643\u062A\u0628"), { false, false, true, true, false, false } },
+		};
+		FString Paragraph;
+		TArray<int32> SampleBegins;
+		for (const FSample& Sample : Samples)
+		{
+			Paragraph += TEXT("word ");
+			SampleBegins.Add(Paragraph.Len());
+			Paragraph += Sample.Text + TEXT(" ");
+		}
+		Paragraph += TEXT("and enough Latin words to wrap the paragraph over several lines of text, so that every sample is on a stretched line.");
+
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutParagraphs(*TextLayout, { Paragraph }, ETextJustify::Justify);
+		for (int32 SampleIndex = 0; SampleIndex < UE_ARRAY_COUNT(Samples); ++SampleIndex)
+		{
+			const FSample& Sample = Samples[SampleIndex];
+			if (!TestEqual(FString::Printf(TEXT("%s: an expectation for each boundary"), Sample.What), Sample.Gaps.Num(), Sample.Text.Len() - 1))
+			{
+				continue;
+			}
+			for (int32 Offset = 1; Offset < Sample.Text.Len(); ++Offset)
+			{
+				const int32 TextIndex = SampleBegins[SampleIndex] + Offset;
+				const TOptional<bool> bHasGap = HasGapBefore(TextLayout->GetLineViews(), TextIndex);
+				if (TestTrue(FString::Printf(TEXT("%s: the character at %d is inside a stretched line"), Sample.What, TextIndex), bHasGap.IsSet()))
+				{
+					TestEqual(FString::Printf(TEXT("%s: a gap or none before the character at %d"), Sample.What, TextIndex), bHasGap.GetValue(), Sample.Gaps[Offset - 1]);
+				}
+			}
+		}
+	});
+
+	It("KeepsAnArabicWordSplitAcrossRunsWhole", [this]()
+	{
+		// A style change between the joined teh and alef of a word makes a block of each part,
+		// which get no gap between them, while the Arabic comma after the word is spaced
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		static const FTextBlockStyle OtherTextStyle = MakeTextStyle().SetColorAndOpacity(FLinearColor::Red);
+		const TSharedRef<FString> Text = MakeShared<FString>(TEXT("Alpha \u0643\u062A"));
+		const int32 SplitIndex = Text->Len();
+		Text->Append(TEXT("\u0627\u0628\u060C \u0643\u062A\u0627\u0628 beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau."));
+		const int32 CommaIndex = SplitIndex + 2;
+		TArray<TSharedRef<IRun>> Runs;
+		Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(0, SplitIndex)));
+		Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, OtherTextStyle, FTextRange(SplitIndex, Text->Len())));
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, MoveTemp(Runs));
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		if (!TestTrue(TEXT("The text wraps, so its first line is stretched"), LineViews.Num() >= 2))
+		{
+			return;
+		}
+		const FLineView& LineView = LineViews[0];
+		const int32 FirstPartBlockIndex = FindBlockIndex(LineView, SplitIndex - 1);
+		const int32 SecondPartBlockIndex = FindBlockIndex(LineView, SplitIndex);
+		if (!TestTrue(TEXT("Each part of the word is a block of the first line"), FirstPartBlockIndex != INDEX_NONE && SecondPartBlockIndex != INDEX_NONE && FirstPartBlockIndex != SecondPartBlockIndex)
+			|| !TestEqual(TEXT("The two parts are side by side"), FMath::Abs(FirstPartBlockIndex - SecondPartBlockIndex), 1))
+		{
+			return;
+		}
+		TestBlocksAreContiguous(TEXT("Line 0"), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+		auto TestGap = [this, &LineViews](const TCHAR* What, const int32 TextIndex, const bool bExpectsGap)
+		{
+			const TOptional<bool> bHasGap = HasGapBefore(LineViews, TextIndex);
+			TestTrue(What, bHasGap.IsSet() && bHasGap.GetValue() == bExpectsGap);
+		};
+		TestGap(TEXT("No gap goes between kaf and teh"), SplitIndex - 1, false);
+		TestGap(TEXT("No gap goes between teh and alef"), SplitIndex, false);
+		TestGap(TEXT("No gap goes between alef and beh"), SplitIndex + 1, false);
+		TestGap(TEXT("A gap goes before the Arabic comma"), CommaIndex, true);
+
+		// The painted glyphs of alef and beh are side by side, and a gap glyph is between beh and the comma
+		bool bFoundJoinedPair = false;
+		bool bFoundSpacedPair = false;
+		for (const FPaintedGlyphs& Element : PaintGlyphs(*TextLayout, FSlateRect(0.0f, 0.0f, 2000.0f, 2000.0f)))
+		{
+			const FShapedGlyphEntry* Previous = nullptr;
+			bool bGapSincePrevious = false;
+			for (const FShapedGlyphEntry& Glyph : Element.ShapedText->GetGlyphsToRender())
+			{
+				if (IsGapGlyph(Glyph))
+				{
+					bGapSincePrevious = true;
+					continue;
+				}
+				if (Previous)
+				{
+					const int32 Low = FMath::Min(Previous->SourceIndex, Glyph.SourceIndex);
+					const int32 High = FMath::Max(Previous->SourceIndex, Glyph.SourceIndex);
+					if (Low == SplitIndex && High == SplitIndex + 1)
+					{
+						bFoundJoinedPair = true;
+						TestFalse(TEXT("No gap glyph is painted between alef and beh"), bGapSincePrevious);
+					}
+					else if (Low == SplitIndex + 1 && High == CommaIndex)
+					{
+						bFoundSpacedPair = true;
+						TestTrue(TEXT("A gap glyph is painted between beh and the comma"), bGapSincePrevious);
+					}
+				}
+				Previous = &Glyph;
+				bGapSincePrevious = false;
+			}
+		}
+		TestTrue(TEXT("Alef and beh are painted side by side"), bFoundJoinedPair);
+		TestTrue(TEXT("Beh and the comma are painted side by side"), bFoundSpacedPair);
+	});
+#endif
 
 #if WITH_FANCY_TEXT
 	It("TreatsTheWhitespaceThatEndsALineInARigidRunAsTrailing", [this]()
@@ -2939,6 +4437,71 @@ void FTextLayoutJustify::Define()
 			}
 		}
 		TestTrue(TEXT("A stretched line holds a whole link"), NumWholeLinks > 0);
+	});
+
+	It("KeepsRigidRunsWholeInterCharacter", [this]()
+	{
+		// A hyperlink is drawn by a widget sized to its block, so its glyphs take no gaps; the text beside it does,
+		// and so does the seam
+		static const FTextBlockStyle TextStyle = MakeTextStyle();
+		const FHyperlinkStyle& LinkStyle = FCoreStyle::Get().GetWidgetStyle<FHyperlinkStyle>("Hyperlink");
+		TArray<FTextRange> LinkRanges;
+		TSharedRef<FString> Text = MakeShared<FString>();
+		TArray<TSharedRef<IRun>> Runs;
+		auto AddTextRun = [&Text, &Runs](const TCHAR* RunText)
+		{
+			const int32 BeginIndex = Text->Len();
+			Text->Append(RunText);
+			Runs.Add(FSlateTextRun::Create(FRunInfo(), Text, TextStyle, FTextRange(BeginIndex, Text->Len())));
+		};
+		for (int32 Repeat = 0; Repeat < 6; ++Repeat)
+		{
+			AddTextRun(TEXT("The quick brown fox ("));
+			const int32 LinkBegin = Text->Len();
+			Text->Append(TEXT("jumps over"));
+			LinkRanges.Emplace(LinkBegin, Text->Len());
+			Runs.Add(FSlateHyperlinkRun::Create(FRunInfo(), Text, LinkStyle, FSlateHyperlinkRun::FOnClick(), FSlateHyperlinkRun::FOnGenerateTooltip(), FSlateHyperlinkRun::FOnGetTooltipText(), LinkRanges.Last()));
+			AddTextRun((Repeat < 5) ? TEXT(") the lazy dog. ") : TEXT(") the lazy dog."));
+		}
+		TArray<FTextLayout::FNewLineData> Lines;
+		Lines.Emplace(Text, MoveTemp(Runs));
+		TextLayout->SetJustificationMethod(ETextJustifyMethod::InterCharacter);
+		LayoutLines(*TextLayout, MoveTemp(Lines), ETextJustify::Justify);
+
+		const TArray<FLineView>& LineViews = TextLayout->GetLineViews();
+		int32 NumWholeLinks = 0;
+		for (int32 LineViewIndex = 0; LineViewIndex + 1 < LineViews.Num(); ++LineViewIndex)
+		{
+			const FLineView& LineView = LineViews[LineViewIndex];
+			TestFalse(FString::Printf(TEXT("Line %d has gaps between glyphs"), LineViewIndex), LineView.InteriorJustificationGaps.IsEmpty());
+			TestBlocksAreContiguous(FString::Printf(TEXT("Line %d"), LineViewIndex), LineView, PreciseTolerance, /*bAllowsGaps*/true);
+			for (const FTextRange& LinkRange : LinkRanges)
+			{
+				const int32 LinkBlockIndex = LineView.Blocks.IndexOfByPredicate([&LinkRange](const TSharedRef<ILayoutBlock>& Block) { return Block->GetTextRange() == LinkRange; });
+				if (LinkBlockIndex == INDEX_NONE)
+				{
+					continue;
+				}
+				++NumWholeLinks;
+				TestFalse(FString::Printf(TEXT("Line %d: no gap inside the link at %d"), LineViewIndex, LinkRange.BeginIndex),
+					LineView.InteriorJustificationGaps.ContainsByPredicate([&LinkRange](const FLineView::FJustificationGap& Gap) { return LinkRange.Contains(Gap.TextIndex) && Gap.TextIndex > LinkRange.BeginIndex; }));
+				TestEqual(FString::Printf(TEXT("Line %d: the glyphs of the link at %d are its block, which its widget covers"), LineViewIndex, LinkRange.BeginIndex), LineView.GetBlockGlyphsWidth(LinkBlockIndex), LineView.Blocks[LinkBlockIndex]->GetBlockSize().X, PreciseTolerance);
+				TestTrue(FString::Printf(TEXT("Line %d: the link at %d has a gap beside it"), LineViewIndex, LinkRange.BeginIndex), LineView.GetBlockDisplayWidth(LinkBlockIndex) > LineView.Blocks[LinkBlockIndex]->GetBlockSize().X + PreciseTolerance
+					|| (LinkBlockIndex > 0 && !LineView.BlockJustificationGaps.IsEmpty() && LineView.BlockJustificationGaps[LinkBlockIndex - 1].After > PreciseTolerance));
+			}
+		}
+		TestTrue(TEXT("A stretched line holds a whole link"), NumWholeLinks > 0);
+
+		// A password is drawn as bullets, so it stays as Left
+		TSharedRef<FPlainTextLayoutMarshaller> Marshaller = FPlainTextLayoutMarshaller::Create();
+		Marshaller->SetIsPassword(true);
+		LayoutLines(*TextLayout, {}, ETextJustify::Justify);
+		Marshaller->SetText(ParagraphText, *TextLayout);
+		TextLayout->UpdateLayout();
+		for (const FLineView& LineView : TextLayout->GetLineViews())
+		{
+			TestTrue(TEXT("Password: no line is stretched"), LineView.BlockJustificationExpansions.IsEmpty());
+		}
 	});
 #endif // WITH_FANCY_TEXT
 }

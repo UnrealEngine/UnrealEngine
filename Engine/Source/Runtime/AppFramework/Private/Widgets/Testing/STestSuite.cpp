@@ -2051,6 +2051,7 @@ public:
 		JustificationTypeOptions.Add( MakeShareable( new FString( "Left" ) ) );
 		JustificationTypeOptions.Add( MakeShareable( new FString( "Center" ) ) );
 		JustificationTypeOptions.Add( MakeShareable( new FString( "Right" ) ) );
+		JustificationTypeOptions.Add( MakeShareable( new FString( "Justify" ) ) );
 		Justification = ETextJustify::Left;
 
 		//// Drop shadow border
@@ -2523,6 +2524,10 @@ public:
 		{
 			Justification = ETextJustify::InvariantRight;
 		}
+		else if ( *Value == TEXT("Justify") )
+		{
+			Justification = ETextJustify::Justify;
+		}
 	}
 
 	FText JustificationGetSelectedText() const
@@ -2548,6 +2553,10 @@ public:
 		{
 			Text = LOCTEXT("TextJustify::InvariantRight", "Invariant Right");
 		}
+		else if ( Justification == ETextJustify::Justify )
+		{
+			Text = LOCTEXT("TextJustify::Justify", "Justify");
+		}
 		return Text;
 	}
 
@@ -2570,6 +2579,10 @@ public:
 		else if ( *Value == TEXT("Right") )
 		{
 			Text = LOCTEXT("TextJustify::Right", "Right");
+		}
+		else if ( *Value == TEXT("Justify") )
+		{
+			Text = LOCTEXT("TextJustify::Justify", "Justify");
 		}
 
 		return Text;

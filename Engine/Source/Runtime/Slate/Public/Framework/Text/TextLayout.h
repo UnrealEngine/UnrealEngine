@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Attribute.h"
 #include "Layout/Margin.h"
@@ -58,16 +59,42 @@ namespace ETextJustify
 
 		/**
 		 * Fully justify the text: every soft-wrapped line is stretched so it spans the wrapping width,
-		 * by widening the whitespace between its words.
-		 * The last line of a paragraph, lines ending in a hard line-break, and lines without whitespace between words
+		 * at the justification opportunities that the layout's ETextJustifyMethod chooses
+		 * (by default, the whitespace between words).
+		 * The last line of a paragraph, lines ending in a hard line-break,
+		 * and lines without justification opportunities
 		 * are justified as Left.
-		 * Whitespace in runs with ERunAttributes::RigidWhitespace or VisibleWhitespace
-		 * (e.g. hyperlinks, passwords) never stretches.
+		 * Runs with ERunAttributes::RigidWhitespace or VisibleWhitespace (e.g. passwords and hyperlinks)
+		 * never stretch inside.
 		 * Has no visible effect unless the text is wrapped.
 		 */
 		Justify,
 	};
 }
+
+/**
+ * Where ETextJustify::Justify may add space to stretch a line.
+ * Every justification opportunity of a line gets the same share of the extra space.
+ */
+UENUM( BlueprintType )
+enum class ETextJustifyMethod : uint8
+{
+	/** Only at the whitespace between words. Fixed-width spaces (e.g. U+2009 thin space) keep their width. */
+	InterWord = 0,
+
+	/**
+	 * Between every two adjacent grapheme clusters, whitespace included.
+	 * The letters of cursive scripts (e.g. Arabic) are never pulled apart.
+	 */
+	InterCharacter,
+
+	/**
+	 * At the whitespace between words, and between the characters of the ideographic scripts and kana
+	 * (Chinese, Japanese), which don't separate words with spaces.
+	 * Korean, Latin and other scripts are only stretched between words.
+	 */
+	Auto,
+};
 
 
 /** 
@@ -384,8 +411,43 @@ public:
 		/** As above, for a block of this line. Returns the block size alone on lines that are not stretched. */
 		SLATE_API float GetBlockDisplayWidth(const TSharedRef< ILayoutBlock >& Block) const;
 
+		/**
+		 * Part of the block's extra advance that is a gap to the left of its glyphs:
+		 * the block occupies [Location.X - GapBefore, Location.X - GapBefore + DisplayWidth)
+		 */
+		SLATE_API float GetBlockGapBefore(int32 BlockIndex) const;
+		SLATE_API float GetBlockGapBefore(const TSharedRef< ILayoutBlock >& Block) const;
+
+		/**
+		 * Width, from the block's location, of the box that whatever the block draws fits in, an ellipsis included.
+		 * It is the display width less the gaps beside the glyphs of a content block (BlockJustificationGaps),
+		 * which belong to the block's space but hold nothing it draws.
+		 * A stretched whitespace block draws across its whole display width, so for it the two are equal.
+		 */
+		SLATE_API float GetBlockGlyphsWidth(int32 BlockIndex) const;
+
 		/** Index of the given block in Blocks, or INDEX_NONE */
 		SLATE_API int32 FindBlockIndex(const TSharedRef< ILayoutBlock >& Block) const;
+
+		/**
+		 * A justification opportunity of a stretched line: Width is added before the character at TextIndex,
+		 * strictly inside a block (never at its boundaries)
+		 */
+		struct FJustificationGap
+		{
+			int32 TextIndex = 0;
+			float Width = 0.f;
+		};
+
+		/** The gaps to the left and to the right of the glyphs of a content block */
+		struct FBlockJustificationGaps
+		{
+			float Before = 0.f;
+			float After = 0.f;
+		};
+
+		/** The interior justification gaps of the block with the given text range (see InteriorJustificationGaps) */
+		SLATE_API TConstArrayView<FJustificationGap> GetInteriorJustificationGaps(const FTextRange& BlockTextRange) const;
 
 		TArray< TSharedRef< ILayoutBlock > > Blocks;
 		TArray< FLineViewHighlight > UnderlayHighlights;
@@ -410,10 +472,27 @@ public:
 		 * Extra horizontal advance given to each block of a line stretched by ETextJustify::Justify,
 		 * parallel to Blocks.
 		 * The space is part of the block for hit-testing, carets, highlighting and run renderers.
-		 * Only whitespace blocks get any, and spread it over their (invisible) glyph advances.
+		 * A whitespace block spreads it over its (invisible) glyph advances.
+		 * A content block gets it as gaps beside its glyphs (BlockJustificationGaps)
+		 * and between them (InteriorJustificationGaps).
 		 * Empty for every line that is not stretched.
 		 */
 		TArray< float > BlockJustificationExpansions;
+		/**
+		 * The gaps beside the glyphs of each content block, parallel to Blocks,
+		 * for the justification opportunities at the boundaries between blocks
+		 * (of runs, run renderers, text directions or inline objects).
+		 * Empty when no such gap is needed.
+		 */
+		TArray< FBlockJustificationGaps > BlockJustificationGaps;
+		/**
+		 * The justification opportunities inside the content blocks of a stretched line, sorted by TextIndex.
+		 * Only runs with ERunAttributes::DrawsInteriorJustificationGaps get them.
+		 * Text runs draw them as invisible glyphs between the shaped ones, so shaping and kerning are unaffected,
+		 * and a glyph that draws several characters (e.g. a ligature) never has one inside it.
+		 * Empty when no content block has an opportunity inside it.
+		 */
+		TArray< FJustificationGap > InteriorJustificationGaps;
 		int32 ModelIndex;
 		TextBiDi::ETextDirection TextBaseDirection;
 	};
@@ -606,6 +685,10 @@ public:
 
 	inline ETextJustify::Type GetJustification() const { return Justification; }
 	SLATE_API void SetJustification( ETextJustify::Type Value );
+
+	/** Where lines are stretched when the justification is ETextJustify::Justify */
+	inline ETextJustifyMethod GetJustificationMethod() const { return JustificationMethod; }
+	SLATE_API void SetJustificationMethod( ETextJustifyMethod Value );
 
 	/** Get the visual justification for this document (based on the visual justification used by the first line of text) */
 	SLATE_API ETextJustify::Type GetVisualJustification() const;
@@ -1095,6 +1178,9 @@ protected:
 
 	/** How the text should be aligned with the margin. */
 	ETextJustify::Type Justification;
+
+	/** Where ETextJustify::Justify stretches lines */
+	ETextJustifyMethod JustificationMethod = ETextJustifyMethod::InterWord;
 
 	/** Unicode BiDi text detection */
 	TUniquePtr<TextBiDi::ITextBiDi> TextBiDiDetection;

@@ -202,11 +202,12 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
 			FSlateLayoutTransform(LineDisplayOffset * InverseScale));
 
-		// A block stretched by ETextJustify::Justify is visible wherever any part of its stretched box is
+		// A justified block draws its gaps too, so it is visible wherever any part of its stretched box is
 		auto IsBlockAtLeastPartiallyVisible = [&IsAtLeastPartiallyVisible, &LineView, &LineDisplayOffset](const int32 BlockIndex)
 		{
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
-			return IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, FVector2f(LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().Y));
+			const FVector2f BlockLocation(Block->GetLocation().X - LineView.GetBlockGapBefore(BlockIndex), Block->GetLocation().Y);
+			return IsAtLeastPartiallyVisible(BlockLocation + LineDisplayOffset, FVector2f(LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().Y));
 		};
 
 		// The last visible block of a line takes the ellipsis.
@@ -216,6 +217,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		// the last word ends at the wrapping width, where its trailing whitespace starts,
 		// and a block touching a clip edge would draw the ellipsis at that edge, outside the clip.
 		// A zero-width block never overlaps. Both axes are tested, as a render transform can turn the line.
+		// The gaps beside a content block's glyphs hold nothing it draws, so they don't count.
 		auto CanBlockTakeTheEllipsis = [&IsAtLeastPartiallyVisible, &AllottedGeometry, &EllipsisBounds, &LineView, &LineDisplayOffset, InverseScale](const int32 BlockIndex)
 		{
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
@@ -224,7 +226,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 				return IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize());
 			}
 			const FVector2f LocalOffset = (Block->GetLocation() + LineDisplayOffset) * InverseScale;
-			const FVector2f LocalSize = FVector2f(LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().Y) * InverseScale;
+			const FVector2f LocalSize = FVector2f(LineView.GetBlockGlyphsWidth(BlockIndex), Block->GetBlockSize().Y) * InverseScale;
 			const FSlateRect Rect = AllottedGeometry.GetRenderBoundingRect(FSlateRect(LocalOffset, LocalOffset + LocalSize));
 			const FVector2f Overlap = Rect.IntersectionWith(EllipsisBounds).GetSize();
 			return Overlap.X > UE_KINDA_SMALL_NUMBER && Overlap.Y > UE_KINDA_SMALL_NUMBER;

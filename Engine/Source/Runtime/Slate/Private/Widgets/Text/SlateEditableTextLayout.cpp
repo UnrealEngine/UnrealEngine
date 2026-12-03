@@ -572,6 +572,16 @@ ETextJustify::Type FSlateEditableTextLayout::GetJustification() const
 	return Justification.Get();
 }
 
+void FSlateEditableTextLayout::SetJustificationMethod(TAttribute<ETextJustifyMethod> InJustificationMethod)
+{
+	JustificationMethod.Assign(OwnerWidget->GetSlateWidget().Get(), MoveTemp(InJustificationMethod));
+}
+
+ETextJustifyMethod FSlateEditableTextLayout::GetJustificationMethod() const
+{
+	return JustificationMethod.Get();
+}
+
 void FSlateEditableTextLayout::SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage)
 {
 	LineHeightPercentage.Assign(OwnerWidget->GetSlateWidget().Get(), MoveTemp(InLineHeightPercentage));
@@ -3905,8 +3915,17 @@ void FSlateEditableTextLayout::CacheDesiredSize(float LayoutScaleMultiplier)
 	TextLayout->SetLineHeightPercentage(LineHeightPercentage.Get());
 	TextLayout->SetApplyLineHeightToBottomLine(ApplyLineHeightToBottomLine.Get());
 	TextLayout->SetJustification(Justification.Get());
+	const ETextJustifyMethod NewJustificationMethod = JustificationMethod.Get();
+	const bool bMovesJustifiedCarets = NewJustificationMethod != TextLayout->GetJustificationMethod() && TextLayout->GetJustification() == ETextJustify::Justify;
+	TextLayout->SetJustificationMethod(NewJustificationMethod);
 	TextLayout->SetVisibleSize(CachedSize);
 	TextLayout->UpdateIfNeeded();
+
+	if (bMovesJustifiedCarets)
+	{
+		// The method moves the carets of stretched lines, and vertical navigation starts from the column of the cursor
+		UpdatePreferredCursorScreenOffsetInLine();
+	}
 }
 
 FVector2D FSlateEditableTextLayout::ComputeDesiredSize(float LayoutScaleMultiplier) const
@@ -3929,7 +3948,7 @@ FVector2D FSlateEditableTextLayout::ComputeDesiredSize(float LayoutScaleMultipli
 		MarginValue.Right += CaretWidth;
 
 		const FVector2D HintTextSize = HintTextLayout->ComputeDesiredSize(
-			FSlateTextBlockLayout::FWidgetDesiredSizeArgs(HintText.Get(), FText::GetEmpty(), WrappingWidth, AutoWrapText.Get(), WrappingPolicy.Get(), ETextTransformPolicy::None, MarginValue, LineHeightPercentage.Get(), ApplyLineHeightToBottomLine.Get(), Justification.Get()),
+			FSlateTextBlockLayout::FWidgetDesiredSizeArgs(HintText.Get(), FText::GetEmpty(), WrappingWidth, AutoWrapText.Get(), WrappingPolicy.Get(), ETextTransformPolicy::None, MarginValue, LineHeightPercentage.Get(), ApplyLineHeightToBottomLine.Get(), Justification.Get(), JustificationMethod.Get()),
 			LayoutScaleMultiplier, HintTextStyle
 			);
 

@@ -8,6 +8,7 @@
 #include "Framework/Text/TextLayout.h"
 #include "Framework/Text/ILayoutBlock.h"
 #include "Framework/Text/ISlateRun.h"
+#include "Fonts/ShapedTextFwd.h"
 
 class FArrangedChildren;
 class FPaintArgs;
@@ -61,6 +62,8 @@ public:
 
 	SLATE_API virtual ERunAttributes GetRunAttributes() const override;
 
+	SLATE_API virtual void GetIndicesInsideGlyphs(const TSharedRef< ILayoutBlock >& Block, float Scale, TArray< int32 >& OutTextIndices) const override;
+
 	SLATE_API void ApplyFontSizeMultiplierOnTextStyle(float FontSizeMultiplier);
 
 protected:
@@ -81,4 +84,35 @@ protected:
 #if TEXT_LAYOUT_DEBUG
 	FString DebugSlice;
 #endif
+
+private:
+
+	/** The glyphs of a block with the justification gaps of its line between them, made from the shaped text Source */
+	struct FJustifiedShapedText
+	{
+		TWeakPtr< const FShapedGlyphSequence > Source;
+		FShapedGlyphSequencePtr ShapedText;
+	};
+
+	struct FJustifiedBlockShapedText
+	{
+		TWeakPtr< ILayoutBlock > Block;
+		/** One for each shaped text that draws the block (e.g. its text and its drop shadow) */
+		TArray< FJustifiedShapedText, TInlineAllocator< 2 > > Entries;
+	};
+
+	struct FJustifiedShapedTextCache
+	{
+		/** The justified glyphs of the blocks of the last layout, by block */
+		TMap< const ILayoutBlock*, FJustifiedBlockShapedText > Blocks;
+
+		/**
+		 * The block that the cache was started for. Every layout of the run's line releases the blocks of the one before,
+		 * so once this block has expired, the cache only holds the glyphs of blocks of earlier layouts.
+		 */
+		TWeakPtr< ILayoutBlock > StartBlock;
+	};
+
+	/** Made for the first block that has gaps between its glyphs, as few runs are justified that way */
+	mutable TUniquePtr< FJustifiedShapedTextCache > JustifiedShapedTextCache;
 };

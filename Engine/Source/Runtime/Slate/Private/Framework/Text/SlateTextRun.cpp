@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Text/SlateTextRun.h"
+#include "Algo/BinarySearch.h"
 #include "Rendering/DrawElements.h"
+#include "Fonts/FontCache.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Text/DefaultLayoutBlock.h"
@@ -44,6 +46,80 @@ namespace UE::Slate::Private::TextJustify
 		auto IsZero = [](const float Value) { return FMath::IsNearlyZero(Value, UE_KINDA_SMALL_NUMBER); };
 		auto IsUnit = [](const float Value) { return FMath::IsNearlyEqual(1.0f, FMath::Abs(Value), UE_KINDA_SMALL_NUMBER); };
 		return (IsZero(A) && IsZero(D) && IsUnit(B) && IsUnit(C)) || (IsZero(B) && IsZero(C) && IsUnit(A) && IsUnit(D));
+	}
+
+	/**
+	 * Copies the glyphs of a block with the interior justification gaps of its line put between them.
+	 * The layout puts no gap inside a glyph (see GetIndicesInsideGlyphs), so each gap goes after the glyph before it.
+	 * Each gap is an invisible glyph of its own, as whitespace is,
+	 * so the batcher never ends the text with an ellipsis inside a gap.
+	 * Advances are whole pixels, so the gaps are rounded cumulatively:
+	 * every glyph stays within half a pixel of where the layout puts it.
+	 */
+	static FShapedGlyphSequenceRef MakeJustifiedShapedText(const FShapedGlyphSequence& ShapedText, const FTextRange& BlockRange, const bool bIsLeftToRight, TConstArrayView<FTextLayout::FLineView::FJustificationGap> Gaps)
+	{
+		using FJustificationGap = FTextLayout::FLineView::FJustificationGap;
+
+		TArray<float, TInlineAllocator<64>> CumulativeGapWidths;
+		CumulativeGapWidths.SetNumUninitialized(Gaps.Num() + 1);
+		CumulativeGapWidths[0] = 0.0f;
+		for (int32 GapIndex = 0; GapIndex < Gaps.Num(); ++GapIndex)
+		{
+			CumulativeGapWidths[GapIndex + 1] = CumulativeGapWidths[GapIndex] + Gaps[GapIndex].Width;
+		}
+		const float TotalGapWidth = CumulativeGapWidths.Last();
+
+		// The gaps left of a glyph are those at or before its first character in LTR text,
+		// and those after it in RTL text
+		auto GetShiftOf = [&Gaps, &CumulativeGapWidths, TotalGapWidth, bIsLeftToRight](const FShapedGlyphEntry& Glyph) -> int32
+		{
+			const float WidthAtOrBefore = CumulativeGapWidths[Algo::UpperBoundBy(Gaps, Glyph.SourceIndex, &FJustificationGap::TextIndex)];
+			return FMath::RoundToInt32(bIsLeftToRight ? WidthAtOrBefore : TotalGapWidth - WidthAtOrBefore);
+		};
+
+		// The gap glyph takes the font of the glyph before it (or after it, at the start),
+		// which the batcher reads even for invisible glyphs
+		auto MakeGapGlyph = [](const FShapedGlyphEntry& Neighbour, const int32 Width)
+		{
+			FShapedGlyphEntry GapGlyph = Neighbour;
+			GapGlyph.XAdvance = static_cast<int16>(Width);
+			GapGlyph.YAdvance = 0;
+			GapGlyph.XOffset = 0;
+			GapGlyph.YOffset = 0;
+			GapGlyph.Kerning = 0;
+			GapGlyph.NumCharactersInGlyph = 0;
+			GapGlyph.NumGraphemeClustersInGlyph = 0;
+			GapGlyph.bIsVisible = false;
+			return GapGlyph;
+		};
+
+		// Glyphs are in visual order
+		const TArray<FShapedGlyphEntry>& SourceGlyphs = ShapedText.GetGlyphsToRender();
+		TArray<FShapedGlyphEntry> Glyphs;
+		Glyphs.Reserve(SourceGlyphs.Num() + Gaps.Num() + 1);
+		int32 Shift = 0;
+		for (const FShapedGlyphEntry& Glyph : SourceGlyphs)
+		{
+			// Source indices that go back in visual order would make a negative advance, so the shift never decreases
+			const int32 GlyphShift = GetShiftOf(Glyph);
+			if (GlyphShift > Shift)
+			{
+				Glyphs.Add(MakeGapGlyph(Glyphs.IsEmpty() ? Glyph : Glyphs.Last(), GlyphShift - Shift));
+				Shift = GlyphShift;
+			}
+			Glyphs.Add(Glyph);
+		}
+		const int32 TotalShift = FMath::RoundToInt32(TotalGapWidth);
+		if (TotalShift > Shift && Glyphs.Num() > 0)
+		{
+			Glyphs.Add(MakeGapGlyph(Glyphs.Last(), TotalShift - Shift));
+		}
+
+		// ShapedText is cluster-aligned or re-shaped for exactly the block range,
+		// so that is the copy's source range too
+		return MakeShared<FShapedGlyphSequence>(MoveTemp(Glyphs), ShapedText.GetTextBaseline(), ShapedText.GetMaxTextHeight(),
+			ShapedText.GetFontMaterial(), ShapedText.IsMaterialStencil(), ShapedText.GetFontOutlineSettings(),
+			FShapedGlyphSequence::FSourceTextRange(BlockRange.BeginIndex, BlockRange.Len()));
 	}
 
 	/**
@@ -237,6 +313,46 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 		BlockTextContext.TextDirection
 	);
 
+	// The gaps that a justified line puts between the glyphs of this block are drawn as invisible glyphs between them
+	const TConstArrayView<FTextLayout::FLineView::FJustificationGap> InteriorGaps = Line.GetInteriorJustificationGaps(BlockRange);
+	auto GetJustifiedShapedText = [this, &Block, &BlockRange, &BlockTextContext, &InteriorGaps](const FShapedGlyphSequenceRef& SourceShapedText) -> FShapedGlyphSequenceRef
+	{
+		if (!JustifiedShapedTextCache)
+		{
+			JustifiedShapedTextCache = MakeUnique<FJustifiedShapedTextCache>();
+			JustifiedShapedTextCache->StartBlock = Block.ToWeakPtr();
+		}
+		FJustifiedBlockShapedText& BlockEntry = JustifiedShapedTextCache->Blocks.FindOrAdd(&Block.Get());
+		if (!BlockEntry.Block.HasSameObject(&Block.Get()))
+		{
+			// A block of an earlier layout had this address, and a block of that layout is still held elsewhere
+			BlockEntry = FJustifiedBlockShapedText{ Block.ToWeakPtr() };
+		}
+		for (const FJustifiedShapedText& Entry : BlockEntry.Entries)
+		{
+			if (Entry.Source.HasSameObject(&SourceShapedText.Get()))
+			{
+				return Entry.ShapedText.ToSharedRef();
+			}
+		}
+		const bool bIsLeftToRight = BlockTextContext.TextDirection == TextBiDi::ETextDirection::LeftToRight;
+		FShapedGlyphSequenceRef JustifiedShapedText = UE::Slate::Private::TextJustify::MakeJustifiedShapedText(*SourceShapedText, BlockRange, bIsLeftToRight, InteriorGaps);
+		// Shaped text changes with the scale and the font
+		BlockEntry.Entries.RemoveAll([](const FJustifiedShapedText& Entry) { return !Entry.Source.IsValid(); });
+		BlockEntry.Entries.Add(FJustifiedShapedText{ SourceShapedText.ToWeakPtr(), JustifiedShapedText });
+		return JustifiedShapedText;
+	};
+	// The glyphs of earlier layouts are released here rather than in BeginLayout,
+	// which a subclass may override without calling ours
+	if (JustifiedShapedTextCache && !JustifiedShapedTextCache->StartBlock.IsValid())
+	{
+		JustifiedShapedTextCache.Reset();
+	}
+	if (!InteriorGaps.IsEmpty())
+	{
+		ShapedText = GetJustifiedShapedText(ShapedText);
+	}
+
 	// A block stretched by ETextJustify::Justify whose glyphs are all invisible (whitespace)
 	// has nothing to draw but the ellipsis it may end with
 	const int32 BlockIndex = Line.BlockJustificationExpansions.IsEmpty() ? INDEX_NONE : Line.FindBlockIndex(Block);
@@ -251,6 +367,9 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 		}
 		return LayerId;
 	}
+
+	// The glyphs of a content block with gaps between them are drawn over its display width without the gaps beside it
+	const FVector2f DrawSize((BlockIndex != INDEX_NONE) ? Line.GetBlockGlyphsWidth(BlockIndex) : Block->GetBlockSize().X, Block->GetBlockSize().Y);
 
 	FTextOverflowArgs OverflowArgs;
 	if (SlateTextUtils::IsEllipsisPolicy(TextArgs.OverflowPolicy) && TextArgs.OverflowDirection != ETextOverflowDirection::NoOverflow)
@@ -276,12 +395,16 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 				**Text,
 				BlockTextContext.TextDirection
 				);
+			if (!InteriorGaps.IsEmpty())
+			{
+				ShadowShapedText = GetJustifiedShapedText(ShadowShapedText);
+			}
 		}
 
 		FSlateDrawElement::MakeShapedText(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawShadowOffset))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, DrawSize), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawShadowOffset))),
 			ShadowShapedText,
 			DrawEffects,
 			InWidgetStyle.GetColorAndOpacityTint() * Style.ShadowColorAndOpacity,
@@ -294,7 +417,7 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 	FSlateDrawElement::MakeShapedText(
 		OutDrawElements,
 		++LayerId,
-		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawTextOffset))),
+		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, DrawSize), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawTextOffset))),
 		ShapedText,
 		DrawEffects,
 		InWidgetStyle.GetColorAndOpacityTint() * Style.ColorAndOpacity.GetColor(InWidgetStyle),
@@ -394,7 +517,24 @@ const FRunInfo& FSlateTextRun::GetRunInfo() const
 
 ERunAttributes FSlateTextRun::GetRunAttributes() const
 {
-	return ERunAttributes::SupportsText;
+	return ERunAttributes::SupportsText | ERunAttributes::DrawsInteriorJustificationGaps;
+}
+
+void FSlateTextRun::GetIndicesInsideGlyphs(const TSharedRef< ILayoutBlock >& Block, float Scale, TArray< int32 >& OutTextIndices) const
+{
+	const FTextRange BlockRange = Block->GetTextRange();
+	const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
+
+	// Shaped as GetLocationAt measures carets
+	const FShapedGlyphSequenceRef ShapedText = ShapedTextCacheUtil::GetShapedTextSubSequence(BlockTextContext.ShapedTextCache,
+		FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, BlockTextContext, Style.Font), BlockRange, **Text, BlockTextContext.TextDirection);
+	for (const FShapedGlyphEntry& Glyph : ShapedText->GetGlyphsToRender())
+	{
+		for (int32 Offset = 1; Offset < Glyph.NumCharactersInGlyph; ++Offset)
+		{
+			OutTextIndices.Add(Glyph.SourceIndex + Offset);
+		}
+	}
 }
 
 FSlateTextRun::FSlateTextRun( const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FTextBlockStyle& InStyle ) 

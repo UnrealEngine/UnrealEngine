@@ -34,6 +34,12 @@ public class Slate : ModuleRules
 			PublicDependencyModuleNames.Add("ApplicationCore");
 		}
 
+		// For the Unicode properties that automatic justification looks up
+		if (Target.bCompileICU)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "ICU");
+		}
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "XInput");

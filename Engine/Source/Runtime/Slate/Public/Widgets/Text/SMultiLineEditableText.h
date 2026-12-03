@@ -86,6 +86,7 @@ public:
 		, _LineHeightPercentage( 1.0f )
 		, _ApplyLineHeightToBottomLine( false )
 		, _Justification( ETextJustify::Left )
+		, _JustificationMethod( ETextJustifyMethod::InterWord )
 		, _OnTextChanged()
 		, _OnTextCommitted()
 		, _AllowMultiLine(true)
@@ -149,6 +150,9 @@ public:
 
 		/** How the text should be aligned with the margin. */
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
+
+		/** Where lines are stretched when the justification is ETextJustify::Justify */
+		SLATE_ATTRIBUTE(ETextJustifyMethod, JustificationMethod)
 
 		/** Sets whether this text box can actually be modified interactively by the user */
 		SLATE_ATTRIBUTE(bool, IsReadOnly)
@@ -339,6 +343,9 @@ public:
 
 	/** See Justification attribute */
 	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
+
+	/** See JustificationMethod attribute */
+	SLATE_API void SetJustificationMethod(TAttribute<ETextJustifyMethod> InJustificationMethod);
 
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);

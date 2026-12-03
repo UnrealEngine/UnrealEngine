@@ -68,6 +68,7 @@ public:
 		, _LineHeightPercentage(1.0f)
 		, _ApplyLineHeightToBottomLine(true)
 		, _Justification(ETextJustify::Left)
+		, _JustificationMethod(ETextJustifyMethod::InterWord)
 		, _MinDesiredWidth(0.0f)
 		, _TextShapingMethod()
 		, _TextFlowDirection()
@@ -134,6 +135,9 @@ public:
 
 		/** How the text should be aligned with the margin. */
 		SLATE_ATTRIBUTE( ETextJustify::Type, Justification )
+
+		/** Where lines are stretched when the justification is ETextJustify::Justify */
+		SLATE_ATTRIBUTE( ETextJustifyMethod, JustificationMethod )
 
 		/** Minimum width that a text block should be */
 		SLATE_ATTRIBUTE( float, MinDesiredWidth )
@@ -265,6 +269,9 @@ public:
 	/** See Justification attribute */
 	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
 
+	/** See JustificationMethod attribute */
+	SLATE_API void SetJustificationMethod(TAttribute<ETextJustifyMethod> InJustificationMethod);
+
 	/** See FontFacesLoadingPaintPolicy argument */
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	// SWidget interface
@@ -373,6 +380,9 @@ private:
 
 	/** How the text should be aligned with the margin. */
 	TSlateAttribute<ETextJustify::Type> Justification;
+
+	/** Where lines are stretched when the justification is ETextJustify::Justify */
+	TSlateAttribute<ETextJustifyMethod> JustificationMethod;
 
 	/** The amount to scale each line height by. */
 	TSlateAttribute<float> LineHeightPercentage;

@@ -33,6 +33,8 @@ enum class ETextShapingMethod : uint8;
  */
 class SRichTextBlock : public SWidget
 {
+	SLATE_DECLARE_WIDGET_API(SRichTextBlock, SWidget, SLATE_API)
+
 public:
 
 	SLATE_BEGIN_ARGS( SRichTextBlock )
@@ -49,6 +51,7 @@ public:
 		, _LineHeightPercentage( 1.0f )
 		, _ApplyLineHeightToBottomLine( true )
 		, _Justification( ETextJustify::Left )
+		, _JustificationMethod( ETextJustifyMethod::InterWord )
 		, _TextShapingMethod()
 		, _TextFlowDirection()
 		, _Decorators()
@@ -102,6 +105,9 @@ public:
 
 		/** How the text should be aligned with the margin. */
 		SLATE_ATTRIBUTE( ETextJustify::Type, Justification )
+
+		/** Where lines are stretched when the justification is ETextJustify::Justify */
+		SLATE_ATTRIBUTE( ETextJustifyMethod, JustificationMethod )
 
 		/** Which text shaping method should we use? (unset to use the default returned by GetDefaultTextShapingMethod) */
 		SLATE_ARGUMENT( TOptional<ETextShapingMethod>, TextShapingMethod )
@@ -228,6 +234,9 @@ public:
 	/** See Justification attribute */
 	SLATE_API void SetJustification(const TAttribute<ETextJustify::Type>& InJustification);
 
+	/** See JustificationMethod attribute */
+	SLATE_API void SetJustificationMethod(const TAttribute<ETextJustifyMethod>& InJustificationMethod);
+
 	/** See TextStyle argument */
 	SLATE_API void SetTextStyle(const FTextBlockStyle& InTextStyle);
 
@@ -290,6 +299,12 @@ private:
 
 	/** How the text should be aligned with the margin. */
 	TAttribute< ETextJustify::Type > Justification; 
+
+	/**
+	 * Where lines are stretched when the justification is ETextJustify::Justify.
+	 * Managed, so that a bound value that changes invalidates the layout that it is applied in.
+	 */
+	TSlateAttribute< ETextJustifyMethod > JustificationMethod;
 
 	/** The amount to scale each lines height by. */
 	TAttribute< float > LineHeightPercentage;

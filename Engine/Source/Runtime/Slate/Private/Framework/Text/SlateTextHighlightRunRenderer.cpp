@@ -19,7 +19,7 @@ int32 FSlateTextHighlightRunRenderer::OnPaint( const FPaintArgs& Args, const FTe
 
 	// ETextJustify::Justify splits highlighted text into word and whitespace blocks that Left lays out as one block:
 	// adjacent blocks of the same run, renderer and direction. A brush with rounded corners or a border is drawn across
-	// all of them once, including their stretch, by the first of them that the layout paints (it skips culled blocks).
+	// all of them once, including their gaps, by the first of them that the layout paints (it skips culled blocks).
 	float BoxLeft = Location.X;
 	float BoxRight = Location.X + Block->GetBlockSize().X;
 	bool bDrawsBox = true;
@@ -34,11 +34,16 @@ int32 FSlateTextHighlightRunRenderer::OnPaint( const FPaintArgs& Args, const FTe
 			const TSharedRef< ILayoutBlock >& Other = Line.Blocks[OtherIndex];
 			return Other->GetRenderer() == BlockRenderer && Other->GetRun() == BlockRun && Other->GetTextContext().TextDirection == BlockDirection;
 		};
+		// A justified content block can have a gap before its glyphs, which its box covers too
+		auto GetDisplayLeft = [&Line](const int32 OtherIndex)
+		{
+			return Line.Blocks[OtherIndex]->GetLocation().X - Line.GetBlockGapBefore(OtherIndex);
+		};
 		// As the layout culls blocks
-		auto IsVisible = [&Line, &AllottedGeometry, &MyCullingRect, InverseScale](const int32 OtherIndex)
+		auto IsVisible = [&Line, &AllottedGeometry, &MyCullingRect, &GetDisplayLeft, InverseScale](const int32 OtherIndex)
 		{
 			const TSharedRef< ILayoutBlock >& Other = Line.Blocks[OtherIndex];
-			const FVector2f LocalOffset = Other->GetLocation() * InverseScale;
+			const FVector2f LocalOffset = FVector2f(GetDisplayLeft(OtherIndex), Other->GetLocation().Y) * InverseScale;
 			const FVector2f LocalSize = FVector2f(Line.GetBlockDisplayWidth(OtherIndex), Other->GetBlockSize().Y) * InverseScale;
 			return FSlateRect::DoRectanglesIntersect(AllottedGeometry.GetRenderBoundingRect(FSlateRect(LocalOffset, LocalOffset + LocalSize)), MyCullingRect);
 		};
@@ -61,7 +66,7 @@ int32 FSlateTextHighlightRunRenderer::OnPaint( const FPaintArgs& Args, const FTe
 			BoxRight = -MAX_flt;
 			for (int32 OtherIndex = FirstIndex; OtherIndex < Line.Blocks.Num() && (OtherIndex <= BlockIndex || IsInTheSameBox(OtherIndex)); ++OtherIndex)
 			{
-				const float OtherLeft = Line.Blocks[OtherIndex]->GetLocation().X;
+				const float OtherLeft = GetDisplayLeft(OtherIndex);
 				BoxLeft = FMath::Min(BoxLeft, OtherLeft);
 				BoxRight = FMath::Max(BoxRight, OtherLeft + Line.GetBlockDisplayWidth(OtherIndex));
 			}
