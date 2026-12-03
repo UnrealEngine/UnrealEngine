@@ -37,6 +37,8 @@ TArray<MeshPartition::FSectionDescriptor> GenerateSectionDescriptorsFromPipeline
 		return { Section };
 	}
 
+	const FBox MaxMeshBounds = InModifierGroup.ComputeMaxMeshBounds();
+
 	const GridHelpers::FGridDimensions GridDimensions = GridHelpers::ComputeGridDimensions(GroupBounds, GridSettings, FTransform::Identity);
 
 	TArray<MeshPartition::FSectionDescriptor> SectionDescriptors;
@@ -55,6 +57,21 @@ TArray<MeshPartition::FSectionDescriptor> GenerateSectionDescriptorsFromPipeline
 				{
 					MeshPartition::FSectionDescriptor& NewSection = SectionDescriptors.Emplace_GetRef(Section);
 					NewSection.Bounds = CellBounds;
+
+					// Keep geometry that modifiers move past the group's base bounds in the outermost cells.
+					NewSection.CutBounds = CellBounds;
+					const FIntVector CellCoord(X, Y, Z);
+					for (int32 Axis = 0; Axis < 3; ++Axis)
+					{
+						if (CellCoord[Axis] == 0)
+						{
+							NewSection.CutBounds.Min[Axis] = MaxMeshBounds.Min[Axis];
+						}
+						if (CellCoord[Axis] == GridDimensions.CellNumber[Axis] - 1)
+						{
+							NewSection.CutBounds.Max[Axis] = MaxMeshBounds.Max[Axis];
+						}
+					}
 				}
 			}
 		}

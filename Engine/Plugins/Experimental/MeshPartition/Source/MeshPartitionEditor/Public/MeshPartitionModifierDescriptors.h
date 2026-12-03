@@ -315,6 +315,8 @@ public:
 	bool ValidateIsSorted(TConstArrayView<FName> InLayerPriorities) const;
 
 	FBox ComputeBaseBounds() const;
+	/** @return Box containing the group's built mesh. */
+	FBox ComputeMaxMeshBounds() const;
 	double ComputeBaseComplexity() const;
 	double ComputeTotalComplexity() const;
 

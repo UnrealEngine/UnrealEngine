@@ -240,6 +240,8 @@ public:
 	void SetIsPlaceholder(bool bInIsPlaceholder) { bIsPlaceholder = bInIsPlaceholder; }
 	void SetPlaceholderBounds(const FBox& Bounds) { check(bIsPlaceholder); PlaceholderBounds = Bounds; }
 	const FBox& GetPlaceholderBounds() const { return PlaceholderBounds; }
+	void SetPlaceholderCutBounds(const FBox& Bounds) { check(bIsPlaceholder); PlaceholderCutBounds = Bounds; }
+	const FBox& GetPlaceholderCutBounds() const { return PlaceholderCutBounds; }
 	bool IsPlaceholder() const { return bIsPlaceholder; }
 
 	UE_API bool ShouldBeLoadedForPlatform(const class ITargetPlatform* TargetPlatform) const;
@@ -308,6 +310,10 @@ private:
 
 	UPROPERTY()
 	FBox PlaceholderBounds;
+
+	// Box to cut the section mesh built for this placeholder to, or invalid if no cut is needed.
+	UPROPERTY()
+	FBox PlaceholderCutBounds = FBox(ForceInit);
 #endif // WITH_EDITOR
 };
 } // namespace UE::MeshPartition

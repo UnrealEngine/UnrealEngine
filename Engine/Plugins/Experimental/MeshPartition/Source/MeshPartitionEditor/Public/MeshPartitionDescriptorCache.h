@@ -26,6 +26,9 @@ struct FSectionDescriptor
 	FBox Bounds = FBox(ForceInit);
 	MeshPartition::FModifierGroup ModifierGroup;
 
+	// Box to cut the section mesh to, or invalid if the section doesn't need to be cut.
+	FBox CutBounds = FBox(ForceInit);
+
 	const FBox& GetWorldBounds() const
 	{
 		return Bounds;
@@ -36,6 +39,7 @@ struct FSectionDescriptor
 		FBlake3 Hasher;
 
 		AppendHash(Hasher, Bounds);
+		AppendHash(Hasher, CutBounds);
 
 		return FGuid::NewGuidFromHash(Hasher.Finalize());
 	}

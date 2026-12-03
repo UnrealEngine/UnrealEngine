@@ -694,6 +694,17 @@ FBox FModifierGroup::ComputeBaseBounds() const
 	return BaseBounds;
 }
 
+FBox FModifierGroup::ComputeMaxMeshBounds() const
+{
+	// Note: Base bounds + modifier bounds must cover the mesh bounds (if not, it is a bug in the modifier)
+	FBox MaxMeshBounds = ComputeBaseBounds();
+	for (const MeshPartition::FModifierDesc& ModifierDesc : ModifierDescs())
+	{
+		MaxMeshBounds += ModifierDesc.Bounds;
+	}
+	return MaxMeshBounds;
+}
+
 double FModifierGroup::ComputeBaseComplexity() const
 {
 	return Algo::Accumulate(BaseDescs(), 0.0, [](const double Complexity, const MeshPartition::FModifierDesc& Desc)

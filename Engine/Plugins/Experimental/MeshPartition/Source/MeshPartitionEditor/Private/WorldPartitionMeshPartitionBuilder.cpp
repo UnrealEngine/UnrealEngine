@@ -474,7 +474,11 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 			Algo::Transform(ModifierGroup.BaseDescs(), BuildInfo.BaseModifierPaths, [](const MeshPartition::FModifierDesc& BaseDescriptor) { return BaseDescriptor.ModifierPath; });
 			BuildInfo.SectionDescriptorHash = SectionDescriptor.Hash();
 			
-			Settings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionDescriptor.GetWorldBounds())) };
+			Settings.FilterBounds.Reset();
+			if (SectionDescriptor.CutBounds.IsValid)
+			{
+				Settings.FilterBounds.Add(Geometry::FOrientedBox3d(FBox3d(SectionDescriptor.CutBounds)));
+			}
 
 			FModifierGroupTask* ModifierGroupTask = new FModifierGroupTask(ModifierGroup, Settings, BuildInfo, BuildVariant, MeshPartitionEditorComponent, *this, OldCompiledSections);
 

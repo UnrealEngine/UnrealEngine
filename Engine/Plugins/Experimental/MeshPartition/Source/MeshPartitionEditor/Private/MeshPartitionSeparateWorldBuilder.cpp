@@ -583,7 +583,7 @@ struct FSeparateWorldBuilder::FPendingSectionBuild
 	MeshPartition::FModifierGroup ModifierGroup;
 	TWeakObjectPtr<UMeshPartitionEditorComponent> EditorComponent;
 	FTransform MeshPartitionTransform;
-	FBox SectionBounds;
+	FBox CutBounds = FBox(ForceInit);
 };
 
 struct FSeparateWorldBuilder::FSeparateWorldBuildBatch
@@ -627,7 +627,6 @@ bool FSeparateWorldBuilder::PrepareCompiledSectionBuild(MeshPartition::ACompiled
 	}
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = InCompiledSection->GetBuildInfo();
-	const FBox& SectionBounds = InCompiledSection->GetPlaceholderBounds();
 
 	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building, and world naming) operate on consistent editor-world paths.
 	{
@@ -684,7 +683,7 @@ bool FSeparateWorldBuilder::PrepareCompiledSectionBuild(MeshPartition::ACompiled
 		return false;
 	}
 
-	InOutBatch.PendingSections.Add({ InCompiledSection, InHeldLevelStreaming, BuildInfo, MoveTemp(ModifierGroup), MeshPartitionEditorComponent, MeshPartitionActor->GetActorTransform(), SectionBounds });
+	InOutBatch.PendingSections.Add({ InCompiledSection, InHeldLevelStreaming, BuildInfo, MoveTemp(ModifierGroup), MeshPartitionEditorComponent, MeshPartitionActor->GetActorTransform(), InCompiledSection->GetPlaceholderCutBounds() });
 
 	return true;
 }
@@ -704,7 +703,6 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InO
 
 	MeshPartition::FCompiledSectionBuildInfo& BuildInfo = InOutPendingSection.BuildInfo;
 	MeshPartition::FModifierGroup& ModifierGroup = InOutPendingSection.ModifierGroup;
-	const FBox& SectionBounds = InOutPendingSection.SectionBounds;
 
 	// Get the mesh partition definition.  Note that the compiled section is in a streaming cell, and it's parent mesh partition may not be loaded
 	// So instead we make sure to grab the definition from the path stored on the buildinfo
@@ -755,7 +753,10 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InO
 		}
 
 		BuilderSettings.SetDefinitionSettings(*Definition);
-		BuilderSettings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionBounds)) };
+		if (InOutPendingSection.CutBounds.IsValid)
+		{
+			BuilderSettings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(InOutPendingSection.CutBounds)) };
+		}
 		BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::InclusiveCut;
 		BuilderSettings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
 		BuilderSettings.bRecomputeNormals = true;

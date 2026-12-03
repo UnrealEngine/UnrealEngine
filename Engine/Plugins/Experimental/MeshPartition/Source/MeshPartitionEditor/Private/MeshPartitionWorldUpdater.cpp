@@ -29,7 +29,7 @@ namespace UE::MeshPartition
 		// transform) and stores its streaming bounds in world space for World Partition visibility.
 		// The build pipeline produces section meshes in MeshPartition-local space, so spawning at the
 		// parent's transform would double the offset once those meshes are rendered.
-		ACompiledSection* SpawnPlaceholderSection(UWorld* InWorld, const FActorSpawnParameters& InSpawnParams, const FBox& InSectionBounds)
+		ACompiledSection* SpawnPlaceholderSection(UWorld* InWorld, const FActorSpawnParameters& InSpawnParams, const FBox& InSectionBounds, const FBox& InCutBounds)
 		{
 			check(InWorld);
 
@@ -45,6 +45,7 @@ namespace UE::MeshPartition
 
 			Placeholder->SetIsPlaceholder(true);
 			Placeholder->SetPlaceholderBounds(InSectionBounds);
+			Placeholder->SetPlaceholderCutBounds(InCutBounds);
 
 			// Post-condition: we spawned at Identity, so the section's world transform must still
 			// be Identity. Catches any future change that moves the placeholder before we return.
@@ -471,7 +472,7 @@ namespace UE::MeshPartition
 
 					const FBox SectionBounds = SectionDesc.GetWorldBounds();
 
-					MeshPartition::ACompiledSection* Placeholder = MeshPartitionWorldUpdaterLocals::SpawnPlaceholderSection(InTargetWorld, SpawnParams, SectionBounds);
+					MeshPartition::ACompiledSection* Placeholder = MeshPartitionWorldUpdaterLocals::SpawnPlaceholderSection(InTargetWorld, SpawnParams, SectionBounds, SectionDesc.CutBounds);
 
 					Placeholder->SetBuildInfo(PlaceholderBuildInfo);
 					Placeholder->SetActorLabel(BaseName);
