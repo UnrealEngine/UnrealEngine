@@ -50,12 +50,20 @@ public sealed class RulesTests
 	}
 
 	[TestMethod]
+	public void OverlappingSearchesFindEachFileOnce()
+	{
+		Rules.PopulateWithoutSaving([RootDirectory, DirectoryReference.Combine(RootDirectory, "Runtime"), DirectoryReference.Combine(RootDirectory, "Plugins", "P", "Source")]);
+
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
 	public void SavedSearchFindsTheSameFiles()
 	{
 		CountingDirectoryScanner scanner = new(new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
-		Rules.Populate([RootDirectory], scanner);
+		Rules.Populate([RootDirectory], [], scanner);
 		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
-		Rules.Populate([RootDirectory], scanner);
+		Rules.Populate([RootDirectory], [], scanner);
 
 		Assert.AreEqual(1, scanner.ScanCount);
 		AssertFoundFiles();
@@ -71,11 +79,56 @@ public sealed class RulesTests
 			DirectoryReference.Combine(RootDirectory, "Plugins"),
 		];
 		CountingDirectoryScanner scanner = new(new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
-		Rules.Populate(directories, scanner);
+		Rules.Populate(directories, [], scanner);
 		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
-		Rules.Populate(directories, scanner);
+		Rules.Populate(directories, [], scanner);
 
 		Assert.AreEqual(3, scanner.ScanCount);
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
+	public void SearchTogetherSavesOnlyTheDirectoriesToSave()
+	{
+		DirectoryReference savedDirectory = DirectoryReference.Combine(RootDirectory, "Runtime");
+		List<DirectoryReference> unsavedDirectories =
+		[
+			DirectoryReference.Combine(RootDirectory, "Programs"),
+			DirectoryReference.Combine(RootDirectory, "Plugins"),
+		];
+		CachedDirectoryScanner scanner = new(CacheDirectory, NullLogger.Instance);
+		Rules.Populate([savedDirectory], unsavedDirectories, scanner);
+
+		Assert.IsTrue(scanner.TryGetSavedScan("Rules", savedDirectory, out _));
+		Assert.IsFalse(scanner.TryGetSavedScan("Rules", unsavedDirectories[0], out _));
+		Assert.IsFalse(scanner.TryGetSavedScan("Rules", unsavedDirectories[1], out _));
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
+	public void SearchUnderASavedSearchFindsEachFileOnce()
+	{
+		CachedDirectoryScanner scanner = new(CacheDirectory, NullLogger.Instance);
+		Rules.Populate([RootDirectory], [], scanner);
+		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
+
+		// The folder with a module in it has no saved search, so it's searched, and the root's saved search covers it too
+		Rules.Populate([DirectoryReference.Combine(RootDirectory, "Runtime", "Core"), RootDirectory], [], scanner);
+
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
+	public void DirectoryUnderASavedSearchIsNotSearchedAgain()
+	{
+		CachedDirectoryScanner scanner = new(CacheDirectory, NullLogger.Instance);
+		Rules.Populate([RootDirectory], [], scanner);
+		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
+
+		// The folder with a module in it has no saved search, but the root's saved search, added first, covers it, so
+		// searching it as well would find its module twice
+		Rules.Populate([RootDirectory, DirectoryReference.Combine(RootDirectory, "Runtime", "Core")], [], scanner);
+
 		AssertFoundFiles();
 	}
 
@@ -88,8 +141,44 @@ public sealed class RulesTests
 		// The later search lists the plugin's Source folder again and sees this file, but the folder keeps what the earlier
 		// search found in it
 		AddFile("Plugins/P/Source/Added.Build.cs");
-		Rules.Populate([RootDirectory], new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
+		Rules.Populate([RootDirectory], [], new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
 
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
+	public void SavedSearchLeavesTheFilesAnEarlierSearchFound()
+	{
+		// The saved search finds a module in the plugin's Source folder that's gone by the time the earlier search lists the
+		// folder. Every folder gets its old write time back, so the saved search still applies.
+		AddFile("Plugins/P/Source/Removed.Build.cs");
+		OldWriteTimes.SetTree(RootDirectory);
+		CountingDirectoryScanner scanner = new(new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
+		Rules.Populate([RootDirectory], [], scanner);
+		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
+		RemoveFile("Plugins/P/Source/Removed.Build.cs");
+		OldWriteTimes.SetTree(RootDirectory);
+
+		// The saved search lists the plugin's Source folder too, but adds nothing to it
+		Rules.PopulateWithoutSaving([DirectoryReference.Combine(RootDirectory, "Plugins", "P", "Source")]);
+		Rules.Populate([RootDirectory], [], scanner);
+
+		Assert.AreEqual(1, scanner.ScanCount);
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
+	public void SavedSearchRecordsDirectoriesAnEarlierSearchCovered()
+	{
+		Rules.PopulateWithoutSaving([DirectoryReference.Combine(RootDirectory, "Plugins", "P", "Source")]);
+		CountingDirectoryScanner scanner = new(new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
+		Rules.Populate([RootDirectory], [], scanner);
+
+		// Starting again with nothing in the tree, as a later process does, the saved search gives every file
+		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
+		Rules.Populate([RootDirectory], [], scanner);
+
+		Assert.AreEqual(1, scanner.ScanCount);
 		AssertFoundFiles();
 	}
 
@@ -97,9 +186,9 @@ public sealed class RulesTests
 	public void SavedSearchCoversTheDirectoriesItListed()
 	{
 		CountingDirectoryScanner scanner = new(new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
-		Rules.Populate([RootDirectory], scanner);
+		Rules.Populate([RootDirectory], [], scanner);
 		Rules.InvalidateRulesFileCache(RootDirectory.FullName);
-		Rules.Populate([RootDirectory], scanner);
+		Rules.Populate([RootDirectory], [], scanner);
 		Assert.AreEqual(1, scanner.ScanCount);
 
 		// The saved search covered the plugin's Source folder but not its Tests folder, so only the Tests folder is searched,
@@ -132,10 +221,18 @@ public sealed class RulesTests
 	}
 
 	[TestMethod]
+	public void PopulateSearchesTheDirectoriesWithoutSavingWhenSavingIsOff()
+	{
+		Rules.Populate([DirectoryReference.Combine(RootDirectory, "Runtime")], [DirectoryReference.Combine(RootDirectory, "Programs"), DirectoryReference.Combine(RootDirectory, "Plugins")]);
+
+		AssertFoundFiles();
+	}
+
+	[TestMethod]
 	public void MissingDirectoryIsNotSaved()
 	{
 		DirectoryReference missingDirectory = DirectoryReference.Combine(RootDirectory, "Missing");
-		Rules.Populate([missingDirectory], new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
+		Rules.Populate([missingDirectory], [], new CachedDirectoryScanner(CacheDirectory, NullLogger.Instance));
 
 		Assert.AreEqual(0, Rules.Get([missingDirectory], Rules.RulesFileType.Module).Count);
 		Assert.IsFalse(DirectoryReference.Exists(CacheDirectory));
@@ -181,11 +278,30 @@ public sealed class RulesTests
 		FileReference file = FileReference.Combine(RootDirectory, path);
 		DirectoryReference.CreateDirectory(file.Directory);
 		FileReference.WriteAllText(file, "");
+		ForgetListings(file.Directory);
+	}
 
+	/// <summary>
+	/// Deletes a file from the tree, and forgets the directory listings read so far, so that a later search doesn't see it
+	/// </summary>
+	/// <param name="path">Path of the file, relative to the root of the tree</param>
+	private void RemoveFile(string path)
+	{
+		FileReference file = FileReference.Combine(RootDirectory, path);
+		FileReference.Delete(file);
+		ForgetListings(file.Directory);
+	}
+
+	/// <summary>
+	/// Forgets the listings read so far of a directory and of each directory above it up to the root of the tree
+	/// </summary>
+	/// <param name="directory">The directory</param>
+	private void ForgetListings(DirectoryReference directory)
+	{
 		// Each folder up to the root, since a folder only forgets its subfolders' listings if it was listed itself
-		for (DirectoryReference? directory = file.Directory; directory is not null && directory.IsUnderDirectory(RootDirectory); directory = directory.ParentDirectory)
+		for (DirectoryReference? current = directory; current is not null && current.IsUnderDirectory(RootDirectory); current = current.ParentDirectory)
 		{
-			DirectoryItem.GetItemByDirectoryReference(directory).ResetCachedInfo();
+			DirectoryItem.GetItemByDirectoryReference(current).ResetCachedInfo();
 		}
 	}
 

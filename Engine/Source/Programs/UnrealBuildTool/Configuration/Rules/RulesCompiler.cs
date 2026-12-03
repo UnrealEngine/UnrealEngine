@@ -124,8 +124,8 @@ namespace UnrealBuildTool
 			ModuleRulesContext defaultModuleContext = new(scope, rootDirectories[0]);
 			List<FileReference> programTargetFiles = [];
 
-			// We want to prefetch the plugins' directories in one call to make it go as wide as possible against filesystem.
-			// The root directories' searches are saved between processes, one file each.
+			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem.
+			// Only the root directories' searches can be saved between processes, one file each.
 			{
 				using TelemetrySpan fdt = UbtTracer.StartActiveSpan("EngineRulesFetchDirs");
 
@@ -140,7 +140,6 @@ namespace UnrealBuildTool
 						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 					}
 				}
-				Rules.PopulateWithoutSaving(populateDirs);
 
 				List<DirectoryReference> rootPopulateDirs = [];
 				foreach (DirectoryReference rootDirectory in rootDirectories)
@@ -148,7 +147,7 @@ namespace UnrealBuildTool
 					rootPopulateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
 					rootPopulateDirs.Add(DirectoryReference.Combine(rootDirectory, "Shaders"));
 				}
-				Rules.Populate(rootPopulateDirs);
+				Rules.Populate(rootPopulateDirs, populateDirs);
 			}
 
 			foreach (DirectoryReference rootDirectory in rootDirectories)
@@ -333,8 +332,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// We want to prefetch the plugins' directories in one call to make it go as wide as possible against filesystem.
-				// The project directories' Source searches are saved between processes, one file each.
+				// We want to prefetch the directories in one call to make it go as wide as possible against filesystem.
+				// Only the project directories' Source searches can be saved between processes, one file each.
 				{
 					List<DirectoryReference> populateDirs = [];
 					foreach (PluginInfo info in projectPlugins)
@@ -351,8 +350,7 @@ namespace UnrealBuildTool
 					{
 						populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Intermediate", "Source"));
 					}
-					Rules.PopulateWithoutSaving(populateDirs);
-					Rules.Populate(projectDirectories.Select(x => DirectoryReference.Combine(x, "Source")));
+					Rules.Populate(projectDirectories.Select(x => DirectoryReference.Combine(x, "Source")), populateDirs);
 				}
 
 				// Find all the rules/plugins under the project source directories

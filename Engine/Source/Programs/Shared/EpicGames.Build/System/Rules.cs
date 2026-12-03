@@ -82,8 +82,7 @@ namespace UnrealBuildBase
 				otherDirectories.AddRange(additionalSearchPaths.Where(x => x != null && DirectoryReference.Exists(x)));
 			}
 
-			Populate(rootDirectories);
-			PopulateWithoutSaving(otherDirectories);
+			Populate(rootDirectories, otherDirectories);
 			List<FileReference> files = Get([.. rootDirectories, .. otherDirectories], rulesFileType);
 			DistinctSortedList(files); // Seems like same path is added multiple times and Get is not removing dups, just sorting
 			return files;
@@ -285,14 +284,39 @@ namespace UnrealBuildBase
 		/// Each directory's search is saved in its own file, so use <see cref="PopulateWithoutSaving"/> for many small
 		/// directories, such as each plugin's Source folder.
 		/// </remarks>
-		public static void Populate(IEnumerable<DirectoryReference> dirs) => Populate(dirs, SaveSearches ? s_scanner.Value : s_uncachedScanner);
+		public static void Populate(IEnumerable<DirectoryReference> dirs) => Populate(dirs, []);
 
 		/// <summary>
-		/// Populate rule files from provided directories, searching each one with the given scanner.
+		/// Populate rule files from provided directories, as <see cref="Populate(IEnumerable{DirectoryReference})"/> does for
+		/// <paramref name="dirs"/> and <see cref="PopulateWithoutSaving"/> does for <paramref name="dirsWithoutSaving"/>, but
+		/// searching them all together.
 		/// </summary>
-		/// <param name="dirs">Directories to traverse</param>
-		/// <param name="scanner">Scanner for the search of each directory</param>
-		internal static void Populate(IEnumerable<DirectoryReference> dirs, IDirectoryScanner scanner)
+		/// <param name="dirs">Directories to traverse, saving each one's search when <see cref="SaveSearches"/> is on</param>
+		/// <param name="dirsWithoutSaving">Directories to traverse without saving their searches</param>
+		public static void Populate(IEnumerable<DirectoryReference> dirs, IEnumerable<DirectoryReference> dirsWithoutSaving)
+		{
+			// Recording what a search lists only to throw it away would slow it down
+			if (SaveSearches)
+			{
+				Populate(dirs, dirsWithoutSaving, s_scanner.Value);
+			}
+			else
+			{
+				PopulateWithoutSaving(dirs.Concat(dirsWithoutSaving));
+			}
+		}
+
+		/// <summary>
+		/// Populate rule files from provided directories, searching them all together, and saving the search of each of
+		/// <paramref name="dirs"/> with the given scanner.
+		/// </summary>
+		/// <param name="dirs">Directories to traverse, saving the search of each one</param>
+		/// <param name="dirsWithoutSaving">Directories to traverse without saving their searches</param>
+		/// <param name="scanner">Scanner for the search of each of <paramref name="dirs"/></param>
+		internal static void Populate(
+			IEnumerable<DirectoryReference> dirs,
+			IEnumerable<DirectoryReference> dirsWithoutSaving,
+			IDirectoryScanner scanner)
 		{
 			s_rootLock.EnterWriteLock();
 			try
@@ -326,7 +350,7 @@ namespace UnrealBuildBase
 					}
 				});
 
-				List<(DirectoryReference Directory, DirectoryScan Scan)> searches = [];
+				List<(DirectoryReference Directory, Directory Node, DirectoryScan? Scan)> searches = [];
 				for (int idx = 0; idx < candidates.Count; idx++)
 				{
 					// A saved search added to the tree for an earlier directory can cover this one
@@ -337,22 +361,29 @@ namespace UnrealBuildBase
 
 					if (savedScans[idx] is DirectoryScan savedScan)
 					{
-						AddToTree(savedScan, [candidates[idx].Directory]);
+						AddToTree(savedScan, candidates[idx].Directory, candidates[idx].Node);
 					}
 					else
 					{
-						searches.Add((candidates[idx].Directory, new DirectoryScan()));
+						// Claimed now, so that a saved search added to the tree for a later directory leaves this one to its search
+						candidates[idx].Node._isScanned = true;
+						searches.Add((candidates[idx].Directory, candidates[idx].Node, new DirectoryScan()));
 					}
 				}
+
+				// After the saved searches are added to the tree, since they can cover some of these
+				AddSearchesWithoutSaving(dirsWithoutSaving, searches);
 
 				// Searched together rather than one after another, since most are small, and saved together too, since each
 				// save reads the write time of every directory its search listed
 				Search(searches);
-				Parallel2.ForEach(searches, x => scanner.SaveScan("Rules", x.Directory, x.Scan));
-				foreach ((DirectoryReference dirRef, DirectoryScan scan) in searches)
+				Parallel2.ForEach(searches, x =>
 				{
-					AddToTree(scan, [dirRef]);
-				}
+					if (x.Scan is DirectoryScan scan)
+					{
+						scanner.SaveScan("Rules", x.Directory, scan);
+					}
+				});
 			}
 			finally
 			{
@@ -369,17 +400,33 @@ namespace UnrealBuildBase
 			s_rootLock.EnterWriteLock();
 			try
 			{
-				List<DirectoryReference> unscannedDirs = [.. dirs.Distinct().Where(x => !FindDirectory(x, true)!._isScanned)];
-				if (unscannedDirs.Count > 0)
-				{
-					DirectoryScan scan = new();
-					Search([.. unscannedDirs.Select(x => (x, scan))]);
-					AddToTree(scan, unscannedDirs);
-				}
+				List<(DirectoryReference Directory, Directory Node, DirectoryScan? Scan)> searches = [];
+				AddSearchesWithoutSaving(dirs, searches);
+				Search(searches);
 			}
 			finally
 			{
 				s_rootLock.ExitWriteLock();
+			}
+		}
+
+		/// <summary>
+		/// Claims each directory in the tree that no search has covered, and adds a search of it that isn't saved.
+		/// </summary>
+		/// <param name="dirs">Directories to search</param>
+		/// <param name="searches">Searches to add to</param>
+		private static void AddSearchesWithoutSaving(
+			IEnumerable<DirectoryReference> dirs,
+			List<(DirectoryReference Directory, Directory Node, DirectoryScan? Scan)> searches)
+		{
+			foreach (DirectoryReference dirRef in dirs)
+			{
+				Directory dir = FindDirectory(dirRef, true)!;
+				if (!dir._isScanned)
+				{
+					dir._isScanned = true;
+					searches.Add((dirRef, dir, null));
+				}
 			}
 		}
 
@@ -482,23 +529,15 @@ namespace UnrealBuildBase
 		private static readonly Lazy<IDirectoryScanner> s_scanner = new(() => DirectoryScanner.CreateDefault(Log.Logger));
 
 		/// <summary>
-		/// Scanner for <see cref="Populate(IEnumerable{DirectoryReference})"/> when <see cref="SaveSearches"/> is off
-		/// </summary>
-		private static readonly UncachedDirectoryScanner s_uncachedScanner = new();
-
-		/// <summary>
-		/// Adds what a search found to the tree. A directory that an earlier search covered keeps the files it found, and
-		/// is the same for every search that covers it.
+		/// Adds what a saved search found to the tree. A directory that an earlier search covered keeps the files it found,
+		/// and is the same for every search that covers it.
 		/// </summary>
 		/// <param name="scan">The directories the search listed and the rules files it found</param>
-		/// <param name="dirs">Directories the search started from</param>
-		private static void AddToTree(DirectoryScan scan, IEnumerable<DirectoryReference> dirs)
+		/// <param name="dirRef">Directory the search started from</param>
+		/// <param name="node">The directory the search started from in the tree</param>
+		private static void AddToTree(DirectoryScan scan, DirectoryReference dirRef, Directory node)
 		{
-			Dictionary<DirectoryReference, Directory> nodes = [];
-			foreach (DirectoryReference dirRef in dirs)
-			{
-				nodes[dirRef] = FindDirectory(dirRef, true)!;
-			}
+			Dictionary<DirectoryReference, Directory> nodes = new() { [dirRef] = node };
 
 			HashSet<DirectoryReference> coveredDirectories = [];
 			foreach (DirectoryReference listedDirectory in scan.GetListedDirectories())
@@ -511,32 +550,38 @@ namespace UnrealBuildBase
 				dir._isScanned = true;
 			}
 
-			// Directories that overlap appear in the search more than once
-			FileReference? previousFile = null;
 			foreach (FileReference file in scan.GetSortedFiles())
 			{
-				if (file != previousFile && !coveredDirectories.Contains(file.Directory))
+				if (!coveredDirectories.Contains(file.Directory))
 				{
-					Directory dir = GetTreeDirectory(file.Directory, nodes);
-					dir._files ??= new();
-					if (file.HasExtension(".build.cs"))
-					{
-						dir._files.ModuleRules.Add(file);
-					}
-					else if (file.HasExtension(".target.cs"))
-					{
-						dir._files.TargetRules.Add(file);
-					}
-					else if (file.HasExtension(".automation.csproj"))
-					{
-						dir._files.AutomationModules.Add(file);
-					}
-					else if (file.HasExtension(".ubtplugin.csproj"))
-					{
-						dir._files.UbtPlugins.Add(file);
-					}
+					AddFileToDirectory(GetTreeDirectory(file.Directory, nodes), file);
 				}
-				previousFile = file;
+			}
+		}
+
+		/// <summary>
+		/// Adds a rules file to its directory in the tree, in the list for its type.
+		/// </summary>
+		/// <param name="dir">The file's directory in the tree</param>
+		/// <param name="file">The rules file</param>
+		private static void AddFileToDirectory(Directory dir, FileReference file)
+		{
+			dir._files ??= new();
+			if (file.HasExtension(".build.cs"))
+			{
+				dir._files.ModuleRules.Add(file);
+			}
+			else if (file.HasExtension(".target.cs"))
+			{
+				dir._files.TargetRules.Add(file);
+			}
+			else if (file.HasExtension(".automation.csproj"))
+			{
+				dir._files.AutomationModules.Add(file);
+			}
+			else if (file.HasExtension(".ubtplugin.csproj"))
+			{
+				dir._files.UbtPlugins.Add(file);
 			}
 		}
 
@@ -572,59 +617,103 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
-		/// Searches directories for rules files, all in parallel.
+		/// Searches directories for rules files, all in parallel, adding the files each search finds to the tree as it goes.
 		/// </summary>
 		/// <param name="searches">
-		/// Each directory to search, and what records the directories whose listings its search reads and the rules files it
-		/// finds
+		/// Each directory to search, its node in the tree, and, for a search that is saved, what records the directories
+		/// whose listings it reads and the rules files it finds. Each node must be claimed already, by marking it scanned,
+		/// since only one search adds to each directory in the tree, so that they can run in parallel.
 		/// </param>
-		private static void Search(IReadOnlyList<(DirectoryReference, DirectoryScan)> searches)
+		private static void Search(
+			IReadOnlyList<(DirectoryReference Directory, Directory Node, DirectoryScan? Scan)> searches)
 		{
 			if (searches.Count > 0)
 			{
 				using ParallelQueue queue = new();
-				foreach ((DirectoryReference dirRef, DirectoryScan scan) in searches)
+				foreach ((DirectoryReference dirRef, Directory node, DirectoryScan? scan) in searches)
 				{
-					queue.Enqueue(() => SearchRecursively(DirectoryItem.GetItemByDirectoryReference(dirRef), scan, queue));
+					queue.Enqueue(() => SearchRecursively(DirectoryItem.GetItemByDirectoryReference(dirRef), node, scan, queue));
 				}
 				queue.Drain();
 			}
 		}
 
 		/// <summary>
+		/// Finds or adds a subdirectory in the tree for a search to add the rules files it finds to, unless a search already
+		/// has or is doing.
+		/// </summary>
+		/// <param name="dir">The parent directory in the tree, which only the calling search adds to</param>
+		/// <param name="name">Name of the subdirectory</param>
+		/// <returns>The subdirectory in the tree, or null if another search claimed it</returns>
+		private static Directory? ClaimSubdirectory(Directory dir, string name)
+		{
+			dir._subDirectories ??= new(FileSystemReference.Comparer);
+			if (dir._subDirectories.TryGetValue(name, out Directory? subDir))
+			{
+				if (subDir._isScanned)
+				{
+					return null;
+				}
+			}
+			else
+			{
+				subDir = new Directory();
+				dir._subDirectories.Add(name, subDir);
+			}
+			subDir._isScanned = true;
+			return subDir;
+		}
+
+		/// <summary>
 		/// Searches a directory for rules files, and queues searches of the subdirectories that can hold more.
 		/// </summary>
 		/// <param name="dirItem">Directory to search</param>
-		/// <param name="scan">Records the directories whose listings the search reads and the rules files it finds</param>
+		/// <param name="dir">
+		/// The directory in the tree, to add the rules files to, or null if an earlier search added them, in which case it's
+		/// only searched to record it
+		/// </param>
+		/// <param name="scan">
+		/// Records the directories whose listings the search reads and the rules files it finds, or null if the search isn't
+		/// saved
+		/// </param>
 		/// <param name="queue">Queue for the searches of subdirectories</param>
-		private static void SearchRecursively(DirectoryItem dirItem, DirectoryScan scan, ParallelQueue queue)
+		private static void SearchRecursively(DirectoryItem dirItem, Directory? dir, DirectoryScan? scan, ParallelQueue queue)
 		{
 			bool searchSubFolders = true;
 			bool isPlugin = false;
 			bool isCsProj = false;
 
-			scan.AddListedDirectory(dirItem.Location);
+			void AddFile(FileReference rulesFile)
+			{
+				scan?.AddFile(rulesFile);
+				if (dir is not null)
+				{
+					AddFileToDirectory(dir, rulesFile);
+				}
+			}
+
+			scan?.AddListedDirectory(dirItem.Location);
 			foreach (FileItem file in dirItem.EnumerateFiles())
 			{
 				if (file.HasExtension(".build.cs"))
 				{
-					scan.AddFile(file.Location);
+					AddFile(file.Location);
 					searchSubFolders = false;
 				}
 				else if (file.HasExtension(".target.cs"))
 				{
-					scan.AddFile(file.Location);
+					AddFile(file.Location);
 				}
 				// UnrealEngine.CSharp.targets recognises plugin projects by these two suffixes as well, in IsUnrealPluginProject
 				// and IsUnrealUbtPluginProject; keep them in sync
 				else if (file.HasExtension(".automation.csproj"))
 				{
-					scan.AddFile(file.Location);
+					AddFile(file.Location);
 					searchSubFolders = false;
 				}
 				else if (file.HasExtension(".ubtplugin.csproj"))
 				{
-					scan.AddFile(file.Location);
+					AddFile(file.Location);
 					searchSubFolders = false;
 				}
 				else if (file.HasExtension(".uplugin"))
@@ -644,7 +733,12 @@ namespace UnrealBuildBase
 
 			void QueueSubDir(DirectoryItem subDirItem)
 			{
-				queue.Enqueue(() => SearchRecursively(subDirItem, scan, queue));
+				// A subdirectory that another search claimed keeps the files that search finds
+				Directory? subDir = dir is null ? null : ClaimSubdirectory(dir, subDirItem.Name);
+				if (subDir is not null || scan is not null)
+				{
+					queue.Enqueue(() => SearchRecursively(subDirItem, subDir, scan, queue));
+				}
 			}
 
 			if (isPlugin)
