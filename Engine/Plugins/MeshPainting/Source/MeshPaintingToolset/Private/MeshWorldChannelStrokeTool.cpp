@@ -148,13 +148,14 @@ void UMeshWorldChannelStrokeTool::RefreshChannel()
 	UTexture2D* PreviousTexture = ChannelTexture.Get();
 	ChannelTexture.Reset();
 	HitFilter.Reset();
-	StatusText = FText::GetEmpty();
 	RefreshedTraceFilterWarning = FText::GetEmpty();
 	ON_SCOPE_EXIT
 	{
 		UpdateTraceFilterWarning();
 	};
 
+	// Why the channel can't be painted, empty when it can.
+	FText StatusText;
 	UMeshPaintChannelSet* ChannelSet = ChannelProperties != nullptr ? ChannelProperties->ChannelSet.Get() : nullptr;
 	if (ChannelSet == nullptr || ChannelSet->Channels.IsEmpty())
 	{

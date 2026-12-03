@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "MeshPaintCore.h"
 #include "MeshPaintChannelSet.generated.h"
 
 class UTexture2D;
@@ -56,4 +57,11 @@ public:
 
 	/** Return a channel with the matching ChannelName. If none is found return nullptr. */
 	MESHPAINTINGTOOLSET_API FMeshPaintChannelDesc const* GetChannelDesc(FName InChannelName) const;
+
+	/**
+	 * The channel with the matching name, to paint or sample it with MeshPaintScriptingSubsystem.
+	 * A name the set doesn't have raises a script error and gives a target without a texture.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
+	MESHPAINTINGTOOLSET_API FMeshPaintWorldChannelTarget GetWorldChannelTarget(FName ChannelName) const;
 };

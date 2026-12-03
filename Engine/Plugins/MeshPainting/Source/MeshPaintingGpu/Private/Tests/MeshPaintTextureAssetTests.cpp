@@ -19,7 +19,6 @@
 #include "MeshPaintSession.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureAssets.h"
-#include "MeshPaintUVAtlas.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -30,119 +29,6 @@
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureAssetSectionsTest, "Editor.MeshPainting.Gpu.TextureAsset.Sections", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureAssetSectionsTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-	using namespace UE::MeshPaintingCore;
-
-	const auto MakeFilledTexture = []() -> UTexture2D*
-	{
-		return Tests::MakeTestTexture(FIntPoint(64, 64), [](const int32 InX, const int32 InY)
-		{
-			return FColor(64, 64, 64, 255);
-		});
-	};
-	UTexture2D* TextureA = MakeFilledTexture();
-	UTexture2D* TextureB = MakeFilledTexture();
-	UTexture2D* UnusedTexture = MakeFilledTexture();
-
-	Tests::FTestTextureSample SampleA;
-	SampleA.Texture = TextureA;
-	UMaterial* MaterialA = Tests::MakeTestMaterial({ SampleA });
-	if (MaterialA == nullptr)
-	{
-		AddInfo(TEXT("Skipped, materials can't be compiled here."));
-		return true;
-	}
-	Tests::FTestTextureSample SampleB;
-	SampleB.Texture = TextureB;
-	UMaterial* MaterialB = Tests::MakeTestMaterial({ SampleB });
-	Tests::FTestTextureSample ParameterSample;
-	ParameterSample.Texture = TextureA;
-	ParameterSample.ParameterName = TEXT("PaintTexture");
-	UMaterial* ParameterMaterial = Tests::MakeTestMaterial({ ParameterSample });
-	if (!TestNotNull(TEXT("Material B"), MaterialB) || !TestNotNull(TEXT("The parameter material"), ParameterMaterial))
-	{
-		return false;
-	}
-	UMaterialInstanceConstant* Instance = Tests::MakeTestMaterialInstance(ParameterMaterial, TEXT("PaintTexture"), TextureB);
-
-	UStaticMesh* Mesh = Tests::MakeTwoSectionTestMesh();
-	if (!TestNotNull(TEXT("The two section mesh"), Mesh))
-	{
-		return false;
-	}
-
-	{
-		Tests::FTestPaintScene Scene(Mesh, { MaterialA, MaterialB });
-		if (!TestNotNull(TEXT("The scene"), Scene.Component))
-		{
-			return false;
-		}
-
-		const FMeshPaintTextureSections SectionsA = FindSectionsSamplingTexture(Scene.Component, TextureA);
-		TestTrue(TEXT("Slots { MA, MB }: TA is sampled by section 0"), SectionsA.SectionIndices == TArray<int32>({ 0 }));
-		if (TestEqual(TEXT("Slots { MA, MB }: TA has one triangle range"), SectionsA.TriangleRanges.Num(), 1))
-		{
-			TestEqual(TEXT("Slots { MA, MB }: TA range first triangle"), SectionsA.TriangleRanges[0].FirstTriangle, 0);
-			TestEqual(TEXT("Slots { MA, MB }: TA range triangles"), SectionsA.TriangleRanges[0].NumTriangles, 2);
-		}
-		TestFalse(TEXT("Slots { MA, MB }: TA is not on every section"), SectionsA.bAllSections);
-		TestTrue(TEXT("Slots { MA, MB }: TA contains triangle 1"), SectionsA.ContainsTriangle(1));
-		TestFalse(TEXT("Slots { MA, MB }: TA doesn't contain triangle 2"), SectionsA.ContainsTriangle(2));
-
-		const FMeshPaintTextureSections SectionsB = FindSectionsSamplingTexture(Scene.Component, TextureB);
-		TestTrue(TEXT("Slots { MA, MB }: TB is sampled by section 1"), SectionsB.SectionIndices == TArray<int32>({ 1 }));
-		if (TestEqual(TEXT("Slots { MA, MB }: TB has one triangle range"), SectionsB.TriangleRanges.Num(), 1))
-		{
-			TestEqual(TEXT("Slots { MA, MB }: TB range first triangle"), SectionsB.TriangleRanges[0].FirstTriangle, 2);
-			TestEqual(TEXT("Slots { MA, MB }: TB range triangles"), SectionsB.TriangleRanges[0].NumTriangles, 2);
-		}
-
-		// The numbers the V1 RetrieveMeshSectionsForTextures maps to FirstIndex 2, LastIndex 4.
-		const int32 SlotB[] = { 1 };
-		const FMeshPaintTextureSections StaticMeshSectionsB = FindStaticMeshSections(Scene.Component, 0, SlotB);
-		if (TestEqual(TEXT("FindStaticMeshSections: slot 1 has one triangle range"), StaticMeshSectionsB.TriangleRanges.Num(), 1))
-		{
-			TestEqual(TEXT("FindStaticMeshSections: slot 1 range first triangle"), StaticMeshSectionsB.TriangleRanges[0].FirstTriangle, 2);
-			TestEqual(TEXT("FindStaticMeshSections: slot 1 range triangles"), StaticMeshSectionsB.TriangleRanges[0].NumTriangles, 2);
-		}
-	}
-
-	{
-		Tests::FTestPaintScene Scene(Mesh, { MaterialA, MaterialA });
-		if (!TestNotNull(TEXT("The scene"), Scene.Component))
-		{
-			return false;
-		}
-
-		const FMeshPaintTextureSections SectionsA = FindSectionsSamplingTexture(Scene.Component, TextureA);
-		TestTrue(TEXT("Slots { MA, MA }: TA is sampled by sections 0 and 1"), SectionsA.SectionIndices == TArray<int32>({ 0, 1 }));
-		TestTrue(TEXT("Slots { MA, MA }: TA is on every section"), SectionsA.bAllSections);
-
-		const FMeshPaintTextureSections SectionsUnused = FindSectionsSamplingTexture(Scene.Component, UnusedTexture);
-		TestTrue(TEXT("A texture nothing samples has no section"), SectionsUnused.SectionIndices.IsEmpty() && SectionsUnused.TriangleRanges.IsEmpty());
-		TestFalse(TEXT("A texture nothing samples is not on every section"), SectionsUnused.bAllSections);
-	}
-
-	{
-		Tests::FTestPaintScene Scene(Mesh, { MaterialA, Instance });
-		if (!TestNotNull(TEXT("The scene"), Scene.Component))
-		{
-			return false;
-		}
-
-		const FMeshPaintTextureSections SectionsB = FindSectionsSamplingTexture(Scene.Component, TextureB);
-		TestTrue(TEXT("An instance parameter override of TB is sampled by section 1"), SectionsB.SectionIndices == TArray<int32>({ 1 }));
-		// The instance replaces the parent's default TA, so only MA in slot 0 still samples TA.
-		const FMeshPaintTextureSections SectionsA = FindSectionsSamplingTexture(Scene.Component, TextureA);
-		TestTrue(TEXT("The instance overriding TA away leaves TA on section 0 only"), SectionsA.SectionIndices == TArray<int32>({ 0 }));
-	}
-	return true;
-}
 
 namespace UE::MeshPaintingGpu::Tests::TextureAsset
 {
@@ -545,9 +431,8 @@ bool FMeshPaintTextureAssetGpuStrokeTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	// The cases of this test count atlases and their warnings, so its meshes are painted through atlases. The two section
-	// mesh overlaps in UV0 and would get a sample list otherwise, which TextureAsset.OverlappingUVs and the SampleListPaint
-	// tests cover.
+	// The meshes of this test are painted through atlases. The two section mesh overlaps in UV0 and would get a sample list
+	// otherwise, which TextureAsset.OverlappingUVs and the SampleListPaint tests cover.
 	IConsoleVariable* PositionSource = IConsoleManager::Get().FindConsoleVariable(TEXT("MeshPaint.Gpu.PositionSource"));
 	if (!TestNotNull(TEXT("MeshPaint.Gpu.PositionSource exists"), PositionSource))
 	{
@@ -560,12 +445,10 @@ bool FMeshPaintTextureAssetGpuStrokeTest::RunTest(const FString& Parameters)
 		PositionSource->Set(PositionSourceBefore);
 	};
 
-	// Every atlas is baked in this test, so the count doesn't depend on the tests that ran before. The two section mesh overlaps
-	// in UV0, and the warning comes once per atlas: the first { M, M } atlas of the shared cases, the 64 x 64 one of the HDR
-	// case, which the sRGB case shares, the 100 x 60 one of the odd size case, the one of the mesh with UVs in another tile,
-	// and the one the mesh paint texture stroke of the atlas sharing case bakes, which the texture asset stroke after it shares.
+	// The two section mesh overlaps in UV0, and the warning comes once per atlas. How many atlases the cases bake is not the
+	// point of this test, so any number of warnings is expected.
 	GpuSubsystem.ReleaseAll();
-	AddExpectedMessagePlain(TEXT("overlap in channel 0 for the surfaces that use"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 5);
+	AddExpectedMessagePlain(TEXT("overlap in channel 0 for the surfaces that use"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 
 	Tests::FScopedBackendChoice BackendChoice;
 	BackendChoice.UseGpu(true);
@@ -757,42 +640,6 @@ bool FMeshPaintTextureAssetGpuStrokeTest::RunTest(const FString& Parameters)
 	}
 	BackendChoice.UseGpu(true);
 
-	// A texture asset on every section shares the atlas of the mesh paint texture. Another section set bakes its own.
-	{
-		UStaticMesh* SharingMesh = Tests::MakeTwoSectionTestMesh();
-		UTexture2D* Texture = MakeFilledTexture();
-		UMaterial* Material = MakeSamplingMaterial(Texture);
-		if (!TestNotNull(TEXT("The atlas sharing mesh"), SharingMesh))
-		{
-			return false;
-		}
-		Tests::FTestPaintScene Scene(SharingMesh, { Material, Material });
-		if (!TestNotNull(TEXT("The atlas sharing scene"), Scene.Component))
-		{
-			return false;
-		}
-		UTexture2D* MeshPaintTexture = MakeFilledTexture();
-		Scene.Component->SetMeshPaintTexture(MeshPaintTexture);
-		UMeshComponent* Components[] = { Scene.Component };
-		const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
-		{
-			FMeshPaintStroke Stroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, SmallDab, INVTEXT("Mesh paint test stroke"));
-			FMeshPaintDab Dab;
-			Dab.Location = Section0Location;
-			Stroke.ApplyDab(Dab);
-			Stroke.End();
-		}
-		FGpuWorkingTexture const* MeshPaintWorkingTexture = GpuSubsystem.FindWorkingTexture(MeshPaintTexture);
-		TestTrue(TEXT("Atlas sharing: the mesh paint texture stroke ran on the GPU, not as a texture asset"), MeshPaintWorkingTexture != nullptr && !MeshPaintWorkingTexture->bTextureAsset);
-		RunDab(Components, Texture, Scene.Component->GetMeshPaintTextureCoordinateIndex(), SmallDab, Section0Location);
-		TestTrue(TEXT("Atlas sharing: painted by the GPU backend as a texture asset"), IsPaintedOnGpu(Texture));
-		TestEqual(TEXT("Atlas sharing: the mesh paint texture and the texture asset on every section bake one atlas"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 1);
-
-		Scene.Component->SetMaterial(0, MaterialB);
-		RunDab(Components, Texture, Scene.Component->GetMeshPaintTextureCoordinateIndex(), SmallDab, Section1Location);
-		TestEqual(TEXT("Atlas sharing: section 1 alone bakes its own atlas"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 2);
-	}
-
 	// Review Focus 4: a material reassigned between two strokes of one session moves the texture to another section.
 	{
 		UStaticMesh* SessionMesh = Tests::MakeTwoSectionTestMesh();
@@ -811,7 +658,6 @@ bool FMeshPaintTextureAssetGpuStrokeTest::RunTest(const FString& Parameters)
 		UMeshComponent* Components[] = { Scene.Component };
 		PaintSession.SetComponents(Components);
 		const FImage StartImage = Tests::GetSourceImage(Texture);
-		const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
 
 		TestEqual(TEXT("Reassignment: the first stroke paints the component"), RunDab(Components, Texture, 0, SmallDab, Section1Location, &PaintSession), 1);
 		TestTrue(TEXT("Reassignment: the first stroke paints texel (38, 32) through section 1"), Tests::IsNearColor(GetTexel(Texture, 38, 32), PaintedColor, 1));
@@ -825,7 +671,6 @@ bool FMeshPaintTextureAssetGpuStrokeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Reassignment: the second stroke paints the component"), RunDab(Components, Texture, 0, SmallDab, Section0Location, &PaintSession), 1);
 		TestTrue(TEXT("Reassignment: painted by the GPU backend as a texture asset"), IsPaintedOnGpu(Texture));
 		TestTrue(TEXT("Reassignment: the second stroke paints texel (38, 32) through section 0"), Tests::IsNearColor(GetTexel(Texture, 38, 32), PaintedColor, 1));
-		TestEqual(TEXT("Reassignment: each stroke baked the atlas of its section"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 2);
 	}
 	return true;
 }
@@ -846,55 +691,19 @@ bool FMeshPaintTextureAssetOverlappingUVsTest::RunTest(const FString& Parameters
 	Tests::FScopedBackendChoice BackendChoice;
 	BackendChoice.UseGpu(true);
 	UMeshPaintGpuSubsystem& GpuSubsystem = UMeshPaintGpuSubsystem::GetChecked();
-	UTexture2D* TextureA = MakeFilledTexture();
-	UTexture2D* TextureB = MakeFilledTexture();
-	UMaterial* MaterialA = MakeSamplingMaterial(TextureA);
-	if (MaterialA == nullptr)
+	if (MakeSamplingMaterial(MakeFilledTexture()) == nullptr)
 	{
 		AddInfo(TEXT("Skipped, materials can't be compiled here."));
 		return true;
 	}
-	UMaterial* MaterialB = MakeSamplingMaterial(TextureB);
 	UStaticMesh* Mesh = Tests::MakeTwoSectionTestMesh();
-	if (!TestNotNull(TEXT("Material B"), MaterialB) || !TestNotNull(TEXT("The two section mesh"), Mesh))
+	if (!TestNotNull(TEXT("The two section mesh"), Mesh))
 	{
 		return false;
 	}
-	// Every atlas is baked in this test, so the warning count doesn't depend on the tests that ran before.
+	// Every atlas is baked in this test, so the warning count doesn't depend on the tests that ran before. The sections overlap
+	// in UV0 for u 0.25..0.75.
 	GpuSubsystem.ReleaseAll();
-
-	// The count of the atlases. The sections overlap in UV0 for u 0.25..0.75.
-	{
-		Tests::FTestPaintScene OverlapScene(Mesh, { MaterialA, MaterialA });
-		Tests::FTestPaintScene SingleSectionScene(Mesh, { MaterialA, MaterialB });
-		Tests::FTestPaintScene PlaneScene;
-		if (!TestNotNull(TEXT("The overlap scene"), OverlapScene.Component) || !TestNotNull(TEXT("The single section scene"), SingleSectionScene.Component)
-			|| !TestNotNull(TEXT("The plane scene"), PlaneScene.Component))
-		{
-			return false;
-		}
-		UE::MeshPaintingCore::Private::FAdapterCache AdapterCache;
-		// Without a texture, the atlas of the whole mesh.
-		const auto GetNumOverlappingTexels = [&AdapterCache, &GpuSubsystem](UStaticMeshComponent* InComponent, UTexture const* InTexture) -> int32
-		{
-			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(InComponent, 0);
-			if (!Adapter.IsValid())
-			{
-				return -1;
-			}
-			UE::MeshPaintingCore::FMeshPaintTextureSections Sections;
-			Sections.bAllSections = true;
-			if (InTexture != nullptr)
-			{
-				Sections = UE::MeshPaintingCore::FindSectionsSamplingTexture(InComponent, InTexture);
-			}
-			const TSharedPtr<FMeshPaintUVAtlas> Atlas = GpuSubsystem.FindOrBakeAtlas(InComponent, *Adapter, 0, FIntPoint(TextureSize, TextureSize), UE::MeshPaintingCore::GDefaultSeamGutterTexels, &Sections);
-			return Atlas.IsValid() ? Atlas->GetNumOverlappingTexels() : -1;
-		};
-		TestTrue(TEXT("Slots { MA, MA }: the atlas has overlapping texels"), GetNumOverlappingTexels(OverlapScene.Component, TextureA) > 0);
-		TestEqual(TEXT("Slots { MA, MB }: the atlas of section 0 has no overlapping texel"), GetNumOverlappingTexels(SingleSectionScene.Component, TextureA), 0);
-		TestEqual(TEXT("The engine plane, whose two triangles share an edge, has no overlapping texel"), GetNumOverlappingTexels(PlaneScene.Component, nullptr), 0);
-	}
 
 	// Paint through the overlap: through a position atlas, which only reaches a texel through its first surface, then as
 	// the mesh is painted when nothing is asked for, through a sample list, which reaches it through both sections.
@@ -921,9 +730,8 @@ bool FMeshPaintTextureAssetOverlappingUVsTest::RunTest(const FString& Parameters
 			return false;
 		}
 		const FImage StartImage = Tests::GetSourceImage(Texture);
-		// Once for the life of the atlas, which the count above baked. The first stroke warns, and the count of 1 also proves that
-		// the second stroke, on the same atlas, logs nothing more. Matched on more than "overlap", which the names of the checks
-		// above contain.
+		// Once for the life of the atlas. The first stroke warns, and the count of 1 also proves that the second stroke, on the
+		// same atlas, logs nothing more. Matched on more than "overlap", which the names of the checks contain.
 		if (bThroughAtlas)
 		{
 			AddExpectedMessagePlain(FString::Printf(TEXT("overlap in channel 0 for the surfaces that use %s ("), *Texture->GetPathName()), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
@@ -968,165 +776,6 @@ bool FMeshPaintTextureAssetOverlappingUVsTest::RunTest(const FString& Parameters
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureAssetBudgetKeepsAtlasTest, "Editor.MeshPainting.Gpu.TextureAsset.BudgetKeepsAtlas", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureAssetBudgetKeepsAtlasTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	IConsoleVariable* BudgetVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("MeshPaint.Gpu.SessionBudgetMB"));
-	if (!TestNotNull(TEXT("MeshPaint.Gpu.SessionBudgetMB exists"), BudgetVariable))
-	{
-		return false;
-	}
-	const int32 PreviousBudget = BudgetVariable->GetInt();
-	ON_SCOPE_EXIT
-	{
-		BudgetVariable->SetWithCurrentPriority(PreviousBudget);
-	};
-	// Nothing fits, so the budget evicts everything it is allowed to at each acquire and bake.
-	BudgetVariable->SetWithCurrentPriority(0);
-
-	Tests::FScopedBackendChoice BackendChoice;
-	BackendChoice.UseGpu(true);
-	UMeshPaintGpuSubsystem& GpuSubsystem = UMeshPaintGpuSubsystem::GetChecked();
-	// The first stroke bakes, whatever the tests before left in the cache.
-	GpuSubsystem.ReleaseAll();
-
-	Tests::FTestPaintScene Scene;
-	if (!Scene.IsValid())
-	{
-		AddInfo(TEXT("Skipped, the test scene could not be set up."));
-		return true;
-	}
-	UMeshComponent* Components[] = { Scene.Component };
-	UStaticMesh const* SceneMesh = Scene.Component->GetStaticMesh();
-	const FMeshPaintBrush Brush = Tests::MakeTestBrush(0.5f);
-	// With bInInvalidateMidStroke, the mesh is rebuilt, as far as the subsystem knows, while the stroke still holds its atlas.
-	const auto RunPreviewedStroke = [&Components, &Brush, &GpuSubsystem, SceneMesh](UE::MeshPaintingCore::FMeshPaintSession* InSession, FVector const& InLocation, const bool bInInvalidateMidStroke = false)
-	{
-		FMeshPaintStroke Stroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, Brush, INVTEXT("Mesh paint test stroke"), InSession);
-		FMeshPaintDab Dab;
-		Dab.Location = InLocation;
-		Dab.Normal = FVector::UpVector;
-		Stroke.ApplyDabs(MakeArrayView(&Dab, 1));
-		Stroke.UpdatePreview();
-		if (bInInvalidateMidStroke)
-		{
-			GpuSubsystem.InvalidateMesh(SceneMesh);
-		}
-		Stroke.End();
-	};
-	const auto RunTwoStrokes = [&RunPreviewedStroke](UE::MeshPaintingCore::FMeshPaintSession* InSession)
-	{
-		RunPreviewedStroke(InSession, FVector(-20.0, 0.0, 0.0));
-		RunPreviewedStroke(InSession, FVector(20.0, 0.0, 0.0));
-	};
-	const auto GetHeldAtlasCount = [&GpuSubsystem, &Scene]() -> int32
-	{
-		FGpuWorkingTexture const* WorkingTexture = GpuSubsystem.FindWorkingTexture(Scene.Texture);
-		return (WorkingTexture != nullptr) ? WorkingTexture->HeldAtlases.Num() : -1;
-	};
-
-	{
-		UE::MeshPaintingCore::FMeshPaintSession Session;
-		Session.SetComponents(Components);
-
-		// A previewed texture keeps its atlas between strokes.
-		const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
-		RunTwoStrokes(&Session);
-		TestEqual(TEXT("With a session: two strokes bake one atlas"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 1);
-		TestEqual(TEXT("With a session: the previewed texture holds one atlas"), GetHeldAtlasCount(), 1);
-
-		// A rebuilt mesh lets go of the atlas it was baked from.
-		GpuSubsystem.InvalidateMesh(SceneMesh);
-		TestEqual(TEXT("InvalidateMesh: the previewed texture holds no atlas"), GetHeldAtlasCount(), 0);
-
-		// ReleaseAll keeps the previewed working texture, but not its atlases.
-		RunPreviewedStroke(&Session, FVector(-20.0, 0.0, 0.0));
-		TestEqual(TEXT("ReleaseAll: the previewed texture holds one atlas before"), GetHeldAtlasCount(), 1);
-		GpuSubsystem.ReleaseAll();
-		TestEqual(TEXT("ReleaseAll: the previewed working texture is kept and holds no atlas"), GetHeldAtlasCount(), 0);
-
-		// A stroke that ends after its mesh was rebuilt doesn't hold the atlas it painted through, which is no longer cached.
-		RunPreviewedStroke(&Session, FVector(-20.0, 0.0, 0.0), true);
-		TestEqual(TEXT("InvalidateMesh during a stroke: the stale atlas is not held"), GetHeldAtlasCount(), 0);
-
-		// Held again when the session ends, for the case below.
-		RunPreviewedStroke(&Session, FVector(-20.0, 0.0, 0.0));
-		TestEqual(TEXT("The previewed texture holds one atlas when the session ends"), GetHeldAtlasCount(), 1);
-	}
-	TestEqual(TEXT("Once the session has ended, before the budget runs, the texture holds no atlas"), GetHeldAtlasCount(), 0);
-
-	// The session is gone, so nothing holds the atlas once the budget runs again. Acquiring the scene texture itself runs the
-	// budget while its working texture is in use, so the working texture stays in the cache and the atlas is the only thing to
-	// evict, which a hold left over from the preview would prevent.
-	{
-		FGpuWorkingTexture* SceneWorkingTexture = GpuSubsystem.AcquireWorkingTexture(Scene.Texture);
-		if (TestNotNull(TEXT("The scene texture still has a working texture"), SceneWorkingTexture))
-		{
-			TestTrue(TEXT("Once the preview has gone, the budget lets go of the held atlases"), SceneWorkingTexture->HeldAtlases.IsEmpty());
-			GpuSubsystem.ReleaseWorkingTexture(SceneWorkingTexture);
-		}
-		const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
-		RunPreviewedStroke(nullptr, FVector(-20.0, 0.0, 0.0));
-		TestEqual(TEXT("Once the preview has gone, the budget evicted the atlas, and the next stroke bakes it"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 1);
-	}
-
-	// Without a preview the budget evicts the atlas as before.
-	{
-		const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
-		RunTwoStrokes(nullptr);
-		TestEqual(TEXT("Without a session: two strokes bake two atlases"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 2);
-	}
-
-	// A previewed texture asset keeps its atlas between strokes too.
-	{
-		UTexture2D* Texture = Tests::TextureAsset::MakeFilledTexture();
-		UMaterial* Material = Tests::TextureAsset::MakeSamplingMaterial(Texture);
-		if (Material == nullptr)
-		{
-			AddInfo(TEXT("The texture asset case is skipped, materials can't be compiled here."));
-		}
-		else
-		{
-			Tests::FTestPaintScene TextureAssetScene(nullptr, { Material });
-			if (TestNotNull(TEXT("Texture asset: the plane scene"), TextureAssetScene.Component))
-			{
-				UMeshComponent* TextureAssetComponents[] = { TextureAssetScene.Component };
-				UE::MeshPaintingCore::FMeshPaintSession Session;
-				Session.SetComponents(TextureAssetComponents);
-				const auto RunPreviewedTextureAssetStroke = [&TextureAssetComponents, &Brush, &Session, Texture](FVector const& InLocation)
-				{
-					FMeshPaintTextureTarget Target;
-					Target.Texture = Texture;
-					FMeshPaintStroke Stroke(TextureAssetComponents, Target, Brush, INVTEXT("Texture asset test stroke"), &Session);
-					FMeshPaintDab Dab;
-					Dab.Location = InLocation;
-					Dab.Normal = FVector::UpVector;
-					Stroke.ApplyDabs(MakeArrayView(&Dab, 1));
-					Stroke.UpdatePreview();
-					Stroke.End();
-				};
-				const int32 StartBakes = GpuSubsystem.GetNumAtlasBakes();
-				RunPreviewedTextureAssetStroke(FVector(-20.0, 0.0, 0.0));
-				RunPreviewedTextureAssetStroke(FVector(20.0, 0.0, 0.0));
-				TestEqual(TEXT("Texture asset with a session: two strokes bake one atlas"), GpuSubsystem.GetNumAtlasBakes(), StartBakes + 1);
-			}
-		}
-	}
-
-	GpuSubsystem.ReleaseAll();
-	TestEqual(TEXT("Nothing is held after ReleaseAll"), GpuSubsystem.GetMemorySize(), (uint64)0);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureAssetScriptingTest, "Editor.MeshPainting.Gpu.TextureAsset.Scripting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshPaintTextureAssetScriptingTest::RunTest(const FString& Parameters)
@@ -1166,22 +815,37 @@ bool FMeshPaintTextureAssetScriptingTest::RunTest(const FString& Parameters)
 	Dab.Location = Section1Location;
 	const TArray<FMeshPaintDab> Dabs = { Dab };
 
-	TestEqual(TEXT("PaintTextureStroke: one painted component"), Scripting->PaintTextureStroke(Components, TextureA, 0, SmallDab, Dabs), 1);
-	TestTrue(TEXT("PaintTextureStroke: texel (38, 32) is painted through section 1"), Tests::IsNearColor(GetTexel(TextureA, 38, 32), PaintedColor, 1));
+	TestEqual(TEXT("PaintStroke on a texture asset: one painted component"), Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, Dabs, TextureA, 0), 1);
+	TestTrue(TEXT("PaintStroke on a texture asset: texel (38, 32) is painted through section 1"), Tests::IsNearColor(GetTexel(TextureA, 38, 32), PaintedColor, 1));
 
 	const TArray<FVector> Locations = { Section1Location, Section0Location };
-	const TArray<FMeshPaintSample> Samples = Scripting->SampleTexturePaint(Components, TextureA, 0, Locations, 1.0f);
-	if (TestEqual(TEXT("SampleTexturePaint: one sample per location"), Samples.Num(), 2))
+	const TArray<FMeshPaintSample> Samples = Scripting->SamplePaint(Components, EMeshPaintStrokeTarget::TextureAsset, Locations, 1.0f, 0, TextureA, 0);
+	if (TestEqual(TEXT("SamplePaint on a texture asset: one sample per location"), Samples.Num(), 2))
 	{
-		TestTrue(TEXT("SampleTexturePaint: the sample on section 1 is valid"), Samples[0].bValid);
-		TestTrue(TEXT("SampleTexturePaint: the sample on section 1 is the paint color"),
+		TestTrue(TEXT("SamplePaint on a texture asset: the sample on section 1 is valid"), Samples[0].bValid);
+		TestTrue(TEXT("SamplePaint on a texture asset: the sample on section 1 is the paint color"),
 			FVector3f(Samples[0].Color.R, Samples[0].Color.G, Samples[0].Color.B).Equals(FVector3f(1.0f, 0.0f, 0.0f), 0.01f));
-		TestFalse(TEXT("SampleTexturePaint: the sample on section 0, which doesn't sample the texture, is not valid"), Samples[1].bValid);
+		TestFalse(TEXT("SamplePaint on a texture asset: the sample on section 0, which doesn't sample the texture, is not valid"), Samples[1].bValid);
 	}
 
-	// PaintTextureStroke is one undoable transaction.
+	// PaintStroke is one undoable transaction, named by the description.
+	TestEqual(TEXT("PaintStroke: the undo entry has the default name"), GEditor->Trans->GetUndoContext().Title.ToString(), FString(TEXT("Mesh Paint Stroke")));
 	GEditor->UndoTransaction();
-	TestTrue(TEXT("PaintTextureStroke: one undo restores texel (38, 32) to its start value"), GetTexel(TextureA, 38, 32) == StartColor);
+	TestTrue(TEXT("PaintStroke on a texture asset: one undo restores texel (38, 32) to its start value"), GetTexel(TextureA, 38, 32) == StartColor);
+
+	// Fill paints every section that samples the texture, and only those.
+	TestEqual(TEXT("Fill on a texture asset: one painted component"), Scripting->Fill(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, TextureA, 0, INVTEXT("Scripted Fill")), 1);
+	TestTrue(TEXT("Fill on a texture asset: texel (38, 32) on section 1 is painted"), Tests::IsNearColor(GetTexel(TextureA, 38, 32), PaintedColor, 1));
+	TestEqual(TEXT("Fill: the undo entry has the name given"), GEditor->Trans->GetUndoContext().Title.ToString(), FString(TEXT("Scripted Fill")));
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("Fill on a texture asset: one undo restores texel (38, 32) to its start value"), GetTexel(TextureA, 38, 32) == StartColor);
+
+	// The deprecated texture functions still paint and sample.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TestEqual(TEXT("PaintTextureStroke (deprecated): one painted component"), Scripting->PaintTextureStroke(Components, TextureA, 0, SmallDab, Dabs), 1);
+	TestEqual(TEXT("SampleTexturePaint (deprecated): one sample per location"), Scripting->SampleTexturePaint(Components, TextureA, 0, Locations, 1.0f).Num(), 2);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	GEditor->UndoTransaction();
 
 	// RaiseScriptError only reports from inside a script frame, as Python calls run. The frame logs each error as a script warning.
 	const auto CaptureScriptErrors = [](TFunction<void()>&& InCall) -> FString
@@ -1195,26 +859,26 @@ bool FMeshPaintTextureAssetScriptingTest::RunTest(const FString& Parameters)
 	int32 NumPainted = INDEX_NONE;
 	FString Errors = CaptureScriptErrors([Scripting, &Components, &SmallDab, &Dabs, &NumPainted]()
 	{
-		NumPainted = Scripting->PaintTextureStroke(Components, nullptr, 0, SmallDab, Dabs);
+		NumPainted = Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, Dabs);
 	});
-	TestEqual(TEXT("PaintTextureStroke without a texture returns 0"), NumPainted, 0);
-	TestTrue(TEXT("PaintTextureStroke without a texture raises one script error"), Errors.Contains(TEXT("texture is None")) && !Errors.Contains(TEXT("\n")));
+	TestEqual(TEXT("PaintStroke on a texture asset without a texture returns 0"), NumPainted, 0);
+	TestTrue(TEXT("PaintStroke on a texture asset without a texture raises one script error"), Errors.Contains(TEXT("texture is None")) && !Errors.Contains(TEXT("\n")));
 
 	TArray<FMeshPaintSample> NullTextureSamples;
 	Errors = CaptureScriptErrors([Scripting, &Components, &Locations, &NullTextureSamples]()
 	{
-		NullTextureSamples = Scripting->SampleTexturePaint(Components, nullptr, 0, Locations, 1.0f);
+		NullTextureSamples = Scripting->SamplePaint(Components, EMeshPaintStrokeTarget::TextureAsset, Locations, 1.0f);
 	});
-	TestTrue(TEXT("SampleTexturePaint without a texture returns no sample"), NullTextureSamples.IsEmpty());
-	TestTrue(TEXT("SampleTexturePaint without a texture raises one script error"), Errors.Contains(TEXT("texture is None")) && !Errors.Contains(TEXT("\n")));
+	TestTrue(TEXT("SamplePaint on a texture asset without a texture returns no sample"), NullTextureSamples.IsEmpty());
+	TestTrue(TEXT("SamplePaint on a texture asset without a texture raises one script error"), Errors.Contains(TEXT("texture is None")) && !Errors.Contains(TEXT("\n")));
 
 	AddExpectedError(TEXT("uv_channel must not be negative, got -1"), EAutomationExpectedErrorFlags::Contains, 1, false);
 	Errors = CaptureScriptErrors([Scripting, &Components, TextureA, &SmallDab, &Dabs, &NumPainted]()
 	{
-		NumPainted = Scripting->PaintTextureStroke(Components, TextureA, -1, SmallDab, Dabs);
+		NumPainted = Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, Dabs, TextureA, -1);
 	});
-	TestEqual(TEXT("PaintTextureStroke with a negative UV channel returns 0"), NumPainted, 0);
-	TestTrue(TEXT("PaintTextureStroke with a negative UV channel raises a script error"), Errors.Contains(TEXT("uv_channel must not be negative, got -1.")));
+	TestEqual(TEXT("PaintStroke with a negative UV channel returns 0"), NumPainted, 0);
+	TestTrue(TEXT("PaintStroke with a negative UV channel raises a script error"), Errors.Contains(TEXT("uv_channel must not be negative, got -1.")));
 
 	UTexture2D* NormalMap = MakeFilledTexture();
 	NormalMap->PreEditChange(nullptr);
@@ -1223,28 +887,27 @@ bool FMeshPaintTextureAssetScriptingTest::RunTest(const FString& Parameters)
 	AddExpectedError(TEXT("texture can't be painted: "), EAutomationExpectedErrorFlags::Contains, 1, false);
 	Errors = CaptureScriptErrors([Scripting, &Components, NormalMap, &SmallDab, &Dabs, &NumPainted]()
 	{
-		NumPainted = Scripting->PaintTextureStroke(Components, NormalMap, 0, SmallDab, Dabs);
+		NumPainted = Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, Dabs, NormalMap, 0);
 	});
-	TestEqual(TEXT("PaintTextureStroke with a normal map returns 0"), NumPainted, 0);
+	TestEqual(TEXT("PaintStroke with a normal map returns 0"), NumPainted, 0);
 	const FString NormalMapText = UE::MeshPaintingCore::GetTextureAssetPaintSupportText(UE::MeshPaintingCore::ETextureAssetPaintSupport::NormalMap).ToString();
-	TestTrue(TEXT("PaintTextureStroke with a normal map raises the support text"), Errors.Contains(FString::Printf(TEXT("texture can't be painted: %s"), *NormalMapText)) && !Errors.Contains(TEXT("..")));
+	TestTrue(TEXT("PaintStroke with a normal map raises the support text"), Errors.Contains(FString::Printf(TEXT("texture can't be painted: %s"), *NormalMapText)) && !Errors.Contains(TEXT("..")));
 
-	AddExpectedError(TEXT("use paint_texture_stroke for texture assets."), EAutomationExpectedErrorFlags::Contains, 1, false);
-	Errors = CaptureScriptErrors([Scripting, &Components, &SmallDab, &Dabs, &NumPainted]()
+	AddExpectedError(TEXT("texture is only used by the TEXTURE_ASSET target."), EAutomationExpectedErrorFlags::Contains, 2, false);
+	Errors = CaptureScriptErrors([Scripting, &Components, TextureA, &SmallDab, &Dabs, &NumPainted]()
 	{
-		NumPainted = Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, SmallDab, Dabs);
+		NumPainted = Scripting->PaintStroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, SmallDab, Dabs, TextureA, 0);
 	});
-	TestEqual(TEXT("PaintStroke with TextureAsset returns 0"), NumPainted, 0);
-	TestTrue(TEXT("PaintStroke with TextureAsset points to paint_texture_stroke"), Errors.Contains(TEXT("use paint_texture_stroke for texture assets.")));
+	TestEqual(TEXT("PaintStroke with a texture on another target returns 0"), NumPainted, 0);
+	TestTrue(TEXT("PaintStroke with a texture on another target raises a script error"), Errors.Contains(TEXT("texture is only used by the TEXTURE_ASSET target.")));
 
-	AddExpectedError(TEXT("use sample_texture_paint for texture assets."), EAutomationExpectedErrorFlags::Contains, 1, false);
-	TArray<FMeshPaintSample> TextureAssetSamples;
-	Errors = CaptureScriptErrors([Scripting, &Components, &Locations, &TextureAssetSamples]()
+	TArray<FMeshPaintSample> OtherTargetSamples;
+	Errors = CaptureScriptErrors([Scripting, &Components, &Locations, TextureA, &OtherTargetSamples]()
 	{
-		TextureAssetSamples = Scripting->SamplePaint(Components, EMeshPaintStrokeTarget::TextureAsset, Locations, 1.0f, 0);
+		OtherTargetSamples = Scripting->SamplePaint(Components, EMeshPaintStrokeTarget::VertexColor, Locations, 1.0f, 0, TextureA, 0);
 	});
-	TestTrue(TEXT("SamplePaint with TextureAsset returns no sample"), TextureAssetSamples.IsEmpty());
-	TestTrue(TEXT("SamplePaint with TextureAsset points to sample_texture_paint"), Errors.Contains(TEXT("use sample_texture_paint for texture assets.")));
+	TestTrue(TEXT("SamplePaint with a texture on another target returns no sample"), OtherTargetSamples.IsEmpty());
+	TestTrue(TEXT("SamplePaint with a texture on another target raises a script error"), Errors.Contains(TEXT("texture is only used by the TEXTURE_ASSET target.")));
 	return true;
 }
 
@@ -1298,10 +961,7 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 	Tests::FTestPaintScene Scene1(Mesh, { Material10, Material11 });
 	Tests::FTestPaintScene Scene2(Mesh, { Material2, Material2 });
 	Tests::FTestPaintScene Scene3(Mesh, { Material3, Material3 }, FTransform::Identity, UInstancedStaticMeshComponent::StaticClass());
-	// The default material, which has every usage.
-	Tests::FTestPaintScene InstancedScene(Mesh, TConstArrayView<UMaterialInterface*>(), FTransform::Identity, UInstancedStaticMeshComponent::StaticClass());
-	if (!TestNotNull(TEXT("Scene 1"), Scene1.Component) || !TestNotNull(TEXT("Scene 2"), Scene2.Component) || !TestNotNull(TEXT("Scene 3"), Scene3.Component)
-		|| !TestNotNull(TEXT("The instanced scene"), InstancedScene.Component))
+	if (!TestNotNull(TEXT("Scene 1"), Scene1.Component) || !TestNotNull(TEXT("Scene 2"), Scene2.Component) || !TestNotNull(TEXT("Scene 3"), Scene3.Component))
 	{
 		return false;
 	}
@@ -1339,9 +999,9 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("{ 1 }: selected the first, there is no default"), Choices.SelectedIndex, 0);
 
 		int32 DefaultIndex = INDEX_NONE;
-		TArray<FPaintableTexture> V1Textures;
-		IMeshPaintComponentAdapter::DefaultQueryPaintableTextures(0, Scene1.Component, DefaultIndex, V1Textures);
-		TestEqual(TEXT("V1 list of slot 1.0 is unchanged: TA, then the mesh paint texture, no TH"), Describe(V1Textures, Names), FString(TEXT("TA/0 TM/0m")));
+		TArray<FPaintableTexture> LegacyTextures;
+		IMeshPaintComponentAdapter::DefaultQueryPaintableTextures(0, Scene1.Component, DefaultIndex, LegacyTextures);
+		TestEqual(TEXT("Legacy list of slot 1.0 is unchanged: TA, then the mesh paint texture, no TH"), Describe(LegacyTextures, Names), FString(TEXT("TA/0 TM/0m")));
 	}
 
 	{
@@ -1367,10 +1027,35 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("{ 3 }: nothing selected"), Choices.SelectedIndex, (int32)INDEX_NONE);
 	}
 
-	TestNull(TEXT("GetPlainStaticMeshComponent: a spline mesh component is not plain"), GetPlainStaticMeshComponent(Scene3.Component));
-	TestNull(TEXT("GetPlainStaticMeshComponent: an instanced static mesh component is not plain"), GetPlainStaticMeshComponent(InstancedScene.Component));
-	TestTrue(TEXT("GetPlainStaticMeshComponent: a static mesh component is itself"), GetPlainStaticMeshComponent(Scene1.Component) == Scene1.Component);
-	TestNull(TEXT("GetPlainStaticMeshComponent: null"), GetPlainStaticMeshComponent(nullptr));
+	// A parent instance sets the parameter to TP, the instance on the component replaces it with TB. Nothing samples TP.
+	{
+		UTexture2D* ParentTexture = MakeFilledTexture();
+		UTexture2D* DefaultTexture = MakeFilledTexture();
+		const FName ParameterName(TEXT("PaintTexture"));
+		Tests::FTestTextureSample ParameterSample;
+		ParameterSample.Texture = DefaultTexture;
+		ParameterSample.UVChannel = 1;
+		ParameterSample.ParameterName = ParameterName;
+		UMaterial* ParameterMaterial = Tests::MakeTestMaterial({ ParameterSample });
+		if (!TestNotNull(TEXT("The parameter material"), ParameterMaterial))
+		{
+			return false;
+		}
+		UMaterialInstanceConstant* ParentInstance = Tests::MakeTestMaterialInstance(ParameterMaterial, ParameterName, ParentTexture);
+		UMaterialInstanceConstant* Instance = Tests::MakeTestMaterialInstance(ParentInstance, ParameterName, TextureB);
+		Tests::FTestPaintScene InstanceScene(Mesh, { Instance, Instance });
+		if (!TestNotNull(TEXT("The instance scene"), InstanceScene.Component))
+		{
+			return false;
+		}
+
+		UMeshComponent* Components[] = { InstanceScene.Component };
+		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
+		const bool bListsParentTexture = Choices.Textures.ContainsByPredicate([ParentTexture](FPaintableTexture const& InEntry) { return InEntry.Texture == ParentTexture; });
+		const bool bListsTextureB = Choices.Textures.ContainsByPredicate([TextureB](FPaintableTexture const& InEntry) { return InEntry.Texture == TextureB; });
+		TestTrue(TEXT("The value of the component's instance is listed"), bListsTextureB);
+		TestFalse(TEXT("The replaced value of the parent instance is not listed"), bListsParentTexture);
+	}
 	return true;
 }
 

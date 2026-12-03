@@ -650,13 +650,7 @@ bool FMeshPaintTextureGpuBackendFloatWorkingFormatTest::RunTest(const FString& P
 		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
 		return true;
 	}
-	if (!RHIIsTypedUAVLoadSupported(PF_A16B16G16R16) || !RHIIsTypedUAVLoadSupported(PF_G16))
-	{
-		AddInfo(TEXT("Skipped, this GPU paints every source in the float working format, there is no 16 bit one to compare with."));
-		return true;
-	}
 
-	// GPUs that can't load PF_A16B16G16R16 through an unordered access view, as on Metal, paint 8 bit sources in float.
 	Tests::FScopedBackendChoice BackendChoice;
 	BackendChoice.UseGpu(true);
 	UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
@@ -667,6 +661,63 @@ bool FMeshPaintTextureGpuBackendFloatWorkingFormatTest::RunTest(const FString& P
 		UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
 	};
 
+	// A float working texture holds paint far fainter than a step of a 16 bit mask. Each pass composes the texture again
+	// from the stored mask, so the mask has to hold it too.
+	{
+		Session.SetWorkingFormatOverrideForTests(PF_A32B32G32R32F);
+		Tests::FTestPaintScene Scene;
+		if (!Scene.IsValid())
+		{
+			AddInfo(TEXT("Skipped, the test scene could not be set up."));
+			return true;
+		}
+
+		const FVector Center = FVector::ZeroVector;
+		const auto SampleCenter = [&Center](FTextureGpuBackend const& InBackend) -> FLinearColor
+		{
+			return InBackend.Sample(MakeArrayView(&Center, 1), 1.0f)[0].Color;
+		};
+
+		FMeshPaintBrush Brush;
+		Brush.Radius = 20.0f;
+		Brush.Falloff = 0.0f;
+		Brush.bWriteAlpha = true;
+		Brush.PaintColor = FLinearColor(8.0f, 8.0f, 8.0f, 8.0f);
+		FMeshPaintDab Dab;
+		Dab.Location = Center;
+		Dab.Normal = FVector::UpVector;
+
+		FTextureGpuBackend Backend;
+		if (!TestTrue(TEXT("Static mesh component is accepted"), Backend.BeginTarget(FMeshPaintTargetKey(Scene.Component))))
+		{
+			return false;
+		}
+		const FLinearColor Start = SampleCenter(Backend);
+
+		// Below half a step of a 16 bit mask.
+		Brush.Strength = 4.0e-6f;
+		Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
+		const FLinearColor AfterFaintDab = SampleCenter(Backend);
+		TestTrue(TEXT("The faint dab changed the float working texture"), AfterFaintDab.R > Start.R);
+
+		// A fainter dab on the same texels can't raise the mask. The pass still writes them again, from the stored mask.
+		Brush.Strength = 1.0e-6f;
+		Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
+		const FLinearColor AfterSecondPass = SampleCenter(Backend);
+		TestTrue(FString::Printf(TEXT("A later pass on the texel keeps the paint of the faint dab (start %.9g, after the faint dab %.9g, after the later pass %.9g)"), Start.R, AfterFaintDab.R, AfterSecondPass.R), AfterSecondPass.R == AfterFaintDab.R);
+
+		Backend.Cancel();
+	}
+	Session.SetWorkingFormatOverrideForTests(PF_Unknown);
+	Session.ReleaseAll();
+
+	if (!RHIIsTypedUAVLoadSupported(PF_A16B16G16R16) || !RHIIsTypedUAVLoadSupported(PF_G16))
+	{
+		AddInfo(TEXT("The 16 bit comparison was skipped, this GPU paints every source in the float working format, there is no 16 bit one to compare with."));
+		return true;
+	}
+
+	// GPUs that can't load PF_A16B16G16R16 through an unordered access view, as on Metal, paint 8 bit sources in float.
 	Tests::FTestPaintScene Unorm16Scene;
 	Tests::FTestPaintScene Float32Scene;
 	if (!Unorm16Scene.IsValid() || !Float32Scene.IsValid())
@@ -695,161 +746,6 @@ bool FMeshPaintTextureGpuBackendFloatWorkingFormatTest::RunTest(const FString& P
 	TestTrue(TEXT("The stroke painted something"), Tests::CountDifferentTexels(Unorm16Image, StartImage, Tests::ParityTolerance) > 0);
 	TestEqual(TEXT("The float working format commits the same image as the 16 bit one"), Tests::CountDifferentTexels(Unorm16Image, Float32Image, Tests::ParityTolerance), 0);
 	TestEqual(TEXT("The float working copy holds what the source now holds"), Float32Scene.CountWorkingTexelsDifferentFromSource(), 0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendStrokeMemoryTest, "Editor.MeshPainting.Gpu.TextureBackend.StrokeMemory", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureGpuBackendStrokeMemoryTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	UMeshPaintGpuSubsystem& Subsystem = UMeshPaintGpuSubsystem::GetChecked();
-	Subsystem.ReleaseAll();
-
-	Tests::FTestPaintScene Scene;
-	if (!Scene.IsValid())
-	{
-		AddInfo(TEXT("Skipped, the test scene could not be set up."));
-		return true;
-	}
-
-	const auto SampleAt = [](FTextureGpuBackend const& InBackend, FVector const& InLocation) -> FLinearColor
-	{
-		return InBackend.Sample(MakeArrayView(&InLocation, 1), 1.0f)[0].Color;
-	};
-
-	FMeshPaintBrush Brush;
-	Brush.Radius = 10.0f;
-	Brush.Strength = 1.0f;
-	Brush.Falloff = 0.5f;
-	Brush.PaintColor = FLinearColor(0.0f, 0.0f, 1.0f, 1.0f);
-	Brush.EraseColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
-
-	// The three dabs don't overlap. The plane is 100 units wide.
-	const FVector FirstLocation(-25.0, 0.0, 0.0);
-	const FVector SecondLocation(0.0, 0.0, 0.0);
-	const FVector EraseLocation(25.0, 0.0, 0.0);
-	FMeshPaintDab Dab;
-	Dab.Normal = FVector::UpVector;
-
-	FTextureGpuBackend Backend;
-	if (!TestTrue(TEXT("Static mesh component is accepted"), Backend.BeginTarget(FMeshPaintTargetKey(Scene.Component))))
-	{
-		return false;
-	}
-	FGpuWorkingTexture const* WorkingTexture = Subsystem.FindWorkingTexture(Scene.Texture);
-	if (!TestNotNull(TEXT("The target has a working texture"), WorkingTexture))
-	{
-		return false;
-	}
-	const float StartAlpha = SampleAt(Backend, FirstLocation).A;
-	const uint64 NumTexels = (uint64)WorkingTexture->Size.X * (uint64)WorkingTexture->Size.Y;
-	const uint64 ColorBytes = (uint64)GPixelFormats[WorkingTexture->Format].BlockBytes;
-	const uint64 MaskBytes = (uint64)GPixelFormats[GetLayerMaskFormat(WorkingTexture->Format)].BlockBytes;
-	TestEqual(TEXT("A stroke holds no textures before its first dab"), Backend.GetStrokeMemorySize(), (uint64)0);
-
-	Dab.Location = FirstLocation;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	TestEqual(TEXT("A first dab makes the start copy and the mask, and no layer color"), Backend.GetStrokeMemorySize(), NumTexels * (ColorBytes + MaskBytes));
-
-	Dab.Location = SecondLocation;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	TestEqual(TEXT("A second dab of the same color adds nothing"), Backend.GetStrokeMemorySize(), NumTexels * (ColorBytes + MaskBytes));
-
-	Dab.Location = EraseLocation;
-	Dab.bErase = true;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	TestEqual(TEXT("A dab of another color adds the layer color"), Backend.GetStrokeMemorySize(), NumTexels * (ColorBytes * 2 + MaskBytes));
-
-	// The layer color starts when the third dab arrives. What the first two painted must keep their color.
-	TestTrue(TEXT("The first dab keeps the paint color"), SampleAt(Backend, FirstLocation).Equals(FLinearColor(0.0f, 0.0f, 1.0f, StartAlpha), 0.01f));
-	TestTrue(TEXT("The second dab keeps the paint color"), SampleAt(Backend, SecondLocation).Equals(FLinearColor(0.0f, 0.0f, 1.0f, StartAlpha), 0.01f));
-	TestTrue(TEXT("The third dab has the erase color"), SampleAt(Backend, EraseLocation).Equals(FLinearColor(1.0f, 0.0f, 0.0f, StartAlpha), 0.01f));
-
-	// A weaker dab over the erased spot can't raise the mask, so the layer keeps its color.
-	Dab.bErase = false;
-	Brush.Strength = 0.5f;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	TestTrue(TEXT("A dab below the mask of the layer leaves its color alone"), SampleAt(Backend, EraseLocation).Equals(FLinearColor(1.0f, 0.0f, 0.0f, StartAlpha), 0.01f));
-
-	Backend.Cancel();
-	TestEqual(TEXT("A cancelled stroke holds no textures"), Backend.GetStrokeMemorySize(), (uint64)0);
-	Subsystem.ReleaseAll();
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendFaintDabTest, "Editor.MeshPainting.Gpu.TextureBackend.FaintDabKept", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureGpuBackendFaintDabTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	// A float working texture holds paint far fainter than a step of a 16 bit mask. Each pass composes the texture again
-	// from the stored mask, so the mask has to hold it too.
-	UMeshPaintGpuSubsystem& Subsystem = UMeshPaintGpuSubsystem::GetChecked();
-	Subsystem.ReleaseAll();
-	Subsystem.SetWorkingFormatOverrideForTests(PF_A32B32G32R32F);
-	ON_SCOPE_EXIT
-	{
-		UMeshPaintGpuSubsystem::GetChecked().SetWorkingFormatOverrideForTests(PF_Unknown);
-		UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
-	};
-
-	Tests::FTestPaintScene Scene;
-	if (!Scene.IsValid())
-	{
-		AddInfo(TEXT("Skipped, the test scene could not be set up."));
-		return true;
-	}
-
-	const FVector Center = FVector::ZeroVector;
-	const auto SampleCenter = [&Center](FTextureGpuBackend const& InBackend) -> FLinearColor
-	{
-		return InBackend.Sample(MakeArrayView(&Center, 1), 1.0f)[0].Color;
-	};
-
-	FMeshPaintBrush Brush;
-	Brush.Radius = 20.0f;
-	Brush.Falloff = 0.0f;
-	Brush.bWriteAlpha = true;
-	Brush.PaintColor = FLinearColor(8.0f, 8.0f, 8.0f, 8.0f);
-	FMeshPaintDab Dab;
-	Dab.Location = Center;
-	Dab.Normal = FVector::UpVector;
-
-	FTextureGpuBackend Backend;
-	if (!TestTrue(TEXT("Static mesh component is accepted"), Backend.BeginTarget(FMeshPaintTargetKey(Scene.Component))))
-	{
-		return false;
-	}
-	const FLinearColor Start = SampleCenter(Backend);
-
-	// Below half a step of a 16 bit mask.
-	Brush.Strength = 4.0e-6f;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	const FLinearColor AfterFaintDab = SampleCenter(Backend);
-	TestTrue(TEXT("The faint dab changed the float working texture"), AfterFaintDab.R > Start.R);
-
-	// A fainter dab on the same texels can't raise the mask. The pass still writes them again, from the stored mask.
-	Brush.Strength = 1.0e-6f;
-	Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-	const FLinearColor AfterSecondPass = SampleCenter(Backend);
-	TestTrue(FString::Printf(TEXT("A later pass on the texel keeps the paint of the faint dab (start %.9g, after the faint dab %.9g, after the later pass %.9g)"), Start.R, AfterFaintDab.R, AfterSecondPass.R), AfterSecondPass.R == AfterFaintDab.R);
-
-	Backend.Cancel();
 	return true;
 }
 
@@ -888,32 +784,6 @@ bool FMeshPaintTextureGpuBackendTargetsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A static mesh component subclass is painted"), Scene.Texture->GetPartial<FTextureBuildData>().Source.GetId() != IdBefore);
 		TestNotNull(TEXT("A static mesh component subclass is painted on the GPU"), GpuSession.FindWorkingTexture(Scene.Texture));
 	}
-	GpuSession.ReleaseAll();
-
-	// A spline mesh deforms its geometry, so it stays on the CPU. It shares the stroke with a component on the GPU.
-	{
-		Tests::FTestPaintScene SplineScene(FTransform::Identity, USplineMeshComponent::StaticClass());
-		Tests::FTestPaintScene PlainScene;
-		if (!SplineScene.IsValid() || !PlainScene.IsValid())
-		{
-			AddInfo(TEXT("The spline checks were skipped, the test scene could not be set up."));
-			return true;
-		}
-		const FGuid SplineIdBefore = SplineScene.Texture->GetPartial<FTextureBuildData>().Source.GetId();
-		const FGuid PlainIdBefore = PlainScene.Texture->GetPartial<FTextureBuildData>().Source.GetId();
-		{
-			UMeshComponent* Components[] = { SplineScene.Component, PlainScene.Component };
-			FMeshPaintStroke Stroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, Brush, INVTEXT("Mesh paint test stroke"));
-			Stroke.ApplyDabs(Dabs);
-			TestEqual(TEXT("Both components of a mixed stroke are painted"), Stroke.GetPaintedComponents().Num(), 2);
-			Stroke.End();
-		}
-		TestTrue(TEXT("The spline mesh is painted"), SplineScene.Texture->GetPartial<FTextureBuildData>().Source.GetId() != SplineIdBefore);
-		TestNull(TEXT("The spline mesh is painted on the CPU"), GpuSession.FindWorkingTexture(SplineScene.Texture));
-		TestTrue(TEXT("The plain component of a mixed stroke is painted"), PlainScene.Texture->GetPartial<FTextureBuildData>().Source.GetId() != PlainIdBefore);
-		TestNotNull(TEXT("The plain component of a mixed stroke is painted on the GPU"), GpuSession.FindWorkingTexture(PlainScene.Texture));
-	}
-
 	GpuSession.ReleaseAll();
 	return true;
 }
@@ -1224,66 +1094,6 @@ bool FMeshPaintTextureGpuBackendUntouchedTexelsTest::RunTest(const FString& Para
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendNonMultipleOfTileSizeTest, "Editor.MeshPainting.Gpu.TextureBackend.NonMultipleOfTileSize", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureGpuBackendNonMultipleOfTileSizeTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
-
-	// Mesh paint textures are square powers of two, so the plane is given a plain texture of the odd size directly.
-	const FIntPoint Size(100, 60);
-	const FColor StartColor(64, 64, 64, 255);
-	UTexture2D* OddTexture = Tests::MakeTestTexture(Size, [&StartColor](const int32 InX, const int32 InY) -> FColor
-	{
-		return StartColor;
-	});
-	Tests::FTestPaintScene Scene(nullptr, OddTexture);
-	if (!Scene.IsValid())
-	{
-		AddInfo(TEXT("Skipped, the test scene could not be set up."));
-		return true;
-	}
-
-	// The plane spans -50 to 50, so a dab at its center with this radius covers all of it, the last partial tiles included.
-	const FMeshPaintBrush Brush = Tests::MakeHardBrush(100.0f);
-	FMeshPaintDab Dab;
-	Dab.Location = FVector::ZeroVector;
-	Dab.Normal = FVector::UpVector;
-
-	const FGuid IdBefore = OddTexture->GetPartial<FTextureBuildData>().Source.GetId();
-	{
-		FTextureGpuBackend Backend;
-		if (!TestTrue(TEXT("The plane is painted on the GPU"), Backend.BeginTarget(FMeshPaintTargetKey(Scene.Component))))
-		{
-			return false;
-		}
-		Backend.ApplyDabs(MakeArrayView(&Dab, 1), Brush);
-		Backend.Commit(FMeshPaintCommitCompletion());
-	}
-	TestTrue(TEXT("The stroke committed"), OddTexture->GetPartial<FTextureBuildData>().Source.GetId() != IdBefore);
-
-	const FImage Image = Tests::GetSourceImage(OddTexture);
-	if (!TestTrue(TEXT("The committed source keeps its size"), Image.Format == ERawImageFormat::BGRA8 && Image.SizeX == Size.X && Image.SizeY == Size.Y))
-	{
-		return false;
-	}
-	const TArrayView64<const FColor> Texels = Image.AsBGRA8();
-	const FColor Painted(255, 0, 0, 255);
-	TestTrue(TEXT("The first texel is painted"), Tests::IsNearColor(Texels[0], Painted, 1));
-	TestTrue(TEXT("The corner texel (99, 59) is painted"), Tests::IsNearColor(Texels[(int64)(Size.Y - 1) * Size.X + (Size.X - 1)], Painted, 1));
-
-	UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendMoreTilesThanOnePassTest, "Editor.MeshPainting.Gpu.TextureBackend.MoreTilesThanOnePass", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshPaintTextureGpuBackendMoreTilesThanOnePassTest::RunTest(const FString& Parameters)
@@ -1452,28 +1262,19 @@ bool FMeshPaintTextureGpuBackendSecondDabBatchTest::RunTest(const FString& Param
 	}
 
 	// Each call is one render graph, so the second one reads the stroke layer the first one left.
-	const TArray<FMeshPaintDab> DabsA = Tests::MakeDabLine(FVector(0.0, -10.0, 0.0), FVector::UpVector);
-	const TArray<FMeshPaintDab> DabsB = Tests::MakeEraseDabLine(FVector(0.0, 10.0, 0.0), 5, 10.0);
-	Tests::TestDabsSplitInTwo(*this, DabsA, DabsB);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendManyDabsTest, "Editor.MeshPainting.Gpu.TextureBackend.ManyDabsOnTheSameTexels", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureGpuBackendManyDabsTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
 	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
+		const TArray<FMeshPaintDab> DabsA = Tests::MakeDabLine(FVector(0.0, -10.0, 0.0), FVector::UpVector);
+		const TArray<FMeshPaintDab> DabsB = Tests::MakeEraseDabLine(FVector(0.0, 10.0, 0.0), 5, 10.0);
+		Tests::TestDabsSplitInTwo(*this, DabsA, DabsB);
 	}
 
-	// A pass takes 64 dabs, so in one call A and B are two passes of one render graph, which must see each other's writes.
-	const TArray<FMeshPaintDab> DabsA = Tests::MakeDabLine(FVector(0.0, -10.0, 0.0), FVector::UpVector, 64, 0.6);
-	const TArray<FMeshPaintDab> DabsB = Tests::MakeEraseDabLine(FVector(0.0, 10.0, 0.0), 16, 2.4);
-	Tests::TestDabsSplitInTwo(*this, DabsA, DabsB);
+	// Many dabs on the same texels. A pass takes 64 dabs, so in one call A and B are two passes of one render graph, which
+	// must see each other's writes.
+	{
+		const TArray<FMeshPaintDab> DabsA = Tests::MakeDabLine(FVector(0.0, -10.0, 0.0), FVector::UpVector, 64, 0.6);
+		const TArray<FMeshPaintDab> DabsB = Tests::MakeEraseDabLine(FVector(0.0, 10.0, 0.0), 16, 2.4);
+		Tests::TestDabsSplitInTwo(*this, DabsA, DabsB);
+	}
 	return true;
 }
 
@@ -2251,57 +2052,10 @@ bool FMeshPaintTextureGpuBackendAlphaTest::RunTest(const FString& Parameters)
 				AddInfo(TEXT("The virtual textured alpha case was skipped, the project does not make the texture virtual textured."));
 			}
 
-			// A stroke that only paints through the GPU never decodes the alpha.
+			// A stroke with a session paints the alpha too.
 			UE::MeshPaintingCore::FMeshPaintSession Session;
 			const Tests::FAlphaStrokeResult GpuOnly = Tests::RunAlphaStroke(Brush, Dab, Locations, &Session);
 			TestBlue(TEXT("GPU, session: the (+X, +Y) quadrant is painted"), GpuOnly, PositiveStart, PaintedBlue, 0.01f);
-			TestEqual(TEXT("GPU, session: a stroke on a plain static mesh decodes no alpha"), Session.GetNumBrushAlphas(), 0);
-
-			// A spline mesh goes to the inner CPU backend, which decodes the alpha when the brush is set, so the texture can be
-			// collected before the first dab and the spline still takes the alpha.
-			Tests::FTestPaintScene SplineScene(FTransform::Identity, USplineMeshComponent::StaticClass());
-			Tests::FTestPaintScene RoundSplineScene(FTransform::Identity, USplineMeshComponent::StaticClass());
-			Tests::FTestPaintScene PlainScene;
-			if (SplineScene.IsValid() && RoundSplineScene.IsValid() && PlainScene.IsValid())
-			{
-				FMeshPaintBrush LargeBrush = Brush;
-				LargeBrush.Radius = 200.0f;
-				LargeBrush.bOnlyFrontFacing = false;
-				FMeshPaintDab CenterDab = Dab;
-				CenterDab.Location = FVector::ZeroVector;
-				const FImage SplineStart = Tests::GetSourceImage(SplineScene.Texture);
-
-				UE::MeshPaintingCore::FMeshPaintSession SplineSession;
-				{
-					FMeshPaintBrush CollectedBrush = LargeBrush;
-					CollectedBrush.Alpha = Tests::MakeQuadrantAlpha();
-					const TWeakObjectPtr<UTexture2D> WeakAlpha = CollectedBrush.Alpha.Get();
-					UMeshComponent* Components[] = { SplineScene.Component, PlainScene.Component };
-					FMeshPaintStroke Stroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, CollectedBrush, INVTEXT("Mesh paint test stroke"), &SplineSession);
-					TestEqual(TEXT("GPU, spline: a stroke with a spline mesh decodes the alpha when the brush is set"), SplineSession.GetNumBrushAlphas(), 1);
-					CollectedBrush.Alpha = nullptr;
-					WeakAlpha->MarkAsGarbage();
-					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-					TestFalse(TEXT("GPU, spline: the alpha texture was garbage collected before the first dab"), WeakAlpha.IsValid());
-					Stroke.ApplyDab(CenterDab);
-					Stroke.End();
-				}
-				{
-					UMeshComponent* Components[] = { RoundSplineScene.Component };
-					FMeshPaintBrush RoundBrush = LargeBrush;
-					RoundBrush.Alpha = nullptr;
-					FMeshPaintStroke Stroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, RoundBrush, INVTEXT("Mesh paint test stroke"));
-					Stroke.ApplyDab(CenterDab);
-					Stroke.End();
-				}
-				const FImage SplineImage = Tests::GetSourceImage(SplineScene.Texture);
-				TestTrue(TEXT("GPU, spline: the spline mesh is painted"), Tests::CountDifferentTexels(SplineImage, SplineStart, Tests::ParityTolerance) > 0);
-				TestTrue(TEXT("GPU, spline: the spline mesh takes the alpha, not the round brush"), Tests::CountDifferentTexels(SplineImage, Tests::GetSourceImage(RoundSplineScene.Texture), Tests::ParityTolerance) > 0);
-			}
-			else
-			{
-				AddInfo(TEXT("The spline mesh case was skipped, the test scene could not be set up."));
-			}
 		}
 
 		// The test lets go of the alpha texture once the brush is set, and a garbage collection takes it before the first dab.

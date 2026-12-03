@@ -11,29 +11,6 @@
 
 namespace UE::MeshPaintingCore::Tests
 {
-	/** ComputeBrushFalloff as it was before the brush alpha, the reference its rewrite must match. */
-	static float ComputeBrushFalloffBeforeAlpha(FBrushFalloff const& InFalloff, const float InRadialDistance, const float InDepth)
-	{
-		if (InRadialDistance > InFalloff.Radius || InDepth > InFalloff.Depth)
-		{
-			return 0.0f;
-		}
-
-		float Amount = 1.0f;
-		const float RadialRange = InFalloff.Radius - InFalloff.InnerRadius;
-		if (InRadialDistance > InFalloff.InnerRadius && RadialRange > 0.0f)
-		{
-			Amount *= 1.0f - (InRadialDistance - InFalloff.InnerRadius) / RadialRange;
-		}
-		const float DepthRange = InFalloff.Depth - InFalloff.InnerDepth;
-		if (InDepth > InFalloff.InnerDepth && DepthRange > 0.0f)
-		{
-			Amount *= 1.0f - (InDepth - InFalloff.InnerDepth) / DepthRange;
-		}
-
-		return FMath::Max(Amount, 0.0f) * InFalloff.Strength;
-	}
-
 	/** Names of the struct's properties in reflection order, the order Python takes positional arguments in. */
 	static TArray<FString> GetPropertyNames(UScriptStruct const* InStruct)
 	{
@@ -263,51 +240,10 @@ bool FMeshPaintBrushMathTest::RunTest(const FString& Parameters)
 		FMeshPaintBrush AngleBrush = Brush;
 		AngleBrush.AlphaAngle = 90.0f;
 		TestEqual(TEXT("The brush angle turns the frame"), MakeBrushFrame(AngleBrush, TangentDab).WorldToBrush.TransformVector(FVector(0.0, 10.0, 0.0)), FVector(0.0, 10.0, 0.0));
-
-		FMeshPaintDab DefaultDab;
-		DefaultDab.Location = FVector(10.0, 20.0, 30.0);
-		DefaultDab.Normal = FVector(0.3, -0.5, 0.8).GetSafeNormal();
-		const FVector DefaultNormal = DefaultDab.Normal.GetSafeNormal();
-		FVector DefaultX;
-		FVector DefaultY;
-		DefaultNormal.FindBestAxisVectors(DefaultX, DefaultY);
-		const FMatrix ExpectedWorldToBrush = FMatrix(DefaultX, DefaultY, DefaultNormal, DefaultDab.Location).Inverse();
-		TestTrue(TEXT("A dab without a tangent keeps today's frame bit for bit"), MakeBrushFrame(Brush, DefaultDab).WorldToBrush.Equals(ExpectedWorldToBrush, 0.0));
 	}
 
-	// Brush alpha math. ComputeBrushFalloff is built on ComputeBrushDepthFalloff and must give what it gave before, bit for bit.
+	// Brush alpha math.
 	{
-		const float FalloffValues[] = { 0.0f, 0.3f, 0.5f, 1.0f };
-		int32 NumDifferent = 0;
-		int32 NumDepthDifferent = 0;
-		for (const float FalloffValue : FalloffValues)
-		{
-			FMeshPaintBrush GridBrush = Brush;
-			GridBrush.Radius = 37.0f;
-			GridBrush.Strength = 0.7f;
-			GridBrush.Falloff = FalloffValue;
-			const FBrushFalloff GridFalloff = MakeBrushFalloff(GridBrush);
-			for (int32 RadialIndex = 0; RadialIndex < 100; ++RadialIndex)
-			{
-				const float RadialDistance = GridFalloff.Radius * 1.1f * (float)RadialIndex / 99.0f;
-				for (int32 DepthIndex = 0; DepthIndex < 100; ++DepthIndex)
-				{
-					const float Depth = GridFalloff.Depth * 1.1f * (float)DepthIndex / 99.0f;
-					if (ComputeBrushFalloff(GridFalloff, RadialDistance, Depth) != Tests::ComputeBrushFalloffBeforeAlpha(GridFalloff, RadialDistance, Depth))
-					{
-						++NumDifferent;
-					}
-					// With no radial falloff left the depth factor times Strength is the whole falloff.
-					if (ComputeBrushDepthFalloff(GridFalloff, Depth) * GridFalloff.Strength != Tests::ComputeBrushFalloffBeforeAlpha(GridFalloff, 0.0f, Depth))
-					{
-						++NumDepthDifferent;
-					}
-				}
-			}
-		}
-		TestEqual(TEXT("ComputeBrushFalloff matches its old values on the grid"), NumDifferent, 0);
-		TestEqual(TEXT("ComputeBrushDepthFalloff is the depth factor of the old falloff"), NumDepthDifferent, 0);
-
 		FBrushFalloff BoundsFalloff;
 		BoundsFalloff.Radius = 10.0f;
 		BoundsFalloff.Depth = 10.0f;

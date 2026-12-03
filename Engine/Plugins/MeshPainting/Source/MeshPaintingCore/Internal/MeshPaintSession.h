@@ -106,9 +106,6 @@ namespace UE::MeshPaintingCore
 		/** The decoded brush alpha of a texture, decoded again when its source changed. Null when it has no readable source. */
 		UE_API TSharedPtr<const FMeshPaintBrushAlpha> FindOrAddBrushAlpha(UTexture2D const* InTexture);
 
-		/** Number of decoded brush alphas the session holds. Used by tests. */
-		UE_API int32 GetNumBrushAlphas() const;
-
 	private:
 		TArray<TWeakObjectPtr<UMeshComponent>> Components;
 		Private::FAdapterCache AdapterCache;

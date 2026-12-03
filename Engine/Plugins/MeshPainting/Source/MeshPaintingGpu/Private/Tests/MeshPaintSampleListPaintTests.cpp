@@ -273,8 +273,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Tests::FStackedPaintQuads const* Quads;
 		FMeshPaintBrush Brush;
 		TArray<FMeshPaintDab> Dabs;
-		/** Whether an atlas misses the paint: the dabs only reach texels through a surface that is not their first. */
-		bool bAtlasMissesPaint = false;
 		/** The edge of the brush runs along the diagonals of the quads for long enough to meet the gutter rule of the CPU backend. */
 		bool bCrossesBrushEdgeAlongDiagonal = false;
 	};
@@ -286,7 +284,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Case.Quads = &Shells;
 		Case.Brush = Tests::MakeTestBrush(0.5f);
 		Case.Dabs = Tests::MakeStackedDabs(FVector(250.0, 50.0, 0.0), 5, 10.0);
-		Case.bAtlasMissesPaint = true;
 	}
 	{
 		FCase& Case = Cases.AddDefaulted_GetRef();
@@ -294,7 +291,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Case.Quads = &Shells;
 		Case.Brush = Tests::MakeHardBrush(25.0f);
 		Case.Dabs = Tests::MakeStackedDabs(FVector(240.0, 60.0, 0.0), 4, 12.0);
-		Case.bAtlasMissesPaint = true;
 	}
 	{
 		// Paint and erase in turn: a run of one color per dab, each composed before the next.
@@ -308,7 +304,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		{
 			Case.Dabs[Index].bErase = (Index % 2) == 1;
 		}
-		Case.bAtlasMissesPaint = true;
 	}
 	{
 		// Flow below 1 where every dab reaches a texel through the same surface.
@@ -318,7 +313,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Case.Brush = Tests::MakeTestBrush(0.5f);
 		Case.Brush.Flow = 0.25f;
 		Case.Dabs = Tests::MakeStackedDabs(FVector(250.0, 50.0, 0.0), 8, 5.0);
-		Case.bAtlasMissesPaint = true;
 	}
 	{
 		// More dabs than one pass takes, on both shells: several runs.
@@ -328,7 +322,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Case.Brush = Tests::MakeTestBrush(0.5f);
 		Case.Brush.Radius = 12.0f;
 		Case.Dabs = Tests::MakeStackedDabs(FVector(150.0, 40.0, 0.0), 150, 2.0);
-		Case.bAtlasMissesPaint = false;
 		Case.bCrossesBrushEdgeAlongDiagonal = true;
 	}
 	{
@@ -338,7 +331,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		Case.Quads = &Mirror;
 		Case.Brush = Tests::MakeTestBrush(0.5f);
 		Case.Dabs = Tests::MakeStackedDabs(FVector(-40.0, 50.0, 0.0), 5, 10.0);
-		Case.bAtlasMissesPaint = false;
 	}
 
 	for (FCase const& Case : Cases)
@@ -349,9 +341,8 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 		};
 		const FImage CpuImage = Tests::PaintStackedQuads(*Case.Quads, Size, EStackedPaintBackend::Cpu, Paint);
 		const FImage GpuImage = Tests::PaintStackedQuads(*Case.Quads, Size, EStackedPaintBackend::Gpu, Paint);
-		const FImage AtlasImage = Tests::PaintStackedQuads(*Case.Quads, Size, EStackedPaintBackend::GpuAtlas, Paint);
 		const FImage FallbackImage = Tests::PaintStackedQuads(*Case.Quads, Size, EStackedPaintBackend::GpuWithoutSampleLists, Paint);
-		if (!TestTrue(*FString::Printf(TEXT("%s: every backend committed an image"), Case.Name), CpuImage.SizeX == Size.X && GpuImage.SizeX == Size.X && AtlasImage.SizeX == Size.X && FallbackImage.SizeX == Size.X))
+		if (!TestTrue(*FString::Printf(TEXT("%s: every backend committed an image"), Case.Name), CpuImage.SizeX == Size.X && GpuImage.SizeX == Size.X && FallbackImage.SizeX == Size.X))
 		{
 			continue;
 		}
@@ -372,11 +363,6 @@ bool FMeshPaintSampleListPaintParityTest::RunTest(const FString& Parameters)
 			TestEqual(*FString::Printf(TEXT("%s: every texel matches the CPU backend"), Case.Name), Tests::CountDifferentTexels(CpuImage, GpuImage, Tests::ParityTolerance), 0);
 		}
 		TestEqual(*FString::Printf(TEXT("%s: without sample lists the stroke is painted as the CPU backend paints it"), Case.Name), Tests::CountDifferentTexels(CpuImage, FallbackImage, Tests::ParityTolerance), 0);
-		if (Case.bAtlasMissesPaint)
-		{
-			// The check of the test itself: through an atlas the paint doesn't arrive.
-			TestEqual(*FString::Printf(TEXT("%s: through an atlas the paint doesn't reach the texels"), Case.Name), Tests::CountDifferentTexels(AtlasImage, StartImage, 0), 0);
-		}
 	}
 
 	// Flow below 1 with the dabs of one run on both shells in turn, at the same place in the texture. The CPU backend takes

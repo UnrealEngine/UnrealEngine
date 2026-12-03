@@ -70,12 +70,6 @@ namespace UE::MeshPaintingGpu
 			return NumItems;
 		}
 
-		/** For tests and logging. */
-		int32 GetNumNonEmptyCells() const
-		{
-			return CellMins.Num();
-		}
-
 		FIntVector GetNumCells() const
 		{
 			return NumCells;

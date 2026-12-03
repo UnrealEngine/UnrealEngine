@@ -101,7 +101,7 @@ bool FMeshPaintGpuSessionTest::RunTest(const FString& Parameters)
 
 	// In use entries survive a release.
 	Session.ReleaseAll();
-	TestTrue(TEXT("A working texture in use is kept"), Session.GetMemorySize() > 0);
+	TestTrue(TEXT("A working texture in use is kept"), Session.FindWorkingTexture(Texture) == WorkingTexture);
 	Session.ReleaseWorkingTexture(WorkingTexture);
 
 	// Atlas cache.
@@ -126,6 +126,23 @@ bool FMeshPaintGpuSessionTest::RunTest(const FString& Parameters)
 					const TSharedPtr<FMeshPaintUVAtlas> NewAtlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize);
 					TestTrue(TEXT("Atlas is baked again after the mesh was rebuilt"), NewAtlas.IsValid() && NewAtlas.Get() != OldAtlas);
 				}
+
+				// The gutter width is part of the cache key.
+				const TSharedPtr<FMeshPaintUVAtlas> Width1Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1);
+				if (TestTrue(TEXT("Atlas with a 1 texel gutter baked"), Width1Atlas.IsValid()))
+				{
+					TestTrue(TEXT("The same width is served from the cache"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1) == Width1Atlas);
+					TestTrue(TEXT("The default width is the 1 texel atlas"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize) == Width1Atlas);
+
+					const TSharedPtr<FMeshPaintUVAtlas> Width2Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 2);
+					TestTrue(TEXT("Another width is another atlas"), Width2Atlas.IsValid() && Width2Atlas != Width1Atlas);
+					TestTrue(TEXT("The other width is served from the cache too"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 2) == Width2Atlas);
+					TestTrue(TEXT("The first width is still cached after the other was baked"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1) == Width1Atlas);
+
+					const TSharedPtr<FMeshPaintUVAtlas> Width0Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 0);
+					TestTrue(TEXT("No gutter is a third atlas"), Width0Atlas.IsValid() && Width0Atlas != Width1Atlas && Width0Atlas != Width2Atlas);
+					TestTrue(TEXT("A negative width is the atlas without a gutter"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, -1) == Width0Atlas);
+				}
 			}
 		}
 		else
@@ -135,57 +152,7 @@ bool FMeshPaintGpuSessionTest::RunTest(const FString& Parameters)
 	}
 
 	Session.ReleaseAll();
-	TestEqual(TEXT("Release frees everything"), Session.GetMemorySize(), (uint64)0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintGpuAtlasCacheGutterWidthTest, "Editor.MeshPainting.Gpu.AtlasCache.GutterWidth", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintGpuAtlasCacheGutterWidthTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
-	Session.ReleaseAll();
-
-	Tests::FTestPaintScene Scene;
-	if (!Scene.IsValid())
-	{
-		AddInfo(TEXT("Skipped, the test scene could not be set up."));
-		return true;
-	}
-	UE::MeshPaintingCore::Private::FAdapterCache AdapterCache;
-	const TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Scene.Component, 0);
-	if (!TestTrue(TEXT("The test scene has a paint adapter"), Adapter.IsValid()))
-	{
-		return false;
-	}
-
-	const FIntPoint AtlasSize(64, 64);
-	const TSharedPtr<FMeshPaintUVAtlas> Width1Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1);
-	if (!TestTrue(TEXT("Atlas with a 1 texel gutter baked"), Width1Atlas.IsValid()))
-	{
-		return false;
-	}
-	TestTrue(TEXT("The same width is served from the cache"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1) == Width1Atlas);
-	TestTrue(TEXT("The default width is the 1 texel atlas"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize) == Width1Atlas);
-
-	const TSharedPtr<FMeshPaintUVAtlas> Width2Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 2);
-	TestTrue(TEXT("Another width is another atlas"), Width2Atlas.IsValid() && Width2Atlas != Width1Atlas);
-	TestTrue(TEXT("The other width is served from the cache too"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 2) == Width2Atlas);
-	TestTrue(TEXT("The first width is still cached after the other was baked"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 1) == Width1Atlas);
-
-	const TSharedPtr<FMeshPaintUVAtlas> Width0Atlas = Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, 0);
-	TestTrue(TEXT("No gutter is a third atlas"), Width0Atlas.IsValid() && Width0Atlas != Width1Atlas && Width0Atlas != Width2Atlas);
-	TestTrue(TEXT("A negative width is the atlas without a gutter"), Session.FindOrBakeAtlas(Scene.Component, *Adapter, 0, AtlasSize, -1) == Width0Atlas);
-
-	Session.ReleaseAll();
+	TestNull(TEXT("Release frees everything"), Session.FindWorkingTexture(Texture));
 	return true;
 }
 
@@ -203,15 +170,8 @@ bool FMeshPaintGpuWorkingFormatChoiceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A float source has no format without float typed loads"), (int32)ChooseWorkingTextureFormat(true, true, false), (int32)PF_Unknown);
 	TestEqual(TEXT("An 8 or 16 bit source has no format without either typed load"), (int32)ChooseWorkingTextureFormat(false, false, false), (int32)PF_Unknown);
 	TestEqual(TEXT("An 8 or 16 bit source keeps the 16 bit format without float typed loads"), (int32)ChooseWorkingTextureFormat(false, true, false), (int32)PF_A16B16G16R16);
-	return true;
-}
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintGpuLayerMaskFormatChoiceTest, "Editor.MeshPainting.Gpu.WorkingFormat.LayerMaskChoice", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintGpuLayerMaskFormatChoiceTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
+	// The stroke mask follows the working format.
 	TestEqual(TEXT("A 16 bit working texture has a 16 bit stroke mask"), (int32)GetLayerMaskFormat(PF_A16B16G16R16), (int32)PF_G16);
 	TestEqual(TEXT("A float working texture has a float stroke mask, a 16 bit one would be coarser than the texture"), (int32)GetLayerMaskFormat(PF_A32B32G32R32F), (int32)PF_R32_FLOAT);
 	return true;

@@ -44,6 +44,46 @@ struct FMeshPaintTextureTarget
 	int32 UVChannel = 0;
 };
 
+/**
+ * A world channel: the texture a world channel stroke paints, the channels it writes, and how world XY maps onto it.
+ * Python: get one from a channel set with channel_set.get_world_channel_target(name).
+ */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintWorldChannelTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadWrite))
+	TObjectPtr<UTexture2D> Texture = nullptr;
+
+	/** World units per UV unit. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D UVToWorldScale = FVector2D::One();
+
+	/** UV offset added after scaling from world into UV space. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D WorldToUVBias = FVector2D::Zero();
+
+	/** UV rect the channel owns. Paint never leaves it. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D ClampUVMin = FVector2D::Zero();
+
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D ClampUVMax = FVector2D::One();
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteRed = false;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteGreen = false;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteBlue = false;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bWriteAlpha = false;
+};
+
 /** Brush settings shared by every dab of a stroke. */
 USTRUCT(meta = (PythonType))
 struct FMeshPaintBrush

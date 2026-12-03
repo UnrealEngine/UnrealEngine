@@ -3,10 +3,8 @@
 #include "MeshPaintTextureAssets.h"
 #include "Algo/BinarySearch.h"
 
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/MeshComponent.h"
-#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -262,17 +260,6 @@ namespace UE::MeshPaintingCore
 			InAdapter.GetTextureCoordinate(VertexIndex, InUVChannel, UVs[VertexIndex]);
 		}
 		return FCrc::MemCrc32(UVs.GetData(), UVs.Num() * sizeof(FVector2D), IndexHash);
-	}
-
-	UStaticMeshComponent* GetPlainStaticMeshComponent(UMeshComponent* InComponent)
-	{
-		// Spline meshes deform the mesh and instanced meshes have a transform per instance.
-		UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent);
-		if (StaticMeshComponent == nullptr || StaticMeshComponent->IsA<USplineMeshComponent>() || StaticMeshComponent->IsA<UInstancedStaticMeshComponent>())
-		{
-			return nullptr;
-		}
-		return StaticMeshComponent;
 	}
 
 	namespace Private

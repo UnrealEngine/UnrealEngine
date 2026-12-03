@@ -79,9 +79,6 @@ namespace UE::MeshPaintingCore
 	/** LOD 0 sections of a static mesh component whose material samples the texture. Empty for other components. */
 	MESHPAINTINGCORE_API FMeshPaintTextureSections FindSectionsSamplingTexture(UMeshComponent const* InComponent, UTexture const* InTexture, IMeshPaintComponentAdapter const* InAdapter = nullptr);
 
-	/** The component if it shows its mesh as it is under one transform: a static mesh component that is not a spline or instanced one. Null otherwise. */
-	MESHPAINTINGCORE_API UStaticMeshComponent* GetPlainStaticMeshComponent(UMeshComponent* InComponent);
-
 	/**
 	 * What a component's paint geometry belongs to: the component itself when its adapter paints geometry of its own (spline
 	 * meshes deform the mesh, geometry collections are posed per component), else the source asset all its components share.

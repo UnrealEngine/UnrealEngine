@@ -12,6 +12,11 @@ namespace UE::MeshPaintingCore
 {
 	namespace WorldChannelStrokePrivate
 	{
+		static bool IsSingleChannel(const ERawImageFormat::Type InFormat)
+		{
+			return InFormat == ERawImageFormat::G8 || InFormat == ERawImageFormat::G16 || InFormat == ERawImageFormat::R16F || InFormat == ERawImageFormat::R32F;
+		}
+
 		static FMeshPaintWorldChannelPreviewFactory& GetPreviewFactory()
 		{
 			static FMeshPaintWorldChannelPreviewFactory Factory;
@@ -71,6 +76,18 @@ namespace UE::MeshPaintingCore
 		{
 			Support = ETextureAssetPaintSupport::UnsupportedLayout;
 			return;
+		}
+
+		// A single channel source keeps only red when the working texels are written back, and decodes to grey or to red alone.
+		// Writing any color channel of it writes them all, so the paint reaches the one channel the source has.
+		if (WorldChannelStrokePrivate::IsSingleChannel(SourceFormat))
+		{
+			const bool bWritesColor = Mapping.bWriteRed || Mapping.bWriteGreen || Mapping.bWriteBlue;
+			Mapping.bWriteRed = bWritesColor;
+			Mapping.bWriteGreen = bWritesColor;
+			Mapping.bWriteBlue = bWritesColor;
+			// The brush takes its write mask from the mapping.
+			SetBrush(InBrush);
 		}
 
 		TextureSize = FIntPoint(Source.SizeX, Source.SizeY);
@@ -435,22 +452,34 @@ namespace UE::MeshPaintingCore
 
 	float FMeshPaintWorldChannelStroke::Sample(FVector const& InWorldPosition, const int32 InChannel) const
 	{
-		if (ClampTexels.Area() <= 0 || Working.GetNumPixels() == 0)
+		if (!IsInClampRect(InWorldPosition))
 		{
 			return 0.0f;
 		}
 		const FVector2D TexelPosition = Mapping.WorldToUV(InWorldPosition) * FVector2D(TextureSize);
 		const FIntPoint Texel(FMath::FloorToInt32(TexelPosition.X), FMath::FloorToInt32(TexelPosition.Y));
-		if (!ClampTexels.Contains(Texel))
-		{
-			return 0.0f;
-		}
 		FLinearColor const& Value = Working.AsRGBA32F()[GetWorkingIndex(Texel)];
 		return Value.Component(FMath::Clamp(InChannel, 0, 3));
+	}
+
+	bool FMeshPaintWorldChannelStroke::IsInClampRect(FVector const& InWorldPosition) const
+	{
+		if (ClampTexels.Area() <= 0 || Working.GetNumPixels() == 0)
+		{
+			return false;
+		}
+		const FVector2D TexelPosition = Mapping.WorldToUV(InWorldPosition) * FVector2D(TextureSize);
+		const FIntPoint Texel(FMath::FloorToInt32(TexelPosition.X), FMath::FloorToInt32(TexelPosition.Y));
+		return ClampTexels.Contains(Texel);
 	}
 
 	FIntRect FMeshPaintWorldChannelStroke::GetPaintedTexelRect() const
 	{
 		return PaintedTexels;
+	}
+
+	bool FMeshPaintWorldChannelStroke::HasChanges() const
+	{
+		return CanPaint() && bTouchedAny;
 	}
 }

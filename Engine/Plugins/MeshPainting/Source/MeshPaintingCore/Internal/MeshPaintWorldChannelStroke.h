@@ -96,8 +96,14 @@ namespace UE::MeshPaintingCore
 		/** Working value of one channel (0 to 3) at a world position, 0 outside the clamp rect. */
 		MESHPAINTINGCORE_API float Sample(FVector const& InWorldPosition, const int32 InChannel) const;
 
+		/** Whether a world position falls on a texel of the clamp rect, where Sample reads the texture. */
+		MESHPAINTINGCORE_API bool IsInClampRect(FVector const& InWorldPosition) const;
+
 		/** Texture texels changed by the stroke so far. */
 		MESHPAINTINGCORE_API FIntRect GetPaintedTexelRect() const;
+
+		/** Whether a texel took paint, so End writes the texture. */
+		MESHPAINTINGCORE_API bool HasChanges() const;
 
 	private:
 		struct FStrokeTexel

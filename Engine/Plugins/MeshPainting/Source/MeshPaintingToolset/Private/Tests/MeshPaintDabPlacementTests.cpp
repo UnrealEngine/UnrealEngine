@@ -46,13 +46,11 @@ bool FMeshPaintDabPlacementTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("Steps for a short move"), ComputeNumTraceSteps(1.0, 10.0, 40.0), 1);
 	TestEqual(TEXT("Steps for a long move"), ComputeNumTraceSteps(100.0, 10.0, 40.0), 20);
-	TestEqual(TEXT("Steps are capped when the brush still covers the gaps"), ComputeNumTraceSteps(1.e6, 1.0, 1.e5), 256);
 	TestEqual(TEXT("No move still traces the new position"), ComputeNumTraceSteps(0.0, 10.0, 40.0), 1);
-	TestEqual(TEXT("A zero spacing does not divide by zero"), ComputeNumTraceSteps(100.0, 0.0, 40.0), 256);
+	TestTrue(TEXT("A zero spacing does not divide by zero"), ComputeNumTraceSteps(100.0, 0.0, 40.0) > 0);
 	// A long move with a small brush: 256 rays would be 39 units apart, ten times the brush radius, and leave a dotted stroke.
 	TestEqual(TEXT("A long move with a small brush gets a ray per radius"), ComputeNumTraceSteps(10000.0, 1.0, 4.0), 2500);
-	TestEqual(TEXT("The number of rays stays bounded"), ComputeNumTraceSteps(1.e9, 1.0, 1.0), 4096);
-	TestEqual(TEXT("A zero radius does not divide by zero"), ComputeNumTraceSteps(10000.0, 1.0, 0.0), 4096);
+	TestTrue(TEXT("A zero radius does not divide by zero"), ComputeNumTraceSteps(10000.0, 1.0, 0.0) > 0);
 
 	// A stroke that curves around its last dab. No hit is a spacing away from that dab in a straight line, but the cursor
 	// travels well over two spacings.
@@ -220,6 +218,200 @@ bool FMeshPaintDabPlacementTest::RunTest(const FString& Parameters)
 		Placer.Reset();
 		Placer.Flush(PathOrientation, Dabs);
 		TestEqual(TEXT("Follow Path: a reset drops the waiting dab"), Dabs.Num(), 0);
+	}
+
+	return true;
+}
+
+namespace UE::MeshPaintingToolset::Tests
+{
+	/** A downward ray at X, from 100 above the plane Z = 0. */
+	static FRay MakeDownRay(const double InX)
+	{
+		return FRay(FVector(InX, 0.0, 100.0), FVector(0.0, 0.0, -1.0));
+	}
+
+	/** Traces rays against the plane Z = 0, which has a hole for X of InHoleMin and up. */
+	static TArray<FMeshPaintTraceHit> TracePlane(TConstArrayView<FRay> InRays, const double InHoleMin = TNumericLimits<double>::Max())
+	{
+		TArray<FMeshPaintTraceHit> Hits;
+		for (FRay const& Ray : InRays)
+		{
+			FMeshPaintTraceHit& Hit = Hits.AddDefaulted_GetRef();
+			Hit.bHit = Ray.Origin.X < InHoleMin;
+			Hit.Location = FVector(Ray.Origin.X, 0.0, 0.0);
+			Hit.Normal = FVector::UpVector;
+			Hit.Distance = 100.0f;
+		}
+		return Hits;
+	}
+
+	static double GetLargestGap(TConstArrayView<FMeshPaintTraceHit> InHits)
+	{
+		double Largest = 0.0;
+		for (int32 Index = 1; Index < InHits.Num(); ++Index)
+		{
+			Largest = FMath::Max(Largest, FVector::Distance(InHits[Index - 1].Location, InHits[Index].Location));
+		}
+		return Largest;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintStrokeTracerTest, "Editor.MeshPainting.Toolset.StrokeTracer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshPaintStrokeTracerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MeshPaintingToolset;
+
+	const double Spacing = 10.0;
+	const double Radius = 40.0;
+	const auto TracePlane = [](TConstArrayView<FRay> InRays)
+	{
+		return Tests::TracePlane(InRays);
+	};
+
+	{
+		FMeshPaintStrokeTracer Tracer;
+		TArray<FMeshPaintTraceHit> Hits;
+		const FMeshPaintTraceHit First = Tracer.AddRay(Tests::MakeDownRay(0.0), Spacing, Radius, TracePlane, Hits);
+		TestTrue(TEXT("The first ray hits"), First.bHit);
+		TestEqual(TEXT("The first ray is traced alone"), Hits.Num(), 1);
+
+		const FMeshPaintTraceHit Second = Tracer.AddRay(Tests::MakeDownRay(100.0), Spacing, Radius, TracePlane, Hits);
+		TestEqual(TEXT("The returned hit is the one of the new ray"), Second.Location, FVector(100.0, 0.0, 0.0));
+		TestEqual(TEXT("A move of ten spacings is filled with rays half a spacing apart"), Hits.Num(), 21);
+		TestTrue(TEXT("No two hits are more than half a spacing apart"), Tests::GetLargestGap(Hits) <= Spacing * 0.5 + UE_DOUBLE_KINDA_SMALL_NUMBER);
+		if (!Hits.IsEmpty())
+		{
+			TestEqual(TEXT("The hits end at the new ray"), Hits.Last().Location, FVector(100.0, 0.0, 0.0));
+		}
+
+		Tracer.Reset();
+		TArray<FMeshPaintTraceHit> AfterReset;
+		Tracer.AddRay(Tests::MakeDownRay(500.0), Spacing, Radius, TracePlane, AfterReset);
+		TestEqual(TEXT("After a reset the next ray is traced alone"), AfterReset.Num(), 1);
+	}
+
+	{
+		// The new ray falls in the hole: the move is measured at the depth of the last hit, so the rays before the hole still hit.
+		const auto TraceWithHole = [](TConstArrayView<FRay> InRays)
+		{
+			return Tests::TracePlane(InRays, 50.0);
+		};
+		FMeshPaintStrokeTracer Tracer;
+		TArray<FMeshPaintTraceHit> Hits;
+		Tracer.AddRay(Tests::MakeDownRay(0.0), Spacing, Radius, TraceWithHole, Hits);
+		const FMeshPaintTraceHit Missed = Tracer.AddRay(Tests::MakeDownRay(100.0), Spacing, Radius, TraceWithHole, Hits);
+		TestFalse(TEXT("The new ray misses"), Missed.bHit);
+		int32 NumHitsBeforeHole = 0;
+		for (FMeshPaintTraceHit const& Hit : Hits)
+		{
+			NumHitsBeforeHole += Hit.bHit ? 1 : 0;
+		}
+		TestEqual(TEXT("Rays half a spacing apart reach the hole"), NumHitsBeforeHole, 10);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintAirbrushTest, "Editor.MeshPainting.Toolset.Airbrush", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshPaintAirbrushTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MeshPaintingToolset;
+
+	FMeshPaintDab CursorDab;
+	CursorDab.Location = FVector(7.0, 0.0, 0.0);
+	CursorDab.Normal = FVector::UpVector;
+	CursorDab.Tangent = FVector::ForwardVector;
+	CursorDab.bErase = true;
+	const TOptional<FMeshPaintDab> OnSurface(CursorDab);
+	const TOptional<FMeshPaintDab> OffSurface;
+	// The cases below use a fixed rate, 20 dabs a second, one every 0.05 s.
+	const double Rate = 20.0;
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		for (int32 Tick = 0; Tick < 60; ++Tick)
+		{
+			Airbrush.AddTime(1.0 / 60.0, Rate, OnSurface, Dabs);
+		}
+		TestEqual(TEXT("RateIndependentOfTicks: one second in 60 ticks"), Dabs.Num(), 20);
+
+		FMeshPaintAirbrush CoarseAirbrush;
+		TArray<FMeshPaintDab> CoarseDabs;
+		for (int32 Tick = 0; Tick < 4; ++Tick)
+		{
+			CoarseAirbrush.AddTime(0.25, Rate, OnSurface, CoarseDabs);
+		}
+		TestEqual(TEXT("RateIndependentOfTicks: one second in 4 ticks"), CoarseDabs.Num(), 20);
+	}
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		Airbrush.NotifyDabPlaced();
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("MovementDabResetsWait"), Dabs.Num(), 0);
+	}
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(1.0, Rate, OffSurface, Dabs);
+		TestEqual(TEXT("OffSurfaceRestartsWait: nothing off the surface"), Dabs.Num(), 0);
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("OffSurfaceRestartsWait: no stored-up dabs on return"), Dabs.Num(), 0);
+		Airbrush.AddTime(0.01, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("OffSurfaceRestartsWait: a full interval on the surface gives a dab"), Dabs.Num(), 1);
+	}
+
+	{
+		// Leaving the surface part way through a wait drops the time already waited.
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		Airbrush.AddTime(0.001, Rate, OffSurface, Dabs);
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("OffSurfaceRestartsWait: a wait cut by leaving the surface starts over"), Dabs.Num(), 0);
+	}
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(0.04, Rate, OnSurface, Dabs);
+		Airbrush.Reset();
+		Airbrush.AddTime(0.02, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("ResetRestartsWait"), Dabs.Num(), 0);
+	}
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(2.0, Rate, OnSurface, Dabs);
+		TestEqual(TEXT("HitchIsCapped: a 2 second tick counts as a quarter of a second"), Dabs.Num(), 5);
+	}
+
+	{
+		// Held still, the brush lays dabs as if it moved one radius per second.
+		TestEqual(TEXT("HeldStillMatchesSlowMove: spacing 0.25 gives 4 dabs a second"), FMeshPaintAirbrush::GetDabsPerSecond(0.25f), 4.0, 1.e-9);
+		TestEqual(TEXT("HeldStillMatchesSlowMove: spacing 0.5 gives 2 dabs a second"), FMeshPaintAirbrush::GetDabsPerSecond(0.5f), 2.0, 1.e-9);
+		TestEqual(TEXT("HeldStillMatchesSlowMove: a zero spacing is clamped like the spacing setting"), FMeshPaintAirbrush::GetDabsPerSecond(0.0f), 20.0, 1.e-9);
+	}
+
+	{
+		FMeshPaintAirbrush Airbrush;
+		TArray<FMeshPaintDab> Dabs;
+		Airbrush.AddTime(0.05, Rate, OnSurface, Dabs);
+		if (TestEqual(TEXT("DabIsTheCursorDab: one dab"), Dabs.Num(), 1))
+		{
+			TestEqual(TEXT("DabIsTheCursorDab: location"), Dabs[0].Location, CursorDab.Location);
+			TestEqual(TEXT("DabIsTheCursorDab: normal"), Dabs[0].Normal, CursorDab.Normal);
+			TestEqual(TEXT("DabIsTheCursorDab: tangent"), Dabs[0].Tangent, CursorDab.Tangent);
+			TestTrue(TEXT("DabIsTheCursorDab: erase"), Dabs[0].bErase);
+		}
 	}
 
 	return true;

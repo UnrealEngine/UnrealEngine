@@ -32,6 +32,7 @@
 #include "MeshPaintGpuUtils.h"
 #include "RHIShaderPlatform.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 #include "Templates/Function.h"
 #include "UObject/Package.h"
 
@@ -261,6 +262,23 @@ namespace UE::MeshPaintingGpu::Tests
 		return nullptr;
 	}
 
+	/** A fast build leaves the source bounds of the LODs empty, and spline meshes read them to deform the mesh. */
+	static void FillSourceMeshBounds(UStaticMesh& InOutMesh)
+	{
+		FStaticMeshRenderData* RenderData = InOutMesh.GetRenderData();
+		if (RenderData == nullptr)
+		{
+			return;
+		}
+		for (FStaticMeshLODResources& LOD : RenderData->LODResources)
+		{
+			if (LOD.SourceMeshBounds.SphereRadius <= 0.0)
+			{
+				LOD.SourceMeshBounds = RenderData->Bounds;
+			}
+		}
+	}
+
 	UStaticMesh* MakeTestSectionedStaticMesh(TConstArrayView<FTestSectionGeometry> InSections)
 	{
 		const bool bThreeUVChannels = Algo::AnyOf(InSections, [](FTestSectionGeometry const& InSection)
@@ -332,6 +350,7 @@ namespace UE::MeshPaintingGpu::Tests
 		{
 			return nullptr;
 		}
+		FillSourceMeshBounds(*Mesh);
 		return Mesh;
 	}
 
@@ -470,9 +489,9 @@ namespace UE::MeshPaintingGpu::Tests
 		return Geometry;
 	}
 
-	UStaticMesh* MakeTestStaticMesh(FUVAtlasGeometry const& InGeometry, const ETestMeshBuild InBuild)
+	/** One vertex instance per geometry vertex, one polygon group in the slot. */
+	static FMeshDescription MakeTestMeshDescription(FUVAtlasGeometry const& InGeometry, const FName InSlotName)
 	{
-		const FName SlotName(TEXT("Default"));
 		FMeshDescription MeshDescription;
 		FStaticMeshAttributes Attributes(MeshDescription);
 		Attributes.Register();
@@ -484,7 +503,7 @@ namespace UE::MeshPaintingGpu::Tests
 		VertexInstanceUVs.SetNumChannels(1);
 
 		const FPolygonGroupID PolygonGroup = MeshDescription.CreatePolygonGroup();
-		Attributes.GetPolygonGroupMaterialSlotNames()[PolygonGroup] = SlotName;
+		Attributes.GetPolygonGroupMaterialSlotNames()[PolygonGroup] = InSlotName;
 
 		// One vertex instance per geometry vertex, so the render vertices keep the order of the geometry.
 		TArray<FVertexInstanceID> VertexInstances;
@@ -506,14 +525,27 @@ namespace UE::MeshPaintingGpu::Tests
 			MeshDescription.CreateTriangle(PolygonGroup, Corners);
 		}
 
+		return MeshDescription;
+	}
+
+	UStaticMesh* MakeTestStaticMesh(FUVAtlasGeometry const& InGeometry, const ETestMeshBuild InBuild)
+	{
+		const FName SlotName(TEXT("Default"));
+		FMeshDescription MeshDescription = MakeTestMeshDescription(InGeometry, SlotName);
+
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
 		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, SlotName, SlotName));
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bMarkPackageDirty = false;
 		Params.bAllowCpuAccess = true;
-		if (InBuild == ETestMeshBuild::Nanite)
+		if (InBuild == ETestMeshBuild::Nanite || InBuild == ETestMeshBuild::NaniteReducedFallback)
 		{
 			Mesh->GetNaniteSettings().bEnabled = true;
+			if (InBuild == ETestMeshBuild::NaniteReducedFallback)
+			{
+				Mesh->GetNaniteSettings().FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+				Mesh->GetNaniteSettings().FallbackPercentTriangles = 0.25f;
+			}
 			Params.bCommitMeshDescription = true;
 			Params.bFastBuild = false;
 		}
@@ -527,6 +559,27 @@ namespace UE::MeshPaintingGpu::Tests
 		{
 			return nullptr;
 		}
+		FillSourceMeshBounds(*Mesh);
+		return Mesh;
+	}
+
+	UStaticMesh* MakeTwoLodTestStaticMesh(FUVAtlasGeometry const& InGeometry, FUVAtlasGeometry const& InLod1Geometry)
+	{
+		const FName SlotName(TEXT("Default"));
+		FMeshDescription Lod0 = MakeTestMeshDescription(InGeometry, SlotName);
+		FMeshDescription Lod1 = MakeTestMeshDescription(InLod1Geometry, SlotName);
+		UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
+		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, SlotName, SlotName));
+		UStaticMesh::FBuildMeshDescriptionsParams Params;
+		Params.bMarkPackageDirty = false;
+		Params.bAllowCpuAccess = true;
+		Params.bCommitMeshDescription = false;
+		Params.bFastBuild = true;
+		if (!Mesh->BuildFromMeshDescriptions({ &Lod0, &Lod1 }, Params))
+		{
+			return nullptr;
+		}
+		FillSourceMeshBounds(*Mesh);
 		return Mesh;
 	}
 

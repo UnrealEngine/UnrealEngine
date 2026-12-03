@@ -61,11 +61,6 @@ namespace UE::MeshPaintingCore::Private
 		/** Null when the texture is null or has no readable source. */
 		TSharedPtr<const FMeshPaintBrushAlpha> FindOrAdd(UTexture2D const* InTexture);
 
-		int32 Num() const
-		{
-			return Entries.Num();
-		}
-
 	private:
 		struct FEntry
 		{

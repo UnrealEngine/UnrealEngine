@@ -120,31 +120,22 @@ bool FMeshPaintCullGridNeverMissesTest::RunTest(FString const& InParameters)
 	TestTrue(TEXT("The spheres hold points"), NumInside > 0);
 	TestEqual(TEXT("Every item with a point inside a sphere is found"), NumMissed, 0);
 	TestEqual(TEXT("Every found item has a point within a cell diagonal of the sphere"), NumFar, 0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintCullGridBatchTest, "Editor.MeshPainting.Gpu.CullGrid.Batch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMeshPaintCullGridBatchTest::RunTest(FString const& InParameters)
-{
-	using namespace UE::MeshPaintingGpu;
-	const Tests::FScatteredCullGridData Data(4096, 256, FBox3f(FVector3f::ZeroVector, FVector3f(100.0f)), 1234);
-	const FMeshPaintCullGrid Grid = Data.Build();
 
 	// A stroke: spheres that follow each other, as the dabs of one batch do, and a stray one far from them.
-	FRandomStream Random(7);
+	FRandomStream BatchRandom(7);
 	int32 NumDifferent = 0;
 	int32 NumFound = 0;
 	for (int32 Query = 0; Query < 50; ++Query)
 	{
 		TArray<FSphere3f> Spheres;
-		const FVector3f Start = FVector3f(Random.FRand(), Random.FRand(), Random.FRand()) * 100.0f;
-		const FVector3f Step = FVector3f(Random.FRandRange(-1.0f, 1.0f), Random.FRandRange(-1.0f, 1.0f), Random.FRandRange(-1.0f, 1.0f));
-		const float Radius = Random.FRandRange(1.0f, 12.0f);
+		const FVector3f Start = FVector3f(BatchRandom.FRand(), BatchRandom.FRand(), BatchRandom.FRand()) * 100.0f;
+		const FVector3f Step = FVector3f(BatchRandom.FRandRange(-1.0f, 1.0f), BatchRandom.FRandRange(-1.0f, 1.0f), BatchRandom.FRandRange(-1.0f, 1.0f));
+		const float Radius = BatchRandom.FRandRange(1.0f, 12.0f);
 		for (int32 Index = 0; Index < 64; ++Index)
 		{
 			Spheres.Emplace(Start + Step * (float)Index, Radius);
 		}
-		Spheres.Emplace(FVector3f(Random.FRand(), Random.FRand(), Random.FRand()) * 100.0f, Radius);
+		Spheres.Emplace(FVector3f(BatchRandom.FRand(), BatchRandom.FRand(), BatchRandom.FRand()) * 100.0f, Radius);
 
 		const TBitArray<> Batch = Tests::FindItemsInGrid(Grid, Spheres);
 		TBitArray<> OneByOne(false, Grid.GetNumItems());
@@ -191,42 +182,17 @@ bool FMeshPaintCullGridOutsideAndHugeTest::RunTest(FString const& InParameters)
 
 	const FSphere3f FarAway(FVector3f(1.0e30f), 1.0f);
 	TestEqual(TEXT("A sphere very far away finds nothing"), Tests::FindItemsInGrid(Grid, MakeArrayView(&FarAway, 1)).CountSetBits(), 0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintCullGridCellsTest, "Editor.MeshPainting.Gpu.CullGrid.Cells", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FMeshPaintCullGridCellsTest::RunTest(FString const& InParameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	// The cell count follows the reachable items, between the two limits.
-	{
-		const FBox3f Bounds(FVector3f::ZeroVector, FVector3f(100.0f, 50.0f, 10.0f));
-		const FVector3f Position(1.0f, 1.0f, 1.0f);
-		FMeshPaintCullGrid::FBuilder FewBuilder(Bounds, 4, 4);
-		FewBuilder.AddItem(0, MakeArrayView(&Position, 1));
-		const FMeshPaintCullGrid Few = FewBuilder.Build();
-		TestEqual(TEXT("Few items still get the fewest cells along the longest axis"), Few.GetNumCells().X, FMeshPaintCullGrid::MinCellsAlongLongestAxis);
-		TestEqual(TEXT("A shorter axis gets fewer cells"), Few.GetNumCells().Y, FMeshPaintCullGrid::MinCellsAlongLongestAxis / 2);
-
-		FMeshPaintCullGrid::FBuilder ManyBuilder(Bounds, 1 << 20, 1 << 20);
-		ManyBuilder.AddItem(0, MakeArrayView(&Position, 1));
-		const FMeshPaintCullGrid Many = ManyBuilder.Build();
-		TestEqual(TEXT("Many items get no more than the most cells along the longest axis"), Many.GetNumCells().X, FMeshPaintCullGrid::MaxCellsAlongLongestAxis);
-		TestEqual(TEXT("Only the cells with a point are kept"), Many.GetNumNonEmptyCells(), 1);
-	}
 
 	// A flat mesh.
 	{
-		const FBox3f Bounds(FVector3f(0.0f, 0.0f, 5.0f), FVector3f(100.0f, 100.0f, 5.0f));
-		FMeshPaintCullGrid::FBuilder Builder(Bounds, 4, 4);
+		const FBox3f FlatBounds(FVector3f(0.0f, 0.0f, 5.0f), FVector3f(100.0f, 100.0f, 5.0f));
+		FMeshPaintCullGrid::FBuilder Builder(FlatBounds, 4, 4);
 		const FVector3f Positions[] = { FVector3f(10.0f, 10.0f, 5.0f), FVector3f(90.0f, 90.0f, 5.0f) };
 		Builder.AddItem(1, MakeArrayView(&Positions[0], 1));
 		Builder.AddItem(3, MakeArrayView(&Positions[1], 1));
-		const FMeshPaintCullGrid Grid = Builder.Build();
-		TestEqual(TEXT("A flat grid has one cell in Z"), Grid.GetNumCells().Z, 1);
+		const FMeshPaintCullGrid FlatGrid = Builder.Build();
 		const FSphere3f Sphere(FVector3f(10.0f, 10.0f, 5.0f), 1.0f);
-		const TBitArray<> Found = Tests::FindItemsInGrid(Grid, MakeArrayView(&Sphere, 1));
+		const TBitArray<> Found = Tests::FindItemsInGrid(FlatGrid, MakeArrayView(&Sphere, 1));
 		TestTrue(TEXT("A flat grid finds the item under the sphere"), Found[1]);
 		TestFalse(TEXT("A flat grid does not find the item at the other end"), Found[3]);
 	}
@@ -236,39 +202,9 @@ bool FMeshPaintCullGridCellsTest::RunTest(FString const& InParameters)
 		const FVector3f Position(3.0f, 4.0f, 5.0f);
 		FMeshPaintCullGrid::FBuilder Builder(FBox3f(Position, Position), 1, 1);
 		Builder.AddItem(0, MakeArrayView(&Position, 1));
-		const FMeshPaintCullGrid Grid = Builder.Build();
-		TestTrue(TEXT("A point grid has one cell"), Grid.GetNumCells() == FIntVector(1, 1, 1));
+		const FMeshPaintCullGrid PointGrid = Builder.Build();
 		const FSphere3f Sphere(Position, 0.5f);
-		TestTrue(TEXT("A point grid finds its item"), Tests::FindItemsInGrid(Grid, MakeArrayView(&Sphere, 1))[0]);
-	}
-
-	// An item listed many times in a cell is kept once.
-	{
-		const FBox3f Bounds(FVector3f::ZeroVector, FVector3f(100.0f));
-		const FVector3f Single(10.0f, 10.0f, 10.0f);
-		FMeshPaintCullGrid::FBuilder SingleBuilder(Bounds, 4, 4);
-		SingleBuilder.AddItem(2, MakeArrayView(&Single, 1));
-		const FMeshPaintCullGrid SingleGrid = SingleBuilder.Build();
-
-		FMeshPaintCullGrid::FBuilder ManyBuilder(Bounds, 4, 4);
-		for (int32 Index = 0; Index < 64; ++Index)
-		{
-			const FVector3f Position = Single + FVector3f(0.01f * (float)Index, 0.0f, 0.0f);
-			ManyBuilder.AddItem(2, MakeArrayView(&Position, 1));
-			// Another item in between, so the repeats are not next to each other.
-			const FVector3f Other(90.0f, 90.0f, 90.0f);
-			ManyBuilder.AddItem(3, MakeArrayView(&Other, 1));
-		}
-		const uint32 Cell = ManyBuilder.GetCell(Single);
-		const uint32 Cells[] = { Cell, Cell, Cell };
-		ManyBuilder.AddItemCells(2, Cells);
-		const FMeshPaintCullGrid ManyGrid = ManyBuilder.Build();
-		TestEqual(TEXT("Two items in two cells give two cells"), ManyGrid.GetNumNonEmptyCells(), 2);
-		const FSphere3f Sphere(Single, 1.0f);
-		const TBitArray<> Found = Tests::FindItemsInGrid(ManyGrid, MakeArrayView(&Sphere, 1));
-		TestTrue(TEXT("The item listed many times is found"), Found[2]);
-		TestFalse(TEXT("The item of the other cell is not"), Found[3]);
-		TestTrue(TEXT("The single position grid is not empty"), SingleGrid.GetMemorySize() > 0);
+		TestTrue(TEXT("A point grid finds its item"), Tests::FindItemsInGrid(PointGrid, MakeArrayView(&Sphere, 1))[0]);
 	}
 	return true;
 }

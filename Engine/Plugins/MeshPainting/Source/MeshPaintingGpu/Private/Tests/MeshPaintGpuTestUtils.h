@@ -175,10 +175,15 @@ namespace UE::MeshPaintingGpu::Tests
 		Fast,
 		/** A full build with Nanite enabled and the mesh description kept, so the mesh can be duplicated and built again. */
 		Nanite,
+		/** Like Nanite, with a fallback mesh of a quarter of the triangles, so it differs from the full detail geometry. */
+		NaniteReducedFallback,
 	};
 
 	/** A transient static mesh with one UV channel, built from the geometry. */
 	UStaticMesh* MakeTestStaticMesh(FUVAtlasGeometry const& InGeometry, const ETestMeshBuild InBuild = ETestMeshBuild::Fast);
+
+	/** Like MakeTestStaticMesh with the fast build, with a second LOD built from its own geometry. */
+	UStaticMesh* MakeTwoLodTestStaticMesh(FUVAtlasGeometry const& InGeometry, FUVAtlasGeometry const& InLod1Geometry);
 
 	/**
 	 * A transient, uncompressed, linear BGRA8 texture of any size, without mips. Its source texels come from InGetTexel.

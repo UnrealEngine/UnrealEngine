@@ -144,12 +144,6 @@ public:
 	/** The texture and mapping of the channel, for the World Channel view mode. The texture is the preview while it is shown. False without a paintable channel. */
 	UE_API bool GetDisplayedChannel(UTexture*& OutTexture, UE::MeshPaintingCore::FMeshPaintWorldChannelMapping& OutMapping) const;
 
-	/** Why the channel can't be painted, empty when it can. */
-	FText GetStatusText() const
-	{
-		return StatusText;
-	}
-
 	//~ Begin UInteractiveTool Interface.
 	UE_API virtual void Setup() override;
 	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
@@ -195,7 +189,6 @@ private:
 	TWeakObjectPtr<UTexture2D> ChannelTexture;
 	UE::MeshPaintingCore::FMeshPaintWorldChannelMapping Mapping;
 	TUniquePtr<UE::MeshPaintingToolset::FMeshPaintWorldChannelHitFilter> HitFilter;
-	FText StatusText;
 	/** Why the Trace Filter can't accept any hit in the world as RefreshChannel found it, empty when it can. */
 	FText RefreshedTraceFilterWarning;
 

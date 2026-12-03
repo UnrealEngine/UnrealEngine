@@ -73,6 +73,20 @@ bool FMeshPaintSessionTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("The state is destroyed with the session"), Counters.NumDestroyed, 1);
 
+	{
+		FMeshPaintSession Session;
+		TestEqual(TEXT("The seam gutter is 1 texel by default"), Session.GetSeamGutterTexels(), 1);
+		TestEqual(TEXT("The default is the named one"), Session.GetSeamGutterTexels(), GDefaultSeamGutterTexels);
+		Session.SetSeamGutterTexels(0);
+		TestEqual(TEXT("A seam gutter of 0 is kept"), Session.GetSeamGutterTexels(), 0);
+		Session.SetSeamGutterTexels(2);
+		TestEqual(TEXT("A seam gutter of 2 is kept"), Session.GetSeamGutterTexels(), 2);
+		Session.SetSeamGutterTexels(-1);
+		TestEqual(TEXT("A negative seam gutter is clamped to 0"), Session.GetSeamGutterTexels(), 0);
+		Session.SetSeamGutterTexels(5);
+		TestEqual(TEXT("A seam gutter above the maximum is clamped to it"), Session.GetSeamGutterTexels(), GMaxSeamGutterTexels);
+	}
+
 	UWorld* World = (GEditor != nullptr) ? GEditor->GetEditorWorldContext().World() : nullptr;
 	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (World == nullptr || CubeMesh == nullptr)
@@ -123,26 +137,6 @@ bool FMeshPaintSessionTest::RunTest(const FString& Parameters)
 
 	World->DestroyActor(Actor);
 	World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintSessionSeamGutterTest, "Editor.MeshPainting.Core.SeamGutterSetting", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintSessionSeamGutterTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingCore;
-
-	FMeshPaintSession Session;
-	TestEqual(TEXT("The seam gutter is 1 texel by default"), Session.GetSeamGutterTexels(), 1);
-	TestEqual(TEXT("The default is the named one"), Session.GetSeamGutterTexels(), GDefaultSeamGutterTexels);
-	Session.SetSeamGutterTexels(0);
-	TestEqual(TEXT("A seam gutter of 0 is kept"), Session.GetSeamGutterTexels(), 0);
-	Session.SetSeamGutterTexels(2);
-	TestEqual(TEXT("A seam gutter of 2 is kept"), Session.GetSeamGutterTexels(), 2);
-	Session.SetSeamGutterTexels(-1);
-	TestEqual(TEXT("A negative seam gutter is clamped to 0"), Session.GetSeamGutterTexels(), 0);
-	Session.SetSeamGutterTexels(5);
-	TestEqual(TEXT("A seam gutter above the maximum is clamped to it"), Session.GetSeamGutterTexels(), GMaxSeamGutterTexels);
 	return true;
 }
 

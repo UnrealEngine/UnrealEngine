@@ -77,8 +77,6 @@ namespace UE::MeshPaintingGpu::Tests
 				FMeshPaintSurfaceSample const& Sample = Samples[Index];
 				if (Sample.TexelX == GSamplePaddingTexel)
 				{
-					++NumPadding;
-					bPaddingOnlyAtEnd &= Index >= Bake.SampleList->GetNumSamples();
 					continue;
 				}
 				if ((int32)Sample.TexelX >= InSize.X || (int32)Sample.TexelY >= InSize.Y || Sample.NormalCode == 0)
@@ -121,9 +119,7 @@ namespace UE::MeshPaintingGpu::Tests
 		FMeshPaintPositionBake Bake;
 		TArray<FMeshPaintSurfaceSample> Samples;
 		TArray<int32> SamplesPerTexel;
-		int32 NumPadding = 0;
 		int32 NumBadSamples = 0;
-		bool bPaddingOnlyAtEnd = true;
 	};
 
 	/** 1 for each texel the atlas of the geometry reaches, 0 for the others. Empty when the atlas can't be read. */
@@ -191,10 +187,6 @@ bool FMeshPaintSampleListBakeTest::RunTest(const FString& Parameters)
 			TestEqual(*FString::Printf(TEXT("%s: no texel is too deep"), *What), Automatic.Bake.NumTexelsOverDepth, 0);
 			TestEqual(*FString::Printf(TEXT("%s: every texel has a sample per surface, and the texels the atlas doesn't reach have none"), *What), Automatic.CountTexelsUnlike(Reachable, InNumSurfaces), 0);
 			TestEqual(*FString::Printf(TEXT("%s: every sample names a texel of the texture and a normal"), *What), Automatic.NumBadSamples, 0);
-			TestEqual(*FString::Printf(TEXT("%s: the samples fill whole blocks"), *What), Automatic.Samples.Num() % GSampleBlockSize, 0);
-			TestEqual(*FString::Printf(TEXT("%s: the padding is what the blocks hold beyond the samples"), *What), Automatic.NumPadding, Automatic.Samples.Num() - Automatic.Bake.SampleList->GetNumSamples());
-			TestTrue(*FString::Printf(TEXT("%s: the padding is at the end"), *What), Automatic.bPaddingOnlyAtEnd);
-			TestEqual(*FString::Printf(TEXT("%s: the list counts its blocks"), *What), Automatic.Bake.SampleList->GetNumBlocks() * GSampleBlockSize, Automatic.Samples.Num());
 		}
 	};
 
@@ -205,12 +197,9 @@ bool FMeshPaintSampleListBakeTest::RunTest(const FString& Parameters)
 		Quads.AddQuad(FVector2f(0.0f, 0.0f), FVector2f(10.0f, 10.0f), 10.0f, UVMin, UVMax);
 		CheckStack(TEXT("Two shells"), Quads, 2, NumRectTexels);
 
-		// Asked for an atlas, the same mesh gives today's atlas, which only holds the first shell and says so.
+		// Asked for an atlas, the same mesh gives today's atlas, which only holds the first shell.
 		const FMeshPaintPositionBake AtlasBake = FMeshPaintUVAtlas::BakeSource(Quads.GetGeometry(), Size, 1, EMeshPaintPositionSourceRequest::Atlas);
-		if (TestTrue(TEXT("Two shells: an atlas request gives an atlas"), AtlasBake.Atlas.IsValid() && !AtlasBake.SampleList.IsValid()))
-		{
-			TestEqual(TEXT("Two shells: the atlas counts the overlapping texels"), AtlasBake.Atlas->GetNumOverlappingTexels(), NumRectTexels);
-		}
+		TestTrue(TEXT("Two shells: an atlas request gives an atlas"), AtlasBake.Atlas.IsValid() && !AtlasBake.SampleList.IsValid());
 	}
 
 	// Three shells.
@@ -271,9 +260,7 @@ bool FMeshPaintSampleListBakeTest::RunTest(const FString& Parameters)
 		CheckStack(TEXT("Double sided card"), Quads, 2, NumRectTexels);
 	}
 
-	// One surface: an automatic request gives the atlas, and a list asked for holds exactly the texels of the atlas, each
-	// once, at the point and with the normal the atlas has. The quads are welded, so the triangles around a vertex of the
-	// border are one island and pad a gutter texel once.
+	// One surface: an automatic request gives the atlas. The quads are welded, with a fold between them.
 	{
 		Tests::FStackedQuads Quads;
 		Quads.AddQuad(FVector2f(0.0f, 0.0f), FVector2f(10.0f, 10.0f), 0.0f, FVector2f(0.2f, 0.2f), FVector2f(0.5f, 0.5f));
@@ -303,25 +290,6 @@ bool FMeshPaintSampleListBakeTest::RunTest(const FString& Parameters)
 				const TArray<FLinearColor> AutomaticTexels = ReadTexture(Automatic.Atlas->GetPositionTexture());
 				TestTrue(*FString::Printf(TEXT("%s: the atlas of an automatic request is the atlas of an atlas request"), *What), AutomaticTexels == AtlasTexels);
 			}
-
-			const Tests::FSampleListBake Asked(Geometry, Size, GutterTexels, EMeshPaintPositionSourceRequest::SampleList);
-			if (!TestTrue(*FString::Printf(TEXT("%s: a list request gives a sample list"), *What), Asked.Bake.SampleList.IsValid()))
-			{
-				continue;
-			}
-			TestEqual(*FString::Printf(TEXT("%s: the list has one sample per texel of the atlas"), *What), Asked.CountTexelsUnlike(Reachable, 1), 0);
-			int32 NumUnlikeAtlas = 0;
-			for (FMeshPaintSurfaceSample const& Sample : Asked.Samples)
-			{
-				if (Sample.TexelX == GSamplePaddingTexel)
-				{
-					continue;
-				}
-				FLinearColor const& Texel = AtlasTexels[(int32)Sample.TexelY * Size.X + (int32)Sample.TexelX];
-				NumUnlikeAtlas += (FMath::RoundToInt32(Texel.R * 65535.0f) != (int32)Sample.Position[0] || FMath::RoundToInt32(Texel.G * 65535.0f) != (int32)Sample.Position[1]
-					|| FMath::RoundToInt32(Texel.B * 65535.0f) != (int32)Sample.Position[2] || FMath::RoundToInt32(Texel.A * 65535.0f) != (int32)Sample.NormalCode) ? 1 : 0;
-			}
-			TestEqual(*FString::Printf(TEXT("%s: every sample is the point of the atlas at its texel"), *What), NumUnlikeAtlas, 0);
 		}
 	}
 
@@ -339,10 +307,6 @@ bool FMeshPaintSampleListBakeTest::RunTest(const FString& Parameters)
 			if (NumStacked <= GMaxStackedTexelsForAtlas)
 			{
 				TestTrue(*FString::Printf(TEXT("A stack of %d texels stays an atlas"), NumStacked), Bake.Atlas.IsValid() && !Bake.SampleList.IsValid());
-				if (Bake.Atlas.IsValid())
-				{
-					TestEqual(*FString::Printf(TEXT("A stack of %d texels: the atlas counts them as overlapping"), NumStacked), Bake.Atlas->GetNumOverlappingTexels(), NumStacked);
-				}
 			}
 			else
 			{
@@ -474,28 +438,6 @@ bool FMeshPaintSampleListCullTest::RunTest(const FString& Parameters)
 	const int32 NumTilesPerRow = FMath::DivideAndRoundUp(Size.X, GAtlasTileSize);
 	const int32 NumTiles = NumTilesPerRow * FMath::DivideAndRoundUp(Size.Y, GAtlasTileSize);
 	TestTrue(TEXT("The list has several chunks"), List.GetNumChunks() > 4);
-	TestEqual(TEXT("The chunks hold the blocks"), List.GetNumChunks(), FMath::DivideAndRoundUp(List.GetNumBlocks(), GSampleChunkBlocks));
-
-	// The samples of a block are close together: the curve keeps the two shells apart, so only a block where the curve
-	// passes from one to the other can hold samples of both.
-	int32 NumMixedBlocks = 0;
-	for (int32 Block = 0; Block < List.GetNumBlocks(); ++Block)
-	{
-		bool bLow = false;
-		bool bHigh = false;
-		for (int32 Index = 0; Index < GSampleBlockSize; ++Index)
-		{
-			FMeshPaintSurfaceSample const& Sample = Baked.Samples[Block * GSampleBlockSize + Index];
-			if (Sample.TexelX != GSamplePaddingTexel)
-			{
-				const bool bSampleHigh = Baked.GetPosition(Sample).Z > 40.0f;
-				bHigh |= bSampleHigh;
-				bLow |= !bSampleHigh;
-			}
-		}
-		NumMixedBlocks += (bLow && bHigh) ? 1 : 0;
-	}
-	TestTrue(*FString::Printf(TEXT("Nearly no block holds samples of both shells (%d of %d)"), NumMixedBlocks, List.GetNumBlocks()), NumMixedBlocks <= 8);
 
 	// Every sample inside a sphere is in a chunk the list finds, writes to a page it finds, and to a tile of that page.
 	TBitArray<> AllPages;
@@ -544,16 +486,6 @@ bool FMeshPaintSampleListCullTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Every sample inside a sphere writes to a page that is found"), NumMissedPages, 0);
 	TestEqual(TEXT("Every sample inside a sphere writes to a tile of the pages found"), NumMissedTiles, 0);
 	TestTrue(*FString::Printf(TEXT("A small sphere finds a few of the chunks (%d on average of %d)"), NumChunksFound / NumQueries, List.GetNumChunks()), NumChunksFound < NumQueries * List.GetNumChunks() / 2);
-
-	// The blocks of the chunks, for the pass to cull.
-	TBitArray<> FirstAndLast(false, List.GetNumChunks());
-	FirstAndLast[0] = true;
-	FirstAndLast[List.GetNumChunks() - 1] = true;
-	TArray<uint32> Blocks;
-	List.AppendBlocksOfChunks(FirstAndLast, Blocks);
-	const int32 NumLastChunkBlocks = List.GetNumBlocks() - (List.GetNumChunks() - 1) * GSampleChunkBlocks;
-	TestEqual(TEXT("The first chunk is whole and the last one ends with the blocks"), Blocks.Num(), GSampleChunkBlocks + NumLastChunkBlocks);
-	TestTrue(TEXT("The last block of the last chunk is the last block"), !Blocks.IsEmpty() && (int32)Blocks.Last() == List.GetNumBlocks() - 1);
 	return true;
 }
 

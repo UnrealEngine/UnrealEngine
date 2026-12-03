@@ -115,9 +115,4 @@ namespace UE::MeshPaintingCore
 	{
 		return BrushAlphaCache.FindOrAdd(InTexture);
 	}
-
-	int32 FMeshPaintSession::GetNumBrushAlphas() const
-	{
-		return BrushAlphaCache.Num();
-	}
 }

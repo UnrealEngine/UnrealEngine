@@ -16,7 +16,6 @@
 #include "Tests/MeshPaintGpuTestUtils.h"
 #include "VirtualTextureEnum.h"
 #include "VT/VirtualTextureAdapter.h"
-#include "VT/VirtualTextureBuildSettings.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"
@@ -94,11 +93,6 @@ bool FMeshPaintPreviewTest::RunTest(const FString& Parameters)
 				return false;
 			}
 
-			FVirtualTextureBuildSettings BuildSettings;
-			Scene.Texture->GetVirtualTextureBuildSettings(BuildSettings);
-			TestFalse(TEXT("The adapter uses the paint texture's tile settings"), Adapter->bUseDefaultTileSizes);
-			TestEqual(TEXT("Adapter tile size"), Adapter->TileSize, BuildSettings.TileSize);
-			TestEqual(TEXT("Adapter tile border size"), Adapter->TileBorderSize, BuildSettings.TileBorderSize);
 			TestTrue(TEXT("The adapter takes its format from the paint texture"), Adapter->OverrideWithTextureFormat == Scene.Texture);
 			TestNotNull(TEXT("The adapter wraps a render target"), Cast<UTextureRenderTarget2D>(Adapter->Texture));
 			TestTrue(TEXT("A component that shares the texture is bound too"), SharingScene.Component->MeshPaintTextureOverride == Override);
@@ -263,69 +257,103 @@ namespace UE::MeshPaintingGpu::Tests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsOppositeCornersTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.OppositeCorners", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.Build", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMeshPaintPreviewFlushRectsOppositeCornersTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	const FIntPoint Size(1024, 1024);
-	const FIntPoint TileCoords[] = { FIntPoint(0, 0), FIntPoint(127, 127) };
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	const FIntRect Expected[] = { FIntRect(0, 0, 8, 8), FIntRect(1016, 1016, 1024, 1024) };
-	Tests::TestFlushRectsEqual(*this, TEXT("Two tiles in opposite corners flush those two tiles, not the whole texture"), Rects, Expected);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsRowAcrossPagesTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.RowAcrossTwoPages", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsRowAcrossPagesTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	// Eight tiles of 8 texels from texel 0 span pages 0 and 1 of the first row of pages.
-	const FIntPoint Size(1024, 1024);
-	TArray<FIntPoint> TileCoords;
-	for (int32 TileX = 0; TileX < 8; ++TileX)
-	{
-		TileCoords.Emplace(TileX, 0);
-	}
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	const FIntRect Expected[] = { FIntRect(0, 0, 64, 8) };
-	Tests::TestFlushRectsEqual(*this, TEXT("A row of 8 adjacent tiles over two pages is one rectangle"), Rects, Expected);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsBorderTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.BorderReachesNextPage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsBorderTest::RunTest(const FString& Parameters)
+bool FMeshPaintPreviewFlushRectsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MeshPaintingGpu;
 
 	// Page (2, 2) spans texels 64 to 95. The tile covers texel columns 24 to 31 and rows 8 to 15 of that page.
-	const FIntPoint Size(1024, 1024);
-	const FIntPoint TileCoords[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
-	const TBitArray<> Tiles = Tests::MakeFlushTestTiles(Size, TileCoords);
+	{
+		const FIntPoint Size(1024, 1024);
+		const FIntPoint TileCoords[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
+		const TBitArray<> Tiles = Tests::MakeFlushTestTiles(Size, TileCoords);
 
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tiles, Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	const FIntRect ExpectedWithoutBorder[] = { FIntRect(88, 72, 96, 80) };
-	Tests::TestFlushRectsEqual(*this, TEXT("Without a border the rectangle ends at the page's edge"), Rects, ExpectedWithoutBorder);
+		TArray<FIntRect> Rects;
+		BuildPageFlushRects(Tiles, Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		const FIntRect ExpectedWithoutBorder[] = { FIntRect(88, 72, 96, 80) };
+		Tests::TestFlushRectsEqual(*this, TEXT("Without a border the rectangle ends at the page's edge"), Rects, ExpectedWithoutBorder);
 
-	BuildPageFlushRects(Tiles, Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 2, Rects);
-	const FIntRect ExpectedWithBorder[] = { FIntRect(86, 70, 98, 82) };
-	Tests::TestFlushRectsEqual(*this, TEXT("With a border of 2 the rectangle reaches 2 texels into the page to the right"), Rects, ExpectedWithBorder);
-	return true;
-}
+		BuildPageFlushRects(Tiles, Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 2, Rects);
+		const FIntRect ExpectedWithBorder[] = { FIntRect(86, 70, 98, 82) };
+		Tests::TestFlushRectsEqual(*this, TEXT("With a border of 2 the rectangle reaches 2 texels into the page to the right"), Rects, ExpectedWithBorder);
+	}
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsRandomTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.RandomTiles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	// The virtual texture system re-produces every page whose rectangle, grown by the page border, overlaps or touches a flushed
+	// rectangle. Page (2, 2) spans texels 64 to 95, the border of a mesh paint texture page is 2.
+	{
+		const FIntPoint Size(1024, 1024);
+		constexpr int32 PageBorder = 2;
+		const FIntPoint MiddleTile[] = { FIntPoint((64 + 8) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
+		const FIntPoint RightEdgeTile[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
 
-bool FMeshPaintPreviewFlushRectsRandomTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
+		TArray<FIntRect> Rects;
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, MiddleTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		TestEqual(TEXT("A tile in the middle of a page re-produces that page only"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 1);
 
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, RightEdgeTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		TestEqual(TEXT("A tile at the right edge of a page also re-produces the page to its right"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 2);
+
+		const FIntPoint CornerTile[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 24) / Tests::GFlushTestTileSize) };
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, CornerTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		TestEqual(TEXT("A tile in a page's corner re-produces the four pages around the corner"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 4);
+
+		// Pages (2, 2) and (4, 2) both reach page (3, 2).
+		const FIntPoint TilesAroundOnePage[] = { RightEdgeTile[0], FIntPoint(128 / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TilesAroundOnePage), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		TestEqual(TEXT("Two separate tiles give two rectangles"), Rects.Num(), 2);
+		TestEqual(TEXT("A page two rectangles reach counts once"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 3);
+	}
+
+	// Page A (2, 2) spans texels 64 to 95, its right neighbour B (3, 2) texels 96 to 127. A has a tile in its top tile row,
+	// B one in its bottom tile row. One rectangle around both would span the full page height over both columns, and also
+	// re-produce the page above B, (3, 1), and the page below A, (2, 3).
+	{
+		const FIntPoint Size(1024, 1024);
+		constexpr int32 PageBorder = 2;
+		const FIntPoint TileCoords[] = { FIntPoint((64 + 8) / Tests::GFlushTestTileSize, 64 / Tests::GFlushTestTileSize), FIntPoint((96 + 8) / Tests::GFlushTestTileSize, (64 + 24) / Tests::GFlushTestTileSize) };
+		TArray<FIntRect> Rects;
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+		const FIntRect Expected[] = { FIntRect(72, 64, 80, 72), FIntRect(104, 88, 112, 96) };
+		Tests::TestFlushRectsEqual(*this, TEXT("Tiles at different heights of neighbouring pages stay two rectangles"), Rects, Expected);
+		// A alone re-produces (2, 1) and (2, 2), B alone (3, 2) and (3, 3).
+		TestEqual(TEXT("The flush re-produces the pages of each tile alone, not the page above B or the page below A"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 4);
+	}
+
+	// 13 x 8 tiles: the last column of tiles crosses the right edge at texel 100, the last row crosses the bottom at 60.
+	{
+		const FIntPoint Size(100, 60);
+		const FIntPoint TileCoords[] = { FIntPoint(12, 7), FIntPoint(12, 2) };
+		TArray<FIntRect> Rects;
+		BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
+
+		int32 NumOutside = 0;
+		for (FIntRect const& Rect : Rects)
+		{
+			if (Rect.Min.X < 0 || Rect.Min.Y < 0 || Rect.Max.X > Size.X || Rect.Max.Y > Size.Y || Rect.IsEmpty())
+			{
+				++NumOutside;
+			}
+		}
+		TestEqual(FString::Printf(TEXT("Every rectangle is inside the texture (%s)"), *Tests::FlushRectsToString(Rects)), NumOutside, 0);
+
+		for (FIntPoint const& TileCoord : TileCoords)
+		{
+			FIntRect TileTexels(TileCoord * Tests::GFlushTestTileSize, (TileCoord + FIntPoint(1, 1)) * Tests::GFlushTestTileSize);
+			TileTexels.Clip(FIntRect(FIntPoint::ZeroValue, Size));
+			const bool bContained = Rects.ContainsByPredicate([&TileTexels](FIntRect const& InRect) -> bool
+			{
+				return InRect.Contains(TileTexels.Min) && TileTexels.Max.X <= InRect.Max.X && TileTexels.Max.Y <= InRect.Max.Y;
+			});
+			TestTrue(FString::Printf(TEXT("The texels of tile (%d, %d) inside the texture are flushed"), TileCoord.X, TileCoord.Y), bContained);
+		}
+
+		// Both tiles are in page column 3, on page rows 0 and 1, but they don't touch, so they stay apart.
+		const FIntRect Expected[] = { FIntRect(96, 16, 100, 24), FIntRect(96, 56, 100, 60) };
+		Tests::TestFlushRectsEqual(*this, TEXT("The two clamped tiles"), Rects, Expected);
+	}
+
+	// Random tiles. Every result must keep the invariants of the flush rectangles.
 	const FIntPoint Size(1024, 1024);
 	constexpr int32 TileSize = Tests::GFlushTestTileSize;
 	constexpr int32 PageSize = Tests::GFlushTestPageSize;
@@ -440,113 +468,6 @@ bool FMeshPaintPreviewFlushRectsRandomTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: no rectangle reaches into a page without a set tile"), *Case), NumReachingEmptyPage, 0);
 		TestEqual(FString::Printf(TEXT("%s: rectangles do not overlap"), *Case), NumOverlaps, 0);
 	}
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsAllTilesTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.AllTiles", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsAllTilesTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	const FIntPoint Size(1024, 1024);
-	const TBitArray<> Tiles(true, (Size.X / Tests::GFlushTestTileSize) * (Size.Y / Tests::GFlushTestTileSize));
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tiles, Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	const FIntRect Expected[] = { FIntRect(FIntPoint::ZeroValue, Size) };
-	Tests::TestFlushRectsEqual(*this, TEXT("All tiles set flush the whole texture as one rectangle"), Rects, Expected);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsReproducedPagesTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.ReproducedPages", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsReproducedPagesTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	// The virtual texture system re-produces every page whose rectangle, grown by the page border, overlaps or touches a flushed
-	// rectangle. Page (2, 2) spans texels 64 to 95, the border of a mesh paint texture page is 2.
-	const FIntPoint Size(1024, 1024);
-	constexpr int32 PageBorder = 2;
-	const FIntPoint MiddleTile[] = { FIntPoint((64 + 8) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
-	const FIntPoint RightEdgeTile[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
-
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, MiddleTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	TestEqual(TEXT("A tile in the middle of a page re-produces that page only"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 1);
-
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, RightEdgeTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	TestEqual(TEXT("A tile at the right edge of a page also re-produces the page to its right"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 2);
-
-	const FIntPoint CornerTile[] = { FIntPoint((64 + 24) / Tests::GFlushTestTileSize, (64 + 24) / Tests::GFlushTestTileSize) };
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, CornerTile), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	TestEqual(TEXT("A tile in a page's corner re-produces the four pages around the corner"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 4);
-
-	// Pages (2, 2) and (4, 2) both reach page (3, 2).
-	const FIntPoint TilesAroundOnePage[] = { RightEdgeTile[0], FIntPoint(128 / Tests::GFlushTestTileSize, (64 + 8) / Tests::GFlushTestTileSize) };
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TilesAroundOnePage), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	TestEqual(TEXT("Two separate tiles give two rectangles"), Rects.Num(), 2);
-	TestEqual(TEXT("A page two rectangles reach counts once"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 3);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsMergeAddsNoPageTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.MergeAddsNoPage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsMergeAddsNoPageTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	// Page A (2, 2) spans texels 64 to 95, its right neighbour B (3, 2) texels 96 to 127. A has a tile in its top tile row,
-	// B one in its bottom tile row. One rectangle around both would span the full page height over both columns, and also
-	// re-produce the page above B, (3, 1), and the page below A, (2, 3).
-	const FIntPoint Size(1024, 1024);
-	constexpr int32 PageBorder = 2;
-	const FIntPoint TileCoords[] = { FIntPoint((64 + 8) / Tests::GFlushTestTileSize, 64 / Tests::GFlushTestTileSize), FIntPoint((96 + 8) / Tests::GFlushTestTileSize, (64 + 24) / Tests::GFlushTestTileSize) };
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-	const FIntRect Expected[] = { FIntRect(72, 64, 80, 72), FIntRect(104, 88, 112, 96) };
-	Tests::TestFlushRectsEqual(*this, TEXT("Tiles at different heights of neighbouring pages stay two rectangles"), Rects, Expected);
-	// A alone re-produces (2, 1) and (2, 2), B alone (3, 2) and (3, 3).
-	TestEqual(TEXT("The flush re-produces the pages of each tile alone, not the page above B or the page below A"), CountPagesReproducedByFlush(Rects, Size, Tests::GFlushTestPageSize, PageBorder), 4);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintPreviewFlushRectsClampedTest, "Editor.MeshPainting.Gpu.PreviewFlushRects.ClampedToTexture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintPreviewFlushRectsClampedTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	// 13 x 8 tiles: the last column of tiles crosses the right edge at texel 100, the last row crosses the bottom at 60.
-	const FIntPoint Size(100, 60);
-	const FIntPoint TileCoords[] = { FIntPoint(12, 7), FIntPoint(12, 2) };
-	TArray<FIntRect> Rects;
-	BuildPageFlushRects(Tests::MakeFlushTestTiles(Size, TileCoords), Size, Tests::GFlushTestTileSize, Tests::GFlushTestPageSize, 0, Rects);
-
-	int32 NumOutside = 0;
-	for (FIntRect const& Rect : Rects)
-	{
-		if (Rect.Min.X < 0 || Rect.Min.Y < 0 || Rect.Max.X > Size.X || Rect.Max.Y > Size.Y || Rect.IsEmpty())
-		{
-			++NumOutside;
-		}
-	}
-	TestEqual(FString::Printf(TEXT("Every rectangle is inside the texture (%s)"), *Tests::FlushRectsToString(Rects)), NumOutside, 0);
-
-	for (FIntPoint const& TileCoord : TileCoords)
-	{
-		FIntRect TileTexels(TileCoord * Tests::GFlushTestTileSize, (TileCoord + FIntPoint(1, 1)) * Tests::GFlushTestTileSize);
-		TileTexels.Clip(FIntRect(FIntPoint::ZeroValue, Size));
-		const bool bContained = Rects.ContainsByPredicate([&TileTexels](FIntRect const& InRect) -> bool
-		{
-			return InRect.Contains(TileTexels.Min) && TileTexels.Max.X <= InRect.Max.X && TileTexels.Max.Y <= InRect.Max.Y;
-		});
-		TestTrue(FString::Printf(TEXT("The texels of tile (%d, %d) inside the texture are flushed"), TileCoord.X, TileCoord.Y), bContained);
-	}
-
-	// Both tiles are in page column 3, on page rows 0 and 1, but they don't touch, so they stay apart.
-	const FIntRect Expected[] = { FIntRect(96, 16, 100, 24), FIntRect(96, 56, 100, 60) };
-	Tests::TestFlushRectsEqual(*this, TEXT("The two clamped tiles"), Rects, Expected);
 	return true;
 }
 

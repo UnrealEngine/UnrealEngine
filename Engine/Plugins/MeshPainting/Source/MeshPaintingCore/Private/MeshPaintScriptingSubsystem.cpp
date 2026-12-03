@@ -8,6 +8,7 @@
 #include "MeshPaintDataOps.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureAssets.h"
+#include "MeshPaintWorldChannelStroke.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintScriptingSubsystem)
 
@@ -37,6 +38,16 @@ namespace UE::MeshPaintingCore::Private
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.radius must be greater than 0, got %f."), InBrush.Radius));
 			return false;
 		}
+		if (InBrush.Strength < 0.0f || InBrush.Strength > 1.0f)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.strength must be from 0 to 1, got %f."), InBrush.Strength));
+			return false;
+		}
+		if (InBrush.Flow < 0.0f || InBrush.Flow > 1.0f)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.flow must be from 0 to 1, got %f."), InBrush.Flow));
+			return false;
+		}
 		if (InBrush.LODIndex < 0)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.lod_index must not be negative, got %d."), InBrush.LODIndex));
@@ -56,17 +67,12 @@ namespace UE::MeshPaintingCore::Private
 		return true;
 	}
 
-	/** Raises, and returns false, if the texture is null or can't be painted, or the UV channel is negative. */
-	bool ValidateTextureTarget(UTexture2D const* InTexture, const int32 InUVChannel)
+	/** Raises, and returns false, if the texture is null or can't be painted. */
+	static bool ValidatePaintableTexture(UTexture2D const* InTexture)
 	{
 		if (!IsValid(InTexture))
 		{
 			UKismetSystemLibrary::RaiseScriptError(TEXT("texture is None."));
-			return false;
-		}
-		if (InUVChannel < 0)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("uv_channel must not be negative, got %d."), InUVChannel));
 			return false;
 		}
 		const ETextureAssetPaintSupport Support = GetTextureAssetPaintSupport(InTexture);
@@ -78,57 +84,149 @@ namespace UE::MeshPaintingCore::Private
 		return true;
 	}
 
-	/** Returns the number of components the dabs painted. */
-	int32 ApplyAndEndStroke(FMeshPaintStroke& InOutStroke, TConstArrayView<FMeshPaintDab> InDabs)
+	/**
+	 * Raises, and returns false, if the texture arguments don't suit the target: a TextureAsset target needs a paintable
+	 * texture and a UV channel that isn't negative, the other targets take no texture.
+	 */
+	static bool ValidateTextureArguments(const EMeshPaintStrokeTarget InTarget, UTexture2D const* InTexture, const int32 InUVChannel)
 	{
-		InOutStroke.ApplyDabs(InDabs);
+		if (InTarget != EMeshPaintStrokeTarget::TextureAsset)
+		{
+			if (InTexture != nullptr)
+			{
+				UKismetSystemLibrary::RaiseScriptError(TEXT("texture is only used by the TEXTURE_ASSET target."));
+				return false;
+			}
+			return true;
+		}
+		if (!ValidatePaintableTexture(InTexture))
+		{
+			return false;
+		}
+		if (InUVChannel < 0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("uv_channel must not be negative, got %d."), InUVChannel));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises, and returns false, if the world channel has no paintable texture or an empty clamp rect. */
+	static bool ValidateWorldChannel(FMeshPaintWorldChannelTarget const& InChannel)
+	{
+		if (!ValidatePaintableTexture(InChannel.Texture))
+		{
+			return false;
+		}
+		if (InChannel.UVToWorldScale.X == 0.0 || InChannel.UVToWorldScale.Y == 0.0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("channel.uv_to_world_scale must not be 0 on either axis, got %s."), *InChannel.UVToWorldScale.ToString()));
+			return false;
+		}
+		if (InChannel.ClampUVMin.X >= InChannel.ClampUVMax.X || InChannel.ClampUVMin.Y >= InChannel.ClampUVMax.Y)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("channel.clamp_uv_min must be below channel.clamp_uv_max on both axes, got %s and %s."), *InChannel.ClampUVMin.ToString(), *InChannel.ClampUVMax.ToString()));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises, and returns false, if the world channel writes no color channel, so painting it can change nothing. */
+	static bool ValidateWorldChannelWrites(FMeshPaintWorldChannelTarget const& InChannel)
+	{
+		if (!InChannel.bWriteRed && !InChannel.bWriteGreen && !InChannel.bWriteBlue && !InChannel.bWriteAlpha)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("channel writes no color channel, set one of write_red, write_green, write_blue or write_alpha."));
+			return false;
+		}
+		return true;
+	}
+
+	static FMeshPaintWorldChannelMapping MakeWorldChannelMapping(FMeshPaintWorldChannelTarget const& InChannel)
+	{
+		FMeshPaintWorldChannelMapping Mapping;
+		Mapping.UVToWorldScale = InChannel.UVToWorldScale;
+		Mapping.WorldToUVBias = InChannel.WorldToUVBias;
+		Mapping.ClampUVMin = InChannel.ClampUVMin;
+		Mapping.ClampUVMax = InChannel.ClampUVMax;
+		Mapping.bWriteRed = InChannel.bWriteRed;
+		Mapping.bWriteGreen = InChannel.bWriteGreen;
+		Mapping.bWriteBlue = InChannel.bWriteBlue;
+		Mapping.bWriteAlpha = InChannel.bWriteAlpha;
+		return Mapping;
+	}
+
+	static FText const& GetDescriptionOr(FText const& InDescription, FText const& InDefault)
+	{
+		return InDescription.IsEmpty() ? InDefault : InDescription;
+	}
+
+	/** A stroke on the target, or null after raising a script error if an argument is invalid. */
+	static TUniquePtr<FMeshPaintStroke> BeginStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, UTexture2D* InTexture, const int32 InUVChannel, FText const& InDescription)
+	{
+		if (!ValidateComponents(InComponents) || !ValidateBrush(InBrush) || !ValidateTextureArguments(InTarget, InTexture, InUVChannel))
+		{
+			return nullptr;
+		}
+		if (InTarget == EMeshPaintStrokeTarget::TextureAsset)
+		{
+			FMeshPaintTextureTarget TextureTarget;
+			TextureTarget.Texture = InTexture;
+			TextureTarget.UVChannel = InUVChannel;
+			return MakeUnique<FMeshPaintStroke>(InComponents, TextureTarget, InBrush, InDescription);
+		}
+		return MakeUnique<FMeshPaintStroke>(InComponents, InTarget, InBrush, InDescription);
+	}
+
+	/** Ends the stroke and returns the number of components it painted. */
+	static int32 EndStroke(FMeshPaintStroke& InOutStroke)
+	{
 		const int32 NumPaintedComponents = InOutStroke.GetPaintedComponents().Num();
 		InOutStroke.End();
 		return NumPaintedComponents;
 	}
+
+	/** Ends a world channel stroke and returns whether a texel took paint. */
+	static bool EndWorldChannelStroke(FMeshPaintWorldChannelStroke& InOutStroke)
+	{
+		const bool bChanged = InOutStroke.HasChanges();
+		InOutStroke.End();
+		return bChanged;
+	}
 }
 
-int32 UMeshPaintScriptingSubsystem::PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs)
+int32 UMeshPaintScriptingSubsystem::PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, UTexture2D* Texture, int32 UVChannel, const FText& Description)
 {
-	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
-	{
-		return 0;
-	}
-	if (Target == EMeshPaintStrokeTarget::TextureAsset)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("use paint_texture_stroke for texture assets."));
-		return 0;
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateBrush(Brush))
-	{
-		return 0;
-	}
+	using namespace UE::MeshPaintingCore::Private;
 
-	FMeshPaintStroke Stroke(Components, Target, Brush, LOCTEXT("PaintStrokeTransaction", "Mesh Paint Stroke"));
-	return UE::MeshPaintingCore::Private::ApplyAndEndStroke(Stroke, Dabs);
+	const TUniquePtr<FMeshPaintStroke> Stroke = BeginStroke(Components, Target, Brush, Texture, UVChannel, GetDescriptionOr(Description, LOCTEXT("PaintStrokeTransaction", "Mesh Paint Stroke")));
+	if (!Stroke.IsValid())
+	{
+		return 0;
+	}
+	Stroke->ApplyDabs(Dabs);
+	return EndStroke(*Stroke);
 }
 
+int32 UMeshPaintScriptingSubsystem::Fill(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, UTexture2D* Texture, int32 UVChannel, const FText& Description)
+{
+	using namespace UE::MeshPaintingCore::Private;
+
+	const TUniquePtr<FMeshPaintStroke> Stroke = BeginStroke(Components, Target, Brush, Texture, UVChannel, GetDescriptionOr(Description, LOCTEXT("FillTransaction", "Mesh Paint Fill")));
+	if (!Stroke.IsValid())
+	{
+		return 0;
+	}
+	Stroke->Fill();
+	return EndStroke(*Stroke);
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 UMeshPaintScriptingSubsystem::PaintTextureStroke(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs)
 {
-	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
-	{
-		return 0;
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateBrush(Brush))
-	{
-		return 0;
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateTextureTarget(Texture, UVChannel))
-	{
-		return 0;
-	}
-
-	FMeshPaintTextureTarget TextureTarget;
-	TextureTarget.Texture = Texture;
-	TextureTarget.UVChannel = UVChannel;
-	FMeshPaintStroke Stroke(Components, TextureTarget, Brush, LOCTEXT("PaintTextureStrokeTransaction", "Mesh Paint Texture Stroke"));
-	return UE::MeshPaintingCore::Private::ApplyAndEndStroke(Stroke, Dabs);
+	return PaintStroke(Components, EMeshPaintStrokeTarget::TextureAsset, Brush, Dabs, Texture, UVChannel);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TArray<FMeshPaintTraceHit> UMeshPaintScriptingSubsystem::TraceForPaint(const TArray<UMeshComponent*>& Components, const TArray<FVector>& RayStarts, const TArray<FVector>& RayEnds) const
 {
@@ -145,18 +243,11 @@ TArray<FMeshPaintTraceHit> UMeshPaintScriptingSubsystem::TraceForPaint(const TAr
 	return UE::MeshPaintingCore::TraceComponents(Components, RayStarts, RayEnds);
 }
 
-TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance, int32 LODIndex) const
+TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance, int32 LODIndex, UTexture2D* Texture, int32 UVChannel) const
 {
-	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
-	{
-		return {};
-	}
-	if (Target == EMeshPaintStrokeTarget::TextureAsset)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("use sample_texture_paint for texture assets."));
-		return {};
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateMaxDistance(MaxDistance))
+	using namespace UE::MeshPaintingCore::Private;
+
+	if (!ValidateComponents(Components) || !ValidateMaxDistance(MaxDistance) || !ValidateTextureArguments(Target, Texture, UVChannel))
 	{
 		return {};
 	}
@@ -166,29 +257,22 @@ TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SamplePaint(const TArray<
 		return {};
 	}
 
+	if (Target == EMeshPaintStrokeTarget::TextureAsset)
+	{
+		FMeshPaintTextureTarget TextureTarget;
+		TextureTarget.Texture = Texture;
+		TextureTarget.UVChannel = UVChannel;
+		return UE::MeshPaintingCore::SampleComponents(Components, TextureTarget, Locations, MaxDistance);
+	}
 	return UE::MeshPaintingCore::SampleComponents(Components, Target, Locations, MaxDistance, LODIndex);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SampleTexturePaint(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const TArray<FVector>& Locations, float MaxDistance) const
 {
-	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
-	{
-		return {};
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateMaxDistance(MaxDistance))
-	{
-		return {};
-	}
-	if (!UE::MeshPaintingCore::Private::ValidateTextureTarget(Texture, UVChannel))
-	{
-		return {};
-	}
-
-	FMeshPaintTextureTarget TextureTarget;
-	TextureTarget.Texture = Texture;
-	TextureTarget.UVChannel = UVChannel;
-	return UE::MeshPaintingCore::SampleComponents(Components, TextureTarget, Locations, MaxDistance);
+	return SamplePaint(Components, EMeshPaintStrokeTarget::TextureAsset, Locations, MaxDistance, 0, Texture, UVChannel);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 int32 UMeshPaintScriptingSubsystem::AddMeshPaintTextures(const TArray<UMeshComponent*>& Components)
 {
@@ -213,6 +297,78 @@ int32 UMeshPaintScriptingSubsystem::AddMeshPaintTextures(const TArray<UMeshCompo
 		Transaction.Cancel();
 	}
 	return NumCreated;
+}
+
+bool UMeshPaintScriptingSubsystem::PaintWorldChannelStroke(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs, bool bSmooth, const FText& Description)
+{
+	using namespace UE::MeshPaintingCore;
+	using namespace UE::MeshPaintingCore::Private;
+
+	if (!ValidateWorldChannel(Channel) || !ValidateWorldChannelWrites(Channel) || !ValidateBrush(Brush))
+	{
+		return false;
+	}
+
+	FMeshPaintWorldChannelStroke Stroke(Channel.Texture, MakeWorldChannelMapping(Channel), Brush, GetDescriptionOr(Description, LOCTEXT("PaintWorldChannelTransaction", "Paint World Channel")), nullptr);
+	Stroke.ApplyDabs(Dabs, bSmooth ? EMeshPaintWorldChannelOp::Smooth : EMeshPaintWorldChannelOp::Paint);
+	return EndWorldChannelStroke(Stroke);
+}
+
+bool UMeshPaintScriptingSubsystem::FillWorldChannel(const FMeshPaintWorldChannelTarget& Channel, float Value, const FText& Description)
+{
+	using namespace UE::MeshPaintingCore;
+	using namespace UE::MeshPaintingCore::Private;
+
+	if (!ValidateWorldChannel(Channel) || !ValidateWorldChannelWrites(Channel))
+	{
+		return false;
+	}
+
+	FMeshPaintWorldChannelStroke Stroke(Channel.Texture, MakeWorldChannelMapping(Channel), FMeshPaintBrush(), GetDescriptionOr(Description, LOCTEXT("FillWorldChannelTransaction", "Fill World Channel")), nullptr);
+	Stroke.Fill(Value);
+	return EndWorldChannelStroke(Stroke);
+}
+
+bool UMeshPaintScriptingSubsystem::SmoothWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const FMeshPaintBrush& Brush, const FText& Description)
+{
+	using namespace UE::MeshPaintingCore;
+	using namespace UE::MeshPaintingCore::Private;
+
+	if (!ValidateWorldChannel(Channel) || !ValidateWorldChannelWrites(Channel) || !ValidateBrush(Brush))
+	{
+		return false;
+	}
+
+	FMeshPaintWorldChannelStroke Stroke(Channel.Texture, MakeWorldChannelMapping(Channel), Brush, GetDescriptionOr(Description, LOCTEXT("SmoothWorldChannelTransaction", "Smooth World Channel")), nullptr);
+	Stroke.SmoothFill();
+	return EndWorldChannelStroke(Stroke);
+}
+
+TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SampleWorldChannel(const FMeshPaintWorldChannelTarget& Channel, const TArray<FVector>& Locations) const
+{
+	using namespace UE::MeshPaintingCore;
+	using namespace UE::MeshPaintingCore::Private;
+
+	if (!ValidateWorldChannel(Channel))
+	{
+		return {};
+	}
+
+	// A stroke that is never ended reads the texture and changes nothing.
+	const FMeshPaintWorldChannelStroke Reader(Channel.Texture, MakeWorldChannelMapping(Channel), FMeshPaintBrush(), FText::GetEmpty(), nullptr);
+	TArray<FMeshPaintSample> Samples;
+	Samples.Reserve(Locations.Num());
+	for (FVector const& Location : Locations)
+	{
+		FMeshPaintSample& Sample = Samples.AddDefaulted_GetRef();
+		Sample.Location = Location;
+		Sample.bValid = Reader.IsInClampRect(Location);
+		if (Sample.bValid)
+		{
+			Sample.Color = FLinearColor(Reader.Sample(Location, 0), Reader.Sample(Location, 1), Reader.Sample(Location, 2), Reader.Sample(Location, 3));
+		}
+	}
+	return Samples;
 }
 
 #undef LOCTEXT_NAMESPACE

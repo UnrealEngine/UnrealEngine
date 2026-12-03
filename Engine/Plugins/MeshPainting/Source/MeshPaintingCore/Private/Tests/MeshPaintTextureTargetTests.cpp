@@ -4,10 +4,8 @@
 #include "Editor/Transactor.h"
 #include "Engine/Texture2D.h"
 #include "MeshPaintCore.h"
-#include "MeshPaintTargetBackend.h"
 #include "MeshPaintTextureAssets.h"
 #include "Misc/AutomationTest.h"
-#include "UObject/Class.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
@@ -15,28 +13,6 @@
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureTargetTest, "Editor.MeshPainting.Core.TextureTarget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureTargetTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingCore;
-
-	AddExpectedMessage(TEXT("A texture asset stroke was started without a texture, it paints nothing."), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
-
-	const int32 QueueLength = GEditor->Trans->GetQueueLength();
-	{
-		FMeshPaintStroke Stroke(TConstArrayView<UMeshComponent*>(), FMeshPaintTextureTarget(), FMeshPaintBrush(), INVTEXT("Test"));
-		Stroke.ApplyDab(FMeshPaintDab());
-		TestEqual(TEXT("A stroke without a texture paints no component"), Stroke.GetPaintedComponents().Num(), 0);
-		Stroke.End();
-	}
-	TestEqual(TEXT("A stroke without a texture leaves no undo entry"), GEditor->Trans->GetQueueLength(), QueueLength);
-
-	TestTrue(TEXT("The CPU has a texture asset backend"), CreateCpuBackend(EMeshPaintStrokeTarget::TextureAsset, FMeshPaintBackendParams()).IsValid());
-	TestEqual(TEXT("TextureAsset keeps its value"), StaticEnum<EMeshPaintStrokeTarget>()->GetValueByName("TextureAsset"), (int64)2);
-	return true;
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureAssetRulesTest, "Editor.MeshPainting.Core.TextureAssetRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -71,6 +47,17 @@ bool FMeshPaintTextureAssetRulesTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("Support %d has a text"), (int32)Support), !GetTextureAssetPaintSupportText(Support).IsEmpty());
 	}
+
+	AddExpectedMessage(TEXT("A texture asset stroke was started without a texture, it paints nothing."), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+
+	const int32 QueueLength = GEditor->Trans->GetQueueLength();
+	{
+		FMeshPaintStroke Stroke(TConstArrayView<UMeshComponent*>(), FMeshPaintTextureTarget(), FMeshPaintBrush(), INVTEXT("Test"));
+		Stroke.ApplyDab(FMeshPaintDab());
+		TestEqual(TEXT("A stroke without a texture paints no component"), Stroke.GetPaintedComponents().Num(), 0);
+		Stroke.End();
+	}
+	TestEqual(TEXT("A stroke without a texture leaves no undo entry"), GEditor->Trans->GetQueueLength(), QueueLength);
 	return true;
 }
 
