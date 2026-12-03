@@ -370,6 +370,9 @@ public:
 	/** Called on render thread to setup dynamic geometry for rendering */
 	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
 
+	/** Makes the previous piece transforms equal to the current ones, so the pieces stop writing velocity. The caller requests the GPUScene update. */
+	void ResetPreviousTransforms_RenderThread();
+
 	void FlushGPUSceneUpdate_GameThread();
 
 	FORCEINLINE void SetRequiresGPUSceneUpdate_RenderThread(bool bRequireUpdate)

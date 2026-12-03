@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "GeometryCollection/GeometryCollectionSceneExtension.h"
 #include "MaterialDomain.h"
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
@@ -1687,6 +1688,18 @@ void FNaniteGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHIComman
 	FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(RHICmdList, NewDynamicData);
 
 	UpdateInstanceSceneDataBuffers(PrimitiveLocalToWorld);
+
+#if !UE_SERVER
+	FGeometryCollectionSceneExtension::NotifyTransformsWritten(*this);
+#endif
+}
+
+void FNaniteGeometryCollectionSceneProxy::ResetPreviousTransforms_RenderThread()
+{
+	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
+	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffersImpl.BeginWriteAccess(AccessTag);
+	ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
+	InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
 }
 
 void FNaniteGeometryCollectionSceneProxy::FlushGPUSceneUpdate_GameThread()

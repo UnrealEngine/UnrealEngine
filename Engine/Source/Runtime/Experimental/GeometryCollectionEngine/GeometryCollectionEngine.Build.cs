@@ -36,6 +36,9 @@ namespace UnrealBuildTool.Rules
 			if (Target.Type != TargetType.Server)
 			{
 				PublicDependencyModuleNames.Add("Renderer");
+
+				// For the scene extension.
+				PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Private"));
 			}
 
 			PrivateDependencyModuleNames.AddRange(
