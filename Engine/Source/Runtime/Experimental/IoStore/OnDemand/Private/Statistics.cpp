@@ -213,8 +213,6 @@ int32 TryGetLineNo(const FResult& Result)
 static constexpr float InverseKB = 1.f / 1024.f;
 static constexpr float InverseMB = 1.f / (1024.f * 1024.f);
 
-static int32 BytesToApproxMB(uint64 Bytes) { return int32(Bytes >> 20); }
-static int32 BytesToApproxKB(uint64 Bytes) { return int32(Bytes >> 10); }
 static float BytesToKB(uint64 Bytes) { return (float)Bytes * InverseKB; }
 static float BytesToMB(uint64 Bytes) { return (float)Bytes * InverseMB; }
 
@@ -556,7 +554,6 @@ FCounterAtomicInt		GCacheReadDisk(TEXT("Iax/StreamingCache/ReadDiskBytes"), Trac
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Iax/StreamingCache/PutRejectBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicFloat		GCacheWriteRate(TEXT("Iax/DiskWriteMegabytesPerSecond"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheTotalResolveCount(TEXT("Iax/StreamingCache/TotalResolveCount"), TraceCounterDisplayHint_None);
-FCounterAtomicInt		GCacheTotalCompleteCount(TEXT("Iax/StreamingCache/TotalCompleteCount"), TraceCounterDisplayHint_None);
 
 FCounterAtomicInt		GCacheJournalWriteCount(TEXT("Iax/StreamingCache/JournalWriteCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheJournalWriteBytes(TEXT("Iax/StreamingCache/JournalWriteBytes"), TraceCounterDisplayHint_Memory);
@@ -564,7 +561,6 @@ FCounterAtomicInt		GCacheJournalWriteBytes(TEXT("Iax/StreamingCache/JournalWrite
 FCounterAtomicFloat		GCacheInstallDurationAverage30s(TEXT("Iax/InstallCache/DurationAverage30s"), TraceCounterDisplayHint_None);
 FCounterAtomicFloat		GCacheStreamingDurationAverage30s(TEXT("Iax/StreamingCache/DurationAverage30s"), TraceCounterDisplayHint_None);
 FCounterAtomicFloat		GInstallerDurationAverage30s(TEXT("Iax/Installer/DurationAverage30s"), TraceCounterDisplayHint_None);
-FCounterAtomicFloat		StreamingUnfulfilledCount30s(TEXT("Iax/StreamingCache/Unfulfilled30s"), TraceCounterDisplayHint_None);
 // general stats
 double					GAnalyticsStartTiming = 0.0;
 // http stats
@@ -643,12 +639,6 @@ FHttpRecentHistoryStatistics GHttpHistory[(uint8)EHttpRequestType::NUM_SOURCES];
 static uint32			GHttpCdnCacheHit = 0;
 static uint32			GHttpCdnCacheMiss = 0;
 static uint32			GHttpCdnCacheUnknown = 0;
-
-////////////////////////////////////////////////////////////////////////////////
-// CSV STATS
-
-CSV_DEFINE_CATEGORY(Ias, true);
-CSV_DEFINE_CATEGORY(Iad, true);
 
 ////////////////////////////////////////////////////////////////////////////////
 // IAX CSV Counters
