@@ -775,6 +775,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FCookByTheBookOptions& 
 	// StartupPackages and SessionStartupObjects are process-specific
 
 	Writer << "DlcName" << Value.DlcName;
+	Writer << "DlcPluginOnly" << Value.bDlcPluginOnly;
 	Writer << "BasedOnReleaseVersion" << Value.BasedOnReleaseVersion;
 	Writer << "CreateReleaseVersion" << Value.CreateReleaseVersion;
 	Writer << "SourceToLocalizedPackageVariants" << Value.SourceToLocalizedPackageVariants;
@@ -806,6 +807,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookByTheBookOptions& 
 	OutValue.SessionStartupObjects.Empty();
 
 	bOk = LoadFromCompactBinary(Field["DlcName"], OutValue.DlcName) & bOk;
+	bOk = LoadFromCompactBinary(Field["DlcPluginOnly"], OutValue.bDlcPluginOnly) & bOk;
 	bOk = LoadFromCompactBinary(Field["BasedOnReleaseVersion"], OutValue.BasedOnReleaseVersion) & bOk;
 	bOk = LoadFromCompactBinary(Field["CreateReleaseVersion"], OutValue.CreateReleaseVersion) & bOk;
 	bOk = LoadFromCompactBinary(Field["SourceToLocalizedPackageVariants"], OutValue.SourceToLocalizedPackageVariants) & bOk;

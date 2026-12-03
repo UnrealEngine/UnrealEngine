@@ -111,6 +111,7 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
@@ -274,6 +275,56 @@ static FAutoConsoleVariableRef AllowMultithreadedSaveCVar(
 	TEXT("Cook.AllowMultithreadedSave"),
 	bAllowMultithreadedSave,
 	TEXT("When enabled, some part of the save will be multithreaded."));
+
+static bool bDLCReportExternalGenerators = true;
+static FAutoConsoleVariableRef DLCReportExternalGeneratorsCVar(
+	TEXT("Cook.DLC.ReportExternalGenerators"),
+	bDLCReportExternalGenerators,
+	TEXT("In a plugin-only DLC cook, ask the CookPackageSplitters for the generators outside of the plugin that packages in ")
+	TEXT("the plugin need (ICookPackageSplitter::ReportExternalGenerators), and split those generators when the packages ")
+	TEXT("are cooked. When disabled, generators outside of the plugin are not cooked."));
+
+/**
+ * Collect the external generators reported by ReportExternalGenerators into OutExternalGenerators, without duplicates.
+ * Generators that do not exist are not added; they are added to OutMissingGenerators, unique and sorted.
+ * Nothing is reported if !bEnabled.
+ */
+static void CollectExternalGenerators(bool bEnabled,
+	TFunctionRef<void(TMultiMap<FName, FName>&)> ReportExternalGenerators,
+	TFunctionRef<bool(FName)> DoesGeneratorExist,
+	TMultiMap<FName, FName>& OutExternalGenerators, TArray<FName>& OutMissingGenerators)
+{
+	OutExternalGenerators.Reset();
+	OutMissingGenerators.Reset();
+	if (!bEnabled)
+	{
+		return;
+	}
+
+	TMultiMap<FName, FName> Reported;
+	ReportExternalGenerators(Reported);
+	TMap<FName, bool> GeneratorExists;
+	for (const TPair<FName, FName>& Pair : Reported)
+	{
+		bool* bExists = GeneratorExists.Find(Pair.Value);
+		if (!bExists)
+		{
+			bExists = &GeneratorExists.Add(Pair.Value, DoesGeneratorExist(Pair.Value));
+		}
+		if (*bExists)
+		{
+			OutExternalGenerators.AddUnique(Pair.Key, Pair.Value);
+		}
+	}
+	for (const TPair<FName, bool>& Pair : GeneratorExists)
+	{
+		if (!Pair.Value)
+		{
+			OutMissingGenerators.Add(Pair.Key);
+		}
+	}
+	Algo::Sort(OutMissingGenerators, FNameLexicalLess());
+}
 
 }
 
@@ -7786,6 +7837,31 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 				PackageTracker->NeverCookPackageList.Add(PackageName);
 			}
 		}
+
+		if (IsCookingDLCPluginOnly())
+		{
+			TArray<FName> MissingGenerators;
+			UE::Cook::CollectExternalGenerators(UE::Cook::bDLCReportExternalGenerators,
+				[this](TMultiMap<FName, FName>& OutReported)
+				{
+					UE::Cook::Private::FRegisteredCookPackageSplitter::ForEach(
+						[this, &OutReported](UE::Cook::Private::FRegisteredCookPackageSplitter* RegisteredSplitter)
+						{
+							RegisteredSplitter->ReportExternalGenerators(CookByTheBookOptions->DlcName, OutReported);
+						});
+				},
+				[this](FName GeneratorPackageName)
+				{
+					return PackageDatas->TryAddPackageDataByPackageName(GeneratorPackageName, true /* bRequireExists */) != nullptr;
+				},
+				ExternalGeneratorsForPackages, MissingGenerators);
+			for (FName GeneratorPackageName : MissingGenerators)
+			{
+				UE_LOGF(LogCook, Display,
+					"ExternalGenerator %ls skipped: packages in %ls need it as a generator, but it does not exist in this cook, so the packages it would generate for them are not cooked.",
+					*GeneratorPackageName.ToString(), *CookByTheBookOptions->DlcName);
+			}
+		}
 	}
 
 	// NumFilesAddedByCommandLineOrGameCallback for the ModifyCook delegates was incremented by UpdateInstigators,
@@ -8950,6 +9026,7 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 	CookByTheBookOptions->ClearSessionData();
 	PlatformManager->ClearSessionPlatforms(*this);
 	ClearHierarchyTimers();
+	ExternalGeneratorsForPackages.Empty();
 }
 
 void UCookOnTheFlyServer::PrintFinishStats()
@@ -12574,5 +12651,55 @@ bool UCookOnTheFlyServer::IsStalled()
 {
 	return StallDetector->IsStalled(PackageDatas->GetNumCooked(), PackageDatas->GetMonitor().GetNumInProgress());
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookCollectExternalGeneratorsTest,
+	"System.Core.Cooker.CollectExternalGenerators",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookCollectExternalGeneratorsTest::RunTest(const FString& Parameters)
+{
+	const FName EDLA(TEXT("/MyPlugin/EDL/EDL_A"));
+	const FName EDLB(TEXT("/MyPlugin/EDL/EDL_B"));
+	const FName MapA(TEXT("/BasePlugin/Maps/MapA"));
+	const FName MapB(TEXT("/BasePlugin/Maps/MapB"));
+	const FName MissingMap(TEXT("/UnmountedPlugin/Maps/Missing"));
+	int32 NumReportCalls = 0;
+	auto Report = [&NumReportCalls, EDLA, EDLB, MapA, MapB, MissingMap](TMultiMap<FName, FName>& OutReported)
+	{
+		++NumReportCalls;
+		OutReported.Add(EDLA, MapB);
+		OutReported.Add(EDLA, MapA);
+		OutReported.Add(EDLA, MapA);
+		OutReported.Add(EDLB, MissingMap);
+		OutReported.Add(EDLB, MapA);
+	};
+	auto Exists = [MissingMap](FName PackageName)
+	{
+		return PackageName != MissingMap;
+	};
+
+	TMultiMap<FName, FName> ExternalGenerators;
+	ExternalGenerators.Add(EDLA, MissingMap);
+	TArray<FName> Missing = { MapA };
+	UE::Cook::CollectExternalGenerators(false, Report, Exists, ExternalGenerators, Missing);
+	TestEqual(TEXT("Disabled: splitters are not asked"), NumReportCalls, 0);
+	TestTrue(TEXT("Disabled: no external generators, previous output reset"), ExternalGenerators.IsEmpty() && Missing.IsEmpty());
+
+	UE::Cook::CollectExternalGenerators(true, Report, Exists, ExternalGenerators, Missing);
+	TestEqual(TEXT("Enabled: splitters are asked once"), NumReportCalls, 1);
+	TArray<FName> GeneratorsOfA;
+	ExternalGenerators.MultiFind(EDLA, GeneratorsOfA);
+	Algo::Sort(GeneratorsOfA, FNameLexicalLess());
+	TestEqual(TEXT("Enabled: a package keeps each of its existing generators once"), GeneratorsOfA, TArray<FName>({ MapA, MapB }));
+	TArray<FName> GeneratorsOfB;
+	ExternalGenerators.MultiFind(EDLB, GeneratorsOfB);
+	TestEqual(TEXT("Enabled: a generator that does not exist is not added"), GeneratorsOfB, TArray<FName>({ MapA }));
+	TestEqual(TEXT("Enabled: the generators that do not exist are reported once"), Missing, TArray<FName>({ MissingMap }));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE

@@ -843,6 +843,14 @@ public:
 	/** Return whether the package was cooked during this session */
 	bool GetWasCookedThisSession() const;
 
+	/**
+	 * Whether a DLCPluginOnly cook allowed this package outside of the plugin into the cook, because it is an external
+	 * generator of a cooked package in the plugin (see ICookPackageSplitter::ReportExternalGenerators). Only set on the
+	 * cook director.
+	 */
+	bool IsAllowedExternalPackage() const;
+	void SetAllowedExternalPackage(bool bValue);
+
 	/** For MultiProcessCooks, Get the id of the worker this Package is assigned to; InvalidId means owned by local. */
 	FWorkerId GetWorkerAssignment() const;
 	/**
@@ -992,6 +1000,7 @@ private:
 	uint32 DoesGeneratedRequireGeneratorValue : 2;
 	uint32 bHasReplayedLogMessages : 1;
 	uint32 bHasBeenLoadedForCooking : 1;
+	uint32 bAllowedExternalPackage : 1 = 0;
 };
 
 /**
@@ -2132,6 +2141,16 @@ inline void FPackageData::SetKeepReferencedDuringGC(bool Value)
 inline bool FPackageData::GetWasCookedThisSession() const
 {
 	return static_cast<bool>(bWasCookedThisSession);
+}
+
+inline bool FPackageData::IsAllowedExternalPackage() const
+{
+	return static_cast<bool>(bAllowedExternalPackage);
+}
+
+inline void FPackageData::SetAllowedExternalPackage(bool bValue)
+{
+	bAllowedExternalPackage = bValue;
 }
 
 inline bool FPackageData::HasReplayedLogMessages() const

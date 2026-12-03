@@ -24,6 +24,64 @@
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/ReferenceChainSearch.h"
 
+//////////////////////////////////////////////////////////////////////////
+// FGenerationManifestContext
+
+ICookPackageSplitter::FGenerationManifestContext::FGenerationManifestContext(
+	UE::Cook::CookPackageSplitter::FGenerationManifestContextData& InData)
+	: Data(InData)
+{
+}
+
+UPackage* ICookPackageSplitter::FGenerationManifestContext::GetOwnerPackage() const
+{
+	return Data.OwnerPackage;
+}
+
+UObject* ICookPackageSplitter::FGenerationManifestContext::GetOwnerObject() const
+{
+	return Data.OwnerObject;
+}
+
+void ICookPackageSplitter::FGenerationManifestContext::SetGenerationManifest(FGenerationManifest&& InManifest)
+{
+	Data.Manifest = MoveTemp(InManifest);
+	Data.bManifestSet = true;
+}
+
+bool ICookPackageSplitter::FGenerationManifestContext::IsDLCPluginOnly() const
+{
+	return Data.bDLCPluginOnly;
+}
+
+const FString& ICookPackageSplitter::FGenerationManifestContext::GetDLCPluginName() const
+{
+	return Data.DLCPluginName;
+}
+
+namespace UE::Cook::CookPackageSplitter
+{
+
+ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(ICookPackageSplitter& Splitter,
+	FGenerationManifestContextData& Data)
+{
+	Data.bManifestSet = false;
+	ICookPackageSplitter::FGenerationManifestContext Context(Data);
+	Splitter.ReportGenerationManifest(Context);
+	if (Data.bManifestSet)
+	{
+		return MoveTemp(Data.Manifest);
+	}
+
+	// Calling both versions would split twice, which splitters with side effects in ReportGenerationManifest do not
+	// support.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	return Splitter.ReportGenerationManifest(Data.OwnerPackage, Data.OwnerObject);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+}
+
+} // namespace UE::Cook::CookPackageSplitter
+
 namespace UE::Cook
 {
 
@@ -868,22 +926,12 @@ bool FGenerationHelper::TryReportGenerationManifest()
 		);
 		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
-		Manifest = GetCookPackageSplitterInstance()->ReportGenerationManifest(LocalOwnerPackage, OwnerObject);
-		if (Manifest.GeneratedPackages.IsEmpty())
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			TArray<ICookPackageSplitter::FGeneratedPackage> GeneratorDatas;
-			GeneratorDatas = GetCookPackageSplitterInstance()->GetGenerateList(LocalOwnerPackage, OwnerObject);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-			if (!GeneratorDatas.IsEmpty())
-			{
-				// Deprecated in UE 5.7
-				UE_LOGF(LogCook, Warning,
-					"%ls is overriding deprecated ICookPackageSplitter::GetGenerateList. Implement ReportGenerationManifest instead. - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
-					*GetRegisteredSplitterType()->GetSplitterDebugName());
-				Manifest.GeneratedPackages = MoveTemp(GeneratorDatas);
-			}
-		}
+		UE::Cook::CookPackageSplitter::FGenerationManifestContextData ManifestData;
+		ManifestData.OwnerPackage = LocalOwnerPackage;
+		ManifestData.OwnerObject = OwnerObject;
+		ManifestData.bDLCPluginOnly = COTFS.IsCookingDLCPluginOnly();
+		ManifestData.DLCPluginName = COTFS.CookByTheBookOptions->DlcName;
+		Manifest = UE::Cook::CookPackageSplitter::ReportGenerationManifest(*GetCookPackageSplitterInstance(), ManifestData);
 	}
 
 	bSaveGenerator = Manifest.bCookSaveGeneratorPackage && !bSkipSaveExistingGenerator;

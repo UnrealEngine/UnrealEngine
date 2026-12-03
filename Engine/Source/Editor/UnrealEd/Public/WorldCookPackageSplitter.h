@@ -23,6 +23,15 @@ public:
 	{
 		virtual ~ISubSplitter()	= default;
 		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
+		/**
+		 * Same as GetGenerateList(OwnerPackage), for a generator outside of the plugin of a plugin-only DLC cook when
+		 * InGeneratedRootPathFilter is not empty: only packages whose GeneratedRootPath is under InGeneratedRootPathFilter
+		 * (the mounted path of the plugin, e.g. "/MyPlugin/") are cooked, so return only those.
+		 */
+		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, FStringView InGeneratedRootPathFilter)
+		{
+			return GetGenerateList(OwnerPackage);
+		}
 		virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
@@ -39,6 +48,12 @@ public:
 		TFunction<bool(TNotNull<const UWorld*>)> ShouldSplit;
 		TFunction<ISubSplitter*(TNotNull<const UWorld*>)> MakeInstance;
 		TFunction<void(TNotNull<const UWorld*>, TNotNull<ISubSplitter*>)> ReleaseInstance;
+		/**
+		 * Optional: report the worlds outside of a plugin that packages in the plugin need to be split, as pairs of
+		 * (package in the plugin, world). Called with the mounted path of the plugin, e.g. "/MyPlugin/".
+		 * @see ICookPackageSplitter::ReportExternalGenerators.
+		 */
+		TFunction<void(FStringView InPluginMountedAssetPath, TMultiMap<FName, FName>& OutExternalGenerators)> ReportExternalGenerators;
 	};
 
 	static UE_API void RegisterCookPackageSubSplitterFactory(UClass* Class, FSubSplitterFactory Factory);
@@ -69,13 +84,13 @@ protected:
 	//~ Begin of ICookPackageSplitter
 	static bool ShouldSplit(UObject* SplitData);
 	static FString GetSplitterDebugName() { return TEXT("FWorldCookPackageSplitter"); }
+	static void ReportExternalGenerators(FStringView PluginName, TMultiMap<FName, FName>& OutExternalGenerators);
 
 	virtual bool UseInternalReferenceToAvoidGarbageCollect() override;
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
 	virtual bool RequiresGeneratorPackageDestructBeforeResplit() override;
 	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
-	virtual ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(
-		const UPackage* OwnerPackage, const UObject* OwnerObject) override;
+	virtual void ReportGenerationManifest(FGenerationManifestContext& Context) override;
 	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext) override;
 	virtual void OnOwnerReloaded(UPackage* OwnerPackage, UObject* OwnerObject) override;

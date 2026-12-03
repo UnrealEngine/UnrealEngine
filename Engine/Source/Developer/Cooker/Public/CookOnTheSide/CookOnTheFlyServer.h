@@ -428,6 +428,12 @@ private:
 
 	TMultiMap<UClass*, UE::Cook::Private::FRegisteredCookPackageSplitter*> RegisteredSplitDataClasses;
 
+	/**
+	 * In DLCPluginOnly cooks, maps packages in the plugin to the generators outside of the plugin that they need, as
+	 * reported by ICookPackageSplitter::ReportExternalGenerators. Only set on the cook director.
+	 */
+	TMultiMap<FName, FName> ExternalGeneratorsForPackages;
+
 	//////////////////////////////////////////////////////////////////////////
 
 	int32 LastCookPendingCount = 0;

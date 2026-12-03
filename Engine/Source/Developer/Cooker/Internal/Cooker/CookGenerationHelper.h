@@ -32,6 +32,29 @@ namespace UE::Cook { class FCookGCDiagnosticContext; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::EditorDomain { struct FPackageDigest; }
 
+namespace UE::Cook::CookPackageSplitter
+{
+
+/** Data necessary to support the ICookPackageSplitter::FGenerationManifestContext interface. */
+struct FGenerationManifestContextData
+{
+	ICookPackageSplitter::FGenerationManifest Manifest;
+	FString DLCPluginName;
+	UPackage* OwnerPackage = nullptr;
+	UObject* OwnerObject = nullptr;
+	bool bDLCPluginOnly = false;
+	bool bManifestSet = false;
+};
+
+/**
+ * Call Splitter.ReportGenerationManifest(FGenerationManifestContext&) and return the manifest it set. If it did not set
+ * one, return the manifest from the deprecated ReportGenerationManifest(const UPackage*, const UObject*) instead.
+ */
+ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(ICookPackageSplitter& Splitter,
+	FGenerationManifestContextData& Data);
+
+} // namespace UE::Cook::CookPackageSplitter
+
 namespace UE::Cook
 {
 

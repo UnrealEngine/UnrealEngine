@@ -8,6 +8,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/List.h"
+#include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Hash/Blake3.h"
@@ -25,6 +26,7 @@ struct FAssetDependency;
 template <typename FuncType> class TFunctionRef;
 
 namespace UE::Cook { class FCookDependency; }
+namespace UE::Cook::CookPackageSplitter { struct FGenerationManifestContextData; }
 namespace UE::Cook::CookPackageSplitter { struct FPopulateContextData; }
 
 #define UE_API COOKER_API
@@ -48,6 +50,19 @@ public:
 	static bool ShouldSplit(UObject* SplitData) { return false; }
 	/** Return DebugName for this SplitterClass in cook log messages. */
 	static FString GetSplitterDebugName() { return TEXT("<NoNameSpecified>"); }
+	/**
+	 * Report generator packages outside of the plugin PluginName that packages in the plugin need to be split, e.g.
+	 * because the generator generates packages for content in the plugin. Add a (PackageInPlugin, ExternalGenerator)
+	 * pair for each of them to OutExternalGenerators; a package can have several external generators. When a reported
+	 * package in the plugin is cooked, its external generators are allowed into the cook and split. Use
+	 * FGenerationManifestContext::IsDLCPluginOnly in ReportGenerationManifest to report only the packages of the plugin
+	 * and to skip the save of the generator.
+	 *
+	 * Only called in DLCPluginOnly cooks, once per session on the director, after the AssetRegistry is loaded.
+	 */
+	static void ReportExternalGenerators(FStringView PluginName, TMultiMap<FName, FName>& OutExternalGenerators)
+	{
+	}
 
 
 	// Virtual API functions - functions called from the cooker after creating the splitter.
@@ -209,17 +224,43 @@ public:
 		bool bCookSaveGeneratorPackage = true;
 	};
 
-	/** Return the list of packages to generate. */
-	UE_DEPRECATED(5.7, "Implement ReportGenerationManifest instead.")
-	virtual TArray<FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject)
+	/** Context passed into ReportGenerationManifest. */
+	struct FGenerationManifestContext
 	{
-		return TArray<FGeneratedPackage>();
+	public:
+		explicit FGenerationManifestContext(UE::Cook::CookPackageSplitter::FGenerationManifestContextData& InData);
+
+		/** The generator package being split. */
+		UE_API UPackage* GetOwnerPackage() const;
+		/** The SplitDataClass instance that this CookPackageSplitter instance was created for. */
+		UE_API UObject* GetOwnerObject() const;
+		/** Set the GenerationManifest that describes what to generate. */
+		UE_API void SetGenerationManifest(FGenerationManifest&& InManifest);
+
+		/**
+		 * True if the cook is a DLC cook of a single plugin (-DlcPluginOnly). Packages outside of that plugin are not
+		 * cooked, so a generator outside of the plugin, allowed into the cook by ReportExternalGenerators, should
+		 * report only generated packages in the plugin and should not save the generator package.
+		 */
+		UE_API bool IsDLCPluginOnly() const;
+		/** The name of the plugin being cooked if IsDLCPluginOnly, otherwise the name of the DLC, if any. */
+		UE_API const FString& GetDLCPluginName() const;
+	private:
+		UE::Cook::CookPackageSplitter::FGenerationManifestContextData& Data;
+	};
+
+	/**
+	 * Report the GenerationManifest for the generator package by calling Context.SetGenerationManifest. If not called,
+	 * the cooker calls the deprecated ReportGenerationManifest and uses its return value.
+	 */
+	virtual void ReportGenerationManifest(FGenerationManifestContext& Context)
+	{
 	}
 
 	/** Return the list of packages to generate. */
+	UE_DEPRECATED(6.0, "Implement the version that takes an FGenerationManifestContext instead.")
 	virtual FGenerationManifest ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject)
 	{
-		// This function will become pure virtual after deprecation handling is removed.
 		return FGenerationManifest();
 	}
 
@@ -477,6 +518,7 @@ public:
 	virtual UClass* GetSplitDataClass() const = 0;
 	virtual bool RequiresCachedCookedPlatformDataBeforeSplit() const = 0;
 	virtual bool ShouldSplitPackage(UObject* Object) const = 0;
+	virtual void ReportExternalGenerators(FStringView PluginName, TMultiMap<FName, FName>& OutExternalGenerators) const = 0;
 	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const = 0;
 	virtual FString GetSplitterDebugName() const = 0;
 
@@ -519,6 +561,10 @@ class UE_JOIN(SplitterClass, SplitDataClass, _Register) \
 	virtual bool ShouldSplitPackage(UObject* Object) const override \
 	{ \
 		return SplitterClass::ShouldSplit(Object); \
+	} \
+	virtual void ReportExternalGenerators(FStringView PluginName, TMultiMap<FName, FName>& OutExternalGenerators) const override \
+	{ \
+		SplitterClass::ReportExternalGenerators(PluginName, OutExternalGenerators); \
 	} \
 	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const override \
 	{ \

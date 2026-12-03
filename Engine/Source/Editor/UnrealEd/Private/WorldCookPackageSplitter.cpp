@@ -5,9 +5,52 @@
 #if WITH_EDITOR
 #include "Engine/World.h"
 #include "Editor.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/AutomationTest.h"
 #include "WorldPartition/WorldPartitionLog.h"
 
 REGISTER_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
+
+namespace UE::Cook::WorldCookPackageSplitter
+{
+
+static FString GetPluginMountedAssetPath(FStringView PluginName)
+{
+	if (PluginName.IsEmpty())
+	{
+		return FString();
+	}
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
+	{
+		return Plugin->GetMountedAssetPath();
+	}
+	return FString::Printf(TEXT("/%.*s/"), PluginName.Len(), PluginName.GetData());
+}
+
+/**
+ * Return the mounted path of the plugin of a plugin-only DLC cook (e.g. "/MyPlugin/") if the owner package is outside of
+ * it, otherwise return empty. Such a generator is split only for the generated packages under the plugin's mounted path,
+ * and is not saved, because the cook does not cook packages outside of the plugin.
+ */
+static FStringView GetExternalGeneratorMountedAssetPath(bool bDLCPluginOnly, FStringView PluginMountedAssetPath,
+	FStringView OwnerPackageName)
+{
+	if (!bDLCPluginOnly || PluginMountedAssetPath.IsEmpty()
+		|| OwnerPackageName.StartsWith(PluginMountedAssetPath, ESearchCase::IgnoreCase))
+	{
+		return FStringView();
+	}
+	return PluginMountedAssetPath;
+}
+
+/** Whether a generated package with the given (non-empty) GeneratedRootPath is cooked for an external generator. */
+static bool ShouldKeepGeneratedPackage(FStringView ExternalGeneratorMountedAssetPath, FStringView GeneratedRootPath)
+{
+	return ExternalGeneratorMountedAssetPath.IsEmpty()
+		|| GeneratedRootPath.StartsWith(ExternalGeneratorMountedAssetPath, ESearchCase::IgnoreCase);
+}
+
+} // namespace UE::Cook::WorldCookPackageSplitter
 
 TMap<UClass*, FWorldCookPackageSplitter::FSubSplitterFactory> FWorldCookPackageSplitter::RegisteredCookPackageSubSplitterFactories;
 
@@ -58,6 +101,23 @@ bool FWorldCookPackageSplitter::ShouldSplit(UObject* SplitData)
 	return bResult;
 }
 
+void FWorldCookPackageSplitter::ReportExternalGenerators(FStringView PluginName, TMultiMap<FName, FName>& OutExternalGenerators)
+{
+	const FString PluginMountedAssetPath = UE::Cook::WorldCookPackageSplitter::GetPluginMountedAssetPath(PluginName);
+	if (PluginMountedAssetPath.IsEmpty())
+	{
+		return;
+	}
+	ForEachRegisteredCookPackageSubSplitterFactories(
+		[&PluginMountedAssetPath, &OutExternalGenerators](const FWorldCookPackageSplitter::FSubSplitterFactory& WorldCookPackageSplitterFactory)
+		{
+			if (WorldCookPackageSplitterFactory.ReportExternalGenerators)
+			{
+				WorldCookPackageSplitterFactory.ReportExternalGenerators(PluginMountedAssetPath, OutExternalGenerators);
+			}
+		});
+}
+
 bool FWorldCookPackageSplitter::UseInternalReferenceToAvoidGarbageCollect()
 {
 	return true;
@@ -97,10 +157,12 @@ bool FWorldCookPackageSplitter::RequiresEmptyPackageBeforePopulate(const UPackag
 	return ICookPackageSplitter::RequiresEmptyPackageBeforePopulate(Package);
 }
 
-ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGenerationManifest(
-	const UPackage* OwnerPackage, const UObject* OwnerObject)
+void FWorldCookPackageSplitter::ReportGenerationManifest(FGenerationManifestContext& Context)
 {
-	TNotNull<const UWorld*> OwnerWorld = CastChecked<const UWorld>(OwnerObject);
+	using namespace UE::Cook::WorldCookPackageSplitter;
+
+	const UPackage* OwnerPackage = Context.GetOwnerPackage();
+	TNotNull<const UWorld*> OwnerWorld = CastChecked<const UWorld>(Context.GetOwnerObject());
 
 	ReferencedWorld = const_cast<UWorld*>(NotNullGet(OwnerWorld));
 
@@ -121,10 +183,18 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 	ICookPackageSplitter::FGenerationManifest Manifest;
 	TOptional<bool> SkipSaveGeneratorPackage;
 
+	const FString OwnerPackageName = OwnerPackage->GetName();
+	const FString PluginMountedAssetPath = Context.IsDLCPluginOnly() ? GetPluginMountedAssetPath(Context.GetDLCPluginName()) : FString();
+	const FStringView ExternalGeneratorMountedAssetPath = GetExternalGeneratorMountedAssetPath(Context.IsDLCPluginOnly(),
+		PluginMountedAssetPath, OwnerPackageName);
+	int32 NumDroppedPackages = 0;
+
 	ForEachCookPackageSubSplitters(
-		[this, &Manifest, &SkipSaveGeneratorPackage, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		[this, &Manifest, &SkipSaveGeneratorPackage, &OwnerPackageName, ExternalGeneratorMountedAssetPath, &NumDroppedPackages, OwnerPackage]
+		(FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
-			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList = WorldCookPackageSplitter->GetGenerateList(OwnerPackage);
+			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList =
+				WorldCookPackageSplitter->GetGenerateList(OwnerPackage, ExternalGeneratorMountedAssetPath);
 			
 			Manifest.GeneratedPackages.Reserve(Manifest.GeneratedPackages.Num() + GenerateList.Num());
 			for (const ICookPackageSplitter::FGeneratedPackage& GeneratePackage : GenerateList)
@@ -133,7 +203,13 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 
 				if (LocalGeneratePackage.GeneratedRootPath.IsEmpty())
 				{
-					LocalGeneratePackage.GeneratedRootPath = OwnerPackage->GetName();
+					LocalGeneratePackage.GeneratedRootPath = OwnerPackageName;
+				}
+
+				if (!ShouldKeepGeneratedPackage(ExternalGeneratorMountedAssetPath, LocalGeneratePackage.GeneratedRootPath))
+				{
+					++NumDroppedPackages;
+					continue;
 				}
 
 				Manifest.GeneratedPackages.Add(LocalGeneratePackage);
@@ -162,9 +238,20 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 	// If any sub-splitter requested that we skip the generator package save, and none requested that we keep it, disable the save. Otherwise the default is to save.
 	Manifest.bCookSaveGeneratorPackage = !SkipSaveGeneratorPackage.Get(false);
 
+	if (!ExternalGeneratorMountedAssetPath.IsEmpty())
+	{
+		Manifest.bCookSaveGeneratorPackage = false;
+		UE_CLOGF(NumDroppedPackages > 0, LogWorldPartition, Error,
+			"[Cook][ReportGenerationManifest] %ls is outside of plugin %ls and is split only for the plugin's packages, but its sub-splitters reported %d packages outside of %.*ls. They are not cooked.",
+			*OwnerPackageName, *Context.GetDLCPluginName(), NumDroppedPackages, ExternalGeneratorMountedAssetPath.Len(), ExternalGeneratorMountedAssetPath.GetData());
+		UE_LOGF(LogWorldPartition, Display,
+			"[Cook][ReportGenerationManifest] %ls is outside of plugin %ls: it is not saved, and only its %d generated packages under %.*ls are cooked.",
+			*OwnerPackageName, *Context.GetDLCPluginName(), Manifest.GeneratedPackages.Num(), ExternalGeneratorMountedAssetPath.Len(), ExternalGeneratorMountedAssetPath.GetData());
+	}
+
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
 
-	return Manifest;
+	Context.SetGenerationManifest(MoveTemp(Manifest));
 }
 
 bool FWorldCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& PopulateContext)
@@ -219,4 +306,48 @@ void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 
 	ReferencedWorld = nullptr;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldCookPackageSplitterExternalGeneratorTest,
+	"System.Core.Cooker.WorldCookPackageSplitter.ExternalGenerator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWorldCookPackageSplitterExternalGeneratorTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook::WorldCookPackageSplitter;
+
+	const FStringView Mount = TEXTVIEW("/MyPlugin/");
+	TestTrue(TEXT("Not a plugin-only cook: never an external generator"),
+		GetExternalGeneratorMountedAssetPath(false, Mount, TEXTVIEW("/BasePlugin/Maps/MapA")).IsEmpty());
+	TestTrue(TEXT("Owner inside the plugin: not an external generator"),
+		GetExternalGeneratorMountedAssetPath(true, Mount, TEXTVIEW("/MyPlugin/Maps/OwnMap")).IsEmpty());
+	TestTrue(TEXT("Owner inside the plugin, other case: not an external generator"),
+		GetExternalGeneratorMountedAssetPath(true, Mount, TEXTVIEW("/myplugin/Maps/OwnMap")).IsEmpty());
+	TestEqual(TEXT("Owner outside the plugin: external generator filtered to the plugin's mount"),
+		FString(GetExternalGeneratorMountedAssetPath(true, Mount, TEXTVIEW("/BasePlugin/Maps/MapA"))), FString(Mount));
+	TestEqual(TEXT("Owner in a plugin whose name starts with the plugin's name: external generator"),
+		FString(GetExternalGeneratorMountedAssetPath(true, Mount, TEXTVIEW("/MyPluginExtra/Maps/MapA"))), FString(Mount));
+	TestTrue(TEXT("No plugin mount: not an external generator"),
+		GetExternalGeneratorMountedAssetPath(true, FStringView(), TEXTVIEW("/BasePlugin/Maps/MapA")).IsEmpty());
+
+	TestTrue(TEXT("Not an external generator: every package is kept"),
+		ShouldKeepGeneratedPackage(FStringView(), TEXTVIEW("/BasePlugin/Maps/MapA")));
+	TestTrue(TEXT("External generator: a package under the plugin's mount is kept"),
+		ShouldKeepGeneratedPackage(Mount, TEXTVIEW("/MyPlugin/EDL/70D7A16C/BasePlugin/Maps/MapA")));
+	TestFalse(TEXT("External generator: a package of the generator (empty root, i.e. the owner's name) is dropped"),
+		ShouldKeepGeneratedPackage(Mount, TEXTVIEW("/BasePlugin/Maps/MapA")));
+	TestFalse(TEXT("External generator: a package of another plugin is dropped"),
+		ShouldKeepGeneratedPackage(Mount, TEXTVIEW("/OtherPlugin/EDL/12345678/BasePlugin/Maps/MapA")));
+	TestFalse(TEXT("External generator: a package of a plugin whose name starts with the plugin's name is dropped"),
+		ShouldKeepGeneratedPackage(Mount, TEXTVIEW("/MyPluginExtra/EDL/12345678/BasePlugin/Maps/MapA")));
+
+	FString PluginMountedAssetPath = GetPluginMountedAssetPath(TEXTVIEW("NoSuchPluginForWorldCookPackageSplitterTest"));
+	TestEqual(TEXT("An unknown plugin's mounted path is /<Name>/"), PluginMountedAssetPath,
+		FString(TEXT("/NoSuchPluginForWorldCookPackageSplitterTest/")));
+	TestTrue(TEXT("No plugin name: no mounted path"), GetPluginMountedAssetPath(FStringView()).IsEmpty());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 #endif // WITH_EDITOR

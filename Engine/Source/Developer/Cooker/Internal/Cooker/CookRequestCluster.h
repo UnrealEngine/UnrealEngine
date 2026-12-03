@@ -416,8 +416,6 @@ private:
 			void CalculateDeclaredDependenciesPlatformAgnostic();
 			void CalculateDependenciesAndIncrementallySkippable();
 			void QueueVisitsOfDependencies();
-			/** The reachability this vertex propagates to its dependencies for the given platform. */
-			EReachability GetPropagatingReachability(const FPackagePlatformData& ReferencerPlatformData) const;
 			void MarkExploreComplete();
 
 			void AddPlatformDependency(FName DependencyName, int32 PlatformIndex, EInstigator InstigatorType);
@@ -484,6 +482,11 @@ private:
 		void VisitVertexForPlatform(FVertexData& Vertex, const ITargetPlatform* Platform,
 			EReachability ClusterReachability, FPackagePlatformData& PlatformData,
 			ESuppressCookReason& OutSuppressCookReason);
+		/**
+		 * Allow the external generators of a cookable package (UCookOnTheFlyServer::ExternalGeneratorsForPackages) into
+		 * the cook, make them reachable on the platforms where the package is reachable and queue them for visiting.
+		 */
+		void VisitExternalGenerators(FPackageData& PackageData);
 		void ResolveTransitiveBuildDependencyCycle();
 
 		/** Queue a vertex for visiting and dependency traversal */
@@ -579,6 +582,8 @@ private:
 		bool& bOutExplorable);
 	/** The reachability bit this cluster was created to traverse: Build, TargetCooked, or TargetStaged. */
 	EReachability GetClusterReachability() const;
+	/** The reachability a referencer propagates to its dependencies for the given platform in this cluster. */
+	EReachability GetPropagatingReachability(const FPackagePlatformData& ReferencerPlatformData) const;
 	/** TraversalTier property: explore runtime dependencies of vertices and add their targets to the cluster. */
 	bool TraversalExploreRuntimeDependencies() const;
 	/** TraversalTier property: the runtime dependencies include DeclaredDependencies from the AssetRegistry. */

@@ -35,6 +35,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Misc/PackagePath.h"
 #include "Misc/RedirectCollector.h"
@@ -534,6 +535,40 @@ EReachability FRequestCluster::GetClusterReachability() const
 		checkNoEntry();
 		return EReachability::None;
 	}
+}
+
+EReachability FRequestCluster::GetPropagatingReachability(
+	const FPackagePlatformData& ReferencerPlatformData) const
+{
+	// Only a TargetCooked search upgrades; a Build search keeps Build reachability, and TargetStaged has no
+	// need to upgrade.
+	//
+	// Only incrementally skipped vertices upgrade, and only during RequiredReachability::TargetPlatform;
+	// that is the only case where (1) the references are pulled from the oplog and (2) the oplog includes only
+	// the TargetPlatform-required runtime dependencies that are what TargetStaged reachability requires.
+	//
+	// Both conditions are per-platform: a vertex can be skipped for one platform and recooked for another, and
+	// the recooked platform carries declared dependencies that TargetStaged must not follow.
+	const EReachability ClusterReachability = GetClusterReachability();
+	// Anything propagating TargetStaged propagates TargetCooked with it, so report both bits. Callers can then
+	// test coverage of the whole set rather than of one bit.
+	//
+	// A TargetStaged cluster can hold a referencer that is TargetStaged reachable on some platforms but only
+	// TargetCooked reachable on others. We need to downgrade Propagating reachability to TargetCooked for those
+	// platforms.
+	if (ClusterReachability == EReachability::TargetStaged)
+	{
+		return ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
+			? EReachability::TargetAll : EReachability::TargetCooked;
+	}
+	if (ClusterReachability == EReachability::TargetCooked
+		&& COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+		&& ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
+		&& ReferencerPlatformData.IsIncrementallySkipped())
+	{
+		return EReachability::TargetAll;
+	}
+	return ClusterReachability;
 }
 
 FName GInstigatorRequestCluster(TEXT("RequestCluster"));
@@ -1704,6 +1739,14 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 		}
 	}
 
+	// A cooked package of a plugin-only DLC can need a generator outside of the plugin to be split, e.g. a world that
+	// the package's External Data Layer injects into. Allow the generator into the cook and make it reachable.
+	if (FirstReachableSessionPlatform && SuppressCookReason == ESuppressCookReason::NotSuppressed
+		&& !Cluster.COTFS.ExternalGeneratorsForPackages.IsEmpty())
+	{
+		VisitExternalGenerators(PackageData);
+	}
+
 	// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
 	// another for a generated package, see the class comment on FGenerationHelper. Therefore if any platform
 	// was found to be reachable, then mark the other platforms as reachable.
@@ -1868,6 +1911,93 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 	}
 }
 
+void FRequestCluster::FGraphSearch::VisitExternalGenerators(FPackageData& PackageData)
+{
+	const EReachability ClusterReachability = Cluster.GetClusterReachability();
+	if (!EnumHasAnyFlags(ClusterReachability, EReachability::TargetAll))
+	{
+		return;
+	}
+
+	const FName PackageName = PackageData.GetPackageName();
+	for (TMultiMap<FName, FName>::TConstKeyIterator It =
+		Cluster.COTFS.ExternalGeneratorsForPackages.CreateConstKeyIterator(PackageName); It; ++It)
+	{
+		const FName GeneratorPackageName = It.Value();
+		FPackageData* GeneratorPackageData = Cluster.COTFS.PackageDatas->TryAddPackageDataByPackageName(
+			GeneratorPackageName, true /* bRequireExists */);
+		if (!GeneratorPackageData)
+		{
+			continue;
+		}
+
+		if (!GeneratorPackageData->IsAllowedExternalPackage())
+		{
+			GeneratorPackageData->SetAllowedExternalPackage(true);
+			UE_LOGF(LogCook, Display, "ExternalGenerator %ls", *GeneratorPackageName.ToString());
+
+			// The generator might have been visited and found not cookable before it was allowed; reset the
+			// exploration so that its cookability is evaluated again.
+			for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair :
+				GeneratorPackageData->GetPlatformDatasConstKeysMutableValues())
+			{
+				if (Pair.Key != CookerLoadingPlatformKey
+					&& Pair.Value.IsVisitedByClusterAny(EReachability::TargetAll) && !Pair.Value.IsCookable())
+				{
+					UE_LOGF(LogCook, Display,
+						"External generator %ls was found not cookable for %ls before it was allowed; its cookability is evaluated again.",
+						*GeneratorPackageName.ToString(), *Pair.Key->PlatformName());
+					Pair.Value.ResetExploration(EReachability::TargetAll);
+				}
+			}
+		}
+
+		FVertexData& GeneratorVertex = Cluster.FindOrAddVertex(*GeneratorPackageData);
+		bool bAddToVisitVertexQueue = false;
+		bool bTakeOwnershipWhenAdded = false;
+		for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PackageData.GetPlatformDatasConstKeysMutableValues())
+		{
+			const FPackagePlatformData& PlatformData = Pair.Value;
+			if (Pair.Key == CookerLoadingPlatformKey || !PlatformData.IsReachable(EReachability::TargetCooked))
+			{
+				continue;
+			}
+			const EReachability PropagatingReachability = Cluster.GetPropagatingReachability(PlatformData);
+
+			FPackagePlatformData& GeneratorPlatformData = GeneratorPackageData->FindOrAddPlatformData(Pair.Key);
+			for (EReachability Reachability : { EReachability::TargetCooked, EReachability::TargetStaged })
+			{
+				if (!EnumHasAnyFlags(PropagatingReachability, Reachability))
+				{
+					continue;
+				}
+				if (!GeneratorPlatformData.IsReachable(Reachability))
+				{
+					GeneratorPlatformData.AddReachability(Cluster.COTFS, Reachability);
+					if (!GeneratorPackageData->HasInstigatorAny(Reachability))
+					{
+						GeneratorPackageData->SetInstigator(Cluster, Reachability,
+							FInstigator(EInstigator::GeneratedPackage, PackageName));
+					}
+				}
+				if (!GeneratorPlatformData.IsVisitedByCluster(Reachability))
+				{
+					bAddToVisitVertexQueue = true;
+					bTakeOwnershipWhenAdded |= Reachability == EReachability::TargetCooked;
+				}
+			}
+		}
+		if (bAddToVisitVertexQueue)
+		{
+			if (bTakeOwnershipWhenAdded)
+			{
+				Cluster.AddToCluster(GeneratorVertex);
+			}
+			AddToVisitVertexQueue(GeneratorVertex);
+		}
+	}
+}
+
 void FRequestCluster::FGraphSearch::VisitVertexForPlatform(FVertexData& Vertex, const ITargetPlatform* Platform,
 	EReachability ClusterReachability, FPackagePlatformData& PlatformData,
 	ESuppressCookReason& OutSuppressCookReason)
@@ -1998,7 +2128,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePlatformsToPr
 		// AllFlags, not AnyFlags: a vertex explored only for TargetCooked has not covered TargetStaged, and must
 		// be explored again once it starts propagating both.
 		bool bExploreNeeded = !EnumHasAllFlags(QueryPlatformData.ExploreCompleteForReachability,
-			GetPropagatingReachability(PackagePlatformData)) && QueryPlatformData.bExploreRequested;
+			Cluster.GetPropagatingReachability(PackagePlatformData)) && QueryPlatformData.bExploreRequested;
 		if (!bIncrementallyUnmodifiedNeeded && !bExploreNeeded)
 		{
 			continue;
@@ -2831,40 +2961,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessBuildDependenci
 	}
 }
 
-EReachability FRequestCluster::FGraphSearch::FExploreEdgesContext::GetPropagatingReachability(
-	const FPackagePlatformData& ReferencerPlatformData) const
-{
-	// Only a TargetCooked search upgrades; a Build search keeps Build reachability, and TargetStaged has no
-	// need to upgrade.
-	//
-	// Only incrementally skipped vertices upgrade, and only during RequiredReachability::TargetPlatform;
-	// that is the only case where (1) the references are pulled from the oplog and (2) the oplog includes only
-	// the TargetPlatform-required runtime dependencies that are what TargetStaged reachability requires.
-	//
-	// Both conditions are per-platform: a vertex can be skipped for one platform and recooked for another, and
-	// the recooked platform carries declared dependencies that TargetStaged must not follow.
-	const EReachability ClusterReachability = Cluster.GetClusterReachability();
-	// Anything propagating TargetStaged propagates TargetCooked with it, so report both bits. Callers can then
-	// test coverage of the whole set rather than of one bit.
-	//
-	// A TargetStaged cluster can hold a referencer that is TargetStaged reachable on some platforms but only
-	// TargetCooked reachable on others. We need to downgrade Propagating reachability to TargetCooked for those
-	// platforms.
-	if (ClusterReachability == EReachability::TargetStaged)
-	{
-		return ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
-			? EReachability::TargetAll : EReachability::TargetCooked;
-	}
-	if (ClusterReachability == EReachability::TargetCooked
-		&& Cluster.COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
-		&& ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
-		&& ReferencerPlatformData.IsIncrementallySkipped())
-	{
-		return EReachability::TargetAll;
-	}
-	return ClusterReachability;
-}
-
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependencies()
 {
 	if (PlatformDependencyMap.IsEmpty())
@@ -2923,7 +3019,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 
 			// PropagatingReachabiliity is computed per platform, because a vertex can propagate TargetStaged for one
 			// platform and not another.
-			const EReachability PropagatingReachability = GetPropagatingReachability(ReferencerPlatformData);
+			const EReachability PropagatingReachability = Cluster.GetPropagatingReachability(ReferencerPlatformData);
 			ReachabilitiesToHandle.Reset();
 			if (PropagatingReachability == EReachability::TargetAll)
 			{
@@ -3044,7 +3140,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::MarkExploreComplete()
 		const FPackagePlatformData& PackagePlatformData =
 			PackageData->FindOrAddPlatformData(GraphSearch.FetchPlatforms[PlatformIndex].Platform);
 		Vertex->GetPlatformData()[PlatformIndex].ExploreCompleteForReachability |=
-			GetPropagatingReachability(PackagePlatformData);
+			Cluster.GetPropagatingReachability(PackagePlatformData);
 	}
 }
 
@@ -3513,6 +3609,15 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		DLCPath, OutReason, bOutCookable, bOutExplorable);
 }
 
+/**
+ * Whether a check that rejects packages outside of the DLC rejects the package: its file is not under the DLC's content
+ * path, and the cook did not allow it as an external generator. The NeverCook check is not exempted.
+ */
+static bool IsRejectedAsOutsideDLC(FStringView FileName, FStringView DLCPath, bool bAllowedExternalPackage)
+{
+	return !DLCPath.IsEmpty() && !bAllowedExternalPackage && !FileName.StartsWith(DLCPath);
+}
+
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
 	UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 	bool& bOutExplorable)
@@ -3542,11 +3647,12 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	};
 
 	FName FileName = PackageData.GetFileName();
+	const bool bAllowedExternalPackage = PackageData.IsAllowedExternalPackage();
 
-	if (InCOTFS.CookByTheBookOptions->bDlcPluginOnly && !InDLCPath.IsEmpty())
+	if (InCOTFS.CookByTheBookOptions->bDlcPluginOnly)
 	{
 		FileName.ToString(NameBuffer);
-		if (!FStringView(NameBuffer).StartsWith(InDLCPath))
+		if (IsRejectedAsOutsideDLC(NameBuffer, InDLCPath, bAllowedExternalPackage))
 		{
 			OutReason = ESuppressCookReason::NotInCurrentPlugin;
 			bOutCookable = false;
@@ -3587,10 +3693,10 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		return;
 	}
 
-	if (InCOTFS.CookByTheBookOptions->bErrorOnEngineContentUse && !InDLCPath.IsEmpty())
+	if (InCOTFS.CookByTheBookOptions->bErrorOnEngineContentUse)
 	{
 		FileName.ToString(NameBuffer);
-		if (!FStringView(NameBuffer).StartsWith(InDLCPath))
+		if (IsRejectedAsOutsideDLC(NameBuffer, InDLCPath, bAllowedExternalPackage))
 		{
 			// Editoronly content that was not cooked by the base game is allowed to be "cooked"; if it references
 			// something not editoronly then we will exclude and give a warning on that followup asset. We need to
@@ -3827,5 +3933,27 @@ static TArray<T> FindRootsFromLeafToRootOrderList(TConstArrayView<T> LeafToRootO
 	}
 	return Roots;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookRequestClusterOutsideDLCTest,
+	"System.Core.Cooker.RequestCluster.OutsideDLC",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookRequestClusterOutsideDLCTest::RunTest(const FString& Parameters)
+{
+	const FStringView DLCPath = TEXTVIEW("../../../MyGame/Plugins/MyPlugin/Content");
+	const FStringView InsideFile = TEXTVIEW("../../../MyGame/Plugins/MyPlugin/Content/EDL/EDL_A.uasset");
+	const FStringView OutsideFile = TEXTVIEW("../../../MyGame/Plugins/BasePlugin/Content/Maps/MapA.umap");
+
+	TestFalse(TEXT("A package inside the DLC is not rejected"), IsRejectedAsOutsideDLC(InsideFile, DLCPath, false));
+	TestTrue(TEXT("A package outside the DLC is rejected"), IsRejectedAsOutsideDLC(OutsideFile, DLCPath, false));
+	TestFalse(TEXT("An allowed external package outside the DLC is not rejected"), IsRejectedAsOutsideDLC(OutsideFile, DLCPath, true));
+	TestFalse(TEXT("An allowed external package inside the DLC is not rejected"), IsRejectedAsOutsideDLC(InsideFile, DLCPath, true));
+	TestFalse(TEXT("Nothing is rejected without a DLC path"), IsRejectedAsOutsideDLC(OutsideFile, FStringView(), false));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 } // namespace UE::Cook
