@@ -372,6 +372,35 @@ bool FNavigationEditorSubsystem_DumpNavigationDataRaises::RunTest(const FString&
 	return !HasAnyErrors();
 }
 
+//----------------------------------------------------------------------//
+// FVisualLogger::NavigationDataDump
+//----------------------------------------------------------------------//
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationSystem_NavigationDataDumpWithoutNavigationSystem,
+	"System.Navigation.VisualLogger.NavigationDataDumpWithoutNavigationSystem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationSystem_NavigationDataDumpWithoutNavigationSystem::RunTest(const FString& Parameters)
+{
+	// the dump goes straight to FVisualLogger, past the scripted entry point's refusal of a world without a navigation system
+	const FScopedBlankWorld Blank(TEXT("NavigationDataDumpNoNavSysWorld"));
+	UWorld* World = Blank.World;
+	if (!TestNull(TEXT("The blank world has no navigation system"), FNavigationSystem::GetCurrent<UNavigationSystemV1>(World)))
+	{
+		return false;
+	}
+
+	FNavigationDumpTestDevice Device(World);
+	{
+		const FScopedNavigationRecording Recording;
+		const FScopedVisualLogDevice DeviceScope(Device);
+		FVisualLogger::NavigationDataDump(World, LogNavigation, ELogVerbosity::Log, FBox(ForceInit));
+		FVisualLogger::Get().Flush();
+	}
+	TestEqual(TEXT("A world without a navigation system dumps no LogNavigation shape"), Device.NumNavigationShapes, 0);
+
+	return !HasAnyErrors();
+}
+
 #endif // WITH_RECAST && ENABLE_VISUAL_LOG && UE_DEBUG_RECORDING_USING_VLOG
 
 #endif // WITH_AUTOMATION_TESTS && WITH_EDITOR
