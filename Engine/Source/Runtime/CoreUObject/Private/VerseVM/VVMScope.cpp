@@ -4,6 +4,7 @@
 #include "VerseVM/VVMScope.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 
 namespace Verse
