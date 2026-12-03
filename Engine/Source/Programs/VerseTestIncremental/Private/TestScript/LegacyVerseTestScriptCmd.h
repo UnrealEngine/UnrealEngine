@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "TestScript/TestScriptResult.h"
+
+#include "Containers/Array.h"
+
 #include "uLang/Common/Text/UTF8String.h"
 
 namespace VerseLegacy
@@ -9,6 +13,8 @@ namespace VerseLegacy
 	/**
 	 * Runs one .versetest file, or every one under a directory, through the Legacy compiler copy.
 	 * Front end only. The packages of the project at EnvironmentProjectPath are what the tests compile against.
+	 * If bParseOnly, nothing is analyzed: a script is parsed, and of its asserts only those the parser alone decides are run.
+	 * OutResults, if given, gets one entry per script.
 	 */
-	bool RunTestScripts(const uLang::CUTF8String& EnvironmentProjectPath, const uLang::CUTF8String& FileOrDirectoryPath, bool bVerbose);
+	bool RunTestScripts(const uLang::CUTF8String& EnvironmentProjectPath, const uLang::CUTF8String& FileOrDirectoryPath, bool bVerbose, bool bParseOnly, ::TArray<FTestScriptResult>* OutResults);
 }

@@ -7,6 +7,7 @@
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Legacy/SemanticAnalyzer/IRGeneratorPass.h"
 #include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "TestScript/TestScriptResult.h"
 
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
@@ -106,6 +107,40 @@ constexpr SAssertOption GAssertOptions[] = {
         }
     }
     return Name;
+}
+
+// A run that stops after parsing: only the asserts the parser alone decides are run.
+bool GParseOnly = false;
+
+// Gets what each assert of the script being run did, if set.
+FTestScriptResult* GScriptResult = nullptr;
+
+bool IsParserAssertMacroName(const CUTF8String& MacroName)
+{
+    return MacroName == "assert_valid_syntax" || MacroName == "assert_syntax_error" || MacroName == "assert_roundtrip";
+}
+
+void RecordAssert(const STextRange& AssertLocus,
+                  const char* MacroName,
+                  bool bPassed,
+                  const TSRefArray<SGlitch>& Glitches,
+                  const CUTF8String& Printed = CUTF8String())
+{
+    if (GScriptResult == nullptr)
+    {
+        return;
+    }
+
+    FTestAssertResult& Assert = GScriptResult->Asserts.AddDefaulted_GetRef();
+    Assert.Macro = CUTF8String("%s", MacroName);
+    Assert.Row = AssertLocus.BeginRow();
+    Assert.Column = AssertLocus.BeginColumn();
+    Assert.bPassed = bPassed;
+    for (const TSRef<SGlitch>& Glitch : Glitches)
+    {
+        Assert.Glitches.Add(MakeGlitchRecord(*Glitch));
+    }
+    Assert.Printed = Printed;
 }
 
 } // namespace

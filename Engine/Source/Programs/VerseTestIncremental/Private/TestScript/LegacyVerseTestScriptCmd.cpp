@@ -2237,6 +2237,9 @@ AUTORTFM_DISABLE void ProcessValidBuildError(const Verse::SLocus& AssertLocus,
     // Process the semantic analyzer results.
     const char* SuccessCStr = "";
     int32_t GlitchNum = Glitches.Num();
+#if !VERSE_TEST_SCRIPT_RUNTIME
+    RecordAssert(AssertLocus, MacroName, bSucceeded && GlitchNum == 0, Glitches);
+#endif
 
     if (!bSucceeded)
     {
@@ -2767,6 +2770,9 @@ AUTORTFM_DISABLE void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
         ActualCodes.Add(Glitch->_Result.GetInfo().ReferenceCode);
     }
 
+#if !VERSE_TEST_SCRIPT_RUNTIME
+    RecordAssert(AssertLocus, MacroName, Expected.bAnyGlitches ? !Glitches.IsEmpty() : ActualCodes == Expected.Codes, Glitches);
+#endif
     if (Expected.bAnyGlitches ? !Glitches.IsEmpty() : ActualCodes == Expected.Codes)
     {
         return;
@@ -5653,6 +5659,15 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
         }
 
         {
+#if !VERSE_TEST_SCRIPT_RUNTIME
+            // In a run that stops after parsing, an assert that needs more than the parser is not run.
+            if (GParseOnly && IsAssertMacroName(MacroName) && !IsParserAssertMacroName(MacroName))
+            {
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                ++GState.NumNotRunCommands;
+                return;
+            }
+#endif
             if (IsEvaluationAssertMacroName(MacroName))
             {
                 // Remove the assert{...} macro from the top-level scope.
@@ -6041,6 +6056,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                             FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
                                 .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
                         const bool bMatchedExpectedResult = PrintedSourceUtf8 == ExpectedString;
+#if !VERSE_TEST_SCRIPT_RUNTIME
+                        RecordAssert(MacroNode.Whence(), "assert_roundtrip", bMatchedExpectedResult, {}, PrintedSourceUtf8);
+#endif
                         if (!bMatchedExpectedResult)
                         {
                             GState.NumErrors++;

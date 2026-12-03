@@ -43,7 +43,8 @@ static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourcePro
 		{
 			for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
 			{
-				TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
+				const uLang::CUTF8String SnippetPath = SourceSnippet->GetPath();
+				TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Context.ReadFile(SnippetPath), SnippetPath, ParseSettings);
 				if (bFilter)
 				{
 					Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
@@ -65,6 +66,8 @@ static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourcePro
 
 void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
 {
+	checkf(Settings.bTargetVerseVM, TEXT("Targeting the BPVM is unsupported. The query based compiler targets the Verse VM only."));
+
 	check(GCurrentBuildHost != nullptr);
 
 	FSemanticRecord Record;

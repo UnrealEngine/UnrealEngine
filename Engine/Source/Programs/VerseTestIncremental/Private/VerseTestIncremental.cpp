@@ -17,6 +17,8 @@
 #include "QueryEngine/QuerySessionImpl.h"
 #include "QueryFileSystemImpl.h"
 #include "TestScript/LegacyVerseTestScriptCmd.h"
+#include "TestScript/TestScriptQueries.h"
+#include "TestScript/TestScriptResult.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -185,7 +187,18 @@ public:
 		}
 		else if (Command == TEXT("test"))
 		{
-			Test(Arguments.TrimQuotes());
+			if (Arguments == TEXT("-parse") || Arguments.StartsWith(TEXT("-parse ")))
+			{
+				Test(Arguments.Mid(6).TrimStartAndEnd().TrimQuotes(), /*bParseOnly =*/true);
+			}
+			else
+			{
+				Test(Arguments.TrimQuotes(), /*bParseOnly =*/false);
+			}
+		}
+		else if (Command == TEXT("testcompare"))
+		{
+			TestCompare(Arguments.TrimQuotes());
 		}
 		else if (Command == TEXT("files"))
 		{
@@ -621,18 +634,18 @@ private:
 		return SearchPaths;
 	}
 
-	// Runs .versetest files with the Legacy test runner, against the packages of the open project.
-	void Test(const FString& Path)
+	// The .versetest file or directory a test command names. False, after saying why, if the command cannot run.
+	bool FindTests(const FString& Path, const TCHAR* Usage, uLang::CUTF8String& OutPath)
 	{
 		if (Path.IsEmpty())
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "Usage: test <file or directory>");
-			return;
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: %ls", Usage);
+			return false;
 		}
 		if (!HasProject())
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Open the one the tests compile against, such as `open VerseTestScript`.");
-			return;
+			return false;
 		}
 
 		const TArray<FString> SearchPaths = GetSearchPaths(Path);
@@ -644,10 +657,151 @@ private:
 			{
 				UE_LOGF(LogVerseTestIncremental, Display, "  %ls", *SearchPath);
 			}
+			return false;
+		}
+
+		OutPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(*FoundPath));
+		return true;
+	}
+
+	// Runs .versetest files with the Legacy test runner, against the packages of the open project.
+	void Test(const FString& Path, bool bParseOnly)
+	{
+		uLang::CUTF8String FullPath;
+		if (FindTests(Path, TEXT("test [-parse] <file or directory>"), FullPath))
+		{
+			bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, FullPath, /*bVerbose =*/false, bParseOnly, nullptr);
+		}
+	}
+
+	static FString DescribeGlitches(const TArray<FGlitchRecord>& Glitches)
+	{
+		FString Text;
+		for (const FGlitchRecord& Glitch : Glitches)
+		{
+			const uint16 Code = VerseLegacy::GetDiagnosticInfo(static_cast<VerseLegacy::EDiagnostic>(Glitch.Id)).ReferenceCode;
+			Text += FString::Printf(TEXT(" %u at (%u,%u, %u,%u) \"%s\""), Code, Glitch.BeginRow + 1, Glitch.BeginColumn + 1, Glitch.EndRow + 1, Glitch.EndColumn + 1, *ToFString(Glitch.Message));
+		}
+		return Glitches.IsEmpty() ? FString(TEXT(" none")) : Text;
+	}
+
+	static bool SameGlitches(const TArray<FGlitchRecord>& A, const TArray<FGlitchRecord>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index].Id != B[Index].Id || A[Index].Message != B[Index].Message || A[Index].SnippetPath != B[Index].SnippetPath
+				|| A[Index].BeginRow != B[Index].BeginRow || A[Index].BeginColumn != B[Index].BeginColumn
+				|| A[Index].EndRow != B[Index].EndRow || A[Index].EndColumn != B[Index].EndColumn)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static void PrintAssertSide(const TCHAR* Side, const FTestAssertResult* Assert)
+	{
+		if (Assert == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "    %ls not run", Side);
+			return;
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "    %ls %ls, glitches:%ls", Side, Assert->bPassed ? TEXT("passed") : TEXT("failed"), *DescribeGlitches(Assert->Glitches));
+		if (!Assert->Printed.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      printed `%s`", Assert->Printed.AsCString());
+		}
+	}
+
+	// Prints where the two runs of one script differ, and returns how many places that is.
+	static int32 CompareScript(const FTestScriptResult& Legacy, const FTestScriptResult& Queries)
+	{
+		int32 NumMismatches = 0;
+
+		if (!SameGlitches(Legacy.Glitches, Queries.Glitches))
+		{
+			++NumMismatches;
+			UE_LOGF(LogVerseTestIncremental, Error, "  %s: the script's own glitches differ", Legacy.Path.AsCString());
+			UE_LOGF(LogVerseTestIncremental, Display, "    Legacy: %ls", *DescribeGlitches(Legacy.Glitches));
+			UE_LOGF(LogVerseTestIncremental, Display, "    Queries:%ls", *DescribeGlitches(Queries.Glitches));
+		}
+
+		const auto IsSameAssert = [](const FTestAssertResult& A, const FTestAssertResult& B)
+		{
+			return A.Row == B.Row && A.Column == B.Column && A.Macro == B.Macro;
+		};
+		const auto PrintMismatch = [&Legacy, &NumMismatches](const FTestAssertResult& Assert, const FTestAssertResult* LegacyAssert, const FTestAssertResult* QueryAssert)
+		{
+			++NumMismatches;
+			UE_LOGF(LogVerseTestIncremental, Error, "  %s(%u,%u): %s differs", Legacy.Path.AsCString(), Assert.Row + 1, Assert.Column + 1, Assert.Macro.AsCString());
+			PrintAssertSide(TEXT("Legacy: "), LegacyAssert);
+			PrintAssertSide(TEXT("Queries:"), QueryAssert);
+		};
+
+		for (const FTestAssertResult& LegacyAssert : Legacy.Asserts)
+		{
+			const FTestAssertResult* QueryAssert = Queries.Asserts.FindByPredicate([&](const FTestAssertResult& Other) { return IsSameAssert(LegacyAssert, Other); });
+			if (QueryAssert == nullptr
+				|| LegacyAssert.bPassed != QueryAssert->bPassed
+				|| LegacyAssert.Printed != QueryAssert->Printed
+				|| !SameGlitches(LegacyAssert.Glitches, QueryAssert->Glitches))
+			{
+				PrintMismatch(LegacyAssert, &LegacyAssert, QueryAssert);
+			}
+		}
+		for (const FTestAssertResult& QueryAssert : Queries.Asserts)
+		{
+			if (!Legacy.Asserts.ContainsByPredicate([&](const FTestAssertResult& Other) { return IsSameAssert(QueryAssert, Other); }))
+			{
+				PrintMismatch(QueryAssert, nullptr, &QueryAssert);
+			}
+		}
+		return NumMismatches;
+	}
+
+	// Runs .versetest files with the Legacy test runner and through the queries, as far as the queries go: parsing.
+	// Reports each assert the two do not agree on.
+	void TestCompare(const FString& Path)
+	{
+		uLang::CUTF8String FullPath;
+		if (!FindTests(Path, TEXT("testcompare <file or directory>"), FullPath))
+		{
 			return;
 		}
 
-		bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, uLang::FilePathUtils::NormalizePath(ToUtf8String(*FoundPath)), /*bVerbose =*/false);
+		TArray<FTestScriptResult> LegacyResults;
+		bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, FullPath, /*bVerbose =*/false, /*bParseOnly =*/true, &LegacyResults);
+
+		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
+		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		BeginQuerySession();
+
+		int32 NumAsserts = 0;
+		int32 NumFailed = 0;
+		int32 NumMismatches = 0;
+		for (const FTestScriptResult& Legacy : LegacyResults)
+		{
+			const TQueryHandle<FTestScriptResult> Handle = QuerySession.RequestQuery(&TestScriptQuery, Legacy.Path);
+			QuerySession.Execute(Handle);
+			const FTestScriptResult* Queries = Handle.Get();
+
+			NumAsserts += Queries->Asserts.Num();
+			for (const FTestAssertResult& Assert : Queries->Asserts)
+			{
+				NumFailed += Assert.bPassed ? 0 : 1;
+			}
+			NumMismatches += CompareScript(Legacy, *Queries);
+		}
+
+		UE_LOGF(LogVerseTestIncremental, Display, "Queries: %d asserts from %d files, %d failed.", NumAsserts, LegacyResults.Num(), NumFailed);
+		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
+		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
+		UE_LOGF(LogVerseTestIncremental, Display, "%d differences between Legacy and the queries.", NumMismatches);
+		bTestFailed |= NumMismatches != 0 || NumFailed != 0;
 	}
 
 	void Overlay(const FString& Path)
@@ -831,8 +985,13 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
-		UE_LOGF(LogVerseTestIncremental, Display, "  test <path>    Run a .versetest file, or every one under a directory, with the Legacy test runner.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  test [-parse] <path>");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 Run a .versetest file, or every one under a directory, with the Legacy test runner.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Front end only. The tests compile against the packages of the open project.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 With -parse, nothing is analyzed and only the asserts the parser alone decides are run.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  testcompare <path>");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 Run the same files as `test -parse`, with the Legacy test runner and through the queries,");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 and list each assert the two do not agree on.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");

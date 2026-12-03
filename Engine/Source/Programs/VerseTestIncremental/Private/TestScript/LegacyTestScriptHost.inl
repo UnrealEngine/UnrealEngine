@@ -3,9 +3,22 @@
 // Included by LegacyVerseTestScriptCmd.cpp, inside namespace VerseLegacy, while VERSE_TEST_SCRIPT_RUNTIME is 0:
 // what runs test scripts from this host.
 
+// Ends a build after its snippets are parsed and filtered.
+class CStopBeforeSemanticAnalysis : public IPreSemAnalysisInjection
+{
+public:
+    virtual bool Ingest(const Verse::Vst::TNodeRef<Verse::Vst::Project>&, const SProgramContext&, const SBuildContext&) override
+    {
+        return true;
+    }
+};
+
 // Builds the environment's packages and one test script, front end only. The static asserts run during the
 // build, from CTestScriptVstFilter. The methods made from the evaluation asserts are analyzed and not called.
-static void RunTestScriptStatic(const TSRef<CSourceProject>& Environment, const CUTF8String& SourceFilePath)
+// If GParseOnly, the build ends after parsing.
+static void RunTestScriptStatic(const TSRef<CSourceProject>& Environment,
+                                const CUTF8String& SourceFilePath,
+                                ::TArray<FTestScriptResult>* OutResults)
 {
     VerboseLog(ELogVerbosity::Display, CUTF8String("Begin testing %s", SourceFilePath.AsCString()).AsCString());
 
@@ -22,8 +35,12 @@ static void RunTestScriptStatic(const TSRef<CSourceProject>& Environment, const 
     GState.PathToSource[SourceFilePath] = SourceText;
     GState.CurrentSourceFilePath = SourceFilePath;
     GState.Asserts.Reset();
+    FTestScriptResult ScriptResult;
+    ScriptResult.Path = SourceFilePath;
+    GScriptResult = &ScriptResult;
     ON_SCOPE_EXIT
     {
+        GScriptResult = nullptr;
         GState.CurrentSourceFilePath.Reset();
         GState.PathToSource.Empty();
         GState.ScriptPackageNames.Reset();
@@ -57,21 +74,36 @@ static void RunTestScriptStatic(const TSRef<CSourceProject>& Environment, const 
     BuildContext._Params._bSemanticAnalysisOnly = true;
     BuildContext._Params._bVerbose = GState.bVerbose;
     BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    if (GParseOnly)
+    {
+        BuildContext._AddedInjections._PreSemAnalysisInjections.Add(TSRef<CStopBeforeSemanticAnalysis>::New());
+    }
     PBM->BuildProject(*Project, BuildContext);
 
     for (const TSRef<SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
     {
         ReportGlitch(Glitch);
+        ScriptResult.Glitches.Add(MakeGlitchRecord(*Glitch));
     }
     if (BuildContext._Diagnostics->HasErrors())
     {
         ReportError(STextRange{}, CUTF8String("Failed to compile: %s", SourceFilePath.AsCString()).AsCString());
         ++GState.NumErrors;
     }
+
+    if (OutResults != nullptr)
+    {
+        OutResults->Add(::MoveTemp(ScriptResult));
+    }
 }
 
-bool RunTestScripts(const CUTF8String& EnvironmentProjectPath, const CUTF8String& FileOrDirectoryPath, bool bVerbose)
+bool RunTestScripts(const CUTF8String& EnvironmentProjectPath,
+                    const CUTF8String& FileOrDirectoryPath,
+                    bool bVerbose,
+                    bool bParseOnly,
+                    ::TArray<FTestScriptResult>* OutResults)
 {
+    GParseOnly = bParseOnly;
     GState = SState();
     GState.bVerbose = bVerbose;
     GState.bTraceTests = false;
@@ -92,6 +124,20 @@ bool RunTestScripts(const CUTF8String& EnvironmentProjectPath, const CUTF8String
     ON_SCOPE_EXIT
     {
         EnableMapRemoval->Set(bMapRemovalWasEnabled);
+    };
+
+    // The same for unions, which the mainline runner turns on when it targets the Verse VM.
+    IConsoleVariable* EnableUnions = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableUnions"));
+    if (!EnableUnions)
+    {
+        EnableUnions = IConsoleManager::Get().RegisterConsoleVariable(
+            TEXT("verse.EnableUnions"), false, TEXT("Whether the union macro is available to every Verse program."));
+    }
+    const bool bUnionsWereEnabled = EnableUnions->GetBool();
+    EnableUnions->Set(true);
+    ON_SCOPE_EXIT
+    {
+        EnableUnions->Set(bUnionsWereEnabled);
     };
 
     // The asserts make their own build managers, which take their passes from the registered features.
@@ -119,11 +165,11 @@ bool RunTestScripts(const CUTF8String& EnvironmentProjectPath, const CUTF8String
     size_t NumAssertsNotExecuted = 0;
     for (const CUTF8String& SourceFilePath : SourceFilePaths)
     {
-        RunTestScriptStatic(Environment, SourceFilePath);
+        RunTestScriptStatic(Environment, SourceFilePath, OutResults);
         NumAssertsNotExecuted += GState.Asserts.Num();
     }
 
-    AlwaysLog("Processed commands:\n"
+    AlwaysLog("Processed commands%s:\n"
               "  %zu assert_valid\n"
               "  %zu assert_valid_syntax\n"
               "  %zu assert_syntax_error\n"
@@ -133,6 +179,7 @@ bool RunTestScripts(const CUTF8String& EnvironmentProjectPath, const CUTF8String
               "  %zu asserts analyzed and not executed\n"
               "  %zu commands not run\n"
               "  from %d files, %zu errors.",
+              bParseOnly ? ", parsing only" : "",
               GState.NumAssertValidCommands,
               GState.NumAssertValidSyntaxCommands,
               GState.NumAssertSyntaxErrorCommands,

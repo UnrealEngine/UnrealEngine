@@ -16,7 +16,8 @@
 // 2 - marks the snippet as always valid, so that the toolchain uses it without parsing again
 // 3 - outputs FParsedSnippet: the Vst with the glitches the parser reported
 // 4 - a file that cannot be read is a snippet with no children and an error, not an empty output
-static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 4);
+// 5 - takes the text as a handle, which the caller reads
+static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 5);
 
 bool FParsedSnippet::HasErrors() const
 {
@@ -51,17 +52,16 @@ static void FinalizeUnreadable(TOutputHandle<FParsedSnippet> OutHandle, const uL
 	OutHandle.Finalize(MoveTemp(Parsed));
 }
 
-void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings)
+void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandleUntyped Text, uLang::CUTF8String Path, FParseSettings Settings)
 {
-	const TQueryHandleUntyped Contents = Context.ReadFile(Path);
-	if (Contents.IsEmpty())
+	if (Text.IsEmpty())
 	{
 		FinalizeUnreadable(OutHandle, Path);
 		return;
 	}
 
 	// The encoding rules of VerseLegacy::CSourceFileSnippet::GetText
-	const FMemoryView Bytes = Contents.GetBytes();
+	const FMemoryView Bytes = Text.GetBytes();
 	const uint8* Data = static_cast<const uint8*>(Bytes.GetData());
 	uint64 Size = Bytes.GetSize();
 
@@ -80,14 +80,14 @@ void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Out
 	}
 
 	// Copied because the parser needs a terminator after the text
-	const uLang::CUTF8String Text(uLang::CUTF8StringView(reinterpret_cast<const char*>(Data), static_cast<size_t>(Size)));
+	const uLang::CUTF8String TextString(uLang::CUTF8StringView(reinterpret_cast<const char*>(Data), static_cast<size_t>(Size)));
 
 	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>::New(Path);
 	Snippet->_SnippetVersion = VerseLegacy::Verse::Vst::Snippet::AlwaysValidVersion;
 
 	const VerseLegacy::SBuildContext BuildContext(uLang::TSRef<VerseLegacy::CDiagnostics>::New());
 	const VerseLegacy::CParserPass Parser;
-	Parser.ProcessSnippet(Snippet, Text, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
+	Parser.ProcessSnippet(Snippet, TextString, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
 	FParsedSnippet Parsed;
 	Parsed.Vst = SVstSnippet(Snippet);

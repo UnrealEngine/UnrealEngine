@@ -70,7 +70,7 @@ void DesugarModuleQuery(IQueryContext& Context, TOutputHandle<FDesugaredModule> 
 
 	for (const uLang::CUTF8String& SnippetPath : ModuleLayout->SnippetPaths)
 	{
-		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SnippetPath, ParseSettings);
+		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Context.ReadFile(SnippetPath), SnippetPath, ParseSettings);
 		if (bFilter)
 		{
 			Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
@@ -118,7 +118,7 @@ void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage
 
 	if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && !Modules->DigestPath.IsEmpty())
 	{
-		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Modules->DigestPath, ParseSettings);
+		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Context.ReadFile(Modules->DigestPath), Modules->DigestPath, ParseSettings);
 		if (bFilter)
 		{
 			Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);

@@ -32,6 +32,9 @@ public class VerseTestIncrementalTarget : TargetRules
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
 
+		// The compiler targets the Verse VM. This sets what the Legacy copy compiles for.
+		bUseVerseBPVM = false;
+
 		// This module has no exports, so no need to verify that a .lib and .exp file was emitted by the linker.
 		bHasExports = false;
 

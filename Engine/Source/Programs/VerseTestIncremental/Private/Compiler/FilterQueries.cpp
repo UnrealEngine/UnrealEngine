@@ -4,6 +4,8 @@
 
 #include "QueryEngine/QueryRegistry.h"
 
+#include "Misc/AssertionMacros.h"
+
 #include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
 #include "Compiler/Legacy/Diagnostics/Diagnostics.h"
 #include "Compiler/Legacy/Toolchain/Toolchain.h"
@@ -15,6 +17,8 @@ static const FQueryRegistration GFilterSnippetQueryRegistration(&FilterSnippetQu
 
 void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
 {
+	checkf(Settings.bTargetVerseVM, TEXT("Targeting the BPVM is unsupported. The query based compiler targets the Verse VM only."));
+
 	const FParsedSnippet* ParsedSnippet = Parsed.Get();
 
 	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.

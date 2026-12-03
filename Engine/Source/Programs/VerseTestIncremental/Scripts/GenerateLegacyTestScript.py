@@ -172,6 +172,31 @@ switch_off(first, last, [
     '                ++GState.NumNotRunCommands;',
     '            }'])
 
+# --- What the host adds: a run that stops after parsing, and a record of what each assert did.
+# GParseOnly, IsParserAssertMacroName and RecordAssert are in the stand-ins file.
+index = find('            if (IsEvaluationAssertMacroName(MacroName))', process_assert_macro, exact=True)
+insert_before(index, ['#if !' + RUNTIME,
+                      '            // In a run that stops after parsing, an assert that needs more than the parser is not run.',
+                      '            if (GParseOnly && IsAssertMacroName(MacroName) && !IsParserAssertMacroName(MacroName))',
+                      '            {',
+                      '                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);',
+                      '                ++GState.NumNotRunCommands;',
+                      '                return;',
+                      '            }',
+                      '#endif'])
+index = find('    if (Expected.bAnyGlitches ? !Glitches.IsEmpty() : ActualCodes == Expected.Codes)', exact=True)
+insert_before(index, ['#if !' + RUNTIME,
+                      '    RecordAssert(AssertLocus, MacroName, Expected.bAnyGlitches ? !Glitches.IsEmpty() : ActualCodes == Expected.Codes, Glitches);',
+                      '#endif'])
+index = find('    int32_t GlitchNum = Glitches.Num();', find('AUTORTFM_DISABLE void ProcessValidBuildError('), exact=True)
+insert_after(index, ['#if !' + RUNTIME,
+                     '    RecordAssert(AssertLocus, MacroName, bSucceeded && GlitchNum == 0, Glitches);',
+                     '#endif'])
+index = find('                        const bool bMatchedExpectedResult = PrintedSourceUtf8 == ExpectedString;', exact=True)
+insert_after(index, ['#if !' + RUNTIME,
+                     '                        RecordAssert(MacroNode.Whence(), "assert_roundtrip", bMatchedExpectedResult, {}, PrintedSourceUtf8);',
+                     '#endif'])
+
 # --- Everything that executes tests, and main
 first = find('static bool IsTestDisabled(')
 enumerate_scripts = find('AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(')

@@ -36,7 +36,7 @@ The two scripts in `Scripts/` bring the copies back level. Both work against the
    Engine\Binaries\Win64\VerseTestIncremental.exe VerseTestScript -run="test Engine/Source/Programs/VerseTestScriptCmd/Tests"
    ```
 
-6. Compare the counts it prints with the mainline runner's on the same folder (`VerseTestScriptCmd.exe <absolute path to Tests> --verbose`). `assert_valid_syntax`, `assert_syntax_error`, `assert_ir_error` and `assert_roundtrip` should be equal. `assert_valid` and `assert_semantic_error` are lower by the asserts under `toggle_compile_features` with `ExportMetadata`, which the host does not run (4 and 6 on 2026-12-03).
+6. Compare the counts it prints with the mainline runner's on the same folder. The host targets the Verse VM, so that is the Verse VM runner (`VerseTestScriptCmdVM.exe <absolute path to Tests> --verbose`). `assert_valid_syntax`, `assert_syntax_error`, `assert_ir_error` and `assert_roundtrip` should be equal. `assert_valid` and `assert_semantic_error` are lower by the asserts under `toggle_compile_features` with `ExportMetadata`, which the host does not run (4 and 6 on 2026-12-03, measured against the BPVM runner when the host was built for BPVM; not yet measured against the Verse VM runner).
 
 ## The compiler copy: `LegacySync.py`
 
@@ -70,8 +70,10 @@ What the script does not do:
 
 `LegacyVerseTestScriptCmd.cpp` is written by the script. Do not edit it. What is hand-written is in two files next to it:
 
-- `LegacyTestScriptStandIns.inl`: stand-ins for the engine names the remaining code uses.
-- `LegacyTestScriptHost.inl`: `RunTestScripts`, which the host's `test` command calls.
+- `LegacyTestScriptStandIns.inl`: stand-ins for the engine names the remaining code uses, and what the host adds to the runner: `GParseOnly` and `RecordAssert`.
+- `LegacyTestScriptHost.inl`: `RunTestScripts`, which the host's `test` and `testcompare` commands call.
+
+The script also puts four host lines into the runner (the step "What the host adds"): one that skips the asserts needing more than the parser when `GParseOnly` is set, and three `RecordAssert` calls where an assert's outcome is known.
 
 To bring it up to the mainline revision the workspace has:
 
