@@ -479,6 +479,13 @@ static MIR::FValueRef WireMaterialLayerReadOnlyInput(UMaterialExpressionMaterial
 
 static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLayers& Self, FMaterialEmitter& Em)
 {
+	// The layer stack belongs to the material: inside a material function, the Input and ReadOnly pins would not read
+	// what the function is called with.
+	if (Em.GetSubgraphExpression())
+	{
+		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: Layer expressions cannot be used within a material function."));
+	}
+
 	// Only one MaterialAttributeLayers expression is supported per material.
 	if (Em.BuildUserData().Get<FMaterialLayersTranslationState>())
 	{

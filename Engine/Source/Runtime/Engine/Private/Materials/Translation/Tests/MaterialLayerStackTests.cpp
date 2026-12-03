@@ -1512,4 +1512,66 @@ bool FMaterialLayerStackInstanceLayerFirstInputNotAttributesTest::RunTest(const 
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackInsideFunctionIsRejectedTest,
+	"Engine.Materials.LayerStack.InsideFunctionIsRejected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackInsideFunctionIsRejectedTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	// A material function holding the layers expression, whose Input pin is the function's own input.
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions Stack = MakeStack({ Functions.Layer(0) }, {});
+
+	TStrongObjectPtr<UMaterialFunction> Wrapper(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+	UMaterialExpressionFunctionInput* Base = AddFunctionExpression<UMaterialExpressionFunctionInput>(*Wrapper);
+	Base->InputName = TEXT("Base");
+	Base->InputType = FunctionInput_MaterialAttributes;
+	Base->bUsePreviewValueAsDefault = true;
+	Base->ConditionallyGenerateId(true);
+	UMaterialExpressionMaterialAttributeLayers* Layers = AddFunctionExpression<UMaterialExpressionMaterialAttributeLayers>(*Wrapper);
+	Layers->DefaultLayers = Stack;
+	Layers->Input.Connect(0, Base);
+	Layers->RebuildLayerGraph(false);
+	UMaterialExpressionFunctionOutput* Output = AddFunctionExpression<UMaterialExpressionFunctionOutput>(*Wrapper);
+	Output->OutputName = TEXT("Result");
+	Output->A.Connect(0, Layers);
+	Output->ConditionallyGenerateId(true);
+
+	// Both translators refuse a material that calls the function.
+	for (const bool bUseNewTranslator : { false, true })
+	{
+		if (bUseNewTranslator && SkipWithoutNewTranslator(*this))
+		{
+			continue;
+		}
+		TCHAR const* Translator = bUseNewTranslator ? TEXT("New") : TEXT("Legacy");
+
+		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = bUseNewTranslator ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Legacy;
+		Material->bUseMaterialAttributes = true;
+
+		UMaterialExpressionMakeMaterialAttributes* Make = AddMaterialExpression<UMaterialExpressionMakeMaterialAttributes>(*Material);
+		UMaterialExpressionMaterialFunctionCall* Call = AddMaterialExpression<UMaterialExpressionMaterialFunctionCall>(*Material);
+		Call->SetMaterialFunction(Wrapper.Get());
+		Call->FunctionInputs[0].Input.Connect(0, Make);
+		Material->GetEditorOnlyData()->MaterialAttributes.Connect(0, Call);
+
+		TArray<FString> Errors;
+		const FString Source = TranslateMaterialSource(*Material, Errors);
+
+		bool bHasFunctionError = false;
+		for (FString const& Error : Errors)
+		{
+			AddInfo(FString::Printf(TEXT("%s translator error: %s"), Translator, *Error));
+			bHasFunctionError |= Error.Contains(TEXT("Layer expressions cannot be used within a material function"));
+		}
+		TestTrue(FString::Printf(TEXT("%s translator: translation fails"), Translator), Source.IsEmpty());
+		TestTrue(FString::Printf(TEXT("%s translator: the error says layers cannot be used within a function"), Translator), bHasFunctionError);
+	}
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
