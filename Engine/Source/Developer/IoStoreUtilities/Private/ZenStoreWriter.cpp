@@ -669,6 +669,8 @@ void FZenStoreWriter::WriteProjectStoreFile()
 
 void FZenStoreWriter::Initialize(const FCookInfo& Info)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::Initialize);
+
 	CookMode = Info.CookMode;
 	checkf(!Info.bReadOnly || !Info.bFullBuild, TEXT("A read-only cook cannot request a full build; it would delete the previous output."));
 
@@ -805,6 +807,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 			if constexpr (!UE::ZenFileSystemManifest::bUseCookArtifactReader)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::CopyFilesFromPreviousCook);
 				UE_LOGF(LogZenStoreWriter, Display, "Fetching file manifest...");
 
 				TSet<FString> CopyFromPreviousCookDenyListExtensions;
@@ -921,6 +924,8 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 
 void FZenStoreWriter::EndCook(const FCookInfo& Info)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::EndCook);
+
 	UE_LOGF(LogZenStoreWriter, Display, "Flushing...");
 	
 	FEventCountToken Token = CommitPendingEvent.PrepareWait();
@@ -2360,6 +2365,8 @@ FCbPackage FZenStoreWriter::CreateProjectMetaDataOpPackage(const ANSICHAR* Metad
 
 void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageObj)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::CreateProjectMetaData);
+
 	// File Manifest
 	{
 		UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);

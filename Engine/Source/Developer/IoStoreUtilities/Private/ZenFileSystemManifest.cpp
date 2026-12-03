@@ -674,6 +674,8 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 
 TArray<const FZenFileSystemManifestEntry*> FZenFileSystemManifest::GetSortedEntries() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenFileSystemManifest::GetSortedEntries);
+
 	TArray<const FZenFileSystemManifestEntry*> SortedEntries;
 	SortedEntries.Reserve(Entries.Num());
 	for (const FZenFileSystemManifestEntry& Entry : Entries)
@@ -698,6 +700,8 @@ TArray<const FZenFileSystemManifestEntry*> FZenFileSystemManifest::GetSortedEntr
 
 bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenFileSystemManifest::Save);
+
 	check(Filename);
 
 	TArray<FString> CsvLines;
@@ -797,8 +801,6 @@ FString FManifestGenerator::ConvertLocalPathToClientPath(const FString& ClientRo
 void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
 {
 	//TRACE_CPUPROFILER_EVENT_SCOPE(AddManifestEntry);
-	FString ClientPath(ConvertLocalPathToClientPath(ClientRoot, LocalRoot, LocalFilePath));
-
 	FString ServerRelativePath(LocalFilePath);
 
 	// MakePathRelative returns false if Target and Source are on different drives. If that's the case 
@@ -806,11 +808,16 @@ void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString&
 	// TODO: Absolute paths are not valid for use in paths on the zenserver , because they are supposed to be 
 	// transferable. We will need to add an ExternalProjectRoot token to ZenServer paths, which will require 
 	// some changes in zenserver to support.
-	if (FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT(""))))
+	FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT("")));
+	ServerRelativePath.ReplaceInline(TEXT("\\"), TEXT("/"));
+
+	// AddManifestEntry returns the existing entry for a known ServerPath, so skip the ClientPath and chunk id work.
+	if (Manifest.ServerPathToEntry.Contains(ServerRelativePath))
 	{
-		ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;
+		return;
 	}
 
+	FString ClientPath(ConvertLocalPathToClientPath(ClientRoot, LocalRoot, LocalFilePath));
 	const FIoChunkId FileChunkId = CreateExternalFileChunkId(ClientPath);
 	Manifest.AddManifestEntry(
 		FileChunkId,
