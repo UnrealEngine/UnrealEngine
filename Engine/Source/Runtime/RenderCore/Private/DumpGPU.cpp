@@ -443,9 +443,9 @@ public:
 
 	bool RecordFileWrite(bool bSucceeded)
 	{
-		if (!bSucceeded)
+		if (!bSucceeded && !bFileWriteFailed.exchange(true))
 		{
-			bFileWriteFailed = true;
+			UE_LOGF(LogDumpGPU, Error, "Failed to write a dump file, skipping the remaining resources.");
 		}
 		return bSucceeded;
 	}
@@ -489,6 +489,11 @@ public:
 			return true;
 		}
 
+		if (bFileWriteFailed)
+		{
+			return false;
+		}
+
 		FString FullPath = GetDumpFullPath(FileName);
 		FFileWriteCtx WriteCtx(this, Bucket, ArrayView.Num());
 		return RecordFileWrite(FFileHelper::SaveArrayToFile(ArrayView, *FullPath));
@@ -500,6 +505,11 @@ public:
 		if (!bEnableDiskWrite)
 		{
 			return true;
+		}
+
+		if (bFileWriteFailed)
+		{
+			return false;
 		}
 
 		FString FullPath = GetDumpFullPath(FileName);
@@ -1339,12 +1349,7 @@ public:
 
 				RHICmdList.UnmapStagingSurface(StagingTexture, GPUIndex);
 
-				bool bDumpSucceeded = DumpResourceBinaryToFile(Array.GetData(), Array.Num(), DumpFilePath);
-
-				if (!bDumpSucceeded)
-				{
-					UE_LOGF(LogDumpGPU, Warning, "DumpResourceBinaryToFile() to dump texture %ls failed.", TextureDebugName);
-				}
+				DumpResourceBinaryToFile(Array.GetData(), Array.Num(), DumpFilePath);
 			}
 			else
 			{
@@ -1788,7 +1793,7 @@ public:
 					}
 				
 					TUniquePtr<FArchive> Ar;
-					if (bEnableDiskWrite)
+					if (bEnableDiskWrite && !bFileWriteFailed)
 					{
 						FString FullPath = GetDumpFullPath(DumpFilePath);
 						FFileWriteCtx WriteCtx(this, ETimingBucket::ResourceBinaryFileWrite, /* ByteSize = */ 0);
@@ -1818,7 +1823,7 @@ public:
 						void* Content = RHICmdList.LockStagingBuffer(StagingBuffer, Fence.GetReference(), 0, CopyByteSize);
 						if (Content)
 						{
-							if (Ar)
+							if (Ar && !Ar->IsError())
 							{
 								FFileWriteCtx WriteCtx(this, ETimingBucket::ResourceBinaryFileWrite, CopyByteSize, /* OpenedFiles = */ 0);
 								Ar->Serialize((void*)Content, CopyByteSize);
