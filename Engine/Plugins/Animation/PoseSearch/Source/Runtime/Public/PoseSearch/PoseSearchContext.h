@@ -81,6 +81,8 @@ enum class EPoseCandidateFlags : uint32
 };
 ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 
+UE_API const TCHAR* LexToString(EPoseCandidateFlags Flag);
+
 #if ENABLE_DRAW_DEBUG
 struct FDebugDrawParams
 {

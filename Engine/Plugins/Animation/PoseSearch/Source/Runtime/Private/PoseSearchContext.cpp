@@ -1573,4 +1573,26 @@ void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, E
 }
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
+const TCHAR* LexToString(EPoseCandidateFlags Flag)
+{
+	// No default case, so that a value added to the enum without a name here is reported by the compiler's switch warning.
+	switch (Flag)
+	{
+	case EPoseCandidateFlags::None: return TEXT("None");
+	case EPoseCandidateFlags::Valid_Pose: return TEXT("Valid_Pose");
+	case EPoseCandidateFlags::Valid_ContinuingPose: return TEXT("Valid_ContinuingPose");
+	case EPoseCandidateFlags::Valid_CurrentPose: return TEXT("Valid_CurrentPose");
+	case EPoseCandidateFlags::AnyValidMask: return TEXT("AnyValidMask");
+	case EPoseCandidateFlags::DiscardedBy_PoseJumpThresholdTime: return TEXT("DiscardedBy_PoseJumpThresholdTime");
+	case EPoseCandidateFlags::DiscardedBy_PoseReselectHistory: return TEXT("DiscardedBy_PoseReselectHistory");
+	case EPoseCandidateFlags::DiscardedBy_BlockTransition: return TEXT("DiscardedBy_BlockTransition");
+	case EPoseCandidateFlags::DiscardedBy_PoseFilter: return TEXT("DiscardedBy_PoseFilter");
+	case EPoseCandidateFlags::DiscardedBy_AssetIdxFilter: return TEXT("DiscardedBy_AssetIdxFilter");
+	case EPoseCandidateFlags::DiscardedBy_Search: return TEXT("DiscardedBy_Search");
+	case EPoseCandidateFlags::DiscardedBy_AssetReselection: return TEXT("DiscardedBy_AssetReselection");
+	case EPoseCandidateFlags::AnyDiscardedMask: return TEXT("AnyDiscardedMask");
+	}
+	return TEXT("Unknown");
+}
+
 } // namespace UE::PoseSearch
