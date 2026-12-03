@@ -899,6 +899,7 @@ TEST_CASE_NAMED(FNessUObjectLargeStaticArrayLifetimeTest, "System::Core::Seriali
 }
 
 // Frees the object's name for a new type while it stays alive, like a class retired by Blueprint compilation
+// Not for property bags, GetOrCreateFromDescs finds them by name
 static void RenameToUniqueName(UObject* Object)
 {
 	const FName NewName = MakeUniqueObjectName(GetTransientPackage(), Object->GetClass());
@@ -925,6 +926,30 @@ static UEnum* NewTransientEnum(TConstArrayView<const TCHAR*> Names, FName Name =
 	UEnum* Enum = NewObject<UEnum>(GetTransientPackage(), Name);
 	SetTransientEnumerators(Enum, Names);
 	return Enum;
+}
+
+static UScriptStruct* NewTransientStruct(TFunctionRef<FProperty* (UScriptStruct*)> MakeProperty, FName Name = NAME_None)
+{
+	if (Name.IsNone())
+	{
+		Name = MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("NessTypeUnregisterStruct"));
+	}
+	UScriptStruct* Struct = NewObject<UScriptStruct>(GetTransientPackage(), Name);
+	Struct->AddCppProperty(MakeProperty(Struct));
+	Struct->StaticLink(/*bRelinkExistingProperties*/ true);
+	return Struct;
+}
+
+static FProperty* MakeIntProperty(UScriptStruct* Owner)
+{
+	return new FIntProperty(Owner, MakeUniqueMemberName(TEXT("Int")));
+}
+
+static FProperty* MakeStrArrayProperty(UScriptStruct* Owner, FName Name)
+{
+	FArrayProperty* Array = new FArrayProperty(Owner, Name);
+	Array->AddCppProperty(new FStrProperty(Array, Name));
+	return Array;
 }
 
 // Exercises what FNessBindingCapture does when CoreUObject unregisters a type. Calls the drops
@@ -956,28 +981,29 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 	SECTION("ReusedAddressBindsFresh")
 	{
 		// A renamed struct models a new type allocated where an unregistered one lived: same pointer, new name
-		FPropertyBagPropertyDesc IntDesc(MakeUniqueMemberName(TEXT("Int")), EPropertyBagPropertyType::Int32);
-		UPropertyBag* Bag = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({IntDesc}));
-		FBindId OldId = BindStruct(Bag);
+		UScriptStruct* Struct = NewTransientStruct(MakeIntProperty);
+		FBindId OldId = BindStruct(Struct);
 
-		DropStruct(Bag);
-		RenameToUniqueName(Bag);
-		FBindId NewId = BindStruct(Bag);
+		DropStruct(Struct);
+		RenameToUniqueName(Struct);
+		FBindId NewId = BindStruct(Struct);
 
 		CHECK(NewId != OldId);
-		CHECK(FindDynamicStruct(Bag) == FOptionalBindId(NewId));
-		DropStruct(Bag);
+		CHECK(FindDynamicStruct(Struct) == FOptionalBindId(NewId));
+		DropStruct(Struct);
 		CHECK(GUE.Schemas.FindStruct(NewId) == nullptr);
 	}
 
 	SECTION("NameCollisionDropsLiveOwner")
 	{
 		// A struct retired under another name keeps its id until a new struct takes its old name
-		FPropertyBagPropertyDesc ArrayDesc(MakeUniqueMemberName(TEXT("StrArray")), EPropertyBagContainerType::Array, EPropertyBagPropertyType::String);
-		UPropertyBag* Retired = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({ArrayDesc}));
+		const FName MemberName = MakeUniqueMemberName(TEXT("StrArray"));
+		auto MakeStrArray = [MemberName](UScriptStruct* Owner) { return MakeStrArrayProperty(Owner, MemberName); };
+		UScriptStruct* Retired = NewTransientStruct(MakeStrArray);
+		const FName Name = Retired->GetFName();
 		FBindId Id = BindStruct(Retired);
 		RenameToUniqueName(Retired);
-		const UPropertyBag* Current = UPropertyBag::GetOrCreateFromDescs({ArrayDesc});
+		UScriptStruct* Current = NewTransientStruct(MakeStrArray, Name);
 		REQUIRE(Current != Retired);
 
 		const FUObjectLoadStats& Stats = GetUObjectLoadStats();
@@ -1037,18 +1063,18 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 
 	SECTION("RenamedStructRebindsUnderNewName")
 	{
-		UPropertyBag* Bag = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs({FPropertyBagPropertyDesc(MakeUniqueMemberName(TEXT("RenamedStruct")), EPropertyBagPropertyType::Int32)}));
-		const FBindId OldId = BindStruct(Bag);
-		RenameToUniqueName(Bag);
+		UScriptStruct* Struct = NewTransientStruct(MakeIntProperty);
+		const FBindId OldId = BindStruct(Struct);
+		RenameToUniqueName(Struct);
 
-		const FBindId NewId = BindStruct(Bag);
+		const FBindId NewId = BindStruct(Struct);
 		CHECK(NewId != OldId);
-		CHECK(FindDynamicStruct(Bag) == FOptionalBindId(NewId));
+		CHECK(FindDynamicStruct(Struct) == FOptionalBindId(NewId));
 		CHECK(GUE.Schemas.FindStruct(OldId) == nullptr);
 		CHECK(GUE.Defaults.Find(OldId) == nullptr);
 		CHECK(GUE.Schemas.FindStruct(NewId) != nullptr);
 
-		DropStruct(Bag);
+		DropStruct(Struct);
 	}
 
 	SECTION("RenamedEnumRedeclaresUnderNewName")
