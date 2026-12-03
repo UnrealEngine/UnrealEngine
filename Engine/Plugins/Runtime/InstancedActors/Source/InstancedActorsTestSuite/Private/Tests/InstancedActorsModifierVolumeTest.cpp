@@ -453,8 +453,9 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 			// a second game world supplies a second initialized subsystem; it is observed into locals and torn down before the assertions
 			FPreInitTestWorldWrapper OtherWorldWrapper;
 			const bool bOtherWorldCreated = OtherWorldWrapper.CreateTestWorld(EWorldType::Game) && OtherWorldWrapper.InitializeTestWorld();
-			UInstancedActorsSubsystem* OtherSubsystem = bOtherWorldCreated
-				? OtherWorldWrapper.GetTestWorld()->GetSubsystem<UInstancedActorsSubsystem>()
+			UWorld* OtherWorld = OtherWorldWrapper.GetTestWorld();
+			UInstancedActorsSubsystem* OtherSubsystem = (bOtherWorldCreated && OtherWorld != nullptr)
+				? OtherWorld->GetSubsystem<UInstancedActorsSubsystem>()
 				: nullptr;
 			int32 OldSlotsAfterMigration = INDEX_NONE;
 			int32 NewSlotsAfterMigration = INDEX_NONE;
@@ -472,7 +473,7 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 				NewSlotsAfterRepeat = OtherSubsystem->GetNumRegisteredModifierVolumes();
 			}
 			// the other world goes first, so its Deinitialize detaches the volume and this world's EndPlay finds nothing to remove
-			if (OtherWorldWrapper.GetTestWorld())
+			if (OtherWorld != nullptr)
 			{
 				OtherWorldWrapper.DestroyTestWorld(/*bForceGarbageCollect*/false);
 			}
