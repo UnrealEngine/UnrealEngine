@@ -1863,7 +1863,8 @@ void FInstanceCullingContext::SetupDrawCommands(
 			if (bUsesUniformBufferView)
 			{
 				FUniquePrimitiveInfo& UniqueInfo = UniquePrimitives.AddDefaulted_GetRef();
-				UniqueInfo.InstanceDataOffset = VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset;
+				// Primitives without instances have no offset (INDEX_NONE), and nothing reads their slot, so any valid offset will do
+				UniqueInfo.InstanceDataOffset = FMath::Max(VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0);
 				UniqueInfo.MeshLODIndex_Flags = (VisibleMeshDrawCommand.CullingPayload.LodIndex & 0xF) | (VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive ? FUniquePrimitiveInfo::UniquePrimDynamicBit : 0u);
 				++TotalUniquePrimitives;
 				++CurrentDrawRelativeSlot;
