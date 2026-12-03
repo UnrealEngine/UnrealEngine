@@ -7,7 +7,6 @@ using { /Verse.org/Native }
 verse_task_handler_base<native><epic_internal> := class<abstract>:
 
 # Verse-facing E2E task class - subclass and override RunNamedTask; a new scenario is a new Verse case, never new C++.
-@cpp_name("verse::verse_task_handler")
 verse_task_handler<native><epic_internal> := class<abstract>(verse_task_handler_base):
     # Runs outside AutoRTFM::Transact (only the caller's task-state bookkeeping is transacted). Defaults to
     # false: an unmatched TaskName in your own case statement completes as a failure, not a rejected start.

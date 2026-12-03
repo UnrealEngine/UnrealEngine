@@ -8,7 +8,6 @@ using { /Verse.org/Native }
 modular_test_base<native><epic_internal> := class<abstract>:
 
 # Verse-facing test class. Subclass this and override OnRunTest().
-@cpp_name("verse::verse_modular_test")
 verse_modular_test<native><epic_internal> := class<abstract>(modular_test_base):
     # Override to implement test logic. Succeeds = pass, fails = test error.
     # Called by the C++ bridge inside AutoRTFM::Transact.
