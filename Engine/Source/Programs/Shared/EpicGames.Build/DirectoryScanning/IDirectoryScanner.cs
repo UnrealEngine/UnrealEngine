@@ -11,7 +11,8 @@ namespace UnrealBuildBase.DirectoryScanning;
 /// <remarks>
 /// A scan must depend only on which entries the directories it lists hold, and not on what the files contain, since a
 /// saved result is reused while none of those directories has changed. <see cref="DirectoryScanner.Scan"/> runs a scan
-/// that isn't saved and saves it.
+/// that isn't saved and saves it. Implementations must allow calls from several threads at once for different base
+/// directories.
 /// </remarks>
 public interface IDirectoryScanner
 {

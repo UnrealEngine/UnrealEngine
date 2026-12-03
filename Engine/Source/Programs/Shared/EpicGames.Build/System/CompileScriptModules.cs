@@ -321,8 +321,8 @@ namespace UnrealBuildBase
 
 		/// <summary>
 		/// Deletes the build output and intermediate files of the script modules that <see cref="InitializeScriptModules"/>
-		/// would build, and of every project they reference. Also deletes the saved directory scans, so that the script
-		/// modules are found by a full search.
+		/// would build, and of every project they reference. Also deletes the saved directory scans, before searching for
+		/// the script modules, so that they are found by a full search, and again afterwards, so that none are left behind.
 		/// </summary>
 		/// <param name="rulesFileType">Type of script modules to clean</param>
 		/// <param name="scriptsForProjectFileName"></param>
@@ -345,17 +345,9 @@ namespace UnrealBuildBase
 				return false;
 			}
 
-			// Saved scans left behind may still be used, so the search below may miss script modules, and the clean fails
-			bool deletedSavedScans = true;
-			try
-			{
-				DirectoryScanner.DeleteSavedScans();
-			}
-			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-			{
-				logger.LogError("Unable to delete the saved directory scans in {Directory}: {Message}", DirectoryScanner.DefaultCacheDirectory, ex.Message);
-				deletedSavedScans = false;
-			}
+			// First, so that the search below doesn't use anything saved before the clean. Saved scans left behind may still
+			// be used, so the search may miss script modules, and the clean fails.
+			bool deletedSavedScans = TryDeleteSavedScans(logger);
 
 			// A plugin search earlier in this process may have used a saved scan
 			PluginsBase.InvalidateCache_SLOW();
@@ -376,7 +368,30 @@ namespace UnrealBuildBase
 			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
 			// the next build deletes it.
 			logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", foundProjects.Count);
-			return Clean(foundProjects, new Hook(logger, rulesFileType), protectedDirectories, logger) && deletedSavedScans;
+			bool cleaned = Clean(foundProjects, new Hook(logger, rulesFileType), protectedDirectories, logger);
+
+			// Again, since the search above saved what it found, and the clean should leave nothing saved
+			bool deletedSavedScansAgain = TryDeleteSavedScans(logger);
+			return cleaned && deletedSavedScans && deletedSavedScansAgain;
+		}
+
+		/// <summary>
+		/// Deletes the saved directory scans, logging an error if they can't be deleted.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if the saved scans were deleted, or false if some were left behind</returns>
+		private static bool TryDeleteSavedScans(ILogger logger)
+		{
+			try
+			{
+				DirectoryScanner.DeleteSavedScans();
+				return true;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				logger.LogError("Unable to delete the saved directory scans in {Directory}: {Message}", DirectoryScanner.DefaultCacheDirectory, ex.Message);
+				return false;
+			}
 		}
 
 		/// <summary>

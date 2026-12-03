@@ -124,7 +124,8 @@ namespace UnrealBuildTool
 			ModuleRulesContext defaultModuleContext = new(scope, rootDirectories[0]);
 			List<FileReference> programTargetFiles = [];
 
-			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
+			// We want to prefetch the plugins' directories in one call to make it go as wide as possible against filesystem.
+			// The root directories' searches are saved between processes, one file each.
 			{
 				using TelemetrySpan fdt = UbtTracer.StartActiveSpan("EngineRulesFetchDirs");
 
@@ -139,12 +140,15 @@ namespace UnrealBuildTool
 						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 					}
 				}
+				Rules.PopulateWithoutSaving(populateDirs);
+
+				List<DirectoryReference> rootPopulateDirs = [];
 				foreach (DirectoryReference rootDirectory in rootDirectories)
 				{
-					populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
-					populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Shaders"));
+					rootPopulateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
+					rootPopulateDirs.Add(DirectoryReference.Combine(rootDirectory, "Shaders"));
 				}
-				Rules.Populate(populateDirs);
+				Rules.Populate(rootPopulateDirs);
 			}
 
 			foreach (DirectoryReference rootDirectory in rootDirectories)
@@ -251,7 +255,7 @@ namespace UnrealBuildTool
 						populateDirs.Add(DirectoryReference.Combine(childFile.Directory, "Tests"));
 					}
 				}
-				Rules.Populate(populateDirs);
+				Rules.PopulateWithoutSaving(populateDirs);
 			}
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
@@ -329,7 +333,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
+				// We want to prefetch the plugins' directories in one call to make it go as wide as possible against filesystem.
+				// The project directories' Source searches are saved between processes, one file each.
 				{
 					List<DirectoryReference> populateDirs = [];
 					foreach (PluginInfo info in projectPlugins)
@@ -344,10 +349,10 @@ namespace UnrealBuildTool
 					}
 					foreach (DirectoryReference rootDirectory in projectDirectories)
 					{
-						populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Source"));
 						populateDirs.Add(DirectoryReference.Combine(rootDirectory, "Intermediate", "Source"));
 					}
-					Rules.Populate(populateDirs);
+					Rules.PopulateWithoutSaving(populateDirs);
+					Rules.Populate(projectDirectories.Select(x => DirectoryReference.Combine(x, "Source")));
 				}
 
 				// Find all the rules/plugins under the project source directories

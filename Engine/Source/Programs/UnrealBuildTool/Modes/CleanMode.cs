@@ -4,13 +4,15 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
+using UnrealBuildBase.DirectoryScanning;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
 namespace UnrealBuildTool
 {
 	/// <summary>
 	/// Cleans build products and intermediates for the target. This deletes files which are named consistently with the target being built
-	/// (e.g. UnrealEditor-Foo-Win64-Debug.dll) rather than an actual record of previous build products.
+	/// (e.g. UnrealEditor-Foo-Win64-Debug.dll) rather than an actual record of previous build products. It also deletes the saved
+	/// directory scans that find the rules files and plugins.
 	/// </summary>
 	internal sealed class CleanMode : IToolMode<CleanMode>
 	{
@@ -86,6 +88,9 @@ namespace UnrealBuildTool
 
 			// Output the list of targets that we're cleaning
 			logger.LogInformation("Cleaning {TargetNames} binaries...", StringUtils.FormatList(targetDescriptors.Select(x => x.Name).Distinct()));
+
+			// First, so that the searches for the paths to clean don't use anything saved before the clean
+			DeleteSavedDirectoryScans(logger);
 
 			// Loop through all the targets, and clean them all
 			HashSet<FileReference> filesToDelete = [];
@@ -396,6 +401,9 @@ namespace UnrealBuildTool
 					remoteMac.Clean(targetDescriptor, logger);
 				}
 			}
+
+			// Again, since the searches above saved what they found, and the clean should leave nothing saved
+			DeleteSavedDirectoryScans(logger);
 		}
 
 		/// <summary>
@@ -417,6 +425,28 @@ namespace UnrealBuildTool
 			}
 
 			Utils.ExecuteCustomBuildSteps([.. scripts], logger);
+		}
+
+		/// <summary>
+		/// Deletes the saved directory scans, so that later searches for plugins and rules files run in full. On a dry run,
+		/// lists their directory instead.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <exception cref="BuildException">The saved scans couldn't be deleted</exception>
+		private void DeleteSavedDirectoryScans(ILogger logger)
+		{
+			logger.Log(DryRun ? LogLevel.Information : LogLevel.Debug, "    Deleting {DirectoryToDelete}...", $"{DirectoryScanner.DefaultCacheDirectory}{Path.DirectorySeparatorChar}");
+			if (!DryRun)
+			{
+				try
+				{
+					DirectoryScanner.DeleteSavedScans();
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					throw new BuildException(ex, "Unable to delete {0} ({1})", DirectoryScanner.DefaultCacheDirectory, ex.Message.TrimEnd());
+				}
+			}
 		}
 	}
 }

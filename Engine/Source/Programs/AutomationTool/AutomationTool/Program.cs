@@ -499,6 +499,9 @@ namespace AutomationToolDriver
 				// Override the temp directory
 				Unreal.OverrideTempDirectory(logger: Logger);
 
+				// Every run searches for script modules, with nothing listed beforehand, so saving the searches pays off
+				Rules.SaveSearches = true;
+
 				// Log the operating environment. Since we usually compile to AnyCPU, we may be executed using different system paths under WOW64.
 				Logger.LogDebug("Running on {Platform} as a {Bitness}-bit process.", RuntimePlatform.Current.ToString(), Environment.Is64BitProcess ? 64 : 32);
 				Logger.LogDebug("CWD={Cwd}", Environment.CurrentDirectory);
