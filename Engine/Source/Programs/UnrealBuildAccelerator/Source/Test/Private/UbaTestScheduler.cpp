@@ -59,7 +59,12 @@ namespace uba
 			const Vector<u8>& GetTrackedInputs() const override { return m_files; }
 			const Vector<u8>& GetTrackedOutputs() const override { return m_files; }
 			u32 GetExitCode() override { return ProcessCancelExitCode; }
-			bool HasExited() override { return m_exited; }
+			bool HasExited() override
+			{
+				if (m_watchedRefCount)
+					m_refCountAtExitCheck = *m_watchedRefCount;
+				return m_exited;
+			}
 			bool IsRemote() const override
 			{
 				// ProcessExited queries IsRemote a second time after decrementing
@@ -82,6 +87,9 @@ namespace uba
 				return true;
 			}
 			bool WaitForExit(u32) override { Complete(); return true; }
+			void SetExited() { m_exited = true; }
+			void WatchRefCount(const Atomic<u32>& refCount) { m_watchedRefCount = &refCount; }
+			u32 GetRefCountAtExitCheck() const { return m_refCountAtExitCheck; }
 
 		private:
 			void Complete()
@@ -101,6 +109,8 @@ namespace uba
 			ManualResetEvent* m_atTransfer;
 			ManualResetEvent* m_allowTransfer;
 			u64 m_peakMemory;
+			const Atomic<u32>* m_watchedRefCount = nullptr;
+			u32 m_refCountAtExitCheck = 0;
 			Vector<ProcessLogLine> m_logLines;
 			Vector<u8> m_files;
 		};
@@ -260,6 +270,35 @@ namespace uba
 			CHECK_TRUE(completionCount == 1);
 			CHECK_TRUE(completionExitCode == 0);
 			CHECK_TRUE(predictionQueries == 1);
+			return true;
+		}
+
+		// A memory or racing kill can pick a local process whose exit callback already deleted its ExitProcessInfo, which
+		// the start info still points at. Taking a reference on it frees it a second time
+		static bool RunReturnExitedLocalProcess(LoggerWithWriter& logger, SessionServer& session)
+		{
+			SchedulerCreateInfo createInfo(session);
+			createInfo.memWatchdog = false;
+			Scheduler scheduler(createInfo);
+
+			// Stands in for the freed memory, with contents that would let the return go through
+			Scheduler::ExitProcessInfo exitInfo;
+			exitInfo.scheduler = &scheduler;
+			exitInfo.processIndex = 0;
+			exitInfo.processCount = 0;
+			exitInfo.runningCategory = Scheduler::Category_Remote;
+
+			ProcessStartInfo processInfo;
+			processInfo.userData = &exitInfo;
+			auto localProcess = new ReturningProcess(scheduler, processInfo, false);
+			ProcessHandle local(localProcess);
+			localProcess->SetExited();
+			localProcess->WatchRefCount(exitInfo.refCount);
+
+			CHECK_TRUE(!scheduler.ProcessReturned(*localProcess, true));
+			CHECK_TRUE(localProcess->GetRefCountAtExitCheck() == 1); // No reference may be taken before the exit check
+			CHECK_TRUE(exitInfo.refCount == 1);
+			CHECK_TRUE(!exitInfo.wasReturned);
 			return true;
 		}
 
@@ -656,6 +695,12 @@ namespace uba
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
 			{ return SchedulerTestAccess::RunLocalReturnRaisesPrediction(logger, session, workingDir); });
+	}
+
+	UBA_TEST(Scheduler, ReturnExitedLocalProcess)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar*, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunReturnExitedLocalProcess(logger, session); });
 	}
 
 	UBA_TEST(Scheduler, LostLocalRaceFreesKilledPeakHold)

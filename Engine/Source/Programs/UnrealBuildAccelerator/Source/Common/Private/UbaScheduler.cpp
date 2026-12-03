@@ -1176,12 +1176,21 @@ namespace uba
 				process.Cancel(); // This can happen when racing process won.. then remote process callback already called so userData is nullptr
 			return false;
 		}
-		
-		auto& ei = *(ExitProcessInfo*)si.userData;
-		float processWeight = 0;
-		u32 processIndex;
 
-		++ei.refCount;
+		auto& ei = *(ExitProcessInfo*)si.userData;
+		if (!isLocal)
+			++ei.refCount; // Taken before waiting for the lock, a winning racing process clears userData and releases its reference without it
+
+		// A local process's userData stays set after its exit callback may have deleted it. The process has exited before
+		// that callback, and ProcessExited takes this lock before releasing its reference, so the reference below is safe.
+		// Only short work is done under it, it is left before anything that waits
+		SCOPED_CRITICAL_SECTION(m_wasReturnedLock, wasReturnedLock);
+		if (isLocal)
+		{
+			if (process.HasExited())
+				return false;
+			++ei.refCount;
+		}
 		auto eig = MakeGuard([&]() { UBA_ASSERT(ei.refCount); if (!--ei.refCount) delete &ei; });
 
 		// We can end up here at the same time for both remote and racing process pointing to the same ExitProcessInfo
@@ -1193,26 +1202,27 @@ namespace uba
 		// Local processes can only end up here from race/memtrack killing them. They can also not finish at the same time since the Cancel call
 		// will fail if process is about to finish.
 
+		float processWeight = 0;
+		u32 processIndex;
 
 		if (isLocal)
 		{
 			processWeight = ei.weight;
 			processIndex = ei.processIndex; // Must be fetched before cancel
 
-			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			if (ei.hasCheckedWasReturned)
 				return false;
 			if (!process.Cancel())
 				return false;
 			ei.wasReturned = true;
+			wasReturnedLock.Leave();
 		}
 		else
 		{
 			processIndex = ei.processIndex; // Must be fetched before cancel
 
-			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			ei.wasReturned = true;
-			lock.Leave();
+			wasReturnedLock.Leave();
 
 			bool res = process.Cancel(); // Cancel will call ProcessExited
 			UBA_ASSERTF(res, TC("Failed to cancel remote process?"));(void)res;
