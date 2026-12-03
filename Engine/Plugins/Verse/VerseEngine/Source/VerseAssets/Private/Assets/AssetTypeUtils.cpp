@@ -156,13 +156,7 @@ namespace verse::AssetTypeUtils
 				*Property->GetOwnerVariant().GetName());
 		}
 
-		if (UVerseAssetPtr* DefaultObject = BaseClass->GetDefaultObject<UVerseAssetPtr>())
-		{
-			const INetRootObjectFactoryExtension* FactoryExtension = DefaultObject;
-			const int64 FactoryExtensionOffset = reinterpret_cast<const uint8*>(FactoryExtension) - reinterpret_cast<const uint8*>(DefaultObject);
-			Ar.Logf(TEXT("  Reflected bytes %d; INetRootObjectFactoryExtension base at offset %lld, %llu B."),
-				ReflectedBytes, FactoryExtensionOffset, (uint64)sizeof(INetRootObjectFactoryExtension));
-		}
+		Ar.Logf(TEXT("  Reflected bytes %d."), ReflectedBytes);
 	}
 
 	static void DumpLiveInstanceCounts(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)

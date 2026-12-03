@@ -45,6 +45,7 @@
 #include "NiagaraSystem.h"
 #include "ObjectCacheContext.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
+#include "Replication/VerseAssetRootReplication.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "UObject/UObjectIterator.h"
@@ -481,11 +482,6 @@ void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, AssetForEditor, Params);
 }
 
-void UVerseAssetPtr::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const
-{
-	NetAdapter.FillRootObjectReplicationParams(Context, OutParams);
-}
-
 #if WITH_EDITOR
 void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -594,7 +590,7 @@ void UVerseAssetPtr::PostLoad()
 void UVerseAssetPtr::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(NetAdapter.GetAllocatedSize() + OnAssetPathNameReplicated.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(UE::VerseAssets::Private::FVerseAssetRootReplication::GetAllocatedSize(this) + OnAssetPathNameReplicated.GetAllocatedSize());
 }
 
 UWorld* verse::asset::GetWorld() const
@@ -622,34 +618,8 @@ void verse::asset::CreateReplicationLink(const UObject* RootObject)
 {
 	if (IsReplicatedAsRootObject())
 	{
-		const bool bWasReplicating = NetAdapter.IsReplicating();
-
-		// Passively initialize the adapter on first replication.
-		if (!NetAdapter.IsInitialized())
-		{
-			InitNetAdapter();
-		}
-
-		if (!NetAdapter.HasAttachedLevel())
-		{
-			//TODO: We will need to find the level/package linked to this asset when SG streaming is added
-			UWorld* World = GetWorld();
-			if (!World && RootObject)
-			{
-				World = RootObject->GetWorld();
-			}
-			if (!World)
-			{
-				ensureMsgf(World, TEXT("Cannot find world when linking %s to %s"), *GetNameSafe(this), *GetNameSafe(RootObject));
-				return;
-			}
-
-			NetAdapter.SetAttachedLevel(World->PersistentLevel);
-		}
-
-		NetAdapter.RelevantWith(RootObject);
-
-		if (!bWasReplicating && NetAdapter.IsReplicating())
+		//TODO: We will need to find the level/package linked to this asset when SG streaming is added
+		if (UE::VerseAssets::Private::FVerseAssetRootReplication::AddLink(this, RootObject))
 		{
 			OnFirstReplicationLinkCreated();
 		}
@@ -660,15 +630,16 @@ void verse::asset::RemoveReplicationLink(const UObject* RootObject)
 {
 	if (IsReplicatedAsRootObject())
 	{
-		const bool bWasReplicating = NetAdapter.IsReplicating();
-
-		NetAdapter.RemoveRelevantWith(RootObject);
-
-		if (bWasReplicating && !NetAdapter.IsReplicating())
+		if (UE::VerseAssets::Private::FVerseAssetRootReplication::RemoveLink(this, RootObject))
 		{
 			OnLastReplicationLinkRemoved();
 		}
 	}
+}
+
+bool verse::asset::HasRootReplicationLinks() const
+{
+	return UE::VerseAssets::Private::FVerseAssetRootReplication::HasLinks(this);
 }
 
 void verse::asset::OnPostWorldInitialized(UWorld* InWorld, const FWorldInitializationValues)
@@ -751,8 +722,8 @@ void verse::asset::AddToGlobalReplicationList(UWorld* InWorld /*= nullptr*/)
 		return;
 	}
 
-	AssetReplicationSubsystem = InWorld->GetSubsystem<UVerseAssetReplicationSubsystem>();
-	if (AssetReplicationSubsystem.IsValid() == false)
+	UVerseAssetReplicationSubsystem* AssetReplicationSubsystem = InWorld->GetSubsystem<UVerseAssetReplicationSubsystem>();
+	if (!AssetReplicationSubsystem)
 	{
 		ensureMsgf(false, TEXT("Trying to add asset [%s] to global replication while AssetReplicationSubsystem isn't valid in world [%s]."), *GetNameSafe(this), *GetNameSafe(InWorld));
 		return;
@@ -768,39 +739,20 @@ void verse::asset::RemoveFromGlobalReplicationList()
 		return;
 	}
 
-	if (AssetReplicationSubsystem.IsValid())
-	{
-		AssetReplicationSubsystem->RemoveReplicatedAsset(this);
-		AssetReplicationSubsystem = nullptr;
-	}
+	UVerseAssetReplicationSubsystem::RemoveFromOwningSubsystem(this);
 }
 
 void verse::asset::BeginDestroy()
 {
 	RemoveFromGlobalReplicationList();
 
-	if (IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+	if (IsInGameThread() && HasRootReplicationLinks())
 	{
-		ensureMsgf(!NetAdapter.IsReplicating(), TEXT("Asset %s is still replicating before destroying itself. Some objects forgot to remove the replication link."), *GetNameSafe(this));
-		NetAdapter.StopReplication();
+		ensureMsgf(false, TEXT("Asset %s is still replicating before destroying itself. Some objects forgot to remove the replication link."), *GetNameSafe(this));
+		UE::VerseAssets::Private::FVerseAssetRootReplication::StopReplication(this);
 	}
 
 	Super::BeginDestroy();
-}
-
-void verse::asset::InitNetAdapter()
-{
-	// Configure the replication adapter
-	if (IsReplicatedAsRootObject())
-	{
-		const UE::Net::FRootObjectSettings ReplicationSettings
-		{
-			.bIsNotRouted = true,  // Can only be replicated via other root objects
-			.bOnlyReplicateWhenLinked = true,  // StopReplication when not linked to other root objects
-		};
-		NetAdapter.Configure(ReplicationSettings);
-		NetAdapter.InitAdapter(this);
-	}
 }
 
 void verse::asset::SetPath(const verse::string& InAssetPath)
@@ -1239,7 +1191,7 @@ void verse::material::OnPropertyChanged(const FProperty* Property)
 		}
 	}
 
-	if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+	if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && HasRootReplicationLinks())
 	{
 		RefreshNestedMaterialLink(Property);
 	}
@@ -1265,7 +1217,7 @@ void verse::material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			}
 		}
 
-		if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && NetAdapter.IsReplicating())
+		if (CVar_VerseMaterial_EnableNestedReplicationLinks && IsReplicatedAsRootObject() && HasRootReplicationLinks())
 		{
 			RefreshNestedMaterialLink(FieldProperty);
 		}

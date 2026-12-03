@@ -55,6 +55,14 @@ void UVerseAssetReplicationSubsystem::Deinitialize()
 		}
 	}
 
+	for (auto It = GetOwningSubsystems().CreateIterator(); It; ++It)
+	{
+		if (It->Value == this)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	ReplicationActors.Reset();
 	AssetToReplicationActorMap.Reset();
 	ManagedAssets.Reset();
@@ -82,6 +90,7 @@ void UVerseAssetReplicationSubsystem::OnPreLevelRemovedFromWorld(ULevel* Level, 
 					AssetToReplicationActorMap.Remove(Asset);
 				}
 
+				RemoveOwningSubsystemEntry(Asset);
 				AssetIt.RemoveCurrent();
 			}
 		}
@@ -94,6 +103,7 @@ void UVerseAssetReplicationSubsystem::AddReplicatedAsset(TNonNullPtr<verse::asse
 	ensure(!AssetToReplicationActorMap.Contains(Asset.Get()));
 
 	ManagedAssets.Add(Asset.Get());
+	GetOwningSubsystems().Add(Asset.Get(), this);
 
 	AVerseAssetReplication* RepActor = GetOrCreateReplicationActor();
 	if (ensure(RepActor))
@@ -110,8 +120,42 @@ void UVerseAssetReplicationSubsystem::AddReplicatedAsset(TNonNullPtr<verse::asse
 	}
 }
 
+TMap<FObjectKey, TWeakObjectPtr<UVerseAssetReplicationSubsystem>>& UVerseAssetReplicationSubsystem::GetOwningSubsystems()
+{
+	static TMap<FObjectKey, TWeakObjectPtr<UVerseAssetReplicationSubsystem>> OwningSubsystems;
+	return OwningSubsystems;
+}
+
+void UVerseAssetReplicationSubsystem::RemoveFromOwningSubsystem(TNonNullPtr<verse::asset> Asset)
+{
+	// Assets are only added on the game thread, so one destroyed elsewhere (e.g. during async loading) has no entry.
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	TMap<FObjectKey, TWeakObjectPtr<UVerseAssetReplicationSubsystem>>& OwningSubsystems = GetOwningSubsystems();
+	TWeakObjectPtr<UVerseAssetReplicationSubsystem> Subsystem;
+	if (OwningSubsystems.RemoveAndCopyValue(Asset.Get(), Subsystem) && Subsystem.IsValid())
+	{
+		Subsystem->RemoveReplicatedAsset(Asset);
+	}
+}
+
+void UVerseAssetReplicationSubsystem::RemoveOwningSubsystemEntry(const verse::asset* Asset)
+{
+	TMap<FObjectKey, TWeakObjectPtr<UVerseAssetReplicationSubsystem>>& OwningSubsystems = GetOwningSubsystems();
+	const TWeakObjectPtr<UVerseAssetReplicationSubsystem>* Owner = OwningSubsystems.Find(Asset);
+	if (Owner && *Owner == this)
+	{
+		OwningSubsystems.Remove(Asset);
+	}
+}
+
 void UVerseAssetReplicationSubsystem::RemoveReplicatedAsset(TNonNullPtr<verse::asset> Asset)
 {
+	RemoveOwningSubsystemEntry(Asset.Get());
+
 	for (int32 Index = 0; Index < ManagedAssets.Num(); Index++)
 	{
 		if (ManagedAssets[Index].GetEvenIfUnreachable() == Asset.Get())

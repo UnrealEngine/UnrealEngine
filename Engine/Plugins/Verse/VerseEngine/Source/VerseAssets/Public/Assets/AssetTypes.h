@@ -8,8 +8,6 @@
 #include "Engine/WorldInitializationValues.h"
 #include "Net/Core/GroupedRepNotify.h"
 #include "Materials/IMaterial.h"
-#include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
-#include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
 #include "UObject/SoftObjectPtr.h"
 #include "VerseAssetsDefines.h"
 
@@ -46,11 +44,10 @@
 #define UE_API VERSEASSETS_API
 
 class UMaterialInterface;
-class UVerseAssetReplicationSubsystem;
 class UVerseMaterialInstanceDynamic;
 
 UCLASS(MinimalAPI)
-class UVerseAssetPtr : public UVerseAsset, public INetRootObjectFactoryExtension
+class UVerseAssetPtr : public UVerseAsset
 {
 	GENERATED_BODY()
 
@@ -226,9 +223,6 @@ protected:
 	UE_API void ReportPathChangeUnderSnapshotConsumers(const FSoftObjectPath& InPreviousAssetPath, const FSoftObjectPath& InNewAssetPath) const;
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
-	// INetRootObjectFactoryExtension
-	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const override;
-
 	/**
 	 * The asset, and its only path: saved and replicated. Saves, copies and prefab instancing under overridable serialization carry
 	 * only overridden properties, so a second copy of the path could not stay in step with it. Replication is push based, so writes
@@ -252,9 +246,6 @@ protected:
 #if WITH_VERSE_ASSET_PATH_CHECKS
 	int32 NumSnapshotConsumers = 0;
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
-
-	/** Manage autonomous replication of the verse asset when it's replicated as a root object. */
-	UE::Net::FNetRootObjectAdapter NetAdapter;
 };
 
 /**
@@ -328,11 +319,8 @@ protected:
 	// Verse API
 	UE_API TOptional<verse::subtype<verse::asset>> GetAssetType();
 
-	UE_API void InitNetAdapter();
-
-private:
-
-	TWeakObjectPtr<UVerseAssetReplicationSubsystem> AssetReplicationSubsystem;
+	/** Whether the asset has root object replication links (server only). */
+	UE_API bool HasRootReplicationLinks() const;
 };
 
 /** 

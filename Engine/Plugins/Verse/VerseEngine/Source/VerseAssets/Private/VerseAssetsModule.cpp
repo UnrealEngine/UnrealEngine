@@ -9,6 +9,7 @@
 #include "Assets/Fonts/EngineFontFamilies.h"
 #include "Engine/World.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
+#include "Replication/VerseAssetRootReplication.h"
 #include "Replication/VersePropertyInterfaceClientRegistrySubsystem.h"
 
 #include "IVersePredictsModule.h"
@@ -36,6 +37,8 @@ void FVerseAssetsModule::StartupModule()
 	{
 		return static_cast<verse::material*>(Object);
 	});
+
+	UE::VerseAssets::Private::FVerseAssetRootReplication::RegisterFactoryExtension();
 
 	VersePredicts().WithManagedObjectHandler(
 		TEXT("VerseAssets:UVerseAssetPtr"),
@@ -158,6 +161,8 @@ void FVerseAssetsModule::StartupModule()
 void FVerseAssetsModule::ShutdownModule()
 {
 	UE_LOGF(LogVerseAssets, Verbose, "VerseAssets: ShutdownModule");
+
+	UE::VerseAssets::Private::FVerseAssetRootReplication::UnregisterFactoryExtension();
 
 #if WITH_VERSE_COMPILER
 	verse::IPropertyReflection::OutputCache::StopTrackingReflectionPasses();

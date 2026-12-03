@@ -5,6 +5,7 @@
 #include "Assets/AssetTypes.h"
 #include "GameFramework/Actor.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectKey.h"
 
 #include "VerseAssetReplicationSubsystem.generated.h"
 
@@ -28,6 +29,9 @@ public:
 	/** Returns true if the given asset is currently marked for replication. */
 	VERSEASSETS_API bool IsAssetReplicated(TNonNullPtr<const verse::asset> Asset) const;
 
+	/** Removes the asset from the subsystem it was added to, if any. */
+	VERSEASSETS_API static void RemoveFromOwningSubsystem(TNonNullPtr<verse::asset> Asset);
+
 private:
 	AVerseAssetReplication* GetOrCreateReplicationActor();
 	AVerseAssetReplication* FindFirstReplicationActorWithSpace() const;
@@ -40,6 +44,10 @@ private:
 	//~End of USubsystem interface
 
 	void OnPreLevelRemovedFromWorld(ULevel* Level, UWorld* World);
+
+	/** The subsystem each added asset belongs to, so assets don't each keep a pointer to theirs. Game thread only. */
+	static TMap<FObjectKey, TWeakObjectPtr<UVerseAssetReplicationSubsystem>>& GetOwningSubsystems();
+	void RemoveOwningSubsystemEntry(const verse::asset* Asset);
 
 	TArray<TWeakObjectPtr<verse::asset>> ManagedAssets;
 	TMap<FObjectKey, TWeakObjectPtr<AVerseAssetReplication>> AssetToReplicationActorMap;
