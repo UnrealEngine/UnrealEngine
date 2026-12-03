@@ -63,7 +63,8 @@ void UNiagaraStackScriptHierarchyRoot::FinalizeInternal()
 
 TConstArrayView<const TObjectPtr<UHierarchySection>> UNiagaraStackScriptHierarchyRoot::GerHierarchySectionData() const
 {
-	if(OwningFunctionCallNode->GetCalledUsage() == ENiagaraScriptUsage::Module)
+	// Undoing the transaction that made the node marks it as garbage, and the rows read this before the stack is rebuilt.
+	if(OwningFunctionCallNode.IsValid() && OwningFunctionCallNode->GetCalledUsage() == ENiagaraScriptUsage::Module)
 	{
 		return GetScriptParameterHierarchyRoot()->GetSectionData();
 	}

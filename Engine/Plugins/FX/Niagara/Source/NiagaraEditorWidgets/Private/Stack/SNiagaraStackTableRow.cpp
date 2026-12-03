@@ -593,7 +593,8 @@ void SNiagaraStackTableRow::ExpandChildren()
 
 EVisibility SNiagaraStackTableRow::GetRowVisibility() const
 {
-	return StackEntry->GetShouldShowInStack()
+	// Undo reads this before the rows of entries it finalized are rebuilt.
+	return StackEntry->IsFinalized() == false && StackEntry->GetShouldShowInStack()
 		? EVisibility::Visible
 		: EVisibility::Collapsed;
 }
