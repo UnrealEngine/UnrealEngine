@@ -48,6 +48,8 @@ namespace Metasound::Editor
 
 		static void ProcessPastedInputNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes);
 
+		static void ProcessPastedNodeComments(FMetaSoundFrontendDocumentBuilder& OutBuilder, const TArray<UMetasoundEditorGraphNode*>& InPastedNodes);
+
 		static void ProcessPastedNodePositions(FMetaSoundFrontendDocumentBuilder& OutAsset, const FVector2D& InLocation, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes);
 
 		static void ProcessPastedNodeConnections(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes);

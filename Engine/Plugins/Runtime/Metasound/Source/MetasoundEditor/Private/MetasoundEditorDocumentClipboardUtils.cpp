@@ -519,6 +519,22 @@ namespace Metasound::Editor
 		}
 	}
 
+	void FDocumentClipboardUtils::ProcessPastedNodeComments(FMetaSoundFrontendDocumentBuilder& OutBuilder, const TArray<UMetasoundEditorGraphNode*>& InPastedNodes)
+	{
+		// Frontend nodes are recreated on paste, so copy the comment from the pasted ed node
+		for (const UMetasoundEditorGraphNode* GraphNode : InPastedNodes)
+		{
+			if (GraphNode->NodeComment.IsEmpty())
+			{
+				continue;
+			}
+
+			const FGuid NodeID = GraphNode->GetNodeID();
+			OutBuilder.SetNodeComment(NodeID, FString(GraphNode->NodeComment));
+			OutBuilder.SetNodeCommentVisible(NodeID, GraphNode->bCommentBubbleVisible);
+		}
+	}
+
 	void FDocumentClipboardUtils::ProcessPastedNodePositions(FMetaSoundFrontendDocumentBuilder& OutBuilder, const FVector2D& InLocation, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes)
 	{
 		using namespace Frontend;
@@ -656,6 +672,7 @@ namespace Metasound::Editor
 		ProcessPastedOutputNodes(Builder, *Asset, PastedGraphNodes, OutNotifications);
 		ProcessPastedVariableNodes(*Asset, PastedGraphNodes, OutNotifications);
 		ProcessPastedExternalNodes(Builder, *Asset, PastedGraphNodes, OutNotifications);
+		ProcessPastedNodeComments(Builder, PastedGraphNodes);
 		ProcessPastedNodePositions(Builder, InLocation, PastedGraphNodes, PastedCommentNodes);
 		ProcessPastedNodeConnections(*Asset, PastedGraphNodes);
 
