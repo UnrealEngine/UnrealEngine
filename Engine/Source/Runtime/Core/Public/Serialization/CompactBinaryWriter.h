@@ -11,6 +11,7 @@
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "Serialization/CompactBinary.h"
+#include "Templates/Requires.h"
 
 #include <type_traits>
 
@@ -407,16 +408,21 @@ public:
 		return *this;
 	}
 
-#if PLATFORM_LINUX || PLATFORM_APPLE
-	// On Unix-like platforms, size_t is an unsigned long, whereas UE defines uint64 as unsigned long long,
-	// making the two types immiscible for template resolution. However, SSIZE_T is currently defined as
-	// int64 (see FGenericPlatformTypes) and so no special overload is required for that type.
-	UE_REWRITE FCbWriter& operator<<(SIZE_T Value)
+	// SIZE_T and SSIZE_T can be types distinct from the fixed-size integers above (on Unix-like platforms size_t is
+	// unsigned long while uint64 is unsigned long long), so they get their own overloads only where they are distinct.
+	template <typename SizeType UE_REQUIRES(std::is_same_v<SizeType, SIZE_T> && !std::is_same_v<SIZE_T, uint64> && !std::is_same_v<SIZE_T, uint32>)>
+	UE_REWRITE FCbWriter& operator<<(SizeType Value)
 	{
 		AddInteger(static_cast<uint64>(Value));
 		return *this;
 	}
-#endif
+
+	template <typename SignedSizeType UE_REQUIRES(std::is_same_v<SignedSizeType, SSIZE_T> && !std::is_same_v<SSIZE_T, int64> && !std::is_same_v<SSIZE_T, int32>)>
+	UE_REWRITE FCbWriter& operator<<(SignedSizeType Value)
+	{
+		AddInteger(static_cast<int64>(Value));
+		return *this;
+	}
 
 	UE_REWRITE FCbWriter& operator<<(float Value)
 	{
