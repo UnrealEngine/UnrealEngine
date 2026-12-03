@@ -127,6 +127,23 @@ default `OnCommit` runs its work immediately, while `OnPreAbort`, `OnAbort`, `On
 instead registers the work with the active transaction as if the call had been made from
 closed code, provided there is one.
 
+## Stack Lifetime and Callbacks
+
+`AutoRTFM::AbortTransaction` uses `longjmp` to return to the `Transact` frame without
+running C++ destructors in the frames it skips. By the time a deferred transaction
+callback runs, the scope that registered it may have ended.
+
+- **Do not capture pointers or references to local objects in deferred transaction callbacks.**
+  This includes `this` when the object is local. Capture the data itself by value, or
+  capture an owning handle that keeps the object alive until the callback runs.
+- **Do not rely on destructors to clean up non-transactional state on abort.** If a
+  scope guard changes state that rollback does not restore, such as an atomic counter,
+  register the abort cleanup with `PushOnAbortHandler` and remove it on normal scope
+  exit with `PopOnAbortHandler`.
+- **Do not store stack addresses in thread-local or global structures from closed code.**
+  If an abort skips the scope that owns a list node, the list can still hold a dangling
+  pointer when an abort handler traverses it.
+
 ## Hazards
 
 Some APIs are inherently multi-threaded; these are considered hazards in AutoRTFM, since 
