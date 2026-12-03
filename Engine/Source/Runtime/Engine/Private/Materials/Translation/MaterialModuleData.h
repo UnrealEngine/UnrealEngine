@@ -70,6 +70,11 @@ struct FMaterialModuleParams
 	UMaterialExpression* PreviewExpression{};
 	int32 PreviewOutputIndex = 0;
 
+	// Whether the previewed output is a Substrate material (UMaterialExpression::IsResultSubstrateMaterial). Whoever fills
+	// in these settings asks on the game thread: the query reads what the legacy translator binds to the inputs of
+	// material functions while it translates, so the translation itself never asks.
+	bool bPreviewExpressionIsSubstrate = false;
+
 	// Writes the preview value raw, without gamma encoding and clamp.
 	bool bPreviewLinear = false;
 

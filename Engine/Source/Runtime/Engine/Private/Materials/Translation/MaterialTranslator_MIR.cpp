@@ -95,6 +95,7 @@ static FMaterialModuleParams MakeMaterialModuleParams(const FTranslateMaterialPa
 		.ShaderMapId = Params.ShaderMapId,
 		.PreviewExpression = Params.PreviewExpression,
 		.PreviewOutputIndex = Params.PreviewOutputIndex,
+		.bPreviewExpressionIsSubstrate = Params.PreviewExpression && Params.PreviewExpression->IsResultSubstrateMaterial(Params.PreviewOutputIndex, {}),
 		.bPreviewLinear = Params.bPreviewLinear,
 		.bCompatibilityMode = bCompatibilityMode,
 		.bBreakLoopsPerOutput = bCompatibilityMode,

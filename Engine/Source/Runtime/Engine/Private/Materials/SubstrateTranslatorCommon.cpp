@@ -1732,7 +1732,7 @@ FMaterialShadingModelField FSubstrateTranslatorData::GetMaterialShadingModels()
 	return MaterialShadingModels;
 }
 
-int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, int32 ExpressionPreviewOutputIndex)
+int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool bExpressionToPreviewIsSubstrate, int32 ExpressionPreviewOutputIndex)
 {
 	EShaderPlatform Platform = GetShaderPlatform();
 	bSubstrateEnabled = Substrate::IsSubstrateEnabled();
@@ -1747,7 +1747,7 @@ int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelFi
 	if (ExpressionToPreview)
 	{
 		// The selected Substrate output roots the preview tree; its preview color is displayed through emissive.
-		if (ExpressionToPreview->IsResultSubstrateMaterial(ExpressionPreviewOutputIndex, {}))
+		if (bExpressionToPreviewIsSubstrate)
 		{
 			FrontMaterialExpr = ExpressionToPreview;
 			FrontMaterialOutputIndex = ExpressionPreviewOutputIndex;
@@ -1882,7 +1882,8 @@ int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelFi
 
 void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex)
 {
-	const int32 FrontMaterialOutputIndex = InitializeMaterial(InMaterialShadingModels, ExpressionToPreview, ExpressionPreviewOutputIndex);
+	const bool bExpressionToPreviewIsSubstrate = ExpressionToPreview && ExpressionToPreview->IsResultSubstrateMaterial(ExpressionPreviewOutputIndex, {});
+	const int32 FrontMaterialOutputIndex = InitializeMaterial(InMaterialShadingModels, ExpressionToPreview, bExpressionToPreviewIsSubstrate, ExpressionPreviewOutputIndex);
 
 	if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
 	{

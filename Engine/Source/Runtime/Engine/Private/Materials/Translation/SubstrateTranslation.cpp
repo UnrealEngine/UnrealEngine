@@ -107,7 +107,7 @@ void MaterialTranslation::InitializeSubstrateTranslation(FMaterialEmitter& Em, c
 		? Params.ShadingModels
 		: Params.GetPlatformShadingModels();
 
-	Translation.TranslatorData.InitializeMaterial(ShadingModels, Params.PreviewExpression, Params.PreviewOutputIndex);
+	Translation.TranslatorData.InitializeMaterial(ShadingModels, Params.PreviewExpression, Params.bPreviewExpressionIsSubstrate, Params.PreviewOutputIndex);
 
 	if (Params.PreviewExpression)
 	{

@@ -252,8 +252,10 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	 * Decides how the material translates with Substrate, from its settings and those of the project: whether Substrate is
 	 * enabled, the expression its front material is read from, and whether it is converted from its root node. Returns the
 	 * index of the output of FrontMaterialExpr the front material is read from.
+	 * bExpressionToPreviewIsSubstrate is what ExpressionToPreview answers to IsResultSubstrateMaterial for the previewed
+	 * output. The caller asks, because the query is only safe on the game thread and this function also runs on workers.
 	 */
-	int32 InitializeMaterial(const FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, int32 ExpressionPreviewOutputIndex = 0);
+	int32 InitializeMaterial(const FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool bExpressionToPreviewIsSubstrate, int32 ExpressionPreviewOutputIndex = 0);
 
 	/** Initializes the material (see InitializeMaterial), then builds the Substrate tree of every compilation context from its expressions. */
 	void ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex = 0);
