@@ -14,6 +14,7 @@
 #include "Algo/HeapPush.h"
 #include "Algo/HeapRemoveAt.h"
 #include "Algo/RandomShuffle.h"
+#include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Async/EventCount.h"
 #include "Async/InheritedGuardValue.h"
@@ -7942,6 +7943,12 @@ void UCookOnTheFlyServer::WriteCookMetadata(const ITargetPlatform* InTargetPlatf
 	// so we just always write the entire set.
 	//
 	TArray<TSharedRef<IPlugin>> EnabledPlugins = IPluginManager::Get().GetEnabledPlugins();
+	// Plugin discovery order varies between runs; the table and its indices are written in name order.
+	Algo::Sort(EnabledPlugins, [](const TSharedRef<IPlugin>& A, const TSharedRef<IPlugin>& B)
+	{
+		const int32 Order = A->GetName().Compare(B->GetName(), ESearchCase::IgnoreCase);
+		return Order != 0 ? Order < 0 : A->GetName().Compare(B->GetName(), ESearchCase::CaseSensitive) < 0;
+	});
 
 	// NOTE: We can't use IsEnabledForPlugin because it has an issue with the AllowTargets list where preventing a plugin on
 	// a target at the uproject level doesn't get overridden by a dependent plugins' reference. This manifests as packages
