@@ -692,8 +692,9 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 
 void FChaosSimModuleManagerAsyncCallback::OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 {
-	// The body is freed right after this; drop cached suspension raycasts that may point at it.
+	// The body is freed right after this; drop cached suspension raycasts and wheel ground bodies that may point at it.
 	FModularVehicleSimulation::NotifySceneBodyUnregistered();
+	FModularVehicleSimulation::NotifySceneBodyFreed();
 }
 
 void FChaosSimModuleManagerAsyncCallback::OnPostSolve_Internal()

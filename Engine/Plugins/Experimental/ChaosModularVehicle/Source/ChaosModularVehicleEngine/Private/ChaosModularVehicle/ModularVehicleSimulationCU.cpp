@@ -83,6 +83,11 @@ namespace ModularVehicleSuspensionCache
 	}
 }
 
+namespace ModularVehicleGroundBodies
+{
+	std::atomic<uint32> FreedBodyGeneration{ 0 };
+}
+
 namespace ModularVehicleSuspension
 {
 	/** An enabled raycast suspension and the data its raycast needs this step. */
@@ -150,6 +155,39 @@ void FModularVehicleSimulation::NotifySceneBodyUnregistered()
 	{
 		ModularVehicleSuspensionCache::SceneBodyGeneration.fetch_add(1, std::memory_order_relaxed);
 	};
+}
+
+void FModularVehicleSimulation::NotifySceneBodyFreed()
+{
+	ModularVehicleGroundBodies::FreedBodyGeneration.fetch_add(1, std::memory_order_relaxed);
+}
+
+void FModularVehicleSimulation::ClearGroundBodiesIfBodyFreed()
+{
+	const uint32 CurrentFreedBodyGeneration = ModularVehicleGroundBodies::FreedBodyGeneration.load(std::memory_order_relaxed);
+	if (GroundBodyFreedGeneration == CurrentFreedBodyGeneration)
+	{
+		return;
+	}
+	GroundBodyFreedGeneration = CurrentFreedBodyGeneration;
+
+	// Disabled wheels too: the module velocity update reads every wheel's ground body, while the raycast step clears only enabled wheels.
+	int32 NumCleared = 0;
+	for (const Chaos::FSimModuleTree::FSimModuleNode& Node : SimModuleTree->GetSimulationModuleTree())
+	{
+		if (Node.IsValid())
+		{
+			if (Chaos::FWheelBaseInterface* Wheel = Node.SimModule->Cast<Chaos::FWheelBaseInterface>())
+			{
+				if (Wheel->GetGroundBody())
+				{
+					Wheel->ClearGroundBody();
+					++NumCleared;
+				}
+			}
+		}
+	}
+	UE_CLOGF(NumCleared > 0, LogModularVehicleSim, Verbose, "Cleared %d wheel ground bodies after a physics body was freed", NumCleared);
 }
 
 #if CHAOS_DEBUG_DRAW
@@ -332,6 +370,7 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		SimInputData.bKeepVehicleAwake = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake;
 		SimInputData.CurrentTimeDilation = InputData.PhysicsInputs.CurrentTimeDilation;
 
+		ClearGroundBodiesIfBodyFreed();
 
 		if(SimModuleTree->GetSimTreeProcessingOrder() != ESimTreeProcessingOrder::ManualOverride)
 		{

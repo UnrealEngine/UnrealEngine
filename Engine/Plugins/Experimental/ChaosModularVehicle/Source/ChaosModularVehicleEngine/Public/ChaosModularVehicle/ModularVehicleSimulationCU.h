@@ -252,6 +252,20 @@ public:
 	 */
 	UE_API static void NotifySceneBodyUnregistered();
 
+	/** Marks every wheel ground body stale. Call on the physics thread during the solver's end-of-step destroy pass, before the next step simulates. */
+	UE_API static void NotifySceneBodyFreed();
+
+	/**
+	 * Clears every wheel's ground body when the solver has freed a physics body since the last call. A wheel keeps the body
+	 * of its last suspension raycast; under ManualOverride the module tree reads it in Simulate before the vehicle callback
+	 * traces again, and a callback that returns early keeps it for many steps, so the body may already be freed.
+	 * Physics thread only; call before the module tree simulates.
+	 */
+	void ClearGroundBodiesIfBodyFreed();
+
+	/** Freed body generation at the last ClearGroundBodiesIfBodyFreed. Physics thread only. */
+	uint32 GroundBodyFreedGeneration = 0;
+
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
 
 	/** When bound, runs instead of the module tree's post-solve walk, so the module post-solve work is up to the callback. Runs under the tree configuration read lock. */
