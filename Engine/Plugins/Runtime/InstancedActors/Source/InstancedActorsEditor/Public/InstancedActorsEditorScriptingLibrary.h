@@ -116,7 +116,10 @@ struct FInstancedActorsInstanceInfo
  * Script and MCP access to Instanced Actors editing, beside the plugin's own API.
  * Every editing entry validates its input with the rules the editor's viewport and menus apply, raises a script error for a refusal,
  * and runs the plugin's own edit inside one transaction with Modify() on the manager.
- * Instance edits are as undoable as the editor's own: undo restores actors and managers, not instance data.
+ * Instance edits (an add to an existing manager, a remove, a move, a duplicate) leave no undo record, consistent with the editor UI:
+ * Ctrl+Z after one may undo an earlier, unrelated edit.
+ * Undo does reverse the actors and managers that conversions and a manager-spawning add create or destroy; instances added to an
+ * existing manager stay.
  * The reads open no transaction.
  */
 UCLASS(MinimalAPI)
@@ -135,7 +138,7 @@ public:
 	 * instance being edited), a loaded cell manager that has begun play, a full data object for the class and tags in the loaded cell manager, and
 	 * when the plugin refused the add: a cell manager that exists on disk but is not loaded (a partially loaded World Partition map), which the
 	 * plugin neither finds nor spawns and ensures on. A failed exemplar spawn asserts in the plugin.
-	 * One transaction.
+	 * One transaction; not undoable unless it spawned the manager (see the class comment).
 	 * @param Level                  The level that receives the manager; its world's subsystem adds the instance.
 	 * @param AdditionalInstanceTags Gameplay tags appended to the class settings' tags; they select the manager's data object.
 	 * @param ManagerClass           The manager class to spawn for a new cell; None uses the project default.
@@ -150,7 +153,7 @@ public:
 	 * Raises when InstanceHandle does not name a live instance, its manager is in a game world or has begun play, the manager locks
 	 * its instances (bLockInstanceLocation, the default), the map asset is not writable, the level is locked, or the manager's world
 	 * has no Instanced Actors subsystem.
-	 * One transaction.
+	 * One transaction; not undoable (see the class comment).
 	 * @param bDestroyManagerIfEmpty Destroy the manager when InstanceHandle was its last instance.
 	 * @return true once the instance is removed; false after a raise.
 	 */
@@ -165,7 +168,7 @@ public:
 	 * location leaves the manager's streaming bounds; a NaN transform or a non-normalized rotation is refused before the bounds test, a zero
 	 * scale after it.
 	 * A removed slot of a live manager is refused last.
-	 * One transaction.
+	 * One transaction; not undoable (see the class comment).
 	 * @param bWorldSpace Whether Transform is world space; otherwise it is relative to the manager.
 	 * @return true once the instance moved; false after a raise.
 	 */
@@ -173,9 +176,9 @@ public:
 	static UE_API bool SetInstanceTransform(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& Transform, bool bWorldSpace);
 
 	/**
-	 * True when Handle names a live instance of a live data object on a live manager.
+	 * True when Handle names a live instance of a live data object on a live manager in a world.
 	 * Stricter than FInstancedActorsInstanceHandle::IsValid(), which looks at neither the slot nor the manager: a removed instance, or
-	 * one whose manager was destroyed, is valid there and not live here.
+	 * one whose manager was destroyed or is in no world, is valid there and not live here.
 	 * Never raises.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read", ScriptMethod = "IsLive"), Category = "InstancedActors")
@@ -243,7 +246,7 @@ public:
 	 * handle: what the viewport's Duplicate does.
 	 * Raises when Source does not name a live instance, its manager is in a game world or has begun play, the manager locks its
 	 * instances (bLockInstanceLocation, the default), the map asset is not writable, the level is locked, or the data object is full.
-	 * One transaction.
+	 * One transaction; not undoable (see the class comment).
 	 * @return The new instance; an invalid handle only after a raise.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable), Category = "InstancedActors")
@@ -294,7 +297,7 @@ public:
 	/**
 	 * The Instanced Actors instance a static mesh instance element stands for.
 	 * Raises for an unset handle, any other kind of element, and an element whose instance was removed.
-	 * @param ElementHandle A static mesh instance element, as the level editor selection or UEngineElementsLibrary hands them out.
+	 * @param ElementHandle A static mesh instance element from UEngineElementsLibrary; for the level editor selection use GetSelectedInstances.
 	 * @return The live instance the element stands for.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "InstancedActors")
