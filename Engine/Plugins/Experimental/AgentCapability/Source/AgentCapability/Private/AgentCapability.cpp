@@ -10,6 +10,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/Archive.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -263,6 +264,7 @@ namespace Private
 			OutFailure = TEXT("its path contains a symbolic link or junction");
 			return false;
 		}
+		TArray<uint8> Bytes;
 		const int64 FileSize = IFileManager::Get().FileSize(*NormalizedFilePath);
 		if (FileSize < 0)
 		{
@@ -274,15 +276,18 @@ namespace Private
 			OutFailure = TEXT("it exceeds 1 MiB");
 			return false;
 		}
-		TArray<uint8> Bytes;
-		if (!FFileHelper::LoadFileToArray(Bytes, *NormalizedFilePath))
+		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*NormalizedFilePath));
+		if (!Reader || Reader->TotalSize() < 0 || Reader->TotalSize() > MaximumExternalTextFileBytes)
 		{
-			OutFailure = TEXT("it could not be read");
+			OutFailure = TEXT("it could not be read within the 1 MiB limit");
 			return false;
 		}
-		if (Bytes.Num() > MaximumExternalTextFileBytes)
+		// Bound allocation and the read itself, even if the file grew after the size check.
+		Bytes.SetNumUninitialized(static_cast<int32>(Reader->TotalSize()));
+		Reader->Serialize(Bytes.GetData(), Bytes.Num());
+		if (Reader->IsError())
 		{
-			OutFailure = TEXT("it exceeds 1 MiB");
+			OutFailure = TEXT("it could not be read");
 			return false;
 		}
 		const int32 ByteOrderMarkBytes = Bytes.Num() >= 3 && Bytes[0] == 0xef && Bytes[1] == 0xbb && Bytes[2] == 0xbf ? 3 : 0;
@@ -1094,4 +1099,173 @@ FDirectoryPreview PreviewAgentPluginDirectory(const FString& AgentPluginDirector
 	}
 	return Preview;
 }
+	/** Checks one segment of a skill:// ID, not a file path. IDs are matched by prefix in permission lists, so segments stay plain ASCII. */
+	static bool IsValidPluginSkillSegment(const FString& Segment, bool bBundle)
+	{
+		if (Segment.IsEmpty() || Segment == TEXT(".") || Segment == TEXT(".."))
+		{
+			return false;
+		}
+		for (TCHAR Character : Segment)
+		{
+			if (!((Character >= 'A' && Character <= 'Z') || (Character >= 'a' && Character <= 'z')
+				|| (Character >= '0' && Character <= '9') || Character == '-' || Character == '_' || (!bBundle && Character == '.')))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FPluginSkillScanResult ScanPluginSkills(TArray<FPluginSkillSource> Sources, TFunction<bool()>&& IsCanceled)
+	{
+		using namespace Private;
+		FPluginSkillScanResult Result;
+		FDiscoveryBudget Budget(MoveTemp(IsCanceled));
+		FCapabilityResponseBudget ResponseBudget(ECapabilityContent::Details);
+		for (FPluginSkillSource& Source : Sources)
+		{
+			Source.BaseDirectory = NormalizeDirectory(Source.BaseDirectory);
+		}
+		Sources.Sort([](const FPluginSkillSource& A, const FPluginSkillSource& B)
+		{
+			const int32 Order = A.BaseDirectory.Compare(B.BaseDirectory, ESearchCase::CaseSensitive);
+			return Order != 0 ? Order < 0 : A.Name.Compare(B.Name, ESearchCase::CaseSensitive) < 0;
+		});
+		TMap<FString, FString> SeenIds;
+		TSet<FString> AmbiguousIds;
+		int32 EntryCount = 0;
+		int32 RootCount = 0;
+		for (const FPluginSkillSource& Source : Sources)
+		{
+			if (Budget.ShouldStop())
+			{
+				break;
+			}
+			FString SkillsDirectory = FPaths::Combine(Source.BaseDirectory, TEXT("skills"));
+			if (!IFileManager::Get().DirectoryExists(*SkillsDirectory))
+			{
+				// Plugins use either spelling. Where a case-sensitive file system holds both, only the lowercase one is scanned.
+				SkillsDirectory = FPaths::Combine(Source.BaseDirectory, TEXT("Skills"));
+				if (!IFileManager::Get().DirectoryExists(*SkillsDirectory))
+				{
+					continue;
+				}
+			}
+			// Most enabled plugins ship no skills, so only sources that do count toward the limit.
+			if (++RootCount > MaximumScannedPluginCacheEntryCount)
+			{
+				Result.bIncomplete = true;
+				ReportWarning(Result.Warnings, Budget, TEXT("Plugin skill scan reached the 1000 root limit."));
+				break;
+			}
+			if (!IsValidPluginSkillSegment(Source.Name, false))
+			{
+				ReportWarning(Result.Warnings, Budget, FString::Printf(TEXT("Skipping the skills of plugin '%s': a skill ID allows only A-Z, a-z, 0-9, '-', '_' and '.' in the plugin name."), *Source.Name));
+				continue;
+			}
+			if (ContainsSymbolicLink(Source.BaseDirectory, SkillsDirectory))
+			{
+				ReportWarning(Result.Warnings, Budget, TEXT("Skipping a linked skills directory."));
+				continue;
+			}
+			TArray<FString> Bundles;
+			bool bEntryLimit = false;
+			const bool bTraversed = IFileManager::Get().IterateDirectory(*SkillsDirectory, [&](const TCHAR* Path, bool bDirectory)
+			{
+				if (Budget.IsCanceled())
+				{
+					return false;
+				}
+				if (++EntryCount > MaximumScannedDirectoryEntryCount)
+				{
+					bEntryLimit = true;
+					return false;
+				}
+				if (bDirectory)
+				{
+					Bundles.Add(NormalizeDirectory(Path));
+				}
+				return true;
+			});
+			if (bEntryLimit)
+			{
+				Result.bIncomplete = true;
+				ReportWarning(Result.Warnings, Budget, TEXT("Plugin skill scan reached the 1000 directory entry limit."));
+				break;
+			}
+			if (!bTraversed)
+			{
+				Result.bIncomplete = true;
+				ReportWarning(Result.Warnings, Budget, TEXT("A plugin skills directory could not be enumerated."));
+				continue;
+			}
+			Bundles.Sort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::CaseSensitive) < 0; });
+			for (const FString& BundleDirectory : Bundles)
+			{
+				if (Budget.ShouldStop())
+				{
+					break;
+				}
+				const FString Bundle = FPaths::GetCleanFilename(BundleDirectory);
+				if (!IsValidPluginSkillSegment(Bundle, true))
+				{
+					ReportWarning(Result.Warnings, Budget, FString::Printf(TEXT("Skipping '%s': a skill ID allows only A-Z, a-z, 0-9, '-' and '_' in the bundle directory name."), *BundleDirectory));
+					continue;
+				}
+				const FString File = FPaths::Combine(BundleDirectory, SkillFileName);
+				// A directory without a skill file is not a bundle: it can hold nested bundles or files that bundles share.
+				if (!IFileManager::Get().FileExists(*File))
+				{
+					continue;
+				}
+				FString Contents;
+				FString Failure;
+				if (!TryLoadExternalTextFile(Source.BaseDirectory, File, Budget, Contents, Failure))
+				{
+					ReportWarning(Result.Warnings, Budget, FString::Printf(TEXT("Skipping '%s': %s."), *File, *Failure));
+					continue;
+				}
+				FCapabilityMarkdownFile Parsed;
+				if (!TryParseCapabilityMarkdown(Contents, Parsed, true) || !Parsed.Fields.FindRef(TEXT("name")).Equals(Bundle, ESearchCase::CaseSensitive)
+					|| Parsed.Fields.FindRef(TEXT("description")).TrimStartAndEnd().IsEmpty())
+				{
+					ReportWarning(Result.Warnings, Budget, FString::Printf(TEXT("Skipping '%s': invalid metadata or name/directory mismatch."), *File));
+					continue;
+				}
+				FCapability Skill;
+				Skill.Id = FString::Printf(TEXT("skill://%s/%s"), *Source.Name, *Bundle);
+				if (const FString* ExistingId = SeenIds.Find(Skill.Id))
+				{
+					if (!ExistingId->Equals(Skill.Id, ESearchCase::CaseSensitive))
+					{
+						AmbiguousIds.Add(Skill.Id);
+						ReportWarning(Result.Warnings, Budget, FString::Printf(TEXT("Rejecting case-colliding skill identity '%s'."), *Skill.Id));
+					}
+					continue;
+				}
+				Skill.Description = Parsed.Fields.FindRef(TEXT("description"));
+				Skill.Instructions = MoveTemp(Parsed.Body);
+				Skill.SourceDirectory = BundleDirectory;
+				Skill.SourceFile = File;
+				if (!ResponseBudget.TryConsume(Skill, Failure))
+				{
+					ReportWarning(Result.Warnings, Budget, MoveTemp(Failure));
+					Budget.bScanLimitReached = true;
+					break;
+				}
+				SeenIds.Add(Skill.Id, Skill.Id);
+				Result.Capabilities.Add(MoveTemp(Skill));
+			}
+		}
+		Result.Capabilities.RemoveAll([&AmbiguousIds](const FCapability& Skill) { return AmbiguousIds.Contains(Skill.Id); });
+		Result.bIncomplete |= Budget.bScanLimitReached;
+		if (Budget.IsCanceled())
+		{
+			Result.bIncomplete = true;
+			Result.Capabilities.Reset();
+		}
+		return Result;
+	}
+
 }

@@ -87,6 +87,22 @@ namespace UE::AgentCapability
 		TArray<FString> Warnings;
 	};
 
+	/** Copied enabled-plugin identity; BaseDirectory may be remapped without changing Name. */
+	struct FPluginSkillSource
+	{
+		FString Name;
+		FString BaseDirectory;
+	};
+
+	struct FPluginSkillScanResult : FCapabilityListResult
+	{
+		/** A root could not be enumerated, discovery stopped at a budget, or the scan was canceled. Individual invalid bundles only produce warnings. */
+		bool bIncomplete = false;
+	};
+
+	/** Reads complete bodies once. Case-colliding identities are excluded. Cancellation discards all records; limits produce a deterministic bounded subset. */
+	AGENTCAPABILITY_API FPluginSkillScanResult ScanPluginSkills(TArray<FPluginSkillSource> Sources, TFunction<bool()>&& IsCanceled = {});
+
 	AGENTCAPABILITY_API FString NormalizeDirectory(const FString& Directory);
 	AGENTCAPABILITY_API TArray<FString> NormalizeAgentPluginDirectories(const TArray<FString>& AgentPluginDirectories);
 	AGENTCAPABILITY_API FCapabilityListResult BuildCapabilityListing(const FDiscoverySettings& Settings, TFunction<bool()>&& IsCanceled);
