@@ -24,6 +24,7 @@
 #if WITH_EDITOR
 #include "CoreGlobals.h"
 #include "ObjectTools.h"
+#include "BlueprintActionDatabase.h"
 #endif
 
 #if WITH_PYTHON
@@ -283,6 +284,14 @@ FPyPendingTypePurge FPyReferenceCollector::FlagUnrealGeneratedTypesForPurgeInter
 
 		// Generated classes are kept alive by the FPyWrapperTypeRegistry ARO, so unregister the type from FPyWrapperTypeRegistry
 		InPythonGeneratedClass->UnregisterGeneratedType();
+
+#if WITH_EDITOR
+		// Classes that aren't transient get Blueprint actions (eg, variable node spawners) that reference the class, so clear them as deleting an asset would
+		if (FBlueprintActionDatabase* ActionDB = FBlueprintActionDatabase::TryGet())
+		{
+			ActionDB->ClearAssetActions(InPythonGeneratedClass);
+		}
+#endif	// WITH_EDITOR
 
 		FlagObjectForPurge(InPythonGeneratedClass, /*bMarkPendingKill*/false);
 		ForEachObjectOfClass(InPythonGeneratedClass,

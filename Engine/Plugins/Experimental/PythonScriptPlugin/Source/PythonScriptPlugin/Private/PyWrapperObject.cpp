@@ -2949,6 +2949,13 @@ bool UPythonGeneratedClass::ReparentDerivedClasses(UPythonGeneratedClass* InOldP
 
 		if (UPythonGeneratedClass* PyDerivedClass = Cast<UPythonGeneratedClass>(DerivedClass))
 		{
+			// A class whose Python resources were released (eg, its content module was unloaded while something still referenced the class)
+			// has no Python type left to re-parent, and is only waiting to be collected
+			if (!PyDerivedClass->PyType)
+			{
+				continue;
+			}
+
 			bSuccess &= !!ReparentClass(PyDerivedClass, InNewParent);
 		}
 	}
