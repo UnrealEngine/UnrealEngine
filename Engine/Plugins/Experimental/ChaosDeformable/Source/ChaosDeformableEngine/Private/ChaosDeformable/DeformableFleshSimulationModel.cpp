@@ -175,14 +175,16 @@ namespace UE::Chaos::Deformable::Private
 			}
 		};
 
+		InOutRenderData.RemapBoneMaps([&TransformToBoneIndex](FBoneIndexType Bone)
+		{
+			return TransformToBoneIndex.IsValidIndex(Bone) ? static_cast<FBoneIndexType>(TransformToBoneIndex[Bone]) : Bone;
+		});
+
 		for (FSkeletalMeshLODRenderData& LODRenderData : InOutRenderData.LODRenderData)
 		{
-			for (FSkelMeshRenderSection& Section : LODRenderData.RenderSections)
-			{
-				RemapBones(Section.BoneMap, /*bUniqueSorted =*/ false);  // Skin weights index the section bone map, so its order must stay
-			}
-			RemapBones(LODRenderData.ActiveBoneIndices, /*bUniqueSorted =*/ true);
-			RemapBones(LODRenderData.RequiredBones, /*bUniqueSorted =*/ true);
+			const bool bUniqueSorted = true;
+			RemapBones(LODRenderData.ActiveBoneIndices, bUniqueSorted);
+			RemapBones(LODRenderData.RequiredBones, bUniqueSorted);
 		}
 	}
 

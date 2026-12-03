@@ -360,13 +360,15 @@ namespace SkeletalMeshConversionUtils
 			Section.RecomputeTangentsVertexMaskChannel = ConvertRecomputeTangentsVertexMaskChannel(InMutableMesh->Surfaces[SurfaceIndex].RecomputeTangentsVertexMaskChannel);
 
 			// InBoneMap contains the bones of all the sections of this LOD. Copy the bones belonging to this section.
-			if (InBoneMap.IsValidIndex(FirstBone + BoneCount - 1))
+			if (BoneCount > 0 && InBoneMap.IsValidIndex(FirstBone + BoneCount - 1))
 			{
-				Section.BoneMap.Append(&InBoneMap[FirstBone], BoneCount);
+				Section.BoneMap = FSkelMeshBoneMap(InBoneMap.Slice(FirstBone, BoneCount));
 			}
 			else
 			{
-				Section.BoneMap.Init(0, BoneCount);
+				TArray<FBoneIndexType> DefaultBoneMap;
+				DefaultBoneMap.Init(0, BoneCount);
+				Section.BoneMap = FSkelMeshBoneMap(MoveTemp(DefaultBoneMap));
 			}
 		}
 

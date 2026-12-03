@@ -1297,7 +1297,8 @@ namespace UE::MLDeformer
 				{
 					continue;
 				}
-				const TArray<FBoneIndexType>& BoneMap = LODData.RenderSections[SectionIndex].BoneMap;
+
+				const TConstArrayView<FBoneIndexType> BoneMap = LODData.RenderSections[SectionIndex].BoneMap;
 
 				// Iterate over all skinning influences.
 				const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();

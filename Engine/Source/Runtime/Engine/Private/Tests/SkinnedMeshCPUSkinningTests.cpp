@@ -69,7 +69,7 @@ namespace
 		FSkelMeshRenderSection& Section = LOD.RenderSections.AddDefaulted_GetRef();
 		Section.BaseVertexIndex = 0;
 		Section.NumVertices = NumTestVertices;
-		Section.BoneMap = { 0, 1 };
+		Section.BoneMap = FSkelMeshBoneMap(TArray<FBoneIndexType>{ 0, 1 });
 
 		TArray<FSkinWeightInfo> WeightInfos;
 		WeightInfos.Init(VertexWeights, NumTestVertices);

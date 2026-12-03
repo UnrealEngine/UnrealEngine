@@ -73,7 +73,7 @@ void FGLTFMeshSection::Init(const SectionArrayType& Sections, const IndexType* S
 	for (const int32 SectionIndex : SectionIndices)
 	{
 		const typename SectionArrayType::ElementType& Section = Sections[SectionIndex];
-		const TArray<FBoneIndexType>& BoneMap = GetBoneMap(Section);
+		const TConstArrayView<FBoneIndexType> BoneMap = GetBoneMap(Section);
 
 		const uint32 IndexOffset = GetIndexOffset(Section);
 		const uint32 IndexCount = Section.NumTriangles * 3;
@@ -105,7 +105,7 @@ void FGLTFMeshSection::Init(const SectionArrayType& Sections, const IndexType* S
 
 		if (BoneMap.Num() > 0)
 		{
-			BoneMaps.Add(BoneMap);
+			BoneMaps.Emplace(BoneMap.GetData(), BoneMap.Num());
 
 			if (const FBoneIndexType* MaxSectionBoneIndex = Algo::MaxElement(BoneMap))
 			{
@@ -135,13 +135,12 @@ uint32 FGLTFMeshSection::GetIndexOffset(const FSkelMeshRenderSection& Section)
 	return Section.BaseIndex;
 }
 
-const TArray<FBoneIndexType>& FGLTFMeshSection::GetBoneMap(const FStaticMeshSection& Section)
+TConstArrayView<FBoneIndexType> FGLTFMeshSection::GetBoneMap(const FStaticMeshSection& Section)
 {
-	static const TArray<FBoneIndexType> BoneMap = {};
-	return BoneMap;
+	return {};
 }
 
-const TArray<FBoneIndexType>& FGLTFMeshSection::GetBoneMap(const FSkelMeshRenderSection& Section)
+TConstArrayView<FBoneIndexType> FGLTFMeshSection::GetBoneMap(const FSkelMeshRenderSection& Section)
 {
 	return Section.BoneMap;
 }

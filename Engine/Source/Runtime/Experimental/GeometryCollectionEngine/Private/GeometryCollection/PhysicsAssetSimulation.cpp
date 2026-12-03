@@ -49,7 +49,7 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 	}
 
 	const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
-	const TArray<FBoneIndexType>& SkeletalBoneMap = SkelMeshRenderData->LODRenderData[0].RenderSections[0].BoneMap;
+	const TConstArrayView<FBoneIndexType> SkeletalBoneMap = SkelMeshRenderData->LODRenderData[0].RenderSections[0].BoneMap;
 
 	const TArray<USkeletalBodySetup*> &SkeletalBodySetups = PhysicsAsset->SkeletalBodySetups;
 	Params.BoneHierarchy.InitPreAdd(SkeletalBodySetups.Num());

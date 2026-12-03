@@ -727,7 +727,7 @@ TUniquePtr<FSkeletalMeshRenderData> FClothEngineTools::BuildSimPreviewRenderData
 		Section.BaseVertexIndex = VertexOffset;
 		Section.NumVertices = Positions.Num();
 		Section.MaxBoneInfluences = MAX_TOTAL_INFLUENCES;
-		Section.BoneMap = MoveTemp(SectionBoneMap);
+		Section.BoneMap = FSkelMeshBoneMap(MoveTemp(SectionBoneMap));
 		Section.ClothingData.AssetGuid = Asset.GetAssetGuid(ModelIndex);
 		Section.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
 	}

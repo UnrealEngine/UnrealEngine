@@ -122,7 +122,8 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 		},
 	};
 
-	const TArray<FBoneIndexType> UnifiedBoneMap = { 0 };
+	const FBoneIndexType RootBoneIndex = 0;
+	const FSkelMeshBoneMap UnifiedBoneMap(MakeArrayView(&RootBoneIndex, 1));
 	const TArray<FVector3f> Positions = { FVector3f::ZeroVector };
 	const bool bNeedsCPUAccess = false;
 
@@ -136,7 +137,9 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 
 			if (TestCase.bHasUnifiedBoneMap)
 			{
-				LODData->UnifiedBoneMap = UnifiedBoneMap;
+				FSkelMeshRenderSection& Section = LODData->RenderSections.AddDefaulted_GetRef();
+				Section.BoneMap = UnifiedBoneMap;
+				Section.bUnifiedBoneMap = true;
 			}
 
 			RenderData.LODRenderData.Add(LODData);

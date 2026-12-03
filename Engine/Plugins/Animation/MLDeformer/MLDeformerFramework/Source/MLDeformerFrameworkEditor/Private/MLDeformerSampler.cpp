@@ -158,7 +158,8 @@ namespace UE::MLDeformer
 		{
 			return FMatrix44f::Identity;
 		}
-		const TArray<FBoneIndexType>& BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
+
+		const TConstArrayView<FBoneIndexType> BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
 
 		// Init the matrix at full zeros.
 		FMatrix44f InvSkinningTransform = FMatrix44f(FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector, FVector3f::ZeroVector);
@@ -223,7 +224,8 @@ namespace UE::MLDeformer
 		{
 			return WorldDelta;
 		}
-		const TArray<FBoneIndexType>& BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
+
+		const TConstArrayView<FBoneIndexType> BoneMap = SkelMeshLODData.RenderSections[SectionIndex].BoneMap;
 
 		FQuat4f QuatSum = FQuat4f(0, 0, 0, 0);
 

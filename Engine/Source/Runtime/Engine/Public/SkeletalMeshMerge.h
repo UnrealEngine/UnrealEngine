@@ -22,6 +22,7 @@ class USkeletalMesh;
 class USkeletalMeshSocket;
 class USkeleton;
 class FSkeletalMeshLODRenderData;
+class FSkelMeshBoneMap;
 struct FSkelMeshRenderSection;
 
 struct FRefPoseOverride
@@ -284,7 +285,7 @@ private:
 	* @param LODIdx - current LOD to process
 	*/
 	template<typename VertexDataType>
-	void GenerateLODModel( int32 LODIdx);
+	void GenerateLODModel(int32 LODIdx, const TArray<FNewSectionInfo>& NewSectionArray, const FSkelMeshBoneMap& SharedUnifiedBoneMap);
 
 	/**
 	* Generate the list of sections that need to be created along with info needed to merge sections

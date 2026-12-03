@@ -218,7 +218,7 @@ bool FSkinningBoneLayoutTest::RunTest(const FString& Parameters)
 		Section.NumVertices = NumVertices;
 		Section.NumTriangles = NumTriangles;
 		Section.bDisabled = bDisabled;
-		Section.BoneMap = MoveTemp(BoneMap);
+		Section.BoneMap = FSkelMeshBoneMap(MoveTemp(BoneMap));
 	};
 
 	const bool bDisabled = true;

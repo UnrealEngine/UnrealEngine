@@ -5040,7 +5040,8 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 				ImportedSection.NumTriangles = RenderSection.NumTriangles;
 				ImportedSection.BaseIndex = RenderSection.BaseIndex;
 				ImportedSection.BaseVertexIndex = RenderSection.BaseVertexIndex;
-				ImportedSection.BoneMap = RenderSection.BoneMap;
+				ImportedSection.BoneMap.Reset(RenderSection.BoneMap.Num());
+				ImportedSection.BoneMap.Append(RenderSection.BoneMap.GetData(), RenderSection.BoneMap.Num());
 
 				// Add bones to remove
 				CalculateBonesToRemove(LODRenderData, SkeletalMesh->GetRefSkeleton(), SkeletalMesh->GetLODInfo(LODIndex)->BonesToRemove);

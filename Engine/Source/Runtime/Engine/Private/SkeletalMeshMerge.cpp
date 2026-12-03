@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SkeletalMeshMerge.h"
+#include "Algo/BinarySearch.h"
 #include "Algo/Unique.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
@@ -82,16 +83,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	switch( NumUVs )\
 	{\
 	case 1:\
-		GenerateLODModel< VertexType<1> >( LODIdx + StripTopLODs );\
+		GenerateLODModel< VertexType<1> >( LODIdx + StripTopLODs, PerLODNewSections[LODIdx], SharedUnifiedBoneMap );\
 		break;\
 	case 2:\
-		GenerateLODModel< VertexType<2> >( LODIdx + StripTopLODs );\
+		GenerateLODModel< VertexType<2> >( LODIdx + StripTopLODs, PerLODNewSections[LODIdx], SharedUnifiedBoneMap );\
 		break;\
 	case 3:\
-		GenerateLODModel< VertexType<3> >( LODIdx + StripTopLODs );\
+		GenerateLODModel< VertexType<3> >( LODIdx + StripTopLODs, PerLODNewSections[LODIdx], SharedUnifiedBoneMap );\
 		break;\
 	case 4:\
-		GenerateLODModel< VertexType<4> >( LODIdx + StripTopLODs );\
+		GenerateLODModel< VertexType<4> >( LODIdx + StripTopLODs, PerLODNewSections[LODIdx], SharedUnifiedBoneMap );\
 		break;\
 	default:\
 		checkf(false, TEXT("Invalid number of UV sets.  Must be between 0 and 4") );\
@@ -230,6 +231,42 @@ bool FSkeletalMeshMerge::FinalizeMesh()
 
 		// process each LOD for the new merged mesh
 		MergeMesh->AllocateResourceForRendering();
+
+		TArray<TArray<FNewSectionInfo>> PerLODNewSections;
+		PerLODNewSections.SetNum(MaxNumLODs);
+		for (int32 LODIdx = 0; LODIdx < MaxNumLODs; ++LODIdx)
+		{
+			GenerateNewSectionArray(PerLODNewSections[LODIdx], LODIdx + StripTopLODs);
+		}
+
+		bool bAnySourceHasUnifiedBoneMap = false;
+		for (USkeletalMesh* SrcMesh : SrcMeshList)
+		{
+			const FSkeletalMeshRenderData* SrcResource = SrcMesh ? SrcMesh->GetResourceForRendering() : nullptr;
+			if (SrcResource && SrcResource->HasUnifiedBoneMap())
+			{
+				bAnySourceHasUnifiedBoneMap = true;
+				break;
+			}
+		}
+
+		FSkelMeshBoneMap SharedUnifiedBoneMap;
+		if (bAnySourceHasUnifiedBoneMap)
+		{
+			TArray<FBoneIndexType> UnifiedBoneMap;
+			for (const TArray<FNewSectionInfo>& NewSections : PerLODNewSections)
+			{
+				for (const FNewSectionInfo& NewSectionInfo : NewSections)
+				{
+					UnifiedBoneMap.Append(NewSectionInfo.MergedBoneMap);
+				}
+			}
+
+			UnifiedBoneMap.Sort();
+			UnifiedBoneMap.SetNum(Algo::Unique(UnifiedBoneMap));
+			SharedUnifiedBoneMap = FSkelMeshBoneMap(MoveTemp(UnifiedBoneMap));
+		}
+
 		for (int32 LODIdx = 0; LODIdx < MaxNumLODs; LODIdx++)
 		{
 			const FSkeletalMeshLODInfo* LODInfoPtr = MergeMesh->GetLODInfo(LODIdx);
@@ -244,7 +281,6 @@ bool FSkeletalMeshMerge::FinalizeMesh()
 			}
 		}
 
-		// Initialize the render data's unified bone map from the LOD storage.
 		FSkeletalMeshRenderData* MergeResource = MergeMesh->GetResourceForRendering();
 		if (MergeResource)
 		{
@@ -287,7 +323,7 @@ void FSkeletalMeshMerge::MergeBoneMap( TArray<FBoneIndexType>& MergedBoneMap, TA
 	}
 }
 
-static void BoneMapToNewRefSkel(const TArray<FBoneIndexType>& InBoneMap, const TArray<int32>& SrcToDestRefSkeletonMap, TArray<FBoneIndexType>& OutBoneMap)
+static void BoneMapToNewRefSkel(TConstArrayView<FBoneIndexType> InBoneMap, const TArray<int32>& SrcToDestRefSkeletonMap, TArray<FBoneIndexType>& OutBoneMap)
 {
 	OutBoneMap.Empty();
 	OutBoneMap.AddUninitialized(InBoneMap.Num());
@@ -458,7 +494,7 @@ void FSkeletalMeshMerge::CopyVertexFromSource(VertexDataType& DestVert, const FS
 * @param LODIdx - current LOD to process
 */
 template<typename VertexDataType>
-void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
+void FSkeletalMeshMerge::GenerateLODModel(int32 LODIdx, const TArray<FNewSectionInfo>& NewSectionArray, const FSkelMeshBoneMap& SharedUnifiedBoneMap)
 {
 	// add the new LOD model entry
 	FSkeletalMeshRenderData* MergeResource = MergeMesh->GetResourceForRendering();
@@ -469,10 +505,6 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 	// add the new LOD info entry
 	FSkeletalMeshLODInfo& MergeLODInfo = MergeMesh->AddLODInfo();
 	MergeLODInfo.ScreenSize = MergeLODInfo.LODHysteresis = UE_MAX_FLT;
-
-	// generate an array with info about new sections that need to be created
-	TArray<FNewSectionInfo> NewSectionArray;
-	GenerateNewSectionArray( NewSectionArray, LODIdx );
 
 	uint32 MaxIndex = 0;
 
@@ -493,7 +525,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 
 	for( int32 CreateIdx=0; CreateIdx < NewSectionArray.Num(); CreateIdx++ )
 	{
-		FNewSectionInfo& NewSectionInfo = NewSectionArray[CreateIdx];
+		const FNewSectionInfo& NewSectionInfo = NewSectionArray[CreateIdx];
 
 		// ActiveBoneIndices contains all the bones used by the verts from all the sections of this LOD model
 		// Add the bones used by this new section
@@ -507,7 +539,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 
 		// set the new bonemap from the merged sections
 		// these are the bones that will be used by this new section
-		Section.BoneMap = NewSectionInfo.MergedBoneMap;
+		Section.BoneMap = FSkelMeshBoneMap(NewSectionInfo.MergedBoneMap);
 
 		// init vert totals
 		Section.NumVertices = 0;
@@ -551,7 +583,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 		// iterate over all of the sections that need to be merged together
 		for( int32 MergeIdx=0; MergeIdx < NewSectionInfo.MergeSections.Num(); MergeIdx++ )
 		{
-			FMergeSectionInfo& MergeSectionInfo = NewSectionInfo.MergeSections[MergeIdx];
+			const FMergeSectionInfo& MergeSectionInfo = NewSectionInfo.MergeSections[MergeIdx];
 			int32 SourceLODIdx = FMath::Min(LODIdx, MergeSectionInfo.SkelMesh->GetResourceForRendering()->LODRenderData.Num()-1);
 
 			// Take the max UV density for each UVChannel between all sections that are being merged.
@@ -754,67 +786,37 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 		}
 	}
 
-	// If any source mesh uses unified bone indices, unify the merged output's bone maps too.
-	// This ensures the merged mesh is compatible with GPU instance LOD and single-pass skinning.
+	if (!SharedUnifiedBoneMap.IsEmpty())
 	{
-		bool bAnySourceHasUnifiedBoneMap = false;
-		for (USkeletalMesh* SrcMesh : SrcMeshList)
+		bSourceUse16BitBoneIndex = bSourceUse16BitBoneIndex || SharedUnifiedBoneMap.Num() > (MAX_uint8 + 1);
+
+		const TConstArrayView<FBoneIndexType> UnifiedBoneMapView(SharedUnifiedBoneMap);
+		TArray<uint32> RemapTable;
+		for (FSkelMeshRenderSection& Section : MergeLODData.RenderSections)
 		{
-			if (SrcMesh && SrcMesh->GetResourceForRendering() && SrcMesh->GetResourceForRendering()->HasUnifiedBoneMap())
+			RemapTable.SetNumUninitialized(Section.BoneMap.Num(), EAllowShrinking::No);
+			for (int32 OldIndex = 0; OldIndex < Section.BoneMap.Num(); ++OldIndex)
 			{
-				bAnySourceHasUnifiedBoneMap = true;
-				break;
+				const int32 UnifiedIndex = Algo::BinarySearch(UnifiedBoneMapView, Section.BoneMap[OldIndex]);
+				check(UnifiedIndex != INDEX_NONE);
+				RemapTable[OldIndex] = (uint32)UnifiedIndex;
 			}
-		}
 
-		if (bAnySourceHasUnifiedBoneMap)
-		{
-			// Build unified bone map from the union of all merged section bone maps.
-			TArray<FBoneIndexType> UnifiedBoneMap;
-			for (const FSkelMeshRenderSection& Section : MergeLODData.RenderSections)
+			for (uint32 VertIdx = 0; VertIdx < Section.NumVertices; ++VertIdx)
 			{
-				UnifiedBoneMap.Append(Section.BoneMap);
-			}
-			UnifiedBoneMap.Sort();
-			UnifiedBoneMap.SetNum(Algo::Unique(UnifiedBoneMap));
+				FSkinWeightInfo& Weight = MergedSkinWeightBuffer[Section.BaseVertexIndex + VertIdx];
 
-			// Remap each section's vertex bone indices from per-section bone map space to unified space,
-			// then overwrite the section's bone map with the unified map.
-			for (FSkelMeshRenderSection& Section : MergeLODData.RenderSections)
-			{
-				// Build remap: OldBoneMapIndex -> UnifiedBoneMapIndex
-				TArray<uint32> RemapTable;
-				RemapTable.SetNumUninitialized(Section.BoneMap.Num());
-				for (int32 OldIndex = 0; OldIndex < Section.BoneMap.Num(); ++OldIndex)
+				for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
 				{
-					const int32 UnifiedIndex = UnifiedBoneMap.Find(Section.BoneMap[OldIndex]);
-					check(UnifiedIndex != INDEX_NONE);
-					RemapTable[OldIndex] = (uint32)UnifiedIndex;
-				}
-
-				// Remap vertex bone indices in the merged vertex buffer for this section's vertices.
-				for (uint32 VertIdx = 0; VertIdx < Section.NumVertices; ++VertIdx)
-				{
-					FSkinWeightInfo& Weight = MergedSkinWeightBuffer[Section.BaseVertexIndex + VertIdx];
-
-					for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+					if (Weight.InfluenceWeights[InfluenceIndex] > 0)
 					{
-						if (Weight.InfluenceWeights[InfluenceIndex] > 0)
-						{
-							Weight.InfluenceBones[InfluenceIndex] = (FBoneIndexType)RemapTable[Weight.InfluenceBones[InfluenceIndex]];
-						}
+						Weight.InfluenceBones[InfluenceIndex] = (FBoneIndexType)RemapTable[Weight.InfluenceBones[InfluenceIndex]];
 					}
 				}
-
-				Section.BoneMap = UnifiedBoneMap;
-				Section.bUnifiedBoneMap = true;
 			}
 
-			// Set the unified bone map on the LOD render data (points into the first section's BoneMap storage).
-			if (!MergeLODData.RenderSections.IsEmpty())
-			{
-				MergeLODData.UnifiedBoneMap = MergeLODData.RenderSections[0].BoneMap;
-			}
+			Section.BoneMap = SharedUnifiedBoneMap;
+			Section.bUnifiedBoneMap = true;
 		}
 	}
 

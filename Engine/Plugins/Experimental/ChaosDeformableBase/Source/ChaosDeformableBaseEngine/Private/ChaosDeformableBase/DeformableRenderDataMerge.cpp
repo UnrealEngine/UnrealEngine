@@ -406,23 +406,26 @@ namespace UE::Chaos::DeformableAssetBase
 	namespace
 	{
 	// Remap a section bone map to the merged skeleton. Bones missing from the bone map fall back to the root bone.
-	void RemapSectionBoneMap(const TArray<int32>& BoneMap, TArray<FBoneIndexType>& InOutSectionBoneMap)
+	FSkelMeshBoneMap RemapSectionBoneMap(const TArray<int32>& BoneMap, TConstArrayView<FBoneIndexType> SourceSectionBoneMap)
 	{
-		for (FBoneIndexType& BoneIndex : InOutSectionBoneMap)
+		TArray<FBoneIndexType> RemappedBoneMap;
+		RemappedBoneMap.Reserve(SourceSectionBoneMap.Num());
+		for (const FBoneIndexType SourceBoneIndex : SourceSectionBoneMap)
 		{
-			if (BoneMap.IsValidIndex(BoneIndex))
+			if (BoneMap.IsValidIndex(SourceBoneIndex))
 			{
-				BoneIndex = BoneMap[BoneIndex];
+				RemappedBoneMap.Add(static_cast<FBoneIndexType>(BoneMap[SourceBoneIndex]));
 			}
 			else
 			{
-				// Usually a flesh asset with no skeletal mesh but a multi-bone collection
 				UE_LOGF(LogChaosDeformableRenderDataMerge, Warning,
 					"Section bone %u out of range for the piece reference skeleton (size %d); using root.",
-					BoneIndex, BoneMap.Num());
-				BoneIndex = 0;
+					SourceBoneIndex, BoneMap.Num());
+				RemappedBoneMap.Add(0);
 			}
 		}
+
+		return FSkelMeshBoneMap(MoveTemp(RemappedBoneMap));
 	}
 	}  // namespace
 
@@ -585,15 +588,13 @@ namespace UE::Chaos::DeformableAssetBase
 				OutRenderSection.RecomputeTangentsVertexMaskChannel = RenderSection.RecomputeTangentsVertexMaskChannel;
 				OutRenderSection.BaseVertexIndex = RenderSection.BaseVertexIndex + VertexOffset;
 				OutRenderSection.ClothMappingDataLODs = RenderSection.ClothMappingDataLODs;
-				OutRenderSection.BoneMap = RenderSection.BoneMap;
+				OutRenderSection.BoneMap = RemapSectionBoneMap(BoneMap, RenderSection.BoneMap);
 				OutRenderSection.NumVertices = RenderSection.NumVertices;
 				OutRenderSection.MaxBoneInfluences = RenderSection.MaxBoneInfluences;
 				OutRenderSection.CorrespondClothAssetIndex = PieceIndex != INDEX_NONE ? PieceIndexOffset + PieceIndex : INDEX_NONE;
 				OutRenderSection.ClothingData = RenderSection.ClothingData;
 				OutRenderSection.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
 				OutRenderSection.bDisabled = RenderSection.bDisabled;
-
-				RemapSectionBoneMap(BoneMap, OutRenderSection.BoneMap);
 			}
 		}
 
@@ -690,7 +691,8 @@ namespace UE::Chaos::DeformableAssetBase
 			OutSection.ClothMappingDataLODs = SourceSection.ClothMappingDataLODs;
 
 			// Copy BoneMap directly (already in merged skeleton space)
-			OutSection.BoneMap = SourceSection.BoneMap;
+			OutSection.BoneMap.Reset(SourceSection.BoneMap.Num());
+			OutSection.BoneMap.Append(SourceSection.BoneMap.GetData(), SourceSection.BoneMap.Num());
 
 			// Reconstruct FSoftSkinVertex array from vertex buffers
 			const uint32 SectionBaseVertex = SourceSection.BaseVertexIndex;

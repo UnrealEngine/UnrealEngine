@@ -240,16 +240,13 @@ void FReRootSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 	// re-derives it from the imported model, so remap it the same way.
 	if (FSkeletalMeshRenderData* RenderData = Copy->GetResourceForRendering())
 	{
+		RenderData->RemapBoneMaps([&OldToNew](FBoneIndexType Bone)
+		{
+			return static_cast<FBoneIndexType>(OldToNew[Bone]);
+		});
+
 		for (FSkeletalMeshLODRenderData& LOD : RenderData->LODRenderData)
 		{
-			for (FSkelMeshRenderSection& Sec : LOD.RenderSections)
-			{
-				for (FBoneIndexType& B : Sec.BoneMap)
-				{
-					B = static_cast<FBoneIndexType>(OldToNew[B]);
-				}
-			}
-
 			TArray<FBoneIndexType> NewRequired;
 			NewRequired.Reserve(LOD.RequiredBones.Num());
 			for (const FBoneIndexType B : LOD.RequiredBones)

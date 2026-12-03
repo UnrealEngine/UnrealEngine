@@ -160,11 +160,11 @@ public:
 		return UnifiedBoneMap;
 	}
 
-	/** Initialize the render data's unified bone map from the last LOD's storage. Call after LOD render data is fully built. */
-	void InitUnifiedBoneMapFromLODs()
-	{
-		UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().GetUnifiedBoneMap() : TConstArrayView<FBoneIndexType>{};
-	}
+	/** Populate the shared unified bone map from LOD sections and alias every section to it. */
+	ENGINE_API void InitUnifiedBoneMapFromLODs();
+
+	/** Remaps bone indices across all LOD sections, keeping unified bone maps shared. */
+	ENGINE_API void RemapBoneMaps(TFunctionRef<FBoneIndexType(FBoneIndexType)> RemapFunc);
 
 	ENGINE_API bool HasValidNaniteData() const;
 
@@ -172,7 +172,7 @@ public:
 
 private:
 	/** When populated, all sections share the same unified bone map across LODs. */
-	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
+	FSkelMeshBoneMap UnifiedBoneMap;
 
 	/** Count the number of LODs that are inlined and not streamable. Starting from the last LOD and stopping at the first non inlined LOD. */
 	int32 GetNumNonStreamingLODs() const;

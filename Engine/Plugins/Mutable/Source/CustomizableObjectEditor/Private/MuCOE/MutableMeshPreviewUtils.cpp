@@ -409,11 +409,13 @@ namespace MutableMeshPreviewUtils
 			
 
 			// Ensure there's at least one bone in the BoneMap of each render section, the root.
+			const FBoneIndexType RootBoneIndex = 0;
+			const FSkelMeshBoneMap RootBoneMap(MakeArrayView(&RootBoneIndex, 1));
 			for (FSkelMeshRenderSection& RenderSection : LODResource.RenderSections)
 			{
 				if (RenderSection.BoneMap.IsEmpty())
 				{
-					RenderSection.BoneMap.Add(0);
+					RenderSection.BoneMap = RootBoneMap;
 				}
 			}
 

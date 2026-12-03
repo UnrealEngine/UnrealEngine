@@ -38,8 +38,8 @@ private:
 	static uint32 GetIndexOffset(const FStaticMeshSection& Section);
 	static uint32 GetIndexOffset(const FSkelMeshRenderSection& Section);
 
-	static const TArray<FBoneIndexType>& GetBoneMap(const FStaticMeshSection& Section);
-	static const TArray<FBoneIndexType>& GetBoneMap(const FSkelMeshRenderSection& Section);
+	static TConstArrayView<FBoneIndexType> GetBoneMap(const FStaticMeshSection& Section);
+	static TConstArrayView<FBoneIndexType> GetBoneMap(const FSkelMeshRenderSection& Section);
 };
 
 #undef UE_API

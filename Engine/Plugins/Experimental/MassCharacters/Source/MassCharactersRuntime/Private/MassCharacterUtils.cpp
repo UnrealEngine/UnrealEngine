@@ -115,7 +115,7 @@ namespace UE::MassCharacters
 			TArray<uint16> Remap;
 			for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
 			{
-				const TArray<FBoneIndexType>& OldBoneMap = Section.BoneMap;
+				const TConstArrayView<FBoneIndexType> OldBoneMap = Section.BoneMap;
 				Remap.Reset(OldBoneMap.Num());
 				Remap.AddUninitialized(OldBoneMap.Num());
 				for (int32 LocalIdx = 0; LocalIdx < OldBoneMap.Num(); ++LocalIdx)
@@ -140,17 +140,12 @@ namespace UE::MassCharacters
 			}
 		}
 
-		static void ApplyUnifiedBoneMap(FSkeletalMeshLODRenderData& LODData, const TArray<FBoneIndexType>& UnifiedMap)
+		static void ApplyUnifiedBoneMap(FSkeletalMeshLODRenderData& LODData, const FSkelMeshBoneMap& UnifiedMap)
 		{
 			for (FSkelMeshRenderSection& Section : LODData.RenderSections)
 			{
 				Section.BoneMap = UnifiedMap;
 				Section.bUnifiedBoneMap = true;
-			}
-
-			if (LODData.RenderSections.Num() > 0)
-			{
-				LODData.UnifiedBoneMap = LODData.RenderSections[0].BoneMap;
 			}
 		}
 
@@ -260,10 +255,11 @@ namespace UE::MassCharacters
 
 		for (FUnifiedBoneMapConversionData& MeshData : MeshDatas)
 		{
+			const FSkelMeshBoneMap SharedUnifiedMap(MoveTemp(MeshData.UnifiedMap));
 			for (FSkeletalMeshLODRenderData& LODData : MeshData.RenderData->LODRenderData)
 			{
 				Private::RemapLODSkinWeightBoneIndices(MeshData, LODData);
-				Private::ApplyUnifiedBoneMap(LODData, MeshData.UnifiedMap);
+				Private::ApplyUnifiedBoneMap(LODData, SharedUnifiedMap);
 				if (MeshData.RenderData->IsInitialized())
 				{
 					LODData.SkinWeightVertexBuffer.BeginInitResources();
@@ -376,11 +372,12 @@ namespace UE::MassCharacters
 			for (FUnifiedBoneMapConversionTask* Instance : PendingInstances)
 			{
 				FUnifiedBoneMapConversionData& MeshData = *Instance->Data;
+				const FSkelMeshBoneMap SharedUnifiedMap(MoveTemp(MeshData.UnifiedMap));
 				for (int32 LODIndex = 0; LODIndex < MeshData.RenderData->LODRenderData.Num(); ++LODIndex)
 				{
 					FSkeletalMeshLODRenderData& LODData = MeshData.RenderData->LODRenderData[LODIndex];
 					Swap(LODData.SkinWeightVertexBuffer, *Instance->Data->SkinWeightBuffers[LODIndex]);
-					Private::ApplyUnifiedBoneMap(LODData, MeshData.UnifiedMap);
+					Private::ApplyUnifiedBoneMap(LODData, SharedUnifiedMap);
 					if (MeshData.RenderData->IsInitialized())
 					{
 						LODData.SkinWeightVertexBuffer.BeginInitResources();

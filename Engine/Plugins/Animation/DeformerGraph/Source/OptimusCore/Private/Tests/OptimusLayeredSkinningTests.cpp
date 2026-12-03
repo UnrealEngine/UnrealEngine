@@ -52,13 +52,17 @@ namespace UE::Optimus::LayeredSkinningTests
 
 		TArray<FSkinWeightInfo> Weights;
 		Weights.Reserve(NumVertices);
+		TArray<FBoneIndexType> SectionBoneMap;
+		SectionBoneMap.Reserve(NumVertices);
 		for (const int32 BoneIndex : BoneIndices)
 		{
 			FSkinWeightInfo& Weight = Weights.AddZeroed_GetRef();
-			Weight.InfluenceBones[0] = static_cast<FBoneIndexType>(Section.BoneMap.Num());
+			Weight.InfluenceBones[0] = static_cast<FBoneIndexType>(SectionBoneMap.Num());
 			Weight.InfluenceWeights[0] = MAX_uint16;
-			Section.BoneMap.Add(static_cast<FBoneIndexType>(BoneIndex));
+			SectionBoneMap.Add(static_cast<FBoneIndexType>(BoneIndex));
 		}
+
+		Section.BoneMap = FSkelMeshBoneMap(MoveTemp(SectionBoneMap));
 
 		FSkinWeightVertexBuffer& WeightBuffer = LODData->SkinWeightVertexBuffer;
 		WeightBuffer.SetNeedsCPUAccess(true);

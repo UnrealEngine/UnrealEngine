@@ -17,6 +17,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Rendering/SkinWeightProfile.h"
+#include "Templates/RefCounting.h"
 
 class FStripDataFlags;
 class USkinnedAsset;
@@ -24,6 +25,148 @@ class USkinnedAsset;
 class FSkeletalMeshLODModel;
 struct FSkeletalMeshVertexAttributeInfo;
 #endif // WITH_EDITOR
+
+/** Immutable ref-counted bone index map shared across sections and LODs. */
+class FSkelMeshBoneMap
+{
+	struct FStorage : public TRefCountingMixin<FStorage>
+	{
+		TArray<FBoneIndexType> Bones;
+	};
+
+	TRefCountPtr<FStorage> Storage;
+
+	static TRefCountPtr<FStorage> CreateStorage(TConstArrayView<FBoneIndexType> InBones)
+	{
+		if (InBones.IsEmpty())
+		{
+			return {};
+		}
+
+		TRefCountPtr<FStorage> Result(new FStorage());
+		Result->Bones.Append(InBones.GetData(), InBones.Num());
+		return Result;
+	}
+
+	static TRefCountPtr<FStorage> CreateStorage(TArray<FBoneIndexType>&& InBones)
+	{
+		if (InBones.IsEmpty())
+		{
+			return {};
+		}
+
+		TRefCountPtr<FStorage> Result(new FStorage());
+		Result->Bones = MoveTemp(InBones);
+		return Result;
+	}
+
+public:
+	using ElementType = FBoneIndexType;
+	using SizeType = int32;
+
+	FSkelMeshBoneMap() = default;
+	FSkelMeshBoneMap(const FSkelMeshBoneMap&) = default;
+	FSkelMeshBoneMap(FSkelMeshBoneMap&&) = default;
+	~FSkelMeshBoneMap() = default;
+
+	explicit FSkelMeshBoneMap(TConstArrayView<FBoneIndexType> InBones)
+		: Storage(CreateStorage(InBones))
+	{
+	}
+
+	explicit FSkelMeshBoneMap(TArray<FBoneIndexType>&& InBones)
+		: Storage(CreateStorage(MoveTemp(InBones)))
+	{
+	}
+
+	FSkelMeshBoneMap& operator=(const FSkelMeshBoneMap&) = default;
+	FSkelMeshBoneMap& operator=(FSkelMeshBoneMap&&) = default;
+
+	const FBoneIndexType* GetData() const
+	{
+		return Storage.IsValid() ? Storage->Bones.GetData() : nullptr;
+	}
+
+	int32 Num() const
+	{
+		return Storage.IsValid() ? Storage->Bones.Num() : 0;
+	}
+
+	bool IsEmpty() const
+	{
+		return Num() == 0;
+	}
+
+	bool IsValidIndex(int32 Index) const
+	{
+		return Index >= 0 && Index < Num();
+	}
+
+	FBoneIndexType operator[](int32 Index) const
+	{
+		check(IsValidIndex(Index));
+		return Storage->Bones[Index];
+	}
+
+	const FBoneIndexType* begin() const
+	{
+		return GetData();
+	}
+
+	const FBoneIndexType* end() const
+	{
+		return GetData() + Num();
+	}
+
+	bool Contains(FBoneIndexType BoneIndex) const
+	{
+		return Find(BoneIndex) != INDEX_NONE;
+	}
+
+	int32 Find(FBoneIndexType BoneIndex) const
+	{
+		return Storage.IsValid() ? Storage->Bones.Find(BoneIndex) : INDEX_NONE;
+	}
+
+	bool operator==(const FSkelMeshBoneMap& Other) const
+	{
+		if (Storage.GetReference() == Other.Storage.GetReference())
+		{
+			return true;
+		}
+
+		const int32 Count = Num();
+		if (Count != Other.Num())
+		{
+			return false;
+		}
+
+		return Count == 0 || FMemory::Memcmp(GetData(), Other.GetData(), static_cast<SIZE_T>(Count) * sizeof(FBoneIndexType)) == 0;
+	}
+
+	bool IsSharedWith(const FSkelMeshBoneMap& Other) const
+	{
+		return Storage.IsValid() && Storage.GetReference() == Other.Storage.GetReference();
+	}
+
+	void Reset()
+	{
+		Storage.SafeRelease();
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Storage.IsValid() ? sizeof(FStorage) + Storage->Bones.GetAllocatedSize() : 0;
+	}
+
+	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshBoneMap& BoneMap);
+};
+
+template <>
+struct TIsContiguousContainer<FSkelMeshBoneMap>
+{
+	static constexpr bool Value = true;
+};
 
 struct FSkelMeshRenderSection
 {
@@ -77,7 +220,7 @@ struct FSkelMeshRenderSection
 	TArray<TArray<FMeshToMeshVertData>> ClothMappingDataLODs;
 
 	/** The bones which are used by the vertices of this section. Indices of bones in the USkeletalMesh::RefSkeleton array */
-	TArray<FBoneIndexType> BoneMap;
+	FSkelMeshBoneMap BoneMap;
 
 	/** The number of vertices in this section. */
 	uint32 NumVertices;
@@ -199,9 +342,6 @@ public:
 
 	TArray<FBoneIndexType> RequiredBones;
 
-	/** When populated, all sections share the same unified bone map across this LOD. */
-	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
-
 	uint32 BuffersSize;
 
 	/** Precooked ray tracing geometry. Used as source data to build skeletal mesh instance ray tracing geometry. */
@@ -287,7 +427,7 @@ public:
 	{
 		FBuildSettings() {}
 
-		TConstArrayView<uint16> UnifiedBoneMap;
+		FSkelMeshBoneMap UnifiedBoneMap;
 		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
 		bool bBuildHalfEdgeBuffers = false;
 		/**
@@ -320,12 +460,12 @@ public:
 
 	inline bool HasUnifiedBoneMap() const
 	{
-		return !UnifiedBoneMap.IsEmpty();
+		return !RenderSections.IsEmpty() && RenderSections[0].bUnifiedBoneMap && !RenderSections[0].BoneMap.IsEmpty();
 	}
 
 	inline TConstArrayView<FBoneIndexType> GetUnifiedBoneMap() const
 	{
-		return UnifiedBoneMap;
+		return HasUnifiedBoneMap() ? TConstArrayView<FBoneIndexType>(RenderSections[0].BoneMap) : TConstArrayView<FBoneIndexType>{};
 	}
 
 	uint32 GetNumVertices() const

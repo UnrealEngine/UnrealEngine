@@ -282,14 +282,13 @@ void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMa
 	}
 }
 
-inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
+static TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 {
 	FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
 	check(SkelMeshModel);
 
 	bool bOptimizeForInstancing = false;
-
-	for (int32 LODIndex = 0; LODIndex < Owner->GetLODNum(); LODIndex++)
+	for (int32 LODIndex = 0; LODIndex < Owner->GetLODNum(); ++LODIndex)
 	{
 		const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);
 		check(LODInfo);
@@ -301,8 +300,7 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 	}
 
 	TArray<FBoneIndexType> UnifiedBoneMap;
-
-	if (bOptimizeForInstancing)
+	if (bOptimizeForInstancing && !SkelMeshModel->LODModels.IsEmpty())
 	{
 		USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner);
 
@@ -584,10 +582,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
 			check(SkelMeshModel);
 
-			TArray<FBoneIndexType> UnifiedBoneMapStorage = BuildUnifiedBoneMap(Owner);
-
-			// Assign to the temporary storage for BuildLODModel. This is reassigned after the loop to the last LOD's value which is permanent storage.
-			UnifiedBoneMap = UnifiedBoneMapStorage;
+			UnifiedBoneMap = FSkelMeshBoneMap(BuildUnifiedBoneMap(Owner));
 
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
@@ -632,9 +627,6 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}
-
-			// Point the render data's unified bone map at the last LOD's storage.
-			InitUnifiedBoneMapFromLODs();
 
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 
@@ -1215,4 +1207,88 @@ bool FSkeletalMeshRenderData::IsLODDataReady() const
 	}
 
 	return bIsReady;
+}
+
+void FSkeletalMeshRenderData::InitUnifiedBoneMapFromLODs()
+{
+	FSkelMeshBoneMap SharedBoneMap;
+	bool bAllShared = true;
+
+	for (const FSkeletalMeshLODRenderData& LODData : LODRenderData)
+	{
+		for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+		{
+			if (!Section.bUnifiedBoneMap || Section.BoneMap.IsEmpty())
+			{
+				UnifiedBoneMap.Reset();
+				return;
+			}
+
+			if (SharedBoneMap.IsEmpty())
+			{
+				SharedBoneMap = Section.BoneMap;
+			}
+			else if (!Section.BoneMap.IsSharedWith(SharedBoneMap))
+			{
+				bAllShared = false;
+				if (Section.BoneMap != SharedBoneMap)
+				{
+					UnifiedBoneMap.Reset();
+					return;
+				}
+			}
+		}
+	}
+
+	UnifiedBoneMap = SharedBoneMap;
+	if (!UnifiedBoneMap.IsEmpty() && !bAllShared)
+	{
+		for (FSkeletalMeshLODRenderData& LODData : LODRenderData)
+		{
+			for (FSkelMeshRenderSection& Section : LODData.RenderSections)
+			{
+				Section.BoneMap = UnifiedBoneMap;
+			}
+		}
+	}
+}
+
+void FSkeletalMeshRenderData::RemapBoneMaps(TFunctionRef<FBoneIndexType(FBoneIndexType)> RemapFunc)
+{
+	FSkelMeshBoneMap RemappedUnifiedBoneMap;
+	if (!UnifiedBoneMap.IsEmpty())
+	{
+		TArray<FBoneIndexType> RemappedBones;
+		RemappedBones.SetNumUninitialized(UnifiedBoneMap.Num());
+		for (int32 Index = 0; Index < UnifiedBoneMap.Num(); ++Index)
+		{
+			RemappedBones[Index] = RemapFunc(UnifiedBoneMap[Index]);
+		}
+
+		RemappedUnifiedBoneMap = FSkelMeshBoneMap(MoveTemp(RemappedBones));
+	}
+
+	for (FSkeletalMeshLODRenderData& LODData : LODRenderData)
+	{
+		for (FSkelMeshRenderSection& Section : LODData.RenderSections)
+		{
+			if (Section.BoneMap.IsSharedWith(UnifiedBoneMap))
+			{
+				Section.BoneMap = RemappedUnifiedBoneMap;
+			}
+			else
+			{
+				TArray<FBoneIndexType> RemappedSectionBones;
+				RemappedSectionBones.SetNumUninitialized(Section.BoneMap.Num());
+				for (int32 Index = 0; Index < Section.BoneMap.Num(); ++Index)
+				{
+					RemappedSectionBones[Index] = RemapFunc(Section.BoneMap[Index]);
+				}
+
+				Section.BoneMap = FSkelMeshBoneMap(MoveTemp(RemappedSectionBones));
+			}
+		}
+	}
+
+	UnifiedBoneMap = MoveTemp(RemappedUnifiedBoneMap);
 }

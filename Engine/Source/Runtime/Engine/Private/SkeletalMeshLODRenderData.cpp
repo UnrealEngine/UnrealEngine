@@ -151,6 +151,27 @@ static bool ShouldSerializeWireframeData(const FArchive& InAr, const FStripDataF
 }
 
 
+FArchive& operator<<(FArchive& Ar, FSkelMeshBoneMap& BoneMap)
+{
+	if (Ar.IsLoading())
+	{
+		TArray<FBoneIndexType> Bones;
+		Ar << Bones;
+		BoneMap = FSkelMeshBoneMap(MoveTemp(Bones));
+	}
+	else if (BoneMap.Storage.IsValid())
+	{
+		Ar << BoneMap.Storage->Bones;
+	}
+	else
+	{
+		TArray<FBoneIndexType> EmptyBones;
+		Ar << EmptyBones;
+	}
+
+	return Ar;
+}
+
 // Serialization.
 FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 {
@@ -230,7 +251,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 		constexpr uint32 UnifiedBoneMapBit = 1u << 31;
 		uint32 PackedBits = S.MaxBoneInfluences | (S.bUnifiedBoneMap ? UnifiedBoneMapBit : 0);
 		Ar << PackedBits;
-		S.bUnifiedBoneMap   = (PackedBits &  UnifiedBoneMapBit) != 0;
+		S.bUnifiedBoneMap = (PackedBits & UnifiedBoneMapBit) != 0;
 		S.MaxBoneInfluences = (PackedBits & ~UnifiedBoneMapBit);
 	}
 	else
@@ -584,7 +605,6 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.bVisibleInRayTracing = ModelSection.bVisibleInRayTracing;
 		NewRenderSection.BaseVertexIndex = ModelSection.BaseVertexIndex;
 		NewRenderSection.ClothMappingDataLODs = ModelSection.ClothMappingDataLODs;
-		NewRenderSection.BoneMap = ModelSection.BoneMap;
 		NewRenderSection.NumVertices = ModelSection.NumVertices;
 		NewRenderSection.MaxBoneInfluences = ModelSection.MaxBoneInfluences;
 		NewRenderSection.CorrespondClothAssetIndex = ModelSection.CorrespondClothAssetIndex;
@@ -594,15 +614,12 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		
 		if (UnifiedBoneIndices.IsValid())
 		{
-			NewRenderSection.BoneMap = UnifiedBoneIndices.GetBoneMap();
+			NewRenderSection.BoneMap = InBuildSettings.UnifiedBoneMap;
 			NewRenderSection.bUnifiedBoneMap = true;
-
-			// Assign the bone map up the chain to the LOD.
-			UnifiedBoneMap = NewRenderSection.BoneMap;
 		}
 		else
 		{
-			NewRenderSection.BoneMap = ModelSection.BoneMap;
+			NewRenderSection.BoneMap = FSkelMeshBoneMap(ModelSection.BoneMap);
 			NewRenderSection.bUnifiedBoneMap = false;
 		}
 	}
@@ -763,10 +780,10 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	// defeating the purpose of unified maps and causing rendering artifacts.
 	if (UnifiedBoneIndices.IsValid() && RenderSections.Num() > 0)
 	{
-		const TArray<FBoneIndexType>& ReferenceBoneMap = RenderSections[0].BoneMap;
+		const FSkelMeshBoneMap& ReferenceBoneMap = RenderSections[0].BoneMap;
 		for (int32 SectionIndex = 1; SectionIndex < RenderSections.Num(); ++SectionIndex)
 		{
-			const TArray<FBoneIndexType>& SectionBoneMap = RenderSections[SectionIndex].BoneMap;
+			const FSkelMeshBoneMap& SectionBoneMap = RenderSections[SectionIndex].BoneMap;
 			if (SectionBoneMap.Num() != ReferenceBoneMap.Num())
 			{
 				UE_LOGF(LogSkeletalMesh, Error,
@@ -1358,8 +1375,6 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	{
 		Ar << RenderSections;
 		Ar << ActiveBoneIndices;
-
-		UnifiedBoneMap = !RenderSections.IsEmpty() && RenderSections[0].bUnifiedBoneMap ? RenderSections[0].BoneMap : TConstArrayView<FBoneIndexType>();
 
 #if WITH_EDITOR
 		if (Ar.IsSaving())

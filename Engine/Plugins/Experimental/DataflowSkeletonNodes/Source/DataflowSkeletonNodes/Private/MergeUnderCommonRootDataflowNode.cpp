@@ -114,12 +114,13 @@ namespace
 		// model, so make sure we shift that too or the merged skin weights land on the wrong bones.
 		if (FSkeletalMeshRenderData* RenderData = Copy->GetResourceForRendering())
 		{
+			RenderData->RemapBoneMaps([](FBoneIndexType Bone)
+			{
+				return static_cast<FBoneIndexType>(Bone + 1);
+			});
+
 			for (FSkeletalMeshLODRenderData& LOD : RenderData->LODRenderData)
 			{
-				for (FSkelMeshRenderSection& Sec : LOD.RenderSections)
-				{
-					ShiftIndices(Sec.BoneMap);
-				}
 				ShiftAndIncludePelvis(LOD.RequiredBones);
 				ShiftAndIncludePelvis(LOD.ActiveBoneIndices);
 			}
