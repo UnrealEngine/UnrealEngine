@@ -210,10 +210,16 @@ bool FWasmPlatformMisc::SupportsTouchInput()
 	return bSupports;
 }
 
+bool FWasmPlatformMisc::HasTouchPrimaryPointer()
+{
+	static const bool bHas = (TouchScreen() & 2) != 0;
+	return bHas;
+}
+
 bool FWasmPlatformMisc::GetUseVirtualJoysticks()
 {
 	// As on Android: -joystick on the command line means the game is played with a gamepad
-	static const bool bUse = (TouchScreen() & 2) != 0 && !FParse::Param(FCommandLine::Get(), TEXT("joystick"));
+	static const bool bUse = HasTouchPrimaryPointer() && !FParse::Param(FCommandLine::Get(), TEXT("joystick"));
 	return bUse;
 }
 

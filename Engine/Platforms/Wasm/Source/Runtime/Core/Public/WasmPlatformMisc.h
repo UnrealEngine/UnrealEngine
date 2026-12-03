@@ -41,7 +41,9 @@ struct FWasmPlatformMisc : public FGenericPlatformMisc
 	static CORE_API void CreateGuid(struct FGuid& Result);
 	/** The device has a touch screen (the browser reports touch points) */
 	static CORE_API bool SupportsTouchInput();
-	/** Touch is the device's primary pointer (a phone or a tablet), so the player controller shows its touch interface */
+	/** Touch is the device's primary pointer (a phone or a tablet): text boxes need the on-screen keyboard there */
+	static CORE_API bool HasTouchPrimaryPointer();
+	/** HasTouchPrimaryPointer without -joystick, so the player controller shows its touch interface */
 	static CORE_API bool GetUseVirtualJoysticks();
 
 	/** No debugger to break into: ensures log and continue (the generic answer, true, turns each ensure into a trap) */

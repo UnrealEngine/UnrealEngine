@@ -3,6 +3,7 @@
 #include "WasmPlatformApplicationMisc.h"
 #include "Null/NullApplication.h"
 #include "WasmApplication.h"
+#include "HAL/PlatformMisc.h"
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 #include <emscripten/proxying.h>
@@ -21,6 +22,19 @@ void FWasmPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 	if (bFromMainLoop && GWasmApplication)
 	{
 		GWasmApplication->PumpMessages(0.0f);
+	}
+}
+
+bool FWasmPlatformApplicationMisc::RequiresVirtualKeyboard()
+{
+	return FPlatformMisc::HasTouchPrimaryPointer() || FGenericPlatformApplicationMisc::RequiresVirtualKeyboard();
+}
+
+void FWasmPlatformApplicationMisc::SetPageTextField(EWasmPageTextField Field)
+{
+	if (GWasmApplication)
+	{
+		GWasmApplication->PageTextField = Field;
 	}
 }
 

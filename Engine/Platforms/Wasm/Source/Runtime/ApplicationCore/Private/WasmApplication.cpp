@@ -705,9 +705,34 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
 		const FEvent& Event = Events[Index];
+		// A key the page field took going down is the field's going up too, also when the field has closed since: Slate never
+		// saw it go down
+		const bool bPageFieldKeyUp = Event.Type == FEvent::EType::KeyUp && PageTextFieldKeysDown.Remove(Event.Code) > 0;
+		if (bPageFieldKeyUp || IsPageTextFieldKey(Event))
+		{
+			// Not a key Slate saw go down before the field took the keyboard (its repeats come here): that key up is Slate's
+			if (Event.Type == FEvent::EType::KeyDown && !KeysDown.Contains(Event.Code))
+			{
+				PageTextFieldKeysDown.Add(Event.Code);
+			}
+			// A paste key's slot is not left waiting: the page field took the paste itself
+			if (Event.Type == FEvent::EType::KeyDown && Event.ClipboardKey == uint8(UE::Wasm::Clipboard::EKey::Paste))
+			{
+				UE::Wasm::Clipboard::EAnswer Answer;
+				FString Text;
+				Clipboard.ResolvePasteKey(Event.ClipboardSeq, 0.0, 0.0, Answer, Text);
+			}
+			if (bLogAll)
+			{
+				UE_LOG(LogWasmInput, Display, TEXT("Wasm input: key code %d char %u left to the page text field"), Event.Code, Event.Character);
+			}
+			continue;
+		}
 		switch (Event.Type)
 		{
 		case FEvent::EType::KeyDown:
+			// Still held when the field closed and repeating: Slate's from here on, its key up too
+			PageTextFieldKeysDown.Remove(Event.Code);
 			// A paste key goes with its own text (UE-411653): it and every event after it wait, in order, until its slot resolves
 			if (Event.ClipboardKey == uint8(UE::Wasm::Clipboard::EKey::Paste))
 			{
@@ -869,6 +894,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		{
 			const TSet<int32> Held = MoveTemp(KeysDown);
 			KeysDown.Reset();
+			PageTextFieldKeysDown.Reset();
 			for (const int32 Code : Held)
 			{
 				MessageHandler->OnKeyUp(Code, 0, false);
@@ -882,6 +908,39 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			UE_LOG(LogWasmInput, Display, TEXT("Wasm input: %s code %d char %u at (%.0f, %.0f) delta (%.1f, %.1f)"),
 				Names[int32(Event.Type)], Event.Code, Event.Character, Event.X, Event.Y, Event.DX, Event.DY);
 		}
+	}
+}
+
+bool FWasmApplication::IsPageTextFieldKey(const FEvent& Event) const
+{
+	if (PageTextField == EWasmPageTextField::None)
+	{
+		return false;
+	}
+	switch (Event.Type)
+	{
+	case FEvent::EType::KeyChar:
+		return true;
+	case FEvent::EType::KeyDown:
+	case FEvent::EType::KeyUp:
+	{
+		constexpr int32 TabKeyCode = 9;
+		constexpr int32 EnterKeyCode = 13;
+		constexpr int32 EscapeKeyCode = 27;
+		constexpr int32 FirstModifierKeyCode = 160;
+		constexpr int32 LastModifierKeyCode = 165;
+		const bool bModifier = Event.Code >= FirstModifierKeyCode && Event.Code <= LastModifierKeyCode;
+		const bool bTextBoxKey = Event.Code == EscapeKeyCode || Event.Code == TabKeyCode
+			|| (Event.Code == EnterKeyCode && PageTextField == EWasmPageTextField::SingleLine);
+		if (bModifier || bTextBoxKey)
+		{
+			return false;
+		}
+		// A key Slate saw go down before the field took the keyboard still gets its key up
+		return !(Event.Type == FEvent::EType::KeyUp && KeysDown.Contains(Event.Code));
+	}
+	default:
+		return false;
 	}
 }
 
