@@ -891,7 +891,7 @@ namespace ShaderPrint
 		}
 
 		FShaderPrintSetup Setup(View);
-		Setup.bEnabled = IsSupported(View.GetShaderPlatform());
+		Setup.bEnabled = IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ShaderPrint;
 		Setup.MaxCharacterCount = Setup.bEnabled ? GetMaxCharacterCount() : 0;
 		Setup.MaxStateCount = Setup.bEnabled ? GetMaxWidgetCount() : 0;
 		Setup.MaxLineCount = Setup.bEnabled ? GetMaxLineCount() : 0;
