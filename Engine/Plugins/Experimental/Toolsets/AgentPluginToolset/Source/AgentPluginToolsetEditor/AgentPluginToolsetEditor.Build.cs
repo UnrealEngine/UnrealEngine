@@ -4,6 +4,7 @@ using UnrealBuildTool;
 
 public class AgentPluginToolsetEditor : ModuleRules
 {
+	// Configures the editor module's build dependencies and include rules.
 	public AgentPluginToolsetEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
@@ -22,6 +23,7 @@ public class AgentPluginToolsetEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"PropertyEditor",
 				"Settings",
 				"Slate",
 				"SlateCore",

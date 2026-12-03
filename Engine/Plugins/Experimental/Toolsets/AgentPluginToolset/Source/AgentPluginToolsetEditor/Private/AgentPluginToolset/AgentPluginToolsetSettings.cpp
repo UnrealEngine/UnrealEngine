@@ -43,4 +43,17 @@ void UAgentPluginToolsetSettings::PostEditChangeProperty(FPropertyChangedEvent& 
 		ApplySettings();
 	}
 }
+
+// An undo or a redo restores only the property, so this override saves and applies the restored directories.
+// A transaction on the default object also records the other objects of the class. SaveConfig on one of them
+// copies its directories into the default object, so only the default object saves and applies.
+void UAgentPluginToolsetSettings::PostEditUndo()
+{
+	Super::PostEditUndo();
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SaveConfig();
+		ApplySettings();
+	}
+}
 #endif
