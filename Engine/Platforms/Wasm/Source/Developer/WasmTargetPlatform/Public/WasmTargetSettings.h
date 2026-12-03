@@ -317,6 +317,22 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
 	bool bTargetDesktopTier = false;
 
+	// ---- Input --------------------------------------------------------------------------------------------------------
+	// The on-screen keyboard's text bar (FWasmPlatformTextField): on a phone or a tablet a text box's text shows in a bar above
+	// the keyboard while the player types. Read by the game when a text box first asks for the keyboard
+
+	/** How long the text bar waits before it shows, in milliseconds, counted from the moment the browser reports the
+	 *  keyboard. A browser reports it when the keyboard starts to slide up and gives no word of when it has arrived, so this
+	 *  is the wait that brings the bar in over the last stretch of the slide: 150 fits Android's slide (about 275 ms).
+	 *  0 shows the bar at once, over the game until the keyboard reaches it */
+	UPROPERTY(EditAnywhere, config, Category = "Input", meta = (ClampMin = "0", ClampMax = "1000", DisplayName = "Keyboard text bar reveal delay (ms)"))
+	int32 KeyboardTextBarRevealDelayMs = 150;
+
+	/** How long the text bar takes to fade in after that wait, in milliseconds (the Android setting's
+	 *  VirtualKeyboardInputFadeInMs). 0 shows it without a fade */
+	UPROPERTY(EditAnywhere, config, Category = "Input", meta = (ClampMin = "0", ClampMax = "1000", DisplayName = "Keyboard text bar fade-in (ms)"))
+	int32 KeyboardTextBarFadeInMs = 100;
+
 	// ---- Threading and sound ------------------------------------------------------------------------------------------
 	// Per device class, read by the page (wasm-compat.js threading()) from the metas UAT writes: ue-threads-ios|android|desktop
 	// (single, threaded), ue-sound-* (1, 0) and ue-pool-* (0: automatic). A link's ?threads=1|0 and ?sound=1|0 override them

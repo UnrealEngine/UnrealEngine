@@ -467,6 +467,55 @@ a paste reads the engine's own text.
   macOS browsers skip while Command is held), a Slate menu's Paste reading the browser's clipboard (it reads the engine's text:
   the browser gives a page the clipboard only in a paste event), and paste formats other than plain text.
 
+### The on-screen keyboard
+
+On a phone or a tablet (touch points and a coarse primary pointer) a Slate text box asks for the browser's on-screen keyboard
+(`FWasmPlatformTextField`). A browser opens it only for a focused text field of the page, so the engine adds three hidden fields
+to `document.body` the first time a text box asks: `input#ue-text-field` (one line), `input#ue-text-password` (a password
+box) and `textarea#ue-text-area` (several lines).
+
+- **Hidden**: a field no text box is using is not rendered (`display:none`) and holds no text: it cannot take the focus or
+  a touch, assistive technology does not list it, and the text box's text, a password too, is not left in the page. The
+  field of a text box whose keyboard is not up (a hardware keyboard, a keyboard the player closed) is 1 CSS pixel,
+  transparent, fixed at the page's top left corner, and takes no pointer events.
+  The fields say their text can be selected (`user-select: text`), whatever the page says for the rest: Safari opens no
+  keyboard for a field that inherits `user-select: none`.
+- **Password boxes** have a password input of their own, so the browser masks the characters, gives its password keyboard
+  (no suggestions) and may offer its password manager. A browser remembers that a field has held a password (Safari keeps
+  its Passwords bar on it), which is why the one-line field is never used for one. On a phone in landscape in Safari the keyboard,
+  Safari's form bar and its Passwords bar together cover the page, the text bar included; a page can neither see nor
+  remove those bars.
+- **The bar**: while the keyboard is up (the visual viewport is more than 80 CSS pixels shorter than the page) the focused
+  field is a white bar with black 16px text across the bottom of the visual viewport, just above the keyboard, inside the
+  left and right safe-area insets and above everything else on the page. The keyboard can cover the game's own text box
+  (in landscape it covers most of the screen), so the player sees and edits the text in the bar, as with the native Android
+  keyboard's input field. The field is hidden again when the keyboard closes. The bar waits 150 ms after the keyboard is
+  first seen up and then fades in over 100 ms: Chrome on Android reports the smaller visual viewport when the keyboard
+  starts to slide up, and a bar shown at once hung over the game until the keyboard reached it. A browser does not say
+  when the keyboard has arrived, so both numbers are project settings, `KeyboardTextBarRevealDelayMs` and
+  `KeyboardTextBarFadeInMs` in `[/Script/WasmTargetPlatform.WasmTargetSettings]` (Project Settings, the web platform's
+  page, Input); 0 turns the wait or the fade off. A keyboard the browser does
+  not report (a floating one, a hardware one) gets no bar; the text box shows the text as it is typed.
+
+- **Show**: the engine sets the field's text to the text box's, picks its `inputmode` from the box's keyboard type (`text`,
+  `decimal`, `url`, `email`) and focuses it. A browser opens the keyboard only inside a user activation, so the engine also
+  focuses the field in the tap's own `touchend` (a capture listener on `window`).
+- **Typing**: each `input` event's whole text becomes the text box's text. While a field has the keyboard, the keys typed
+  into it edit that field only: of its key events Slate gets Escape, Tab, the modifiers and, for a one-line box, Enter, so
+  Enter commits and Escape cancels as with a hardware keyboard. Every other key (letters from a hardware keyboard,
+  Backspace, Delete, the arrows, the clipboard shortcuts) is the field's, and the text box follows the field's text. Slate
+  editing with those keys as well left the text box with its own edit, made at its own caret.
+- **Hide**: when the text box loses Slate's focus the engine blurs the field and empties it, and the keyboard closes.
+- **Canvas size**: while a text box has the keyboard the engine sets the canvas's inline `height` to its current CSS height
+  in pixels (the keyboard changes the page's bottom safe-area inset and with it the canvas's box, and a canvas given a new
+  size is cleared, which flashed the game). It puts the page's own value back at the first window `resize` after the
+  keyboard is no longer wanted and after a second without one. At a `resize` that changes the window's width (a rotation)
+  it sets the height again, to the canvas's CSS height in the new orientation.
+- A page of its own must leave the fields focusable and must not cancel their `keydown` or `beforeinput` events.
+  `Module.ueTextField` is the engine's state for them, not a hook.
+- Not yet: the game's text box shows its caret at the end of the text, not where the bar's caret is; the bar has the
+  page's look, not the game's.
+
 ## Installing the game (progressive web app)
 
 Opt-in: set `bInstallable=True` in the project's `[/Script/WasmTargetPlatform.WasmTargetSettings]` (Project Settings >
