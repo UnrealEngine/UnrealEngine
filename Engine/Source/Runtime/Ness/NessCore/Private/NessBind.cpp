@@ -525,7 +525,18 @@ static void ValidateSpec(const FStructDeclaration& Decl, FStructSpec Spec)
 	check(MakeMemoryView(GetBoundMetadataPtr(Decl), Decl.NumMembers * Decl.MemberMetadataSize).EqualBytes(Spec.Metadata.Data));
 }
 
-static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TConstArrayView<FInnerId> InnerIds, const FSchemaBinding& Binding)
+static bool MatchesDeclaredTypes(const FStructDeclaration& Decl, const FSchemaBinding& Binding)
+{
+	TConstArrayView<FMemberType> Declared(Decl.GetTypes(), Decl.NumMembers + Decl.NumInnerRanges);
+	TConstArrayView<FMemberBindType> Bound(Binding.Members, Binding.NumMembers + Binding.NumInnerRanges);
+	return Algo::Compare(Declared, Bound, [](FMemberType DeclType, FMemberBindType BindType)
+	{
+		const FMemberType BoundType = ToMemberType(BindType);
+		return DeclType == BoundType || (DeclType.IsStruct() && BoundType.IsStruct());
+	});
+}
+
+static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TConstArrayView<FInnerId> InnerIds, const FSchemaBinding& Binding, const FDebugIds& Debug)
 {
 	const uint16 Num = IntCastChecked<uint16>(Info.MemberNames.Num());
 
@@ -538,7 +549,8 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 		ValidateSpec(*Out, Info);
 		check(Out->NumInnerIds == Binding.NumInnerIds);
 		check(Out->NumInnerRanges == Binding.NumInnerRanges);
-		// Todo: check Out->GetTypes() matches Binding.Members
+		checkf(MatchesDeclaredTypes(*Out, Binding), TEXT("'%s' is already declared with other member types"), *Debug.Print(Info.Id));
+		checkf(Algo::Compare(MakeArrayView(Out->GetInnerIds(), Out->NumInnerIds), InnerIds), TEXT("'%s' is already declared with other inner ids"), *Debug.Print(Info.Id));
 		IncRef(Out);
 		return;
 	}
@@ -641,7 +653,7 @@ void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Mem
 		}
 	}
 	check(InnerIds.Num() == Schema->NumInnerIds);
-	DeclareOrValidate(/* in-out */ At(Spec.Id), Spec, InnerIds, *Schema);
+	DeclareOrValidate(/* in-out */ At(Spec.Id), Spec, InnerIds, *Schema, Debug);
 }
 
 void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Members, FStructDeclarationPtr&& InDecl)
