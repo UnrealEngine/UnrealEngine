@@ -221,11 +221,6 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 		return nullptr;
 	}
 
-	static struct FOneTimeInit
-	{
-		FOneTimeInit() { HooksSystemInit(); }
-	} OneTimeInit;
-
 	FName EmptyName;
 	FLoadingHooks::FState State = {
 		.LinkerLoad = Linker,
@@ -284,6 +279,8 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeProperties);
+
 	check(Archive != nullptr);
 	return Hooks->OnSerializeProperties(*Archive, Object);
 }
@@ -312,7 +309,9 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 	{
 		return false;
 	}
-	
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeObject);
+
 	return Hooks->OnSerializeObject(*Linker, Object);
 }
 
@@ -370,6 +369,7 @@ void SetEngineHooks(EHookMode Mode)
 	if (bLoad)
 	{
 		Thunk = LoadThunk;
+		HooksSystemInit();
 	}
 
 	if (bSave)
