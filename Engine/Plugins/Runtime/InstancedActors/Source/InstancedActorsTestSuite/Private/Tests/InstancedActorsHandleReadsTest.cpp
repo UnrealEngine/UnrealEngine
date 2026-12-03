@@ -9,6 +9,7 @@
 #include "GameplayTagContainer.h"
 #include "InstancedActorsData.h"
 #include "InstancedActorsEditorScriptingLibrary.h"
+#include "InstancedActorsEditorSubsystem.h"
 #include "InstancedActorsManager.h"
 #include "InstancedActorsScriptingTestTypes.h"
 #include "InstancedActorsSubsystem.h"
@@ -279,6 +280,33 @@ void FInstancedActorsHandleReadsSpec::Define()
 			const FInstancedActorsInstanceHandle Empty = ScriptedHandleByIndex(&InstanceData, 0, Raise);
 			TestTrue(TEXT("No instances: raise"), Raise.Contains(TEXT("has no instances")));
 			TestFalse(TEXT("No instances: no handle"), Empty.IsValid());
+		});
+	});
+
+	Describe(TEXT("Get Instance Handle (by Index) Blueprint node"), [this]()
+	{
+		It(TEXT("returns handles by the spawned entities once the manager spawned them"), [this]()
+		{
+			FGameWorldFixture Game;
+			if (!TestTrue(TEXT("Game world ready"), Game.IsReady()))
+			{
+				return;
+			}
+			UInstancedActorsData& InstanceData = *Game.InstanceData;
+			// the spawned state SpawnEntities leaves, built by hand: the transforms consumed, one live entity and one removed slot
+			InstanceData.InstanceTransforms.Reset();
+			InstanceData.Entities.SetNum(2);
+			InstanceData.Entities[0] = FMassEntityHandle(/*InIndex*/1, /*InSerialNumber*/1);
+			const FInstancedActorsInstanceHandle Live = UInstancedActorsEditorSubsystem::GetInstanceHandle(&InstanceData, 0);
+			TestTrue(TEXT("Index 0: the slot's handle"), Live == FInstancedActorsInstanceHandle(InstanceData, FInstancedActorsInstanceIndex(0)));
+			TestTrue(TEXT("Index 0: live"), UInstancedActorsEditorScriptingLibrary::IsLiveInstance(Live));
+			const FInstancedActorsInstanceHandle Removed = UInstancedActorsEditorSubsystem::GetInstanceHandle(&InstanceData, 1);
+			TestTrue(TEXT("Index 1: the slot's handle"), Removed == FInstancedActorsInstanceHandle(InstanceData, FInstancedActorsInstanceIndex(1)));
+			AddExpectedMessage(TEXT("Invalid data, returning default handle."), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("Index 2: no handle"), UInstancedActorsEditorSubsystem::GetInstanceHandle(&InstanceData, 2).IsValid());
+
+			// nothing later in the fixture may see the fake entities
+			InstanceData.Entities.Reset();
 		});
 	});
 

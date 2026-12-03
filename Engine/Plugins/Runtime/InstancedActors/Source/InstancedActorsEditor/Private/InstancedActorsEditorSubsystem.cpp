@@ -6,7 +6,7 @@
 
 FInstancedActorsInstanceHandle UInstancedActorsEditorSubsystem::GetInstanceHandle(UInstancedActorsData* InstanceData, int32 Index)
 {
-	if (!InstanceData || Index < 0 || Index >= InstanceData->InstanceTransforms.Num())
+	if (!InstanceData || Index < 0 || Index >= InstanceData->GetNumInstances())
 	{
 		UE_LOGF(LogInstancedActors, Error, "Invalid data, returning default handle.");
 		return FInstancedActorsInstanceHandle();
