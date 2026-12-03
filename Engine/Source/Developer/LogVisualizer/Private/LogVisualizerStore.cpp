@@ -668,6 +668,8 @@ namespace UE::LogVisualizer::Private
 				return MakeError(FString::Printf(TEXT("'%s' is %lld bytes; files over %lld bytes are not loaded.")
 					, *FullPath, TotalSize, MaxFileSize));
 			}
+			// no string in the file is longer than the file, so a length read from damaged bytes fails the read instead of allocating it
+			Ar.ArMaxSerializeSize = TotalSize;
 
 			int32 FirstTag = 0;
 			if (TotalSize >= static_cast<int64>(sizeof(int32)))

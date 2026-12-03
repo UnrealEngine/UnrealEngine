@@ -53,12 +53,28 @@ namespace UE::VisualLogger::Private
 		return Context;
 	}
 
+	// file input can be damaged, so a name string that failed to read or is too long for an FName is an archive error, not an FName assert
+	static bool IsLoadedNameStringValid(FArchive& Ar, const FString& String)
+	{
+		if (Ar.IsError() || String.Len() >= NAME_SIZE)
+		{
+			Ar.SetError();
+			return false;
+		}
+		return true;
+	}
+
 	static void SerializeName(FArchive& Ar, FName& Name, FSerializeContext& Context)
 	{
 		if (Ar.IsLoading())
 		{
 			FString String;
 			Ar << String;
+			if (!IsLoadedNameStringValid(Ar, String))
+			{
+				Name = NAME_None;
+				return;
+			}
 			if (String == Context.LastNameStr)
 			{
 				Name = Context.LastName;
@@ -838,7 +854,7 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, FName& Name)
 	{
 		FString StringName;
 		Ar << StringName;
-		Name = FName(StringName);
+		Name = UE::VisualLogger::Private::IsLoadedNameStringValid(Ar, StringName) ? FName(StringName) : FName();
 	}
 	else
 	{
