@@ -4,6 +4,22 @@
 
 namespace Harmonix::Midi::Ops
 {
+	namespace PulseGeneratorPrivate
+	{
+		// The first pulse at or after Now, on the interval grid offset from the top of Now's bar.
+		FMusicTimestamp FirstPulseAtOrAfter(const FMusicTimeInterval& Interval, const FTimeSignature& TimeSignature, const FMusicTimestamp& Now)
+		{
+			FMusicTimestamp Pulse{ Now.Bar, 1.0f };
+			IncrementTimestampByOffset(Pulse, Interval, TimeSignature);
+			const bool bCanStep = Interval.Interval != EMidiClockSubdivisionQuantization::None && TimeSignature.Numerator > 0 && TimeSignature.Denominator > 0;
+			while (bCanStep && Pulse < Now)
+			{
+				IncrementTimestampByInterval(Pulse, Interval, TimeSignature);
+			}
+			return Pulse;
+		}
+	}
+
 	void FPulseGenerator::Enable(const bool bEnable)
 	{
 		Enabled = bEnable;
@@ -47,16 +63,8 @@ namespace Harmonix::Midi::Ops
 			CurrentTimeSignature = *TimeSignature;
 			bTimeSigIsValid = CurrentTimeSignature.Numerator > 0 && CurrentTimeSignature.Denominator > 0;
 			
-			// Find the next pulse and line up phase with the current bar
 			const FMusicTimestamp ClockCurrentTimestamp = MidiClock.GetMusicTimestampAtBlockOffset(0);
-			FPulse& PulseOn = NextPulses.Add_GetRef(FPulse::On(FMusicTimestamp()));
-			PulseOn.Timestamp.Bar = ClockCurrentTimestamp.Bar;
-			PulseOn.Timestamp.Beat = 1;
-			IncrementTimestampByOffset(PulseOn.Timestamp, Interval, CurrentTimeSignature);
-			while (bIntervalIsValid && bTimeSigIsValid && PulseOn.Timestamp < ClockCurrentTimestamp)
-			{
-				IncrementTimestampByInterval(PulseOn.Timestamp, Interval, CurrentTimeSignature);
-			}
+			NextPulses.Add(FPulse::On(PulseGeneratorPrivate::FirstPulseAtOrAfter(Interval, CurrentTimeSignature, ClockCurrentTimestamp)));
 		}
 		
 		using namespace HarmonixMetasound;
@@ -142,13 +150,7 @@ namespace Harmonix::Midi::Ops
 				{
 					// When we seek, reset the pulse phase to the current bar
 					const FMusicTimestamp ClockCurrentTimestamp = MidiClock.GetSongMapEvaluator().TickToMusicTimestamp(AsSeek->NewNextTick);
-					Pulse.Timestamp.Bar = ClockCurrentTimestamp.Bar;
-					Pulse.Timestamp.Beat = 1;
-					IncrementTimestampByOffset(Pulse.Timestamp, Interval, CurrentTimeSignature);
-					while (bIntervalIsValid && bTimeSigIsValid && Pulse.Timestamp < ClockCurrentTimestamp)
-					{
-						IncrementTimestampByInterval(Pulse.Timestamp, Interval, CurrentTimeSignature);
-					}
+					Pulse.Timestamp = PulseGeneratorPrivate::FirstPulseAtOrAfter(Interval, CurrentTimeSignature, ClockCurrentTimestamp);
 				}
 			}
 		}
