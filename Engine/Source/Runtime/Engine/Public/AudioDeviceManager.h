@@ -395,6 +395,9 @@ private:
 	// Called exclusively by the FAudioDeviceHandle dtor.
 	ENGINE_API void DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InWorld);
 
+	static void TearDownDevice(FAudioDevice* InDevice);
+	void ProcessPendingReleases();
+
 	/** Application enters background handler */
 	ENGINE_API void AppWillEnterBackground();
 	
@@ -498,6 +501,14 @@ private:
 	 * DeviceMapCriticalSection. The order isn't meaningful.
 	 */
 	TArray<Audio::FDeviceId> DevicesToUpdate;
+
+	/**
+	 * Handle releases from off the game thread, or from a delegate broadcast while the device map is held, which
+	 * ProcessPendingReleases runs on the game thread. Guarded by DeviceMapCriticalSection.
+	 */
+	TArray<TPair<Audio::FDeviceId, TWeakObjectPtr<UWorld>>> PendingReleases;
+
+	bool bProcessingPendingReleases = false;
 
 	/* Counter used by GetNewDeviceID() to generate a unique ID for a given audio device. */
 	uint32 DeviceIDCounter;

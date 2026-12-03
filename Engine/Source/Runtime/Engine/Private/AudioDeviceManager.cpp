@@ -13,6 +13,7 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
 #include "Sound/SoundSubmix.h"
 #include "UObject/UObjectIterator.h"
 
@@ -59,6 +60,29 @@ FAutoConsoleVariableRef CVarFlushAudioRenderCommandsOnSuspend(
 	TEXT("When set to 1, ensures that we pump through all pending commands to the audio thread and audio render thread on app suspension.\n")
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
+
+namespace AudioDeviceManagerPrivate
+{
+	// Nonzero while this thread holds the device map around delegate broadcasts. A release there is deferred, since
+	// tearing a device down suspends the audio thread, which may be waiting on the map.
+	static thread_local int32 GDeviceMapLockDepth = 0;
+
+	struct FDeviceMapScopeLock
+	{
+		explicit FDeviceMapScopeLock(FCriticalSection& InCriticalSection)
+			: Lock(&InCriticalSection)
+		{
+			++GDeviceMapLockDepth;
+		}
+
+		~FDeviceMapScopeLock()
+		{
+			--GDeviceMapLockDepth;
+		}
+
+		FScopeLock Lock;
+	};
+}
 
 static int32 GCVarNeverMuteNonRealtimeAudioDevices = 0;
 FAutoConsoleVariableRef CVarNeverMuteNonRealtimeAudioDevices(
@@ -335,6 +359,7 @@ FAudioDeviceManager::~FAudioDeviceManager()
 	// to access their given device. This is a means to communicate to pending
 	// commands the device is no longer available without destroying it mid-flight.
 	DevicesToShutdown.Reset();
+	ProcessPendingReleases();
 	MainAudioDeviceHandle.Reset();
 
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.RemoveAll(this);
@@ -389,7 +414,7 @@ FAudioDeviceParams FAudioDeviceManager::GetDefaultParamsForNewWorld()
 
 FAudioDeviceHandle FAudioDeviceManager::RequestAudioDevice(const FAudioDeviceParams& InParams)
 {
-	FScopeLock ScopeLock(&DeviceMapCriticalSection);
+	AudioDeviceManagerPrivate::FDeviceMapScopeLock ScopeLock(DeviceMapCriticalSection);
 	
 	// Fold the deprecated bIsNonRealtime into RenderMode; nothing past this point reads it.
 	FAudioDeviceParams Params = InParams;
@@ -430,6 +455,7 @@ void FAudioDeviceManager::RegisterWorld(UWorld* InWorld, Audio::FDeviceId Device
 		return;
 	}
 
+	AudioDeviceManagerPrivate::FDeviceMapScopeLock ScopeLock(DeviceMapCriticalSection);
 	if (FAudioDeviceContainer* DeviceContainer = Devices.Find(DeviceId))
 	{
 		if (!DeviceContainer->WorldsUsingThisDevice.Contains(InWorld))
@@ -448,6 +474,7 @@ void FAudioDeviceManager::UnregisterWorld(UWorld* InWorld, Audio::FDeviceId Devi
 		return;
 	}
 
+	AudioDeviceManagerPrivate::FDeviceMapScopeLock ScopeLock(DeviceMapCriticalSection);
 	if (FAudioDeviceContainer* DeviceContainer = Devices.Find(DeviceId))
 	{
 		if (DeviceContainer->WorldsUsingThisDevice.Contains(InWorld))
@@ -684,10 +711,44 @@ void FAudioDeviceManager::IncrementDevice(Audio::FDeviceId DeviceID)
 
 void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InWorld)
 {
+	// Releasing the last handle runs the destroy listeners, Deinitialize and Teardown, which all belong to the
+	// game thread, and suspends the audio thread, which can't wait while this thread holds the device map. Until
+	// ProcessPendingReleases runs it, the device just keeps one more handle.
+	if (!IsInGameThread() || AudioDeviceManagerPrivate::GDeviceMapLockDepth > 0)
+	{
+		FScopeLock ScopeLock(&DeviceMapCriticalSection);
+
+		// Destroy listeners take and drop handles of their own, which have to count down before the listener returns.
+		FAudioDeviceContainer* Container = Devices.Find(DeviceID);
+		if (IsInGameThread() && Container && Container->NumberOfHandlesToThisDevice > 1)
+		{
+			Container->NumberOfHandlesToThisDevice--;
+			return;
+		}
+
+		PendingReleases.Emplace(DeviceID, InWorld);
+		return;
+	}
+
+	// Deinitialize walks subsystems the audio thread also uses, so it has to be suspended first. Only this thread
+	// releases immediately, so a count of one here can't drop before the check below.
+	bool bIsLastHandle = false;
+	{
+		FScopeLock ScopeLock(&DeviceMapCriticalSection);
+		const FAudioDeviceContainer* Container = Devices.Find(DeviceID);
+		bIsLastHandle = Container && Container->NumberOfHandlesToThisDevice == 1;
+	}
+
+	TOptional<FAudioThreadSuspendContext> SuspendAudioThread;
+	if (bIsLastHandle)
+	{
+		SuspendAudioThread.Emplace();
+	}
+
 	FAudioDevice* DeviceToTearDown = nullptr;
 
 	{
-		FScopeLock ScopeLock(&DeviceMapCriticalSection);
+		AudioDeviceManagerPrivate::FDeviceMapScopeLock ScopeLock(DeviceMapCriticalSection);
 
 		// If there is an FAudioDeviceHandle out in the world
 		if (Devices.Contains(DeviceID))
@@ -736,12 +797,53 @@ void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InW
 
 	if (DeviceToTearDown)
 	{
-		// Teardown updates and deletes state that belongs to the audio thread, so it can't run concurrently with it.
-		ensureMsgf(!IsAudioThreadRunning(), TEXT("Audio device %u is being torn down while the audio thread is running. Suspend it first with FAudioThreadSuspendContext."), DeviceID);
+		TearDownDevice(DeviceToTearDown);
+		ProcessPendingReleases();
+	}
+}
 
-		DeviceToTearDown->FadeOut();
-		DeviceToTearDown->Teardown();
-		delete DeviceToTearDown;
+void FAudioDeviceManager::TearDownDevice(FAudioDevice* InDevice)
+{
+	check(IsInGameThread());
+
+	// Commands the teardown posts run inline while the audio thread is suspended, and suspending first runs
+	// everything already queued, so nothing reaches the device after it's deleted.
+	FAudioThreadSuspendContext SuspendAudioThread;
+
+	InDevice->FadeOut();
+	InDevice->Teardown();
+	delete InDevice;
+}
+
+void FAudioDeviceManager::ProcessPendingReleases()
+{
+	check(IsInGameThread());
+
+	// A teardown below can land back here through DecrementDevice; the outer call picks up what it adds. Under the
+	// device map, DecrementDevice would only queue them again.
+	if (bProcessingPendingReleases || AudioDeviceManagerPrivate::GDeviceMapLockDepth > 0)
+	{
+		return;
+	}
+	TGuardValue<bool> ProcessingGuard(bProcessingPendingReleases, true);
+
+	while (true)
+	{
+		TArray<TPair<Audio::FDeviceId, TWeakObjectPtr<UWorld>>> Releases;
+		{
+			FScopeLock ScopeLock(&DeviceMapCriticalSection);
+			Releases = MoveTemp(PendingReleases);
+		}
+
+		if (Releases.IsEmpty())
+		{
+			break;
+		}
+
+		for (const TPair<Audio::FDeviceId, TWeakObjectPtr<UWorld>>& Release : Releases)
+		{
+			DecrementDevice(Release.Key, Release.Value.Get());
+		}
 	}
 }
 
@@ -812,21 +914,19 @@ const FAudioDevice* FAudioDeviceManager::GetAudioDeviceRaw(Audio::FDeviceId InDe
 
 void FAudioDeviceManager::SetAudioDevice(UWorld& InWorld, Audio::FDeviceId InDeviceID)
 {
-	FScopeLock ScopeLock(&DeviceMapCriticalSection);
+	FAudioDeviceHandle Handle;
 	{
+		FScopeLock ScopeLock(&DeviceMapCriticalSection);
 		if (FAudioDeviceContainer* Container = Devices.Find(InDeviceID))
 		{
 			FAudioDeviceParams Params = FAudioDeviceParams();
 			Params.AssociatedWorld = &InWorld;
-			FAudioDeviceHandle Handle = BuildNewHandle(*Container, InDeviceID, Params);
-			InWorld.SetAudioDevice(Handle);
-		}
-		else
-		{
-			static const FAudioDeviceHandle InvalidHandle;
-			InWorld.SetAudioDevice(InvalidHandle);
+			Handle = BuildNewHandle(*Container, InDeviceID, Params);
 		}
 	}
+
+	// Outside the lock: replacing the world's handle can release the last handle to its old device and tear it down.
+	InWorld.SetAudioDevice(Handle);
 }
 
 bool FAudioDeviceManager::PreInitialize()
@@ -935,6 +1035,9 @@ void FAudioDeviceManager::UpdateActiveAudioDevices(bool bGameTicking)
 	{
 		SyncFence.Wait();
 	}
+
+	// After the wait, so a release's Deinitialize can't run while last frame's update is still using the device.
+	ProcessPendingReleases();
 
 	TArray<Audio::FDeviceId> DeviceIDs;
 	{
@@ -1851,9 +1954,7 @@ FAudioDeviceManager::FAudioDeviceContainer::~FAudioDeviceContainer()
 
 	if (Device)
 	{
-		Device->FadeOut();
-		Device->Teardown();
-		delete Device;
+		FAudioDeviceManager::TearDownDevice(Device);
 		Device = nullptr;
 	}
 }
