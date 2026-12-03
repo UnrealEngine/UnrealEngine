@@ -1183,6 +1183,7 @@ public:
         EAnalysisContext AnalysisContext = EAnalysisContext::Default;
         EReadWriteContext ReadWriteContext = EReadWriteContext::Complete;
         bool bIsValidLeaderboard = false;
+        bool bIsSoleCodeBlockExpression = false;
     };
 
     enum class EDefinitionElementAnalysisResult
@@ -5383,9 +5384,17 @@ private:
         // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
         // As a function body that means a parametric type, which elides its return type; explicitly typed
         // bodies are analyzed with open-world function bodies, too late to define a type.
-        if (!ExprArgs.MacroCallDefinitionContext || ExprArgs.MacroCallDefinitionContext->_bIsExplicitlyTypedFunctionBody)
+        if (!ExprArgs.MacroCallDefinitionContext)
         {
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+            return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+        }
+        if (ExprArgs.MacroCallDefinitionContext->_bIsExplicitlyTypedFunctionBody)
+        {
+            AppendGlitch(
+                MacroCallAst,
+                EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext,
+                "A nominal type cannot be defined as the body of a function with an explicit return type. Omit the return type to define a parametric type, or define the type separately and reference it here.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -11488,7 +11497,7 @@ private:
             case EAstNodeType::Flow_CodeBlock: AnalyzeCodeBlock(static_cast<CExprCodeBlock&>(*AstNode), ExprCtx); return nullptr;
             case EAstNodeType::Flow_Let: goto analysis_error;
             case EAstNodeType::Flow_Defer: goto analysis_error;
-            case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx, ExprArgs);
             case EAstNodeType::Flow_If: return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
             case EAstNodeType::Flow_First: goto analysis_error;
             case EAstNodeType::Flow_Iteration: goto analysis_error;
@@ -11578,12 +11587,16 @@ private:
             : ExprCtx;
 
         // Analyze the statements in the code block.
-        for (int32_t StatementIndex = 0; StatementIndex < CodeBlock.GetSubExprs().Num(); ++StatementIndex)
+        const int32_t NumStatements = CodeBlock.GetSubExprs().Num();
+        SExprArgs StatementExprArgs;
+        StatementExprArgs.bIsSoleCodeBlockExpression = (NumStatements == 1);
+        for (int32_t StatementIndex = 0; StatementIndex < NumStatements; ++StatementIndex)
         {
-            const bool bIsLastExpression = StatementIndex == CodeBlock.GetSubExprs().Num() - 1;
+            const bool bIsLastExpression = StatementIndex == NumStatements - 1;
             if (TSPtr<CExpressionBase> NewStatement = AnalyzeExpressionAst(
                 CodeBlock.GetSubExprs()[StatementIndex],
-                bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx))
+                bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx,
+                StatementExprArgs))
             {
                 CodeBlock.ReplaceSubExpr(Move(NewStatement.AsRef()), StatementIndex);
             }
@@ -11861,7 +11874,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!_Context._Function)
         {
@@ -11878,11 +11891,31 @@ private:
         }
         Return.SetFunction(_Context._Function);
 
+        const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
+        const bool bExpectedReturnTypeIsVoid = NegativeReturnType.GetNormalType().IsA<CVoidType>();
+
         if (ExprCtx.ResultContext != ResultIsReturned)
         {
             if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToFailureContext)
             {
-                AppendGlitch(Return, EDiagnostic::ErrSemantic_ReturnInFailureContext);
+                constexpr EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_ReturnInFailureContext;
+                if (bExpectedReturnTypeIsVoid && !Return.Result())
+                {
+                    const char* Edit = ExprArgs.bIsSoleCodeBlockExpression
+                        ? "replace `{return}` with `{}`"
+                        : "remove the redundant `return`";
+                    AppendGlitch(
+                        Return,
+                        Diagnostic,
+                        CUTF8String(
+                            "%s If there is no remaining work to skip, %s.",
+                            GetDiagnosticInfo(Diagnostic).Description,
+                            Edit));
+                }
+                else
+                {
+                    AppendGlitch(Return, Diagnostic);
+                }
             }
             else if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToSubexpressionOfAnotherReturn)
             {
@@ -11893,9 +11926,6 @@ private:
         ValidateReturnContext(Return);
 
         // Analyze the result subexpression.
-        const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
-        const CTypeBase* PositiveReturnType = _Context._Function->_Signature.GetReturnType();
-        const bool bExpectedReturnTypeIsVoid = NegativeReturnType.GetNormalType().IsA<CVoidType>();
         if (Return.Result())
         {
             const EReturnContext ResultReturnContext = ExprCtx.ReturnContext | ReturnIsDisallowedDueToSubexpressionOfAnotherReturn;
@@ -11915,6 +11945,7 @@ private:
             }
 
             // Validate the result subexpression's type, and apply the return functor/type.
+            const CTypeBase* PositiveReturnType = _Context._Function->_Signature.GetReturnType();
             if (TSPtr<CExpressionBase> NewResult = ApplyTypeToExpression(
                 NegativeReturnType,
                 PositiveReturnType,
