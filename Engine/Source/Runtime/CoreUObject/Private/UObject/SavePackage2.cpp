@@ -3397,6 +3397,23 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 
 		// Update package flags from package, in case serialization has modified package flags.
 		uint32 PackageFlags = Linker->LinkerRoot->GetPackageFlags();
+
+		// Record access overridden for unflagged packages as a flag, so readers that don't know the overrides (eg, cooked builds) see it.
+		// Procedural editor saves are skipped, as they are cached without a dependency on the overrides.
+		if (!SaveContext.IsProceduralSave() || SaveContext.IsCooking())
+		{
+			switch (UE::AssetAccessRestrictions::GetAssetAccessSpecifier(Linker->LinkerRoot->GetFName(), PackageFlags))
+			{
+			case EAssetAccessSpecifier::Private:
+				PackageFlags |= PKG_NotExternallyReferenceable;
+				break;
+			case EAssetAccessSpecifier::EpicInternal:
+				PackageFlags |= PKG_AccessSpecifierEpicInternal;
+				break;
+			default:
+				break;
+			}
+		}
 		if (SaveContext.IsCooking() && !bContainsAsset)
 		{
 			PackageFlags |= PKG_ContainsNoAsset;
@@ -3905,6 +3922,13 @@ void PostSavePackage(FSaveContext& SaveContext)
 	}
 	SaveContext.SerializedPackageFlags = SerializedPackageFlags;
 
+	// The saved assets were gathered before the access specifier flag was stamped, and asset registries take the package's flags from them
+	const uint32 AccessSpecifierFlags = SerializedPackageFlags & (PKG_NotExternallyReferenceable | PKG_AccessSpecifierEpicInternal);
+	for (FAssetData& SavedAsset : SaveContext.GetSavedAssets())
+	{
+		SavedAsset.PackageFlags |= AccessSpecifierFlags;
+	}
+
 	// update data on the Package about its disk data (path, savedhash, etc) if we're saving to a valid mounted path
 	// and we aren't currently cooking
 	const FPackagePath& PackagePath = SaveContext.GetTargetPackagePath();
@@ -3912,6 +3936,10 @@ void PostSavePackage(FSaveContext& SaveContext)
 	{
 #if WITH_EDITOR
 		Package->SetLoadedPath(PackagePath);
+
+		// The package now records its access as a flag on disk, so match it in memory and drop the override it no longer needs
+		Package->SetPackageFlags(AccessSpecifierFlags);
+		UE::AssetAccessRestrictions::Private::RemovePackageAccessSpecifierOverride(Package->GetFName());
 #endif
 		// Calling a function on SaveContext is required because SetFileSize is private and SaveContext is a friend.
 		SaveContext.UpdatePackageFileSize(SaveContext.PackageHeaderAndExportSize);

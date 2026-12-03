@@ -12,6 +12,7 @@
 #include "IO/IoHash.h"
 #include "IO/PackageId.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "Misc/AssetReadLoggerConfig.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
@@ -237,15 +238,6 @@ struct FSavePackageResultStruct
 	{
 		return ::IsSuccessful(Result);
 	}
-};
-
-/** Controls how package is externally referenced by other plugins and mount points */
-enum class EAssetAccessSpecifier : uint8
-{
-	Private,
-	Public,
-	EpicInternal,
-	Count,
 };
 
 COREUOBJECT_API FText AssetAccessSpecifierAsText(EAssetAccessSpecifier);
@@ -1012,16 +1004,7 @@ public:
 	/** Gets how package can be referenced from other plugins and mount points */
 	inline EAssetAccessSpecifier GetAssetAccessSpecifier() const
 	{
-		if (HasAnyPackageFlags(PKG_NotExternallyReferenceable))
-		{
-			return EAssetAccessSpecifier::Private;
-		}
-		else if (HasAnyPackageFlags(PKG_AccessSpecifierEpicInternal))
-		{
-			return EAssetAccessSpecifier::EpicInternal;
-		}
-
-		return EAssetAccessSpecifier::Public;
+		return UE::AssetAccessRestrictions::GetAssetAccessSpecifier(GetFName(), GetPackageFlags());
 	}
 
 	/**
@@ -1042,6 +1025,12 @@ public:
 #endif
 
 		ClearPackageFlags(PKG_NotExternallyReferenceable | PKG_AccessSpecifierEpicInternal);
+#if WITH_EDITOR
+		// Public is recorded as no flag, which an override would otherwise replace
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		UE::AssetAccessRestrictions::Private::RemovePackageAccessSpecifierOverride(GetFName());
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+#endif
 
 		if (EAssetAccessSpecifier::Private == InAccessSpecifier)
 		{

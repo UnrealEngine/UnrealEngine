@@ -5214,6 +5214,12 @@ void UAssetManager::GatherPublicAssetsForPackage(FName PackagePath, TSet<FSoftOb
 
 	GetAssetRegistry().EnumerateAssets(Filter, [&AssetsToCook](const FAssetData& AssetData)
 	{
+		// The flag filter can't exclude unflagged packages made Private by their mount point's overrides
+		if (AssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private)
+		{
+			return true;
+		}
+
 		// Only TopLevelAssets can be API exposed
 		if (AssetData.IsTopLevelAsset())
 		{

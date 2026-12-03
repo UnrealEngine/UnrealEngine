@@ -13,6 +13,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/AssetAccessRestrictions.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -823,16 +824,7 @@ UObject* FAssetData::FastGetAsset(bool bLoad, TSet<FName> LoadTags) const
 
 EAssetAccessSpecifier FAssetData::GetAssetAccessSpecifier() const
 {
-	if (PackageFlags & PKG_NotExternallyReferenceable)
-	{
-		return EAssetAccessSpecifier::Private;
-	}
-	else if (PackageFlags & PKG_AccessSpecifierEpicInternal)
-	{
-		return EAssetAccessSpecifier::EpicInternal;
-	}
-
-	return EAssetAccessSpecifier::Public;
+	return UE::AssetAccessRestrictions::GetAssetAccessSpecifier(PackageName, PackageFlags);
 }
 
 UPackage* FAssetData::GetPackage() const
