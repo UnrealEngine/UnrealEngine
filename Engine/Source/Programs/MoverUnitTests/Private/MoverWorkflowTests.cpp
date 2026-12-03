@@ -303,6 +303,53 @@ TEST_CASE("Mover::Workflow::MovementModifierPreMovementParams", "[Mover][Workflo
 	SUCCEED("Movement modifier params and legacy forwarding survived multiple ticks");
 }
 
+TEST_CASE("Mover::Workflow::MovementModifierPreMovementStartingState", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	TestObj->SetLocation(FVector::ZeroVector);
+	TestObj->SetRotation(FRotator::ZeroRotator);	// forward = +X
+	TestObj->SetVelocity(FVector::ZeroVector);
+
+	TSharedPtr<FTestContextAwareModifier> Modifier = MakeShared<FTestContextAwareModifier>();
+	TSharedPtr<FTestModifierCallLog> CallLog = Modifier->CallLog;
+	TestObj->QueueModifier(FQueueModifierParams(Modifier));
+
+	// A different input each tick, so a stale or default input cmd can't satisfy the checks below.
+	constexpr float DeltaTime = 0.1f;
+	constexpr float Speed = 100.0f;		// cm/s, default from UMoveForwardMode
+	const TArray<float> MovePcts({ 1.0f, 0.5f, 0.25f });
+	for (float MovePct : MovePcts)
+	{
+		TestObj->WantsToMovePct = MovePct;
+		Liaison->Tick(DeltaTime);
+	}
+
+	REQUIRE(CallLog->PreMovementCallCount == MovePcts.Num());
+	REQUIRE(CallLog->PreMovementInputMovePcts.Num() == MovePcts.Num());
+	REQUIRE(CallLog->PreMovementLocations.Num() == MovePcts.Num());
+	REQUIRE(CallLog->PreMovementModeNames.Num() == MovePcts.Num());
+
+	// Each call sees the starting location of its own tick: the sum of the displacements of the ticks before it.
+	float ExpectedX = 0.0f;
+	for (int32 TickIndex = 0; TickIndex < MovePcts.Num(); ++TickIndex)
+	{
+		CHECK(CallLog->PreMovementInputMovePcts[TickIndex] == Catch::Approx(MovePcts[TickIndex]));
+		CHECK(CallLog->PreMovementLocations[TickIndex].Equals(FVector(ExpectedX, 0.0f, 0.0f), KINDA_SMALL_NUMBER));
+		CHECK(CallLog->PreMovementModeNames[TickIndex] == MoveForwardModeName);
+
+		ExpectedX += Speed * MovePcts[TickIndex] * DeltaTime;
+	}
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+}
+
 TEST_CASE("Mover::Workflow::MovementModifierCancellation", "[Mover][Workflow]")
 {
 	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();

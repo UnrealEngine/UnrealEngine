@@ -83,6 +83,12 @@ struct FMovementModifierParams_Async
 	{
 		ensureMsgf(IsValid(), TEXT("Invalid initialization data for FMovementModifierParams_Async"));
 	}
+	FMovementModifierParams_Async(UMoverSimulation* InSimulation, const FMoverSyncState* InSyncState, const FMoverTimeStep* InTimeStep, const FMoverInputCmdContext* InInputCmd, const FMoverAuxStateContext* InAuxState)
+		: FMovementModifierParams_Async(InSimulation, InSyncState, InTimeStep)
+	{
+		InputCmd = InInputCmd;
+		AuxState = InAuxState;
+	}
 	FMovementModifierParams_Async() = delete;
 
 	bool IsValid() const
@@ -93,6 +99,11 @@ struct FMovementModifierParams_Async
 	UMoverSimulation* Simulation = nullptr;
 	const FMoverSyncState* SyncState = nullptr;
 	const FMoverTimeStep* TimeStep = nullptr;
+
+	// Input cmd and auxiliary state the movement will start from. Provided for simulation substeps (including OnPreMovement_Async),
+	// null where the caller has none, e.g. when applying a rollback.
+	const FMoverInputCmdContext* InputCmd = nullptr;
+	const FMoverAuxStateContext* AuxState = nullptr;
 };
 
 /**

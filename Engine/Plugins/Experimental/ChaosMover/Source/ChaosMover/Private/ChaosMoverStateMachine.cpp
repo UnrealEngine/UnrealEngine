@@ -694,7 +694,7 @@ namespace UE::ChaosMover
 				bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(SubTimeStep, OutputState.SyncState);
 			}
 
-			FMovementModifierParams_Async ModifierParams(Simulation.Get(), &WorkingSubstepStartData.SyncState, &SubTimeStep);
+			FMovementModifierParams_Async ModifierParams(Simulation.Get(), &WorkingSubstepStartData.SyncState, &SubTimeStep, &WorkingSubstepStartData.InputCmd, &WorkingSubstepStartData.AuxState);
 
 			FMovementModifierGroup& CurrentModifiers = OutputState.SyncState.MovementModifiers;
 			FlushModifierCancellationsToGroup(CurrentModifiers);

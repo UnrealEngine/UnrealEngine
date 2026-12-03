@@ -468,9 +468,7 @@ void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard
 		TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers(SimContext, SubTimeStep, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState, /* bRemoveFinishedModifiers = */ bRemoveFinishedLayeredMoves);
 
 		// Built once per substep rather than per modifier, since every modifier receives the same values.
-		FMovementModifierPreMovementParams PreMovementParams;
-		PreMovementParams.SimContext = SimContext;
-		PreMovementParams.TimeStep = SubTimeStep;
+		const FMovementModifierPreMovementParams PreMovementParams{ SimContext, SubTimeStep, WorkingSubstepStartData.InputCmd, WorkingSubstepStartData.SyncState, WorkingSubstepStartData.AuxState };
 
 		for (TSharedPtr<FMovementModifierBase> Modifier : ActiveModifiers)
 		{

@@ -2,6 +2,8 @@
 
 #include "MoverTestModifiers.h"
 #include "MoverSimulationTypes.h"
+#include "MoverDataModelTypes.h"
+#include "MoverTestTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverTestModifiers)
 
@@ -35,6 +37,13 @@ void FTestContextAwareModifier::OnPreMovement(const FMovementModifierPreMovement
 	{
 		++CallLog->ContextSimulationCallCount;
 	}
+
+	const FTestMoveInputs* MoveInputs = Params.InputCmd.InputCollection.FindDataByType<FTestMoveInputs>();
+	CallLog->PreMovementInputMovePcts.Add(MoveInputs ? MoveInputs->WantsToMovePct : NAN);
+
+	const FMoverDefaultSyncState* DefaultSyncState = Params.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	CallLog->PreMovementLocations.Add(DefaultSyncState ? DefaultSyncState->GetLocation_WorldSpace() : FVector(NAN));
+	CallLog->PreMovementModeNames.Add(Params.SyncState.MovementMode);
 }
 
 void FTestContextAwareModifier::OnPostMovement(const FMovementModifierPostMovementParams& Params)

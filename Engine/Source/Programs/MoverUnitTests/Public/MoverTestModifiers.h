@@ -17,6 +17,10 @@ struct FTestModifierCallLog
 	int32 LastServerFrame = INDEX_NONE;
 	TArray<int32> ServerFrames;
 	TArray<float> StepMilliseconds;
+	// Starting state seen by each OnPreMovement call. A missing input or sync struct is recorded as NaN.
+	TArray<float> PreMovementInputMovePcts;
+	TArray<FVector> PreMovementLocations;
+	TArray<FName> PreMovementModeNames;
 	int32 ActivationCallCount = 0;
 	int32 DeactivationCallCount = 0;
 	int32 PostMovementCallCount = 0;

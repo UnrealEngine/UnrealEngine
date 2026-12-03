@@ -727,7 +727,9 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 
 	// Interpolated sim proxies don't run the movement mode state machine, so the context is assembled here.
 	// The blackboard is deliberately left unset: there is no in-progress simulation frame on this path.
-	FMovementModifierPreMovementParams PreMovementParams{ ProxySimContext, TimeStep };
+	// When inputs are synced to sim proxies, the cached cmd also carries the inputs copied out of the sync state above.
+	const FMoverInputCmdContext& PreMovementInputCmd = bSyncInputsForSimProxy ? CachedLastUsedInputCmd : InputCmd;
+	const FMovementModifierPreMovementParams PreMovementParams{ ProxySimContext, TimeStep, PreMovementInputCmd, SyncState, AuxState };
 	FMovementModifierPostMovementParams PostMovementParams{ ProxySimContext, TimeStep, SyncState, AuxState };
 
 	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)

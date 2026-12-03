@@ -291,6 +291,18 @@ struct FMovementModifierPreMovementParams
 
 	// Time and frame information for the movement about to be executed
 	FMoverTimeStep TimeStep;
+
+	// Input cmd for the movement about to be executed. On interpolated sim proxies it's only populated when inputs are synced to them.
+	const FMoverInputCmdContext& InputCmd;
+
+	// Simulation state the movement will start from, including any instant effects applied this substep. Read-only: queue an
+	// instant movement effect to change position, orientation or velocity before movement.
+	// During a simulation tick, its MovementModifiers is the group as it was before this substep's flush, the same one the movement
+	// mode sees, so it doesn't reflect modifiers starting or finishing this substep. Don't use it to find the active modifiers.
+	const FMoverSyncState& SyncState;
+
+	// Auxiliary state the movement will start from
+	const FMoverAuxStateContext& AuxState;
 };
 
 /** Parameters for the post-movement modifier callback. Only valid for the duration of the callback. Do not store. */
