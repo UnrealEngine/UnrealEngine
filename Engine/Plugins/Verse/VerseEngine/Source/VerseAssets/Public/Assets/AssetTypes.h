@@ -402,13 +402,6 @@ public:
 	UE_API virtual UClass* GetAssetStaticClass() const override;
 	virtual bool AreConsumersRefreshedOnReplicatedPath() const override { return true; }
 	UE_API virtual void PostLoad() override;
-	/**
-	 * Load (when called on the game thread) and AsyncLoad's completion delegate also call InitializeMID once the source
-	 * asset is loaded, so GetRenderProxy() returns the initialized MID's proxy. InitializeMID only acts when
-	 * FApp::CanEverRender() or Verse.Material.InitMIDOnServer is true.
-	 */
-	UE_API virtual UObject* Load() override;
-	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate()) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -447,7 +440,7 @@ public:
 	UE_API void InitializeMID();
 
 	//~ Begin IMaterial Interface. These queries never load the source asset or mutate: loading and MID
-	//~ initialization belong to the lifecycle paths (PostSetAssetPath / Load / AsyncLoad / InitializeMID).
+	//~ initialization belong to the lifecycle paths (PostSetAssetPath / InitializeMID).
 	virtual UObject* GetUObject() override { return this; }
 	virtual const UObject* GetUObject() const override { return this; }
 	UE_API virtual UMaterialInterface* GetSourceAsset() override;

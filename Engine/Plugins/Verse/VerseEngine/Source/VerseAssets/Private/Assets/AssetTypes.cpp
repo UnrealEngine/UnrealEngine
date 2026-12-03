@@ -976,42 +976,6 @@ void verse::material::PostLoad()
 	ResolveAssetPathFromMaterialPath();
 }
 
-UObject* verse::material::Load()
-{
-	UObject* LoadedObject = Super::Load();
-
-	// Consumers that take a verse::material as an IMaterial may cache GetRenderProxy() right after Load, so the MID must be
-	// initialized when Load returns.
-	// Only when the asset loaded: InitializeMID calls Get, which calls Load again while Object is null, so a failed load
-	// would recurse. Only on the game thread: Get is also called from worker threads (VersePCGPhysicsHelper), and
-	// initializing the MID there is not safe. Consumers that cache the render proxy must therefore call Load on the game
-	// thread first.
-	if (LoadedObject && IsInGameThread())
-	{
-		InitializeMID();
-	}
-	return LoadedObject;
-}
-
-TSharedPtr<FStreamableHandle> verse::material::AsyncLoad(FStreamableDelegate DelegateToCall)
-{
-	// UVerseAssetPtr::AsyncLoad's callback sets Object before it runs the delegate passed in, so calling InitializeMID in
-	// the completion lambda below, before DelegateToCall, gives DelegateToCall the same state as after Load. If the load
-	// failed (Object is null), skip InitializeMID: its Get would retry the load synchronously and log InitializeMID's
-	// "No ParentMaterial loaded" warning. As in UVerseAssetPtr::AsyncLoad, DelegateToCall runs even if this material was
-	// destroyed.
-	TWeakObjectPtr<material> WeakThis(this);
-	return Super::AsyncLoad(FStreamableDelegate::CreateLambda([WeakThis, DelegateToCall]()
-	{
-		material* StrongThis = WeakThis.Get();
-		if (StrongThis && StrongThis->Object)
-		{
-			StrongThis->InitializeMID();
-		}
-		DelegateToCall.ExecuteIfBound();
-	}));
-}
-
 void verse::material::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
@@ -1422,27 +1386,19 @@ void verse::material::InitializeMID()
 			return;
 		}
 
-		// Get<> can initialize the MID before it returns: when Object is null it calls verse::material::Load, which
-		// calls InitializeMID once the asset resolves, and LoadSynchronous inside that Load can also complete
-		// PostSetAssetPath's pending LoadAsync request, whose callback calls InitializeMID. So check IsInitialized()
-		// again before initializing or warning.
-		UMaterialInterface* ParentMaterial = Get<UMaterialInterface>();
-		if (MID->IsInitialized())
+		// Get<> may synchronously flush a pending async load that initializes the MID, so needs to be rechecked.
+		if (UMaterialInterface* ParentMaterial = Get<UMaterialInterface>(); ParentMaterial && !MID->IsInitialized())
 		{
-			return;
-		}
+			MID->Initialize(ParentMaterial);
 
-		if (!ParentMaterial)
+			if (CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender())
+			{
+				verse::MaterialReflection::SetMaterialParametersFromVerseMaterial(MID, this);
+			}
+		}
+		else
 		{
 			UE_LOGF(LogVerseAssets, Warning, "No ParentMaterial loaded for %ls, default material will be used.", *MID->GetPathName());
-			return;
-		}
-
-		MID->Initialize(ParentMaterial);
-
-		if (CVar_VerseMaterial_SetInternalMaterialParamsOnServer || FApp::CanEverRender())
-		{
-			verse::MaterialReflection::SetMaterialParametersFromVerseMaterial(MID, this);
 		}
 
 	}
