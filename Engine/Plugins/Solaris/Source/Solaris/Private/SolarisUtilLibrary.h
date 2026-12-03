@@ -147,6 +147,9 @@ public:
 	UFUNCTION()
 	static UObject* GetWorldContext();
 
+	UFUNCTION(CustomThunk) static void InitializerSelf();
+	DECLARE_FUNCTION(execInitializerSelf);
+
 	UFUNCTION()
 	static void CheckAllocateVar(FName PropertyName);
 

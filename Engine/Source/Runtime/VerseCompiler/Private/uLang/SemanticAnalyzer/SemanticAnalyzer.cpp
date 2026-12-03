@@ -13759,6 +13759,7 @@ private:
             {
                 MaybeAddSuperCapture();
             }
+            ValidateInitializerSelfUse(*Function, VstNode);
             MaybeAddCapture(*Function);
 
             if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
@@ -15986,6 +15987,74 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // InitializerSelf stands in for Self where Self cannot be used yet: an instance data member initializer.
+    // Structs are values with no object to return, so their data members do not count.
+    void ValidateInitializerSelfUse(const CFunction& Function, const Vst::Node* VstNode)
+    {
+        if (&Function != _Program->_InitializerSelf)
+        {
+            return;
+        }
+
+        if (!IsInObjectMemberInitializer())
+        {
+            AppendGlitch(
+                VstNode,
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("`%s` can only be used in the initializer of a class or interface instance data member.", Function.AsNameCString()));
+        }
+        else if (_Context._Self && _Context._Self->GetNormalType().IsPersistable())
+        {
+            // The BPVM does not build a persistable object as a subobject of the CDO it initializes, so every copy of
+            // that CDO would share the object, and its back pointer would lead to the CDO.
+            AppendGlitch(
+                VstNode,
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("`%s` cannot be used in a `persistable` class.", Function.AsNameCString()));
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    bool IsInObjectMemberInitializer() const
+    {
+        return AnyOf(_Context._DataMembers, [](const CDataDefinition* DataMember)
+        {
+            return DataMember->IsInstanceMember() && !DataMember->_EnclosingScope.AsClass(EClassKind::Struct);
+        });
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // The backends return Self as the type argument with no runtime check, so Self must be a subtype of it.
+    void ValidateInitializerSelfType(const CExprInvocation& Invocation)
+    {
+        const CExprIdentifierFunction* Callee = AsNullable<CExprIdentifierFunction>(Invocation.GetCallee());
+        // ValidateInitializerSelfUse reports a use outside an object member initializer.
+        if (!Callee || &Callee->_Function != _Program->_InitializerSelf || !_Context._Self || !IsInObjectMemberInitializer())
+        {
+            return;
+        }
+
+        const CTypeBase* ArgumentType = Invocation.GetArgument()->GetResultType(*_Program);
+        if (SemanticTypeUtils::IsUnknownType(ArgumentType))
+        {
+            return;
+        }
+        const CTypeType* TypeType = ArgumentType->GetNormalType().AsNullable<CTypeType>();
+        const CTypeBase* Type = TypeType ? TypeType->PositiveType() : nullptr;
+        const CClass* Class = Type ? Type->GetNormalType().AsNullable<CClass>() : nullptr;
+        if (!Class || Class->IsStruct() || !IsSubtype(_Context._Self, Type))
+        {
+            AppendGlitch(
+                Invocation,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
+                CUTF8String(
+                    "The type argument of `%s` must be a class or interface type that `%s` is a subtype of.",
+                    Callee->_Function.AsNameCString(),
+                    _Context._Self->AsCode().AsCString()));
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     const CFunctionType* ResolveOverloadedCallee(
         CExprInvocation& Invocation,
         CExprIdentifierOverloadedFunction& OverloadedCallee,
@@ -16015,6 +16084,8 @@ private:
             }
 
             ValidateDefinitionUseOrOverride(*Function, Invocation.GetMappedVstNode());
+
+            ValidateInitializerSelfUse(*Function, Invocation.GetMappedVstNode());
 
             MaybeAddCapture(*Function);
 
@@ -16671,6 +16742,7 @@ private:
             }
         }
         Invocation->SetResultType(ResultType);
+        ValidateInitializerSelfType(*Invocation);
 
         if (VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion) &&
             ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&

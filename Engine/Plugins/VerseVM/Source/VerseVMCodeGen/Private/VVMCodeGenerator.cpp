@@ -625,6 +625,19 @@ AUTORTFM_DISABLE static CCodeResult EmitUnsafeCast(
 	return Result;
 }
 
+AUTORTFM_DISABLE static CCodeResult EmitInitializerSelf(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	// The analyzer checked the type argument against Self (ValidateInitializerSelfType), so only Self is needed.
+	checkSlow(Arguments.Num() == 1);
+	FRegisterIndex Result = Emitter.AllocateRegister(Location);
+	Emitter.InitializerSelf(Location, Result, Emitter.Self());
+	return Result;
+}
+
 AUTORTFM_DISABLE static bool ShouldCheckIfVariableAllocationIsAllowed(const uLang::CDataDefinition& Definition)
 {
 	return !Definition._EnclosingScope.AsClass(uLang::EClassKind::Interface)
@@ -2028,6 +2041,7 @@ public:
 				{     Config.InProgram._ArrayRefCallOp0,         &EmitRefLookup},
 				{     Config.InProgram._ArrayRefCallOp1,         &EmitRefLookup},
 				{          Config.InProgram._UnsafeCast,        &EmitUnsafeCast},
+				{     Config.InProgram._InitializerSelf,   &EmitInitializerSelf},
 			};
 		}
 

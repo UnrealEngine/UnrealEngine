@@ -81,6 +81,7 @@ SolarisIntrinsicMappings::FSemanticFunctionMap SolarisIntrinsicMappings::MakeSem
 		{ Program._UnsafeCast           , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , UnsafeCast)     },
 		{ Program._PredictsGetDataValue , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , PredictsGetVarValue) },
 		{ Program._PredictsGetDataRef   , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , PredictsGetVarRef) },
+		{ Program._InitializerSelf      , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , InitializerSelf) },
 		{ Program._MapRemoveKey         , GET_FUNCTION_BY_NAME(USolarisMapLibrary          , Remove)         },
 	};
 

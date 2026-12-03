@@ -1491,6 +1491,33 @@ UObject* USolarisUtilLibrary::GetWorldContext()
 	return const_cast<UObject*>(Verse::FallbackContentScope::GetActiveOrFallbackScope()->GetWorldContext());
 }
 
+DEFINE_FUNCTION(USolarisUtilLibrary::execInitializerSelf)
+{
+	// The caller's Self (FCodeGenerator::EmitInvocationIntrinsic). The analyzer already checked the type argument.
+	P_GET_OBJECT(UObject, Object);
+	P_FINISH;
+	check(Object);
+
+	// BPVM runs field initializers to build the CDO, and instances copy their fields from it. Best effort, since this
+	// call cannot see the field that receives `Object`: refuse when the class has dynamic subobject instancing off.
+	// With verse.UseDynamicSubobjectInstancing off, every package using InitializerSelf fails.
+	if (!Object->GetClass()->ShouldUseDynamicSubobjectInstancing())
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal,
+			TEXT("`InitializerSelf` needs dynamic subobject instancing, which is off for %s."),
+			*GetNameSafe(Object->GetClass()));
+		return;
+	}
+
+	if (RESULT_PARAM)
+	{
+		UE::FDynamicallyTypedValue Value;
+		Value.InitializeAsType(UE::Verse::FRuntimeTypeObject::Get());
+		*static_cast<TObjectPtr<UObject>*>(Value.GetDataPointer()) = Object;
+		*static_cast<UE::FDynamicallyTypedValue*>(RESULT_PARAM) = Value;
+	}
+}
+
 void USolarisUtilLibrary::CheckAllocateVar(FName PropertyName)
 {
 	if (Verse::FInstantiationScope::Get().bModuleTopLevel)

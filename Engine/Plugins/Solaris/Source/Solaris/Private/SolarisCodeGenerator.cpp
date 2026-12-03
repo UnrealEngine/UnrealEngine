@@ -2982,6 +2982,11 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 				return EEmitResult::HasError;
 			}
 		}
+		else if (FunctionToInvoke == Program->_InitializerSelf)
+		{
+			// Self, like the VerseVM's InitializerSelf op. The analyzer already checked the type argument against it.
+			EmitSelf();
+		}
 		else if (TypedEqualityFunction)
 		{
 			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());

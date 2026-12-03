@@ -1355,6 +1355,10 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
 				.Suspends();
+			Inst("InitializerSelf")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Object", Role.Use)
+				.Suspends();
 
 			Inst("NewScope")
 				.Arg("Dest", Role.UnifyDef)

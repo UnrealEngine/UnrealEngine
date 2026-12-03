@@ -4733,6 +4733,45 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult InitializerSelfImpl(OpType& Op)
+	{
+		// Unlike UnwrapNativeConstructorWrapper, produce the wrapped object itself rather than SelfPlaceholder, which
+		// only resolves once construction completes. Field initializers that need the object being constructed (e.g.
+		// to store a back pointer in a subobject) cannot wait for that.
+		const VValue ObjectOperand = GetOperand(Op.Object);
+		REQUIRE_CONCRETE(ObjectOperand);
+
+		VValue Object;
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			Object = Wrapper->WrappedObject();
+		}
+		else if (ObjectOperand.IsCellOfType<VObject>() || ObjectOperand.IsUObject())
+		{
+			Object = ObjectOperand;
+		}
+		else
+		{
+			RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("`InitializerSelf` was called outside of an object's field initializers."));
+			return {FOpResult::Error};
+		}
+
+		// Best effort, since this op cannot see the field that receives the result: UE copies a CDO or archetype instead
+		// of running this initializer, so refuse one whose class has dynamic subobject instancing off.
+		UObject* UEObject = Object.ExtractUObject();
+		if (UEObject
+			&& UEObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)
+			&& !UEObject->GetClass()->ShouldUseDynamicSubobjectInstancing())
+		{
+			RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("`InitializerSelf` needs dynamic subobject instancing, which is off for %s."), *UEObject->GetClass()->GetName());
+			return {FOpResult::Error};
+		}
+
+		DEF(Op.Dest, Object);
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult BeginProfileBlockImpl(OpType& Op)
 	{
 		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
@@ -5711,6 +5750,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject)
 	OP(UnwrapNativeConstructorWrapper)
+	OP(InitializerSelf)
 
 	OP_WITH_IMPL(LoadField, LoadFieldImpl)
 	OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
@@ -6602,6 +6642,7 @@ class AUTORTFM_DISABLE FInterpreter
 				OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar)
 				OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject)
 				OP(UnwrapNativeConstructorWrapper)
+				OP(InitializerSelf)
 
 				OP_WITH_IMPL(LoadField, LoadFieldImpl)
 				OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
