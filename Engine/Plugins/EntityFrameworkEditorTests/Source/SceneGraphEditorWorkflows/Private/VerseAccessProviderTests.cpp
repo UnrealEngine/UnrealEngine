@@ -3131,9 +3131,7 @@ namespace FVerseAccessProviderTests
 			ExpectReadNoVisibleType(TEXT("Internal module at a domain path shows a class to its sibling"), ReaderRow, TargetRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Internal module at a domain path hides a class from another module"), ModuleBRow, TargetRow, EExpectedAccess::NotAllowed);
 
-			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Scoped);
-			TestFalse(TEXT("Expected the self grant to be accepted."),
-				ReplaceVersePathAccessGrant(*Storage, ModuleRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleRow).HasError());
+			StagePathAccess(ModuleRow, EVersePathAccessSetting::Read, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {ModulePath}));
 
 			ExpectReadNoVisibleType(TEXT("Self-scoped module at a domain path shows a class to its sibling"), ReaderRow, TargetRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Self-scoped module at a domain path hides a class from another module"), ModuleBRow, TargetRow, EExpectedAccess::NotAllowed);

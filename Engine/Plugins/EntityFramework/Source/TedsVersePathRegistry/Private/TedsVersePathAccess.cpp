@@ -331,6 +331,7 @@ namespace UE::Editor::DataStorage
 		}
 
 		// Editors only set the access of a class or interface.
+		// TODO: Verse also allows access levels on modules and functions, scoped included. Offer them once editors can author and save them.
 		if (!IsVerseClassOrInterfaceRow(Storage, VersePathRow))
 		{
 			return MakeValue(TArray<EVerseAccessLevel>());

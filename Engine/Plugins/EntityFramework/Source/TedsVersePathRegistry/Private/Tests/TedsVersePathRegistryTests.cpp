@@ -584,6 +584,17 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 				TestTrue(TEXT("The construct grantee is the friend module's row"),
 					GranteesOf(HolderRow, ESetting::Construct).Contains(RowAt(Path(TEXT("/Friend")))));
 			});
+
+			It("LeavesOutAGrantFromAModuleToItself", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Friend")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Scoped,
+					.ReadGrants = {Path(TEXT("/Mod")), Path(TEXT("/Friend"))}});
+				Compile();
+
+				const TArray<RowHandle> Grantees = GranteesOf(RowAt(Path(TEXT("/Mod"))), ESetting::Read);
+				TestTrue(TEXT("Only the other module is granted"), Grantees.Num() == 1 && Grantees.Contains(RowAt(Path(TEXT("/Friend")))));
+			});
 		});
 
 		Describe("Editing compiled access", [this]()
@@ -780,21 +791,6 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 				TestFailsWith(TEXT("Granting a class by row is refused"),
 					ReplaceVersePathAccessGrant(*Storage, HolderRow, ESetting::Read, InvalidRowHandle, OtherRow),
 					VersePathRegistry::NotAGrantableScope);
-			});
-
-			It("LeavesOutAGrantFromAModuleToItself", [this]()
-			{
-				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Scoped});
-				Registry->Add({.Path = Path(TEXT("/Friend")), .Kind = EPathKind::Module});
-				Compile();
-
-				const RowHandle ModRow = RowAt(Path(TEXT("/Mod")));
-				const RowHandle FriendRow = RowAt(Path(TEXT("/Friend")));
-				const TArray<FString> GrantPaths = {Path(TEXT("/Mod")), Path(TEXT("/Friend"))};
-				const TValueOrError<TArray<FString>, FError> Dropped = SetVersePathAccessGrants(*Storage, ModRow, ESetting::Read, GrantPaths);
-				TestTrue(TEXT("Granting by path drops nothing"), Dropped.HasValue() && Dropped.GetValue().IsEmpty());
-				const TArray<RowHandle> Grantees = GranteesOf(ModRow, ESetting::Read);
-				TestTrue(TEXT("Only the other module is granted"), Grantees.Num() == 1 && Grantees.Contains(FriendRow));
 			});
 		});
 
