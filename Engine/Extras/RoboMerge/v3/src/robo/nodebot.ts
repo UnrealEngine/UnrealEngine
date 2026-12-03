@@ -452,6 +452,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	private async tickAsCoreOp() {
+		// Bots start without waiting for their starting CL: ticking before the node and its edges have
+		// one would merge the latest change from before RoboMerge started watching
+		if (this.isStarting || Array.from(this.edges.values()).some(edgeBot => edgeBot.isStarting)) {
+			this.nodeBotLogger.verbose('tick() - waiting for this node and its edges to get their starting CL')
+			await _nextTick()
+			return false
+		}
+
 		await runAsCoreOp('edgeTick', () => Promise.all(Array.from(this.edges.values(), async edgeBot => edgeBot.tick())))
 		if (this.previewMode) {
 			return false

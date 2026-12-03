@@ -2740,6 +2740,7 @@ export class EdgeBot
 	get isAvailable() { return this.impl.isAvailable }
 	get isBlocked() { return this.impl.isBlocked }
 	get isManuallyPaused() { return this.impl.isManuallyPaused }
+	get isStarting() { return this.impl.isStarting }
 
 	get lastCl() {
 		return this.impl.lastCl
