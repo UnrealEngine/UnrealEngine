@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "EngineDefines.h"
 #include "HAL/Platform.h"
 
 // General switch that decides whether to compile out some PSO precaching code (most importantly, reduce sizeofs of common classes)

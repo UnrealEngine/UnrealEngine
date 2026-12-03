@@ -1875,7 +1875,7 @@ TArrayView<const TObjectPtr<UObject>> FEditorMaterialResourceBase::GetReferenced
 	return ReferencedTextures;
 }
 
-TConstArrayView<TObjectPtr<UTextureCollection>> FEditorMaterialResourceBase::GetReferencedTextureCollections() const
+TConstArrayView<TObjectPtr<UObject>> FEditorMaterialResourceBase::GetReferencedTextureCollections() const
 {
 	return MakeArrayView(ReferencedTextureCollections);
 }

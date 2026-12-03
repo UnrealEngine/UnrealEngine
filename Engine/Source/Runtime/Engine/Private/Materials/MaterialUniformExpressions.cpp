@@ -7,6 +7,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 
 #include "Engine/Texture.h"
+#include "Engine/TextureCollection.h"
 #include "ExternalTexture.h"
 #include "GlobalRenderResources.h"
 #include "IndirectVirtualTextureDefinitions.h"
@@ -150,6 +151,28 @@ void FMaterialRenderContext::GetTextureParameterValue(const FHashedMaterialParam
 	{
 		OutValue = GetIndexedTexture<USparseVolumeTexture>(Material, TextureIndex);
 	}
+}
+
+static UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material, int32 TextureCollectionIndex)
+{
+	UTextureCollection* IndexedTextureCollection = nullptr;
+	const TArrayView<const TObjectPtr<UObject>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
+	if (ReferencedTextureCollections.IsValidIndex(TextureCollectionIndex))
+	{
+		IndexedTextureCollection = Cast<UTextureCollection>(ReferencedTextureCollections[TextureCollectionIndex]);
+	}
+
+	if (IndexedTextureCollection == nullptr)
+	{
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
+			bWarnedOnce = true;
+		}
+	}
+
+	return IndexedTextureCollection;
 }
 
 void FMaterialRenderContext::GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, int32 TextureCollectionIndex, const UTextureCollection*& OutValue) const

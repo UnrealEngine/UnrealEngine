@@ -18,6 +18,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "MeshMaterialShader.h"
 #include "PhysicsEngine/SphylElem.h"
+#include "PSOPrecache.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "UObject/UnrealType.h"

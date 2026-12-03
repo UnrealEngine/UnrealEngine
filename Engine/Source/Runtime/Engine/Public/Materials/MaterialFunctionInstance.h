@@ -177,6 +177,8 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 
 	virtual UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) override;
 	virtual const UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) const override;
+	ENGINE_API virtual UMaterialFunctionInterface* GetBaseFunctionInterface() override;
+	ENGINE_API virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const override;
 
 #if WITH_EDITOR
 	virtual bool GetParameterOverrideValue(EMaterialParameterType Type, const FName& ParameterName, FMaterialParameterMetadata& OutValue, FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) const override;

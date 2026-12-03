@@ -73,6 +73,10 @@ static struct FDefaultMaterialHost final : IMaterialHost
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection&) override { return FGuid(); }
 	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection&, const FGuid&) override { return false; }
 
+	virtual UObject* GetFontPageTexture(const UFont&, int32) override { return nullptr; }
+	virtual UObject* AsUObject(URuntimeVirtualTexture*) override { return nullptr; }
+	virtual UObject* AsUObject(USparseVolumeTexture*) override { return nullptr; }
+
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid&) override { return FUintVector4(ForceInitToZero); }
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid&) override { return FMaterialCacheTagBindingView(); }
 	virtual void GetMaterialCacheFieldUniformData(const UMaterialCacheField*, FUintVector4 (&OutPackedEntry)[8]) override
@@ -123,6 +127,7 @@ static struct FDefaultMaterialHost final : IMaterialHost
 	virtual void SubmitRemainingJobsForWorld(UWorld*, EMaterialShaderPrecompileMode) override {}
 	virtual bool IsRunningUserConstructionScript(const UObject&) override { return false; }
 	virtual void UpdateAtlasPositionScalars(TArray<FScalarParameterValue>&) override {}
+	virtual void RecompileMaterialWithDependents(UMaterialInterface&) override {}
 #endif
 } GDefaultMaterialHost;
 

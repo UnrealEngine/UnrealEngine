@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Materials/MaterialDefinitions.h"
 #include "UObject/ObjectMacros.h"
-#include "Engine/EngineTypes.h"
 #include "MaterialInstanceBasePropertyOverrides.generated.h"
 
 /** Properties from the base material that can be overridden in material instances. */
