@@ -135,6 +135,11 @@ bool FVerseExplorerAutomationAccess::ExecuteMove(SVerseExplorer& Explorer, const
 	return Explorer.ExecuteMove(Item, DestDir);
 }
 
+bool FVerseExplorerAutomationAccess::ExecuteCopy(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir)
+{
+	return Explorer.ExecuteCopy(Item, DestDir);
+}
+
 bool FVerseExplorerAutomationAccess::CanMoveItemInto(const SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason)
 {
 	return Explorer.CanMoveItemInto(Source, DestDir, OutReason);

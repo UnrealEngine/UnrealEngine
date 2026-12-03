@@ -121,11 +121,14 @@ private:
 	void OnExpansionChanged(TSharedPtr<FVerseExplorerItem> Item, bool bIsExpanded);
 	TSharedPtr<SWidget> OnContextMenuOpening();
 
-	// -- Drag and drop (move items between folders) --
+	// -- Drag and drop (copy or move items between folders) --
 
 	FReply OnRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TWeakPtr<FVerseExplorerItem> WeakItem);
 	TOptional<EItemDropZone> OnRowCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FVerseExplorerItem> TargetItem);
 	FReply OnRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FVerseExplorerItem> TargetItem);
+
+	void DropMenu_Copy(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir);
+	void DropMenu_Move(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir);
 
 	// -- Search & filter --
 
@@ -163,6 +166,9 @@ private:
 	/** Core move logic (no confirmation). Moves Item into DestDir. Returns true on success. */
 	bool ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
 
+	/** Core copy logic. Copies Item into DestDir. Returns true on success. */
+	bool ExecuteCopy(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
+
 	/** Shared move primitive: disk move + source control + Asset Registry notify + OnVerseFilesChanged + tree rebuild. Returns true on success. */
 	bool PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath);
 
@@ -172,10 +178,10 @@ private:
 	/** Updates the Asset Registry with the removed and added files, then fires OnVerseFilesChanged if any of them were Verse files. */
 	void NotifyVerseFilesChanged(TConstArrayView<FString> RemovedFilePaths, TConstArrayView<FString> AddedFilePaths);
 
-	/** Resolve a drop target to the directory the payload would move into (a file resolves to its parent). */
+	/** Resolve a drop target to the directory the payload would be copied or moved into (a file resolves to its parent). */
 	TSharedPtr<FVerseExplorerItem> ResolveDropTargetDir(const TSharedPtr<FVerseExplorerItem>& Target) const;
 
-	/** Returns true if Source can be moved into DestDir; otherwise sets OutReason. */
+	/** Returns true if Source can be moved (or copied) into DestDir; otherwise sets OutReason. */
 	bool CanMoveItemInto(const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason) const;
 
 	/** Shows the "moving/renaming breaks Verse references" confirmation. Returns true if the user confirmed. */

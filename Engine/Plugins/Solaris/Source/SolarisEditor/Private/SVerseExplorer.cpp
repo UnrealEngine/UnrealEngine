@@ -8,7 +8,9 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -34,7 +36,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogVerseExplorer, Log, All);
 
 namespace
 {
-	/** Drag payload for moving a single Verse Explorer item to another folder */
+	/** Drag payload for copying or moving a single Verse Explorer item to another folder */
 	class FVerseExplorerDragDropOp : public FDecoratedDragDropOp
 	{
 	public:
@@ -47,7 +49,7 @@ namespace
 			TSharedRef<FVerseExplorerDragDropOp> Operation = MakeShared<FVerseExplorerDragDropOp>();
 			Operation->DraggedItem = InItem;
 			Operation->CurrentHoverText = FText::Format(
-				LOCTEXT("DragMoveDefault", "Move '{0}'"),
+				LOCTEXT("DragCopyOrMoveDefault", "Copy or move '{0}'"),
 				FText::FromString(InItem.IsValid() ? InItem->DisplayName : FString()));
 			Operation->SetupDefaults();
 			Operation->Construct();
@@ -780,7 +782,7 @@ TOptional<EItemDropZone> SVerseExplorer::OnRowCanAcceptDrop(const FDragDropEvent
 	}
 
 	Operation->SetFeedback(/*bCanDrop=*/true, FText::Format(
-		LOCTEXT("DragMoveInto", "Move into '{0}'"), FText::FromString(DestDir->DisplayName)));
+		LOCTEXT("DragCopyOrMoveInto", "Copy or move into '{0}'"), FText::FromString(DestDir->DisplayName)));
 	return EItemDropZone::OntoItem;
 }
 
@@ -800,12 +802,70 @@ FReply SVerseExplorer::OnRowAcceptDrop(const FDragDropEvent& DragDropEvent, EIte
 		return FReply::Handled();
 	}
 
-	if (ConfirmVersePathBreakingChange())
-	{
-		ExecuteMove(Operation->DraggedItem, DestDir);
-	}
+	// Weak refs: a tree rebuild while the menu is open must not keep stale items alive.
+	const TWeakPtr<FVerseExplorerItem> WeakItem = Operation->DraggedItem;
+	const TWeakPtr<FVerseExplorerItem> WeakDestDir = DestDir;
+
+	FMenuBuilder MenuBuilder(/*bCloseAfterSelection=*/true, TSharedPtr<FUICommandList>());
+	MenuBuilder.BeginSection("DropOperations", FText::Format(
+		LOCTEXT("DropOperationsLabel", "Drop into '{0}'"), FText::FromString(DestDir->DisplayName)));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DropCopy", "Copy"),
+		LOCTEXT("DropCopyTooltip", "Copy the item into this folder"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::DropMenu_Copy, WeakItem, WeakDestDir)));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DropMove", "Move"),
+		LOCTEXT("DropMoveTooltip", "Move the item into this folder"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::DropMenu_Move, WeakItem, WeakDestDir)));
+	MenuBuilder.EndSection();
+
+	FSlateApplication::Get().PushMenu(
+		AsShared(),
+		FWidgetPath(),
+		MenuBuilder.MakeWidget(),
+		DragDropEvent.GetScreenSpacePosition(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 
 	return FReply::Handled().EndDragDrop();
+}
+
+void SVerseExplorer::DropMenu_Copy(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir)
+{
+	const TSharedPtr<FVerseExplorerItem> Item = WeakItem.Pin();
+	const TSharedPtr<FVerseExplorerItem> DestDir = WeakDestDir.Pin();
+
+	FText Reason;
+	if (!CanMoveItemInto(Item, DestDir, Reason))
+	{
+		return;
+	}
+
+	if (!ExecuteCopy(Item, DestDir))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			FText::Format(LOCTEXT("CopyFailedBody", "Failed to copy '{0}' into '{1}'."),
+				FText::FromString(Item->DisplayName), FText::FromString(DestDir->DisplayName)),
+			LOCTEXT("CopyFailedTitle", "Copy Failed"));
+	}
+}
+
+void SVerseExplorer::DropMenu_Move(TWeakPtr<FVerseExplorerItem> WeakItem, TWeakPtr<FVerseExplorerItem> WeakDestDir)
+{
+	const TSharedPtr<FVerseExplorerItem> Item = WeakItem.Pin();
+	const TSharedPtr<FVerseExplorerItem> DestDir = WeakDestDir.Pin();
+
+	FText Reason;
+	if (!CanMoveItemInto(Item, DestDir, Reason))
+	{
+		return;
+	}
+
+	if (ConfirmVersePathBreakingChange())
+	{
+		ExecuteMove(Item, DestDir);
+	}
 }
 
 void SVerseExplorer::OnGetChildren(
@@ -1402,6 +1462,53 @@ bool SVerseExplorer::ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, con
 
 	const FString NewDiskPath = DestDir->DiskPath / FPaths::GetCleanFilename(Item->DiskPath);
 	return PerformItemMove(Item, NewDiskPath);
+}
+
+bool SVerseExplorer::ExecuteCopy(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir)
+{
+	FText Reason;
+	if (!CanMoveItemInto(Item, DestDir, Reason))
+	{
+		return false;
+	}
+
+	const FString OldDiskPath = Item->DiskPath;
+	const FString NewDiskPath = DestDir->DiskPath / FPaths::GetCleanFilename(OldDiskPath);
+
+	if (Item->IsFile())
+	{
+		if (IFileManager::Get().Copy(*NewDiskPath, *OldDiskPath) != COPY_OK)
+		{
+			return false;
+		}
+	}
+	else if (!FPlatformFileManager::Get().GetPlatformFile().CopyDirectoryTree(*NewDiskPath, *OldDiskPath, /*bOverwriteAllExisting=*/false))
+	{
+		return false;
+	}
+
+	TArray<FString> OldFilePaths;
+	CollectFilePaths(Item, OldFilePaths);
+
+	TArray<FString> NewFilePaths;
+	NewFilePaths.Reserve(OldFilePaths.Num());
+	for (const FString& OldFilePath : OldFilePaths)
+	{
+		NewFilePaths.Add(NewDiskPath + OldFilePath.Mid(OldDiskPath.Len()));
+	}
+
+#if WITH_EDITOR
+	if (ISourceControlModule::Get().IsEnabled() && NewFilePaths.Num() > 0)
+	{
+		ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FMarkForAdd>(), NewFilePaths);
+	}
+#endif
+
+	// Notify AR before the tree rebuild, which reads the new paths from it.
+	NotifyVerseFilesChanged({}, NewFilePaths);
+
+	RebuildTree();
+	return true;
 }
 
 bool SVerseExplorer::PerformItemMove(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewDiskPath)

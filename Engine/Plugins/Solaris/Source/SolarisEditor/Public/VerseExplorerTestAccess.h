@@ -50,6 +50,7 @@ struct FVerseExplorerAutomationAccess
 	static SOLARISEDITOR_API void CreateModule(SVerseExplorer& Explorer, TSharedPtr<FVerseExplorerItem> ParentItem);
 	static SOLARISEDITOR_API bool ExecuteRename(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName);
 	static SOLARISEDITOR_API bool ExecuteMove(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
+	static SOLARISEDITOR_API bool ExecuteCopy(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
 	static SOLARISEDITOR_API bool CanMoveItemInto(const SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason);
 	static SOLARISEDITOR_API bool ExecuteDelete(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item);
 	static SOLARISEDITOR_API void NotifyItemRemoved(SVerseExplorer& Explorer, const TSharedPtr<FVerseExplorerItem>& Item);
