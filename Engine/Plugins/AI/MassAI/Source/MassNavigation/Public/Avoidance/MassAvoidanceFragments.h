@@ -7,6 +7,12 @@
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassAvoidanceFragments.generated.h"
 
+namespace UE::MassAvoidance
+{
+	/** GetValidated() clamps the two obstacle detection distances to this value. The ClampMax of both properties repeats it. */
+	inline constexpr float MaxObstacleDetectionDistanceCm = 10000.f;
+}
+
 USTRUCT()
 struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 {
@@ -15,6 +21,7 @@ struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 	FMassMovingAvoidanceParameters GetValidated() const
 	{
 		FMassMovingAvoidanceParameters Copy = *this;
+		Copy.ObstacleDetectionDistance = FMath::Min(Copy.ObstacleDetectionDistance, UE::MassAvoidance::MaxObstacleDetectionDistanceCm);
 		Copy.PredictiveAvoidanceTime = FMath::Max(Copy.PredictiveAvoidanceTime, KINDA_SMALL_NUMBER);
 		Copy.EnvironmentPredictiveAvoidanceTime = FMath::Max(Copy.EnvironmentPredictiveAvoidanceTime, KINDA_SMALL_NUMBER);
 		Copy.ObstacleSeparationDistance = FMath::Max(Copy.ObstacleSeparationDistance, KINDA_SMALL_NUMBER);
@@ -29,7 +36,7 @@ struct FMassMovingAvoidanceParameters : public FMassConstSharedFragment
 	}
 
 	/** The distance at which obstacle are detected. Range: 200...600 */
-	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = "0.0", ForceUnits="cm"))
+	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = "0.0", ClampMax = "10000.0", ForceUnits="cm"))
 	float ObstacleDetectionDistance = 400.f;
 
 	/** The time the agent is considered to be near the start of the path when starting to move. Range: 0..3 */
@@ -119,14 +126,15 @@ struct FMassStandingAvoidanceParameters : public FMassConstSharedFragment
 	FMassStandingAvoidanceParameters GetValidated() const
 	{
 		FMassStandingAvoidanceParameters Copy = *this;
-		
+
+		Copy.GhostObstacleDetectionDistance = FMath::Min(Copy.GhostObstacleDetectionDistance, UE::MassAvoidance::MaxObstacleDetectionDistanceCm);
 		Copy.GhostSteeringReactionTime = FMath::Max(Copy.GhostSteeringReactionTime, KINDA_SMALL_NUMBER);
 
 		return Copy;
 	}
 
 	/** The distance at which neighbour agents are detected when updating the ghost. */
-	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = "0.0", ForceUnits="cm"))
+	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = "0.0", ClampMax = "10000.0", ForceUnits="cm"))
 	float GhostObstacleDetectionDistance = 300.f;
 
 	/** How far the ghost can deviate from the target location. */
