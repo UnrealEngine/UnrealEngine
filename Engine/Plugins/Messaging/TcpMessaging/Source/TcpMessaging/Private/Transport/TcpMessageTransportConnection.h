@@ -260,6 +260,9 @@ private:
 	/** Holds the total number of bytes received from the connection. */
 	uint64 TotalBytesReceived;
 
+	/** Messages received whole on this connection that failed to deserialize and were dropped. */
+	uint32 DroppedMessageCount;
+
 	/** Holds the total number of bytes sent to the connection. */
 	uint64 TotalBytesSent;
 

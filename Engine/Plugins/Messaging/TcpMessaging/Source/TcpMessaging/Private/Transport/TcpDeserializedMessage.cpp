@@ -39,17 +39,46 @@ FTcpDeserializedMessage::~FTcpDeserializedMessage()
 bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Message)
 {
 	FArrayReader& MessageReader = Message.ToSharedRef().Get();
+	DeserializeFailure.Reset();
+	bUnknownType = false;
 
 	// Note that some complex values are deserialized manually here, so that we
 	// can sanity check their values. @see FTcpSerializeMessageTask::DoTask()
 	MessageReader.ArMaxSerializeSize = NAME_SIZE;
 
 	UScriptStruct* TypeInfoPtr = nullptr;
+	// Peer-supplied: anything outside printable ASCII becomes '?' and the length is capped before it reaches a log line.
+	FString SafeTypeName;
+
+	// Peer-supplied bytes: a read that ran out or overflowed leaves the archive in error, which is reported before any value is judged.
+	auto HeaderUnreadable = [&MessageReader, &SafeTypeName, this]()
+	{
+		if (!MessageReader.IsError())
+		{
+			return false;
+		}
+		DeserializeFailure = FString::Printf(TEXT("header of a '%s' could not be read"), *SafeTypeName);
+		return true;
+	};
 
 	// message type info
 	{
 		FTopLevelAssetPath MessageType;
 		MessageReader << MessageType;
+		// A short read leaves the name's storage unread; nothing of it is formatted or logged.
+		if (MessageReader.IsError())
+		{
+			DeserializeFailure = TEXT("message type could not be read");
+			return false;
+		}
+		SafeTypeName = MessageType.ToString().Left(128);
+		for (TCHAR& Char : SafeTypeName.GetCharArray())
+		{
+			if (Char != TEXT('\0') && (Char < TEXT(' ') || Char > TEXT('~')))
+			{
+				Char = TEXT('?');
+			}
+		}
 
 		while (IsGarbageCollectingAndLockingUObjectHashTables())
 		{
@@ -61,7 +90,8 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 		TypeInfo = TypeInfoPtr;
 		if (!TypeInfo.IsValid(false, true))
 		{
-			UE_LOGF(LogTcpMessaging, Verbose, "Lookup for Message Type '%ls' failed during Deserialization.", *MessageType.ToString());
+			DeserializeFailure = FString::Printf(TEXT("unknown message type '%s'"), *SafeTypeName);
+			bUnknownType = true;
 			return false;
 		}
 	}
@@ -77,8 +107,14 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 		int32 NumRecipients = 0;
 		MessageReader << NumRecipients;
 
+		if (HeaderUnreadable())
+		{
+			return false;
+		}
+
 		if ((NumRecipients < 0) || (NumRecipients > TCP_MESSAGING_MAX_RECIPIENTS))
 		{
+			DeserializeFailure = FString::Printf(TEXT("%d recipients in a '%s'"), NumRecipients, *SafeTypeName);
 			return false;
 		}
 
@@ -94,8 +130,14 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 	{
 		MessageReader << Scope;
 
+		if (HeaderUnreadable())
+		{
+			return false;
+		}
+
 		if (Scope > EMessageScope::All)
 		{
+			DeserializeFailure = FString::Printf(TEXT("scope %d in a '%s'"), (int32)Scope, *SafeTypeName);
 			return false;
 		}
 	}
@@ -111,8 +153,14 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 		int32 NumAnnotations = 0;
 		MessageReader << NumAnnotations;
 
+		if (HeaderUnreadable())
+		{
+			return false;
+		}
+
 		if (NumAnnotations > TCP_MESSAGING_MAX_ANNOTATIONS)
 		{
+			DeserializeFailure = FString::Printf(TEXT("%d annotations in a '%s'"), NumAnnotations, *SafeTypeName);
 			return false;
 		}
 
@@ -128,6 +176,12 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 		}
 	}
 
+	// Covers the time, expiration and annotation values read above.
+	if (HeaderUnreadable())
+	{
+		return false;
+	}
+
 	// create message body
 	MessageData = FMemory::Malloc(TypeInfoPtr->GetStructureSize());
 	TypeInfoPtr->InitializeStruct(MessageData);
@@ -135,7 +189,13 @@ bool FTcpDeserializedMessage::Deserialize(const TSharedPtr<FArrayReader, ESPMode
 	// deserialize message body
 	FJsonStructDeserializerBackend Backend(MessageReader);
 
-	return FStructDeserializer::Deserialize(MessageData, *TypeInfoPtr, Backend);
+	if (!FStructDeserializer::Deserialize(MessageData, *TypeInfoPtr, Backend))
+	{
+		DeserializeFailure = FString::Printf(TEXT("body of a '%s'"), *SafeTypeName);
+		return false;
+	}
+
+	return true;
 }
 
 

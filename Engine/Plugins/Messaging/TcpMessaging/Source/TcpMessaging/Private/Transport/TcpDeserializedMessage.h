@@ -36,6 +36,18 @@ public:
 	 */
 	bool Deserialize(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Message);
 
+	/** Why the last Deserialize call returned false, for the connection's log line. Empty after a success. */
+	const FString& GetDeserializeFailure() const
+	{
+		return DeserializeFailure;
+	}
+
+	/** The last failure was a message type this process has no struct for: routine on a shared bus, not a corrupt stream. */
+	bool IsUnknownType() const
+	{
+		return bUnknownType;
+	}
+
 public:
 
 	// IMessageContext interface
@@ -87,5 +99,11 @@ private:
 
 	/** Whether the message was received from a loopback address. Set from the connection's peer address, not from message data. */
 	bool bReceivedOverLoopback;
+
+	/** Set as Deserialize returns false; names the part that failed. */
+	FString DeserializeFailure;
+
+	/** Set with DeserializeFailure when the type lookup failed. */
+	bool bUnknownType = false;
 };
 

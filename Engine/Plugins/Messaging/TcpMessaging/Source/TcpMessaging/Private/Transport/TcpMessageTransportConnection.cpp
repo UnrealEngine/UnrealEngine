@@ -31,6 +31,9 @@ static constexpr double TcpMessagingMaxSendStallSeconds = 30.0;
  *  send can exhaust it and fail unrelated allocations (UE-405751); splitting sends leaves the TCP stream unchanged on every platform. */
 static constexpr int32 TcpMessagingMaxSendCallBytes = 64 * 1024;
 
+/** Warnings for received messages that fail to deserialize, per connection; later drops log at Verbose so a peer cannot fill the log. */
+static constexpr uint32 TcpMessagingMaxDropWarnings = 5;
+
 /** Header sent over the connection as soon as it's opened */
 struct FTcpMessageHeader
 {
@@ -93,6 +96,7 @@ FTcpMessageTransportConnection::FTcpMessageTransportConnection(FSocket* InSocket
 	, Socket(InSocket)
 	, Thread(nullptr)
 	, TotalBytesReceived(0)
+	, DroppedMessageCount(0)
 	, TotalBytesSent(0)
 	, bRun(false)
 	, ConnectionRetryDelay(InConnectionRetryDelay)
@@ -339,6 +343,7 @@ uint32 FTcpMessageTransportConnection::Run()
 							LastBufferShortageTime = 0.0;
 							RecvMessageDataRemaining = 0;
 							RecvMessageData.Reset();
+							DroppedMessageCount = 0;
 							ConnectionState = STATE_DisconnectReconnectPending;
 							RemoteNodeId.Invalidate();
 							bReconnectPending = true;
@@ -619,6 +624,29 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 				if (DeserializedMessage->Deserialize(RecvMessageData))
 				{
 					Inbox.Enqueue(DeserializedMessage);
+				}
+				else if (DeserializedMessage->IsUnknownType())
+				{
+					// A type this process has no struct for is routine on a shared bus and says nothing about the stream: Verbose, as before, and
+					// not counted against the cap below.
+					UE_LOGF(LogTcpMessaging, Verbose, "Dropped a %d byte message from '%ls': %ls.",
+						RecvMessageData->Num(), *RemoteEndpoint.ToString(), *DeserializedMessage->GetDeserializeFailure());
+				}
+				else
+				{
+					// Framing comes from the size prefix, so only this message is lost; nothing else reports it. After TcpMessagingMaxDropWarnings
+					// the line falls to Verbose so a peer sending junk cannot fill the log.
+					DroppedMessageCount += DroppedMessageCount < MAX_uint32 ? 1 : 0;
+					if (DroppedMessageCount <= TcpMessagingMaxDropWarnings)
+					{
+						UE_LOGF(LogTcpMessaging, Warning, "Dropped a %d byte message from '%ls', %u so far on this connection: %ls.",
+							RecvMessageData->Num(), *RemoteEndpoint.ToString(), DroppedMessageCount, *DeserializedMessage->GetDeserializeFailure());
+					}
+					else
+					{
+						UE_LOGF(LogTcpMessaging, Verbose, "Dropped a %d byte message from '%ls', %u so far on this connection: %ls.",
+							RecvMessageData->Num(), *RemoteEndpoint.ToString(), DroppedMessageCount, *DeserializedMessage->GetDeserializeFailure());
+					}
 				}
 				RecvMessageData.Reset();
 			}
