@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Blueprint/AIBlueprintHelperLibrary.h"
+#include "AIModuleLog.h"
 #include "EngineGlobals.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -18,6 +19,7 @@
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshPath.h"
 #include "Logging/MessageLog.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIBlueprintHelperLibrary)
 
@@ -475,6 +477,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToActor(AController* Controller, const
 	{
 		UE_LOGF(LogNavigation, Warning, "UNavigationSystemV1::SimpleMoveToActor called for NavSys:%ls Controller:%ls controlling Pawn:%ls with goal actor %ls (if any of these is None then there's your problem",
 			*GetNameSafe(NavSys), *GetNameSafe(Controller), Controller ? *GetNameSafe(Controller->GetPawn()) : TEXT("NULL"), *GetNameSafe(Goal));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: %s"), NavSys == nullptr ? TEXT("no navigation system") : Goal == nullptr ? TEXT("goal actor is None") : TEXT("controller has no pawn"));
 		return;
 	}
 
@@ -486,6 +489,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToActor(AController* Controller, const
 			LOCTEXT("SimpleMoveErrorNoComp", "SimpleMove failed for {0}: missing components"),
 			FText::FromName(Controller->GetFName())
 		));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: missing PathFollowingComponent"));
 		return;
 	}
 
@@ -495,6 +499,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToActor(AController* Controller, const
 			LOCTEXT("SimpleMoveErrorMovement", "SimpleMove failed for {0}: movement not allowed"),
 			FText::FromName(Controller->GetFName())
 		));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: path following not allowed (no movement component, or it cannot start path following)"));
 		return;
 	}
 
@@ -515,10 +520,12 @@ void UAIBlueprintHelperLibrary::SimpleMoveToActor(AController* Controller, const
 	{
 		const FVector AgentNavLocation = Controller->GetNavAgentLocation();
 		const ANavigationData* NavData = NavSys->GetNavDataForProps(Controller->GetNavAgentPropertiesRef(), AgentNavLocation);
+		UE_CVLOG(NavData == nullptr, Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: no navigation data for the agent"));
 		if (NavData)
 		{
 			FPathFindingQuery Query(Controller, *NavData, AgentNavLocation, Goal->GetActorLocation());
 			FPathFindingResult Result = NavSys->FindPathSync(Query);
+			UE_CVLOG(!Result.IsSuccessful(), Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: no path to %s"), *GetNameSafe(Goal));
 			if (Result.IsSuccessful())
 			{
 				Result.Path->SetGoalActorObservation(*Goal, 100.0f);
@@ -539,6 +546,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController* Controller, co
 	{
 		UE_LOGF(LogNavigation, Warning, "UNavigationSystemV1::SimpleMoveToActor called for NavSys:%ls Controller:%ls controlling Pawn:%ls (if any of these is None then there's your problem",
 			*GetNameSafe(NavSys), *GetNameSafe(Controller), Controller ? *GetNameSafe(Controller->GetPawn()) : TEXT("NULL"));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: %s"), NavSys == nullptr ? TEXT("no navigation system") : TEXT("controller has no pawn"));
 		return;
 	}
 
@@ -550,6 +558,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController* Controller, co
 			LOCTEXT("SimpleMoveErrorNoComp", "SimpleMove failed for {0}: missing components"),
 			FText::FromName(Controller->GetFName())
 		));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: missing PathFollowingComponent"));
 		return;
 	}
 
@@ -559,6 +568,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController* Controller, co
 			LOCTEXT("SimpleMoveErrorMovement", "SimpleMove failed for {0}: movement not allowed"),
 			FText::FromName(Controller->GetFName())
 		));
+		UE_VLOG(Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: path following not allowed (no movement component, or it cannot start path following)"));
 		return;
 	}
 
@@ -585,10 +595,12 @@ void UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController* Controller, co
 	{
 		const FVector AgentNavLocation = Controller->GetNavAgentLocation();
 		const ANavigationData* NavData = NavSys->GetNavDataForProps(Controller->GetNavAgentPropertiesRef(), AgentNavLocation);
+		UE_CVLOG(NavData == nullptr, Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: no navigation data for the agent"));
 		if (NavData)
 		{
 			FPathFindingQuery Query(Controller, *NavData, AgentNavLocation, GoalLocation);
 			FPathFindingResult Result = NavSys->FindPathSync(Query);
+			UE_CVLOG(!Result.IsSuccessful(), Controller, LogAINavigation, Warning, TEXT("SimpleMove failed: no path to %s"), *GoalLocation.ToString());
 			if (Result.IsSuccessful())
 			{
 				PFollowComp->RequestMove(FAIMoveRequest(GoalLocation), Result.Path);
