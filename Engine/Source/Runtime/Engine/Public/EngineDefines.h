@@ -5,16 +5,12 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "RenderSceneDefines.h"
 #include "ViewUniformShaderConstants.h"
 
 /*-----------------------------------------------------------------------------
 	Configuration defines
 -----------------------------------------------------------------------------*/
-
-#ifndef UE_ENABLE_DEBUG_DRAWING
-	// we can debug render data in Debug/Development builds, or the Editor in Shipping or Test builds (not a common situation, but it is possible), but never on dedicated servers
-	#define UE_ENABLE_DEBUG_DRAWING (WITH_EDITOR || (!UE_SERVER && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
-#endif // UE_ENABLE_DEBUG_DRAWING
 
 #ifndef ENABLE_VISUAL_LOG
 	// Deliberately not derived from UE_ENABLE_DEBUG_DRAWING: visual-log recording stays available on dedicated servers.

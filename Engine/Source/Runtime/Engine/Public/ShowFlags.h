@@ -4,6 +4,7 @@
 
 #include "EngineShowFlags.h"
 #include "Engine/EngineBaseTypes.h"
+#include "EngineDefines.h"
 
 /** Set ShowFlags and EngineShowFlags depending on view mode. */
 ENGINE_API void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowFlags& EngineShowFlags);
