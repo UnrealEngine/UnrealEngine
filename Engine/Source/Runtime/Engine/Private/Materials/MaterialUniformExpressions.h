@@ -458,6 +458,28 @@ static TextureType* GetIndexedTexture(const FMaterial& Material, int32 TextureIn
 	return Cast<TextureType>(IndexedTexture);
 }
 
+inline UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material, int32 TextureCollectionIndex)
+{
+	UTextureCollection* IndexedTextureCollection = nullptr;
+	const TArrayView<const TObjectPtr<UTextureCollection>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
+	if (ReferencedTextureCollections.IsValidIndex(TextureCollectionIndex))
+	{
+		IndexedTextureCollection = ReferencedTextureCollections[TextureCollectionIndex];
+	}
+
+	if (IndexedTextureCollection == nullptr)
+	{
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
+			bWarnedOnce = true;
+		}
+	}
+
+	return IndexedTextureCollection;
+}
+
 /**
  * A texture parameter expression.
  */

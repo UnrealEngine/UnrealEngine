@@ -6,7 +6,6 @@
 #include "FastGeoWorldSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "PSOPrecache.h"
 #include "SceneInterface.h"
 #include "UnrealEngine.h"
 

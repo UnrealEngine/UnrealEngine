@@ -20,7 +20,6 @@
 #include "SceneProxies/DecalSceneProxy.h"
 #include "Decals/DecalLifespan.h"
 #include "PrimitiveSceneProxyDesc.h"
-#include "PSOPrecache.h"
 #include "StateStream/StateStreamPrimitiveUtils.h"
 
 #if WITH_EDITOR

@@ -9,7 +9,7 @@
 #include "Misc/Guid.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPtr.h"
-#include "Materials/MaterialProperty.h"
+#include "SceneTypes.h"
 #include "MaterialCachedData.generated.h"
 
 class UTexture;
@@ -64,7 +64,7 @@ struct FMaterialParameterCollectionInfo
 
 	/** The collection which this material has a dependency on. */
 	UPROPERTY()
-	TObjectPtr<UObject> ParameterCollection = nullptr;
+	TObjectPtr<UMaterialParameterCollection> ParameterCollection = nullptr;
 
 	bool operator==(const FMaterialParameterCollectionInfo& Other) const
 	{
@@ -168,10 +168,10 @@ struct FMaterialCachedExpressionEditorOnlyData
 	TArray<int32> ScalarEnumerationIndexValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> ScalarCurveValues;
+	TArray<TSoftObjectPtr<UCurveLinearColor>> ScalarCurveValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> ScalarCurveAtlasValues;
+	TArray<TSoftObjectPtr<UCurveLinearColorAtlas>> ScalarCurveAtlasValues;
 
 	UPROPERTY()
 	TArray<FParameterChannelNames> VectorChannelNameValues;
@@ -358,31 +358,31 @@ public:
 	TArray<TSoftObjectPtr<UTexture>> TextureValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> TextureCollectionValues;
+	TArray<TSoftObjectPtr<UTextureCollection>> TextureCollectionValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> ParameterCollectionValues;
+	TArray<TSoftObjectPtr<UMaterialParameterCollection>> ParameterCollectionValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> FontValues;
+	TArray<TSoftObjectPtr<UFont>> FontValues;
 
 	UPROPERTY()
 	TArray<int32> FontPageValues;
 	
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> RuntimeVirtualTextureValues;
+	TArray<TSoftObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextureValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> SparseVolumeTextureValues;
+	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> ToonProfileValues;
+	TArray<TSoftObjectPtr<class UToonProfile>> ToonProfileValues;
 
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UObject>> MaterialCacheFieldValues;
+	TArray<TSoftObjectPtr<class UMaterialCacheField>> MaterialCacheFieldValues;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UObject>> ReferencedTextureCollections;
+	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 
 	/** Array of all material expression classes that contain external code declarations. */
 	UPROPERTY()
@@ -413,7 +413,7 @@ public:
 	TMap<FName, TObjectPtr<UObject>> NamedGrassTypes;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UObject>> MaterialCacheTags;
+	TArray<TObjectPtr<UMaterialCacheVirtualTextureTag>> MaterialCacheTags;
 
 	UPROPERTY()
 	FMaterialLayersFunctionsRuntimeData MaterialLayers;

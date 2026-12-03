@@ -26,7 +26,6 @@ class FString;
 class FVirtualTexture2DResource;
 class IAllocatedVirtualTexture;
 class IMaterialOnDemandShaderProvider;
-class UFont;
 class UMaterialCacheField;
 class UMaterialInstance;
 class UMaterialInterface;
@@ -95,10 +94,6 @@ public:
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection& Collection) = 0;
 	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection& Collection, const FGuid& StateId) = 0;
 
-	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) = 0;
-	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) = 0;
-	virtual UObject* AsUObject(USparseVolumeTexture* Texture) = 0;
-
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) = 0;
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid& TagGuid) = 0;
 	virtual void GetMaterialCacheFieldUniformData(const UMaterialCacheField* Field, FUintVector4 (&OutPackedEntry)[8]) = 0;
@@ -147,7 +142,6 @@ public:
 	virtual void SubmitRemainingJobsForWorld(UWorld* World, EMaterialShaderPrecompileMode CompileMode) = 0;
 	virtual bool IsRunningUserConstructionScript(const UObject& Outer) = 0;
 	virtual void UpdateAtlasPositionScalars(TArray<FScalarParameterValue>& ScalarParams) = 0;
-	virtual void RecompileMaterialWithDependents(UMaterialInterface& Material) = 0;
 #endif
 
 protected:

@@ -2203,9 +2203,9 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 		const FMaterialCachedExpressionData& ExpressionData = Material->GetCachedExpressionData();
 
 		// Create a texture per used tag
-		for (TObjectPtr<UObject> TagObj : ExpressionData.MaterialCacheTags)
+		for (TObjectPtr Tag : ExpressionData.MaterialCacheTags)
 		{
-			UMaterialCacheVirtualTextureTag* TagHandle = Cast<UMaterialCacheVirtualTextureTag>(TagObj.Get());
+			UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get();
 			
 			// May already have the tag
 			if (GetMaterialCacheVirtualTexture(TagHandle ? TagHandle->Guid : FGuid()))
@@ -2215,7 +2215,7 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 			
 			UMaterialCacheVirtualTexture* VirtualTexture = NewObject<UMaterialCacheVirtualTexture>(this);
 			VirtualTexture->OwningComponent = this;
-			VirtualTexture->Tag = TagHandle;
+			VirtualTexture->Tag = Tag;
 			VirtualTexture->TileCount = MaterialCacheTileCount;
 			VirtualTexture->UpdateResource();
 			MaterialCacheTextures.Add(VirtualTexture);

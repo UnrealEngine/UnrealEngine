@@ -74,7 +74,7 @@ struct FMaterialRelevance
 	}
 
 	/** Copies the material's relevance flags to a primitive's view relevance flags. */
-	RENDERSCENE_API void SetPrimitiveViewRelevance(FPrimitiveViewRelevance& OutViewRelevance) const;
+	ENGINE_API void SetPrimitiveViewRelevance(FPrimitiveViewRelevance& OutViewRelevance) const;
 };
 
 static_assert(sizeof(FMaterialRelevance) == sizeof(FMaterialRelevance::Raw), "Union Raw type is too small");

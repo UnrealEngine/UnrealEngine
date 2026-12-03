@@ -298,25 +298,25 @@ bool FMaterialCachedExpressionData::CheckDuplicateParameterValuesEqual(const int
 		return TextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Texture;
 
 	case EMaterialParameterType::TextureCollection:
-		return TextureCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.TextureCollection);
+		return TextureCollectionValues[InExistingParamIdx] == DuplicateParameterMeta.Value.TextureCollection;
 
 	case EMaterialParameterType::ParameterCollection:
-		return ParameterCollectionValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.ParameterCollection);
+		return ParameterCollectionValues[InExistingParamIdx] == DuplicateParameterMeta.Value.ParameterCollection;
 
 	case EMaterialParameterType::Font:
-		return FontValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.Font.Value) && FontPageValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Font.Page;
+		return FontValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Font.Value && FontPageValues[InExistingParamIdx] == DuplicateParameterMeta.Value.Font.Page;
 
 	case EMaterialParameterType::RuntimeVirtualTexture:
-		return RuntimeVirtualTextureValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.RuntimeVirtualTexture);
+		return RuntimeVirtualTextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.RuntimeVirtualTexture;
 
 	case EMaterialParameterType::SparseVolumeTexture:
-		return SparseVolumeTextureValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.SparseVolumeTexture);
+		return SparseVolumeTextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.SparseVolumeTexture;
 
 	case EMaterialParameterType::ToonProfile:
-		return ToonProfileValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.ToonProfile);
+		return ToonProfileValues[InExistingParamIdx] == DuplicateParameterMeta.Value.ToonProfile;
 
 	case EMaterialParameterType::MaterialCacheField:
-		return MaterialCacheFieldValues[InExistingParamIdx] == TSoftObjectPtr<UObject>(DuplicateParameterMeta.Value.MaterialCacheField);
+		return MaterialCacheFieldValues[InExistingParamIdx] == DuplicateParameterMeta.Value.MaterialCacheField;
 
 	case EMaterialParameterType::StaticSwitch:
 		return (StaticSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.Value.AsStaticSwitch()) && (DynamicSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.bDynamicSwitchParameter);
@@ -1075,14 +1075,12 @@ void FMaterialCachedExpressionData::FillParameterPropertiesByIndex(EMaterialPara
 			OutResult.ScalarEnumeration = EditorOnlyData->ScalarEnumerationValues[ParameterIndex];
 			OutResult.ScalarEnumerationIndex = EditorOnlyData->ScalarEnumerationIndexValues[ParameterIndex];
 			{
-				const TSoftObjectPtr<UObject>& Curve = EditorOnlyData->ScalarCurveValues[ParameterIndex];
-				const TSoftObjectPtr<UObject>& Atlas = EditorOnlyData->ScalarCurveAtlasValues[ParameterIndex];
+				const TSoftObjectPtr<UCurveLinearColor>& Curve = EditorOnlyData->ScalarCurveValues[ParameterIndex];
+				const TSoftObjectPtr<UCurveLinearColorAtlas>& Atlas = EditorOnlyData->ScalarCurveAtlasValues[ParameterIndex];
 				if (!Curve.IsNull() && !Atlas.IsNull())
 				{
-					UCurveLinearColor* LoadedCurve = Cast<UCurveLinearColor>(Curve.Get());
-					UCurveLinearColorAtlas* LoadedAtlas = Cast<UCurveLinearColorAtlas>(Atlas.Get());
-					OutResult.ScalarCurve = LoadedCurve ? TSoftObjectPtr<UCurveLinearColor>(LoadedCurve) : TSoftObjectPtr<UCurveLinearColor>(Curve.ToSoftObjectPath());
-					OutResult.ScalarAtlas = LoadedAtlas ? TSoftObjectPtr<UCurveLinearColorAtlas>(LoadedAtlas) : TSoftObjectPtr<UCurveLinearColorAtlas>(Atlas.ToSoftObjectPath());
+					OutResult.ScalarCurve = Curve;
+					OutResult.ScalarAtlas = Atlas;
 					OutResult.bUsedAsAtlasPosition = true;
 				}
 			}
@@ -1132,25 +1130,25 @@ void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameter
 		OutResult.Value = TextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::TextureCollection:
-		OutResult.Value = Cast<UTextureCollection>(TextureCollectionValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = TextureCollectionValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::ParameterCollection:
-		OutResult.Value = Cast<UMaterialParameterCollection>(ParameterCollectionValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = ParameterCollectionValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::RuntimeVirtualTexture:
-		OutResult.Value = Cast<URuntimeVirtualTexture>(RuntimeVirtualTextureValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = RuntimeVirtualTextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::SparseVolumeTexture:
-		OutResult.Value = Cast<USparseVolumeTexture>(SparseVolumeTextureValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = SparseVolumeTextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::ToonProfile:
-		OutResult.Value = Cast<UToonProfile>(ToonProfileValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = ToonProfileValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::MaterialCacheField:
-		OutResult.Value = Cast<UMaterialCacheField>(MaterialCacheFieldValues[ParameterIndex].LoadSynchronous());
+		OutResult.Value = MaterialCacheFieldValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::Font:
-		OutResult.Value = FMaterialParameterValue(Cast<UFont>(FontValues[ParameterIndex].LoadSynchronous()), FontPageValues[ParameterIndex]);
+		OutResult.Value = FMaterialParameterValue(FontValues[ParameterIndex].LoadSynchronous(), FontPageValues[ParameterIndex]);
 		break;
 	case EMaterialParameterType::StaticSwitch:
 		OutResult.Value = StaticSwitchValues[ParameterIndex];

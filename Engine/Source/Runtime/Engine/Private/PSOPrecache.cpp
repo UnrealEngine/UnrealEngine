@@ -291,6 +291,13 @@ bool FPSOPrecacheParams::IsMoveable() const
 	return Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary;
 }
 
+FPSOPrecacheVertexFactoryData::FPSOPrecacheVertexFactoryData(
+	const FVertexFactoryType* InVertexFactoryType, const FVertexDeclarationElementList& ElementList) 
+	: VertexFactoryType(InVertexFactoryType)
+{
+	CustomDefaultVertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(ElementList);
+}
+
 void AddMaterialInterfacePSOPrecacheParamsToList(const FMaterialInterfacePSOPrecacheParams& EntryToAdd, FMaterialInterfacePSOPrecacheParamsList& List)
 {
 	FMaterialInterfacePSOPrecacheParams* CurrentEntry = List.FindByPredicate([EntryToAdd](const FMaterialInterfacePSOPrecacheParams& Other)

@@ -229,10 +229,8 @@ public:
 
 	virtual UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) override { return this; }
 	virtual const UMaterialFunction* GetBaseFunction(FMFRecursionGuard RecursionGuard = FMFRecursionGuard()) const override { return this; }
-	virtual UMaterialFunctionInterface* GetBaseFunctionInterface() override { return this; }
-	virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const override { return this; }
 #if WITH_EDITORONLY_DATA
-	ENGINE_API virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const override;
+	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
 
 	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
@@ -254,8 +252,8 @@ public:
 	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
 
-	virtual bool GetReentrantFlag() const override { return bReentrantFlag; }
-	virtual void SetReentrantFlag(bool bIsReentrant) override { bReentrantFlag = bIsReentrant; }
+	inline bool GetReentrantFlag() const { return bReentrantFlag; }
+	inline void SetReentrantFlag(bool bIsReentrant) { bReentrantFlag = bIsReentrant; }
 
 	virtual bool IsUsingNewHLSLGenerator() const override;
 #endif // WITH_EDITOR

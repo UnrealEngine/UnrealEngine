@@ -137,19 +137,6 @@ const UMaterialInstanceEditorOnlyData* UMaterialInstance::GetEditorOnlyData() co
 // Per-frame counters for the proxy elision, meant to be read against r.Material.MIDRenderProxyCreationMode A/B captures.
 CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, MaterialInstance, true);
 
-void FScalarParameterValue::GetValue(FMaterialParameterMetadata& OutResult) const
-{
-	OutResult.Value = ParameterValue;
-#if WITH_EDITORONLY_DATA
-	OutResult.ExpressionGuid = ExpressionGUID;
-	UCurveLinearColor* LoadedCurve = Cast<UCurveLinearColor>(AtlasData.Curve.Get());
-	UCurveLinearColorAtlas* LoadedAtlas = Cast<UCurveLinearColorAtlas>(AtlasData.Atlas.Get());
-	OutResult.ScalarCurve = LoadedCurve ? TSoftObjectPtr<UCurveLinearColor>(LoadedCurve) : TSoftObjectPtr<UCurveLinearColor>(AtlasData.Curve.ToSoftObjectPath());
-	OutResult.ScalarAtlas = LoadedAtlas ? TSoftObjectPtr<UCurveLinearColorAtlas>(LoadedAtlas) : TSoftObjectPtr<UCurveLinearColorAtlas>(AtlasData.Atlas.ToSoftObjectPath());
-	OutResult.bUsedAsAtlasPosition = AtlasData.bIsUsedAsAtlasPosition;
-#endif // WITH_EDITORONLY_DATA
-}
-
 extern TAutoConsoleVariable<bool> CVarMaterialAutoEnableNaniteAssemblyUsage;
 
 #if WITH_EDITOR
@@ -8849,8 +8836,8 @@ bool FMaterialParameterCurveAtlasPositionIndependentOfAtlasLoadStateTest::RunTes
 	FScalarParameterValue& Parameter = ScalarParameterValues.AddDefaulted_GetRef();
 	Parameter.ParameterValue = 0.0f;
 	Parameter.AtlasData.bIsUsedAsAtlasPosition = true;
-	Parameter.AtlasData.Atlas = TSoftObjectPtr<UObject>(FSoftObjectPath(AtlasPath));
-	Parameter.AtlasData.Curve = TSoftObjectPtr<UObject>(FSoftObjectPath(PackageName + TEXT(".SecondCurve")));
+	Parameter.AtlasData.Atlas = TSoftObjectPtr<UCurveLinearColorAtlas>(FSoftObjectPath(AtlasPath));
+	Parameter.AtlasData.Curve = TSoftObjectPtr<UCurveLinearColor>(FSoftObjectPath(PackageName + TEXT(".SecondCurve")));
 	UE::Materials::GetMaterialHost().UpdateAtlasPositionScalars(ScalarParameterValues);
 
 	UTEST_EQUAL(TEXT("The atlas position is the curve's row in the atlas on disk"), ScalarParameterValues[0].ParameterValue, 1.0f);
@@ -8874,8 +8861,8 @@ bool FMaterialParameterAtlasPositionDeclaresAtlasAndCurveTest::RunTest(const FSt
 	UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Package, NAME_None, RF_Transient);
 	FScalarParameterValue& Parameter = Instance->ScalarParameterValues.AddDefaulted_GetRef();
 	Parameter.AtlasData.bIsUsedAsAtlasPosition = true;
-	Parameter.AtlasData.Atlas = TSoftObjectPtr<UObject>(FSoftObjectPath(AtlasPackageName.ToString() + TEXT(".Atlas")));
-	Parameter.AtlasData.Curve = TSoftObjectPtr<UObject>(FSoftObjectPath(CurvePackageName.ToString() + TEXT(".Curve")));
+	Parameter.AtlasData.Atlas = TSoftObjectPtr<UCurveLinearColorAtlas>(FSoftObjectPath(AtlasPackageName.ToString() + TEXT(".Atlas")));
+	Parameter.AtlasData.Curve = TSoftObjectPtr<UCurveLinearColor>(FSoftObjectPath(CurvePackageName.ToString() + TEXT(".Curve")));
 
 	FObjectSaveContextData SaveContextData;
 	SaveContextData.TargetPlatform = TargetPlatform;

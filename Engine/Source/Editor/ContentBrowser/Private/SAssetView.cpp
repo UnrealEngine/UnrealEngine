@@ -18,7 +18,6 @@
 #include "Async/WordMutex.h"
 #include "Async/UniqueLock.h"
 #include "CollectionManagerModule.h"
-#include "Containers/HashTable.h"
 #include "Containers/VersePathFwd.h"
 #include "ContentBrowserCommands.h"
 #include "ContentBrowserConfig.h"

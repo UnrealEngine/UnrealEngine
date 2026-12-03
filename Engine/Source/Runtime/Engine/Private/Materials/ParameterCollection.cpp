@@ -456,7 +456,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 					for (int32 CollectionInfoIndex = 0; CollectionInfoIndex < CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos.Num(); ++CollectionInfoIndex)
 					{
 						// If this collection is referenced by a material, or is a base of a collection referenced by a material, the material must be recompiled.
-						UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[CollectionInfoIndex].ParameterCollection);
+						UMaterialParameterCollection* Collection = CurrentMaterial->GetCachedExpressionData().ParameterCollectionInfos[CollectionInfoIndex].ParameterCollection;
 						while (Collection != this && Collection)
 						{
 							Collection = Collection->Base;

@@ -9278,7 +9278,7 @@ UObject* FHLSLMaterialTranslator::GetReferencedTexture(int32 Index)
 
 UTextureCollection* FHLSLMaterialTranslator::GetReferencedTextureCollection(int32 Index)
 {
-	return Cast<UTextureCollection>(Material->GetReferencedTextureCollections()[Index]);
+	return Material->GetReferencedTextureCollections()[Index];
 }
 
 int32 FHLSLMaterialTranslator::StaticBool(bool bValue)

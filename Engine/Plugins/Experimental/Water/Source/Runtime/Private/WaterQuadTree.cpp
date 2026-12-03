@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterQuadTree.h"
-#include "Engine/EngineTypes.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/ColorList.h"
 #include "PrimitiveDrawingUtils.h"

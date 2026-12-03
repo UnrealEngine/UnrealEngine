@@ -97,7 +97,6 @@
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "HAL/FileManager.h"
 #include "BuildSettings.h"
-#include "PipelineStateCache.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialFunctionInterface.h"

@@ -18,24 +18,23 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/SharedPointer.h"
-#include "Materials/MaterialDefinitions.h"
+#include "Engine/EngineTypes.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/ScriptMacros.h"
 #include "RenderCommandFence.h"
 #include "RHIDefinitions.h"
-#include "Materials/MaterialProperty.h"
+#include "SceneTypes.h"
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialTranslatorProfile.h"
 #include "Interfaces/Interface_AssetUserData.h"
+#include "MaterialSceneTextureId.h"
 #include "Materials/MaterialRelevance.h"
 #include "MaterialRecursionGuard.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "MeshUVChannelInfo.h"
-#include "PSOPrecacheFwd.h"
-#include "PSOPrecachePriority.h"
-#include "PSOPrecacheVertexFactoryData.h"
 #include "RHIFeatureLevel.h"
+#include "PSOPrecache.h"
 #include "Materials/IMaterial.h"
 #include "StaticParameterSet.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
@@ -985,7 +984,7 @@ public:
 	/** @return The default texture relevant to the given Idx. At runtime, if ShouldStripUnusedDefaultTextures returns true, these are present based the compilation output. */
 	virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) PURE_VIRTUAL(UMaterialInterface::GetDefaultTextureAtIdx, return nullptr;);
 
-	ENGINE_API TConstArrayView<TObjectPtr<UObject>> GetReferencedTextureCollections() const;
+	ENGINE_API TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const;
 
 	virtual void SaveShaderStableKeysInner(const class ITargetPlatform* TP, const struct FStableShaderKeyAndValue& SaveKeyVal)
 		PURE_VIRTUAL(UMaterialInterface::SaveShaderStableKeysInner, );

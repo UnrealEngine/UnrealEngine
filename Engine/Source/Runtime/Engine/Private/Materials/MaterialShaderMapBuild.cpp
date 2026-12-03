@@ -547,6 +547,100 @@ void UpdateMaterialShaderCompilingStats(const FMaterial* Material)
 	}
 }
 
+void FStaticParameterBase::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
+{
+	FShaderKeyGenerator KeyGen(KeyString);
+	Append(KeyGen);
+}
+
+void FStaticParameterBase::Append(FShaderKeyGenerator& KeyGen) const
+{
+	ParameterInfo.Append(KeyGen);
+	KeyGen.AppendBoolInt(bOverride);
+	KeyGen.Append(ExpressionGUID);
+}
+
+void FStaticSwitchParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
+{
+	FShaderKeyGenerator KeyGen(KeyString);
+	Append(KeyGen);
+}
+
+void FStaticSwitchParameter::Append(FShaderKeyGenerator& KeyGen) const
+{
+	FStaticParameterBase::Append(KeyGen);
+	KeyGen.Append(Value);
+}
+
+void FStaticComponentMaskParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
+{
+	FShaderKeyGenerator KeyGen(KeyString);
+	Append(KeyGen);
+}
+
+void FStaticComponentMaskParameter::Append(FShaderKeyGenerator& KeyGen) const
+{
+	FStaticParameterBase::Append(KeyGen);
+	KeyGen.AppendBoolInt(R);
+	KeyGen.AppendBoolInt(G);
+	KeyGen.AppendBoolInt(B);
+	KeyGen.AppendBoolInt(A);
+}
+
+void FStaticTerrainLayerWeightParameter::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
+{
+	FShaderKeyGenerator KeyGen(KeyString);
+	Append(KeyGen);
+}
+
+void FStaticTerrainLayerWeightParameter::Append(FShaderKeyGenerator& KeyGen) const
+{
+	KeyGen.Append(LayerName);
+	KeyGen.Append(WeightmapIndex);
+}
+
+#if WITH_EDITOR
+FString FSubstrateCompilationConfig::GetShaderMapKeyString() const
+{
+	TUtf8StringBuilder<256> SubStrateCompBuilder;
+	FShaderKeyGenerator KeyGen(SubStrateCompBuilder);
+	Append(KeyGen);
+	return FString(SubStrateCompBuilder);
+}
+void FSubstrateCompilationConfig::Append(FShaderKeyGenerator& KeyGen) const
+{
+	if (bFullSimplify)
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SBSTRFS"));
+	}
+	if (BytesPerPixelOverride >= 0)
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SBSTRBS"));
+	}
+	if (ClosuresPerPixelOverride >= 0)
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SBSTRCS"));
+	}
+}
+
+void FSubstrateCompilationConfig::UpdateHash(FXxHash64Builder& Hasher) const
+{
+	Hasher.Update((const uint8*)(&bFullSimplify), sizeof(bFullSimplify));
+	Hasher.Update((const uint8*)(&BytesPerPixelOverride), sizeof(BytesPerPixelOverride));
+	Hasher.Update((const uint8*)(&ClosuresPerPixelOverride), sizeof(ClosuresPerPixelOverride));
+}
+
+void FSubstrateCompilationConfig::Serialize(FArchive& Ar)
+{
+	Ar << bFullSimplify;
+	Ar << BytesPerPixelOverride;
+	Ar << ClosuresPerPixelOverride;
+}
+#endif
+
 #if WITH_EDITOR
 /** Hashes the material-specific part of this shader map Id. */
 uint64 FMaterialShaderMapId::GetMaterialHash(bool bWithStaticParameters) const

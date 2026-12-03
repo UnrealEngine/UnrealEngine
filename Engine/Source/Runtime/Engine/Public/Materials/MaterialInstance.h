@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/UniqueLock.h"
-#include "Engine/EngineTypes.h"
 #include "MaterialQualityLevel.h"
 #include "Materials/MaterialOverrideNanite.h"
 #include "UObject/ObjectMacros.h"
@@ -53,10 +52,10 @@ public:
 	bool bIsUsedAsAtlasPosition;
 
 	UPROPERTY()
-	TSoftObjectPtr<UObject> Curve;
+	TSoftObjectPtr<class UCurveLinearColor> Curve;
 
 	UPROPERTY()
-	TSoftObjectPtr<UObject> Atlas;
+	TSoftObjectPtr<class UCurveLinearColorAtlas> Atlas;
 
 	bool operator==(const FScalarParameterAtlasInstanceData& Other) const
 	{
@@ -125,7 +124,16 @@ struct FScalarParameterValue
 	typedef float ValueType;
 	static ValueType GetValue(const FScalarParameterValue& Parameter) { return Parameter.ParameterValue; }
 
-	ENGINE_API void GetValue(FMaterialParameterMetadata& OutResult) const;
+	void GetValue(FMaterialParameterMetadata& OutResult) const
+	{
+		OutResult.Value = ParameterValue;
+#if WITH_EDITORONLY_DATA
+		OutResult.ExpressionGuid = ExpressionGUID;
+		OutResult.ScalarCurve = AtlasData.Curve;
+		OutResult.ScalarAtlas = AtlasData.Atlas;
+		OutResult.bUsedAsAtlasPosition = AtlasData.bIsUsedAsAtlasPosition;
+#endif // WITH_EDITORONLY_DATA
+	}
 };
 
 /** Editable vector parameter. */
