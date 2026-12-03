@@ -207,6 +207,66 @@ void FootageFrameRateSpec::Define()
 		});
 	});
 
+	Describe("GetEffectiveFrameRate", [this]()
+	{
+		It("uses the primary sequence rate when the metadata rate was never set", [this]()
+		{
+			// An asset that was not ingested: the sequence carries a rate, nothing filled in the metadata.
+			AddSequence(CaptureData->ImageSequences, FFrameRate(30, 1));
+
+			TestEqual("Metadata.FrameRate", CaptureData->Metadata.FrameRate, 0.0);
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 30.0);
+			TestTrue("Metadata check passes", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Metadata));
+		});
+
+		It("prefers the primary sequence rate over a different metadata rate", [this]()
+		{
+			AddSequence(CaptureData->ImageSequences, FFrameRate(30, 1));
+			CaptureData->Metadata.FrameRate = 60.0;
+
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 30.0);
+		});
+
+		It("falls back to the metadata rate when the primary sequence has no override", [this]()
+		{
+			AddSequence(CaptureData->ImageSequences, FFrameRate(0, 0));
+			CaptureData->Metadata.FrameRate = 60.0;
+
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 60.0);
+		});
+
+		It("falls back to the metadata rate when the primary sequence has a zero denominator", [this]()
+		{
+			AddSequence(CaptureData->ImageSequences, FFrameRate(30, 0));
+			CaptureData->Metadata.FrameRate = 60.0;
+
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 60.0);
+		});
+
+		It("does not look past a missing primary sequence", [this]()
+		{
+			// Only view 0 is the primary; a later view's rate is never used as the asset rate.
+			CaptureData->ImageSequences.Add(nullptr);
+			AddSequence(CaptureData->ImageSequences, FFrameRate(30, 1));
+
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 0.0);
+			TestFalse("Metadata check fails", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Metadata));
+		});
+
+		It("falls back to the metadata rate when there are no image sequences", [this]()
+		{
+			CaptureData->Metadata.FrameRate = 60.0;
+
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 60.0);
+		});
+
+		It("is zero and fails the metadata check when no rate is set anywhere", [this]()
+		{
+			TestEqual("GetEffectiveFrameRate", CaptureData->GetEffectiveFrameRate(), 0.0);
+			TestFalse("Metadata check fails", CaptureData->IsInitialized(ECaptureDataInitializedCheck::Metadata));
+		});
+	});
+
 #if WITH_EDITOR
 	Describe("IsDataValid", [this]()
 	{

@@ -315,7 +315,9 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 
 UFootageCaptureData::FVerifyResult UFootageCaptureData::MetadataContainsValidData() const
 {
-	CHECK_AND_PRINT_RET(!FMath::IsNearlyZero(Metadata.FrameRate), TEXT("Frame rate can't be set to 0"));
+	// Metadata.FrameRate can be zero while the sequences carry a valid rate, for example on an asset
+	// that was not ingested, so validate the rate the footage resolves to.
+	CHECK_AND_PRINT_RET(!FMath::IsNearlyZero(GetEffectiveFrameRate()), TEXT("Frame rate can't be set to 0"));
 
 	return MakeValue();
 }
@@ -594,6 +596,21 @@ FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) cons
 	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return FrameRate;
+}
+
+double UFootageCaptureData::GetEffectiveFrameRate() const
+{
+	if (!ImageSequences.IsEmpty() && IsValid(ImageSequences[0]))
+	{
+		const FFrameRate& PrimaryRate = ImageSequences[0]->FrameRateOverride;
+
+		if (PrimaryRate.Numerator > 0 && PrimaryRate.Denominator > 0)
+		{
+			return PrimaryRate.AsDecimal();
+		}
+	}
+
+	return Metadata.FrameRate;
 }
 
 namespace UE::CaptureData::Private

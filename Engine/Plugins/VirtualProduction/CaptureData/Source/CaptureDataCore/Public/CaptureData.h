@@ -295,6 +295,13 @@ public:
 	UE_API FTimecode GetEffectiveAudioTimecode() const;
 	UE_API FFrameRate GetEffectiveAudioTimecodeRate() const;
 
+	/**
+	 * Frame rate of the footage in frames per second. The primary (view 0) image sequence's rate is
+	 * authoritative. Metadata.FrameRate is normally filled in by ingest and SetImageSequenceFrameRate,
+	 * and is used when the primary sequence has no rate of its own. Returns zero when neither is set.
+	 */
+	UE_API double GetEffectiveFrameRate() const;
+
 	/** True if the given image sequence's frame rate is implausibly high - far above any real
 	 *  capture rate (even high-speed 120/240/960 fps), which almost always means a variable-frame-rate
 	 *  container timescale (e.g. 90000 fps) was mistaken for the rate. Out-of-range views are not suspicious. */

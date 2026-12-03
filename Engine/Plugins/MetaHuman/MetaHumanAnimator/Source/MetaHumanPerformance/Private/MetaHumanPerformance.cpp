@@ -213,9 +213,9 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 	bool bNumeratorIsZero = false;
 
 	
-	if (FMath::IsNearlyZero(FootageCaptureData->Metadata.FrameRate))
+	if (FMath::IsNearlyZero(FootageCaptureData->GetEffectiveFrameRate()))
 	{
-		UE_LOGF(LogMetaHumanPerformance, Warning, "Capture data frame rate is zero. Please set a valid value before using this capture data.");
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Capture data has no valid frame rate. Set the frame rate of the primary image sequence (Image 0) in the Frame Rates section of the Capture Data asset.");
 		bNumeratorIsZero = true;
 	}
 
