@@ -29,6 +29,9 @@ class TQueryHandleUntyped;
 template <typename T>
 class TQueryHandle;
 
+template <typename T>
+class TLazyQueryHandle;
+
 namespace Ness
 {
 template <> struct TTypename<FIoHash> { inline static constexpr std::string_view DeclName = "IoHash"; };
@@ -87,4 +90,13 @@ struct TTypename<TQueryHandle<T>>
 };
 template <typename T> struct TOccupancyOf<TQueryHandle<T>> : FRequireAll {};
 template <typename T> struct TCustomBind<TQueryHandle<T>> { using Type = THandleNessBinding<TQueryHandle<T>>; };
+
+template <typename T>
+struct TTypename<TLazyQueryHandle<T>>
+{
+	inline static constexpr std::string_view DeclName = "LazyQueryHandle";
+	using Parameters = std::tuple<T>;
+};
+template <typename T> struct TOccupancyOf<TLazyQueryHandle<T>> : FRequireAll {};
+template <typename T> struct TCustomBind<TLazyQueryHandle<T>> { using Type = THandleNessBinding<TLazyQueryHandle<T>>; };
 } // namespace Ness

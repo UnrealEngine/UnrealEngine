@@ -163,6 +163,33 @@ inline TQueryHandleUntyped ToReadHandle(const FOutputHandleUntyped& OutputHandle
 	return OutputHandle;
 }
 
+/**
+ * A query input that does not hold the query back: it may start before the handle is finalized. The handle is only
+ * a dependency, and its producer is only requested, once the query reads it, as with a handle found in a result.
+ */
+template <typename T>
+class TLazyQueryHandle : public TQueryHandle<T>
+{
+public:
+	TLazyQueryHandle() = default;
+
+	TLazyQueryHandle(const TQueryHandle<T>& Handle)
+		: TQueryHandle<T>(Handle)
+	{
+	}
+
+	TLazyQueryHandle(const TOutputHandle<T>& OutputHandle)
+		: TQueryHandle<T>(OutputHandle)
+	{
+	}
+};
+
+template <typename T>
+inline constexpr bool TIsLazyQueryHandle = false;
+
+template <typename T>
+inline constexpr bool TIsLazyQueryHandle<TLazyQueryHandle<T>> = true;
+
 template <typename T>
 const T* TQueryHandle<T>::Get() const
 {
