@@ -148,6 +148,465 @@ namespace ModularShowFlagsInternal
 // Counts custom and modular show flag registrations. FShowFlagByName looks up a missed name again when it changes
 static std::atomic<uint32> NumShowFlagRegistrations{0};
 
+struct FCustomShowFlagData
+{
+	FString			Name;
+	FText			DisplayName;
+	EShowFlagGroup	Group = SFG_Custom;
+	IConsoleVariable* CVar = nullptr;
+};
+
+namespace CustomShowFlagsInternal
+{
+	TMap<FString, FEngineShowFlags::ECustomShowFlag>& GetNameToIndex()
+	{
+		static TMap<FString, FEngineShowFlags::ECustomShowFlag> NameToIndex;
+		return NameToIndex;
+	}
+
+	TArray<FCustomShowFlagData>& GetRegisteredCustomShowFlags()
+	{
+		static TArray<FCustomShowFlagData> RegisteredCustomShowFlags;
+		return RegisteredCustomShowFlags;
+	}
+
+	FTransactionallySafeRWLock& GetLock()
+	{
+		static FTransactionallySafeRWLock Lock;
+		return Lock;
+	}
+
+	TBitArray<>& GetDefaultState()
+	{
+		static TBitArray<> DefaultState;
+		return DefaultState;
+	}
+}
+
+/**
+ * Calls Sink.OnEngineShowFlag for each name in CommaSeparatedNames, with the name's position as its index.
+ * Stops when it returns false
+ */
+// The value of a custom flag that registered after the show flags were made, like InitCustomShowFlags would give it
+static bool GetLateCustomFlagValue(uint8 InstanceInitMode, const TBitArray<>& DefaultState, int32 Index)
+{
+	return InstanceInitMode != ESFIM_All0 && DefaultState[Index];
+}
+
+template <class T> static void IterateCommaSeparatedNames(T& Sink, const TCHAR* CommaSeparatedNames)
+{
+	const TCHAR* p = CommaSeparatedNames;
+
+	checkf(p != nullptr, TEXT("IterateCommaSeparatedNames needs a comma separated list of show flag names."));
+
+	for(uint32 Index = 0; ; ++Index)
+	{
+		FString Name;
+
+		// jump over ,
+		while(*p && *p != (TCHAR)',')
+		{
+			Name += *p++;
+		}
+
+		// , in the end of the string? or ; between multiple lines of TEXT("")
+		checkf(!Name.IsEmpty(), TEXT("Show flag name list \"%s\" has an empty entry (a trailing or doubled comma)."), CommaSeparatedNames);
+
+		if(!Sink.OnEngineShowFlag(Index, Name))
+		{
+			// stop iteration
+			return;
+		}
+
+		if(*p == 0)
+		{
+			// end
+			return;
+		}
+
+		// jump over ,
+		++p;
+	}
+}
+
+static void AddNameByIndex(uint32 InIndex, FString& Out)
+{
+	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case FEngineShowFlags::SF_##a: Out += UE_STRINGIZE(a); break;
+
+	switch (InIndex)
+	{
+		#include "ShowFlagsValues.inl"
+		default:
+			Out += FEngineShowFlags::FindNameByIndex(InIndex);
+			break;
+	}
+}
+
+bool FEngineShowFlags::FindShowFlagDisplayName(const FString& InName, FText& OutText)
+{
+	static TMap< FString, FText > LocNames;
+
+	if (LocNames.Num() == 0)
+	{
+		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
+		#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
+		#include "ShowFlagsValues.inl"
+
+		// Additional strings that don't correspond to a showflag variable:
+		LocNames.Add(TEXT("BlockingVolume"), NSLOCTEXT("UnrealEd", "BlockingVolumeSF", "Blocking"));
+		LocNames.Add(TEXT("CullDistanceVolume"), NSLOCTEXT("UnrealEd", "CullDistanceVolumeSF", "Cull Distance"));
+		LocNames.Add(TEXT("LevelStreamingVolume"), NSLOCTEXT("UnrealEd", "LevelStreamingVolumeSF", "Level Streaming"));
+		LocNames.Add(TEXT("LightmassCharacterIndirectDetailVolume"), NSLOCTEXT("UnrealEd", "LightmassCharacterIndirectDetailVolumeSF", "Lightmass Character Indirect Detail"));
+		LocNames.Add(TEXT("LightmassImportanceVolume"), NSLOCTEXT("UnrealEd", "LightmassImportanceVolumeSF", "Lightmass Importance"));
+		LocNames.Add(TEXT("MassiveLODOverrideVolume"), NSLOCTEXT("UnrealEd", "MassiveLODOverrideVolumeSF", "Massive LOD Override"));
+		LocNames.Add(TEXT("NavMeshBoundsVolume"), NSLOCTEXT("UnrealEd", "NavMeshBoundsVolumeSF", "NavMesh Bounds"));
+		LocNames.Add(TEXT("NavModifierVolume"), NSLOCTEXT("UnrealEd", "NavModifierVolumeSF", "Nav Modifier"));
+		LocNames.Add(TEXT("PainCausingVolume"), NSLOCTEXT("UnrealEd", "PainCausingVolumeSF", "Pain Causing"));
+		LocNames.Add(TEXT("PhysicsVolume"), NSLOCTEXT("UnrealEd", "PhysicsVolumeSF", "Physics"));
+		LocNames.Add(TEXT("PostProcessVolume"), NSLOCTEXT("UnrealEd", "PostProcessVolumeSF", "Post Process"));
+		LocNames.Add(TEXT("PrecomputedVisibilityOverrideVolume"), NSLOCTEXT("UnrealEd", "PrecomputedVisibilityOverrideVolumeSF", "Precomputed Visibility Override"));
+		LocNames.Add(TEXT("PrecomputedVisibilityVolume"), NSLOCTEXT("UnrealEd", "PrecomputedVisibilityVolumeSF", "Precomputed Visibility"));
+		LocNames.Add(TEXT("AudioVolume"), NSLOCTEXT("UnrealEd", "AudioVolumeSF", "Audio"));
+		LocNames.Add(TEXT("TriggerVolume"), NSLOCTEXT("UnrealEd", "TriggerVolumeSF", "Trigger"));
+		LocNames.Add(TEXT("CameraBlockingVolume"), NSLOCTEXT("UnrealEd", "CameraBlockingVolumeSF", "Camera Blocking"));
+		LocNames.Add(TEXT("HierarchicalLODVolume"), NSLOCTEXT("UnrealEd", "HierarchicalLODVolumeSF", "Hierarchical LOD"));
+		LocNames.Add(TEXT("KillZVolume"), NSLOCTEXT("UnrealEd", "KillZVolumeSF", "Kill Z"));
+		LocNames.Add(TEXT("MeshMergeCullingVolume"), NSLOCTEXT("UnrealEd", "MeshMergeCullingVolumeSF", "Mesh Merge Culling"));
+		LocNames.Add(TEXT("VolumetricLightmapDensityVolume"), NSLOCTEXT("UnrealEd", "VolumetricLightmapDensityVolumeSF", "Volumetric Lightmap Density"));
+		LocNames.Add(TEXT("VisualizeAO"), NSLOCTEXT("UnrealEd", "VisualizeAOSF", "Ambient Occlusion"));
+	}
+
+	checkf(InName.Len() > 0, TEXT("FindShowFlagDisplayName was called with an empty show flag name."));
+	const FText* OutName = LocNames.Find(InName);
+	if (OutName)
+	{
+		OutText = *OutName;
+		return true;
+	}
+
+	{
+		UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+
+		if (FEngineShowFlags::ECustomShowFlag* Existing = CustomShowFlagsInternal::GetNameToIndex().Find(InName))
+		{
+			OutText = CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(int32)*Existing].DisplayName;
+			return true;
+		}
+	}
+
+	{
+		ModularShowFlagsInternal::FRegistry& Registry = ModularShowFlagsInternal::GetRegistry();
+		UE::TRWScopeLock ModularFlagsLock(Registry.Lock, SLT_ReadOnly);
+
+		if (const uint32* ModularFlagIndex = Registry.NameToIndex.Find(InName))
+		{
+			OutText = Registry.Names[*ModularFlagIndex - SF_FirstModularFlag].DisplayName;
+			return true;
+		}
+	}
+
+	OutText = FText::FromString(InName);
+	return false;
+}
+
+EShowFlagGroup FEngineShowFlags::FindShowFlagGroup(const TCHAR* Name)
+{
+	int32 FlagIndex = FindIndexByName(Name);
+
+	if (FlagIndex >= (int32)SF_FirstModularFlag)
+	{
+		const ModularShowFlagsInternal::FFlagBits* Flag = ModularShowFlagsInternal::Find((uint32)FlagIndex);
+
+		return Flag ? Flag->Group : SFG_Normal;
+	}
+
+	if (FlagIndex >= SF_FirstCustom)
+	{
+		UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+		const TArray<FCustomShowFlagData>& RegisteredCustomShowFlags = CustomShowFlagsInternal::GetRegisteredCustomShowFlags();
+		const int32 CustomIndex = FlagIndex - SF_FirstCustom;
+
+		return RegisteredCustomShowFlags.IsValidIndex(CustomIndex) ? RegisteredCustomShowFlags[CustomIndex].Group : SFG_Normal;
+	}
+
+	switch (FlagIndex)
+	{
+		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) case SF_##a: return b;
+		#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) case SF_##a: return b;
+		#include "ShowFlagsValues.inl"
+
+		default:
+			checkf(false, TEXT("Show flag %s has no group: FindIndexByName returned invalid index %d."), Name, FlagIndex);
+			return SFG_PostProcess;
+	}
+}
+
+bool FEngineShowFlags::CanBeToggledInEditor(const TCHAR* Name)
+{
+	// Order doesn't matter. All elements need to be comma separated, no spaces, last character should be no comma
+	return !IsNameThere(Name,
+		TEXT("Editor,LargeVertices,Selection,HitProxies,PropertyColoration,LightInfluences,LightRadius,Game"));
+}
+
+void FEngineShowFlags::DisableAdvancedFeatures()
+{
+	SetLensFlares(false);
+	SetOnScreenDebug(false);
+	SetEyeAdaptation(false);
+	SetColorGrading(false);
+	SetCameraImperfections(false);
+	SetDepthOfField(false);
+	SetVignette(false);
+	SetGrain(false);
+	SetSeparateTranslucency(false);
+	SetScreenPercentage(false);
+	SetScreenSpaceReflections(false);
+	SetTemporalAA(false);
+
+	// might cause reallocation if we render rarely to it - for now off
+	SetAmbientOcclusion(false);
+
+	// Requires resources in the FScene, which get reallocated for every temporary scene if enabled
+	SetIndirectLightingCache(false);
+
+	SetLightShafts(false);
+	SetPostProcessMaterial(false);
+	SetHighResScreenshotMask(false);
+	SetHMDDistortion(false);
+	SetStereoRendering(false);
+	SetDistanceFieldAO(false);
+	SetVolumetricFog(false);
+	SetVolumetricLightmap(false);
+	SetLumenGlobalIllumination(false);
+	SetLumenReflections(false);
+	SetMegaLights(false);
+
+	// Have VSM drop all persistent data each frame
+	SetVirtualShadowMapPersistentData(false);
+
+	SetShaderPrint(false);
+}
+
+void FEngineShowFlags::EnableAdvancedFeatures()
+{
+	SetLensFlares(true);
+	SetEyeAdaptation(true);
+	SetColorGrading(true);
+	SetCameraImperfections(true);
+	SetDepthOfField(true);
+	SetVignette(true);
+	SetGrain(true);
+	SetSeparateTranslucency(true);
+	SetScreenSpaceReflections(true);
+	SetTemporalAA(true);
+
+	// might cause reallocation if we render rarely to it - for now off
+	SetAmbientOcclusion(true);
+
+	// Requires resources in the FScene, which get reallocated for every temporary scene if enabled
+	SetIndirectLightingCache(true);
+
+	SetLightShafts(true);
+	SetPostProcessMaterial(true);
+	SetDistanceFieldAO(true);
+	SetLumenGlobalIllumination(false);
+	SetLumenReflections(false);
+	SetMegaLights(false);
+
+	// Have VSM drop all persistent data each frame
+	// TODO: Revisit some of the cases that trigger this; if they clean up the scene renderers this is not necessary
+	SetVirtualShadowMapPersistentData(false);
+}
+
+void FEngineShowFlags::DisableFeaturesForUnlit(bool bAllowAtmosphere)
+{
+	SetDynamicShadows(false);		// Not supported for CRPs (shadows aren't used if lighting is disabled)
+	SetLighting(false);				// Not supported for CRPs
+	SetPostProcessing(false);		// Not supported for CRPs (post processing is skipped for unlit scene captures, via bResolveScene being set to false)
+	SetRefraction(false);			// Not supported for CRPs (enables separate translucency, which requires post processing to run to composite it back in)
+
+	SetLightFunctions(false);		// Needless performance cost (updates light function atlas, which is unused if lighting is disabled)
+	SetUnlitRichView(false);		// Needless performance cost (expensive dynamic rendering code path, related to main view debug modes active when lighting is disabled)
+	SetUnlitViewmode(false);		// Development shader feature that writes BaseColor to the emissive channel when lighting is disabled (typically only on non-shipping PC builds)
+
+	if (!bAllowAtmosphere)
+	{
+		SetAtmosphere(false);		// Technically works with unlit, but costs performance, and is assumed to be undesirable by default
+	}
+}
+
+void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
+{
+	if (InitMode == ESFIM_All0)
+	{
+		FMemory::Memset(this, 0x00, STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
+		InitCustomShowFlags(InitMode);
+		InitModularShowFlags(InitMode);
+		return;
+	}
+
+	// Most flags are on by default. With the following line we only need disable flags.
+#if PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
+	FMemory::Memset(this, 0xff, STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
+#else // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
+	FMemory::Memset(this, uint8(true), STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
+#endif // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
+	InitCustomShowFlags(InitMode);
+	InitModularShowFlags(InitMode);
+
+	// The following code sets what should be off by default.
+	SetVisualizeHDR(false);
+	SetVisualizeSkyLightIlluminance(false);
+	SetVisualizeLocalFogVolumes(false);
+	SetVisualizeAmbientLightingVolumes(false);
+	SetVisualizeLocalExposure(false);
+	SetVisualizeShadingModels(false);
+	SetOverrideDiffuseAndSpecular(false);
+	SetLightingOnlyOverride(false);
+	SetReflectionOverride(false);
+	SetMaterialNormal(true);
+	SetMaterialAmbientOcclusion(true);
+	SetVisualizeBuffer(false);
+	SetVisualizeNanite(false);
+	SetVisualizeLumen(false);
+	SetVisualizeSubstrate(false);
+	SetVisualizeGroom(false);
+	SetVisualizeVirtualShadowMap(false);
+	SetVisualizeVirtualTexture(false);
+	SetVectorFields(false);
+	SetGBufferHints(false);
+	SetVisualizeColorGrading(false);
+#if UE_ENABLE_DEBUG_DRAWING
+	SetCompositeDebugPrimitives(true);
+#else // UE_ENABLE_DEBUG_DRAWING
+	SetCompositeDebugPrimitives(false);
+#endif // UE_ENABLE_DEBUG_DRAWING
+	SetOpaqueCompositeEditorPrimitives(false);
+	SetTestImage(false);
+	SetVisualizeDOF(false);
+	SetVertexColors(false);
+	SetPhysicalMaterialMasks(false);
+	SetVisualizeMotionBlur(false);
+	SetVisualizeMotionVectors(false);
+	SetVisualizeReprojection(false);
+	SetVisualizeTemporalUpscaler(false);
+	SetVisualizeTSR(false);
+	SetEditingLevelInstance(false);
+	SetSelectionOutline(false);
+	SetDebugAI(false);
+	SetNavigation(false);
+	SetLightComplexity(false);
+	SetShaderComplexity(false);
+	SetQuadOverdraw(false);
+	SetShaderComplexityWithQuadOverdraw(false);
+	SetStationaryLightOverlap(false);
+	SetLightMapDensity(false);
+	SetLODColoration(false);
+	SetHLODColoration(false);
+	SetStreamingTextureDeficit(false);
+	SetStreamingTextureResidency(false);
+	SetStreamingMeshLODDeficit(false);
+	SetStreamingMeshLODResidency(false);
+	SetVisualizeGPUSkinCache(false);
+	SetVisualizeLWCComplexity(false);
+	SetVisualizeShadowCasters(false);
+	SetVisualizeFarShadowCasters(false);
+	SetStreamingBounds(false);
+	SetHISMCOcclusionBounds(false);
+	SetHISMCClusterTree(false);
+	SetVisualizeInstanceUpdates(false);
+	SetConstraints(false);
+	SetMassProperties(false);
+	SetCameraFrustums(false);
+	SetAudioRadius(InitMode == ESFIM_Editor);
+	SetBSPSplit(false);
+	SetBrushes(false);
+	SetEditor(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
+	SetLargeVertices(false);
+	SetGrid(InitMode == ESFIM_Editor);
+	SetMeshEdges(false);
+	SetCover(false);
+	SetSplines(InitMode == ESFIM_Editor);
+	SetSelection(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
+	SetModeWidgets(InitMode == ESFIM_Editor);
+	SetBounds(false);
+	SetHitProxies(false);
+	SetLightInfluences(false);
+	SetPivot(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
+	SetShadowFrustums(false);
+	SetWireframe(false);
+	SetLightRadius(InitMode == ESFIM_Editor);
+	SetVolumes(InitMode == ESFIM_Editor);
+	SetGame(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
+	SetActorColoration(false);
+	SetCollision(false);
+	SetCollisionPawn(false);
+	SetCollisionVisibility(false);
+	SetCameraAspectRatioBars(false);
+	SetCameraSafeFrames(false);
+	SetVisualizeOutOfBoundsPixels(false);
+	SetHighResScreenshotMask(false);
+	SetHMDDistortion(false); // only effective if a HMD is in use
+	SetAlphaInvert(false);
+	SetStereoMotionVectors(false);
+	SetStereoRendering(false);
+	SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
+	SetVisualizeLightCulling(false);
+	SetPrecomputedVisibilityCells(false);
+	SetVisualizeVolumetricLightmap(false);
+	SetVolumeLightingSamples(false);
+
+	// we enable it manually on the editor view ports
+	SetSnap(false);
+	SetVisualizeMeshDistanceFields(false);
+	SetVisualizeGlobalDistanceField(false);
+	SetVisualizeLightingOnProbes(false);
+	SetVisualizeDistanceFieldAO(false);
+	SetPhysicsField(false);
+	SetVisualizeSSR(false);
+	SetVisualizeSSS(false);
+	SetPrimitiveDistanceAccuracy(false);
+	SetMeshUVDensityAccuracy(false);
+	SetMaterialTextureScaleAccuracy(false);
+	SetOutputMaterialTextureScales(false);
+	SetRequiredTextureResolution(false);
+	SetSampledTextures(false);
+	SetMotionBlur(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
+	SetBones(false);
+	SetServerDrawDebug(false);
+	SetScreenPercentage(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
+	SetVREditing(InitMode == ESFIM_VREditing);
+	SetOcclusionMeshes(false);
+	SetDisableOcclusionQueries(false);
+	SetPathTracing(false);
+	SetRayTracingDebug(false);
+	SetVisualizeSkyAtmosphere(false);
+	SetVisualizeLightFunctionAtlas(false);
+	SetVisualizeToonProfileAtlas(false);
+	SetVisualizeCalibrationColor(false);
+	SetVisualizeCalibrationGrayscale(false);
+	SetVisualizeCalibrationCustom(false);
+	SetVisualizePostProcessStack(false);
+	SetVisualizeStaticShadowSkeletalMeshes(false);
+	SetVirtualTexturePrimitives(false);
+	SetVisualizeInstanceOcclusionQueries(false);
+	SetVisualizeVolumetricCloudConservativeDensity(false);
+	SetDebugDrawDistantVirtualSMLights(false);
+	SetSceneCaptureCopySceneDepth(true);
+
+	SetLumenScreenTraces(true);
+	SetLumenDetailTraces(true);
+	SetLumenGlobalTraces(true);
+	SetLumenFarFieldTraces(true);
+	SetLumenSecondaryBounces(true);
+	SetLumenShortRangeAmbientOcclusion(true);
+
+	SetClay(false);
+	SetZebra(false);
+	SetFrontBackFace(false);
+	SetRandomColor(false);
+}
+
 // ----------------------------------------------------------------------------
 
 FString FEngineShowFlags::ToString() const
@@ -278,9 +737,16 @@ bool FEngineShowFlags::GetSingleFlag(uint32 Index) const
 			{
 				return CustomShowFlags[(uint32)CustomShowFlag];
 			}
-			else if (IsRegisteredCustomShowFlag(CustomShowFlag))
+			else
 			{
-				return false;
+				UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+				const TBitArray<>& DefaultState = CustomShowFlagsInternal::GetDefaultState();
+
+				// A flag that registered after this instance was made reads the value UpdateNewCustomShowFlags would give it
+				if (DefaultState.IsValidIndex((int32)CustomShowFlag))
+				{
+					return GetLateCustomFlagValue(InstanceInitMode, DefaultState, (int32)CustomShowFlag);
+				}
 			}
 		}
 
@@ -338,10 +804,13 @@ int32 FEngineShowFlags::FindIndexByName(const TCHAR* Name, const TCHAR* CommaSep
 
 		#include "ShowFlagsValues.inl"
 
-		ECustomShowFlag CustomFlagIndex = FindCustomShowFlagByName(Search);
-		if (CustomFlagIndex != ECustomShowFlag::None)
 		{
-			return SF_FirstCustom + (uint32)CustomFlagIndex;
+			UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+
+			if (const ECustomShowFlag* CustomFlagIndex = CustomShowFlagsInternal::GetNameToIndex().Find(Search))
+			{
+				return SF_FirstCustom + (uint32)*CustomFlagIndex;
+			}
 		}
 
 		return ModularShowFlagsInternal::FindIndexByName(Search);
@@ -373,7 +842,7 @@ int32 FEngineShowFlags::FindIndexByName(const TCHAR* Name, const TCHAR* CommaSep
 		};
 
 		FIterSink Sink(Name);
-		IterateAllFlags(Sink, CommaSeparatedNames);
+		IterateCommaSeparatedNames(Sink, CommaSeparatedNames);
 		return Sink.Ret;
 	}
 }
@@ -392,26 +861,24 @@ FString FEngineShowFlags::FindNameByIndex(uint32 InIndex)
 	{
 		#include "ShowFlagsValues.inl"
 	default:
-		return InIndex >= SF_FirstModularFlag ? ModularShowFlagsInternal::GetName(InIndex) : GetCustomShowFlagName(ECustomShowFlag(InIndex - SF_FirstCustom));
+		if (InIndex >= SF_FirstModularFlag)
+		{
+			return ModularShowFlagsInternal::GetName(InIndex);
+		}
+
+		{
+			UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+			const TArray<FCustomShowFlagData>& RegisteredCustomShowFlags = CustomShowFlagsInternal::GetRegisteredCustomShowFlags();
+			const uint32 CustomIndex = InIndex - SF_FirstCustom;
+
+			return RegisteredCustomShowFlags.IsValidIndex(CustomIndex) ? RegisteredCustomShowFlags[CustomIndex].Name : FString();
+		}
 	}
 
 	return Name;
 }
 
 END_FUNCTION_BUILD_OPTIMIZATION
-
-void FEngineShowFlags::AddNameByIndex(uint32 InIndex, FString& Out)
-{
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += UE_STRINGIZE(a); break;
-
-	switch (InIndex)
-	{
-		#include "ShowFlagsValues.inl"
-		default:
-			Out += FindNameByIndex(InIndex);
-			break;
-	}
-}
 
 void FEngineShowFlags::RegisterForceFlagConsoleVariables()
 {
@@ -448,42 +915,6 @@ void FEngineShowFlags::RegisterForceFlagConsoleVariables()
 
 	IterateAllFlags(Sink);
 }
-
-struct FCustomShowFlagData
-{
-	FString			Name;
-	FText			DisplayName;
-	EShowFlagGroup	Group = SFG_Custom;
-	IConsoleVariable* CVar = nullptr;
-};
-
-namespace CustomShowFlagsInternal
-{
-	TMap<FString, FEngineShowFlags::ECustomShowFlag>& GetNameToIndex()
-	{
-		static TMap<FString, FEngineShowFlags::ECustomShowFlag> NameToIndex;
-		return NameToIndex;
-	}
-
-	TArray<FCustomShowFlagData>& GetRegisteredCustomShowFlags()
-	{
-		static TArray<FCustomShowFlagData> RegisteredCustomShowFlags;
-		return RegisteredCustomShowFlags;
-	}
-
-	FTransactionallySafeRWLock& GetLock()
-	{
-		static FTransactionallySafeRWLock Lock;
-		return Lock;
-	}
-
-	TBitArray<>& GetDefaultState()
-	{
-		static TBitArray<> DefaultState;
-		return DefaultState;
-	}
-}
-
 
 // Public custom show flags functions
 FEngineShowFlags::ECustomShowFlag FEngineShowFlags::RegisterCustomShowFlag(const TCHAR* InName, bool DefaultEnabled, EShowFlagGroup Group, FText DisplayName)
@@ -717,6 +1148,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 		}
 
 		Registry.Names.Append(MoveTemp(Names));
+
 		// Publish the storage first. A thread that sees a new flag index then also sees its bytes
 		NumModularFlagBytes.store(ModularFlagsOffset + Size, std::memory_order_release);
 		NumFlags.store(FirstFlag + Entries.Num(), std::memory_order_release);
@@ -731,18 +1163,11 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 	OnCustomShowFlagRegistered.Broadcast();
 }
 
-EShowFlagGroup FEngineShowFlags::GetModularShowFlagGroup(uint32 Index)
-{
-	const ModularShowFlagsInternal::FFlagBits* Flag = ModularShowFlagsInternal::Find(Index);
-
-	return Flag ? Flag->Group : SFG_Normal;
-}
-
 uint8 FEngineShowFlags::ModularFlagDefaults[ESFIM_All0 + 1][ModularFlagStorageBytes];
 
 void FEngineShowFlags::InitModularShowFlags(EShowFlagInitMode InInitMode)
 {
-	ModularFlagInitMode = (uint8)InInitMode;
+	InstanceInitMode = (uint8)InInitMode;
 	NumInitializedModularFlagBytes = 0;
 	UpdateNewModularShowFlags();
 }
@@ -778,64 +1203,6 @@ void FEngineShowFlags::SetModularFlag(uint32 Index, bool bValue)
 
 FSimpleMulticastDelegate FEngineShowFlags::OnCustomShowFlagRegistered;
 
-// Private custom show flags functions
-FEngineShowFlags::ECustomShowFlag FEngineShowFlags::FindCustomShowFlagByName(const FString& Name)
-{
-	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-
-	if (FEngineShowFlags::ECustomShowFlag* Existing = CustomShowFlagsInternal::GetNameToIndex().Find(Name))
-	{
-		return *Existing;
-	}
-
-	return ECustomShowFlag::None;
-}
-
-bool FEngineShowFlags::IsRegisteredCustomShowFlag(ECustomShowFlag Index)
-{
-	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-	return CustomShowFlagsInternal::GetRegisteredCustomShowFlags().IsValidIndex((uint32)Index);
-}
-
-FString FEngineShowFlags::GetCustomShowFlagName(ECustomShowFlag Index)
-{
-	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-	const TArray<FCustomShowFlagData>& RegisteredCustomShowFlags = CustomShowFlagsInternal::GetRegisteredCustomShowFlags();
-
-	if (RegisteredCustomShowFlags.IsValidIndex((uint32)Index))
-	{
-		return RegisteredCustomShowFlags[(uint32)Index].Name;
-	}
-
-	return FString();
-}
-
-FText FEngineShowFlags::GetCustomShowFlagDisplayName(ECustomShowFlag Index)
-{
-	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-	const TArray<FCustomShowFlagData>& RegisteredCustomShowFlags = CustomShowFlagsInternal::GetRegisteredCustomShowFlags();
-
-	if (RegisteredCustomShowFlags.IsValidIndex((uint32)Index))
-	{
-		return RegisteredCustomShowFlags[(uint32)Index].DisplayName;
-	}
-
-	return FText();
-}
-
-EShowFlagGroup FEngineShowFlags::GetCustomShowFlagGroup(ECustomShowFlag Index)
-{
-	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-	const TArray<FCustomShowFlagData>& RegisteredCustomShowFlags = CustomShowFlagsInternal::GetRegisteredCustomShowFlags();
-
-	if (RegisteredCustomShowFlags.IsValidIndex((uint32)Index))
-	{
-		return RegisteredCustomShowFlags[(uint32)Index].Group;
-	}
-
-	return SFG_Normal;
-}
-
 void FEngineShowFlags::InitCustomShowFlags(EShowFlagInitMode InitMode)
 {
 	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
@@ -858,32 +1225,8 @@ void FEngineShowFlags::UpdateNewCustomShowFlags()
 
 	for (int32 i = CustomShowFlags.Num(); i < DefaultState.Num(); ++i)
 	{
-		CustomShowFlags.Add(DefaultState[i]);
+		CustomShowFlags.Add(GetLateCustomFlagValue(InstanceInitMode, DefaultState, i));
 	}
-}
-
-bool FEngineShowFlags::FindCustomShowFlagDisplayName(const FString& Name, FText& OutText)
-{
-	{
-		UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
-
-		if (FEngineShowFlags::ECustomShowFlag* Existing = CustomShowFlagsInternal::GetNameToIndex().Find(Name))
-		{
-			OutText = CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(int32)*Existing].DisplayName;
-			return true;
-		}
-	}
-
-	ModularShowFlagsInternal::FRegistry& Registry = ModularShowFlagsInternal::GetRegistry();
-	UE::TRWScopeLock ModularFlagsLock(Registry.Lock, SLT_ReadOnly);
-
-	if (const uint32* ModularFlagIndex = Registry.NameToIndex.Find(Name))
-	{
-		OutText = Registry.Names[*ModularFlagIndex - SF_FirstModularFlag].DisplayName;
-		return true;
-	}
-
-	return false;
 }
 
 bool FEngineShowFlags::IsForceFlagSet(uint32 Index)

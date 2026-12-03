@@ -185,6 +185,26 @@ TEST_CASE("RenderScene::EngineShowFlags::LateModularFlags","[RenderScene][Smoke]
 	LateConsoleVariable->Set(2);
 }
 
+TEST_CASE("RenderScene::EngineShowFlags::LateCustomFlags","[RenderScene][Smoke]")
+{
+	FEngineShowFlags Flags(ESFIM_Game);
+	FEngineShowFlags All0(ESFIM_All0);
+
+	const FEngineShowFlags::ECustomShowFlag LateFlag = FEngineShowFlags::RegisterCustomShowFlag(TEXT("EngineShowFlagsTestsLateCustom"), true /*DefaultEnabled*/, SFG_Custom, FText());
+	const uint32 LateIndex = FEngineShowFlags::SF_FirstCustom + (uint32)LateFlag;
+
+	CHECK(Flags.GetSingleFlag(LateIndex));
+	CHECK(!All0.GetSingleFlag(LateIndex));
+
+	// Give the late flag its storage
+	All0.ApplyForcedFlags();
+	CHECK(!All0.GetSingleFlag(LateIndex));
+
+	// A toggle turns the flag off with one click
+	Flags.SetSingleFlag(LateIndex, !Flags.GetSingleFlag(LateIndex));
+	CHECK(!Flags.GetSingleFlag(LateIndex));
+}
+
 TEST_CASE("RenderScene::EngineShowFlags::ApplyForcedFlags", "[RenderScene][Smoke]")
 {
 	// A host that boots Engine has registered them already

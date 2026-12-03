@@ -170,6 +170,7 @@ struct FEngineShowFlags
 	// A modular flag struct takes one byte per 8 flags, or one per flag where its members are bools. Registering more than fits
 	// is a fatal error. Use TCustomShowFlag for a module whose number of flags isn't known up front
 	static constexpr uint32 ModularFlagStorageBytes = PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD ? 256 : 512;
+
 	// ---------------------------------------------------------
 
 	// Strong type for custom show flag indices starting from 0 to make interface clearer
@@ -187,83 +188,10 @@ struct FEngineShowFlags
 	static RENDERSCENE_API FSimpleMulticastDelegate OnCustomShowFlagRegistered;
 
 	/** Retrieve the localized display name for a named show flag */
-	static bool FindShowFlagDisplayName(const FString& InName, FText& OutText)
-	{
-		static TMap< FString, FText > LocNames;
-
-		if (LocNames.Num() == 0)
-		{
-			#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
-			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
-			#include "ShowFlagsValues.inl"
-
-			// Additional strings that don't correspond to a showflag variable:
-			LocNames.Add(TEXT("BlockingVolume"), NSLOCTEXT("UnrealEd", "BlockingVolumeSF", "Blocking"));
-			LocNames.Add(TEXT("CullDistanceVolume"), NSLOCTEXT("UnrealEd", "CullDistanceVolumeSF", "Cull Distance"));
-			LocNames.Add(TEXT("LevelStreamingVolume"), NSLOCTEXT("UnrealEd", "LevelStreamingVolumeSF", "Level Streaming"));
-			LocNames.Add(TEXT("LightmassCharacterIndirectDetailVolume"), NSLOCTEXT("UnrealEd", "LightmassCharacterIndirectDetailVolumeSF", "Lightmass Character Indirect Detail"));
-			LocNames.Add(TEXT("LightmassImportanceVolume"), NSLOCTEXT("UnrealEd", "LightmassImportanceVolumeSF", "Lightmass Importance"));
-			LocNames.Add(TEXT("MassiveLODOverrideVolume"), NSLOCTEXT("UnrealEd", "MassiveLODOverrideVolumeSF", "Massive LOD Override"));
-			LocNames.Add(TEXT("NavMeshBoundsVolume"), NSLOCTEXT("UnrealEd", "NavMeshBoundsVolumeSF", "NavMesh Bounds"));
-			LocNames.Add(TEXT("NavModifierVolume"), NSLOCTEXT("UnrealEd", "NavModifierVolumeSF", "Nav Modifier"));
-			LocNames.Add(TEXT("PainCausingVolume"), NSLOCTEXT("UnrealEd", "PainCausingVolumeSF", "Pain Causing"));
-			LocNames.Add(TEXT("PhysicsVolume"), NSLOCTEXT("UnrealEd", "PhysicsVolumeSF", "Physics"));
-			LocNames.Add(TEXT("PostProcessVolume"), NSLOCTEXT("UnrealEd", "PostProcessVolumeSF", "Post Process"));
-			LocNames.Add(TEXT("PrecomputedVisibilityOverrideVolume"), NSLOCTEXT("UnrealEd", "PrecomputedVisibilityOverrideVolumeSF", "Precomputed Visibility Override"));
-			LocNames.Add(TEXT("PrecomputedVisibilityVolume"), NSLOCTEXT("UnrealEd", "PrecomputedVisibilityVolumeSF", "Precomputed Visibility"));
-			LocNames.Add(TEXT("AudioVolume"), NSLOCTEXT("UnrealEd", "AudioVolumeSF", "Audio"));
-			LocNames.Add(TEXT("TriggerVolume"), NSLOCTEXT("UnrealEd", "TriggerVolumeSF", "Trigger"));
-			LocNames.Add(TEXT("CameraBlockingVolume"), NSLOCTEXT("UnrealEd", "CameraBlockingVolumeSF", "Camera Blocking"));
-			LocNames.Add(TEXT("HierarchicalLODVolume"), NSLOCTEXT("UnrealEd", "HierarchicalLODVolumeSF", "Hierarchical LOD"));
-			LocNames.Add(TEXT("KillZVolume"), NSLOCTEXT("UnrealEd", "KillZVolumeSF", "Kill Z"));
-			LocNames.Add(TEXT("MeshMergeCullingVolume"), NSLOCTEXT("UnrealEd", "MeshMergeCullingVolumeSF", "Mesh Merge Culling"));
-			LocNames.Add(TEXT("VolumetricLightmapDensityVolume"), NSLOCTEXT("UnrealEd", "VolumetricLightmapDensityVolumeSF", "Volumetric Lightmap Density"));
-			LocNames.Add(TEXT("VisualizeAO"), NSLOCTEXT("UnrealEd", "VisualizeAOSF", "Ambient Occlusion"));
-		}
-
-		checkf(InName.Len() > 0, TEXT("FindShowFlagDisplayName was called with an empty show flag name."));
-		const FText* OutName = LocNames.Find(InName);
-		if (OutName)
-		{
-			OutText = *OutName;
-			return true;
-		}
-
-		if (FindCustomShowFlagDisplayName(InName, OutText))
-		{
-			return true;
-		}
-
-		OutText = FText::FromString(InName);
-		return false;
-	}
+	static RENDERSCENE_API bool FindShowFlagDisplayName(const FString& InName, FText& OutText);
 
 	/** this function defines the grouping in the editor. If a flag is not defined here it's assumed to be a postprocess flag */
-	static EShowFlagGroup FindShowFlagGroup(const TCHAR* Name)
-	{
-		int32 FlagIndex = FindIndexByName(Name);
-
-		if (FlagIndex >= (int32)SF_FirstModularFlag)
-		{
-			return GetModularShowFlagGroup((uint32)FlagIndex);
-		}
-
-		if (FlagIndex >= SF_FirstCustom)
-		{
-			return GetCustomShowFlagGroup(ECustomShowFlag(FlagIndex - SF_FirstCustom));
-		}
-
-		switch (FlagIndex)
-		{
-			#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) case SF_##a: return b;
-			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) case SF_##a: return b;
-			#include "ShowFlagsValues.inl"
-
-			default:
-				checkf(false, TEXT("Show flag %s has no group: FindIndexByName returned invalid index %d."), Name, FlagIndex);
-				return SFG_PostProcess;
-		}
-	}
+	static RENDERSCENE_API EShowFlagGroup FindShowFlagGroup(const TCHAR* Name);
 
 	/** this constructor defines the default view settings */
 	FEngineShowFlags(EShowFlagInitMode InitMode)
@@ -278,102 +206,16 @@ struct FEngineShowFlags
 		Init(ESFIM_Game);
 	}
 
-	static bool CanBeToggledInEditor(const TCHAR* Name)
-	{
-		// Order doesn't matter. All elements need to be comma separated, no spaces, last character should be no comma
-		return !IsNameThere(Name,
-			TEXT("Editor,LargeVertices,Selection,HitProxies,PropertyColoration,LightInfluences,LightRadius,Game"));
-	}
+	static RENDERSCENE_API bool CanBeToggledInEditor(const TCHAR* Name);
 
 	// for rendering thumbnails, cascade, material editor, static mesh editor
 	// keeps bloom as material properties with HDR can be better perceived
-	void DisableAdvancedFeatures()
-	{
-		SetLensFlares(false);
-		SetOnScreenDebug(false);
-		SetEyeAdaptation(false);
-		SetColorGrading(false);
-		SetCameraImperfections(false);
-		SetDepthOfField(false);
-		SetVignette(false);
-		SetGrain(false);
-		SetSeparateTranslucency(false);
-		SetScreenPercentage(false);
-		SetScreenSpaceReflections(false);
-		SetTemporalAA(false);
+	RENDERSCENE_API void DisableAdvancedFeatures();
 
-		// might cause reallocation if we render rarely to it - for now off
-		SetAmbientOcclusion(false);
-
-		// Requires resources in the FScene, which get reallocated for every temporary scene if enabled
-		SetIndirectLightingCache(false);
-
-		SetLightShafts(false);
-		SetPostProcessMaterial(false);
-		SetHighResScreenshotMask(false);
-		SetHMDDistortion(false);
-		SetStereoRendering(false);
-		SetDistanceFieldAO(false);
-		SetVolumetricFog(false);
-		SetVolumetricLightmap(false);
-		SetLumenGlobalIllumination(false);
-		SetLumenReflections(false);
-		SetMegaLights(false);
-
-		// Have VSM drop all persistent data each frame
-		SetVirtualShadowMapPersistentData(false);
-
-		SetShaderPrint(false);
-	}
-
-	void EnableAdvancedFeatures()
-	{
-		SetLensFlares(true);
-		SetEyeAdaptation(true);
-		SetColorGrading(true);
-		SetCameraImperfections(true);
-		SetDepthOfField(true);
-		SetVignette(true);
-		SetGrain(true);
-		SetSeparateTranslucency(true);
-		SetScreenSpaceReflections(true);
-		SetTemporalAA(true);
-
-		// might cause reallocation if we render rarely to it - for now off
-		SetAmbientOcclusion(true);
-
-		// Requires resources in the FScene, which get reallocated for every temporary scene if enabled
-		SetIndirectLightingCache(true);
-
-		SetLightShafts(true);
-		SetPostProcessMaterial(true);
-		SetDistanceFieldAO(true);
-		SetLumenGlobalIllumination(false);
-		SetLumenReflections(false);
-		SetMegaLights(false);
-
-		// Have VSM drop all persistent data each frame
-		// TODO: Revisit some of the cases that trigger this; if they clean up the scene renderers this is not necessary
-		SetVirtualShadowMapPersistentData(false);
-	}
+	RENDERSCENE_API void EnableAdvancedFeatures();
 
 	// Features that make sense to disable together for unlit rendering (custom render passes or unlit scene captures)
-	void DisableFeaturesForUnlit(bool bAllowAtmosphere = false)
-	{
-		SetDynamicShadows(false);		// Not supported for CRPs (shadows aren't used if lighting is disabled)
-		SetLighting(false);				// Not supported for CRPs
-		SetPostProcessing(false);		// Not supported for CRPs (post processing is skipped for unlit scene captures, via bResolveScene being set to false)
-		SetRefraction(false);			// Not supported for CRPs (enables separate translucency, which requires post processing to run to composite it back in)
-
-		SetLightFunctions(false);		// Needless performance cost (updates light function atlas, which is unused if lighting is disabled)
-		SetUnlitRichView(false);		// Needless performance cost (expensive dynamic rendering code path, related to main view debug modes active when lighting is disabled)
-		SetUnlitViewmode(false);		// Development shader feature that writes BaseColor to the emissive channel when lighting is disabled (typically only on non-shipping PC builds)
-
-		if (!bAllowAtmosphere)
-		{
-			SetAtmosphere(false);		// Technically works with unlit, but costs performance, and is assumed to be undesirable by default
-		}
-	}
+	RENDERSCENE_API void DisableFeaturesForUnlit(bool bAllowAtmosphere = false);
 
 	bool IsVisualizeCalibrationEnabled() const
 	{
@@ -497,261 +339,40 @@ struct FEngineShowFlags
 
 	// Iterate all registered custom show flags
 	static RENDERSCENE_API void IterateCustomFlags(TFunctionRef<bool(uint32, const FString&)> Functor);
+
 	// Iterate all registered modular show flags. Returns false if Functor stopped the iteration
 	static RENDERSCENE_API bool IterateModularFlags(TFunctionRef<bool(uint32, const FString&)> Functor);
+
 	// Modular show flags have the indices SF_FirstModularFlag to SF_FirstModularFlag + GetNumModularFlags() - 1. Safe on any thread
 	static RENDERSCENE_API uint32 GetNumModularFlags();
+
 	// Registers the ShowFlag.* cvars of the engine show flags. Custom show flags register theirs in RegisterCustomShowFlag
 	static RENDERSCENE_API void RegisterForceFlagConsoleVariables();
+
 	// Applies the ShowFlag.* cvars that force flags on or off
 	RENDERSCENE_API void ApplyForcedFlags();
 
 private:
 	/** Initializes the struct. */
-	void Init(EShowFlagInitMode InitMode)
-	{
-		if (InitMode == ESFIM_All0)
-		{
-			FMemory::Memset(this, 0x00, STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
-			InitCustomShowFlags(InitMode);
-			InitModularShowFlags(InitMode);
-			return;
-		}
-
-		// Most flags are on by default. With the following line we only need disable flags.
-#if PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-		FMemory::Memset(this, 0xff, STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
-#else // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-		FMemory::Memset(this, uint8(true), STRUCT_OFFSET(FEngineShowFlags, CustomShowFlags));
-#endif // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-		InitCustomShowFlags(InitMode);
-		InitModularShowFlags(InitMode);
-
-		// The following code sets what should be off by default.
-		SetVisualizeHDR(false);
-		SetVisualizeSkyLightIlluminance(false);
-		SetVisualizeLocalFogVolumes(false);
-		SetVisualizeAmbientLightingVolumes(false);
-		SetVisualizeLocalExposure(false);
-		SetVisualizeShadingModels(false);
-		SetOverrideDiffuseAndSpecular(false);
-		SetLightingOnlyOverride(false);
-		SetReflectionOverride(false);
-		SetMaterialNormal(true);
-		SetMaterialAmbientOcclusion(true);
-		SetVisualizeBuffer(false);
-		SetVisualizeNanite(false);
-		SetVisualizeLumen(false);
-		SetVisualizeSubstrate(false);
-		SetVisualizeGroom(false);
-		SetVisualizeVirtualShadowMap(false);
-		SetVisualizeVirtualTexture(false);
-		SetVectorFields(false);
-		SetGBufferHints(false);
-		SetVisualizeColorGrading(false);
-#if UE_ENABLE_DEBUG_DRAWING
-		SetCompositeDebugPrimitives(true);
-#else // UE_ENABLE_DEBUG_DRAWING
-		SetCompositeDebugPrimitives(false);
-#endif // UE_ENABLE_DEBUG_DRAWING
-		SetOpaqueCompositeEditorPrimitives(false);
-		SetTestImage(false);
-		SetVisualizeDOF(false);
-		SetVertexColors(false);
-		SetPhysicalMaterialMasks(false);
-		SetVisualizeMotionBlur(false);
-		SetVisualizeMotionVectors(false);
-		SetVisualizeReprojection(false);
-		SetVisualizeTemporalUpscaler(false);
-		SetVisualizeTSR(false);
-		SetEditingLevelInstance(false);
-		SetSelectionOutline(false);
-		SetDebugAI(false);
-		SetNavigation(false);
-		SetLightComplexity(false);
-		SetShaderComplexity(false);
-		SetQuadOverdraw(false);
-		SetShaderComplexityWithQuadOverdraw(false);
-		SetStationaryLightOverlap(false);
-		SetLightMapDensity(false);
-		SetLODColoration(false);
-		SetHLODColoration(false);
-		SetStreamingTextureDeficit(false);
-		SetStreamingTextureResidency(false);
-		SetStreamingMeshLODDeficit(false);
-		SetStreamingMeshLODResidency(false);
-		SetVisualizeGPUSkinCache(false);
-		SetVisualizeLWCComplexity(false);
-		SetVisualizeShadowCasters(false);
-		SetVisualizeFarShadowCasters(false);
-		SetStreamingBounds(false);
-		SetHISMCOcclusionBounds(false);
-		SetHISMCClusterTree(false);
-		SetVisualizeInstanceUpdates(false);
-		SetConstraints(false);
-		SetMassProperties(false);
-		SetCameraFrustums(false);
-		SetAudioRadius(InitMode == ESFIM_Editor);
-		SetBSPSplit(false);
-		SetBrushes(false);
-		SetEditor(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
-		SetLargeVertices(false);
-		SetGrid(InitMode == ESFIM_Editor);
-		SetMeshEdges(false);
-		SetCover(false);
-		SetSplines(InitMode == ESFIM_Editor);
-		SetSelection(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
-		SetModeWidgets(InitMode == ESFIM_Editor);
-		SetBounds(false);
-		SetHitProxies(false);
-		SetLightInfluences(false);
-		SetPivot(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
-		SetShadowFrustums(false);
-		SetWireframe(false);
-		SetLightRadius(InitMode == ESFIM_Editor);
-		SetVolumes(InitMode == ESFIM_Editor);
-		SetGame(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
-		SetActorColoration(false);
-		SetCollision(false);
-		SetCollisionPawn(false);
-		SetCollisionVisibility(false);
-		SetCameraAspectRatioBars(false);
-		SetCameraSafeFrames(false);
-		SetVisualizeOutOfBoundsPixels(false);
-		SetHighResScreenshotMask(false);
-		SetHMDDistortion(false); // only effective if a HMD is in use
-		SetAlphaInvert(false);
-		SetStereoMotionVectors(false);
-		SetStereoRendering(false);
-		SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
-		SetVisualizeLightCulling(false);
-		SetPrecomputedVisibilityCells(false);
-		SetVisualizeVolumetricLightmap(false);
-		SetVolumeLightingSamples(false);
-		// we enable it manually on the editor view ports
-		SetSnap(false);
-		SetVisualizeMeshDistanceFields(false);
-		SetVisualizeGlobalDistanceField(false);
-		SetVisualizeLightingOnProbes(false);
-		SetVisualizeDistanceFieldAO(false);
-		SetPhysicsField(false);
-		SetVisualizeSSR(false);
-		SetVisualizeSSS(false);
-		SetPrimitiveDistanceAccuracy(false);
-		SetMeshUVDensityAccuracy(false);
-		SetMaterialTextureScaleAccuracy(false);
-		SetOutputMaterialTextureScales(false);
-		SetRequiredTextureResolution(false);
-		SetSampledTextures(false);
-		SetMotionBlur(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
-		SetBones(false);
-		SetServerDrawDebug(false);
-		SetScreenPercentage(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
-		SetVREditing(InitMode == ESFIM_VREditing);
-		SetOcclusionMeshes(false);
-		SetDisableOcclusionQueries(false);
-		SetPathTracing(false);
-		SetRayTracingDebug(false);
-		SetVisualizeSkyAtmosphere(false);
-		SetVisualizeLightFunctionAtlas(false);
-		SetVisualizeToonProfileAtlas(false);
-		SetVisualizeCalibrationColor(false);
-		SetVisualizeCalibrationGrayscale(false);
-		SetVisualizeCalibrationCustom(false);
-		SetVisualizePostProcessStack(false);
-		SetVisualizeStaticShadowSkeletalMeshes(false);
-		SetVirtualTexturePrimitives(false);
-		SetVisualizeInstanceOcclusionQueries(false);
-		SetVisualizeVolumetricCloudConservativeDensity(false);
-		SetDebugDrawDistantVirtualSMLights(false);
-		SetSceneCaptureCopySceneDepth(true);
-
-		SetLumenScreenTraces(true);
-		SetLumenDetailTraces(true);
-		SetLumenGlobalTraces(true);
-		SetLumenFarFieldTraces(true);
-		SetLumenSecondaryBounces(true);
-		SetLumenShortRangeAmbientOcclusion(true);
-
-		SetClay(false);
-		SetZebra(false);
-		SetFrontBackFace(false);
-		SetRandomColor(false);
-	}
-
-	/**
-	 * Allows to iterate through all flags (if you want to change or read the actual flag settings you need to pass in your own instance of FEngineShowFlags).
-	 * Use this function instead of writing your own parser.
-	 * not optimized for performance
-	 * implement a class with
-	 *    bool OnEngineShowFlag(uint32 InIndex, const FString& InName)
-	 * which should return true to parse further
-	 * @param CommaSeparatedNames leave 0 for normal purpose, is used internally for the grouping feature
-	 */
-	template <class T> static void IterateAllFlags(T& Sink, const TCHAR *CommaSeparatedNames )
-	{
-		const TCHAR* p = CommaSeparatedNames;
-		
-		checkf(p != nullptr, TEXT("IterateAllFlags needs a comma separated list of show flag names."));
-
-		for(uint32 Index = 0; ; ++Index)
-		{
-			FString Name;
-
-			// jump over ,
-			while(*p && *p != (TCHAR)',')
-			{
-				Name += *p++;
-			}
-
-			// , in the end of the string? or ; between multiple lines of TEXT("")
-			checkf(!Name.IsEmpty(), TEXT("Show flag name list \"%s\" has an empty entry (a trailing or doubled comma)."), CommaSeparatedNames);
-
-			if(!Sink.OnEngineShowFlag(Index, Name))
-			{
-				// stop iteration
-				return;
-			}
-
-			if(*p == 0)
-			{
-				// end
-				return;
-			}
-
-			// jump over ,
-			++p;
-		}
-	}
-
-	/** @return -1 if not found */
-	static void AddNameByIndex(uint32 InIndex, FString& Out);
+	RENDERSCENE_API void Init(EShowFlagInitMode InitMode);
 
 	// Set default values for custom flags on this FEngineShowFlags instance
-	RENDERSCENE_API void InitCustomShowFlags(EShowFlagInitMode InitMode);
+	void InitCustomShowFlags(EShowFlagInitMode InitMode);
+
 	// If new custom show flags have been registered, add new default entries to CustomShowFlags
 	void UpdateNewCustomShowFlags();
-	
-	// Lookup functions for custom show flags matching engine ones
-	static RENDERSCENE_API bool FindCustomShowFlagDisplayName(const FString& InName, FText& OutText);
-	static bool IsRegisteredCustomShowFlag(ECustomShowFlag Index);
-	static FString GetCustomShowFlagName(ECustomShowFlag Index);
-	static FText GetCustomShowFlagDisplayName(ECustomShowFlag Index);
-	static RENDERSCENE_API EShowFlagGroup GetCustomShowFlagGroup(ECustomShowFlag Index);
-	static ECustomShowFlag FindCustomShowFlagByName(const FString& Name);
 
 	static RENDERSCENE_API void RegisterModularShowFlags(uint32 Size, const TCHAR* NamePrefix, EShowFlagGroup Group, TConstArrayView<FModularShowFlagEntry> Entries, uint32& OutStorageOffset);
-	static RENDERSCENE_API EShowFlagGroup GetModularShowFlagGroup(uint32 Index);
 
 	// Modular show flag defaults by init mode. A table rather than a function lets reads of fixed modular show flags compile away
 	static RENDERSCENE_API uint8 ModularFlagDefaults[ESFIM_All0 + 1][ModularFlagStorageBytes];
 
 	const uint8* GetModularFlagDefaults() const
 	{
-		return ModularFlagDefaults[ModularFlagInitMode];
+		return ModularFlagDefaults[InstanceInitMode];
 	}
 
-	RENDERSCENE_API void InitModularShowFlags(EShowFlagInitMode InInitMode);
+	void InitModularShowFlags(EShowFlagInitMode InInitMode);
 
 	// Copies the defaults of modular show flags registered after Init into ModularFlagStorage
 	RENDERSCENE_API void UpdateNewModularShowFlags();
@@ -781,7 +402,7 @@ private:
 	// Keep these after CustomShowFlags so the force masks in ApplyForcedFlags don't cover them.
 	// NumInitializedModularFlagBytes comes first so a read of a modular show flag starts on the cache line it checks
 	uint16 NumInitializedModularFlagBytes;
-	uint8 ModularFlagInitMode; // Flags that register late take the defaults of this EShowFlagInitMode
+	uint8 InstanceInitMode; // Flags that register late take the defaults of this EShowFlagInitMode
 	uint8 ModularFlagStorage[ModularFlagStorageBytes];
 
 	static_assert(ModularFlagStorageBytes <= MAX_uint16, "NumInitializedModularFlagBytes is a uint16.");
