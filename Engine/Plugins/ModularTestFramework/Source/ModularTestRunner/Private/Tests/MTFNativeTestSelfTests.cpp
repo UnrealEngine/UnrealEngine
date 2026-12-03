@@ -7,8 +7,10 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/ScopeExit.h"
 #include "ModularNativeTestHost.h"
+#include "ModularSuiteLifecycleTest.h"
 #include "ModularTestExecutor.h"
 #include "ModularTestRegistry.h"
+#include "ModularTestPluginTag.h"
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
 #include "MTFAutomationTest.h"
@@ -1193,6 +1195,23 @@ void UMTFNativeRun_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("The test's own tag survives registration"), Tags.Contains(TEXT("[MTFNativeTagProbe]")));
 		});
 
+		It(TEXT("carry a plugin tag during the run"), [this]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+
+			// A run filtered down to this spec never registered the tagged dogfood row.
+			if (!Framework.FindExecutorFor(TaggedPath).IsValid())
+			{
+				AddInfo(TEXT("MTFDogfood.Native.Tagged is not part of this run."));
+				return;
+			}
+
+			const FString Tags = Framework.GetTagsForAutomationTest(TaggedPath);
+			TEST_ASSERT_TRUE(TEXT("The row carries a plugin tag"), Tags.Contains(TEXT("[MTFPlugin-")));
+			TEST_ASSERT_TRUE(TEXT("The row keeps its own tag"), Tags.Contains(TEXT("[MTFNativeTagProbe]")));
+		});
+
 		It(TEXT("go back to the engine when the run releases them"), [this]()
 		{
 			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
@@ -1305,6 +1324,205 @@ void UMTFNativeRun_Spec::Define()
 			Executor->Cleanup();
 
 			TEST_ASSERT_TRUE(TEXT("The test's own tag survives a cleanup that owns its row"), FAutomationTestFramework::Get().GetTagsForAutomationTest(TaggedPath).Contains(TEXT("[MTFNativeTagProbe]")));
+		});
+	});
+
+	Describe(TEXT("Plugin tag"), [this]()
+	{
+		auto MakeProbeBucket = []()
+		{
+			TSharedRef<FModularTestBucket> Bucket = MakeShared<FModularTestBucket>();
+			Bucket->PluginName = TEXT("MTFPluginTagProbe");
+			Bucket->TestCompanion = TEXT("MTFPluginTagProbe");
+			return Bucket;
+		};
+
+		It(TEXT("builds the tag from the plugin name"), [this]()
+		{
+			TEST_ASSERT_EQUAL_STRING(TEXT("The tag wraps the plugin name"), UE::MTF::PluginTag::MakeTag(TEXT("Foo")), FString(TEXT("[MTFPlugin-Foo]")));
+		});
+
+		It(TEXT("appends the tag after the test's own tags"), [this]()
+		{
+			TEST_ASSERT_EQUAL_STRING(TEXT("The own tags come first"), UE::MTF::PluginTag::AppendTag(TEXT("[A][B]"), TEXT("Foo")), FString(TEXT("[A][B][MTFPlugin-Foo]")));
+		});
+
+		It(TEXT("tags an untagged test"), [this]()
+		{
+			TEST_ASSERT_EQUAL_STRING(TEXT("The tag stands alone"), UE::MTF::PluginTag::AppendTag(FString(), TEXT("Foo")), FString(TEXT("[MTFPlugin-Foo]")));
+		});
+
+		It(TEXT("replaces a plugin tag already present"), [this]()
+		{
+			TEST_ASSERT_EQUAL_STRING(TEXT("The old tag is gone and the new one is last"), UE::MTF::PluginTag::AppendTag(TEXT("[A][MTFPlugin-Old][B]"), TEXT("Foo")), FString(TEXT("[A][B][MTFPlugin-Foo]")));
+		});
+
+		It(TEXT("tags an MTF path with its bucket's plugin"), [this, MakeProbeBucket]()
+		{
+			const FString Path = TEXT("ModularTest.MTFPluginTagProbe.ProbeSuite.ProbeTest");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.RegisterAutomationTestTags(Path, TEXT("[Own]"));
+
+			TSharedRef<FModularTestBucket> Bucket = MakeProbeBucket();
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			ON_SCOPE_EXIT { Executor->Cleanup(); };
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { Path }, { NewObject<UModularSuiteLifecycleTest>(GetTransientPackage()) }, { FString() }, 0);
+			Executor->ApplyPluginTags();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The own tag stays and the plugin's tag follows"), Framework.GetTagsForAutomationTest(Path), FString(TEXT("[Own][MTFPlugin-MTFPluginTagProbe]")));
+		});
+
+		It(TEXT("tags suite lifecycle paths"), [this, MakeProbeBucket]()
+		{
+			const FString SetupPath = TEXT("ModularTest.MTFPluginTagProbe.ProbeSuite.SuiteSetup");
+			const FString TeardownPath = TEXT("ModularTest.MTFPluginTagProbe.ProbeSuite.SuiteTeardown");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.RegisterAutomationTestTags(SetupPath, TEXT("[Own]"));
+			Framework.RegisterAutomationTestTags(TeardownPath, TEXT("[Own]"));
+
+			TSharedRef<FModularTestBucket> Bucket = MakeProbeBucket();
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			ON_SCOPE_EXIT { Executor->Cleanup(); };
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, {}, {}, {}, 0);
+			const bool bRegistered = Executor->RegisterSuiteLifecycle(Bucket->MakeKey(), NewObject<UModularSuiteLifecycleTest>(GetTransientPackage()), SetupPath, 0, NewObject<UModularSuiteLifecycleTest>(GetTransientPackage()), TeardownPath, 0);
+			TEST_ASSERT_TRUE(TEXT("The lifecycle paths registered"), bRegistered);
+			Executor->ApplyPluginTags();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("SuiteSetup carries the tag"), Framework.GetTagsForAutomationTest(SetupPath), FString(TEXT("[Own][MTFPlugin-MTFPluginTagProbe]")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("SuiteTeardown carries the tag"), Framework.GetTagsForAutomationTest(TeardownPath), FString(TEXT("[Own][MTFPlugin-MTFPluginTagProbe]")));
+		});
+
+		It(TEXT("leaves exactly one tag when applied twice"), [this, MakeProbeBucket]()
+		{
+			const FString Path = TEXT("ModularTest.MTFPluginTagProbe.ProbeSuite.ProbeTest");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.RegisterAutomationTestTags(Path, TEXT("[Own]"));
+
+			TSharedRef<FModularTestBucket> Bucket = MakeProbeBucket();
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			ON_SCOPE_EXIT { Executor->Cleanup(); };
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { Path }, { NewObject<UModularSuiteLifecycleTest>(GetTransientPackage()) }, { FString() }, 0);
+			Executor->ApplyPluginTags();
+			Executor->ApplyPluginTags();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("One tag, not two"), Framework.GetTagsForAutomationTest(Path), FString(TEXT("[Own][MTFPlugin-MTFPluginTagProbe]")));
+		});
+
+		It(TEXT("is invisible to a tag filter before it is applied and after clean-up"), [this, MakeProbeBucket]()
+		{
+			const FString Path = TEXT("ModularTest.MTFPluginTagProbe.ProbeSuite.ProbeTest");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.RegisterAutomationTestTags(Path, TEXT("[Own]"));
+
+			TSharedRef<FModularTestBucket> Bucket = MakeProbeBucket();
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			bool bCleanedUp = false;
+			ON_SCOPE_EXIT { if (!bCleanedUp) { Executor->Cleanup(); } };
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { Path }, { NewObject<UModularSuiteLifecycleTest>(GetTransientPackage()) }, { FString() }, 0);
+
+			TArray<FString> Matched;
+			Framework.GetTestFullNamesMatchingTagPattern(Matched, TEXT("MTFPluginTagProbe"));
+			TEST_ASSERT_FALSE(TEXT("Not matched before the tag is applied"), Matched.Contains(Path));
+
+			Executor->ApplyPluginTags();
+			Framework.GetTestFullNamesMatchingTagPattern(Matched, TEXT("MTFPluginTagProbe"));
+			TEST_ASSERT_TRUE(TEXT("Matched while the tag is applied"), Matched.Contains(Path));
+
+			Executor->Cleanup();
+			bCleanedUp = true;
+			Framework.GetTestFullNamesMatchingTagPattern(Matched, TEXT("MTFPluginTagProbe"));
+			TEST_ASSERT_FALSE(TEXT("Not matched after clean-up"), Matched.Contains(Path));
+		});
+
+		auto MakeTaggedExecutor = [MakeProbeBucket](const FString& Path, UModularNativeTestHost* Host)
+		{
+			TSharedRef<FModularTestBucket> Bucket = MakeProbeBucket();
+
+			TSharedRef<FModularTestExecutor> Executor = MakeShared<FModularTestExecutor>();
+			Executor->RegisterBucket(Bucket->MakeKey(), Bucket, { Path }, { Host }, { Path }, 0);
+			return Executor;
+		};
+
+		It(TEXT("adds the tag to a hosted row and keeps its own tags"), [this, MakeTaggedExecutor]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(TaggedPath, MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance));
+			Executor->ApplyPluginTags();
+			const FString During = Framework.GetTagsForAutomationTest(TaggedPath);
+			Executor->ReleaseOwnPathRows();
+
+			TEST_ASSERT_TRUE(TEXT("The row keeps its own tag"), During.Contains(TEXT("[MTFNativeTagProbe]")));
+			TEST_ASSERT_TRUE(TEXT("The row carries the plugin tag"), During.Contains(TEXT("[MTFPlugin-MTFPluginTagProbe]")));
+		});
+
+		It(TEXT("gives a hosted row its tags back when the run releases its rows"), [this, MakeTaggedExecutor]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const FString Before = Framework.GetTagsForAutomationTest(TaggedPath);
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(TaggedPath, MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance));
+			Executor->ApplyPluginTags();
+			Executor->ReleaseOwnPathRows();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The registered tags are the ones from before"), Framework.GetTagsForAutomationTest(TaggedPath), Before);
+		});
+
+		It(TEXT("gives a hosted row its tags back when the run is cancelled"), [this, MakeTaggedExecutor]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const FString Before = Framework.GetTagsForAutomationTest(TaggedPath);
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(TaggedPath, MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance));
+			Executor->ApplyPluginTags();
+			Executor->CancelCurrentRun();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The registered tags are the ones from before"), Framework.GetTagsForAutomationTest(TaggedPath), Before);
+		});
+
+		It(TEXT("gives a hosted row its tags back when the run is replaced"), [this, MakeTaggedExecutor]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const FString Before = Framework.GetTagsForAutomationTest(TaggedPath);
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(TaggedPath, MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance));
+			Executor->ApplyPluginTags();
+			Executor->AbandonRun();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The registered tags are the ones from before"), Framework.GetTagsForAutomationTest(TaggedPath), Before);
+		});
+
+		It(TEXT("gives a hosted row its tags back when the executor is destroyed"), [this, MakeTaggedExecutor]()
+		{
+			const FString TaggedPath = TEXT("MTFDogfood.Native.Tagged");
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			const FString Before = Framework.GetTagsForAutomationTest(TaggedPath);
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(TaggedPath, MakeHost(FMTFNativeDogfoodTaggedTestAutomationTestInstance));
+			Executor->ApplyPluginTags();
+			Executor.Reset();
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The registered tags are the ones from before"), Framework.GetTagsForAutomationTest(TaggedPath), Before);
+		});
+
+		It(TEXT("leaves a hosted row that had no tag entry unregistered"), [this, MakeTaggedExecutor]()
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			FProbeTest Probe(TEXT("FMTFPluginTagUntaggedProbeTest"));
+			UModularNativeTestHost* Host = MakeHost(Probe);
+			const FString RowPath = GetOnlyRowPath(*Host);
+			TEST_REQUIRE_TRUE(TEXT("The probe has a row"), !RowPath.IsEmpty());
+
+			TSharedPtr<FModularTestExecutor> Executor = MakeTaggedExecutor(RowPath, Host);
+			Executor->ApplyPluginTags();
+			Executor->ReleaseOwnPathRows();
+
+			TArray<FString> Matched;
+			Framework.GetTestFullNamesMatchingTagPattern(Matched, TEXT("NOT [MTFNoSuchTag]"));
+			TEST_ASSERT_FALSE(TEXT("The row has no tag entry again"), Matched.Contains(RowPath));
 		});
 	});
 #endif

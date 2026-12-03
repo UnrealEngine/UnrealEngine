@@ -1693,6 +1693,11 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	// Adopted only once registration can no longer bail: an executor dropped on the empty-set path would release on destruction, and the caller releases there too.
 	UE::MTF::Private::GRegisteredExecutor->AdoptRunOverrides();
+
+	// After MTF's own selection and before the controller lists the tests, so the report carries the tag.
+	// Intended limit: the controller re-applies the global tag filter as a substring match over all tags, so "NOT Slow" drops every test of a plugin named SlowTests.
+	UE::MTF::Private::GRegisteredExecutor->ApplyPluginTags();
+
 	FAutomationTestFramework::Get().RegisterExecutor(UE::MTF::Private::GRegisteredExecutor.ToSharedRef());
 	UE::MTF::Private::GRegisteredExecutor->BindOnTestsComplete();
 

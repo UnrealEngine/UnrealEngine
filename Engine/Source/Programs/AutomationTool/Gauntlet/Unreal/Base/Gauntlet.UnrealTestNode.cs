@@ -2198,6 +2198,13 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// Whether a test from the Unreal automation report goes into the test data v2 session report being built; the legacy v1 report is not filtered.
+		/// </summary>
+		/// <param name="Test">The test as read from the Unreal automation report.</param>
+		/// <returns>True to keep the test in the report, false to leave it out. The default keeps every test.</returns>
+		protected virtual bool ShouldReportUnrealAutomatedTest(UnrealAutomatedTestResult Test) => true;
+
+		/// <summary>
 		/// Generate report from Unreal Automated Test Results
 		/// </summary>
 		/// <param name="UnrealAutomatedTestReportPath"></param>
@@ -2326,6 +2333,10 @@ namespace Gauntlet
 								}
 							}
 						}
+					}
+					if (JsonTestPassResults.Tests != null)
+					{
+						JsonTestPassResults.Tests = [.. JsonTestPassResults.Tests.Where(ShouldReportUnrealAutomatedTest)];
 					}
 					SessionReport.PopulateFromUnrealAutomatedTests(JsonTestPassResults, UnrealAutomatedTestReportPath);
 				}

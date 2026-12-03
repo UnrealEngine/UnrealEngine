@@ -120,11 +120,18 @@ public:
 	/** First path segment, dot included, of each own-path row for the run's dispatch filter; substring tokens are safe only because an MTF run lists no engine tests of its own. */
 	MODULARTESTRUNNER_API TSet<FString> GetOwnPathFilterTokens() const;
 
+	/** Adds [MTFPlugin-<plugin>] to the tags of every own path and engine-judged test; call after selection. */
+	MODULARTESTRUNNER_API void ApplyPluginTags();
+
 	/** Hands own-path rows back to the engine when the run ends, however it ends: this executor stops listing and routing them. One-way, idempotent. */
 	MODULARTESTRUNNER_API void ReleaseOwnPathRows();
 
 private:
 	bool HasRunFailures() const;
+
+	/** Puts back the tags ApplyPluginTags saved for engine-judged tests; ReleaseOwnPathRows calls it. */
+	void RestoreEngineJudgedTags();
+
 	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
 	void QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey);
 	void FinishAndReport();
@@ -277,6 +284,15 @@ private:
 	bool bPassBoundaryPending = false;
 
 	bool bOwnPathRowsReleased = false;
+
+	/** A test the engine judges owns its tag registration: ApplyPluginTags saves it here and ReleaseOwnPathRows puts it back. */
+	struct FSavedEngineTags
+	{
+		FString Tags;
+		bool bWasRegistered = false;
+	};
+
+	TMap<FString, FSavedEngineTags> SavedEngineTags;
 
 	int32 NumPassed = 0;
 	int32 NumWarn = 0;

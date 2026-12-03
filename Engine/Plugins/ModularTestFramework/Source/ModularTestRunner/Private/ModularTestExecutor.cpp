@@ -17,6 +17,7 @@
 #include "ModularTestLiveStatus.h"
 #include "ModularTestLog.h"
 #include "ModularTestRegistry.h"
+#include "ModularTestPluginTag.h"
 #include "ModularTestRunner.h"
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
@@ -885,6 +886,8 @@ void FModularTestExecutor::ReleaseOwnPathRows()
 
 	bOwnPathRowsReleased = true;
 
+	RestoreEngineJudgedTags();
+
 	// Called from the destructor too, where no shared reference is left to name the owner by; the engine's mapping to this executor has expired by then anyway.
 	if (!DoesSharedInstanceExist())
 	{
@@ -1566,6 +1569,71 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	Flow->ExecuteFlow();
 }
 
+void FModularTestExecutor::ApplyPluginTags()
+{
+	if (bOwnPathRowsReleased)
+	{
+		return;
+	}
+
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		const FString* BucketKey = TestPathToBucketKey.Find(Pair.Key);
+		const TSharedRef<FModularTestBucket>* Bucket = BucketKey != nullptr ? Buckets.Find(*BucketKey) : nullptr;
+		if (Bucket == nullptr)
+		{
+			continue;
+		}
+
+		const UModularTest* Test = Pair.Value.Get();
+		if (Test == nullptr)
+		{
+			continue;
+		}
+
+		if (Test->IsJudgedByEngine())
+		{
+			// Mutable, so ReleaseOwnPathRows can give the engine's tags back.
+			if (!SavedEngineTags.Contains(Pair.Key))
+			{
+				FSavedEngineTags& Saved = SavedEngineTags.Add(Pair.Key);
+				Saved.Tags = Framework.GetTagsForAutomationTest(Pair.Key);
+				Saved.bWasRegistered = Framework.UnregisterAutomationTestTags(Pair.Key);
+				Framework.RegisterAutomationTestTags(Pair.Key, UE::MTF::PluginTag::AppendTag(Saved.Tags, (*Bucket)->PluginName), /*bImmutable=*/false);
+			}
+			continue;
+		}
+
+		const FString Tags = UE::MTF::PluginTag::AppendTag(Framework.GetTagsForAutomationTest(Pair.Key), (*Bucket)->PluginName);
+		Framework.UnregisterAutomationTestTags(Pair.Key);
+		Framework.RegisterAutomationTestTags(Pair.Key, Tags, /*bImmutable=*/true);
+	}
+}
+
+void FModularTestExecutor::RestoreEngineJudgedTags()
+{
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	for (const TPair<FString, FSavedEngineTags>& Pair : SavedEngineTags)
+	{
+		Framework.UnregisterAutomationTestTags(Pair.Key);
+		if (!Pair.Value.bWasRegistered)
+		{
+			continue;
+		}
+
+		Framework.RegisterAutomationTestTags(Pair.Key, Pair.Value.Tags, /*bImmutable=*/false);
+
+		// The mutable merge rebuilds the string from a set, so a different order or form needs the exact string back.
+		if (Framework.GetTagsForAutomationTest(Pair.Key) != Pair.Value.Tags)
+		{
+			Framework.UnregisterAutomationTestTags(Pair.Key);
+			Framework.RegisterAutomationTestTags(Pair.Key, Pair.Value.Tags, /*bImmutable=*/true);
+		}
+	}
+	SavedEngineTags.Empty();
+}
+
 void FModularTestExecutor::Cleanup()
 {
 	// First statement: the teardown below pumps FTSTicker by hand, so a later removal lets the ticker re-enter against half-cleared state.
@@ -1590,9 +1658,9 @@ void FModularTestExecutor::Cleanup()
 	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
 	{
-		// The tags of a test the engine judges are the engine's own registration; this executor never wrote them.
+		// The engine owns the registrations of the tests it judges; ReleaseOwnPathRows restores the ones this executor tagged.
 		const UModularTest* Test = Pair.Value.Get();
-		if (Test != nullptr && Test->IsJudgedByEngine())
+		if ((Test != nullptr && Test->IsJudgedByEngine()) || SavedEngineTags.Contains(Pair.Key))
 		{
 			continue;
 		}
