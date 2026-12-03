@@ -191,7 +191,7 @@ private:
 
 public:
 	/** Media texture for compositing layer. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Composite", meta = (AllowedClasses="/Script/RenderAssets.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
 	/** Process the plate's source media texture before rendering. The processed texture is used for both composite-mesh projection and 2D plates. */

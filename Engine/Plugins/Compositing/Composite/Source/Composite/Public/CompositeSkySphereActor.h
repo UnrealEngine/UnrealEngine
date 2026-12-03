@@ -79,7 +79,7 @@ private:
 
 	/** Texture to drive the sky sphere material's "CompositeTexture" parameter. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetTexture, BlueprintSetter = SetTexture, Category = "Texture",
-		meta = (AllowPrivateAccess = "true", AllowedClasses = "/Script/Engine.Texture2D,/Script/Engine.Texture2DDynamic,/Script/Engine.TextureRenderTarget2D,/Script/MediaAssets.MediaTexture"))
+		meta = (AllowPrivateAccess = "true", AllowedClasses = "/Script/RenderAssets.Texture2D,/Script/Engine.Texture2DDynamic,/Script/Engine.TextureRenderTarget2D,/Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
 	/** Sky sphere mesh component. */

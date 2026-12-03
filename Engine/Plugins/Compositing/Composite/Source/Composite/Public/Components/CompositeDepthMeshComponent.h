@@ -138,7 +138,7 @@ public:
 	FIntVector2 GridResolution;
 
 	/* Depth texture sent to material. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetDepthTexture, BlueprintSetter = SetDepthTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetDepthTexture, BlueprintSetter = SetDepthTexture, Category = "Composite", meta = (AllowedClasses = "/Script/RenderAssets.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> DepthTexture;
 
 	/* Scale factor sent to material, to convert depth units into Unreal units. */

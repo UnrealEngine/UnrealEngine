@@ -126,7 +126,7 @@ private:
 
 public:
 	/** Masking texture. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/RenderAssets.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Color channel used as the mask source. */
@@ -266,7 +266,7 @@ public:
 	UE_API void SetMaskTexture(UTexture* InTexture);
 
 	/** Masking texture. The red channel is used as the mask source (Ultimatte mattes are grayscale). */
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskTexture, BlueprintSetter = SetMaskTexture, Category = "Composite", meta = (AllowedClasses = "/Script/RenderAssets.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Invert mask alpha. */
