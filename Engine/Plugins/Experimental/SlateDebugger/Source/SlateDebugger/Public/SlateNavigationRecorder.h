@@ -73,6 +73,8 @@ private:
 	void OnFocusEvent(const FSlateDebuggingFocusEventArgs& Args);
 	void OnAttemptNavigation(const FSlateDebuggingNavigationEventArgs& Args);
 	void OnFindNextFocusableWidget(const FHittestGrid* Grid, const FHittestGrid::FDebuggingFindNextFocusableWidgetArgs& Args);
+	void OnMouseCapture(const FSlateDebuggingMouseCaptureEventArgs& Args);
+	void OnCursorChanged(const FSlateDebuggingCursorQueryEventArgs& Args);
 
 	struct FPendingCandidates
 	{

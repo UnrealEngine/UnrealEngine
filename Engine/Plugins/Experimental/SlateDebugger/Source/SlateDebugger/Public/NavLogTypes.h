@@ -13,7 +13,8 @@ class FWeakWidgetPath;
 UENUM()
 enum class ENavLogEventType : uint8
 {
-	Input, AttemptNavigation, ExecuteNavigation, FocusChanging, FocusReceived, FocusLost
+	Input, AttemptNavigation, ExecuteNavigation, FocusChanging, FocusReceived, FocusLost,
+	MouseCaptureGained, MouseCaptureLost, CursorChanged
 };
 
 USTRUCT(BlueprintType)
@@ -75,7 +76,13 @@ struct FNavLogRecord
 	// Input
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FName KeyName;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString InputEventName;
+	// The widget that handled the input, holds or lost mouse capture, or chose the cursor; empty when none chose the cursor.
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FNavLogWidgetRef HandlerWidget;
+
+	// Capture records only: 10 is the mouse cursor, 0 to 9 are touch fingers.
+	UPROPERTY(BlueprintReadOnly, Category="SlateNav") int32 PointerIndex = INDEX_NONE;
+	// CursorChanged records only: the EMouseCursor the reply asks for; empty when the reply holds a cursor widget, which is then NewWidget.
+	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString CursorType;
 
 	// Provider context + stack (focus records)
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") TArray<FNavLogContextEntry> Context;
@@ -99,6 +106,7 @@ struct FNavLogTimelineEntry
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString FocusCause;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString KeyName;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString NavDirection;
+	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString CursorType;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString FromLeaf;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") FString ToLeaf;
 	UPROPERTY(BlueprintReadOnly, Category="SlateNav") bool bHasContext = false;
@@ -134,12 +142,15 @@ namespace NavLogTypes
 	FNavLogWidgetRef MakeWidgetRef(const SWidget* W);
 	void BuildPathFromWidgetPath(const FWidgetPath& Path, TArray<FNavLogWidgetRef>& Out);
 
+	// Number of ENavLogEventType values; loops over every event type stop here.
+	constexpr int32 NumEventTypes = static_cast<int32>(ENavLogEventType::CursorChanged) + 1;
+
 	// Single shared enum->string mapping for event types.
 	const TCHAR* EventTypeName(ENavLogEventType T);
 
 	// Bitset (indexed by (int32)ENavLogEventType) of the event types shown by default:
-	// the three focus events + the two navigation events on, Input off. Preserves the
-	// window's historical default (Focus + Nav visible, Input hidden).
+	// the three focus events + the two navigation events on, Input, mouse capture and cursor off.
+	// Preserves the window's historical default (Focus + Nav visible, Input hidden).
 	TBitArray<> DefaultEnabledEventTypes();
 
 	// Build the candidate list from (widget, reason) pairs the hit-test grid considered.

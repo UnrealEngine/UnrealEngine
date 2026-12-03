@@ -16,11 +16,11 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlateNav, Log, All);
 /**
  * Debugs Slate at runtime. The navigation section records focus changes, navigation attempts
  * (with the hit-test candidates considered) and the input that caused them, so an agent can
- * explain why a widget received focus. Registered focus-context providers (CommonUI, for one)
- * add framework state to each focus record. The same recording can be opened in the Navigation
- * Logger editor tab. Load this when investigating focus or gamepad/keyboard navigation in PIE
- * or in editor UI. Widget lifetime debugging (constructed, destructed, rebuilt) lives in
- * UMGDebuggerSubsystem.
+ * explain why a widget received focus, plus which widget captured the mouse or chose the cursor.
+ * Registered focus-context providers (CommonUI, for one) add framework state to each focus
+ * record. The same recording can be opened in the Navigation Logger editor tab. Load this when
+ * investigating focus, gamepad/keyboard navigation or mouse capture in PIE or in editor UI.
+ * Widget lifetime debugging (constructed, destructed, rebuilt) lives in UMGDebuggerSubsystem.
  */
 UCLASS(MinimalAPI)
 class USlateDebuggerSubsystem : public UEditorSubsystem, public IToolsetProvider
@@ -39,8 +39,8 @@ public:
 	// ---- Navigation ----
 
 	/**
-	 * Starts recording Slate focus and navigation events into an in-memory buffer, discarding
-	 * events already captured.
+	 * Starts recording Slate focus, navigation, input, mouse capture and cursor change events into an
+	 * in-memory buffer, discarding events already captured.
 	 *
 	 * @param bCaptureCallstack Capture a C++ callstack on each FocusReceived (heavier).
 	 * @param bCaptureContext   Ask the registered focus-context providers (CommonUI, for one) to add context to each FocusReceived.
@@ -65,7 +65,7 @@ public:
 	 * Recent events (newest first), filtered.
 	 *
 	 * @param WidgetNameFilter Case-insensitive substring matched against any widget in a record. Empty = all.
-	 * @param EventTypeFilter  One of Input/AttemptNavigation/ExecuteNavigation/FocusChanging/FocusReceived/FocusLost. Empty = all.
+	 * @param EventTypeFilter  One of Input/AttemptNavigation/ExecuteNavigation/FocusChanging/FocusReceived/FocusLost/MouseCaptureGained/MouseCaptureLost/CursorChanged. Empty = all.
 	 * @param FocusCauseFilter One of Mouse/Navigation/SetDirectly/Cleared/OtherWidgetLostFocus/WindowActivate. Empty = all; excludes non-focus records when set.
 	 * @param UserIndex        -1 = all users.
 	 * @param MaxCount         Maximum records to return, at least 1. Smaller values are rejected.
@@ -92,10 +92,21 @@ public:
 	UE_API FNavLogRecord GetCurrentFocus(int32 UserIndex = -1) const;
 
 	/**
+	 * Which widget holds mouse capture RIGHT NOW for a user and pointer, queried live from Slate, as a
+	 * MouseCaptureGained record: the captor in HandlerWidget, its widget path in NewWidgetPath, both empty
+	 * when nothing holds capture. Raises for a negative PointerIndex or a user index with no Slate user.
+	 *
+	 * @param UserIndex    -1 = the mouse user.
+	 * @param PointerIndex 10 = the mouse cursor; 0 to 9 = touch fingers.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Slate|Navigation")
+	UE_API FNavLogRecord GetCurrentMouseCapture(int32 UserIndex = -1, int32 PointerIndex = 10) const;
+
+	/**
 	 * Lightweight chronological digest of recorded events (oldest->newest). No paths/callstack.
 	 *
 	 * @param MaxCount         Maximum entries (most recent), returned oldest-first, at least 1. Smaller values are rejected.
-	 * @param EventTypeFilter  One of Input/AttemptNavigation/ExecuteNavigation/FocusChanging/FocusReceived/FocusLost. Empty = all.
+	 * @param EventTypeFilter  One of Input/AttemptNavigation/ExecuteNavigation/FocusChanging/FocusReceived/FocusLost/MouseCaptureGained/MouseCaptureLost/CursorChanged. Empty = all.
 	 * @param FocusCauseFilter One of Mouse/Navigation/SetDirectly/Cleared/OtherWidgetLostFocus/WindowActivate. Empty = all; excludes non-focus records when set.
 	 * @param UserIndex        -1 = all users.
 	 */

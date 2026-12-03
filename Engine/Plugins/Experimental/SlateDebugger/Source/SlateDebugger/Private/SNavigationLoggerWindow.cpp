@@ -54,10 +54,11 @@ namespace NavLogWindowPrivate
 	// Column choices persisted per project. Renamed with the SlateDebugger move because the column set changed.
 	const TCHAR* ConfigSection = TEXT("SlateDebugger.NavigationLogger");
 
-	// An empty string or name, an empty array or a widget ref naming no widget says nothing about this event.
+	// An empty string or name, an empty array, a widget ref naming no widget or an unset pointer index says nothing about this event.
 	bool HasValue(const TSharedRef<IPropertyHandle>& Property)
 	{
 		const FProperty* Prop = Property->GetProperty();
+		if (Prop->GetFName() == GET_MEMBER_NAME_CHECKED(FNavLogRecord, PointerIndex)) { int32 Value = INDEX_NONE; Property->GetValue(Value); return Value != INDEX_NONE; }
 		if (CastField<FStrProperty>(Prop)) { FString Value; Property->GetValue(Value); return !Value.IsEmpty(); }
 		if (CastField<FNameProperty>(Prop)) { FName Value; Property->GetValue(Value); return !Value.IsNone(); }
 		if (CastField<FArrayProperty>(Prop)) { uint32 Num = 0; Property->AsArray()->GetNumElements(Num); return Num > 0; }
@@ -96,6 +97,8 @@ namespace NavLogWindowPrivate
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, KeyName),
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, InputEventName),
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, HandlerWidget),
+				GET_MEMBER_NAME_CHECKED(FNavLogRecord, PointerIndex),
+				GET_MEMBER_NAME_CHECKED(FNavLogRecord, CursorType),
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, Context),
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, Seq),
 				GET_MEMBER_NAME_CHECKED(FNavLogRecord, FrameCounter),
@@ -594,7 +597,7 @@ TSharedRef<SWidget> SNavigationLoggerWindow::MakeFilterMenu()
 	Menu.BeginSection(NAME_None, LOCTEXT("EventTypesHdr", "Event types"));
 	if (const UEnum* E = StaticEnum<ENavLogEventType>())
 	{
-		for (int32 V = 0; V <= (int32)ENavLogEventType::FocusLost; ++V)
+		for (int32 V = 0; V < NavLogTypes::NumEventTypes; ++V)
 		{
 			const FString Label = FString(NavLogTypes::EventTypeName((ENavLogEventType)V));
 			Menu.AddMenuEntry(

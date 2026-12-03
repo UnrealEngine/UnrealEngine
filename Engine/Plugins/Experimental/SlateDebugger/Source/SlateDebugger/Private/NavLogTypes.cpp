@@ -40,14 +40,16 @@ namespace NavLogTypes
 		case ENavLogEventType::FocusChanging:     return TEXT("FocusChanging");
 		case ENavLogEventType::FocusReceived:     return TEXT("FocusReceived");
 		case ENavLogEventType::FocusLost:         return TEXT("FocusLost");
+		case ENavLogEventType::MouseCaptureGained: return TEXT("MouseCaptureGained");
+		case ENavLogEventType::MouseCaptureLost:  return TEXT("MouseCaptureLost");
+		case ENavLogEventType::CursorChanged:     return TEXT("CursorChanged");
 		default:                                  return TEXT("Unknown");
 		}
 	}
 
 	TBitArray<> DefaultEnabledEventTypes()
 	{
-		const int32 Num = (int32)ENavLogEventType::FocusLost + 1;
-		TBitArray<> Bits(false, Num);
+		TBitArray<> Bits(false, NumEventTypes);
 		Bits[(int32)ENavLogEventType::FocusReceived]     = true;
 		Bits[(int32)ENavLogEventType::FocusChanging]     = true;
 		Bits[(int32)ENavLogEventType::FocusLost]         = true;

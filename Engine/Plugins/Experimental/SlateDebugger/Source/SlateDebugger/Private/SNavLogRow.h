@@ -60,7 +60,7 @@ public:
 			return SNew(SBox).Padding(FMargin(4, 1))
 				[ SNew(STextBlock).Text(FText::FromString(NavLogTypes::EventTypeName(E.EventType))).ColorAndOpacity(FSlateColor(Color)).OverflowPolicy(ETextOverflowPolicy::Ellipsis) ];
 		}
-		if (Col == NavLogCol::Cause)  { return TextCell(!E.FocusCause.IsEmpty() ? E.FocusCause : E.NavDirection); }
+		if (Col == NavLogCol::Cause)  { return TextCell(!E.FocusCause.IsEmpty() ? E.FocusCause : !E.NavDirection.IsEmpty() ? E.NavDirection : E.CursorType); }
 		if (Col == NavLogCol::Key)    { return TextCell(E.KeyName == TEXT("None") ? FString() : E.KeyName); }
 		if (Col == NavLogCol::User)   { return TextCell(E.UserIndex >= 0 ? FString::FromInt(E.UserIndex) : FString()); }
 		if (Col == NavLogCol::Target) { return TextCell(E.ToLeaf); }

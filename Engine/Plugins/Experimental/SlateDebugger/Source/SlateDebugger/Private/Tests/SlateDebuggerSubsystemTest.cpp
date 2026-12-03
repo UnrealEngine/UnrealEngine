@@ -15,6 +15,8 @@
 #include "Debugging/SlateDebugging.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
+#include "Input/CursorReply.h"
 #include "Input/Events.h"
 #include "Input/HittestGrid.h"
 #include "Input/NavigationReply.h"
@@ -538,6 +540,183 @@ void FSlateDebuggerSubsystemTest::Define()
 			TestTrue(TEXT("Known names are accepted, case-insensitively"), Capture.GetCapturedMessage().IsEmpty());
 		});
 
+		Describe("MouseCaptureAndCursor", [this]()
+		{
+			BeforeEach([this]()
+			{
+				// Slate drops a cursor query that repeats the last one; start from one no test repeats.
+				FSlateDebugging::BroadcastCursorQuery(nullptr, FCursorReply::Cursor(EMouseCursor::None));
+				USlateDebuggerSubsystem::Get()->ClearFocusLog();
+			});
+
+			It("Records mouse capture gained and lost with the captor and pointer", [this]()
+			{
+				const int32 CursorPointer = ETouchIndex::CursorPointerIndex;
+				const TSharedRef<SButton> Captor = SNew(SButton);
+				FSlateDebugging::BroadcastMouseCapture(1, CursorPointer, Captor);
+				FSlateDebugging::BroadcastMouseCaptureLost(1, CursorPointer, Captor);
+
+				TArray<FNavLogRecord> Gained = USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("MouseCaptureGained"));
+				TArray<FNavLogRecord> Lost = USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("MouseCaptureLost"));
+				if (TestEqual(TEXT("One capture gained"), Gained.Num(), 1) && TestEqual(TEXT("One capture lost"), Lost.Num(), 1))
+				{
+					TestEqual(TEXT("Captor"), Gained[0].HandlerWidget.ClassName, FString(TEXT("SButton")));
+					TestEqual(TEXT("User"), Gained[0].UserIndex, 1);
+					TestEqual(TEXT("Pointer"), Gained[0].PointerIndex, CursorPointer);
+					TestEqual(TEXT("Lost by the same widget"), Lost[0].HandlerWidget.WidgetId, Gained[0].HandlerWidget.WidgetId);
+					TestTrue(TEXT("Lost after gained"), Lost[0].Seq > Gained[0].Seq);
+				}
+				TestEqual(TEXT("A name filter matches the captor"), USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT("sbutton"), TEXT("")).Num(), 2);
+			});
+
+			It("Records a cursor change with the widget that chose it, the default cursor and a cursor widget", [this]()
+			{
+				const TSharedRef<SButton> Chooser = SNew(SButton);
+				const TSharedRef<SSpacer> CursorWidget = SNew(SSpacer);
+				FCursorReply WidgetReply = FCursorReply::Cursor(EMouseCursor::Default);
+				WidgetReply.SetCursorWidget(nullptr, CursorWidget);
+				FSlateDebugging::BroadcastCursorQuery(Chooser, FCursorReply::Cursor(EMouseCursor::TextEditBeam));
+				FSlateDebugging::BroadcastCursorQuery(nullptr, FCursorReply::Cursor(EMouseCursor::Default));
+				FSlateDebugging::BroadcastCursorQuery(Chooser, WidgetReply);
+
+				TArray<FNavLogRecord> Events = USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("CursorChanged"));
+				if (TestEqual(TEXT("Three cursor changes"), Events.Num(), 3))
+				{
+					TestEqual(TEXT("Cursor type"), Events[2].CursorType, FString(TEXT("TextEditBeam")));
+					TestEqual(TEXT("Widget that chose it"), Events[2].HandlerWidget.ClassName, FString(TEXT("SButton")));
+					TestEqual(TEXT("The mouse user"), Events[2].UserIndex, FSlateApplication::Get().GetUserIndexForMouse());
+					TestEqual(TEXT("Default cursor"), Events[1].CursorType, FString(TEXT("Default")));
+					TestTrue(TEXT("No widget chose the default"), Events[1].HandlerWidget.ClassName.IsEmpty());
+					TestTrue(TEXT("A cursor widget leaves the type empty"), Events[0].CursorType.IsEmpty());
+					TestEqual(TEXT("The cursor widget"), Events[0].NewWidget.ClassName, FString(TEXT("SSpacer")));
+				}
+			});
+
+			It("Lists capture and cursor events in the timeline with the widget and the cursor type", [this]()
+			{
+				const TSharedRef<SButton> Captor = SNew(SButton);
+				FSlateDebugging::BroadcastMouseCapture(0, ETouchIndex::CursorPointerIndex, Captor);
+				FSlateDebugging::BroadcastCursorQuery(Captor, FCursorReply::Cursor(EMouseCursor::Hand));
+
+				TArray<FNavLogTimelineEntry> Timeline = USlateDebuggerSubsystem::Get()->GetFocusTimeline();
+				if (TestEqual(TEXT("Two entries"), Timeline.Num(), 2))
+				{
+					TestTrue(TEXT("Capture first"), Timeline[0].EventType == ENavLogEventType::MouseCaptureGained);
+					TestTrue(TEXT("Capture names the captor"), Timeline[0].ToLeaf.StartsWith(TEXT("SButton")));
+					TestTrue(TEXT("Cursor second"), Timeline[1].EventType == ENavLogEventType::CursorChanged);
+					TestEqual(TEXT("Cursor type"), Timeline[1].CursorType, FString(TEXT("Hand")));
+					TestTrue(TEXT("Cursor names the widget that chose it"), Timeline[1].ToLeaf.StartsWith(TEXT("SButton")));
+				}
+				TestEqual(TEXT("Timeline filters by the new types"), USlateDebuggerSubsystem::Get()->GetFocusTimeline(200, TEXT("CursorChanged")).Num(), 1);
+			});
+
+			It("Ignores capture and cursor events from its own tab and once stopped", [this]()
+			{
+				const TSharedRef<SVerticalBox> OwnRoot = SNew(SVerticalBox);
+				const TSharedRef<SButton> Inside = SNew(SButton);
+				OwnRoot->AddSlot()[ Inside ];
+				FSlateNavigationRecorder& Recorder = USlateDebuggerSubsystem::Get()->GetNavigationRecorder();
+				Recorder.SetOwnWindowRoot(OwnRoot);
+				FSlateDebugging::BroadcastMouseCapture(0, ETouchIndex::CursorPointerIndex, Inside);
+				FSlateDebugging::BroadcastMouseCaptureLost(0, ETouchIndex::CursorPointerIndex, Inside);
+				FSlateDebugging::BroadcastCursorQuery(Inside, FCursorReply::Cursor(EMouseCursor::Hand));
+				Recorder.ClearOwnWindowRootIf(&OwnRoot.Get());
+				TestEqual(TEXT("Nothing from inside the tab"), USlateDebuggerSubsystem::Get()->GetFocusLogStatus().RecordCount, 0);
+
+				USlateDebuggerSubsystem::Get()->StopFocusRecording();
+				const TSharedRef<SButton> Outside = SNew(SButton);
+				FSlateDebugging::BroadcastMouseCapture(0, ETouchIndex::CursorPointerIndex, Outside);
+				FSlateDebugging::BroadcastCursorQuery(Outside, FCursorReply::Cursor(EMouseCursor::GrabHand));
+				TestEqual(TEXT("Nothing once stopped"), USlateDebuggerSubsystem::Get()->GetFocusLogStatus().RecordCount, 0);
+			});
+
+			It("Accepts the capture and cursor event types, and a misspelled type lists them", [this]()
+			{
+				AddExpectedError(TEXT("Unknown EventTypeFilter"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				FString MisspelledMessage;
+				{
+					FScopedScriptExceptionCapture Capture;
+					FScopedScriptExceptionCapture::CallWithinScriptContext([]()
+					{
+						USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("MouseCapture"));
+					});
+					MisspelledMessage = Capture.GetCapturedMessage();
+				}
+				TestTrue(TEXT("The message lists the new types"), MisspelledMessage.Contains(TEXT("MouseCaptureGained, MouseCaptureLost, CursorChanged")));
+
+				FScopedScriptExceptionCapture Capture;
+				FScopedScriptExceptionCapture::CallWithinScriptContext([]()
+				{
+					USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("mousecapturegained"));
+					USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("CursorChanged"));
+					USlateDebuggerSubsystem::Get()->GetFocusTimeline(200, TEXT("MouseCaptureLost"));
+				});
+				TestTrue(TEXT("The new names are accepted"), Capture.GetCapturedMessage().IsEmpty());
+			});
+
+			It("Reports the live mouse captor and rejects a negative pointer or a user with no Slate user", [this]()
+			{
+				const FNavLogRecord Live = USlateDebuggerSubsystem::Get()->GetCurrentMouseCapture();
+				const int32 MouseUser = FSlateApplication::Get().GetUserIndexForMouse();
+				const int32 CursorPointer = ETouchIndex::CursorPointerIndex;
+				const TSharedPtr<FSlateUser> MouseSlateUser = FSlateApplication::Get().GetUser(MouseUser);
+				const TSharedPtr<SWidget> SlateCaptor = MouseSlateUser ? MouseSlateUser->GetCursorCaptor() : nullptr;
+				TestTrue(TEXT("Reported as MouseCaptureGained"), Live.EventType == ENavLogEventType::MouseCaptureGained);
+				TestEqual(TEXT("-1 resolves to the mouse user"), Live.UserIndex, MouseUser);
+				TestEqual(TEXT("The mouse cursor by default"), Live.PointerIndex, CursorPointer);
+				TestEqual(TEXT("Names Slate's own captor, or nothing"), Live.HandlerWidget.ClassName, SlateCaptor ? SlateCaptor->GetTypeAsString() : FString());
+
+				AddExpectedError(TEXT("GetCurrentMouseCapture:"), EAutomationExpectedErrorFlags::Contains, 2);
+				FString PointerMessage;
+				{
+					FScopedScriptExceptionCapture Capture;
+					FScopedScriptExceptionCapture::CallWithinScriptContext([]()
+					{
+						USlateDebuggerSubsystem::Get()->GetCurrentMouseCapture(-1, -1);
+					});
+					PointerMessage = Capture.GetCapturedMessage();
+				}
+				TestTrue(TEXT("A negative pointer raises"), PointerMessage.Contains(TEXT("PointerIndex must be 0 or more, got -1")));
+
+				FString UserMessage;
+				{
+					FScopedScriptExceptionCapture Capture;
+					FScopedScriptExceptionCapture::CallWithinScriptContext([]()
+					{
+						USlateDebuggerSubsystem::Get()->GetCurrentMouseCapture(99);
+					});
+					UserMessage = Capture.GetCapturedMessage();
+				}
+				TestTrue(TEXT("A user with no Slate user raises"), UserMessage.Contains(TEXT("UserIndex 99 has no Slate user")));
+			});
+
+			It("Reports and records a capture that Slate sets and releases", [this]()
+			{
+				// A touch pointer of the mouse user, which nothing else captures while a test runs.
+				const int32 TouchPointer = ETouchIndex::Touch6;
+				const TSharedRef<SButton> Captor = SNew(SButton);
+				const TSharedPtr<FSlateUser> MouseSlateUser = FSlateApplication::Get().GetUser(FSlateApplication::Get().GetUserIndexForMouse());
+				if (!TestNotNull(TEXT("The mouse user"), MouseSlateUser.Get())
+					|| !TestTrue(TEXT("Slate sets the capture"), MouseSlateUser->SetPointerCaptor(TouchPointer, Captor, MakeWidgetPath({ Captor }))))
+				{
+					return;
+				}
+				const FNavLogRecord Live = USlateDebuggerSubsystem::Get()->GetCurrentMouseCapture(-1, TouchPointer);
+				MouseSlateUser->ReleaseCapture(TouchPointer);
+
+				TestEqual(TEXT("The live captor"), Live.HandlerWidget.ClassName, FString(TEXT("SButton")));
+				TestEqual(TEXT("The pointer asked for"), Live.PointerIndex, TouchPointer);
+				TestTrue(TEXT("Nothing holds it after the release"), USlateDebuggerSubsystem::Get()->GetCurrentMouseCapture(-1, TouchPointer).HandlerWidget.ClassName.IsEmpty());
+				TArray<FNavLogRecord> Events = USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT(""));
+				if (TestEqual(TEXT("Slate's capture and release are recorded"), Events.Num(), 2))
+				{
+					TestTrue(TEXT("Gained first"), Events[1].EventType == ENavLogEventType::MouseCaptureGained && Events[1].PointerIndex == TouchPointer);
+					TestTrue(TEXT("Lost on release"), Events[0].EventType == ENavLogEventType::MouseCaptureLost && Events[0].HandlerWidget.WidgetId == Live.HandlerWidget.WidgetId);
+				}
+			});
+		});
+
 		Describe("FocusContext", [this]()
 		{
 			BeforeEach([this]()
@@ -633,6 +812,24 @@ void FSlateDebuggerSubsystemTest::Define()
 			{
 				TestTrue(TEXT("Returns the recording status"), Value.GetValue().Contains(TEXT("bRecording")));
 			}
+		});
+
+		It("Executes the mouse capture tools through the registry", [this]()
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("Registry"), Registry))
+			{
+				return;
+			}
+
+			TFuture<TValueOrError<FString, FString>> Events = Registry->ExecuteTool(
+				UE::ToolsetRegistry::FToolDescriptor{TEXT("SlateDebugger.SlateDebuggerSubsystem"), TEXT("GetFocusEvents")},
+				TEXT("{\"widgetNameFilter\":\"\",\"eventTypeFilter\":\"MouseCaptureGained\"}"));
+			TestTrue(TEXT("A capture filter is accepted"), Events.IsReady() && Events.Get().HasValue());
+
+			TFuture<TValueOrError<FString, FString>> Captor = Registry->ExecuteTool(
+				UE::ToolsetRegistry::FToolDescriptor{TEXT("SlateDebugger.SlateDebuggerSubsystem"), TEXT("GetCurrentMouseCapture")}, TEXT("{}"));
+			TestTrue(TEXT("The live captor is returned"), Captor.IsReady() && Captor.Get().HasValue() && Captor.Get().GetValue().Contains(TEXT("handlerWidget")));
 		});
 	});
 }

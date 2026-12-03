@@ -14,6 +14,9 @@ namespace NavLogUI
 		case ENavLogEventType::AttemptNavigation: return FLinearColor(0.35f, 0.60f, 1.00f);
 		case ENavLogEventType::ExecuteNavigation: return FLinearColor(0.30f, 0.80f, 0.90f);
 		case ENavLogEventType::Input:             return FLinearColor(0.50f, 0.50f, 0.50f);
+		case ENavLogEventType::MouseCaptureGained: return FLinearColor(0.85f, 0.45f, 0.85f);
+		case ENavLogEventType::MouseCaptureLost:  return FLinearColor(0.60f, 0.40f, 0.70f);
+		case ENavLogEventType::CursorChanged:     return FLinearColor(0.90f, 0.80f, 0.35f);
 		default:                                  return FLinearColor(0.75f, 0.75f, 0.75f);
 		}
 	}
@@ -25,6 +28,7 @@ namespace NavLogUI
 		FString Line = FString::Printf(TEXT("seq %lld  %s"), E.Seq, TypeName);
 		if (!CauseOrDir.IsEmpty()) { Line += FString::Printf(TEXT("  %s"), *CauseOrDir); }
 		if (!E.KeyName.IsEmpty())  { Line += FString::Printf(TEXT("  key=%s"), *E.KeyName); }
+		if (!E.CursorType.IsEmpty()) { Line += FString::Printf(TEXT("  cursor=%s"), *E.CursorType); }
 		Line += FString::Printf(TEXT("  %s -> %s"),
 			E.FromLeaf.IsEmpty() ? TEXT("-") : *E.FromLeaf,
 			E.ToLeaf.IsEmpty()   ? TEXT("-") : *E.ToLeaf);
@@ -92,6 +96,17 @@ namespace NavLogUI
 				: FString::Printf(TEXT("%s navigation from %s to %s"), *R.NavDirection, *WidgetRefSummary(R.SourceWidget), *WidgetRefSummary(R.DestinationWidget));
 		case ENavLogEventType::Input:
 			return FString::Printf(TEXT("%s %s handled by %s"), *R.InputEventName, *R.KeyName.ToString(), *WidgetRefSummary(R.HandlerWidget));
+		case ENavLogEventType::MouseCaptureGained:
+			return FString::Printf(TEXT("%s captured pointer %d"), *WidgetRefSummary(R.HandlerWidget), R.PointerIndex);
+		case ENavLogEventType::MouseCaptureLost:
+			return FString::Printf(TEXT("%s lost capture of pointer %d"), *WidgetRefSummary(R.HandlerWidget), R.PointerIndex);
+		case ENavLogEventType::CursorChanged:
+		{
+			const FString Cursor = !R.CursorType.IsEmpty() ? R.CursorType : WidgetRefSummary(R.NewWidget);
+			return R.HandlerWidget.ClassName.IsEmpty()
+				? FString::Printf(TEXT("Cursor set to %s; no widget under the pointer chose one"), *Cursor)
+				: FString::Printf(TEXT("%s set the cursor to %s"), *WidgetRefSummary(R.HandlerWidget), *Cursor);
+		}
 		default:
 			return NavLogTypes::EventTypeName(R.EventType);
 		}

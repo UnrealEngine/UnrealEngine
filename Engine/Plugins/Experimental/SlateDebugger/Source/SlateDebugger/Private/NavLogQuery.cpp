@@ -17,7 +17,7 @@ namespace NavLogQuery
 	{
 		const FString Name = EventTypeFilter.TrimStartAndEnd();
 		if (Name.IsEmpty()) { return true; }
-		for (int32 Type = 0; Type <= (int32)ENavLogEventType::FocusLost; ++Type)
+		for (int32 Type = 0; Type < NavLogTypes::NumEventTypes; ++Type)
 		{
 			if (Name.Equals(NavLogTypes::EventTypeName((ENavLogEventType)Type), ESearchCase::IgnoreCase)) { return true; }
 		}
@@ -86,12 +86,16 @@ namespace NavLogQuery
 			E.Seq = R.Seq; E.FrameCounter = R.FrameCounter; E.TimeSeconds = R.TimeSeconds;
 			E.UserIndex = R.UserIndex; E.EventType = R.EventType; E.FocusCause = R.FocusCause;
 			E.KeyName = R.KeyName.ToString(); E.NavDirection = R.NavDirection;
+			E.CursorType = R.CursorType;
 			E.bHasContext = R.Context.Num() > 0;
 			switch (R.EventType)
 			{
 			case ENavLogEventType::AttemptNavigation:
 				E.FromLeaf = R.SourceWidget.DebugName; E.ToLeaf = R.DestinationWidget.DebugName; break;
 			case ENavLogEventType::Input:
+			case ENavLogEventType::MouseCaptureGained:
+			case ENavLogEventType::MouseCaptureLost:
+			case ENavLogEventType::CursorChanged:
 				E.FromLeaf = FString(); E.ToLeaf = R.HandlerWidget.DebugName; break;
 			default: // focus events
 				E.FromLeaf = R.OldWidget.DebugName; E.ToLeaf = R.NewWidget.DebugName; break;

@@ -9,6 +9,7 @@
 #include "Features/IModularFeatures.h"
 #include "Types/SlateEnums.h"
 #include "Input/NavigationReply.h"
+#include "Input/CursorReply.h"
 #include "NavLogLine.h"
 #include "SlateDebuggerFocusContextProvider.h"
 #include "SlateDebuggerSubsystem.h" // LogSlateNav category
@@ -58,6 +59,8 @@ void FSlateNavigationRecorder::Start(const FNavLogRecorderConfig& InConfig)
 	{
 		FHittestGrid::OnFindNextFocusableWidgetExecuted.AddRaw(this, &FSlateNavigationRecorder::OnFindNextFocusableWidget);
 	}
+	FSlateDebugging::MouseCaptureEvent.AddRaw(this, &FSlateNavigationRecorder::OnMouseCapture);
+	FSlateDebugging::CursorChangedEvent.AddRaw(this, &FSlateNavigationRecorder::OnCursorChanged);
 	FSlateDebugging::RegisterWidgetInputRoutingEvent(this);
 	bRecording = true;
 }
@@ -70,6 +73,8 @@ void FSlateNavigationRecorder::Stop()
 		FSlateDebugging::FocusEvent.RemoveAll(this);
 		FSlateDebugging::AttemptNavigationEvent.RemoveAll(this);
 		FHittestGrid::OnFindNextFocusableWidgetExecuted.RemoveAll(this);
+		FSlateDebugging::MouseCaptureEvent.RemoveAll(this);
+		FSlateDebugging::CursorChangedEvent.RemoveAll(this);
 		FSlateDebugging::UnregisterWidgetInputRoutingEvent(this);
 		bRecording = false;
 	}
@@ -311,5 +316,41 @@ void FSlateNavigationRecorder::OnProcessInput(ESlateDebuggingInputEvent Type, co
 		PendingKeyName = NAME_None;
 		break;
 	}
+}
+
+void FSlateNavigationRecorder::OnMouseCapture(const FSlateDebuggingMouseCaptureEventArgs& Args)
+{
+	check(IsInGameThread());
+	if (Config.bIgnoreOwnEvents && IsInsideOwnWindow(Args.CaptureWidget.Get()))
+	{
+		return;
+	}
+	FNavLogRecord R = BeginRecord(Args.Captured ? ENavLogEventType::MouseCaptureGained : ENavLogEventType::MouseCaptureLost, Args.UserIndex);
+	R.PointerIndex = Args.PointerIndex;
+	R.HandlerWidget = NavLogTypes::MakeWidgetRef(Args.CaptureWidget.Get());
+	UE_LOGF(LogSlateNav, Verbose, "%ls", *NavLogLine::FormatLogLine(R));
+	Buffer.Add(MoveTemp(R));
+}
+
+void FSlateNavigationRecorder::OnCursorChanged(const FSlateDebuggingCursorQueryEventArgs& Args)
+{
+	check(IsInGameThread());
+	if (Config.bIgnoreOwnEvents && IsInsideOwnWindow(Args.WidgetOverridingCursor.Get()))
+	{
+		return;
+	}
+	// The payload names no user; Slate queries the cursor of the mouse user.
+	FNavLogRecord R = BeginRecord(ENavLogEventType::CursorChanged, FSlateApplication::Get().GetUserIndexForMouse());
+	R.HandlerWidget = NavLogTypes::MakeWidgetRef(Args.WidgetOverridingCursor.Get());
+	if (const TSharedPtr<SWidget> CursorWidget = Args.Reply.GetCursorWidget())
+	{
+		R.NewWidget = NavLogTypes::MakeWidgetRef(CursorWidget.Get());
+	}
+	else
+	{
+		R.CursorType = EnumToDisplay(StaticEnum<EMouseCursor::Type>(), Args.Reply.GetCursorType());
+	}
+	UE_LOGF(LogSlateNav, Verbose, "%ls", *NavLogLine::FormatLogLine(R));
+	Buffer.Add(MoveTemp(R));
 }
 #endif // WITH_SLATE_DEBUGGING

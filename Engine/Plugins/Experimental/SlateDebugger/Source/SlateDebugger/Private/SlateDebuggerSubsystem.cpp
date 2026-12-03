@@ -6,9 +6,11 @@
 #include "NavLogSymbolication.h"
 #include "NavLogCompactPath.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
+#include "InputCoreTypes.h"
 
 #if WITH_SLATE_DEBUGGING
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Layout/WidgetPath.h"
 #endif
 
@@ -20,9 +22,14 @@ namespace UE::SlateDebugger::Private
 	{
 		if (!NavLogQuery::IsValidEventType(EventTypeFilter))
 		{
+			TArray<FString> EventTypeNames;
+			for (int32 Type = 0; Type < NavLogTypes::NumEventTypes; ++Type)
+			{
+				EventTypeNames.Add(NavLogTypes::EventTypeName(static_cast<ENavLogEventType>(Type)));
+			}
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("%s: Unknown EventTypeFilter '%s'. Use Input, AttemptNavigation, ExecuteNavigation, FocusChanging, FocusReceived, FocusLost, or empty for all."),
-				FunctionName, *EventTypeFilter));
+				TEXT("%s: Unknown EventTypeFilter '%s'. Use %s, or empty for all."),
+				FunctionName, *EventTypeFilter, *FString::Join(EventTypeNames, TEXT(", "))));
 			return false;
 		}
 		if (!NavLogQuery::IsValidFocusCause(FocusCauseFilter))
@@ -229,6 +236,49 @@ FNavLogRecord USlateDebuggerSubsystem::GetCurrentFocus(int32 UserIndex) const
 	}
 #else
 	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("GetCurrentFocus"));
+#endif
+	return R;
+}
+
+// UHT needs a literal for the PointerIndex default in the header.
+static_assert(ETouchIndex::CursorPointerIndex == 10, "GetCurrentMouseCapture's PointerIndex default no longer names the mouse cursor");
+
+FNavLogRecord USlateDebuggerSubsystem::GetCurrentMouseCapture(int32 UserIndex, int32 PointerIndex) const
+{
+	FNavLogRecord R;
+	R.EventType = ENavLogEventType::MouseCaptureGained;
+#if WITH_SLATE_DEBUGGING
+	if (PointerIndex < 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetCurrentMouseCapture: PointerIndex must be 0 or more, got %d."), PointerIndex));
+		return R;
+	}
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication& App = FSlateApplication::Get();
+		const int32 User = (UserIndex < 0) ? App.GetUserIndexForMouse() : UserIndex;
+		const TSharedPtr<FSlateUser> SlateUser = App.GetUser(User);
+		if (!SlateUser)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetCurrentMouseCapture: UserIndex %d has no Slate user."), User));
+			return R;
+		}
+		R.UserIndex = User;
+		R.PointerIndex = PointerIndex;
+		if (TSharedPtr<SWidget> Captor = SlateUser->GetPointerCaptor(PointerIndex))
+		{
+			R.HandlerWidget = NavLogTypes::MakeWidgetRef(Captor.Get());
+			FWidgetPath Path;
+			if (App.FindPathToWidget(Captor.ToSharedRef(), Path))
+			{
+				TArray<FNavLogWidgetRef> FullPath;
+				NavLogTypes::BuildPathFromWidgetPath(Path, FullPath);
+				NavLogCompactPath::BuildCompactPath(FullPath, R.NewWidgetPath);
+			}
+		}
+	}
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("GetCurrentMouseCapture"));
 #endif
 	return R;
 }

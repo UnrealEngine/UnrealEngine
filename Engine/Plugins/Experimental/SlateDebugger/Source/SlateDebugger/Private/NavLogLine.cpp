@@ -20,6 +20,18 @@ namespace NavLogLine
 				R.UserIndex, *R.InputEventName, *R.KeyName.ToString(), R.FrameCounter,
 				*R.HandlerWidget.DebugName);
 
+		case ENavLogEventType::MouseCaptureGained:
+		case ENavLogEventType::MouseCaptureLost:
+			return FString::Printf(
+				TEXT("[SlateNav] %s user=%d pointer=%d frame=%lld captor='%s'"),
+				NavLogTypes::EventTypeName(R.EventType), R.UserIndex, R.PointerIndex, R.FrameCounter,
+				*R.HandlerWidget.DebugName);
+
+		case ENavLogEventType::CursorChanged:
+			return FString::Printf(
+				TEXT("[SlateNav] CursorChanged user=%d cursor=%s frame=%lld by='%s' cursorwidget='%s'"),
+				R.UserIndex, *R.CursorType, R.FrameCounter, *R.HandlerWidget.DebugName, *R.NewWidget.DebugName);
+
 		default: // FocusReceived / FocusLost / FocusChanging / ExecuteNavigation
 			return FString::Printf(
 				TEXT("[SlateNav] %s user=%d cause=%s key=%s frame=%lld from='%s' to='%s'"),
