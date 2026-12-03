@@ -207,7 +207,7 @@ namespace UE::DebugDraw::Private
 
 	/** Auto-registers GShapeSink at EndOfEngineInit; unregisters on FCoreDelegates::OnEnginePreExit so shutdown is clean. */
 	[[maybe_unused]] static FDelayedAutoRegisterHelper GShapeSinkRegistrar(
-		EDelayedRegisterRunPhase::EndOfEngineInit,
+		EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 		[]
 		{
 			// Staying unregistered is what keeps DrawDebug* working below MinSupportedFeatureLevel: it only takes the shader path

@@ -313,7 +313,7 @@ namespace MenuExtension_GameplayAbilityBlueprintAudit
 	}
 
 	/** This is the way we actually register the audit menu item.  We create this statically and it registers a menu in the editor. */
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []()
 		{
 			UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 				{

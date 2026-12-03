@@ -52,7 +52,7 @@ void FLevelEditorOutlinerSettings::Initialize()
 		return;
 	} 
 	
-	FDelayedAutoRegisterHelper EndOfEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, [WeakThis = AsWeak()]()
+	FDelayedAutoRegisterHelper EndOfEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, [WeakThis = AsWeak()]()
 	{
 		if (const TSharedPtr<FLevelEditorOutlinerSettings> This = WeakThis.Pin())
 		{

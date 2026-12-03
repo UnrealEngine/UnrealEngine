@@ -228,7 +228,7 @@ namespace MenuExtension::RuntimeVirtualTexture
 		return AssetData.Num() == 1;
 	}
 
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{

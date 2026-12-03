@@ -410,12 +410,14 @@ void LaunchUBTValidatePlatformsProc(FName PlatformName = NAME_None)
 #endif
 }
 
-// kick off a call to UBT nice and early so that it's results are hopefully ready when needed
-FDelayedAutoRegisterHelper GSDKInit(EDelayedRegisterRunPhase::FileSystemReady, []
+// kick off a call to UBT nice and early so that it's results are hopefully ready when needed. A host that starts
+// modules on demand only launches it once this module starts, since nothing else waits for it.
+FDelayedAutoRegisterHelper GSDKInit(EDelayedRegisterRunPhase::FileSystemReady, UE_MODULE_NAME, []
 	{
 		SCOPED_BOOT_TIMING("AutoSDKInit - DelayedAutoRegisterHelper");
 		LaunchUBTValidatePlatformsProc();
-	}
+	},
+	false, EDelayedAutoRegisterMode::AfterModuleStartup
 );
 
 static double GetUBTSDKSetupTimeoutSeconds()

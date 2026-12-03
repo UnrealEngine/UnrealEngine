@@ -43,7 +43,7 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 	// 0->1 releases the proxy (CreateDebugSceneProxy returns nullptr); 1->0 rebuilds it via the legacy aggregation path.
 	// Without this, the gate stays stale until something else dirties the render state.
 	[[maybe_unused]] static FDelayedAutoRegisterHelper GUseShaderPipelineOnChangedRegistrar(
-		EDelayedRegisterRunPhase::EndOfEngineInit,
+		EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 		[]()
 		{
 			if (IConsoleVariable* Variable = CVarUseShaderPipeline.AsVariable())
@@ -423,7 +423,7 @@ namespace Private
 	// Register the dispatch callback at EndOfEngineInit (when UDebugDrawService is up).
 	// Unregister on OnEnginePreExit so the slot is released before module-static destruction races UDebugDrawService teardown.
 	[[maybe_unused]] static FDelayedAutoRegisterHelper GTimelineDispatchRegistrar(
-		EDelayedRegisterRunPhase::EndOfEngineInit,
+		EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 		[]()
 		{
 			GTimelineDispatchHandle = UDebugDrawService::Register(TEXT("VisLog"),

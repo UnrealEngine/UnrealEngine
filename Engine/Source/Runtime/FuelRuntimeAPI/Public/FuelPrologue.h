@@ -38,6 +38,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
@@ -129,6 +130,12 @@ namespace UE::Fuel
 		// BuildFuelCommandLine sets the identical string here.
 		FCommandLine::Set(*BuildFuelCommandLine(Mode, *Params.CommandLine));
 
+		// Every module's registrations are made, but only the modules this boot starts should run theirs. Registrations
+		// that name their module wait for its StartupModule, so every phase can run without running the registrations
+		// of modules that never start. Before the first phase, which is next.
+		FDelayedAutoRegisterHelper::SetModuleHold(EDelayedAutoRegisterModuleHold::On);
+		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
+
 		// Headless: suppress the OS message box the standalone exe would otherwise pop on a failed check/ensure.
 		// The editor host leaves its own dialog behavior untouched.
 		if (Mode == EFuelBootMode::Standalone)
@@ -182,6 +189,7 @@ namespace UE::Fuel
 				UE_LOGF(LogTemp, Warning, "Fuel: PakFile platform-file layer failed to initialize");
 			}
 		}
+		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::FileSystemReady);
 
 		// Scans Engine/Config/**/DataDrivenPlatformInfo.ini via IFileManager exactly once and caches the file
 		// list forever (FDataDrivenPlatformInfoRegistry). Must come after the pak layer above: the standalone
@@ -199,6 +207,9 @@ namespace UE::Fuel
 		const int32 NumThreadsInThreadPool = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
 		GLargeThreadPool = new FQueuedLowLevelThreadPool();
 		GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, NumThreadsInThreadPool);
+		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::TaskGraphSystemReady);
+		// FEngineLoop starts the stats system here; this boot doesn't, but runs the phase at the same point
+		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StatSystemReady);
 		LogPhase(TEXT("taskgraph"));
 
 		// The platform pre-init, as FEngineLoop runs it: before the config system, because it registers handlers for

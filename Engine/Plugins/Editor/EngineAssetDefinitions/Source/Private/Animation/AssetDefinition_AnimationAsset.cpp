@@ -191,7 +191,7 @@ namespace MenuExtension_AnimationAsset
 		UE::AnimationAsset::ReplaceMissingSkeleton(TArray<TWeakObjectPtr<UAnimationAsset>>(AnimationAssets));
 	}
 	
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []{ 
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []{ 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

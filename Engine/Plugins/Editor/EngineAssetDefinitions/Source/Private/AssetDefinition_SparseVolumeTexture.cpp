@@ -97,7 +97,7 @@ namespace MenuExtension_SparseVolumeTexture
 	}
 
 	static FDelayedAutoRegisterHelper DelayedAutoRegister(
-		EDelayedRegisterRunPhase::EndOfEngineInit,
+		EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 		[]
 		{
 			UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(&ExtendAssetActions));

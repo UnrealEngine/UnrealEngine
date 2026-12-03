@@ -1353,7 +1353,7 @@ void FMainFrameModule::RegisterHomeScreenHelpMenu()
 	ToolMenus->RegisterMenu("HomeScreen.MainMenu.Help", "MainFrame.MainMenu.Help", EMultiBoxType::Menu);
 }
 
-FDelayedAutoRegisterHelper FMainFrameModule::HomeScreenWindowMenuRegistration(EDelayedRegisterRunPhase::EndOfEngineInit, []{
+FDelayedAutoRegisterHelper FMainFrameModule::HomeScreenWindowMenuRegistration(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([] ()
 			{
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

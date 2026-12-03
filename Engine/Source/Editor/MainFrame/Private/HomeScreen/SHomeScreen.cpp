@@ -1312,7 +1312,7 @@ void SHomeScreen::RegisterOnDestructedAnalyticEvent()
 }
 
 FDelayedAutoRegisterHelper SHomeScreen::LoadStartupComboButtonRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit, 
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, 
 	[] {
 			UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 				{

@@ -35,7 +35,7 @@ namespace UE::Editor::ContentBrowser
 		}));
 
 	FDelayedAutoRegisterHelper SContentSourcesView::SourceBarMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		static const FName SourceBarMenuName("ContentBrowser.SourceBar");

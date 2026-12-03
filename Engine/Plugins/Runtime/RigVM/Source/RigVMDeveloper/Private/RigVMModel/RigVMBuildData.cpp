@@ -52,7 +52,7 @@ static void OnRigVMAssetAdded(const FAssetData& InAssetData)
 }
 
 // When the object system has been completely loaded, collect all the references between RigVM graphs 
-static FDelayedAutoRegisterHelper GRigVMBuildDataSingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []() -> void
+static FDelayedAutoRegisterHelper GRigVMBuildDataSingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []() -> void
 {
 	URigVMBuildData::Get()->InitializeIfNeeded();
 	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");

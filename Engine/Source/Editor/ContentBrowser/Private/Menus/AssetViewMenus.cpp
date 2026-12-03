@@ -60,7 +60,7 @@ namespace UE::Editor::ContentBrowser
 }
 
 FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		using namespace UE::Editor::ContentBrowser;
@@ -418,7 +418,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 	});
 
 FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		static const FName ToolBarName("ContentBrowser.ToolBar");
@@ -483,7 +483,7 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 	});
 
 FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		static const FName NavigationBarName("ContentBrowser.NavigationBar");

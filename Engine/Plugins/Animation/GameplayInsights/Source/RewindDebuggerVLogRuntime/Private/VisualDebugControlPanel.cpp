@@ -8,6 +8,7 @@
 #include "Debug/DebugDrawShapeSink.h"
 #include "DebugDrawCVarNames.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Layout/Margin.h"
 #include "Logging/LogVerbosity.h"
@@ -333,12 +334,13 @@ AUTORTFM_DISABLE void DestroyControlPanel()
 }
 
 FDelayedAutoRegisterHelper GControlPanelAutoRegister(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[] AUTORTFM_DISABLE ()
 	{
 		// Guards Live-Coding re-fire AND doubles as OnPreExit-subscription guard (panel lives for the process).
 		// Edge case unprotected: a manual Destroy then a re-fire would add a duplicate OnPreExit entry; harmless (both Resets are no-ops on null), no current path triggers it.
-		if (!GControlPanel)
+		// A host with no Slate application, such as a headless one, has nothing to show the panel in.
+		if (!GControlPanel && FSlateApplication::IsInitialized())
 		{
 			GControlPanel = MakeUnique<FVisualDebugControlPanel>();
 			FCoreDelegates::OnPreExit.AddStatic(&DestroyControlPanel);

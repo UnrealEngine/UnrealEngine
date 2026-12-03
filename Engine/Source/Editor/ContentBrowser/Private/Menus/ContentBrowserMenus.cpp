@@ -17,7 +17,7 @@
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
 FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
@@ -31,7 +31,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 	});
 
 FDelayedAutoRegisterHelper SContentBrowser::AddNewContextMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
         FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
@@ -64,7 +64,7 @@ FDelayedAutoRegisterHelper SContentBrowser::AddNewContextMenuRegistration(
     });
 
 FDelayedAutoRegisterHelper SContentBrowser::FolderContextMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
@@ -84,7 +84,7 @@ FDelayedAutoRegisterHelper SContentBrowser::FolderContextMenuRegistration(
 	});
 
 FDelayedAutoRegisterHelper SContentBrowser::PathViewFiltersMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
         FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
@@ -112,7 +112,7 @@ FDelayedAutoRegisterHelper SContentBrowser::PathViewFiltersMenuRegistration(
     });
 
 FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]
 	{
         FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

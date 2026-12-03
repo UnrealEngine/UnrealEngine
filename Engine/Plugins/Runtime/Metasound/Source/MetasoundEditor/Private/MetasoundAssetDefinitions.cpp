@@ -1134,7 +1134,7 @@ namespace MenuExtension_MetaSoundTemplate
 		}
 	}
 
- 	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
+ 	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []
 	{
 		if (!UToolMenus::IsToolMenuUIEnabled())
 		{

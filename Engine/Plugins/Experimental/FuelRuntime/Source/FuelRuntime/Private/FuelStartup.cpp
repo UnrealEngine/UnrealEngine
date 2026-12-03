@@ -483,6 +483,8 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 	// gatherer - any path scan - asserts check(bInitialized). Its registrants want config, GIsEditor and the
 	// project directories, all of which are set by now.
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::IniSystemReady);
+	// FEngineLoop runs this once the EarliestPossible plugin modules have loaded, which this boot starts on demand
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::EarliestPossiblePluginsLoaded);
 	LOG_TIME("ini system ready");
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
@@ -684,6 +686,10 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 		}
 		LOG_TIME("shader environment");
 	}
+
+	// Last, before any command or tool runs. Registrations of modules that haven't started wait for them.
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::EndOfEngineInit);
+	LOG_TIME("end of engine init");
 
 	double PrevTimeMs = 0.0;
 	for (const FTimingEntry& Entry : StartupTimings)

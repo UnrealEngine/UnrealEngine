@@ -90,7 +90,7 @@ namespace MenuExtension_CustomizableObjectInstance
 	
 	// Method that registers the callbacks to be executed and the buttons to be displayed when right-clicking an object
 	// of the CustomizableObjectInstance type.
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []{
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []{
 	   UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 	   {
 	  		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

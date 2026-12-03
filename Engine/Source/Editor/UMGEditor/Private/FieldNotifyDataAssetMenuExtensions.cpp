@@ -40,7 +40,7 @@ namespace UE::UMGEditor::MenuExtension_FieldNotifyDataAsset
 		return Context != nullptr && Context->bCanBeModified && !Context->bHasCookedPackages;
 	}
 
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME, []
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{

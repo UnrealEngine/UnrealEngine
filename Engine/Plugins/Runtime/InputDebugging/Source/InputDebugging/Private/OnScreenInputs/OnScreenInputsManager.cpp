@@ -42,7 +42,7 @@ static bool GOnScreenInputsManagerConstructed = false;
 // -----------------------------------------------------------------------------
 
 static FDelayedAutoRegisterHelper GOnScreenInputsBootstrap(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
+	EDelayedRegisterRunPhase::EndOfEngineInit, UE_MODULE_NAME,
 	[]()
 	{
 		FOnScreenInputsManager::Get();
