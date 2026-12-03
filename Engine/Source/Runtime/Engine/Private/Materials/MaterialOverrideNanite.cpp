@@ -3,8 +3,9 @@
 #include "Materials/MaterialOverrideNanite.h"
 
 #include "Interfaces/ITargetPlatform.h"
-#include "MaterialShared.h"
+#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInterface.h"
+#include "MaterialShared.h"
 #include "RenderUtils.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -40,10 +41,7 @@ bool FMaterialOverrideNanite::FixupLegacySoftReference(UObject* OptionalOwner)
 				if (UMaterialInterface* Material = WeakOverrideMaterial.Get())
 				{
 					// Use a MaterialUpdateContext to make sure dependent interfaces (e.g. MIDs) update as well
-					FMaterialUpdateContext UpdateContext;
-					UpdateContext.AddMaterialInterface(Material);
-
-					Material->ForceRecompileForRendering();
+					UE::Materials::GetMaterialHost().RecompileMaterialWithDependents(*Material);
 				}
 			}));
 	}

@@ -3,17 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Materials/MaterialExpression.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
-#include "Misc/Guid.h"
-#include "Templates/Casts.h"
 #include "MaterialRecursionGuard.h"
+#include "Materials/MaterialParameters.h"
+#include "Misc/Guid.h"
 #include "StaticParameterSet.h"
-
-#if WITH_EDITOR
-#include "Materials/MaterialExpression.h"
-#endif
+#include "Templates/Casts.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 
 #include "MaterialFunctionInterface.generated.h"
 
@@ -183,11 +179,11 @@ public:
 		PURE_VIRTUAL(UMaterialFunction::GetBaseFunction,return nullptr;);
 
 	/** Returns GetBaseFunction() as a UMaterialFunctionInterface, useful if MaterialFunction.h hasn't been included yet, and implicit conversion to UMaterialInterface isn't availiable */
-	ENGINE_API UMaterialFunctionInterface* GetBaseFunctionInterface();
-	ENGINE_API const UMaterialFunctionInterface* GetBaseFunctionInterface() const;
+	ENGINE_API virtual UMaterialFunctionInterface* GetBaseFunctionInterface();
+	ENGINE_API virtual const UMaterialFunctionInterface* GetBaseFunctionInterface() const;
 
 #if WITH_EDITORONLY_DATA
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
+	ENGINE_API virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -197,8 +193,8 @@ public:
 	/** Returns the localized description of the base function, or empty text if there is no base function. */
 	ENGINE_API virtual const FText& GetDescriptionText() const;
 
-	ENGINE_API bool GetReentrantFlag() const;
-	ENGINE_API void SetReentrantFlag(bool bIsReentrant);
+	ENGINE_API virtual bool GetReentrantFlag() const;
+	ENGINE_API virtual void SetReentrantFlag(bool bIsReentrant);
 #endif // WITH_EDITOR
 
 public:
@@ -212,14 +208,12 @@ public:
 
 		if (UMaterialFunctionInterface* ParameterFunction = GetBaseFunctionInterface())
 		{
-			const UClass* TargetClass = ExpressionType::StaticClass();
-
 			auto GetExpressionParameterByNamePredicate = 
-				[&ParameterInfo, &Parameter, &OwningFunction, TargetClass](UMaterialFunctionInterface* Function) -> bool
+				[&ParameterInfo, &Parameter, &OwningFunction](UMaterialFunctionInterface* Function) -> bool
 			{
 				for (UMaterialExpression* FunctionExpression : Function->GetExpressions())
 				{
-					if (ExpressionType* ExpressionParameter = (FunctionExpression && FunctionExpression->IsA(TargetClass)) ? (ExpressionType *)FunctionExpression : nullptr)
+					if (ExpressionType* ExpressionParameter = Cast<ExpressionType>(FunctionExpression))
 					{
 						if (ExpressionParameter->ParameterName == ParameterInfo.Name)
 						{

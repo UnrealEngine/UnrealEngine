@@ -19,6 +19,7 @@
 #include "Mass/EntityFragments.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ObjectCacheEventSink.h"
+#include "PSOPrecache.h"
 #include "SceneGraph.has_skeletal_animation.gen.h"
 #include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"

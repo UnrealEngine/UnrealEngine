@@ -6,6 +6,7 @@
 #include "MaterialDomain.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
+#include "PSOPrecache.h"
 #include "Engine/CollisionProfile.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"

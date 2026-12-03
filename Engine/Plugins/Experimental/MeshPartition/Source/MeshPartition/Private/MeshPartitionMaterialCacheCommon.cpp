@@ -45,8 +45,9 @@ void UE::MeshPartition::UpdateMaterialCacheTextures(
 	const FMaterialCachedExpressionData& ExpressionData = Material->GetCachedExpressionData();
 
 	// Create a texture per used tag
-	for (TObjectPtr<UMaterialCacheVirtualTextureTag> Tag : ExpressionData.MaterialCacheTags)
+	for (TObjectPtr<UObject> TagObj : ExpressionData.MaterialCacheTags)
 	{
+		UMaterialCacheVirtualTextureTag* Tag = Cast<UMaterialCacheVirtualTextureTag>(TagObj.Get());
 		UMaterialCacheVirtualTexture* VirtualTexture = NewObject<UMaterialCacheVirtualTexture>(Owner->GetOuter());
 		VirtualTexture->OwningComponent = Owner;
 		VirtualTexture->Tag = Tag;

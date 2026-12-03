@@ -11,6 +11,7 @@
 #include "Engine/RendererSettings.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
+#include "PipelineStateCache.h"
 
 static int32 GPSOPrecacheGlobalShaders = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheGlobalShaders(

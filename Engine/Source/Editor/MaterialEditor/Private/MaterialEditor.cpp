@@ -8170,7 +8170,7 @@ void FMaterialEditor::UpdateParameterCollectionSubscriptions()
 	{
 		for (const FMaterialParameterCollectionInfo& Info : Material->GetCachedExpressionData().ParameterCollectionInfos)
 		{
-			if (UMaterialParameterCollection* Collection = Info.ParameterCollection)
+			if (UMaterialParameterCollection* Collection = Cast<UMaterialParameterCollection>(Info.ParameterCollection))
 			{
 				ReferencedCollections.Add(Collection);
 			}

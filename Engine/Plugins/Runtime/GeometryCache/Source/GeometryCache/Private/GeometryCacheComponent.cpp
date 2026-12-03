@@ -10,6 +10,7 @@
 #include "GeometryCacheTrack.h"
 #include "Logging/MessageLog.h"
 #include "Misc/FrameRate.h"
+#include "PSOPrecache.h"
 #include "RenderingThread.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"

@@ -7,6 +7,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "ShowFlags.h"

@@ -15,6 +15,7 @@ public class RenderAssets : ModuleRules
 			"RenderCore",
 			"RenderScene",
 			"ImageCore",
+			"MaterialShaderQualitySettings",
 		]);
 
 		PrivateDependencyModuleNames.AddRange([

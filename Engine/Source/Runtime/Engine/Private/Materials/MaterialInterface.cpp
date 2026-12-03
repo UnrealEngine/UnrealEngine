@@ -230,14 +230,6 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 
 //////////////////////////////////////////////////////////////////////////
 
-/** Copies the material's relevance flags to a primitive's view relevance flags. */
-void FMaterialRelevance::SetPrimitiveViewRelevance(FPrimitiveViewRelevance& OutViewRelevance) const
-{
-	OutViewRelevance.Raw = Raw;
-}
-
-//////////////////////////////////////////////////////////////////////////
-
 #if WITH_EDITORONLY_DATA
 
 namespace UE::MaterialInterface
@@ -484,7 +476,7 @@ TArrayView<const TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextures(
 #endif
 }
 
-TConstArrayView<TObjectPtr<UTextureCollection>> UMaterialInterface::GetReferencedTextureCollections() const
+TConstArrayView<TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextureCollections() const
 {
 	return GetCachedExpressionData().ReferencedTextureCollections;
 }

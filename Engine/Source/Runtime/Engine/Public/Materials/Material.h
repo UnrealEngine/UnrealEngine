@@ -6,7 +6,7 @@
 #include "MaterialQualityLevel.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
-#include "Engine/EngineTypes.h"
+#include "Materials/MaterialDefinitions.h"
 #include "HAL/ThreadSafeBool.h"
 #include "RenderCommandFence.h"
 #include "RHIDefinitions.h"
@@ -123,30 +123,6 @@ enum EDecalBlendMode : int
 	DBM_AmbientOcclusion UMETA(DisplayName = "Ambient Occlusion"),
 
 	DBM_MAX,
-};
-
-/** Defines how the material reacts on DBuffer decals, later we can expose more variants between None and Default. */
-UENUM()
-enum EMaterialDecalResponse : int
-{
-	/** Do not receive decals (Later we still can read the DBuffer channels to customize the effect, this frees up some interpolators). */
-	MDR_None UMETA(DisplayName="None"),
-
-	/** Receive Decals, applies all DBuffer channels. */
-	MDR_ColorNormalRoughness UMETA(DisplayName="Color Normal Roughness"),
-	/** Receive Decals, applies color DBuffer channels. */
-	MDR_Color UMETA(DisplayName="Color"),
-	/** Receive Decals, applies color and normal DBuffer channels. */
-	MDR_ColorNormal UMETA(DisplayName="Color Normal"),
-	/** Receive Decals, applies color, roughness, specular and metallic DBuffer channels. */
-	MDR_ColorRoughness UMETA(DisplayName="Color Roughness"),
-	/** Receive Decals, applies normal DBuffer channels. */
-	MDR_Normal UMETA(DisplayName="Normal"),
-	/** Receive Decals, applies normal, roughness, specular and metallic DBuffer channels. */
-	MDR_NormalRoughness UMETA(DisplayName="Normal Roughness"),
-	/** Receive Decals, applies roughness, specular and metallic DBuffer channels. */
-	MDR_Roughness UMETA(DisplayName="Roughness"),
-	MDR_MAX
 };
 
 /** Specifies which separate translucency pass to render in. */

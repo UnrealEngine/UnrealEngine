@@ -7,6 +7,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/NeuralProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/SubsurfaceProfile.h"
@@ -203,6 +204,21 @@ static struct FEngineMaterialHost final : IMaterialHost
 	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection& Collection, const FGuid& StateId) override
 	{
 		return Collection.IsInstanceOf(StateId);
+	}
+
+	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) override
+	{
+		return Font.Textures.IsValidIndex(Page) ? Font.Textures[Page].Get() : nullptr;
+	}
+
+	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) override
+	{
+		return Texture;
+	}
+
+	virtual UObject* AsUObject(USparseVolumeTexture* Texture) override
+	{
+		return Texture;
 	}
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) override
@@ -809,6 +825,13 @@ static struct FEngineMaterialHost final : IMaterialHost
 				}
 			}
 		}
+	}
+
+	virtual void RecompileMaterialWithDependents(UMaterialInterface& Material) override
+	{
+		FMaterialUpdateContext UpdateContext;
+		UpdateContext.AddMaterialInterface(&Material);
+		Material.ForceRecompileForRendering();
 	}
 #endif
 } GEngineMaterialHost;
