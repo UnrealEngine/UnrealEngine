@@ -1939,7 +1939,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(ICookHost& Host
 
 		// INCREMENTALCOOK_TODO: This error occurs due to dependencies on _Verse.
 		// Raise Verbosity to Error once that is fixed.
-		UE_LOGF(LogCook, Verbose, "%ls", *LogText);
+		UE_LOGF(LogCook, Error, "%ls", *LogText);
 	}
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
