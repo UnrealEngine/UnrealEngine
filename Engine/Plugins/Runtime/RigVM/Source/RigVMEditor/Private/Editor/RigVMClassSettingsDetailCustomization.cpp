@@ -12,6 +12,34 @@
 
 #define LOCTEXT_NAMESPACE "RigVMClassSettingsDetailCustomization"
 
+namespace RigVMClassSettingsDetailCustomizationImpl
+{
+	void AddVariableDefaults(IDetailLayoutBuilder& DetailLayout, FRigVMEditorAssetInterfacePtr Asset)
+	{
+		IDetailCategoryBuilder& VariablesCategory = DetailLayout.EditCategory("Variables", LOCTEXT("VariablesCategory", "Variables"));
+		if (FRigVMPropertyBag* InstancedPropertyBag = Asset->GetVariablesPropertyBag())
+		{
+			FStructView StructView = InstancedPropertyBag->GetMutableValue();
+			const UPropertyBag* BagStruct = InstancedPropertyBag->GetPropertyBagStruct();
+			if (StructView.IsValid() && BagStruct)
+			{
+				TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
+					StructView.GetScriptStruct(),
+					StructView.GetMemory()
+					);
+
+				for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+				{
+					FAddPropertyParams Params;
+					Params.HideRootObjectNode(true);
+					Params.ForceShowProperty();
+					VariablesCategory.AddExternalStructureProperty(StructOnScope, Desc.Name, EPropertyLocation::Default, Params);
+				}
+			}
+		}
+	}
+}
+
 TSharedRef<IDetailCustomization> FRigVMClassSettingsDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
 	if (InEditor.IsValid())
@@ -94,6 +122,12 @@ void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuil
 		}
 	}
 
+	// Without a class defaults panel, Settings is the only place that can list every variable default at once
+	if (!Editor->HasClassDefaults())
+	{
+		RigVMClassSettingsDetailCustomizationImpl::AddVariableDefaults(DetailLayout, Asset);
+	}
+
 	// Imports (Default Namespaces, Imported Namespaces)
 	
 	// Python Log Settings (Copy Python Script, Run Python Context)
@@ -112,27 +146,7 @@ void FRigVMClassSettingsDetailCustomization::CustomizeDefaults(IDetailLayoutBuil
 	DetailLayout.HideCategory(TEXT("Variant"));
 	DetailLayout.HideCategory(TEXT("Dependencies"));
 
-	IDetailCategoryBuilder& VariablesCategory = DetailLayout.EditCategory("Variables", LOCTEXT("VariablesCategory", "Variables"));
-	if (FRigVMPropertyBag* InstancedPropertyBag = Asset->GetVariablesPropertyBag())
-	{
-		FStructView StructView = InstancedPropertyBag->GetMutableValue();
-		const UPropertyBag* BagStruct = InstancedPropertyBag->GetPropertyBagStruct();
-		if (StructView.IsValid() && BagStruct)
-		{
-			TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
-				StructView.GetScriptStruct(),
-				StructView.GetMemory()
-				);
-
-			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
-			{
-				FAddPropertyParams Params;
-				Params.HideRootObjectNode(true);
-				Params.ForceShowProperty();
-				VariablesCategory.AddExternalStructureProperty(StructOnScope, Desc.Name, EPropertyLocation::Default, Params);
-			}
-		}
-	}
+	RigVMClassSettingsDetailCustomizationImpl::AddVariableDefaults(DetailLayout, Asset);
 }
 
 void FRigVMClassSettingsDetailCustomization::OnFinishedChangingSettings(const FPropertyChangedEvent& PropertyChangedEvent)
