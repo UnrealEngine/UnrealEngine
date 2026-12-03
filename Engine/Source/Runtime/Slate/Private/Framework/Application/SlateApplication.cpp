@@ -1483,6 +1483,9 @@ void FSlateApplication::DrawPrepass( TSharedPtr<SWindow> DrawOnlyThisWindow )
 	SCOPED_NAMED_EVENT_TEXT("Slate::Prepass", FColor::Magenta);
 	CSV_SCOPED_TIMING_STAT(Slate, DrawPrePass);
 
+	// Apply invalidations that were deferred while roots were painting
+	FSlateInvalidationRoot::ProcessAllDeferredInvalidations();
+
 	TSharedPtr<SWindow> CurrentDebuggingWindowPinned = CurrentDebuggingWindow.Pin();
 
 	if (TSharedPtr<SWindow> ActiveModalWindow = GetActiveModalWindow())
@@ -2027,7 +2030,7 @@ FSlateDrawResult FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 		// This relies on Widgets properly registering for Active timer when they need something to happen even
 		// when the user is not providing any input (ie, animations, viewport rendering, async polling, etc).
 		bIsSlateAsleep = true;
-		if	(!AllowSlateToSleep.GetValueOnGameThread() || bAnyActiveTimersPending || !bIsUserIdle || bSynthesizedCursorMove || FApp::UseVRFocus())
+		if	(!AllowSlateToSleep.GetValueOnGameThread() || bAnyActiveTimersPending || !bIsUserIdle || bSynthesizedCursorMove || FApp::UseVRFocus() || FSlateInvalidationRoot::HasPendingDeferredInvalidations())
 		{
 			if (!bSynthesizedCursorMove)
 			{

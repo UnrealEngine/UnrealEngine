@@ -88,6 +88,11 @@ public:
 	SLATECORE_API virtual FString GetReferencerName() const override;
 	//~ End FGCObject interface
 
+	/** Applies any InvalidateAllWidgets that was deferred (e.g. raised while painting) on every root that is not currently busy. Call once per frame before prepass. */
+	SLATECORE_API static void ProcessAllDeferredInvalidations();
+	/** @return true if any root is still waiting for ProcessAllDeferredInvalidations. Slate must not sleep while this is true. */
+	SLATECORE_API static bool HasPendingDeferredInvalidations();
+
 	/** Rebuild the list and request a SlowPath. */
 	SLATECORE_API void InvalidateRootChildOrder(const SWidget* Investigator = nullptr);
 	/** Invalidate the layout, forcing the parent of the InvalidationRoot to be repainted. */
@@ -170,6 +175,11 @@ private:
 	FSlateInvalidationWidgetList& GetFastPathWidgetList() { return *FastWidgetPathList; }
 	void HandleInvalidateAllWidgets(bool bClearResourcesImmediately);
 
+	/** @return true if InvalidateAllWidgets must wait because the widget list is being painted or processed. */
+	bool IsInvalidationDeferred() const;
+	/** Applies a pending deferred InvalidateAllWidgets if it is now safe to do so. */
+	void ProcessDeferredInvalidation();
+
 	bool PaintFastPath(const FSlateInvalidationContext& Context);
 	bool PaintFastPath_UpdateNextWidget(const FSlateInvalidationContext& Context, UE::Slate::Private::FSlateInvalidationPaintFastPathContext& FastPathContext);
 	void PaintFastPath_FixupLayerId(UE::Slate::Private::FSlateInvalidationPaintFastPathContext& FastPathContext, const FWidgetProxy& InvalidationWidget, const int32 NewOutgoingLayerId);
@@ -233,9 +243,10 @@ private:
 	bool bProcessingPostUpdate;
 	bool bBuildingWidgetList;
 	bool bProcessingChildOrderInvalidation;
+	bool bPaintingInvalidationRoot;
 
 	/**
-	 * If set, HandleInvalidateAllWidgets will be called at the end of ProcessInvalidation when it is safe to do so.
+	 * If set, HandleInvalidateAllWidgets will be called by ProcessDeferredInvalidation (ProcessInvalidation, or ProcessAllDeferredInvalidations at the start of the frame) when it is safe to do so.
 	 * The value of this variable will be passed as the `bClearResourcesImmediately` parameter for HandleInvalidateAllWidgets
 	 */
 	TOptional<bool> bDeferInvalidateAllWidgetsAndClearResources;

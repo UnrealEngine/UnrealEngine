@@ -220,6 +220,7 @@ FSlateInvalidationRoot::FSlateInvalidationRoot()
 	, bProcessingPostUpdate(false)
 	, bBuildingWidgetList(false)
 	, bProcessingChildOrderInvalidation(false)
+	, bPaintingInvalidationRoot(false)
 	, bDeferInvalidateAllWidgetsAndClearResources(TOptional<bool>{})
 #if WITH_SLATE_DEBUGGING
 	, LastPaintType(ESlateInvalidationPaintType::None)
@@ -370,6 +371,12 @@ FSlateInvalidationResult FSlateInvalidationRoot::PaintInvalidationRoot(const FSl
 #if WITH_SLATE_DEBUGGING
 	SetLastPaintType(ESlateInvalidationPaintType::None);
 #endif
+
+	// Apply any invalidation deferred by an earlier paint so we don't paint from a stale widget list
+	ProcessDeferredInvalidation();
+
+	// Defer InvalidateAllWidgets while painting: resetting the widget list would invalidate the proxies we are iterating
+	TGuardValue<bool> PaintingGuard(bPaintingInvalidationRoot, true);
 
 	FSlateInvalidationResult Result;
 
@@ -1279,6 +1286,9 @@ bool FSlateInvalidationRoot::ProcessInvalidation()
 	FScopedDurationTimer TmpPerformance_ProcessInvalidation(PerformanceStat.InvalidationProcessing);
 #endif
 
+	// Apply any invalidation deferred during the last paint before we process the widget list
+	ProcessDeferredInvalidation();
+
 	TGuardValue<bool> OnFastPathGuard(GSlateIsOnFastProcessInvalidation, true);
 
 	bool bWidgetsNeedRepaint = false;
@@ -1371,11 +1381,7 @@ bool FSlateInvalidationRoot::ProcessInvalidation()
 		bWidgetsNeedRepaint = ProcessPostUpdate();
 	}
 
-	if (bDeferInvalidateAllWidgetsAndClearResources.IsSet())
-	{
-		HandleInvalidateAllWidgets(bDeferInvalidateAllWidgetsAndClearResources.GetValue());
-		bDeferInvalidateAllWidgetsAndClearResources = {};
-	}
+	ProcessDeferredInvalidation();
 
 	if (bNeedsSlowPath)
 	{
@@ -1445,11 +1451,69 @@ void FSlateInvalidationRoot::SetNeedsSlowPath(bool InNeedsSlowPath)
 	bNeedsSlowPath = InNeedsSlowPath;
 }
 
+bool FSlateInvalidationRoot::IsInvalidationDeferred() const
+{
+	return bPaintingInvalidationRoot || bProcessingPreUpdate || bProcessingAttributeUpdate || bProcessingPrepassUpdate || bProcessingPostUpdate;
+}
+
+namespace UE::Slate::Private
+{
+	// Handles rather than pointers, so a root destroyed before the next drain resolves to null.
+	// Unlocked: without a Slate loading thread, adds and drains all run on the game thread. With one, only that thread broadcasts
+	// InvalidateAllWidgets, always from inside its draw, which holds the renderer's resource critical section like DrawPrepass does.
+	static TArray<FSlateInvalidationRootHandle> GRootsWithDeferredInvalidation;
+}
+
+bool FSlateInvalidationRoot::HasPendingDeferredInvalidations()
+{
+	return !UE::Slate::Private::GRootsWithDeferredInvalidation.IsEmpty();
+}
+
+void FSlateInvalidationRoot::ProcessAllDeferredInvalidations()
+{
+	// Roots that are only repainted when OnRootInvalidated requests it (e.g. retainers) would otherwise never reach a drain point
+	TArray<FSlateInvalidationRootHandle> PendingRoots = MoveTemp(UE::Slate::Private::GRootsWithDeferredInvalidation);
+	for (const FSlateInvalidationRootHandle& Handle : PendingRoots)
+	{
+		if (FSlateInvalidationRoot* Root = Handle.GetInvalidationRoot())
+		{
+			Root->ProcessDeferredInvalidation();
+
+			// Re-resolve: OnRootInvalidated or the invalidation broadcasts may have destroyed the root
+			Root = Handle.GetInvalidationRoot();
+			if (Root && Root->bDeferInvalidateAllWidgetsAndClearResources.IsSet())
+			{
+				// Still inside a paint or update, retry next frame
+				UE::Slate::Private::GRootsWithDeferredInvalidation.Add(Handle);
+			}
+		}
+	}
+}
+
+void FSlateInvalidationRoot::ProcessDeferredInvalidation()
+{
+	if (IsInvalidationDeferred() || !bDeferInvalidateAllWidgetsAndClearResources.IsSet())
+	{
+		return;
+	}
+
+	// Clear before handling so a re-entrant InvalidateAllWidgets is not lost or applied twice
+	const bool bClearResourcesImmediately = bDeferInvalidateAllWidgetsAndClearResources.GetValue();
+	bDeferInvalidateAllWidgetsAndClearResources.Reset();
+	HandleInvalidateAllWidgets(bClearResourcesImmediately);
+}
+
 void FSlateInvalidationRoot::HandleInvalidateAllWidgets(bool bClearResourcesImmediately)
 {
-	if (bProcessingPreUpdate | bProcessingAttributeUpdate | bProcessingPrepassUpdate | bProcessingPostUpdate)
+	if (IsInvalidationDeferred())
 	{
-		bDeferInvalidateAllWidgetsAndClearResources = bClearResourcesImmediately;
+		if (!bDeferInvalidateAllWidgetsAndClearResources.IsSet())
+		{
+			UE::Slate::Private::GRootsWithDeferredInvalidation.Add(InvalidationRootHandle);
+		}
+
+		// Keep the strongest request: a later (false) must not downgrade an earlier (true)
+		bDeferInvalidateAllWidgetsAndClearResources = bDeferInvalidateAllWidgetsAndClearResources.Get(false) || bClearResourcesImmediately;
 	}
 	else
 	{
