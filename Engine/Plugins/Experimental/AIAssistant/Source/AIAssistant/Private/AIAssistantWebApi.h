@@ -249,6 +249,20 @@ namespace UE::AIAssistant
 		// Tell the frontend that the user clicked the confirm button of the pop-up with this ID.
 		void NotificationConfirmed(const FString& Id);
 
+		// Replace the frontend's copy of the host's sign-in state. Only sent when the host owns
+		// the user's sign-in.
+		TFuture<TValueOrError<void, FString>> SetHostSignInState(const FHostSignInState& State);
+
+		using FOnHostSignInRequestCallback = TFunction<void()>;
+
+		// Register a callback for when the user asks the frontend to sign in, which the host
+		// then does.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnHostSignInRequest(
+			FOnHostSignInRequestCallback OnHostSignInRequest);
+
+		// Unregister host sign-in request callback.
+		void UnregisterOnHostSignInRequest(const FEventCallbackHandle& Registration);
+
 	protected:
 		// Format a function call of a member with result handling.
 		AIASSISTANT_API FString FormatFunctionCall(

@@ -55,6 +55,7 @@
 #include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantExternalAgent.h"
+#include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
@@ -492,6 +493,7 @@ namespace UE::AIAssistant
 					})));
 			return AnalyticsSubscriptions;
 		};
+		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
 		return HostServices;
 	}
 

@@ -62,6 +62,15 @@ namespace UE::AIAssistant
 				JSON_SERIALIZE("id", Id);
 			END_JSON_SERIALIZER
 		};
+
+		// Argument of a host sign-in request. It carries nothing yet, but the frontend must pass
+		// an object, because anything that does not parse as one unregisters the callback. Fields
+		// a later frontend adds are ignored.
+		struct FOnHostSignInRequestOptions : public FJsonSerializable
+		{
+			BEGIN_JSON_SERIALIZER
+			END_JSON_SERIALIZER
+		};
 	}
 
 	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
@@ -476,6 +485,29 @@ try {
 		FIdPayload Payload;
 		Payload.Id = Id;
 		(void)ExecuteFunctionWithJsonArgument(*WebApiObjectName, TEXT("notificationConfirmed"), Payload);
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApi::SetHostSignInState(const FHostSignInState& State)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("setHostSignInState"), State);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnHostSignInRequest(FOnHostSignInRequestCallback OnHostSignInRequest)
+	{
+		return RegisterEventCallback<FOnHostSignInRequestOptions>(
+			TEXT("registerOnHostSignInRequest"),
+			[OnHostSignInRequest = MoveTemp(OnHostSignInRequest)](
+				const FOnHostSignInRequestOptions& UnusedOptions) {
+				OnHostSignInRequest();
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnHostSignInRequest(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnHostSignInRequest"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(

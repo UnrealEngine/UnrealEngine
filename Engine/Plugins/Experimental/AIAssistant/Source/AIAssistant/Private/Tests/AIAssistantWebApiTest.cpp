@@ -940,6 +940,7 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
+
 	Describe(TEXT("SetAvailableAgents"), [this]
 	{
 		// The expected JSON is spelled out so this pins the key names the frontend reads.

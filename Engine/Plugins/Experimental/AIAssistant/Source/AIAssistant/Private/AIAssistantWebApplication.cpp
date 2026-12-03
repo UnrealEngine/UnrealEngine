@@ -1564,6 +1564,36 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnHostSignInRequest()
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		IHostSignIn* HostSignIn = GetHostSignIn();
+		if (!HostSignIn)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"Ignoring a sign-in request from the frontend: the host has no sign-in of its own");
+			return;
+		}
+
+		if (!HostSignIn->CanSignIn())
+		{
+			// The frontend's copy of the state is stale. Send the state again.
+			UE_LOGF(
+				LogAIAssistant, Log,
+				"Ignoring a sign-in request from the frontend: the host cannot start a sign-in now");
+			UpdateHostSignIn();
+			return;
+		}
+
+		UE_LOGF(LogAIAssistant, Display, "Starting the host's sign-in at the frontend's request");
+		if (!HostSignIn->StartSignIn())
+		{
+			// A host that did not start reports no change, and the frontend must not wait for one.
+			UpdateHostSignIn();
+		}
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1707,6 +1737,22 @@ namespace UE::AIAssistant
 				});
 		}
 
+		// The rebuild waits for the next tick because a host can announce a change before the new
+		// values are readable.
+		if (!AnalyticsContextSubscriptions.IsSet()
+			&& HostServices.SubscribeToAnalyticsContextChanges)
+		{
+			AnalyticsContextSubscriptions = HostServices.SubscribeToAnalyticsContextChanges(
+				[WeakThis = SharedThis(this).ToWeakPtr()]() -> void
+				{
+					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+					{
+						This->ScheduleAgentEnvironmentUpdate(
+							TEXT("Host analytics context changed"));
+					}
+				});
+		}
+
 		// Subscribe to the host's own sign-in, in case it has one.
 		if (!HostSignInChangedHandle.IsValid() && HostServices.HostSignIn)
 		{
@@ -1724,22 +1770,6 @@ namespace UE::AIAssistant
 					UE::TUniqueLock StateLock(This->StateMutex);
 					This->UpdateHostSignIn();
 				}));
-		}
-
-		// The rebuild waits for the next tick because a host can announce a change before the new
-		// values are readable.
-		if (!AnalyticsContextSubscriptions.IsSet()
-			&& HostServices.SubscribeToAnalyticsContextChanges)
-		{
-			AnalyticsContextSubscriptions = HostServices.SubscribeToAnalyticsContextChanges(
-				[WeakThis = SharedThis(this).ToWeakPtr()]() -> void
-				{
-					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
-					{
-						This->ScheduleAgentEnvironmentUpdate(
-							TEXT("Host analytics context changed"));
-					}
-				});
 		}
 
 		// Ask the host to create its staging backend from the dev options.
@@ -2348,6 +2378,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnShowNotification(*OnShowNotificationHandle);
 			}
+			if (OnHostSignInRequestHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnHostSignInRequest(*OnHostSignInRequestHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -2363,6 +2397,9 @@ namespace UE::AIAssistant
 		OnOpenSettingsHandle.Reset();
 		OnOpenInCodeEditorHandle.Reset();
 		OnShowNotificationHandle.Reset();
+		OnHostSignInRequestHandle.Reset();
+		bRegisteringForHostSignInRequests = false;
+		++HostSignInRequestRegistrationId;
 	}
 
 	void FWebApplication::ResetPageState()
