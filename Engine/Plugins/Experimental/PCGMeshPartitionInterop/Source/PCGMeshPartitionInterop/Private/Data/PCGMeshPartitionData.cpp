@@ -558,7 +558,6 @@ UPCGSpatialData* UPCGMeshPartitionData::CopyInternal(FPCGContext* InContext) con
 	CopyBaseSurfaceData(NewData);
 
 	NewData->World = World;
-	NewData->OriginatingComponent = OriginatingComponent;
 	NewData->Bounds = Bounds;
 	NewData->QueryParams = QueryParams;
 	NewData->SectionDatas = SectionDatas;

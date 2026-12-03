@@ -139,9 +139,6 @@ public:
 	TWeakObjectPtr<UWorld> World = nullptr;
 
 	UPROPERTY()
-	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
-
-	UPROPERTY()
 	FBox Bounds = FBox(EForceInit::ForceInit);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))

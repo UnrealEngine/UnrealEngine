@@ -2,7 +2,6 @@
 
 #include "Elements/PCGMeshPartitionQuery.h"
 
-#include "PCGComponent.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGActorSelector.h"
@@ -10,7 +9,6 @@
 #include "PCGModule.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGBlueprintHelpers.h"
-#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "MeshPartition.h"
 #include "MeshPartitionPCGUtils.h"
@@ -163,9 +161,7 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 	check(ExecutionSource);
 	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
 
-	IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource();
-	AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
-	const FTransform Transform = Owner ? Owner->GetTransform() : FTransform::Identity;
+	const FTransform Transform = ExecutionSource->GetExecutionState().GetOriginalTransform();
 
 	FBox Bounds; // Will be grown to contain sections
 	FBox InputBounds;
@@ -177,10 +173,10 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 	}
 	else
 	{
-		InputBounds = PCGHelpers::GetGridBounds(Owner, ExecutionSource);
+		InputBounds = ExecutionSource->GetExecutionState().GetOriginalBounds();
 	}
 	Bounds = InputBounds;
-	const FBox LocalBounds = Owner ? Bounds.InverseTransformBy(Owner->GetTransform()) : Bounds;
+	const FBox LocalBounds = Bounds.InverseTransformBy(Transform);
 
 	if (!QueryParams.bOverrideDefaultParams)
 	{
@@ -385,7 +381,6 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		Context->SurfaceData= FPCGContext::NewObject_AnyThread<MeshPartition::UPCGMeshPartitionData>(Context);
 		Context->SurfaceData->QueryParams = QueryParams;
-		Context->SurfaceData->OriginatingComponent = Cast<UPCGComponent>(ExecutionSource);
 
 		Context->bSectionDataGathered = true;
 	}

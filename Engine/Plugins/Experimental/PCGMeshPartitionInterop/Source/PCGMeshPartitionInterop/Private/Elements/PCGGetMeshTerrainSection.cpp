@@ -7,7 +7,6 @@
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
 #include "Elements/PCGActorSelector.h"
-#include "Helpers/PCGHelpers.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -127,7 +126,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		return true;
 	}
 
-	const FBox InputBounds = PCGHelpers::GetGridBounds(ExecutionSource->GetExecutionState().GetTypedTarget<AActor>(), ExecutionSource);
+	const FBox InputBounds = ExecutionSource->GetExecutionState().GetBounds();
 	if (!InputBounds.IsValid)
 	{
 		return true;

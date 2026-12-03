@@ -7,9 +7,7 @@
 #if WITH_EDITOR
 #include "DynamicMesh/MeshTransforms.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
-#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "MeshPartition.h"
 #include "MeshPartitionPCGUtils.h"
@@ -474,11 +472,10 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// For constraints, we don't want to constrain any section from moving into adjacent sections, as long as it's
 			//  still inside the overall bounds.
-			IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource();
-			AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
-			if (Owner)
+			const FBox OriginalBounds = ExecutionSource->GetExecutionState().GetOriginalBounds();
+			if (OriginalBounds.IsValid)
 			{
-				ConstraintBounds = PCGHelpers::GetActorBounds(Owner);
+				ConstraintBounds = OriginalBounds;
 			}
 		}
 	}

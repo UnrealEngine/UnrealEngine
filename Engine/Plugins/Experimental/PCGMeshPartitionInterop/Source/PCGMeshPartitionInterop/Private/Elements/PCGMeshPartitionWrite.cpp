@@ -7,8 +7,6 @@
 #if WITH_EDITOR
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "GameFramework/Actor.h"
-#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
@@ -265,11 +263,10 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// We don't want to use grid bounds because we don't want to constrain sections to only editing within their own section. 
 
-			IPCGGraphExecutionSource* OriginalSource = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetOriginalSource() : nullptr;
-			AActor* Owner = OriginalSource ? OriginalSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
-			if (Owner)
+			const FBox OriginalBounds = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetOriginalBounds() : FBox(EForceInit::ForceInit);
+			if (OriginalBounds.IsValid)
 			{
-				ConstraintBounds = PCGHelpers::GetActorBounds(Owner);
+				ConstraintBounds = OriginalBounds;
 			}
 		}
 	}
