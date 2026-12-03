@@ -12,6 +12,8 @@ struct FManagedArrayCollection;
 struct FMeshDescription;
 struct FKConvexElem;
 struct FKAggregateGeom;
+struct FConstraintInstance;
+struct FRenderableLine;
 
 class UDynamicMeshComponent;
 class USkeletalMesh;
@@ -172,6 +174,25 @@ namespace UE::Dataflow
 			UObject* ComponentParent,
 			UMaterialInstanceDynamic* MaterialInstance,
 			int32& InOutShapeCounter);
+
+		/**
+		 * Add the ref pose lines of a constraint : child frame axes (X red, Y green, Z blue), swing cone (yellow) and twist arc (cyan) in the parent frame,
+		 * and a magenta line between both frame origins that only shows when they do not line up
+		 * ChildBoneTransform / ParentBoneTransform : component-space transforms of the constrained bones, any scale is ignored
+		 */
+		UE_API void AddConstraintLines(
+			const FConstraintInstance& Constraint,
+			const FTransform& ChildBoneTransform,
+			const FTransform& ParentBoneTransform,
+			float Size,
+			TArray<FRenderableLine>& OutLines);
+
+		/** Add a line set component drawn on top of the scene, so lines stay visible inside the bodies */
+		UE_API void AddOverlaidLineSetComponent(
+			const TArray<FRenderableLine>& Lines,
+			FName ComponentName,
+			FRenderableComponents& OutComponents,
+			UObject* ComponentParent);
 	}
 }
 

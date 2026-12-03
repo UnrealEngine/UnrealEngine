@@ -12,9 +12,11 @@
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 #include "Engine/SkeletalMesh.h"
+#include "Drawing/LineSetComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/ObjectPtr.h"
@@ -128,6 +130,31 @@ class FPhysicsAssetSurfaceRenderableType : public IRenderableType
 			UE::Dataflow::RenderGeometry::AddAggGeomComponents(
 				BodySetup->AggGeom, BoneCS, BoneName,
 				OutComponents, ParentComponent, MaterialInstance, ShapeCounter);
+		}
+
+		// constraints are placed with the bone transforms, so there is nothing to draw without a preview mesh
+		if (PreviewMesh && (!Settings || Settings->bShowConstraints))
+		{
+			const FReferenceSkeleton& RefSkeleton = PreviewMesh->GetRefSkeleton();
+			const float DrawSize = Settings ? Settings->ConstraintDrawSize : 10.0f;
+
+			TArray<FRenderableLine> ConstraintLines;
+			for (const UPhysicsConstraintTemplate* Constraint : PhysicsAsset->ConstraintSetup)
+			{
+				if (!Constraint)
+				{
+					continue;
+				}
+				const int32 ChildBoneIdx = RefSkeleton.FindBoneIndex(Constraint->DefaultInstance.ConstraintBone1);
+				const int32 ParentBoneIdx = RefSkeleton.FindBoneIndex(Constraint->DefaultInstance.ConstraintBone2);
+				if (ChildBoneIdx != INDEX_NONE && ParentBoneIdx != INDEX_NONE)
+				{
+					UE::Dataflow::RenderGeometry::AddConstraintLines(Constraint->DefaultInstance, CSTransforms[ChildBoneIdx], CSTransforms[ParentBoneIdx], DrawSize, ConstraintLines);
+				}
+			}
+
+			static const FName ConstraintsName(TEXT("Constraints"));
+			UE::Dataflow::RenderGeometry::AddOverlaidLineSetComponent(ConstraintLines, ConstraintsName, OutComponents, ParentComponent);
 		}
 	}
 };

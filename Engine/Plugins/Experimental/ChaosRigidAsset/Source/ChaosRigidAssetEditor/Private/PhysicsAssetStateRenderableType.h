@@ -25,6 +25,17 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Mesh")
 	bool bShowSkeletalMesh = true;
+
+	/**
+	 * Draw the constraints : child frame axes (twist X red, Y green, Z blue), the swing cone and twist arc in the parent frame,
+	 * and a line between the child and parent frame origins that should collapse to nothing when both frames line up
+	 */
+	UPROPERTY(EditAnywhere, Category = "Constraints")
+	bool bShowConstraints = true;
+
+	/** Size of the constraint frames and limits in cm */
+	UPROPERTY(EditAnywhere, Category = "Constraints", meta = (ClampMin = 0.1, EditCondition = "bShowConstraints"))
+	float ConstraintDrawSize = 10.0f;
 };
 
 namespace UE::Chaos::RigidAsset

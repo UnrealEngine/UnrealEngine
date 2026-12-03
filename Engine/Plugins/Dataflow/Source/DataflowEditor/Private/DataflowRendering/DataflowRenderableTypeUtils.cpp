@@ -9,11 +9,13 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Drawing/LineSetComponent.h"
 #include "Generators/CapsuleGenerator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BoxElem.h"
+#include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/SphereElem.h"
 #include "PhysicsEngine/SphylElem.h"
@@ -546,6 +548,112 @@ void AddAggGeomComponents(
 			}
 		}
 		++InOutShapeCounter;
+	}
+}
+
+namespace Private
+{
+	float GetConstraintLimitRadians(EAngularConstraintMotion Motion, float LimitDegrees)
+	{
+		// cap free joints just under a half turn so the cone stays readable
+		constexpr float MaxDrawDegrees = 179.0f;
+		if (Motion == ACM_Locked)
+		{
+			return 0.0f;
+		}
+		const float Degrees = (Motion == ACM_Free) ? MaxDrawDegrees : FMath::Clamp(LimitDegrees, 0.0f, MaxDrawDegrees);
+		return FMath::DegreesToRadians(Degrees);
+	}
+}
+
+void AddConstraintLines(
+	const FConstraintInstance& Constraint,
+	const FTransform& ChildBoneTransform,
+	const FTransform& ParentBoneTransform,
+	float Size,
+	TArray<FRenderableLine>& OutLines)
+{
+	constexpr float Thickness = 1.0f;
+	constexpr int32 NumSegments = 24;
+	constexpr int32 SpokeStep = 6;
+
+	FTransform ChildBone = ChildBoneTransform;
+	FTransform ParentBone = ParentBoneTransform;
+	ChildBone.SetScale3D(FVector::OneVector);
+	ParentBone.SetScale3D(FVector::OneVector);
+
+	const FTransform ChildFrame = Constraint.GetRefFrame(EConstraintFrame::Frame1) * ChildBone;
+	const FTransform ParentFrame = Constraint.GetRefFrame(EConstraintFrame::Frame2) * ParentBone;
+	const FVector Origin = ChildFrame.GetTranslation();
+	const FVector ParentOrigin = ParentFrame.GetTranslation();
+
+	// child frame axes
+	OutLines.Emplace(Origin, Origin + ChildFrame.GetUnitAxis(EAxis::X) * Size, FColor::Red, Thickness * 2.0f);
+	OutLines.Emplace(Origin, Origin + ChildFrame.GetUnitAxis(EAxis::Y) * Size * 0.5f, FColor::Green, Thickness * 2.0f);
+	OutLines.Emplace(Origin, Origin + ChildFrame.GetUnitAxis(EAxis::Z) * Size * 0.5f, FColor::Blue, Thickness * 2.0f);
+
+	// both frames are expected to line up in the ref pose, any gap shows up as a magenta line
+	OutLines.Emplace(Origin, ParentOrigin, FColor::Magenta, Thickness * 2.0f);
+	OutLines.Emplace(ParentBone.GetTranslation(), Origin, FColor(128, 128, 128), Thickness);
+
+	// swing cone around the parent frame X axis, swing 1 opens toward Y and swing 2 toward Z
+	const float Swing1 = Private::GetConstraintLimitRadians(Constraint.GetAngularSwing1Motion(), Constraint.GetAngularSwing1Limit());
+	const float Swing2 = Private::GetConstraintLimitRadians(Constraint.GetAngularSwing2Motion(), Constraint.GetAngularSwing2Limit());
+	FVector PreviousPoint = FVector::ZeroVector;
+	for (int32 Segment = 0; Segment <= NumSegments; ++Segment)
+	{
+		const float Angle = UE_TWO_PI * static_cast<float>(Segment) / static_cast<float>(NumSegments);
+		const float Cos = FMath::Cos(Angle);
+		const float Sin = FMath::Sin(Angle);
+		const float Denominator = FMath::Sqrt(FMath::Square(Swing2 * Cos) + FMath::Square(Swing1 * Sin));
+		const float SwingAngle = (Denominator > UE_SMALL_NUMBER) ? (Swing1 * Swing2 / Denominator) : 0.0f;
+		const FVector Axis = FVector::ZAxisVector * Cos - FVector::YAxisVector * Sin;
+		const FVector Direction = FQuat(Axis, SwingAngle).RotateVector(FVector::XAxisVector);
+		const FVector Point = ParentFrame.TransformPositionNoScale(Direction * Size);
+
+		if (Segment > 0)
+		{
+			OutLines.Emplace(PreviousPoint, Point, FColor::Yellow, Thickness);
+		}
+		if (Segment % SpokeStep == 0)
+		{
+			OutLines.Emplace(ParentOrigin, Point, FColor::Yellow, Thickness);
+		}
+		PreviousPoint = Point;
+	}
+
+	// twist arc around the parent frame X axis, starting from its Y axis
+	const float Twist = Private::GetConstraintLimitRadians(Constraint.GetAngularTwistMotion(), Constraint.GetAngularTwistLimit());
+	for (int32 Segment = 0; Segment <= NumSegments; ++Segment)
+	{
+		const float Angle = -Twist + 2.0f * Twist * static_cast<float>(Segment) / static_cast<float>(NumSegments);
+		const FVector Point = ParentFrame.TransformPositionNoScale(FQuat(FVector::XAxisVector, Angle).RotateVector(FVector::YAxisVector) * Size * 0.75f);
+		if (Segment > 0)
+		{
+			OutLines.Emplace(PreviousPoint, Point, FColor::Cyan, Thickness);
+		}
+		if (Segment == 0 || Segment == NumSegments)
+		{
+			OutLines.Emplace(ParentOrigin, Point, FColor::Cyan, Thickness);
+		}
+		PreviousPoint = Point;
+	}
+}
+
+void AddOverlaidLineSetComponent(
+	const TArray<FRenderableLine>& Lines,
+	FName ComponentName,
+	FRenderableComponents& OutComponents,
+	UObject* ComponentParent)
+{
+	if (Lines.IsEmpty())
+	{
+		return;
+	}
+	if (ULineSetComponent* const LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(ComponentName, ComponentParent))
+	{
+		LineComponent->SetLineMaterial(LoadObject<UMaterialInterface>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/LineSetOverlaidComponentMaterial")));
+		LineComponent->AddLines(Lines);
 	}
 }
 
