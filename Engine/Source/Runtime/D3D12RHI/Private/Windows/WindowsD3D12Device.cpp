@@ -1640,14 +1640,14 @@ void FD3D12DynamicRHI::Init()
 		//
 		// Must be set before we initialize the device queues, so the copy queue stage is not registered when CPU-resolve is not supported.
 		//
-		const auto CVarUseCPUQueryResolve = IConsoleManager::Get().FindConsoleVariable(TEXT("D3D12.UseCPUQueryResolve"));
-		if (!ensure(CVarUseCPUQueryResolve))
+		const auto UseCPUQueryResolveCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("D3D12.UseCPUQueryResolve"));
+		if (!ensure(UseCPUQueryResolveCVar))
 		{
 			UE_LOGF(LogD3D12RHI, Error, "Couldn't find CVar D3D12.UseCPUQueryResolve to work around a known bug in certain drivers.");
 		}
 		else if (CurrentDriverVersion < FDriverVersion(TEXT("621.47")))
 		{
-			CVarUseCPUQueryResolve->Set(false);
+			UseCPUQueryResolveCVar->Set(false);
 			UE_LOGF(LogD3D12RHI, Warning, "CPU-based query resolve is disabled on NVIDIA due to known bugs in drivers older than 621.47.");
 		}
 	}
