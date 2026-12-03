@@ -1134,15 +1134,7 @@ TArray<FTextureGraphIssue> UTextureGraphTools::GetGraphIssues(UTextureGraph* Gra
 
 	// Keep evaluate-time diagnostics. The scope restores the pin values and cached image outputs
 	// afterwards; otherwise a later export can reuse a blob whose producer was never scheduled.
-	MixUpdateCyclePtr Cycle = Evaluation.GetBatch()->GetCycle();
-#if UE59_COMPAT // validate only (UTextureGraphBase::Update would also evaluate, which can assert on a null texture)
-	Cycle->AddTarget(std::make_shared<MixTargetUpdate>(Cycle->GetMix(), 0));
-	Cycle->PushMix(Graph);
-	Graph->TextureGraph->Validate(Cycle);
-	Cycle->PopMix();
-#else
-	Graph->Update(Cycle);
-#endif
+	Graph->Update(Evaluation.GetBatch()->GetCycle());
 
 	Result = Reporter->GetIssues();
 	return Result;
