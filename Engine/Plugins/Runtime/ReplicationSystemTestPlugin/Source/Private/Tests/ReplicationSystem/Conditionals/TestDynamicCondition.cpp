@@ -6,6 +6,7 @@
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
 #include "Tests/ReplicationSystem/ReplicatedTestObject.h"
 #include "Tests/ReplicationSystem/ReplicationSystemServerClientTestFixture.h"
+#include "UObject/CoreNetTypes.h"
 
 namespace UE::Net::Private
 {

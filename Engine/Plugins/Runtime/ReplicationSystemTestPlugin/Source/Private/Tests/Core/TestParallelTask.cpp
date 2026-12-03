@@ -6,6 +6,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Polling/ObjectPoller.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 namespace UE::Net::Private
 {
