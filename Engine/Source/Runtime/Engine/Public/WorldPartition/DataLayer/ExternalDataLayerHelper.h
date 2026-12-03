@@ -79,6 +79,14 @@ public:
 	 * return format is : /{ExternalActorPackagePath}, empty otherwise
 	 */
 	ENGINE_API static FStringView GetRelativeExternalActorPackagePath(FStringView InExternalDataLayerExternalActorPackagePath);
+
+	/**
+	 * For each External Data Layer asset under a mount point (e.g. "/MyPlugin/"), adds an (External Data Layer asset
+	 * package, world) pair to OutTargetWorlds for each world that the asset's actors inject into, from the on-disk
+	 * Asset Registry data. Worlds under the same mount point are excluded. The worlds do not have to exist.
+	 * The pairs are added in lexical order of asset package and world, without duplicates.
+	 */
+	ENGINE_API static void GetExternalDataLayerTargetWorlds(FStringView InMountedAssetPath, TMultiMap<FName, FName>& OutTargetWorlds);
 #endif
 
 private:

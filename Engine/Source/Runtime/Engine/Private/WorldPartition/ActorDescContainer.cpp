@@ -302,6 +302,26 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 		}
 	}
 
+	// A cooked world has no external actor packages and no actor descriptors in the Asset Registry; all of its actors are in its
+	// persistent level. A cook that embeds it (e.g. a cooked editor cooking a partitioned Level Instance of cooked content) creates
+	// the descriptors from the loaded world.
+	if (InitParams.bShouldGatherInternalActors && IsRunningCookCommandlet() && ExternalAssets.IsEmpty() && InternalAssets.IsEmpty()
+		&& !ContainerPackageName.IsNone() && ULevel::GetIsLevelCookedFromPackage(ContainerPackageName))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CreateDescriptorsFromCookedWorld);
+		UPackage* Package = LoadPackage(nullptr, *ContainerPackageName.ToString(), LOAD_None);
+		UWorld* World = Package ? UWorld::FindWorldInPackage(Package) : nullptr;
+		if (World && World->PersistentLevel)
+		{
+			CreateActorDescsFromLoadedWorld(*World);
+			UE_LOGF(LogWorldPartition, Display, "Created %d actor descriptor(s) from cooked world '%ls'", GetActorDescCount(), *ContainerPackageName.ToString());
+		}
+		else
+		{
+			UE_LOGF(LogWorldPartition, Warning, "Could not load cooked world '%ls' to create its actor descriptors", *ContainerPackageName.ToString());
+		}
+	}
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnActorDescContainerInitialized)
 		OnActorDescContainerInitialized.Broadcast(this);
@@ -492,6 +512,24 @@ void UActorDescContainer::UpdateOrCreateActorDesc(const AActor* InActor)
 		AddChildActorToParentMap(AddedActorDesc);
 
 		PropagateActorToWorldUpdate(AddedActorDesc);
+	}
+}
+
+void UActorDescContainer::CreateActorDescsFromLoadedWorld(UWorld& InWorld)
+{
+	check(InWorld.PersistentLevel);
+
+	// Actor transforms and streaming bounds come from registered components; a loaded world that was not initialized has none.
+	ULevel* Level = InWorld.PersistentLevel;
+	const bool bRegisterComponents = !Level->bAreComponentsCurrentlyRegistered;
+	if (bRegisterComponents)
+	{
+		Level->UpdateLevelComponents(false);
+	}
+	UpdateInternalActorDescsFromLevel(&InWorld);
+	if (bRegisterComponents)
+	{
+		Level->ClearLevelComponents();
 	}
 }
 

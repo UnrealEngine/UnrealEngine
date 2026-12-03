@@ -12,6 +12,7 @@ class FWorldPartitionCookPackageSplitter : public FWorldCookPackageSplitter::ISu
 public:
 	//~Begin FWorldCookPackageSplitter::ISubSplitter interface
 	virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) override;
+	virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, FStringView InGeneratedRootPathFilter) override;
 	virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
 	virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;
 	virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;

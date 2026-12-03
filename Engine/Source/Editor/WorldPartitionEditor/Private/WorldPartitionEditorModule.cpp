@@ -389,6 +389,11 @@ void FWorldPartitionEditorModule::StartupModule()
 					[](TNotNull<const UWorld*> World, TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter)
 					{
 						delete NotNullGet(CookPackageSplitter);
+					},
+				.ReportExternalGenerators =
+					[](FStringView InPluginMountedAssetPath, TMultiMap<FName, FName>& OutExternalGenerators)
+					{
+						FExternalDataLayerHelper::GetExternalDataLayerTargetWorlds(InPluginMountedAssetPath, OutExternalGenerators);
 					}
 			});
 	}

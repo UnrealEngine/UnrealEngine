@@ -91,6 +91,18 @@ static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 
 void UWorldPartition::BeginCook(IWorldPartitionCookPackageContext& CookContext)
 {
+	// A world loaded from a cooked package (e.g. by a cooked cooker) still has its cooked streaming; streaming is
+	// generated again for this cook, which requires that none exists.
+	FlushStreaming();
+
+	if (bEnableStreaming && ShouldCookWithStreamingDisabled.IsBound() && ShouldCookWithStreamingDisabled.Execute(*this))
+	{
+		UE_LOGF(LogWorldPartition, Display, "[Cook] %ls is cooked with streaming disabled: all of its actors are saved in its persistent level.",
+			*GetWorld()->GetPackage()->GetName());
+		bEnableStreaming = false;
+		bStreamingDisabledForCook = true;
+	}
+
 	OnBeginCook.Broadcast(CookContext);
 
 	CookContext.RegisterPackageCookPackageGenerator(this);
@@ -105,7 +117,15 @@ void UWorldPartition::EndCook(IWorldPartitionCookPackageContext& CookContext)
 	WriteCookStreamingCellsCsv(this);
 
 	FlushStreaming();
+
+	if (bStreamingDisabledForCook)
+	{
+		bEnableStreaming = true;
+		bStreamingDisabledForCook = false;
+	}
 }
+
+UWorldPartition::FShouldCookWithStreamingDisabled UWorldPartition::ShouldCookWithStreamingDisabled;
 
 bool UWorldPartition::GatherPackagesToCook(IWorldPartitionCookPackageContext& CookContext)
 {
@@ -152,6 +172,10 @@ bool UWorldPartition::GatherPackagesToCook(IWorldPartitionCookPackageContext& Co
 
 			const FString ExternalContentRoot = ExternalDataLayerAsset ? ExternalDataLayerManager->GetExternalDataLayerLevelRootPath(ExternalDataLayerAsset) : FString();
 			const FString& Root = ExternalDataLayerAsset ? ExternalContentRoot : WorldPackageName;
+			if (!CookContext.GetParams().IsGeneratedRootPathIncluded(Root))
+			{
+				return;
+			}
 			if (CookContext.AddPackageToGenerate(this, InCookPackageObject, Root, InPackageName))
 			{
 				return;

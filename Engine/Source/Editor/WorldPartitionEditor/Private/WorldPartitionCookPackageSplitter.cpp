@@ -14,6 +14,11 @@
 
 TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage)
 {
+	return GetGenerateList(OwnerPackage, FStringView());
+}
+
+TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage, FStringView InGeneratedRootPathFilter)
+{
 	World = UWorld::FindWorldInPackage(const_cast<UPackage*>(OwnerPackage));
 	check(World);
 
@@ -28,7 +33,9 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	WorldPartition->Initialize(World, FTransform::Identity);
 	WorldPartition->BeginCook(CookContext);
 
-	bool bIsSuccess = CookContext.GatherPackagesToCook();
+	FWorldPartitionCookPackageContextParams Params;
+	Params.GeneratedRootPathFilter = InGeneratedRootPathFilter;
+	bool bIsSuccess = CookContext.GatherPackagesToCook(Params);
 	UE_CLOGF(!bIsSuccess, LogWorldPartition, Warning, "[Cook] Errors while gathering packages to cook from generators for owner object %ls.", *GetFullNameSafe(World));
 
 	UE_LOGF(LogWorldPartition, Display, "[Cook] Gathered %u packages to generate from %u Generators.", CookContext.NumPackageToGenerate(), CookContext.NumGenerators());

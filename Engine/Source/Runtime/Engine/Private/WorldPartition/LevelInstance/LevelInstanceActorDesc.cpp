@@ -262,8 +262,10 @@ bool FLevelInstanceActorDesc::IsChildContainerInstanceInternal() const
 		return false;
 	}
 
-	if (!ULevel::GetIsLevelUsingExternalActorsFromPackage(GetChildContainerPackage()) && 
-		!ULevel::GetIsLevelUsingActorsDescsFromPackage(GetChildContainerPackage()))
+	// A cook can embed a cooked world: UActorDescContainer::Initialize creates its actor descriptors from the loaded world.
+	if (!ULevel::GetIsLevelUsingExternalActorsFromPackage(GetChildContainerPackage()) &&
+		!ULevel::GetIsLevelUsingActorsDescsFromPackage(GetChildContainerPackage()) &&
+		!(IsRunningCookCommandlet() && ULevel::GetIsLevelCookedFromPackage(GetChildContainerPackage())))
 	{
 		return false;
 	}

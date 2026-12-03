@@ -44,6 +44,7 @@ class UActorDescContainer : public UObject, public FActorDescList
 	friend struct FWorldPartitionHandleUtils;
 	friend class FWorldPartitionActorDesc;
 	friend class UActorDescContainerInstance;
+	friend struct FActorDescContainerTestAccessor;
 
 	using FNameActorDescMap = TMap<FName, TUniquePtr<FWorldPartitionActorDesc>*>;
 
@@ -155,6 +156,9 @@ protected:
 
 	// Resync the internal (non-external) actor descriptors of a non-OFPA container from its level's live actors
 	void UpdateInternalActorDescsFromLevel(UWorld* InWorld);
+
+	// Create the internal actor descriptors of a loaded world; its level's components are registered meanwhile if they are not already
+	void CreateActorDescsFromLoadedWorld(UWorld& InWorld);
 
 	// Updater for the ActorDesc which allows UpdateAction to change the pointer
 	void ReassignActorDesc(TUniquePtr<FWorldPartitionActorDesc>& DescToUpdate, TFunctionRef<void(TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)> UpdateAction);

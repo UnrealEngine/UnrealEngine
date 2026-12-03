@@ -339,8 +339,16 @@ public:
 	ENGINE_API void BeginCook(IWorldPartitionCookPackageContext& CookContext);
 	ENGINE_API void EndCook(IWorldPartitionCookPackageContext& CookContext);
 
-	FWorldPartitionCookEventDelegate OnBeginCook;	
+	FWorldPartitionCookEventDelegate OnBeginCook;
 	FWorldPartitionCookEventDelegate OnEndCook;
+
+	/**
+	 * Optional: returns true for a world partition that BeginCook should cook with streaming disabled, so that every actor is
+	 * saved in the world's persistent level instead of in streaming cell packages (e.g. a partitioned Level Instance world that
+	 * a cooked editor must embed from its cooked package).
+	 */
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldCookWithStreamingDisabled, const UWorldPartition&);
+	static ENGINE_API FShouldCookWithStreamingDisabled ShouldCookWithStreamingDisabled;
 
 	//~ Begin IWorldPartitionCookPackageGenerator Interface 
 	ENGINE_API virtual bool GatherPackagesToCook(IWorldPartitionCookPackageContext& CookContext) override;
@@ -558,6 +566,11 @@ private:
 
 	/** Used to know if we need to recheck if the user should enable streaming based on world size. */
 	bool bShouldCheckEnableStreamingWarning;
+
+#if WITH_EDITOR
+	/** Set by BeginCook when ShouldCookWithStreamingDisabled disabled streaming; EndCook enables it again. */
+	bool bStreamingDisabledForCook = false;
+#endif
 
 #if WITH_EDITOR
 	/** Holds the world actor references, filled in PreSave and used in AppendAssetRegistryTags. */

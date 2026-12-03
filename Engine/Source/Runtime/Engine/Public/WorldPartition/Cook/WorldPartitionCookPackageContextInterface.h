@@ -15,6 +15,14 @@ class AActor;
 struct FWorldPartitionCookPackageContextParams
 {
 	TArray<TSubclassOf<AActor>> FilteredClasses;
+	/** If not empty, only gather the packages whose root path is under this path (e.g. a plugin's "/MyPlugin/"). */
+	FString GeneratedRootPathFilter;
+
+	/** Whether a package to generate with the given root path passes GeneratedRootPathFilter. */
+	bool IsGeneratedRootPathIncluded(FStringView InGeneratedRootPath) const
+	{
+		return GeneratedRootPathFilter.IsEmpty() || InGeneratedRootPath.StartsWith(GeneratedRootPathFilter, ESearchCase::IgnoreCase);
+	}
 };
 
 class IWorldPartitionCookPackageContext

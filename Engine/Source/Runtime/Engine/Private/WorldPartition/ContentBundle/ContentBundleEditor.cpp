@@ -412,8 +412,9 @@ bool FContentBundleEditor::GatherPackagesToCook(class IWorldPartitionCookPackage
 
 	bool bIsSuccess = true;
 
-	// Do not cook ContentBundles when building with (exclusive) EDL filters
-	if (HasCookedContent() && UWorldPartitionSettings::GetEDLCookFilters().IsEmpty())
+	// Do not cook ContentBundles when building with (exclusive) EDL filters, or when they are outside of the gathered root path
+	if (HasCookedContent() && UWorldPartitionSettings::GetEDLCookFilters().IsEmpty()
+		&& CookContext.GetParams().IsGeneratedRootPathIncluded(ContentBundlePaths::GetCookedContentBundleLevelFolder(*this)))
 	{
 		ExternalStreamingObject->ForEachStreamingCells([this, &bIsSuccess, &CookContext](UWorldPartitionRuntimeCell& RuntimeCell)
 		{
