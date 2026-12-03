@@ -5,7 +5,6 @@
 #include "SpatialMath/RotationInternal.h"
 #include "SpatialMath/Vector3.h"
 
-#include "VerseSpatialMath.SpatialMath.gen.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Transform)
 
