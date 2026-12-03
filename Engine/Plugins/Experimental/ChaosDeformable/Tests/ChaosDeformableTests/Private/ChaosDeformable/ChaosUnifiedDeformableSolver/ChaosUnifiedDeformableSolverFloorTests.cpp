@@ -2,6 +2,7 @@
 
 #include "Common/ChaosDeformableTestHarness.h"
 #include "Common/ChaosDeformableFleshTestFixture.h"
+#include "Common/ChaosDeformableRecordingDebugDraw.h"
 #include "Common/ChaosDeformableSolverTestFixture.h"
 #include "Chaos/PBDSoftBodyCollisionConstraint.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableSimulationCloth.h"
@@ -126,3 +127,141 @@ TEST_CASE("UnifiedDeformableSolverFloor", "[ChaosDeformable][Solver][Collision][
 		CHECK(MinZ[0] < -100.f);
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+namespace ChaosDeformableTests::Private
+{
+	constexpr double FloorDrawTestGapTolerance = 0.05;
+	constexpr double FloorDrawTestShapeTolerance = 1.e-3;
+	constexpr double FloorDrawTestLocalSpaceZ = 50.;
+
+	/** Plane through the lines of a collision draw that only shows the floor; false when no two lines span a plane. */
+	bool GetDrawnPlane(const FRecordingDebugDraw& Draw, FVector& OutPoint, FVector& OutNormal)
+	{
+		const TArray<FRecordingDebugDraw::FLine>& Lines = Draw.GetLines();
+		if (Lines.IsEmpty())
+		{
+			return false;
+		}
+		const FVector Direction = Lines[0].End - Lines[0].Start;
+		for (const FRecordingDebugDraw::FLine& Line : Lines)
+		{
+			const FVector Normal = FVector::CrossProduct(Direction, Line.End - Line.Start);
+			if (Normal.SizeSquared() > UE_DOUBLE_KINDA_SMALL_NUMBER)
+			{
+				OutPoint = Lines[0].Start;
+				OutNormal = Normal.GetUnsafeNormal();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Both collision draw modes show one plane, and every given particle rests on it inflated by the collision thickness. */
+	void CheckRestingOnDrawnFloor(FDeformableSolverTestScene& Scene, TConstArrayView<Chaos::Softs::FSolverVec3> Positions)
+	{
+		const FVector LocalSpaceLocation(Scene.GetSolver().GetLocalSpaceLocation());
+		const double LocalSpaceScale = Scene.GetSolver().GetLocalSpaceScale();
+		for (const EDeformableDebugDraw Mode : { EDeformableDebugDraw::Collision, EDeformableDebugDraw::CollisionWireframe })
+		{
+			INFO("Debug draw mode " << (int32)Mode);
+			const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, Mode);
+			FVector PlanePoint;
+			FVector PlaneNormal;
+			REQUIRE(GetDrawnPlane(Draw, PlanePoint, PlaneNormal));
+			for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+			{
+				CHECK(FMath::Abs(FVector::DotProduct(Line.Start - PlanePoint, PlaneNormal)) < FloorDrawTestShapeTolerance);
+				CHECK(FMath::Abs(FVector::DotProduct(Line.End - PlanePoint, PlaneNormal)) < FloorDrawTestShapeTolerance);
+			}
+			for (int32 Index = 0; Index < Positions.Num(); ++Index)
+			{
+				const FVector Position = LocalSpaceLocation + LocalSpaceScale * FVector(Positions[Index]);
+				const double DistanceToDrawnPlane = FMath::Abs(FVector::DotProduct(Position - PlanePoint, PlaneNormal));
+				INFO("Particle " << Index << " distance to the drawn floor = " << DistanceToDrawnPlane);
+				CHECK_THAT(DistanceToDrawnPlane, Catch::Matchers::WithinAbs(FloorTestThickness, FloorDrawTestGapTolerance));
+			}
+		}
+	}
+
+	bool IsCollisionDrawEmpty(FDeformableSolverTestScene& Scene)
+	{
+		return RecordDebugDraw(Scene, EDeformableDebugDraw::Collision).GetLines().IsEmpty()
+			&& RecordDebugDraw(Scene, EDeformableDebugDraw::CollisionWireframe).GetLines().IsEmpty();
+	}
+}
+
+// Test: Collision and CollisionWireframe debug draws of the UseFloor floor, the only collider in the scene
+// Setup: The UnifiedDeformableSolverFloor scenes: 3x3 cloth grid (also with a shifted local space) or 2x2x2 flesh cube dropped from 10 cm for 30 frames; then UseFloor turned off for 10 frames
+// Verify: Resting cloth particles and the flesh bottom face lie on the drawn floor plane inflated by the collision thickness;
+// without UseFloor, or once it is turned off, the cloth falls through and no floor is drawn
+TEST_CASE("UnifiedDeformableSolverFloorDebugDraw", "[ChaosDeformable][Solver][Collision][DebugDraw][unit]")
+{
+	using namespace ChaosDeformableTests;
+	using namespace ChaosDeformableTests::Private;
+
+	SECTION("ClothRestsOnDrawnFloor")
+	{
+		for (const double LocalSpaceZ : { 0., FloorDrawTestLocalSpaceZ })
+		{
+			INFO("Local space Z = " << LocalSpaceZ);
+			const TSharedPtr<FManagedArrayCollection> SolverCollection = MakeFloorTestSolverCollection(/*bUseFloor =*/ true);
+			FDeformableSolverTestScene Scene(MakeFloorTestSolverCollections(SolverCollection));
+			Scene.GetSolver().SetLocalSpaceLocation(Chaos::FVec3(0., 0., LocalSpaceZ), /*bReset =*/ true);
+			Chaos::FDeformableSimulationCloth* const Cloth = AddFloorTestCloth(Scene);
+			Scene.Simulate(FloorTestNumFrames);
+			CheckRestingOnDrawnFloor(Scene, Cloth->GetParticlePositions());
+		}
+	}
+
+	SECTION("FloorNotDrawnWithoutUseFloor")
+	{
+		const TSharedPtr<FManagedArrayCollection> SolverCollection = MakeFloorTestSolverCollection(/*bUseFloor =*/ false);
+		FDeformableSolverTestScene Scene(MakeFloorTestSolverCollections(SolverCollection));
+		Chaos::FDeformableSimulationCloth* const Cloth = AddFloorTestCloth(Scene);
+		Scene.Simulate(FloorTestNumFrames);
+		CHECK(GetMinPositionZ(Cloth->GetParticlePositions()) < -100.f);
+		CHECK(IsCollisionDrawEmpty(Scene));
+	}
+
+	SECTION("DisabledFloorNotDrawn")
+	{
+		const TSharedPtr<FManagedArrayCollection> SolverCollection = MakeFloorTestSolverCollection(/*bUseFloor =*/ true);
+		FDeformableSolverTestScene Scene(MakeFloorTestSolverCollections(SolverCollection));
+		Chaos::FDeformableSimulationCloth* const Cloth = AddFloorTestCloth(Scene);
+		Scene.Simulate(FloorTestNumFrames);
+		CHECK_FALSE(IsCollisionDrawEmpty(Scene));
+
+		SetFloorTestUseFloor(SolverCollection, false);
+		Scene.GetSolverConfig().Initialize(MakeFloorTestSolverCollections(SolverCollection), /*bForceDirty =*/ true);
+		Scene.Simulate(10);
+		CHECK(GetMinPositionZ(Cloth->GetParticlePositions()) < -10.f);
+		CHECK(IsCollisionDrawEmpty(Scene));
+	}
+
+	SECTION("FleshRestsOnDrawnFloor")
+	{
+		constexpr float CellSize = 5.f;
+		const TSharedPtr<FManagedArrayCollection> RestCollection = MakeFleshCubeRestCollection(/*NumCells =*/ 2, CellSize,
+			FVector3f(-5.f, -5.f, FloorTestDropHeight), /*VertexMass =*/ 1.f, /*Stiffness =*/ 1.e5f);
+		const TSharedPtr<FManagedArrayCollection> SolverCollection = MakeFloorTestSolverCollection(/*bUseFloor =*/ true, /*NumIterations =*/ 10);
+		FFleshCubeTestDeformable Deformable(RestCollection, MakeFleshCubePropertyCollection());
+		FDeformableSolverTestScene Scene(MakeFloorTestSolverCollections(SolverCollection));
+		Scene.GetSolver().AddDeformable(&Deformable.Flesh);
+		Scene.Simulate(FloorTestNumFrames);
+
+		const TConstArrayView<Chaos::Softs::FSolverVec3> Positions = Deformable.Flesh.GetParticlePositions();
+		const float MinZ = GetMinPositionZ(Positions);
+		TArray<Chaos::Softs::FSolverVec3> BottomFacePositions;
+		for (const Chaos::Softs::FSolverVec3& Position : Positions)
+		{
+			if (Position.Z < MinZ + 0.5f * CellSize)
+			{
+				BottomFacePositions.Add(Position);
+			}
+		}
+		CHECK(BottomFacePositions.Num() == 9);
+		CheckRestingOnDrawnFloor(Scene, BottomFacePositions);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW

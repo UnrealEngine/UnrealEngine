@@ -265,6 +265,8 @@ namespace Chaos
 			// ---- Collider interface ----
 			CHAOSDEFORMABLE_API int32 AddCollisionParticles(int32 NumCollisionParticles, uint32 GroupId, int32 RecycledCollisionRangeId = 0);
 			CHAOSDEFORMABLE_API void EnableCollisionParticles(int32 CollisionRangeId, bool bEnable);
+			// The collision particle ranges the soft bodies of this group collide with, the floor included
+			const TSet<int32>& GetActiveCollisionRangeIds(uint32 GroupId) const { return Evolution->GetGroupActiveCollisionParticleRanges(GroupId); }
 			void ResetCollisionStartPose(int32 CollisionRangeId, int32 NumCollisionParticles);
 
 			// The collider template supports complex colliders whenever the solver isn't the legacy PBD evolution

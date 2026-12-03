@@ -1618,6 +1618,7 @@ void FUnifiedDeformableSolver::DebugDraw(const TBitArray<>& EnabledModes, const 
 		EDeformableDebugDraw::KinematicColliderShaded,
 	};
 
+	TSet<uint32> CollisionDrawnGroupIds;
 	const TConstArrayView<const FDeformableSimulationBase*> AllDeformables = GetDeformables();
 	for (int32 DeformableIndex = 0; DeformableIndex < AllDeformables.Num(); ++DeformableIndex)
 	{
@@ -1654,8 +1655,17 @@ void FUnifiedDeformableSolver::DebugDraw(const TBitArray<>& EnabledModes, const 
 		if (IsEnabled(EDeformableDebugDraw::TeleportReset))          { Deformable->DebugDrawTeleportReset(Handle, Params); }
 		if (IsEnabled(EDeformableDebugDraw::MaxDistancesAsNumbers))  { Deformable->DebugDrawMaxDistancesAsNumbers(Handle, Params); }
 		if (IsEnabled(EDeformableDebugDraw::SimMorphTarget))         { Deformable->DebugDrawSimMorphTarget(Handle, Params.MorphTargetName.ToString(), Params); }
-		if (IsEnabled(EDeformableDebugDraw::Collision))              { Deformable->DebugDrawCollision(Handle, /*bWireframe=*/false); }
-		if (IsEnabled(EDeformableDebugDraw::CollisionWireframe))     { Deformable->DebugDrawCollision(Handle, /*bWireframe=*/true); }
+		if (IsEnabled(EDeformableDebugDraw::Collision) || IsEnabled(EDeformableDebugDraw::CollisionWireframe))
+		{
+			// The deformables of a group share its collision particles, draw them once
+			bool bIsGroupDrawn = false;
+			CollisionDrawnGroupIds.Add(Deformable->GetGroupId(), &bIsGroupDrawn);
+			if (!bIsGroupDrawn)
+			{
+				if (IsEnabled(EDeformableDebugDraw::Collision))          { Deformable->DebugDrawCollision(Handle, /*bWireframe=*/false); }
+				if (IsEnabled(EDeformableDebugDraw::CollisionWireframe)) { Deformable->DebugDrawCollision(Handle, /*bWireframe=*/true); }
+			}
+		}
 		if (IsEnabled(EDeformableDebugDraw::AccessoryMesh))          { Deformable->DebugDrawAccessoryMesh(Handle, Params); }
 		if (IsEnabled(EDeformableDebugDraw::AccessoryMeshNormals))   { Deformable->DebugDrawAccessoryMeshNormals(Handle, Params); }
 		if (IsEnabled(EDeformableDebugDraw::VelocityScale))          { Deformable->DebugDrawVelocityScale(Handle, Params); }

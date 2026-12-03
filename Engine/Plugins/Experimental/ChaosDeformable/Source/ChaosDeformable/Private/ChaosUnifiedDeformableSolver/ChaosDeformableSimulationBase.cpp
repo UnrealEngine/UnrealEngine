@@ -16,6 +16,7 @@
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/VelocityField.h"
+#include "Chaos/Plane.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
@@ -1271,6 +1272,25 @@ namespace CollisionVis
 		}
 	}
 
+	// Planes are unbounded, so draw a grid patch around the plane origin
+	static void DrawCollisionPlane(const Chaos::FDebugDrawHandle& Handle, const ::Chaos::TPlane<::Chaos::FReal, 3>& Plane,
+		const FQuat& Rotation, const FVector& Position, double Scale)
+	{
+		constexpr int32 NumCells = 10;
+		constexpr double CellSize = 50.;
+		constexpr double HalfSize = 0.5 * NumCells * CellSize;
+		Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+		const FVector Origin = Position + Rotation.RotateVector(Scale * FVector(Plane.X()));
+		FVector Axis0, Axis1;
+		Rotation.RotateVector(FVector(Plane.Normal())).FindBestAxisVectors(Axis0, Axis1);
+		for (int32 Index = 0; Index <= NumCells; ++Index)
+		{
+			const double Offset = Index * CellSize - HalfSize;
+			Draw.DrawLine(Origin + Offset * Axis0 - HalfSize * Axis1, Origin + Offset * Axis0 + HalfSize * Axis1);
+			Draw.DrawLine(Origin + Offset * Axis1 - HalfSize * Axis0, Origin + Offset * Axis1 + HalfSize * Axis0);
+		}
+	}
+
 	static void DrawCollisionShape(const Chaos::FDebugDrawHandle& Handle, const FImplicitObject* Object,
 		const FQuat& Rotation, const FVector& Position, double Scale, bool bWireframe)
 	{
@@ -1282,6 +1302,10 @@ namespace CollisionVis
 
 		switch (Object->GetType())
 		{
+		case ImplicitObjectType::Plane:
+			DrawCollisionPlane(Handle, Object->GetObjectChecked<::Chaos::TPlane<::Chaos::FReal, 3>>(), Rotation, Position, Scale);
+			break;
+
 		case ImplicitObjectType::Sphere:
 			DrawCollisionSphere(Handle, Object->GetObjectChecked<::Chaos::TSphere<::Chaos::FReal, 3>>(), Rotation, Position, Scale);
 			break;
@@ -1363,18 +1387,15 @@ void FDeformableSimulationBase::DebugDrawCollision(const Chaos::FDebugDrawHandle
 	}
 	const FVector LocalSpaceLocation = Solver->GetLocalSpaceLocation();
 	const double LocalSpaceScale = Solver->GetLocalSpaceScale();
-	for (const FDeformableSimulationCollider* const Collider : Colliders)
+	for (const int32 CollisionRangeId : Solver->GetActiveCollisionRangeIds(GroupId))
 	{
-		for (FDeformableSimulationCollider::ECollisionDataType CollisionDataType : TEnumRange<FDeformableSimulationCollider::ECollisionDataType>())
+		const TConstArrayView<FImplicitObjectPtr> CollisionGeometries = Solver->GetCollisionGeometryView(CollisionRangeId);
+		const TConstArrayView<FSolverVec3> Translations = Solver->GetCollisionParticleXsView(CollisionRangeId);
+		const TConstArrayView<FSolverRotation3> Rotations = Solver->GetCollisionParticleRsView(CollisionRangeId);
+		for (int32 Index = 0; Index < CollisionGeometries.Num(); ++Index)
 		{
-			const TConstArrayView<FImplicitObjectPtr> CollisionGeometries = Collider->GetCollisionGeometry(Solver, this, CollisionDataType);
-			const TConstArrayView<FSolverVec3> Translations = Collider->GetCollisionTranslations(Solver, this, CollisionDataType);
-			const TConstArrayView<FSolverRotation3> Rotations = Collider->GetCollisionRotations(Solver, this, CollisionDataType);
-			for (int32 Index = 0; Index < CollisionGeometries.Num(); ++Index)
-			{
-				const FVector Position = LocalSpaceLocation + LocalSpaceScale * FVector(Translations[Index]);
-				CollisionVis::DrawCollisionShape(Handle, CollisionGeometries[Index].GetReference(), FQuat(Rotations[Index]), Position, LocalSpaceScale, bWireframe);
-			}
+			const FVector Position = LocalSpaceLocation + LocalSpaceScale * FVector(Translations[Index]);
+			CollisionVis::DrawCollisionShape(Handle, CollisionGeometries[Index].GetReference(), FQuat(Rotations[Index]), Position, LocalSpaceScale, bWireframe);
 		}
 	}
 }

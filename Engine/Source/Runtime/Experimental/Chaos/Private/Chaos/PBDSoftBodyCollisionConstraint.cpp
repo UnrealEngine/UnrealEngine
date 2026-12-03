@@ -1618,7 +1618,7 @@ void FPBDSoftBodyCollisionConstraintBase::DebugDrawClothCollisionThickness(const
 		{
 			continue;
 		}
-		const double Thickness = (double)GetParticleClothThickness(VertexIndex) * Params.LocalSpaceScale;
+		const double Thickness = (double)(GetParticleClothThickness(VertexIndex) + CollisionThickness) * Params.LocalSpaceScale;
 		DeformableDebugDraw::DrawWireSphere(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), Thickness, 6);
 	}
 }
