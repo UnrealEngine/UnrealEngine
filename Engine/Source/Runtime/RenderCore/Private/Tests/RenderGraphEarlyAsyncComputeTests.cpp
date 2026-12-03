@@ -140,15 +140,22 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		uint32 AllocatedSize = BufferSize;
 		int32 ExpectedQueueOrderPasses = 0;
 		ERDGEarlyAsyncComputeStatus ExpectedDemotion = ERDGEarlyAsyncComputeStatus::None;
+
+		bool ReadsBack() const
+		{
+			return !bRegisterOnly && !bAllocateOnly && !bUnpooledBufferInOrderUse && !bUploadOnly && !bInOrderGraphCreatedOnly && !bTerminalExternalAccess && !bUntaggedAsyncReadsGraphics;
+		}
+	};
+
+	struct FTestGraphResult
+	{
 		TUniquePtr<FRHIGPUBufferReadback> Readback;
 		TUniquePtr<FRHIGPUBufferReadback> AsyncReadback;
+		const FRHIViewableResource* GraphCreatedRHI = nullptr;
+		int32 StatusDeltas[(int32)ERDGEarlyAsyncComputeStatus::Num] = {};
 
 		uint32 ReadbackValue = 0;
 		uint32 AsyncReadbackValue = 0;
-		const FRHIViewableResource* GraphCreatedRHI = nullptr;
-		int32 HoistedPassDelta = 0;
-		int32 ExpectedDemotionDelta = 0;
-		int32 QueueOrderPassDelta = 0;
 		int32 FirstWaitReportIndex = 0;
 		int32 NumWaitReports = 0;
 		uint32 JoinPassIndex = MAX_uint32;
@@ -158,12 +165,12 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		ERHIAccess HandedOffAccessAfterGraph = ERHIAccess::Unknown;
 		ERHIPipeline HandedOffPipelinesAfterGraph = ERHIPipeline::None;
 		ERHIPipeline PipelinesAfterGraph = ERHIPipeline::None;
-
-		bool ReadsBack() const
-		{
-			return !bRegisterOnly && !bAllocateOnly && !bUnpooledBufferInOrderUse && !bUploadOnly && !bInOrderGraphCreatedOnly && !bTerminalExternalAccess && !bUntaggedAsyncReadsGraphics;
-		}
 	};
+
+	bool IsReservedCommitOnAsyncComputeSupported()
+	{
+		return GRHIGlobals.ReservedResources.Supported && GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute;
+	}
 
 	FRDGPassRef AddClearPass(
 		FRDGBuilder& GraphBuilder,
@@ -269,16 +276,17 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		}, bCondition);
 	}
 
-	void AddGraphCreatedClearPass(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, FTestGraph& TestGraph)
+	void AddGraphCreatedClearPass(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, uint32 Value, FTestGraphResult& Result)
 	{
 		FClearParameters* PassParameters = GraphBuilder.AllocParameters<FClearParameters>();
 		PassParameters->Output = GraphBuilder.CreateUAV(Buffer);
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("ClearGraphCreated"), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers,
-			[PassParameters, &TestGraph](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			[PassParameters, Value, &Result](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
-				TestGraph.GraphCreatedRHI = PassParameters->Output->GetRHI()->GetResource();
-				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(TestGraph.Value));
+				FRHIUnorderedAccessView* OutputUAV = PassParameters->Output->GetRHI();
+				Result.GraphCreatedRHI = OutputUAV->GetResource();
+				RHICmdList.ClearUAVUint(OutputUAV, FUintVector4(Value));
 			});
 	}
 
@@ -334,18 +342,17 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		return PooledBuffer;
 	}
 
-	template <typename TestGraphType>
-	void ExecuteAndCountStatuses(FRDGBuilder& GraphBuilder, TestGraphType& TestGraph)
+	void ExecuteAndCountStatuses(FRDGBuilder& GraphBuilder, int32 (&OutStatusDeltas)[(int32)ERDGEarlyAsyncComputeStatus::Num])
 	{
-		const int32 HoistedBefore = GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::Early];
-		const int32 DemotionBefore = GRDGEarlyAsyncComputeStatusCounts[(int32)TestGraph.ExpectedDemotion];
-		const int32 QueueOrderBefore = GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::AsyncQueueOrder];
+		int32 CountsBefore[(int32)ERDGEarlyAsyncComputeStatus::Num];
+		FMemory::Memcpy(CountsBefore, GRDGEarlyAsyncComputeStatusCounts, sizeof(CountsBefore));
 
 		GraphBuilder.Execute();
 
-		TestGraph.HoistedPassDelta = GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::Early] - HoistedBefore;
-		TestGraph.ExpectedDemotionDelta = GRDGEarlyAsyncComputeStatusCounts[(int32)TestGraph.ExpectedDemotion] - DemotionBefore;
-		TestGraph.QueueOrderPassDelta = GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::AsyncQueueOrder] - QueueOrderBefore;
+		for (int32 StatusIndex = 0; StatusIndex < (int32)ERDGEarlyAsyncComputeStatus::Num; ++StatusIndex)
+		{
+			OutStatusDeltas[StatusIndex] = GRDGEarlyAsyncComputeStatusCounts[StatusIndex] - CountsBefore[StatusIndex];
+		}
 	}
 
 	void ExecuteTestGraph(
@@ -357,7 +364,8 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		const TRefCountPtr<FRDGPooledBuffer>& HistoryBuffer,
 		TRefCountPtr<FRDGPooledBuffer>& SetupUploadBuffer,
 		FRDGScatterUploadBuffer& ScatterUploader,
-		FTestGraph& TestGraph)
+		const FTestGraph& TestGraph,
+		FTestGraphResult& Result)
 	{
 		if (TestGraph.bInOrderGraphCreatedOnly)
 		{
@@ -504,24 +512,24 @@ namespace UE::RDG::EarlyAsyncComputeTests
 				GraphBuilder.SetEarlyAsyncComputeForkPoint();
 			}
 
-			ExecuteAndCountStatuses(GraphBuilder, TestGraph);
+			ExecuteAndCountStatuses(GraphBuilder, Result.StatusDeltas);
 
 			if (TestGraph.bTerminalExternalAccess)
 			{
 				FRHIBuffer* TerminalRHI = TestGraph.bTerminalNotHandedOff ? PooledBuffer->GetRHI() : TerminalBuffer->GetRHI();
-				RHICmdList.EnqueueLambda([&TestGraph, TerminalRHI](FRHICommandListImmediate& RHICmdListLambda)
+				RHICmdList.EnqueueLambda([&Result, TerminalRHI](FRHICommandListImmediate& RHICmdListLambda)
 				{
-					TestGraph.AccessAfterGraph = TerminalRHI->GetTrackedAccess_Unsafe();
-					TestGraph.PipelinesAfterGraph = RHICmdListLambda.GetContext().GetTrackedPipelines(TerminalRHI);
+					Result.AccessAfterGraph = TerminalRHI->GetTrackedAccess_Unsafe();
+					Result.PipelinesAfterGraph = RHICmdListLambda.GetContext().GetTrackedPipelines(TerminalRHI);
 				});
 			}
 
 			if (TestGraph.bAllocateOnly)
 			{
 				FRHIBuffer* AllocatedBufferRHI = AllocatedBuffer->GetRHI();
-				RHICmdList.EnqueueLambda([&TestGraph, AllocatedBufferRHI](FRHICommandListImmediate&)
+				RHICmdList.EnqueueLambda([&Result, AllocatedBufferRHI](FRHICommandListImmediate&)
 				{
-					TestGraph.AccessAfterGraph = AllocatedBufferRHI->GetTrackedAccess_Unsafe();
+					Result.AccessAfterGraph = AllocatedBufferRHI->GetTrackedAccess_Unsafe();
 				});
 			}
 
@@ -706,7 +714,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		}
 		else if (GraphCreatedBuffer)
 		{
-			AddGraphCreatedClearPass(GraphBuilder, GraphCreatedBuffer, TestGraph);
+			AddGraphCreatedClearPass(GraphBuilder, GraphCreatedBuffer, TestGraph.Value, Result);
 			MemcpyResource(GraphBuilder, Buffer, GraphCreatedBuffer, { NumValues, 0, 0 });
 		}
 		else if (TestGraph.bPropagatedDemotion)
@@ -718,7 +726,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			AddClearPass(GraphBuilder, PropagationBuffer, 1, TEXT("WaitingClear"));
 			AddClearPass(GraphBuilder, Buffer, TestGraph.Value, TEXT("EarlyClear"));
 		}
-		else if (TestGraph.bCopyFromReservedBuffer)
+		else if (TestGraph.bCopyFromReservedBuffer && IsReservedCommitOnAsyncComputeSupported())
 		{
 			FRDGBufferDesc ReservedDesc = FRDGBufferDesc::CreateByteAddressDesc(BufferSize);
 			ReservedDesc.Usage |= EBufferUsageFlags::ReservedResource;
@@ -741,7 +749,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			AddClearPass(GraphBuilder, Buffer, TestGraph.Value, TEXT("EarlyClear"));
 		}
 
-		FRDGPassRef ReadbackPass = AddReadbackPass(GraphBuilder, TestGraph.Readback.Get(), Buffer);
+		FRDGPassRef ReadbackPass = AddReadbackPass(GraphBuilder, Result.Readback.Get(), Buffer);
 		FRDGPassRef IndependentPass = nullptr;
 		FRDGPassRef GraphicsReadPass = nullptr;
 
@@ -787,7 +795,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			DestinationDesc.Usage |= EBufferUsageFlags::SourceCopy;
 			FRDGBufferRef Destination = GraphBuilder.CreateBuffer(DestinationDesc, TEXT("EarlyAsyncComputeTest.AsyncReadAfterExternalAccess"));
 			MemcpyResource(GraphBuilder, Destination, Buffer, { NumValues, 0, 0 });
-			AddReadbackPass(GraphBuilder, TestGraph.AsyncReadback.Get(), Destination);
+			AddReadbackPass(GraphBuilder, Result.AsyncReadback.Get(), Destination);
 		}
 
 		if (TestGraph.bAsyncReadOfExternalAccess)
@@ -797,7 +805,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			DestinationDesc.Usage |= EBufferUsageFlags::SourceCopy;
 			FRDGBufferRef Destination = GraphBuilder.CreateBuffer(DestinationDesc, TEXT("EarlyAsyncComputeTest.ExternalAccessRead"));
 			MemcpyResource(GraphBuilder, Destination, GraphicsExternalAccessBuffer, { NumValues, 0, 0 }, ERDGPassFlags::AsyncCompute);
-			AddReadbackPass(GraphBuilder, TestGraph.AsyncReadback.Get(), Destination);
+			AddReadbackPass(GraphBuilder, Result.AsyncReadback.Get(), Destination);
 		}
 
 		if (TestGraph.bExternalAccessAfterHandoff)
@@ -815,38 +823,38 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			GraphBuilder.SetEarlyAsyncComputeForkPoint();
 		}
 
-		ExecuteAndCountStatuses(GraphBuilder, TestGraph);
+		ExecuteAndCountStatuses(GraphBuilder, Result.StatusDeltas);
 
 		if (HandedOffBuffer)
 		{
 			FRHIBuffer* HandedOffRHI = HandedOffBuffer->GetRHI();
-			RHICmdList.EnqueueLambda([&TestGraph, HandedOffRHI](FRHICommandListImmediate& RHICmdListLambda)
+			RHICmdList.EnqueueLambda([&Result, HandedOffRHI](FRHICommandListImmediate& RHICmdListLambda)
 			{
-				TestGraph.HandedOffAccessAfterGraph = HandedOffRHI->GetTrackedAccess_Unsafe();
-				TestGraph.HandedOffPipelinesAfterGraph = RHICmdListLambda.GetContext().GetTrackedPipelines(HandedOffRHI);
+				Result.HandedOffAccessAfterGraph = HandedOffRHI->GetTrackedAccess_Unsafe();
+				Result.HandedOffPipelinesAfterGraph = RHICmdListLambda.GetContext().GetTrackedPipelines(HandedOffRHI);
 			});
 		}
 
 		// The graph's handoff and epilogue set the tracked access on the RHI thread, before this lambda runs.
 		FRHIBuffer* BufferRHI = (TestGraph.bFreshBuffer ? FreshBuffer : PooledBuffer)->GetRHI();
-		RHICmdList.EnqueueLambda([&TestGraph, BufferRHI](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([&Result, BufferRHI](FRHICommandListImmediate&)
 		{
-			TestGraph.AccessAfterGraph = BufferRHI->GetTrackedAccess_Unsafe();
+			Result.AccessAfterGraph = BufferRHI->GetTrackedAccess_Unsafe();
 		});
 
 		// Passes stay allocated until the builder is destroyed, so the compiled join can be inspected here.
 		if (GraphicsReadPass)
 		{
 			const FRDGPassHandle JoinPass = ReadbackPass->GetGraphicsJoinPass();
-			TestGraph.JoinPassIndex = JoinPass.IsValid() ? JoinPass.GetIndex() : MAX_uint32;
-			TestGraph.GraphicsReadPassIndex = GraphicsReadPass->GetHandle().GetIndex();
+			Result.JoinPassIndex = JoinPass.IsValid() ? JoinPass.GetIndex() : MAX_uint32;
+			Result.GraphicsReadPassIndex = GraphicsReadPass->GetHandle().GetIndex();
 		}
 
 		if (IndependentPass)
 		{
 			const FRDGPassHandle JoinPass = ReadbackPass->GetGraphicsJoinPass();
-			TestGraph.JoinPassIndex = JoinPass.IsValid() ? JoinPass.GetIndex() : MAX_uint32;
-			TestGraph.IndependentPassIndex = IndependentPass->GetHandle().GetIndex();
+			Result.JoinPassIndex = JoinPass.IsValid() ? JoinPass.GetIndex() : MAX_uint32;
+			Result.IndependentPassIndex = IndependentPass->GetHandle().GetIndex();
 		}
 	}
 }
@@ -866,14 +874,19 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 	}
 
 	const bool bCullPasses = GRDGCullPasses > 0;
-	const ERDGEarlyAsyncComputeStatus NotHandedOff = ERDGEarlyAsyncComputeStatus::NotHandedOff;
-	const ERDGEarlyAsyncComputeStatus NewAllocation = ERDGEarlyAsyncComputeStatus::NewAllocation;
-	const ERDGEarlyAsyncComputeStatus GraphicsAccess = ERDGEarlyAsyncComputeStatus::GraphicsAccess;
-	const bool bReservedCommitOnAsyncCompute = GRHIGlobals.ReservedResources.Supported && GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute;
+	const bool bReservedCommitOnAsyncCompute = IsReservedCommitOnAsyncComputeSupported();
 
-	// One buffer across graphs: the first graph follows one with the feature off, later graphs run early only after a handoff.
-	// Every graph reads the buffer back on async compute, together with the passes producing it.
-	FTestGraph Graphs[] =
+	constexpr ERDGEarlyAsyncComputeStatus NotHandedOff = ERDGEarlyAsyncComputeStatus::NotHandedOff;
+	constexpr ERDGEarlyAsyncComputeStatus NewAllocation = ERDGEarlyAsyncComputeStatus::NewAllocation;
+	constexpr ERDGEarlyAsyncComputeStatus GraphicsAccess = ERDGEarlyAsyncComputeStatus::GraphicsAccess;
+
+	/**
+	 * One buffer across graphs: the first graph follows one with the feature off, later graphs run early only after a handoff.
+	 * Every graph reads the buffer back on async compute, together with the passes producing it.
+	 * The rows are constant data: initializing them field by field makes optimized builds with debug info compile for minutes.
+	 * Expectations assume pass culling and reserved commits on async compute.
+	 */
+	static constexpr FTestGraph Graphs[] =
 	{
 		{ .Value = 0x11111111, .ExpectedHoistedPasses = 0, .bFeatureOffBefore = true, .ExpectedQueueOrderPasses = 1, .ExpectedDemotion = NewAllocation },
 		{ .Value = 0x22222222, .ExpectedHoistedPasses = 2 },
@@ -971,7 +984,7 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		// An access mode pass on async compute that waits for graphics work holds the early passes back.
 		{ .Value = 0xdededede, .ExpectedHoistedPasses = 0, .bExternalAccessBeforeEarlyPass = true, .ExpectedQueueOrderPasses = 2, .ExpectedDemotion = GraphicsAccess },
 		// A graphics read before the early pass holds it back, unless culling removes it. The buffer keeps the previous graph's value.
-		{ .Value = 0xdededede, .ExpectedHoistedPasses = bCullPasses ? 1 : 0, .bUnusedReadBeforeEarlyPass = true, .ExpectedDemotion = bCullPasses ? ERDGEarlyAsyncComputeStatus::None : GraphicsAccess },
+		{ .Value = 0xdededede, .ExpectedHoistedPasses = 1, .bUnusedReadBeforeEarlyPass = true },
 		{ .Value = 0xfefefefe, .ExpectedHoistedPasses = 2 },
 		// The async compute access mode pass after an early write doesn't wait for its graphics counterpart.
 		{ .Value = 0x1f1f1f1f, .ExpectedHoistedPasses = 4, .bExternalAccessAfterEarlyWrite = true },
@@ -997,7 +1010,7 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		{ .Value = 0xafafafaf, .ExpectedHoistedPasses = 2, .bScatterUpload = true },
 		{ .Value = 0xb0b0b0b0, .ExpectedHoistedPasses = 2, .bScatterUpload = true },
 		// Reserved commits run early where async compute supports them.
-		{ .Value = 0xc1c1c1c1, .ExpectedHoistedPasses = bReservedCommitOnAsyncCompute ? 3 : 2, .bCopyFromReservedBuffer = bReservedCommitOnAsyncCompute },
+		{ .Value = 0xc1c1c1c1, .ExpectedHoistedPasses = 3, .bCopyFromReservedBuffer = true },
 		// A buffer only written on graphics and then made readable outside of graphs on every pipeline is never early work, also in the next graph.
 		// Readable on async compute, it's handed off.
 		{ .Value = 0, .ExpectedHoistedPasses = 0, .bTerminalExternalAccess = true, .bExpectNoReportedWait = true },
@@ -1032,10 +1045,13 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("RHI validation is off, so the untagged rows don't check where transient memory is acquired."));
 	}
 
+	TArray<FTestGraphResult> Results;
+	Results.SetNum(UE_ARRAY_COUNT(Graphs));
+
 	++GTestRunIndex;
 	FWaitReportCapture WaitReports;
 
-	ENQUEUE_RENDER_COMMAND(ExecuteEarlyAsyncComputeGraphs)([&Graphs, &WaitReports](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(ExecuteEarlyAsyncComputeGraphs)([&Results, &WaitReports](FRHICommandListImmediate& RHICmdList)
 	{
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(BufferSize);
 		Desc.Usage |= EBufferUsageFlags::SourceCopy | EBufferUsageFlags::VertexBuffer;
@@ -1050,23 +1066,26 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		TRefCountPtr<FRDGPooledBuffer> SetupUploadBuffer;
 		FRDGScatterUploadBuffer ScatterUploader;
 
-		for (FTestGraph& TestGraph : Graphs)
+		for (int32 GraphIndex = 0; GraphIndex < Results.Num(); ++GraphIndex)
 		{
+			const FTestGraph& TestGraph = Graphs[GraphIndex];
+			FTestGraphResult& Result = Results[GraphIndex];
+
 			if (TestGraph.ReadsBack())
 			{
-				TestGraph.Readback = MakeUnique<FRHIGPUBufferReadback>(TEXT("EarlyAsyncComputeTest"));
+				Result.Readback = MakeUnique<FRHIGPUBufferReadback>(TEXT("EarlyAsyncComputeTest"));
 			}
 
 			if (TestGraph.bAsyncReadAfterExternalAccess || TestGraph.bAsyncReadOfExternalAccess)
 			{
-				TestGraph.AsyncReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("EarlyAsyncComputeTest.AsyncRead"));
+				Result.AsyncReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("EarlyAsyncComputeTest.AsyncRead"));
 			}
 
-			TestGraph.FirstWaitReportIndex = WaitReports.Reports.Num();
-			ExecuteTestGraph(RHICmdList, PooledBuffer, FreshBuffer, AllocatedBuffer, TerminalBuffer, HistoryBuffer, SetupUploadBuffer, ScatterUploader, TestGraph);
+			Result.FirstWaitReportIndex = WaitReports.Reports.Num();
+			ExecuteTestGraph(RHICmdList, PooledBuffer, FreshBuffer, AllocatedBuffer, TerminalBuffer, HistoryBuffer, SetupUploadBuffer, ScatterUploader, TestGraph, Result);
 
 			GLog->Flush();
-			TestGraph.NumWaitReports = WaitReports.Reports.Num() - TestGraph.FirstWaitReportIndex;
+			Result.NumWaitReports = WaitReports.Reports.Num() - Result.FirstWaitReportIndex;
 		}
 
 		ScatterUploader.Release();
@@ -1074,24 +1093,24 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		// Keep every graph in flight until all cross-graph ordering has been recorded.
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
-		for (FTestGraph& TestGraph : Graphs)
+		for (FTestGraphResult& Result : Results)
 		{
-			if (!TestGraph.ReadsBack())
+			if (!Result.Readback)
 			{
 				continue;
 			}
 
-			const uint32* Data = static_cast<const uint32*>(TestGraph.Readback->Lock(BufferSize));
-			TestGraph.ReadbackValue = Data[BufferSize / sizeof(uint32) - 1];
-			TestGraph.Readback->Unlock();
-			TestGraph.Readback.Reset();
+			const uint32* Data = static_cast<const uint32*>(Result.Readback->Lock(BufferSize));
+			Result.ReadbackValue = Data[BufferSize / sizeof(uint32) - 1];
+			Result.Readback->Unlock();
+			Result.Readback.Reset();
 
-			if (TestGraph.AsyncReadback)
+			if (Result.AsyncReadback)
 			{
-				const uint32* AsyncData = static_cast<const uint32*>(TestGraph.AsyncReadback->Lock(BufferSize));
-				TestGraph.AsyncReadbackValue = AsyncData[BufferSize / sizeof(uint32) - 1];
-				TestGraph.AsyncReadback->Unlock();
-				TestGraph.AsyncReadback.Reset();
+				const uint32* AsyncData = static_cast<const uint32*>(Result.AsyncReadback->Lock(BufferSize));
+				Result.AsyncReadbackValue = AsyncData[BufferSize / sizeof(uint32) - 1];
+				Result.AsyncReadback->Unlock();
+				Result.AsyncReadback.Reset();
 			}
 		}
 	});
@@ -1130,114 +1149,121 @@ bool FRenderGraphEarlyAsyncComputeTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	int32 GraphIndex = 0;
 	const FRHIViewableResource* PreviousGraphCreatedRHI = nullptr;
 
-	for (const FTestGraph& TestGraph : Graphs)
+	for (int32 GraphIndex = 0; GraphIndex < Results.Num(); ++GraphIndex)
 	{
+		const FTestGraph& TestGraph = Graphs[GraphIndex];
+		const FTestGraphResult& Result = Results[GraphIndex];
 		const FString GraphName = FString::Printf(TEXT("Graph%d"), GraphIndex);
-		++GraphIndex;
-		TestEqual(GraphName + TEXT(".HoistedPasses"), TestGraph.HoistedPassDelta, TestGraph.ExpectedHoistedPasses);
-		TestEqual(GraphName + TEXT(".QueueOrderPasses"), TestGraph.QueueOrderPassDelta, TestGraph.ExpectedQueueOrderPasses);
+
+		// Without culling, the unused graphics read holds the early pass back. Without commits on async compute, no reserved buffer is copied.
+		const bool bUnusedReadKept = TestGraph.bUnusedReadBeforeEarlyPass && !bCullPasses;
+		const bool bReservedCopySkipped = TestGraph.bCopyFromReservedBuffer && !bReservedCommitOnAsyncCompute;
+		const int32 ExpectedHoistedPasses = TestGraph.ExpectedHoistedPasses - (bUnusedReadKept || bReservedCopySkipped ? 1 : 0);
+		const ERDGEarlyAsyncComputeStatus ExpectedDemotion = bUnusedReadKept ? GraphicsAccess : TestGraph.ExpectedDemotion;
+
+		TestEqual(GraphName + TEXT(".HoistedPasses"), Result.StatusDeltas[(int32)ERDGEarlyAsyncComputeStatus::Early], ExpectedHoistedPasses);
+		TestEqual(GraphName + TEXT(".QueueOrderPasses"), Result.StatusDeltas[(int32)ERDGEarlyAsyncComputeStatus::AsyncQueueOrder], TestGraph.ExpectedQueueOrderPasses);
 
 		if (TestGraph.bCopyFromGraphCreated)
 		{
-			TestNotNull(GraphName + TEXT(".GraphCreatedAllocated"), TestGraph.GraphCreatedRHI);
+			TestNotNull(GraphName + TEXT(".GraphCreatedAllocated"), Result.GraphCreatedRHI);
 
 			if (TestGraph.bExpectGraphCreatedRecycled)
 			{
-				TestTrue(GraphName + TEXT(".GraphCreatedRecycled"), TestGraph.GraphCreatedRHI == PreviousGraphCreatedRHI);
+				TestTrue(GraphName + TEXT(".GraphCreatedRecycled"), Result.GraphCreatedRHI == PreviousGraphCreatedRHI);
 			}
 
-			PreviousGraphCreatedRHI = TestGraph.GraphCreatedRHI;
+			PreviousGraphCreatedRHI = Result.GraphCreatedRHI;
 		}
 
-		if (TestGraph.ExpectedDemotion != ERDGEarlyAsyncComputeStatus::None)
+		if (ExpectedDemotion != ERDGEarlyAsyncComputeStatus::None)
 		{
-			TestTrue(GraphName + TEXT(".DemotionReason"), TestGraph.ExpectedDemotionDelta > 0);
+			TestTrue(GraphName + TEXT(".DemotionReason"), Result.StatusDeltas[(int32)ExpectedDemotion] > 0);
 		}
 
 		if (GRDGValidation && TestGraph.bExpectNoReportedWait)
 		{
-			TestEqual(GraphName + TEXT(".NoReportedWait"), TestGraph.NumWaitReports, 0);
+			TestEqual(GraphName + TEXT(".NoReportedWait"), Result.NumWaitReports, 0);
 		}
 
 		if (TestGraph.bTerminalExternalAccess && !TestGraph.bTerminalNotHandedOff)
 		{
-			TestEqual(GraphName + TEXT(".TerminalHandedOff"), TestGraph.AccessAfterGraph, ERHIAccess::SRVCompute);
+			TestEqual(GraphName + TEXT(".TerminalHandedOff"), Result.AccessAfterGraph, ERHIAccess::SRVCompute);
 		}
 
 		if (TestGraph.bTerminalExternalAccess)
 		{
-			TestEqual(GraphName + TEXT(".TerminalExternalAccessOnAllPipelines"), TestGraph.PipelinesAfterGraph, ERHIPipeline::All);
+			TestEqual(GraphName + TEXT(".TerminalExternalAccessOnAllPipelines"), Result.PipelinesAfterGraph, ERHIPipeline::All);
 		}
 
-		const bool bWaitReported = IsExpectedPerPassWaitReport(TestGraph.ExpectedDemotion) && !TestGraph.bExpectNoReportedWait;
+		const bool bWaitReported = IsExpectedPerPassWaitReport(ExpectedDemotion) && !TestGraph.bExpectNoReportedWait;
 
 		if (GRDGValidation && bWaitReported)
 		{
-			const TCHAR* StatusText = LexToString(TestGraph.ExpectedDemotion);
-			const TConstArrayView<FString> GraphReports = MakeArrayView(WaitReports.Reports).Slice(TestGraph.FirstWaitReportIndex, TestGraph.NumWaitReports);
+			const TCHAR* StatusText = LexToString(ExpectedDemotion);
+			const TConstArrayView<FString> GraphReports = MakeArrayView(WaitReports.Reports).Slice(Result.FirstWaitReportIndex, Result.NumWaitReports);
 			const bool bReported = GraphReports.ContainsByPredicate([StatusText](const FString& Report) { return Report.Contains(StatusText); });
 			TestTrue(GraphName + TEXT(".WaitReported"), bReported);
 		}
 
 		if (TestGraph.ReadsBack())
 		{
-			TestEqual(GraphName + TEXT(".ReadbackSeesEarlyWrite"), TestGraph.ReadbackValue, TestGraph.Value);
+			TestEqual(GraphName + TEXT(".ReadbackSeesEarlyWrite"), Result.ReadbackValue, TestGraph.Value);
 		}
 
 		if (TestGraph.bGraphicsReadAfterEarlyRead)
 		{
-			TestEqual(GraphName + TEXT(".EarlyJoinsAtGraphicsRead"), TestGraph.JoinPassIndex, TestGraph.GraphicsReadPassIndex);
+			TestEqual(GraphName + TEXT(".EarlyJoinsAtGraphicsRead"), Result.JoinPassIndex, Result.GraphicsReadPassIndex);
 		}
 
 		if (TestGraph.bAsyncReadAfterExternalAccess)
 		{
-			TestEqual(GraphName + TEXT(".AsyncReadSeesEarlyWrite"), TestGraph.AsyncReadbackValue, TestGraph.Value);
+			TestEqual(GraphName + TEXT(".AsyncReadSeesEarlyWrite"), Result.AsyncReadbackValue, TestGraph.Value);
 		}
 
 		if (TestGraph.bAsyncReadOfExternalAccess)
 		{
-			TestEqual(GraphName + TEXT(".AsyncReadSeesPublishedWrite"), TestGraph.AsyncReadbackValue, ~TestGraph.Value);
+			TestEqual(GraphName + TEXT(".AsyncReadSeesPublishedWrite"), Result.AsyncReadbackValue, ~TestGraph.Value);
 		}
 
 		if (TestGraph.bExternalAccessAfterHandoff && TestGraph.ExternalAccessAfterHandoffPipelines == ERHIPipeline::All)
 		{
-			TestEqual(GraphName + TEXT(".HandedOffAgainAfterExternalAccess"), TestGraph.HandedOffAccessAfterGraph, ERHIAccess::SRVCompute);
-			TestEqual(GraphName + TEXT(".ReadableOnAllPipelinesAfterHandoff"), TestGraph.HandedOffPipelinesAfterGraph, ERHIPipeline::All);
+			TestEqual(GraphName + TEXT(".HandedOffAgainAfterExternalAccess"), Result.HandedOffAccessAfterGraph, ERHIAccess::SRVCompute);
+			TestEqual(GraphName + TEXT(".ReadableOnAllPipelinesAfterHandoff"), Result.HandedOffPipelinesAfterGraph, ERHIPipeline::All);
 		}
 
 		if (TestGraph.bExternalAccessAfterHandoff && TestGraph.ExternalAccessAfterHandoffPipelines == ERHIPipeline::Graphics)
 		{
-			TestEqual(GraphName + TEXT(".GraphicsExternalAccessKept"), TestGraph.HandedOffAccessAfterGraph, ERHIAccess::SRVCompute);
-			TestEqual(GraphName + TEXT(".GraphicsExternalAccessPipelinesKept"), TestGraph.HandedOffPipelinesAfterGraph, ERHIPipeline::Graphics);
+			TestEqual(GraphName + TEXT(".GraphicsExternalAccessKept"), Result.HandedOffAccessAfterGraph, ERHIAccess::SRVCompute);
+			TestEqual(GraphName + TEXT(".GraphicsExternalAccessPipelinesKept"), Result.HandedOffPipelinesAfterGraph, ERHIPipeline::Graphics);
 		}
 
 		if (TestGraph.ExpectedAccessAfterGraph != ERHIAccess::Unknown)
 		{
-			TestEqual(GraphName + TEXT(".HandedOffInFinalAccess"), TestGraph.AccessAfterGraph, TestGraph.ExpectedAccessAfterGraph);
+			TestEqual(GraphName + TEXT(".HandedOffInFinalAccess"), Result.AccessAfterGraph, TestGraph.ExpectedAccessAfterGraph);
 		}
 
 		if (TestGraph.bCopySourceAccessAfterEarlyPasses)
 		{
-			TestEqual(GraphName + TEXT(".CopySourceExternalAccessKept"), TestGraph.AccessAfterGraph, ERHIAccess::CopySrc);
+			TestEqual(GraphName + TEXT(".CopySourceExternalAccessKept"), Result.AccessAfterGraph, ERHIAccess::CopySrc);
 		}
 
 		if (TestGraph.bVertexStreamAccessAfterEarlyPasses)
 		{
-			TestTrue(GraphName + TEXT(".HandoffReadableAsVertexStream"), EnumHasAllFlags(TestGraph.AccessAfterGraph, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute));
+			TestTrue(GraphName + TEXT(".HandoffReadableAsVertexStream"), EnumHasAllFlags(Result.AccessAfterGraph, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVCompute));
 		}
 
 		if (TestGraph.bAllocateOnly)
 		{
-			TestTrue(GraphName + TEXT(".HandoffReadable"), EnumHasAllFlags(TestGraph.AccessAfterGraph, ERHIAccess::SRVCompute));
+			TestTrue(GraphName + TEXT(".HandoffReadable"), EnumHasAllFlags(Result.AccessAfterGraph, ERHIAccess::SRVCompute));
 		}
 
 		if (TestGraph.bCheckDependentJoin)
 		{
-			TestTrue(GraphName + TEXT(".EarlyJoins"), TestGraph.JoinPassIndex != MAX_uint32);
-			TestTrue(GraphName + TEXT(".EarlyJoinsAtDependentPass"), TestGraph.JoinPassIndex > TestGraph.IndependentPassIndex);
+			TestTrue(GraphName + TEXT(".EarlyJoins"), Result.JoinPassIndex != MAX_uint32);
+			TestTrue(GraphName + TEXT(".EarlyJoinsAtDependentPass"), Result.JoinPassIndex > Result.IndependentPassIndex);
 		}
 	}
 
@@ -1266,11 +1292,9 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		ERDGEarlyAsyncComputeStatus ExpectedDemotion = ERDGEarlyAsyncComputeStatus::None;
 		TUniquePtr<FRHIGPUTextureReadback> Readback;
 
-		uint32 ReadbackValue = 0;
 		const FRHIViewableResource* TextureRHI = nullptr;
-		int32 HoistedPassDelta = 0;
-		int32 ExpectedDemotionDelta = 0;
-		int32 QueueOrderPassDelta = 0;
+		int32 StatusDeltas[(int32)ERDGEarlyAsyncComputeStatus::Num] = {};
+		uint32 ReadbackValue = 0;
 		int32 NumWaitReports = 0;
 	};
 
@@ -1348,7 +1372,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 
 		AddEnqueueCopyPass(GraphBuilder, TestGraph.Readback.Get(), Texture);
 		GraphBuilder.SetEarlyAsyncComputeForkPoint();
-		ExecuteAndCountStatuses(GraphBuilder, TestGraph);
+		ExecuteAndCountStatuses(GraphBuilder, TestGraph.StatusDeltas);
 	}
 }
 
@@ -1440,12 +1464,12 @@ bool FRenderGraphEarlyAsyncComputeTextureTest::RunTest(const FString& Parameters
 		const FString GraphName = FString::Printf(TEXT("TextureGraph%d"), GraphIndex);
 		++GraphIndex;
 
-		TestEqual(GraphName + TEXT(".HoistedPasses"), TestGraph.HoistedPassDelta, TestGraph.ExpectedHoistedPasses);
+		TestEqual(GraphName + TEXT(".HoistedPasses"), TestGraph.StatusDeltas[(int32)ERDGEarlyAsyncComputeStatus::Early], TestGraph.ExpectedHoistedPasses);
 		TestEqual(GraphName + TEXT(".ReadbackSeesEarlyWrite"), TestGraph.ReadbackValue, TestGraph.Value);
 
 		if (TestGraph.ExpectedDemotion != ERDGEarlyAsyncComputeStatus::None)
 		{
-			TestTrue(GraphName + TEXT(".DemotionReason"), TestGraph.ExpectedDemotionDelta > 0);
+			TestTrue(GraphName + TEXT(".DemotionReason"), TestGraph.StatusDeltas[(int32)TestGraph.ExpectedDemotion] > 0);
 		}
 
 		if (GRDGValidation)
