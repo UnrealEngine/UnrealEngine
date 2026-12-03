@@ -98,7 +98,8 @@ class FPhysicsAssetSurfaceRenderableType : public IRenderableType
 
 		// Compute reference-pose bone transforms. Shapes without a valid preview mesh
 		// are placed at the origin (BoneCS = Identity).
-		const USkeletalMesh* PreviewMesh = PhysicsAsset->PreviewSkeletalMesh.Get();
+		// GetPreviewMesh loads the soft pointer if needed, PreviewSkeletalMesh.Get() returns null until something else loads the mesh
+		const USkeletalMesh* PreviewMesh = PhysicsAsset->GetPreviewMesh();
 		const TArray<FTransform> CSTransforms = ComputeReferencePoseCS(PreviewMesh);
 
 		int32 ShapeCounter = 0;
