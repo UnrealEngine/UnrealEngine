@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "PropertyAccessCheck.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #endif // WITH_EDITOR
 
 #if WITH_PYTHON
@@ -253,8 +254,14 @@ bool FWriteScope::PassesChecks(const FSoftObjectPath& Target)
 		return true;
 	}
 
-	// A class is subject to the class filter. One that is not loaded can't be judged by it, as that needs the class
-	if (const UClass* TargetClass = Cast<UClass>(Target.ResolveObject()))
+	// A class is subject to the class filter. One that is not loaded can't be judged by it, as that needs the class.
+	// Resolving only finds a loaded class, which a package save would otherwise forbid, and skip the filter.
+	const UClass* TargetClass = nullptr;
+	{
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		TargetClass = Cast<UClass>(Target.ResolveObject());
+	}
+	if (TargetClass)
 	{
 		if (!UE::PropertyEditor::IsClassAllowed(TargetClass))
 		{

@@ -16,6 +16,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/SoftObjectPath.h"
 
 // Compatibility switch, not a security boundary - script can set it. Registered here so every
@@ -184,6 +185,8 @@ namespace UE::PropertyEditor
 			return true;
 		}
 
+		// The filter only reads loaded classes and the asset registry, whose finds a package save would otherwise forbid.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		return GlobalFilter->IsClassAllowed(
 			FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
 #else
@@ -238,6 +241,9 @@ namespace UE::PropertyEditor
 	bool CanReferenceAsset(const UObject* Referencer, const FSoftObjectPath& Target)
 	{
 #if WITH_EDITOR
+		// Resolving Target and querying the asset registry only find objects already loaded, which a package save would
+		// otherwise forbid; neither loads.
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 		FAssetData TargetAssetData;
 		return Target.IsNull() || !FindReferencedAssetData(Target, TargetAssetData) || PassesAssetReferencePolicy(Referencer, TargetAssetData);
 #else

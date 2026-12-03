@@ -91,14 +91,16 @@ namespace UE::PropertyEditor
 	/**
 	 * Whether Class passes the global Class Viewer filter, the same one the editor's class pickers consult.
 	 * Permissive when no filter is registered; an invalid Class is never allowed. Like the CheckCan*Property
-	 * functions this never consults the CVar below; callers do.
+	 * functions this never consults the CVar below; callers do. Safe during a package save, but not while garbage
+	 * collection holds the object hash lock.
 	 */
 	PROPERTYEDITOR_API bool IsClassAllowed(const UClass* Class);
 
 	/**
 	 * Whether the project's asset reference policy lets Referencer reference Target, which need not be loaded.
 	 * Permissive when there is no policy, or nothing is known about Referencer or Target. Like the
-	 * CheckCan*Property functions this never consults the CVar below; callers do.
+	 * CheckCan*Property functions this never consults the CVar below; callers do. Safe during a package save, but
+	 * not while garbage collection holds the object hash lock.
 	 */
 	PROPERTYEDITOR_API bool CanReferenceAsset(const UObject* Referencer, const FSoftObjectPath& Target);
 
