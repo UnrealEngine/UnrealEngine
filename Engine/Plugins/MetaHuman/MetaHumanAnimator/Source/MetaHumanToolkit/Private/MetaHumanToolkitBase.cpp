@@ -25,6 +25,7 @@
 #include "AdvancedPreviewSceneModule.h"
 #include "Fonts/FontMeasure.h"
 #include "Editor.h"
+#include "EditorViewportClient.h"
 #include "Editor/Transactor.h"
 #include "LevelEditor.h"
 
@@ -171,7 +172,14 @@ FMetaHumanToolkitBase::~FMetaHumanToolkitBase()
 	{
 		TimelineSequencer->OnGlobalTimeChanged().RemoveAll(this);
 		TimelineSequencer->OnMovieSceneDataChanged().RemoveAll(this);
+		TimelineSequencer->OnPlayEvent().RemoveAll(this);
+		TimelineSequencer->OnStopEvent().RemoveAll(this);
+		TimelineSequencer->OnBeginScrubbingEvent().RemoveAll(this);
+		TimelineSequencer->OnEndScrubbingEvent().RemoveAll(this);
 	}
+
+	// The editor can be closed during playback, which would otherwise leave level editor audio forced on
+	SetForcedEditorAudio(false);
 
 	// Unregister Map Change Events
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
@@ -753,7 +761,17 @@ void FMetaHumanToolkitBase::CreateSequencerTimeline()
 
 	TimelineSequencer->OnMovieSceneDataChanged().AddRaw(this, &FMetaHumanToolkitBase::HandleSequencerMovieSceneDataChanged);
 	TimelineSequencer->OnGlobalTimeChanged().AddRaw(this, &FMetaHumanToolkitBase::HandleSequencerGlobalTimeChanged);
-	
+
+	// The sequence is unique to this toolkit, so its name keeps two open MetaHuman editors from clearing each other's override
+	ForcedAudioRealtimeOwner = Sequence->GetFName();
+
+	// Sequencer does not broadcast every playback status change, so the status is also checked whenever the timeline is evaluated
+	TimelineSequencer->OnPlayEvent().AddRaw(this, &FMetaHumanToolkitBase::UpdateForcedEditorAudio);
+	TimelineSequencer->OnStopEvent().AddRaw(this, &FMetaHumanToolkitBase::UpdateForcedEditorAudio);
+	TimelineSequencer->OnBeginScrubbingEvent().AddRaw(this, &FMetaHumanToolkitBase::UpdateForcedEditorAudio);
+	TimelineSequencer->OnEndScrubbingEvent().AddRaw(this, &FMetaHumanToolkitBase::UpdateForcedEditorAudio);
+	TimelineSequencer->OnGlobalTimeChanged().AddRaw(this, &FMetaHumanToolkitBase::UpdateForcedEditorAudio);
+
 	// Explicitly disable commands for undesired actions on tracks in MetaHuman sequencer
 	const FGenericCommands& Gen = FGenericCommands::Get();
 	FUIAction DisableAction = FUIAction(FExecuteAction(),FCanExecuteAction::CreateLambda([] { return false; }));
@@ -799,6 +817,47 @@ void FMetaHumanToolkitBase::ResetMovieSceneDisplayRate()
 		{
 			const FFrameRate InitialDisplayRate(1'000, 1'000);
 			MovieScene->SetDisplayRate(InitialDisplayRate);
+		}
+	}
+}
+
+void FMetaHumanToolkitBase::UpdateForcedEditorAudio()
+{
+	const EMovieScenePlayerStatus::Type PlaybackStatus = TimelineSequencer->GetPlaybackStatus();
+	const bool bIsPlayingOrScrubbing = PlaybackStatus == EMovieScenePlayerStatus::Playing || PlaybackStatus == EMovieScenePlayerStatus::Scrubbing;
+
+	// Only a timeline with an audio track needs level editor audio forced on
+	SetForcedEditorAudio(AudioMediaTrack != nullptr && bIsPlayingOrScrubbing);
+}
+
+void FMetaHumanToolkitBase::SetForcedEditorAudio(bool bInForceAudio)
+{
+	// Reapplied on every call while forced, since viewports created during playback start without the override
+	if ((!bInForceAudio && !bIsEditorAudioForced) || GEditor == nullptr)
+	{
+		return;
+	}
+
+	bIsEditorAudioForced = bInForceAudio;
+
+	// The timeline plays its audio track in the editor world, where muting level editor audio zeroes the application
+	// volume. Sequencer only lifts that for level editor sequencers, so this toolkit has to do it for its own timeline.
+	// The editor reads the override from whichever viewport has audio focus, which can be this toolkit's viewport or a
+	// level viewport, so it is set on all of them.
+	for (FEditorViewportClient* EditorViewportClient : GEditor->GetAllViewportClients())
+	{
+		if (EditorViewportClient == nullptr)
+		{
+			continue;
+		}
+
+		if (bInForceAudio)
+		{
+			EditorViewportClient->AddForcedAudioRealtime(ForcedAudioRealtimeOwner);
+		}
+		else
+		{
+			EditorViewportClient->RemoveForcedAudioRealtime(ForcedAudioRealtimeOwner);
 		}
 	}
 }

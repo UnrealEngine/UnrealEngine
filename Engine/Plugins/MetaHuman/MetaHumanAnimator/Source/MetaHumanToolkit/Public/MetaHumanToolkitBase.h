@@ -219,6 +219,18 @@ private:
 	  function will increase the value as new tracks get added
 	*/
 	UE_API void ResetMovieSceneDisplayRate();
+
+	/** Keeps the timeline's audio track audible while the timeline is playing or scrubbing, even when level editor audio is muted */
+	UE_API void UpdateForcedEditorAudio();
+
+	/** Adds or removes this toolkit's forced realtime audio override on the editor viewports */
+	UE_API void SetForcedEditorAudio(bool bInForceAudio);
+
+	/** Identifies this toolkit among the systems that force realtime audio on the editor viewports */
+	FName ForcedAudioRealtimeOwner;
+
+	/** True while this toolkit's forced realtime audio override is applied */
+	bool bIsEditorAudioForced = false;
 };
 
 #undef UE_API
