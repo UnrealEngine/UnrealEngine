@@ -745,6 +745,7 @@ void USocialToolkit::OnOwnerLoggedOut()
 			if (FriendsInterface.IsValid())
 			{
 				FriendsInterface->ClearOnFriendRemovedDelegates(this);
+				FriendsInterface->ClearOnFriendsChangeDelegates(LocalUserNum, this);
 				FriendsInterface->ClearOnDeleteFriendCompleteDelegates(LocalUserNum, this);
 
 				FriendsInterface->ClearOnInviteReceivedDelegates(this);
@@ -1073,7 +1074,8 @@ void USocialToolkit::HandlePresenceReceived(const FUniqueNetId& UserId, const TS
 		}
 		else if (SubsystemType == ESocialSubsystem::Platform)
 		{
-			UE_LOGF(LogParty, Error, "Platform presence received for UserId [%ls], but existing SocialUser could not be found.", *UserId.ToDebugString());
+			// A platform friend has no SocialUser while unlinked to a primary account (or while its id mapping is in flight)
+			UE_LOGF(LogParty, Verbose, "Platform presence received for UserId [%ls], but existing SocialUser could not be found.", *UserId.ToDebugString());
 		}
 	}
 	else
@@ -1249,10 +1251,14 @@ void USocialToolkit::HandleFriendRemoved(const FUniqueNetId& LocalUserId, const 
 {
 	if (LocalUserId == *GetLocalUserNetId(SubsystemType))
 	{
-		USocialUser* FormerFriend = FindUser(FriendId.AsShared());
-		if (ensure(FormerFriend))
+		// A platform friend has no SocialUser while unlinked to a primary account (or while its id mapping is in flight)
+		if (USocialUser* FormerFriend = FindUser(FriendId.AsShared()))
 		{
 			FormerFriend->NotifyUserUnfriended(SubsystemType);
+		}
+		else if (ensure(SubsystemType == ESocialSubsystem::Platform))
+		{
+			UE_LOGF(LogParty, Verbose, "SocialToolkit [%d] friend removed with no SocialUser: FriendId=[%ls], Subsystem=[%ls]", GetLocalUserNum(), *FriendId.ToDebugString(), ToString(SubsystemType));
 		}
 	}
 }
