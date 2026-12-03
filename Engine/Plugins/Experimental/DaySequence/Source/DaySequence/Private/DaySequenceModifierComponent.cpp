@@ -92,6 +92,25 @@ namespace UE::DaySequence
 		// @todo: unsupported shape?
 		return (InWorldPosition - ShapeComponent->GetComponentLocation()).Length();
 	}
+
+	float ComputeSubtractiveShapeWeight(float SignedDistance, float BlendAmount)
+	{
+		if (BlendAmount <= 0.f)
+		{
+			return SignedDistance <= 0.f ? 1.f : 0.f;
+		}
+		return FMath::Clamp(1.f - SignedDistance / BlendAmount, 0.f, 1.f);
+	}
+
+	float ApplySubtractiveWeights(float BaseWeight, TConstArrayView<float> SubtractiveWeights)
+	{
+		float MaxSubtractiveWeight = 0.f;
+		for (const float SubtractiveWeight : SubtractiveWeights)
+		{
+			MaxSubtractiveWeight = FMath::Max(MaxSubtractiveWeight, FMath::Clamp(SubtractiveWeight, 0.f, 1.f));
+		}
+		return FMath::Clamp(FMath::Clamp(BaseWeight, 0.f, 1.f) * (1.f - MaxSubtractiveWeight), 0.f, 1.f);
+	}
 	
 	static TAutoConsoleVariable<bool> CVarModifierDisableWhenInvisible(
 		TEXT("DaySequence.Modifier.DisableWhenInvisible"),
@@ -1152,13 +1171,25 @@ bool UDaySequenceModifierComponent::GetBlendPosition(FVector& InPosition) const
 
 TArray<UShapeComponent*> UDaySequenceModifierComponent::GetVolumeShapeComponents() const
 {
-	TArray<UShapeComponent*> ResolvedVolumeShapeComponents;
-	ResolvedVolumeShapeComponents.Reserve(VolumeShapeComponents.Num());
-	
+	return ResolveCachedShapes(false);
+}
+
+TArray<UShapeComponent*> UDaySequenceModifierComponent::GetSubtractiveVolumeShapeComponents() const
+{
+	return ResolveCachedShapes(true);
+}
+
+TArray<UShapeComponent*> UDaySequenceModifierComponent::ResolveCachedShapes(bool bSubtractive) const
+{
 	if (bCachedExternalShapesInvalid)
 	{
 		UpdateCachedExternalShapes();
 	}
+
+	const TArray<TWeakObjectPtr<UShapeComponent>>& CachedShapes = bSubtractive ? CachedSubtractiveShapes : CachedExternalShapes;
+
+	TArray<UShapeComponent*> ResolvedVolumeShapeComponents;
+	ResolvedVolumeShapeComponents.Reserve(CachedShapes.Num());
 	
 #if WITH_EDITOR
 	// We don't expect changes to VolumeShapeComponents or CachedExternalShapes during play.
@@ -1170,7 +1201,7 @@ TArray<UShapeComponent*> UDaySequenceModifierComponent::GetVolumeShapeComponents
 	// This loop serves two purposes:
 	// 1) Go ahead and move from weak object ptr to raw pointer so the caller doesn't have to.
 	// 2) Determine if CachedExternalShapes is invalid so we can recache (occurs when reference shape component is deleted).
-	for (TWeakObjectPtr<UShapeComponent> Shape : CachedExternalShapes)
+	for (TWeakObjectPtr<UShapeComponent> Shape : CachedShapes)
 	{
 		if (UShapeComponent* ValidShape = Shape.Get())
 		{
@@ -1194,7 +1225,7 @@ TArray<UShapeComponent*> UDaySequenceModifierComponent::GetVolumeShapeComponents
 		checkNoRecursion();
 		bCachedExternalShapesInvalid = true;
 		UpdateCachedExternalShapes();
-		return GetVolumeShapeComponents();
+		return ResolveCachedShapes(bSubtractive);
 	}
 #endif
 	
@@ -1249,6 +1280,16 @@ float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 			for (const UShapeComponent* Shape : GetVolumeShapeComponents())
 			{
 				InternalBlendWeight = FMath::Max(InternalBlendWeight, GetBlendWeightForShape(Shape));
+			}
+
+			if (InternalBlendWeight > 0.f && !SubtractiveVolumeShapeComponents.IsEmpty())
+			{
+				TArray<float, TInlineAllocator<4>> SubtractiveWeights;
+				for (const UShapeComponent* Shape : GetSubtractiveVolumeShapeComponents())
+				{
+					SubtractiveWeights.Add(UE::DaySequence::ComputeSubtractiveShapeWeight(UE::DaySequence::ComputeSignedDistance(Shape, BlendPosition), BlendAmount));
+				}
+				InternalBlendWeight = UE::DaySequence::ApplySubtractiveWeights(InternalBlendWeight, SubtractiveWeights);
 			}
 		}
 		else
@@ -1362,18 +1403,24 @@ void UDaySequenceModifierComponent::UpdateCachedExternalShapes() const
 {
 	check (bCachedExternalShapesInvalid)
 	
-	CachedExternalShapes.Reset();
-	
-	for (const FComponentReference& ComponentRef : VolumeShapeComponents)
+	auto CacheShapes = [this](const TArray<FComponentReference>& ComponentRefs, TArray<TWeakObjectPtr<UShapeComponent>>& OutCachedShapes)
 	{
-		if (ComponentRef.PathToComponent.Len() != 0 || ComponentRef.ComponentProperty != NAME_None || !ComponentRef.OverrideComponent.IsExplicitlyNull())
+		OutCachedShapes.Reset();
+
+		for (const FComponentReference& ComponentRef : ComponentRefs)
 		{
-			if (UShapeComponent* ResolvedShape = Cast<UShapeComponent>(ComponentRef.GetComponent(GetOwner())); IsValid(ResolvedShape))
+			if (ComponentRef.PathToComponent.Len() != 0 || ComponentRef.ComponentProperty != NAME_None || !ComponentRef.OverrideComponent.IsExplicitlyNull())
 			{
-				CachedExternalShapes.Add(ResolvedShape);
+				if (UShapeComponent* ResolvedShape = Cast<UShapeComponent>(ComponentRef.GetComponent(GetOwner())); IsValid(ResolvedShape))
+				{
+					OutCachedShapes.Add(ResolvedShape);
+				}
 			}
 		}
-	}
+	};
+
+	CacheShapes(VolumeShapeComponents, CachedExternalShapes);
+	CacheShapes(SubtractiveVolumeShapeComponents, CachedSubtractiveShapes);
 
 	bCachedExternalShapesInvalid = false;
 }
