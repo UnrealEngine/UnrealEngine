@@ -3,6 +3,7 @@
 #include "NessBindEnum.h"
 #include "NessBindInstancedStruct.h"
 #include "NessBindStruct.h"
+#include "NessDrainBinding.h"
 #include "NessLog.h"
 #include "NessRegister.h"
 #include "NessRoundtripTest.h"
@@ -641,6 +642,7 @@ struct FNessBindingScope
 
 static TUniquePtr<FNessBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<DbgVis::FIdScope> DebugIdScopePtr = nullptr;
+static FDelegateHandle GPostGarbageCollectHandle;
 
 void DispatchDefaultBinds()
 {
@@ -728,6 +730,8 @@ static void StartupUObject()
 	
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GIds.Indexer, "SensName");
 	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
+	GPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&DrainBindings);
+
 	InitBatchedProperties();
 	SetPropertyBindMode(BindMode);
 	PatchUeLoadSaveSettings();
@@ -742,6 +746,9 @@ void ShutdownUObject()
 #if UE_WITH_NESS
 	SetEngineHooks(EHookMode::None);
 #endif
+
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(GPostGarbageCollectHandle);
+	GPostGarbageCollectHandle.Reset();
 
 	BindingScopePtr.Reset();
 	DebugIdScopePtr.Reset();
