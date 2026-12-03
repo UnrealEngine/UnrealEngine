@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Debug/DebugDrawComponent.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "DebugRenderSceneProxy.h"
 #include "Engine/World.h"
 #include "ZoneGraphTypes.h"
@@ -95,7 +96,7 @@ protected:
 
 #if UE_ENABLE_DEBUG_DRAWING
 	UE_API virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
-	FDelegateHandle CanvasDebugDrawDelegateHandle;
+	FDebugDrawerHandle CanvasDebugDrawDelegateHandle;
 #endif
 	
 	UPROPERTY(EditAnywhere, Category = Debug)

@@ -63,7 +63,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 				bIsClosed = AutoRTFM::IsClosed();
 			});
 
-			FDelegateHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
+			FDebugDrawerHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
 
 			FEngineShowFlags EngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 
@@ -92,7 +92,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 				bHit = true;
 			});
 
-			FDelegateHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
+			FDebugDrawerHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
 
 			UDebugDrawService::Unregister(Handle);
 		});
@@ -120,7 +120,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 				bHit = true;
 			});
 
-			FDelegateHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
+			FDebugDrawerHandle Handle = UDebugDrawService::Register(TEXT("Tonemapper"), Delegate);
 
 			AutoRTFM::AbortTransaction();
 		});

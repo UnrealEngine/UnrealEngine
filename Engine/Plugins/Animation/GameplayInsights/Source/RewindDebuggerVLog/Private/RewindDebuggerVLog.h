@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Debug/DebugDrawerHandle.h"
 #include "IRewindDebuggerExtension.h"
 // Needed for TStrongObjectPtr which requires complete type
 #include "Engine/Font.h"
@@ -105,7 +106,7 @@ private:
 	/** GFrameCounter of the last replay dispatch that emitted world shapes; gates emission to once per game frame across viewports. */
 	uint64 LastShapeEmitFrame = MAX_uint64;
 
-	FDelegateHandle DelegateHandle;
+	FDebugDrawerHandle DelegateHandle;
 	FDelegateHandle ToolMenuRegistrationHandle;
 	TStrongObjectPtr<UFont> MonospaceFont;
 	TSharedPtr<UE::RewindDebugger::SLogCategoryFilter> LogCategoryFilterWidget;

@@ -6,6 +6,7 @@
 #include "ZoneGraphTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "DebugRenderSceneProxy.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "ZoneGraphRenderingComponent.generated.h"
 
 #define UE_API ZONEGRAPH_API
@@ -87,7 +88,7 @@ protected:
 
 protected:
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	FDelegateHandle DebugTextDrawingDelegateHandle;
+	FDebugDrawerHandle DebugTextDrawingDelegateHandle;
 #endif
 
 	bool bPreviousShowNavigation;

@@ -707,7 +707,7 @@ FDebugDrawer FDebugDrawer::MakeScreenDebugDrawer(const float Scale)
 
 	TSharedPtr<FDebugDrawerCanvasBuffer> Buffer = MakeShared<FDebugDrawerCanvasBuffer>();
 
-	const FDelegateHandle Delegate = UDebugDrawService::Register(TEXT("GameplayDebug"),
+	const FDebugDrawerHandle Delegate = UDebugDrawService::Register(TEXT("GameplayDebug"),
 		FDebugDrawDelegate::CreateLambda([BufferWeak = Buffer.ToWeakPtr()](UCanvas* Canvas, APlayerController* Controller)
 			{
 				if (Canvas)

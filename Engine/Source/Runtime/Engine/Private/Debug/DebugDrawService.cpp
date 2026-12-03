@@ -17,11 +17,11 @@ UDebugDrawService::UDebugDrawService(const FObjectInitializer& ObjectInitializer
 {
 }
 
-FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawDelegate& NewDelegate)
+FDebugDrawerHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawDelegate& NewDelegate)
 {
 	const int32 Index = FEngineShowFlags::FindIndexByName(Name);
 
-	FDelegateHandle Result;
+	FDebugDrawerHandle Result;
 
 	if (Index != INDEX_NONE)
 	{
@@ -40,20 +40,20 @@ FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawD
 			Delegates.Insert(new FFlagDelegates{ (uint32)Index }, Position);
 		}
 
-		Result = Delegates[Position].Delegate.Add(NewDelegate);
+		Result.Handle = Delegates[Position].Delegate.Add(NewDelegate);
 	}
 
 	return Result;
 }
 
-void UDebugDrawService::Unregister(const FDelegateHandle HandleToRemove)
+void UDebugDrawService::Unregister(const FDebugDrawerHandle HandleToRemove)
 {
 	UE::TScopeLock ScopeLock(DelegatesLock);
 
 	// Keep empty entries so a delegate can unregister while Draw iterates them
 	for (FFlagDelegates& FlagDelegates : Delegates)
 	{
-		if (FlagDelegates.Delegate.Remove(HandleToRemove))
+		if (FlagDelegates.Delegate.Remove(HandleToRemove.Handle))
 		{
 			break;
 		}

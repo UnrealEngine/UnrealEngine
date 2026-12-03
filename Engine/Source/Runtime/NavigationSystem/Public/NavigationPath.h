@@ -5,6 +5,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "NavigationData.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "NavigationPath.generated.h"
 
 class APlayerController;
@@ -36,7 +37,7 @@ private:
 	uint32 bDebugDrawingEnabled : 1;
 	FColor DebugDrawingColor;
 
-	FDelegateHandle DrawDebugDelegateHandle;
+	FDebugDrawerHandle DrawDebugDelegateHandle;
 
 protected:
 	FNavPathSharedPtr SharedPath;

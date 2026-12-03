@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Debug/CameraDebugBlockStorage.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "GameplayCameras.h"
 #include "IRewindDebugger.h"
 #include "IRewindDebuggerExtension.h"
@@ -42,7 +43,7 @@ private:
 
 private:
 
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 	double LastTraceTime = 0.f;
 
 	FLevelEditorModule* LevelEditorModule = nullptr;

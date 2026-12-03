@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Stats/Stats.h"
@@ -102,10 +103,10 @@ private:
 #endif // WITH_EDITOR
 
 	/** Debug draw registration per watched show flag. */
-	TMap<FName, FDelegateHandle> ShowFlagHandles;
+	TMap<FName, FDebugDrawerHandle> ShowFlagHandles;
 
 	/** Debug draw registration for the evaluators show flag. */
-	FDelegateHandle EvaluatorsDrawHandle;
+	FDebugDrawerHandle EvaluatorsDrawHandle;
 
 	/** Time each watched show flag was last seen on in a viewport of this world. */
 	TMap<FName, double> LastShowFlagActivity;

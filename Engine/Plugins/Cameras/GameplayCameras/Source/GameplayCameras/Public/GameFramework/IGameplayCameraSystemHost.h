@@ -5,6 +5,7 @@
 #include "Camera/CameraTypes.h"
 #include "Core/CameraRigInstanceID.h"
 #include "Core/CameraShakeInstanceID.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "GameplayCameras.h"
 #include "Services/CameraActionInstanceID.h"
 #include "Templates/SharedPointerFwd.h"
@@ -147,7 +148,7 @@ private:
 private:
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 };
 

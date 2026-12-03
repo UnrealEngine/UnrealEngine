@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Chaos/Declares.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "SpatialReadinessAPI.h"
 #include "SpatialReadinessSimCallback.h"
@@ -49,7 +50,7 @@ public:
 #endif
 
 #if WITH_EDITOR
-	FDelegateHandle OnDebugDrawDelegateHandle;
+	FDebugDrawerHandle OnDebugDrawDelegateHandle;
 	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 #endif
 

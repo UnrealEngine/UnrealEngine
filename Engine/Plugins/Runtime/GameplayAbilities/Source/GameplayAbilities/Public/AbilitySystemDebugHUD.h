@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "UObject/ObjectMacros.h"
 #include "GameFramework/HUD.h"
 #include "GameplayTagContainer.h"
@@ -177,7 +178,7 @@ private:
 
 	static TSubclassOf<AAbilitySystemDebugHUD> HUDClass;
 	
-	static FDelegateHandle DrawDebugDelegateHandle;
+	static FDebugDrawerHandle DrawDebugDelegateHandle;
 
 };
 

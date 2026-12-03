@@ -99,7 +99,7 @@ namespace NiagaraDebugLocal
 		return EffectType && EffectType->GetName().MatchesWildcard(Settings.EffectTypeFilter);
 	}
 
-	static FDelegateHandle	GDebugDrawHandle;
+	static FDebugDrawerHandle	GDebugDrawHandle;
 	static int32			GDebugDrawHandleUsers = 0;
 
 	static const TCHAR*		GCompileForEditString = TEXT(" [EditMode]");

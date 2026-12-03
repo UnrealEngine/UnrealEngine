@@ -170,7 +170,7 @@ static void DrawDebugTrackingSensorLocations(UCanvas* Canvas, APlayerController*
 
 static void ShowTrackingSensors(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
 {
-	static FDelegateHandle Handle;
+	static FDebugDrawerHandle Handle;
 	if (Args.Num())
 	{
 		bool bShouldEnable = FCString::ToBool(*Args[0]);
@@ -484,7 +484,7 @@ static void DrawDebugFrustums(UCanvas* Canvas, APlayerController* PlayerControll
 
 static void DrawFrustums(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
 {
-	static FDelegateHandle Handle;
+	static FDebugDrawerHandle Handle;
 	if (!Handle.IsValid())
 	{
 		Handle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateStatic(DrawDebugFrustums));

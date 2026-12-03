@@ -9,6 +9,7 @@
 
 #include "PrimitiveSceneProxy.h"
 #include "SceneView.h"
+#include "Debug/DebugDrawerHandle.h"
 
 struct FDynamicMeshVertex;
 struct FConvexVolume;
@@ -480,7 +481,7 @@ protected:
 
 protected:
 	FDebugDrawDelegate DebugTextDrawingDelegate;
-	FDelegateHandle DebugTextDrawingDelegateHandle;
+	FDebugDrawerHandle DebugTextDrawingDelegateHandle;
 	enum EState
 	{
 		UndefinedState,

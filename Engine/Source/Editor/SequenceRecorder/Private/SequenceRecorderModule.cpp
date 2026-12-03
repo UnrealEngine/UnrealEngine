@@ -877,7 +877,7 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 #endif
 	FDelegateHandle PostEditorTickHandle;
 
-	FDelegateHandle DrawDebugDelegateHandle;
+	FDebugDrawerHandle DrawDebugDelegateHandle;
 
 	FDelegateHandle LevelEditorTabManagerChangedHandle;
 

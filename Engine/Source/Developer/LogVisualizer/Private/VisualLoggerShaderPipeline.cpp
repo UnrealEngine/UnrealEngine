@@ -22,7 +22,7 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 	// Module-level dispatch state: one UDebugDrawService "VisLog" registration drives every AVisualLoggerRenderingActorBase subclass that opted in.
 	// Game-thread only - UDebugDrawService::Draw and AActor ctor/dtor both run on GT, so no locking around GTimelineSources.
 	static TArray<AVisualLoggerRenderingActorBase*> GTimelineSources;
-	static FDelegateHandle GTimelineDispatchHandle;
+	static FDebugDrawerHandle GTimelineDispatchHandle;
 
 	// A/B gate for the SVisualLogger shader-pipeline migration; on by default, validated against the legacy scene-proxy path.
 	// When 1, CreateDebugSceneProxy returns nullptr and the module-level "VisLog" UDebugDrawService callback emits shapes + labels via IDebugDrawShapeSink (-> UE::DebugDraw::* + FLabelPool).

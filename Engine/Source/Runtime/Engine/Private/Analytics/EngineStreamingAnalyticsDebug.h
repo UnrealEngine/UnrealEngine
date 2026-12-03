@@ -7,6 +7,7 @@
 #if !UE_BUILD_SHIPPING
 
 #include "Analytics/EngineStreamingAnalytics.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 
 class APlayerController;
@@ -37,7 +38,7 @@ namespace UE::Analytics::Streaming
 
 		static const TCHAR* SlotDisplayName(EStreamingQualitySlot Slot);
 
-		FDelegateHandle DrawHandle;
+		FDebugDrawerHandle DrawHandle;
 	};
 } // namespace UE::Analytics::Streaming
 

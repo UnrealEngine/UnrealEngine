@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebuggerExtension.h"
@@ -96,6 +97,6 @@ private:
 	/** Frame in which DebugDraw last submitted lines; every viewport callback in a frame draws into the same world, so later ones skip. */
 	mutable uint64 LastDrawFrame = 0;
 
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 	TArray<IConsoleObject*> ConsoleObjects;
 };

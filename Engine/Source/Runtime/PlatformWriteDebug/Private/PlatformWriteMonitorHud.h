@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "PlatformWriteMonitorModule.h"
 
@@ -60,7 +61,7 @@ private:
 	// Alpha applied to every bar except the newest (rightmost) minute which is drawn at full alpha.
 	static constexpr float OldBarAlphaScale = 0.85f;
 
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 };
 
 #endif // !UE_BUILD_SHIPPING

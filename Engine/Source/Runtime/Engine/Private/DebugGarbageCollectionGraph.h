@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Engine/Canvas.h"
 #include <vector>
 
@@ -31,5 +32,5 @@ private:
 		{0, 0}
     };
 
-	FDelegateHandle DrawHandle;
+	FDebugDrawerHandle DrawHandle;
 };

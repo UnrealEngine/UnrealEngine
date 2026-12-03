@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "MassCommonTypes.h"
 #include "Mass/EntityQuery.h"
 #include "Mass/ArchetypeCompositionTypes.h"
@@ -107,7 +108,7 @@ protected:
 	/** Render-thread-friendly text overlay via UDebugDrawService, fires every viewport draw (including PIE pause). */
 	void DrawDebugTextCallback(UCanvas* Canvas, APlayerController* PC);
 
-	FDelegateHandle DebugTextDrawHandle;
+	FDebugDrawerHandle DebugTextDrawHandle;
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 private:

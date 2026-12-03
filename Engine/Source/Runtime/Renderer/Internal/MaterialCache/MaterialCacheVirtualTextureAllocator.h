@@ -10,6 +10,7 @@
 #include "MaterialCache/MaterialCacheResidency.h"
 #include "MaterialCache/MaterialCacheStats.h"
 #include "Misc/Guid.h"
+#include "Debug/DebugDrawerHandle.h"
 
 class FMaterialCacheVirtualProducer;
 class FVirtualTextureProducer;
@@ -153,7 +154,7 @@ private:
 	
 #if !UE_BUILD_SHIPPING
 	void DrawDebugDisplay(class UCanvas*, class APlayerController*);
-	FDelegateHandle	DrawDelegate;
+	FDebugDrawerHandle	DrawDelegate;
 #endif // !UE_BUILD_SHIPPING
 	
 private:

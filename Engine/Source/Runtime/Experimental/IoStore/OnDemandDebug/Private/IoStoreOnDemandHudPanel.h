@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Templates/UniquePtr.h"
@@ -63,7 +64,7 @@ private:
 	/** Samples the HTTP throughput, advances the history by the sample-marker delta (buckets elapsed since the last poll), and returns this frame's readout. */
 	FThroughputReadout UpdateThroughputHistory();
 
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 
 #if !UE_BUILD_SHIPPING
 	/** Persists the hud's customization cvars across sessions and provides the iax.HudResetToDefault command. */

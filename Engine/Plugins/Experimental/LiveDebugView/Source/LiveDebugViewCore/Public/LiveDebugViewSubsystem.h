@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/Delegate.h"
 #include "LiveDebugTracker.h"
 #include "LiveDebugViewResult.h"
@@ -306,5 +307,5 @@ private:
 	TMap<int32, FCompletedResponse> CompletedResponses;
 	double SecondsUntilReplicatorSync = 0.0;
 	double SecondsUntilTrackerSend = 0.0;
-	FDelegateHandle DebugDrawHandle;
+	FDebugDrawerHandle DebugDrawHandle;
 };

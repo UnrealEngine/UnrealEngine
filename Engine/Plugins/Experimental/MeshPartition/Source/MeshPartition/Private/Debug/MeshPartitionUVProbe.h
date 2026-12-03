@@ -7,6 +7,7 @@
 #if UE_ENABLE_DEBUG_DRAWING
 
 #include "Containers/Array.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/UniquePtr.h"
 
@@ -36,7 +37,7 @@ private:
 	void Draw(UCanvas* Canvas, APlayerController* PlayerController);
 
 	/** Registration owned by this probe in UDebugDrawService. */
-	FDelegateHandle DrawHandle;
+	FDebugDrawerHandle DrawHandle;
 
 	/** Up to four recent collision-section caches, shared by the editor and runtime viewport callbacks. */
 	TArray<TUniquePtr<UVProbe::FSectionCache>> Sections;

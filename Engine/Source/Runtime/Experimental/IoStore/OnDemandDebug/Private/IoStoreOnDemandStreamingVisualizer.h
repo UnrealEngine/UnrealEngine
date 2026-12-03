@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoChunkId.h"
 #include "IO/OnDemandDebugEvents.h"
@@ -382,7 +383,7 @@ private:
 	FDelegateHandle EnabledCVarChangedHandle;
 	FDelegateHandle DumpCVarChangedHandle;
 	FDelegateHandle RequestEventHandle;
-	FDelegateHandle DebugDrawHandle;
+	FDebugDrawerHandle DebugDrawHandle;
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	FMutex PendingEventsMutex;

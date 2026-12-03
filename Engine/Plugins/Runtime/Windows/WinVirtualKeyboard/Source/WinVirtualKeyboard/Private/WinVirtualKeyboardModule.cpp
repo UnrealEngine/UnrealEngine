@@ -280,7 +280,7 @@ private:
 	FTSTicker::FDelegateHandle DeferredShowDelegate;
 
 #if WITH_DEBUG_DRAW
-	FDelegateHandle DebugDrawDelegate;
+	FDebugDrawerHandle DebugDrawDelegate;
 #endif
 };
 

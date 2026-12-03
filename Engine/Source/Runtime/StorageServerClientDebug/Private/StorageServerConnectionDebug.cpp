@@ -528,7 +528,7 @@ public:
 
 
 	TUniquePtr<FStorageServerConnectionDebug> ConnectionDebug;
-	FDelegateHandle OnDrawDebugHandle;
+	FDebugDrawerHandle OnDrawDebugHandle;
 
 	TUniquePtr<FRunnableThread> Thread;
 	FEvent* ThreadStopEvent = nullptr;

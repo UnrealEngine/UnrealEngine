@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #if !UE_BUILD_SHIPPING
+#include "Debug/DebugDrawerHandle.h"
 #include "Misc/CoreDelegates.h"
 #endif
 #include "RHI.h"
@@ -333,7 +334,7 @@ private:
 	void GetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);
 	FDelegateHandle OnScreenMessageDelegateHandle;
 	void DrawResidencyHud(class UCanvas*, class APlayerController*);
-	FDelegateHandle	DrawResidencyHudDelegateHandle;
+	FDebugDrawerHandle	DrawResidencyHudDelegateHandle;
 	void UpdateCsvStats();
 #endif
 };

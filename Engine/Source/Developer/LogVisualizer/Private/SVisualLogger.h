@@ -4,6 +4,7 @@
 #include "VisualLogger/VisualLoggerDefines.h"
 
 #if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+#include "Debug/DebugDrawerHandle.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Input/Reply.h"
@@ -141,7 +142,7 @@ protected:
 	FDelegateHandle PostWorldInitializationHandle;
 #endif
 
-	FDelegateHandle DrawOnCanvasDelegateHandle;
+	FDebugDrawerHandle DrawOnCanvasDelegateHandle;
 	TWeakObjectPtr<class UWorld> LastUsedWorld;
 
 	TArray<TWeakObjectPtr<const class AVisualLoggerFilterVolume>> FilterVolumesInLastUsedWorld;

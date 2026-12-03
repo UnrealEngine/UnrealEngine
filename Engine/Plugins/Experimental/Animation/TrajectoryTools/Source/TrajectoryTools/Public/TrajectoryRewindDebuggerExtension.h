@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
@@ -89,7 +90,7 @@ private:
 	} State;
 	
 	TArray<FColor> DebugDrawColors;
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 	TWeakObjectPtr<UWorld> WorldToVisualize;
 	TSharedPtr<SWindow> BakeOutWindow;
 	

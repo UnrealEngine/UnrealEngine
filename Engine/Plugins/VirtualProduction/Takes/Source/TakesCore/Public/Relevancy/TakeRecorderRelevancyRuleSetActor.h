@@ -16,6 +16,7 @@
 #include "UObject/SoftObjectPtr.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #endif // UE_ENABLE_DEBUG_DRAWING
 
@@ -159,7 +160,7 @@ private:
 	void OnDebugDraw(UCanvas* InCanvas, APlayerController* InPlayerController);
 
 	/** Handle of the debug draw registration. */
-	FDelegateHandle DebugDrawHandle;
+	FDebugDrawerHandle DebugDrawHandle;
 #endif // UE_ENABLE_DEBUG_DRAWING
 
 	/** Template the evaluators are created from. Changing it creates new evaluators, discarding any settings changed on this actor. */

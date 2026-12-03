@@ -41,7 +41,7 @@ namespace UnrealCanvasSpatialAnnotation
 	namespace
 	{
 		bool            GLabelsVisible = true;
-		FDelegateHandle GLabelHandle;
+		FDebugDrawerHandle GLabelHandle;
 
 		// UDebugDrawService draws no hit proxies, so the last draw's rects ARE the hit surface.
 		struct FLabelHitBox

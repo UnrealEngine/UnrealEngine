@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Debug/DebugDrawerHandle.h"
 
 #include "Modules/ModuleManager.h"
 #include "EngineDefines.h"
@@ -538,7 +539,7 @@ struct FDebugDrawerCanvasBuffer
 	UE_API void Flush(FCanvas* Canvas);
 
 	/** Delegate used to draw to a canvas somewhere */
-	FDelegateHandle Delegate;
+	FDebugDrawerHandle Delegate;
 
 	/** Scale to draw to the screen */
 	float Scale = 1.0f;

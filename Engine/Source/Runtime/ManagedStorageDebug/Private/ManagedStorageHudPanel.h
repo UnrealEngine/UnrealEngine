@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -99,7 +100,7 @@ private:
 	/** UDebugDrawService callback. Invoked during the viewport draw, when the debug canvas is valid. */
 	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 
-	FDelegateHandle DebugDrawDelegateHandle;
+	FDebugDrawerHandle DebugDrawDelegateHandle;
 
 #if !UE_BUILD_SHIPPING
 	/** Persists the panel's customization cvars across sessions and provides the ManagedStorage.Hud.ResetSettings command. */

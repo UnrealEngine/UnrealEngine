@@ -33,7 +33,7 @@ namespace
 
 bool AAbilitySystemDebugHUD::bEnableBasicHUD = false;
 
-FDelegateHandle AAbilitySystemDebugHUD::DrawDebugDelegateHandle;
+FDebugDrawerHandle AAbilitySystemDebugHUD::DrawDebugDelegateHandle;
 
 TSubclassOf<AAbilitySystemDebugHUD> AAbilitySystemDebugHUD::HUDClass = AAbilitySystemDebugHUD::StaticClass();
 

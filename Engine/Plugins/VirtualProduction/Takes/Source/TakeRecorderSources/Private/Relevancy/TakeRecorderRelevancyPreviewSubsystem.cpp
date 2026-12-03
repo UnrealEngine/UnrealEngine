@@ -120,7 +120,7 @@ void UTakeRecorderRelevancyPreviewSubsystem::Deinitialize()
 #endif // WITH_EDITOR
 
 #if UE_ENABLE_DEBUG_DRAWING
-	for (const TPair<FName, FDelegateHandle>& Entry : ShowFlagHandles)
+	for (const TPair<FName, FDebugDrawerHandle>& Entry : ShowFlagHandles)
 	{
 		UDebugDrawService::Unregister(Entry.Value);
 	}
@@ -211,7 +211,7 @@ void UTakeRecorderRelevancyPreviewSubsystem::WatchShowFlag(FName InShowFlagName)
 	}
 
 	// An unregistered show flag name yields an invalid handle, which would never be drawn under and so would watch nothing forever.
-	const FDelegateHandle Handle = UDebugDrawService::Register(*InShowFlagName.ToString(), FDebugDrawDelegate::CreateUObject(this, &UTakeRecorderRelevancyPreviewSubsystem::HandleShowFlagDraw, InShowFlagName));
+	const FDebugDrawerHandle Handle = UDebugDrawService::Register(*InShowFlagName.ToString(), FDebugDrawDelegate::CreateUObject(this, &UTakeRecorderRelevancyPreviewSubsystem::HandleShowFlagDraw, InShowFlagName));
 	if (ensureMsgf(Handle.IsValid(), TEXT("'%s' is not a registered show flag, so its relevancy cannot be previewed."), *InShowFlagName.ToString()))
 	{
 		ShowFlagHandles.Add(InShowFlagName, Handle);

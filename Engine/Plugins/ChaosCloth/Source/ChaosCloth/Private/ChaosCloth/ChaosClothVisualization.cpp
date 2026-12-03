@@ -381,7 +381,7 @@ namespace Chaos
 		TMap<FKey, FBlock> Blocks;
 		TMap<FKey, FLabel> Labels;
 		float MaxUnscaledTextWidth = 0.f;
-		FDelegateHandle DrawHandle;  // Must stay the last member. Draw can be called as soon as its initializer registers it
+		FDebugDrawerHandle DrawHandle;  // Must stay the last member. Draw can be called as soon as its initializer registers it
 	};
 
 	// Delay loading materials to their first point of use to avoid causing sync flush issues and slow loading when starting PIE

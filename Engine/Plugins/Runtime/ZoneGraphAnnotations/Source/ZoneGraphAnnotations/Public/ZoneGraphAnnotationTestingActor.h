@@ -4,6 +4,7 @@
 
 #include "GameFramework/Actor.h"
 #include "Debug/DebugDrawComponent.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "DebugRenderSceneProxy.h"
 #include "ZoneGraphAnnotationTestingActor.generated.h"
 
@@ -65,7 +66,7 @@ protected:
 	UE_API virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy);
 	UE_API virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*);
 
-	FDelegateHandle CanvasDebugDrawDelegateHandle;
+	FDebugDrawerHandle CanvasDebugDrawDelegateHandle;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Test", Instanced)

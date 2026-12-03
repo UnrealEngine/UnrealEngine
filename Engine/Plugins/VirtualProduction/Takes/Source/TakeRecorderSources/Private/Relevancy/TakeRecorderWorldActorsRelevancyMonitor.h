@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "CoreTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "EngineDefines.h"
 #include "Misc/CoreMiscDefines.h"
@@ -144,7 +145,7 @@ private:
 	void OnDebugDrawRelevantActors(UCanvas* InCanvas, APlayerController* InPlayerController);
 
 	/** Handle for the debug draw service registration, valid once Initialize has run. */
-	FDelegateHandle OnDebugDrawRelevantActorsDelegateHandle;
+	FDebugDrawerHandle OnDebugDrawRelevantActorsDelegateHandle;
 #endif // UE_ENABLE_DEBUG_DRAWING
 
 	/** Handle for the world's post-register-all-components delegate. */

@@ -7,6 +7,7 @@
 #include "CelestialInputDataTypes.h"
 #include "DaylightSavings.h"
 #include "DaySequenceActor.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "CelestialVaultDaySequenceActor.generated.h"
 
 #ifndef CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
@@ -463,7 +464,7 @@ private:
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
 
 	const FString CelestialVaultSF = TEXT("CelestialVault");
-	FDelegateHandle DrawDebugDelegateHandle ;
+	FDebugDrawerHandle DrawDebugDelegateHandle ;
 	void DebugDrawCallback(UCanvas* Canvas, APlayerController* PC) const;
 
 #endif

@@ -3,6 +3,7 @@
 
 #include "ShowFlags.h"
 #include "Containers/IndirectArray.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "DebugDrawService.generated.h"
@@ -23,8 +24,8 @@ class UDebugDrawService : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 
-	static ENGINE_API FDelegateHandle Register(const TCHAR* Name, const FDebugDrawDelegate& NewDelegate);
-	static ENGINE_API void Unregister(FDelegateHandle HandleToRemove);
+	static ENGINE_API FDebugDrawerHandle Register(const TCHAR* Name, const FDebugDrawDelegate& NewDelegate);
+	static ENGINE_API void Unregister(FDebugDrawerHandle HandleToRemove);
 
 	/** Draws debug canvas that has already been initialized to a viewport */
 	static ENGINE_API void Draw(const FEngineShowFlags& Flags, UCanvas* Canvas, APlayerController* PlayerController = nullptr);

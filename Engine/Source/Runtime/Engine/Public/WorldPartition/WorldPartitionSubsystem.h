@@ -16,6 +16,7 @@
 #include "Templates/SubclassOf.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
 #include "WorldPartition/WorldPartitionStreamingDescriptor.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "WorldPartitionSubsystem.generated.h"
 
 class AWorldPartitionMiniMap;
@@ -492,7 +493,7 @@ private:
 
 	// Debug draw
 	TArray<FWorldPartitionDraw2DContext> WorldPartitionsDraw2DContext;
-	FDelegateHandle	DrawHandle;
+	FDebugDrawerHandle	DrawHandle;
 
 	// GC backup values
 	int32 LevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge;

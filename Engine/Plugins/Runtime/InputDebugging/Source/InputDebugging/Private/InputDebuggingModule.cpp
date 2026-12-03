@@ -62,7 +62,7 @@ public:
 
 private:
 
-	FDelegateHandle DrawOnCanvasDelegateHandle;
+	FDebugDrawerHandle DrawOnCanvasDelegateHandle;
 
 #if SUPPORT_TOUCH_INPUT_DISPLAY
 	TSharedPtr<FTouchInputVisualizer> TouchInputVisualizer;

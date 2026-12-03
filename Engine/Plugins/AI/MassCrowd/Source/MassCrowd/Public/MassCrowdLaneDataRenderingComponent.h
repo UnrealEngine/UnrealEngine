@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/PrimitiveComponent.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "MassCrowdLaneDataRenderingComponent.generated.h"
 
 #define UE_API MASSCROWD_API
@@ -26,7 +27,7 @@ private:
 	UE_API virtual void OnUnregister() override;
 	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	UE_API void DebugDrawOnCanvas(UCanvas* Canvas, APlayerController*) const;
-	FDelegateHandle DebugTextDrawingDelegateHandle;
+	FDebugDrawerHandle DebugTextDrawingDelegateHandle;
 	FDelegateHandle OnLaneStateChangedDelegateHandle;
 #if WITH_EDITOR
 	FDelegateHandle OnLaneRenderSettingsChangedDelegateHandle;

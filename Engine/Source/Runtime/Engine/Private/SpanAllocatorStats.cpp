@@ -290,7 +290,7 @@ private:
 		}
 	}
 
-	FDelegateHandle DrawHandle;
+	FDebugDrawerHandle DrawHandle;
 };
 
 static void OnSpanAllocatorStatsEnableChanged(IConsoleVariable* Variable)

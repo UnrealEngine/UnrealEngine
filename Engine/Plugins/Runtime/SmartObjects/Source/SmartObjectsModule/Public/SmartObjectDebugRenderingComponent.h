@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Debug/DebugDrawComponent.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "SmartObjectDebugRenderingComponent.generated.h"
 
 #define UE_API SMARTOBJECTSMODULE_API
@@ -29,7 +30,7 @@ protected:
 	virtual void DebugDraw(FDebugRenderSceneProxy* DebugProxy) {}
 	virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) {}
 
-	FDelegateHandle CanvasDebugDrawDelegateHandle;
+	FDebugDrawerHandle CanvasDebugDrawDelegateHandle;
 	FString ViewFlagName;
 #endif // UE_ENABLE_DEBUG_DRAWING
 };

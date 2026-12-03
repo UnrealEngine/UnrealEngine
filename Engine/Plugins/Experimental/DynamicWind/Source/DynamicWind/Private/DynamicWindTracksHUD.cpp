@@ -52,7 +52,7 @@ namespace DynamicWindTracksHUD
 
 	static FCriticalSection             GSnapshotLock;
 	static FDynamicWindTracksSnapshot   GSnapshot;
-	static FDelegateHandle              GDrawHandle;
+	static FDebugDrawerHandle           GDrawHandle;
 
 	static constexpr float OriginX = 24.0f;
 	static constexpr float OriginY = 96.0f;
