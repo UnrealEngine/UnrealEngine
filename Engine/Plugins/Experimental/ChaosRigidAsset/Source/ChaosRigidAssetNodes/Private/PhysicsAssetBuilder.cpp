@@ -70,6 +70,13 @@ namespace UE::Chaos::RigidAsset
 		return *this;
 	}
 
+	FPhysicsAssetBuilder& FPhysicsAssetBuilder::DisableCollision(FName BoneA, FName BoneB)
+	{
+		DisabledCollisionPairs.Emplace(BoneA, BoneB);
+
+		return *this;
+	}
+
 	FPhysicsAssetBuilder& FPhysicsAssetBuilder::Path(FString InDesiredPath)
 	{
 		DesiredPath = InDesiredPath;
@@ -132,6 +139,9 @@ namespace UE::Chaos::RigidAsset
 		TargetAsset->UpdateBodySetupIndexMap();
 		TargetAsset->UpdateBoundsBodiesArray();
 
+		// the table is keyed by body index, so entries from the previous bodies would now point at the wrong pairs
+		TargetAsset->CollisionDisableTable.Empty();
+
 		// Disable collisions between directly constrained joints
 		for(TObjectPtr<UPhysicsConstraintTemplate> Constraint : TargetAsset->ConstraintSetup)
 		{
@@ -146,6 +156,17 @@ namespace UE::Chaos::RigidAsset
 			}
 
 			TargetAsset->DisableCollision(Indices[0], Indices[1]);
+		}
+
+		for(const TPair<FName, FName>& Pair : DisabledCollisionPairs)
+		{
+			const int32 IndexA = TargetAsset->FindBodyIndex(Pair.Key);
+			const int32 IndexB = TargetAsset->FindBodyIndex(Pair.Value);
+
+			if(IndexA != INDEX_NONE && IndexB != INDEX_NONE && IndexA != IndexB)
+			{
+				TargetAsset->DisableCollision(IndexA, IndexB);
+			}
 		}
 
 		// Refresh components using this physics asset

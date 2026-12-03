@@ -4,6 +4,8 @@
 
 #include "UObject/ObjectPtr.h"
 #include "Containers/Array.h"
+#include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 
 class UObject;
 class USkeleton;
@@ -34,6 +36,9 @@ namespace UE::Chaos::RigidAsset
 		// Apply the provided constraint template to the last pair of bodies in the builder
 		FPhysicsAssetBuilder& JoinLast(TObjectPtr<UPhysicsConstraintTemplate> NewJoint);
 
+		// Disable collision between the bodies of two bones, pairs with a missing body are skipped when building
+		FPhysicsAssetBuilder& DisableCollision(FName BoneA, FName BoneB);
+
 		// If not targetting a specific asset, set the path to where the resulting asset will be stored
 		FPhysicsAssetBuilder& Path(FString InDesiredPath);
 		FPhysicsAssetBuilder& Path(TObjectPtr<UObject> InObjectReferenceForPath);
@@ -55,6 +60,7 @@ namespace UE::Chaos::RigidAsset
 		TObjectPtr<USkeleton> TargetSkeleton;
 		TArray<TObjectPtr<USkeletalBodySetup>> Bodies;
 		TArray<TObjectPtr<UPhysicsConstraintTemplate>> Constraints;
+		TArray<TPair<FName, FName>> DisabledCollisionPairs;
 		TObjectPtr<UPhysicsAsset> TargetAsset;
 	};
 }

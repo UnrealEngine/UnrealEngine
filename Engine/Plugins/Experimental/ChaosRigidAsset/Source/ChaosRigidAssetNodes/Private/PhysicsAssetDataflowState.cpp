@@ -139,6 +139,34 @@ const TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>>& FPhysicsAssetDataflowSt
 	return Bodies;
 }
 
+void FPhysicsAssetDataflowState::DisableCollision(FName BoneA, FName BoneB)
+{
+	if(BoneA == BoneB || BoneA.IsNone() || BoneB.IsNone() || IsCollisionDisabled(BoneA, BoneB))
+	{
+		return;
+	}
+
+	DisabledCollisionPairs.Add({ BoneA, BoneB });
+}
+
+bool FPhysicsAssetDataflowState::IsCollisionDisabled(FName BoneA, FName BoneB) const
+{
+	for(const FPhysicsAssetBonePair& Pair : DisabledCollisionPairs)
+	{
+		if(Pair.Matches(BoneA, BoneB))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+const TCopyOnWriteArray<FPhysicsAssetBonePair>& FPhysicsAssetDataflowState::GetDisabledCollisionPairs() const
+{
+	return DisabledCollisionPairs;
+}
+
 void FPhysicsAssetDataflowState::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(TargetSkeleton);

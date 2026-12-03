@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CopyOnWriteArray.h"
+#include "UObject/NameTypes.h"
 
 #include "PhysicsAssetDataflowState.generated.h"
 
@@ -12,6 +13,18 @@ class USkeletalBodySetup;
 class UPhysicsConstraintTemplate;
 
 class FReferenceCollector;
+
+/** Pair of bones whose bodies should not collide with each other, the order of the bones does not matter */
+struct FPhysicsAssetBonePair
+{
+	FName BoneA;
+	FName BoneB;
+
+	bool Matches(FName InBoneA, FName InBoneB) const
+	{
+		return (BoneA == InBoneA && BoneB == InBoneB) || (BoneA == InBoneB && BoneB == InBoneA);
+	}
+};
 
 /**
  * State container for physics asset data during dataflow graph evaluation.
@@ -39,6 +52,11 @@ public:
 	CHAOSRIGIDASSETNODES_API USkeletalBodySetup* FindOrCreateBodyChecked(FName BoneName, USkeletalBodySetup* TemplateBody = nullptr);
 	CHAOSRIGIDASSETNODES_API const TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>>& GetBodies() const;
 
+	/** Disable collision between the bodies of two bones, the bodies do not need to exist yet as pairs are resolved by name when building the asset */
+	CHAOSRIGIDASSETNODES_API void DisableCollision(FName BoneA, FName BoneB);
+	CHAOSRIGIDASSETNODES_API bool IsCollisionDisabled(FName BoneA, FName BoneB) const;
+	CHAOSRIGIDASSETNODES_API const TCopyOnWriteArray<FPhysicsAssetBonePair>& GetDisabledCollisionPairs() const;
+
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	// Bodies and constraints in the simulation setup
@@ -55,6 +73,7 @@ private:
 
 	TCopyOnWriteArray<int32> BoneIndexToBody;
 	TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>> Bodies;
+	TCopyOnWriteArray<FPhysicsAssetBonePair> DisabledCollisionPairs;
 };
 
 /**

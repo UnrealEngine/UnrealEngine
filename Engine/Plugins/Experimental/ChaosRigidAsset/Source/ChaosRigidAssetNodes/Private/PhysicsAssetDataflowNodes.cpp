@@ -11,6 +11,7 @@
 #include "Animation/Skeleton.h"
 #include "SkeletalDebugRendering.h"
 #include "PhysicsAssetBuilder.h"
+#include "PhysicsAssetCollisionNodes.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
@@ -46,9 +47,14 @@ void FDataflowPhysicsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset,
 		const FPhysicsAssetDataflowState InState = GetValue(Context, &State);
 		InState.DebugLog();
 
-		UE::Chaos::RigidAsset::FPhysicsAssetBuilder::Make(InState.GetSkeleton(), InState.GetBodies().ToArray(), InState.Constraints.ToArray())
-			.SetTargetAsset(Target)
-			.Build();
+		UE::Chaos::RigidAsset::FPhysicsAssetBuilder Builder = UE::Chaos::RigidAsset::FPhysicsAssetBuilder::Make(InState.GetSkeleton(), InState.GetBodies().ToArray(), InState.Constraints.ToArray());
+
+		for(const FPhysicsAssetBonePair& Pair : InState.GetDisabledCollisionPairs())
+		{
+			Builder.DisableCollision(Pair.BoneA, Pair.BoneB);
+		}
+
+		Builder.SetTargetAsset(Target).Build();
 	}
 }
 
@@ -92,6 +98,7 @@ void UE::Dataflow::RegisterPhysicsAssetNodes()
 
 	RegisterBoneGeometryGeneratorNodes();
 	RegisterConstraintGeneratorNodes();
+	RegisterPhysicsAssetCollisionNodes();
 }
 
 FDataflowPhysicsAssetAddBody::FDataflowPhysicsAssetAddBody(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid /*= FGuid::NewGuid()*/)
