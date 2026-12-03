@@ -918,7 +918,7 @@ static bool Writer_UpdateConnection()
 	}
 
 	// Reset statistics.
-	GTraceStatistics.BytesSent = 0;
+	AtomicStoreRelaxed(&GTraceStatistics.BytesSent, uint64(0));
 
 	// The first events we will send are ones that describe the trace's events
 	FEventNode::OnConnect();
@@ -1515,6 +1515,27 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+template <typename Type>
+struct TStashAtomicGlobal
+{
+	TStashAtomicGlobal(Type& Global)
+		: Variable(Global)
+		, Stashed(AtomicLoadRelaxed(&Global))
+	{
+		AtomicStoreRelaxed(&Variable, Type{});
+	}
+
+	~TStashAtomicGlobal()
+	{
+		AtomicStoreRelaxed(&Variable, Stashed);
+	}
+
+private:
+	Type& Variable;
+	Type Stashed;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 struct FSnapshotTarget
 {
 	enum EType { FileTarget, HostTarget };
@@ -1579,7 +1600,8 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		TStashGlobal StateUpdate(GWriterState.Update);
 		TStashGlobal StateIsReady(GWriterState.IsReady);
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
-		TStashGlobal TraceStatistics(GTraceStatistics);
+		TStashAtomicGlobal BytesSent(GTraceStatistics.BytesSent);
+		TStashAtomicGlobal BytesTraced(GTraceStatistics.BytesTraced);
 
 		GWriterState = { &IoWrite, &IoClose, nullptr, nullptr };
 
