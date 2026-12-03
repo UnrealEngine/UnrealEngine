@@ -306,6 +306,12 @@ TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryOb
 	return Singleton;
 }
 
+TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryUnloadingAfterFailedInit()
+{
+	static TMulticastDelegate<void(FName ModuleName)> Singleton;
+	return Singleton;
+}
+
 TTSMulticastDelegate<void(const TCHAR*, int32&)>& FCoreDelegates::TSCountPreLoadConfigFileRespondersDelegate()
 {
 	static TTSMulticastDelegate<void(const TCHAR*, int32&)> Singleton;

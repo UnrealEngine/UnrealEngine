@@ -1378,6 +1378,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 							UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
 								LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because InitializeModule function failed (returned nullptr.)", *ModuleFileToLoad);
 
+							FCoreDelegates::GetOnModuleLibraryUnloadingAfterFailedInit().Broadcast(InModuleName);
 							InternalFreeLibrary(InModuleName, ModuleInfo->Handle);
 							ModuleInfo->Handle = nullptr;
 							OutFailureReason = EModuleLoadResult::FailedToInitialize;
@@ -1393,6 +1394,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 					UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
 						LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because InitializeModule function was not found.", *ModuleFileToLoad);
 
+					FCoreDelegates::GetOnModuleLibraryUnloadingAfterFailedInit().Broadcast(InModuleName);
 					InternalFreeLibrary(InModuleName, ModuleInfo->Handle);
 					ModuleInfo->Handle = nullptr;
 					OutFailureReason = EModuleLoadResult::FailedToInitialize;

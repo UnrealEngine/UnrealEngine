@@ -253,6 +253,10 @@ public:
 	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryLoadStarting();
 	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryObjectsProcessed();
 
+	// Called by the module manager on the game thread right before it frees the library of a module that failed to
+	// initialize, while the library's code is still loaded. A module that started reports ModuleUnloaded instead.
+	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryUnloadingAfterFailedInit();
+
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	UE_DEPRECATED(5.8, "OnPostEngineInit has been deprecated. Please use GetOnPostEngineInit() instead.")
 	static CORE_API FSimpleMulticastDelegate OnPostEngineInit;
