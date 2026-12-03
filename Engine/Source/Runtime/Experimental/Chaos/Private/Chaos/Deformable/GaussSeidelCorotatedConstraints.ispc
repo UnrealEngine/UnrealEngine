@@ -586,21 +586,31 @@ export void GSCorotatedAddResidualAndHessian(
 		const int32 Element = Elements[Index] - ElementOffset;
 		const int32 LocalIndex = LocalIndices[Index];
 
+		// Each lane reads a different element and its particles, so these gathers are inherent
+		#pragma ignore warning(perf)
 		const int32 I0 = Mesh[4 * Element];
+		#pragma ignore warning(perf)
 		const float X0 = PAndInvM[4 * I0];
+		#pragma ignore warning(perf)
 		const float Y0 = PAndInvM[4 * I0 + 1];
+		#pragma ignore warning(perf)
 		const float Z0 = PAndInvM[4 * I0 + 2];
 		float Ds[9];
 		for (uniform int32 K = 0; K < 3; ++K)
 		{
+			#pragma ignore warning(perf)
 			const int32 Ik = Mesh[4 * Element + 1 + K];
+			#pragma ignore warning(perf)
 			Ds[K] = PAndInvM[4 * Ik] - X0;
+			#pragma ignore warning(perf)
 			Ds[3 + K] = PAndInvM[4 * Ik + 1] - Y0;
+			#pragma ignore warning(perf)
 			Ds[6 + K] = PAndInvM[4 * Ik + 2] - Z0;
 		}
 		float DmInv[9];
 		for (uniform int32 K = 0; K < 9; ++K)
 		{
+			#pragma ignore warning(perf)
 			DmInv[K] = DmInverse[9 * Element + K];
 		}
 		float F[9];
@@ -619,12 +629,23 @@ export void GSCorotatedAddResidualAndHessian(
 			G1 = -(DmInv[1] + DmInv[4] + DmInv[7]);
 			G2 = -(DmInv[2] + DmInv[5] + DmInv[8]);
 		}
+		else if (LocalIndex == 1)
+		{
+			G0 = DmInv[0];
+			G1 = DmInv[1];
+			G2 = DmInv[2];
+		}
+		else if (LocalIndex == 2)
+		{
+			G0 = DmInv[3];
+			G1 = DmInv[4];
+			G2 = DmInv[5];
+		}
 		else
 		{
-			const int32 Row = LocalIndex - 1;
-			G0 = DmInv[3 * Row];
-			G1 = DmInv[3 * Row + 1];
-			G2 = DmInv[3 * Row + 2];
+			G0 = DmInv[6];
+			G1 = DmInv[7];
+			G2 = DmInv[8];
 		}
 
 		// cof(F) = J F^-T
@@ -643,8 +664,11 @@ export void GSCorotatedAddResidualAndHessian(
 		float Rotation[9];
 		PolarRotation(F, Rotation);
 
+		#pragma ignore warning(perf)
 		const float ElementMu = Mu[Element];
+		#pragma ignore warning(perf)
 		const float ElementLambda = Lambda[Element];
+		#pragma ignore warning(perf)
 		const float Coeff = DtSquared * Measure[Element];
 		const float LambdaJ = ElementLambda * (J - 1.f);
 
@@ -700,6 +724,7 @@ export void GSCorotatedSVD(
 		float F[9];
 		for (uniform int32 K = 0; K < 9; ++K)
 		{
+			#pragma ignore warning(perf)
 			F[K] = InF[9 * Index + K];
 		}
 		float U[9];
@@ -712,6 +737,7 @@ export void GSCorotatedSVD(
 			ProductUVTranspose(U, V, Rotation);
 			for (uniform int32 K = 0; K < 9; ++K)
 			{
+				#pragma ignore warning(perf)
 				OutRotation[9 * Index + K] = Rotation[K];
 			}
 		}
@@ -719,6 +745,7 @@ export void GSCorotatedSVD(
 		{
 			for (uniform int32 K = 0; K < 9; ++K)
 			{
+				#pragma ignore warning(perf)
 				OutU[9 * Index + K] = U[K];
 			}
 		}
@@ -726,6 +753,7 @@ export void GSCorotatedSVD(
 		{
 			for (uniform int32 K = 0; K < 3; ++K)
 			{
+				#pragma ignore warning(perf)
 				OutSigma[3 * Index + K] = Sigma[K];
 			}
 		}
@@ -733,6 +761,7 @@ export void GSCorotatedSVD(
 		{
 			for (uniform int32 K = 0; K < 9; ++K)
 			{
+				#pragma ignore warning(perf)
 				OutV[9 * Index + K] = V[K];
 			}
 		}
