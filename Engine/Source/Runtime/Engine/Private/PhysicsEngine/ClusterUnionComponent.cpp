@@ -1057,6 +1057,8 @@ void UClusterUnionComponent::HandleComponentPhysicsStateChangePostAddIntoCluster
 }
 
 DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::SyncClusterUnionFromProxy"), STAT_ClusterUnionComponent_SyncClusterUnionFromProxy, STATGROUP_Chaos);
+DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::SyncClusterUnionFromProxy MapChildParticles"), STAT_ClusterUnionComponent_SyncMapChildParticles, STATGROUP_Chaos);
+DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::SyncClusterUnionFromProxy PostSyncBodiesEvent"), STAT_ClusterUnionComponent_SyncPostSyncBodiesEvent, STATGROUP_Chaos);
 void UClusterUnionComponent::SyncClusterUnionFromProxy(const FTransform& NewTransform, TArray<TTuple<UPrimitiveComponent*, FTransform>>* OutNewComponents)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_SyncClusterUnionFromProxy);
@@ -1122,6 +1124,7 @@ void UClusterUnionComponent::SyncClusterUnionFromProxy(const FTransform& NewTran
 	}
 
 	{
+		SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_SyncMapChildParticles);
 		FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(GetWorld()->GetPhysicsScene());
 		for (const Chaos::FClusterUnionChildData& ChildData : FullData.ChildParticles)
 		{
@@ -1214,6 +1217,7 @@ void UClusterUnionComponent::SyncClusterUnionFromProxy(const FTransform& NewTran
 
 	if (OnClusterUnionPostSyncBodiesEvent.IsBound())
 	{
+		SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_SyncPostSyncBodiesEvent);
 		TArray<TObjectPtr<UPrimitiveComponent>> PrimitiveComponents;
 		PrimitiveComponents.Reserve(PerComponentData.Num());
 
@@ -1225,8 +1229,12 @@ void UClusterUnionComponent::SyncClusterUnionFromProxy(const FTransform& NewTran
 	}
 }
 
+DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::HandleAddOrModifiedClusteredComponent"), STAT_ClusterUnionComponent_HandleAddOrModifiedClusteredComponent, STATGROUP_Chaos);
+DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::HandleAddOrModifiedClusteredComponent UpdateBounds"), STAT_ClusterUnionComponent_HandleAddOrModifiedUpdateBounds, STATGROUP_Chaos);
 void UClusterUnionComponent::HandleAddOrModifiedClusteredComponent(const FMappedComponentKey& ChangedComponentData, const FLocalBonesToTransformMap& PerBoneChildToParent, const FTransform& NewTransform, TArray<TTuple<UPrimitiveComponent*, FTransform>>* OutNewComponents)
 {
+	SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_HandleAddOrModifiedClusteredComponent);
+
 	if (!ChangedComponentData.ComponentPtr || !ChangedComponentData.ComponentPtr->HasValidPhysicsState() || !ChangedComponentData.ComponentPtr->GetWorld())
 	{
 		return;
@@ -1360,6 +1368,7 @@ void UClusterUnionComponent::HandleAddOrModifiedClusteredComponent(const FMapped
 		// This needs to happen on both the client and the server.
 		auto DoUpdateBounds = [this, &PerBoneChildToParent, &ChangedComponentData]()
 		{
+			SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_HandleAddOrModifiedUpdateBounds);
 			for (const TPair<int32, FMappedBoneData>& Kvp : PerBoneChildToParent)
 			{
 				if (AccelerationStructure)
@@ -1474,8 +1483,10 @@ void UClusterUnionComponent::HandleRemovedClusteredComponent(TObjectKey<UPrimiti
 	PendingComponentSync.Remove(RemovedComponent);
 }
 
+DECLARE_CYCLE_STAT(TEXT("UClusterUnionComponent::BroadcastComponentAddedEvents"), STAT_ClusterUnionComponent_BroadcastComponentAddedEvents, STATGROUP_Chaos);
 void UClusterUnionComponent::BroadcastComponentAddedEvents(UPrimitiveComponent* ChangedComponent, const TArray<FClusterUnionBoneData>& BoneIds, bool bIsNew, const TArray<FClusterUnionBoneData>& RemovedBoneIDs)
 {
+	SCOPE_CYCLE_COUNTER(STAT_ClusterUnionComponent_BroadcastComponentAddedEvents);
 	// TODO: Add a new delegate that takes a TArray and deprecate this one
 	if (OnComponentAddedEvent.IsBound())
 	{
