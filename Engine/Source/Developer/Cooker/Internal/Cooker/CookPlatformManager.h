@@ -69,7 +69,7 @@ namespace UE::Cook
 		 */
 		bool bAllowIncrementalResults = true;
 
-		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its coordinator's. */
 		bool bOwnsOplog = true;
 
 		/*

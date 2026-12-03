@@ -383,7 +383,7 @@ struct FBeginCookContextPlatform
 	 * required for incremental cooks.
 	 */
 	bool bPopulateMemoryResultsFromDiskResults = false;
-	/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+	/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its coordinator's. */
 	bool bOwnsOplog = true;
 };
 FCbWriter& operator<<(FCbWriter& Writer, const FBeginCookContextPlatform& Value);
@@ -425,7 +425,7 @@ struct FBeginCookContextForWorkerPlatform
 FCbWriter& operator<<(FCbWriter& Writer, const FBeginCookContextForWorkerPlatform& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextForWorkerPlatform& Value);
 
-/** Data from the director's FBeginCookContext that needs to be copied to workers. */
+/** Data from the coordinator's FBeginCookContext that needs to be copied to workers. */
 struct FBeginCookContextForWorker
 {
 	void Set(const FBeginCookContext& InContext);

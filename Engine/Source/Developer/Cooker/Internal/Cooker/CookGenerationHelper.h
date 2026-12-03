@@ -308,7 +308,7 @@ public:
 	 */
 	TArray<FName> ReleaseExternalActorDependencies();
 	/**
-	 * Return whether PumpRequests on the director has processed all of the generated package requests, and we have
+	 * Return whether PumpRequests on the coordinator has processed all of the generated package requests, and we have
 	 * done any followup configuration based on data about those generated packages in previous cooks.
 	 */
 	bool IsQueuedGeneratedPackagesFencePassed() const;
@@ -343,26 +343,26 @@ public:
 	void StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS);
 	/**
 	 * Mark that we have started queuing packages. Automatically called from StartQueueGeneratedPackages, but also
-	 * is called on the director in response to a discovered generated package from a CookWorker. It sets the
+	 * is called on the coordinator in response to a discovered generated package from a CookWorker. It sets the
 	 * WorkerId so that it is available during assignment of the discovered generated packages.
 	 */
 	void NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
 	/** Update state after we queue generated packages; e.g. register to stay alive until the packages are assigned. */
 	void EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS);
 	/** Does not call Initialize. */
-	void EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
+	void EndQueueGeneratedPackagesOnCoordinator(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
 	/**
-	 * Called on Director when the RequestFence added from SetKeepForIncremental or EndQueueGeneratedPackages has passed.
+	 * Called on Coordinator when the RequestFence added from SetKeepForIncremental or EndQueueGeneratedPackages has passed.
 	 * Calls the proper followup events locally and on all Workers. Does not call Initialize.
 	 */
 	void OnRequestFencePassed(UCookOnTheFlyServer& COTFS);
 	/**
-	 * Called on Directors and CookWorkers when we discover that the generator was saved in the basegame and we should
+	 * Called on Coordinators and CookWorkers when we discover that the generator was saved in the basegame and we should
 	 * skip its save in this session but still save any new generatedpackages.
 	 */
 	void OnSkipSaveExistingGenerator();
 	/**
-	 * Called on Directors and Workers when the RequestFence added from EndQueueGeneratedPackages has passed.
+	 * Called on Coordinators and Workers when the RequestFence added from EndQueueGeneratedPackages has passed.
 	 * Does not call Initialize.
 	 */
 	void OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer& COTFS);
@@ -411,7 +411,7 @@ public:
 		EPackageState NewState);
 
 	/**
-	 * Called when a package is retracted from a CookWorker, or from the Director's local worker. Default behavior
+	 * Called when a package is retracted from a CookWorker, or from the Coordinator's local worker. Default behavior
 	 * for a retracted pacakge is to demote the package to idle, but if the state of the package is too advanced to
 	 * recreate without a garbage collect, then the GenerationHelper instead needs to stall the package in case it
 	 * is assigned back to this worker later.
@@ -483,7 +483,7 @@ public:
 	void TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
 		const FIoHash& CurrentPackageHash);
 	/**
-	 * Called on the director when the generator or one of the generated packages was saved on a remote worker.
+	 * Called on the coordinator when the generator or one of the generated packages was saved on a remote worker.
 	 * Used to manage KeepForGCOrAllSaved lifetime. Does not call Initialize.
 	 */
 	void MarkPackageSavedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
@@ -502,13 +502,13 @@ public:
 		bool bOldDeferEvents = false;
 	};
 	/**
-	 * Called on the director when the generator or one of the generated packages was found to be incrementally skipped
+	 * Called on the coordinator when the generator or one of the generated packages was found to be incrementally skipped
 	 * and marked already cooked in an incremental cook. Does not call Initialize.
 	 */
 	void MarkPackageIncrementallySkipped(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
 		bool bIncrementallySkipped);
 	/**
-	 * Called on the director and every CookWorker when all saves have been completed; this indicates that
+	 * Called on the coordinator and every CookWorker when all saves have been completed; this indicates that
 	 * some of our contract points are complete and the splitter can be destroyed. Does not call Initialize.
 	 */
 	void OnAllSavesCompleted(UCookOnTheFlyServer& COTFS);
@@ -557,7 +557,7 @@ public:
 		bool& bOutNeedWaitForIsLoaded);
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
 	static UPackage* FindOrLoadPackage(UCookOnTheFlyServer& COTFS, FPackageData& OwnerPackageData);
-	/** If PackageData is in a stalled state, verify that its state is valid for CookDirector or CookWorker. */
+	/** If PackageData is in a stalled state, verify that its state is valid for CookCoordinator or CookWorker. */
 	static void ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPackageData& PackageData, const TCHAR* Caller);
 
 	/** Initialize settings from commandline and config files. */
@@ -568,25 +568,25 @@ public:
 	static bool IsGeneratedSavedFirst();
 
 	/**
-	 * An API to access data that's only available on the CookDirector (or SingleProcess cook). This is present for
+	 * An API to access data that's only available on the CookCoordinator (or SingleProcess cook). This is present for
 	 * readability at callsites, it just accesses data on the GenerationHelper.
 	 */
-	struct FDirectorAPI
+	struct FCoordinatorAPI
 	{
 	public:
 		/** Report whether NotifyStartQueueGeneratedPackages has been called. Returns false on CookWorkers. */
 		bool HasStartedQueueGeneratedPackages() const;
 
 	private:
-		explicit FDirectorAPI(FGenerationHelper& InGenerationHelper);
-		FDirectorAPI(const FDirectorAPI&) = delete;
-		FDirectorAPI(FDirectorAPI&&) = delete;
+		explicit FCoordinatorAPI(FGenerationHelper& InGenerationHelper);
+		FCoordinatorAPI(const FCoordinatorAPI&) = delete;
+		FCoordinatorAPI(FCoordinatorAPI&&) = delete;
 
 		FGenerationHelper& GenerationHelper;
 
 		friend struct FGenerationHelper;
 	};
-	FDirectorAPI GetDirectorAPI() const;
+	FCoordinatorAPI GetCoordinatorAPI() const;
 
 private:
 	enum class EInitializeStatus : uint8
@@ -1173,12 +1173,12 @@ inline void FGenerationHelper::SetAllPlatformsSaved(FPackageData& PackageData, F
 	}
 }
 
-inline FGenerationHelper::FDirectorAPI FGenerationHelper::GetDirectorAPI() const
+inline FGenerationHelper::FCoordinatorAPI FGenerationHelper::GetCoordinatorAPI() const
 {
-	return FDirectorAPI(const_cast<FGenerationHelper&>(*this));
+	return FCoordinatorAPI(const_cast<FGenerationHelper&>(*this));
 }
 
-inline FGenerationHelper::FDirectorAPI::FDirectorAPI(FGenerationHelper& InGenerationHelper)
+inline FGenerationHelper::FCoordinatorAPI::FCoordinatorAPI(FGenerationHelper& InGenerationHelper)
 	: GenerationHelper(InGenerationHelper)
 {
 }

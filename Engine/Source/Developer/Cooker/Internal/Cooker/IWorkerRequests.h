@@ -15,9 +15,9 @@ namespace UE::Cook
 {
 
 /**
- * Interface for Requests sent to this processes' Cooker, and for information it needs to send back to its Director.
+ * Interface for Requests sent to this processes' Cooker, and for information it needs to send back to its Coordinator.
  * In SingleProcess cooks the functions are passed through to the local CookOnTheFlyServer.
- * In MultiProcess cooks the functions are implemented as interprocess messages to/from the CookDirector.
+ * In MultiProcess cooks the functions are implemented as interprocess messages to/from the CookCoordinator.
  **/
 class IWorkerRequests
 {
@@ -87,17 +87,17 @@ public:
 	/** Remove references to the given platform from all cook requests. */
 	virtual void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform) = 0;
 
-	// Functions that are written locally for Directors but are sent to Director for Workers
+	// Functions that are written locally for Coordinators but are sent to Coordinator for Workers
 	virtual void ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason) = 0;
 	virtual void ReportPromoteToSaveComplete(UE::Cook::FPackageData& PackageData) = 0;
 
-	// Functions that read from local for Directors but read from Director for Workers
+	// Functions that read from local for Coordinators but read from Coordinator for Workers
 	virtual void GetInitializeConfigSettings(UCookOnTheFlyServer& COTFS, const FString& OutputDirectoryOverride,
 		UE::Cook::FInitializeConfigSettings& Settings) = 0;
 	virtual void GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
 		UE::Cook::FBeginCookConfigSettings& Settings) = 0;
 	virtual void GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) = 0;
-	virtual ECookMode::Type GetDirectorCookMode(UCookOnTheFlyServer& COTFS) = 0;
+	virtual ECookMode::Type GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS) = 0;
 
 	/* Prints a list of all files in the RequestMap to the log */
 	virtual void LogAllRequestedFiles() = 0;

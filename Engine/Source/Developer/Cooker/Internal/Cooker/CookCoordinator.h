@@ -33,7 +33,7 @@ class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookWorkerServer; }
 namespace UE::Cook { struct FAssignPackageExtraData; }
 namespace UE::Cook { struct FCookWorkerProfileData; }
-namespace UE::Cook { struct FDirectorEventMessage; }
+namespace UE::Cook { struct FCoordinatorEventMessage; }
 namespace UE::Cook { struct FFileTransferMessage; }
 namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FGenerationHelper; }
@@ -52,7 +52,7 @@ namespace UE::Cook
  * The categories of thread that can pump the communication with CookWorkers. It can be pumped either from
  * the cooker's scheduler thread (aka Unreal's game thread or main thread) or from a worker thread.
  */
-enum class ECookDirectorThread : uint8
+enum class ECoordinatorThread : uint8
 {
 	SchedulerThread,
 	CommunicateThread,
@@ -60,7 +60,7 @@ enum class ECookDirectorThread : uint8
 };
 
 /**
- * Timings for messages sent to CookWorker or CookDirector through the public Broadcast functions.
+ * Timings for messages sent to CookWorker or CookCoordinator through the public Broadcast functions.
  * The timing indicates at which point in the network tick the message should be sent.
  */
 enum class ECookBroadcastTiming : uint8
@@ -69,7 +69,7 @@ enum class ECookBroadcastTiming : uint8
 	AfterAssignPackages,
 };
 
-/** Points during UCookOnTheFlyServer::StartCookByTheBook at which the CookDirector's StartCook is called. */
+/** Points during UCookOnTheFlyServer::StartCookByTheBook at which the CookCoordinator's StartCook is called. */
 enum class EStartCookByTheBookCheckPoint : uint8
 {
 	/**
@@ -82,9 +82,9 @@ enum class EStartCookByTheBookCheckPoint : uint8
 };
 
 /**
- * Value of cook.MPCook.ProactiveRetraction. When true, the director also retracts packages for cook processes that
+ * Value of cook.MPCook.ProactiveRetraction. When true, the coordinator also retracts packages for cook processes that
  * are about to become idle, a cook process asked to give back packages returns packages it has not loaded, grouped
- * with their hard dependencies, and the director keeps contiguous runs of the returned packages on the same
+ * with their hard dependencies, and the coordinator keeps contiguous runs of the returned packages on the same
  * receiving process.
  */
 bool IsProactiveRetractionEnabled();
@@ -93,17 +93,17 @@ bool IsProactiveRetractionEnabled();
  * Helper for CookOnTheFlyServer that sends requests to CookWorker processes for load/save and merges
  * their replies into the local process's cook results.
  */
-class FCookDirector
+class FCookCoordinator
 {
 public:
 
-	FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
-	~FCookDirector();
+	FCookCoordinator(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
+	~FCookCoordinator();
 
 	bool IsMultiprocessAvailable() const;
 	/**
 	 * Called at each EStartCookByTheBookCheckPoint. CookWorkers launched at PostBlockOnAssetRegistry start their
-	 * engine startup during the rest of the director's startup; they connect, but receive their InitialConfigMessage
+	 * engine startup during the rest of the coordinator's startup; they connect, but receive their InitialConfigMessage
 	 * only after PostComplete. Context is read only at PostComplete.
 	 */
 	void StartCook(const FBeginCookContext& Context, EStartCookByTheBookCheckPoint Checkpoint);
@@ -114,13 +114,13 @@ public:
 	 */
 	void AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
 		TMap<FPackageData*, TArray<FPackageData*>>&& RequestGraph);
-	/** Notify the CookWorker that owns the cook of the package that the Director wants to take it back. */
+	/** Notify the CookWorker that owns the cook of the package that the Coordinator wants to take it back. */
 	void RemoveFromWorker(FPackageData& PackageData);
 
 	/**
-	 * Send a message to all CookWorkers to match a state change on the Director.
+	 * Send a message to all CookWorkers to match a state change on the Coordinator.
 	 * The message will be sent at the time indicated by the Timing argument; either Immediate, before any other messages
-	 * from the director that are triggered after the call, or at the specified later time.
+	 * from the coordinator that are triggered after the call, or at the specified later time.
 	 */
 	void BroadcastMessage(const IMPCollectorMessage& Message,
 		ECookBroadcastTiming Timing = ECookBroadcastTiming::Immediate);
@@ -153,7 +153,7 @@ public:
 	 */
 	void PumpCookComplete(bool& bOutCompleted);
 	/**
-	 * Called when a session ends. The Director blocks on shutdown of all CookWorkers and returns state to before
+	 * Called when a session ends. The Coordinator blocks on shutdown of all CookWorkers and returns state to before
 	 * session started.
 	 */
 	void ShutdownCookSession();
@@ -187,14 +187,14 @@ public:
 	const FInitialConfigMessage& GetInitialConfigMessage();
 
 	/**
-	 * This function is called from the Director's local Worker. It is for FileTransfers that have to be synchronized
-	 * to avoid file write collisions, across all CookWorkers including the Director's local Worker.
+	 * This function is called from the Coordinator's local Worker. It is for FileTransfers that have to be synchronized
+	 * to avoid file write collisions, across all CookWorkers including the Coordinator's local Worker.
 	 * Messages from Remote workers instead go through HandleFileTransferMessage.
 	 */
 	void ReportFileTransferFromLocalWorker(FStringView TempFileName, FStringView TargetFileName);
 
 	/**
-	 * Report whether functions have been called on the director to send actions to a remote worker,
+	 * Report whether functions have been called on the coordinator to send actions to a remote worker,
 	 * e.g. AssignPackages. This flag is not true for messages about communication (e.g. InitialConfig), it is only
 	 * true for messages that request or unblock work on the CookWorker and might cause a response from the worker.
 	 * Used to decide whether we need to WaitOnFence during cook phase transitions.
@@ -224,13 +224,13 @@ private:
 		FSocket* Socket = nullptr;
 		UE::CompactBinaryTCP::FReceiveBuffer Buffer;
 	};
-	/** Struct that implements the FRunnable interface and forwards it to to named functions on this FCookDirector. */
+	/** Struct that implements the FRunnable interface and forwards it to to named functions on this FCookCoordinator. */
 	struct FRunnableShunt : public FRunnable
 	{
-		FRunnableShunt(FCookDirector& InDirector) : Director(InDirector) {}
+		FRunnableShunt(FCookCoordinator& InCoordinator) : Coordinator(InCoordinator) {}
 		virtual uint32 Run() override;
 		virtual void Stop() override;
-		FCookDirector& Director;
+		FCookCoordinator& Coordinator;
 	};
 	class FRetractionHandler;
 
@@ -290,11 +290,11 @@ private:
 	 * Execute a single frame of communication with CookWorkers: send/receive to all CookWorkers,
 	 * including connecting, ongoing communication, and shutting down.
 	 */
-	void TickCommunication(ECookDirectorThread TickThread);
+	void TickCommunication(ECoordinatorThread TickThread);
 	/** Tick helper: tick any workers that have not yet finished initialization. */
-	void TickWorkerConnects(ECookDirectorThread TickThread);
+	void TickWorkerConnects(ECoordinatorThread TickThread);
 	/** Tick helper: tick any workers that are shutting down. */
-	void TickWorkerShutdowns(ECookDirectorThread TickThread);
+	void TickWorkerShutdowns(ECoordinatorThread TickThread);
 	/** The LogPath a worker process writes to. */
 	FString GetWorkerLogFileName(int32 ProfileId);
 	/** Get the commandline to launch a worker process with. */
@@ -317,7 +317,7 @@ private:
 		FWorkerId WorkerId, uint32 WorkerProfileId);
 
 	/** Move the given worker from active workers to the list of workers shutting down. */
-	void AbortWorker(FWorkerId WorkerId, ECookDirectorThread TickThread);
+	void AbortWorker(FWorkerId WorkerId, ECoordinatorThread TickThread);
 	/** Send the given packages from an aborted worker back to the CookOnTheFlyServer for reassignment. */
 	void ReassignAbortedPackages(TArray<FPackageData*>& PackagesToReassign);
 
@@ -396,7 +396,7 @@ private:
 	int32 CoreLimit = 0;
 	EShowWorker ShowWorkerOption = EShowWorker::CombinedLogs;
 	ELoadBalanceAlgorithm LoadBalanceAlgorithm = ELoadBalanceAlgorithm::CookBurden;
-	/** Whether the director is allowed to cook any packages. True by default, false by commandline parameter. */
+	/** Whether the coordinator is allowed to cook any packages. True by default, false by commandline parameter. */
 	bool bAllowLocalCooks = true;
 
 	// Data only accessible from the CommunicationThread (or if the CommunicationThread is inactive)
@@ -419,8 +419,8 @@ private:
 	friend class UE::Cook::FCookWorkerServer;
 };
 
-/** Parameters parsed from commandline for how a CookWorker connects to the CooKDirector. */
-struct FDirectorConnectionInfo
+/** Parameters parsed from commandline for how a CookWorker connects to the CooKCoordinator. */
+struct FCoordinatorConnectionInfo
 {
 	bool TryParseCommandLine();
 
@@ -428,7 +428,7 @@ struct FDirectorConnectionInfo
 	int32 RemoteIndex = 0;
 };
 
-/** Message sent from a CookWorker to the Director to report that it is ready for setup messages and cooking. */
+/** Message sent from a CookWorker to the Coordinator to report that it is ready for setup messages and cooking. */
 struct FWorkerConnectMessage : public IMPCollectorMessage
 {
 public:
@@ -443,7 +443,7 @@ public:
 };
 
 /**
- * Message sent from CookDirector to a CookWorker to cancel some of its assigned packages and return them
+ * Message sent from CookCoordinator to a CookWorker to cancel some of its assigned packages and return them
  * dispatch to idle workers.
  */
 struct FRetractionRequestMessage : public IMPCollectorMessage
@@ -459,7 +459,7 @@ public:
 };
 
 /**
- * Message sent from CookWorker to CookDirector identifying which assigned packages it chose to satisfy a
+ * Message sent from CookWorker to CookCoordinator identifying which assigned packages it chose to satisfy a
  * a RetractionRequest.
  */
 struct FRetractionResultsMessage : public IMPCollectorMessage
@@ -474,16 +474,16 @@ public:
 	static FGuid MessageType;
 };
 
-/** Director status Events that can be broadcast from CookDirector to CookWorkers. */
-enum class EDirectorEvent : uint8
+/** Coordinator status Events that can be broadcast from CookCoordinator to CookWorkers. */
+enum class ECoordinatorEvent : uint8
 {
 	KickBuildDependencies,
 	Count,
 };
-/** Message sent from CookDirector to CookWorkers to notify them of an EDirectorEvent. */
-struct FDirectorEventMessage : public IMPCollectorMessage
+/** Message sent from CookCoordinator to CookWorkers to notify them of an ECoordinatorEvent. */
+struct FCoordinatorEventMessage : public IMPCollectorMessage
 {
-	explicit FDirectorEventMessage(EDirectorEvent InEvent = EDirectorEvent::Count)
+	explicit FCoordinatorEventMessage(ECoordinatorEvent InEvent = ECoordinatorEvent::Count)
 		: Event(InEvent)
 	{
 	}
@@ -496,16 +496,16 @@ struct FDirectorEventMessage : public IMPCollectorMessage
 	}
 	virtual const TCHAR* GetDebugName() const override
 	{
-		return TEXT("DirectorEventMessage");
+		return TEXT("CoordinatorEventMessage");
 	}
 
 public:
-	EDirectorEvent Event;
+	ECoordinatorEvent Event;
 	static FGuid MessageType;
 };
 
 /**
- * Message from Server to Client listing packages that the Director has recorded as saved or permanently demoted.
+ * Message from Server to Client listing packages that the Coordinator has recorded as saved or permanently demoted.
  * CookWorkers accumulate TargetPlatform-reachability debug data keyed by referencer package, including for
  * referencers they will never save themselves, so without this message that data would be kept for the lifetime
  * of the cook. Only sent when -Cook.Diagnostic.TargetPlatformReachability is enabled.

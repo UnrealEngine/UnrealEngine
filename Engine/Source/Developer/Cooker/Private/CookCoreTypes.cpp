@@ -27,7 +27,7 @@ const TCHAR* LexToString(EStateChangeReason Reason)
 	case EStateChangeReason::Discovered: return TEXT("Discovered");
 	case EStateChangeReason::Requested: return TEXT("Requested");
 	case EStateChangeReason::RequestCluster: return TEXT("RequestCluster");
-	case EStateChangeReason::DirectorRequest: return TEXT("DirectorRequest");
+	case EStateChangeReason::CoordinatorRequest: return TEXT("CoordinatorRequest");
 	case EStateChangeReason::Loaded: return TEXT("Loaded");
 	case EStateChangeReason::Saved: return TEXT("Saved");
 	case EStateChangeReason::CookSuppressed: return TEXT("CookSuppressed");
@@ -70,7 +70,7 @@ const TCHAR* LexToString(ESuppressCookReason Reason)
 	case ESuppressCookReason::NotReachableOnTarget: return TEXT("NotReachableOnTarget");
 	case ESuppressCookReason::CookCanceled: return TEXT("CookCanceled");
 	case ESuppressCookReason::MultiprocessAssignmentError: return TEXT("MultiprocessAssignmentError");
-	case ESuppressCookReason::RetractedByCookDirector: return TEXT("RetractedByCookDirector");
+	case ESuppressCookReason::RetractedByCoordinator: return TEXT("RetractedByCoordinator");
 	case ESuppressCookReason::CookFilter: return TEXT("CookFilter");
 	case ESuppressCookReason::NotYetReadyForRequest: return TEXT("NotYetReadyForRequest");
 	case ESuppressCookReason::GeneratedPackageNeedsRequestUpdate: return TEXT("GeneratedPackageNeedsRequestUpdate");
@@ -209,7 +209,7 @@ EStateChangeReason ConvertToStateChangeReason(ESuppressCookReason Reason)
 	case ESuppressCookReason::SaveError: return EStateChangeReason::SaveError;
 	case ESuppressCookReason::CookCanceled: return EStateChangeReason::CookerShutdown;
 	case ESuppressCookReason::MultiprocessAssignmentError: return EStateChangeReason::ReassignAbortedPackages;
-	case ESuppressCookReason::RetractedByCookDirector: return EStateChangeReason::Retraction;
+	case ESuppressCookReason::RetractedByCoordinator: return EStateChangeReason::Retraction;
 	case ESuppressCookReason::NotYetReadyForRequest: return EStateChangeReason::Retraction;
 	case ESuppressCookReason::GeneratedPackageNeedsRequestUpdate: return EStateChangeReason::Retraction;
 	default: return EStateChangeReason::CookSuppressed;

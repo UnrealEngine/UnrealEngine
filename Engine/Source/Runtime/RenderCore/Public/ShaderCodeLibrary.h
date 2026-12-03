@@ -375,10 +375,10 @@ struct FShaderLibraryCooker
 	// At cook time, add shader code to collection
 	static RENDERCORE_API bool AddShaderCode(EShaderPlatform ShaderPlatform, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets);
 
-	/** Called from a CookWorker to send all contents of the ShaderLibrary to the CookDirector */
+	/** Called from a CookWorker to send all contents of the ShaderLibrary to the CookCoordinator */
 	static RENDERCORE_API void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize);
 
-	/** Called On the CookDirector to receive ShaderLibrary contents from a CookWorker */
+	/** Called On the CookCoordinator to receive ShaderLibrary contents from a CookWorker */
 	static RENDERCORE_API bool AppendFromCompactBinary(FCbFieldView Field);
 
 	// We check this early in the callstack to avoid creating a bunch of FName and keys and things we will never save anyway. 

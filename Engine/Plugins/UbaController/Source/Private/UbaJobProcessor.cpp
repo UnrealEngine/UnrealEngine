@@ -988,7 +988,7 @@ uint32 FUbaJobProcessor::Run()
 
 	while (!bForceStop)
 	{
-		// The core budget can shrink while a session is alive (e.g. the cook director lowering the per-process limit
+		// The core budget can shrink while a session is alive (e.g. the cook coordinator lowering the per-process limit
 		// when it launches cook workers), so it is re-read every loop rather than only when a session starts.
 		UpdateMaxLocalParallelJobs();
 

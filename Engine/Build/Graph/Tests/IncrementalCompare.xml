@@ -53,7 +53,7 @@
 	<Option Name="PublishCloudSnapshot" DefaultValue="false" Restrict="true|false" Description="Publish build to cloud host" />
 	<!-- Compatibility with loaded Horde schedules; this alias enables the same build-wide capture. -->
 	<Option Name="WithNullCookUTRACECapture" DefaultValue="false" Restrict="true|false" Description="Deprecated alias for WithCookUTRACECapture; applies to all cook passes, not only Null Cook."/>
-	<Option Name="WithCookUTRACECapture" DefaultValue="$(WithNullCookUTRACECapture)" Restrict="true|false" Description="Record cooker director, CookWorkers and local Zen server during Natural, Null (when enabled) and Full Cook; store traces as Horde step artifacts. Requires Zen 5.8.25 or later."/>
+	<Option Name="WithCookUTRACECapture" DefaultValue="$(WithNullCookUTRACECapture)" Restrict="true|false" Description="Record CookCoordinator, CookWorkers and local Zen server during Natural, Null (when enabled) and Full Cook; store traces as Horde step artifacts. Requires Zen 5.8.25 or later."/>
 	<Option Name="NullCookTraceChannels" DefaultValue="cpu" Description="Deprecated alias for the shared CookTraceChannels option."/>
 	<Option Name="CookTraceChannels" DefaultValue="$(NullCookTraceChannels)" Description="Cooker trace channels for all captured cook passes, passed to -trace="/>
 	<Option Name="ZenServerTraceChannels" DefaultValue="cpu,zenlog" Description="Zen server trace channels for all captured cook passes; channels remain enabled after stop"/>
@@ -72,7 +72,7 @@
 	<Property Name="CompareDirRecook" Value="$(ProjectDir)/Intermediate/IncrementalCompare/Recook/$(TargetPlatform)"/>
 	<Property Name="NewLine" Value="&#10;"/>
 	<Property Name="HordeArtifactDir" Value="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs"/>
-	<!-- Director and worker traces go straight to Horde's logs, including on cook failure. -->
+	<!-- Coordinator and worker traces go straight to Horde's logs, including on cook failure. -->
 	<Property Name="NullCookTraceBasePath" Value="$(HordeArtifactDir)/$(ProjectName)_NullIncrementalCook_$(TargetPlatform)"/>
 	<Property Name="NullCookTraceArgs" Value=""/>
 	<Property Name="NullCookTraceArgs" Value="-trace=$(CookTraceChannels) -tracefile=&quot;$(NullCookTraceBasePath).utrace&quot;" If="$(WithCookUTRACECapture)"/>

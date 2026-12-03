@@ -355,7 +355,7 @@ public:
 	virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) = 0;
 	virtual bool IsDeterminismDebug() const = 0;
-	virtual void WriteFileOnCookDirector(const FWriteFileData& FileData, FMD5& AccumulatedHash,
+	virtual void WriteFileOnCoordinator(const FWriteFileData& FileData, FMD5& AccumulatedHash,
 		const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) = 0;
 	virtual UE::Cook::ICookSandbox* GetCookSandbox() = 0;
 	virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
@@ -453,7 +453,7 @@ public:
 		TOptional<FReferencedPluginsInfo> ReferencedPlugins;
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
-		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its coordinator's. */
 		bool bOwnsOplog = true;
 		/**
 		 * The cook must not modify the previous cook's output (e.g. -diffonly, -cooklist). Initialize, BeginCook and
@@ -618,12 +618,12 @@ public:
 	/**
 	 * Asynchronously create a CompactBinary Object message that replicates all of the package data from package save
 	 * that is collected in memory and written at end of cook rather than being written to disk during package save.
-	 * Used during MPCook to transfer this information from CookWorker to CookDirector. Called after CommitPackage,
+	 * Used during MPCook to transfer this information from CookWorker to CookCoordinator. Called after CommitPackage,
 	 * and only on CookWorkers.
 	 */
 	virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) = 0;
 
-	/** Read PackageData written by WriteMPCookMessageForPackage on a CookWorker. Called only on CookDirector. */
+	/** Read PackageData written by WriteMPCookMessageForPackage on a CookWorker. Called only on CookCoordinator. */
 	virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) = 0;
 
 	/** Downcast function for ICookedPackageWriters that implement the IPackageStoreWriter inherited interface. */

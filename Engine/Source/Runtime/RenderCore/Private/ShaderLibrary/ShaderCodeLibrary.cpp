@@ -984,7 +984,7 @@ static int64 WriteCookResourceAnnotations(FCbWriter& Writer, const FSerializedSh
 	{
 		if (Transfer.ShaderEntries[TransferIndex].Offset == INDEX_NONE)
 		{
-			continue; // The director already owns the selected association.
+			continue; // The coordinator already owns the selected association.
 		}
 		const int32 SourceIndex = Source.FindShader(Transfer.ShaderHashes[TransferIndex]);
 		check(Selected.IsValidIndex(SourceIndex));
@@ -1021,7 +1021,7 @@ static bool AdoptCookResourceAnnotations(FCbFieldView Field, int32 FirstNewShade
 		const int32 ShaderIndex = Archive.FindShader(ShaderHash);
 		if (ShaderIndex != INDEX_NONE && ShaderIndex < FirstNewShaderIndex)
 		{
-			continue; // Keep the director's first-installed association.
+			continue; // Keep the coordinator's first-installed association.
 		}
 		if (!Selected.IsValidIndex(ShaderIndex) || Selected[ShaderIndex].OriginalHeader)
 		{
@@ -2803,7 +2803,7 @@ public:
 				}
 
 				// ChunksSaved is not copied; it is constructed at end of cook after copying from remote workers is complete
-				// EditorShaderCodeStats is not copied; it is gathered from the shadercode we send when the director receives it
+				// EditorShaderCodeStats is not copied; it is gathered from the shadercode we send when the coordinator receives it
 				// bShaderFormatsThatNeedStableKeys is not copied; it is constructed during BeginCook and is the same on all machines
 				// EditorArchivePipelines is not copied; it is constructed during BeginCook and is the same on all machines
 

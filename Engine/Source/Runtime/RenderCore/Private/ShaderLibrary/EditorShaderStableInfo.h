@@ -58,7 +58,7 @@ private:
 	FName FormatName;
 	FString LibraryName;
 	FStableShaderSet StableMap;
-	/** Copies of elements in StableMap that have not yet been copied to the CookDirector. Used only by MultiprocessCookWorkers. */
+	/** Copies of elements in StableMap that have not yet been copied to the CookCoordinator. Used only by MultiprocessCookWorkers. */
 	FStableShaderSet StableMapsToCopy;
 	/** True if CopyToCompactBinary has been called, otherwise false. If false we avoid doing some tracking since it might never be used. */
 	bool bHasCopied = false;

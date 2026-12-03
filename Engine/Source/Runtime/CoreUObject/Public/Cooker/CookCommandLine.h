@@ -19,7 +19,7 @@ namespace UE::Cook
  *
  * Used to hash the commandline arguments that change cooked output, e.g. into the cook's global dependencies or into a
  * class's AppendToClassSchema. Only the matching tokens are returned because CookWorkers rebuild their commandline from
- * the CookDirector's, adding and removing other tokens; the director and workers must compute the same hash.
+ * the CookCoordinator's, adding and removing other tokens; the coordinator and workers must compute the same hash.
  */
 COREUOBJECT_API FString GetStrippedCommandLine(const TCHAR* CommandLine, TConstArrayView<FStringView> ArgumentNames);
 

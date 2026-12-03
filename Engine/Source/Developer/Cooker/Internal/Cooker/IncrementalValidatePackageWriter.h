@@ -121,13 +121,13 @@ protected:
 	FStatusCounts CountPackagesByStatus();
 	TMap<FTopLevelAssetPath, TArray<FName>> GetClassStatusSummary(EPackageStatus PackageStatus);
 	bool IsAnotherSaveNeededInternal(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs);
-	void MarkPackageCompletedOnDirector(FName PackageName, UE::Cook::FWorkerId WorkerId);
+	void MarkPackageCompletedOnCoordinator(FName PackageName, UE::Cook::FWorkerId WorkerId);
 
 protected:
 	TMap<FName, FPackageStatusInfo> PackageStatusMap;
 	TMap<FName, TArray<FMessage>> PackageMessageMap;
-	TMap<EPackageStatus, int32> TotalStatusCounts; // Only populated on director
-	TMap<FTopLevelAssetPath, TMap<EPackageStatus, TArray<FName>>> ClassStatusSummary; // Only populated on director
+	TMap<EPackageStatus, int32> TotalStatusCounts; // Only populated on coordinator
+	TMap<FTopLevelAssetPath, TMap<EPackageStatus, TArray<FName>>> ClassStatusSummary; // Only populated on coordinator
 	TSet<FName> PackageIgnoreList;
 	FString MetadataPath;
 	int32 LoggingSoftMaximum = -1;

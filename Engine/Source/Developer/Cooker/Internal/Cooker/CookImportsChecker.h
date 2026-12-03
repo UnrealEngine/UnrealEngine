@@ -371,8 +371,8 @@ private:
 	static TArray<FCookImportsChecker*> CookCheckerInstances;
 	/**
 	 * The TargetPlatform set from the cooker. Passed through to FCookImportsChecker.TargetPlatform for each thread.
-	 * Note that this must match on CookWorkers and CookDirector, currently we rely on SessionPlatforms having the
-	 * same order on Director and Workers.
+	 * Note that this must match on CookWorkers and CookCoordinator, currently we rely on SessionPlatforms having the
+	 * same order on Coordinator and Workers.
 	 */
 	static const ITargetPlatform* GlobalTargetPlatform;
 	/** The queue behind FCookImportsCheckerThreadState::AddAsync; null until a cook records a platform. */

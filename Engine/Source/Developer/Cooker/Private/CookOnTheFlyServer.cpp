@@ -33,9 +33,9 @@
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
+#include "Cooker/CookCoordinator.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
-#include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
@@ -1045,9 +1045,9 @@ bool UCookOnTheFlyServer::IsCookByTheBookMode() const
 	return ::IsCookByTheBookMode(CurrentCookMode);
 }
 
-bool UCookOnTheFlyServer::IsDirectorCookByTheBook() const
+bool UCookOnTheFlyServer::IsCoordinatorCookByTheBook() const
 {
-	return ::IsCookByTheBookMode(DirectorCookMode);
+	return ::IsCookByTheBookMode(CoordinatorCookMode);
 }
 
 bool UCookOnTheFlyServer::IsUsingZenStore() const
@@ -1071,9 +1071,9 @@ bool UCookOnTheFlyServer::IsCookOnTheFlyMode() const
 	return ::IsCookOnTheFlyMode(CurrentCookMode);
 }
 
-bool UCookOnTheFlyServer::IsDirectorCookOnTheFly() const
+bool UCookOnTheFlyServer::IsCoordinatorCookOnTheFly() const
 {
-	return ::IsCookOnTheFlyMode(DirectorCookMode);
+	return ::IsCookOnTheFlyMode(CoordinatorCookMode);
 }
 
 bool UCookOnTheFlyServer::IsCookWorkerMode() const
@@ -1343,7 +1343,7 @@ void UCookOnTheFlyServer::TickMainCookLoop(UE::Cook::FTickStackData& StackData)
 		return;
 	}
 	// Set the soft time limit to spend pumping any action at 30s, so we periodically check for pollables
-	// This is useful on CookWorkers to poll the CookClientWorker and check for CookDirector shutdown.
+	// This is useful on CookWorkers to poll the CookClientWorker and check for CookCoordinator shutdown.
 	constexpr float MaxActionTimeSlice = 30.f;
 	StackData.Timer.SetActionTimeSlice(FMath::Min(StackData.Timer.GetTickTimeSlice(), MaxActionTimeSlice));
 
@@ -1841,9 +1841,9 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 					MemoryStats.UsedVirtual / 1024 / 1024,
 					MemoryStats.AvailableVirtual / 1024 / 1024
 				);
-				if (CookDirector)
+				if (Coordinator)
 				{
-					CookDirector->UpdateDisplayDiagnostics();
+					Coordinator->UpdateDisplayDiagnostics();
 				}
 			}
 		}
@@ -2261,10 +2261,10 @@ void UCookOnTheFlyServer::InitializePollables()
 	{
 		Pollables.Emplace(new FPollable(TEXT("RequestManager"), 0.5f, 0.5f, [this](FTickStackData&) { TickRequestManager(); }));
 	}
-	if (CookDirector)
+	if (Coordinator)
 	{
-		DirectorPollable = new FPollable(TEXT("CookDirector"), 1.0f, 1.0f, [this](FTickStackData& StackData) { CookDirector->TickFromSchedulerThread(); });
-		Pollables.Add(FPollableQueueKey(DirectorPollable));
+		CoordinatorPollable = new FPollable(TEXT("CookCoordinator"), 1.0f, 1.0f, [this](FTickStackData& StackData) { Coordinator->TickFromSchedulerThread(); });
+		Pollables.Add(FPollableQueueKey(CoordinatorPollable));
 	}
 	if (CookWorkerClient)
 	{
@@ -2439,10 +2439,10 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 		// messages sent to CookWorkers since the last fence we created. (Note this also provides an optimization in
 		// empty cooks: no messages have been sent so we do not need to wait, which lets us skip having to wait for
 		// the CookWorkers to start up, which might take minutes.)
-		if (CookDirector && CookDirector->HasSentActions())
+		if (Coordinator && Coordinator->HasSentActions())
 		{
 			InsertPhaseTransitionFence();
-			CookDirector->ClearHasSentActions();
+			Coordinator->ClearHasSentActions();
 		}
 
 		bool bCompleted;
@@ -2478,10 +2478,10 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 
 	// We're in the CookComplete phase, pump the special cases in this phase
 	// and return WaitForAsync until they are complete
-	if (CookDirector)
+	if (Coordinator)
 	{
 		bool bCompleted;
-		CookDirector->PumpCookComplete(bCompleted);
+		Coordinator->PumpCookComplete(bCompleted);
 		if (!bCompleted)
 		{
 			// Continue polling idle
@@ -2504,7 +2504,7 @@ int32 UCookOnTheFlyServer::NumMultiprocessLocalWorkerAssignments() const
 {
 	using namespace UE::Cook;
 
-	if (!CookDirector.IsValid())
+	if (!Coordinator.IsValid())
 	{
 		return 0;
 	}
@@ -2723,7 +2723,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 		}
 		if (PackageData->IsGenerated() && !CookWorkerClient)
 		{
-			// We only need to check for this on the CookDirector (or in SPCook), because it is at the start of making
+			// We only need to check for this on the CookCoordinator (or in SPCook), because it is at the start of making
 			// every package active. CookWorkers do not have the information they need to check for this.
 			// 
 			// Generated packages cannot be requested before their generator queues them for some generators,
@@ -2737,7 +2737,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			// them for cooking all at the same time.
 			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			if (!CookWorkerClient &&
-				(!ParentGenerationHelper || !ParentGenerationHelper->GetDirectorAPI().HasStartedQueueGeneratedPackages()))
+				(!ParentGenerationHelper || !ParentGenerationHelper->GetCoordinatorAPI().HasStartedQueueGeneratedPackages()))
 			{
 				// If the generated package's generator has not yet called QueueGeneratedPackages, temporarily demote the
 				// generated package back to Idle; it will be requeued during QueueGeneratedPackages. Also reset its
@@ -2770,7 +2770,7 @@ void UCookOnTheFlyServer::AssignRequests(TArrayView<UE::Cook::FPackageData*> Req
 {
 	using namespace UE::Cook;
 
-	if (CookDirector)
+	if (Coordinator)
 	{
 		int32 NumRequests = Requests.Num();
 		if (NumRequests == 0)
@@ -2778,7 +2778,7 @@ void UCookOnTheFlyServer::AssignRequests(TArrayView<UE::Cook::FPackageData*> Req
 			return;
 		}
 		TArray<FWorkerId> Assignments;
-		CookDirector->AssignRequests(Requests, Assignments, MoveTemp(RequestGraph));
+		Coordinator->AssignRequests(Requests, Assignments, MoveTemp(RequestGraph));
 		check(Assignments.Num() == NumRequests);
 
 		// The Input RequestQueue is in LeafToRoot order, but we want to save in RootToLeaf order,
@@ -2827,8 +2827,8 @@ void UCookOnTheFlyServer::AssignRequests(TArrayView<UE::Cook::FPackageData*> Req
 
 void UCookOnTheFlyServer::NotifyRemovedFromWorker(UE::Cook::FPackageData& PackageData)
 {
-	check(CookDirector);
-	CookDirector->RemoveFromWorker(PackageData);
+	check(Coordinator);
+	Coordinator->RemoveFromWorker(PackageData);
 }
 
 void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags,
@@ -2893,7 +2893,7 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 		// data for it. Temporary SuppressCook reasons are exceptions: the package can be requested or reassigned to
 		// this process again, so do not clear and stop for them.
 		if (Reason != ESuppressCookReason::NotYetReadyForRequest
-			&& Reason != ESuppressCookReason::RetractedByCookDirector
+			&& Reason != ESuppressCookReason::RetractedByCoordinator
 			&& Reason != ESuppressCookReason::NotReachableOnTarget)
 		{
 			DebugRecordCompletedPackage(PackageData);
@@ -2956,9 +2956,9 @@ void UCookOnTheFlyServer::DebugRecordCompletedPackage(UE::Cook::FPackageData& Pa
 			DebugData.bMaybeWillFirstTimeSave = false;
 			DebugData.DiscoveredRuntimeDependencies.Empty();
 		});
-	if (CookDirector)
+	if (Coordinator)
 	{
-		CookDirector->RecordDebugCommittedPackage(PackageData.GetPackageName());
+		Coordinator->RecordDebugCommittedPackage(PackageData.GetPackageName());
 	}
 }
 
@@ -3428,7 +3428,7 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 		Urgency, ParentGenerationHelper);
 }
 
-void UCookOnTheFlyServer::QueueDiscoveredPackageOnDirector(UE::Cook::FPackageData& PackageData,
+void UCookOnTheFlyServer::QueueDiscoveredPackageOnCoordinator(UE::Cook::FPackageData& PackageData,
 	UE::Cook::FInstigator&& Instigator, UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms,
 	UE::Cook::EUrgency Urgency)
 {
@@ -4862,7 +4862,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 
 		// Queue as a Cooked edge, because a package loaded during another package's cook is a load event, not
 		// evidence that the cooked bytes reference it. If it really is referenced, SavePackage reports it and it
-		// arrives as a Staged edge through ReportCookedRuntimeReferencesOnDirector instead.
+		// arrives as a Staged edge through ReportCookedRuntimeReferencesOnCoordinator instead.
 		Referencer->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, PackageData, Instigator.Category);
 		QueueDiscoveredPackage(*PackageData, MoveTemp(Instigator), EDiscoveredPlatformSet::CopyFromInstigator,
 			EDiscoveredEdgeType::Cooked);
@@ -5298,26 +5298,26 @@ void UCookOnTheFlyServer::PumpBuildDependencySaves(UE::Cook::FTickStackData& Sta
 
 void UCookOnTheFlyServer::InsertPhaseTransitionFence()
 {
-	if (!CookDirector)
+	if (!Coordinator)
 	{
 		return;
 	}
 
-	PhaseTransitionFence = CookDirector->InsertBroadcastFence();
+	PhaseTransitionFence = Coordinator->InsertBroadcastFence();
 }
 
 void UCookOnTheFlyServer::PumpPhaseTransitionFence(bool& bOutComplete)
 {
 	using namespace UE::Cook;
 
-	if (!CookDirector || PhaseTransitionFence == -1)
+	if (!Coordinator || PhaseTransitionFence == -1)
 	{
 		bOutComplete = true;
 		return;
 	}
 
 	TArray<FWorkerId> PendingWorkers;
-	if (CookDirector->IsBroadcastFencePassed(PhaseTransitionFence, &PendingWorkers))
+	if (Coordinator->IsBroadcastFencePassed(PhaseTransitionFence, &PendingWorkers))
 	{
 		bOutComplete = true;
 		PhaseTransitionFence = -1;
@@ -5331,7 +5331,7 @@ void UCookOnTheFlyServer::PumpPhaseTransitionFence(bool& bOutComplete)
 		TStringBuilder<256> WorkerStr;
 		for (FWorkerId WorkerId: PendingWorkers)
 		{
-			WorkerStr << CookDirector->GetDisplayName(WorkerId) << TEXT(", ");
+			WorkerStr << Coordinator->GetDisplayName(WorkerId) << TEXT(", ");
 		}
 		check(WorkerStr.Len() >= 0);
 		WorkerStr.RemoveSuffix(2); // Remove ", "
@@ -5349,10 +5349,10 @@ void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackD
 {
 	using namespace UE::Cook;
 
-	check(!IsCookWorkerMode()); // KickBuildDependencies should only be called on the Director or in SPCook.
-	if (CookDirector)
+	check(!IsCookWorkerMode()); // KickBuildDependencies should only be called on the Coordinator or in SPCook.
+	if (Coordinator)
 	{
-		CookDirector->BroadcastMessage(FDirectorEventMessage(EDirectorEvent::KickBuildDependencies));
+		Coordinator->BroadcastMessage(FCoordinatorEventMessage(ECoordinatorEvent::KickBuildDependencies));
 	}
 	SetCookPhase(ECookPhase::BuildDependencies);
 
@@ -5414,7 +5414,7 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 
 	Host.FixupLoadedMap(Map);
 
-	if (IsDirectorCookOnTheFly() || CookByTheBookOptions->bSkipSoftReferences)
+	if (IsCoordinatorCookOnTheFly() || CookByTheBookOptions->bSkipSoftReferences)
 	{
 		return;
 	}
@@ -5665,7 +5665,7 @@ void UCookOnTheFlyServer::RecordExternalActorDependencies(TConstArrayView<FName>
 
 	if (IsCookWorkerMode())
 	{
-		// The dependencies will be replicated to the CookDirector during ReportPromoteToSaveComplete
+		// The dependencies will be replicated to the CookCoordinator during ReportPromoteToSaveComplete
 		return;
 	}
 
@@ -5796,7 +5796,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		check(WorkerRequests); // Caller should have constructed
 	}
 	UE::Cook::FAutoCookArtifact::RegisterAll(*this);
-	DirectorCookMode = WorkerRequests->GetDirectorCookMode(*this);
+	CoordinatorCookMode = WorkerRequests->GetCoordinatorCookMode(*this);
 	if (IsCookByTheBookMode())
 	{
 		bool bLaunchedByEditor = Host.WasLaunchedByEditor();
@@ -5820,10 +5820,10 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		}
 		if (CookProcessCount > 1)
 		{
-			CookDirector = MakeUnique<UE::Cook::FCookDirector>(*this, CookProcessCount, bSetByCommandLine);
-			if (!CookDirector->IsMultiprocessAvailable())
+			Coordinator = MakeUnique<UE::Cook::FCookCoordinator>(*this, CookProcessCount, bSetByCommandLine);
+			if (!Coordinator->IsMultiprocessAvailable())
 			{
-				CookDirector.Reset();
+				Coordinator.Reset();
 			}
 		}
 		else
@@ -6163,8 +6163,8 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 		SoftGCHistory.Reset(new UE::Cook::FSoftGCHistory());
 	}
 
-	// The rest of this function parses config settings that are reparsed on every CookDirector and CookWorker rather than
-	// being replicated from CookDirector to CookWorker
+	// The rest of this function parses config settings that are reparsed on every CookCoordinator and CookWorker rather than
+	// being replicated from CookCoordinator to CookWorker
 
 
 	const TCHAR* CommandLine = FCommandLine::Get();
@@ -6307,7 +6307,7 @@ bool UCookOnTheFlyServer::TryInitializeCookWorker()
 {
 	using namespace UE::Cook;
 
-	FDirectorConnectionInfo ConnectInfo;
+	FCoordinatorConnectionInfo ConnectInfo;
 	if (!ConnectInfo.TryParseCommandLine())
 	{
 		return false;
@@ -6420,13 +6420,13 @@ TArray<UE::Cook::FInstigator> UCookOnTheFlyServer::GetInstigatorChain(FName Pack
 
 UE::Cook::ECookType UCookOnTheFlyServer::GetCookType() const
 {
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		return UE::Cook::ECookType::ByTheBook;
 	}
 	else
 	{
-		check(this->IsDirectorCookOnTheFly());
+		check(this->IsCoordinatorCookOnTheFly());
 		return UE::Cook::ECookType::OnTheFly;
 	}
 }
@@ -6480,9 +6480,9 @@ UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType() const
 	{
 		return EProcessType::Worker;
 	}
-	else if (CookDirector)
+	else if (Coordinator)
 	{
-		return EProcessType::Director;
+		return EProcessType::Coordinator;
 	}
 	else
 	{
@@ -6574,11 +6574,11 @@ void UCookOnTheFlyServer::RegisterCollector(UE::Cook::IMPCollector* Collector, U
 	using namespace UE::Cook;
 
 	TRefCountPtr<IMPCollector> DeleteIfUnusedAndCallerHasNoReference(Collector);
-	if (CookDirector)
+	if (Coordinator)
 	{
-		if (ProcessType == EProcessType::Director || ProcessType == EProcessType::AllMPCook)
+		if (ProcessType == EProcessType::Coordinator || ProcessType == EProcessType::AllMPCook)
 		{
-			CookDirector->Register(Collector);
+			Coordinator->Register(Collector);
 		}
 	}
 	else if (CookWorkerClient)
@@ -6593,9 +6593,9 @@ void UCookOnTheFlyServer::RegisterCollector(UE::Cook::IMPCollector* Collector, U
 void UCookOnTheFlyServer::UnregisterCollector(UE::Cook::IMPCollector* Collector)
 {
 	TRefCountPtr<UE::Cook::IMPCollector> DeleteIfCallerHasNoReference(Collector);
-	if (CookDirector)
+	if (Coordinator)
 	{
-		CookDirector->Unregister(Collector);
+		Coordinator->Unregister(Collector);
 	}
 	else if (CookWorkerClient)
 	{
@@ -6696,13 +6696,13 @@ bool UCookOnTheFlyServer::IsDeterminismDebug() const
 	return bDeterminismDebug || DiffModeHelper->IsDeterminismDebug();
 }
 
-void UCookOnTheFlyServer::WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+void UCookOnTheFlyServer::WriteFileOnCoordinator(const UE::PackageWriter::Private::FWriteFileData& FileData,
 	FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 	IPackageWriter::EWriteOptions WriteOptions)
 {
 	// This function can be called from Async threads, so we can only call cooker functions that are threadsafe;
 	// many cooker functions are read/write only from scheduler thread.
-	if (CookWorkerClient || CookDirector)
+	if (CookWorkerClient || Coordinator)
 	{
 		FString CookRoot;
 		FStringView RelPath;
@@ -6748,7 +6748,7 @@ void UCookOnTheFlyServer::WriteFileOnCookDirector(const UE::PackageWriter::Priva
 		}
 		else
 		{
-			CookDirector->ReportFileTransferFromLocalWorker(TempFileName, FileData.Filename);
+			Coordinator->ReportFileTransferFromLocalWorker(TempFileName, FileData.Filename);
 		}
 	}
 	else
@@ -6805,7 +6805,7 @@ FString UCookOnTheFlyServer::GetOutputDirectoryOverride(FBeginCookContext& Begin
 	{
 		if ( IsCookingDLC() )
 		{
-			check( !IsDirectorCookOnTheFly() );
+			check( !IsCoordinatorCookOnTheFly() );
 			OutputDirectory = FPaths::Combine(*GetBaseDirectoryForDLC(), TEXT("Saved"), TEXT("Cooked"), TEXT("[Platform]"));
 		}
 		else
@@ -6819,7 +6819,7 @@ FString UCookOnTheFlyServer::GetOutputDirectoryOverride(FBeginCookContext& Begin
 	else if (!OutputDirectory.Contains(TEXT("[Platform]"), ESearchCase::IgnoreCase, ESearchDir::FromEnd) )
 	{
 		// Output directory needs to contain [Platform] token to be able to cook for multiple targets.
-		if ( !IsDirectorCookOnTheFly() )
+		if ( !IsCoordinatorCookOnTheFly() )
 		{
 			checkf(BeginContext.TargetPlatforms.Num() == 1,
 				TEXT("If OutputDirectoryOverride is provided when cooking multiple platforms, it must include [Platform] in the text, to be replaced with the name of each of the requested Platforms.") );
@@ -6888,7 +6888,7 @@ void UCookOnTheFlyServer::OnRequestClusterCompleted(const UE::Cook::FRequestClus
 {
 }
 
-void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPackageData& Referencer,
+void UCookOnTheFlyServer::ReportCookedRuntimeReferencesOnCoordinator(UE::Cook::FPackageData& Referencer,
 	const ITargetPlatform* TargetPlatform,
 	TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences)
 {
@@ -6943,7 +6943,7 @@ void UCookOnTheFlyServer::PumpAsyncCommitCompletes()
 		Swap(Reports, AsyncCommitCompleteReports);
 	}
 
-	// Reports are only collected on the director, which is also the only process with a RuntimeDependencyCache.
+	// Reports are only collected on the coordinator, which is also the only process with a RuntimeDependencyCache.
 	// CookWorker clients respond to the AsyncCommit complete by unlocking the sending of their PackageSaved message
 	// rather than storing a report for PumpAsyncCommitCompletes.
 	check(RuntimeDependencyCache);
@@ -7068,8 +7068,8 @@ const FString ExtractPackageNameFromObjectPath( const FString ObjectPath )
 void DumpAssetRegistryForCooker(IAssetRegistry* AssetRegistry)
 {
 	FString DumpDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() + TEXT("Reports/AssetRegistryStatePages"));
-	// CookWorkers inherit -DumpAssetRegistry from the CookDirector; without a per-process directory each of them would
-	// delete and rewrite the CookDirector's dump.
+	// CookWorkers inherit -DumpAssetRegistry from the CookCoordinator; without a per-process directory each of them would
+	// delete and rewrite the CookCoordinator's dump.
 	const int32 MultiprocessId = UE::GetMultiprocessId();
 	if (MultiprocessId != 0)
 	{
@@ -7976,7 +7976,7 @@ FString UCookOnTheFlyServer::GetSandboxAssetRegistryFilename()
 {
 	if (IsCookingDLC())
 	{
-		check(IsDirectorCookByTheBook());
+		check(IsCoordinatorCookByTheBook());
 		const FString Filename = FPaths::Combine(*GetBaseDirectoryForDLC(), UE::Cook::GetAssetRegistryFilename());
 		return ConvertToFullSandboxPath(*Filename, true);
 	}
@@ -8000,7 +8000,7 @@ FString UCookOnTheFlyServer::GetSandboxCachedEditorThumbnailsFilename()
 {
 	if (IsCookingDLC())
 	{
-		check(IsDirectorCookByTheBook());
+		check(IsCoordinatorCookByTheBook());
 		const FString Filename = FPaths::Combine(*GetBaseDirectoryForDLC(), Host.GetCachedEditorThumbnailsFilename());
 		return ConvertToFullSandboxPath(*Filename, true);
 	}
@@ -8959,7 +8959,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 bool UCookOnTheFlyServer::IsForceNoFilterAssetsFromAssetRegistry()
 {
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		return IsCookingDLC() ? !FParse::Param(FCommandLine::Get(), TEXT("ApplyFiltersToDLCAssetRegistry")) : false;
 	}
@@ -8975,9 +8975,9 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 
 	FCookImportsChecker::Shutdown();
 
-	if (CookDirector)
+	if (Coordinator)
 	{
-		CookDirector->ShutdownCookSession();
+		Coordinator->ShutdownCookSession();
 	}
 
 	if (IsCookByTheBookMode())
@@ -9531,7 +9531,7 @@ void FBeginCookConfigSettings::LoadCookImportsCheckerEnabledLocal(FBeginCookCont
 
 	// True by default if available, can be disabled from commandline.
 	bool bCookImportsCheckerAvailable = !COTFS.bCookFilter && !COTFS.DiffModeHelper->IsDiffModeActive()
-		&& COTFS.IsDirectorCookByTheBook();
+		&& COTFS.IsCoordinatorCookByTheBook();
 	if (FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker")))
 	{
 		// Legacy alias for -Cook.ImportsChecker=false.
@@ -9543,9 +9543,9 @@ void FBeginCookConfigSettings::LoadCookImportsCheckerEnabledLocal(FBeginCookCont
 		{
 			UE_LOGF(LogCook, Error,
 				"-Cook.ImportsChecker=true was requested, but it is not available. "
-				"bCookFilter=%d, IsDiffModeActive=%d, IsDirectorCookByTheBook=%d.",
+				"bCookFilter=%d, IsDiffModeActive=%d, IsCoordinatorCookByTheBook=%d.",
 				(int32)COTFS.bCookFilter, (int32)COTFS.DiffModeHelper->IsDiffModeActive(),
-				(int32)COTFS.IsDirectorCookByTheBook());
+				(int32)COTFS.IsCoordinatorCookByTheBook());
 			bCookImportsCheckerEnabled = false;
 		}
 	}
@@ -9992,7 +9992,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			FCookSavePackageContext& SavePackageContext = FindOrCreateSaveContext(TargetPlatform);
 			ICookedPackageWriter& PackageWriter = *SavePackageContext.PackageWriter;
 			ICookedPackageWriter::FCookInfo CookInfo;
-			CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
+			CookInfo.CookMode = IsCoordinatorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 			CookInfo.bFullBuild = PlatformContext.bFullBuild;
 			CookInfo.bOwnsOplog = PlatformContext.bOwnsOplog;
 			CookInfo.bReadOnly = SavePackageContext.PackageWriterCapabilities.bReadOnly;
@@ -10134,7 +10134,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		ZenWriter->SetCooker(this);
 		if (!IsCookWorkerMode())
 		{
-			// Commits are tracked with this subscriber only on the director; CookWorkers track and wait for their
+			// Commits are tracked with this subscriber only on the coordinator; CookWorkers track and wait for their
 			// commits via a call to FPackageWriterMPCollector.ClientTickPackage -> WriteMPCookMessageForPackage in 
 			// FCookWorkerClient.ReportPackageMessage.
 			ZenWriter->OnCommit().AddLambda([this](const UE::PackageStoreWriter::FCommitEventArgs& EventArgs)
@@ -10143,8 +10143,8 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 				});
 		}
 		// Reader InitializeConnection must come after writer InitializeConnection: it uses data written by that function,
-		// and for a sharded cook it connects to the shard the director establishes there.
-		ZenWriter->InitializeConnection(/*bIsCookDirector*/ !IsCookWorkerMode());
+		// and for a sharded cook it connects to the shard the coordinator establishes there.
+		ZenWriter->InitializeConnection(/*bIsCookCoordinator*/ !IsCookWorkerMode());
 		ZenReader->InitializeConnection();
 		PackageWriter = ZenWriter;
 		WriterDebugName = TEXT("ZenStore");
@@ -10297,7 +10297,7 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
 	ICookedPackageWriter& CookWriter = *SaveContext.PackageWriter;
 	ICookedPackageWriter::FCookInfo CookInfo;
-	CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
+	CookInfo.CookMode = IsCoordinatorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 	CookInfo.bFullBuild = PlatformData->bFullBuild;
 	CookInfo.bOwnsOplog = PlatformData->bOwnsOplog;
 	CookInfo.bReadOnly = SaveContext.PackageWriterCapabilities.bReadOnly;
@@ -10485,7 +10485,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	InitializeSession();
 	FBeginCookContext BeginContext = CreateBeginCookByTheBookContext(EffectiveStartupOptions);
 	BlockOnAssetRegistry(BeginContext.StartupOptions->CookMaps);
-	BeginCookDirector(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostBlockOnAssetRegistry);
+	BeginCookCoordinator(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostBlockOnAssetRegistry);
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
@@ -10534,7 +10534,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 
 	// Functions in this section can depend on functions before this section but not on each other,
 	// and can be ordered arbitrarily or for async performance.
-	BeginCookDirector(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostComplete);
+	BeginCookCoordinator(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostComplete);
 
 	// BroadcastCookStarted by contract is sent after all internal CookByTheBookStarted is complete.
 	UE_LOGF(LogCook, Display, "---- Post Content Initialisation: End ----");
@@ -10549,7 +10549,7 @@ namespace UE::Cook::Private
  * platforms. Fails if any name is unknown or unavailable (e.g. its SDK failed validation).
  *
  * The active target platforms are updated by rewriting -TargetPlatform= on the command line and invalidating the
- * TargetPlatformManager. CookWorkers inherit the director's command line and reject session platforms that differ
+ * TargetPlatformManager. CookWorkers inherit the coordinator's command line and reject session platforms that differ
  * from their active target platforms, however TPM.Invalidate is needed for other engine systems such as shader compilation 
  * and mesh builds that use TPM's GetActiveTargetPlatforms
  */
@@ -11010,7 +11010,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	// Functions in this section are ordered and can depend on the functions before them
 	InitializeSession();
 	FBeginCookContext BeginContext = CreateCookWorkerContext();
-	// MPCOOKTODO: Load serialized AssetRegistry from Director
+	// MPCOOKTODO: Load serialized AssetRegistry from Coordinator
 	BlockOnAssetRegistry(TConstArrayView<FString>());
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
@@ -11027,11 +11027,11 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	RefreshPlatformAssetRegistries(BeginContext.TargetPlatforms); // Required by BeginCookSandbox stage
 
 	// Clear in-memory CookedPackages, or preserve them and cook incrementally in-process. We do not modify the
-	// CookedPackages on disk, because that was already done as necessary by the Director
+	// CookedPackages on disk, because that was already done as necessary by the Coordinator
 	BeginCookSandbox(BeginContext);
 
 	// Packages loaded before this point are recorded as startup packages; do it as late as possible to avoid wasting
-	// time, but in the same phase as on the Director so that we get about the same list.
+	// time, but in the same phase as on the Coordinator so that we get about the same list.
 	BlockOnStartupPackages();
 
 	// Initialize systems that nothing in StartCookAsCookWorker references
@@ -11040,7 +11040,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	BeginCookPackageWriters(BeginContext);
 	GRedirectCollector.OnStartupPackageLoadComplete();
 	InitializePollables();
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		RegisterCookByTheBookDelegates();
 	}
@@ -11050,7 +11050,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 
 void UCookOnTheFlyServer::LogCookWorkerStats()
 {
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		PrintFinishStats();
 		OutputHierarchyTimers();
@@ -11182,7 +11182,7 @@ void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>
 		if (PackageData->GetWorkerAssignmentConstraint().IsValid())
 		{
 			// Don't send back Packages that are constrained to this worker. Doing so will just
-			// cause the CookDirector to send it back to us, and this can cause the cooker to crash
+			// cause the CookCoordinator to send it back to us, and this can cause the cooker to crash
 			// on WorldPartition packages, if we abort them and then try to restart them later.
 			return false;
 		}
@@ -11311,7 +11311,7 @@ void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>
 
 void UCookOnTheFlyServer::ShutdownCookAsCookWorker()
 {
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		UnregisterCookByTheBookDelegates();
 	}
@@ -11334,7 +11334,7 @@ FBeginCookContext UCookOnTheFlyServer::CreateCookWorkerContext()
 	TArray<ITargetPlatform*> UniqueTargetPlatforms = BeginContext.TargetPlatforms;
 	Algo::Sort(UniqueTargetPlatforms);
 	UniqueTargetPlatforms.SetNum(Algo::Unique(UniqueTargetPlatforms));
-	checkf(UniqueTargetPlatforms.Num() == BeginContext.TargetPlatforms.Num(), TEXT("List of TargetPlatforms received from Director was not unique."));
+	checkf(UniqueTargetPlatforms.Num() == BeginContext.TargetPlatforms.Num(), TEXT("List of TargetPlatforms received from Coordinator was not unique."));
 
 	BeginContext.PlatformContexts.SetNum(BeginContext.TargetPlatforms.Num());
 	for (int32 Index = 0; Index < BeginContext.TargetPlatforms.Num(); ++Index)
@@ -11636,7 +11636,7 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 	for (FBeginCookContextPlatform& Context : BeginContext.PlatformContexts)
 	{
 		ICookedPackageWriter::FCookInfo CookInfo;
-		CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
+		CookInfo.CookMode = IsCoordinatorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 		CookInfo.bFullBuild = Context.bFullBuild;
 		CookInfo.bOwnsOplog = Context.bOwnsOplog;
 		CookInfo.bReadOnly = FindOrCreateSaveContext(Context.TargetPlatform).PackageWriterCapabilities.bReadOnly;
@@ -11669,13 +11669,13 @@ void UCookOnTheFlyServer::CalculateGlobalDependenciesHashes()
 	}
 }
 
-void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext,
+void UCookOnTheFlyServer::BeginCookCoordinator(FBeginCookContext& BeginContext,
 	UE::Cook::EStartCookByTheBookCheckPoint Checkpoint)
 {
-	UE_SCOPED_COOKTIMER(BeginCookDirector);
-	if (CookDirector)
+	UE_SCOPED_COOKTIMER(BeginCookCoordinator);
+	if (Coordinator)
 	{
-		CookDirector->StartCook(BeginContext, Checkpoint);
+		Coordinator->StartCook(BeginContext, Checkpoint);
 	}
 }
 
@@ -11724,7 +11724,7 @@ bool UCookOnTheFlyServer::IsCookImportsCheckerEnabled() const
 void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(BeginCookCookImportsChecker);
-	if (!IsDirectorCookByTheBook())
+	if (!IsCoordinatorCookByTheBook())
 	{
 		return;
 	}
@@ -11781,9 +11781,9 @@ void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginCo
 		}
 	}
 	FCookImportsChecker::StartSavingCookImportsInfoForVerification(CheckerPlatform);
-	if (CookDirector)
+	if (Coordinator)
 	{
-		CookDirector->Register(new UE::Cook::FCookImportsMPCollector());
+		Coordinator->Register(new UE::Cook::FCookImportsMPCollector());
 	}
 	else if (CookWorkerClient)
 	{
@@ -11869,7 +11869,7 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 	};
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 
-	if (IsDirectorCookByTheBook())
+	if (IsCoordinatorCookByTheBook())
 	{
 		// Respect the packaging settings nevercook directories for CookByTheBook
 		AddDirectoryPathArray(PackagingSettings->DirectoriesToNeverCook, TEXT("ProjectSettings -> Project -> Packaging -> Directories to never cook"));
@@ -11962,7 +11962,7 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 
 void UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded(UPackage *Package)
 {
-	check(IsDirectorCookByTheBook());
+	check(IsCoordinatorCookByTheBook());
 
 	// if the package is already fully loaded then we are not going to mark it up anyway
 	if ( Package->IsFullyLoaded() )

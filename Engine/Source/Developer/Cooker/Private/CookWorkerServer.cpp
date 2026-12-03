@@ -5,7 +5,7 @@
 #include "Algo/Find.h"
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "CompactBinaryTCP.h"
-#include "Cooker/CookDirector.h"
+#include "Cooker/CookCoordinator.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackageData.h"
@@ -27,9 +27,9 @@
 namespace UE::Cook
 {
 
-FCookWorkerServer::FCookWorkerServer(FCookDirector& InDirector, int32 InProfileId, FWorkerId InWorkerId)
-	: Director(InDirector)
-	, COTFS(InDirector.COTFS)
+FCookWorkerServer::FCookWorkerServer(FCookCoordinator& InCoordinator, int32 InProfileId, FWorkerId InWorkerId)
+	: Coordinator(InCoordinator)
+	, COTFS(InCoordinator.COTFS)
 	, ProfileId(InProfileId)
 	, WorkerId(InWorkerId)
 {
@@ -37,7 +37,7 @@ FCookWorkerServer::FCookWorkerServer(FCookDirector& InDirector, int32 InProfileI
 
 FCookWorkerServer::~FCookWorkerServer()
 {
-	FCommunicationScopeLock ScopeLock(this, ECookDirectorThread::CommunicateThread, ETickAction::Queue);
+	FCommunicationScopeLock ScopeLock(this, ECoordinatorThread::CommunicateThread, ETickAction::Queue);
 
 	checkf(PendingPackages.IsEmpty() && PackagesToAssign.IsEmpty(),
 		TEXT("CookWorkerServer still has assigned packages when it is being destroyed; we will leak them and block the cook."));
@@ -145,7 +145,7 @@ bool TryParseLogCategoryVerbosityMessage(FStringView Line, FName& OutCategory, E
 
 void FCookWorkerServer::SendCrashDiagnostics()
 {
-	FString LogFileName = Director.GetWorkerLogFileName(ProfileId);
+	FString LogFileName = Coordinator.GetWorkerLogFileName(ProfileId);
 	UE_LOGF(LogCook, Display,
 		"LostConnection to CookWorker %d. Log messages written after communication loss:", ProfileId);
 	FString LogText;
@@ -163,7 +163,7 @@ void FCookWorkerServer::SendCrashDiagnostics()
 			HeartbeatCategoryText.GetData(), LastReceivedHeartbeatNumber);
 		int32 StartIndex = INDEX_NONE;
 		for (FStringView MarkerText : { FStringView(LastSentHeartbeat),
-			HeartbeatCategoryText, TEXTVIEW("Connection to CookDirector successful") })
+			HeartbeatCategoryText, TEXTVIEW("Connection to CookCoordinator successful") })
 		{
 			StartIndex = UE::String::FindLast(LogText, MarkerText);
 			if (StartIndex >= 0)
@@ -198,7 +198,7 @@ void FCookWorkerServer::SendCrashDiagnostics()
 				Verbosity = ELogVerbosity::Display;
 				Message = Line;
 			}
-			// Downgrade Fatals in our local verbosity from Fatal to Error to avoid crashing the CookDirector
+			// Downgrade Fatals in our local verbosity from Fatal to Error to avoid crashing the CookCoordinator
 			if (Verbosity == ELogVerbosity::Fatal)
 			{
 				Verbosity = ELogVerbosity::Error;
@@ -242,7 +242,7 @@ void FCookWorkerServer::ShutdownRemoteProcess()
 
 void FCookWorkerServer::AppendAssignments(TArrayView<FPackageData*> Assignments,
 	TMap<FPackageData*, FAssignPackageExtraData>&& ExtraDatas, TArrayView<FPackageData*> InfoPackages,
-	ECookDirectorThread TickThread)
+	ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
 	++PackagesAssignedFenceMarker;
@@ -251,7 +251,7 @@ void FCookWorkerServer::AppendAssignments(TArrayView<FPackageData*> Assignments,
 	PackagesToAssignInfoPackages.Append(InfoPackages);
 }
 
-void FCookWorkerServer::AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+void FCookWorkerServer::AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECoordinatorThread TickThread,
 	int32 CurrentHeartbeat)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
@@ -282,14 +282,14 @@ void FCookWorkerServer::AbortAllAssignmentsInLock(TSet<FPackageData*>& OutPendin
 	++PackagesRetiredFenceMarker;
 }
 
-void FCookWorkerServer::AbortAssignment(FPackageData& PackageData, ECookDirectorThread TickThread,
+void FCookWorkerServer::AbortAssignment(FPackageData& PackageData, ECoordinatorThread TickThread,
 	int32 CurrentHeartbeat, ENotifyRemote NotifyRemote)
 {
 	FPackageData* PackageDataPtr = &PackageData;
 	AbortAssignments(TConstArrayView<FPackageData*>(&PackageDataPtr, 1), TickThread, CurrentHeartbeat, NotifyRemote);
 }
 
-void FCookWorkerServer::AbortAssignments(TConstArrayView<FPackageData*> PackageDatas, ECookDirectorThread TickThread,
+void FCookWorkerServer::AbortAssignments(TConstArrayView<FPackageData*> PackageDatas, ECoordinatorThread TickThread,
 	int32 CurrentHeartbeat, ENotifyRemote NotifyRemote)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
@@ -319,7 +319,7 @@ void FCookWorkerServer::AbortAssignments(TConstArrayView<FPackageData*> PackageD
 	LastAbortHeartbeatNumber = CurrentHeartbeat;
 }
 
-void FCookWorkerServer::AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+void FCookWorkerServer::AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECoordinatorThread TickThread,
 	int32 CurrentHeartbeat)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
@@ -429,7 +429,7 @@ int32 FCookWorkerServer::GetPackagesRetiredFenceMarker() const
 }
 
 bool FCookWorkerServer::TryHandleConnectMessage(FWorkerConnectMessage& Message, FSocket* InSocket,
-	TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& OtherPacketMessages, ECookDirectorThread TickThread)
+	TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& OtherPacketMessages, ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 
@@ -448,7 +448,7 @@ bool FCookWorkerServer::TryHandleConnectMessage(FWorkerConnectMessage& Message, 
 		ReceiveMessages.Add(MoveTemp(OtherMessage));
 	}
 	HandleReceiveMessagesInternal();
-	const FInitialConfigMessage& InitialConfigMessage = Director.GetInitialConfigMessage();
+	const FInitialConfigMessage& InitialConfigMessage = Coordinator.GetInitialConfigMessage();
 	OrderedSessionPlatforms = InitialConfigMessage.GetOrderedSessionPlatforms();
 	OrderedSessionAndSpecialPlatforms.Reset(OrderedSessionPlatforms.Num() + 1);
 	OrderedSessionAndSpecialPlatforms.Append(OrderedSessionPlatforms);
@@ -457,7 +457,7 @@ bool FCookWorkerServer::TryHandleConnectMessage(FWorkerConnectMessage& Message, 
 	return true;
 }
 
-void FCookWorkerServer::TickCommunication(ECookDirectorThread TickThread)
+void FCookWorkerServer::TickCommunication(ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 
@@ -520,7 +520,7 @@ void FCookWorkerServer::TickCommunication(ECookDirectorThread TickThread)
 	}
 }
 
-void FCookWorkerServer::SignalHeartbeat(ECookDirectorThread TickThread, int32 HeartbeatNumber)
+void FCookWorkerServer::SignalHeartbeat(ECoordinatorThread TickThread, int32 HeartbeatNumber)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 
@@ -534,7 +534,7 @@ void FCookWorkerServer::SignalHeartbeat(ECookDirectorThread TickThread, int32 He
 	}
 }
 
-void FCookWorkerServer::SignalCookComplete(ECookDirectorThread TickThread)
+void FCookWorkerServer::SignalCookComplete(ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 
@@ -555,8 +555,8 @@ void FCookWorkerServer::SignalCookComplete(ECookDirectorThread TickThread)
 
 void FCookWorkerServer::LaunchProcess()
 {
-	FCookDirector::FLaunchInfo LaunchInfo = Director.GetLaunchInfo(WorkerId, ProfileId);
-	bool bShowCookWorkers = LaunchInfo.ShowWorkerOption == FCookDirector::EShowWorker::SeparateWindows;
+	FCookCoordinator::FLaunchInfo LaunchInfo = Coordinator.GetLaunchInfo(WorkerId, ProfileId);
+	bool bShowCookWorkers = LaunchInfo.ShowWorkerOption == FCookCoordinator::EShowWorker::SeparateWindows;
 
 	CookWorkerHandle = FPlatformProcess::CreateProc(*LaunchInfo.CommandletExecutable, *LaunchInfo.WorkerCommandLine,
 		true /* bLaunchDetached */, !bShowCookWorkers /* bLaunchHidden */, !bShowCookWorkers /* bLaunchReallyHidden */,
@@ -574,7 +574,7 @@ void FCookWorkerServer::LaunchProcess()
 	{
 		// GetLastError information was logged by CreateProc
 		CrashDiagnosticsError = FString::Printf(
-			TEXT("CookWorkerCrash: Failed to create process for CookWorker %d. Assigned packages will be returned to the director."),
+			TEXT("CookWorkerCrash: Failed to create process for CookWorker %d. Assigned packages will be returned to the coordinator."),
 			ProfileId);
 		bNeedCrashDiagnostics = true;
 		SendToState(EConnectStatus::LostConnection);
@@ -595,7 +595,7 @@ void FCookWorkerServer::TickWaitForConnect()
 		if (!FPlatformProcess::IsProcRunning(CookWorkerHandle))
 		{
 			CrashDiagnosticsError = FString::Printf(
-				TEXT("CookWorkerCrash: CookWorker %d process terminated before connecting. Assigned packages will be returned to the director."),
+				TEXT("CookWorkerCrash: CookWorker %d process terminated before connecting. Assigned packages will be returned to the coordinator."),
 				ProfileId);
 			bNeedCrashDiagnostics = true;
 			SendToState(EConnectStatus::LostConnection);
@@ -607,7 +607,7 @@ void FCookWorkerServer::TickWaitForConnect()
 	if (CurrentTime - ConnectStartTimeSeconds > WaitForConnectTimeout && !IsCookIgnoreTimeouts())
 	{
 		CrashDiagnosticsError = FString::Printf(
-			TEXT("CookWorkerCrash: CookWorker %d process failed to connect within %.0f seconds. Assigned packages will be returned to the director."),
+			TEXT("CookWorkerCrash: CookWorker %d process failed to connect within %.0f seconds. Assigned packages will be returned to the coordinator."),
 			ProfileId, WaitForConnectTimeout);
 		bNeedCrashDiagnostics = true;
 		ShutdownRemoteProcess();
@@ -655,7 +655,7 @@ void FCookWorkerServer::PumpSendMessages()
 	if (Status == UE::CompactBinaryTCP::EConnectionStatus::Failed)
 	{
 		UE_LOGF(LogCook, Error,
-			"CookWorkerCrash: CookWorker %d failed to write to socket, we will shutdown the remote process. Assigned packages will be returned to the director.",
+			"CookWorkerCrash: CookWorker %d failed to write to socket, we will shutdown the remote process. Assigned packages will be returned to the coordinator.",
 			ProfileId);
 		bNeedCrashDiagnostics = true;
 		SendToState(EConnectStatus::WaitForDisconnect);
@@ -700,7 +700,7 @@ void FCookWorkerServer::SendPendingPackages()
 	TArray<FPackageDataExistenceInfo> ExistenceInfos;
 	ExistenceInfos.Reserve(PackagesToAssignInfoPackages.Num());
 
-	ECookPhase CookPhase = Director.COTFS.GetCookPhase();
+	ECookPhase CookPhase = Coordinator.COTFS.GetCookPhase();
 	// Target Reachability: CookWorkers don't care about which target reachability is used in the packages they are
 	// assigned to save; they just need to save the package and don't do anything to set its TargetStaged reachable bit.
 	// Send TargetCooked rather than TargetAll.
@@ -801,7 +801,7 @@ void FCookWorkerServer::PumpReceiveMessages()
 	if (SocketStatus != EConnectionStatus::Okay && SocketStatus != EConnectionStatus::Incomplete)
 	{
 		CrashDiagnosticsError = FString::Printf(
-			TEXT("CookWorkerCrash: CookWorker %d failed to read from socket with description: %s. we will shutdown the remote process. Assigned packages will be returned to the director."),
+			TEXT("CookWorkerCrash: CookWorker %d failed to read from socket with description: %s. we will shutdown the remote process. Assigned packages will be returned to the coordinator."),
 			ProfileId,
 			DescribeStatus(SocketStatus));
 		bNeedCrashDiagnostics = true;
@@ -816,7 +816,7 @@ void FCookWorkerServer::PumpReceiveMessages()
 	HandleReceiveMessagesInternal();
 }
 
-void FCookWorkerServer::HandleReceiveMessages(ECookDirectorThread TickThread)
+void FCookWorkerServer::HandleReceiveMessages(ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
 	HandleReceiveMessagesInternal();
@@ -835,7 +835,7 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 				&& ConnectStatus != EConnectStatus::WaitForDisconnect)
 			{
 				CrashDiagnosticsError = FString::Printf(
-					TEXT("CookWorkerCrash: CookWorker %d remote process shut down unexpectedly. Assigned packages will be returned to the director."),
+					TEXT("CookWorkerCrash: CookWorker %d remote process shut down unexpectedly. Assigned packages will be returned to the coordinator."),
 					ProfileId);
 				bNeedCrashDiagnostics = true;
 			}
@@ -845,7 +845,7 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 			break;
 		}
 
-		if (TickState.TickThread != ECookDirectorThread::SchedulerThread)
+		if (TickState.TickThread != ECoordinatorThread::SchedulerThread)
 		{
 			break;
 		}
@@ -900,12 +900,12 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 			}
 			else
 			{
-				Director.HandleFileTransferMessage(*this, MoveTemp(FileTransferMessage));
+				Coordinator.HandleFileTransferMessage(*this, MoveTemp(FileTransferMessage));
 			}
 		}
 		else
 		{
-			TRefCountPtr<IMPCollector>* Collector = Director.Collectors.Find(Message.MessageType);
+			TRefCountPtr<IMPCollector>* Collector = Coordinator.Collectors.Find(Message.MessageType);
 			if (Collector)
 			{
 				check(*Collector);
@@ -929,7 +929,7 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 void FCookWorkerServer::HandleReceivedPackagePlatformMessages(FPackageData& PackageData,
 	const ITargetPlatform* TargetPlatform, TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& Messages)
 {
-	check(TickState.TickThread == ECookDirectorThread::SchedulerThread);
+	check(TickState.TickThread == ECoordinatorThread::SchedulerThread);
 	if (Messages.IsEmpty())
 	{
 		return;
@@ -945,7 +945,7 @@ void FCookWorkerServer::HandleReceivedPackagePlatformMessages(FPackageData& Pack
 
 	for (UE::CompactBinaryTCP::FMarshalledMessage& Message : Messages)
 	{
-		TRefCountPtr<IMPCollector>* Collector = Director.Collectors.Find(Message.MessageType);
+		TRefCountPtr<IMPCollector>* Collector = Coordinator.Collectors.Find(Message.MessageType);
 		if (Collector)
 		{
 			check(*Collector);
@@ -971,29 +971,29 @@ void FCookWorkerServer::HandleReceivedPackageRuntimeDependencies(FPackageData& P
 			Reference.PackageName, Reference.NormalizedFileName);
 		RuntimeDependencies.Emplace(&ReferenceData, Reference.Instigator);
 	}
-	COTFS.ReportCookedRuntimeReferencesOnDirector(PackageData, TargetPlatform,
+	COTFS.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform,
 		MoveTemp(RuntimeDependencies));
 }
 
-void FCookWorkerServer::SendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread)
+void FCookWorkerServer::SendMessage(const IMPCollectorMessage& Message, ECoordinatorThread TickThread)
 {
 	SendMessage(MarshalToCompactBinaryTCP(Message), TickThread);
 }
 
 void FCookWorkerServer::SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
-	ECookDirectorThread TickThread)
+	ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Tick);
 	SendMessageInLock(MoveTemp(Message));
 }
 
-void FCookWorkerServer::AppendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread)
+void FCookWorkerServer::AppendMessage(const IMPCollectorMessage& Message, ECoordinatorThread TickThread)
 {
 	AppendMessage(MarshalToCompactBinaryTCP(Message), TickThread);
 }
 
 void FCookWorkerServer::AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
-	ECookDirectorThread TickThread)
+	ECoordinatorThread TickThread)
 {
 	FCommunicationScopeLock ScopeLock(this, TickThread, ETickAction::Queue);
 	QueuedMessagesToSendAfterPackagesToAssign.Add(MoveTemp(Message));
@@ -1080,7 +1080,7 @@ FString PlatformListToString(TConstArrayView<const ITargetPlatform*> Platforms)
 
 void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 {
-	check(TickState.TickThread == ECookDirectorThread::SchedulerThread);
+	check(TickState.TickThread == ECoordinatorThread::SchedulerThread);
 
 	bool bRetiredAnyPackages = false;
 	for (FPackageRemoteResult& Result : Message.Results)
@@ -1099,7 +1099,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				"CookWorkerServer %d received FPackageResultsMessage for package %ls which is not a pending package. Ignoring it."
 				"\n\tState = %ls, WorkerId = %ls, CookResults = { %ls }, Result.GetSuppressCookReason = %ls",
 				ProfileId, *Result.GetPackageName().ToString(),
-				LexToString(PackageData->GetState()), *Director.GetDisplayName(PackageData->GetWorkerAssignment()),
+				LexToString(PackageData->GetState()), *Coordinator.GetDisplayName(PackageData->GetWorkerAssignment()),
 				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
 			continue;
 		}
@@ -1259,10 +1259,10 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
 			}
 		}
-		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCookDirector)
+		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCoordinator)
 		{
 			UE_LOGF(LogCook, Error,
-				"Package %ls was retracted by CookWorker %d, but it still sent a RecordResults message for the package which is supposed to be omitted for RetractedByCookDirector suppressions.",
+				"Package %ls was retracted by CookWorker %d, but it still sent a RecordResults message for the package which is supposed to be omitted for RetractedByCoordinator suppressions.",
 				*PackageData->GetPackageName().ToString(), ProfileId);
 			if (PackageData->GetWorkerAssignment() == GetWorkerId())
 			{
@@ -1286,7 +1286,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		DeferGenerationHelperEvents.Reset();
 	}
 
-	Director.ResetFinalIdleHeartbeatFence();
+	Coordinator.ResetFinalIdleHeartbeatFence();
 	if (bRetiredAnyPackages)
 	{
 		++PackagesRetiredFenceMarker;
@@ -1302,7 +1302,7 @@ void FCookWorkerServer::LogInvalidMessage(const TCHAR* MessageTypeName)
 
 void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& DiscoveredPackage)
 {
-	check(TickState.TickThread == ECookDirectorThread::SchedulerThread);
+	check(TickState.TickThread == ECoordinatorThread::SchedulerThread);
 
 	FPackageDatas& PackageDatas = *COTFS.PackageDatas;
 	FInstigator& Instigator = DiscoveredPackage.Instigator;
@@ -1312,8 +1312,8 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 	// TargetAll rather than TargetCooked: IsReachableAllPlatformsAllReachability below uses EnumHasAllFlags, so the
-	// "the Director already knows about it" early-out only fires when the package already has BOTH target bits.
-	// Without that, a package that is already TargetCooked on the Director would swallow the CookWorker's
+	// "the Coordinator already knows about it" early-out only fires when the package already has BOTH target bits.
+	// Without that, a package that is already TargetCooked on the Coordinator would swallow the CookWorker's
 	// report and its target-reachability would never be propagated. See UCookOnTheFlyServer::QueueDiscoveredPackage.
 	EReachability DiscoveredReachability =
 		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetAll;
@@ -1324,7 +1324,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
 		PackageData.IsReachableAllPlatformsAllReachability(DiscoveredReachability, DiscoveredPlatforms))
 	{
-		// The CookWorker thought there were some new reachable platforms, but the Director already knows about
+		// The CookWorker thought there were some new reachable platforms, but the Coordinator already knows about
 		// all of them; ignore the report
 		return;
 	}
@@ -1339,7 +1339,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		// UCookOnTheFlyServer::ProcessUnsolicitedPackages's use of
 		// PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(TargetCooked)).
 		// But we only do that fall back for unexpected packages not found by the search of editor-only AssetRegistry
-		// dependencies. And this package was found by that search; the director has already marked it as reachable by
+		// dependencies. And this package was found by that search; the coordinator has already marked it as reachable by
 		// editoronly references. Correct the heuristic: ignore the unmarked load because the load is expected as an
 		// editor-only reference.
 		return;
@@ -1350,7 +1350,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		// Registration of the discovered Generated package with its generator needs to come after we early-exit
 		// for already discovered packages, because when one generated package can refer to another from the same
 		// generator, the message that a CookWorker has discovered the referred-to generated package can show up
-		// on the director AFTER all save messages have already been processed and the GenerationHelper has shut
+		// on the coordinator AFTER all save messages have already been processed and the GenerationHelper has shut
 		// down and destroyed its information about the list of generated packages.
 		if (!EnumHasAnyFlags(DiscoveredReachability, EReachability::TargetAll))
 		{
@@ -1384,9 +1384,9 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 	{
 		PackageData.SetWorkerAssignmentConstraint(GetWorkerId());
 	}
-	Director.ResetFinalIdleHeartbeatFence();
+	Coordinator.ResetFinalIdleHeartbeatFence();
 	Platforms.ConvertFromBitfield(OrderedSessionAndSpecialPlatforms);
-	COTFS.QueueDiscoveredPackageOnDirector(PackageData, MoveTemp(Instigator), MoveTemp(Platforms),
+	COTFS.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(Platforms),
 		DiscoveredPackage.Urgency);
 }
 
@@ -1397,7 +1397,7 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 	{
 		// This error should be impossible because GeneratorMessages are only sent in response to assignment from the server.
 		UE_LOGF(LogCook, Error,
-			"CookWorkerServer received unexpected GeneratorMessage for package %ls. The PackageData %ls does not exist on the CookDirector. "
+			"CookWorkerServer received unexpected GeneratorMessage for package %ls. The PackageData %ls does not exist on the CookCoordinator. "
 			"\n\tCook of this generator package and its generated packages will be invalid.",
 			*GeneratorMessage.PackageName.ToString(),
 			(!PackageData ? TEXT("does not exist") : TEXT("is not a valid generator")));
@@ -1411,7 +1411,7 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 	switch (GeneratorMessage.Event)
 	{
 	case EGeneratorEvent::QueuedGeneratedPackages:
-		GenerationHelper->EndQueueGeneratedPackagesOnDirector(COTFS, GetWorkerId());
+		GenerationHelper->EndQueueGeneratedPackagesOnCoordinator(COTFS, GetWorkerId());
 		break;
 	default:
 		// We do not handle the remaining GeneratorEvents on the server
@@ -1421,26 +1421,26 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 
 FCookWorkerServer::FTickState::FTickState()
 {
-	TickThread = ECookDirectorThread::Invalid;
+	TickThread = ECoordinatorThread::Invalid;
 	TickAction = ETickAction::Invalid;
 }
 
 FCookWorkerServer::FCommunicationScopeLock::FCommunicationScopeLock(FCookWorkerServer* InServer,
-	ECookDirectorThread TickThread, ETickAction TickAction)
+	ECoordinatorThread TickThread, ETickAction TickAction)
 	: ScopeLock(&InServer->CommunicationLock)
 	, Server(*InServer)
 {
-	check(TickThread != ECookDirectorThread::Invalid);
+	check(TickThread != ECoordinatorThread::Invalid);
 	check(TickAction != ETickAction::Invalid);
-	check(Server.TickState.TickThread == ECookDirectorThread::Invalid);
+	check(Server.TickState.TickThread == ECoordinatorThread::Invalid);
 	Server.TickState.TickThread = TickThread;
 	Server.TickState.TickAction = TickAction;
 }
 
 FCookWorkerServer::FCommunicationScopeLock::~FCommunicationScopeLock()
 {
-	check(Server.TickState.TickThread != ECookDirectorThread::Invalid);
-	Server.TickState.TickThread = ECookDirectorThread::Invalid;
+	check(Server.TickState.TickThread != ECoordinatorThread::Invalid);
+	Server.TickState.TickThread = ECoordinatorThread::Invalid;
 	Server.TickState.TickAction = ETickAction::Invalid;
 }
 
@@ -1734,7 +1734,7 @@ void FInitialConfigMessage::ReadFromLocal(const UCookOnTheFlyServer& COTFS,
 	{
 		OrderedSessionPlatforms.Add(const_cast<ITargetPlatform*>(Platform));
 	}
-	DirectorCookMode = COTFS.GetCookMode();
+	CoordinatorCookMode = COTFS.GetCookMode();
 	CookInitializationFlags = COTFS.GetCookFlags();
 	CookByTheBookOptions = InCookByTheBookOptions;
 	CookOnTheFlyOptions = InCookOnTheFlyOptions;
@@ -1743,8 +1743,8 @@ void FInitialConfigMessage::ReadFromLocal(const UCookOnTheFlyServer& COTFS,
 
 void FInitialConfigMessage::Write(FCbWriter& Writer) const
 {
-	int32 LocalCookMode = static_cast<int32>(DirectorCookMode);
-	Writer << "DirectorCookMode" << LocalCookMode;
+	int32 LocalCookMode = static_cast<int32>(CoordinatorCookMode);
+	Writer << "CoordinatorCookMode" << LocalCookMode;
 	int32 LocalCookFlags = static_cast<int32>(CookInitializationFlags);
 	Writer << "CookInitializationFlags" << LocalCookFlags;
 	Writer << "ZenStore" << bZenStore;
@@ -1767,8 +1767,8 @@ bool FInitialConfigMessage::TryRead(FCbObjectView Object)
 {
 	bool bOk = true;
 	int32 LocalCookMode;
-	bOk = LoadFromCompactBinary(Object["DirectorCookMode"], LocalCookMode) & bOk;
-	DirectorCookMode = static_cast<ECookMode::Type>(LocalCookMode);
+	bOk = LoadFromCompactBinary(Object["CoordinatorCookMode"], LocalCookMode) & bOk;
+	CoordinatorCookMode = static_cast<ECookMode::Type>(LocalCookMode);
 	int32 LocalCookFlags;
 	bOk = LoadFromCompactBinary(Object["CookInitializationFlags"], LocalCookFlags) & bOk;
 	CookInitializationFlags = static_cast<ECookInitializationFlags>(LocalCookFlags);
@@ -1791,7 +1791,7 @@ bool FInitialConfigMessage::TryRead(FCbObjectView Object)
 				}
 				else
 				{
-					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookDirector.",
+					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookCoordinator.",
 						KeyName.Len(), KeyName.GetData());
 					bOk = false;
 				}

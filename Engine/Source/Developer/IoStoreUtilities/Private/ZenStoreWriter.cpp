@@ -566,14 +566,14 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 		// written by multiple packages, without regard for their filename.
 		WriteFileData.bPackageSpecificFilename = false;
 
-		// WriteFileOnCookDirector or HashAndWrite will calculate the hash for us if we pass in
+		// WriteFileOnCoordinator or HashAndWrite will calculate the hash for us if we pass in
 		// EWriteOptions::WriteHash, but we need a different hash - the hash of the compressed file that we store
 		// in ZenServer. So omit WriteHash and just pass in unused placeholders for the hash output.
 		FMD5 UnusedHash;
 		TRefCountPtr<FPackageHashes> UnusedHashes;
 		if (Cooker)
 		{
-			Cooker->WriteFileOnCookDirector(WriteFileData, UnusedHash, UnusedHashes, EWriteOptions::Write);
+			Cooker->WriteFileOnCoordinator(WriteFileData, UnusedHash, UnusedHashes, EWriteOptions::Write);
 		}
 		else
 		{
@@ -620,7 +620,7 @@ FString FZenStoreWriter::GetProjectStorePath() const
 	return OutputPath / TEXT("ue.projectstore");
 }
 
-void FZenStoreWriter::InitializeConnection(bool bIsCookDirector)
+void FZenStoreWriter::InitializeConnection(bool bIsCookCoordinator)
 {
 	if (bInitializedConnection)
 	{
@@ -640,8 +640,8 @@ void FZenStoreWriter::InitializeConnection(bool bIsCookDirector)
 		// cooker decides between a full and an incremental build from the previous cook's output it finds there. The
 		// shard therefore exists from here on as a clone of the group base; a group without a base first gets its
 		// legacy oplog created empty, with the project store file written above as its gc marker. A clean build
-		// replaces the clone with an empty shard in Initialize. Workers only open the shard the director established.
-		bOwnsCookShard = bIsCookDirector;
+		// replaces the clone with an empty shard in Initialize. Workers only open the shard the coordinator established.
+		bOwnsCookShard = bIsCookCoordinator;
 		const bool bShardEstablished = HttpClient->TryCreateOplogShard(ProjectId, BaseOplogId, OplogId, GetProjectStorePath(),
 			/*bCloneFromBase*/ true, /*bAllowCreate*/ bOwnsCookShard, &bCookShardSelected);
 		UE_CLOGF(!bShardEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
@@ -679,7 +679,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		InitializeConnection(Info.bOwnsOplog);
 		UE_CLOGF(!OplogShardId.IsEmpty() && bOwnsCookShard != Info.bOwnsOplog, LogZenStoreWriter, Fatal,
 			"Oplog shard '%ls/%ls' was established for the cook %ls, but this cook runs as the %ls",
-			*ProjectId, *OplogId, bOwnsCookShard ? TEXT("director") : TEXT("worker"), Info.bOwnsOplog ? TEXT("director") : TEXT("worker"));
+			*ProjectId, *OplogId, bOwnsCookShard ? TEXT("coordinator") : TEXT("worker"), Info.bOwnsOplog ? TEXT("coordinator") : TEXT("worker"));
 
 		bool CleanBuild = Info.bFullBuild && Info.bOwnsOplog;
 		if (!OplogShardId.IsEmpty() && CleanBuild)
@@ -721,7 +721,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
 			UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
 			// This cook writes the legacy oplog, so a shard an earlier sharded cook selected as the group base would
-			// otherwise stay what DLC cooks of child projects read. Group state is the director's to change, and
+			// otherwise stay what DLC cooks of child projects read. Group state is the coordinator's to change, and
 			// should also not be modified in read-only cooks.
 			if (!Info.bReadOnly && Info.bOwnsOplog
 				&& !HttpClient->TryClearOplogGroupBase(ProjectId, OplogId))
@@ -2103,7 +2103,7 @@ FCbObject FZenStoreWriter::ComposeMPCookMessage(const FCommitResult& CommitResul
 	}
 	if (CommitResult.OplogEntry)
 	{
-		// Each process keeps its own record of the packages in the shared oplog, so send the director the
+		// Each process keeps its own record of the packages in the shared oplog, so send the coordinator the
 		// entry this commit recorded. Its presence in the message is also what reports the commit.
 		Writer << "OplogEntry" << *CommitResult.OplogEntry;
 		Writer.BeginArray("OplogAttachments");

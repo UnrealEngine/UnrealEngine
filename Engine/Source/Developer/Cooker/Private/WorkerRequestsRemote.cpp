@@ -138,24 +138,24 @@ void FWorkerRequestsRemote::GetBeginCookConfigSettings(UCookOnTheFlyServer& COTF
 
 void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext)
 {
-	const FBeginCookContextForWorker& DirectorBeginContext = CookWorkerClient.GetBeginCookContext();
+	const FBeginCookContextForWorker& CoordinatorBeginContext = CookWorkerClient.GetBeginCookContext();
 
 	for (FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 	{
 		const ITargetPlatform* TargetPlatform = PlatformContext.TargetPlatform;
-		const FBeginCookContextForWorkerPlatform* DirectorPlatformContext = Algo::FindByPredicate(
-			DirectorBeginContext.PlatformContexts, [TargetPlatform](const FBeginCookContextForWorkerPlatform& Platform)
+		const FBeginCookContextForWorkerPlatform* CoordinatorPlatformContext = Algo::FindByPredicate(
+			CoordinatorBeginContext.PlatformContexts, [TargetPlatform](const FBeginCookContextForWorkerPlatform& Platform)
 			{
 				return Platform.TargetPlatform == TargetPlatform;
 			});
-		checkf(DirectorPlatformContext,
-			TEXT("Director sent TargetPlatform %s, but this platform is not found in the DirectorBeginContext."),
+		checkf(CoordinatorPlatformContext,
+			TEXT("Coordinator sent TargetPlatform %s, but this platform is not found in the CoordinatorBeginContext."),
 			*TargetPlatform->PlatformName());
 
 		UE::Cook::FPlatformData* PlatformData = PlatformContext.PlatformData;
 		PlatformContext.CookArtifactsCurrentSettings.Empty(); // Not needed on CookWorkerClients
 		PlatformContext.bHasMemoryResults = false; // Not needed on CookWorkerClients
-		PlatformContext.bFullBuild = DirectorPlatformContext->bFullBuild;
+		PlatformContext.bFullBuild = CoordinatorPlatformContext->bFullBuild;
 		PlatformContext.bClearMemoryResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bPopulateMemoryResultsFromDiskResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bOwnsOplog = false;
@@ -164,9 +164,9 @@ void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& CO
 	}
 }
 
-ECookMode::Type FWorkerRequestsRemote::GetDirectorCookMode(UCookOnTheFlyServer& COTFS)
+ECookMode::Type FWorkerRequestsRemote::GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS)
 {
-	return CookWorkerClient.GetDirectorCookMode();
+	return CookWorkerClient.GetCoordinatorCookMode();
 }
 
 void FWorkerRequestsRemote::LogCalledCookByTheBookError(const TCHAR* FunctionName) const

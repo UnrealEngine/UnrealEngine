@@ -139,10 +139,10 @@ public:
 	/**
 	 * Write ue.projectstore and, for a sharded cook, establish the shard as a clone of the group base, so that the cook
 	 * artifact reader, which connects to the oplog named in ue.projectstore right after this, finds the previous cook's
-	 * output before Initialize decides between a full and an incremental build. Only the cook director creates the
-	 * shard; a cook worker on the shared sandbox opens the one the director established.
+	 * output before Initialize decides between a full and an incremental build. Only the cook coordinator creates the
+	 * shard; a cook worker on the shared sandbox opens the one the coordinator established.
 	 */
-	IOSTOREUTILITIES_API void InitializeConnection(bool bIsCookDirector = true);
+	IOSTOREUTILITIES_API void InitializeConnection(bool bIsCookCoordinator = true);
 	IOSTOREUTILITIES_API virtual void Initialize(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void BeginCook(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void EndCook(const FCookInfo& Info) override;
@@ -371,7 +371,7 @@ private:
 	bool								bInitialized;
 	bool								bInitializedConnection;
 	bool								bProvidePerPackageResults;
-	// Only the cook director establishes and selects the shard; cook workers on the shared sandbox open it.
+	// Only the cook coordinator establishes and selects the shard; cook workers on the shared sandbox open it.
 	bool								bOwnsCookShard;
 	// Set once the shard is the group base (reused as the base, or selected at EndCook); it is then written in place.
 	bool								bCookShardSelected;

@@ -170,7 +170,7 @@ public:
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override { return Inner.ReadShaderRecompileRequest(PlatformName, Ar); }
 	virtual bool RecompileChangedShaders(const FString& PlatformName) override { return Inner.RecompileChangedShaders(PlatformName); }
 	virtual int32 RunShaderPipelineCacheTools(const FString& Args) override { return Inner.RunShaderPipelineCacheTools(Args); }
-	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) override { return Inner.CreateShaderStatsCollector(bDirector); }
+	virtual IMPCollector* CreateShaderStatsCollector(bool bCoordinator) override { return Inner.CreateShaderStatsCollector(bCoordinator); }
 	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) override
 	{
 		ShutdownPlatforms.Append(TargetPlatforms);

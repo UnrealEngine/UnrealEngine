@@ -11,7 +11,7 @@ public:
 	enum class EMode
 	{
 		Worker,
-		Director,
+		Coordinator,
 	};
 	FShaderStatsAggregator(EMode Mode);
 	virtual FGuid GetMessageType() const override { return MessageType; }

@@ -797,7 +797,7 @@ private:
 
 	/**
 	 * Cook workers receive their share of the cores through -PhysicalCoreLimit, which the platform applies to the core
-	 * count, but the cook director does not apply its share to the platform. Divide by the process count for it.
+	 * count, but the cook coordinator does not apply its share to the platform. Divide by the process count for it.
 	 * This is a placeholder until the limit accounts for the concurrency of each worker process.
 	 */
 	[[nodiscard]] static int32 CalculateProcessLimit()

@@ -72,7 +72,7 @@ namespace UE::Cook
 		Discovered,
 		Requested,
 		RequestCluster,
-		DirectorRequest,
+		CoordinatorRequest,
 		Loaded,
 		Saved,
 		CookSuppressed,
@@ -101,7 +101,7 @@ namespace UE::Cook
 		NotReachableOnTarget,
 		CookCanceled,
 		MultiprocessAssignmentError,
-		RetractedByCookDirector,
+		RetractedByCoordinator,
 		CookFilter,
 		NotYetReadyForRequest,
 		GeneratedPackageNeedsRequestUpdate,
@@ -138,15 +138,15 @@ namespace UE::Cook
 		/** The Package is in the SaveQueue; it has been fully loaded and some target data may have been calculated. */
 		SaveActive,
 		/**
-		 * The Package is in the SaveStalled Set. It might have Saving data, but it has been retracted by the CookDirector
-		 * and has not yet completed save elsewhere. It will stay in this stalled state until the CookDirector reassigns
+		 * The Package is in the SaveStalled Set. It might have Saving data, but it has been retracted by the CookCoordinator
+		 * and has not yet completed save elsewhere. It will stay in this stalled state until the CookCoordinator reassigns
 		 * it back to this worker or reports that its save was completed elsewhere.
 		 */
 		SaveStalledRetracted,
 		/**
-		 * The Package is in the SaveStalled Set. We are on the CookDirector and the package was previously assigned
-		 * locally for saving on the Director, but we retracted it from saving locally and assigned it to a remote
-		 * CookWorker. It will stay in this stalled state until COTFS.Director reassigns it back for local saving or a
+		 * The Package is in the SaveStalled Set. We are on the CookCoordinator and the package was previously assigned
+		 * locally for saving on the Coordinator, but we retracted it from saving locally and assigned it to a remote
+		 * CookWorker. It will stay in this stalled state until the CookCoordinator reassigns it back for local saving or a
 		 * worker reports that it finished saving.
 		 */
 		SaveStalledAssignedToWorker,
@@ -172,7 +172,7 @@ namespace UE::Cook
 		 * the FPackageData is non-null.
 		 */
 		Saving		= 0x4,
-		/** The package is assigned to a remote worker, and here on the director it is in a stalled state. */
+		/** The package is assigned to a remote worker, and here on the coordinator it is in a stalled state. */
 		AssignedToWorkerProperty = 0x8,
 
 		Min = InProgress,

@@ -950,7 +950,7 @@ void FEditorTelemetry::StartSession()
 		}
 		else
 		{
-			// Cook director/single-process cook telemetry goes here
+			// Cook coordinator/single-process cook telemetry goes here
 			FEditorTelemetry::RecordEvent_Cooking(TEXT("Cook.End"), CookingSpan->GetAttributes());
 			FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cook.End"), CookingSpan->GetAttributes());
 			FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cook.End"), CookingSpan->GetAttributes());

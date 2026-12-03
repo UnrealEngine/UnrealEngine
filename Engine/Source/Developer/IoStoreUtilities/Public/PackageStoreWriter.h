@@ -83,7 +83,7 @@ public:
 	using FCommitEventArgs = UE::PackageStoreWriter::FCommitEventArgs;
 
 	/**
-	 * Broadcasted after a package has been committed, i.e cooked. In a MultiprocessCook the CookDirector's writer also
+	 * Broadcasted after a package has been committed, i.e cooked. In a MultiprocessCook the CookCoordinator's writer also
 	 * broadcasts it for packages committed by CookWorkers.
 	 */
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FCommitEvent, const FCommitEventArgs&);

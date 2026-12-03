@@ -21,8 +21,8 @@ namespace UE::Cook { class IMPCollector; }
 namespace UE::Cook { struct FAbortPackagesMessage; }
 namespace UE::Cook { struct FAssignPackagesMessage; }
 namespace UE::Cook { struct FDebugPackagesCommittedMessage; }
-namespace UE::Cook { struct FDirectorConnectionInfo; }
-namespace UE::Cook { struct FDirectorEventMessage; }
+namespace UE::Cook { struct FCoordinatorConnectionInfo; }
+namespace UE::Cook { struct FCoordinatorEventMessage; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
 namespace UE::Cook { struct FFileTransferMessage; }
 namespace UE::Cook { struct FHeartbeatMessage; }
@@ -36,27 +36,27 @@ namespace UE::Cook { struct FRetractionRequestMessage; }
 namespace UE::Cook
 {
 
-/** Class in a CookWorker process that communicates over a Socket with FCookWorkerServer in a Director process. */
+/** Class in a CookWorker process that communicates over a Socket with FCookWorkerServer in a Coordinator process. */
 class FCookWorkerClient
 {
 public:
 	FCookWorkerClient(UCookOnTheFlyServer& COTFS);
 	~FCookWorkerClient();
 
-	/** Blocking operation: open the socket to the Director, send the Connected message, receive the setup message. */
-	bool TryConnect(FDirectorConnectionInfo&& ConnectInfo);
+	/** Blocking operation: open the socket to the Coordinator, send the Connected message, receive the setup message. */
+	bool TryConnect(FCoordinatorConnectionInfo&& ConnectInfo);
 	/** Periodic Tick function to send and receive messages to the Server. */
 	void TickFromSchedulerThread(FTickStackData& StackData);
-	/** Is this either shutting down or completed shutdown of communications with the Director? */
+	/** Is this either shutting down or completed shutdown of communications with the Coordinator? */
 	bool IsDisconnecting() const;
-	/** Is this not yet or no longer connected to the Director? */
+	/** Is this not yet or no longer connected to the Coordinator? */
 	bool IsDisconnectComplete() const;
 
-	/** Reads the cookmode that was sent from the Director. */
-	ECookMode::Type GetDirectorCookMode() const { return DirectorCookMode; }
-	/** Reads the OrderedSessionPlatforms received from the Director. */
+	/** Reads the cookmode that was sent from the Coordinator. */
+	ECookMode::Type GetCoordinatorCookMode() const { return CoordinatorCookMode; }
+	/** Reads the OrderedSessionPlatforms received from the Coordinator. */
 	const TArray<ITargetPlatform*>& GetTargetPlatforms() const;
-	/** Consumes the initialization settings from the Director. Only available during initialization. */
+	/** Consumes the initialization settings from the Coordinator. Only available during initialization. */
 	ECookInitializationFlags GetCookInitializationFlags();
 	bool GetInitializationIsZenStore();
 	FInitializeConfigSettings&& ConsumeInitializeConfigSettings();
@@ -89,7 +89,7 @@ public:
 	 */
 	void ReportGeneratorQueuedGeneratedPackages(FGenerationHelper& GenerationHelper);
 
-	/** Register a Collector for periodic ticking that sends messages to the Director. */
+	/** Register a Collector for periodic ticking that sends messages to the Coordinator. */
 	UE_API void Register(IMPCollector* Collector);
 	/** Unegister a Collector that was registered. */
 	void Unregister(IMPCollector* Collector);
@@ -112,9 +112,9 @@ private:
 
 private:
 	/** Reentrant helper for TryConnect which early exits if currently blocked. */
-	EPollStatus PollTryConnect(const FDirectorConnectionInfo& ConnectInfo);
+	EPollStatus PollTryConnect(const FCoordinatorConnectionInfo& ConnectInfo);
 	/** Helper for PollTryConnect: create the ServerSocket */
-	void CreateServerSocket(const FDirectorConnectionInfo& ConnectInfo);
+	void CreateServerSocket(const FCoordinatorConnectionInfo& ConnectInfo);
 	/** Try to send the Connect Message, switch state when it succeeds or fails. */
 	void PollWriteConnectMessage();
 	/** Wait for the Config Message, switch state when it succeeds or fails. */
@@ -160,7 +160,7 @@ private:
 		FHeartbeatMessage&& Message);
 	void HandleDebugPackagesCommittedMessage(FMPCollectorClientMessageContext& Context, bool bReadSuccessful,
 		FDebugPackagesCommittedMessage&& Message);
-	void HandleDirectorMessage(FDirectorEventMessage&& GeneratorMessage);
+	void HandleCoordinatorMessage(FCoordinatorEventMessage&& GeneratorMessage);
 	void HandleGeneratorMessage(FGeneratorEventMessage&& GeneratorMessage);
 
 private:
@@ -179,7 +179,7 @@ private:
 	};
 private:
 	// Variables Read/Write only from the Scheduler thread
-	TSharedPtr<FInternetAddr> DirectorAddr;
+	TSharedPtr<FInternetAddr> CoordinatorAddr;
 	TUniquePtr<FInitialConfigMessage> InitialConfigMessage;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> DeferredInitializationMessages;
 	TRefCountPtr<FLogMessagesMessageHandler> LogMessageHandler;
@@ -188,11 +188,11 @@ private:
 	TArray<FDiscoveredPackageReplication> PendingDiscoveredPackages;
 	TMap<FGuid, TRefCountPtr<IMPCollector>> Collectors;
 	TArray<FGeneratorEventMessage> PendingGeneratorEvents;
-	/** Runtime references from CookSavePackage for packages that have saved but not yet reported to the director. */
+	/** Runtime references from CookSavePackage for packages that have saved but not yet reported to the coordinator. */
 	TMap<FName, TMap<const ITargetPlatform*, TArray<TPair<FPackageData*, EInstigator>>>> PackageRuntimeDependencies;
 	UE::CompactBinaryTCP::FSendBuffer SendBuffer;
 	UE::CompactBinaryTCP::FReceiveBuffer ReceiveBuffer;
-	FString DirectorURI;
+	FString CoordinatorURI;
 	UCookOnTheFlyServer& COTFS;
 	FSocket* ServerSocket = nullptr;
 	double ConnectStartTimeSeconds = 0.;
@@ -200,7 +200,7 @@ private:
 	double LastTimeOfCompleteSocketStatusSeconds = 0.;
 	double LastTimeOfWarningOfSocketStatusSeconds = 0.;
 	EConnectStatus ConnectStatus = EConnectStatus::Uninitialized;
-	ECookMode::Type DirectorCookMode = ECookMode::CookByTheBook;
+	ECookMode::Type CoordinatorCookMode = ECookMode::CookByTheBook;
 	bool bHasRunFinished = false;
 
 	// Variables Read/Write only within PendingResultsLock

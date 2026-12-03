@@ -24,7 +24,7 @@ namespace UE::Cook
  * occurs is parameterized by cook configuration settings.
  *
  * Only populated when UCookOnTheFlyServer::RequiredReachability is ERequiredReachability::TargetPlatform and only
- * on the CookDirector. Not threadsafe: used only from the scheduler thread.
+ * on the CookCoordinator. Not threadsafe: used only from the scheduler thread.
  */
 class FRuntimeDependencyCache
 {

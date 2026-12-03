@@ -364,7 +364,7 @@ static FString MakeWriterFileName(const FString& InFilename, const FString& Plat
 	return FPaths::Combine(FPaths::GetPath(InFilename), BaseFilename + TEXT(".") + FPaths::GetExtension(InFilename));
 }
 
-// Responsible for replicating diff stats collected on workers to the director. Collectors are registered by message type
+// Responsible for replicating diff stats collected on workers to the coordinator. Collectors are registered by message type
 // and a second registration of the same type is rejected, so one collector serves every platform's FDiffPackageWriter and
 // routes each stats message by the platform it was recorded for.
 class FDiffPackageWriterMPCollector : public UE::Cook::IMPCollector
@@ -402,7 +402,7 @@ TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOw
 	TRefCountPtr<FDiffPackageWriterMPCollector> Collector(Registered);
 	if (!Collector)
 	{
-		// RegisterCollector releases a collector nobody holds: a single-process cook has no director or worker to register it with.
+		// RegisterCollector releases a collector nobody holds: a single-process cook has no coordinator or worker to register it with.
 		Collector = new FDiffPackageWriterMPCollector(COTFS);
 		Registered = Collector.GetReference();
 		COTFS.RegisterCollector(Registered);
@@ -429,7 +429,7 @@ FDiffPackageWriterMPCollector::~FDiffPackageWriterMPCollector()
 	}
 }
 
-// sends the diff stats for the current package to the director, if we have any 
+// sends the diff stats for the current package to the coordinator, if we have any 
 void FDiffPackageWriterMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context)
 {
 	for (const TPair<const ITargetPlatform*, FDiffPackageWriter*>& Owner : Owners)
@@ -798,7 +798,7 @@ void FDiffPackageWriter::EndCook(const FCookInfo& Info)
 {
 	Inner->EndCook(Info);
 
-	const bool bShouldOutputClassDummary = COTFS.GetCookMode() != ECookMode::CookWorker;	// only the director or single process cook should output summary here
+	const bool bShouldOutputClassDummary = COTFS.GetCookMode() != ECookMode::CookWorker;	// only the coordinator or single process cook should output summary here
 	if (bShouldOutputClassDummary)
 	{
 		LogAssetClassDiffSummary();

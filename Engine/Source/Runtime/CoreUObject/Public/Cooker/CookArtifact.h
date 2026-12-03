@@ -225,9 +225,9 @@ public:
 	virtual FString GetArtifactName() const = 0;
 
 	/**
-	 * Multiprocess cooks consist of a CookDirector that owns the cook output directory and CookWorkers that cook
-	 * individual packages at the CookDirector's instruction. CookArtifacts that only interact with files in the cook
-	 * output directory only need to exist on the CookDirector. Therefore, by default, creation of CookArtifacts on
+	 * Multiprocess cooks consist of a CookCoordinator that owns the cook output directory and CookWorkers that cook
+	 * individual packages at the CookCoordinator's instruction. CookArtifacts that only interact with files in the cook
+	 * output directory only need to exist on the CookCoordinator. Therefore, by default, creation of CookArtifacts on
 	 * CookWorkers is suppressed. But CookWorkers that override AppendPackageMetadata need to exist on CooKWorkers to
 	 * have their AppendPackageMetadata function called for packages cooked on CookWorkers. CookWorkers that override
 	 * AppendPackageMetadata should override RegisterOnCookWorker to return true.
@@ -272,7 +272,7 @@ public:
 	}
 
 	/**
-	 * Called from cooker, on CookDirector only, during CookByTheBookFinished. The cooker provides the list
+	 * Called from cooker, on CookCoordinator only, during CookByTheBookFinished. The cooker provides the list
 	 * of Oplog packages. Oplog packages include every package cooked in the current session, but also any packages
 	 * cooked in previous sessions that still have IncrementalCook data stored for them and might be referenced
 	 * again in a future cook. Each package has flags for whether it was referenced and whether it was incrementally
@@ -316,7 +316,7 @@ public:
 	/** Adds one field for each group of stats it has for the cook stats. */
 	virtual void GetCookStats(FJsonObject& Stats) const {}
 
-	/** The start of a cook by the book, on the CookDirector and on CookWorkers, in call order. */
+	/** The start of a cook by the book, on the CookCoordinator and on CookWorkers, in call order. */
 	virtual void OnSessionPlatformsSelected(FBeginCookContext& BeginContext) {}
 	virtual void OnBeginCookSettingsLoaded(FBeginCookContext& BeginContext) {}
 	/** Work that is started early and finished in OnBeginCookSandboxReady. It can not use the sandbox directory. */

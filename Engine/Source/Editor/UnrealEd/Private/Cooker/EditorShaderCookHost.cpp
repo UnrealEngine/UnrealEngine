@@ -62,7 +62,7 @@ public:
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
 	virtual bool RecompileChangedShaders(const FString& PlatformName) override;
 	virtual int32 RunShaderPipelineCacheTools(const FString& Args) override;
-	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) override;
+	virtual IMPCollector* CreateShaderStatsCollector(bool bCoordinator) override;
 	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) override;
 };
 
@@ -107,9 +107,9 @@ int32 FEditorShaderCookHost::RunShaderPipelineCacheTools(const FString& Args)
 	return UShaderPipelineCacheToolsCommandlet::StaticMain(Args);
 }
 
-IMPCollector* FEditorShaderCookHost::CreateShaderStatsCollector(bool bDirector)
+IMPCollector* FEditorShaderCookHost::CreateShaderStatsCollector(bool bCoordinator)
 {
-	return new FShaderStatsAggregator(bDirector ? FShaderStatsAggregator::EMode::Director : FShaderStatsAggregator::EMode::Worker);
+	return new FShaderStatsAggregator(bCoordinator ? FShaderStatsAggregator::EMode::Coordinator : FShaderStatsAggregator::EMode::Worker);
 }
 
 void FEditorShaderCookHost::ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories)

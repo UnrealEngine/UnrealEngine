@@ -268,8 +268,8 @@ struct FPackagePlatformData
 	void MarkAsExplorable();
 
 	/**
-	 * Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Director, never called on
-	 * Director.
+	 * Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Coordinator, never called on
+	 * Coordinator.
 	 */
 	void MarkCommittableForWorker(UCookOnTheFlyServer& COTFS, EReachability InReachability,
 		FCookWorkerClient& CookWorkerClient);
@@ -313,7 +313,7 @@ struct FPackagePlatformData
 	void SetCommitted(bool bValue);
 
 	/**
-	 * ZenStore only, Director only. Always false when not using ZenStore or on CookWorkers.
+	 * ZenStore only, Coordinator only. Always false when not using ZenStore or on CookWorkers.
 	 * Set to true when the (usually asynchronous) commit of the package has completed and data is available in oplog.
 	 */
 	bool IsAsyncCommitComplete() const;
@@ -331,8 +331,8 @@ struct FPackagePlatformData
 	void SetRegisteredForCachedObjectsInOuter(bool bValue);
 
 	/** Only read/written on CookWorkers */
-	bool IsReportedToDirector();
-	void SetReportedToDirector(bool bValue);
+	bool IsReportedToCoordinator();
+	void SetReportedToCoordinator(bool bValue);
 
 	/**
 	 * Internal function for AddReachability that does not normalize the input. Should only be called
@@ -351,7 +351,7 @@ private:
 	uint32 bIncrementallySkipped : 1;
 	uint32 WhereCooked : (int)EWhereCooked::NumBits;
 	uint32 bRegisteredForCachedObjectsInOuter : 1;
-	uint32 bReportedToDirector : 1;
+	uint32 bReportedToCoordinator : 1;
 	uint32 bCommitted : 1;
 	uint32 bAsyncCommitComplete : 1;
 	uint32 CookResults : (int)ECookResult::NumBits;
@@ -1814,7 +1814,7 @@ inline void FPackagePlatformData::SetCommitted(bool bValue)
 		// re-cook of this platform evict its RuntimeDependencyCache entry against a stale oplog record.
 		bAsyncCommitComplete = 0;
 	}
-	SetReportedToDirector(false);
+	SetReportedToCoordinator(false);
 }
 
 inline bool FPackagePlatformData::IsAsyncCommitComplete() const
@@ -1848,14 +1848,14 @@ inline void FPackagePlatformData::SetRegisteredForCachedObjectsInOuter(bool bVal
 	bRegisteredForCachedObjectsInOuter = bValue;
 }
 
-inline bool FPackagePlatformData::IsReportedToDirector()
+inline bool FPackagePlatformData::IsReportedToCoordinator()
 {
-	return bReportedToDirector != 0;
+	return bReportedToCoordinator != 0;
 }
 
-inline void FPackagePlatformData::SetReportedToDirector(bool bValue)
+inline void FPackagePlatformData::SetReportedToCoordinator(bool bValue)
 {
-	bReportedToDirector = (uint32)bValue;
+	bReportedToCoordinator = (uint32)bValue;
 }
 
 inline FPackageDatas& FPackageData::GetPackageDatas() const

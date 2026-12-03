@@ -20,7 +20,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogCookList, Log, All);
 namespace UE::Cook
 {
 
-/** Stores the data passed into FOutputDevice::Serialize, for replication to the CookDirector. */
+/** Stores the data passed into FOutputDevice::Serialize, for replication to the CookCoordinator. */
 struct FReplicatedLogData
 {
 	struct FUnstructuredLogData
@@ -35,7 +35,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FReplicatedLogData& LogData);
 bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData);
 
 /**
- * The Cooker's listener to log messages. It passes the logs onto CookWorkerClient for reporting to CookDirector in
+ * The Cooker's listener to log messages. It passes the logs onto CookWorkerClient for reporting to CookCoordinator in
  * MPCook, and it stores the log messages on the active package for storage in incremental cooks.
  */
 class ILogHandler

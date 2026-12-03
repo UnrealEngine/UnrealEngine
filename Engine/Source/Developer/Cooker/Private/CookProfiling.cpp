@@ -507,7 +507,7 @@ namespace DetailedCookStats
 			else
 			{
 				// Suppress the file creation on CookWorkers
-				// TODO: Replicate the information back to the CookDirector instead, UE-185774
+				// TODO: Replicate the information back to the CookCoordinator instead, UE-185774
 			}
 		}
 

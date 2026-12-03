@@ -5,7 +5,7 @@
 #include "Algo/Unique.h"
 #include "Cooker/CookActivePackage.h"
 #include "AssetRegistry/AssetData.h"
-#include "Cooker/CookDirector.h"
+#include "Cooker/CookCoordinator.h"
 #include "Cooker/CookGarbageCollect.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -308,7 +308,7 @@ void FGenerationHelper::OnNumSavedUpdated()
 	}
 
 	UCookOnTheFlyServer& COTFS = GetOwner().GetPackageDatas().GetCookOnTheFlyServer();
-	// Only send OnAllSavesCompleted from director; clients have incomplete information and
+	// Only send OnAllSavesCompleted from coordinator; clients have incomplete information and
 	// could send it spuriously.
 	// Additionally, only send it if we have completed queueing, to avoid sending it prematurely.
 	// ModifyNumSaved(1 == 1) will occur when the generator package is incrementally skipped,
@@ -326,10 +326,10 @@ void FGenerationHelper::OnNumSavedUpdated()
 		*WriteToString<256>(PackageName), NumSaved, NumAllSaved);
 	if (!COTFS.CookWorkerClient)
 	{
-		if (COTFS.CookDirector)
+		if (COTFS.Coordinator)
 		{
 			FGeneratorEventMessage Message(EGeneratorEvent::AllSavesCompleted, PackageName);
-			COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
+			COTFS.Coordinator->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
 		}
 		OnAllSavesCompleted(COTFS);
 	}
@@ -375,7 +375,7 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 				FGenerationHelper::ValidateSaveStalledState(COTFS, *Info.PackageData, TEXT("DemoteStalledPackages"));
 				if (Info.PackageData->GetState() == EPackageState::SaveStalledAssignedToWorker)
 				{
-					// If called from OnAllSavesCompleted on the CookDirector, then we should have no stalled packages;
+					// If called from OnAllSavesCompleted on the CookCoordinator, then we should have no stalled packages;
 					// they all should have been unstalled and demoted when saved. If we do have any, then log an error
 					// and demote them to idle.
 					if (bFromAllSavesCompleted)
@@ -386,18 +386,18 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 							MinNumSaved = FMath::Min(MinNumSaved, PlatformPair.Value.NumSaved);
 						}
 						UE_LOGF(LogCook, Error,
-							"Package %ls is still stalled on the CookDirector during FGenerationHelper::OnAllSavesCompleted. "
+							"Package %ls is still stalled on the CookCoordinator during FGenerationHelper::OnAllSavesCompleted. "
 							"This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called."
 							"\n\tNumAllSaved == %d. NumSaved == %d. Info.HasSaved == %ls.",
 							*Info.PackageData->GetPackageName().ToString(), PackagesToGenerate.Num() + 1, MinNumSaved,
 							Info.HasSavedEveryPlatform() ? TEXT("true") : TEXT("false"));
 						FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 
-						COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+						COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCoordinator);
 					}
 					else
 					{
-						// Otherwise, when called on the CookDirector, demote them out of save but keep them in the assigned to worker state.
+						// Otherwise, when called on the CookCoordinator, demote them out of save but keep them in the assigned to worker state.
 						Info.PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::GarbageCollected);
 						UE_LOGF(LogCookGenerationHelper, Verbose,
 							"%ls generated package %ls: DemoteStalledPackage from SaveStalledAssignedToWorker to AssignedToWorker.",
@@ -412,7 +412,7 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 						*WriteToString<256>(GetOwner().GetPackageName()),
 						*WriteToString<256>(Info.PackageData->GetPackageName()),
 						LexToString(Info.PackageData->GetState()));
-					COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+					COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCoordinator);
 				}
 			}
 		};
@@ -429,10 +429,10 @@ void FGenerationHelper::ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPa
 	{
 		return;
 	}
-	EPackageState ExpectedState = COTFS.CookDirector.IsValid() ? EPackageState::SaveStalledAssignedToWorker : EPackageState::SaveStalledRetracted;
+	EPackageState ExpectedState = COTFS.Coordinator.IsValid() ? EPackageState::SaveStalledAssignedToWorker : EPackageState::SaveStalledRetracted;
 	if (PackageData.GetState() != ExpectedState)
 	{
-		const TCHAR* Which = COTFS.CookDirector.IsValid() ? TEXT("the CookDirector") : TEXT("a CookWorker");
+		const TCHAR* Which = COTFS.Coordinator.IsValid() ? TEXT("the CookCoordinator") : TEXT("a CookWorker");
 		UE_LOGF(LogCook, Error,
 			"In %ls, package %ls is stalled on %ls, but is in state %ls. We expect stalled packages on %ls to be in state %ls.",
 			Caller,
@@ -1061,7 +1061,7 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			UnusedExistingIndexes.Add(Pair.Value);
 			UE_LOGF(LogCook, Warning,
 				"Unexpected generated package (local TryReportGenerationManifest). A remote cookworker reported generated package %ls for generator %ls,"
-				" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed."
+				" but when TryReportGenerationManifest was called on the CookCoordinator, this package was not listed."
 				" This is unexpected and causes minor performance problems in the cook.",
 				*Pair.Key->GetPackageName().ToString(), *OwnerPackageData.GetPackageName().ToString());
 		}
@@ -1520,7 +1520,7 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 void FGenerationHelper::NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId)
 {
 	// Note this function can be called on an uninitialized Generator; the generator is only needed
-	// on the director so it can serve as the passer of messages. We have to keep ourselves referenced after
+	// on the coordinator so it can serve as the passer of messages. We have to keep ourselves referenced after
 	// this call, until after we send EGeneratorEvent::QueuedGeneratedPackagesFencePassed, so that we don't destruct
 	// and lose the information from SavedOnWorker or TryReportGenerationManifest.
 	if (!COTFS.CookWorkerClient)
@@ -1531,7 +1531,7 @@ void FGenerationHelper::NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& C
 	SetKeepForQueueResults();
 }
 
-bool FGenerationHelper::FDirectorAPI::HasStartedQueueGeneratedPackages() const
+bool FGenerationHelper::FCoordinatorAPI::HasStartedQueueGeneratedPackages() const
 {
 	return GenerationHelper.GetOwnerInfo().SavedOnWorker.IsValid();
 }
@@ -1546,13 +1546,13 @@ void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 	COTFS.WorkerRequests->EndQueueGeneratedPackages(COTFS, *this);
 }
 
-void FGenerationHelper::EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId)
+void FGenerationHelper::EndQueueGeneratedPackagesOnCoordinator(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId)
 {
-	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: EndQueueGeneratedPackagesOnDirector.",
+	UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: EndQueueGeneratedPackagesOnCoordinator.",
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	// Note this function can be called on an uninitialized Generator; the generator is only needed
-	// on the director so it can serve as the passer of messages.
+	// on the coordinator so it can serve as the passer of messages.
 	bHasFinishedQueueGeneratedPackages = true;
 	// When we queued locally, this function is called after QueueDiscoveredPackage was called for each package.
 	// When we queued on a remote CookWorker, the replication system from cookworker guarantees that all discovered
@@ -1587,7 +1587,7 @@ void FGenerationHelper::EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer&
 
 void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 {
-	// This function should only be called in response to a subscription that is sent from the cook director
+	// This function should only be called in response to a subscription that is sent from the cook coordinator
 	check(!COTFS.CookWorkerClient);
 
 	const ITargetPlatform* FirstNotSkippedTargetPlatform = nullptr;
@@ -1614,20 +1614,20 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 
 	if (bHasFinishedQueueGeneratedPackages)
 	{
-		// We have finished EndQueueGeneratedPackagesOnDirector, so all generated packages have been requested
+		// We have finished EndQueueGeneratedPackagesOnCoordinator, so all generated packages have been requested
 		// and assigned to local ReadyRequests or to a CookWorker. Send OnQueuedGeneratedPackagesFencePassed
 		// to ourselves and all cookworkers.
 
 		// Call OnNumSavedUpdated to check for whether all packages have already been saved by the time we reach
 		// the request fence. This can happen in incremental cooks, or in race conditions if we sent all packages
-		// out for saving before receiving the EndQueueGeneratedPackagesOnDirector message.
+		// out for saving before receiving the EndQueueGeneratedPackagesOnCoordinator message.
 		OnNumSavedUpdated();
 		
-		if (COTFS.CookDirector)
+		if (COTFS.Coordinator)
 		{
 			FName PackageName = GetOwner().GetPackageName();
 			FGeneratorEventMessage Message(EGeneratorEvent::QueuedGeneratedPackagesFencePassed, PackageName);
-			COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
+			COTFS.Coordinator->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
 		}
 		OnQueuedGeneratedPackagesFencePassed(COTFS);
 	}
@@ -1658,7 +1658,7 @@ void FGenerationHelper::OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer
 	ClearKeepForQueueResults();
 	// We no longer need PreviousGeneratedPackages or KeepForIncremental, because they are used only in 
 	// StartQueueGeneratedPackages or the request cluster that they end up in in PumpRequests, both of which
-	// are now finished. Clear them on the director and any CookWorkers that received them to free memory.
+	// are now finished. Clear them on the coordinator and any CookWorkers that received them to free memory.
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
 		FPlatformData& PlatformData = PlatformPair.Value;
@@ -2471,7 +2471,7 @@ void FGenerationHelper::TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer&
 		{
 			UE_LOGF(LogCook, Warning,
 				"Unexpected generated package (discovery replication). A remote cookworker reported generated package %ls for generator %ls,"
-				" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed."
+				" but when TryReportGenerationManifest was called on the CookCoordinator, this package was not listed."
 				" This is unexpected and causes minor performance problems in the cook.",
 				*PackageData.GetPackageName().ToString(), *GetOwner().GetPackageName().ToString());
 		}

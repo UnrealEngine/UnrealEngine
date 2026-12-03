@@ -126,7 +126,7 @@ namespace ECookMode
 		CookOnTheFly,
 		/** Cook all requested packages and their transitive dependencies and exit. */
 		CookByTheBook,
-		/** Commandlet helper for a separate director process. Director might be in any of the other modes. */
+		/** Commandlet helper for a separate coordinator process. Coordinator might be in any of the other modes. */
 		CookWorker,
 	};
 }
@@ -170,7 +170,7 @@ namespace UE::Cook
 	class FAssetRegistryMPCollector;
 	class FBaseGameAssetRegistry;
 	class FBuildDefinitions;
-	class FCookDirector;
+	class FCookCoordinator;
 	class FCookServerAccess;
 	class FCookGCDiagnosticContext;
 	class FCookSandbox;
@@ -324,8 +324,8 @@ private:
 
 	/** Current cook mode the cook on the fly server is running in */
 	ECookMode::Type CurrentCookMode = ECookMode::CookOnTheFly;
-	/** CookMode of the Cook Director, equal to CurrentCookMode if not a CookWorker, otherwise equal to Director's CurrentCookMode */
-	ECookMode::Type DirectorCookMode = ECookMode::CookOnTheFly;
+	/** CookMode of the Cook Coordinator, equal to CurrentCookMode if not a CookWorker, otherwise equal to Coordinator's CurrentCookMode */
+	ECookMode::Type CoordinatorCookMode = ECookMode::CookOnTheFly;
 	/** Directory to output to instead of the default should be empty in the case of DLC cooking */
 	FString OutputDirectoryOverride;
 
@@ -489,7 +489,7 @@ private:
 	};
 	/** Inspect all tasks the scheduler could do and return which one it should do. */
 	ECookAction DecideNextCookAction(UE::Cook::FTickStackData& StackData);
-	/** How many packages are assigned to the CookOnTheFlyServer for saving/loading? Returns 0 if the current process is not a CookDirector. */
+	/** How many packages are assigned to the CookOnTheFlyServer for saving/loading? Returns 0 if the current process is not a CookCoordinator. */
 	int32 NumMultiprocessLocalWorkerAssignments() const;
 	/** Execute any existing external callbacks and push any existing external cook requests into new RequestClusters. */
 	void PumpExternalRequests(const UE::Cook::FCookerTimer& CookerTimer);
@@ -504,7 +504,7 @@ private:
 	void AssignRequests(TArrayView<UE::Cook::FPackageData*> Requests, UE::Cook::FRequestQueue& RequestQueue,
 		TMap<UE::Cook::FPackageData*, TArray<UE::Cook::FPackageData*>>&& RequestGraph);
 	/**
-	 * Multiprocess cook: Notify the CookDirector that a package it assigned to a worker was demoted
+	 * Multiprocess cook: Notify the CookCoordinator that a package it assigned to a worker was demoted
 	 * due to e.g. cancelled cook and should be removed from the CookWorker.
 	 */
 	void NotifyRemovedFromWorker(UE::Cook::FPackageData& PackageData);
@@ -536,13 +536,13 @@ private:
 
 	/**
 	 * Send a fence to CookWorkers, and record its number for use by PumpPhaseTransitionFence. Noop if not
-	 * in MPCook or not on Director.
+	 * in MPCook or not on Coordinator.
 	 */
 	void InsertPhaseTransitionFence();
 	/**
 	 * Check whether the fence inserted by the last InsertPhaseTransitionFence has been passed if it exists.
 	 * Return bOutCompleted=true only when the fence does not exist or has been passed.
-	 * Noop if not MPCook or not on director; no fence is used and the function sets bOutComplete=true whenever called.
+	 * Noop if not MPCook or not on coordinator; no fence is used and the function sets bOutComplete=true whenever called.
 	 */
 	void PumpPhaseTransitionFence(bool& bOutComplete);
 
@@ -558,17 +558,17 @@ private:
 		UE::Cook::EUrgency Urgency, UE::Cook::FGenerationHelper* ParentGenerationHelper = nullptr);
 	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
 		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EDiscoveredEdgeType EdgeType);
-	void QueueDiscoveredPackageOnDirector(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
+	void QueueDiscoveredPackageOnCoordinator(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
 		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EUrgency Urgency);
 
-	/** Called when a package is cancelled and returned to idle. Notifies CookDirector when on a CookWorker. */
+	/** Called when a package is cancelled and returned to idle. Notifies CookCoordinator when on a CookWorker. */
 	void DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
 	/**
-	 * Called when a package is sent back to requestcluster for a change in request data. Notifies CookDirector when
+	 * Called when a package is sent back to requestcluster for a change in request data. Notifies CookCoordinator when
 	 * on a CookWorker.
 	 */
 	void DemoteToRequest(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
-	/** Called when a package completes its save and returns to idle. Notifies the CookDirector when on a CookWorker. */
+	/** Called when a package completes its save and returns to idle. Notifies the CookCoordinator when on a CookWorker. */
 	void PromoteToSaveComplete(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags);
 
 	/**
@@ -689,7 +689,7 @@ public:
 	UE_API virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 	UE_API virtual bool IsDeterminismDebug() const override;
-	UE_API virtual void WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+	UE_API virtual void WriteFileOnCoordinator(const UE::PackageWriter::Private::FWriteFileData& FileData,
 		FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 		IPackageWriter::EWriteOptions WriteOptions) override;
 	UE_API virtual UE::Cook::ICookSandbox* GetCookSandbox() override;
@@ -734,10 +734,10 @@ public:
 	/** Cancel the currently running cook by the book (needs to be called from the game thread) */
 	UE_API void CancelCookByTheBook();
 
-	/** Connect to the CookDirector host, Initialize this UCOTFS, and start the CookWorker session */
+	/** Connect to the CookCoordinator host, Initialize this UCOTFS, and start the CookWorker session */
 	UE_API bool TryInitializeCookWorker();
 
-	/** Log stats for the CookWorker; this is called before the connection to the director is terminated. */
+	/** Log stats for the CookWorker; this is called before the connection to the coordinator is terminated. */
 	UE_API void LogCookWorkerStats();
 
 	/** Terminate the CookWorker session */
@@ -808,10 +808,10 @@ public:
 	/** Is the local CookOnTheFlyServer initialized to run CookByTheBook (find all required packages and cook them)? */
 	UE_API bool IsCookByTheBookMode() const;
 	/**
-	 * Is the CookDirector (local CookOnTheFlyServer for SPCook or MPDirector, or the remote MPDirector for a
+	 * Is the CookCoordinator (local CookOnTheFlyServer for SPCook or MPCoordinator, or the remote MPCoordinator for a
 	 * CookWorker) initialized to run CookByTheBook?
 	 */
-	UE_API bool IsDirectorCookByTheBook() const;
+	UE_API bool IsCoordinatorCookByTheBook() const;
 
 	/**
 	 * Is the local CookOnTheFlyServer using ZenStore (cooked packages are stored in Zen's Cache storage rather
@@ -829,13 +829,13 @@ public:
 	 */
 	UE_API bool IsCookOnTheFlyMode() const;
 	/**
-	 * Is the CookDirector (local CookOnTheFlyServer for SPCook or MPDirector, or the remote MPDirector for a
+	 * Is the CookCoordinator (local CookOnTheFlyServer for SPCook or MPCoordinator, or the remote MPCoordinator for a
 	 * CookWorker) initialized to run CookOnTheFly?
 	 */
-	UE_API bool IsDirectorCookOnTheFly() const;
+	UE_API bool IsCoordinatorCookOnTheFly() const;
 
 	/**
-	 * Is the local CookOnTheFlyServer initialized to run as a CookWorker (connect to a Director cooker cooking
+	 * Is the local CookOnTheFlyServer initialized to run as a CookWorker (connect to a Coordinator cooker cooking
 	 * CBTB or COTF, cook what it assigns to us)?
 	 */
 	UE_API bool IsCookWorkerMode() const;
@@ -936,7 +936,7 @@ private:
 	bool IsUsingLegacyCookOnTheFlyScheduling() const;
 
 	void BeginCookPackageWriters(FBeginCookContext& BeginContext);
-	void BeginCookDirector(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
+	void BeginCookCoordinator(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
 	/**
 	 * Initialization for systems that persist across CookSessions but that are not available during Initialize.
 	 * We initialize these as late as possible: at the beginning of the first session, or for CookOnTheFly at the
@@ -1108,7 +1108,7 @@ private:
 	void SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings);
 	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings);
 
-	/** Finalize the package store. Behaves differently on Director or Worker, and CookImportsChecker is null on worker. */
+	/** Finalize the package store. Behaves differently on Coordinator or Worker, and CookImportsChecker is null on worker. */
 	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
 		FCookImportsChecker* CookImportsChecker);
 	/**
@@ -1366,14 +1366,14 @@ private:
 	/** Clear temporary data that is allocated during GarbageCollect for use by AddReferencedObjects and PostGC evaluation. */
 	void ClearGCData();
 
-	/** Callback from ZenWriter on the director when the (usually async) commit of a package has finished. */
+	/** Callback from ZenWriter on the coordinator when the (usually async) commit of a package has finished. */
 	void OnOplogCommitComplete(const UE::PackageStoreWriter::FCommitEventArgs& EventArgs);
 
 	/**
 	 * Queue for discovery/reachability the list of references reported during the cook save of a package, and
 	 * cache them in the RuntimeDependencyCache.
 	 */
-	void ReportCookedRuntimeReferencesOnDirector(UE::Cook::FPackageData& Referencer,
+	void ReportCookedRuntimeReferencesOnCoordinator(UE::Cook::FPackageData& Referencer,
 		const ITargetPlatform* TargetPlatform,
 		TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences);
 	/** Apply the commit completions collected since the last tick to the RuntimeDependencyCache. */
@@ -1474,7 +1474,7 @@ private:
 	/** Whether cooked packages should store extra data to debug indeterminism. */
 	bool bDeterminismDebug = false;
 	/**
-	 * True (on CookWorkers and CookDirector) if and only if commandline requested CookingDLCBaseGamePlugin. Only used during DLCCooks,
+	 * True (on CookWorkers and CookCoordinator) if and only if commandline requested CookingDLCBaseGamePlugin. Only used during DLCCooks,
 	 * and exposed to system-specific code to e.g. do different validation based on whether the DLC will be welded into the base game or
 	 * released separately.
 	 */
@@ -1502,7 +1502,7 @@ private:
 	TUniquePtr<UE::Cook::FPackageDatas> PackageDatas;
 	TUniquePtr<UE::Cook::IWorkerRequests> WorkerRequests;
 	TUniquePtr<UE::Cook::FBuildDefinitions> BuildDefinitions;
-	TUniquePtr<UE::Cook::FCookDirector> CookDirector;
+	TUniquePtr<UE::Cook::FCookCoordinator> Coordinator;
 	TUniquePtr<UE::Cook::FCookWorkerClient> CookWorkerClient;
 	TUniquePtr<FLayeredCookArtifactView> AllContextArtifactReader;
 	TSharedPtr<FLooseFilesCookArtifactView> SharedLooseFilesCookArtifactReader;
@@ -1553,7 +1553,7 @@ private:
 	/** Together with bPollablesInTick, provides a lock around Pollables. */
 	FCriticalSection PollablesLock;
 	TRefCountPtr<FPollable> QueuedCancelPollable;
-	TRefCountPtr<FPollable> DirectorPollable;
+	TRefCountPtr<FPollable> CoordinatorPollable;
 	double PollNextTimeSeconds = 0.;
 	double PollNextTimeIdleSeconds = 0.;
 	double IdleStatusStartTime = 0.0;
@@ -1577,7 +1577,7 @@ private:
 	friend UE::Cook::FAssetRegistryMPCollector;
 	friend UE::Cook::FBaseGameAssetRegistry;
 	friend UE::Cook::FBeginCookConfigSettings;
-	friend UE::Cook::FCookDirector;
+	friend UE::Cook::FCookCoordinator;
 	friend UE::Cook::FCookGCDiagnosticContext;
 	friend UE::Cook::FCookGenerationInfo;
 	friend UE::Cook::FCookSavePackageContext;

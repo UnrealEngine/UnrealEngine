@@ -27,7 +27,7 @@ FSocket* CreateListenSocket(int32& InOutPort, TSharedPtr<FInternetAddr>& OutAddr
 	const TCHAR* SocketDebugName, FString& OutErrorReason)
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
-	// The director launches its CookWorkers on this machine, so it listens on the IPv4 loopback address only.
+	// The coordinator launches its CookWorkers on this machine, so it listens on the IPv4 loopback address only.
 	OutAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	OutAddr->SetLoopbackAddress();
 

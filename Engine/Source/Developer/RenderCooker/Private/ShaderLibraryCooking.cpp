@@ -178,7 +178,7 @@ bool UE::Cook::FShaderCooker::IsMaterialShaderCompilationDisabled() const
 bool UE::Cook::FShaderCooker::IsUsingShaderCodeLibrary() const
 {
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
-	return Server.IsDirectorCookByTheBook() && AllowShaderCompiling() && PackagingSettings->bShareMaterialShaderCode;
+	return Server.IsCoordinatorCookByTheBook() && AllowShaderCompiling() && PackagingSettings->bShareMaterialShaderCode;
 }
 
 namespace UE::Cook
@@ -1454,7 +1454,7 @@ void UE::Cook::FShaderCooker::ResolveShaderLibraryOutputMode(FBeginCookContext& 
 	{
 		return;
 	}
-	if (!Server.IsDirectorCookByTheBook() || !IsUsingShaderCodeLibrary() || !FCookServerAccess::IsDependencyTrackingEnabled(Server)
+	if (!Server.IsCoordinatorCookByTheBook() || !IsUsingShaderCodeLibrary() || !FCookServerAccess::IsDependencyTrackingEnabled(Server)
 		|| FCookServerAccess::IsSkippingSave(Server) || GetDefault<UProjectPackagingSettings>()->bSharedMaterialNativeLibraries)
 	{
 		UE_LOGF(LogCook, Fatal, "ZenShaderLibraries requires writable cook-by-the-book saves, shader sharing, incremental dependencies, and nonnative shader libraries");
@@ -1544,7 +1544,7 @@ void UE::Cook::FShaderCooker::BeginCookStartShaderCodeLibrary(FBeginCookContext&
 	const UE::Cook::EProcessType ProcessType = Server.GetProcessType();
 	if (ProcessType != UE::Cook::EProcessType::SingleProcess)
 	{
-		if (IMPCollector* Collector = GetShaderCookHost().CreateShaderStatsCollector(ProcessType == UE::Cook::EProcessType::Director))
+		if (IMPCollector* Collector = GetShaderCookHost().CreateShaderStatsCollector(ProcessType == UE::Cook::EProcessType::Coordinator))
 		{
 			Server.RegisterCollector(Collector);
 		}
@@ -1554,10 +1554,10 @@ void UE::Cook::FShaderCooker::BeginCookStartShaderCodeLibrary(FBeginCookContext&
 void UE::Cook::FShaderCooker::BeginCookFinishShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(BeginCookFinishShaderCodeLibrary);
-	check(Server.IsDirectorCookByTheBook()); // CookByTheBook only for now
+	check(Server.IsCoordinatorCookByTheBook()); // CookByTheBook only for now
 
 	// Generate the AutogenShaderHeaders.usd files for every shader platforms we are about to cook. Those files can be hashed and used
-	// in dependencies so they need to be present. Only do this for the director.
+	// in dependencies so they need to be present. Only do this for the coordinator.
 	bool bIsCookWorker = Server.IsCookWorkerMode();
 	if (!bIsCookWorker && AllowShaderCompiling())
 	{
@@ -2277,7 +2277,7 @@ void FShaderCooker::OnSessionPlatformsSelected(FBeginCookContext& BeginContext)
 {
 	ResolveShaderLibraryOutputMode(BeginContext);
 	// Registered here so that the cook compares its settings with the previous cook's when it loads them.
-	if (!Server.IsCookWorkerMode() || Server.IsDirectorCookByTheBook())
+	if (!Server.IsCookWorkerMode() || Server.IsCoordinatorCookByTheBook())
 	{
 		RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
 	}
@@ -2290,7 +2290,7 @@ void FShaderCooker::OnBeginCookSettingsLoaded(FBeginCookContext& BeginContext)
 		GetShaderCookHost().SkipShaderCompilation(IsMaterialShaderCompilationDisabled());
 		return;
 	}
-	if (Server.IsDirectorCookOnTheFly())
+	if (Server.IsCoordinatorCookOnTheFly())
 	{
 		GetShaderCookHost().SkipShaderCompilation(bDisableShaderCompilationDuringCookOnTheFly);
 		GetShaderCookHost().SetAllowForIncompleteShaderMaps(bAllowIncompleteShaderMapsDuringCookOnTheFly);
@@ -2303,7 +2303,7 @@ void FShaderCooker::OnBeginCookSettingsLoaded(FBeginCookContext& BeginContext)
 
 void FShaderCooker::OnBeginCookStartAsyncWork(FBeginCookContext& BeginContext)
 {
-	if (!Server.IsCookWorkerMode() || Server.IsDirectorCookByTheBook())
+	if (!Server.IsCookWorkerMode() || Server.IsCoordinatorCookByTheBook())
 	{
 		// start shader code library cooking asynchronously; we block on it later
 		BeginCookStartShaderCodeLibrary(BeginContext);
@@ -2312,7 +2312,7 @@ void FShaderCooker::OnBeginCookStartAsyncWork(FBeginCookContext& BeginContext)
 
 void FShaderCooker::OnBeginCookSandboxReady(FBeginCookContext& BeginContext)
 {
-	if (!Server.IsCookWorkerMode() || Server.IsDirectorCookByTheBook())
+	if (!Server.IsCookWorkerMode() || Server.IsCoordinatorCookByTheBook())
 	{
 		BeginCookFinishShaderCodeLibrary(BeginContext);
 	}
@@ -2407,7 +2407,7 @@ void FShaderCooker::OnFinishCookWorker()
 
 void FShaderCooker::OnShutdownCookWorker()
 {
-	if (Server.IsDirectorCookOnTheFly())
+	if (Server.IsCoordinatorCookOnTheFly())
 	{
 		OnShutdownCookOnTheFly();
 	}
@@ -2550,7 +2550,7 @@ void FShaderCooker::RegisterPlatformCVarMappings(const ITargetPlatform* TargetPl
 	}
 }
 
-// Stats are aggregated on the director, so only the director, or a single process cook, writes them.
+// Stats are aggregated on the coordinator, so only the coordinator, or a single process cook, writes them.
 void FShaderCooker::PrintDetailedCookStats()
 {
 	if (!Server.IsCookWorkerMode())

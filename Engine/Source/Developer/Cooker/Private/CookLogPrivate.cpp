@@ -221,7 +221,7 @@ void FLogHandler::FlushIncrementalCookLogs()
 void FLogHandler::ReplayLogsFromIncrementallySkipped(FName PackageName,
 	TConstArrayView<FReplicatedLogData> LogMessages)
 {
-	// Replays only come from MarkPackageIncrementallySkipped, which happens only on the CookDirector, during
+	// Replays only come from MarkPackageIncrementallySkipped, which happens only on the CookCoordinator, during
 	// CookRequestCluster traversal. We rely on that, and do not report whether messages from CookWorkers
 	// came from a replay or an active log, we always assume they came from active logs. So we currently forbid
 	// replay on CookWorkers.
@@ -252,7 +252,7 @@ void FLogHandler::ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 Co
 {
 	auto MessagePassesFilter = [](FName Category, const FString& Message)
 		{
-			// Do not spam heartbeat messages into the CookDirector log
+			// Do not spam heartbeat messages into the CookCoordinator log
 			return Category != LogCookName || !Message.Contains(HeartbeatCategoryText);
 		};
 	auto TryTransformMessage = [CookWorkerProfileId](const FString& In, FString& Out)
@@ -518,7 +518,7 @@ void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, TStringView<Char
 	{
 		COTFS.CookWorkerClient->ReportLogMessage(LogData);
 	}
-	else if (COTFS.CookDirector)
+	else if (COTFS.Coordinator)
 	{
 		if (FormatMessage.StartsWith(LITERAL(CharType, "[CookWorker")))
 		{

@@ -261,7 +261,7 @@ void FIncrementalValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollecto
 		else if (MessageSubtypeAsInteger == (uint8)EMessageSubtype::ClientToServer_ReplIsAnotherSaveNeeded)
 		{
 			ReadAndSyncPackageStatus(Message, PackageName);
-			Owner->MarkPackageCompletedOnDirector(PackageName, Context.GetWorkerId());
+			Owner->MarkPackageCompletedOnCoordinator(PackageName, Context.GetWorkerId());
 		}
 		else
 		{
@@ -974,7 +974,7 @@ bool FIncrementalValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultSt
 	bool bResult = IsAnotherSaveNeededInternal(PreviousResult, SaveArgs);
 	if (!bResult && COTFS.GetCookMode() != ECookMode::CookWorker)
 	{
-		MarkPackageCompletedOnDirector(BeginInfo.PackageName, UE::Cook::FWorkerId::Local());
+		MarkPackageCompletedOnCoordinator(BeginInfo.PackageName, UE::Cook::FWorkerId::Local());
 	}
 	return bResult;
 
@@ -1130,7 +1130,7 @@ void FIncrementalValidatePackageWriter::OnDiffWriterMessage(ELogVerbosity::Type 
 	PackageMessageMap.FindOrAdd(BeginInfo.PackageName).Add(FMessage{ FString(Message), Verbosity });
 }
 
-void FIncrementalValidatePackageWriter::MarkPackageCompletedOnDirector(FName PackageName,
+void FIncrementalValidatePackageWriter::MarkPackageCompletedOnCoordinator(FName PackageName,
 	UE::Cook::FWorkerId WorkerId)
 {
 	FPackageStatusInfo* Status = PackageStatusMap.Find(PackageName);

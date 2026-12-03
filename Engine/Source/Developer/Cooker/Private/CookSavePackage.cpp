@@ -665,7 +665,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	PackageWriter = CookContext->PackageWriter;
 
 	ArchiveCookContext.Emplace(Package,
-		COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
+		COTFS.IsCoordinatorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
 		COTFS.GetCookingDLC(),
 		TargetPlatform, &COTFS);
 
@@ -1021,7 +1021,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	}
 
 	// Update asset registry
-	if (COTFS.IsDirectorCookByTheBook())
+	if (COTFS.IsCoordinatorCookByTheBook())
 	{
 		FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
 		IAssetRegistryReporter& Reporter = *(PlatformData->RegistryReporter);
@@ -1173,7 +1173,7 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 	{
 		for (TPair<FPackageData*, EInstigator>& Pair : *DiscoveredDependencies)
 		{
-			// Editor reachability does not store EditorOnlyLoad edges. Only the director records them, so storing
+			// Editor reachability does not store EditorOnlyLoad edges. Only the coordinator records them, so storing
 			// them would make the runtime dependencies depend on which process saved the package. They are not
 			// needed: ProcessUnsolicitedPackages already queued these loads for this cook, and for incremental cooks
 			// CalculateCookDependencies stores the packages in this package's tracked Load dependencies instead.
@@ -1360,7 +1360,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	if (COTFS.RequiredReachability == ERequiredReachability::Editor)
 	{
 		// Editor reachability: packages recorded while loading this one are cooked, so store them as runtime dependencies
-		// for incrementals that skip it. They replace the EditorOnlyLoad discovery edges, which only the director records.
+		// for incrementals that skip it. They replace the EditorOnlyLoad discovery edges, which only the coordinator records.
 		const FName SelfName = PackageData.GetPackageName();
 		TArray<FName> LoadPackageNames;
 		for (const TPair<FName, TArray<FCookDependency>>& ResultPair : *LoadDependencies)
@@ -1476,7 +1476,7 @@ IPackageWriter::EWriteOptions FSaveCookedPackageContext::GetCommitWriteOptions()
 	{
 		Result |= IPackageWriter::EWriteOptions::Write;
 
-		if (COTFS.IsDirectorCookByTheBook())
+		if (COTFS.IsCoordinatorCookByTheBook())
 		{
 			Result |= IPackageWriter::EWriteOptions::ComputeHash;
 		}

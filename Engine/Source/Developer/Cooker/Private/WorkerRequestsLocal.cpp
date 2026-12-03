@@ -49,22 +49,22 @@ void FWorkerRequestsLocal::QueueDiscoveredPackage(UCookOnTheFlyServer& COTFS, FP
 	FInstigator&& Instigator, FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency Urgency,
 	FGenerationHelper* ParentGenerationHelper)
 {
-	// FWorkerRequestsRemote needs to send ParentGenerationHelper data to the director, but in the local case we
+	// FWorkerRequestsRemote needs to send ParentGenerationHelper data to the coordinator, but in the local case we
 	// already consumed the data in FGenerationHelper::StartQueueGeneratedPackages, so we don't use the value here.
 	(void)ParentGenerationHelper;
-	COTFS.QueueDiscoveredPackageOnDirector(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
+	COTFS.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
 }
 
 void FWorkerRequestsLocal::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS,
 	FGenerationHelper& GenerationHelper)
 {
-	GenerationHelper.EndQueueGeneratedPackagesOnDirector(COTFS, FWorkerId::Local());
+	GenerationHelper.EndQueueGeneratedPackagesOnCoordinator(COTFS, FWorkerId::Local());
 }
 
 void FWorkerRequestsLocal::ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
 	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
 {
-	COTFS.ReportCookedRuntimeReferencesOnDirector(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
+	COTFS.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
 }
 
 void FWorkerRequestsLocal::AddStartCookByTheBookRequest(FFilePlatformRequest&& Request)
@@ -143,7 +143,7 @@ void FWorkerRequestsLocal::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COT
 	BeginContext.COTFS.LoadBeginCookIncrementalFlagsLocal(BeginContext);
 }
 
-ECookMode::Type FWorkerRequestsLocal::GetDirectorCookMode(UCookOnTheFlyServer& COTFS)
+ECookMode::Type FWorkerRequestsLocal::GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS)
 {
 	return COTFS.GetCookMode();
 }

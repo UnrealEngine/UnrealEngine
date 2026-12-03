@@ -546,7 +546,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	// If a normal GC was not triggered, check the SoftGC trigger conditions
 	double CurrentTime = FPlatformTime::Seconds();
 	bool bIsSoftGC = false;
-	if (bUseSoftGC && IsDirectorCookByTheBook())
+	if (bUseSoftGC && IsCoordinatorCookByTheBook())
 	{
 		if (!bTriggerGC && SoftGCStartNumerator > 0)
 		{
@@ -976,7 +976,7 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 			PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::GarbageCollected);
 			break;
 		case EPackageState::SaveStalledRetracted:
-			DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+			DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCoordinator);
 			break;
 		default:
 			checkf(false, TEXT("State %s not handled in a demoted package."), LexToString(PackageData->GetState()));

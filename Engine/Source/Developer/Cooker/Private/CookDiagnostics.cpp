@@ -360,7 +360,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	// does? Those only apply to Startup packages.
 
 	// Remove all of the TargetReferenced dependencies from ExtraDependenciesForUsedInGame; these were captured from
-	// the first platform that saved successfully and are what we report to the director and store in the oplog.
+	// the first platform that saved successfully and are what we report to the coordinator and store in the oplog.
 	for (FName Dependency : DebugTargetPlatformDependencies)
 	{
 		ExtraDependenciesForUsedInGame.Remove(Dependency);

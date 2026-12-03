@@ -15,7 +15,7 @@
 class FConfigFile;
 class ITargetPlatform;
 
-namespace UE::Cook { struct FDirectorConnectionInfo; }
+namespace UE::Cook { struct FCoordinatorConnectionInfo; }
 
 namespace UE::Cook
 {
@@ -24,7 +24,7 @@ struct FPackageData;
 
 /**
  * An IWorkerRequests for CookWorkers in MultiProcess cooks: functions are implemented as interprocess messages
- * to/from the CookDirector.
+ * to/from the CookCoordinator.
  */
 class FWorkerRequestsRemote : public IWorkerRequests
 {
@@ -61,7 +61,7 @@ public:
 	virtual void GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
 		UE::Cook::FBeginCookConfigSettings& Settings) override;
 	virtual void GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) override;
-	virtual ECookMode::Type GetDirectorCookMode(UCookOnTheFlyServer& COTFS) override;
+	virtual ECookMode::Type GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS) override;
 
 	virtual void LogAllRequestedFiles() override;
 

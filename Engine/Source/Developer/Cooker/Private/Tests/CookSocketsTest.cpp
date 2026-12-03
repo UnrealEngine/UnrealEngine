@@ -44,12 +44,12 @@ bool FCookSocketsListenLoopbackTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ListenAddr"), ListenAddr->ToString(false), FString(TEXT("127.0.0.1")));
 	TestEqual(TEXT("ConnectAuthority"), ConnectAuthority, FString::Printf(TEXT("127.0.0.1:%d"), Port));
 
-	TSharedPtr<FInternetAddr> DirectorAddr = Sockets::GetAddressFromStringWithPort(ConnectAuthority);
-	if (!TestTrue(TEXT("GetAddressFromStringWithPort"), DirectorAddr.IsValid()))
+	TSharedPtr<FInternetAddr> CoordinatorAddr = Sockets::GetAddressFromStringWithPort(ConnectAuthority);
+	if (!TestTrue(TEXT("GetAddressFromStringWithPort"), CoordinatorAddr.IsValid()))
 	{
 		return false;
 	}
-	ClientSocket = Sockets::ConnectToHost(*DirectorAddr, TEXT("FCookSocketsListenLoopbackTest-Connect"));
+	ClientSocket = Sockets::ConnectToHost(*CoordinatorAddr, TEXT("FCookSocketsListenLoopbackTest-Connect"));
 	if (!TestNotNull(TEXT("ConnectToHost"), ClientSocket))
 	{
 		return false;

@@ -70,11 +70,11 @@ class FEditorShaderCodeArchive
 
 	/**
 	 * The element at index N holds the ShaderCode for the element of SerializedShaders.ShaderEntries at index N.
-	 * In MultiprocessCooking elements can be empty if they have been transferred to the Director (bHasCopiedAndCleared will be true in this case).
+	 * In MultiprocessCooking elements can be empty if they have been transferred to the Coordinator (bHasCopiedAndCleared will be true in this case).
 	 */
 	TArray<FSharedBuffer> ShaderCode;
 
-	/** A list of ShaderMaps that have not yet been copied to the CookDirector. Used only by MultiprocessCookWorkers. */
+	/** A list of ShaderMaps that have not yet been copied to the CookCoordinator. Used only by MultiprocessCookWorkers. */
 	TSet<int32> ShaderMapsToCopy;
 
 	/** True if CopyToArchiveAndClear has been called, otherwise false. If false we avoid doing some tracking since it might never be used. */

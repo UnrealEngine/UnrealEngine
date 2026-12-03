@@ -100,10 +100,10 @@ void FShaderStatsReporter::InternalTick(float DeltaTime, bool bForceLog)
 
 bool FShaderStatsReporter::IsTickable() const
 {
-	// the stats should be reported (and so stats reporter tickable) in the case where we're the cook director process in
+	// the stats should be reported (and so stats reporter tickable) in the case where we're the cook coordinator process in
 	// a multiprocess cook, running a single process cook/editor, or if the "print individual process stats" cvar is enabled.
-	// the Aggregator will have Mode==Director the first case, and be unset in the second.
-	return !Aggregator || (Aggregator->Mode == FShaderStatsAggregator::EMode::Director) || CVarShaderCompilerPrintIndividualProcessStats.GetValueOnAnyThread();
+	// the Aggregator will have Mode==Coordinator the first case, and be unset in the second.
+	return !Aggregator || (Aggregator->Mode == FShaderStatsAggregator::EMode::Coordinator) || CVarShaderCompilerPrintIndividualProcessStats.GetValueOnAnyThread();
 }
 
 TStatId FShaderStatsReporter::GetStatId() const
@@ -113,13 +113,13 @@ TStatId FShaderStatsReporter::GetStatId() const
 
 void FShaderStatsReporter::LogStats()
 {
-	// only ever called on director process in MP cook, or single process in normal cook/editor
+	// only ever called on coordinator process in MP cook, or single process in normal cook/editor
 	FShaderCompilerStats LocalStats;
 	GShaderCompilingManager->GetLocalStats(LocalStats);
 
-	if (Aggregator && Aggregator->Mode == FShaderStatsAggregator::EMode::Director && CVarShaderCompilerPrintIndividualProcessStats.GetValueOnAnyThread())
+	if (Aggregator && Aggregator->Mode == FShaderStatsAggregator::EMode::Coordinator && CVarShaderCompilerPrintIndividualProcessStats.GetValueOnAnyThread())
 	{
-		// if we're the director in a MP cook, and the "individual process stats" are requested, print them before aggregating and printing the aggregated results
+		// if we're the coordinator in a MP cook, and the "individual process stats" are requested, print them before aggregating and printing the aggregated results
 		LocalStats.WriteStatSummary();
 	}
 	
@@ -136,7 +136,7 @@ void FShaderStatsReporter::LogStats()
 
 void FShaderStatsReporter::AggregateStats(FShaderCompilerStats& OutStats) const
 {
-	if (Aggregator && Aggregator->Mode == FShaderStatsAggregator::EMode::Director)
+	if (Aggregator && Aggregator->Mode == FShaderStatsAggregator::EMode::Coordinator)
 	{
 		OutStats.SetMultiProcessAggregated();
 		for (FShaderCompilerStats& WorkerStats : Aggregator->WorkerCompilerStats)
@@ -156,7 +156,7 @@ FShaderStatsAggregator::FShaderStatsAggregator(EMode Mode) : Mode(Mode)
 void FShaderStatsAggregator::ClientTick(UE::Cook::FMPCollectorClientTickContext& Context)
 {
 	const int PrintInterval = CVarShaderCompilerStatsPrintoutInterval.GetValueOnAnyThread();
-	// synch stats twice as often as they are printed to ensure each stats print on the cook director
+	// synch stats twice as often as they are printed to ensure each stats print on the cook coordinator
 	// has at least one update from all workers.
 	const int SynchInterval = PrintInterval / 2;
 
@@ -171,7 +171,7 @@ void FShaderStatsAggregator::ClientTick(UE::Cook::FMPCollectorClientTickContext&
 		LocalStats.WriteToCompactBinary(Writer);
 
 		Writer.EndObject();
-		UE_LOGF(LogCook, Verbose, "Synching shader compile stats to cook director; message size %lld bytes", Writer.GetSaveSize());
+		UE_LOGF(LogCook, Verbose, "Synching shader compile stats to cook coordinator; message size %lld bytes", Writer.GetSaveSize());
 
 		Context.AddMessage(Writer.Save().AsObject());
 	}

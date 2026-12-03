@@ -12,7 +12,7 @@
 #include "CompactBinaryTCP.h"
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/BuildResultDependenciesMap.h"
-#include "Cooker/CookDirector.h"
+#include "Cooker/CookCoordinator.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookLogPrivate.h"
@@ -2197,7 +2197,7 @@ void FPendingCookedPlatformData::ClearCachedCookedPlatformData(UObject* Object, 
 		}
 
 		Object->ClearAllCachedCookedPlatformData();
-		if (bCompletedSuccesfully && COTFS.IsDirectorCookByTheBook())
+		if (bCompletedSuccesfully && COTFS.IsCoordinatorCookByTheBook())
 		{
 			Object->WillNeverCacheCookedPlatformDataAgain();
 		}

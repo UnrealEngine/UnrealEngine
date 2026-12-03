@@ -1863,7 +1863,7 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			// doing that if the cluster is running in a mode where it is just marking each package as cookable
 			// individually rather than searching dependencies, because we don't need to read the reachability flags
 			// packages in that case (e.g. because we are on a CookWorker being told a list of packages to cook by the
-			// director).
+			// coordinator).
 			if (Cluster.TraversalExploreRuntimeDependencies())
 			{
 				ShouldFetchPlatforms[CookerLoadingPlatformIndex] = true;
@@ -2493,7 +2493,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDepen
 		// Even if we're following soft references in general, we need to check with the SoftObjectPath registry
 		// for any startup packages that marked their softobjectpaths as excluded, and not follow those. This exclusion
 		// is only detected when loading the package, so it only consistently works for startup packages, and it
-		// has a race condition where it also works for packages that loaded on the CookDirector after startup and
+		// has a race condition where it also works for packages that loaded on the CookCoordinator after startup and
 		// before they were explored in a RequestCluster.
 		if (GRedirectCollector.RemoveAndCopySoftObjectPathExclusions(PackageName, SkippedPackages))
 		{

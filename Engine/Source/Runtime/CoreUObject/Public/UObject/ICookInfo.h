@@ -277,13 +277,13 @@ public:
 
 	/**
 	 * MPCook: register in the current process a collector that replicates system-specific and package-specific
-	 * information between CookWorkers and the CookDirector. Registration will be skipped if the current cook is
+	 * information between CookWorkers and the CookCoordinator. Registration will be skipped if the current cook is
 	 * singleprocess, or if the provided ProcessType does not match the current processtype. If registration is
 	 * skipped, the Collector will be referenced but then immediately released, which will delete the Collector if
 	 * not referenced by the caller.
 	 * 
 	 * @param ProcessType: The given collector will only be registered on the given process types, allowing you
-	 *                     to register a different class on Workers than on the Director if desired. 
+	 *                     to register a different class on Workers than on the Coordinator if desired. 
 	 */
 	virtual void RegisterCollector(IMPCollector* Collector,
 		UE::Cook::EProcessType ProcessType=UE::Cook::EProcessType::AllMPCook) = 0;
@@ -295,7 +295,7 @@ public:
 	virtual void UnregisterCollector(IMPCollector* Collector) = 0;
 
 	/**
-	 * Call in SPCook or on the cookdirector to register an Artifact that saves non-package files in
+	 * Call in SPCook or on the cookcoordinator to register an Artifact that saves non-package files in
 	 * the cook's output directory for each TargetPlatform. On CookWorkers this is a noop and the Artifact will be
 	 * deleted if not referenced by the caller. Registered artifacts receives calls that allow them to handle
 	 * invalidation of the artifact during incremental cooks.

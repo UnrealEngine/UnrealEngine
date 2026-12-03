@@ -36,8 +36,8 @@ public:
 	virtual bool RecompileChangedShaders(const FString& PlatformName) = 0;
 	/** Takes the arguments of the ShaderPipelineCacheTools commandlet and returns its exit code. */
 	virtual int32 RunShaderPipelineCacheTools(const FString& Args) = 0;
-	/** Sends the shader compiler stats of a multiprocess cook from the workers to the director. The caller registers and owns it. Null if there are none to send. */
-	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) = 0;
+	/** Sends the shader compiler stats of a multiprocess cook from the workers to the coordinator. The caller registers and owns it. Null if there are none to send. */
+	virtual IMPCollector* CreateShaderStatsCollector(bool bCoordinator) = 0;
 	/** MetadataDirectories is parallel to TargetPlatforms. */
 	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) = 0;
 };

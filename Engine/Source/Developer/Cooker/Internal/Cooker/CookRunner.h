@@ -19,7 +19,7 @@ class ICookHost;
 /** Cooks the platforms by the book. Params is the command line of the cook commandlet and holds the options of the cook. */
 UE_API bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<ITargetPlatform*> Platforms);
 
-/** Cooks as a worker of the director that started the process. */
+/** Cooks as a worker of the coordinator that started the process. */
 UE_API bool RunCookWorker(ICookHost& Host, const FString& Params);
 
 /** Collects garbage if the results of a tick of the server ask for it. */

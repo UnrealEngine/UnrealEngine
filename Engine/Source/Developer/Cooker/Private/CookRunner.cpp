@@ -191,7 +191,7 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 
 	COTFS.ClearGarbageCollectType();
 
-	// Only check stalling in this is the director and if garbage collection was triggered by OOM.
+	// Only check stalling in this is the coordinator and if garbage collection was triggered by OOM.
 	bool bRunStallDetector = !COTFS.IsCookWorkerMode() && bWasDueToOOM;
 	if (bRunStallDetector)
 	{

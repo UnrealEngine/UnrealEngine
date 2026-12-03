@@ -754,7 +754,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 				}
 				else
 				{
-					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookDirector.",
+					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookCoordinator.",
 						KeyName.Len(), KeyName.GetData());
 					bOk = false;
 				}

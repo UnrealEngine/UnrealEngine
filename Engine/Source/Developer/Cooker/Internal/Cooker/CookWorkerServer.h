@@ -26,10 +26,10 @@ class ITargetPlatform;
 struct FProcHandle;
 namespace UE { class FLogTemplate; }
 namespace UE::CompactBinaryTCP { struct FMarshalledMessage; }
-namespace UE::Cook { class FCookDirector; }
+namespace UE::Cook { class FCookCoordinator; }
 namespace UE::Cook { class ILogHandler; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
-namespace UE::Cook { enum class ECookDirectorThread : uint8; };
+namespace UE::Cook { enum class ECoordinatorThread : uint8; };
 namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FPackageResultsMessage; }
@@ -58,11 +58,11 @@ struct FAssignPackageExtraData
 	bool bQueuedGeneratedPackagesFencePassed = false;
 };
 
-/** Class in a Director process that communicates over a Socket with FCookWorkerClient in a CookWorker process. */
+/** Class in a Coordinator process that communicates over a Socket with FCookWorkerClient in a CookWorker process. */
 class FCookWorkerServer : public FRefCountedObject
 {
 public:
-	FCookWorkerServer(FCookDirector& InDirector, int32 InProfileId, FWorkerId InWorkerId);
+	FCookWorkerServer(FCookCoordinator& InCoordinator, int32 InProfileId, FWorkerId InWorkerId);
 	~FCookWorkerServer();
 
 	int32 GetProfileId() const { return ProfileId; }
@@ -71,46 +71,46 @@ public:
 	/** Add the given assignments for the CookWorker. They will be sent during Tick */
 	void AppendAssignments(TArrayView<FPackageData*> Assignments,
 		TMap<FPackageData*, FAssignPackageExtraData>&& ExtraDatas, TArrayView<FPackageData*> InfoPackages,
-		ECookDirectorThread TickThread);
+		ECoordinatorThread TickThread);
 	/** Remove assignment of the package from local state and optionally from the connected Client. */
-	void AbortAssignment(FPackageData& PackageData, ECookDirectorThread TickThread,
+	void AbortAssignment(FPackageData& PackageData, ECoordinatorThread TickThread,
 		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
-	void AbortAssignments(TConstArrayView<FPackageData*> PackageData, ECookDirectorThread TickThread,
+	void AbortAssignments(TConstArrayView<FPackageData*> PackageData, ECoordinatorThread TickThread,
 		int32 CurrentHeartbeat, ENotifyRemote NotifyRemote = ENotifyRemote::NotifyRemote);
 
 	/**
 	 * Remove assignment of all assigned packages from local state and from the connected Client.
 	 * Report all packages that were removed.
 	 */
-	void AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread,
+	void AbortAllAssignments(TSet<FPackageData*>& OutPendingPackages, ECoordinatorThread TickThread,
 		int32 CurrentHeartbeat);
 	/** AbortAllAssignments and tell the Client to gracefully terminate. Report all packages that were unassigned. */
-	void AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECookDirectorThread TickThread, int32 CurrentHeartbeat);
+	void AbortWorker(TSet<FPackageData*>& OutPendingPackages, ECoordinatorThread TickThread, int32 CurrentHeartbeat);
 	/** Take over the Socket for a CookWorker that has just connected. */
 	bool TryHandleConnectMessage(FWorkerConnectMessage& Message, FSocket* InSocket,
-		TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& OtherPacketMessages, ECookDirectorThread TickThread);
+		TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& OtherPacketMessages, ECoordinatorThread TickThread);
 
 	/** Send the message immediately to the Socket. If cannot complete immediately, it will be finished during Tick. */
-	void SendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread);
-	void SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookDirectorThread TickThread);
+	void SendMessage(const IMPCollectorMessage& Message, ECoordinatorThread TickThread);
+	void SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECoordinatorThread TickThread);
 	/**
 	 * Queue the given message for sending; it will be sent during tick. Only needed for messages that have to be sent
 	 * after queued package assignments or other appended messages.
 	 */
-	void AppendMessage(const IMPCollectorMessage& Message, ECookDirectorThread TickThread);
-	void AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookDirectorThread TickThread);
+	void AppendMessage(const IMPCollectorMessage& Message, ECoordinatorThread TickThread);
+	void AppendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECoordinatorThread TickThread);
 
 	/** Periodic Tick function to send and receive messages to the Client. */
-	void TickCommunication(ECookDirectorThread TickThread);
+	void TickCommunication(ECoordinatorThread TickThread);
 	/** Called when the COTFS wants to send a heartbeat message to the Client. */
-	void SignalHeartbeat(ECookDirectorThread TickThread, int32 HeartbeatNumber);
+	void SignalHeartbeat(ECoordinatorThread TickThread, int32 HeartbeatNumber);
 	/** Called when the Server detects all packages are complete. Tell the CookWorker to flush messages and exit. */
-	void SignalCookComplete(ECookDirectorThread TickThread);
+	void SignalCookComplete(ECoordinatorThread TickThread);
 	/**
 	 * Execute the respond for all messages that have been received and that can be executed from the given thread. 
 	 * This is the entry point for the scheduler thread to pick up messages that the CommunicationThread has queued.
 	 */
-	void HandleReceiveMessages(ECookDirectorThread TickThread);
+	void HandleReceiveMessages(ECoordinatorThread TickThread);
 
 	/** Is this done connecting and not yet shutting down? */
 	bool IsConnected() const;
@@ -167,7 +167,7 @@ private:
 	struct FTickState
 	{
 		FTickState();
-		ECookDirectorThread TickThread;
+		ECoordinatorThread TickThread;
 		ETickAction TickAction;
 	};
 	/** An RAII structure that enters the lock and sets the TickState information required by many functions. */
@@ -175,7 +175,7 @@ private:
 	{
 		FScopeLock ScopeLock;
 		FCookWorkerServer& Server;
-		FCommunicationScopeLock(FCookWorkerServer* InServer, ECookDirectorThread TickThread, ETickAction TickAction);
+		FCommunicationScopeLock(FCookWorkerServer* InServer, ECoordinatorThread TickThread, ETickAction TickAction);
 		~FCommunicationScopeLock();
 	};
 
@@ -237,7 +237,7 @@ private:
 	TRingBuffer<UE::CompactBinaryTCP::FMarshalledMessage> ReceiveMessages;
 	TRingBuffer<UE::CompactBinaryTCP::FMarshalledMessage> QueuedMessagesToSendAfterPackagesToAssign;
 	FString CrashDiagnosticsError;
-	FCookDirector& Director;
+	FCookCoordinator& Coordinator;
 	UCookOnTheFlyServer& COTFS;
 	FSocket* Socket = nullptr;
 	FProcHandle CookWorkerHandle;
@@ -261,7 +261,7 @@ UE::CompactBinaryTCP::FMarshalledMessage MarshalToCompactBinaryTCP(const IMPColl
 FCbWriter& operator<<(FCbWriter& Writer, const FInstigator& Instigator);
 bool LoadFromCompactBinary(FCbFieldView Field, FInstigator& Instigator);
 
-/** Information about a PackageData assigned to a CookWorker from the director. */
+/** Information about a PackageData assigned to a CookWorker from the coordinator. */
 struct FAssignPackageData
 {
 	FConstructPackageData ConstructData;
@@ -295,7 +295,7 @@ private:
 };
 
 /**
- * Information about a PackageData sent from the director that needs to be queryable on a CookWorker to support other
+ * Information about a PackageData sent from the coordinator that needs to be queryable on a CookWorker to support other
  * assigned packages but is not being assigned to the CookWorker.
  */
 struct FPackageDataExistenceInfo
@@ -393,7 +393,7 @@ public:
 		const FBeginCookContextForWorker& InBeginContext);
 	void AddMessage(UE::CompactBinaryTCP::FMarshalledMessage&& InMarshalledMessage) { MPCollectorMessages.Add(MoveTemp(InMarshalledMessage)); }
 
-	ECookMode::Type GetDirectorCookMode() const { return DirectorCookMode; }
+	ECookMode::Type GetCoordinatorCookMode() const { return CoordinatorCookMode; }
 	ECookInitializationFlags GetCookInitializationFlags() const { return CookInitializationFlags; }
 	FInitializeConfigSettings&& ConsumeInitializeConfigSettings() { return MoveTemp(InitialSettings); }
 	FBeginCookConfigSettings&& ConsumeBeginCookConfigSettings() { return MoveTemp(BeginCookSettings); }
@@ -415,12 +415,12 @@ private:
 	FCookOnTheFlyOptions CookOnTheFlyOptions;
 	TArray<ITargetPlatform*> OrderedSessionPlatforms;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> MPCollectorMessages;
-	ECookMode::Type DirectorCookMode = ECookMode::CookByTheBook;
+	ECookMode::Type CoordinatorCookMode = ECookMode::CookByTheBook;
 	ECookInitializationFlags CookInitializationFlags = ECookInitializationFlags::None;
 	bool bZenStore = false;
 };
 
-/** Information about a discovered package sent from a CookWorker to the Director. */
+/** Information about a discovered package sent from a CookWorker to the Coordinator. */
 struct FDiscoveredPackageReplication
 {
 	FName PackageName;
@@ -450,7 +450,7 @@ private:
 };
 
 /**
- * Message from CookWorker to Director that reports dependency packages discovered during load/save of
+ * Message from CookWorker to Coordinator that reports dependency packages discovered during load/save of
  * a package that were not found in the earlier traversal of the packages dependencies.
  */
 struct FDiscoveredPackagesMessage : public IMPCollectorMessage
@@ -468,13 +468,13 @@ public:
 };
 
 /**
- * Events on a PackageGenerator that occur on the Director or a CookWorker and need to be replicated to the other
+ * Events on a PackageGenerator that occur on the Coordinator or a CookWorker and need to be replicated to the other
  * process(es).
  */
 enum class EGeneratorEvent
 {
 	Invalid,
-	/** Sent from Worker to Director to let the Director know to start waiting for AllSavesCompleted. */
+	/** Sent from Worker to Coordinator to let the Coordinator know to start waiting for AllSavesCompleted. */
 	QueuedGeneratedPackages,
 	/** Broadcast to Workers to set their value of bSkipSaveExistingGenerator when it is first set. */
 	SkipSaveExistingGenerator,
@@ -488,7 +488,7 @@ enum class EGeneratorEvent
 	Num,
 };
 
-/** A message reporting an EGeneratorEvent that occurred on the Director or a CookWorker. */
+/** A message reporting an EGeneratorEvent that occurred on the Coordinator or a CookWorker. */
 struct FGeneratorEventMessage : public IMPCollectorMessage
 {
 	FGeneratorEventMessage() = default;
@@ -506,7 +506,7 @@ public:
 };
 
 /**
- * Send log messages from CookWorkers to the CookDirector, which marks them up with the CookWorkerId and
+ * Send log messages from CookWorkers to the CookCoordinator, which marks them up with the CookWorkerId and
  * then prints them to its own log.
  */
 class FLogMessagesMessageHandler : public IMPCollector
@@ -532,9 +532,9 @@ private:
 };
 
 /**
- * Message from Director to CookWorker or CookWorker to Director that reports a heartbeat number, in addition to
+ * Message from Coordinator to CookWorker or CookWorker to Coordinator that reports a heartbeat number, in addition to
  * reporting the machine is still alive just by the presence of the message.
- * The Director intiates a heartbeat message; the CookWorker always responds to a heartbeat message with its own
+ * The Coordinator intiates a heartbeat message; the CookWorker always responds to a heartbeat message with its own
  * heartbeat message in reply, with the same number.
  */
 struct FHeartbeatMessage : public IMPCollectorMessage
@@ -568,10 +568,10 @@ private:
 
 /**
  * Message from CookWorker requesting that a file written from the CookWorker be moved into its target path
- * in the cook output directory on the CookDirector. Used for extra files specified by
+ * in the cook output directory on the CookCoordinator. Used for extra files specified by
  * UObject::CookAdditionalFilesOverride. The same file might be specified by multiple packages, so even though
- * CookWorkers and CookDirector are on the same machine, we need to have them moved to final location by the
- * CookDirector to avoid the possibility of multiple CookWorkers trying to write the same file at once.
+ * CookWorkers and CookCoordinator are on the same machine, we need to have them moved to final location by the
+ * CookCoordinator to avoid the possibility of multiple CookWorkers trying to write the same file at once.
  */
 struct FFileTransferMessage : public IMPCollectorMessage
 {

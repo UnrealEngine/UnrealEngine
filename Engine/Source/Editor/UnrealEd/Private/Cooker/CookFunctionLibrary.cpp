@@ -198,7 +198,7 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 		{
 			return false;
 		}
-		virtual void WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+		virtual void WriteFileOnCoordinator(const UE::PackageWriter::Private::FWriteFileData& FileData,
 			FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 			IPackageWriter::EWriteOptions WriteOptions) override
 		{

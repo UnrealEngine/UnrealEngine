@@ -338,13 +338,13 @@ private:
 		CookingVisitVertices,
 		/**
 		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore declared
-		 * runtime dependencies and add them to the cluster. Used when traversing packages to save on the cookdirector.
+		 * runtime dependencies and add them to the cluster. Used when traversing packages to save on the cookcoordinator.
 		 */
 		CookingFollowDependencies,
 		/**
 		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore exact
 		 * TargetPlatform-specific dependencies from savepackage and add them to the cluster. Mark packages as
-		 * stageable. Used when traversing packages to save on the cookdirector, after the initial kickoff cluster.
+		 * stageable. Used when traversing packages to save on the cookcoordinator, after the initial kickoff cluster.
 		 * Only used when UCookOnTheFlyServer::RequiredReachability is ERequiredReachability::TargetPlatform.
 		 */
 		StagingFollowDependencies,

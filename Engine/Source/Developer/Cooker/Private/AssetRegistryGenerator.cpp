@@ -3026,7 +3026,7 @@ void FAssetRegistryReporterRemote::UpdateAssetRegistryData(FName PackageName, co
 		PackageName, TargetPlatform, CookResult, SavePackageResult,
 		MoveTemp(AssetDatasFromSave), MoveTemp(OverrideAssetPackageData), MoveTemp(OverridePackageDependencies));
 
-	// Send the message to the director
+	// Send the message to the coordinator
 	FCbWriter Writer;
 	Writer.BeginObject();
 	Message.Write(Writer);

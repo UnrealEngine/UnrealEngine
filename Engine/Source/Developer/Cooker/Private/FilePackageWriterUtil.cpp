@@ -253,7 +253,7 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
 		{
 			FScopeLock PackageHashesScopeLock(PackageHashesLock);
 			// Store a RefCount to the FPackageHashes in AllPackageHashes so e.g. replication of the package's save
-			// results from CookWorker to CookDirector can be delayed until the Future is ready. Give an error if we
+			// results from CookWorker to CookCoordinator can be delayed until the Future is ready. Give an error if we
 			// try to assign the future twice, it is only supposed to happen once, when the package is saved, and we
 			// don't want the burden of supporting multiple Futures
 			TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes->FindOrAdd(Context.Info.PackageName);
@@ -279,7 +279,7 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
 			{
 				if (!OutputFile.bPackageSpecificFilename && Cooker)
 				{
-					Cooker->WriteFileOnCookDirector(OutputFile, AccumulatedHash, ThisPackageHashes, WriteOptions);
+					Cooker->WriteFileOnCoordinator(OutputFile, AccumulatedHash, ThisPackageHashes, WriteOptions);
 				}
 				else
 				{

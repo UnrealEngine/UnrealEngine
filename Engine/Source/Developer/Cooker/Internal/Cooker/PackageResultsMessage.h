@@ -20,7 +20,7 @@ namespace UE::Cook
 {
 
 /**
- * A runtime reference reported by a CookWorker's save of a package, replicated to the CookDirector, similar to
+ * A runtime reference reported by a CookWorker's save of a package, replicated to the CookCoordinator, similar to
  * FDiscoveredPackageReplication but it doesn't have to handle setting generated package flags, and we batch
  * references per platform rather than batching platforms per package.
  */
