@@ -493,7 +493,7 @@ bool FNiagaraSimCacheCompare::CompareEmitter(const UNiagaraSimCache& LhsCache, c
 
 		if (CompareVariable.Variable.GetType() == FNiagaraTypeDefinition::GetQuatDef())
 		{
-			const float ErrorTolerance = DefaultQuaternionTolerance.Get(UE_KINDA_SMALL_NUMBER);
+			const float ErrorTolerance = VariableToFloatTolerances.FindRef(CompareVariable.Variable, DefaultQuaternionTolerance.Get(UE_KINDA_SMALL_NUMBER));
 
 			bIsError = !CompareQuatAttributeData(InstanceMapping, LhsFloats, RhsFloats, ValueDiff, ErrorTolerance);
 		}
