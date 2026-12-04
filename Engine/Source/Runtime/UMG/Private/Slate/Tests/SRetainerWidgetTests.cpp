@@ -11,6 +11,8 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/IConsoleManager.h"
 #include "Input/HittestGrid.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopedCVar.h"
 #include "RHIGlobals.h"
 #include "Rendering/DrawElements.h"
 #include "RenderingThread.h"
@@ -30,6 +32,7 @@
 namespace UE::UMG::Private::RetainerWidgetTests
 {
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
+	constexpr const TCHAR* DeferRetainedRenderingCVarName = TEXT("Slate.DeferRetainedRenderingRenderThread");
 
 	/** Counts how many times it is painted. */
 	class SPaintCounter : public SLeafWidget
@@ -79,6 +82,16 @@ namespace UE::UMG::Private::RetainerWidgetTests
 		TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(DrawSize);
 		Window->SetContent(Content);
 
+		// iOS and Android defer retained rendering by default: the retainer's draw buffer is only released when the application draws its windows,
+		// which this loop never does, so the retainer would run out of draw buffers after a few renders and block forever.
+		// Only override a value that is not already 0: a 0 set from the console would reject the lower priority write with a warning.
+		TOptional<FScopedCVar<int32>> ImmediateRetainedRendering;
+		const IConsoleVariable* DeferredRenderingCVar = IConsoleManager::Get().FindConsoleVariable(DeferRetainedRenderingCVarName);
+		if (DeferredRenderingCVar && DeferredRenderingCVar->GetInt() != 0)
+		{
+			ImmediateRetainedRendering.Emplace(DeferRetainedRenderingCVarName, 0, TEXT("SRetainerWidgetTests"));
+		}
+
 		const uint64 SavedFrameCounter = GFrameCounter;
 		// Far from the real frame counter, so no frame matches one the retainer already rendered on.
 		const uint64 FirstFrame = ((SavedFrameCounter / 60) + 1000) * 60;
@@ -118,6 +131,15 @@ namespace UE::UMG::Private::RetainerWidgetTests
 		if (RetainedRenderingCVar && RetainedRenderingCVar->GetInt() == 0)
 		{
 			Test.AddInfo(TEXT("Skipped: Slate.EnableRetainedRendering is 0, so the retainer paints its content directly."));
+			return false;
+		}
+
+		// A value set from the console outranks the temporary override in DrawFramesAndCollectPaintedFrames.
+		IConsoleVariable* DeferredRenderingCVar = IConsoleManager::Get().FindConsoleVariable(DeferRetainedRenderingCVarName);
+		if (DeferredRenderingCVar && DeferredRenderingCVar->GetInt() != 0 && (DeferredRenderingCVar->GetFlags() & ECVF_SetByMask) > ECVF_SetByTemp)
+		{
+			Test.AddError(TEXT("Slate.DeferRetainedRenderingRenderThread is set from the console and cannot be turned off for the test: "
+				"the deferred draw buffers would never be released, as the test does not draw the application windows."));
 			return false;
 		}
 		return true;
