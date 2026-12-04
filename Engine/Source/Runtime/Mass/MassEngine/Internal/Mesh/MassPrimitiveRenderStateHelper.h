@@ -40,7 +40,6 @@ public:
 	UE_API FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
 	UE_API virtual ~FMassPrimitiveRenderStateHelper() override;
 
-	TConstArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const;
 	bool IsFirstPersonRelevant() const;
 
 	FPrimitiveComponentId GetPrimitiveSceneId() const override;
@@ -374,6 +373,11 @@ protected:
 protected:
 	// Copied data from fragment as scene proxy descriptors take a view on this array
 	FCustomPrimitiveData CustomPrimitiveData;
+
+	// The virtual textures of the fragment, resolved at each proxy build for the scene proxy descriptor to view.
+	// A collected one is left out, so a primitive whose textures are all collected no longer asks for a virtual texture pass.
+	// Not dereferenced after the build: an entry can be collected later.
+	TArray<URuntimeVirtualTexture*> ResolvedRuntimeVirtualTextures;
 
 	// Runtime data
 	FPrimitiveSceneDesc SceneDesc;

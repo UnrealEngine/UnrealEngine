@@ -245,8 +245,12 @@ struct FMassRenderPrimitiveFragment : public FMassFragment
 	uint8 bIsVisible : 1 = true;
 	UPROPERTY(Transient, VisibleAnywhere, Category = Debug)
 	uint8 bRasterizeAsFilledConvexVolume : 1 = false;
+	/**
+	 * Held weakly: the garbage collector does not visit a per-entity fragment.
+	 * Each proxy build resolves them and leaves out one collected since.
+	 */
 	UPROPERTY(Transient, VisibleAnywhere, Category = Debug)
-	TArray<TObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
+	TArray<TWeakObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
 };
 
 template<>

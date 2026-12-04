@@ -193,14 +193,24 @@ void FMassPrimitiveRenderStateHelper::InitializeSceneProxyDescDynamicProperties(
 	SceneProxyDesc.World = GetWorld();
 
 	// Refresh from the fragment so a recreation picks up runtime custom-data changes, not the construction-time snapshot.
-	CustomPrimitiveData = GetRenderPrimitiveFragment().CustomPrimitiveData;
+	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
+	CustomPrimitiveData = RenderPrimitiveFragment.CustomPrimitiveData;
 
 	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
 	SceneProxyDesc.Scene = GetScene();
 	SceneProxyDesc.PrimitiveComponentInterface = this;
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
-	TConstArrayView<URuntimeVirtualTexture*> RuntimeVirtualTextures = GetRuntimeVirtualTextures();
-	SceneProxyDesc.RuntimeVirtualTextures = reinterpret_cast<TArrayView<URuntimeVirtualTexture*>&>(RuntimeVirtualTextures); // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
+	ResolvedRuntimeVirtualTextures.Reset(RenderPrimitiveFragment.RuntimeVirtualTextures.Num());
+	for (const TWeakObjectPtr<URuntimeVirtualTexture>& RuntimeVirtualTexture : RenderPrimitiveFragment.RuntimeVirtualTextures)
+	{
+		URuntimeVirtualTexture* ResolvedRuntimeVirtualTexture = RuntimeVirtualTexture.Get();
+		// An unset slot stays, as in UPrimitiveComponent::RuntimeVirtualTextures, while the slot of a collected texture is dropped.
+		if (ResolvedRuntimeVirtualTexture != nullptr || RuntimeVirtualTexture.IsExplicitlyNull())
+		{
+			ResolvedRuntimeVirtualTextures.Add(ResolvedRuntimeVirtualTexture);
+		}
+	}
+	SceneProxyDesc.RuntimeVirtualTextures = ResolvedRuntimeVirtualTextures;
 	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
 #if MESH_DRAW_COMMAND_STATS
 	SceneProxyDesc.MeshDrawCommandStatsCategory = GetMeshDrawCommandStatsCategory();
@@ -523,12 +533,6 @@ UWorld* FMassPrimitiveRenderStateHelper::GetWorld() const
 FSceneInterface* FMassPrimitiveRenderStateHelper::GetScene() const
 {
 	return Super::GetScene();
-}
-
-TConstArrayView<URuntimeVirtualTexture*> FMassPrimitiveRenderStateHelper::GetRuntimeVirtualTextures() const
-{
-	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
-	return RenderPrimitiveFragment.RuntimeVirtualTextures;
 }
 
 bool FMassPrimitiveRenderStateHelper::IsFirstPersonRelevant() const

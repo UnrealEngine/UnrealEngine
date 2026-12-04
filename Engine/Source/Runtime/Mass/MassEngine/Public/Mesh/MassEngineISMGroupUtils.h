@@ -77,8 +77,9 @@ namespace UE::MassEngine::Mesh
 
 		/**
 		 * Optional virtual textures the group renders into, as UPrimitiveComponent::RuntimeVirtualTextures.
-		 * Resolved once at creation into a per-entity fragment the garbage collector does not see, dropping dead ones.
-		 * The caller keeps them alive for the group's lifetime.
+		 * Kept weakly in a per-entity fragment the garbage collector does not see.
+		 * Each proxy build resolves them and leaves out one collected since.
+		 * A collection takes effect at the next proxy build, not before.
 		 */
 		TArray<TWeakObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
 

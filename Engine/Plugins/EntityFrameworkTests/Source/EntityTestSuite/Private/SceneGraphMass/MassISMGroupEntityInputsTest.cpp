@@ -122,12 +122,23 @@ bool FMassISMGroupEntityOverlayTest::RunTest(const FString& Parameters)
 	if (FApp::CanEverRender())
 	{
 		const FMassEntityView BuiltGroupView(*Fixture.EntityManager, Group);
-		const FMassPrimitiveRenderStateFragment& RenderStateFragment = BuiltGroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>();
-		UTEST_TRUE(TEXT("The create pass builds the proxy, which needs r.DetailMode at DM_High or above"),
-			RenderStateFragment.GetRenderStateHelper<FMassPrimitiveRenderStateHelper>().IsRenderStateCreated());
+		FMassPrimitiveRenderStateFragment& RenderStateFragment = BuiltGroupView.GetFragmentData<FMassPrimitiveRenderStateFragment>();
+		FMassPrimitiveRenderStateHelper& RenderStateHelper = RenderStateFragment.GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+		UTEST_TRUE(TEXT("The create pass builds the proxy, which needs r.DetailMode at DM_High or above"), RenderStateHelper.IsRenderStateCreated());
 		const FMassRenderISMFragment& RenderISMFragment = BuiltGroupView.GetFragmentData<FMassRenderISMFragment>();
 		UTEST_TRUE(TEXT("The proxy build puts the overlay material in the proxy desc"),
 			RenderISMFragment.InstancedStaticMeshSceneProxyDesc->OverlayMaterial == OverlayMaterial);
+		const TArrayView<URuntimeVirtualTexture*>& ProxyDescRuntimeVirtualTextures = RenderISMFragment.InstancedStaticMeshSceneProxyDesc->RuntimeVirtualTextures;
+		UTEST_EQUAL(TEXT("The proxy build puts one virtual texture in the proxy desc"), ProxyDescRuntimeVirtualTextures.Num(), 1);
+		UTEST_TRUE(TEXT("The virtual texture of the proxy desc is the authored one"), ProxyDescRuntimeVirtualTextures[0] == RuntimeVirtualTexture);
+
+		// The fragment holds the virtual texture weakly, so one that is gone by the next proxy build is left out of the proxy desc.
+		RuntimeVirtualTexture->MarkAsGarbage();
+		RenderStateHelper.InvalidateRenderState(/*Context*/nullptr);
+		RunProcessor(Fixture, CreateProcessor);
+		UTEST_TRUE(TEXT("The create pass builds the proxy again after the invalidation"), RenderStateHelper.IsRenderStateCreated());
+		UTEST_EQUAL(TEXT("The second proxy build leaves the dead virtual texture out of the proxy desc")
+			, RenderISMFragment.InstancedStaticMeshSceneProxyDesc->RuntimeVirtualTextures.Num(), 0);
 	}
 	else
 	{

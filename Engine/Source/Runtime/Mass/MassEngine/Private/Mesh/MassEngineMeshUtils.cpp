@@ -43,7 +43,8 @@ namespace UE::MassEngine::Mesh
 		RenderPrimitiveFragment.bRasterizeAsFilledConvexVolume = PrimitiveComponent->bRasterizeAsFilledConvexVolume;
 		RenderPrimitiveFragment.CustomPrimitiveData = PrimitiveComponent->GetCustomPrimitiveData();
 		RenderPrimitiveFragment.DetailMode = PrimitiveComponent->DetailMode;
-		RenderPrimitiveFragment.RuntimeVirtualTextures = PrimitiveComponent->GetRuntimeVirtualTextures();
+		RenderPrimitiveFragment.RuntimeVirtualTextures.Reset();
+		RenderPrimitiveFragment.RuntimeVirtualTextures.Append(PrimitiveComponent->GetRuntimeVirtualTextures());
 	}
 
 	void InitializeStaticMeshFragmentsFromComponent(TNotNull<const UActorComponent*> Component, FTransformFragment& TransformFragment, FMassRenderPrimitiveFragment& RenderPrimitiveFragment, FMassRenderStaticMeshFragment& RenderStaticMeshFragment)

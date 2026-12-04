@@ -142,14 +142,7 @@ namespace UE::MassEngine::Mesh
 			FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GroupView.GetFragmentData<FMassRenderPrimitiveFragment>();
 			RenderPrimitiveFragment.bIsVisible = true;
 			RenderPrimitiveFragment.DetailMode = Params.DetailMode;
-			RenderPrimitiveFragment.RuntimeVirtualTextures.Reserve(Params.RuntimeVirtualTextures.Num());
-			for (const TWeakObjectPtr<URuntimeVirtualTexture>& RuntimeVirtualTexture : Params.RuntimeVirtualTextures)
-			{
-				if (URuntimeVirtualTexture* LiveRuntimeVirtualTexture = RuntimeVirtualTexture.Get())
-				{
-					RenderPrimitiveFragment.RuntimeVirtualTextures.Add(LiveRuntimeVirtualTexture);
-				}
-			}
+			RenderPrimitiveFragment.RuntimeVirtualTextures = MoveTemp(Params.RuntimeVirtualTextures);
 			if (Params.LocalBounds.IsSet())
 			{
 				RenderPrimitiveFragment.LocalBounds = Params.LocalBounds.GetValue();
