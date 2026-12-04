@@ -5,6 +5,7 @@
 #include "AssetOperations/NiagaraAssetCreation.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiAssets)
@@ -21,4 +22,12 @@ UNiagaraEmitter* UNiagaraEditApiAssets::CreateEmitter(const FString& AssetName, 
 	FText Error;
 	UNiagaraEmitter* Emitter = UE::Niagara::AssetOperations::CreateEmitterAsset(AssetName, PackagePath, Template, Error);
 	return Emitter != nullptr ? Emitter : UE::Niagara::EditApi::RaiseError<UNiagaraEmitter*>(Error.ToString());
+}
+
+UNiagaraScript* UNiagaraEditApiAssets::CreateScript(const FString& AssetName, const FString& PackagePath, ENiagaraEditApiScriptAssetKind Kind)
+{
+	const ENiagaraScriptUsage Usage = Kind == ENiagaraEditApiScriptAssetKind::DynamicInput ? ENiagaraScriptUsage::DynamicInput : Kind == ENiagaraEditApiScriptAssetKind::Function ? ENiagaraScriptUsage::Function : ENiagaraScriptUsage::Module;
+	FText Error;
+	UNiagaraScript* Script = UE::Niagara::AssetOperations::CreateScriptAsset(AssetName, PackagePath, Usage, Error);
+	return Script != nullptr ? Script : UE::Niagara::EditApi::RaiseError<UNiagaraScript*>(Error.ToString());
 }

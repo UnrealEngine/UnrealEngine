@@ -7,6 +7,8 @@
 
 class UNiagaraSystem;
 class UNiagaraEmitter;
+class UNiagaraScript;
+enum class ENiagaraScriptUsage : uint8;
 
 namespace UE::Niagara::AssetOperations
 {
@@ -21,4 +23,10 @@ namespace UE::Niagara::AssetOperations
 	 * copying it otherwise, or from the editor's default empty emitter when Template is null. Returns null and an error for a Template that is not an asset, or an invalid or occupied destination.
 	 */
 	NIAGARAEDITOR_API UNiagaraEmitter* CreateEmitterAsset(const FString& AssetName, const FString& PackagePath, UNiagaraEmitter* Template, FText& OutError);
+
+	/**
+	 * Creates and registers an unsaved module, dynamic input or function script asset as the content browser does, from the editor's default script for Usage. Returns null and an error for
+	 * another usage, or an invalid or occupied destination.
+	 */
+	NIAGARAEDITOR_API UNiagaraScript* CreateScriptAsset(const FString& AssetName, const FString& PackagePath, ENiagaraScriptUsage Usage, FText& OutError);
 }

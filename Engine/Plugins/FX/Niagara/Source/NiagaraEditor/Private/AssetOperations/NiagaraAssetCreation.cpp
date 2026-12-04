@@ -9,6 +9,8 @@
 #include "Misc/PackageName.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterFactoryNew.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptFactoryNew.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemFactoryNew.h"
 #include "UObject/UObjectGlobals.h"
@@ -102,6 +104,27 @@ UNiagaraEmitter* UE::Niagara::AssetOperations::CreateEmitterAsset(const FString&
 		static_cast<UFactory*>(Factory)->ConfigureProperties();
 	}
 	return AssetCreationPrivate::CreateAsset<UNiagaraEmitter>(AssetName, PackagePath, *Factory, OutError);
+}
+
+UNiagaraScript* UE::Niagara::AssetOperations::CreateScriptAsset(const FString& AssetName, const FString& PackagePath, ENiagaraScriptUsage Usage, FText& OutError)
+{
+	UClass* FactoryClass = nullptr;
+	switch (Usage)
+	{
+	case ENiagaraScriptUsage::Module:
+		FactoryClass = UNiagaraModuleScriptFactory::StaticClass();
+		break;
+	case ENiagaraScriptUsage::DynamicInput:
+		FactoryClass = UNiagaraDynamicInputScriptFactory::StaticClass();
+		break;
+	case ENiagaraScriptUsage::Function:
+		FactoryClass = UNiagaraFunctionScriptFactory::StaticClass();
+		break;
+	default:
+		OutError = FText::Format(LOCTEXT("ScriptUsageNotAsset", "A script asset is a module, dynamic input or function, not a {0}."), StaticEnum<ENiagaraScriptUsage>()->GetDisplayNameTextByValue(static_cast<int64>(Usage)));
+		return nullptr;
+	}
+	return AssetCreationPrivate::CreateAsset<UNiagaraScript>(AssetName, PackagePath, *NewObject<UFactory>(GetTransientPackage(), FactoryClass), OutError);
 }
 
 #undef LOCTEXT_NAMESPACE

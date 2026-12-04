@@ -102,6 +102,31 @@ void FNiagaraAssetCreationSpec::Define()
 		TestTrue(TEXT("Emitter creation does not insert an instance"), System->GetEmitterHandles().IsEmpty());
 	});
 
+	It("Creates script assets of the usages the content browser offers", [this]()
+	{
+		FText Error;
+		for (ENiagaraScriptUsage Usage : { ENiagaraScriptUsage::Module, ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::Function })
+		{
+			const FString Name = FString::Printf(TEXT("NS_Script%d"), static_cast<int32>(Usage));
+			UNiagaraScript* Created = UE::Niagara::AssetOperations::CreateScriptAsset(Name, Folder, Usage, Error);
+			if (!TestNotNull(FString::Printf(TEXT("%s created"), *Name), Created))
+			{
+				AddError(Error.ToString());
+				continue;
+			}
+			TestEqual(TEXT("With the usage asked for"), Created->GetUsage(), Usage);
+			TestEqual(TEXT("At the destination"), Created->GetPathName(), Folder + TEXT("/") + Name + TEXT(".") + Name);
+			TestNotNull(TEXT("With a graph"), Created->GetLatestSource());
+			FAssetRegistryModule::AssetDeleted(Created);
+			Created->ClearFlags(RF_Public | RF_Standalone);
+			Created->GetOutermost()->SetDirtyFlag(false);
+			Created->MarkAsGarbage();
+		}
+		TestNull(TEXT("A particle script usage is refused"), UE::Niagara::AssetOperations::CreateScriptAsset(TEXT("NS_Update"), Folder, ENiagaraScriptUsage::ParticleUpdateScript, Error));
+		TestTrue(TEXT("Saying why"), Error.ToString().Contains(TEXT("module, dynamic input or function")));
+		TestNull(TEXT("And creates no package"), FindPackage(nullptr, *(Folder + TEXT("/NS_Update"))));
+	});
+
 	It("Rejects invalid destinations before creating a package", [this]()
 	{
 		struct FInvalidDestination
@@ -173,6 +198,32 @@ void FNiagaraAssetCreationSpec::Define()
 		FScopedScriptExceptionCapture::CallWithinScriptContext([this, Api, Unsaved]() { Api->CreateEmitter(TEXT("NE_FromUnsaved"), Folder, Unsaved); });
 		TestTrue(TEXT("A template that is not an asset raises a script error"), NotAsset.GetCapturedMessage().Contains(TEXT("not an emitter asset")));
 		TestNull(TEXT("And creates nothing"), FindPackage(nullptr, *(Folder + TEXT("/NE_FromUnsaved"))));
+	});
+
+	It("Creates each kind of script asset through api.assets", [this]()
+	{
+		UNiagaraEditApiAssets* Api = NewObject<UNiagaraEditApiAssets>();
+		const TPair<ENiagaraEditApiScriptAssetKind, ENiagaraScriptUsage> Kinds[] = { { ENiagaraEditApiScriptAssetKind::Module, ENiagaraScriptUsage::Module }, { ENiagaraEditApiScriptAssetKind::DynamicInput, ENiagaraScriptUsage::DynamicInput }, { ENiagaraEditApiScriptAssetKind::Function, ENiagaraScriptUsage::Function } };
+		for (const TPair<ENiagaraEditApiScriptAssetKind, ENiagaraScriptUsage>& Kind : Kinds)
+		{
+			const FString Name = FString::Printf(TEXT("NS_ApiScript%d"), static_cast<int32>(Kind.Key));
+			UNiagaraScript* Created = Api->CreateScript(Name, Folder, Kind.Key);
+			if (!TestNotNull(FString::Printf(TEXT("%s created"), *Name), Created))
+			{
+				continue;
+			}
+			TestEqual(TEXT("With the usage of its kind"), Created->GetUsage(), Kind.Value);
+			FAssetRegistryModule::AssetDeleted(Created);
+			Created->ClearFlags(RF_Public | RF_Standalone);
+			Created->GetOutermost()->SetDirtyFlag(false);
+			Created->MarkAsGarbage();
+		}
+
+		System.Reset(Api->CreateSystem(TEXT("NS_Occupied"), Folder));
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext([this, Api]() { Api->CreateScript(TEXT("NS_Occupied"), Folder, ENiagaraEditApiScriptAssetKind::Module); });
+		TestTrue(TEXT("An occupied destination raises a script error"), Capture.GetCapturedMessage().Contains(TEXT("already exists")));
 	});
 }
 

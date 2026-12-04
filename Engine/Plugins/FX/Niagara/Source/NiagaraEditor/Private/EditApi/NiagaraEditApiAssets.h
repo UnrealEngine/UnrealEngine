@@ -7,8 +7,18 @@
 
 #include "NiagaraEditApiAssets.generated.h"
 
-class UNiagaraSystem;
 class UNiagaraEmitter;
+class UNiagaraScript;
+class UNiagaraSystem;
+
+/** The kinds of script asset the content browser creates. */
+UENUM(meta = (PythonType))
+enum class ENiagaraEditApiScriptAssetKind : uint8
+{
+	Module,
+	DynamicInput,
+	Function,
+};
 
 /** Creates Niagara asset UObjects for subsequent property and structural edits. Creation registers the asset but does not save it. */
 UCLASS()
@@ -30,4 +40,8 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	UNiagaraEmitter* CreateEmitter(const FString& AssetName, const FString& PackagePath, UNiagaraEmitter* Template = nullptr);
+
+	/** Returns a script asset of Kind with the default graph the content browser gives it. Rejects an invalid or occupied destination with a script error. PackagePath is a content folder such as /Game/FX. */
+	UFUNCTION(meta = (PythonCallable))
+	UNiagaraScript* CreateScript(const FString& AssetName, const FString& PackagePath, ENiagaraEditApiScriptAssetKind Kind);
 };
