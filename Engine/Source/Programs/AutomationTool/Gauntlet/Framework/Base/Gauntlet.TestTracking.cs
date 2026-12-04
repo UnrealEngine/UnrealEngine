@@ -70,6 +70,12 @@ namespace Gauntlet
 			/// <exception cref="AutomationException"></exception>
 			public void Start(object? InData = null)
 			{
+				MarkStarted(InData);
+				OnStarted?.Invoke(this);
+			}
+
+			internal void MarkStarted(object? InData)
+			{
 				if (StartedAt != null)
 				{
 					throw new AutomationException($"Phase '{Name}' already started.");
@@ -77,6 +83,9 @@ namespace Gauntlet
 				StartedAt = DateTime.UtcNow;
 				if (InData != null) Data = InData;
 			}
+
+			// set by the owning PhaseQueue so a direct Start also raises PhaseStarted
+			internal Action<Phase>? OnStarted;
 
 			/// <summary>
 			/// Mark the phase as finished
@@ -220,6 +229,16 @@ namespace Gauntlet
 			public Phase? Current => _current;
 
 			/// <summary>
+			/// Raised after a queued phase is marked as running, by Start, Advance or the phase's own Start. Handlers can be called from any thread.
+			/// </summary>
+			public event Action<Phase>? PhaseStarted;
+
+			private void RaisePhaseStarted(Phase StartedPhase)
+			{
+				PhaseStarted?.Invoke(StartedPhase);
+			}
+
+			/// <summary>
 			/// Start a phase, if not queued it will be added to the queue
 			/// </summary>
 			/// <param name="Name">The name of the phase</param>
@@ -230,11 +249,11 @@ namespace Gauntlet
 			{
 				bool bAlreadyAdded = false;
 				Phase StartedPhase = _manifest.AddOrUpdate(Name,
-					(Name) => new Phase(Name, DateTime.UtcNow, Data),
+					(Name) => new Phase(Name, DateTime.UtcNow, Data) { OnStarted = RaisePhaseStarted },
 					(Name, ExistingPhase) =>
 					{
 						bAlreadyAdded = true;
-						ExistingPhase.Start(Data);
+						ExistingPhase.MarkStarted(Data);
 						return ExistingPhase;
 					}
 				);
@@ -246,6 +265,7 @@ namespace Gauntlet
 				}
 
 				_current = StartedPhase;
+				RaisePhaseStarted(StartedPhase);
 
 				return StartedPhase;
 			}
@@ -277,7 +297,7 @@ namespace Gauntlet
 			/// <exception cref="AutomationException"></exception>
 			public Phase Add(string Name, object? Data = null)
 			{
-				Phase NewPhase = new Phase(Name, null, Data);
+				Phase NewPhase = new Phase(Name, null, Data) { OnStarted = RaisePhaseStarted };
 				if (!_manifest.TryAdd(Name, NewPhase))
 				{
 					throw new AutomationException($"Phase '{Name}' already added. Make sure to use unique phase name.");
