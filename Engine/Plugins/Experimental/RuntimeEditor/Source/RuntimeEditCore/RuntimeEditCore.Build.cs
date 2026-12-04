@@ -17,5 +17,12 @@ public class RuntimeEditCore : ModuleRules
 				"Engine",
 			}
 		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Json",
+			}
+		);
 	}
 }
