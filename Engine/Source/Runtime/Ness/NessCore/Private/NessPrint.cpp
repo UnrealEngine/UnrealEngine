@@ -167,11 +167,15 @@ void Print(FUtf8Builder& Out, FPrintFormatHex<T> Hex)
 template<Arithmetic T> requires (std::is_floating_point_v<T>)
 void Print(FUtf8Builder& Out, T Value)
 {
+#if !defined(_LIBCPP_AVAILABILITY_HAS_TO_CHARS_FLOATING_POINT) || _LIBCPP_AVAILABILITY_HAS_TO_CHARS_FLOATING_POINT
 	constexpr size_t Size = 32;
 	char Buf[Size];
 	std::to_chars_result Result = std::to_chars(Buf, Buf + Size, Value, std::chars_format::general);
 	check(Result.ec == std::errc());
 	Out.Append(Buf, static_cast<int32>(Result.ptr - Buf));
+#else
+	unimplemented(); // Todo: Replace with an explicit third party lib for optimized cross-platform float printing
+#endif
 }
 
 template<>
