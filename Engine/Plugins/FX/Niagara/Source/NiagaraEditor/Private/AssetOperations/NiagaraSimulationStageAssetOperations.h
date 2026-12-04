@@ -17,8 +17,11 @@ namespace UE::Niagara::AssetOperations
 	/** Whether the stage comes from the emitter's parent; inherited stages can only be removed or moved in the parent. */
 	bool IsSimulationStageInherited(const UNiagaraSimulationStageBase& SimulationStage);
 
-	/** Adds a stage with its script and output graph at TargetIndex (INDEX_NONE appends); null on an invalid class, index or emitter. */
-	UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& VersionedEmitter, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 TargetIndex = INDEX_NONE, bool bShouldTransact = true);
+	/**
+	 * Adds a stage with its script and output graph at TargetIndex (INDEX_NONE appends); null on an invalid class, index or emitter. A valid UsageId keys the script, refused when another event
+	 * or simulation stage script of the emitter has it; invalid keys it by the stage's merge id, as the stack's add menu does.
+	 */
+	UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& VersionedEmitter, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 TargetIndex = INDEX_NONE, bool bShouldTransact = true, const FGuid& UsageId = FGuid());
 
 	/** Removes the stage and the graph nodes of its script. Returns false for an inherited stage or one not in its emitter's stage list. */
 	bool RemoveSimulationStage(UNiagaraSimulationStageBase& SimulationStage, bool bShouldTransact = true);

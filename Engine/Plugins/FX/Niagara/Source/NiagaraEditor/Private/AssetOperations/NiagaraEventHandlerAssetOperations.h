@@ -15,8 +15,11 @@ namespace UE::Niagara::AssetOperations
 	/** Broadcasts within the transaction after the handler list and its graph are consistent. */
 	FOnEventHandlerListChanged& OnEventHandlerListChanged();
 
-	/** Creates the script and output graph. Only authored settings are copied from Properties. */
-	FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties = FNiagaraEventScriptProperties(), bool bShouldTransact = true);
+	/**
+	 * Creates the script and output graph. Only authored settings are copied from Properties. A valid UsageId keys the script, refused when another event or simulation stage script of the
+	 * emitter has it; invalid gives a new one.
+	 */
+	FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties = FNiagaraEventScriptProperties(), bool bShouldTransact = true, const FGuid& UsageId = FGuid());
 
 	/** Removes the handler and its graph traversal; inherited and detached scripts are refused. */
 	bool RemoveEventHandler(const FNiagaraEventHandlerHandle& EventHandler, bool bShouldTransact = true);

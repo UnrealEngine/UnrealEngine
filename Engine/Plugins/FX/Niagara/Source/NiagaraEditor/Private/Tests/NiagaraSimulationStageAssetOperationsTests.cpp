@@ -340,6 +340,17 @@ void FNiagaraSimulationStageAssetOperationsSpec::Define()
 		TestFalse(TEXT("Opted out notification stays outside a transaction"), bNotificationInsideTransaction);
 	});
 
+	It("Keys the stage's script by the usage id given", [this]()
+	{
+		const FGuid UsageId = FGuid::NewGuid();
+		UNiagaraSimulationStageBase* Keyed = AddSimulationStage(Emitter, UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false, UsageId);
+		if (TestNotNull(TEXT("The stage is added"), Keyed))
+		{
+			TestEqual(TEXT("Its script has the usage id"), Keyed->Script->GetUsageId(), UsageId);
+			TestNotEqual(TEXT("Not its merge id"), Keyed->Script->GetUsageId(), Keyed->GetMergeId());
+		}
+	});
+
 	It("Inherited stages and invalid requests are refused without a notification or transaction", [this]()
 	{
 		TestFalse(TEXT("Inherited removal is refused"), RemoveSimulationStage(*InheritedStage));
@@ -350,6 +361,7 @@ void FNiagaraSimulationStageAssetOperationsSpec::Define()
 		TestNull(TEXT("Missing class is refused"), AddSimulationStage(Emitter, nullptr));
 		TestNull(TEXT("Negative add index is refused"), AddSimulationStage(Emitter, UNiagaraSimulationStageGeneric::StaticClass(), -2));
 		TestNull(TEXT("Add past the end is refused"), AddSimulationStage(Emitter, UNiagaraSimulationStageGeneric::StaticClass(), GetStages().Num() + 1));
+		TestNull(TEXT("A usage id another stage has is refused"), AddSimulationStage(Emitter, UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false, SecondStage->Script->GetUsageId()));
 		TestTrue(TEXT("Removal of a stage succeeds once"), RemoveSimulationStage(*FirstStage, false));
 		ListNotifications = 0;
 		TestFalse(TEXT("Removal of a detached stage is refused"), RemoveSimulationStage(*FirstStage));

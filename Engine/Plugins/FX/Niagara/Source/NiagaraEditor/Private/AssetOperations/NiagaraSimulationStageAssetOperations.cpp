@@ -38,7 +38,7 @@ bool IsSimulationStageInherited(const UNiagaraSimulationStageBase& SimulationSta
 	return BaseEmitter.Emitter != nullptr && SimulationStage.Script != nullptr && FNiagaraScriptMergeManager::Get()->HasBaseSimulationStage(BaseEmitter, SimulationStage.Script->GetUsageId());
 }
 
-UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& VersionedEmitter, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 TargetIndex, bool bShouldTransact)
+UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& VersionedEmitter, TSubclassOf<UNiagaraSimulationStageBase> StageClass, int32 TargetIndex, bool bShouldTransact, const FGuid& UsageId)
 {
 	UNiagaraEmitter* Emitter = VersionedEmitter.Emitter;
 	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
@@ -48,6 +48,15 @@ UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& 
 	{
 		return nullptr;
 	}
+	if (UsageId.IsValid())
+	{
+		TArray<UNiagaraScript*> Scripts;
+		EmitterData->GetScripts(Scripts, false);
+		if (Scripts.ContainsByPredicate([&UsageId](const UNiagaraScript* Script) { return Script != nullptr && Script->GetUsageId() == UsageId && (Script->GetUsage() == ENiagaraScriptUsage::ParticleEventScript || Script->GetUsage() == ENiagaraScriptUsage::ParticleSimulationStageScript); }))
+		{
+			return nullptr;
+		}
+	}
 
 	const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("AddNewSimulationStagesTransaction", "Add new simulation stage"), Emitter, FText()), bShouldTransact);
 
@@ -55,7 +64,7 @@ UNiagaraSimulationStageBase* AddSimulationStage(const FVersionedNiagaraEmitter& 
 	UNiagaraSimulationStageBase* AddedSimulationStage = NewObject<UNiagaraSimulationStageBase>(Emitter, StageClass, NAME_None, RF_Transactional);
 	AddedSimulationStage->Script = NewObject<UNiagaraScript>(AddedSimulationStage, MakeUniqueObjectName(AddedSimulationStage, UNiagaraScript::StaticClass(), "SimulationStage"), EObjectFlags::RF_Transactional);
 	AddedSimulationStage->Script->SetUsage(ENiagaraScriptUsage::ParticleSimulationStageScript);
-	AddedSimulationStage->Script->SetUsageId(AddedSimulationStage->GetMergeId());
+	AddedSimulationStage->Script->SetUsageId(UsageId.IsValid() ? UsageId : AddedSimulationStage->GetMergeId());
 	AddedSimulationStage->Script->SetLatestSource(Source);
 	Emitter->Modify();
 	Emitter->AddSimulationStage(AddedSimulationStage, VersionedEmitter.Version);

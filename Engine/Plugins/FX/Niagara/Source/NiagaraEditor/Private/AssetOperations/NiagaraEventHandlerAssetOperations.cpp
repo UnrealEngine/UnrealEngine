@@ -59,6 +59,14 @@ namespace Private
 		return Handle != nullptr && Handle->GetEmitterMode() == ENiagaraEmitterMode::Standard && Handle->GetEmitterData() == Emitter.GetEmitterData();
 	}
 
+	/** Whether an event or simulation stage script of the emitter is keyed by UsageId. */
+	bool IsUsageIdTaken(const FVersionedNiagaraEmitterData& EmitterData, const FGuid& UsageId)
+	{
+		TArray<UNiagaraScript*> Scripts;
+		EmitterData.GetScripts(Scripts, false);
+		return Scripts.ContainsByPredicate([&UsageId](const UNiagaraScript* Script) { return Script != nullptr && Script->GetUsageId() == UsageId && (Script->GetUsage() == ENiagaraScriptUsage::ParticleEventScript || Script->GetUsage() == ENiagaraScriptUsage::ParticleSimulationStageScript); });
+	}
+
 	bool HasValidExecutionMode(const FNiagaraEventScriptProperties& Properties)
 	{
 		return Properties.ExecutionMode == EScriptExecutionMode::EveryParticle || Properties.ExecutionMode == EScriptExecutionMode::SpawnedParticles || Properties.ExecutionMode == EScriptExecutionMode::SingleParticle;
@@ -94,12 +102,12 @@ FOnEventHandlerListChanged& OnEventHandlerListChanged()
 	return Delegate;
 }
 
-FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact)
+FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& EmitterHandle, const FNiagaraEventScriptProperties& Properties, bool bShouldTransact, const FGuid& UsageId)
 {
 	const FVersionedNiagaraEmitter Emitter = EmitterHandle.GetInstance();
 	FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 	UNiagaraScriptSource* Source = EmitterData ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
-	if (Emitter.Emitter == nullptr || Source == nullptr || Source->NodeGraph == nullptr || !Private::IsActiveEmitter(Emitter) || !Private::HasValidExecutionMode(Properties))
+	if (Emitter.Emitter == nullptr || Source == nullptr || Source->NodeGraph == nullptr || !Private::IsActiveEmitter(Emitter) || !Private::HasValidExecutionMode(Properties) || (UsageId.IsValid() && Private::IsUsageIdTaken(*EmitterData, UsageId)))
 	{
 		return {};
 	}
@@ -114,7 +122,7 @@ FNiagaraEventHandlerHandle CreateEventHandler(const FNiagaraEmitterHandle& Emitt
 	Private::CopySettings(Handler, Properties);
 	Handler.Script = NewObject<UNiagaraScript>(Emitter.Emitter, MakeUniqueObjectName(Emitter.Emitter, UNiagaraScript::StaticClass(), "EventScript"), RF_Transactional);
 	Handler.Script->SetUsage(ENiagaraScriptUsage::ParticleEventScript);
-	Handler.Script->SetUsageId(FGuid::NewGuid());
+	Handler.Script->SetUsageId(UsageId.IsValid() ? UsageId : FGuid::NewGuid());
 	Handler.Script->SetLatestSource(Source);
 	Emitter.Emitter->Modify();
 	Emitter.Emitter->AddEventHandler(Handler, Emitter.Version);

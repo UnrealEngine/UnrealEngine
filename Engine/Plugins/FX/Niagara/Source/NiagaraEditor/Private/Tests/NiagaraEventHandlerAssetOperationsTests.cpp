@@ -566,12 +566,15 @@ void FNiagaraEventHandlerAssetOperationsSpec::Define()
 		TestFalse(TEXT("A stateless emitter cannot create a handler"), CreateEventHandler(FNiagaraEmitterHandle(*StatelessEmitter)).IsValid());
 		TestEqual(TEXT("Refused creation preserves the standard emitter's handlers"), Emitter.GetEmitterData()->GetEventHandlers().Num(), 1);
 
-		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0]);
+		const FGuid UsageId = FGuid::NewGuid();
+		const FNiagaraEventHandlerHandle Handler = CreateEventHandler(System->GetEmitterHandles()[0], FNiagaraEventScriptProperties(), true, UsageId);
 		UNiagaraScript* Script = Handler.GetScript();
 		if (!TestNotNull(TEXT("Created handler"), Script))
 		{
 			return;
 		}
+		TestEqual(TEXT("Keyed by the usage id given"), Script->GetUsageId(), UsageId);
+		TestFalse(TEXT("The same usage id again is refused"), CreateEventHandler(System->GetEmitterHandles()[0], FNiagaraEventScriptProperties(), true, UsageId).IsValid());
 
 		TestTrue(TEXT("Remove handler"), RemoveEventHandler(Handler));
 		FNiagaraEventScriptProperties Properties;
