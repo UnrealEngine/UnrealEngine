@@ -187,7 +187,7 @@ public:
 		// We only want to capture logs while capture is active, and only from the GT and ALT
 		if (!bIsCapturing || !(IsInGameThread() || IsInAsyncLoadingThread()))
 		{
-			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : GWarn;
+			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : static_cast<FFeedbackContext*>(GWarn);
 			TargetWarningContext->Serialize(V, Verbosity, Category, Time);
 			return;
 		}
@@ -223,7 +223,7 @@ public:
 		// We only want to capture logs while capture is active, and only from the GT and ALT
 		if (!bIsCapturing || !(IsInGameThread() || IsInAsyncLoadingThread()))
 		{
-			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : GWarn;
+			FFeedbackContext* TargetWarningContext = OriginalWarningContext ? OriginalWarningContext : static_cast<FFeedbackContext*>(GWarn);
 			TargetWarningContext->SerializeRecord(Record);
 			return;
 		}

@@ -53,7 +53,11 @@ IMPLEMENT_MODULE( FCoreModule, Core );
 /*-----------------------------------------------------------------------------
 	Global variables.
 -----------------------------------------------------------------------------*/
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
+CORE_API TSAN_ATOMIC(FFeedbackContext*) GWarn;								/* User interaction and non critical warnings */
+#else
 CORE_API FFeedbackContext*	GWarn					= nullptr;				/* User interaction and non critical warnings */
+#endif
 FConfigCacheIni*			GConfig					= nullptr;				/* Configuration database cache */
 ITransaction*				GUndo					= nullptr;				/* Transaction tracker, non-NULL when a transaction is in progress */
 FOutputDeviceConsole*		GLogConsole				= nullptr;				/* Console log hook */

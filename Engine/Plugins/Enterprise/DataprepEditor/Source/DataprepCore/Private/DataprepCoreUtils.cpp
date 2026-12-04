@@ -603,7 +603,7 @@ bool FDataprepCoreUtils::FDataprepProgressUIReporter::IsWorkCancelled()
 
 FFeedbackContext* FDataprepCoreUtils::FDataprepProgressUIReporter::GetFeedbackContext() const
 {
-	return FeedbackContext.IsValid() ? FeedbackContext.Get() : GWarn;
+	return FeedbackContext.IsValid() ? FeedbackContext.Get() : static_cast<FFeedbackContext*>(GWarn);
 }
 
 void FDataprepCoreUtils::FDataprepProgressTextReporter::BeginWork( const FText& InTitle, float InAmountOfWork, bool /*bInterruptible*/ )

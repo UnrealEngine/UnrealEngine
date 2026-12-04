@@ -947,7 +947,7 @@ void FLensFileExchange::PopulateEncoderTable(FRichCurve& OutCurve, const FLensFi
 
 FFeedbackContext* FLensFileExchange::GetFeedbackContext() const
 {
-	return FeedbackContext ? FeedbackContext : GWarn;
+	return FeedbackContext ? FeedbackContext : static_cast<FFeedbackContext*>(GWarn);
 }
 
 #undef LOCTEXT_NAMESPACE

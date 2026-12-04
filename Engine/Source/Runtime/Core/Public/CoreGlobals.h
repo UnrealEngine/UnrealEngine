@@ -97,7 +97,7 @@ extern CORE_API FConfigCacheIni* GConfig;
 extern CORE_API ITransaction* GUndo;
 extern CORE_API FOutputDeviceConsole* GLogConsole;
 CORE_API extern class FOutputDeviceError*			GError;
-CORE_API extern class FFeedbackContext*				GWarn;
+CORE_API extern TSAN_ATOMIC(class FFeedbackContext*)	GWarn;
 
 
 extern CORE_API TCHAR GErrorHist[16384];

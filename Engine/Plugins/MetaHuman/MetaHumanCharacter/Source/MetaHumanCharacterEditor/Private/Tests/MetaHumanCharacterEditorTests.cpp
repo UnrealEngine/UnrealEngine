@@ -512,7 +512,7 @@ bool FMetaHumanCharacterReentrantAddFromSlateTick::RunTest(const FString& InPara
 	bool bOuterAccepted = false;
 	{
 		FReentrantAddFeedbackContext EditorFeedback(*GWarn);
-		TGuardValue<FFeedbackContext*> RestoreFeedback(GWarn, &EditorFeedback);
+		TGuardValue<TSAN_ATOMIC(FFeedbackContext*), FFeedbackContext*> RestoreFeedback(GWarn, &EditorFeedback);
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 		const FDelegateHandle PreTickDelegate = SlateApplication.OnPreTick().AddLambda([&](float InDeltaTime)
 		{
