@@ -721,8 +721,9 @@ void CompareTextureBuildConversion(UTexture& Texture, const ITargetPlatform& Tar
 		FTexturePlatformData LegacyPlatformData;
 		FLoadedMips LegacyMips;
 		{
-			// A forced rebuild skips the cache, and the worker builds when it is finalized.
-			FTextureCacheDerivedDataWorker Worker(&Compressor, &LegacyPlatformData, &Texture, nullptr, SettingsPerLayer.GetData(), nullptr, nullptr, BuildFlags);
+			// A forced rebuild skips the cache. The build is allowed in DoWork because a cook builds there,
+			// and only that build detects alpha for a texture source that has no stored color bounds.
+			FTextureCacheDerivedDataWorker Worker(&Compressor, &LegacyPlatformData, &Texture, nullptr, SettingsPerLayer.GetData(), nullptr, nullptr, BuildFlags | ETextureCacheFlags::AllowAsyncBuild);
 			Worker.DoWork();
 			Worker.Finalize();
 		}
