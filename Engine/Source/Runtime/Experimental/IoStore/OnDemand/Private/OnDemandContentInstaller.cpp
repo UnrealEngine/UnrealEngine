@@ -11,6 +11,7 @@
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
+#include "Containers/Map.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/MpscQueue.h"
 #include "Experimental/IO/IoStatusError.h"
@@ -752,6 +753,50 @@ void LogResolvedChunk(const FIoChunkId& ChunkId, const FOnDemandChunkInfoList& C
 }
 
 /**
+ * Collects the entries resolved for each chunk list and adds them with one sort per list, since a sorted insert per entry
+ * moves the tail of the list each time. The lists are not read until Commit.
+ */
+class FResolvedChunkAdds
+{
+public:
+	~FResolvedChunkAdds()
+	{
+		// Entries left here were never added to their lists
+		check(EntriesByList.IsEmpty());
+	}
+
+	void Add(FOnDemandChunkInfoList& Chunks, int32 EntryIndex)
+	{
+		check(EntryIndex >= 0);
+		// Skips the map lookup for a run of entries to the same list
+		if (&Chunks != LastChunks)
+		{
+			LastChunks = &Chunks;
+			LastEntries = &EntriesByList.FindOrAdd(&Chunks);
+		}
+
+		LastEntries->Add(EntryIndex);
+	}
+
+	void Commit()
+	{
+		for (TPair<FOnDemandChunkInfoList*, TArray<int32>>& ListEntries : EntriesByList)
+		{
+			ListEntries.Key->AddUnsorted(MoveTemp(ListEntries.Value));
+		}
+
+		EntriesByList.Empty();
+		LastChunks = nullptr;
+		LastEntries = nullptr;
+	}
+
+private:
+	TMap<FOnDemandChunkInfoList*, TArray<int32>> EntriesByList;
+	FOnDemandChunkInfoList* LastChunks = nullptr;
+	TArray<int32>* LastEntries = nullptr;
+};
+
+/**
  * Modules that cooked the same materials each hold their own copy of a shader map under a different chunk id, and every
  * mounted copy resolves. An install pins all of them, because a shader map loads from whichever library holding it has
  * the highest priority, but measuring what the resolved content downloads takes one copy per shader map: none when a
@@ -763,6 +808,7 @@ void ResolveOneShaderMapCopy(
 	TConstArrayView<FShaderMapCopies> ShaderMapCopies,
 	const TMap<FPackageId, FOnDemandChunkInfoList*>& PackageContainers,
 	FOnDemandResolvedChunkEntries& ResolvedContainerChunks,
+	FResolvedChunkAdds& ResolvedChunkAdds,
 	TSet<FIoChunkId>& OutMissing)
 {
 	TSet<FOnDemandChunkInfoList*> PackageContainerChunks;
@@ -772,14 +818,14 @@ void ResolveOneShaderMapCopy(
 	}
 
 	TSet<FIoChunkId> ResolvedShaderMapChunkIds;
-	auto AddShaderMapChunk = [&ResolvedShaderMapChunkIds](const FIoChunkId& ChunkId, FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex)
+	auto AddShaderMapChunk = [&ResolvedShaderMapChunkIds, &ResolvedChunkAdds](const FIoChunkId& ChunkId, FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex)
 	{
 		check(EntryIndex != INDEX_NONE);
 		bool bAlreadyResolved = false;
 		ResolvedShaderMapChunkIds.Add(ChunkId, &bAlreadyResolved);
 		if (!bAlreadyResolved)
 		{
-			ContainerChunks.Add(EntryIndex);
+			ResolvedChunkAdds.Add(ContainerChunks, EntryIndex);
 			LogResolvedChunk(ChunkId, ContainerChunks, nullptr);
 		}
 	};
@@ -967,6 +1013,8 @@ void ResolveChunksToInstall(
 		return FindResolvedChunkEntry(OutResolvedContainerChunks, ChunkId, OutIndex);
 	};
 
+	FResolvedChunkAdds ResolvedChunkAdds;
+
 	// Resolve shader map chunks
 	for (const FIoChunkId& ChunkId : ShaderMapChunkIds)
 	{
@@ -974,7 +1022,7 @@ void ResolveChunksToInstall(
 		if (FOnDemandChunkInfoList* ResolvedChunks = FindChunkEntry(ChunkId, EntryIndex))
 		{
 			check(EntryIndex != INDEX_NONE);
-			ResolvedChunks->Add(EntryIndex);
+			ResolvedChunkAdds.Add(*ResolvedChunks, EntryIndex);
 			LogResolvedChunk(ChunkId, *ResolvedChunks, nullptr);
 		}
 		else
@@ -999,7 +1047,7 @@ void ResolveChunksToInstall(
 		}
 
 		check(EntryIndex != INDEX_NONE);
-		ResolvedChunks->Add(EntryIndex);
+		ResolvedChunkAdds.Add(*ResolvedChunks, EntryIndex);
 		LogResolvedChunk(PackageChunkId, *ResolvedChunks, &PackageId);
 		if (bResolveOneShaderMapCopy)
 		{
@@ -1009,7 +1057,7 @@ void ResolveChunksToInstall(
 		for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
 		{
 			ContainerChunks.SharedContainer->ForEachPackageChunk(PackageId,
-				[&ContainerChunks, &PackageId
+				[&ContainerChunks, &PackageId, &ResolvedChunkAdds
 #if WITH_EDITOR
 				, &PackageChunkId
 #endif // WITH_EDITOR
@@ -1023,7 +1071,7 @@ void ResolveChunksToInstall(
 #endif // WITH_EDITOR
 					if (bInstallChunk)
 					{
-						ContainerChunks.Add(ChunkEntryIndex);
+						ResolvedChunkAdds.Add(ContainerChunks, ChunkEntryIndex);
 						LogResolvedChunk(ChunkId, ContainerChunks, &PackageId);
 					}
 				});
@@ -1032,8 +1080,10 @@ void ResolveChunksToInstall(
 
 	if (bResolveOneShaderMapCopy)
 	{
-		ResolveOneShaderMapCopy(ShaderMapCopies, PackageContainers, OutResolvedContainerChunks, OutMissing);
+		ResolveOneShaderMapCopy(ShaderMapCopies, PackageContainers, OutResolvedContainerChunks, ResolvedChunkAdds, OutMissing);
 	}
+
+	ResolvedChunkAdds.Commit();
 
 	for (const FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
 	{

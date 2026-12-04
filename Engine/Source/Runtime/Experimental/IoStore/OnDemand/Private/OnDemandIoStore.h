@@ -3,12 +3,13 @@
 #pragma once
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Async/Async.h"
 #include "Async/Mutex.h"
 #include "Async/SharedMutex.h"
 #include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
-#include "Containers/SortedSet.h"
 #include "Containers/StaticBitArray.h"
 #include "DiskCacheGovernor.h"
 #include "IO/HttpIoDispatcher.h"
@@ -558,7 +559,8 @@ static_assert(sizeof(FOnDemandChunkInfoIndex) == sizeof(uint32));
 template<typename Allocator /*= FDefaultAllocator*/>
 struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 {
-	using FStorage = TSortedSet<FOnDemandChunkInfoIndex, Allocator>;
+	/** Sorted by entry index, without duplicates. */
+	using FStorage = TArray<FOnDemandChunkInfoIndex, Allocator>;
 
 	TOnDemandChunkInfoList() = default;
 
@@ -570,8 +572,21 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 
 	void Add(int32 EntryIndex)
 	{
-		check(EntryIndex != INDEX_NONE);
-		Indices.FindOrAdd(FOnDemandChunkInfoIndex(EntryIndex));
+		FindOrAdd(EntryIndex);
+	}
+
+	/** Adds entry indices in any order. They are sorted once and merged in, where Add moves the tail of the list for each one. */
+	void AddUnsorted(TArray<int32>&& InEntryIndices)
+	{
+		// Takes the storage, so it is freed on return rather than when the caller's array is
+		TArray<int32> EntryIndices = MoveTemp(InEntryIndices);
+		Algo::Sort(EntryIndices);
+		EntryIndices.SetNum(Algo::Unique(EntryIndices), EAllowShrinking::No);
+		check(EntryIndices.IsEmpty() || EntryIndices[0] >= 0);
+
+		MergeSorted(EntryIndices, [](FOnDemandChunkInfoIndex&)
+		{
+		});
 	}
 
 	inline uint64 TotalDiskSize() const
@@ -587,13 +602,14 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 
 	void AddRef(int32 ChunkEntryIndex)
 	{
-		FOnDemandChunkInfoIndex* Found = Indices.Find(FOnDemandChunkInfoIndex(ChunkEntryIndex));
-		checkSlow(Found != nullptr);
-		if (Found->IsReferenced() == false)
+		const int32 FoundIndex = Algo::BinarySearch(Indices, FOnDemandChunkInfoIndex(ChunkEntryIndex));
+		if (FoundIndex == INDEX_NONE)
 		{
-			SharedContainer->ChunkReferences.AddRef(ChunkEntryIndex);
-			Found->SetReferenced(true);
+			checkNoEntry();
+			return;
 		}
+
+		AddRef(Indices[FoundIndex]);
 	}
 
 	void AddRef(FOnDemandChunkInfoIndex& Idx)
@@ -649,25 +665,22 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 	/** Drop the entries that hold no reference, so only the chunks that were pinned remain. */
 	void RemoveUnreferenced()
 	{
-		for (auto It = Indices.CreateIterator(); It; ++It)
+		Indices.RemoveAll([](const FOnDemandChunkInfoIndex& Idx)
 		{
-			if (It->IsReferenced() == false)
-			{
-				It.RemoveCurrent();
-			}
-		}
+			return Idx.IsReferenced() == false;
+		});
 	}
 
 	void AddRefsFrom(TOnDemandChunkInfoList&& Other)
 	{
-		// Append entries from the other list and update the container ref counts accordingly
-		// NOTE: There's room for optimization here
+		// Append entries from the other list and update the container ref counts accordingly. Both lists are sorted, so they
+		// are merged rather than inserting each entry
 		check(SharedContainer == Other.SharedContainer);
 
-		for (FOnDemandChunkInfoIndex& OtherIndex : Other.Indices)
+		MergeSorted(Other.Indices, [this](FOnDemandChunkInfoIndex& Idx)
 		{
-			AddRef(Indices.FindOrAdd(FOnDemandChunkInfoIndex(OtherIndex.ChunkIndex())));
-		}
+			AddRef(Idx);
+		});
 
 		Other.ReleaseRefs();
 	}
@@ -699,6 +712,118 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 	auto end() const	{ return Indices.end(); }
 
 private:
+	/** Up to this many added entries, inserting each one costs less than the merge, which reads the whole list twice. */
+	static constexpr int32 MaxInsertedEntries = 32;
+
+	static int32 GetEntryIndex(int32 EntryIndex)
+	{
+		return EntryIndex;
+	}
+
+	static int32 GetEntryIndex(FOnDemandChunkInfoIndex Idx)
+	{
+		return Idx.ChunkIndex();
+	}
+
+	FOnDemandChunkInfoIndex& FindOrAdd(int32 EntryIndex)
+	{
+		check(EntryIndex != INDEX_NONE);
+		const FOnDemandChunkInfoIndex Idx(EntryIndex);
+		const int32 InsertIndex = Algo::LowerBound(Indices, Idx);
+		if (InsertIndex < Indices.Num() && Indices[InsertIndex] == Idx)
+		{
+			return Indices[InsertIndex];
+		}
+
+		return Indices.Insert_GetRef(Idx, InsertIndex);
+	}
+
+	/**
+	 * Adds an array of entries or entry indices that is sorted by entry index without duplicates. OnEntry is called with the
+	 * list's element for each one, whether it was added or the list already had it, in which case it keeps its reference.
+	 * The merge grows the list by the number of missing entries and fills it from the back, so it allocates nothing when
+	 * every entry is already in the list.
+	 */
+	template<typename RangeType, typename OnEntryType>
+	void MergeSorted(const RangeType& Added, OnEntryType&& OnEntry)
+	{
+		using FAddedElement = typename RangeType::ElementType;
+
+#if DO_GUARD_SLOW
+		for (int32 AddedIndex = 1; AddedIndex < Added.Num(); ++AddedIndex)
+		{
+			checkSlow(GetEntryIndex(Added[AddedIndex - 1]) < GetEntryIndex(Added[AddedIndex]));
+		}
+#endif // DO_GUARD_SLOW
+
+		if (Added.IsEmpty())
+		{
+			return;
+		}
+
+		if (Added.Num() <= MaxInsertedEntries)
+		{
+			for (const FAddedElement& AddedElement : Added)
+			{
+				OnEntry(FindOrAdd(GetEntryIndex(AddedElement)));
+			}
+
+			return;
+		}
+
+		const int32 NumExisting = Indices.Num();
+		int32 NumMissing = 0;
+		int32 ExistingIndex = 0;
+		for (const FAddedElement& AddedElement : Added)
+		{
+			const int32 AddedEntryIndex = GetEntryIndex(AddedElement);
+			while (ExistingIndex < NumExisting && Indices[ExistingIndex].ChunkIndex() < AddedEntryIndex)
+			{
+				++ExistingIndex;
+			}
+
+			if (ExistingIndex < NumExisting && Indices[ExistingIndex].ChunkIndex() == AddedEntryIndex)
+			{
+				++ExistingIndex;
+			}
+			else
+			{
+				++NumMissing;
+			}
+		}
+
+		Indices.AddUninitialized(NumMissing);
+
+		// Filled from the back, the write position stays at or after the read position, so no unread entry is overwritten
+		int32 ReadIndex = NumExisting - 1;
+		int32 WriteIndex = Indices.Num() - 1;
+		for (int32 AddedIndex = Added.Num() - 1; AddedIndex >= 0; --AddedIndex)
+		{
+			const int32 AddedEntryIndex = GetEntryIndex(Added[AddedIndex]);
+			while (ReadIndex >= 0 && Indices[ReadIndex].ChunkIndex() > AddedEntryIndex)
+			{
+				Indices[WriteIndex] = Indices[ReadIndex];
+				--WriteIndex;
+				--ReadIndex;
+			}
+
+			if (ReadIndex >= 0 && Indices[ReadIndex].ChunkIndex() == AddedEntryIndex)
+			{
+				Indices[WriteIndex] = Indices[ReadIndex];
+				--ReadIndex;
+			}
+			else
+			{
+				Indices[WriteIndex] = FOnDemandChunkInfoIndex(AddedEntryIndex);
+			}
+
+			OnEntry(Indices[WriteIndex]);
+			--WriteIndex;
+		}
+
+		checkSlow(WriteIndex == ReadIndex);
+	}
+
 	FStorage Indices;
 };
 

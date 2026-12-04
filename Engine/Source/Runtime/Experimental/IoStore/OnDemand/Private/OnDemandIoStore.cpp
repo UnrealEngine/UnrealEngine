@@ -70,6 +70,7 @@
 #endif
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
+#include "Math/RandomStream.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "TestHarness.h"
 #endif // WITH_IOSTORE_ONDEMAND_TESTS
@@ -3402,6 +3403,278 @@ TEST_CASE("IoStore::OnDemand::IoStore::InstallSizeCountsEachChunkOnce", "[IoStor
 	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 1024 + 2048);
 	CHECK(GetUncountedDiskSize(SecondChunks, CountedChunks) == 4096);
 	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 0);
+}
+
+template<typename ChunkInfoListType>
+static TArray<int32> GetChunkInfoListEntryIndices(const ChunkInfoListType& Chunks)
+{
+	TArray<int32> EntryIndices;
+	for (const FOnDemandChunkInfoIndex& Idx : Chunks)
+	{
+		EntryIndices.Add(Idx.ChunkIndex());
+	}
+	return EntryIndices;
+}
+
+TEST_CASE("IoStore::OnDemand::IoStore::ChunkInfoListMerge", "[IoStoreOnDemand]")
+{
+	constexpr int32 NumEntries = 8;
+	TArray<FOnDemandChunkEntry> ChunkEntries;
+	ChunkEntries.SetNum(NumEntries);
+
+	FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+	Container->ChunkEntries = ChunkEntries;
+	Container->ChunkReferences.Init(NumEntries);
+
+	SECTION("AddUnsortedSortsAndRemovesDuplicates")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.Add(6);
+		Chunks.AddUnsorted({ 5, 1, 5, 3 });
+		Chunks.AddUnsorted({ 2, 3, 7, 6 });
+
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 1, 2, 3, 5, 6, 7 }));
+		for (const FOnDemandChunkInfoIndex& Idx : Chunks)
+		{
+			CHECK(Idx.IsReferenced() == false);
+		}
+	}
+
+	SECTION("AddUnsortedKeepsReferences")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.Add(4);
+		Chunks.AddRefs();
+		Chunks.AddUnsorted({ 4, 0 });
+
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 0, 4 }));
+		for (const FOnDemandChunkInfoIndex& Idx : Chunks)
+		{
+			CHECK(Idx.IsReferenced() == (Idx.ChunkIndex() == 4));
+		}
+		CHECK(Container->ChunkReferences.GetRefCount(4) == 1);
+
+		Chunks.ReleaseRefs();
+		CHECK(Container->ChunkReferences.GetRefCount(4) == 0);
+	}
+
+	SECTION("AddRefsFromMergesAndMovesReferences")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.AddUnsorted({ 3, 1 });
+		Chunks.AddRefs();
+
+		FOnDemandChunkInfoList Other(Container);
+		Other.AddUnsorted({ 4, 3 });
+		Other.AddRefs();
+
+		Chunks.AddRefsFrom(MoveTemp(Other));
+
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 1, 3, 4 }));
+		for (const FOnDemandChunkInfoIndex& Idx : Chunks)
+		{
+			CHECK(Idx.IsReferenced());
+		}
+		CHECK(Container->ChunkReferences.GetRefCount(1) == 1);
+		CHECK(Container->ChunkReferences.GetRefCount(3) == 1);
+		CHECK(Container->ChunkReferences.GetRefCount(4) == 1);
+
+		Chunks.ReleaseRefs();
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			CHECK(Container->ChunkReferences.GetRefCount(EntryIndex) == 0);
+		}
+	}
+
+	SECTION("AddRefsFromReferencesUnreferencedEntries")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.AddUnsorted({ 2, 5 });
+
+		FOnDemandChunkInfoList Other(Container);
+		Other.AddUnsorted({ 5, 6 });
+
+		Chunks.AddRefsFrom(MoveTemp(Other));
+
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 2, 5, 6 }));
+		for (const FOnDemandChunkInfoIndex& Idx : Chunks)
+		{
+			CHECK(Idx.IsReferenced() == (Idx.ChunkIndex() != 2));
+		}
+		CHECK(Container->ChunkReferences.GetRefCount(5) == 1);
+		CHECK(Container->ChunkReferences.GetRefCount(6) == 1);
+
+		Chunks.ReleaseRefs();
+	}
+
+	SECTION("AddRefsFromEmptyLists")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.AddRefsFrom(FOnDemandChunkInfoList(Container));
+		CHECK(Chunks.Num() == 0);
+
+		FOnDemandChunkInfoList Other(Container);
+		Other.AddUnsorted({ 7, 0 });
+		Other.AddRefs();
+		Chunks.AddRefsFrom(MoveTemp(Other));
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 0, 7 }));
+		CHECK(Container->ChunkReferences.GetRefCount(0) == 1);
+		CHECK(Container->ChunkReferences.GetRefCount(7) == 1);
+
+		Chunks.ReleaseRefs();
+	}
+
+	SECTION("RemoveUnreferenced")
+	{
+		FOnDemandChunkInfoList Chunks(Container);
+		Chunks.AddUnsorted({ 0, 1, 2, 3, 4 });
+		Chunks.AddRef(1);
+		Chunks.AddRef(3);
+		Chunks.RemoveUnreferenced();
+
+		CHECK(GetChunkInfoListEntryIndices(Chunks) == TArray<int32>({ 1, 3 }));
+
+		Chunks.ReleaseRefs();
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::IoStore::ChunkInfoListMergeMatchesAdd", "[IoStoreOnDemand]")
+{
+	// Checked against adding one entry at a time, for added counts on both sides of the insert threshold, lists in inline
+	// and heap storage, and merges that leave existing entries before, after, among or around the added ones
+	constexpr int32 NumEntries = 4096;
+	TArray<FOnDemandChunkEntry> ChunkEntries;
+	ChunkEntries.SetNum(NumEntries);
+
+	FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+	Container->ChunkEntries = ChunkEntries;
+	Container->ChunkReferences.Init(NumEntries);
+
+	FRandomStream Random(0x5EED);
+	auto MakeRandomEntryIndices = [&Random](int32 Count)
+	{
+		TArray<int32> EntryIndices;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			EntryIndices.Add(Random.RandRange(0, NumEntries - 1));
+		}
+		return EntryIndices;
+	};
+
+	auto MakeEntryIndexRange = [](int32 FirstEntryIndex, int32 Count)
+	{
+		TArray<int32> EntryIndices;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			EntryIndices.Add(FirstEntryIndex + Index);
+		}
+		return EntryIndices;
+	};
+
+	SECTION("MatchesAdd")
+	{
+		TArray<TPair<TArray<int32>, TArray<int32>>> Cases;
+		for (int32 FirstCount : { 0, 10, 1000 })
+		{
+			for (int32 AddedCount : { 10, 32, 33, 50, 1000 })
+			{
+				Cases.Emplace(MakeRandomEntryIndices(FirstCount), MakeRandomEntryIndices(AddedCount));
+			}
+		}
+
+		Cases.Emplace(MakeEntryIndexRange(2000, 1000), MakeEntryIndexRange(0, 40));
+		Cases.Emplace(MakeEntryIndexRange(2000, 1000), MakeEntryIndexRange(3000, 40));
+		Cases.Emplace(MakeEntryIndexRange(2000, 1000), MakeEntryIndexRange(2500, 40));
+		Cases.Emplace(MakeEntryIndexRange(10, 20), MakeEntryIndexRange(0, 40));
+
+		for (const TPair<TArray<int32>, TArray<int32>>& Case : Cases)
+		{
+			const TArray<int32>& FirstIndices = Case.Key;
+			const TArray<int32>& SecondIndices = Case.Value;
+			const TSet<int32> SecondIndexSet(SecondIndices);
+
+			FOnDemandChunkInfoList Expected(Container);
+			for (int32 EntryIndex : FirstIndices)
+			{
+				Expected.Add(EntryIndex);
+			}
+
+			for (int32 EntryIndex : SecondIndices)
+			{
+				Expected.Add(EntryIndex);
+			}
+
+			const TArray<int32> ExpectedIndices = GetChunkInfoListEntryIndices(Expected);
+
+			FOnDemandChunkInfoList Chunks(Container);
+			Chunks.AddUnsorted(TArray<int32>(FirstIndices));
+			Chunks.AddUnsorted(TArray<int32>(SecondIndices));
+			CHECK(GetChunkInfoListEntryIndices(Chunks) == ExpectedIndices);
+
+			FEagerDefragChunkList InlineChunks(Container);
+			InlineChunks.AddUnsorted(TArray<int32>(FirstIndices));
+			InlineChunks.AddUnsorted(TArray<int32>(SecondIndices));
+			CHECK(GetChunkInfoListEntryIndices(InlineChunks) == ExpectedIndices);
+
+			for (bool bHandleReferenced : { false, true })
+			{
+				for (bool bInstallReferenced : { false, true })
+				{
+					FOnDemandChunkInfoList Handle(Container);
+					Handle.AddUnsorted(TArray<int32>(FirstIndices));
+					if (bHandleReferenced)
+					{
+						Handle.AddRefs();
+					}
+
+					FOnDemandChunkInfoList Install(Container);
+					Install.AddUnsorted(TArray<int32>(SecondIndices));
+					if (bInstallReferenced)
+					{
+						Install.AddRefs();
+					}
+
+					Handle.AddRefsFrom(MoveTemp(Install));
+					CHECK(GetChunkInfoListEntryIndices(Handle) == ExpectedIndices);
+
+					for (const FOnDemandChunkInfoIndex& Idx : Handle)
+					{
+						const bool bReferenced = bHandleReferenced || SecondIndexSet.Contains(Idx.ChunkIndex());
+						CHECK(Idx.IsReferenced() == bReferenced);
+						CHECK(Container->ChunkReferences.GetRefCount(Idx.ChunkIndex()) == (bReferenced ? 1 : 0));
+					}
+
+					Handle.ReleaseRefs();
+					for (int32 EntryIndex : ExpectedIndices)
+					{
+						CHECK(Container->ChunkReferences.GetRefCount(EntryIndex) == 0);
+					}
+				}
+			}
+		}
+	}
+
+	SECTION("MergeOfPresentEntriesDoesNotAllocate")
+	{
+		FOnDemandChunkInfoList Handle(Container);
+		Handle.AddUnsorted(MakeEntryIndexRange(0, 1000));
+		Handle.AddRefs();
+		const SIZE_T AllocatedSize = Handle.GetAllocatedSize();
+
+		FOnDemandChunkInfoList Install(Container);
+		Install.AddUnsorted(MakeEntryIndexRange(0, 1000));
+		Install.AddRefs();
+		Handle.AddRefsFrom(MoveTemp(Install));
+
+		CHECK(Handle.GetAllocatedSize() == AllocatedSize);
+		CHECK(Handle.Num() == 1000);
+		for (int32 EntryIndex = 0; EntryIndex < 1000; ++EntryIndex)
+		{
+			CHECK(Container->ChunkReferences.GetRefCount(EntryIndex) == 1);
+		}
+
+		Handle.ReleaseRefs();
+	}
 }
 
 TEST_CASE("IoStore::OnDemand::IoStore::FindInstalledChunkEntry", "[IoStoreOnDemand]")
