@@ -230,11 +230,11 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 		return false;
 	}
 
-	// Compute elapsed simulation time since the montage started using frame-based arithmetic
-	// when possible. Note that Montage 'position' equates to seconds when PlayRate is 1.
+	// Elapsed simulation time since the montage started, measured in milliseconds so that it does not depend on
+	// the duration of this step. Note that Montage 'position' equates to seconds when PlayRate is 1.
 	const float MontageRateScale = (MontageState.Montage ? MontageState.Montage->RateScale : 1.0f);
 
-	const double SecondsSinceMontageStarted = StartMoverTime.ElapsedSecondsTo(TimeStep.ToStartTime(), TimeStep.StepMs * 0.001);
+	const double SecondsSinceMontageStarted = StartMoverTime.ElapsedSecondsTo(TimeStep.ToStartTime());
 	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate * MontageRateScale;
 
 	const float ExtractionStartPosition = MontageState.StartingMontagePosition + ScaledSecondsSinceMontageStarted;
@@ -291,10 +291,10 @@ void FLayeredMove_AnimRootMotion_SimDriven::NetSerialize(FArchive& Ar)
 	Progress.NetSerialize(Ar);
 	UE::Mover::AnimRootMotionSimDriven::Private::SetSimDrivenProgress(*this, Progress);
 
-	// Serialize StartMoverTime so that GenerateMove_Async can compute ElapsedSecondsTo correctly
-	// after a server correction. TimeMs is already covered by the base-class StartSimTimeMs field;
-	// only FrameCount needs to travel separately (4 bytes). On load, TimeMs is taken from
-	// StartSimTimeMs to keep both fields in sync without redundant wire cost.
+	// Restore StartMoverTime so that GenerateMove_Async can compute ElapsedSecondsTo correctly
+	// after a server correction. Elapsed time is measured from TimeMs, which is already covered by
+	// the base-class StartSimTimeMs field: on load, TimeMs is taken from StartSimTimeMs without
+	// redundant wire cost. Only FrameCount travels separately (4 bytes).
 	// Without this, StartMoverTime stays at its USTRUCT default {FrameCount=INDEX_NONE, TimeMs=-1.0}
 	// after deserialization, causing ElapsedSecondsTo to return ~CurrentSessionTimeSeconds and
 	// ExtractionStartPosition to overshoot PlayLength on the first resim substep, immediately

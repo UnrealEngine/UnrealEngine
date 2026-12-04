@@ -185,8 +185,18 @@ struct FMoverTime
 		return (FrameCount != INDEX_NONE) ? FString::Printf(TEXT("FrameCount = %d, TimeMs = %.3f"), FrameCount, TimeMs) : FString::Printf(TEXT("TimeMs = %.3f"), TimeMs);
 	}
 
-	// Returns elapsed time in seconds from this time to Other.
-	// In fixed time steps (FrameCount != INDEX_NONE), uses integer frame arithmetic for exactness.
+	// Returns elapsed time in seconds from this time to Other, measured on TimeMs.
+	// Both times need a valid TimeMs. Their frame counts play no part, so this also works between times that have no frame count,
+	// and when the current step does not last exactly one frame (a resimulation step that merges several frames, or a prediction
+	// that samples at its own spacing).
+	double ElapsedSecondsTo(const FMoverTime& Other) const
+	{
+		return (Other.TimeMs - TimeMs) * 0.001;
+	}
+
+	// Returns elapsed time in seconds from this time to Other, counted in frames when this time has a frame count.
+	// In fixed time steps (FrameCount != INDEX_NONE), uses integer frame arithmetic for exactness. Other needs a frame count too,
+	// and FixedFrameDtSeconds has to be the duration of one frame, which is not always the duration of the current step.
 	// (but intra step time differences, smaller than FixedFrameDtSeconds, will have to use other functions)
 	// In variable time steps (FrameCount == INDEX_NONE), uses floating-point ms arithmetic.
 	double ElapsedSecondsTo(const FMoverTime& Other, double FixedFrameDtSeconds) const

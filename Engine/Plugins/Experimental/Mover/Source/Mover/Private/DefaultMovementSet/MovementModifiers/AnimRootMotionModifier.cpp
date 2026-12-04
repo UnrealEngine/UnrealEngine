@@ -248,8 +248,9 @@ void FAnimRootMotionSimDrivenModifierData::NetSerialize(FArchive& Ar)
 
 	Progress.NetSerialize(Ar);
 
-	// Without the start frame, a corrected activation would compute its elapsed time from an unset start and overshoot the montage's
-	// end on the first resimulated substep, finishing at once. StartMoverTime.TimeMs is already sent as StartSimTimeMs.
+	// Without the start time, a corrected activation would compute its elapsed time from an unset start and overshoot the montage's
+	// end on the first resimulated substep, finishing at once. StartMoverTime.TimeMs, which elapsed time is measured from, is already
+	// sent as StartSimTimeMs. The frame count travels here.
 	Ar << StartMoverTime.FrameCount;
 	if (Ar.IsLoading())
 	{
@@ -299,7 +300,7 @@ bool UAnimRootMotionSimDrivenModifierLogic::GenerateMove(const FInstancedMovemen
 	const float MontageRateScale = MontageState.Montage->RateScale;
 
 	// Montage 'position' equates to seconds when PlayRate is 1
-	const double SecondsSinceMontageStarted = Data.StartMoverTime.ElapsedSecondsTo(TimeStep.ToStartTime(), TimeStep.StepMs * 0.001);
+	const double SecondsSinceMontageStarted = Data.StartMoverTime.ElapsedSecondsTo(TimeStep.ToStartTime());
 	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate * MontageRateScale;
 
 	const float ExtractionStartPosition = MontageState.StartingMontagePosition + ScaledSecondsSinceMontageStarted;

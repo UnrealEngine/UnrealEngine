@@ -88,8 +88,8 @@ struct FAnimRootMotionSimDrivenModifierData : public FAnimRootMotionModifierData
 	UE_API virtual void NetSerialize(FArchive& Ar) override;
 
 	/**
-	 * Simulation time when the activation started, set when it activates. FrameCount is only valid in fixed time steps; elapsed time is
-	 * then computed from frames, which is exact.
+	 * Simulation time when the activation started, set when it activates. Elapsed time is measured from its TimeMs. FrameCount is only
+	 * valid in fixed time steps.
 	 */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = Mover)
 	FMoverTime StartMoverTime;

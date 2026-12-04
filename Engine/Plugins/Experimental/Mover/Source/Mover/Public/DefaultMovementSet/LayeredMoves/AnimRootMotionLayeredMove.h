@@ -82,9 +82,9 @@ struct FLayeredMove_AnimRootMotion_SimDriven : public FLayeredMove_AnimRootMotio
 
 	virtual ~FLayeredMove_AnimRootMotion_SimDriven() = default;
 
-	// Simulation time snapshot taken when this move starts on a worker thread. FrameCount is valid
-	// only when started from a fixed-timestep step (ServerFrame != INDEX_NONE); otherwise it
-	// remains INDEX_NONE and ElapsedSecondsTo falls back to ms arithmetic automatically.
+	// Simulation time snapshot taken when this move starts on a worker thread. Elapsed time is
+	// measured from its TimeMs. FrameCount is valid only when started from a fixed-timestep step
+	// (ServerFrame != INDEX_NONE); otherwise it remains INDEX_NONE.
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = Mover)
 	FMoverTime StartMoverTime;
 
