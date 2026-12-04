@@ -417,8 +417,9 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 		Context.BeginComputeEncoder();
 		check(Encoder.IsComputeCommandEncoderActive());
 
-		// Commit compute resources (same as PrepareToDispatch but without StateCache state pollution)
-		Context.GetStateCache().CommitComputeResources(&Encoder);
+		// Commit compute resources (same as PrepareToDispatch but without StateCache state pollution).
+		// Internal dispatch outside the validated command stream; it binds through the overridden heap, not uniform buffers.
+		Context.GetStateCache().CommitComputeResources(&Encoder, nullptr);
 
 		// Unconditionally set PSO — bypass StateCache dedup guard since this is an internal dispatch
 		// on a potentially-reused encoder where the PSO must always be explicitly set.

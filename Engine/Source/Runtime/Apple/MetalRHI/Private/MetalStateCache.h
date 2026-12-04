@@ -20,6 +20,11 @@ class FMetalGraphicsPipelineState;
 class FMetalComputeShader;
 class FMetalDevice;
 
+namespace RHIValidation
+{
+	class FTracker;
+}
+
 enum EMetalPipelineFlags
 {
 	EMetalPipelineFlagPipelineState = 1 << 0,
@@ -182,15 +187,15 @@ public:
 	template<typename TEnc> void SetRenderStoreActions(TEnc* CommandEncoder);
 	template<typename TEnc> void SetRenderState(TEnc* CommandEncoder);
 
-	template<typename TEnc> void CommitRenderResources(TEnc* Raster);
-	template<typename TEnc> void CommitComputeResources(TEnc* Compute);
+	template<typename TEnc> void CommitRenderResources(TEnc* Raster, RHIValidation::FTracker* Tracker);
+	template<typename TEnc> void CommitComputeResources(TEnc* Compute, RHIValidation::FTracker* Tracker);
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 	/**
 	 * Like CommitComputeResources(), but writes the top-level argument buffer to transient memory for an indirect
 	 * command to bind, instead of binding it. Bindless only, without an overridden descriptor heap.
 	 */
-	template<typename TEnc> FMetalTransientAllocation BuildComputeTopLevelArgumentBuffer(TEnc* Compute);
+	template<typename TEnc> FMetalTransientAllocation BuildComputeTopLevelArgumentBuffer(TEnc* Compute, RHIValidation::FTracker* Tracker);
 #endif
 
 	template<typename TEnc> void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, TEnc* CommandEncoder);
@@ -265,8 +270,9 @@ private:
 	void SetDepthStencilState(FMetalDepthStencilState* InDepthStencilState);
 	void SetRasterizerState(FMetalRasterizerState* InRasterizerState);
 	
+	/** Tracker is the committing context's RHI validation tracker, or null to skip validating uniform buffer resource access. */
 	template <class ShaderType>
-	void SetResourcesFromTables(ShaderType Shader, CrossCompiler::EShaderStage ShaderStage);
+	void SetResourcesFromTables(ShaderType Shader, CrossCompiler::EShaderStage ShaderStage, RHIValidation::FTracker* Tracker);
 	
 	void SetViewport(uint32 Index, const MTL::Viewport& InViewport);
 	void SetScissorRect(uint32 Index, bool const bEnable, MTL::ScissorRect const& Rect);

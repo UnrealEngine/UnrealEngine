@@ -1704,7 +1704,7 @@ void FMetalStateCache::SetShaderUnorderedAccessView(EMetalShaderStages ShaderSta
 }
 
 template <class ShaderType>
-void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::EShaderStage ShaderStage)
+void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::EShaderStage ShaderStage, RHIValidation::FTracker* Tracker)
 {
 	checkSlow(Shader);
 	
@@ -1791,7 +1791,7 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 			, DirtyUniformBuffers[Frequency]
 			, BoundUniformBuffers[Frequency]
 #if ENABLE_RHI_VALIDATION
-			, nullptr /*Tracker*/
+			, Tracker
 #endif
 		);
 
@@ -1804,7 +1804,7 @@ void FMetalStateCache::SetResourcesFromTables(ShaderType Shader, CrossCompiler::
 		, DirtyUniformBuffers[Frequency]
 		, BoundUniformBuffers[Frequency]
 #if ENABLE_RHI_VALIDATION
-		, nullptr /*Tracker*/ // @todo: the current structure of the Metal RHI prevents easily passing the RHI validation layer tracker here
+		, Tracker
 #endif
 	);
 }
@@ -1921,7 +1921,7 @@ void FMetalStateCache::IRMapVertexBuffers(TEnc* CommandEncoder, bool bBindForMes
 #endif
 
 template<typename TEnc>
-void FMetalStateCache::CommitRenderResources(TEnc* Raster)
+void FMetalStateCache::CommitRenderResources(TEnc* Raster, RHIValidation::FTracker* Tracker)
 {
 	check(IsValidRef(GraphicsPSO));
     
@@ -1932,13 +1932,13 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     if (IsValidRef(GraphicsPSO->MeshShader))
     {
-        SetResourcesFromTables(GraphicsPSO->MeshShader, CrossCompiler::SHADER_STAGE_MESH);
+        SetResourcesFromTables(GraphicsPSO->MeshShader, CrossCompiler::SHADER_STAGE_MESH, Tracker);
         GetShaderParameters(EMetalShaderStages::Mesh).CommitPackedGlobals(this, Raster, EMetalShaderStages::Mesh, GraphicsPSO->MeshShader->Bindings);
         IRBindResourcesToEncoder<FMetalMeshShader*, EMetalShaderStages::Mesh, MTL::FunctionTypeMesh>(GraphicsPSO->MeshShader, Raster);
         
         if (IsValidRef(GraphicsPSO->AmplificationShader))
         {
-            SetResourcesFromTables(GraphicsPSO->AmplificationShader, CrossCompiler::SHADER_STAGE_AMPLIFICATION);
+            SetResourcesFromTables(GraphicsPSO->AmplificationShader, CrossCompiler::SHADER_STAGE_AMPLIFICATION, Tracker);
             GetShaderParameters(EMetalShaderStages::Amplification).CommitPackedGlobals(this, Raster, EMetalShaderStages::Amplification, GraphicsPSO->AmplificationShader->Bindings);
             IRBindResourcesToEncoder<FMetalAmplificationShader*, EMetalShaderStages::Amplification, MTL::FunctionTypeObject>(GraphicsPSO->AmplificationShader, Raster);
         }
@@ -1946,7 +1946,7 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
     else
 #endif
     {
-        SetResourcesFromTables(GraphicsPSO->VertexShader, CrossCompiler::SHADER_STAGE_VERTEX);
+        SetResourcesFromTables(GraphicsPSO->VertexShader, CrossCompiler::SHADER_STAGE_VERTEX, Tracker);
         GetShaderParameters(EMetalShaderStages::Vertex).CommitPackedGlobals(this, Raster, EMetalShaderStages::Vertex, GraphicsPSO->VertexShader->Bindings);
 #if METAL_USE_METAL_SHADER_CONVERTER
 		if(IsMetalBindlessEnabled())
@@ -1968,7 +1968,7 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
     if (IsValidRef(GraphicsPSO->GeometryShader))
     {
-        SetResourcesFromTables(GraphicsPSO->GeometryShader, CrossCompiler::SHADER_STAGE_GEOMETRY);
+        SetResourcesFromTables(GraphicsPSO->GeometryShader, CrossCompiler::SHADER_STAGE_GEOMETRY, Tracker);
         GetShaderParameters(EMetalShaderStages::Geometry).CommitPackedGlobals(this, Raster, EMetalShaderStages::Geometry, GraphicsPSO->GeometryShader->Bindings);
 #if METAL_USE_METAL_SHADER_CONVERTER
 		if(IsMetalBindlessEnabled())
@@ -1981,7 +1981,7 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
         
     if (IsValidRef(GraphicsPSO->PixelShader))
     {
-    	SetResourcesFromTables(GraphicsPSO->PixelShader, CrossCompiler::SHADER_STAGE_PIXEL);
+    	SetResourcesFromTables(GraphicsPSO->PixelShader, CrossCompiler::SHADER_STAGE_PIXEL, Tracker);
         GetShaderParameters(EMetalShaderStages::Pixel).CommitPackedGlobals(this, Raster, EMetalShaderStages::Pixel, GraphicsPSO->PixelShader->Bindings);
 #if METAL_USE_METAL_SHADER_CONVERTER
 		if(IsMetalBindlessEnabled())
@@ -1993,11 +1993,11 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
 }
 
 template<typename TEnc>
-void FMetalStateCache::CommitComputeResources(TEnc* Compute)
+void FMetalStateCache::CommitComputeResources(TEnc* Compute, RHIValidation::FTracker* Tracker)
 {
 	check(IsValidRef(ComputeShader));
 
-	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE);
+	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE, Tracker);
 	
 	if(!OverriddenDescriptorHeap)
 	{
@@ -2014,12 +2014,12 @@ void FMetalStateCache::CommitComputeResources(TEnc* Compute)
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 template<typename TEnc>
-FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer(TEnc* Compute)
+FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer(TEnc* Compute, RHIValidation::FTracker* Tracker)
 {
 	check(IsValidRef(ComputeShader));
 	check(IsMetalBindlessEnabled() && OverriddenDescriptorHeap == nullptr);
 
-	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE);
+	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE, Tracker);
 	GetShaderParameters(EMetalShaderStages::Compute).CommitPackedGlobals(this, Compute, EMetalShaderStages::Compute, ComputeShader->Bindings);
 
 	const uint32 NumCBVs = ComputeShader->Bindings.RSNumCBVs;
@@ -2746,8 +2746,8 @@ void FMetalStateCache::ClearPreviousComputeState()
 	template void FMetalStateCache::SetRenderStoreActions<TEnc>(TEnc*); \
 	template void FMetalStateCache::SetRenderPipelineState<TEnc>(TEnc*); \
 	template void FMetalStateCache::SetComputePipelineState<TEnc>(TEnc*); \
-	template void FMetalStateCache::CommitRenderResources<TEnc>(TEnc*); \
-	template void FMetalStateCache::CommitComputeResources<TEnc>(TEnc*); \
+	template void FMetalStateCache::CommitRenderResources<TEnc>(TEnc*, RHIValidation::FTracker*); \
+	template void FMetalStateCache::CommitComputeResources<TEnc>(TEnc*, RHIValidation::FTracker*); \
 	template void FMetalStateCache::CommitResourceTable<TEnc>(EMetalShaderStages const, MTL::FunctionType const, TEnc*);
 
 METAL_INSTANTIATE_STATECACHE(FMetal3CommandEncoder)
@@ -2755,7 +2755,7 @@ METAL_INSTANTIATE_STATECACHE(FMetal4CommandEncoder)
 #undef METAL_INSTANTIATE_STATECACHE
 
 #if METAL_USE_METAL_SHADER_CONVERTER
-template FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer<FMetal4CommandEncoder>(FMetal4CommandEncoder*);
+template FMetalTransientAllocation FMetalStateCache::BuildComputeTopLevelArgumentBuffer<FMetal4CommandEncoder>(FMetal4CommandEncoder*, RHIValidation::FTracker*);
 template void FMetalStateCache::IRMapVertexBuffers<FMetal3CommandEncoder>(FMetal3CommandEncoder*, bool);
 template void FMetalStateCache::IRMapVertexBuffers<FMetal4CommandEncoder>(FMetal4CommandEncoder*, bool);
 template void FMetalStateCache::FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel, FMetal3CommandEncoder>(FMetal3CommandEncoder*);

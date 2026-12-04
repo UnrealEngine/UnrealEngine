@@ -654,7 +654,16 @@ bool TMetalRHICommandContext<TEnc>::DispatchComputeShaderBundleNative(
 			}
 
 			FMetalShaderBundleComputeEntry& Entry = Entries[NumEntries++];
-			Entry.TopLevelArgumentBuffer = StateCache.BuildComputeTopLevelArgumentBuffer(&Encoder).GPUAddress;
+#if ENABLE_RHI_VALIDATION
+			Entry.TopLevelArgumentBuffer = StateCache.BuildComputeTopLevelArgumentBuffer(&Encoder, Tracker).GPUAddress;
+			if (Tracker)
+			{
+				// Drop this record's uniform buffer UAVs so they don't carry into the next record's checks.
+				Tracker->ResetUAVState(RHIValidation::EUAVMode::Compute);
+			}
+#else
+			Entry.TopLevelArgumentBuffer = StateCache.BuildComputeTopLevelArgumentBuffer(&Encoder, nullptr).GPUAddress;
+#endif
 			Entry.PipelineIndex = ShaderBundlePipelineIndices.FindChecked(ComputeShader);
 			Entry.RecordIndex = Dispatch.RecordIndex;
 			Entry.ThreadsPerThreadgroupX = ComputeShader->NumThreadsX;
@@ -1256,7 +1265,11 @@ void TMetalRHICommandContext<TEnc>::CommitRenderResourceTables()
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalCommitRenderResourceTablesTime);
 
-	StateCache.CommitRenderResources(&Encoder);
+#if ENABLE_RHI_VALIDATION
+	StateCache.CommitRenderResources(&Encoder, Tracker);
+#else
+	StateCache.CommitRenderResources(&Encoder, nullptr);
+#endif
 
 	if(!IsMetalBindlessEnabled())
 	{
@@ -1355,7 +1368,11 @@ void TMetalRHICommandContext<TEnc>::PrepareToDispatch()
 	check(Encoder.IsComputeCommandEncoderActive());
 
 	// Bind shader resources
-	StateCache.CommitComputeResources(&Encoder);
+#if ENABLE_RHI_VALIDATION
+	StateCache.CommitComputeResources(&Encoder, Tracker);
+#else
+	StateCache.CommitComputeResources(&Encoder, nullptr);
+#endif
 
 	if(!IsMetalBindlessEnabled())
 	{
