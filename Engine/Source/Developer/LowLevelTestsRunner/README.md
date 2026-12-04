@@ -501,41 +501,6 @@ Called once after all tests in group Oranges, use for one-time cleanup.
 Called once after all groups, use for global cleanup.
 ```
 
-### Expected Log Lines
-
-A negative test often makes the code under test log an error or a warning on purpose. CI parses the test output and reports such lines even when the test passes. Declare them with the macros of `Tests/ExpectedLogs.h` instead of lowering the verbosity of the log category:
-
-```cpp
-#include "Tests/ExpectedLogs.h"
-
-TEST_CASE("Request to an unknown host fails")
-{
-	// Around a call: the call must log a matching line at least once
-	CHECK_LOG(LogHttp, Warning, TEXT("could not resolve host"), Request->ProcessRequest());
-
-	// Until the end of the block: exactly two matching lines
-	EXPECT_LOG(LogHttp, Warning, TEXT("completed with reason"), FExpectedLogCount::Exactly(2));
-	// ... code which logs them ...
-}
-```
-
-Explicit test modules, which are built without `WITH_LOW_LEVEL_TESTS`, include `TestMacros/ExpectedLogs.h` instead, as they do `TestMacros/Assertions.h`.
-
-| Macro | Expects |
-| --- | --- |
-| `CHECK_LOG` / `REQUIRE_LOG` | the call logs a matching line at least once |
-| `CHECK_LOG_TIMES` | the call logs a matching line exactly the given number of times |
-| `CHECK_NO_LOG` | the call does not log a matching line |
-| `EXPECT_LOG` | until the end of the block, one matching line, or the given `FExpectedLogCount` |
-| `EXPECT_LOG_ANY` | until the end of the block, any number of matching lines, including none |
-| `EXPECT_NO_LOG` | until the end of the block, no matching line |
-
-A line matches when it has the category and verbosity given, and its message contains the pattern, ignoring case. A matching line is counted, then treated as a `Verbose` line of its category: written to the test output as `Verbose` when the category logs Verbose lines (for instance with `-LogCmds="LogHttp Verbose"`), and not written otherwise, so CI does not report it. Only Display, Warning and Error lines, which are written through `GWarn`, are kept out of the output; lines of other verbosities are counted and written as they are. Lines logged from other threads are counted as they are logged.
-
-A count is an `FExpectedLogCount`: `Exactly(N)`, `Never()`, `AtLeastOnce()` or `AnyNumber()`.
-
-The macros are built on `FExpectedLogScope` (`Tests/WarnFilterScope.h`), which counts and filters without failing the test, and `UE::LowLevelTests::FExpectedLog`, which a fixture can hold for the lines its teardown logs. `FExpectedLogScope` can also match the whole message (`EAutomationExpectedMessageFlags::Exact`), as the expected messages of automation tests do, or a regular expression (`EExpectedLogPattern::Regex`), which needs ICU.
-
 ## Guidelines for Writing and Organizing Tests
 
 ### Naming Conventions for Files and Folders
