@@ -49,7 +49,7 @@ bool FMeshPaintModeLifecycleTest::RunTest(const FString& Parameters)
 
 	GLevelEditorModeTools().ActivateMode(FName(TEXT("MeshPaintMode")));
 	UMeshPaintMode* Mode = UMeshPaintMode::GetMeshPaintMode();
-	if (TestNotNull(TEXT("The mode opened"), Mode))
+	if (TestNotNull(TEXT("The mode opened"), Mode) && Mode != nullptr)
 	{
 		UE::MeshPaintingToolset::FMeshPaintSelection* Selection = Mode->GetSelection();
 		TestNotNull(TEXT("The open mode has a selection"), Selection);

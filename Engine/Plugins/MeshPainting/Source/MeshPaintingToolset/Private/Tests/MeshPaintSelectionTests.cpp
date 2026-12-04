@@ -45,14 +45,15 @@ namespace UE::MeshPaintingToolset::Tests
 
 		~FSelectionTestScene()
 		{
+			if (World == nullptr)
+			{
+				return;
+			}
 			if (IsValid(Actor))
 			{
 				World->DestroyActor(Actor);
 			}
-			if (World != nullptr)
-			{
-				World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
-			}
+			World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
 		}
 
 		UWorld* World = nullptr;

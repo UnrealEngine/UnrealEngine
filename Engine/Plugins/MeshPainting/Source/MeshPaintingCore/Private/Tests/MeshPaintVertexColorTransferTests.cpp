@@ -29,6 +29,10 @@ namespace UE::MeshPaintingCore::Tests
 
 		~FVertexColorTransferScene()
 		{
+			if (World == nullptr)
+			{
+				return;
+			}
 			for (AStaticMeshActor* Actor : Actors)
 			{
 				if (IsValid(Actor))
@@ -36,10 +40,7 @@ namespace UE::MeshPaintingCore::Tests
 					World->DestroyActor(Actor);
 				}
 			}
-			if (World != nullptr)
-			{
-				World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
-			}
+			World->GetOutermost()->SetDirtyFlag(bLevelWasDirty);
 		}
 
 		UStaticMeshComponent* AddComponent(UStaticMesh* InMesh)
