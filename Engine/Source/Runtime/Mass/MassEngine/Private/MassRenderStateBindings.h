@@ -58,6 +58,7 @@ struct FMassRenderStateBinding
 	/**
 	 * Builds the derived fragments for one chunk of the setup query and queues their addition,
 	 * or tags an entity the kind cannot present.
+	 * May leave a chunk untouched: its entities keep matching the setup query, so a later pass sets them up.
 	 */
 	void (*SetupChunk)(FMassExecutionContext& Context, FMassEntityManager& EntityManager);
 };

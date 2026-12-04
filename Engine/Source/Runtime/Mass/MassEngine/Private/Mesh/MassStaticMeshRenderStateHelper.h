@@ -97,6 +97,14 @@ protected:
 	/** The category authored on the entity's FMassVisualizationMeshFragment, or the primitive default when it carries none. */
 	virtual FName GetMeshDrawCommandStatsCategory() const override;
 	virtual bool HasStreamableRenderAssets() const override;
+#if WITH_EDITOR
+	/**
+	 * Pending while the mesh compiles.
+	 * A creation that reads a mesh property an async build keeps locked finishes the build before returning.
+	 * The instanced static mesh group does so for its bounds.
+	 */
+	virtual EMassRenderStatePreCreateResult PreCreateRenderState() override;
+#endif // WITH_EDITOR
 	//~ End FMassPrimitiveRenderStateHelper interface
 
 	//~ Begin FMassMeshRenderStateHelper interface
@@ -175,6 +183,21 @@ protected:
 	 * RenderStateDirty rewrites everything: it carries no information about what moved.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+#if WITH_EDITOR
+	/**
+	 * Leaves a change for later while the authored mesh compiles and no render state is live, and answers RebuildProxy without refreshing.
+	 * RefreshFromFragments reads the bounds and the render data of the mesh, which an async build keeps locked.
+	 * The create pass keeps asking an entity whose gate is open, and PreCreateRenderState refreshes everything once the build is done.
+	 * A gated-out entity keeps the change until its next one.
+	 */
+	virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+
+	/**
+	 * Refreshes everything from the fragments ahead of the creation when ApplyChangesInPlace left a change for later.
+	 * Pending until then while the authored mesh compiles.
+	 */
+	virtual EMassRenderStatePreCreateResult PreCreateRenderState() override;
+#endif // WITH_EDITOR
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	//~ End FMassPrimitiveRenderStateHelper interface
@@ -183,4 +206,12 @@ protected:
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() override;
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const override;
 	//~ End FMassBaseStaticMeshRenderStateHelper interface
+
+#if WITH_EDITOR
+	/** Tests the mesh of FMassStaticMeshFragment, which a mesh swap left for later makes differ from the mesh of the desc. */
+	bool IsAuthoredMeshCompiling() const;
+
+	/** Set when ApplyChangesInPlace left a change for later, until everything is refreshed from the fragments. */
+	bool bRefreshBeforeCreate = false;
+#endif // WITH_EDITOR
 };

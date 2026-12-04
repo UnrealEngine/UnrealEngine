@@ -255,6 +255,15 @@ void FMassBaseStaticMeshRenderStateHelper::PostStaticMeshCompilation()
 {
 	MarkRenderStateDirty();
 }
+
+EMassRenderStatePreCreateResult FMassBaseStaticMeshRenderStateHelper::PreCreateRenderState()
+{
+	if (const UStaticMesh* StaticMesh = GetStaticMesh(); StaticMesh && StaticMesh->IsCompiling())
+	{
+		return EMassRenderStatePreCreateResult::Pending;
+	}
+	return Super::PreCreateRenderState();
+}
 #endif // WITH_EDITOR
 
 UStaticMesh* FMassBaseStaticMeshRenderStateHelper::GetStaticMesh() const
@@ -447,6 +456,47 @@ FMassRenderStaticMeshFragment& FMassStaticMeshRenderStateHelper::GetMutableRende
 {
 	return GetEntityManager().GetFragmentDataChecked<FMassRenderStaticMeshFragment>(EntityHandle);
 }
+
+#if WITH_EDITOR
+bool FMassStaticMeshRenderStateHelper::IsAuthoredMeshCompiling() const
+{
+	const FMassStaticMeshFragment* StaticMeshFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>(EntityHandle);
+	const UStaticMesh* StaticMesh = StaticMeshFragment ? StaticMeshFragment->Mesh.Get() : nullptr;
+	return StaticMesh && StaticMesh->IsCompiling();
+}
+
+EMassRenderStatePreCreateResult FMassStaticMeshRenderStateHelper::PreCreateRenderState()
+{
+	if (bRefreshBeforeCreate)
+	{
+		if (IsAuthoredMeshCompiling())
+		{
+			return EMassRenderStatePreCreateResult::Pending;
+		}
+		// Ahead of Super, which tests the mesh of the desc: a mesh swap left for later makes it differ from the authored one.
+		bRefreshBeforeCreate = false;
+		RefreshFromFragments(EMassRenderStateChange::RenderStateDirty);
+	}
+	return Super::PreCreateRenderState();
+}
+
+EMassRenderStateApplyResult FMassStaticMeshRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+{
+	if (!IsRenderStateCreated() && IsAuthoredMeshCompiling())
+	{
+		// RebuildProxy takes the created tag off an entity whose gate is open, so the create pass asks it again.
+		bRefreshBeforeCreate = true;
+		return EMassRenderStateApplyResult::RebuildProxy;
+	}
+	if (bRefreshBeforeCreate)
+	{
+		// The build ended and another change came before a create pass took the one left for later.
+		bRefreshBeforeCreate = false;
+		return Super::ApplyChangesInPlace(Changes | EMassRenderStateChange::RenderStateDirty, Context);
+	}
+	return Super::ApplyChangesInPlace(Changes, Context);
+}
+#endif // WITH_EDITOR
 
 void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
 {

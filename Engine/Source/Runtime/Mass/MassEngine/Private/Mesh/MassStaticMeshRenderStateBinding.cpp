@@ -40,6 +40,14 @@ namespace UE::MassEngine::RenderState
 		static void SetupChunk(FMassExecutionContext& Context, FMassEntityManager& EntityManager)
 		{
 			const FMassStaticMeshFragment& StaticMeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
+#if WITH_EDITOR
+			if (const UStaticMesh* StaticMesh = StaticMeshFragment.Mesh.Get(); StaticMesh && StaticMesh->IsCompiling())
+			{
+				// Reading the bounds or the render data of a compiling mesh waits for its build.
+				// The entities keep matching the setup query, so a pass after the build sets them up.
+				return;
+			}
+#endif // WITH_EDITOR
 			const FMassVisualizationMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassVisualizationMeshFragment>();
 			const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = Context.GetConstSharedFragmentPtr<FMassOverrideMaterialsFragment>();
 #if WITH_EDITOR
