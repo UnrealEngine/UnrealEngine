@@ -363,8 +363,8 @@ private:
 
 	struct FRemoteExecutionState
 	{
-		const FBuildAction& BuildAction;
-		const FOptionalBuildInputs& BuildInputs;
+		FBuildAction BuildAction;
+		FOptionalBuildInputs BuildInputs;
 		const FBuildWorker& BuildWorker;
 		IBuild& BuildSystem;
 		IRequestOwner& Owner;
