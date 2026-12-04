@@ -2,6 +2,7 @@
 
 #include "EditApi/NiagaraEditApiSubsystem.h"
 
+#include "EditApi/NiagaraEditApiAssets.h"
 #include "EditApi/NiagaraEditApiCodeModules.h"
 #include "EditApi/NiagaraEditApiCompilation.h"
 #include "EditApi/NiagaraEditApiEmitters.h"
@@ -20,6 +21,7 @@
 void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Assets = NewObject<UNiagaraEditApiAssets>(this);
 	CodeModules = NewObject<UNiagaraEditApiCodeModules>(this);
 	Compilation = NewObject<UNiagaraEditApiCompilation>(this);
 	Emitters = NewObject<UNiagaraEditApiEmitters>(this);

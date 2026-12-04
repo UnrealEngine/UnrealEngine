@@ -1,0 +1,148 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AssetOperations/NiagaraAssetCreation.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/Array.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraGraph.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraSystem.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+
+BEGIN_DEFINE_SPEC(FNiagaraAssetCreationSpec, "Niagara.Editor.AssetOperations.AssetCreation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	FString Folder;
+	TStrongObjectPtr<UNiagaraSystem> System;
+	TStrongObjectPtr<UNiagaraEmitter> Emitter;
+END_DEFINE_SPEC(FNiagaraAssetCreationSpec)
+
+void FNiagaraAssetCreationSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Folder = TEXT("/Game/Automation/NiagaraCreation_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	});
+
+	AfterEach([this]()
+	{
+		if (System.IsValid())
+		{
+			System->KillAllActiveCompilations();
+		}
+		for (UObject* Asset : { static_cast<UObject*>(System.Get()), static_cast<UObject*>(Emitter.Get()) })
+		{
+			if (Asset != nullptr)
+			{
+				FAssetRegistryModule::AssetDeleted(Asset);
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->GetOutermost()->SetDirtyFlag(false);
+				Asset->MarkAsGarbage();
+			}
+		}
+		System.Reset();
+		Emitter.Reset();
+	});
+
+	It("Returns registered unsaved assets with the factory graphs", [this]()
+	{
+		FText Error;
+		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Created"), Folder, Error));
+		if (!TestNotNull(TEXT("System created"), System.Get()))
+		{
+			AddError(Error.ToString());
+			return;
+		}
+		TestTrue(TEXT("Success clears diagnostic"), Error.IsEmpty());
+		TestEqual(TEXT("Exact system destination"), System->GetPathName(), Folder + TEXT("/NS_Created.NS_Created"));
+		TestTrue(TEXT("System package is dirty"), System->GetOutermost()->IsDirty());
+		TestFalse(TEXT("Creation does not save"), FPackageName::DoesPackageExist(System->GetOutermost()->GetName()));
+		TestTrue(TEXT("New system has no emitter instances"), System->GetEmitterHandles().IsEmpty());
+		const UNiagaraScriptSource* SystemSource = Cast<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource());
+		if (TestNotNull(TEXT("System graph source"), SystemSource) && TestNotNull(TEXT("System graph"), SystemSource->NodeGraph.Get()))
+		{
+			TestNotNull(TEXT("System spawn output initialized"), SystemSource->NodeGraph->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript));
+			TestNotNull(TEXT("System update output initialized"), SystemSource->NodeGraph->FindOutputNode(ENiagaraScriptUsage::SystemUpdateScript));
+		}
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(System->GetOutermost()->GetFName(), Assets);
+		TestEqual(TEXT("Registered before return"), Assets.Num(), 1);
+
+		Emitter.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Created"), Folder, Error));
+		if (!TestNotNull(TEXT("Emitter created"), Emitter.Get()))
+		{
+			AddError(Error.ToString());
+			return;
+		}
+		TestEqual(TEXT("Exact emitter destination"), Emitter->GetPathName(), Folder + TEXT("/NE_Created.NE_Created"));
+		const FVersionedNiagaraEmitterData* Data = Emitter->GetLatestEmitterData();
+		if (TestNotNull(TEXT("Emitter version initialized"), Data))
+		{
+			const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Data->GraphSource);
+			if (TestNotNull(TEXT("Emitter graph source"), Source) && TestNotNull(TEXT("Emitter graph"), Source->NodeGraph.Get()))
+			{
+				TestNotNull(TEXT("Particle spawn output initialized"), Source->NodeGraph->FindOutputNode(ENiagaraScriptUsage::ParticleSpawnScript));
+				TestNotNull(TEXT("Particle update output initialized"), Source->NodeGraph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript));
+			}
+			TestFalse(TEXT("Default renderer initialized"), Data->GetRenderers().IsEmpty());
+		}
+		TestTrue(TEXT("Emitter creation does not insert an instance"), System->GetEmitterHandles().IsEmpty());
+	});
+
+	It("Rejects invalid destinations before creating a package", [this]()
+	{
+		struct FInvalidDestination
+		{
+			FString Name;
+			FString Path;
+		};
+		const FInvalidDestination Cases[] = {
+			{ TEXT(""), Folder },
+			{ TEXT("None"), Folder },
+			{ TEXT("Invalid Name"), Folder },
+			{ FString::ChrN(NAME_SIZE, 'A'), Folder },
+			{ TEXT("NS_Invalid"), TEXT("Relative/Folder") },
+			{ TEXT("NS_Invalid"), TEXT("/UnMountedNiagaraTest/Folder") },
+			{ TEXT("NS_Invalid"), Folder + TEXT("/") },
+			{ TEXT("NS_Invalid"), Folder + TEXT("/../Other") }
+		};
+		for (const FInvalidDestination& Destination : Cases)
+		{
+			FText Error;
+			TestNull(TEXT("Invalid system destination rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(Destination.Name, Destination.Path, Error));
+			TestFalse(TEXT("System rejection explains failure"), Error.IsEmpty());
+			TestNull(TEXT("Invalid emitter destination rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(Destination.Name, Destination.Path, Error));
+			TestFalse(TEXT("Emitter rejection explains failure"), Error.IsEmpty());
+		}
+		TestNull(TEXT("No normalized package created"), FindPackage(nullptr, *(Folder + TEXT("/NS_Invalid"))));
+	});
+
+	It("Preserves an occupied destination across either asset kind", [this]()
+	{
+		FText Error;
+		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, Error));
+		if (!TestNotNull(TEXT("Original system created"), System.Get()))
+		{
+			AddError(Error.ToString());
+			return;
+		}
+		System->GetOutermost()->SetDirtyFlag(false);
+		TestNull(TEXT("Duplicate system rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, Error));
+		TestTrue(TEXT("Collision diagnostic"), Error.ToString().Contains(TEXT("already exists")));
+		TestNull(TEXT("Different asset class rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NS_Occupied"), Folder, Error));
+		TestEqual(TEXT("Original object preserved"), FindObject<UNiagaraSystem>(nullptr, *System->GetPathName()), System.Get());
+		TestFalse(TEXT("Rejection does not dirty original"), System->GetOutermost()->IsDirty());
+	});
+}
+
+#endif

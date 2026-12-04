@@ -7,6 +7,7 @@
 
 #include "NiagaraEditApiSubsystem.generated.h"
 
+class UNiagaraEditApiAssets;
 class UNiagaraEditApiCodeModules;
 class UNiagaraEditApiCompilation;
 class UNiagaraEditApiEmitters;
@@ -32,6 +33,9 @@ class UNiagaraEditApiSubsystem : public UEditorSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiAssets> Assets;
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiCodeModules> CodeModules;
