@@ -6,7 +6,7 @@
 
 #include "Containers/Array.h"
 #include "TestHarness.h"
-#include "Tests/WarnFilterScope.h"
+#include "Tests/ExpectedLogs.h"
 
 namespace UE::DerivedData
 {
@@ -141,7 +141,7 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 		CHECK(TestFindGraph(TEXT("TestCacheGraph8"), TEXT("(TestStore1)")));
 
 		{
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache graph 'TestCacheGraph9' is deprecated. Use TestCacheGraph1.");
+			EXPECT_LOG(LogDerivedDataCache, Warning, TEXT("The cache graph 'TestCacheGraph9' is deprecated. Use TestCacheGraph1."), FExpectedLogCount::AtLeastOnce());
 			CHECK(TestFindGraph(TEXT("TestCacheGraph9"), TEXT("(TestStore1)")));
 		}
 
@@ -196,7 +196,7 @@ TEST_CASE("DerivedData::CacheConfig", "[DerivedData]")
 		CHECK(TestFindStore(TEXT("TestStore1"), TEXT("TestCacheGraph8"), TEXT("(Key1=Store1Value, Key2=Store1Value, ValueOnly, (X=\"A=1, \\\"B\\\"=2, C=3\"))")));
 
 		{
-			CHECK_LOG_SCOPE(LogDerivedDataCache, Warning, "The cache store 'TestStore7' is deprecated. Use TestStore1.");
+			EXPECT_LOG(LogDerivedDataCache, Warning, TEXT("The cache store 'TestStore7' is deprecated. Use TestStore1."), FExpectedLogCount::AtLeastOnce());
 			CHECK(TestFindStore(TEXT("TestStore7"), nullptr, TEXT("(Key1=Store1Value, Key2=Store1Value, ValueOnly, (X=\"A=1, \\\"B\\\"=2, C=3\"))")));
 		}
 
