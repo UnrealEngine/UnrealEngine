@@ -71,6 +71,8 @@ private:
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
 	FTSTicker::FDelegateHandle CoreTickerHandle;
+	/** Ticker that shows the first-use prompt; valid while the prompt is waiting to be shown. */
+	FTSTicker::FDelegateHandle AutoStartPromptTickerHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
 	FOnActivatedDelegate OnActivatedDelegate;
 	FOnCompileFinishedDelegate OnCompileFinishedDelegate;

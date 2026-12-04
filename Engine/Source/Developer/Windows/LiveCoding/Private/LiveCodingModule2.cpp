@@ -8,6 +8,7 @@
 #include "BuildSettings.h"
 #include "Algo/Sort.h"
 #include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "ISettingsModule.h"
@@ -1147,6 +1148,8 @@ void FLiveCodingModule::ShutdownModule()
 	}
 
 	StopTicking();
+	FTSTicker::RemoveTicker(AutoStartPromptTickerHandle);
+	AutoStartPromptTickerHandle.Reset();
 	bEnableRequested = false;
 	bEnabledForSession = false;
 	if (Agent)
@@ -1362,17 +1365,20 @@ void FLiveCodingModule::RunAfterAutoStartPrompt(TUniqueFunction<void(FLiveCoding
 		return;
 	}
 
-	// Shown from a game thread task, so the modal dialog never runs inside the caller. Live Coding is started after the
+	// Shown from the core ticker, so the modal dialog never runs inside the caller. Live Coding is started after the
 	// answer, so the Broker window does not take the focus from the dialog.
-	AsyncTask(ENamedThreads::GameThread, [Action = MoveTemp(Action)]() mutable
+	AutoStartPromptTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("LiveCodingAutoStartPrompt"), 0.0f, [this, Action = MoveTemp(Action)](float) mutable
 	{
-		FLiveCodingModule* Module = GLiveCodingModule.Load();
-		if (Module == nullptr || Module->bShuttingDown.Load())
+		// A modal dialog opened inside a game thread task blocks the task queue, and its modal loop cannot process that queue again.
+		if (FTaskGraphInterface::Get().IsThreadProcessingTasks(ENamedThreads::GameThread))
 		{
-			return;
+			return true;
 		}
-		Module->ShowAutoStartPrompt();
-		Action(*Module);
+
+		AutoStartPromptTickerHandle.Reset();
+		ShowAutoStartPrompt();
+		Action(*this);
+		return false;
 	});
 }
 
