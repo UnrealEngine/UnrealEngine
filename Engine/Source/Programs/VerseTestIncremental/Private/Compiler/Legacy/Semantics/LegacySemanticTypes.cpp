@@ -27,6 +27,8 @@
 #include "Compiler/Legacy/Semantics/TypeVariable.h"
 #include "Compiler/Legacy/Semantics/UnknownType.h"
 
+#include <cinttypes> // for PRId64
+
 static TAutoConsoleVariable<int32> CVarVerseMaxConstrainDepth(
     TEXT("Verse.MaxConstrainDepth"),
     512,
@@ -424,7 +426,7 @@ CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TAr
     if (GetMin() == GetMax())
     {
         ULANG_ASSERT(GetMin().IsFinite()); // There shouldn't be a way to get a CIntType where both sides are the same infinity.
-        DestCode.AppendFormat("type{%lld}", static_cast<long long>(GetMin().GetFiniteInt()));
+        DestCode.AppendFormat("type{%" PRId64 "}", GetMin().GetFiniteInt());
         return DestCode.MoveToString();
     }
 
@@ -433,14 +435,14 @@ CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TAr
 
     if (GetMin().IsFinite())
     {
-        DestCode.AppendFormat("%lld <= _X", static_cast<long long>(GetMin().GetFiniteInt()));
+        DestCode.AppendFormat("%" PRId64 " <= _X", GetMin().GetFiniteInt());
         Separator = ", ";
     }
 
     if (GetMax().IsFinite())
     {
         DestCode.Append(Separator);
-        DestCode.AppendFormat("_X <= %lld", static_cast<long long>(GetMax().GetFiniteInt()));
+        DestCode.AppendFormat("_X <= %" PRId64, GetMax().GetFiniteInt());
     }
     DestCode.Append("}");
     return DestCode.MoveToString();

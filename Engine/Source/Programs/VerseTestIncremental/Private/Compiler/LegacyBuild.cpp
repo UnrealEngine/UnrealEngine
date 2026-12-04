@@ -22,6 +22,8 @@
 #include "Compiler/Legacy/Syntax/VstNode.h"
 #include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
+#include <cinttypes>
+
 struct FLegacyBuild::FImpl
 {
 	uLang::TSPtr<VerseLegacy::CProgramBuildManager> BuildManager;
@@ -189,7 +191,7 @@ static void ListDataDefinitionFacts(const VerseLegacy::CSemanticProgram& Program
 		const uLang::CUTF8String Type = Number.GetResultType(Program)->AsCode();
 		AddFact(Number, Number.IsFloat()
 			? uLang::CUTF8String("number %.17g  type %s", Number.GetFloatValue(), Type.AsCString())
-			: uLang::CUTF8String("number %lld  type %s", static_cast<long long>(Number.GetIntValue()), Type.AsCString()));
+			: uLang::CUTF8String("number %" PRId64 "  type %s", Number.GetIntValue(), Type.AsCString()));
 	}
 }
 
