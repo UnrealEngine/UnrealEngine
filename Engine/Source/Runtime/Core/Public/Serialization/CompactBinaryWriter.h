@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Insertable.h"
+#include "Concepts/Integral.h"
+#include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
@@ -11,9 +14,6 @@
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "Serialization/CompactBinary.h"
-#include "Templates/Requires.h"
-
-#include <type_traits>
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -408,16 +408,16 @@ public:
 		return *this;
 	}
 
-	// SIZE_T and SSIZE_T can be types distinct from the fixed-size integers above (on Unix-like platforms size_t is
-	// unsigned long while uint64 is unsigned long long), so they get their own overloads only where they are distinct.
-	template <typename SizeType UE_REQUIRES(std::is_same_v<SizeType, SIZE_T> && !std::is_same_v<SIZE_T, uint64> && !std::is_same_v<SIZE_T, uint32>)>
+	template <UE::CIntegral SizeType>
+		requires (UE::CSameAs<SizeType, SIZE_T> && !UE::CSameAs<SizeType, uint64> && !UE::CSameAs<SizeType, uint32>)
 	UE_REWRITE FCbWriter& operator<<(SizeType Value)
 	{
 		AddInteger(static_cast<uint64>(Value));
 		return *this;
 	}
 
-	template <typename SignedSizeType UE_REQUIRES(std::is_same_v<SignedSizeType, SSIZE_T> && !std::is_same_v<SSIZE_T, int64> && !std::is_same_v<SSIZE_T, int32>)>
+	template <UE::CIntegral SignedSizeType>
+		requires (UE::CSameAs<SignedSizeType, SSIZE_T> && !UE::CSameAs<SignedSizeType, int64> && !UE::CSameAs<SignedSizeType, int32>)
 	UE_REWRITE FCbWriter& operator<<(SignedSizeType Value)
 	{
 		AddInteger(static_cast<int64>(Value));
@@ -474,8 +474,8 @@ public:
 	CORE_API FCbWriter& operator<<(const FUtf8String& Value);
 	CORE_API FCbWriter& operator<<(FName Value);
 
-	template <typename T, typename Allocator,
-		std::void_t<decltype(std::declval<FCbWriter&>() << std::declval<const T&>())>* = nullptr>
+	template <typename T, typename Allocator>
+		requires UE::CInsertable<FCbWriter, const T>
 	inline FCbWriter& operator<<(const TArray<T, Allocator>& Value)
 	{
 		BeginArray();
