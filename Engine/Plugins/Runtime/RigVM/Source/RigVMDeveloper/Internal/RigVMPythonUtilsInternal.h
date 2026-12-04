@@ -22,7 +22,7 @@
 		Class, \
 		[]() \
 		{ \
-			struct FFunctionNameCheck : ClassName \
+			struct FFunctionNameCheck final : ClassName \
 			{ \
 				FFunctionNameCheck() = delete; \
 				using ClassName::FunctionName; \
