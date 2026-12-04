@@ -624,7 +624,7 @@ void FNiagaraEditApiCompilationSpec::Define()
 			return;
 		}
 		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter()));
-		UE::Niagara::AssetOperations::DeleteEmitters(*System, { System->GetEmitterHandles()[0].GetId() }, false);
+		UE::Niagara::AssetOperations::DeleteEmitter(*System, System->GetEmitterHandles()[0], false);
 		HandleId = UE::Niagara::AssetOperations::AddStatelessEmitter(*System, FName(TEXT("Lightweight")), false);
 		if (!TestTrue(TEXT("A lightweight emitter is added"), HandleId.IsValid()))
 		{

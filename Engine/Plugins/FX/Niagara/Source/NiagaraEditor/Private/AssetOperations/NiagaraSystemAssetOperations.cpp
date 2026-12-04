@@ -296,6 +296,11 @@ void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds,
 	FinishEmitterListChange(System);
 }
 
+void DeleteEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, bool bShouldTransact)
+{
+	DeleteEmitters(System, TSet<FGuid>{ EmitterHandle.GetId() }, bShouldTransact);
+}
+
 bool ValidateEmitterName(const FString& Name, FText& OutError)
 {
 	if (Name.Len() >= NAME_SIZE)
@@ -372,30 +377,32 @@ FName MakeAllowedEmitterName(FName BaseName)
 	return BaseString.IsEmpty() ? FName(TEXT("NewEmitter")) : FName(*(BaseString.Left(NAME_SIZE - 1 - Suffix.Len()) + Suffix));
 }
 
-bool SetEmitterEnabled(UNiagaraSystem& System, const FGuid& EmitterHandleId, bool bEnabled, bool bRequestRecompile, bool bShouldTransact)
+bool SetEmitterEnabled(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, bool bEnabled, bool bRequestRecompile, bool bShouldTransact)
 {
-	for (FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
+	FNiagaraEmitterHandle* StoredHandle = Private::FindHandle(System, EmitterHandleId);
+	if (StoredHandle == nullptr || StoredHandle->GetIsEnabled() == bEnabled)
 	{
-		if (EmitterHandle.GetId() == EmitterHandleId)
-		{
-			if (EmitterHandle.GetIsEnabled() == bEnabled)
-			{
-				return false;
-			}
-			FScopedTransaction ScopedTransaction(LOCTEXT("SetEmitterEnabled", "Change emitter enabled state"), bShouldTransact);
-			System.Modify();
-			EmitterHandle.SetIsEnabled(bEnabled, System, bRequestRecompile);
-			OnEmitterEnabledChanged().Broadcast(System, EmitterHandleId);
-			return true;
-		}
+		return false;
 	}
-	return false;
+	FScopedTransaction ScopedTransaction(LOCTEXT("SetEmitterEnabled", "Change emitter enabled state"), bShouldTransact);
+	System.Modify();
+	StoredHandle->SetIsEnabled(bEnabled, System, bRequestRecompile);
+	OnEmitterEnabledChanged().Broadcast(System, EmitterHandleId);
+	return true;
 }
 
-bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName NewName, bool bShouldTransact)
+bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, bool bShouldTransact)
 {
 	FText NameError;
 	if (!ValidateEmitterName(NewName, NameError))
+	{
+		return false;
+	}
+
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
+	FNiagaraEmitterHandle* StoredHandle = Private::FindHandle(System, EmitterHandleId);
+	if (StoredHandle == nullptr || StoredHandle->GetName().IsEqual(NewName, ENameCase::CaseSensitive, false))
 	{
 		return false;
 	}
@@ -409,25 +416,14 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 		}
 	}
 
-	for (FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
-	{
-		if (EmitterHandle.GetId() == EmitterHandleId)
-		{
-			if (EmitterHandle.GetName().IsEqual(NewName, ENameCase::CaseSensitive, false))
-			{
-				return false;
-			}
-			// The setter makes the sanitized name unique the same way, so an already unique allowed name passes through unchanged.
-			const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NewName.ToString()));
-			const FName AllowedName = Private::MakeUniqueAllowedEmitterName(SanitizedName, OtherEmitterNames);
-			FScopedTransaction ScopedTransaction(LOCTEXT("RenameEmitter", "Edit emitter name"), bShouldTransact);
-			System.Modify();
-			EmitterHandle.SetName(AllowedName, System);
-			OnEmitterRenamed().Broadcast(System, EmitterHandleId);
-			return true;
-		}
-	}
-	return false;
+	// The setter makes the sanitized name unique the same way, so an already unique allowed name passes through unchanged.
+	const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NewName.ToString()));
+	const FName AllowedName = Private::MakeUniqueAllowedEmitterName(SanitizedName, OtherEmitterNames);
+	FScopedTransaction ScopedTransaction(LOCTEXT("RenameEmitter", "Edit emitter name"), bShouldTransact);
+	System.Modify();
+	StoredHandle->SetName(AllowedName, System);
+	OnEmitterRenamed().Broadcast(System, EmitterHandleId);
+	return true;
 }
 
 FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact)

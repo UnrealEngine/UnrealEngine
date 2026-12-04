@@ -392,7 +392,7 @@ namespace
 		if (bRename)
 		{
 			// Through the operation, not the handle, so open views hear about the rename.
-			UE::Niagara::AssetOperations::RenameEmitter(*System, Handle.GetId(), FName(*NameStr), /*bShouldTransact=*/false);
+			UE::Niagara::AssetOperations::RenameEmitter(*System, Handle, FName(*NameStr), /*bShouldTransact=*/false);
 		}
 
 		if (JsonObject->HasField(TEXT("bIsEnabled")))
@@ -2435,7 +2435,7 @@ void UNiagaraExternalEditUtilities::AddEmitter(UNiagaraEmitter* TemplateEmitter,
 	FNiagaraEmitterHandle* EmitterHandle = System->GetEmitterHandles().FindByPredicate([&NewEmitterId](FNiagaraEmitterHandle& Handle) { return Handle.GetId() == NewEmitterId; });
 	if (EmitterHandle)
 	{
-		UE::Niagara::AssetOperations::RenameEmitter(*System, NewEmitterId, EmitterName, false);
+		UE::Niagara::AssetOperations::RenameEmitter(*System, *EmitterHandle, EmitterName, false);
 
 		FNiagaraExt_StackItemReference EmitterRef(System);
 		EmitterRef.SetEmitter(EmitterHandle);

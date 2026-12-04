@@ -1700,7 +1700,7 @@ namespace NiagaraDiffApplyPrivate
 		}
 		if (SourceHandle == nullptr)
 		{
-			UE::Niagara::AssetOperations::DeleteEmitters(TargetSystem, { TargetHandle->GetId() }, false); //-V595
+			UE::Niagara::AssetOperations::DeleteEmitter(TargetSystem, *TargetHandle, false); //-V595
 			Context.MarkTargetStacksChanged();
 			return true;
 		}
@@ -1841,7 +1841,7 @@ namespace NiagaraDiffApplyPrivate
 					OutError = FText::Format(LOCTEXT("EmitterNameTaken", "Another emitter in {0} is already called {1}; rename that one first."), FText::FromString(Context.GetTarget().GetName()), FText::FromName(SourceName));
 					return false;
 				}
-				if (!UE::Niagara::AssetOperations::RenameEmitter(Context.GetTarget(), TargetId, SourceName, false))
+				if (!UE::Niagara::AssetOperations::RenameEmitter(Context.GetTarget(), *TargetHandle, SourceName, false))
 				{
 					OutError = LOCTEXT("EmitterRenameFailed", "The emitter couldn't be renamed.");
 					return false;

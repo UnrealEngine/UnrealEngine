@@ -60,6 +60,9 @@ namespace UE::Niagara::AssetOperations
 
 	void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds, bool bShouldTransact = true);
 
+	/** DeleteEmitters for one emitter, addressed by its handle; the handle is matched to the system's by id. */
+	void DeleteEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, bool bShouldTransact = true);
+
 	/** False with a reason for empty text, text too long to become an FName, a reserved parameter namespace the emitter's own parameters alias to, or an HLSL keyword. Trailing _N numbers are ignored, as adding an emitter drops them. */
 	bool ValidateEmitterName(const FString& Name, FText& OutError);
 	bool ValidateEmitterName(FName Name, FText& OutError);
@@ -67,16 +70,16 @@ namespace UE::Niagara::AssetOperations
 	/** For names picked on the caller's behalf (asset names, copied legacy names): suffixes one ValidateEmitterName refuses instead of failing. */
 	FName MakeAllowedEmitterName(FName BaseName);
 
-	/** Missing handles and unchanged values return false without a transaction or notification. */
-	bool SetEmitterEnabled(UNiagaraSystem& System, const FGuid& EmitterHandleId, bool bEnabled, bool bRequestRecompile = true, bool bShouldTransact = true);
+	/** The handle is matched to the system's by id. Missing handles and unchanged values return false without a transaction or notification. */
+	bool SetEmitterEnabled(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, bool bEnabled, bool bRequestRecompile = true, bool bShouldTransact = true);
 
 	/**
-	 * Renames an emitter handle and broadcasts OnEmitterRenamed.
+	 * Renames an emitter handle, matched to the system's by id, and broadcasts OnEmitterRenamed.
 	 * Returns true when the native setter is invoked, even if name sanitization leaves the name unchanged.
 	 * Returns false for a missing handle, a name ValidateEmitterName refuses, or a case-sensitive match to the requested name before sanitization.
 	 * A name made unique against a reserved one (System001 when System001 is taken) is suffixed as MakeAllowedEmitterName does.
 	 */
-	bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName NewName, bool bShouldTransact = true);
+	bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, bool bShouldTransact = true);
 
 	/**
 	 * Adds a stateless emitter handle, ready to author: a unique name, one spawn info, the default template and a

@@ -142,7 +142,7 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 
 	It("Direct enabled-state edits without a view are undoable", [this]()
 	{
-		TestTrue(TEXT("Disable succeeds"), SetEmitterEnabled(*System, EmitterId, false, false));
+		TestTrue(TEXT("Disable succeeds"), SetEmitterEnabled(*System, System->GetEmitterHandle(0), false, false));
 		TestFalse(TEXT("Native handle is disabled"), System->GetEmitterHandle(0).GetIsEnabled());
 		TestEqual(TEXT("One undo entry"), Transactions->GetQueueLength(), 1);
 		TestTrue(TEXT("Undo succeeds"), GEditor->UndoTransaction());
@@ -162,7 +162,7 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 		TestEqual(TEXT("Other system deliberately shares the handle ID"), OtherSystem->GetEmitterHandle(0).GetId(), EmitterId);
 		TSharedRef<FNotifications> Other = Observe(CreateView(*OtherSystem));
 
-		TestTrue(TEXT("Direct disable succeeds"), SetEmitterEnabled(*System, EmitterId, false, false));
+		TestTrue(TEXT("Direct disable succeeds"), SetEmitterEnabled(*System, System->GetEmitterHandle(0), false, false));
 		TestEqual(TEXT("First view notified once"), First->Properties, 1);
 		TestEqual(TEXT("Second view notified once"), Second->Properties, 1);
 		TestFalse(TEXT("Listener observes the changed state"), First->bObservedEnabled);
@@ -172,15 +172,15 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 		TestEqual(TEXT("Other matching view observes editor change"), Second->Properties, 2);
 
 		FirstHandle->Reset();
-		SetEmitterEnabled(*System, EmitterId, false, false);
+		SetEmitterEnabled(*System, System->GetEmitterHandle(0), false, false);
 		TestEqual(TEXT("Reset view is detached"), First->Properties, 2);
 		FirstHandle->Initialize(Models[0], 0, {});
 		FirstHandle->Initialize(Models[0], 0, {});
-		SetEmitterEnabled(*System, EmitterId, true, false);
+		SetEmitterEnabled(*System, System->GetEmitterHandle(0), true, false);
 		TestEqual(TEXT("Repeated initialize installs one listener"), First->Properties, 3);
 		Models[0]->Cleanup();
 		Models.RemoveAt(0);
-		SetEmitterEnabled(*System, EmitterId, false, false);
+		SetEmitterEnabled(*System, System->GetEmitterHandle(0), false, false);
 		TestEqual(TEXT("Cleaned up view receives no event"), First->Properties, 3);
 		TestEqual(TEXT("Remaining live view receives all five changes"), Second->Properties, 5);
 		TestEqual(TEXT("Other handle is excluded"), OtherHandle->Properties, 0);
@@ -195,10 +195,10 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 		const struct FRejectedEdit
 		{
 			const TCHAR* Description;
-			FGuid Target;
+			FNiagaraEmitterHandle Target;
 		} Cases[] = {
-			{ TEXT("Unchanged enabled state is rejected"), EmitterId },
-			{ TEXT("Missing emitter is rejected"), FGuid::NewGuid() }
+			{ TEXT("Unchanged enabled state is rejected"), System->GetEmitterHandle(0) },
+			{ TEXT("Missing emitter is rejected"), FNiagaraEmitterHandle() }
 		};
 		for (const FRejectedEdit& Case : Cases)
 		{
@@ -214,7 +214,7 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 		const FGuid AddedId = AddEmitter(*System, *Emitter, Emitter->GetExposedVersion().VersionGuid);
 		CheckMembership({EmitterId, AddedId});
 		TestEqual(TEXT("Direct add creates one undo entry"), Transactions->GetQueueLength(), 1);
-		DeleteEmitters(*System, {EmitterId});
+		DeleteEmitter(*System, System->GetEmitterHandle(0));
 		CheckMembership({AddedId});
 		TestEqual(TEXT("Direct removal creates a second undo entry"), Transactions->GetQueueLength(), 2);
 
@@ -266,10 +266,10 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 		const FGuid AddedId = AddEmitter(*System, *Emitter, Version, true, false);
 		CheckMembership({EmitterId, LegacyAddedId, AddedId});
 		TestEqual(TEXT("Opted out add creates no undo entry"), Transactions->GetQueueLength(), 0);
-		TestTrue(TEXT("Opted out rename succeeds"), RenameEmitter(*System, AddedId, TEXT("Unrecorded"), false));
+		TestTrue(TEXT("Opted out rename succeeds"), RenameEmitter(*System, System->GetEmitterHandle(2), TEXT("Unrecorded"), false));
 		TestEqual(TEXT("Opted out rename changes the asset"), System->GetEmitterHandle(2).GetName(), FName(TEXT("Unrecorded")));
 		TestEqual(TEXT("Opted out rename creates no undo entry"), Transactions->GetQueueLength(), 0);
-		TestTrue(TEXT("Opted out disable succeeds"), SetEmitterEnabled(*System, AddedId, false, false, false));
+		TestTrue(TEXT("Opted out disable succeeds"), SetEmitterEnabled(*System, System->GetEmitterHandle(2), false, false, false));
 		TestFalse(TEXT("Opted out disable changes the asset"), System->GetEmitterHandle(2).GetIsEnabled());
 		TestEqual(TEXT("Opted out disable creates no undo entry"), Transactions->GetQueueLength(), 0);
 		DeleteEmitters(*System, {LegacyAddedId, AddedId}, false);
@@ -293,8 +293,8 @@ void FNiagaraSystemEmitterOperationsSpec::Define()
 				TestEqual(TEXT("Requested emitter version is retained"), System->GetEmitterHandle(1).GetInstance().Version, Version);
 				TestNotEqual(TEXT("Added handle receives a distinct identity"), AddedId, EmitterId);
 				TestNotEqual(TEXT("Added emitter name is unique"), System->GetEmitterHandle(1).GetName(), System->GetEmitterHandle(0).GetName());
-				TestTrue(TEXT("Added emitter can be renamed"), RenameEmitter(*System, AddedId, TEXT("Replacement"), bShouldTransact));
-				TestTrue(TEXT("Added emitter can be disabled"), SetEmitterEnabled(*System, AddedId, false, false, bShouldTransact));
+				TestTrue(TEXT("Added emitter can be renamed"), RenameEmitter(*System, System->GetEmitterHandle(1), TEXT("Replacement"), bShouldTransact));
+				TestTrue(TEXT("Added emitter can be disabled"), SetEmitterEnabled(*System, System->GetEmitterHandle(1), false, false, bShouldTransact));
 				DeleteEmitters(*System, {EmitterId}, bShouldTransact);
 				CheckMembership({AddedId});
 			}

@@ -92,11 +92,11 @@ void FNiagaraEmitterNameHlslKeywordSpec::Define()
 	It("Renaming from code refuses a keyword", [this]()
 	{
 		const FName OriginalName = System->GetEmitterHandle(0).GetName();
-		TestFalse(TEXT("Rename to unroll is refused"), RenameEmitter(*System, EmitterId, TEXT("unroll"), false));
+		TestFalse(TEXT("Rename to unroll is refused"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("unroll"), false));
 		TestEqual(TEXT("Refused rename keeps the name"), System->GetEmitterHandle(0).GetName(), OriginalName);
 		TestFalse(TEXT("Lightweight add refuses branch"), AddStatelessEmitter(*System, TEXT("branch"), false).IsValid());
 		TestFalse(TEXT("Copy refuses flatten"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("flatten"), false).IsValid());
-		TestTrue(TEXT("Rename to Sparks is accepted"), RenameEmitter(*System, EmitterId, TEXT("Sparks"), false));
+		TestTrue(TEXT("Rename to Sparks is accepted"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Sparks"), false));
 	});
 
 	It("Names picked for the caller are made safe instead of failing", [this]()

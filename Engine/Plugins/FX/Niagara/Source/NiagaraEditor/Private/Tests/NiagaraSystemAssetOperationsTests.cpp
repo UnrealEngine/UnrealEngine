@@ -133,7 +133,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 
 	It("Direct rename without a view is undoable", [this]()
 	{
-		TestTrue(TEXT("Direct rename succeeds"), RenameEmitter(*System, EmitterId, TEXT("Renamed")));
+		TestTrue(TEXT("Direct rename succeeds"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Renamed")));
 		TestEqual(TEXT("One undo entry"), Transactions->GetQueueLength(), 1);
 		TestEqual(TEXT("Asset has the requested name"), System->GetEmitterHandle(0).GetName(), FName(TEXT("Renamed")));
 		TestTrue(TEXT("Direct rename can be undone"), GEditor->UndoTransaction());
@@ -152,7 +152,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TStrongObjectPtr<UNiagaraSystem> OtherSystem(DuplicateObject<UNiagaraSystem>(System.Get(), GetTransientPackage()));
 		TestEqual(TEXT("Other system deliberately shares the handle ID"), OtherSystem->GetEmitterHandle(0).GetId(), EmitterId);
 		TSharedRef<FNotifications> Other = Observe(CreateView(*OtherSystem));
-		TestTrue(TEXT("Direct rename succeeds"), RenameEmitter(*System, EmitterId, TEXT("Renamed")));
+		TestTrue(TEXT("Direct rename succeeds"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Renamed")));
 		CheckNotifications(*First, TEXT("Renamed"));
 		CheckNotifications(*Second, TEXT("Renamed"));
 		TestTrue(TEXT("Other handle receives no notification"), OtherHandle->Order.IsEmpty());
@@ -179,8 +179,8 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);
 		{
 			FScopedTransaction Outer(NSLOCTEXT("NiagaraSystemAssetOperationsTests", "GroupedRename", "Configure effect"));
-			TestTrue(TEXT("First rename succeeds"), RenameEmitter(*System, EmitterId, TEXT("FirstName")));
-			TestTrue(TEXT("Second rename succeeds"), RenameEmitter(*System, EmitterId, TEXT("FinalName")));
+			TestTrue(TEXT("First rename succeeds"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("FirstName")));
+			TestTrue(TEXT("Second rename succeeds"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("FinalName")));
 		}
 		TestEqual(TEXT("Outer scope produces one undo entry"), Transactions->GetQueueLength(), 1);
 		TestTrue(TEXT("Grouped renames can be undone"), GEditor->UndoTransaction());
@@ -193,8 +193,8 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 	{
 		int32 NotificationCount = 0;
 		RenameDelegateHandle = OnEmitterRenamed().AddLambda([&NotificationCount](UNiagaraSystem&, FGuid) { ++NotificationCount; });
-		TestFalse(TEXT("Missing handle is rejected"), RenameEmitter(*System, FGuid::NewGuid(), TEXT("Renamed")));
-		TestFalse(TEXT("Exact name is rejected"), RenameEmitter(*System, EmitterId, OriginalName));
+		TestFalse(TEXT("Missing handle is rejected"), RenameEmitter(*System, FNiagaraEmitterHandle(), TEXT("Renamed")));
+		TestFalse(TEXT("Exact name is rejected"), RenameEmitter(*System, System->GetEmitterHandle(0), OriginalName));
 		TestEqual(TEXT("No undo entry for rejected renames"), Transactions->GetQueueLength(), 0);
 		TestEqual(TEXT("No event for rejected renames"), NotificationCount, 0);
 		OnEmitterRenamed().Remove(RenameDelegateHandle);
@@ -210,7 +210,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 			FText Reason;
 			TestFalse(FString::Printf(TEXT("'%s' fails validation"), Refused), ValidateEmitterName(FString(Refused), Reason));
 			TestFalse(FString::Printf(TEXT("'%s' gives a reason"), Refused), Reason.IsEmpty());
-			TestFalse(FString::Printf(TEXT("'%s' rename is refused"), Refused), RenameEmitter(*System, EmitterId, FName(Refused)));
+			TestFalse(FString::Printf(TEXT("'%s' rename is refused"), Refused), RenameEmitter(*System, System->GetEmitterHandle(0), FName(Refused)));
 		}
 		TestFalse(TEXT("Lightweight add refuses a reserved name"), AddStatelessEmitter(*System, TEXT("Particles")).IsValid());
 		TestFalse(TEXT("Copy refuses a reserved name"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("System")).IsValid());
@@ -261,7 +261,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
 		TestTrue(TEXT("Lightweight add requesting a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
 
-		TestTrue(TEXT("Renaming to a taken System001 is accepted"), RenameEmitter(*System, LightweightId, TEXT("System001")));
+		TestTrue(TEXT("Renaming to a taken System001 is accepted"), Lightweight != nullptr && RenameEmitter(*System, *Lightweight, TEXT("System001")));
 		Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
 		TestTrue(TEXT("Renaming to a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
 	});
@@ -341,9 +341,9 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 	It("Native sanitization still notifies when the setter is invoked", [this]()
 	{
 		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);
-		TestTrue(TEXT("Set a name with the native replacement character"), RenameEmitter(*System, EmitterId, TEXT("With_Space")));
+		TestTrue(TEXT("Set a name with the native replacement character"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("With_Space")));
 		TSharedRef<FNotifications> Notifications = Observe(Handle);
-		TestTrue(TEXT("Sanitized no-op still invokes the setter"), RenameEmitter(*System, EmitterId, TEXT("With Space")));
+		TestTrue(TEXT("Sanitized no-op still invokes the setter"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("With Space")));
 		CheckNotifications(*Notifications, TEXT("With_Space"));
 	});
 
@@ -352,11 +352,11 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);
 		TSharedRef<FNotifications> Notifications = Observe(Handle);
 		Handle->Reset();
-		TestTrue(TEXT("Rename while view is reset"), RenameEmitter(*System, EmitterId, TEXT("WhileReset")));
+		TestTrue(TEXT("Rename while view is reset"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("WhileReset")));
 		TestTrue(TEXT("Reset view receives no notification"), Notifications->Order.IsEmpty());
 		Handle->Initialize(Models[0], 0, {});
 		Handle->Initialize(Models[0], 0, {});
-		TestTrue(TEXT("Rename after reinitialization"), RenameEmitter(*System, EmitterId, TEXT("AfterReset")));
+		TestTrue(TEXT("Rename after reinitialization"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("AfterReset")));
 		CheckNotifications(*Notifications, TEXT("AfterReset"));
 	});
 
@@ -366,7 +366,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TSharedRef<FNotifications> Notifications = Observe(Handle);
 		Models[0]->Cleanup();
 		Models.Empty();
-		TestTrue(TEXT("Rename after view cleanup"), RenameEmitter(*System, EmitterId, TEXT("AfterCleanup")));
+		TestTrue(TEXT("Rename after view cleanup"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("AfterCleanup")));
 		TestTrue(TEXT("Retained finalized handle receives no notification"), Notifications->Order.IsEmpty());
 	});
 }

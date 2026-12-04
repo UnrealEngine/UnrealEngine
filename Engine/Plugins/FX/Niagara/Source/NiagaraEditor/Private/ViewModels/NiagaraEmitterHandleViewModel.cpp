@@ -233,7 +233,7 @@ void FNiagaraEmitterHandleViewModel::SetName(FName InName)
 	if (EmitterHandle)
 	{
 		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
-		UE::Niagara::AssetOperations::RenameEmitter(System, EmitterHandle->GetId(), InName);
+		UE::Niagara::AssetOperations::RenameEmitter(System, *EmitterHandle, InName);
 	}
 }
 
@@ -287,7 +287,7 @@ bool FNiagaraEmitterHandleViewModel::SetIsEnabled(bool bInIsEnabled, bool bReque
 	if (EmitterHandle)
 	{
 		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
-		return UE::Niagara::AssetOperations::SetEmitterEnabled(System, EmitterHandle->GetId(), bInIsEnabled, bRequestRecompile);
+		return UE::Niagara::AssetOperations::SetEmitterEnabled(System, *EmitterHandle, bInIsEnabled, bRequestRecompile);
 	}
 	return false;
 }

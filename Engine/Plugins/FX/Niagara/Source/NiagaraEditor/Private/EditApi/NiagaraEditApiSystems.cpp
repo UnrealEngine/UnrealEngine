@@ -153,7 +153,7 @@ void UNiagaraEditApiSystems::RenameEmitter(UNiagaraSystem* System, const FNiagar
 			return UE::Niagara::EditApi::RaiseError<void>(FString::Printf(TEXT("Emitter name '%s' is already in use in '%s'."), *Name, *System->GetPathName()));
 		}
 	}
-	if (UE::Niagara::AssetOperations::RenameEmitter(*System, Stored->GetId(), RequestedName, bShouldTransact))
+	if (UE::Niagara::AssetOperations::RenameEmitter(*System, *Stored, RequestedName, bShouldTransact))
 	{
 		// TODO(UE-418201): Remove the compile request from this edit.
 		System->RequestCompile(false);
@@ -165,7 +165,7 @@ void UNiagaraEditApiSystems::SetEmitterEnabled(UNiagaraSystem* System, const FNi
 	if (const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterHandle.GetId()))
 	{
 		// TODO(UE-418201): Remove the compile request from this edit.
-		UE::Niagara::AssetOperations::SetEmitterEnabled(*System, Stored->GetId(), bEnabled, /*bRequestRecompile=*/true, bShouldTransact);
+		UE::Niagara::AssetOperations::SetEmitterEnabled(*System, *Stored, bEnabled, /*bRequestRecompile=*/true, bShouldTransact);
 	}
 }
 
@@ -174,8 +174,7 @@ void UNiagaraEditApiSystems::RemoveEmitter(UNiagaraSystem* System, const FNiagar
 	const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterHandle.GetId());
 	if (Stored && NiagaraEditApiSystemsPrivate::CanChangeMembership(System))
 	{
-		const TSet<FGuid> Ids = {Stored->GetId()};
-		UE::Niagara::AssetOperations::DeleteEmitters(*System, Ids, bShouldTransact);
+		UE::Niagara::AssetOperations::DeleteEmitter(*System, *Stored, bShouldTransact);
 		// TODO(UE-418201): Remove the compile request from this edit.
 		System->RequestCompile(false);
 	}
