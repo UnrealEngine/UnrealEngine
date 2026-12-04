@@ -570,6 +570,28 @@ const FText& UEdGraphSchema_K2::FPinTypeTreeInfo::GetDescription() const
 	return CachedDescription;
 }
 
+FText UEdGraphSchema_K2::FPinTypeTreeInfo::GetToolTip() const
+{
+	const UObject* TypeObject = PinType.PinSubCategoryObject.Get();
+
+	// User-defined structs and enums can share a name across folders, so the tooltip is the asset path to tell them apart
+	if (TypeObject && (TypeObject->IsA<UUserDefinedStruct>() || TypeObject->IsA<UUserDefinedEnum>()))
+	{
+		return FText::FromString(TypeObject->GetPackage()->GetName());
+	}
+	if (!TypeObject && CachedAssetData.IsValid() && (CachedAssetData.IsInstanceOf(UUserDefinedStruct::StaticClass()) || CachedAssetData.IsInstanceOf(UUserDefinedEnum::StaticClass())))
+	{
+		return FText::FromString(CachedAssetData.PackageName.ToString());
+	}
+
+	if (TypeObject && Tooltip.IsEmpty() && PinType.PinCategory == UEdGraphSchema_K2::PC_Struct && TypeObject->IsA<UScriptStruct>())
+	{
+		return FText::FromString(TypeObject->GetPathName());
+	}
+
+	return Tooltip;
+}
+
 FText UEdGraphSchema_K2::FPinTypeTreeInfo::GenerateDescription()
 {
 	FText DisplayName;

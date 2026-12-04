@@ -535,20 +535,7 @@ public:
 			return *CachedDescriptionString;
 		}
 
-		FText GetToolTip() const
-		{
-			if (PinType.PinSubCategoryObject.IsValid())
-			{
-				if (Tooltip.IsEmpty())
-				{
-					if ( (PinType.PinCategory == UEdGraphSchema_K2::PC_Struct) && PinType.PinSubCategoryObject->IsA(UScriptStruct::StaticClass()) )
-					{
-						return FText::FromString(PinType.PinSubCategoryObject->GetPathName());
-					}
-				}
-			}
-			return Tooltip;
-		}
+		UE_API FText GetToolTip() const;
 
 		uint8 GetPossibleObjectReferenceTypes() const
 		{
