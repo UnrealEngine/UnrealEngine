@@ -277,13 +277,24 @@ void FD3D12DynamicRHI::Shutdown()
 	// Ask all initialized FRenderResources to release their RHI resources.
 	FRenderResource::ReleaseRHIForAllResources();
 
+	// Submit pending RHI commands and run pending RHI resource deletes so the GPU wait below covers them.
+	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		Adapter->CleanupResources();
 		Adapter->BlockUntilIdle();
+
+		// End-of-pipe tasks handle resource deletion. Make sure these 
+		// are completed before tearing down resources on the adapter.
+		if (EopTask)
+		{
+			ProcessInterruptQueueUntil(EopTask);
+		}
+
+		Adapter->CleanupResources();
 	}
 
-	// Flush all pending deletes before destroying the device or any command contexts.
+	// CleanupResources defers deletes of its own. Flush them before destroying the device or any command contexts.
 	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	RHIShutdownFlipTracking();

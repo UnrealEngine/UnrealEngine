@@ -589,6 +589,14 @@ FD3D12SyncPoint* FD3D12CopyScope::GetSyncPoint() const
 	return SyncPoint;
 }
 
+void FD3D12ContextCommon::NextPhase()
+{
+	if (CurrentPhase < EPhase::Signal)
+	{
+		CurrentPhase = static_cast<EPhase>(static_cast<std::underlying_type_t<EPhase>>(CurrentPhase) + 1);
+	}
+}
+
 void FD3D12ContextCommon::NewPayload()
 {
 	FD3D12Payload* Payload = new FD3D12Payload(Device->GetQueue(QueueType));

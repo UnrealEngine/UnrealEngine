@@ -347,6 +347,7 @@ protected:
 	{
 		Wait,
 		UpdateReservedResources,
+		PreExecute,
 		Execute,
 		Signal
 	} CurrentPhase = EPhase::Wait;
@@ -361,6 +362,8 @@ protected:
 		CurrentPhase = Phase;
 		return Payloads.Last();
 	}
+
+	void NextPhase();
 
 	void NewPayload();
 

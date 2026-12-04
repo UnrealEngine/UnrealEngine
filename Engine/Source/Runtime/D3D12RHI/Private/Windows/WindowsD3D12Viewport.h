@@ -19,7 +19,7 @@ public:
 
 	virtual void ConditionalResetSwapChain(bool bIgnoreFocus) override;
 
-	virtual bool EndRendering(class FD3D12CommandContextBase& Context, const FRHIPresentArgsWithStats& InPresentArgs) override;
+	virtual void EndDrawingViewport(FRHICommandListImmediate& RHICmdList, const FRHIPresentArgsWithStats& PresentArgs) override;
 
 	virtual FD3D12Texture* GetBackBuffer_RenderThread() const override
 	{
@@ -28,6 +28,9 @@ public:
 	}
 
 	virtual FD3D12Texture* GetBackBuffer_RHIThread() const override;
+
+	virtual void WaitForFrameEventCompletion() override;
+	virtual void IssueFrameEvent() override;
 
 	virtual void* GetNativeSwapChain() const override;
 
@@ -47,6 +50,8 @@ public:
 private:
 	bool IsPresentAllowed();
 	bool CheckSwapChain();
+
+	bool EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgsWithStats& InPresentArgs);
 
 	/** Applies TargetDesc to the swap chain, then stores the desc that was actually applied. Game thread. */
 	void Configure(const FRHIViewportDesc& TargetDesc);
@@ -123,4 +128,8 @@ private:
 
 	// Of the window's current monitor, in FPlatformTime::Cycles64() units. Written by the game thread.
 	std::atomic<uint64> RefreshPeriod { 0 };
+
+private:
+	/** A fence value used to track the GPU's progress. */
+	TArray<FD3D12SyncPointRef> FrameSyncPoints;
 };

@@ -18,6 +18,7 @@
 
 class FD3D12Texture;
 class FD3D12UnorderedAccessView_RHI;
+class FD3D12CommandContextBase;
 
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
@@ -85,20 +86,12 @@ public:
 	 */
 	virtual void ConditionalResetSwapChain(bool bIgnoreFocus) {}
 
-	/** Presents the swap chain.
-	 * Returns true if Present was done by Engine.
-	 */
-	virtual bool EndRendering(class FD3D12CommandContextBase& Context, const FRHIPresentArgsWithStats& InPresentArgs) = 0;
+	virtual void EndDrawingViewport(FRHICommandListImmediate& RHICmdList, const FRHIPresentArgsWithStats& PresentArgs) = 0;
 
 	virtual FD3D12Texture* GetBackBuffer_RenderThread() const = 0;
 	virtual FD3D12Texture* GetBackBuffer_RHIThread() const = 0;
 
-	virtual void WaitForFrameEventCompletion() override;
-	virtual void IssueFrameEvent() override;
-
 	virtual void* GetNativeWindow(void** AddParam = nullptr) const override { return (void*)WindowHandle; }
-
-	virtual void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent) {}
 
 	virtual void OnResumeRendering() {}
 	virtual void OnSuspendRendering() {}
@@ -112,10 +105,6 @@ protected:
 	void SyncToSubmissionThread(FD3D12CommandContextBase& ContextBase);
 
 	const HWND WindowHandle;
-
-private:
-	/** A fence value used to track the GPU's progress. */
-	TArray<FD3D12SyncPointRef> FrameSyncPoints;
 };
 
 template<>

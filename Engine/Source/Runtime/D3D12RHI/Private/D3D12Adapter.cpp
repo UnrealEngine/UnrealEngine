@@ -1853,12 +1853,6 @@ void FD3D12Adapter::CreateCommandSignatures()
 
 void FD3D12Adapter::CleanupResources()
 {
-	for (auto& Viewport : Viewports)
-	{
-		Viewport->IssueFrameEvent();
-		Viewport->WaitForFrameEventCompletion();
-	}
-
 	TransientMemoryCache = nullptr;
 
 	for (uint32 GPUIndex : FRHIGPUMask::All())

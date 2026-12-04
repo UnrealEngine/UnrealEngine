@@ -1260,6 +1260,90 @@ void FWindowsD3D12Viewport::UpdateFlipTrackingDisplay(bool bForce)
 }
 #endif
 
+void FWindowsD3D12Viewport::WaitForFrameEventCompletion()
+{
+	if (FrameSyncPoints.Num())
+	{
+		for (auto& SyncPoint : FrameSyncPoints)
+		{
+			if (SyncPoint)
+			{
+				SyncPoint->Wait();
+			}
+		}
+
+		FrameSyncPoints.Reset();
+	}
+}
+
+void FWindowsD3D12Viewport::IssueFrameEvent()
+{
+	TArray<FD3D12Payload*> Payloads;
+	for (FD3D12Device* Device : ParentAdapter->GetDevices())
+	{
+		FD3D12CommandContext& Context = Device->GetDefaultCommandContext();
+
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("WaitPreviousFrameEvent"));
+
+		Context.SignalSyncPoint(SyncPoint);
+		Context.Finalize(Payloads);
+
+		FrameSyncPoints.Emplace(MoveTemp(SyncPoint));
+	}
+
+	FD3D12DynamicRHI::GetD3DRHI()->SubmitPayloads(MoveTemp(Payloads));
+}
+
+void FWindowsD3D12Viewport::EndDrawingViewport(FRHICommandListImmediate& RHICmdList, const FRHIPresentArgsWithStats& PresentArgs)
+{
+	//
+	// Make sure all prior graphics and async compute work has been submitted. This is necessary because D3D12 RHI handles the present from inside the below lambda.
+	// Since the present is not yet pipelined via payloads etc, we must ensure prior work has been handed to RHISubmitCommandLists before we translate the lambda.
+	//
+	// In future, Present() itself should be an enqueued command, and platform RHIs should never implicitly send commands to the GPU queues during RHI translation.
+	// All GPU work should be submitted via RHISubmitCommandLists.
+	//
+	// This is also why there is a task dependency between RHI translate and RHI submission tasks in RHICommandList.cpp.
+	// See GRHIGlobals.SupportsConcurrentTranslateAndSubmit
+	//
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+	FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
+	RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
+	{
+		FD3D12CommandContextBase& Context = FD3D12CommandContextBase::Get(ExecutingCmdList);
+
+		// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+		RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
+		SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
+
+		const bool bNativelyPresented = EndRendering(Context, PresentArgs);
+
+		if (bNativelyPresented || PresentArgs.bPresent == false)
+		{
+			FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForAllOtherSleep);
+			int32 FinishCurrentFrame = UE::FramePacing::ReadCvarWithOverride(UE::FramePacing::EPacingCvar::FinishCurrentFrame);
+
+			if (FinishCurrentFrame == 0)
+			{
+				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+				WaitForFrameEventCompletion();
+				IssueFrameEvent();
+			}
+			else if (FinishCurrentFrame > 0)
+			{
+				// Finish current frame immediately to reduce latency
+				IssueFrameEvent();
+				WaitForFrameEventCompletion();
+			}
+			else if (FinishCurrentFrame < 0)
+			{
+				//No frame wait
+			}
+		}
+	});
+}
+
 FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(const FRHIViewportCreateDesc& CreateDesc)
 {
 	check(IsInGameThread());
