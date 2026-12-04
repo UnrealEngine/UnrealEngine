@@ -3,7 +3,8 @@ without checks; the first counter, without samples, found by trace_counter_value
 ids of their own past 10,000 counters; a trace with more than 65,536 counters; Stats batches with a varint
 longer than 10 bytes or an op the decoder does not know; Stats counter values from every op, in time order whatever
 order their batches come in, and reset at each game frame; trace_timing_calltree's root scopes; trace_object_metrics
-on a snapshot without objects; the CSV frame of a Frame scope that ends before its metadata event, in trace_csv_frames
+on a snapshot without objects; the inclusive sizes of a snapshot's objects, one whose outer is missing, and traced
+totals compared with them (totals_check), in trace_object_overview and trace_object_instances; the CSV frame of a Frame scope that ends before its metadata event, in trace_csv_frames
 and the CLI's CsvFrames records;
 trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; a GPU queue without GPU scopes, as a
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
@@ -16,7 +17,7 @@ import struct
 
 from common import (EXE, Proxy, check, env_for, fresh_state, info, json_lines, need, report, require_exe, run_exe,
                     section, tool_json)
-from trace_writer import (ANSI_STRING, BOOL, INT64, UINT16, UINT32, UINT64, UINT8, UINT8_ARRAY, WIDE_STRING,
+from trace_writer import (ANSI_STRING, BOOL, INT32, INT64, UINT16, UINT32, UINT64, UINT8, UINT8_ARRAY, WIDE_STRING,
                           TraceWriter, varint, zigzag)
 
 require_exe()
@@ -186,6 +187,58 @@ def write_snapshot_trace(path):
         trace.declare("CoreUObject", "BeginSnapshot", [("Cycle", UINT64), ("ObjectArrayNum", UINT32)])
         trace.declare("CoreUObject", "EndSnapshot", [("Cycle", UINT64), ("MetricsCollectionId", UINT32)])
         trace.event("CoreUObject", "BeginSnapshot", Cycle=trace.cycle(1.0))
+        trace.event("CoreUObject", "EndSnapshot", Cycle=trace.cycle(1.5))
+
+
+def write_object_snapshot_trace(path, traced_totals):
+    """An object snapshot with objects, as a UEFN memory snapshot traces them: the classes and the package the analyzer
+    validates (ids 0-5), the package /Game/Synth (20) with SynthAsset (8), its sub-object SynthSub (7, an id below its
+    outer's) and SynthSub's own SynthLeaf (30), and SynthOrphan (10), whose outer (15) the walk skipped, with its inner
+    SynthOrphanChild (11). With traced_totals, also the totals a Detailed snapshot traces: SynthAsset's holds 200 bytes
+    of system memory of an inner the walk skipped, garbage."""
+    object_spec = [("Id", UINT32), ("ClassId", UINT32), ("OuterId", UINT32), ("Flags", UINT32), ("NameAnsi", ANSI_STRING)]
+    sizes = [("Id", UINT32), ("SystemMemoryBytes", UINT64), ("VideoMemoryBytes", UINT64)]
+    no_outer = 0xFFFFFFFF
+    with TraceWriter(path) as trace:
+        trace.declare("CoreUObject", "BeginSnapshot", [("Cycle", UINT64), ("ObjectArrayNum", UINT32)])
+        trace.declare("CoreUObject", "EndSnapshot", [("Cycle", UINT64), ("MetricsCollectionId", UINT32)])
+        trace.declare("CoreUObject", "ObjectSpec", object_spec)
+        trace.declare("CoreUObject", "ResourceSizeExtraSpec", sizes)
+        trace.declare("CoreUObject", "TotalResourceSizeExtraSpec", sizes)
+        trace.declare("CoreUObject", "FieldExtraSpec", [("Id", UINT32)])
+        trace.declare("CoreUObject", "StructExtraSpec", [("Id", UINT32), ("SuperId", UINT32),
+                                                          ("InheritanceSuperId", UINT32), ("StructureSize", INT32)])
+        trace.declare("CoreUObject", "ClassExtraSpec", [("Id", UINT32)])
+        trace.declare("CoreUObject", "PackageExtraSpec", [("Id", UINT32), ("PackageId", UINT64),
+                                                           ("LocalFullPath", WIDE_STRING),
+                                                           ("SourcePackageName", WIDE_STRING)])
+        trace.event("CoreUObject", "BeginSnapshot", Cycle=trace.cycle(1.0), ObjectArrayNum=31)
+        # (id, class id, outer id, name, system bytes, video bytes, traced system bytes, traced video bytes), in walk
+        # order (ascending id), as each object's extra events follow its ObjectSpec.
+        objects = [(class_id, 0, 5, name, 0, 0, None, None)
+                   for class_id, name in enumerate(("Class", "Function", "Struct", "Field", "Package"))]
+        objects += [(5, 4, no_outer, "/Script/CoreUObject", 0, 0, None, None),
+                    (7, 3, 8, "SynthSub", 20, 0, 25, 7),
+                    (8, 3, 20, "SynthAsset", 10, 100, 235, 107),
+                    (10, 2, 15, "SynthOrphan", 50, 5, 57, 5),
+                    (11, 2, 10, "SynthOrphanChild", 7, 0, 7, 0),
+                    (20, 4, no_outer, "/Game/Synth", 1, 0, None, None),
+                    (30, 1, 7, "SynthLeaf", 5, 7, 5, 7)]
+        for object_id, class_id, outer_id, name, system, video, traced_system, traced_video in objects:
+            trace.event("CoreUObject", "ObjectSpec", Id=object_id, ClassId=class_id, OuterId=outer_id, NameAnsi=name)
+            if system or video:
+                trace.event("CoreUObject", "ResourceSizeExtraSpec", Id=object_id, SystemMemoryBytes=system,
+                            VideoMemoryBytes=video)
+            if traced_totals and traced_system is not None:
+                trace.event("CoreUObject", "TotalResourceSizeExtraSpec", Id=object_id,
+                            SystemMemoryBytes=traced_system, VideoMemoryBytes=traced_video)
+            if object_id < 5:
+                trace.event("CoreUObject", "FieldExtraSpec", Id=object_id)
+                trace.event("CoreUObject", "StructExtraSpec", Id=object_id, SuperId=no_outer,
+                            InheritanceSuperId=no_outer)
+                trace.event("CoreUObject", "ClassExtraSpec", Id=object_id)
+            elif class_id == 4:
+                trace.event("CoreUObject", "PackageExtraSpec", Id=object_id, LocalFullPath=name)
         trace.event("CoreUObject", "EndSnapshot", Cycle=trace.cycle(1.5))
 
 
@@ -370,6 +423,8 @@ os.makedirs(state, exist_ok=True)
 main_trace = os.path.join(state, "synthetic_main.utrace")
 many_trace = os.path.join(state, "synthetic_many_counters.utrace")
 snapshot_trace = os.path.join(state, "synthetic_snapshot.utrace")
+object_snapshot_trace = os.path.join(state, "synthetic_object_snapshot.utrace")
+object_snapshot_quick_trace = os.path.join(state, "synthetic_object_snapshot_quick.utrace")
 csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
 ops_trace = os.path.join(state, "synthetic_ops.utrace")
@@ -396,6 +451,8 @@ gpu_queue_spec_traces = ((os.path.join(state, "synthetic_gpu_late_queue_spec.utr
 write_main_trace(main_trace)
 write_many_counters_trace(many_trace)
 write_snapshot_trace(snapshot_trace)
+write_object_snapshot_trace(object_snapshot_trace, traced_totals=True)
+write_object_snapshot_trace(object_snapshot_quick_trace, traced_totals=False)
 write_csv_frames_trace(csv_frames_trace)
 write_net_trace(net_trace)
 write_ops_trace(ops_trace)
@@ -454,6 +511,52 @@ snapshots = metrics.get("snapshots") if isinstance(metrics, dict) else None
 check(isinstance(snapshots, list) and len(snapshots) == 1 and snapshots[0].get("snapshot_id") == 0
       and snapshots[0].get("collection_status") == "none",
       f"snapshot 0, with collection_status none ({str(metrics)[:200]})")
+
+# Each object's inclusive size is its own plus its inners'. SynthOrphan's outer is missing, so it is a root. The traced
+# totals match the inclusive sizes except SynthAsset's, which holds 200 bytes of an inner the walk skipped.
+section("object snapshot: inclusive sizes, an object whose outer is missing, and traced totals compared with them")
+need(open_trace(p, next(rids), object_snapshot_trace, include_objects=True),
+     "the object snapshot trace loads with include_objects")
+overview = call(p, next(rids), "trace-objects", "trace_object_overview", {})
+overview = overview if isinstance(overview, dict) else {}
+check(overview.get("has_total_memory_sizes") is True and overview.get("has_traced_total_memory_sizes") is True,
+      f"inclusive sizes and traced totals ({str(overview)[:200]})")
+check(overview.get("total_system_memory_bytes") == 93 and overview.get("total_video_memory_bytes") == 112,
+      f"exclusive sums of 93 and 112 bytes ({overview.get('total_system_memory_bytes')}, "
+      f"{overview.get('total_video_memory_bytes')})")
+check(overview.get("outer_missing_object_count") == 1 and overview.get("outer_missing_system_bytes") == 57
+      and overview.get("outer_missing_video_bytes") == 5,
+      f"one object misses its outer: 57 and 5 bytes, its inner included ({str(overview)[:300]})")
+checks = overview.get("totals_check")
+first = checks[0] if isinstance(checks, list) and len(checks) == 1 and isinstance(checks[0], dict) else {}
+check(first.get("snapshot_id") == 0 and first.get("compared_object_count") == 5
+      and first.get("different_object_count") == 1 and first.get("traced_above_bytes") == 200
+      and first.get("inclusive_above_bytes") == 0 and first.get("outer_missing_traced_bytes") == 62,
+      f"totals_check: snapshot 0, 5 objects compared, one 200 bytes above, 62 outer-missing traced bytes "
+      f"({str(checks)[:300]})")
+classes = first.get("classes")
+check(isinstance(classes, list) and len(classes) == 1 and classes[0].get("class_name") == "Field"
+      and classes[0].get("compared_object_count") == 2 and classes[0].get("different_object_count") == 1
+      and classes[0].get("traced_above_bytes") == 200 and classes[0].get("inclusive_above_bytes") == 0
+      and classes[0].get("largest_differences")
+      == [{"name": "SynthAsset", "system_difference_bytes": 200, "video_difference_bytes": 0}],
+      f"totals_check: the difference is on SynthAsset, of class Field ({str(classes)[:300]})")
+instances = call(p, next(rids), "trace-objects", "trace_object_instances", {"top_n": 0})
+rows = {row.get("name"): row for row in instances.get("objects", [])} if isinstance(instances, dict) else {}
+for name, system, video in (("SynthAsset", 35, 107), ("SynthSub", 25, 7), ("SynthLeaf", 5, 7),
+                            ("SynthOrphan", 57, 5), ("/Game/Synth", 36, 107)):
+    row = rows.get(name, {})
+    check(row.get("inclusive_system_bytes") == system and row.get("inclusive_video_bytes") == video,
+          f"trace_object_instances: {name} has inclusive sizes of {system} and {video} bytes ({str(row)[:200]})")
+
+section("object snapshot without traced totals: inclusive sizes, and no totals_check")
+need(open_trace(p, next(rids), object_snapshot_quick_trace, include_objects=True),
+     "the object snapshot trace without traced totals loads with include_objects")
+overview = call(p, next(rids), "trace-objects", "trace_object_overview", {})
+overview = overview if isinstance(overview, dict) else {}
+check(overview.get("has_total_memory_sizes") is True and overview.get("has_traced_total_memory_sizes") is False
+      and "totals_check" not in overview,
+      f"inclusive sizes, no traced totals and no totals_check ({str(overview)[:300]})")
 
 # Until its metadata event arrives, the analyzer names the scope "<unknown>" and gives it no payload.
 section("csv frames: a Frame scope that ends before its metadata event still has its CSV frame")

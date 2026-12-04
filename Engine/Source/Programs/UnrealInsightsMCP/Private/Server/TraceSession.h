@@ -13,6 +13,7 @@
 #include "TraceServices/AnalysisService.h"
 
 #include "GpuSessionRecords.h"
+#include "ObjectTotalsCheck.h"
 #include "SessionRecords.h"
 
 // Default result caps / window sizes for the net-analysis tools. Applied when the caller passes a
@@ -249,6 +250,8 @@ struct FObjectInstance
 	FString PackagePath;
 	uint64 SystemMemoryBytes = 0;
 	uint64 VideoMemoryBytes = 0;
+	uint64 InclusiveSystemMemoryBytes = 0;
+	uint64 InclusiveVideoMemoryBytes = 0;
 };
 
 // Summary of the object snapshots in a trace. A UEFN memory snapshot carries one. With several, the counts
@@ -261,8 +264,14 @@ struct FObjectSnapshotOverview
 	uint32 ReferenceCount = 0;
 	uint32 TracedObjectArrayNum = 0;
 	bool bHasTotalMemorySizes = false;
+	bool bHasTracedTotalMemorySizes = false;
+	// Sums of the objects' exclusive sizes.
 	uint64 TotalSystemMemoryBytes = 0;
 	uint64 TotalVideoMemoryBytes = 0;
+	// The objects whose outer is missing from their snapshot, and their inclusive sizes.
+	uint32 OuterMissingObjectCount = 0;
+	uint64 OuterMissingSystemMemoryBytes = 0;
+	uint64 OuterMissingVideoMemoryBytes = 0;
 	double SnapshotTime = 0.0;
 	int32 ClassCount = 0;
 };
@@ -902,6 +911,12 @@ public:
 		return ObjectOverview;
 	}
 
+	/** One comparison per object snapshot that has traced totals, in snapshot order. */
+	const TArray<FObjectTotalsCheck>& GetObjectTotalsChecks() const
+	{
+		return ObjectTotalsChecks;
+	}
+
 	/**
 	 * Per-class instance counts and memory, aggregated by class name across every object snapshot
 	 * during LoadTrace.
@@ -1494,6 +1509,7 @@ private:
 	TArray<FObjectClassAggregate> ObjectClassAggregates;
 	TArray<FObjectInstance> ObjectInstances;
 	TArray<FObjectSnapshotMetrics> ObjectSnapshotMetrics;
+	TArray<FObjectTotalsCheck> ObjectTotalsChecks;
 	TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession;
 	FString LoadedFilePath;
 	TArray<FAnalysisMessage> AnalysisMessages;

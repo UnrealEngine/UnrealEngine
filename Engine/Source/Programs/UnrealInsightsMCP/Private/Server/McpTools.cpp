@@ -2008,8 +2008,49 @@ FString TraceObjectOverview(const FInsightsTraceSession& Session, bool& bOutIsEr
 		.Set(TEXT("reference_count"), static_cast<int64>(Overview.ReferenceCount))
 		.Set(TEXT("traced_object_array_num"), static_cast<int64>(Overview.TracedObjectArrayNum))
 		.Set(TEXT("has_total_memory_sizes"), Overview.bHasTotalMemorySizes)
+		.Set(TEXT("has_traced_total_memory_sizes"), Overview.bHasTracedTotalMemorySizes)
 		.Set(TEXT("total_system_memory_bytes"), static_cast<int64>(Overview.TotalSystemMemoryBytes))
-		.Set(TEXT("total_video_memory_bytes"), static_cast<int64>(Overview.TotalVideoMemoryBytes));
+		.Set(TEXT("total_video_memory_bytes"), static_cast<int64>(Overview.TotalVideoMemoryBytes))
+		.Set(TEXT("outer_missing_object_count"), static_cast<int64>(Overview.OuterMissingObjectCount))
+		.Set(TEXT("outer_missing_system_bytes"), static_cast<int64>(Overview.OuterMissingSystemMemoryBytes))
+		.Set(TEXT("outer_missing_video_bytes"), static_cast<int64>(Overview.OuterMissingVideoMemoryBytes));
+
+	const TArray<FObjectTotalsCheck>& TotalsChecks = Session.GetObjectTotalsChecks();
+	if (!TotalsChecks.IsEmpty())
+	{
+		FJsonDomBuilder::FArray Checks;
+		for (const FObjectTotalsCheck& Check : TotalsChecks)
+		{
+			FJsonDomBuilder::FArray Classes;
+			for (const FObjectTotalsCheckClass& Class : Check.Classes)
+			{
+				FJsonDomBuilder::FArray Largest;
+				for (const FObjectTotalsCheckObject& Object : Class.LargestDifferences)
+				{
+					Largest.Add(FJsonDomBuilder::FObject()
+						.Set(TEXT("name"), Object.Name)
+						.Set(TEXT("system_difference_bytes"), Object.SystemMemoryBytes)
+						.Set(TEXT("video_difference_bytes"), Object.VideoMemoryBytes));
+				}
+				Classes.Add(FJsonDomBuilder::FObject()
+					.Set(TEXT("class_name"), Class.ClassName)
+					.Set(TEXT("compared_object_count"), static_cast<int64>(Class.ComparedObjectCount))
+					.Set(TEXT("different_object_count"), static_cast<int64>(Class.DifferentObjectCount))
+					.Set(TEXT("traced_above_bytes"), static_cast<int64>(Class.TracedAboveBytes))
+					.Set(TEXT("inclusive_above_bytes"), static_cast<int64>(Class.InclusiveAboveBytes))
+					.Set(TEXT("largest_differences"), Largest));
+			}
+			Checks.Add(FJsonDomBuilder::FObject()
+				.Set(TEXT("snapshot_id"), static_cast<int64>(Check.SnapshotId))
+				.Set(TEXT("compared_object_count"), static_cast<int64>(Check.ComparedObjectCount))
+				.Set(TEXT("different_object_count"), static_cast<int64>(Check.DifferentObjectCount))
+				.Set(TEXT("traced_above_bytes"), static_cast<int64>(Check.TracedAboveBytes))
+				.Set(TEXT("inclusive_above_bytes"), static_cast<int64>(Check.InclusiveAboveBytes))
+				.Set(TEXT("outer_missing_traced_bytes"), static_cast<int64>(Check.OuterMissingTracedBytes))
+				.Set(TEXT("classes"), Classes));
+		}
+		Result.Set(TEXT("totals_check"), Checks);
+	}
 
 	return Result.ToString<TCondensedJsonPrintPolicy>();
 }
@@ -2116,7 +2157,9 @@ FString TraceObjectInstances(const FInsightsTraceSession& Session, int32 TopN, c
 			.Set(TEXT("class_name"), Instance.ClassName)
 			.Set(TEXT("package_path"), Instance.PackagePath)
 			.Set(TEXT("system_bytes"), static_cast<int64>(Instance.SystemMemoryBytes))
-			.Set(TEXT("video_bytes"), static_cast<int64>(Instance.VideoMemoryBytes)));
+			.Set(TEXT("video_bytes"), static_cast<int64>(Instance.VideoMemoryBytes))
+			.Set(TEXT("inclusive_system_bytes"), static_cast<int64>(Instance.InclusiveSystemMemoryBytes))
+			.Set(TEXT("inclusive_video_bytes"), static_cast<int64>(Instance.InclusiveVideoMemoryBytes)));
 	}
 
 	FJsonDomBuilder::FObject Result;

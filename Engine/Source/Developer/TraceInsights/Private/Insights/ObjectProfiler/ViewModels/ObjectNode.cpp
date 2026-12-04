@@ -37,6 +37,7 @@ FObjectNode::FObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServic
 	, VideoMemorySize(int64(ObjectInfo.VideoMemoryBytes))
 	, TotalSystemMemorySize(int64(ObjectInfo.TotalSystemMemoryBytes))
 	, TotalVideoMemorySize(int64(ObjectInfo.TotalVideoMemoryBytes))
+	, bIsOuterMissing(EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsOuterMissing))
 {
 }
 
@@ -59,9 +60,11 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, TotalSystemMemorySize(Clone.TotalSystemMemorySize)
 	, TotalVideoMemorySize(Clone.TotalVideoMemorySize)
 	, InternalFlags(Clone.InternalFlags)
+	, OuterRole(Clone.OuterRole)
 	, MatchedAsset(Clone.MatchedAsset)
 	, MatchedActors(Clone.MatchedActors)
 	, bIdentityMasked(Clone.bIdentityMasked)
+	, bIsOuterMissing(Clone.bIsOuterMissing)
 	, bIsOwnedByCurrentProject(Clone.bIsOwnedByCurrentProject)
 	, bIsInOtherPackage(Clone.bIsInOtherPackage)
 	, bIsPersistentLevelObject(Clone.bIsPersistentLevelObject)
@@ -144,6 +147,20 @@ FLinearColor FObjectNode::GetColor() const
 	{
 		return GetDefaultIconColor(false);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectNode::UpdateOuterRole(ObjectOwnership::EOuterMissingRole OuterMissingRole)
+{
+	const TSharedPtr<FObjectNode> OuterNode = GetOuter();
+	ObjectOwnership::FOuterLink OuterLink;
+	if (OuterNode.IsValid())
+	{
+		OuterLink.bIsOuterMissing = OuterNode->IsOuterMissing();
+		OuterLink.bHasOuter = OuterNode->GetOuter().IsValid();
+	}
+	OuterRole = ObjectOwnership::GetOuterRole({ .bIsOuterMissing = bIsOuterMissing, .bHasOuter = OuterNode.IsValid() }, OuterLink, OuterMissingRole);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -91,6 +91,16 @@ static FAutoConsoleVariableRef CVarSkipVersePackageActorAttribution(
 	ECVF_Default
 );
 
+static bool GUseTracedTotals = true;
+static FAutoConsoleVariableRef CVarUseTracedTotals(
+	TEXT("Insights.MemorySnapshot.UseTracedTotals"),
+	GUseTracedTotals,
+	TEXT("If enabled, the Total columns of a snapshot taken with traced totals (Detailed) show the totals the runtime traced.")
+	TEXT(" If disabled, or for a snapshot without them, they show the inclusive sizes the analyzer sums up the outer chains.")
+	TEXT(" Takes effect the next time a snapshot is loaded."),
+	ECVF_Default
+);
+
 static bool ShouldSkipActorAttribution(const FAssetData& Data)
 {
 	if (Data.PackageName.IsNone())
@@ -580,17 +590,15 @@ void FObjectSnapshotInfo::UpdateText()
 	Name = FText::Format(LOCTEXT("SnapshotNameFmt", "{0} ({1} objects) -- {2}"),
 		TimestampText,
 		ObjectCountText,
-		bHasTotalEstimatedMemory ?
-		LOCTEXT("SnapshotHasTotalEstimatedMemory", "with total estimated memory") :
-		LOCTEXT("SnapshotHasExclusiveEstimatedMemory", "with exclusive estimated memory"));
+		bHasTracedTotals ? LOCTEXT("SnapshotHasTracedTotals", "with traced totals") : LOCTEXT("SnapshotHasInclusiveTotals", "with inclusive totals"));
 
-	ToolTip = FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nEstimated Memory Mode: {3}"),
+	ToolTip = FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nTotal Memory: {3}"),
 		Id,
 		TimestampText,
 		ObjectCountText,
-		bHasTotalEstimatedMemory ?
-		LOCTEXT("SnapshotHasTotalEstimatedMemory2", "total") :
-		LOCTEXT("SnapshotHasExclusiveEstimatedMemory2", "exclusive"));
+		bHasTracedTotals ?
+		LOCTEXT("SnapshotHasTracedTotals2", "traced by the runtime (shown unless Insights.MemorySnapshot.UseTracedTotals is 0), and inclusive sizes") :
+		LOCTEXT("SnapshotHasInclusiveTotals2", "inclusive sizes, summed from the objects' exclusive sizes up the outer chains"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -622,7 +630,7 @@ void SObjectTableTreeView::UpdateAvailableSnapshots()
 						SnapshotInfo->StartTime = Snapshot->GetStartTime();
 						SnapshotInfo->EndTime = Snapshot->GetEndTime();
 						SnapshotInfo->ObjectCount = Snapshot->GetObjectCount();
-						SnapshotInfo->bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
+						SnapshotInfo->bHasTracedTotals = Snapshot->HasTracedTotalMemorySizes();
 					}
 					SnapshotInfo->UpdateText();
 					AvailableSnapshots.Add(MoveTemp(SnapshotInfo));
@@ -1671,6 +1679,22 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					UE_LOGF(LogObjectProfiler, Log, "[Obj] Created nodes for %u objects (%u packages, %u functions, %u classes, %u structs, %u fields)",
 						ValidObjectCount, PackageCount, FunctionCount, ClassCount, StructCount, FieldCount);
 
+					const bool bShowTracedTotals = GUseTracedTotals && Snapshot->HasTracedTotalMemorySizes();
+					if (bShowTracedTotals)
+					{
+						for (const TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid())
+							{
+								NodePtr->SetTotalMemorySizes(0, 0);
+							}
+						}
+						for (const TraceServices::FObjectTracedTotal& TracedTotal : Snapshot->GetTracedTotalMemorySizes())
+						{
+							ObjectNodes[TracedTotal.ObjectId]->SetTotalMemorySizes(int64(TracedTotal.SystemMemoryBytes), int64(TracedTotal.VideoMemoryBytes));
+						}
+					}
+
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(ResyncTree_UpdateTableRowNodes);
 
@@ -1690,6 +1714,16 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 							// Also add the valid pointers to the tree view's list of nodes.
 							TableRowNodes.Add(NodePtr);
+						}
+
+						// A loop of its own: a node's role reads its outer's outer, so every outer must be set first.
+						const ObjectOwnership::EOuterMissingRole OuterMissingRole = bShowTracedTotals ? ObjectOwnership::EOuterMissingRole::Root : ObjectOwnership::EOuterMissingRole::TopLevel;
+						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+						{
+							if (NodePtr.IsValid())
+							{
+								NodePtr->UpdateOuterRole(OuterMissingRole);
+							}
 						}
 					}
 
@@ -1743,9 +1777,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								// The cvar also covers cell flagging, in every mode, not only with package ownership.
 								if (bIsPackageOwnershipEnabled && NodePtr->GetClassName() == WorldClassName)
 								{
-									const TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
-									const bool bIsTopLevel = Outer.IsValid() && !Outer->GetOuter().IsValid();
-									if (bIsTopLevel && ObjectOwnership::TryGetStreamingCellSourceWorldPath(NodePtr->GetObjectPath(), NodePtr->GetObjectName(), SourceWorldPath))
+									if (NodePtr->IsTopLevel() && ObjectOwnership::TryGetStreamingCellSourceWorldPath(NodePtr->GetObjectPath(), NodePtr->GetObjectName(), SourceWorldPath))
 									{
 										NodePtr->SetIsStreamingCellWorld(true);
 										++NumStreamingCellWorlds;
@@ -1770,19 +1802,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									continue;
 								}
 
-								if (bHasTotalEstimatedMemory)
+								if (bHasTotalEstimatedMemory && !NodePtr->IsTopLevel())
 								{
-									TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
-									const bool bIsPackage = !Outer.IsValid();
-									if (bIsPackage)
-									{
-										continue;
-									}
-									const bool bIsSubObject = Outer.IsValid() && Outer->GetOuter().IsValid();
-									if (bIsSubObject)
-									{
-										continue;
-									}
+									continue;
 								}
 
 								FAssetData Data;
@@ -1831,19 +1853,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									continue;
 								}
 
-								if (bHasTotalEstimatedMemory)
+								if (bHasTotalEstimatedMemory && !NodePtr->IsTopLevel())
 								{
-									TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
-									const bool bIsPackage = !Outer.IsValid();
-									if (bIsPackage)
-									{
-										continue;
-									}
-									const bool bIsSubObject = Outer.IsValid() && Outer->GetOuter().IsValid();
-									if (bIsSubObject)
-									{
-										continue;
-									}
+									continue;
 								}
 
 								// A streaming cell is matched to its source map for the thumbnail and browse-to only; the actors referencing the map aren't the cell's.
@@ -1877,8 +1889,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 									continue;
 								}
 
-								const TSharedPtr<FObjectNode> Outer = NodePtr->GetOuter();
-								const bool bIsTopLevel = Outer.IsValid() && !Outer->GetOuter().IsValid();
+								const bool bIsTopLevel = NodePtr->IsTopLevel();
 
 								ObjectOwnership::FObjectOwnershipInput& Input = OwnershipInputs[ObjectId];
 								Input.bIsValid = true;
@@ -2379,21 +2390,13 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 			}
 		}
 
-		if (bHidePackages)
+		if (bHidePackages && ObjectNode.GetOuterRole() == ObjectOwnership::EOuterRole::Root)
 		{
-			TSharedPtr<FObjectNode> Outer = ObjectNode.GetOuter();
-			if (!Outer.IsValid())
-			{
-				return false;
-			}
+			return false;
 		}
-		if (bHideSubObjects)
+		if (bHideSubObjects && ObjectNode.GetOuterRole() == ObjectOwnership::EOuterRole::SubObject)
 		{
-			TSharedPtr<FObjectNode> Outer = ObjectNode.GetOuter();
-			if (Outer.IsValid() && Outer->GetOuter().IsValid())
-			{
-				return false;
-			}
+			return false;
 		}
 	}
 

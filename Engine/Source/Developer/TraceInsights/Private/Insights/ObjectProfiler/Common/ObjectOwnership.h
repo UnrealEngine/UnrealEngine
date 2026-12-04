@@ -46,18 +46,49 @@ private:
 	TMap<FString, bool> OwnedByMount;
 };
 
+/** Where an object sits in its outer chain, for the views that show top-level objects by their total. */
+enum class EOuterRole : uint8
+{
+	/** A package, or an object without an outer; with EOuterMissingRole::Root, also an object whose outer is missing. */
+	Root,
+	/** An object whose outer is a root; with EOuterMissingRole::TopLevel, also an object whose outer is missing. */
+	TopLevel,
+	/** Any other object: its size is in a top-level object's total. */
+	SubObject,
+};
+
+struct FOuterLink
+{
+	/** Whether the object is flagged TraceServices::EObjectInfoFlags::IsOuterMissing. */
+	bool bIsOuterMissing = false;
+	/** Whether the object's outer node exists: false for a package and for an object whose outer is not in the snapshot. */
+	bool bHasOuter = false;
+};
+
+/** How an object whose outer is missing from the snapshot is placed. */
+enum class EOuterMissingRole : uint8
+{
+	/** Top-level: the inclusive sizes count it as a root of its own. */
+	TopLevel,
+	/** A root, like a package: while traced totals are shown, an ancestor's traced total can already hold it, through its untraced outer. */
+	Root,
+};
+
+/** @param Outer Ignored when Object.bHasOuter is false. */
+EOuterRole GetOuterRole(FOuterLink Object, FOuterLink Outer, EOuterMissingRole OuterMissingRole);
+
 /** Which of its sizes an object adds to the footer, so the buckets add up to what the Assets view preset's All row adds. */
 enum class ESummarySize : uint8
 {
-	/** Snapshots without total sizes (Quick): the preset shows every object, by its exclusive size. */
+	/** Snapshots without total sizes: the preset shows every object, by its exclusive size. */
 	Exclusive,
-	/** Snapshots with total sizes (Detailed): the preset hides packages and sub-objects and shows top-level objects by their total. */
+	/** Snapshots with total sizes: the preset hides packages and sub-objects and shows top-level objects by their total. */
 	TopLevelTotal,
 };
 
 /**
  * The bytes one object adds to its footer bucket.
- * @param bIsTopLevel Whether the object's outer is a package.
+ * @param bIsTopLevel Whether the object's outer role is EOuterRole::TopLevel.
  */
 uint64 GetSummaryBytes(ESummarySize SummarySize, bool bIsTopLevel, uint64 ExclusiveBytes, uint64 TotalBytes);
 

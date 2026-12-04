@@ -41,7 +41,6 @@ public:
 	FObjectSnapshotInfo() {}
 
 	uint32 GetId() const { return Id; }
-	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
 	/** Display text, formatted once by UpdateText(); these are polled every frame by the snapshot selector. */
 	const FText& GetName() const { return Name; }
@@ -56,7 +55,7 @@ private:
 	double StartTime = 0.0;
 	double EndTime = 0.0;
 	uint32 ObjectCount = 0;
-	bool bHasTotalEstimatedMemory = false;
+	bool bHasTracedTotals = false;
 	FText Name;
 	FText ToolTip;
 };

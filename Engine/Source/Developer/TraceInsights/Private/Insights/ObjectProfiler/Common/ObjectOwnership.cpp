@@ -213,6 +213,32 @@ FObjectOwnershipResult ClassifyObjects(TConstArrayView<FObjectOwnershipInput> Ob
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static bool IsRootLink(FOuterLink Link)
+{
+	return !Link.bIsOuterMissing && !Link.bHasOuter;
+}
+
+EOuterRole GetOuterRole(FOuterLink Object, FOuterLink Outer, EOuterMissingRole OuterMissingRole)
+{
+	if (OuterMissingRole == EOuterMissingRole::Root)
+	{
+		Object.bIsOuterMissing = false;
+		Outer.bIsOuterMissing = false;
+	}
+
+	if (IsRootLink(Object))
+	{
+		return EOuterRole::Root;
+	}
+	if (Object.bIsOuterMissing || IsRootLink(Outer))
+	{
+		return EOuterRole::TopLevel;
+	}
+	return EOuterRole::SubObject;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint64 GetSummaryBytes(ESummarySize SummarySize, bool bIsTopLevel, uint64 ExclusiveBytes, uint64 TotalBytes)
 {
 	if (SummarySize == ESummarySize::Exclusive)

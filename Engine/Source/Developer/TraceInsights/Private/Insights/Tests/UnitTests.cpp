@@ -325,6 +325,34 @@ bool FObjectOwnershipSummaryBytesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectOwnershipOuterRoleTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectOwnershipOuterRole"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FObjectOwnershipOuterRoleTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Insights::ObjectProfiler::ObjectOwnership;
+
+	const FOuterLink Package;
+	const FOuterLink WithOuter = { .bHasOuter = true };
+	const FOuterLink OuterMissing = { .bIsOuterMissing = true };
+
+	const EOuterMissingRole TopLevelMode = EOuterMissingRole::TopLevel;
+	TestTrue(TEXT("A package is a root"), GetOuterRole(Package, FOuterLink(), TopLevelMode) == EOuterRole::Root);
+	TestTrue(TEXT("An object outered to a package is top-level"), GetOuterRole(WithOuter, Package, TopLevelMode) == EOuterRole::TopLevel);
+	TestTrue(TEXT("An object whose outer is missing is top-level"), GetOuterRole(OuterMissing, FOuterLink(), TopLevelMode) == EOuterRole::TopLevel);
+	TestTrue(TEXT("An object outered to a top-level object is a sub-object"), GetOuterRole(WithOuter, WithOuter, TopLevelMode) == EOuterRole::SubObject);
+
+	// The outer-missing outer has no outer either, but isn't a root: its inner's size is in its total, so the inner must
+	// not count as top-level too.
+	TestTrue(TEXT("An object outered to an outer-missing object is a sub-object"), GetOuterRole(WithOuter, OuterMissing, TopLevelMode) == EOuterRole::SubObject);
+
+	const EOuterMissingRole RootMode = EOuterMissingRole::Root;
+	TestTrue(TEXT("With traced totals, an object whose outer is missing is a root"), GetOuterRole(OuterMissing, FOuterLink(), RootMode) == EOuterRole::Root);
+	TestTrue(TEXT("With traced totals, an object outered to an outer-missing object is top-level"), GetOuterRole(WithOuter, OuterMissing, RootMode) == EOuterRole::TopLevel);
+	TestTrue(TEXT("With traced totals, an object outered to a package is still top-level"), GetOuterRole(WithOuter, Package, RootMode) == EOuterRole::TopLevel);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectOwnershipShowOnlyTest, GetTraceInsightsUnitTestBaseName() + TEXT("ObjectOwnershipShowOnly"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FObjectOwnershipShowOnlyTest::RunTest(const FString& Parameters)

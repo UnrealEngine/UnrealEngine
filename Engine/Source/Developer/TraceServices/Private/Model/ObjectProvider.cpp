@@ -5,6 +5,7 @@
 
 #include "Containers/Utf8String.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformTime.h"
 #include "UObject/ObjectMacros.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
@@ -63,6 +64,149 @@ void FObjectSnapshot::UpdateAggregatedStats()
 			VideoMemoryBytesSum += Object.VideoMemoryBytes;
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * The outer an object's inclusive size adds to, or InvalidObjectId for a root.
+ * Valid once ComputeInclusiveSizes has set the IsOuterMissing flags.
+ */
+static uint32 GetInclusiveSizeParentId(const FObjectInfo& Object)
+{
+	return EnumHasAnyFlags(Object.FlagsEx, EObjectInfoFlags::IsPackage | EObjectInfoFlags::IsOuterMissing) ? FObjectSnapshot::InvalidObjectId : Object.OuterId;
+}
+
+/** The traced total of ObjectId, or nullptr when it has none. Call with ascending ObjectIds; InOutIndex walks along TracedTotals. */
+static const FObjectTracedTotal* FindNextTracedTotal(TConstArrayView<FObjectTracedTotal> TracedTotals, uint32 ObjectId, int32& InOutIndex)
+{
+	while (InOutIndex < TracedTotals.Num() && TracedTotals[InOutIndex].ObjectId < ObjectId)
+	{
+		++InOutIndex;
+	}
+	return (InOutIndex < TracedTotals.Num() && TracedTotals[InOutIndex].ObjectId == ObjectId) ? &TracedTotals[InOutIndex] : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectSnapshot::ComputeInclusiveSizes()
+{
+	const uint64 StartCycles = FPlatformTime::Cycles64();
+
+	const uint32 NumSlots = uint32(Objects.Num());
+	TArray<uint32> NumPendingChildren;
+	NumPendingChildren.SetNumZeroed(NumSlots);
+	uint32 NumObjects = 0;
+
+	for (FObjectInfo& Object : Objects)
+	{
+		if (Object.Id == InvalidObjectId)
+		{
+			continue;
+		}
+		++NumObjects;
+
+		Object.TotalSystemMemoryBytes = Object.SystemMemoryBytes;
+		Object.TotalVideoMemoryBytes = Object.VideoMemoryBytes;
+
+		if (Object.OuterId != InvalidObjectId && !IsValidObject(Object.OuterId) && !EnumHasAnyFlags(Object.FlagsEx, EObjectInfoFlags::IsPackage))
+		{
+			Object.FlagsEx |= EObjectInfoFlags::IsOuterMissing;
+		}
+
+		const uint32 ParentId = GetInclusiveSizeParentId(Object);
+		if (ParentId != InvalidObjectId)
+		{
+			++NumPendingChildren[ParentId];
+		}
+	}
+
+	// Adds each object to its outer once all of its own inners are added, so an outer chain of any depth takes no recursion.
+	TArray<uint32> ReadyIds;
+	ReadyIds.Reserve(NumObjects);
+	for (uint32 ObjectId = 0; ObjectId < NumSlots; ++ObjectId)
+	{
+		if (Objects[ObjectId].Id == ObjectId && NumPendingChildren[ObjectId] == 0)
+		{
+			ReadyIds.Add(ObjectId);
+		}
+	}
+
+	uint32 NumAdded = 0;
+	while (!ReadyIds.IsEmpty())
+	{
+		const FObjectInfo& Object = Objects[ReadyIds.Pop(EAllowShrinking::No)];
+		++NumAdded;
+
+		const uint32 ParentId = GetInclusiveSizeParentId(Object);
+		if (ParentId != InvalidObjectId)
+		{
+			FObjectInfo& Parent = Objects[ParentId];
+			Parent.TotalSystemMemoryBytes += Object.TotalSystemMemoryBytes;
+			Parent.TotalVideoMemoryBytes += Object.TotalVideoMemoryBytes;
+			if (--NumPendingChildren[ParentId] == 0)
+			{
+				ReadyIds.Add(ParentId);
+			}
+		}
+	}
+
+	if (NumAdded != NumObjects)
+	{
+		// Only a corrupt trace has an outer cycle. Its objects keep what was added to them and become roots.
+		for (FObjectInfo& Object : Objects)
+		{
+			if (Object.Id != InvalidObjectId && NumPendingChildren[Object.Id] != 0)
+			{
+				Object.FlagsEx |= EObjectInfoFlags::IsOuterMissing;
+			}
+		}
+		UE_LOGF(LogTraceServices, Error, "[Obj] %u objects have an outer chain that loops; each is a root of the inclusive sizes.", NumObjects - NumAdded);
+	}
+
+	uint64 RootSystemMemoryBytes = 0;
+	uint64 RootVideoMemoryBytes = 0;
+	OuterMissingObjectCount = 0;
+	OuterMissingSystemMemoryBytes = 0;
+	OuterMissingVideoMemoryBytes = 0;
+	for (const FObjectInfo& Object : Objects)
+	{
+		if (Object.Id == InvalidObjectId || GetInclusiveSizeParentId(Object) != InvalidObjectId)
+		{
+			continue;
+		}
+		RootSystemMemoryBytes += Object.TotalSystemMemoryBytes;
+		RootVideoMemoryBytes += Object.TotalVideoMemoryBytes;
+		if (EnumHasAnyFlags(Object.FlagsEx, EObjectInfoFlags::IsOuterMissing))
+		{
+			++OuterMissingObjectCount;
+			OuterMissingSystemMemoryBytes += Object.TotalSystemMemoryBytes;
+			OuterMissingVideoMemoryBytes += Object.TotalVideoMemoryBytes;
+		}
+	}
+
+	if (RootSystemMemoryBytes != SystemMemoryBytesSum || RootVideoMemoryBytes != VideoMemoryBytesSum)
+	{
+		UE_LOGF(LogTraceServices, Error, "[Obj] The inclusive sizes of the roots (system %llu, video %llu) do not add up to the exclusive sizes (system %llu, video %llu).",
+			RootSystemMemoryBytes, RootVideoMemoryBytes, SystemMemoryBytesSum, VideoMemoryBytesSum);
+	}
+
+	bHasTotalMemorySizes = true;
+
+	UE_LOGF(LogTraceServices, Log, "[Obj] Computed inclusive sizes in %.3f ms (%u objects with missing outer).",
+		FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles), OuterMissingObjectCount);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FObjectSnapshot::AddTracedTotalMemorySize(uint32 ObjectId, uint64 SystemMemoryBytes, uint64 VideoMemoryBytes)
+{
+	if (!IsValidObject(ObjectId) || (!TracedTotals.IsEmpty() && ObjectId <= TracedTotals.Last().ObjectId))
+	{
+		return false;
+	}
+	TracedTotals.Add(FObjectTracedTotal{ ObjectId, SystemMemoryBytes, VideoMemoryBytes });
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -340,15 +484,17 @@ void FObjectSnapshot::SaveAs(const TCHAR* CsvFileName) const
 	IFileHandle* File = PlatformFile.OpenWrite(CsvFileName, false, false);
 	if (File)
 	{
-		FUtf8StringView Header = UTF8TEXTVIEW("Id,ClassId,OuterId,Flags,StructureSize,SystemMemoryBytes,VideoMemoryBytes,TotalSystemMemoryBytes,TotalVideoMemoryBytes,Name,VersePath\n");
+		FUtf8StringView Header = UTF8TEXTVIEW("Id,ClassId,OuterId,Flags,StructureSize,SystemMemoryBytes,VideoMemoryBytes,TotalSystemMemoryBytes,TotalVideoMemoryBytes,TracedTotalSystemMemoryBytes,TracedTotalVideoMemoryBytes,OuterMissing,Name,VersePath\n");
 		File->Write((const uint8*)Header.GetData(), Header.NumBytes());
+		int32 TracedIndex = 0;
 		for (const FObjectInfo& Obj : Objects)
 		{
 			if (Obj.Id == InvalidObjectId)
 			{
 				continue;
 			}
-			FUtf8String Str = FUtf8String::Printf(UTF8TEXT("%d,%d,%d,0x%08X,%d,%llu,%llu,%llu,%llu,%s,%s\n"),
+			const FObjectTracedTotal* Traced = FindNextTracedTotal(TracedTotals, Obj.Id, TracedIndex);
+			FUtf8String Str = FUtf8String::Printf(UTF8TEXT("%d,%d,%d,0x%08X,%d,%llu,%llu,%llu,%llu,%llu,%llu,%d,%s,%s\n"),
 				int32(Obj.Id),
 				int32(Obj.ClassId),
 				int32(Obj.OuterId),
@@ -358,9 +504,12 @@ void FObjectSnapshot::SaveAs(const TCHAR* CsvFileName) const
 				Obj.VideoMemoryBytes,
 				Obj.TotalSystemMemoryBytes,
 				Obj.TotalVideoMemoryBytes,
+				Traced ? Traced->SystemMemoryBytes : uint64(0),
+				Traced ? Traced->VideoMemoryBytes : uint64(0),
+				EnumHasAnyFlags(Obj.FlagsEx, EObjectInfoFlags::IsOuterMissing) ? 1 : 0,
 				TCHAR_TO_UTF8(Obj.Name),
 				TCHAR_TO_UTF8(Obj.VersePath));
-			File->Write((const uint8*)*Str, Str.NumBytesWithNull());
+			File->Write((const uint8*)*Str, Str.Len());
 		}
 		delete File;
 	}
@@ -584,6 +733,8 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 	CurrentSnapshot->Validate();
 #endif
 	CurrentSnapshot->UpdateAggregatedStats();
+	CurrentSnapshot->ComputeInclusiveSizes();
+	CurrentSnapshot->TracedTotals.Shrink();
 	Snapshots.Add(CurrentSnapshot);
 
 	FObjectSnapshot* Snapshot = CurrentSnapshot;

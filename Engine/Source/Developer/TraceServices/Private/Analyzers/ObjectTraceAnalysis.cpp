@@ -390,21 +390,13 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		if (SystemMemoryBytes > 0 || VideoMemoryBytes > 0)
 		{
 			FProviderEditScopeLock _(EditableProvider);
-			FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
-			if (Object)
+			IObjectEditableSnapshot* Snapshot = EditableProvider.GetCurrentSnapshot();
+			if (ensure(Snapshot) && !Snapshot->AddTracedTotalMemorySize(Id, SystemMemoryBytes, VideoMemoryBytes))
 			{
-				IObjectEditableSnapshot* Snapshot = EditableProvider.GetCurrentSnapshot();
-				if (ensure(Snapshot))
+				if (++NumErrors < MaxErrorMessages)
 				{
-					Snapshot->EnableTotalMemorySizes();
+					UE_LOGF(LogTraceServices, Error, "[Obj] %s: Ignoring the total of object Id=%u: the object is not in the snapshot, or its id is not above the previous total's.", EventName, Id);
 				}
-
-				Object->TotalSystemMemoryBytes = SystemMemoryBytes;
-				Object->TotalVideoMemoryBytes = VideoMemoryBytes;
-			}
-			else
-			{
-				LogErrorForEventWithInvalidObjectId(EventName, Id);
 			}
 		}
 		break;

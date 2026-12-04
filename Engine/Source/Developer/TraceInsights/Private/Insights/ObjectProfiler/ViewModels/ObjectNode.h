@@ -14,6 +14,7 @@
 
 // TraceInsights
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
+#include "Insights/ObjectProfiler/Common/ObjectOwnership.h"
 #include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
 
 namespace TraceServices
@@ -120,6 +121,11 @@ public:
 
 	bool IsMissing() const { return (uint32(InternalFlags) & uint32(EInternalFlags::IsMissing)) != 0; }
 
+	bool IsOuterMissing() const { return bIsOuterMissing; }
+	/** The role the last UpdateOuterRole set. */
+	ObjectOwnership::EOuterRole GetOuterRole() const { return OuterRole; }
+	bool IsTopLevel() const { return OuterRole == ObjectOwnership::EOuterRole::TopLevel; }
+
 	virtual bool IsField() const { return false; }
 	virtual bool IsStruct() const { return false; }
 	virtual bool IsClass() const { return false; }
@@ -181,6 +187,15 @@ protected:
 		Outer = InOuter;
 	}
 
+	void SetTotalMemorySizes(int64 InTotalSystemMemorySize, int64 InTotalVideoMemorySize)
+	{
+		TotalSystemMemorySize = InTotalSystemMemorySize;
+		TotalVideoMemorySize = InTotalVideoMemorySize;
+	}
+
+	/** Call once every node's outer is set, as the role depends on the outer's own link. */
+	void UpdateOuterRole(ObjectOwnership::EOuterMissingRole OuterMissingRole);
+
 public:
 	static constexpr uint32 InvalidObjectId = uint32(-1);
 
@@ -206,11 +221,13 @@ private:
 	int64 TotalVideoMemorySize = 0;
 
 	EInternalFlags InternalFlags = EInternalFlags::None;
+	ObjectOwnership::EOuterRole OuterRole = ObjectOwnership::EOuterRole::Root;
 
 	FAssetData MatchedAsset;
 	TSharedPtr<FActorSet> MatchedActors;
 
 	bool bIdentityMasked = false;
+	bool bIsOuterMissing = false;
 	bool bIsOwnedByCurrentProject = false;
 	bool bIsInOtherPackage = false;
 	bool bIsPersistentLevelObject = false;

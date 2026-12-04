@@ -1121,7 +1121,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("SystemMemorySizeColumnName", "System Mem"));
 		Column.SetTitleName(LOCTEXT("SystemMemorySizeColumnTitle", "System Memory Size"));
-		Column.SetDescription(LOCTEXT("SystemMemorySizeColumnDesc", "The estimated system memory size (bytes) of the UObject instance"));
+		Column.SetDescription(LOCTEXT("SystemMemorySizeColumnDesc", "Estimated system memory (bytes) used by this object alone, without the objects it owns"));
 
 		if (bIsSimplifiedMode)
 		{
@@ -1181,7 +1181,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("VideoMemorySizeColumnName", "Video Mem"));
 		Column.SetTitleName(LOCTEXT("VideoMemorySizeColumnTitle", "Video Memory Size"));
-		Column.SetDescription(LOCTEXT("VideoMemorySizeColumnDesc", "The estimated video memory size (bytes) of the UObject instance"));
+		Column.SetDescription(LOCTEXT("VideoMemorySizeColumnDesc", "Estimated video memory (bytes) used by this object alone, without the objects it owns"));
 
 		if (bIsSimplifiedMode)
 		{
@@ -1241,7 +1241,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("EstimatedSizeColumnName", "Estimated Size"));
 		Column.SetTitleName(LOCTEXT("EstimatedSizeColumnTitle", "Estimated Size (MiB)"));
-		Column.SetDescription(LOCTEXT("EstimatedSizeColumnDesc", "The estimated memory size (system memory + video memory), in MiB"));
+		Column.SetDescription(LOCTEXT("EstimatedSizeColumnDesc", "Estimated memory (system + video, in MiB) used by this object alone, without the objects it owns"));
 
 		if (bIsSimplifiedMode)
 		{
@@ -1339,7 +1339,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("ImpactColumnName", "Impact"));
 		Column.SetTitleName(LOCTEXT("ImpactColumnTitle", "Impact (%)"));
-		Column.SetDescription(LOCTEXT("ImpactColumnDesc", "The impact (percentage) of estimated memory size"));
+		Column.SetDescription(LOCTEXT("ImpactColumnDesc", "Estimated Size as a percentage of the Estimated Size of everything shown in the table"));
 
 		if (bIsSimplifiedMode)
 		{
@@ -1423,7 +1423,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("TotalSystemMemorySizeColumnName", "Total System Mem"));
 		Column.SetTitleName(LOCTEXT("TotalSystemMemorySizeColumnTitle", "Total System Memory Size"));
-		Column.SetDescription(LOCTEXT("TotalSystemMemorySizeColumnDesc", "The total estimated system memory size (bytes) of the UObject instance (including sub-objects)"));
+		Column.SetDescription(LOCTEXT("TotalSystemMemorySizeColumnDesc", "Estimated system memory (bytes) used by this object and all the objects it owns. Other assets it uses are not included; they have rows of their own"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
@@ -1474,7 +1474,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("TotalVideoMemorySizeColumnName", "Total Video Mem"));
 		Column.SetTitleName(LOCTEXT("TotalVideoMemorySizeColumnTitle", "Total Video Memory Size"));
-		Column.SetDescription(LOCTEXT("TotalVideoMemorySizeColumnDesc", "The total estimated video memory size (bytes) of the UObject instance (including references)"));
+		Column.SetDescription(LOCTEXT("TotalVideoMemorySizeColumnDesc", "Estimated video memory (bytes) used by this object and all the objects it owns. Other assets it uses are not included; they have rows of their own"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
@@ -1525,7 +1525,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("TotalEstimatedSizeColumnName", "Total Estimated Size"));
 		Column.SetTitleName(LOCTEXT("TotalEstimatedSizeColumnTitle", "Total Estimated Size (MiB)"));
-		Column.SetDescription(LOCTEXT("TotalEstimatedSizeColumnDesc", "The total estimated memory size (system memory + video memory, including sub-objects), in MiB"));
+		Column.SetDescription(LOCTEXT("TotalEstimatedSizeColumnDesc", "Estimated memory (system + video, in MiB) used by this object and all the objects it owns. Other assets it uses are not included; they have rows of their own"));
 
 		if (bIsSimplifiedMode)
 		{
@@ -1623,7 +1623,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetShortName(LOCTEXT("TotalImpactColumnName", "Total Impact"));
 		Column.SetTitleName(LOCTEXT("TotalImpactColumnTitle", "Total Impact (%)"));
-		Column.SetDescription(LOCTEXT("TotalImpactColumnDesc", "The impact (percentage) of total estimated memory size"));
+		Column.SetDescription(LOCTEXT("TotalImpactColumnDesc", "Total Estimated Size as a percentage of the Total Estimated Size of everything shown in the table"));
 
 		if (bIsSimplifiedMode)
 		{

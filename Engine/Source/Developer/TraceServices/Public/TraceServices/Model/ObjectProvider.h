@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 
+#include "Containers/ArrayView.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
@@ -23,6 +24,11 @@ enum class EObjectInfoFlags : uint32
 	IsClass = 1 << 2,
 	IsFunction = 1 << 3,
 	IsPackage = 1 << 4,
+	/**
+	 * A non-package whose outer is not in the snapshot (the walk skipped it, e.g. as garbage) or whose outer chain loops.
+	 * The object is a root of the inclusive sizes, like a package.
+	 */
+	IsOuterMissing = 1 << 5,
 };
 ENUM_CLASS_FLAGS(EObjectInfoFlags);
 
@@ -37,8 +43,14 @@ struct FObjectInfo
 
 	const TCHAR* VersePath = nullptr;
 
+	/** Exclusive estimated memory: the object's own resource size, not its sub-objects'. */
 	uint64 SystemMemoryBytes = 0;
 	uint64 VideoMemoryBytes = 0;
+
+	/**
+	 * Inclusive estimated memory: the exclusive size plus the inclusive sizes of the objects outered to it.
+	 * Computed by the analyzer when the snapshot ends; the totals the runtime traced are kept separately (IObjectSnapshot::GetTracedTotalMemorySizes).
+	 */
 	uint64 TotalSystemMemoryBytes = 0;
 	uint64 TotalVideoMemoryBytes = 0;
 
@@ -61,6 +73,14 @@ struct FObjectReferenceInfo
 	uint32 ObjectId = 0;
 };
 
+/** A total the runtime traced for an object (EResourceSizeMode::EstimatedTotal), with the IncludeTotalResourceSizes option. */
+struct FObjectTracedTotal
+{
+	uint32 ObjectId = uint32(-1);
+	uint64 SystemMemoryBytes = 0;
+	uint64 VideoMemoryBytes = 0;
+};
+
 class IObjectSnapshot
 {
 public:
@@ -75,10 +95,19 @@ public:
 	virtual uint32 GetTracedObjectArrayNum() const = 0;
 	virtual uint32 GetTracedObjectArrayNumMinusAvailable() const = 0;
 	virtual uint32 GetTracedObjectArrayNumPermanent() const = 0;
+	/** Whether the objects' Total sizes are set. True for every published snapshot, as ending a snapshot computes its inclusive sizes. */
 	virtual bool HasTotalMemorySizes() const = 0;
+	/** Whether the runtime traced totals with the snapshot (the IncludeTotalResourceSizes option). */
+	virtual bool HasTracedTotalMemorySizes() const = 0;
+	/** The traced totals, in ascending object id order. Each names an object in the snapshot. Only non-zero totals are traced. */
+	virtual TConstArrayView<FObjectTracedTotal> GetTracedTotalMemorySizes() const = 0;
 	/** Sums of the objects' exclusive SystemMemoryBytes and VideoMemoryBytes. */
 	virtual uint64 GetSystemMemoryBytesSum() const = 0;
 	virtual uint64 GetVideoMemoryBytesSum() const = 0;
+	/** The objects flagged EObjectInfoFlags::IsOuterMissing, and the sums of their inclusive sizes. */
+	virtual uint32 GetOuterMissingObjectCount() const = 0;
+	virtual uint64 GetOuterMissingSystemMemoryBytes() const = 0;
+	virtual uint64 GetOuterMissingVideoMemoryBytes() const = 0;
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
 	/** Id of the metrics collection taken with the snapshot (see IMetricsProvider::FindCollection), or 0 if it has none. */
@@ -92,7 +121,13 @@ public:
 	virtual ~IObjectEditableSnapshot() = default;
 
 	virtual FObjectInfo* GetEditableObject(uint32 ObjectId) = 0;
-	virtual void EnableTotalMemorySizes() = 0;
+	/**
+	 * Stores a total the runtime traced for an object. Totals must come in ascending object id order, as the snapshot walk
+	 * traces them; one that doesn't, or that names no object in the snapshot, is dropped and false is returned.
+	 */
+	virtual bool AddTracedTotalMemorySize(uint32 ObjectId, uint64 SystemMemoryBytes, uint64 VideoMemoryBytes) = 0;
+	UE_DEPRECATED(6.0, "Total sizes are computed when the snapshot ends. Use AddTracedTotalMemorySize to store the totals the runtime traced.")
+	virtual void EnableTotalMemorySizes() {}
 	virtual void SetTracedObjectArrayNum(uint32 Count) = 0;
 	virtual void SetTracedObjectArrayNumMinusAvailable(uint32 Count) = 0;
 	virtual void SetTracedObjectArrayNumPermanent(uint32 Count) = 0;

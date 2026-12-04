@@ -449,7 +449,16 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 						ObjectOverview.ReferenceCount += Snapshot.GetNumReferences();
 						ObjectOverview.TracedObjectArrayNum = Snapshot.GetTracedObjectArrayNum();
 						ObjectOverview.bHasTotalMemorySizes |= Snapshot.HasTotalMemorySizes();
+						ObjectOverview.bHasTracedTotalMemorySizes |= Snapshot.HasTracedTotalMemorySizes();
+						ObjectOverview.OuterMissingObjectCount += Snapshot.GetOuterMissingObjectCount();
+						ObjectOverview.OuterMissingSystemMemoryBytes += Snapshot.GetOuterMissingSystemMemoryBytes();
+						ObjectOverview.OuterMissingVideoMemoryBytes += Snapshot.GetOuterMissingVideoMemoryBytes();
 						ObjectOverview.SnapshotTime = Snapshot.GetStartTime();
+						if (Snapshot.HasTracedTotalMemorySizes())
+						{
+							constexpr int32 MaxTotalsCheckClasses = 10;
+							ObjectTotalsChecks.Add(UE::InsightsMCP::CheckObjectTotals(Snapshot, MaxTotalsCheckClasses));
+						}
 
 						TMap<uint32, FString> ClassNames;
 						for (const TraceServices::FObjectInfo& Object : Snapshot.GetObjectsArray())
@@ -501,6 +510,8 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 									: (Object.SourcePackageName ? Object.SourcePackageName : TEXT(""));
 								Instance.SystemMemoryBytes = Object.SystemMemoryBytes;
 								Instance.VideoMemoryBytes = Object.VideoMemoryBytes;
+								Instance.InclusiveSystemMemoryBytes = Object.TotalSystemMemoryBytes;
+								Instance.InclusiveVideoMemoryBytes = Object.TotalVideoMemoryBytes;
 							}
 						}
 

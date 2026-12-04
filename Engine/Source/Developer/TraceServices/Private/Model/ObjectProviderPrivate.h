@@ -45,10 +45,16 @@ public:
 	virtual uint32 GetNumReferences() const override { return uint32(References.Num()); }
 
 	virtual bool HasTotalMemorySizes() const override { return bHasTotalMemorySizes; }
-	virtual void EnableTotalMemorySizes() override { bHasTotalMemorySizes = true; }
+	virtual bool HasTracedTotalMemorySizes() const override { return !TracedTotals.IsEmpty(); }
+	virtual TConstArrayView<FObjectTracedTotal> GetTracedTotalMemorySizes() const override { return TracedTotals; }
+	virtual bool AddTracedTotalMemorySize(uint32 ObjectId, uint64 SystemMemoryBytes, uint64 VideoMemoryBytes) override;
 
 	virtual uint64 GetSystemMemoryBytesSum() const override { return SystemMemoryBytesSum; }
 	virtual uint64 GetVideoMemoryBytesSum() const override { return VideoMemoryBytesSum; }
+
+	virtual uint32 GetOuterMissingObjectCount() const override { return OuterMissingObjectCount; }
+	virtual uint64 GetOuterMissingSystemMemoryBytes() const override { return OuterMissingSystemMemoryBytes; }
+	virtual uint64 GetOuterMissingVideoMemoryBytes() const override { return OuterMissingVideoMemoryBytes; }
 
 	virtual uint32 GetTracedObjectArrayNum() const override { return TracedObjectArrayNum; }
 	virtual void SetTracedObjectArrayNum(uint32 Count) override { TracedObjectArrayNum = Count; }
@@ -85,6 +91,8 @@ public:
 
 	void Validate();
 	void UpdateAggregatedStats();
+	/** Sets each object's Total sizes to its inclusive size. Call after UpdateAggregatedStats. */
+	void ComputeInclusiveSizes();
 
 	virtual void SaveAs(const TCHAR* CsvFileName) const override;
 
@@ -103,7 +111,11 @@ private:
 	uint32 ObjectCount = 0;
 	uint64 SystemMemoryBytesSum = 0;
 	uint64 VideoMemoryBytesSum = 0;
+	uint32 OuterMissingObjectCount = 0;
+	uint64 OuterMissingSystemMemoryBytes = 0;
+	uint64 OuterMissingVideoMemoryBytes = 0;
 	TArray<FObjectInfo> Objects;
+	TArray<FObjectTracedTotal> TracedTotals; // ascending object id
 	TArray<FObjectReferenceInfo> References;
 	uint32 MetricsCollectionId = 0;
 };
