@@ -38,34 +38,6 @@ NESS_REFLECT_ENUM(, EAccessLevel, Public, Internal, Protected, Private, Scoped, 
 // As SAccessLevel::KindAsCString: "public", "epic_internal"
 const char* ToString(EAccessLevel Level);
 
-// A built-in definition as the table has it
-struct FBuiltInTableEntry
-{
-	// Verse path of the module it is in, as "/Verse.org/Verse"
-	uLang::CUTF8String ModulePath;
-
-	uLang::CUTF8String Name;
-
-	EBuiltInKind Kind = EBuiltInKind::TypeAlias;
-
-	// Of a type alias: AliasType is the type it names
-	FType AliasType;
-
-	/** Parts of AliasType, as values */
-	TArray<FType> AliasParts;
-
-	// Of an access level: the level it sets
-	EAccessLevel AccessLevel = EAccessLevel::Public;
-};
-NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, AliasType, AliasParts, AccessLevel);
-
-struct FBuiltInTable
-{
-	// Sorted by name
-	TArray<FBuiltInTableEntry> Definitions;
-};
-NESS_REFLECT_STRUCT(, FBuiltInTable, void, Definitions);
-
 // A definition that no source file declares
 struct FBuiltInDefinition
 {
@@ -84,6 +56,13 @@ struct FBuiltInDefinition
 };
 NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, AliasType, AccessLevel);
 
+struct FBuiltInTable
+{
+	// Sorted by name
+	TArray<FBuiltInDefinition> Definitions;
+};
+NESS_REFLECT_STRUCT(, FBuiltInTable, void, Definitions);
+
 // The module every built-in definition is in
 struct FBuiltInModule
 {
@@ -95,7 +74,8 @@ NESS_REFLECT_STRUCT(, FBuiltInModule, void, Path);
 // For the registration of a query that needs to know the module: a query reads it as its data, with GetQueryData.
 FBuiltInModule MakeBuiltInModule();
 
-// Every built-in definition. Reads the table its registration has, and nothing else.
+// Every built-in definition, each type alias with the handle of its type. As CSemanticProgram::PopulateCoreAPI of the legacy compiler.
+// Opens no handle.
 void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutHandle);
 
 // The built-in definition named Name, which there must be.

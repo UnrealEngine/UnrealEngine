@@ -13,6 +13,7 @@
 #include "Templates/UnrealTemplate.h"
 
 #include <new>
+#include <type_traits>
 
 class IQuerySession;
 struct FDataItemType;
@@ -122,6 +123,15 @@ public:
 	TQueryHandle() = default;
 
 	TQueryHandle(const TOutputHandle<T>& OutputHandle);
+
+	/** From a handle of a struct derived from T. The value is read as its T base, which is at the same address. */
+	template <typename TDerived>
+		requires (!std::is_same_v<TDerived, T> && std::is_base_of_v<T, TDerived>)
+	TQueryHandle(const TQueryHandle<TDerived>& Other)
+	{
+		static_assert(!std::is_polymorphic_v<TDerived>, "Handle data has no virtual functions.");
+		Identity = Other.Identity;
+	}
 
 	/** Null if the handle is empty. */
 	const T* Get() const;

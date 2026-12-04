@@ -7,93 +7,32 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <limits>
+
 // 1 - initial version
 // 2 - an entry of a type alias has the type it names
 // 3 - an entry of an access level has the level it sets
 // 4 - `string` and `type` have their type, its parts as values
-static constexpr uint32 GBuiltInTableQueryVersion = 4;
+// 5 - makes the table itself, each type alias with the handle of its type
+static constexpr uint32 GBuiltInTableQueryVersion = 5;
 
 // 1 - initial version
 // 2 - outputs the handle of the type a type alias names
 // 3 - outputs the level an access level sets
 // 4 - interns the parts of a type alias's type
-static constexpr uint32 GBuiltInDefinitionQueryVersion = 4;
+// 5 - outputs its entry of the table as it is
+static constexpr uint32 GBuiltInDefinitionQueryVersion = 5;
 
 FBuiltInModule MakeBuiltInModule()
 {
 	return FBuiltInModule{"/Verse.org/Verse"};
 }
 
-static FType MakeKindType(ETypeKind Kind)
-{
-	FType Type;
-	Type.Kind = Kind;
-
-	return Type;
-}
-
-// As CSemanticProgram::PopulateCoreAPI of the legacy compiler: the global type aliases and the access level attribute classes
-static FBuiltInTable MakeBuiltInTable()
-{
-	const uLang::CUTF8String ModulePath = MakeBuiltInModule().Path;
-
-	FBuiltInTable Table;
-
-	const auto AddTypeAlias = [&Table, &ModulePath](const char* Name, const FType& Type, const TArray<FType>& Parts)
-	{
-		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
-		Entry.ModulePath = ModulePath;
-		Entry.Name = Name;
-		Entry.Kind = EBuiltInKind::TypeAlias;
-		Entry.AliasType = Type;
-		Entry.AliasParts = Parts;
-	};
-	const auto AddKindAlias = [&AddTypeAlias](const char* Name, ETypeKind Kind)
-	{
-		AddTypeAlias(Name, MakeKindType(Kind), {});
-	};
-
-	AddKindAlias("false", ETypeKind::False);
-	AddKindAlias("true", ETypeKind::True);
-	AddKindAlias("void", ETypeKind::Void);
-	AddKindAlias("any", ETypeKind::Any);
-	AddKindAlias("comparable", ETypeKind::Comparable);
-	AddKindAlias("logic", ETypeKind::Logic);
-	AddKindAlias("rational", ETypeKind::Rational);
-	AddKindAlias("char", ETypeKind::Char8);
-	AddKindAlias("char32", ETypeKind::Char32);
-
-	AddTypeAlias("int", MakeIntType(), {});
-	AddTypeAlias("float", MakeFloatType(), {});
-
-	// The array of `char`, and the types from `false` to `any`
-	AddTypeAlias("string", MakeKindType(ETypeKind::Array), {MakeKindType(ETypeKind::Char8)});
-	AddTypeAlias("type", MakeKindType(ETypeKind::TypeType), {MakeKindType(ETypeKind::False), MakeKindType(ETypeKind::Any)});
-
-	const auto AddAccessLevel = [&Table, &ModulePath](const char* Name, EAccessLevel Level)
-	{
-		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
-		Entry.ModulePath = ModulePath;
-		Entry.Name = Name;
-		Entry.Kind = EBuiltInKind::AccessLevel;
-		Entry.AccessLevel = Level;
-	};
-	AddAccessLevel("public", EAccessLevel::Public);
-	AddAccessLevel("private", EAccessLevel::Private);
-	AddAccessLevel("protected", EAccessLevel::Protected);
-	AddAccessLevel("internal", EAccessLevel::Internal);
-	AddAccessLevel("scoped", EAccessLevel::Scoped);
-	AddAccessLevel("epic_internal", EAccessLevel::EpicInternal);
-
-	Table.Definitions.Sort([](const FBuiltInTableEntry& A, const FBuiltInTableEntry& B) { return A.Name < B.Name; });
-	return Table;
-}
-
 static void RegisterBuiltInQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&BuiltInTableQuery, "BuiltInTableQuery")
 		.SetVersion(GBuiltInTableQueryVersion)
-		.AddData(MakeBuiltInTable());
+		.AddData(MakeBuiltInModule());
 
 	Session.RegisterQuery(&BuiltInDefinitionQuery, "BuiltInDefinitionQuery")
 		.SetVersion(GBuiltInDefinitionQueryVersion);
@@ -124,9 +63,62 @@ const char* ToString(EAccessLevel Level)
 	return "";
 }
 
+// The global type aliases and the access level attribute classes
 void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutHandle)
 {
-	FBuiltInTable Table = *Context.GetQueryData<FBuiltInTable>();
+	const uLang::CUTF8String ModulePath = Context.GetQueryData<FBuiltInModule>()->Path;
+
+	FBuiltInTable Table;
+
+	const auto OfKind = [&Context](ETypeKind Kind) -> TQueryHandle<FType>
+	{
+		return Context.Execute(GlobalTypeQuery, Kind);
+	};
+	const auto AddTypeAlias = [&Table, &ModulePath](const char* Name, const TQueryHandle<FType>& Type)
+	{
+		FBuiltInDefinition& Definition = Table.Definitions.AddDefaulted_GetRef();
+		Definition.ModulePath = ModulePath;
+		Definition.Name = Name;
+		Definition.Kind = EBuiltInKind::TypeAlias;
+		Definition.AliasType = Type;
+	};
+
+	AddTypeAlias("false", OfKind(ETypeKind::False));
+	AddTypeAlias("true", OfKind(ETypeKind::True));
+	AddTypeAlias("void", OfKind(ETypeKind::Void));
+	AddTypeAlias("any", OfKind(ETypeKind::Any));
+	AddTypeAlias("comparable", OfKind(ETypeKind::Comparable));
+	AddTypeAlias("logic", OfKind(ETypeKind::Logic));
+	AddTypeAlias("rational", OfKind(ETypeKind::Rational));
+	AddTypeAlias("char", OfKind(ETypeKind::Char8));
+	AddTypeAlias("char32", OfKind(ETypeKind::Char32));
+
+	// No bounds
+	AddTypeAlias("int", Context.Execute(IntTypeQuery, FIntBound{}, FIntBound{}));
+
+	// Negative infinity to NaN, as _floatType of the legacy compiler
+	AddTypeAlias("float", Context.Execute(FloatTypeQuery, -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()));
+
+	AddTypeAlias("string", Context.Execute(ArrayTypeQuery, OfKind(ETypeKind::Char8)));
+	AddTypeAlias("type", Context.Execute(TypeTypeQuery, OfKind(ETypeKind::False), OfKind(ETypeKind::Any)));
+
+	const auto AddAccessLevel = [&Table, &ModulePath](const char* Name, EAccessLevel Level)
+	{
+		FBuiltInDefinition& Definition = Table.Definitions.AddDefaulted_GetRef();
+		Definition.ModulePath = ModulePath;
+		Definition.Name = Name;
+		Definition.Kind = EBuiltInKind::AccessLevel;
+		Definition.AccessLevel = Level;
+	};
+	AddAccessLevel("public", EAccessLevel::Public);
+	AddAccessLevel("private", EAccessLevel::Private);
+	AddAccessLevel("protected", EAccessLevel::Protected);
+	AddAccessLevel("internal", EAccessLevel::Internal);
+	AddAccessLevel("scoped", EAccessLevel::Scoped);
+	AddAccessLevel("epic_internal", EAccessLevel::EpicInternal);
+
+	Table.Definitions.Sort([](const FBuiltInDefinition& A, const FBuiltInDefinition& B) { return A.Name < B.Name; });
+
 	OutHandle.Finalize(MoveTemp(Table));
 }
 
@@ -134,23 +126,10 @@ void BuiltInDefinitionQuery(IQueryContext& Context, TOutputHandle<FBuiltInDefini
 {
 	const FBuiltInTable* Table = Context.Execute(BuiltInTableQuery).Get();
 
-	const FBuiltInTableEntry* Found = Table->Definitions.FindByPredicate([&Name](const FBuiltInTableEntry& Entry) { return Entry.Name == Name; });
+	const FBuiltInDefinition* Found = Table->Definitions.FindByPredicate([&Name](const FBuiltInDefinition& Definition) { return Definition.Name == Name; });
 	check(Found != nullptr);
 
-	FBuiltInDefinition Definition;
-	Definition.ModulePath = Found->ModulePath;
-	Definition.Name = Found->Name;
-	Definition.Kind = Found->Kind;
-	Definition.AccessLevel = Found->AccessLevel;
-	if (Found->Kind == EBuiltInKind::TypeAlias)
-	{
-		FType AliasType = Found->AliasType;
-		for (const FType& Part : Found->AliasParts)
-		{
-			AliasType.Parts.Add(InternType(Context, Part));
-		}
-		Definition.AliasType = InternType(Context, AliasType);
-	}
+	FBuiltInDefinition Definition = *Found;
 	OutHandle.Finalize(MoveTemp(Definition));
 }
 

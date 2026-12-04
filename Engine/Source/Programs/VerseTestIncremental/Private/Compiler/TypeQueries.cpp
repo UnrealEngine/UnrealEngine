@@ -13,11 +13,13 @@
 #include <limits>
 
 // 1 - initial version
-static constexpr uint32 GTypeQueryVersion = 1;
+// 2 - ArrayTypeQuery outputs an FArrayType
+// 3 - each query but GlobalTypeQuery outputs the struct of its kind
+static constexpr uint32 GTypeQueryVersion = 3;
 
 static void RegisterTypeQueries(IQuerySession& Session)
 {
-	Session.RegisterQuery(&BuiltInTypeQuery, "BuiltInTypeQuery")
+	Session.RegisterQuery(&GlobalTypeQuery, "GlobalTypeQuery")
 		.SetVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&IntTypeQuery, "IntTypeQuery")
@@ -44,7 +46,7 @@ static void RegisterTypeQueries(IQuerySession& Session)
 static const FQueryRegistrar GTypeQueriesRegistrar(&RegisterTypeQueries);
 
 // As CGlobalType::AsCodeRecursive of the legacy compiler. Null if the kind alone does not say the type.
-static const char* GetBuiltInTypeName(ETypeKind Kind)
+static const char* GetGlobalTypeName(ETypeKind Kind)
 {
 	// Not a switch: it would have to name every kind
 	if (Kind == ETypeKind::False) { return "false"; }
@@ -62,131 +64,82 @@ static const char* GetBuiltInTypeName(ETypeKind Kind)
 	return nullptr;
 }
 
-void BuiltInTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, ETypeKind Kind)
+void GlobalTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, ETypeKind Kind)
 {
-	check(GetBuiltInTypeName(Kind) != nullptr);
+	check(GetGlobalTypeName(Kind) != nullptr);
 
 	FType Type;
 	Type.Kind = Kind;
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void IntTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FIntBound Min, FIntBound Max)
+void IntTypeQuery(IQueryContext& Context, TOutputHandle<FIntType> OutHandle, FIntBound Min, FIntBound Max)
 {
 	check(Min.bFinite || Min.Value == 0);
 	check(Max.bFinite || Max.Value == 0);
 
-	FType Type;
-	Type.Kind = ETypeKind::Int;
-	Type.IntMin = Min;
-	Type.IntMax = Max;
+	FIntType Type;
+	Type.Min = Min;
+	Type.Max = Max;
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, double Min, double Max)
+void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FFloatType> OutHandle, double Min, double Max)
 {
 	// TODO: key by the ranking of the bounds, so that bounds that rank the same are one type (CMath::FloatRanking, GetOrCreateConstrainedFloatType)
-	FType Type;
-	Type.Kind = ETypeKind::Float;
-	Type.FloatMin = Min;
-	Type.FloatMax = Max;
+	FFloatType Type;
+	Type.Min = Min;
+	Type.Max = Max;
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Element)
+void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FArrayType> OutHandle, TLazyQueryHandle<FType> InnerType)
 {
-	FType Type;
-	Type.Kind = ETypeKind::Array;
-	Type.Parts.Add(Element);
-
-	OutHandle.Finalize(MoveTemp(Type));
-}
-
-void MapTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Key, TLazyQueryHandle<FType> Value)
-{
-	FType Type;
-	Type.Kind = ETypeKind::Map;
-	Type.Parts.Add(Key);
-	Type.Parts.Add(Value);
+	FArrayType Type;
+	Type.InnerType = InnerType;
 
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void TypeTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Negative, TLazyQueryHandle<FType> Positive)
+void MapTypeQuery(IQueryContext& Context, TOutputHandle<FMapType> OutHandle, TLazyQueryHandle<FType> KeyType, TLazyQueryHandle<FType> ValueType)
 {
-	FType Type;
-	Type.Kind = ETypeKind::TypeType;
-	Type.Parts.Add(Negative);
-	Type.Parts.Add(Positive);
+	FMapType Type;
+	Type.KeyType = KeyType;
+	Type.ValueType = ValueType;
 
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void OptionTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Value)
+void TypeTypeQuery(IQueryContext& Context, TOutputHandle<FTypeType> OutHandle, TLazyQueryHandle<FType> NegativeType, TLazyQueryHandle<FType> PositiveType)
 {
-	FType Type;
-	Type.Kind = ETypeKind::Option;
-	Type.Parts.Add(Value);
+	FTypeType Type;
+	Type.NegativeType = NegativeType;
+	Type.PositiveType = PositiveType;
 
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-void TupleTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FTypeList Elements)
+void OptionTypeQuery(IQueryContext& Context, TOutputHandle<FOptionType> OutHandle, TLazyQueryHandle<FType> ValueType)
 {
-	FType Type;
-	Type.Kind = ETypeKind::Tuple;
-	Type.Parts = MoveTemp(Elements.Types);
+	FOptionType Type;
+	Type.ValueType = ValueType;
 
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
-FType MakeIntType()
+void TupleTypeQuery(IQueryContext& Context, TOutputHandle<FTupleType> OutHandle, FTypeList Elements)
 {
-	FType Type;
-	Type.Kind = ETypeKind::Int;
-	return Type;
-}
+	FTupleType Type;
+	Type.Elements = MoveTemp(Elements.Types);
 
-FType MakeFloatType()
-{
-	FType Type;
-	Type.Kind = ETypeKind::Float;
-	Type.FloatMin = -std::numeric_limits<double>::infinity();
-	Type.FloatMax = std::numeric_limits<double>::quiet_NaN();
-	return Type;
+	OutHandle.Finalize(MoveTemp(Type));
 }
-
-PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
-TQueryHandle<FType> InternType(IQueryContext& Context, const FType& Type)
-{
-	switch (Type.Kind)
-	{
-	case ETypeKind::Int:
-		return Context.Execute(IntTypeQuery, Type.IntMin, Type.IntMax);
-	case ETypeKind::Float:
-		return Context.Execute(FloatTypeQuery, Type.FloatMin, Type.FloatMax);
-	case ETypeKind::Array:
-		return Context.Execute(ArrayTypeQuery, Type.Parts[0]);
-	case ETypeKind::Map:
-		return Context.Execute(MapTypeQuery, Type.Parts[0], Type.Parts[1]);
-	case ETypeKind::TypeType:
-		return Context.Execute(TypeTypeQuery, Type.Parts[0], Type.Parts[1]);
-	case ETypeKind::Option:
-		return Context.Execute(OptionTypeQuery, Type.Parts[0]);
-	case ETypeKind::Tuple:
-		return Context.Execute(TupleTypeQuery, FTypeList{Type.Parts});
-	default:
-		// TODO: the other kinds that have parts or are a definition (CSemanticProgram::GetOrCreateOptionType and the like)
-		return Context.Execute(BuiltInTypeQuery, Type.Kind);
-	}
-}
-PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 
 // As CIntType::AsCodeRecursive of the legacy compiler
-static uLang::CUTF8String IntAsCode(const FType& Type)
+static uLang::CUTF8String IntAsCode(const FIntType& Type)
 {
-	const FIntBound& Min = Type.IntMin;
-	const FIntBound& Max = Type.IntMax;
+	const FIntBound& Min = Type.Min;
+	const FIntBound& Max = Type.Max;
 
 	if (!Min.bFinite && !Max.bFinite)
 	{
@@ -217,10 +170,10 @@ static uLang::CUTF8String IntAsCode(const FType& Type)
 }
 
 // As CFloatType::AsCodeRecursive of the legacy compiler
-static uLang::CUTF8String FloatAsCode(const FType& Type)
+static uLang::CUTF8String FloatAsCode(const FFloatType& Type)
 {
-	const double Min = Type.FloatMin;
-	const double Max = Type.FloatMax;
+	const double Min = Type.Min;
+	const double Max = Type.Max;
 
 	if (Min == -std::numeric_limits<double>::infinity() && std::isnan(Max))
 	{
@@ -272,36 +225,44 @@ uLang::CUTF8String AsCode(const FType& Type)
 	switch (Type.Kind)
 	{
 	case ETypeKind::Int:
-		return IntAsCode(Type);
+		return IntAsCode(*Type.As<FIntType>());
 	case ETypeKind::Float:
-		return FloatAsCode(Type);
+		return FloatAsCode(*Type.As<FFloatType>());
 	case ETypeKind::Array:
 		// As CArrayType::AsCodeRecursive.
-		return uLang::CUTF8String("[]%s", AsCode(*Type.Parts[0].Get()).AsCString());
+		return uLang::CUTF8String("[]%s", AsCode(*Type.As<FArrayType>()->InnerType.Get()).AsCString());
 	case ETypeKind::Map:
+	{
 		// As CMapType::AsCodeRecursive.
-		return uLang::CUTF8String("[%s]%s", AsCode(*Type.Parts[0].Get()).AsCString(), AsCode(*Type.Parts[1].Get()).AsCString());
+		const FMapType& Map = *Type.As<FMapType>();
+		return uLang::CUTF8String("[%s]%s", AsCode(*Map.KeyType.Get()).AsCString(), AsCode(*Map.ValueType.Get()).AsCString());
+	}
 	case ETypeKind::TypeType:
+	{
 		// As CTypeType::AsCodeRecursive
 		// TODO: subtype(x), supertype(x), type(x, y) and the type of a type literal
-		check(Type.Parts[0].Get()->Kind == ETypeKind::False && Type.Parts[1].Get()->Kind == ETypeKind::Any);
+		const FTypeType& TypeType = *Type.As<FTypeType>();
+		check(TypeType.NegativeType.Get()->Kind == ETypeKind::False && TypeType.PositiveType.Get()->Kind == ETypeKind::Any);
 
 		return "type";
+	}
 	case ETypeKind::Option:
 		// As COptionType::AsCodeRecursive
-		return uLang::CUTF8String("?%s", AsCode(*Type.Parts[0].Get()).AsCString());
+		return uLang::CUTF8String("?%s", AsCode(*Type.As<FOptionType>()->ValueType.Get()).AsCString());
 	case ETypeKind::Tuple:
 	{
 		// As CTupleType::AsCodeRecursive
+		const FTupleType& Tuple = *Type.As<FTupleType>();
+
 		uLang::CUTF8StringBuilder Code;
 		Code.Append("tuple(");
-		for (int32 ElementIndex = 0; ElementIndex < Type.Parts.Num(); ++ElementIndex)
+		for (int32 ElementIndex = 0; ElementIndex < Tuple.Elements.Num(); ++ElementIndex)
 		{
 			if (ElementIndex > 0)
 			{
 				Code.Append(",");
 			}
-			Code.Append(AsCode(*Type.Parts[ElementIndex].Get()));
+			Code.Append(AsCode(*Tuple.Elements[ElementIndex].Get()));
 		}
 		Code.Append(")");
 
@@ -310,7 +271,7 @@ uLang::CUTF8String AsCode(const FType& Type)
 	default:
 	{
 		// TODO: the other kinds that have parts or are a definition (their AsCodeRecursive)
-		const char* Name = GetBuiltInTypeName(Type.Kind);
+		const char* Name = GetGlobalTypeName(Type.Kind);
 		check(Name != nullptr);
 
 		return Name;
