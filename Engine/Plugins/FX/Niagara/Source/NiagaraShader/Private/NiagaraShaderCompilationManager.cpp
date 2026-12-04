@@ -2,6 +2,9 @@
 
 #include "NiagaraShaderCompilationManager.h"
 
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Paths.h"
 #include "NiagaraShared.h"
 #include "RenderingThread.h"
@@ -60,6 +63,8 @@ NIAGARASHADER_API void FNiagaraShaderCompilationManager::AddJobs(TArray<FShaderC
 void FNiagaraShaderCompilationManager::ProcessAsyncResults()
 {
 	check(IsInGameThread());
+	// The shader maps finished here are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	// Process the results from the shader compile worker
 	for (int32 JobIndex = JobQueue.Num() - 1; JobIndex >= 0; JobIndex--)
@@ -190,6 +195,7 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 
 				for (FNiagaraShaderScript* Script : ScriptArray)
 				{
+					UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(Script->GetOwnerFName());
 					FNiagaraShaderMap* CompletedShaderMap = ShaderMap;
 
 					Script->RemoveOutstandingCompileId(ShaderMap->GetCompilingId());
@@ -219,6 +225,8 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 							Script->SetCompileErrors(Errors);
 							ScriptsToUpdate.Add(Script, NULL);
 
+							// The failure of the job is logged before its owners are known; this line is stored on the owner.
+							UE_LOGF(LogNiagaraShaderCompiler, Warning, "GPU shader compile failed for Niagara Script %ls:", *Script->GetFriendlyName());
 							for (int32 ErrorIndex = 0; ErrorIndex < Errors.Num(); ErrorIndex++)
 							{
 								FString ErrorMessage = Errors[ErrorIndex];

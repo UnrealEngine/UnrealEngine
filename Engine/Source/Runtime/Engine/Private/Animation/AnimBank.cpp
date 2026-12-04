@@ -37,6 +37,8 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Experimental/Misc/ExecutionResource.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryReader.h"
@@ -377,6 +379,10 @@ void FAnimBankBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 
 	if (UAnimBank* Bank = WeakAnimBank.Get())
 	{
+		// The build can start while another package waits for it; what it reads is a build input of this asset's package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Bank, PackageAccessTrackingOps::NAME_CookerBuildObject);
+		// The package in scope can be cooking for another platform.
+		UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
 		for (FAnimBankSequence& BankSequence : Bank->Sequences)
 		{
 			UAnimSequence* Sequence = BankSequence.Sequence;

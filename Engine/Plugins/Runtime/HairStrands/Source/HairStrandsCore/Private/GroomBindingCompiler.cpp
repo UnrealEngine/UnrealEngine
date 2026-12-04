@@ -3,6 +3,7 @@
 #include "GroomBindingCompiler.h"
 
 #include "AssetCompilingManager.h"
+#include "Cooker/CookDependency.h"
 #include "GroomBindingAsset.h"
 #include "ObjectCacheContext.h"
 #include "GroomComponent.h"
@@ -14,6 +15,8 @@
 #include "Containers/Set.h"
 #include "SkeletalMeshCompiler.h"
 #include "Misc/IQueuedWork.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 #include "EngineUtils.h"
@@ -273,6 +276,8 @@ void FGroomBindingCompilingManager::PostCompilation(TArrayView<UGroomBindingAsse
 	if (InGroomBindingAssets.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TSet<UGroomBindingAsset*> Set;
 		TArray<FAssetCompileData> AssetsData;
@@ -297,6 +302,8 @@ void FGroomBindingCompilingManager::PostCompilation(UGroomBindingAsset* GroomBin
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBindingCompilingManager::PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(GroomBindingAsset, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		UE_LOGF(LogHairStrands, Verbose, "Refreshing groom binding asset %ls because it is ready", *GroomBindingAsset->GetName());
 
@@ -319,6 +326,9 @@ void FGroomBindingCompilingManager::PostCompilation(UGroomBindingAsset* GroomBin
 		}
 
 #if WITH_EDITOR
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package
 		// which will then fail due to various reasons related to the editor shutting down.
@@ -384,6 +394,8 @@ void FGroomBindingCompilingManager::AddGroomBindings(TArrayView<UGroomBindingAss
 
 void FGroomBindingCompilingManager::FinishCompilation(TArrayView<UGroomBindingAsset* const> InGroomBindingAssets)
 {
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBindingCompilingManager::FinishCompilation);
 
 	check(IsInGameThread());

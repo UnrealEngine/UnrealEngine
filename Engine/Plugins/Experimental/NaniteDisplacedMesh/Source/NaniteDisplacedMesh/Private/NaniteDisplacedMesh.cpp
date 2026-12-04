@@ -24,6 +24,8 @@
 #include "Experimental/Misc/ExecutionResource.h"
 #include "MeshDescriptionHelper.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "NaniteBuilder.h"
 #include "NaniteDisplacedMeshAlgo.h"
 #include "NaniteDisplacedMeshCompiler.h"
@@ -400,6 +402,8 @@ void FNaniteBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 
 	if (UNaniteDisplacedMesh* DisplacedMesh = WeakDisplacedMesh.Get())
 	{
+		// The build can start while another package waits for it; what it reads is a build input of this asset's package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(DisplacedMesh, PackageAccessTrackingOps::NAME_CookerBuildObject);
 		// Queue this launch through the thread pool so that we benefit from fair scheduling and memory throttling
 		FQueuedThreadPool* ThreadPool = FNaniteDisplacedMeshCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FNaniteDisplacedMeshCompilingManager::Get().GetBasePriority(DisplacedMesh);

@@ -332,6 +332,15 @@ FTrackedData* FPackageAccessRefScope::GetCurrentThreadAccumulatedData()
 }
 
 #if WITH_EDITOR
+FPackageLogScope::FPackageLogScope(FName PackageName)
+{
+	if (!PackageName.IsNone())
+	{
+		// A package scope that resets the context names the package for log storage and has no build op.
+		Scope.Emplace(PackageName, PackageAccessTrackingOps::NAME_ResetContext);
+	}
+}
+
 namespace
 {
 	/** Read and written on the game thread only. */

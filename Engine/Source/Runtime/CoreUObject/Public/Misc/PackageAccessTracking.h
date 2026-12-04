@@ -54,9 +54,18 @@ class ITargetPlatform;
  */
 #define UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED() UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::None)
 
+/**
+ * Store the warnings and errors logged in the current scope on PackageName for incremental cook replay. Reads made
+ * directly in the scope are not recorded on PackageName. For code that finishes work of a package from inside another
+ * package's scope or a UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED scope. Does nothing if PackageName is None.
+ */
+#define UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(PackageName) \
+	PackageAccessTracking_Private::FPackageLogScope ANONYMOUS_VARIABLE(PackageLogScope_)(PackageName)
+
 #else
 #define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
 #define UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED()
+#define UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(PackageName)
 #endif //WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -135,6 +144,16 @@ namespace PackageAccessTracking_Private
 	};
 
 #if WITH_EDITOR
+	/** The scope of UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED. */
+	class FPackageLogScope
+	{
+	public:
+		COREUOBJECT_API explicit FPackageLogScope(FName PackageName);
+
+	private:
+		TOptional<FPackageAccessRefScope> Scope;
+	};
+
 	/**
 	 * Returns whether the cooker has committed PackageName for TargetPlatform, or for every session platform if
 	 * TargetPlatform is null. Its build dependencies have then already been collected, so records made for it are not

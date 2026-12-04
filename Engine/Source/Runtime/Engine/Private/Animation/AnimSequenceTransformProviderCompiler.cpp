@@ -19,6 +19,9 @@
 #include "AnimSequenceBoundsSweep.h"
 #include "Algo/NoneOf.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "ObjectCacheContext.h"
@@ -224,6 +227,9 @@ void FAnimSequenceTransformProviderCompilingManager::FinishCompilation(TArrayVie
 		return;
 	}
 
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	check(IsInGameThread());
 
 	TArray<UAnimSequenceTransformProviderData*> PendingProviders;
@@ -307,6 +313,8 @@ void FAnimSequenceTransformProviderCompilingManager::PostCompilation(TArrayView<
 	if (Providers.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(Providers.Num());
@@ -336,6 +344,8 @@ void FAnimSequenceTransformProviderCompilingManager::PostCompilation(UAnimSequen
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Provider, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		Provider->FinishCacheDerivedData();
 
@@ -344,6 +354,9 @@ void FAnimSequenceTransformProviderCompilingManager::PostCompilation(UAnimSequen
 		{
 			return;
 		}
+
+		// Refreshing the asset's users is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		FObjectCacheContextScope ObjectCacheScope;
 		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(Provider->GetRootTransformProvider()))
@@ -699,6 +712,10 @@ void FAnimSequenceTransformProviderBuildAsyncCacheTask::BeginCache(const FIoHash
 
 	if (UAnimSequenceTransformProviderData* Provider = WeakProvider.Get())
 	{
+		// The build can start while another package waits for it; what it reads is a build input of this asset's package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Provider, PackageAccessTrackingOps::NAME_CookerBuildObject);
+		// The package in scope can be cooking for another platform.
+		UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
 		for (const FAnimSequenceTransformProviderSequence& SequenceData : Sequences)
 		{
 			UAnimSequence* Sequence = SequenceData.Sequence;

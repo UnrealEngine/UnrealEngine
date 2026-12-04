@@ -22,6 +22,7 @@
 
 #if WITH_EDITOR
 #include "Async/Async.h"
+#include "Cooker/CookDependency.h"
 #include "ObjectCacheContext.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -30,6 +31,7 @@
 #include "RenderingThread.h"
 #include "StaticMeshCompiler.h"
 #include "MeshUtilitiesCommon.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopedSlowTask.h"
 
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -680,9 +682,13 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 		InitResources();
 	}
 
-	for (IStaticMeshComponent* Component : InAffectedComponents)
 	{
-		Component->OnMeshRebuild(bHasRenderDataChanged);
+		// Refreshing the asset's users is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		for (IStaticMeshComponent* Component : InAffectedComponents)
+		{
+			Component->OnMeshRebuild(bHasRenderDataChanged);
+		}
 	}
 
 	// If extended bounds were already calculated in the PreBuild step and are unlocked, 
@@ -696,6 +702,8 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 	// Async build is finished, we can unlock everything now.
 	ReleaseAsyncProperty();
 
+	// Listeners are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	PostMeshBuild.Broadcast(this);
 }
 

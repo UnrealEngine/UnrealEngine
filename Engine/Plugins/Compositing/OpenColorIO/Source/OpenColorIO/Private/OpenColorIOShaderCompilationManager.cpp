@@ -4,7 +4,10 @@
 
 #if WITH_EDITOR
 
+#include "Cooker/CookDependency.h"
 #include "HAL/FileManager.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Paths.h"
 #include "OpenColorIOShared.h"
 #include "ShaderCompiler.h"
@@ -92,6 +95,8 @@ void FOpenColorIOShaderCompilationManager::AddJobs(TArray<FShaderCommonCompileJo
 void FOpenColorIOShaderCompilationManager::ProcessAsyncResults()
 {
 	check(IsInGameThread());
+	// The shader maps finished here are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	// Process the results from the shader compile worker
 	for (int32 JobIndex = JobQueue.Num() - 1; JobIndex >= 0; JobIndex--)
@@ -223,6 +228,7 @@ void FOpenColorIOShaderCompilationManager::ProcessCompiledOpenColorIOShaderMaps(
 
 				for (FOpenColorIOTransformResource* ColorTransform : ColorTransformArray)
 				{
+					UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(ColorTransform->GetOwnerFName());
 					FOpenColorIOShaderMap* CompletedShaderMap = ShaderMap;
 
 					ColorTransform->RemoveOutstandingCompileId(ShaderMap->GetCompilingId());

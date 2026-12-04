@@ -8,10 +8,13 @@
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
 #include "Algo/NoneOf.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/QueuedThreadPool.h"
 #include "ObjectCacheContext.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Misc/App.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "NaniteDisplacedMesh.h"
 #include "StaticMeshCompiler.h"
 #include "NaniteDisplacedMeshLog.h"
@@ -183,6 +186,8 @@ void FNaniteDisplacedMeshCompilingManager::PostCompilation(TArrayView<UNaniteDis
 	if (InNaniteDisplacedMeshes.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(InNaniteDisplacedMeshes.Num());
@@ -218,6 +223,8 @@ void FNaniteDisplacedMeshCompilingManager::PostCompilation(UNaniteDisplacedMesh*
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(NaniteDisplacedMesh, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		NaniteDisplacedMesh->FinishAsyncTasks();
 
@@ -228,6 +235,9 @@ void FNaniteDisplacedMeshCompilingManager::PostCompilation(UNaniteDisplacedMesh*
 		}
 
 		NaniteDisplacedMesh->InitResources();
+
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 		NaniteDisplacedMesh->NotifyOnRenderingDataChanged();
 
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
@@ -287,6 +297,9 @@ void FNaniteDisplacedMeshCompilingManager::FinishCompilation(TArrayView<UNaniteD
 	{
 		return;
 	}
+
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	check(IsInGameThread());
 

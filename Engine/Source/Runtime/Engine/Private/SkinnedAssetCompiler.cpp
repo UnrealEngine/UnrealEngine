@@ -12,6 +12,7 @@
 #include "Cooker/CookDependency.h"
 #include "EngineLogs.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "ObjectCacheContext.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
@@ -225,6 +226,8 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(SkinnedAsset, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		UE_LOGF(LogSkinnedAsset, Verbose, "Refreshing skinned asset %ls because it is ready", *SkinnedAsset->GetName());
 
@@ -276,7 +279,7 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 			}
 		}
 
-		// Refreshing the asset's users is not a build input of the package whose work waited for the compile.
+		// Refreshing the asset's users is not a build input of the package in scope.
 		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		for (ISkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetSkinnedMeshComponents(SkinnedAsset))
@@ -412,6 +415,9 @@ void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* 
 	{
 		return;
 	}
+
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	check(IsInGameThread());
 

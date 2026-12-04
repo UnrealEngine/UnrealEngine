@@ -12,6 +12,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "RenderingAvailable.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/CollisionProfile.h"
@@ -11596,6 +11598,8 @@ void UStaticMesh::ClearCachedNaniteAssemblyReferences()
 
 void UStaticMesh::OnNaniteAssemblyReferenceBuilt(UStaticMesh* Reference)
 {
+	// Called from another mesh's notification; what the rebuild reads is a build input of this mesh's package.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CookerBuildObject);
 	if (!IsCompiling())
 	{
 		// Check to see if we need to rebuild and recache render data for the running platform

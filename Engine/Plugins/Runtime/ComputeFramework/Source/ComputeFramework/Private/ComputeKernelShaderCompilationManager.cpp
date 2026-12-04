@@ -3,8 +3,11 @@
 #include "ComputeFramework/ComputeKernelShaderCompilationManager.h"
 
 #include "ComputeFramework/ComputeKernelShared.h"
+#include "Cooker/CookDependency.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/FileManager.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Paths.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "ShaderCompiler.h"
@@ -62,6 +65,8 @@ void FComputeKernelShaderCompilationManager::AddJobs(TArray<FShaderCommonCompile
 void FComputeKernelShaderCompilationManager::ProcessAsyncResults()
 {
 	check(IsInGameThread());
+	// The shader maps finished here are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	// Process the results from the shader compile worker
 	for (int32 JobIndex = JobQueue.Num() - 1; JobIndex >= 0; JobIndex--)
@@ -308,6 +313,7 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 				for (FComputeKernelResource* Kernel : KernelsArray)
 				{
+					UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(Kernel->GetOwnerFName());
 					FComputeKernelShaderMap* CompletedShaderMap = ShaderMap;
 
 					Kernel->RemoveOutstandingCompileId(ShaderMap->GetCompilingId());

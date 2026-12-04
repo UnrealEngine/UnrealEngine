@@ -63,6 +63,9 @@
 #include "Async/Async.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/RuntimeErrors.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
+#include "Cooker/CookDependency.h"
 #include "PlatformInfo.h"
 #include "Animation/SkinWeightProfileManager.h"
 #include "BoneWeights.h"
@@ -979,6 +982,8 @@ TArray<USkinnedAsset*> USkeletalMesh::GetSkinnedAssetDependencies() const
 
 void USkeletalMesh::OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference)
 {
+	// Called from another mesh's notification; what the rebuild reads is a build input of this mesh's package.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CookerBuildObject);
 	// Building the DDC key reads every assembly part, so a part that is still compiling or locked by LockPropertiesUntil()
 	// would force the game thread to wait on its parked async task and deadlock. The last part to finish broadcasts PostMeshCached again.
 	if (!IsCompiling() && !HasAnyDependenciesCompiling())
@@ -2591,6 +2596,8 @@ void USkeletalMesh::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
 		InitResources();
 	}
 
+	// Listeners are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	PostMeshCached.Broadcast(this);
 }
 

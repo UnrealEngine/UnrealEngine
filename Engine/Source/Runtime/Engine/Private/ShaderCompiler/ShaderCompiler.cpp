@@ -14,6 +14,7 @@
 #include "ClearReplacementShaders.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/PrimitiveComponent.h"
+#include "Cooker/CookDependency.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DistributedBuildControllerInterface.h"
 #include "EditorSupportDelegates.h"
@@ -36,6 +37,8 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
@@ -451,6 +454,8 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::ProcessCompiledShaderMaps);
+	// The shader maps finished here are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> MaterialsToUpdate;
 	TArray<TRefCountPtr<FMaterial>> MaterialsToReleaseCompilingId;
@@ -541,6 +546,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 			while (MaterialIndex < MaterialDependencies.Num())
 			{
 				FMaterial* Material = MaterialDependencies[MaterialIndex];
+				UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED(Material->GetOwnerFName());
 				check(Material->GetGameThreadCompilingShaderMapId() == CompilingShaderMap->GetCompilingId());
 				bRequiredComplete |= Material->IsRequiredComplete();
 

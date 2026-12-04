@@ -15,6 +15,7 @@
 #include "ObjectCacheContext.h"
 #include "EngineLogs.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "GameFramework/Pawn.h"
 #include "Logging/StructuredLog.h"
@@ -344,6 +345,8 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(StaticMesh, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		FObjectCacheContextScope ObjectCacheScope;
 
@@ -390,6 +393,9 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 					StaticMesh->ReleaseAsyncProperty();
 				}
 
+				// Listeners are not build inputs of the package in scope.
+				UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 				// Notify other systems that this static mesh has been canceled.
 				// This might be a redundant call but the first one might have raced with distance field and 
 				// mesh card tasks that can be added from worker threads.
@@ -416,9 +422,13 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				IsEditorLoadingPackageGuard.Reset(new TGuardValueAccessors<bool>(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, LocalAsyncTask->GetTask().BuildContext->bIsEditorLoadingPackage));
 
 				TArray<IStaticMeshComponent*> ComponentsToUpdate;
-				for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(StaticMesh))
 				{
-					ComponentsToUpdate.Add(Component);
+					// Finding the components that use the mesh can read the mesh of every loaded component.
+					UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+					for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(StaticMesh))
+					{
+						ComponentsToUpdate.Add(Component);
+					}
 				}
 
 				StaticMesh->FinishBuildInternal(
@@ -431,7 +441,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 			}
 		}
 
-		// Refreshing the asset's users is not a build input of the package whose work waited for the compile.
+		// Refreshing the asset's users is not a build input of the package in scope.
 		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(StaticMesh))
@@ -579,6 +589,9 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 	{
 		return;
 	}
+
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	check(IsInGameThread());
 

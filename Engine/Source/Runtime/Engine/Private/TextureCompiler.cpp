@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "EngineLogs.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "RenderingThread.h"
@@ -230,6 +231,8 @@ bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
 
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::PostCompilation);
+	// What the asset reads here is a build input of its own package.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Texture, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 	UE_LOGF(LogTexture, Verbose, "Refreshing texture %ls because it is ready", *Texture->GetName());
 
@@ -257,7 +260,7 @@ bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
 		return false;
 	}
 
-	// Listeners are not build inputs of the package whose work waited for the compile.
+	// Listeners are not build inputs of the package in scope.
 	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	// Generate an empty property changed event, to force the asset registry tag
@@ -488,6 +491,9 @@ void FTextureCompilingManager::FinishCompilation(TArrayView<UTexture* const> InT
 	{
 		return;
 	}
+
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	if (bIsRoutingPostCompilation)
 	{

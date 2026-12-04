@@ -2,6 +2,7 @@
 
 #include "GroomBindingAsset.h"
 
+#include "Cooker/CookDependency.h"
 #include "EngineUtils.h"
 #include "GeometryCache.h"
 #include "GeometryCacheMeshData.h"
@@ -17,6 +18,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/DevObjectVersion.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "GroomComponent.h"
@@ -1522,6 +1524,9 @@ void UGroomBindingAsset::FinishCacheDerivedDatas(FGroomBindingBuildContext& Cont
 		SetSourceMeshUsedLOD(INDEX_NONE);
 		SetTargetMeshUsedMinLOD(INDEX_NONE);
 	}
+
+	// Refreshing the asset's users and notifying listeners are not build inputs of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	for (TObjectIterator<UGroomComponent> HairStrandsComponentIt; HairStrandsComponentIt; ++HairStrandsComponentIt)
 	{

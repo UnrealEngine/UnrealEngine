@@ -8,6 +8,7 @@
 #include "Async/AsyncWork.h"
 #include "AssetCompilingManager.h"
 #include "AsyncCompilationHelpers.h"
+#include "Cooker/CookDependency.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "DynamicWindMeshAnalyzer.h"
@@ -15,6 +16,8 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "ObjectCacheContext.h"
@@ -198,6 +201,8 @@ void FDynamicWindMeshBoneDataCompilingManager::AddSkeletalData(UDynamicWindSkele
 
 void FDynamicWindMeshBoneDataCompilingManager::FinishCompilation(TArrayView<UDynamicWindSkeletalData* const> SkeletalDatas)
 {
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicWindMeshBoneDataCompilingManager::FinishCompilation);
 
 	// If nothing in the request is still compiling, the tasks completed asynchronously
@@ -290,6 +295,8 @@ void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(TArrayView<UDynam
 	if (SkeletalDatas.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(SkeletalDatas.Num());
@@ -315,9 +322,14 @@ void FDynamicWindMeshBoneDataCompilingManager::PostCompilation(UDynamicWindSkele
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(SkeletalData, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		SkeletalData->FinishCacheDerivedData();
 		SkeletalData->RecalculateSkeletalDataHash();
+
+		// Refreshing the asset's users is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		// Drive any ISKM that references the outer skeletal mesh through a render-state recreate so it
 		// picks up the freshly-baked Compiled data. Mirrors AnimSequenceTransformProvider's pattern.

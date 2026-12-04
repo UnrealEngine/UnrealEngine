@@ -9,6 +9,9 @@
 
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "ObjectCacheContext.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
@@ -140,6 +143,8 @@ void FSoundWaveCompilingManager::PostCompilation(USoundWave* SoundWave)
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveCompilingManager::PostCompilation);
+	// What the asset reads here is a build input of its own package.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(SoundWave, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 	SoundWave->FinishCachePlatformData();
 }
@@ -183,6 +188,8 @@ void FSoundWaveCompilingManager::AddSoundWaves(TArrayView<USoundWave* const> InS
 
 void FSoundWaveCompilingManager::FinishCompilation(TArrayView<USoundWave* const> InSoundWaves)
 {
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveCompilingManager::FinishCompilation);
 
 	using namespace SoundWaveCompilingManagerImpl;
@@ -262,6 +269,8 @@ void FSoundWaveCompilingManager::PostCompilation(TArrayView<USoundWave* const> I
 		if (!GExitPurge && !IsGarbageCollecting())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+			// Listeners are not build inputs of the package in scope.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 			TArray<FAssetCompileData> AssetsData;
 			AssetsData.Reserve(InCompiledSoundWaves.Num());

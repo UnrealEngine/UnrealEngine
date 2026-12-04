@@ -8,10 +8,13 @@
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
 #include "Algo/NoneOf.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/QueuedThreadPool.h"
 #include "ObjectCacheContext.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Misc/App.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Animation/AnimBank.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "AnimationSequenceCompiler.h"
@@ -172,6 +175,8 @@ void FAnimBankCompilingManager::PostCompilation(TArrayView<UAnimBank* const> InA
 	if (InAnimBanks.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners are not build inputs of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(InAnimBanks.Num());
@@ -243,6 +248,8 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(AnimBank, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		AnimBank->FinishAsyncTasks();
 
@@ -253,6 +260,9 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 		}
 
 		AnimBank->InitResources();
+
+		// Refreshing the asset's users is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		ForEachInstancedSkinnedMeshComponent([] (UInstancedSkinnedMeshComponent* Component)
 		{
@@ -313,6 +323,9 @@ void FAnimBankCompilingManager::FinishCompilation(TArrayView<UAnimBank* const> I
 	{
 		return;
 	}
+
+	// Waiting for pending compiles is not a build input of the package in scope.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	check(IsInGameThread());
 

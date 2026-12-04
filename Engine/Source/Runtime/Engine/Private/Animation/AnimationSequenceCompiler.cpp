@@ -10,6 +10,9 @@
 
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "ObjectCacheContext.h"
 #include "UObject/Package.h"
 #include "Animation/Skeleton.h"
@@ -147,6 +150,8 @@ namespace UE::Anim
 
 	void FAnimSequenceCompilingManager::FinishCompilation(TArrayView<UAnimSequence* const> InAnimSequences)
 	{		
+		// Waiting for pending compiles is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 		check(IsInGameThread())
 
 		TArray<UAnimSequence*> PendingAnimationSequences;
@@ -208,6 +213,8 @@ namespace UE::Anim
 
 	void FAnimSequenceCompilingManager::FinishCompilation(TArrayView<USkeleton* const> InSkeletons)
 	{
+		// Waiting for pending compiles is not a build input of the package in scope.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 		TArray<UAnimSequence*> PendingAnimationSequences;	
 		for (const TWeakObjectPtr<UAnimSequence>& WeakAnimSequence : RegisteredAnimSequences)
 		{
@@ -285,6 +292,8 @@ namespace UE::Anim
 		if (InAnimSequences.Num())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+			// Listeners are not build inputs of the package in scope.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 			TArray<FAssetCompileData> AssetsData;
 			AssetsData.Reserve(InAnimSequences.Num());
@@ -311,6 +320,9 @@ namespace UE::Anim
 		{
 			return;
 		}
+
+		// What the asset reads here is a build input of its own package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(InAnimSequence, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 		// Callers unregister the sequence right after this, so any task left in its CacheTasksByKeyHash would never
 		// be finished, and the next BeginCacheDerivedData for the same key asserts on it. Every branch that does not
