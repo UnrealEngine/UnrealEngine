@@ -10,11 +10,13 @@
 #include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "SSubsonicSelectActionMenu.h"
+#include "SubsonicBindingMenu.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionEditorSubsystemPrivate.h"
 #include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionFactory.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -37,12 +39,6 @@
 namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 {
 	using namespace UE::Audio::EditorScripting;
-
-	enum class EAssetAccess : uint8
-	{
-		Read,
-		Write
-	};
 
 	USubsonicEditorSubsystem* GetSubsonicEditorSubsystem()
 	{
@@ -141,6 +137,19 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		return true;
 	}
 
+	bool ValidateActionLoaded(const TCHAR* FunctionName, const Core::FSubsonicEvent& Event, FName EventName, int32 ActionIndex)
+	{
+		const Core::FSubsonicEventActionDefinition& ActionDefinition = Event.GetActionCollection()[ActionIndex];
+		const UScriptStruct* ActionType = ActionDefinition.GetAction().GetScriptStruct();
+		if (!ActionType)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("action %d of event '%s' failed to load, as its type no longer exists; replace it with SetAction or remove it with RemoveAction"),
+				ActionIndex, *EventName.ToString()));
+			return false;
+		}
+		return true;
+	}
+
 	// CurrentType is the type being replaced, which may stay even when the Add Action menu hides it.
 	bool ValidateActionType(const TCHAR* FunctionName, const UScriptStruct* ActionType, const UScriptStruct* CurrentType = nullptr)
 	{
@@ -195,8 +204,8 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		EditorSubsystem->GetOnCollectionEditedDelegate().Broadcast(Collection);
 	}
 
-	// Removes stale bindings without prompting, logging each.
-	void RemoveAndLogStaleBindings(const USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition)
+	// Removes stale bindings without prompting, logging each, and returns them.
+	Core::BindingUtils::FStaleBindingsMap RemoveAndLogStaleBindings(const USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition)
 	{
 		Definition.SyncAudioHandles();
 		const TMap<FName, TArray<Core::BindingUtils::FStalePropertyHandle>> StaleBindings = Core::BindingUtils::FindStaleBindings(Definition, Collection.GetHandle());
@@ -209,6 +218,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			}
 		}
 		Definition.RemoveStaleBindings(Collection.GetHandle(), false /* bPromptRemoval */);
+		return StaleBindings;
 	}
 
 	// Lets the action react to the edit, then drops bindings the edit left without a target and rebinds the rest.
@@ -278,7 +288,22 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		return bIsEditable && !EnumHasAnyFlags(GetAccess, EPropertyAccessResultFlags::PermissionDenied);
 	}
 
-	FSubsonicActionDescription DescribeAction(const Core::FSubsonicEventActionDefinition& ActionDefinition)
+	ESubsonicParameterLevel ToParameterLevel(Editor::BindingMenu::EParameterLevel Level)
+	{
+		switch (Level)
+		{
+			case Editor::BindingMenu::EParameterLevel::Event:
+				return ESubsonicParameterLevel::Event;
+			case Editor::BindingMenu::EParameterLevel::Collection:
+				return ESubsonicParameterLevel::Collection;
+			case Editor::BindingMenu::EParameterLevel::None:
+				return ESubsonicParameterLevel::None;
+		}
+		return ESubsonicParameterLevel::None;
+	}
+
+	// Describes an action of the event EventName, local or inherited, of Definition.
+	FSubsonicActionDescription DescribeAction(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, const Core::FSubsonicEventActionDefinition& ActionDefinition)
 	{
 		FSubsonicActionDescription Description;
 		Description.bIsEnabled = ActionDefinition.IsEnabled();
@@ -287,6 +312,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		const UScriptStruct* ActionType = Action.GetScriptStruct();
 		if (!ActionType)
 		{
+			Description.bFailedToLoad = true;
 			return Description;
 		}
 
@@ -323,10 +349,19 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			for (const FName PropertyPath : Binding.Value.Properties)
 			{
 				const bool bIsHandleSlot = HandleSlots.ContainsByPredicate([PropertyPath](const Editor::AudioHandleTypes::FAudioHandleSlot& Slot) { return Slot.MemberPath == PropertyPath; });
-				if (!bIsHandleSlot)
+				if (bIsHandleSlot)
 				{
-					Description.Bindings.Add(PropertyPath, Binding.Key);
+					continue;
 				}
+
+				Description.Bindings.Add(PropertyPath, Binding.Key);
+
+				// The level that holds the bound parameter, resolved against the bound property.
+				const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(Memory, ActionType, PropertyPath);
+				const Editor::BindingMenu::EParameterLevel Level = Resolved.Property
+					? Editor::BindingMenu::FindParameterLevel(Definition, EventName, Binding.Key, Resolved.Property)
+					: Editor::BindingMenu::EParameterLevel::None;
+				Description.BindingLevels.Add(PropertyPath, ToParameterLevel(Level));
 			}
 		}
 		return Description;
@@ -981,6 +1016,9 @@ namespace UE::Subsonic
 			}
 		});
 
+		DescribeCollectionParameters(*Collection, Description.Parameters);
+		DescribeAudioHandles(*Collection, Description.AudioHandles);
+
 		const TArray<const Core::FSubsonicEventCollectionDefinition*> Ancestors = Definition.GetEffectiveAncestors();
 		Definition.ForEachEffectiveEvent([&Description, &Definition, &Ancestors](FName EventName, const Core::FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
 		{
@@ -994,10 +1032,11 @@ namespace UE::Subsonic
 				EventDescription.InheritedFrom = ToDisplayPath(Definition.FindEffectiveEventSourceObject(EventName));
 			}
 			EventDescription.Description = Event.GetDescription();
+			DescribeEventParameters(Event, EventDescription.InheritedFrom, EventDescription.Parameters);
 
 			for (const Core::FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
 			{
-				EventDescription.Actions.Add(DescribeAction(ActionDefinition));
+				EventDescription.Actions.Add(DescribeAction(Definition, EventName, ActionDefinition));
 			}
 		});
 
@@ -1154,7 +1193,9 @@ namespace UE::Subsonic
 		{
 			Editor::EventCollectionEdits::OverrideInheritedEvent(*Collection, MutableDefinition, EventName);
 
-			// The copied actions hold the values the parent's parameters gave them; this collection's may differ.
+			// The copied actions hold the parent's parameter values, which this collection's may override; drop the bindings no
+			// parameter here can drive, then rebind.
+			RemoveAndLogStaleBindings(*Collection, MutableDefinition);
 			MutableDefinition.BindAllParameters();
 		});
 	}
@@ -1389,6 +1430,11 @@ namespace UE::Subsonic
 			return;
 		}
 
+		if (!ValidateActionLoaded(TEXT("SetActionAudioHandle"), *Event, EventName, ActionIndex))
+		{
+			return;
+		}
+
 		const TInstancedStruct<Core::FSubsonicEventActionBase>& Action = Event->GetActionCollection()[ActionIndex].GetAction();
 		const UScriptStruct* ActionType = Action.GetScriptStruct();
 		const TArray<FAudioHandleSlot> Slots = ActionType ? FindUsedAudioHandleSlots(*ActionType, Action.Get()) : TArray<FAudioHandleSlot>();
@@ -1564,6 +1610,11 @@ namespace UE::Subsonic
 
 		const Core::FSubsonicEvent* Event = FindLocalEvent(TEXT("SetActionProperty"), *Collection, EventName);
 		if (!Event || !ValidateActionIndex(TEXT("SetActionProperty"), *Event, EventName, ActionIndex))
+		{
+			return;
+		}
+
+		if (!ValidateActionLoaded(TEXT("SetActionProperty"), *Event, EventName, ActionIndex))
 		{
 			return;
 		}

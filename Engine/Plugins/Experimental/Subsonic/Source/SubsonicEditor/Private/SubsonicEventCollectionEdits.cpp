@@ -3,9 +3,15 @@
 #include "SubsonicEventCollectionEdits.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Sound/SoundWave.h"
+#include "StructUtils/PropertyBag.h"
 #include "SubsonicAudioHandleTypes.h"
+#include "SubsonicBindingMenu.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicParameterStore.h"
+#include "SubsonicPlayActionEventViewCustomization.h"
+#include "SubsonicSoundContainer.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UObjectIterator.h"
 
@@ -121,6 +127,274 @@ namespace UE::Subsonic::Editor
 				Definition.SetAutoAudition(EventHandle.EventName, false);
 				Definition.ClearStaleBrowserPreviewEvent();
 			}
+		}
+
+		void ChangeParameterDescs(FSubsonicParameterStore& Store, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Edit)
+		{
+			FInstancedPropertyBag& Bag = Store.GetParameters();
+			const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
+			TArray<FPropertyBagPropertyDesc> Descs;
+			if (BagStruct)
+			{
+				Descs = BagStruct->GetPropertyDescs();
+			}
+
+			Edit(Descs);
+
+			// Migrates the bag to the new layout.
+			const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
+			Bag.MigrateToNewBagStruct(NewBagStruct);
+		}
+
+		const FSubsonicParameterStore* FindInheritedParameterSource(const Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName)
+		{
+			for (const Core::FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				if (Ancestor && Ancestor->GetParameters().FindPropertyDescByName(ParameterName))
+				{
+					return &Ancestor->GetParameters();
+				}
+			}
+			return nullptr;
+		}
+
+		void OverrideInheritedParameter(Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName)
+		{
+			const FSubsonicParameterStore* Source = FindInheritedParameterSource(Definition, ParameterName);
+			if (!Source)
+			{
+				return;
+			}
+
+			FSubsonicParameterStore& LocalStore = Definition.GetMutableParameters();
+			Core::CollectionUtilities::CopyParameterInto(LocalStore, *Source, ParameterName);
+			LocalStore.SetMemberAccess(ParameterName, Source->GetMemberAccess(ParameterName));
+		}
+
+		void BindActionProperty(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath)
+		{
+			Action.AddPropertyBinding(ParameterName, PropertyPath);
+			BindingMenu::SeedBoundValues(Definition, EventName, Action, ActionStruct);
+		}
+
+		bool IsSoundContainerPath(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName PropertyPath)
+		{
+			const TOptional<PlayActionCardModel::FCardAction> CardAction = PlayActionCardModel::FindCardAction(Action, ActionStruct);
+			if (!CardAction)
+			{
+				return false;
+			}
+
+			const FName ContainerPath = CardAction->Consumer.ContainerPath;
+			if (PropertyPath == ContainerPath)
+			{
+				return true;
+			}
+
+			for (int32 EntryIndex = 0; EntryIndex < CardAction->Sounds.SoundData.Num(); ++EntryIndex)
+			{
+				if (PropertyPath == SoundContainer::MakeWavePropertyPath(ContainerPath, EntryIndex))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void BindSoundContainerPath(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath)
+		{
+			const FSoundContainerConsumer* Consumer = nullptr;
+			FSoundContainer* Sounds = PlayActionCardModel::FindMutableCardSounds(Action, ActionStruct, Consumer);
+			if (!Sounds || !Consumer)
+			{
+				return;
+			}
+
+			const FName ContainerPath = Consumer->ContainerPath;
+			Action.AddPropertyBinding(ParameterName, PropertyPath);
+			SoundContainer::RemoveBindingsUnderBoundContainer(Action, ContainerPath);
+			SoundContainer::ResetValuesOfBoundWaves(Action, *Sounds, ContainerPath);
+			BindingMenu::SeedBoundValues(Definition, EventName, Action, ActionStruct);
+
+			// The default can give Sound mode another sound, whose parameters it then offers. A MetaSound reports its graph's inputs
+			// only once initialized.
+			const bool bHasSound = Sounds->IsMode<FSoundContainerMode_Sound>() && !Sounds->SoundData.IsEmpty();
+			USoundWave* Sound = bHasSound ? Sounds->SoundData[0].SoundWave.LoadSynchronous() : nullptr;
+			if (Sound)
+			{
+				Sound->InitResources();
+			}
+
+			if (Consumer->RemoveStaleParameters)
+			{
+				Consumer->RemoveStaleParameters(Action);
+			}
+		}
+
+		void BindPickedProperty(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath)
+		{
+			if (IsSoundContainerPath(Action, ActionStruct, PropertyPath))
+			{
+				BindSoundContainerPath(Definition, EventName, Action, ActionStruct, ParameterName, PropertyPath);
+			}
+			else
+			{
+				BindActionProperty(Definition, EventName, Action, ActionStruct, ParameterName, PropertyPath);
+			}
+		}
+
+		void UnbindActionProperty(Core::FSubsonicEventActionBase& Action, FName PropertyPath)
+		{
+			Action.RemovePropertyBinding(PropertyPath);
+		}
+
+		TArray<Core::FSubsonicEventActionDefinition*> PasteActions(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, const Core::FEventHandle& EventHandle, int32 InsertIndex, TConstArrayView<Core::FSubsonicEventActionDefinition> Actions)
+		{
+			TArray<Core::FSubsonicEventActionDefinition*> PastedActions;
+			const Core::FSubsonicEvent* TargetEvent = Definition.FindEvent(EventHandle);
+			if (!TargetEvent)
+			{
+				return PastedActions;
+			}
+
+			const int32 NumExistingActions = TargetEvent->GetActionCollection().Num();
+			const int32 FirstPastedIndex = (InsertIndex >= 0 && InsertIndex < NumExistingActions) ? InsertIndex : NumExistingActions;
+			int32 NumPasted = 0;
+			for (const Core::FSubsonicEventActionDefinition& SourceAction : Actions)
+			{
+				Core::FSubsonicEventActionDefinition* PastedAction = Definition.AddAction(EventHandle, FirstPastedIndex + NumPasted);
+				if (!PastedAction)
+				{
+					break;
+				}
+
+				*PastedAction = SourceAction;
+				Core::FSubsonicEventActionBase* ActionBase = PastedAction->GetMutableActionBase();
+				if (ActionBase)
+				{
+					ActionBase->OnPostLoad();
+				}
+				++NumPasted;
+			}
+
+			// Gathered after the inserts, which can reallocate the action array.
+			Core::FSubsonicEvent* PastedToEvent = Definition.GetMutableEvents().Find(EventHandle.EventName);
+			if (PastedToEvent)
+			{
+				TArray<Core::FSubsonicEventActionDefinition>& PastedToActions = PastedToEvent->GetMutableActionCollection();
+				for (int32 PastedIndex = FirstPastedIndex; PastedIndex < FirstPastedIndex + NumPasted; ++PastedIndex)
+				{
+					PastedActions.Add(&PastedToActions[PastedIndex]);
+				}
+			}
+			AdoptCopiedActions(Collection, Definition, PastedActions);
+			return PastedActions;
+		}
+
+		TArray<Core::FSubsonicEventActionDefinition*> GetMutableEventActions(Core::FSubsonicEventCollectionDefinition& Definition, TConstArrayView<FName> EventNames)
+		{
+			TArray<Core::FSubsonicEventActionDefinition*> Actions;
+			for (const FName EventName : EventNames)
+			{
+				Core::FSubsonicEvent* Event = Definition.GetMutableEvents().Find(EventName);
+				if (!Event)
+				{
+					continue;
+				}
+
+				for (Core::FSubsonicEventActionDefinition& Action : Event->GetMutableActionCollection())
+				{
+					Actions.Add(&Action);
+				}
+			}
+			return Actions;
+		}
+
+		FName MakeUniqueEventName(const Core::FSubsonicEventCollectionDefinition& Definition, FName BaseName, TConstArrayView<FName> ReservedNames)
+		{
+			// Checks the effective set (local + inherited) so a new name can't collide with an inherited one, which would
+			// silently make the new event an override, nor with a collection parameter.
+			TSet<FName> ExistingNames;
+			TSet<FName> ParameterNames;
+			Definition.ForEachEffectiveEvent([&ExistingNames](FName ExistingName, const Core::FSubsonicEvent&, bool, const Core::FEventCollectionAncestorMetadata&)
+			{
+				ExistingNames.Add(ExistingName);
+			});
+			Definition.ForEachEffectiveParameter([&ParameterNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const Core::FEventCollectionAncestorMetadata&)
+			{
+				ParameterNames.Add(Desc.Name);
+			});
+
+			// Audio objects share the namespace too, so a name one of them holds is taken (see FindParameterInUse). Another
+			// event takes only its own name, not one that sanitizes to the same bag name.
+			const auto IsFree = [&Definition, &ExistingNames, &ParameterNames, ReservedNames](FName Candidate)
+			{
+				const FName BagName = FInstancedPropertyBag::SanitizePropertyName(Candidate);
+				if (ExistingNames.Contains(Candidate) || ParameterNames.Contains(BagName) || ReservedNames.Contains(BagName))
+				{
+					return false;
+				}
+				const Core::CollectionUtilities::FNameInUse Use = Core::CollectionUtilities::FindParameterInUse(Definition, BagName);
+				return !Use.IsSet();
+			};
+
+			// A named base (e.g. a picked event's name) is used as-is when free; the generic blank-add base always takes a
+			// numeric suffix.
+			if (!BaseName.IsNone() && IsFree(BaseName))
+			{
+				return BaseName;
+			}
+
+			const FString BaseString = BaseName.IsNone() ? TEXT("NewEvent") : BaseName.ToString();
+			for (int32 Suffix = 1; ; ++Suffix)
+			{
+				// The base gives up its tail to make room for the suffix. A base already at the FName limit plus a suffix is
+				// NAME_SIZE or longer, which is a fatal check rather than a soft failure.
+				const FString SuffixString = FString::Printf(TEXT("_%d"), Suffix);
+				const FName Candidate = *(BaseString.Left(NAME_SIZE - 1 - SuffixString.Len()) + SuffixString);
+				if (IsFree(Candidate))
+				{
+					return Candidate;
+				}
+			}
+		}
+
+		TArray<FName> GetBoundNames(const Core::FSubsonicEvent& Event)
+		{
+			TArray<FName> BoundNames;
+			for (const Core::FSubsonicEventActionDefinition& ActionDefinition : Event.GetActionCollection())
+			{
+				AudioHandleTypes::AppendBoundNames(ActionDefinition, BoundNames);
+			}
+			return BoundNames;
+		}
+
+		void AddDuplicatedEvent(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, FName NewEventName, Core::FSubsonicEvent&& Instance)
+		{
+			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+			CallOnPostDuplicate(Collection, GetMutableEventActions(Definition, { NewEventName }));
+		}
+
+		void AddEventFromCollection(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, FName NewEventName, Core::FSubsonicEvent&& Instance)
+		{
+			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+			const TArray<Core::FSubsonicEventActionDefinition*> CopiedActions = GetMutableEventActions(Definition, { NewEventName });
+			AdoptCopiedActions(Collection, Definition, CopiedActions);
+		}
+
+		FSoftObjectPath GetFavoriteCollection(const USubsonicEventCollection& Collection, FName EventName)
+		{
+			// Inherited events favorite against their authoring ancestor, so the same star reflects on the ancestor's picker
+			// leaf; local and overridden events key against this collection.
+			const Core::FSubsonicEventCollectionDefinition& Definition = Collection.GetDefinition();
+			const bool bIsLocal = Definition.ContainsEvent(EventName);
+			const bool bIsInherited = !bIsLocal && Definition.FindEffectiveEvent(EventName) != nullptr;
+			UObject* SourceObject = bIsInherited ? Definition.FindEffectiveEventSourceObject(EventName) : nullptr;
+			if (SourceObject)
+			{
+				return FSoftObjectPath(SourceObject);
+			}
+			return FSoftObjectPath(&Collection);
 		}
 
 		void ClearStaleBrowserPreviewEventsOfDescendants(const USubsonicEventCollection& Collection)

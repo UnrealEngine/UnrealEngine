@@ -20,6 +20,7 @@ namespace UE::Subsonic::Core::Validation
 {
 	const FName NamespaceProducerId("CollectionNamespace");
 	const FName AudioHandleProducerId("AudioHandle");
+	const FName StaleBindingProducerId("StaleBinding");
 
 	namespace ValidationPrivate
 	{
@@ -87,6 +88,56 @@ namespace UE::Subsonic::Core::Validation
 			}
 		}
 
+		// Whether Path still resolves to a property of the action ActionHandle names. Looked up by event name and index, as
+		// the handle's collection is unset here.
+		bool DoesBindingPathResolve(const FSubsonicEventCollectionDefinition& Definition, const FActionHandle& ActionHandle, FName Path)
+		{
+			const FSubsonicEvent* Event = Definition.FindEvent(ActionHandle.Event.EventName);
+			if (!Event || !Event->GetActionCollection().IsValidIndex(ActionHandle.Index))
+			{
+				return false;
+			}
+
+			const TInstancedStruct<FSubsonicEventActionBase>& Action = Event->GetActionCollection()[ActionHandle.Index].GetAction();
+			const FSubsonicEventActionBase* ActionBase = Action.GetPtr();
+			const UScriptStruct* ActionStruct = Action.GetScriptStruct();
+			if (!ActionBase || !ActionStruct)
+			{
+				return false;
+			}
+
+			const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(ActionBase, ActionStruct, Path);
+			return Resolved.Property != nullptr;
+		}
+
+		// Warns of each binding that does nothing: its path no longer resolves, or no parameter of its name can drive it, such
+		// as one a removed parent's parameter fed. The next edit or reload removes it (see RemoveStaleBindings).
+		void AddStaleBindingFindings(const FSubsonicEventCollectionDefinition& Definition, TArray<FSubsonicDataValidationContext>& OutValidationContext)
+		{
+			const BindingUtils::FStaleBindingsMap StaleBindings = BindingUtils::FindStaleBindings(Definition, FCollectionHandle());
+			for (const TPair<FName, TArray<BindingUtils::FStalePropertyHandle>>& Pair : StaleBindings)
+			{
+				for (const BindingUtils::FStalePropertyHandle& Entry : Pair.Value)
+				{
+					const bool bPathResolves = DoesBindingPathResolve(Definition, Entry.Action, Entry.Property);
+					const FText Message = bPathResolves
+						? FText::Format(LOCTEXT("StaleBindingUndriven", "'{0}' is bound to parameter '{1}', but no parameter of this event, this collection or its parents can drive it. The binding is removed on the next edit or reload."),
+							FText::FromName(Entry.Property), FText::FromName(Pair.Key))
+						: FText::Format(LOCTEXT("StaleBindingUnresolved", "'{0}' no longer exists on this action, so its binding to parameter '{1}' does nothing. The binding is removed on the next edit or reload."),
+							FText::FromName(Entry.Property), FText::FromName(Pair.Key));
+					OutValidationContext.Add(FSubsonicDataValidationContext
+					{
+						.Severity = ESeverity::Warning,
+						.Message = Message,
+						.ProducerId = StaleBindingProducerId,
+						.EventName = Entry.Action.Event.EventName,
+						.ParameterName = Pair.Key,
+						.ActionIndex = Entry.Action.Index
+					});
+				}
+			}
+		}
+
 		// Warns of each Private parameter of Definition that an inherited Public one of its name replaces: the parameter
 		// BindingUtils::FindBindingSource names for a property of the Private one's own type lives in an ancestor, so a
 		// binding to it plays that Public one, in the editor as in a cooked build, and its own value has no effect. A
@@ -149,6 +200,7 @@ namespace UE::Subsonic::Core::Validation
 		}
 
 		ValidationPrivate::AddOverriddenPrivateParameterFindings(Definition, OutValidationContext);
+		ValidationPrivate::AddStaleBindingFindings(Definition, OutValidationContext);
 		CollectionUtilities::RunNamespaceChecks(Definition, OutValidationContext);
 
 		if (Context.bCheckInheritance)

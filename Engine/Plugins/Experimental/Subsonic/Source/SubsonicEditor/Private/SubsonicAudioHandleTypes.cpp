@@ -467,26 +467,46 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 		return true;
 	}
 
+	FName ParseTag(const FString& Text)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		if (Trimmed.IsEmpty() || !GetNameError(Trimmed).IsEmpty())
+		{
+			return NAME_None;
+		}
+
+		return FName(*Trimmed);
+	}
+
+	bool WouldChangeHandleTags(const Core::FSubsonicEventCollectionDefinition& Definition, FName Name, TArray<FName> Tags)
+	{
+		Core::DataStoreNames::NormalizeTags(Tags);
+		const FSubsonicParameterStore& Parameters = Definition.GetParameters();
+		const FPropertyBagPropertyDesc* Desc = AudioHandleTypesPrivate::FindName(Parameters, Name);
+		const Core::FDataStoreHandle* Value = Desc ? Core::DataStoreNames::FindAudioHandle(Parameters, *Desc) : nullptr;
+		return Value && Value->Tags != Tags;
+	}
+
+	void SetHandleTags(Core::FSubsonicEventCollectionDefinition& Definition, FName Name, TArray<FName> Tags)
+	{
+		Core::DataStoreNames::NormalizeTags(Tags);
+		Core::FDataStoreHandle* MutableValue = AudioHandleTypesPrivate::GetMutableAudioHandle(Definition.GetMutableParameters(), Name);
+		if (MutableValue)
+		{
+			MutableValue->Tags = MoveTemp(Tags);
+		}
+	}
+
 	bool SetHandleTags(USubsonicEventCollection& Collection, FName Name, TArray<FName> Tags)
 	{
-		using namespace AudioHandleTypesPrivate;
-
-		Core::DataStoreNames::NormalizeTags(Tags);
-		const FSubsonicParameterStore& Parameters = Collection.GetDefinition().GetParameters();
-		const FPropertyBagPropertyDesc* Desc = FindName(Parameters, Name);
-		const Core::FDataStoreHandle* Value = Desc ? Core::DataStoreNames::FindAudioHandle(Parameters, *Desc) : nullptr;
-		if (!Value || Value->Tags == Tags)
+		if (!WouldChangeHandleTags(Collection.GetDefinition(), Name, Tags))
 		{
 			return false;
 		}
 
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("SetHandleTagsTransaction", "Set the tags of '{0}'"), FText::FromName(Name)));
 		Collection.Modify();
-		if (Core::FDataStoreHandle* MutableValue = GetMutableAudioHandle(Collection.GetMutableDefinition().GetMutableParameters(), Name))
-		{
-			MutableValue->Tags = MoveTemp(Tags);
-		}
-
+		SetHandleTags(Collection.GetMutableDefinition(), Name, MoveTemp(Tags));
 		Collection.PropagateChangeToLoadedDescendants();
 		Collection.PostEditChange();
 		return true;
@@ -580,25 +600,33 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 		return Value ? Value->Description : FText::GetEmpty();
 	}
 
+	bool WouldChangeHandleDescription(const Core::FSubsonicEventCollectionDefinition& Definition, FName Name, const FText& Description)
+	{
+		const FSubsonicParameterStore& Parameters = Definition.GetParameters();
+		const FPropertyBagPropertyDesc* Desc = AudioHandleTypesPrivate::FindName(Parameters, Name);
+		const Core::FDataStoreHandle* Value = Desc ? Core::DataStoreNames::FindAudioHandle(Parameters, *Desc) : nullptr;
+		return Value && !Value->Description.ToString().Equals(Description.ToString(), ESearchCase::CaseSensitive);
+	}
+
+	void SetHandleDescription(Core::FSubsonicEventCollectionDefinition& Definition, FName Name, const FText& Description)
+	{
+		Core::FDataStoreHandle* MutableValue = AudioHandleTypesPrivate::GetMutableAudioHandle(Definition.GetMutableParameters(), Name);
+		if (MutableValue)
+		{
+			MutableValue->Description = Description;
+		}
+	}
+
 	bool SetHandleDescription(USubsonicEventCollection& Collection, FName Name, const FText& Description)
 	{
-		using namespace AudioHandleTypesPrivate;
-
-		const FSubsonicParameterStore& Parameters = Collection.GetDefinition().GetParameters();
-		const FPropertyBagPropertyDesc* Desc = FindName(Parameters, Name);
-		const Core::FDataStoreHandle* Value = Desc ? Core::DataStoreNames::FindAudioHandle(Parameters, *Desc) : nullptr;
-		if (!Value || Value->Description.ToString().Equals(Description.ToString(), ESearchCase::CaseSensitive))
+		if (!WouldChangeHandleDescription(Collection.GetDefinition(), Name, Description))
 		{
 			return false;
 		}
 
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("SetHandleDescriptionTransaction", "Set the description of '{0}'"), FText::FromName(Name)));
 		Collection.Modify();
-		if (Core::FDataStoreHandle* MutableValue = GetMutableAudioHandle(Collection.GetMutableDefinition().GetMutableParameters(), Name))
-		{
-			MutableValue->Description = Description;
-		}
-
+		SetHandleDescription(Collection.GetMutableDefinition(), Name, Description);
 		Collection.PropagateChangeToLoadedDescendants();
 		Collection.PostEditChange();
 		return true;

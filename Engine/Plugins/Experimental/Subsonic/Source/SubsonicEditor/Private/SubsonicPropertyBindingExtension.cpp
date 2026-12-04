@@ -6,9 +6,11 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "PropertyHandle.h"
+#include "SSubsonicPlayActionCard.h"
 #include "Styling/AppStyle.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicSoundContainer.h"
 #include "Widgets/Input/SComboButton.h"
@@ -464,7 +466,7 @@ namespace UE::Subsonic::Editor
 				{
 					TransactEventCollection(LOCTEXT("RemoveSubsonicBinding", "Remove Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition&)
 					{
-						ActionBase->RemovePropertyBinding(PropertyPath);
+						EventCollectionEdits::UnbindActionProperty(*ActionBase, PropertyPath);
 					});
 				}
 			}
@@ -595,12 +597,6 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		// Asked before anything is resolved, as a confirmation dialog runs a nested loop that ticks the editor.
-		if (ConfirmEdit && !ConfirmEdit())
-		{
-			return;
-		}
-
 		USubsonicEventCollection* Collection = WeakCollection.Get();
 		USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
 		if (!Collection || !DetailsView || DetailsView->ActionIndex < 0)
@@ -608,15 +604,48 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const FEventHandle EventHandle { .Collection = Collection->GetHandle(), .EventName = DetailsView->Event };
+		// The dialogs below tick the editor, which can change the selection; the edit stays on the action picked here.
+		const FName EventName = DetailsView->Event;
+		const int32 ActionIndex = DetailsView->ActionIndex;
+		const FEventHandle EventHandle { .Collection = Collection->GetHandle(), .EventName = EventName };
 		FSubsonicEvent* Event = Collection->GetMutableDefinition().FindMutableEvent(EventHandle);
-		if (!Event || !Event->GetActionCollection().IsValidIndex(DetailsView->ActionIndex))
+		if (!Event || !Event->GetActionCollection().IsValidIndex(ActionIndex))
 		{
 			return;
 		}
 
-		FSubsonicEventActionDefinition& ActionDef = Event->GetMutableActionCollection()[DetailsView->ActionIndex];
+		FSubsonicEventActionDefinition& ActionDef = Event->GetMutableActionCollection()[ActionIndex];
 		FSubsonicEventActionBase* ActionBase = ActionDef.GetMutableActionBase();
+		if (!ActionBase)
+		{
+			return;
+		}
+
+		// Asks before binding the sounds or a wave removes the bindings inside them, and only then stops the audition.
+		const UScriptStruct* PickedStruct = ActionDef.GetAction().GetScriptStruct();
+		if (PickedStruct && !ConfirmSoundBindingReplacements(*ActionBase, *PickedStruct, PropertyPath))
+		{
+			return;
+		}
+
+		if (ConfirmEdit && !ConfirmEdit())
+		{
+			return;
+		}
+
+		Collection = WeakCollection.Get();
+		DetailsView = WeakView.Get();
+		if (!Collection || !DetailsView || DetailsView->Event != EventName || DetailsView->ActionIndex != ActionIndex)
+		{
+			return;
+		}
+		Event = Collection->GetMutableDefinition().FindMutableEvent(EventHandle);
+		if (!Event || !Event->GetActionCollection().IsValidIndex(ActionIndex))
+		{
+			return;
+		}
+		FSubsonicEventActionDefinition& PickedDef = Event->GetMutableActionCollection()[ActionIndex];
+		ActionBase = PickedDef.GetMutableActionBase();
 		if (!ActionBase)
 		{
 			return;
@@ -624,11 +653,21 @@ namespace UE::Subsonic::Editor
 
 		TransactEventCollection(LOCTEXT("AddSubsonicBinding", "Add Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition& CollectionDef)
 		{
-			ActionBase->AddPropertyBinding(SourceParamName, PropertyPath);
-			if (const UScriptStruct* ActionStruct = ActionDef.GetAction().GetScriptStruct())
+			// Binding a whole sound container or a wave drops the bindings inside it at once.
+			const UScriptStruct* ActionStruct = PickedDef.GetAction().GetScriptStruct();
+			const bool bIsSoundsBind = ActionStruct && EventCollectionEdits::IsSoundContainerPath(*ActionBase, *ActionStruct, PropertyPath);
+			if (ActionStruct)
 			{
-				BindingMenu::SeedBoundValues(CollectionDef, DetailsView->Event, *ActionBase, *ActionStruct);
+				EventCollectionEdits::BindPickedProperty(CollectionDef, EventName, *ActionBase, *ActionStruct, SourceParamName, PropertyPath);
 			}
+
+			// Binding the sounds can drop source parameters others bind, whose bindings are removed after a prompt; then all
+			// parameters rebind.
+			if (bIsSoundsBind)
+			{
+				CollectionDef.RemoveStaleBindings(Collection->GetHandle(), true /* bPromptRemoval */);
+			}
+			CollectionDef.BindAllParameters();
 		});
 	}
 } // namespace UE::Subsonic::Editor

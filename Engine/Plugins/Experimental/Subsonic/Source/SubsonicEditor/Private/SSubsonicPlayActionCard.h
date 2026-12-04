@@ -30,6 +30,11 @@ namespace UE::Subsonic
 	enum class ESubsonicPlaybackMode : uint8;
 }
 
+namespace UE::Subsonic::Core
+{
+	struct FSubsonicEventActionBase;
+}
+
 namespace UE::Subsonic::Editor::PlayActionCardModel
 {
 	enum class EKnob : uint8;
@@ -41,6 +46,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 namespace UE::Subsonic::Editor
 {
 	class FSoundContainerEditSource;
+
+	// Asks, with Bind and Cancel, whether binding BindingPath of ActionBase, of the type ActionStruct, may remove the bindings
+	// it replaces: those inside a whole sound container, or those on a wave's entry values. True, asking nothing, while there are none.
+	bool ConfirmSoundBindingReplacements(const Core::FSubsonicEventActionBase& ActionBase, const UScriptStruct& ActionStruct, FName BindingPath);
 
 	/**
 	 * Body of the card of an action that plays from a sound container (see PlayActionCardModel::FCardAction): Play Source's,

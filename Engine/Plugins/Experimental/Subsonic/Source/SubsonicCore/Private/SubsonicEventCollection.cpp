@@ -208,6 +208,11 @@ namespace UE::Subsonic::Core
 	}
 
 #if WITH_EDITOR
+	FSubsonicParameterStore& FSubsonicEvent::GetMutableParameters()
+	{
+		return Parameters;
+	}
+
 	void FSubsonicEvent::BindParameters(const FSubsonicEventCollectionDefinition& Definition)
 	{
 		for (FSubsonicEventActionDefinition& ActionDefinition : ActionCollection)

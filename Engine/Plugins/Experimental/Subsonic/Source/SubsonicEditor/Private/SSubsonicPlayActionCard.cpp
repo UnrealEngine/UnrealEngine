@@ -47,6 +47,7 @@
 #include "Styling/WidgetStyle.h"
 #include "SubsonicBindingMenu.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSoundContainer.h"
@@ -586,51 +587,16 @@ namespace UE::Subsonic::Editor
 			return FText::Format(LOCTEXT("EntryValueBindingLabel", "Wave {0} {1}"), Index, FText::FromString(FName::NameToDisplayString(Field, false)));
 		}
 
-		// Asks, with Bind and Cancel, whether binding the value at BindingPath may remove the bindings it replaces: those inside
-		// the whole container, its shared values' included, which it then supplies, or those on its entry's values, for a wave,
-		// which holds them at their defaults. True, asking nothing, while there are none. The dialog runs a nested loop that
-		// ticks the editor, so the action is read before it opens and not after.
+		// Asks whether binding BindingPath of the card's action may remove the bindings it replaces (see
+		// Editor::ConfirmSoundBindingReplacements). The dialog ticks the editor, so the action is read before it opens.
 		bool ConfirmBindingReplacements(const FActionEventViewContext& Context, FName BindingPath)
 		{
 			const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
-			if (!Action || !Action->Action)
+			if (!Action || !Action->Action || !Action->ActionStruct)
 			{
 				return true;
 			}
-
-			const FName ContainerPath = Action->Consumer.ContainerPath;
-			const bool bIsContainer = BindingPath == ContainerPath;
-			int32 EntryIndex = INDEX_NONE;
-			FString Rest;
-			const bool bIsWave = !bIsContainer && ParseEntryBindingPath(ContainerPath, BindingPath, EntryIndex, Rest)
-				&& BindingPath == SoundContainer::MakeWavePropertyPath(ContainerPath, EntryIndex);
-			const TArray<FName> ReplacedPaths = bIsContainer ? SoundContainer::FindBindingsInContainer(*Action->Action, ContainerPath)
-				: bIsWave ? SoundContainer::FindEntryValueBindings(*Action->Action, ContainerPath, EntryIndex)
-				: TArray<FName>();
-			if (ReplacedPaths.IsEmpty())
-			{
-				return true;
-			}
-
-			TArray<FText> Lines;
-			for (const FName& Path : ReplacedPaths)
-			{
-				Lines.Add(FText::Format(LOCTEXT("EntryBindingLine", "{0}, bound to '{1}'"), MakeEntryBindingLabel(ContainerPath, Path), FText::FromName(Action->Action->GetBoundParameterForProperty(Path))));
-			}
-
-			const FText List = FText::Join(FText::FromString(TEXT("\n")), Lines);
-			const TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
-				.Title(bIsContainer ? LOCTEXT("ConfirmContainerBindingTitle", "Bind the Sounds") : LOCTEXT("ConfirmWaveBindingTitle", "Bind the Wave"))
-				.Message(bIsContainer
-					? FText::Format(LOCTEXT("ConfirmContainerBinding", "Binding the sounds removes the bindings inside them, since the parameter then supplies everything in them:\n\n{0}"), List)
-					: FText::Format(LOCTEXT("ConfirmWaveBinding", "Binding the wave removes the bindings on its values, which stay at their defaults while a parameter supplies the wave:\n\n{0}"), List))
-				.Buttons({
-					SCustomDialog::FButton(LOCTEXT("ConfirmContainerBindingBind", "Bind")).SetPrimary(true),
-					SCustomDialog::FButton(LOCTEXT("ConfirmContainerBindingCancel", "Cancel"))
-				});
-
-			// Bind is the first button. Closing the dialog, or an unattended run, which answers INDEX_NONE, cancels.
-			return Dialog->ShowModal() == 0;
+			return ConfirmSoundBindingReplacements(*Action->Action, *Action->ActionStruct, BindingPath);
 		}
 
 		// Binds the value at BindingPath to ParameterName in one Structural edit, as SetWaveBinding and SetContainerBinding do.
@@ -660,20 +626,7 @@ namespace UE::Subsonic::Editor
 			FScopedActionEdit Edit(Context, Description, EActionEventViewMutation::Structural);
 			if (const FMutableCardSounds MutableAction = FindMutableCardSounds(Edit, Context))
 			{
-				const FName ContainerPath = MutableAction.Consumer->ContainerPath;
-				MutableAction.Action->AddPropertyBinding(ParameterName, BindingPath);
-				SoundContainer::RemoveBindingsUnderBoundContainer(*MutableAction.Action, ContainerPath);
-				SoundContainer::ResetValuesOfBoundWaves(*MutableAction.Action, *MutableAction.Sounds, ContainerPath);
-				BindingMenu::SeedBoundValues(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, *MutableAction.Action, *MutableAction.ActionStruct);
-
-				// The default can give Sound mode another sound, whose parameters it then offers, as Set Sound finds. A MetaSound
-				// reports its graph's inputs only once initialized, as the action's OnPostLoad notes.
-				const FSoundContainer& Sounds = *MutableAction.Sounds;
-				if (USoundWave* Sound = Sounds.IsMode<FSoundContainerMode_Sound>() && !Sounds.SoundData.IsEmpty() ? Sounds.SoundData[0].SoundWave.LoadSynchronous() : nullptr)
-				{
-					Sound->InitResources();
-				}
-				RemoveStaleParameters(MutableAction);
+				EventCollectionEdits::BindSoundContainerPath(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, *MutableAction.Action, *MutableAction.ActionStruct, ParameterName, BindingPath);
 			}
 		}
 
@@ -723,8 +676,7 @@ namespace UE::Subsonic::Editor
 			FScopedActionEdit Edit(Context, Description, EActionEventViewMutation::Value);
 			if (const FMutableCardSounds MutableAction = FindMutableCardSounds(Edit, Context))
 			{
-				MutableAction.Action->AddPropertyBinding(ParameterName, BindingPath);
-				BindingMenu::SeedBoundValues(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, *MutableAction.Action, *MutableAction.ActionStruct);
+				EventCollectionEdits::BindActionProperty(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, *MutableAction.Action, *MutableAction.ActionStruct, ParameterName, BindingPath);
 			}
 		}
 
@@ -1179,6 +1131,49 @@ namespace UE::Subsonic::Editor
 			FActionEventViewContext Context;
 		};
 	} // namespace PlayActionCardPrivate
+
+	bool ConfirmSoundBindingReplacements(const Core::FSubsonicEventActionBase& ActionBase, const UScriptStruct& ActionStruct, FName BindingPath)
+	{
+		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(ActionBase, ActionStruct);
+		if (!Action || !Action->Action)
+		{
+			return true;
+		}
+
+		const FName ContainerPath = Action->Consumer.ContainerPath;
+		const bool bIsContainer = BindingPath == ContainerPath;
+		int32 EntryIndex = INDEX_NONE;
+		FString Rest;
+		const bool bIsWave = !bIsContainer && PlayActionCardPrivate::ParseEntryBindingPath(ContainerPath, BindingPath, EntryIndex, Rest)
+			&& BindingPath == SoundContainer::MakeWavePropertyPath(ContainerPath, EntryIndex);
+		const TArray<FName> ReplacedPaths = bIsContainer ? SoundContainer::FindBindingsInContainer(*Action->Action, ContainerPath)
+			: bIsWave ? SoundContainer::FindEntryValueBindings(*Action->Action, ContainerPath, EntryIndex)
+			: TArray<FName>();
+		if (ReplacedPaths.IsEmpty())
+		{
+			return true;
+		}
+
+		TArray<FText> Lines;
+		for (const FName& Path : ReplacedPaths)
+		{
+			Lines.Add(FText::Format(LOCTEXT("EntryBindingLine", "{0}, bound to '{1}'"), PlayActionCardPrivate::MakeEntryBindingLabel(ContainerPath, Path), FText::FromName(Action->Action->GetBoundParameterForProperty(Path))));
+		}
+
+		const FText List = FText::Join(FText::FromString(TEXT("\n")), Lines);
+		const TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
+			.Title(bIsContainer ? LOCTEXT("ConfirmContainerBindingTitle", "Bind the Sounds") : LOCTEXT("ConfirmWaveBindingTitle", "Bind the Wave"))
+			.Message(bIsContainer
+				? FText::Format(LOCTEXT("ConfirmContainerBinding", "Binding the sounds removes the bindings inside them, since the parameter then supplies everything in them:\n\n{0}"), List)
+				: FText::Format(LOCTEXT("ConfirmWaveBinding", "Binding the wave removes the bindings on its values, which stay at their defaults while a parameter supplies the wave:\n\n{0}"), List))
+			.Buttons({
+				SCustomDialog::FButton(LOCTEXT("ConfirmContainerBindingBind", "Bind")).SetPrimary(true),
+				SCustomDialog::FButton(LOCTEXT("ConfirmContainerBindingCancel", "Cancel"))
+			});
+
+		// Bind is the first button. Closing the dialog, or an unattended run, which answers INDEX_NONE, cancels.
+		return Dialog->ShowModal() == 0;
+	}
 
 	void SSubsonicPlayActionCard::Construct(const FArguments& InArgs)
 	{

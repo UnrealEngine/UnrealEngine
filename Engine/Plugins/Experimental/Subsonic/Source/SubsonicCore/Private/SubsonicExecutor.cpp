@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "ISubsonicEventRegistry.h"
 #include "Misc/Optional.h"
+#include "SubsonicCollectionUtilities.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
@@ -47,43 +48,8 @@ namespace UE::Subsonic::Core
 		uint32 ObservedBindingsRevision = 0;
 #endif // WITH_EDITOR
 
-		// Whether Store holds Name as a Public parameter: one script can write and a binding can observe. An audio handle
-		// never is one, since it names an object rather than holding a value (see SubsonicDataStoreHandle.h). A cooked build
-		// keeps handles but no access levels, so the handle is told apart by its type.
-		bool HoldsPublicParameter(const FSubsonicParameterStore& Store, FName Name)
-		{
-			const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(Name);
-			if (!Desc || DataStoreNames::IsAudioHandleParameter(*Desc))
-			{
-				return false;
-			}
-
-#if WITH_EDITORONLY_DATA
-			return Store.GetMemberAccess(Name) == ESubsonicMemberAccess::Public;
-#else // !WITH_EDITORONLY_DATA
-			return true;
-#endif // !WITH_EDITORONLY_DATA
-		}
-
-		// Whether a level of Definition, its own or an ancestor's, holds Name as a Public parameter, which script can write on an
-		// executor (see FSubsonicExecutor::SetParameters).
-		bool HoldsPublicCollectionParameter(const FSubsonicEventCollectionDefinition& Definition, const FName Name)
-		{
-			if (HoldsPublicParameter(Definition.GetParameters(), Name))
-			{
-				return true;
-			}
-
-			// A cook folds the ancestors' Public parameters into the collection's own store, and leaves no ancestor to walk.
-			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
-			{
-				if (HoldsPublicParameter(Ancestor->GetParameters(), Name))
-				{
-					return true;
-				}
-			}
-			return false;
-		}
+		using CollectionUtilities::HoldsPublicParameter;
+		using CollectionUtilities::HoldsPublicCollectionParameter;
 
 		// Removes from Store each parameter IsWritable refuses, warning once for each name, since script writes only the
 		// parameters the Blueprint nodes offer: a Private parameter is a constant of authoring, which no script writes.

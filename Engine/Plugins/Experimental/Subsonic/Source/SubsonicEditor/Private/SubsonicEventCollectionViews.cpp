@@ -27,6 +27,7 @@
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionEdits.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
 #include "SubsonicParameterStore.h"
@@ -331,19 +332,6 @@ namespace UE::Subsonic::Editor
 				.ToolTipText(bIsPublic
 					? LOCTEXT("InheritedParameterIsPublic_Tooltip", "Inherited parameter is public: accessible for mutation at runtime. Override it to change its access.")
 					: LOCTEXT("InheritedParameterIsPrivate_Tooltip", "Inherited parameter is private: bindable at edit-time for default values only. Override it to change its access."));
-		}
-
-		const UE::Subsonic::FSubsonicParameterStore* FindInheritedParameterSource(const UE::Subsonic::Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName)
-		{
-			for (const UE::Subsonic::Core::FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
-			{
-				if (Ancestor && Ancestor->GetParameters().FindPropertyDescByName(ParameterName))
-				{
-					return &Ancestor->GetParameters();
-				}
-			}
-
-			return nullptr;
 		}
 
 		TSharedPtr<FStructOnScope> MakeParameterStoreStructScope(const UE::Subsonic::FSubsonicParameterStore& Store)
@@ -757,7 +745,7 @@ namespace UE::Subsonic::Editor
 
 					// Bind the inherited parameter's real value, disabled, from a copy of the authoring
 					// ancestor's parameter bag; fall back to a value-type label if it cannot be resolved.
-					const UE::Subsonic::FSubsonicParameterStore* SourceStore = CollectionViewsPrivate::FindInheritedParameterSource(Collection->GetDefinition(), ParameterName);
+					const UE::Subsonic::FSubsonicParameterStore* SourceStore = EventCollectionEdits::FindInheritedParameterSource(Collection->GetDefinition(), ParameterName);
 
 					TSharedPtr<IPropertyHandle> InheritedValueHandle;
 					if (SourceStore)
@@ -844,7 +832,7 @@ namespace UE::Subsonic::Editor
 								}
 
 								FSubsonicEventCollectionDefinition& MutableDefinition = MutableCollection->GetMutableDefinition();
-								const UE::Subsonic::FSubsonicParameterStore* Source = CollectionViewsPrivate::FindInheritedParameterSource(MutableDefinition, ParameterName);
+								const UE::Subsonic::FSubsonicParameterStore* Source = EventCollectionEdits::FindInheritedParameterSource(MutableDefinition, ParameterName);
 								if (!Source)
 								{
 									return FReply::Handled();
@@ -858,8 +846,7 @@ namespace UE::Subsonic::Editor
 									MutableCollection->Modify();
 									ParametersHandle->NotifyPreChange();
 
-									CollectionUtilities::CopyParameterInto(MutableDefinition.GetMutableParameters(), *Source, ParameterName);
-									MutableDefinition.GetMutableParameters().SetMemberAccess(ParameterName, Source->GetMemberAccess(ParameterName));
+									EventCollectionEdits::OverrideInheritedParameter(MutableDefinition, ParameterName);
 
 									ParametersHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 									ParametersHandle->NotifyFinishedChangingProperties();

@@ -41,18 +41,6 @@ namespace UE::Subsonic::Editor
 
 		using FTagItemPtr = TSharedPtr<FName>;
 
-		// A tag the user typed, or NAME_None when it is blank or cannot be an FName.
-		FName ParseTag(const FString& Text)
-		{
-			const FString Trimmed = Text.TrimStartAndEnd();
-			if (Trimmed.IsEmpty() || !AudioHandleTypes::GetNameError(Trimmed).IsEmpty())
-			{
-				return NAME_None;
-			}
-
-			return FName(*Trimmed);
-		}
-
 		/**
 		 * The Add Tag dropdown: a search box over the tags the object doesn't carry yet, and an entry under them that adds
 		 * what was typed as a new tag while no offered tag is called that. Up and Down move through the tags from the
@@ -213,7 +201,7 @@ namespace UE::Subsonic::Editor
 			// offers or the object already carries.
 			FName GetTypedTag() const
 			{
-				const FName TypedTag = ParseTag(FilterText.ToString());
+				const FName TypedTag = AudioHandleTypes::ParseTag(FilterText.ToString());
 				const bool bIsOffered = AllItems.ContainsByPredicate([TypedTag](const FTagItemPtr& Item)
 				{
 					return *Item == TypedTag;

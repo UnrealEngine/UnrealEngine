@@ -4,16 +4,34 @@
 
 #include "Algo/AllOf.h"
 #include "SubsonicDataStoreHandle.h"
+#include "UObject/UnrealType.h"
 
 
 namespace UE::Subsonic
 {
 	namespace ParameterStorePrivate
 	{
-		// Dispatches by FProperty subclass and forwards to the bag's strongly-typed SetValueX setters.
+		// Dispatches by FProperty subclass and forwards to the bag's strongly-typed SetValueX setters; an array or a set is
+		// copied whole.
 		// BagName must already be a bag key.
 		EPropertyBagResult WriteValue(FInstancedPropertyBag& Parameters, FName BagName, const FProperty* SourceProperty, const void* SourceContainerAddress)
 		{
+			// The bag has no typed setter for an array or a set, so the value is copied whole into a slot of the same type.
+			if (SourceProperty->IsA<FArrayProperty>() || SourceProperty->IsA<FSetProperty>())
+			{
+				const FPropertyBagPropertyDesc* Desc = Parameters.FindPropertyDescByName(BagName);
+				const FProperty* SlotProperty = Desc ? Desc->CachedProperty : nullptr;
+				uint8* BagMemory = Parameters.GetMutableValue().GetMemory();
+				if (!SlotProperty || !BagMemory || !SlotProperty->SameType(SourceProperty))
+				{
+					return EPropertyBagResult::TypeMismatch;
+				}
+
+				void* SlotValue = SlotProperty->ContainerPtrToValuePtr<void>(BagMemory);
+				SlotProperty->CopyCompleteValue(SlotValue, SourceContainerAddress);
+				return EPropertyBagResult::Success;
+			}
+
 			if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(SourceProperty))
 			{
 				// FBoolProperty handles native-bool / bitfield variants internally;

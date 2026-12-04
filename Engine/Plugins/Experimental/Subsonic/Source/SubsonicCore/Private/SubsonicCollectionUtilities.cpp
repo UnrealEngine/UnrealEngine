@@ -42,6 +42,40 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		OutStore.SetValue(SanitizedBagName, Desc->CachedProperty, SourceValueAddress, /*bSanitizeName=*/false);
 	}
 
+	bool HoldsPublicParameter(const FSubsonicParameterStore& Store, FName Name)
+	{
+		// An audio handle names an object rather than holding a value; a cooked build keeps handles but no access levels.
+		const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(Name);
+		if (!Desc || DataStoreNames::IsAudioHandleParameter(*Desc))
+		{
+			return false;
+		}
+
+#if WITH_EDITORONLY_DATA
+		return Store.GetMemberAccess(Name) == ESubsonicMemberAccess::Public;
+#else // !WITH_EDITORONLY_DATA
+		return true;
+#endif // !WITH_EDITORONLY_DATA
+	}
+
+	bool HoldsPublicCollectionParameter(const FSubsonicEventCollectionDefinition& Definition, FName Name)
+	{
+		if (HoldsPublicParameter(Definition.GetParameters(), Name))
+		{
+			return true;
+		}
+
+		// A cook folds the ancestors' Public parameters into the collection's own store, and leaves no ancestor to walk.
+		for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+		{
+			if (HoldsPublicParameter(Ancestor->GetParameters(), Name))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 #if WITH_EDITOR
 	namespace CollectionUtilitiesPrivate
 	{

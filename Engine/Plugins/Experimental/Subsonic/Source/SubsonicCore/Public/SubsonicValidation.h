@@ -25,13 +25,14 @@ namespace UE::Subsonic::Core
 	 * Producers are the pass's own empty-event-name check, its check for a collection's Private
 	 * parameter that an inherited Public one of its name replaces (a binding to it plays the Public one,
 	 * as FindBindingSource names it, so its value has no effect; an event's own parameter is never
-	 * replaced), its checks of each action's names (see SubsonicDataStoreHandle.h) and of the namespace
-	 * events share with collection parameters, each action's IsDataValid override, and the
-	 * inheritance-signature checks. The pass hands each override the definition under validation, so an
-	 * action can check what it names elsewhere in the collection, such as the event a Delay Event
-	 * executes. An action override need not know its row context: the pass stamps the owning event name
-	 * and action index onto findings that left them unset, and only where unset, so an override may
-	 * deliberately attribute a finding elsewhere.
+	 * replaced), its check for a binding whose path no longer resolves or that no parameter can drive,
+	 * such as one that removing a parent leaves, its checks of each action's names (see
+	 * SubsonicDataStoreHandle.h) and of the namespace events share with collection parameters, each
+	 * action's IsDataValid override, and the inheritance-signature checks. The pass hands each override
+	 * the definition under validation, so an action can check what it names elsewhere in the collection,
+	 * such as the event a Delay Event executes. An action override need not know its row context: the
+	 * pass stamps the owning event name and action index onto findings that left them unset, and only
+	 * where unset, so an override may deliberately attribute a finding elsewhere.
 	 *
 	 * Two filtering rules mean absence of a row diagnostic does not imply validity: Info findings
 	 * are discarded, and a Warning or Error the pass could not attribute to a specific event and
@@ -66,10 +67,13 @@ namespace UE::Subsonic::Core
 		};
 
 		// Producer of the findings for an event that shares its name with a collection parameter.
-		UE_API extern const FName NamespaceProducerId;
+		UE_INTERNAL extern UE_API const FName NamespaceProducerId;
 
 		// Producer of the findings for an action's handle member: unset, or naming an entry of another type.
-		UE_API extern const FName AudioHandleProducerId;
+		UE_INTERNAL extern UE_API const FName AudioHandleProducerId;
+
+		// Producer of the findings for a binding whose path no longer resolves or that no parameter can drive.
+		UE_INTERNAL extern UE_API const FName StaleBindingProducerId;
 
 		struct FPassContext
 		{
@@ -79,7 +83,8 @@ namespace UE::Subsonic::Core
 
 		// Appends findings for the given definition: the empty-event-name check, a warning for each
 		// Private parameter of the collection that an inherited Public one of its name replaces,
-		// the name checks of each action, each action's IsDataValid override, the namespace checks, and
+		// a warning for each binding whose path no longer resolves or that no parameter can drive, the
+		// name checks of each action, each action's IsDataValid override, the namespace checks, and
 		// (when requested) the inheritance-signature checks. Actions of local events only; inherited ones
 		// are validated by the collection that authors them. Does not clear OutValidationContext.
 		UE_API void ValidateDefinition(const FSubsonicEventCollectionDefinition& Definition, const FPassContext& Context, TArray<FSubsonicDataValidationContext>& OutValidationContext);

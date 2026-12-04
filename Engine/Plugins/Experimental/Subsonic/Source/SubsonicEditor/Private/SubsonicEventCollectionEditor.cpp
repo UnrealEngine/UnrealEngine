@@ -161,26 +161,6 @@ namespace UE::Subsonic::Editor
 
 		constexpr double IconLerpDuration = 0.5;
 
-		// Every action of the named events. Call after the edit's inserts, which can reallocate action arrays.
-		TArray<Core::FSubsonicEventActionDefinition*> GetMutableEventActions(Core::FSubsonicEventCollectionDefinition& Definition, TConstArrayView<FName> EventNames)
-		{
-			TArray<Core::FSubsonicEventActionDefinition*> Actions;
-			for (const FName EventName : EventNames)
-			{
-				Core::FSubsonicEvent* Event = Definition.GetMutableEvents().Find(EventName);
-				if (!Event)
-				{
-					continue;
-				}
-
-				for (Core::FSubsonicEventActionDefinition& Action : Event->GetMutableActionCollection())
-				{
-					Actions.Add(&Action);
-				}
-			}
-			return Actions;
-		}
-
 		// Undoes the edit being made, on the next tick: its transaction must finish before it can be undone. More than one
 		// check can ask to undo the same edit, and it is undone once, and only while it is still the last edit. bCanRedo is
 		// false, since redoing it would bring back what made the edit unacceptable.
@@ -1657,18 +1637,7 @@ namespace UE::Subsonic::Editor
 		{
 			return FSoftObjectPath();
 		}
-
-		// Inherited events favorite against their authoring ancestor, so the same star reflects on the
-		// ancestor's picker leaf; local and overridden events key against this collection.
-		if (InheritedEventNames.Contains(EventName))
-		{
-			if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(EventName))
-			{
-				return FSoftObjectPath(SourceObject);
-			}
-		}
-
-		return FSoftObjectPath(Collection);
+		return EventCollectionEdits::GetFavoriteCollection(*Collection, EventName);
 	}
 
 	bool FEventCollectionEditor::IsEventFavorited(FName EventName) const
@@ -3587,8 +3556,7 @@ namespace UE::Subsonic::Editor
 		const FName NewEventName = GenerateUniqueEventName(EventName);
 		TransactEventCollection(LOCTEXT("DuplicateEventDescription", "Duplicate Subsonic event"), [this, NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
 		{
-			Definition.AddEvent(NewEventName, MoveTemp(Instance));
-			CallOnPostDuplicate(*GetEventCollection(), EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName }));
+			EventCollectionEdits::AddDuplicatedEvent(*GetEventCollection(), Definition, NewEventName, MoveTemp(Instance));
 		});
 
 		SyncCollectionToRegistry();
@@ -3597,51 +3565,12 @@ namespace UE::Subsonic::Editor
 
 	FName FEventCollectionEditor::GenerateUniqueEventName(FName BaseName, TConstArrayView<FName> ReservedNames) const
 	{
-		using namespace UE::Subsonic::Core;
-
-		// Check the effective set (local + inherited) so a new name can't collide with an inherited one,
-		// which would silently make the new event an override, nor with a collection parameter.
-		TSet<FName> ExistingNames;
-		TSet<FName> ParameterNames;
-		if (const USubsonicEventCollection* Collection = GetEventCollection())
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
 		{
-			Collection->GetDefinition().ForEachEffectiveEvent(
-				[&ExistingNames](FName ExistingName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)
-				{
-					ExistingNames.Add(ExistingName);
-				});
-			Collection->GetDefinition().ForEachEffectiveParameter(
-				[&ParameterNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)
-				{
-					ParameterNames.Add(Desc.Name);
-				});
+			return NAME_None;
 		}
-
-		auto IsFree = [&ExistingNames, &ParameterNames, ReservedNames](FName Candidate)
-		{
-			const FName BagName = FInstancedPropertyBag::SanitizePropertyName(Candidate);
-			return !ExistingNames.Contains(Candidate) && !ParameterNames.Contains(BagName) && !ReservedNames.Contains(BagName);
-		};
-
-		// A named base (e.g. a picked event's name) is used as-is when free; the generic
-		// blank-add base always takes a numeric suffix.
-		if (!BaseName.IsNone() && IsFree(BaseName))
-		{
-			return BaseName;
-		}
-
-		const FString BaseString = BaseName.IsNone() ? TEXT("NewEvent") : BaseName.ToString();
-		for (int32 Suffix = 1; ; ++Suffix)
-		{
-			// The base gives up its tail to make room for the suffix. A base already at the FName limit
-			// plus a suffix is NAME_SIZE or longer, which is a fatal check rather than a soft failure.
-			const FString SuffixString = FString::Printf(TEXT("_%d"), Suffix);
-			const FName Candidate = *(BaseString.Left(NAME_SIZE - 1 - SuffixString.Len()) + SuffixString);
-			if (IsFree(Candidate))
-			{
-				return Candidate;
-			}
-		}
+		return EventCollectionEdits::MakeUniqueEventName(Collection->GetDefinition(), BaseName, ReservedNames);
 	}
 
 	FText FEventCollectionEditor::GetEventRenameError(const FString& Text, FName OldName) const
@@ -4132,18 +4061,11 @@ namespace UE::Subsonic::Editor
 		}
 
 		FSubsonicEvent Instance = CollectionUtilities::DuplicateEventForReuse(*SourceEvent);
-		TArray<FName> BoundNames;
-		for (const FSubsonicEventActionDefinition& ActionDefinition : Instance.GetActionCollection())
-		{
-			AudioHandleTypes::AppendBoundNames(ActionDefinition, BoundNames);
-		}
-
+		const TArray<FName> BoundNames = EventCollectionEdits::GetBoundNames(Instance);
 		const FName NewEventName = GenerateUniqueEventName(EventName, BoundNames);
 		TransactEventCollection(LOCTEXT("AddPickedEventDescription", "Add event copied from collection"), [this, NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
 		{
-			Definition.AddEvent(NewEventName, MoveTemp(Instance));
-			const TArray<FSubsonicEventActionDefinition*> CopiedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, { NewEventName });
-			EventCollectionEdits::AdoptCopiedActions(*GetEventCollection(), Definition, CopiedActions);
+			EventCollectionEdits::AddEventFromCollection(*GetEventCollection(), Definition, NewEventName, MoveTemp(Instance));
 		});
 
 		SyncCollectionToRegistry();
@@ -4660,7 +4582,7 @@ namespace UE::Subsonic::Editor
 				}
 			}
 
-			const TArray<FSubsonicEventActionDefinition*> PastedActions = EventCollectionEditorPrivate::GetMutableEventActions(Definition, PastedEventNames);
+			const TArray<FSubsonicEventActionDefinition*> PastedActions = EventCollectionEdits::GetMutableEventActions(Definition, PastedEventNames);
 			EventCollectionEdits::AdoptCopiedActions(*Collection, Definition, PastedActions);
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();
@@ -4698,36 +4620,8 @@ namespace UE::Subsonic::Editor
 		int32 NumPasted = 0;
 		TransactEventCollection(TransactionDesc, [&ClipboardData, &EventHandle, FirstPastedIndex, &NumPasted, Collection](FSubsonicEventCollectionDefinition& Definition)
 		{
-			for (const FSubsonicEventActionDefinition& SourceAction : ClipboardData.Actions)
-			{
-				FSubsonicEventActionDefinition* PastedAction = Definition.AddAction(EventHandle, FirstPastedIndex + NumPasted);
-				if (!PastedAction)
-				{
-					break;
-				}
-
-				*PastedAction = SourceAction;
-
-				if (FSubsonicEventActionBase* ActionBase = PastedAction->GetMutableActionBase())
-				{
-					ActionBase->OnPostLoad();
-				}
-
-				++NumPasted;
-			}
-
-			// Gathered after the inserts, which can reallocate the action array.
-			TArray<FSubsonicEventActionDefinition*> PastedActions;
-			FSubsonicEvent* PastedToEvent = Definition.GetMutableEvents().Find(EventHandle.EventName);
-			if (PastedToEvent)
-			{
-				TArray<FSubsonicEventActionDefinition>& PastedToActions = PastedToEvent->GetMutableActionCollection();
-				for (int32 PastedIndex = FirstPastedIndex; PastedIndex < FirstPastedIndex + NumPasted; ++PastedIndex)
-				{
-					PastedActions.Add(&PastedToActions[PastedIndex]);
-				}
-			}
-			EventCollectionEdits::AdoptCopiedActions(*Collection, Definition, PastedActions);
+			const TArray<FSubsonicEventActionDefinition*> PastedActions = EventCollectionEdits::PasteActions(*Collection, Definition, EventHandle, FirstPastedIndex, ClipboardData.Actions);
+			NumPasted = PastedActions.Num();
 
 			Definition.RemoveStaleBindings(Collection->GetHandle());
 			Definition.BindAllParameters();

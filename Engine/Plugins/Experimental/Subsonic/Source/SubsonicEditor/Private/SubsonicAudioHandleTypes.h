@@ -125,6 +125,16 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 	// Collection, and leads the recent names with NewName. Records nothing when nothing changed.
 	bool RenameHandle(USubsonicEventCollection& Collection, const UScriptStruct& HandleType, FName OldName, FName NewName);
 
+	// A tag the user typed: trimmed, and NAME_None when it is blank or GetNameError faults it.
+	FName ParseTag(const FString& Text);
+
+	// Whether SetHandleTags would change the tags of Name, a handle Definition declares itself.
+	bool WouldChangeHandleTags(const Core::FSubsonicEventCollectionDefinition& Definition, FName Name, TArray<FName> Tags);
+
+	// Sets the tags of Name, a handle Definition declares itself (see Core::DataStoreNames::NormalizeTags). Call it inside
+	// a transaction that modifies the collection.
+	void SetHandleTags(Core::FSubsonicEventCollectionDefinition& Definition, FName Name, TArray<FName> Tags);
+
 	// Sets the tags of Name, a handle Collection declares itself, as one undoable edit (see
 	// Core::DataStoreNames::NormalizeTags). Returns whether the tags changed.
 	bool SetHandleTags(USubsonicEventCollection& Collection, FName Name, TArray<FName> Tags);
@@ -137,6 +147,12 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 	// The description of the handle Name that Definition shows: its own entry's, or else the first ancestor's that declares
 	// it. Empty when the handle has none.
 	FText GetHandleDescription(const Core::FSubsonicEventCollectionDefinition& Definition, FName Name);
+
+	// Whether SetHandleDescription would change the description of Name, a handle Definition declares itself.
+	bool WouldChangeHandleDescription(const Core::FSubsonicEventCollectionDefinition& Definition, FName Name, const FText& Description);
+
+	// Sets the description of Name, a handle Definition declares itself. Call it inside a transaction that modifies the collection.
+	void SetHandleDescription(Core::FSubsonicEventCollectionDefinition& Definition, FName Name, const FText& Description);
 
 	// Sets the description of Name, a handle Collection declares itself, as one undoable edit. Returns whether it changed.
 	bool SetHandleDescription(USubsonicEventCollection& Collection, FName Name, const FText& Description);

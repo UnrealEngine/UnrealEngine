@@ -100,7 +100,8 @@ namespace UE::Subsonic::Test
 			}
 		}
 
-		// The names of the parameters findings flag on the source event's first action.
+		// The names of the parameters findings flag on the source event's first action. A binding to a parameter no store
+		// declares is reported on its own, so those findings are left out.
 		TArray<FName> GetFlaggedOverrides(const Core::FSubsonicEventCollectionDefinition& Definition)
 		{
 			TArray<Core::Validation::FSubsonicDataValidationContext> Findings;
@@ -109,7 +110,8 @@ namespace UE::Subsonic::Test
 			TArray<FName> Flagged;
 			for (const Core::Validation::FSubsonicDataValidationContext& Finding : Findings)
 			{
-				if (Finding.EventName == SourceEventName && Finding.ActionIndex == 0)
+				const bool bIsStaleBinding = Finding.ProducerId == Core::Validation::StaleBindingProducerId;
+				if (!bIsStaleBinding && Finding.EventName == SourceEventName && Finding.ActionIndex == 0)
 				{
 					Flagged.Add(Finding.ParameterName);
 				}

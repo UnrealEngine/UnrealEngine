@@ -5,8 +5,11 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "SubsonicEventCollection.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
+#include "UObject/SoftObjectPath.h"
 
 class UObject;
 class UScriptStruct;
@@ -59,6 +62,58 @@ namespace UE::Subsonic::Editor
 
 		// Points the Content Browser's preview event at NewName if it names OldName, for an event renamed from OldName.
 		void RenameBrowserPreviewEvent(Core::FSubsonicEventCollectionDefinition& Definition, FName OldName, FName NewName);
+		// Gives Store the parameters Edit makes of its descriptors, keeping the value of each that keeps its ID.
+		void ChangeParameterDescs(FSubsonicParameterStore& Store, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Edit);
+
+		// The store of the nearest ancestor that defines the collection parameter ParameterName, or null.
+		const FSubsonicParameterStore* FindInheritedParameterSource(const Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName);
+
+		// Copies an inherited collection parameter, its type, value and access, into Definition's own store. Does nothing when
+		// no ancestor defines it.
+		void OverrideInheritedParameter(Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName);
+
+		// Binds PropertyPath of Action, an ActionStruct of the event EventName, to ParameterName and copies in the value the
+		// binding reads.
+		void BindActionProperty(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath);
+
+		// Whether PropertyPath of an ActionStruct is its sound container or an entry's wave, which BindSoundContainerPath binds.
+		bool IsSoundContainerPath(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName PropertyPath);
+
+		// Binds the sound container, or an entry's wave, at PropertyPath: drops the bindings the new one supplies, holds a bound
+		// wave's entry values at their defaults and drops the parameters no sound offers.
+		void BindSoundContainerPath(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath);
+
+		// Binds PropertyPath to ParameterName: BindSoundContainerPath for a whole sound container or a wave, else
+		// BindActionProperty.
+		void BindPickedProperty(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, FName ParameterName, FName PropertyPath);
+
+		// Removes the binding of PropertyPath. The property keeps the value the binding gave it.
+		void UnbindActionProperty(Core::FSubsonicEventActionBase& Action, FName PropertyPath);
+
+		// Inserts copies of Actions into the local event EventHandle at InsertIndex, or at the end when it is out of range: each
+		// copy runs OnPostLoad, then AdoptCopiedActions fits them to Collection. Returns the copies. The caller then drops the
+		// bindings no parameter of Collection drives and rebinds.
+		TArray<Core::FSubsonicEventActionDefinition*> PasteActions(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, const Core::FEventHandle& EventHandle, int32 InsertIndex, TConstArrayView<Core::FSubsonicEventActionDefinition> Actions);
+
+		// Every action of the named events. Call after the edit's inserts, which can reallocate action arrays.
+		TArray<Core::FSubsonicEventActionDefinition*> GetMutableEventActions(Core::FSubsonicEventCollectionDefinition& Definition, TConstArrayView<FName> EventNames);
+
+		// An event name that no effective event, collection parameter, audio object or entry of ReservedNames holds: a named base
+		// as-is when free, else suffixed "_N"; an unnamed base gives "NewEvent_N". Events compare by name; parameters, audio
+		// objects and ReservedNames in bag form.
+		FName MakeUniqueEventName(const Core::FSubsonicEventCollectionDefinition& Definition, FName BaseName = NAME_None, TConstArrayView<FName> ReservedNames = {});
+
+		// The audio object names the actions of Event bind, which a copy of it in another collection must not be named.
+		TArray<FName> GetBoundNames(const Core::FSubsonicEvent& Event);
+
+		// Adds Instance, a DuplicateEvent copy of an event of Collection, as NewEventName.
+		void AddDuplicatedEvent(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, FName NewEventName, Core::FSubsonicEvent&& Instance);
+
+		// Adds Instance, a DuplicateEventForReuse copy of another collection's event, as NewEventName.
+		void AddEventFromCollection(USubsonicEventCollection& Collection, Core::FSubsonicEventCollectionDefinition& Definition, FName NewEventName, Core::FSubsonicEvent&& Instance);
+
+		// The collection a favorite of EventName is kept under: the ancestor that defines an inherited event, else Collection.
+		FSoftObjectPath GetFavoriteCollection(const USubsonicEventCollection& Collection, FName EventName);
 	} // namespace EventCollectionEdits
 
 	// What a selection pointed at before an edit.

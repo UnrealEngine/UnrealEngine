@@ -187,6 +187,26 @@ namespace UE::Subsonic
 		// Whether the preview of the collection at CollectionPath plays, which the Content Browser asks without loading it.
 		bool IsEventCollectionPreviewPlayingAt(const FSoftObjectPath& CollectionPath) const;
 
+		// Favorites
+
+		/**
+		 * Returns the events of Collection, local and inherited, that the user has starred, sorted. Favorites are per-user
+		 * editor settings, so they are not undoable and don't change the asset.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		TArray<FName> GetFavoriteEvents(USubsonicEventCollection* Collection) const;
+
+		/**
+		 * Stars an event, pinning it to the top of the Copy Existing Event menu. An inherited event is
+		 * starred in the collection that defines it, so it shows starred in every collection that inherits it. Not undoable.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void AddFavoriteEvent(USubsonicEventCollection* Collection, FName EventName);
+
+		/** Removes an event's star. Not undoable. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void RemoveFavoriteEvent(USubsonicEventCollection* Collection, FName EventName);
+
 	private:
 		// Rescans every action struct, the object classes they declare as bindable properties, and the object classes of
 		// all their members (see IsActionObjectClass). A compiled-in struct is resident for as long as its module is

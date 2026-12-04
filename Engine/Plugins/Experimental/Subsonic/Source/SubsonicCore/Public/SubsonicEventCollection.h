@@ -422,6 +422,7 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 		UE_API const FText& GetDescription() const;
 		UE_INTERNAL UE_API TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
+		UE_INTERNAL UE_API FSubsonicParameterStore& GetMutableParameters();
 		UE_INTERNAL UE_API void SetAccess(ESubsonicMemberAccess InAccess);
 		UE_INTERNAL UE_API void SetDescription(const FText& InDescription);
 

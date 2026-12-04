@@ -66,10 +66,11 @@ namespace UE::Subsonic
 	//~ SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
 	//~ type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
 	//~ mismatched one and migrating the value only where the new type can hold it -- then dispatches
-	//~ by FProperty subclass. Because that reconciliation runs before the type dispatch, an
-	//~ unsupported type would strand an empty slot -- and an empty slot still outranks whatever it
-	//~ was meant to overlay -- so a slot this call introduced is withdrawn on a failed write. A
-	//~ pre-existing slot is not withdrawn, and keeps whichever type the reconciliation left it with.
+	//~ by FProperty subclass, copying an array or a set whole. Because that reconciliation runs
+	//~ before the type dispatch, an unsupported type would strand an empty slot -- and an empty
+	//~ slot still outranks whatever it was meant to overlay -- so a slot this call introduced is
+	//~ withdrawn on a failed write. A pre-existing slot is not withdrawn, and keeps whichever type
+	//~ the reconciliation left it with.
 	USTRUCT(BlueprintType)
 	struct FSubsonicParameterStore
 	{
