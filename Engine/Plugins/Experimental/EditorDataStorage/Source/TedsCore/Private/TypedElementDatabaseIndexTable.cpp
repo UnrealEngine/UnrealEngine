@@ -169,7 +169,7 @@ namespace UE::Editor::DataStorage
 			// If there's time left and there are rows to remove, start removing rows.
 			if (Info.RemainingJobs == 0 && DomainRemainingTime > FTimespan::Zero() && !Info.DeletionQueue.IsEmpty())
 			{
-				DrainDeletionQueue(DomainRemainingTime);
+				DrainDeletionQueue(InDataStorage, DomainRemainingTime);
 			}
 
 			UE_LOGF(LogEditorDataStorage, Verbose,
@@ -617,7 +617,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FMappingTable::FDomain::DrainDeletionQueue(FTimespan RemainingFrameTime)
+	void FMappingTable::FDomain::DrainDeletionQueue(UEditorDataStorage& InDataStorage, FTimespan RemainingFrameTime)
 	{
 		TEDS_EVENT_SCOPE("Mapping drain deletion queue");
 
@@ -633,7 +633,11 @@ namespace UE::Editor::DataStorage
 			FCleanUpInfo::InvalidRowContainer& Container = OptionalContainer.GetValue();
 			for (int32 RowIndex : Container)
 			{
-				ClearRow(RowIndex);
+				const RowHandle Row = Rows[RowIndex];
+				if (Row != InvalidRowHandle && !InDataStorage.IsRowAvailableUnsafe(Row))
+				{
+					ClearRow(RowIndex);
+				}
 			}
 		}
 	}

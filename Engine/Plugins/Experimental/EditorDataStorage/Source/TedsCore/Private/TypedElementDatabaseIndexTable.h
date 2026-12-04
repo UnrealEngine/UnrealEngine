@@ -180,7 +180,7 @@ namespace UE::Editor::DataStorage
 			ERemoveInvalidRowsResult RemoveInvalidRows(const FName& DomainName, UEditorDataStorage& DataStorage, FTimespan& RemainingTime);
 
 			void InspectRowBlockForCleanUp(UEditorDataStorage& DataStorage, int32 Block);
-			void DrainDeletionQueue(FTimespan RemainingFrameTime);
+			void DrainDeletionQueue(UEditorDataStorage& DataStorage, FTimespan RemainingFrameTime);
 			void ClearRow(int32 Index);
 			void AdjustJobCount(FTimespan RemainingFrameTime);
 			void AdjustBatchSize(int32 JobCount);
