@@ -265,9 +265,11 @@ public:
 				{
 					const int32 SkeletonBoneIndex = GetBoneContainer().GetSkeletonIndex(BoneIndex);
 
-					// Pose bone index should always exist in Skeleton
-					checkSlow(SkeletonBoneIndex != INDEX_NONE);
-					this->Bones[BoneIndex.GetInt()] = SkeletonRefPose[SkeletonBoneIndex];
+					// SkeletonBoneIndex == INDEX_NONE means a mesh bone missing from the target Skeleton: keep the mesh ref pose.
+					if (SkeletonRefPose.IsValidIndex(SkeletonBoneIndex))
+					{
+						this->Bones[BoneIndex.GetInt()] = SkeletonRefPose[SkeletonBoneIndex];
+					}
 				}
 			}
 		}

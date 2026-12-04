@@ -1865,10 +1865,9 @@ void UAnimSequence::GetBonePose(FAnimationPoseData& OutAnimationPoseData, const 
 				else
 				{
 					// Only do this if we have a mesh. otherwise we're not retargeting animations.
-					if (RequiredBones.GetSkeletalMeshAsset())
+					// SkeletonBoneIndex == INDEX_NONE means a mesh bone missing from the target Skeleton: use the mesh ref pose for it instead
+					if (RequiredBones.GetSkeletalMeshAsset() && SkeletonRefPose.IsValidIndex(SkeletonBoneIndex))
 					{
-						// Pose bone index should always exist in Skeleton
-						checkSlow(SkeletonBoneIndex != INDEX_NONE);
 						OutPose[PoseBoneIndex] = SkeletonRefPose[SkeletonBoneIndex];
 					}
 					else
