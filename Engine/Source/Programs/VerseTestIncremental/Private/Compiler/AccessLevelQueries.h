@@ -37,5 +37,17 @@ struct FDefinitionAccessLevel
 NESS_REFLECT_STRUCT(, FDefinitionAccessLevel, void, Kind, Level, bStated, Scopes);
 
 // The access level of Definition, a definition of a module of Project.
-// So far only a data definition with at most one attribute, a built-in access level or `scoped{..}` with module paths.
+// So far only a data definition with at most one attribute: a built-in access level, `scoped{..}` with module paths or submodule names,
+// or a definition of a scoped level.
 void DefinitionAccessLevelQuery(IQueryContext& Context, TOutputHandle<FDefinitionAccessLevel> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FDeclaration> Definition);
+
+struct FScopedAccessLevelDefinition
+{
+	/** Modules it allows, as written */
+	TArray<TQueryHandle<FModuleParts>> Scopes;
+};
+NESS_REFLECT_STRUCT(, FScopedAccessLevelDefinition, void, Scopes);
+
+// The modules of Definition, a definition of Project whose value is `scoped{..}`, as `z_scope := scoped{..}`.
+// No modules if not handled, as a handled `scoped{..}` has at least one, or for any other definition.
+void ScopedAccessLevelDefinitionQuery(IQueryContext& Context, TOutputHandle<FScopedAccessLevelDefinition> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FDeclaration> Definition);

@@ -7,3 +7,16 @@ ScopedToMain<scoped{/incremental.test/SemaCorpus/Main}>:int = 1
 ScopedToInner<scoped{/incremental.test/SemaCorpus/Main/Inner}>:int = 1
 ScopedToBoth<scoped{/incremental.test/SemaCorpus/Main, /incremental.test/SemaCorpus/Main/Inner}>:int = 1
 ScopedToMainTwice<scoped{/incremental.test/SemaCorpus/Main, /incremental.test/SemaCorpus/Main}>:int = 1
+
+# scoped{} access levels with a submodule by name
+ScopedToInnerByName<scoped{Inner}>:int = 1
+ScopedToMainAndInnerByName<scoped{/incremental.test/SemaCorpus/Main, Inner}>:int = 1
+ScopedToInnerByNameAndPath<scoped{Inner, /incremental.test/SemaCorpus/Main/Inner}>:int = 1
+
+# Scoped access levels defined in source
+main_scope := scoped{/incremental.test/SemaCorpus/Main}
+inner_scope := scoped{Inner}
+ScopedByDefinition<main_scope>:int = 1
+ScopedByDefinitionOfName<inner_scope>:int = 1
+ScopedBeforeDefinition<later_scope>:int = 1
+later_scope := scoped{/incremental.test/SemaCorpus/Main}
