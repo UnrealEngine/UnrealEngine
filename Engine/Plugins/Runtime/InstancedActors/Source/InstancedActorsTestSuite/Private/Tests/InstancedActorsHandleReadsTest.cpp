@@ -283,6 +283,25 @@ void FInstancedActorsHandleReadsSpec::Define()
 		});
 	});
 
+	Describe(TEXT("IsLiveInstance"), [this]()
+	{
+		It(TEXT("is false for a manager in no world"), [this]()
+		{
+			// an actor made outside a level answers GetWorld() with null, the state FindDeadManagerRefusal refuses
+			AInstancedActorsManager* Manager = NewObject<AInstancedActorsManager>(GetTransientPackage());
+			if (!TestNull(TEXT("In no world"), Manager->GetWorld()))
+			{
+				return;
+			}
+			UInstancedActorsData& InstanceData = Manager->GetOrCreateActorInstanceData(AInstancedActorsScriptingTestMeshActor::StaticClass()
+				, FInstancedActorsTagSet(), /*bCreateEditorPreviewISMCs*/false);
+			InstanceData.InstanceTransforms.Add(FTransform::Identity);
+			const FInstancedActorsInstanceHandle Handle(InstanceData, FInstancedActorsInstanceIndex(0));
+			TestTrue(TEXT("The slot holds an instance"), InstanceData.IsValidInstance(Handle));
+			TestFalse(TEXT("Not live"), UInstancedActorsEditorScriptingLibrary::IsLiveInstance(Handle));
+		});
+	});
+
 	Describe(TEXT("Get Instance Handle (by Index) Blueprint node"), [this]()
 	{
 		It(TEXT("returns handles by the spawned entities once the manager spawned them"), [this]()

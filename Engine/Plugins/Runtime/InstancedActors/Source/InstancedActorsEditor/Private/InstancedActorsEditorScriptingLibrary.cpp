@@ -1204,8 +1204,14 @@ bool UInstancedActorsEditorScriptingLibrary::SetInstanceTransform(const FInstanc
 
 bool UInstancedActorsEditorScriptingLibrary::IsLiveInstance(const FInstancedActorsInstanceHandle& Handle)
 {
+	if (!Handle.IsValid())
+	{
+		return false;
+	}
 	// a destroyed manager leaves its data objects reachable: until a garbage collection, and past it while an undo record holds them
-	return Handle.IsValid() && IsValid(Handle.GetManager()) && Handle.GetInstanceActorData()->IsValidInstance(Handle);
+	// a manager in no world is dead to every edit path too, as FindDeadManagerRefusal has it
+	const AInstancedActorsManager* Manager = Handle.GetManager();
+	return IsValid(Manager) && Manager->GetWorld() != nullptr && Handle.GetInstanceActorData()->IsValidInstance(Handle);
 }
 
 namespace UE::InstancedActors::Private
@@ -1288,7 +1294,7 @@ FInstancedActorsInstanceHandle UInstancedActorsEditorScriptingLibrary::GetInstan
 	{
 		return FInstancedActorsInstanceHandle();
 	}
-	// GetNumInstances counts the spawned entities once the manager spawned them, where the Blueprint node's InstanceTransforms is empty
+	// GetNumInstances counts the spawned entities once the manager spawned them, and InstanceTransforms is empty by then
 	const int32 NumInstances = InstanceData->GetNumInstances();
 	if (NumInstances == 0)
 	{
