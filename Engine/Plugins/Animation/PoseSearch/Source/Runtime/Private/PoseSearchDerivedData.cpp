@@ -10,16 +10,18 @@
 #include "Animation/BlendSpace.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/BitArray.h"
 #include "Cooker/CookDependency.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor.h"
-#include "HAL/Event.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #if ENABLE_ANIM_DEBUG
 #include "Misc/FileHelper.h"
+#include "Misc/MonotonicTime.h"
+#include "Tasks/TimedTaskEvent.h"
 #endif //ENABLE_ANIM_DEBUG
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
@@ -38,10 +40,12 @@
 #include "ScopedTransaction.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Tasks/Task.h"
 #include "UObject/DevObjectVersion.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/Package.h"
 #include "UObject/PackageReload.h"
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "PoseSearchDerivedData"
 
@@ -94,8 +98,16 @@ static FAutoConsoleVariableRef CVarMotionMatchTestDeterminismAssetSamplerFromPre
 static bool GVarMotionMatchTestDeterminismDDCKey = false;
 static FAutoConsoleVariableRef CVarMotionMatchTestDeterminismDDCKey(TEXT("a.MotionMatch.Test.Determinism.DDCKey"), GVarMotionMatchTestDeterminismDDCKey, TEXT("test DDC key generation determinism"));
 
+// the base builds and stores run on worker and DDC threads, so they read atomic copies of these two, updated on the thread setting them
 static bool GVarMotionMatchTestCorruptSearchIndexBases = false;
-static FAutoConsoleVariableRef CVarMotionMatchTestCorruptSearchIndexBases(TEXT("a.MotionMatch.Test.CorruptSearchIndexBases"), GVarMotionMatchTestCorruptSearchIndexBases, TEXT("Store truncated FSearchIndexBase records in the DDC, to test they are detected and rebuilt"));
+static std::atomic<bool> GMotionMatchTestCorruptSearchIndexBases = false;
+static FAutoConsoleVariableRef CVarMotionMatchTestCorruptSearchIndexBases(TEXT("a.MotionMatch.Test.CorruptSearchIndexBases"), GVarMotionMatchTestCorruptSearchIndexBases, TEXT("Store truncated FSearchIndexBase records in the DDC, to test they are detected and rebuilt"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable) { GMotionMatchTestCorruptSearchIndexBases = Variable->GetBool(); }));
+
+static int32 GVarMotionMatchTestHoldSearchIndexBasesMs = 0;
+static std::atomic<int32> GMotionMatchTestHoldSearchIndexBasesMs = 0;
+static FAutoConsoleVariableRef CVarMotionMatchTestHoldSearchIndexBasesMs(TEXT("a.MotionMatch.Test.HoldSearchIndexBasesMs"), GVarMotionMatchTestHoldSearchIndexBasesMs, TEXT("Test only: when > 0, each FSearchIndexBase build starts this many ms after it is launched, and each FSearchIndexBase record is stored this many ms after it is built, and not at all if its request owner got cancelled meanwhile, as a slow store would. No thread waits for the delays, but cancelling a request owner waits until its delayed builds and stores are due. Lets the tests land edits and destroy tasks while bases are built and stored"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable) { GMotionMatchTestHoldSearchIndexBasesMs = Variable->GetInt(); }));
 
 static int32 GVarMotionMatchTestNumIterations = 10;
 static FAutoConsoleVariableRef CVarMotionMatchTestNumIterations(TEXT("a.MotionMatch.Test.NumIterations"), GVarMotionMatchTestNumIterations, TEXT("Test Motion Matching Num Iterations"));
@@ -2066,20 +2078,30 @@ static bool IsSearchIndexBaseConsistent(const FSearchIndexBase& SearchIndexBase,
 	return true;
 }
 
-// FSearchIndexBase shared by all the FPoseSearchDatabaseAsyncCacheTask requiring it with the same key. The first task to claim it builds it
-// (or reads it from the DDC), the others wait for it. Claiming happens on the DDC worker threads executing PoseSearchDatabaseBuild
+// FSearchIndexBase shared by all the FPoseSearchDatabaseAsyncCacheTask requiring it with the same key. The first task to claim it reads it
+// from the DDC or builds it, under a request owner of that task that cancelling the task doesn't cancel, and publishes it. Every task
+// requiring it launches its assembly with BuiltEvent as a dependency, so no thread blocks on a base. Claiming happens on the DDC worker
+// threads executing PoseSearchDatabaseBuild
 class FSharedSearchIndexBase
 {
 public:
 	enum class EState : uint8
 	{
 		Unclaimed,	// nobody is building it yet
-		Building,	// a task is building it: the others wait for BuiltEvent
+		Building,	// claimed by a task reading or building it, not published yet
 		Built,		// SearchIndexBase is valid
 		Failed		// the build failed: every task builds its own (and fails the same way, logging why, as when caching is disabled)
 	};
 
-	// returns true if the caller has to build it (and call Publish), false if it's already being built or done
+	~FSharedSearchIndexBase()
+	{
+		// a claimed base is published before it's released. One nobody claimed (its search index was found in the DDC, or the task got
+		// cancelled first) has no dependents, and the task system requires the event to be triggered before it's destroyed
+		BuiltEvent.Trigger();
+	}
+
+	// returns true if the caller has to read or build it and then call Publish or PublishOnCompletion exactly once, false if it's already
+	// being built or done
 	bool TryClaim()
 	{
 		FScopeLock Lock(&CriticalSection);
@@ -2093,37 +2115,45 @@ public:
 
 	void Publish(FSearchIndexBase* InSearchIndexBase)
 	{
-		{
-			FScopeLock Lock(&CriticalSection);
-			check(State == EState::Building);
-			if (InSearchIndexBase)
-			{
-				SearchIndexBase = *InSearchIndexBase;
-				State = EState::Built;
-			}
-			else
-			{
-				State = EState::Failed;
-			}
-		}
-		BuiltEvent->Trigger();
+		SetSearchIndexBase(InSearchIndexBase);
+		BuiltEvent.Trigger();
 	}
 
-	// copies the shared SearchIndexBase into OutSearchIndexBase, waiting for the task building it if bWait. Returns false if not available
-	bool TryCopy(FSearchIndexBase& OutSearchIndexBase, bool bWait)
+	// publishes the base once BuildTask, which calls SetSearchIndexBase, completes. A thread that starts waiting for a task depending on this
+	// base after this call can retract BuildTask and run it, rather than wait for a worker to pick it up (a thread already waiting can't)
+	void PublishOnCompletion(const UE::Tasks::FTask& BuildTask)
 	{
+		BuiltEvent.AddPrerequisites(BuildTask);
+		BuiltEvent.Trigger();
+	}
+
+	// null means failed
+	void SetSearchIndexBase(FSearchIndexBase* InSearchIndexBase)
+	{
+		FScopeLock Lock(&CriticalSection);
+		check(State == EState::Building);
+		if (InSearchIndexBase)
 		{
-			FScopeLock Lock(&CriticalSection);
-			if (State == EState::Unclaimed || State == EState::Failed || (State == EState::Building && !bWait))
-			{
-				return false;
-			}
+			SearchIndexBase = *InSearchIndexBase;
+			State = EState::Built;
 		}
+		else
+		{
+			State = EState::Failed;
+		}
+	}
 
-		// the claiming task never waits for anything while building (it doesn't hold any other claim and it doesn't need the game thread),
-		// so waiting here can't deadlock, and the claiming task completes the build even if its owner gets cancelled meanwhile
-		BuiltEvent->Wait();
+	// completed by Publish or PublishOnCompletion (or by the destructor of a base nobody claimed). The work of a claim never depends on
+	// another task, the game thread or a lock held across it, and it publishes even if the owner of the claiming task gets cancelled, so a
+	// task depending on BuiltEvent always gets to run
+	UE::Tasks::FTask GetBuiltTask() const
+	{
+		return BuiltEvent;
+	}
 
+	// copies the shared SearchIndexBase into OutSearchIndexBase. Returns false if the build failed
+	bool TryCopy(FSearchIndexBase& OutSearchIndexBase)
+	{
 		FScopeLock Lock(&CriticalSection);
 		if (State == EState::Built)
 		{
@@ -2137,7 +2167,7 @@ private:
 	FCriticalSection CriticalSection;
 	EState State = EState::Unclaimed;
 	FSearchIndexBase SearchIndexBase;
-	FEventRef BuiltEvent{ EEventMode::ManualReset };
+	UE::Tasks::FTaskEvent BuiltEvent{ TEXT("PoseSearchIndexBaseBuilt") };
 };
 
 // registry of the FSharedSearchIndexBase currently referenced by any FPoseSearchDatabaseAsyncCacheTask. It holds them weakly: a
@@ -2192,39 +2222,42 @@ struct FSearchIndexBaseRequest
 	TSharedPtr<FSharedSearchIndexBase> Shared;
 };
 
-// OutNumBytes, if provided, is set to the size of the loaded record
-static bool LoadSearchIndexBase(const FIoHash& Key, const UPoseSearchDatabase* Database, const UPoseSearchSchema* Schema, FSearchIndexBase& OutSearchIndexBase, int64* OutNumBytes = nullptr)
+// the inputs and the FSearchIndexBase(s) of one search index build, shared by the tasks and the DDC callbacks of that build
+struct FSearchIndexBuildContext
+{
+	const UPoseSearchDatabase* MainDatabase = nullptr;
+	const UPoseSearchSchema* MainDatabaseSchema = nullptr;
+	TArray<const UPoseSearchDatabase*> IndexBaseDatabases;
+	TArray<const UPoseSearchSchema*> Schemas;
+	TArray<FSearchIndexBase> SearchIndexBases;
+	// the bases claimed by this build: each one is filled by its own DDC callback or task before it gets published
+	TBitArray<> ClaimedIndexBases;
+	bool bUseSearchIndexBaseRequests = false;
+	// set by the build of a claimed base that failed, before publishing it
+	std::atomic<bool> bClaimedIndexBaseFailed = false;
+};
+
+// reads the FSearchIndexBase of a response to a request for a FSearchIndexBase record. OutNumBytes is set to the size of the record
+static bool ReadSearchIndexBase(const UE::DerivedData::FCacheGetResponse& Response, const UPoseSearchDatabase* Database, const UPoseSearchSchema* Schema, FSearchIndexBase& OutSearchIndexBase, int64& OutNumBytes)
 {
 	using namespace UE::DerivedData;
 
-	bool bLoaded = false;
-	FRequestOwner BlockingOwner(EPriority::Blocking);
-	const FCacheGetRequest CacheRequest = { { Database->GetPathName() }, FCacheKey{ SearchIndexBaseBucket, Key }, ECachePolicy::Default };
-	GetCache().Get(MakeArrayView(&CacheRequest, 1), BlockingOwner, [&bLoaded, &OutSearchIndexBase, &Key, Database, Schema, OutNumBytes](FCacheGetResponse&& Response)
+	if (Response.Status == EStatus::Ok)
+	{
+		const FSharedBuffer RawData = Response.Record.GetValue(Id).GetData().Decompress();
+		FMemoryReaderView Reader(RawData);
+		FSearchIndexBase LoadedSearchIndexBase;
+		Reader << LoadedSearchIndexBase;
+		if (!Reader.IsError() && Reader.AtEnd() && IsSearchIndexBaseConsistent(LoadedSearchIndexBase, Schema))
 		{
-			if (Response.Status == EStatus::Ok)
-			{
-				const FSharedBuffer RawData = Response.Record.GetValue(Id).GetData().Decompress();
-				FMemoryReaderView Reader(RawData);
-				FSearchIndexBase LoadedSearchIndexBase;
-				Reader << LoadedSearchIndexBase;
-				if (!Reader.IsError() && Reader.AtEnd() && IsSearchIndexBaseConsistent(LoadedSearchIndexBase, Schema))
-				{
-					OutSearchIndexBase = MoveTemp(LoadedSearchIndexBase);
-					if (OutNumBytes)
-					{
-						*OutNumBytes = RawData.GetSize();
-					}
-					bLoaded = true;
-				}
-				else
-				{
-					UE_LOGF(LogPoseSearch, Warning, "%ls - %ls cached SearchIndexBase is unreadable and will be rebuilt", *LexToString(Key), *GetDatabaseAndOuterName(Database));
-				}
-			}
-		});
-	BlockingOwner.Wait();
-	return bLoaded;
+			OutSearchIndexBase = MoveTemp(LoadedSearchIndexBase);
+			OutNumBytes = RawData.GetSize();
+			return true;
+		}
+
+		UE_LOGF(LogPoseSearch, Warning, "%ls - %ls cached SearchIndexBase is unreadable and will be rebuilt", *LexToString(Response.Record.GetKey().Hash), *GetDatabaseAndOuterName(Database));
+	}
+	return false;
 }
 
 // returns the size of the stored record
@@ -2237,7 +2270,7 @@ static int64 StoreSearchIndexBase(const FIoHash& Key, const UPoseSearchDatabase*
 	Writer << SearchIndexBase;
 
 #if ENABLE_ANIM_DEBUG
-	if (GVarMotionMatchTestCorruptSearchIndexBases && !RawBytes.IsEmpty())
+	if (GMotionMatchTestCorruptSearchIndexBases && !RawBytes.IsEmpty())
 	{
 		RawBytes.Pop();
 	}
@@ -2246,33 +2279,36 @@ static int64 StoreSearchIndexBase(const FIoHash& Key, const UPoseSearchDatabase*
 	const int64 NumBytes = RawBytes.Num();
 	FCacheRecordBuilder Builder(FCacheKey{ SearchIndexBaseBucket, Key });
 	Builder.AddValue(Id, MakeSharedBufferFromArray(MoveTemp(RawBytes)));
+#if ENABLE_ANIM_DEBUG
+	if (const int32 HoldMs = GMotionMatchTestHoldSearchIndexBasesMs; HoldMs > 0)
+	{
+		// a slow asynchronous store: the record is stored late, and not at all if Owner gets cancelled before. The task waits for the
+		// timed event without occupying a worker, and cancelling Owner waits until it is due
+		const UE::Tasks::FTimedTaskEvent Hold(TEXT("PoseSearchIndexBasePutHold"), FMonotonicTimeSpan::FromMilliseconds(HoldMs));
+		Owner.LaunchTask(TEXT("PoseSearchIndexBaseHeldPut"), [&Owner, Name = Database->GetPathName(), Record = Builder.Build(), Shared]() mutable
+			{
+				if (!Owner.IsCanceled())
+				{
+					GetCache().Put({ { { Name }, MoveTemp(Record) } }, Owner, [Shared](FCachePutResponse&& Response) {});
+				}
+			}, { Hold });
+		return NumBytes;
+	}
+#endif // ENABLE_ANIM_DEBUG
+
 	// the callback keeps Shared alive until the record is stored, so a task requesting it in the meantime finds it in memory
 	GetCache().Put({ { { Database->GetPathName() }, Builder.Build() } }, Owner, [Shared](FCachePutResponse&& Response) {});
 	return NumBytes;
 }
 
-// gets the FSearchIndexBase of Request from the DDC, or builds it and stores it in the DDC. Called by the task that claimed Request.Shared
-static bool LoadOrBuildSearchIndexBase(const FSearchIndexBaseRequest& Request, FSearchIndexBase& SearchIndexBase, const UPoseSearchDatabase* MainDatabase,
-	const UE::DerivedData::FCacheKey& FullIndexKey, bool bForceBuildIndex, UE::DerivedData::FRequestOwner& Owner)
+// builds the FSearchIndexBase of Request and stores it in the DDC. Called by the task that claimed Request.Shared. CachedSearchIndexBase, if
+// provided, is the record read from the DDC with a.MotionMatch.Test.ForceIndexing, compared with the one built to detect stale records
+static bool BuildAndStoreSearchIndexBase(const FSearchIndexBaseRequest& Request, FSearchIndexBase& SearchIndexBase, const UPoseSearchDatabase* MainDatabase,
+	const UE::DerivedData::FCacheKey& FullIndexKey, const FSearchIndexBase* CachedSearchIndexBase, UE::DerivedData::FRequestOwner& Owner)
 {
-	// a.MotionMatch.Test.Determinism.IndexDatabase tests BuildSearchIndexBase, so the cached FSearchIndexBase is not used while it's enabled
-	bool bLoadSearchIndexBase = !bForceBuildIndex;
-#if ENABLE_ANIM_DEBUG
-	bLoadSearchIndexBase &= !GVarMotionMatchTestDeterminismIndexDatabase;
-#endif // ENABLE_ANIM_DEBUG
-
-	// the FSearchIndexBase records are accounted in the same UsageStats of the search indexes: a hit for a base read from the DDC, a miss for
-	// a base built. This timer is nested in the one of the search index requiring the base, so the time of a base is also part of the time of
-	// that search index
+	// the FSearchIndexBase records are accounted in the same UsageStats of the search indexes: a hit for a base read from the DDC (timed by
+	// the DDC callback reading it), a miss for a base built
 	COOK_STAT(auto Timer = UsageStats.TimeSyncWork());
-
-	int64 NumBytes = 0;
-	if (bLoadSearchIndexBase && LoadSearchIndexBase(Request.Key, Request.Database, Request.Schema, SearchIndexBase, &NumBytes))
-	{
-		COOK_STAT(Timer.AddHit(NumBytes));
-		UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase From Cache", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database));
-		return true;
-	}
 
 	if (!BuildSearchIndexBase(Request.Database, Request.Schema, SearchIndexBase, MainDatabase, FullIndexKey))
 	{
@@ -2281,17 +2317,15 @@ static bool LoadOrBuildSearchIndexBase(const FSearchIndexBaseRequest& Request, F
 	}
 
 #if ENABLE_ANIM_DEBUG
-	// with a.MotionMatch.Test.ForceIndexing the cached FSearchIndexBase is compared with the one just built, to detect stale records
-	FSearchIndexBase CachedSearchIndexBase;
-	if (bForceBuildIndex && LoadSearchIndexBase(Request.Key, Request.Database, Request.Schema, CachedSearchIndexBase) && !AreSerializedBytesEqual(CachedSearchIndexBase, SearchIndexBase))
+	if (CachedSearchIndexBase && !AreSerializedBytesEqual(*CachedSearchIndexBase, SearchIndexBase))
 	{
 		TStringBuilder<0> Message;
-		CompareSearchIndexBase(CachedSearchIndexBase, SearchIndexBase, Request.Schema, Message);
+		CompareSearchIndexBase(*CachedSearchIndexBase, SearchIndexBase, Request.Schema, Message);
 		UE_LOGF(LogPoseSearch, Warning, "%ls - %ls SearchIndexBase mismatch with DDC\n%ls", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database), *Message);
 	}
 #endif // ENABLE_ANIM_DEBUG
 
-	NumBytes = StoreSearchIndexBase(Request.Key, Request.Database, SearchIndexBase, Request.Shared, Owner);
+	const int64 NumBytes = StoreSearchIndexBase(Request.Key, Request.Database, SearchIndexBase, Request.Shared, Owner);
 	COOK_STAT(Timer.AddMiss(NumBytes));
 	UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase Built", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database));
 	return true;
@@ -2341,6 +2375,7 @@ private:
 
 	void RequestSearchIndex(UE::DerivedData::ECachePolicy Policy);
 	void OnGetComplete(UE::DerivedData::FCacheGetResponse&& Response);
+	void LaunchSearchIndexBaseBuild(const TSharedRef<FSearchIndexBuildContext>& Context, int32 IndexBaseIdx, const UE::DerivedData::FCacheKey& FullIndexKey, TOptional<FSearchIndexBase>&& CachedSearchIndexBase);
 	void SetState(EState State) { ThreadSafeState.Set(int32(State)); }
 	void ResetSearchIndex();
 
@@ -2352,6 +2387,10 @@ private:
 #endif //ENABLE_ANIM_DEBUG
 
 	UE::DerivedData::FRequestOwner Owner;
+	// owns the requests and the tasks of the FSearchIndexBase(s) claimed by this task. Cancelling Owner doesn't cancel them: a claimed base
+	// is completed and stored anyway, since tasks of other databases depend on it, and Owner.Cancel still waits for them through the
+	// assembly task, which depends on every claim of this task. The base records are stored after that, so Wait and Poll cover them too
+	UE::DerivedData::FRequestOwner SearchIndexBaseOwner;
 	FIoHash DerivedDataKey = FIoHash::Zero;
 	TSet<TWeakObjectPtr<const UObject>> DatabaseDependencies;
 	// composed with DerivedDataKey, on the game thread, and empty if a.MotionMatch.CacheSearchIndexBases is false
@@ -2369,6 +2408,7 @@ class FPoseSearchDatabaseAsyncCacheTasks : public TArray<TUniquePtr<FPoseSearchD
 FPoseSearchDatabaseAsyncCacheTask::FPoseSearchDatabaseAsyncCacheTask(UPoseSearchDatabase* InDatabase, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes& PartialKeyHashes)
 	: Database(InDatabase)
 	, Owner(UE::DerivedData::EPriority::Normal)
+	, SearchIndexBaseOwner(UE::DerivedData::EPriority::Normal)
 	, DerivedDataKey(FIoHash::Zero)
 {
 	if (IsInGameThread())
@@ -2412,6 +2452,8 @@ FPoseSearchDatabaseAsyncCacheTask::~FPoseSearchDatabaseAsyncCacheTask()
 {
 	// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
 	Owner.Cancel();
+	// every claim of this task is published once Owner.Cancel returns, since the assembly depends on them: only base Puts can be left
+	SearchIndexBaseOwner.Cancel();
 
 	Database = nullptr;
 
@@ -2632,6 +2674,10 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 		}
 	}
 
+	// every claim of this task is published once Owner.Wait returns, since the assembly depends on them: what's left are the Puts of the
+	// claimed base records, waited for here so they're stored when Wait returns and the destructor doesn't cancel them
+	SearchIndexBaseOwner.Wait();
+
 	// releasing the shared FSearchIndexBase(s): the other tasks still building hold their own references
 	SearchIndexBaseRequests.Reset();
 
@@ -2655,10 +2701,11 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 	ResetSearchIndex();
 }
 
-// true is the task is done executing
+// true is the task is done executing, the Puts of the base records it claimed included, so Update never waits for them in Wait. Those
+// include the Puts left by earlier, cancelled requests of this task, which share SearchIndexBaseOwner: they are stored before it ends too
 bool FPoseSearchDatabaseAsyncCacheTask::Poll() const
 {
-	return Owner.Poll();
+	return Owner.Poll() && SearchIndexBaseOwner.Poll();
 }
 
 bool FPoseSearchDatabaseAsyncCacheTask::IsValid() const
@@ -2719,88 +2766,59 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 		}
 #endif // ENABLE_ANIM_DEBUG
 
-		// we didn't find the cached data associated to the PendingDerivedDataKey: we'll BuildIndex to update SearchIndex and "Put" the data over the DDC
-		Owner.LaunchTask(TEXT("PoseSearchDatabaseBuild"), [this, FullIndexKey, bCompareSearchIndex, bForceBuildIndex]
+		// we didn't find the cached data associated to the PendingDerivedDataKey: we'll BuildIndex to update SearchIndex and "Put" the data over the DDC.
+		// PoseSearchDatabaseBuild requests the FSearchIndexBase(s) and launches AssembleSearchIndex with the ones claimed by any task as
+		// dependencies, so no thread waits for a base being read from the DDC or built
+		const TSharedRef<FSearchIndexBuildContext> Context = MakeShared<FSearchIndexBuildContext>();
+		TUniqueFunction<void()> AssembleSearchIndex = [this, Context, FullIndexKey, bCompareSearchIndex]
 			{
 				COOK_STAT(auto Timer = UsageStats.TimeSyncWork());
 
-				const UPoseSearchDatabase* MainDatabase = Database.Get();
+				const UPoseSearchDatabase* MainDatabase = Context->MainDatabase;
+				const UPoseSearchSchema* MainDatabaseSchema = Context->MainDatabaseSchema;
+				const TArray<const UPoseSearchSchema*>& Schemas = Context->Schemas;
+				TArray<FSearchIndexBase>& SearchIndexBases = Context->SearchIndexBases;
 
-				if (!MainDatabase)
+				// the build of a claimed base logged why it failed
+				if (Context->bClaimedIndexBaseFailed)
 				{
-					UE_LOGF(LogPoseSearch, Log, "%ls - BuildIndex Cancelled because associated Database weak pointer has been released.", *LexToString(FullIndexKey.Hash));
 					ResetSearchIndex();
 					return;
 				}
 
-				// collecting all the databases that need to be built to gather their FSearchIndexBase
-				// the first one is always the main database (the one we're calculating the index on)
-				TArray<const UPoseSearchDatabase*> IndexBaseDatabases;
-				TArray<const UPoseSearchSchema*> Schemas;
-				IndexBaseDatabases.Reserve(64);
-				Schemas.Reserve(64);
-				CollectIndexBaseDatabases(MainDatabase, IndexBaseDatabases, Schemas);
-
-				const UPoseSearchSchema* MainDatabaseSchema = MainDatabase->Schema;
-				if (!MainDatabaseSchema || MainDatabaseSchema->SchemaCardinality <= 0)
+				// the bases claimed by other tasks may have taken a while
+				if (Context->bUseSearchIndexBaseRequests && Owner.IsCanceled())
 				{
-					UE_LOGF(LogPoseSearch, Error, "%ls - %ls BuildIndex Failed because of invalid Schema", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase));
+					UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex Cancelled", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase));
 					ResetSearchIndex();
 					return;
 				}
 
-				// the requests composed on the game thread are used only if they match the databases and schemas collected here
-				bool bUseSearchIndexBaseRequests = SearchIndexBaseRequests.Num() == IndexBaseDatabases.Num();
-				for (int32 IndexBaseIdx = 0; bUseSearchIndexBaseRequests && IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+				for (int32 IndexBaseIdx = 0; IndexBaseIdx < SearchIndexBases.Num(); ++IndexBaseIdx)
 				{
-					bUseSearchIndexBaseRequests = SearchIndexBaseRequests[IndexBaseIdx].Database == IndexBaseDatabases[IndexBaseIdx] && SearchIndexBaseRequests[IndexBaseIdx].Schema == Schemas[IndexBaseIdx];
-				}
-
-				// the bases claimed by this task are built first, then the ones being built by other tasks are waited for
-				TArray<FSearchIndexBase> SearchIndexBases;
-				SearchIndexBases.AddDefaulted(IndexBaseDatabases.Num());
-				TArray<int32, TInlineAllocator<64>> IndexBasesBuiltByOtherTasks;
-				for (int32 IndexBaseIdx = 0; IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
-				{
-					const UPoseSearchDatabase* DependentDatabase = IndexBaseDatabases[IndexBaseIdx];
-					check(DependentDatabase);
-
-					if (!ValidateIndexDatabaseInputs(DependentDatabase, Schemas[IndexBaseIdx], MainDatabase, FullIndexKey))
+					if (Context->ClaimedIndexBases[IndexBaseIdx])
 					{
-						ResetSearchIndex();
-						return;
+						continue;
 					}
 
-					const FSearchIndexBaseRequest* Request = bUseSearchIndexBaseRequests && SearchIndexBaseRequests[IndexBaseIdx].Shared ? &SearchIndexBaseRequests[IndexBaseIdx] : nullptr;
-					if (!Request)
+					// without requests (a.MotionMatch.CacheSearchIndexBases 0, or requests not matching the databases collected here) each base is
+					// validated and built in turn, as without caching
+					const UPoseSearchDatabase* DependentDatabase = Context->IndexBaseDatabases[IndexBaseIdx];
+					if (!Context->bUseSearchIndexBaseRequests)
 					{
-						if (!BuildSearchIndexBase(DependentDatabase, Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
+						check(DependentDatabase);
+						if (!ValidateIndexDatabaseInputs(DependentDatabase, Schemas[IndexBaseIdx], MainDatabase, FullIndexKey))
 						{
 							ResetSearchIndex();
 							return;
 						}
 					}
-					else if (Request->Shared->TryClaim())
-					{
-						const bool bSucceeded = LoadOrBuildSearchIndexBase(*Request, SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey, bForceBuildIndex, Owner);
-						Request->Shared->Publish(bSucceeded ? &SearchIndexBases[IndexBaseIdx] : nullptr);
-						if (!bSucceeded)
-						{
-							ResetSearchIndex();
-							return;
-						}
-					}
-					else if (!Request->Shared->TryCopy(SearchIndexBases[IndexBaseIdx], false))
-					{
-						IndexBasesBuiltByOtherTasks.Add(IndexBaseIdx);
-					}
-				}
 
-				for (int32 IndexBaseIdx : IndexBasesBuiltByOtherTasks)
-				{
-					// if the task building it failed, this task builds its own, to log the reason as it would without caching
-					if (!SearchIndexBaseRequests[IndexBaseIdx].Shared->TryCopy(SearchIndexBases[IndexBaseIdx], true) &&
-						!BuildSearchIndexBase(IndexBaseDatabases[IndexBaseIdx], Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
+					// a base without request is built here. A base claimed by another task is copied, and if that task failed to build it this
+					// task builds its own, to log the reason as it would without caching
+					FSharedSearchIndexBase* Shared = Context->bUseSearchIndexBaseRequests ? SearchIndexBaseRequests[IndexBaseIdx].Shared.Get() : nullptr;
+					if (!(Shared && Shared->TryCopy(SearchIndexBases[IndexBaseIdx])) &&
+						!BuildSearchIndexBase(DependentDatabase, Schemas[IndexBaseIdx], SearchIndexBases[IndexBaseIdx], MainDatabase, FullIndexKey))
 					{
 						ResetSearchIndex();
 						return;
@@ -3018,8 +3036,184 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					});
 
 				COOK_STAT(Timer.AddMiss(BytesProcessed));
+			};
+
+		Owner.LaunchTask(TEXT("PoseSearchDatabaseBuild"), [this, Context, FullIndexKey, bForceBuildIndex, AssembleSearchIndex = MoveTemp(AssembleSearchIndex)]() mutable
+			{
+				COOK_STAT(auto Timer = UsageStats.TimeSyncWork());
+
+				const UPoseSearchDatabase* MainDatabase = Database.Get();
+
+				if (!MainDatabase)
+				{
+					UE_LOGF(LogPoseSearch, Log, "%ls - BuildIndex Cancelled because associated Database weak pointer has been released.", *LexToString(FullIndexKey.Hash));
+					ResetSearchIndex();
+					return;
+				}
+
+				// collecting all the databases that need to be built to gather their FSearchIndexBase
+				// the first one is always the main database (the one we're calculating the index on)
+				TArray<const UPoseSearchDatabase*>& IndexBaseDatabases = Context->IndexBaseDatabases;
+				TArray<const UPoseSearchSchema*>& Schemas = Context->Schemas;
+				IndexBaseDatabases.Reserve(64);
+				Schemas.Reserve(64);
+				CollectIndexBaseDatabases(MainDatabase, IndexBaseDatabases, Schemas);
+
+				const UPoseSearchSchema* MainDatabaseSchema = MainDatabase->Schema;
+				if (!MainDatabaseSchema || MainDatabaseSchema->SchemaCardinality <= 0)
+				{
+					UE_LOGF(LogPoseSearch, Error, "%ls - %ls BuildIndex Failed because of invalid Schema", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase));
+					ResetSearchIndex();
+					return;
+				}
+
+				// the requests composed on the game thread are used only if they match the databases and schemas collected here
+				bool bUseSearchIndexBaseRequests = SearchIndexBaseRequests.Num() == IndexBaseDatabases.Num();
+				for (int32 IndexBaseIdx = 0; bUseSearchIndexBaseRequests && IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+				{
+					bUseSearchIndexBaseRequests = SearchIndexBaseRequests[IndexBaseIdx].Database == IndexBaseDatabases[IndexBaseIdx] && SearchIndexBaseRequests[IndexBaseIdx].Schema == Schemas[IndexBaseIdx];
+				}
+
+				if (bUseSearchIndexBaseRequests)
+				{
+					// a claimed base has to be completed, so every input is validated before claiming any
+					for (int32 IndexBaseIdx = 0; IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+					{
+						check(IndexBaseDatabases[IndexBaseIdx]);
+						if (!ValidateIndexDatabaseInputs(IndexBaseDatabases[IndexBaseIdx], Schemas[IndexBaseIdx], MainDatabase, FullIndexKey))
+						{
+							ResetSearchIndex();
+							return;
+						}
+					}
+
+					if (Owner.IsCanceled())
+					{
+						UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex Cancelled", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(MainDatabase));
+						ResetSearchIndex();
+						return;
+					}
+				}
+
+				Context->MainDatabase = MainDatabase;
+				Context->MainDatabaseSchema = MainDatabaseSchema;
+				Context->SearchIndexBases.AddDefaulted(IndexBaseDatabases.Num());
+				Context->ClaimedIndexBases.Init(false, IndexBaseDatabases.Num());
+				Context->bUseSearchIndexBaseRequests = bUseSearchIndexBaseRequests;
+
+				// a.MotionMatch.Test.Determinism.IndexDatabase tests BuildSearchIndexBase, so the cached FSearchIndexBase is not used while it's enabled,
+				// and it's read only to be compared with the one built when a.MotionMatch.Test.ForceIndexing is enabled too
+				bool bReadSearchIndexBases = true;
+#if ENABLE_ANIM_DEBUG
+				bReadSearchIndexBases = bForceBuildIndex || !GVarMotionMatchTestDeterminismIndexDatabase;
+#endif // ENABLE_ANIM_DEBUG
+
+				// every claim gets published exactly once, by the callback of its DDC request (hit) or by its build task, and the assembly
+				// task depends on all of them, so Owner.Cancel can't return while a base claimed by this task still reads an asset
+				TArray<UE::Tasks::FTask, TInlineAllocator<64>> Dependencies;
+				TArray<FCacheGetRequest, TInlineAllocator<64>> CacheRequests;
+				{
+					// SearchIndexBaseOwner starts requests from outside its own callbacks here, which requires a barrier
+					FRequestBarrier Barrier(SearchIndexBaseOwner);
+					for (int32 IndexBaseIdx = 0; bUseSearchIndexBaseRequests && IndexBaseIdx < IndexBaseDatabases.Num(); ++IndexBaseIdx)
+					{
+						const FSearchIndexBaseRequest& Request = SearchIndexBaseRequests[IndexBaseIdx];
+						if (!Request.Shared)
+						{
+							continue;
+						}
+
+						Dependencies.Add(Request.Shared->GetBuiltTask());
+						if (Request.Shared->TryClaim())
+						{
+							Context->ClaimedIndexBases[IndexBaseIdx] = true;
+							if (bReadSearchIndexBases)
+							{
+								CacheRequests.Add({ { Request.Database->GetPathName() }, FCacheKey{ SearchIndexBaseBucket, Request.Key }, ECachePolicy::Default, uint64(IndexBaseIdx) });
+							}
+							else
+							{
+								LaunchSearchIndexBaseBuild(Context, IndexBaseIdx, FullIndexKey, {});
+							}
+						}
+					}
+
+					if (!CacheRequests.IsEmpty())
+					{
+						GetCache().Get(CacheRequests, SearchIndexBaseOwner, [this, Context, FullIndexKey, bForceBuildIndex](FCacheGetResponse&& Response)
+							{
+								const int32 IndexBaseIdx = int32(Response.UserData);
+								const FSearchIndexBaseRequest& Request = SearchIndexBaseRequests[IndexBaseIdx];
+
+								COOK_STAT(auto Timer = UsageStats.TimeAsyncWait());
+								FSearchIndexBase CachedSearchIndexBase;
+								int64 NumBytes = 0;
+								const bool bRead = ReadSearchIndexBase(Response, Request.Database, Request.Schema, CachedSearchIndexBase, NumBytes);
+								if (bRead && !bForceBuildIndex)
+								{
+									COOK_STAT(Timer.AddHit(NumBytes));
+									UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase From Cache", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database));
+									Context->SearchIndexBases[IndexBaseIdx] = MoveTemp(CachedSearchIndexBase);
+									// publishing can let this task end and release SearchIndexBaseRequests before Publish returns, so the shared base is held here
+									const TSharedPtr<FSharedSearchIndexBase> Shared = Request.Shared;
+									Shared->Publish(&Context->SearchIndexBases[IndexBaseIdx]);
+									return;
+								}
+
+								// a miss, an unreadable record, or a.MotionMatch.Test.ForceIndexing comparing the record with the base it builds. Any
+								// other status builds it too, canceled included: tasks of other databases may depend on it
+								COOK_STAT(Timer.Cancel());
+								LaunchSearchIndexBaseBuild(Context, IndexBaseIdx, FullIndexKey, bRead ? TOptional<FSearchIndexBase>(MoveTemp(CachedSearchIndexBase)) : TOptional<FSearchIndexBase>());
+							});
+					}
+				}
+
+				// AssembleSearchIndex accounts the search index in UsageStats
+				COOK_STAT(Timer.Cancel());
+				if (Dependencies.IsEmpty())
+				{
+					AssembleSearchIndex();
+				}
+				else
+				{
+					Owner.LaunchTask(TEXT("PoseSearchDatabaseAssemble"), MoveTemp(AssembleSearchIndex), Dependencies);
+				}
 			});
 	}
+}
+
+// builds a FSearchIndexBase claimed by this task, stores it in the DDC and publishes it. The task doesn't wait for anything and doesn't stop
+// if Owner gets cancelled, so the tasks depending on the claim always run. Owner.Cancel waits for it through the assembly task of this task
+void FPoseSearchDatabaseAsyncCacheTask::LaunchSearchIndexBaseBuild(const TSharedRef<FSearchIndexBuildContext>& Context, int32 IndexBaseIdx,
+	const UE::DerivedData::FCacheKey& FullIndexKey, TOptional<FSearchIndexBase>&& CachedSearchIndexBase)
+{
+	// publishing can let this task end and release SearchIndexBaseRequests before PublishOnCompletion returns, so the shared base is held here
+	const TSharedPtr<FSharedSearchIndexBase> Shared = SearchIndexBaseRequests[IndexBaseIdx].Shared;
+	TConstArrayView<UE::Tasks::FTask> Dependencies;
+#if ENABLE_ANIM_DEBUG
+	// a held build is launched now and starts once the timed event is due, without occupying a worker meanwhile. Cancelling
+	// SearchIndexBaseOwner, or waiting for a task depending on the claim, waits until then: neither can run the build early
+	UE::Tasks::FTask Hold;
+	if (const int32 HoldMs = GMotionMatchTestHoldSearchIndexBasesMs; HoldMs > 0)
+	{
+		const FSearchIndexBaseRequest& Request = SearchIndexBaseRequests[IndexBaseIdx];
+		UE_LOGF(LogPoseSearch, Log, "%ls - %ls SearchIndexBase build held for %d ms", *LexToString(Request.Key), *GetDatabaseAndOuterName(Request.Database), HoldMs);
+		Hold = UE::Tasks::FTimedTaskEvent(TEXT("PoseSearchIndexBaseBuildHold"), FMonotonicTimeSpan::FromMilliseconds(HoldMs));
+		Dependencies = MakeArrayView(&Hold, 1);
+	}
+#endif // ENABLE_ANIM_DEBUG
+	const UE::Tasks::FTask BuildTask = SearchIndexBaseOwner.LaunchTask(TEXT("PoseSearchIndexBaseBuild"), [this, Context, IndexBaseIdx, FullIndexKey, CachedSearchIndexBase = MoveTemp(CachedSearchIndexBase)]
+		{
+			const FSearchIndexBaseRequest& Request = SearchIndexBaseRequests[IndexBaseIdx];
+			FSearchIndexBase& SearchIndexBase = Context->SearchIndexBases[IndexBaseIdx];
+			const bool bSucceeded = BuildAndStoreSearchIndexBase(Request, SearchIndexBase, Context->MainDatabase, FullIndexKey, CachedSearchIndexBase.GetPtrOrNull(), SearchIndexBaseOwner);
+			if (!bSucceeded)
+			{
+				Context->bClaimedIndexBaseFailed = true;
+			}
+			Request.Shared->SetSearchIndexBase(bSucceeded ? &SearchIndexBase : nullptr);
+		}, Dependencies);
+	Shared->PublishOnCompletion(BuildTask);
 }
 
 void FPoseSearchDatabaseAsyncCacheTask::AddReferencedObjects(FReferenceCollector& Collector)
