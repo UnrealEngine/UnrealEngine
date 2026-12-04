@@ -229,6 +229,23 @@ static bool IsUntranslated(const FString& SandboxPath, const TCHAR* Filename)
 	return FCString::Strcmp(*SandboxPath, Filename) == 0;
 }
 
+// An injection sandbox answers GetFilenameOnDisk for the injected path; callers compare the answer with the path they asked
+// about (FPathExistence, FPackagePath::TryMatchCase), so the part below the injection point gets the disk's capitalization
+// and the rest stays as the caller spelled it. Falls back to the injected path when Filename does not end in that part.
+static FString RerootInjectedFilenameOnDisk(FStringView Filename, int32 InjectedPartLen, FString&& InjectedFilenameOnDisk)
+{
+	if (InjectedPartLen < 0 || InjectedPartLen > Filename.Len() || InjectedPartLen > InjectedFilenameOnDisk.Len())
+	{
+		return MoveTemp(InjectedFilenameOnDisk);
+	}
+	const FStringView InjectedPartOnDisk = FStringView(InjectedFilenameOnDisk).Right(InjectedPartLen);
+	if (!Filename.Right(InjectedPartLen).Equals(InjectedPartOnDisk, ESearchCase::IgnoreCase))
+	{
+		return MoveTemp(InjectedFilenameOnDisk);
+	}
+	return FString(Filename.LeftChop(InjectedPartLen)) + InjectedPartOnDisk;
+}
+
 FString FSandboxPlatformFile::ConvertToSandboxPath( const TCHAR* Filename ) const
 {
 	// Mostly for the malloc profiler to flush the data.
@@ -692,6 +709,10 @@ FString	FSandboxPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 	if (bTranslated ? LowerLevel->FileExists(*UserFilename) : (OkForInnerAccess(Filename) || LowerLevel->FileExists(Filename)))
 	{
 		Result = LowerLevel->GetFilenameOnDisk(*UserFilename);
+		if (bTranslated && InjectedTargetDirectory.Len())
+		{
+			Result = RerootInjectedFilenameOnDisk(Filename, UserFilename.Len() - InjectedTargetDirectory.Len(), MoveTemp(Result));
+		}
 	}
 	else if (OkForInnerAccess(Filename))
 	{
