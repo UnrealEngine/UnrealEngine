@@ -282,6 +282,8 @@ static TValueOrError<FDirectoryRenamePaths, FString> GetDirectoryRenamePaths(con
 	{
 		return MakeError(FString::Printf(TEXT("Failed to convert the source path. %s"), *FailureReason));
 	}
+	// A trailing slash would put a double slash, or no slash, in the path of every asset moved.
+	Paths.SourceDirectoryPath.RemoveFromEnd(TEXT("/"));
 
 	Paths.SourceFilePath = FPaths::ConvertRelativePathToFull(UPackageTools::PackageNameToFilename(Paths.SourceDirectoryPath));
 	if (Paths.SourceFilePath.IsEmpty())
@@ -294,6 +296,7 @@ static TValueOrError<FDirectoryRenamePaths, FString> GetDirectoryRenamePaths(con
 	{
 		return MakeError(FString::Printf(TEXT("Failed to convert the destination path. %s"), *FailureReason));
 	}
+	Paths.DestinationDirectoryPath.RemoveFromEnd(TEXT("/"));
 
 	Paths.DestinationFilePath = FPaths::ConvertRelativePathToFull(UPackageTools::PackageNameToFilename(Paths.DestinationDirectoryPath));
 	if (Paths.DestinationFilePath.IsEmpty())

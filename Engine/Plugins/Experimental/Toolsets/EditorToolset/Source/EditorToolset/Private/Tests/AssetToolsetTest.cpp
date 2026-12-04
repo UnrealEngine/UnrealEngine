@@ -434,6 +434,33 @@ void FAssetToolsetSpec::Define()
 			TestTrue(TEXT("exists at new path"), UAssetToolset::Exists(NewSubFolder));
 		});
 
+		It(TEXT("moves a folder with nested folders to the same place whatever trailing slashes the paths have"), [this]()
+		{
+			for (const bool bSourceSlash : {false, true})
+			{
+				for (const bool bDestinationSlash : {false, true})
+				{
+					const FString Folder = Sandbox->UniqueSubfolder(TEXT("MoveSlashes"));
+					const FString Source = Folder / TEXT("Source");
+					const FString Destination = Folder / TEXT("Destination");
+					Sandbox->CreateSavedAssetIn(Source, TEXT("Top"));
+					Sandbox->CreateSavedAssetIn(Source / TEXT("Inner"), TEXT("Nested"));
+
+					const FString Label = FString::Printf(
+						TEXT("source slash %d, destination slash %d"), bSourceSlash, bDestinationSlash);
+					const bool bMoved = UAssetToolset::Move(
+						bSourceSlash ? Source + TEXT("/") : Source, bDestinationSlash ? Destination + TEXT("/") : Destination);
+					TestTrue(FString::Printf(TEXT("Moved (%s)"), *Label), bMoved);
+					TestTrue(FString::Printf(TEXT("Top-level asset moved (%s)"), *Label),
+						UAssetToolset::Exists(Destination / TEXT("Top")));
+					TestTrue(FString::Printf(TEXT("Nested asset moved, still under its folder (%s)"), *Label),
+						UAssetToolset::Exists(Destination / TEXT("Inner") / TEXT("Nested")));
+					TestFalse(FString::Printf(TEXT("Nested asset not run into the destination's name (%s)"), *Label),
+						UAssetToolset::Exists((Destination + TEXT("Inner")) / TEXT("Nested")));
+				}
+			}
+		});
+
 		It(TEXT("rejects a destination outside the project's valid asset roots"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("MoveOutsideDest"));
