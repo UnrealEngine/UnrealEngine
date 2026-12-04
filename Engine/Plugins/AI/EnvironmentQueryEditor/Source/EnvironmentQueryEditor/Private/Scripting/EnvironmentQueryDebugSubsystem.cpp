@@ -506,7 +506,7 @@ void UEnvironmentQueryDebugSubsystem::LoadProfilerStats(const FString& FilePath)
 		return;
 	}
 
-	// FEQSDebugger::LoadStats empties the stats and then reads without validation; check the record count against the file size first
+	// FEQSDebugger::LoadStats reports a rejected file only to the log; check the record count against the file size first so the script gets an error
 	constexpr int64 HeaderSize = sizeof(int32);
 	int32 NumRecords = INDEX_NONE;
 	if (FileSize >= HeaderSize)

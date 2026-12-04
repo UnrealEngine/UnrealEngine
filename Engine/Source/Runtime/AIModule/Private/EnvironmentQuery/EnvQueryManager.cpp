@@ -1476,10 +1476,13 @@ void FEQSDebugger::StoreTickTime(const FEnvQueryInstance& QueryInstance, double 
 	const int32 NumRecordedTicks = 0x4000;
 
 	FStatsInfo& UpdateInfo = UEnvQueryManager::DebuggerStats.FindOrAdd(FName(*QueryInstance.QueryName));
-	if (UpdateInfo.TickPct.Num() != NumRecordedTicks)
+	// a record loaded from file can hold any sample count and range
+	if (UpdateInfo.TickPct.Num() != NumRecordedTicks || UpdateInfo.LastTickEntry >= NumRecordedTicks)
 	{
 		UpdateInfo.TickPct.Reset();
 		UpdateInfo.TickPct.AddZeroed(NumRecordedTicks);
+		UpdateInfo.FirstTickEntry = MAX_uint16;
+		UpdateInfo.LastTickEntry = 0;
 	}
 
 	if (UpdateInfo.LastTickFrame != GFrameCounter)
@@ -1543,15 +1546,21 @@ void FEQSDebugger::SaveStats(const FString& FileName)
 
 void FEQSDebugger::LoadStats(const FString& FileName)
 {
-	FArchive* FileReader = IFileManager::Get().CreateFileReader(*FileName);
+	const TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*FileName));
 	if (FileReader)
 	{
-		UEnvQueryManager::DebuggerStats.Reset();
+		// the recorded stats are replaced only by a file that reads whole and whose tick ranges lie within their samples
+		TMap<FName, FStatsInfo> LoadedStats;
+		bool bValid = true;
 
-		int32 NumRecords = UEnvQueryManager::DebuggerStats.Num();
+		int32 NumRecords = 0;
 		(*FileReader) << NumRecords;
+		if (FileReader->IsError() || NumRecords < 0)
+		{
+			bValid = false;
+		}
 
-		for (int32 Idx = 0; Idx < NumRecords; Idx++)
+		for (int32 Idx = 0; bValid && Idx < NumRecords; Idx++)
 		{
 			FString QueryName;
 			FEQSDebugger::FStatsInfo Stats;
@@ -1559,11 +1568,28 @@ void FEQSDebugger::LoadStats(const FString& FileName)
 			(*FileReader) << QueryName;
 			(*FileReader) << Stats;
 
-			UEnvQueryManager::DebuggerStats.Add(*QueryName, Stats);
+			// SEnvQueryProfiler indexes TickPct over [FirstTickEntry, LastTickEntry] without a bounds check
+			const bool bTickRangePastSamples = Stats.FirstTickEntry <= Stats.LastTickEntry && Stats.LastTickEntry >= Stats.TickPct.Num();
+			if (FileReader->IsError() || bTickRangePastSamples)
+			{
+				bValid = false;
+			}
+			else
+			{
+				LoadedStats.Add(*QueryName, MoveTemp(Stats));
+			}
 		}
 
 		FileReader->Close();
-		delete FileReader;
+
+		if (bValid)
+		{
+			UEnvQueryManager::DebuggerStats = MoveTemp(LoadedStats);
+		}
+		else
+		{
+			UE_LOGF(LogEQS, Warning, "EQS debugger data not loaded, the file is damaged or not an EQS stats file; the current data is kept. File: %ls", *FileName);
+		}
 	}
 }
 
