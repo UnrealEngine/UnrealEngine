@@ -10,6 +10,7 @@
 #include "UObject/Class.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
+#include "UObject/ObjectRedirector.h"
 
 namespace UE::Private::Serialization
 {
@@ -107,14 +108,34 @@ FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
 	return {Id, GIds.Members.Id, Specify<int32>()};
 }
 
-int32 FLinkerPropertyBatch::MapObject(const UObject* Object) const
+int32 FLinkerPropertyBatch::MapObject(TObjectPtr<const UObject> Object) const
 {
-	// see FLinkerSave::MapObject
+	// see FLinkerSave::MapObject. Looked up by handle to negate the need to trigger lazy loading.
 	FPackageIndex Index = SaveState->Linker.ObjectIndicesMap.FindRef(Object);
+	if (Object && Index.IsNull() && !Object.IsResolved())
+	{
+		// Keys are resolved pointers and only lazy classes hash like a handle. Harvesting resolved a copy of this
+		// handle, so the target is loaded and can be found without resolving here
+		UObject* Found = StaticFindObject(nullptr, nullptr, Object.GetPathName());
+		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Found))
+		{
+			Found = Redirector->DestinationObject;
+		}
+		if (Found)
+		{
+			Object = Found;
+			Index = SaveState->Linker.ObjectIndicesMap.FindRef(Object);
+		}
+	}
 	int32 Idx = *reinterpret_cast<int32*>(&Index);
 	if (Object && Index.IsNull())
 	{
-		if (!::UE::Private::Serialization::IsUnsaveable(SaveState->Linker, Object))
+		if (!Object.IsResolved())
+		{
+			UE_LOGFMT(LogNessUObject, Warning, "Unloaded '{Object}' reference has not been harvested during save.", Object.GetPathName());
+			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
+		}
+		else if (!::UE::Private::Serialization::IsUnsaveable(SaveState->Linker, Object.Get()))
 		{
 			UE_LOGFMT(LogNessUObject, Warning, "UObject '{Object}' reference has not been harvested during save.", Object->GetFullName());
 			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
@@ -131,7 +152,7 @@ UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
 {
-	Out.Add(GIds.Members.Id, MapObject(FObjectPtr(In).Get()));
+	Out.Add(GIds.Members.Id, MapObject(TObjectPtr<const UObject>(FObjectPtr(In))));
 }
 
 void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
@@ -163,13 +184,15 @@ FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDe
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
 {
-	if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(In.Get()))
+	// Property bags are transient so the bags should always be resolved.
+	const UPropertyBag* PropertyBag = In.IsResolved() ? Cast<UPropertyBag>(In.Get()) : nullptr;
+	if (PropertyBag)
 	{
 		Out.Add(GIds.Members.PropertyBag, MapPropertyBag(PropertyBag));
 	}
 	else
 	{
-		Out.Add(GIds.Members.Id, MapObject(In.Get()));
+		Out.Add(GIds.Members.Id, MapObject(In));
 	}
 }
 
