@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Scripting/DoodleScriptSubsystem.h"
+#include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "AssetScriptingUtils.h"
@@ -24,12 +25,16 @@
 #include "Misc/Guid.h"
 #include "Misc/ITransaction.h"
 #include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorDefaultMode.h"
 #include "Modules/ModuleManager.h"
 #include "Primitives/DoodleBrushStyle.h"
+#include "Primitives/DoodleFreeLine.h"
+#include "Primitives/DoodleLasso.h"
 #include "Primitives/DoodlePrimitive.h"
 #include "Primitives/DoodleSceneTransform.h"
+#include "Primitives/DoodleStroke.h"
 #include "ScopedTransaction.h"
 #include "SLevelViewport.h"
 #include "Templates/Function.h"
@@ -123,17 +128,17 @@ bool ValidatePoint(FVector2D InPoint, const TCHAR* InArgument)
 }
 
 /** Returns true if there are at least the given number of points and every point is finite. Raises if not. */
-bool ValidatePoints(const TArray<FVector2D>& InPoints, int32 InMinNum)
+bool ValidatePoints(const TArray<FVector2D>& InPoints, int32 InMinNum, const TCHAR* InArgument = TEXT("Points"))
 {
 	if (InPoints.Num() < InMinNum)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Points"), FString::Printf(TEXT("At least %d points are needed, not %d."), InMinNum, InPoints.Num()));
+		RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("At least %d points are needed, not %d."), InMinNum, InPoints.Num()));
 		return false;
 	}
 
 	for (const FVector2D& Point : InPoints)
 	{
-		if (!ValidatePoint(Point, TEXT("Points")))
+		if (!ValidatePoint(Point, InArgument))
 		{
 			return false;
 		}
@@ -164,11 +169,11 @@ bool ValidateOpacity(float InOpacity, const TCHAR* InArgument)
 }
 
 /** Returns true if the brush size is above 0 and the color is finite, with an alpha from 0 to 1. Raises if not. */
-bool ValidateBrush(const FDoodleScriptBrush& InBrush)
+bool ValidateBrush(const FDoodleScriptBrush& InBrush, const TCHAR* InArgument = TEXT("Brush"))
 {
 	if (!FMath::IsFinite(InBrush.Size) || InBrush.Size <= 0.f)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Brush"), FString::Printf(TEXT("The brush size must be above 0, not %g."), InBrush.Size));
+		RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("The brush size must be above 0, not %g."), InBrush.Size));
 		return false;
 	}
 
@@ -176,10 +181,55 @@ bool ValidateBrush(const FDoodleScriptBrush& InBrush)
 	const bool bIsColorFinite = FMath::IsFinite(Color.R) && FMath::IsFinite(Color.G) && FMath::IsFinite(Color.B);
 	if (!bIsColorFinite)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Brush"), FString::Printf(TEXT("The brush color %s is not finite."), *Color.ToString()));
+		RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("The brush color %s is not finite."), *Color.ToString()));
 		return false;
 	}
-	return ValidateOpacity(Color.A, TEXT("Brush"));
+	return ValidateOpacity(Color.A, InArgument);
+}
+
+/** Returns true if the stroke is a free line or a lasso with enough finite points, a scale and an opacity at each point or none, and a valid brush and fill. Raises if not. */
+bool ValidateStroke(const FDoodleScriptStroke& InStroke, const TCHAR* InArgument)
+{
+	const bool bIsLasso = InStroke.Type == EDoodleScriptPrimitiveType::Lasso;
+	if (!bIsLasso && InStroke.Type != EDoodleScriptPrimitiveType::FreeLine)
+	{
+		RaiseError(ErrorCode::InvalidArgument, InArgument, TEXT("The type must be FreeLine or Lasso."));
+		return false;
+	}
+	if (!ValidatePoints(InStroke.Points, bIsLasso ? 3 : 1, InArgument))
+	{
+		return false;
+	}
+
+	const int32 PointCount = InStroke.Points.Num();
+	if (!InStroke.Scales.IsEmpty() && InStroke.Scales.Num() != PointCount)
+	{
+		RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("There are %d scales for %d points. Give one scale per point, or none."), InStroke.Scales.Num(), PointCount));
+		return false;
+	}
+	for (const float Scale : InStroke.Scales)
+	{
+		if (!FMath::IsFinite(Scale) || Scale <= 0.f)
+		{
+			RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("The scale %g is not above 0."), Scale));
+			return false;
+		}
+	}
+
+	if (!InStroke.Opacities.IsEmpty() && InStroke.Opacities.Num() != PointCount)
+	{
+		RaiseError(ErrorCode::InvalidArgument, InArgument, FString::Printf(TEXT("There are %d opacities for %d points. Give one opacity per point, or none."), InStroke.Opacities.Num(), PointCount));
+		return false;
+	}
+	for (const float Opacity : InStroke.Opacities)
+	{
+		if (!ValidateOpacity(Opacity, InArgument))
+		{
+			return false;
+		}
+	}
+
+	return ValidateOpacity(InStroke.FillOpacity, InArgument) && ValidateBrush(InStroke.Brush, InArgument);
 }
 
 /** Checks that ids were given and that the scene has a primitive for each. Raises if not. */
@@ -826,6 +876,99 @@ FDoodleScriptPrimitiveInfo UDoodleScriptSubsystem::AddLasso(UDoodleSceneObject* 
 				.Desc = InDesc,
 			});
 		});
+}
+
+TArray<FGuid> UDoodleScriptSubsystem::AddStrokes(UDoodleSceneObject* Scene, const TArray<FDoodleScriptStroke>& Strokes)
+{
+	if (!Private::ValidateScene(Scene, /*bInForWrite*/true))
+	{
+		return {};
+	}
+	if (Strokes.IsEmpty())
+	{
+		Private::RaiseError(Private::ErrorCode::InvalidArgument, TEXT("Strokes"), TEXT("No strokes were given."));
+		return {};
+	}
+
+	TStringBuilder<32> Argument;
+	for (int32 StrokeIndex = 0; StrokeIndex < Strokes.Num(); ++StrokeIndex)
+	{
+		Argument.Reset();
+		Argument << TEXT("Strokes[") << StrokeIndex << TEXT("]");
+		if (!Private::ValidateStroke(Strokes[StrokeIndex], *Argument))
+		{
+			return {};
+		}
+	}
+
+	TArray<FGuid> Ids;
+	ModifyScene(*Scene, LOCTEXT("AddStrokes", "Add Doodle Strokes"),
+		[&Strokes, &Ids](FDoodleScene& InOutScene)
+		{
+			const uint32 FirstDrawOrder = Private::GetNextDrawOrder(InOutScene);
+			const int32 LassoCount = Algo::CountIf(Strokes,
+				[](const FDoodleScriptStroke& InStroke)
+				{
+					return InStroke.Type == EDoodleScriptPrimitiveType::Lasso;
+				});
+
+			TArray<FFreeLine> FreeLines;
+			TArray<FLasso> Lassos;
+			FreeLines.Reserve(Strokes.Num() - LassoCount);
+			Lassos.Reserve(LassoCount);
+			for (int32 StrokeIndex = 0; StrokeIndex < Strokes.Num(); ++StrokeIndex)
+			{
+				const FDoodleScriptStroke& Stroke = Strokes[StrokeIndex];
+				FStroke DoodleStroke
+					{
+						.Points = Private::ToPoints(Stroke.Points),
+						.Scales = Stroke.Scales,
+						.Opacities = Stroke.Opacities,
+					};
+				const FPrimitiveDesc Desc{ .DrawOrder = FirstDrawOrder + static_cast<uint32>(StrokeIndex) };
+
+				if (Stroke.Type == EDoodleScriptPrimitiveType::Lasso)
+				{
+					Lassos.Add({
+						.Stroke = MoveTemp(DoodleStroke),
+						.FillOpacity = Stroke.FillOpacity,
+						.BrushStyle = Private::ToBrushStyle(Stroke.Brush),
+						.Desc = Desc,
+					});
+				}
+				else
+				{
+					FreeLines.Add({
+						.Stroke = MoveTemp(DoodleStroke),
+						.BrushStyle = Private::ToBrushStyle(Stroke.Brush),
+						.Desc = Desc,
+					});
+				}
+			}
+
+			int32 FreeLineIndex = InOutScene.FreeLines.Num();
+			int32 LassoIndex = InOutScene.Lassos.Num();
+			InOutScene.FreeLines.AddFreeLines(MoveTemp(FreeLines));
+			InOutScene.Lassos.AddLassos(MoveTemp(Lassos));
+
+			const TConstArrayView<FGuid> FreeLineIds = InOutScene.FreeLines.GetDescs().GetPrimitiveIds();
+			const TConstArrayView<FGuid> LassoIds = InOutScene.Lassos.GetDescs().GetPrimitiveIds();
+			Ids.Reserve(Strokes.Num());
+			for (const FDoodleScriptStroke& Stroke : Strokes)
+			{
+				Ids.Add(Stroke.Type == EDoodleScriptPrimitiveType::Lasso
+					? LassoIds[LassoIndex++]
+					: FreeLineIds[FreeLineIndex++]);
+			}
+
+			InOutScene.MarkDirty();
+			return true;
+		});
+
+	// The next stroke drawn by hand must go on top of the new strokes
+	Private::ResetCanvasDrawOrders();
+
+	return Ids;
 }
 
 FDoodleScriptPrimitiveInfo UDoodleScriptSubsystem::AddRectangle(UDoodleSceneObject* Scene, FVector2D TopLeft, FVector2D Size, float FillOpacity, const FDoodleScriptBrush& Brush)

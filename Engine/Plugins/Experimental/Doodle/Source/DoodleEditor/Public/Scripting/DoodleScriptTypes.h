@@ -48,6 +48,36 @@ struct FDoodleScriptBrush
 	FLinearColor Color = FLinearColor::White;
 };
 
+/** A free line or a lasso to add, which can have a size and an opacity at each point, as pen strokes do */
+USTRUCT(meta = (PythonType))
+struct FDoodleScriptStroke
+{
+	GENERATED_BODY()
+
+	/** Kind of the primitive, which is FreeLine or Lasso */
+	UPROPERTY(meta = (PythonReadWrite))
+	EDoodleScriptPrimitiveType Type = EDoodleScriptPrimitiveType::FreeLine;
+
+	/** Points along the stroke in view box units. A free line needs at least one point, and a lasso at least three. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FVector2D> Points;
+
+	/** Multiple of the brush size at each point, above 0. It is empty for the brush size throughout, or has one value per point. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<float> Scales;
+
+	/** Multiple of the brush opacity at each point, from 0 to 1. It is empty for the brush opacity throughout, or has one value per point. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<float> Opacities;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	FDoodleScriptBrush Brush;
+
+	/** Opacity of the fill of a lasso, from 0 to 1. Zero means no fill. A free line has no fill. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float FillOpacity = 0.f;
+};
+
 /** A primitive of a doodle scene */
 USTRUCT(meta = (PythonType))
 struct FDoodleScriptPrimitiveInfo

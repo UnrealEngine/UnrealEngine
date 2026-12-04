@@ -154,6 +154,15 @@ public:
 	UE_API FDoodleScriptPrimitiveInfo AddLasso(UDoodleSceneObject* Scene, const TArray<FVector2D>& Points, float FillOpacity, const FDoodleScriptBrush& Brush);
 
 	/**
+	 * Adds free lines and lassos on top of the scene in the given order, all as one undo step, and returns their ids in the same order.
+	 * Each stroke can have a size and an opacity at each point.
+	 * @param Scene The function adds the strokes to this scene.
+	 * @param Strokes The function adds these strokes. It adds none of them if any is not valid.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Doodle")
+	UE_API TArray<FGuid> AddStrokes(UDoodleSceneObject* Scene, const TArray<FDoodleScriptStroke>& Strokes);
+
+	/**
 	 * Adds a rectangle on top of the scene.
 	 * @param Scene The function adds the rectangle to this scene.
 	 * @param TopLeft This is the top left corner of the rectangle.
