@@ -515,7 +515,7 @@ namespace UE::WidgetFinder::Private
 		Add(Field::Hovered, EType::Bool, &ReadMember<&FRecord::bHovered>,
 			LOCTEXT("FieldHovered", "Widget is hovered."));
 		Add(Field::Focused, EType::Bool, &ReadMember<&FRecord::bFocused>,
-			LOCTEXT("FieldFocused", "Widget has keyboard focus."));
+			LOCTEXT("FieldFocused", "Widget has the keyboard focus of at least one user. One widget at most per user, usually a control inside a window, rarely the window itself (see windowactive for the window in front)."));
 		Add(Field::Detached, EType::Bool, &ReadMember<&FRecord::bDetached>,
 			LOCTEXT("FieldDetached", "Not in a visible top-level window, such as an inactive tab or a dismissed popup. Surface it before acting on it."));
 		Add(Field::Focusable, EType::Bool, &ReadMember<&FRecord::bFocusable>,
@@ -633,7 +633,7 @@ namespace UE::WidgetFinder::Private
 		RegisterQueryTermValue(BoolValue(Field::Hovered,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bHovered); }, LOCTEXT("TermHovered", "Widget is hovered.")));
 		RegisterQueryTermValue(BoolValue(Field::Focused,
-			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bFocused); }, LOCTEXT("TermFocused", "Widget has focus.")));
+			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bFocused); }, LOCTEXT("TermFocused", "Widget has the keyboard focus of at least one user. One widget at most per user, usually a control inside a window, rarely the window itself (see windowactive for the window in front).")));
 		RegisterQueryTermValue(BoolValue(Field::Detached,
 			[](const FRec& R, const FNode& N, const FGraph&) { return Matcher::BoolMatches(N, R.bDetached); }, LOCTEXT("TermDetached", "Widget is detached from the live tree.")));
 		RegisterQueryTermValue(BoolValue(Field::Focusable,
@@ -844,6 +844,24 @@ namespace UE::WidgetFinder::Private
 			LOCTEXT("TermPressed", "Button pressed state (true/false)."),
 			EWidgetFinderQueryParamType::Bool, TEXT(""), NAME_None,
 			TEXT("state"), LOCTEXT("ParamPressedState", "true, false, or * for either.")));
+
+		// On top-level windows only, so windowactive(*) or windowregular(true) lists them. Kept out of `any`:
+		// a bare word such as "menu" or "true" is not a search for windows.
+		auto WindowFlagMeta = [](FName Name, FText Desc)
+		{
+			FQueryCallableTerm Term = MakeMetaTerm(Name, MoveTemp(Desc), EWidgetFinderQueryParamType::Bool, TEXT(""), NAME_None,
+				TEXT("state"), LOCTEXT("ParamWindowFlagState", "true, false, or * for either."));
+			Term.Aggregates.Reset();
+			return Term;
+		};
+		RegisterQueryTermMeta(WindowFlagMeta(Meta::WindowActive,
+			LOCTEXT("TermWindowActive", "Set on top-level desktop windows only: true on the one regular window the user is working in, false on the others. A menu or drop-down holding the focus counts for the window it was opened from (focused(true) finds the widget inside the menu), and a widget shown in the world for the window showing it. False on all of them while another application is in front or that window is minimized. windowactive(*) lists every top-level window (ask for windowtitle, x, y, abswidth, absheight). under(windowactive(true)) finds the widgets inside the active window. Not the same as focused, which is the single widget inside a window that has keyboard focus.")));
+		RegisterQueryTermMeta(WindowFlagMeta(Meta::WindowRegular,
+			LOCTEXT("TermWindowRegular", "Set on top-level windows only: true for a window a user would call a window (main window, floating tab, dialog), false for a transient one (menu, drop-down or other popup, tooltip, cursor decorator). windowregular(true) lists the real windows. Use it instead of windowtype for that: a popup can have the Normal windowtype.")));
+		RegisterQueryTermMeta(StringMeta(Meta::WindowType,
+			LOCTEXT("TermWindowType", "Set on top-level windows only: the kind Slate created it as, one of Normal, Menu, ToolTip, Notification or CursorDecorator. Tells a tooltip from a menu or a notification. To tell real windows from transient ones use windowregular."),
+			TEXT(""), /*Aggregates*/ {}));
+
 		// checked is a restricted token set, and its rule is the single source for both the validation, so a
 		// typo is a clear error rather than a silent non-match, and the usage signature.
 		RegisterQueryTermMeta(MakeMetaTerm(Meta::Checked,

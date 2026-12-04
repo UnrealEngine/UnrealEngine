@@ -568,6 +568,9 @@ namespace UE::WidgetFinder::Private
 			{
 				Record.bFocusable = LastRead.bFocusable;
 				Record.Meta = MoveTemp(LastRead.Meta);
+
+				// Plain state is read again, running no widget code: a minimized window stops being the active one.
+				FTraitRegistry::Get().RefreshUnpaintedWidget(Widget, Record.Meta);
 			}
 			UpsertRow(Record);
 

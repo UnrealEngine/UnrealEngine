@@ -41,6 +41,11 @@ namespace UE::WidgetFinder
 		inline const FName Pressed(TEXT("pressed"));
 		inline const FName Checked(TEXT("checked"));
 
+		/** On a top-level window only. */
+		inline const FName WindowActive(TEXT("windowactive")); // true on the regular desktop window the user is working in
+		inline const FName WindowRegular(TEXT("windowregular")); // false on a popup window (menu, drop-down), a tooltip or a cursor decorator
+		inline const FName WindowType(TEXT("windowtype")); // the kind Slate created it as: Normal, Menu, ToolTip, Notification or CursorDecorator
+
 		/** UMG identity, from the FReflectionMetaData UMG attaches in every build but a Shipping game. */
 		inline const FName UMGName(TEXT("umgname")); // widget name in the UMG tree
 		inline const FName UMGClassName(TEXT("umgclassname")); // the UWidget's class, eg: Image or W_ItemTag_C

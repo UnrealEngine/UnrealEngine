@@ -17,6 +17,7 @@
 #include "Templates/Function.h"
 #include "Traits/WFBrushMaterial.h"
 #include "Traits/WFWidgetWatcher.h"
+#include "Traits/WFWindowState.h"
 #include "Types/ISlateMetaData.h"
 #include "Types/ReflectionMetadata.h"
 #include "UObject/Class.h"
@@ -346,6 +347,14 @@ namespace UE::WidgetFinder::Private
 		}
 	}
 
+	void FTraitRegistry::RefreshUnpaintedWidget(const SWidget& Widget, FTraitOutput& InOutMeta) const
+	{
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->RefreshUnpainted(Widget, InOutMeta);
+		}
+	}
+
 	void FTraitRegistry::RegisterWatcher(IWidgetWatcher& Watcher)
 	{
 		Watchers.AddUnique(&Watcher);
@@ -512,6 +521,7 @@ namespace UE::WidgetFinder::Private
 		using namespace Traits;
 
 		RegisterWatcher(GetBrushMaterialWatcher());
+		RegisterWatcher(GetWindowStateWatcher());
 
 		// SWidget is the root declared widget class, so this runs for every widget, covering the generic data
 		// tied to no concrete type: tags, the class chain, the tooltip and the UMG identity.
@@ -519,6 +529,7 @@ namespace UE::WidgetFinder::Private
 		RegisterBase<SWidget>([](const SWidget& Widget, FTraitOutput& Out)
 		{
 			EmitUMGIdentity(Widget, Out);
+			EmitWindowStateMeta(Widget, Out);
 
 			// Joined into one value, so `tag(x)` matches a widget carrying any tag containing x.
 			{

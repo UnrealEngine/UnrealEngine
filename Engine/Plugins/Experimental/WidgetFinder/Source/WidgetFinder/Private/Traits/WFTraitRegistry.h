@@ -96,6 +96,12 @@ namespace UE::WidgetFinder::Private
 		void ResetWatchers() const;
 
 		/**
+		 * Lets the watchers replace their values in InOutMeta, the last read of a widget out of any painted window,
+		 * whose attributes are not read. Its plain state still changes: a minimized window stops being the active one.
+		 */
+		void RefreshUnpaintedWidget(const SWidget& Widget, FTraitOutput& InOutMeta) const;
+
+		/**
 		 * Resolve which registered style set and key a brush came from, through a lazily-built reverse index
 		 * over all registered styles. OutWidgetStyleType is the FSlateWidgetStyle the brush lives inside, or
 		 * NAME_None for a top-level entry. False for brushes no style set owns, dynamic ones among them.

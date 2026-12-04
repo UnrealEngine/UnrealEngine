@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/FunctionFwd.h"
+#include "WFExtensions.h"
 
 class SWidget;
 
@@ -35,6 +36,15 @@ namespace UE::WidgetFinder::Private
 		 * Run at the start of every flush, so it reads only the widgets this watcher holds and stays cheap for each.
 		 */
 		virtual void FindChanged(TFunctionRef<void(const SWidget&)> OnChanged) = 0;
+
+		/**
+		 * Widget is out of any painted window, so its attributes are not read and InOutMeta holds what was last read.
+		 * A watcher whose state is plain widget state, read without running widget code, replaces its own values here.
+		 * Does nothing by default: most state is not safe to read on a widget that is no longer painted.
+		 */
+		virtual void RefreshUnpainted(const SWidget& Widget, FTraitOutput& InOutMeta)
+		{
+		}
 
 		/** Widget has no row any more: stop watching it. */
 		virtual void Forget(const SWidget& Widget) = 0;
