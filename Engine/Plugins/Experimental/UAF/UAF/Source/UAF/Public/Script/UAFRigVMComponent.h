@@ -15,6 +15,7 @@ class UUAFRigVMAsset;
 namespace UE::UAF::Tests
 {
 	struct FOutputBindingTestFixture;
+	struct FCoercionTestAccess;
 }
 
 namespace UE::UAF
@@ -119,6 +120,7 @@ private:
 	friend FAnimNextGraphInstance;
 	friend FAnimNextModuleInstance;
 	friend UE::UAF::Tests::FOutputBindingTestFixture;
+	friend UE::UAF::Tests::FCoercionTestAccess;
 
 	// Cached events
 	TArray<UE::UAF::FScriptEventInfo> ImplementedEvents;

@@ -323,7 +323,7 @@ struct FUtils
 	static UE_API TMap<FGuid, FRigVMGraphFunctionHeader> GetFunctionHeadersByGuid(const UUAFRigVMAssetEditorData* InEditorData);
 
 	// Gets the exported public functions that are used by a RigVM asset
-	static void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
+	static UE_API void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
 	// Gets the non-exported private functions that are used by a RigVM asset
 	static UE_API void GetAssetPrivateFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);

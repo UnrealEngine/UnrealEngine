@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestHarness.h"
+#include "Math/UnrealMathUtility.h"
 #include "Param/ParamType.h"
+#include "Script/UAFRigVMComponent.h"
 #include "StructUtils/PropertyBag.h"
 #include "UAFTestVars.h"
 #include "UObject/EnumProperty.h"
@@ -9,9 +11,19 @@
 #include "Variables/UAFVariableTypeConversion.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <limits>
 
 namespace UE::UAF::Tests
 {
+
+// Friend of FUAFRigVMComponent, gives the tests access to the private argument coercion.
+struct FCoercionTestAccess
+{
+	static bool CopyArgumentCoerced(const FProperty* SrcProp, const void* SrcMem, int32 SrcSize, const FProperty* DstProp, void* DstMem, int32 DstSize)
+	{
+		return FUAFRigVMComponent::CopyArgumentCoerced(SrcProp, SrcMem, SrcSize, DstProp, DstMem, DstSize);
+	}
+};
 
 struct FVariableTypeConversionTestFixture
 {
@@ -263,5 +275,238 @@ TEST_CASE("VariableTypeConversion::ArrayWritesConvertPerElementOrNotAtAll", "[UA
 	const TArray<int32> Integers = { 5 };
 	CHECK(Fixture.Write("FloatVar", FVariableTypeConversionTestFixture::ArrayType(EPropertyBagPropertyType::Int32), Integers) == EPropertyBagResult::TypeMismatch);
 }
+
+// --- Function arguments --------------------------------------------------------
+// FUAFRigVMComponent::CopyArgumentCoerced converts property to property with the same conversion as the variable
+// writes above. These cases cover what a variable can't express (int8, int16, uint16, uint32 and uint64 arguments),
+// plus what only arguments have: the object downcast and the raw copy for a side without reflection info.
+
+struct FArgumentConversionTestFixture
+{
+	FUAFCoercionVars Src;
+	FUAFCoercionVars Dst;
+
+	static const FProperty* Property(FName InName)
+	{
+		const FProperty* Property = FUAFCoercionVars::StaticStruct()->FindPropertyByName(InName);
+		REQUIRE(Property != nullptr);
+		return Property;
+	}
+
+	static bool Copy(const FProperty* InSrcProp, const void* InSrc, int32 InSrcSize, const FProperty* InDstProp, void* OutDst, int32 InDstSize)
+	{
+		return FCoercionTestAccess::CopyArgumentCoerced(InSrcProp, InSrc, InSrcSize, InDstProp, OutDst, InDstSize);
+	}
+
+	// Copies one FUAFCoercionVars field into another, both sides typed by their reflected property
+	template<typename TSrc, typename TDst>
+	static bool CopyField(FName InSrcName, const TSrc& InSrc, FName InDstName, TDst& OutDst)
+	{
+		return Copy(Property(InSrcName), &InSrc, sizeof(TSrc), Property(InDstName), &OutDst, sizeof(TDst));
+	}
+};
+
+#define ARGUMENT_FIELD(Name) GET_MEMBER_NAME_CHECKED(FUAFCoercionVars, Name)
+
+TEST_CASE("VariableTypeConversion::ArgumentIntegerWidening sign- or zero-extends by the source type", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	F.Src.Int8Val = -5;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int8Val), F.Src.Int8Val, ARGUMENT_FIELD(Int32Val), F.Dst.Int32Val));
+	CHECK(F.Dst.Int32Val == -5);
+
+	F.Src.Int16Val = -300;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int16Val), F.Src.Int16Val, ARGUMENT_FIELD(Int64Val), F.Dst.Int64Val));
+	CHECK(F.Dst.Int64Val == -300);
+
+	F.Src.Uint16Val = 50000;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Uint16Val), F.Src.Uint16Val, ARGUMENT_FIELD(Int64Val), F.Dst.Int64Val));
+	CHECK(F.Dst.Int64Val == 50000);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentIntegerNarrowing keeps the low bits", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	F.Src.Int32Val = -5;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int32Val), F.Src.Int32Val, ARGUMENT_FIELD(Int8Val), F.Dst.Int8Val));
+	CHECK(F.Dst.Int8Val == -5);
+
+	F.Src.Int64Val = 0x12345678ABCDLL;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int64Val), F.Src.Int64Val, ARGUMENT_FIELD(Int16Val), F.Dst.Int16Val));
+	CHECK(F.Dst.Int16Val == static_cast<int16>(0x12345678ABCDLL));
+
+	F.Src.FloatVal = -1.75f;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(FloatVal), F.Src.FloatVal, ARGUMENT_FIELD(Int8Val), F.Dst.Int8Val));
+	CHECK(F.Dst.Int8Val == -1);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentSameWidthSignChange reinterprets the bits", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	F.Src.Uint8Val = 0xFF;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Uint8Val), F.Src.Uint8Val, ARGUMENT_FIELD(Int8Val), F.Dst.Int8Val));
+	CHECK(F.Dst.Int8Val == -1);
+
+	F.Src.Uint32Val = 0xFFFFFFFFu;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Uint32Val), F.Src.Uint32Val, ARGUMENT_FIELD(Int32Val), F.Dst.Int32Val));
+	CHECK(F.Dst.Int32Val == -1);
+
+	F.Src.Int32Val = -1;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int32Val), F.Src.Int32Val, ARGUMENT_FIELD(Uint32Val), F.Dst.Uint32Val));
+	CHECK(F.Dst.Uint32Val == 0xFFFFFFFFu);
+
+	F.Src.Uint64Val = 0xFFFFFFFFFFFFFFFFULL;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Uint64Val), F.Src.Uint64Val, ARGUMENT_FIELD(Int64Val), F.Dst.Int64Val));
+	CHECK(F.Dst.Int64Val == -1);
+
+	F.Src.Int64Val = -1;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(Int64Val), F.Src.Int64Val, ARGUMENT_FIELD(Uint64Val), F.Dst.Uint64Val));
+	CHECK(F.Dst.Uint64Val == 0xFFFFFFFFFFFFFFFFULL);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentNonFiniteFloats pass through to double unchanged", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	F.Src.FloatVal = std::numeric_limits<float>::quiet_NaN();
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(FloatVal), F.Src.FloatVal, ARGUMENT_FIELD(DoubleVal), F.Dst.DoubleVal));
+	CHECK(FMath::IsNaN(F.Dst.DoubleVal));
+
+	F.Src.FloatVal = -std::numeric_limits<float>::infinity();
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(FloatVal), F.Src.FloatVal, ARGUMENT_FIELD(DoubleVal), F.Dst.DoubleVal));
+	CHECK(F.Dst.DoubleVal == -std::numeric_limits<double>::infinity());
+
+	F.Src.FloatVal = std::numeric_limits<float>::denorm_min();
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(FloatVal), F.Src.FloatVal, ARGUMENT_FIELD(DoubleVal), F.Dst.DoubleVal));
+	CHECK(F.Dst.DoubleVal == static_cast<double>(std::numeric_limits<float>::denorm_min()));
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentBoolAndEnumToInt32 read the value", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	F.Src.bBool = true;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(bBool), F.Src.bBool, ARGUMENT_FIELD(Int32Val), F.Dst.Int32Val));
+	CHECK(F.Dst.Int32Val == 1);
+
+	F.Src.EnumVal = EUAFTestEnum::ValueC;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(EnumVal), F.Src.EnumVal, ARGUMENT_FIELD(Int32Val), F.Dst.Int32Val));
+	CHECK(F.Dst.Int32Val == static_cast<int32>(EUAFTestEnum::ValueC));
+
+	F.Src.ByteEnumVal = EUAFTestByteEnum::ByteC;
+	REQUIRE(F.CopyField(ARGUMENT_FIELD(ByteEnumVal), F.Src.ByteEnumVal, ARGUMENT_FIELD(Int32Val), F.Dst.Int32Val));
+	CHECK(F.Dst.Int32Val == static_cast<int32>(EUAFTestByteEnum::ByteC));
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentEnumFromByte is refused, unlike a byte variable write", "[UAF][unit][MustPass]")
+{
+	// EnumAndByteWrites accepts a uint8 value into an enum variable; an enum argument only takes a value of its own enum
+	FArgumentConversionTestFixture F;
+	F.Src.Uint8Val = static_cast<uint8>(EUAFTestEnum::ValueB);
+	F.Dst.EnumVal = EUAFTestEnum::ValueC;
+
+	CHECK_FALSE(F.CopyField(ARGUMENT_FIELD(Uint8Val), F.Src.Uint8Val, ARGUMENT_FIELD(EnumVal), F.Dst.EnumVal));
+	CHECK(F.Dst.EnumVal == EUAFTestEnum::ValueC);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentObjects upcast, and downcast only an object of the destination's class", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+	const FProperty* BaseProp = F.Property(ARGUMENT_FIELD(ObjectVal));
+	const FProperty* DerivedProp = F.Property(ARGUMENT_FIELD(StructObjectVal));
+
+	F.Src.StructObjectVal = TBaseStructure<FVector>::Get();
+	REQUIRE(F.Copy(DerivedProp, &F.Src.StructObjectVal, sizeof(UScriptStruct*), BaseProp, &F.Dst.ObjectVal, sizeof(UObject*)));
+	CHECK(F.Dst.ObjectVal == TBaseStructure<FVector>::Get());
+
+	// A base-typed reference to a UScriptStruct downcasts
+	F.Src.ObjectVal = TBaseStructure<FVector>::Get();
+	REQUIRE(F.Copy(BaseProp, &F.Src.ObjectVal, sizeof(UObject*), DerivedProp, &F.Dst.StructObjectVal, sizeof(UScriptStruct*)));
+	CHECK(F.Dst.StructObjectVal == TBaseStructure<FVector>::Get());
+
+	// A null reference downcasts to null
+	F.Src.ObjectVal = nullptr;
+	REQUIRE(F.Copy(BaseProp, &F.Src.ObjectVal, sizeof(UObject*), DerivedProp, &F.Dst.StructObjectVal, sizeof(UScriptStruct*)));
+	CHECK(F.Dst.StructObjectVal == nullptr);
+
+	// An object of another class is refused and leaves the destination untouched
+	F.Src.ObjectVal = StaticEnum<EUAFTestEnum>();
+	F.Dst.StructObjectVal = TBaseStructure<FVector>::Get();
+	CHECK_FALSE(F.Copy(BaseProp, &F.Src.ObjectVal, sizeof(UObject*), DerivedProp, &F.Dst.StructObjectVal, sizeof(UScriptStruct*)));
+	CHECK(F.Dst.StructObjectVal == TBaseStructure<FVector>::Get());
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentSizesAreIgnored when both sides are typed", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+	F.Src.Int32Val = -5;
+
+	// The size checks only guard the raw copy; typed sides convert by their properties
+	REQUIRE(F.Copy(F.Property(ARGUMENT_FIELD(Int32Val)), &F.Src.Int32Val, 0, F.Property(ARGUMENT_FIELD(Int64Val)), &F.Dst.Int64Val, 0));
+	CHECK(F.Dst.Int64Val == -5);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentRawCopy needs matching non-zero sizes", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+
+	// Neither side typed
+	const int32 Src = static_cast<int32>(0xDEADBEEF);
+	int32 Dst = 0;
+	REQUIRE(F.Copy(nullptr, &Src, sizeof(Src), nullptr, &Dst, sizeof(Dst)));
+	CHECK(Dst == Src);
+
+	int8 SmallDst = 99;
+	CHECK_FALSE(F.Copy(nullptr, &Src, sizeof(Src), nullptr, &SmallDst, sizeof(SmallDst)));
+	CHECK(SmallDst == 99);
+
+	Dst = 99;
+	CHECK_FALSE(F.Copy(nullptr, &Src, sizeof(Src), nullptr, &Dst, 0));
+	CHECK(Dst == 99);
+
+	// Typed source, untyped destination
+	const FProperty* FloatProp = F.Property(ARGUMENT_FIELD(FloatVal));
+	F.Src.FloatVal = 1.5f;
+	float RawFloat = 0.0f;
+	REQUIRE(F.Copy(FloatProp, &F.Src.FloatVal, sizeof(float), nullptr, &RawFloat, sizeof(RawFloat)));
+	CHECK(RawFloat == 1.5f);
+
+	SmallDst = 99;
+	CHECK_FALSE(F.Copy(FloatProp, &F.Src.FloatVal, sizeof(float), nullptr, &SmallDst, sizeof(SmallDst)));
+	CHECK(SmallDst == 99);
+
+	// Untyped source, typed destination
+	const FProperty* Int32Prop = F.Property(ARGUMENT_FIELD(Int32Val));
+	const int32 RawInt = 42;
+	REQUIRE(F.Copy(nullptr, &RawInt, sizeof(RawInt), Int32Prop, &F.Dst.Int32Val, sizeof(int32)));
+	CHECK(F.Dst.Int32Val == 42);
+
+	const int64 WideSrc = 7;
+	F.Dst.Int32Val = 99;
+	CHECK_FALSE(F.Copy(nullptr, &WideSrc, sizeof(WideSrc), Int32Prop, &F.Dst.Int32Val, sizeof(int32)));
+	CHECK(F.Dst.Int32Val == 99);
+}
+
+TEST_CASE("VariableTypeConversion::ArgumentRawCopy refuses a typed side that isn't plain old data", "[UAF][unit][MustPass]")
+{
+	FArgumentConversionTestFixture F;
+	const FProperty* StringProp = F.Property(ARGUMENT_FIELD(StringVal));
+	REQUIRE_FALSE(StringProp->HasAnyPropertyFlags(CPF_IsPlainOldData));
+
+	F.Src.StringVal = TEXT("Source");
+	FString RawDst = TEXT("Untouched");
+	CHECK_FALSE(F.Copy(StringProp, &F.Src.StringVal, sizeof(FString), nullptr, &RawDst, sizeof(FString)));
+	CHECK(RawDst == TEXT("Untouched"));
+
+	const FString RawSrc = TEXT("Source");
+	F.Dst.StringVal = TEXT("Untouched");
+	CHECK_FALSE(F.Copy(nullptr, &RawSrc, sizeof(FString), StringProp, &F.Dst.StringVal, sizeof(FString)));
+	CHECK(F.Dst.StringVal == TEXT("Untouched"));
+}
+
+#undef ARGUMENT_FIELD
 
 } // namespace UE::UAF::Tests
