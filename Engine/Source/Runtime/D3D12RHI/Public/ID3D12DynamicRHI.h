@@ -111,11 +111,10 @@ struct ID3D12DynamicRHI : public FDynamicRHI
 	// Returns the RHI viewport, assuming only a single FRHIViewport instance exists. Otherwise, returns nullptr.
 	virtual FRHIViewport* RHIGetSingletonViewport() const = 0;
 
-	// Uses the PSDB at PSDBPath as the default PSDB for PSOs and state objects created from now on, in place
-	// of the registered PSDBs; compute PSOs and partial programs whose shader library has its own PSDB open
-	// use that one instead. Objects created earlier are not affected. Game thread only, and at most once per
-	// session. Returns false when explicit PSDBs are unsupported, one is already set, or the PSDB cannot be
-	// opened.
+	// Uses the PSDB at PSDBPath for every PSO and state object created from now on, in place of the
+	// registered PSDBs. Objects created earlier are not affected. Game thread only, and at most once
+	// per session. Returns false when explicit PSDBs are unsupported, one is already set, or the PSDB
+	// cannot be opened.
 	virtual bool                  RHISetExplicitPSDB(const FString& PSDBPath) = 0;
 
 	/**

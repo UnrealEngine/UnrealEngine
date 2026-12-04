@@ -8,7 +8,6 @@
 
 #include "D3D12RHICommon.h"
 #include "RHIResources.h"
-#include "RHIShaderLibrary.h"
 #include "ShaderCore.h"
 #include "Templates/UnrealTypeTraits.h"
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
@@ -97,12 +96,6 @@ struct FD3D12ShaderData
 
 	// Hash of the static shader binding layout used during shader gen
 	uint32 ShaderBindingLayoutHash = 0;
-
-#if D3D12RHI_USE_EXPLICIT_PSDBS
-	// Explicit PSDB of the library the shader was created from (an FD3D12ExplicitPSDB), null when it has none.
-	// See GetExplicitPSDBSessionForShader.
-	TRefCountPtr<FRHIPrecompiledShaderCache> PrecompiledShaderCache;
-#endif
 
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
 	TArray<FShaderCodeVendorExtension> VendorExtensions;

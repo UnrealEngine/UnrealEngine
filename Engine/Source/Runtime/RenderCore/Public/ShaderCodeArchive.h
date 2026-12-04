@@ -1110,12 +1110,6 @@ protected:
 	virtual void OnShaderGroupDataOwnerReleased() {}
 
 	/**
-	 * Called at the end of Create, once the header is loaded. bIsFallbackArchive: the archive is the library's
-	 * fallback twin, whose shaders differ from the library's.
-	 */
-	virtual void OnCreated(bool bIsFallbackArchive) {}
-
-	/**
 	 * Lets a shader group data owner's deleter reach its archive, or find out that it is gone: a deleter runs on
 	 * any thread and arbitrarily late (the Metal RHI only waits for GCD with a timeout). Detached by Teardown().
 	 */

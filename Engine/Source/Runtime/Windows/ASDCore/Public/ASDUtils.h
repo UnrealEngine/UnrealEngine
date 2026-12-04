@@ -46,11 +46,11 @@ ASDCORE_API uint64 GetDefaultAppVersion();
  *  engine identity is M.m.p; CL belongs in AppVersion. */
 ASDCORE_API uint64 GetDefaultEngineVersion();
 
-/** Subdirectory of the install root where PSDBs live. Shared by ASDTool
+/** Subdir under the install root where PSDBs live (".egstore/ASD"). Shared by ASDTool
  *  downloadpsdb (writer) and runtime auto-registration (reader). */
 ASDCORE_API FString GetDefaultPSDBInstallSubdir();
 
-/** Canonical PSDB directory for runtime auto-registration: <install_root>/<GetDefaultPSDBInstallSubdir()>, where
+/** Canonical PSDB directory for runtime auto-registration: <install_root>/.egstore/ASD, where
  *  install_root is the parent of FPaths::ProjectDir(). Only empty if ProjectDir() itself is empty;
  *  ProjectDir() falls back to an engine-relative path when no project is loaded, so callers must
  *  not read an empty return as "no project". */
@@ -82,10 +82,6 @@ ASDCORE_API bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int
  *  - <base>/<library>/manifest.json: a shader library's own manifest, only in builds made with library
  *    manifests (ASD.ini PSDBLibraryManifests). */
 ASDCORE_API FString ResolvePSDBBasePath();
-
-/** True when this build publishes a manifest per shader library (ASD.ini PSDBLibraryManifests). Non-shipping:
- *  -ASDLibraryManifests=<bool> overrides it, for test publishes reached through -ASDBasePath=. */
-ASDCORE_API bool ArePSDBLibraryManifestsPublished();
 
 /** True when Name can name a shader library in a per-library publish: [A-Za-z0-9_-] only and not a Windows device
  *  name (CON, NUL, COM1, ...). It becomes a folder under the publish directory, locally and on the CDN, so it never

@@ -8,8 +8,6 @@
 #include "ASDCoreLog.h"
 #include "ASDCompression.h"
 #include "ASDUtils.h"
-#include "Async/Mutex.h"
-#include "Async/UniqueLock.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/ThreadSafeBool.h"
@@ -116,25 +114,9 @@ namespace ASDCore
 		{
 			TimeoutSeconds = RequestTimeoutSeconds;
 		}
-		if (IsEngineExitRequested())
-		{
-			OutError = TEXT("HTTP request not started: engine exit requested");
-			return false;
-		}
 
-		// FModuleManager may only load a module on the game thread. Boot-time callers (the default manifest fetch) run
-		// there and load HTTP if it is not loaded yet. Calls from worker threads (per-library manifest fetches) can
-		// only use the module once something else loaded it, so they look it up without loading and fail the request
-		// when it is missing (the caller then treats the fetch as failed and keeps using the default PSDB).
-		FHttpModule* HttpModule = IsInGameThread()
-			? &FModuleManager::LoadModuleChecked<FHttpModule>(TEXT("HTTP"))
-			: FModuleManager::GetModulePtr<FHttpModule>(TEXT("HTTP"));
-		if (HttpModule == nullptr)
-		{
-			OutError = TEXT("the HTTP module is not loaded");
-			return false;
-		}
-		FHttpRequestRef Request = HttpModule->CreateRequest();
+		FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>(TEXT("HTTP"));
+		FHttpRequestRef Request = HttpModule.CreateRequest();
 		Request->SetURL(Url);
 		Request->SetVerb(TEXT("GET"));
 
@@ -170,13 +152,6 @@ namespace ASDCore
 		const double StartSeconds = FPlatformTime::Seconds();
 		while (!State->bCompleted)
 		{
-			// Library manifest fetches block a worker thread; do not hold up engine exit for the rest of the budget.
-			if (IsEngineExitRequested())
-			{
-				Request->CancelRequest();
-				OutError = TEXT("HTTP request canceled: engine exit requested");
-				return false;
-			}
 			if (FPlatformTime::Seconds() - StartSeconds >= TimeoutSeconds)
 			{
 				Request->CancelRequest();
@@ -203,7 +178,7 @@ namespace ASDCore
 	/** The distribution points endpoint from the packaged ASD.ini, written per build next to PSDBBasePath.
 	 *  Read from ASD.ini rather than engine config so it reaches every packaged project, including those
 	 *  without binary config. Empty when not configured or not https. */
-	static FString ReadDistributionPointsUrl()
+	static FString GetDistributionPointsUrl()
 	{
 		FConfigFile ASDConfig;
 		FString Url;
@@ -220,18 +195,6 @@ namespace ASDCore
 			return FString();
 		}
 		return Url;
-	}
-
-	/** ReadDistributionPointsUrl, read by the first resolve (the boot manifest fetch, on the game thread) and reused by
-	 *  later resolves on workers. Callers hold the CDN roots cache lock. */
-	static FString GetDistributionPointsUrl()
-	{
-		static TOptional<FString> Url;
-		if (!Url.IsSet())
-		{
-			Url = ReadDistributionPointsUrl();
-		}
-		return Url.GetValue();
 	}
 
 	/** Normalize one CDN root to end in '/'. Accepts a plain https root: a host, no userinfo, no query or
@@ -385,70 +348,7 @@ namespace ASDCore
 		return FetchDistributionRoots(EndpointUrl, TimeoutSeconds, OutRoots, OutError);
 	}
 
-	/** CDN roots of this process, resolved by the first manifest fetch. Like the IoStore on-demand host groups: one
-	 *  list per session, failover between its roots, no re-resolve. A failed resolve is retried at most every
-	 *  RootsRetrySeconds, so one slow answer at boot does not cost every later library manifest. */
-	static constexpr double RootsRetrySeconds = 60.0;
-
-	struct FCdnRootsCache
-	{
-		UE::FMutex Mutex;
-		// Empty until resolved; after a failed resolve, retried once this time has passed.
-		double RetryAfterSeconds = 0.0;
-		TArray<FString> Roots;
-		FString Error;
-		int32 PreferredRoot = 0;
-	};
-
-	static FCdnRootsCache& GetCdnRootsCache()
-	{
-		static FCdnRootsCache Cache;
-		return Cache;
-	}
-
-	/** The cached roots, the preferred one first. Resolves them on first use; concurrent callers wait for it. */
-	static bool GetCdnRoots(double TimeoutSeconds, TArray<FString>& OutRoots, FString& OutError, double& OutResolveSeconds)
-	{
-		OutResolveSeconds = 0.0;
-		FCdnRootsCache& Cache = GetCdnRootsCache();
-		UE::TUniqueLock Lock(Cache.Mutex);
-		if (Cache.Roots.IsEmpty() && FPlatformTime::Seconds() >= Cache.RetryAfterSeconds)
-		{
-			const double ResolveStartSeconds = FPlatformTime::Seconds();
-			if (!ResolveCdnRoots(TimeoutSeconds, Cache.Roots, Cache.Error))
-			{
-				Cache.Roots.Reset();
-				Cache.RetryAfterSeconds = FPlatformTime::Seconds() + RootsRetrySeconds;
-			}
-			OutResolveSeconds = FPlatformTime::Seconds() - ResolveStartSeconds;
-		}
-
-		if (Cache.Roots.IsEmpty())
-		{
-			OutError = Cache.Error;
-			return false;
-		}
-
-		OutRoots.Reset(Cache.Roots.Num());
-		for (int32 Index = 0; Index < Cache.Roots.Num(); ++Index)
-		{
-			OutRoots.Add(Cache.Roots[(Cache.PreferredRoot + Index) % Cache.Roots.Num()]);
-		}
-		return true;
-	}
-
-	static void SetPreferredCdnRoot(const FString& Root)
-	{
-		FCdnRootsCache& Cache = GetCdnRootsCache();
-		UE::TUniqueLock Lock(Cache.Mutex);
-		const int32 Index = Cache.Roots.IndexOfByKey(Root);
-		if (Index != INDEX_NONE)
-		{
-			Cache.PreferredRoot = Index;
-		}
-	}
-
-	EPSDBManifestFetchResult FetchPSDBManifest(
+	bool DownloadPSDBManifest(
 		const FString& ManifestPath,
 		double TimeoutSeconds,
 		FASDPSDBRemoteManifest& OutManifest,
@@ -458,23 +358,20 @@ namespace ASDCore
 		if (ManifestPath.IsEmpty())
 		{
 			OutError = TEXT("no PSDB manifest path is configured");
-			return EPSDBManifestFetchResult::Failed;
+			return false;
 		}
 
-		// Discovery and CDN failover share one budget because callers can block pre-RHI startup. Time spent waiting
-		// for another caller's discovery is not charged to this fetch.
+		// Discovery and CDN failover share one budget because callers can block pre-RHI startup.
 		const double EffectiveTimeoutSeconds = TimeoutSeconds > 0.0 ? TimeoutSeconds : RequestTimeoutSeconds;
+		const double DeadlineSeconds = FPlatformTime::Seconds() + EffectiveTimeoutSeconds;
 		TArray<FString> Roots;
-		double ResolveSeconds = 0.0;
-		if (!GetCdnRoots(EffectiveTimeoutSeconds, Roots, OutError, ResolveSeconds))
+		if (!ResolveCdnRoots(EffectiveTimeoutSeconds, Roots, OutError))
 		{
-			return EPSDBManifestFetchResult::Failed;
+			return false;
 		}
-		const double DeadlineSeconds = FPlatformTime::Seconds() + EffectiveTimeoutSeconds - ResolveSeconds;
 
 		const FString ManifestDirectory = FPaths::GetPath(ManifestPath);
 		TStringBuilder<512> Errors;
-		bool bAllNotFound = true;
 		for (const FString& Root : Roots)
 		{
 			const double RemainingSeconds = DeadlineSeconds - FPlatformTime::Seconds();
@@ -482,7 +379,6 @@ namespace ASDCore
 			{
 				// A non-positive timeout would restart DownloadUrlBlocking's default budget.
 				Errors << (Errors.Len() > 0 ? TEXT("; ") : TEXT("")) << TEXT("PSDB manifest discovery timed out");
-				bAllNotFound = false;
 				break;
 			}
 
@@ -490,43 +386,23 @@ namespace ASDCore
 			const FString ManifestUrl = Root + ManifestPath;
 			FString AttemptError;
 			TArray<uint8> Data;
-			int32 ResponseCode = 0;
-			if (DownloadUrlBlocking(ManifestUrl, Data, AttemptError, RemainingSeconds, &ResponseCode))
+			if (DownloadUrlBlocking(ManifestUrl, Data, AttemptError, RemainingSeconds))
 			{
 				// A truncated or garbled body from one CDN should not hide a good copy on the next.
 				if (ParseASDPSDBManifest(Data, OutManifest.Manifest, AttemptError))
 				{
 					OutManifest.BaseUrl = BaseUrl;
-					SetPreferredCdnRoot(Root);
-					return EPSDBManifestFetchResult::Found;
+					return true;
 				}
 			}
 
-			if (ResponseCode == 404)
-			{
-				// The usual answer for a shader library without a PSDB.
-				UE_LOGF(LogASDCore, Verbose, "ASD download: no manifest at '%ls'", *ManifestUrl);
-			}
-			else
-			{
-				bAllNotFound = false;
-				UE_LOGF(LogASDCore, Log, "ASD download: manifest '%ls' failed: %ls", *ManifestUrl, *AttemptError);
-			}
+			UE_LOGF(LogASDCore, Log, "ASD download: manifest '%ls' failed: %ls", *ManifestUrl, *AttemptError);
 			Errors << (Errors.Len() > 0 ? TEXT("; ") : TEXT("")) << ManifestUrl << TEXT(": ") << AttemptError;
 		}
 
 		OutManifest = FASDPSDBRemoteManifest();
 		OutError = Errors.ToString();
-		return bAllNotFound ? EPSDBManifestFetchResult::NotFound : EPSDBManifestFetchResult::Failed;
-	}
-
-	bool DownloadPSDBManifest(
-		const FString& ManifestPath,
-		double TimeoutSeconds,
-		FASDPSDBRemoteManifest& OutManifest,
-		FString& OutError)
-	{
-		return FetchPSDBManifest(ManifestPath, TimeoutSeconds, OutManifest, OutError) == EPSDBManifestFetchResult::Found;
+		return false;
 	}
 
 	FString GetArtifactUrl(const FASDPSDBDownloadPlan& Plan, const FASDPSDBDownloadArtifact& Artifact)
@@ -656,7 +532,7 @@ bool ResolvePSDBDownloadPlan(
 		{
 			Artifact.bUpdateRequired = false;
 		}
-		UE_LOGF(LogASDCore, Log, "ASD download: selected '%ls', ABI %llu",
+		UE_LOGF(LogASDCore, Display, "ASD download: selected '%ls', ABI %llu",
 			*Entry.Path, static_cast<unsigned long long>(Entry.ABI));
 	}
 	return true;
@@ -793,10 +669,10 @@ bool DownloadPSDBForLocalAdapter(
 		{
 			continue;
 		}
-		// Reconstructing a bpt package needs BuildPatchServices, which ASDCore does not link.
+		// Reconstructing a bpt package needs BuildPatchServices, which only PSDBDownloader links.
 		if (Artifact.Entry.Kind == EASDPSDBArtifactKind::Bpt)
 		{
-			UE_LOGF(LogASDCore, Warning, "ASD download: skipping '%ls': bpt payloads need BuildPatchServices", *Artifact.Entry.Path);
+			UE_LOGF(LogASDCore, Warning, "ASD download: skipping '%ls': bpt payloads need PSDBDownloader", *Artifact.Entry.Path);
 			bAllArtifactsSucceeded = false;
 			continue;
 		}

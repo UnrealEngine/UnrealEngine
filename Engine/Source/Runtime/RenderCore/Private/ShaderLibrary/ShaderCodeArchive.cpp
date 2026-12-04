@@ -3087,8 +3087,6 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::CreateFromHeader(
 		UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
 		INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
 		return Library;
-
-			Library->OnCreated(ArchiveName != InLibraryName);
 	}
 
 	return nullptr;
@@ -3098,8 +3096,6 @@ FIoStoreShaderCodeArchive::FCreateIoStoreShaderCodeArchiveDelegate FIoStoreShade
 
 void FIoStoreShaderCodeArchive::RegisterIoStoreShaderCodeArchiveFactory(FCreateIoStoreShaderCodeArchiveDelegate InFactory)
 {
-	// One factory: a second one would silently replace the first RHI's archive type
-	ensureMsgf(!IoStoreShaderCodeArchiveFactory || !InFactory, TEXT("An IoStore shader code archive factory is already registered"));
 	IoStoreShaderCodeArchiveFactory = MoveTemp(InFactory);
 }
 

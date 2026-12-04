@@ -14,7 +14,6 @@
 
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
-#include "D3D12ExplicitPSDB.h"
 
 #if D3D12RHI_USE_ASD
 #include "ASDPSDBRegistration.h"
@@ -290,12 +289,6 @@ void FD3D12DynamicRHI::Shutdown()
 	ShutdownSubmissionPipe();
 
 	check(ObjectsToDelete.Num() == 0);
-
-	RegisterD3D12ShaderCodeArchiveFactory(false);
-	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
-	{
-		Adapter->ShutdownExplicitPSDBs();
-	}
 
 	// Delete adapters, devices, queues, command contexts etc
 	ChosenAdapter.Reset();
@@ -989,7 +982,11 @@ FRHIViewport* FD3D12DynamicRHI::RHIGetSingletonViewport() const
 
 bool FD3D12DynamicRHI::RHISetExplicitPSDB(const FString& PSDBPath)
 {
+#if D3D12RHI_USE_EXPLICIT_PSDBS
 	return ChosenAdapter.IsValid() && ChosenAdapter->SetExplicitPSDB(PSDBPath);
+#else
+	return false;
+#endif
 }
 
 DXGI_FORMAT FD3D12DynamicRHI::RHIGetSwapChainFormat(EPixelFormat InFormat) const

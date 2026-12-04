@@ -41,8 +41,6 @@
 #include COMPILED_PLATFORM_HEADER(D3D12BarriersFactory.h)
 
 class FD3D12TransientHeapCache;
-class FD3D12ExplicitPSDBRegistry;
-struct ID3D12ShaderCacheSession1;
 class IRHITransientMemoryCache;
 
 struct FD3D12DeviceBasicInfo
@@ -486,25 +484,14 @@ public:
 	}
 #endif
 #if D3D12RHI_USE_EXPLICIT_PSDBS
-	/** Opens PSDBPath as the default read-only FILE shader-cache session, given to PSOs and state objects
-	 *  created afterwards; compute PSOs and partial programs whose shader library has its own PSDB open use
-	 *  that one instead. Objects created earlier do not use it. Game thread only, and at most once per
-	 *  adapter: a second call is logged and returns false. */
+	/** Opens PSDBPath as a read-only FILE shader-cache session that every PSO and state object created
+	 *  afterwards is given. Objects created earlier do not use it. Game thread only, and at most once per
+	 *  adapter: a second call ensures and returns false. */
 	bool SetExplicitPSDB(const FString& PSDBPath);
 
 	/** Current explicit PSDB session, or null. Stays valid until the adapter is destroyed. */
 	ID3D12ShaderCacheSession1* GetExplicitPSDBSession() const { return ExplicitPSDBSession.load(std::memory_order_acquire); }
-
-	/** Per-library explicit PSDBs, null when the device does not support explicit PSDBs. */
-	FD3D12ExplicitPSDBRegistry* GetExplicitPSDBRegistry() const { return ExplicitPSDBRegistry.GetReference(); }
-
-	/** Releases the per-library explicit PSDBs. Game thread, at RHI shutdown. */
-	void ShutdownExplicitPSDBs();
-#else
-	bool SetExplicitPSDB(const FString& PSDBPath) { return false; }
-	ID3D12ShaderCacheSession1* GetExplicitPSDBSession() const { return nullptr; }
-	void ShutdownExplicitPSDBs() {}
-#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+#endif
 	FORCEINLINE const FRHIMemoryStats& GetMemoryStats() const { return MemoryStats; }
 	FORCEINLINE uint64 GetMemoryStatsUpdateFrame() const { return MemoryStatsUpdateFrame; }
 
@@ -604,7 +591,6 @@ protected:
 	// never replaced, so PSO creation can read ExplicitPSDBSession without a lock or a reference.
 	TRefCountPtr<ID3D12ShaderCacheSession1> ExplicitPSDBSessionOwner;
 	std::atomic<ID3D12ShaderCacheSession1*> ExplicitPSDBSession = nullptr;
-	TRefCountPtr<FD3D12ExplicitPSDBRegistry> ExplicitPSDBRegistry;
 	bool bSupportsExplicitPSDBs = false;
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 1

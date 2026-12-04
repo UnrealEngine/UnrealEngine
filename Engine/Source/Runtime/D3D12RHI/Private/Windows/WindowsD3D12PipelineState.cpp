@@ -292,8 +292,6 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 		FD3D12_COMPUTE_PIPELINE_STATE_DESC* PSODesc = &Desc->Desc;
 
 		Desc->pRootSignature = nullptr;
-		// Saved with the desc, but it pointed at a session of the run that wrote the cache.
-		Desc->SetPSDBSession(GetParentAdapter()->GetExplicitPSDBSession());
 		SIZE_T* RSBlobLength = nullptr;
 		DiskCaches[PSO_CACHE_COMPUTE].SetPointerAndAdvanceFilePosition((void**)&RSBlobLength, sizeof(*RSBlobLength));
 		if (RSBlobLength && *RSBlobLength > 0)
@@ -803,14 +801,14 @@ struct TExplicitPSDBPipelineStateStream
 };
 #endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
-// Creates the PSO from Stream, adding PSDBSession when it is not null.
+// Creates the PSO from Stream, adding the adapter's explicit PSDB session when one is set.
 template<typename TStream>
-static HRESULT CreatePipelineStateFromTypedStream(ID3D12PipelineState*& PSO, FD3D12Adapter* Adapter, TStream& Stream, ID3D12PipelineLibrary1* Library, const TCHAR* Name, ID3D12ShaderCacheSession1* PSDBSession)
+static HRESULT CreatePipelineStateFromTypedStream(ID3D12PipelineState*& PSO, FD3D12Adapter* Adapter, TStream& Stream, ID3D12PipelineLibrary1* Library, const TCHAR* Name)
 {
 	ID3D12Device2* const Device2 = Adapter->GetD3DDevice2();
 
 #if D3D12RHI_USE_EXPLICIT_PSDBS
-	if (PSDBSession != nullptr)
+	if (ID3D12ShaderCacheSession1* const PSDBSession = Adapter->GetExplicitPSDBSession())
 	{
 		TExplicitPSDBPipelineStateStream<TStream> PSDBStream;
 		PSDBStream.Stream = Stream;
@@ -859,7 +857,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 	if (CreationArgs->Desc.UsesMeshShaders())
 	{
 		FD3D12_MESH_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.MeshPipelineStateStream();
-		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, Adapter->GetExplicitPSDBSession());	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -876,7 +874,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 #endif // PLATFORM_SUPPORTS_MESH_SHADERS
 	{
 		FD3D12_GRAPHICS_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.PipelineStateStream();
-		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, Adapter->GetExplicitPSDBSession());	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -907,9 +905,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 
 	FD3D12_COMPUTE_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.PipelineStateStream();
 
-	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
-	// The shader's library PSDB (or the default one), resolved when the desc was built
-	HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name, CreationArgs->Desc.GetPSDBSession());
+	HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 	if (FAILED(hr))
 	{
 		// First check if D3D device removed, hung or out of memory and handle that separately 
