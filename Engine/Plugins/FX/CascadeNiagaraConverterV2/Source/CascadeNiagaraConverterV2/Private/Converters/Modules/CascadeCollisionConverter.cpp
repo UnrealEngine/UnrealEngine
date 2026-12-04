@@ -58,6 +58,8 @@ public:
 				// Plain (CPU) collision module on a GPU emitter: Cascade GPU sprites default to scene-depth collision.
 				CollisionScript->SetParameter(TEXT("GPU Collision Type"), CreateScriptInputEnum(CascadeConvPaths::Enum_GPUCollisionType, TEXT("GPU Depth Buffer")));
 			}
+			// Niagara kills every particle the depth buffer hides; Cascade only kills one that passes just behind the surface it collides with, which is far rarer.
+			CollisionScript->SetParameter(TEXT("Kill Occluded Particles"), CreateScriptInputBool(false));
 			return;
 		}
 
