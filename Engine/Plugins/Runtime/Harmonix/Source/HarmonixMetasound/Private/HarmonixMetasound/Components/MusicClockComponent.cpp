@@ -288,10 +288,9 @@ bool UMusicClockComponent::ConnectToMusicSource(const TInstancedStruct<FMusicClo
 	for (ECalibratedMusicTimebase Timebase : MusicClockComponent::ClockedTimebases)
 	{
 		UMusicClock* Clock = NewObject<UMusicClock>(this);
-		Clock->SetSource(MusicSource);
 		// Offsets are measured from the timebase the source's stream is already in, so they have to
 		// be taken against what the source actually emits.
-		Clock->SetOffsetMs(MusicClockComponent::CalibrationOffsetMs(Timebase, Settings->SourceStreamTimebase));
+		Clock->SetSource(MusicSource, MusicClockComponent::CalibrationOffsetMs(Timebase, Settings->SourceStreamTimebase));
 		Clocks[(int32)Timebase] = Clock;
 	}
 

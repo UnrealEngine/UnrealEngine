@@ -18,7 +18,8 @@ TScriptInterface<IMusicSource> UMusicSourceBlueprintLibrary::CreateMusicSource(
 
 UMusicClock* UMusicSourceBlueprintLibrary::CreateMusicClock(
 	UObject* Outer,
-	const TScriptInterface<IMusicSource>& Source)
+	const TScriptInterface<IMusicSource>& Source,
+	float OffsetMs)
 {
 	if (!Outer || !Source)
 	{
@@ -26,7 +27,7 @@ UMusicClock* UMusicSourceBlueprintLibrary::CreateMusicClock(
 	}
 
 	UMusicClock* Clock = NewObject<UMusicClock>(Outer);
-	Clock->SetSource(Source);
+	Clock->SetSource(Source, OffsetMs);
 	UMidiClockUpdateSubsystem::TrackMusicClock(Clock);
 	return Clock;
 }

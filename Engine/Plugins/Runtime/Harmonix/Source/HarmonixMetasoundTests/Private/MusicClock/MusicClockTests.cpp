@@ -515,8 +515,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		// A second clock on the same source, calibrated +500ms ahead.
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
-		OffsetClock->SetOffsetMs(500.f);
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source), 500.f);
 
 		Setup.Start();
 
@@ -554,8 +553,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Setup.Create(GetTransientPackage());
 
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
-		OffsetClock->SetOffsetMs(-200.f);
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Setup.Source), -200.f);
 
 		Setup.Start();
 
@@ -595,12 +593,10 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		// Two calibrated clocks on the same source: +100ms and -50ms.
 		UMusicClock* ClockAhead = NewObject<UMusicClock>(GetTransientPackage());
-		ClockAhead->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
-		ClockAhead->SetOffsetMs(100.f);
+		ClockAhead->SetSource(TScriptInterface<IMusicSource>(Setup.Source), 100.f);
 
 		UMusicClock* ClockBehind = NewObject<UMusicClock>(GetTransientPackage());
-		ClockBehind->SetSource(TScriptInterface<IMusicSource>(Setup.Source));
-		ClockBehind->SetOffsetMs(-50.f);
+		ClockBehind->SetSource(TScriptInterface<IMusicSource>(Setup.Source), -50.f);
 
 		Setup.Start();
 
@@ -903,8 +899,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		// Calibrated clock on the same source, 100ms behind.
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
-		OffsetClock->SetOffsetMs(-100.f); // 100ms behind
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source), -100.f); // 100ms behind
 
 		TFunction<void(double)> TickAll = [&](double DeltaSec)
 		{
@@ -1123,8 +1118,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, History);
 
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
-		OffsetClock->SetOffsetMs(-100.f);
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source), -100.f);
 
 		++GFrameCounter;
 		Source->Update();
@@ -1261,8 +1255,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 	}
 
 	// =========================================================================
-	// An offset clock loops when its own position wraps: a lookahead before the source, and right after
-	// SetOffsetMs too, while moving the offset back across the loop end is no loop.
+	// An offset clock loops when its own position wraps, so a lookahead loops before the source.
 	// =========================================================================
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMusicClockOffsetLoopPassTest,
@@ -1281,8 +1274,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
 
 		UMusicClock* OffsetClock = NewObject<UMusicClock>(GetTransientPackage());
-		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source));
-		OffsetClock->SetOffsetMs(300.f);
+		OffsetClock->SetSource(TScriptInterface<IMusicSource>(Source), 300.f);
 
 		auto Tick = [Source, OffsetClock]()
 		{
@@ -1301,20 +1293,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Tick();
 		UTEST_FALSE("The source has not looped", Source->LoopedThisFrame());
 		UTEST_TRUE("The lookahead has", OffsetClock->LoopedThisFrame());
-
-		// Back to 3.645, before the loop end again. Moving the offset is no loop.
-		OffsetClock->SetOffsetMs(-100.f);
-		Tick();
-		UTEST_FALSE("Moving the offset back across the loop end is no loop", OffsetClock->LoopedThisFrame());
-
-		// Fresh anchors, a new offset, then a wrap on the very next frame: last frame at the new offset is at most
-		// 3.95, and this one at least 4.05.
-		Looping.AnchorAt(3.80);
-		OffsetClock->SetOffsetMs(150.f);
-		FPlatformProcess::Sleep(0.10f);
-		Tick();
-		UTEST_TRUE("A wrap right after a new offset is a loop", OffsetClock->LoopedThisFrame());
-		UTEST_FALSE("And no seek", OffsetClock->SeekedThisFrame());
 		return true;
 	}
 
@@ -1338,8 +1316,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
 
 		UMusicClock* LaggingClock = NewObject<UMusicClock>(GetTransientPackage());
-		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source));
-		LaggingClock->SetOffsetMs(-100.f);
+		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source), -100.f);
 
 		auto Tick = [Source, LaggingClock]()
 		{
@@ -1398,8 +1375,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
 
 		UMusicClock* LaggingClock = NewObject<UMusicClock>(GetTransientPackage());
-		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source));
-		LaggingClock->SetOffsetMs(-100.f);
+		LaggingClock->SetSource(TScriptInterface<IMusicSource>(Source), -100.f);
 
 		auto Tick = [Source, LaggingClock]()
 		{

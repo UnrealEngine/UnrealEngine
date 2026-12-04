@@ -24,10 +24,11 @@ void UMusicClock::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource)
+void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource, float OffsetMs)
 {
 	SourceObject = InSource.GetObject();
 	SourceInterfaceCache = InSource ? Cast<IMusicSource>(InSource.GetObject()) : nullptr;
+	RealTimeOffsetMs = OffsetMs;
 
 	// Reset state when rebinding
 	const EMusicClockState PrevClockState = CachedClockState;
@@ -56,13 +57,6 @@ TScriptInterface<IMusicSource> UMusicClock::GetSource() const
 IMusicSource* UMusicClock::GetValidSource() const
 {
 	return SourceObject.IsValid() ? SourceInterfaceCache : nullptr;
-}
-
-void UMusicClock::SetOffsetMs(float InOffsetMs)
-{
-	RealTimeOffsetMs = InOffsetMs;
-	// A new offset moves this clock's view, which is neither a seek nor a loop, even across one.
-	LastOffsetJumps.Reset();
 }
 
 float UMusicClock::GetOffsetMs() const
@@ -311,19 +305,9 @@ void UMusicClock::UpdateForGameFrame()
 
 		if (bAnchoredOffset)
 		{
-			// Running, so the lookup answered. The jumps since last frame at this offset, looked up again when the
-			// offset is new so that moving it is never one. The first frame has nothing to compare, and starting is none.
-			TOptional<FMetasoundMusicSourceJumps> Previous = LastOffsetJumps;
-			if (!Previous.IsSet() && LastAnchoredLookupSeconds.IsSet())
-			{
-				if (const TOptional<FMetasoundMusicSourceTime> Then =
-					AnchoredSource->GetSongTimeAtPlatformTime(*LastAnchoredLookupSeconds, RealTimeOffsetMs / 1000.0))
-				{
-					Previous = Then->Jumps;
-				}
-			}
-			bSeekedThisFrame = Previous && OffsetSongTime->Jumps.SeekedSince(*Previous);
-			bLoopedThisFrame = Previous && OffsetSongTime->Jumps.LoopedSince(*Previous) && !bSeekedThisFrame;
+			// Running, so the lookup answered. The first frame has nothing to compare, and starting is no jump.
+			bSeekedThisFrame = LastOffsetJumps && OffsetSongTime->Jumps.SeekedSince(*LastOffsetJumps);
+			bLoopedThisFrame = LastOffsetJumps && OffsetSongTime->Jumps.LoopedSince(*LastOffsetJumps) && !bSeekedThisFrame;
 			CurrentPos = OffsetSongTime->SongPos;
 		}
 		else
@@ -359,9 +343,7 @@ void UMusicClock::UpdateForGameFrame()
 				bLoopedThisFrame = false;
 			}
 		}
-		// Unset on any frame without that lookup, so the next one looks last frame up again at its own offset.
 		LastOffsetJumps = OffsetSongTime ? OffsetSongTime->Jumps : TOptional<FMetasoundMusicSourceJumps>();
-		LastAnchoredLookupSeconds = AnchoredSource ? NowSeconds : TOptional<double>();
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
@@ -384,7 +366,6 @@ void UMusicClock::UpdateForGameFrame()
 		bSeekedThisFrame = false;
 		bSourceHasLooped = false;
 		LastOffsetJumps.Reset();
-		LastAnchoredLookupSeconds.Reset();
 	}
 	else // Paused
 	{
@@ -571,7 +552,6 @@ void UMusicClock::ResetPlayback()
 	bSeekedThisFrame = false;
 	bSourceHasLooped = false;
 	LastOffsetJumps.Reset();
-	LastAnchoredLookupSeconds.Reset();
 }
 
 void UMusicClock::BroadcastTimeDiscontinuities()

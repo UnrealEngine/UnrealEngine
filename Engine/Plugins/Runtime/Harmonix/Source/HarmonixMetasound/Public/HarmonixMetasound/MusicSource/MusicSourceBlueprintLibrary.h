@@ -49,13 +49,15 @@ public:
 	 *
 	 * @param Outer             Outer object for the new clock (determines GC lifetime).
 	 * @param Source            The music source to observe.
+	 * @param OffsetMs          Real-time milliseconds the clock's view sits from the source's time. Positive = ahead, negative = behind.
 	 * @return The created music clock, or null if Source is invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock",
 		Meta = (DefaultToSelf = "Outer"))
 	static UE_API UMusicClock* CreateMusicClock(
 		UObject* Outer,
-		const TScriptInterface<IMusicSource>& Source);
+		const TScriptInterface<IMusicSource>& Source,
+		float OffsetMs = 0.f);
 };
 
 #undef UE_API

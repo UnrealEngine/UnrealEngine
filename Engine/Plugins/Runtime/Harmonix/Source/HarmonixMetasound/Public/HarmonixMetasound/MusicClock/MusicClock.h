@@ -37,20 +37,18 @@ public:
 	UE_API UMusicClock();
 	UE_API virtual void BeginDestroy() override;
 
-	/** Bind this clock to a music source. The clock becomes a read-only view into that source. */
+	/**
+	 * Bind this clock to a music source, which resets it. The clock becomes a read-only view into that source.
+	 * @param OffsetMs Real-time (wall-clock) milliseconds this clock's view sits from the source's time. Positive = ahead, negative = behind.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
-	UE_API void SetSource(const TScriptInterface<IMusicSource>& InSource);
+	UE_API void SetSource(const TScriptInterface<IMusicSource>& InSource, float OffsetMs = 0.f);
 
 	/** Get the source this clock is bound to. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API TScriptInterface<IMusicSource> GetSource() const;
 
-	// ---- Calibration Offset ----
-
-	/** Set a constant real-time (wall-clock) offset in milliseconds applied to the source's time. Positive = ahead, negative = behind. */
-	UFUNCTION(BlueprintCallable, Category = "MusicClock")
-	UE_API void SetOffsetMs(float InOffsetMs);
-
+	/** The real-time offset in milliseconds set with the source. Positive = ahead, negative = behind. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetOffsetMs() const;
 
@@ -255,9 +253,6 @@ protected:
 
 	// An anchored offset clock's jumps at its last lookup, so it flags a seek or loop when its own position reaches one.
 	TOptional<FMetasoundMusicSourceJumps> LastOffsetJumps;
-
-	// When this clock last read an anchored source, so a new offset can look that frame up again.
-	TOptional<double> LastAnchoredLookupSeconds;
 
 	/**
 	 * The song position RealTimeOffsetMs of real time from the source's current position, ParentPos, with loop wrapping.
