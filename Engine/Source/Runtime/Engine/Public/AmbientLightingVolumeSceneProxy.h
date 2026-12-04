@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AmbientLightingVolumeCaptureId.h"
 #include "Math/Color.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 
@@ -76,7 +77,7 @@ class FAmbientLightingVolumeSceneProxy : public FReflectionCaptureProxyBase
 {
 public:
 	// Initialization constructor.
-	ENGINE_API FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent);
+	ENGINE_API FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent, FAmbientLightingVolumeCaptureId InId);
 	ENGINE_API ~FAmbientLightingVolumeSceneProxy();
 
 	/**
@@ -93,6 +94,8 @@ public:
 
 public:
 	class UAmbientLightingVolumeComponent* ComponentGT;
+
+	FAmbientLightingVolumeCaptureId Id;
 
 	FTransform VolumeTransform;
 	EAmbientLightingVolumeShape VolumeShape;

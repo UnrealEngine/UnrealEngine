@@ -2155,7 +2155,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				, CaptureSize
 				, bGenerateMips
 				, GenerateMipsParams
-				, AmbientLightingVolumeComponent = CaptureComponent->AmbientLightingVolumeComponent
+				, bIsAmbientLightingVolumeCapture = CaptureComponent->AmbientLightingVolumeComponent != nullptr
+				, AmbientLightingVolumeId = CaptureComponent->AmbientLightingVolumeComponent ? CaptureComponent->AmbientLightingVolumeComponent->CaptureRecord.Id : FAmbientLightingVolumeCaptureId()
 				, bDoesRuntimeCaptureContributeDiffuse
 				, TimeSliceMask
 				, TimeSliceFirst
@@ -2163,10 +2164,10 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		{
 			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 			int32 AmbientLightingVolumeReflectionCaptureIndex = INDEX_NONE;
-			if (AmbientLightingVolumeComponent)
+			if (bIsAmbientLightingVolumeCapture)
 			{
 				// Assume allocation of the reflection state may have failed, and skip rendering
-				FCaptureComponentSceneState* CaptureSceneState = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(AmbientLightingVolumeComponent);
+				FCaptureComponentSceneState* CaptureSceneState = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(AmbientLightingVolumeId);
 				if (!CaptureSceneState)
 				{
 					return false;
@@ -2265,7 +2266,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					// The cubemap slot now holds freshly-rendered content, so the capture may be used for shading.  Re-find the state here
 					// rather than reusing the earlier pointer, since the cache may have been mutated (and its TMap storage relocated) during
 					// scene rendering above.  Mark that captures have changed, so SortedCaptures get rebuilt.
-					if (FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(AmbientLightingVolumeComponent))
+					if (FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(AmbientLightingVolumeId))
 					{
 						if (!StateForShading->bRenderedForShading)
 						{

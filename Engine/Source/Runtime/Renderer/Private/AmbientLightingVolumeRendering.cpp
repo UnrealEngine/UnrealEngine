@@ -382,12 +382,9 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmb
 		ReflectionSceneData.PendingCubemapFills.AddUnique(VolumeProxy->ComponentGT);
 	}
 
-	// Component is passed to the render thread but only as a key, and should not be dereferenced
-	const UAmbientLightingVolumeComponent* ComponentKey = VolumeProxy->ComponentGT;
-
 	// The extension is allocated for the lifetime of the scene, so capturing it is as safe as capturing the scene was.
 	ENQUEUE_RENDER_COMMAND(FActivateRuntimeReflectionCaptureCommand)(
-		[this, VolumeProxy, ComponentKey](FRHICommandListBase& RHICmdList)
+		[this, VolumeProxy](FRHICommandListBase& RHICmdList)
 	{
 		// Already in the consume paths -- reactivating an active volume is a no-op (register-time add then a budget re-activate).
 		if (VolumeProxy->PackedIndex != INDEX_NONE)
@@ -408,7 +405,7 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmb
 
 		// Suppress shading until the timesliced capture has produced a full cubemap. A reactivated volume
 		// re-allocates a slot and re-renders, so any prior bRenderedForShading state must not leak through the fade-in.
-		if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+		if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(VolumeProxy->Id))
 		{
 			State->bRenderedForShading = false;
 			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
@@ -438,30 +435,27 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FA
 	// Reset runtime capture related values to defaults, so it starts at a fresh state if it is reactivated
 	VolumeProxy->ComponentGT->RuntimeCaptureResetState();
 
-	// Component is passed to the render thread but only as a key, and should not be dereferenced
-	const UAmbientLightingVolumeComponent* ComponentKey = VolumeProxy->ComponentGT;
-
 	ENQUEUE_RENDER_COMMAND(FDeactivateRuntimeReflectionCaptureCommand)(
-		[this, VolumeProxy, ComponentKey](FRHICommandListBase&)
+		[this, VolumeProxy, Id = VolumeProxy->Id](FRHICommandListBase&)
 	{
 		// Free any in-flight refresh blend owned by this volume so its reserved slot becomes available again.
 		for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
 		{
-			if (Entry.OwningComponent == ComponentKey)
+			if (Entry.OwnerId == Id)
 			{
 				Entry = {};
 			}
 		}
 
 		// Release the cubemap slot and shading state this volume owns, mirroring the baked ReleaseReflectionCubemap.
-		if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+		if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
 		{
 			bool bReleaseSlot = true;
 
 			// A shared slot is only released with its last member.
 			if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
 			{
-				SharedSlot->Members.RemoveSingleSwap(ComponentKey);
+				SharedSlot->Members.RemoveSingleSwap(Id);
 
 				bReleaseSlot = SharedSlot->Members.IsEmpty();
 				if (bReleaseSlot)
@@ -475,7 +469,7 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FA
 				ReflectionSceneData.CubemapArraySlotsUsed[State->CubemapIndex] = false;
 			}
 
-			ReflectionSceneData.AllocatedAmbientLightingVolumeState.Remove(ComponentKey);
+			ReflectionSceneData.AllocatedAmbientLightingVolumeState.Remove(Id);
 			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 		}
 

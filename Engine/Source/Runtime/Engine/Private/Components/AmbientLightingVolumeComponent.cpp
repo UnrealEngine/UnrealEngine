@@ -12,6 +12,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
 #include "RenderingThread.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/UObjectIterator.h"
 
@@ -97,6 +98,7 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
 		&& (bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None))
 	{
+		CaptureRecord.Id = { UE::StateStream::Private::MakeEntitySerial() };
 		SceneProxy = CreateSceneProxy();
 		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
 	}
@@ -129,6 +131,7 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 		// RemoveAmbientLightingVolume will enqueue deletion of the SceneProxy on the render thread
 		GetWorld()->Scene->RemoveAmbientLightingVolume(SceneProxy);
 		SceneProxy = nullptr;
+		CaptureRecord = {};
 	}
 }
 
@@ -332,7 +335,7 @@ void UAmbientLightingVolumeComponent::RuntimeCaptureFadeIn(double Now, float Fro
 	RuntimeFade.StartValue = FromValue;
 	RuntimeFade.TargetValue = 1.0f;
 	RuntimeFade.StartTime = Now;
-	FadeEntries.Add({ RuntimeFade, this });
+	FadeEntries.Add({ RuntimeFade, CaptureRecord.Id });
 }
 
 void UAmbientLightingVolumeComponent::RuntimeCaptureFadeOut(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
@@ -340,7 +343,7 @@ void UAmbientLightingVolumeComponent::RuntimeCaptureFadeOut(double Now, float Fr
 	RuntimeFade.StartValue = FromValue;
 	RuntimeFade.TargetValue = 0.0f;
 	RuntimeFade.StartTime = Now;
-	FadeEntries.Add({ RuntimeFade, this });
+	FadeEntries.Add({ RuntimeFade, CaptureRecord.Id });
 }
 
 void UAmbientLightingVolumeComponent::RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& FadeEntries)
@@ -348,7 +351,7 @@ void UAmbientLightingVolumeComponent::RuntimeCaptureFadeSet(float Value, TArray<
 	RuntimeFade.StartValue = Value;
 	RuntimeFade.TargetValue = Value;
 	RuntimeFade.StartTime = 0.0;
-	FadeEntries.Add({ RuntimeFade, this });
+	FadeEntries.Add({ RuntimeFade, CaptureRecord.Id });
 }
 
 
@@ -426,7 +429,7 @@ void UAmbientLightingVolumeComponent::RequestEditorRecapture()
 
 FAmbientLightingVolumeSceneProxy* UAmbientLightingVolumeComponent::CreateSceneProxy()
 {
-	return new FAmbientLightingVolumeSceneProxy(this);
+	return new FAmbientLightingVolumeSceneProxy(this, CaptureRecord.Id);
 }
 
 #if WITH_EDITOR

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AmbientLightingVolumeCaptureId.h"
 #include "Containers/SparseArray.h"
 #include "Hash/xxhash.h"
 #include "Math/DoubleFloat.h"
@@ -283,16 +284,16 @@ public:
 	/** Rendering thread map from reflection capture components (baked captures) to scene state. This allows storage of RT state that needs to persist through a component re-register. */
 	FReflectionCaptureCache AllocatedReflectionCaptureState;
 
-	/** Rendering thread map from ambient lighting volumes components (runtime captures) to scene state. We can use a simple map since we don't need to track baked data. */
-	TMap<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState> AllocatedAmbientLightingVolumeState;
+	/** Rendering thread map from ambient lighting volumes (runtime captures), by FAmbientLightingVolumeSceneProxy::Id, to scene state. We can use a simple map since we don't need to track baked data. */
+	TMap<FAmbientLightingVolumeCaptureId, FCaptureComponentSceneState> AllocatedAmbientLightingVolumeState;
 
 	/** A cubemap array slot shared by SpecifiedCubemap volumes with equal SharedCubemapHash. */
 	struct FSharedCubemapSlot
 	{
 		int32 CubemapIndex = INDEX_NONE;
 
-		/** Keys into AllocatedAmbientLightingVolumeState; not dereferenced. */
-		TArray<const UAmbientLightingVolumeComponent*> Members;
+		/** Keys into AllocatedAmbientLightingVolumeState. */
+		TArray<FAmbientLightingVolumeCaptureId> Members;
 
 		/** True once the cubemap has been filled, including diffuse calculation if the capture is using diffuse. */
 		bool bFilled = false;
@@ -409,11 +410,11 @@ public:
 	/**
 	 * One entry per reserved smooth blend source slot in the cubemap array (the reserved tail just past MaxAllocatedReflectionCubemapsGameThread).
 	 * Includes the slot index of the source cube map in the array, and the wall-clock time the blend started (negative until the timesliced
-	 * capture completes, after which the fade clock starts).  An entry with OwningComponent == nullptr is free.
+	 * capture completes, after which the fade clock starts).  An entry with an invalid OwnerId is free.
 	 */
 	struct FSmoothBlendEntry
 	{
-		UAmbientLightingVolumeComponent* OwningComponent = nullptr;
+		FAmbientLightingVolumeCaptureId OwnerId;
 		int32 SourceCubemapArrayIndex = INDEX_NONE;
 		double BlendStartTime = -1.0;
 	};

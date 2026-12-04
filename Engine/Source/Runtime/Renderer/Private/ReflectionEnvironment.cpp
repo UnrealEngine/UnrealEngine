@@ -554,8 +554,8 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 		RemapCubemapSlot(*AllocatedReflectionCaptureState.Find(Components[i]));
 	}
 
-	// Runtime volumes, keyed by component pointer in the parallel store.
-	for (TPair<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState>& Pair : AllocatedAmbientLightingVolumeState)
+	// Runtime volumes, keyed by proxy Id in the parallel store.
+	for (TPair<FAmbientLightingVolumeCaptureId, FCaptureComponentSceneState>& Pair : AllocatedAmbientLightingVolumeState)
 	{
 		RemapCubemapSlot(Pair.Value);
 	}
@@ -600,7 +600,7 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 			Entry.SourceCubemapArrayIndex = ReservedTailRemapping[LogicalReservedIndex];
 			if (Entry.SourceCubemapArrayIndex == INDEX_NONE)
 			{
-				Entry.OwningComponent = nullptr;
+				Entry.OwnerId = {};
 				Entry.BlendStartTime = -1.0;
 			}
 		}
@@ -679,7 +679,7 @@ FCaptureComponentSceneState* FReflectionEnvironmentSceneData::FindShadingState(c
 {
 	if (Proxy->IsAmbientLightingVolume())
 	{
-		return AllocatedAmbientLightingVolumeState.Find(static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->ComponentGT);
+		return AllocatedAmbientLightingVolumeState.Find(static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->Id);
 	}
 
 	return AllocatedReflectionCaptureState.Find(static_cast<const FReflectionCaptureProxy*>(Proxy)->ComponentGT);

@@ -118,12 +118,13 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 	}
 }
 
-FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent)
+FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent, FAmbientLightingVolumeCaptureId InId)
 	: FReflectionCaptureProxyBase(
 		InComponent->CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap
 			? EReflectionCaptureFillMode::RuntimeCubemapCopy
 			: EReflectionCaptureFillMode::RuntimeSceneCapture)
 	, ComponentGT(InComponent)
+	, Id(InId)
 {
 	// Common reflection-capture settings
 	PackedIndex = INDEX_NONE;

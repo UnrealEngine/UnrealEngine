@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AmbientLightingVolumeCaptureId.h"
 #include "Components/SceneComponent.h"
 #include "Math/Color.h"
 #include "AmbientLightingVolumeComponent.generated.h"
@@ -289,10 +290,10 @@ private:
 	};
 	FRuntimeFade RuntimeFade;
 
-	/** Struct that handles propagation of fade state to render thread.  Comp is not dereferenced, just used as a key for state lookup. */
+	/** Propagates fade state to the render thread, keyed by CaptureRecord.Id. */
 	struct FRuntimeFadeEntry : FRuntimeFade
 	{
-		const UAmbientLightingVolumeComponent* Comp;
+		FAmbientLightingVolumeCaptureId Id;
 	};
 
 	/** When true, the capture will be prioritized for update on the next frame, then this flag is cleared. */
@@ -314,6 +315,13 @@ private:
 
 	/** The rendering thread's mirror of this ambient lighting volume. */
 	FAmbientLightingVolumeSceneProxy* SceneProxy;
+
+	/** Game thread copy of the current render state's keys, read by the capture budget and the scene capture. */
+	struct FCaptureRecord
+	{
+		FAmbientLightingVolumeCaptureId Id;
+	};
+	FCaptureRecord CaptureRecord;
 
 	/** Reset all runtime capture related state. */
 	void RuntimeCaptureResetState()

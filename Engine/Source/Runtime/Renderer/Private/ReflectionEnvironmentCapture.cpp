@@ -718,15 +718,14 @@ static int32 FindOrAllocateBakedCubemapIndex(FScene* Scene, const UReflectionCap
 
 static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
-	// Component is only used as a key, and should not be dereferenced
-	const UAmbientLightingVolumeComponent* Component = VolumeProxy->ComponentGT;
+	const FAmbientLightingVolumeCaptureId Id = VolumeProxy->Id;
 	const FXxHash64& SharedCubemapHash = VolumeProxy->SharedCubemapHash;
 
 	int32 CubemapIndex = INDEX_NONE;
 	FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 
 	// Try to find an existing capture index for this volume
-	if (const FCaptureComponentSceneState* CaptureSceneStatePtr = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Component))
+	if (const FCaptureComponentSceneState* CaptureSceneStatePtr = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
 	{
 		CubemapIndex = CaptureSceneStatePtr->CubemapIndex;
 	}
@@ -758,12 +757,12 @@ static int32 FindOrAllocateRuntimeCubemapIndex(FScene* Scene, const FAmbientLigh
 		{
 			// Update shared slot information and add it to the new state
 			SharedSlot->CubemapIndex = CubemapIndex;
-			SharedSlot->Members.Add(Component);
+			SharedSlot->Members.Add(Id);
 
 			NewState.SharedCubemapHash = SharedCubemapHash;
 		}
 
-		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Add(Component, NewState);
+		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Add(Id, NewState);
 		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 
 		check(CubemapIndex < GetMaxNumReflectionCaptures(Scene->GetShaderPlatform()) - ReflectionSceneData.CubemapArray.GetNumReservedCubemaps());
@@ -1344,9 +1343,9 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 			? ReflectionSceneData.SharedCubemapSlots.Find(StateAfterFill->SharedCubemapHash)
 			: nullptr;
 
-		auto MarkRenderedForShading = [&ReflectionSceneData](const UAmbientLightingVolumeComponent* FilledComponent)
+		auto MarkRenderedForShading = [&ReflectionSceneData](FAmbientLightingVolumeCaptureId FilledId)
 		{
-			FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FilledComponent);
+			FCaptureComponentSceneState* StateForShading = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FilledId);
 			if (StateForShading && !StateForShading->bRenderedForShading)
 			{
 				StateForShading->bRenderedForShading = true;
@@ -1359,21 +1358,21 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 			SharedSlotAfterFill->bFilled = true;
 
 			// Mark all members sharing a slot as rendered for shading when the slot is filled.
-			for (const UAmbientLightingVolumeComponent* Member : SharedSlotAfterFill->Members)
+			for (FAmbientLightingVolumeCaptureId Member : SharedSlotAfterFill->Members)
 			{
 				MarkRenderedForShading(Member);
 			}
 		}
 		else
 		{
-			MarkRenderedForShading(VolumeProxy->ComponentGT);
+			MarkRenderedForShading(VolumeProxy->Id);
 		}
 	});
 }
 
 void FReflectionEnvironmentSceneExtension::RefreshAllAmbientLightingVolumeWithDiffuseCapture()
 {
-	TArray<const UAmbientLightingVolumeComponent*> SharedSlotsToReset;
+	TArray<FAmbientLightingVolumeCaptureId> SharedSlotsToReset;
 
 	for (UAmbientLightingVolumeComponent* Comp : ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread)
 	{
@@ -1387,7 +1386,7 @@ void FReflectionEnvironmentSceneExtension::RefreshAllAmbientLightingVolumeWithDi
 			// Queue a renew for source cubemap.
 			ReflectionSceneData.PendingCubemapFills.AddUnique(Comp);
 			// Its shared slot must also be marked unfilled on the render thread,
-			SharedSlotsToReset.Add(Comp);
+			SharedSlotsToReset.Add(Comp->CaptureRecord.Id);
 		}
 		else
 		{
@@ -1404,10 +1403,9 @@ void FReflectionEnvironmentSceneExtension::RefreshAllAmbientLightingVolumeWithDi
 			// ReflectionSceneData has scene lifetime so this is safe.
 			FReflectionEnvironmentSceneData& RenderThreadSceneData = ReflectionSceneData;
 
-			// Components are only used as keys, and should not be dereferenced
-			for (const UAmbientLightingVolumeComponent* ComponentKey : SharedSlotsToReset)
+			for (FAmbientLightingVolumeCaptureId Id : SharedSlotsToReset)
 			{
-				if (const FCaptureComponentSceneState* State = RenderThreadSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+				if (const FCaptureComponentSceneState* State = RenderThreadSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
 				{
 					if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? RenderThreadSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
 					{
@@ -1458,7 +1456,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 	// will get a reserved-tail blend slot allocated on the render thread (if free), the current cubemap copied into it,
 	// and the cross-fade clock started when the new render lands.  If no slot is free or the feature is disabled,
 	// the refresh pops without blending.
-	TArray<UAmbientLightingVolumeComponent*> SmoothBlendQueue;
+	TArray<FAmbientLightingVolumeCaptureId> SmoothBlendQueue;
 
 	// The editor world keeps ticking in the background while PIE is running. Skip runtime capture refresh work
 	// in the editor scene whenever any PIE world is active, to eliminate the performance hit, and simplify debugging
@@ -1727,7 +1725,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					{
 						for (const UAmbientLightingVolumeComponent::FRuntimeFadeEntry& FadeEntry : FadeEntries)
 						{
-							if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FadeEntry.Comp))
+							if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FadeEntry.Id))
 							{
 								State->FadeStartValue = FadeEntry.StartValue;
 								State->FadeTargetValue = FadeEntry.TargetValue;
@@ -1847,7 +1845,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 		{
 			if (CVarReflectionCaptureRuntimeSmoothBlendSlots.GetValueOnGameThread() > 0 && RuntimeCaptureToUpdate->RuntimeLastRenderedFrame != 0)
 			{
-				SmoothBlendQueue.Add(RuntimeCaptureToUpdate);
+				SmoothBlendQueue.Add(RuntimeCaptureToUpdate->CaptureRecord.Id);
 			}
 			RuntimeCaptureToUpdate->bSmoothBlendRequested = false;
 		}
@@ -1868,7 +1866,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					// before RuntimeLastRenderedFrame is written below.
 					if (FastComp->RuntimeLastRenderedFrame != 0 && bSmoothBlendEnabled)
 					{
-						SmoothBlendQueue.Add(FastComp);
+						SmoothBlendQueue.Add(FastComp->CaptureRecord.Id);
 					}
 					FastComp->bSmoothBlendRequested = false;
 				}
@@ -2101,7 +2099,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					{
 						if ((*It)->RuntimeLastRenderedFrame)
 						{
-							RuntimeCaptures.Add({ (*It)->RuntimeFade, *It });
+							RuntimeCaptures.Add({ (*It)->RuntimeFade, (*It)->CaptureRecord.Id });
 							RuntimeCaptureProxies.Add((*It)->SceneProxy);
 						}
 					}
@@ -2129,7 +2127,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						const UAmbientLightingVolumeComponent::FRuntimeFadeEntry& FadeEntry = RuntimeCaptures[RuntimeCaptureIndex];
 						FindOrAllocateRuntimeCubemapIndex(&Scene, RuntimeCaptureProxies[RuntimeCaptureIndex]);
 
-						if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FadeEntry.Comp))
+						if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(FadeEntry.Id))
 						{
 							// Don't modify the render state if the target value and start time already match, implying the values
 							// were already mirrored.  Needs to be conditional, as we don't want to modify StartValue, which
@@ -2232,7 +2230,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 								State->bRenderedForShading = false;
 							}
 						}
-						for (TPair<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState>& Pair : ReflectionSceneData.AllocatedAmbientLightingVolumeState)
+						for (TPair<FAmbientLightingVolumeCaptureId, FCaptureComponentSceneState>& Pair : ReflectionSceneData.AllocatedAmbientLightingVolumeState)
 						{
 							Pair.Value.bRenderedForShading = false;
 						}
@@ -2302,9 +2300,9 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						struct FCopyJob { int32 SrcSlot; int32 DstSlot; };
 						TArray<FCopyJob, TInlineAllocator<GMaxRuntimeReflectionCaptureSmoothBlendSlots>> CopyJobs;
 
-						for (UAmbientLightingVolumeComponent* Comp : SmoothBlendQueue)
+						for (FAmbientLightingVolumeCaptureId Id : SmoothBlendQueue)
 						{
-							const FCaptureComponentSceneState* State = Data.AllocatedAmbientLightingVolumeState.Find(Comp);
+							const FCaptureComponentSceneState* State = Data.AllocatedAmbientLightingVolumeState.Find(Id);
 							if (!State || State->CubemapIndex < 0)
 							{
 								continue;  // capture not allocated; pop without blend
@@ -2315,7 +2313,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 							// discarding the in-flight cross-fade rather than stacking blends.
 							for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Existing : Data.RuntimeSmoothBlendSlots)
 							{
-								if (Existing.OwningComponent == Comp)
+								if (Existing.OwnerId == Id)
 								{
 									Existing = {};
 								}
@@ -2324,7 +2322,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 							int32 FreeSlotIdx = INDEX_NONE;
 							for (int32 i = 0; i < Data.RuntimeSmoothBlendSlots.Num(); i++)
 							{
-								if (Data.RuntimeSmoothBlendSlots[i].OwningComponent == nullptr)
+								if (!Data.RuntimeSmoothBlendSlots[i].OwnerId.IsValid())
 								{
 									FreeSlotIdx = i;
 									break;
@@ -2339,7 +2337,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 							const int32 ReservedSlotPhysical = NewRegularEnd + FreeSlotIdx;
 
 							FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry = Data.RuntimeSmoothBlendSlots[FreeSlotIdx];
-							Entry.OwningComponent = Comp;
+							Entry.OwnerId = Id;
 							Entry.SourceCubemapArrayIndex = ReservedSlotPhysical;
 							Entry.BlendStartTime = -1.0;  // stamped on render-thread once the new render lands
 
@@ -2544,28 +2542,32 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 					// Stamp BlendStartTime for any in-flight refresh blend whose render lands this frame.  For fast renders
 					// every face is in this frame; for timesliced renders, completion is the frame whose timeslice ends at
 					// face CubeFace_MAX.  Until BlendStartTime is positive the shader keeps the source at 100%.
-					TArray<UAmbientLightingVolumeComponent*, TInlineAllocator<4>> CompletedRefreshComponents;
+					TArray<FAmbientLightingVolumeCaptureId, TInlineAllocator<4>> CompletedRefreshIds;
 					for (const FRenderEntry& Entry : RenderList)
 					{
 						if (Entry.TimesliceFirst + Entry.TimesliceCount >= CubeFace_MAX)
 						{
-							CompletedRefreshComponents.Add(Entry.Component);
+							// CaptureScene's SendAllEndOfFrameUpdates can destroy the render state; an invalid id would stamp every free slot.
+							if (Entry.Component->CaptureRecord.Id.IsValid())
+							{
+								CompletedRefreshIds.Add(Entry.Component->CaptureRecord.Id);
+							}
 							Entry.Component->bRefreshInFlight = false;
 						}
 					}
 
-					if (CompletedRefreshComponents.Num() > 0)
+					if (CompletedRefreshIds.Num() > 0)
 					{
 						const double Now = FApp::GetCurrentTime();
 						ENQUEUE_RENDER_COMMAND(StampRefreshBlendStartTime)(
-							[this, CompletedComponents = TArray<UAmbientLightingVolumeComponent*>(CompletedRefreshComponents), Now](FRHICommandListBase&)
+							[this, CompletedIds = TArray<FAmbientLightingVolumeCaptureId>(CompletedRefreshIds), Now](FRHICommandListBase&)
 							{
 								FReflectionEnvironmentSceneData& Data = ReflectionSceneData;
-								for (UAmbientLightingVolumeComponent* Comp : CompletedComponents)
+								for (FAmbientLightingVolumeCaptureId Id : CompletedIds)
 								{
 									for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : Data.RuntimeSmoothBlendSlots)
 									{
-										if (Entry.OwningComponent == Comp && Entry.BlendStartTime < 0.0)
+										if (Entry.OwnerId == Id && Entry.BlendStartTime < 0.0)
 										{
 											Entry.BlendStartTime = Now;
 										}

@@ -725,7 +725,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 	const float RefreshBlendDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeSmoothBlendTime.GetValueOnRenderThread());
 	for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
 	{
-		if (Entry.OwningComponent != nullptr && Entry.BlendStartTime >= 0.0)
+		if (Entry.OwnerId.IsValid() && Entry.BlendStartTime >= 0.0)
 		{
 			const float Elapsed = (float)(CurrentTime - Entry.BlendStartTime);
 			if (RefreshBlendDuration <= 0.0f || Elapsed >= RefreshBlendDuration)
@@ -773,12 +773,12 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 			// Only runtime volumes are re-rendered in place, so a baked capture never owns a blend slot.
 			if (CurrentCapture->FillMode == EReflectionCaptureFillMode::RuntimeSceneCapture)
 			{
-				const UAmbientLightingVolumeComponent* BlendComponent = static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->ComponentGT;
+				const FAmbientLightingVolumeCaptureId BlendOwnerId = static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->Id;
 
 				for (int32 SlotIdx = 0; SlotIdx < ReflectionSceneData.RuntimeSmoothBlendSlots.Num(); SlotIdx++)
 				{
 					const FReflectionEnvironmentSceneData::FSmoothBlendEntry& Slot = ReflectionSceneData.RuntimeSmoothBlendSlots[SlotIdx];
-					if (Slot.OwningComponent == BlendComponent && Slot.SourceCubemapArrayIndex >= 0)
+					if (Slot.OwnerId == BlendOwnerId && Slot.SourceCubemapArrayIndex >= 0)
 					{
 						float BlendAlpha = 1.0f;
 						if (Slot.BlendStartTime >= 0.0)
