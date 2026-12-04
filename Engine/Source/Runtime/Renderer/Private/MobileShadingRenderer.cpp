@@ -1613,7 +1613,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (!bRenderShadowsAfterPrepass)
 		{
 			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
-			CachedView = nullptr;
 			GraphBuilder.AddDispatchHint();
 		}
 		ExternalAccessQueue.Submit(GraphBuilder);
@@ -1630,7 +1629,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bShadowOnlyTimeslice)
 		{
 			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
-			CachedView = nullptr;
 			ExternalAccessQueue.Submit(GraphBuilder);
 		}
 
@@ -1881,7 +1879,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 			// Render shadows after the prepass so we can overap async compute work with shadows
 			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
-			CachedView = nullptr;
 			GraphBuilder.AddDispatchHint();
 			ExternalAccessQueue.Submit(GraphBuilder);
 		}
@@ -3602,30 +3599,19 @@ void FMobileSceneRenderer::UpdateDirectionalLightUniformBuffers(FRDGBuilder& Gra
 	}
 	CachedView = &View;
 
-	const bool bRenderDirectionalLights = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting && ViewFamily.EngineShowFlags.DirectionalLights;
-	const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
-
-	TArray<FMobileDirectionalLightShaderParameters, SceneRenderingAllocator>& DirectionalLightParams = GraphBuilder.AllocArray<FMobileDirectionalLightShaderParameters>();
-	DirectionalLightParams.SetNum(NUM_LIGHTING_CHANNELS);
-
-	TStaticArray<FRHIUniformBuffer*, NUM_LIGHTING_CHANNELS> UniformBuffers;
-	for (int32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ++ChannelIdx)
+	AddPass(GraphBuilder, RDG_EVENT_NAME("UpdateDirectionalLightUniformBuffers"), [this, &View](FRHICommandListImmediate& RHICmdList)
 	{
-		if (bRenderDirectionalLights)
+		const bool bRenderDirectionalLights = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting && ViewFamily.EngineShowFlags.DirectionalLights;
+		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
+		// Fill in the other entries based on the lights
+		for (int32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 		{
-			SetupMobileDirectionalLightUniformParameters(*Scene, View, VisibleLightInfos, ChannelIdx, bDynamicShadows, DirectionalLightParams[ChannelIdx]);
-		}
-
-		UniformBuffers[ChannelIdx] = Scene->UniformBuffers.MobileDirectionalLightUniformBuffers[ChannelIdx + 1].GetReference();
-	}
-
-	const TArrayView<const FMobileDirectionalLightShaderParameters> DirectionalLightParamsView = MakeArrayView(DirectionalLightParams);
-
-	AddPass(GraphBuilder, RDG_EVENT_NAME("UpdateDirectionalLightUniformBuffers"), [UniformBuffers, DirectionalLightParamsView](FRDGAsyncTask, FRHICommandList& RHICmdList)
-	{
-		for (int32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ++ChannelIdx)
-		{
-			RHICmdList.UpdateUniformBuffer(UniformBuffers[ChannelIdx], &DirectionalLightParamsView[ChannelIdx]);
+			FMobileDirectionalLightShaderParameters Params;
+			if (bRenderDirectionalLights)
+			{
+				SetupMobileDirectionalLightUniformParameters(*Scene, View, VisibleLightInfos, ChannelIdx, bDynamicShadows, Params);
+			}
+			Scene->UniformBuffers.MobileDirectionalLightUniformBuffers[ChannelIdx + 1].UpdateUniformBufferImmediate(RHICmdList, Params);
 		}
 	});
 }
