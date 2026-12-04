@@ -41,7 +41,8 @@ public:
 	 *
 	 * @param BufferSize            Number of events retained before the oldest are dropped (counted in the status).
 	 * @param bCaptureInvalidations Also record Invalidated events for each widget's root Slate widget.
-	 *                              Off by default because a HUD invalidates every frame.
+	 *                              Off by default because a HUD invalidates every frame. For every Slate widget below
+	 *                              the root, with paints and updates, use SlateDebuggerSubsystem.StartWidgetActivityRecording.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|WidgetLogger")
 	UE_API void StartWidgetLifetimeLogging(int32 BufferSize = 16384, bool bCaptureInvalidations = false);

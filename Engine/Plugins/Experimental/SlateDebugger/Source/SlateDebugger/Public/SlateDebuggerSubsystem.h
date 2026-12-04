@@ -5,6 +5,7 @@
 #include "Logging/LogMacros.h"
 #include "NavLogTypes.h"
 #include "SlateNavigationRecorder.h"
+#include "SlateWidgetActivityRecorder.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "SlateDebuggerSubsystem.generated.h"
@@ -14,7 +15,9 @@
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogSlateNav, Log, All);
 
 /**
- * Debugs Slate at runtime. The navigation section records focus changes, navigation attempts
+ * Debugs Slate at runtime. The widget activity section counts, per widget, invalidations with their
+ * reasons, paints, prepasses and updates over a window, to find which widgets redraw, re-layout or
+ * tick every frame and why. The navigation section records focus changes, navigation attempts
  * (with the hit-test candidates considered) and the input that caused them, so an agent can
  * explain why a widget received focus, plus which widget captured the mouse or chose the cursor.
  * Registered focus-context providers (CommonUI, for one) add framework state to each focus
@@ -123,6 +126,44 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Slate|Navigation")
 	UE_API FFocusPathResult GetFocusEventDetail(int64 Seq) const;
 
+	// ---- Widget activity ----
+
+	/**
+	 * Starts counting, per Slate widget, invalidations with their reasons, paints, prepasses and updates (tick,
+	 * active timer, repaint, volatile paint), discarding earlier counts. Read them with GetWidgetActivity. While it
+	 * runs, every painted widget costs a map lookup. In PIE, set bProjectContentOnly to skip editor UI. Raises for an
+	 * option out of range or when every capture is off, and then leaves a running recording untouched.
+	 *
+	 * @param Options What to capture and when to stop. Pass {} for the defaults.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Slate|WidgetActivity")
+	UE_API void StartWidgetActivityRecording(const FSlateWidgetActivityOptions& Options = FSlateWidgetActivityOptions());
+
+	/** Stops counting. The counts stay queryable until ClearWidgetActivity or the next start. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Slate|WidgetActivity")
+	UE_API void StopWidgetActivityRecording();
+
+	/** Discards the counts. A running recording keeps running and counts frames again from zero. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Slate|WidgetActivity")
+	UE_API void ClearWidgetActivity();
+
+	/** Recording status: on or off, whole frames recorded, duration, widgets tracked, events dropped and the options of the last start. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Slate|WidgetActivity")
+	UE_API FSlateWidgetActivityStatus GetWidgetActivityStatus() const;
+
+	/**
+	 * Widgets recorded since the last start or clear, busiest first. A widget whose FramesActive equals FramesRecorded
+	 * did something every whole frame; pass MinFramesActive = FramesRecorded to list only those.
+	 *
+	 * @param WidgetNameFilter Case-insensitive substring of the widget class or debug name. Empty = all.
+	 * @param SortBy           Which count orders the list.
+	 * @param MinFramesActive  Leaves out widgets active on fewer whole frames, 0 or more. 0 keeps all.
+	 * @param MaxCount         Maximum widgets to return, at least 1. NumMatching counts all that matched.
+	 * @param bIncludePath     Adds each live widget's short Slate path (slower).
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Slate|WidgetActivity")
+	UE_API FSlateWidgetActivityResult GetWidgetActivity(const FString& WidgetNameFilter = TEXT(""), ESlateWidgetActivitySort SortBy = ESlateWidgetActivitySort::FramesActive, int32 MinFramesActive = 0, int32 MaxCount = 100, bool bIncludePath = false) const;
+
 	//~ Begin USubsystem
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -137,6 +178,7 @@ public:
 private:
 #if WITH_SLATE_DEBUGGING
 	TUniquePtr<FSlateNavigationRecorder> NavigationRecorder;
+	TUniquePtr<FSlateWidgetActivityRecorder> WidgetActivityRecorder;
 #endif
 };
 

@@ -515,11 +515,11 @@ void FSlateDebuggerSubsystemTest::Define()
 				FScopedScriptExceptionCapture Capture;
 				FScopedScriptExceptionCapture::CallWithinScriptContext([]()
 				{
-					USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("FocusRecieved"));
+					USlateDebuggerSubsystem::Get()->GetFocusEvents(TEXT(""), TEXT("FocusReceived"));
 				});
 				EventTypeMessage = Capture.GetCapturedMessage();
 			}
-			TestTrue(TEXT("Misspelled event type raises"), EventTypeMessage.Contains(TEXT("Unknown EventTypeFilter 'FocusRecieved'")));
+			TestTrue(TEXT("Misspelled event type raises"), EventTypeMessage.Contains(TEXT("Unknown EventTypeFilter 'FocusReceived'")));
 
 			FString CauseMessage;
 			{
@@ -833,5 +833,446 @@ void FSlateDebuggerSubsystemTest::Define()
 		});
 	});
 }
+
+// ---- Widget activity ----
+
+#if WITH_SLATE_DEBUGGING
+#include "Containers/Ticker.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
+#include "Rendering/DrawElements.h"
+#include "SlateWidgetActivityRecorder.h"
+#include "Types/PaintArgs.h"
+#include "Types/ReflectionMetadata.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SWindow.h"
+
+namespace UE::SlateDebugger::Tests
+{
+	/** A widget that can be marked as project content, as Slate marks widgets inside a game viewport. */
+	class SWidgetActivityTestWidget : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SWidgetActivityTestWidget) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs) {}
+		using SWidget::SetIsProjectContent;
+	};
+}
+
+BEGIN_DEFINE_SPEC(
+	FSlateWidgetActivityTest,
+	"Editor.SlateDebugger.WidgetActivity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority)
+
+TSharedPtr<SWindow> PaintWindow;
+
+/** Stand in for SWidget::Paint, which needs a window being drawn; the recorder only reads which widget painted. */
+void SimulatePaint(const TSharedRef<SWidget>& Widget) const;
+FString IdOf(const SWidget& Widget) const;
+/** Every recorded widget; the editor's own widgets can be among them, so tests look theirs up by id. */
+FSlateWidgetActivityResult GetAll(ESlateWidgetActivitySort SortBy = ESlateWidgetActivitySort::FramesActive) const;
+const FSlateWidgetActivity* FindActivity(const FSlateWidgetActivityResult& Result, const FString& WidgetId) const;
+/** The row would dangle once the temporary result is gone. */
+const FSlateWidgetActivity* FindActivity(FSlateWidgetActivityResult&& Result, const FString& WidgetId) const = delete;
+int32 IndexOf(const FSlateWidgetActivityResult& Result, const FString& WidgetId) const;
+/** Runs a call inside a script frame and returns the error it raised, empty when none. */
+FString CaptureScriptError(TFunctionRef<void()> Call) const;
+FString StartError(const FSlateWidgetActivityOptions& Options) const;
+
+END_DEFINE_SPEC(FSlateWidgetActivityTest)
+
+void FSlateWidgetActivityTest::SimulatePaint(const TSharedRef<SWidget>& Widget) const
+{
+	FHittestGrid HittestGrid;
+	const FPaintArgs PaintArgs(PaintWindow.Get(), HittestGrid, FVector2f::ZeroVector, FApp::GetCurrentTime(), FApp::GetDeltaTime());
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(100.f, 100.f), FSlateLayoutTransform());
+	const FSlateWindowElementList ElementList(PaintWindow);
+	FSlateDebugging::BeginWidgetPaint.Broadcast(&Widget.Get(), PaintArgs, Geometry, Geometry.GetLayoutBoundingRect(), ElementList, 0);
+}
+
+FString FSlateWidgetActivityTest::IdOf(const SWidget& Widget) const
+{
+	return NavLogTypes::MakeWidgetRef(&Widget).WidgetId;
+}
+
+FSlateWidgetActivityResult FSlateWidgetActivityTest::GetAll(ESlateWidgetActivitySort SortBy) const
+{
+	return USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT(""), SortBy, 0, FSlateWidgetActivityRecorder::MaxWidgetCap);
+}
+
+const FSlateWidgetActivity* FSlateWidgetActivityTest::FindActivity(const FSlateWidgetActivityResult& Result, const FString& WidgetId) const
+{
+	return Result.Widgets.FindByPredicate([&WidgetId](const FSlateWidgetActivity& Activity)
+	{
+		return Activity.Widget.WidgetId == WidgetId;
+	});
+}
+
+int32 FSlateWidgetActivityTest::IndexOf(const FSlateWidgetActivityResult& Result, const FString& WidgetId) const
+{
+	return Result.Widgets.IndexOfByPredicate([&WidgetId](const FSlateWidgetActivity& Activity)
+	{
+		return Activity.Widget.WidgetId == WidgetId;
+	});
+}
+
+FString FSlateWidgetActivityTest::CaptureScriptError(TFunctionRef<void()> Call) const
+{
+	FScopedScriptExceptionCapture Capture;
+	FScopedScriptExceptionCapture::CallWithinScriptContext([&Call]()
+	{
+		Call();
+	});
+	return Capture.GetCapturedMessage();
+}
+
+FString FSlateWidgetActivityTest::StartError(const FSlateWidgetActivityOptions& Options) const
+{
+	return CaptureScriptError([&Options]()
+	{
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(Options);
+	});
+}
+
+void FSlateWidgetActivityTest::Define()
+{
+	BeforeEach([this]()
+	{
+		PaintWindow = SNew(SWindow).CreateTitleBar(false);
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(FSlateWidgetActivityOptions());
+	});
+
+	AfterEach([this]()
+	{
+		USlateDebuggerSubsystem::Get()->StopWidgetActivityRecording();
+		USlateDebuggerSubsystem::Get()->ClearWidgetActivity();
+		PaintWindow.Reset();
+	});
+
+	It("Counts paints and real prepasses of a widget", [this]()
+	{
+		const TSharedRef<SSpacer> Widget = SNew(SSpacer);
+		SimulatePaint(Widget);
+		SimulatePaint(Widget);
+		Widget->SlatePrepass(1.f);
+
+		const FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Widget));
+		if (TestNotNull(TEXT("Widget recorded"), Activity))
+		{
+			TestEqual(TEXT("Class"), Activity->Widget.ClassName, FString(TEXT("SSpacer")));
+			TestEqual(TEXT("Two paints"), Activity->PaintCount, 2);
+			TestEqual(TEXT("One prepass"), Activity->PrepassCount, 1);
+			TestFalse(TEXT("Alive"), Activity->bDestroyed);
+			TestFalse(TEXT("Editor UI is not project content"), Activity->bProjectContent);
+		}
+	});
+
+	It("Counts invalidations with their reasons, root reasons and the widget that caused them", [this]()
+	{
+		const TSharedRef<SVerticalBox> Parent = SNew(SVerticalBox);
+		const TSharedRef<SButton> Child = SNew(SButton);
+		// A widget that never had a prepass adds Prepass and Layout to any invalidation.
+		Parent->SlatePrepass(1.f);
+		Parent->Invalidate(EInvalidateWidgetReason::Paint);
+		FSlateDebugging::BroadcastWidgetInvalidate(&Parent.Get(), &Child.Get(), EInvalidateWidgetReason::Layout);
+		FSlateDebugging::BroadcastInvalidationRootInvalidate(&Parent.Get(), nullptr, ESlateDebuggingInvalidateRootReason::ChildOrder);
+
+		FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Parent));
+		if (TestNotNull(TEXT("Parent recorded"), Activity))
+		{
+			TestEqual(TEXT("Three invalidations"), Activity->InvalidationCount, 3);
+			TestEqual(TEXT("Widget reasons"), Activity->InvalidationReasons, FString(TEXT("Layout|Paint")));
+			TestEqual(TEXT("Root reasons"), Activity->InvalidationRootReasons, FString(TEXT("ChildOrder")));
+			TestTrue(TEXT("The latest invalidation had no invalidator"), Activity->LastInvalidator.ClassName.IsEmpty());
+		}
+
+		FSlateDebugging::BroadcastWidgetInvalidate(&Parent.Get(), &Child.Get(), EInvalidateWidgetReason::Layout);
+		Result = GetAll();
+		Activity = FindActivity(Result, IdOf(*Parent));
+		if (TestNotNull(TEXT("Parent still recorded"), Activity))
+		{
+			TestEqual(TEXT("The child caused the latest invalidation"), Activity->LastInvalidator.WidgetId, IdOf(*Child));
+			TestEqual(TEXT("Invalidator class"), Activity->LastInvalidator.ClassName, FString(TEXT("SButton")));
+		}
+	});
+
+	It("Counts updates that carry flags with the union of their flags and ignores flagless ones", [this]()
+	{
+		const TSharedRef<SSpacer> Ticking = SNew(SSpacer);
+		const TSharedRef<SSpacer> Idle = SNew(SSpacer);
+		FSlateDebugging::BroadcastWidgetUpdated(&Ticking.Get(), EWidgetUpdateFlags::NeedsTick);
+		FSlateDebugging::BroadcastWidgetUpdatedByPaint(&Ticking.Get(), EWidgetUpdateFlags::NeedsVolatilePaint);
+		FSlateDebugging::BroadcastWidgetUpdatedByPaint(&Ticking.Get(), EWidgetUpdateFlags::None);
+		FSlateDebugging::BroadcastWidgetUpdatedByPaint(&Idle.Get(), EWidgetUpdateFlags::None);
+
+		const FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Ticking));
+		if (TestNotNull(TEXT("Ticking widget recorded"), Activity))
+		{
+			TestEqual(TEXT("Two flagged updates"), Activity->UpdateCount, 2);
+			TestEqual(TEXT("Flags"), Activity->UpdateFlags, FString(TEXT("NeedsTick|NeedsVolatilePaint")));
+		}
+		TestNull(TEXT("A widget with only flagless updates is not recorded"), FindActivity(Result, IdOf(*Idle)));
+	});
+
+	It("Sorts by the chosen count, filters by name case-insensitively and caps the list", [this]()
+	{
+		const TSharedRef<SSpacer> Painter = SNew(SSpacer);
+		const TSharedRef<SButton> Invalidated = SNew(SButton);
+		SimulatePaint(Painter);
+		SimulatePaint(Painter);
+		SimulatePaint(Painter);
+		SimulatePaint(Invalidated);
+		FSlateDebugging::BroadcastWidgetInvalidate(&Invalidated.Get(), nullptr, EInvalidateWidgetReason::Paint);
+		FSlateDebugging::BroadcastWidgetInvalidate(&Invalidated.Get(), nullptr, EInvalidateWidgetReason::Paint);
+
+		const FSlateWidgetActivityResult ByPaints = GetAll(ESlateWidgetActivitySort::Paints);
+		TestTrue(TEXT("Paints put the painter first"), IndexOf(ByPaints, IdOf(*Painter)) != INDEX_NONE
+			&& IndexOf(ByPaints, IdOf(*Painter)) < IndexOf(ByPaints, IdOf(*Invalidated)));
+		const FSlateWidgetActivityResult ByInvalidations = GetAll(ESlateWidgetActivitySort::Invalidations);
+		TestTrue(TEXT("Invalidations put the invalidated widget first"), IndexOf(ByInvalidations, IdOf(*Invalidated)) != INDEX_NONE
+			&& IndexOf(ByInvalidations, IdOf(*Invalidated)) < IndexOf(ByInvalidations, IdOf(*Painter)));
+
+		const FSlateWidgetActivityResult Filtered =
+			USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT("sBUTTON"), ESlateWidgetActivitySort::Paints, 0, 1000);
+		TestNotNull(TEXT("The filter keeps the button"), FindActivity(Filtered, IdOf(*Invalidated)));
+		TestNull(TEXT("The filter drops the spacer"), FindActivity(Filtered, IdOf(*Painter)));
+
+		const FSlateWidgetActivityResult Capped = USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT(""), ESlateWidgetActivitySort::Paints, 0, 1);
+		TestEqual(TEXT("MaxCount caps the list"), Capped.Widgets.Num(), 1);
+		TestTrue(TEXT("NumMatching counts past the cap"), Capped.NumMatching >= 2);
+	});
+
+	It("Keeps a destroyed widget's counts", [this]()
+	{
+		FString DestroyedId;
+		{
+			const TSharedRef<SSpacer> Destroyed = SNew(SSpacer);
+			DestroyedId = IdOf(*Destroyed);
+			SimulatePaint(Destroyed);
+			SimulatePaint(Destroyed);
+		}
+
+		const FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, DestroyedId);
+		if (TestNotNull(TEXT("Destroyed widget still listed"), Activity))
+		{
+			TestTrue(TEXT("Marked destroyed"), Activity->bDestroyed);
+			TestEqual(TEXT("Counts kept"), Activity->PaintCount, 2);
+			TestEqual(TEXT("Class kept"), Activity->Widget.ClassName, FString(TEXT("SSpacer")));
+		}
+	});
+
+	It("Keeps only project content when asked", [this]()
+	{
+		FSlateWidgetActivityOptions Options;
+		Options.bProjectContentOnly = true;
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(Options);
+
+		const TSharedRef<UE::SlateDebugger::Tests::SWidgetActivityTestWidget> Game = SNew(UE::SlateDebugger::Tests::SWidgetActivityTestWidget);
+		const TSharedRef<UE::SlateDebugger::Tests::SWidgetActivityTestWidget> Editor = SNew(UE::SlateDebugger::Tests::SWidgetActivityTestWidget);
+		Game->SetIsProjectContent(true);
+		SimulatePaint(Game);
+		SimulatePaint(Editor);
+
+		const FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Game));
+		TestTrue(TEXT("Project content recorded"), Activity && Activity->bProjectContent && Activity->PaintCount == 1);
+		TestNull(TEXT("Editor UI skipped"), FindActivity(Result, IdOf(*Editor)));
+	});
+
+	It("Records only the captures the options turn on", [this]()
+	{
+		FSlateWidgetActivityOptions Options;
+		Options.bCaptureInvalidations = false;
+		Options.bCapturePaints = false;
+		Options.bCaptureUpdates = false;
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(Options);
+
+		const TSharedRef<SSpacer> Widget = SNew(SSpacer);
+		SimulatePaint(Widget);
+		FSlateDebugging::BroadcastWidgetInvalidate(&Widget.Get(), nullptr, EInvalidateWidgetReason::Paint);
+		FSlateDebugging::BroadcastWidgetUpdated(&Widget.Get(), EWidgetUpdateFlags::NeedsTick);
+		Widget->SlatePrepass(1.f);
+
+		const FSlateWidgetActivityResult Result = GetAll();
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Widget));
+		if (TestNotNull(TEXT("Widget recorded by its prepass"), Activity))
+		{
+			TestEqual(TEXT("Prepass counted"), Activity->PrepassCount, 1);
+			TestEqual(TEXT("Paint ignored"), Activity->PaintCount, 0);
+			TestEqual(TEXT("Invalidation ignored"), Activity->InvalidationCount, 0);
+			TestEqual(TEXT("Update ignored"), Activity->UpdateCount, 0);
+		}
+	});
+
+	It("Reports status, clears, ignores everything once stopped and discards counts on start", [this]()
+	{
+		const TSharedRef<SSpacer> First = SNew(SSpacer);
+		SimulatePaint(First);
+		FSlateWidgetActivityStatus Status = USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus();
+		TestTrue(TEXT("Recording"), Status.bRecording);
+		TestTrue(TEXT("Widget tracked"), Status.NumWidgets >= 1);
+		TestEqual(TEXT("Options of the start"), Status.Options.MaxWidgets, FSlateWidgetActivityOptions().MaxWidgets);
+		TestTrue(TEXT("Duration measured"), Status.DurationSeconds >= 0.0);
+
+		USlateDebuggerSubsystem::Get()->ClearWidgetActivity();
+		Status = USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus();
+		TestEqual(TEXT("Cleared"), Status.NumWidgets, 0);
+		TestTrue(TEXT("Still recording after clear"), Status.bRecording);
+
+		SimulatePaint(First);
+		USlateDebuggerSubsystem::Get()->StopWidgetActivityRecording();
+		const TSharedRef<SSpacer> Late = SNew(SSpacer);
+		SimulatePaint(Late);
+		SimulatePaint(First);
+		const FSlateWidgetActivityResult Result = GetAll();
+		TestFalse(TEXT("Stopped"), USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus().bRecording);
+		TestNull(TEXT("Nothing recorded once stopped"), FindActivity(Result, IdOf(*Late)));
+		const FSlateWidgetActivity* Kept = FindActivity(Result, IdOf(*First));
+		TestTrue(TEXT("Counts stay queryable, without the paint after the stop"), Kept && Kept->PaintCount == 1);
+
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(FSlateWidgetActivityOptions());
+		TestEqual(TEXT("A start discards earlier counts"), USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus().NumWidgets, 0);
+	});
+
+	It("Drops widgets past MaxWidgets and counts their events", [this]()
+	{
+		FSlateWidgetActivityOptions Options;
+		Options.MaxWidgets = FSlateWidgetActivityRecorder::MinWidgetCap;
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(Options);
+
+		TArray<TSharedRef<SSpacer>> Widgets;
+		while (USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus().NumWidgets < Options.MaxWidgets && Widgets.Num() < Options.MaxWidgets)
+		{
+			SimulatePaint(Widgets.Add_GetRef(SNew(SSpacer)));
+		}
+		const TSharedRef<SSpacer> Untracked = SNew(SSpacer);
+		SimulatePaint(Untracked);
+		SimulatePaint(Untracked);
+		SimulatePaint(Widgets[0]);
+
+		const int64 ExpectedDrops = 2;
+		const FSlateWidgetActivityStatus Status = USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus();
+		TestEqual(TEXT("Tracking stops at MaxWidgets"), Status.NumWidgets, Options.MaxWidgets);
+		TestEqual(TEXT("Both events of the untracked widget are dropped"), Status.NumEventsDropped, ExpectedDrops);
+		const FSlateWidgetActivityResult Result = GetAll();
+		TestEqual(TEXT("The result reports the drops too"), Result.NumEventsDropped, ExpectedDrops);
+		TestNull(TEXT("The untracked widget is not listed"), FindActivity(Result, IdOf(*Untracked)));
+		const FSlateWidgetActivity* First = FindActivity(Result, IdOf(*Widgets[0]));
+		TestTrue(TEXT("A tracked widget keeps counting"), First && First->PaintCount == 2);
+	});
+
+	It("Rejects out-of-range options and query arguments, and keeps the running recording", [this]()
+	{
+		AddExpectedError(TEXT("MaxWidgets must be between"), EAutomationExpectedErrorFlags::Contains, 2);
+		AddExpectedError(TEXT("MaxFrames must be between"), EAutomationExpectedErrorFlags::Contains, 2);
+		AddExpectedError(TEXT("Turn on at least one of"), EAutomationExpectedErrorFlags::Contains, 1);
+		AddExpectedError(TEXT("MaxCount must be at least 1"), EAutomationExpectedErrorFlags::Contains, 1);
+		AddExpectedError(TEXT("MinFramesActive must be 0 or more"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		FSlateWidgetActivityOptions Options;
+		Options.MaxWidgets = FSlateWidgetActivityRecorder::MinWidgetCap - 1;
+		TestTrue(TEXT("MaxWidgets below the range raises"), StartError(Options).Contains(TEXT("MaxWidgets must be between")));
+		Options.MaxWidgets = FSlateWidgetActivityRecorder::MaxWidgetCap + 1;
+		TestTrue(TEXT("MaxWidgets above the range raises"), StartError(Options).Contains(TEXT("MaxWidgets must be between")));
+		Options = FSlateWidgetActivityOptions();
+		Options.MaxFrames = -1;
+		TestTrue(TEXT("Negative MaxFrames raises"), StartError(Options).Contains(TEXT("MaxFrames must be between")));
+		Options.MaxFrames = FSlateWidgetActivityRecorder::MaxFrameCap + 1;
+		TestTrue(TEXT("MaxFrames above the range raises"), StartError(Options).Contains(TEXT("MaxFrames must be between")));
+		Options = FSlateWidgetActivityOptions();
+		Options.bCaptureInvalidations = false;
+		Options.bCapturePaints = false;
+		Options.bCapturePrepasses = false;
+		Options.bCaptureUpdates = false;
+		TestTrue(TEXT("Every capture off raises"), StartError(Options).Contains(TEXT("Turn on at least one of")));
+
+		const FSlateWidgetActivityStatus Status = USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus();
+		TestTrue(TEXT("A rejected start leaves the running recording on"), Status.bRecording);
+		TestEqual(TEXT("A rejected start leaves its options"), Status.Options.MaxWidgets, FSlateWidgetActivityOptions().MaxWidgets);
+
+		TestTrue(TEXT("MaxCount 0 raises"), CaptureScriptError([]()
+		{
+			USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT(""), ESlateWidgetActivitySort::Paints, 0, 0);
+		}).Contains(TEXT("MaxCount must be at least 1")));
+		TestTrue(TEXT("Negative MinFramesActive raises"), CaptureScriptError([]()
+		{
+			USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT(""), ESlateWidgetActivitySort::Paints, -1);
+		}).Contains(TEXT("MinFramesActive must be 0 or more")));
+
+		Options = FSlateWidgetActivityOptions();
+		Options.MaxWidgets = FSlateWidgetActivityRecorder::MinWidgetCap;
+		Options.MaxFrames = FSlateWidgetActivityRecorder::MaxFrameCap;
+		TestTrue(TEXT("The range limits are accepted"), StartError(Options).IsEmpty());
+	});
+
+	LatentIt("Stops by itself after MaxFrames whole frames and keeps its counts", FTimespan::FromSeconds(30), [this](const FDoneDelegate& Done)
+	{
+		FSlateWidgetActivityOptions Options;
+		Options.MaxFrames = 2;
+		USlateDebuggerSubsystem::Get()->StartWidgetActivityRecording(Options);
+		const TSharedRef<SSpacer> Widget = SNew(SSpacer);
+		SimulatePaint(Widget);
+
+		// Polling ends before the test times out, so the ticker never outlives the test.
+		const double Deadline = FPlatformTime::Seconds() + 20.0;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, Widget, Deadline](float)
+		{
+			const FSlateWidgetActivityStatus Status = USlateDebuggerSubsystem::Get()->GetWidgetActivityStatus();
+			if (Status.bRecording && FPlatformTime::Seconds() < Deadline)
+			{
+				return true;
+			}
+			TestFalse(TEXT("Stopped by itself"), Status.bRecording);
+			TestEqual(TEXT("Exactly MaxFrames whole frames"), Status.FramesRecorded, 2);
+			const FSlateWidgetActivityResult Result = GetAll();
+			TestEqual(TEXT("Results report the same frames"), Result.FramesRecorded, 2);
+			const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Widget));
+			TestTrue(TEXT("Counts survive the stop"), Activity && Activity->PaintCount == 1);
+			Done.Execute();
+			return false;
+		}));
+	});
+
+	It("Names a widget by its current UMG metadata, also when the widget got it after its first event", [this]()
+	{
+		const TSharedRef<SSpacer> Widget = SNew(SSpacer);
+		SimulatePaint(Widget);
+		Widget->AddMetadata(MakeShared<FReflectionMetaData>(
+			FName("ActivityNamedLater"), USlateDebuggerSubsystem::StaticClass(), nullptr, USlateDebuggerSubsystem::StaticClass()));
+
+		const FSlateWidgetActivityResult Result =
+			USlateDebuggerSubsystem::Get()->GetWidgetActivity(TEXT("activitynamedlater"), ESlateWidgetActivitySort::Paints, 0, 10);
+		const FSlateWidgetActivity* Activity = FindActivity(Result, IdOf(*Widget));
+		TestTrue(TEXT("The filter matches the later name"), Activity && Activity->Widget.DebugName.Contains(TEXT("ActivityNamedLater")));
+	});
+
+	It("Executes the widget activity tools through the registry", [this]()
+	{
+		UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		if (!TestNotNull(TEXT("Registry"), Registry))
+		{
+			return;
+		}
+		AddExpectedError(TEXT("MaxWidgets must be between"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		TFuture<TValueOrError<FString, FString>> Status = Registry->ExecuteTool(
+			UE::ToolsetRegistry::FToolDescriptor{TEXT("SlateDebugger.SlateDebuggerSubsystem"), TEXT("GetWidgetActivityStatus")}, TEXT("{}"));
+		TestTrue(TEXT("Status returns whole frames"),
+			Status.IsReady() && Status.Get().HasValue() && Status.Get().GetValue().Contains(TEXT("framesRecorded")));
+
+		TFuture<TValueOrError<FString, FString>> Rejected = Registry->ExecuteTool(
+			UE::ToolsetRegistry::FToolDescriptor{TEXT("SlateDebugger.SlateDebuggerSubsystem"), TEXT("StartWidgetActivityRecording")},
+			TEXT("{\"options\":{\"maxWidgets\":10}}"));
+		TestTrue(TEXT("A partial options object is checked"),
+			Rejected.IsReady() && Rejected.Get().HasError() && Rejected.Get().GetError().Contains(TEXT("MaxWidgets")));
+	});
+}
+#endif // WITH_SLATE_DEBUGGING
 
 #endif // WITH_DEV_AUTOMATION_TESTS

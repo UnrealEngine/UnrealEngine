@@ -83,6 +83,7 @@ void USlateDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 #if WITH_SLATE_DEBUGGING
 	NavigationRecorder = MakeUnique<FSlateNavigationRecorder>();
+	WidgetActivityRecorder = MakeUnique<FSlateWidgetActivityRecorder>();
 #endif
 }
 
@@ -92,6 +93,7 @@ void USlateDebuggerSubsystem::Deinitialize()
 	// Unsubscribe from FSlateDebugging before the recorder goes away.
 	NavigationRecorder->Stop();
 	NavigationRecorder.Reset();
+	WidgetActivityRecorder.Reset();
 #endif
 	Super::Deinitialize();
 }
@@ -321,5 +323,87 @@ FFocusPathResult USlateDebuggerSubsystem::GetFocusEventDetail(int64 Seq) const
 #else
 	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("GetFocusEventDetail"));
 	return FFocusPathResult{};
+#endif
+}
+
+// ---- Widget activity ----
+
+void USlateDebuggerSubsystem::StartWidgetActivityRecording(const FSlateWidgetActivityOptions& Options)
+{
+#if WITH_SLATE_DEBUGGING
+	if (Options.MaxWidgets < FSlateWidgetActivityRecorder::MinWidgetCap || Options.MaxWidgets > FSlateWidgetActivityRecorder::MaxWidgetCap)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("StartWidgetActivityRecording: MaxWidgets must be between %d and %d widgets, got %d."),
+			FSlateWidgetActivityRecorder::MinWidgetCap, FSlateWidgetActivityRecorder::MaxWidgetCap, Options.MaxWidgets));
+		return;
+	}
+	if (Options.MaxFrames < 0 || Options.MaxFrames > FSlateWidgetActivityRecorder::MaxFrameCap)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("StartWidgetActivityRecording: MaxFrames must be between 0 and %d frames, got %d."),
+			FSlateWidgetActivityRecorder::MaxFrameCap, Options.MaxFrames));
+		return;
+	}
+	if (!Options.bCaptureInvalidations && !Options.bCapturePaints && !Options.bCapturePrepasses && !Options.bCaptureUpdates)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("StartWidgetActivityRecording: Turn on at least one of bCaptureInvalidations, bCapturePaints, ")
+			TEXT("bCapturePrepasses or bCaptureUpdates."));
+		return;
+	}
+
+	WidgetActivityRecorder->Start(Options);
+	UE_LOGF(LogSlateNav, Log, "Widget activity recording started (max widgets=%d, max frames=%d)", Options.MaxWidgets, Options.MaxFrames);
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("StartWidgetActivityRecording"));
+#endif
+}
+
+void USlateDebuggerSubsystem::StopWidgetActivityRecording()
+{
+#if WITH_SLATE_DEBUGGING
+	WidgetActivityRecorder->Stop();
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("StopWidgetActivityRecording"));
+#endif
+}
+
+void USlateDebuggerSubsystem::ClearWidgetActivity()
+{
+#if WITH_SLATE_DEBUGGING
+	WidgetActivityRecorder->Clear();
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("ClearWidgetActivity"));
+#endif
+}
+
+FSlateWidgetActivityStatus USlateDebuggerSubsystem::GetWidgetActivityStatus() const
+{
+#if WITH_SLATE_DEBUGGING
+	return WidgetActivityRecorder->GetStatus();
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("GetWidgetActivityStatus"));
+	return FSlateWidgetActivityStatus{};
+#endif
+}
+
+FSlateWidgetActivityResult USlateDebuggerSubsystem::GetWidgetActivity(const FString& WidgetNameFilter, ESlateWidgetActivitySort SortBy, int32 MinFramesActive, int32 MaxCount, bool bIncludePath) const
+{
+#if WITH_SLATE_DEBUGGING
+	if (!UE::SlateDebugger::Private::ValidateMaxCount(TEXT("GetWidgetActivity"), MaxCount))
+	{
+		return {};
+	}
+	if (MinFramesActive < 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("GetWidgetActivity: MinFramesActive must be 0 or more, got %d."), MinFramesActive));
+		return {};
+	}
+	return WidgetActivityRecorder->Query(WidgetNameFilter, SortBy, MinFramesActive, MaxCount, bIncludePath);
+#else
+	UE::SlateDebugger::Private::RaiseSlateDebuggingCompiledOut(TEXT("GetWidgetActivity"));
+	return FSlateWidgetActivityResult{};
 #endif
 }

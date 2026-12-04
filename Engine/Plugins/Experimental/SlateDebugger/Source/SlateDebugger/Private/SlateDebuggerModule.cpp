@@ -76,6 +76,7 @@ void FSlateDebuggerModule::OnPreExit()
 	if (USlateDebuggerSubsystem* Subsystem = USlateDebuggerSubsystem::Get())
 	{
 		Subsystem->GetNavigationRecorder().Stop();
+		Subsystem->StopWidgetActivityRecording();
 	}
 #endif
 	UnregisterTab();
