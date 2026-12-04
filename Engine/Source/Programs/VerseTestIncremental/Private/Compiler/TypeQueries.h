@@ -5,6 +5,7 @@
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
 
 #include "uLang/Common/Text/UTF8String.h"
@@ -69,10 +70,13 @@ struct FType
 	double FloatMin = 0.0;
 	double FloatMax = 0.0;
 
-	// TODO: the parts, as handles of FType (CTypeType, CArrayType, CGeneratorType, CMapType, CPointerType, CReferenceType, COptionType, CTupleType, CFunctionType, CNamedType)
+	/** Types it is formed from: the element of an Array */
+	TArray<TQueryHandle<FType>> Parts;
+
+	// TODO: the parts of CTypeType, CGeneratorType, CMapType, CPointerType, CReferenceType, COptionType, CTupleType, CFunctionType, CNamedType
 	// TODO: the kinds whose identity is a definition's handle (CClass, CModule, CEnumeration, CUnion, CTypeVariable)
 };
-NESS_REFLECT_STRUCT(, FType, void, Kind, IntMin, IntMax, FloatMin, FloatMax);
+NESS_REFLECT_STRUCT(, FType, void, Kind, IntMin, IntMax, FloatMin, FloatMax, Parts);
 
 // A type that its kind alone says: False, True, Void, Any, Comparable, Logic, Rational, Char8, Char32, Path, Range or Persistable
 void BuiltInTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, ETypeKind Kind);
@@ -82,6 +86,8 @@ void IntTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FIntBo
 
 // The floats from Min to Max. `float` is negative infinity to NaN.
 void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, double Min, double Max);
+
+void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Element);
 
 // `int` and `float`, as values
 FType MakeIntType();

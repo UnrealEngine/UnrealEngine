@@ -16,3 +16,11 @@ ARational<public>:rational = 3
 AnAny<public>:any = 1
 AComparable<public>:comparable = 1
 AVoid<public>:void = 1
+
+# Arrays as a value domain
+IntArray<public>:[]int = array{}
+IntArrayArray:[][]int = array{}
+Char32Array:[]char32 = array{}
+VoidArray:[]void = array{}
+AnyArray:[]any = array{}
+ComparableArray:[]comparable = array{}

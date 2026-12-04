@@ -21,6 +21,9 @@ static constexpr uint32 GIntTypeQueryVersion = 1;
 // 1 - initial version
 static constexpr uint32 GFloatTypeQueryVersion = 1;
 
+// 1 - initial version
+static constexpr uint32 GArrayTypeQueryVersion = 1;
+
 static void RegisterTypeQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&BuiltInTypeQuery, "BuiltInTypeQuery")
@@ -31,6 +34,9 @@ static void RegisterTypeQueries(IQuerySession& Session)
 
 	Session.RegisterQuery(&FloatTypeQuery, "FloatTypeQuery")
 		.SetVersion(GFloatTypeQueryVersion);
+
+	Session.RegisterQuery(&ArrayTypeQuery, "ArrayTypeQuery")
+		.SetVersion(GArrayTypeQueryVersion);
 }
 static const FQueryRegistrar GTypeQueriesRegistrar(&RegisterTypeQueries);
 
@@ -84,6 +90,15 @@ void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, doub
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
+void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Element)
+{
+	FType Type;
+	Type.Kind = ETypeKind::Array;
+	Type.Parts.Add(Element);
+
+	OutHandle.Finalize(MoveTemp(Type));
+}
+
 FType MakeIntType()
 {
 	FType Type;
@@ -100,20 +115,23 @@ FType MakeFloatType()
 	return Type;
 }
 
+PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 TQueryHandle<FType> InternType(IQueryContext& Context, const FType& Type)
 {
-	if (Type.Kind == ETypeKind::Int)
+	switch (Type.Kind)
 	{
+	case ETypeKind::Int:
 		return Context.Execute(IntTypeQuery, Type.IntMin, Type.IntMax);
-	}
-	if (Type.Kind == ETypeKind::Float)
-	{
+	case ETypeKind::Float:
 		return Context.Execute(FloatTypeQuery, Type.FloatMin, Type.FloatMax);
+	case ETypeKind::Array:
+		return Context.Execute(ArrayTypeQuery, Type.Parts[0]);
+	default:
+		// TODO: the other kinds that have parts or are a definition (CSemanticProgram::GetOrCreateOptionType and the like)
+		return Context.Execute(BuiltInTypeQuery, Type.Kind);
 	}
-
-	// TODO: the kinds that have parts or are a definition (CSemanticProgram::GetOrCreateArrayType and the like)
-	return Context.Execute(BuiltInTypeQuery, Type.Kind);
 }
+PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 
 // As CIntType::AsCodeRecursive of the legacy compiler
 static uLang::CUTF8String IntAsCode(const FType& Type)
@@ -199,19 +217,26 @@ static uLang::CUTF8String FloatAsCode(const FType& Type)
 	return Code.MoveToString();
 }
 
+PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 uLang::CUTF8String AsCode(const FType& Type)
 {
-	if (Type.Kind == ETypeKind::Int)
+	switch (Type.Kind)
 	{
+	case ETypeKind::Int:
 		return IntAsCode(Type);
-	}
-	if (Type.Kind == ETypeKind::Float)
-	{
+	case ETypeKind::Float:
 		return FloatAsCode(Type);
-	}
+	case ETypeKind::Array:
+		// As CArrayType::AsCodeRecursive.
+		return uLang::CUTF8String("[]%s", AsCode(*Type.Parts[0].Get()).AsCString());
+	default:
+	{
+		// TODO: the other kinds that have parts or are a definition (their AsCodeRecursive)
+		const char* Name = GetBuiltInTypeName(Type.Kind);
+		check(Name != nullptr);
 
-	// TODO: the kinds that have parts or are a definition (their AsCodeRecursive)
-	const char* Name = GetBuiltInTypeName(Type.Kind);
-	check(Name != nullptr);
-	return Name;
+		return Name;
+	}
+	}
 }
+PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS

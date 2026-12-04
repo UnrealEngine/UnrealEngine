@@ -12,7 +12,8 @@
 #include "uLang/Common/Text/UTF8String.h"
 
 // 1 - initial version
-static constexpr uint32 GTypeExpressionQueryVersion = 1;
+// 2 - an array type former
+static constexpr uint32 GTypeExpressionQueryVersion = 2;
 
 static void RegisterTypeExpressionQueries(IQuerySession& Session)
 {
@@ -20,6 +21,8 @@ static void RegisterTypeExpressionQueries(IQuerySession& Session)
 		.SetVersion(GTypeExpressionQueryVersion);
 }
 static const FQueryRegistrar GTypeExpressionQueriesRegistrar(&RegisterTypeExpressionQueries);
+
+static void AnalyzeTypeExpression(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExpressionBase& Node, FTypeExpression& Result);
 
 // As the TypeAlias case of AnalyzeIdentifier and MaybeFunctionTypes of the legacy compiler
 static void AnalyzeTypeIdentifier(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExprIdentifierUnresolved& Identifier, FTypeExpression& Result)
@@ -66,19 +69,47 @@ static void AnalyzeTypeIdentifier(IQueryContext& Context, const TQueryHandle<FDe
 	Result.PositiveType = BuiltIn.AliasType;
 }
 
+static void AnalyzeArrayTypeFormer(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExprArrayTypeFormer& Former, FTypeExpression& Result)
+{
+	FTypeExpression Element;
+	AnalyzeTypeExpression(Context, Project, Scope, *Former.GetInnerTypeAst(), Element);
+	if (Element.Kind != ETypeExpressionKind::IsType)
+	{
+		// TODO: not handled, or not a type: ErrSemantic_ExpectedType (GetTypeTypes)
+		return;
+	}
+
+	// TODO: an attribute class is not a type of element (ValidateNonAttributeType)
+	Result.Kind = ETypeExpressionKind::IsType;
+	Result.NegativeType = Context.Execute(ArrayTypeQuery, TLazyQueryHandle<FType>(Element.NegativeType));
+	Result.PositiveType = Context.Execute(ArrayTypeQuery, TLazyQueryHandle<FType>(Element.PositiveType));
+}
+
+PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+static void AnalyzeTypeExpression(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExpressionBase& Node, FTypeExpression& Result)
+{
+	switch (Node.GetNodeType())
+	{
+	case VerseInc::EAstNodeType::Identifier_Unresolved:
+		AnalyzeTypeIdentifier(Context, Project, Scope, static_cast<const VerseInc::CExprIdentifierUnresolved&>(Node), Result);
+		break;
+	case VerseInc::EAstNodeType::Invoke_ArrayFormer:
+		AnalyzeArrayTypeFormer(Context, Project, Scope, static_cast<const VerseInc::CExprArrayTypeFormer&>(Node), Result);
+		break;
+	default:
+		// TODO: the other type formers, macros, functions in type position and ErrSemantic_ExpectedType (MaybeFunctionTypes, GetFunctionTypes)
+		break;
+	}
+}
+PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+
 void TypeExpressionQuery(IQueryContext& Context, TOutputHandle<FTypeExpression> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FModuleParts> Scope, SAstNodeRef Expression)
 {
 	const VerseInc::CExpressionBase* Node = Expression.Get();
 	check(Node != nullptr);
 
 	FTypeExpression Result;
-	if (Node->GetNodeType() == VerseInc::EAstNodeType::Identifier_Unresolved)
-	{
-		AnalyzeTypeIdentifier(Context, Project, Scope, static_cast<const VerseInc::CExprIdentifierUnresolved&>(*Node), Result);
-	}
-
-	// TODO: type formers, macros, functions in type position and ErrSemantic_ExpectedType
-	// (AnalyzeExpressionAst with WithResultIsUsedAsType, MaybeFunctionTypes, GetFunctionTypes)
+	AnalyzeTypeExpression(Context, Project, Scope, *Node, Result);
 
 	OutHandle.Finalize(MoveTemp(Result));
 }
