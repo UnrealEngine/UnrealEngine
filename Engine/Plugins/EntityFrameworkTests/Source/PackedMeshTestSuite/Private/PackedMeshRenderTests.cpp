@@ -6,7 +6,7 @@
 // Batch primitives, bounds, transforms, effective descriptors, detail-mode gating, PSO precache, lifetime.
 // Each test builds a transient packed mesh on a detached entity in a Game world (Editor for Visibility).
 //
-// Tests (55):
+// Tests (57):
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
 // | Group | Test                                                                                                        | What it verifies                                         | World     | Packed mesh        |
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
@@ -35,6 +35,8 @@
 // | 7     | EffectiveDescriptor.MarksOnlyBatchesWhoseEffectiveValuesChanged                                             | Shadow off on component -> only casting batch dirty      | Game      | Builder, transient |
 // | 7     | EffectiveDescriptor.LetsAChangedVisibleInRayTracingOverrideEveryBatch                                       | VisibleInRayTracing off on component -> batch untraced   | Game      | Builder, transient |
 // | 7     | EffectiveDescriptor.TakesEveryBatchOutOfRayTracingWhenTheComponentLeavesIt                                  | VisibleInRayTracing off -> batches dirty, desc untraced  | Game      | Builder, transient |
+// | 7     | EffectiveDescriptor.TightensTheBatchInstanceCullDistancesToTheComponentMaxDrawDistance                      | Limit tightens batch end; NeverDistanceCull clears it    | Game      | Builder, transient |
+// | 7     | EffectiveDescriptor.SaturatesAnOutOfRangeComponentMaxDrawDistance                                           | Huge -> end MAX_int32; negative, NaN -> no limit         | Game      | Builder, transient |
 // | 7     | EffectiveDescriptor.RendersABatchBakedFromUntouchedPartsAsAnUntouchedMeshComponentRendersItsMesh            | Untouched parts -> batch renders as plain mesh_component | Game      | Builder, transient |
 // | 7     | EffectiveDescriptor.RendersABatchBakedFromAnEditedPartAsThatPartRendersItsMesh                              | Part contact on, shadow off -> batch keeps both          | Game      | Builder, transient |
 // +-------+-------------------------------------------------------------------------------------------------------------+----------------------------------------------------------+-----------+--------------------+
@@ -115,6 +117,7 @@
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialOverrideNanite.h"
+#include "Math/NumericLimits.h"
 #include "PackedMesh.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "PackedMeshBuilder.h"
@@ -144,10 +147,14 @@
 #include "StateStream/StateStreamGameInterface.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
+#include "UObject/Class.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VersePackedMesh.h"
+#include "VerseVM/VVMNames.h"
 
 #include <atomic>
+#include <limits>
 
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
@@ -1050,6 +1057,74 @@ namespace FPackedMeshRenderTests
 				ENTITY_TEST_EQUAL(TEXT("No rebuilt batch proxy is ray traced"), 0, NumTracedProxies);
 			});
 
+			It("TightensTheBatchInstanceCullDistancesToTheComponentMaxDrawDistance", [this]()
+			{
+				UPackedMesh* PackedMesh = nullptr;
+				verse::mesh_component* MeshComponent = MakePackedMeshEntity(1, 0, PackedMesh);
+				ENTITY_TEST_NOT_NULL(TEXT("The packed mesh entity is created"), MeshComponent);
+				FSoftISMComponentDescriptor FadingBatch;
+				FadingBatch.InstanceStartCullDistance = 4000;
+				FadingBatch.InstanceEndCullDistance = 5000;
+				const FSoftISMComponentDescriptor UnculledBatch;
+				FSoftISMComponentDescriptor Effective;
+
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, FadingBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("No component limit keeps the batch start"), 4000, Effective.InstanceStartCullDistance);
+				ENTITY_TEST_EQUAL(TEXT("No component limit keeps the batch end"), 5000, Effective.InstanceEndCullDistance);
+
+				MeshComponent->SetMaxDrawDistance(3000.0);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, FadingBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A nearer component limit replaces the batch end"), 3000, Effective.InstanceEndCullDistance);
+				ENTITY_TEST_EQUAL(TEXT("A nearer component limit hard-culls"), 0, Effective.InstanceStartCullDistance);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, UnculledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A batch with no end takes the component limit"), 3000, Effective.InstanceEndCullDistance);
+
+				MeshComponent->SetMaxDrawDistance(20000.0);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, FadingBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A farther component limit keeps the batch start"), 4000, Effective.InstanceStartCullDistance);
+				ENTITY_TEST_EQUAL(TEXT("A farther component limit keeps the batch end"), 5000, Effective.InstanceEndCullDistance);
+
+				MeshComponent->SetMaxDrawDistance(0.25);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, UnculledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A limit below 1 cm still culls"), 1, Effective.InstanceEndCullDistance);
+
+				MeshComponent->SetNeverDistanceCull(true);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, FadingBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("NeverDistanceCull clears the start"), 0, Effective.InstanceStartCullDistance);
+				ENTITY_TEST_EQUAL(TEXT("NeverDistanceCull clears the end"), 0, Effective.InstanceEndCullDistance);
+			});
+
+			// A Verse write skips the setter clamp, so the test writes the backing property as a Verse write does
+			It("SaturatesAnOutOfRangeComponentMaxDrawDistance", [this]()
+			{
+				UPackedMesh* PackedMesh = nullptr;
+				verse::mesh_component* MeshComponent = MakePackedMeshEntity(1, 0, PackedMesh);
+				ENTITY_TEST_NOT_NULL(TEXT("The packed mesh entity is created"), MeshComponent);
+				const FName MaxDrawDistanceName = ::Verse::Names::VersePropToUEFName(TEXT("MaxDrawDistance"));
+				FDoubleProperty* MaxDrawDistanceProperty = CastField<FDoubleProperty>(MeshComponent->GetClass()->FindPropertyByName(MaxDrawDistanceName));
+				ENTITY_TEST_NOT_NULL(TEXT("mesh_component has a MaxDrawDistance float field"), MaxDrawDistanceProperty);
+				FSoftISMComponentDescriptor CulledBatch;
+				CulledBatch.InstanceEndCullDistance = 5000;
+				const FSoftISMComponentDescriptor UnculledBatch;
+				FSoftISMComponentDescriptor Effective;
+
+				MeshComponent->SetMaxDrawDistance(TNumericLimits<double>::Max());
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, UnculledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A huge limit saturates the batch end"), MAX_int32, Effective.InstanceEndCullDistance);
+
+				MaxDrawDistanceProperty->SetPropertyValue_InContainer(MeshComponent, -100.0);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, CulledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A negative limit keeps the batch end"), 5000, Effective.InstanceEndCullDistance);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, UnculledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A negative limit leaves an unculled batch unculled"), 0, Effective.InstanceEndCullDistance);
+
+				MaxDrawDistanceProperty->SetPropertyValue_InContainer(MeshComponent, std::numeric_limits<double>::quiet_NaN());
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, CulledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A NaN limit keeps the batch end"), 5000, Effective.InstanceEndCullDistance);
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, UnculledBatch, Effective);
+				ENTITY_TEST_EQUAL(TEXT("A NaN limit leaves an unculled batch unculled"), 0, Effective.InstanceEndCullDistance);
+			});
+
 			// A part left untouched bakes into the default descriptor entry. With the packed component untouched as well,
 			// every value the effective descriptor can take from the component falls back on the batch's own, so the batch
 			// has to hold what an untouched mesh_component draws a plain mesh with: otherwise the packed mesh renders unlike
@@ -1121,6 +1196,7 @@ namespace FPackedMeshRenderTests
 				Part->SetCastContactShadow(true);
 				Part->SetCastShadow(false);
 				Part->SetTranslucencySortPriority(3);
+				Part->SetMaxDrawDistance(3000.0);
 				FSoftISMComponentDescriptor PartDescriptor = FPackedMeshBuildInput::MakeDefaultDescriptor();
 				UE::SceneGraph::PackedMesh::CopyComponentValuesToDescriptor(*Part, PartDescriptor);
 
@@ -1134,6 +1210,7 @@ namespace FPackedMeshRenderTests
 				ENTITY_TEST_TRUE(TEXT("The contact shadow the part turned on is kept"), Effective.bCastContactShadow);
 				ENTITY_TEST_FALSE(TEXT("The shadow the part turned off stays off"), Effective.bCastShadow);
 				ENTITY_TEST_EQUAL(TEXT("The part's sort priority is kept"), 3, Effective.TranslucencySortPriority);
+				ENTITY_TEST_EQUAL(TEXT("The part's max draw distance is kept as the instance end cull distance"), 3000, Effective.InstanceEndCullDistance);
 				ENTITY_TEST_EQUAL(TEXT("A value the part left alone keeps the mesh_component default"), Part->GetReceivesDecals(), static_cast<bool>(Effective.bReceivesDecals));
 			});
 		});

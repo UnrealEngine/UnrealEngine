@@ -5,6 +5,8 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "PackedMesh.h"
 #include "MeshEntityComponent.h"
 #include "Misc/AssertionMacros.h"
@@ -15,6 +17,35 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNames.h"
 #include "VT/RuntimeVirtualTexture.h"
+
+namespace UE::SceneGraph::PackedMesh::Private
+{
+	/** The component's max draw distance as an instance end cull distance, unset when there is no limit. */
+	[[nodiscard]] static TOptional<int32> GetMaxInstanceEndCullDistance(const verse::mesh_component& Component)
+	{
+		const float MaxDrawDistance = Component.GetMaxDrawDistance();
+		if (MaxDrawDistance <= 0.0f)
+		{
+			return {};
+		}
+		// Rounds up because a zero end cull distance disables culling. The SSE CeilToInt32 overflows above 2^30
+		return static_cast<int32>(FMath::CeilToDouble(FMath::Min(static_cast<double>(MaxDrawDistance), static_cast<double>(MAX_int32))));
+	}
+
+	/**
+	 * Lowers the instance end cull distance to MaxEndCullDistance when the descriptor's own is farther or unset.
+	 * A lowered end hard-culls, as the Mass ISM mapping does, so the descriptor's fade start is dropped.
+	 */
+	static void ApplyMaxInstanceEndCullDistance(const int32 MaxEndCullDistance, FSoftISMComponentDescriptor& InOutDescriptor)
+	{
+		if (InOutDescriptor.InstanceEndCullDistance > 0 && InOutDescriptor.InstanceEndCullDistance <= MaxEndCullDistance)
+		{
+			return;
+		}
+		InOutDescriptor.InstanceStartCullDistance = 0;
+		InOutDescriptor.InstanceEndCullDistance = MaxEndCullDistance;
+	}
+} // namespace UE::SceneGraph::PackedMesh::Private
 
 namespace UE::SceneGraph::PackedMesh
 {
@@ -115,6 +146,9 @@ namespace UE::SceneGraph::PackedMesh
 			OutInputs.DetailMode = static_cast<EDetailMode>(static_cast<int32>(Component.GetDetailMode()));
 		}
 
+		// Zero means no limit and a limit only tightens the batch's own, so this needs no class default check
+		OutInputs.MaxInstanceEndCullDistance = UE::SceneGraph::PackedMesh::Private::GetMaxInstanceEndCullDistance(Component);
+
 		// A component asking never to distance cull disables the batch's cull distances; resolved outright since
 		// there is no batch value to fall back to once it is set.
 		OutInputs.bNeverDistanceCull = !IsComponentPropertyAtClassDefault(Component, "NeverDistanceCull") && Component.GetNeverDistanceCull();
@@ -155,6 +189,11 @@ namespace UE::SceneGraph::PackedMesh
 			OutEffective.DetailMode = ComponentInputs.DetailMode.GetValue();
 		}
 
+		if (ComponentInputs.MaxInstanceEndCullDistance.IsSet())
+		{
+			UE::SceneGraph::PackedMesh::Private::ApplyMaxInstanceEndCullDistance(ComponentInputs.MaxInstanceEndCullDistance.GetValue(), OutEffective);
+		}
+
 		if (ComponentInputs.bNeverDistanceCull)
 		{
 			OutEffective.InstanceStartCullDistance = 0;
@@ -192,6 +231,12 @@ namespace UE::SceneGraph::PackedMesh
 		InOutDescriptor.bVisibleInRayTracing = Component.GetVisibleInRayTracing();
 		InOutDescriptor.LightingChannels = Component.GetLightingChannels();
 		InOutDescriptor.DetailMode = static_cast<EDetailMode>(static_cast<int32>(Component.GetDetailMode()));
+
+		const TOptional<int32> MaxInstanceEndCullDistance = UE::SceneGraph::PackedMesh::Private::GetMaxInstanceEndCullDistance(Component);
+		if (MaxInstanceEndCullDistance.IsSet())
+		{
+			UE::SceneGraph::PackedMesh::Private::ApplyMaxInstanceEndCullDistance(MaxInstanceEndCullDistance.GetValue(), InOutDescriptor);
+		}
 
 		if (Component.GetNeverDistanceCull())
 		{
@@ -250,6 +295,8 @@ namespace UE::SceneGraph::PackedMesh
 		// Not copied to the primitive-wide MinDrawDistance and CachedMaxDrawDistance, which an instanced static mesh component
 		// keeps separate too: shadow views cull a primitive by the distance to its bounds origin, and a batch's bounds can span
 		// a whole level.
+		// Clears the component value that FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties copied in
+		OutProxyDesc.CachedMaxDrawDistance = 0.0f;
 		OutProxyDesc.InstanceMinDrawDistance = Effective.InstanceMinDrawDistance;
 		OutProxyDesc.InstanceStartCullDistance = Effective.InstanceStartCullDistance;
 		OutProxyDesc.InstanceEndCullDistance = Effective.InstanceEndCullDistance;

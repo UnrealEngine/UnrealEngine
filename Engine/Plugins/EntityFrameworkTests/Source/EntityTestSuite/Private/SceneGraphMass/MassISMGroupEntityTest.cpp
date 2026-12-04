@@ -441,12 +441,15 @@ static const FName IgnoredAssetDescriptorFields[] =
 		"LocalTransform", "StaticMeshComponent",
 	};
 
-/** Fragment fields InitializeStaticMeshSceneProxyDescFromFragment forwards to the proxy desc, each also asserted by value in DescriptorReachesTheProxyDesc. */
+/**
+ * Fragment fields InitializeStaticMeshSceneProxyDescFromFragment forwards to the proxy desc.
+ * DescriptorReachesTheProxyDesc asserts each by value, except HiddenInGame, NeverDistanceCull and MaxDrawDistance.
+ */
 static const FName ForwardedFragmentFields[] =
 	{
 		"CustomDepthStencilValue", "TranslucencySortPriority", "LightingChannels", "Mobility", "LightmapType", "VirtualTextureRenderPassType",
 		"RayTracingGroupCullingPriority", "CustomDepthStencilWriteMask", "ShadowCacheInvalidationBehavior", "RayTracingGroupId", "VirtualTextureCullMips",
-		"StaticLightMapResolution", "WorldPositionOffsetDisableDistance", "NanitePixelProgrammableDistance",
+		"StaticLightMapResolution", "WorldPositionOffsetDisableDistance", "NanitePixelProgrammableDistance", "MaxDrawDistance",
 		"HiddenInGame", "CastShadow", "CastShadowAsTwoSided", "CastHiddenShadow", "AffectDynamicIndirectLighting", "AffectIndirectLightingWhileHidden",
 		"ReceivesDecals", "NeverDistanceCull", "CastFarShadow", "CastInsetShadow", "CastContactShadow", "RenderCustomDepth", "VisibleInReflections",
 		"VisibleInRayTracing", "EmissiveLightSource", "AffectDistanceFieldLighting", "CastDynamicShadow", "CastStaticShadow", "CastVolumetricTranslucentShadow",

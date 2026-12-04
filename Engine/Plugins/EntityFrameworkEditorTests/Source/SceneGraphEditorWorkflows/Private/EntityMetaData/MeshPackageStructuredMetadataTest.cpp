@@ -407,6 +407,7 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	Values.AffectIndirectLightingWhileHidden = true;
 	Values.ReceivesDecals = false;
 	Values.NeverDistanceCull = true;
+	Values.MaxDrawDistance = 5000.0;
 	Values.RenderCustomDepth = true;
 	Values.CustomDepthStencilValue = 42;
 	Values.AffectedByLightingChannel0 = false;
@@ -427,6 +428,7 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("ReceivesDecals"), Fragment.ReceivesDecals);
 	TestEqual(TEXT("TranslucencySortPriority"), Fragment.TranslucencySortPriority, 7);
 	TestTrue(TEXT("NeverDistanceCull"), Fragment.NeverDistanceCull);
+	TestEqual(TEXT("MaxDrawDistance is 0 under NeverDistanceCull"), Fragment.MaxDrawDistance, 0.0f);
 	TestTrue(TEXT("CastFarShadow"), Fragment.CastFarShadow);
 	TestTrue(TEXT("CastInsetShadow"), Fragment.CastInsetShadow);
 	TestFalse(TEXT("CastContactShadow"), Fragment.CastContactShadow);
@@ -437,7 +439,7 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("VisibleInRayTracing"), Fragment.VisibleInRayTracing);
 
 	// Every other field keeps the default fragment's value
-	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing") };
+	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("MaxDrawDistance"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing") };
 	for (TFieldIterator<FProperty> It(FMassVisualizationMeshFragment::StaticStruct()); It; ++It)
 	{
 		if (!SetByTheTemplate.Contains(It->GetFName()))
@@ -458,6 +460,16 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	FMassVisualizationMeshFragment Wrapped;
 	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, Wrapped);
 	TestEqual(TEXT("A sort priority out of range wraps"), Wrapped.TranslucencySortPriority, static_cast<int32>(int64(MAX_int32) + 5));
+
+	// Without NeverDistanceCull the fragment takes MaxDrawDistance, and a negative value sets no limit
+	Values.NeverDistanceCull = false;
+	FMassVisualizationMeshFragment Culled;
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, Culled);
+	TestEqual(TEXT("MaxDrawDistance"), Culled.MaxDrawDistance, 5000.0f);
+	Values.MaxDrawDistance = -100.0;
+	FMassVisualizationMeshFragment Negative;
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, Negative);
+	TestEqual(TEXT("A negative MaxDrawDistance sets no limit"), Negative.MaxDrawDistance, 0.0f);
 	return true;
 }
 
@@ -490,10 +502,10 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 		UE::SceneGraphUtil::RestoreIsEnforcingOneComponentOfATypeDefaults();
 	};
 
-	enum class ECase : uint8 { EveryProperty, Invisible, NoOverride };
-	for (const ECase Case : { ECase::EveryProperty, ECase::Invisible, ECase::NoOverride })
+	enum class ECase : uint8 { EveryProperty, Invisible, DrawDistance, NoOverride };
+	for (const ECase Case : { ECase::EveryProperty, ECase::Invisible, ECase::DrawDistance, ECase::NoOverride })
 	{
-		const TCHAR* Label = Case == ECase::EveryProperty ? TEXT("Every property") : Case == ECase::Invisible ? TEXT("Invisible") : TEXT("No override");
+		const TCHAR* Label = Case == ECase::EveryProperty ? TEXT("Every property") : Case == ECase::Invisible ? TEXT("Invisible") : Case == ECase::DrawDistance ? TEXT("Draw distance") : TEXT("No override");
 		verse::entity* Entity = NewObject<verse::entity>(World);
 		Entities.Add(Entity);
 		verse::transform_component* TransformComponent = NewObject<verse::transform_component>(Entity, NAME_None);
@@ -515,6 +527,7 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 			Mesh->SetCastContactShadow(!Defaults.GetCastContactShadow());
 			Mesh->SetHiddenInGame(!Defaults.GetHiddenInGame());
 			Mesh->SetNeverDistanceCull(!Defaults.GetNeverDistanceCull());
+			Mesh->SetMaxDrawDistance(Defaults.GetMaxDrawDistance() + 2500.0);
 			Mesh->SetReceivesDecals(!Defaults.GetReceivesDecals());
 			Mesh->SetRenderCustomDepth(!Defaults.GetRenderCustomDepth());
 			Mesh->SetCustomDepthStencilValue(Defaults.GetCustomDepthStencilValue() + 3);
@@ -527,6 +540,11 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 		else if (Case == ECase::Invisible)
 		{
 			Mesh->SetIsVisible(Eaccessor{}, false);
+		}
+		else if (Case == ECase::DrawDistance)
+		{
+			// NeverDistanceCull stays off, so the fragments hold the nonzero MaxDrawDistance
+			Mesh->SetMaxDrawDistance(Defaults.GetMaxDrawDistance() + 2500.0);
 		}
 		TArray<TNotNull<verse::component*>, TInlineAllocator<2>> ComponentsToAdd;
 		ComponentsToAdd.Add(TransformComponent);

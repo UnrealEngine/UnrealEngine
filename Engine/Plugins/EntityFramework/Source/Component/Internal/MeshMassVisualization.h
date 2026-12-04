@@ -79,6 +79,8 @@ void BuildMassVisualization(const TMeshSource& InSource, FMassVisualizationMeshF
 	// An int64 on the component, an int32 in the fragment: a value out of range wraps
 	OutFragment.TranslucencySortPriority = static_cast<int32>(InSource.GetTranslucencySortPriority());
 	OutFragment.NeverDistanceCull = InSource.GetNeverDistanceCull();
+	// The desc mappings ignore MaxDrawDistance under NeverDistanceCull, so a nonzero value only splits the fragment
+	OutFragment.MaxDrawDistance = InSource.GetNeverDistanceCull() ? 0.0f : InSource.GetMaxDrawDistance();
 	OutFragment.CastFarShadow = InSource.GetCastFarShadow();
 	OutFragment.CastInsetShadow = InSource.GetCastInsetShadow();
 	OutFragment.CastContactShadow = InSource.GetCastContactShadow();

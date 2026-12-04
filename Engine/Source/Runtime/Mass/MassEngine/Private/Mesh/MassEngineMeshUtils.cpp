@@ -8,6 +8,8 @@
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverProcessor.h"
 #include "Materials/Material.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -233,6 +235,7 @@ namespace UE::MassEngine::Mesh
 		// bIsHidden rather than bIsVisible: FPrimitiveSceneProxy applies it to DrawInGame alone,
 		// so editor views keep drawing a hidden-in-game mesh as they do for a component.
 		StaticMeshSceneProxyDesc.bIsHidden = MeshFragment.HiddenInGame;
+		StaticMeshSceneProxyDesc.CachedMaxDrawDistance = MeshFragment.MaxDrawDistance;
 
 		if (MeshFragment.NeverDistanceCull)
 		{
@@ -243,6 +246,14 @@ namespace UE::MassEngine::Mesh
 	void InitializeInstanceStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FInstancedStaticMeshSceneProxyDesc& ISMSceneProxyDesc)
 	{
 		InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragment, ISMSceneProxyDesc);
+
+		// A group-wide distance culls by the group bounds, which can span a level, so the group culls per instance
+		ISMSceneProxyDesc.CachedMaxDrawDistance = 0.0f;
+		ISMSceneProxyDesc.InstanceStartCullDistance = 0;
+		// The SSE CeilToInt32 overflows above 2^30, so the clamped distance rounds as a double
+		ISMSceneProxyDesc.InstanceEndCullDistance = MeshFragment.NeverDistanceCull
+			? 0
+			: static_cast<int32>(FMath::CeilToDouble(FMath::Clamp(static_cast<double>(MeshFragment.MaxDrawDistance), 0.0, static_cast<double>(MAX_int32))));
 	};
 
 	void BuildInstanceRandomIDs(const FMassRenderISMFragment& RenderISMFragment, TArray<float>& OutRandomIDs)

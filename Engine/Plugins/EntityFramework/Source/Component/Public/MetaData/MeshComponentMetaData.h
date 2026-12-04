@@ -89,6 +89,9 @@ struct FEntityMetaDataMeshComponentValues
 	bool NeverDistanceCull = false;
 
 	UPROPERTY()
+	double MaxDrawDistance = 0.0;
+
+	UPROPERTY()
 	bool RenderCustomDepth = false;
 
 	UPROPERTY()
@@ -153,6 +156,7 @@ struct FEntityMetaDataMeshComponentValues
 	bool GetAffectIndirectLightingWhileHidden() const { return AffectIndirectLightingWhileHidden; }
 	bool GetReceivesDecals() const { return ReceivesDecals; }
 	bool GetNeverDistanceCull() const { return NeverDistanceCull; }
+	[[nodiscard]] COMPONENT_API float GetMaxDrawDistance() const;
 	bool GetRenderCustomDepth() const { return RenderCustomDepth; }
 	int64 GetCustomDepthStencilValue() const { return CustomDepthStencilValue; }
 	bool GetAffectedByLightingChannel0() const { return AffectedByLightingChannel0; }

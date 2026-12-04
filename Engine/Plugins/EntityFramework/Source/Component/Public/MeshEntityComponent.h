@@ -289,6 +289,7 @@ namespace verse {
 		bool GetCastContactShadow() const { return CastContactShadow.Get(); }
 		bool GetHiddenInGame() const { return HiddenInGame.Get(); }
 		bool GetNeverDistanceCull() const { return NeverDistanceCull.Get(); }
+		UE_API float GetMaxDrawDistance() const;
 		bool GetReceivesDecals() const { return ReceivesDecals.Get(); }
 		bool GetRenderCustomDepth() const { return RenderCustomDepth.Get(); }
 		int64 GetCustomDepthStencilValue() const { return CustomDepthStencilValue.Get(); }
@@ -313,6 +314,7 @@ namespace verse {
 		UE_API void SetCastContactShadow(bool InCastContactShadow);
 		UE_API void SetHiddenInGame(bool InHiddenInGame);
 		UE_API void SetNeverDistanceCull(bool InNeverDistanceCull);
+		UE_API void SetMaxDrawDistance(double InMaxDrawDistance);
 		UE_API void SetReceivesDecals(bool InReceivesDecals);
 		UE_API void SetRenderCustomDepth(bool InRenderCustomDepth);
 		UE_API void SetCustomDepthStencilValue(int64 InCustomDepthStencilValue);
@@ -550,6 +552,7 @@ namespace verse {
 		verse::TPtr<bool> AffectIndirectLightingWhileHidden;
 		verse::TPtr<bool> ReceivesDecals;
 		verse::TPtr<bool> NeverDistanceCull;
+		verse::TPtr<double> MaxDrawDistance;
 		verse::TPtr<bool> RenderCustomDepth;
 		verse::TPtr<int64> CustomDepthStencilValue;
 		verse::TPtr<bool> AffectedByLightingChannel0;

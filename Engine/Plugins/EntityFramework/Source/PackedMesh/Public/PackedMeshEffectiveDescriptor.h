@@ -31,7 +31,8 @@ namespace UE::SceneGraph::PackedMesh
 	 * several batches combines the same inputs with each batch's own descriptor, instead of re-walking the component's
 	 * properties once per batch. An unset optional field means the component property sits at its class default, so
 	 * the batch's own value passes through unchanged; NeverDistanceCull has no batch counterpart to fall back on, so
-	 * it is resolved outright instead of left optional.
+	 * it is resolved outright instead of left optional. MaxInstanceEndCullDistance is unset while the component sets no
+	 * max draw distance, since it only ever tightens the batch's own instance cull distances.
 	 */
 	struct FEffectiveDescriptorComponentInputs
 	{
@@ -54,6 +55,7 @@ namespace UE::SceneGraph::PackedMesh
 		TOptional<bool> VisibleInRayTracing;
 		TOptional<FLightingChannels> LightingChannels;
 		TOptional<EDetailMode> DetailMode;
+		TOptional<int32> MaxInstanceEndCullDistance;
 
 		bool bNeverDistanceCull = false;
 	};
@@ -68,7 +70,8 @@ namespace UE::SceneGraph::PackedMesh
 	/**
 	 * Combines already-resolved component inputs with a batch descriptor. Runtime gates (Visible, HiddenInGame) are
 	 * ANDed; authored appearance keeps the batch value while the matching component input is unset and takes the
-	 * component value once it is set; fields with no component counterpart pass through from the batch. Mobility is Static.
+	 * component value once it is set; a component max draw distance only tightens the batch's instance cull
+	 * distances; fields with no component counterpart pass through from the batch. Mobility is Static.
 	 */
 	UE_API void ComputeEffectiveDescriptor(const FEffectiveDescriptorComponentInputs& ComponentInputs, const FSoftISMComponentDescriptor& BatchDescriptor, FSoftISMComponentDescriptor& OutEffective);
 

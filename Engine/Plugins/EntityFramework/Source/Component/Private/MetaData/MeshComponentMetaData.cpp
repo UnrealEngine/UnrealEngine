@@ -16,6 +16,8 @@
 
 #include "Assets/AssetTypes.h"
 #include "Colors/VerseColor.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "MetaData/GeneratedStructs/EntityMetaDataGeneratedStructs.h"
 #include "MetaData/Rules/EntityMetaDataRecordRules.h"
 #include "MetaData/Rules/EntityMetaDataPayloadMapping.h"
@@ -28,6 +30,16 @@
 FLightingChannels FEntityMetaDataMeshComponentValues::GetLightingChannels() const
 {
 	return UE::SceneGraph::MeshVisualization::MakeLightingChannels(AffectedByLightingChannel0, AffectedByLightingChannel1, AffectedByLightingChannel2);
+}
+
+float FEntityMetaDataMeshComponentValues::GetMaxDrawDistance() const
+{
+	// Mirrors mesh_component::GetMaxDrawDistance: NaN and negative values map to 0, which sets no limit
+	if (MaxDrawDistance > 0.0)
+	{
+		return static_cast<float>(FMath::Min(MaxDrawDistance, static_cast<double>(MAX_flt)));
+	}
+	return 0.0f;
 }
 
 namespace verse

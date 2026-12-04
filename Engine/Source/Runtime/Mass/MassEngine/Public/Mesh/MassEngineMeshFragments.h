@@ -95,6 +95,12 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	float NanitePixelProgrammableDistance = 0.0f;
 	/**
+	 * 0 disables distance culling. A primitive culls as a whole and a batching processor ISM group culls per instance.
+	 * CreateISMGroupEntity groups ignore it and take instance draw and cull distances from FMassISMGroupCreationParams.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	float MaxDrawDistance = 0.0f;
+	/**
 	 * The category the proxy reports to the mesh draw command stats, as UPrimitiveComponent::SetMeshDrawCommandStatsCategory sets it.
 	 * None reports the Mass primitive default.
 	 * Not carried by the ISM component descriptor.

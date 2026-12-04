@@ -20,6 +20,8 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
 #include "MeshEntityComponentPhysicsImpl.h"
@@ -1996,6 +1998,27 @@ namespace verse {
 			NeverDistanceCull.Set(InNeverDistanceCull, this);
 			OnVisualPropertyChanged();
 		}
+	}
+
+	void mesh_component::SetMaxDrawDistance(const double InMaxDrawDistance)
+	{
+		const double ClampedMaxDrawDistance = FMath::Max(InMaxDrawDistance, 0.0);
+		if (MaxDrawDistance.Get() != ClampedMaxDrawDistance)
+		{
+			MaxDrawDistance.Set(ClampedMaxDrawDistance, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
+	float mesh_component::GetMaxDrawDistance() const
+	{
+		// Verse writes skip the setter clamp. NaN and negative values map to 0, which sets no limit
+		const double Value = MaxDrawDistance.Get();
+		if (Value > 0.0)
+		{
+			return static_cast<float>(FMath::Min(Value, static_cast<double>(MAX_flt)));
+		}
+		return 0.0f;
 	}
 
 	void mesh_component::SetReceivesDecals(const bool InReceivesDecals)

@@ -57,6 +57,7 @@ void Read::ReadLiveMeshComponentValues(const verse::mesh_component& InComponent,
 	Out.AffectIndirectLightingWhileHidden = InComponent.GetAffectIndirectLightingWhileHidden();
 	Out.ReceivesDecals = InComponent.GetReceivesDecals();
 	Out.NeverDistanceCull = InComponent.GetNeverDistanceCull();
+	Out.MaxDrawDistance = InComponent.GetMaxDrawDistance();
 	Out.RenderCustomDepth = InComponent.GetRenderCustomDepth();
 	Out.CustomDepthStencilValue = InComponent.GetCustomDepthStencilValue();
 	Out.AffectedByLightingChannel0 = InComponent.GetAffectedByLightingChannel0();

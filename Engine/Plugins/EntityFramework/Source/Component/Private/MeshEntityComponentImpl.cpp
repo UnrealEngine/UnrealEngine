@@ -383,6 +383,7 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.LightingChannels = MeshComponent->GetLightingChannels();
 	SceneProxyDesc.bVisibleInReflections = MeshComponent->GetVisibleInReflections();
 	SceneProxyDesc.bVisibleInRayTracing = MeshComponent->GetVisibleInRayTracing();
+	SceneProxyDesc.CachedMaxDrawDistance = MeshComponent->GetMaxDrawDistance();
 
 	if (MeshComponent->GetNeverDistanceCull())
 	{

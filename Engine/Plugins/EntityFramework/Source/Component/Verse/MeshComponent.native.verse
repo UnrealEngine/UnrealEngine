@@ -258,6 +258,15 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @experimental
     var NeverDistanceCull<native><epic_internal>:logic = false
 
+    @editable_number(float):
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
+        MinValue := option{0.0}
+    @doc("Distance in centimeters beyond which this mesh is culled. 0 sets no limit. NeverDistanceCull overrides this value. `r.ViewDistanceScale` scales the distance.")
+    @category("Epic Internal")
+    @experimental
+    var MaxDrawDistance<native><epic_internal>:float = 0.0
+
     @editable:
         EpicOnly := true
         EditorIgnoreAccessSpecifiers := true
