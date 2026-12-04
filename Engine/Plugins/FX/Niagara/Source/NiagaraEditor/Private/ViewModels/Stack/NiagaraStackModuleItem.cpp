@@ -840,6 +840,14 @@ namespace NiagaraStackModuleItemIssues {
 			return;
 		}
 
+		// Event handler and disabled simulation stage modules aren't in the ordered stack module data, so there is no order to validate
+		TArray<UNiagaraScript*> OrderedScripts;
+		SourceSystemViewModel->GetOrderedScriptsForEmitterHandleId(SourceEmitterHandleId, OrderedScripts);
+		if (OrderedScripts.Contains(&SourceScript) == false)
+		{
+			return;
+		}
+
 		FVersionedNiagaraScriptData* ScriptData = SourceModuleNode.FunctionScript->GetScriptData(SourceModuleNode.SelectedScriptVersion);
 		int32 ModuleIndex = SourceStackModuleData.IndexOfByPredicate([&SourceModuleNode](const FNiagaraStackModuleData& ModuleData) { return ModuleData.WeakModuleNode.Get() == &SourceModuleNode; });
 		if (ensureMsgf(ModuleIndex != INDEX_NONE, TEXT("In system %s, module %s (%s) did not exist in the stack module data."),
