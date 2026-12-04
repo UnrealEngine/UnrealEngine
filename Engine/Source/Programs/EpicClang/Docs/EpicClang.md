@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-11-25
+Last updated: 2026-12-04
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -672,6 +672,12 @@ Amend the relevant feature commit for any in-tree hook fix and let the script
 re-export it. Complete `build test` for every supported version, including both
 verifier modes, after the final shared change.
 
+When switching the engine to a new LLVM release, update
+`PreferredClangVersions` in `Engine/Config/Windows/Windows_SDK.json` and the
+Windows LLVM `SdkInfo` entry in `Engine/Programs/UnrealGameSync/UnrealGameSync.ini`
+as part of deployment. For the Linux version settings, see
+[Distribution through AutoSDK](#distribution-through-autosdk).
+
 ---
 
 ## Linux Toolchain
@@ -747,9 +753,11 @@ directly. A licensee installing by hand gets both, and uninstalling that way
 clears `LINUX_MULTIARCH_ROOT` only when it still points at the install being
 removed.
 
-`Engine/Config/Linux/Linux_SDK.json` names the toolchain versions UBT accepts, and
-`LinuxToolChain.cs` carries the matching clang version gate, so the two must
-agree.
+When changing the Linux toolchain version, update
+`Engine/Config/Linux/Linux_SDK.json` and the Clang version gate in
+`LinuxToolChain.cs` together. Update the Linux toolchain `SdkInfo` entry in
+`Engine/Programs/UnrealGameSync/UnrealGameSync.ini` so UnrealGameSync points to
+the matching installer.
 
 ### Adding a Sysroot Generation
 
