@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphNode.h"
+#include "SGraphPanel.h"
 
 namespace Metasound
 {
@@ -13,6 +14,7 @@ namespace Metasound
 		void SMetasoundGraphNodeComment::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 		{
 			SGraphNodeComment::MoveTo(NewPosition, NodeFilter, bMarkDirty);
+			SyncedPosition = GetPosition2f();
 
 			// Update frontend node position for current node 
 			UEdGraphNode* Node = GetNodeObj();
@@ -55,5 +57,45 @@ namespace Metasound
 			}
 		}
 
+
+		void SMetasoundGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+		{
+			SGraphNodeComment::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+			if (!bUserIsDragging && GraphNode)
+			{
+				SyncGeometryFromNode();
+			}
+		}
+
+		void SMetasoundGraphNodeComment::SyncGeometryFromNode()
+		{
+			const FVector2f NodeSize = GraphNode->GetSize();
+			if (UserSize != NodeSize)
+			{
+				UserSize = NodeSize;
+				Invalidate(EInvalidateWidgetReason::Prepass);
+				bNodesUnderCommentStale = true;
+			}
+
+			const FVector2f NodePosition = GetPosition2f();
+			if (!SyncedPosition.IsSet())
+			{
+				SyncedPosition = NodePosition;
+			}
+			else if (*SyncedPosition != NodePosition)
+			{
+				SyncedPosition = NodePosition;
+				bNodesUnderCommentStale = true;
+			}
+
+			if (bNodesUnderCommentStale && GetDesiredSize() == FVector2f(UserSize))
+			{
+				bNodesUnderCommentStale = false;
+				const TSharedPtr<SGraphPanel> Panel = GetOwnerPanel();
+				const bool bSelected = Panel.IsValid() && Panel->SelectionManager.IsNodeSelected(GraphNode);
+				HandleSelection(bSelected, true);
+			}
+		}
 	} // namespace Editor
 } // namespace Metasound

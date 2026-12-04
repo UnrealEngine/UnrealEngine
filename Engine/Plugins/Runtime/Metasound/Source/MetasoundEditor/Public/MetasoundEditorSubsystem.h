@@ -602,6 +602,75 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void SetNodeUnconnectedPinsHidden(UObject* MetaSound, FName PageName, const FString& Node, bool bUnconnectedPinsHidden);
 
+	/**
+	 * Sets Node's comment bubble text on PageName. As on the canvas, text shows the bubble and empty text hides it.
+	 * Raises if the node is missing, or is a graph input's own node, which the editor doesn't draw.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetNodeComment(UObject* MetaSound, FName PageName, const FString& Node, const FString& Comment);
+
+	/**
+	 * Shows or hides Node's comment bubble on PageName, keeping its text. Raises as SetNodeComment does.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetNodeCommentVisible(UObject* MetaSound, FName PageName, const FString& Node, bool bCommentVisible);
+
+	/** Comment boxes on PageName, sorted by CommentID. Raises if the MetaSound has no graph for PageName. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphComment> GetGraphComments(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Adds a comment box to PageName. Its color, font size and movement take the editor's defaults for a new box.
+	 * Raises if the MetaSound has no graph for PageName, or Size is under 30 in either axis, the smallest box the canvas allows.
+	 *
+	 * @param Position Canvas position of the top-left corner, rounded to whole units.
+	 * @param Size Width and height, rounded to whole units.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundGraphComment AddGraphComment(UObject* MetaSound, FName PageName, const FString& Text, const FVector2D& Position, const FVector2D& Size);
+
+	/** Removes a comment box from PageName. The nodes inside it stay. Raises if the page has no such box. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphComment(UObject* MetaSound, FName PageName, const FGuid& CommentID);
+
+	/** Raises if the page has no such comment box. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentText(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FString& Text);
+
+	/**
+	 * Moves a comment box. The nodes inside it stay where they are. Raises if the page has no such box.
+	 *
+	 * @param Position Canvas position of the top-left corner, rounded to whole units.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentPosition(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FVector2D& Position);
+
+	/**
+	 * Raises if the page has no such comment box, or Size is under 30 in either axis.
+	 *
+	 * @param Size Width and height, rounded to whole units.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentSize(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FVector2D& Size);
+
+	/** Raises if the page has no such comment box. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentColor(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FLinearColor& Color);
+
+	/** Raises if the page has no such comment box or FontSize is outside 1 to 1000, the details panel's range. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentFontSize(UObject* MetaSound, FName PageName, const FGuid& CommentID, int32 FontSize);
+
+	/**
+	 * Sets whether moving the comment box on the canvas moves the nodes inside it. Raises if the page has no such box.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentGroupMovement(UObject* MetaSound, FName PageName, const FGuid& CommentID, bool bGroupMovement);
+
+	/** Sets whether the bubble shown zoomed out takes the box's color. Raises if the page has no such comment box. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphCommentColorBubble(UObject* MetaSound, FName PageName, const FGuid& CommentID, bool bColorBubble);
+
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
 

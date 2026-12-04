@@ -166,6 +166,7 @@ void UMetasoundEditorGraphNode::SyncCommentFromFrontendNode()
 	if (const FMetasoundFrontendNode* Node = GetBuilderChecked().GetConstBuilder().FindNode(GetNodeID()))
 	{
 		NodeComment = Node->Style.Display.Comment;
+		bCommentBubbleVisible = Node->Style.Display.bCommentVisible;
 		bCommentBubbleMakeVisible = Node->Style.Display.bCommentVisible;
 	}
 }

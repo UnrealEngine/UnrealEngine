@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/Guid.h"
@@ -157,6 +158,14 @@ struct FMetaSoundNodeInstance
 	/** True when the canvas shows only the node's connected pins. UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden sets it. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bUnconnectedPinsHidden = false;
+
+	/** Text of the node's comment bubble. UMetaSoundEditorSubsystem::SetNodeComment sets it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Comment;
+
+	/** True when the canvas shows the comment bubble. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bCommentVisible = false;
 };
 
 /** A pin on one node. */
@@ -229,4 +238,39 @@ struct FMetaSoundGraphEdge
 	/** Why the edge doesn't resolve to a node and pin at both ends. Empty for a valid edge. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Problem;
+};
+
+/** A comment box on one page of a MetaSound graph. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundGraphComment
+{
+	GENERATED_BODY()
+
+	/** Pass as CommentID to the other comment box functions. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid CommentID;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Text;
+
+	/** Canvas position of the top-left corner. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector2D Position = FVector2D::ZeroVector;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector2D Size = FVector2D::ZeroVector;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FLinearColor Color = FLinearColor::White;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 FontSize = 0;
+
+	/** True when moving the box moves the nodes inside it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bGroupMovement = true;
+
+	/** True when the bubble shown zoomed out takes Color. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bColorBubble = false;
 };

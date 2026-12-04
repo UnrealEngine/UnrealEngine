@@ -10,6 +10,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
+#include "GraphEditorSettings.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceUtil.h"
@@ -23,6 +24,7 @@
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
+#include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphLayout.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraphTypes.h"
@@ -710,6 +712,8 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 					Entry.bHasLocation = true;
 				}
 				Entry.bUnconnectedPinsHidden = Node->Style.bUnconnectedPinsHidden;
+				Entry.Comment = Node->Style.Display.Comment;
+				Entry.bCommentVisible = Node->Style.Display.bCommentVisible;
 
 				EMetasoundFrontendClassType ClassType = EMetasoundFrontendClassType::Invalid;
 				if (const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node->ClassID))
@@ -949,12 +953,96 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		return Class && Class->Metadata.GetType() == EMetasoundFrontendClassType::Input;
 	}
 
+	TValueOrError<const FMetaSoundNodeInstance*, FString> ResolveCommentableNode(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, const FNodeIndex& Index, const FString& Node)
+	{
+		FString Error;
+		const FMetaSoundNodeInstance* Resolved = Index.ResolveNode(Node, Error);
+		if (!Resolved)
+		{
+			return MakeError(MoveTemp(Error));
+		}
+		if (IsGraphInputNode(DocBuilder, PageID, Resolved->NodeID))
+		{
+			return MakeError(FString::Printf(TEXT("'%s' is the node of graph input '%s', which the editor doesn't draw. Call AddGraphInputNode and comment the node it returns"),
+				*Resolved->Ref, *Resolved->MemberName.ToString()));
+		}
+		return MakeValue(Resolved);
+	}
+
 	void MarkNodesModified(UObject& MetaSound, const TSet<FGuid>& NodeIDs)
 	{
 		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
 		{
 			AssetBase->GetModifyContext().AddNodeIDsModified(NodeIDs);
 		}
+	}
+
+	void MarkDocumentModified(UObject& MetaSound)
+	{
+		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
+		{
+			AssetBase->GetModifyContext().SetDocumentModified();
+		}
+	}
+
+	FMetaSoundGraphComment MakeGraphComment(const FGuid& CommentID, const FMetaSoundFrontendGraphComment& Comment)
+	{
+		FMetaSoundGraphComment Entry;
+		Entry.CommentID = CommentID;
+		Entry.Text = Comment.Comment;
+		Entry.Position = FVector2D(Comment.Position.X, Comment.Position.Y);
+		Entry.Size = FVector2D(Comment.Size.X, Comment.Size.Y);
+		Entry.Color = Comment.Color;
+		Entry.FontSize = Comment.FontSize;
+		Entry.bGroupMovement = Comment.MoveMode == EMetaSoundFrontendGraphCommentMoveMode::GroupMovement;
+		Entry.bColorBubble = Comment.bColorBubble;
+		return Entry;
+	}
+
+	FIntVector2 RoundToCanvasUnits(const FVector2D& Value)
+	{
+		return FIntVector2(FMath::RoundToInt32(Value.X), FMath::RoundToInt32(Value.Y));
+	}
+
+	constexpr int32 MinCommentSize = 30;
+
+	TValueOrError<void, FString> CheckCommentSize(const FVector2D& Size)
+	{
+		const FIntVector2 Rounded = RoundToCanvasUnits(Size);
+		if (Rounded.X < MinCommentSize || Rounded.Y < MinCommentSize)
+		{
+			return MakeError(FString::Printf(TEXT("Size (%s) must be at least %d in both axes, the smallest box the canvas allows"), *Size.ToString(), MinCommentSize));
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<FMetaSoundFrontendGraphComment*, FString> FindGraphComment(FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, FName PageName, const FGuid& CommentID)
+	{
+		if (FMetaSoundFrontendGraphComment* Comment = DocBuilder.FindGraphComment(CommentID, &PageID))
+		{
+			return MakeValue(Comment);
+		}
+		return MakeError(FString::Printf(TEXT("Page '%s' has no comment box '%s'. GetGraphComments lists them"), *PageName.ToString(), *CommentID.ToString()));
+	}
+
+	TValueOrError<void, FString> EditGraphComment(UObject& MetaSound, const FPageAccess& Page, FName PageName, const FGuid& CommentID, const FText& TransactionName,
+		TFunctionRef<bool(const FMetaSoundFrontendGraphComment&)> HasValue, TFunctionRef<void(FMetaSoundFrontendGraphComment&)> Edit)
+	{
+		const TValueOrError<FMetaSoundFrontendGraphComment*, FString> Found = FindGraphComment(Page.Builder->GetBuilder(), Page.PageID, PageName, CommentID);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		if (HasValue(*Found.GetValue()))
+		{
+			return MakeValue();
+		}
+
+		const FScopedTransaction Transaction(TransactionName);
+		MetaSound.Modify();
+		Edit(*Found.GetValue());
+		MarkDocumentModified(MetaSound);
+		return MakeValue();
 	}
 
 	// True when ClassMetadata names MetaSound's own asset or an asset that references it.
@@ -2355,6 +2443,298 @@ void UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(UObject* MetaSound,
 		}
 	}
 	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+}
+
+void UMetaSoundEditorSubsystem::SetNodeComment(UObject* MetaSound, FName PageName, const FString& Node, const FString& Comment)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetNodeComment");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const FNodeIndex Index(DocBuilder, Page.PageID);
+	const TValueOrError<const FMetaSoundNodeInstance*, FString> Found = ResolveCommentableNode(DocBuilder, Page.PageID, Index, Node);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return;
+	}
+	const FMetaSoundNodeInstance* Resolved = Found.GetValue();
+	const bool bCommentVisible = !Comment.IsEmpty();
+	if (Resolved->Comment.Equals(Comment, ESearchCase::CaseSensitive) && Resolved->bCommentVisible == bCommentVisible)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetNodeComment", "Set MetaSound Node '{0}' Comment"), FText::FromString(Resolved->Ref)));
+	MetaSound->Modify();
+	DocBuilder.SetNodeComment(Resolved->NodeID, FString(Comment), &Page.PageID);
+	DocBuilder.SetNodeCommentVisible(Resolved->NodeID, bCommentVisible, &Page.PageID);
+	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+}
+
+void UMetaSoundEditorSubsystem::SetNodeCommentVisible(UObject* MetaSound, FName PageName, const FString& Node, bool bCommentVisible)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetNodeCommentVisible");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const FNodeIndex Index(DocBuilder, Page.PageID);
+	const TValueOrError<const FMetaSoundNodeInstance*, FString> Found = ResolveCommentableNode(DocBuilder, Page.PageID, Index, Node);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return;
+	}
+	const FMetaSoundNodeInstance* Resolved = Found.GetValue();
+	if (Resolved->bCommentVisible == bCommentVisible)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(bCommentVisible
+		? FText::Format(LOCTEXT("ShowNodeComment", "Show MetaSound Node '{0}' Comment"), FText::FromString(Resolved->Ref))
+		: FText::Format(LOCTEXT("HideNodeComment", "Hide MetaSound Node '{0}' Comment"), FText::FromString(Resolved->Ref)));
+	MetaSound->Modify();
+	DocBuilder.SetNodeCommentVisible(Resolved->NodeID, bCommentVisible, &Page.PageID);
+	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+}
+
+TArray<FMetaSoundGraphComment> UMetaSoundEditorSubsystem::GetGraphComments(UObject* MetaSound, FName PageName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const FPageAccess Page = FindPage(TEXT("GetGraphComments"), MetaSound, PageName, EAssetAccess::Read);
+	if (!Page.IsValid())
+	{
+		return { };
+	}
+	const FMetasoundFrontendGraph& Graph = Page.Builder->GetConstBuilder().GetConstDocumentChecked().RootGraph.FindConstGraphChecked(Page.PageID);
+	TArray<FMetaSoundGraphComment> Comments;
+	Comments.Reserve(Graph.Style.Comments.Num());
+	for (const TPair<FGuid, FMetaSoundFrontendGraphComment>& Pair : Graph.Style.Comments)
+	{
+		Comments.Add(MakeGraphComment(Pair.Key, Pair.Value));
+	}
+	Algo::SortBy(Comments, &FMetaSoundGraphComment::CommentID);
+	return Comments;
+}
+
+FMetaSoundGraphComment UMetaSoundEditorSubsystem::AddGraphComment(UObject* MetaSound, FName PageName, const FString& Text, const FVector2D& Position, const FVector2D& Size)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("AddGraphComment");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return { };
+	}
+	const TValueOrError<void, FString> SizeCheck = CheckCommentSize(Size);
+	if (SizeCheck.HasError())
+	{
+		RaiseError(FunctionName, SizeCheck.GetError());
+		return { };
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddGraphComment", "Add Comment to MetaSound Graph"));
+	MetaSound->Modify();
+	const FGuid CommentID = FGuid::NewGuid();
+	FMetaSoundFrontendGraphComment& Comment = Page.Builder->GetBuilder().FindOrAddGraphComment(CommentID, &Page.PageID);
+	UMetasoundEditorGraphCommentNode::ConvertToFrontendComment(*GetDefault<UMetasoundEditorGraphCommentNode>(), Comment);
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	Comment.Color = GraphEditorSettings->DefaultCommentNodeTitleColor;
+	Comment.MoveMode = GraphEditorSettings->DefaultCommentNodeMoveMode == ECommentBoxMode::GroupMovement
+		? EMetaSoundFrontendGraphCommentMoveMode::GroupMovement
+		: EMetaSoundFrontendGraphCommentMoveMode::NoGroupMovement;
+	Comment.Comment = Text;
+	Comment.Position = RoundToCanvasUnits(Position);
+	Comment.Size = RoundToCanvasUnits(Size);
+	MarkDocumentModified(*MetaSound);
+	return MakeGraphComment(CommentID, Comment);
+}
+
+void UMetaSoundEditorSubsystem::RemoveGraphComment(UObject* MetaSound, FName PageName, const FGuid& CommentID)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveGraphComment");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const TValueOrError<FMetaSoundFrontendGraphComment*, FString> Found = FindGraphComment(DocBuilder, Page.PageID, PageName, CommentID);
+	if (Found.HasError())
+	{
+		RaiseError(FunctionName, Found.GetError());
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveGraphComment", "Remove Comment from MetaSound Graph"));
+	MetaSound->Modify();
+	DocBuilder.RemoveGraphComment(CommentID, &Page.PageID);
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentText(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FString& Text)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentText");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentText", "Set MetaSound Comment Text"),
+		[&Text](const FMetaSoundFrontendGraphComment& Comment) { return Comment.Comment.Equals(Text, ESearchCase::CaseSensitive); },
+		[&Text](FMetaSoundFrontendGraphComment& Comment) { Comment.Comment = Text; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentPosition(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FVector2D& Position)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentPosition");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const FIntVector2 Rounded = RoundToCanvasUnits(Position);
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentPosition", "Move MetaSound Comment"),
+		[&Rounded](const FMetaSoundFrontendGraphComment& Comment) { return Comment.Position == Rounded; },
+		[&Rounded](FMetaSoundFrontendGraphComment& Comment) { Comment.Position = Rounded; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentSize(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FVector2D& Size)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentSize");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const TValueOrError<void, FString> SizeCheck = CheckCommentSize(Size);
+	if (SizeCheck.HasError())
+	{
+		RaiseError(FunctionName, SizeCheck.GetError());
+		return;
+	}
+	const FIntVector2 Rounded = RoundToCanvasUnits(Size);
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentSize", "Resize MetaSound Comment"),
+		[&Rounded](const FMetaSoundFrontendGraphComment& Comment) { return Comment.Size == Rounded; },
+		[&Rounded](FMetaSoundFrontendGraphComment& Comment) { Comment.Size = Rounded; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentColor(UObject* MetaSound, FName PageName, const FGuid& CommentID, const FLinearColor& Color)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentColor");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentColor", "Set MetaSound Comment Color"),
+		[&Color](const FMetaSoundFrontendGraphComment& Comment) { return Comment.Color == Color; },
+		[&Color](FMetaSoundFrontendGraphComment& Comment) { Comment.Color = Color; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentFontSize(UObject* MetaSound, FName PageName, const FGuid& CommentID, int32 FontSize)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentFontSize");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	constexpr int32 MinFontSize = 1;
+	constexpr int32 MaxFontSize = 1000;
+	if (FontSize < MinFontSize || FontSize > MaxFontSize)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("FontSize %d is outside %d to %d"), FontSize, MinFontSize, MaxFontSize));
+		return;
+	}
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentFontSize", "Set MetaSound Comment Font Size"),
+		[FontSize](const FMetaSoundFrontendGraphComment& Comment) { return Comment.FontSize == FontSize; },
+		[FontSize](FMetaSoundFrontendGraphComment& Comment) { Comment.FontSize = FontSize; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentGroupMovement(UObject* MetaSound, FName PageName, const FGuid& CommentID, bool bGroupMovement)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentGroupMovement");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const EMetaSoundFrontendGraphCommentMoveMode MoveMode = bGroupMovement
+		? EMetaSoundFrontendGraphCommentMoveMode::GroupMovement
+		: EMetaSoundFrontendGraphCommentMoveMode::NoGroupMovement;
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentGroupMovement", "Set MetaSound Comment Move Mode"),
+		[MoveMode](const FMetaSoundFrontendGraphComment& Comment) { return Comment.MoveMode == MoveMode; },
+		[MoveMode](FMetaSoundFrontendGraphComment& Comment) { Comment.MoveMode = MoveMode; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphCommentColorBubble(UObject* MetaSound, FName PageName, const FGuid& CommentID, bool bColorBubble)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphCommentColorBubble");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const TValueOrError<void, FString> Result = EditGraphComment(*MetaSound, Page, PageName, CommentID, LOCTEXT("SetGraphCommentColorBubble", "Set MetaSound Comment Color Bubble"),
+		[bColorBubble](const FMetaSoundFrontendGraphComment& Comment) { return Comment.bColorBubble == bColorBubble; },
+		[bColorBubble](FMetaSoundFrontendGraphComment& Comment) { Comment.bColorBubble = bColorBubble; });
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -8,6 +8,7 @@
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "GraphEditorSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Internationalization/Text.h"
@@ -18,7 +19,10 @@
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
+#include "MetasoundEditorGraphCommentNode.h"
+#include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEditorSubsystem.h"
@@ -614,6 +618,120 @@ BEGIN_DEFINE_SPEC(
 		const TArray<FMetaSoundGraphMember> Outputs = UMetaSoundEditorSubsystem::GetGraphOutputs(MetaSound.Get());
 		const FMetaSoundGraphMember* InterfaceOutput = Outputs.FindByPredicate([](const FMetaSoundGraphMember& Output) { return !Output.InterfaceName.IsNone(); });
 		return InterfaceOutput ? InterfaceOutput->Name : NAME_None;
+	}
+
+	FMetaSoundGraphComment AddComment(FName PageName = Metasound::Frontend::DefaultPageName)
+	{
+		FMetaSoundGraphComment Comment;
+		ExpectNoRaise([this, &Comment, PageName]()
+		{
+			Comment = UMetaSoundEditorSubsystem::AddGraphComment(MetaSound.Get(), PageName, TEXT("Oscillators"), FVector2D(100.4, -20.6), FVector2D(300.0, 150.0));
+		});
+		return Comment;
+	}
+
+	TOptional<FMetaSoundGraphComment> ReadComment(const FGuid& CommentID, FName PageName = Metasound::Frontend::DefaultPageName)
+	{
+		TArray<FMetaSoundGraphComment> Comments;
+		ExpectNoRaise([this, &Comments, PageName]() { Comments = UMetaSoundEditorSubsystem::GetGraphComments(MetaSound.Get(), PageName); });
+		if (const FMetaSoundGraphComment* Comment = Comments.FindByPredicate([&CommentID](const FMetaSoundGraphComment& Candidate) { return Candidate.CommentID == CommentID; }))
+		{
+			return *Comment;
+		}
+		return { };
+	}
+
+	FMetaSoundNodeInstance ReadNode(const FGuid& NodeID)
+	{
+		const TArray<FMetaSoundNodeInstance> Nodes = GetNodes();
+		if (const FMetaSoundNodeInstance* Node = FindListed(Nodes, NodeID))
+		{
+			return *Node;
+		}
+		AddError(FString::Printf(TEXT("No node '%s' listed"), *NodeID.ToString()));
+		return FMetaSoundNodeInstance();
+	}
+
+	FMetasoundAssetBase& AssetBaseChecked()
+	{
+		FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound.Get());
+		check(AssetBase);
+		return *AssetBase;
+	}
+
+	UMetasoundEditorGraph* SyncEditorGraph()
+	{
+		UMetasoundEditorGraph* Graph = nullptr;
+		Metasound::Editor::FGraphBuilder::BindEditorGraph(AssetBuilder().GetConstBuilder(), &Graph);
+		if (TestNotNull(TEXT("Editor graph"), Graph))
+		{
+			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+		}
+		return Graph;
+	}
+
+	static UMetasoundEditorGraphCommentNode* FindEditorComment(UMetasoundEditorGraph& Graph, const FGuid& CommentID)
+	{
+		TArray<UMetasoundEditorGraphCommentNode*> CommentNodes;
+		Graph.GetNodesOfClass(CommentNodes);
+		UMetasoundEditorGraphCommentNode* const* Found = CommentNodes.FindByPredicate([&CommentID](const UMetasoundEditorGraphCommentNode* Node) { return Node->GetCommentID() == CommentID; });
+		return Found ? *Found : nullptr;
+	}
+
+	static UMetasoundEditorGraphNode* FindEditorNode(UMetasoundEditorGraph& Graph, const FGuid& NodeID)
+	{
+		TArray<UMetasoundEditorGraphNode*> EditorNodes;
+		Graph.GetNodesOfClass(EditorNodes);
+		UMetasoundEditorGraphNode* const* Found = EditorNodes.FindByPredicate([&NodeID](const UMetasoundEditorGraphNode* Node) { return Node->GetNodeID() == NodeID; });
+		return Found ? *Found : nullptr;
+	}
+
+	struct FCommentEdit
+	{
+		const TCHAR* Name;
+		TFunction<void(UObject*, FName, const FGuid&)> Call;
+		TFunction<bool(const FMetaSoundGraphComment&)> HasNewValue;
+	};
+
+	static TArray<FCommentEdit> MakeCommentEdits()
+	{
+		return {
+			{ TEXT("SetGraphCommentText"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentText(Asset, Page, ID, TEXT("Filters")); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.Text == TEXT("Filters"); } },
+			{ TEXT("SetGraphCommentPosition"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentPosition(Asset, Page, ID, FVector2D(-400.0, 250.0)); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.Position == FVector2D(-400.0, 250.0); } },
+			{ TEXT("SetGraphCommentSize"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentSize(Asset, Page, ID, FVector2D(640.0, 480.0)); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.Size == FVector2D(640.0, 480.0); } },
+			{ TEXT("SetGraphCommentColor"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentColor(Asset, Page, ID, FLinearColor::Red); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.Color == FLinearColor::Red; } },
+			{ TEXT("SetGraphCommentFontSize"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentFontSize(Asset, Page, ID, 40); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.FontSize == 40; } },
+			{ TEXT("SetGraphCommentGroupMovement"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentGroupMovement(Asset, Page, ID, false); },
+				[](const FMetaSoundGraphComment& Comment) { return !Comment.bGroupMovement; } },
+			{ TEXT("SetGraphCommentColorBubble"),
+				[](UObject* Asset, FName Page, const FGuid& ID) { UMetaSoundEditorSubsystem::SetGraphCommentColorBubble(Asset, Page, ID, true); },
+				[](const FMetaSoundGraphComment& Comment) { return Comment.bColorBubble; } },
+		};
+	}
+
+	static FMetaSoundGraphComment ToScriptComment(const FGuid& CommentID, const FMetaSoundFrontendGraphComment& Comment)
+	{
+		FMetaSoundGraphComment Entry;
+		Entry.CommentID = CommentID;
+		Entry.Text = Comment.Comment;
+		Entry.Position = FVector2D(Comment.Position.X, Comment.Position.Y);
+		Entry.Size = FVector2D(Comment.Size.X, Comment.Size.Y);
+		Entry.Color = Comment.Color;
+		Entry.FontSize = Comment.FontSize;
+		Entry.bGroupMovement = Comment.MoveMode == EMetaSoundFrontendGraphCommentMoveMode::GroupMovement;
+		Entry.bColorBubble = Comment.bColorBubble;
+		return Entry;
 	}
 
 END_DEFINE_SPEC(FMetaSoundEditorSubsystemAssetSpec)
@@ -2538,6 +2656,339 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				[this]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(MetaSound.Get(), LowPage, TEXT("Level"), true); });
 			CreateSavedPreset();
 			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(Preset.Get(), DefaultPage, TEXT("Level"), true); });
+		});
+	});
+
+	Describe(TEXT("Comment boxes"), [this]()
+	{
+		It(TEXT("AddGraphComment adds a box with the editor's defaults and GetGraphComments lists it"), [this]()
+		{
+			UGraphEditorSettings* GraphEditorSettings = GetMutableDefault<UGraphEditorSettings>();
+			const FLinearColor SavedColor = GraphEditorSettings->DefaultCommentNodeTitleColor;
+			const TEnumAsByte<ECommentBoxMode::Type> SavedMoveMode = GraphEditorSettings->DefaultCommentNodeMoveMode;
+			ON_SCOPE_EXIT
+			{
+				GraphEditorSettings->DefaultCommentNodeTitleColor = SavedColor;
+				GraphEditorSettings->DefaultCommentNodeMoveMode = SavedMoveMode;
+			};
+			GraphEditorSettings->DefaultCommentNodeTitleColor = FLinearColor::Green;
+			GraphEditorSettings->DefaultCommentNodeMoveMode = ECommentBoxMode::NoGroupMovement;
+
+			const FMetaSoundGraphComment Added = AddComment();
+			TestTrue(TEXT("Has an ID"), Added.CommentID.IsValid());
+			const TOptional<FMetaSoundGraphComment> Listed = ReadComment(Added.CommentID);
+			if (!TestTrue(TEXT("Listed"), Listed.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Text"), Listed->Text, FString(TEXT("Oscillators")));
+			TestEqual(TEXT("Position rounded"), Listed->Position, FVector2D(100.0, -21.0));
+			TestEqual(TEXT("Size"), Listed->Size, FVector2D(300.0, 150.0));
+			TestEqual(TEXT("Color from the editor settings"), Listed->Color, FLinearColor::Green);
+			TestEqual(TEXT("Default font size"), Listed->FontSize, GetDefault<UMetasoundEditorGraphCommentNode>()->FontSize);
+			TestFalse(TEXT("Group movement from the editor settings"), Listed->bGroupMovement);
+			TestFalse(TEXT("Default color bubble"), Listed->bColorBubble);
+			TestEqual(TEXT("Returned value matches the listing"), Added.Position, Listed->Position);
+		});
+
+		It(TEXT("GetGraphComments lists boxes sorted by CommentID"), [this]()
+		{
+			AddComment();
+			AddComment();
+			AddComment();
+			TArray<FMetaSoundGraphComment> Comments;
+			ExpectNoRaise([this, &Comments]() { Comments = UMetaSoundEditorSubsystem::GetGraphComments(MetaSound.Get(), DefaultPage); });
+			TestEqual(TEXT("Count"), Comments.Num(), 3);
+			TestTrue(TEXT("Sorted"), Algo::IsSortedBy(Comments, &FMetaSoundGraphComment::CommentID));
+		});
+
+		It(TEXT("Comment boxes belong to one page"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::AddGraphPage(MetaSound.Get(), LowPage); });
+			const FMetaSoundGraphComment OnLow = AddComment(LowPage);
+			TestTrue(TEXT("Listed on its page"), ReadComment(OnLow.CommentID, LowPage).IsSet());
+			TestFalse(TEXT("Not listed on another page"), ReadComment(OnLow.CommentID).IsSet());
+			ExpectRaise(FString::Printf(TEXT("Page '%s' has no comment box '%s'"), *DefaultPage.ToString(), *OnLow.CommentID.ToString()),
+				[this, &OnLow]() { UMetaSoundEditorSubsystem::SetGraphCommentText(MetaSound.Get(), DefaultPage, OnLow.CommentID, TEXT("Wrong page")); });
+		});
+
+		It(TEXT("AddGraphComment flags the document so an open editor draws the box, and undoes in one step"), [this]()
+		{
+			UMetasoundEditorGraph* Graph = SyncEditorGraph();
+			if (!Graph)
+			{
+				return;
+			}
+			AssetBaseChecked().GetModifyContext().Reset();
+			const FMetaSoundGraphComment Added = AddComment();
+			TestTrue(TEXT("Document modified"), AssetBaseChecked().GetConstModifyContext().GetDocumentModified());
+			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+			const UMetasoundEditorGraphCommentNode* EditorComment = FindEditorComment(*Graph, Added.CommentID);
+			if (TestNotNull(TEXT("Editor draws the box"), EditorComment))
+			{
+				TestEqual(TEXT("Editor text"), EditorComment->NodeComment, FString(TEXT("Oscillators")));
+				TestEqual(TEXT("Editor width"), EditorComment->NodeWidth, 300);
+			}
+			Undo();
+			TestFalse(TEXT("Add undone"), ReadComment(Added.CommentID).IsSet());
+		});
+
+		It(TEXT("Each setter changes its field, flags the document, redraws an open editor and undoes in one step"), [this]()
+		{
+			UMetasoundEditorGraph* Graph = SyncEditorGraph();
+			if (!Graph)
+			{
+				return;
+			}
+			const FMetaSoundGraphComment Added = AddComment();
+			for (const FCommentEdit& Edit : MakeCommentEdits())
+			{
+				Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+				AssetBaseChecked().GetModifyContext().Reset();
+				ExpectNoRaise([this, &Edit, &Added]() { Edit.Call(MetaSound.Get(), DefaultPage, Added.CommentID); });
+				const TOptional<FMetaSoundGraphComment> Edited = ReadComment(Added.CommentID);
+				TestTrue(FString::Printf(TEXT("%s changed the field"), Edit.Name), Edited.IsSet() && Edit.HasNewValue(*Edited));
+				TestTrue(FString::Printf(TEXT("%s flagged the document"), Edit.Name), AssetBaseChecked().GetConstModifyContext().GetDocumentModified());
+
+				Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+				const UMetasoundEditorGraphCommentNode* EditorComment = FindEditorComment(*Graph, Added.CommentID);
+				FMetaSoundFrontendGraphComment Drawn;
+				if (TestNotNull(FString::Printf(TEXT("%s editor box"), Edit.Name), EditorComment))
+				{
+					UMetasoundEditorGraphCommentNode::ConvertToFrontendComment(*EditorComment, Drawn);
+					TestTrue(FString::Printf(TEXT("%s redrew the editor box"), Edit.Name), Edit.HasNewValue(ToScriptComment(Added.CommentID, Drawn)));
+				}
+
+				Undo();
+				const TOptional<FMetaSoundGraphComment> Undone = ReadComment(Added.CommentID);
+				TestTrue(FString::Printf(TEXT("%s undone"), Edit.Name), Undone.IsSet() && !Edit.HasNewValue(*Undone));
+			}
+		});
+
+		It(TEXT("Comment box setters with the current value leave no undo entry"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this, &Added]()
+			{
+				UMetaSoundEditorSubsystem::SetGraphCommentText(MetaSound.Get(), DefaultPage, Added.CommentID, Added.Text);
+				UMetaSoundEditorSubsystem::SetGraphCommentPosition(MetaSound.Get(), DefaultPage, Added.CommentID, Added.Position + FVector2D(0.2, -0.3));
+				UMetaSoundEditorSubsystem::SetGraphCommentSize(MetaSound.Get(), DefaultPage, Added.CommentID, Added.Size);
+				UMetaSoundEditorSubsystem::SetGraphCommentColor(MetaSound.Get(), DefaultPage, Added.CommentID, Added.Color);
+				UMetaSoundEditorSubsystem::SetGraphCommentFontSize(MetaSound.Get(), DefaultPage, Added.CommentID, Added.FontSize);
+				UMetaSoundEditorSubsystem::SetGraphCommentGroupMovement(MetaSound.Get(), DefaultPage, Added.CommentID, Added.bGroupMovement);
+				UMetaSoundEditorSubsystem::SetGraphCommentColorBubble(MetaSound.Get(), DefaultPage, Added.CommentID, Added.bColorBubble);
+			});
+			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("SetGraphCommentText compares case"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			ExpectNoRaise([this, &Added]() { UMetaSoundEditorSubsystem::SetGraphCommentText(MetaSound.Get(), DefaultPage, Added.CommentID, TEXT("OSCILLATORS")); });
+			const TOptional<FMetaSoundGraphComment> Edited = ReadComment(Added.CommentID);
+			if (TestTrue(TEXT("Listed"), Edited.IsSet()))
+			{
+				TestEqualSensitive(TEXT("Case changed"), Edited->Text, FString(TEXT("OSCILLATORS")));
+			}
+		});
+
+		It(TEXT("RemoveGraphComment removes the box from the document and an open editor, and undoes in one step"), [this]()
+		{
+			UMetasoundEditorGraph* Graph = SyncEditorGraph();
+			if (!Graph)
+			{
+				return;
+			}
+			const FMetaSoundGraphComment Added = AddComment();
+			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+			TestNotNull(TEXT("Drawn before remove"), FindEditorComment(*Graph, Added.CommentID));
+			ExpectNoRaise([this, &Added]() { UMetaSoundEditorSubsystem::RemoveGraphComment(MetaSound.Get(), DefaultPage, Added.CommentID); });
+			TestFalse(TEXT("Removed"), ReadComment(Added.CommentID).IsSet());
+			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+			TestNull(TEXT("Editor box removed"), FindEditorComment(*Graph, Added.CommentID));
+			Undo();
+			TestTrue(TEXT("Remove undone"), ReadComment(Added.CommentID).IsSet());
+		});
+
+		It(TEXT("Comment box functions raise on an unknown CommentID"), [this]()
+		{
+			AddComment();
+			const FGuid Missing = FGuid::NewGuid();
+			const FString Expected = FString::Printf(TEXT("Page '%s' has no comment box '%s'. GetGraphComments lists them"), *DefaultPage.ToString(), *Missing.ToString());
+			ExpectRaise(TEXT("RemoveGraphComment: ") + Expected, [this, &Missing]() { UMetaSoundEditorSubsystem::RemoveGraphComment(MetaSound.Get(), DefaultPage, Missing); });
+			for (const FCommentEdit& Edit : MakeCommentEdits())
+			{
+				ExpectRaise(FString::Printf(TEXT("%s: %s"), Edit.Name, *Expected), [this, &Edit, &Missing]() { Edit.Call(MetaSound.Get(), DefaultPage, Missing); });
+			}
+		});
+
+		It(TEXT("AddGraphComment and SetGraphCommentSize raise on a size under the canvas minimum of 30"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			for (const FVector2D& Size : { FVector2D(29.4, 100.0), FVector2D(100.0, -5.0), FVector2D(0.0, 0.0) })
+			{
+				ExpectRaise(TEXT("AddGraphComment: Size"), [this, &Size]() { UMetaSoundEditorSubsystem::AddGraphComment(MetaSound.Get(), DefaultPage, TEXT("Bad"), FVector2D::ZeroVector, Size); });
+				ExpectRaise(TEXT("must be at least 30 in both axes"), [this, &Size, &Added]() { UMetaSoundEditorSubsystem::SetGraphCommentSize(MetaSound.Get(), DefaultPage, Added.CommentID, Size); });
+			}
+			TArray<FMetaSoundGraphComment> Comments;
+			ExpectNoRaise([this, &Comments]() { Comments = UMetaSoundEditorSubsystem::GetGraphComments(MetaSound.Get(), DefaultPage); });
+			TestEqual(TEXT("No box added"), Comments.Num(), 1);
+
+			ExpectNoRaise([this, &Added]() { UMetaSoundEditorSubsystem::SetGraphCommentSize(MetaSound.Get(), DefaultPage, Added.CommentID, FVector2D(29.5, 30.0)); });
+			const TOptional<FMetaSoundGraphComment> Smallest = ReadComment(Added.CommentID);
+			if (TestTrue(TEXT("Listed"), Smallest.IsSet()))
+			{
+				TestEqual(TEXT("Smallest size"), Smallest->Size, FVector2D(30.0, 30.0));
+			}
+		});
+
+		It(TEXT("Comment box functions report a missing page before a bad argument"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			const FString NoGraph = FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString());
+			ExpectRaise(NoGraph, [this]() { UMetaSoundEditorSubsystem::AddGraphComment(MetaSound.Get(), LowPage, TEXT("Low"), FVector2D::ZeroVector, FVector2D::ZeroVector); });
+			ExpectRaise(NoGraph, [this, &Added]() { UMetaSoundEditorSubsystem::SetGraphCommentSize(MetaSound.Get(), LowPage, Added.CommentID, FVector2D::ZeroVector); });
+			ExpectRaise(NoGraph, [this, &Added]() { UMetaSoundEditorSubsystem::SetGraphCommentFontSize(MetaSound.Get(), LowPage, Added.CommentID, 0); });
+		});
+
+		It(TEXT("SetGraphCommentFontSize raises outside 1 to 1000"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			for (const int32 FontSize : { 0, -3, 1001 })
+			{
+				ExpectRaise(FString::Printf(TEXT("SetGraphCommentFontSize: FontSize %d is outside 1 to 1000"), FontSize),
+					[this, &Added, FontSize]() { UMetaSoundEditorSubsystem::SetGraphCommentFontSize(MetaSound.Get(), DefaultPage, Added.CommentID, FontSize); });
+			}
+			for (const int32 FontSize : { 1, 1000 })
+			{
+				ExpectNoRaise([this, &Added, FontSize]() { UMetaSoundEditorSubsystem::SetGraphCommentFontSize(MetaSound.Get(), DefaultPage, Added.CommentID, FontSize); });
+			}
+		});
+
+		It(TEXT("Comment box functions raise on a page with no graph or a preset"), [this]()
+		{
+			const FMetaSoundGraphComment Added = AddComment();
+			const FString NoGraph = FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString());
+			ExpectRaise(NoGraph, [this]() { UMetaSoundEditorSubsystem::GetGraphComments(MetaSound.Get(), LowPage); });
+			ExpectRaise(NoGraph, [this]() { UMetaSoundEditorSubsystem::AddGraphComment(MetaSound.Get(), LowPage, TEXT("Low"), FVector2D::ZeroVector, FVector2D(100.0, 100.0)); });
+			ExpectRaise(NoGraph, [this, &Added]() { UMetaSoundEditorSubsystem::RemoveGraphComment(MetaSound.Get(), LowPage, Added.CommentID); });
+			for (const FCommentEdit& Edit : MakeCommentEdits())
+			{
+				ExpectRaise(NoGraph, [this, &Edit, &Added]() { Edit.Call(MetaSound.Get(), LowPage, Added.CommentID); });
+			}
+
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::AddGraphComment(Preset.Get(), DefaultPage, TEXT("Preset"), FVector2D::ZeroVector, FVector2D(100.0, 100.0)); });
+			ExpectRaise(TEXT("is a preset"), [this, &Added]() { UMetaSoundEditorSubsystem::RemoveGraphComment(Preset.Get(), DefaultPage, Added.CommentID); });
+			for (const FCommentEdit& Edit : MakeCommentEdits())
+			{
+				ExpectRaise(TEXT("is a preset"), [this, &Edit, &Added]() { Edit.Call(Preset.Get(), DefaultPage, Added.CommentID); });
+			}
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::GetGraphComments(Preset.Get(), DefaultPage); });
+		});
+	});
+
+	Describe(TEXT("Node comments"), [this]()
+	{
+		It(TEXT("SetNodeComment sets the text and shows the bubble; empty text hides it"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			TestTrue(TEXT("No comment by default"), Sine.Comment.IsEmpty());
+			TestFalse(TEXT("Hidden by default"), Sine.bCommentVisible);
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier")); });
+			FMetaSoundNodeInstance Read = ReadNode(Sine.NodeID);
+			TestEqual(TEXT("Comment"), Read.Comment, FString(TEXT("Carrier")));
+			TestTrue(TEXT("Shown"), Read.bCommentVisible);
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, FString()); });
+			Read = ReadNode(Sine.NodeID);
+			TestTrue(TEXT("Comment cleared"), Read.Comment.IsEmpty());
+			TestFalse(TEXT("Hidden"), Read.bCommentVisible);
+		});
+
+		It(TEXT("SetNodeCommentVisible hides and shows the bubble and keeps the text"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier")); });
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, Sine.Ref, false); });
+			FMetaSoundNodeInstance Read = ReadNode(Sine.NodeID);
+			TestFalse(TEXT("Hidden"), Read.bCommentVisible);
+			TestEqual(TEXT("Text kept"), Read.Comment, FString(TEXT("Carrier")));
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, Sine.Ref, true); });
+			TestTrue(TEXT("Shown again"), ReadNode(Sine.NodeID).bCommentVisible);
+		});
+
+		It(TEXT("Node comment setters mark the node modified and undo in one step"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			AssetBaseChecked().GetModifyContext().Reset();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier")); });
+			TestTrue(TEXT("SetNodeComment marked the node"), AssetBaseChecked().GetConstModifyContext().GetNodeIDsModified().Contains(Sine.NodeID));
+			AssetBaseChecked().GetModifyContext().Reset();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, Sine.Ref, false); });
+			TestTrue(TEXT("SetNodeCommentVisible marked the node"), AssetBaseChecked().GetConstModifyContext().GetNodeIDsModified().Contains(Sine.NodeID));
+			Undo();
+			FMetaSoundNodeInstance Read = ReadNode(Sine.NodeID);
+			TestTrue(TEXT("Hide undone"), Read.bCommentVisible && Read.Comment == TEXT("Carrier"));
+			Undo();
+			Read = ReadNode(Sine.NodeID);
+			TestTrue(TEXT("Comment undone"), !Read.bCommentVisible && Read.Comment.IsEmpty());
+		});
+
+		It(TEXT("Node comment setters with the current value leave no undo entry"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier")); });
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this, &Sine]()
+			{
+				UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier"));
+				UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, Sine.Ref, true);
+			});
+			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("Node comments work on graph output, input template and variable nodes"), [this]()
+		{
+			const FMetaSoundNodeInstance InputNode = AddGraphInputNode(InputName);
+			FMetaSoundNodeInstance GetNode;
+			ExpectNoRaise([this, &GetNode]() { GetNode = UMetaSoundEditorSubsystem::AddVariableGetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			for (const FString& Node : { FString(TEXT("Level")), InputNode.Ref, GetNode.Ref })
+			{
+				ExpectNoRaise([this, &Node]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Node, TEXT("Note")); });
+			}
+		});
+
+		It(TEXT("Node comment setters raise on a graph input's own node, an unknown node, a page with no graph, or a preset"), [this]()
+		{
+			const FString OwnNode = FString::Printf(TEXT("'%s' is the node of graph input '%s', which the editor doesn't draw"), *InputName.ToString(), *InputName.ToString());
+			ExpectRaise(FString(TEXT("SetNodeComment: ")) + OwnNode, [this]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, InputName.ToString(), TEXT("Note")); });
+			ExpectRaise(FString(TEXT("SetNodeCommentVisible: ")) + OwnNode, [this]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, InputName.ToString(), true); });
+			ExpectRaise(TEXT("SetNodeComment: No node 'Missing' on this page"), [this]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, TEXT("Missing"), TEXT("Note")); });
+			ExpectRaise(TEXT("SetNodeCommentVisible: No node 'Missing' on this page"), [this]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, TEXT("Missing"), true); });
+			const FString NoGraph = FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString());
+			ExpectRaise(NoGraph, [this]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), LowPage, TEXT("Level"), TEXT("Note")); });
+			ExpectRaise(NoGraph, [this]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), LowPage, TEXT("Level"), true); });
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetNodeComment(Preset.Get(), DefaultPage, TEXT("Level"), TEXT("Note")); });
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(Preset.Get(), DefaultPage, TEXT("Level"), true); });
+		});
+
+		It(TEXT("An open editor hides a bubble the document hides"), [this]()
+		{
+			const FMetaSoundNodeInstance Sine = AddNode();
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeComment(MetaSound.Get(), DefaultPage, Sine.Ref, TEXT("Carrier")); });
+			UMetasoundEditorGraph* Graph = SyncEditorGraph();
+			UMetasoundEditorGraphNode* EditorNode = Graph ? FindEditorNode(*Graph, Sine.NodeID) : nullptr;
+			if (!TestNotNull(TEXT("Editor node"), EditorNode))
+			{
+				return;
+			}
+			TestTrue(TEXT("Editor shows the bubble"), EditorNode->bCommentBubbleVisible);
+			ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeCommentVisible(MetaSound.Get(), DefaultPage, Sine.Ref, false); });
+			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
+			TestFalse(TEXT("Editor hides the bubble"), EditorNode->bCommentBubbleVisible);
+			TestEqual(TEXT("Editor keeps the text"), EditorNode->NodeComment, FString(TEXT("Carrier")));
 		});
 	});
 }
