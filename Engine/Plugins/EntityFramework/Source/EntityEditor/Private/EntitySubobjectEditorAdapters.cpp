@@ -1124,7 +1124,40 @@ FText FEntitySubobjectDataAdapter::GetDisplayName(const FSubobjectData& Data) co
 
 FName FEntitySubobjectDataAdapter::GetVariableName(const FSubobjectData& Data) const
 {
-	return Super::GetVariableName(Data);
+	// The subobject editor restores selection by this name after a recompile, so read it from the item's row, which the recompile leaves intact.
+	using namespace UE::Editor::DataStorage;
+
+	const FSubobjectDataSubsystemContextData_TedsRow* TedsRow = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+	const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (TedsRow == nullptr || DataStorage == nullptr)
+	{
+		return Super::GetVariableName(Data);
+	}
+
+	// The tree shows a single entity item, at its root.
+	static const FName EntityRootVariableName("SceneGraphEntityRoot");
+	if (UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*DataStorage, *TedsRow))
+	{
+		return EntityRootVariableName;
+	}
+
+	UClass* RepresentedClass = UE::SceneGraphEditorUtil::GetRepresentedClass(*DataStorage, *TedsRow);
+	if (RepresentedClass == nullptr || !RepresentedClass->IsChildOf(verse::component::StaticClass()))
+	{
+		return Super::GetVariableName(Data);
+	}
+
+	// An entity holds one component per key type, so the key type names the item.
+	const UClass* KeyType = verse::component::GetComponentKeyType(RepresentedClass).Get();
+	if (KeyType == nullptr)
+	{
+		return Super::GetVariableName(Data);
+	}
+
+	const FString KeyTypePath = KeyType->GetPathName();
+	return UE::SceneGraphEditorUtil::IsRemovedComponentRow(Data)
+		? FName(*FString::Printf(TEXT("Removed:%s"), *KeyTypePath))
+		: FName(*KeyTypePath);
 }
 
 FText FEntitySubobjectDataAdapter::GetSocketName(const FSubobjectData& Data) const
