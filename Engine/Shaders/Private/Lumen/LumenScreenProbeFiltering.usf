@@ -20,7 +20,6 @@
 RWTexture2D<float3> RWScreenProbeRadiance;
 RWTexture2D<float> RWScreenProbeHitDistance;
 RWTexture2D<UNORM float> RWScreenProbeTraceMoving;
-RWTexture2D<UNORM float> RWScreenProbeExtraAO;
 
 Texture2D TraceRadiance;
 float MaxRayIntensity;
@@ -152,17 +151,6 @@ void ScreenProbeCompositeTracesWithScatterCS(
 				RWScreenProbeRadiance[GatherTexelCoord] = QuantizeForFloatRenderTarget(Lighting, int3(GatherTexelCoord, View.StateFrameIndexMod8));
 				RWScreenProbeHitDistance[GatherTexelCoord] = EncodeProbeHitDistanceForFiltering(MinHitDistance);
 				RWScreenProbeTraceMoving[GatherTexelCoord] = TexelMoving;
-				#if SCREEN_PROBE_EXTRA_AO
-					float AO = 1.0f;
-					
-					if (bAnySampleValid)
-					{
-						//AO = MinHitDistance < ExtraAOMaxDistanceWorldSpace ? 0.0f : 1.0f;
-						AO = pow(saturate(MinHitDistance / ExtraAOMaxDistanceWorldSpace), ExtraAOExponent);
-					}
-
-					RWScreenProbeExtraAO[GatherTexelCoord] = AO;
-				#endif
 			}
 		}
 		else
@@ -177,9 +165,6 @@ void ScreenProbeCompositeTracesWithScatterCS(
 				RWScreenProbeRadiance[GatherTexelCoord] = 0.0f;
 				RWScreenProbeHitDistance[GatherTexelCoord] = EncodeProbeHitDistanceForFiltering(GetProbeMaxHitDistance());
 				RWScreenProbeTraceMoving[GatherTexelCoord] = 0.0f;
-				#if SCREEN_PROBE_EXTRA_AO
-					RWScreenProbeExtraAO[GatherTexelCoord] = 1.0f;
-				#endif
 			}
 		}
 	}
@@ -280,7 +265,6 @@ void ScreenProbeTemporallyAccumulateTraceRadianceCS(
 	}
 }
 
-Texture2D<float> ScreenProbeExtraAO;
 Texture2D<float> ScreenProbeHitDistance;
 
 float SpatialFilterMaxRadianceHitAngle;
@@ -302,8 +286,7 @@ void GatherNeighborRadiance(
 	float SceneDepth, 
 	float HitDistance, 
 	bool bRelaxAngleWeight,
-	inout float3 TotalRadiance, 
-	inout float TotalAO,
+	inout float3 TotalRadiance,
 	inout float TotalWeight)
 {
 	if (all(and(NeighborScreenTileCoord >= 0, NeighborScreenTileCoord < (int2)ScreenProbeViewSize)))
@@ -365,11 +348,6 @@ void GatherNeighborRadiance(
 
 				float Weight = PositionWeight * AngleWeight;
 				TotalRadiance += ScreenProbeRadiance.Load(int3(NeighborTraceCoord, 0)).xyz * Weight;
-
-				#if SCREEN_PROBE_EXTRA_AO
-					TotalAO += ScreenProbeExtraAO.Load(int3(NeighborTraceCoord, 0)) * Weight;
-				#endif
-
 				TotalWeight += Weight;
 			}
 		}
@@ -431,17 +409,11 @@ void ScreenProbeFilterGatherTracesCS(
 			float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(DispatchThreadId.xy, 0)).x);
 
 			float3 TotalRadiance = 0;
-			float TotalAO = 0;
 			float TotalWeight = 0;
 
 			if (HitDistance >= 0.0f)
 			{
 				TotalRadiance = ScreenProbeRadiance.Load(int3(DispatchThreadId.xy, 0)).xyz;
-
-				#if SCREEN_PROBE_EXTRA_AO
-					TotalAO = ScreenProbeExtraAO.Load(int3(DispatchThreadId.xy, 0));
-				#endif
-
 				TotalWeight = 1.0f;
 			}
 
@@ -454,8 +426,8 @@ void ScreenProbeFilterGatherTracesCS(
 
 				for (uint OffsetIndex = 0; OffsetIndex < 4; OffsetIndex++)
 				{
-					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalAO, TotalWeight);
-				}				
+					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalWeight);
+				}
 			}
 
 			// Increase spatial filtering when temporal filter will be reduced
@@ -473,29 +445,20 @@ void ScreenProbeFilterGatherTracesCS(
 
 				for (uint OffsetIndex = 0; OffsetIndex < 8; OffsetIndex++)
 				{
-					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalAO, TotalWeight);
+					GatherNeighborRadiance(ScreenTileCoord + Offsets[OffsetIndex], ProbeTexelCoord, WorldPosition, WorldConeDirection, SceneDepth, HitDistance, bRelaxAngleWeight, TotalRadiance, TotalWeight);
 				}
 			}
 
 			if (TotalWeight > 0)
 			{
 				TotalRadiance /= TotalWeight;
-				TotalAO /= TotalWeight;
 			}
 
 			RWScreenProbeRadiance[DispatchThreadId.xy] = QuantizeForFloatRenderTarget(TotalRadiance, E);
-
-			#if SCREEN_PROBE_EXTRA_AO
-				RWScreenProbeExtraAO[DispatchThreadId.xy] = TotalAO;
-			#endif
 		}
 		else
 		{
 			RWScreenProbeRadiance[DispatchThreadId.xy] = float3(0.0f, 0.0f, 0.0f);
-
-			#if SCREEN_PROBE_EXTRA_AO
-				RWScreenProbeExtraAO[DispatchThreadId.xy] = 1.0f;
-			#endif
 		}
 	}
 }
@@ -526,64 +489,15 @@ float4 WaveActiveSumFloat4(float4 Vec)
 	RWTexture2D<float3> RWScreenProbeIrradianceWithBorder;
 #endif
 
-RWTexture2D<float> RWScreenProbeExtraAOWithBorder;
-
 #define NUM_LIGHTING_SH_COEFFICIENTS 9
 
 #if WAVE_OP_WAVE_SIZE == 32
 	// Partial wave sums
 	groupshared FThreeBandSHVectorRGB SharedWaveSumRadianceSH[2];
-	#if SCREEN_PROBE_EXTRA_AO
-		groupshared FThreeBandSHVector SharedWaveSumAOSH[2];
-		groupshared FThreeBandSHVector SharedWaveSumAOWeightSH[2];
-	#endif
 #elif WAVE_OP_WAVE_SIZE == 0
 	groupshared float SharedSHBasisFunctions[THREADGROUP_SIZE * THREADGROUP_SIZE][NUM_LIGHTING_SH_COEFFICIENTS];
 	groupshared float SharedLightingRadiance[THREADGROUP_SIZE * THREADGROUP_SIZE][4];
 	groupshared float SharedSums[NUM_LIGHTING_SH_COEFFICIENTS * 4];
-	#if SCREEN_PROBE_EXTRA_AO
-		groupshared float SharedAO[THREADGROUP_SIZE][THREADGROUP_SIZE];
-	#endif
-#endif
-
-void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, float AO)
-{
-	RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
-}
-
-#if SCREEN_PROBE_EXTRA_AO && WAVE_OP_WAVE_SIZE == 0
-float IntegrateExtraAO(float3 ProbeTexelDirection)
-{
-	float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
-
-	float TotalAO = 0;
-	float TotalWeight = 0;
-
-	for (uint TexelY = 0; TexelY < ScreenProbeGatherOctahedronResolution; TexelY++)
-	{
-		for (uint TexelX = 0; TexelX < ScreenProbeGatherOctahedronResolution; TexelX++)
-		{
-			float2 ProbeTexelCenter = float2(0.5, 0.5);
-			float2 ReadProbeUV = (float2(TexelX, TexelY) + ProbeTexelCenter) * InvHemisphereResolution;
-			float3 WorldConeDirection = EquiAreaSphericalMapping(ReadProbeUV);
-			float NdotL = dot(WorldConeDirection, ProbeTexelDirection);
-
-			if (NdotL > 0)
-			{
-				float SampleWeight = saturate(NdotL);
-				float AO = SharedAO[TexelY][TexelX];
-
-				if (AO >= 0)
-				{
-					TotalAO += AO * SampleWeight;
-					TotalWeight += SampleWeight;
-				}
-			}
-		}
-	}	
-
-	return TotalAO / TotalWeight;
-}
 #endif
 
 #if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0 && THREADGROUP_SIZE == 8
@@ -601,10 +515,6 @@ void ScreenProbeConvertToIrradianceCS(
 		if (LinearThreadIndex < 2)
 		{
 			SharedWaveSumRadianceSH[LinearThreadIndex] = (FThreeBandSHVectorRGB)0;
-			#if SCREEN_PROBE_EXTRA_AO
-				SharedWaveSumAOSH[LinearThreadIndex] = (FThreeBandSHVector)0;
-				SharedWaveSumAOWeightSH[LinearThreadIndex] = (FThreeBandSHVector)0;
-			#endif
 		}
 	#endif
 
@@ -626,8 +536,6 @@ void ScreenProbeConvertToIrradianceCS(
 
 			bool bValidTexel = all(ProbeTexelCoord < ScreenProbeGatherOctahedronResolution);
 			FThreeBandSHVectorRGB RadianceSH = (FThreeBandSHVectorRGB)0;
-			FThreeBandSHVector AOSHSum = (FThreeBandSHVector)0;
-			FThreeBandSHVector AOWeightSHSum = (FThreeBandSHVector)0;
 
 			if (bValidTexel)
 			{
@@ -638,17 +546,6 @@ void ScreenProbeConvertToIrradianceCS(
 				uint2 ReadIndex = ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution + ProbeTexelCoord;
 				float3 Radiance = ScreenProbeRadiance.Load(int3(ReadIndex, 0)).xyz;
 
-				#if SCREEN_PROBE_EXTRA_AO
-					float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(ReadIndex, 0)).x);
-					float AO = -1.0;
-					float AOWeight = 0.0;
-					if (HitDistance >= 0.0)
-					{
-						AO = ScreenProbeExtraAO.Load(int3(ReadIndex, 0));
-						AOWeight = 1.0;
-					}
-				#endif
-				
 				FThreeBandSHVector BasisFunction = SHBasisFunction3(WorldConeDirection);
 #if WAVE_OP_WAVE_SIZE > 0
 				FThreeBandSHVectorRGB LightingSH = MulSH3(BasisFunction, Radiance);
@@ -665,24 +562,7 @@ void ScreenProbeConvertToIrradianceCS(
 				RadianceSH.R.V2 = WaveActiveSum(LightingSH.R.V2) * InvNumSamples;
 				RadianceSH.G.V2 = WaveActiveSum(LightingSH.G.V2) * InvNumSamples;
 				RadianceSH.B.V2 = WaveActiveSum(LightingSH.B.V2) * InvNumSamples;
-				
-				#if SCREEN_PROBE_EXTRA_AO
-					FThreeBandSHVector AOSH = (FThreeBandSHVector)0;
-					FThreeBandSHVector AOWeightSH = (FThreeBandSHVector)0;
-					if (AO>= 0.0)
-					{
-						AOSH = MulSH3(BasisFunction, AO);
-						AOWeightSH = MulSH3(BasisFunction, AOWeight);
-					}
 
-					AOSHSum.V0 = WaveActiveSum(AOSH.V0);
-					AOSHSum.V1 = WaveActiveSum(AOSH.V1);
-					AOSHSum.V2 = WaveActiveSum(AOSH.V2);
-
-					AOWeightSHSum.V0 = WaveActiveSum(AOWeightSH.V0);
-					AOWeightSHSum.V1 = WaveActiveSum(AOWeightSH.V1);
-					AOWeightSHSum.V2 = WaveActiveSum(AOWeightSH.V2);
-				#endif
 #if WAVE_OP_WAVE_SIZE == 32
 				// Sum across two waves
 				const uint WaveIndex = ThreadIndex < WAVE_OP_WAVE_SIZE ? 0 : 1;
@@ -698,16 +578,6 @@ void ScreenProbeConvertToIrradianceCS(
 					SharedWaveSumRadianceSH[WaveIndex].R.V2 = RadianceSH.R.V2;
 					SharedWaveSumRadianceSH[WaveIndex].G.V2 = RadianceSH.G.V2;
 					SharedWaveSumRadianceSH[WaveIndex].B.V2 = RadianceSH.B.V2;
-					
-					#if SCREEN_PROBE_EXTRA_AO
-						SharedWaveSumAOSH[WaveIndex].V0 = AOSHSum.V0;
-						SharedWaveSumAOSH[WaveIndex].V1 = AOSHSum.V1;
-						SharedWaveSumAOSH[WaveIndex].V2 = AOSHSum.V2;
-					
-						SharedWaveSumAOWeightSH[WaveIndex].V0 = AOWeightSHSum.V0;
-						SharedWaveSumAOWeightSH[WaveIndex].V1 = AOWeightSHSum.V1;
-						SharedWaveSumAOWeightSH[WaveIndex].V2 = AOWeightSHSum.V2;					
-					#endif
 				}
 			}
 
@@ -726,16 +596,6 @@ void ScreenProbeConvertToIrradianceCS(
 				RadianceSH.R.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].R.V2;
 				RadianceSH.G.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].G.V2;
 				RadianceSH.B.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].B.V2;
-				
-				#if SCREEN_PROBE_EXTRA_AO
-					AOSHSum.V0 += SharedWaveSumAOSH[OtherWaveIndex].V0;
-					AOSHSum.V1 += SharedWaveSumAOSH[OtherWaveIndex].V1;
-					AOSHSum.V2 += SharedWaveSumAOSH[OtherWaveIndex].V2;
-				
-					AOWeightSHSum.V0 += SharedWaveSumAOWeightSH[OtherWaveIndex].V0;
-					AOWeightSHSum.V1 += SharedWaveSumAOWeightSH[OtherWaveIndex].V1;
-					AOWeightSHSum.V2 += SharedWaveSumAOWeightSH[OtherWaveIndex].V2;
-				#endif
 #endif
 
 				#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_SH3
@@ -785,7 +645,7 @@ void ScreenProbeConvertToIrradianceCS(
 				}
 				#endif
 
-				#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT || SCREEN_PROBE_EXTRA_AO
+				#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
 				{
 					for (uint Y = ProbeTexelCoord.y; Y < IRRADIANCE_PROBE_WITH_BORDER_RES; Y += ScreenProbeGatherOctahedronResolution)
 					{
@@ -797,17 +657,9 @@ void ScreenProbeConvertToIrradianceCS(
 							float3 ProbeTexelDirection = EquiAreaSphericalMapping(ProbeUV);
 							FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeTexelDirection, 1.0f);
 
-							#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
-								float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH, DiffuseTransferSH);
-								uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
-								RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
-							#endif
-
-							#if SCREEN_PROBE_EXTRA_AO
-								float ExtraAOWeightSum = DotSH3(AOWeightSHSum, DiffuseTransferSH);
-								float ExtraAO = DotSH3(AOSHSum, DiffuseTransferSH) / ExtraAOWeightSum;
-								WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, ExtraAO);
-							#endif
+							float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH, DiffuseTransferSH);
+							uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
+							RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
 						}
 					}
 				}
@@ -826,10 +678,6 @@ void ScreenProbeConvertToIrradianceCS(
 				SharedLightingRadiance[ThreadIndex][1] = Radiance.y;
 				SharedLightingRadiance[ThreadIndex][2] = Radiance.z;
 				SharedLightingRadiance[ThreadIndex][3] = 1.0f;
-				
-				#if SCREEN_PROBE_EXTRA_AO
-					SharedAO[ProbeTexelCoord.y][ProbeTexelCoord.x] = AO;
-				#endif
 #endif
 			}
 
@@ -905,7 +753,7 @@ void ScreenProbeConvertToIrradianceCS(
 			}
 			#endif
 
-			#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT || SCREEN_PROBE_EXTRA_AO
+			#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
 			{
 				for (uint Y = GroupThreadId.y; Y < IRRADIANCE_PROBE_WITH_BORDER_RES; Y += THREADGROUP_SIZE)
 				{
@@ -916,31 +764,24 @@ void ScreenProbeConvertToIrradianceCS(
 						float2 ProbeUV = (WrappedProbeTexelCoord + 0.5f) / IRRADIANCE_PROBE_RES;
 						float3 ProbeTexelDirection = EquiAreaSphericalMapping(ProbeUV);
 
-						#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
-							FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeTexelDirection, 1.0f);
+						FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeTexelDirection, 1.0f);
 
-							FThreeBandSHVectorRGB RadianceSH3;
-							RadianceSH3.R.V0 = float4(SharedSums[0 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 0 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
-							RadianceSH3.G.V0 = float4(SharedSums[0 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 1 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
-							RadianceSH3.B.V0 = float4(SharedSums[0 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 2 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						FThreeBandSHVectorRGB RadianceSH3;
+						RadianceSH3.R.V0 = float4(SharedSums[0 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 0 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						RadianceSH3.G.V0 = float4(SharedSums[0 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 1 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						RadianceSH3.B.V0 = float4(SharedSums[0 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[1 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[2 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[3 + 2 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
 
-							RadianceSH3.R.V1 = float4(SharedSums[4 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 0 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
-							RadianceSH3.G.V1 = float4(SharedSums[4 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 1 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
-							RadianceSH3.B.V1 = float4(SharedSums[4 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 2 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						RadianceSH3.R.V1 = float4(SharedSums[4 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 0 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 0 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						RadianceSH3.G.V1 = float4(SharedSums[4 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 1 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 1 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
+						RadianceSH3.B.V1 = float4(SharedSums[4 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[5 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[6 + 2 * NUM_LIGHTING_SH_COEFFICIENTS], SharedSums[7 + 2 * NUM_LIGHTING_SH_COEFFICIENTS]) * NormalizeWeight;
 
-							RadianceSH3.R.V2 = SharedSums[8 + 0 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
-							RadianceSH3.G.V2 = SharedSums[8 + 1 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
-							RadianceSH3.B.V2 = SharedSums[8 + 2 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
+						RadianceSH3.R.V2 = SharedSums[8 + 0 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
+						RadianceSH3.G.V2 = SharedSums[8 + 1 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
+						RadianceSH3.B.V2 = SharedSums[8 + 2 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
 
-							float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH3, DiffuseTransferSH);
-							uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
-							RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
-						#endif
-
-						#if SCREEN_PROBE_EXTRA_AO
-							float AO = IntegrateExtraAO(ProbeTexelDirection);
-							WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, AO);
-						#endif
+						float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH3, DiffuseTransferSH);
+						uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
+						RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
 					}
 				}
 			}
@@ -974,17 +815,6 @@ void ScreenProbeConvertToIrradianceCS(
 						uint2 IrradianceProbeTexelCoord = uint2(X, Y);
 						RWScreenProbeIrradianceWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = float3(0.0f, 0.0f, 0.0f);
 					}
-				}
-			}
-			#endif
-
-			#if SCREEN_PROBE_EXTRA_AO
-			for (uint Y = GroupThreadId.y; Y < IRRADIANCE_PROBE_WITH_BORDER_RES; Y += THREADGROUP_SIZE)
-			{
-				for (uint X = GroupThreadId.x; X < IRRADIANCE_PROBE_WITH_BORDER_RES; X += THREADGROUP_SIZE)
-				{
-					uint2 IrradianceProbeTexelCoord = uint2(X, Y);
-					WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, 0.0);
 				}
 			}
 			#endif
