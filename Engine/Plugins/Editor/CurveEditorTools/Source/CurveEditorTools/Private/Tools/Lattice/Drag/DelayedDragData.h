@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DragOpData.h"
+#include "DragOpManager.h"
 #include "Framework/DelayedDrag.h"
 #include "Misc/Optional.h"
 #include "Tools/Lattice/LatticeControlsDrawData.h"
@@ -21,9 +21,9 @@ struct FDelayedDragData
 	/** Hover state when the op was started. */
 	const FLatticeHoverState HoverState;
 
-	/** Set if the drag up was started. */
-	TOptional<FDragOpData> ActiveOperation;
-		
+	/** Set if the drag up was started. Resetting this data ends the drag operation. */
+	TOptional<FScopedDragOp> ActiveOperation;
+
 	explicit FDelayedDragData(
 		const FVector2D& InInitialPosition, const FKey& InEffectiveKey, const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
 		)

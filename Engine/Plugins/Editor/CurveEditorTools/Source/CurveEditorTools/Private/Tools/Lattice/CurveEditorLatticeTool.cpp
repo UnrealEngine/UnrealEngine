@@ -133,15 +133,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 			// Double clicking the center will mirror everything with the midpoint being a horizontal line through center of the grid.
 			if (HoverState.HoveredCell)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("FlipCurves", "Flip curves"));
-				const FScopedCurveChange KeyChange(
-					FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
-					);
-				UndoObject->Modify();
-				
-				HandleMirrorGrid();
-				SaveUndoState(InCurveEditor);
-				return true;
+				return FlipCurves();
 			}
 			if (HoverState.HoveredEdge)
 			{
@@ -198,20 +190,12 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 		FReply Reply = FReply::Handled();
 		if (DelayedDragData->DelayedDrag.IsDragging() && ensure(DelayedDragData->ActiveOperation))
 		{
-			DelayedDragData->ActiveOperation->DragOp->EndDrag(InViewContainerGeometry, MouseEvent);
+			DelayedDragData->ActiveOperation->Get().DragOp->EndDrag(InViewContainerGeometry, MouseEvent);
 			// Only return handled if we actually started a drag
 			Reply.ReleaseMouseCapture();
 		}
 		
-		// Resetting DelayedDragData may cause FScopedCurveChange to invoke the curves' modified events... which would cause us to recompute our lattice grid.
-		// It's important to do this after EndDrag is (potentially) called, as that sets LatticeDeformerState->bIsModifyingCurves to false.
-		const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
-		DelayedDragData.Reset();
-		
-		// Edge case: The keys could now all be in a horizontal line, for which lattice operations are undefined. 
-		// Hide the lattice UI, so the user cannot make invalid follow-up operations.
-		HideLatticeIfTooSmall();
-		
+		EndDragOperation();
 		return Reply;
 	}
 	
@@ -230,7 +214,7 @@ FReply FCurveEditorLatticeTool::OnMouseMove(
 
 		if (DelayedDragData->DelayedDrag.IsDragging() && ensure(DelayedDragData->ActiveOperation))
 		{
-			DelayedDragData->ActiveOperation->DragOp->MoveMouse(InViewContainerGeometry, InMouseEvent);
+			DelayedDragData->ActiveOperation->Get().DragOp->MoveMouse(InViewContainerGeometry, InMouseEvent);
 		}
 		else if (DelayedDragData->DelayedDrag.AttemptDragStart(InMouseEvent))
 		{
@@ -247,9 +231,9 @@ FReply FCurveEditorLatticeTool::OnMouseMove(
 
 void FCurveEditorLatticeTool::OnFinishedPointerInput()
 {
-	if (DelayedDragData && DelayedDragData->ActiveOperation)
+	if (DragOpManager.IsDragOpActive())
 	{
-		DelayedDragData->ActiveOperation->DragOp->FinishedPointerInput();
+		DragOpManager.GetActiveDragOp().DragOp->FinishedPointerInput();
 	}
 }
 
@@ -435,7 +419,7 @@ void FCurveEditorLatticeTool::RecomputeDrawData(const FGeometry& InViewContainer
 	DrawData->ControlEdges = ComputeDrawControlEdges(DrawData->ControlPoints);
 	// No hover highlights while dragging (or while the user is doing anything with mouse buttons down in the application).
 	const bool bAnyMouseButtonsDown = !FSlateApplication::Get().GetPressedMouseButtons().IsEmpty();
-	if (!DelayedDragData.IsSet() && !bAnyMouseButtonsDown)
+	if (!DelayedDragData.IsSet() && !DragOpManager.IsDragOpActive() && !bAnyMouseButtonsDown)
 	{
 		DrawData->HoverState = ComputeLatticeHoverState(
 			InViewContainerGeometry, FinalMouseScreenSpacePosition,
@@ -484,10 +468,11 @@ static FText LexViewMode(ECurveEditorViewID ViewMode)
 	
 void FCurveEditorLatticeTool::CancelDrag()
 {
-	if (DelayedDragData && DelayedDragData->ActiveOperation)
+	if (DragOpManager.IsDragOpActive())
 	{
-		DelayedDragData->ActiveOperation->DragOp->CancelDrag();
+		DragOpManager.GetActiveDragOp().DragOp->CancelDrag();
 	}
+	ControlPointDragOp.Reset();
 	DelayedDragData.Reset();
 }
 	
@@ -535,20 +520,107 @@ static void RefreshDragStartPositions(TMap<FCurveModelID, FPerCurveLatticeData>&
 
 void FCurveEditorLatticeTool::StartDragDrop(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (TOptional<FDragOpData> DragDrop = CreateDragDrop(DelayedDragData->Bounds, DelayedDragData->HoverState))
+	DelayedDragData->ActiveOperation = StartDragOperation(CreateDragDrop(DelayedDragData->Bounds, DelayedDragData->HoverState));
+	if (DelayedDragData->ActiveOperation)
 	{
-		DelayedDragData->ActiveOperation = MoveTemp(*DragDrop);
-
-		// Anchor axis-locked drags against where the keys are now, not where they were when the grid was built.
-		if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin(); CurveEditor && LatticeDeformerState)
-		{
-			LatticeToolDetail::RefreshDragStartPositions(LatticeDeformerState->PerCurveData, *CurveEditor);
-		}
-
-		DelayedDragData->ActiveOperation->DragOp->BeginDrag(
+		DelayedDragData->ActiveOperation->Get().DragOp->BeginDrag(
 			InViewContainerGeometry, InMouseEvent, DelayedDragData->DelayedDrag.GetInitialPosition()
 		);
 	}
+}
+
+TOptional<FScopedDragOp> FCurveEditorLatticeTool::StartDragOperation(TOptional<FDragOpData> InDragOperation)
+{
+	if (!InDragOperation)
+	{
+		return {};
+	}
+	TOptional<FScopedDragOp> DragOpScope = DragOpManager.StartDragOp(MoveTemp(*InDragOperation));
+	if (!DragOpScope)
+	{
+		return {};
+	}
+
+	// Anchor axis-locked drags against where the keys are now, not where they were when the grid was built.
+	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin(); CurveEditor && LatticeDeformerState)
+	{
+		LatticeToolDetail::RefreshDragStartPositions(LatticeDeformerState->PerCurveData, *CurveEditor);
+	}
+	return DragOpScope;
+}
+
+void FCurveEditorLatticeTool::BeginModifyingCurves()
+{
+	LatticeDeformerState->bIsModifyingCurves = true;
+}
+
+void FCurveEditorLatticeTool::EndDragOperation()
+{
+	// Ending the drag operation may cause FScopedCurveChange to invoke the curves' modified events... which would cause us to recompute our lattice grid.
+	// It's important to do this after EndDrag is (potentially) called, as that sets LatticeDeformerState->bIsModifyingCurves to false.
+	const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
+	ControlPointDragOp.Reset();
+	DelayedDragData.Reset();
+	
+	// Edge case: The keys could now all be in a horizontal line, for which lattice operations are undefined. 
+	// Hide the lattice UI, so the user cannot make invalid follow-up operations.
+	HideLatticeIfTooSmall();
+}
+
+bool FCurveEditorLatticeTool::BeginDragControlPoint(int32 InControlPointIndex)
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!CurveEditor || !LatticeDeformerState || DelayedDragData || DragOpManager.IsDragOpActive()
+		|| !GetGlobalDeformer().GetControlPoints().IsValidIndex(InControlPointIndex))
+	{
+		return false;
+	}
+
+	// The pointer can only press a control point of a lattice that is in view.
+	const FLatticeBounds Bounds = ComputeBounds(*CurveEditor);
+	if (!Bounds.bIsVisible)
+	{
+		return false;
+	}
+	ControlPointDragOp = StartDragOperation(CreateDragDrop_Point(Bounds, InControlPointIndex));
+	if (!ControlPointDragOp)
+	{
+		return false;
+	}
+
+	// The drag operation's BeginDrag needs a pointer event; all it does besides tracking the pointer is invoke this.
+	BeginModifyingCurves();
+	return true;
+}
+
+void FCurveEditorLatticeTool::EndDragControlPoint()
+{
+	// A pointer drag is ended by releasing the pointer (OnMouseButtonUp).
+	if (ControlPointDragOp)
+	{
+		EndDragOperation();
+	}
+}
+
+bool FCurveEditorLatticeTool::FlipCurves()
+{
+	using namespace UE::CurveEditor;
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	// The pointer can only double-click the centre of a lattice that is in view, and the double-click cancels the press before.
+	if (!CurveEditor || !LatticeDeformerState || DelayedDragData || DragOpManager.IsDragOpActive() || !ComputeBounds(*CurveEditor).bIsVisible)
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("FlipCurves", "Flip curves"));
+	const FScopedCurveChange KeyChange(
+		FCurvesSnapshotBuilder(WeakCurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves()
+		);
+	UndoObject->Modify();
+
+	HandleMirrorGrid();
+	SaveUndoState(*CurveEditor);
+	return true;
 }
 	
 bool FCurveEditorLatticeTool::IsLatticeVisible() const
@@ -597,7 +669,7 @@ TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
 				HandleDragControlPoint(InControlPointIndex, InNewControlPointPositions[0], ChangeType, InSnapMode);
 			});
 	};
-	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateRaw(this, &FCurveEditorLatticeTool::BeginModifyingCurves);
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 	
@@ -647,7 +719,7 @@ TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
 				}
 			});
 	};
-	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateRaw(this, &FCurveEditorLatticeTool::BeginModifyingCurves);
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 		
@@ -699,7 +771,7 @@ TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
 				}
 			});
 	};
-	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateRaw(this, &FCurveEditorLatticeTool::BeginModifyingCurves);
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 		
@@ -757,9 +829,10 @@ void FCurveEditorLatticeTool::HandleDragPoints(
 		return;
 	}
 
-	if (!DelayedDragData->ActiveOperation->bSavedUndoState)
+	FDragOpData& ActiveDragOp = DragOpManager.GetActiveDragOp();
+	if (!ActiveDragOp.bSavedUndoState)
 	{
-		DelayedDragData->ActiveOperation->bSavedUndoState = true;
+		ActiveDragOp.bSavedUndoState = true;
 		UndoObject->Modify();
 	}
 	
@@ -788,7 +861,8 @@ void FCurveEditorLatticeTool::HandleDragControlPoint(
 	int32 InControlPointIndex, const FVector2D& InNewPosition, EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 	)
 {
-	if (!LatticeDeformerState || !GetGlobalDeformer().GetControlPoints().IsValidIndex(InControlPointIndex))
+	// Without a drag there is no transaction to record the change in, and HandleDragPoints needs the drag's state.
+	if (!DragOpManager.IsDragOpActive() || !LatticeDeformerState || !GetGlobalDeformer().GetControlPoints().IsValidIndex(InControlPointIndex))
 	{
 		return;
 	}
@@ -866,7 +940,7 @@ void FCurveEditorLatticeTool::OnMoveControlPoint(
 	ensure(LatticeDeformerState->bIsModifyingCurves);
 	
 	const FCurveModelID& CurveId = *InCurveModel.GetId();
-	if (FLatticeTangentsPivotOp* PivotOp = DelayedDragData->ActiveOperation->TangentPivotOps.Find(CurveId))
+	if (FLatticeTangentsPivotOp* PivotOp = DragOpManager.GetActiveDragOp().TangentPivotOps.Find(CurveId))
 	{
 		PivotOp->OnMoveControlPoints(InVertexIndices, InNewControlPointPositions, *WeakCurveEditor.Pin());
 	}
@@ -884,7 +958,7 @@ void FCurveEditorLatticeTool::OnMoveEdge(
 	ensure(LatticeDeformerState->bIsModifyingCurves);
 
 	const FCurveModelID& CurveId = *InCurveModel.GetId();
-	if (FLatticeTangentsPivotOp* PivotOp = DelayedDragData->ActiveOperation->TangentPivotOps.Find(CurveId))
+	if (FLatticeTangentsPivotOp* PivotOp = DragOpManager.GetActiveDragOp().TangentPivotOps.Find(CurveId))
 	{
 		PivotOp->OnMoveControlPoints(InVertexIndices, InNewControlPointPositions, *WeakCurveEditor.Pin());
 	}

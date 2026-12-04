@@ -17,6 +17,7 @@
 #include "PerCurveLatticeData.h"
 #include "ScopedTransaction.h"
 #include "Drag/DelayedDragData.h"
+#include "Drag/DragOpManager.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealType.h"
@@ -69,9 +70,12 @@ public:
 	//~ Begin ICurveEditorLatticeTool Interface
 	virtual bool IsLatticeVisible() const override;
 	virtual TConstArrayView<FVector2D> GetControlPoints() const override;
+	virtual bool BeginDragControlPoint(int32 InControlPointIndex) override;
 	virtual void HandleDragControlPoint(
 		int32 InControlPointIndex, const FVector2D& InNewPosition, EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 		) override;
+	virtual void EndDragControlPoint() override;
+	virtual bool FlipCurves() override;
 	//~ End ICurveEditorLatticeTool Interface
 
 	//~ Begin FGCObject Interface
@@ -92,8 +96,12 @@ private:
 
 	/** The last mouse position received by OnMouseMove. */
 	FVector2D FinalMouseScreenSpacePosition;
+	/** Holds the one drag operation, of the pointer or of BeginDragControlPoint. Declared before DelayedDragData and ControlPointDragOp, which it must outlive. */
+	FDragOpManager DragOpManager;
 	/** Data used to detect dragging. */
 	TOptional<FDelayedDragData> DelayedDragData;
+	/** Set between BeginDragControlPoint and EndDragControlPoint. A pointer drag keeps its operation in DelayedDragData instead. */
+	TOptional<FScopedDragOp> ControlPointDragOp;
 
 	/**
 	 * We store the shape of the lattice grid before starting the drag operation.
@@ -130,6 +138,15 @@ private:
 	void CancelDrag();
 	/** Creates a drag-drop operation based on the hover state. */
 	void StartDragDrop(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent);
+	/**
+	 * Makes InDragOperation the active drag and anchors axis-locked drags at the keys' current positions. Shared by pointer and code driven drags.
+	 * @return The scope that keeps the drag active, or unset if InDragOperation is unset.
+	 */
+	TOptional<FScopedDragOp> StartDragOperation(TOptional<FDragOpData> InDragOperation);
+	/** What the drag operations do when their drag begins: flags that the curve changes that follow come from the drag. */
+	void BeginModifyingCurves();
+	/** Ends the active drag as releasing the pointer does, after the drag operation's EndDrag. Shared by pointer and code driven drags. */
+	void EndDragOperation();
 	/** Starts a new drag drop operation based on whether a control point, edge, or cell is hovered. */
 	TOptional<FDragOpData> CreateDragDrop(const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState);
 	TOptional<FDragOpData> CreateDragDrop_Point(const FLatticeBounds& InBounds, int32 InControlPointIndex);

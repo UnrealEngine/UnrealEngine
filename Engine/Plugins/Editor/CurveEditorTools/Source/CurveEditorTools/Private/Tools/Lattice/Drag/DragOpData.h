@@ -10,7 +10,10 @@
 
 namespace UE::CurveEditorTools
 {
-/** Data used after FDelayedDragData has detected a drag. The user is now actively dragging a control point, edge, or cell. */
+/**
+ * Data used while a control point, edge, or cell is dragged: after FDelayedDragData has detected a pointer drag, or between
+ * ICurveEditorLatticeTool::BeginDragControlPoint and EndDragControlPoint.
+ */
 struct FDragOpData
 {
 	/** Handles drags that started on a control point. */
