@@ -64,6 +64,11 @@ static TAutoConsoleVariable<int32> CVarHLODWarmupVTSizeClamp(
 	2048,
 	TEXT("Clamp VT warmup requests for safety."));
 
+static TAutoConsoleVariable<int32> CVarHLODHideForPendingSourceCells(
+	TEXT("wp.Runtime.HLOD.HideForPendingSourceCells"),
+	0,
+	TEXT("Register a HLOD object hidden while its source cell is pending activation, so it never shows before the actors that replace it. Shown if the activation is cancelled before the cell is shown."));
+
 namespace FHLODRuntimeSubsystem
 {
 	//Cached value for UWorldPartitionHLODRuntimeSubsystem::IsWarmupEnabled
@@ -164,7 +169,7 @@ FAutoConsoleCommand UWorldPartitionHLODRuntimeSubsystem::EnableHLODCommand(
 						for (const auto& CellHLODMapping : KeyValuePair.Value.CellsData)
 						{
 							const FCellData& CellData = CellHLODMapping.Value;
-							bool bIsHLODVisible = UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData.bIsCellVisible;
+							bool bIsHLODVisible = UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData.bIsCellVisible && !HLODSubSystem->SourceCellsPendingActivation.Contains(CellData.Cell);
 							for (IWorldPartitionHLODObject* HLODObject : CellData.LoadedHLODs)
 							{
 								HLODObject->SetVisibility(bIsHLODVisible);
@@ -238,6 +243,7 @@ void UWorldPartitionHLODRuntimeSubsystem::Initialize(FSubsystemCollectionBase& C
 
 	GetWorld()->OnWorldPartitionInitialized().AddUObject(this, &UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionInitialized);
 	GetWorld()->OnWorldPartitionUninitialized().AddUObject(this, &UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionUninitialized);
+	World->GetSubsystem<UWorldPartitionSubsystem>()->OnStreamingStateUpdated().AddUObject(this, &UWorldPartitionHLODRuntimeSubsystem::OnStreamingStateUpdated);
 
 	bCachedShouldPerformWarmup = ShouldPerformWarmup();
 
@@ -250,6 +256,10 @@ void UWorldPartitionHLODRuntimeSubsystem::Deinitialize()
 
 	GetWorld()->OnWorldPartitionInitialized().RemoveAll(this);
 	GetWorld()->OnWorldPartitionUninitialized().RemoveAll(this);
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = GetWorld()->GetSubsystem<UWorldPartitionSubsystem>())
+	{
+		WorldPartitionSubsystem->OnStreamingStateUpdated().RemoveAll(this);
+	}
 }
 
 void UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWorldPartition)
@@ -268,6 +278,7 @@ void UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionInitialized(UWorldPart
 				UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering cell %ls - %ls", *Cell->GetGuid().ToString(), *Cell->GetDebugName());
 
 				FCellData& CellData = WorldPartitionHLODRuntimeData.CellsData.Emplace(Cell->GetGuid());
+				CellData.Cell = Cell;
 
 				if (InWorldPartition->HasStandaloneHLOD())
 				{
@@ -278,8 +289,7 @@ void UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionInitialized(UWorldPart
 					{
 						for (IWorldPartitionHLODObject* HLODObject : (*StandaloneHLODObjects))
 						{
-							CellData.LoadedHLODs.Add(HLODObject);
-							HLODObject->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData.bIsCellVisible);
+							AttachHLODObjectToSourceCell(HLODObject, CellData);
 							UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Attached Standalone HLOD %ls to cell %ls", *HLODObject->GetHLODNameOrLabel(), *Cell->GetGuid().ToString());
 						}
 						StandaloneHLODObjectsReferencingUnloadedCells.Remove(Cell->GetGuid());
@@ -341,7 +351,7 @@ void UWorldPartitionHLODRuntimeSubsystem::OnExternalStreamingObjectInjected(URun
 		ExternalStreamingObject->ForEachStreamingCells([WorldPartitionHLODRuntimeData](const UWorldPartitionRuntimeCell& Cell)
 		{
 			UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering external cell %ls - %ls", *Cell.GetGuid().ToString(), *Cell.GetDebugName());
-			WorldPartitionHLODRuntimeData->CellsData.Emplace(Cell.GetGuid());
+			WorldPartitionHLODRuntimeData->CellsData.Emplace(Cell.GetGuid()).Cell = &Cell;
 			return true;
 		});
 	}
@@ -443,8 +453,7 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 					// Overriden source cell found in WorldPartitionHLODRuntimeData. Add the HLOD Actor to its LoadedHLODs.
 					UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering Custom HLOD %ls for overriden source cell '%ls'", *InWorldPartitionHLOD->GetHLODNameOrLabel(), *CustomHLODSourceCellGuid.ToString());
 
-					CustomHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
-					InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CustomHLODSourceCellData->bIsCellVisible);
+					AttachHLODObjectToSourceCell(InWorldPartitionHLOD, *CustomHLODSourceCellData);
 				}
 				else
 				{
@@ -462,8 +471,7 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 		UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering HLOD %ls for cell %ls", *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
 		// Register this HLOD as a representation of the source cell - Needed to warmup an HLOD object when it's source cell is unloading
-		SourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
-		InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !SourceCellData->bIsCellVisible);
+		AttachHLODObjectToSourceCell(InWorldPartitionHLOD, *SourceCellData);
 	}
 	else if (InWorldPartitionHLOD->IsStandalone())
 	{	
@@ -480,8 +488,7 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 				// Overriden source cell found in WorldPartitionHLODRuntimeData. Add the HLOD Actor to its LoadedHLODs.
 				UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering Standalone HLOD %ls for overriden source cell '%ls'", *InWorldPartitionHLOD->GetHLODNameOrLabel(), *StandaloneHLODSourceCellGuid.ToString());
 
-				StandaloneHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
-				InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !StandaloneHLODSourceCellData->bIsCellVisible);
+				AttachHLODObjectToSourceCell(InWorldPartitionHLOD, *StandaloneHLODSourceCellData);
 			}
 			else
 			{
@@ -502,8 +509,7 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 				// Source cell found in WorldPartitionHLODRuntimeData
 				UE_LOGF(LogHLODRuntimeSubsystem, Verbose, "Registering Standalone HLOD %ls for Standalone LI source cell '%ls'", *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
-				StandaloneHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
-				InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !StandaloneHLODSourceCellData->bIsCellVisible);
+				AttachHLODObjectToSourceCell(InWorldPartitionHLOD, *StandaloneHLODSourceCellData);
 			}
 		}
 		else
@@ -656,6 +662,57 @@ void UWorldPartitionHLODRuntimeSubsystem::OnCellHidden(const UWorldPartitionRunt
 
 				RemoveHLODObjectFromWarmup(HLODObject);
 			}
+		}
+	}
+}
+
+void UWorldPartitionHLODRuntimeSubsystem::AttachHLODObjectToSourceCell(IWorldPartitionHLODObject* InHLODObject, FCellData& InOutSourceCellData)
+{
+	InOutSourceCellData.LoadedHLODs.Add(InHLODObject);
+
+	bool bIsVisible = UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !InOutSourceCellData.bIsCellVisible;
+	if (bIsVisible && CVarHLODHideForPendingSourceCells.GetValueOnGameThread())
+	{
+		// Shown by OnStreamingStateUpdated if the cell turns out not pending, or if the activation is cancelled before the cell is shown
+		const UWorldPartitionRuntimeCell* SourceCell = InOutSourceCellData.Cell.Get();
+		const UWorldPartition* WorldPartition = SourceCell ? SourceCell->GetOuterWorld()->GetWorldPartition() : nullptr;
+		// With asynchronous streaming updates the policy learns this frame's requests one update later: hide until a target that knows them
+		if (WorldPartition && (!WorldPartition->IsTargetStateCurrent() || WorldPartition->IsCellPendingActivation(SourceCell)))
+		{
+			bIsVisible = false;
+			SourceCellsPendingActivation.Add(SourceCell, WorldPartition->GetUpdateStreamingStateCounter());
+		}
+	}
+	InHLODObject->SetVisibility(bIsVisible);
+}
+
+void UWorldPartitionHLODRuntimeSubsystem::OnStreamingStateUpdated()
+{
+	for (auto It = SourceCellsPendingActivation.CreateIterator(); It; ++It)
+	{
+		const UWorldPartitionRuntimeCell* SourceCell = It->Key.Get();
+		// An external streaming object cell outlives its world, which GetCellData needs
+		const FCellData* SourceCellData = (SourceCell && SourceCell->GetOuterWorld()) ? GetCellData(SourceCell) : nullptr;
+		if (!SourceCellData || (SourceCellData->Cell.Get() != SourceCell) || SourceCellData->bIsCellVisible)
+		{
+			// Cell or its world gone, replaced under the same GUID, or shown: OnCellShown already hid its HLOD objects
+			It.RemoveCurrent();
+			continue;
+		}
+
+		// Streaming out (level removed from its world, or the world unloading every level): the HLOD levels go too, nothing to show. Dropped with the cell data when the partition uninitializes
+		const UWorldPartition* WorldPartition = SourceCell->GetOuterWorld()->GetWorldPartition();
+		if (!WorldPartition->CanStream())
+		{
+			continue;
+		}
+
+		// Decide only against a target that reflects the requests made before the hide: this broadcast may follow another partition's update, and an asynchronous result is one update behind
+		if (WorldPartition->IsTargetStateUpToDate(It->Value) && !WorldPartition->IsCellPendingActivation(SourceCell))
+		{
+			// Not wanted: never was (registered during an asynchronous update), or cancelled before the cell was shown. Its HLOD objects stand in for it
+			OnCellHidden(SourceCell);
+			It.RemoveCurrent();
 		}
 	}
 }
