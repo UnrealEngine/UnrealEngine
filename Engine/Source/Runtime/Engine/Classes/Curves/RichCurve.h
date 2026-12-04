@@ -161,7 +161,17 @@ struct FRichCurveKey
 
 	/** ICPPStructOps interface */
 	ENGINE_API bool Serialize(FArchive& Ar);
+
+	/**
+	 * Equal keys evaluate the same, as far as one key can tell.
+	 * Time, Value, InterpMode, TangentMode and TangentWeightMode are always compared, so keys that evaluate the same can still be unequal.
+	 * The arrive tangent is always compared, because the interp mode of the previous key decides if evaluation reads it.
+	 * A weight is compared only when the tangent weight mode uses it, and the leave data only on keys that are not linear or constant.
+	 * Property Identical checks use this operator (WithIdenticalViaEquality), so equal keys can differ in serialized bytes.
+	 */
 	ENGINE_API bool operator==(const FRichCurveKey& Other) const;
+
+	/** Negation of operator==. */
 	ENGINE_API bool operator!=(const FRichCurveKey& Other) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FRichCurveKey& P)
