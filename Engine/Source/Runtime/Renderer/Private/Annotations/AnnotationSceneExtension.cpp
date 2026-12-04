@@ -273,8 +273,6 @@ void FAnnotationSceneExtension::UpdateEntities()
 		}
 	});
 
-	// TODO: 
-
 	AnnotationData.EndPreUpdate();
 
 	AnnotationData.UnlockAllocations();

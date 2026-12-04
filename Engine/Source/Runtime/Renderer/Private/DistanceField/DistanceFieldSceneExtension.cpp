@@ -162,6 +162,7 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 		auto PendingUpdateRW = Extension->PendingUpdatePrimitives.GetWriteView();
 		auto PendingRemoveRW = Extension->PendingRemovePrimitives.GetWriteView();
 
+		// The primitive stream is FPrimitiveSceneExtension's subscription.
 		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
 		{
 			RenderConsumer->ForeachTaggedEntities<UE::StateStream::Primitive::FDistanceFieldTag>(

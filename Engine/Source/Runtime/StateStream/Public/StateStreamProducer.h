@@ -140,7 +140,8 @@ namespace UE::StateStream
 		 *  partition (see GetSourceTypeId and EEntityMobility). None is created while no consumer subscribes to the stream
 		 *  (see IStateStream::HasSubscriptions): OutHandle stays invalid. Released by TStateStreamHandle::ReleaseEntityData,
 		 *  which needs no producer: removal must still work at teardown and for handles from another world's stream.
-		 *  From closed (AutoRTFM) code the entity is minted at once and an abort removes it, see TStateStreamHandle. */
+		 *  From closed (AutoRTFM) code the entity's index is reserved at once and the entity published at commit, after the seals
+		 *  queued before it; an abort removes it, see TStateStreamHandle. */
 		template<typename EntityType>
 		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId, EEntityMobility Mobility);
 

@@ -997,7 +997,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask
 		UploadGeneral<FUploadDataSourceAdapterScenePrimitives>(GraphBuilder, BufferState, Adapter, UpdateTaskPrerequisites);
 	}
 
-	// Update instance data using GPU compute.
+	// Update instance data using GPU compute, from the primitive stream FPrimitiveSceneExtension subscribes.
 	const FPrimitiveSceneExtension& PrimitiveExtension = Scene.GetExtension<FPrimitiveSceneExtension>();
 	if (PrimitiveExtension.HasDirtyComponents<UE::StateStream::Primitive::FInstanceComputeComponent>())
 	{
@@ -2073,7 +2073,8 @@ void FGPUScene::SelectInstanceDefragRelocations(TArray<FPrimitiveInstanceUpdate,
 	}
 	// So is any other primitive the stream wrote this update with a component the update queue's commands set dirty flags for (it skipped
 	// those): the transform, the instances, the compute writer, the custom data, the cull and draw distances and the previous transform.
-	// Occlusion slack, the lighting attachment and the tags change no scene data, so they don't hold a primitive back.
+	// Occlusion slack, the lighting attachment and the tags change no scene data, so they don't hold a primitive back. The primitive stream
+	// is FPrimitiveSceneExtension's subscription.
 	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
 	{
 		namespace Filter = UE::StateStream::Filter;

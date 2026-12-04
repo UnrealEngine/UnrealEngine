@@ -168,7 +168,7 @@ public:
 			}
 		}
 
-		// Applied after the add loop, preserving unlink -> set -> relink semantics.
+		// Applied after the add loop, preserving unlink -> set -> relink semantics. The primitive stream is FPrimitiveSceneExtension's subscription.
 		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Extension.Scene))
 		{
 			RenderConsumer->ForeachDirtyComponents(

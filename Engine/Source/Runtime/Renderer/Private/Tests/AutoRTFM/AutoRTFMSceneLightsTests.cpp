@@ -108,7 +108,7 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 	CHECK(Light->GetWorld() == World);
 	// A world without a type only renders in the editor (USceneComponent::ShouldRender).
 	const bool bLightRenders = bHasStateStream && Light->ShouldRender();
-	// The entity is minted now and the proxy built: an abort removes the entity and the rollback frees the proxy.
+	// The entity's index is reserved now (published at commit) and the proxy built: an abort removes the entity and the rollback frees the proxy.
 	CHECK(Light->GetStateStreamHandle().IsHandleValid() == bLightRenders);
 	CHECK((Light->SceneProxy != nullptr) == bLightRenders);
 	// The scene counts the light as it registers, at commit from within a transaction.

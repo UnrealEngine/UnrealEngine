@@ -175,7 +175,7 @@ void FVelocitySceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, c
 	// A teleport written just before the primitive left the scene (recreation, hide) must survive it: the teleport is recorded by
 	// component and applied once the primitive is back. A deleted walk sees the primitives this update removes, and one created and
 	// released within the window. A primitive's teleport in an earlier tick than its deletion was recorded by the update consuming it,
-	// while the primitive was still in the scene (PostSceneUpdate).
+	// while the primitive was still in the scene (PostSceneUpdate). The primitive stream is FPrimitiveSceneExtension's subscription.
 	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Extension->Scene))
 	{
 		RenderConsumer->ForeachFilteredComponents(

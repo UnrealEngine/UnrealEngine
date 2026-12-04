@@ -59,7 +59,7 @@ namespace UE::StateStream
 	/**
 	 * Entity handle to know where the data are stored on a state stream.
 	 * From closed (AutoRTFM) code the stream behaves as render commands do, since its locks and atomics are not
-	 * transactional: FStateStreamProducer::CreateEntityData mints the entity at once and an abort removes it,
+	 * transactional: FStateStreamProducer::CreateEntityData reserves the entity at once and publishes it at commit, and an abort removes it,
 	 * ReleaseEntityData detaches the handle at once and removes the entity at commit, and the callable writes,
 	 * SetComponentData, TriggerTagData and EnqueueQuerySystem run at commit. Their callables must therefore own what
 	 * they capture (no references to locals); they write the entity the handle held when they were made. The reads are

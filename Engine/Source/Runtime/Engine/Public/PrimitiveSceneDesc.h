@@ -31,7 +31,7 @@ struct FPrimitiveSceneDesc
 	FPrimitiveComponentId LightingAttachmentComponentId;
 	FPrimitiveComponentId LodParentComponentId;
 
-	bool bShouldAddtoScene = true; // for UpdatePrimitiveAttachment
+	bool bShouldAddtoScene = true; // Not read by the engine
 	bool bRecreateProxyOnUpdateTransform = false; 
 	bool bIsUnreachable = false;
 	bool bBulkReregister = false;
