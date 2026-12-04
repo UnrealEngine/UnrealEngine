@@ -173,6 +173,9 @@ public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {};
 	/** IPropertyTypeCustomization interface end */
+
+	/** Names of the graph's parameters that BoundVariable can take its default from, leaving out module inputs and BoundVariable itself. */
+	static TArray<FName> GetGraphParameterBindingNames(const UNiagaraGraph& Graph, const FNiagaraVariableBase& BoundVariable);
 private:
    /** Helpers */
 	FName GetVariableName() const;

@@ -299,43 +299,44 @@ TSharedRef<SWidget> FNiagaraScriptVariableBindingCustomization::OnGetMenuContent
 		];
 }
 
-TArray<TSharedPtr<FEdGraphSchemaAction>> FNiagaraScriptVariableBindingCustomization::GetGraphParameterBindingActions(const UNiagaraGraph* Graph)
+TArray<FName> FNiagaraScriptVariableBindingCustomization::GetGraphParameterBindingNames(const UNiagaraGraph& Graph, const FNiagaraVariableBase& BoundVariable)
 {
 	TArray<FName> Names;
-	TArray<TSharedPtr<FEdGraphSchemaAction>> OutActions;
-
-	for (const FNiagaraParameterMapHistory& History : UNiagaraNodeParameterMapBase::GetParameterMaps(Graph))
-	{
-		for (const FNiagaraVariable& Var : History.Variables)
+	auto AddCandidate =
+		[&Names, &BoundVariable](const FNiagaraVariableBase& Var)
 		{
 			FString Namespace = FNiagaraParameterUtilities::GetNamespace(Var);
 			if (Namespace == TEXT("Module."))
 			{
 				// TODO: Skip module inputs for now. Does it make sense to bind module inputs to module inputs?
-				continue;
+				return;
 			}
-			if (Var.GetType() == BaseScriptVariable->Variable.GetType())
+			// A variable read before it's set can't take its default from itself
+			if (Var.GetType() == BoundVariable.GetType() && Var.GetName() != BoundVariable.GetName())
 			{
 				Names.AddUnique(Var.GetName());
 			}
+		};
+
+	for (const FNiagaraParameterMapHistory& History : UNiagaraNodeParameterMapBase::GetParameterMaps(&Graph))
+	{
+		for (const FNiagaraVariable& Var : History.Variables)
+		{
+			AddCandidate(Var);
 		}
 	}
 
-	for (const auto& Var : Graph->GetParameterReferenceMap())
+	for (const auto& Var : Graph.GetParameterReferenceMap())
 	{
-		FString Namespace = FNiagaraParameterUtilities::GetNamespace(Var.Key);
-		if (Namespace == TEXT("Module."))
-		{
-			// TODO: Skip module inputs for now. Does it make sense to bind module inputs to module inputs?
-			continue;
-		}
-		if (Var.Key.GetType() == BaseScriptVariable->Variable.GetType())
-		{
-			Names.AddUnique(Var.Key.GetName());
-		}
+		AddCandidate(Var.Key);
 	}
-	
-	for (const FName& Name : Names)
+	return Names;
+}
+
+TArray<TSharedPtr<FEdGraphSchemaAction>> FNiagaraScriptVariableBindingCustomization::GetGraphParameterBindingActions(const UNiagaraGraph* Graph)
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction>> OutActions;
+	for (const FName& Name : GetGraphParameterBindingNames(*Graph, BaseScriptVariable->Variable))
 	{
 		const FText NameText = FText::FromName(Name);
 		const FText TooltipDesc = FText::Format(LOCTEXT("SetFunctionPopupTooltip", "Use the variable \"{0}\" "), NameText);
