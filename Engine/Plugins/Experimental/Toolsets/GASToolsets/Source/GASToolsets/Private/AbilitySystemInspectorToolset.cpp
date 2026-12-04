@@ -10,6 +10,7 @@
 #include "GameplayEffect.h"
 #include "GameplayEffectTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemInspectorToolset)
 
@@ -34,7 +35,8 @@ namespace
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("Actor '%s' does not have an AbilitySystemComponent."),
-				*Actor->GetActorLabel()));
+				// Creating a missing label broadcasts a change whose listeners find objects, which a package save forbids.
+				*(UE::IsFindObjectAllowed() ? Actor->GetActorLabel() : Actor->GetActorNameOrLabel())));
 			return nullptr;
 		}
 
