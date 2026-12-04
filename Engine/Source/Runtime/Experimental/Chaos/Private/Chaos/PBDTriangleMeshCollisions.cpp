@@ -315,9 +315,10 @@ namespace GIA
 				{
 					const TVec3<int32>& FaceVertices = Elements[CurrIntersection.FaceIndex];
 					const TVec3<int32>& EdgeFaceVertices = Elements[EdgeFace];
+					const TVec2<int32>& CrossingEdgeVertices = SegmentMesh.GetElements()[CurrIntersection.EdgeIndex];
 
 					ContourPoints[FaceContourPointsIndex].Add({CurrIntersection.FaceCoordinate, FaceVertices});
-					ContourPoints[EdgeContourPointsIndex].Add({ {CurrIntersection.EdgeCoordinate, 0.f}, {EdgeFaceVertices[0], EdgeFaceVertices[1], EdgeFaceVertices[1]} });
+					ContourPoints[EdgeContourPointsIndex].Add({ {CurrIntersection.EdgeCoordinate, 0.f}, {CrossingEdgeVertices[0], CrossingEdgeVertices[1], CrossingEdgeVertices[1]} });
 
 					// Walk the intersection contour. Next point in contour is either
 					// 1) Loop vertex
