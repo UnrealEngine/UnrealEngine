@@ -18,6 +18,7 @@
 #include "Misc/UEOps.h"
 #include "Misc/VersePath.h"
 #include "Templates/Function.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
@@ -939,7 +940,7 @@ private:
 	TStripedMap<CompilationPayloadsBucketCount, FName, TStrongObjectPtr<UVersePathRegistryPayload>> CompilationPayloads;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Hidden, notplaceable, hidedropdown, noteditinlinenew)
 class UVersePathRegistryPayload : public UObject
 {
 	GENERATED_BODY()
@@ -978,6 +979,8 @@ public:
 	*/
 	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetCommittedPath(const int32 Index) const;
 
+	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	
 private:
 	friend class UVersePathRegistryEditorOnlyData;
 
@@ -1011,14 +1014,15 @@ private:
 * rejects that), so on load it hands itself to its outer payload from its Serialize. The payload registers both once
 * every export of the package has serialized.
 */
-UCLASS(Optional, Within=VersePathRegistryPayload, MinimalAPI, notplaceable, hidedropdown, noteditinlinenew)
+UCLASS(Optional, Within=VersePathRegistryPayload, MinimalAPI, Hidden, notplaceable, hidedropdown, noteditinlinenew)
 class UVersePathRegistryEditorOnlyData : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-
+	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	
 #if WITH_EDITORONLY_DATA
 	/**
 	* Snapshots the strippable descriptors (see FPathDesc::IsStrippable) from a full builder at save time, in registration

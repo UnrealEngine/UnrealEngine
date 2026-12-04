@@ -17,12 +17,13 @@
 #include "Serialization/Archive.h"
 #include "Serialization/CustomVersion.h"
 #include "Templates/Casts.h"
-#include "UObject/LinkerLoad.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
+#include "VerseVM/VVMVerse.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
 LLM_DEFINE_STATIC_TAG(VersePathRegistry);
@@ -3297,6 +3298,16 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMod
 	return Ar;
 }
 
+void UVersePathRegistryEditorOnlyData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITOR
+	// Ensures the payload is not presented in the Content Browser
+	Context.AddTag(FAssetRegistryTag(::Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
+#endif
+}
+
 #if WITH_EDITORONLY_DATA
 void UVersePathRegistryEditorOnlyData::InitFromBuilder(const FRegistryBuilder& SourceBuilder)
 {
@@ -3564,6 +3575,16 @@ UE::Core::FWeakVersePath UVersePathRegistryPayload::GetCommittedPath(const int32
 #endif
 	// Survivor/dense index, or invalid (stripped on client / out of range).
 	return Builder.GetCommittedPath(Index);
+}
+
+void UVersePathRegistryPayload::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITOR
+	// Ensures the payload is not presented in the Content Browser
+	Context.AddTag(FAssetRegistryTag(::Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
+#endif
 }
 
 } // namespace VersePathRegistry
