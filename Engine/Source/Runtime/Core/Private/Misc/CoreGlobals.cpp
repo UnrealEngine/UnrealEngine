@@ -173,6 +173,30 @@ FUELibraryOverrideSettings GUELibraryOverrideSettings;
  */
 bool GIsRunningUnattendedScript = false;
 
+namespace UE::Private
+{
+	static std::atomic<int32> UnattendedScriptScopeCount = 0;
+}
+
+namespace UE
+{
+	bool IsRunningUnattendedScript()
+	{
+		return GIsRunningUnattendedScript || Private::UnattendedScriptScopeCount.load(std::memory_order_relaxed) > 0;
+	}
+
+	FUnattendedScriptScope::FUnattendedScriptScope()
+	{
+		++Private::UnattendedScriptScopeCount;
+	}
+
+	FUnattendedScriptScope::~FUnattendedScriptScope()
+	{
+		const int32 RemainingCount = --Private::UnattendedScriptScopeCount;
+		check(RemainingCount >= 0);
+	}
+}
+
 #if WITH_EDITOR
 bool					PRIVATE_GIsRunningCookCommandlet	= false;				/** Whether this executable is running the cook commandlet */
 bool					PRIVATE_GIsRunningDLCCookCommandlet = false;				/** Whether this executable is running the cook commandlet on a DLC plugin */

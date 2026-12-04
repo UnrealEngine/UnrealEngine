@@ -178,7 +178,25 @@ struct FUELibraryOverrideSettings
 /** Settings for when using UE as a library */
 extern CORE_API FUELibraryOverrideSettings GUELibraryOverrideSettings;
 
+/** Use UE::FUnattendedScriptScope to suppress modal UI and UE::IsRunningUnattendedScript() to check it. Still honored; to be deprecated once its remaining callers convert. */
 extern CORE_API bool GIsRunningUnattendedScript;
+
+namespace UE
+{
+	/** Whether modal UI is suppressed: a FUnattendedScriptScope is open, or GIsRunningUnattendedScript is set. */
+	[[nodiscard]] CORE_API bool IsRunningUnattendedScript();
+
+	/** Suppresses modal UI while alive. Scopes are counted, so they may open and close in any order, on any thread. */
+	class FUnattendedScriptScope
+	{
+	public:
+		[[nodiscard]] CORE_API FUnattendedScriptScope();
+		CORE_API ~FUnattendedScriptScope();
+
+		FUnattendedScriptScope(const FUnattendedScriptScope&) = delete;
+		FUnattendedScriptScope& operator=(const FUnattendedScriptScope&) = delete;
+	};
+}
 
 #if WITH_ENGINE
 extern CORE_API bool PRIVATE_GIsRunningCommandlet;
