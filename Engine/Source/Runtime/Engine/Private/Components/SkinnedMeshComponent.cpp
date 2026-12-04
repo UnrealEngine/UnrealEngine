@@ -1710,7 +1710,7 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 			check(ActiveDeformers.Deformers.Num() <= 1);
 			UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0].Get() : nullptr;
 
-			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
+			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstanceOnObject(this) : nullptr;
 		}
 	}
 
@@ -2868,7 +2868,7 @@ void USkinnedMeshComponent::CreateMeshDeformerInstances(const FMeshDeformerSet& 
 	check(DeformerSet.Deformers.Num() <= 1);
 	UMeshDeformer* ActiveMeshDeformer = DeformerSet.Deformers.Num() > 0 ? DeformerSet.Deformers[0].Get() : nullptr;
 
-	UMeshDeformerInstance* MeshDeformerInstance = ActiveMeshDeformer ? ActiveMeshDeformer->CreateInstance(this, MeshDeformerInstanceSettings) : nullptr;
+	UMeshDeformerInstance* MeshDeformerInstance = ActiveMeshDeformer ? ActiveMeshDeformer->CreateInstanceOnObject(this, MeshDeformerInstanceSettings) : nullptr;
 	
 	MeshDeformerInstances = FMeshDeformerInstanceSet();
 	if (MeshDeformerInstance)
@@ -2930,7 +2930,7 @@ void USkinnedMeshComponent::SetMeshDeformer(bool bInSetMeshDeformer, UMeshDeform
 	check(ActiveDeformers.Deformers.Num() <= 1);
 	UMeshDeformer* ActiveMeshDeformer = ActiveDeformers.Deformers.Num() > 0 ? ActiveDeformers.Deformers[0].Get() : nullptr;
 
-	MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
+	MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstanceOnObject(this) : nullptr;
 
 	CreateMeshDeformerInstances(ActiveDeformers);
 
