@@ -63,6 +63,17 @@ UNiagaraEffectType* UNiagaraSettings::GetDefaultEffectType() const
 
 #endif
 
+#if WITH_EDITORONLY_DATA
+void UNiagaraSettings::FixupDeprecatedCompilationMode()
+{
+	if (CompilationMode == ENiagaraCompilationMode::Verify)
+	{
+		UE_LOGF(LogNiagara, Warning, "Niagara CompilationMode Verify is deprecated and no longer supported, using AsyncTasks instead.");
+		CompilationMode = ENiagaraCompilationMode::AsyncTasks;
+	}
+}
+#endif
+
 void UNiagaraSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -72,5 +83,16 @@ void UNiagaraSettings::PostInitProperties()
 	{
 		CVar->Set(bEnableHLSL2021);
 	}
+
+	FixupDeprecatedCompilationMode();
+#endif
+}
+
+void UNiagaraSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+#if WITH_EDITORONLY_DATA
+	FixupDeprecatedCompilationMode();
 #endif
 }

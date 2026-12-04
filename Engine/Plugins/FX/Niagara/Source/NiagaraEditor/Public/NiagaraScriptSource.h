@@ -58,7 +58,7 @@ public:
 
 	virtual void PostLoadFromEmitter(FVersionedNiagaraEmitter OwningEmitter) override;
 
-	virtual TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const override;
+	virtual TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(const UNiagaraSystem* System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const override;
 
 	NIAGARAEDITOR_API virtual bool AddModuleIfMissing(FString ModulePath, ENiagaraScriptUsage Usage, bool& bOutFoundModule)override;
 

@@ -333,7 +333,7 @@ void FindObjectNamesRecursive(UNiagaraGraph* InGraph, ENiagaraScriptUsage Usage,
 	}
 }
 
-TMap<FName, UNiagaraDataInterface*> UNiagaraScriptSource::ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const
+TMap<FName, UNiagaraDataInterface*> UNiagaraScriptSource::ComputeObjectNameMap(const UNiagaraSystem* System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const
 {
 	TMap<FName, UNiagaraDataInterface*> Result;
 	if (!NodeGraph)
@@ -368,14 +368,14 @@ TMap<FName, UNiagaraDataInterface*> UNiagaraScriptSource::ComputeObjectNameMap(U
 			// The interpolated spawn script needs to include the particle update script's data interfaces as well.
 			FindObjectNamesRecursive(NodeGraph, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), EmitterUniqueName, VisitedGraphs, Result);
 		}
-		else if (Usage == ENiagaraScriptUsage::SystemSpawnScript || Usage == ENiagaraScriptUsage::SystemUpdateScript)
+		else if (System && (Usage == ENiagaraScriptUsage::SystemSpawnScript || Usage == ENiagaraScriptUsage::SystemUpdateScript))
 		{
 			// System scripts need to include data interfaces from the corresponding emitter scripts.
 			ENiagaraScriptUsage EmitterUsage = Usage == ENiagaraScriptUsage::SystemSpawnScript
 				? ENiagaraScriptUsage::EmitterSpawnScript 
 				: ENiagaraScriptUsage::EmitterUpdateScript;
 
-			for (const FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
+			for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
 			{
 				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetIsEnabled() ? EmitterHandle.GetEmitterData() : nullptr;
 				if (EmitterData)

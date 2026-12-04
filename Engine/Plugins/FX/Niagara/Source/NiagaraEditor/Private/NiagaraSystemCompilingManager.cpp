@@ -228,7 +228,7 @@ int32 FNiagaraSystemCompilingManager::GetNumRemainingAssets() const
 		// Additionally, it can cause deadlocks in some scenarios as calling code could wait
 		// for the remaining assets to get to 0 before advancing to polling for results.
 		FReadScopeLock Read(QueueLock);
-		RemainingAssetCount = QueuedRequests.Num() + ActiveTasks.Num();
+		RemainingAssetCount = QueuedPriorityRequests.Num() + QueuedRequests.Num() + ActiveTasks.Num();
 	}
 
 	return RemainingAssetCount;
@@ -385,6 +385,7 @@ void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			for (FNiagaraCompilationTaskHandle TaskToRemove : TasksToRemove)
 			{
 				ensure(!QueuedRequests.Contains(TaskToRemove));
+				ensure(!QueuedPriorityRequests.Contains(TaskToRemove));
 				SystemRequestMap.Remove(TaskToRemove);
 			}
 		}
@@ -598,6 +599,77 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 	return RequestHandle;
 }
 
+FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddScript(UNiagaraScript* Script, const FGuid& ScriptVersion, FCompileOptions CompileOptions)
+{
+	check(IsInGameThread());
+
+	const UNiagaraScriptSource* ScriptSource = Script ? Cast<UNiagaraScriptSource>(Script->GetSource(ScriptVersion)) : nullptr;
+	if (!Script || !Script->IsCompilable() || !Script->GetScriptData(ScriptVersion) || !ScriptSource || !ScriptSource->NodeGraph)
+	{
+		return INDEX_NONE;
+	}
+
+	// initializes NiagaraShaderType, which the VM compiler is handed
+	TArray<FPlatformFeatureLevelPair> FeatureLevels;
+	FindOrAddFeatureLevels(CompileOptions, FeatureLevels);
+
+	if (!NiagaraShaderType)
+	{
+		ensure(!FShaderTypeRegistration::AreShaderTypesInitialized());
+		UE_LOGF(LogNiagaraEditor, Error, "Can't compile Niagara script %ls: shader types aren't initialized in this process, so it is left uncompiled.", *Script->GetPathName());
+		return INDEX_NONE;
+	}
+
+	// the caller has already decided that the script needs compiling (UNiagaraScript::RequestCompile)
+	FNiagaraVMExecutableDataId CompileId;
+	Script->ComputeVMCompilationId(CompileId, ScriptVersion, CompileOptions.TargetPlatform);
+	constexpr bool bRequiresCompilation = true;
+
+	FNiagaraCompilationTaskHandle RequestHandle = NextTaskHandle++;
+	if (RequestHandle == INDEX_NONE)
+	{
+		RequestHandle = NextTaskHandle++;
+	}
+
+	{
+		COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
+
+		FTaskPtr CompilationTask;
+
+		{
+			FWriteScopeLock WriteLock(QueueLock);
+
+			QueuedPriorityRequests.Add(RequestHandle);
+			CompilationTask = SystemRequestMap.Add(
+				RequestHandle,
+				MakeShared<FNiagaraSystemCompilationTask, ESPMode::ThreadSafe>(RequestHandle, Script, ScriptVersion));
+		}
+
+		CompilationTask->PrepareStartTime = FPlatformTime::Seconds();
+
+		{
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			CompilationTask->DigestParameterCollections(CompileOptions.ParameterCollections);
+		}
+		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType);
+		CompilationTask->DigestScriptInfo();
+
+		CompilationTask->bForced = CompileOptions.bForced;
+		CompilationTask->bSkipDataCacheGet = CompileOptions.bForced;
+
+		CompilationTask->AddScript(INDEX_NONE, Script, CompileId, bRequiresCompilation, {});
+		CompilationTask->CaptureSourceCompileIds();
+
+		NiagaraSystemCompilingManagerImpl::EnsureGlobalsInitialized(*CompilationTask);
+
+		CompilationTask->QueueStartTime = FPlatformTime::Seconds();
+	}
+
+	ConditionalLaunchTask();
+
+	return RequestHandle;
+}
+
 bool FNiagaraSystemCompilingManager::PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, bool bPeek, bool bWait, FNiagaraSystemAsyncCompileResults& Results)
 {
 	FTaskPtr TaskPtr;
@@ -693,6 +765,33 @@ void FNiagaraSystemCompilingManager::QueueGameThreadFunction(FGameThreadFunction
 
 bool FNiagaraSystemCompilingManager::ConditionalLaunchTask()
 {
+	bool bHasPriorityRequest = false;
+	{
+		FReadScopeLock Read(QueueLock);
+		bHasPriorityRequest = !QueuedPriorityRequests.IsEmpty();
+	}
+
+	if (bHasPriorityRequest)
+	{
+		FWriteScopeLock Write(QueueLock);
+
+		if (!QueuedPriorityRequests.IsEmpty())
+		{
+			const FNiagaraCompilationTaskHandle TaskHandle = QueuedPriorityRequests[0];
+			QueuedPriorityRequests.RemoveAt(0);
+
+			if (FTaskPtr CompileTask = SystemRequestMap.FindRef(TaskHandle))
+			{
+				CompileTask->LaunchStartTime = FPlatformTime::Seconds();
+				CompileTask->BeginTasks();
+				ActiveTasks.Add(TaskHandle);
+			}
+
+			// keep the caller's launch loop going whether or not the request was still mapped
+			return true;
+		}
+	}
+
 	{
 		FReadScopeLock Read(QueueLock);
 
@@ -802,6 +901,19 @@ FNiagaraCompilationTaskHandle FNiagaraEditorModule::RequestCompileSystem(UNiagar
 	CompileOptions.ParameterCollections = ParameterCollectionAssetCache.Get();
 
 	return FNiagaraSystemCompilingManager::Get().AddSystem(System, CompileOptions);
+}
+
+FNiagaraCompilationTaskHandle FNiagaraEditorModule::RequestCompileScript(UNiagaraScript* Script, const FGuid& ScriptVersion, bool bForced)
+{
+	FNiagaraSystemCompilingManager::FCompileOptions CompileOptions;
+	CompileOptions.bForced = bForced;
+	CompileOptions.PreviewFeatureLevel = UNiagaraScript::GetPreviewFeatureLevel();
+	CompileOptions.PreviewShaderPlatform = GShaderPlatformForFeatureLevel[CompileOptions.PreviewFeatureLevel];
+
+	ParameterCollectionAssetCache.RefreshCache(!FUObjectThreadContext::Get().IsRoutingPostLoad /*bAllowLoading*/);
+	CompileOptions.ParameterCollections = ParameterCollectionAssetCache.Get();
+
+	return FNiagaraSystemCompilingManager::Get().AddScript(Script, ScriptVersion, CompileOptions);
 }
 
 bool FNiagaraEditorModule::PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, FNiagaraSystemAsyncCompileResults& Results, bool bWait, bool bPeek)

@@ -46,12 +46,19 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraSystem* InSystem, ENiagaraCompileRIParamMode InRIParamMode);
 
+	// Compiles a single standalone script (module, function or dynamic input) with no owning system. The task has one
+	// compile group with no emitter, and no rapid iteration parameters to build.
+	FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraScript* InScript, const FGuid& InScriptVersion);
+
 	void Abort();
 
 	// Waits for worker tasks that read the digested data (precompile, graph instantiation, translation); returns false on timeout.
 	bool WaitForWorkerTasks(FTimespan Timeout) const;
 
 	void DigestSystemInfo();
+	// Used instead of DigestSystemInfo for a standalone script compile.
+	void DigestScriptInfo();
+	bool IsStandaloneScriptCompile() const;
 	void DigestParameterCollections(TConstArrayView<TWeakObjectPtr<UNiagaraParameterCollection>> Collections);
 	void DigestShaderInfo(const ITargetPlatform* TargetPlatform, FNiagaraShaderType* ShaderType);
 	void AddScript(int32 EmitterIndex, UNiagaraScript* ScriptToCompile, const FNiagaraVMExecutableDataId& CompileId, bool bRequiresCompilation, TConstArrayView<FShaderCompileRequest> ShaderRequests);
@@ -74,6 +81,9 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	// compilation was forced
 	bool bForced = false;
+
+	// Skip the DDC lookup but still write the results, matching a forced compile on the legacy standalone path.
+	bool bSkipDataCacheGet = false;
 
 	// task has been deemed to be stalled
 	bool bStalled = false;
@@ -288,6 +298,11 @@ private:
 	bool GetStageName(int32 EmitterIndex, const FNiagaraCompilationNodeOutput* OutputNode, FName& OutStageName) const;
 
 	TWeakObjectPtr<UNiagaraSystem> System_GT;
+
+	// Set only for a standalone script compile, in which case System_GT is null.
+	TWeakObjectPtr<UNiagaraScript> Script_GT;
+	FGuid ScriptVersion;
+	bool bStandaloneScript = false;
 
 	FSystemInfo SystemInfo;
 

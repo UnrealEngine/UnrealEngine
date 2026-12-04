@@ -59,6 +59,13 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 				}
 			}
 
+			if (!IsValueSet && !StaticSwitchNode->bSetByPin && bDefaultUnresolvedStaticSwitches)
+			{
+				// the default the legacy compiler evaluates an unset switch with
+				IsValueSet = true;
+				SwitchValue = 0;
+			}
+
 			if (IsValueSet)
 			{
 				const FGuid SwitchNodeHash = FGuid::Combine(TraversalStack.Top().FullStackHash, StaticSwitchNode->NodeGuid);
@@ -188,8 +195,10 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 	}
 }
 
-void FNiagaraTraversalStateContext::BeginContext(const FNiagaraCompilationGraph* ParentGraph, const FNiagaraFixedConstantResolver& ConstantResolver)
+void FNiagaraTraversalStateContext::BeginContext(const FNiagaraCompilationGraph* ParentGraph, const FNiagaraFixedConstantResolver& ConstantResolver, bool bInDefaultUnresolvedStaticSwitches)
 {
+	bDefaultUnresolvedStaticSwitches = bInDefaultUnresolvedStaticSwitches;
+
 	if (ParentGraph)
 	{
 		FNiagaraTraversalStackEntry& StackTop = TraversalStack.AddDefaulted_GetRef();

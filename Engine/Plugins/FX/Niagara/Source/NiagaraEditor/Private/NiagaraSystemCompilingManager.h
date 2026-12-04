@@ -27,6 +27,11 @@ public:
 	static FNiagaraSystemCompilingManager& Get();
 
 	FNiagaraCompilationTaskHandle AddSystem(UNiagaraSystem* System, FCompileOptions CompileOptions);
+
+	// Queues a compile of a standalone script (module, function or dynamic input). It goes ahead of queued system
+	// compiles and is not held back by fx.Niagara.Compilation.MaxActiveTaskCount, since callers wait on it.
+	// The script is always compiled; bForced only skips the DDC lookup. Returns INDEX_NONE when the script can't be compiled.
+	FNiagaraCompilationTaskHandle AddScript(UNiagaraScript* Script, const FGuid& ScriptVersion, FCompileOptions CompileOptions);
 	bool PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, bool bPeek, bool bWait, FNiagaraSystemAsyncCompileResults& Results);
 	void AbortSystemCompile(FNiagaraCompilationTaskHandle TaskHandle);
 
@@ -66,6 +71,8 @@ protected:
 	TMap<FNiagaraCompilationTaskHandle, FTaskPtr> SystemRequestMap;
 	TArray<FNiagaraCompilationTaskHandle> ActiveTasks;
 	TArray<FNiagaraCompilationTaskHandle> QueuedRequests;
+	// Standalone script requests, launched before QueuedRequests and regardless of the active task cap.
+	TArray<FNiagaraCompilationTaskHandle> QueuedPriorityRequests;
 	TArray<FNiagaraCompilationTaskHandle> RequestsAwaitingRetrieval;
 
 	std::atomic<FNiagaraCompilationTaskHandle> NextTaskHandle = { 0 };

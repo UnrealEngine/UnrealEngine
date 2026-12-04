@@ -212,6 +212,7 @@ public:
 	TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> CacheGraphTraversal(const UObject* Obj, FGuid Version);
 
 	FNiagaraCompilationTaskHandle RequestCompileSystem(UNiagaraSystem* System, bool bForce, const ITargetPlatform* TargetPlatform);
+	FNiagaraCompilationTaskHandle RequestCompileScript(UNiagaraScript* Script, const FGuid& ScriptVersion, bool bForce);
 	bool PollSystemCompile(FNiagaraCompilationTaskHandle, FNiagaraSystemAsyncCompileResults&, bool /*bWait*/, bool /*bPeek*/);
 	void AbortSystemCompile(FNiagaraCompilationTaskHandle);
 
@@ -575,6 +576,7 @@ private:
 	FDelegateHandle PrecompileDuplicatorHandle;
 	FDelegateHandle GraphCacheTraversalHandle;
 	FDelegateHandle RequestCompileSystemHandle;
+	FDelegateHandle RequestCompileScriptHandle;
 	FDelegateHandle PollSystemCompileHandle;
 	FDelegateHandle AbortSystemCompileHandle;
 

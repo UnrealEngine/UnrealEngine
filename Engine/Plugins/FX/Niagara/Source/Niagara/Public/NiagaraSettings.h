@@ -113,6 +113,7 @@ enum class ENiagaraCompilationMode : int32
 {
 	Original = 0	UMETA(DisplayName = "Serial Compilation (Deprecated)"),
 	AsyncTasks = 1	UMETA(DisplayName = "Async System Compilation"),
+	/** Deprecated and no longer supported; a config that still names it compiles with AsyncTasks. */
 	Verify = 2      UMETA(Hidden)
 };
 #endif
@@ -336,4 +337,11 @@ protected:
 #endif
 
 	NIAGARA_API virtual void PostInitProperties() override;
+	NIAGARA_API virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+
+private:
+#if WITH_EDITORONLY_DATA
+	/** Switches the deprecated Verify compilation mode to AsyncTasks; runs whenever the config is loaded. */
+	void FixupDeprecatedCompilationMode();
+#endif
 };

@@ -130,6 +130,11 @@ namespace NiagaraCompilationTasksImpl
 			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleSimulationStageScript);
 			DuplicateUsages.Add(ENiagaraScriptUsage::ParticleGPUComputeScript);
 			break;
+		case ENiagaraScriptUsage::Function:
+		case ENiagaraScriptUsage::Module:
+		case ENiagaraScriptUsage::DynamicInput:
+			DuplicateUsages.Add(TargetUsage);
+			break;
 		}
 	}
 
@@ -625,6 +630,23 @@ FNiagaraSystemCompilationTask::FNiagaraSystemCompilationTask(FNiagaraCompilation
 	CompilationTaskId = FGuid::NewGuid();
 }
 
+FNiagaraSystemCompilationTask::FNiagaraSystemCompilationTask(FNiagaraCompilationTaskHandle InTaskHandle, UNiagaraScript* InScript, const FGuid& InScriptVersion)
+	: TaskHandle(InTaskHandle)
+	, RIParamMode(ENiagaraCompileRIParamMode::GameThread)
+	, Script_GT(InScript)
+	, ScriptVersion(InScriptVersion)
+	, bStandaloneScript(true)
+{
+	bGenerateCompileMetaData = GetDefault<UNiagaraSettings>()->bGenerateMetaDataOnCompile;
+
+	CompilationTaskId = FGuid::NewGuid();
+}
+
+bool FNiagaraSystemCompilationTask::IsStandaloneScriptCompile() const
+{
+	return bStandaloneScript;
+}
+
 void FNiagaraSystemCompilationTask::Abort()
 {
 	bAborting = true;
@@ -733,6 +755,19 @@ void FNiagaraSystemCompilationTask::FCompileGroupInfo::InstantiateCompileGraph(c
 	FCompileConstantResolver EmptyResolver;
 
 	BasePtr.ValidUsages = ValidUsages;
+
+	if (ParentTask.bStandaloneScript)
+	{
+		if (const FNiagaraCompilationGraphDigested* SourceGraph = ParentTask.SystemInfo.SystemSourceGraph.Get(); SourceGraph && ensure(!ValidUsages.IsEmpty()))
+		{
+			BasePtr.InstantiateCompilationCopy(*SourceGraph, ParentTask.SystemPrecompileData.Get(), ValidUsages[0], ParentTask.SystemInfo.ConstantResolver);
+		}
+
+		TArray<FNiagaraVariable> EncounterableScriptVariables;
+		ParentTask.SystemPrecompileData->GatherPreCompiledVariables(FString(), EncounterableScriptVariables);
+		BasePtr.CreateParameterMapHistory(ParentTask, EncounterableScriptVariables, TArray<FNiagaraVariable>(), ParentTask.SystemInfo.ConstantResolver, {});
+		return;
+	}
 
 	// First deep copy all the emitter graphs referenced by the system so that we can later hook up emitter handles in the system traversal.
 	const int32 EmitterCount = ParentTask.SystemInfo.EmitterInfo.Num();
@@ -1095,6 +1130,19 @@ bool FNiagaraSystemCompilationTask::FCompileTaskInfo::RetrieveCompilationResult(
 
 	RetrieveTranslateResult();
 
+	// errors from the backend compile (the VM compiler, say) are echoed up the chain the same way as translator errors
+	for (const FNiagaraCompileEvent& Message : Results.CompileEvents)
+	{
+		if (Message.Severity == ENiagaraCompileEventSeverity::Error && !TranslateResults.CompileEvents.Contains(Message))
+		{
+			if (ExeData->ErrorMsg.Len() > 0)
+			{
+				ExeData->ErrorMsg += "\n";
+			}
+			ExeData->ErrorMsg += Message.Message;
+		}
+	}
+
 	ExeData->LastCompileStatus = (FNiagaraCompileResults::CompileResultsToSummary(&Results));
 	if (ExeData->LastCompileStatus != ENiagaraScriptCompileStatus::NCS_Error)
 	{
@@ -1236,7 +1284,8 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::ProcessCompilation(FNiagar
 		CompileResultsProcessedEvent->Trigger();
 	};
 
-	if (ScriptCompileType == EScriptCompileType::CompileForVm)
+	// standalone scripts are never executed, and the legacy compiler never optimized them
+	if (ScriptCompileType == EScriptCompileType::CompileForVm && !SystemCompileTask->IsStandaloneScriptCompile())
 	{
 		GenerateOptimizedVMByteCode(SystemCompileTask, GroupInfo);
 	}
@@ -1318,7 +1367,12 @@ void FNiagaraSystemCompilationTask::FDispatchAndProcessDataCacheGetRequests::Lau
 
 			const UE::DerivedData::FCacheKey CacheKey = NiagaraCompilationTasksImpl::BuildNiagaraDDCCacheKey(CompileTask.CompileId, CompileTask.AssetPath);
 
-			if (CacheKey != CompileTask.DDCTaskInfo.DataCacheGetKey)
+			if (SystemCompileTask->bSkipDataCacheGet)
+			{
+				CompileTask.DDCTaskInfo.DataCacheGetKey = CacheKey;
+				CompileTask.DDCTaskInfo.ResolveGet(false);
+			}
+			else if (CacheKey != CompileTask.DDCTaskInfo.DataCacheGetKey)
 			{
 				FDDCUserData Index;
 				Index.CompileTaskIndex = CompileTaskIt;
@@ -1756,6 +1810,33 @@ void FNiagaraSystemCompilationTask::DigestSystemInfo()
 	System_GT->GetExposedParameters().GetParameters(SystemInfo.OriginalExposedParams);
 }
 
+void FNiagaraSystemCompilationTask::DigestScriptInfo()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraAsyncTask_DigestScript);
+
+	using namespace NiagaraCompilationTasksImpl;
+
+	const UNiagaraScript* Script = Script_GT.Get();
+	check(Script);
+
+	// GetGraphFromScript would use the latest source and ignore the requested version.
+	const UNiagaraScriptSourceBase* ScriptSource = Script->GetSource(ScriptVersion);
+	const UNiagaraGraph* ScriptGraph = ScriptSource ? GetGraphFromScriptSource(ScriptSource) : nullptr;
+
+	FNiagaraGraphChangeIdBuilder ChangeIdBuilder;
+	ChangeIdBuilder.ParseReferencedGraphs(ScriptGraph);
+
+	SystemInfo.SystemName = Script->GetName();
+	SystemInfo.SystemPackageName = Script->GetOutermost()->GetFName();
+
+	// Same as the legacy precompile and as ComputeVMCompilationId for a script with no owning system.
+	SystemInfo.bUseRapidIterationParams = true;
+	SystemInfo.bDisableDebugSwitches = false;
+
+	SystemInfo.OwnedScriptKeys = { Script };
+	SystemInfo.SystemSourceGraph = FNiagaraDigestDatabase::Get().CreateGraphDigest(ScriptGraph, ChangeIdBuilder);
+}
+
 void FNiagaraSystemCompilationTask::DigestParameterCollections(TConstArrayView<TWeakObjectPtr<UNiagaraParameterCollection>> Collections)
 {
 	DigestedParameterCollections.Reserve(Collections.Num());
@@ -1811,8 +1892,13 @@ void FNiagaraSystemCompilationTask::AddScript(int32 SourceEmitterIndex, UNiagara
 				Script->GetFullName(),
 				Script->GetName());
 
-			TaskInfo.CompileOptions.AdditionalDefines = CompileId.AdditionalDefines;
-			TaskInfo.CompileOptions.AdditionalVariables = CompileId.AdditionalVariables;
+			// a standalone script has no sim target; without the cpu/gpu defines the translator accepts functions of
+			// either target, which is how the legacy compiler translated them
+			if (!IsStandaloneScriptCompile())
+			{
+				TaskInfo.CompileOptions.AdditionalDefines = CompileId.AdditionalDefines;
+				TaskInfo.CompileOptions.AdditionalVariables = CompileId.AdditionalVariables;
+			}
 			TaskInfo.CompileOptions.VMCompilerFormat = CompileId.VMCompilerFormat;
 			TaskInfo.SourceScript = Script;
 			TaskInfo.ScriptKey = Script;
@@ -1901,7 +1987,7 @@ void FNiagaraSystemCompilationTask::CaptureSourceCompileIds()
 	{
 		if (const UNiagaraScript* Script = TaskInfo.SourceScript.Get())
 		{
-			Script->ComputeVMCompilationId(TaskInfo.SourceCompileId, FGuid(), TargetPlatform);
+			Script->ComputeVMCompilationId(TaskInfo.SourceCompileId, TaskInfo.CompileId.ScriptVersionID, TargetPlatform);
 		}
 	}
 }
@@ -2088,6 +2174,23 @@ void FNiagaraSystemCompilationTask::Precompile()
 	SystemPrecompileData->DigestedSourceGraph = SystemInfo.SystemSourceGraph;
 	SystemPrecompileData->bUseRapidIterationParams = SystemInfo.bUseRapidIterationParams;
 	SystemPrecompileData->bDisableDebugSwitches = SystemInfo.bDisableDebugSwitches;
+
+	if (bStandaloneScript)
+	{
+		// the legacy precompile names standalone scripts by package
+		SystemPrecompileData->SourceName = SystemInfo.SystemPackageName.ToString();
+
+		// no rapid iteration parameters to bake: standalone scripts always keep them
+		SystemPrecompileData->FinishPrecompile(
+			*this,
+			{},
+			{},
+			SystemInfo.ConstantResolver,
+			{ ENiagaraScriptUsage::Function, ENiagaraScriptUsage::Module, ENiagaraScriptUsage::DynamicInput },
+			{},
+			{});
+		return;
+	}
 
 	TArray<FString> EmitterNames;
 
@@ -2738,8 +2841,9 @@ void FNiagaraSystemCompilationTask::BuildAndApplyRapidIterationParameters()
 
 void FNiagaraSystemCompilationTask::IssuePostResultsProcessedTasks()
 {
-	CompileCompletionEvent.Trigger();
+	// the state goes first so that a caller woken by the event polls the results instead of finding them still pending
 	CompilationState = EState::ResultsProcessed;
+	CompileCompletionEvent.Trigger();
 	PutRequestHelper = MakeUnique<FDispatchDataCachePutRequests>();
 	PutRequestHelper->Launch(this);
 

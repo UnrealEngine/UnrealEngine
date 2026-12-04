@@ -49,6 +49,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(GraphCachedDataPtr, FOnCacheGraphTraversal, const UObject*, FGuid);
 
 	DECLARE_DELEGATE_RetVal_ThreeParams(FNiagaraCompilationTaskHandle, FOnRequestCompileSystem, UNiagaraSystem*, bool, const ITargetPlatform*);
+	DECLARE_DELEGATE_RetVal_ThreeParams(FNiagaraCompilationTaskHandle, FOnRequestCompileScript, UNiagaraScript*, const FGuid& /*ScriptVersion*/, bool /*bForce*/);
 	DECLARE_DELEGATE_RetVal_FourParams(bool, FOnPollSystemCompile, FNiagaraCompilationTaskHandle, FNiagaraSystemAsyncCompileResults&, bool /*bWait*/, bool /*bPeek*/);
 	DECLARE_DELEGATE_OneParam(FOnAbortSystemCompile, FNiagaraCompilationTaskHandle);
 
@@ -123,6 +124,11 @@ public:
 	NIAGARA_API FNiagaraCompilationTaskHandle RequestCompileSystem(UNiagaraSystem* System, bool bForce, const ITargetPlatform* TargetPlatform);
 	NIAGARA_API FDelegateHandle RegisterRequestCompileSystem(FOnRequestCompileSystem RequestCompileSystemCallback);
 	NIAGARA_API void UnregisterRequestCompileSystem(FDelegateHandle DelegateHandle);
+
+	/** Requests a compile of a standalone script (module, function or dynamic input) on the compilation task path; poll and abort it with PollSystemCompile and AbortSystemCompile. Returns INDEX_NONE when there is nothing to compile. */
+	NIAGARA_API FNiagaraCompilationTaskHandle RequestCompileScript(UNiagaraScript* Script, const FGuid& ScriptVersion, bool bForce);
+	NIAGARA_API FDelegateHandle RegisterRequestCompileScript(FOnRequestCompileScript RequestCompileScriptCallback);
+	NIAGARA_API void UnregisterRequestCompileScript(FDelegateHandle DelegateHandle);
 
 	NIAGARA_API bool PollSystemCompile(FNiagaraCompilationTaskHandle, FNiagaraSystemAsyncCompileResults&, bool /*bWait*/, bool /*bPeek*/);
 	NIAGARA_API FDelegateHandle RegisterPollSystemCompile(FOnPollSystemCompile PollSystemCompileCallback);
@@ -291,6 +297,7 @@ public:
 	FOnPrecompileDuplicate PrecompileDuplicateDelegate;
 	FOnCacheGraphTraversal GraphTraversalCacheDelegate;
 	FOnRequestCompileSystem RequestCompileSystemDelegate;
+	FOnRequestCompileScript RequestCompileScriptDelegate;
 	FOnPollSystemCompile PollSystemCompileDelegate;
 	FOnAbortSystemCompile AbortSystemCompileDelegate;
 #endif

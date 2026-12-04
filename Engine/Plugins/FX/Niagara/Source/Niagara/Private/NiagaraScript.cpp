@@ -127,6 +127,29 @@ static FAutoConsoleVariableRef CVarNiagaraEventSpawnsUpdateInitialAttributeValue
 	ECVF_Default
 );
 
+#if WITH_EDITORONLY_DATA
+static int32 GNiagaraCompilationStandaloneUsesTasks = 0;
+static FAutoConsoleVariableRef CVarNiagaraCompilationStandaloneUsesTasks(
+	TEXT("fx.Niagara.Compilation.StandaloneUsesTasks"),
+	GNiagaraCompilationStandaloneUsesTasks,
+	TEXT("Selects how standalone scripts (modules, functions and dynamic inputs) are compiled:\n")
+	TEXT("  0 = follow the project's Niagara CompilationMode (default)\n")
+	TEXT("  1 = force the compilation tasks that compile systems\n")
+	TEXT("  -1 = force the legacy serial compiler\n"),
+	ECVF_Default
+);
+
+static bool ShouldCompileStandaloneScriptsWithTasks()
+{
+	if (GNiagaraCompilationStandaloneUsesTasks != 0)
+	{
+		return GNiagaraCompilationStandaloneUsesTasks > 0;
+	}
+
+	return GetDefault<UNiagaraSettings>()->CompilationMode == ENiagaraCompilationMode::AsyncTasks;
+}
+#endif
+
 static int32 GNiagaraCompileHashAllDataInterfaces = 1;
 static FAutoConsoleVariableRef CVarNiagaraCompileHashAllDataInterfaces(
 	TEXT("fx.Niagara.CompileHashAllDataInterfaces"),
@@ -3159,6 +3182,44 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		TArray<TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe>> DependentRequests;
 		TArray<uint8> OutData;
 		INiagaraModule& NiagaraModule = FModuleManager::Get().LoadModuleChecked<INiagaraModule>(TEXT("Niagara"));
+
+		if (IsStandaloneScript() && ShouldCompileStandaloneScriptsWithTasks())
+		{
+			COOK_STAT(Timer.TrackCyclesOnly());
+
+			const FNiagaraCompilationTaskHandle TaskHandle = NiagaraModule.RequestCompileScript(this, ScriptVersion, bForceCompile);
+			if (TaskHandle == INDEX_NONE)
+			{
+				UE_LOGF(LogNiagara, Error, "Failed to request a compile of %ls.", *GetPathName());
+				CachedScriptVM.LastCompileStatus = ENiagaraScriptCompileStatus::NCS_Error;
+				return;
+			}
+
+			FNiagaraSystemAsyncCompileResults Results;
+			constexpr bool bWait = true;
+			constexpr bool bPeek = false;
+			NiagaraModule.PollSystemCompile(TaskHandle, Results, bWait, bPeek);
+
+			const FNiagaraScriptAsyncCompileData* CompileData = Results.CompileResultMap.Find(this);
+			if (!CompileData || !CompileData->ExeData.IsValid())
+			{
+				UE_LOGF(LogNiagara, Error, "Compiling %ls produced no results.", *GetPathName());
+				CachedScriptVM.LastCompileStatus = ENiagaraScriptCompileStatus::NCS_Error;
+				return;
+			}
+
+			// The live source rather than the task's copies supplies the data interfaces, as when a system's results are applied.
+			TMap<FName, UNiagaraDataInterface*> ObjectNameMap;
+			if (const UNiagaraScriptSourceBase* ScriptSource = GetSource(ScriptVersion))
+			{
+				ObjectNameMap = ScriptSource->ComputeObjectNameMap(nullptr, GetUsage(), GetUsageId(), FString());
+			}
+
+			// SourceCompileId is the id the task compiled; nothing can edit the script during the blocking wait.
+			constexpr bool bApplyRapidIterationParameters = false;
+			SetVMCompilationResults(CompileData->SourceCompileId, *CompileData->ExeData, FString(), ObjectNameMap, bApplyRapidIterationParameters);
+			return;
+		}
 
 		TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> RequestData = NiagaraModule.Precompile(this, ScriptVersion);
 		if (RequestData.IsValid() == false)

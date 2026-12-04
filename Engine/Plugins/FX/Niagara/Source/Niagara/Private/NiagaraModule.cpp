@@ -914,6 +914,26 @@ void INiagaraModule::UnregisterRequestCompileSystem(FDelegateHandle DelegateHand
 	RequestCompileSystemDelegate.Unbind();
 }
 
+FNiagaraCompilationTaskHandle INiagaraModule::RequestCompileScript(UNiagaraScript* Script, const FGuid& ScriptVersion, bool bForce)
+{
+	checkf(RequestCompileScriptDelegate.IsBound(), TEXT("RequestCompileScriptDelegate delegate not bound."));
+	return RequestCompileScriptDelegate.Execute(Script, ScriptVersion, bForce);
+}
+
+FDelegateHandle INiagaraModule::RegisterRequestCompileScript(FOnRequestCompileScript RequestCompileScriptCallback)
+{
+	checkf(RequestCompileScriptDelegate.IsBound() == false, TEXT("Only one handler is allowed for the RequestCompileScript delegate"));
+	RequestCompileScriptDelegate = RequestCompileScriptCallback;
+	return RequestCompileScriptDelegate.GetHandle();
+}
+
+void INiagaraModule::UnregisterRequestCompileScript(FDelegateHandle DelegateHandle)
+{
+	checkf(RequestCompileScriptDelegate.IsBound(), TEXT("RequestCompileScriptDelegate is not registered"));
+	checkf(RequestCompileScriptDelegate.GetHandle() == DelegateHandle, TEXT("Can only unregister the RequestCompileScript delegate with the handle it was registered with."));
+	RequestCompileScriptDelegate.Unbind();
+}
+
 bool INiagaraModule::PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, FNiagaraSystemAsyncCompileResults& Results, bool bWait, bool bPeek)
 {
 	checkf(PollSystemCompileDelegate.IsBound(), TEXT("PollSystemCompileDelegate delegate not bound."));

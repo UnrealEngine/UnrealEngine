@@ -138,7 +138,14 @@ class UNiagaraScriptSourceBase : public UObject
 	virtual void ReportAnalyticsData(FNiagaraScriptSourceAnalytics& InData) const {};
 #endif
 
-	virtual TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const { return TMap<FName, UNiagaraDataInterface*>(); }
+	/** System is only read for system script usages, and may be null for any other usage. */
+	virtual TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(const UNiagaraSystem* System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const { return TMap<FName, UNiagaraDataInterface*>(); }
+
+	UE_DEPRECATED(6.0, "Use the ComputeObjectNameMap overload that takes a const UNiagaraSystem*, which may be null for non-system usages.")
+	TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const
+	{
+		return ComputeObjectNameMap(&System, Usage, UsageId, MoveTemp(EmitterUniqueName));
+	}
 
 	virtual FGuid GetCompileBaseId(ENiagaraScriptUsage InUsage, const FGuid& InUsageId) const { return FGuid(); }
 

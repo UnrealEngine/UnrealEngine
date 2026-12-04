@@ -28,6 +28,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemCompilingManager.h"
 #include "NiagaraTrace.h"
+#include "NiagaraTraversalStateContext.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCompiler.h"
 #include "ShaderCore.h"
@@ -246,6 +247,11 @@ void FNiagaraPrecompileData::FinishPrecompile(
 			FParameterMapHistoryWithMetaDataBuilder Builder;
 			*Builder.ConstantResolver = ConstantResolver;
 			Builder.AddGraphToCallingGraphContextStack(DigestedSourceGraph.Get());
+			if (CompilationTask.IsStandaloneScriptCompile())
+			{
+				// the root graph of a standalone script holds the static switches the module/function exposes
+				Builder.TraversalStateContext->BeginContext(DigestedSourceGraph.Get(), *Builder.ConstantResolver, true);
+			}
 			Builder.RegisterEncounterableVariables(EncounterableVariables);
 			Builder.RegisterExternalStaticVariables(StaticVariables);
 			CompilationTask.GetAvailableCollections(Builder.AvailableCollections->EditCollections());
@@ -549,6 +555,11 @@ void FNiagaraCompilationCopyData::CreateParameterMapHistory(const FNiagaraSystem
 			FParameterMapHistoryWithMetaDataBuilder Builder;
 			*Builder.ConstantResolver = ConstantResolver;
 			Builder.AddGraphToCallingGraphContextStack(InstantiatedGraph.Get());
+			if (CompilationTask.IsStandaloneScriptCompile())
+			{
+				// the root graph of a standalone script holds the static switches the module/function exposes
+				Builder.TraversalStateContext->BeginContext(InstantiatedGraph.Get(), *Builder.ConstantResolver, true);
+			}
 			Builder.RegisterEncounterableVariables(EncounterableVariables);
 			Builder.RegisterExternalStaticVariables(InStaticVariables);
 			CompilationTask.GetAvailableCollections(Builder.AvailableCollections->EditCollections());

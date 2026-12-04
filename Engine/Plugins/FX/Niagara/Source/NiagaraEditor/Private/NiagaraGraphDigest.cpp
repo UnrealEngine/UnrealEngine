@@ -79,12 +79,12 @@ struct FNiagaraCompilationGraphDuplicateContext
 
 struct FNiagaraCompilationGraphInstanceContext
 {
-	FNiagaraCompilationGraphInstanceContext(const FNiagaraFixedConstantResolver& InConstantResolver, const FNiagaraCompilationGraph* InCompilationGraph, const FNiagaraPrecompileData* InPrecompileData)
+	FNiagaraCompilationGraphInstanceContext(const FNiagaraFixedConstantResolver& InConstantResolver, const FNiagaraCompilationGraph* InCompilationGraph, const FNiagaraPrecompileData* InPrecompileData, bool bStandaloneScript = false)
 		: ConstantResolver(InConstantResolver)
 		, PrecompileData(InPrecompileData)
 	{
 		bDisableDebugSwitches = InPrecompileData ? InPrecompileData->bDisableDebugSwitches : false;
-		TraversalContext.BeginContext(InCompilationGraph, ConstantResolver);
+		TraversalContext.BeginContext(InCompilationGraph, ConstantResolver, bStandaloneScript);
 	}
 	FNiagaraCompilationGraphInstanceContext() = delete;
 
@@ -1225,10 +1225,11 @@ void FNiagaraCompilationGraphInstanced::ResolveNumerics(FNiagaraCompilationGraph
 			const int32 InputPinCount = OutputNode.InputPins.Num();
 			for (int32 InputPinIt = 0; InputPinIt < InputPinCount; ++InputPinIt)
 			{
-				if ((OutputNode.InputPins[InputPinIt].Variable.GetType() != GenericTypeDef)
+				const FNiagaraTypeDefinition& DeducedTypeDef = OutputNode.InputPins[InputPinIt].Variable.GetType();
+				if ((DeducedTypeDef != GenericTypeDef)
 					&& (OutputNode.Outputs[InputPinIt].GetType() == GenericTypeDef))
 				{
-					OutputNode.Outputs[InputPinIt].SetType(PlaceholderTypeDef);
+					OutputNode.Outputs[InputPinIt].SetType(DeducedTypeDef);
 				}
 			}
 		}
@@ -1331,16 +1332,32 @@ TSharedPtr<FNiagaraCompilationGraphInstanced, ESPMode::ThreadSafe> FNiagaraCompi
 		int32 CurrentFunctionIndex = 0;
 	};
 
+	const TArray<const FNiagaraCompilationNode*> RootOutputNodes = FindOutputNodesByUsage(Usages);
+	const bool bStandaloneScript = RootOutputNodes.Num() == 1
+		&& UNiagaraScript::IsStandaloneScript(RootOutputNodes[0]->AsTypeRef<FNiagaraCompilationNodeOutput>().Usage);
+
+	// the static switches of a standalone script are in its root graph, so they are resolved before it is instantiated
+	FNiagaraCompilationBranchMap RootBranches;
+	if (bStandaloneScript)
+	{
+		FNiagaraCompilationGraphInstanceContext RootContext(ConstantResolver, this, PrecompileData, bStandaloneScript);
+		EvaluateStaticBranches(RootContext, RootBranches);
+	}
+
 	TArray<FChildrenStackEntry> FunctionsToInstantiate;
-	TSharedPtr<FNiagaraCompilationGraphInstanced, ESPMode::ThreadSafe> InstantiatedGraph = InstantiateSubGraph(Usages, CopyCompilationData, FNiagaraCompilationBranchMap(), FunctionsToInstantiate.Emplace_GetRef(INDEX_NONE).Functions);
+	TSharedPtr<FNiagaraCompilationGraphInstanced, ESPMode::ThreadSafe> InstantiatedGraph = InstantiateSubGraph(Usages, CopyCompilationData, RootBranches, FunctionsToInstantiate.Emplace_GetRef(INDEX_NONE).Functions);
 
 	// initialize the traversal context with the data that was pulled from the parameter map history done during the
 	// precompile
-	FNiagaraCompilationGraphInstanceContext InstantiationContext(ConstantResolver, InstantiatedGraph.Get(), PrecompileData);
+	FNiagaraCompilationGraphInstanceContext InstantiationContext(ConstantResolver, InstantiatedGraph.Get(), PrecompileData, bStandaloneScript);
 
 	if (ensure(InstantiatedGraph))
 	{
+		// A standalone script's generic numeric inputs have no caller to deduce them from, so like the legacy
+		// precompile they are forced to float. Only the root graph is forced; called graphs take their caller's types.
+		InstantiationContext.bForceNumericResolution = bStandaloneScript;
 		InstantiatedGraph->ResolveNumerics(InstantiationContext);
+		InstantiationContext.bForceNumericResolution = false;
 	}
 
 	int32 TotalGraphCount = 1;
@@ -1430,9 +1447,10 @@ void FNiagaraCompilationGraph::EvaluateStaticBranches(FNiagaraCompilationGraphIn
 	TSet<const FNiagaraCompilationNode*> VisitedNodes;
 	VisitedNodes.Reserve(Nodes.Num());
 
-	const FNiagaraCompilationNodeFunctionCall* CallingNode = Context.GetCurrentFunctionNode();
+	// without a calling function this is the root graph of a standalone script compile
+	const FNiagaraCompilationNodeFunctionCall* CallingNode = Context.FunctionStack.IsEmpty() ? nullptr : Context.GetCurrentFunctionNode();
 
-	TArray<const FNiagaraCompilationNode*> NodesToProcess = CallingNode->CalledGraph->GetOutputNodes();
+	TArray<const FNiagaraCompilationNode*> NodesToProcess = CallingNode ? CallingNode->CalledGraph->GetOutputNodes() : GetOutputNodes();
 	while (!NodesToProcess.IsEmpty())
 	{
 		const FNiagaraCompilationNode* NodeToProcess = NodesToProcess.Pop();
@@ -4515,6 +4533,59 @@ TArray<const FNiagaraCompilationInputPin*> FNiagaraCompilationNodeStaticSwitch::
 					// process so that we never even create them.
 					IsValueSet = NiagaraCompilationImpl::GetStaticSwitchValueFromPin(Context, *SelectorPin.LinkedTo, SwitchValue);
 				}
+
+				// nothing was recorded for the selector, which happens when a standalone script is compiled on its own
+				// (no caller sets its static inputs, and a function without a parameter map records no constants);
+				// like the legacy translator, follow the static inputs up through the callers to a default value
+				if (!IsValueSet && Context.TraversalContext.bDefaultUnresolvedStaticSwitches)
+				{
+					const FNiagaraCompilationOutputPin* SourcePin = SelectorPin.LinkedTo;
+					int32 CallerIndex = Context.FunctionStack.Num() - 1;
+					while (!IsValueSet && SourcePin)
+					{
+						const FNiagaraCompilationNodeInput* InputNode = SourcePin->OwningNode->AsType<FNiagaraCompilationNodeInput>();
+						if (InputNode && Context.FunctionStack.IsValidIndex(CallerIndex))
+						{
+							const FNiagaraCompilationNodeFunctionCall* CallerNode = Context.FunctionStack[CallerIndex];
+							const FNiagaraCompilationInputPin* CallerPin = CallerNode->InputPins.FindByPredicate([InputNode](const FNiagaraCompilationInputPin& InputPin) -> bool
+							{
+								return InputPin.PinName == InputNode->InputVariable.GetName();
+							});
+
+							if (CallerPin && CallerPin->LinkedTo)
+							{
+								SourcePin = CallerPin->LinkedTo;
+								--CallerIndex;
+								continue;
+							}
+
+							// a pin that ignores its default leaves the called function's local default in effect
+							if (CallerPin && !CallerPin->bDefaultValueIsIgnored)
+							{
+								IsValueSet = FNiagaraCompilationNodeStaticSwitch::ResolveConstantValue(*CallerPin, SwitchValue);
+								// ResolveConstantValue reads Type and Enum pins only; an unlinked static pin's variable holds its value
+								if (!IsValueSet && CallerPin->Variable.IsDataAllocated())
+								{
+									IsValueSet = EvaluateVariableSwitchValue(CallerPin->Variable, SwitchValue);
+								}
+								break;
+							}
+						}
+
+						// any other source (a static operation, say) computes its value, which a default would only guess
+						if (InputNode)
+						{
+							FNiagaraVariable DefaultVariable = InputNode->InputVariable;
+							if (!DefaultVariable.IsDataAllocated())
+							{
+								FNiagaraEditorUtilities::ResetVariableToDefaultValue(DefaultVariable);
+							}
+
+							IsValueSet = EvaluateVariableSwitchValue(DefaultVariable, SwitchValue);
+						}
+						break;
+					}
+				}
 			}
 			// pick the static switch value based on the default value of the pin since it's not connected to anything
 			else
@@ -4528,6 +4599,11 @@ TArray<const FNiagaraCompilationInputPin*> FNiagaraCompilationNodeStaticSwitch::
 				IsValueSet = EvaluateVariableSwitchValue(DefaultVariable, SwitchValue);
 			}
 		}
+	}
+	else if (Context.FunctionStack.IsEmpty())
+	{
+		// the root graph of a standalone script compile has no caller; the traversal context holds the default
+		IsValueSet = Context.TraversalContext.GetStaticSwitchValue(NodeGuid, SwitchValue);
 	}
 	else
 	{

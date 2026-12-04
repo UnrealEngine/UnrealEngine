@@ -23,7 +23,12 @@ struct FNiagaraTraversalStackEntry
 
 struct FNiagaraTraversalStateContext
 {
-	void BeginContext(const FNiagaraCompilationGraph* ParentGraph, const FNiagaraFixedConstantResolver& ConstantResolver);
+	/**
+	 * bInDefaultUnresolvedStaticSwitches gives static switches that nothing can resolve (and that are not set by a
+	 * pin) the value 0, like the legacy compiler; used for standalone script compiles, which have no caller for the
+	 * root graph and no emitter for compiler constants. Otherwise such switches stay unset.
+	 */
+	void BeginContext(const FNiagaraCompilationGraph* ParentGraph, const FNiagaraFixedConstantResolver& ConstantResolver, bool bInDefaultUnresolvedStaticSwitches = false);
 
 	void PushFunction(const FNiagaraCompilationNodeFunctionCall* FunctionCall, const FNiagaraFixedConstantResolver& ConstantResolver);
 	void PopFunction(const FNiagaraCompilationNodeFunctionCall* FunctionCall);
@@ -44,6 +49,8 @@ struct FNiagaraTraversalStateContext
 	TMap<FGuid, int32> StaticSwitchValueMap;
 	TMap<FFunctionDefaultValueMapKey, FString> FunctionDefaultValueMap;
 	TMap<FGuid, ENiagaraFunctionDebugState> FunctionDebugStateMap;
+
+	bool bDefaultUnresolvedStaticSwitches = false;
 
 protected:
 	void PushGraphInternal(const FNiagaraCompilationNode* CallingNode, const FNiagaraCompilationGraph* Graph, const FNiagaraFixedConstantResolver& ConstantResolver);

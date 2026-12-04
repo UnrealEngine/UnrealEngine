@@ -1694,6 +1694,11 @@ void FNiagaraEditorModule::StartupModule()
 		return RequestCompileSystem(System, bForced, TargetPlatform);
 	}));
 
+	RequestCompileScriptHandle = NiagaraModule.RegisterRequestCompileScript(INiagaraModule::FOnRequestCompileScript::CreateLambda([this](UNiagaraScript* Script, const FGuid& ScriptVersion, bool bForced)
+	{
+		return RequestCompileScript(Script, ScriptVersion, bForced);
+	}));
+
 	PollSystemCompileHandle = NiagaraModule.RegisterPollSystemCompile(INiagaraModule::FOnPollSystemCompile::CreateLambda([this](FNiagaraCompilationTaskHandle TaskHandle, FNiagaraSystemAsyncCompileResults& Results, bool bWait, bool bPeek)
 	{
 		return PollSystemCompile(TaskHandle, Results, bWait, bPeek);
@@ -1882,6 +1887,7 @@ void FNiagaraEditorModule::ShutdownModule()
 		NiagaraModule->UnregisterPrecompileDuplicator(PrecompileDuplicatorHandle);
 		NiagaraModule->UnregisterGraphTraversalCacher(GraphCacheTraversalHandle);
 		NiagaraModule->UnregisterRequestCompileSystem(RequestCompileSystemHandle);
+		NiagaraModule->UnregisterRequestCompileScript(RequestCompileScriptHandle);
 		NiagaraModule->UnregisterPollSystemCompile(PollSystemCompileHandle);
 		NiagaraModule->UnregisterAbortSystemCompile(AbortSystemCompileHandle);
 	}
