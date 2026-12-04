@@ -58,9 +58,9 @@ namespace UE::UAF::BlendMaskEditor::ScriptingPrivate
 			return false;
 		}
 
-		if (!EditorScriptingHelpers::IsAllowedNewAssetName(ObjectPath, FailureReason))
+		if (!FAssetToolsModule::GetModule().Get().IsNameAllowed(AssetName, &Reason))
 		{
-			Warn(nullptr, Function, FString::Printf(TEXT("'%s' is not an allowed asset name: %s"), *ObjectPath, *FailureReason));
+			Warn(nullptr, Function, FString::Printf(TEXT("'%s' is not an allowed asset name: %s"), *ObjectPath, *Reason.ToString()));
 			return false;
 		}
 
