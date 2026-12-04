@@ -137,21 +137,13 @@ void UNiagaraEditApiSystems::RenameEmitter(UNiagaraSystem* System, const FNiagar
 		return UE::Niagara::EditApi::RaiseError<void>(FString::Printf(TEXT("'%s' contains invalid emitter name characters."), *Name));
 	}
 	const FName RequestedName(*Name);
-	if (Stored->GetName().IsEqual(RequestedName, ENameCase::CaseSensitive, false))
+	if (Stored->GetName().IsEqual(RequestedName, ENameCase::CaseSensitive))
 	{
-		if (Stored->GetName() != RequestedName)
-		{
-			return UE::Niagara::EditApi::RaiseError<void>(TEXT("Niagara cannot rename an emitter by changing only its numeric FName suffix."));
-		}
 		return;
 	}
-	for (const FNiagaraEmitterHandle& Other : System->GetEmitterHandles())
+	if (!UE::Niagara::AssetOperations::CanRenameEmitter(*System, *Stored, RequestedName, Error))
 	{
-		// Niagara generates unique names using the plain text portion, including for numbered FNames.
-		if (Other.GetId() != Stored->GetId() && FName(Other.GetName(), 0) == FName(RequestedName, 0))
-		{
-			return UE::Niagara::EditApi::RaiseError<void>(FString::Printf(TEXT("Emitter name '%s' is already in use in '%s'."), *Name, *System->GetPathName()));
-		}
+		return UE::Niagara::EditApi::RaiseError<void>(Error.ToString());
 	}
 	if (UE::Niagara::AssetOperations::RenameEmitter(*System, *Stored, RequestedName, bShouldTransact))
 	{

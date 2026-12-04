@@ -104,7 +104,7 @@ FName FNiagaraEmitterHandle::GetName() const
 void FNiagaraEmitterHandle::SetName(FName InName, UNiagaraSystem& InOwnerSystem)
 {
 	FName SanitizedName = *FNiagaraUtilities::SanitizeNameForObjectsAndPackages(InName.ToString());
-	if (SanitizedName.IsEqual(Name, ENameCase::CaseSensitive, false))
+	if (SanitizedName.IsEqual(Name, ENameCase::CaseSensitive))
 	{
 		return;
 	}

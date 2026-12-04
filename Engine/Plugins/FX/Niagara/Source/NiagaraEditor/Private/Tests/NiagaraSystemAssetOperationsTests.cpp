@@ -200,6 +200,36 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		OnEmitterRenamed().Remove(RenameDelegateHandle);
 	});
 
+	It("A rename that changes only the number applies", [this]()
+	{
+		TestTrue(TEXT("Rename to Sparks_2"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Sparks_2")));
+		TestTrue(TEXT("Rename to Sparks_1"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Sparks_1")));
+		TestEqual(TEXT("The number changes"), System->GetEmitterHandle(0).GetName(), FName(TEXT("Sparks_1")));
+		TestFalse(TEXT("The same numbered name is still rejected"), RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Sparks_1")));
+	});
+
+	It("Refuses a name that clashes with another emitter's but for its number, saying why", [this]()
+	{
+		RenameEmitter(*System, System->GetEmitterHandle(0), TEXT("Sparks_1"));
+		const FGuid OtherId = AddStatelessEmitter(*System, TEXT("Fire"));
+		const FNiagaraEmitterHandle* Other = System->GetEmitterHandles().FindByPredicate([OtherId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == OtherId; });
+		if (!TestNotNull(TEXT("A second emitter"), Other))
+		{
+			return;
+		}
+		FText Reason;
+		TestFalse(TEXT("Sparks_3 clashes with Sparks_1"), CanRenameEmitter(*System, *Other, TEXT("Sparks_3"), Reason));
+		TestTrue(TEXT("Saying which emitter it clashes with"), Reason.ToString().Contains(TEXT("Sparks_1")));
+		TestFalse(TEXT("So does plain Sparks"), CanRenameEmitter(*System, *Other, TEXT("Sparks"), Reason));
+		TestFalse(TEXT("The rename is refused"), RenameEmitter(*System, *Other, TEXT("Sparks_3")));
+		TestTrue(TEXT("Leaving the name"), Other->GetName() == FName(TEXT("Fire")));
+		TestTrue(TEXT("Sparks001 does not clash"), CanRenameEmitter(*System, *Other, TEXT("Sparks001"), Reason));
+
+		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);
+		TestFalse(TEXT("The rename box refuses it too"), Handle->VerifyNameTextChanged(FText::FromString(TEXT("Fire_2")), Reason));
+		TestTrue(TEXT("Showing why"), Reason.ToString().Contains(TEXT("Fire")));
+	});
+
 	It("Reserved namespaces and empty names are refused by every requested-name operation", [this]()
 	{
 		int32 NotificationCount = 0;
@@ -261,9 +291,8 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
 		TestTrue(TEXT("Lightweight add requesting a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
 
-		TestTrue(TEXT("Renaming to a taken System001 is accepted"), Lightweight != nullptr && RenameEmitter(*System, *Lightweight, TEXT("System001")));
-		Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
-		TestTrue(TEXT("Renaming to a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
+		TestFalse(TEXT("Renaming to a taken System001 is refused"), Lightweight != nullptr && CanRenameEmitter(*System, *Lightweight, TEXT("System001"), Reason));
+		TestTrue(TEXT("Saying it clashes"), Reason.ToString().Contains(TEXT("clashes")));
 	});
 
 	It("Numbered names are judged by their plain name", [this]()

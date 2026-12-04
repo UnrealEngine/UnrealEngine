@@ -392,17 +392,35 @@ bool SetEmitterEnabled(UNiagaraSystem& System, const FNiagaraEmitterHandle& Emit
 	return true;
 }
 
-bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, bool bShouldTransact)
+bool CanRenameEmitter(const UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, FText& OutReason)
 {
-	FText NameError;
-	if (!ValidateEmitterName(NewName, NameError))
+	if (!ValidateEmitterName(NewName, OutReason))
 	{
 		return false;
 	}
+	const FNiagaraEmitterHandle* StoredHandle = System.GetEmitterHandles().FindByPredicate([&EmitterHandle](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandle.GetId(); });
+	if (StoredHandle == nullptr)
+	{
+		OutReason = FText::Format(LOCTEXT("RenameMissingEmitter", "'{0}' has no such emitter."), FText::FromString(System.GetName()));
+		return false;
+	}
+	// Emitter names are unique without their number (GetUniqueName), so Sparks_2 clashes with Sparks_3.
+	const FName PlainName(FName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NewName.ToString())), 0);
+	const FNiagaraEmitterHandle* Clash = System.GetEmitterHandles().FindByPredicate([StoredHandle, PlainName](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() != StoredHandle->GetId() && FName(Handle.GetName(), 0) == PlainName; });
+	if (Clash != nullptr)
+	{
+		OutReason = FText::Format(LOCTEXT("RenameClash", "'{0}' clashes with the emitter '{1}'. Emitter names must differ by more than a trailing _number."), FText::FromName(NewName), FText::FromName(Clash->GetName()));
+		return false;
+	}
+	return true;
+}
 
+bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, bool bShouldTransact)
+{
 	const FGuid EmitterHandleId = EmitterHandle.GetId();
 	FNiagaraEmitterHandle* StoredHandle = Private::FindHandle(System, EmitterHandleId);
-	if (StoredHandle == nullptr || StoredHandle->GetName().IsEqual(NewName, ENameCase::CaseSensitive, false))
+	FText Reason;
+	if (StoredHandle == nullptr || StoredHandle->GetName().IsEqual(NewName, ENameCase::CaseSensitive) || !CanRenameEmitter(System, *StoredHandle, NewName, Reason))
 	{
 		return false;
 	}

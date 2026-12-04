@@ -74,9 +74,15 @@ namespace UE::Niagara::AssetOperations
 	bool SetEmitterEnabled(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, bool bEnabled, bool bRequestRecompile = true, bool bShouldTransact = true);
 
 	/**
+	 * Whether RenameEmitter would give the emitter NewName: ValidateEmitterName must allow it, and it must not clash with another emitter's name. Emitter names are compared
+	 * without a trailing _number, so Sparks_2 clashes with Sparks_3.
+	 */
+	bool CanRenameEmitter(const UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, FText& OutReason);
+
+	/**
 	 * Renames an emitter handle, matched to the system's by id, and broadcasts OnEmitterRenamed.
 	 * Returns true when the native setter is invoked, even if name sanitization leaves the name unchanged.
-	 * Returns false for a missing handle, a name ValidateEmitterName refuses, or a case-sensitive match to the requested name before sanitization.
+	 * Returns false for a missing handle, a case-sensitive match to the requested name before sanitization, or a name CanRenameEmitter refuses.
 	 * A name made unique against a reserved one (System001 when System001 is taken) is suffixed as MakeAllowedEmitterName does.
 	 */
 	bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, FName NewName, bool bShouldTransact = true);

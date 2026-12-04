@@ -351,8 +351,14 @@ void FNiagaraEditApiSystemsSpec::Define()
 		TestEqual(TEXT("No-op edits preserve undo history"), GEditor->Trans->GetQueueLength(), Before);
 		TestFalse(TEXT("No-op edits leave the package clean"), System->GetOutermost()->IsDirty());
 		const TSharedPtr<FNiagaraEmitterHandleViewModel> Survivor = View->GetEmitterHandleViewModelById(Second.GetId());
+		const FName NumberOnlyRename(Second.GetName(), Second.GetName().GetNumber() + 1);
+		Api->RenameEmitter(System.Get(), Second, NumberOnlyRename.ToString());
+		TestTrue(TEXT("A rename that changes only the number applies"), System->GetEmitterHandles().ContainsByPredicate([&](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == Second.GetId() && Handle.GetName().IsEqual(NumberOnlyRename, ENameCase::CaseSensitive); }));
 		if (TestTrue(TEXT("Surviving view is available for the batch"), Survivor.IsValid()))
 		{
+			const FName ViewRename(NumberOnlyRename, NumberOnlyRename.GetNumber() + 1);
+			Survivor->SetName(ViewRename);
+			TestTrue(TEXT("So does one through the handle view"), Survivor->GetName().IsEqual(ViewRename, ENameCase::CaseSensitive));
 			int32 ChangingCount = 0;
 			const FDelegateHandle ChangingDelegate = UE::Niagara::AssetOperations::OnPreEmitterListChange().AddLambda([&ChangingCount, this](UNiagaraSystem& ChangedSystem)
 			{

@@ -225,7 +225,7 @@ FName FNiagaraEmitterHandleViewModel::GetName() const
 
 void FNiagaraEmitterHandleViewModel::SetName(FName InName)
 {
-	if (EmitterHandle && EmitterHandle->GetName().IsEqual(InName, ENameCase::CaseSensitive, false))
+	if (EmitterHandle && EmitterHandle->GetName().IsEqual(InName, ENameCase::CaseSensitive))
 	{
 		return;
 	}
@@ -270,7 +270,16 @@ bool FNiagaraEmitterHandleViewModel::VerifyNameTextChanged(const FText& NewText,
 {
 	// Committing an unchanged name is a no-op, even for a name that predates the reserved-name rule.
 	const FString NewName = NewText.ToString();
-	return NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive) || UE::Niagara::AssetOperations::ValidateEmitterName(NewName, OutErrorMessage);
+	if (NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive))
+	{
+		return true;
+	}
+	// The string check comes first, as text too long for an FName cannot be made into one.
+	if (!UE::Niagara::AssetOperations::ValidateEmitterName(NewName, OutErrorMessage))
+	{
+		return false;
+	}
+	return EmitterHandle == nullptr || UE::Niagara::AssetOperations::CanRenameEmitter(GetOwningSystemViewModel()->GetSystem(), *EmitterHandle, FName(*NewName), OutErrorMessage);
 }
 
 bool FNiagaraEmitterHandleViewModel::GetIsEnabled() const
