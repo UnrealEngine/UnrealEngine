@@ -81,6 +81,11 @@ namespace UnrealBuildTool
 
 		protected ApplePortableToolChainInfo? PortableToolchain;
 
+		/// <summary>
+		/// Whether LTO links load the portable toolchain's libLTO instead of Xcode's, see <see cref="ApplePortableToolChainInfo.LibLTOPath"/>.
+		/// </summary>
+		private bool UsesPortableLibLTO => PortableToolchain?.LibLTOPath != null && Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
+
 		// Platform identifier for Apple OSS headers when compiling without the real SDK
 		protected abstract string XnuPlatformDefine { get; }
 
@@ -106,6 +111,11 @@ namespace UnrealBuildTool
 			if (PortableToolchain != null)
 			{
 				lines.Add($"Using Portable toolchain {PortableToolchain.SDKVersion} ({PortableToolchain.ClangPath})");
+
+				if (UsesPortableLibLTO)
+				{
+					lines.Add($"Using Portable toolchain libLTO ({PortableToolchain.LibLTOPath})");
+				}
 			}
 		}
 
@@ -481,6 +491,21 @@ namespace UnrealBuildTool
 		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			base.GetCompileArguments_Optimizations(compileEnvironment, arguments);
+
+			if (compileEnvironment.RequiresPlatformSDK && UsesPortableLibLTO)
+			{
+				// Xcode's clang compiles this file, and the portable libLTO, a newer LLVM, generates its code at link time. Upstream
+				// LLVM rejects the __chkstk_darwin stack probes Xcode's clang asks for ("Unsupported stack probing method"); the
+				// portable clang never asks for them.
+				arguments.Add("-fno-stack-check");
+
+				// Xcode's clang writes each indirect call target it can't name in the PGO profile as a separate zero entry, and newer
+				// LLVM rejects the repeats ("VP !prof should not have duplicate profile values"). One target per call can't repeat.
+				if (compileEnvironment.PGOOptimize)
+				{
+					arguments.Add("-mllvm -icp-max-annotations=1");
+				}
+			}
 
 			bool staticAnalysis = false;
 			string? staticAnalysisMode = Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE");
@@ -959,6 +984,11 @@ namespace UnrealBuildTool
 				{
 					arguments.RemoveAll(x => x.StartsWith("-Wl,--thinlto-cache", StringComparison.Ordinal));
 				}
+			}
+
+			if (UsesPortableLibLTO)
+			{
+				arguments.Add($"-Xlinker -lto_library -Xlinker \"{NormalizeCommandLinePath(PortableToolchain!.LibLTOPath!, linkEnvironment.RootPaths)}\"");
 			}
 		}
 

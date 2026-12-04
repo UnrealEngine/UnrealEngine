@@ -16,6 +16,12 @@ namespace UnrealBuildTool
 		public DirectoryReference? ClangBuiltinIncludePath { get; }
 		public string? SDKVersion { get; }
 
+		/// <summary>
+		/// The toolchain's libLTO, or null when it ships none. Xcode's libLTO can't read LTO bitcode from a newer LLVM than its own,
+		/// so LTO links of objects this toolchain compiled must load this one instead.
+		/// </summary>
+		public FileReference? LibLTOPath { get; }
+
 		public ApplePortableToolChainInfo(ILogger logger)
 		{
 			IsValid = false;
@@ -103,6 +109,10 @@ namespace UnrealBuildTool
 			ClangBasePath = clangBase;
 			LibCxxIncludePath = libCxxInclude;
 			ClangBuiltinIncludePath = clangBuiltinInclude;
+
+			FileReference libLTO = FileReference.Combine(clangBase, "lib", "libLTO.dylib");
+			LibLTOPath = FileReference.Exists(libLTO) ? libLTO : null;
+
 			IsValid = true;
 		}
 
