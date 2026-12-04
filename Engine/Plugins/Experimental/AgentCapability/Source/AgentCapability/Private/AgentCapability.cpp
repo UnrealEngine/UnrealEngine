@@ -194,6 +194,30 @@ namespace Private
 #endif
 	}
 
+	/**
+	 * Finds the skills directory of a plugin under its on-disk spelling, preferring an exact "skills" over other casings.
+	 * DirectoryExists can't pick the spelling: the Unix platform file matches it case-insensitively, but IterateDirectory opens the literal path.
+	 */
+	bool TryFindSkillsDirectory(const FString& PluginDirectory, FString& OutSkillsDirectory)
+	{
+		OutSkillsDirectory.Reset();
+		IFileManager::Get().IterateDirectory(*PluginDirectory, [&OutSkillsDirectory](const TCHAR* Path, bool bDirectory)
+		{
+			const FString Name = FPaths::GetCleanFilename(Path);
+			if (bDirectory && Name.Equals(DefaultSkillsDirectoryName, ESearchCase::IgnoreCase))
+			{
+				const bool bExact = Name.Equals(DefaultSkillsDirectoryName, ESearchCase::CaseSensitive);
+				if (bExact || OutSkillsDirectory.IsEmpty())
+				{
+					OutSkillsDirectory = Path;
+				}
+				return !bExact;
+			}
+			return true;
+		});
+		return !OutSkillsDirectory.IsEmpty();
+	}
+
 	bool ContainsSymbolicLink(const FString& Root, const FString& Candidate)
 	{
 		FString RelativePath = Candidate;
@@ -1142,15 +1166,11 @@ FDirectoryPreview PreviewAgentPluginDirectory(const FString& AgentPluginDirector
 			{
 				break;
 			}
-			FString SkillsDirectory = FPaths::Combine(Source.BaseDirectory, TEXT("skills"));
-			if (!IFileManager::Get().DirectoryExists(*SkillsDirectory))
+			// Plugins use either skills/ or Skills/. Where a case-sensitive file system holds both, only the lowercase one is scanned.
+			FString SkillsDirectory;
+			if (!TryFindSkillsDirectory(Source.BaseDirectory, SkillsDirectory))
 			{
-				// Plugins use either spelling. Where a case-sensitive file system holds both, only the lowercase one is scanned.
-				SkillsDirectory = FPaths::Combine(Source.BaseDirectory, TEXT("Skills"));
-				if (!IFileManager::Get().DirectoryExists(*SkillsDirectory))
-				{
-					continue;
-				}
+				continue;
 			}
 			// Most enabled plugins ship no skills, so only sources that do count toward the limit.
 			if (++RootCount > MaximumScannedPluginCacheEntryCount)
