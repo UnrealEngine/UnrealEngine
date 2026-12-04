@@ -40,6 +40,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Verbose { get; set; } = false;
+
+		/// <summary>
+		/// Deletes the files across every available core instead of one at a time. Worthwhile for large file sets (many thousands of files),
+		/// where deletion is dominated by per-file filesystem overhead. Empty parent directories are still pruned afterwards, serially.
+		/// Off by default so that graphs can opt in one at a time.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool Parallel { get; set; }
 	}
 
 	/// <summary>
@@ -71,15 +79,15 @@ namespace AutomationTool.Tasks
 			{
 				// Find all the referenced files and delete them
 				HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
-				foreach (FileReference file in files)
+				if (_parameters.Parallel)
 				{
-					if (_parameters.Verbose)
+					Parallel.ForEach(files, DeleteFile);
+				}
+				else
+				{
+					foreach (FileReference file in files)
 					{
-						Logger.LogInformation("Deleting {File}", file.FullName);
-					}
-					if (!InternalUtils.SafeDeleteFile(file.FullName))
-					{
-						Logger.LogWarning("Couldn't delete file {Arg0}", file.FullName);
+						DeleteFile(file);
 					}
 				}
 
@@ -125,6 +133,22 @@ namespace AutomationTool.Tasks
 				}
 			}
 			return Task.CompletedTask;
+		}
+
+		/// <summary>
+		/// Deletes a single file, logging a warning if that fails. Safe to call concurrently for different files.
+		/// </summary>
+		/// <param name="file">The file to delete</param>
+		void DeleteFile(FileReference file)
+		{
+			if (_parameters.Verbose)
+			{
+				Logger.LogInformation("Deleting {File}", file.FullName);
+			}
+			if (!InternalUtils.SafeDeleteFile(file.FullName))
+			{
+				Logger.LogWarning("Couldn't delete file {Arg0}", file.FullName);
+			}
 		}
 
 		/// <summary>
