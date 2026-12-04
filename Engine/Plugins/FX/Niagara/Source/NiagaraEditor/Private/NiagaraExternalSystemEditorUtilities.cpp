@@ -2,6 +2,7 @@
 
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "AssetOperations/NiagaraAssetCreation.h"
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "StructUtils/InstancedStruct.h"
@@ -2936,12 +2937,16 @@ void UNiagaraExternalEditUtilities::RemoveSetParameterEntry(const FNiagaraExt_St
 
 	const FNiagaraVariable VarToRemove = AssignmentNode->GetAssignmentTarget(TargetIndex);
 
+	FText Reason;
+	if (!UE::Niagara::AssetOperations::CanRemoveSetParametersEntry(*System, *AssignmentNode, VarToRemove, Reason))
+	{
+		Context.Error(Reason);
+		return;
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("ExternalRemoveSetParameterEntry", "External System Remove Set Parameter Entry"));
 	System->Modify();
-	// RemoveParameter opens its own nested FScopedTransaction and calls Modify() on the assignment node,
-	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
-	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
-	AssignmentNode->RemoveParameter(VarToRemove);
+	UE::Niagara::AssetOperations::RemoveSetParametersEntry(*System, *AssignmentNode, VarToRemove, false);
 
 	ScriptItem->RefreshChildren();
 	FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
