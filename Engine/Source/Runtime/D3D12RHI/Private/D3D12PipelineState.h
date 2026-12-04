@@ -16,6 +16,7 @@ class FD3D12AmplificationShader;
 class FD3D12PixelShader;
 class FD3D12GeometryShader;
 class FD3D12ComputeShader;
+struct ID3D12ShaderCacheSession1;
 
 // FORT-101886
 // UE implemented high level PSO caches on the general RHI level already
@@ -196,6 +197,18 @@ struct FD3D12ComputePipelineStateDesc
 	ShaderBytecodeHash CSHash;
 
 	SIZE_T CombinedHash;
+
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	// Explicit PSDB session given to the driver, from the shader's library or the default one. Not part of the PSO
+	// hash: equal bytecode compiles to the same PSO whichever PSDB serves it. Sessions live until RHI shutdown.
+	ID3D12ShaderCacheSession1* PSDBSession = nullptr;
+
+	ID3D12ShaderCacheSession1* GetPSDBSession() const { return PSDBSession; }
+	void SetPSDBSession(ID3D12ShaderCacheSession1* InPSDBSession) { PSDBSession = InPSDBSession; }
+#else
+	ID3D12ShaderCacheSession1* GetPSDBSession() const { return nullptr; }
+	void SetPSDBSession(ID3D12ShaderCacheSession1* InPSDBSession) {}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
 #if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
 	const TArray<FShaderCodeVendorExtension>* Extensions;

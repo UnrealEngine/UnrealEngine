@@ -2985,7 +2985,12 @@ FRHIShaderLibrary* CreateShaderCodeArchiveFromChunk(
 		return CreateZenShaderCodeArchiveFromHeader(Platform, LibraryName, ArchiveName, Dispatcher, Bytes);
 	}
 	// The packed decoder owns version validation, factory overrides and canonical-table setup.
-	return FIoStoreShaderCodeArchive::CreateFromHeader(Platform, LibraryName, Dispatcher, Bytes);
+	FIoStoreShaderCodeArchive* Library = FIoStoreShaderCodeArchive::CreateFromHeader(Platform, LibraryName, Dispatcher, Bytes);
+	if (Library)
+	{
+		Library->OnCreated(ArchiveName != LibraryName);
+	}
+	return Library;
 }
 
 FRHIShaderLibrary* CreateDirectZenShaderCodeArchive(
@@ -3096,6 +3101,8 @@ FIoStoreShaderCodeArchive::FCreateIoStoreShaderCodeArchiveDelegate FIoStoreShade
 
 void FIoStoreShaderCodeArchive::RegisterIoStoreShaderCodeArchiveFactory(FCreateIoStoreShaderCodeArchiveDelegate InFactory)
 {
+	// One factory: a second one would silently replace the first RHI's archive type
+	ensureMsgf(!IoStoreShaderCodeArchiveFactory || !InFactory, TEXT("An IoStore shader code archive factory is already registered"));
 	IoStoreShaderCodeArchiveFactory = MoveTemp(InFactory);
 }
 

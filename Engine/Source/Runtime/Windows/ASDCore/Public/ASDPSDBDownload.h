@@ -42,8 +42,28 @@ struct FASDPSDBRemoteManifest
  *
  *  The manifest is requested from <root><ManifestPath>. Every later artifact download for that manifest
  *  uses the root that served it. Any HTTPS server can implement the endpoint, including a static JSON
- *  file; */
+ *  file.
+ *
+ *  The CDN roots are resolved once per process and shared by every manifest fetch: see FetchPSDBManifest. */
 ASDCORE_API bool DownloadPSDBManifest(
+	const FString& ManifestPath,
+	double TimeoutSeconds,
+	FASDPSDBRemoteManifest& OutManifest,
+	FString& OutError);
+
+enum class EPSDBManifestFetchResult : uint8
+{
+	Found,
+	/** Every CDN root answered 404: nothing is published at ManifestPath. */
+	NotFound,
+	/** Anything else: no CDN root, timeout, transport, access (403) or server error, malformed manifest. */
+	Failed,
+};
+
+/** DownloadPSDBManifest that tells a missing manifest from a failed request. The CDN roots are resolved once per
+ *  process; a failed resolve is retried at most once a minute. Each fetch tries the root that last served a manifest first, then
+ *  the others in order. Blocking: call it from a worker thread or at boot, never from the HTTP thread. */
+ASDCORE_API EPSDBManifestFetchResult FetchPSDBManifest(
 	const FString& ManifestPath,
 	double TimeoutSeconds,
 	FASDPSDBRemoteManifest& OutManifest,
@@ -130,8 +150,8 @@ ASDCORE_API FASDPSDBFinalizeResult FinalizePSDBDownload(
 	const FASDPSDBDownloadArtifact& Artifact,
 	const FString& DownloadedArtifactPath);
 
-/** Blocking HTTP GET. Completes on the HTTP thread; the caller sleeps until then.
- *  Must not be called from the HTTP thread (would deadlock until timeout).
+/** Blocking HTTP GET. Completes on the HTTP thread; the caller sleeps until then, or until engine exit is
+ *  requested. Must not be called from the HTTP thread (would deadlock until timeout).
  *  A non-positive timeout uses ASDCore's default. OutResponseCode, when given, receives the HTTP
  *  status, or 0 when no response arrived. */
 ASDCORE_API bool DownloadUrlBlocking(
@@ -150,7 +170,7 @@ ASDCORE_API bool ReplaceFileWithBackup(
 
 /** Download and install all required artifacts. Continues after artifact failures and returns false if any fail.
  *  Whole-file (psdb) entries only: a bpt entry needs BuildPatchServices, so it is skipped with a Warning and
- *  counts as a failure. A BPT-published manifest therefore needs the PSDBDownloader plugin. */
+ *  counts as a failure. A BPT-published manifest therefore needs a downloader that links BuildPatchServices. */
 ASDCORE_API bool DownloadPSDBForLocalAdapter(
 	const FString& ManifestPath,
 	const FApplicationDesc& ExpectedIdentity,

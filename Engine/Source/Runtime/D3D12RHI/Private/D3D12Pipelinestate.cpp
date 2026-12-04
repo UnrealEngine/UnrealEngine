@@ -7,6 +7,7 @@
 //-----------------------------------------------------------------------------
 #include "D3D12PipelineState.h"
 #include "D3D12RHIPrivate.h"
+#include "D3D12ExplicitPSDB.h"
 #include "Hash/CityHash.h"
 #include "RHICore.h"
 #include "PipelineStateCache.h"
@@ -194,6 +195,7 @@ static FD3D12ComputePipelineStateDesc GetComputePipelineStateDesc(const FD3D12Co
 		Desc.Extensions = &ComputeShader->VendorExtensions;
 	}
 #endif
+	Desc.SetPSDBSession(GetExplicitPSDBSessionForShader(FD3D12DynamicRHI::GetD3DRHI()->GetAdapter(), ComputeShader));
 
 	return Desc;
 }
@@ -1010,6 +1012,7 @@ FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::FindInLoadedCache(cons
 
 FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::CreateAndAdd(const FComputePipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature, const FD3D12ComputePipelineStateDesc& LowLevelDesc)
 {
+	NoteExplicitPSDBUse(static_cast<const FD3D12ComputeShader*>(Initializer.ComputeShader), LowLevelDesc.GetPSDBSession());
 	FD3D12PipelineState* const PipelineState = CreateAndAddToLowLevelCache(LowLevelDesc);
 #if D3D12RHI_USE_HIGH_LEVEL_PSO_CACHE
 	// Add the PSO to the runtime cache for better performance next time.

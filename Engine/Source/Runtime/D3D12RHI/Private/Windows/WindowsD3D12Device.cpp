@@ -9,6 +9,7 @@
 #include "D3D12IntelExtensions.h"
 #include "D3D12NvidiaExtensions.h"
 #include "D3D12ShaderUtils.h"
+#include "D3D12ExplicitPSDB.h"
 #include "WindowsD3D12Adapter.h"
 #include "Modules/ModuleManager.h"
 #include "Windows/WindowsPlatformCrashContext.h"
@@ -1120,6 +1121,10 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 	UE_LOGF(LogD3D12RHI, Display, "Creating D3D12 RHI with Max Feature Level %ls", *FeatureLevelString);
 
 	GD3D12RHI = new FD3D12DynamicRHI(ChosenAdapter, bPixEventEnabled);
+
+	// Before any shader library opens (FShaderCodeLibrary::InitForRuntime runs after RHIInit)
+	RegisterD3D12ShaderCodeArchiveFactory(true);
+
 #if ENABLE_RHI_VALIDATION
 	if (FParse::Param(FCommandLine::Get(), TEXT("RHIValidation")))
 	{
@@ -1568,9 +1573,7 @@ FD3D12PSOCacheStats FD3D12DynamicRHI::RHIGetPSOCacheStats() const
 		return Result;
 	}
 
-#if D3D12RHI_USE_EXPLICIT_PSDBS
 	Result.bExplicitPSDBActive = Adapter->GetExplicitPSDBSession() != nullptr;
-#endif
 
 	if (!Adapter->IsPSOCacheStatsEnabled())
 	{
@@ -1658,6 +1661,7 @@ void FD3D12DynamicRHI::Init()
 	{
 		check(Adapter->GetDesc().IsValid());
 		Adapter->InitializeDevices(StaticRootSignatureMode);
+		InitializeLocalExplicitPSDBs(*Adapter);
 	}
 
 	if (GDevDisableD3DRuntimeBackgroundThreads)

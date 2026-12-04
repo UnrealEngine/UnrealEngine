@@ -8,6 +8,7 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "D3D12RHIPrivate.h"
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
+#include "D3D12ExplicitPSDB.h"
 
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -1592,6 +1593,12 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 					bSupportsExplicitPSDBs = SUCCEEDED(RootDevice->CheckFeatureSupport(D3D12_FEATURE_EXPLICIT_PSDBS,
 						&ExplicitPSDBsData, sizeof(ExplicitPSDBsData))) && ExplicitPSDBsData.ExplicitPsdbsSupported;
 					UE_LOGF(LogD3D12RHI, Log, "Explicit PSDBs are %ls", bSupportsExplicitPSDBs ? TEXT("supported") : TEXT("not supported"));
+
+					TRefCountPtr<ID3D12Device16> Device16;
+					if (bSupportsExplicitPSDBs && SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(Device16.GetInitReference()))))
+					{
+						ExplicitPSDBRegistry = new FD3D12ExplicitPSDBRegistry(Device16);
+					}
 				}
 #endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
@@ -1862,6 +1869,9 @@ void FD3D12Adapter::CleanupResources()
 
 FD3D12Adapter::~FD3D12Adapter()
 {
+	// No-op after FD3D12DynamicRHI::Shutdown; covers adapters destroyed without it
+	ShutdownExplicitPSDBs();
+
 	// Release allocation data of all thread local transient uniform buffer allocators
 	for (FTransientUniformBufferAllocator* Allocator : TransientUniformBufferAllocators)
 	{
@@ -2126,8 +2136,10 @@ bool FD3D12Adapter::TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& Out
 bool FD3D12Adapter::SetExplicitPSDB(const FString& PSDBPath)
 {
 	check(IsInGameThread());
-	if (!ensureMsgf(!ExplicitPSDBSessionOwner.IsValid(), TEXT("Explicit PSDB '%s' ignored: an explicit PSDB is already set"), *PSDBPath))
+	// r.D3D12.LibraryPSDBs.LocalDir sets one before a project's provider applies its own.
+	if (ExplicitPSDBSessionOwner.IsValid())
 	{
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls' ignored: an explicit PSDB is already set", *PSDBPath);
 		return false;
 	}
 
@@ -2144,30 +2156,11 @@ bool FD3D12Adapter::SetExplicitPSDB(const FString& PSDBPath)
 		return false;
 	}
 
-	const FString FullPath = FPaths::ConvertRelativePathToFull(PSDBPath);
-	const int64 FileSize = IFileManager::Get().FileSize(*FullPath);
-	if (FileSize <= 0)
+	FString Error;
+	TRefCountPtr<ID3D12ShaderCacheSession1> Session = CreateExplicitPSDBSession(Device16, PSDBPath, Error);
+	if (!Session.IsValid())
 	{
-		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls' ignored: the file is missing or empty", *FullPath);
-		return false;
-	}
-
-	D3D12_CACHE_FILE_DESC FileDesc = {};
-	FileDesc.Types = D3D12_CACHE_VALUE_TYPE_FLAGS_OBJECT_CODE | D3D12_CACHE_VALUE_TYPE_FLAGS_METADATA;
-	FileDesc.MaximumSizeBytes = static_cast<UINT64>(FileSize);
-	FileDesc.pPath = *FullPath;
-
-	D3D12_SHADER_CACHE_SESSION_DESC1 SessionDesc = {};
-	SessionDesc.Mode = D3D12_SHADER_CACHE_MODE_FILE;
-	SessionDesc.File.pDescs = &FileDesc;
-	SessionDesc.File.NumDescs = 1;
-	SessionDesc.File.Flags = D3D12_SHADER_CACHE_SESSION_FILE_FLAG_READ_ONLY | D3D12_SHADER_CACHE_SESSION_FILE_FLAG_OPEN_EXISTING_ONLY;
-
-	TRefCountPtr<ID3D12ShaderCacheSession1> Session;
-	const HRESULT Result = Device16->CreateShaderCacheSession1(&SessionDesc, IID_PPV_ARGS(Session.GetInitReference()));
-	if (FAILED(Result))
-	{
-		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls': CreateShaderCacheSession1 failed (hr=0x%08X)", *FullPath, static_cast<uint32>(Result));
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB ignored: %ls", *Error);
 		return false;
 	}
 
@@ -2175,11 +2168,21 @@ bool FD3D12Adapter::SetExplicitPSDB(const FString& PSDBPath)
 	ExplicitPSDBSession.store(ExplicitPSDBSessionOwner.GetReference(), std::memory_order_release);
 
 	// Objects created before this point do not use the PSDB.
+	const FString FullPath = FPaths::ConvertRelativePathToFull(PSDBPath);
 	D3D12_STATE_OBJECT_STATISTICS Statistics;
 	TryGetASDDeviceStatistics(Statistics);
 	UE_LOGF(LogD3D12RHI, Display, "Explicit PSDB set: '%ls' (%lld bytes, after %u PSOs and %u state objects)",
-		*FullPath, FileSize, Statistics.PipelineStateObjectStatistics.NumCreated, Statistics.StateObjectStatistics.NumCreated);
+		*FullPath, IFileManager::Get().FileSize(*FullPath), Statistics.PipelineStateObjectStatistics.NumCreated, Statistics.StateObjectStatistics.NumCreated);
 	return true;
+}
+
+void FD3D12Adapter::ShutdownExplicitPSDBs()
+{
+	if (ExplicitPSDBRegistry.IsValid())
+	{
+		ExplicitPSDBRegistry->Shutdown();
+		ExplicitPSDBRegistry.SafeRelease();
+	}
 }
 #endif // D3D12RHI_USE_EXPLICIT_PSDBS
 

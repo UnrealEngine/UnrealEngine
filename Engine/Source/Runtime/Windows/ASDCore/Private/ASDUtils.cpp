@@ -205,7 +205,7 @@ FString GetDefaultPSDBDirectory()
 		return FString();
 	}
 
-	// Install root is parent of ProjectDir; PSDBs live under install_root/.egstore/ASD.
+	// Install root is parent of ProjectDir; PSDBs live in GetDefaultPSDBInstallSubdir() under it.
 	FString InstallRoot = ProjectDir / TEXT("..");
 	FPaths::CollapseRelativeDirectories(InstallRoot);
 	InstallRoot = FPaths::ConvertRelativePathToFull(InstallRoot);
@@ -306,6 +306,24 @@ FString ResolvePSDBBasePath()
 
 	UE_LOGF(LogASDCore, Verbose, "PSDB base path resolved from %ls: %ls", Source, *BasePath);
 	return BasePath;
+}
+
+bool ArePSDBLibraryManifestsPublished()
+{
+#if !UE_BUILD_SHIPPING
+	bool bOverride = false;
+	if (FParse::Bool(FCommandLine::Get(), TEXT("ASDLibraryManifests="), bOverride))
+	{
+		return bOverride;
+	}
+#endif
+	FConfigFile ASDConfig;
+	bool bPublished = false;
+	if (FConfigCacheIni::LoadLocalIniFile(ASDConfig, TEXT("ASD"), /*bIsBaseIniName*/ false))
+	{
+		ASDConfig.GetBool(TEXT("ASD"), TEXT("PSDBLibraryManifests"), bPublished);
+	}
+	return bPublished;
 }
 
 static bool IsWindowsDeviceName(const FString& Name)
