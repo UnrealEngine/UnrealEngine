@@ -18,6 +18,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Templates/Casts.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
