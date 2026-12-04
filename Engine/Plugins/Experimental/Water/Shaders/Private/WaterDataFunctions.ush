@@ -121,14 +121,24 @@ FWaveParams DecodeWaveParams(float4 InDataToDecode0, float4 InDataToDecode1)
 	return OutWaveParams;
 }
 
+/** Returns the absolute index of a water body's first wave in View.WaterData. Wave i starts at this index + i * PER_WAVE_DATA_SIZE. */
+int GetWaveDataBaseIndex(FWaterBodyData InWaterBodyData)
+{
+	return GetWaveDataOffset() + InWaterBodyData.WaveDataIndex * PER_WAVE_DATA_SIZE;
+}
+
+/** Reads and decodes the wave stored at an absolute index in View.WaterData (see GetWaveDataBaseIndex). */
+FWaveParams GetWaveDataAtIndex(int InAbsoluteWaveDataIndex)
+{
+	const float4 Data0 = View.WaterData[InAbsoluteWaveDataIndex];
+	const float4 Data1 = View.WaterData[InAbsoluteWaveDataIndex + 1];
+
+	return DecodeWaveParams(Data0, Data1);
+}
+
 FWaveParams GetWaveDataNew(int InWaveIndex, FWaterBodyData InWaterBodyData)
 {
-	const int WaveDataOffset = GetWaveDataOffset();
-	const int AbsoluteWaveDataIndex = WaveDataOffset + (InWaterBodyData.WaveDataIndex + InWaveIndex) * PER_WAVE_DATA_SIZE;
-	const float4 Data0 = View.WaterData[AbsoluteWaveDataIndex];
-	const float4 Data1 = View.WaterData[AbsoluteWaveDataIndex + 1];
-		
-	return DecodeWaveParams(Data0, Data1);
+	return GetWaveDataAtIndex(GetWaveDataBaseIndex(InWaterBodyData) + InWaveIndex * PER_WAVE_DATA_SIZE);
 }
 
 FWaterZoneData DecodeWaterZoneData(float2 Location, float4 Data0, float4 Data1)

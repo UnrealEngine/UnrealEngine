@@ -300,34 +300,52 @@ float3 PackNormalAndWPONew(WaveOutput inWave)
 	return packedoutput;
 }
 
-WaveOutput GetSingleGerstnerWaveNew(int InWaveIndex, FWaterBodyData InWaterBodyData, float InTime, FDFVector2 InWorldPos)
+// Waves are blended over a range of 4 meters on each side of a LWC tile border.
+static const float GerstnerTileBorderBlendZoneWidth = 400.0f;
+
+/** Returns the position the waves are evaluated at: the offset of the normalized LWC tile. */
+float2 GetGerstnerWaveWorldPos(FDFVector2 InWorldPos)
+{
+	// Doing proper LWC math is both more expensive and leads to less smooth/precise results.
+	FLWCVector2 LWCWorldPos = DFToTileOffset_Hack(InWorldPos);
+	return LWCWorldPos.Offset;
+}
+
+float2 GetGerstnerWaveTileBorderDist(float2 InWorldPos)
+{
+	return (UE_LWC_RENDER_TILE_SIZE * 0.5f) - abs(InWorldPos);
+}
+
+/** Returns whether the waves at InWorldPos (from GetGerstnerWaveWorldPos) are blended across a tile border. */
+bool ShouldBlendGerstnerWaveTileBorder(float2 InWorldPos)
+{
+	return any(GetGerstnerWaveTileBorderDist(InWorldPos) < GerstnerTileBorderBlendZoneWidth);
+}
+
+/**
+ * Evaluates one wave from its decoded parameters.
+ * InWorldPos comes from GetGerstnerWaveWorldPos and bBlendTileBorder from ShouldBlendGerstnerWaveTileBorder(InWorldPos).
+ */
+WaveOutput ComputeGerstnerWaveNew(FWaveParams InWave, float InTime, float2 InWorldPos, bool bBlendTileBorder)
 {
 	WaveOutput OutWave = (WaveOutput)0;
-		
-	FWaveParams CurrentWave = GetWaveDataNew(InWaveIndex, InWaterBodyData);
-		
-	float Dispersion = 2 * PI / CurrentWave.Wavelength;
-	float2 WaveVector = CurrentWave.Direction * Dispersion;
+
+	float Dispersion = 2 * PI / InWave.Wavelength;
+	float2 WaveVector = InWave.Direction * Dispersion;
 	float WaveSpeed = sqrt(Dispersion * Gravity);
 	float WaveTime = WaveSpeed * InTime;
 
-	// Use the offset of the normalized tile as world position.
-	// Doing proper LWC math is both more expensive and leads to less smooth/precise results.
-	FLWCVector2 LWCWorldPos = DFToTileOffset_Hack(InWorldPos);
-	float2 WorldPos = LWCWorldPos.Offset;	
-	
-	float WavePos = dot(WorldPos, WaveVector) - WaveTime;
+	float WavePos = dot(InWorldPos, WaveVector) - WaveTime;
 	float WaveSin, WaveCos;
 	sincos(WavePos, WaveSin, WaveCos);
 
 	// Fix up tile borders by blending between them
-	const float2 TileBorderDist = (UE_LWC_RENDER_TILE_SIZE * 0.5f) - abs(WorldPos);
-	const float BlendZoneWidth = 400.0f; // Blend over a range of 4 meters on each side of the tile
-	if (any(TileBorderDist < BlendZoneWidth))
+	if (bBlendTileBorder)
 	{
+		const float2 TileBorderDist = GetGerstnerWaveTileBorderDist(InWorldPos);
 		const float2 BlendWorldPos = TileBorderDist;
 
-		const float2 BlendAlpha2 = saturate(TileBorderDist / BlendZoneWidth);
+		const float2 BlendAlpha2 = saturate(TileBorderDist / GerstnerTileBorderBlendZoneWidth);
 		const float BlendAlpha = BlendAlpha2.x * BlendAlpha2.y;
 
 		const float BlendWavePos = dot(BlendWorldPos, WaveVector) - WaveTime;
@@ -335,40 +353,75 @@ WaveOutput GetSingleGerstnerWaveNew(int InWaveIndex, FWaterBodyData InWaterBodyD
 		WaveCos = lerp(cos(BlendWavePos), WaveCos, BlendAlpha);
 	}
 		
-	float wKA = CurrentWave.Amplitude * Dispersion;
+	float wKA = InWave.Amplitude * Dispersion;
 		
-	float q = CurrentWave.Steepness / wKA;
+	float q = InWave.Steepness / wKA;
 		
-	OutWave.Normal.xy = WaveSin * wKA * CurrentWave.Direction;
+	OutWave.Normal.xy = WaveSin * wKA * InWave.Direction;
 		
 #if SOLVE_NORMAL_Z
-		OutWave.Normal.z = WaveCos *  CurrentWave.Steepness * saturate( (CurrentWave.Amplitude * SteepnessThreshold) / CurrentWave.Wavelength );
+		OutWave.Normal.z = WaveCos *  InWave.Steepness * saturate( (InWave.Amplitude * SteepnessThreshold) / InWave.Wavelength );
 		//OutWave.Normal.z = WaveCos *  wKA * (q/MaxWaves);
 #else
 		OutWave.Normal.z = 0;
 #endif
 
-	OutWave.WPO.xy = -q * WaveSin * CurrentWave.Direction *  CurrentWave.Amplitude;
-	OutWave.WPO.z = WaveCos * CurrentWave.Amplitude;
+	OutWave.WPO.xy = -q * WaveSin * InWave.Direction *  InWave.Amplitude;
+	OutWave.WPO.z = WaveCos * InWave.Amplitude;
 
 	return OutWave;
 		
 }
 
-WaveOutput GetAllGerstnerWavesNew(int InWaterBodyIndex, float InTime, FDFVector2 InWorldPos)
-{		
-	WaveOutput OutWaves = (WaveOutput)0;
-	WaveOutput CurrentWave = (WaveOutput)0;
-	
-	const FWaterBodyData WaterBodyData = GetWaterBodyData(InWaterBodyIndex);
-	const int NumWaves = WaterBodyData.NumWaves;
+WaveOutput GetSingleGerstnerWaveNew(int InWaveIndex, FWaterBodyData InWaterBodyData, float InTime, FDFVector2 InWorldPos)
+{
+	const FWaveParams CurrentWave = GetWaveDataNew(InWaveIndex, InWaterBodyData);
+	const float2 WorldPos = GetGerstnerWaveWorldPos(InWorldPos);
 
-	for (int i = 0; i < NumWaves; i++)
+	return ComputeGerstnerWaveNew(CurrentWave, InTime, WorldPos, ShouldBlendGerstnerWaveTileBorder(WorldPos));
+}
+
+/**
+ * Sums waves [InBeginWaveIndex, InEndWaveIndex) of a water body, in increasing wave order. The caller clamps the range to [0, NumWaves].
+ */
+WaveOutput SumGerstnerWavesLoopNew(int InBeginWaveIndex, int InEndWaveIndex, FWaterBodyData InWaterBodyData, float InTime, float2 InWorldPos, bool bBlendTileBorder)
+{
+	WaveOutput OutWaves = (WaveOutput)0;
+
+	const int BaseWaveDataIndex = GetWaveDataBaseIndex(InWaterBodyData);
+
+	LOOP
+	for (int i = InBeginWaveIndex; i < InEndWaveIndex; i++)
 	{
-		CurrentWave = GetSingleGerstnerWaveNew(i, WaterBodyData, InTime, InWorldPos);
-		OutWaves = AddWavesNew(OutWaves, CurrentWave);
+		const FWaveParams Wave = GetWaveDataAtIndex(BaseWaveDataIndex + i * PER_WAVE_DATA_SIZE);
+		OutWaves = AddWavesNew(OutWaves, ComputeGerstnerWaveNew(Wave, InTime, InWorldPos, bBlendTileBorder));
 	}
-		
+
+	return OutWaves;
+}
+
+WaveOutput SumGerstnerWavesNew(int InBeginWaveIndex, int InEndWaveIndex, FWaterBodyData InWaterBodyData, float InTime, FDFVector2 InWorldPos)
+{
+	const float2 WorldPos = GetGerstnerWaveWorldPos(InWorldPos);
+
+	// The tile border test only depends on the position: test it once so the loop body has no branch.
+	// A GPU SIMD wave whose lanes disagree runs both loops, so it costs more than with the test inside the loop.
+	// This only happens in the thin blend band around tile borders, which is rare enough to be a net win.
+	BRANCH
+	if (ShouldBlendGerstnerWaveTileBorder(WorldPos))
+	{
+		return SumGerstnerWavesLoopNew(InBeginWaveIndex, InEndWaveIndex, InWaterBodyData, InTime, WorldPos, true);
+	}
+
+	return SumGerstnerWavesLoopNew(InBeginWaveIndex, InEndWaveIndex, InWaterBodyData, InTime, WorldPos, false);
+}
+
+WaveOutput GetAllGerstnerWavesNew(int InWaterBodyIndex, float InTime, FDFVector2 InWorldPos)
+{
+	const FWaterBodyData WaterBodyData = GetWaterBodyData(InWaterBodyIndex);
+
+	WaveOutput OutWaves = SumGerstnerWavesNew(0, WaterBodyData.NumWaves, WaterBodyData, InTime, InWorldPos);
+
 	//The Normal B channel must be inverted after combining waves
 	OutWaves.Normal = FinalizeNormalNew(OutWaves.Normal);
 	return OutWaves;
@@ -378,21 +431,14 @@ WaveOutput GetAllGerstnerWavesNew(int InWaterBodyIndex, float InTime, FLWCVector
 	
 WaveOutput GetRangeGerstnerWavesNew(int InMinWaveIndex, int InMaxWaveIndex, int InWaterBodyIndex, float InTime, FDFVector2 InWorldPos)
 {
-	WaveOutput OutWaves = (WaveOutput)0;
-	WaveOutput CurrentWave = (WaveOutput)0;
-		
 	const FWaterBodyData WaterBodyData = GetWaterBodyData(InWaterBodyIndex);
 	const int NumWaves = WaterBodyData.NumWaves;
 
 	const int MaxWaveRange = min(InMaxWaveIndex + 1, NumWaves);
 	const int MinWaveRange = max(0, InMinWaveIndex);
 
-	for (int i = MinWaveRange; i < MaxWaveRange; i++)
-	{
-		CurrentWave = GetSingleGerstnerWaveNew(i, WaterBodyData, InTime, InWorldPos);
-		OutWaves = AddWavesNew(OutWaves, CurrentWave);
-	}
-		
+	WaveOutput OutWaves = SumGerstnerWavesNew(MinWaveRange, MaxWaveRange, WaterBodyData, InTime, InWorldPos);
+
 	//The Normal B channel must be inverted after combining waves
 	OutWaves.Normal = FinalizeNormalNew(OutWaves.Normal);
 		
