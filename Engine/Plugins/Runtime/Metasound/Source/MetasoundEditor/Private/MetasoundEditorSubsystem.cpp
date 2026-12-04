@@ -515,23 +515,28 @@ UMetaSoundSource* UMetaSoundEditorSubsystem::CreateSourcePresetAssetWithDialog(c
 	return Cast<UMetaSoundSource>(NewAsset);
 }
 
-void UMetaSoundEditorSubsystem::InitPresetAsset(UMetaSoundSource& InPreset, UMetaSoundSource& InTemplate)
+void UMetaSoundEditorSubsystem::InitPresetAsset(UObject& InPreset, UObject& InParent)
 {
 	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> PresetTemplate = TInstancedStruct<FMetaSoundFrontendDocumentTemplate>::Make<FMetaSoundFrontendPresetTemplate>();
-	PresetTemplate.GetMutable<FMetaSoundFrontendPresetTemplate>().Parent = &InTemplate;
+	PresetTemplate.GetMutable<FMetaSoundFrontendPresetTemplate>().Parent = &InParent;
 
 	InitAsset(InPreset, FInitAssetArgs
 	{
 		.Template = MoveTemp(PresetTemplate),
-		.SelectedObjects = { &InTemplate }
+		.SelectedObjects = { &InParent }
 	});
 
 	RegisterGraphWithFrontend(InPreset);
 
 	// Duplicating an editable template carries the sound wave settings over; a preset created from a cooked template starts empty and must copy them explicitly.
-	if (InTemplate.GetPackage()->bIsCookedForEditor)
+	if (InParent.GetPackage()->bIsCookedForEditor)
 	{
-		SetSoundWaveSettingsFromTemplate(InPreset, InTemplate);
+		USoundWave* PresetWave = Cast<USoundWave>(&InPreset);
+		const USoundWave* ParentWave = Cast<USoundWave>(&InParent);
+		if (PresetWave && ParentWave)
+		{
+			SetSoundWaveSettingsFromTemplate(*PresetWave, *ParentWave);
+		}
 	}
 }
 

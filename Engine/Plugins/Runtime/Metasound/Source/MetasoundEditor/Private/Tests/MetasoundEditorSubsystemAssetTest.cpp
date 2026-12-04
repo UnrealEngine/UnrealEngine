@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/IsSorted.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
@@ -14,6 +15,7 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
+#include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -36,6 +38,7 @@
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -734,6 +737,49 @@ BEGIN_DEFINE_SPEC(
 		return Entry;
 	}
 
+	static constexpr const TCHAR* CreateFolder = TEXT("/Game/MetaSoundEditorSubsystemAssetSpec");
+	TArray<TStrongObjectPtr<UObject>> CreatedAssets;
+
+	static FString MakeCreateAssetName()
+	{
+		return FString::Printf(TEXT("MS_Create_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+	}
+
+	template <typename TCreated>
+	TCreated* TrackCreated(TCreated* Asset)
+	{
+		if (Asset)
+		{
+			CreatedAssets.Emplace(Asset);
+			TestFalse(FString::Printf(TEXT("'%s' isn't saved to disk"), *Asset->GetName()), FPackageName::DoesPackageExist(Asset->GetPackage()->GetName()));
+		}
+		return Asset;
+	}
+
+	void DestroyCreatedAssets()
+	{
+		for (int32 Index = CreatedAssets.Num() - 1; Index >= 0; --Index)
+		{
+			if (CreatedAssets[Index])
+			{
+				FAssetRegistryModule::AssetDeleted(CreatedAssets[Index].Get());
+			}
+			TStrongObjectPtr<UPackage> AssetPackage(CreatedAssets[Index] ? CreatedAssets[Index]->GetPackage() : nullptr);
+			DestroySavedAsset(AssetPackage, CreatedAssets[Index]);
+		}
+		CreatedAssets.Reset();
+	}
+
+	static bool IsPreset(UObject& Asset)
+	{
+		return Asset.IsAsset() && Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Asset).GetConstBuilder().IsPreset();
+	}
+
+	static bool HasMember(const TArray<FMetaSoundGraphMember>& Members, FName Name)
+	{
+		return Members.ContainsByPredicate([Name](const FMetaSoundGraphMember& Member) { return Member.Name == Name; });
+	}
+
 END_DEFINE_SPEC(FMetaSoundEditorSubsystemAssetSpec)
 
 void FMetaSoundEditorSubsystemAssetSpec::Define()
@@ -820,6 +866,175 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		{
 			UMetaSoundPatch* Transient = NewObject<UMetaSoundPatch>(GetTransientPackage());
 			ExpectRaise(TEXT("is not an asset"), [Transient]() { UMetaSoundEditorSubsystem::GetGraphInputs(Transient); });
+		});
+	});
+
+	Describe(TEXT("Create assets"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			AssetBuilder().GetBuilder().AddAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+		});
+
+		AfterEach([this]()
+		{
+			DestroyCreatedAssets();
+		});
+
+		It(TEXT("CreateMetaSoundSource creates a Source asset with the source interface"), [this]()
+		{
+			const FString AssetName = MakeCreateAssetName();
+			UMetaSoundSource* Source = nullptr;
+			ExpectNoRaise([this, &AssetName, &Source]() { Source = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, AssetName)); });
+			if (TestNotNull(TEXT("Created Source"), Source))
+			{
+				TestTrue(TEXT("Source is an asset"), Source->IsAsset());
+				TestEqual(TEXT("Source is at the given path"), Source->GetPackage()->GetName(), FString(CreateFolder) / AssetName);
+				TestFalse(TEXT("Source is not a preset"), IsPreset(*Source));
+				TestTrue(TEXT("Source has On Play"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(Source), "UE.Source.OnPlay"));
+			}
+		});
+
+		It(TEXT("CreateMetaSoundPatch creates a Patch asset"), [this]()
+		{
+			const FString AssetName = MakeCreateAssetName();
+			UMetaSoundPatch* Patch = nullptr;
+			ExpectNoRaise([this, &AssetName, &Patch]() { Patch = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, AssetName)); });
+			if (TestNotNull(TEXT("Created Patch"), Patch))
+			{
+				TestTrue(TEXT("Patch is an asset"), Patch->IsAsset());
+				TestEqual(TEXT("Patch is at the given path"), Patch->GetPackage()->GetName(), FString(CreateFolder) / AssetName);
+				TestFalse(TEXT("Patch is not a preset"), IsPreset(*Patch));
+				TestFalse(TEXT("Patch has no On Play"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(Patch), "UE.Source.OnPlay"));
+			}
+		});
+
+		It(TEXT("CreateMetaSoundPreset makes a Source preset of a Source with its parent's inputs"), [this]()
+		{
+			UObject* NewPreset = nullptr;
+			ExpectNoRaise([this, &NewPreset]() { NewPreset = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get())); });
+			if (TestNotNull(TEXT("Created preset"), NewPreset))
+			{
+				TestTrue(TEXT("Preset is a Source"), NewPreset->IsA<UMetaSoundSource>());
+				TestTrue(TEXT("Preset is an asset"), NewPreset->IsAsset());
+				TestTrue(TEXT("Preset is a preset"), IsPreset(*NewPreset));
+				TestTrue(TEXT("Preset has the parent's input"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(NewPreset), InputName));
+				TestTrue(TEXT("Preset package is dirty"), NewPreset->GetPackage()->IsDirty());
+			}
+		});
+
+		It(TEXT("CreateMetaSoundPreset makes a Patch preset of a Patch"), [this]()
+		{
+			UMetaSoundPatch* Parent = nullptr;
+			UObject* NewPreset = nullptr;
+			ExpectNoRaise([this, &Parent, &NewPreset]()
+			{
+				Parent = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName()));
+				NewPreset = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Parent));
+			});
+			if (TestNotNull(TEXT("Created preset"), NewPreset))
+			{
+				TestTrue(TEXT("Preset is a Patch"), NewPreset->IsA<UMetaSoundPatch>());
+				TestTrue(TEXT("Preset is a preset"), IsPreset(*NewPreset));
+			}
+		});
+
+		It(TEXT("CreateMetaSoundPreset makes a preset of a preset"), [this]()
+		{
+			UObject* First = nullptr;
+			UObject* Second = nullptr;
+			ExpectNoRaise([this, &First, &Second]()
+			{
+				First = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get()));
+				if (First)
+				{
+					Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*First).GetBuilder().AddAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+				}
+				Second = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), First));
+			});
+			if (TestNotNull(TEXT("Created preset of a preset"), Second))
+			{
+				TestTrue(TEXT("Preset of a preset is a preset"), IsPreset(*Second));
+				TestTrue(TEXT("Preset of a preset has the input"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(Second), InputName));
+			}
+		});
+
+		It(TEXT("CreateMetaSoundPreset raises on a parent that is None, not a MetaSound, or not an asset"), [this]()
+		{
+			ExpectRaise(TEXT("CreateMetaSoundPreset: Parent must not be None"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), nullptr)); });
+			ExpectRaise(TEXT("not a MetaSound Source or Patch"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Package.Get())); });
+			UMetaSoundPatch* Transient = NewObject<UMetaSoundPatch>(GetTransientPackage());
+			ExpectRaise(TEXT("is not an asset"), [this, Transient]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Transient)); });
+		});
+
+		It(TEXT("CreateMetaSoundPreset raises on a parent without the Referenceable access flag"), [this]()
+		{
+			AssetBuilder().GetBuilder().RemoveAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+			UObject* NewPreset = nullptr;
+			ExpectRaise(TEXT("doesn't have the Referenceable access flag"), [this, &NewPreset]() { NewPreset = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get())); });
+			TestNull(TEXT("Created preset"), NewPreset);
+		});
+
+		It(TEXT("raise on a path the project doesn't allow"), [this]()
+		{
+			const FName PermissionOwner("MetaSoundEditorSubsystemAssetCreateTest");
+			IAssetTools::Get().RegisterIsObjectPathAllowedDelegate(PermissionOwner, FIsObjectPathAllowed::CreateLambda([](const FString& Path, FText* OutReason)
+			{
+				if (Path.StartsWith(CreateFolder))
+				{
+					if (OutReason)
+					{
+						*OutReason = INVTEXT("blocked by the test");
+					}
+					return false;
+				}
+				return true;
+			}));
+			ON_SCOPE_EXIT { IAssetTools::Get().UnregisterIsObjectPathAllowedDelegate(PermissionOwner); };
+
+			ExpectRaise(TEXT("CreateMetaSoundSource: the project doesn't allow an asset at"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("CreateMetaSoundPatch: the project doesn't allow an asset at"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("blocked by the test"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get())); });
+		});
+
+		It(TEXT("raise on an existing asset, an invalid path or an empty name"), [this]()
+		{
+			UMetaSoundPatch* Existing = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName()));
+			if (!TestNotNull(TEXT("Created the existing asset"), Existing))
+			{
+				return;
+			}
+			const FString ExistingName = Existing->GetName();
+			ExpectRaise(TEXT("CreateMetaSoundSource: an asset already exists"), [this, &ExistingName]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, ExistingName)); });
+			ExpectRaise(TEXT("CreateMetaSoundPatch: an asset already exists"), [this, &ExistingName]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, ExistingName)); });
+			ExpectRaise(TEXT("CreateMetaSoundPreset: an asset already exists"), [this, &ExistingName]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, ExistingName, MetaSound.Get())); });
+			ExpectRaise(TEXT("not a valid asset path"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(TEXT("NotAPath"), MakeCreateAssetName())); });
+			ExpectRaise(TEXT("must not be empty"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, FString())); });
+		});
+
+		It(TEXT("raise on a folder that is not writable"), [this]()
+		{
+			const FName PermissionOwner("MetaSoundEditorSubsystemAssetCreateTest");
+			const TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(PermissionOwner, CreateFolder);
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
+
+			ExpectRaise(TEXT("cannot create assets in"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("cannot create assets in"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("cannot create assets in"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get())); });
+		});
+
+		It(TEXT("raise where the project doesn't allow creating the class"), [this]()
+		{
+			const FName PermissionOwner("MetaSoundEditorSubsystemAssetCreateTest");
+			const TSharedRef<FPathPermissionList> CreatePermissions = IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset);
+			CreatePermissions->AddDenyListItem(PermissionOwner, UMetaSoundSource::StaticClass()->GetClassPathName().ToString());
+			CreatePermissions->AddDenyListItem(PermissionOwner, UMetaSoundPatch::StaticClass()->GetClassPathName().ToString());
+			ON_SCOPE_EXIT { CreatePermissions->UnregisterOwner(PermissionOwner); };
+
+			ExpectRaise(TEXT("does not allow creating MetaSoundSource assets"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("does not allow creating MetaSoundPatch assets"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName())); });
+			ExpectRaise(TEXT("does not allow creating MetaSoundSource assets"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get())); });
 		});
 	});
 

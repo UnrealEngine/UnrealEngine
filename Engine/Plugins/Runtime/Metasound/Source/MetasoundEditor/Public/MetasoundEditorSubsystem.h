@@ -26,6 +26,7 @@ class UMetaSoundEditorBuilderListener;
 class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphMemberDefaultLiteral;
 class UMetasoundGeneratorHandle;
+class UMetaSoundPatch;
 class UMetaSoundSource;
 class USoundWave;
 
@@ -114,8 +115,7 @@ public:
 	// Returns null when the user cancels the dialog or creation fails.
 	UE_INTERNAL UE_API UMetaSoundSource* CreateSourcePresetAssetWithDialog(const FString& InBasePackageName, UMetaSoundSource& InTemplate) const;
 
-	// Initializes InPreset as a preset of InTemplate and registers its graph. For cooked templates, also copies the template's sound wave settings (see SetSoundWaveSettingsFromTemplate).
-	UE_INTERNAL UE_API void InitPresetAsset(UMetaSoundSource& InPreset, UMetaSoundSource& InTemplate);
+	UE_INTERNAL UE_API void InitPresetAsset(UObject& InPreset, UObject& InParent);
 
 	// Returns whether or not a page with the given name both exists and is set as
 	// a valid, cooked target for the currently set audition platform in editor.
@@ -258,6 +258,26 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
 	UE_API void PreviewMetaSoundInEditor(UMetaSoundSource* MetaSound, double StartTime = 0.0);
+
+	/**
+	 * Creates a MetaSound Source at PackagePath/AssetName, as the Content Browser's New MetaSound Source does. The asset
+	 * isn't saved. PackagePath may be an internal or virtual path. Raises if the path is invalid, not writable or not
+	 * allowed by the project, or an asset or map already exists there.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API UMetaSoundSource* CreateMetaSoundSource(const FString& PackagePath, const FString& AssetName);
+
+	/** Creates a MetaSound Patch at PackagePath/AssetName, as CreateMetaSoundSource creates a Source. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API UMetaSoundPatch* CreateMetaSoundPatch(const FString& PackagePath, const FString& AssetName);
+
+	/**
+	 * Creates a preset of Parent at PackagePath/AssetName, as the Content Browser's Create MetaSound Preset does. A
+	 * Source parent makes a Source preset and a Patch parent a Patch preset. The asset isn't saved. Raises if Parent is
+	 * not a MetaSound Source or Patch asset with the Referenceable access flag, and where CreateMetaSoundSource raises.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API UObject* CreateMetaSoundPreset(const FString& PackagePath, const FString& AssetName, UObject* Parent);
 
 	/** Graph inputs, in declaration order. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")

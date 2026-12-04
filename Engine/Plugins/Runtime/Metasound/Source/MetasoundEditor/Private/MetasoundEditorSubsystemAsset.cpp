@@ -3,6 +3,7 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "Algo/Sort.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioEditorScriptingUtils.h"
 #include "AudioParameter.h"
 #include "Containers/Set.h"
@@ -10,12 +11,15 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
+#include "FileHelpers.h"
 #include "GraphEditorSettings.h"
+#include "IAssetTools.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Math/UnrealMathUtility.h"
+#include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
@@ -32,6 +36,7 @@
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEnum.h"
+#include "MetasoundFactory.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
@@ -40,6 +45,7 @@
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundSettings.h"
+#include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundVariableNodes.h"
@@ -47,6 +53,7 @@
 #include "Misc/Guid.h"
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "ObjectTools.h"
 #include "ScopedTransaction.h"
 #include "Templates/Function.h"
 #include "Templates/ValueOrError.h"
@@ -1223,6 +1230,167 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		return PlaceAddedNode(*MetaSound, DocBuilder, Page.PageID, NewNode->GetID());
 	}
+
+	TValueOrError<void, FString> CheckObjectPathAllowed(const FString& PackageName)
+	{
+		FText Reason;
+		if (!IAssetTools::Get().IsObjectPathAllowed(PackageName, &Reason))
+		{
+			return MakeError(FString::Printf(TEXT("the project doesn't allow an asset at '%s': %s"), *ToDisplayPath(PackageName), *Reason.ToString()));
+		}
+		if (FEditorFileUtils::IsMapPackageAsset(PackageName))
+		{
+			return MakeError(FString::Printf(TEXT("a map already exists at '%s'"), *ToDisplayPath(PackageName)));
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<UObject*, FString> CreateMetaSound(UFactory& Factory, const TCHAR* AssetKind, const FString& InternalPackagePath, const FString& AssetName)
+	{
+		const TValueOrError<void, FString> PathCheck = CheckObjectPathAllowed(InternalPackagePath / AssetName);
+		if (PathCheck.HasError())
+		{
+			return MakeError(PathCheck.GetError());
+		}
+		UObject* NewMetaSound = IAssetTools::Get().CreateAsset(AssetName, InternalPackagePath, Factory.GetSupportedClass(), &Factory);
+		if (!NewMetaSound)
+		{
+			return MakeError(FString::Printf(TEXT("failed to create a %s at '%s'. The output log has the reason"), AssetKind, *ToDisplayPath(InternalPackagePath / AssetName)));
+		}
+		return MakeValue(NewMetaSound);
+	}
+
+	TValueOrError<void, FString> CheckPresetParent(const UObject& Parent)
+	{
+		if (!Parent.IsA<UMetaSoundSource>() && !Parent.IsA<UMetaSoundPatch>())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' is a %s, not a MetaSound Source or Patch"), *ToDisplayPath(&Parent), *Parent.GetClass()->GetName()));
+		}
+		if (!Parent.IsAsset())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' is not an asset"), *Parent.GetPathName()));
+		}
+		const TScriptInterface<const IMetaSoundDocumentInterface> ParentDocument(&Parent);
+		if (!EnumHasAnyFlags(ParentDocument->GetConstDocument().RootGraph.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable))
+		{
+			return MakeError(FString::Printf(TEXT("'%s' doesn't have the %s access flag, so it can't be a preset parent"),
+				*ToDisplayPath(&Parent), *LexToString(EMetasoundFrontendClassAccessFlags::Referenceable)));
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<UObject*, FString> DuplicateOrCreatePreset(UObject& Parent, const FString& InternalPackagePath, const FString& AssetName)
+	{
+		const TValueOrError<void, FString> PathCheck = CheckObjectPathAllowed(InternalPackagePath / AssetName);
+		if (PathCheck.HasError())
+		{
+			return MakeError(PathCheck.GetError());
+		}
+		UObject* NewPreset = nullptr;
+		if (Parent.GetPackage()->bIsCookedForEditor)
+		{
+			UFactory* Factory = Parent.IsA<UMetaSoundSource>()
+				? static_cast<UFactory*>(NewObject<UMetaSoundSourceFactory>())
+				: static_cast<UFactory*>(NewObject<UMetaSoundFactory>());
+			NewPreset = IAssetTools::Get().CreateAsset(AssetName, InternalPackagePath, Factory->GetSupportedClass(), Factory);
+		}
+		else
+		{
+			ObjectTools::FPackageGroupName PackageGroupName;
+			PackageGroupName.PackageName = InternalPackagePath / AssetName;
+			PackageGroupName.ObjectName = AssetName;
+			TSet<UPackage*> ObjectsUserRefusedToFullyLoad;
+			constexpr bool bPromptToOverwrite = false;
+			NewPreset = ObjectTools::DuplicateSingleObject(&Parent, PackageGroupName, ObjectsUserRefusedToFullyLoad, bPromptToOverwrite);
+			if (NewPreset)
+			{
+				const bool bWasAsset = NewPreset->IsAsset();
+				NewPreset->SetFlags(RF_Public | RF_Standalone);
+				if (!bWasAsset && NewPreset->IsAsset())
+				{
+					FAssetRegistryModule::AssetCreated(NewPreset);
+				}
+			}
+		}
+		if (!NewPreset)
+		{
+			return MakeError(FString::Printf(TEXT("failed to create a preset of '%s' at '%s'. The output log has the reason"),
+				*ToDisplayPath(&Parent), *ToDisplayPath(InternalPackagePath / AssetName)));
+		}
+		UMetaSoundEditorSubsystem::GetChecked().InitPresetAsset(*NewPreset, Parent);
+		NewPreset->MarkPackageDirty();
+		return MakeValue(NewPreset);
+	}
+}
+
+UMetaSoundSource* UMetaSoundEditorSubsystem::CreateMetaSoundSource(const FString& PackagePath, const FString& AssetName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateMetaSoundSource");
+	FString InternalPackagePath;
+	if (!CheckCanCreateAssetClass(FunctionName, UMetaSoundSource::StaticClass()) || !CheckCanCreateAsset(FunctionName, PackagePath, AssetName, InternalPackagePath))
+	{
+		return nullptr;
+	}
+	const TValueOrError<UObject*, FString> Created = CreateMetaSound(*NewObject<UMetaSoundSourceFactory>(), TEXT("MetaSound Source"), InternalPackagePath, AssetName);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return nullptr;
+	}
+	return CastChecked<UMetaSoundSource>(Created.GetValue());
+}
+
+UMetaSoundPatch* UMetaSoundEditorSubsystem::CreateMetaSoundPatch(const FString& PackagePath, const FString& AssetName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateMetaSoundPatch");
+	FString InternalPackagePath;
+	if (!CheckCanCreateAssetClass(FunctionName, UMetaSoundPatch::StaticClass()) || !CheckCanCreateAsset(FunctionName, PackagePath, AssetName, InternalPackagePath))
+	{
+		return nullptr;
+	}
+	const TValueOrError<UObject*, FString> Created = CreateMetaSound(*NewObject<UMetaSoundFactory>(), TEXT("MetaSound Patch"), InternalPackagePath, AssetName);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return nullptr;
+	}
+	return CastChecked<UMetaSoundPatch>(Created.GetValue());
+}
+
+UObject* UMetaSoundEditorSubsystem::CreateMetaSoundPreset(const FString& PackagePath, const FString& AssetName, UObject* Parent)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateMetaSoundPreset");
+	if (!Parent)
+	{
+		RaiseError(FunctionName, TEXT("Parent must not be None"));
+		return nullptr;
+	}
+	const TValueOrError<void, FString> ParentCheck = CheckPresetParent(*Parent);
+	if (ParentCheck.HasError())
+	{
+		RaiseError(FunctionName, ParentCheck.GetError());
+		return nullptr;
+	}
+	FString InternalPackagePath;
+	if (!CheckCanReadAsset(FunctionName, Parent)
+		|| !CheckCanCreateAssetClass(FunctionName, Parent->GetClass())
+		|| !CheckCanCreateAsset(FunctionName, PackagePath, AssetName, InternalPackagePath))
+	{
+		return nullptr;
+	}
+	const TValueOrError<UObject*, FString> Created = DuplicateOrCreatePreset(*Parent, InternalPackagePath, AssetName);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return nullptr;
+	}
+	return Created.GetValue();
 }
 
 TArray<FMetaSoundGraphMember> UMetaSoundEditorSubsystem::GetGraphInputs(UObject* MetaSound)
