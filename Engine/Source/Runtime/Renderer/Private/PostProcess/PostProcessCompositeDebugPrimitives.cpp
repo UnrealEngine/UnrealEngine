@@ -10,6 +10,7 @@
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Visualization/PrimitiveOcclusionVisualization.h"
+#include "Visualization/ShadowFrustumsVisualization.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugPrimitivesPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -287,7 +288,7 @@ void AddDebugPrimitivePass(
 		const EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
 
 		FScene* Scene = (FScene*)View.Family->Scene;
-		if (View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene && Scene->InstanceCullingOcclusionQueryRenderer)
+		if (View.Family->EngineShowFlags.As<FVisualizeInstanceOcclusionQueriesShowFlags>().Enabled && Scene && Scene->InstanceCullingOcclusionQueryRenderer)
 		{
 			Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, Context.DebugView->View, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth);
 			bHasDrawn = true;
@@ -320,9 +321,9 @@ bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
 	}
 
 	bool bHasDebugPDEPrimitives = View.DebugSimpleElementCollector.HasAnyPrimitives();
-	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries;
+	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.As<FVisualizeInstanceOcclusionQueriesShowFlags>().Enabled;
 	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.VisualizeShadowCasters;
-	bool bVisualizeShadowFrustums = View.Family->EngineShowFlags.ShadowFrustums;
+	bool bVisualizeShadowFrustums = View.Family->EngineShowFlags.As<FShadowFrustumsShowFlags>().Enabled;
 	bool bVisualizePrimitiveOcclusion = UE::Renderer::PrimitiveOcclusion::IsOverlayEnabled(View.Family->EngineShowFlags);
 
 	return bHasDebugPDEPrimitives || bVisualizeInstanceOcclusionCulling || bVisualizeShadowCasters || bVisualizeShadowFrustums || bVisualizePrimitiveOcclusion;

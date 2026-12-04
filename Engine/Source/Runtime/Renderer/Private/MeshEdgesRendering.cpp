@@ -35,6 +35,7 @@
 #include "PostProcess/TemporalAA.h"
 #include "SceneRenderBuilder.h"
 #include "ViewFamilyRenderInputs.h"
+#include "SceneCaptureShowFlags.h"
 
 class FComposeMeshEdgesPS : public FGlobalShader
 {
@@ -399,7 +400,7 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetWireframe(true);
 
 		// Copy the MSAA wireframe view only, don't copy other scene elements
-		WireframeShowFlags.SetSceneCaptureCopySceneDepth(false);
+		WireframeShowFlags.AsMutable<FSceneCaptureShowFlags>().CopySceneDepth = false;
 
 		// Disable rendering of elements that are not needed
 		WireframeShowFlags.SetMeshEdges(false);

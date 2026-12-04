@@ -36,6 +36,18 @@
 #include "UObject/Interface.h"
 #include "VT/VirtualTextureScalability.h"
 
+#define MATERIAL_ATTRIBUTE_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(1, Normal, NSLOCTEXT("UnrealEd", "MaterialNormalSF", "Material Normal")) \
+	FixedFlag(1, AmbientOcclusion, NSLOCTEXT("UnrealEd", "MaterialAmbientOcclusionSF", "Material Ambient Occlusion"))
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FMaterialAttributeShowFlags, Material, SFG_Hidden, MATERIAL_ATTRIBUTE_SHOW_FLAGS)
+
+// Shows pixels outside their object's bounding box, which is a content error
+#define VISUALIZE_OUT_OF_BOUNDS_PIXELS_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeOutOfBoundsPixelsSF", "Out of Bounds Pixels"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeOutOfBoundsPixelsShowFlags, VisualizeOutOfBoundsPixels, SFG_Visualize, VISUALIZE_OUT_OF_BOUNDS_PIXELS_SHOW_FLAGS)
+
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
 DEFINE_LOG_CATEGORY(LogLumenVisualization);
@@ -2877,7 +2889,7 @@ void SetupCommonViewUniformBufferParameters(
 
 	ViewUniformShaderParameters.DebugViewModeMask = Inputs.DebugViewShaderMode != DVSM_None ? 1 : 0;
 	ViewUniformShaderParameters.UnlitViewmodeMask = Inputs.EngineShowFlags && ((!Inputs.EngineShowFlags->Lighting && Inputs.EngineShowFlags->UnlitViewmode) || Inputs.EngineShowFlags->PathTracing) ? 1 : 0;
-	ViewUniformShaderParameters.OutOfBoundsMask = Inputs.EngineShowFlags && Inputs.EngineShowFlags->VisualizeOutOfBoundsPixels ? 1 : 0;
+	ViewUniformShaderParameters.OutOfBoundsMask = Inputs.EngineShowFlags && Inputs.EngineShowFlags->As<FVisualizeOutOfBoundsPixelsShowFlags>().Enabled ? 1 : 0;
 
 #if !(UE_BUILD_SHIPPING)
 	float OverrideTimeMaterialExpression = CVarOverrideTimeMaterialExpressions.GetValueOnRenderThread();
@@ -3038,12 +3050,14 @@ void FSceneView::SetOverrideParameters(const FEngineShowFlags& EngineShowFlags)
         SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
 
-    if (!EngineShowFlags.MaterialNormal)
+    const FMaterialAttributeShowFlags& MaterialAttributeShowFlags = EngineShowFlags.As<FMaterialAttributeShowFlags>();
+
+    if (!MaterialAttributeShowFlags.Normal)
     {
         NormalOverrideParameter = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
     }
 
-    if (!EngineShowFlags.MaterialAmbientOcclusion)
+    if (!MaterialAttributeShowFlags.AmbientOcclusion)
     {
         AmbientOcclusionOverrideParameter = FVector2f(1.0f, 0.0f);
     }

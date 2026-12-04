@@ -34,6 +34,8 @@
 #include "PixelShaderUtils.h"
 #include "Engine/Engine.h"
 
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FDistanceFieldShadowsShowFlags, RayTracedDistanceFieldShadows, SFG_LightingFeatures, DISTANCE_FIELD_SHADOWS_SHOW_FLAGS)
+
 int32 GDistanceFieldShadowing = 1;
 FAutoConsoleVariableRef CVarDistanceFieldShadowing(
 	TEXT("r.DistanceFieldShadowing"),
@@ -765,7 +767,7 @@ bool SupportsHeightFieldShadows(ERHIFeatureLevel::Type FeatureLevel, EShaderPlat
 
 bool ShouldPrepareForDistanceFieldShadows(const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
-	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.DynamicShadows && EngineShowFlags.RayTracedDistanceFieldShadows; }) ||
+	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.DynamicShadows && EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled; }) ||
 		!SupportsDistanceFieldShadows(SceneUpdateInputs.FeatureLevel, SceneUpdateInputs.ShaderPlatform))
 	{
 		return false;
@@ -940,7 +942,7 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	const FScene* Scene = (const FScene*)(View.Family->Scene);
 	const FDistanceFieldSceneExtension& DistanceFieldSceneExtension = Scene->GetExtension<FDistanceFieldSceneExtension>();
 
-	if (bDFShadowSupported && View.Family->EngineShowFlags.RayTracedDistanceFieldShadows)
+	if (bDFShadowSupported && View.Family->EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_BeginRenderRayTracedDistanceFieldShadows);
 		RDG_EVENT_SCOPE(GraphBuilder, "BeginRayTracedDistanceFieldShadow");
@@ -1026,7 +1028,7 @@ FScreenPassTexture FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	}
 
 	if (bDirectionalLight
-		&& View.Family->EngineShowFlags.RayTracedDistanceFieldShadows
+		&& View.Family->EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled
 		&& GHeightFieldTextureAtlas.HasAtlasTexture()
 		&& DistanceFieldSceneExtension.HeightFieldObjectBuffers
 		&& DistanceFieldSceneExtension.NumHeightfieldObjectsInBuffer > 0

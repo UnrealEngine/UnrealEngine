@@ -80,6 +80,8 @@ struct FModularShowFlagEntry
 //
 //   UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MyFeature, SFG_Developer, MY_FEATURE_SHOW_FLAGS)
 //
+// When only one .cpp uses the flags, UE_DEFINE_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MyFeature, SFG_Developer, MY_FEATURE_SHOW_FLAGS) does both there.
+//
 // This registers the MyFeatureDebug and MyFeatureBounds show flags. Read them with EngineShowFlags.As<FMyFeatureShowFlags>().Debug
 // and write them through AsMutable. A member named Enabled is the main switch and registers as the bare prefix, MyFeature.
 // FixedFlag(Value, ...) is always Value in optimized Shipping builds, like SHOWFLAG_FIXED_IN_SHIPPING. Other builds take its default from DefaultOn.
@@ -121,6 +123,10 @@ struct FModularShowFlagEntry
 		static const FModularShowFlagEntry Entries[] = { List(SHOWFLAG_MODULAR_ENTRY, SHOWFLAG_MODULAR_FIXED_ENTRY) }; \
 		[[maybe_unused]] static const bool bRegistered = (FEngineShowFlags::RegisterModularShowFlags<Type>(TEXT(#NamePrefix), Group, Entries), true); \
 	}
+
+#define UE_DEFINE_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List) \
+	UE_DECLARE_MODULAR_SHOW_FLAGS(Type, List) \
+	UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List)
 
 /**
  * ShowFlags are a set of bits (some are fixed in SHIPPING) that are stored in the ViewFamily.

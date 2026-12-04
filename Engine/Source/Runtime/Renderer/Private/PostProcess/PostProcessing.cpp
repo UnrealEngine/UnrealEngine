@@ -2266,7 +2266,7 @@ void AddPostProcessingPasses(
 
 		RDG_EVENT_SCOPE(GraphBuilder, "Debug Drawing");
 
-		if (EngineShowFlags.TestImage)
+		if (EngineShowFlags.As<FTestImageShowFlags>().Enabled)
 		{
 			AddTestImagePass(GraphBuilder, View, SceneColor);
 		}

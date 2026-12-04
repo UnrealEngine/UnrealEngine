@@ -28,6 +28,13 @@
 	Globals
 -----------------------------------------------------------------------------*/
 
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPrecomputedVisibilityShowFlags, PrecomputedVisibility, SFG_Advanced, PRECOMPUTED_VISIBILITY_SHOW_FLAGS)
+
+#define OCCLUSION_MESHES_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeOcclusionQueries", "Visualize Occlusion Queries"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FOcclusionMeshesShowFlags, OcclusionMeshes, SFG_Visualize, OCCLUSION_MESHES_SHOW_FLAGS)
+
 int32 GAllowPrecomputedVisibility = 1;
 static FAutoConsoleVariableRef CVarAllowPrecomputedVisibility(
 	TEXT("r.AllowPrecomputedVisibility"),
@@ -155,7 +162,8 @@ int32 FSceneViewState::GetPrecomputedVisibilityBucketIndex(const FPrecomputedVis
 const uint8* FSceneViewState::ResolvePrecomputedVisibilityData(FViewInfo& View, const FScene* InScene)
 {
 	const uint8* PrecomputedVisibilityData = NULL;
-	if (InScene->PrecomputedVisibilityHandler && GAllowPrecomputedVisibility && View.Family->EngineShowFlags.PrecomputedVisibility)
+
+	if (InScene->PrecomputedVisibilityHandler && GAllowPrecomputedVisibility && View.Family->EngineShowFlags.As<FPrecomputedVisibilityShowFlags>().Enabled)
 	{
 		const FPrecomputedVisibilityHandler& Handler = *InScene->PrecomputedVisibilityHandler;
 		const FVector ViewOrigin = GetPrecomputedVisibilityOrigin(View);
@@ -951,7 +959,7 @@ static void BeginOcclusionTests(
 	TShaderMapRef<FOcclusionQueryVS> VertexShader(View.ShaderMap);
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 
-	if (View.Family->EngineShowFlags.OcclusionMeshes)
+	if (View.Family->EngineShowFlags.As<FOcclusionMeshesShowFlags>().Enabled)
 	{
 		TShaderMapRef<FOcclusionQueryPS> PixelShader(View.ShaderMap);
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();

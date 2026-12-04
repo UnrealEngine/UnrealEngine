@@ -34,6 +34,11 @@
 
 #include <atomic>
 
+#define VIRTUAL_TEXTURE_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Residency, NSLOCTEXT("UnrealEd", "VirtualTextureResidency", "Virtual Texture Residency"))
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVirtualTextureShowFlags, VirtualTexture, SFG_Hidden, VIRTUAL_TEXTURE_SHOW_FLAGS)
+
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 
 CSV_DEFINE_CATEGORY(VirtualTexturing, (!UE_BUILD_SHIPPING));

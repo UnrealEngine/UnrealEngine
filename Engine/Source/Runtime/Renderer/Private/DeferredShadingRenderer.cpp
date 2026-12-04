@@ -3737,7 +3737,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		RendererModule.RenderOverlayExtensions(GraphBuilder, Views, SceneTextures);
 
 		const FPhysicsFieldSceneProxy* PhysicsField = PhysicsFieldExtension.GetPhysicsField();
-		if (ViewFamily.EngineShowFlags.PhysicsField && PhysicsField)
+		if (ViewFamily.EngineShowFlags.As<FPhysicsFieldShowFlags>().Enabled && PhysicsField)
 		{
 			RenderPhysicsField(GraphBuilder, Views, PhysicsField, SceneTextures.Color.Target);
 		}

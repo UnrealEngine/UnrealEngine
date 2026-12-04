@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineShowFlags.h"
 #include "SceneExtensions.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
@@ -12,6 +13,11 @@ class FPhysicsFieldSceneProxy;
 class FRDGBuilder;
 class FScene;
 class FViewInfo;
+
+#define PHYSICS_FIELD_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "PhysicsField", "Physics Field"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FPhysicsFieldShowFlags, PHYSICS_FIELD_SHOW_FLAGS)
 
 /** Scene UB block of the global physics field (Scene.PhysicsField.*). */
 BEGIN_SHADER_PARAMETER_STRUCT(FPhysicsFieldSceneParameters, RENDERER_API)

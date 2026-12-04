@@ -25,6 +25,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HeterogeneousVolumeComponent)
 
+#define HETEROGENEOUS_VOLUMES_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(1, Enabled, NSLOCTEXT("UnrealEd", "HeterogeneousVolumesSF", "Heterogeneous Volumes"))
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FHeterogeneousVolumesShowFlags, HeterogeneousVolumes, SFG_Advanced, HETEROGENEOUS_VOLUMES_SHOW_FLAGS)
+
 DECLARE_CYCLE_STAT(TEXT("Get Dynamic Mesh Elements"), STAT_HeterogeneousVolumeComponentGetDynamicMeshElements, STATGROUP_HeterogeneousVolumesRT);
 DECLARE_CYCLE_STAT(TEXT("Post Edit Change Property"), STAT_HeterogeneousVolumeComponentPostEditChangeProperty, STATGROUP_HeterogeneousVolumesGT);
 DECLARE_CYCLE_STAT(TEXT("Component Tick"), STAT_HeterogeneousVolumeComponentTick, STATGROUP_HeterogeneousVolumesGT);
@@ -174,7 +179,7 @@ FPrimitiveViewRelevance FHeterogeneousVolumeSceneProxy::GetViewRelevance(const F
 	FPrimitiveViewRelevance Result;
 
 	MaterialRelevance.SetPrimitiveViewRelevance(Result);
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.HeterogeneousVolumes;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FHeterogeneousVolumesShowFlags>().Enabled;
 	Result.bOpaque = false;
 	Result.bStaticRelevance = false;
 	Result.bDynamicRelevance = true;
@@ -197,7 +202,7 @@ void FHeterogeneousVolumeSceneProxy::GetDynamicMeshElements(
 		return;
 	}
 
-	if (ViewFamily.EngineShowFlags.HeterogeneousVolumes)
+	if (ViewFamily.EngineShowFlags.As<FHeterogeneousVolumesShowFlags>().Enabled)
 	{
 		// IsValid - bEvenIfPendingKill = false, bThreadsafeTest = true
 		UMaterialInterface* MaterialInterface = WeakMaterialInterface.IsValid(false, true) ? WeakMaterialInterface.GetEvenIfUnreachable() : nullptr;

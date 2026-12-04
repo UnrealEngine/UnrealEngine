@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "EngineShowFlags.h"
 #include "ScreenPass.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -14,6 +15,11 @@ class FRDGBuilder;
 class FSceneRenderer;
 class FSceneRendererBase;
 class FViewInfo;
+
+#define SHADOW_FRUSTUMS_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "ShadowFrustumsSF", "Shadow Frustums"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FShadowFrustumsShowFlags, SHADOW_FRUSTUMS_SHOW_FLAGS)
 
 /** FRequest::Parameters of Shadow.Frustums. */
 USTRUCT()

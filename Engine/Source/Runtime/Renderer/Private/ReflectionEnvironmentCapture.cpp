@@ -2519,7 +2519,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						// Set these every frame, to allow for the CVars to be changed at runtime
 						SceneCaptureComponent->ShowFlags.InstancedFoliage = bRuntimeFoliage;
 						SceneCaptureComponent->ShowFlags.InstancedGrass = bRuntimeFoliage;
-						SceneCaptureComponent->ShowFlags.RayTracedDistanceFieldShadows = bRuntimeDFShadows;
+						SceneCaptureComponent->ShowFlags.AsMutable<FDistanceFieldShadowsShowFlags>().Enabled = bRuntimeDFShadows;
 						SceneCaptureComponent->ShowFlags.Translucency = bRuntimeTranslucency;
 
 						ReflectionSceneData.RuntimeCaptureActor->SetActorLocation(RenderComp->GetOwner()->GetActorLocation());

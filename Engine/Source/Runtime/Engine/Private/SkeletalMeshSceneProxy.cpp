@@ -44,6 +44,12 @@
 #include "MeshPaintVisualize.h"
 #endif
 
+// Highlights skeletal meshes that are rendered as static meshes in shadow depths
+#define VISUALIZE_STATIC_SHADOW_SKELETAL_MESHES_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeStaticShadowSkeletalMeshesSF", "Static Shadow Skeletal Meshes"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeStaticShadowSkeletalMeshesShowFlags, VisualizeStaticShadowSkeletalMeshes, SFG_Developer, VISUALIZE_STATIC_SHADOW_SKELETAL_MESHES_SHOW_FLAGS)
+
 DECLARE_CYCLE_STAT(TEXT("GetShadowShapes"), STAT_GetShadowShapes, STATGROUP_Anim);
 
 TAutoConsoleVariable<int32> CVarDebugDrawSimpleBones(TEXT("a.DebugDrawSimpleBones"), 0, TEXT("When drawing bones (using Show Bones), draw bones as simple lines."));
@@ -1670,7 +1676,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 			|| EngineShowFlags.Bones
 			|| EngineShowFlags.Collision
 			|| EngineShowFlags.VisualizeGPUSkinCache
-			|| EngineShowFlags.VisualizeStaticShadowSkeletalMeshes
+			|| EngineShowFlags.As<FVisualizeStaticShadowSkeletalMeshesShowFlags>().Enabled
 			|| (IsSelected() && EngineShowFlags.VertexColors)
 			|| bForceWireframe
 			|| bHasSelectedInstances
@@ -1703,7 +1709,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	Result.bTranslucentSelfShadow = bCastVolumetricTranslucentShadow;
 	
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
-	if (bRenderShadowStatic && EngineShowFlags.VisualizeStaticShadowSkeletalMeshes)
+	if (bRenderShadowStatic && EngineShowFlags.As<FVisualizeStaticShadowSkeletalMeshesShowFlags>().Enabled)
 	{
 		FMaterialRelevance LocalMaterialRelevance = MaterialRelevance;
 		LocalMaterialRelevance |= GEngine->EmissiveMeshMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
@@ -1847,7 +1853,7 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 void FSkeletalMeshSceneProxy::DebugDrawStaticShadowIndicators(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
 {
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
-	if (EngineShowFlags.VisualizeStaticShadowSkeletalMeshes)
+	if (EngineShowFlags.As<FVisualizeStaticShadowSkeletalMeshesShowFlags>().Enabled)
 	{
 		const FLinearColor WireColor(1.0f, 0.0f, 1.0f, 1.0f);
 		const FLinearColor FaceColor(1.0f, 0.0f, 1.0f, 0.25f);

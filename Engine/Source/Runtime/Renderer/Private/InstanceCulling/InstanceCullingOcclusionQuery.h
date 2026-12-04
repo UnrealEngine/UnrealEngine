@@ -7,6 +7,13 @@
 #include "RenderGraphResources.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "EngineShowFlags.h"
+
+// Shows the bounding meshes of instance occlusion queries
+#define VISUALIZE_INSTANCE_OCCLUSION_QUERIES_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeInstanceOcclusionQueriesSF", "Visualize Instance Culling Occlusion Queries"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FVisualizeInstanceOcclusionQueriesShowFlags, VISUALIZE_INSTANCE_OCCLUSION_QUERIES_SHOW_FLAGS)
 
 class FRDGBuilder;
 class FGPUScene;

@@ -40,6 +40,12 @@ static FAutoConsoleVariableRef CVarDebugBuildTreeAsyncDelayInSeconds(
 	TEXT("Adds a delay (in seconds) to BuildTreeAsync tasks for debugging"));
 #endif
 
+#define HISMC_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, OcclusionBounds, NSLOCTEXT("UnrealEd", "HISMOcclusionBoundsSF", "HISM/Foliage Occlusion Bounds"), .DefaultOn = EShowFlagInitModes::None) \
+	FixedFlag(0, ClusterTree, NSLOCTEXT("UnrealEd", "HISMClusterTreeSF", "HISM/Foliage Cluster Tree"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FHISMCShowFlags, HISMC, SFG_Advanced, HISMC_SHOW_FLAGS)
+
 static TAutoConsoleVariable<int32> CVarFoliageSplitFactor(
 	TEXT("foliage.SplitFactor"),
 	16,
@@ -1812,7 +1818,9 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 				FillDynamicMeshElements(View, Collector, ElementParams, InstanceParams);
 			}
 
-			if (View->Family->EngineShowFlags.HISMCOcclusionBounds)
+			const FHISMCShowFlags& HISMCShowFlags = View->Family->EngineShowFlags.As<FHISMCShowFlags>();
+
+			if (HISMCShowFlags.OcclusionBounds)
 			{
 				for (auto& OcclusionBound : OcclusionBounds)
 				{
@@ -1820,7 +1828,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 				}
 			}
 
-			if (View->Family->EngineShowFlags.HISMCClusterTree)
+			if (HISMCShowFlags.ClusterTree)
 			{
 				FColor StartingColor(100, 0, 0);
 				const float MaxWorldPositionOffset = GetMaxWorldPositionOffsetExtent();

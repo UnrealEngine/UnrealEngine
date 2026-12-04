@@ -2451,7 +2451,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, MakeMobileDebugViewPassInputs(PassParameters->View, PassParameters->RenderTargets));
 
 #if UE_ENABLE_DEBUG_DRAWING
-	if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene->InstanceCullingOcclusionQueryRenderer)
+	if (ViewFamily.EngineShowFlags.As<FVisualizeInstanceOcclusionQueriesShowFlags>().Enabled && Scene->InstanceCullingOcclusionQueryRenderer)
 	{
 		Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, View, View.ViewRect, SceneTextures.Color.Resolve, nullptr);
 	}

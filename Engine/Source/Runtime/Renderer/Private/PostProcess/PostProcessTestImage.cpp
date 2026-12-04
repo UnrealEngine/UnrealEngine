@@ -7,6 +7,8 @@
 #include "SceneRendering.h"
 #include "UnrealEngine.h"
 
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FTestImageShowFlags, TestImage, SFG_Developer, TEST_IMAGE_SHOW_FLAGS)
+
 class FTestImagePS : public FGlobalShader
 {
 public:

@@ -3,6 +3,8 @@
 #include "ShadowFrustumsVisualization.h"
 #include "RenderTargetViewModeCompositor.h"
 
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FShadowFrustumsShowFlags, ShadowFrustums, SFG_Advanced, SHADOW_FRUSTUMS_SHOW_FLAGS)
+
 #if UE_WITH_RENDER_VISUALIZATION
 
 #include "ElementDrawer.h"
@@ -127,7 +129,7 @@ namespace UE::Renderer::ShadowFrustums
 
 	bool IsEndpointRequested(const FViewInfo& View)
 	{
-		if (View.Family->EngineShowFlags.ShadowFrustums)
+		if (View.Family->EngineShowFlags.As<FShadowFrustumsShowFlags>().Enabled)
 		{
 			return true;
 		}
@@ -190,7 +192,7 @@ namespace UE::Renderer::ShadowFrustums
 
 	const FElementDrawer* GetOverlayElementDrawer(const FSceneRendererBase& SceneRenderer, int32 ViewIndex)
 	{
-		if (!SceneRenderer.Views[ViewIndex].Family->EngineShowFlags.ShadowFrustums)
+		if (!SceneRenderer.Views[ViewIndex].Family->EngineShowFlags.As<FShadowFrustumsShowFlags>().Enabled)
 		{
 			return nullptr;
 		}

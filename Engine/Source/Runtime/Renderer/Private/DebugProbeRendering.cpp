@@ -9,6 +9,12 @@
 #include "Substrate/Substrate.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+// Shows diffuse and specular lighting, direct and indirect, on debug probes
+#define VISUALIZE_LIGHTING_ON_PROBES_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeLightingOnProbesSF", "Debug Lighting on Probes"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeLightingOnProbesShowFlags, VisualizeLightingOnProbes, SFG_Visualize, VISUALIZE_LIGHTING_ON_PROBES_SHOW_FLAGS)
+
 // We do not want such debug in shipping build or when the editor is not available.
 #define DEBUG_PROBE_ENABLED (!UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA)
 
@@ -110,7 +116,7 @@ static void CommonStampDeferredDebugProbeDrawCall(
 	PassParameters->MaterialTextureArrayUAV = View.SubstrateViewData.SceneData->MaterialTextureArrayUAVWithoutRTs;
 	PassParameters->MaxBytesPerPixel = View.SubstrateViewData.SceneData->EffectiveMaxBytesPerPixel;
 	PassParameters->bRoughDiffuse = View.SubstrateViewData.SceneData->bRoughDiffuse ? 1 : 0;
-	PassParameters->DebugProbesMode = View.Family->EngineShowFlags.VisualizeLightingOnProbes ? 3 : FMath::Clamp(CVarVisualizeLightingOnProbes.GetValueOnRenderThread(), 0, 3);
+	PassParameters->DebugProbesMode = View.Family->EngineShowFlags.As<FVisualizeLightingOnProbesShowFlags>().Enabled ? 3 : FMath::Clamp(CVarVisualizeLightingOnProbes.GetValueOnRenderThread(), 0, 3);
 		
 	FStampDeferredDebugProbePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStampDeferredDebugProbePS::FRenderPass>(RenderPass);
@@ -144,7 +150,7 @@ void StampDeferredDebugProbeDepthPS(
 	for (const FViewInfo& View : Views)
 	{
 		const bool bViewRequiresAndSupportsIlluminanceMeter = ViewRequiresAndSupportsIlluminanceMeter(View);
-		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.VisualizeLightingOnProbes) || View.bIsReflectionCapture || bViewRequiresAndSupportsIlluminanceMeter
+		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.As<FVisualizeLightingOnProbesShowFlags>().Enabled) || View.bIsReflectionCapture || bViewRequiresAndSupportsIlluminanceMeter
 			|| !IsDeferredDebugProbeSupportedByShaderPlatform(View.GetShaderPlatform()))
 		{
 			// When "Visualizing HDR with Illuminance Meter", we want to evaluated the illuminance on the surface behind the target square patch.  
@@ -178,7 +184,7 @@ void StampDeferredDebugProbeMaterialPS(
 	for (const FViewInfo& View : Views)
 	{
 		const bool bViewRequiresAndSupportsIlluminanceMeter = ViewRequiresAndSupportsIlluminanceMeter(View);
-		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.VisualizeLightingOnProbes || bViewRequiresAndSupportsIlluminanceMeter) || View.bIsReflectionCapture
+		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.As<FVisualizeLightingOnProbesShowFlags>().Enabled || bViewRequiresAndSupportsIlluminanceMeter) || View.bIsReflectionCapture
 			|| !IsDeferredDebugProbeSupportedByShaderPlatform(View.GetShaderPlatform()))
 		{
 			continue;
@@ -243,7 +249,7 @@ void StampDeferredDebugProbeVelocityPS(
 	for (const FViewInfo& View : Views)
 	{
 		const bool bViewRequiresAndSupportsIlluminanceMeter = ViewRequiresAndSupportsIlluminanceMeter(View);
-		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.VisualizeLightingOnProbes) || View.bIsReflectionCapture || bViewRequiresAndSupportsIlluminanceMeter
+		if (!(bVisualizeLightingOnProbes || View.Family->EngineShowFlags.As<FVisualizeLightingOnProbesShowFlags>().Enabled) || View.bIsReflectionCapture || bViewRequiresAndSupportsIlluminanceMeter
 			|| !IsDeferredDebugProbeSupportedByShaderPlatform(View.GetShaderPlatform()))
 		{
 			// When "Visualizing HDR with Illuminance Meter", we want to evaluated the illuminance on the surface behind the target square patch. 

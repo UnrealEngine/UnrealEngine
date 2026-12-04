@@ -20,6 +20,11 @@
 #include "ShaderCompilerCore.h"
 #include "UnrealEngine.h"
 
+#define VISUALIZE_TSR_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeTSRSF", "Temporal Super Resolution"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeTSRShowFlags, VisualizeTSR, SFG_Visualize, VISUALIZE_TSR_SHOW_FLAGS)
+
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 
 namespace
@@ -1880,7 +1885,7 @@ bool IsVisualizeTSREnabled(const FViewInfo& View)
 #else
 {
 	int32 VisualizeSettings = CVarTSRVisualize.GetValueOnRenderThread();
-	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && (View.Family->EngineShowFlags.VisualizeTSR || VisualizeSettings != -1);
+	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && (View.Family->EngineShowFlags.As<FVisualizeTSRShowFlags>().Enabled || VisualizeSettings != -1);
 }
 #endif
 

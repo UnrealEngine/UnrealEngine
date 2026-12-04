@@ -25,6 +25,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FVisualizeInstanceOcclusionQueriesShowFlags, VisualizeInstanceOcclusionQueries, SFG_Visualize, VISUALIZE_INSTANCE_OCCLUSION_QUERIES_SHOW_FLAGS)
+
 static TAutoConsoleVariable<int32> CVarInstanceCullingOcclusionQueries(
 	TEXT("r.InstanceCulling.OcclusionQueries"),
 	0,

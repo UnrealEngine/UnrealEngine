@@ -70,6 +70,11 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct, "DeferredL
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Local One Pass Fast)"), STAT_VSMLocalProjectionOnePassFast, STATGROUP_ShadowRendering);
 
+#define PREVIEW_SHADOWS_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Indicator, NSLOCTEXT("UnrealEd", "PreviewShadowIndicatorSF", "Preview Shadows Indicator"))
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FPreviewShadowsShowFlags, PreviewShadows, SFG_Visualize, PREVIEW_SHADOWS_SHOW_FLAGS)
+
 static const TCHAR* DeferredLightGlobalPSOCollectorName = TEXT("DeferredLightGlobalPSOCollector");
 
 static int32 GAllowDepthBoundsTest = 1;
@@ -2157,7 +2162,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 				const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
 				const bool bDrawLightFunction = SortedLightInfo.SortKey.Fields.bLightFunction && (!bUseLightFunctionAtlas || !SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
-				const bool bDrawPreviewIndicator = ViewFamily.EngineShowFlags.PreviewShadowsIndicator 
+				const bool bDrawPreviewIndicator = ViewFamily.EngineShowFlags.As<FPreviewShadowsShowFlags>().Indicator
 							&& !LightSceneInfo.IsPrecomputedLightingValid() && LightSceneProxy.HasStaticShadowing() 
 							&& !LightSceneProxy.UseVirtualShadowMaps();
 				const bool bDrawHairShadow = bDrawShadows && bUseHairLighting;

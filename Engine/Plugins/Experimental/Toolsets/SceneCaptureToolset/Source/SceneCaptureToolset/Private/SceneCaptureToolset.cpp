@@ -284,7 +284,7 @@ namespace
 		return Count;
 	}();
 
-	static_assert(BuiltInVisualizationFlagCount == 32,
+	static_assert(BuiltInVisualizationFlagCount == 24,
 		"SFG_Visualize changed: review SceneCaptureToolset flag support, exclusions and availability gates.");
 
 	// Shared by Capture, ListModes and DescribeMode.
@@ -1128,7 +1128,7 @@ void UE::SceneCaptureToolset::ValidateSfgVisualizeFlagNames()
 		const int32 FlagIndex = FEngineShowFlags::FindIndexByName(GetEngineKey(Row));
 		ensureMsgf(FlagIndex >= 0,
 			TEXT("SceneCaptureToolset: SfgVisualize flag '%s' did not resolve to a valid index. "
-				 "Check the flag name against ShowFlagsValues.inl."),
+				 "Check the flag name against ShowFlagsValues.inl and the modules that declare modular show flags."),
 			GetEngineKey(Row));
 	}
 }

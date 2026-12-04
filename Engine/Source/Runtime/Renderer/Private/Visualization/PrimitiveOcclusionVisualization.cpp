@@ -66,7 +66,7 @@ namespace UE::Renderer::PrimitiveOcclusion
 
 		bool IsPrecomputedVisibilityCellsViewModeEnabled(const FEngineShowFlags& EngineShowFlags)
 		{
-			return EngineShowFlags.PrecomputedVisibilityCells || GShowPrecomputedVisibilityCells != 0 || GShowRelevantPrecomputedVisibilityCells != 0;
+			return EngineShowFlags.As<FPrecomputedVisibilityShowFlags>().Cells || GShowPrecomputedVisibilityCells != 0 || GShowRelevantPrecomputedVisibilityCells != 0;
 		}
 
 		FOcclusionBoundsParameters GetViewModeBoundsParameters()

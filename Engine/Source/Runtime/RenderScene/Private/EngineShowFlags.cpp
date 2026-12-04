@@ -9,6 +9,8 @@
 #include "Hash/xxhash.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Async/Async.h"
+#include "Modules/ModuleManager.h"
 
 static const TCHAR* const ShowFlagConsoleVariableHelp =
 	TEXT("Allows to override a specific showflag (works in editor and game, \"show\" only works in game and UI only in editor)\n")
@@ -56,6 +58,29 @@ namespace ForcedShowFlagsInternal
 	}
 }
 
+// Live Coding runs the static initializers that register flags off the game thread while it stalls the game thread
+static bool CanRegisterShowFlagsOnThisThread()
+{
+#if WITH_RELOAD
+	return IsInGameThread() || IsReloadActive();
+#else // WITH_RELOAD
+	return IsInGameThread();
+#endif // WITH_RELOAD
+}
+
+// Listeners touch UObjects and editor UI
+static void BroadcastShowFlagRegisteredOnGameThread()
+{
+	if (IsInGameThread())
+	{
+		FEngineShowFlags::OnCustomShowFlagRegistered.Broadcast();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, [] { FEngineShowFlags::OnCustomShowFlagRegistered.Broadcast(); });
+	}
+}
+
 namespace ModularShowFlagsInternal
 {
 	constexpr uint32 NumBytes = FEngineShowFlags::ModularFlagStorageBytes;
@@ -99,8 +124,13 @@ namespace ModularShowFlagsInternal
 		TMap<FString, uint32> NameToIndex;
 	};
 
-	// Game thread only. Keyed by a hash of the size and of the entry fields that storage and defaults depend on
-	TMap<uint64, FRegisteredModularFlags> RegisteredModularFlags;
+	// Game thread only. Keyed by a hash of the size and of the entry fields that storage and defaults depend on.
+	// A function static because other modules' static initializers register flags
+	TMap<uint64, FRegisteredModularFlags>& GetRegisteredModularFlags()
+	{
+		static TMap<uint64, FRegisteredModularFlags> RegisteredModularFlags;
+		return RegisteredModularFlags;
+	}
 
 	FRegistry& GetRegistry()
 	{
@@ -464,8 +494,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetOverrideDiffuseAndSpecular(false);
 	SetLightingOnlyOverride(false);
 	SetReflectionOverride(false);
-	SetMaterialNormal(true);
-	SetMaterialAmbientOcclusion(true);
 	SetVisualizeBuffer(false);
 	SetVisualizeNanite(false);
 	SetVisualizeLumen(false);
@@ -482,7 +510,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetCompositeDebugPrimitives(false);
 #endif // UE_ENABLE_DEBUG_DRAWING
 	SetOpaqueCompositeEditorPrimitives(false);
-	SetTestImage(false);
 	SetVisualizeDOF(false);
 	SetVertexColors(false);
 	SetPhysicalMaterialMasks(false);
@@ -490,7 +517,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetVisualizeMotionVectors(false);
 	SetVisualizeReprojection(false);
 	SetVisualizeTemporalUpscaler(false);
-	SetVisualizeTSR(false);
 	SetEditingLevelInstance(false);
 	SetSelectionOutline(false);
 	SetDebugAI(false);
@@ -512,8 +538,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetVisualizeShadowCasters(false);
 	SetVisualizeFarShadowCasters(false);
 	SetStreamingBounds(false);
-	SetHISMCOcclusionBounds(false);
-	SetHISMCClusterTree(false);
 	SetVisualizeInstanceUpdates(false);
 	SetConstraints(false);
 	SetMassProperties(false);
@@ -533,7 +557,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetHitProxies(false);
 	SetLightInfluences(false);
 	SetPivot(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
-	SetShadowFrustums(false);
 	SetWireframe(false);
 	SetLightRadius(InitMode == ESFIM_Editor);
 	SetVolumes(InitMode == ESFIM_Editor);
@@ -544,7 +567,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetCollisionVisibility(false);
 	SetCameraAspectRatioBars(false);
 	SetCameraSafeFrames(false);
-	SetVisualizeOutOfBoundsPixels(false);
 	SetHighResScreenshotMask(false);
 	SetHMDDistortion(false); // only effective if a HMD is in use
 	SetAlphaInvert(false);
@@ -552,7 +574,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetStereoRendering(false);
 	SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
 	SetVisualizeLightCulling(false);
-	SetPrecomputedVisibilityCells(false);
 	SetVisualizeVolumetricLightmap(false);
 	SetVolumeLightingSamples(false);
 
@@ -560,9 +581,7 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetSnap(false);
 	SetVisualizeMeshDistanceFields(false);
 	SetVisualizeGlobalDistanceField(false);
-	SetVisualizeLightingOnProbes(false);
 	SetVisualizeDistanceFieldAO(false);
-	SetPhysicsField(false);
 	SetVisualizeSSR(false);
 	SetVisualizeSSS(false);
 	SetPrimitiveDistanceAccuracy(false);
@@ -576,7 +595,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetServerDrawDebug(false);
 	SetScreenPercentage(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
 	SetVREditing(InitMode == ESFIM_VREditing);
-	SetOcclusionMeshes(false);
 	SetDisableOcclusionQueries(false);
 	SetPathTracing(false);
 	SetRayTracingDebug(false);
@@ -587,12 +605,9 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetVisualizeCalibrationGrayscale(false);
 	SetVisualizeCalibrationCustom(false);
 	SetVisualizePostProcessStack(false);
-	SetVisualizeStaticShadowSkeletalMeshes(false);
 	SetVirtualTexturePrimitives(false);
-	SetVisualizeInstanceOcclusionQueries(false);
 	SetVisualizeVolumetricCloudConservativeDensity(false);
 	SetDebugDrawDistantVirtualSMLights(false);
-	SetSceneCaptureCopySceneDepth(true);
 
 	SetLumenScreenTraces(true);
 	SetLumenDetailTraces(true);
@@ -919,7 +934,7 @@ void FEngineShowFlags::RegisterForceFlagConsoleVariables()
 // Public custom show flags functions
 FEngineShowFlags::ECustomShowFlag FEngineShowFlags::RegisterCustomShowFlag(const TCHAR* InName, bool DefaultEnabled, EShowFlagGroup Group, FText DisplayName)
 {
-	checkf(IsInGameThread(), TEXT("Custom show flag %s was registered off the game thread. OnCustomShowFlagRegistered is only safe on the game thread."), InName);
+	checkf(CanRegisterShowFlagsOnThisThread(), TEXT("Custom show flag %s was registered off the game thread outside Live Coding."), InName);
 
 	// Sanitize names, only keeping valid characters. Required for FEngineShowFlags::SetFromString() to work.
 	const TCHAR* CurrentChar = InName;
@@ -977,7 +992,7 @@ FEngineShowFlags::ECustomShowFlag FEngineShowFlags::RegisterCustomShowFlag(const
 	}
 
 	NumShowFlagRegistrations.fetch_add(1, std::memory_order_release);
-	FEngineShowFlags::OnCustomShowFlagRegistered.Broadcast();
+	BroadcastShowFlagRegisteredOnGameThread();
 
 	return ReturnIndex;
 }
@@ -1023,7 +1038,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 {
 	using namespace ModularShowFlagsInternal;
 
-	checkf(IsInGameThread(), TEXT("The %s modular show flags were registered off the game thread. OnCustomShowFlagRegistered is only safe on the game thread."), NamePrefix);
+	checkf(CanRegisterShowFlagsOnThisThread(), TEXT("The %s modular show flags were registered off the game thread outside Live Coding."), NamePrefix);
 	checkf(Entries.Num() > 0, TEXT("The %s modular show flags have no flags."), NamePrefix);
 
 	TArray<FFlagName, TInlineAllocator<32>> Names;
@@ -1052,6 +1067,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 
 	const uint64 Hash = HashBuilder.Finalize().Hash;
 	FRegistry& Registry = GetRegistry();
+	TMap<uint64, FRegisteredModularFlags>& RegisteredModularFlags = GetRegisteredModularFlags();
 
 	// A reloaded module registers its flags again. They get the same storage only if nothing about them changed
 	if (const FRegisteredModularFlags* Existing = RegisteredModularFlags.Find(Hash))
@@ -1067,7 +1083,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 		}
 
 		OutStorageOffset = Existing->Offset;
-		OnCustomShowFlagRegistered.Broadcast();
+		BroadcastShowFlagRegisteredOnGameThread();
 		return;
 	}
 
@@ -1160,7 +1176,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 	OutStorageOffset = ModularFlagsOffset;
 
 	NumShowFlagRegistrations.fetch_add(1, std::memory_order_release);
-	OnCustomShowFlagRegistered.Broadcast();
+	BroadcastShowFlagRegisteredOnGameThread();
 }
 
 uint8 FEngineShowFlags::ModularFlagDefaults[ESFIM_All0 + 1][ModularFlagStorageBytes];

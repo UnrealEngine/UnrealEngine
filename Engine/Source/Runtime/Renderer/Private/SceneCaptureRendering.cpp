@@ -63,6 +63,9 @@
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
 #include "Slate/SceneViewport.h"
+#include "SceneCaptureShowFlags.h"
+
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FSceneCaptureShowFlags, SceneCapture, SFG_Hidden, SCENE_CAPTURE_SHOW_FLAGS)
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(
@@ -430,7 +433,7 @@ void CopySceneCaptureComponentToTarget(
 		});
 	}
 
-	if (ViewFamilyDepthTexture && ViewFamily.EngineShowFlags.SceneCaptureCopySceneDepth)
+	if (ViewFamilyDepthTexture && ViewFamily.EngineShowFlags.As<FSceneCaptureShowFlags>().CopySceneDepth)
 	{
 		verify(SceneTextures.Depth.Target->Desc == ViewFamilyDepthTexture->Desc);
 		AddCopyTexturePass(GraphBuilder, SceneTextures.Depth.Target, ViewFamilyDepthTexture);

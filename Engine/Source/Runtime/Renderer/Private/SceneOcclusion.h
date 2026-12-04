@@ -9,10 +9,17 @@
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "SceneViewState.h"
+#include "EngineShowFlags.h"
 
 class FProjectedShadowInfo;
 class FPlanarReflectionSceneProxy;
 class FRHIRenderQuery;
+
+#define PRECOMPUTED_VISIBILITY_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(1, Enabled, NSLOCTEXT("UnrealEd", "PrecomputedVisibilitySF", "Precomputed Visibility")) \
+	FixedFlag(0, Cells, NSLOCTEXT("UnrealEd", "PrecomputedVisibilityCellsSF", "Precomputed Visibility Cells"), .DefaultOn = EShowFlagInitModes::None, .Group = SFG_Visualize)
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FPrecomputedVisibilityShowFlags, PRECOMPUTED_VISIBILITY_SHOW_FLAGS)
 
 DECLARE_GPU_STAT_NAMED_EXTERN(HZB, TEXT("HZB"));
 

@@ -10,6 +10,7 @@
 #include "ShaderPrint.h"
 
 IMPLEMENT_SCENE_EXTENSION(FPhysicsFieldSceneExtension);
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPhysicsFieldShowFlags, PhysicsField, SFG_Visualize, PHYSICS_FIELD_SHOW_FLAGS)
 
 static void GetDefaultPhysicsFieldSceneParameters(FPhysicsFieldSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
 {
@@ -62,7 +63,7 @@ void FPhysicsFieldSceneExtension::UpdatePhysicsField(FRDGBuilder& GraphBuilder, 
 		PhysicsField->FieldResource->FieldInfos.ViewOrigin = View.ViewMatrices.GetViewOrigin();
 		if (View.Family )
 		{
-			PhysicsField->FieldResource->FieldInfos.bShowFields = View.Family->EngineShowFlags.PhysicsField;
+			PhysicsField->FieldResource->FieldInfos.bShowFields = View.Family->EngineShowFlags.As<FPhysicsFieldShowFlags>().Enabled;
 			ShowPhysicsField();
 		}
 	}

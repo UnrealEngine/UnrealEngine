@@ -22,9 +22,7 @@ static void SetShowFlagConsoleVariable(const TCHAR* Name, int32 Value)
 	Flag(Visualize, FText(), .Group = SFG_Visualize) \
 	Flag(Enabled, FText())
 
-UE_DECLARE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestModularFlags, ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS)
-
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestModularFlags, EngineShowFlagsTestsModular, SFG_Developer, ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS)
+UE_DEFINE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestModularFlags, EngineShowFlagsTestsModular, SFG_Developer, ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS)
 
 #define ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS(Flag, FixedFlag) \
 	Flag(Late, FText())

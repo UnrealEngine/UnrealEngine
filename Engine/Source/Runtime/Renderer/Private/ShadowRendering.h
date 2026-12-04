@@ -50,6 +50,12 @@
 #include "Runtime/Renderer/Private/SceneRendering.h"
 #include "VirtualShadowMapDefinitions.h"
 #include "Runtime/Renderer/Public/SystemTextures.h"
+#include "EngineShowFlags.h"
+
+#define DISTANCE_FIELD_SHADOWS_SHOW_FLAGS(Flag, FixedFlag) \
+	Flag(Enabled, NSLOCTEXT("UnrealEd", "RayTracedDistanceFieldShadows", "Distance Field Shadows"))
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FDistanceFieldShadowsShowFlags, DISTANCE_FIELD_SHADOWS_SHOW_FLAGS)
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;

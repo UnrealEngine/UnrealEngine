@@ -11,6 +11,7 @@
 #include "PixelShaderUtils.h"
 #include "Substrate/Substrate.h"
 #include "MeshEdgesRendering.h"
+#include "SceneCaptureShowFlags.h"
 
 namespace
 {
@@ -548,7 +549,7 @@ void AddEditorPrimitivePass(
 		ResolveInputs.PrimitivesViewRect = EditorPrimitivesViewport.Rect;
 		ResolveInputs.SceneDepth = Inputs.SceneDepth;
 		ResolveInputs.SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
-		ResolveInputs.bTestAgainstSceneDepth = View.Family->EngineShowFlags.SceneCaptureCopySceneDepth;
+		ResolveInputs.bTestAgainstSceneDepth = View.Family->EngineShowFlags.As<FSceneCaptureShowFlags>().CopySceneDepth;
 		ResolveInputs.LensDistortionLUT = Inputs.LensDistortionLUT;
 		ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
 		ResolveInputs.bCompositeAnyNonNullDepth = Context.bCompositeAnyNonNullDepth;
