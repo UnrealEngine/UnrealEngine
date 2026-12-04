@@ -2740,11 +2740,23 @@ bool FPackageDatas::TryLookupFileNameOnDisk(FName PackageName, FString& OutFileN
 	// asset files for packaged projects.
 	if (FPackageName::IsVersePackage(PackageNameStr))
 	{
-		if (FindPackage(/*Outer =*/nullptr, *PackageNameStr))
+		if (UPackage* VersePackage = FindPackage(/*Outer =*/nullptr, *PackageNameStr))
 		{
 			if (!FPackageName::TryConvertLongPackageNameToFilename(PackageNameStr, OutFileName,
 				FPackageName::GetAssetPackageExtension()))
 			{
+				// A Verse package constructed by native code (the compiled-in Verse package UHT generates for a module,
+				// /<Plugin>/_Verse/VNI/<Module>) exists as soon as the module is loaded, even when its plugin is not
+				// mounted, for example an explicitly loaded plugin whose module another module depends on. The plugin is
+				// not part of the cook, so the package is not either. Packages the Verse compiler creates at runtime are
+				// PKG_InMemoryOnly, which includes PKG_NewlyCreated, and are only created for mounted plugins.
+				if (VersePackage->HasAnyPackageFlags(PKG_CompiledIn) && !VersePackage->HasAnyPackageFlags(PKG_NewlyCreated))
+				{
+					UE_LOGF(LogCook, Verbose,
+						"Compiled-in Verse package %ls is not cooked since its PackageRoot is not mounted.",
+						*PackageNameStr);
+					return false;
+				}
 				UE_LOGF(LogCook, Warning,
 					"Package %ls exists in memory but its PackageRoot is not mounted. It will not be cooked.",
 					*PackageNameStr);
