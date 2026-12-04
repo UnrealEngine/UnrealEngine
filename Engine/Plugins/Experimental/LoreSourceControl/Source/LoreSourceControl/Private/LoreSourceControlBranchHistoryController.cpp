@@ -233,11 +233,6 @@ static FLoreSourceControlBranchPtr FindCachedBranch(const FString& InRepositoryR
 	return nullptr;
 }
 
-static FString GetLatestSnapshotId(const FString& InRepositoryRoot)
-{
-	return FLoreSourceControlModule::Get().GetClientInfo().GetLatestSnapshotId(InRepositoryRoot);
-}
-
 static FString GetBranchRemoteHead(const FString& InRepositoryRoot, const FString& InBranch)
 {
 	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InRepositoryRoot);
@@ -262,11 +257,6 @@ static uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot)
 		}
 	}
 	return 0;
-}
-
-static uint64 GetLatestSnapshotSequence(const FString& InRepositoryRoot)
-{
-	return FLoreSourceControlModule::Get().GetClientInfo().GetLatestSnapshotSequence(InRepositoryRoot);
 }
 
 static int32 GetNumConflictsRemaining()
@@ -644,13 +634,12 @@ public:
 					const FString LocalSnapshotId = Helpers::GetLocalSnapshotId(InspectingProjectRepositoryRoot);
 					const uint64  LocalSnapshotSequence = Helpers::GetLocalSnapshotSequence(InspectingProjectRepositoryRoot);
 					const int32   LocalNumConflicts = Helpers::GetNumConflictsRemaining();
-					const FString LatestSnapshotId = Helpers::GetLatestSnapshotId(InspectingProjectRepositoryRoot);
-					const uint64  LatestSnapshotSequence = Helpers::GetLatestSnapshotSequence(InspectingProjectRepositoryRoot);
+					const FString BranchHeadIdRemote = Helpers::GetBranchRemoteHead(InspectingProjectRepositoryRoot, LocalBranchId);
 					const bool bChanged =
 						LocalBranchId != ProjectBranchId ||
 						LocalBranchPoint != ProjectBranchPoint ||
 						LocalSnapshotId != ProjectSnapshotId ||
-						LatestSnapshotId != ProjectLatestSnapshotId ||
+						BranchHeadIdRemote != ProjectBranchHeadIdRemote ||
 						LocalNumConflicts != ProjectNumConflicts;
 
 					if (bChanged && !bPollInProgress)
@@ -678,8 +667,7 @@ public:
 			ProjectBranchPoint = Helpers::GetLocalBranchPoint(ProjectRepositoryRoot);
 			ProjectSnapshotId = Helpers::GetLocalSnapshotId(ProjectRepositoryRoot);
 			ProjectSnapshotSequence = Helpers::GetLocalSnapshotSequence(ProjectRepositoryRoot);
-			ProjectLatestSnapshotId = Helpers::GetLatestSnapshotId(ProjectRepositoryRoot);
-			ProjectLatestSnapshotSequence = Helpers::GetLatestSnapshotSequence(ProjectRepositoryRoot);
+			ProjectBranchHeadIdRemote = Helpers::GetBranchRemoteHead(ProjectRepositoryRoot, ProjectBranchId);
 			ProjectNumConflicts = Helpers::GetNumConflictsRemaining();
 			InspectingProjectRepositoryRoot = ProjectRepositoryRoot;
 			InspectingBranchId = ProjectBranchId;
@@ -826,7 +814,7 @@ public:
 			return FReply::Handled();
 		}
 
-		if (InRevision == GetLatestSnapshotId())								// Sync to Latest revision requested
+		if (InRevision == ProjectBranchHeadIdRemote)								// Sync to Latest revision requested
 		{
 			if (IsRewound() && LoreSourceControlHandlers::CanBackupLocalChanges())
 			{
@@ -1361,7 +1349,7 @@ private:
 		FLoreSourceControlProvider& SourceControlProvider = SourceControlModule.GetProvider();
 		if (SourceControlProvider.IsAvailable())
 		{
-			const FString LocalSnapshotId = SourceControlModule.GetClientInfo().GetLocalSnapshotId();
+			const FString LocalSnapshotId = LoreSourceControlCached::GetLocalRevisionId(ProjectRepositoryRoot);
 			if (LocalSnapshotId.Len() > 0)
 			{
 				// Snap back to the local branch before building the request: the pagination offset below comes from the old branch's snapshots.
@@ -1637,14 +1625,14 @@ public:
 		else
 		{
 			// Synchronously retrieves the revisions restoring InRepositoryRoot would skip
+			const FString BranchId = Helpers::GetLocalBranchId(InRepositoryRoot);
 			const uint64 LocalSnapshotSequence = Helpers::GetLocalSnapshotSequence(InRepositoryRoot);
-			const uint64 LatestSnapshotSequence = Helpers::GetLatestSnapshotSequence(InRepositoryRoot);
+			const uint64 LatestSnapshotSequence = LoreSourceControlCached::GetRevisionNumber(Helpers::GetBranchRemoteHead(InRepositoryRoot, BranchId));
 			if (LatestSnapshotSequence <= LocalSnapshotSequence)
 			{
 				return true;
 			}
 
-			const FString BranchId = Helpers::GetLocalBranchId(InRepositoryRoot);
 			const int32 PaginationLimit = static_cast<int32>(LatestSnapshotSequence - LocalSnapshotSequence);
 
 			// Sequence numbers jump whenever a check-in merges a personal branch, so the range is only an upper bound
@@ -1698,8 +1686,7 @@ public:
 			ProjectBranchPoint = Helpers::GetLocalBranchPoint(InspectingProjectRepositoryRoot);
 			ProjectSnapshotId = Helpers::GetLocalSnapshotId(InspectingProjectRepositoryRoot);
 			ProjectSnapshotSequence = Helpers::GetLocalSnapshotSequence(InspectingProjectRepositoryRoot);
-			ProjectLatestSnapshotId = Helpers::GetLatestSnapshotId(InspectingProjectRepositoryRoot);
-			ProjectLatestSnapshotSequence = Helpers::GetLatestSnapshotSequence(InspectingProjectRepositoryRoot);
+			ProjectBranchHeadIdRemote = Helpers::GetBranchRemoteHead(InspectingProjectRepositoryRoot, ProjectBranchId);
 			ProjectNumConflicts = Helpers::GetNumConflictsRemaining();
 
 			// The operation is keyed by branch id. Resolve id, name and point from it.
@@ -1856,22 +1843,12 @@ public:
 		return ProjectSnapshotId;
 	}
 
-	virtual FString GetLatestSnapshotId() const override
-	{
-		return ProjectLatestSnapshotId;
-	}
-
 	virtual uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot) const override
 	{
 		// The cached value tracks the inspected repository, so any other one has to be asked directly.
 		return InRepositoryRoot == InspectingProjectRepositoryRoot ? ProjectSnapshotSequence : Helpers::GetLocalSnapshotSequence(InRepositoryRoot);
 	}
 
-	virtual uint64 GetLatestSnapshotSequence() const override
-	{
-		return ProjectLatestSnapshotSequence;
-	}
-	
 	virtual uint32 GetSelectedDateFilter() const override
 	{
 		return DateFilter;
@@ -1915,12 +1892,12 @@ public:
 
 	virtual bool IsRewound() override
 	{
-		return FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound(InspectingProjectRepositoryRoot);
+		return LoreSourceControlCached::GetLocalRewound(InspectingProjectRepositoryRoot);
 	}
 
 	virtual bool IsRepositoryRewound(const FString& InRepositoryRoot) const override
 	{
-		return FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound(InRepositoryRoot);
+		return LoreSourceControlCached::GetLocalRewound(InRepositoryRoot);
 	}
 
 	virtual bool IsRepositoryModified(const FString& InRepositoryRoot) const override
@@ -2241,13 +2218,12 @@ private:
 	FString ProjectRepositoryRoot;
 	FString InspectingProjectRepositoryRoot;
 
-	/** The current / latest snapshot ids */
+	/** The current snapshot id / the branch's remote head */
 	FString ProjectSnapshotId;
-	FString ProjectLatestSnapshotId;
+	FString ProjectBranchHeadIdRemote;
 
-	/** The current / latest snapshot sequences */
+	/** The current snapshot sequence */
 	uint64 ProjectSnapshotSequence = 0;
-	uint64 ProjectLatestSnapshotSequence = 0;
 
 	/** The current number of conflicts */
 	int32  ProjectNumConflicts = 0;

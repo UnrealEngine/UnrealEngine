@@ -18,26 +18,6 @@ public:
 	/** Resets the client info. */
 	void Reset();
 
-	/** Returns the user information */
-	FString GetUserId() const;
-	FString GetUserName() const;
-
-	/** Returns the latest project snapshot */
-	FString GetLatestSnapshotId() const;
-	FString GetLatestSnapshotId(const FString& InPath) const;
-	uint64 GetLatestSnapshotSequence() const;
-	uint64 GetLatestSnapshotSequence(const FString& InPath) const;
-
-	/** Returns the local project snapshot */
-	FString GetLocalSnapshotId() const;
-	FString GetLocalSnapshotId(const FString& InPath) const;
-	uint64 GetLocalSnapshotSequence() const;
-	uint64 GetLocalSnapshotSequence(const FString& InPath) const;
-
-	/** Returns whether the client is rewound */
-	bool IsLocalRewound() const;
-	bool IsLocalRewound(const FString& InPath) const;
-
 private:
 	/** Registers callbacks to monitor changes in the project directories */
 	void RegisterProjectDirectoryWatchers();

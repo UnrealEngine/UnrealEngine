@@ -279,7 +279,6 @@ public:
 			});
 
 		LocalSnapshotId = TEXT("25");
-		LatestSnapshotId = TEXT("29");
 	}
 
 public:
@@ -350,23 +349,9 @@ public:
 		return LocalSnapshotId;
 	}
 
-	virtual FString GetLatestSnapshotId() const override
-	{
-		return LatestSnapshotId;
-	}
-
 	virtual uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot) const override
 	{
 		if (const TSharedPtr<FLoreSourceControlBranchHistoryData>* Snapshot = Snapshots.FindByPredicate([this](const TSharedPtr<FLoreSourceControlBranchHistoryData> Item) { return Item->Id == LocalSnapshotId; }))
-		{
-			return (*Snapshot)->Sequence;
-		}
-		return 0;
-	}
-
-	virtual uint64 GetLatestSnapshotSequence() const override
-	{
-		if (const TSharedPtr<FLoreSourceControlBranchHistoryData>* Snapshot = Snapshots.FindByPredicate([this](const TSharedPtr<FLoreSourceControlBranchHistoryData> Item) { return Item->Id == LatestSnapshotId; }))
 		{
 			return (*Snapshot)->Sequence;
 		}
@@ -766,9 +751,6 @@ private:
 
 	/** The snapshot id of the currently synced snapshot */
 	FString LocalSnapshotId;
-
-	/** The snapshot id of the latest snapshot */
-	FString LatestSnapshotId;
 };
 
 TSharedPtr<ILoreSourceControlBranchHistoryController> LoreSourceControlBranchHistoryDummyController::Get()

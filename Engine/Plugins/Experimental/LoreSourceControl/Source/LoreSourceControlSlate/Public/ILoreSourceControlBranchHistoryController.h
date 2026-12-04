@@ -130,14 +130,8 @@ public:
 	/** Gets the local snapshot id */
 	virtual FString GetLocalSnapshotId() const = 0;
 
-	/** Gets the latest snapshot id */
-	virtual FString GetLatestSnapshotId() const = 0;
-
 	/** Gets the local snapshot sequence */
 	virtual uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot) const = 0;
-
-	/** Gets the latest snapshot sequence */
-	virtual uint64 GetLatestSnapshotSequence() const = 0;
 
 	/** Gets the selected date filter */
 	virtual uint32 GetSelectedDateFilter() const = 0;

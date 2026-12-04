@@ -483,7 +483,7 @@ public:
 
 	virtual bool IsRepositoryRewound(const FString& InRepositoryRoot) const override
 	{
-		return FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound(InRepositoryRoot);
+		return LoreSourceControlCached::GetLocalRewound(InRepositoryRoot);
 	}
 
 	virtual bool IsRepositoryModified(const FString& InRepositoryRoot) const override
@@ -908,7 +908,7 @@ public:
 			return;
 		}
 
-		if (!FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound(CurrentRepositoryRoot))
+		if (!LoreSourceControlCached::GetLocalRewound(CurrentRepositoryRoot))
 		{
 			UE_LOGF(LogLoreBranchExplorer, Warning,
 				"Could not restore revision '%ls' as latest: '%ls' is not rewound.",

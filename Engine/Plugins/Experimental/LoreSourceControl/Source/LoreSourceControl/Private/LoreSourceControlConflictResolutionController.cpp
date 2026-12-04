@@ -601,8 +601,8 @@ private:
 		GatherRevisionData(OutData->Theirs, ConflictMetadataPathTheirs, ConflictThumbnailPathTheirs);
 		
 		// Hardcode the 'mine' version to current user to indicate it's the local set of changes.
-		OutData->Mine.UserId = FLoreSourceControlModule::Get().GetClientInfo().GetUserId();
-		OutData->Mine.UserName = FLoreSourceControlModule::Get().GetClientInfo().GetUserName();
+		OutData->Mine.UserId = LoreSourceControlCached::GetUserId();
+		OutData->Mine.UserName = LoreSourceControlCached::GetUserName();
 	}
 
 	/** Populates the FLoreSourceControlConflictData::ResolveState field */

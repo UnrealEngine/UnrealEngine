@@ -4,6 +4,7 @@
 #include "LoreSourceControlModule.h"
 #include "LoreSourceControlPublicOperations.h"
 #include "LoreSourceControlUtils.h"
+#include "LoreSourceControlCached.h"
 
 #include "Logging/LogMacros.h"
 #include "ISourceControlModule.h"
@@ -22,6 +23,7 @@
 #include "EngineAnalytics.h"
 #include "UnrealEdGlobals.h"
 #include "Misc/PackageName.h"
+#include "Algo/AnyOf.h"
 #include "Developer/UnsavedAssetsTracker/Source/Public/UnsavedAssetsTrackerModule.h"
 
 #define LOCTEXT_NAMESPACE "LoreAssetsTracker"
@@ -270,7 +272,15 @@ bool FLoreAssetsTracker::IsEnabled() const
 
 bool FLoreAssetsTracker::IsRewound(const FString& InPath /* = TEXT("") */) const
 {
-	return FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound(InPath);
+	if (InPath.IsEmpty())
+	{
+		// Without a path, any repository being rewound counts.
+		return Algo::AnyOf(LoreSourceControlUtils::GetSourceControlRepositories(), &LoreSourceControlCached::GetLocalRewound);
+	}
+	else
+	{
+		return LoreSourceControlCached::GetLocalRewound(LoreSourceControlUtils::FindRepositoryRoot(InPath));
+	}
 }
 
 void FLoreAssetsTracker::OnUnsavedAssetAdded(const FString& FileAbsPathname)

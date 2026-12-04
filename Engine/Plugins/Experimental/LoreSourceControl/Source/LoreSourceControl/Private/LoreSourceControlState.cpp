@@ -4,6 +4,7 @@
 #include "LoreSourceControlModule.h"
 #include "LoreSourceControlRevision.h"
 #include "LoreSourceControlUtils.h"
+#include "LoreSourceControlCached.h"
 #include "Styling/AppStyle.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -59,7 +60,7 @@ TSharedPtr<class ISourceControlRevision, ESPMode::ThreadSafe> FLoreSourceControl
 		return nullptr;
 	}
 
-	uint64 SnapshotSequence = FLoreSourceControlModule::Get().GetClientInfo().GetLocalSnapshotSequence(RepositoryRoot);
+	uint64 SnapshotSequence = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(RepositoryRoot));
 	if (SnapshotSequence == 0)
 	{
 		return nullptr;

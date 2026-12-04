@@ -3,6 +3,8 @@
 #include "SLoreSourceControlSettings.h"
 #include "LoreSourceControlModule.h"
 #include "LoreSourceControlCVars.h"
+#include "LoreSourceControlCached.h"
+#include "LoreSourceControlUtils.h"
 #include "Modules/ModuleManager.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Widgets/SBoxPanel.h"
@@ -11,6 +13,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "EngineAnalytics.h"
+#include "Algo/AnyOf.h"
 
 #define LOCTEXT_NAMESPACE "SLoreSourceControlSettings"
 
@@ -376,7 +379,7 @@ FText SLoreSourceControlSettings::GetBackendServerOverrideDescription()
 
 bool SLoreSourceControlSettings::IsRewound() const
 {
-	return FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound();
+	return Algo::AnyOf(LoreSourceControlUtils::GetSourceControlRepositories(), &LoreSourceControlCached::GetLocalRewound);
 }
 
 #undef LOCTEXT_NAMESPACE

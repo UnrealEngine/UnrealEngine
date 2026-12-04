@@ -671,7 +671,7 @@ bool FLoreSourceControlProvider::UsesUncontrolledChangelists() const
 bool FLoreSourceControlProvider::UsesCheckout() const
 {
 	// When project state is rewound, we do not allow any checkouts or auto-checkouts.
-	const bool bIsRewound = FLoreSourceControlModule::Get().GetClientInfo().IsLocalRewound();
+	const bool bIsRewound = Algo::AnyOf(LoreSourceControlUtils::GetSourceControlRepositories(), &LoreSourceControlCached::GetLocalRewound);
 	return bIsRewound ? false : true;
 }
 
@@ -712,8 +712,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToSync() const
 
 			++NumRepositories;
 
-			const FString LatestSnapshotId = FLoreSourceControlModule::Get().GetClientInfo().GetLatestSnapshotId(RepositoryRoot);
-			const FString LocalSnapshotId = FLoreSourceControlModule::Get().GetClientInfo().GetLocalSnapshotId(RepositoryRoot);
+			const FString LatestSnapshotId = LoreSourceControlCached::GetLatestRevisionId(RepositoryRoot);
+			const FString LocalSnapshotId = LoreSourceControlCached::GetLocalRevisionId(RepositoryRoot);
 			if (LatestSnapshotId != LocalSnapshotId && LatestSnapshotId != FString())
 			{
 				return TOptional<bool>(true);
@@ -735,8 +735,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToSync() const
 		}
 
 		// Is the latest snapshot id different from the local snapshot id?
-		const FString LatestSnapshotId = FLoreSourceControlModule::Get().GetClientInfo().GetLatestSnapshotId(RepositoryRoot);
-		const FString LocalSnapshotId = FLoreSourceControlModule::Get().GetClientInfo().GetLocalSnapshotId(RepositoryRoot);
+		const FString LatestSnapshotId = LoreSourceControlCached::GetLatestRevisionId(RepositoryRoot);
+		const FString LocalSnapshotId = LoreSourceControlCached::GetLocalRevisionId(RepositoryRoot);
 		if (LatestSnapshotId != LocalSnapshotId && LatestSnapshotId != FString())
 		{
 			// If so, client is not on the latest revision.
