@@ -1041,74 +1041,89 @@ UAsyncFunctionResultVoid* UMetaHumanSkeletalMeshEditTool::SelectBodyMesh(const F
 		return nullptr;
 	}
 
-	// Held until the fit lands, so other script edits on the character wait for it rather than interleaving.
 	FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SelectBodyMesh"));
 	if (!Operation.IsAcquired())
 	{
 		return nullptr;
 	}
-	PendingSelectBodyMeshOperation = MoveTemp(Operation);
+
+	return RunScriptEditOnNextTick(MoveTemp(Operation), TEXT("SelectBodyMesh"), [this, BodyMeshName]() -> FString
+	{
+		const bool bIsSelected = SetFixedBodyMesh(BodyMeshName);
+		return bIsSelected ? FString() : FString::Printf(TEXT("could not fit the face to body '%s'; see the output log."), *BodyMeshName.ToString());
+	});
+}
+
+UAsyncFunctionResultVoid* UMetaHumanSkeletalMeshEditTool::RunScriptEditOnNextTick(
+	FCharacterEditOperation&& InOperation,
+	const FString& InOperationName,
+	TFunction<FString()>&& InEdit)
+{
+	// Held until the edit lands, so other script edits on the character wait for it rather than interleaving.
+	PendingScriptEditOperation = MoveTemp(InOperation);
+	PendingScriptEditName = InOperationName;
+	PendingScriptEdit = MoveTemp(InEdit);
 
 	UAsyncFunctionResultVoid* Result = UE::AsyncFunctionResult::RunOnNextTick<UAsyncFunctionResultVoid>(
-		[WeakThis = TWeakObjectPtr<ThisClass>(this), BodyMeshName](const TStrongObjectPtr<UAsyncFunctionResultVoid>& InResult)
+		[WeakThis = TWeakObjectPtr<ThisClass>(this), OperationName = InOperationName](const TStrongObjectPtr<UAsyncFunctionResultVoid>& InResult)
 		{
 			ThisClass* This = WeakThis.Get();
 			// Canceling has already failed the result; only a tool that went away without canceling leaves it pending.
-			if (!This || This->PendingSelectBodyMeshResult.Get() != InResult.Get())
+			if (!This || This->PendingScriptEditResult.Get() != InResult.Get())
 			{
 				if (!InResult->bIsComplete)
 				{
-					InResult->SetError(FString::Printf(TEXT("SelectBodyMesh: %s"), *UE::AsyncFunctionResult::CancelError));
+					InResult->SetError(FString::Printf(TEXT("%s: %s"), *OperationName, *UE::AsyncFunctionResult::CancelError));
 				}
 				return;
 			}
-			This->RunPendingSelectBodyMesh(BodyMeshName, InResult.Get());
+			This->RunPendingScriptEdit(InResult.Get());
 		});
-	PendingSelectBodyMeshResult = Result;
+	PendingScriptEditResult = Result;
 	return Result;
 }
 
-void UMetaHumanSkeletalMeshEditTool::RunPendingSelectBodyMesh(const FName InBodyMeshName, TNotNull<UAsyncFunctionResultVoid*> InResult)
+void UMetaHumanSkeletalMeshEditTool::RunPendingScriptEdit(TNotNull<UAsyncFunctionResultVoid*> InResult)
 {
 	FString Error;
 	if (!GetEditedAsset())
 	{
-		Error = TEXT("SelectBodyMesh: the tool stopped editing the character before the fit ran.");
+		Error = TEXT("the tool stopped editing the character before the edit ran.");
 	}
 	else if (IsInteracting())
 	{
-		Error = TEXT("SelectBodyMesh: a sculpt drag started before the fit ran; try again when it ends.");
+		Error = TEXT("a sculpt drag started before the edit ran; try again when it ends.");
 	}
 	else
 	{
-		const bool bIsSelected = SetFixedBodyMesh(InBodyMeshName);
-		if (!bIsSelected)
-		{
-			Error = FString::Printf(TEXT("SelectBodyMesh: could not fit the face to body '%s'; see the output log."), *InBodyMeshName.ToString());
-		}
+		Error = PendingScriptEdit();
 	}
 
 	// Freed before completing, so a script continuing from the result can edit the character at once.
-	PendingSelectBodyMeshOperation.Release();
-	PendingSelectBodyMeshResult.Reset();
+	const FString OperationName = MoveTemp(PendingScriptEditName);
+	PendingScriptEdit.Reset();
+	PendingScriptEditOperation.Release();
+	PendingScriptEditResult.Reset();
 	if (Error.IsEmpty())
 	{
 		InResult->SetCompleted();
 	}
 	else
 	{
-		InResult->SetError(Error);
+		InResult->SetError(FString::Printf(TEXT("%s: %s"), *OperationName, *Error));
 	}
 }
 
-void UMetaHumanSkeletalMeshEditTool::CancelPendingSelectBodyMesh()
+void UMetaHumanSkeletalMeshEditTool::CancelPendingScriptEdit()
 {
-	if (UAsyncFunctionResultVoid* Result = PendingSelectBodyMeshResult.Get())
+	if (UAsyncFunctionResultVoid* Result = PendingScriptEditResult.Get())
 	{
-		Result->SetError(FString::Printf(TEXT("SelectBodyMesh: %s"), *UE::AsyncFunctionResult::CancelError));
+		Result->SetError(FString::Printf(TEXT("%s: %s"), *PendingScriptEditName, *UE::AsyncFunctionResult::CancelError));
 	}
-	PendingSelectBodyMeshResult.Reset();
-	PendingSelectBodyMeshOperation.Release();
+	PendingScriptEditResult.Reset();
+	PendingScriptEdit.Reset();
+	PendingScriptEditName.Reset();
+	PendingScriptEditOperation.Release();
 }
 
 FCharacterEditOperation UMetaHumanSkeletalMeshEditTool::BeginScriptFaceEdit(const FString& InOperationName) const
@@ -2628,7 +2643,7 @@ bool UMetaHumanSkeletalMeshEditTool::IsInteracting() const
 void UMetaHumanSkeletalMeshEditTool::Shutdown()
 {
 	// A fit still waiting for its tick would run on the meshes released below.
-	CancelPendingSelectBodyMesh();
+	CancelPendingScriptEdit();
 
 	// Drop weak targets and identity models so later undo cannot update released meshes; the host retains ownership.
 
@@ -3602,14 +3617,11 @@ void UMetaHumanSkeletalMeshEditTool::CacheMissingAutorigDataFiles(FName InToolNa
 	}
 }
 
-bool UMetaHumanSkeletalMeshEditTool::CanAutorig(FText* OutReason) const
+bool UMetaHumanSkeletalMeshEditTool::CanAutorig(FText& OutReason) const
 {
-	auto Fail = [OutReason](const FText& InReason)
+	auto Fail = [&OutReason](const FText& InReason)
 	{
-		if (OutReason)
-		{
-			*OutReason = InReason;
-		}
+		OutReason = InReason;
 		return false;
 	};
 
@@ -3628,6 +3640,11 @@ bool UMetaHumanSkeletalMeshEditTool::CanAutorig(FText* OutReason) const
 		return Fail(LOCTEXT("AutorigAlreadyRigged", "The face is already rigged. Remove the rig first."));
 	}
 
+	if (IsInteracting())
+	{
+		return Fail(LOCTEXT("AutorigWhileSculpting", "The face is being sculpted; try again when the drag ends."));
+	}
+
 	// The rig's neck weights come from the selected body's combined mesh, which only fixed bodies have.
 	if (!CommittedEditState.bFixedBodyType || !NeckAdaptParams.IsSet() || !NeckAdaptParams->CombinedArchetypeDna.IsValid() || !FixedBodyCombinedMesh)
 	{
@@ -3636,18 +3653,13 @@ bool UMetaHumanSkeletalMeshEditTool::CanAutorig(FText* OutReason) const
 
 	if (!MissingAutorigDataFiles.IsEmpty())
 	{
-		// The per-frame CanExecute query passes no OutReason, so skip formatting the message for it.
-		if (!OutReason)
-		{
-			return false;
-		}
 		return Fail(FText::Format(LOCTEXT("AutorigMissingData", "The face identity model is missing autorig data: {0}."), FText::FromString(FString::Join(MissingAutorigDataFiles, TEXT(", ")))));
 	}
 
 	return true;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::Autorig(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions, FText* OutError)
+bool UMetaHumanSkeletalMeshEditTool::Autorig(const FMetaHumanRigOptions& InOptions, FText* OutError)
 {
 	auto Fail = [OutError](const FText& InError)
 	{
@@ -3659,7 +3671,7 @@ bool UMetaHumanSkeletalMeshEditTool::Autorig(const FMetaHumanCharacterIdentity::
 	};
 
 	FText Reason;
-	if (!CanAutorig(&Reason))
+	if (!CanAutorig(Reason))
 	{
 		return Fail(Reason);
 	}
@@ -3703,22 +3715,77 @@ bool UMetaHumanSkeletalMeshEditTool::Autorig(const FMetaHumanCharacterIdentity::
 	return true;
 }
 
+UAsyncFunctionResultVoid* UMetaHumanSkeletalMeshEditTool::ScriptAutorig(const FMetaHumanRigOptions& Options)
+{
+	const FString OperationName = TEXT("Autorig");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return nullptr;
+	}
+
+	FText Reason;
+	if (!CanAutorig(Reason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), *OperationName, *Reason.ToString()));
+		return nullptr;
+	}
+
+	FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return nullptr;
+	}
+
+	return RunScriptEditOnNextTick(MoveTemp(Operation), OperationName, [this, Options]() -> FString
+	{
+		FText Error;
+		const bool bIsRigged = Autorig(Options, &Error);
+		return bIsRigged ? FString() : Error.ToString();
+	});
+}
+
 bool UMetaHumanSkeletalMeshEditTool::IsFaceRigged() const
 {
 	return CommittedEditState.bHasFaceDNA;
 }
 
-bool UMetaHumanSkeletalMeshEditTool::RemoveFaceRig()
+bool UMetaHumanSkeletalMeshEditTool::RemoveFaceRig(FText& OutError)
 {
+	// As in Autorig, the script error is what carries the reason to scripts.
+	auto Fail = [&OutError](const FText& InError)
+	{
+		OutError = InError;
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveFaceRig: %s"), *InError.ToString()));
+		return false;
+	};
+
 	if (!CommittedEditState.bHasFaceDNA)
 	{
-		return false;
+		return Fail(LOCTEXT("RemoveFaceRigNotRigged", "The face is not rigged."));
+	}
+
+	if (IsInteracting())
+	{
+		return Fail(LOCTEXT("RemoveFaceRigWhileSculpting", "The face is being sculpted; try again when the drag ends."));
 	}
 
 	if (bSuppressCommit)
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "RemoveFaceRig called when commits are suppressed.");
-		return false;
+		return Fail(LOCTEXT("RemoveFaceRigCommitsSuppressed", "The face rig cannot be removed while commits are suppressed."));
+	}
+
+	// As in Autorig, a hosted tool holds its character so the removal cannot interleave with another operation on it.
+	FCharacterEditOperation Operation;
+	if (GetEditedAsset())
+	{
+		Operation = BeginScriptOperation(TEXT("RemoveFaceRig"));
+		if (!Operation.IsAcquired())
+		{
+			// BeginScriptOperation has already raised the script error naming the operation in flight.
+			OutError = LOCTEXT("RemoveFaceRigBusy", "Another operation on the character is in flight; try again when it completes.");
+			return false;
+		}
 	}
 
 	// A rigged face skips its body context when the tool is initialized; the state-driven face needs it again. Restore it first,
@@ -3727,8 +3794,7 @@ bool UMetaHumanSkeletalMeshEditTool::RemoveFaceRig()
 	UnriggedEditState.bHasFaceDNA = false;
 	if (!RestoreFaceBodyContext(*FaceState, *BodyState, UnriggedEditState))
 	{
-		UE_LOGF(LogMetaHumanTechEditTools, Warning, "RemoveFaceRig: failed to restore the face's body context on tool '%ls'; the rig is kept", *ToolName.ToString());
-		return false;
+		return Fail(LOCTEXT("RemoveFaceRigRestoreFailed", "Restoring the face's body context failed, so the rig is kept."));
 	}
 	OnFaceStateChanged.Broadcast();
 
@@ -3748,7 +3814,19 @@ bool UMetaHumanSkeletalMeshEditTool::RemoveFaceRig()
 	return true;
 }
 
-TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GenerateFullRigFaceDna(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions)
+USkeletalMesh* UMetaHumanSkeletalMeshEditTool::GetFaceMesh() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetFaceMesh"));
+	return bIsAttached ? FaceTarget.Mesh.Get() : nullptr;
+}
+
+USkeletalMesh* UMetaHumanSkeletalMeshEditTool::GetBodyMesh() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetBodyMesh"));
+	return bIsAttached ? BodyTarget.Mesh.Get() : nullptr;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GenerateFullRigFaceDna(const FMetaHumanRigOptions& InOptions)
 {
 	if (!IdentityModels.IsValid() || !IdentityModels->Face.IsValid())
 	{

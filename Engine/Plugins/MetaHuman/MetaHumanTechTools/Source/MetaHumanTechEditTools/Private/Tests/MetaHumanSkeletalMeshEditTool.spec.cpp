@@ -442,7 +442,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			Recorder.Observe(Tool);
 
 			FText Reason;
-			TestFalse(TEXT("CanAutorig is false"), Tool->CanAutorig(&Reason));
+			TestFalse(TEXT("CanAutorig is false"), Tool->CanAutorig(Reason));
 			TestFalse(TEXT("CanAutorig gives a reason"), Reason.IsEmpty());
 
 			FText Error;
@@ -2754,9 +2754,10 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
 
 				FText Reason;
-				TestFalse(TEXT("CanAutorig is false without a fixed body"), Fixture.Tool->CanAutorig(&Reason));
+				TestFalse(TEXT("CanAutorig is false without a fixed body"), Fixture.Tool->CanAutorig(Reason));
 				TestFalse(TEXT("CanAutorig gives a reason"), Reason.IsEmpty());
-				TestFalse(TEXT("Autorig is rejected"), Fixture.Tool->Autorig());
+				FText Error;
+				TestFalse(TEXT("Autorig is rejected"), Fixture.Tool->Autorig({}, &Error));
 				TestFalse(TEXT("The face is not rigged"), Fixture.Tool->IsFaceRigged());
 				TestEventSequence(TEXT("A rejected Autorig is silent"), Recorder, {});
 				TestEqual(TEXT("A rejected Autorig does not invalidate targets"), InvalidationCount, 0);
@@ -2779,7 +2780,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 
 				// Autorig needs a build with local autorigging and autorig data in the face model, which the test content may lack.
 				FText Reason;
-				if (!Fixture.Tool->CanAutorig(&Reason))
+				if (!Fixture.Tool->CanAutorig(Reason))
 				{
 					AddInfo(FString::Printf(TEXT("Skipping the Autorig run: %s"), *Reason.ToString()));
 					return;
@@ -2825,7 +2826,9 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				const FDelegateHandle InvalidatedHandle =
 					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
 
-				TestFalse(TEXT("RemoveFaceRig is rejected"), Fixture.Tool->RemoveFaceRig());
+				FText Error;
+				TestFalse(TEXT("RemoveFaceRig is rejected"), Fixture.Tool->RemoveFaceRig(Error));
+				TestFalse(TEXT("A rejected RemoveFaceRig gives an error"), Error.IsEmpty());
 				TestEventSequence(TEXT("A rejected RemoveFaceRig is silent"), Recorder, {});
 				TestEqual(TEXT("A rejected RemoveFaceRig does not invalidate targets"), InvalidationCount, 0);
 
@@ -2852,7 +2855,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				// The rigged check comes before the fixed-body check, so the reason names the rig even on this parametric tool. Build
 				// availability is checked first, so a build without autorigging reports that instead.
 				FText Reason;
-				TestFalse(TEXT("CanAutorig is false while rigged"), Fixture.Tool->CanAutorig(&Reason));
+				TestFalse(TEXT("CanAutorig is false while rigged"), Fixture.Tool->CanAutorig(Reason));
 				if (UMetaHumanSkeletalMeshEditTool::IsAutoriggingAvailable())
 				{
 					TestTrue(TEXT("The reason names the rig"), Reason.ToString().Contains(TEXT("rigged")));
@@ -2864,7 +2867,8 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				const FDelegateHandle InvalidatedHandle =
 					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
 
-				TestTrue(TEXT("RemoveFaceRig succeeds"), Fixture.Tool->RemoveFaceRig());
+				FText Error;
+				TestTrue(FString::Printf(TEXT("RemoveFaceRig succeeds (%s)"), *Error.ToString()), Fixture.Tool->RemoveFaceRig(Error));
 				TestFalse(TEXT("The face is not rigged"), Fixture.Tool->IsFaceRigged());
 				TestTrue(TEXT("The committed face DNA is empty"), Fixture.Tool->GetCommittedState().FaceDNABuffer.IsEmpty());
 				TestEqual(TEXT("The face target was invalidated once"), InvalidationCount, 1);
@@ -2872,7 +2876,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					{ EEvent::FaceStateChanged, EEvent::Committed });
 
 				Reason = FText::GetEmpty();
-				Fixture.Tool->CanAutorig(&Reason);
+				Fixture.Tool->CanAutorig(Reason);
 				TestFalse(TEXT("CanAutorig no longer blames the rig"), Reason.ToString().Contains(TEXT("rigged")));
 
 				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);

@@ -25,6 +25,33 @@ enum class EMetaHumanCharacterOrientation : uint8
 	Z_UP = 1
 };
 
+/** Options for FMetaHumanCharacterIdentity::FState::StateToFullRigDna; see MetaHumanCreatorAPI::FullRigOptions. */
+USTRUCT(BlueprintType)
+struct FMetaHumanRigOptions
+{
+	GENERATED_BODY()
+
+	/** Run expression refinement (lip/eye closure, collision removal). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bRefinement = true;
+
+	/** Generate the rig with the RBF layer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bRbf = false;
+
+	/** Add the expression deltas of the state's high frequency variant. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bApplyHF = false;
+
+	/** Fit the autorig's own neutral to the state's meshes instead of taking the state's parameters and bind pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bRefitNeutral = true;
+
+	/** With bRefitNeutral, the body and neck joints keep the state's bind pose, e.g. joints aligned to a body. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bKeepBodyJoints = true;
+};
+
 /**
  * The head parts of the STANDARD MetaHuman mesh layout. Legacy vocabulary; other layouts declare their own
  * DNA mesh indices and use the index-based accessors. Asserted against TITAN's mirror of this enum, so the
@@ -429,26 +456,11 @@ public:
 	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
 	UE_API TSharedRef<class IDNAReader> StateToDna(class UDNAAsset* InFaceDNA) const;
 
-	/** Options for StateToFullRigDna; see MetaHumanCreatorAPI::FullRigOptions. */
-	struct FRigOptions
-	{
-		/** Run expression refinement (lip/eye closure, collision removal). */
-		bool bRefinement = true;
-		/** Generate the rig with the RBF layer. */
-		bool bRbf = false;
-		/** Add the expression deltas of the state's high frequency variant. */
-		bool bApplyHF = false;
-		/** Fit the autorig's own neutral to the state's meshes instead of taking the state's parameters and bind pose. */
-		bool bRefitNeutral = true;
-		/** With bRefitNeutral, the body and neck joints keep the state's bind pose, e.g. joints aligned to a body. */
-		bool bKeepBodyJoints = true;
-	};
-
 	/**
 	 * Generates the full rig (joints, skinning, expressions) for this state's neutral. Requires the identity's LoadAutorigging.
 	 * As with the autorig service, the face skin weights still need updating from the body afterwards. Null on failure.
 	 */
-	UE_API TSharedPtr<class IDNAReader> StateToFullRigDna(const FRigOptions& InOptions) const;
+	UE_API TSharedPtr<class IDNAReader> StateToFullRigDna(const FMetaHumanRigOptions& InOptions) const;
 
 	friend class FMetaHumanCharacterIdentity;
 

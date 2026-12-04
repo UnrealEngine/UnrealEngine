@@ -1574,7 +1574,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(TNotNull<
 	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToFullRigDna(const FRigOptions& InOptions) const
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToFullRigDna(const FMetaHumanRigOptions& InOptions) const
 {
 	check(Impl->MHCState);
 

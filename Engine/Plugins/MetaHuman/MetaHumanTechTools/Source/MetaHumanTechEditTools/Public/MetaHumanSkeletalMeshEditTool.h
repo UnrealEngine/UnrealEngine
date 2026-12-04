@@ -512,6 +512,14 @@ public:
 		FName Region = NAME_None,
 		bool bSymmetric = true);
 
+	/** For scripts: the face skeletal mesh the tool edits. It is owned by the host and replaced when the face is rebuilt, so get it again after an edit. */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API USkeletalMesh* GetFaceMesh() const;
+
+	/** For scripts: the body skeletal mesh the tool edits. It is owned by the host and replaced when the body is rebuilt, so get it again after an edit. */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API USkeletalMesh* GetBodyMesh() const;
+
 	/**
 	 * Commits the fixed-body selection and, when neck-adapt data exists, its adapted face state in one transaction.
 	 * Invalidates the body target for host replacement.
@@ -898,22 +906,35 @@ public:
 	bool CommitFaceDna(TSharedRef<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints);
 
 	/** True when this build includes local autorigging; see FMetaHumanCharacterIdentity::IsAutoriggingAvailable. */
-	UE_API static bool IsAutoriggingAvailable();
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	static UE_API bool IsAutoriggingAvailable();
 
 	/**
-	 * True when Autorig can run: the build includes autorigging, the face is not rigged yet, the tool is initialized with a fixed
-	 * body, and the config's face identity model holds the required autorig data. Otherwise OutReason, when given, says why not.
+	 * True when Autorig can run: the build includes autorigging, the face is not rigged yet nor being sculpted, the tool is
+	 * initialized with a fixed body, and the config's face identity model holds the required autorig data. Otherwise OutReason
+	 * says why not.
 	 */
-	UE_API bool CanAutorig(FText* OutReason = nullptr) const;
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API bool CanAutorig(FText& OutReason) const;
 
 	/**
 	 * Autorigs the face in one transaction: commits pending face edits, generates the full rig from the face state, blends the
 	 * fixed body's neck weights into it and commits it as the face DNA, then asks the host to rebuild the face target.
 	 * Returns false with OutError, when given, set if CanAutorig fails or a step fails.
 	 */
-	UE_API bool Autorig(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions = {}, FText* OutError = nullptr);
+	UE_API bool Autorig(const FMetaHumanRigOptions& InOptions = {}, FText* OutError = nullptr);
+
+	/**
+	 * For scripts: Autorig with Options. Generating the rig takes seconds, so it runs on the next editor tick: the call returns
+	 * a result to await, and other script edits on the character are refused until it completes. The host rebuilds the face
+	 * mesh from the rig, so get it again with GetFaceMesh. Raises a script error when Autorig cannot run, while a sculpt drag
+	 * is in progress, or while another script edit is running; a failed or canceled autorig completes the result with an error.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "Autorig"), Category = "MetaHuman|Sculpt")
+	UE_API UAsyncFunctionResultVoid* ScriptAutorig(const FMetaHumanRigOptions& Options);
 
 	/** True when a face DNA (an autorig or an imported rig) is committed; it is dropped when the fixed body changes. */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
 	UE_API bool IsFaceRigged() const;
 
 	/**
@@ -924,9 +945,12 @@ public:
 
 	/**
 	 * Removes the committed face DNA in one transaction, together with pending face edits, so the face follows its state again and
-	 * the host rebuilds the face target. Undo restores the rig. Returns false without changing state when the face is not rigged or its body context cannot be restored.
+	 * the host rebuilds the face target, so get the face mesh again with GetFaceMesh. Undo restores the rig. Returns false with OutError set,
+	 * without changing state, when the face is not rigged, is being sculpted, another operation on the character is in flight, or its body
+	 * context cannot be restored.
 	 */
-	UE_API bool RemoveFaceRig();
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API bool RemoveFaceRig(FText& OutError);
 
 	/** Commits compatible body DNA into the tracked edit state and persists it transactionally. */
 	bool CommitBodyDna(TSharedRef<IDNAReader> InBodyDna);
@@ -1112,7 +1136,7 @@ private:
 	 * Generates the full rig DNA from the face state, loading the autorig data from the config's face identity model on first use.
 	 * Null on failure.
 	 */
-	TSharedPtr<IDNAReader> GenerateFullRigFaceDna(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions);
+	TSharedPtr<IDNAReader> GenerateFullRigFaceDna(const FMetaHumanRigOptions& InOptions);
 
 private:
 
@@ -1120,11 +1144,18 @@ private:
 	friend class FMetaHumanSkeletalMeshEditToolSpec;
 #endif
 
-	/** The deferred half of SelectBodyMesh: fits the body and completes InResult. */
-	void RunPendingSelectBodyMesh(FName InBodyMeshName, TNotNull<UAsyncFunctionResultVoid*> InResult);
+	/**
+	 * Runs InEdit on the next editor tick, for script edits that take seconds, and returns a result to await. InOperation is held
+	 * until the edit lands, fails or is canceled, so other script edits on the character wait for it. InEdit returns an error,
+	 * empty on success; it does not run if the tool stops editing the character or a sculpt drag starts first.
+	 */
+	UAsyncFunctionResultVoid* RunScriptEditOnNextTick(FCharacterEditOperation&& InOperation, const FString& InOperationName, TFunction<FString()>&& InEdit);
 
-	/** Fails a pending SelectBodyMesh and frees the asset for other script edits, for Shutdown. */
-	void CancelPendingSelectBodyMesh();
+	/** The deferred half of RunScriptEditOnNextTick: runs the pending edit and completes InResult. */
+	void RunPendingScriptEdit(TNotNull<UAsyncFunctionResultVoid*> InResult);
+
+	/** Fails a pending script edit and frees the asset for other script edits, for Shutdown. */
+	void CancelPendingScriptEdit();
 
 	/** Starts a script face edit; raises a script error and returns an unacquired operation during a sculpt drag. */
 	FCharacterEditOperation BeginScriptFaceEdit(const FString& InOperationName) const;
@@ -1150,11 +1181,17 @@ private:
 	TMap<FName, FVector> MakeScriptFaceRegions() const;
 	TMap<int32, FVector> MakeScriptFaceLandmarks() const;
 
-	/** Holds the edited asset's lock from SelectBodyMesh until its deferred fit lands, fails or is canceled. */
-	FCharacterEditOperation PendingSelectBodyMeshOperation;
+	/** Holds the edited asset's lock from a deferred script edit (SelectBodyMesh, Autorig) until it lands, fails or is canceled. */
+	FCharacterEditOperation PendingScriptEditOperation;
 
 	/** Not a UPROPERTY: the ticker keeps the pending result alive, and undo must not record it. */
-	TWeakObjectPtr<UAsyncFunctionResultVoid> PendingSelectBodyMeshResult;
+	TWeakObjectPtr<UAsyncFunctionResultVoid> PendingScriptEditResult;
+
+	/** The pending script edit's name, for its errors. */
+	FString PendingScriptEditName;
+
+	/** The pending script edit; returns an error, empty on success. */
+	TFunction<FString()> PendingScriptEdit;
 
 	TSharedPtr<FIdentityModels> IdentityModels;
 
