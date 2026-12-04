@@ -17,16 +17,15 @@
 
 namespace UE::Niagara::AssetOperations::AssetCreationPrivate
 {
-	template<typename AssetType, typename FactoryType>
-	AssetType* CreateAsset(const FString& AssetName, const FString& PackagePath, FText& OutError)
+	template<typename AssetType>
+	AssetType* CreateAsset(const FString& AssetName, const FString& PackagePath, UFactory& Factory, FText& OutError)
 	{
 		if (!ValidateNewAssetDestination(AssetName, PackagePath, OutError))
 		{
 			return nullptr;
 		}
 
-		FactoryType* Factory = NewObject<FactoryType>();
-		AssetType* Asset = Cast<AssetType>(IAssetTools::Get().CreateAsset(AssetName, PackagePath, AssetType::StaticClass(), Factory));
+		AssetType* Asset = Cast<AssetType>(IAssetTools::Get().CreateAsset(AssetName, PackagePath, AssetType::StaticClass(), &Factory));
 		if (Asset == nullptr)
 		{
 			OutError = FText::Format(LOCTEXT("CreateFailed", "Could not create Niagara asset '{0}/{1}'."), FText::FromString(PackagePath), FText::FromString(AssetName));
@@ -71,14 +70,38 @@ bool UE::Niagara::AssetOperations::ValidateNewAssetDestination(const FString& As
 	return true;
 }
 
-UNiagaraSystem* UE::Niagara::AssetOperations::CreateSystemAsset(const FString& AssetName, const FString& PackagePath, FText& OutError)
+UNiagaraSystem* UE::Niagara::AssetOperations::CreateSystemAsset(const FString& AssetName, const FString& PackagePath, UNiagaraSystem* Template, FText& OutError)
 {
-	return AssetCreationPrivate::CreateAsset<UNiagaraSystem, UNiagaraSystemFactoryNew>(AssetName, PackagePath, OutError);
+	if (Template != nullptr && !Template->IsAsset())
+	{
+		OutError = FText::Format(LOCTEXT("SystemTemplateNotAsset", "'{0}' is not a system asset; a template must be one."), FText::FromString(Template->GetPathName()));
+		return nullptr;
+	}
+	UNiagaraSystemFactoryNew* Factory = NewObject<UNiagaraSystemFactoryNew>();
+	Factory->SystemToCopy = Template;
+	return AssetCreationPrivate::CreateAsset<UNiagaraSystem>(AssetName, PackagePath, *Factory, OutError);
 }
 
-UNiagaraEmitter* UE::Niagara::AssetOperations::CreateEmitterAsset(const FString& AssetName, const FString& PackagePath, FText& OutError)
+UNiagaraEmitter* UE::Niagara::AssetOperations::CreateEmitterAsset(const FString& AssetName, const FString& PackagePath, UNiagaraEmitter* Template, FText& OutError)
 {
-	return AssetCreationPrivate::CreateAsset<UNiagaraEmitter, UNiagaraEmitterFactoryNew>(AssetName, PackagePath, OutError);
+	// An emitter in a system, or one never saved, is not one the New Emitter dialog offers or an asset can inherit from.
+	if (Template != nullptr && !Template->IsAsset())
+	{
+		OutError = FText::Format(LOCTEXT("EmitterTemplateNotAsset", "'{0}' is not an emitter asset; a template must be one."), FText::FromString(Template->GetPathName()));
+		return nullptr;
+	}
+	UNiagaraEmitterFactoryNew* Factory = NewObject<UNiagaraEmitterFactoryNew>();
+	if (Template != nullptr)
+	{
+		Factory->EmitterToCopy = Template;
+		Factory->bUseInheritance = Template->bIsInheritable;
+	}
+	else
+	{
+		// Selects the default empty emitter, as the New Emitter dialog starts from.
+		static_cast<UFactory*>(Factory)->ConfigureProperties();
+	}
+	return AssetCreationPrivate::CreateAsset<UNiagaraEmitter>(AssetName, PackagePath, *Factory, OutError);
 }
 
 #undef LOCTEXT_NAMESPACE

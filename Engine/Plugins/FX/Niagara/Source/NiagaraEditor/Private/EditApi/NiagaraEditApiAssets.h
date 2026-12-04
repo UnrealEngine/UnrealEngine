@@ -17,11 +17,17 @@ class UNiagaraEditApiAssets : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Returns a default system ready for editing; compilation may still be pending. Rejects invalid or occupied destinations with a script error. PackagePath is a content folder such as /Game/FX. */
+	/**
+	 * Returns a system ready for editing: a copy of Template, or a default system without one. Compilation may still be pending. Rejects a Template that is not an asset, or an invalid or occupied destination, with a
+	 * script error. PackagePath is a content folder such as /Game/FX.
+	 */
 	UFUNCTION(meta = (PythonCallable))
-	UNiagaraSystem* CreateSystem(const FString& AssetName, const FString& PackagePath);
+	UNiagaraSystem* CreateSystem(const FString& AssetName, const FString& PackagePath, UNiagaraSystem* Template = nullptr);
 
-	/** Returns a default emitter asset without adding it to a system. Rejects invalid or occupied destinations with a script error. PackagePath is a content folder such as /Game/FX. */
+	/**
+	 * Returns an emitter asset without adding it to a system, as the New Emitter dialog makes it: inheriting from Template when it is inheritable and copying it otherwise, or the
+	 * default empty emitter without one. Rejects a Template that is not an asset, such as an emitter in a system, or an invalid or occupied destination, with a script error. PackagePath is a content folder such as /Game/FX.
+	 */
 	UFUNCTION(meta = (PythonCallable))
-	UNiagaraEmitter* CreateEmitter(const FString& AssetName, const FString& PackagePath);
+	UNiagaraEmitter* CreateEmitter(const FString& AssetName, const FString& PackagePath, UNiagaraEmitter* Template = nullptr);
 };

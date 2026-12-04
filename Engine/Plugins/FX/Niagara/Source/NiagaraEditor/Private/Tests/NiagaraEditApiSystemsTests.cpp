@@ -110,7 +110,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 	{
 		const FString Folder = TEXT("/Game/Automation/NiagaraInspection_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		FText Error;
-		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Inspection"), Folder, Error));
+		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Inspection"), Folder, nullptr, Error));
 		Api.Reset(NewObject<UNiagaraEditApiSystems>());
 		TestNotNull(TEXT("System fixture created"), System.Get());
 	});
@@ -202,7 +202,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 		}
 		const FString Folder = FPackageName::GetLongPackagePath(System->GetOutermost()->GetName());
 		FText Error;
-		Source.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Source"), Folder, Error));
+		Source.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Source"), Folder, nullptr, Error));
 		if (!TestNotNull(TEXT("Source asset created"), Source.Get()))
 		{
 			return;
@@ -253,7 +253,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 		}
 		const FString Folder = FPackageName::GetLongPackagePath(System->GetOutermost()->GetName());
 		FText Error;
-		Source.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Ranged"), Folder, Error));
+		Source.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Ranged"), Folder, nullptr, Error));
 		if (!TestNotNull(TEXT("Source asset created"), Source.Get()))
 		{
 			return;

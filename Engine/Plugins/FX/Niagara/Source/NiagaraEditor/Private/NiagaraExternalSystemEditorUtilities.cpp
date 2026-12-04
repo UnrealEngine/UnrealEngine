@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "AssetOperations/NiagaraAssetCreation.h"
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "StructUtils/InstancedStruct.h"
@@ -15,7 +16,6 @@
 
 #include "ScopedTransaction.h"
 
-#include "AssetBuildUtilities/NiagaraAssetBuilder.h"
 #include "NiagaraStackQuery.h"
 #include "NiagaraStackEntryEnumerable.h"
 #include "NiagaraShared.h"
@@ -1308,44 +1308,12 @@ UNiagaraRendererProperties* FNiagaraExt_StackItemReference::GetRenderer(FNiagara
 
 UNiagaraSystem* UNiagaraExternalEditUtilities::CreateNiagaraSystem(const FString& AssetName, const FString& AssetPath, UNiagaraSystem* TemplateSystem, FNiagaraExternalEditContext& Context)
 {
-	// Validate asset name
-	if (AssetName.IsEmpty())
+	FText Error;
+	UNiagaraSystem* System = UE::Niagara::AssetOperations::CreateSystemAsset(AssetName, AssetPath, TemplateSystem, Error);
+	if (System == nullptr)
 	{
-		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "CreateSystem_EmptyName", "Cannot create Niagara system: asset name is empty."));
-		return nullptr;
+		Context.Error(Error);
 	}
-
-	// Validate asset path
-	if (AssetPath.IsEmpty())
-	{
-		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "CreateSystem_EmptyPath", "Cannot create Niagara system '{0}': asset path is empty."),
-			FText::FromString(AssetName)));
-		return nullptr;
-	}
-
-	// Create system builder
-	FNiagaraSystemAssetBuilder NiagaraSystemAssetBuilder = FNiagaraSystemAssetBuilder(AssetPath, AssetName);
-
-	// If a template is provided, use it as a base. Otherwise, an empty system will be created.
-	if (TemplateSystem)
-	{
-		NiagaraSystemAssetBuilder.WithSystemToCopy(TemplateSystem);
-	}
-
-	// Build the system
-	FString ErrorStr;
-	UNiagaraSystem* System = NiagaraSystemAssetBuilder.BuildSystem(ErrorStr);
-
-	if (ErrorStr.IsEmpty() == false)
-	{
-		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "CreateSystem_BuildFailed", "Failed to create system '{0}' at path '{1}': {2}"),
-			FText::FromString(AssetName),
-			FText::FromString(AssetPath),
-			FText::FromString(ErrorStr)));
-	}
-
 	return System;
 }
 

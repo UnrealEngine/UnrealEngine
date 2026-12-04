@@ -8,7 +8,10 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/Array.h"
+#include "EditApi/NiagaraEditApiAssets.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "NiagaraEmitter.h"
@@ -57,7 +60,7 @@ void FNiagaraAssetCreationSpec::Define()
 	It("Returns registered unsaved assets with the factory graphs", [this]()
 	{
 		FText Error;
-		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Created"), Folder, Error));
+		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Created"), Folder, nullptr, Error));
 		if (!TestNotNull(TEXT("System created"), System.Get()))
 		{
 			AddError(Error.ToString());
@@ -78,7 +81,7 @@ void FNiagaraAssetCreationSpec::Define()
 		IAssetRegistry::GetChecked().GetAssetsByPackageName(System->GetOutermost()->GetFName(), Assets);
 		TestEqual(TEXT("Registered before return"), Assets.Num(), 1);
 
-		Emitter.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Created"), Folder, Error));
+		Emitter.Reset(UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NE_Created"), Folder, nullptr, Error));
 		if (!TestNotNull(TEXT("Emitter created"), Emitter.Get()))
 		{
 			AddError(Error.ToString());
@@ -119,9 +122,9 @@ void FNiagaraAssetCreationSpec::Define()
 		for (const FInvalidDestination& Destination : Cases)
 		{
 			FText Error;
-			TestNull(TEXT("Invalid system destination rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(Destination.Name, Destination.Path, Error));
+			TestNull(TEXT("Invalid system destination rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(Destination.Name, Destination.Path, nullptr, Error));
 			TestFalse(TEXT("System rejection explains failure"), Error.IsEmpty());
-			TestNull(TEXT("Invalid emitter destination rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(Destination.Name, Destination.Path, Error));
+			TestNull(TEXT("Invalid emitter destination rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(Destination.Name, Destination.Path, nullptr, Error));
 			TestFalse(TEXT("Emitter rejection explains failure"), Error.IsEmpty());
 		}
 		TestNull(TEXT("No normalized package created"), FindPackage(nullptr, *(Folder + TEXT("/NS_Invalid"))));
@@ -130,18 +133,46 @@ void FNiagaraAssetCreationSpec::Define()
 	It("Preserves an occupied destination across either asset kind", [this]()
 	{
 		FText Error;
-		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, Error));
+		System.Reset(UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, nullptr, Error));
 		if (!TestNotNull(TEXT("Original system created"), System.Get()))
 		{
 			AddError(Error.ToString());
 			return;
 		}
 		System->GetOutermost()->SetDirtyFlag(false);
-		TestNull(TEXT("Duplicate system rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, Error));
+		TestNull(TEXT("Duplicate system rejected"), UE::Niagara::AssetOperations::CreateSystemAsset(TEXT("NS_Occupied"), Folder, nullptr, Error));
 		TestTrue(TEXT("Collision diagnostic"), Error.ToString().Contains(TEXT("already exists")));
-		TestNull(TEXT("Different asset class rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NS_Occupied"), Folder, Error));
+		TestNull(TEXT("Different asset class rejected"), UE::Niagara::AssetOperations::CreateEmitterAsset(TEXT("NS_Occupied"), Folder, nullptr, Error));
 		TestEqual(TEXT("Original object preserved"), FindObject<UNiagaraSystem>(nullptr, *System->GetPathName()), System.Get());
 		TestFalse(TEXT("Rejection does not dirty original"), System->GetOutermost()->IsDirty());
+	});
+
+	It("Creates from a template through api.assets and raises the operation's errors", [this]()
+	{
+		UNiagaraEditApiAssets* Api = NewObject<UNiagaraEditApiAssets>();
+		UNiagaraEmitter* Fountain = LoadObject<UNiagaraEmitter>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/Emitters/Fountain.Fountain"));
+		if (!TestNotNull(TEXT("Fountain template loads"), Fountain))
+		{
+			return;
+		}
+		Emitter.Reset(Api->CreateEmitter(TEXT("NE_FromTemplate"), Folder, Fountain));
+		if (!TestNotNull(TEXT("Emitter created from the template"), Emitter.Get()))
+		{
+			return;
+		}
+		TestEqual(TEXT("The copy has the template's renderers"), Emitter->GetLatestEmitterData()->GetRenderers().Num(), Fountain->GetLatestEmitterData()->GetRenderers().Num());
+		TestNull(TEXT("A template that is not inheritable is copied"), Emitter->GetLatestEmitterData()->GetParent().Emitter);
+
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext([this, Api]() { Api->CreateSystem(TEXT("NE_FromTemplate"), Folder); });
+		TestTrue(TEXT("An occupied destination raises a script error"), Capture.GetCapturedMessage().Contains(TEXT("already exists")));
+
+		FScopedScriptExceptionCapture NotAsset;
+		UNiagaraEmitter* Unsaved = NewObject<UNiagaraEmitter>();
+		FScopedScriptExceptionCapture::CallWithinScriptContext([this, Api, Unsaved]() { Api->CreateEmitter(TEXT("NE_FromUnsaved"), Folder, Unsaved); });
+		TestTrue(TEXT("A template that is not an asset raises a script error"), NotAsset.GetCapturedMessage().Contains(TEXT("not an emitter asset")));
+		TestNull(TEXT("And creates nothing"), FindPackage(nullptr, *(Folder + TEXT("/NE_FromUnsaved"))));
 	});
 }
 
