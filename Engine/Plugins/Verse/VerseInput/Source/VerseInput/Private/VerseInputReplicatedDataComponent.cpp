@@ -1748,6 +1748,11 @@ void UVerseReplicatedInputDataComponent::ResetVerseInputState_Implementation()
 	// Native handles follow the desired binding array, which may already contain state newer than this RPC.
 	ClientAggregatedInputMap.Reset();
 	Client_RemoveInputMappingContexts();
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnVerseInputStateReset.Broadcast();
+	}
 }
 
 void UVerseReplicatedInputDataComponent::Client_ResetInputBindings()

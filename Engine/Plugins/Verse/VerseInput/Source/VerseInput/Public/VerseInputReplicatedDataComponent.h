@@ -147,6 +147,17 @@ public:
 	inline FOnVerseMappingContextChanged& GetOnVerseMappingContextRemoved() { return OnVerseMappingContextRemoved; }
 
 	/**
+	* Delegate fired when the server resets this component's Verse input state, e.g. when the island's game ends,
+	* after every Verse-added IMC has been removed. Bindings are replicated separately and may change before or after it.
+	*
+	* Executes on the owning client, including a standalone or listen-server host; never on a dedicated server.
+	*/
+	inline FSimpleMulticastDelegate& GetOnVerseInputStateReset()
+	{
+		return OnVerseInputStateReset;
+	}
+
+	/**
 	* Delegate fired when an IMC added via Verse code becomes active, not on every add call.
 	*
 	* Executes only on the server.
@@ -581,6 +592,7 @@ protected:
 	// Only broadcasted on the client
 	FOnVerseMappingContextChanged OnVerseMappingContextAdded;
 	FOnVerseMappingContextChanged OnVerseMappingContextRemoved;
+	FSimpleMulticastDelegate OnVerseInputStateReset;
 
 	// Only broadcasted on the server
 	FOnVerseMappingContextChanged OnServerMappingContextAdded;
