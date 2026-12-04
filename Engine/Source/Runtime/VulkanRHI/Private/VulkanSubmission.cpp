@@ -379,7 +379,7 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 	return bProgress;
 }
 
-bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
+bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue(FGraphEvent* WaitEvent)
 {
 	SCOPED_NAMED_EVENT_TEXT("WaitAndProcessInterruptQueue", FColor::Orange);
 
@@ -388,6 +388,10 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 	// Wait for progress
 	{
 		const int32 NumQueues = (int32)EVulkanQueueType::Count;
+
+		// Read the CPU wake value before peeking the queues. Payloads are queued before the kick that follows them,
+		// so a kick missed by the wait below is one whose payloads the peek already saw.
+		const uint64 CPUWakeValue = CPUTimelineSemaphoreValue.load();
 
 		// Pick up the next payload for each queue
 		// NOTE: we can hold on to these because we're holding InterruptCS or we're the interrupt thread.
@@ -404,6 +408,11 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				NextPayloads[NumSyncs++] = Payload;
 			}
 		});
+
+		if (WaitEvent && WaitEvent->IsComplete())
+		{
+			return true;
+		}
 
 		if (NumSyncs)
 		{
@@ -453,7 +462,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				if (CPUTimelineSemaphore)
 				{
 					Semaphores[NumWaits] = CPUTimelineSemaphore->GetHandle();
-					Values[NumWaits] = (uint64_t)(CPUTimelineSemaphoreValue);
+					Values[NumWaits] = (uint64_t)CPUWakeValue;
 					NumWaits++;
 				}
 
@@ -524,7 +533,7 @@ void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 			if (InterruptCS.TryLock())
 			{
 				TGuardValue<uint32> Guard(InterruptThreadID, FPlatformTLS::GetCurrentThreadId());
-				WaitAndProcessInterruptQueue();
+				WaitAndProcessInterruptQueue(GraphEvent);
 				InterruptCS.Unlock();
 			}
 			else

@@ -567,6 +567,8 @@ void FVulkanDynamicRHI::Shutdown()
 
 		Device->CleanUpRayTracing();
 
+		Device->ReleasePendingResources();
+
 		// Flush all pending deletes before destroying the device.
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
@@ -1383,10 +1385,10 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 		#endif
 		}
 
-		if (bSupportsBreadcrumbs)
-		{
-			FlushProfilerStats();
+		FlushProfilerStats();
 
+		if (GRHIGlobals.SupportsTimestampRenderQueries)
+		{
 			auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
 			FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
 			const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampTOP);
@@ -1396,10 +1398,10 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 
 	void FVulkanCommandListContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-		if (bSupportsBreadcrumbs)
-		{
-			FlushProfilerStats();
+		FlushProfilerStats();
 
+		if (GRHIGlobals.SupportsTimestampRenderQueries)
+		{
 			auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
 			FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
 			const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampBOP);
