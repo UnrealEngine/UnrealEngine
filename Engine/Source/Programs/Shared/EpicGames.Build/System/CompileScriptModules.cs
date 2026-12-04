@@ -80,9 +80,24 @@ namespace UnrealBuildBase
 			/// </summary>
 			private readonly Func<FileReference, ulong?> _getHostDepsFileHash;
 
+			/// <summary>
+			/// Names of the directories, beside this kind's under each base directory's Intermediate directory, holding
+			/// the build records of the other kinds of script module build
+			/// </summary>
+			private readonly ImmutableArray<string> _otherBuildRecordDirectoryNames = [];
+
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _validBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _reusableBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _invalidBuildRecords = [];
+
+			/// <summary>
+			/// Each kind of script module build's record directory, under each base directory's Intermediate directory
+			/// </summary>
+			private static readonly Dictionary<Rules.RulesFileType, string> s_buildRecordDirectoryNames = new()
+			{
+				[Rules.RulesFileType.AutomationModule] = "ScriptModules",
+				[Rules.RulesFileType.UbtPlugin] = "ScriptModules.UBT",
+			};
 
 			// The running host's deps.json, which CsProjBuilder lists the host's assemblies from
 			private static readonly Lazy<ulong?> s_hostDepsFileHash = new(() =>
@@ -99,20 +114,13 @@ namespace UnrealBuildBase
 			public Hook(ILogger inLogger, Rules.RulesFileType inRulesFileType)
 			{
 				_logger = inLogger;
-				string buildRecordDirectory;
-				switch (inRulesFileType)
+				if (!s_buildRecordDirectoryNames.TryGetValue(inRulesFileType, out string? buildRecordDirectory))
 				{
-					case Rules.RulesFileType.AutomationModule:
-						buildRecordDirectory = "ScriptModules";
-						break;
-					case Rules.RulesFileType.UbtPlugin:
-						buildRecordDirectory = "ScriptModules.UBT";
-						break;
-					default:
-						throw new ArgumentException("Unexpected rules file type");
+					throw new ArgumentException("Unexpected rules file type");
 				}
 				_getBuildRecordDirectory = basePath => DirectoryReference.Combine(basePath, "Intermediate", buildRecordDirectory);
 				_getHostDepsFileHash = GetPluginHostDepsFileHash;
+				_otherBuildRecordDirectoryNames = [.. s_buildRecordDirectoryNames.Where(x => x.Key != inRulesFileType).Select(x => x.Value)];
 			}
 
 			/// <summary>
@@ -176,9 +184,58 @@ namespace UnrealBuildBase
 				return _getBuildRecordDirectory(basePath);
 			}
 
+			/// <summary>
+			/// Finds the records the other kinds of script module build keep of a project that isn't a plugin, to use
+			/// in place of this kind's. Every kind builds such a project with the same global properties into the same
+			/// output, so a record that passes its own checks vouches for that output whichever kind wrote it.
+			/// </summary>
+			/// <param name="entry">This kind's record of the project</param>
+			/// <returns>
+			/// The other kinds' records of the project, each to be written to this kind's record file, or none if the
+			/// project is a plugin
+			/// </returns>
+			public IEnumerable<CsProjBuildRecordEntry> FindOtherBuildRecords(CsProjBuildRecordEntry entry)
+			{
+				if (entry.BuildRecord.IsPluginProject || entry.BuildRecordFile.Directory.ParentDirectory is not DirectoryReference intermediateDirectory)
+				{
+					yield break;
+				}
+				foreach (string directoryName in _otherBuildRecordDirectoryNames)
+				{
+					DirectoryReference otherDirectory = DirectoryReference.Combine(intermediateDirectory, directoryName);
+					CsProjBuildRecord? record = ReadOtherBuildRecord(FileReference.Combine(otherDirectory, entry.BuildRecordFile.GetFileName()));
+					if (record is { IsPluginProject: false, ProjectPath: string projectPath }
+						&& new FileReference(Path.GetFullPath(projectPath, otherDirectory.FullName)) == entry.ProjectFile)
+					{
+						yield return new CsProjBuildRecordEntry(entry.ProjectFile, entry.BuildRecordFile, record);
+					}
+				}
+			}
+
+			/// <summary>
+			/// Reads a build record that another kind of script module build can be writing or deleting meanwhile.
+			/// </summary>
+			/// <param name="file">The build record file</param>
+			/// <returns>
+			/// The build record, or null if the file is missing, can't be read or isn't a build record
+			/// </returns>
+			private static CsProjBuildRecord? ReadOtherBuildRecord(FileReference file)
+			{
+				try
+				{
+					// On Windows, a file open without sharing writes and deletes would fail the other build's updates
+					using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+					return JsonSerializer.Deserialize(stream, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+				{
+					return null;
+				}
+			}
+
 			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, IReadOnlyCollection<FileReference> projectPaths)
 			{
-				ValidateBuildRecords(buildRecords, projectPaths, this, _logger);
+				ValidateBuildRecords(buildRecords, projectPaths, this, null, _logger);
 			}
 
 			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> records)
@@ -528,11 +585,11 @@ namespace UnrealBuildBase
 		/// <returns>True if all of the projects are up to date</returns>
 		public static bool AreScriptModulesUpToDate(Rules.RulesFileType rulesFileType, HashSet<FileReference> foundProjects, List<DirectoryReference> baseDirectories, ILogger logger)
 		{
-			ICsProjBuildHook hook = new Hook(logger, rulesFileType);
+			Hook hook = new(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
-			ValidateBuildRecords(buildRecords, foundProjects, hook, logger);
+			ValidateBuildRecords(buildRecords, foundProjects, hook, hook.FindOtherBuildRecords, logger);
 
 			// If all found records are valid, we can return their targets directly
 			Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
@@ -602,7 +659,7 @@ namespace UnrealBuildBase
 			out bool buildSuccess,
 			ILogger logger)
 		{
-			ICsProjBuildHook hook = new Hook(logger, rulesFileType);
+			Hook hook = new(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
@@ -640,17 +697,18 @@ namespace UnrealBuildBase
 			}
 
 			// Only validate the build records if requested
+			List<CsProjBuildRecordEntry> replacements = [];
 			if (buildFlags.HasFlag(BuildFlags.UseBuildRecords))
 			{
 				if (Unreal.IsEngineInstalled())
 				{
 					// Validate build records only for projects to be compiled
-					ValidateBuildRecords(buildRecords, foundProjects, hook, logger);
+					replacements = ValidateBuildRecords(buildRecords, foundProjects, hook, hook.FindOtherBuildRecords, logger);
 				}
 				else
 				{
 					// Validate build records for all existing records
-					ValidateBuildRecords(buildRecords, buildRecords.Keys, hook, logger);
+					replacements = ValidateBuildRecords(buildRecords, buildRecords.Keys, hook, hook.FindOtherBuildRecords, logger);
 				}
 			}
 			else
@@ -673,6 +731,12 @@ namespace UnrealBuildBase
 					logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
 					FileReference.Delete(entry.BuildRecordFile);
 				}
+			}
+
+			// A record that replaced this kind's is written in its place, so the next build of this kind finds it there
+			foreach (CsProjBuildRecordEntry entry in replacements.Where(x => x.Status != CsProjBuildRecordStatus.Invalid))
+			{
+				FileReference.WriteAllText(entry.BuildRecordFile, JsonSerializer.Serialize(entry.BuildRecord, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord));
 			}
 
 			if (!buildFlags.HasFlag(BuildFlags.ForceCompile))
@@ -1107,11 +1171,18 @@ namespace UnrealBuildBase
 		/// <param name="buildRecords">Build records of every project and of everything they reference</param>
 		/// <param name="projects">Projects whose records to validate</param>
 		/// <param name="hook">Hook object used to query file state</param>
+		/// <param name="findOtherBuildRecords">
+		/// Finds the records of a project to try in place of one that fails its own checks, or null to try none
+		/// </param>
 		/// <param name="logger">Logger for output</param>
-		internal static void ValidateBuildRecords(
+		/// <returns>
+		/// The records used in place of others, which have replaced them in <paramref name="buildRecords"/>
+		/// </returns>
+		internal static List<CsProjBuildRecordEntry> ValidateBuildRecords(
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
 			IReadOnlyCollection<FileReference> projects,
 			ICsProjBuildHook hook,
+			Func<CsProjBuildRecordEntry, IEnumerable<CsProjBuildRecordEntry>>? findOtherBuildRecords,
 			ILogger logger)
 		{
 			// The own checks of each record the ordered pass can reach run first, in parallel. Records it can't reach are left
@@ -1119,23 +1190,81 @@ namespace UnrealBuildBase
 			// thrown where the ordered pass reaches the record
 			ConcurrentDictionary<FileReference, (string? Failure, ExceptionDispatchInfo? Exception)> ownResults = [];
 			ConcurrentDictionary<(string Path, bool IsFile), bool> probeResults = [];
-			Parallel.ForEach(FindReachableUnvalidatedRecords(buildRecords, projects), entry =>
+			List<CsProjBuildRecordEntry> replacements = [];
+			List<CsProjBuildRecordEntry> unvalidatedRecords = FindReachableUnvalidatedRecords(buildRecords, projects);
+			while (unvalidatedRecords.Count > 0)
 			{
-				try
+				ConcurrentBag<(CsProjBuildRecordEntry Replacement, string Failure)> newReplacements = [];
+				Parallel.ForEach(unvalidatedRecords, entry =>
 				{
-					bool valid = ValidateBuildRecord(entry.BuildRecord, entry.ProjectFile, out string failure, hook, probeResults);
-					ownResults[entry.ProjectFile] = (valid ? null : failure, null);
-				}
-				catch (Exception ex)
+					try
+					{
+						bool valid = ValidateBuildRecord(entry.BuildRecord, entry.ProjectFile, out string failure, hook, probeResults);
+						if (!valid && FindValidOtherBuildRecord(entry, findOtherBuildRecords, hook, probeResults) is CsProjBuildRecordEntry replacement)
+						{
+							newReplacements.Add((replacement, failure));
+							valid = true;
+						}
+						ownResults[entry.ProjectFile] = (valid ? null : failure, null);
+					}
+					catch (Exception ex)
+					{
+						ownResults[entry.ProjectFile] = (null, ExceptionDispatchInfo.Capture(ex));
+					}
+				});
+
+				foreach ((CsProjBuildRecordEntry replacement, string failure) in newReplacements)
 				{
-					ownResults[entry.ProjectFile] = (null, ExceptionDispatchInfo.Capture(ex));
+					string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, replacement.ProjectFile.FullName);
+					logger.LogDebug("[{ProjectRelativePath}] Using another kind of script module build's record in place of this kind's: {Reason}", projectRelativePath, failure);
+					buildRecords[replacement.ProjectFile] = replacement;
+					replacements.Add(replacement);
 				}
-			});
+
+				// A replacement can reference projects the record it replaced didn't
+				unvalidatedRecords = newReplacements.IsEmpty ? [] : [.. FindReachableUnvalidatedRecords(buildRecords, projects).Where(x => !ownResults.ContainsKey(x.ProjectFile))];
+			}
 
 			foreach (FileReference project in projects)
 			{
 				ValidateBuildRecordRecursively(buildRecords, project, hook, ownResults, logger);
 			}
+			return replacements;
+		}
+
+		/// <summary>
+		/// Finds a record of a project to use in place of one that failed its own checks, from those another kind of
+		/// script module build keeps.
+		/// </summary>
+		/// <param name="entry">The record that failed its own checks</param>
+		/// <param name="findOtherBuildRecords">
+		/// Finds the records of a project to try in its place, or null to try none
+		/// </param>
+		/// <param name="hook">Hook object used to query file state</param>
+		/// <param name="probeResults">Results of the probes already made, shared between records</param>
+		/// <returns>The first record found whose own checks pass, or null if there is none</returns>
+		private static CsProjBuildRecordEntry? FindValidOtherBuildRecord(
+			CsProjBuildRecordEntry entry,
+			Func<CsProjBuildRecordEntry, IEnumerable<CsProjBuildRecordEntry>>? findOtherBuildRecords,
+			ICsProjBuildHook hook,
+			ConcurrentDictionary<(string Path, bool IsFile), bool> probeResults)
+		{
+			try
+			{
+				foreach (CsProjBuildRecordEntry other in findOtherBuildRecords?.Invoke(entry) ?? [])
+				{
+					if (ValidateBuildRecord(other.BuildRecord, other.ProjectFile, out _, hook, probeResults))
+					{
+						return other;
+					}
+				}
+			}
+			catch (Exception)
+			{
+				// Another build's records are only a shortcut, so a record that makes the checks throw leaves the
+				// project to be built rather than failing the build
+			}
+			return null;
 		}
 
 		/// <summary>

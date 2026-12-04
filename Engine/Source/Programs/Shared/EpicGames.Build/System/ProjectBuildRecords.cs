@@ -149,7 +149,7 @@ public static class ProjectBuildRecords
 		CompileScriptModule.LoadBuildRecords(buildRecordDirectory, buildRecords, logger);
 		CompileScriptModule.Hook hook = new(logger, buildRecordDirectory);
 		CompileScriptModule.CompareEvaluationInputs(CompileScriptModule.FindReachableUnvalidatedRecords(buildRecords, [projectFile]), hook);
-		CompileScriptModule.ValidateBuildRecords(buildRecords, [projectFile], hook, logger);
+		CompileScriptModule.ValidateBuildRecords(buildRecords, [projectFile], hook, null, logger);
 
 		if (!buildRecords.TryGetValue(projectFile, out CsProjBuildRecordEntry? entry))
 		{

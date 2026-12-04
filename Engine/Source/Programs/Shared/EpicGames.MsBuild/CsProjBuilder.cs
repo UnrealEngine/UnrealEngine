@@ -1609,6 +1609,8 @@ namespace EpicGames.MsBuild
 #endif
 			};
 
+			// A custom property must leave the output of a project that isn't a plugin alone, since every kind of
+			// script module build builds such a project into the same output, and accepts another kind's record of it
 			foreach (KeyValuePair<string, IEnumerable<string>> customProperty in customGlobalProperties)
 			{
 				globalProperties.Add(customProperty.Key, String.Join("%3B", customProperty.Value));

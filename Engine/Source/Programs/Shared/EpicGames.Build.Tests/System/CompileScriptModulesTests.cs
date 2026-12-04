@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Hashing;
 using System.Linq;
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -161,6 +163,111 @@ public sealed class CompileScriptModulesTests
 		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[app].Status);
 	}
 
+	[TestMethod]
+	public void OtherKindsRecordReplacesOneThatFailsItsOwnChecks()
+	{
+		FileReference library = AddRecord("Library", CsProjBuildRecord.CurrentVersion);
+		FileReference app = AddRecord("App", CsProjBuildRecord.CurrentVersion, library);
+		DateTime buildTime = RebuildTarget(library);
+		WriteOtherRecord(library, x => x.TargetBuildTime = buildTime);
+
+		Validate([app]);
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[library].Status);
+
+		_records[library].Status = CsProjBuildRecordStatus.Unknown;
+		_records[app].Status = CsProjBuildRecordStatus.Unknown;
+		List<CsProjBuildRecordEntry> replacements = Validate([app], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[library].Status);
+		Assert.AreEqual(buildTime, _records[library].BuildRecord.TargetBuildTime);
+		Assert.AreEqual(FileReference.Combine(_scratchDir, "Intermediate", "ScriptModules", "Library.json"), _records[library].BuildRecordFile);
+		Assert.AreSame(_records[library], Assert.ContainsSingle(replacements));
+		Assert.AreEqual(CsProjBuildRecordStatus.InvalidReference, _records[app].Status);
+	}
+
+	[TestMethod]
+	public void OtherKindsRecordThatFailsItsOwnChecksIsNotUsed()
+	{
+		FileReference library = AddRecord("Library", CsProjBuildRecord.CurrentVersion);
+		DateTime buildTime = RebuildTarget(library);
+		WriteOtherRecord(library, x => x.TargetBuildTime = buildTime.AddMinutes(1));
+
+		List<CsProjBuildRecordEntry> replacements = Validate([library], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[library].Status);
+		StringAssert.Contains(_records[library].InvalidReason, "no recorded content hash", StringComparison.Ordinal);
+		Assert.IsEmpty(replacements);
+	}
+
+	[TestMethod]
+	public void PluginRecordIsNotReplacedOrUsedAsReplacement()
+	{
+		FileReference plugin = AddRecord("Plugin", CsProjBuildRecord.CurrentVersion - 1);
+		_records[plugin].BuildRecord.IsPluginProject = true;
+		WriteOtherRecord(plugin, x => x.IsPluginProject = false);
+		FileReference library = AddRecord("Library", CsProjBuildRecord.CurrentVersion - 1);
+		AddFile("Library/bin/Library.deps.json");
+		ulong depsFileHash = XxHash3.HashToUInt64(FileReference.ReadAllBytes(FileReference.Combine(_scratchDir, "Library/bin/Library.deps.json")));
+		WriteOtherRecord(library, x =>
+		{
+			x.IsPluginProject = true;
+			x.DepsFileHash = depsFileHash;
+		});
+
+		List<CsProjBuildRecordEntry> replacements = Validate([plugin, library], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[plugin].Status);
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[library].Status);
+		Assert.IsEmpty(replacements);
+	}
+
+	[TestMethod]
+	public void OtherKindsRecordOfAnotherProjectIsNotUsed()
+	{
+		FileReference library = AddRecord("Library", CsProjBuildRecord.CurrentVersion - 1);
+		FileReference other = AddRecord("Other", CsProjBuildRecord.CurrentVersion);
+		WriteOtherRecord(library, x => x.ProjectPath = other.MakeRelativeTo(DirectoryReference.Combine(_scratchDir, "Intermediate", "ScriptModules.UBT")));
+
+		List<CsProjBuildRecordEntry> replacements = Validate([library], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[library].Status);
+		Assert.IsEmpty(replacements);
+	}
+
+	[TestMethod]
+	public void UnusableOtherKindsRecordLeavesProjectInvalid()
+	{
+		FileReference malformed = AddRecord("Malformed", CsProjBuildRecord.CurrentVersion - 1);
+		FileReference.WriteAllText(WriteOtherRecord(malformed, _ => { }), "{ \"Version\": ");
+		FileReference throwing = AddRecord("Throwing", CsProjBuildRecord.CurrentVersion - 1);
+		WriteOtherRecord(throwing, x => x.TargetPath = null);
+
+		List<CsProjBuildRecordEntry> replacements = Validate([malformed, throwing], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[malformed].Status);
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[throwing].Status);
+		StringAssert.Contains(_records[throwing].InvalidReason, "version", StringComparison.Ordinal);
+		Assert.IsEmpty(replacements);
+		Assert.IsEmpty(new CompileScriptModule.Hook(NullLogger.Instance, Rules.RulesFileType.AutomationModule).FindOtherBuildRecords(_records[malformed]));
+	}
+
+	[TestMethod]
+	public void ProjectsOnlyAReplacementReferencesAreValidated()
+	{
+		FileReference core = AddRecord("Core", CsProjBuildRecord.CurrentVersion - 1);
+		FileReference library = AddRecord("Library", CsProjBuildRecord.CurrentVersion - 1);
+		WriteOtherRecord(library, x => x.AllProjectReferences.Add(new CsProjBuildRecordRef
+		{
+			ProjectPath = core.MakeRelativeTo(library.Directory),
+			TargetBuildTime = _records[core].BuildRecord.TargetBuildTime,
+		}));
+
+		Validate([library], useOtherRecords: true);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[core].Status);
+		Assert.AreEqual(CsProjBuildRecordStatus.InvalidReference, _records[library].Status);
+	}
+
 	private readonly DirectoryReference _scratchDir = new(Path.Combine(Path.GetTempPath(), $"CompileScriptModulesTests-{Guid.NewGuid():N}"));
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 
@@ -193,8 +300,47 @@ public sealed class CompileScriptModulesTests
 				TargetBuildTime = _records[reference].BuildRecord.TargetBuildTime,
 			});
 		}
-		_records.Add(project, new CsProjBuildRecordEntry(project, project.ChangeExtension(".json"), record));
+		FileReference recordFile = FileReference.Combine(_scratchDir, "Intermediate", "ScriptModules", $"{name}.json");
+		_records.Add(project, new CsProjBuildRecordEntry(project, recordFile, record));
 		return project;
+	}
+
+	/// <summary>
+	/// Writes another kind of script module build's record of a project: a copy of the one added for it, at the current
+	/// version, with the given changes.
+	/// </summary>
+	/// <param name="project">The project, whose record was added</param>
+	/// <param name="change">Changes to make to the copy</param>
+	/// <returns>The record file written</returns>
+	private FileReference WriteOtherRecord(FileReference project, Action<CsProjBuildRecord> change)
+	{
+		DirectoryReference otherDirectory = DirectoryReference.Combine(_scratchDir, "Intermediate", "ScriptModules.UBT");
+		string json = JsonSerializer.Serialize(_records[project].BuildRecord, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord);
+		CsProjBuildRecord record = JsonSerializer.Deserialize(json, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord)
+			?? throw new InvalidDataException("A build record serialized as null");
+		record.Version = CsProjBuildRecord.CurrentVersion;
+		record.ProjectPath = project.MakeRelativeTo(otherDirectory);
+		change(record);
+
+		FileReference file = FileReference.Combine(otherDirectory, _records[project].BuildRecordFile.GetFileName());
+		DirectoryReference.CreateDirectory(otherDirectory);
+		FileReference.WriteAllText(file, JsonSerializer.Serialize(record, CsProjBuildRecordJsonSerializerContext.Default.CsProjBuildRecord));
+		return file;
+	}
+
+	/// <summary>
+	/// Rewrites a project's target with new content, a minute after its record says it was built, as another kind of
+	/// script module build would.
+	/// </summary>
+	/// <param name="project">The project, whose record was added</param>
+	/// <returns>The target's new write time</returns>
+	private DateTime RebuildTarget(FileReference project)
+	{
+		CsProjBuildRecord record = _records[project].BuildRecord;
+		FileReference target = FileReference.Combine(project.Directory, record.TargetPath ?? String.Empty);
+		FileReference.WriteAllText(target, $"{project.GetFileNameWithoutExtension()} rebuilt");
+		File.SetLastWriteTime(target.FullName, record.TargetBuildTime.AddMinutes(1));
+		return File.GetLastWriteTime(target.FullName);
 	}
 
 	/// <summary>
@@ -212,9 +358,13 @@ public sealed class CompileScriptModulesTests
 	/// Validates the records of the given projects and of the projects they reference.
 	/// </summary>
 	/// <param name="projects">Projects whose records to validate</param>
-	private void Validate(IReadOnlyCollection<FileReference> projects)
+	/// <param name="useOtherRecords">
+	/// Whether to try other kinds of script module build's records in place of failing ones
+	/// </param>
+	/// <returns>The records used in place of others</returns>
+	private List<CsProjBuildRecordEntry> Validate(IReadOnlyCollection<FileReference> projects, bool useOtherRecords = false)
 	{
 		CompileScriptModule.Hook hook = new(NullLogger.Instance, Rules.RulesFileType.AutomationModule);
-		CompileScriptModule.ValidateBuildRecords(_records, projects, hook, NullLogger.Instance);
+		return CompileScriptModule.ValidateBuildRecords(_records, projects, hook, useOtherRecords ? hook.FindOtherBuildRecords : null, NullLogger.Instance);
 	}
 }
