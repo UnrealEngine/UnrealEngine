@@ -29,7 +29,10 @@ namespace UE::Audio::EditorScripting
 	/** Fails if Asset is in a folder the current user cannot see. Transient objects always pass. */
 	UE_API bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset);
 
-	/** Fails if Asset is read-only under the current folder permissions. Transient objects always pass. */
+	/** False if Asset is in a folder the current user cannot see, or is read-only under the current folder permissions. Transient objects always pass. */
+	UE_API bool CanWriteAsset(const UObject* Asset);
+
+	/** Fails if Asset is in a folder the current user cannot see, or is read-only under the current folder permissions. Transient objects always pass. */
 	UE_API bool CheckCanWriteAsset(const TCHAR* FunctionName, const UObject* Asset);
 
 	/** Fails if new assets cannot be created under the internal PackagePath. */

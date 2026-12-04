@@ -101,25 +101,27 @@ namespace UE::Audio::EditorScripting
 		return false;
 	}
 
-	bool CheckCanWriteAsset(const TCHAR* FunctionName, const UObject* Asset)
+	bool CanWriteAsset(const UObject* Asset)
 	{
 		const UObject* PermissionAsset = Private::GetAssetForPermissions(Asset);
-		if (Private::IsTransient(PermissionAsset))
+		return Private::IsTransient(PermissionAsset)
+			|| (CanReadAsset(PermissionAsset) && !Private::GetAssetTools().IsAssetReadOnly(FAssetData(PermissionAsset)));
+	}
+
+	bool CheckCanWriteAsset(const TCHAR* FunctionName, const UObject* Asset)
+	{
+		if (CanWriteAsset(Asset))
 		{
 			return true;
 		}
 
-		if (!CheckCanReadAsset(FunctionName, PermissionAsset))
+		if (!CheckCanReadAsset(FunctionName, Asset))
 		{
 			return false;
 		}
 
-		if (Private::GetAssetTools().IsAssetReadOnly(FAssetData(PermissionAsset)))
-		{
-			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is read-only"), *ToDisplayPath(PermissionAsset)));
-			return false;
-		}
-		return true;
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is read-only"), *ToDisplayPath(Private::GetAssetForPermissions(Asset))));
+		return false;
 	}
 
 	bool CheckCanWriteFolder(const TCHAR* FunctionName, const FString& PackagePath)

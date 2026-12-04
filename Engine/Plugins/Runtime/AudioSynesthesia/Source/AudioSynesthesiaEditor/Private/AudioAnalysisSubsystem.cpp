@@ -7,9 +7,7 @@
 #include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
-#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Audio/AudioSpeakers.h"
 #include "AudioAnalysisMeasurements.h"
@@ -22,7 +20,6 @@
 #include "DSP/FloatArrayMath.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
-#include "IAssetTools.h"
 #include "IWaveformTransformation.h"
 #include "LKFSNRTFactory.h"
 #include "Misc/PackageName.h"
@@ -624,16 +621,6 @@ namespace Audio::AnalysisSubsystem
 		}
 	}
 
-	// True if Sound can be played but not edited under the current folder permissions.
-	static bool IsReadOnly(const USoundBase& Sound)
-	{
-		if (Sound.GetOutermost() == GetTransientPackage() || Sound.HasAnyFlags(RF_Transient))
-		{
-			return false;
-		}
-		return FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().IsAssetReadOnly(FAssetData(&Sound));
-	}
-
 	static void AddParameterProblems(const USoundBase& Sound, const FAudioRenderSettings& Settings, TArray<FString>& OutProblems)
 	{
 		using namespace UE::Audio::EditorScripting;
@@ -767,7 +754,7 @@ namespace Audio::AnalysisSubsystem
 
 			AddParameterProblems(*Sound, Settings, OutProblems);
 
-			if (Output == ERenderOutput::Assets && IsReadOnly(*Sound))
+			if (Output == ERenderOutput::Assets && !CanWriteAsset(Sound))
 			{
 				OutProblems.Add(FString::Printf(TEXT("'%s' is read-only, so it can be rendered only without a DestinationFolder"), *ToDisplayPath(Sound)));
 			}

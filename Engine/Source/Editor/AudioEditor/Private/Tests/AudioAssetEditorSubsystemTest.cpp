@@ -1113,6 +1113,83 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			TestTrue(TEXT("Root lists the sibling"), Root->ChildSubmixes.Contains(Sibling));
 		});
 	});
+
+	Describe(TEXT("CanWriteAsset"), [this]()
+	{
+		It(TEXT("passes a writable asset"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			if (!TestNotNull(TEXT("Submix"), Submix))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Can write"), UE::Audio::EditorScripting::CanWriteAsset(Submix));
+		});
+
+		It(TEXT("passes a transient object"), [this]()
+		{
+			TestTrue(TEXT("Can write"), UE::Audio::EditorScripting::CanWriteAsset(NewObject<USoundSubmix>(GetTransientPackage())));
+		});
+
+		It(TEXT("fails a read-only asset without raising"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& WritableFolders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+
+			bool bCanWrite = true;
+			const FString Raised = CaptureErrors([Submix, &bCanWrite]() { bCanWrite = UE::Audio::EditorScripting::CanWriteAsset(Submix); });
+			TestFalse(TEXT("Can write"), bCanWrite);
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("fails a transient subobject of a read-only asset"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			if (!TestNotNull(TEXT("Submix"), Submix))
+			{
+				return;
+			}
+
+			// Transient, so only the owning asset's permissions can make this fail.
+			UAssetImportData* Subobject = NewObject<UAssetImportData>(Submix, NAME_None, RF_Transient);
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& WritableFolders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+
+			bool bCanWrite = true;
+			const FString Raised = CaptureErrors([Subobject, &bCanWrite]() { bCanWrite = UE::Audio::EditorScripting::CanWriteAsset(Subobject); });
+			TestFalse(TEXT("Can write"), bCanWrite);
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("fails an asset the user cannot see without raising"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& Folders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetFolderPermissionList();
+			Folders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				Folders->UnregisterOwner(Owner);
+			};
+
+			bool bCanWrite = true;
+			const FString Raised = CaptureErrors([Submix, &bCanWrite]() { bCanWrite = UE::Audio::EditorScripting::CanWriteAsset(Submix); });
+			TestFalse(TEXT("Can write"), bCanWrite);
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
