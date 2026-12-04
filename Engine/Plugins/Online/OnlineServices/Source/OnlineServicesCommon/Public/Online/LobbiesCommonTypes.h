@@ -5,6 +5,7 @@
 #include "Async/Future.h"
 #include "Online/Lobbies.h"
 #include "Online/OnlineAsyncOpHandle.h"
+#include "Online/OnlineFutureUtils.h" // IWYU pragma: keep (WhenAll moved there; kept so code that includes this header for it still builds)
 #include "Online/Schema.h"
 
 #define UE_API ONLINESERVICESCOMMON_API
@@ -33,43 +34,6 @@ struct FLobbyEvents final
 	TOnlineEventCallable<void(const FLobbyInvitationRemoved&)> OnLobbyInvitationRemoved;
 	TOnlineEventCallable<void(const FUILobbyJoinRequested&)> OnUILobbyJoinRequested;
 };
-
-// Todo: put this somewhere else
-template <typename AwaitedType>
-TFuture<TArray<AwaitedType>> WhenAll(TArray<TFuture<AwaitedType>>&& Futures)
-{
-	struct FWhenAllState
-	{
-		TArray<TFuture<AwaitedType>> Futures;
-		TArray<AwaitedType> Results;
-		TPromise<TArray<AwaitedType>> FinalPromise;
-	};
-
-	if (Futures.IsEmpty())
-	{
-		return MakeFulfilledPromise<TArray<AwaitedType>>().GetFuture();
-	}
-	else
-	{
-		TSharedRef<FWhenAllState> WhenAllState = MakeShared<FWhenAllState>();
-		WhenAllState->Futures = MoveTemp(Futures);
-
-		for (TFuture<AwaitedType>& Future : WhenAllState->Futures)
-		{
-			Future.Then([WhenAllState](TFuture<AwaitedType>&& AwaitedResult)
-			{
-				WhenAllState->Results.Emplace(MoveTempIfPossible(AwaitedResult.Get()));
-
-				if (WhenAllState->Futures.Num() == WhenAllState->Results.Num())
-				{
-					WhenAllState->FinalPromise.EmplaceValue(MoveTemp(WhenAllState->Results));
-				}
-			});
-		}
-
-		return WhenAllState->FinalPromise.GetFuture();
-	}
-}
 
 /**
 * Accessor for using the public lobby attributes directly when committing schema changes.
