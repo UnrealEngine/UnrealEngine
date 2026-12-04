@@ -2843,7 +2843,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 				const FUtf8StringView TagSetTag = Container->HeaderView.GetString(TagSet.Tag);
 				if (TagSetTag == Utf8Tag)
 				{
-					UE_LOGF(LogIoStoreOnDemand, Log, "Installing %u package(s) with tag '%s' from container '%ls'",
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Installing %u package(s) with tag '%s' from container '%ls'",
 						TagSet.Count, *Utf8Tag, *Container->UniqueName());
 
 					TConstArrayView<uint32> PackageIndicies = Container->TagSetIndices.Mid(TagSet.Offset, TagSet.Count);
@@ -2882,7 +2882,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 				UE_LOGF(LogIoStoreOnDemand, Log, "Installing all %d patched package(s) with tag '%s' from patched container '%ls'",
 					NumPatchedPackages, *Utf8Tag, *Container->UniqueName());
 			}
-			UE_LOGF(LogIoStoreOnDemand, Log, "Installing total %d package(s) with tag '%ls'", OutPackageIdsToInstall.Num() - NumBeforeTag, *Tag)
+			UE_LOGF(LogIoStoreOnDemand, Verbose, "Installing total %d package(s) with tag '%ls'", OutPackageIdsToInstall.Num() - NumBeforeTag, *Tag)
 		}
 	}
 
