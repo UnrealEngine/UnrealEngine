@@ -15,8 +15,12 @@
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableDebugDraw.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableSimulationCloth.h"
 #include "ChaosUnifiedDeformableSolver/DeformableEvolution.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Math/Transform.h"
+#include "Misc/CString.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 
 namespace ChaosDeformableTests::Private
 {
@@ -230,6 +234,227 @@ namespace ChaosDeformableTests::Private
 	}
 }
 
+#if CHAOS_DEBUG_DRAW
+namespace ChaosDeformableTests::Private
+{
+	// Puts the solver origin away from the world origin, so a draw missing the local space transform lands elsewhere
+	const Chaos::FVec3 ClothDrawLocalSpaceLocation(100., -50., 30.);
+
+	using FClothDrawEdge = TPair<int32, int32>;
+
+	FClothDrawEdge MakeClothDrawEdge(int32 A, int32 B)
+	{
+		return A < B ? FClothDrawEdge(A, B) : FClothDrawEdge(B, A);
+	}
+
+	/** Triangle edges of the mesh, or only the open (single triangle) ones. */
+	TSet<FClothDrawEdge> GetClothDrawEdges(TConstArrayView<uint32> Indices, bool bOpenOnly)
+	{
+		TMap<FClothDrawEdge, int32> NumTriangles;
+		for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+		{
+			for (int32 Edge = 0; Edge < 3; ++Edge)
+			{
+				++NumTriangles.FindOrAdd(MakeClothDrawEdge((int32)Indices[Index + Edge], (int32)Indices[Index + (Edge + 1) % 3]));
+			}
+		}
+		TSet<FClothDrawEdge> Edges;
+		for (const TPair<FClothDrawEdge, int32>& Edge : NumTriangles)
+		{
+			if (!bOpenOnly || Edge.Value == 1)
+			{
+				Edges.Add(Edge.Key);
+			}
+		}
+		return Edges;
+	}
+
+	/** Number of drawn lines joining the world locations of both ends of one of the given edges. */
+	int32 CountClothDrawLinesOnEdges(const FRecordingDebugDraw& Draw, TConstArrayView<Chaos::Softs::FSolverVec3> Positions, const FDeformableDebugDrawParams& Params, const TSet<FClothDrawEdge>& Edges)
+	{
+		int32 NumOnEdges = 0;
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 Start = FindDrawnPosition(Positions, Params, Line.Start, DebugDrawTolerance);
+			const int32 End = FindDrawnPosition(Positions, Params, Line.End, DebugDrawTolerance);
+			NumOnEdges += Start != INDEX_NONE && End != INDEX_NONE && Edges.Contains(MakeClothDrawEdge(Start, End)) ? 1 : 0;
+		}
+		return NumOnEdges;
+	}
+
+	/** Number of drawn lines starting at the world location of a position and pointing along its vector. */
+	int32 CountClothDrawLinesAlongVectors(const FRecordingDebugDraw& Draw, TConstArrayView<Chaos::Softs::FSolverVec3> Positions, TConstArrayView<Chaos::Softs::FSolverVec3> Vectors, const FDeformableDebugDrawParams& Params)
+	{
+		int32 NumAlong = 0;
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 Index = FindDrawnPosition(Positions, Params, Line.Start, DebugDrawTolerance);
+			NumAlong += Index != INDEX_NONE && GetAngleBetween(Line.End - Line.Start, FVector(Vectors[Index])) < DebugDrawAngleTolerance ? 1 : 0;
+		}
+		return NumAlong;
+	}
+
+	Chaos::Softs::FSolverReal GetClothDrawMinDistance(TConstArrayView<Chaos::Softs::FSolverVec3> A, TConstArrayView<Chaos::Softs::FSolverVec3> B)
+	{
+		check(A.Num() == B.Num());
+		Chaos::Softs::FSolverReal MinDistance = TNumericLimits<Chaos::Softs::FSolverReal>::Max();
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			MinDistance = FMath::Min(MinDistance, (A[Index] - B[Index]).Size());
+		}
+		return MinDistance;
+	}
+
+	/**
+	 * The Gravity arrows drawn before a step point along each dynamic particle's velocity change over that step, with one length ratio for all.
+	 * Returns the measured velocity changes.
+	 */
+	TArray<FVector> CheckClothGravityDraw(const TSharedPtr<FManagedArrayCollection>& Collection, const Chaos::Softs::FSolverVec3& SolverGravity, FFakeMeshLOD&& LOD)
+	{
+		FDeformableSolverTestScene Scene;
+		Scene.GetSolver().SetGravity(SolverGravity);
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		Scene.Simulate(1);
+		const FDebugDrawStepRecord Record = RecordDebugDrawBeforeStep(Scene, *Cloth, EDeformableDebugDraw::Gravity);
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const TConstArrayView<float> InvMasses = Cloth->GetParticleInvMasses();
+
+		TArray<FVector> Drawn;
+		TArray<FVector> Measured;
+		for (int32 Index = 0; Index < InvMasses.Num(); ++Index)
+		{
+			if (InvMasses[Index] == 0.f)
+			{
+				continue;
+			}
+			const int32 LineIndex = FindDrawnLineStartingAt(Record.Draw, DeformableDebugDraw::GetWorldPosition(Params, Record.PositionsBeforeStep[Index]), DebugDrawTolerance);
+			INFO("Particle " << Index);
+			REQUIRE(LineIndex != INDEX_NONE);
+			Drawn.Add(Record.Draw.GetLines()[LineIndex].End - Record.Draw.GetLines()[LineIndex].Start);
+			Measured.Add(FVector(Record.VelocitiesAfterStep[Index] - Record.VelocitiesBeforeStep[Index]));
+		}
+		REQUIRE_FALSE(Drawn.IsEmpty());
+		CHECK(Record.Draw.GetLines().Num() == Drawn.Num());
+		const FDrawnVectorComparison Comparison = CompareDrawnVectors(Drawn, Measured);
+		INFO("Max angle between the drawn gravity and the velocity change = " << Comparison.MaxAngle << ", drawn to measured length ratio spread = " << Comparison.GetRatioSpread());
+		CHECK(Comparison.MaxAngle < DebugDrawAngleTolerance);
+		CHECK(Comparison.GetRatioSpread() < DebugDrawRatioTolerance);
+		return Measured;
+	}
+
+	struct FClothCouplingDrawResult
+	{
+		bool bReacted = false;
+		bool bDrawnJoined = false;
+	};
+
+	/**
+	 * The center and the candidate are the only dynamic particles of a 3x3 sheet at rest without gravity; the center is launched up at 60 cm/s.
+	 * The candidate can only react through a constraint joining it to the center. Returns whether it reacted and whether a drawn line joins the two.
+	 */
+	FClothCouplingDrawResult RunClothCouplingDraw(EDeformableDebugDraw Mode, int32 Candidate, TFunctionRef<void(const TSharedPtr<FManagedArrayCollection>&)> AddConstraint)
+	{
+		using Chaos::Softs::FSolverVec3;
+		constexpr int32 Center = 4;
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Scene.GetSolver().SetGravity(FSolverVec3(0.f));
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		FFakeMeshLOD LOD = MakeGridLOD(3, 3, ClothTestSpacing);
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		TArray<int32> KinematicVertices;
+		for (int32 Index = 0; Index < LOD.Positions.Num(); ++Index)
+		{
+			if (Index != Candidate && Index != Center)
+			{
+				KinematicVertices.Add(Index);
+			}
+		}
+		AddClothTestKinematicSet(LOD, Collection, KinematicVertices);
+		AddConstraint(Collection);
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		// Consume the first frame start pose reset, which would zero the launch velocity
+		Scene.Update(0.f);
+		const TArray<FSolverVec3> RestPositions = CopyPositions(Cloth->GetParticlePositions());
+		Scene.GetSolver().GetParticleVsView(GetCurrentParticleRangeId(*Cloth))[Center] = FSolverVec3(0.f, 0.f, 60.f);
+		Scene.Simulate(1);
+		const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+		REQUIRE((Positions[Center] - RestPositions[Center]).Size() > 10. * DebugDrawTolerance);
+
+		FClothCouplingDrawResult Result;
+		Result.bReacted = (Positions[Candidate] - RestPositions[Candidate]).Size() > DebugDrawTolerance;
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, Mode);
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 Start = FindDrawnPosition(Positions, Params, Line.Start, DebugDrawTolerance);
+			const int32 End = FindDrawnPosition(Positions, Params, Line.End, DebugDrawTolerance);
+			Result.bDrawnJoined |= (Start == Center && End == Candidate) || (Start == Candidate && End == Center);
+		}
+		return Result;
+	}
+
+	/** Every non-center particle of the 3x3 sheet reacts to the lifted center exactly when a drawn line joins them; some react and some don't. */
+	void CheckClothCouplingDraw(EDeformableDebugDraw Mode, TFunctionRef<void(const TSharedPtr<FManagedArrayCollection>&)> AddConstraint)
+	{
+		int32 NumReacted = 0;
+		for (int32 Candidate = 0; Candidate < 9; ++Candidate)
+		{
+			if (Candidate == 4)
+			{
+				continue;
+			}
+			const FClothCouplingDrawResult Result = RunClothCouplingDraw(Mode, Candidate, AddConstraint);
+			INFO("Candidate " << Candidate << " reacted = " << Result.bReacted << ", drawn joined to the center = " << Result.bDrawnJoined);
+			CHECK(Result.bReacted == Result.bDrawnJoined);
+			NumReacted += Result.bReacted ? 1 : 0;
+		}
+		// A draw of every pair, or of none, could only pass if all candidates or none reacted
+		CHECK(NumReacted > 0);
+		CHECK(NumReacted < 8);
+	}
+
+	// SimulationAerodynamicsConfigNode defaults: drag and lift 0.035, fluid density 1.225 kg/m3, on a 0.35 kg/m2 fabric (UChaosClothConfig density)
+	void SetClothDrawProductionAerodynamics(const TSharedPtr<FManagedArrayCollection>& Collection)
+	{
+		SetProperty(Collection, Chaos::FDeformableSimulationCloth::MassModeName, (int32)Chaos::FDeformableSimulationBase::EMassMode::Density);
+		SetWeightedProperty(Collection, Chaos::FDeformableSimulationCloth::MassValueName, FVector2f(0.35f));
+		SetProperty(Collection, Chaos::Softs::FVelocityAndPressureField::FluidDensityName, 1.225f);
+		SetWeightedProperty(Collection, Chaos::Softs::FVelocityAndPressureField::DragName, FVector2f(0.035f));
+		SetWeightedProperty(Collection, Chaos::Softs::FVelocityAndPressureField::LiftName, FVector2f(0.035f));
+	}
+
+	/** Dynamic 4x5 cloth with a full "MaxDistance" map, on a component of the given scale, reset to its start pose. */
+	Chaos::FDeformableSimulationCloth* AddClothMaxDistanceDrawCloth(FDeformableSolverTestScene& Scene, double ComponentScale)
+	{
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing);
+		TArray<float> Weights;
+		Weights.Init(1.f, LOD.Positions.Num());
+		LOD.AddWeightMap(FName("MaxDistance"), MoveTemp(Weights));
+		// SimulationMaxDistanceConfigNode: weighted {0, 100} cm on a "MaxDistance" map, here {0, 5} so gravity reaches the limit within a few frames
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		SetWeightedProperty(Collection, Chaos::Softs::FPBDSphericalConstraint::MaxDistanceName, FVector2f(0.f, ClothFeatureMaxDistance), TEXT("MaxDistance"));
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		Scene.GetMesh(Cloth).SetComponentToWorldTransform(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(ComponentScale)));
+		Cloth->RequestReset();
+		Scene.Update(0.f);
+		return Cloth;
+	}
+
+	/** The component rises 3 cm per frame, so the animation pose changes every frame while gravity pushes the particles to their limit. */
+	void SimulateClothMaxDistanceDrawFrames(FDeformableSolverTestScene& Scene, const Chaos::FDeformableSimulationCloth& Cloth, double ComponentScale, TArray<Chaos::Softs::FSolverVec3>& OutPreviousAnimationPositions)
+	{
+		for (int32 Frame = 1; Frame <= ClothFeatureNumFrames; ++Frame)
+		{
+			Scene.GetMesh(&Cloth).SetComponentToWorldTransform(FTransform(FQuat::Identity, FVector(0., 0., 3. * Frame), FVector(ComponentScale)));
+			OutPreviousAnimationPositions = CopyPositions(Cloth.GetAnimationPositions());
+			Scene.Simulate(1);
+		}
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
+
 // Test: FDeformableSimulationCloth gravity through the full solver update
 // Setup: Dynamic 3x3 grid cloth with no internal constraints and zero damping, single iteration and substep
 // Verify: Free fall matches the semi-implicit Euler sum; solver gravity, GravityScale and the gravity override opt-in are honored
@@ -275,12 +500,18 @@ TEST_CASE("DeformableSimulationClothGravity", "[ChaosDeformable][Cloth][unit]")
 	{
 		Scene.GetSolver().SetGravity(FSolverVec3(300.f, 0.f, 0.f));
 		CheckFall(FSolverVec3(300.f, 0.f, 0.f));
+#if CHAOS_DEBUG_DRAW
+		CheckClothGravityDraw(Collection, FSolverVec3(300.f, 0.f, 0.f), MakeGridLOD(3, 3, ClothTestSpacing));
+#endif
 	}
 
 	SECTION("GravityScale")
 	{
 		SetWeightedProperty(Collection, Chaos::FDeformableSimulationCloth::GravityScaleName, FVector2f(0.5f));
 		CheckFall(FSolverVec3(0.f, 0.f, 0.5f * SolverTestDefaultGravityZ));
+#if CHAOS_DEBUG_DRAW
+		CheckClothGravityDraw(Collection, FSolverVec3(0.f, 0.f, SolverTestDefaultGravityZ), MakeGridLOD(3, 3, ClothTestSpacing));
+#endif
 	}
 
 	SECTION("GravityOverrideIgnoredWithoutSolverOptIn")
@@ -318,6 +549,31 @@ TEST_CASE("DeformableSimulationClothGravity", "[ChaosDeformable][Cloth][unit]")
 		CHECK_THAT(FallZ, Catch::Matchers::WithinRel(Expected.Z, 1.e-3f));
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+// Test: Gravity debug draw with a painted gravity scale
+// Setup: 3x3 grid, GravityScale {0, 1} on a "GravityScale" map painted as a gradient (SimulationGravityConfigNode map name), solver origin away from the world origin
+// Verify: The arrows drawn before a step point along each particle's velocity change over it, with one length ratio for all particles
+TEST_CASE("DeformableSimulationClothGravityScaleMapDebugDraw", "[ChaosDeformable][Cloth][DebugDraw][unit]")
+{
+	using namespace ChaosDeformableTests;
+	using namespace ChaosDeformableTests::Private;
+
+	FFakeMeshLOD LOD = MakeGridLOD(3, 3, ClothTestSpacing);
+	TArray<float> Weights;
+	for (int32 Index = 0; Index < LOD.Positions.Num(); ++Index)
+	{
+		Weights.Add((float)(Index + 1) / (float)LOD.Positions.Num());
+	}
+	LOD.AddWeightMap(FName("GravityScale"), MoveTemp(Weights));
+	const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+	SetWeightedProperty(Collection, Chaos::FDeformableSimulationCloth::GravityScaleName, FVector2f(0.f, 1.f), TEXT("GravityScale"));
+	const TArray<FVector> Measured = CheckClothGravityDraw(Collection, Chaos::Softs::FSolverVec3(0.f, 0.f, SolverTestDefaultGravityZ), MoveTemp(LOD));
+	// A draw of the unscaled gravity could only pass if the particles fell alike
+	REQUIRE(Measured.Num() == 9);
+	CHECK(Measured[8].Size() > 2. * Measured[0].Size());
+}
+#endif // CHAOS_DEBUG_DRAW
 
 // Test: FDeformableSimulationCloth kinematic particles
 // Setup: 3x3 grid cloths made kinematic by a zero MaxDistance, a KinematicVertices3D set or a zero weighted MaxDistance
@@ -893,6 +1149,275 @@ TEST_CASE("DeformableSimulationClothFeatures", "[ChaosDeformable][Cloth][Constra
 		CHECK(AreAllFinite(Result.Positions));
 	}
 
+#if CHAOS_DEBUG_DRAW
+	SECTION("EdgeSpringsDraw")
+	{
+		// SimulationPBDEdgeSpringConfigNode default stiffness 1
+		CheckClothCouplingDraw(EDeformableDebugDraw::EdgeConstraints, [](const TSharedPtr<FManagedArrayCollection>& Collection)
+			{
+				SetWeightedProperty(Collection, Chaos::Softs::FPBDEdgeSpringConstraints::EdgeSpringStiffnessName, FVector2f(1.f));
+			});
+	}
+
+	SECTION("BendingSpringsDraw")
+	{
+		// SimulationPBDBendingSpringConfigNode default stiffness 1
+		CheckClothCouplingDraw(EDeformableDebugDraw::BendingConstraints, [](const TSharedPtr<FManagedArrayCollection>& Collection)
+			{
+				SetWeightedProperty(Collection, Chaos::Softs::FPBDBendingSpringConstraints::BendingSpringStiffnessName, FVector2f(1.f));
+			});
+	}
+
+	SECTION("MaxDistanceDraw")
+	{
+		const double ComponentScale = GENERATE(1., 2.);
+		INFO("Component scale = " << ComponentScale);
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Chaos::FDeformableSimulationCloth* const Cloth = AddClothMaxDistanceDrawCloth(Scene, ComponentScale);
+		TArray<FSolverVec3> PreviousAnimationPositions;
+		SimulateClothMaxDistanceDrawFrames(Scene, *Cloth, ComponentScale, PreviousAnimationPositions);
+
+		const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+		// A draw on the previous frame's animation pose would be off by the component rise
+		REQUIRE(GetClothDrawMinDistance(Cloth->GetAnimationPositions(), PreviousAnimationPositions) > 100. * DebugDrawTolerance);
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::MaxDistances);
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+
+		// Each drawn segment is a max distance sphere: anim position to radius along the anim normal
+		int32 NumOnLimit = 0;
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, Positions[Index]);
+			double MinSignedDistance = TNumericLimits<double>::Max();
+			for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+			{
+				MinSignedDistance = FMath::Min(MinSignedDistance, (Position - Line.Start).Size() - (Line.End - Line.Start).Size());
+			}
+			INFO("Particle " << Index << " signed distance to the closest drawn max distance sphere = " << MinSignedDistance);
+			CHECK(MinSignedDistance <= DebugDrawTolerance);
+			NumOnLimit += FMath::Abs(MinSignedDistance) < DebugDrawTolerance ? 1 : 0;
+		}
+		CHECK(NumOnLimit > 0);
+	}
+
+	SECTION("LongRangeTethersDraw")
+	{
+		// The component slides sideways, carrying the pinned tether anchors, while gravity stretches every tether to its limit
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing);
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		PinClothFeatureFirstRow(LOD, Collection);
+		TArray<TTuple<int32, int32, float>>& Batch = LOD.Tethers.Emplace_GetRef();
+		for (int32 Y = 1; Y < ClothFeatureNumY; ++Y)
+		{
+			for (int32 X = 0; X < ClothFeatureNumX; ++X)
+			{
+				Batch.Emplace(X, Y * ClothFeatureNumX + X, (float)Y * ClothTestSpacing);
+			}
+		}
+		// SimulationLongRangeAttachmentConfigNode defaults: tether stiffness and scale 1
+		SetWeightedProperty(Collection, Chaos::Softs::FPBDLongRangeConstraints::TetherStiffnessName, FVector2f(1.f));
+		SetWeightedProperty(Collection, Chaos::Softs::FPBDLongRangeConstraints::TetherScaleName, FVector2f(1.f));
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		const FDeformableClothConstraints* const Constraints = Scene.GetSolver().GetSoftBodyTypedDeformableConstraints<FDeformableClothConstraints>(GetCurrentParticleRangeId(*Cloth));
+		REQUIRE(Constraints);
+		const TSharedPtr<Chaos::Softs::FPBDLongRangeConstraints>& LongRange = Constraints->GetLongRangeConstraints();
+		REQUIRE(LongRange.IsValid());
+		for (int32 Frame = 0; Frame < ClothFeatureNumFrames; ++Frame)
+		{
+			Scene.GetMesh(Cloth).SetComponentToWorldTransform(FTransform(FVector(2. * Frame, 0., 0.)));
+			Scene.Simulate(1);
+		}
+
+		const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+		const TConstArrayView<float> InvMasses = Cloth->GetParticleInvMasses();
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::LongRangeConstraints);
+		int32 NumTethers = 0;
+		for (const TConstArrayView<Chaos::Softs::FPBDLongRangeConstraints::FTether>& TetherBatch : LongRange->GetTethers())
+		{
+			NumTethers += TetherBatch.Num();
+		}
+		CHECK(Draw.GetLines().Num() == NumTethers);
+
+		int32 NumAtLimit = 0;
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 Start = FindDrawnPosition(Positions, Params, Line.Start, DebugDrawTolerance);
+			const int32 End = FindDrawnPosition(Positions, Params, Line.End, DebugDrawTolerance);
+			INFO("Drawn tether from particle " << Start << " to particle " << End);
+			REQUIRE(Start != INDEX_NONE);
+			REQUIRE(End != INDEX_NONE);
+			CHECK(InvMasses[Start] == 0.f);
+			CHECK(InvMasses[End] > 0.f);
+			const Chaos::Softs::FPBDLongRangeConstraints::FTether* DrawnTether = nullptr;
+			for (const TConstArrayView<Chaos::Softs::FPBDLongRangeConstraints::FTether>& TetherBatch : LongRange->GetTethers())
+			{
+				for (const Chaos::Softs::FPBDLongRangeConstraints::FTether& Tether : TetherBatch)
+				{
+					DrawnTether = LongRange->GetStartIndex(Tether) == Start && LongRange->GetEndIndex(Tether) == End ? &Tether : DrawnTether;
+				}
+			}
+			REQUIRE(DrawnTether);
+			const float Length = (Positions[End] - Positions[Start]).Size();
+			const float TargetLength = LongRange->GetTargetLength(*DrawnTether);
+			INFO("Length = " << Length << ", tether target length = " << TargetLength);
+			CHECK(Length <= TargetLength + DebugDrawTolerance);
+			NumAtLimit += FMath::Abs(Length - TargetLength) < DebugDrawTolerance ? 1 : 0;
+		}
+		CHECK(NumAtLimit > 0);
+	}
+
+	SECTION("AnimDriveDraw")
+	{
+		// No gravity: only the anim drive pulls the particles after the component, which turns 0.2 rad per frame about Z and then stops
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Scene.GetSolver().SetGravity(FSolverVec3(0.f));
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing, FVector3f(20.f, -20.f, 0.f));
+		TArray<float> StiffnessWeights;
+		StiffnessWeights.Init(0.5f, LOD.Positions.Num());
+		LOD.AddWeightMap(FName("AnimDriveStiffness"), MoveTemp(StiffnessWeights));
+		// SimulationAnimDriveConfigNode defaults: stiffness and damping {0, 1} on maps named after them; stiffness map painted half, damping unpainted
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		SetWeightedProperty(Collection, Chaos::Softs::FPBDAnimDriveConstraint::AnimDriveStiffnessName, FVector2f(0.f, 1.f), TEXT("AnimDriveStiffness"));
+		SetWeightedProperty(Collection, Chaos::Softs::FPBDAnimDriveConstraint::AnimDriveDampingName, FVector2f(0.f, 1.f), TEXT("AnimDriveDamping"));
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		FFakeSimulationMesh& Mesh = Scene.GetMesh(Cloth);
+		for (int32 Frame = 0; Frame < ClothFeatureNumFrames; ++Frame)
+		{
+			Mesh.SetComponentToWorldTransform(FTransform(FQuat(FVector::ZAxisVector, 0.2 * Frame)));
+			Scene.Simulate(1);
+		}
+
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::AnimDrive);
+		const TArray<FSolverVec3> Positions = CopyPositions(Cloth->GetParticlePositions());
+		const TArray<FSolverVec3> Velocities = CopyPositions(Cloth->GetParticleVelocities());
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+		TArray<FVector> Targets;
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, Positions[Index]);
+			const FRecordingDebugDraw::FLine* const Line = Draw.GetLines().FindByPredicate(
+				[&Position](const FRecordingDebugDraw::FLine& DrawnLine) { return (DrawnLine.End - Position).Size() < DebugDrawTolerance; });
+			INFO("Particle " << Index);
+			REQUIRE(Line);
+			// The drive is not yet satisfied, so the drawn target is a real pull
+			CHECK((Line->Start - Position).Size() > 100. * DebugDrawTolerance);
+			Targets.Add(Line->Start);
+		}
+
+		// With the component stopped, the drive correction over the next step pulls each particle from its inertial position toward the drawn target
+		Scene.Simulate(1);
+		const TConstArrayView<FSolverVec3> NewPositions = Cloth->GetParticlePositions();
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			const FVector InertialPosition = DeformableDebugDraw::GetWorldPosition(Params, Positions[Index] + Velocities[Index] * SolverTestDeltaTime);
+			const FVector Correction = DeformableDebugDraw::GetWorldPosition(Params, NewPositions[Index]) - InertialPosition;
+			const double Angle = GetAngleBetween(Correction, Targets[Index] - InertialPosition);
+			INFO("Particle " << Index << " drive correction = " << Correction.Size() << " cm, angle to the drawn target = " << Angle);
+			REQUIRE(Correction.Size() > 10. * DebugDrawTolerance);
+			CHECK(Angle < DebugDrawAngleTolerance);
+		}
+	}
+
+	SECTION("WindDraw")
+	{
+		// Oblique wind on a pinned sheet without gravity: the aerodynamic force is the only force, and it varies over the swinging sheet
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Scene.GetSolver().SetGravity(FSolverVec3(0.f));
+		Scene.GetSolver().SetWindVelocity(FSolverVec3(6.f, 0.f, 8.f));
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing);
+		const TArray<uint32> Indices = LOD.Indices;
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		PinClothFeatureFirstRow(LOD, Collection);
+		SetClothDrawProductionAerodynamics(Collection);
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		Scene.Simulate(5);
+
+		const FDebugDrawStepRecord Record = RecordDebugDrawBeforeStep(Scene, *Cloth, EDeformableDebugDraw::Wind);
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const int32 NumTriangles = Indices.Num() / 3;
+		REQUIRE(Record.Draw.GetLines().Num() == NumTriangles);
+
+		// Each drawn arrow is the force on one triangle, drawn at its centroid; the solver adds it to each of the triangle's particles
+		TArray<FVector> ElementForces;
+		for (int32 Triangle = 0; Triangle < NumTriangles; ++Triangle)
+		{
+			const FSolverVec3 Centroid = (Record.PositionsBeforeStep[Indices[3 * Triangle]] + Record.PositionsBeforeStep[Indices[3 * Triangle + 1]] + Record.PositionsBeforeStep[Indices[3 * Triangle + 2]]) / 3.f;
+			const int32 LineIndex = FindDrawnLineStartingAt(Record.Draw, DeformableDebugDraw::GetWorldPosition(Params, Centroid), DebugDrawTolerance);
+			INFO("Triangle " << Triangle);
+			REQUIRE(LineIndex != INDEX_NONE);
+			ElementForces.Add(Record.Draw.GetLines()[LineIndex].End - Record.Draw.GetLines()[LineIndex].Start);
+		}
+		double MaxForceAngle = 0.;
+		for (const FVector& ElementForce : ElementForces)
+		{
+			MaxForceAngle = FMath::Max(MaxForceAngle, GetAngleBetween(ElementForce, ElementForces[0]));
+		}
+		// Parallel forces everywhere would hide a draw mixing up triangles
+		REQUIRE(MaxForceAngle > 0.05);
+
+		const TConstArrayView<float> InvMasses = Cloth->GetParticleInvMasses();
+		TArray<FVector> Drawn;
+		TArray<FVector> Measured;
+		for (int32 Index = 0; Index < InvMasses.Num(); ++Index)
+		{
+			if (InvMasses[Index] == 0.f)
+			{
+				continue;
+			}
+			FVector DrawnForce(0.);
+			for (int32 Triangle = 0; Triangle < NumTriangles; ++Triangle)
+			{
+				if ((int32)Indices[3 * Triangle] == Index || (int32)Indices[3 * Triangle + 1] == Index || (int32)Indices[3 * Triangle + 2] == Index)
+				{
+					DrawnForce += ElementForces[Triangle];
+				}
+			}
+			Drawn.Add(DrawnForce);
+			Measured.Add(FVector(Record.VelocitiesAfterStep[Index] - Record.VelocitiesBeforeStep[Index]) / InvMasses[Index]);
+		}
+		const FDrawnVectorComparison Comparison = CompareDrawnVectors(Drawn, Measured);
+		INFO("Max angle between the drawn wind forces and the momentum change = " << Comparison.MaxAngle << ", drawn to measured ratio spread = " << Comparison.GetRatioSpread());
+		CHECK(Comparison.MaxAngle < DebugDrawAngleTolerance);
+		CHECK(Comparison.GetRatioSpread() < DebugDrawRatioTolerance);
+	}
+
+	SECTION("WindVelocityDraw")
+	{
+		const FSolverVec3 WindVelocity(6.f, 0.f, 8.f);
+		const FVector ReferenceBoneLocation(20., 30., 40.);
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Scene.GetSolver().SetGravity(FSolverVec3(0.f));
+		Scene.GetSolver().SetWindVelocity(WindVelocity);
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+		SetClothDrawProductionAerodynamics(Collection);
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing), Collection);
+		Scene.GetMesh(Cloth).SetReferenceBoneTransform(FTransform(ReferenceBoneLocation));
+		Scene.Simulate(1);
+
+		const FDeformableClothConstraints* const Constraints = Scene.GetSolver().GetSoftBodyTypedDeformableConstraints<FDeformableClothConstraints>(GetCurrentParticleRangeId(*Cloth));
+		REQUIRE(Constraints);
+		const Chaos::Softs::FVelocityAndPressureField* const VelocityField = Constraints->GetVelocityAndPressureField().Get();
+		REQUIRE(VelocityField);
+		// The wind the aerodynamic forces use is the solver wind
+		CHECK(GetAngleBetween(FVector(VelocityField->GetVelocity()), FVector(WindVelocity)) < DebugDrawAngleTolerance);
+
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::WindVelocity);
+		REQUIRE(Draw.GetLines().Num() == 1);
+		const FRecordingDebugDraw::FLine& Line = Draw.GetLines()[0];
+		INFO("Drawn wind arrow from (" << Line.Start.X << ", " << Line.Start.Y << ", " << Line.Start.Z << ")");
+		CHECK((Line.Start - ReferenceBoneLocation).Size() < DebugDrawTolerance);
+		CHECK(GetAngleBetween(Line.End - Line.Start, FVector(VelocityField->GetVelocity())) < DebugDrawAngleTolerance);
+	}
+#endif // CHAOS_DEBUG_DRAW
+
 	SECTION("SelfCollisionStaysFinite")
 	{
 		const FClothFeatureResult Result = RunClothFeature(
@@ -1044,6 +1569,162 @@ TEST_CASE("DeformableSimulationClothBackstopDebugDraw", "[ChaosDeformable][Cloth
 	CHECK(NumDynamicParticles == Positions.Num());
 	CHECK(DistancesDraw.GetLines().Num() == NumDynamicParticles);
 }
+
+namespace ChaosDeformableTests::Private
+{
+	/** The number MaxDistancesAsNumbers draws at each particle is the distance the max distance constraint holds it at from its animation position. */
+	void CheckClothMaxDistancesAsNumbersDraw(double ComponentScale)
+	{
+		using Chaos::Softs::FSolverVec3;
+
+		FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+		Chaos::FDeformableSimulationCloth* const Cloth = AddClothMaxDistanceDrawCloth(Scene, ComponentScale);
+		TArray<FSolverVec3> PreviousAnimationPositions;
+		SimulateClothMaxDistanceDrawFrames(Scene, *Cloth, ComponentScale, PreviousAnimationPositions);
+
+		const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+		const TConstArrayView<FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions();
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::MaxDistancesAsNumbers);
+		CHECK(Draw.GetTexts().Num() == Positions.Num());
+		for (const FRecordingDebugDraw::FText& Text : Draw.GetTexts())
+		{
+			const int32 Index = FindDrawnPosition(Positions, Params, Text.Position, DebugDrawTolerance);
+			REQUIRE(Index != INDEX_NONE);
+			const double Shown = FCString::Atod(*Text.Text);
+			const double Held = (Positions[Index] - AnimationPositions[Index]).Size() * Params.LocalSpaceScale;
+			INFO("Particle " << Index << " drawn max distance = " << *Text.Text << ", held at " << Held << " cm from its animation position");
+			REQUIRE(Held > 1.);
+			CHECK_THAT(Shown, Catch::Matchers::WithinAbs(Held, 0.05 + DebugDrawTolerance));  // Drawn with one decimal
+		}
+	}
+}
+
+// Test: MaxDistancesAsNumbers debug draw against the max distance the constraint enforces
+// Setup: 4x5 grid, max distance {0, 5} cm on a full map, unscaled component rising 3 cm per frame; gravity holds every particle at its limit
+// Verify: The number drawn at each particle is the distance the constraint holds it at from its animation position
+TEST_CASE("DeformableSimulationClothMaxDistancesAsNumbersDebugDraw", "[ChaosDeformable][Cloth][Constraints][DebugDraw][unit]")
+{
+	ChaosDeformableTests::Private::CheckClothMaxDistancesAsNumbersDraw(/*ComponentScale =*/ 1.);
+}
+
+// Test: MaxDistancesAsNumbers debug draw on a scaled component
+// Setup: As DeformableSimulationClothMaxDistancesAsNumbersDebugDraw, with the component scaled by 2
+// Verify: The number drawn at each particle is the distance the constraint holds it at from its animation position
+TEST_CASE("DeformableSimulationClothMaxDistancesAsNumbersScaledDebugDraw", "[ChaosDeformable][Cloth][Constraints][DebugDraw][unit]")
+{
+	ChaosDeformableTests::Private::CheckClothMaxDistancesAsNumbersDraw(/*ComponentScale =*/ 2.);
+}
+
+// Test: Debug draws of the mesh data: animation mesh and normals, particle normals and velocities, open edges, accessory mesh and normals
+// Setup: 4x5 cloth falling under oblique gravity on a component that slides and turns every frame, accessory mesh 20 cm below with tilted normals,
+//        solver origin away from the world origin
+// Verify: Each draw shows the solver buffer it names, as read through the cloth getters, after asserting the buffers it could be mistaken for differ
+TEST_CASE("DeformableSimulationClothMeshDataDebugDraw", "[ChaosDeformable][Cloth][DebugDraw][unit]")
+{
+	using namespace ChaosDeformableTests;
+	using namespace ChaosDeformableTests::Private;
+	using Chaos::Softs::FSolverVec3;
+
+	const FName AccessoryMeshName("Accessory");
+	FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing);
+	TArray<FVector3f> AccessoryPositions;
+	for (const FVector3f& Position : LOD.Positions)
+	{
+		AccessoryPositions.Add(Position + FVector3f(0.f, 0.f, ClothBackstopAccessoryOffsetZ));
+	}
+	TArray<FVector3f> AccessoryNormals;
+	AccessoryNormals.Init(FVector3f(0.3f, 0.f, 1.f).GetSafeNormal(), LOD.Positions.Num());
+	LOD.AddAccessoryMesh(AccessoryMeshName, MoveTemp(AccessoryPositions), MoveTemp(AccessoryNormals));
+	const TArray<uint32> Indices = LOD.Indices;
+	const int32 NumTriangles = Indices.Num() / 3;
+
+	FDeformableSolverTestScene Scene;
+	// Oblique gravity keeps the velocities off the normals of the flat falling sheet
+	Scene.GetSolver().SetGravity(FSolverVec3(300.f, 0.f, SolverTestDefaultGravityZ));
+	Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+	Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), MakeClothPropertyCollection());
+	for (int32 Frame = 1; Frame <= 5; ++Frame)
+	{
+		Scene.GetMesh(Cloth).SetComponentToWorldTransform(FTransform(FQuat(FVector::XAxisVector, 0.1 * Frame), FVector(3. * Frame, 0., 0.)));
+		Scene.Simulate(1);
+	}
+
+	FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+	const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+	const TConstArrayView<FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions();
+	const TConstArrayView<FSolverVec3> AccessoryMeshPositions = Cloth->GetAccessoryMeshPositions(AccessoryMeshName);
+	const TConstArrayView<FSolverVec3> Normals = Cloth->GetParticleNormals();
+	const TConstArrayView<FSolverVec3> AnimationNormals = Cloth->GetAnimationNormals();
+	const TConstArrayView<FSolverVec3> AccessoryMeshNormals = Cloth->GetAccessoryMeshNormals(AccessoryMeshName);
+	const TConstArrayView<FSolverVec3> Velocities = Cloth->GetParticleVelocities();
+	REQUIRE(AccessoryMeshPositions.Num() == Positions.Num());
+	REQUIRE(AccessoryMeshNormals.Num() == Positions.Num());
+	REQUIRE(GetClothDrawMinDistance(Positions, AnimationPositions) > 100. * DebugDrawTolerance);
+	REQUIRE(GetClothDrawMinDistance(Positions, AccessoryMeshPositions) > 100. * DebugDrawTolerance);
+	REQUIRE(GetClothDrawMinDistance(AnimationPositions, AccessoryMeshPositions) > 100. * DebugDrawTolerance);
+	for (int32 Index = 0; Index < Positions.Num(); ++Index)
+	{
+		INFO("Particle " << Index);
+		REQUIRE(GetAngleBetween(FVector(AnimationNormals[Index]), FVector(Normals[Index])) > 100. * DebugDrawAngleTolerance);
+		REQUIRE(GetAngleBetween(FVector(AnimationNormals[Index]), FVector(AccessoryMeshNormals[Index])) > 100. * DebugDrawAngleTolerance);
+		REQUIRE(GetAngleBetween(FVector(Velocities[Index]), FVector(Normals[Index])) > 100. * DebugDrawAngleTolerance);
+		REQUIRE(GetAngleBetween(FVector(Velocities[Index]), -FVector(Normals[Index])) > 100. * DebugDrawAngleTolerance);
+	}
+
+	SECTION("AnimMeshWired")
+	{
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::AnimMeshWired);
+		CHECK(Draw.GetLines().Num() == 3 * NumTriangles);
+		CHECK(CountClothDrawLinesOnEdges(Draw, AnimationPositions, Params, GetClothDrawEdges(Indices, /*bOpenOnly =*/ false)) == Draw.GetLines().Num());
+	}
+
+	SECTION("AnimNormals")
+	{
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::AnimNormals);
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+		CHECK(CountClothDrawLinesAlongVectors(Draw, AnimationPositions, AnimationNormals, Params) == Positions.Num());
+	}
+
+	SECTION("PointNormals")
+	{
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::PointNormals);
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+		CHECK(CountClothDrawLinesAlongVectors(Draw, Positions, Normals, Params) == Positions.Num());
+	}
+
+	SECTION("PointVelocities")
+	{
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::PointVelocities);
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+		CHECK(CountClothDrawLinesAlongVectors(Draw, Positions, Velocities, Params) == Positions.Num());
+	}
+
+	SECTION("OpenEdges")
+	{
+		// Drawn on the animation pose on purpose, as ChaosCloth does
+		const TSet<FClothDrawEdge> OpenEdges = GetClothDrawEdges(Indices, /*bOpenOnly =*/ true);
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::OpenEdges);
+		CHECK(Draw.GetLines().Num() == OpenEdges.Num());
+		CHECK(CountClothDrawLinesOnEdges(Draw, AnimationPositions, Params, OpenEdges) == Draw.GetLines().Num());
+	}
+
+	SECTION("AccessoryMesh")
+	{
+		Params.AccessoryMeshName = AccessoryMeshName;
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::AccessoryMesh, Params);
+		CHECK(Draw.GetLines().Num() == 3 * NumTriangles);
+		CHECK(CountClothDrawLinesOnEdges(Draw, AccessoryMeshPositions, Params, GetClothDrawEdges(Indices, /*bOpenOnly =*/ false)) == Draw.GetLines().Num());
+	}
+
+	SECTION("AccessoryMeshNormals")
+	{
+		Params.AccessoryMeshName = AccessoryMeshName;
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::AccessoryMeshNormals, Params);
+		CHECK(Draw.GetLines().Num() == Positions.Num());
+		CHECK(CountClothDrawLinesAlongVectors(Draw, AccessoryMeshPositions, AccessoryMeshNormals, Params) == Positions.Num());
+	}
+}
 #endif // CHAOS_DEBUG_DRAW
 
 // Test: FDeformableSimulationCloth morph targets
@@ -1074,6 +1755,36 @@ TEST_CASE("DeformableSimulationClothMorphTarget", "[ChaosDeformable][Cloth][Morp
 		CHECK_THAT(Positions[CenterVertex].Z, Catch::Matchers::WithinAbs(2.f, 1.e-3f));
 		CHECK_THAT(Positions[0].Z, Catch::Matchers::WithinAbs(0.f, 1.e-4f));
 	}
+
+#if CHAOS_DEBUG_DRAW
+	SECTION("FullWeightDebugDraw")
+	{
+		// Component 50 cm up: the drawn morph target stays in rest space (ChaosCloth semantics), away from the simulated pose
+		Scene.GetSolver().SetLocalSpaceLocation(ClothDrawLocalSpaceLocation, /*bReset =*/ true);
+		TSharedPtr<FManagedArrayCollection> Collection = MakeClothTestKinematicCollection();
+		SetClothTestMorphTarget(Collection, TEXT("Raise"), 1.f);
+		TArray<FSolverVec3> MorphedRestPositions = MakeClothTestSolverPositions(LOD.Positions);
+		MorphedRestPositions[CenterVertex] += FSolverVec3(LOD.MorphTargetPositionDeltas[0][0]);
+		const TArray<uint32> Indices = LOD.Indices;
+		Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+		Scene.GetMesh(Cloth).SetComponentToWorldTransform(FTransform(FVector(0., 0., 50.)));
+		Scene.Simulate(1);
+
+		const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+		REQUIRE(GetClothDrawMinDistance(Positions, MorphedRestPositions) > 100. * DebugDrawTolerance);
+		FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		Params.MorphTargetName = FName("Raise");
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::SimMorphTarget, Params);
+		CHECK(Draw.GetLines().Num() == Indices.Num());
+		CHECK(CountClothDrawLinesOnEdges(Draw, MorphedRestPositions, Params, GetClothDrawEdges(Indices, /*bOpenOnly =*/ false)) == Draw.GetLines().Num());
+		// The drawn shape is the morph the solver applied: the kinematic pose is the drawn one moved with the component
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			INFO("Particle " << Index);
+			CHECK(((Positions[Index] - Positions[0]) - (MorphedRestPositions[Index] - MorphedRestPositions[0])).Size() < DebugDrawTolerance);
+		}
+	}
+#endif
 
 	SECTION("HalfWeight")
 	{

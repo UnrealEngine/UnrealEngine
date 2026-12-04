@@ -69,6 +69,21 @@ namespace ChaosDeformableTests
 		}
 	}
 
+	/**
+	 * Replace the fixture's unit velocity scales with the cloth asset defaults, so the reference frame motion is only partly
+	 * transferred and the rest is carried rigidly or shows up as fictitious forces.
+	 * Values from FChaosClothAssetSimulationVelocityScaleConfigNode (SimulationVelocityScaleConfigNode.h): reference bone space,
+	 * linear and angular velocity scale 0.75, max velocity scale 1, fictitious angular scale 1, no clamping.
+	 */
+	inline void SetProductionVelocityScale(const TSharedPtr<FManagedArrayCollection>& Collection)
+	{
+		SetProperty(Collection, Chaos::FDeformableSimulationBase::VelocityScaleSpaceName, (int32)EChaosSoftsSimulationSpace::ReferenceBoneSpace);
+		SetProperty(Collection, Chaos::FDeformableSimulationBase::LinearVelocityScaleName, FVector3f(0.75f));
+		SetProperty(Collection, Chaos::FDeformableSimulationBase::AngularVelocityScaleName, 0.75f);
+		SetProperty(Collection, Chaos::FDeformableSimulationBase::MaxVelocityScaleName, 1.f);
+		SetProperty(Collection, Chaos::FDeformableSimulationBase::FictitiousAngularScaleName, 1.f);
+	}
+
 	inline void SetWeightedProperty(const TSharedPtr<FManagedArrayCollection>& Collection, const FName& Key, const FVector2f& Value, const FString& WeightMapName = FString())
 	{
 		Chaos::Softs::FCollectionPropertyMutableFacade Properties(Collection);

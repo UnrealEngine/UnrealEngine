@@ -10,6 +10,7 @@
 #include "Containers/Set.h"
 #include "Math/Transform.h"
 #include "SkeletalMeshTypes.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
@@ -43,6 +44,9 @@ namespace ChaosDeformableTests
 		TArray<FName> AccessoryMeshNames;
 		TArray<TArray<FVector3f>> AccessoryMeshPositions;
 		TArray<TArray<FVector3f>> AccessoryMeshNormals;
+
+		// Cloth asset collection of this LOD, e.g. carrying the in-asset embedded springs; null when the cloth has none
+		TSharedPtr<const FManagedArrayCollection> ManagedArrayCollection;
 
 		int32 AddWeightMap(const FName& Name, TArray<float>&& Values)
 		{
@@ -188,6 +192,12 @@ namespace ChaosDeformableTests
 		void SetLODIndex(int32 InLODIndex) { LODIndex = InLODIndex; }
 		void SetComponentToWorldTransform(const FTransform& InTransform) { ComponentToWorldTransform = InTransform; }
 		void SetReferenceBoneTransform(const FTransform& InTransform) { ReferenceBoneTransform = InTransform; }
+		/** Use a separate bone for the reference space rotation, as a cloth asset with a rotation reference bone does. INDEX_NONE uses the reference bone. */
+		void SetRotationReferenceBone(int32 InBoneIndex, const FTransform& InTransform)
+		{
+			RotationReferenceBoneIndex = InBoneIndex;
+			RotationReferenceBoneTransform = InTransform;
+		}
 		FFakeMeshLOD& GetLOD(int32 InLODIndex) { return LODs[InLODIndex]; }
 
 		virtual int32 GetNumLODs() const override { return LODs.Num(); }
@@ -275,6 +285,8 @@ namespace ChaosDeformableTests
 
 		virtual int32 GetReferenceBoneIndex() const override { return INDEX_NONE; }
 		virtual FTransform GetReferenceBoneTransform() const override { return ReferenceBoneTransform; }
+		virtual int32 GetRotationReferenceBoneIndex() const override { return RotationReferenceBoneIndex; }
+		virtual FTransform GetRotationReferenceBoneTransform() const override { return RotationReferenceBoneIndex != INDEX_NONE ? RotationReferenceBoneTransform : ReferenceBoneTransform; }
 		virtual const TArray<FTransform>& GetBoneTransforms() const override { return BoneTransforms; }
 		virtual const FTransform& GetComponentToWorldTransform() const override { return ComponentToWorldTransform; }
 		virtual const TArray<FMatrix44f>& GetRefToLocalMatrices() const override { return RefToLocalMatrices; }
@@ -325,6 +337,11 @@ namespace ChaosDeformableTests
 			return IsValidLODIndex(InLODIndex) ? TConstArrayView<FName>(LODs[InLODIndex].AccessoryMeshNames) : TConstArrayView<FName>();
 		}
 
+		virtual TSharedPtr<const FManagedArrayCollection> GetManagedArrayCollection(int32 InLODIndex) const override
+		{
+			return IsValidLODIndex(InLODIndex) ? LODs[InLODIndex].ManagedArrayCollection : TSharedPtr<const FManagedArrayCollection>();
+		}
+
 		virtual const Chaos::FClothingSimulationAccessoryMesh* GetAccessoryMesh(int32 InLODIndex, const FName& AccessoryMeshName) const override
 		{
 			const int32 AccessoryIndex = IsValidLODIndex(InLODIndex) ? LODs[InLODIndex].AccessoryMeshNames.Find(AccessoryMeshName) : INDEX_NONE;
@@ -351,6 +368,8 @@ namespace ChaosDeformableTests
 		int32 LODIndex = 0;
 		FTransform ComponentToWorldTransform = FTransform::Identity;
 		FTransform ReferenceBoneTransform = FTransform::Identity;
+		int32 RotationReferenceBoneIndex = INDEX_NONE;
+		FTransform RotationReferenceBoneTransform = FTransform::Identity;
 		TArray<int32> BoneMap;
 		TArray<FTransform> BoneTransforms;
 		TArray<FMatrix44f> RefToLocalMatrices;

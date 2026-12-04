@@ -2,7 +2,11 @@
 
 #include "Common/ChaosDeformableTestHarness.h"
 #include "Common/ChaosDeformableFleshTestFixture.h"
+#include "Common/ChaosDeformableRecordingDebugDraw.h"
 #include "Common/ChaosDeformableSolverTestFixture.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+#include "ChaosUnifiedDeformableSolver/ChaosDeformableDebugDraw.h"
+#include "Containers/Set.h"
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/Deformable/GaussSeidelMainConstraint.h"
 #include "Chaos/PBDSphericalConstraint.h"
@@ -94,6 +98,65 @@ namespace ChaosDeformableTests::Private
 		Collections.Add(SolverCollection);
 		return Collections;
 	}
+
+#if CHAOS_DEBUG_DRAW
+	/** Free cloth particles above MinZ: those a cross asset constraint holds up while the rest of the unconstrained free cloth falls. */
+	TSet<int32> GetCrossAssetTestHeldParticles(TConstArrayView<FSolverVec3> Positions, float MinZ)
+	{
+		TSet<int32> Held;
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			if (Positions[Index].Z > MinZ)
+			{
+				Held.Add(Index);
+			}
+		}
+		return Held;
+	}
+
+	/** Particles of the second cloth at one end of a drawn line whose other end is on the first cloth. */
+	TSet<int32> GetCrossAssetTestDrawnJoined(const FRecordingDebugDraw& Draw, const FDeformableDebugDrawParams& Params, TConstArrayView<FSolverVec3> FirstPositions, TConstArrayView<FSolverVec3> SecondPositions)
+	{
+		TSet<int32> Joined;
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 FirstStart = FindDrawnPosition(FirstPositions, Params, Line.Start, DebugDrawTolerance);
+			const int32 SecondEnd = FindDrawnPosition(SecondPositions, Params, Line.End, DebugDrawTolerance);
+			const int32 FirstEnd = FindDrawnPosition(FirstPositions, Params, Line.End, DebugDrawTolerance);
+			const int32 SecondStart = FindDrawnPosition(SecondPositions, Params, Line.Start, DebugDrawTolerance);
+			if (FirstStart != INDEX_NONE && SecondEnd != INDEX_NONE)
+			{
+				Joined.Add(SecondEnd);
+			}
+			else if (FirstEnd != INDEX_NONE && SecondStart != INDEX_NONE)
+			{
+				Joined.Add(SecondStart);
+			}
+		}
+		return Joined;
+	}
+
+	/**
+	 * The drawn static springs join pinned cloth particles to free cloth particles, and the free cloth particles they reach are exactly the ones
+	 * the springs hold up, the free cloth having no internal constraint.
+	 */
+	void CheckCrossAssetStaticSpringDraw(FDeformableSolverTestScene& Scene, const FCrossAssetTestCloths& Cloths)
+	{
+		const TConstArrayView<FSolverVec3> PinnedPositions = Cloths.Pinned->GetParticlePositions();
+		const TConstArrayView<FSolverVec3> FreePositions = Cloths.Free->GetParticlePositions();
+		// 10 frames of free fall drop 60 cm
+		const TSet<int32> Held = GetCrossAssetTestHeldParticles(FreePositions, -10.f);
+		REQUIRE(Held.Num() > 0);
+		REQUIRE(Held.Num() < FreePositions.Num());
+
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::StaticSprings);
+		const TSet<int32> DrawnFree = GetCrossAssetTestDrawnJoined(Draw, Params, PinnedPositions, FreePositions);
+		INFO("Held free particles = " << Held.Num() << ", free particles joined by a drawn spring = " << DrawnFree.Num() << ", drawn lines = " << Draw.GetLines().Num());
+		CHECK(DrawnFree.Num() == Held.Num());
+		CHECK(DrawnFree.Includes(Held));
+	}
+#endif
 
 	constexpr float SlidingTestOffset = 5.f;
 	constexpr float SlidingTestCubeSize = 10.f;
@@ -316,6 +379,12 @@ TEST_CASE("DeformableCrossAssetConstraintsSprings", "[ChaosDeformable][CrossAsse
 			Scene.Simulate(CrossAssetTestNumFrames);
 			CHECK(AreAllFinite(Cloths.Free->GetParticlePositions()));
 			Distance[WithSprings] = GetCrossAssetTestDistance(Cloths);
+#if CHAOS_DEBUG_DRAW
+			if (WithSprings)
+			{
+				CheckCrossAssetStaticSpringDraw(Scene, Cloths);
+			}
+#endif
 		}
 		INFO("Corner distance: without springs " << Distance[0] << ", with springs " << Distance[1]);
 		CHECK(Distance[0] > 30.f);
@@ -351,6 +420,9 @@ TEST_CASE("DeformableCrossAssetConstraintsSprings", "[ChaosDeformable][CrossAsse
 		INFO("Corner distance = " << Distance);
 		CHECK(AreAllFinite(Cloths.Free->GetParticlePositions()));
 		CHECK_THAT(Distance, Catch::Matchers::WithinAbs(5.f, 1.5f));
+#if CHAOS_DEBUG_DRAW
+		CheckCrossAssetStaticSpringDraw(Scene, Cloths);
+#endif
 	}
 
 	SECTION("UnknownGuidIsSkipped")
@@ -752,6 +824,58 @@ TEST_CASE("DeformableAssetCollisionRestingContact", "[ChaosDeformable][CrossAsse
 	CHECK(SettledHeightChange < 0.05f);
 	CHECK(FMath::Abs(NormalVelocity) < 0.5f);
 }
+
+#if CHAOS_DEBUG_DRAW
+// Test: CollisionSprings debug draw against the asset collision contacts the solver resolves
+// Setup: The resting contact scene with the sheet straddling the plate edge: its first column lands on the plate, the other two miss it and fall
+// Verify: The sheet particles at the end of a drawn collision spring are exactly the ones the plate holds up, and the other end lies on the plate
+TEST_CASE("DeformableAssetCollisionDebugDraw", "[ChaosDeformable][CrossAsset][GaussSeidel][AssetCollision][DebugDraw]")
+{
+	using namespace ChaosDeformableTests;
+	using namespace ChaosDeformableTests::Private;
+
+	const FScopedCVar OffsetContact(TEXT("p.Chaos.Deformable.UseOffsetGeometricContact"), TEXT("1"));
+	const FScopedCVar EdgeEdge(TEXT("p.Chaos.Deformable.UseOffsetGeometricContactEdgeEdge"), TEXT("0"));
+	REQUIRE(OffsetContact.IsValid());
+
+	// Plate edge at X = 60: sheet columns at X = 52.5 (over the plate), 62.5 and 72.5 (off it)
+	FAssetCollisionTestScene Test(/*bUseAssetCollisions =*/ true, /*TiltDegrees =*/ 0.f, FVector3f(50.f, -10.f, 0.f));
+	Test.Scene->Simulate(30);
+
+	const TConstArrayView<FSolverVec3> SheetPositions = Test.Sheet->GetParticlePositions();
+	const TConstArrayView<FSolverVec3> PlatePositions = Test.Plate->GetParticlePositions();
+	const TSet<int32> Held = GetCrossAssetTestHeldParticles(SheetPositions, -AssetCollisionTestRepulsionRadius);
+	REQUIRE(Held.Num() > 0);
+	REQUIRE(Held.Num() < SheetPositions.Num());
+
+	const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Test.Scene->GetSolver());
+	const FRecordingDebugDraw Draw = RecordDebugDraw(*Test.Scene, EDeformableDebugDraw::CollisionSprings);
+	TSet<int32> DrawnSheet;
+	for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+	{
+		// Contact triangle outlines join particles of one body; a sheet vertex contact spring joins a sheet particle to a point inside a plate triangle
+		for (const bool bSheetAtStart : { true, false })
+		{
+			const FVector SheetEnd = bSheetAtStart ? Line.Start : Line.End;
+			const FVector PlateEnd = bSheetAtStart ? Line.End : Line.Start;
+			const int32 SheetIndex = FindDrawnPosition(SheetPositions, Params, SheetEnd, DebugDrawTolerance);
+			if (SheetIndex != INDEX_NONE
+				&& FindDrawnPosition(PlatePositions, Params, PlateEnd, DebugDrawTolerance) == INDEX_NONE
+				&& FindDrawnPosition(SheetPositions, Params, PlateEnd, DebugDrawTolerance) == INDEX_NONE)
+			{
+				DrawnSheet.Add(SheetIndex);
+				INFO("Sheet particle " << SheetIndex << " spring end on the plate at (" << PlateEnd.X << ", " << PlateEnd.Y << ", " << PlateEnd.Z << ")");
+				// The plate sits on its unmoved component, at world Z = 0 up to X = 60
+				CHECK(FMath::Abs(PlateEnd.Z) < DebugDrawTolerance);
+				CHECK(PlateEnd.X <= 60. + DebugDrawTolerance);
+			}
+		}
+	}
+	INFO("Sheet particles held by the plate = " << Held.Num() << ", joined by a drawn collision spring = " << DrawnSheet.Num());
+	CHECK(DrawnSheet.Num() == Held.Num());
+	CHECK(DrawnSheet.Includes(Held));
+}
+#endif // CHAOS_DEBUG_DRAW
 
 // Test: Asset collision sliding on a frictionless incline
 // Setup: The resting contact scene tilted by 30 degrees, the sheet starting 5 cm above the up-slope side of the plate

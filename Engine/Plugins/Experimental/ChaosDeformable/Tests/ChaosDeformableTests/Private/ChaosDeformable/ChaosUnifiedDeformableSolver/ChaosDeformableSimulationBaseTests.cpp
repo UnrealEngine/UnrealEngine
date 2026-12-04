@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common/ChaosDeformableTestHarness.h"
+#include "Common/ChaosDeformableRecordingDebugDraw.h"
 #include "Common/ChaosDeformableSolverTestFixture.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Chaos/PBDSphericalConstraint.h"
+#include "ChaosUnifiedDeformableSolver/ChaosDeformableDebugDraw.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableSimulationCloth.h"
 #include "ChaosUnifiedDeformableSolver/DeformableEvolution.h"
 #include "Math/Transform.h"
@@ -60,6 +63,38 @@ namespace ChaosDeformableTests::Private
 	{
 		return FMath::Abs(SolverTestDefaultGravityZ) * SolverTestDeltaTime * SolverTestDeltaTime * (float)(NumFrames * (NumFrames + 1)) * 0.5f;
 	}
+
+#if CHAOS_DEBUG_DRAW
+	/** The TeleportReset draw is the wire mesh of the current particle positions, colored by the request the solver just consumed. */
+	void CheckBaseTestTeleportResetDraw(FDeformableSolverTestScene& Scene, const Chaos::FDeformableSimulationCloth& Cloth, const FLinearColor& ExpectedColor)
+	{
+		const TConstArrayView<uint32> Indices = Scene.GetMesh(&Cloth).GetLOD(0).Indices;
+		const TConstArrayView<Chaos::Softs::FSolverVec3> Positions = Cloth.GetParticlePositions();
+		const FUnifiedDeformableDebugDrawParams Params = MakeWorldDebugDrawParams(Scene.GetSolver());
+		const FRecordingDebugDraw Draw = RecordDebugDraw(Scene, EDeformableDebugDraw::TeleportReset);
+		CHECK(Draw.GetLines().Num() == Indices.Num());
+		for (const FRecordingDebugDraw::FLine& Line : Draw.GetLines())
+		{
+			const int32 Start = FindDrawnPosition(Positions, Params, Line.Start, DebugDrawTolerance);
+			const int32 End = FindDrawnPosition(Positions, Params, Line.End, DebugDrawTolerance);
+			INFO("Drawn edge from particle " << Start << " to particle " << End);
+			REQUIRE(Start != INDEX_NONE);
+			REQUIRE(End != INDEX_NONE);
+			bool bIsTriangleEdge = false;
+			for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+			{
+				for (int32 Edge = 0; Edge < 3; ++Edge)
+				{
+					const int32 A = (int32)Indices[Index + Edge];
+					const int32 B = (int32)Indices[Index + (Edge + 1) % 3];
+					bIsTriangleEdge |= (A == Start && B == End) || (A == End && B == Start);
+				}
+			}
+			CHECK(bIsTriangleEdge);
+			CHECK(Line.Color.Equals(ExpectedColor));
+		}
+	}
+#endif
 }
 
 // Test: FDeformableSimulationBase solver membership through FUnifiedDeformableSolver add/remove/refresh/set
@@ -247,6 +282,8 @@ TEST_CASE("DeformableSimulationBaseRequests", "[ChaosDeformable][Deformable][uni
 		}
 #if CHAOS_DEBUG_DRAW
 		CHECK(Cloth->GetTimeSinceLastReset() == 0.f);
+		// Red: a reset this frame
+		CheckBaseTestTeleportResetDraw(Scene, *Cloth, FLinearColor(1.f, 0.f, 0.f, 1.f));
 #endif
 	}
 
@@ -286,6 +323,10 @@ TEST_CASE("DeformableSimulationBaseRequests", "[ChaosDeformable][Deformable][uni
 			CHECK((Delta - FSolverVec3(1000.f, 0.f, 0.f)).Size() < 1.e-2f);
 			CHECK((NewVelocities[Index] - Velocities[Index]).Size() < 1.e-3f);
 		}
+#if CHAOS_DEBUG_DRAW
+		// Green: a teleport this frame; drawn on the carried positions, 1000 cm away from the pre-teleport ones
+		CheckBaseTestTeleportResetDraw(Scene, *Cloth, FLinearColor(0.f, 1.f, 0.f, 1.f));
+#endif
 	}
 
 	SECTION("NoTeleportKeepsWorldPositions")
