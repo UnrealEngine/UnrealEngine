@@ -2984,7 +2984,7 @@ FOnDemandContentFilterSet FOnDemandIoStore::MakeContentFilterSet(
 		}
 	}
 
-	return FOnDemandContentFilterSet(MoveTemp(Filters), MoveTemp(ActiveFilters), ContainersForInstallation, MountId);
+	return FOnDemandContentFilterSet(MoveTemp(Filters), MoveTemp(ActiveFilters), ContainersForInstallation, MountId, PackageStoreBackend);
 }
 
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)

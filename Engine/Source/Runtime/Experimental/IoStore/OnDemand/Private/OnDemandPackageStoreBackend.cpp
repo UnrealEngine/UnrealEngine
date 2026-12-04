@@ -88,6 +88,12 @@ public:
 		return FindReferenceOnlySoftReferences(PackageId, OutPackageIds);
 	}
 
+	/** A reference-only package has no package chunk, so this store has no entries for any container */
+	virtual TOptional<bool> IsPackageInContainer(const FOnDemandContainer& Container, FPackageId PackageId) const override
+	{
+		return {};
+	}
+
 #if !UE_BUILD_SHIPPING
 	virtual FString GetContainerNameForPackage(FPackageId PackageId) const override
 	{
@@ -225,6 +231,7 @@ public:
 	virtual bool GetBasePackageStoreEntry(FPackageId PackageId, FPackageStoreEntry& OutBaseEntry) const override;
 #endif // WITH_EDITORONLY_DATA
 	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
+	virtual TOptional<bool> IsPackageInContainer(const FOnDemandContainer& Container, FPackageId PackageId) const override;
 #if !UE_BUILD_SHIPPING
 	virtual FString GetContainerNameForPackage(FPackageId PackageId) const override;
 #endif
@@ -241,15 +248,17 @@ private:
 	const FFilePackageStoreEntry* FindBaseStoreEntry(const FContainer& OptionalContainer, const FPackageId& PackageId) const;
 #endif // WITH_EDITORONLY_DATA
 
-	TWeakPtr<FOnDemandIoStore>	OnDemandIoStore;
-	TArray<FContainer>			Containers;
+	TWeakPtr<FOnDemandIoStore>						OnDemandIoStore;
+	TArray<FContainer>								Containers;
 #if WITH_EDITOR
 	/** Manual optional segment entry of each package, from the first optional segment (.o) container that has one, like the file package store. */
-	TMap<FPackageId, const FFilePackageStoreEntry*> OptionalSegmentEntries;
+	TMap<FPackageId, const FFilePackageStoreEntry*>	OptionalSegmentEntries;
 #endif // WITH_EDITOR
-	UE::FSharedMutex			EntriesMutex;
-	UE::FMutex					UpdateMutex;
-	std::atomic<bool>			bNeedsUpdate{false};
+
+	TMap<const FOnDemandContainer*, int32>			ContainerIndices;
+	UE::FSharedMutex								EntriesMutex;
+	UE::FMutex										UpdateMutex;
+	std::atomic<bool>								bNeedsUpdate{ false };
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -523,6 +532,37 @@ bool FOnDemandPackageStoreBackend::ContainsPackage(const FContainer& Container, 
 		: Container.EntryMap.Contains(PackageId);
 }
 
+TOptional<bool> FOnDemandPackageStoreBackend::IsPackageInContainer(const FOnDemandContainer& OnDemandContainer, FPackageId PackageId) const
+{
+	const int32* ContainerIndex = ContainerIndices.Find(&OnDemandContainer);
+	if (ContainerIndex == nullptr)
+	{
+		return {};
+	}
+
+	// A container without a header has no entries here, but can still have package chunks
+	const FContainer& Container = Containers[*ContainerIndex];
+	const FIoContainerHeaderView& ContainerHeader = OnDemandContainer.ContainerHeader;
+	if (ContainerHeader.PackageIds.IsEmpty())
+	{
+		return {};
+	}
+
+	if (Container.bReadInPlace)
+	{
+		// The header hash does not cover the chunk IDs, so the package chunk is looked up too
+		const int32 PackageIndex = OnDemandContainer.PackageLookup.FindPackageIndex(ContainerHeader, PackageId);
+		return PackageIndex != INDEX_NONE
+			&& OnDemandContainer.PackageLookup.FindPackageChunkIndex(PackageIndex, PackageId, OnDemandContainer.ChunkIds) != INDEX_NONE;
+	}
+	else
+	{
+		// UpdateLookupTables requires a package chunk for every package in EntryMap. DeserializeContainerHeader marks the
+		// packages of a patched container without a package chunk as deleted, and those are not in EntryMap.
+		return Container.EntryMap.Contains(PackageId);
+	}
+}
+
 bool FOnDemandPackageStoreBackend::FindPackageEntry(
 	const FPackageId& PackageId,
 	FPackageStoreEntry& OutPackageStoreEntry,
@@ -596,9 +636,11 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 	check(EntriesMutex.IsLocked());
 	SetReferenceOnlyPackages(MountedContainers);
 	Containers.Empty(MountedContainers.Num());
+	ContainerIndices.Empty(MountedContainers.Num());
 
 	for (int32 ContainerIdx = 0; const FSharedOnDemandContainer& MountedContainer : MountedContainers)
 	{
+		ContainerIndices.Add(MountedContainer.Get(), Containers.Num());
 		FContainer& Container			= Containers.AddDefaulted_GetRef();
 		Container.Container				= MountedContainer;
 #if WITH_EDITORONLY_DATA
@@ -840,6 +882,27 @@ TEST_CASE("IoStore::OnDemand::PackageStoreBackend::RefOnlyPackages", "[IoStoreOn
 
 		CHECK(Store.GetPackageStoreEntryInternal(PackageId, Entry) == EPackageStoreEntryStatus::Missing);
 		CHECK(Store.GetSoftReferences(PackageId, SoftPackageIds).IsEmpty());
+		CHECK(Store.IsPackageInContainer(*MakeContainer(MakeHeader(true)), PackageId).IsSet() == false);
+	}
+
+	SECTION("Packages are found in the containers that have their package chunk")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(MakeHeader(true));
+		FSharedOnDemandContainer UnknownContainer = MakeContainer(MakeHeader(true));
+		FOnDemandPackageStoreBackendTestAccess::UpdateLookupTables(Backend, { Container });
+
+		CHECK(Backend.IsPackageInContainer(*Container, PackageId) == TOptional<bool>(true));
+		CHECK(Backend.IsPackageInContainer(*Container, RefOnlyId) == TOptional<bool>(false));
+		CHECK(Backend.IsPackageInContainer(*Container, UnknownId) == TOptional<bool>(false));
+		CHECK(Backend.IsPackageInContainer(*UnknownContainer, PackageId).IsSet() == false);
+	}
+
+	SECTION("A container without a header is not answered for")
+	{
+		FSharedOnDemandContainer Container = MakeContainer(FIoContainerHeader());
+		FOnDemandPackageStoreBackendTestAccess::UpdateLookupTables(Backend, { Container });
+
+		CHECK(Backend.IsPackageInContainer(*Container, PackageId).IsSet() == false);
 	}
 }
 

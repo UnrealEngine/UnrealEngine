@@ -13,9 +13,12 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+class FIoChunkId;
+
 namespace UE::IoStore
 {
 
+class IOnDemandPackageStoreBackend;
 struct FOnDemandContainer;
 using FSharedOnDemandContainer = TSharedPtr<FOnDemandContainer, ESPMode::ThreadSafe>;
 
@@ -66,6 +69,7 @@ TArray<const FOnDemandContentFilter*> GetActiveContentFilters(
 /**
  * The active content filters for a single request, resolved against the containers considered for installation.
  * Containers mounted with RequestMountId are exempt, so installing filtered content by its own MountId still works.
+ * With a PackageStore, FindFilter(FPackageId) must be called in a package store read scope.
  */
 class FOnDemandContentFilterSet
 {
@@ -75,7 +79,8 @@ public:
 		FSharedOnDemandContentFilters InFilters,
 		TArray<const FOnDemandContentFilter*>&& InActiveFilters,
 		const TSet<FSharedOnDemandContainer>& Containers,
-		FStringView InRequestMountId);
+		FStringView InRequestMountId,
+		TSharedPtr<const IOnDemandPackageStoreBackend> InPackageStore = nullptr);
 
 	bool IsEmpty() const
 	{
@@ -100,6 +105,9 @@ private:
 
 	const TSet<FPackageId>& GetExemptPackages() const;
 
+	/** Asks PackageStore if it has the container, else searches the container's chunk IDs */
+	bool ContainsPackage(const FOnDemandContainer& Container, FPackageId PackageId, const FIoChunkId& PackageChunkId) const;
+
 	/** Keeps ActiveFilters alive */
 	FSharedOnDemandContentFilters			Filters;
 	TArray<const FOnDemandContentFilter*>	ActiveFilters;
@@ -113,6 +121,7 @@ private:
 	TMap<FPackageId, FName>					FilteredTagSetPackages;
 	TMap<FPackageId, FName>					FilteredRefOnlyPackages;
 	FString									RequestMountId;
+	TSharedPtr<const IOnDemandPackageStoreBackend>	PackageStore;
 };
 
 } // namespace UE::IoStore

@@ -13,6 +13,7 @@
 #include "Misc/Parse.h"
 #include "Misc/StringBuilder.h"
 #include "OnDemandIoStore.h"
+#include "OnDemandPackageStoreBackend.h"
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
 #include "TestHarness.h"
@@ -340,10 +341,12 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 	FSharedOnDemandContentFilters InFilters,
 	TArray<const FOnDemandContentFilter*>&& InActiveFilters,
 	const TSet<FSharedOnDemandContainer>& Containers,
-	FStringView InRequestMountId)
+	FStringView InRequestMountId,
+	TSharedPtr<const IOnDemandPackageStoreBackend> InPackageStore)
 	: Filters(MoveTemp(InFilters))
 	, ActiveFilters(MoveTemp(InActiveFilters))
 	, RequestMountId(InRequestMountId)
+	, PackageStore(MoveTemp(InPackageStore))
 {
 	if (ActiveFilters.IsEmpty())
 	{
@@ -422,7 +425,7 @@ const TSet<FPackageId>& FOnDemandContentFilterSet::GetExemptPackages() const
 		{
 			// A header can list a package without holding it, such as a deleted package of a patch container; only
 			// add based on chunk residence (instead of appending the entire package ID list).
-			if (Container->FindChunkEntryIndex(CreatePackageDataChunkId(PackageId)) != INDEX_NONE)
+			if (ContainsPackage(*Container, PackageId, CreatePackageDataChunkId(PackageId)))
 			{
 				Packages.Add(PackageId);
 			}
@@ -468,7 +471,7 @@ FName FOnDemandContentFilterSet::FindFilter(FPackageId PackageId) const
 		const FIoChunkId ChunkId = CreatePackageDataChunkId(PackageId);
 		for (const FFilteredContainer& FilteredContainer : FilteredContainers)
 		{
-			if (FilteredContainer.Container->FindChunkEntryIndex(ChunkId) != INDEX_NONE)
+			if (ContainsPackage(*FilteredContainer.Container, PackageId, ChunkId))
 			{
 				return FilteredContainer.FilterName;
 			}
@@ -476,6 +479,21 @@ FName FOnDemandContentFilterSet::FindFilter(FPackageId PackageId) const
 	}
 
 	return NAME_None;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FOnDemandContentFilterSet::ContainsPackage(const FOnDemandContainer& Container, FPackageId PackageId, const FIoChunkId& PackageChunkId) const
+{
+	if (PackageStore.IsValid())
+	{
+		if (const TOptional<bool> IsInContainer = PackageStore->IsPackageInContainer(Container, PackageId); IsInContainer.IsSet())
+		{
+			checkSlow(IsInContainer.GetValue() == (Container.FindChunkEntryIndex(PackageChunkId) != INDEX_NONE));
+			return IsInContainer.GetValue();
+		}
+	}
+
+	return Container.FindChunkEntryIndex(PackageChunkId) != INDEX_NONE;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
