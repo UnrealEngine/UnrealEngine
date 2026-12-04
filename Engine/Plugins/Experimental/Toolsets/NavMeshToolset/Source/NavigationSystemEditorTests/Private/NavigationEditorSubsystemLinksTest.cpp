@@ -8,6 +8,7 @@
 
 #include "AbstractNavData.h"
 #include "AI/Navigation/NavLinkDefinition.h"
+#include "AI/NavigationModifier.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/BoxComponent.h"
 #include "Detour/DetourNavMesh.h"
@@ -18,6 +19,7 @@
 #include "NavigationEditorTestEnvironment.h"
 #include "NavigationScriptingTestUtils.h"
 #include "NavigationSystem.h"
+#include "NavigationSystemTypes.h"
 #include "Scripting/NavigationEditorSubsystem.h"
 
 using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
@@ -47,15 +49,24 @@ struct FAuthoredLink
 	ENavLinkDirection::Type Direction = ENavLinkDirection::BothWays;
 };
 
-// The link as the default link processor bakes it, which swaps the ends of a RightToLeft link.
-FAuthoredLink ToBaked(const FAuthoredLink& Authored)
+// The link as the registered link processor bakes it for Owner; processors swap the ends of a RightToLeft link, and some also
+// rewrite its direction.
+FAuthoredLink ToBaked(FAutomationTestBase& Test, const AActor& Owner, const FAuthoredLink& Authored)
 {
-	FAuthoredLink Baked = Authored;
-	if (Authored.Direction == ENavLinkDirection::RightToLeft)
+	FNavigationLink Link(Authored.Left, Authored.Right);
+	Link.Direction = Authored.Direction;
+	FCompositeNavModifier Modifier;
+	NavigationHelper::ProcessNavLinkAndAppend(&Modifier, NavigationHelper::FNavLinkOwnerData(Owner), { Link });
+	const TArray<FSimpleLinkNavModifier>& Processed = Modifier.GetSimpleLinks();
+	if (Processed.Num() != 1 || Processed[0].Links.Num() != 1)
 	{
-		Swap(Baked.Left, Baked.Right);
+		Test.AddError(FString::Printf(TEXT("The link processor emitted %d simple link modifiers with %d point links for one point link")
+			, Processed.Num(), Processed.Num() > 0 ? Processed[0].Links.Num() : 0));
+		return Authored;
 	}
-	return Baked;
+	const FNavigationLink& BakedLink = Processed[0].Links[0];
+	const FTransform& LocalToWorld = Processed[0].LocalToWorld;
+	return { LocalToWorld.TransformPosition(BakedLink.Left), LocalToWorld.TransformPosition(BakedLink.Right), BakedLink.Direction };
 }
 
 // ENavMeshLinkDirection mirrors ENavLinkDirection value for value.
@@ -132,7 +143,7 @@ ANavLinkProxy* PlaceLinks(FAutomationTestBase& Test, FNavMeshTestEnvironment& En
 }
 
 // The three links the listing and radius tests use: one per direction, one per row.
-bool PlaceThreeLinks(FAutomationTestBase& Test, FNavMeshTestEnvironment& Environment, TArray<FAuthoredLink>& OutAuthored)
+ANavLinkProxy* PlaceThreeLinks(FAutomationTestBase& Test, FNavMeshTestEnvironment& Environment, TArray<FAuthoredLink>& OutAuthored)
 {
 	const ENavLinkDirection::Type Directions[NumLinkRows] = { ENavLinkDirection::BothWays, ENavLinkDirection::LeftToRight
 		, ENavLinkDirection::RightToLeft };
@@ -141,10 +152,10 @@ bool PlaceThreeLinks(FAutomationTestBase& Test, FNavMeshTestEnvironment& Environ
 	{
 		if (!MakeLinkAcrossTileBorder(Test, *Environment.NavMesh, LinkRowsY[Index], Directions[Index], OutAuthored.AddDefaulted_GetRef()))
 		{
-			return false;
+			return nullptr;
 		}
 	}
-	return PlaceLinks(Test, Environment, OutAuthored) != nullptr;
+	return PlaceLinks(Test, Environment, OutAuthored);
 }
 
 const FNavMeshLinkInfo* FindByLeft(const TArray<FNavMeshLinkInfo>& Links, const FVector& Left)
@@ -240,7 +251,8 @@ bool FNavigationEditorSubsystem_AuthoredLinksAreListed::RunTest(const FString& P
 	UWorld* World = Environment.World;
 
 	TArray<LinksTest::FAuthoredLink> Authored;
-	if (!LinksTest::PlaceThreeLinks(*this, Environment, Authored))
+	const ANavLinkProxy* Proxy = LinksTest::PlaceThreeLinks(*this, Environment, Authored);
+	if (Proxy == nullptr)
 	{
 		return false;
 	}
@@ -251,9 +263,11 @@ bool FNavigationEditorSubsystem_AuthoredLinksAreListed::RunTest(const FString& P
 	TestEqual(TEXT("One record per authored link"), Links.Num(), Authored.Num());
 
 	const float SnapRadius = FNavigationLink().SnapRadius;
+	TArray<FString> BakedDirectionValues;
 	for (const LinksTest::FAuthoredLink& AuthoredLink : Authored)
 	{
-		const LinksTest::FAuthoredLink Link = LinksTest::ToBaked(AuthoredLink);
+		const LinksTest::FAuthoredLink Link = LinksTest::ToBaked(*this, *Proxy, AuthoredLink);
+		BakedDirectionValues.Add(LexToString(static_cast<int32>(LinksTest::ToRecordDirection(Link.Direction))));
 		// matching by Left also pins the pairing of drawn and authored data: a mispairing swaps directions between records
 		const FNavMeshLinkInfo* Record = LinksTest::FindByLeft(Links, Link.Left);
 		if (!TestNotNull(*FString::Printf(TEXT("A record has the baked Left %s"), *Link.Left.ToString()), Record))
@@ -261,7 +275,7 @@ bool FNavigationEditorSubsystem_AuthoredLinksAreListed::RunTest(const FString& P
 			continue;
 		}
 		TestTrue(TEXT("Right is the baked Right"), Record->Right.Equals(Link.Right, LinksTest::PositionTolerance));
-		TestTrue(TEXT("Direction is the authored direction"), Record->Direction == LinksTest::ToRecordDirection(Link.Direction));
+		TestTrue(TEXT("Direction is the baked direction"), Record->Direction == LinksTest::ToRecordDirection(Link.Direction));
 		TestTrue(TEXT("AreaClass is the link's area"), Record->AreaClass.Get() == UNavArea_Default::StaticClass());
 		TestFalse(TEXT("An authored link is not generated"), Record->bGenerated);
 		TestFalse(TEXT("An authored link is not disabled by the generator"), Record->bDisabledByGenerator);
@@ -273,7 +287,7 @@ bool FNavigationEditorSubsystem_AuthoredLinksAreListed::RunTest(const FString& P
 			, FVector::DistSquared2D(Record->Start, ExpectedStart) <= FMath::Square(SnapRadius));
 	}
 
-	RunPython(*this, TEXT(
+	RunPython(*this, FString::Printf(TEXT(
 		"world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()\n"
 		"links = unreal.NavigationEditorSubsystem.get_nav_mesh_links(world)\n"
 		"assert len(links) == 3, len(links)\n"
@@ -288,15 +302,13 @@ bool FNavigationEditorSubsystem_AuthoredLinksAreListed::RunTest(const FString& P
 		"    assert link.generated is False\n"
 		"    assert link.disabled_by_generator is False\n"
 		"    assert link.both_ends_connected is True\n"
-		"for direction in (unreal.NavMeshLinkDirection.BOTH_WAYS, unreal.NavMeshLinkDirection.LEFT_TO_RIGHT,\n"
-		"                  unreal.NavMeshLinkDirection.RIGHT_TO_LEFT):\n"
-		"    assert direction in directions, direction\n"
+		"assert sorted(direction.value for direction in directions) == sorted([%s]), directions\n"
 		"try:\n"
 		"    links[0].start = unreal.Vector(0.0, 0.0, 0.0)\n"
 		"except Exception:\n"
 		"    pass\n"
 		"else:\n"
-		"    raise AssertionError('a record field is read-only')\n"));
+		"    raise AssertionError('a record field is read-only')\n"), *FString::Join(BakedDirectionValues, TEXT(", "))));
 
 	return !HasAnyErrors();
 }
@@ -327,7 +339,8 @@ bool FNavigationEditorSubsystem_UnconnectedEndIsReported::RunTest(const FString&
 	{
 		Link.Right.Z += RaisedRightHeight;
 	}
-	if (LinksTest::PlaceLinks(*this, Environment, Authored) == nullptr)
+	const ANavLinkProxy* Proxy = LinksTest::PlaceLinks(*this, Environment, Authored);
+	if (Proxy == nullptr)
 	{
 		return false;
 	}
@@ -338,7 +351,7 @@ bool FNavigationEditorSubsystem_UnconnectedEndIsReported::RunTest(const FString&
 	TestEqual(TEXT("One record per authored link"), Links.Num(), Authored.Num());
 	for (const LinksTest::FAuthoredLink& AuthoredLink : Authored)
 	{
-		const LinksTest::FAuthoredLink Link = LinksTest::ToBaked(AuthoredLink);
+		const LinksTest::FAuthoredLink Link = LinksTest::ToBaked(*this, *Proxy, AuthoredLink);
 		const FNavMeshLinkInfo* Record = LinksTest::FindByLeft(Links, Link.Left);
 		if (!TestNotNull(*FString::Printf(TEXT("A record has the baked Left %s"), *Link.Left.ToString()), Record))
 		{
@@ -346,7 +359,7 @@ bool FNavigationEditorSubsystem_UnconnectedEndIsReported::RunTest(const FString&
 		}
 		TestFalse(TEXT("A link with a raised end does not have both ends connected"), Record->bBothEndsConnected);
 		TestTrue(TEXT("Right is the baked Right"), Record->Right.Equals(Link.Right, LinksTest::PositionTolerance));
-		TestTrue(TEXT("Direction is the authored direction"), Record->Direction == LinksTest::ToRecordDirection(Link.Direction));
+		TestTrue(TEXT("Direction is the baked direction"), Record->Direction == LinksTest::ToRecordDirection(Link.Direction));
 	}
 	return !HasAnyErrors();
 }
