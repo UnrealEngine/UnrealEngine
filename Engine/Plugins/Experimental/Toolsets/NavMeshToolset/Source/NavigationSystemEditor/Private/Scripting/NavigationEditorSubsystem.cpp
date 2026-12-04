@@ -6,7 +6,9 @@
 #include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineGlobals.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
@@ -38,6 +40,7 @@
 #if WITH_RECAST
 #include "Detour/DetourNavMesh.h"
 #include "NavMesh/RecastHelpers.h"
+#include "NavMesh/RecastInternalDebugData.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationEditorSubsystem)
@@ -865,6 +868,177 @@ bool UNavigationEditorSubsystem::IsCrowdVisualLoggingEnabled()
 {
 	const IConsoleVariable* CVar = UE::NavigationEditor::Private::FindCrowdVisualLoggingVariableOrRaise();
 	return CVar && CVar->GetInt() != 0;
+}
+
+UGameViewportClient* UNavigationEditorSubsystem::GetGameViewportOrRaise(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
+		return nullptr;
+	}
+	if (World->WorldType == EWorldType::Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World is an editor world, which has no game viewport; the EditorAppToolset ")
+			TEXT("SetShowFlag tool sets the level editor viewport's Navigation show flag"));
+		return nullptr;
+	}
+	UGameViewportClient* GameViewport = World->GetGameViewport();
+	if (GameViewport == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no game viewport"), *World->GetPathName()));
+	}
+	return GameViewport;
+}
+
+void UNavigationEditorSubsystem::SetNavigationShownInGame(UWorld* World, const bool bShown)
+{
+	UGameViewportClient* GameViewport = GetGameViewportOrRaise(World);
+	if (GameViewport == nullptr)
+	{
+		return;
+	}
+	// what UGameViewportClient::HandleShowCommand does for show Navigation, with the flag set rather than toggled
+#if UE_BUILD_SHIPPING
+	if (World->GetNetMode() != NM_Standalone || GEngine->GetWorldContextFromWorldChecked(World).PendingNetGame != nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("A Shipping build refuses show flags in a networked game"));
+		return;
+	}
+	GDisallowNetworkTravel = true;
+#endif // UE_BUILD_SHIPPING
+	GameViewport->EngineShowFlags.SetNavigation(bShown);
+	GameViewport->VerifyPathRenderingComponents();
+}
+
+bool UNavigationEditorSubsystem::IsNavigationShownInGame(UWorld* World)
+{
+	const UGameViewportClient* GameViewport = GetGameViewportOrRaise(World);
+	return GameViewport && GameViewport->EngineShowFlags.Navigation;
+}
+
+void UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(ARecastNavMesh* NavMesh, const FIntPoint Tile)
+{
+	if (!IsValid(NavMesh))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("NavMesh must not be null or destroyed"));
+		return;
+	}
+#if WITH_RECAST && UE_DEBUG_RECORDING_USING_VLOG && ENABLE_VISUAL_LOG && RECAST_INTERNAL_DEBUG_DATA
+	if (NavMesh->GetWorld() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in a world"), *NavMesh->GetPathName()));
+		return;
+	}
+	const TMap<FIntPoint, FRecastInternalDebugData>* DebugDataMap = NavMesh->GetDebugDataMap();
+	const FRecastInternalDebugData* Data = DebugDataMap ? DebugDataMap->Find(Tile) : nullptr;
+	if (Data == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s holds no debug data for tile (%d, %d); it is kept for tiles ")
+			TEXT("generated since the navmesh was loaded, so rebuild"), *NavMesh->GetName(), Tile.X, Tile.Y));
+		return;
+	}
+	if (!FVisualLogger::IsRecording())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The Visual Logger is not recording; the dump is written only into a recording"));
+		return;
+	}
+	if (GEngine && GEngine->bDisableAILogging)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AI logging is disabled (UEngine::bDisableAILogging); the Visual Logger takes no entries"));
+		return;
+	}
+
+	// the vertex, color and index counts the viewport's drawing relies on
+	const int32 NumTriangleVertices = Data->TriangleVertices.Num();
+	bool bConsistent = Data->TriangleColors.Num() == NumTriangleVertices && Data->TriangleIndices.Num() % 3 == 0
+		&& Data->LineColors.Num() == Data->LineVertices.Num() && Data->LineVertices.Num() % 2 == 0
+		&& Data->PointColors.Num() == Data->PointVertices.Num() && Data->Labels.Num() == Data->LabelVertices.Num();
+	for (const uint32 VertexIndex : Data->TriangleIndices)
+	{
+		bConsistent &= VertexIndex < static_cast<uint32>(NumTriangleVertices);
+	}
+	if (!bConsistent)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Debug data of tile (%d, %d) is inconsistent: %d triangle vertices, %d colors, ")
+			TEXT("%d indices; %d line vertices, %d colors; %d point vertices, %d colors; %d label positions, %d labels"), Tile.X, Tile.Y
+			, NumTriangleVertices, Data->TriangleColors.Num(), Data->TriangleIndices.Num(), Data->LineVertices.Num(), Data->LineColors.Num()
+			, Data->PointVertices.Num(), Data->PointColors.Num(), Data->LabelVertices.Num(), Data->Labels.Num()));
+		return;
+	}
+
+	FVisualLogEntry* Entry = FVisualLogger::GetEntryToWrite(NavMesh, LogNavigation);
+	if (Entry == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The Visual Logger did not take the entry: LogNavigation at Log verbosity is not recorded ")
+			TEXT("(record filter, block-all or allow-list, recording verbosity cap), or no entry could be created for the navmesh"));
+		return;
+	}
+	const FName Category = LogNavigation.GetCategoryName();
+	constexpr ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
+
+	// one mesh per color, a triangle taking its first vertex's color, as the viewport splits it
+	struct FColoredMesh
+	{
+		TArray<FVector> Vertices;
+		TArray<int32> Indices;
+	};
+	TMap<FColor, FColoredMesh> Meshes;
+	const int32 NumTriangles = Data->TriangleIndices.Num() / 3;
+	for (int32 Index = 0; Index < Data->TriangleIndices.Num(); Index += 3)
+	{
+		FColoredMesh& Mesh = Meshes.FindOrAdd(Data->TriangleColors[Data->TriangleIndices[Index]]);
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			Mesh.Indices.Add(Mesh.Vertices.Add(Data->TriangleVertices[Data->TriangleIndices[Index + Corner]]));
+		}
+	}
+	for (const TPair<FColor, FColoredMesh>& Pair : Meshes)
+	{
+		Entry->AddMesh(Pair.Value.Vertices, Pair.Value.Indices, Category, Verbosity, Pair.Key);
+	}
+
+	// a segment element and a point element draw every pair, or every point, they hold; a point element's Thickness is its radius
+	const auto AddPerColor = [Entry, &Category](const TArray<FVector>& Vertices, const TArray<FColor>& Colors, const int32 Stride
+		, const EVisualLoggerShapeElement Type, const uint16 Thickness)
+	{
+		TMap<FColor, FVisualLogShapeElement> Elements;
+		for (int32 Index = 0; Index + Stride <= Vertices.Num(); Index += Stride)
+		{
+			FVisualLogShapeElement* Element = Elements.Find(Colors[Index]);
+			if (Element == nullptr)
+			{
+				Element = &Elements.Add(Colors[Index], FVisualLogShapeElement(FString(), Colors[Index], Thickness, Category));
+				Element->Type = Type;
+				Element->Verbosity = Verbosity;
+			}
+			for (int32 Offset = 0; Offset < Stride; ++Offset)
+			{
+				Element->Points.Add(Vertices[Index + Offset]);
+			}
+		}
+		for (const TPair<FColor, FVisualLogShapeElement>& Pair : Elements)
+		{
+			Entry->AddElement(Pair.Value);
+		}
+	};
+	AddPerColor(Data->LineVertices, Data->LineColors, /*Stride*/ 2, EVisualLoggerShapeElement::Segment, /*Thickness*/ 0);
+	AddPerColor(Data->PointVertices, Data->PointColors, /*Stride*/ 1, EVisualLoggerShapeElement::SinglePoint, /*world-space radius*/ 5);
+
+	for (int32 Index = 0; Index < Data->LabelVertices.Num(); ++Index)
+	{
+		Entry->AddWorldText(Data->LabelVertices[Index], Category, Verbosity, FColor::White, Data->Labels[Index]);
+	}
+
+	constexpr double SecondsToMilliseconds = 1000.;
+	Entry->AddText(FString::Printf(TEXT("%s tile (%d, %d) generation debug: %d triangles, %d line segments, %d points, %d labels; ")
+		TEXT("built in %.3f ms"), *NavMesh->GetName(), Tile.X, Tile.Y, NumTriangles, Data->LineVertices.Num() / 2, Data->PointVertices.Num()
+		, Data->LabelVertices.Num(), Data->BuildTime * SecondsToMilliseconds), Category, Verbosity);
+#else
+	UKismetSystemLibrary::RaiseScriptError(
+		TEXT("Navmesh tile debug dump is compiled out; it needs WITH_RECAST, UE_DEBUG_RECORDING_USING_VLOG, ENABLE_VISUAL_LOG ")
+		TEXT("and RECAST_INTERNAL_DEBUG_DATA"));
+#endif // WITH_RECAST && UE_DEBUG_RECORDING_USING_VLOG && ENABLE_VISUAL_LOG && RECAST_INTERNAL_DEBUG_DATA
 }
 
 TArray<FNavMeshLinkInfo> UNavigationEditorSubsystem::GetNavMeshLinks(UWorld* World, const FName AgentName)

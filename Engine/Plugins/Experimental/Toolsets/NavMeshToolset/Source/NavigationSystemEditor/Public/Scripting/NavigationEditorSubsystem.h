@@ -15,6 +15,7 @@ class ARecastNavMesh;
 class USplineComponent;
 class USplineNavModifierComponent;
 class UAsyncFunctionResultNavigationBuild;
+class UGameViewportClient;
 class UNavigationSystemV1;
 class UWorld;
 
@@ -290,6 +291,53 @@ public:
 	static NAVIGATIONSYSTEMEDITOR_API bool IsCrowdVisualLoggingEnabled();
 
 	/**
+	 * Shows or hides navigation in World's game viewport, as the console command show Navigation toggles it there: sets the viewport's
+	 * Navigation show flag and gives the default navigation data a rendering component when it has none.
+	 * In a Shipping build a call in a standalone game, showing or hiding, also disallows network travel until the process restarts,
+	 * as the console command does.
+	 * The flag belongs to the viewport, so it persists while the viewport does and applies to whichever world the viewport shows.
+	 * The level editor viewport's Navigation show flag is the EditorAppToolset SetShowFlag tool's.
+	 * Raises a script error when World is null or destroyed, is an editor world, or has no game viewport
+	 * (a dedicated server, or a world not shown in a viewport); in a Shipping build also when World is not standalone or a net game is pending.
+	 * @param World a Play In Editor or game world shown in a game viewport
+	 * @param bShown true to draw navigation
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API void SetNavigationShownInGame(UWorld* World, bool bShown);
+
+	/**
+	 * Whether World's game viewport draws navigation: its Navigation show flag, which show Navigation toggles.
+	 * Same raises as SetNavigationShownInGame, except the Shipping networked-game refusal: reading is allowed there.
+	 * @param World a Play In Editor or game world shown in a game viewport
+	 * @return the viewport's Navigation show flag; false after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API bool IsNavigationShownInGame(UWorld* World);
+
+	/**
+	 * Appends the generation debug data NavMesh kept for Tile to NavMesh's Visual Logger entry for the current frame, under LogNavigation at Log;
+	 * dumps in one frame, and NavMesh's other logging in that frame, share the entry.
+	 * The data is what the viewport draws for the tile with Tile Generation Debug on, at the positions generation produced (without the
+	 * navmesh's Draw Offset). Triangles go in as one mesh per color, lines as one segment set per color, points as one point set per color,
+	 * labels as world texts, and a text line counts each and gives the tile's build time.
+	 * Select the tile and its stages in NavMesh's tile_generation_debug (get_editor_property, edit the copy, set_editor_property),
+	 * then rebuild. The data holds the stages selected when the tile was last generated; a tile outside the selection keeps only its
+	 * build times, so its entry has the text line and no shapes. As in the viewport, data kept after Tile Generation Debug is turned off,
+	 * and data for the tile the ai.nav.GNavmeshDebugTileX/Y console variables select, is written too.
+	 * Large tiles with heightfield stages selected make large entries.
+	 * Read it back with LogVisualizerSubsystem.get_owner_name(NavMesh) and get_entries filtered to the LogNavigation category, which needs the
+	 * Log Visualizer window open or its data capture on while the entry is written.
+	 * Raises a script error when NavMesh is null or destroyed or not in a world, it holds no debug data for Tile (not generated since
+	 * the navmesh was loaded or created, or removed since), the Visual Logger is not recording, AI logging is disabled, the data is
+	 * inconsistent, the Visual Logger did not take the entry (LogNavigation at Log is not recorded), or the dump is compiled out (it needs
+	 * WITH_RECAST, UE_DEBUG_RECORDING_USING_VLOG, ENABLE_VISUAL_LOG and RECAST_INTERNAL_DEBUG_DATA, which Shipping and Test builds lack).
+	 * @param NavMesh the navmesh whose tile debug data is written
+	 * @param Tile the tile's X and Y coordinates, as Draw Tile Labels shows them
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API void DumpNavMeshTileDebugToVisualLogger(ARecastNavMesh* NavMesh, FIntPoint Tile);
+
+	/**
 	 * The links baked into World's navmesh, authored point links and generated jump links alike, as the viewport draws them with
 	 * Show > Navigation: one record per link of every navmesh tile the draw covers (active tiles only when generation is
 	 * restricted to them). A jump config with both a down and an up area yields two records between the same two points,
@@ -349,6 +397,9 @@ private:
 
 	/** The project's navigation system class default object, writable; null after raising a script error when it is not a NavigationSystemV1. */
 	static UNavigationSystemV1* GetProjectNavigationSystemDefaultsOrRaise();
+
+	/** World's game viewport; null after raising a script error when World is null or destroyed, is an editor world, or has none. */
+	static UGameViewportClient* GetGameViewportOrRaise(UWorld* World);
 
 	/** World's navigation system; null after raising a script error when World is null or destroyed or has none. */
 	static UNavigationSystemV1* GetNavigationSystemOrRaise(UWorld* World);

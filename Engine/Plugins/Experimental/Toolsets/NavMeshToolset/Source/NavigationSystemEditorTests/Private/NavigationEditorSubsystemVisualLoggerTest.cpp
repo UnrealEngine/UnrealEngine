@@ -20,6 +20,10 @@
 #include "Templates/UnrealTemplate.h"
 #include "VisualLogger/VisualLogger.h"
 
+#if WITH_RECAST
+#include "NavMesh/RecastInternalDebugData.h"
+#endif
+
 using UE::Navigation::ScriptingTestUtils::CaptureScriptError;
 using UE::Navigation::ScriptingTestUtils::EPythonTestOutcome;
 using UE::Navigation::ScriptingTestUtils::RunPython;
@@ -400,6 +404,180 @@ bool FNavigationSystem_NavigationDataDumpWithoutNavigationSystem::RunTest(const 
 
 	return !HasAnyErrors();
 }
+
+#if RECAST_INTERNAL_DEBUG_DATA
+//----------------------------------------------------------------------//
+// DumpNavMeshTileDebugToVisualLogger
+//----------------------------------------------------------------------//
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationEditorSubsystem_DumpNavMeshTileDebug,
+	"System.Navigation.Scripting.Debug.DumpNavMeshTileDebug",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavigationEditorSubsystem_DumpNavMeshTileDebug::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return Environment.bSkipped;
+	}
+	ARecastNavMesh* NavMesh = Environment.NavMesh;
+	int32 TileX = 0;
+	int32 TileY = 0;
+	if (!TestTrue(TEXT("The navmesh origin lies in a tile"), NavMesh->GetNavMeshTileXY(Environment.NavMeshOrigin, TileX, TileY)))
+	{
+		return false;
+	}
+	const FIntPoint Tile(TileX, TileY);
+	// the next tile along X is built (the floor spans several tiles) but outside the selection
+	const FIntPoint UnselectedTile(TileX + 1, TileY);
+
+	FRecastNavMeshTileGenerationDebug& Debug = NavMesh->TileGenerationDebug;
+	Debug.bEnabled = true;
+	Debug.TileCoordinate = FIntVector(TileX, TileY, 0);
+	Debug.bCompactHeightfield = true;
+	Debug.bTileCacheContours = true;
+	Debug.bTileCachePolyMesh = true;
+	Environment.NavSys->Build();
+	const TMap<FIntPoint, FRecastInternalDebugData>* DebugDataMap = NavMesh->GetDebugDataMap();
+	if (!TestTrue(TEXT("The rebuild kept debug data for the selected tile"), DebugDataMap && DebugDataMap->Contains(Tile))
+		|| !TestTrue(TEXT("The rebuild kept debug data for the unselected tile"), DebugDataMap && DebugDataMap->Contains(UnselectedTile)))
+	{
+		return false;
+	}
+
+	FNavigationDumpTestDevice Device(NavMesh);
+	const FScopedVisualLogDevice DeviceScope(Device);
+	{
+		const FScopedNavigationRecording Recording;
+		const FString Error = CaptureScriptError([NavMesh, &Tile]()
+		{
+			UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(NavMesh, Tile);
+		});
+		TestTrue(TEXT("Dumping the selected tile raises nothing"), Error.IsEmpty());
+	}
+	TestEqual(TEXT("The dump writes one entry on the navmesh's row"), Device.NumOwnerEntries, 1);
+	TestTrue(TEXT("The entry holds the selected stages' LogNavigation shapes"), Device.NumNavigationShapes > 0);
+
+	const int32 NumShapesBeforeUnselected = Device.NumNavigationShapes;
+	{
+		const FScopedNavigationRecording Recording;
+		const FString Error = CaptureScriptError([NavMesh, &UnselectedTile]()
+		{
+			UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(NavMesh, UnselectedTile);
+		});
+		TestTrue(TEXT("Dumping an unselected built tile raises nothing"), Error.IsEmpty());
+	}
+	TestEqual(TEXT("The unselected tile writes an entry"), Device.NumOwnerEntries, 2);
+	TestEqual(TEXT("The unselected tile's entry holds no shapes"), Device.NumNavigationShapes, NumShapesBeforeUnselected);
+
+	// as in the viewport, the data kept from the last build is written after Tile Generation Debug is turned off
+	Debug.bEnabled = false;
+	const int32 NumShapesBeforeKept = Device.NumNavigationShapes;
+	{
+		const FScopedNavigationRecording Recording;
+		const FString Error = CaptureScriptError([NavMesh, &Tile]()
+		{
+			UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(NavMesh, Tile);
+		});
+		TestTrue(TEXT("Dumping kept data with tile debug off raises nothing"), Error.IsEmpty());
+	}
+	TestEqual(TEXT("The kept data writes an entry"), Device.NumOwnerEntries, 3);
+	TestTrue(TEXT("The kept data's entry holds the selected stages' shapes"), Device.NumNavigationShapes > NumShapesBeforeKept);
+
+	const auto CaptureDumpError = [NavMesh](const FIntPoint DumpTile)
+	{
+		return CaptureScriptError([NavMesh, DumpTile]() { UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(NavMesh, DumpTile); });
+	};
+	{
+		const FScopedNavigationRecording Recording;
+		TestTrue(TEXT("A tile without data raises"), CaptureDumpError(FIntPoint(TileX + 1000, TileY)).Contains(TEXT("holds no debug data")));
+		const FString NullError = CaptureScriptError([&Tile]() { UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(nullptr, Tile); });
+		TestTrue(TEXT("A null navmesh raises"), NullError.Contains(TEXT("NavMesh must not be null")));
+	}
+	{
+		ARecastNavMesh* NavMeshOutsideWorld = NewObject<ARecastNavMesh>();
+		const FScopedNavigationRecording Recording;
+		const FString Error = CaptureScriptError([NavMeshOutsideWorld, &Tile]()
+		{
+			UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(NavMeshOutsideWorld, Tile);
+		});
+		TestTrue(TEXT("A navmesh outside a world raises"), Error.Contains(TEXT("is not in a world")));
+		NavMeshOutsideWorld->MarkAsGarbage();
+	}
+	{
+		// a triangle index past the vertices, which the viewport's drawing would read out of bounds
+		FRecastInternalDebugData Malformed;
+		Malformed.TriangleVertices.Add(FVector::ZeroVector);
+		Malformed.TriangleColors.Add(FColor::White);
+		Malformed.TriangleIndices = { 0, 0, 1 };
+		const FIntPoint MalformedTile(TileX + 1000, TileY + 1000);
+		NavMesh->AddTileDebugData(MalformedTile.X, MalformedTile.Y, Malformed);
+		{
+			const FScopedNavigationRecording Recording;
+			TestTrue(TEXT("Inconsistent data raises"), CaptureDumpError(MalformedTile).Contains(TEXT("is inconsistent")));
+		}
+		NavMesh->RemoveTileDebugData(MalformedTile.X, MalformedTile.Y);
+	}
+	{
+		const FScopedNavigationRecording Recording;
+		FVisualLogger::Get().SetIsRecording(false);
+		TestTrue(TEXT("Not recording raises"), CaptureDumpError(Tile).Contains(TEXT("not recording")));
+	}
+	{
+		const FScopedNavigationRecording Recording;
+		GEngine->bDisableAILogging = true;
+		TestTrue(TEXT("Disabled AI logging raises"), CaptureDumpError(Tile).Contains(TEXT("AI logging is disabled")));
+	}
+	{
+		const FScopedNavigationRecording Recording;
+		FVisualLogger::SetCategoryShouldRecord(LogNavigation.GetCategoryName(), false);
+		TestTrue(TEXT("A LogNavigation category that is not recorded raises"), CaptureDumpError(Tile).Contains(TEXT("did not take the entry")));
+	}
+	FVisualLogger::Get().Flush();
+	TestEqual(TEXT("No refused dump wrote an entry"), Device.NumOwnerEntries, 3);
+
+	// the Python surface: the settings written through set_editor_property, then the entry read back through the Log Visualizer's data capture
+	Debug = FRecastNavMeshTileGenerationDebug();
+	const EPythonTestOutcome SettingsOutcome = RunPython(*this, FString::Printf(TEXT(
+		"navmesh = unreal.find_object(None, '%s')\n"
+		"assert navmesh is not None\n"
+		"debug = navmesh.get_editor_property('tile_generation_debug')\n"
+		"debug.set_editor_property('enabled', True)\n"
+		"debug.set_editor_property('tile_coordinate', unreal.IntVector(%d, %d, 0))\n"
+		"debug.set_editor_property('tile_cache_poly_mesh', True)\n"
+		"navmesh.set_editor_property('tile_generation_debug', debug)\n"), *NavMesh->GetPathName(), TileX, TileY));
+	if (SettingsOutcome != EPythonTestOutcome::Passed)
+	{
+		return !HasAnyErrors();
+	}
+	TestTrue(TEXT("set_editor_property enables tile debug"), Debug.bEnabled != 0);
+	TestEqual(TEXT("set_editor_property selects the tile"), Debug.TileCoordinate, FIntVector(TileX, TileY, 0));
+	TestTrue(TEXT("set_editor_property selects the stage"), Debug.bTileCachePolyMesh != 0);
+	Environment.NavSys->Build();
+	{
+		const FScopedNavigationRecording Recording;
+		RunPython(*this, FString::Printf(TEXT(
+			"nav = unreal.NavigationEditorSubsystem\n"
+			"vl = unreal.LogVisualizerSubsystem\n"
+			"navmesh = unreal.find_object(None, '%s')\n"
+			"was_capturing = vl.is_data_capture_enabled()\n"
+			"vl.set_data_capture_enabled(True)\n"
+			"try:\n"
+			"    nav.dump_nav_mesh_tile_debug_to_visual_logger(navmesh, unreal.IntPoint(%d, %d))\n"
+			"    query = unreal.VisualLoggerEntryQuery()\n"
+			"    query.categories = [unreal.Name('LogNavigation')]\n"
+			"    result = vl.get_entries(vl.get_owner_name(navmesh), 0.0, 1.0e12, query)\n"
+			"    entries = [e for e in result.entries if any('generation debug' in l.line for l in e.entry.log_lines)]\n"
+			"    assert entries, 'no tile debug entry'\n"
+			"    assert len(entries[-1].entry.shapes) > 0, 'the tile debug entry has no shapes'\n"
+			"finally:\n"
+			"    vl.set_data_capture_enabled(was_capturing)\n"), *NavMesh->GetPathName(), TileX, TileY));
+	}
+
+	return !HasAnyErrors();
+}
+
+#endif // RECAST_INTERNAL_DEBUG_DATA
 
 #endif // WITH_RECAST && ENABLE_VISUAL_LOG && UE_DEBUG_RECORDING_USING_VLOG
 

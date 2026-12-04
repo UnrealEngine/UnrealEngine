@@ -28,7 +28,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationEditorSubsystem_ToolsAreStatic,
 bool FNavigationEditorSubsystem_ToolsAreStatic::RunTest(const FString& Parameters)
 {
 	// the editor subsystem dispatches tools without an instance, so every script-exposed function must be static
-	constexpr int32 ExpectedNumExposed = 19;
+	constexpr int32 ExpectedNumExposed = 22;
 	int32 NumExposed = 0;
 	for (TFieldIterator<UFunction> It(UNavigationEditorSubsystem::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
 	{
