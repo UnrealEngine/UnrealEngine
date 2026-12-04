@@ -55,6 +55,35 @@ FOnParameterUsersRemoved& OnParameterUsersRemoved()
 
 namespace ModuleAssetOperationsPrivate
 {
+	/** Whether a call added to the stack OutputNode ends can take NodeId, which no node of its graph may have already. */
+	bool CanUseNodeId(const UNiagaraNodeOutput& OutputNode, const FGuid& NodeId, FText& OutReason)
+	{
+		const UNiagaraGraph* Graph = OutputNode.GetNiagaraGraph();
+		if (NodeId.IsValid() && Graph != nullptr && Graph->Nodes.ContainsByPredicate([&NodeId](const UEdGraphNode* Node) { return Node != nullptr && Node->NodeGuid == NodeId; }))
+		{
+			OutReason = FText::Format(LOCTEXT("NodeIdTaken", "The node id {0} is already used in the stack's graph."), FText::FromString(NodeId.ToString(EGuidFormats::DigitsWithHyphens)));
+			return false;
+		}
+		return true;
+	}
+
+	/** Names a call the stack just added and gives it its id, before its inputs are set up, as the stack keys them by both. */
+	void ApplyCallIdentity(UNiagaraNodeFunctionCall& ModuleNode, const FString& CallName, const FGuid& NodeId)
+	{
+		if (!CallName.IsEmpty() && ModuleNode.GetFunctionName() != CallName)
+		{
+			ModuleNode.Modify();
+			ModuleNode.SuggestName(CallName, true);
+		}
+		if (NodeId.IsValid())
+		{
+			ModuleNode.Modify();
+			ModuleNode.NodeGuid = NodeId;
+			// The graph's cached traversal finds a call's inputs by node id, so it must be rebuilt for the new one.
+			ModuleNode.MarkNodeRequiresSynchronization(TEXT("AddModule set the node id"), true);
+		}
+	}
+
 	UNiagaraGraph* GetEmitterGraph(const FNiagaraEmitterHandle& Handle)
 	{
 		const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
@@ -420,7 +449,7 @@ bool FindStackEmitterHandle(const UNiagaraSystem& System, const UNiagaraNode& No
 	return false;
 }
 
-bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version)
+bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version, const FGuid& NodeId)
 {
 	const FText UsageName = StaticEnum<ENiagaraScriptUsage>()->GetDisplayNameTextByValue(static_cast<int64>(Usage));
 	const FGuid EmitterHandleId = EmitterHandle.GetId();
@@ -461,13 +490,17 @@ bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHa
 		OutReason = FText::Format(LOCTEXT("UnsupportedStack", "'{0}' cannot be added to the {1} stack; it supports {2}."), FText::FromString(ModuleScript.GetName()), UsageName, Supported.IsEmpty() ? LOCTEXT("NoStacks", "no stacks") : FText::FromString(Supported));
 		return false;
 	}
-	return ModuleAssetOperationsPrivate::CanStackTakeModuleAt(System, EmitterHandle, Usage, UsageId, Index, OutReason);
+	if (!ModuleAssetOperationsPrivate::CanStackTakeModuleAt(System, EmitterHandle, Usage, UsageId, Index, OutReason))
+	{
+		return false;
+	}
+	return ModuleAssetOperationsPrivate::CanUseNodeId(*FindStackOutputNode(System, EmitterHandle, Usage, UsageId), NodeId, OutReason);
 }
 
 UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, const FAddModuleOptions& Options, bool bShouldTransact)
 {
 	FText Reason;
-	if (!CanAddModule(System, EmitterHandle, Usage, UsageId, ModuleScript, Index, Reason, Options.Version))
+	if (!CanAddModule(System, EmitterHandle, Usage, UsageId, ModuleScript, Index, Reason, Options.Version, Options.NodeId))
 	{
 		return nullptr;
 	}
@@ -480,6 +513,7 @@ UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitte
 	Args.bFixupTargetIndex = Options.bFixupIndexForDependencies;
 	Args.VersionGuid = Options.Version;
 	UNiagaraNodeFunctionCall* ModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args);
+	ModuleAssetOperationsPrivate::ApplyCallIdentity(*ModuleNode, Options.CallName, Options.NodeId);
 	if (Options.InitializeInputs)
 	{
 		Options.InitializeInputs(*ModuleNode);
@@ -495,12 +529,13 @@ UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitte
 	return ModuleNode;
 }
 
-bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason)
+bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason, const FGuid& NodeId)
 {
 	TArray<FNiagaraVariable> Targets;
 	TArray<FString> Defaults;
 	return ModuleAssetOperationsPrivate::CanStackBelongTo(EmitterHandle, Usage, OutReason)
 		&& ModuleAssetOperationsPrivate::CanStackTakeModuleAt(System, EmitterHandle, Usage, UsageId, Index, OutReason)
+		&& ModuleAssetOperationsPrivate::CanUseNodeId(*FindStackOutputNode(System, EmitterHandle, Usage, UsageId), NodeId, OutReason)
 		&& ModuleAssetOperationsPrivate::ResolveSetParametersEntries(Entries, Targets, Defaults, OutReason);
 }
 
@@ -509,9 +544,7 @@ UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNi
 	FText Reason;
 	TArray<FNiagaraVariable> Targets;
 	TArray<FString> Defaults;
-	if (!ModuleAssetOperationsPrivate::CanStackBelongTo(EmitterHandle, Usage, Reason)
-		|| !ModuleAssetOperationsPrivate::CanStackTakeModuleAt(System, EmitterHandle, Usage, UsageId, Index, Reason)
-		|| !ModuleAssetOperationsPrivate::ResolveSetParametersEntries(Entries, Targets, Defaults, Reason))
+	if (!CanAddSetParametersModule(System, EmitterHandle, Usage, UsageId, Entries, Index, Reason, Options.NodeId) || !ModuleAssetOperationsPrivate::ResolveSetParametersEntries(Entries, Targets, Defaults, Reason))
 	{
 		return nullptr;
 	}
@@ -520,6 +553,7 @@ UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNi
 	const FScopedTransaction Transaction(LOCTEXT("AddSetParametersModule", "Add Set Parameters module"), bShouldTransact);
 	System.Modify();
 	UNiagaraNodeAssignment* ModuleNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(Targets, *OutputNode, Index, Defaults);
+	ModuleAssetOperationsPrivate::ApplyCallIdentity(*ModuleNode, Options.CallName, Options.NodeId);
 	if (Options.InitializeInputs)
 	{
 		Options.InitializeInputs(*ModuleNode);

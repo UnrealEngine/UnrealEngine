@@ -1059,6 +1059,36 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestEqual(TEXT("Recording nothing"), GEditor->Trans->GetQueueLength(), QueueLength);
 		});
 
+		It("Names the call and gives it the node id asked for, refusing an id the graph has", [this, CreateOwnedModule]()
+		{
+			UNiagaraScript* Script = CreateOwnedModule();
+			FAddModuleOptions Options;
+			Options.CallName = TEXT("Recreated");
+			Options.NodeId = FGuid::NewGuid();
+			UNiagaraNodeFunctionCall* Added = AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Options);
+			if (!TestNotNull(TEXT("The module is added"), Added))
+			{
+				return;
+			}
+			TestEqual(TEXT("With the name asked for"), Added->GetFunctionName(), FString(TEXT("Recreated")));
+			TestEqual(TEXT("And the node id"), Added->NodeGuid, Options.NodeId);
+
+			FText Reason;
+			TestFalse(TEXT("The same id again is refused"), CanAddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Reason, FGuid(), Options.NodeId));
+			TestTrue(TEXT("Saying so"), Reason.ToString().Contains(TEXT("already used")));
+			TestNull(TEXT("And not added"), AddModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE, Options));
+
+			FAddSetParametersModuleOptions SetOptions;
+			SetOptions.CallName = TEXT("SetMass");
+			SetOptions.NodeId = FGuid::NewGuid();
+			FSetParametersEntry Mass;
+			Mass.Target = FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass"));
+			UNiagaraNodeAssignment* SetModule = AddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { Mass }, INDEX_NONE, SetOptions);
+			TestTrue(TEXT("A Set Parameters module takes them too"), SetModule != nullptr && SetModule->GetFunctionName() == TEXT("SetMass") && SetModule->NodeGuid == SetOptions.NodeId);
+			SetOptions.NodeId = Options.NodeId;
+			TestFalse(TEXT("And refuses a taken id"), CanAddSetParametersModule(*System, EmitterHandle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), { Mass }, INDEX_NONE, Reason, SetOptions.NodeId));
+		});
+
 		It("Refuses a version for a script without versions", [this, CreateOwnedModule]()
 		{
 			UNiagaraScript* Script = CreateOwnedModule();

@@ -91,6 +91,12 @@ namespace UE::Niagara::AssetOperations
 		/** Has the system recompile; an editor that compiles on its own setting, as the stack does, passes false. */
 		bool bRequestCompile = true;
 
+		/** The call's name; empty derives it from the script's, as the add menu does. Made unique among the graph's calls. */
+		FString CallName;
+
+		/** The call node's id, set before its inputs are; invalid gives it a new one. Must not be one the stack's graph already has. */
+		FGuid NodeId;
+
 		/**
 		 * Sets up the placed module's inputs before the graph is laid out, the compile requested and OnModuleAdded broadcast, so listeners and
 		 * the compile see the finished module. The stack resets each input to initialize its default, which needs a view model, so the caller
@@ -102,9 +108,9 @@ namespace UE::Niagara::AssetOperations
 	/**
 	 * Whether AddModule would add ModuleScript to the stack at Index, and if not, why: the script must be a module asset, one of the system's
 	 * scratch pads or one of the target emitter's, its Version must exist and support the stack's usage, and Index must be in [0, the stack's
-	 * module count] or INDEX_NONE.
+	 * module count] or INDEX_NONE, and a valid NodeId must not be one the stack's graph already has.
 	 */
-	bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version = FGuid());
+	bool CanAddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& ModuleScript, int32 Index, FText& OutReason, const FGuid& Version = FGuid(), const FGuid& NodeId = FGuid());
 
 	/**
 	 * Adds a call to ModuleScript to the stack at Index in module order, INDEX_NONE appending, and unless told not to, has the system recompile. Broadcasts
@@ -133,6 +139,12 @@ namespace UE::Niagara::AssetOperations
 		/** Has the system recompile; an editor that compiles on its own setting, as the stack does, passes false. */
 		bool bRequestCompile = true;
 
+		/** As FAddModuleOptions::CallName; empty names it as the add menu does. */
+		FString CallName;
+
+		/** As FAddModuleOptions::NodeId. */
+		FGuid NodeId;
+
 		/** As FAddModuleOptions::InitializeInputs; data interface values are applied after it, so a reset does not replace them. */
 		TFunction<void(UNiagaraNodeFunctionCall&)> InitializeInputs;
 	};
@@ -140,9 +152,9 @@ namespace UE::Niagara::AssetOperations
 	/**
 	 * Whether AddSetParametersModule would add a module writing Entries to the stack at Index, and if not, why: each target needs a namespaced
 	 * name no other entry has and a concrete type, a value must be of its target's type and one the module can hold, and Index must be in
-	 * [0, the stack's module count] or INDEX_NONE. No entries is allowed, as the add menu makes an empty module to fill in.
+	 * [0, the stack's module count] or INDEX_NONE. No entries is allowed, as the add menu makes an empty module to fill in. A valid NodeId must not be one the stack's graph already has.
 	 */
-	bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason);
+	bool CanAddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, FText& OutReason, const FGuid& NodeId = FGuid());
 
 	/**
 	 * Adds a Set Parameters module writing Entries to the stack at Index in module order, INDEX_NONE appending, and unless told not to, has the
