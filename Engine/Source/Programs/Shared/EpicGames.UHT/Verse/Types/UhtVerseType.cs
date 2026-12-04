@@ -957,6 +957,18 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 			ueField = Session.SourceSymbolTable.FindType(null, package, FindOptions, tokens, null) as UhtField;
 		}
 
+		// A UE type is named by its object path (/Script/<package>.<type>) where, like the runtime (uLangUtils::TImportAs), the
+		// name of a class or structure is its engine name with the C++ prefix ('U', 'A', 'F', ...).  The source name lookup only
+		// finds types in the global namespace, so look up a C++ type in a namespace by its engine name in the package.
+		if (ueField == null && package != null && binding.Type == UhtVerseBindingType.Script)
+		{
+			string engineName = TypeKind == UhtVerseTypeKind.Enum || ueSourceName.Length <= 1 ? ueSourceName : ueSourceName[1..];
+			if (Session.EngineSymbolTable.FindType(null, FindOptions, $"/Script/{binding.PackageName}.{engineName}") is UhtField engineField && engineField.Package == package)
+			{
+				ueField = engineField;
+			}
+		}
+
 		// Based on the binding type, we need to perform some validation and modification of the UE type
 		switch (binding.Type)
 		{
