@@ -567,41 +567,31 @@ void FOutputDeviceFile::Serialize( const TCHAR* Data, ELogVerbosity::Type Verbos
 		return;
 	}
 
-	static bool Entry = false;
-	if( !GIsCriticalError || Entry )
+	if (!AsyncWriter && !Dead)
 	{
-		if (!AsyncWriter && !Dead)
+		// Open log file and create the worker thread.
+		if (!CreateWriter())
 		{
-			// Open log file and create the worker thread.
-			if (!CreateWriter())
-			{
-				Dead = true;
-			}
-		}
-
-		if (AsyncWriter && Verbosity != ELogVerbosity::SetColor)
-		{
-			FOutputDeviceHelper::FormatCastAndSerializeLine(*AsyncWriter, Data, Verbosity, Category, Time, bSuppressEventTag, bAutoEmitLineTerminator);
-
-			static bool GForceLogFlush = false;
-			static bool GTestedCmdLine = false;
-			if (!GTestedCmdLine)
-			{
-				GTestedCmdLine = true;
-				// Force a log flush after each line
-				GForceLogFlush = FParse::Param( FCommandLine::Get(), TEXT("FORCELOGFLUSH") );
-			}
-			if (GForceLogFlush)
-			{
-				AsyncWriter->Flush();
-			}
+			Dead = true;
 		}
 	}
-	else
+
+	if (AsyncWriter && Verbosity != ELogVerbosity::SetColor)
 	{
-		Entry = true;
-		Serialize(Data, Verbosity, Category, Time);
-		Entry = false;
+		FOutputDeviceHelper::FormatCastAndSerializeLine(*AsyncWriter, Data, Verbosity, Category, Time, bSuppressEventTag, bAutoEmitLineTerminator);
+
+		static bool GForceLogFlush = false;
+		static bool GTestedCmdLine = false;
+		if (!GTestedCmdLine)
+		{
+			GTestedCmdLine = true;
+			// Force a log flush after each line
+			GForceLogFlush = FParse::Param( FCommandLine::Get(), TEXT("FORCELOGFLUSH") );
+		}
+		if (GForceLogFlush)
+		{
+			AsyncWriter->Flush();
+		}
 	}
 #endif
 }
