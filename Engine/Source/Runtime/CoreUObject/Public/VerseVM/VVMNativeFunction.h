@@ -953,7 +953,7 @@ struct TVerseFunction<void(FDecidesContext, ParamTypes...)> final : public TVers
 	using TVerseDecidesFunctionBase<EVerseTrue, ParamTypes...>::TVerseDecidesFunctionBase;
 
 	TVerseFunction(const FVerseFunction& Copyee)
-		: TVerseDecidesFunctionBase<void, ParamTypes...>(Copyee) {}
+		: TVerseDecidesFunctionBase<EVerseTrue, ParamTypes...>(Copyee) {}
 };
 
 // Specialize TVerseFunction for coroutines - implementation in VerseTask.h
