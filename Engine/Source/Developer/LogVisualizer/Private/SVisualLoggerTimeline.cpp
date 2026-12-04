@@ -82,7 +82,7 @@ void SLogVisualizerTimeline::UpdateVisibility()
 		DataRow.SetHiddenBySearchFilter(bHiddenBySearchFilter);
 		const bool bIsHidden = bIsCollapsed || !bVisibleByOwnerClasses;
 		SetVisibility(bIsHidden ? EVisibility::Collapsed : EVisibility::Visible);
-		if (bIsCollapsed)
+		if (bIsHidden)
 		{
 			Owner->SetSelectionState(SharedThis(this), false, false);
 		}

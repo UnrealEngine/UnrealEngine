@@ -1880,6 +1880,24 @@ void FLogVisualizerSubsystemSpec::Define()
 			TestTrue(TEXT("cleared: second shown in the window"), Database.IsRowVisible(Owners.PlainRow));
 		});
 
+		It(TEXT("deselects the rows SetOwnerClassFilter hides with the window open"), [this, OpenWindowFor]()
+		{
+			const FTwoClassOwners Owners(*Fixture);
+			TOptional<FScopedWindow> Window;
+			if (!OpenWindowFor(Window))
+			{
+				return;
+			}
+			ULogVisualizerSubsystem::SelectOwners({ Owners.TestRow, Owners.PlainRow }, true);
+			if (!TestEqual(TEXT("both selected"), ULogVisualizerSubsystem::GetSelectedOwners().Num(), 2))
+			{
+				return;
+			}
+
+			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+			TestEqual(TEXT("only the row of the kept class stays selected"), ULogVisualizerSubsystem::GetSelectedOwners(), TArray<FName>({ Owners.TestRow }));
+		});
+
 		It(TEXT("keeps a class-filtered row reported hidden after a new entry and a category change"), [this, OpenWindowFor]()
 		{
 			const FTwoClassOwners Owners(*Fixture);
