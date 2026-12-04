@@ -1017,12 +1017,6 @@ void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPre
 
 bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform)
 {
-	// TODO: Carl - Disable SM6 platforms for Metal SM6 until we fix issues.
-	if (IsMetalSM6Platform(GMaxRHIShaderPlatform) && NewPreviewPlatform.PreviewFeatureLevel >= GMaxRHIFeatureLevel)
-	{
-		return false;
-	}
-	
 	if (NewPreviewPlatform.PreviewFeatureLevel > GMaxRHIFeatureLevel)
 	{
 		return false;
