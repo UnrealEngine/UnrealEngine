@@ -2,6 +2,7 @@
 
 #include "MetaHumanCalibrationPatternDetector.h"
 
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "Async/Monitor.h"
 #include "Async/TaskProgress.h"
@@ -57,6 +58,127 @@ TOptional<double> CalculateMedianSquarePitch(
 		: Pitches[MiddleIndex];
 
 	return MedianPitch > UE_DOUBLE_SMALL_NUMBER ? TOptional<double>(MedianPitch) : TOptional<double>();
+}
+
+/**
+ * An even x even board looks the same after a 180 degree rotation, so the detector may return the corners as P or
+ * reverse(P) with nothing in the image to say which. Reversing the array is exactly that 180 degree rotation.
+ *
+ * Picks the order in which the first corner lies towards the image's top-left of the last one, judged only from the
+ * two end corners. Idempotent: after it returns true, a repeat call never reverses again.
+ *
+ * @return false when the board's diagonal is nearly perpendicular to the top-left direction, so the choice would
+ *         flip on noise; the array is then left untouched.
+ */
+bool OrderEndCornersTopLeftFirst(TArray<FVector2D>& InOutCorners)
+{
+	constexpr double InvSqrt2 = 0.70710678118654752;
+	// Diagonals within this fraction of perpendicular to (1, 1) are treated as undecidable (about +-8.6 degrees)
+	constexpr double DeadZone = 0.15;
+
+	if (InOutCorners.Num() < 2)
+	{
+		return false;
+	}
+
+	const FVector2D Diagonal = InOutCorners.Last() - InOutCorners[0];
+	const double DiagonalLength = Diagonal.Size();
+	if (DiagonalLength <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const double AlongTopLeftToBottomRight = (Diagonal.X + Diagonal.Y) * InvSqrt2;
+	if (FMath::Abs(AlongTopLeftToBottomRight) < DeadZone * DiagonalLength)
+	{
+		return false;
+	}
+
+	if (AlongTopLeftToBottomRight < 0.0)
+	{
+		Algo::Reverse(InOutCorners);
+	}
+
+	return true;
+}
+
+/**
+ * Measures how far the per-corner displacements A[i] - B[i] are from lying along one common direction: the smaller
+ * eigenvalue of their 2x2 second-moment matrix, in squared pixels.
+ *
+ * For a stereo pair with parallel epipolar lines (a rectified or near-rectified rig, whichever way the baseline runs
+ * in the image) the correct pairing moves every corner along the baseline, so this is small. The 180 degree flipped
+ * pairing sends corners across the board in varying directions, so it is large. Needs no calibration.
+ */
+double CalculateDisplacementSpread(const TArray<FVector2D>& InFirst, const TArray<FVector2D>& InSecond, bool bInReverseSecond)
+{
+	const int32 NumCorners = InFirst.Num();
+
+	double SumXX = 0.0;
+	double SumXY = 0.0;
+	double SumYY = 0.0;
+	for (int32 Index = 0; Index < NumCorners; ++Index)
+	{
+		const FVector2D& Other = InSecond[bInReverseSecond ? NumCorners - 1 - Index : Index];
+		const FVector2D Displacement = InFirst[Index] - Other;
+		SumXX += Displacement.X * Displacement.X;
+		SumXY += Displacement.X * Displacement.Y;
+		SumYY += Displacement.Y * Displacement.Y;
+	}
+
+	const double InvNum = 1.0 / NumCorners;
+	SumXX *= InvNum;
+	SumXY *= InvNum;
+	SumYY *= InvNum;
+
+	const double Half = 0.5 * (SumXX + SumYY);
+	const double Radius = FMath::Sqrt(FMath::Square(0.5 * (SumXX - SumYY)) + SumXY * SumXY);
+	return FMath::Max(Half - Radius, 0.0);
+}
+
+/**
+ * Makes corner index k the same physical corner in both cameras of a frame.
+ *
+ * The first camera's order is fixed with OrderEndCornersTopLeftFirst. The second camera then follows the first: of its
+ * detected order and the reverse, the one whose displacements to the first camera's corners are the more parallel
+ * wins. A single-frame homography cannot decide this (the flipped pairing fits one exactly), but epipolar geometry
+ * can.
+ *
+ * When that test is not decisive (rig not near-rectified, or the cameras not oriented alike) the second camera falls
+ * back to OrderEndCornersTopLeftFirst on its own.
+ *
+ * @return true when the cross-camera test decided the second camera's order with a clear margin.
+ */
+bool ResolveStereoCornerOrder(TArray<FVector2D>& InOutFirst, TArray<FVector2D>& InOutSecond)
+{
+	// The better pairing must have less than this fraction of the worse pairing's spread to count as decisive
+	constexpr double MaximumDecisiveSpreadRatio = 0.5;
+
+	OrderEndCornersTopLeftFirst(InOutFirst);
+
+	if (InOutFirst.Num() < 2 || InOutFirst.Num() != InOutSecond.Num())
+	{
+		return false;
+	}
+
+	const double SpreadAsDetected = CalculateDisplacementSpread(InOutFirst, InOutSecond, false);
+	const double SpreadReversed = CalculateDisplacementSpread(InOutFirst, InOutSecond, true);
+
+	const double BestSpread = FMath::Min(SpreadAsDetected, SpreadReversed);
+	const double WorstSpread = FMath::Max(SpreadAsDetected, SpreadReversed);
+
+	if (WorstSpread > UE_DOUBLE_SMALL_NUMBER && BestSpread < MaximumDecisiveSpreadRatio * WorstSpread)
+	{
+		if (SpreadReversed < SpreadAsDetected)
+		{
+			Algo::Reverse(InOutSecond);
+		}
+
+		return true;
+	}
+
+	OrderEndCornersTopLeftFirst(InOutSecond);
+	return false;
 }
 
 }
@@ -347,6 +469,11 @@ FMetaHumanCalibrationPatternDetector::DiagnosePattern(const TPair<FString, FStri
 	{
 		Points::ScalePointsInPlace(Diagnosis.First.Corners, Scale.GetValue());
 		Points::ScalePointsInPlace(Diagnosis.Second.Corners, Scale.GetValue());
+	}
+
+	if (Diagnosis.First.bFound && Diagnosis.Second.bFound)
+	{
+		Diagnosis.bCornerOrderUncertain = !Private::ResolveStereoCornerOrder(Diagnosis.First.Corners, Diagnosis.Second.Corners);
 	}
 
 	if (!Diagnosis.First.bFound || !Diagnosis.Second.bFound)

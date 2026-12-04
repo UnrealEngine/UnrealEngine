@@ -4,12 +4,25 @@
 
 #include "Templates/SharedPointer.h"
 
+#include "Containers/Array.h"
+#include "Math/Vector2D.h"
+
 #include "Containers/Map.h"
 #include "Misc/Optional.h"
 
 #include "MetaHumanStereoCalibrator.h"
 
 #include "Async/StopToken.h"
+
+namespace UE::MetaHuman::Private
+{
+
+// Corner ordering helpers (see MetaHumanCalibrationPatternDetector.cpp), declared here so the automation tests can call them
+bool OrderEndCornersTopLeftFirst(TArray<FVector2D>& InOutCorners);
+double CalculateDisplacementSpread(const TArray<FVector2D>& InFirst, const TArray<FVector2D>& InSecond, bool bInReverseSecond);
+bool ResolveStereoCornerOrder(TArray<FVector2D>& InOutFirst, TArray<FVector2D>& InOutSecond);
+
+}
 
 class FMetaHumanCalibrationPatternDetector
 {
@@ -66,6 +79,8 @@ public:
 		EOutcome Outcome = EOutcome::NotFound;
 		FCameraDiagnosis First;
 		FCameraDiagnosis Second;
+		/** True when the cross-camera test could not decide the second camera's corner order with a clear margin (an even x even board is 180 degree symmetric); its order then comes from the image-space fallback. */
+		bool bCornerOrderUncertain = false;
 	};
 
 	DECLARE_DELEGATE_OneParam(FProgressReporter, double);

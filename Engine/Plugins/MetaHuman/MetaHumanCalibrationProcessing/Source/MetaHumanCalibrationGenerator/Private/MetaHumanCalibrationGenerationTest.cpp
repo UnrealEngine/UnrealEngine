@@ -11,6 +11,7 @@
 #include "CaptureData.h"
 #include "ImgMediaSource.h"
 
+#include "Algo/Reverse.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/VersePath.h"
 #include "Dom/JsonObject.h"
@@ -27,6 +28,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Math/RandomStream.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "ToolsetCore/ToolsetProvider.h"
@@ -1089,6 +1091,340 @@ bool FCalibrationGeneration_PatternDetectorDiagnosis::RunTest(const FString& Par
 
 	const FDetector::FFrameDiagnosis Missing = Detector->DiagnosePattern(Cameras, { TestDir / TEXT("Missing.png"), Sharp }, Default);
 	TestTrue(TEXT("A missing image is unreadable for camera A"), Missing.Outcome == FDetector::EOutcome::ImageUnreadable && !Missing.First.bImageReadable);
+	return true;
+}
+
+// ============================================================
+// Pattern detector corner order (an even x even board is 180 degree symmetric)
+// ============================================================
+
+namespace CornerOrder
+{
+	// Inner corners of an even x even board
+	constexpr int32 GridColumns = 8;
+	constexpr int32 GridRows = 6;
+
+	/** One stereo frame: corner k of First and of Second are the same physical corner. */
+	struct FStereoCorners
+	{
+		TArray<FVector2D> First;
+		TArray<FVector2D> Second;
+	};
+
+	/**
+	 * The board turned by InBoardAngleDegrees in the first camera's image. The second camera sees every corner moved
+	 * against the baseline direction (InBaselineAngleDegrees) by a disparity that grows across the image, plus a little
+	 * noise, like a near-rectified rig whose baseline may run in any direction in the image.
+	 */
+	static FStereoCorners MakeStereoCorners(double InBoardAngleDegrees, double InBaselineAngleDegrees, FRandomStream& InNoise)
+	{
+		constexpr double Pitch = 40.0;
+		constexpr float NoisePixels = 0.3f;
+		const FVector2D Centre(900.0, 700.0);
+
+		const double BoardAngle = FMath::DegreesToRadians(InBoardAngleDegrees);
+		const FVector2D BoardColumnAxis(FMath::Cos(BoardAngle), FMath::Sin(BoardAngle));
+		const FVector2D BoardRowAxis(-BoardColumnAxis.Y, BoardColumnAxis.X);
+
+		const double BaselineAngle = FMath::DegreesToRadians(InBaselineAngleDegrees);
+		const FVector2D Baseline(FMath::Cos(BaselineAngle), FMath::Sin(BaselineAngle));
+
+		FStereoCorners Corners;
+		for (int32 Row = 0; Row < GridRows; ++Row)
+		{
+			for (int32 Column = 0; Column < GridColumns; ++Column)
+			{
+				const double LocalX = (Column - 0.5 * (GridColumns - 1)) * Pitch;
+				const double LocalY = (Row - 0.5 * (GridRows - 1)) * Pitch;
+				const FVector2D First = Centre + BoardColumnAxis * LocalX + BoardRowAxis * LocalY;
+
+				const double Disparity = 60.0 + 0.05 * FVector2D::DotProduct(First - Centre, Baseline);
+				const FVector2D Noise(InNoise.FRandRange(-NoisePixels, NoisePixels), InNoise.FRandRange(-NoisePixels, NoisePixels));
+
+				Corners.First.Add(First);
+				Corners.Second.Add(First - Baseline * Disparity + Noise);
+			}
+		}
+
+		return Corners;
+	}
+
+	/** True when every corner of InFirst is paired with its true partner in InSecond. Both only differ from InTruth in order. */
+	static bool IsPairedCorrectly(const FStereoCorners& InTruth, const TArray<FVector2D>& InFirst, const TArray<FVector2D>& InSecond)
+	{
+		if (InFirst.Num() != InTruth.First.Num() || InSecond.Num() != InTruth.Second.Num())
+		{
+			return false;
+		}
+
+		for (int32 Index = 0; Index < InFirst.Num(); ++Index)
+		{
+			const int32 TruthIndex = InTruth.First.IndexOfByPredicate([&InFirst, Index](const FVector2D& InPoint)
+			{
+				return InPoint == InFirst[Index];
+			});
+
+			if (TruthIndex == INDEX_NONE || InSecond[Index] != InTruth.Second[TruthIndex])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// The drawn board has one more square than inner corners in each direction
+	constexpr int32 SquaresX = GridColumns + 1;
+	constexpr int32 SquaresY = GridRows + 1;
+	constexpr int32 SquarePixels = 36;
+	constexpr int32 ImageWidth = 800;
+	constexpr int32 ImageHeight = 600;
+
+	/** The board drawn turned by InAngleDegrees about the centre of the image, which is then moved by InShift pixels. */
+	static bool WriteTurnedBoardFrame(const FString& InFilePath, double InAngleDegrees, const FVector2D& InShift)
+	{
+		constexpr int32 SubSamples = 4;
+
+		FImage Image;
+		Image.Init(ImageWidth, ImageHeight, ERawImageFormat::G8, EGammaSpace::sRGB);
+
+		const double Angle = FMath::DegreesToRadians(InAngleDegrees);
+		const double Cos = FMath::Cos(Angle);
+		const double Sin = FMath::Sin(Angle);
+		const double BoardWidth = SquaresX * SquarePixels;
+		const double BoardHeight = SquaresY * SquarePixels;
+		const double CentreX = 0.5 * ImageWidth + InShift.X;
+		const double CentreY = 0.5 * ImageHeight + InShift.Y;
+
+		for (int32 Y = 0; Y < ImageHeight; ++Y)
+		{
+			for (int32 X = 0; X < ImageWidth; ++X)
+			{
+				int32 DarkSamples = 0;
+				for (int32 SubY = 0; SubY < SubSamples; ++SubY)
+				{
+					for (int32 SubX = 0; SubX < SubSamples; ++SubX)
+					{
+						const double PixelX = X + (SubX + 0.5) / SubSamples - CentreX;
+						const double PixelY = Y + (SubY + 0.5) / SubSamples - CentreY;
+						const double BoardX = Cos * PixelX + Sin * PixelY + 0.5 * BoardWidth;
+						const double BoardY = -Sin * PixelX + Cos * PixelY + 0.5 * BoardHeight;
+
+						if (BoardX >= 0.0 && BoardX < BoardWidth && BoardY >= 0.0 && BoardY < BoardHeight)
+						{
+							const int32 SquareX = FMath::FloorToInt32(BoardX / SquarePixels);
+							const int32 SquareY = FMath::FloorToInt32(BoardY / SquarePixels);
+							if ((SquareX + SquareY) % 2 == 0)
+							{
+								++DarkSamples;
+							}
+						}
+					}
+				}
+
+				Image.RawData[static_cast<int64>(Y) * ImageWidth + X] = static_cast<uint8>(255 - DarkSamples * 255 / (SubSamples * SubSamples));
+			}
+		}
+
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		TArray64<uint8> CompressedPNG;
+		return ImageWrapperModule.CompressImage(CompressedPNG, EImageFormat::PNG, Image)
+			&& FFileHelper::SaveArrayToFile(TArrayView64<const uint8>(CompressedPNG.GetData(), CompressedPNG.Num()), *InFilePath);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_CornerOrderEndCorners,
+	"MetaHuman.Calibration.Scripting.Generator.PatternDetector.CornerOrder.EndCorners", TestFlags)
+
+bool FCalibrationGeneration_CornerOrderEndCorners::RunTest(const FString& Parameters)
+{
+	using UE::MetaHuman::Private::OrderEndCornersTopLeftFirst;
+
+	// Two corners are enough to exercise the rule: the first must end up towards the top-left of the last
+	TArray<FVector2D> AlreadyOrdered = { FVector2D(0.0, 0.0), FVector2D(100.0, 100.0) };
+	TestTrue(TEXT("Top-left first is decided"), OrderEndCornersTopLeftFirst(AlreadyOrdered));
+	TestTrue(TEXT("Top-left first is left alone"), AlreadyOrdered[0] == FVector2D(0.0, 0.0));
+
+	TArray<FVector2D> Backwards = { FVector2D(100.0, 100.0), FVector2D(0.0, 0.0) };
+	TestTrue(TEXT("Bottom-right first is decided"), OrderEndCornersTopLeftFirst(Backwards));
+	TestTrue(TEXT("Bottom-right first is reversed"), Backwards[0] == FVector2D(0.0, 0.0));
+
+	// Diagonal perpendicular to the top-left direction: either order would be a coin toss on noise, so it is not decided
+	TArray<FVector2D> Undecidable = { FVector2D(0.0, 100.0), FVector2D(100.0, 0.0) };
+	TestFalse(TEXT("Perpendicular diagonal is not decided"), OrderEndCornersTopLeftFirst(Undecidable));
+	TestTrue(TEXT("Perpendicular diagonal is left untouched"), Undecidable[0] == FVector2D(0.0, 100.0));
+
+	TArray<FVector2D> SinglePoint = { FVector2D(5.0, 5.0) };
+	TestFalse(TEXT("A single corner is not decided"), OrderEndCornersTopLeftFirst(SinglePoint));
+
+	// A real board at every rotation: the result must not depend on the order the detector returned, and must be stable
+	FRandomStream Noise(1234);
+	int32 NumDecided = 0;
+	for (int32 BoardAngle = 0; BoardAngle < 360; BoardAngle += 15)
+	{
+		const CornerOrder::FStereoCorners Truth = CornerOrder::MakeStereoCorners(BoardAngle, 0.0, Noise);
+
+		TArray<FVector2D> AsDetected = Truth.First;
+		TArray<FVector2D> Reversed = Truth.First;
+		Algo::Reverse(Reversed);
+
+		const bool bDecidedAsDetected = OrderEndCornersTopLeftFirst(AsDetected);
+		const bool bDecidedReversed = OrderEndCornersTopLeftFirst(Reversed);
+		TestTrue(*FString::Printf(TEXT("Board at %d degrees: both orders are decided alike"), BoardAngle), bDecidedAsDetected == bDecidedReversed);
+
+		if (bDecidedAsDetected && bDecidedReversed)
+		{
+			++NumDecided;
+			TestTrue(*FString::Printf(TEXT("Board at %d degrees: same order from either detected order"), BoardAngle), AsDetected == Reversed);
+			TestTrue(*FString::Printf(TEXT("Board at %d degrees: first corner is towards the top-left"), BoardAngle),
+				AsDetected[0].X + AsDetected[0].Y < AsDetected.Last().X + AsDetected.Last().Y);
+
+			TArray<FVector2D> Again = AsDetected;
+			TestTrue(*FString::Printf(TEXT("Board at %d degrees: a second pass changes nothing"), BoardAngle), OrderEndCornersTopLeftFirst(Again) && Again == AsDetected);
+		}
+		else
+		{
+			TestTrue(*FString::Printf(TEXT("Board at %d degrees: an undecided board is left untouched"), BoardAngle),
+				AsDetected == Truth.First && !bDecidedAsDetected);
+		}
+	}
+
+	TestTrue(TEXT("Most rotations are decided"), NumDecided > 360 / 15 / 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_CornerOrderStereoPairing,
+	"MetaHuman.Calibration.Scripting.Generator.PatternDetector.CornerOrder.StereoPairing", TestFlags)
+
+bool FCalibrationGeneration_CornerOrderStereoPairing::RunTest(const FString& Parameters)
+{
+	using UE::MetaHuman::Private::ResolveStereoCornerOrder;
+
+	// Whichever way each camera's detector happened to order the corners, corner k must end up the same physical corner
+	// in both cameras, for every board rotation and baseline direction
+	const double BaselineAngles[] = { 0.0, 90.0, 30.0, 135.0 };
+
+	FRandomStream Noise(4321);
+	int32 NumChecked = 0;
+	int32 NumMispaired = 0;
+	int32 NumUncertain = 0;
+	for (const double BaselineAngle : BaselineAngles)
+	{
+		for (int32 BoardAngle = 0; BoardAngle < 360; BoardAngle += 15)
+		{
+			const CornerOrder::FStereoCorners Truth = CornerOrder::MakeStereoCorners(BoardAngle, BaselineAngle, Noise);
+
+			for (int32 Flips = 0; Flips < 4; ++Flips)
+			{
+				TArray<FVector2D> First = Truth.First;
+				TArray<FVector2D> Second = Truth.Second;
+				if ((Flips & 1) != 0)
+				{
+					Algo::Reverse(First);
+				}
+				if ((Flips & 2) != 0)
+				{
+					Algo::Reverse(Second);
+				}
+
+				if (!ResolveStereoCornerOrder(First, Second))
+				{
+					++NumUncertain;
+				}
+
+				++NumChecked;
+				if (!CornerOrder::IsPairedCorrectly(Truth, First, Second))
+				{
+					++NumMispaired;
+					AddError(FString::Printf(TEXT("Corners mispaired: board %.0f degrees, baseline %.0f degrees, detected flips %d"), static_cast<double>(BoardAngle), BaselineAngle, Flips));
+				}
+			}
+		}
+	}
+
+	TestTrue(TEXT("Checked every combination"), NumChecked == 4 * (360 / 15) * 4);
+	TestEqual(TEXT("No frame is mispaired"), NumMispaired, 0);
+	TestEqual(TEXT("The cross-camera test is decisive on every frame of a near-rectified rig"), NumUncertain, 0);
+
+	// Inputs it cannot pair are left alone and reported as not decided
+	TArray<FVector2D> Few = { FVector2D(1.0, 1.0) };
+	TArray<FVector2D> Many = { FVector2D(1.0, 1.0), FVector2D(2.0, 2.0), FVector2D(3.0, 3.0) };
+	TestFalse(TEXT("Mismatched corner counts are not decided"), ResolveStereoCornerOrder(Few, Many));
+	TestEqual(TEXT("Mismatched corner counts are left alone"), Many.Num(), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_CornerOrderDrawnBoard,
+	"MetaHuman.Calibration.Scripting.Generator.PatternDetector.CornerOrder.DrawnBoard", TestFlags)
+
+bool FCalibrationGeneration_CornerOrderDrawnBoard::RunTest(const FString& Parameters)
+{
+	using FDetector = FMetaHumanCalibrationPatternDetector;
+
+	const FString TestDir = MakeTestDir(TEXT("PatternDetectorCornerOrder"));
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*TestDir, false, true);
+	};
+	IFileManager::Get().MakeDirectory(*TestDir, true);
+
+	const FIntVector2 Size(CornerOrder::ImageWidth, CornerOrder::ImageHeight);
+	TUniquePtr<FDetector> Detector = FDetector::CreateFromNew(
+		{ .Width = CornerOrder::GridColumns, .Height = CornerOrder::GridRows, .SquareSize = 1.0f }, { { TEXT("A"), Size }, { TEXT("B"), Size } }, 1.0f);
+	if (!TestNotNull(TEXT("Detector"), Detector.Get()) || !Detector)
+	{
+		return false;
+	}
+
+	constexpr double TolerancePixels = 1.5;
+	const TPair<FString, FString> Cameras(TEXT("A"), TEXT("B"));
+	const FDetector::FSharpnessCriterion Lenient = { .MaximumEdgeBlurRatio = 1.0f };
+
+	// Camera B sees the same board moved by a fixed shift: horizontal for a side-by-side rig, vertical for a stacked one
+	struct FBaseline
+	{
+		const TCHAR* Name;
+		FVector2D Shift;
+	};
+	const FBaseline Baselines[] = { { TEXT("Horizontal"), FVector2D(30.0, 0.0) }, { TEXT("Vertical"), FVector2D(0.0, 30.0) } };
+
+	// So corner k of B must be corner k of A plus the shift, whichever of the two 180 degree symmetric orders the detector
+	// picked for each camera and at whatever rotation
+	for (const FBaseline& Baseline : Baselines)
+	{
+		for (int32 AngleDegrees = 0; AngleDegrees < 360; AngleDegrees += 30)
+		{
+			const FString FrameA = TestDir / FString::Printf(TEXT("A_%ls_%03d.png"), Baseline.Name, AngleDegrees);
+			const FString FrameB = TestDir / FString::Printf(TEXT("B_%ls_%03d.png"), Baseline.Name, AngleDegrees);
+			if (!TestTrue(TEXT("Draw the frames"), CornerOrder::WriteTurnedBoardFrame(FrameA, AngleDegrees, FVector2D::ZeroVector) && CornerOrder::WriteTurnedBoardFrame(FrameB, AngleDegrees, Baseline.Shift)))
+			{
+				return false;
+			}
+
+			const FDetector::FFrameDiagnosis Diagnosis = Detector->DiagnosePattern(Cameras, { FrameA, FrameB }, Lenient);
+			const FString Label = FString::Printf(TEXT("%ls baseline, board turned %d degrees"), Baseline.Name, AngleDegrees);
+			if (!TestTrue(*(Label + TEXT(": found by both cameras")), Diagnosis.Outcome == FDetector::EOutcome::Detected)
+				|| !TestEqual(*(Label + TEXT(": every corner found")), Diagnosis.First.Corners.Num(), CornerOrder::GridColumns * CornerOrder::GridRows)
+				|| !TestEqual(*(Label + TEXT(": same corner count in both cameras")), Diagnosis.First.Corners.Num(), Diagnosis.Second.Corners.Num()))
+			{
+				continue;
+			}
+
+			int32 NumMispaired = 0;
+			for (int32 Index = 0; Index < Diagnosis.First.Corners.Num(); ++Index)
+			{
+				const FVector2D Offset = Diagnosis.Second.Corners[Index] - Diagnosis.First.Corners[Index];
+				if (FMath::Abs(Offset.X - Baseline.Shift.X) > TolerancePixels || FMath::Abs(Offset.Y - Baseline.Shift.Y) > TolerancePixels)
+				{
+					++NumMispaired;
+				}
+			}
+
+			TestEqual(*(Label + TEXT(": corners mispaired between the cameras")), NumMispaired, 0);
+			TestFalse(*(Label + TEXT(": order decided by the cross-camera test")), Diagnosis.bCornerOrderUncertain);
+		}
+	}
+
 	return true;
 }
 
