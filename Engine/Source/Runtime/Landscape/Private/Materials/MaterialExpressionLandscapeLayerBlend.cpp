@@ -13,6 +13,7 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/PropertyPortFlags.h"
 
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -100,17 +101,18 @@ void UMaterialExpressionLandscapeLayerBlend::Serialize(FStructuredArchive::FReco
 			}
 		}
 	}
+
+	// Unset after a real load means the data predates LegacyBlendBehavior, so it used the legacy behavior. Not done in PostLoad because duplication (e.g. the material editor applying the preview material on save) 
+	//  also routes PostLoad, and would flag brand new expressions as legacy :
+	if (UnderlyingArchive.IsLoading() && HasAnyFlags(RF_WasLoaded) && !UnderlyingArchive.HasAnyPortFlags(PPF_Duplicate) && !UnderlyingArchive.IsTransacting() && (LegacyBlendBehavior == ELandscapeLayerBlendLegacyBehavior::Unset))
+	{
+		LegacyBlendBehavior = ELandscapeLayerBlendLegacyBehavior::UseLegacy;
+	}
 }
 
 void UMaterialExpressionLandscapeLayerBlend::PostLoad()
 {
 	Super::PostLoad();
-
-	// If this is unset at load-time, that's because we're loading data that predates when LegacyBlendBehavior was introduced, so that means the material expression used the legaxy behavior then :
-	if (LegacyBlendBehavior == ELandscapeLayerBlendLegacyBehavior::Unset)
-	{
-		LegacyBlendBehavior = ELandscapeLayerBlendLegacyBehavior::UseLegacy;
-	}
 }
 
 void UMaterialExpressionLandscapeLayerBlend::PreSave(FObjectPreSaveContext ObjectSaveContext)
