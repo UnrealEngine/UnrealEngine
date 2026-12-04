@@ -477,7 +477,7 @@ private:
 		PrintDesugaredProject(*ProjectHandle.Get());
 	}
 
-	// Semantic analysis through the queries, of one package. So far: what each snippet declares.
+	// Semantic analysis through the queries, of one package. So far: what each snippet declares, and the members of each module.
 	void Sema(const FString& PackageName)
 	{
 		if (ProjectFilePath.IsEmpty())
@@ -513,34 +513,54 @@ private:
 			return;
 		}
 
+		const uLang::CUTF8String& RootPath = Package->Get()->Settings.Get()->Settings._VersePath;
 		if (Package->Get()->RootModule.Identity.IsZero())
 		{
-			PrintSnippetDeclarations(Package->Get()->Digest);
+			PrintSnippetDeclarations(Package->Get()->Digest, QuerySession.RequestQuery(&ModulePartsQuery, ProjectHandle, RootPath));
 		}
 		else
 		{
-			PrintModuleDeclarations(Package->Get()->RootModule);
+			PrintModuleDeclarations(ProjectHandle, RootPath, Package->Get()->RootModule);
 		}
 		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
 		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
 	}
 
-	void PrintModuleDeclarations(const TQueryHandle<FDesugaredModule>& ModuleHandle)
+	// The package's snippets of the module at Path, then the members of the whole module, then the same for its submodules
+	void PrintModuleDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const uLang::CUTF8String& Path, const TQueryHandle<FDesugaredModule>& ModuleHandle)
 	{
+		const TQueryHandle<FModuleParts> PartsHandle = QuerySession.RequestQuery(&ModulePartsQuery, ProjectHandle, Path);
+		const TQueryHandle<FModuleMembers> MembersHandle = QuerySession.RequestQuery(&ModuleMembersQuery, PartsHandle);
+		UE_LOGF(LogVerseTestIncremental, Display, "  %ls  module %s, %d parts", *LexToString(MembersHandle.GetContentHash()).Left(8), Path.AsCString(), PartsHandle.Get()->Parts.Num());
+
 		const FDesugaredModule* Module = ModuleHandle.Get();
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
-			PrintSnippetDeclarations(SnippetHandle);
+			PrintSnippetDeclarations(SnippetHandle, PartsHandle);
 		}
+
+		for (const FModuleMember& Member : MembersHandle.Get()->Members)
+		{
+			for (const TQueryHandle<FDeclaration>& DeclarationHandle : Member.Declarations)
+			{
+				const FDeclaration& Declaration = *DeclarationHandle.Get();
+				UE_LOGF(LogVerseTestIncremental, Display, "    member %s  %s", GetQualifiedName(Declaration).AsCString(), ToString(Declaration.Kind));
+			}
+			if (Member.bSubmodule)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "    member (%s:)%s  submodule", Path.AsCString(), Member.Name.AsCString());
+			}
+		}
+
 		for (const TQueryHandle<FDesugaredModule>& Submodule : Module->Submodules)
 		{
-			PrintModuleDeclarations(Submodule);
+			PrintModuleDeclarations(ProjectHandle, uLang::CUTF8String("%s/%s", Path.AsCString(), Submodule.Get()->Name.AsCString()), Submodule);
 		}
 	}
 
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
-	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredSnippet>& SnippetHandle)
+	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
 		const VerseInc::CExprSnippet* Root = SnippetHandle.Get()->Ast._Root.Get();
 		if (Root == nullptr)
@@ -549,7 +569,7 @@ private:
 			return;
 		}
 
-		const TQueryHandle<FSnippetDeclarations> DeclarationsHandle = QuerySession.RequestQuery(&SnippetDeclarationsQuery, SnippetHandle);
+		const TQueryHandle<FSnippetDeclarations> DeclarationsHandle = QuerySession.RequestQuery(&SnippetDeclarationsQuery, SnippetHandle, TLazyQueryHandle<FModuleParts>(ModuleHandle));
 		UE_LOGF(LogVerseTestIncremental, Display, "  %ls  %s", *LexToString(DeclarationsHandle.GetContentHash()).Left(8), Root->_Path.AsCString());
 
 		for (const TQueryHandle<FDeclaration>& DeclarationHandle : DeclarationsHandle.Get()->Declarations)
@@ -1165,7 +1185,8 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
 		UE_LOGF(LogVerseTestIncremental, Display, "  desugar        Parse and desugar every source file through the queries, without compiling.");
-		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. So far it lists what each source file declares.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. So far it lists what each source file declares");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 and the members of each module.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  legacyast <package>");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Print the Ast the Legacy analyzer left of one package of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");

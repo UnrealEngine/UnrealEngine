@@ -13,9 +13,13 @@
 #include "Compiler/Inc/Parser/ReservedSymbols.h"
 
 // 1 - initial version
-static const FQueryRegistration GDeclarationQueryRegistration(&DeclarationQuery, "DeclarationQuery", 1);
+// 2 - takes the module the member is in, and outputs it
+static const FQueryRegistration GDeclarationQueryRegistration(&DeclarationQuery, "DeclarationQuery", 2);
 // 1 - initial version
-static const FQueryRegistration GSnippetDeclarationsQueryRegistration(&SnippetDeclarationsQuery, "SnippetDeclarationsQuery", 1);
+// 2 - takes the module the snippet is in
+static const FQueryRegistration GSnippetDeclarationsQueryRegistration(&SnippetDeclarationsQuery, "SnippetDeclarationsQuery", 2);
+// 1 - initial version
+static const FQueryRegistration GModuleMembersQueryRegistration(&ModuleMembersQuery, "ModuleMembersQuery", 1);
 
 const char* ToString(EDeclarationKind Kind)
 {
@@ -223,18 +227,24 @@ static void DeclareMember(const CExpressionBase& Member, FDeclaration& Declarati
 }
 } // namespace VerseInc
 
-void DeclarationQuery(IQueryContext& Context, TOutputHandle<FDeclaration> OutHandle, SAstNodeRef Member)
+void DeclarationQuery(IQueryContext& Context, TOutputHandle<FDeclaration> OutHandle, SAstNodeRef Member, TLazyQueryHandle<FModuleParts> Parent)
 {
 	const VerseInc::CExpressionBase* Node = Member.Get();
 	check(Node != nullptr);
 
 	FDeclaration Declaration;
 	Declaration.Node = Member;
+	Declaration.Parent = Parent;
 	VerseInc::DeclareMember(*Node, Declaration);
 	OutHandle.Finalize(MoveTemp(Declaration));
 }
 
-void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDeclarations> OutHandle, TQueryHandle<FDesugaredSnippet> Snippet)
+uLang::CUTF8String GetQualifiedName(const FDeclaration& Declaration)
+{
+	return uLang::CUTF8String("(%s:)%s", Declaration.Parent.Get()->Path.AsCString(), Declaration.Name.AsCString());
+}
+
+void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDeclarations> OutHandle, TQueryHandle<FDesugaredSnippet> Snippet, TLazyQueryHandle<FModuleParts> Parent)
 {
 	FSnippetDeclarations Result;
 
@@ -250,8 +260,66 @@ void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDecl
 			{
 				++NodeIndex;
 			}
-			Result.Declarations.Add(Context.Execute(DeclarationQuery, SAstNodeRef{Snippet, Ast._Ids[NodeIndex]}));
+			Result.Declarations.Add(Context.Execute(DeclarationQuery, SAstNodeRef{Snippet, Ast._Ids[NodeIndex]}, Parent));
 		}
+	}
+
+	OutHandle.Finalize(MoveTemp(Result));
+}
+
+static FModuleMember& FindOrAddMember(TArray<FModuleMember>& Members, const uLang::CUTF8String& Name)
+{
+	// Algo::LowerBound is ambiguous on uLang types
+	int32 Index = 0;
+	for (int32 End = Members.Num(); Index < End;)
+	{
+		const int32 Middle = (Index + End) / 2;
+		if (Members[Middle].Name < Name)
+		{
+			Index = Middle + 1;
+		}
+		else
+		{
+			End = Middle;
+		}
+	}
+	if (!Members.IsValidIndex(Index) || Members[Index].Name != Name)
+	{
+		Members.InsertDefaulted(Index);
+		Members[Index].Name = Name;
+	}
+	return Members[Index];
+}
+
+void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> OutHandle, TQueryHandle<FModuleParts> Module)
+{
+	const FModuleParts* Parts = Module.Get();
+
+	FModuleMembers Result;
+	for (const FModulePart& Part : Parts->Parts)
+	{
+		if (Part.Module.Identity.IsZero())
+		{
+			continue;
+		}
+
+		for (const TQueryHandle<FDesugaredSnippet>& Snippet : Part.Module.Get()->Snippets)
+		{
+			const TQueryHandle<FSnippetDeclarations> Declarations = Context.Execute(SnippetDeclarationsQuery, Snippet, TLazyQueryHandle<FModuleParts>(Module));
+			for (const TQueryHandle<FDeclaration>& Declaration : Declarations.Get()->Declarations)
+			{
+				const uLang::CUTF8String& Name = Declaration.Get()->Name;
+				if (Name.IsFilled())
+				{
+					FindOrAddMember(Result.Members, Name).Declarations.Add(Declaration);
+				}
+			}
+		}
+	}
+
+	for (const uLang::CUTF8String& Submodule : Parts->Submodules)
+	{
+		FindOrAddMember(Result.Members, Submodule).bSubmodule = true;
 	}
 
 	OutHandle.Finalize(MoveTemp(Result));

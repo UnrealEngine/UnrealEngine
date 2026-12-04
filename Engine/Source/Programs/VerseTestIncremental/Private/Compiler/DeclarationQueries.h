@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compiler/DesugarQueries.h"
+#include "Compiler/ModuleQueries.h"
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
@@ -52,6 +53,9 @@ struct FDeclaration
 	// The member
 	SAstNodeRef Node;
 
+	// The module it is in
+	TQueryHandle<FModuleParts> Parent;
+
 	EDeclarationKind Kind = EDeclarationKind::NotADefinition;
 
 	// Empty if nothing is defined. An extension method `(Lhs).Name(Rhs)` is named `operator'.Name'`.
@@ -60,10 +64,14 @@ struct FDeclaration
 	bool bVar = false;
 	bool bLive = false;
 };
-NESS_REFLECT_STRUCT(, FDeclaration, void, Node, Kind, Name, bVar, bLive);
+NESS_REFLECT_STRUCT(, FDeclaration, void, Node, Parent, Kind, Name, bVar, bLive);
 
-// What Member, a top-level member of a snippet, declares. Reads the snippet's Ast alone: no name is resolved and nothing is reported.
-void DeclarationQuery(IQueryContext& Context, TOutputHandle<FDeclaration> OutHandle, SAstNodeRef Member);
+// What Member, a top-level member of a snippet of the module Parent, declares.
+// Reads the snippet's Ast alone: no name is resolved, nothing is reported, and Parent is not read.
+void DeclarationQuery(IQueryContext& Context, TOutputHandle<FDeclaration> OutHandle, SAstNodeRef Member, TLazyQueryHandle<FModuleParts> Parent);
+
+// As "(/Verse.org/Verse:)int". Reads the declaration's parent.
+uLang::CUTF8String GetQualifiedName(const FDeclaration& Declaration);
 
 struct FSnippetDeclarations
 {
@@ -73,5 +81,29 @@ struct FSnippetDeclarations
 };
 NESS_REFLECT_STRUCT(, FSnippetDeclarations, void, Declarations);
 
-// The declarations of the top-level members of Snippet
-void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDeclarations> OutHandle, TQueryHandle<FDesugaredSnippet> Snippet);
+// The declarations of the top-level members of Snippet, a snippet of the module Parent, which is not read
+void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDeclarations> OutHandle, TQueryHandle<FDesugaredSnippet> Snippet, TLazyQueryHandle<FModuleParts> Parent);
+
+// What a module has of one name
+struct FModuleMember
+{
+	uLang::CUTF8String Name;
+
+	// Every declaration of the name, in the order of the module's parts, then of their snippets, then of the source
+	TArray<TQueryHandle<FDeclaration>> Declarations;
+
+	// A directory submodule has the name
+	bool bSubmodule = false;
+};
+NESS_REFLECT_STRUCT(, FModuleMember, void, Name, Declarations, bSubmodule);
+
+struct FModuleMembers
+{
+	// Sorted by name
+	TArray<FModuleMember> Members;
+};
+NESS_REFLECT_STRUCT(, FModuleMembers, void, Members);
+
+// The named top-level members of the snippets of Module, and its directory submodules.
+// Not the members of a part that is compiled from a digest.
+void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> OutHandle, TQueryHandle<FModuleParts> Module);
