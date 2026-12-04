@@ -1840,6 +1840,31 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 			ASSERT_THAT(IsTrue(Bindable.GetBinding()->FunctionCall.GetFunction() == Reference));
 		});
 	}
+
+	TEST_METHOD(FunctionCall_TwoOutputs_FillsEachOutputByName)
+	{
+		TestCommandBuilder.Do(TEXT("A call into a function with two outputs fills each output from the function's output of the same name"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoOutputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			const FAnimNextFunctionReference Function = MakeFunctionBinding("GetPair", Asset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& Component = Instance.GetOrAddComponent<FUAFRigVMComponent>();
+
+			// Passed in the reverse order of the function's outputs, because only the names connect them
+			int32 First = -1;
+			int32 Second = -1;
+			UE::UAF::FFunctionArg Outputs[] = {
+				UE::UAF::FFunctionArg::NamedArgument("Second", &Second, sizeof(Second)),
+				UE::UAF::FFunctionArg::NamedArgument("First", &First, sizeof(First)) };
+			ASSERT_THAT(IsTrue(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, {}, MakeArrayView(Outputs)))));
+			ASSERT_THAT(AreEqual(1, First));
+			ASSERT_THAT(AreEqual(2, Second));
+		});
+	}
 };
 
 // The compile-time checks of a function call's arguments, and the regeneration that keeps them in step with the function's inputs.

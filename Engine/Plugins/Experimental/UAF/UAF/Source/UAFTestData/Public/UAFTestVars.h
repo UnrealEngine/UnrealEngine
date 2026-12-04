@@ -70,6 +70,69 @@ struct FUAFWideEnumStruct
 	uint8 After = 0;
 };
 
+/** Typed fields for argument coercion unit tests. */
+USTRUCT()
+struct FUAFCoercionVars
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float FloatVal = 0.0f;
+
+	UPROPERTY()
+	float FloatVal2 = 0.0f;
+
+	UPROPERTY()
+	double DoubleVal = 0.0;
+
+	UPROPERTY()
+	int8 Int8Val = 0;
+
+	UPROPERTY()
+	int16 Int16Val = 0;
+
+	UPROPERTY()
+	int32 Int32Val = 0;
+
+	UPROPERTY()
+	int64 Int64Val = 0;
+
+	UPROPERTY()
+	uint8 Uint8Val = 0;
+
+	UPROPERTY()
+	uint16 Uint16Val = 0;
+
+	UPROPERTY()
+	uint32 Uint32Val = 0;
+
+	UPROPERTY()
+	uint64 Uint64Val = 0;
+
+	UPROPERTY()
+	bool bBool = false;
+
+	UPROPERTY()
+	FVector VectorVal = FVector::ZeroVector;
+
+	UPROPERTY()
+	EUAFTestEnum EnumVal = EUAFTestEnum::ValueA;
+
+	UPROPERTY()
+	TEnumAsByte<EUAFTestByteEnum::Type> ByteEnumVal = EUAFTestByteEnum::ByteA;
+
+	// Not plain old data, so the raw-copy fallback must refuse it
+	UPROPERTY()
+	FString StringVal;
+
+	// Base and derived object references, for the object downcast of argument coercion
+	UPROPERTY()
+	TObjectPtr<UObject> ObjectVal = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> StructObjectVal = nullptr;
+};
+
 /** Struct with adjacent small fields for testing SubProperty overread safety. */
 USTRUCT()
 struct FUAFPackedByteStruct
