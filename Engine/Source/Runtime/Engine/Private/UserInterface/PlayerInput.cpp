@@ -1366,8 +1366,9 @@ void UPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputCompon
 	// updates bDownPrevious, which both passes key off of.
 	for (const TPair<FKey, FKeyState*>& KeyWithEvent : KeysWithEvents)
 	{
-		FKeyState* const KeyState = KeyWithEvent.Value;
-		if (KeyState->EventCounts[IE_Pressed].Num() > 0 && KeyState->bDownPrevious)
+		// A delegate can add key states, which moves the ones in KeyStateMap, so the stored pointer can be stale.
+		FKeyState* const KeyState = KeyStateMap.Find(KeyWithEvent.Key);
+		if (KeyState && KeyState->EventCounts[IE_Pressed].Num() > 0 && KeyState->bDownPrevious)
 		{
 			KeyState->bAltPressedAtLastPressEvent = IsAltPressed();
 			KeyState->bCtrlPressedAtLastPressEvent = IsCtrlPressed();
@@ -1673,7 +1674,9 @@ bool UPlayerInput::EvaluateInputComponentDelegates(UInputComponent* const IC, co
 
 	for (const TPair<FKey,FKeyState*>& KeyWithEvent : KeysWithEvents)
 	{
-		if (!KeyWithEvent.Value->bConsumed)
+		// Delegates of an earlier component can have added key states, so the stored pointer can be stale.
+		const FKeyState* const KeyState = KeyStateMap.Find(KeyWithEvent.Key);
+		if (KeyState && !KeyState->bConsumed)
 		{
 			FGetActionsBoundToKey::Get(IC, this, KeyWithEvent.Key, PotentialActions);
 		}
