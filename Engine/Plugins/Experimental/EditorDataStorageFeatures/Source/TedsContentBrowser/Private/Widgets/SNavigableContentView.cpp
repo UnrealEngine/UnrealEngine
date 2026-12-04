@@ -3,8 +3,11 @@
 #include "SNavigableContentView.h"
 
 #include "QueryStack/ChangedRowsNode.h"
+#include "QueryStack/RowSearchNode.h"
+#include "ContentSourceSearch.h"
 #include "HierarchyViewerIntefaces.h"
 #include "ITedsTableViewer.h"
+#include "NavigableContentViewPanels.h"
 #include "NavigationTreeRowWidget.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
@@ -16,25 +19,33 @@
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Reverse.h"
+#include "Containers/Ticker.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementSearcher.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformTime.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/STedsHierarchyViewer.h"
@@ -55,6 +66,82 @@ namespace TedsContentBrowser::Private
 	// The most rows BuildPathFromRoot walks up, far deeper than a real folder tree. A corrupt hierarchy can hold a cycle, and TEDS
 	// limits its own walks of a hierarchy for the same reason
 	constexpr int32 MaxPathDepth = 1024;
+
+	// The key of FAssetTextFilter for the path
+	const FName PathSearchKey(TEXT("Path"));
+
+	// The longest time a new search keeps the rows of the last one, before it shows its partial rows
+	constexpr double MaxHeldRowsSeconds = 0.5;
+
+	/**
+	 * Passes on the rows of the last query stack until its parent is done searching and sorting, so a change of the search
+	 * doesn't show the partial and unsorted rows of each frame of the new search
+	 */
+	class FHeldRowsNode final : public UE::Editor::DataStorage::QueryStack::IRowNode
+	{
+	public:
+		FHeldRowsNode(TSharedPtr<IRowNode> InParent, UE::Editor::DataStorage::FRowHandleArrayView HeldRows, TFunction<bool()> InIsParentBusy)
+			: Rows(HeldRows)
+			, Parent(MoveTemp(InParent))
+			, IsParentBusy(MoveTemp(InIsParentBusy))
+			, HoldEndSeconds(FPlatformTime::Seconds() + MaxHeldRowsSeconds)
+			, Revision(UninitializedRevisionId + 1)
+		{
+		}
+
+		// IRowNode
+		virtual RevisionId GetRevision() const override
+		{
+			return Revision;
+		}
+
+		virtual void VisitParents(ParentListCallback Callback) override
+		{
+			Callback(Parent);
+		}
+
+		virtual UE::Editor::DataStorage::FRowHandleArrayView GetRows() const override
+		{
+			return Rows.GetRows();
+		}
+
+		virtual UE::Editor::DataStorage::FRowHandleArray& GetMutableRows() override
+		{
+			return Rows;
+		}
+		// ~IRowNode
+
+	protected:
+		// IRowNode
+		virtual void Update(FTimespan AllottedTime) override
+		{
+			if (bIsHolding)
+			{
+				const bool bIsParentReady = Parent->GetRevision() != UninitializedRevisionId && !IsParentBusy();
+				if (!bIsParentReady && FPlatformTime::Seconds() < HoldEndSeconds)
+				{
+					return;
+				}
+				bIsHolding = false;
+			}
+			if (Parent->GetRevision() != ParentRevision)
+			{
+				ParentRevision = Parent->GetRevision();
+				Rows = UE::Editor::DataStorage::FRowHandleArray(Parent->GetRows());
+				++Revision;
+			}
+		}
+		// ~IRowNode
+
+	private:
+		UE::Editor::DataStorage::FRowHandleArray Rows;
+		TSharedPtr<IRowNode> Parent;
+		TFunction<bool()> IsParentBusy;
+		double HoldEndSeconds = 0.0;
+		bool bIsHolding = true;
+		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
+	};
 }
 
 void SNavigableContentView::Construct(const FArguments& Arguments)
@@ -76,16 +163,24 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	CellWidgetPurpose = Arguments._CellWidgetPurpose;
 	TileWidgetPurpose = Arguments._TileWidgetPurpose;
 	NameColumn = Arguments._NameColumn.IsValid() || Columns.IsEmpty() ? Arguments._NameColumn : Columns[0].Type;
-	FindNameSearchersAndSorter();
-	// Without a name, the breadcrumbs are empty
+	FindColumnSearchersAndNameSorter();
+	// Without a name, the breadcrumbs are empty and a word of the search matches no row
 	ensureMsgf(!Hierarchy.IsSet() || !NameSearchers.IsEmpty(), TEXT("SNavigableContentView reads the name of each row through the searchers of NameColumn, so a view with a hierarchy needs a name column, the first of Columns or NameColumn, with a cell constructor which gives a searcher."));
+	Search = MakeShared<TedsContentBrowser::Private::FContentSourceSearch>();
+	Search->OnSearchTextChanged.AddSPLambda(this, [this]()
+	{
+		UpdateHighlightText();
+		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
+	});
+	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SNavigableContentView::OnContentBrowserSettingChanged);
+	ContentSource->OnItemsChanged().AddSP(this, &SNavigableContentView::OnContentSourceItemsChanged);
 
 	if (!Hierarchy.IsSet())
 	{
 		TableViewer = MakeTableViewer();
 		ChildSlot
 		[
-			TableViewer ? TableViewer->AsWidget() : SNullWidget::NullWidget
+			MakeContentPanel()
 		];
 		return;
 	}
@@ -100,35 +195,64 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	TableViewer = MakeTableViewer();
 	ChildSlot
 	[
-		MakeHierarchyView(TableViewer ? TableViewer->AsWidget() : SNullWidget::NullWidget)
+		MakeHierarchyView()
 	];
 
 	RebuildBreadcrumbs();
 }
 
-void SNavigableContentView::FindNameSearchersAndSorter()
+SNavigableContentView::~SNavigableContentView()
+{
+	if (PendingSelectionTicker.IsValid())
+	{
+		FTSTicker::RemoveTicker(PendingSelectionTicker);
+	}
+}
+
+TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> SNavigableContentView::GetSearch() const
+{
+	return Search.ToSharedRef();
+}
+
+void SNavigableContentView::FindColumnSearchersAndNameSorter()
 {
 	using namespace UE::Editor::DataStorage;
 
 	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-	if (!StorageUi || !NameColumn.IsValid())
+	if (!StorageUi)
 	{
 		return;
 	}
-	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = { NameColumn };
-	// The first constructor only, as the table viewer picks one cell constructor for each column
-	StorageUi->CreateWidgetConstructors(
-		StorageUi->FindPurpose(CellWidgetPurpose),
-		IUiProvider::EMatchApproach::LongestMatch,
-		ColumnTypes,
-		FMetaDataView(),
-		[this, StorageUi](IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	const RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
+	for (const UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams& Column : Columns)
+	{
+		if (!Column.Type.IsValid())
 		{
-			NameSearchers = Constructor->ConstructColumnSearchers(Storage, StorageUi, FMetaDataView());
-			const TArray<TSharedPtr<const FColumnSorterInterface>> Sorters = Constructor->ConstructColumnSorters(Storage, StorageUi, FMetaDataView());
-			NameSorter = Sorters.IsEmpty() ? nullptr : Sorters[0];
-			return false;
-		});
+			continue;
+		}
+		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = { Column.Type };
+		// The first constructor only, as the table viewer picks one cell constructor for each column
+		StorageUi->CreateWidgetConstructors(
+			CellPurposeRow,
+			IUiProvider::EMatchApproach::LongestMatch,
+			ColumnTypes,
+			FMetaDataView(),
+			[this, StorageUi, &Column](IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				TArray<TSharedPtr<const FColumnSearcherInterface>> Searchers = Constructor->ConstructColumnSearchers(Storage, StorageUi, FMetaDataView());
+				if (Column.Type == NameColumn)
+				{
+					NameSearchers = Searchers;
+					const TArray<TSharedPtr<const FColumnSorterInterface>> Sorters = Constructor->ConstructColumnSorters(Storage, StorageUi, FMetaDataView());
+					NameSorter = Sorters.IsEmpty() ? nullptr : Sorters[0];
+				}
+				// The header of a column shows the display name of its column type, so a key of the search text names a column as its
+				// header shows it
+				ColumnTypesBySearchKey.FindOrAdd(FName(Column.Type->GetDisplayNameText().ToString())).Add(Column.Type);
+				ColumnSearchersByType.Add(Column.Type, MoveTemp(Searchers));
+				return false;
+			});
+	}
 }
 
 FString SNavigableContentView::ReadCellText(
@@ -151,6 +275,306 @@ FString SNavigableContentView::ReadCellText(
 FString SNavigableContentView::GetItemName(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return ReadCellText(*Storage, NameSearchers, Row);
+}
+
+FString SNavigableContentView::GetItemPath(UE::Editor::DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const TArray<RowHandle> Path = Hierarchy.IsSet() ? BuildPathFromRoot(Row) : TArray<RowHandle>();
+	if (Path.IsEmpty())
+	{
+		return FString();
+	}
+	if (Path.Num() == 1)
+	{
+		return TEXT("/");
+	}
+	TStringBuilder<256> PathText;
+	for (int32 Index = 1; Index < Path.Num(); ++Index)
+	{
+		if (Index < Path.Num() - 1 && !IsNavigableRow(Path[Index]))
+		{
+			return FString();
+		}
+		PathText << TEXT('/') << GetItemName(Path[Index]);
+	}
+	return FString(PathText);
+}
+
+bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
+	// Path starts with the current path, whose folders the user is in, so only the folders below the current folder can hide the row.
+	// The first entry of Path is RootLocation, which lists the rows below it as a folder does
+	const int32 FirstFolderBelow = FMath::Max(1, CurrentPath.Num());
+	return Path.Num() > FirstFolderBelow
+		&& !Storage->HasColumns<FHideRowFromUITag>(Row)
+		&& Algo::AllOf(MakeArrayView(Path).Slice(FirstFolderBelow, Path.Num() - 1 - FirstFolderBelow), [this](RowHandle Folder)
+		{
+			return IsNavigableRow(Folder) && !Storage->HasColumns<FHideRowFromUITag>(Folder);
+		});
+}
+
+void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
+{
+	// The path of a row holds the names of the rows above it, so a renamed folder changes the path of each row below it, which a
+	// search text reads
+	const bool bCanChangePaths = ChangedItems.IsEmpty()
+		|| (Hierarchy.IsSet() && Algo::AnyOf(ChangedItems, [this](UE::Editor::DataStorage::RowHandle Row)
+		{
+			return !GetChildRows(Row).IsEmpty();
+		}));
+	// A row which the view does not show needs no sort, unless its name is in the paths of the shown rows. A change which shows a new
+	// row changes the rows of the filters, which sorts them again
+	if (ChangedRows && (bCanChangePaths || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(ChangedRows->GetRows()))))
+	{
+		ChangedRows->MarkValuesChanged();
+	}
+	// A changed row can move below an item or a hidden folder with no change of the rows of all the levels
+	if (AllLevelRows && (bCanChangePaths || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(AllLevelRows->GetRows()))))
+	{
+		AllLevelRows->MarkValuesChanged();
+	}
+	// A changed value can show or hide a row in a search
+	if (SearchNode)
+	{
+		SearchNode->RetestRows(bCanChangePaths ? TConstArrayView<UE::Editor::DataStorage::RowHandle>() : ChangedItems);
+	}
+	OnItemsChanged.Broadcast(ChangedItems);
+}
+
+void SNavigableContentView::OnContentBrowserSettingChanged(FName PropertyName)
+{
+	// The Content Browser settings broadcast NAME_None for a change from PostEditChange, so the view compares the setting which its
+	// search reads instead of the name
+	const bool bSearchesPaths = Hierarchy.IsSet() && GetDefault<UContentBrowserSettings>()->GetIncludeAssetPaths();
+	if (TableViewer && !Search->GetSearchText().IsEmpty() && bSearchesPaths != bShownRowsSearchPaths)
+	{
+		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
+	}
+}
+
+void SNavigableContentView::UpdateHighlightText()
+{
+	if (TableViewer)
+	{
+		UE::Editor::DataStorage::TableViewerUtils::SetHighlightText(Storage, TableViewer->GetWidgetRowHandle(), FText::FromString(Search->GetFilteringSearchText()));
+	}
+}
+
+TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentView::MakeTextSearch() const
+{
+	const FString FilteringSearchText = Search->GetFilteringSearchText();
+	if (FilteringSearchText.IsEmpty())
+	{
+		return nullptr;
+	}
+	const bool bSearchesPaths = Hierarchy.IsSet() && GetDefault<UContentBrowserSettings>()->GetIncludeAssetPaths();
+	return MakeShared<const TedsContentBrowser::Private::FRowTextSearch>(FilteringSearchText, bSearchesPaths);
+}
+
+TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearchText(
+	UE::Editor::DataStorage::RowHandle Row,
+	const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const
+{
+	TedsContentBrowser::Private::FRowSearchText RowText;
+	RowText.Name = GetItemName(Row);
+	if (TextSearch.SearchesPaths())
+	{
+		RowText.Path = GetItemPath(Row);
+	}
+	for (const TPair<FName, TArray<TWeakObjectPtr<const UScriptStruct>>>& KeyColumns : ColumnTypesBySearchKey)
+	{
+		if (TextSearch.CanTestColumn(KeyColumns.Key))
+		{
+			// One text for each column of the key, so a value in the second column with this display name matches too
+			for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : KeyColumns.Value)
+			{
+				// A column with no text has no value, so "Size!=1" leaves out a row with no size, as an asset with no tag in SAssetView
+				FString ColumnText = ReadCellText(*Storage, ColumnSearchersByType.FindChecked(ColumnType), Row);
+				if (!ColumnText.IsEmpty())
+				{
+					RowText.ColumnTexts.Emplace(KeyColumns.Key, MoveTemp(ColumnText));
+				}
+			}
+		}
+	}
+	// The path of the view, for a content source with no Path column, as the Path key of SAssetView
+	const bool bTestsViewPath = Hierarchy.IsSet()
+		&& !ColumnTypesBySearchKey.Contains(TedsContentBrowser::Private::PathSearchKey)
+		&& TextSearch.CanTestColumn(TedsContentBrowser::Private::PathSearchKey);
+	if (bTestsViewPath)
+	{
+		RowText.ColumnTexts.Emplace(TedsContentBrowser::Private::PathSearchKey, TextSearch.SearchesPaths() ? RowText.Path : GetItemPath(Row));
+	}
+	return RowText;
+}
+
+bool SNavigableContentView::IsSearching() const
+{
+	return SearchNode && SearchNode->IsSearching();
+}
+
+bool SNavigableContentView::IsSearchingOrSorting() const
+{
+	return IsSearching() || (NameSortNode && NameSortNode->IsSorting());
+}
+
+TOptional<float> SNavigableContentView::GetSearchProgress() const
+{
+	return SearchNode ? SearchNode->GetProgress() : 1.f;
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetSelectedAndPendingRows() const
+{
+	TArray<UE::Editor::DataStorage::RowHandle> SelectedRows = PendingSelectedRows;
+	if (TableViewer)
+	{
+		TableViewer->ForEachSelectedRow([&SelectedRows](UE::Editor::DataStorage::RowHandle Row)
+		{
+			SelectedRows.AddUnique(Row);
+		});
+	}
+	return SelectedRows;
+}
+
+void SNavigableContentView::UpdateShownRowsKeepingSelection(bool bHoldsLastRows)
+{
+	if (!TableViewer)
+	{
+		return;
+	}
+	TArray<UE::Editor::DataStorage::RowHandle> SelectedRows = GetSelectedAndPendingRows();
+	const TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> LastRows = ShownRows;
+	UpdateShownRows();
+	// The table viewer keeps the last rows until the new search and sort end, so the list does not empty on each typed letter
+	if (bHoldsLastRows && LastRows && !LastRows->GetRows().IsEmpty())
+	{
+		ShownRows = MakeShared<TedsContentBrowser::Private::FHeldRowsNode>(ShownRows, LastRows->GetRows(),
+			[Searching = SearchNode, Sorting = NameSortNode]()
+			{
+				return (Searching && Searching->IsSearching()) || (Sorting && Sorting->IsSorting());
+			});
+	}
+	TableViewer->SetQueryStack(ShownRows);
+	// The table viewer drops each selected row which the new query stack has not listed yet, such as during a search over several
+	// frames, so the selection waits for the rows, as SAssetView selects its items again after each sort
+	SelectRowsOnNextTick(MoveTemp(SelectedRows));
+}
+
+void SNavigableContentView::SelectRowsOnNextTick(TArray<UE::Editor::DataStorage::RowHandle> Rows)
+{
+	if (PendingSelectionTicker.IsValid())
+	{
+		FTSTicker::RemoveTicker(PendingSelectionTicker);
+		PendingSelectionTicker.Reset();
+	}
+	PendingSelectedRows = MoveTemp(Rows);
+	if (PendingSelectedRows.IsEmpty())
+	{
+		return;
+	}
+	// The ticker tries again on the next ticks until the table viewer lists the rows, for a query which takes more than one
+	// tick, and stops MaxTicks after the end of the search and the sort, which list the rows late
+	constexpr int32 MaxTicks = 30;
+	PendingSelectionTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this, TicksLeft = MaxTicks](float) mutable
+	{
+		bool bAreRowsSelected = true;
+		bool bIsScrolled = false;
+		if (TableViewer)
+		{
+			for (const UE::Editor::DataStorage::RowHandle Row : PendingSelectedRows)
+			{
+				if (Storage->IsRowAvailable(Row) && !TableViewer->IsSelected(Row))
+				{
+					// Selects only a listed row, as the next refresh of the table viewer drops each selected row not in its list
+					const bool bIsListed = ShownRows && ShownRows->GetRows().Contains(Row);
+					if (bIsListed)
+					{
+						TableViewer->SetSelection(Row, /*bSelected=*/ true, ESelectInfo::Direct);
+						// As SAssetView scrolls to the first item which it syncs to
+						if (!bIsScrolled)
+						{
+							TableViewer->ScrollIntoViewAfterRefresh(Row);
+							bIsScrolled = true;
+						}
+					}
+					bAreRowsSelected &= bIsListed && TableViewer->IsSelected(Row);
+				}
+			}
+		}
+		if (!IsSearchingOrSorting())
+		{
+			--TicksLeft;
+		}
+		// The held rows of a changed search keep the row selected until the new rows replace them, which can drop it
+		const bool bTryAgain = IsSearchingOrSorting() || (!bAreRowsSelected && TicksLeft > 0);
+		if (!bTryAgain)
+		{
+			PendingSelectedRows.Reset();
+			PendingSelectionTicker.Reset();
+		}
+		return bTryAgain;
+	}));
+}
+
+FReply SNavigableContentView::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// A click in the table viewer replaces the selection which waits for its rows
+	if (TableViewerBox && TableViewerBox->GetTickSpaceGeometry().IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+	{
+		SelectRowsOnNextTick({});
+	}
+	return FReply::Unhandled();
+}
+
+FReply SNavigableContentView::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (TableViewer && TableViewer->AsWidget()->HasFocusedDescendants())
+	{
+		SelectRowsOnNextTick({});
+	}
+	return FReply::Unhandled();
+}
+
+FText SNavigableContentView::GetSearchHintText() const
+{
+	if (CurrentPath.IsEmpty())
+	{
+		return LOCTEXT("SearchHint", "Search");
+	}
+	// The current folder, as the hint of SContentBrowser for the selected folder of SPathView
+	return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), GetCrumbLabel(CurrentPath.Last()));
+}
+
+FText SNavigableContentView::FormatItemCountText(int32 ItemCount, int32 SelectedCount)
+{
+	// The texts of SAssetView::GetAssetCountText
+	if (SelectedCount == 0)
+	{
+		return ItemCount == 1
+			? LOCTEXT("AssetCountLabelSingular", "1 item")
+			: FText::Format(LOCTEXT("AssetCountLabelPlural", "{0} items"), FText::AsNumber(ItemCount));
+	}
+	return ItemCount == 1
+		? FText::Format(LOCTEXT("AssetCountLabelSingularPlusSelection", "1 item ({0} selected)"), FText::AsNumber(SelectedCount))
+		: FText::Format(LOCTEXT("AssetCountLabelPluralPlusSelection", "{0} items ({1} selected)"), FText::AsNumber(ItemCount), FText::AsNumber(SelectedCount));
+}
+
+FText SNavigableContentView::GetItemCountText() const
+{
+	int32 SelectedCount = 0;
+	if (TableViewer)
+	{
+		TableViewer->ForEachSelectedRow([&SelectedCount](UE::Editor::DataStorage::RowHandle)
+		{
+			++SelectedCount;
+		});
+	}
+	return FormatItemCountText(ShownRows ? ShownRows->GetRows().Num() : 0, SelectedCount);
 }
 
 TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTableViewer()
@@ -204,6 +628,7 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 	if (NewTableViewer)
 	{
 		Storage->AddColumn(NewTableViewer->GetWidgetRowHandle(), MakeViewParamsColumn());
+		TableViewerUtils::SetHighlightText(Storage, NewTableViewer->GetWidgetRowHandle(), FText::FromString(Search->GetFilteringSearchText()));
 		BindTableViewerDoubleClick(NewTableViewer->GetWidgetRowHandle());
 		BindContextMenu(NewTableViewer.ToSharedRef());
 	}
@@ -215,27 +640,36 @@ void SNavigableContentView::UpdateShownRows()
 	ShownRows = MakeTableViewerQueryStack();
 }
 
-bool SNavigableContentView::IsSorting() const
-{
-	return NameSortNode && NameSortNode->IsSorting();
-}
-
 TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakeTableViewerQueryStack()
 {
 	using namespace UE::Editor::DataStorage;
 
+	NameSortNode.Reset();
+	SearchNode.Reset();
+	AllLevelRows.Reset();
+	ChangedRows.Reset();
 	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current row, such as while the
 	// root is not mapped
-	NameSortNode.Reset();
 	if (Hierarchy.IsSet() && CurrentPath.IsEmpty())
 	{
 		return MakeShared<QueryStack::FRowArrayNode>();
 	}
 
+	const TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch = MakeTextSearch();
+	bShownRowsSearchPaths = TextSearch && TextSearch->SearchesPaths();
+	// A search lists the rows of all the levels below the current folder, as SAssetView does
+	const bool bListsAllLevels = Hierarchy.IsSet() && TextSearch.IsValid();
 	FQueryDescription Query = QueryDescription;
 	if (Hierarchy.IsSet())
 	{
-		Query.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = CurrentPath.Last() });
+		if (!bListsAllLevels)
+		{
+			Query.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = CurrentPath.Last() });
+		}
+		else
+		{
+			Query.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = CurrentPath.Last() });
+		}
 	}
 
 	// The query runs again on each update, because a row can pass ExcludedItems with no change in its table
@@ -251,9 +685,48 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 				return !ExcludedItems(Context.GetCurrentRow());
 			});
 	}
+	// The table viewer hides these rows too, so the item count leaves them out
+	Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
+		Rows,
+		[](Queries::TConstQueryContext<Queries::CurrentRowInfo, Queries::CurrentTableInfo> Context)
+		{
+			return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
+		});
+	if (bListsAllLevels)
+	{
+		// The rows of all the levels also hold the rows inside an item and the rows of a hidden folder, which no folder of the view
+		// lists. The query gives its rows a new revision on each update, so the filter walks the path of each row only when the rows
+		// change, or when OnContentSourceItemsChanged names a row which can move a row below an item or a hidden folder. The filters
+		// above test only the row itself, so they run on each update
+		AllLevelRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
+			AllLevelRows.ToSharedRef(),
+			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return !PinnedView || PinnedView->IsListedInFolder(Context.GetCurrentRow());
+			});
+	}
+	if (TextSearch)
+	{
+		// The search keeps the result of each row while the row stays in the rows above it, so it tests only new rows, and the rows
+		// which OnContentSourceItemsChanged names. The search node reads the text on the game thread, in the updates of the table
+		// viewer of this view
+		Rows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(Rows, *Storage, TextSearch,
+			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
+			},
+			TFunction<bool(RowHandle)>());
+		Rows = SearchNode.ToSharedRef();
+	}
 	// The query gives its rows a new revision on each update, and a new revision starts the sort again, so a sort which takes more
-	// than one update would never end. The sort runs again only when the rows change
-	Rows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+	// than one update would never end. The sort runs again only when the rows change, or when OnContentSourceItemsChanged names a
+	// shown row
+	ChangedRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+	Rows = ChangedRows.ToSharedRef();
 	// The flat views sort by name too, as SAssetView
 	if (NameSorter)
 	{
@@ -336,7 +809,7 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 	return ContentSource->FillItemContextMenu(MenuBuilder, SelectedRows) ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
 }
 
-TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView(const TSharedRef<SWidget>& TableViewerWidget)
+TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -402,9 +875,58 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView(const TSharedRef<SW
 		+ SSplitter::Slot()
 		.Value(TedsContentBrowser::Private::TableViewerSlotSize)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
+			MakeContentPanel()
+		];
+}
+
+SNavigableContentView::FPanelWidgets SNavigableContentView::MakePanel(const UE::Editor::DataStorage::IUiProvider::FPurposeID& Purpose)
+{
+	using namespace UE::Editor::DataStorage;
+
+	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	if (!StorageUi)
+	{
+		return { .Container = SNullWidget::NullWidget };
+	}
+	IUiProvider::FWidgetConstructorPtr PanelConstructor;
+	StorageUi->CreateWidgetConstructors(StorageUi->FindPurpose(Purpose), FMetaDataView(),
+		[&PanelConstructor](IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		{
+			PanelConstructor = MoveTemp(Constructor);
+			return false;
+		});
+	if (!PanelConstructor)
+	{
+		return { .Container = SNullWidget::NullWidget };
+	}
+	// The widget table removes the widget row with its widget
+	const RowHandle WidgetRow = Storage->AddRow(StorageUi->GetWidgetTable());
+	Storage->ChangeColumns(WidgetRow).AddData(FNavigableContentViewColumn{ .View = SharedThis(this) }).Commit();
+	const TSharedPtr<SWidget> Container = StorageUi->ConstructWidget(WidgetRow, *PanelConstructor, FMetaDataView());
+	if (!Container)
+	{
+		Storage->RemoveRow(WidgetRow);
+		return { .Container = SNullWidget::NullWidget };
+	}
+	const FTypedElementSlateWidgetReferenceColumn* WidgetReference = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+	return { .Container = Container.ToSharedRef(), .Panel = WidgetReference ? WidgetReference->Widget : TWeakPtr<SWidget>() };
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
+{
+	using namespace UE::Editor::DataStorage;
+
+	SAssignNew(TableViewerBox, SBox)
+	[
+		TableViewer ? TableViewer->AsWidget() : SNullWidget::NullWidget
+	];
+
+	TSharedRef<SVerticalBox> ContentPanel = SNew(SVerticalBox);
+	if (Hierarchy.IsSet())
+	{
+		ContentPanel->AddSlot()
 			.AutoHeight()
+			.Padding(3.f, 4.f, 3.f, 0.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -429,13 +951,56 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView(const TSharedRef<SW
 					.HasCrumbMenuContent(this, &SNavigableContentView::CrumbHasNavigableChildRows)
 					.GetCrumbMenuContent(this, &SNavigableContentView::MakeCrumbMenu)
 				]
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.f)
+			];
+	}
+	// The paddings of SContentBrowser: its toolbar border (3, 4), the rows of its toolbar 2 apart, and its asset view 2 from the sides
+	ContentPanel->AddSlot()
+		.AutoHeight()
+		.Padding(3.f, Hierarchy.IsSet() ? 2.f : 4.f, 3.f, 4.f)
+		[
+			MakePanel(UNavigableContentViewPanelFactory::GetSearchPanelPurpose()).Container
+		];
+	// The progress bar of SAssetView above its items, while the search tests the rows
+	ContentPanel->AddSlot()
+		.AutoHeight()
+		.Padding(2.f, 0.f)
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]()
+			{
+				return IsSearching() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+			})
+			.HeightOverride(2.f)
 			[
-				TableViewerWidget
+				SNew(SProgressBar)
+				.Percent(this, &SNavigableContentView::GetSearchProgress)
+				.BorderPadding(FVector2D(0.f, 0.f))
 			]
 		];
+	ContentPanel->AddSlot()
+		.FillHeight(1.f)
+		.Padding(2.f, 0.f)
+		[
+			TableViewerBox.ToSharedRef()
+		];
+	// The item count at the bottom of SContentBrowser, with its paddings
+	ContentPanel->AddSlot()
+		.AutoHeight()
+		.Padding(0.f, 2.f, 0.f, 0.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+			.Padding(3.f)
+			[
+				SNew(SBox)
+				.Padding(4.f, 0.f, 4.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(this, &SNavigableContentView::GetItemCountText)
+				]
+			]
+		];
+	return ContentPanel;
 }
 
 FContentSourceViewParamsColumn SNavigableContentView::MakeViewParamsColumn() const

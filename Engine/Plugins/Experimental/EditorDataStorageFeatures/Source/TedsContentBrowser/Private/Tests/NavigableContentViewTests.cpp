@@ -13,6 +13,7 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -26,7 +27,9 @@
 #include "TedsRowSortNode.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "NavigableContentViewTestWidgets.h"
+#include "QueryStack/RowSearchNode.h"
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
+#include "Widgets/ContentSourceSearch.h"
 #include "Widgets/SNavigableContentView.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -255,8 +258,8 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 		return View.CurrentPath.IsEmpty() ? UE::Editor::DataStorage::InvalidRowHandle : View.CurrentPath.Last();
 	}
 
-	// Updates the query stack of the view until its name sort ends, as UpdateNode of TedsRowSortNodeTests.cpp updates a sort until
-	// it ends. The sort runs on worker threads over several updates
+	// Updates the query stack of the view until its search and its name sort end, as UpdateNode of TedsRowSortNodeTests.cpp updates a
+	// sort until it ends. The search and the sort run on worker threads over several updates
 	void UpdateShownRows(const SNavigableContentView& View)
 	{
 		if (!View.ShownRows)
@@ -269,10 +272,10 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 		{
 			Executor.Update();
 		}
-		while (View.IsSorting() && FPlatformTime::Seconds() - StartSeconds < 5.0);
-		if (View.IsSorting())
+		while (View.IsSearchingOrSorting() && FPlatformTime::Seconds() - StartSeconds < 5.0);
+		if (View.IsSearchingOrSorting())
 		{
-			AddError(TEXT("The sort of the view did not end within 5 seconds, so the shown rows are partial"));
+			AddError(TEXT("The search or the sort of the view did not end within 5 seconds, so the shown rows are partial"));
 		}
 	}
 
@@ -334,7 +337,7 @@ void FNavigableContentViewSpec::Define()
 			UpdateShownRows(*View);
 			const QueryStack::IRowNode::RevisionId SortedRevision = View->ShownRows->GetRevision();
 			QueryStack::FExplicitUpdateExecutor("NavigableContentViewTestExecutor", View->ShownRows.ToSharedRef()).Update();
-			TestFalse(TEXT("No sort runs for the same rows"), View->IsSorting());
+			TestFalse(TEXT("No sort runs for the same rows"), View->IsSearchingOrSorting());
 			TestEqual(TEXT("The same revision for the same rows"), View->ShownRows->GetRevision(), SortedRevision);
 			const RowHandle Corn = Fixture->AddItem(TEXT("Corn"), Fixture->Root);
 			UpdateShownRows(*View);
@@ -369,6 +372,20 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			TestEqualSensitive(TEXT("The crumb of a folder"), View->GetCrumbLabel(Fruits).ToString(), FString(TEXT("Fruits")));
 			TestEqualSensitive(TEXT("The crumb of the root"), View->GetCrumbLabel(Fixture->Root).ToString(), FString(TEXT("All")));
+		});
+
+		It("BuildsThePathFromTheNames", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Seed = Fixture->AddItem(TEXT("Seed"), Apple);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			TestEqualSensitive(TEXT("The path of the root"), View->GetItemPath(Fixture->Root), FString(TEXT("/")));
+			TestEqualSensitive(TEXT("The path of a folder"), View->GetItemPath(Fruits), FString(TEXT("/Fruits")));
+			TestEqualSensitive(TEXT("The path of an item"), View->GetItemPath(Apple), FString(TEXT("/Fruits/Apple")));
+			TestTrue(TEXT("No path for a row inside an item, which the view does not show"), View->GetItemPath(Seed).IsEmpty());
+			TestTrue(TEXT("No path for a row outside the tree"), View->GetItemPath(InvalidRowHandle).IsEmpty());
 		});
 
 		It("GivesTheLabelOfARowFromTheLabelPurpose", [this]()
@@ -409,6 +426,122 @@ void FNavigableContentViewSpec::Define()
 		});
 	});
 
+	Describe("Search", [this]()
+	{
+		It("TestsARowAgainWhenTheContentSourceChangesIt", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			View->Search->SetSearchText(FText::FromString(TEXT("Apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The row which matches the search"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+
+			// A rename in place, for which TEDS sends no event, so the content source sends OnItemsChanged
+			Storage->GetColumn<FTypedElementLabelColumn>(Pear)->Label = TEXT("Apple_Green");
+			ContentSource->OnItemsChanged().Broadcast({ Pear });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The renamed row, which matches the search now"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
+
+			Storage->GetColumn<FTypedElementLabelColumn>(Apple)->Label = TEXT("Peach");
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The renamed row which no longer matches leaves"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+		});
+
+		It("MatchesEveryWordInTheCurrentFolderOnly", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle RedApple = Fixture->AddItem(TEXT("Apple_Red"), Fruits);
+			Fixture->AddItem(TEXT("Apple_Green"), Fruits);
+			Fixture->AddItem(TEXT("Red_Apple_Outside"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+
+			View->Search->SetSearchText(FText::FromString(TEXT("red apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the current folder with both words"), GetShownRows(*View), TArray<RowHandle>({ RedApple }));
+		});
+
+		It("ListsTheRowsOfTheFoldersBelowAndNoRowInsideAnItem", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Red);
+			Fixture->AddItem(TEXT("Apple_Seed"), Apple);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+
+			View->Search->SetSearchText(FText::FromString(TEXT("apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The item of a folder below, not the row inside it"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+		});
+
+		It("MatchesTheKeysOfTheContentBrowserSearch", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			View->Search->SetSearchText(FText::FromString(TEXT("Type=folder")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of a type"), GetShownRows(*View), TArray<RowHandle>({ Fruits }));
+			View->Search->SetSearchText(FText::FromString(TEXT("Name=Apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The row of a name"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+			View->Search->SetSearchText(FText::FromString(TEXT("Path=/Fruits/Pear")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The row of a path"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+			View->Search->SetSearchText(FText::FromString(TEXT("Type=item AND -Pear")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("A key with a word left out"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+			View->Search->SetSearchText(FText::FromString(TEXT("Size=1")));
+			UpdateShownRows(*View);
+			TestTrue(TEXT("No row for a key which names no column"), GetShownRows(*View).IsEmpty());
+		});
+
+		It("SearchesInsideAHiddenFolder", [this]()
+		{
+			// The user is in the hidden folder, which only the folders below it can hide rows from
+			const RowHandle Hidden = Fixture->AddFolder(TEXT("Hidden"), Fixture->Root);
+			Storage->AddColumn<FHideRowFromUITag>(Hidden);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Hidden);
+			const RowHandle Inner = Fixture->AddFolder(TEXT("Inner"), Hidden);
+			Storage->AddColumn<FHideRowFromUITag>(Inner);
+			Fixture->AddItem(TEXT("Apple_Inside_Hidden"), Inner);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Hidden);
+
+			View->Search->SetSearchText(FText::FromString(TEXT("apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the hidden current folder, not those of a hidden folder below it"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+		});
+
+		It("MatchesAWholeFolderNameOfThePath", [this]()
+		{
+			// A word with "+" matches a whole name, as "+Props" finds the items of the folder Props in SAssetView
+			const TedsContentBrowser::Private::FRowSearchText RowText{ .Name = TEXT("Chair"), .Path = TEXT("/Props/Chair") };
+			TestTrue(TEXT("A folder name of the path"), TedsContentBrowser::Private::FRowTextSearch(TEXT("+Props"), /*bInSearchesPaths=*/ true).Matches(RowText));
+			TestFalse(TEXT("A part of a folder name"), TedsContentBrowser::Private::FRowTextSearch(TEXT("+Prop"), /*bInSearchesPaths=*/ true).Matches(RowText));
+			TestFalse(TEXT("No folder name without the search of the paths"), TedsContentBrowser::Private::FRowTextSearch(TEXT("+Props"), /*bInSearchesPaths=*/ false).Matches(RowText));
+		});
+
+		It("KeepsTheLastRowsUntilTheNewSearchEnds", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			UpdateShownRows(*View);
+			// A changed search shows the rows of the last one, not an empty list, until the new search and its sort end
+			View->Search->SetSearchText(FText::FromString(TEXT("Pear")));
+			TestEqual(TEXT("The last rows while the search starts"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the new search once it ends"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+		});
+	});
+
 	Describe("Navigation", [this]()
 	{
 		It("ShowsNoRowWhileTheRootIsNotMapped", [this]()
@@ -442,6 +575,36 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("ContentSource", [this]()
 	{
+		It("TellsItsPanelsWhenTheContentSourceChangesItsItems", [this]()
+		{
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			TArray<RowHandle> BroadcastRows;
+			View->OnItemsChanged.AddLambda([&BroadcastRows](TConstArrayView<RowHandle> ChangedItems)
+			{
+				BroadcastRows.Append(ChangedItems);
+			});
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			TestEqual(TEXT("The changed rows of the view"), BroadcastRows, TArray<RowHandle>({ Apple }));
+		});
+
+		It("SortsARowAgainWhenTheContentSourceRenamesItInPlace", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows by name"), GetShownRows(*View), TArray<RowHandle>({ Apple, Beet }));
+
+			// A rename in place, for which TEDS sends no event, so the content source sends OnItemsChanged
+			Storage->GetColumn<FTypedElementLabelColumn>(Apple)->Label = TEXT("Corn");
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The renamed row at its new place"), GetShownRows(*View), TArray<RowHandle>({ Beet, Apple }));
+		});
+
 		It("HidesTheExcludedItemsOfTheContentSource", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);

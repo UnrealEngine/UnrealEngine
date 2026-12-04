@@ -4,6 +4,7 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Templates/SharedPointer.h"
 
 #include "FabMyFolderIntegration.generated.h"
@@ -26,6 +27,10 @@ public:
 
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
+	virtual void RegisterWidgetConstructors(
+		UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+
 	UE::Editor::DataStorage::TableHandle Table;
 };
 
@@ -42,6 +47,23 @@ struct FFabObjectNameColumn : public FEditorDataStorageColumn
 
 	UPROPERTY(meta = (Searchable, Sortable))
 	FName Name;
+};
+
+/** The cell of the name of a Fab object. Its sort and its search come from the properties of FFabObjectNameColumn */
+USTRUCT()
+struct FFabObjectNameWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FFabObjectNameWidgetConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 USTRUCT(meta = (DisplayName = "Fab object"))

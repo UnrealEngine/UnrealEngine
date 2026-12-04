@@ -5,6 +5,7 @@
 #include "DataStorage/Features.h"
 #include "Dom/JsonObject.h"
 #include "Elements/Columns/TypedElementWebColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EOSShared.h"
 #include "FabAuthentication.h"
@@ -15,12 +16,46 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabMyFolderIntegration)
 
 void UFabFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Table = DataStorage.RegisterTable<FFabObjectNameColumn, FFabObjectColumn, FEditorDataStorageUrlColumn>(FName("Fab"));
+}
+
+void UFabFactory::RegisterWidgetConstructors(
+	UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorageUi.RegisterWidgetFactory<FFabObjectNameWidgetConstructor>(
+		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		TColumn<FFabObjectNameColumn>());
+}
+
+FFabObjectNameWidgetConstructor::FFabObjectNameWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FFabObjectNameWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	// The sync of the Fab library sets the name when it adds the row, before the cell exists
+	const FFabObjectNameColumn* NameColumn = DataStorage->GetColumn<FFabObjectNameColumn>(TargetRow);
+	const FText Name = NameColumn ? FText::FromName(NameColumn->Name) : FText::GetEmpty();
+	// The tooltip shows the whole name, which the cell can cut
+	return SNew(STextBlock)
+		.Text(Name)
+		.ToolTipText(Name)
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
 }
 
 void FFabTedsMyFolderIntegration::QueueSyncRequest()

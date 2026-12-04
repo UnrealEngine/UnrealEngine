@@ -8,6 +8,7 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Conditions.h"
 #include "DataStorage/Queries/Description.h"
+#include "Delegates/Delegate.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"
@@ -23,6 +24,8 @@ class SWidget;
 
 namespace UE::Editor::ContentBrowser
 {
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnItemsChanged, TConstArrayView<DataStorage::RowHandle> /*ChangedItems*/);
+
 	/*
 	 * Init Params used by the view (SNavigableContentView) displayed in place of the legacy Content Browser when this content source is active
 	 */
@@ -31,7 +34,8 @@ namespace UE::Editor::ContentBrowser
 		struct FHierarchyParams
 		{
 			// The relation that links a row to its parent row. Must be valid. Register it with bEnableSubjectChangedColumn,
-			// so the navigation tree updates when a row moves to a new parent
+			// so the navigation tree updates when a row moves to a new parent. Broadcast OnItemsChanged for a moved row too, so a
+			// search tests it again
 			DataStorage::RelationTypeHandle NavigationHierarchy = DataStorage::InvalidRelationTypeHandle;
 
 			// The conditions that determine what rows are navigable. The navigation tree shows them, and
@@ -150,5 +154,17 @@ namespace UE::Editor::ContentBrowser
 		{
 			return false;
 		}
+
+		// Event to be broadcast on the game thread with the rows which change in place (a value, a tag or the parent), as TEDS doesn't
+		// send events for value change inside a column. For a change of another row which the name of a row reads, give the row which
+		// the view shows. An empty array means that any row can have changed, such as after a compile. The view then tests its search
+		// again and sorts its rows again. Do not broadcast from inside a handler of this event
+		UE_INTERNAL FOnItemsChanged& OnItemsChanged()
+		{
+			return ItemsChangedEvent;
+		}
+
+	private:
+		FOnItemsChanged ItemsChangedEvent;
 	};
 }

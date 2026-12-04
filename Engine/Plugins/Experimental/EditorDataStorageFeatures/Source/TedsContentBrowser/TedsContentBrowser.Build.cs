@@ -36,7 +36,8 @@ public class TedsContentBrowser : ModuleRules
 					"TedsAlerts",
 		            "TedsAssetData",
 		            "ToolWidgets",
-		            "TedsQueryStack"
+		            "TedsQueryStack",
+		            "UnrealEd"
             	});
 			
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

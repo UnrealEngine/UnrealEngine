@@ -4,11 +4,15 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "ContentSources/IContentSource.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/Queries/Description.h"
+#include "Delegates/Delegate.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Input/Reply.h"
@@ -24,6 +28,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FNavigableContentViewSpec;
+class SBox;
 class SWidget;
 class UScriptStruct;
 
@@ -39,6 +44,30 @@ namespace UE::Editor::DataStorage
 	{
 		class FRowSortNode;
 		class IRowNode;
+	}
+}
+
+namespace TedsContentBrowser::Private
+{
+	class FChangedRowsNode;
+	class FContentSourceSearch;
+	class FRowSearchNode;
+	class FRowTextSearch;
+	struct FRowSearchText;
+
+	/** Returns true if the value of one of Rows can have changed with ChangedItems, the rows of IContentSource::OnItemsChanged */
+	inline bool IsAnyRowChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
+	{
+		if (ChangedItems.IsEmpty())
+		{
+			return true;
+		}
+		// Rows can be every shown row of a view, so the changed rows go in a set first
+		const TSet<UE::Editor::DataStorage::RowHandle> ChangedRows(ChangedItems);
+		return Rows.ContainsByPredicate([&ChangedRows](UE::Editor::DataStorage::RowHandle Row)
+		{
+			return ChangedRows.Contains(Row);
+		});
 	}
 }
 
@@ -96,18 +125,29 @@ public:
 
 	void Construct(const FArguments& Arguments);
 
-	virtual ~SNavigableContentView() override = default;
+	virtual ~SNavigableContentView() override;
+
+	// The search of the view, which its search panel shows
+	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
+
+	// Returns the hint of the search box, such as "Search Fruits" for the current folder Fruits
+	FText GetSearchHintText() const;
+
+	// Broadcasts the rows of IContentSource::OnItemsChanged, after the view tests its search again and sorts its rows again
+	UE::Editor::ContentBrowser::FOnItemsChanged OnItemsChanged;
 
 protected:
 	//~ Begin SWidget Interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 
 private:
 	friend class ::FNavigableContentViewSpec;
 
-	// Finds the searchers and the sorter of the cell constructor of NameColumn in CellWidgetPurpose
-	void FindNameSearchersAndSorter();
+	// Finds the searchers of the cell constructor of each column in CellWidgetPurpose, and the sorter of NameColumn
+	void FindColumnSearchersAndNameSorter();
 
 	// Returns the text of the first of Searchers which gives one for Row
 	static FString ReadCellText(
@@ -117,6 +157,69 @@ private:
 
 	// Returns the name of Row, from the searchers of NameColumn
 	FString GetItemName(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the path of Row from the root, such as "/Fruits/Apple", each name after a '/', or "/" for the root. Empty for a row
+	// outside the tree, or inside an item, which the view does not show
+	FString GetItemPath(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns true for a row which a folder of the tree lists, for the search of all the levels below the current folder: no
+	// FHideRowFromUITag on the row, and only folders with no FHideRowFromUITag between it and the current folder
+	bool IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Updates the search on a change of the content source, and broadcasts OnItemsChanged
+	void OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems);
+
+	// Updates the search of the rows on a change of the Content Browser settings, such as the search of the paths
+	void OnContentBrowserSettingChanged(FName PropertyName);
+
+	// Shows the search text in the names of the table viewer
+	void UpdateHighlightText();
+
+	// Returns the text search of the search text, or null for an empty search text
+	TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> MakeTextSearch() const;
+
+	// Returns the text of Row which TextSearch tests: its name, its path when the search tests paths, and the text of each column
+	// which the search names
+	TedsContentBrowser::Private::FRowSearchText ReadRowSearchText(
+		UE::Editor::DataStorage::RowHandle Row,
+		const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const;
+
+	// Returns true while the search tests rows
+	bool IsSearching() const;
+
+	// Returns true while the search tests rows or the name sort runs
+	bool IsSearchingOrSorting() const;
+
+	// Returns the fraction of the rows which the search tested
+	TOptional<float> GetSearchProgress() const;
+
+	// Updates ShownRows and keeps the selected rows selected once the new rows list them. With bHoldsLastRows, as for a change of the
+	// search, it shows the last rows until the new search and sort end
+	void UpdateShownRowsKeepingSelection(bool bHoldsLastRows = false);
+
+	// Selects Rows once the table viewer lists them, over the next ticks
+	void SelectRowsOnNextTick(TArray<UE::Editor::DataStorage::RowHandle> Rows);
+
+	// Returns the selected rows of the table viewer, and the rows which wait for SelectRowsOnNextTick
+	TArray<UE::Editor::DataStorage::RowHandle> GetSelectedAndPendingRows() const;
+
+	// Returns the item count at the bottom of the view, as SAssetView::GetAssetCountText
+	FText GetItemCountText() const;
+	static FText FormatItemCountText(int32 ItemCount, int32 SelectedCount);
+
+	// The widgets of a panel which MakePanel makes: Container holds the panel, and Panel is the widget which its constructor makes
+	struct FPanelWidgets
+	{
+		TSharedRef<SWidget> Container;
+		TWeakPtr<SWidget> Panel;
+	};
+
+	// Returns the panel of the view made by the constructor of Purpose, on a widget row with an FNavigableContentViewColumn
+	FPanelWidgets MakePanel(const UE::Editor::DataStorage::IUiProvider::FPurposeID& Purpose);
+
+	// Returns the search panel, the progress bar, the table viewer and the item count, below the Up button and the breadcrumb of a
+	// view with a hierarchy
+	TSharedRef<SWidget> MakeContentPanel();
 
 	// Returns a new table viewer, populated by ShownRows
 	TSharedPtr<UE::Editor::DataStorage::ITableViewer> MakeTableViewer();
@@ -128,9 +231,6 @@ private:
 	// row of QueryDescription without a hierarchy, without ExcludedItems, sorted by name
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeTableViewerQueryStack();
 
-	// Returns true while the name sort of ShownRows runs
-	bool IsSorting() const;
-
 	// Returns a new query stack for the navigation tree: every navigable row below RootLocation
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeNavigationTreeQueryStack() const;
 
@@ -141,7 +241,7 @@ private:
 	// Returns the menu which FillItemContextMenu of the content source fills, or null when it adds no entry
 	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
 
-	TSharedRef<SWidget> MakeHierarchyView(const TSharedRef<SWidget>& TableViewerWidget);
+	TSharedRef<SWidget> MakeHierarchyView();
 
 	// Returns the FContentSourceViewParamsColumn of the widget row of a view, so the widgets of its rows can read it
 	FContentSourceViewParamsColumn MakeViewParamsColumn() const;
@@ -206,6 +306,14 @@ private:
 	// The searchers of the cell constructor of NameColumn, which give the name of a row
 	TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> NameSearchers;
 
+	// The column types of each key of the search text, the display name of the column type, as the header of the column shows it
+	TMap<FName, TArray<TWeakObjectPtr<const UScriptStruct>>> ColumnTypesBySearchKey;
+
+	// The searchers of the cell constructor of each column
+	TMap<TWeakObjectPtr<const UScriptStruct>, TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>> ColumnSearchersByType;
+
+	TSharedPtr<TedsContentBrowser::Private::FContentSourceSearch> Search;
+
 	// The sorter of the cell constructor of NameColumn, which sorts the rows by name. Null when the constructor has none
 	TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface> NameSorter;
 
@@ -226,6 +334,26 @@ private:
 
 	// The name sort of ShownRows. Null without NameSorter
 	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowSortNode> NameSortNode;
+
+	// True if the search of ShownRows tests the paths, from the Content Browser setting
+	bool bShownRowsSearchPaths = false;
+
+	// The search of ShownRows. Null while the search text is empty
+	TSharedPtr<TedsContentBrowser::Private::FRowSearchNode> SearchNode;
+
+	// The rows of all the levels below the current folder, while a search lists them. Null otherwise
+	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> AllLevelRows;
+
+	// The rows above the name sort of ShownRows, which give the rows a new revision for a value changed in place
+	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> ChangedRows;
+
+	// The box of the table viewer
+	TSharedPtr<SBox> TableViewerBox;
+
+	// The rows which SelectRowsOnNextTick selects once the table viewer lists them
+	TArray<UE::Editor::DataStorage::RowHandle> PendingSelectedRows;
+
+	FTSTicker::FDelegateHandle PendingSelectionTicker;
 
 	// The rows from RootLocation (first entry) down to the current row (last entry). Empty while the
 	// RootLocationKey of Hierarchy is not mapped.
