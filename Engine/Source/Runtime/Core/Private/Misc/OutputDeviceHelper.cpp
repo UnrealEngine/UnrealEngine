@@ -2,10 +2,18 @@
 
 #include "Misc/OutputDeviceHelper.h"
 #include "CoreGlobals.h"
+#include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "Misc/StringBuilder.h"
+
+// GFrameCounter is written by the game thread and read here on whichever thread writes the log.
+// The read is atomic to pair with the atomic store in the main loop. Being off by one frame is acceptable.
+static uint64 ReadFrameCounterForLogPrefix()
+{
+	return static_cast<uint64>(FPlatformAtomics::AtomicRead_Relaxed(reinterpret_cast<volatile const int64*>(&GFrameCounter)));
+}
 
 void FOutputDeviceHelper::AppendFormatLogLine(
 	FWideStringBuilderBase& Format,
@@ -21,22 +29,22 @@ void FOutputDeviceHelper::AppendFormatLogLine(
 		case ELogTimes::SinceGStartTime:
 		{
 			const double RealTime = (Time < 0.0) ? (FPlatformTime::Seconds() - GStartTime) : Time;
-			Format.Appendf(WIDETEXT("[%07.2f][%3llu]"), RealTime, GFrameCounter % 1000);
+			Format.Appendf(WIDETEXT("[%07.2f][%3llu]"), RealTime, ReadFrameCounterForLogPrefix() % 1000);
 			break;
 		}
 
 		case ELogTimes::UTC:
 			FDateTime::UtcNow().ToString(TEXT("[%Y.%m.%d-%H.%M.%S:%s]"), Format);
-			Format.Appendf(WIDETEXT("[%3llu]"), GFrameCounter % 1000);
+			Format.Appendf(WIDETEXT("[%3llu]"), ReadFrameCounterForLogPrefix() % 1000);
 			break;
 
 		case ELogTimes::Local:
 			FDateTime::Now().ToString(TEXT("[%Y.%m.%d-%H.%M.%S:%s]"), Format);
-			Format.Appendf(WIDETEXT("[%3llu]"), GFrameCounter % 1000);
+			Format.Appendf(WIDETEXT("[%3llu]"), ReadFrameCounterForLogPrefix() % 1000);
 			break;
 
 		case ELogTimes::Timecode:
-			Format.Appendf(WIDETEXT("[%s][%3llu]"), *FApp::GetTimecode().ToString(), GFrameCounter % 1000);
+			Format.Appendf(WIDETEXT("[%s][%3llu]"), *FApp::GetTimecode().ToString(), ReadFrameCounterForLogPrefix() % 1000);
 			break;
 
 		default:

@@ -10,6 +10,7 @@
 #include "MainLoopTicker.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -512,7 +513,8 @@ void UpdateTaskGraph(FContext&)
 void EndFrame(FContext&)
 {
 	FCoreDelegates::OnEndFrame.Broadcast();
-	GFrameCounter++;
+	// The store is atomic because log line formatting reads the frame counter from other threads.
+	FPlatformAtomics::AtomicStore_Relaxed(reinterpret_cast<volatile int64*>(&GFrameCounter), static_cast<int64>(GFrameCounter + 1));
 	TRACE_END_FRAME(TraceFrameType_Game);
 }
 

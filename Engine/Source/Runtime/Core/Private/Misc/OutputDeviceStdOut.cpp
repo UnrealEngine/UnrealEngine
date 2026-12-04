@@ -3,6 +3,7 @@
 #include "Misc/OutputDeviceStdOut.h"
 
 #include "CoreGlobals.h"
+#include "HAL/PlatformAtomics.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
 #include "Misc/AsciiSet.h"
@@ -36,6 +37,13 @@ static void WriteLineToConsole(FWideStringBuilderBase& Line)
 	WriteConsoleW(GetStdHandle(STD_OUTPUT_HANDLE), *Line, Line.Len(), nullptr, nullptr);
 }
 #endif
+
+// GFrameCounter is written by the game thread and read here on whichever thread writes the log.
+// The read is atomic to pair with the atomic store in the main loop. Being off by one frame is acceptable.
+FORCEINLINE static uint64 ReadFrameCounterForJson()
+{
+	return static_cast<uint64>(FPlatformAtomics::AtomicRead_Relaxed(reinterpret_cast<volatile const int64*>(&GFrameCounter)));
+}
 
 FORCEINLINE static void AddFormatPrefix(FUtf8StringBuilderBase& Format, bool bShowCategory, bool bShowVerbosity)
 {
@@ -243,7 +251,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeAsJson(const TCHAR* V, ELogV
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), FDateTime::UtcNow());
-	if (const uint64 Frame = GFrameCounter)
+	if (const uint64 Frame = ReadFrameCounterForJson())
 	{
 		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
 	}
@@ -273,7 +281,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), Record.GetTime().GetUtcTime());
-	if (const uint64 Frame = GFrameCounter)
+	if (const uint64 Frame = ReadFrameCounterForJson())
 	{
 		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
 	}

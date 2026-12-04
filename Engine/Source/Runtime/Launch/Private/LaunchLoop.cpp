@@ -15,6 +15,7 @@
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/PlatformAtomics.h"
 #include "HAL/DiskUtilizationTracker.h"
 #if WITH_APPLICATION_CORE
 #include "HAL/InputThread.h"
@@ -1881,7 +1882,8 @@ void FEngineLoop::Tick()
 		}
 
 		// Increment global frame counter. Once for each engine tick.
-		GFrameCounter++;
+		// The store is atomic because log line formatting reads the frame counter from other threads.
+		FPlatformAtomics::AtomicStore_Relaxed(reinterpret_cast<volatile int64*>(&GFrameCounter), static_cast<int64>(GFrameCounter + 1));
 
 		ENQUEUE_RENDER_COMMAND(FrameCounter)(
 			[CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
