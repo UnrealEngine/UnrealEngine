@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
+#include "UObject/DelegateSignatureValidation.h"
 #include "UObject/DynamicDelegatePayload.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/PropertyHelper.h"
+#include "UObject/PropertyPortFlags.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "Hash/Blake3.h"
@@ -87,7 +89,37 @@ void FDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<v
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	UE::Core::Private::FDelegatePayloadSchema Schema = UE::CoreUObject::Private::BuildSchemaFromUFunction(SignatureFunction);
 #endif
-	SerializeScriptDelegateWithSchema(Slot, *GetPropertyValuePtr(Value) UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
+	FScriptDelegate& Delegate = *GetPropertyValuePtr(Value);
+	SerializeScriptDelegateWithSchema(Slot, Delegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
+
+#if !UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	// When dynamic delegate payloads are enabled, SerializeScriptDelegateWithSchema's migration path
+	// (CreateForMigration) is the authoritative load-time validator: it nulls bindings whose target
+	// signature is incompatible and deliberately keeps prefix-plus-payload-tail bindings. Running the
+	// opportunistic full-signature check here as well would wrongly null those payload bindings.
+	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
+	if (UnderlyingArchive.IsLoading()
+		// Only validate on persistent loads -- the content vector this guards. This excludes Blueprint
+		// reinstancing and undo/redo (FObjectReader-based, non-persistent), which serialize against
+		// transiently mid-compile classes and would false-null a valid binding. StaticDuplicateObject and
+		// PIE duplication ARE persistent (FDuplicateDataReader), so they are validated too; their source
+		// objects are already resolved, so the check is accurate there.
+		&& UnderlyingArchive.IsPersistent()
+		&& UE::CoreUObject::Private::IsDelegateSignatureValidationEnabled()
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Skip during remote-object migration: resolving the binding's weak target here could dereference a
+		// remote object that has not migrated yet (nested migration / resolution assert). Mirrors the engine's
+		// own CompactInvocationList guard in ScriptDelegates.h; the binding was already validated at its
+		// original package load.
+		&& !UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
+#endif
+		&& UE::CoreUObject::Private::IsResolvedDelegateSignature(SignatureFunction))
+	{
+		// Opportunistic, fail-open signature check: null a binding whose target resolves to an incompatible
+		// function, but keep a not-yet-resolvable target (left for a later authoritative sweep, Tier 2, not yet landed).
+		UE::CoreUObject::Private::NullUnicastBindingIfIncompatible(SignatureFunction, Delegate, UE::CoreUObject::Private::EUnresolvedBindingPolicy::Keep);
+	}
+#endif
 }
 
 

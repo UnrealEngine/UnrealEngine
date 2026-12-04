@@ -1402,6 +1402,36 @@ public:
 	}
 
 	/**
+	 * Internal primitive (used by CoreUObject's load-time delegate signature validation); not intended for general use.
+	 *
+	 * Unbinds in place -- without removing the entry or changing the invocation list's size or order -- every
+	 * binding for which the predicate returns true (performance is O(N)). The emptied entries become compactable
+	 * and are dropped by the next CompactInvocationList (e.g. on the next Broadcast). Preserving the list's size
+	 * and order is what makes this safe to call during load, before FMulticastDelegateProperty::InstanceSubobjects
+	 * pairs this invocation list with its archetype's by position; an order-changing removal would misalign that
+	 * pairing and instance surviving bindings against the wrong template.
+	 *
+	 * @param	Predicate	Invoked with each bound delegate; return true to unbind that binding.
+	 * @return	The number of bindings unbound.
+	 */
+	template <typename PredicateType>
+	int32 UnbindByPredicate( PredicateType Predicate )
+	{
+		FWriteAccessScope WriteScope = GetWriteAccessScope();
+
+		int32 Result = 0;
+		for (UnicastDelegateType& Binding : InvocationList)
+		{
+			if (Predicate(Binding))
+			{
+				Binding.Unbind();
+				++Result;
+			}
+		}
+		return Result;
+	}
+
+	/**
 	 * Removes all functions from this delegate's invocation list
 	 */
 	void Clear()
