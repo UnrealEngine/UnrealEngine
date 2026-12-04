@@ -245,7 +245,7 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 					}
 				}
 
-				const bool bDesired = Component != nullptr && Compatibility != nullptr
+				const bool bDesired = Component != nullptr && !bIsInGameWorld && Compatibility != nullptr
 					&& IsComponentImpliedBySelection(Context, *Compatibility, *Component, Row);
 				const bool bHasVisualizer = Context.HasColumn<FITFVisualizerColumn>(Row);
 				if (bDesired && !bHasVisualizer)
