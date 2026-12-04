@@ -464,6 +464,40 @@ void FToolsetReferenceConverterSpec::Define()
 		TestFalse("Rather than reporting None", Result.GetError().Contains(TEXT("None")));
 	});
 
+	It("Rejects an object without a refPath for an optional parameter instead of treating it as omitted", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		const TCHAR* Cases[] = {
+			TEXT(R"({"testObject": {}})"),
+			TEXT(R"({"testObject": {"path": "/Game/A.A"}})"),
+			TEXT(R"({"testObject": {"entity": {"refPath": "/Game/A.A"}, "displayName": "A"}})"),
+			TEXT(R"({"testObject": {"refPath": 5}})"),
+		};
+		for (const TCHAR* Json : Cases)
+		{
+			UE::ToolsetRegistry::FJsonValueOrError Result =
+				UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(TestObject, TEXT("TestOptionalObject"), Json);
+			if (TestTrue(FString::Printf(TEXT("%s is rejected"), Json), Result.HasError()))
+			{
+				TestTrue(FString::Printf(TEXT("%s names what was expected"), Json),
+					Result.GetError().Contains(TEXT("expected {\"refPath\": path}")));
+			}
+		}
+
+		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestOptionalObject"), TEXT(R"({"testObject": {"path": "/Game/A.A"}})"));
+		TestTrue("The error names the keys it got", Result.HasError() && Result.GetError().Contains(TEXT("keys path")));
+
+		// A required parameter cannot be cleared, so the message does not offer it.
+		Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestObjectParam"), TEXT(R"({"testObject": {"path": "/Game/A.A"}})"));
+		if (TestTrue("A required parameter rejects it too", Result.HasError()))
+		{
+			TestTrue("Names what was expected", Result.GetError().Contains(TEXT("expected {\"refPath\": path}")));
+			TestFalse("Does not offer null", Result.GetError().Contains(TEXT("null to clear")));
+		}
+	});
+
 	It("Rejects invalid object path in object properties", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
@@ -567,6 +601,8 @@ void FToolsetReferenceConverterSpec::Define()
 		}
 		TestTrue("Error contains validation message",
 				 Result.GetError().Contains(TEXT("is not valid ReferenceConverterTestObject for property")));
+		TestTrue("Error names the class the object has",
+				 Result.GetError().Contains(TEXT("(its class is Class)")));
 	});
 
 	It("Rejects a destroyed object in object properties", [this]()

@@ -371,7 +371,26 @@ namespace UE::ToolsetRegistry
 		FString RefPath;
 		if (JsonValue->Type == EJson::Object)
 		{
-			JsonValue->AsObject()->TryGetStringField(TEXT("refPath"), RefPath);
+			const TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+			const FObjectProperty* ObjectProperty = CastField<const FObjectProperty>(Property);
+			// An instanced property takes an object of fields to edit in place, so only other references need a refPath.
+			const bool bTakesFields = ObjectProperty && ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance);
+			const TSharedPtr<FJsonValue> RefPathField = JsonObject->TryGetField(TEXT("refPath"));
+			// Otherwise a mistyped key or a whole result object would read as an empty path, and silently clear the reference.
+			if (!bTakesFields && (!RefPathField || (RefPathField->Type != EJson::String && RefPathField->Type != EJson::Null)))
+			{
+				TArray<FString> Keys;
+				for (const auto& Field : JsonObject->Values)
+				{
+					Keys.Add(FString(Field.Key.ToView()));
+				}
+				return FToolsetJsonImportResult::Rejected(FString::Printf(
+					TEXT("An object with %s is not valid value for property '%s': expected {\"refPath\": path}%s"),
+					Keys.IsEmpty() ? TEXT("no keys") : *FString::Printf(TEXT("keys %s"), *FString::Join(Keys, TEXT(", "))),
+					*GetPropertyDisplayName(Property),
+					IsRequiredNonNullableParam(Property) ? TEXT("") : TEXT(", or null to clear it")));
+			}
+			JsonObject->TryGetStringField(TEXT("refPath"), RefPath);
 		}
 		else if (JsonValue->Type == EJson::String)
 		{
@@ -652,9 +671,15 @@ namespace UE::ToolsetRegistry
 					}
 					if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
 					{
-						return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+						FString Rejection = FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
-							*GetPropertyDisplayName(Property)));
+							*GetPropertyDisplayName(Property));
+						// An object that exists but is the wrong class reads differently from one that does not exist.
+						if (Object)
+						{
+							Rejection += FString::Printf(TEXT(" (its class is %s)"), *Object->GetClass()->GetName());
+						}
+						return FToolsetJsonImportResult::Rejected(MoveTemp(Rejection));
 					}
 					if (TOptional<FString> Rejection = FindInterfaceRejection(ObjectProperty, Object->GetClass(), RefPath))
 					{
