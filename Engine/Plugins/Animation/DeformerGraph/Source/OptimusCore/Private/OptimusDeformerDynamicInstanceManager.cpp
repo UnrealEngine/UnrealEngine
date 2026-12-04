@@ -229,7 +229,7 @@ void UOptimusDeformerDynamicInstanceManager::AddProducerDeformer(IMeshDeformerPr
 	
 	if (ensure(!GuidToInstanceMap.Contains(InInstanceGuid)))
 	{
-		UOptimusDeformerInstance* DeformerInstance = InDeformer->CreateOptimusInstance(CastChecked<UMeshComponent>(GetOuter()), nullptr);
+		UOptimusDeformerInstance* DeformerInstance = InDeformer->CreateOptimusInstance(GetOuter(), nullptr);
 		GuidToInstanceMap.Add(InInstanceGuid, DeformerInstance);
 		GuidsPendingInit.Add(InInstanceGuid);
 

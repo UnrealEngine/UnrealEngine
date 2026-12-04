@@ -6,6 +6,7 @@
 #include "Actions/OptimusNodeGraphActions.h"
 #include "Actions/OptimusResourceActions.h"
 #include "Actions/OptimusVariableActions.h"
+#include "Components/ComponentInterfaces.h"
 #include "Components/MeshComponent.h"
 #include "ComputeFramework/ComputeKernel.h"
 #include "Containers/Queue.h"
@@ -4120,12 +4121,7 @@ void UOptimusDeformer::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 
 UMeshDeformerInstanceSettings* UOptimusDeformer::CreateSettingsInstance(UMeshComponent* InMeshComponent)
 {
-	FName SettingsName(GetName() + TEXT("_Settings"));
-	const EObjectFlags CreateObjectFlags = InMeshComponent->HasAnyFlags(RF_ArchetypeObject) ? RF_Public : RF_NoFlags; // Make public when stored in a BP.
-	SettingsName = MakeUniqueObjectName(InMeshComponent, UOptimusDeformerInstanceSettings::StaticClass(), SettingsName);
-	UOptimusDeformerInstanceSettings *Settings = NewObject<UOptimusDeformerInstanceSettings>(InMeshComponent, SettingsName, CreateObjectFlags);
-	Settings->InitializeSettings(this, InMeshComponent);
-	return Settings;
+	return CreateSettingsInstanceOnObject(InMeshComponent);
 }
 
 
@@ -4134,38 +4130,71 @@ UMeshDeformerInstance* UOptimusDeformer::CreateInstance(
 	UMeshDeformerInstanceSettings* InSettings
 	)
 {
-	if (InMeshComponent == nullptr)
+	return CreateInstanceOnObject(InMeshComponent, InSettings);
+}
+
+
+UMeshDeformerInstanceSettings* UOptimusDeformer::CreateSettingsInstanceOnObject(UObject* InHost)
+{
+	if (InHost == nullptr)
+	{
+		return nullptr;
+	}
+
+	FName SettingsName(GetName() + TEXT("_Settings"));
+	const EObjectFlags CreateObjectFlags = InHost->HasAnyFlags(RF_ArchetypeObject) ? RF_Public : RF_NoFlags; // Make public when stored in a BP.
+	SettingsName = MakeUniqueObjectName(InHost, UOptimusDeformerInstanceSettings::StaticClass(), SettingsName);
+	UOptimusDeformerInstanceSettings *Settings = NewObject<UOptimusDeformerInstanceSettings>(InHost, SettingsName, CreateObjectFlags);
+	Settings->InitializeSettingsOnObject(this, InHost);
+	return Settings;
+}
+
+
+UMeshDeformerInstance* UOptimusDeformer::CreateInstanceOnObject(
+	UObject* InHost,
+	UMeshDeformerInstanceSettings* InSettings
+	)
+{
+	// The host reaches its scene and world through the component interface registry, so it does not have to be a component.
+	const IPrimitiveComponent* PrimitiveComponent = InHost ? TComponentInterfaceProvider<IPrimitiveComponent>::Provides(InHost) : nullptr;
+	if (PrimitiveComponent == nullptr)
 	{
 		return nullptr;
 	}
 
 	// Return nullptr if deformers are disabled. Clients can then fallback to some other behaviour.
-	EShaderPlatform Platform = InMeshComponent->GetScene() != nullptr ? InMeshComponent->GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	FSceneInterface* Scene = PrimitiveComponent->GetScene();
+	EShaderPlatform Platform = Scene != nullptr ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
 	if (!Optimus::IsEnabled() || !Optimus::IsSupported(Platform))
 	{
 		return nullptr;
 	}
 
 	// Return nullptr if running dedicated server
-	const UWorld* World = InMeshComponent->GetWorld();
+	const UWorld* World = PrimitiveComponent->GetWorld();
 	if (World && World->IsNetMode(NM_DedicatedServer))
 	{
 		return nullptr;
 	}
 
-	UOptimusDeformerDynamicInstanceManager* InstanceManager = NewObject<UOptimusDeformerDynamicInstanceManager>(InMeshComponent);
+	UOptimusDeformerDynamicInstanceManager* InstanceManager = NewObject<UOptimusDeformerDynamicInstanceManager>(InHost);
 	
-	InstanceManager->DefaultInstance = CreateOptimusInstance(InMeshComponent, InSettings);
+	InstanceManager->DefaultInstance = CreateOptimusInstance(InHost, InSettings);
 	
 	return InstanceManager;
 }
 
 UOptimusDeformerInstance* UOptimusDeformer::CreateOptimusInstance(UMeshComponent* InMeshComponent, UMeshDeformerInstanceSettings* InSettings)
 {
-	const FName InstanceName = Optimus::GetUniqueNameForScope(InMeshComponent ,*(GetName() + TEXT("_Instance")));
+	return CreateOptimusInstance(static_cast<UObject*>(InMeshComponent), InSettings);
+}
+
+UOptimusDeformerInstance* UOptimusDeformer::CreateOptimusInstance(UObject* InHost, UMeshDeformerInstanceSettings* InSettings)
+{
+	const FName InstanceName = Optimus::GetUniqueNameForScope(InHost ,*(GetName() + TEXT("_Instance")));
 	
-	UOptimusDeformerInstance* Instance = NewObject<UOptimusDeformerInstance>(InMeshComponent, InstanceName);
-	Instance->SetMeshComponent(InMeshComponent);
+	UOptimusDeformerInstance* Instance = NewObject<UOptimusDeformerInstance>(InHost, InstanceName);
+	Instance->SetHost(InHost);
 	Instance->SetInstanceSettings(Cast<UOptimusDeformerInstanceSettings>(InSettings));
 	Instance->SetupFromDeformer(this);
 

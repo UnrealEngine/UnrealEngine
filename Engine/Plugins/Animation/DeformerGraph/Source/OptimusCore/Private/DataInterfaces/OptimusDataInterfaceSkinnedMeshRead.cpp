@@ -158,7 +158,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderP
 	if (WeakDeformerInstance.IsValid())
 	{
 		UOptimusDeformerInstance* Instance = WeakDeformerInstance.Get();
-		bIsPrimary = (SkinnedMesh.Get() == Instance->GetMeshComponent());
+		bIsPrimary = (SkinnedMesh.Get() == Instance->GetHost());
 		ExecGroup = Instance->CurrentExecutionGroupName;
 		Invocation = Instance->CurrentGraphInvocation;
 	}

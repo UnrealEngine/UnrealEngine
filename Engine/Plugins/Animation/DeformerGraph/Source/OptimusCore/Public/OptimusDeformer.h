@@ -352,10 +352,24 @@ public:
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		) override;
-	
+
+	UE_API UMeshDeformerInstanceSettings* CreateSettingsInstanceOnObject(
+		UObject* InHost
+		) override;
+
+	UE_API UMeshDeformerInstance* CreateInstanceOnObject(
+		UObject* InHost,
+		UMeshDeformerInstanceSettings* InSettings
+		) override;
 	
 	UE_API UOptimusDeformerInstance* CreateOptimusInstance(
 		UMeshComponent* InMeshComponent,
+		UMeshDeformerInstanceSettings* InSettings
+		);
+
+	/** Create an instance outered to and hosted by any object that resolves IPrimitiveComponent. */
+	UE_API UOptimusDeformerInstance* CreateOptimusInstance(
+		UObject* InHost,
 		UMeshDeformerInstanceSettings* InSettings
 		);
 	

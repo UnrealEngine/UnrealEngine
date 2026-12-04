@@ -2,6 +2,8 @@
 
 #include "OptimusDeformerInstance.h"
 
+#include "Animation/MeshDeformerHost.h"
+#include "Components/ComponentInterfaces.h"
 #include "Components/MeshComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeWorkerInterface.h"
@@ -206,6 +208,11 @@ TSoftObjectPtr<UActorComponent> FOptimusDeformerInstanceComponentBinding::GetAct
 
 void UOptimusDeformerInstanceSettings::InitializeSettings(UOptimusDeformer* InDeformer, UMeshComponent* InPrimaryComponent)
 {
+	InitializeSettingsOnObject(InDeformer, InPrimaryComponent);
+}
+
+void UOptimusDeformerInstanceSettings::InitializeSettingsOnObject(UOptimusDeformer* InDeformer, UObject* InHost)
+{
 	Deformer = InDeformer;
 
 	const TArray<UOptimusComponentSourceBinding*>& ComponentBindings = InDeformer->GetComponentBindings();  
@@ -215,7 +222,7 @@ void UOptimusDeformerInstanceSettings::InitializeSettings(UOptimusDeformer* InDe
 		Bindings[BindingIndex].ProviderName = ComponentBindings[BindingIndex]->BindingName;
 		if (BindingIndex == 0)
 		{
-			Bindings[BindingIndex].ComponentName = FOptimusDeformerInstanceComponentBinding::GetSanitizedComponentName(InPrimaryComponent);
+			Bindings[BindingIndex].ComponentName = InHost ? FOptimusDeformerInstanceComponentBinding::GetSanitizedComponentName(InHost->GetFName()) : FName();
 		}
 	}
 }
@@ -225,17 +232,101 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 	UMeshComponent* InPrimaryComponent, 
 	TArray<UActorComponent*>& OutComponents) const
 {
-	AActor const* Actor = InPrimaryComponent != nullptr ? InPrimaryComponent->GetOwner() : nullptr;
+	TArray<UObject*> BindingObjects;
+	GetBindingObjects(InDeformer, InPrimaryComponent, BindingObjects);
+
+	OutComponents.Reset(BindingObjects.Num());
+	for (UObject* BindingObject : BindingObjects)
+	{
+		// Callers of the component API only handle actor components.
+		OutComponents.Add(Cast<UActorComponent>(BindingObject));
+	}
+}
+
+void UOptimusDeformerInstanceSettings::GetBindingObjects(
+	UOptimusDeformer* InDeformer,
+	UObject* InHost,
+	TArray<UObject*>& OutBindingObjects) const
+{
+	// Actor component hosts, and a missing host, search the components of the owning actor exactly as they always did.
+	// Other hosts search the candidates of their IMeshDeformerHost implementation.
+	UActorComponent* HostComponent = Cast<UActorComponent>(InHost);
+	const bool bIsActorComponentHost = HostComponent != nullptr || InHost == nullptr;
+	AActor const* Actor = HostComponent != nullptr ? HostComponent->GetOwner() : nullptr;
+	const IMeshDeformerHost* MeshDeformerHost = bIsActorComponentHost ? nullptr : TComponentInterfaceProvider<IMeshDeformerHost>::Provides(InHost);
+
+	auto ForEachBindingCandidate = [InHost, MeshDeformerHost](TFunctionRef<EIteration(UObject*)> InFunction)
+	{
+		if (MeshDeformerHost)
+		{
+			MeshDeformerHost->ForEachBindingCandidate(InHost, InFunction);
+		}
+		else
+		{
+			// A host class without an IMeshDeformerHost implementation can only bind itself.
+			InFunction(InHost);
+		}
+	};
 
 	// Try to map onto the configured component bindings as much as possible.
 	TMap<FName, UActorComponent*> ExistingBindings;
 
-	for (FOptimusDeformerInstanceComponentBinding const& Binding : Bindings)
+	if (bIsActorComponentHost)
 	{
-		TSoftObjectPtr<UActorComponent> ActorComponent = Binding.GetActorComponent(Actor);
-		UActorComponent* Component = ActorComponent.Get();
-		ExistingBindings.Add(Binding.ProviderName, Component);
+		for (FOptimusDeformerInstanceComponentBinding const& Binding : Bindings)
+		{
+			TSoftObjectPtr<UActorComponent> ActorComponent = Binding.GetActorComponent(Actor);
+			UActorComponent* Component = ActorComponent.Get();
+			ExistingBindings.Add(Binding.ProviderName, Component);
+		}
 	}
+
+	// Stored component names of hosts that are not actor components are matched against the names of the candidates.
+	auto FindStoredCandidate = [this, &ForEachBindingCandidate](const UOptimusComponentSourceBinding* InBinding) -> UObject*
+	{
+		const FOptimusDeformerInstanceComponentBinding* StoredBinding = Bindings.FindByPredicate([InBinding](const FOptimusDeformerInstanceComponentBinding& InStoredBinding)
+		{
+			return InStoredBinding.ProviderName == InBinding->BindingName;
+		});
+		const UOptimusComponentSource* ComponentSource = InBinding->GetComponentSource();
+		UObject* FoundObject = nullptr;
+		if (StoredBinding && !StoredBinding->ComponentName.IsNone() && ComponentSource)
+		{
+			ForEachBindingCandidate([StoredBinding, ComponentSource, &FoundObject](UObject* InCandidate)
+			{
+				if (InCandidate
+					&& FOptimusDeformerInstanceComponentBinding::GetSanitizedComponentName(InCandidate->GetFName()) == StoredBinding->ComponentName
+					&& ComponentSource->IsCompatibleBindingObject(InCandidate))
+				{
+					FoundObject = InCandidate;
+					return EIteration::Break;
+				}
+				return EIteration::Continue;
+			});
+		}
+		return FoundObject;
+	};
+
+	// Hosts that are not actor components bind the first candidate the binding's component source accepts. Tags are
+	// not searched: only actor components have them (design.md D3).
+	auto FindCompatibleCandidate = [&ForEachBindingCandidate](const UOptimusComponentSourceBinding* InBinding) -> UObject*
+	{
+		const UOptimusComponentSource* ComponentSource = InBinding->GetComponentSource();
+		UObject* FoundObject = nullptr;
+		if (ComponentSource)
+		{
+			ForEachBindingCandidate([ComponentSource, &FoundObject](UObject* InCandidate)
+			{
+				if (InCandidate && ComponentSource->IsCompatibleBindingObject(InCandidate))
+				{
+					FoundObject = InCandidate;
+					return EIteration::Break;
+				}
+				return EIteration::Continue;
+			});
+		}
+		return FoundObject;
+	};
 
 	auto GetMatchingComponent = [](const AActor* Actor, const UOptimusComponentSourceBinding* Binding) -> UActorComponent*
 	{
@@ -287,49 +378,61 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 	};
 
 	// Iterate component bindings and try to find a match.
-	TSet<UActorComponent*> ComponentsUsed;
 	const TArray<UOptimusComponentSourceBinding*>& ComponentBindings = InDeformer->GetComponentBindings();
-	OutComponents.Reset(ComponentBindings.Num());
+	OutBindingObjects.Reset(ComponentBindings.Num());
 	for (const UOptimusComponentSourceBinding* Binding : ComponentBindings)
 	{
 		FName BindingName = Binding->BindingName;
-		UActorComponent* BoundComponent = nullptr;
+		UObject* BoundObject = nullptr;
 
-		// Primary binding always binds to the mesh component we're applied to.
+		// Primary binding always binds to the host we're applied to.
 		if (Binding->IsPrimaryBinding())
 		{
-			BoundComponent = InPrimaryComponent;
+			BoundObject = InHost;
 		}
 		else
 		{
 			// Try an existing binding first and see if they still match by class. We ignore tags for this match
 			// because we want to respect the will of the user, unless absolutely not possible (i.e. class mismatch).
-			if (ExistingBindings.Contains(BindingName))
+			if (!bIsActorComponentHost)
+			{
+				BoundObject = FindStoredCandidate(Binding);
+			}
+			else if (ExistingBindings.Contains(BindingName))
 			{
 				if (UActorComponent* Component = ExistingBindings[BindingName])
 				{
 					if (Component->IsA(Binding->GetComponentSource()->GetComponentClass()))
 					{
-						BoundComponent = Component;
+						BoundObject = Component;
 					}
 				}
 			}
 			
-			// If not, try the programmatic resolver delegate.
-			if (!BoundComponent && ComponentResolver.IsBound())
+			// If not, try the programmatic resolver delegates. Their results are not filtered.
+			if (!BoundObject && ComponentResolver.IsBound())
 			{
-				BoundComponent = ComponentResolver.Execute(BindingName);
+				BoundObject = ComponentResolver.Execute(BindingName);
+			}
+			if (!BoundObject && BindingObjectResolver.IsBound())
+			{
+				BoundObject = BindingObjectResolver.Execute(BindingName);
 			}
 			
 			// If not, try to find a component owned by this actor that matches the tag and class.
-			if (!BoundComponent && Actor != nullptr)
+			if (!BoundObject && Actor != nullptr)
 			{
-				BoundComponent = GetMatchingComponent(Actor, Binding);
+				BoundObject = GetMatchingComponent(Actor, Binding);
+			}
+
+			// Other hosts take the first compatible binding candidate.
+			if (!BoundObject && !bIsActorComponentHost)
+			{
+				BoundObject = FindCompatibleCandidate(Binding);
 			}
 		}
 
-		OutComponents.Add(BoundComponent);
-		ComponentsUsed.Add(BoundComponent);
+		OutBindingObjects.Add(BoundObject);
 	}
 }
 
@@ -352,8 +455,21 @@ UOptimusComponentSourceBinding const* UOptimusDeformerInstanceSettings::GetCompo
 void UOptimusDeformerInstance::SetMeshComponent(UMeshComponent* InMeshComponent)
 { 
 	check(InMeshComponent);
-	MeshComponent = InMeshComponent;
-	Scene = MeshComponent->GetScene();
+	SetHost(InMeshComponent);
+}
+
+void UOptimusDeformerInstance::SetHost(UObject* InHost)
+{
+	check(InHost);
+	Host = InHost;
+	const IPrimitiveComponent* PrimitiveComponent = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(InHost);
+	Scene = PrimitiveComponent ? PrimitiveComponent->GetScene() : nullptr;
+}
+
+UMeshComponent* UOptimusDeformerInstance::GetMeshComponent() const
+{
+	// Legacy accessor for callers that only handle mesh component hosts (cast-audit.md).
+	return Cast<UMeshComponent>(Host.Get());
 }
 
 void UOptimusDeformerInstance::SetInstanceSettings(UOptimusDeformerInstanceSettings* InInstanceSettings)
@@ -371,20 +487,20 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 
 	// Update the component bindings before creating data providers. 
 	// The bindings are in the same order as the component bindings in the deformer.
-	TArray<UActorComponent*> BoundComponents;
+	TArray<UObject*> BindingObjects;
 	UOptimusDeformerInstanceSettings* InstanceSettingsPtr = InstanceSettings.Get(); 
 	if (InstanceSettingsPtr == nullptr)
 	{
 		// If we don't have any settings, then create a temporary object to get bindings.
 		InstanceSettingsPtr = NewObject<UOptimusDeformerInstanceSettings>();
-		InstanceSettingsPtr->InitializeSettings(InDeformer, MeshComponent.Get());
+		InstanceSettingsPtr->InitializeSettingsOnObject(InDeformer, Host.Get());
 	}
-	InstanceSettingsPtr->GetComponentBindings(InDeformer, MeshComponent.Get(), BoundComponents);
+	InstanceSettingsPtr->GetBindingObjects(InDeformer, Host.Get(), BindingObjects);
 	
-	WeakBoundComponents.Reset();
-	for (UActorComponent* Component : BoundComponents)
+	WeakBindingObjects.Reset();
+	for (UObject* BindingObject : BindingObjects)
 	{
-		WeakBoundComponents.Add(Component);
+		WeakBindingObjects.Add(BindingObject);
 	}
 
 	WeakComponentSources.Reset();
@@ -414,21 +530,19 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 		// Using the graph index as our sort priority prevents kernels from the different (but related) graphs running simultaineously.
 		Info.ComputeGraphInstance.SetGraphSortPriority(GraphIndex);
 
-		if (BoundComponents.Num())
+		if (BindingObjects.Num())
 		{
-			UMeshComponent* ActorComponent = MeshComponent.Get();
-			AActor const* Actor = ActorComponent ? ActorComponent->GetOwner() : nullptr;
-			for (int32 Index = 0; Index < BoundComponents.Num(); Index++)
+			for (int32 Index = 0; Index < BindingObjects.Num(); Index++)
 			{
-				Info.ComputeGraphInstance.CreateDataProviders(Info.ComputeGraph, Index, BoundComponents[Index]);
+				Info.ComputeGraphInstance.CreateDataProviders(Info.ComputeGraph, Index, BindingObjects[Index]);
 			}
 		}
 		else
 		{
-			// Fall back on everything being the given component.
+			// Fall back on everything being the host.
 			for (int32 Index = 0; Index < InDeformer->GetComponentBindings().Num(); Index++)
 			{
-				Info.ComputeGraphInstance.CreateDataProviders(Info.ComputeGraph, Index, MeshComponent.Get());
+				Info.ComputeGraphInstance.CreateDataProviders(Info.ComputeGraph, Index, Host.Get());
 			}
 		}
 
@@ -459,16 +573,23 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 	
 	AllocateResources();
 
-	if (UMeshComponent* Ptr = MeshComponent.Get())
+	if (UObject* HostObject = Host.Get())
 	{
-		// In case we are writing to different buffers, notify the mesh component such that it can recreate render state and allocate necessary
+		// In case we are writing to different buffers, notify the host such that it can recreate render state and allocate necessary
 		// passthrough vertex factories
 		const EMeshDeformerOutputBuffer CurrentOutputBuffer = GetOutputBuffers();
 		if (CurrentOutputBuffer != PreviousOutputBuffer)
 		{
-			Ptr->MarkRenderStateDirty();
+			if (IPrimitiveComponent* PrimitiveComponent = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(HostObject))
+			{
+				PrimitiveComponent->MarkRenderStateDirty();
+			}
 		}
-		Ptr->MarkRenderDynamicDataDirty();
+		// Dirty dynamic data is an actor component mechanism; other hosts send their dynamic data themselves (cast-audit.md).
+		if (UActorComponent* HostComponent = Cast<UActorComponent>(HostObject))
+		{
+			HostComponent->MarkRenderDynamicDataDirty();
+		}
 	}
 }
 
@@ -483,18 +604,18 @@ bool UOptimusDeformerInstance::GetCurrentLodIndexPerBinding(TArray<int32>& OutLo
 	OutLodIndexPerBinding.Reset(WeakComponentSources.Num());
 
 	// Both are filled by SetupFromDeformer with one entry per deformer component binding.
-	check(WeakBoundComponents.Num() == WeakComponentSources.Num());
+	check(WeakBindingObjects.Num() == WeakComponentSources.Num());
 
 	for (int32 BindingIndex = 0; BindingIndex < WeakComponentSources.Num(); ++BindingIndex)
 	{
 		const UOptimusComponentSource* ComponentSource = WeakComponentSources[BindingIndex].Get();
-		const UActorComponent* Component = WeakBoundComponents[BindingIndex].Get();
-		if (!ComponentSource || !Component)
+		const UObject* BindingObject = WeakBindingObjects[BindingIndex].Get();
+		if (!ComponentSource || !BindingObject)
 		{
 			return false;
 		}
 
-		OutLodIndexPerBinding.Add(ComponentSource->GetLodIndex(Component));
+		OutLodIndexPerBinding.Add(ComponentSource->GetLodIndexForObject(BindingObject));
 	}
 
 	return true;

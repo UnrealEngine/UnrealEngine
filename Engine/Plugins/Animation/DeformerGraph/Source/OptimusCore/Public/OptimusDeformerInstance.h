@@ -150,6 +150,12 @@ struct FOptimusDeformerInstanceComponentBinding
  */
 DECLARE_DELEGATE_RetVal_OneParam(UActorComponent*, FOptimusComponentBindingResolver, FName /*BindingName*/)
 
+/**
+ * Delegate called per non-primary binding during GetBindingObjects, after FOptimusComponentBindingResolver,
+ * to supply an explicit binding object that does not have to be an actor component. A non-null result bypasses the auto-resolution.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(UObject*, FOptimusBindingObjectResolver, FName /*BindingName*/)
+
 UCLASS(MinimalAPI, Blueprintable, BlueprintType)
 class UOptimusDeformerInstanceSettings :
 	public UMeshDeformerInstanceSettings
@@ -167,12 +173,28 @@ class UOptimusDeformerInstanceSettings :
 public:
 	/** Optional resolver called for each non-primary binding before tag/class auto-resolution to supply explicit components programmatically. */
 	FOptimusComponentBindingResolver ComponentResolver;
-	
+
+	/** Optional resolver called for each non-primary binding after ComponentResolver, for binding objects that are not actor components. */
+	FOptimusBindingObjectResolver BindingObjectResolver;
+
 	/** Setup the object. This initializes the binding names and the primary binding component. */
 	UE_API void InitializeSettings(UOptimusDeformer* InDeformer, UMeshComponent* InPrimaryComponent);
 
-	/** Get an array of recommended component bindings, based on the stored settings. */
+	/** Setup the object for a host that can be any object. This initializes the binding names and the primary binding name. */
+	UE_API void InitializeSettingsOnObject(UOptimusDeformer* InDeformer, UObject* InHost);
+
+	/**
+	 * Get an array of recommended component bindings, based on the stored settings.
+	 * Binding objects that are not actor components are returned as null.
+	 */
 	UE_API void GetComponentBindings(UOptimusDeformer* InDeformer, UMeshComponent* InPrimaryComponent, TArray<UActorComponent*>& OutComponentBindings) const;
+
+	/**
+	 * Get the object bound to each deformer component binding, based on the stored settings. The primary binding is the host.
+	 * Actor component hosts search the components of their actor.
+	 * Other hosts search the candidates of their IMeshDeformerHost implementation (only the host itself when the host class has none).
+	 */
+	UE_API void GetBindingObjects(UOptimusDeformer* InDeformer, UObject* InHost, TArray<UObject*>& OutBindingObjects) const;
 
 protected:
 	friend class FOptimusDeformerInstanceComponentBindingCustomization;
@@ -197,6 +219,15 @@ public:
 	 * Call once before first call to SetupFromDeformer().
 	 */
 	UE_API void SetMeshComponent(UMeshComponent* InMeshComponent);
+
+	/**
+	 * Set the object that hosts this instance. It must resolve IPrimitiveComponent through the component interface registry.
+	 * Call once before first call to SetupFromDeformer().
+	 */
+	UE_API void SetHost(UObject* InHost);
+
+	/** Get the object that hosts this deformer instance and is bound to the primary binding. */
+	UObject* GetHost() const { return Host.Get(); }
 
 	/** 
 	 * Set the instance settings that control this deformer instance. The deformer instance is transient whereas
@@ -337,8 +368,8 @@ public:
 	/** The graph enqueue that render proxies are currently being built for. Serial increases with every enqueue. */
 	FOptimusGraphInvocation CurrentGraphInvocation;
 
-	/** Get the primary mesh component that owns this deformer instance. */
-	UMeshComponent* GetMeshComponent() const { return MeshComponent.Get(); }
+	/** Get the primary mesh component that owns this deformer instance. Null when the host is not a mesh component. */
+	UE_API UMeshComponent* GetMeshComponent() const;
 protected:
 	friend class UOptimusDeformerDynamicInstanceManager;
 
@@ -359,9 +390,9 @@ private:
 	 */
 	bool GetCurrentLodIndexPerBinding(TArray<int32>& OutLodIndexPerBinding) const;
 
-	/** The Mesh Component that owns this Mesh Deformer Instance. */
+	/** The object that hosts this Mesh Deformer Instance: a mesh component, or any object the component interface registry resolves. */
 	UPROPERTY()
-	TWeakObjectPtr<UMeshComponent> MeshComponent;
+	TWeakObjectPtr<UObject> Host;
 
 	/** The settings for this Mesh Deformer Instance. */
 	UPROPERTY()
@@ -375,7 +406,7 @@ private:
 	
 	TMap<TWeakObjectPtr<const UComputeDataInterface>, FOptimusDataInterfacePropertyOverrideInfo> DataInterfacePropertyOverrideMap;
 	
-	TArray<TWeakObjectPtr<UActorComponent>> WeakBoundComponents;
+	TArray<TWeakObjectPtr<UObject>> WeakBindingObjects;
 	
 	TArray<TWeakObjectPtr<const UOptimusComponentSource>> WeakComponentSources;
 	

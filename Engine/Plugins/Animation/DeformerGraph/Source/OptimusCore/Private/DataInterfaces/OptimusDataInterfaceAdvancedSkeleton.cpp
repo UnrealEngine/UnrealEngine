@@ -608,9 +608,9 @@ bool UOptimusAdvancedSkeletonDataProvider::ComputeBoneTransformsForLayeredSkinni
 	const FSkinWeightVertexBuffer& InComponentSkinWeights,
 	const FReferenceSkeleton& InRefSkeleton)
 {
-	// The deformer's render state revision only follows its own mesh component's weights, so another bound component's weights are read on every use.
+	// The deformer's render state revision only follows its own host's weights, so another bound component's weights are read on every use.
 	const UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
-	const bool bRevisionTracksWeights = DeformerInstance && DeformerInstance->GetMeshComponent() == SkeletalMesh.Get();
+	const bool bRevisionTracksWeights = DeformerInstance && DeformerInstance->GetHost() == SkeletalMesh.Get();
 	const uint32 RenderStateRevision = DeformerInstance ? DeformerInstance->GetRenderStateRevision() : 0;
 
 	if (!LayeredSkinLODCaches.IsValidIndex(InLodIndex))
