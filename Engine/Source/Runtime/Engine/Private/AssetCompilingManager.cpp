@@ -504,7 +504,7 @@ public:
 			DebugName = TEXT("No DebugName");
 		}
 
-		if ( RequiredMemory <= 0 )
+		if ( RequiredMemory < 0 )
 		{
 			// log the types that are failing to set required memory
 			UE_LOGF(LogAsyncCompilation, Display, "AddQueuedWork [%ls] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively.",DebugName);

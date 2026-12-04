@@ -2539,7 +2539,8 @@ static void LaunchBuildWithFallback(
 		OutBuildResults.PlatformData.ResultMetadata = *InInitialBuild.ResultMetadata;
 	}
 
-	// TODO: This has no memory estimate!
+	// Queued in the texture thread pool so that its pausing and concurrency limit apply to the build.
+	// No memory is estimated because the build scheduler reserves the memory of the build.
 	LaunchTaskInThreadPool(0, TEXT("TextureBuild"), InRequestOwner, UE::Cook::GetTextureCookHost().GetThreadPool(),
 		[
 			FallbackBuild = MoveTemp(InFallbackBuild),
