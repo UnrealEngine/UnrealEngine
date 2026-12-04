@@ -4526,6 +4526,15 @@ public class AndroidPlatform : Platform
 		return new List<string> { };
 	}
 
+	/// <inheritdoc/>
+	public override bool SupportsParallelStripping => true;
+
+	/// <inheritdoc/>
+	public override void PrepareForSymbolStripping(bool bStripAll)
+	{
+		AndroidExports.PrepareForSymbolStripping(Log.Logger);
+	}
+
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
 		AndroidExports.StripSymbols(SourceFile, TargetFile, Log.Logger);

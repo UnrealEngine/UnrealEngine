@@ -18,6 +18,17 @@ namespace UnrealBuildTool
 		/// <param name="logger">Logger for output</param>
 		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
+			CreateSymbolStripper(logger)(sourceFile, targetFile);
+		}
+
+		/// <summary>
+		/// Registers the Linux SDK if needed and creates the toolchain once, returning a delegate that strips a single file with it. The delegate
+		/// can be invoked concurrently for different files; creating it is not thread safe, so do that on a single thread.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>A delegate taking the source and target file</returns>
+		public static System.Action<FileReference, FileReference> CreateSymbolStripper(ILogger logger)
+		{
 			LinuxPlatformSDK? linuxSDK = UEBuildPlatformSDK.GetSDKForPlatform("Linux") as LinuxPlatformSDK;
 
 			if (linuxSDK == null)
@@ -27,7 +38,8 @@ namespace UnrealBuildTool
 			}
 
 			LinuxToolChain toolChain = new(LinuxPlatform.DefaultHostArchitecture, linuxSDK, ClangToolChainOptions.None, logger);
-			toolChain.StripSymbols(sourceFile, targetFile, logger);
+			toolChain.ValidateStripTool();
+			return (sourceFile, targetFile) => toolChain.StripSymbols(sourceFile, targetFile, logger);
 		}
 	}
 }

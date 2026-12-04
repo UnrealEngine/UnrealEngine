@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
@@ -57,6 +59,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool ErrorOnFailure { get; set; } = true;
+
+		/// <summary>
+		/// Maximum number of files to strip at the same time. 0 (the default) uses every available core, 1 strips one file at a time. Only
+		/// takes effect for platforms that support parallel stripping; other platforms always strip serially.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public int MaxParallelism { get; set; }
 	}
 
 	/// <summary>
@@ -96,38 +105,79 @@ namespace AutomationTool.Tasks
 			// Create the matching target files
 			FileReference[] targetFiles = sourceFiles.Select(x => FileReference.Combine(outputDir, x.MakeRelativeTo(baseDir))).ToArray();
 
-			// Run the stripping command
+			// Let the platform resolve its tools and shared state once, before any worker runs. Nothing to prepare if there is nothing to strip.
 			Platform targetPlatform = Platform.GetPlatform(_parameters.Platform);
-			List<FileReference> strippedFiles = new List<FileReference>(sourceFiles.Length);
-			for (int idx = 0; idx < sourceFiles.Length; idx++)
+			int numFiles = sourceFiles.Length;
+			if (numFiles > 0)
 			{
-				DirectoryReference.CreateDirectory(targetFiles[idx].Directory);
-				if (sourceFiles[idx] == targetFiles[idx])
-				{
-					Logger.LogInformation("Stripping symbols: {Arg0}", sourceFiles[idx].FullName);
-				}
-				else
-				{
-					Logger.LogInformation("Stripping symbols: {Arg0} -> {Arg1}", sourceFiles[idx].FullName, targetFiles[idx].FullName);
-				}
-
 				try
 				{
-					if (_parameters.StripAll)
-					{
-						targetPlatform.StripAllSymbols(sourceFiles[idx], targetFiles[idx]);
-					}
-					else
-					{
-						targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
-					}
+					targetPlatform.PrepareForSymbolStripping(_parameters.StripAll);
 				}
 				catch (Exception ex) when (!_parameters.ErrorOnFailure)
 				{
-					Logger.LogWarning(ex, "Failed to strip symbols from {File}: {Message}. Continuing without it.", sourceFiles[idx].FullName, ex.Message);
-					continue;
+					Logger.LogWarning(ex, "Failed to prepare for stripping symbols: {Message}. Continuing without stripping.", ex.Message);
+					numFiles = 0;
 				}
-				strippedFiles.Add(targetFiles[idx]);
+			}
+
+			int maxParallelism = 1;
+			if (targetPlatform.SupportsParallelStripping)
+			{
+				maxParallelism = _parameters.MaxParallelism > 0 ? _parameters.MaxParallelism : Environment.ProcessorCount;
+
+				// A file that is written as another file's output while that one is still being read would race, so strip serially in that case
+				HashSet<FileReference> sources = new HashSet<FileReference>(sourceFiles);
+				for (int idx = 0; idx < sourceFiles.Length && maxParallelism > 1; idx++)
+				{
+					if (targetFiles[idx] != sourceFiles[idx] && sources.Contains(targetFiles[idx]))
+					{
+						Logger.LogInformation("Stripping serially: {Target} is both an output and an input", targetFiles[idx].FullName);
+						maxParallelism = 1;
+					}
+				}
+			}
+
+			// Run the stripping command. The results only feed sets (tags and build products), so their order doesn't matter.
+			ConcurrentBag<FileReference> strippedFiles = new ConcurrentBag<FileReference>();
+			try
+			{
+				Parallel.For(0, numFiles, new ParallelOptions { MaxDegreeOfParallelism = maxParallelism }, idx =>
+				{
+					DirectoryReference.CreateDirectory(targetFiles[idx].Directory);
+					if (sourceFiles[idx] == targetFiles[idx])
+					{
+						Logger.LogInformation("Stripping symbols: {Arg0}", sourceFiles[idx].FullName);
+					}
+					else
+					{
+						Logger.LogInformation("Stripping symbols: {Arg0} -> {Arg1}", sourceFiles[idx].FullName, targetFiles[idx].FullName);
+					}
+
+					try
+					{
+						if (_parameters.StripAll)
+						{
+							targetPlatform.StripAllSymbols(sourceFiles[idx], targetFiles[idx]);
+						}
+						else
+						{
+							targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
+						}
+					}
+					catch (Exception ex) when (!_parameters.ErrorOnFailure)
+					{
+						Logger.LogWarning(ex, "Failed to strip symbols from {File}: {Message}. Continuing without it.", sourceFiles[idx].FullName, ex.Message);
+						return;
+					}
+					strippedFiles.Add(targetFiles[idx]);
+				});
+			}
+			catch (AggregateException ex) when (ex.InnerExceptions.Count > 0)
+			{
+				// Surface the original failure, as the serial loop did
+				ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+				throw;
 			}
 
 			// Apply the optional tag to the build products

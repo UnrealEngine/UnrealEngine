@@ -111,9 +111,25 @@ namespace UnrealBuildTool
 		/// <param name="logger"></param>
 		public static void StripSymbols(UnrealTargetPlatform platformType, FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
+			CreateSymbolStripper(platformType, logger)(sourceFile, targetFile);
+		}
+
+		/// <summary>
+		/// Reads the project settings and creates the toolchain once, returning a delegate that strips a single file with it. The delegate can
+		/// be invoked concurrently for different files; creating it is not thread safe, so do that on a single thread.
+		/// </summary>
+		/// <param name="platformType">The Apple platform to strip for</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>A delegate taking the source and target file</returns>
+		public static System.Action<FileReference, FileReference> CreateSymbolStripper(UnrealTargetPlatform platformType, ILogger logger)
+		{
 			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(platformType)).ReadProjectSettings(null);
 			IOSToolChain toolChain = new(null, projectSettings, ClangToolChainOptions.None, logger);
-			toolChain.StripSymbols(sourceFile, targetFile);
+			if (!File.Exists(Path.Combine(AppleToolChainSettings.ToolchainDir.FullName, "strip")))
+			{
+				throw new BuildException("Unable to find the strip tool in {0}", AppleToolChainSettings.ToolchainDir.FullName);
+			}
+			return (sourceFile, targetFile) => toolChain.StripSymbols(sourceFile, targetFile);
 		}
 
 		/// <summary>

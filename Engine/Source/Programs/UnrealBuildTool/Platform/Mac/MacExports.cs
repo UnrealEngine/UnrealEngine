@@ -71,8 +71,23 @@ namespace UnrealBuildTool
 		/// <param name="logger"></param>
 		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
+			CreateSymbolStripper(logger)(sourceFile, targetFile);
+		}
+
+		/// <summary>
+		/// Creates the toolchain once, returning a delegate that strips a single file with it. The delegate can be invoked concurrently for
+		/// different files; creating it is not thread safe, so do that on a single thread.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>A delegate taking the source and target file</returns>
+		public static System.Action<FileReference, FileReference> CreateSymbolStripper(ILogger logger)
+		{
 			MacToolChain toolChain = new(null, ClangToolChainOptions.None, logger);
-			toolChain.StripSymbols(sourceFile, targetFile);
+			if (!File.Exists(Path.Combine(AppleToolChainSettings.ToolchainDir.FullName, "strip")))
+			{
+				throw new BuildException("Unable to find the strip tool in {0}", AppleToolChainSettings.ToolchainDir.FullName);
+			}
+			return (sourceFile, targetFile) => toolChain.StripSymbols(sourceFile, targetFile);
 		}
 	}
 }

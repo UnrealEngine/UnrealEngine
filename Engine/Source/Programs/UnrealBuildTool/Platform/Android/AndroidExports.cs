@@ -158,13 +158,21 @@ namespace UnrealBuildTool
 		/// <param name="stripAll">Whether to strip unneeded symbols or just debug symbols</param>
 		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger, bool stripAll = false)
 		{
-			// This forces ToolChain's static init to run, which will populate the strip binary paths
+			PrepareForSymbolStripping(logger);
+			AndroidToolChain.StripSymbols(sourceFile, targetFile, logger, stripAll);
+		}
+
+		/// <summary>
+		/// Forces the toolchain's static init to run, which populates the strip binary paths. Call this once, on a single thread, before
+		/// calling <see cref="StripSymbols"/> from several threads; afterwards StripSymbols only reads that state.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		public static void PrepareForSymbolStripping(ILogger logger)
+		{
 			if (s_cachedToolChain == null)
 			{
 				GetToolChain(null, logger);
 			}
-
-			AndroidToolChain.StripSymbols(sourceFile, targetFile, logger, stripAll);
 		}
 
 		/// <summary>

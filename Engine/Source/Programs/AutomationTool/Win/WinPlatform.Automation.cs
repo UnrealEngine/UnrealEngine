@@ -655,6 +655,26 @@ public class Win64Platform : Platform
 		return false;
 	}
 
+	/// <summary>
+	/// pdbcopy.exe location, resolved once by <see cref="PrepareForSymbolStripping"/>
+	/// </summary>
+	FileReference CachedPdbCopyLocation;
+
+	/// <inheritdoc/>
+	public override bool SupportsParallelStripping => true;
+
+	/// <inheritdoc/>
+	[SupportedOSPlatform("windows")]
+	public override void PrepareForSymbolStripping(bool bStripAll)
+	{
+		FileReference PdbCopyLocation;
+		if (!TryGetPdbCopyLocation(out PdbCopyLocation))
+		{
+			throw new AutomationException("Unable to find installation of pdbcopy.exe, which is required to strip symbols. This tool is included as part of the 'Windows Debugging Tools' component of the Windows 10 SDK (https://developer.microsoft.com/en-us/windows/downloads/windows-10-sdk).");
+		}
+		CachedPdbCopyLocation = PdbCopyLocation;
+	}
+
 	[SupportedOSPlatform("windows")]
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
@@ -667,14 +687,14 @@ public class Win64Platform : Platform
 			bStripInPlace = true;
 		}
 
-		FileReference PdbCopyLocation;
-		if(!TryGetPdbCopyLocation(out PdbCopyLocation))
+		// Normally already resolved by StripTask; this covers callers that strip a single file directly
+		if (CachedPdbCopyLocation == null)
 		{
-			throw new AutomationException("Unable to find installation of pdbcopy.exe, which is required to strip symbols. This tool is included as part of the 'Windows Debugging Tools' component of the Windows 10 SDK (https://developer.microsoft.com/en-us/windows/downloads/windows-10-sdk).");
+			PrepareForSymbolStripping(false);
 		}
 
 		ProcessStartInfo StartInfo = new ProcessStartInfo();
-		StartInfo.FileName = PdbCopyLocation.FullName;
+		StartInfo.FileName = CachedPdbCopyLocation.FullName;
 		StartInfo.Arguments = String.Format("\"{0}\" \"{1}\" -p", SourceFile.FullName, TargetFile.FullName);
 		StartInfo.UseShellExecute = false;
 		StartInfo.CreateNoWindow = true;

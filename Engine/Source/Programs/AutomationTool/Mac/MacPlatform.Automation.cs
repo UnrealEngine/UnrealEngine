@@ -324,8 +324,27 @@ public class MacPlatform : ApplePlatform
 		return true;
 	}
 
+	/// <summary>
+	/// Strips a single file; created once by <see cref="PrepareForSymbolStripping"/>
+	/// </summary>
+	System.Action<FileReference, FileReference> _symbolStripper;
+
+	/// <inheritdoc/>
+	public override bool SupportsParallelStripping => true;
+
+	/// <inheritdoc/>
+	public override void PrepareForSymbolStripping(bool bStripAll)
+	{
+		// Created for each batch, so changed settings are picked up
+		_symbolStripper = MacExports.CreateSymbolStripper(Log.Logger);
+	}
+
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
-		MacExports.StripSymbols(SourceFile, TargetFile, Log.Logger);
+		if (_symbolStripper == null)
+		{
+			PrepareForSymbolStripping(false);
+		}
+		_symbolStripper(SourceFile, TargetFile);
 	}
 }

@@ -829,6 +829,22 @@ namespace AutomationTool
 			StripSymbols(SourceFile, TargetFile);
 		}
 
+		/// <summary>
+		/// Whether <see cref="StripSymbols"/> and <see cref="StripAllSymbols"/> may be called concurrently for different files, once
+		/// <see cref="PrepareForSymbolStripping"/> has returned. Platforms must opt in; the default keeps stripping serial.
+		/// </summary>
+		public virtual bool SupportsParallelStripping => false;
+
+		/// <summary>
+		/// Called once, on a single thread, before a batch of <see cref="StripSymbols"/> / <see cref="StripAllSymbols"/> calls. Platforms that
+		/// support parallel stripping should resolve tools and initialise any shared (static or lazily created) state here, so that the
+		/// per-file calls only read it, and so that a missing tool fails once rather than once per file.
+		/// </summary>
+		/// <param name="bStripAll">True if the batch will use <see cref="StripAllSymbols"/> rather than <see cref="StripSymbols"/></param>
+		public virtual void PrepareForSymbolStripping(bool bStripAll)
+		{
+		}
+
 		public virtual bool PublishSymbols(DirectoryReference SymbolStoreDirectory, List<FileReference> Files,
 			bool bIndexSources, List<FileReference> SourceFiles,
 			string Product, string Branch, int Change, string BuildVersion = null, string VFSMapping = null)

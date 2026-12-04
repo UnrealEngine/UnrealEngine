@@ -462,9 +462,28 @@ chmod +x {0}
 
 	public override bool IsSupported { get { return true; } }
 
+	/// <summary>
+	/// Strips a single file; created once by <see cref="PrepareForSymbolStripping"/>
+	/// </summary>
+	System.Action<FileReference, FileReference> _symbolStripper;
+
+	/// <inheritdoc/>
+	public override bool SupportsParallelStripping => true;
+
+	/// <inheritdoc/>
+	public override void PrepareForSymbolStripping(bool bStripAll)
+	{
+		// Created for each batch, so a changed SDK location is picked up
+		_symbolStripper = LinuxExports.CreateSymbolStripper(Log.Logger);
+	}
+
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
-		LinuxExports.StripSymbols(SourceFile, TargetFile, Log.Logger);
+		if (_symbolStripper == null)
+		{
+			PrepareForSymbolStripping(false);
+		}
+		_symbolStripper(SourceFile, TargetFile);
 	}
 }
 

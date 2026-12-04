@@ -1498,6 +1498,17 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Checks that the tool used by <see cref="StripSymbols"/> exists, so that a missing tool fails once, before any file is copied
+		/// </summary>
+		public void ValidateStripTool()
+		{
+			if (!File.Exists(LinuxInfo.Objcopy.FullName))
+			{
+				throw new BuildException("Unable to find the objcopy tool at {0}", LinuxInfo.Objcopy.FullName);
+			}
+		}
+
 		public void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
 			if (sourceFile != targetFile)
