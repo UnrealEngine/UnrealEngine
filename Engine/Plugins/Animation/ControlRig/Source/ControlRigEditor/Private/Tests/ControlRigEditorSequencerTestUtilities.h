@@ -17,6 +17,7 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
+#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -274,6 +275,13 @@ namespace UE::ControlRigEditor::Tests
 			if (Package)
 			{
 				Package->SetDirtyFlag(false);
+			}
+			// The editor only collects garbage on its own while a world has begun play, so without this every fixture's
+			// sequence, actor and rig accumulate across the suite and editor frames slow down, most of all under ASan.
+			// The purge runs at the end of a later world tick, after this fixture's members have released their objects.
+			if (GEngine)
+			{
+				GEngine->ForceGarbageCollection(true);
 			}
 		}
 
