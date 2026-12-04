@@ -24,7 +24,6 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
 #include "Data/PCGTexture2DArrayData.h"
-#include "Grid/PCGPartitionActor.h"
 
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Editor/IPCGEditorModule.h"
@@ -115,8 +114,13 @@ namespace PCGComputeHelpers
 
 		// 2D runtime grids have tall generation bounds so the dense (value, cell) grid explodes with the Z cell count; other sources stay dense.
 		const IPCGGraphExecutionSource* ExecutionSource = InBinding->GetExecutionSource();
-		const APCGPartitionActor* PartitionActor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<APCGPartitionActor>() : nullptr;
-		return PartitionActor && PartitionActor->GetGridDescriptor().Is2DGrid();
+		if (!ExecutionSource)
+		{
+			return false;
+		}
+
+		const IPCGGraphExecutionState& ExecutionState = ExecutionSource->GetExecutionState();
+		return ExecutionState.IsLocalSource() && ExecutionState.Use2DGrid();
 	}
 
 	FPCGCullingCellStorage GetOrComputeCullingCellStorage(UPCGDataBinding* InBinding, const UPCGSettings* InSettings, int32 InCullingCellExtent, int32 InNumValues)

@@ -11,7 +11,6 @@
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Grid/PCGGridDescriptor.h"
-#include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -1527,17 +1526,17 @@ void SPCGEditorGraphDebugObjectTree::RestoreTreeState()
 				const IPCGGraphExecutionSource* RootSource = ItemStack->GetRootSource();
 				const UPCGComponentBase* RootComponent = Cast<UPCGComponentBase>(RootSource);
 				const AActor* RootOwner = RootComponent ? RootComponent->GetOwner() : nullptr;
-				const APCGPartitionActor* RootPartitionActor = Cast<APCGPartitionActor>(RootOwner);
 
-				if (RootPartitionActor && RootComponent)
+				if (RootSource && RootSource->GetExecutionState().IsLocalSource())
 				{
-					const UPCGComponentBase* SelectedOriginalComponent = Cast<UPCGComponentBase>(SelectedOriginalSource.Get());
-					// For local components, we can fuzzy match as long as the GridSize, GridCoord, OriginalComponent, and ExecutionDomain are the same.
-					// This is equivalent to saying they are on the same partition actor and come from the same original component.
-					bFuzzyMatch = SelectedGridSize == RootComponent->GetGenerationGridSize()
-						&& SelectedGridCoord == RootPartitionActor->GetGridCoord()
-						&& SelectedOriginalComponent == RootPartitionActor->GetOriginalComponentBase(RootComponent)
-						&& (IsValid(SelectedOriginalComponent) && SelectedOriginalComponent->GetExecutionState().IsManagedByRuntimeGenSystem() == RootComponent->GetExecutionState().IsManagedByRuntimeGenSystem());
+					const IPCGGraphExecutionState& RootState = RootSource->GetExecutionState();
+					const IPCGGraphExecutionSource* SelectedOriginal = SelectedOriginalSource.Get();
+					// For local sources, we can fuzzy match as long as the GridSize, GridCoord, OriginalSource, and ExecutionDomain are the same.
+					// This is equivalent to saying they are on the same grid cell and come from the same original source.
+					bFuzzyMatch = SelectedGridSize == RootState.GetGenerationGridSize()
+						&& SelectedGridCoord == RootState.GetGenerationGridCoords()
+						&& SelectedOriginal == RootState.GetOriginalSource()
+						&& (SelectedOriginal && SelectedOriginal->GetExecutionState().IsManagedByRuntimeGenSystem() == RootState.IsManagedByRuntimeGenSystem());
 				}
 				else
 				{
@@ -1666,12 +1665,12 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 			const UPCGComponentBase* RootComponent = Cast<UPCGComponentBase>(RootSource);
 			SelectedOwner = RootComponent ? RootComponent->GetOwner() : nullptr;
 
-			if (const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(SelectedOwner.Get()))
+			const IPCGGraphExecutionState& RootState = RootSource->GetExecutionState();
+			if (RootState.IsLocalSource())
 			{
-				check(RootComponent);
-				SelectedGridSize = RootComponent->GetGenerationGridSize();
-				SelectedGridCoord = PartitionActor->GetGridCoord();
-				SelectedOriginalSource = PartitionActor->GetOriginalComponentBase(RootComponent);
+				SelectedGridSize = RootState.GetGenerationGridSize();
+				SelectedGridCoord = RootState.GetGenerationGridCoords();
+				SelectedOriginalSource = RootState.GetOriginalSource();
 			}
 			else
 			{
