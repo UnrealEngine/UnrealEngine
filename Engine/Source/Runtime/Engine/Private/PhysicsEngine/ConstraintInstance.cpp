@@ -289,7 +289,17 @@ FTransform FConstraintInstance::CalculateDefaultParentTransform(const UPhysicsAs
 	{
 		if (USkeletalMesh* const PreviewSkelMesh = PhysicsAsset->GetPreviewMesh())
 		{
-			return CalculateRelativeBoneTransform(ConstraintBone1, ConstraintBone2, PreviewSkelMesh->GetRefSkeleton());
+			// Editor UI calls this for any constraint. The preview mesh can lack a constraint bone, for example a bone
+			// renamed or removed after the constraint was made, or a bone with no name, which FindBoneIndex never finds.
+			bool bFoundBones = false;
+			const FTransform ParentTransform = CalculateRelativeBoneTransform(ConstraintBone1, ConstraintBone2, PreviewSkelMesh->GetRefSkeleton(), &bFoundBones);
+			if (bFoundBones)
+			{
+				return ParentTransform;
+			}
+
+			UE_LOGF(LogPhysics, Warning, "FConstraintInstance::CalculateDefaultParentTransform - Cannot find bone %ls or bone %ls in preview mesh %ls. Using the identity transform.",
+				*ConstraintBone1.ToString(), *ConstraintBone2.ToString(), *PreviewSkelMesh->GetPathName());
 		}
 	}
 
