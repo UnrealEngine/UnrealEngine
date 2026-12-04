@@ -216,6 +216,14 @@ protected:
 	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> HandleConnectLoginStatusChangedImplOp(FAuthHandleConnectLoginStatusChangedImpl::Params&& Params);
 	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleConnectAuthNotifyExpirationImpl> HandleConnectAuthNotifyExpirationImplOp(FAuthHandleConnectAuthNotifyExpirationImpl::Params&& Params);
 	ONLINESERVICESEOSGS_API TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> HandleEASLoginStatusChangedImplOp(FAuthHandleEASLoginStatusChangedImpl::Params&& Params);
+	/** Maps the logged-in Epic account to the platform user when the platform needs it, such as Switch with the EOS integrated platform. */
+	ONLINESERVICESEOSGS_API void AddEpicAccountIdMapping(EOS_EpicAccountId EpicAccountId, FPlatformUserId PlatformUserId);
+	/** Retries AddEpicAccountIdMapping if it failed for this Epic account, for example because the platform user was not ready yet. */
+	ONLINESERVICESEOSGS_API void RetryFailedEpicAccountIdMapping(EOS_EpicAccountId EpicAccountId, FPlatformUserId PlatformUserId);
+	/** Maps the logged-in product user to the platform user when the platform needs it; failures are retried when the platform user signs in. */
+	ONLINESERVICESEOSGS_API void AddProductUserIdMapping(EOS_ProductUserId ProductUserId, FPlatformUserId PlatformUserId);
+	/** Drops pending mapping retries for an account that is no longer logged in. */
+	ONLINESERVICESEOSGS_API void RemoveFailedPlatformUserMappings(const FAccountInfoEOS& AccountInfoEOS);
 
 protected:
 	// Service event handling.
@@ -224,6 +232,7 @@ protected:
 	ONLINESERVICESEOSGS_API void OnConnectLoginStatusChanged(const EOS_Connect_LoginStatusChangedCallbackInfo* Data);
 	ONLINESERVICESEOSGS_API void OnConnectAuthNotifyExpiration(const EOS_Connect_AuthExpirationCallbackInfo* Data);
 	ONLINESERVICESEOSGS_API void OnEASLoginStatusChanged(const EOS_Auth_LoginStatusChangedCallbackInfo* Data);
+	ONLINESERVICESEOSGS_API void OnPlatformUserLoginChanged(bool bLoggedIn, int32 PlatformUserIdValue, int32 UserIndex);
 
 protected:
 	template <typename ValueType>
@@ -243,6 +252,11 @@ protected:
 	};
 
 	uint32 NextLoginContinuationId = 1;
+	TMap<FPlatformUserId, EOS_EpicAccountId> FailedEpicAccountIdMappings;
+	TMap<FPlatformUserId, EOS_ProductUserId> FailedProductUserIdMappings;
+	FDelegateHandle OnPlatformUserLoginChangedHandle;
+	/** Whether to map platform users to EOS accounts, from [EOSSDK] bEnablePlatformIntegration when this component initializes. */
+	bool bSetPlatformUserMappings = false;
 
 #if !UE_BUILD_SHIPPING
 	static ONLINESERVICESEOSGS_API void CheckMetadata();

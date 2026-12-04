@@ -179,8 +179,20 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 
 		// Attempt connect login.
 		LoginConnectImpl(LoginConnectParams)
-		.Next([this, AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
+		.Next([this, WeakThis = AsWeak(), AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
 		{
+			// The platform token query can complete after this component is destroyed.
+			if (!WeakThis.IsValid())
+			{
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::Login] Cancelled: the auth interface was destroyed during Connect login");
+				if (TSharedPtr<TOnlineAsyncOp<FAuthLogin>> AsyncOp = WeakOp.Pin())
+				{
+					AsyncOp->SetError(Errors::Cancelled());
+				}
+				Promise.EmplaceValue();
+				return;
+			}
+
 			if (TSharedPtr<TOnlineAsyncOp<FAuthLogin>> AsyncOp = WeakOp.Pin())
 			{
 				if (LoginResult.IsError())
@@ -198,6 +210,8 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 				{
 					// Successful login.
 					AccountInfoEOS->ProductUserId = LoginResult.GetOkValue().ProductUserId;
+					// The platform user may not have been ready when the Epic account logged in.
+					RetryFailedEpicAccountIdMapping(AccountInfoEOS->EpicAccountId, AsyncOp->GetParams().PlatformUserId);
 					Promise.EmplaceValue();
 				}
 			}
@@ -344,6 +358,8 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
+			// Only first-party titles reach EOS_Auth_LinkAccount with platform integration enabled.
+			AddEpicAccountIdMapping(Data->SelectedAccountId, InAsyncOp.GetParams().PlatformUserId);
 			InAsyncOp.Data.Set<EOS_EpicAccountId>(UE_ONLINE_AUTH_EOS_SELECTED_ACCOUNT_ID_KEY_NAME, Data->SelectedAccountId);
 		}
 		else
@@ -440,8 +456,20 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 		{
 			// Attempt connect login.
 			LoginConnectImpl(LoginConnectParams)
-			.Next([this, AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
+			.Next([this, WeakThis = AsWeak(), AccountInfoEOS, WeakOp = InAsyncOp.AsWeak(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
 			{
+				// The platform token query can complete after this component is destroyed.
+				if (!WeakThis.IsValid())
+				{
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::LinkAccount] Cancelled: the auth interface was destroyed during Connect login");
+					if (TSharedPtr<TOnlineAsyncOp<FAuthLinkAccount>> AsyncOp = WeakOp.Pin())
+					{
+						AsyncOp->SetError(Errors::Cancelled());
+					}
+					Promise.EmplaceValue();
+					return;
+				}
+
 				if (TSharedPtr<TOnlineAsyncOp<FAuthLinkAccount>> AsyncOp = WeakOp.Pin())
 				{
 					if (LoginResult.IsError())
@@ -459,6 +487,8 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 					{
 						// Successful login.
 						AccountInfoEOS->ProductUserId = LoginResult.GetOkValue().ProductUserId;
+						// The platform user may not have been ready when the Epic account logged in.
+						RetryFailedEpicAccountIdMapping(AccountInfoEOS->EpicAccountId, AsyncOp->GetParams().PlatformUserId);
 						Promise.EmplaceValue();
 					}
 				}

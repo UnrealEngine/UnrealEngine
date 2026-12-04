@@ -2,18 +2,24 @@
 
 #include "Online/AuthEOSGS.h"
 
+#include "Async/Async.h"
 #include "Containers/BackgroundableTicker.h"
+#include "Containers/Ticker.h"
 #include "EOSShared.h"
 #include "HAL/IConsoleManager.h"
 #include "IEOSSDKManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
 #include "Online/AuthErrors.h"
 #include "Online/EOSAuthLoginOptionsCommon.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEpicGame.h"
+#include "Online/OnlineServices.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/OnlineUtils.h"
 #include "Online/OnlineUtilsCommon.h"
+#include "Templates/ValueOrError.h"
 
 #if __has_include(COMPILED_PLATFORM_HEADER(EOSAuthLoginOptions.h))
 #include COMPILED_PLATFORM_HEADER(EOSAuthLoginOptions.h)
@@ -27,12 +33,34 @@ namespace UE::Online
 #include "eos_auth.h"
 #include "eos_connect.h"
 
+#if __has_include(COMPILED_PLATFORM_HEADER(EOSAuthPlatformHooks.h))
+#include COMPILED_PLATFORM_HEADER(EOSAuthPlatformHooks.h)
+#else
+namespace UE::Online
+{
+	struct FPlatformEOSAuthHooks
+	{
+		// Platforms without auth hooks need neither platform user mappings nor a platform token for EOS_Connect_Login.
+		static bool ShouldSetPlatformUserMappings() { return false; }
+		static FName GetConnectLoginPlatformTokenType() { return NAME_None; }
+		static bool AddEpicAccountIdMapping(EOS_HPlatform PlatformHandle, EOS_EpicAccountId EpicAccountId, FPlatformUserId PlatformUserId) { return true; }
+		static bool AddProductUserIdMapping(EOS_HPlatform PlatformHandle, EOS_ProductUserId ProductUserId, FPlatformUserId PlatformUserId) { return true; }
+	};
+}
+#endif
+
 namespace UE::Online {
 
 struct FAuthEOSGSLoginConfig
 {
 	bool EASAuthEnabled = false;
 	TArray<FString> DefaultScopes;
+};
+
+struct FAuthEOSGSConnectLoginConfig
+{
+	/** Sends the Platform services token the platform needs, such as the Nintendo NSA ID token, with EOS_Connect_Login. */
+	bool bConnectLoginUsePlatformToken = false;
 };
 
 struct FAuthEOSGSLoginRecoveryConfig
@@ -48,6 +76,10 @@ BEGIN_ONLINE_STRUCT_META(FAuthEOSGSLoginConfig)
 	ONLINE_STRUCT_FIELD(FAuthEOSGSLoginConfig, DefaultScopes)
 END_ONLINE_STRUCT_META()
 
+BEGIN_ONLINE_STRUCT_META(FAuthEOSGSConnectLoginConfig)
+	ONLINE_STRUCT_FIELD(FAuthEOSGSConnectLoginConfig, bConnectLoginUsePlatformToken)
+END_ONLINE_STRUCT_META()
+
 BEGIN_ONLINE_STRUCT_META(FAuthEOSGSLoginRecoveryConfig)
 	ONLINE_STRUCT_FIELD(FAuthEOSGSLoginRecoveryConfig, Interval),
 	ONLINE_STRUCT_FIELD(FAuthEOSGSLoginRecoveryConfig, Jitter)
@@ -58,6 +90,160 @@ END_ONLINE_STRUCT_META()
 namespace {
 
 static const FString AccountInfoKeyName = TEXT("AccountInfoEOS");
+
+using FPlatformTokenResult = TValueOrError<TOptional<FExternalAuthToken>, FOnlineError>;
+
+// Completes with Cancelled if the Platform services drop the callback, for example when they shut down first.
+struct FPlatformTokenPromise
+{
+	~FPlatformTokenPromise()
+	{
+		if (!bIsSet)
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] cancelled: the Platform services dropped the token query", PlatformUserId.GetInternalId());
+			Promise.SetValue(MakeError(Errors::Cancelled()));
+		}
+	}
+
+	void SetValue(FPlatformTokenResult&& Result)
+	{
+		bIsSet = true;
+		Promise.SetValue(MoveTemp(Result));
+	}
+
+	TPromise<FPlatformTokenResult> Promise;
+	FPlatformUserId PlatformUserId;
+	bool bIsSet = false;
+};
+
+// Platform services register users already logged in through their OSSv1 subsystem asynchronously, one queued op per user.
+constexpr float PlatformUserLoginWaitSeconds = 5.0f;
+
+struct FPlatformUserLoginWait
+{
+	FOnlineEventDelegateHandle LoginStatusChangedHandle;
+	FTSTicker::FDelegateHandle TimeoutHandle;
+	bool bIsDone = false;
+};
+
+bool bRequireConnectLoginPlatformToken = true;
+FAutoConsoleVariableRef CVarRequireConnectLoginPlatformToken(
+	TEXT("Online.EOS.RequireConnectLoginPlatformToken"),
+	bRequireConnectLoginPlatformToken,
+	TEXT("When true, EOS_Connect_Login fails if the platform token it needs, such as the Nintendo NSA ID token, can't be obtained. When false, it logs a Warning and logs in without it."),
+	ECVF_Default);
+
+void QueryPlatformToken(const TWeakPtr<IOnlineServices>& WeakPlatformServices, FName TokenType, bool bWaitForPlatformUserLogin, const TSharedRef<FPlatformTokenPromise>& Promise);
+
+void WaitForPlatformUserLogin(IAuth& PlatformAuth, const TWeakPtr<IOnlineServices>& WeakPlatformServices, FName TokenType, const TSharedRef<FPlatformTokenPromise>& Promise)
+{
+	TSharedRef<FPlatformUserLoginWait> Wait = MakeShared<FPlatformUserLoginWait>();
+	auto Resume = [Wait, WeakPlatformServices, TokenType, Promise]()
+	{
+		if (Wait->bIsDone)
+		{
+			return;
+		}
+		Wait->bIsDone = true;
+		FTSTicker::GetCoreTicker().RemoveTicker(Wait->TimeoutHandle);
+
+		// Unbinding destroys the login-status delegate that owns this closure, so copy the captures first.
+		TSharedRef<FPlatformUserLoginWait> LocalWait = Wait;
+		TWeakPtr<IOnlineServices> LocalWeakPlatformServices = WeakPlatformServices;
+		const FName LocalTokenType = TokenType;
+		TSharedRef<FPlatformTokenPromise> LocalPromise = Promise;
+		LocalWait->LoginStatusChangedHandle.Unbind();
+		QueryPlatformToken(LocalWeakPlatformServices, LocalTokenType, false, LocalPromise);
+	};
+
+	Wait->LoginStatusChangedHandle = PlatformAuth.OnLoginStatusChanged().Add([Resume, PlatformUserId = Promise->PlatformUserId](const FAuthLoginStatusChanged& LoginStatusChanged)
+	{
+		if (LoginStatusChanged.AccountInfo->PlatformUserId == PlatformUserId && LoginStatusChanged.LoginStatus == ELoginStatus::LoggedIn)
+		{
+			Resume();
+		}
+	});
+	Wait->TimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("WaitForPlatformUserLogin"), PlatformUserLoginWaitSeconds, [Resume](float) -> bool
+	{
+		Resume();
+		return false;
+	});
+}
+
+void QueryPlatformToken(const TWeakPtr<IOnlineServices>& WeakPlatformServices, FName TokenType, bool bWaitForPlatformUserLogin, const TSharedRef<FPlatformTokenPromise>& Promise)
+{
+	const FPlatformUserId PlatformUserId = Promise->PlatformUserId;
+	IOnlineServicesPtr PlatformServices = WeakPlatformServices.Pin();
+	IAuthPtr PlatformAuth = PlatformServices ? PlatformServices->GetAuthInterface() : nullptr;
+	if (!PlatformAuth)
+	{
+		UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] cancelled: the Platform services shut down", PlatformUserId.GetInternalId());
+		Promise->SetValue(MakeError(Errors::Cancelled()));
+		return;
+	}
+
+	TOnlineResult<FAuthGetLocalOnlineUserByPlatformUserId> PlatformUserResult = PlatformAuth->GetLocalOnlineUserByPlatformUserId({ PlatformUserId });
+	if (PlatformUserResult.IsError())
+	{
+		if (bWaitForPlatformUserLogin)
+		{
+			WaitForPlatformUserLogin(*PlatformAuth, WeakPlatformServices, TokenType, Promise);
+			return;
+		}
+
+		UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] must log in to the Platform services before EOS_Connect_Login: %ls", PlatformUserId.GetInternalId(), *PlatformUserResult.GetErrorValue().GetLogString());
+		Promise->SetValue(MakeError(Errors::NotLoggedIn()));
+		return;
+	}
+
+	FAuthQueryExternalAuthToken::Params QueryParams;
+	QueryParams.LocalAccountId = PlatformUserResult.GetOkValue().AccountInfo->AccountId;
+	QueryParams.Method = EExternalAuthTokenMethod::Primary;
+
+	PlatformAuth->QueryExternalAuthToken(MoveTemp(QueryParams))
+	.OnComplete([TokenType, PlatformUserId, Promise](const TOnlineResult<FAuthQueryExternalAuthToken>& Result)
+	{
+		if (Result.IsError())
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] QueryExternalAuthToken failed: %ls", PlatformUserId.GetInternalId(), *Result.GetErrorValue().GetLogString());
+			Promise->SetValue(MakeError(Result.GetErrorValue()));
+			return;
+		}
+
+		const FExternalAuthToken& Token = Result.GetOkValue().ExternalAuthToken;
+		if (Token.Type != TokenType || Token.Data.IsEmpty())
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] Platform services returned a [%ls] token, expected a non-empty [%ls] token", PlatformUserId.GetInternalId(), *Token.Type.ToString(), *TokenType.ToString());
+			Promise->SetValue(MakeError(Errors::InvalidResults()));
+			return;
+		}
+
+		Promise->SetValue(MakeValue(TOptional<FExternalAuthToken>(Token)));
+	});
+}
+
+// Gets the token EOS_Connect_Login needs from the Platform services, which must already exist under the default config name, as in CommonUser.
+TFuture<FPlatformTokenResult> QueryConnectLoginPlatformToken(const IOnlineServices& Services, FPlatformUserId PlatformUserId, FName TokenType)
+{
+	if (!IsLoaded(EOnlineServices::Platform, Services.GetInstanceName()))
+	{
+		UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] EOS_Connect_Login requires a [%ls] token from the Platform services, but they are not loaded. Configure [OnlineServices] PlatformServices and log in to them first.", PlatformUserId.GetInternalId(), *TokenType.ToString());
+		return MakeFulfilledPromise<FPlatformTokenResult>(MakeError(Errors::MissingInterface())).GetFuture();
+	}
+
+	IOnlineServicesPtr PlatformServices = GetServices(EOnlineServices::Platform, Services.GetInstanceName());
+	if (!PlatformServices || !PlatformServices->GetAuthInterface() || PlatformServices->GetServicesProvider() == EOnlineServices::Epic || PlatformServices->GetServicesProvider() == Services.GetServicesProvider())
+	{
+		UE_LOGF(LogOnlineServices, Warning, "[QueryConnectLoginPlatformToken] PlatformUserId [%d] EOS_Connect_Login requires a [%ls] token from the Platform services, but none are available. Configure [OnlineServices] PlatformServices.", PlatformUserId.GetInternalId(), *TokenType.ToString());
+		return MakeFulfilledPromise<FPlatformTokenResult>(MakeError(Errors::MissingInterface())).GetFuture();
+	}
+
+	TSharedRef<FPlatformTokenPromise> Promise = MakeShared<FPlatformTokenPromise>();
+	Promise->PlatformUserId = PlatformUserId;
+	TFuture<FPlatformTokenResult> Future = Promise->Promise.GetFuture();
+	QueryPlatformToken(PlatformServices, TokenType, true, Promise);
+	return Future;
+}
 
 /* anonymous */ }
 
@@ -85,6 +271,9 @@ public:
 	virtual ~FEOSConnectLoginOptions() = default;
 
 	static TDefaultErrorResultInternal<FEOSConnectLoginOptions> Create(FPlatformUserId PlatformUserId, const FExternalAuthToken& ExternalAuthToken);
+
+	/** Returns false for token types EOS_Connect_UserLoginInfo can't carry; only the Nintendo NSA ID token is supported. */
+	bool SetPlatformToken(const FExternalAuthToken& PlatformToken);
 private:
 	FEOSConnectLoginOptions();
 
@@ -94,6 +283,7 @@ private:
 	EOS_Connect_UserLoginInfo UserLoginInfoData;
 	char DisplayNameUtf8[EOS_CONNECT_USERLOGININFO_DISPLAYNAME_MAX_LENGTH + 1] = {};
 	TArray<char> ExternalAuthTokenUtf8;
+	TArray<char> NsaIdTokenUtf8;
 };
 
 const FEOSConnectTranslationTraits* FEOSConnectLoginOptions::GetConnectTranslationTraits(FName ExternalLoginType)
@@ -142,15 +332,18 @@ FEOSConnectLoginOptions& FEOSConnectLoginOptions::operator=(FEOSConnectLoginOpti
 		Other.CredentialsData = {};
 	}
 
+	// Copied even when unused so SetPlatformToken can enable it later with a valid ApiVersion.
+	memcpy(DisplayNameUtf8, Other.DisplayNameUtf8, sizeof(DisplayNameUtf8));
+	NsaIdTokenUtf8 = MoveTemp(Other.NsaIdTokenUtf8);
+	UserLoginInfoData = Other.UserLoginInfoData;
+	UserLoginInfoData.DisplayName = Other.UserLoginInfoData.DisplayName ? DisplayNameUtf8 : nullptr;
+	UserLoginInfoData.NsaIdToken = Other.UserLoginInfoData.NsaIdToken ? NsaIdTokenUtf8.GetData() : nullptr;
 	if (Other.UserLoginInfo)
 	{
-		memcpy(DisplayNameUtf8, Other.DisplayNameUtf8, sizeof(DisplayNameUtf8));
-		UserLoginInfoData = Other.UserLoginInfoData;
-		UserLoginInfoData.DisplayName = DisplayNameUtf8;
 		UserLoginInfo = &UserLoginInfoData;
 		Other.UserLoginInfo = nullptr;
-		Other.UserLoginInfoData = {};
 	}
+	Other.UserLoginInfoData = {};
 
 	return *this;
 }
@@ -197,6 +390,27 @@ TDefaultErrorResultInternal<FEOSConnectLoginOptions> FEOSConnectLoginOptions::Cr
 	EOSConnectLoginOptions.CredentialsData.Token = EOSConnectLoginOptions.ExternalAuthTokenUtf8.GetData();
 	EOSConnectLoginOptions.CredentialsData.Type = TranslatorTraits->Type;
 	return TDefaultErrorResultInternal<FEOSConnectLoginOptions>(MoveTemp(EOSConnectLoginOptions));
+}
+
+bool FEOSConnectLoginOptions::SetPlatformToken(const FExternalAuthToken& PlatformToken)
+{
+	if (PlatformToken.Type != ExternalLoginType::NintendoNsaIdToken)
+	{
+		return false;
+	}
+
+	const FTCHARToUTF8 NsaIdTokenConverter(*PlatformToken.Data);
+	NsaIdTokenUtf8.SetNumZeroed(NsaIdTokenConverter.Length() + 1);
+	FMemory::Memcpy(NsaIdTokenUtf8.GetData(), NsaIdTokenConverter.Get(), NsaIdTokenConverter.Length());
+
+	if (UserLoginInfo == nullptr)
+	{
+		// DisplayName must not be set for credential types that don't use it, such as EOS_ECT_EPIC.
+		UserLoginInfoData.DisplayName = nullptr;
+		UserLoginInfo = &UserLoginInfoData;
+	}
+	UserLoginInfoData.NsaIdToken = NsaIdTokenUtf8.GetData();
+	return true;
 }
 
 class FEOSAuthLoginOptions : public FPlatformEOSAuthLoginOptions
@@ -447,6 +661,9 @@ void FAuthEOSGS::Initialize()
 	ConnectHandle = EOS_Platform_GetConnectInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(ConnectHandle != nullptr);
 
+	// Read once, right after the EOS platform is created with the same setting.
+	bSetPlatformUserMappings = FPlatformEOSAuthHooks::ShouldSetPlatformUserMappings();
+
 	RegisterHandlers();
 
 }
@@ -592,8 +809,17 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 
 		// Attempt connect login.
 		LoginConnectImpl(LoginConnectParams)
-		.Next([this, AccountInfoEOS, AsyncOp = InAsyncOp.AsShared(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
+		.Next([this, WeakThis = AsWeak(), AccountInfoEOS, AsyncOp = InAsyncOp.AsShared(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
 		{
+			// The platform token query can complete after this component is destroyed.
+			if (!WeakThis.IsValid())
+			{
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Cancelled: the auth interface was destroyed during Connect login");
+				AsyncOp->SetError(Errors::Cancelled());
+				Promise.EmplaceValue();
+				return;
+			}
+
 			if (LoginResult.IsError())
 			{
 				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
@@ -618,6 +844,11 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 			{
 				// Successful login.
 				AccountInfoEOS->ProductUserId = LoginResult.GetOkValue().ProductUserId;
+				// The platform user may not have been ready when the Epic account logged in.
+				if (AccountInfoEOS->EpicAccountId)
+				{
+					RetryFailedEpicAccountIdMapping(AccountInfoEOS->EpicAccountId, AsyncOp->GetParams().PlatformUserId);
+				}
 				Promise.EmplaceValue();
 			}
 		});
@@ -873,7 +1104,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 	FEOSAuthLoginOptions::FPlatformLoginScope PlatformLoginScope = LoginOptions.BeginPlatformLogin();
 
 	EOS_Async(EOS_Auth_Login, AuthHandle, MoveTemp(LoginOptions),
-	[this, bIsPersistentAuthLogin, PlatformUserId = LoginParams.PlatformUserId, LinkAccountFlags, bAutoLinkAccount = LoginParams.bAutoLinkAccount, Promise = MoveTemp(Promise), PlatformLoginScope = MoveTemp(PlatformLoginScope)](const EOS_Auth_LoginCallbackInfo* Data) mutable -> void
+	[this, WeakThis = AsWeak(), bIsPersistentAuthLogin, PlatformUserId = LoginParams.PlatformUserId, LinkAccountFlags, bAutoLinkAccount = LoginParams.bAutoLinkAccount, Promise = MoveTemp(Promise), PlatformLoginScope = MoveTemp(PlatformLoginScope)](const EOS_Auth_LoginCallbackInfo* Data) mutable -> void
 	{
 		PlatformLoginScope.Reset();
 
@@ -881,6 +1112,10 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
+			if (WeakThis.IsValid())
+			{
+				AddEpicAccountIdMapping(Data->LocalUserId, PlatformUserId);
+			}
 			Promise.SetValue(TDefaultErrorResult<FAuthLoginEASImpl>(FAuthLoginEASImpl::Result{ Data->LocalUserId }));
 		}
 		else if (Data->ResultCode == EOS_EResult::EOS_InvalidUser && Data->ContinuanceToken != nullptr)
@@ -894,12 +1129,17 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 				UE_EOS_CHECK_API_MISMATCH(EOS_AUTH_LINKACCOUNT_API_LATEST, 1);
 
 				EOS_Async(EOS_Auth_LinkAccount, AuthHandle, LinkAccountOptions,
-				[Promise = MoveTemp(Promise)](const EOS_Auth_LinkAccountCallbackInfo* Data) mutable -> void
+				[this, WeakThis, PlatformUserId, Promise = MoveTemp(Promise)](const EOS_Auth_LinkAccountCallbackInfo* Data) mutable -> void
 				{
 					UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginEASImpl] EOS_Auth_LinkAccount Result: [%ls]", *LexToString(Data->ResultCode));
 
 					if (Data->ResultCode == EOS_EResult::EOS_Success)
 					{
+						// Only first-party titles reach EOS_Auth_LinkAccount with platform integration enabled.
+						if (WeakThis.IsValid())
+						{
+							AddEpicAccountIdMapping(Data->LocalUserId, PlatformUserId);
+						}
 						Promise.SetValue(TDefaultErrorResult<FAuthLoginEASImpl>(FAuthLoginEASImpl::Result{ Data->LocalUserId }));
 					}
 					else
@@ -966,6 +1206,14 @@ TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> FAuthEOSGS::LogoutEASImpl(const
 {
 	TPromise<TDefaultErrorResult<FAuthLogoutEASImpl>> Promise;
 	TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> Future = Promise.GetFuture();
+
+	for (TMap<FPlatformUserId, EOS_EpicAccountId>::TIterator It = FailedEpicAccountIdMappings.CreateIterator(); It; ++It)
+	{
+		if (It->Value == LogoutParams.EpicAccountId)
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 	EOS_Auth_LogoutOptions LogoutOptions = {};
 	LogoutOptions.ApiVersion = 1;
@@ -1054,43 +1302,110 @@ TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> FAuthEOSGS::LoginConnectImpl
 		return MakeFulfilledPromise<TDefaultErrorResult<FAuthLoginConnectImpl>>(MoveTemp(LoginOptionsResult.GetErrorValue())).GetFuture();
 	}
 
-	TPromise<TDefaultErrorResult<FAuthLoginConnectImpl>> Promise;
-	TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> Future = Promise.GetFuture();
+	TSharedRef<FEOSConnectLoginOptions> LoginOptions = MakeShared<FEOSConnectLoginOptions>(MoveTemp(LoginOptionsResult.GetOkValue()));
+	TSharedRef<TPromise<TDefaultErrorResult<FAuthLoginConnectImpl>>> Promise = MakeShared<TPromise<TDefaultErrorResult<FAuthLoginConnectImpl>>>();
+	TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> Future = Promise->GetFuture();
 
-	EOS_Async(EOS_Connect_Login, ConnectHandle, MoveTemp(LoginOptionsResult.GetOkValue()),
-	[ConnectHandle = ConnectHandle, Promise = MoveTemp(Promise)](const EOS_Connect_LoginCallbackInfo* Data) mutable -> void
+	// On Nintendo platforms the SDK requires the NSA ID token for every credential type except the NSA ID token itself.
+	FAuthEOSGSConnectLoginConfig ConnectLoginConfig;
+	LoadConfig(ConnectLoginConfig);
+	const bool bUsePlatformToken = ConnectLoginConfig.bConnectLoginUsePlatformToken;
+	const FName PlatformTokenType = bUsePlatformToken ? FPlatformEOSAuthHooks::GetConnectLoginPlatformTokenType() : NAME_None;
+	const bool bNeedsPlatformToken = !PlatformTokenType.IsNone() && LoginParams.ExternalAuthToken.Type != PlatformTokenType;
+	TFuture<FPlatformTokenResult> PlatformTokenFuture = bNeedsPlatformToken
+		? QueryConnectLoginPlatformToken(GetServices(), LoginParams.PlatformUserId, PlatformTokenType)
+		: MakeFulfilledPromise<FPlatformTokenResult>(MakeValue(NullOpt)).GetFuture();
+
+	auto ConnectLogin = [this, WeakThis = AsWeak(), LoginOptions, Promise, PlatformUserId = LoginParams.PlatformUserId, PlatformTokenType, bUsePlatformToken, bNeedsPlatformToken](FPlatformTokenResult&& PlatformTokenResult)
 	{
-		UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_Login Result: [%ls]", *LexToString(Data->ResultCode));
-
-		if (Data->ResultCode == EOS_EResult::EOS_Success)
+		// LoginConnectImpl has no cancellation, with or without the token query; callers drop the result when their op is gone.
+		if (!WeakThis.IsValid())
 		{
-			Promise.SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(FAuthLoginConnectImpl::Result{ Data->LocalUserId }));
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] cancelled: the auth interface was destroyed during the platform token query", PlatformUserId.GetInternalId());
+			Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::Cancelled()));
+			return;
 		}
-		else if (Data->ResultCode == EOS_EResult::EOS_InvalidUser && Data->ContinuanceToken != nullptr)
+
+		const TCHAR* PlatformTokenStatus = !bUsePlatformToken ? TEXT("Disabled") : !bNeedsPlatformToken ? TEXT("NotRequired") : TEXT("Attached");
+		if (PlatformTokenResult.HasError())
 		{
-			EOS_Connect_CreateUserOptions ConnectCreateUserOptions = { };
-			ConnectCreateUserOptions.ApiVersion = 1;
-			ConnectCreateUserOptions.ContinuanceToken = Data->ContinuanceToken;
-			UE_EOS_CHECK_API_MISMATCH(EOS_CONNECT_CREATEUSER_API_LATEST, 1);
-
-			EOS_Async(EOS_Connect_CreateUser, ConnectHandle, ConnectCreateUserOptions,
-			[Promise = MoveTemp(Promise)](const EOS_Connect_CreateUserCallbackInfo* Data) mutable -> void
+			if (bRequireConnectLoginPlatformToken)
 			{
-				UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_CreateUser Result: [%ls]", *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] failed to get the [%ls] token: %ls", PlatformUserId.GetInternalId(), *PlatformTokenType.ToString(), *PlatformTokenResult.GetError().GetLogString());
+				Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(PlatformTokenResult.StealError()));
+				return;
+			}
 
-				if (Data->ResultCode == EOS_EResult::EOS_Success)
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] failed to get the [%ls] token, continuing without it (Online.EOS.RequireConnectLoginPlatformToken=0): %ls", PlatformUserId.GetInternalId(), *PlatformTokenType.ToString(), *PlatformTokenResult.GetError().GetLogString());
+			PlatformTokenStatus = TEXT("Missing");
+		}
+		else if (PlatformTokenResult.GetValue().IsSet() && !LoginOptions->SetPlatformToken(PlatformTokenResult.GetValue().GetValue()))
+		{
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] EOS_Connect_Login can't carry a [%ls] token", PlatformUserId.GetInternalId(), *PlatformTokenType.ToString());
+			PlatformTokenStatus = TEXT("Unsupported");
+		}
+
+		UE_CLOGF(bUsePlatformToken, LogOnlineServices, Log, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] EOS_Connect_Login PlatformToken [%ls]", PlatformUserId.GetInternalId(), PlatformTokenStatus);
+		UE_CLOGF(!bUsePlatformToken, LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] PlatformUserId [%d] EOS_Connect_Login PlatformToken [%ls]", PlatformUserId.GetInternalId(), PlatformTokenStatus);
+
+		EOS_Async(EOS_Connect_Login, ConnectHandle, *LoginOptions,
+		[this, WeakThis, LocalConnectHandle = ConnectHandle, PlatformUserId, Promise](const EOS_Connect_LoginCallbackInfo* Data) -> void
+		{
+			UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_Login Result: [%ls]", *LexToString(Data->ResultCode));
+
+			if (Data->ResultCode == EOS_EResult::EOS_Success)
+			{
+				if (WeakThis.IsValid())
 				{
-					Promise.SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(FAuthLoginConnectImpl::Result{ Data->LocalUserId }));
+					AddProductUserIdMapping(Data->LocalUserId, PlatformUserId);
 				}
-				else
+				Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(FAuthLoginConnectImpl::Result{ Data->LocalUserId }));
+			}
+			else if (Data->ResultCode == EOS_EResult::EOS_InvalidUser && Data->ContinuanceToken != nullptr)
+			{
+				EOS_Connect_CreateUserOptions ConnectCreateUserOptions = { };
+				ConnectCreateUserOptions.ApiVersion = 1;
+				ConnectCreateUserOptions.ContinuanceToken = Data->ContinuanceToken;
+				UE_EOS_CHECK_API_MISMATCH(EOS_CONNECT_CREATEUSER_API_LATEST, 1);
+
+				EOS_Async(EOS_Connect_CreateUser, LocalConnectHandle, ConnectCreateUserOptions,
+				[this, WeakThis, PlatformUserId, Promise](const EOS_Connect_CreateUserCallbackInfo* Data) -> void
 				{
-					Promise.SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
-				}
-			});
+					UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_CreateUser Result: [%ls]", *LexToString(Data->ResultCode));
+
+					if (Data->ResultCode == EOS_EResult::EOS_Success)
+					{
+						if (WeakThis.IsValid())
+						{
+							AddProductUserIdMapping(Data->LocalUserId, PlatformUserId);
+						}
+						Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(FAuthLoginConnectImpl::Result{ Data->LocalUserId }));
+					}
+					else
+					{
+						Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
+					}
+				});
+			}
+			else
+			{
+				Promise->SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
+			}
+		});
+	};
+
+	PlatformTokenFuture.Next([ConnectLogin](FPlatformTokenResult&& PlatformTokenResult)
+	{
+		if (IsInGameThread())
+		{
+			ConnectLogin(MoveTemp(PlatformTokenResult));
 		}
 		else
 		{
-			Promise.SetValue(TDefaultErrorResult<FAuthLoginConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
+			Async(EAsyncExecution::TaskGraphMainThread, [ConnectLogin, PlatformTokenResult = MoveTemp(PlatformTokenResult)]() mutable
+			{
+				ConnectLogin(MoveTemp(PlatformTokenResult));
+			});
 		}
 	});
 
@@ -1101,6 +1416,14 @@ ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLogoutConnectImpl>> FAu
 {
 	TPromise<TDefaultErrorResult<FAuthLogoutConnectImpl>> Promise;
 	TFuture<TDefaultErrorResult<FAuthLogoutConnectImpl>> Future = Promise.GetFuture();
+
+	for (TMap<FPlatformUserId, EOS_ProductUserId>::TIterator It = FailedProductUserIdMappings.CreateIterator(); It; ++It)
+	{
+		if (It->Value == LogoutParams.ProductUserId)
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 	EOS_Connect_LogoutOptions LogoutOptions = {};
 	LogoutOptions.ApiVersion = 1; 
@@ -1185,8 +1508,17 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 
 		// Attempt connect login.
 		LoginConnectImpl(LoginConnectParams)
-		.Next([this, AccountInfoEOS, Op = InAsyncOp.AsShared(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
+		.Next([this, WeakThis = AsWeak(), AccountInfoEOS, Op = InAsyncOp.AsShared(), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLoginConnectImpl>&& LoginResult) mutable -> void
 		{
+			// The platform token query can complete after this component is destroyed.
+			if (!WeakThis.IsValid())
+			{
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::ConnectLoginRecovery] Cancelled: the auth interface was destroyed during Connect login");
+				Op->SetError(Errors::Cancelled());
+				Promise.EmplaceValue();
+				return;
+			}
+
 			if (LoginResult.IsError())
 			{
 				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::ConnectLoginRecoveryImplOp] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
@@ -1266,6 +1598,7 @@ TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> FAuthEOSGS::Handl
 			else
 			{
 				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::HandleConnectLoginStatusChangedImplOp] User is offline [%ls]", *ToLogString(AccountInfoEOS->AccountId));
+				RemoveFailedPlatformUserMappings(*AccountInfoEOS);
 				AccountInfoEOS->LoginStatus = ELoginStatus::NotLoggedIn;
 				OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 				AccountInfoRegistryEOS.Unregister(AccountInfoEOS->AccountId);
@@ -1362,6 +1695,7 @@ TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> FAuthEOSGS::HandleEAS
 		if (Params.CurrentStatus == EOS_ELoginStatus::EOS_LS_NotLoggedIn)
 		{
 			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::HandleEASLoginStatusChangedImplOp] User is now offline [%ls]", *ToLogString(AccountInfoEOS->AccountId));
+			RemoveFailedPlatformUserMappings(*AccountInfoEOS);
 			AccountInfoEOS->LoginStatus = ELoginStatus::NotLoggedIn;
 			OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 			AccountInfoRegistryEOS.Unregister(AccountInfoEOS->AccountId);
@@ -1372,6 +1706,91 @@ TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> FAuthEOSGS::HandleEAS
 	.Enqueue(GetSerialQueue());
 
 	return Op->GetHandle();
+}
+
+void FAuthEOSGS::AddEpicAccountIdMapping(EOS_EpicAccountId EpicAccountId, FPlatformUserId PlatformUserId)
+{
+	if (!bSetPlatformUserMappings)
+	{
+		return;
+	}
+
+	if (FPlatformEOSAuthHooks::AddEpicAccountIdMapping(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle(), EpicAccountId, PlatformUserId))
+	{
+		FailedEpicAccountIdMappings.Remove(PlatformUserId);
+	}
+	else
+	{
+		FailedEpicAccountIdMappings.Add(PlatformUserId, EpicAccountId);
+	}
+}
+
+void FAuthEOSGS::AddProductUserIdMapping(EOS_ProductUserId ProductUserId, FPlatformUserId PlatformUserId)
+{
+	if (!bSetPlatformUserMappings)
+	{
+		return;
+	}
+
+	if (FPlatformEOSAuthHooks::AddProductUserIdMapping(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle(), ProductUserId, PlatformUserId))
+	{
+		FailedProductUserIdMappings.Remove(PlatformUserId);
+	}
+	else
+	{
+		FailedProductUserIdMappings.Add(PlatformUserId, ProductUserId);
+	}
+}
+
+void FAuthEOSGS::RemoveFailedPlatformUserMappings(const FAccountInfoEOS& AccountInfoEOS)
+{
+	const EOS_EpicAccountId* FailedEpicAccountId = FailedEpicAccountIdMappings.Find(AccountInfoEOS.PlatformUserId);
+	if (FailedEpicAccountId && *FailedEpicAccountId == AccountInfoEOS.EpicAccountId)
+	{
+		FailedEpicAccountIdMappings.Remove(AccountInfoEOS.PlatformUserId);
+	}
+
+	const EOS_ProductUserId* FailedProductUserId = FailedProductUserIdMappings.Find(AccountInfoEOS.PlatformUserId);
+	if (FailedProductUserId && *FailedProductUserId == AccountInfoEOS.ProductUserId)
+	{
+		FailedProductUserIdMappings.Remove(AccountInfoEOS.PlatformUserId);
+	}
+}
+
+void FAuthEOSGS::RetryFailedEpicAccountIdMapping(EOS_EpicAccountId EpicAccountId, FPlatformUserId PlatformUserId)
+{
+	const EOS_EpicAccountId* FailedEpicAccountId = FailedEpicAccountIdMappings.Find(PlatformUserId);
+	if (FailedEpicAccountId && *FailedEpicAccountId == EpicAccountId)
+	{
+		AddEpicAccountIdMapping(EpicAccountId, PlatformUserId);
+	}
+}
+
+void FAuthEOSGS::OnPlatformUserLoginChanged(bool bLoggedIn, int32 PlatformUserIdValue, int32 UserIndex)
+{
+	if (!bLoggedIn)
+	{
+		return;
+	}
+
+	// Platforms can broadcast this from a worker thread.
+	Async(EAsyncExecution::TaskGraphMainThread, [this, WeakThis = AsWeak(), PlatformUserId = FPlatformUserId::CreateFromInternalId(PlatformUserIdValue)]()
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+
+		// The account can still be mid-login here, so retry whenever an entry exists; logouts remove stale entries.
+		if (const EOS_EpicAccountId* FailedEpicAccountId = FailedEpicAccountIdMappings.Find(PlatformUserId))
+		{
+			AddEpicAccountIdMapping(*FailedEpicAccountId, PlatformUserId);
+		}
+		if (const EOS_ProductUserId* FailedProductUserId = FailedProductUserIdMappings.Find(PlatformUserId))
+		{
+			AddProductUserIdMapping(*FailedProductUserId, PlatformUserId);
+		}
+	});
 }
 
 void FAuthEOSGS::RegisterHandlers()
@@ -1414,6 +1833,12 @@ void FAuthEOSGS::RegisterHandlers()
 			&EOS_Auth_RemoveNotifyLoginStatusChanged,
 			&FAuthEOSGS::OnEASLoginStatusChanged);
 	}
+
+	if (bSetPlatformUserMappings)
+	{
+		// Retries mappings that failed before the platform user signed in; AddSP keeps this alive if a platform broadcasts from a worker thread.
+		OnPlatformUserLoginChangedHandle = FCoreDelegates::OnUserLoginChangedEvent.AddSP(StaticCastSharedRef<FAuthEOSGS>(AsShared()), &FAuthEOSGS::OnPlatformUserLoginChanged);
+	}
 }
 
 void FAuthEOSGS::UnregisterHandlers()
@@ -1421,6 +1846,8 @@ void FAuthEOSGS::UnregisterHandlers()
 	OnConnectLoginStatusChangedEOSEventRegistration = nullptr;
 	OnConnectAuthNotifyExpirationEOSEventRegistration = nullptr;
 	OnAuthLoginStatusChangedEOSEventRegistration = nullptr;
+	FCoreDelegates::OnUserLoginChangedEvent.Remove(OnPlatformUserLoginChangedHandle);
+	OnPlatformUserLoginChangedHandle.Reset();
 }
 
 void FAuthEOSGS::OnConnectLoginStatusChanged(const EOS_Connect_LoginStatusChangedCallbackInfo* Data)
