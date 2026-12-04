@@ -16826,14 +16826,17 @@ private:
         }
 
         {
-            CUTF8String InvocationDesc("invocation calls a function that");
             const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
-            if (CalleeFunctionExpr)
+            // The description only appears in RequireEffects' diagnostics, which need an effect that isn't allowed.
+            CUTF8String QualifiedInvocationDesc;
+            const char* InvocationDesc = "invocation calls a function that";
+            if (CalleeFunctionExpr && !AllowedEffects.HasAll(FunctionType->GetEffects()))
             {
-                InvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
+                QualifiedInvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
                     GetQualifiedNameString(CalleeFunctionExpr->_Function).AsCString());
+                InvocationDesc = QualifiedInvocationDesc.AsCString();
             }
-            RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc.AsCString());
+            RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc);
             if (CalleeFunctionExpr
                 && !FunctionType->GetEffects()[EEffect::dictates]
                 && CalleeFunctionExpr->_Function.GetPrototypeDefinition()->IsConstructor()
