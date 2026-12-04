@@ -21,7 +21,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "Templates/Function.h"
 #include "TestHarness.h"
-#include "Tests/WarnFilterScope.h"
+#include "Tests/ExpectedLogs.h"
 
 namespace UE::ShaderBuild
 {
@@ -267,8 +267,8 @@ TEST_CASE("Shaders::ShaderBuild::Registration", "[ShaderBuild]")
 		FShaderBuildFunctions Other;
 		{
 			// "Reg_A" normalizes to the same name as "RegA", so both of its functions are rejected.
-			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShader is already registered. Shader formats must have distinct names after normalization.");
-			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShaderPipeline is already registered. Shader formats must have distinct names after normalization.");
+			EXPECT_LOG(LogShaderBuild, Error, TEXT("Build function CompileRegAShader is already registered. Shader formats must have distinct names after normalization."), FExpectedLogCount::AtLeastOnce());
+			EXPECT_LOG(LogShaderBuild, Error, TEXT("Build function CompileRegAShaderPipeline is already registered. Shader formats must have distinct names after normalization."), FExpectedLogCount::AtLeastOnce());
 			Other.Register(&Colliding, ModuleVersion);
 		}
 
@@ -361,8 +361,8 @@ TEST_CASE("Shaders::ShaderBuild::Registration", "[ShaderBuild]")
 		const FShaderBuildFunctionFormat CollidingFormats[] = { { FName(TEXT("Reg_A")), 3 } };
 		FShaderBuildFunctions Other;
 		{
-			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShader is already registered. Shader formats must have distinct names after normalization.");
-			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShaderPipeline is already registered. Shader formats must have distinct names after normalization.");
+			EXPECT_LOG(LogShaderBuild, Error, TEXT("Build function CompileRegAShader is already registered. Shader formats must have distinct names after normalization."), FExpectedLogCount::AtLeastOnce());
+			EXPECT_LOG(LogShaderBuild, Error, TEXT("Build function CompileRegAShaderPipeline is already registered. Shader formats must have distinct names after normalization."), FExpectedLogCount::AtLeastOnce());
 			Other.Register(&Colliding, ModuleVersion, CollidingFormats);
 		}
 		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShader")) == 2);

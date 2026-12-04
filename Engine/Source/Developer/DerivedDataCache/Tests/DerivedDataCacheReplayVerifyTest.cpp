@@ -12,6 +12,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "TestCacheStore.h"
 #include "TestHarness.h"
+#include "Tests/ExpectedLogs.h"
 #include "Tests/WarnFilterScope.h"
 
 #include <catch2/generators/catch_generators.hpp>
@@ -587,7 +588,7 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 	CHECK_FALSE(EnumHasAllFlags(GetQueryRequests(*Store0, ECacheStoreRequestType::Record)[1].Policy.GetRecordPolicy(), ECachePolicy::SkipData));
 
 	{
-		CHECK_LOG_SCOPE(LogDerivedDataCache, Error, "Verify: Value ce8f15881282a4001982e3a7 has hash f03bf86f79d121cbfd774dec4a65912e99f5f17c in the newly generated data and hash c610e85212d0697cb161d4ba431ba603f273feee in the cache for Test/5c8f09cfd74330a20726faee4f2173ced180e3f5 from 'VerifyMismatch'.");
+		EXPECT_LOG(LogDerivedDataCache, Error, TEXT("Verify: Value ce8f15881282a4001982e3a7 has hash f03bf86f79d121cbfd774dec4a65912e99f5f17c in the newly generated data and hash c610e85212d0697cb161d4ba431ba603f273feee in the cache for Test/5c8f09cfd74330a20726faee4f2173ced180e3f5 from 'VerifyMismatch'."), FExpectedLogCount::AtLeastOnce());
 		Store0->ExecuteAsync();
 	}
 
@@ -602,7 +603,7 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchNoFix", "[DerivedData]")
 
 TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 {
-	CHECK_LOG_SCOPE(LogDerivedDataCache, Display, "Verify: Any record or value that differs will be overwritten.");
+	EXPECT_LOG(LogDerivedDataCache, Display, TEXT("Verify: Any record or value that differs will be overwritten."), FExpectedLogCount::AtLeastOnce());
 
 	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
 	CAPTURE(CacheToTest.Name);
@@ -636,7 +637,7 @@ TEST_CASE("DerivedData::Cache::Verify::MismatchWithFix", "[DerivedData]")
 	// Meta Get, then data Get after mismatch on hash.
 	Store0->ExecuteAsync();
 	{
-		CHECK_LOG_SCOPE(LogDerivedDataCache, Display, "Verify: Writing newly generated data to the cache for Test/f5dc0894ffa579f76a21ab16681eccf6f5395c1c from 'VerifyMismatchFix'.");
+		EXPECT_LOG(LogDerivedDataCache, Display, TEXT("Verify: Writing newly generated data to the cache for Test/f5dc0894ffa579f76a21ab16681eccf6f5395c1c from 'VerifyMismatchFix'."), FExpectedLogCount::AtLeastOnce());
 		Store0->ExecuteAsync();
 	}
 

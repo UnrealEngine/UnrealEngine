@@ -10,6 +10,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "TestCacheStore.h"
 #include "TestHarness.h"
+#include "Tests/ExpectedLogs.h"
 
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>

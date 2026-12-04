@@ -39,6 +39,7 @@
 #include "Misc/Char.h"
 #include "Misc/CString.h"
 #include "Misc/DateTime.h"
+#include "Misc/ExpectedMessage.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
@@ -200,32 +201,6 @@ inline constexpr FAutomationTestFlagEntry AutomationTestFlagEntries[] = {
 
 CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTestFlagsMap();
 
-/** Flags for indicating the matching type to use for an expected message */
-namespace EAutomationExpectedMessageFlags
-{
-	enum MatchType
-	{
-		// When matching expected messages, do so exactly.
-		Exact,
-		// When matching expected messages, just see if the message string is contained in the string to be evaluated.
-		Contains,
-	};
-
-	inline const TCHAR* ToString(EAutomationExpectedMessageFlags::MatchType ThisType)
-	{
-		switch (ThisType)
-		{
-		case Contains:
-			return TEXT("Contains");
-		case Exact:
-			return TEXT("Exact");
-		}
-		return TEXT("Unknown");
-	}
-}
-
-/** Flags for indicating the matching type to use for an expected error message. Aliased for backwards compatibility. */
-namespace EAutomationExpectedErrorFlags = EAutomationExpectedMessageFlags;
 
 struct FAutomationTelemetryData
 {
@@ -755,7 +730,7 @@ struct FAutomationExpectedMessage
 	{
 		if (IsRegex)
 		{
-			MessagePatternRegex = FRegexPattern((InCompareType == EAutomationExpectedMessageFlags::Exact) ? FString::Printf(TEXT("^%s$"), *InMessagePattern) : InMessagePattern, ERegexPatternFlags::CaseInsensitive);
+			MessagePatternRegex = UE::Testing::Private::MakeExpectedMessageRegex(InMessagePattern, InCompareType);
 		}		
 	}
 
@@ -785,16 +760,7 @@ struct FAutomationExpectedMessage
 	/// <returns></returns>
 	bool Matches(const FString& Message)
 	{
-		bool HasMatch = false;
-		if (IsRegex())
-		{
-			FRegexMatcher MessageMatcher(MessagePatternRegex.GetValue(), Message);
-			HasMatch = MessageMatcher.FindNext();
-		}
-		else
-		{
-			HasMatch = Message.Contains(MessagePatternString) && (!IsExactCompareType() || Message.Len() == MessagePatternString.Len());
-		}
+		const bool HasMatch = UE::Testing::Private::MatchesExpectedMessage(Message, MessagePatternString, MessagePatternRegex.GetPtrOrNull(), CompareType);
 		ActualNumberOfOccurrences += HasMatch;
 		return HasMatch;
 	}
