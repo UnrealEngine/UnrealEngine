@@ -787,7 +787,12 @@ protected:
 	// residency-held tasks and data). Internal helper for the model-modified paths.
 	void CancelNonResidentAsyncTasks();
 	ENGINE_API bool WaitForAsyncTasks(float TimeLimitSeconds);
-	ENGINE_API void FinishAsyncTasks();
+	// Waits for every compression task and removes it, keeping the valid data the tasks wrote.
+	// bKeepResults = false is for the compiling manager when it unregisters a sequence whose results it will not apply
+	// (engine exit, unreachable sequence or skeleton), so that no task outlives the registration that would have
+	// finished it. It skips the target platform manager, the asset registry and CurrentPlatformData, and also keeps
+	// the valid data of a canceled task whose key hash requires residency, since that data cannot be rebuilt.
+	ENGINE_API void FinishAsyncTasks(bool bKeepResults = true);
 	ENGINE_API void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority);
 	ENGINE_API bool IsAsyncTaskComplete() const;
 	ENGINE_API bool IsCompiling() const;

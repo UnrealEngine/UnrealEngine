@@ -5301,6 +5301,14 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 			return FIoHash::Zero;
 		}
 
+		// A sequence loaded during engine exit can get here after the compiling manager shut down. Nothing would
+		// finish a task launched now, and the thread pool and DDC may already be gone.
+		if (UE::Anim::FAnimSequenceCompilingManager::Get().HasShutdown())
+		{
+			UE_LOGF(LogAnimation, Display, "Animation Compression request for %ls was blocked, the compiling manager has shut down.", *GetName());
+			return FIoHash::Zero;
+		}
+
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FCompressedAnimSequence>()).Get();
 	}
 
@@ -5458,7 +5466,8 @@ void UAnimSequence::ClearCompressionData(const FIoHash& InKeyHash)
 	if(!RequiresResidency(InKeyHash))
 	{
 		UE_COMPRESSED_DATA_WRITE_SCOPE(this);
-		check(DataByPlatformKeyHash.Contains(InKeyHash));
+		// The entry can already be gone while residency is still held: FinishAsyncTasks drops the data of
+		// canceled or failed tasks
 		DataByPlatformKeyHash.Remove(InKeyHash);
 		
 		const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
@@ -5603,10 +5612,12 @@ bool UAnimSequence::IsAsyncTaskComplete() const
 	return bAllFinished;
 }
 
-void UAnimSequence::FinishAsyncTasks()
+void UAnimSequence::FinishAsyncTasks(bool bKeepResults /*= true*/)
 {
-	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	const FIoHash CurrentPlatformHash = CreateDerivedDataKeyHash(RunningPlatform);
+	// Without results to keep, the running platform is not needed. The target platform manager can be gone during
+	// engine exit, and an unreachable or skeleton-less sequence cannot build its key hash.
+	const ITargetPlatform* RunningPlatform = bKeepResults ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr;
+	const FIoHash CurrentPlatformHash = bKeepResults ? CreateDerivedDataKeyHash(RunningPlatform) : FIoHash::Zero;
 
 	UE::TScopeLock LockGuard(CacheTasksMutex);
 	const bool bHasInflightTasks = CacheTasksByKeyHash.Num() > 0;
@@ -5622,28 +5633,38 @@ void UAnimSequence::FinishAsyncTasks()
 
 			UE_COMPRESSED_DATA_WRITE_SCOPE(this);
 			FCompressedAnimSequence* TaskData = It->Value->GetTargetCompressedData();
-			const bool bCompressedRunningPlatform = It->Key == CurrentPlatformHash && It->Value->GetTargetPlatform() == RunningPlatform;
+			const bool bCompressedRunningPlatform = bKeepResults && It->Key == CurrentPlatformHash && It->Value->GetTargetPlatform() == RunningPlatform;
 			auto ResetData = [this, TaskData, It]()
 			{
 				if(TaskData != nullptr)
 				{
 					TaskData->Reset();
 				}
+				if (CurrentPlatformData != nullptr && CurrentPlatformData == TaskData)
+				{
+					CurrentPlatformData = nullptr;
+				}
 				DataByPlatformKeyHash.Remove(It->Key);
 			};
 
-			if (It->Value.Get()->WasCancelled())
+			// Cancel() also flags a task that had already finished, as TryCancelAsyncTasks does in Shutdown and
+			// OnPostReachabilityAnalysis right before the results are discarded. BeginCacheDerivedData refuses to rebuild
+			// residency-held data, so keep it when it is valid. CancelNonResidentAsyncTasks never cancels those keys, so
+			// this cannot keep the stale data of a model change.
+			const bool bKeepCanceledData = !bKeepResults && RequiresResidency(It->Key);
+			if (It->Value.Get()->WasCancelled() && !bKeepCanceledData)
 			{
 				ResetData();
 			}
 			else
 			{
-				if (TaskData && TaskData->IsValid(this, true))
+				if (TaskData && TaskData->IsValid(this, bKeepResults))
 				{
 					//This is only safe during sync anim compression
-					if (GetSkeleton())
+					const USkeleton* CurrentSkeleton = GetSkeleton();
+					if (CurrentSkeleton != nullptr && (bKeepResults || !CurrentSkeleton->IsUnreachable()))
 					{
-						SetSkeletonVirtualBoneGuid(GetSkeleton()->GetVirtualBoneGuid());
+						SetSkeletonVirtualBoneGuid(CurrentSkeleton->GetVirtualBoneGuid());
 					}
 					if (bCompressedRunningPlatform)
 					{
@@ -5659,8 +5680,8 @@ void UAnimSequence::FinishAsyncTasks()
 				}
 				else
 				{
-					// Failed to compress
-					UE_LOGF(LogAnimationCompression, Display, "Failed to finish async Animation Compression task for %ls, as the generated data is not valid.", *GetName());
+					// Failed to compress. Not logged when results are not kept: the discarded tasks are mostly canceled ones.
+					UE_CLOGF(bKeepResults, LogAnimationCompression, Display, "Failed to finish async Animation Compression task for %ls, as the generated data is not valid.", *GetName());
 					ResetData();
 				}
 			}
