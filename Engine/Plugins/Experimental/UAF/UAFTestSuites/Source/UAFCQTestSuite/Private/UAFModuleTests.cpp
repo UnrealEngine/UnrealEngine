@@ -41,6 +41,7 @@
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/SavePackage.h"
 #include "UncookedOnlyUtils.h"
+#include "RigVMModel/Nodes/RigVMCollapseNode.h"
 
 TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 {
@@ -299,7 +300,67 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsNotNull(ControllerGraph->FindNodeByName(FName(CollapseNodeName))));
 			});
 	}
-	
+
+	// UE-315974: collapsing an execute chain that is not linked to an event must still expose an execute pin
+	TEST_METHOD(Collapse_Self_Contained_Execute_Chain_Adds_Execute_Pin)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Module Asset"), [&]()
+			{
+				CreateAnimNextModule();
+			})
+			.Then(TEXT("Create a Run Graph node and a Write Pose node"), [&]()
+			{
+				EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(AnimNextModule);
+				ASSERT_THAT(IsNotNull(EditorData));
+				ControllerGraph = EditorData->GetControllerByName("RigVMGraph")->GetGraph();
+				ASSERT_THAT(IsNotNull(ControllerGraph));
+				ParentGraph = Cast<UEdGraph>(EditorData->GetEditorObjectForRigVMGraph(ControllerGraph));
+				ASSERT_THAT(IsNotNull(ParentGraph));
+
+				TArray<UEdGraphPin*> FromPins;
+				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextRunAnimationGraph_v2::StaticStruct()->GetPathName(), FromPins, FVector2f(64.0f, 16.0f));
+				ASSERT_THAT(IsNotNull(RunGraphNode));
+				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticStruct()->GetPathName(), FromPins, FVector2f(336.0f, 0.0f));
+				ASSERT_THAT(IsNotNull(WritePoseNode));
+			})
+			.Then(TEXT("Link Run Graph to Write Pose only, without an event"), [&]()
+			{
+				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(AnimNextModule, "AnimNextRunAnimationGraph_v2.ExecuteContext", "AnimNextWriteSkeletalMeshComponentPose.ExecuteContext")));
+			})
+			.Then(TEXT("Collapse the chain and check the execute pin and the contained links"), [&]()
+			{
+				TArray<FName> Nodes;
+				Nodes.Add(FName(RunGraphNodeName));
+				Nodes.Add(FName(WritePoseNodeName));
+				URigVMCollapseNode* CollapseNode = UAFTestsUtilities::CollapseNodes(AnimNextModule, Nodes);
+				ASSERT_THAT(IsNotNull(CollapseNode));
+
+				const URigVMPin* ExecutePin = CollapseNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+				ASSERT_THAT(IsNotNull(ExecutePin));
+				ASSERT_THAT(IsTrue(ExecutePin->IsExecuteContext()));
+				ASSERT_THAT(IsTrue(ExecutePin->GetDirection() == ERigVMPinDirection::IO));
+
+				URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
+				ASSERT_THAT(IsNotNull(ContainedGraph));
+				const URigVMPin* EntryExecutePin = ContainedGraph->FindPin(TEXT("Entry.ExecuteContext"));
+				const URigVMPin* RunGraphExecutePin = ContainedGraph->FindPin(RunGraphNodeName + TEXT(".ExecuteContext"));
+				const URigVMPin* WritePoseExecutePin = ContainedGraph->FindPin(WritePoseNodeName + TEXT(".ExecuteContext"));
+				const URigVMPin* ReturnExecutePin = ContainedGraph->FindPin(TEXT("Return.ExecuteContext"));
+				ASSERT_THAT(IsNotNull(EntryExecutePin));
+				ASSERT_THAT(IsNotNull(RunGraphExecutePin));
+				ASSERT_THAT(IsNotNull(WritePoseExecutePin));
+				ASSERT_THAT(IsNotNull(ReturnExecutePin));
+				ASSERT_THAT(IsTrue(EntryExecutePin->IsLinkedTo(RunGraphExecutePin)));
+				ASSERT_THAT(IsTrue(RunGraphExecutePin->IsLinkedTo(WritePoseExecutePin)));
+				ASSERT_THAT(IsTrue(WritePoseExecutePin->IsLinkedTo(ReturnExecutePin)));
+			})
+			.Then(TEXT("Link the collapse node to the PrePhysics event"), [&]()
+			{
+				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(AnimNextModule, "RigUnit_AnimNextPrePhysicsEvent.ExecuteContext", CollapseNodeName + TEXT(".ExecuteContext"))));
+			});
+	}
+
 protected:
 	void CreateAnimNextModule()
 	{

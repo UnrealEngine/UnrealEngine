@@ -6104,6 +6104,48 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 		return nullptr;
 	}
 
+	// In case the node selection set contains execute pins (and links between them), ensure the collapsed node itself has execute pins 
+	FName SelfContainedExecutePinName = NAME_None;
+	if (NumInputExecuteLinks == 0 && NumOutputExecuteLinks == 0)
+	{
+		const URigVMPin* ExecutePinForConfiguration = nullptr;
+		for (const URigVMNode* Node : Nodes)
+		{
+			if (!Node->IsMutable())
+			{
+				continue;
+			}
+
+			const URigVMPin* ExecutePin = Node->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+			if (ExecutePin && ExecutePin->IsExecuteContext())
+			{
+				ExecutePinForConfiguration = ExecutePin;
+				break;
+			}
+		}
+
+		if (ExecutePinForConfiguration)
+		{
+			const FName PinName = URigVMSchema::GetUniqueName(ExecutePinForConfiguration->GetFName(), [CollapseNode](const FName& InName) {
+				return CollapseNode->FindPin(InName.ToString()) == nullptr;
+			}, false, true);
+
+			URigVMPin* CollapsedExecutePin = NewObject<URigVMPin>(CollapseNode, PinName);
+			ConfigurePinFromPin(CollapsedExecutePin, ExecutePinForConfiguration, false);
+			CollapsedExecutePin->SetDisplayName(FRigVMStruct::ExecuteName.Resolve());
+			CollapsedExecutePin->Direction = ERigVMPinDirection::IO;
+
+			if (CollapsedExecutePin->IsStruct())
+			{
+				TGuardValue<bool> SuspendNotifications(bSuspendNotifications, true);
+				AddPinsForStruct(CollapsedExecutePin->GetScriptStruct(), CollapseNode, CollapsedExecutePin, CollapsedExecutePin->GetDirection(), FString(), false);
+			}
+
+			AddNodePin(CollapseNode, CollapsedExecutePin);
+			SelfContainedExecutePinName = PinName;
+		}
+	}
+
 	auto CreateExposedPins = [this, &CollapsedPins, CollapseNode](const FLinkCollapseInfo& CollapseInfo, bool bIsInput)
 	{
 		check(!CollapseInfo.LinkedPins.IsEmpty());
@@ -6313,6 +6355,54 @@ URigVMCollapseNode* URigVMController::CollapseNodes(const TArray<URigVMNode*>& I
 		for (const FLinkCollapseInfo& OutputLinkInfo : OutputLinkInfos)
 		{
 			RewireLinksForInfo(CollapseController, OutputLinkInfo, false, true);
+		}
+
+		// Link Entry to the first node of the chain. Return is linked to the last node below.
+		if (!SelfContainedExecutePinName.IsNone() && EntryNode)
+		{
+			if (URigVMPin* EntryExecutePin = EntryNode->FindPin(SelfContainedExecutePinName.ToString()))
+			{
+				URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
+
+				TSet<const URigVMPin*> LinkedExecuteTargetPins;
+				for (const URigVMLink* Link : ContainedGraph->GetLinks())
+				{
+					const URigVMPin* SourcePin = Link->GetSourcePin();
+					if (SourcePin && SourcePin->IsExecuteContext())
+					{
+						LinkedExecuteTargetPins.Add(Link->GetTargetPin());
+					}
+				}
+
+				// first node = mutable node with no incoming execute link; if there are several, take the leftmost
+				URigVMPin* HeadExecutePin = nullptr;
+				for (URigVMNode* ContainedNode : ContainedGraph->GetNodes())
+				{
+					if (ContainedNode == EntryNode || ContainedNode == ReturnNode || !ContainedNode->IsMutable())
+					{
+						continue;
+					}
+
+					URigVMPin* ContainedExecutePin = ContainedNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+					if (ContainedExecutePin == nullptr ||
+						!ContainedExecutePin->IsExecuteContext() ||
+						ContainedExecutePin->GetDirection() == ERigVMPinDirection::Output ||
+						LinkedExecuteTargetPins.Contains(ContainedExecutePin))
+					{
+						continue;
+					}
+
+					if (HeadExecutePin == nullptr || ContainedNode->GetPosition().X < HeadExecutePin->GetNode()->GetPosition().X)
+					{
+						HeadExecutePin = ContainedExecutePin;
+					}
+				}
+
+				if (HeadExecutePin && !EntryExecutePin->IsLinkedTo(HeadExecutePin))
+				{
+					CollapseController->AddLink(EntryExecutePin, HeadExecutePin, false);
+				}
+			}
 		}
 	}
 
@@ -24507,7 +24597,9 @@ void URigVMController::ValidatePin(URigVMPin* InPin)
 
 	if(InPin->IsExecuteContext())
 	{
-		ensure(InPin->GetCPPTypeObject() == FRigVMExecuteContext::StaticStruct());
+		// hosts may use their own execute context, derived from FRigVMExecuteContext
+		const UStruct* ExecuteContextStruct = Cast<UStruct>(InPin->GetCPPTypeObject());
+		ensure(ExecuteContextStruct && ExecuteContextStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()));
 	}
 }
 
