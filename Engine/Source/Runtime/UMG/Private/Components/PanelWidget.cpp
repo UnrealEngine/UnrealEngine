@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/PanelWidget.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PanelWidget)
 
@@ -142,6 +143,12 @@ UPanelSlot* UPanelWidget::AddChild(UWidget* Content, UPanelSlot* SlotTemplate)
 	}
 
 	Content->RemoveFromParent();
+
+#if WITH_EDITOR
+	// A slot added in a game world stays out of the undo buffer, which would keep the game instance alive after PIE.
+	const UWorld* World = GetWorld();
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, World && World->IsGameWorld() ? nullptr : GUndo);
+#endif
 
 	EObjectFlags NewObjectFlags = RF_Transactional;
 	if (HasAnyFlags(RF_Transient))

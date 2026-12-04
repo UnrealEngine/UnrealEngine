@@ -24,6 +24,7 @@
 #include "Components/NamedSlotInterface.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/SafeZone.h"
 #include "Components/SafeZoneSlot.h"
@@ -37,6 +38,9 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Engine/Texture2D.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieScene.h"
@@ -45,14 +49,18 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
+#include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
+#include "PlayInEditorDataTypes.h"
 #include "ScopedTransaction.h"
 #include "Settings/WidgetDesignerSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UMGEditorProjectSettings.h"
+#include "Slate/SObjectWidget.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -3836,6 +3844,315 @@ void FWidgetBlueprintEditorSubsystemSpec_Palette::Define()
 	});
 }
 
+// CompileWidgetBlueprint
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
+{
+	/** Reaches the editor PIE session state so a synchronous case can take the PIE branch of play-session gates without a PIE world. */
+	struct FPlaySessionAccess : public UEditorEngine
+	{
+		FPlaySessionAccess() = delete;
+
+		static TOptional<FPlayInEditorSessionInfo> UEditorEngine::* SessionInfo()
+		{
+			return &FPlaySessionAccess::PlayInEditorSessionInfo;
+		}
+	};
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CompileWidgetBlueprint,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CompileWidgetBlueprint", UE::UMGEditor::Tests::Flags)
+	IConsoleVariable* LiveEditInPIE = nullptr;
+	bool bSavedLiveEditInPIE = false;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CompileWidgetBlueprint)
+
+void FWidgetBlueprintEditorSubsystemSpec_CompileWidgetBlueprint::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		LiveEditInPIE = IConsoleManager::Get().FindConsoleVariable(TEXT("UMG.Editor.LiveEditInPIE"));
+		if (LiveEditInPIE)
+		{
+			bSavedLiveEditInPIE = LiveEditInPIE->GetBool();
+			LiveEditInPIE->Set(false, ECVF_SetByConsole);
+		}
+	});
+
+	AfterEach([this]()
+	{
+		if (LiveEditInPIE)
+		{
+			LiveEditInPIE->Set(bSavedLiveEditInPIE, ECVF_SetByConsole);
+		}
+	});
+
+	It("refuses during PIE while UMG.Editor.LiveEditInPIE is off", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CompileInPIE"), UCanvasPanel::StaticClass());
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Label"), Blueprint->WidgetTree->RootWidget);
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		TestTrue(TEXT("edited blueprint is dirty"), Blueprint->Status == BS_Dirty);
+
+		TOptional<FPlayInEditorSessionInfo>& SessionInfo = GEditor->*OpTest::FPlaySessionAccess::SessionInfo();
+		SessionInfo.Emplace();
+		const bool bCompiled = OpTest::Utils()->CompileWidgetBlueprint(Blueprint);
+		SessionInfo.Reset();
+
+		TestFalse(TEXT("compile refused"), bCompiled);
+		TestTrue(TEXT("blueprint stays dirty"), Blueprint->Status == BS_Dirty);
+		TestTrue(TEXT("compiles once PIE ends"), OpTest::Utils()->CompileWidgetBlueprint(Blueprint));
+	});
+}
+
+// ============================================================================
+// Class default edit during PIE
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ClassDefaultEditInPIE,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ClassDefaultEditInPIE", UE::UMGEditor::Tests::Flags)
+	UWorld* World = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ClassDefaultEditInPIE)
+
+void FWidgetBlueprintEditorSubsystemSpec_ClassDefaultEditInPIE::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		World = UWorld::CreateWorld(EWorldType::PIE, false, MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("ClassDefaultEditInPIEWorld")));
+		World->SetShouldTick(false);
+		GEngine->CreateNewWorldContext(EWorldType::PIE).SetCurrentWorld(World);
+	});
+
+	AfterEach([this]()
+	{
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+		World = nullptr;
+	});
+
+	It("records the class default object but no game world instance in the open transaction", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClassDefaultEditInPIE"), UCanvasPanel::StaticClass());
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Label"), Blueprint->WidgetTree->RootWidget);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
+		UUserWidget* Instance = CreateWidget<UUserWidget>(World, Blueprint->GeneratedClass.Get());
+		UUserWidget* DefaultObject = Blueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+		TestTrue(TEXT("the instance is an archetype instance of the class default object"), Instance && Instance->GetArchetype() == DefaultObject);
+		if (!Instance)
+		{
+			return;
+		}
+
+		FProperty* ColorProperty = FindFProperty<FProperty>(UUserWidget::StaticClass(), TEXT("ColorAndOpacity"));
+		FEditPropertyChain PropertyChain;
+		PropertyChain.AddHead(ColorProperty);
+		PropertyChain.SetActivePropertyNode(ColorProperty);
+		PropertyChain.SetActiveMemberPropertyNode(ColorProperty);
+
+		FScopedTransaction Transaction(INVTEXT("ClassDefaultEditInPIE"));
+		DefaultObject->PreEditChange(PropertyChain);
+		FPropertyChangedEvent PropertyChangedEvent(ColorProperty);
+		FPropertyChangedChainEvent ChainEvent(PropertyChain, PropertyChangedEvent);
+		DefaultObject->PostEditChangeChainProperty(ChainEvent);
+
+		TestTrue(TEXT("class default object recorded"), GUndo && GUndo->ContainsObject(DefaultObject));
+		TestFalse(TEXT("game world instance not recorded"), GUndo && GUndo->ContainsObject(Instance));
+		Transaction.Cancel();
+	});
+
+	It("records no widget, widget tree or slot that the game world creates while a transaction is open", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CreateInPIETransaction"), UCanvasPanel::StaticClass());
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Label"), Blueprint->WidgetTree->RootWidget);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
+
+		// A designer drag keeps its transaction open over frames while the game goes on creating widgets.
+		FScopedTransaction Transaction(INVTEXT("CreateInPIETransaction"));
+		if (!TestNotNull(TEXT("a transaction is open"), GUndo))
+		{
+			return;
+		}
+
+		UUserWidget* Instance = CreateWidget<UUserWidget>(World, Blueprint->GeneratedClass.Get());
+		UPanelWidget* LiveRoot = Instance ? Cast<UPanelWidget>(Instance->GetRootWidget()) : nullptr;
+		if (!TestNotNull(TEXT("game world instance with a root panel"), LiveRoot))
+		{
+			Transaction.Cancel();
+			return;
+		}
+		UPanelSlot* RuntimeSlot = LiveRoot->AddChild(NewObject<UTextBlock>(Instance->WidgetTree));
+
+		TestFalse(TEXT("game world instance not recorded"), GUndo->ContainsObject(Instance));
+		TestFalse(TEXT("its widget tree not recorded"), GUndo->ContainsObject(Instance->WidgetTree));
+		Instance->WidgetTree->ForEachWidget([this](UWidget* Widget)
+		{
+			TestFalse(*FString::Printf(TEXT("%s not recorded"), *Widget->GetName()), GUndo->ContainsObject(Widget));
+			TestFalse(*FString::Printf(TEXT("slot of %s not recorded"), *Widget->GetName()), Widget->Slot && GUndo->ContainsObject(Widget->Slot));
+		});
+		TestTrue(TEXT("the slot added at runtime exists"), RuntimeSlot != nullptr);
+
+		UTextBlock* TemplateText = Blueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Added"));
+		UPanelSlot* TemplateSlot = Cast<UPanelWidget>(Blueprint->WidgetTree->RootWidget)->AddChild(TemplateText);
+		TestTrue(TEXT("a slot added to the blueprint's own tree is still recorded"), TemplateSlot && GUndo->ContainsObject(TemplateSlot));
+		Transaction.Cancel();
+	});
+
+	It("records no widget that the game world makes with NewObject or ConstructWidget while a transaction is open", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("NewWidgetInPIETransaction"), UCanvasPanel::StaticClass());
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
+		UUserWidget* Instance = CreateWidget<UUserWidget>(World, Blueprint->GeneratedClass.Get());
+		UPanelWidget* LiveRoot = Instance ? Cast<UPanelWidget>(Instance->GetRootWidget()) : nullptr;
+		if (!TestNotNull(TEXT("game world instance with a root panel"), LiveRoot))
+		{
+			return;
+		}
+
+		FScopedTransaction Transaction(INVTEXT("NewWidgetInPIETransaction"));
+		if (!TestNotNull(TEXT("a transaction is open"), GUndo))
+		{
+			return;
+		}
+
+		// Gameplay code and Python make widgets with NewObject as well as through the widget tree.
+		const TArray<UWidget*> GameWidgets = {
+			NewObject<UTextBlock>(Instance->WidgetTree, TEXT("InTree"), RF_Transactional),
+			NewObject<UTextBlock>(LiveRoot, TEXT("InRoot"), RF_Transactional),
+			Instance->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Constructed")),
+		};
+		for (UWidget* Widget : GameWidgets)
+		{
+			TestFalse(*FString::Printf(TEXT("%s not recorded"), *Widget->GetName()), GUndo->ContainsObject(Widget));
+			TestFalse(*FString::Printf(TEXT("%s not transactional"), *Widget->GetName()), Widget->HasAnyFlags(RF_Transactional));
+		}
+		Transaction.Cancel();
+	});
+
+	It("records a widget added to the blueprint's tree next to game world widgets, and undo and redo of the add work", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("TemplateAddInPIETransaction"), UCanvasPanel::StaticClass());
+		UPanelWidget* TemplateRoot = Cast<UPanelWidget>(Blueprint->WidgetTree->RootWidget);
+		// The add compiles the blueprint, so the game widget lives in a user widget of another class.
+		UWidgetBlueprint* GameBlueprint = OpTest::CreateBlueprint(TEXT("GameHostInPIETransaction"), UCanvasPanel::StaticClass());
+		FKismetEditorUtilities::CompileBlueprint(GameBlueprint, EBlueprintCompileOptions::SkipSave);
+		UUserWidget* GameHost = CreateWidget<UUserWidget>(World, GameBlueprint->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("template root"), TemplateRoot) || !TestNotNull(TEXT("game world user widget"), GameHost)
+			|| !TestNotNull(TEXT("game world user widget tree"), GameHost->WidgetTree.Get()))
+		{
+			return;
+		}
+
+		UWidget* Added = nullptr;
+		UTextBlock* GameText = nullptr;
+		{
+			// The designer's add runs while the game makes a widget of its own in the same open transaction.
+			FScopedTransaction Transaction(INVTEXT("TemplateAddInPIETransaction"));
+			GameText = GameHost->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("GameText"));
+			Added = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Added"), TemplateRoot);
+			if (!TestNotNull(TEXT("the designer add succeeds"), Added))
+			{
+				return;
+			}
+			TestTrue(TEXT("the blueprint tree widget is recorded"), GUndo && GUndo->ContainsObject(Added));
+			TestTrue(TEXT("its slot is recorded"), GUndo && Added->Slot && GUndo->ContainsObject(Added->Slot));
+			TestFalse(TEXT("the game world widget is not recorded"), GUndo && GUndo->ContainsObject(GameText));
+		}
+		TestEqual(TEXT("the template root holds the added widget"), TemplateRoot->GetChildIndex(Added), 0);
+
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("undo removes the added widget"), TemplateRoot->GetChildrenCount(), 0);
+		TestFalse(TEXT("undo of the creation leaves the added widget invalid"), IsValid(Added));
+		TestTrue(TEXT("the game world widget is untouched by the undo"), IsValid(GameText));
+
+		TestTrue(TEXT("redo"), GEditor->RedoTransaction());
+		TestTrue(TEXT("redo restores the added widget"), IsValid(Added) && TemplateRoot->GetChildIndex(Added) == 0);
+	});
+
+	for (const bool bLiveEditInPIE : { false, true })
+	{
+		It(FString::Printf(TEXT("carries an undone and a redone class default edit to the game world instances that inherit it with %s %s"),
+			TEXT("UMG.Editor.LiveEditInPIE"), bLiveEditInPIE ? TEXT("on") : TEXT("off")), [this, bLiveEditInPIE]()
+		{
+			IConsoleVariable* LiveEditInPIE = IConsoleManager::Get().FindConsoleVariable(TEXT("UMG.Editor.LiveEditInPIE"));
+			const bool bSavedLiveEditInPIE = LiveEditInPIE && LiveEditInPIE->GetBool();
+			if (LiveEditInPIE)
+			{
+				LiveEditInPIE->Set(bLiveEditInPIE, ECVF_SetByConsole);
+			}
+			ON_SCOPE_EXIT
+			{
+				if (LiveEditInPIE)
+				{
+					LiveEditInPIE->Set(bSavedLiveEditInPIE, ECVF_SetByConsole);
+				}
+			};
+
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ClassDefaultUndoInPIE"), UCanvasPanel::StaticClass());
+			FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
+			UUserWidget* DefaultObject = Blueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+			UUserWidget* Inheriting = CreateWidget<UUserWidget>(World, Blueprint->GeneratedClass.Get());
+			UUserWidget* Overriding = CreateWidget<UUserWidget>(World, Blueprint->GeneratedClass.Get());
+			if (!TestNotNull(TEXT("inheriting game world instance"), Inheriting)
+				|| !TestNotNull(TEXT("overriding game world instance"), Overriding))
+			{
+				return;
+			}
+
+			// A top-level user widget's taken widget is its SObjectWidget, which draws ColorAndOpacity.
+			const TSharedRef<SObjectWidget> InheritingHost = StaticCastSharedRef<SObjectWidget>(Inheriting->TakeWidget());
+			const FLinearColor BaseColor = DefaultObject->GetColorAndOpacity();
+			const FLinearColor EditedColor(1.0f, 0.0f, 0.0f, 1.0f);
+			const FLinearColor OverrideColor(0.0f, 0.0f, 1.0f, 1.0f);
+			Overriding->SetColorAndOpacity(OverrideColor);
+
+			const FProperty* ColorProperty = FindFProperty<FProperty>(UUserWidget::StaticClass(), TEXT("ColorAndOpacity"));
+			{
+				FScopedTransaction Transaction(INVTEXT("ClassDefaultUndoInPIE"));
+				PropertyAccessUtil::SetPropertyValue_Object(ColorProperty, DefaultObject, ColorProperty, &EditedColor, INDEX_NONE,
+					PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
+			}
+			TestEqual(TEXT("the edit reaches the inheriting instance"), Inheriting->GetColorAndOpacity(), EditedColor);
+			const int32 TransactionIndex = GEditor->Trans->GetQueueLength() - 1;
+
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("undo restores the class default"), DefaultObject->GetColorAndOpacity(), BaseColor);
+			TestEqual(TEXT("undo reverts the inheriting instance"), Inheriting->GetColorAndOpacity(), BaseColor);
+			TestEqual(TEXT("undo synchronizes the inheriting instance's Slate widget"), InheritingHost->GetColorAndOpacity(), BaseColor);
+			TestEqual(TEXT("undo keeps the override"), Overriding->GetColorAndOpacity(), OverrideColor);
+
+			GEditor->RedoTransaction();
+			TestEqual(TEXT("redo reapplies the class default"), DefaultObject->GetColorAndOpacity(), EditedColor);
+			TestEqual(TEXT("redo reapplies the inheriting instance"), Inheriting->GetColorAndOpacity(), EditedColor);
+			TestEqual(TEXT("redo synchronizes the inheriting instance's Slate widget"), InheritingHost->GetColorAndOpacity(), EditedColor);
+			TestEqual(TEXT("redo keeps the override"), Overriding->GetColorAndOpacity(), OverrideColor);
+
+			const FTransaction* Transaction = GEditor->Trans->GetTransaction(TransactionIndex);
+			TestTrue(TEXT("the transaction holds the class default object"), Transaction && Transaction->ContainsObject(DefaultObject));
+			TestFalse(TEXT("the transaction holds no game world instance"),
+				Transaction && (Transaction->ContainsObject(Inheriting) || Transaction->ContainsObject(Overriding)));
+		});
+	}
+}
 // ============================================================================
 // A child of a Widget Blueprint: its own tree has no root, its layout is the parent's
 // ============================================================================

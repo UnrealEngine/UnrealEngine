@@ -4,6 +4,7 @@
 
 #include "Debugging/UMGDebugging.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Rendering/DrawElements.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SlateSound.h"
@@ -33,6 +34,7 @@
 #include "UMGPrivate.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyPortFlags.h"
 #include "TimerManager.h"
 #include "UObject/Package.h"
@@ -1711,9 +1713,68 @@ void UUserWidget::ValidateBlueprint(const UWidgetTree& BlueprintWidgetTree, IWid
 		});
 }
 
+namespace UE::UMG::Private
+{
+	/** User widgets that ReinitializeFromWidgetTree or ReinitializeFromReplacedWidget destructs and constructs again right now. */
+	TArray<const UUserWidget*, TInlineAllocator<2>> LiveRebuildWidgets;
+
+	/** Marks a user widget as rebuilt in place until the scope ends. */
+	struct FLiveRebuildScope
+	{
+		UE_NONCOPYABLE(FLiveRebuildScope);
+
+		explicit FLiveRebuildScope(const UUserWidget& InWidget)
+			: Widget(&InWidget)
+		{
+			LiveRebuildWidgets.Add(Widget);
+		}
+
+		~FLiveRebuildScope()
+		{
+			LiveRebuildWidgets.RemoveSingle(Widget);
+		}
+
+		const UUserWidget* Widget;
+	};
+
+	/** Per user widget class default object, the game world instances that inherited each property before an undo or redo restored it. */
+	TMap<TObjectKey<UUserWidget>, TMap<const FProperty*, TArray<TWeakObjectPtr<UObject>>>> GameInstancesInheritingDefaults;
+
+	bool IsInGameWorld(const UObject* Object)
+	{
+		const UWorld* World = Object->GetWorld();
+		return World && World->IsGameWorld();
+	}
+}
+
 void UUserWidget::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// After an undo or redo restored this class default object, its game world instances that inherited a value take the restored value.
+	TMap<const FProperty*, TArray<TWeakObjectPtr<UObject>>> InheritedProperties;
+	if (UE::UMG::Private::GameInstancesInheritingDefaults.RemoveAndCopyValue(this, InheritedProperties))
+	{
+		TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+		TSet<UUserWidget*> ChangedInstances;
+		for (const TPair<const FProperty*, TArray<TWeakObjectPtr<UObject>>>& Inherited : InheritedProperties)
+		{
+			for (const TWeakObjectPtr<UObject>& WeakInstance : Inherited.Value)
+			{
+				UUserWidget* Instance = Cast<UUserWidget>(WeakInstance.Get());
+				if (Instance && !Inherited.Key->Identical_InContainer(Instance, this))
+				{
+					Inherited.Key->CopyCompleteValue_InContainer(Instance, this);
+					ChangedInstances.Add(Instance);
+				}
+			}
+		}
+		// As the undo of a recorded instance does: PostEditChange synchronizes its properties and runs PreConstruct.
+		for (UUserWidget* Instance : ChangedInstances)
+		{
+			Instance->PostEditChange();
+		}
+	}
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
@@ -1739,6 +1800,51 @@ void UUserWidget::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 			// Re-Run execute PreConstruct when we get a post edit property change, to do something
 			// akin to running Sync Properties, so users don't have to recompile to see updates.
 			NativePreConstruct();
+		}
+	}
+}
+
+void UUserWidget::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	// Undo and redo restore only this class default object: game world instances stay out of the undo buffer.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	TArray<UObject*> Instances;
+	GetArchetypeInstances(Instances);
+	const TArray<UObject*> GameInstances = Instances.FilterByPredicate(&UE::UMG::Private::IsInGameWorld);
+	if (GameInstances.IsEmpty())
+	{
+		return;
+	}
+
+	TMap<const FProperty*, TArray<TWeakObjectPtr<UObject>>>& InheritedProperties = UE::UMG::Private::GameInstancesInheritingDefaults.FindOrAdd(this);
+	InheritedProperties.Reset();
+	for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+	{
+		if (!It->HasAnyPropertyFlags(CPF_Edit) || It->HasAnyPropertyFlags(CPF_Transient | CPF_InstancedReference | CPF_ContainsInstancedReference))
+		{
+			continue;
+		}
+
+		const void* DefaultValue = It->ContainerPtrToValuePtr<void>(this);
+		for (UObject* Instance : GameInstances)
+		{
+			// An instance inherits the default when it and every archetype between it and this object hold the same value.
+			const UObject* Archetype = Instance;
+			while (Archetype && Archetype != this
+				&& PropertyAccessUtil::IsCompletePropertyIdentical(*It, It->ContainerPtrToValuePtr<void>(Archetype), *It, DefaultValue))
+			{
+				Archetype = Archetype->GetArchetype();
+			}
+			if (Archetype == this)
+			{
+				InheritedProperties.FindOrAdd(*It).Add(Instance);
+			}
 		}
 	}
 }
@@ -1773,6 +1879,198 @@ void UUserWidget::UpdateBindingForSlot(FName SlotName)
 			}
 		}
 	}
+}
+
+bool UUserWidget::IsLiveRebuildInProgress(const UUserWidget* Widget)
+{
+	return Widget && UE::UMG::Private::LiveRebuildWidgets.Contains(Widget);
+}
+
+bool UUserWidget::IsLiveEditInPIEEnabled()
+{
+	const IConsoleVariable* LiveEditVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("UMG.Editor.LiveEditInPIE"));
+	return LiveEditVariable && LiveEditVariable->GetBool();
+}
+
+bool UUserWidget::ReinitializeFromWidgetTree(UWidgetTree* InWidgetTree, const TMap<FName, UWidget*>& NamedSlotContentToMerge)
+{
+	const UE::UMG::Private::FLiveRebuildScope LiveRebuildScope(*this);
+	if (!InWidgetTree || IsTemplate() || HasAnyFlags(RF_NeedPostLoad) || !bInitialized || bIsTickingAnimations
+		|| GetInitializingFromWidgetTree() != 0)
+	{
+		return false;
+	}
+
+	const TSharedPtr<SObjectWidget> Host = MyGCWidget.Pin();
+	if (Host && !IsDesignTime())
+	{
+		NativeDestruct();
+	}
+
+	TearDownAnimations();
+	QueuedWidgetAnimationTransitions.Reset();
+
+	UWidgetTree* OldWidgetTree = WidgetTree;
+	NamedSlotBindings.RemoveAll([OldWidgetTree](const FNamedSlotBinding& Binding)
+	{
+		return !Binding.Content || (OldWidgetTree && Binding.Content->IsIn(OldWidgetTree));
+	});
+	for (const FNamedSlotBinding& Binding : NamedSlotBindings)
+	{
+		Binding.Content->RemoveFromParent();
+	}
+
+	if (OldWidgetTree)
+	{
+		for (TFieldIterator<FObjectPropertyBase> It(GetClass()); It; ++It)
+		{
+			const UObject* Value = It->GetObjectPropertyValue_InContainer(this);
+			if (Value && Value->IsIn(OldWidgetTree))
+			{
+				It->SetObjectPropertyValue_InContainer(this, nullptr);
+			}
+		}
+	}
+
+	if (Host)
+	{
+		Host->SetContent(SNullWidget::NullWidget);
+		if (UWidget* OldRootWidget = GetRootWidget())
+		{
+			OldRootWidget->ReleaseSlateResources(true);
+		}
+		MyWidget.Reset();
+	}
+
+	WidgetTree = nullptr;
+	DuplicateAndInitializeFromWidgetTree(InWidgetTree, NamedSlotContentToMerge);
+	if (UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	{
+		BGClass->InitializeWidget(this);
+	}
+
+	// Initialization binds variables by name only, so a same-named widget of another class must not stay bound.
+	for (TFieldIterator<FObjectPropertyBase> It(GetClass()); It; ++It)
+	{
+		const UObject* Value = It->GetObjectPropertyValue_InContainer(this);
+		if (Value && Value->IsIn(WidgetTree) && !Value->IsA(It->PropertyClass))
+		{
+			It->SetObjectPropertyValue_InContainer(this, nullptr);
+		}
+	}
+
+	WidgetTree->SetFlags(RF_Transient);
+
+	// Slots are found in the tree rather than through class properties, which a named slot added since the last compile lacks.
+	for (const FNamedSlotBinding& Binding : NamedSlotBindings)
+	{
+		UNamedSlot* NamedSlot = WidgetTree->FindWidget<UNamedSlot>(Binding.Name);
+		if (NamedSlot && NamedSlot->GetContent() != Binding.Content)
+		{
+			NamedSlot->SetContent(Binding.Content);
+		}
+	}
+
+	if (Host)
+	{
+		RebuildContentInHost(Host.ToSharedRef());
+	}
+	return true;
+}
+
+bool UUserWidget::ReinitializeFromReplacedWidget(UUserWidget& OldWidget)
+{
+	const UE::UMG::Private::FLiveRebuildScope LiveRebuildScope(*this);
+	if (IsTemplate() || &OldWidget == this || OldWidget.bIsTickingAnimations)
+	{
+		return false;
+	}
+
+	const TSharedPtr<SObjectWidget> Host = OldWidget.MyGCWidget.Pin();
+	if (Host && !OldWidget.IsDesignTime())
+	{
+		const UE::UMG::Private::FLiveRebuildScope OldWidgetScope(OldWidget);
+		OldWidget.NativeDestruct();
+	}
+
+	OldWidget.TearDownAnimations();
+	OldWidget.QueuedWidgetAnimationTransitions.Reset();
+
+	if (Host)
+	{
+		Host->SetContent(SNullWidget::NullWidget);
+		OldWidget.ReleaseSlateResources(true);
+		OldWidget.MyWidget.Reset();
+		OldWidget.MyGCWidget.Reset();
+		MyGCWidget = Host;
+		Host->SetWidgetObject(this);
+	}
+
+	// Widgets in the tree that holds this widget move what they keep for the replaced widget, such as a pooled entry, to it.
+	if (UWidgetTree* OwningTree = GetTypedOuter<UWidgetTree>())
+	{
+		OwningTree->ForEachWidget([&OldWidget, this](UWidget* Widget)
+		{
+			Widget->ReplaceEntryWidget(OldWidget, *this);
+		});
+	}
+
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
+	{
+		Subsystem->ReplaceWidget(OldWidget, *this);
+	}
+
+	SetPlayerContext(OldWidget.GetPlayerContext());
+
+	if (!bInitialized)
+	{
+		// Initialize creates the tree and the class extensions; drop the copies the reinstancer made of the replaced object's extensions.
+		WidgetTree = nullptr;
+		Extensions.Reset();
+		Initialize();
+
+		// Extensions added outside the class move here as the same objects, so delegates bound on them keep firing.
+		if (!OldWidget.bAreExtensionsConstructed)
+		{
+			const TArray<TObjectPtr<UUserWidgetExtension>> ClassExtensions = Extensions;
+			for (TObjectPtr<UUserWidgetExtension>& Extension : OldWidget.Extensions)
+			{
+				// The reinstancer marks every inner of the replaced widget as garbage; a garbage extension of a valid widget is pending kill.
+				const bool bPendingKill = !Extension || Extension->HasAnyFlags(RF_BeginDestroyed) || (!IsValid(Extension) && IsValid(&OldWidget));
+				if (bPendingKill || ClassExtensions.ContainsByPredicate([&Extension](const UUserWidgetExtension* ClassExtension)
+				{
+					return ClassExtension->GetClass() == Extension->GetClass();
+				}))
+				{
+					continue;
+				}
+				Extension->ClearGarbage();
+				Extension->Rename(*MakeUniqueObjectName(this, Extension->GetClass(), Extension->GetFName()).ToString(), this,
+					REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+				Extensions.Add(Extension);
+				Extension = nullptr;
+			}
+			OldWidget.Extensions.Remove(nullptr);
+		}
+	}
+
+	// Delegates that other objects bound on the replaced widget fire on this one.
+	MoveFieldValueChangedDelegates(OldWidget);
+
+	if (Host)
+	{
+		RebuildContentInHost(Host.ToSharedRef());
+	}
+	return true;
+}
+
+void UUserWidget::RebuildContentInHost(const TSharedRef<SObjectWidget>& Host)
+{
+	const TSharedRef<SWidget> Content = RebuildWidget();
+	MyWidget = Content;
+	Host->SetContent(Content);
+	SynchronizeProperties();
+	OnWidgetRebuilt();
 }
 #endif
 
@@ -2837,6 +3135,11 @@ UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUs
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Outer->GetPackage(), ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UserWidgetClass, ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(InstanceName, UserWidgetClass->GetFName(), Outer->GetPackage()->GetFName());
+
+#if WITH_EDITOR
+	// A game world widget, its tree and its slots stay out of the undo buffer, which would keep the game instance alive after PIE.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, World && World->IsGameWorld() ? nullptr : GUndo);
+#endif
 
 	UUserWidget* NewWidget = NewObject<UUserWidget>(Outer, UserWidgetClass, InstanceName, RF_Transactional);
 	

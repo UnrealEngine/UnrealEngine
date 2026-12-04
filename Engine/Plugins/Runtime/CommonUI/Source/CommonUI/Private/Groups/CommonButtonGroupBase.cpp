@@ -213,6 +213,22 @@ void UCommonButtonGroupBase::OnWidgetAdded(UWidget* NewWidget)
 		Button->OnButtonBaseLockClicked.AddUniqueDynamic(this, &UCommonButtonGroupBase::OnHandleButtonBaseLockClicked);
 		Button->OnButtonBaseLockDoubleClicked.AddUniqueDynamic(this, &UCommonButtonGroupBase::OnHandleButtonBaseLockDoubleClicked);
 
+#if WITH_EDITOR
+		// A button that a compile reinstanced during a live rebuild takes the place of the button it replaced
+		if (const UCommonButtonBase* ReplacedButton = Button->GetLiveRebuildReplacedButton())
+		{
+			const int32 ReplacedIndex = Buttons.IndexOfByPredicate([ReplacedButton](const TWeakObjectPtr<UCommonButtonBase>& Entry)
+			{
+				return Entry.Get(true) == ReplacedButton;
+			});
+			if (ReplacedIndex != INDEX_NONE)
+			{
+				Buttons[ReplacedIndex] = Button;
+				return;
+			}
+		}
+#endif
+
 		Buttons.Emplace(Button);
 
 		// If selection in the group is required and this is the first button added, make sure it's selected (quietly)

@@ -91,6 +91,9 @@ public:
 
 	static UE_API UUserWidget* CreateUserWidgetFromBlueprint(UObject* Outer, UWidgetBlueprint* BP, const FCreateWidgetFromBlueprintParams& Params);
 
+	/** Returns the named slot content BP and its parent widget blueprints supply, ordered from the outermost named slot to the innermost. */
+	static UE_API TMap<FName, UWidget*> GetNamedSlotContentToMerge(UWidgetBlueprint* BP);
+
 	/** Performs cleanup on the specified UserWidget. */
 	static UE_API void DestroyUserWidget(UUserWidget* UserWidget);
 

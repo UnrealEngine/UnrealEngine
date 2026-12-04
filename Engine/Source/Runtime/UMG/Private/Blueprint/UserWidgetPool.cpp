@@ -94,3 +94,15 @@ void FUserWidgetPool::ReleaseAllSlateResources()
 	CachedSlateByWidgetObject.Reset();
 }
 
+#if WITH_EDITOR
+void FUserWidgetPool::ReplaceWidget(UUserWidget& OldWidget, UUserWidget& NewWidget)
+{
+	TSharedPtr<SWidget> CachedSlateWidget;
+	if (CachedSlateByWidgetObject.RemoveAndCopyValue(&OldWidget, CachedSlateWidget) && CachedSlateWidget
+		&& CachedSlateWidget == NewWidget.GetCachedWidget())
+	{
+		CachedSlateByWidgetObject.Add(&NewWidget, MoveTemp(CachedSlateWidget));
+	}
+}
+#endif
+

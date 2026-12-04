@@ -599,6 +599,7 @@ public:
 #if WITH_EDITOR
 	UMG_API virtual const FText GetPaletteCategory() override;
 	UMG_API virtual void ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const override;
+	UMG_API virtual void ReplaceEntryWidget(UUserWidget& OldWidget, UUserWidget& NewWidget) override;
 #endif
 
 	TSubclassOf<UUserWidget> GetEntryWidgetClass() const { return EntryWidgetClass; }

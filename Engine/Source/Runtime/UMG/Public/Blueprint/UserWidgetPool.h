@@ -5,6 +5,7 @@
 #include "UserWidget.h"
 #include "WidgetTree.h"
 #include "Slate/SObjectWidget.h"
+#include "UObject/ObjectKey.h"
 
 #include "UserWidgetPool.generated.h"
 
@@ -96,6 +97,11 @@ public:
 	/** Reset of all cached underlying Slate widgets, but not the active UUserWidget objects */
 	UMG_API void ReleaseAllSlateResources();
 
+#if WITH_EDITOR
+	/** Moves the cached Slate widget of a replaced widget to its replacement when the replacement now owns it, and drops it otherwise. */
+	UMG_API void ReplaceWidget(UUserWidget& OldWidget, UUserWidget& NewWidget);
+#endif
+
 private:
 	template <typename UserWidgetT = UUserWidget>
 	UserWidgetT* AddActiveWidgetInternal(TSubclassOf<UserWidgetT> WidgetClass, WidgetConstructFunc ConstructWidgetFunc)
@@ -160,5 +166,7 @@ private:
 	TWeakObjectPtr<UWidget> OwningWidget;
 	TWeakObjectPtr<UWorld> OwningWorld;
 	TWeakObjectPtr<APlayerController> DefaultPlayerController;
-	TMap<UUserWidget*, TSharedPtr<SWidget>> CachedSlateByWidgetObject;
+
+	/** Keyed by object identity, so a widget created at the address of a destroyed one never finds that widget's Slate. */
+	TMap<TObjectKey<UUserWidget>, TSharedPtr<SWidget>> CachedSlateByWidgetObject;
 };

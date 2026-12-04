@@ -1442,12 +1442,28 @@ public:
 	UMG_API virtual void SetDesignerFlags(EWidgetDesignFlags NewFlags) override;
 	UMG_API virtual void OnDesignerChanged(const FDesignerChangedEventArgs& EventArgs) override;
 	UMG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UMG_API virtual void PreEditUndo() override;
 
 	/** Update the binding for this namedslot if the name is not found but GUID is matched. */
 	UMG_API void UpdateBindingForSlot(FName SlotName);
 
 	/** Add the GUID of each Namedslot widget to its corresponding binding, if any. */
 	UMG_API void AssignGUIDToBindings();
+
+	/**
+	 * Rebuilds this initialized instance from InWidgetTree in place, keeping this object and its outer SObjectWidget; false when refused.
+	 * Variables left without a same-named widget of their type end null; handlers OnInitialized bound on old children stay lost until Compile.
+	 */
+	UMG_API bool ReinitializeFromWidgetTree(UWidgetTree* InWidgetTree, const TMap<FName, UWidget*>& NamedSlotContentToMerge);
+
+	/** Moves the outer SObjectWidget, player context and viewport slot of OldWidget, which this object replaces, here; false when refused. */
+	UMG_API bool ReinitializeFromReplacedWidget(UUserWidget& OldWidget);
+
+	/** Returns true while Widget itself, not a widget inside it, is destructed and constructed again by a rebuild in place. */
+	UMG_API static bool IsLiveRebuildInProgress(const UUserWidget* Widget);
+
+	/** Returns the value of UMG.Editor.LiveEditInPIE, read by name because the editor plugin that applies live edits registers it. */
+	UMG_API static bool IsLiveEditInPIEEnabled();
 
 	/**
 	 * Final step of Widget Blueprint compilation. Allows widgets to perform custom validation and trigger compiler outputs as needed.
@@ -1481,6 +1497,11 @@ private:
 
 	// If this widget's player context is invalid, this function will set it to the provided player context, otherwise it will keep its current player context and call CheckUpdatePlayerContext on its children
 	void UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext);
+
+#if WITH_EDITOR
+	/** Builds the Slate content into Host and runs PreConstruct and Construct. */
+	void RebuildContentInHost(const TSharedRef<SObjectWidget>& Host);
+#endif
 
 public:
 

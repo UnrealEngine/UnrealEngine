@@ -315,6 +315,25 @@ void UCommonActivatableWidgetContainerBase::HandleActiveIndexChanged(int32 Activ
 	OnDisplayedWidgetChanged().Broadcast(DisplayedWidget);
 }
 
+#if WITH_EDITOR
+void UCommonActivatableWidgetContainerBase::HandleWidgetReinstanced(UCommonActivatableWidget& NewWidget)
+{
+	// Reference replacement already put NewWidget in DisplayedWidget and WidgetList, but the deactivation binding still passes the old object
+	if (DisplayedWidget == &NewWidget)
+	{
+		NewWidget.OnDeactivated().RemoveAll(this);
+		NewWidget.OnDeactivated().AddUObject(this, &UCommonActivatableWidgetContainerBase::HandleActiveWidgetDeactivated, &NewWidget);
+	}
+
+	// The pool caches each active widget's Slate under its object, so cache it again under the new one
+	if (WidgetList.Contains(&NewWidget))
+	{
+		GeneratedWidgetsPool.ReleaseAllSlateResources();
+		GeneratedWidgetsPool.RebuildWidgets();
+	}
+}
+#endif
+
 void UCommonActivatableWidgetContainerBase::SetTransitionDuration(float Duration)
 {
 	TransitionDuration = Duration;

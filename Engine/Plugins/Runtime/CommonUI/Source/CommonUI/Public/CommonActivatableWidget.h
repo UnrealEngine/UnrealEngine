@@ -301,6 +301,17 @@ private:
 
 	TOptional<TSoftObjectPtr<UCommonInputActionDomain>> CalculatedActionDomainCache;
 
+#if WITH_EDITOR
+	/** Holds this widget's Slate release listeners while a live rebuild destructs it, for the widget the rebuild constructs in the same host. */
+	void HandOverToLiveRebuild();
+
+	/** Takes over the listeners of the widget a live rebuild destructed in this widget's host. */
+	void TakeOverFromLiveRebuild();
+
+	/** Moves container bindings to this widget if it replaced another one, and re-applies what activation set up to the rebuilt content. */
+	void FinishLiveRebuild();
+#endif
+
 protected:
 	
 	UPROPERTY(EditAnywhere, Category = Activation, meta = (InlineEditConditionToggle = "ActivatedVisibility"))

@@ -1317,6 +1317,66 @@ void FActivatableTreeNode::AddInputPreprocessor(const TSharedRef<IInputProcessor
 	}
 }
 
+#if WITH_EDITOR
+void FActivatableTreeNode::ReplaceWidget(UCommonActivatableWidget& NewWidget)
+{
+	if (RepresentedWidget.Get() == &NewWidget)
+	{
+		return;
+	}
+
+	// Listeners that the dropped child nodes notify walk the tree, so this node represents the rebuilt widget first
+	const UCommonActivatableWidget* ReplacedWidget = RepresentedWidget.Get(true);
+	RepresentedWidget = &NewWidget;
+#if !UE_BUILD_SHIPPING
+	DebugWidgetName = NewWidget.GetName();
+#endif
+
+	// Widgets inside the replaced object are garbage before their Slate is released, so their nodes go now; the new tree adds its own
+	bool bDroppedInputNode = false;
+	if (ReplacedWidget)
+	{
+		for (int32 ChildIndex = Children.Num() - 1; ChildIndex >= 0; --ChildIndex)
+		{
+			const FActivatableTreeNodeRef ChildNode = Children[ChildIndex];
+			UCommonActivatableWidget* ChildWidget = ChildNode->RepresentedWidget.Get(true);
+			if (!ChildWidget || ChildWidget->IsIn(ReplacedWidget))
+			{
+				if (ChildWidget)
+				{
+					ChildWidget->OnSlateReleased().RemoveAll(this);
+				}
+
+				// A destroyed node that still receives input would process the deactivation of its garbage widget
+				bDroppedInputNode |= ChildNode->bCanReceiveInput;
+				ChildNode->SetCanReceiveInput(false);
+				Children.RemoveAtSwap(ChildIndex);
+			}
+		}
+	}
+
+	// The parent's slate release listener passes the widget it was added for
+	if (const FActivatableTreeNodePtr ParentNode = GetParentNode())
+	{
+		NewWidget.OnSlateReleased().RemoveAll(ParentNode.Get());
+		NewWidget.OnSlateReleased().AddSP(ParentNode.ToSharedRef(), &FActivatableTreeNode::HandleChildSlateReleased, &NewWidget);
+	}
+
+	// This node takes the input the dropped nodes received, as their deactivation would have given it
+	if (bDroppedInputNode && IsReceivingInput())
+	{
+		if (DoesPathSupportActivationFocus())
+		{
+			GetActionRouter().UpdateLeafNodeAndConfig(GetRoot(), SharedThis(this));
+		}
+		else
+		{
+			GetActionRouter().OnBoundActionsUpdated().Broadcast();
+		}
+	}
+}
+#endif
+
 FActivatableTreeRootRef FActivatableTreeNode::GetRoot() const
 {
 	if (Parent.IsValid())
@@ -1528,6 +1588,14 @@ void FActivatableTreeNode::HandleWidgetDeactivated()
 void FActivatableTreeNode::HandleChildSlateReleased(UCommonActivatableWidget* ChildWidget)
 {
 	ChildWidget->OnSlateReleased().RemoveAll(this);
+
+#if WITH_EDITOR
+	// A compile made the child garbage with the widget it replaced; ReplaceWidget drops its node when the rebuilt widget takes this node over
+	if (UE::CommonUI::Private::IsInsideWidgetReplacedByLiveRebuild(*ChildWidget))
+	{
+		return;
+	}
+#endif
 
 	const int32 ChildToRemoveIdx = Children.IndexOfByPredicate([ChildWidget](const FActivatableTreeNodeRef& Node) { return Node->GetWidget() == ChildWidget; });
 	if (ensure(ChildToRemoveIdx != INDEX_NONE))

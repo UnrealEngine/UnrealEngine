@@ -90,6 +90,11 @@ public:
 	DECLARE_EVENT_TwoParams(UCommonActivatableWidgetContainerBase, FTransitioningChanged, UCommonActivatableWidgetContainerBase* /*Widget*/, bool /*bIsTransitioning*/);
 	FTransitioningChanged OnTransitioningChanged;
 
+#if WITH_EDITOR
+	/** Points the deactivation binding and the pooled Slate at NewWidget, which a live rebuild put in place of a contained widget. */
+	void HandleWidgetReinstanced(UCommonActivatableWidget& NewWidget);
+#endif // WITH_EDITOR
+
 protected:
 	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;

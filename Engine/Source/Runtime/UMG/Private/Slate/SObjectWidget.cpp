@@ -111,6 +111,25 @@ void SObjectWidget::SetPadding(const TAttribute<FMargin>& InMargin)
 	ChildSlot.Padding(InMargin);
 }
 
+#if WITH_EDITOR
+void SObjectWidget::SetContent(const TSharedRef<SWidget>& InContent)
+{
+	ChildSlot
+	[
+		InContent
+	];
+}
+
+void SObjectWidget::SetWidgetObject(UUserWidget* InWidgetObject)
+{
+	WidgetObject = InWidgetObject;
+	if (WidgetObject)
+	{
+		WidgetObject->UpdateCanTick();
+	}
+}
+#endif
+
 void SObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	// Note: This tick will not execute unless the UserWidget itself ticks.

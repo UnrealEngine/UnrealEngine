@@ -30,6 +30,27 @@ public:
 		return nullptr;
 	}
 
+#if WITH_EDITOR
+	/** Moves the row association of a replaced list entry widget to its replacement, when that row now hosts the replacement. */
+	static void ReplaceUserWidget(const UUserWidget& OldWidget, const UUserWidget& NewWidget)
+	{
+		const TWeakObjectPtr<const UUserWidget> OldKey(&OldWidget);
+		for (auto It = ObjectRowsByUserWidget.CreateIterator(); It; ++It)
+		{
+			if (It.Key().HasSameIndexAndSerialNumber(OldKey))
+			{
+				const TSharedPtr<const IObjectTableRow> ObjectRow = It.Value().Pin();
+				if (ObjectRow && ObjectRow->GetUserWidget() == &NewWidget)
+				{
+					It.RemoveCurrent();
+					ObjectRowsByUserWidget.Add(&NewWidget, ObjectRow);
+				}
+				return;
+			}
+		}
+	}
+#endif
+
 protected:
 	// Intentionally being a bit nontraditional here - we track associations between UserWidget rows and their underlying IObjectTableRow.
 	// This allows us to mirror the ITableRow API very easily on IUserListEntry without requiring rote setting/getting of row states on every UMG subclass.

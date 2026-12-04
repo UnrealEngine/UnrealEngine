@@ -808,6 +808,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FieldNotify", meta = (DisplayName = "Remove Field Value Changed Delegate", ScriptName="RemoveFieldValueChangedDelegate"))
 	UMG_API void K2_RemoveFieldValueChangedDelegate(FFieldNotificationId FieldId, FFieldValueChangedDynamicDelegate Delegate);
 
+#if WITH_EDITOR
+	/** Takes over the field value changed delegates that other objects bound on OldWidget, which this widget replaces. */
+	UMG_API void MoveFieldValueChangedDelegates(UWidget& OldWidget);
+
+	/** Moves what this widget keeps for its entry widget OldWidget to NewWidget, which a live rebuild put in its place. */
+	virtual void ReplaceEntryWidget(UUserWidget& OldWidget, UUserWidget& NewWidget) {}
+#endif
+
 protected:
 	UFUNCTION(BlueprintCallable, Category="FieldNotify", meta = (DisplayName="Broadcast Field Value Changed", ScriptName="BroadcastFieldValueChanged"))
 	UMG_API void K2_BroadcastFieldValueChanged(FFieldNotificationId FieldId);
@@ -1080,6 +1088,7 @@ public:
 	virtual void ConnectEditorData() { }
 
 	// UObject interface
+	UMG_API virtual void PostInitProperties() override;
 	UMG_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
 

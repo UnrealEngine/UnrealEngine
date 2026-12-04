@@ -8,8 +8,29 @@
 #include "Input/CommonUIInputTypes.h"
 #include "CommonUITypes.h"
 #include "InputAction.h"
+#if WITH_EDITOR
+#include "Slate/SObjectWidget.h"
+#include "UObject/ObjectKey.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonTabListWidgetBase)
+
+#if WITH_EDITOR
+namespace UE::CommonUI::Private
+{
+	/** Registered tabs and active tab of a tab list that a live rebuild destructed, until the tab list rebuilt in its host constructs. */
+	struct FLiveRebuildKeptTabs
+	{
+		TWeakPtr<SObjectWidget> Host;
+		/** The destructed tab list, whose content widgets the rebuilt tab list finds again by name in its own tree. */
+		TObjectKey<UCommonTabListWidgetBase> TabList;
+		TArray<TPair<FName, FCommonRegisteredTabInfo>> Tabs;
+		FName ActiveTabID;
+	};
+
+	static TArray<FLiveRebuildKeptTabs> LiveRebuildKeptTabs;
+}
+#endif
 
 UCommonTabListWidgetBase::UCommonTabListWidgetBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -418,7 +439,20 @@ void UCommonTabListWidgetBase::SetSelectionRequired(bool bSelectionRequired)
 
 void UCommonTabListWidgetBase::NativeOnInitialized()
 {
+#if WITH_EDITOR
+	// A compile reinstanced this tab list during a live rebuild: the replaced list's destruct removed its tabs, and the copies name no button
+	if (UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		RegisteredTabsByID.Reset();
+		TabButtonWidgetPool.ResetPool();
+		if (TabButtonGroup && TabButtonGroup->GetOuter() != this)
+		{
+			TabButtonGroup = nullptr;
+		}
+	}
+#endif
 	Super::NativeOnInitialized();
+
 
 	// Create the button group once up-front
 	TabButtonGroup = NewObject<UCommonButtonGroupBase>(this);
@@ -429,7 +463,49 @@ void UCommonTabListWidgetBase::NativeOnInitialized()
 void UCommonTabListWidgetBase::NativeConstruct()
 {
 	Super::NativeConstruct();
-	
+
+#if WITH_EDITOR
+	// After a live rebuild, the tabs that Construct did not register again come back as they were, in the new tree
+	using UE::CommonUI::Private::FLiveRebuildKeptTabs;
+	const TSharedPtr<SObjectWidget> Host = MyGCWidget.Pin();
+	const int32 KeptIndex = Host && UUserWidget::IsLiveRebuildInProgress(this)
+		? UE::CommonUI::Private::LiveRebuildKeptTabs.IndexOfByPredicate([&Host](const FLiveRebuildKeptTabs& Kept)
+		{
+			return Kept.Host.HasSameObject(Host.Get());
+		})
+		: INDEX_NONE;
+	if (KeptIndex != INDEX_NONE)
+	{
+		FLiveRebuildKeptTabs KeptTabs = MoveTemp(UE::CommonUI::Private::LiveRebuildKeptTabs[KeptIndex]);
+		UE::CommonUI::Private::LiveRebuildKeptTabs.RemoveAtSwap(KeptIndex);
+
+		// Each registration inserts at its index among the tabs registered before it, so the tabs register in index order
+		KeptTabs.Tabs.Sort([](const TPair<FName, FCommonRegisteredTabInfo>& A, const TPair<FName, FCommonRegisteredTabInfo>& B)
+		{
+			return A.Value.TabIndex < B.Value.TabIndex;
+		});
+
+		const UUserWidget* DestructedTabList = KeptTabs.TabList.ResolveObjectPtrEvenIfGarbage();
+		SetSelectionRequired(false);
+		for (const TPair<FName, FCommonRegisteredTabInfo>& KeptTab : KeptTabs.Tabs)
+		{
+			UWidget* ContentWidget = KeptTab.Value.ContentInstance;
+			const UUserWidget* ContentOwner = ContentWidget ? ContentWidget->GetTypedOuter<UUserWidget>() : nullptr;
+			if (ContentOwner && (ContentOwner == this || ContentOwner == DestructedTabList) && WidgetTree && !ContentWidget->IsIn(WidgetTree))
+			{
+				ContentWidget = WidgetTree->FindWidget(ContentWidget->GetFName());
+			}
+			if (!RegisteredTabsByID.Contains(KeptTab.Key))
+			{
+				RegisterTab(KeptTab.Key, KeptTab.Value.TabButtonClass, ContentWidget, KeptTab.Value.TabIndex);
+			}
+		}
+		constexpr bool bSuppressClickFeedback = true;
+		SelectTabByID(KeptTabs.ActiveTabID, bSuppressClickFeedback);
+		SetSelectionRequired(true);
+	}
+#endif
+
 	if (bAutoListenForInput)
 	{
 		SetListeningForInput(true);
@@ -441,6 +517,18 @@ void UCommonTabListWidgetBase::NativeDestruct()
 	Super::NativeDestruct();
 
 	SetListeningForInput(false);
+
+#if WITH_EDITOR
+	// A live rebuild constructs a tab list again in this host: this object with a new tree, or the object a compile replaces it with
+	if (UUserWidget::IsLiveRebuildInProgress(this) && MyGCWidget.IsValid())
+	{
+		UE::CommonUI::Private::LiveRebuildKeptTabs.RemoveAll([](const UE::CommonUI::Private::FLiveRebuildKeptTabs& Kept)
+		{
+			return !Kept.Host.IsValid();
+		});
+		UE::CommonUI::Private::LiveRebuildKeptTabs.Add({ MyGCWidget, this, RegisteredTabsByID.Array(), ActiveTabID });
+	}
+#endif
 
 	ActiveTabID = NAME_None;
 

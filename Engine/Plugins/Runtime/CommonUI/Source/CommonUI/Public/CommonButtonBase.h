@@ -579,6 +579,10 @@ protected:
 #if WITH_EDITOR
 	COMMONUI_API virtual void OnCreationFromPalette() override;
 	COMMONUI_API const FText GetPaletteCategory() override;
+	COMMONUI_API virtual TSharedRef<SWidget> RebuildWidget() override;
+
+	/** While a live rebuild runs in this button's host, returns the button a compile replaced with this one, else null. */
+	UCommonButtonBase* GetLiveRebuildReplacedButton() const;
 #endif // WITH_EDITOR
 
 	// In some scenarios, USoundBase* setters are bypassed, so standard setters must also be provided for sound override properties

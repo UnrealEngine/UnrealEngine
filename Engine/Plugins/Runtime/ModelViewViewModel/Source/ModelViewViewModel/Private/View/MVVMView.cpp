@@ -20,6 +20,7 @@
 #include "Types/MVVMViewModelCollection.h"
 #include "Bindings/MVVMBindingHelper.h"
 #if WITH_EDITOR
+#include "View/MVVMViewModelKeeper.h"
 #include "Engine/Blueprint.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -144,10 +145,24 @@ void UMVVMView::Destruct()
 
 	if (!bConstructed)
 	{
+#if WITH_EDITOR
+		// The widget destructs while this view waits to be constructed again after a viewmodel compile, so the view stays destructed
+		if (UE::MVVM::Private::ViewModelKeeper)
+		{
+			UE::MVVM::Private::ViewModelKeeper->HandleUnconstructedViewDestruct(*this);
+		}
+#endif
 		return;
 	}
 
 	bConstructed = false;
+
+#if WITH_EDITOR
+	if (UE::MVVM::Private::ViewModelKeeper)
+	{
+		UE::MVVM::Private::ViewModelKeeper->HandleViewDestruct(*this);
+	}
+#endif
 
 #if UE_WITH_MVVM_DEBUGGING
 	UE::MVVM::FDebugging::BroadcastViewBeginDestruction(this);
@@ -289,9 +304,22 @@ void UMVVMView::InitializeSource(FMVVMView_SourceKey SourceKey)
 	// Is it already set by something external before we had the change to set it.
 	if (!ViewSource.bSetManually)
 	{
-		UUserWidget* UserWidget = GetUserWidget();
-		UObject* NewSource = ClassSource.GetOrCreateInstance(GeneratedViewClass, this, UserWidget);
-		InitializeSourceInternal(NewSource, ViewSource.ClassKey, ClassSource, ViewSource);
+#if WITH_EDITOR
+		// A viewmodel set manually on the view this view replaces stays set, also when it was set to null.
+		const TUniquePtr<UE::MVVM::Private::FViewModelKeeper>& Keeper = UE::MVVM::Private::ViewModelKeeper;
+		UObject* KeptViewModel = nullptr;
+		if (Keeper && Keeper->TakeViewModel(*this, ClassSource, true, KeptViewModel))
+		{
+			InitializeSourceInternal(KeptViewModel, ViewSource.ClassKey, ClassSource, ViewSource);
+			ViewSource.bSetManually = true;
+		}
+		else
+#endif
+		{
+			UUserWidget* UserWidget = GetUserWidget();
+			UObject* NewSource = ClassSource.GetOrCreateInstance(GeneratedViewClass, this, UserWidget);
+			InitializeSourceInternal(NewSource, ViewSource.ClassKey, ClassSource, ViewSource);
+		}
 
 #if UE_WITH_MVVM_DEBUGGING
 		UE::MVVM::FDebugging::BroadcastViewSourceValueChanged(this, ViewSource.ClassKey, SourceKey);

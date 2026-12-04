@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CommonActivatableWidget.h"
+#include "Blueprint/WidgetTree.h"
 #include "CommonInputSettings.h"
 #include "CommonUIPrivate.h"
 #include "CommonUITypes.h"
@@ -13,6 +14,8 @@
 #include "ICommonInputModule.h"
 #include "Slate/SObjectWidget.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/UObjectIterator.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonActivatableWidget)
 
@@ -110,6 +113,49 @@ namespace UE::CommonUI::Private
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	/** Slate release listeners of an activatable widget a live rebuild destructed, kept from its release for the widget rebuilt in its host. */
+	struct FLiveRebuildHandOver
+	{
+		TWeakPtr<SObjectWidget> Host;
+		FSimpleMulticastDelegate OnSlateReleased;
+
+		/** Names of the activated activatable widgets in the destructed widget's tree, activated again in the rebuilt tree. */
+		TArray<FName> ActivatedNestedWidgets;
+	};
+
+	/** Hand-overs by the destructed widget; the rebuilt widget finds its own by host, since a compile rebuilds a reinstanced object. */
+	static TMap<TObjectKey<UCommonActivatableWidget>, FLiveRebuildHandOver> LiveRebuildHandOvers;
+
+	/** Widgets that a compile reinstanced during a live rebuild, by the widget each one replaced, while the replaced widget exists. */
+	static TMap<TObjectKey<UCommonActivatableWidget>, TWeakObjectPtr<UCommonActivatableWidget>> LiveRebuildReplacements;
+
+	static TObjectKey<UCommonActivatableWidget> FindLiveRebuildHandOver(const TSharedPtr<SObjectWidget>& Host)
+	{
+		for (const TPair<TObjectKey<UCommonActivatableWidget>, FLiveRebuildHandOver>& HandOver : LiveRebuildHandOvers)
+		{
+			if (Host && HandOver.Value.Host.HasSameObject(Host.Get()))
+			{
+				return HandOver.Key;
+			}
+		}
+		return TObjectKey<UCommonActivatableWidget>();
+	}
+
+	bool IsInsideWidgetReplacedByLiveRebuild(const UCommonActivatableWidget& Widget)
+	{
+		const UCommonActivatableWidget* Outer = Widget.GetTypedOuter<UCommonActivatableWidget>();
+		for (; Outer; Outer = Outer->GetTypedOuter<UCommonActivatableWidget>())
+		{
+			if (!IsValid(Outer) && LiveRebuildHandOvers.Contains(Outer))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -148,10 +194,30 @@ void UCommonActivatableWidget::NativeConstruct()
 		UE_LOGF(LogCommonUI, Verbose, "[%ls] auto-activated", *GetName());
 		ActivateWidget();
 	}
+
+#if WITH_EDITOR
+	if (UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		FinishLiveRebuild();
+	}
+#endif
 }
 
 void UCommonActivatableWidget::NativeDestruct()
 {
+#if WITH_EDITOR
+	// A live rebuild keeps the widget active and its place in containers and the action router
+	if (UUserWidget::IsLiveRebuildInProgress(this))
+	{
+		HandOverToLiveRebuild();
+	}
+	// A nested widget that a compile made garbage with the widget it replaced leaves with its node, which ReplaceWidget drops
+	else if (UE::CommonUI::Private::IsInsideWidgetReplacedByLiveRebuild(*this))
+	{
+		UE_LOGF(LogCommonUI, Verbose, "[%ls] destructed inside a replaced widget without a deactivation", *GetName());
+	}
+	else
+#endif
 	if (UGameInstance* GameInstance = GetGameInstance<UGameInstance>())
 	{
 		// Deactivations might rely on members of the game instance to validly run.
@@ -159,6 +225,14 @@ void UCommonActivatableWidget::NativeDestruct()
 		DeactivateWidget();
 	}
 	Super::NativeDestruct();
+
+#if WITH_EDITOR
+	// The action router node still represents a widget that a compile replaced; the rebuilt widget removes this binding once the node represents it
+	if (UUserWidget::IsLiveRebuildInProgress(this) && !IsValid(this))
+	{
+		return;
+	}
+#endif
 
 	if (DefaultBackActionHandle.IsValid())
 	{
@@ -353,6 +427,13 @@ TSharedRef<SWidget> UCommonActivatableWidget::RebuildWidget()
 	//FScopedActivatableTreeBuilder ScopedBuilder(*this);
 	if (!IsDesignTime())
 	{
+#if WITH_EDITOR
+		// The action router finds the node to keep through the listeners taken over here
+		if (UUserWidget::IsLiveRebuildInProgress(this))
+		{
+			TakeOverFromLiveRebuild();
+		}
+#endif
 		OnRebuilding.Broadcast(*this);
 	}
 	
@@ -375,6 +456,154 @@ void UCommonActivatableWidget::ReleaseSlateResources(bool bReleaseChildren)
 	Super::ReleaseSlateResources(bReleaseChildren);
 	OnSlateReleased().Broadcast();
 }
+
+#if WITH_EDITOR
+void UCommonActivatableWidget::HandOverToLiveRebuild()
+{
+	UE::CommonUI::Private::FLiveRebuildHandOver& HandOver = UE::CommonUI::Private::LiveRebuildHandOvers.Add(this);
+	HandOver.Host = MyGCWidget;
+	HandOver.OnSlateReleased = MoveTemp(OnSlateReleasedEvent);
+	if (WidgetTree)
+	{
+		WidgetTree->ForEachWidget([&HandOver](UWidget* Widget)
+		{
+			const UCommonActivatableWidget* Nested = Cast<UCommonActivatableWidget>(Widget);
+			if (Nested && Nested->IsActivated())
+			{
+				HandOver.ActivatedNestedWidgets.Add(Nested->GetFName());
+			}
+		});
+	}
+}
+
+void UCommonActivatableWidget::TakeOverFromLiveRebuild()
+{
+	using namespace UE::CommonUI::Private;
+	const TObjectKey<UCommonActivatableWidget> ReplacedKey = FindLiveRebuildHandOver(MyGCWidget.Pin());
+	FLiveRebuildHandOver* HandOver = LiveRebuildHandOvers.Find(ReplacedKey);
+	if (!HandOver)
+	{
+		return;
+	}
+
+	OnSlateReleasedEvent = MoveTemp(HandOver->OnSlateReleased);
+
+	// A compile reinstanced the widget: its listeners and input bookkeeping move from the replaced object
+	UCommonActivatableWidget* ReplacedWidget = ReplacedKey.ResolveObjectPtrEvenIfGarbage();
+	if (ReplacedWidget && ReplacedWidget != this)
+	{
+		InputTreeNode = ReplacedWidget->InputTreeNode;
+		OnActivatedEvent = MoveTemp(ReplacedWidget->OnActivatedEvent);
+		OnDeactivatedEvent = MoveTemp(ReplacedWidget->OnDeactivatedEvent);
+		OnRequestRefreshFocusEvent = MoveTemp(ReplacedWidget->OnRequestRefreshFocusEvent);
+
+		FInputModeTagRegistration Registration;
+		if (InputModeTagRegistrations.RemoveAndCopyValue(ReplacedKey, Registration))
+		{
+			InputModeTagRegistrations.Add(this, MoveTemp(Registration));
+		}
+
+		// The bound widgets' activation listeners carry the binder as payload; the reinstancer copies none of the bind state
+		VisibilityBoundWidgets = ReplacedWidget->VisibilityBoundWidgets;
+		ActivatedBindVisibility = ReplacedWidget->ActivatedBindVisibility;
+		DeactivatedBindVisibility = ReplacedWidget->DeactivatedBindVisibility;
+		bAllActive = ReplacedWidget->bAllActive;
+		for (TWeakObjectPtr<UCommonActivatableWidget>& BoundWidget : VisibilityBoundWidgets)
+		{
+			// The reinstancer leaves the replaced binder's references as they were, so a bound widget the same compile reinstanced first is found here
+			if (const TWeakObjectPtr<UCommonActivatableWidget>* Replacement = LiveRebuildReplacements.Find(BoundWidget.Get(true)))
+			{
+				BoundWidget = *Replacement;
+			}
+
+			UCommonActivatableWidget* Bound = BoundWidget.Get();
+			if (Bound && !Bound->OnActivatedEvent.IsBoundToObject(this))
+			{
+				Bound->OnActivatedEvent.AddUObject(this, &UCommonActivatableWidget::HandleVisibilityBoundWidgetActivations);
+				Bound->OnDeactivatedEvent.AddUObject(this, &UCommonActivatableWidget::HandleVisibilityBoundWidgetActivations);
+			}
+		}
+
+		// Binders that the same compile reinstanced before this widget still name the replaced widget
+		for (const TPair<TObjectKey<UCommonActivatableWidget>, TWeakObjectPtr<UCommonActivatableWidget>>& Replacement : LiveRebuildReplacements)
+		{
+			UCommonActivatableWidget* Binder = Replacement.Value.Get();
+			TWeakObjectPtr<UCommonActivatableWidget>* BinderEntry = Binder ? Binder->VisibilityBoundWidgets.FindByPredicate(
+				[ReplacedWidget](const TWeakObjectPtr<UCommonActivatableWidget>& Entry) { return Entry.Get(true) == ReplacedWidget; }) : nullptr;
+			if (BinderEntry)
+			{
+				*BinderEntry = this;
+				OnActivatedEvent.AddUObject(Binder, &UCommonActivatableWidget::HandleVisibilityBoundWidgetActivations);
+				OnDeactivatedEvent.AddUObject(Binder, &UCommonActivatableWidget::HandleVisibilityBoundWidgetActivations);
+			}
+		}
+
+		for (auto It = LiveRebuildReplacements.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtrEvenIfGarbage())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		LiveRebuildReplacements.Add(ReplacedKey, this);
+	}
+}
+
+void UCommonActivatableWidget::FinishLiveRebuild()
+{
+	using namespace UE::CommonUI::Private;
+	const TObjectKey<UCommonActivatableWidget> ReplacedKey = FindLiveRebuildHandOver(MyGCWidget.Pin());
+	FLiveRebuildHandOver HandOver;
+	const bool bReinstanced = LiveRebuildHandOvers.RemoveAndCopyValue(ReplacedKey, HandOver) && ReplacedKey != this;
+	if (bReinstanced)
+	{
+		for (TObjectIterator<UCommonActivatableWidgetContainerBase> It; It; ++It)
+		{
+			It->HandleWidgetReinstanced(*this);
+		}
+
+		// The action router node represents this widget now, so the replaced widget's back action leaves it
+		UCommonActivatableWidget* ReplacedWidget = ReplacedKey.ResolveObjectPtrEvenIfGarbage();
+		if (ReplacedWidget && ReplacedWidget->DefaultBackActionHandle.IsValid())
+		{
+			ReplacedWidget->DefaultBackActionHandle.Unregister();
+		}
+	}
+
+	// Activation of the nested widgets came from events that the rebuild does not run again
+	for (const FName& NestedName : HandOver.ActivatedNestedWidgets)
+	{
+		UCommonActivatableWidget* Nested = WidgetTree ? WidgetTree->FindWidget<UCommonActivatableWidget>(NestedName) : nullptr;
+		if (Nested && !Nested->IsActivated())
+		{
+			Nested->ActivateWidget();
+		}
+	}
+
+	if (bIsActive)
+	{
+		// The activation work of the class and its On Activated event, such as the action bindings they register, ran on the replaced object
+		if (bReinstanced)
+		{
+			NativeOnActivated();
+		}
+
+		// A visibility bound to other widgets' activation keeps the value its bindings set
+		if (!VisibilityBoundWidgets.IsEmpty())
+		{
+			if (bReinstanced)
+			{
+				HandleVisibilityBoundWidgetActivations();
+			}
+		}
+		else if (bSetVisibilityOnActivated)
+		{
+			SetVisibility(ActivatedVisibility);
+		}
+		RequestRefreshFocus();
+	}
+}
+#endif
 
 void UCommonActivatableWidget::NativeOnActivated()
 {

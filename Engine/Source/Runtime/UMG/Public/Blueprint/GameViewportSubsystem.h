@@ -92,6 +92,11 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface")
 	UMG_API void SetWidgetSlot(UWidget* Widget, FGameViewportWidgetSlot Slot);
 
+#if WITH_EDITOR
+	/** Moves the viewport slot of OldWidget to NewWidget, which replaces it, so the widget stays on screen. */
+	UMG_API void ReplaceWidget(UWidget& OldWidget, UWidget& NewWidget);
+#endif
+
 	/** */
 	DECLARE_EVENT_TwoParams(UGameViewportSubsystem, FWidgetAddedEvent, UWidget*, ULocalPlayer*);
 	FWidgetAddedEvent OnWidgetAdded;

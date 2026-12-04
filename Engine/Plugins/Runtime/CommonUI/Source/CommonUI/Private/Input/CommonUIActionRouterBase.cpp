@@ -935,6 +935,14 @@ EMouseCaptureMode UCommonUIActionRouterBase::GetActiveMouseCaptureMode(EMouseCap
 	return Mode;
 }
 
+#if WITH_EDITOR
+namespace UE::CommonUI::Private
+{
+	/** True while a live rebuild releases the node of a widget that stays active, so that a new node takes its place. */
+	static bool bLiveRebuildReplacesNode = false;
+}
+#endif
+
 void UCommonUIActionRouterBase::HandleRootWidgetSlateReleased(TWeakPtr<FActivatableTreeRoot> WeakRoot)
 {
 	if (!WeakRoot.IsValid())
@@ -954,7 +962,11 @@ void UCommonUIActionRouterBase::HandleRootWidgetSlateReleased(TWeakPtr<FActivata
 		// the deactivation. Not a big deal, just need to process the deactivation right here if the node in question is the active root.
 		if (ActiveRootNode == RootNode)
 		{
-			if (ActiveRootNode->IsWidgetActivated() && ActiveRootNode->GetWidget())
+			bool bDeactivateWidget = ActiveRootNode->IsWidgetActivated() && ActiveRootNode->GetWidget();
+#if WITH_EDITOR
+			bDeactivateWidget &= !UE::CommonUI::Private::bLiveRebuildReplacesNode;
+#endif
+			if (bDeactivateWidget)
 			{
 				ActiveRootNode->GetWidget()->DeactivateWidget();
 			}
@@ -2392,6 +2404,57 @@ void UCommonUIActionRouterBase::HandleActivatableWidgetRebuilding(UCommonActivat
 {
 	if (RebuildingWidget.GetOwningLocalPlayer() == GetLocalPlayerChecked())
 	{
+#if WITH_EDITOR
+		// A live rebuild keeps the node listening to the widget's activation, which the rebuilt widget took over, and points it at that widget
+		if (UUserWidget::IsLiveRebuildInProgress(&RebuildingWidget))
+		{
+			// Each node goes with the action domain of the root list that holds its tree
+			TArray<TPair<FActivatableTreeNodeRef, const UCommonInputActionDomain*>> Nodes;
+			for (const FActivatableTreeRootRef& RootNode : RootNodes)
+			{
+				Nodes.Emplace(RootNode, nullptr);
+			}
+			for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+			{
+				for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
+				{
+					Nodes.Emplace(RootNode, Pair.Key);
+				}
+			}
+
+			while (!Nodes.IsEmpty())
+			{
+				const TPair<FActivatableTreeNodeRef, const UCommonInputActionDomain*> Entry = Nodes.Pop(EAllowShrinking::No);
+				const FActivatableTreeNodeRef& Node = Entry.Key;
+				if (RebuildingWidget.OnActivated().IsBoundToObject(&Node.Get()))
+				{
+					Node->ReplaceWidget(RebuildingWidget);
+
+					// A compile that changed the modal flag or the action domain needs the node that the path below places
+					const bool bIsRoot = !Node->GetParentNode().IsValid();
+					const bool bBelongsAtRoot = RebuildingWidget.IsModal() || !::FindOwningActivatable(RebuildingWidget);
+					if (bIsRoot == bBelongsAtRoot && (!bIsRoot || Entry.Value == RebuildingWidget.GetCalculatedActionDomain()))
+					{
+						return;
+					}
+
+					// The node goes as on a Slate release, while the widget stays active
+					if (!bIsRoot)
+					{
+						Node->SetCanReceiveInput(false);
+					}
+					TGuardValue<bool> ReplacesNode(UE::CommonUI::Private::bLiveRebuildReplacesNode, true);
+					RebuildingWidget.OnSlateReleased().Broadcast();
+					break;
+				}
+
+				for (const FActivatableTreeNodeRef& Child : Node->GetChildren())
+				{
+					Nodes.Emplace(Child, Entry.Value);
+				}
+			}
+		}
+#endif
 		RebuiltWidgetsPendingNodeAssignment.AddUnique(&RebuildingWidget);
 	}
 }
