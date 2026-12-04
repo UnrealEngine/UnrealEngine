@@ -842,8 +842,6 @@ public:
 	void Construct(const FArguments& InArgs)
 	{
 		Controller = InArgs._Controller;
-		// Decide the Revision Details expanded state based on current view
-		bIsRevisionDetailsExpanded = Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory;
 		Controller->OnProviderAvailable().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlAvailable);
 		Controller->OnProviderUnavailable().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlUnavailable);
 		Controller->OnModuleChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlModuleChanged);
@@ -860,6 +858,7 @@ public:
 		Controller->OnViewSwitched().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnViewSwitched);
 		Controller->OnViewRevisionChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnViewRevisionChanged);
 		Controller->OnSelectedInGraph().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSelectedInGraph);
+		Controller->OnRevisionDetailsExpandedChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnRevisionDetailsExpandedChanged);
 
 		bIsDrawer = InArgs._bIsDrawer;
 
@@ -908,6 +907,7 @@ public:
 			Controller->OnViewSwitched().RemoveAll(this);
 			Controller->OnViewRevisionChanged().RemoveAll(this);
 			Controller->OnSelectedInGraph().RemoveAll(this);
+			Controller->OnRevisionDetailsExpandedChanged().RemoveAll(this);
 		}
 	}
 
@@ -1032,22 +1032,20 @@ private:
 
 	bool IsRevisionDetailsShown() const
 	{
-		return AreSidebarsShown() && bIsRevisionDetailsExpanded;
+		return AreSidebarsShown() && Controller->IsRevisionDetailsExpanded();
 	}
 
 	FReply OnRevisionDetailsSidebarClicked()
 	{
-		bIsRevisionDetailsExpanded = !bIsRevisionDetailsExpanded;
-		if (bIsRevisionDetailsExpanded)
+		const bool bExpand = !Controller->IsRevisionDetailsExpanded();
+
+		// Along the history its list owns the selection
+		if (bExpand && Controller->GetCurrentView() == ELoreBranchExplorerView::BranchGraph && Controller->GetSelectedRevisionId().IsEmpty())
 		{
-			// Along the history its list owns the selection
-			if (Controller->GetCurrentView() == ELoreBranchExplorerView::BranchGraph && Controller->GetSelectedRevisionId().IsEmpty())
-			{
-				const FString RepositoryRoot = Controller->GetRepositoryRoot();
-				Controller->SelectRevision(Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
-			}
-			RevisionDetails->RefreshDetails();
+			const FString RepositoryRoot = Controller->GetRepositoryRoot();
+			Controller->SelectRevision(Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
 		}
+		Controller->SetRevisionDetailsExpanded(bExpand);
 		return FReply::Handled();
 	}
 
@@ -1518,7 +1516,7 @@ private:
 					SNew(SLoreSourceControlBranchExplorerSidebar)
 					.Visibility(SidebarVisibility)
 					.Label(LOCTEXT("RevisionDetailsSidebar", "Revision Details"))
-					.IsPanelExpanded_Lambda([this]() { return bIsRevisionDetailsExpanded; })
+					.IsPanelExpanded_Lambda([this]() { return Controller->IsRevisionDetailsExpanded(); })
 					.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnRevisionDetailsSidebarClicked)
 				]
 			];
@@ -2054,7 +2052,7 @@ private:
 	void OnViewSwitched(ELoreBranchExplorerView InView)
 	{
 		// Each view opens the revision details its own way, expanded only along the history
-		bIsRevisionDetailsExpanded = InView == ELoreBranchExplorerView::RevisionHistory;
+		Controller->SetRevisionDetailsExpanded(InView == ELoreBranchExplorerView::RevisionHistory);
 		UE_LOGF(LogLoreBranchExplorerWindow, Verbose, "View switched to %ls.", InView == ELoreBranchExplorerView::BranchGraph ? TEXT("Branch Graph") : TEXT("Revision History"));
 		if (InView == ELoreBranchExplorerView::RevisionHistory)
 		{
@@ -2065,7 +2063,7 @@ private:
 	void OnViewRevisionChanged(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId)
 	{
 		// Unlike a plain view switch, the revision details stay open
-		bIsRevisionDetailsExpanded = true;
+		Controller->SetRevisionDetailsExpanded(true);
 
 		if (InView == ELoreBranchExplorerView::RevisionHistory)
 		{
@@ -2080,20 +2078,28 @@ private:
 		FocusRevisionInGraph(InBranchId, InRevisionId);
 	}
 
+	/** The open state is shared, but each branch explorer has its own Revision Details, which fetch nothing while collapsed */
+	void OnRevisionDetailsExpandedChanged(bool bIsExpanded)
+	{
+		if (bIsExpanded)
+		{
+			RevisionDetails->RefreshDetails();
+		}
+	}
+
 	/** Leaves the graph where it is; a revision opens Revision Details, a branch leaves them as they are */
 	void OnSelectedInGraph(const FString& InBranchId, const FString& InRevisionId)
 	{
 		// The graph cleared its selection
 		if (InBranchId.IsEmpty())
 		{
-			bIsRevisionDetailsExpanded = false;
+			Controller->SetRevisionDetailsExpanded(false);
 			return;
 		}
 
-		if (!InRevisionId.IsEmpty() && !bIsRevisionDetailsExpanded)
+		if (!InRevisionId.IsEmpty())
 		{
-			bIsRevisionDetailsExpanded = true;
-			RevisionDetails->RefreshDetails();
+			Controller->SetRevisionDetailsExpanded(true);
 		}
 
 		if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = Controller->GetBranchData(InBranchId))
@@ -2342,8 +2348,6 @@ private:
 	float RevisionDetailsWidth = 350.f;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionHistory> RevisionHistory;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionDetails> RevisionDetails;
-	/** Whether the revision details are shown next to their sidebar, reset on every view switch */
-	bool bIsRevisionDetailsExpanded = false;
 	/** One per followed revision link, the latest last */
 	TArray<FRevisionDetailsBackStep> BackSteps;
 	/** The web browser which shows the branch graph visualizer frontend */

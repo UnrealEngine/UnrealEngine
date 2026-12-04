@@ -1800,6 +1800,20 @@ public:
 		return CurrentView;
 	}
 
+	virtual bool IsRevisionDetailsExpanded() const override
+	{
+		return bIsRevisionDetailsExpanded;
+	}
+
+	virtual void SetRevisionDetailsExpanded(bool bInIsExpanded) override
+	{
+		if (bInIsExpanded != bIsRevisionDetailsExpanded)
+		{
+			bIsRevisionDetailsExpanded = bInIsExpanded;
+			OnRevisionDetailsExpandedChangedDelegate.Broadcast(bIsRevisionDetailsExpanded);
+		}
+	}
+
 	virtual void ShowRevisionInView(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId) override
 	{
 		// The history shows the selected branch, as when clicked in the tree
@@ -1876,6 +1890,11 @@ public:
 	virtual FLoreBranchExplorerSelectedInGraph& OnSelectedInGraph() override
 	{
 		return OnSelectedInGraphDelegate;
+	}
+
+	virtual FLoreBranchExplorerRevisionDetailsExpandedChanged& OnRevisionDetailsExpandedChanged() override
+	{
+		return OnRevisionDetailsExpandedChangedDelegate;
 	}
 
 	/** Drops the shown history and the selection, which belonged to the previous repository; the cache keeps what was loaded for when it is shown again */
@@ -2203,6 +2222,7 @@ private:
 	FLoreBranchExplorerViewSwitched OnViewSwitchedDelegate;
 	FLoreBranchExplorerViewRevisionChanged OnViewRevisionChangedDelegate;
 	FLoreBranchExplorerSelectedInGraph OnSelectedInGraphDelegate;
+	FLoreBranchExplorerRevisionDetailsExpandedChanged OnRevisionDetailsExpandedChangedDelegate;
 	/** Delegate we listen */
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle ProjectsChangedHandle;
@@ -2223,6 +2243,8 @@ private:
 	TSharedRef<FLoreSourceControlBranchExplorerHistoryController> HistoryController;
 	TSharedRef<FLoreSourceControlBranchExplorerRevisionDetailsController> RevisionDetailsController;
 	ELoreBranchExplorerView CurrentView = ELoreBranchExplorerView::RevisionHistory;
+	/** Open along Revision History, the view shown first */
+	bool bIsRevisionDetailsExpanded = true;
 	FString SelectedRevisionBranchId;
 	FString SelectedRevisionId;
 };

@@ -269,6 +269,19 @@ struct FBranchExplorerFocusRevisionEventData
 	FString RevisionId;
 };
 
+/** An empty RevisionId means only the branch is selected */
+USTRUCT()
+struct FBranchExplorerSelectedRevisionEventData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString BranchId;
+
+	UPROPERTY()
+	FString RevisionId;
+};
+
 USTRUCT()
 struct FBranchExplorerBranchSwitchedEventData
 {

@@ -62,6 +62,18 @@ bool ULoreSourceControlBranchExplorerHooks::FilterImmediate(const FString& Corre
 			};
 			SendEvent(CorrelationId, TEXT("editor:event"), TEXT("visibleArchivedBranches"), ArchivedEventData);
 
+			// After the archived branches, which the selection may be on; with Revision Details closed the graph starts unselected, as on its first load
+			if (ActiveController->IsConsolidatedView() && ActiveController->IsRevisionDetailsExpanded())
+			{
+				// A click on a branch only highlights it without changing the selection, so the revision the user last selected, shown in Revision Details, is the one restored
+				const FString SelectedRevisionId = ActiveController->GetSelectedRevisionId();
+				FBranchExplorerSelectedRevisionEventData SelectedEventData = {
+					SelectedRevisionId.IsEmpty() ? ActiveController->GetSelectedBranchId() : ActiveController->GetSelectedRevisionBranchId(),
+					SelectedRevisionId
+				};
+				SendEvent(CorrelationId, TEXT("editor:event"), TEXT("selectedRevision"), SelectedEventData);
+			}
+
 			// Rewound state only changes through events, so a reloading graph needs the current
 			// value to start from.
 			FBranchExplorerRewoundStateChangedEventData RewoundEventData = {

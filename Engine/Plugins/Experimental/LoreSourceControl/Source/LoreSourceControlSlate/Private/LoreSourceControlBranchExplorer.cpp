@@ -1001,6 +1001,20 @@ public:
 		return CurrentView;
 	}
 
+	virtual bool IsRevisionDetailsExpanded() const override
+	{
+		return bIsRevisionDetailsExpanded;
+	}
+
+	virtual void SetRevisionDetailsExpanded(bool bInIsExpanded) override
+	{
+		if (bInIsExpanded != bIsRevisionDetailsExpanded)
+		{
+			bIsRevisionDetailsExpanded = bInIsExpanded;
+			OnRevisionDetailsExpandedChangedDelegate.Broadcast(bIsRevisionDetailsExpanded);
+		}
+	}
+
 	virtual void ShowRevisionInView(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId) override
 	{
 		SwitchView(InView);
@@ -1065,6 +1079,11 @@ public:
 		return OnSelectedInGraphDelegate;
 	}
 
+	virtual FLoreBranchExplorerRevisionDetailsExpandedChanged& OnRevisionDetailsExpandedChanged() override
+	{
+		return OnRevisionDetailsExpandedChangedDelegate;
+	}
+
 private:
 	FString Repository;
 	FString WorkingBranchId;
@@ -1092,9 +1111,11 @@ private:
 	FLoreBranchExplorerViewSwitched OnViewSwitchedDelegate;
 	FLoreBranchExplorerViewRevisionChanged OnViewRevisionChangedDelegate;
 	FLoreBranchExplorerSelectedInGraph OnSelectedInGraphDelegate;
+	FLoreBranchExplorerRevisionDetailsExpandedChanged OnRevisionDetailsExpandedChangedDelegate;
 	TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> RevisionDetailsController = MakeShared<FLoreSourceControlBranchExplorerRevisionDetailsDummyController>(Revisions);
 	FString HistoryBranchId;
 	ELoreBranchExplorerView CurrentView = ELoreBranchExplorerView::RevisionHistory;
+	bool bIsRevisionDetailsExpanded = true;
 	FString SelectedRevisionBranchId;
 	FString SelectedRevisionId;
 };

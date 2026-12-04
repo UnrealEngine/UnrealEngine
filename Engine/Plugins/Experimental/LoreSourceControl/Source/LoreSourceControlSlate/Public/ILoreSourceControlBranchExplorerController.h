@@ -151,6 +151,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FLoreSourceControlBranchExplorerRevisionDeta
 DECLARE_MULTICAST_DELEGATE_OneParam(FLoreBranchExplorerViewSwitched, ELoreBranchExplorerView /*InView*/)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FLoreBranchExplorerViewRevisionChanged, ELoreBranchExplorerView /*InView*/, const FString& /*InBranchId*/, const FString& /*InRevisionId*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreBranchExplorerSelectedInGraph, const FString& /*InBranchId*/, const FString& /*InRevisionId*/)
+DECLARE_MULTICAST_DELEGATE_OneParam(FLoreBranchExplorerRevisionDetailsExpandedChanged, bool /*bIsExpanded*/)
 
 DECLARE_DELEGATE_ThreeParams(FOnEvent, const FString& /*InCorrelationId*/, const FString& /*InEventType*/, const FString& /*InEventData*/);
 DECLARE_DELEGATE_TwoParams(FOnCanCreateBranch, bool /*bInCanCreateBranch*/, const FText& /*InErrorMessage*/);
@@ -281,6 +282,9 @@ public:
 	virtual ELoreBranchExplorerView GetCurrentView() const = 0;
 	/** Switches to the given view, which brings the given revision into sight; Revision Details show it meanwhile */
 	virtual void ShowRevisionInView(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId) = 0;
+	/** Whether Revision Details are open, shared by every branch explorer like the view they follow */
+	virtual bool IsRevisionDetailsExpanded() const = 0;
+	virtual void SetRevisionDetailsExpanded(bool bInIsExpanded) = 0;
 
 	/** Sets the revision whose details are shown, shared by every view of the branch explorer, and the branch it is shown from; empty for none */
 	virtual void SelectRevision(const FString& InBranchId, const FString& InRevisionId) = 0;
@@ -311,4 +315,6 @@ public:
 	virtual FLoreBranchExplorerViewRevisionChanged& OnViewRevisionChanged() = 0;
 	/** The branch selected in the graph, with the selected revision or empty for the branch itself, both selected already; both empty when the graph has no selection */
 	virtual FLoreBranchExplorerSelectedInGraph& OnSelectedInGraph() = 0;
+	/** Every branch explorer refreshes its own Revision Details when they open */
+	virtual FLoreBranchExplorerRevisionDetailsExpandedChanged& OnRevisionDetailsExpandedChanged() = 0;
 };
