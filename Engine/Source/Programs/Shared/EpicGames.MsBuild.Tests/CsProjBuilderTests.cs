@@ -178,6 +178,49 @@ public sealed class CsProjBuilderTests
 	}
 
 	[TestMethod]
+	public void CopyThePluginDoesNotListIsIgnored()
+	{
+		// A build outside a script module build leaves copies of the host's assemblies in a plugin's output, but the
+		// plugin's deps.json still leaves them out, so they're never loaded.
+		AddProject("Host", [], targetHash: 1);
+		AddPluginWithCopyOf("Host", recordedHash: 1);
+		WriteDepsFile("Plugin", []);
+		HashSet<FileReference> changedProjects = [ProjectFile("Host")];
+
+		(FileReference Project, FileReference Reference)? staleCopy = CsProjBuilder.FindStaleCopy([ProjectFile("Plugin")], changedProjects, _records);
+
+		Assert.IsNull(staleCopy);
+	}
+
+	[TestMethod]
+	public void CopyBesideAMissingDepsFileIsStale()
+	{
+		// Nothing shows that the plugin doesn't load its copy.
+		AddProject("Library", [], targetHash: 1);
+		AddPluginWithCopyOf("Library", recordedHash: 1);
+		FileReference.Delete(DepsFile("Plugin"));
+		HashSet<FileReference> changedProjects = [ProjectFile("Library")];
+
+		(FileReference Project, FileReference Reference)? staleCopy = CsProjBuilder.FindStaleCopy([ProjectFile("Plugin")], changedProjects, _records);
+
+		Assert.AreEqual((ProjectFile("Plugin"), ProjectFile("Library")), staleCopy);
+	}
+
+	[TestMethod]
+	public void CopyBesideAMalformedDepsFileIsStale()
+	{
+		// As for a missing deps.json, nothing shows that the plugin doesn't load its copy.
+		AddProject("Library", [], targetHash: 1);
+		AddPluginWithCopyOf("Library", recordedHash: 1);
+		FileReference.WriteAllText(DepsFile("Plugin"), "{");
+		HashSet<FileReference> changedProjects = [ProjectFile("Library")];
+
+		(FileReference Project, FileReference Reference)? staleCopy = CsProjBuilder.FindStaleCopy([ProjectFile("Plugin")], changedProjects, _records);
+
+		Assert.AreEqual((ProjectFile("Plugin"), ProjectFile("Library")), staleCopy);
+	}
+
+	[TestMethod]
 	public void LibraryCopyIsIgnored()
 	{
 		// The library's copy of Core goes out of date when Core is rebuilt, but nothing loads from a library's output.
@@ -632,6 +675,7 @@ public sealed class CsProjBuilderTests
 		CsProjBuildRecordEntry plugin = AddProject("Plugin", [reference], isPluginProject: true);
 		plugin.BuildRecord.AllProjectReferences = [Reference(reference, recordedHash)];
 		WriteCopy("Plugin", reference);
+		WriteDepsFile("Plugin", [reference]);
 	}
 
 	private static CsProjBuildRecordRef Reference(string name, ulong? targetHash, ulong? refAssemblyHash = null)
@@ -645,6 +689,34 @@ public sealed class CsProjBuilderTests
 		DirectoryReference.CreateDirectory(copy.Directory);
 		FileReference.WriteAllText(copy, "");
 	}
+
+	/// <summary>
+	/// Writes a project's deps.json, shaped like the SDK's, listing the project's own assembly and those of the given
+	/// referenced projects.
+	/// </summary>
+	/// <param name="project">Name of the project</param>
+	/// <param name="listedReferences">Names of the referenced projects whose assemblies it lists</param>
+	private void WriteDepsFile(string project, string[] listedReferences)
+	{
+		string[] names = [project, .. listedReferences];
+		string targets = String.Join(", ", names.Select(x => $"\"{x}/1.0.0\": {{ \"runtime\": {{ \"{x}.dll\": {{}} }} }}"));
+		string libraries = String.Join(", ", names.Select(x => $"\"{x}/1.0.0\": {{ \"type\": \"project\", \"serviceable\": false, \"sha512\": \"\" }}"));
+		DirectoryReference.CreateDirectory(DepsFile(project).Directory);
+		FileReference.WriteAllText(DepsFile(project), $$"""
+			{
+				"runtimeTarget": { "name": ".NETCoreApp,Version=v10.0", "signature": "" },
+				"targets": { ".NETCoreApp,Version=v10.0": { {{targets}} } },
+				"libraries": { {{libraries}} }
+			}
+			""");
+	}
+
+	/// <summary>
+	/// Gets the deps.json beside a project's target.
+	/// </summary>
+	/// <param name="project">Name of the project</param>
+	/// <returns>The deps.json</returns>
+	private FileReference DepsFile(string project) => FileReference.Combine(_tempDirectory, project, "bin", $"{project}.deps.json");
 
 	private List<string> Listed(string name)
 	{

@@ -975,7 +975,10 @@ namespace EpicGames.MsBuild
 		/// Finds a plugin whose output holds an out-of-date copy of a referenced project's assembly: one that a changed project
 		/// is about to replace, or one rebuilt since the plugin was last built.
 		/// </summary>
-		/// <param name="projects">Projects to check</param>
+		/// <param name="projects">
+		/// Projects to check, each out of date only through its references, so that its own checks have found a
+		/// plugin's deps.json to be the one its last build wrote
+		/// </param>
 		/// <param name="changedProjects">Projects about to be built because their own content changed</param>
 		/// <param name="buildRecords">Build records of the projects and of everything they reference</param>
 		/// <returns>The first such plugin and its reference, or null if every copy is current</returns>
@@ -984,16 +987,18 @@ namespace EpicGames.MsBuild
 			IReadOnlySet<FileReference> changedProjects,
 			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
 		{
+			Dictionary<FileReference, HashSet<string>?> listedAssemblies = [];
 			foreach (FileReference project in projects)
 			{
 				CsProjBuildRecordEntry entry = buildRecords[project];
 				foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
 				{
-					// A reference whose hash this plugin never recorded can't be shown to be the build it copied
+					// A reference whose hash this plugin never recorded can't be shown to be the build it copied.
+					// Whether the plugin holds a copy is asked last, since that reads its deps.json.
 					FileReference referencePath = FileReference.Combine(project.Directory, reference.ProjectPath);
 					if (buildRecords.TryGetValue(referencePath, out CsProjBuildRecordEntry? referenceEntry)
-						&& HoldsCopyOf(entry, referenceEntry)
-						&& (changedProjects.Contains(referencePath) || reference.TargetHash == null || reference.TargetHash != referenceEntry.BuildRecord.TargetHash))
+						&& (changedProjects.Contains(referencePath) || reference.TargetHash == null || reference.TargetHash != referenceEntry.BuildRecord.TargetHash)
+						&& HoldsCopyOf(entry, referenceEntry, listedAssemblies))
 					{
 						return (project, referencePath);
 					}
@@ -1028,21 +1033,68 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Whether a plugin's output holds a copy of a referenced project's assembly. Only plugin outputs are loaded from: a
-		/// library's output holds copies that nothing loads, and projects referencing the library copy each assembly from
-		/// its own project's output. Plugin outputs leave out the host's assemblies, so a plugin holds no copy of most of its
-		/// references.
+		/// Whether a plugin's output holds a copy of a referenced project's assembly that it loads. A library's output
+		/// holds copies that nothing loads, and a plugin loads its dependencies only through its deps.json, so a copy
+		/// that it doesn't list is never loaded either, such as one of the host's assemblies that a build outside a
+		/// script module build left.
 		/// </summary>
 		/// <param name="entry">Build record of the project</param>
 		/// <param name="referenceEntry">Build record of the referenced project</param>
-		private static bool HoldsCopyOf(CsProjBuildRecordEntry entry, CsProjBuildRecordEntry referenceEntry)
+		/// <param name="listedAssemblies">
+		/// File names of the assemblies each plugin's deps.json lists, by plugin target, or null where it can't be
+		/// read, added to as each is read
+		/// </param>
+		/// <returns>
+		/// True if the output holds a copy its deps.json lists, or any copy if its deps.json can't be read
+		/// </returns>
+		private static bool HoldsCopyOf(
+			CsProjBuildRecordEntry entry,
+			CsProjBuildRecordEntry referenceEntry,
+			Dictionary<FileReference, HashSet<string>?> listedAssemblies)
 		{
-			if (!entry.BuildRecord.IsPluginProject)
+			if (entry.BuildRecord is not { IsPluginProject: true, TargetPath: string targetPath }
+				|| referenceEntry.BuildRecord.TargetPath is not string referenceTargetPath)
 			{
 				return false;
 			}
-			DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!).Directory;
-			return FileReference.Exists(FileReference.Combine(outputDirectory, Path.GetFileName(referenceEntry.BuildRecord.TargetPath!)));
+			FileReference target = FileReference.Combine(entry.ProjectFile.Directory, targetPath);
+			string copyName = Path.GetFileName(referenceTargetPath);
+			if (!FileReference.Exists(FileReference.Combine(target.Directory, copyName)))
+			{
+				return false;
+			}
+
+			if (!listedAssemblies.TryGetValue(target, out HashSet<string>? listed))
+			{
+				listed = ReadListedAssemblies(target.ChangeExtension(".deps.json"));
+				listedAssemblies.Add(target, listed);
+			}
+			return listed is null || listed.Contains(copyName);
+		}
+
+		/// <summary>
+		/// Reads the file names of the assemblies a deps.json lists for the runtime to load
+		/// </summary>
+		/// <param name="depsFile">The deps.json</param>
+		/// <returns>The file names, or null if the deps.json is missing or can't be read</returns>
+		private static HashSet<string>? ReadListedAssemblies(FileReference depsFile)
+		{
+			try
+			{
+				using FileStream stream = FileReference.Open(depsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+				using DependencyContextJsonReader reader = new();
+				return reader.Read(stream).RuntimeLibraries
+					.SelectMany(x => x.RuntimeAssemblyGroups)
+					.SelectMany(x => x.AssetPaths)
+					.Select(Path.GetFileName)
+					.OfType<string>()
+					.ToHashSet(StringComparer.OrdinalIgnoreCase);
+			}
+			catch (Exception)
+			{
+				// Besides I/O errors, the reader throws several unrelated exception types for a malformed file
+				return null;
+			}
 		}
 
 		/// <summary>
