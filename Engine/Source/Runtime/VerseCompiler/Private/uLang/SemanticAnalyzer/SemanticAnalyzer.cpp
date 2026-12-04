@@ -10844,8 +10844,6 @@ private:
     void AnalyzeAttributes(TArray<SAttribute>& Attributes)
     {
         SExprCtx ExprCtx = SExprCtx::Default().WithResultIsUsedAsAttribute(_Program->_attributeClass);
-        // Subexpressions may change ResultContext, but must not introduce definitions in the attributed scope.
-        TGuardValue<bool> AttributeContextGuard(_Context._bIsAnalyzingAttribute, true);
 
         for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
@@ -10885,6 +10883,8 @@ private:
 
             TGuardValue<CScope*> AttributeScopeGuard(_Context._Scope, AttributeScope);
             TGuardValue<const CTypeBase*> AttributeSelfGuard(_Context._Self, AttributeSelf);
+            // Subexpressions may change ResultContext, but must not introduce definitions in the attributed scope.
+            TGuardValue<const CScope*> AttributeContextGuard(_Context._AttributeScope, AttributeScope);
 
             // Analyze the attribute.
             if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.WithCompileTimeOnlyEffects()))
@@ -21103,7 +21103,9 @@ private:
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
     {
-        if (_Context._bIsAnalyzingAttribute && !_Context._Scope->IsControlScope())
+        // A definition directly in an attribute expression would land in the attributed scope, which outlives the
+        // attribute's AST. Only definitions in control scopes that the attribute expression itself opens are allowed.
+        if (_Context._AttributeScope && (_Context._Scope == _Context._AttributeScope || !_Context._Scope->IsControlScope()))
         {
             AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidAttribute, "Definitions are not allowed directly in attribute expressions.");
             // Keep the children alive: TryAnalyzeDefinitionLhs may have queued a deferred attribute
@@ -24580,7 +24582,8 @@ private:
         const Vst::Node* _VstNode{nullptr};
         CAstPackage* _Package{nullptr};
         bool _bIsAnalyzingArgumentsInInvocation{false};
-        bool _bIsAnalyzingAttribute{false};
+        // The scope that the attribute expression being analyzed starts in, or null outside attribute analysis.
+        const CScope* _AttributeScope{nullptr};
         TDefinitionStack _EnclosingDefinitions;
     } _Context;
 
