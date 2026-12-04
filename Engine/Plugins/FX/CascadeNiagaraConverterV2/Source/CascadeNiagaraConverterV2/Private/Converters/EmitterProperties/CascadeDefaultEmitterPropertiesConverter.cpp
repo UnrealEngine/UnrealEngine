@@ -167,7 +167,7 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 					for (const FParticleEvent_GenerateInfo& Info : Generator->Events)
 					{
 						const bool bTypeMatches = EventReceiver->EventGeneratorType == EPET_Any || EventReceiver->EventGeneratorType == Info.Type;
-						if (Info.CustomName != EventReceiver->EventName || !bTypeMatches || (Info.Type != EPET_Spawn && Info.Type != EPET_Death))
+						if (Info.CustomName != EventReceiver->EventName || !bTypeMatches || (Info.Type != EPET_Spawn && Info.Type != EPET_Death && Info.Type != EPET_Burst))
 						{
 							continue;
 						}

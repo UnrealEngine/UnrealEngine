@@ -7,6 +7,7 @@
 #include "Math/RandomStream.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "Misc/ScopeLock.h"
+#include "NiagaraCommon.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEmitter.h"
@@ -59,6 +60,7 @@ namespace NiagaraDataInterfaceCascadeEventsPrivate
 		FCriticalSection Lock;
 		TArray<FWrittenEvent> Events;
 		int32 MaxEvents = 0;
+		ECascadeEventType AcceptedType = ECascadeEventType::Any;
 		bool bWarnedDropped = false;
 	};
 
@@ -76,6 +78,13 @@ namespace NiagaraDataInterfaceCascadeEventsPrivate
 		TSharedPtr<FInbox> Inbox;
 		FNiagaraEmitterID TargetEmitter;
 		FRandomStream Random;
+
+		// Cascade's tracking counts, for Frequency: events WriteEvent was asked for, and spawning passes for burst events.
+		uint32 WrittenCount = 0;
+		uint32 BurstCount = 0;
+
+		// The owning emitter's spawned particle total at the last burst event check, so a frame that spawns nothing sends none.
+		int32 LastTotalSpawned = 0;
 
 		// The events spawned this frame and, per event, the end of its range of spawned particles.
 		TArray<FWrittenEvent> ReceivedEvents;
@@ -126,7 +135,37 @@ namespace NiagaraDataInterfaceCascadeEventsPrivate
 		}
 	}
 
-	// The emitter whose scripts call this interface, which is the emitter a receiver spawns into.
+	bool IsSentEvent(const TMap<FName, int32>& Frequencies, FName EventName, uint32 Count)
+	{
+		const int32* Frequency = Frequencies.Find(EventName);
+		return Frequency == nullptr || *Frequency <= 1 || Count % uint32(*Frequency) == 0;
+	}
+
+	// Hands events to every receiver of the name that takes their type. The caller holds the store's lock.
+	void SendEvents(const FInstanceData& InstanceData, FName EventName, ECascadeEventType EventType, TConstArrayView<FWrittenEvent> Events)
+	{
+		for (TMultiMap<FName, TSharedPtr<FInbox>>::TConstKeyIterator It = InstanceData.Store->Receivers.CreateConstKeyIterator(EventName); It; ++It)
+		{
+			FInbox& Inbox = *It.Value();
+			if (Inbox.AcceptedType != ECascadeEventType::Any && EventType != ECascadeEventType::Any && Inbox.AcceptedType != EventType)
+			{
+				continue;
+			}
+			FScopeLock InboxLock(&Inbox.Lock);
+			const int32 NumToAdd = FMath::Min(Events.Num(), Inbox.MaxEvents - Inbox.Events.Num());
+			if (NumToAdd > 0)
+			{
+				Inbox.Events.Append(Events.GetData(), NumToAdd);
+			}
+			if (NumToAdd < Events.Num() && !Inbox.bWarnedDropped)
+			{
+				Inbox.bWarnedDropped = true;
+				UE_LOGF(LogNiagaraCascadeEvents, Warning, "More than %d \"%ls\" events in one frame in %ls; later ones are dropped. Raise Max Events Per Frame on its receiver.", Inbox.MaxEvents, *EventName.ToString(), *InstanceData.SystemInstance->GetSystem()->GetName());
+			}
+		}
+	}
+
+	// The emitter whose scripts call this interface: the emitter a receiver spawns into, or whose spawning sends burst events.
 	FNiagaraEmitterID FindOwningEmitter(UNiagaraDataInterface* DataInterface, FNiagaraSystemInstance* SystemInstance)
 	{
 		const UNiagaraEmitter* OwningEmitter = nullptr;
@@ -229,8 +268,13 @@ bool UNiagaraDataInterfaceCascadeEvents::Equals(const UNiagaraDataInterface* Oth
 
 	const UNiagaraDataInterfaceCascadeEvents* OtherEvents = CastChecked<const UNiagaraDataInterfaceCascadeEvents>(Other);
 	return OtherEvents->GeneratedEvents == GeneratedEvents
+		&& OtherEvents->GeneratedEventType == GeneratedEventType
+		&& OtherEvents->EventFrequencies.OrderIndependentCompareEqual(EventFrequencies)
+		&& OtherEvents->GeneratedBurstEvents == GeneratedBurstEvents
+		&& OtherEvents->BurstEventFrequencies.OrderIndependentCompareEqual(BurstEventFrequencies)
 		&& OtherEvents->bReceiveEvents == bReceiveEvents
 		&& OtherEvents->ReceivedEvent == ReceivedEvent
+		&& OtherEvents->ReceivedEventType == ReceivedEventType
 		&& OtherEvents->SpawnCountMin == SpawnCountMin
 		&& OtherEvents->SpawnCountMax == SpawnCountMax
 		&& OtherEvents->MaxEventsPerFrame == MaxEventsPerFrame;
@@ -245,8 +289,13 @@ bool UNiagaraDataInterfaceCascadeEvents::CopyToInternal(UNiagaraDataInterface* D
 
 	UNiagaraDataInterfaceCascadeEvents* DestinationEvents = CastChecked<UNiagaraDataInterfaceCascadeEvents>(Destination);
 	DestinationEvents->GeneratedEvents = GeneratedEvents;
+	DestinationEvents->GeneratedEventType = GeneratedEventType;
+	DestinationEvents->EventFrequencies = EventFrequencies;
+	DestinationEvents->GeneratedBurstEvents = GeneratedBurstEvents;
+	DestinationEvents->BurstEventFrequencies = BurstEventFrequencies;
 	DestinationEvents->bReceiveEvents = bReceiveEvents;
 	DestinationEvents->ReceivedEvent = ReceivedEvent;
+	DestinationEvents->ReceivedEventType = ReceivedEventType;
 	DestinationEvents->SpawnCountMin = SpawnCountMin;
 	DestinationEvents->SpawnCountMax = SpawnCountMax;
 	DestinationEvents->MaxEventsPerFrame = MaxEventsPerFrame;
@@ -271,6 +320,7 @@ bool UNiagaraDataInterfaceCascadeEvents::InitPerInstanceData(void* PerInstanceDa
 
 		InstanceData->Inbox = MakeShared<FInbox>();
 		InstanceData->Inbox->MaxEvents = FMath::Max(MaxEventsPerFrame, 1);
+		InstanceData->Inbox->AcceptedType = ReceivedEventType;
 		FScopeLock ScopeLock(&InstanceData->Store->Lock);
 		InstanceData->Store->Receivers.Add(ReceivedEvent, InstanceData->Inbox);
 	}
@@ -360,6 +410,69 @@ bool UNiagaraDataInterfaceCascadeEvents::PerInstanceTick(void* PerInstanceData, 
 	return false;
 }
 
+bool UNiagaraDataInterfaceCascadeEvents::PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
+{
+	using namespace NiagaraDataInterfaceCascadeEventsPrivate;
+
+	FInstanceData* InstanceData = static_cast<FInstanceData*>(PerInstanceData);
+	if (GeneratedBurstEvents.Num() == 0 || !InstanceData->Store.IsValid())
+	{
+		return false;
+	}
+
+	if (InstanceData->TargetEmitter.ID == INDEX_NONE)
+	{
+		InstanceData->TargetEmitter = FindOwningEmitter(this, SystemInstance);
+	}
+
+	// Cascade sends a burst event from each SpawnParticles call that spawns: one for the rate (with Spawn Per Unit), one for the burst list.
+	FNiagaraEmitterInstance* EmitterInstance = SystemInstance->GetEmitterByID(InstanceData->TargetEmitter);
+	FNiagaraEmitterInstanceImpl* StatefulEmitter = EmitterInstance != nullptr ? EmitterInstance->AsStateful() : nullptr;
+	if (StatefulEmitter == nullptr)
+	{
+		return false;
+	}
+
+	// Spawn infos are requests. Cascade caps each SpawnParticles call at the room left, rate first, and a pass capped to zero sends nothing.
+	// Sources are CPU emitters, as Cascade GPU emitters never send events, and a CPU emitter's total counts the particles it spawned.
+	const int32 TotalSpawned = StatefulEmitter->GetTotalSpawnedParticles();
+	const int32 NumSpawned = TotalSpawned - InstanceData->LastTotalSpawned;
+	InstanceData->LastTotalSpawned = TotalSpawned;
+	if (NumSpawned <= 0 || StatefulEmitter->GetExecutionState() != ENiagaraExecutionState::Active)
+	{
+		return false;
+	}
+
+	int32 RateCount = 0;
+	int32 BurstSpawnCount = 0;
+	for (const FNiagaraSpawnInfo& Info : StatefulEmitter->GetSpawnInfo())
+	{
+		if (Info.Count > 0 && Info.SpawnGroup != EventSpawnGroup)
+		{
+			int32& Count = Info.SpawnGroup == BurstSpawnGroup ? BurstSpawnCount : RateCount;
+			Count += Info.Count;
+		}
+	}
+
+	const bool bRateSpawned = RateCount > 0;
+	const bool bBurstSpawned = BurstSpawnCount > 0 && NumSpawned > RateCount;
+	const int32 NumPasses = int32(bRateSpawned) + int32(bBurstSpawned);
+	const FWrittenEvent Event{ SystemInstance->GetWorldSpaceTransform().GetLocation(), FVector3f::ZeroVector, false };
+	FScopeLock StoreLock(&InstanceData->Store->Lock);
+	for (int32 Pass = 0; Pass < NumPasses; ++Pass)
+	{
+		++InstanceData->BurstCount;
+		for (const FName& EventName : GeneratedBurstEvents)
+		{
+			if (IsSentEvent(BurstEventFrequencies, EventName, InstanceData->BurstCount))
+			{
+				SendEvents(*InstanceData, EventName, ECascadeEventType::Burst, MakeArrayView(&Event, 1));
+			}
+		}
+	}
+	return false;
+}
+
 void UNiagaraDataInterfaceCascadeEvents::ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
 {
 	using namespace NiagaraDataInterfaceCascadeEventsPrivate;
@@ -427,23 +540,20 @@ void UNiagaraDataInterfaceCascadeEvents::VMWriteEvent(FVectorVMExternalFunctionC
 	}
 
 	FScopeLock StoreLock(&InstanceData->Store->Lock);
+	const uint32 FirstCount = InstanceData->WrittenCount + 1;
+	InstanceData->WrittenCount += uint32(NewEvents.Num());
+	TArray<FWrittenEvent, TInlineAllocator<32>> SentEvents;
 	for (const FName& EventName : GeneratedEvents)
 	{
-		for (TMultiMap<FName, TSharedPtr<FInbox>>::TConstKeyIterator It = InstanceData->Store->Receivers.CreateConstKeyIterator(EventName); It; ++It)
+		SentEvents.Reset();
+		for (int32 Index = 0; Index < NewEvents.Num(); ++Index)
 		{
-			FInbox& Inbox = *It.Value();
-			FScopeLock InboxLock(&Inbox.Lock);
-			const int32 NumToAdd = FMath::Min(NewEvents.Num(), Inbox.MaxEvents - Inbox.Events.Num());
-			if (NumToAdd > 0)
+			if (IsSentEvent(EventFrequencies, EventName, FirstCount + uint32(Index)))
 			{
-				Inbox.Events.Append(NewEvents.GetData(), NumToAdd);
-			}
-			if (NumToAdd < NewEvents.Num() && !Inbox.bWarnedDropped)
-			{
-				Inbox.bWarnedDropped = true;
-				UE_LOGF(LogNiagaraCascadeEvents, Warning, "More than %d \"%ls\" events in one frame in %ls; later ones are dropped. Raise Max Events Per Frame on its receiver.", Inbox.MaxEvents, *EventName.ToString(), *InstanceData->SystemInstance->GetSystem()->GetName());
+				SentEvents.Add(NewEvents[Index]);
 			}
 		}
+		SendEvents(*InstanceData, EventName, GeneratedEventType, SentEvents);
 	}
 }
 

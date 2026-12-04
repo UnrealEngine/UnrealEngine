@@ -20,6 +20,7 @@ class UNiagaraStatelessEmitter;
 class UNiagaraSystem;
 class UParticleEmitter;
 class UCascadeConvEmitterContext;
+struct FParticleEvent_GenerateInfo;
 enum class ENiagaraRendererSourceDataMode : uint8;
 
 /**
@@ -287,8 +288,8 @@ public:
 	/** Record a parameter distribution's User.<Name> for the emitter being converted. */
 	void AddRandomParameterUserName(const FString& UserName) { RandomParameterUserNames.AddUnique(UserName); }
 
-	/** Record an event a Cascade emitter generates on particle death or spawn for a Cascade Events receiver; Finalize adds the emitter's write module. */
-	void AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, FName EventName, bool bOnSpawn);
+	/** Record a death, spawn or burst event a Cascade emitter generates for a Cascade Events receiver; Finalize adds the emitter's write module. */
+	void AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, const FParticleEvent_GenerateInfo& Info);
 
 	/** Explain how the recorded parameter distributions handle Scalar/Vector Rand on the emitter, then clear the record. */
 	void LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext);
@@ -369,9 +370,19 @@ private:
 
 	TArray<FString> RandomParameterUserNames;
 
+	// Names and their Frequency per event type, as Cascade counts each type separately.
+	struct FCascadeEventGenerators
+	{
+		TArray<FName> DeathEvents;
+		TArray<FName> SpawnEvents;
+		TArray<FName> BurstEvents;
+		TMap<FName, int32> DeathFrequencies;
+		TMap<FName, int32> SpawnFrequencies;
+		TMap<FName, int32> BurstFrequencies;
+	};
+
 	// Cascade emitter to the events it generates through the Cascade Events data interface.
-	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeDeathEventGenerators;
-	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeSpawnEventGenerators;
+	TMap<TObjectKey<UParticleEmitter>, FCascadeEventGenerators> CascadeEventGenerators;
 
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
 

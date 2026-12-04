@@ -154,6 +154,57 @@ namespace CascadeConvEventTestsPrivate
 		return LocationModule;
 	}
 
+	// Streaks particles sit at (300,0,0), so a Sparkle at the system position came from a burst event, which Cascade sends from the emitter.
+	// Streaks either spawns 5 every 0.25s from its burst list, or 30/s from its rate. Frequency keeps every Nth burst event; a spawn event of
+	// the same name, which the burst receiver must ignore, can be added.
+	UParticleSystem* MakeBurstEventSource(const FString& Folder, bool bBurstList, int32 Frequency = 0, bool bSameNamedSpawnEvent = false)
+	{
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), bBurstList ? 0.0f : 30.0f, 2.0f);
+		UParticleLODLevel* StreaksLod = Streaks->GetLODLevel(0);
+		StreaksLod->Modules.Add(MakeLocation(Source, FVector(300.0, 0.0, 0.0)));
+		if (bBurstList)
+		{
+			FParticleBurst& Burst = StreaksLod->SpawnModule->BurstList.AddDefaulted_GetRef();
+			Burst.Count = 5;
+			Burst.CountLow = -1;
+			Burst.Time = 0.0f;
+			StreaksLod->RequiredModule->EmitterDuration = 0.25f;
+			StreaksLod->RequiredModule->EmitterLoops = 0;
+		}
+		UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
+		FParticleEvent_GenerateInfo& EventInfo = Generator->Events.AddDefaulted_GetRef();
+		EventInfo.Type = EPET_Burst;
+		EventInfo.CustomName = TEXT("SparkBurst");
+		EventInfo.Frequency = Frequency;
+		if (bSameNamedSpawnEvent)
+		{
+			FParticleEvent_GenerateInfo& SpawnInfo = Generator->Events.AddDefaulted_GetRef();
+			SpawnInfo.Type = EPET_Spawn;
+			SpawnInfo.CustomName = TEXT("SparkBurst");
+		}
+		StreaksLod->Modules.Add(Generator);
+
+		UParticleSpriteEmitter* Sparkle = AddEmitter(Source, TEXT("Sparkle"), 0.0f, 2.0f);
+		UParticleModuleEventReceiverSpawn* Receiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
+		Receiver->EventName = TEXT("SparkBurst");
+		Receiver->EventGeneratorType = EPET_Burst;
+		Receiver->SpawnCount.Distribution = MakeConstant(Receiver, 1.0f);
+		Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
+
+		if (bSameNamedSpawnEvent)
+		{
+			UParticleSpriteEmitter* SpawnSparkle = AddEmitter(Source, TEXT("SpawnSparkle"), 0.0f, 2.0f);
+			UParticleModuleEventReceiverSpawn* SpawnReceiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
+			SpawnReceiver->EventName = TEXT("SparkBurst");
+			SpawnReceiver->EventGeneratorType = EPET_Spawn;
+			SpawnReceiver->SpawnCount.Distribution = MakeConstant(SpawnReceiver, 1.0f);
+			SpawnSparkle->GetLODLevel(0)->Modules.Add(SpawnReceiver);
+		}
+		return Source;
+	}
+
 	// Each Streaks spawn (or death, after 0.1s) at (300,0,0) spawns one Sparkle, whose Location Emitter then reads ParentName.
 	// Parent particles sit at (0,500,0) and EmptyParent never spawns any.
 	UParticleSystem* MakeEventWithLocationEmitterSource(const FString& Folder, FName ParentName, EParticleEventType EventType)
@@ -738,6 +789,179 @@ bool FCascadeConvSpawnEventTest::RunTest(const FString& Parameters)
 	}
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvBurstEventTest, "CascadeConvV2.Events.BurstEventSpawn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvBurstEventTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		bool bBurstList;
+		int32 Frequency;
+		bool bSameNamedSpawnEvent;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Burst list"), true, 0, false },
+		{ TEXT("Rate"), false, 0, false },
+		{ TEXT("Frequency 2"), true, 2, false },
+		{ TEXT("Same-named spawn event"), true, 0, true },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const TCHAR* CaseName = Case.Name;
+		const bool bBurstList = Case.bBurstList;
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = MakeBurstEventSource(Folder, bBurstList, Case.Frequency, Case.bSameNamedSpawnEvent);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_BurstEvent"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), CaseName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+
+		for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+		{
+			for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+			{
+				TestFalse(FString::Printf(TEXT("%s: %s has no event warning: %s"), CaseName, *EmitterReport.EmitterName, *Message.Message), Message.Message.Contains(TEXT("event"), ESearchCase::IgnoreCase) && Message.MessageSeverity != ENiagaraMessageSeverity::Info);
+			}
+		}
+
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		const FNiagaraEmitterHandle* StreaksHandle = FindHandle(Converted, TEXT("Streaks"));
+		const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+		FVersionedNiagaraEmitterData* StreaksData = StreaksHandle != nullptr ? StreaksHandle->GetEmitterData() : nullptr;
+		FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr;
+		if (!TestNotNull(FString::Printf(TEXT("%s: Streaks data"), CaseName), StreaksData) || !TestNotNull(FString::Printf(TEXT("%s: Sparkle data"), CaseName), SparkleData))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+
+		const UNiagaraDataInterfaceCascadeEvents* WriterDI = FindCascadeEventsDI(*StreaksData);
+		const UNiagaraDataInterfaceCascadeEvents* ReceiverDI = FindCascadeEventsDI(*SparkleData);
+		TestTrue(FString::Printf(TEXT("%s: Streaks sends SparkBurst as a burst event"), CaseName), WriterDI != nullptr && WriterDI->GeneratedBurstEvents.Contains(FName(TEXT("SparkBurst"))) && WriterDI->GeneratedEvents.Num() == (Case.bSameNamedSpawnEvent ? 1 : 0));
+		TestTrue(FString::Printf(TEXT("%s: Sparkle receives burst SparkBurst only"), CaseName), ReceiverDI != nullptr && ReceiverDI->ReceivedEvent == FName(TEXT("SparkBurst")) && ReceiverDI->ReceivedEventType == ECascadeEventType::Burst);
+
+		const FVector Origins[] = { FVector::ZeroVector, FVector(10000.0, 0.0, 0.0) };
+		for (const ENiagaraSimTarget SimTarget : { ENiagaraSimTarget::CPUSim, ENiagaraSimTarget::GPUComputeSim })
+		{
+			const TCHAR* TargetName = SimTarget == ENiagaraSimTarget::GPUComputeSim ? TEXT("GPU") : TEXT("CPU");
+			if (SparkleData->SimTarget != SimTarget)
+			{
+				SparkleData->SimTarget = SimTarget;
+				Converted->RequestCompile(true);
+				Converted->WaitForCompilationComplete(true);
+			}
+
+			TArray<TArray<FVector>> StreaksPositions;
+			const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins, &StreaksPositions);
+			for (int32 OriginIndex = 0; OriginIndex < UE_ARRAY_COUNT(Origins); ++OriginIndex)
+			{
+				for (const FVector& Position : Positions[OriginIndex])
+				{
+					TestTrue(FString::Printf(TEXT("%s %s: component %d Sparkle at %s spawns at the system, not the Streaks particles"), CaseName, TargetName, OriginIndex, *Position.ToString()), Position.Equals(Origins[OriginIndex], 0.01));
+				}
+
+				// One event per spawning pass, not per particle, and every Nth with a Frequency; the last frame's arrives next frame. Streaks
+				// spawns one particle a frame from its rate.
+				const int32 NumStreaks = StreaksPositions[OriginIndex].Num();
+				const int32 NumSparkle = Positions[OriginIndex].Num();
+				const int32 NumPasses = bBurstList ? NumStreaks / 5 : NumStreaks;
+				const int32 EveryNth = FMath::Max(Case.Frequency, 1);
+				const int32 MaxEvents = NumPasses / EveryNth;
+				const int32 MinEvents = (NumPasses - 1) / EveryNth;
+				AddInfo(FString::Printf(TEXT("%s %s: component %d has %d Sparkle and %d Streaks particles"), CaseName, TargetName, OriginIndex, NumSparkle, NumStreaks));
+				TestTrue(FString::Printf(TEXT("%s %s: component %d spawned one Sparkle per earlier spawning pass (%d, %d to %d)"), CaseName, TargetName, OriginIndex, NumSparkle, MinEvents, MaxEvents), MaxEvents >= 1 && NumSparkle >= MinEvents && NumSparkle <= MaxEvents);
+			}
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvEventFrequencyTest, "CascadeConvV2.Events.EventFrequency",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvEventFrequencyTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	for (const EParticleEventType EventType : { EPET_Spawn, EPET_Death })
+	{
+		const bool bSpawnEvent = EventType == EPET_Spawn;
+		const TCHAR* CaseName = bSpawnEvent ? TEXT("Spawn") : TEXT("Death");
+		const FName EventName(bSpawnEvent ? TEXT("SparkSpawn") : TEXT("SparkDeath"));
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = MakeEventSource(Folder, EventType, EventName, false);
+		for (UParticleModule* Module : Source->Emitters[0]->GetLODLevel(0)->Modules)
+		{
+			if (UParticleModuleEventGenerator* Generator = Cast<UParticleModuleEventGenerator>(Module))
+			{
+				Generator->Events[0].Frequency = 3;
+			}
+		}
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_EventFrequency"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), CaseName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+
+		for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+		{
+			for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+			{
+				TestFalse(FString::Printf(TEXT("%s: %s has no Frequency warning: %s"), CaseName, *EmitterReport.EmitterName, *Message.Message), Message.Message.Contains(TEXT("Frequency")));
+			}
+		}
+
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		const FNiagaraEmitterHandle* StreaksHandle = FindHandle(Converted, TEXT("Streaks"));
+		const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+		FVersionedNiagaraEmitterData* StreaksData = StreaksHandle != nullptr ? StreaksHandle->GetEmitterData() : nullptr;
+		FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr;
+		if (!TestNotNull(FString::Printf(TEXT("%s: Streaks data"), CaseName), StreaksData) || !TestNotNull(FString::Printf(TEXT("%s: Sparkle data"), CaseName), SparkleData))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+
+		// Niagara events can't skip events, so a death event with a Frequency goes through Cascade Events too.
+		TestEqual(FString::Printf(TEXT("%s: Sparkle has no Niagara event handler"), CaseName), SparkleData->GetEventHandlers().Num(), 0);
+		const UNiagaraDataInterfaceCascadeEvents* WriterDI = FindCascadeEventsDI(*StreaksData);
+		TestTrue(FString::Printf(TEXT("%s: Streaks sends every third %s"), CaseName, *EventName.ToString()), WriterDI != nullptr && WriterDI->GeneratedEvents.Contains(EventName) && WriterDI->GeneratedEventType == (bSpawnEvent ? ECascadeEventType::Spawn : ECascadeEventType::Death) && WriterDI->EventFrequencies.FindRef(EventName) == 3);
+
+		if (bSpawnEvent)
+		{
+			// Streaks spawns one particle a frame and none dies in the second; the last frame's events arrive next frame.
+			const FVector Origins[] = { FVector::ZeroVector };
+			TArray<TArray<FVector>> StreaksPositions;
+			const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins, &StreaksPositions);
+			const int32 NumStreaks = StreaksPositions[0].Num();
+			const int32 NumSparkle = Positions[0].Num();
+			AddInfo(FString::Printf(TEXT("%s: %d Sparkle and %d Streaks particles"), CaseName, NumSparkle, NumStreaks));
+			TestTrue(FString::Printf(TEXT("%s: one Sparkle per third Streaks spawn (%d from %d)"), CaseName, NumSparkle, NumStreaks), NumStreaks >= 9 && NumSparkle >= (NumStreaks - 3) / 3 && NumSparkle <= NumStreaks / 3);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
 	return true;
 }
 

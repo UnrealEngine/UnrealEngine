@@ -39,9 +39,25 @@ namespace CascadeEventConvertersPrivate
 		return ReceiverType == EPET_Any || ReceiverType == GeneratedType;
 	}
 
+	// Collision and Blueprint events aren't converted, so receivers of them never reach the interface.
+	ECascadeEventType ToCascadeEventType(EParticleEventType Type)
+	{
+		switch (Type)
+		{
+		case EPET_Spawn:
+			return ECascadeEventType::Spawn;
+		case EPET_Death:
+			return ECascadeEventType::Death;
+		case EPET_Burst:
+			return ECascadeEventType::Burst;
+		default:
+			return ECascadeEventType::Any;
+		}
+	}
+
 	bool IsConvertedEventType(EParticleEventType Type)
 	{
-		return Type == EPET_Death || Type == EPET_Spawn;
+		return Type == EPET_Death || Type == EPET_Spawn || Type == EPET_Burst;
 	}
 
 	bool IsGpuEmitter(UParticleEmitter* Emitter)
@@ -170,8 +186,8 @@ namespace CascadeEventConvertersPrivate
 		return CreateScriptInputLinkedParameter(KeepsName, ECascadeConvScriptInputType::Float);
 	}
 
-	// Carries what Niagara events can't: events reaching GPU emitters, and spawn events. Receivers spawn a frame late, as Cascade's GPU ForceSpawn did.
-	void ConvertCascadeEventsReceiver(const FFXModuleConverterArgs& Args, const UParticleModuleEventReceiverSpawn& Module, const UParticleEmitter* SourceEmitter, bool bSpawnEvent, bool bGpuReceiver, float SpawnCountMin, float SpawnCountMax)
+	// Carries what Niagara events can't: events reaching GPU emitters, spawn and burst events, and Frequency. Receivers spawn a frame late, as Cascade's GPU ForceSpawn did.
+	void ConvertCascadeEventsReceiver(const FFXModuleConverterArgs& Args, const UParticleModuleEventReceiverSpawn& Module, const FEventSource& Source, bool bGpuReceiver, float SpawnCountMin, float SpawnCountMax)
 	{
 		using namespace CascadeConv;
 
@@ -182,11 +198,12 @@ namespace CascadeEventConvertersPrivate
 			Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for \"%ls\" was not converted; it needs the Cascade Events data interface, which is only converted as part of a system."), *Module.EventName.ToString()), ENiagaraMessageSeverity::Warning);
 			return;
 		}
-		SystemContext->AddCascadeEventGenerator(SourceEmitter, Module.EventName, bSpawnEvent);
+		SystemContext->AddCascadeEventGenerator(Source.Emitter, *Source.Info);
 
 		UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
 		EventsDI->bReceiveEvents = true;
 		EventsDI->ReceivedEvent = Module.EventName;
+		EventsDI->ReceivedEventType = ToCascadeEventType(Module.EventGeneratorType);
 		EventsDI->SpawnCountMin = SpawnCountMin;
 		EventsDI->SpawnCountMax = SpawnCountMax;
 
@@ -255,13 +272,10 @@ public:
 				continue;
 			}
 
-			if (!IsConvertedEventType(Type))
+			// A burst event is at the emitter, not a particle.
+			if (Type != EPET_Death && Type != EPET_Spawn)
 			{
 				continue;
-			}
-			if (Info.Frequency > 1)
-			{
-				Emitter->Log(FString::Printf(TEXT("%ls event \"%ls\" Frequency (%d) was not converted; every %ls generates an event."), *EventTypeName(Type), *Info.CustomName.ToString(), Info.Frequency, Type == EPET_Spawn ? TEXT("spawn") : TEXT("death")), ENiagaraMessageSeverity::Warning);
 			}
 			if (Info.bUseOrbitOffset)
 			{
@@ -299,7 +313,7 @@ public:
 		{
 			if (!IsConvertedEventType(EParticleEventType(Source.Info->Type)))
 			{
-				Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for %ls event \"%ls\" from \"%ls\" was not converted; only Death and Spawn events are supported."), *EventTypeName(EParticleEventType(Source.Info->Type)), *EventName, *Source.Emitter->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+				Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for %ls event \"%ls\" from \"%ls\" was not converted; only Death, Spawn and Burst events are supported."), *EventTypeName(EParticleEventType(Source.Info->Type)), *EventName, *Source.Emitter->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
 			}
 			else if (ChosenSource == nullptr || (IsGpuEmitter(ChosenSource->Emitter) && !IsGpuEmitter(Source.Emitter)))
 			{
@@ -328,9 +342,8 @@ public:
 			return;
 		}
 
-		const bool bSpawnEvent = SourceType == EPET_Spawn;
 		const bool bGpuReceiver = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-		const bool bUseCascadeEvents = bGpuReceiver || bSpawnEvent;
+		const bool bUseCascadeEvents = bGpuReceiver || SourceType != EPET_Death || ChosenSource->Info->Frequency > 1;
 		if (Emitter->FindModuleScript(bUseCascadeEvents ? TEXT("CascadeEventReceive") : TEXT("ReceiveDeathEvent")) != nullptr)
 		{
 			Emitter->Log(FString::Printf(TEXT("A second EventReceiver Spawn for %ls event \"%ls\" was not converted; only one such handler per emitter is supported."), *EventTypeName(SourceType), *EventName), ENiagaraMessageSeverity::Warning);
@@ -368,7 +381,7 @@ public:
 
 		if (bUseCascadeEvents)
 		{
-			ConvertCascadeEventsReceiver(Args, *Module, ChosenSource->Emitter, bSpawnEvent, bGpuReceiver, SpawnCountLow, SpawnCountHigh);
+			ConvertCascadeEventsReceiver(Args, *Module, *ChosenSource, bGpuReceiver, SpawnCountLow, SpawnCountHigh);
 			return;
 		}
 

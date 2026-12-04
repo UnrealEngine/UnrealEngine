@@ -27,6 +27,7 @@
 #include "NiagaraTypes.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 
+#include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/ParticleEmitter.h"
 
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
@@ -1280,34 +1281,39 @@ void UCascadeConvSystemContext::Finalize()
 	// Before any stack entry is applied, as their data interface inputs are copied then.
 	ResolveSourceEmitterBindings();
 
-	struct FCascadeEventWriter
+	for (const TPair<TObjectKey<UParticleEmitter>, FCascadeEventGenerators>& Generator : CascadeEventGenerators)
 	{
-		const TMap<TObjectKey<UParticleEmitter>, TArray<FName>>& Generators;
-		const TCHAR* ModuleName;
-		const TCHAR* ScriptPath;
-		ECascadeConvScriptExecutionCategory Category;
-	};
-	const FCascadeEventWriter CascadeEventWriters[] = {
-		{ CascadeDeathEventGenerators, TEXT("CascadeEventWrite"), CascadeConvPaths::Script_CascadeEventWrite, ECascadeConvScriptExecutionCategory::ParticleUpdate },
-		{ CascadeSpawnEventGenerators, TEXT("CascadeEventWriteSpawn"), CascadeConvPaths::Script_CascadeEventWriteSpawn, ECascadeConvScriptExecutionCategory::ParticleSpawn },
-	};
-	for (const FCascadeEventWriter& Writer : CascadeEventWriters)
-	{
-		for (const TPair<TObjectKey<UParticleEmitter>, TArray<FName>>& Generator : Writer.Generators)
+		const UParticleEmitter* SourceEmitter = Generator.Key.ResolveObjectPtr();
+		UCascadeConvEmitterContext* SourceContext = FindEmitterConversionContext(SourceEmitter);
+		if (SourceContext == nullptr)
 		{
-			const UParticleEmitter* SourceEmitter = Generator.Key.ResolveObjectPtr();
-			if (UCascadeConvEmitterContext* SourceContext = FindEmitterConversionContext(SourceEmitter))
-			{
-				UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
-				EventsDI->GeneratedEvents = Generator.Value;
-				UCascadeConvScriptContext* WriteScript = SourceContext->FindOrAddModuleScript(Writer.ModuleName, FCascadeConvCreateScriptContextArgs(CreateAssetData(Writer.ScriptPath)), Writer.Category);
-				WriteScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
-			}
-			else
-			{
-				const FString SourceName = SourceEmitter != nullptr ? SourceEmitter->EmitterName.ToString() : FString();
-				UE_LOGF(LogFXConverterV2, Warning, "Emitter \"%ls\" generates Cascade events but was not converted to a stateful emitter; its receivers get none.", *SourceName);
-			}
+			const FString SourceName = SourceEmitter != nullptr ? SourceEmitter->EmitterName.ToString() : FString();
+			UE_LOGF(LogFXConverterV2, Warning, "Emitter \"%ls\" generates Cascade events but was not converted to a stateful emitter; its receivers get none.", *SourceName);
+			continue;
+		}
+
+		const FCascadeEventGenerators& Events = Generator.Value;
+		if (Events.DeathEvents.Num() > 0)
+		{
+			UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
+			EventsDI->GeneratedEvents = Events.DeathEvents;
+			EventsDI->GeneratedEventType = ECascadeEventType::Death;
+			EventsDI->EventFrequencies = Events.DeathFrequencies;
+			UCascadeConvScriptContext* WriteScript = SourceContext->FindOrAddModuleScript(TEXT("CascadeEventWrite"), FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeEventWrite)), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+			WriteScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
+		}
+
+		// Burst events ride on the spawn writer, which gives their interface its instance data and owning emitter.
+		if (Events.SpawnEvents.Num() > 0 || Events.BurstEvents.Num() > 0)
+		{
+			UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
+			EventsDI->GeneratedEvents = Events.SpawnEvents;
+			EventsDI->GeneratedEventType = ECascadeEventType::Spawn;
+			EventsDI->EventFrequencies = Events.SpawnFrequencies;
+			EventsDI->GeneratedBurstEvents = Events.BurstEvents;
+			EventsDI->BurstEventFrequencies = Events.BurstFrequencies;
+			UCascadeConvScriptContext* WriteScript = SourceContext->FindOrAddModuleScript(TEXT("CascadeEventWriteSpawn"), FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeEventWriteSpawn)), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+			WriteScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
 		}
 	}
 
@@ -1367,9 +1373,32 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionCont
 	return FoundContext ? FoundContext->Get() : nullptr;
 }
 
-void UCascadeConvSystemContext::AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, FName EventName, bool bOnSpawn)
+void UCascadeConvSystemContext::AddCascadeEventGenerator(const UParticleEmitter* CascadeEmitter, const FParticleEvent_GenerateInfo& Info)
 {
-	(bOnSpawn ? CascadeSpawnEventGenerators : CascadeDeathEventGenerators).FindOrAdd(CascadeEmitter).AddUnique(EventName);
+	FCascadeEventGenerators& Events = CascadeEventGenerators.FindOrAdd(CascadeEmitter);
+	TMap<FName, int32>* Frequencies = nullptr;
+	switch (Info.Type)
+	{
+	case EPET_Death:
+		Events.DeathEvents.AddUnique(Info.CustomName);
+		Frequencies = &Events.DeathFrequencies;
+		break;
+	case EPET_Spawn:
+		Events.SpawnEvents.AddUnique(Info.CustomName);
+		Frequencies = &Events.SpawnFrequencies;
+		break;
+	case EPET_Burst:
+		Events.BurstEvents.AddUnique(Info.CustomName);
+		Frequencies = &Events.BurstFrequencies;
+		break;
+	default:
+		return;
+	}
+
+	if (Info.Frequency > 1)
+	{
+		Frequencies->Add(Info.CustomName, Info.Frequency);
+	}
 }
 
 UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionContext(const UParticleEmitter* CascadeEmitter)

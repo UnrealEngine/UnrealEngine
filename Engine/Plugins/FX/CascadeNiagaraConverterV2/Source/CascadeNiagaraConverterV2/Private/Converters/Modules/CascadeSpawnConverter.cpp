@@ -7,6 +7,8 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "NiagaraDataInterfaceCascadeEvents.h"
+#include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/Spawn/ParticleModuleSpawnPerUnit.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
@@ -61,11 +63,25 @@ public:
 		}
 		if (bProcessBurstList)
 		{
-			ConvertSpawnBurst(Module->BurstScale.Distribution, Module->BurstList, Emitter, Args.TypeDataModule, SpawnIndex);
+			ConvertSpawnBurst(Module->BurstScale.Distribution, Module->BurstList, Emitter, Args.TypeDataModule, SpawnIndex, GeneratesBurstEvents(Args));
 		}
 	}
 
 private:
+	// Cascade Events tell this emitter's bursts from its rate spawning by their spawn group.
+	bool GeneratesBurstEvents(const FFXModuleConverterArgs& Args)
+	{
+		for (const UParticleModule* OtherModule : Args.AllModules)
+		{
+			const UParticleModuleEventGenerator* Generator = Cast<UParticleModuleEventGenerator>(OtherModule);
+			if (Generator != nullptr && Generator->bEnabled && Generator->Events.ContainsByPredicate([](const FParticleEvent_GenerateInfo& Info) { return Info.Type == EPET_Burst; }))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// 1.0 or 0.0 from Distance compared against Threshold.
 	UCascadeConvScriptInput* MakeComparisonFactor(UCascadeConvScriptInput* Distance, float Threshold, float FactorWhenGreater)
 	{
@@ -181,7 +197,7 @@ private:
 		SpawnRateScript->SetParameter(TEXT("SpawnRate"), RateInput);
 	}
 
-	void ConvertSpawnBurst(UDistribution* BurstScaleDistribution, const TArray<FParticleBurst>& BurstList, UCascadeConvEmitterContext* Emitter, UParticleModuleTypeDataBase* TypeData, int32 SpawnIndex)
+	void ConvertSpawnBurst(UDistribution* BurstScaleDistribution, const TArray<FParticleBurst>& BurstList, UCascadeConvEmitterContext* Emitter, UParticleModuleTypeDataBase* TypeData, int32 SpawnIndex, bool bTagBurstSpawnGroup)
 	{
 		using namespace CascadeConv;
 
@@ -232,6 +248,10 @@ private:
 
 			SpawnBurstScript->SetParameter(TEXT("Spawn Count"), CountInput);
 			SpawnBurstScript->SetParameter(TEXT("Spawn Time"), CreateScriptInputFloat(Burst.Time));
+			if (bTagBurstSpawnGroup)
+			{
+				SpawnBurstScript->SetParameter(TEXT("Spawn Group"), CreateScriptInputInt(UNiagaraDataInterfaceCascadeEvents::BurstSpawnGroup));
+			}
 		}
 	}
 };
