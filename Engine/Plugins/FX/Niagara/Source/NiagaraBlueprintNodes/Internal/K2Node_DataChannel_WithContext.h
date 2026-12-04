@@ -121,7 +121,7 @@ public:
 
 	//End UK2Node Interface
 
-	UPROPERTY(EditAnywhere, Category = "Access Context")
+	UPROPERTY(EditAnywhere, Category = "Access Context", EditFixedSize)
 	TArray<FOptionalPinFromProperty> ShowPinForProperties;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Access Context", meta = (BaseStruct = "/Script/Niagara.NDCAccessContextBase"))
