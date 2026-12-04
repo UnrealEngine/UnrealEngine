@@ -21,6 +21,8 @@ void UEnvironmentQueryGraphNode_Test::InitializeInstance()
 	if (TestInstance)
 	{
 		TestInstance->UpdateNodeVersion();
+		// otherwise a new float test's preview stays empty until a load or a scoring edit, and its details panel draws no curve
+		TestInstance->UpdatePreviewData();
 	}
 
 	UEnvironmentQueryGraphNode_Option* ParentOption = Cast<UEnvironmentQueryGraphNode_Option>(ParentNode);

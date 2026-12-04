@@ -4,11 +4,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AIGraphTypes.h"
 #include "Editor.h"
+#include "EnvironmentQuery/EnvQuery.h"
 #include "EnvironmentQuery/EnvQueryTest.h"
+#include "EnvironmentQuery/Generators/EnvQueryGenerator_SimpleGrid.h"
 #include "EnvironmentQuery/Tests/EnvQueryTest_Distance.h"
 #include "EnvironmentQueryEditorSubsystem.h"
+#include "EnvironmentQueryGraph.h"
+#include "EnvironmentQueryGraphNode_Option.h"
+#include "EnvironmentQueryGraphNode_Test.h"
 #include "GameAIToolsTestHelpers.h"
+#include "Tests/ScopedTestTransactionBuffer.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -30,6 +37,38 @@ bool FEnvironmentQueryScoringPreviewTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("GetScoringPreview computes the built-in equation's samples"), Subsystem->GetScoringPreview(Fresh.Get()).Samples.Num(),
 		static_cast<int32>(FEnvQueryTestScoringPreview::DefaultSamplesCount));
 	TestEqual(TEXT("and leaves the test's cached preview empty"), Fresh->PreviewData.Samples.Num(), 0);
+
+	// a float test added to an option the way the editor's add menu does it, or copied by CopyTest, has a cached preview
+	{
+		const FScopedTestTransactionBuffer TestTransactions;
+		if (!TestTrue(TEXT("test transactions isolated from the editor's history"), TestTransactions.IsActive()))
+		{
+			return false;
+		}
+		TStrongObjectPtr<UEnvQuery> Query(NewObject<UEnvQuery>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional));
+		UEnvironmentQueryGraph* Graph = NewObject<UEnvironmentQueryGraph>(Query.Get(), NAME_None, RF_Transactional);
+		Query->EdGraph = Graph;
+		UEnvironmentQueryGraphNode_Option* OptionNode = NewObject<UEnvironmentQueryGraphNode_Option>(Graph, NAME_None, RF_Transactional);
+		OptionNode->ClassData = FGraphNodeClassData(UEnvQueryGenerator_SimpleGrid::StaticClass(), FString());
+		Graph->AddNode(OptionNode, /*bUserAction*/false, /*bSelectNewNode*/false);
+		OptionNode->PostPlacedNewNode();
+		UEnvironmentQueryGraphNode_Test* TestNode = NewObject<UEnvironmentQueryGraphNode_Test>(Graph, NAME_None, RF_Transactional);
+		TestNode->ClassData = FGraphNodeClassData(UEnvQueryTest_Distance::StaticClass(), FString());
+		OptionNode->AddSubNode(TestNode, Graph);
+		const UEnvQueryTest* Added = Cast<UEnvQueryTest>(TestNode->NodeInstance);
+		if (TestNotNull(TEXT("The added test node has an instance"), Added))
+		{
+			TestEqual(TEXT("A float test added to an option has its cached preview"), Added->PreviewData.Samples.Num(),
+				static_cast<int32>(FEnvQueryTestScoringPreview::DefaultSamplesCount));
+		}
+		UEnvironmentQueryGraphNode* CopyNode = Subsystem->CopyTest(TestNode, OptionNode);
+		const UEnvQueryTest* Copied = CopyNode ? Cast<UEnvQueryTest>(CopyNode->NodeInstance) : nullptr;
+		if (TestNotNull(TEXT("CopyTest returns a test node with an instance"), Copied))
+		{
+			TestEqual(TEXT("A float test pasted into an option has its cached preview"), Copied->PreviewData.Samples.Num(),
+				static_cast<int32>(FEnvQueryTestScoringPreview::DefaultSamplesCount));
+		}
+	}
 
 	// the copy matches the engine's computation for every setting it reads
 	TStrongObjectPtr<UEnvQueryTest_Distance> Test(NewObject<UEnvQueryTest_Distance>(GetTransientPackage(), NAME_None, RF_Transient));

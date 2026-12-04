@@ -86,7 +86,8 @@ public:
 
 	/**
 	 * The Preview row of a test's details, computed from the test's scoring settings on every call: the curve, and the filter and clamp marks.
-	 * For a test that was just created it is the curve the details draw after the first edit of a scoring setting; until then they draw none.
+	 * It neither reads nor writes the test's cached preview,
+	 * so it also returns the curve for a new float test not yet added to a graph, whose details draw none.
 	 * @param Test an EQS test instance, such as EnvironmentQueryToolset.GetTestInstance returns.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
