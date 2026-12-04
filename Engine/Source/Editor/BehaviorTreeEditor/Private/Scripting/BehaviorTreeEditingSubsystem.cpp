@@ -43,20 +43,27 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_BehaviorTree.h"
+#include "Editor.h"
+#include "Editor/UnrealEdEngine.h"
+#include "HAL/FileManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/NotNull.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "Preferences/UnrealEdOptions.h"
 #include "ScopedTransaction.h"
 #include "Scripting/BehaviorTreeGraphScriptingUtils.h"
 #include "Scripting/BehaviorTreeGraphScriptingUtilsPrivate.h"
 #include "Scripting/BehaviorTreeGraphSearch.h"
 #include "Scripting/BehaviorTreeScriptingPrivate.h"
+#include "SourceCodeNavigation.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "UnrealEdGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeEditingSubsystem)
 
@@ -1430,6 +1437,142 @@ void UBehaviorTreeEditingSubsystem::SelectGraphNodes(UBehaviorTree* BehaviorTree
 	if (FBehaviorTreeEditor* Editor = GetOpenEditor(BehaviorTree))
 	{
 		Editor->SelectNodes(Nodes);
+	}
+}
+
+// ------------------------------------------------------------------ //
+// Node implementation
+// ------------------------------------------------------------------ //
+
+namespace UE::BehaviorTreeEditing::Private
+{
+	// the class UBehaviorTreeGraphNode::GetNodeContextMenuActions offers to open; null after a raise
+	const UClass* GetImplementedNodeClass(UBehaviorTreeGraphNode* GraphNode)
+	{
+		const UBTNode* Instance = UBehaviorTreeEditingSubsystem::GetNodeInstance(GraphNode);
+		return Instance ? Instance->GetClass() : nullptr;
+	}
+
+	bool CheckBlueprintVisible(const UObject& Blueprint, const UClass& NodeClass)
+	{
+		if (AssetScriptingUtils::GetAssetAccess(Blueprint, /*bRequireWritable*/false) != AssetScriptingUtils::EAssetAccess::Allowed)
+		{
+			Raise(FString::Printf(TEXT("The Blueprint implementing %s is not visible to the user."), *NodeClass.GetAuthoredName()));
+			return false;
+		}
+		return true;
+	}
+
+	// GUnrealEd is checked here, ahead of FSourceCodeNavigation::CanNavigateToClass, which ensures on it
+	bool CheckCPPAllowed(const UClass& NodeClass)
+	{
+		if (!GUnrealEd || !GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed())
+		{
+			Raise(FString::Printf(TEXT("%s has no Blueprint and this editor does not allow C++."), *NodeClass.GetAuthoredName()));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckNative(const UClass& NodeClass)
+	{
+		if (!NodeClass.HasAnyClassFlags(CLASS_Native))
+		{
+			Raise(FString::Printf(TEXT("%s has neither a Blueprint nor source code in this editor (a cooked class)."), *NodeClass.GetAuthoredName()));
+			return false;
+		}
+		return true;
+	}
+
+	void RaiseHeaderNotFound(const UClass& NodeClass)
+	{
+		Raise(FString::Printf(TEXT("The header of %s (module %s) is not found; this editor has no source for it.")
+			, *NodeClass.GetAuthoredName(), *FPackageName::GetShortName(NodeClass.GetOutermost()->GetName())));
+	}
+}
+
+FBehaviorTreeNodeImplementation UBehaviorTreeEditingSubsystem::GetNodeImplementation(UBehaviorTreeGraphNode* GraphNode)
+{
+	using namespace UE::BehaviorTreeEditing::Private;
+	FBehaviorTreeNodeImplementation Result;
+	const UClass* NodeClass = GetImplementedNodeClass(GraphNode);
+	if (!NodeClass)
+	{
+		return Result;
+	}
+
+	if (const UObject* Blueprint = NodeClass->ClassGeneratedBy)
+	{
+		if (CheckBlueprintVisible(*Blueprint, *NodeClass))
+		{
+			Result.BlueprintPath = AssetScriptingUtils::ConvertToVirtualPath(Blueprint->GetPathName());
+		}
+		return Result;
+	}
+
+	if (!CheckCPPAllowed(*NodeClass) || !CheckNative(*NodeClass))
+	{
+		return Result;
+	}
+	// the existence check FSourceCodeNavigation::NavigateToClass makes before opening the header
+	FString HeaderPath;
+	if (!FSourceCodeNavigation::FindClassHeaderPath(NodeClass, HeaderPath) || IFileManager::Get().FileSize(*HeaderPath) == INDEX_NONE)
+	{
+		RaiseHeaderNotFound(*NodeClass);
+		return Result;
+	}
+	Result.HeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HeaderPath);
+	FString SourcePath;
+	if (FSourceCodeNavigation::FindClassSourcePath(NodeClass, SourcePath))
+	{
+		Result.SourcePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*SourcePath);
+	}
+	return Result;
+}
+
+void UBehaviorTreeEditingSubsystem::OpenNodeImplementation(UBehaviorTreeGraphNode* GraphNode)
+{
+	using namespace UE::BehaviorTreeEditing::Private;
+	const UClass* NodeClass = GetImplementedNodeClass(GraphNode);
+	if (!NodeClass)
+	{
+		return;
+	}
+
+	if (UObject* Blueprint = NodeClass->ClassGeneratedBy)
+	{
+		if (!CheckBlueprintVisible(*Blueprint, *NodeClass))
+		{
+			return;
+		}
+		// taken up front: OpenEditorForAsset can fail after a listener of its open request destroyed the Blueprint
+		const FString BlueprintPath = AssetScriptingUtils::ConvertToVirtualPath(Blueprint->GetPathName());
+		UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!AssetEditors || !AssetEditors->OpenEditorForAsset(Blueprint))
+		{
+			Raise(FString::Printf(TEXT("The Blueprint editor did not open for %s."), *BlueprintPath));
+		}
+		return;
+	}
+
+	if (!CheckCPPAllowed(*NodeClass))
+	{
+		return;
+	}
+	// a registered ISourceCodeNavigationHandler can accept a non-native class, as it does for the context menu
+	if (!FSourceCodeNavigation::CanNavigateToClass(NodeClass))
+	{
+		if (!CheckNative(*NodeClass))
+		{
+			return;
+		}
+		Raise(FString::Printf(TEXT("This editor cannot open source code for %s: no IDE is available. GetNodeImplementation returns the file paths.")
+			, *NodeClass->GetAuthoredName()));
+		return;
+	}
+	if (!FSourceCodeNavigation::NavigateToClass(NodeClass))
+	{
+		RaiseHeaderNotFound(*NodeClass);
 	}
 }
 

@@ -43,22 +43,28 @@
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Engine/Blueprint.h"
 #include "Factories/BlueprintFactory.h"
 #include "GameAIToolsTestHelpers.h"
 #include "GameAIToolsTestNodes.h"
 #include "GameplayTagContainer.h"
 #include "IAssetTools.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "PackageTools.h"
+#include "Preferences/UnrealEdOptions.h"
 #include "ScopedAssetEditor.h"
 #include "ScopedFolderDeny.h"
 #include "Scripting/BehaviorTreeEditingSubsystem.h"
 #include "Scripting/BehaviorTreeGraphScriptingUtils.h"
+#include "SourceCodeNavigation.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UnrealEdGlobals.h"
 
 namespace UE::GameAIToolsTests::Private
 {
@@ -820,6 +826,152 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			ExpectRaise(TEXT("Null tree"), TEXT("null"), []()
 			{
 				FSubsystem::GetSelectedGraphNodes(nullptr);
+			});
+		});
+	});
+
+	Describe(TEXT("Node implementation"), [this]()
+	{
+		// creates a Blueprint task class under RootComposite, saved and the class cache invalidated so AddTask's placeable-class check sees it
+		const auto AddBlueprintTask = [this](UBlueprint*& OutBlueprint) -> UBehaviorTreeGraphNode*
+		{
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+			UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
+			Factory->ParentClass = UBTTask_BlueprintBase::StaticClass();
+			OutBlueprint = Cast<UBlueprint>(AssetTools.CreateAsset(
+				FTestAssetSandbox::UniqueName(TEXT("BP_BTTask")), Sandbox->Folder(), UBlueprint::StaticClass(), Factory));
+			if (!TestNotNull(TEXT("Blueprint task created"), OutBlueprint)
+				|| !TestNotNull(TEXT("Generated class"), OutBlueprint->GeneratedClass.Get())
+				|| !TestTrue(TEXT("Blueprint saved"), Sandbox->SaveDirtyPackages()))
+			{
+				return nullptr;
+			}
+			FModuleManager::LoadModuleChecked<FBehaviorTreeEditorModule>(TEXT("BehaviorTreeEditor")).GetOrCreateClassCache()->InvalidateCache();
+			return FSubsystem::AddTask(RootComposite, OutBlueprint->GeneratedClass.Get());
+		};
+
+		It(TEXT("Finds the header and source of a native node class"), [this]()
+		{
+			// an editor without C++ or without engine source raises instead, as its context menu has no entry
+			FString ExpectedHeader;
+			if (!GUnrealEd || !GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed()
+				|| !FSourceCodeNavigation::FindClassHeaderPath(UBTTask_Wait::StaticClass(), ExpectedHeader) || !FPaths::FileExists(ExpectedHeader))
+			{
+				AddInfo(TEXT("Skipped: this editor has no C++ source navigation."));
+				return;
+			}
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Task = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			if (!TestNotNull(TEXT("Wait task added"), Task))
+			{
+				return;
+			}
+
+			const FBehaviorTreeNodeImplementation Implementation = FSubsystem::GetNodeImplementation(Task);
+			TestTrue(FString::Printf(TEXT("HeaderPath '%s' is BTTask_Wait.h"), *Implementation.HeaderPath)
+				, Implementation.HeaderPath.EndsWith(TEXT("/BTTask_Wait.h")));
+			TestTrue(TEXT("HeaderPath exists"), FPaths::FileExists(Implementation.HeaderPath));
+			TestTrue(FString::Printf(TEXT("SourcePath '%s' is BTTask_Wait.cpp"), *Implementation.SourcePath)
+				, Implementation.SourcePath.EndsWith(TEXT("/BTTask_Wait.cpp")));
+			TestTrue(TEXT("BlueprintPath is empty"), Implementation.BlueprintPath.IsEmpty());
+		});
+
+		It(TEXT("Finds and opens the Blueprint of a Blueprint node class, and raises when it is hidden"), [this, AddBlueprintTask]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBlueprint* Blueprint = nullptr;
+			UBehaviorTreeGraphNode* Task = AddBlueprintTask(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint task added"), Task))
+			{
+				return;
+			}
+
+			const FBehaviorTreeNodeImplementation Implementation = FSubsystem::GetNodeImplementation(Task);
+			TestTrue(FString::Printf(TEXT("BlueprintPath '%s' names the Blueprint"), *Implementation.BlueprintPath)
+				, Implementation.BlueprintPath.EndsWith(FString::Printf(TEXT("/%s.%s"), *Blueprint->GetName(), *Blueprint->GetName())));
+			TestTrue(TEXT("BlueprintPath is a virtual path"), Implementation.BlueprintPath.StartsWith(TEXT("/All/")));
+			TestTrue(TEXT("HeaderPath is empty"), Implementation.HeaderPath.IsEmpty());
+			TestTrue(TEXT("SourcePath is empty"), Implementation.SourcePath.IsEmpty());
+
+			// @todo remove once EngineTest's Composure test library compiles in this project: opening a Blueprint editor can load it,
+			// and it logs errors while the Composure plugin's structs are unknown
+			AddExpectedMessage(TEXT("BP_ComposureTestCasesLibrary"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+			UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			ON_SCOPE_EXIT
+			{
+				AssetEditors->CloseAllEditorsForAsset(Blueprint);
+			};
+			FSubsystem::OpenNodeImplementation(Task);
+			TestNotNull(TEXT("Blueprint editor opened"), AssetEditors->FindEditorForAsset(Blueprint, /*bFocusIfOpen*/false));
+
+			const FScopedFolderDeny Hidden = Sandbox->Hide();
+			ExpectRaise(TEXT("Get on a hidden Blueprint"), TEXT("not visible"), [Task]()
+			{
+				FSubsystem::GetNodeImplementation(Task);
+			});
+			ExpectRaise(TEXT("Open on a hidden Blueprint"), TEXT("not visible"), [Task]()
+			{
+				FSubsystem::OpenNodeImplementation(Task);
+			});
+		});
+
+		It(TEXT("Raises for a native class where this editor does not allow C++"), [this]()
+		{
+			if (!TestNotNull(TEXT("GUnrealEd"), GUnrealEd) || !MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Task = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			if (!TestNotNull(TEXT("Wait task added"), Task))
+			{
+				return;
+			}
+
+			UUnrealEdOptions* Options = GUnrealEd->GetUnrealEdOptions();
+			const UUnrealEdOptions::FIsCPPAllowed Saved = Options->OnIsCPPAllowed();
+			ON_SCOPE_EXIT
+			{
+				Options->OnIsCPPAllowed() = Saved;
+			};
+			Options->OnIsCPPAllowed().BindLambda([]() { return false; });
+
+			ExpectRaise(TEXT("Get without C++"), TEXT("does not allow C++"), [Task]()
+			{
+				FSubsystem::GetNodeImplementation(Task);
+			});
+			ExpectRaise(TEXT("Open without C++"), TEXT("does not allow C++"), [Task]()
+			{
+				FSubsystem::OpenNodeImplementation(Task);
+			});
+		});
+
+		It(TEXT("Raises for the root graph node and for null"), [this]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			ExpectRaise(TEXT("Get on the root"), TEXT("no node instance"), [this]()
+			{
+				FSubsystem::GetNodeImplementation(Root);
+			});
+			ExpectRaise(TEXT("Open on the root"), TEXT("no node instance"), [this]()
+			{
+				FSubsystem::OpenNodeImplementation(Root);
+			});
+			ExpectRaise(TEXT("Get on null"), TEXT("null"), []()
+			{
+				FSubsystem::GetNodeImplementation(nullptr);
+			});
+			ExpectRaise(TEXT("Open on null"), TEXT("null"), []()
+			{
+				FSubsystem::OpenNodeImplementation(nullptr);
 			});
 		});
 	});

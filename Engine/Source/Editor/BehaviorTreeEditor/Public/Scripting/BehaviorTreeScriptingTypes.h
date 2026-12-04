@@ -223,3 +223,22 @@ struct FBehaviorTreeKeyRebinding
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Reason;
 };
+
+/** Where a Behavior Tree node class is implemented: exactly one of BlueprintPath and HeaderPath is set. */
+USTRUCT()
+struct FBehaviorTreeNodeImplementation
+{
+	GENERATED_BODY()
+
+	/** Content browser object path of the Blueprint asset that generates the node class. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString BlueprintPath;
+
+	/** Absolute path of the native node class header. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString HeaderPath;
+
+	/** Absolute path of the native node class source file; empty when none matches the header. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString SourcePath;
+};
