@@ -119,6 +119,9 @@ void UNavCorridorTestingComponent::UpdateTests()
 
 	Corridor.Reset();
 	Path = nullptr;
+	NearestPathLocation.Reset();
+	LookAheadPathLocation.Reset();
+	ClampedLookAheadLocation = FNavigationSystem::InvalidLocation;
 	
 	if (NavData == nullptr || NavSys == nullptr)
 	{
@@ -165,9 +168,6 @@ void UNavCorridorTestingComponent::UpdateTests()
 		{
 			GoalComp = Comp;
 		}
-	
-		NearestPathLocation.Reset();
-		LookAheadPathLocation.Reset();
 
 		if (GoalComp->Corridor.IsValid())
 		{

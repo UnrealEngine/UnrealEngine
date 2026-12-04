@@ -187,7 +187,6 @@ bool FNavCorridorTestingLibrary_FollowGoalCorridor::RunTest(const FString& Param
 		return false;
 	}
 
-	// GoalActor before the follow flag: UpdateTests dereferences GoalActor when following
 	if (!SetGoalActor(*this, *Follower, GoalComponent->GetOwner()) || !SetBoolInput(*this, *Follower, TEXT("bFollowPathOnGoalCorridor"), true))
 	{
 		return false;
@@ -199,6 +198,53 @@ bool FNavCorridorTestingLibrary_FollowGoalCorridor::RunTest(const FString& Param
 	TestNotEqual(TEXT("Look-ahead computed"), Result.LookAheadLocation, FNavigationSystem::InvalidLocation);
 	TestNotEqual(TEXT("Clamped look-ahead computed"), Result.ClampedLookAheadLocation, FNavigationSystem::InvalidLocation);
 	TestTrue(TEXT("The nearest location lies near the goal's corridor"), FVector::Dist2D(Result.NearestPathLocation, EdgeNorth) < 400.0);
+
+	if (!SetBoolInput(*this, *Follower, TEXT("bFollowPathOnGoalCorridor"), false))
+	{
+		return false;
+	}
+	Follower->UpdateTests();
+
+	TestFalse(TEXT("Turning follow off clears the nearest location"), Follower->GetNearestPathLocation().IsValid());
+	TestFalse(TEXT("Turning follow off clears the look-ahead"), Follower->GetLookAheadPathLocation().IsValid());
+	TestEqual(TEXT("Turning follow off clears the clamped look-ahead"), Follower->GetClampedLookAheadLocation(), FNavigationSystem::InvalidLocation);
+	const FNavCorridorTestingResult ResultAfterOff = ReadResult(*this, Follower);
+	TestEqual(TEXT("No nearest location after follow is turned off"), ResultAfterOff.NearestPathLocation, FNavigationSystem::InvalidLocation);
+	TestEqual(TEXT("No look-ahead after follow is turned off"), ResultAfterOff.LookAheadLocation, FNavigationSystem::InvalidLocation);
+	TestEqual(TEXT("No clamped look-ahead after follow is turned off"), ResultAfterOff.ClampedLookAheadLocation, FNavigationSystem::InvalidLocation);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavCorridorTestingLibrary_FollowWithoutGoalActor,
+	"System.Navigation.NavCorridor.Scripting.FollowWithoutGoalActor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavCorridorTestingLibrary_FollowWithoutGoalActor::RunTest(const FString& Parameters)
+{
+	using namespace UE::NavCorridor::TestUtils;
+
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return Environment.bSkipped;
+	}
+
+	// with no goal actor the component follows its own corridor, and a path to its own location is a single point that builds none
+	UNavCorridorTestingComponent* Component = SpawnTestingComponent(*this, *Environment.World, CornerSouthWest);
+	if (!Component || !SetBoolInput(*this, *Component, TEXT("bFollowPathOnGoalCorridor"), true))
+	{
+		return false;
+	}
+	Component->UpdateTests();
+
+	if (!TestTrue(TEXT("The path query ran"), Component->GetPath().IsValid()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("A path to its own location builds no corridor"), Component->GetCorridor().IsValid());
+	const FNavCorridorTestingResult Result = ReadResult(*this, Component);
+	TestEqual(TEXT("No nearest location without a corridor to follow"), Result.NearestPathLocation, FNavigationSystem::InvalidLocation);
 
 	return !HasAnyErrors();
 }
