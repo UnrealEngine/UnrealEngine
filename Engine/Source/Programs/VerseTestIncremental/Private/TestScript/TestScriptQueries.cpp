@@ -22,10 +22,21 @@
 #include <cstdlib>
 
 // 1 - initial version
-static const FQueryRegistration GTestAssertTextQueryRegistration(&TestAssertTextQuery, "TestAssertTextQuery", 1);
+static constexpr uint32 GTestAssertTextQueryVersion = 1;
+
 // 1 - initial version
 // 2 - filters the script for the Verse VM
-static const FQueryRegistration GTestScriptQueryRegistration(&TestScriptQuery, "TestScriptQuery", 2);
+static constexpr uint32 GTestScriptQueryVersion = 2;
+
+static void RegisterTestScriptQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&TestAssertTextQuery, "TestAssertTextQuery")
+		.SetVersion(GTestAssertTextQueryVersion);
+
+	Session.RegisterQuery(&TestScriptQuery, "TestScriptQuery")
+		.SetVersion(GTestScriptQueryVersion);
+}
+static const FQueryRegistrar GTestScriptQueriesRegistrar(&RegisterTestScriptQueries);
 
 static bool HoldsOnlyStrings(const VerseLegacy::Verse::Vst::Clause& Clause)
 {

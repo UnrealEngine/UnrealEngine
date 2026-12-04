@@ -9,7 +9,8 @@
 class FQueryContext final : public IQueryContext
 {
 public:
-	FQueryContext(IQuerySession& InSession, const FIoHash& InQueryIdentity);
+	FQueryContext(IQuerySession& InSession, const FIoHash& InQueryIdentity, const FQueryRegistration& InRegistration);
+	virtual ~FQueryContext() override;
 
 	FQueryContext(const FQueryContext&) = delete;
 	FQueryContext& operator=(const FQueryContext&) = delete;
@@ -27,6 +28,9 @@ public:
 
 	virtual void Suspend(const TQueryHandleUntyped& WaitingOnHandle) override;
 
+	// Call when the query returns
+	void DestroyQueryData();
+
 	// Handles the query read, each once, in the order it first read them
 	TArray<FOpenedHandle> OpenedHandles;
 
@@ -43,6 +47,7 @@ public:
 	uint32 NumHandles = 1;
 
 protected:
+	virtual const void* GetQueryData(const FDataItemType* Type) override;
 	virtual FIoHash CreateHandleIdentity() override;
 
 private:
@@ -53,4 +58,15 @@ private:
 
 	// Identity of the query that runs in the context
 	const FIoHash QueryIdentity;
+
+	const FQueryRegistration& Registration;
+
+	struct FLoadedQueryData
+	{
+		const FDataItemType* Type = nullptr;
+		void* Object = nullptr;
+	};
+
+	// What GetQueryData loaded, each type once
+	TArray<FLoadedQueryData> LoadedQueryData;
 };

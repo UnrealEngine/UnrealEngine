@@ -20,7 +20,14 @@
 // 4 - FBuildRecord carries every glitch of the build
 // 5 - makes the source project from the project layout query
 // 7 - reads a package's settings and files from their own handles
-static const FQueryRegistration GBuildQueryRegistration(&BuildQuery, "BuildQuery", 7);
+static constexpr uint32 GBuildQueryVersion = 7;
+
+static void RegisterBuildQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&BuildQuery, "BuildQuery")
+		.SetVersion(GBuildQueryVersion);
+}
+static const FQueryRegistrar GBuildQueriesRegistrar(&RegisterBuildQueries);
 
 FBuildHost* GCurrentBuildHost = nullptr;
 

@@ -9,9 +9,20 @@
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 
 // 1 - initial version
-static const FQueryRegistration GProjectModulesQueryRegistration(&ProjectModulesQuery, "ProjectModulesQuery", 1);
+static constexpr uint32 GProjectModulesQueryVersion = 1;
+
 // 1 - initial version
-static const FQueryRegistration GModulePartsQueryRegistration(&ModulePartsQuery, "ModulePartsQuery", 1);
+static constexpr uint32 GModulePartsQueryVersion = 1;
+
+static void RegisterModuleQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&ProjectModulesQuery, "ProjectModulesQuery")
+		.SetVersion(GProjectModulesQueryVersion);
+
+	Session.RegisterQuery(&ModulePartsQuery, "ModulePartsQuery")
+		.SetVersion(GModulePartsQueryVersion);
+}
+static const FQueryRegistrar GModuleQueriesRegistrar(&RegisterModuleQueries);
 
 // Index of the first element whose Member is not less than Value. Algo::LowerBound is ambiguous on uLang types.
 template <typename TElement, typename TValue>

@@ -4,6 +4,7 @@
 
 #include "QueryEngine/QueryArguments.h"
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "IO/IoHash.h"
@@ -15,6 +16,7 @@
 #include <utility>
 
 class IQueryContext;
+class IQuerySession;
 
 // Calls the query function at the address. Arguments is the Ness blob of its TQueryArguments.
 using FQueryInvoker = void(UPTRINT Function, IQueryContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments);
@@ -25,31 +27,52 @@ enum class EQueryValidation : uint8
 	External,     // Opens nothing the session tracks. Out of date when the host says so, see IQuerySession::BeginSession.
 };
 
-// Names a query function. Declare one static instance beside each query.
+// What a session knows of one query function. IQuerySession::RegisterQuery makes it and returns it, for the setters
+// to be chained.
 class FQueryRegistration
 {
 public:
 	template <typename TOutput, typename... TInputs>
-	FQueryRegistration(void (*InFunction)(IQueryContext&, TOutput, TInputs...), const ANSICHAR* InName, uint32 InVersion, EQueryValidation InValidation = EQueryValidation::Dependencies)
+	FQueryRegistration(void (*InFunction)(IQueryContext&, TOutput, TInputs...), const ANSICHAR* InName)
 		: Name(InName)
-		, Version(InVersion)
-		, Validation(InValidation)
 		, BaseIdentity(MakeBaseIdentity(InName, DescribeSignature<TOutput, TInputs...>()))
 		, Function(reinterpret_cast<UPTRINT>(InFunction))
 		, Invoke(&InvokeFunction<TOutput, TInputs...>)
 	{
-		Register();
 	}
 
 	FQueryRegistration(const FQueryRegistration&) = delete;
 	FQueryRegistration& operator=(const FQueryRegistration&) = delete;
 
+	// Required. Bump when the query's code changes.
+	FQueryRegistration& SetVersion(uint32 InVersion);
+
+	// See EQueryValidation::External
+	FQueryRegistration& SetExternal();
+
+	// Gives the query a struct that it reads with IQueryContext::GetQueryData: what it uses that is compiled into the
+	// program, such as a table. One per type. The struct's saved bytes are kept, not the struct.
+	template <Ness::CttiReflected TData>
+	FQueryRegistration& AddData(const TData& InData)
+	{
+		AddDataBytes(&TDataItemType<TData>, SaveNessBlob(InData));
+		return *this;
+	}
+
+	// Makes ReuseResult. The setters cannot be called after it.
+	void Close();
+
+	uint32 GetVersion() const { return Version; }
+	EQueryValidation GetValidation() const { return Validation; }
+
+	// Hash of the version, and of the type name and saved bytes of each struct of data. Not part of the identity.
+	// A result is reused only while this is what it was when the query ran.
+	const FIoHash& GetReuseResult() const;
+
+	// The saved bytes of the struct of the type. Asserts if none was added.
+	FMemoryView GetDataBytes(const FDataItemType* Type) const;
+
 	const ANSICHAR* const Name;
-
-	// Bump when the query's code changes
-	const uint32 Version;
-
-	const EQueryValidation Validation;
 
 	// Hash of the name and the signature. The start of the identity of every execution of this query.
 	const FIoHash BaseIdentity;
@@ -88,17 +111,45 @@ private:
 
 	static FIoHash MakeBaseIdentity(const ANSICHAR* Name, const FString& Signature);
 
-	void Register() const;
+	void AddDataBytes(const FDataItemType* Type, TArray64<uint8>&& Bytes);
+
+	struct FData
+	{
+		const FDataItemType* Type = nullptr;
+
+		// The Ness blob of the struct
+		TArray64<uint8> Bytes;
+	};
+
+	// Zero until it is set
+	uint32 Version = 0;
+
+	EQueryValidation Validation = EQueryValidation::Dependencies;
+
+	// One per type
+	TArray<FData> Data;
+
+	FIoHash ReuseResult;
+	bool bClosed = false;
 };
 
-// Asserts if the function was never registered.
-const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function);
-
-// Null if no registered query has this base identity.
-const FQueryRegistration* FindQueryRegistrationByBaseIdentity(const FIoHash& BaseIdentity);
-
-template <typename TFunction>
-const FQueryRegistration& FindQueryRegistration(TFunction* Function)
+// Names a function that registers queries with IQuerySession::RegisterQuery. Every session calls it when it is created.
+// Declare one static instance in each file of queries.
+class FQueryRegistrar
 {
-	return FindQueryRegistrationByAddress(reinterpret_cast<UPTRINT>(Function));
-}
+public:
+	using FRegisterQueries = void(IQuerySession& Session);
+
+	explicit FQueryRegistrar(FRegisterQueries* InRegisterQueries);
+
+	FQueryRegistrar(const FQueryRegistrar&) = delete;
+	FQueryRegistrar& operator=(const FQueryRegistrar&) = delete;
+
+	// The first of every registrar of the process, null if there is none
+	static const FQueryRegistrar* GetFirst();
+
+	FRegisterQueries* const RegisterQueries;
+
+	// Null for the last
+	const FQueryRegistrar* const Next;
+};

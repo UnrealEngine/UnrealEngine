@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Compiler/BuiltInQueries.h"
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/ModuleQueries.h"
 #include "NessCtti.h"
@@ -94,8 +95,11 @@ struct FModuleMember
 
 	// A directory submodule has the name
 	bool bSubmodule = false;
+
+	// The built-in definition of the name, null if there is none
+	TQueryHandle<FBuiltInDefinition> BuiltIn;
 };
-NESS_REFLECT_STRUCT(, FModuleMember, void, Name, Declarations, bSubmodule);
+NESS_REFLECT_STRUCT(, FModuleMember, void, Name, Declarations, bSubmodule, BuiltIn);
 
 struct FModuleMembers
 {
@@ -104,6 +108,10 @@ struct FModuleMembers
 };
 NESS_REFLECT_STRUCT(, FModuleMembers, void, Members);
 
-// The named top-level members of the snippets of Module, and its directory submodules.
+// The named top-level members of the snippets of Module, its directory submodules, and the built-in definitions if it is their module.
 // Not the members of a part that is compiled from a digest.
 void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> OutHandle, TQueryHandle<FModuleParts> Module);
+
+// What Module has of Name: its entry in ModuleMembersQuery's output, or one with only the name if there is none.
+// Its content changes only when what the module has of that name does, not when another name is added or removed.
+void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutHandle, TQueryHandle<FModuleParts> Module, uLang::CUTF8String Name);

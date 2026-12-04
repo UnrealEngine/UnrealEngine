@@ -13,7 +13,14 @@
 // 1 - initial version
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
 // 3 - forwards to the parse output when the snippet has errors
-static const FQueryRegistration GFilterSnippetQueryRegistration(&FilterSnippetQuery, "FilterSnippetQuery", 3);
+static constexpr uint32 GFilterSnippetQueryVersion = 3;
+
+static void RegisterFilterQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&FilterSnippetQuery, "FilterSnippetQuery")
+		.SetVersion(GFilterSnippetQueryVersion);
+}
+static const FQueryRegistrar GFilterQueriesRegistrar(&RegisterFilterQueries);
 
 void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
 {

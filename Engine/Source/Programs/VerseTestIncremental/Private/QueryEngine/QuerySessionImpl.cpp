@@ -9,6 +9,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CString.h"
 #include "Templates/UnrealTemplate.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseQuerySession, Display, All);
@@ -23,6 +24,56 @@ FQuerySession::FQuerySession(IQueryFileSystem& InFileSystem)
 {
 	check(GCurrentQuerySession == nullptr);
 	GCurrentQuerySession = this;
+
+	RegisterQueries();
+}
+
+void FQuerySession::RegisterQueries()
+{
+	bRegistering = true;
+	for (const FQueryRegistrar* Registrar = FQueryRegistrar::GetFirst(); Registrar != nullptr; Registrar = Registrar->Next)
+	{
+		Registrar->RegisterQueries(*this);
+	}
+	bRegistering = false;
+
+	for (const TPair<FIoHash, TUniquePtr<FQueryRegistration>>& Registration : Registrations)
+	{
+		Registration.Value->Close();
+	}
+}
+
+FQueryRegistration& FQuerySession::AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration)
+{
+	checkf(bRegistering, TEXT("Query `%hs` was registered outside the function of an FQueryRegistrar."), Registration->Name);
+	checkf(!RegistrationsByAddress.Contains(Registration->Function), TEXT("Query `%hs` was registered twice."), Registration->Name);
+	for (const TPair<FIoHash, TUniquePtr<FQueryRegistration>>& Existing : Registrations)
+	{
+		checkf(FCStringAnsi::Strcmp(Existing.Value->Name, Registration->Name) != 0, TEXT("Two queries are registered as `%hs`."), Registration->Name);
+	}
+
+	RegistrationsByAddress.Add(Registration->Function, Registration.Get());
+	const FIoHash BaseIdentity = Registration->BaseIdentity;
+	return *Registrations.Add(BaseIdentity, MoveTemp(Registration));
+}
+
+const FQueryRegistration& FQuerySession::FindQueryRegistrationByAddress(UPTRINT Function)
+{
+	const FQueryRegistration* const* Registration = RegistrationsByAddress.Find(Function);
+	if (Registration == nullptr)
+	{
+		// Logged first: a failed check prints nothing in this host.
+		UE_LOGF(LogVerseQuerySession, Error, "A query function was requested that no FQueryRegistrar registers.");
+	}
+	check(Registration != nullptr);
+
+	return **Registration;
+}
+
+const FQueryRegistration* FQuerySession::FindRegistration(const FIoHash& BaseIdentity) const
+{
+	const TUniquePtr<FQueryRegistration>* Registration = Registrations.Find(BaseIdentity);
+	return Registration != nullptr ? Registration->Get() : nullptr;
 }
 
 FQuerySession::~FQuerySession()
@@ -51,7 +102,7 @@ void FQuerySession::BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries
 	check(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty() && ReadyToExecute.IsEmpty());
 
 	DestroyLiveObjects();
-	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes, TSet<FIoHash>(ChangedExternalQueries));
+	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes, Registrations, TSet<FIoHash>(ChangedExternalQueries));
 }
 
 TArray<FExternalQuery> FQuerySession::GetExternalQueries() const
@@ -65,9 +116,9 @@ TArray<FExternalQuery> FQuerySession::GetExternalQueries() const
 			continue;
 		}
 
-		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
+		const FQueryRegistration* Registration = FindRegistration(Record.Request.BaseIdentity);
 		check(Registration != nullptr);
-		if (Registration->Validation == EQueryValidation::External)
+		if (Registration->GetValidation() == EQueryValidation::External)
 		{
 			Queries.Add(FExternalQuery{Record.Request.Identity, Record.Request.BaseIdentity, MakeMemoryView(Record.Request.Arguments)});
 		}
@@ -104,6 +155,7 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 			FQueryResult& Result = Executing->Record.Result;
 			Result = FQueryResult();
 			Result.NumHandles = Executing->Context.NumHandles;
+			Result.ReuseResult = Executing->Registration.GetReuseResult();
 
 			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
 			{
@@ -116,7 +168,7 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 				if (!bFinalized)
 				{
 					// Logged first: a failed check prints nothing in this host.
-					const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Executing->Record.Request.BaseIdentity);
+					const FQueryRegistration* Registration = &Executing->Registration;
 					UE_LOGF(LogVerseQuerySession, Error, "Query %hs returned without finalizing its handle %u, %ls.",
 						Registration != nullptr ? Registration->Name : "<unregistered>", Index, *LexToString(OwnIdentity));
 				}
@@ -167,7 +219,9 @@ void FQuerySession::StartReadyPendingQueries()
 		if (AreInputsFilled(Record.Request))
 		{
 			Record.State = EQueryExecutionState::Executing;
-			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(Record, *this));
+			const FQueryRegistration* Registration = FindRegistration(Record.Request.BaseIdentity);
+			check(Registration != nullptr);
+			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(Record, *this, *Registration));
 			PendingQueries.RemoveAt(Index);
 		}
 		else

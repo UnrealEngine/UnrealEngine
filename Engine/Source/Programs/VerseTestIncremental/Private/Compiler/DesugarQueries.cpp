@@ -19,15 +19,34 @@
 
 // 1 - initial version
 // 2 - the nodes of the Ast have ids
-static const FQueryRegistration GDesugarSnippetQueryRegistration(&DesugarSnippetQuery, "DesugarSnippetQuery", 2);
+static constexpr uint32 GDesugarSnippetQueryVersion = 2;
+
 // 1 - initial version
 // 2 - takes the module's own layout handle
-static const FQueryRegistration GDesugarModuleQueryRegistration(&DesugarModuleQuery, "DesugarModuleQuery", 2);
+static constexpr uint32 GDesugarModuleQueryVersion = 2;
+
 // 1 - initial version
-static const FQueryRegistration GDesugarPackageQueryRegistration(&DesugarPackageQuery, "DesugarPackageQuery", 1);
+static constexpr uint32 GDesugarPackageQueryVersion = 1;
+
 // 1 - initial version
 // 2 - takes the build's dialect: in a BPVerse build every package is BPVerse
-static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProjectQuery, "DesugarProjectQuery", 2);
+static constexpr uint32 GDesugarProjectQueryVersion = 2;
+
+static void RegisterDesugarQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&DesugarSnippetQuery, "DesugarSnippetQuery")
+		.SetVersion(GDesugarSnippetQueryVersion);
+
+	Session.RegisterQuery(&DesugarModuleQuery, "DesugarModuleQuery")
+		.SetVersion(GDesugarModuleQueryVersion);
+
+	Session.RegisterQuery(&DesugarPackageQuery, "DesugarPackageQuery")
+		.SetVersion(GDesugarPackageQueryVersion);
+
+	Session.RegisterQuery(&DesugarProjectQuery, "DesugarProjectQuery")
+		.SetVersion(GDesugarProjectQueryVersion);
+}
+static const FQueryRegistrar GDesugarQueriesRegistrar(&RegisterDesugarQueries);
 
 const VerseInc::CExpressionBase* SAstNodeRef::Get() const
 {

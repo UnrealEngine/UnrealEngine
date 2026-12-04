@@ -18,7 +18,14 @@
 
 // 1 - initial version
 // 2 - gives the toolchain the build's dialect
-static const FQueryRegistration GSemanticBuildQueryRegistration(&SemanticBuildQuery, "SemanticBuildQuery", 2);
+static constexpr uint32 GSemanticBuildQueryVersion = 2;
+
+static void RegisterSemanticQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&SemanticBuildQuery, "SemanticBuildQuery")
+		.SetVersion(GSemanticBuildQueryVersion);
+}
+static const FQueryRegistrar GSemanticQueriesRegistrar(&RegisterSemanticQueries);
 
 /** Gives every source snippet its Vst from the parse and filter queries, and reports their glitches */
 static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourceProject& Project, const FBuildSettings& Settings, VerseLegacy::CDiagnostics& Diagnostics)

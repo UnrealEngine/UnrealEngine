@@ -10,7 +10,8 @@ Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build a
 - Use `sema`, `legacybuild` and `legacyast`. Do not use `build`: it runs the Legacy analyzer too, but on Vsts from the parse and filter queries, so it is not independent of them.
 - One small piece per run, then stop for Mike to look. Where a step has more than one reasonable shape, recommend one and ask.
 - Queries and handles only: no stages, no deferred tasks, no in-place Ast mutation.
-- Each query version bump gets a `// N - what changed` line.
+- Each query version bump gets a `// N - what changed` line above the version's named constant.
+- A query reads no global data. A constant or table it needs is given to its registration with `AddData` and read with `Context.GetQueryData<T>()`.
 - Leave no throwaway host commands behind.
 
 ## Steps
@@ -52,9 +53,9 @@ For `Base<public>:int = 10`.
 | # | Piece | State |
 |---|---|---|
 | 0 | Declaration of `Base`, and the member list of its module | done |
-| 1 | Built-in definitions no source file declares (`int`, `public`), behind a query | not started |
-| 2 | Name entry per (scope, name) | not started |
-| 3 | Name lookup from a scope: the module, then what it sees implicitly | not started |
+| 1 | Built-in definitions no source file declares (`int`, `public`), behind a query | done: names and kinds, no types |
+| 2 | Name entry per (scope, name) | done for a module scope |
+| 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope, nothing chosen |
 | 4 | Type of a data definition: resolve `int` | not started |
 | 5 | Access level of a definition: resolve `<public>` | not started |
 | 6 | Initializer: type `10` against the definition's type | not started |
@@ -78,11 +79,25 @@ CExprDataDefinition:   Definition(5,1,5,22)   ResultType := int   DataMember := 
 Queries:
 
 ```
-65574957  module /incremental.test/Minimal/Main, 1 parts
+8ef86610  module /incremental.test/Minimal/Main, 1 parts
 c00fdc5b  .../TestProjects/Minimal/Main/Main.verse
   26c501b8  5:1  data  Base
-  member (/incremental.test/Minimal/Main:)Base  data
+    e0486dd3  lookup public: (/Verse.org/Verse:)public  built-in access level
+    db67df8c  lookup int: (/Verse.org/Verse:)int  built-in type alias
+  2d2b3e80  name Base
+    member (/incremental.test/Minimal/Main:)Base  data
 ```
+
+And from `sema Verse/Verse`, two of the 19 built-in members of `/Verse.org/Verse`:
+
+```
+caa6423b  name int
+  c91bb04e  member (/Verse.org/Verse:)int  built-in type alias
+ff8e6869  name public
+  6c8ff4a1  member (/Verse.org/Verse:)public  built-in access level
+```
+
+The lookups find the definitions `int` and `public` mean. Nothing gives `Base` a type or an access level from them yet, so the table below is unchanged.
 
 | Legacy fact | `sema` |
 |---|---|

@@ -14,12 +14,94 @@
 
 // 1 - initial version
 // 2 - takes the module the member is in, and outputs it
-static const FQueryRegistration GDeclarationQueryRegistration(&DeclarationQuery, "DeclarationQuery", 2);
+// 3 - reads the words that decide a kind from its data
+static constexpr uint32 GDeclarationQueryVersion = 3;
+
 // 1 - initial version
 // 2 - takes the module the snippet is in
-static const FQueryRegistration GSnippetDeclarationsQueryRegistration(&SnippetDeclarationsQuery, "SnippetDeclarationsQuery", 2);
+static constexpr uint32 GSnippetDeclarationsQueryVersion = 2;
+
 // 1 - initial version
-static const FQueryRegistration GModuleMembersQueryRegistration(&ModuleMembersQuery, "ModuleMembersQuery", 1);
+// 2 - lists the built-in definitions
+// 3 - reads the module of the built-in definitions from its data
+static constexpr uint32 GModuleMembersQueryVersion = 3;
+
+// 1 - initial version
+static constexpr uint32 GModuleMemberQueryVersion = 1;
+
+// The words of the language that decide what a member declares
+struct FDeclarationWords
+{
+	// A call of one of these is a type: `subtype`, `tuple`
+	TArray<uLang::CUTF8String> TypeCalls;
+
+	// A call of one of these is a type unless a definition of that name is in scope: the `castable_subtype` family
+	TArray<uLang::CUTF8String> TypeUnlessDefinedCalls;
+
+	// `generator`
+	uLang::CUTF8String GeneratorCall;
+
+	// `import`
+	uLang::CUTF8String ImportCall;
+
+	// A macro of one of these is a type: `class`, `struct` and the like
+	TArray<uLang::CUTF8String> TypeMacros;
+
+	// `using`
+	uLang::CUTF8String UsingMacro;
+
+	// `block`
+	uLang::CUTF8String BlockMacro;
+
+	// `assert keep`
+	uLang::CUTF8String AssertKeepMacro;
+};
+NESS_REFLECT_STRUCT(, FDeclarationWords, void, TypeCalls, TypeUnlessDefinedCalls, GeneratorCall, ImportCall, TypeMacros, UsingMacro, BlockMacro, AssertKeepMacro);
+
+// From the reserved symbols of the legacy compiler
+static FDeclarationWords MakeDeclarationWords()
+{
+	using namespace VerseInc;
+
+	FDeclarationWords Words;
+	for (const EReservedSymbol Symbol : {EReservedSymbol::Subtype, EReservedSymbol::Tuple})
+	{
+		Words.TypeCalls.Add(GetReservedSymbol(Symbol));
+	}
+	for (const EReservedSymbol Symbol : {EReservedSymbol::CastableSubtype, EReservedSymbol::ConcreteSubtype, EReservedSymbol::CastableConcreteSubtype})
+	{
+		Words.TypeUnlessDefinedCalls.Add(GetReservedSymbol(Symbol));
+	}
+	Words.GeneratorCall = GetReservedSymbol(EReservedSymbol::Generator);
+	Words.ImportCall = GetReservedSymbol(EReservedSymbol::Import);
+	for (const EReservedSymbol Symbol : {EReservedSymbol::Enum, EReservedSymbol::Interface, EReservedSymbol::Class, EReservedSymbol::Module,
+			 EReservedSymbol::Struct, EReservedSymbol::Type, EReservedSymbol::Union, EReservedSymbol::Scoped})
+	{
+		Words.TypeMacros.Add(GetReservedSymbol(Symbol));
+	}
+	Words.UsingMacro = GetReservedSymbol(EReservedSymbol::Using);
+	Words.BlockMacro = GetReservedSymbol(EReservedSymbol::Block);
+	Words.AssertKeepMacro = "assert keep";
+	return Words;
+}
+
+static void RegisterDeclarationQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&DeclarationQuery, "DeclarationQuery")
+		.SetVersion(GDeclarationQueryVersion)
+		.AddData(MakeDeclarationWords());
+
+	Session.RegisterQuery(&SnippetDeclarationsQuery, "SnippetDeclarationsQuery")
+		.SetVersion(GSnippetDeclarationsQueryVersion);
+
+	Session.RegisterQuery(&ModuleMembersQuery, "ModuleMembersQuery")
+		.SetVersion(GModuleMembersQueryVersion)
+		.AddData(MakeBuiltInModule());
+
+	Session.RegisterQuery(&ModuleMemberQuery, "ModuleMemberQuery")
+		.SetVersion(GModuleMemberQueryVersion);
+}
+static const FQueryRegistrar GDeclarationQueriesRegistrar(&RegisterDeclarationQueries);
 
 const char* ToString(EDeclarationKind Kind)
 {
@@ -52,17 +134,29 @@ const CExprIdentifierUnresolved* AsUnresolvedIdentifier(const CExpressionBase& E
 }
 
 // As IsIdentifierSymbol of the legacy analyzer
-bool IsPlainIdentifier(const CExpressionBase& Expression, EReservedSymbol Symbol)
+bool IsPlainIdentifier(const CExpressionBase& Expression, const uLang::CUTF8String& Word)
 {
 	const CExprIdentifierUnresolved* Identifier = AsUnresolvedIdentifier(Expression);
 	return Identifier != nullptr
 		&& !Identifier->Context()
 		&& !Identifier->Qualifier()
-		&& Identifier->_Symbol.GetText() == GetReservedSymbol(Symbol);
+		&& Identifier->_Symbol.GetText() == Word.ToStringView();
+}
+
+bool IsPlainIdentifier(const CExpressionBase& Expression, const ::TArray<uLang::CUTF8String>& Words)
+{
+	for (const uLang::CUTF8String& Word : Words)
+	{
+		if (IsPlainIdentifier(Expression, Word))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // The kind the value of a definition gives it, or Data if it gives none
-EDeclarationKind GetValueKind(const CExpressionBase& Value)
+EDeclarationKind GetValueKind(const CExpressionBase& Value, const FDeclarationWords& Words)
 {
 	const EAstNodeType NodeType = Value.GetNodeType();
 	if (NodeType == EAstNodeType::Invoke_ArrayFormer
@@ -79,21 +173,19 @@ EDeclarationKind GetValueKind(const CExpressionBase& Value)
 	if (NodeType == EAstNodeType::Invoke_Invocation)
 	{
 		const CExpressionBase& Callee = *static_cast<const CExprInvocation&>(Value).GetCallee();
-		if (IsPlainIdentifier(Callee, EReservedSymbol::Subtype) || IsPlainIdentifier(Callee, EReservedSymbol::Tuple))
+		if (IsPlainIdentifier(Callee, Words.TypeCalls))
 		{
 			return EDeclarationKind::TypeDefinition;
 		}
-		if (IsPlainIdentifier(Callee, EReservedSymbol::CastableSubtype)
-			|| IsPlainIdentifier(Callee, EReservedSymbol::ConcreteSubtype)
-			|| IsPlainIdentifier(Callee, EReservedSymbol::CastableConcreteSubtype))
+		if (IsPlainIdentifier(Callee, Words.TypeUnlessDefinedCalls))
 		{
 			return EDeclarationKind::TypeUnlessDefined;
 		}
-		if (IsPlainIdentifier(Callee, EReservedSymbol::Generator))
+		if (IsPlainIdentifier(Callee, Words.GeneratorCall))
 		{
 			return EDeclarationKind::TypeIfGenerators;
 		}
-		if (IsPlainIdentifier(Callee, EReservedSymbol::Import))
+		if (IsPlainIdentifier(Callee, Words.ImportCall))
 		{
 			return EDeclarationKind::Import;
 		}
@@ -102,14 +194,9 @@ EDeclarationKind GetValueKind(const CExpressionBase& Value)
 
 	if (NodeType == EAstNodeType::MacroCall)
 	{
-		const CExpressionBase& Name = *static_cast<const CExprMacroCall&>(Value).Name();
-		for (const EReservedSymbol Macro : {EReservedSymbol::Enum, EReservedSymbol::Interface, EReservedSymbol::Class, EReservedSymbol::Module,
-				 EReservedSymbol::Struct, EReservedSymbol::Type, EReservedSymbol::Union, EReservedSymbol::Scoped})
+		if (IsPlainIdentifier(*static_cast<const CExprMacroCall&>(Value).Name(), Words.TypeMacros))
 		{
-			if (IsPlainIdentifier(Name, Macro))
-			{
-				return EDeclarationKind::TypeDefinition;
-			}
+			return EDeclarationKind::TypeDefinition;
 		}
 	}
 
@@ -117,7 +204,7 @@ EDeclarationKind GetValueKind(const CExpressionBase& Value)
 }
 
 // As TryAnalyzeDefinitionLhs and the choice AnalyzeDefinition makes in the legacy analyzer, for a definition at module scope
-void DeclareDefinition(const CExprDefinition& Definition, FDeclaration& Declaration)
+void DeclareDefinition(const CExprDefinition& Definition, const FDeclarationWords& Words, FDeclaration& Declaration)
 {
 	if (!Definition.Element())
 	{
@@ -180,7 +267,7 @@ void DeclareDefinition(const CExprDefinition& Definition, FDeclaration& Declarat
 		return;
 	}
 
-	Declaration.Kind = Definition.Value() ? GetValueKind(*Definition.Value()) : EDeclarationKind::Data;
+	Declaration.Kind = Definition.Value() ? GetValueKind(*Definition.Value(), Words) : EDeclarationKind::Data;
 	if (Declaration.Kind == EDeclarationKind::Data && !Definition.ValueDomain())
 	{
 		Declaration.Kind = EDeclarationKind::TypeAlias;
@@ -188,7 +275,7 @@ void DeclareDefinition(const CExprDefinition& Definition, FDeclaration& Declarat
 }
 
 // As AnalyzeDefinitionExpression of the legacy analyzer
-EDeclarationKind GetMacroKind(const CExprMacroCall& MacroCall)
+EDeclarationKind GetMacroKind(const CExprMacroCall& MacroCall, const FDeclarationWords& Words)
 {
 	const CExprIdentifierUnresolved* Name = AsUnresolvedIdentifier(*MacroCall.Name());
 	if (Name == nullptr)
@@ -197,15 +284,15 @@ EDeclarationKind GetMacroKind(const CExprMacroCall& MacroCall)
 	}
 
 	const uLang::CUTF8StringView Text = Name->_Symbol.GetText();
-	if (Text == GetReservedSymbol(EReservedSymbol::Using))
+	if (Text == Words.UsingMacro.ToStringView())
 	{
 		return EDeclarationKind::Using;
 	}
-	if (Text == GetReservedSymbol(EReservedSymbol::Block))
+	if (Text == Words.BlockMacro.ToStringView())
 	{
 		return EDeclarationKind::Block;
 	}
-	if (Text == "assert keep")
+	if (Text == Words.AssertKeepMacro.ToStringView())
 	{
 		return EDeclarationKind::AssertKeep;
 	}
@@ -214,15 +301,15 @@ EDeclarationKind GetMacroKind(const CExprMacroCall& MacroCall)
 } // namespace
 
 // What the member of a snippet's Ast declares
-static void DeclareMember(const CExpressionBase& Member, FDeclaration& Declaration)
+static void DeclareMember(const CExpressionBase& Member, const FDeclarationWords& Words, FDeclaration& Declaration)
 {
 	if (Member.GetNodeType() == EAstNodeType::Definition)
 	{
-		DeclareDefinition(static_cast<const CExprDefinition&>(Member), Declaration);
+		DeclareDefinition(static_cast<const CExprDefinition&>(Member), Words, Declaration);
 	}
 	else if (Member.GetNodeType() == EAstNodeType::MacroCall)
 	{
-		Declaration.Kind = GetMacroKind(static_cast<const CExprMacroCall&>(Member));
+		Declaration.Kind = GetMacroKind(static_cast<const CExprMacroCall&>(Member), Words);
 	}
 }
 } // namespace VerseInc
@@ -235,7 +322,7 @@ void DeclarationQuery(IQueryContext& Context, TOutputHandle<FDeclaration> OutHan
 	FDeclaration Declaration;
 	Declaration.Node = Member;
 	Declaration.Parent = Parent;
-	VerseInc::DeclareMember(*Node, Declaration);
+	VerseInc::DeclareMember(*Node, *Context.GetQueryData<FDeclarationWords>(), Declaration);
 	OutHandle.Finalize(MoveTemp(Declaration));
 }
 
@@ -267,9 +354,9 @@ void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDecl
 	OutHandle.Finalize(MoveTemp(Result));
 }
 
-static FModuleMember& FindOrAddMember(TArray<FModuleMember>& Members, const uLang::CUTF8String& Name)
+// Index of the first member whose name is not less than Name. Algo::LowerBound is ambiguous on uLang types.
+static int32 FindMemberIndex(const TArray<FModuleMember>& Members, const uLang::CUTF8String& Name)
 {
-	// Algo::LowerBound is ambiguous on uLang types
 	int32 Index = 0;
 	for (int32 End = Members.Num(); Index < End;)
 	{
@@ -283,6 +370,12 @@ static FModuleMember& FindOrAddMember(TArray<FModuleMember>& Members, const uLan
 			End = Middle;
 		}
 	}
+	return Index;
+}
+
+static FModuleMember& FindOrAddMember(TArray<FModuleMember>& Members, const uLang::CUTF8String& Name)
+{
+	const int32 Index = FindMemberIndex(Members, Name);
 	if (!Members.IsValidIndex(Index) || Members[Index].Name != Name)
 	{
 		Members.InsertDefaulted(Index);
@@ -322,5 +415,30 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 		FindOrAddMember(Result.Members, Submodule).bSubmodule = true;
 	}
 
+	if (Parts->Path == Context.GetQueryData<FBuiltInModule>()->Path)
+	{
+		for (const FBuiltInDefinition& BuiltIn : Context.Execute(BuiltInTableQuery).Get()->Definitions)
+		{
+			FindOrAddMember(Result.Members, BuiltIn.Name).BuiltIn = Context.Execute(BuiltInDefinitionQuery, BuiltIn.Name);
+		}
+	}
+
+	OutHandle.Finalize(MoveTemp(Result));
+}
+
+void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutHandle, TQueryHandle<FModuleParts> Module, uLang::CUTF8String Name)
+{
+	const TArray<FModuleMember>& Members = Context.Execute(ModuleMembersQuery, Module).Get()->Members;
+
+	FModuleMember Result;
+	const int32 Index = FindMemberIndex(Members, Name);
+	if (Members.IsValidIndex(Index) && Members[Index].Name == Name)
+	{
+		Result = Members[Index];
+	}
+	else
+	{
+		Result.Name = Name;
+	}
 	OutHandle.Finalize(MoveTemp(Result));
 }

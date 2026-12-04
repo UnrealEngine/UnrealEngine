@@ -47,6 +47,14 @@ public:
 	// Entries of the directory at its current hash, empty if it cannot be enumerated. Does not suspend.
 	TQueryHandle<FDirectoryListing> ListDirectory(const uLang::CUTF8String& Path, bool bRecurse);
 
+	// The struct of the type that the query's registration was given with AddData, loaded from its saved bytes.
+	// Destroyed when the query returns.
+	template <typename T>
+	const T* GetQueryData()
+	{
+		return static_cast<const T*>(GetQueryData(&TDataItemType<T>));
+	}
+
 	virtual IQueryFileSystem& GetFileSystem() = 0;
 
 	virtual IQuerySession& GetSession() = 0;
@@ -63,6 +71,8 @@ public:
 	virtual void Suspend(const TQueryHandleUntyped& WaitingOnHandle) = 0;
 
 protected:
+	virtual const void* GetQueryData(const FDataItemType* Type) = 0;
+
 	/** Makes the slot of the query's next handle. */
 	virtual FIoHash CreateHandleIdentity() = 0;
 };

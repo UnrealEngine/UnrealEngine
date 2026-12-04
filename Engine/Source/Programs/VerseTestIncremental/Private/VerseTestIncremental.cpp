@@ -8,6 +8,7 @@
 #include "Compiler/FilterQueries.h"
 #include "Compiler/GlitchRecord.h"
 #include "Compiler/LegacyBuild.h"
+#include "Compiler/LookupQueries.h"
 #include "Compiler/ParseQueries.h"
 #include "Compiler/ProjectQueries.h"
 #include "NessCtti.h"
@@ -383,8 +384,8 @@ private:
 	// so that only the hash queries of those that changed run again.
 	void BeginQuerySession()
 	{
-		const FIoHash FileHashQueryIdentity = FindQueryRegistration(&FileHashQuery).BaseIdentity;
-		const FIoHash DirectoryHashQueryIdentity = FindQueryRegistration(&DirectoryHashQuery).BaseIdentity;
+		const FIoHash FileHashQueryIdentity = QuerySession.FindQueryRegistration(&FileHashQuery).BaseIdentity;
+		const FIoHash DirectoryHashQueryIdentity = QuerySession.FindQueryRegistration(&DirectoryHashQuery).BaseIdentity;
 
 		TArray<FIoHash> Changed;
 		for (const FExternalQuery& Query : QuerySession.GetExternalQueries())
@@ -521,7 +522,7 @@ private:
 		const uLang::CUTF8String& RootPath = Package->Get()->Settings.Get()->Settings._VersePath;
 		if (Package->Get()->RootModule.Identity.IsZero())
 		{
-			PrintSnippetDeclarations(Package->Get()->Digest, QuerySession.RequestQuery(&ModulePartsQuery, ProjectHandle, RootPath));
+			PrintSnippetDeclarations(ProjectHandle, Package->Get()->Digest, QuerySession.RequestQuery(&ModulePartsQuery, ProjectHandle, RootPath));
 		}
 		else
 		{
@@ -541,19 +542,35 @@ private:
 		const FDesugaredModule* Module = ModuleHandle.Get();
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
-			PrintSnippetDeclarations(SnippetHandle, PartsHandle);
+			PrintSnippetDeclarations(ProjectHandle, SnippetHandle, PartsHandle);
 		}
 
+		// Each name through its own query, as a lookup reads it. The names are copied: a request can run queries.
+		TArray<uLang::CUTF8String> Names;
 		for (const FModuleMember& Member : MembersHandle.Get()->Members)
 		{
+			Names.Add(Member.Name);
+		}
+
+		for (const uLang::CUTF8String& Name : Names)
+		{
+			const TQueryHandle<FModuleMember> MemberHandle = QuerySession.RequestQuery(&ModuleMemberQuery, PartsHandle, Name);
+			const FModuleMember& Member = *MemberHandle.Get();
+			UE_LOGF(LogVerseTestIncremental, Display, "    %ls  name %s", *LexToString(MemberHandle.GetContentHash()).Left(8), Member.Name.AsCString());
+
 			for (const TQueryHandle<FDeclaration>& DeclarationHandle : Member.Declarations)
 			{
 				const FDeclaration& Declaration = *DeclarationHandle.Get();
-				UE_LOGF(LogVerseTestIncremental, Display, "    member %s  %s", GetQualifiedName(Declaration).AsCString(), ToString(Declaration.Kind));
+				UE_LOGF(LogVerseTestIncremental, Display, "      member %s  %s", GetQualifiedName(Declaration).AsCString(), ToString(Declaration.Kind));
 			}
 			if (Member.bSubmodule)
 			{
-				UE_LOGF(LogVerseTestIncremental, Display, "    member (%s:)%s  submodule", Path.AsCString(), Member.Name.AsCString());
+				UE_LOGF(LogVerseTestIncremental, Display, "      member (%s:)%s  submodule", Path.AsCString(), Member.Name.AsCString());
+			}
+			if (!Member.BuiltIn.Identity.IsZero())
+			{
+				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
+				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  member %s  built-in %s", *LexToString(Member.BuiltIn.GetContentHash()).Left(8), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
 			}
 		}
 
@@ -563,9 +580,82 @@ private:
 		}
 	}
 
+	// The plain identifiers of a data definition that analysis looks up from the module: its attributes and its type
+	static void GetLookedUpNames(const VerseInc::CExpressionBase& Member, TArray<uLang::CUTF8String>& OutNames)
+	{
+		const auto AddIdentifier = [&OutNames](const VerseInc::CExpressionBase* Expression)
+		{
+			if (Expression != nullptr && Expression->GetNodeType() == VerseInc::EAstNodeType::Identifier_Unresolved)
+			{
+				const VerseInc::CExprIdentifierUnresolved& Identifier = static_cast<const VerseInc::CExprIdentifierUnresolved&>(*Expression);
+				if (!Identifier.Context() && !Identifier.Qualifier())
+				{
+					OutNames.AddUnique(uLang::CUTF8String(Identifier._Symbol.GetText()));
+				}
+			}
+		};
+		const auto AddAttributes = [&AddIdentifier](const VerseInc::CExpressionBase* Expression)
+		{
+			if (Expression != nullptr)
+			{
+				for (const VerseInc::SAttribute& Attribute : Expression->_Attributes)
+				{
+					AddIdentifier(Attribute._Expression.Get());
+				}
+			}
+		};
+
+		if (Member.GetNodeType() != VerseInc::EAstNodeType::Definition)
+		{
+			return;
+		}
+		const VerseInc::CExprDefinition& Definition = static_cast<const VerseInc::CExprDefinition&>(Member);
+
+		AddAttributes(&Definition);
+		const VerseInc::CExpressionBase* Element = Definition.Element().Get();
+		AddAttributes(Element);
+		if (Element != nullptr && Element->GetNodeType() == VerseInc::EAstNodeType::Definition_Var)
+		{
+			AddAttributes(static_cast<const VerseInc::CExprVar&>(*Element).Operand().Get());
+		}
+		AddIdentifier(Definition.ValueDomain().Get());
+	}
+
+	// One line per candidate of the name looked up from the module, each with the content hash of the lookup
+	void PrintLookup(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FModuleParts>& ModuleHandle, const uLang::CUTF8String& Name)
+	{
+		const TQueryHandle<FNameLookup> LookupHandle = QuerySession.RequestQuery(&LookupNameQuery, ProjectHandle, ModuleHandle, Name);
+		const FString Hash = LexToString(LookupHandle.GetContentHash()).Left(8);
+
+		const TArray<TQueryHandle<FModuleMember>> Candidates = LookupHandle.Get()->Candidates;
+		if (Candidates.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: nothing", *Hash, Name.AsCString());
+		}
+		for (const TQueryHandle<FModuleMember>& Candidate : Candidates)
+		{
+			const FModuleMember& Member = *Candidate.Get();
+			for (const TQueryHandle<FDeclaration>& DeclarationHandle : Member.Declarations)
+			{
+				const FDeclaration& Declaration = *DeclarationHandle.Get();
+				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: %s  %s", *Hash, Name.AsCString(), GetQualifiedName(Declaration).AsCString(), ToString(Declaration.Kind));
+			}
+			if (Member.bSubmodule)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: a submodule", *Hash, Name.AsCString());
+			}
+			if (!Member.BuiltIn.Identity.IsZero())
+			{
+				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
+				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: %s  built-in %s", *Hash, Name.AsCString(), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
+			}
+		}
+	}
+
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
+	// Under a data definition, what each name of its attributes and type is found to be from the module.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
-	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
+	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
 		const VerseInc::CExprSnippet* Root = SnippetHandle.Get()->Ast._Root.Get();
 		if (Root == nullptr)
@@ -590,6 +680,17 @@ private:
 			}
 			UE_LOGF(LogVerseTestIncremental, Display, "    %ls  %d:%d  %s%s%s  %s", *LexToString(DeclarationHandle.GetContentHash()).Left(8), Row, Column,
 				Declaration.bVar ? "var " : "", Declaration.bLive ? "live " : "", ToString(Declaration.Kind), Declaration.Name.AsCString());
+
+			if (Declaration.Kind == EDeclarationKind::Data)
+			{
+				// Copied: a request can run queries
+				TArray<uLang::CUTF8String> Names;
+				GetLookedUpNames(*Declaration.Node.Get(), Names);
+				for (const uLang::CUTF8String& Name : Names)
+				{
+					PrintLookup(ProjectHandle, ModuleHandle, Name);
+				}
+			}
 		}
 	}
 
@@ -750,14 +851,6 @@ private:
 
 		OutHandle.Finalize(MoveTemp(Record));
 	}
-
-	// 1 - initial version
-	// 2 - desugars through DesugarModuleQuery, on the layout queries instead of the legacy source project
-	// 3 - reads a package's settings from their own handle
-	// 4 - desugars through DesugarPackageQuery, which desugars a digest too
-	// 5 - was DesugarProjectQuery. Desugars through the query that now has that name.
-	// 6 - passes the build's dialect on
-	static inline const FQueryRegistration DesugarReportQueryRegistration{&FSession::DesugarReportQuery, "DesugarReportQuery", 6};
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
 	{
@@ -1067,7 +1160,25 @@ private:
 	}
 
 	// 1 - initial version
-	static inline const FQueryRegistration ReadQueryRegistration{&FSession::ReadQuery, "ReadQuery", 1};
+	// 2 - desugars through DesugarModuleQuery, on the layout queries instead of the legacy source project
+	// 3 - reads a package's settings from their own handle
+	// 4 - desugars through DesugarPackageQuery, which desugars a digest too
+	// 5 - was DesugarProjectQuery. Desugars through the query that now has that name.
+	// 6 - passes the build's dialect on
+	static constexpr uint32 DesugarReportQueryVersion = 6;
+
+	// 1 - initial version
+	static constexpr uint32 ReadQueryVersion = 1;
+
+	static void RegisterQueries(IQuerySession& Session)
+	{
+		Session.RegisterQuery(&FSession::DesugarReportQuery, "DesugarReportQuery")
+			.SetVersion(DesugarReportQueryVersion);
+
+		Session.RegisterQuery(&FSession::ReadQuery, "ReadQuery")
+			.SetVersion(ReadQueryVersion);
+	}
+	static inline const FQueryRegistrar QueryRegistrar{&FSession::RegisterQueries};
 
 	static void PrintQueryCounters(const FQueryCounters& Counters)
 	{

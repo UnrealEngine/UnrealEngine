@@ -11,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Memory/MemoryView.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -64,6 +65,7 @@ struct FQueryResult
 	TArray<FIoHash> HandleForwards; // Handle each was forwarded to, by index. Zero if it was finalized.
 	TArray<FOpenedHandle> OpenedHandles;
 	TArray<FOpenedSchema> OpenedSchemas;
+	FIoHash ReuseResult; // FQueryRegistration::GetReuseResult when the query ran
 };
 
 struct FExecutionRecord
@@ -174,6 +176,23 @@ public:
 	 */
 	virtual void Execute(const TQueryHandleUntyped& Target) = 0;
 
+	/**
+	 * For the function of an FQueryRegistrar only, which the session calls when it is created. Makes the query known
+	 * to the session by Name, which no other query has. Chain the setters on what it returns: SetVersion is required.
+	 */
+	template <typename TOutput, typename... TInputs>
+	FQueryRegistration& RegisterQuery(void (*Function)(IQueryContext&, TOutput, TInputs...), const ANSICHAR* Name)
+	{
+		return AddQueryRegistration(MakeUnique<FQueryRegistration>(Function, Name));
+	}
+
+	/** Asserts if the function was not registered. */
+	template <typename TFunction>
+	const FQueryRegistration& FindQueryRegistration(TFunction* Function)
+	{
+		return FindQueryRegistrationByAddress(reinterpret_cast<UPTRINT>(Function));
+	}
+
 	virtual IQueryFileSystem& GetFileSystem() = 0;
 
 	virtual EQueryExecutionState GetQueryExecutionState(const FIoHash& QueryIdentity) = 0;
@@ -223,6 +242,9 @@ public:
 	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) = 0;
 
 protected:
+	virtual FQueryRegistration& AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration) = 0;
+	virtual const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function) = 0;
+
 	/** Makes the execution record of the query, queues it, and creates the slot of its output. */
 	virtual void EnqueueQuery(FQueryRequest&& Query) = 0;
 

@@ -50,7 +50,14 @@ static bool AreProducedSchemasCurrent(const FExecutionRecord& Record, const TMap
 	return true;
 }
 
-void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles, const TMap<FString, const FDataItemType*>& SchemaTypes, const TSet<FIoHash>& ChangedExternalQueries)
+// True if the query's registration has the ReuseResult the result was stamped with.
+static bool IsReuseResultCurrent(const FExecutionRecord& Record, const TMap<FIoHash, TUniquePtr<FQueryRegistration>>& Registrations)
+{
+	const TUniquePtr<FQueryRegistration>* Registration = Registrations.Find(Record.Request.BaseIdentity);
+	return Registration != nullptr && (*Registration)->GetReuseResult() == Record.Result.ReuseResult;
+}
+
+void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles, const TMap<FString, const FDataItemType*>& SchemaTypes, const TMap<FIoHash, TUniquePtr<FQueryRegistration>>& Registrations, const TSet<FIoHash>& ChangedExternalQueries)
 {
 	// Ness type name to its schema hash now
 	TMap<FString, FIoHash> SchemaHashes;
@@ -72,6 +79,12 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 		// A query left stale or suspect by an earlier build is already cleared, and so is everything that opened it.
 		if (Record.State != EQueryExecutionState::Completed)
 		{
+			// A suspect one kept its result, which must not be reused either.
+			if (Record.State == EQueryExecutionState::Suspect && !IsReuseResultCurrent(Record, Registrations))
+			{
+				Record.State = EQueryExecutionState::Stale;
+				Record.Result = FQueryResult();
+			}
 			continue;
 		}
 
@@ -81,6 +94,7 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 		}
 
 		if (ChangedExternalQueries.Contains(Record.Request.Identity)
+			|| !IsReuseResultCurrent(Record, Registrations)
 			|| !AreOpenedSchemasCurrent(Record, SchemaHashes)
 			|| !AreProducedSchemasCurrent(Record, Handles))
 		{

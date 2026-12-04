@@ -30,21 +30,23 @@ struct FHandleEntry
 
 struct FExecutingQuery
 {
-	FExecutingQuery(FExecutionRecord& InRecord, IQuerySession& Session)
+	FExecutingQuery(FExecutionRecord& InRecord, IQuerySession& Session, const FQueryRegistration& InRegistration)
 		: Record(InRecord)
-		, Context(Session, InRecord.Request.Identity)
+		, Registration(InRegistration)
+		, Context(Session, InRecord.Request.Identity, InRegistration)
 		, Fiber([this]() { Run(); })
 	{
 	}
 
 	void Run()
 	{
-		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
-		check(Registration != nullptr);
-		Registration->Invoke(Registration->Function, Context, Record.Request.Identity, MakeMemoryView(Record.Request.Arguments));
+		Registration.Invoke(Registration.Function, Context, Record.Request.Identity, MakeMemoryView(Record.Request.Arguments));
+		Context.DestroyQueryData();
 	}
 
 	FExecutionRecord& Record;
+
+	const FQueryRegistration& Registration;
 
 	FQueryContext Context;
 
@@ -94,10 +96,18 @@ public:
 	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) override;
 
 protected:
+	virtual FQueryRegistration& AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration) override;
+	virtual const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function) override;
 	virtual void EnqueueQuery(FQueryRequest&& Query) override;
 	virtual void RequeueQuery(const FIoHash& QueryIdentity) override;
 
 private:
+	// Fills in Registrations: calls the function of every FQueryRegistrar
+	void RegisterQueries();
+
+	// Null if no query with the base identity is registered
+	const FQueryRegistration* FindRegistration(const FIoHash& BaseIdentity) const;
+
 	// Requeues the query that produces the handle if it is stale or suspect, and the same for each handle it forwards to
 	void RequestHandle(const FIoHash& HandleIdentity);
 
@@ -138,6 +148,15 @@ private:
 	IQueryFileSystem& FileSystem;
 
 	FQueryCounters QueryCounters;
+
+	// By base identity: every registered query
+	TMap<FIoHash, TUniquePtr<FQueryRegistration>> Registrations;
+
+	// By the address of the query function
+	TMap<UPTRINT, const FQueryRegistration*> RegistrationsByAddress;
+
+	// True while the functions of the registrars run
+	bool bRegistering = false;
 
 	TMap<FIoHash, TUniquePtr<FExecutionRecord>> ExecutionRecords;
 	TMap<FIoHash, FHandleEntry> Handles;

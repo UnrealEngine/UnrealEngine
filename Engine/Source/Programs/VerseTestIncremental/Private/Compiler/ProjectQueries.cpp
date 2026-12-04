@@ -22,14 +22,29 @@
 
 // 1 - initial version
 // 2 - a package's settings, files and dialect are each behind their own handle
-static const FQueryRegistration GProjectLayoutQueryRegistration(&ProjectLayoutQuery, "ProjectLayoutQuery", 2);
+static constexpr uint32 GProjectLayoutQueryVersion = 2;
+
 // 1 - initial version
 // 2 - a directory that cannot be enumerated has no files, instead of an empty output
-static const FQueryRegistration GPackageFilesQueryRegistration(&PackageFilesQuery, "PackageFilesQuery", 2);
+static constexpr uint32 GPackageFilesQueryVersion = 2;
+
 // 1 - initial version
 // 2 - each module is behind its own handle
 // 3 - takes the package's settings and files handles
-static const FQueryRegistration GPackageModulesQueryRegistration(&PackageModulesQuery, "PackageModulesQuery", 3);
+static constexpr uint32 GPackageModulesQueryVersion = 3;
+
+static void RegisterProjectQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&ProjectLayoutQuery, "ProjectLayoutQuery")
+		.SetVersion(GProjectLayoutQueryVersion);
+
+	Session.RegisterQuery(&PackageFilesQuery, "PackageFilesQuery")
+		.SetVersion(GPackageFilesQueryVersion);
+
+	Session.RegisterQuery(&PackageModulesQuery, "PackageModulesQuery")
+		.SetVersion(GPackageModulesQueryVersion);
+}
+static const FQueryRegistrar GProjectQueriesRegistrar(&RegisterProjectQueries);
 
 // As CSourceProject::ComputePackageDialects of a build that is not BPVerse
 static TArray<VerseLegacy::EVerseDialect> ComputePackageDialects(const TArray<FPackageSettings>& Packages)

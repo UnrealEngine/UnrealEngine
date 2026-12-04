@@ -13,15 +13,35 @@
 DEFINE_LOG_CATEGORY_STATIC(LogVerseFileQueries, Display, All);
 
 // 1 - initial version
-static const FQueryRegistration GFileHashQueryRegistration(&FileHashQuery, "FileHashQuery", 1, EQueryValidation::External);
-// 1 - initial version
-// 2 - a file that cannot be read gives an empty handle even if its size was known
-static const FQueryRegistration GReadFileQueryRegistration(&ReadFileQuery, "ReadFileQuery", 2);
+static constexpr uint32 GFileHashQueryVersion = 1;
 
 // 1 - initial version
-static const FQueryRegistration GDirectoryHashQueryRegistration(&DirectoryHashQuery, "DirectoryHashQuery", 1, EQueryValidation::External);
+// 2 - a file that cannot be read gives an empty handle even if its size was known
+static constexpr uint32 GReadFileQueryVersion = 2;
+
 // 1 - initial version
-static const FQueryRegistration GDirectoryListingQueryRegistration(&DirectoryListingQuery, "DirectoryListingQuery", 1);
+static constexpr uint32 GDirectoryHashQueryVersion = 1;
+
+// 1 - initial version
+static constexpr uint32 GDirectoryListingQueryVersion = 1;
+
+static void RegisterFileQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&FileHashQuery, "FileHashQuery")
+		.SetVersion(GFileHashQueryVersion)
+		.SetExternal();
+
+	Session.RegisterQuery(&ReadFileQuery, "ReadFileQuery")
+		.SetVersion(GReadFileQueryVersion);
+
+	Session.RegisterQuery(&DirectoryHashQuery, "DirectoryHashQuery")
+		.SetVersion(GDirectoryHashQueryVersion)
+		.SetExternal();
+
+	Session.RegisterQuery(&DirectoryListingQuery, "DirectoryListingQuery")
+		.SetVersion(GDirectoryListingQueryVersion);
+}
+static const FQueryRegistrar GFileQueriesRegistrar(&RegisterFileQueries);
 
 // False if the directory cannot be enumerated
 static bool ScanDirectory(IQueryFileSystem& FileSystem, const uLang::CUTF8String& Path, bool bRecurse, EFileAccess Access, FDirectoryListing& OutListing)

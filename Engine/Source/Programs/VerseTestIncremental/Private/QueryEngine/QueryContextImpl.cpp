@@ -5,16 +5,49 @@
 #include "QueryEngine/Fiber.h"
 #include "QueryEngine/QuerySession.h"
 
+#include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseQueryContext, Display, All);
 
-FQueryContext::FQueryContext(IQuerySession& InSession, const FIoHash& InQueryIdentity)
+FQueryContext::FQueryContext(IQuerySession& InSession, const FIoHash& InQueryIdentity, const FQueryRegistration& InRegistration)
 	: Session(InSession)
 	, QueryIdentity(InQueryIdentity)
+	, Registration(InRegistration)
 {
+}
+
+FQueryContext::~FQueryContext()
+{
+	DestroyQueryData();
+}
+
+const void* FQueryContext::GetQueryData(const FDataItemType* Type)
+{
+	for (const FLoadedQueryData& Loaded : LoadedQueryData)
+	{
+		if (Loaded.Type == Type)
+		{
+			return Loaded.Object;
+		}
+	}
+
+	void* Object = Type->Load(Registration.GetDataBytes(Type));
+	check(Object != nullptr);
+	LoadedQueryData.Add(FLoadedQueryData{Type, Object});
+	return Object;
+}
+
+void FQueryContext::DestroyQueryData()
+{
+	for (const FLoadedQueryData& Loaded : LoadedQueryData)
+	{
+		Loaded.Type->Destroy(Loaded.Object);
+		FMemory::Free(Loaded.Object);
+	}
+	LoadedQueryData.Reset();
 }
 
 IQueryFileSystem& FQueryContext::GetFileSystem()

@@ -17,7 +17,14 @@
 // 3 - outputs FParsedSnippet: the Vst with the glitches the parser reported
 // 4 - a file that cannot be read is a snippet with no children and an error, not an empty output
 // 5 - takes the text as a handle, which the caller reads
-static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 5);
+static constexpr uint32 GParseSnippetQueryVersion = 5;
+
+static void RegisterParseQueries(IQuerySession& Session)
+{
+	Session.RegisterQuery(&ParseSnippetQuery, "ParseSnippetQuery")
+		.SetVersion(GParseSnippetQueryVersion);
+}
+static const FQueryRegistrar GParseQueriesRegistrar(&RegisterParseQueries);
 
 bool FParsedSnippet::HasErrors() const
 {
