@@ -1508,6 +1508,8 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 		Site.Flags = EAnimNextExportedVariableFlags::Read;
 		InVisitor(Site);
 	});
+
+	ForEachOtherVariableReference(InVisitor);
 }
 
 template<typename TBindable>
@@ -1692,7 +1694,44 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		}
 	});
 
-	ValidateOtherVariableReferences(InContext);
+	// The references ForEachOtherVariableReference reports are read or written like a binding's variable, so the compile checks them like bindings.
+	ForEachOtherVariableReference([this, &InContext, ThisAsset](const FUAFVariableReferenceSite& InSite)
+	{
+		if (!InSite.bCheckOnCompile || InSite.Reference.IsNone())
+		{
+			return;
+		}
+
+		const bool bIsWrite = EnumHasAnyFlags(InSite.Flags, EAnimNextExportedVariableFlags::Write);
+		EBindingValidationResult Result = EBindingValidationResult::Valid;
+		if (bIsWrite)
+		{
+			FUAFOutputPropertyBinding Target;
+			Target.TargetType = EUAFBindingTargetType::Variable;
+			Target.TargetVariable = InSite.Reference;
+			Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Target, InSite.ValueType, ThisAsset);
+		}
+		else
+		{
+			FUAFPropertyBinding Source;
+			Source.SourceType = EUAFBindingSourceType::Variable;
+			Source.SourceVariable = InSite.Reference;
+			Result = BindingPropertyUtils::Validation::ValidatePropertyBinding(Source, InSite.ValueType, ThisAsset);
+		}
+		if (Result == EBindingValidationResult::Valid)
+		{
+			return;
+		}
+
+		FUAFBindingSite Site;
+		Site.OwningObject = InSite.OwningObject;
+		Site.PropertyPath = InSite.ReferencePath;
+		Site.BuildNavigationRequest = InSite.BuildNavigationRequest;
+		const FText Description = InSite.Description.IsEmpty() ? LOCTEXT("VariableReferenceDescription", "Variable reference") : InSite.Description;
+		const FText MessageFormat = bIsWrite ? LOCTEXT("VariableWriteInvalid", "{0} writing '{1}': {2}") : LOCTEXT("VariableReadInvalid", "{0} reading '{1}': {2}");
+		const FText MessageText = FText::Format(MessageFormat, Description, FText::FromName(InSite.Reference.GetName()), BindingPropertyUtils::Validation::ResultToText(Result));
+		ReportBindingDiagnostic(InContext, Site, MessageText, BindingPropertyUtils::Validation::GetSeverity(Result));
+	});
 }
 
 void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const

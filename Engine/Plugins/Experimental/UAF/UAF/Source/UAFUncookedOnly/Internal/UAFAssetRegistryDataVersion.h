@@ -30,6 +30,9 @@ struct FUAFAssetRegistryDataVersion
 		// Declarations from native shared variables structs name their struct.
 		VariableDeclarationExportsIncludeOwnerStruct,
 
+		// Reference exports include State Tree Set Variable tasks, and the bindings of State Tree global tasks.
+		VariableReferenceExportsIncludeStateTreeTasks,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

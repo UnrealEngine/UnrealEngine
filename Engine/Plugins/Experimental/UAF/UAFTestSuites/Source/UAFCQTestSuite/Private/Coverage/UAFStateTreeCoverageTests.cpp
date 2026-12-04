@@ -13,6 +13,8 @@
 #include "CQTest.h"
 #include "UAFStateTreeChooserHarness.h"
 
+#include "AnimNextExports.h"
+#include "AnimNextFunctionReference.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeFactory.h"
 #include "AnimNextStateTreeSchema.h"
@@ -28,7 +30,9 @@
 #include "AnimNode/UAFConditions/UAFQuatThresholdCondition.h"
 #include "AnimNode/UAFConditions/UAFTransformThresholdCondition.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFOutputPropertyBinding.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "Entries/AnimNextVariableEntry.h"
 #include "ObjectTools.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
@@ -36,8 +40,13 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeState.h"
+#include "Tasks/AnimNextStateTreeRigVMTaskBase.h"
 #include "Tasks/UAFAnimationTask.h"
 #include "Tasks/UAFStateTreeSetVariableTask.h"
+#include "UAFAssetRegistryDataVersion.h"
+#include "UAFTestBlueprintLibrary.h"
+#include "UAFTestsUtilities.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
@@ -561,6 +570,51 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsTrue(FloatDesc && FloatDesc->ValueType == EPropertyBagPropertyType::Float, TEXT("Undo brings back a float value")));
 		const TValueOrError<float, EPropertyBagResult> Restored = GetInstanceData().Value.GetValueFloat(TEXT("OwnValue"));
 		ASSERT_THAT(IsTrue(Restored.HasValue() && FMath::IsNearlyEqual(Restored.GetValue(), 5.0f), TEXT("Undo brings back the value 5")));
+	}
+
+	// Replaces the variable a task writes inside a transaction, as Find and Replace does, and undoes the replace.
+	// bInGlobalTask selects a global task instead of a state task.
+	// The two kinds have different owners, so each needs its own undo check.
+	void CheckReplaceIsUndone(const TCHAR* InSVName, bool bInGlobalTask)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		UUAFSharedVariables* SV = MakeFloatSV(InSVName, { TEXT("First"), TEXT("Second") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		if (bInGlobalTask)
+		{
+			AddGlobalSetFloatTask(Tree, SV, TEXT("First"), 5.0f);
+		}
+		else
+		{
+			AddSetFloatTask(WriteState, SV, TEXT("First"), 5.0f);
+		}
+		// Undo can reallocate the task arrays, so the task is found again each time.
+		auto GetInstanceData = [&Tree, &WriteState, bInGlobalTask]() -> const FUAFStateTreeSetVariableTaskInstanceData&
+		{
+			const FStateTreeEditorNode& Task = bInGlobalTask ? Tree.EditorData->GlobalTasks[0] : WriteState.Tasks[0];
+			return Task.Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		};
+
+		UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData(Tree.Asset);
+		ASSERT_THAT(IsNotNull(EditorData));
+		{
+			FScopedTransaction Transaction(FText::GetEmpty());
+			FUtils::ReplaceVariableReferences(EditorData, FAnimNextSoftVariableReference::FromName(TEXT("First"), FSoftObjectPath(SV)), FAnimNextSoftVariableReference::FromName(TEXT("Second"), FSoftObjectPath(SV)));
+		}
+		ASSERT_THAT(AreEqual(FName(TEXT("Second")), GetInstanceData().Variable.GetName(), TEXT("Control: the replace points the task at Second")));
+
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction(), TEXT("Undo the replace")));
+		const FUAFStateTreeSetVariableTaskInstanceData& Restored = GetInstanceData();
+		ASSERT_THAT(AreEqual(FName(TEXT("First")), Restored.Variable.GetName(), TEXT("Undo brings back the task's variable")));
+		const TValueOrError<float, EPropertyBagResult> RestoredValue = Restored.Value.GetValueFloat(TEXT("First"));
+		ASSERT_THAT(IsTrue(Restored.Value.GetNumPropertiesInBag() == 1 && RestoredValue.HasValue(), TEXT("Undo brings back the value under the variable's name")));
+		ASSERT_THAT(IsNear(5.0f, RestoredValue.GetValue(), 1.e-4f, TEXT("Undo brings back the value 5")));
 	}
 
 
@@ -1658,7 +1712,7 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsNull(InstanceData.GetValueDesc(), TEXT("The compile doesn't set up a value")));
 	}
 
-	// UE-406465 - Neither compile checks a disabled UAF Set Variable task.
+	// UE-406465 - Neither compile checks a disabled UAF Set Variable task, in a state or in the global tasks.
 	// The UAF compile doesn't check the tasks of a disabled state or of the states under it either, because they never run.
 	TEST_METHOD(SetVariableTask_DisabledTaskOrStateIsNotChecked)
 	{
@@ -1697,10 +1751,66 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		UStateTreeState& OffGrandChild = OffChild.AddChildState(TEXT("OffGrandChild"));
 		AddAnimationTask(OffGrandChild, Seq, 0.0f);
 		AddSetFloatTask(OffGrandChild, OrphanSV, TEXT("Unreachable"), 1.0f);
+		// A disabled global task in the same provider.
+		AddGlobalSetFloatTask(Tree, OrphanSV, TEXT("Unreachable"), 1.0f).Node.GetMutable<FStateTreeTaskBase>().bTaskEnabled = false;
 
 		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
 		ASSERT_THAT(IsTrue(CompileStateTree(Tree), TEXT("A disabled task with no variable doesn't fail the compile")));
 		ASSERT_THAT(AreEqual(0, Capture.CountContaining(MissingEntryWarning), TEXT("Disabled tasks and states aren't checked")));
+	}
+
+	// UE-406465 - A UAF Set Variable task that never runs still follows a rename, so it writes the right variable once it runs again.
+	// The tasks are a disabled task, a task in a disabled state, a task in a state under that state, and a disabled global task.
+	TEST_METHOD(SetVariableTask_DisabledTaskOrStateFollowsRename)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		const TCHAR* Variables[] = { TEXT("DisabledTask"), TEXT("OffState"), TEXT("OffChildState"), TEXT("DisabledGlobal") };
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarDisabledRename"), { Variables[0], Variables[1], Variables[2], Variables[3] });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Run = Tree.Root->AddChildState(TEXT("Run"));
+		UStateTreeState& Off = Tree.Root->AddChildState(TEXT("Off"));
+		Off.bEnabled = false;
+		UStateTreeState& OffChild = Off.AddChildState(TEXT("OffChild"));
+		AddSetFloatTask(Run, SV, Variables[0], 1.0f).Node.GetMutable<FStateTreeTaskBase>().bTaskEnabled = false;
+		AddSetFloatTask(Off, SV, Variables[1], 2.0f);
+		AddSetFloatTask(OffChild, SV, Variables[2], 3.0f);
+		AddGlobalSetFloatTask(Tree, SV, Variables[3], 4.0f).Node.GetMutable<FStateTreeTaskBase>().bTaskEnabled = false;
+
+		FAnimNextAssetRegistryExports Exports;
+		ASSERT_THAT(IsTrue(FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(FAssetData(Tree.Asset), FUAFAssetRegistryDataVersion::LatestVersion, /*bLoadIfStale*/ false, Exports)));
+		for (const TCHAR* Variable : Variables)
+		{
+			const bool bExportedAsWrite = Exports.Exports.ContainsByPredicate([Variable](const FAnimNextExport& InExport)
+			{
+				const FAnimNextVariableReferenceData* Data = InExport.Data.GetPtr<FAnimNextVariableReferenceData>();
+				return InExport.Identifier == FName(Variable) && Data != nullptr && EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(Data->Flags), EAnimNextExportedVariableFlags::Write);
+			});
+			ASSERT_THAT(IsTrue(bExportedAsWrite, *FString::Printf(TEXT("The task writing %s is exported as a write"), Variable)));
+		}
+
+		for (const TCHAR* Variable : Variables)
+		{
+			UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(SV, Variable));
+			ASSERT_THAT(IsNotNull(Entry));
+			ASSERT_THAT(IsTrue(FUtils::RenameVariable(Entry, *(FString(Variable) + TEXT("Renamed")), true, false)));
+		}
+
+		const FStateTreeEditorNode* Tasks[] = { &Run.Tasks[0], &Off.Tasks[0], &OffChild.Tasks[0], &Tree.EditorData->GlobalTasks[0] };
+		const float Values[] = { 1.0f, 2.0f, 3.0f, 4.0f };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Tasks); ++Index)
+		{
+			const FName Renamed(FString(Variables[Index]) + TEXT("Renamed"));
+			const FUAFStateTreeSetVariableTaskInstanceData& InstanceData = Tasks[Index]->Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+			ASSERT_THAT(AreEqual(Renamed, InstanceData.Variable.GetName(), *FString::Printf(TEXT("The task writing %s follows the rename"), Variables[Index])));
+			const TValueOrError<float, EPropertyBagResult> Value = InstanceData.Value.GetValueFloat(Renamed);
+			ASSERT_THAT(IsTrue(InstanceData.Value.GetNumPropertiesInBag() == 1 && Value.HasValue(), *FString::Printf(TEXT("The value of the task writing %s follows the rename"), Variables[Index])));
+			ASSERT_THAT(IsNear(Values[Index], Value.GetValue(), 1.e-4f, *FString::Printf(TEXT("The task writing %s keeps its value"), Variables[Index])));
+		}
 	}
 
 	// UE-406465 - The UAF compile checks a UAF Set Variable task in a Subtree state under a disabled state.
@@ -2257,6 +2367,294 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 			const int32 WarningCount = Capture.CountContaining(FailedWriteWarning);
 			ASSERT_THAT(AreEqual(1, WarningCount, *FString::Printf(TEXT("The failed global write warns once, naming the global task (warned %d times)"), WarningCount)));
 		}
+	}
+
+	// UE-406465 - Renaming a variable updates the UAF Set Variable tasks that write it, in a state and in the global tasks.
+	// Each task's value follows the new name and keeps what it writes, so the tree compiles cleanly and the writes succeed.
+	TEST_METHOD(SetVariableTask_RenameVariableUpdatesTasks)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarRename"), { TEXT("StateWrite"), TEXT("GlobalWrite") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddAnimationTask(WriteState, Seq, 0.0f);
+		AddSetFloatTask(WriteState, SV, TEXT("StateWrite"), 3.0f, EStateTreeFunctionCallFrequency::OnTick);
+		AddGlobalSetFloatTask(Tree, SV, TEXT("GlobalWrite"), 4.0f, EStateTreeFunctionCallFrequency::OnTick);
+		ASSERT_THAT(IsTrue(CompileStateTree(Tree)));
+
+		for (const TPair<const TCHAR*, const TCHAR*>& Rename : { TPair<const TCHAR*, const TCHAR*>(TEXT("StateWrite"), TEXT("StateRenamed")), TPair<const TCHAR*, const TCHAR*>(TEXT("GlobalWrite"), TEXT("GlobalRenamed")) })
+		{
+			UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(SV, Rename.Key));
+			ASSERT_THAT(IsNotNull(Entry));
+			ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::RenameVariable(Entry, Rename.Value, true, false)));
+		}
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+		// Checks that InTask writes InVariable of SV, and that its value has InVariable's name and still holds InValue.
+		auto CheckTask = [this, SV](const FStateTreeEditorNode& InTask, const TCHAR* InVariable, float InValue, const TCHAR* InTaskLabel)
+		{
+			const FUAFStateTreeSetVariableTaskInstanceData& InstanceData = InTask.Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+			ASSERT_THAT(AreEqual(FName(InVariable), InstanceData.Variable.GetName(), *FString::Printf(TEXT("The %s task writes the renamed variable"), InTaskLabel)));
+			ASSERT_THAT(IsTrue(InstanceData.Variable.GetObject() == SV, *FString::Printf(TEXT("The %s task's variable keeps its provider"), InTaskLabel)));
+			const TValueOrError<float, EPropertyBagResult> Value = InstanceData.Value.GetValueFloat(InVariable);
+			ASSERT_THAT(IsTrue(InstanceData.Value.GetNumPropertiesInBag() == 1 && Value.HasValue(), *FString::Printf(TEXT("The %s task's value follows the new name"), InTaskLabel)));
+			ASSERT_THAT(IsNear(InValue, Value.GetValue(), 1.e-4f, *FString::Printf(TEXT("The %s task's value is kept"), InTaskLabel)));
+		};
+		CheckTask(WriteState.Tasks[1], TEXT("StateRenamed"), 3.0f, TEXT("state"));
+		CheckTask(Tree.EditorData->GlobalTasks[0], TEXT("GlobalRenamed"), 4.0f, TEXT("global"));
+
+		TUniquePtr<FCoverageRunner> Runner;
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			ASSERT_THAT(AreEqual(FString(), Launch(Tree, SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT(" writing '")), TEXT("The compile doesn't report the tasks' targets")));
+		}
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(Tree.Asset) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("The tree compiles cleanly")));
+		Runner->Watch<float>(SV, TEXT("StateRenamed"));
+		Runner->Watch<float>(SV, TEXT("GlobalRenamed"));
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(IsNear(3.0f, Runner->GetFloat(TEXT("StateRenamed")), 1.e-4f, TEXT("The state task's write succeeds")));
+		ASSERT_THAT(IsNear(4.0f, Runner->GetFloat(TEXT("GlobalRenamed")), 1.e-4f, TEXT("The global task's write succeeds")));
+	}
+
+	// UE-406465 - Deleting a variable clears it from the UAF Set Variable tasks that write it, as it clears a write binding.
+	// The State Tree compile then rejects the tasks, which have no variable to write.
+	TEST_METHOD(SetVariableTask_DeleteVariableClearsTasks)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* NoVariableError = TEXT("No variable is selected to write");
+		TestRunner->AddExpectedError(NoVariableError, EAutomationExpectedErrorFlags::Contains, -1);
+		TestRunner->AddExpectedError(TEXT("Failed to compile 'StateTree"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarDelete"), { TEXT("Deleted") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddSetFloatTask(WriteState, SV, TEXT("Deleted"), 1.0f);
+		AddGlobalSetFloatTask(Tree, SV, TEXT("Deleted"), 1.0f);
+		ASSERT_THAT(IsTrue(CompileStateTree(Tree)));
+
+		UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(SV, TEXT("Deleted")));
+		ASSERT_THAT(IsNotNull(Entry));
+		UE::UAF::UncookedOnly::FUtils::DeleteVariable(Entry, true, false);
+		ASSERT_THAT(IsNull(UAFTestsUtilities::FindEntryByName(SV, TEXT("Deleted")), TEXT("Control: the variable is deleted")));
+
+		ASSERT_THAT(IsTrue(WriteState.Tasks[0].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>().Variable.IsNone(), TEXT("The state task's variable is cleared")));
+		ASSERT_THAT(IsTrue(Tree.EditorData->GlobalTasks[0].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>().Variable.IsNone(), TEXT("The global task's variable is cleared")));
+		FString Log;
+		ASSERT_THAT(IsFalse(CompileInnerStateTree(Tree, Log), TEXT("The State Tree compile rejects the tasks")));
+		ASSERT_THAT(IsTrue(Log.Contains(NoVariableError), *Log));
+	}
+
+	// UE-406465 - A UAF State Tree exports each Set Variable task's variable as a write reference, for Find References and Find and Replace.
+	// Replacing the variable in the asset, as Find and Replace does, points the task at the other variable.
+	// Removing the variable in the asset clears the task's variable.
+	TEST_METHOD(SetVariableTask_ExportedAndReplacedInAsset)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarExport"), { TEXT("First"), TEXT("Second"), TEXT("GlobalWrite") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddSetFloatTask(WriteState, SV, TEXT("First"), 5.0f);
+		AddGlobalSetFloatTask(Tree, SV, TEXT("GlobalWrite"), 1.0f);
+
+		FAnimNextAssetRegistryExports Exports;
+		ASSERT_THAT(IsTrue(FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(FAssetData(Tree.Asset), FUAFAssetRegistryDataVersion::LatestVersion, /*bLoadIfStale*/ false, Exports)));
+		auto IsExportedAsWrite = [&Exports](FName InVariable)
+		{
+			for (const FAnimNextExport& Export : Exports.Exports)
+			{
+				const FAnimNextVariableReferenceData* Data = Export.Data.GetPtr<FAnimNextVariableReferenceData>();
+				if (Export.Identifier == InVariable && Data != nullptr && EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(Data->Flags), EAnimNextExportedVariableFlags::Write))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		ASSERT_THAT(IsTrue(IsExportedAsWrite(TEXT("First")), TEXT("The state task's variable is exported as a write")));
+		ASSERT_THAT(IsTrue(IsExportedAsWrite(TEXT("GlobalWrite")), TEXT("The global task's variable is exported as a write")));
+
+		UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData(Tree.Asset);
+		ASSERT_THAT(IsNotNull(EditorData));
+		const FUAFStateTreeSetVariableTaskInstanceData& InstanceData = WriteState.Tasks[0].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		FUtils::ReplaceVariableReferences(EditorData, FAnimNextSoftVariableReference::FromName(TEXT("First"), FSoftObjectPath(SV)), FAnimNextSoftVariableReference::FromName(TEXT("Second"), FSoftObjectPath(SV)));
+		ASSERT_THAT(AreEqual(FName(TEXT("Second")), InstanceData.Variable.GetName(), TEXT("Replace points the task at the other variable")));
+		const TValueOrError<float, EPropertyBagResult> Value = InstanceData.Value.GetValueFloat(TEXT("Second"));
+		ASSERT_THAT(IsTrue(Value.HasValue() && FMath::IsNearlyEqual(Value.GetValue(), 5.0f), TEXT("The task's value follows the other variable and keeps the value 5")));
+
+		FUtils::ReplaceVariableReferences(EditorData, FAnimNextSoftVariableReference::FromName(TEXT("Second"), FSoftObjectPath(SV)), FAnimNextSoftVariableReference());
+		ASSERT_THAT(IsTrue(InstanceData.Variable.IsNone(), TEXT("Remove clears the task's variable")));
+	}
+
+	// UE-406465 - The binding walk covers global tasks and the write bindings of state tasks.
+	// The UAF compile checks a global task's binding, the bindings are exported, and renaming a variable updates them.
+	TEST_METHOD(TaskBindings_GlobalCheckedAndRenamed)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_TaskBindings"), { TEXT("GlobalRead"), TEXT("GlobalWritten"), TEXT("StateRead"), TEXT("StateWritten") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_TaskBindingsOrphan"), { TEXT("Unreachable") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+
+		// The compile reports a global task that reads a variable from a provider the tree does not import.
+		FCoverageStateTree NotImported = CreateStateTree(SV);
+		Track(NotImported.Asset);
+		ASSERT_THAT(IsTrue(NotImported.IsValid()));
+		FStateTreeEditorNode& OrphanTask = AddEditorNode(NotImported.EditorData->GlobalTasks, NotImported.EditorData, FUAFTestBindableTask::StaticStruct());
+		OrphanTask.Node.GetMutable<FUAFTestBindableTask>().Input.SetBinding(MakeVariableBinding(OrphanSV, TEXT("Unreachable")));
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			UUAFRigVMAssetLibrary::RecompileVM(NotImported.Asset);
+			ASSERT_THAT(AreEqual(1, Capture.CountContaining(MissingEntryWarning), TEXT("A global task's binding is checked")));
+		}
+
+		// A global task reads and writes SV's variables, and so does a state task.
+		// Each task has its own variables, because the exports of two bindings at the same path to the same variable are merged.
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& State = Tree.Root->AddChildState(TEXT("S"));
+		TArray<FStateTreeEditorNode>* TaskLists[] = { &Tree.EditorData->GlobalTasks, &State.Tasks };
+		UObject* TaskOuters[] = { Tree.EditorData, &State };
+		const TCHAR* TaskNames[] = { TEXT("Global"), TEXT("State") };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(TaskLists); ++Index)
+		{
+			FUAFTestBindableTask& Task = AddEditorNode(*TaskLists[Index], TaskOuters[Index], FUAFTestBindableTask::StaticStruct()).Node.GetMutable<FUAFTestBindableTask>();
+			Task.Input.SetBinding(MakeVariableBinding(SV, *(FString(TaskNames[Index]) + TEXT("Read"))));
+			FUAFOutputPropertyBinding WriteBinding;
+			WriteBinding.TargetType = EUAFBindingTargetType::Variable;
+			WriteBinding.TargetVariable = FAnimNextVariableReference::FromName(*(FString(TaskNames[Index]) + TEXT("Written")), SV);
+			Task.Output.SetBinding(WriteBinding);
+		}
+
+		FAnimNextAssetRegistryExports Exports;
+		ASSERT_THAT(IsTrue(FUtils::GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(FAssetData(Tree.Asset), FUAFAssetRegistryDataVersion::LatestVersion, /*bLoadIfStale*/ false, Exports)));
+		auto IsExported = [&Exports](FName InVariable, EAnimNextExportedVariableFlags InFlag)
+		{
+			for (const FAnimNextExport& Export : Exports.Exports)
+			{
+				const FAnimNextVariableReferenceData* Data = Export.Data.GetPtr<FAnimNextVariableReferenceData>();
+				if (Export.Identifier == InVariable && Data != nullptr && EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(Data->Flags), InFlag))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		ASSERT_THAT(IsTrue(IsExported(TEXT("GlobalRead"), EAnimNextExportedVariableFlags::Read), TEXT("The global task's read binding is exported")));
+		ASSERT_THAT(IsTrue(IsExported(TEXT("GlobalWritten"), EAnimNextExportedVariableFlags::Write), TEXT("The global task's write binding is exported")));
+
+		for (const TCHAR* Variable : { TEXT("GlobalRead"), TEXT("GlobalWritten"), TEXT("StateRead"), TEXT("StateWritten") })
+		{
+			UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(SV, Variable));
+			ASSERT_THAT(IsNotNull(Entry));
+			ASSERT_THAT(IsTrue(FUtils::RenameVariable(Entry, *(FString(Variable) + TEXT("Renamed")), true, false)));
+		}
+
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(TaskLists); ++Index)
+		{
+			const FUAFTestBindableTask& Task = (*TaskLists[Index])[0].Node.Get<FUAFTestBindableTask>();
+			const FUAFPropertyBinding* ReadBinding = Task.Input.GetBinding();
+			const FUAFOutputPropertyBinding* OutputBinding = Task.Output.GetBinding();
+			const FName ReadRenamed(FString(TaskNames[Index]) + TEXT("ReadRenamed"));
+			const FName WrittenRenamed(FString(TaskNames[Index]) + TEXT("WrittenRenamed"));
+			ASSERT_THAT(IsTrue(ReadBinding && ReadBinding->SourceVariable.GetName() == ReadRenamed, *FString::Printf(TEXT("The %s task's read binding follows the rename"), TaskNames[Index])));
+			ASSERT_THAT(IsTrue(OutputBinding && OutputBinding->TargetVariable.GetName() == WrittenRenamed, *FString::Printf(TEXT("The %s task's write binding follows the rename"), TaskNames[Index])));
+		}
+	}
+
+	// UE-406465 - Undoing a replace brings back a state task's variable and value together.
+	TEST_METHOD(SetVariableTask_ReplaceIsUndone)
+	{
+		CheckReplaceIsUndone(TEXT("SV_CovST_SetVarReplaceUndo"), false);
+	}
+
+	// UE-406465 - Undoing a replace brings back a global task's variable and value together.
+	TEST_METHOD(SetVariableTask_GlobalTaskReplaceIsUndone)
+	{
+		CheckReplaceIsUndone(TEXT("SV_CovST_SetVarGlobalReplaceUndo"), true);
+	}
+
+	// UE-406465 - A replace without undo marks the State Tree package dirty, so the edit is saved.
+	// A state task's owner is its state, and a global task's owner is the editor data.
+	TEST_METHOD(SetVariableTask_ReplaceWithoutUndoDirtiesTree)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarDirty"), { TEXT("StateFirst"), TEXT("GlobalFirst"), TEXT("Second") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddSetFloatTask(WriteState, SV, TEXT("StateFirst"), 1.0f);
+		AddGlobalSetFloatTask(Tree, SV, TEXT("GlobalFirst"), 2.0f);
+		UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData(Tree.Asset);
+		ASSERT_THAT(IsNotNull(EditorData));
+		UPackage* Package = Tree.Asset->GetPackage();
+
+		const FStateTreeEditorNode* Tasks[] = { &WriteState.Tasks[0], &Tree.EditorData->GlobalTasks[0] };
+		const TCHAR* Variables[] = { TEXT("StateFirst"), TEXT("GlobalFirst") };
+		const TCHAR* TaskLabels[] = { TEXT("state"), TEXT("global") };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Tasks); ++Index)
+		{
+			Package->SetDirtyFlag(false);
+			FUtils::ReplaceVariableReferences(EditorData, FAnimNextSoftVariableReference::FromName(Variables[Index], FSoftObjectPath(SV)), FAnimNextSoftVariableReference::FromName(TEXT("Second"), FSoftObjectPath(SV)),
+				/*bForceReplace*/ false, /*bSetupUndoRedo*/ false, /*bPrintPythonCommands*/ false);
+			const FUAFStateTreeSetVariableTaskInstanceData& InstanceData = Tasks[Index]->Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+			ASSERT_THAT(AreEqual(FName(TEXT("Second")), InstanceData.Variable.GetName(), *FString::Printf(TEXT("Control: the replace points the %s task at Second"), TaskLabels[Index])));
+			ASSERT_THAT(IsTrue(Package->IsDirty(), *FString::Printf(TEXT("Replacing the %s task's variable dirties the package"), TaskLabels[Index])));
+		}
+	}
+
+	// UE-406465 - The compile refreshes a global Call Function task's parameters, as it does a state task's.
+	// The task's parameters don't match its function, as happens after a signature change, so the compile regenerates them from the function.
+	TEST_METHOD(CallFunctionTask_GlobalTaskParametersRefreshedOnCompile)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+		using namespace UE::UAF::UncookedOnly;
+
+		FCoverageStateTree Tree = CreateStateTree(nullptr);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		URigVMLibraryNode* Function = UAFTestsUtilities::AddFunctionNode(Tree.Asset, TEXT("GetFloat"));
+		ASSERT_THAT(IsNotNull(Function));
+		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddPin(Tree.Asset, Function, ERigVMPinDirection::Output, TEXT("ReturnValue"), TEXT("float"), NAME_None, TEXT("1.0"))));
+		UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Tree.Asset, TEXT("GetFloat"));
+		UUAFRigVMAssetLibrary::RecompileVM(Tree.Asset);
+		const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(FAnimNextFunctionReference::FromEventName(FUtils::MakeFunctionWrapperEventFName(TEXT("GetFloat")), Tree.Asset));
+		ASSERT_THAT(IsTrue(Header.IsValid(), TEXT("Control: the function resolves")));
+
+		FStateTreeEditorNode& Node = AddEditorNode(Tree.EditorData->GlobalTasks, Tree.EditorData, FAnimNextStateTreeRigVMTaskBase::StaticStruct());
+		Node.Node.GetMutable<FAnimNextStateTreeRigVMTaskBase>().FunctionReference = FAnimNextFunctionReference::FromHeader(Header, Tree.Asset);
+		Node.Instance.GetMutable<FAnimNextStateTreeRigVMTaskInstanceData>().Parameters.AddProperty(TEXT("Stale"), EPropertyBagPropertyType::Int32);
+
+		UUAFRigVMAssetLibrary::RecompileVM(Tree.Asset);
+		const FInstancedPropertyBag& Parameters = Tree.EditorData->GlobalTasks[0].Instance.Get<FAnimNextStateTreeRigVMTaskInstanceData>().Parameters;
+		ASSERT_THAT(IsNull(Parameters.FindPropertyDescByName(TEXT("Stale")), TEXT("The compile drops the parameter the function doesn't have")));
+		ASSERT_THAT(IsNotNull(Parameters.FindPropertyDescByName(TEXT("ReturnValue")), TEXT("The compile adds the function's return value")));
 	}
 
 	// CovID: G3-011 - In Branch Window: true only inside a matching window (parent-tag query matches, child-tag query does

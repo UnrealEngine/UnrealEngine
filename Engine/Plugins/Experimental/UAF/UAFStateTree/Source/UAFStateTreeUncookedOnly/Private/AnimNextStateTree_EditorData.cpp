@@ -3,6 +3,7 @@
 #include "AnimNextStateTree_EditorData.h"
 
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "AnimNextExports.h"
 #include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeEditorData.h"
@@ -142,8 +143,21 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 	};
 	RefreshOwnerParameterBindings(*StateTreeEditorData);
 
+	// InOwner is the state or editor data that holds InNode.
+	auto PreCompileTask = [](FStateTreeEditorNode& InNode, UObject& InOwner)
+	{
+		if (FAnimNextStateTreeRigVMTaskBase* Task = InNode.Node.GetMutablePtr<FAnimNextStateTreeRigVMTaskBase>())
+		{
+			Task->OnPreCompileAsset(InNode.GetInstance());
+		}
+		else
+		{
+			UpdateSetVariableTask(InNode, &InOwner);
+		}
+	};
+
 	// Refresh any cached property bag on Call-Function nodes whose function signature has changed since the node was last edited.
-	StateTreeEditorData->VisitHierarchy([&RefreshOwnerParameterBindings](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	StateTreeEditorData->VisitHierarchy([&RefreshOwnerParameterBindings, &PreCompileTask](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 	{
 		RefreshOwnerParameterBindings(State);
 
@@ -166,24 +180,17 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 		}
 		for (FStateTreeEditorNode& Node : State.Tasks)
 		{
-			if (FAnimNextStateTreeRigVMTaskBase* Task = Node.Node.GetMutablePtr<FAnimNextStateTreeRigVMTaskBase>())
-			{
-				Task->OnPreCompileAsset(Node.GetInstance());
-			}
-			else
-			{
-				UpdateSetVariableTask(Node, State);
-			}
+			PreCompileTask(Node, State);
 		}
 		return EStateTreeVisitor::Continue;
 	});
 	for (FStateTreeEditorNode& Node : StateTreeEditorData->GlobalTasks)
 	{
-		UpdateSetVariableTask(Node, *StateTreeEditorData);
+		PreCompileTask(Node, *StateTreeEditorData);
 	}
 }
 
-void UAnimNextStateTree_EditorData::UpdateSetVariableTask(FStateTreeEditorNode& InNode, UObject& InOwner)
+void UAnimNextStateTree_EditorData::UpdateSetVariableTask(FStateTreeEditorNode& InNode, UObject* InOwnerToModify)
 {
 	// The variable's name or type may have changed since the task was set up.
 	// Take the type from the editor data, because this asset's own variables aren't compiled yet.
@@ -198,156 +205,241 @@ void UAnimNextStateTree_EditorData::UpdateSetVariableTask(FStateTreeEditorNode& 
 			const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InstanceData->Variable.GetObject());
 			const FProperty* MetaDataSource = ProviderStruct ? ProviderStruct->FindPropertyByName(InstanceData->Variable.GetName()) : nullptr;
 			// The compile can run inside the edit that made the value stale, so the owner joins that edit's transaction.
-			FUAFStateTreeSetVariableTask::UpdateValueToVariable(*InstanceData, VariableType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, MetaDataSource, &InOwner);
+			FUAFStateTreeSetVariableTask::UpdateValueToVariable(*InstanceData, VariableType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, MetaDataSource, InOwnerToModify);
 		}
 	}
+}
+
+UStateTreeEditorData* UAnimNextStateTree_EditorData::GetStateTreeEditorData() const
+{
+	const UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	return AnimStateTree != nullptr && AnimStateTree->StateTree != nullptr ? Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData) : nullptr;
 }
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTree_EditorData"
 
-void UAnimNextStateTree_EditorData::ValidateOtherVariableReferences(const FAnimNextRigVMAssetCompileContext& InContext) const
+namespace UE::UAF::StateTree::EditorDataPrivate
 {
-	Super::ValidateOtherVariableReferences(InContext);
-
-	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
-	UStateTreeEditorData* StateTreeEditorData = AnimStateTree && AnimStateTree->StateTree ? Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData) : nullptr;
-	if (StateTreeEditorData == nullptr)
+	// Calls InVisitor with each state's enter conditions, transition conditions and tasks, then with each global task.
+	// InOwner is the state or editor data that holds the node, and InState is null for a global task.
+	// InVisitor returns true to stop the walk.
+	// Returns true if InVisitor stopped the walk.
+	static bool ForEachEditorNode(UStateTreeEditorData& InEditorData, TFunctionRef<bool(FStateTreeEditorNode& InNode, UObject& InOwner, UStateTreeState* InState)> InVisitor)
 	{
-		return;
-	}
-
-	// A disabled state never runs, and neither do the states under it, because selection stops at the disabled state.
-	// A Subtree state is a root of its own, so Linked states enter it past a disabled parent.
-	// The visit reaches a parent before its children.
-	TSet<const UStateTreeState*> SkippedStates;
-	StateTreeEditorData->VisitHierarchy([this, &InContext, &SkippedStates, AnimStateTree](UStateTreeState& State, UStateTreeState* ParentState)
-	{
-		if (!State.bEnabled || (State.Type != EStateTreeStateType::Subtree && SkippedStates.Contains(ParentState)))
+		bool bStopped = false;
+		auto VisitNodes = [&InVisitor, &bStopped](TArray<FStateTreeEditorNode>& InNodes, UObject& InOwner, UStateTreeState* InState)
 		{
-			SkippedStates.Add(&State);
-			return EStateTreeVisitor::Continue;
-		}
-		for (const FStateTreeEditorNode& Node : State.Tasks)
-		{
-			ValidateSetVariableTask(InContext, *AnimStateTree, Node, &State);
-		}
-		return EStateTreeVisitor::Continue;
-	});
-	for (const FStateTreeEditorNode& Node : StateTreeEditorData->GlobalTasks)
-	{
-		ValidateSetVariableTask(InContext, *AnimStateTree, Node, nullptr);
-	}
-}
-
-void UAnimNextStateTree_EditorData::ValidateSetVariableTask(const FAnimNextRigVMAssetCompileContext& InContext, const UAnimNextStateTree& InAsset, const FStateTreeEditorNode& InNode, UStateTreeState* InState) const
-{
-	using namespace UE::UAF::UncookedOnly;
-
-	// The State Tree compile rejects a task without a variable, and a disabled task never runs.
-	const FUAFStateTreeSetVariableTask* Task = InNode.Node.GetPtr<FUAFStateTreeSetVariableTask>();
-	const FUAFStateTreeSetVariableTaskInstanceData* InstanceData = Task != nullptr ? InNode.Instance.GetPtr<FUAFStateTreeSetVariableTaskInstanceData>() : nullptr;
-	if (InstanceData == nullptr || InstanceData->Variable.IsNone() || !Task->bTaskEnabled)
-	{
-		return;
-	}
-
-	// The task writes its variable like a write binding does, so its target is checked the same way
-	FUAFOutputPropertyBinding Target;
-	Target.TargetType = EUAFBindingTargetType::Variable;
-	Target.TargetVariable = InstanceData->Variable;
-	const FPropertyBagPropertyDesc* ValueDesc = InstanceData->GetValueDesc();
-	const FAnimNextParamType ValueType = ValueDesc != nullptr ? FAnimNextParamType::FromPropertyBagPropertyDesc(*ValueDesc) : FAnimNextParamType();
-	const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Target, ValueType, &InAsset);
-	if (Result == EBindingValidationResult::Valid)
-	{
-		return;
-	}
-
-	const FName VariableMember = GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable);
-	FUAFBindingSite Site;
-	Site.OwningObject = &InAsset;
-	Site.PropertyPath = VariableMember.ToString();
-	// A global task has no state to open, so its message links to the asset's details instead
-	if (InState != nullptr)
-	{
-		Site.BuildNavigationRequest = [InState, InstanceID = InNode.ID, VariableMember]() -> TInstancedStruct<FWorkspaceNavigationRequest>
-		{
-			FUAFStateTreeNavigationRequest Request;
-			Request.BindingPath = FPropertyBindingPath(InstanceID, VariableMember);
-			Request.NavigationObject = InState;
-			return TInstancedStruct<FUAFStateTreeNavigationRequest>::Make(Request);
+			for (FStateTreeEditorNode& Node : InNodes)
+			{
+				if (bStopped)
+				{
+					return;
+				}
+				bStopped = InVisitor(Node, InOwner, InState);
+			}
 		};
+
+		InEditorData.VisitHierarchy([&VisitNodes, &bStopped](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+		{
+			VisitNodes(State.EnterConditions, State, &State);
+			for (FStateTreeTransition& Transition : State.Transitions)
+			{
+				VisitNodes(Transition.Conditions, State, &State);
+			}
+			VisitNodes(State.Tasks, State, &State);
+			return bStopped ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+		});
+		VisitNodes(InEditorData.GlobalTasks, InEditorData, nullptr);
+		return bStopped;
 	}
 
-	const FText VariableText = FText::FromName(InstanceData->Variable.GetName());
-	const FText ResultText = BindingPropertyUtils::Validation::ResultToText(Result);
-	const FText MessageText = InState != nullptr
-		? FText::Format(LOCTEXT("SetVariableTargetInvalid", "Set Variable in state '{0}' writing '{1}': {2}"), FText::FromName(InState->Name), VariableText, ResultText)
-		: FText::Format(LOCTEXT("GlobalSetVariableTargetInvalid", "Global Set Variable task writing '{0}': {1}"), VariableText, ResultText);
-	ReportBindingDiagnostic(InContext, Site, MessageText, BindingPropertyUtils::Validation::GetSeverity(Result));
-}
+	// Readies InOwner, the state or editor data holding a node, for an edit made because a variable changed.
+	// Without undo, PrepareOwnerForEdit still marks InOwner's package dirty, so the edit is saved.
+	static void PrepareOwnerForEdit(UObject& InOwner, bool bSetupUndoRedo)
+	{
+		if (bSetupUndoRedo)
+		{
+			InOwner.Modify();
+		}
+		else
+		{
+			InOwner.MarkPackageDirty();
+		}
+	}
 
-#undef LOCTEXT_NAMESPACE
+	// Finds the node of InEditorData that holds InTarget at InPropertyPath, then applies InMutate to InTarget.
+	// The binding walk reports the asset as the owner of every node's bindable, so only the bindable's address identifies the node.
+	template<typename TBindable>
+	static bool MutateNodeBindableAtSite(UStateTreeEditorData& InEditorData, const TBindable* InTarget, const FString& InPropertyPath, TBindable* (*InResolve)(void*, const UStruct*, const FString&),
+		TFunctionRef<void(TBindable*)> InMutate, bool bSetupUndoRedo)
+	{
+		if (InTarget == nullptr)
+		{
+			return false;
+		}
+
+		return ForEachEditorNode(InEditorData, [InTarget, &InPropertyPath, InResolve, &InMutate, bSetupUndoRedo](FStateTreeEditorNode& InNode, UObject& InOwner, UStateTreeState* /*InState*/)
+		{
+			TBindable* Bindable = InNode.Node.IsValid() ? InResolve(InNode.Node.GetMutableMemory(), InNode.Node.GetScriptStruct(), InPropertyPath) : nullptr;
+			if (Bindable == nullptr || Bindable != InTarget)
+			{
+				return false;
+			}
+			PrepareOwnerForEdit(InOwner, bSetupUndoRedo);
+			InMutate(Bindable);
+			return true;
+		});
+	}
+}
 
 void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
 {
 	Super::ForEachBindingProperty(InMatchType, InVisitor);
 
-	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
-	if (AnimStateTree == nullptr || AnimStateTree->StateTree == nullptr)
-	{
-		return;
-	}
-
-	UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData);
+	UStateTreeEditorData* StateTreeEditorData = GetStateTreeEditorData();
 	if (StateTreeEditorData == nullptr)
 	{
 		return;
 	}
 
 	// Walk each state-tree node struct (condition/tasks)
-	StateTreeEditorData->VisitHierarchy([InMatchType, &InVisitor, AnimStateTree](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	const UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UE::UAF::StateTree::EditorDataPrivate::ForEachEditorNode(*StateTreeEditorData, [InMatchType, &InVisitor, AnimStateTree](FStateTreeEditorNode& Node, UObject& /*Owner*/, UStateTreeState* State)
 	{
-		// Wrap the InVisitor to allow for 'attaching' correct navigation request type and data
-		auto VisitNode = [InMatchType, &InVisitor, AnimStateTree, &State](FStateTreeEditorNode& Node)
+		const FGuid NodeID = Node.GetNodeID();
+		UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, [&InVisitor, State, NodeID](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
 		{
-			const FGuid NodeID = Node.GetNodeID();
-			UStateTreeState* StatePtr = &State;
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, [&InVisitor, StatePtr, NodeID](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+			// Attaches a State Tree navigation request, so a compile message opens the node's state.
+			// A global task has no state to open, so its messages link to the asset's details instead.
+			UE::UAF::UncookedOnly::FUAFBindingSite NavigableSite = Site;
+			if (State != nullptr)
 			{
-				UE::UAF::UncookedOnly::FUAFBindingSite NavigableSite = Site;
-
-				NavigableSite.BuildNavigationRequest = [StatePtr, NodeID, PropertyPath = Site.PropertyPath]() -> TInstancedStruct<FWorkspaceNavigationRequest>
+				NavigableSite.BuildNavigationRequest = [State, NodeID, PropertyPath = Site.PropertyPath]() -> TInstancedStruct<FWorkspaceNavigationRequest>
 				{
 					FPropertyBindingPath BindingPath(NodeID);
 					BindingPath.FromString(PropertyPath);
 
 					FUAFStateTreeNavigationRequest Request;
 					Request.BindingPath = BindingPath;
-					Request.NavigationObject = StatePtr;
+					Request.NavigationObject = State;
 					return TInstancedStruct<FUAFStateTreeNavigationRequest>::Make(Request);
 				};
-
-				InVisitor(NodeMemory, NavigableSite);
-			}, AnimStateTree);
-		};
-
-		for (FStateTreeEditorNode& Node : State.EnterConditions)
-		{
-			VisitNode(Node);
-		}
-		for (FStateTreeTransition& Transition : State.Transitions)
-		{
-			for (FStateTreeEditorNode& Node : Transition.Conditions)
-			{
-				VisitNode(Node);
 			}
-		}
-		for (FStateTreeEditorNode& Node : State.Tasks)
+
+			InVisitor(NodeMemory, NavigableSite);
+		}, AnimStateTree);
+		return false;
+	});
+}
+
+void UAnimNextStateTree_EditorData::ForEachOtherVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	Super::ForEachOtherVariableReference(InVisitor);
+
+	UStateTreeEditorData* StateTreeEditorData = GetStateTreeEditorData();
+	if (StateTreeEditorData == nullptr)
+	{
+		return;
+	}
+
+	// Reports the variable a Set Variable task writes, which isn't a binding.
+	// InState is null for a global task.
+	// VisitSetVariableTask also reports a task that never runs, so the task follows a rename, but the compile skips the task.
+	const UAnimNextStateTree* AnimStateTree = FUtils::GetAsset<UAnimNextStateTree>(this);
+	auto VisitSetVariableTask = [&InVisitor, AnimStateTree](const FStateTreeEditorNode& InNode, UStateTreeState* InState, bool bInStateRuns)
+	{
+		// The State Tree compile reports a task with no variable.
+		const FUAFStateTreeSetVariableTask* Task = InNode.Node.GetPtr<FUAFStateTreeSetVariableTask>();
+		const FUAFStateTreeSetVariableTaskInstanceData* InstanceData = Task != nullptr ? InNode.Instance.GetPtr<FUAFStateTreeSetVariableTaskInstanceData>() : nullptr;
+		if (InstanceData == nullptr || InstanceData->Variable.IsNone())
 		{
-			VisitNode(Node);
+			return;
+		}
+
+		const FName VariableMember = GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable);
+		const FPropertyBagPropertyDesc* ValueDesc = InstanceData->GetValueDesc();
+
+		FUAFVariableReferenceSite Site;
+		Site.Reference = InstanceData->Variable;
+		Site.OwningObject = AnimStateTree;
+		Site.ReferencePath = FString::Printf(TEXT("%s.%s"), InState != nullptr ? *InState->Name.ToString() : TEXT("GlobalTasks"), *VariableMember.ToString());
+		Site.Flags = EAnimNextExportedVariableFlags::Write;
+		Site.NodeID = InNode.ID;
+		Site.ValueType = ValueDesc != nullptr ? FAnimNextParamType::FromPropertyBagPropertyDesc(*ValueDesc) : FAnimNextParamType();
+		Site.bCheckOnCompile = Task->bTaskEnabled && bInStateRuns;
+		if (InState != nullptr)
+		{
+			Site.Description = FText::Format(LOCTEXT("SetVariableTaskDescription", "Set Variable in state '{0}'"), FText::FromName(InState->Name));
+			Site.BuildNavigationRequest = [InState, InstanceID = InNode.ID, VariableMember]() -> TInstancedStruct<FWorkspaceNavigationRequest>
+			{
+				FUAFStateTreeNavigationRequest Request;
+				Request.BindingPath = FPropertyBindingPath(InstanceID, VariableMember);
+				Request.NavigationObject = InState;
+				return TInstancedStruct<FUAFStateTreeNavigationRequest>::Make(Request);
+			};
+		}
+		else
+		{
+			// A global task has no state to open, so its messages link to the asset's details instead.
+			Site.Description = LOCTEXT("GlobalSetVariableTaskDescription", "Global Set Variable task");
+		}
+		InVisitor(Site);
+	};
+
+	// A disabled state never runs, and neither do the states under it, because selection stops at the disabled state.
+	// A Subtree state is a root of its own, so Linked states enter it past a disabled parent.
+	// The visit reaches a parent before its children.
+	TSet<const UStateTreeState*> SkippedStates;
+	StateTreeEditorData->VisitHierarchy([&VisitSetVariableTask, &SkippedStates](UStateTreeState& State, UStateTreeState* ParentState)
+	{
+		const bool bStateRuns = State.bEnabled && (State.Type == EStateTreeStateType::Subtree || !SkippedStates.Contains(ParentState));
+		if (!bStateRuns)
+		{
+			SkippedStates.Add(&State);
+		}
+		for (const FStateTreeEditorNode& Node : State.Tasks)
+		{
+			VisitSetVariableTask(Node, &State, bStateRuns);
 		}
 		return EStateTreeVisitor::Continue;
+	});
+	for (const FStateTreeEditorNode& Node : StateTreeEditorData->GlobalTasks)
+	{
+		VisitSetVariableTask(Node, nullptr, true);
+	}
+}
+
+bool UAnimNextStateTree_EditorData::SetVariableReferenceAtSite(const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& InSite, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo)
+{
+	if (Super::SetVariableReferenceAtSite(InSite, InNewRef, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	// Only a Set Variable task's site names a node without naming a bindable.
+	UStateTreeEditorData* StateTreeEditorData = GetStateTreeEditorData();
+	if (StateTreeEditorData == nullptr || !InSite.NodeID.IsValid() || InSite.OwningBindable != nullptr || InSite.OwningOutput != nullptr)
+	{
+		return false;
+	}
+
+	return UE::UAF::StateTree::EditorDataPrivate::ForEachEditorNode(*StateTreeEditorData, [&InSite, &InNewRef, bSetupUndoRedo](FStateTreeEditorNode& InNode, UObject& InOwner, UStateTreeState* /*InState*/)
+	{
+		const bool bIsSetVariableTask = InNode.ID == InSite.NodeID && InNode.Node.GetPtr<FUAFStateTreeSetVariableTask>() != nullptr;
+		FUAFStateTreeSetVariableTaskInstanceData* InstanceData = bIsSetVariableTask ? InNode.Instance.GetMutablePtr<FUAFStateTreeSetVariableTaskInstanceData>() : nullptr;
+		if (InstanceData == nullptr)
+		{
+			return false;
+		}
+
+		UE::UAF::StateTree::EditorDataPrivate::PrepareOwnerForEdit(InOwner, bSetupUndoRedo);
+		InstanceData->Variable = InNewRef;
+		// The task's value follows the variable's new name and type, and keeps its data.
+		// UpdateSetVariableTask leaves the value alone when the variable is cleared.
+		UpdateSetVariableTask(InNode, nullptr);
+		return true;
 	});
 }
 
@@ -359,58 +451,25 @@ bool UAnimNextStateTree_EditorData::MutateBindableAtSite(const UE::UAF::Uncooked
 		return true;
 	}
 
-	// Site's OwningObject in the case of StateTree is the asset itself, the references are held by BindableValue properties so compare the to-be-mutated site with the local bindable-value ptrs to (potentially) find the site which is due to be mutated
-	const FBindableValueBase* TargetBindable = InSite.GetOwningBindable();
-	if (TargetBindable == nullptr)
-	{
-		return false;
-	}
-
-	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
-	UStateTreeEditorData* StateTreeEditorData = (AnimStateTree && AnimStateTree->StateTree) ? Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData) : nullptr;
-	if (StateTreeEditorData == nullptr)
-	{
-		return false;
-	}
-
-	bool bHandled = false;
-	auto MutateNode = [&InMutate, &InSite, TargetBindable, bSetupUndoRedo, &bHandled](FStateTreeEditorNode& Node, UStateTreeState& State)
-	{
-		FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(Node.Node.GetMutableMemory(), Node.Node.GetScriptStruct(), InSite.PropertyPath);
-		if (Bindable == TargetBindable)
-		{
-			if (bSetupUndoRedo)
-			{
-				State.Modify();
-			}
-			InMutate(Bindable);
-			bHandled = true;
-		}
-	};
-
-	StateTreeEditorData->VisitHierarchy([&MutateNode, &bHandled](UStateTreeState& State, UStateTreeState* /*ParentState*/)
-	{
-		for (FStateTreeEditorNode& Node : State.EnterConditions)
-		{
-			MutateNode(Node, State);
-		}
-		for (FStateTreeTransition& Transition : State.Transitions)
-		{
-			for (FStateTreeEditorNode& Node : Transition.Conditions)
-			{
-				MutateNode(Node, State);
-			}
-		}
-		for (FStateTreeEditorNode& Node : State.Tasks)
-		{
-			MutateNode(Node, State);
-		}
-
-		return bHandled ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
-	});
-
-	return bHandled;
+	UStateTreeEditorData* StateTreeEditorData = GetStateTreeEditorData();
+	return StateTreeEditorData != nullptr && UE::UAF::StateTree::EditorDataPrivate::MutateNodeBindableAtSite<FBindableValueBase>(*StateTreeEditorData, InSite.GetOwningBindable(), InSite.PropertyPath,
+		&UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable, InMutate, bSetupUndoRedo);
 }
+
+bool UAnimNextStateTree_EditorData::MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo)
+{
+	// Base owns RigVM-pin (anim-graph) bindings; only non-base sites fall through to the state-node container.
+	if (Super::MutateOutputBindableAtSite(InSite, InMutate, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	UStateTreeEditorData* StateTreeEditorData = GetStateTreeEditorData();
+	return StateTreeEditorData != nullptr && UE::UAF::StateTree::EditorDataPrivate::MutateNodeBindableAtSite<FBindableOutputBase>(*StateTreeEditorData, InSite.OwningOutput, InSite.PropertyPath,
+		&UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable, InMutate, bSetupUndoRedo);
+}
+
+#undef LOCTEXT_NAMESPACE
 
 void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {

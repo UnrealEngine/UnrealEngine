@@ -71,7 +71,7 @@ public:
 	// What UpdateValueToVariable does with the old value when the value changes shape.
 	enum class EValueUpdate : uint8
 	{
-		// Converts the old value, for the same variable whose name or type changed.
+		// Converts the old value, for a renamed or retyped variable, or for a variable that replaces the old one in every reference through Find and Replace.
 		ConvertValue,
 		// Discards the old value, for a different variable.
 		ResetValue,
@@ -86,7 +86,7 @@ public:
 	 * MetaDataSource is the variable's property, and only its editor metadata is used.
 	 * When it is set, its metadata replaces the value's, even when the value already fits.
 	 * OwnerToModify, when set, is modified before the value changes, so the change joins the open transaction and dirties its package.
-	 * UAnimNextStateTree_EditorData::OnPreCompileAsset calls this with the variable's editor type, and editing the variable calls it too.
+	 * UAnimNextStateTree_EditorData::OnPreCompileAsset calls this with the variable's editor type, and editing, renaming or replacing the variable calls it too.
 	 * @return True if the value changed.
 	 */
 	static UAFSTATETREE_API bool UpdateValueToVariable(FInstanceDataType& InstanceData, const FAnimNextParamType& VariableType, EValueUpdate ValueUpdate,

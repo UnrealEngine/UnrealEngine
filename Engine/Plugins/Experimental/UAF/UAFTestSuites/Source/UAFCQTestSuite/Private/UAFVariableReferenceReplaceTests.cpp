@@ -597,12 +597,12 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 				// FAssetData(UObject*) gathers tags via the editor data's GetAssetRegistryTags, running our stamp.
 				const FAssetData ExportedData(EditorData);
 				ASSERT_THAT(IsTrue(FUtils::GetAssetRegistryDataVersion(ExportedData) == FUAFAssetRegistryDataVersion::LatestVersion));
-				ASSERT_THAT(IsTrue(FUtils::GetAssetRegistryDataVersion(ExportedData) >= FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings));
+				ASSERT_THAT(IsTrue(FUtils::GetAssetRegistryDataVersion(ExportedData) >= FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeStateTreeTasks));
 			})
 			.Then(TEXT("An asset with no version tag reads as out of date (below the gate minimum -> force-load)"), [&]()
 			{
 				const FAssetData Untagged(FName(TEXT("/Game/VarRefVersionStale")), FName(TEXT("/Game")), FName(TEXT("VarRefVersionStale")), UUAFAnimGraph::StaticClass()->GetClassPathName());
-				ASSERT_THAT(IsTrue(FUtils::GetAssetRegistryDataVersion(Untagged) < FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings));
+				ASSERT_THAT(IsTrue(FUtils::GetAssetRegistryDataVersion(Untagged) < FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeStateTreeTasks));
 			});
 	}
 
