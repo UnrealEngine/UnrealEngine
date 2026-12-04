@@ -2279,8 +2279,8 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			{
 				return;
 			}
-			const FGuid LowerID(0xABCD0001, 0, 0, 1);
-			const FGuid HigherID(0xABCD0002, 0, 0, 1);
+			const FGuid LowerID(1, 0, 0, 0x0001ABCD);
+			const FGuid HigherID(2, 0, 0, 0x0002ABCD);
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = AssetBuilder().GetBuilder();
 			DocBuilder.AddNodeByClassName(SineClass, Highest->Metadata.GetVersion().Major, HigherID, &Metasound::Frontend::DefaultPageID);
 			DocBuilder.AddNodeByClassName(SineClass, Highest->Metadata.GetVersion().Major, LowerID, &Metasound::Frontend::DefaultPageID);
@@ -2289,7 +2289,27 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			const FMetaSoundNodeInstance* Lower = FindListed(Nodes, LowerID);
 			const FMetaSoundNodeInstance* Higher = FindListed(Nodes, HigherID);
 			TestTrue(TEXT("Lower ID takes the short ref"), Lower && Lower->Ref == TEXT("Sine_abcd"));
-			TestTrue(TEXT("Higher ID widens"), Higher && Higher->Ref == TEXT("Sine_abcd0002"));
+			TestTrue(TEXT("Higher ID widens"), Higher && Higher->Ref == TEXT("Sine_0002abcd"));
+		});
+
+		It(TEXT("node IDs that share a UUIDv7 timestamp get short refs"), [this]()
+		{
+			const TOptional<FMetasoundFrontendClass> Highest = UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(SineClass);
+			if (!TestTrue(TEXT("Sine registered"), Highest.IsSet()))
+			{
+				return;
+			}
+			const FGuid FirstID(0x019AE3F2, 0x7C417A10, 0x8E2B4D61, 0x5F0A3C11);
+			const FGuid SecondID(0x019AE3F2, 0x7C417A11, 0x9B70C2E8, 0xD3417E22);
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = AssetBuilder().GetBuilder();
+			DocBuilder.AddNodeByClassName(SineClass, Highest->Metadata.GetVersion().Major, FirstID, &Metasound::Frontend::DefaultPageID);
+			DocBuilder.AddNodeByClassName(SineClass, Highest->Metadata.GetVersion().Major, SecondID, &Metasound::Frontend::DefaultPageID);
+
+			const TArray<FMetaSoundNodeInstance> Nodes = GetNodes();
+			const FMetaSoundNodeInstance* First = FindListed(Nodes, FirstID);
+			const FMetaSoundNodeInstance* Second = FindListed(Nodes, SecondID);
+			TestTrue(TEXT("First ref"), First && First->Ref == TEXT("Sine_3c11"));
+			TestTrue(TEXT("Second ref"), Second && Second->Ref == TEXT("Sine_7e22"));
 		});
 
 		It(TEXT("a node is found by ref, by node ID or by member name"), [this]()

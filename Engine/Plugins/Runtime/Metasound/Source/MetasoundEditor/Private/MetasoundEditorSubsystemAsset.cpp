@@ -699,7 +699,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 	}
 
 	/**
-	 * Script-facing refs for the nodes on one page. A ref is a name prefix plus the first 4 hex digits of the node ID.
+	 * Script-facing refs for the nodes on one page. A ref is a name prefix plus the last 4 hex digits of the node ID.
 	 * When two refs collide, the node with the higher ID gets 8 digits, then all 32. So adding or removing a node can
 	 * change a colliding node's ref.
 	 *
@@ -799,7 +799,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 				const FString IDDigits = Entry.NodeID.ToString(EGuidFormats::Digits).ToLower();
 				for (const int32 Length : RefSuffixLengths)
 				{
-					FString Candidate = FString::Printf(TEXT("%s_%s"), *Prefixes[Index], *IDDigits.Left(Length));
+					FString Candidate = FString::Printf(TEXT("%s_%s"), *Prefixes[Index], *IDDigits.Right(Length));
 					if (!TakenRefs.Contains(Candidate))
 					{
 						Entry.Ref = MoveTemp(Candidate);
