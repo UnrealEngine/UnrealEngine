@@ -10,6 +10,7 @@
 #include "MetasoundGenerator.h"
 #include "MetasoundLog.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 #include "NodeTestGraphBuilder.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
@@ -64,6 +65,9 @@ namespace Metasound::Test::BufferTableAllocations
 	bool FMetasoundBufferTableOrder7AllocationsTest::RunTest(const FString&)
 	{
 		using namespace Private;
+
+		// What this prices is the per-block row malloc and free, which warm rows take away.
+		const FScopedCVar<int32> NoWarmRows(TEXT("au.AudioBuffer.WarmRows"), 0, "MetasoundBufferTableOrder7AllocationsTest");
 
 		const Frontend::FNodeClassRegistryKey PointSourceKey(EMetasoundFrontendClassType::External, PointSource, 1, 0);
 		if (!Frontend::INodeClassRegistry::Get()->IsNodeRegistered(PointSourceKey))

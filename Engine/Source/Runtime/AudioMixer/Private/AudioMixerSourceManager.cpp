@@ -4113,6 +4113,8 @@ namespace Audio
 		CSV_CUSTOM_STAT(Audio, AudioBufferRowPoolKB, static_cast<float>(Audio::AudioBufferMemory::GetPoolPageBytes()) / 1024.f, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferRowPoolOutKB, static_cast<float>(Audio::AudioBufferMemory::GetPoolBytesOut()) / 1024.f,
 			ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferTableWarmKB, static_cast<float>(Audio::AudioBufferMemory::GetWarmBytes()) / 1024.f,
+			ECsvCustomStatOp::Set);
 		// Read and reset each block, so each sample covers the block before it. The pool counts are process-wide, so with
 		// several mixer devices each takes its share. Shared ops in steady state are growth and shrink only, such as a table
 		// giving its warm rows back once when its demand drops.

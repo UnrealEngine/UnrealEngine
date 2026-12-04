@@ -10,6 +10,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
+#include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundOperatorSettings.h"
 #include "Misc/AutomationTest.h"
@@ -31,15 +32,17 @@ namespace Metasound::Test::BufferTableEndOfBlockSweep
 			TArray<float> Samples;
 			TArray<float> OutputAfterRender;
 			int32 RowsHeldBetweenBlocks = INDEX_NONE;
+			int32 WarmRowsBetweenBlocks = INDEX_NONE;
 			bool bRendered = false;
 		};
 
 		// Sine -> Add (both operands) -> output, rendered NumBlocks blocks with the sweep cvar set as asked.
-		FRender Render(FAutomationTestBase& InTest, const bool bInSweepAtEndOfBlock)
+		FRender Render(FAutomationTestBase& InTest, const bool bInSweepAtEndOfBlock, const int32 InWarmRows)
 		{
 			FRender Result;
 			const EngineTest::FScopedBufferTableLever Lever(1);
 			const FScopedCVar<bool> Sweep(TEXT("au.AudioBuffer.SweepAtEndOfBlock"), bInSweepAtEndOfBlock, "BufferTableEndOfBlockSweepTest");
+			const FScopedCVar<int32> Warm(TEXT("au.AudioBuffer.WarmRows"), InWarmRows, "BufferTableEndOfBlockSweepTest");
 			if (!InTest.TestTrue(TEXT("au.AudioBuffer.UseTable was found"), Lever.IsValid()))
 			{
 				return Result;
@@ -69,6 +72,7 @@ namespace Metasound::Test::BufferTableEndOfBlockSweep
 				Generator->OnGenerateAudio(Result.Samples.GetData() + Block * BlockSize, BlockSize);
 			}
 			Result.RowsHeldBetweenBlocks = Table->GetNumResidentRows();
+			Result.WarmRowsBetweenBlocks = Table->GetNumWarmRows();
 
 			// What a host reading the output after OnGenerateAudio sees.
 			const TOptional<FAudioBufferReadRef> Output = Generator->GetOutputReadReference<FAudioBuffer>(TEXT("Out"));
@@ -89,17 +93,25 @@ namespace Metasound::Test::BufferTableEndOfBlockSweep
 	{
 		using namespace Private;
 
-		const FRender Held = Render(*this, false);
-		const FRender Swept = Render(*this, true);
+		// Warm rows off is the sweep as it was: the Add's output is the graph output and stays, the Sine's row feeding it goes.
+		const FRender Held = Render(*this, false, 0);
+		const FRender Swept = Render(*this, true, 0);
 		UTEST_TRUE("Both renders ran", Held.bRendered && Swept.bRendered);
-
-		// The Add's output is the graph output and stays; the Sine's row feeding it goes.
 		UTEST_EQUAL("Without the sweep, both of the last block's rows are held", Held.RowsHeldBetweenBlocks, 2);
 		UTEST_EQUAL("With the sweep, only the graph output's row is held", Swept.RowsHeldBetweenBlocks, 1);
 		UTEST_EQUAL("The output still reads a full block after OnGenerateAudio", Swept.OutputAfterRender.Num(), BlockSize);
 		UTEST_TRUE("And reads what the generator rendered", Swept.OutputAfterRender == Held.OutputAfterRender);
 		UTEST_TRUE("The audio is identical", Held.Samples == Swept.Samples);
 		UTEST_TRUE("The audio is not silence", Algo::AnyOf(Swept.Samples, [](const float InSample) { return InSample != 0.0f; }));
+
+		// Warm rows on: the end sweep is unchanged; warm only changes what the next block's start does with the rows.
+		const FRender WarmHeld = Render(*this, false, 1);
+		const FRender WarmSwept = Render(*this, true, 1);
+		UTEST_TRUE("Both warm renders ran", WarmHeld.bRendered && WarmSwept.bRendered);
+		UTEST_EQUAL("With warm rows and the sweep, still only the graph output's row is held", WarmSwept.RowsHeldBetweenBlocks, 1);
+		UTEST_EQUAL("The end sweep keeps no warm blocks either", WarmSwept.WarmRowsBetweenBlocks, 0);
+		UTEST_TRUE("With warm rows the output reads what the generator rendered", WarmSwept.OutputAfterRender == Held.OutputAfterRender);
+		UTEST_TRUE("With warm rows the audio is identical, sweep or not", WarmHeld.Samples == Held.Samples && WarmSwept.Samples == Held.Samples);
 		return true;
 	}
 
@@ -110,17 +122,19 @@ namespace Metasound::Test::BufferTableEndOfBlockSweep
 			TArray<float> Interleaved;
 			TArray<TArray<float>> CatChannelsAfterRender;
 			int32 RowsHeldBetweenBlocks = INDEX_NONE;
+			int32 WarmRowsBetweenBlocks = INDEX_NONE;
 			bool bRendered = false;
 		};
 
 		// Sine -> Add -> audio output and Point Source -> stereo CAT output, with the lever and the sweep as asked.
-		FCatRender RenderCat(FAutomationTestBase& InTest, const int32 InUseTable, const bool bInSweepAtEndOfBlock)
+		FCatRender RenderCat(FAutomationTestBase& InTest, const int32 InUseTable, const bool bInSweepAtEndOfBlock, const int32 InWarmRows = 0)
 		{
 			using namespace CatNodeTest;
 
 			FCatRender Result;
 			const EngineTest::FScopedBufferTableLever Lever(InUseTable);
 			const FScopedCVar<bool> Sweep(TEXT("au.AudioBuffer.SweepAtEndOfBlock"), bInSweepAtEndOfBlock, "BufferTableEndOfBlockSweepCatTest");
+			const FScopedCVar<int32> Warm(TEXT("au.AudioBuffer.WarmRows"), InWarmRows, "BufferTableEndOfBlockSweepCatTest");
 			if (!InTest.TestTrue(TEXT("au.AudioBuffer.UseTable was found"), Lever.IsValid()))
 			{
 				return Result;
@@ -201,6 +215,100 @@ namespace Metasound::Test::BufferTableEndOfBlockSweep
 			UTEST_TRUE(*FString::Printf(TEXT("The CAT channels read what the generator rendered, UseTable=%d"), UseTable),
 				Swept.CatChannelsAfterRender == Held.CatChannelsAfterRender);
 			UTEST_TRUE(*FString::Printf(TEXT("The audio is identical, UseTable=%d"), UseTable), Swept.Interleaved == Held.Interleaved);
+
+			// The row counts above are the sweep with warm rows off. On, the audio and the CAT channels must not change.
+			const FCatRender WarmSwept = RenderCat(*this, UseTable, true, 1);
+			UTEST_TRUE(*FString::Printf(TEXT("With warm rows the audio is identical, UseTable=%d"), UseTable), WarmSwept.Interleaved == Held.Interleaved);
+			UTEST_TRUE(*FString::Printf(TEXT("With warm rows the CAT channels read what was rendered, UseTable=%d"), UseTable),
+				WarmSwept.CatChannelsAfterRender == Held.CatChannelsAfterRender);
+		}
+		return true;
+	}
+
+	namespace Private
+	{
+		// Sine -> Add -> audio output, plus a Finish trigger input wired to the one-shot OnFinished output.
+		TUniquePtr<FMetasoundGenerator> BuildFinishable(FAutomationTestBase& InTest)
+		{
+			FNodeTestGraphBuilder Builder;
+			const Frontend::FNodeHandle Sine = Builder.AddNode(CatNodeTest::SineAudio, 1);
+			const Frontend::FNodeHandle Add = Builder.AddNode({ StandardNodes::Namespace, TEXT("Add"), StandardNodes::AudioVariant }, 1);
+			const Frontend::FNodeHandle Finish = Builder.AddInput(TEXT("Finish"), GetMetasoundDataTypeName<FTrigger>());
+			if (!InTest.TestTrue(TEXT("Nodes were created"), Sine->IsValid() && Add->IsValid() && Finish->IsValid())
+				|| !InTest.TestTrue(TEXT("Sine -> Add"), FNodeTestGraphBuilder::ConnectNodes(Sine, TEXT("Audio"), Add, TEXT("PrimaryOperand"))
+					&& FNodeTestGraphBuilder::ConnectNodes(Sine, TEXT("Audio"), Add, TEXT("AdditionalOperands"))))
+			{
+				return nullptr;
+			}
+			Builder.AddAndConnectDataReferenceOutput(Add, TEXT("Out"), GetMetasoundDataTypeName<FAudioBuffer>());
+			Builder.AddAndConnectDataReferenceOutput(Finish, TEXT("Finish"), GetMetasoundDataTypeName<FTrigger>(),
+				Frontend::SourceOneShotInterface::Outputs::OnFinished, /*bIsAudioOutput=*/false);
+			return Builder.BuildGenerator(SampleRate, BlockSize);
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FBufferTableWarmRowLifecycleTest,
+		"Audio.Metasound.BufferLifetimes.WarmRowsReleasedOnFinish",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FBufferTableWarmRowLifecycleTest::RunTest(const FString&)
+	{
+		using namespace Private;
+
+		const EngineTest::FScopedBufferTableLever Lever(1);
+		const FScopedCVar<int32> Warm(TEXT("au.AudioBuffer.WarmRows"), 1, "BufferTableWarmRowLifecycleTest");
+		UTEST_TRUE("au.AudioBuffer.UseTable was found", Lever.IsValid());
+
+		TArray<float> Out;
+		Out.SetNumZeroed(BlockSize);
+
+		// Pause: a voice that stops rendering keeps at most its last block's rows, and nothing grows while it is paused.
+		{
+			TUniquePtr<FMetasoundGenerator> Generator = BuildFinishable(*this);
+			const Audio::FAudioBufferTable* Table = Generator.IsValid() ? Generator->GetBufferTable() : nullptr;
+			UTEST_NOT_NULL("Built the paused generator", Table);
+			for (int32 Block = 0; Block < 4; ++Block)
+			{
+				Generator->OnGenerateAudio(Out.GetData(), Out.Num());
+			}
+			const int32 HeldAtPause = Table->GetNumResidentRows();
+			UTEST_TRUE("A paused voice holds at most one block of rows (the Sine and the Add)", HeldAtPause <= 2);
+			UTEST_EQUAL("Nothing kept at the last boundary is left over: the block reused it all", Table->GetNumWarmRows(), 0);
+		}
+
+		// Finish: the call in which the countdown reaches end of sound gives its kept blocks back, but not the rows the host reads after it.
+		{
+			TUniquePtr<FMetasoundGenerator> Generator = BuildFinishable(*this);
+			const Audio::FAudioBufferTable* Table = Generator.IsValid() ? Generator->GetBufferTable() : nullptr;
+			UTEST_NOT_NULL("Built the finishing generator", Table);
+			for (int32 Block = 0; Block < 4; ++Block)
+			{
+				Generator->OnGenerateAudio(Out.GetData(), Out.Num());
+			}
+			UTEST_TRUE("Rows are held while it plays", Table->GetNumResidentRows() > 0);
+
+			const TOptional<FTriggerWriteRef> Finish = Generator->GetInputWriteReference<FTrigger>(TEXT("Finish"));
+			UTEST_TRUE("Found the Finish input", Finish.IsSet());
+			(*Finish)->TriggerFrame(0);
+			Generator->OnGenerateAudio(Out.GetData(), Out.Num());
+			UTEST_EQUAL("Nothing kept warm right after the finishing call", Table->GetNumWarmRows(), 0);
+			const TOptional<FAudioBufferReadRef> Output = Generator->GetOutputReadReference<FAudioBuffer>(TEXT("Out"));
+			UTEST_TRUE("Found the Out output", Output.IsSet());
+			UTEST_EQUAL("The host still reads the finishing block after OnGenerateAudio", (*Output)->GetView().Num(), BlockSize);
+		}
+
+		// Return: a destroyed generator's table goes back to the pool holding nothing warm.
+		{
+			const int64 WarmBefore = Audio::AudioBufferMemory::GetWarmBytes();
+			{
+				TUniquePtr<FMetasoundGenerator> Generator = BuildFinishable(*this);
+				UTEST_TRUE("Built the returned generator", Generator.IsValid());
+				for (int32 Block = 0; Block < 4; ++Block)
+				{
+					Generator->OnGenerateAudio(Out.GetData(), Out.Num());
+				}
+			}
+			UTEST_EQUAL("The warm gauge is back where it was once the table is returned", Audio::AudioBufferMemory::GetWarmBytes(), WarmBefore);
 		}
 		return true;
 	}

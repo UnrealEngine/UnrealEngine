@@ -744,6 +744,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		BufferTableSetGraphOutputsRetained(false);
 		RootExecuter.ReleaseOperator();
+		if (BufferTable.IsValid())
+		{
+			BufferTable->ReleaseAllRows();
+		}
 		VertexInterfaceData = FVertexInterfaceData();
 		GraphOutputAudio.Reset();
 		GraphCatOutput.Reset();
@@ -987,6 +991,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				RelativeRenderCost = FMath::Max(1.f, GraphRenderCost->ComputeGraphRenderCost());
 			}
 
+		}
+
+		// A finished generator usually reaches no further boundary, so its warm rows go now rather than at Return. Its resident
+		// rows stay: the host reads this block's outputs after the call.
+		if (bIsFinishTriggered && BufferTable.IsValid())
+		{
+			BufferTable->ReleaseWarmRows();
 		}
 
 		// If the vertex interface changed, notify listeners

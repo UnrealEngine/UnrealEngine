@@ -152,7 +152,12 @@ namespace Metasound::EngineTest
 			}
 		};
 
-		const int32 BuiltRowsBefore = BuiltTable->GetNumRowsMaterialized();
+		// Warm rows give a recycled row's block to the next allocation, which counts as reused rather than materialized.
+		auto RowsDrawn = [](const Audio::FAudioBufferTable& InTable)
+		{
+			return InTable.GetNumRowsMaterialized() + InTable.GetNumRowsReused();
+		};
+		const int32 BuiltRowsBefore = RowsDrawn(*BuiltTable.Get());
 		RenderBlocks(*BuiltTable.Get());
 
 		// The operator cache resets with no table before pooling, so every node has to survive that before it is revived below.
@@ -161,7 +166,7 @@ namespace Metasound::EngineTest
 		GraphReset(GraphOperator.Get(), IOperator::FResetParams{HibernateSettings, InEnvironment});
 
 		// Silence by omission is legitimate and leaves nothing to observe.
-		if (BuiltTable->GetNumRowsMaterialized() == BuiltRowsBefore)
+		if (RowsDrawn(*BuiltTable.Get()) == BuiltRowsBefore)
 		{
 			return;
 		}
@@ -171,17 +176,17 @@ namespace Metasound::EngineTest
 		GraphReset(GraphOperator.Get(), IOperator::FResetParams{RevivedSettings, InEnvironment});
 		FeedInlineInputs();
 
-		const int32 BuiltRowsAtReset = BuiltTable->GetNumRowsMaterialized();
-		const int32 RevivedRowsAtReset = RevivedTable->GetNumRowsMaterialized();
+		const int32 BuiltRowsAtReset = RowsDrawn(*BuiltTable.Get());
+		const int32 RevivedRowsAtReset = RowsDrawn(*RevivedTable.Get());
 		RenderBlocks(*RevivedTable.Get());
 
-		if (RevivedTable->GetNumRowsMaterialized() == RevivedRowsAtReset)
+		if (RowsDrawn(*RevivedTable.Get()) == RevivedRowsAtReset)
 		{
 			InTest.AddError(FString::Printf(TEXT("Graph Reset(...) did not deliver the audio buffer table to node %s - %s%s. Its audio drew rows before the reset and none from the table the reset supplied."),
 				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey), bDriveAudioInputsInline ? TEXT(" with inline audio inputs") : TEXT("")));
 		}
 
-		if (BuiltTable->GetNumRowsMaterialized() != BuiltRowsAtReset)
+		if (RowsDrawn(*BuiltTable.Get()) != BuiltRowsAtReset)
 		{
 			InTest.AddError(FString::Printf(TEXT("Node %s - %s%s kept drawing from the table its graph was built with after Reset(...) supplied a different one."),
 				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey), bDriveAudioInputsInline ? TEXT(" with inline audio inputs") : TEXT("")));

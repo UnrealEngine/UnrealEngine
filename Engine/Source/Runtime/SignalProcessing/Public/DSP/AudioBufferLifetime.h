@@ -37,6 +37,10 @@ namespace Audio
 		/** Row sample bytes resident across every table. Cheap enough to read every block; exact between blocks, behind mid-block until each table publishes. Zero in shipping. */
 		[[nodiscard]] SIGNALPROCESSING_API int64 GetResidentBytes();
 
+		// Sample blocks tables kept at their last block boundary for reuse, not resident in any row. Not in GetResidentBytes or
+		// the peak and bound below, so a memory ceiling is resident + warm.
+		[[nodiscard]] SIGNALPROCESSING_API int64 GetWarmBytes();
+
 		/** Rows allocated across every table since startup, so a reader can diff it per block. Zero in shipping. */
 		[[nodiscard]] SIGNALPROCESSING_API uint64 GetNumAllocations();
 
@@ -359,11 +363,21 @@ namespace Audio
 		SIGNALPROCESSING_API void Release(FAudioBufferHandle& InOutHandle);
 
 		/**
-		 * Recycle ALL rows. (Sweeping) This called in between graph executes and is what frees any allocactions (that aren't marked persistent).
+		 * The block boundary, and it must stay the first thing in a block: between-block readers of graph outputs run before it.
+		 * Every row is recycled, so every handle reads absent. With au.AudioBuffer.WarmRows, their samples are kept for this
+		 * block's allocations instead of going back to the pool, and any left by the next boundary go then.
 		 * KeepRetained is for a host returning rows at the end of a block: it spares the retained rows and is not a block boundary,
 		 * so NumBlocks and the poisoned rows' age are left to the next All.
 		 */
 		SIGNALPROCESSING_API void RecycleAllRows(const ERecycleRows InRecycle = ERecycleRows::All);
+
+		// Every row and every kept block, for a generator that has stopped or reset and won't reach another boundary soon.
+		// Driving thread only.
+		SIGNALPROCESSING_API void ReleaseAllRows();
+
+		// Only the kept blocks, for a generator that has finished: the host can still read its last block's outputs.
+		// Driving thread only.
+		SIGNALPROCESSING_API void ReleaseWarmRows();
 
 		/**
 		 * Keeps the rows this handle is bound to after the block ends, for a reader outside the graph, so
@@ -432,6 +446,18 @@ namespace Audio
 		[[nodiscard]] int32 GetNumResidentRows() const
 		{
 			return ResidentRows.Num();
+		}
+
+		/** Sample blocks kept at the last boundary and not yet reused. Not rows: nothing can read them. */
+		[[nodiscard]] int32 GetNumWarmRows() const
+		{
+			return WarmSamples.Num();
+		}
+
+		/** Rows that took a kept block rather than a fresh allocation. GetNumRowsMaterialized counts only the latter. */
+		[[nodiscard]] int32 GetNumRowsReused() const
+		{
+			return NumRowsReused;
 		}
 
 		/**
@@ -532,8 +558,9 @@ namespace Audio
 
 		[[nodiscard]] int32 TakeFreeRow();
 
-		// Bumps the generation, so outstanding handles read absent.
-		void RecycleRow(int32 InRowIndex);
+		// Bumps the generation, so outstanding handles read absent. Given OutKeptSamples, the row's block goes there
+		// instead of back to the pool.
+		void RecycleRow(int32 InRowIndex, FAudioBufferSamples* OutKeptSamples = nullptr);
 
 		void RecycleUnretainedRows();
 
@@ -542,8 +569,11 @@ namespace Audio
 
 		[[nodiscard]] SIZE_T GetRowBytes() const;
 
-		// Every resident row, without counting a block boundary.
+		// Every resident row and every kept block, without counting a block boundary.
 		void ReleaseAllRowSamples();
+
+		// Back to the pool, for the boundary's kept blocks that nothing reused.
+		void ReleaseWarmSamples();
 
 		// Frees the blocks au.AudioBuffer.PoisonRecycledRows kept.
 		void ReleasePoisonedSamples();
@@ -595,12 +625,17 @@ namespace Audio
 		int32 InitialNumRows = 0;
 
 		int32 NumRowsMaterialized = 0;
+		int32 NumRowsReused = 0;
+
+		// Last boundary's row samples, taken by AllocateRow before it mallocs. A stack, so the most recently used goes first.
+		TArray<FAudioBufferSamples> WarmSamples;
 		int32 NumBlocks = 0;
 
 		// Kept per table and published in one go, because several render threads adding to shared counters per row cost more
 		// than the rows did. Only the thread driving the table touches them. The process-wide counters lag by whatever this
 		// table has done since the last publish.
 		int64 UnpublishedResidentBytes = 0;
+		int64 PublishedWarmBytes = 0;
 		int64 UnpublishedNumAllocations = 0;
 		int64 UnpublishedPeakBytes = 0;
 		// For the peak ceiling: this table's resident bytes as published, and its highest rise over them since the window

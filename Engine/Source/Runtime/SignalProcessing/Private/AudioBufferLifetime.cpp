@@ -33,6 +33,7 @@ namespace Audio::AudioBufferMemory
 	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GPeakBoundBytes { 0 };
 	static std::atomic<uint32> GPeakWindow { 0 };
 	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<uint64> GNumAllocations { 0 };
+	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GWarmBytes { 0 };
 #endif
 
 	// Off by default because a busy graph makes one scope per row per block, which would flood a cpu capture.
@@ -136,6 +137,15 @@ namespace Audio::AudioBufferMemory
 #endif
 	}
 
+	int64 GetWarmBytes()
+	{
+#if UE_AUDIO_BUFFER_COUNTERS
+		return GWarmBytes.load(std::memory_order_relaxed);
+#else
+		return 0;
+#endif
+	}
+
 	int64 ConsumePeakResidentBytes()
 	{
 #if UE_AUDIO_BUFFER_COUNTERS
@@ -213,6 +223,20 @@ namespace Audio::AudioBufferLifetimePrivate
 }
 #endif // !UE_BUILD_SHIPPING
 
+namespace Audio::AudioBufferLifetimePrivate
+{
+	// A busy graph allocates the same rows every block, so freeing them to the pool at the boundary and allocating them
+	// again is pure churn: the pool keeps the pages committed either way.
+	static int32 WarmRowsCVar = 1;
+	static FAutoConsoleVariableRef CVarWarmRows(
+		TEXT("au.AudioBuffer.WarmRows"),
+		WarmRowsCVar,
+		TEXT("At a block boundary, keep the samples of the rows recycled there for the block's own allocations instead of freeing them, ")
+		TEXT("and free whatever is left at the next boundary. 0 frees every row at the boundary, as before. Read at each boundary.\n")
+		TEXT("Default: 1"),
+		ECVF_Default);
+}
+
 namespace Audio
 {
 	/**
@@ -232,6 +256,7 @@ namespace Audio
 
 		// Rows still resident free their samples with the row array, without passing through RecycleRow.
 		UnpublishedResidentBytes -= static_cast<int64>(ResidentRows.Num()) * static_cast<int64>(GetRowBytes());
+		WarmSamples.Reset();
 		PublishCounters();
 	}
 
@@ -240,6 +265,8 @@ namespace Audio
 		check(InNumRows >= 0);
 		check(InNumFrames > 0);
 		check(ResidentRows.IsEmpty());
+		// Kept blocks are the old row size, which the new lease may not share.
+		ReleaseWarmSamples();
 		PublishCounters();
 
 		NumFrames = InNumFrames;
@@ -249,6 +276,7 @@ namespace Audio
 		PeakResidentRows = 0;
 		NumClones = 0;
 		NumRowsMaterialized = 0;
+		NumRowsReused = 0;
 		NumBlocks = 0;
 
 		ReleasePoisonedSamples();
@@ -390,14 +418,34 @@ namespace Audio
 		{
 			RecycleRow(ResidentRows.Last());
 		}
+		ReleaseWarmSamples();
 
 		check(FreeRows.Num() == Rows.Num());
+	}
+
+	void FAudioBufferTable::ReleaseWarmSamples()
+	{
+		WarmSamples.Reset();
+	}
+
+	void FAudioBufferTable::ReleaseAllRows()
+	{
+		ReleaseAllRowSamples();
+		PublishCounters();
+	}
+
+	void FAudioBufferTable::ReleaseWarmRows()
+	{
+		ReleaseWarmSamples();
+		PublishCounters();
 	}
 
 	void FAudioBufferTable::RecycleAllRows(const ERecycleRows InRecycle)
 	{
 		if (InRecycle == ERecycleRows::KeepRetained)
 		{
+			// The blocks this block didn't reuse go too, or an idle voice would hold them until its next boundary.
+			ReleaseWarmSamples();
 			RecycleUnretainedRows();
 			return;
 		}
@@ -409,7 +457,32 @@ namespace Audio
 		PoisonedSamples.Reset();
 #endif // !UE_BUILD_SHIPPING
 
-		ReleaseAllRowSamples();
+		// Last boundary's leftovers first, so no block is kept for more than one.
+		ReleaseWarmSamples();
+		bool bKeepWarm = AudioBufferLifetimePrivate::WarmRowsCVar != 0;
+#if !UE_BUILD_SHIPPING
+		// A poisoned block has to sit out the next sweep, or a stale pointer reads the next writer's audio instead of NaN.
+		bKeepWarm &= !AudioBufferLifetimePrivate::bPoisonRecycledRows;
+#endif // !UE_BUILD_SHIPPING
+		if (bKeepWarm)
+		{
+			// Grows on the render thread only when a block uses more rows than any before, like ResidentRows.
+			WarmSamples.Reserve(ResidentRows.Num());
+			// Taken from the end, so each removal from the resident list is a bare pop.
+			while (!ResidentRows.IsEmpty())
+			{
+				const int32 RowIndex = ResidentRows.Last();
+				// Retained rows too: their host read is done by now, and the recycle strands the host's handle like any other.
+				FAudioBufferSamples Kept;
+				RecycleRow(RowIndex, &Kept);
+				WarmSamples.Add(MoveTemp(Kept));
+			}
+			check(FreeRows.Num() == Rows.Num());
+		}
+		else
+		{
+			ReleaseAllRowSamples();
+		}
 
 		// Counted here rather than in the host, because this is what a block boundary *is* to the table.
 		// It stays zero while nothing sweeps, which is itself the finding worth reading.
@@ -440,6 +513,12 @@ namespace Audio
 			PeakWindowCounted = PeakWindowRise;
 		}
 		PublishedResidentBytes += UnpublishedResidentBytes;
+		const int64 WarmBytes = static_cast<int64>(WarmSamples.Num()) * static_cast<int64>(GetRowBytes());
+		if (WarmBytes != PublishedWarmBytes)
+		{
+			AudioBufferMemory::GWarmBytes.fetch_add(WarmBytes - PublishedWarmBytes, std::memory_order_relaxed);
+			PublishedWarmBytes = WarmBytes;
+		}
 #endif
 		UnpublishedResidentBytes = 0;
 		UnpublishedPeakBytes = 0;
@@ -675,11 +754,15 @@ namespace Audio
 	int32 FAudioBufferTable::AllocateRow(const EAudioBufferInit InInit)
 	{
 		const SIZE_T NumBytes = GetRowBytes();
-		float* Samples = static_cast<float*>(AudioBufferMemory::Malloc(NumBytes));
+		const bool bReused = !WarmSamples.IsEmpty();
+		float* Samples = bReused ? WarmSamples.Pop(EAllowShrinking::No).Release() : static_cast<float*>(AudioBufferMemory::Malloc(NumBytes));
 		check(Samples != nullptr);
 		UnpublishedResidentBytes += static_cast<int64>(NumBytes);
 		UnpublishedPeakBytes = FMath::Max(UnpublishedPeakBytes, UnpublishedResidentBytes);
-		++UnpublishedNumAllocations;
+		if (!bReused)
+		{
+			++UnpublishedNumAllocations;
+		}
 
 		if (InInit == EAudioBufferInit::Zeroed)
 		{
@@ -700,7 +783,14 @@ namespace Audio
 		Row.Samples = FAudioBufferSamples(Samples);
 		Row.NumFrames = NumFrames;
 
-		++NumRowsMaterialized;
+		if (bReused)
+		{
+			++NumRowsReused;
+		}
+		else
+		{
+			++NumRowsMaterialized;
+		}
 
 		Row.ResidentSlot = ResidentRows.Add(RowIndex);
 		PeakResidentRows = FMath::Max(PeakResidentRows, ResidentRows.Num());
@@ -720,7 +810,7 @@ namespace Audio
 		return Rows.AddDefaulted();
 	}
 
-	void FAudioBufferTable::RecycleRow(const int32 InRowIndex)
+	void FAudioBufferTable::RecycleRow(const int32 InRowIndex, FAudioBufferSamples* OutKeptSamples)
 	{
 		FAudioBufferRow& Row = Rows[InRowIndex];
 
@@ -733,9 +823,17 @@ namespace Audio
 		if (AudioBufferLifetimePrivate::bPoisonRecycledRows && Row.Samples.IsValid())
 		{
 			ArraySetToConstantInplace(Row.GetMutableSamples(), BitCast<float>(AudioBufferLifetimePrivate::PoisonBits));
-			PoisonedSamples.Add(MoveTemp(Row.Samples));
+			if (OutKeptSamples == nullptr)
+			{
+				PoisonedSamples.Add(MoveTemp(Row.Samples));
+			}
 		}
 #endif // !UE_BUILD_SHIPPING
+
+		if (OutKeptSamples != nullptr)
+		{
+			*OutKeptSamples = MoveTemp(Row.Samples);
+		}
 
 		Row.Samples.Reset();
 		UnpublishedResidentBytes -= static_cast<int64>(GetRowBytes());
