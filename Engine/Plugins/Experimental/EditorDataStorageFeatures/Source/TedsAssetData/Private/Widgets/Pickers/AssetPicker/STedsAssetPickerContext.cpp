@@ -24,6 +24,7 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/ITypedTableView.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "Layout/Visibility.h"
 #include "Math/UnrealMathUtility.h"
@@ -53,6 +54,12 @@ namespace UE::Editor::AssetData
 	{
 		static const FTimespan PickerFilterFrameDuration = FTimespan::FromMilliseconds(5);
 		static const FTimespan PickerFilterPublishInterval = FTimespan::FromMilliseconds(100);
+
+		static float ProgressBarDelaySeconds = 0.1f;
+		static FAutoConsoleVariableRef CVarProgressBarDelay(
+			TEXT("TEDS.AssetPicker.ProgressBarDelay"),
+			ProgressBarDelaySeconds,
+			TEXT("Seconds an asset picker has to be filtering before its progress bar shows, so filtering that finishes quickly doesn't flash the bar."));
 	} // namespace Private
 
 	void STedsAssetPickerContext::Construct(const FArguments& InArgs)
@@ -76,6 +83,7 @@ namespace UE::Editor::AssetData
 		CurrentThumbnailSize = EThumbnailSize::Medium;
 		bGenerateRowToolTips = InArgs._GenerateRowToolTips;
 		const bool bSearchingEnabled = !InArgs._AutohideSearchBar;
+		ProgressBarDelayOverride = InArgs._ProgressBarDelayOverride;
 
 		SaveSettingsName = InArgs._SaveSettingsName;
 		if (!SaveSettingsName.IsNone())
@@ -317,6 +325,25 @@ namespace UE::Editor::AssetData
 		return FReply::Unhandled();
 	}
 
+	void STedsAssetPickerContext::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+		if (!GetFilterProgress().IsSet())
+		{
+			FilterProgressStartTime.Reset();
+			bHasProgressBarDelayElapsed = false;
+			return;
+		}
+
+		if (!FilterProgressStartTime.IsSet())
+		{
+			FilterProgressStartTime = InCurrentTime;
+		}
+		const float ProgressBarDelay = ProgressBarDelayOverride.Get(Private::ProgressBarDelaySeconds);
+		bHasProgressBarDelayElapsed = InCurrentTime - FilterProgressStartTime.GetValue() >= ProgressBarDelay;
+	}
+
 	bool STedsAssetPickerContext::IsThumbnailSizeChecked(EThumbnailSize Size) const
 	{
 		return CurrentThumbnailSize == Size;
@@ -429,7 +456,7 @@ namespace UE::Editor::AssetData
 
 	EVisibility STedsAssetPickerContext::GetFilterProgressVisibility() const
 	{
-		return GetFilterProgress().IsSet() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		return bHasProgressBarDelayElapsed ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 	}
 
 	void STedsAssetPickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)

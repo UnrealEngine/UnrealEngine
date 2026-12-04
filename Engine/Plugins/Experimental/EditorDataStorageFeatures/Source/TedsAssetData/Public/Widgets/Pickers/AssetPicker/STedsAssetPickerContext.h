@@ -64,6 +64,9 @@ namespace UE::Editor::AssetData
 			// (mirrors FAssetPickerConfig::SaveSettingsName).
 			SLATE_ARGUMENT(FName, SaveSettingsName)
 
+			// Seconds the picker has to be filtering before its progress bar shows; unset follows TEDS.AssetPicker.ProgressBarDelay.
+			SLATE_ARGUMENT(TOptional<float>, ProgressBarDelayOverride)
+
 			// Asked once per listed Content Browser asset row: return true to filter the row out of the picker, false to list it.
 			SLATE_EVENT(FOnShouldFilterRow, OnShouldFilterAsset)
 
@@ -74,6 +77,7 @@ namespace UE::Editor::AssetData
 		TEDSASSETDATA_API void Construct(const FArguments& InArgs);
 
 		TEDSASSETDATA_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		TEDSASSETDATA_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	private:
 		TSharedRef<SWidget> MakeTableViewer(const TSharedPtr<DataStorage::QueryStack::IRowNode>& InViewerRowsNode);
@@ -109,6 +113,11 @@ namespace UE::Editor::AssetData
 		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> SearchFilterNode;
 		// The whitespace-separated search terms, all of which a listed row's virtual path contains.
 		TArray<FString> SearchTokens;
+
+		TOptional<float> ProgressBarDelayOverride;
+		// When the current filtering started; unset while nothing is filtering.
+		TOptional<double> FilterProgressStartTime;
+		bool bHasProgressBarDelayElapsed = false;
 
 		// None disables persistence.
 		FName SaveSettingsName;
