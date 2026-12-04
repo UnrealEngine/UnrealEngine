@@ -10,17 +10,24 @@
 
 class IPropertyHandle;
 class SSearchBox;
+class SSuggestionTextBox;
 
 /** Details customization for arrays composed of FName properties (or wrappers). The array contents are selected from a predetermined source list.*/
 class SNiagaraNamePropertySelector : public SCompoundWidget 
 {
 public:
-	SLATE_BEGIN_ARGS(SNiagaraNamePropertySelector) { }
+	SLATE_BEGIN_ARGS(SNiagaraNamePropertySelector)
+		: _AllowTypedNames(false)
+	{ }
+		/** Whether to edit the name in a text box with suggestions, so names that aren't in the options can be set */
+		SLATE_ARGUMENT(bool, AllowTypedNames)
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, TSharedRef<IPropertyHandle> InBaseProperty, const TArray<TSharedPtr<FName>>& InOptionsSource);
 	
 	void SetSourceArray(TArray<TSharedPtr<FName>>& InOptionsSource);
+
+	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private: 
 	void OnComboOpening();
@@ -34,6 +41,12 @@ private:
 	void OnSearchBoxTextChanged(const FText& InSearchText);
 
 	void OnSearchBoxTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+
+	void OnShowingSuggestions(const FString& InText, TArray<FString>& OutSuggestions);
+
+	void OnTypedNameCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+
+	FText GetTypedNameText() const;
 
 	TSharedRef<ITableRow> GenerateAddElementRow(TSharedPtr<FName> Entry, const TSharedRef<STableViewBase> &OwnerTable) const;
 
@@ -58,4 +71,8 @@ private:
 	FText CurrentSearchString;
 
 	TSharedPtr<SComboButton> ElementButton;
+
+	TSharedPtr<SSuggestionTextBox> TypedNameBox;
+
+	bool bAllowTypedNames = false;
 };

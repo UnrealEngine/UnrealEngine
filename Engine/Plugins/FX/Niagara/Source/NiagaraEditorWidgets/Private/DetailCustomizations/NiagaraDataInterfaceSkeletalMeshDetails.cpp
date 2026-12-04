@@ -93,7 +93,8 @@ void FNiagaraDataInterfaceSkeletalMeshDetails::CustomizeDetails(IDetailLayoutBui
 			else if (PropertyPtr == ExcludeBoneProperty->GetProperty())
 			{
 				GenerateBonesArray(PossibleNames);
-				ExcludeBoneWidget = SNew(SNiagaraNamePropertySelector, Property.ToSharedRef(), PossibleNames);
+				ExcludeBoneWidget = SNew(SNiagaraNamePropertySelector, Property.ToSharedRef(), PossibleNames)
+					.AllowTypedNames(true);
 
 				IDetailPropertyRow& ExcludeBoneRow = SkelCategory->AddProperty(Property);
 				ExcludeBoneRow.CustomWidget(false)

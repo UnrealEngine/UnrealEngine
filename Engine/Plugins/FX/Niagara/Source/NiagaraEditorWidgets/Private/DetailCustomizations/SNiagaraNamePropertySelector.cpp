@@ -2,12 +2,14 @@
 
 #include "SNiagaraNamePropertySelector.h"
 #include "NiagaraDataInterfaceDetails.h"
+#include "DetailLayoutBuilder.h"
 #include "NiagaraEditorWidgetsStyle.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSuggestionTextBox.h"
 #include "SListViewSelectorDropdownMenu.h"
 
 #define LOCTEXT_NAMESPACE "SNiagaraNamePropertySelector"
@@ -16,6 +18,7 @@ void SNiagaraNamePropertySelector::Construct(const FArguments& InArgs, TSharedRe
 {
 	PropertyHandle = InBaseProperty;
 	OptionsSourceList = InOptionsSource;
+	bAllowTypedNames = InArgs._AllowTypedNames;
 	GenerateFilteredElementList(CurrentSearchString.ToString());
 
 	SAssignNew(ElementsListView, SListView<TSharedPtr<FName>>)
@@ -77,10 +80,11 @@ void SNiagaraNamePropertySelector::Construct(const FArguments& InArgs, TSharedRe
 		.ContentPadding(FMargin(5, 0))
 		.OnComboBoxOpened(this, &SNiagaraNamePropertySelector::OnComboOpening);
 
-	SAssignNew(ElementButton, SComboButton)
-		.ButtonContent()
-		[
-			SNew(SHorizontalBox)
+	// With typed names the text box shows the value, so the combo button is only its drop down arrow
+	TSharedRef<SWidget> ElementButtonContent = SNullWidget::NullWidget;
+	if (bAllowTypedNames == false)
+	{
+		ElementButtonContent = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.AutoWidth()
@@ -89,7 +93,13 @@ void SNiagaraNamePropertySelector::Construct(const FArguments& InArgs, TSharedRe
 				SNew(STextBlock)
 				.ColorAndOpacity(FLinearColor(1, 1, 1, 1))
 				.Text(this, &SNiagaraNamePropertySelector::GetComboText)
-			]
+			];
+	}
+
+	SAssignNew(ElementButton, SComboButton)
+		.ButtonContent()
+		[
+			ElementButtonContent
 		]
 		.MenuContent()
 		[
@@ -127,11 +137,97 @@ void SNiagaraNamePropertySelector::Construct(const FArguments& InArgs, TSharedRe
 	// SComboButton can automatically handle setting focus to a specified control when the combo button is opened
 	ElementButton->SetMenuContentWidgetToFocus(SearchBox);
 
-	ChildSlot
-	[
-		ElementButton.ToSharedRef()
-	];
+	if (bAllowTypedNames)
+	{
+		ChildSlot
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(TypedNameBox, SSuggestionTextBox)
+				.Text(GetTypedNameText())
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.MinDesiredWidth(125.0f)
+				.ForegroundColor(FSlateColor::UseForeground())
+				.HintText(LOCTEXT("TypedNameHint", "Enter Name..."))
+				.OnShowingSuggestions(this, &SNiagaraNamePropertySelector::OnShowingSuggestions)
+				.OnTextCommitted(this, &SNiagaraNamePropertySelector::OnTypedNameCommitted)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				ElementButton.ToSharedRef()
+			]
+		];
+	}
+	else
+	{
+		ChildSlot
+		[
+			ElementButton.ToSharedRef()
+		];
+	}
 };
+
+void SNiagaraNamePropertySelector::OnShowingSuggestions(const FString& InText, TArray<FString>& OutSuggestions)
+{
+	const FString SearchText = InText.TrimStartAndEnd();
+	if (SearchText.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FName>& Name : OptionsSourceList)
+	{
+		FString NameString = Name->ToString();
+		if (NameString.Contains(SearchText))
+		{
+			OutSuggestions.Add(MoveTemp(NameString));
+		}
+	}
+}
+
+FReply SNiagaraNamePropertySelector::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// The suggestion box drops its commit when Enter is pressed with suggestions showing, so commit what was typed here
+	if (TypedNameBox.IsValid() && InKeyEvent.GetKey() == EKeys::Enter)
+	{
+		OnTypedNameCommitted(TypedNameBox->GetText(), ETextCommit::OnEnter);
+	}
+	return SCompoundWidget::OnPreviewKeyDown(MyGeometry, InKeyEvent);
+}
+
+void SNiagaraNamePropertySelector::OnTypedNameCommitted(const FText& NewText, ETextCommit::Type CommitInfo)
+{
+	if (CommitInfo == ETextCommit::OnCleared)
+	{
+		return;
+	}
+
+	const FString TypedName = NewText.ToString().TrimStartAndEnd();
+	if (TypedName.Len() < NAME_SIZE)
+	{
+		FName CurrentValue;
+		const FName NewValue(*TypedName);
+		if (PropertyHandle->GetValue(CurrentValue) != FPropertyAccess::Success || CurrentValue != NewValue)
+		{
+			PropertyHandle->SetValue(NewValue);
+		}
+	}
+
+	// Show the stored name, which drops surrounding whitespace and rejects names that are too long
+	TypedNameBox->SetText(GetTypedNameText());
+}
+
+FText SNiagaraNamePropertySelector::GetTypedNameText() const
+{
+	FName Value;
+	PropertyHandle->GetValue(Value);
+	return Value.IsNone() ? FText() : FText::FromName(Value);
+}
 
 void SNiagaraNamePropertySelector::OnSearchBoxTextChanged(const FText& InSearchText)
 {
@@ -214,6 +310,10 @@ void SNiagaraNamePropertySelector::OnSelectionChanged(TSharedPtr<FName> InNewSel
 	if (InNewSelection.IsValid() && (SelectInfo != ESelectInfo::OnNavigation))
 	{
 		PropertyHandle->SetValue(*InNewSelection);
+		if (TypedNameBox.IsValid())
+		{
+			TypedNameBox->SetText(GetTypedNameText());
+		}
 		ElementButton->SetIsOpen(false, false);
 	}
 }

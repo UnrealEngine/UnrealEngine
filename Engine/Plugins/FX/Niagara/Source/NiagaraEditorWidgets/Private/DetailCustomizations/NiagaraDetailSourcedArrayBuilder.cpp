@@ -75,7 +75,9 @@ void FNiagaraDetailSourcedArrayBuilder::OnGenerateEntry(TSharedRef<IPropertyHand
 			.ValueContent()
 			.MaxDesiredWidth(TOptional<float>())
 			[
+				// The options come from the preview mesh, so names that only exist on other meshes have to be typed
 				SNew(SNiagaraNamePropertySelector, SubPropertyHandle.ToSharedRef(), OptionsSourceList)
+				.AllowTypedNames(true)
 			];
 	}
 	else
