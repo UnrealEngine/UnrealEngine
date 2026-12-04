@@ -516,17 +516,17 @@ namespace UE::EntityEditor::MetaDataOutliner::Tests
 
 			// A prefab whose template has one child. It is saved below: the metadata of a prefab class is read from its package file
 			UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors RaisedErrors;
-			FSceneGraphPrefabInfo Prefab;
-			RaisedErrors.CaptureErrorsIn([Subsystem, &Prefab]()
+			FSceneGraphPrefabInfo PrefabInfo;
+			RaisedErrors.CaptureErrorsIn([Subsystem, &PrefabInfo]()
 			{
-				Prefab = Subsystem->CreatePrefab(TEXT("EntityMetaDataOutlinerTest"), FString::Printf(TEXT("EntityMetaDataOutlinerTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-				if (Prefab.Prefab != nullptr && Prefab.RootEntity != nullptr)
+				PrefabInfo = Subsystem->CreatePrefab(TEXT("EntityMetaDataOutlinerTest"), FString::Printf(TEXT("EntityMetaDataOutlinerTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+				if (PrefabInfo.Prefab != nullptr && PrefabInfo.RootEntity != nullptr)
 				{
-					Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("TemplateChild"), Prefab.RootEntity);
-					Subsystem->ApplyPrefabEdits(Prefab.Prefab);
+					Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("TemplateChild"), PrefabInfo.RootEntity);
+					Subsystem->ApplyPrefabEdits(PrefabInfo.Prefab);
 				}
 			});
-			UEntityPrefab* PrefabAsset = Prefab.Prefab;
+			UEntityPrefab* PrefabAsset = PrefabInfo.Prefab;
 			TArray<FString> SavedFiles;
 			ON_SCOPE_EXIT
 			{
