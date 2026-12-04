@@ -137,6 +137,7 @@ namespace uba
 		void SetAllowDisableRemoteExecution(bool allow); // Allow scheduler to tell clients to disconnect early if running out of processes
 
 		u32 EnqueueProcess(const EnqueueProcessInfo& info); // Returns index of process. Index is a rolling number
+		void SkipProcesses(const Vector<u32>& indices); // Skip the ones not started and make the ones returned or rerun skip instead of running again. Running ones finish
 
 		u32 EnqueueSuspendedProcess(); // Can be used to put entries in the queue early in order to calculate process info afterwards
 		void ResumeQueuedProcess(u32 index, const EnqueueProcessInfo& info); // Resume process queued with EnqueueSuspended
@@ -234,7 +235,7 @@ namespace uba
 
 		// Scanning past the head stops one entry nobody can afford from idling every slot behind it
 		template<typename AcceptFunc> u32 PopFromQueueScanned(ProcessQueue& queue, u32 scanDepth, u32 maxSkips, const AcceptFunc& accept);
-		void EraseFromQueue(ProcessQueue& queue, u32 entryIndex);
+		bool EraseFromQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 GetQueueCount(ProcessQueue& queue);
 		void ClearQueue(ProcessQueue& queue);
 		void SetupDependents(ProcessEntry& entry, u32 entryIndex, const EnqueueProcessInfo& info);

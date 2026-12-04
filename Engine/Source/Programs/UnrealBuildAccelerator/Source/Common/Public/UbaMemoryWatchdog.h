@@ -38,7 +38,7 @@ namespace uba
 		u64 sampledMemory = 0;
 	};
 
-	// A threshold only means something against the quantity it came from, so each axis carries its own pair and trips on whichever is reached first
+	// A threshold only means something against the quantity it came from, so each axis carries its own pair. Spawning waits on whichever is reached first, killing only on commit
 	struct MemTickInput
 	{
 		u64 memTotal = 0; // What GetMemoryInfo calls the total
@@ -77,7 +77,7 @@ namespace uba
 		u64 waitThreshold = 0; // Against estimate
 		u64 killThreshold = 0; // Against memUsed, since killing answers what already happened rather than a prediction
 		u64 physicalWaitThreshold = 0; // Against physicalEstimate. Zero disables the axis
-		u64 physicalKillThreshold = 0; // Against physicalUsed. Zero disables the axis
+		u64 physicalKillThreshold = 0; // Not a kill line, only commit kills. Headroom floors physicalWaitThreshold on it
 	};
 
 	MemTickOutput ComputeMemTick(const MemTickInput& input, MemEstimateMode estimateMode, MemThresholdMode thresholdMode);

@@ -520,6 +520,83 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST_IF(LlvmDtLto, CancelledLinkerSkipsQueued, IsWindows)
+	{
+#if PLATFORM_WINDOWS
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				StringBuffer<> app;
+				GetTestAppPath(logger, app);
+				SchedulerCreateInfo info(session);
+				info.maxLocalProcessors = 1;
+				Scheduler scheduler(info);
+				scheduler.Start();
+				auto stop = MakeGuard([&]() { scheduler.Stop(); });
+				Atomic<u32> skippedCount = 0;
+				Atomic<u32> finishedCount = 0;
+				ManualResetEvent allSkipped(EventCreate);
+				ManualResetEvent allFinished(EventCreate);
+				scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& ph)
+					{
+						if (ph.GetExecutionType() == ProcessExecutionType_Skipped && ++skippedCount == 15)
+							allSkipped.Set();
+						if (++finishedCount == 16)
+							allFinished.Set();
+					});
+				ManualResetEvent linkerStarted(EventCreate);
+				ProcessHandle linker;
+				Atomic<u32> serviceCalls = 0;
+				Atomic<bool> skippedWhileRunning = false;
+				session.RegisterCustomService([&](Process&, const void*, u32, void*, u32)
+					{
+						// The first backend is running and the rest are queued behind it. Cancelling only the linker, as a memory kill does, must skip
+						// the queued ones while this one still runs, or the linker waits for all of them. Later calls mean they ran, which fails below without waiting
+						if (++serviceCalls != 1)
+							return 0u;
+						linkerStarted.IsSet();
+						linker.Cancel();
+						skippedWhileRunning = allSkipped.IsSet(30*1000);
+						return 0u;
+					});
+				auto resetService = MakeGuard([&]() { session.RegisterCustomService({}); });
+				TString json = TC("{\"common\":{\"args\":[");
+				AppendDtLtoJsonString(json, app.data);
+				json += TC(",\"-dtltoCancel\"]},\"jobs\":[");
+				for (u32 i = 0; i != 16; ++i)
+					json += i ? TC(",{\"args\":[]}") : TC("{\"args\":[]}");
+				json += TC("]}");
+				Vector<char> utf8;
+				utf8.resize(WideCharToMultiByte(CP_UTF8, 0, json.c_str(), int(json.size()), nullptr, 0, nullptr, nullptr));
+				CHECK_TRUE(WideCharToMultiByte(CP_UTF8, 0, json.c_str(), int(json.size()), utf8.data(), int(utf8.size()), nullptr, nullptr));
+				StringBuffer<> filename(workingDir);
+				filename.EnsureEndsWithSlash().Append(TCV("cancel.json"));
+				FileAccessor manifest(logger, filename.data);
+				CHECK_TRUE(manifest.CreateWrite() && manifest.Write(utf8.data(), utf8.size()) && manifest.Close());
+				StringBuffer<> distributor(workingDir);
+				distributor.EnsureEndsWithSlash().Append(TCV("UbaCli.exe"));
+				TString args = TC("-dtltoDistributor");
+				CHECK_TRUE(AppendLlvmDtLtoArgument(args, distributor.data, distributor.count));
+				CHECK_TRUE(AppendLlvmDtLtoArgument(args, filename.data, filename.count));
+				ProcessStartInfo si;
+				si.application = app.data;
+				si.workingDir = workingDir;
+				si.arguments = args.c_str();
+				linker = session.RunProcess(si);
+				linkerStarted.Set();
+				CHECK_TRUE(linker.IsValid() && linker.WaitForExit(~0u));
+				CHECK_TRUE(linker.GetExitCode() == ProcessCancelExitCode);
+				CHECK_TRUE(serviceCalls == 1 && skippedWhileRunning);
+				CHECK_TRUE(allFinished.IsSet(30*1000)); // The linker can exit between the backend's exit callback and its status update
+				u32 succeeded, failed, skipped;
+				scheduler.GetResults(succeeded, failed, skipped);
+				CHECK_TRUE(succeeded == 1 && failed == 0 && skipped == 15);
+				return true;
+			});
+#else
+		return true;
+#endif
+	}
+
 	UBA_TEST(LlvmDtLto, RunJobs)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)

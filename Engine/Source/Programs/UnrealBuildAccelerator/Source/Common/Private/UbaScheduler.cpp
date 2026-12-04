@@ -600,10 +600,10 @@ namespace uba
 		}
 	}
 
-	void Scheduler::EraseFromQueue(ProcessQueue& queue, u32 entryIndex)
+	bool Scheduler::EraseFromQueue(ProcessQueue& queue, u32 entryIndex)
 	{
 		SCOPED_FUTEX(queue.lock, l);
-		queue.erase(entryIndex);
+		return queue.erase(entryIndex) != 0;
 	}
 
 	void Scheduler::ClearQueue(ProcessQueue& queue)
@@ -875,6 +875,24 @@ namespace uba
 		lock.Leave();
 		for (auto& pi : skipped)
 			SkipProcess(pi.index, *pi.si);
+	}
+
+	void Scheduler::SkipProcesses(const Vector<u32>& indices)
+	{
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		for (u32 index : indices)
+		{
+			auto& entry = m_processEntries[index];
+			std::atomic_ref<bool>(entry.shouldSkip).store(true, std::memory_order_release); // Cache workers, dependents and returns pick it up later
+			if (entry.runStatus != RunStatus_QueuedForRun || entry.cacheStatus != CacheStatus_Failed || entry.dependencyCount)
+				continue;
+			if (!EraseFromQueue(GetReadyToRunQueue(entry), index))
+				continue;
+			TransitionStats(entry, StatsState_None, entry.info->weight);
+			AddToQueue(m_readyToSkip, index);
+		}
+		lock.Leave();
+		m_updateThreadWakeup.Set();
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
@@ -1269,8 +1287,16 @@ namespace uba
 		if (!m_cancelled)
 		{
 			entry.runStatus = RunStatus_QueuedForRun;
-			TransitionStats(entry, StatsState_Ready, ei.weight);
-			AddToQueue(GetReadyToRunQueue(entry), processIndex);
+			if (entry.shouldSkip)
+			{
+				TransitionStats(entry, StatsState_None, ei.weight);
+				AddToQueue(m_readyToSkip, processIndex);
+			}
+			else
+			{
+				TransitionStats(entry, StatsState_Ready, ei.weight);
+				AddToQueue(GetReadyToRunQueue(entry), processIndex);
+			}
 			lock.Leave();
 		}
 		else
@@ -2213,8 +2239,16 @@ namespace uba
 		if (!m_cancelled)
 		{
 			entry.runStatus = RunStatus_QueuedForRun;
-			TransitionStats(entry, StatsState_Ready, info->weight);
-			AddToQueue(GetReadyToRunQueue(entry), entryIndex);
+			if (entry.shouldSkip)
+			{
+				TransitionStats(entry, StatsState_None, info->weight);
+				AddToQueue(m_readyToSkip, entryIndex);
+			}
+			else
+			{
+				TransitionStats(entry, StatsState_Ready, info->weight);
+				AddToQueue(GetReadyToRunQueue(entry), entryIndex);
+			}
 			lock.Leave();
 			m_updateThreadWakeup.Set();
 			return;

@@ -899,8 +899,11 @@ namespace uba
 
 			// Within one kill margin of the wait line, on the total the thresholds were taken from
 			auto isNearWaitLine = [](u64 used, u64 total, u64 waitThreshold, u64 killThreshold) { return waitThreshold && killThreshold && killThreshold <= total && used + (total - killThreshold) > waitThreshold; };
-			u64 commitTotal = m_settings.thresholdMode == MemThresholdMode::Legacy ? memTotal : memInfo.commitLimit;
-			bool nearWaitLine = isNearWaitLine(memUsed, commitTotal, tick.waitThreshold, tick.killThreshold) || isNearWaitLine(memPhysicalUsed, memInfo.physicalTotal, tick.physicalWaitThreshold, tick.physicalKillThreshold);
+			// memUsed is physical where GetMemoryInfo reads /proc/meminfo or mach (linux, mac, wine), so the commit limit's lines need the commit charge. On windows the two are the same
+			bool legacyThresholds = m_settings.thresholdMode == MemThresholdMode::Legacy;
+			u64 commitTotal = legacyThresholds ? memTotal : memInfo.commitLimit;
+			u64 commitUsed = legacyThresholds ? memUsed : memInfo.commitCharge;
+			bool nearWaitLine = isNearWaitLine(commitUsed, commitTotal, tick.waitThreshold, tick.killThreshold) || isNearWaitLine(memPhysicalUsed, memInfo.physicalTotal, tick.physicalWaitThreshold, tick.physicalKillThreshold);
 
 			// A stalled tick idles every local slot for its duration, so throttled spawning ticks faster. So does usage close to the line, which fast growth can carry past the kill line between two idle ticks
 			if (m_delaySpawning || nearWaitLine)
@@ -935,15 +938,16 @@ namespace uba
 				m_hooks.wakeScheduler();
 			}
 
-			if (tick.killThreshold || tick.physicalKillThreshold)
+			// Only commit kills. Running out of physical memory pages rather than fails, and resident memory that is not commit (mapped files, modified pages) does not drop when a process is killed, so a physical kill line cascades through every local process. Real thrashing is the pagefile activity kill below
+			if (tick.killThreshold)
 			{
-				while (tickRead && ((tick.killThreshold && memUsed > tick.killThreshold) || (tick.physicalKillThreshold && memPhysicalUsed > tick.physicalKillThreshold)))
+				while (tickRead && commitUsed > tick.killThreshold)
 				{
 					if (m_hooks.getRunningLocalCount() <= 1)
 						break;
 					m_lastKillTime = GetTime();
 
-					str.Clear().Appendf(TC("Low on memory (commit %s/%s, physical %s/%s). Kill thresholds are %s and %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memPhysicalUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(tick.killThreshold).str, BytesToText(tick.physicalKillThreshold).str);
+					str.Clear().Appendf(TC("Low on memory (commit %s/%s, physical %s/%s). Kill threshold is %s"), BytesToText(commitUsed).str, BytesToText(commitTotal).str, BytesToText(memPhysicalUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(tick.killThreshold).str);
 					if (!KillNewestProcess(str)) // The same process that refused would be picked again, with nothing in between to wait
 						break;
 
@@ -959,6 +963,8 @@ namespace uba
 					memInfo = killInfo;
 					memUsed = memTotal - memAvail;
 					memPhysicalUsed = memInfo.physicalTotal - Min(memInfo.physicalAvailable, memInfo.physicalTotal);
+					commitTotal = legacyThresholds ? memTotal : memInfo.commitLimit;
+					commitUsed = legacyThresholds ? memUsed : memInfo.commitCharge;
 				}
 			}
 

@@ -644,6 +644,8 @@ namespace uba
 					context.done.Set();
 			};
 
+		Vector<u32> processIndices;
+		processIndices.reserve(commands.size());
 		for (u64 i = 0; i != commands.size(); ++i)
 		{
 			auto& command = commands[i];
@@ -671,14 +673,20 @@ namespace uba
 				si.logFile = logFile.data;
 			}
 			// The scheduler copies the start info before this iteration ends.
-			scheduler.EnqueueProcess({si});
+			processIndices.push_back(scheduler.EnqueueProcess({si}));
 		}
 
 		session.ReenableRemoteExecution();
 
 		// Callbacks own references to context until every backend has finished.
-		if (!done.IsSet())
-			return false;
+		// Backends are separate scheduled processes that a cancelled linker (memory kill) does not reach. Without skipping them it can not exit before all of them have run
+		bool skipped = false;
+		while (!done.IsSet(skipped || !producer ? ~0u : 500))
+			if (producer->IsCancelled())
+			{
+				scheduler.SkipProcesses(processIndices);
+				skipped = true;
+			}
 		return context.success;
 	}
 
