@@ -53,6 +53,7 @@ FSlateTool MakeFreeDrawTool(ESlateFreeDrawToolType InType, const FDoodleSlateToo
 	Options.StrokeOpacity = ClampOpacity(InSettings.StrokeOpacity);
 	Options.FillOpacity = ClampOpacity(InSettings.FillOpacity);
 	Options.PressureSizeCurve = InPressureCurves.BrushSize;
+	Options.PressureOpacityCurve = InPressureCurves.BrushOpacity;
 	return FSlateFreeDrawTool(InType, MoveTemp(Options));
 }
 

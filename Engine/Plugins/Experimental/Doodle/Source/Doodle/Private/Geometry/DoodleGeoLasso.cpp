@@ -19,8 +19,7 @@ namespace UE::Doodle
 uint32 HashGeometry(const FDoodleLassos& InLassos, int32 InLassoIndex)
 {
 	uint32 Hash = HashBrushGeometry(InLassos.GetBrushStyles(), InLassoIndex);
-	Hash = HashCombineFast(Hash, HashPoints(InLassos.GetPoints(InLassoIndex)));
-	Hash = HashCombineFast(Hash, HashStrokeScales(InLassos.GetStrokeScales(InLassoIndex)));
+	Hash = HashCombineFast(Hash, HashStroke(InLassos.GetStrokes(), InLassoIndex));
 
 	const bool bHasFillOpacity = InLassos.GetFillOpacities()[InLassoIndex] > 0.f;
 	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
@@ -60,6 +59,7 @@ FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeometryOpti
 			{
 				.BrushSize = BrushSizes[Index],
 				.StrokeScales = InLassos.GetStrokeScales(Index),
+				.StrokeOpacities = InLassos.GetStrokeOpacities(Index),
 			};
 
 		// A preview keeps the open path, and a lasso short of three distinct points encloses nothing and caps into a dot
@@ -96,6 +96,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 		{
 			.BrushSize = BrushSize,
 			.StrokeScales = InLassos.GetStrokeScales(InLassoIndex),
+			.StrokeOpacities = InLassos.GetStrokeOpacities(InLassoIndex),
 		};
 
 	// A preview is an open lasso with no fill, and a lasso short of three distinct points encloses nothing and caps into a dot

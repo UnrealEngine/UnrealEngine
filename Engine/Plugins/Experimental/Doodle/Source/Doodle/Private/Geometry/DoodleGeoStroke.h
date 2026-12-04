@@ -20,18 +20,27 @@ struct FPolylineStyle
 
 	/** Scale to use with BrushSize for each point. Must match stroke points, or be empty. If empty or mismatch, no scaling will be done on brush size. */
 	TConstArrayView<float> StrokeScales;
+
+	/** Opacity of each point, from 0 to 1. Opacities that are empty or don't match the points draw at full opacity. */
+	TConstArrayView<float> StrokeOpacities;
 };
+
+/** Returns true if a point is fainter than the brush. Opacities that are all 1 draw the same as none. */
+bool HasFadedPoints(TConstArrayView<float> InStrokeOpacities);
 
 /** Gets the most vertices and triangles BuildPolylineGeometry can need for the given number of points. */
 FGeometrySize GetPolylineGeometrySize(int32 InPointCount, const FPolylineStyle& InStyle);
 
-/** Builds a stroke along the given points, with round joins and ends. Its triangles can overlap. */
+/**
+ * Builds a stroke along the given points, with round joins and ends. Its triangles can overlap.
+ * A stroke with opacities also gives its stroke points and each vertex's ranges to the builder's StrokeOpacity.
+ */
 void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
 /** Gets the most vertices and triangles BuildClosedPolylineGeometry can need for the given points. */
 FGeometrySize GetClosedPolylineGeometrySize(TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
-/** Builds a stroke that loops through the given points. Its triangles can overlap. */
+/** Builds a stroke that loops through the given points, as BuildPolylineGeometry does */
 void BuildClosedPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
 } // UE::Doodle

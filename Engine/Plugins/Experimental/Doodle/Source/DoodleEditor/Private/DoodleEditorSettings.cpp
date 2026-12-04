@@ -30,6 +30,7 @@ UDoodleEditorSettings::UDoodleEditorSettings()
 
 	const FSlatePressureCurves DefaultPressureCurves = MakeDefaultPressureCurves();
 	BrushSizePressureCurve.EditorCurveData = DefaultPressureCurves.BrushSize;
+	BrushOpacityPressureCurve.EditorCurveData = DefaultPressureCurves.BrushOpacity;
 	EraserSizePressureCurve.EditorCurveData = DefaultPressureCurves.EraserSize;
 }
 
@@ -76,6 +77,7 @@ FSlatePressureCurves UDoodleEditorSettings::GetPressureCurves() const
 	return FSlatePressureCurves
 		{
 			.BrushSize = *BrushSizePressureCurve.GetRichCurveConst(),
+			.BrushOpacity = *BrushOpacityPressureCurve.GetRichCurveConst(),
 			.EraserSize = *EraserSizePressureCurve.GetRichCurveConst(),
 		};
 }
@@ -97,6 +99,7 @@ void UDoodleEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& InProp
 	const FName PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
 	const bool bPressureCurveChanged = PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, BrushSizePressureCurve)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, BrushOpacityPressureCurve)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, EraserSizePressureCurve);
 
 	if (bPressureCurveChanged)
@@ -144,7 +147,7 @@ void UDoodleEditorSettings::BindExternalPressureCurves()
 	}
 	BoundExternalPressureCurves.Reset();
 
-	for (UCurveFloat* const Curve : { BrushSizePressureCurve.ExternalCurve.Get(), EraserSizePressureCurve.ExternalCurve.Get() })
+	for (UCurveFloat* const Curve : { BrushSizePressureCurve.ExternalCurve.Get(), BrushOpacityPressureCurve.ExternalCurve.Get(), EraserSizePressureCurve.ExternalCurve.Get() })
 	{
 		if (Curve && !BoundExternalPressureCurves.Contains(Curve))
 		{

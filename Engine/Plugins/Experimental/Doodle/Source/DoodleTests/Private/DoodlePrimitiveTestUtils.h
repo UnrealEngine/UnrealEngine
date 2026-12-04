@@ -120,6 +120,12 @@ FDoodleArrows MakeArrows();
 /** Makes a single free line at the given stroke scale at each of its points */
 FDoodleFreeLines MakeScaledFreeLine(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize);
 
+/** Makes a single free line at the given stroke opacity at each of its points */
+FDoodleFreeLines MakeFadedFreeLine(TArray<FVector2f> InPoints, TArray<float> InStrokeOpacities, float InBrushSize);
+
+/** Returns the given values of a stroke's points, or a value of 1 for each point when there are none */
+TArray<float> GetPointValuesOrOnes(TConstArrayView<float> InValues, int32 InPointCount);
+
 /** Makes a single lasso at the given stroke scale at each of its points, with no fill */
 FDoodleLassos MakeScaledLasso(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize);
 

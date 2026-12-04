@@ -80,6 +80,16 @@ public:
 
 	/** Shows again everything the erase mask hides */
 	virtual void ClearEraseMask() = 0;
+
+	/**
+	 * Shows a stroke as it will look once added to the scene. The preview shows one stroke until it is cleared.
+	 * The points are the whole stroke, in the scene's view box space. The stroke scales and stroke opacities are each either empty or one per point, as in a free line.
+	 * The points before the first changed point, with their scales and opacities, are the same as in the last call.
+	 */
+	virtual void UpdateStrokePreview(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, const FBrushStyle& InBrushStyle) = 0;
+
+	/** Removes the stroke the stroke preview shows */
+	virtual void ClearStrokePreview() = 0;
 };
 
 /** What a tool acts on for a single step of an interaction */

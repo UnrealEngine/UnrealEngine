@@ -10,6 +10,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DoodleSlateEraseMask.h"
 #include "DoodleSlateSceneDrawParams.h"
+#include "DoodleSlateStrokePreview.h"
 #include "DynamicRHI.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalShader.h"
@@ -169,6 +170,47 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleEraseMaskPS, "/Plugin/Doodle/Private/DoodleEraseMask.usf", "MainPS", SF_Pixel);
 
+BEGIN_SHADER_PARAMETER_STRUCT(FDoodleStrokePreviewParameters,)
+	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
+	SHADER_PARAMETER(float, DisplayGamma)
+	SHADER_PARAMETER(FVector4f, StrokeColor)
+	SHADER_PARAMETER(uint32, TargetSampleCount)
+	SHADER_PARAMETER(float, TileSize)
+	SHADER_PARAMETER(uint32, LastPointIndex)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, StrokePoints)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FStrokePreviewTile>, Tiles)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileSegments)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+class FDoodleStrokePreviewVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleStrokePreviewVS);
+	using FParameters = FDoodleStrokePreviewParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleStrokePreviewVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleStrokePreviewVS, "/Plugin/Doodle/Private/DoodleStrokePreview.usf", "MainVS", SF_Vertex);
+
+class FDoodleStrokePreviewPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleStrokePreviewPS);
+	using FParameters = FDoodleStrokePreviewParameters;
+	SHADER_USE_PARAMETER_STRUCT(FDoodleStrokePreviewPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleStrokePreviewPS, "/Plugin/Doodle/Private/DoodleStrokePreview.usf", "MainPS", SF_Pixel);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
 	SHADER_PARAMETER_SRV(Buffer<float2>, PrimitiveTransforms)
@@ -189,6 +231,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, EraseMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, EraseMaskSampler)
 	SHADER_PARAMETER(FVector2f, EraseMaskInvExtent)
+	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, StrokePoints)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, StrokePointRangeLists)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, ListedStrokePointRanges)
+	SHADER_PARAMETER_SRV(StructuredBuffer<float>, ListedStrokePointRangeOpacities)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -198,6 +244,11 @@ public:
 	DECLARE_GLOBAL_SHADER(FDoodleGeometryVS);
 	using FParameters = FDoodleGeometryParameters;
 	SHADER_USE_PARAMETER_STRUCT(FDoodleGeometryVS, FGlobalShader);
+
+	/** Indicates whether the drawn chunk has strokes with opacities */
+	class FStrokeOpacity : SHADER_PERMUTATION_BOOL("DOODLE_STROKE_OPACITY");
+
+	using FPermutationDomain = TShaderPermutationDomain<FStrokeOpacity>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -222,10 +273,19 @@ public:
 	/** Whether an erase mask hides parts of the primitives */
 	class FEraseMask : SHADER_PERMUTATION_BOOL("DOODLE_ERASE_MASK");
 
-	using FPermutationDomain = TShaderPermutationDomain<FErase, FSolidColor, FEraseMask>;
+	/** Indicates whether the drawn chunk has strokes with opacities */
+	class FStrokeOpacity : SHADER_PERMUTATION_BOOL("DOODLE_STROKE_OPACITY");
+
+	using FPermutationDomain = TShaderPermutationDomain<FErase, FSolidColor, FEraseMask, FStrokeOpacity>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// A solid color draw ignores the stroke opacities, so it draws every chunk with the plain shaders
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FSolidColor>() && PermutationVector.Get<FStrokeOpacity>())
+		{
+			return false;
+		}
 		return ShouldCompileShader(Parameters);
 	}
 };
@@ -263,7 +323,7 @@ FShaderResourceViewRHIRef CreateStructuredBufferView(FRHICommandListBase& InRHIC
 			.SetStride(sizeof(InElementType)));
 }
 
-class FGeometryVertexDeclaration : public FRenderResource
+class FGeometryVertexDeclarations : public FRenderResource
 {
 public:
 	//~ Begin FRenderResource
@@ -273,16 +333,24 @@ public:
 		Elements.Add(FVertexElement(/*StreamIndex*/0, /*Offset*/0, VET_Float2, /*AttributeIndex*/0, sizeof(FVector2f)));
 		Elements.Add(FVertexElement(/*StreamIndex*/1, /*Offset*/0, VET_UInt, /*AttributeIndex*/1, sizeof(uint32)));
 		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+
+		Elements.Add(FVertexElement(/*StreamIndex*/2, /*Offset*/0, VET_UInt, /*AttributeIndex*/2, sizeof(uint32)));
+		StrokeOpacityVertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 	virtual void ReleaseRHI() override
 	{
 		VertexDeclarationRHI.SafeRelease();
+		StrokeOpacityVertexDeclarationRHI.SafeRelease();
 	}
 	//~ End FRenderResource
 
+	/** Vertex layout of a chunk without stroke opacities */
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
+
+	/** Vertex layout of a chunk with stroke opacities, which adds the stroke point ranges */
+	FVertexDeclarationRHIRef StrokeOpacityVertexDeclarationRHI;
 };
-TGlobalResource<FGeometryVertexDeclaration> GGeometryVertexDeclaration;
+TGlobalResource<FGeometryVertexDeclarations> GGeometryVertexDeclarations;
 
 FMatrix44f MakeCanvasTransform(const FSlateSceneDrawParams& InDrawParams)
 {
@@ -317,6 +385,9 @@ struct FChunkBufferInitializers
 	TRHIBufferInitializer<FVector2f> Positions;
 	TRHIBufferInitializer<uint32> PrimitiveIndices;
 	TRHIBufferInitializer<int32> Indices;
+
+	/** Stroke point range of each vertex. It is unset for a chunk without stroke opacities. */
+	TOptional<TRHIBufferInitializer<uint32>> StrokePointRanges;
 };
 
 /** Makes the writable buffers of the given chunk */
@@ -328,12 +399,53 @@ TUniquePtr<FChunkBufferInitializers> MakeChunkBufferInitializers(FRHICommandList
 		.SetInitActionInitializer();
 
 	const int32 VertexCount = InChunk.Vertices.Num();
-	return MakeUnique<FChunkBufferInitializers>(FChunkBufferInitializers
+
+	TUniquePtr<FChunkBufferInitializers> Initializers = MakeUnique<FChunkBufferInitializers>(FChunkBufferInitializers
 		{
 			.Positions = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<FVector2f>(TEXT("DoodleGeometryPositions"), VertexCount)),
 			.PrimitiveIndices = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<uint32>(TEXT("DoodleGeometryPrimitiveIndices"), VertexCount)),
 			.Indices = InRHICmdList.CreateBufferInitializer(IndicesDesc),
 		});
+
+	if (!InChunk.VertexStrokePointRanges.IsEmpty())
+	{
+		Initializers->StrokePointRanges.Emplace(InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<uint32>(TEXT("DoodleGeometryStrokePointRanges"), VertexCount)));
+	}
+	return Initializers;
+}
+
+/** Returns the stroke point range packed as the shader reads it */
+uint32 PackStrokePointRange(const FGeometryStrokePointRange& InRange)
+{
+	// The first point or list goes in the upper 24 bits. The list flag goes in bit 7, and the number of points goes in the lower 7 bits.
+	return (static_cast<uint32>(InRange.First) << 8) | (static_cast<uint32>(InRange.bIsList) << 7) | static_cast<uint32>(InRange.Count);
+}
+
+/** Writes the stroke point range of each vertex of the given chunk, packed as the shader reads it */
+void FillStrokePointRanges(TRHIBufferInitializer<uint32>& InOutInitializer, const FGeometrySceneChunk& InChunk)
+{
+	const TArrayView<uint32> StrokePointRanges = InOutInitializer.GetWriteView();
+	if (!ensure(StrokePointRanges.Num() == InChunk.VertexStrokePointRanges.Num()))
+	{
+		return;
+	}
+
+	for (int32 VertexIndex = 0; VertexIndex < StrokePointRanges.Num(); ++VertexIndex)
+	{
+		StrokePointRanges[VertexIndex] = PackStrokePointRange(InChunk.VertexStrokePointRanges[VertexIndex]);
+	}
+}
+
+/** Uploads the ranges that the given chunk's lists of stroke point ranges hold, packed as the shader reads them */
+FShaderResourceViewRHIRef CreateListedStrokePointRangesView(FRHICommandListBase& InRHICmdList, const FGeometrySceneChunk& InChunk)
+{
+	TArray<uint32> ListedStrokePointRanges;
+	ListedStrokePointRanges.Reserve(InChunk.ListedStrokePointRanges.Num());
+	for (const FGeometryStrokePointRange& Range : InChunk.ListedStrokePointRanges)
+	{
+		ListedStrokePointRanges.Add(PackStrokePointRange(Range));
+	}
+	return CreateStructuredBufferView(InRHICmdList, TEXT("DoodleGeometryListedStrokePointRanges"), MakeConstArrayView(ListedStrokePointRanges));
 }
 
 /** Writes the given chunk into its writable buffers */
@@ -347,6 +459,11 @@ void FillChunkBuffers(FChunkBufferInitializers& InOutInitializers, const FGeomet
 	if (!ensure(Positions.Num() == VertexCount && PrimitiveIndices.Num() == VertexCount))
 	{
 		return;
+	}
+
+	if (InOutInitializers.StrokePointRanges.IsSet())
+	{
+		FillStrokePointRanges(*InOutInitializers.StrokePointRanges, InChunk);
 	}
 
 	FMemory::Memcpy(Positions.GetData(), InChunk.Vertices.GetData(), VertexCount * sizeof(FVector2f));
@@ -652,6 +769,91 @@ void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InM
 		});
 }
 
+void AddStrokePreviewPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, const FSlateStrokePreviewDraw& InDraw, const FSlateSceneDrawParams& InDrawParams, float InDisplayGamma)
+{
+	if (InDraw.Points.IsEmpty() || InDraw.Tiles.IsEmpty() || InDraw.TileSegments.IsEmpty())
+	{
+		return;
+	}
+
+	static_assert(sizeof(FSlateStrokePreviewPoint) == 4 * sizeof(float), "FSlateStrokePreviewPoint has to be laid out as DoodleStrokePreview.usf reads it");
+	static_assert(sizeof(FSlateStrokePreviewTile) == 5 * sizeof(uint32), "FSlateStrokePreviewTile has to be laid out as DoodleStrokePreview.usf reads it");
+
+	FRDGBuffer* const PointBuffer = CreateStructuredBuffer(InGraphBuilder
+		, TEXT("DoodleStrokePreviewPoints")
+		, sizeof(FSlateStrokePreviewPoint)
+		, InDraw.Points.Num()
+		, InDraw.Points.GetData()
+		, InDraw.Points.NumBytes());
+
+	FRDGBuffer* const TileBuffer = CreateStructuredBuffer(InGraphBuilder
+		, TEXT("DoodleStrokePreviewTiles")
+		, sizeof(FSlateStrokePreviewTile)
+		, InDraw.Tiles.Num()
+		, InDraw.Tiles.GetData()
+		, InDraw.Tiles.NumBytes());
+
+	FRDGBuffer* const TileSegmentBuffer = CreateStructuredBuffer(InGraphBuilder
+		, TEXT("DoodleStrokePreviewTileSegments")
+		, sizeof(uint32)
+		, InDraw.TileSegments.Num()
+		, InDraw.TileSegments.GetData()
+		, InDraw.TileSegments.NumBytes());
+
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	const TShaderMapRef<Private::FDoodleStrokePreviewVS> VertexShader(GlobalShaderMap);
+	const TShaderMapRef<Private::FDoodleStrokePreviewPS> PixelShader(GlobalShaderMap);
+
+	Private::FDoodleStrokePreviewParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleStrokePreviewParameters>();
+	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
+	PassParams->DisplayGamma = InDisplayGamma;
+	PassParams->StrokeColor = FVector4f(InDraw.Color);
+	PassParams->TargetSampleCount = InTargetTexture->Desc.NumSamples;
+	PassParams->TileSize = InDraw.TileSize;
+	PassParams->LastPointIndex = static_cast<uint32>(InDraw.Points.Num() - 1);
+	PassParams->StrokePoints = InGraphBuilder.CreateSRV(PointBuffer);
+	PassParams->Tiles = InGraphBuilder.CreateSRV(TileBuffer);
+	PassParams->TileSegments = InGraphBuilder.CreateSRV(TileSegmentBuffer);
+	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
+
+	// Metal hangs when it draws into a multisampled target with no depth stencil bound (UE-217933)
+	if (FRDGTexture* const CoverageStencil = CreateMSAACoverageStencil(InGraphBuilder, InTargetTexture, InTargetTexture->Desc.NumSamples))
+	{
+		PassParams->RenderTargets.DepthStencil = FDepthStencilBinding(CoverageStencil
+			, ERenderTargetLoadAction::ENoAction
+			, ERenderTargetLoadAction::EClear
+			, FExclusiveDepthStencil::DepthNop_StencilWrite);
+	}
+
+	const uint32 TileCount = static_cast<uint32>(InDraw.Tiles.Num());
+
+	InGraphBuilder.AddPass(RDG_EVENT_NAME("DoodleStrokePreview"), PassParams, ERDGPassFlags::Raster,
+		[PassParams, VertexShader, PixelShader, TileCount, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(CanvasRect.Min.X, CanvasRect.Min.Y, 0.f, CanvasRect.Max.X, CanvasRect.Max.Y, 1.f);
+			RHICmdList.SetScissorRect(/*bEnable*/true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
+
+			FGraphicsPipelineStateInitializer PSOInit;
+			RHICmdList.ApplyCachedRenderTargets(PSOInit);
+			PSOInit.BlendState = GetSceneBlendState();
+			PSOInit.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
+			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			PSOInit.PrimitiveType = PT_TriangleList;
+			PSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			PSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+			SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParams);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);
+
+			// Two triangles cover each tile
+			RHICmdList.DrawPrimitive(/*BaseVertexIndex*/0, /*NumPrimitives*/2, /*NumInstances*/TileCount);
+		});
+}
+
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams)
 {
 	InBatchedElements->AddReserveLines(InGeometryScene.TriangleCount * 3); // 3 lines per triangle
@@ -686,6 +888,15 @@ void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, co
 			}
 		}
 	}
+}
+
+bool FGeometryChunkBuffers::IsValid() const
+{
+	return Positions.IsValid() && PrimitiveIndices.IsValid() && PrimitiveColors.IsValid() && PrimitiveFillVertexStarts.IsValid() && Indices.IsValid()
+		&& StrokePointRanges.IsValid() == StrokePoints.IsValid()
+		&& StrokePointRangeLists.IsValid() == StrokePoints.IsValid()
+		&& ListedStrokePointRanges.IsValid() == StrokePoints.IsValid()
+		&& ListedStrokePointRangeOpacities.IsValid() == StrokePoints.IsValid();
 }
 
 TArray<FGeometryChunkBuffers> CreateGeometryChunkBuffers(FRHICommandListBase& InRHICmdList, TConstArrayView<const FGeometrySceneChunk*> InChunks)
@@ -727,6 +938,19 @@ TArray<FGeometryChunkBuffers> CreateGeometryChunkBuffers(FRHICommandListBase& In
 			ChunkBuffers.PrimitiveColors = Private::CreatePrimitiveColorsView(InRHICmdList, *InChunks[ChunkIndex]);
 			ChunkBuffers.PrimitiveFillVertexStarts = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleGeometryPrimitiveFillVertexStarts"), MakeConstArrayView(InChunks[ChunkIndex]->PrimitiveFillVertexStarts), PF_R32_SINT);
 			ChunkBuffers.Indices = ChunkInitializers->Indices.Finalize();
+			if (ChunkInitializers->StrokePointRanges.IsSet())
+			{
+				static_assert(sizeof(FGeometryStrokePoint) == sizeof(FVector4f), "The geometry shader reads each stroke point as a float4");
+
+				ChunkBuffers.StrokePointRanges = ChunkInitializers->StrokePointRanges->Finalize();
+				ChunkBuffers.StrokePoints = Private::CreateStructuredBufferView<FGeometryStrokePoint>(InRHICmdList, TEXT("DoodleGeometryStrokePoints"), InChunks[ChunkIndex]->StrokePoints);
+
+				static_assert(sizeof(FGeometryStrokePointRangeList) == sizeof(FUintVector2), "The geometry shader reads each list of stroke point ranges as a uint2");
+
+				ChunkBuffers.StrokePointRangeLists = Private::CreateStructuredBufferView<FGeometryStrokePointRangeList>(InRHICmdList, TEXT("DoodleGeometryStrokePointRangeLists"), InChunks[ChunkIndex]->StrokePointRangeLists);
+				ChunkBuffers.ListedStrokePointRanges = Private::CreateListedStrokePointRangesView(InRHICmdList, *InChunks[ChunkIndex]);
+				ChunkBuffers.ListedStrokePointRangeOpacities = Private::CreateStructuredBufferView<float>(InRHICmdList, TEXT("DoodleGeometryListedStrokePointRangeOpacities"), InChunks[ChunkIndex]->ListedStrokePointRangeOpacities);
+			}
 			ChunkBuffers.NumVertices = static_cast<uint32>(InChunks[ChunkIndex]->Vertices.Num());
 		}
 	}
@@ -1055,8 +1279,22 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FSolidColor>(InDraw.bSolidColor);
 	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FEraseMask>(InDraw.EraseMask != nullptr);
 
-	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap);
+	// A solid color draw ignores stroke opacities, so all its chunks use the plain shaders
+	const bool bDrawsStrokeOpacities = !InDraw.bSolidColor;
+
+	Private::FDoodleGeometryPS::FPermutationDomain StrokeOpacityPixelShaderPermutation = PixelShaderPermutation;
+	StrokeOpacityPixelShaderPermutation.Set<Private::FDoodleGeometryPS::FStrokeOpacity>(bDrawsStrokeOpacities);
+
+	const Private::FDoodleGeometryVS::FPermutationDomain VertexShaderPermutation;
+
+	Private::FDoodleGeometryVS::FPermutationDomain StrokeOpacityVertexShaderPermutation = VertexShaderPermutation;
+	StrokeOpacityVertexShaderPermutation.Set<Private::FDoodleGeometryVS::FStrokeOpacity>(true);
+
+	// Chunks without stroke opacities draw with fewer vertex streams and a simpler pixel shader
+	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap, VertexShaderPermutation);
 	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap, PixelShaderPermutation);
+	const TShaderMapRef<Private::FDoodleGeometryVS> StrokeOpacityVertexShader(GlobalShaderMap, StrokeOpacityVertexShaderPermutation);
+	const TShaderMapRef<Private::FDoodleGeometryPS> StrokeOpacityPixelShader(GlobalShaderMap, StrokeOpacityPixelShaderPermutation);
 
 	Private::FDoodleGeometryParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleGeometryParameters>();
 	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
@@ -1092,7 +1330,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	}
 
 	InGraphBuilder.AddPass(MoveTemp(InPassName), PassParams, ERDGPassFlags::Raster,
-		[PassParams, VertexShader, PixelShader, InDraw, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[PassParams, VertexShader, PixelShader, StrokeOpacityVertexShader, StrokeOpacityPixelShader, bDrawsStrokeOpacities, InDraw, InRenderState, CanvasRect = InDrawParams.CanvasRect, ClippingRect = InDrawParams.ClippingRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(CanvasRect.Min.X, CanvasRect.Min.Y, 0.f, CanvasRect.Max.X, CanvasRect.Max.Y, 1.f);
 			RHICmdList.SetScissorRect(/*bEnable*/true, ClippingRect.Min.X, ClippingRect.Min.Y, ClippingRect.Max.X, ClippingRect.Max.Y);
@@ -1103,17 +1341,11 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 			PSOInit.DepthStencilState = InRenderState.DepthStencilState;
 			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 			PSOInit.PrimitiveType = PT_TriangleList;
-			PSOInit.BoundShaderState.VertexDeclarationRHI = Private::GGeometryVertexDeclaration.VertexDeclarationRHI;
-			PSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			PSOInit.BoundShaderState.PixelShaderRHI  = PixelShader.GetPixelShader();
-
-			SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
-
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);
 
 			// Each chunk has buffers of its own, and its vertices hold the index of their primitive in the chunk
 			Private::FDoodleGeometryParameters ChunkParams = *PassParams;
 			int32 CurrentChunk = INDEX_NONE;
+			TOptional<bool> bCurrentStrokeOpacity;
 
 			const TArray<FGeometryChunkBuffers>& ChunkBuffers = *InDraw.ChunkBuffers;
 			for (const FGeometryIndexRange& Range : InDraw.Ranges)
@@ -1124,16 +1356,51 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 				}
 
 				const FGeometryChunkBuffers& Buffers = ChunkBuffers[Range.Chunk];
+				const bool bStrokeOpacity = bDrawsStrokeOpacities && Buffers.HasStrokeOpacities();
+				const TShaderMapRef<Private::FDoodleGeometryVS>& ChunkVertexShader = bStrokeOpacity ? StrokeOpacityVertexShader : VertexShader;
+				const TShaderMapRef<Private::FDoodleGeometryPS>& ChunkPixelShader = bStrokeOpacity ? StrokeOpacityPixelShader : PixelShader;
+
+				if (!bCurrentStrokeOpacity.IsSet() || *bCurrentStrokeOpacity != bStrokeOpacity)
+				{
+					bCurrentStrokeOpacity = bStrokeOpacity;
+
+					PSOInit.BoundShaderState.VertexDeclarationRHI = bStrokeOpacity
+						? Private::GGeometryVertexDeclarations.StrokeOpacityVertexDeclarationRHI
+						: Private::GGeometryVertexDeclarations.VertexDeclarationRHI;
+					PSOInit.BoundShaderState.VertexShaderRHI = ChunkVertexShader.GetVertexShader();
+					PSOInit.BoundShaderState.PixelShaderRHI = ChunkPixelShader.GetPixelShader();
+
+					SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
+
+					// The stroke opacity pixel shader reads the stroke points of each chunk, so it gets its parameters with the chunk
+					if (!bStrokeOpacity)
+					{
+						SetShaderParameters(RHICmdList, ChunkPixelShader, ChunkPixelShader.GetPixelShader(), *PassParams);
+					}
+
+					// The new shaders need the chunk's parameters and streams too
+					CurrentChunk = INDEX_NONE;
+				}
+
 				if (Range.Chunk != CurrentChunk)
 				{
 					CurrentChunk = Range.Chunk;
 					ChunkParams.PrimitiveIndexOffset = Range.PrimitiveIndexOffset;
 					ChunkParams.PrimitiveColors = Buffers.PrimitiveColors.GetReference();
 					ChunkParams.PrimitiveFillVertexStarts = Buffers.PrimitiveFillVertexStarts.GetReference();
-					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ChunkParams);
+					ChunkParams.StrokePoints = Buffers.StrokePoints.GetReference();
+					ChunkParams.StrokePointRangeLists = Buffers.StrokePointRangeLists.GetReference();
+					ChunkParams.ListedStrokePointRanges = Buffers.ListedStrokePointRanges.GetReference();
+					ChunkParams.ListedStrokePointRangeOpacities = Buffers.ListedStrokePointRangeOpacities.GetReference();
+					SetShaderParameters(RHICmdList, ChunkVertexShader, ChunkVertexShader.GetVertexShader(), ChunkParams);
 
 					RHICmdList.SetStreamSource(/*StreamIndex*/0, Buffers.Positions, /*Offset*/0);
 					RHICmdList.SetStreamSource(/*StreamIndex*/1, Buffers.PrimitiveIndices, /*Offset*/0);
+					if (bStrokeOpacity)
+					{
+						RHICmdList.SetStreamSource(/*StreamIndex*/2, Buffers.StrokePointRanges, /*Offset*/0);
+						SetShaderParameters(RHICmdList, ChunkPixelShader, ChunkPixelShader.GetPixelShader(), ChunkParams);
+					}
 				}
 
 				RHICmdList.DrawIndexedPrimitive(Buffers.Indices

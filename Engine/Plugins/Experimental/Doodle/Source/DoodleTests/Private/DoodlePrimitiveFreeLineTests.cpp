@@ -100,41 +100,23 @@ bool FDoodleFreeLinesAppendTest::RunTest(const FString& InParameters)
 	bResult &= TestArrayCounts(this, FreeLines, 2);
 	bResult &= TestArrayCounts(this, Other, 2);
 
+	TArray<FGuid> ExpectedIds(FreeLines.GetPrimitiveIds());
+	ExpectedIds.Append(Other.GetPrimitiveIds());
+
 	FreeLines.Append(MoveTemp(Other));
 
-	bResult &= TestArrayCounts(this, FreeLines, 4);
+	const bool bCountMatches = TestArrayCounts(this, FreeLines, ExpectedIds.Num());
+	bResult &= bCountMatches;
 	bResult &= TestArrayCounts(this, Other, 0);
 
-	int32 RunningStart = 0;
-	for (int32 Index = 0; Index < FreeLines.Num(); ++Index)
+	// The IDs are compared by index, so a wrong count would read past them
+	if (bCountMatches)
 	{
-		const TConstArrayView<FVector2f> Points = FreeLines.GetPoints(Index);
-		const int32 Key = Points.Num() > 0 ? ToKey(Points[0]) : Index;
-		const FFreeLine FreeLine = MakeFreeLine(Key);
-
-		bResult &= TestEqual(*FString::Printf(TEXT("Appended free line at %d keeps insertion order"), Index), Key, Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("Rebased point range start at %d"), Index), FreeLines.GetPointRanges()[Index], RunningStart);
-		bResult &= TestEqual(*FString::Printf(TEXT("Point count at %d matches key %d"), Index, Key), Points.Num(), FreeLine.Stroke.Points.Num());
-
-		const int32 PointNum = FMath::Min(Points.Num(), FreeLine.Stroke.Points.Num());
-		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
-		{
-			bResult &= TestEqual(*FString::Printf(TEXT("Point %d at %d matches key %d"), PointIndex, Index, Key), Points[PointIndex], FreeLine.Stroke.Points[PointIndex]);
-		}
-
-		const TConstArrayView<float> StrokeScales = FreeLines.GetStrokeScales(Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("Stroke scale count at %d matches key %d"), Index, Key), StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
-
-		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
-		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
-		{
-			bResult &= TestEqual(*FString::Printf(TEXT("Stroke scale %d at %d matches key %d"), StrokeScaleIndex, Index, Key), StrokeScales[StrokeScaleIndex], FreeLine.Stroke.Scales[StrokeScaleIndex]);
-		}
-
-		bResult &= TestEqual(*FString::Printf(TEXT("BrushSize at %d matches key %d"), Index, Key), FreeLines.GetBrushSizes()[Index], FromKey<float>(Key));
-		bResult &= TestEqual(*FString::Printf(TEXT("DrawOrder at %d matches key %d"), Index, Key), FreeLines.GetDrawOrders()[Index], FromKey<uint32>(Key));
-
-		RunningStart += Points.Num();
+		bResult &= TestCompareWithKey(this, FreeLines, ExpectedIds,
+			[](int32 Index)
+			{
+				return Index;
+			});
 	}
 	return bResult;
 }
@@ -162,15 +144,15 @@ bool FDoodleFreeLinesSetPointsTest::RunTest(const FString& InParameters)
 
 	// Setting the original back restores every free line
 	const FFreeLine OriginalFreeLine = MakeFreeLine(1);
-	FreeLines.SetPoints(1, OriginalFreeLine.Stroke.Points, OriginalFreeLine.Stroke.Scales);
+	FreeLines.SetPoints(1, OriginalFreeLine.Stroke.Points, OriginalFreeLine.Stroke.Scales, OriginalFreeLine.Stroke.Opacities);
 	bResult &= TestCompareWithKey(this, FreeLines, FreeLines.GetPrimitiveIds(),
 		[](int32 Index)
 		{
 			return Index;
 		});
 
-	// Setting a free line's own points and scales leaves it unchanged
-	FreeLines.SetPoints(0, FreeLines.GetPoints(0), FreeLines.GetStrokeScales(0));
+	// Setting a free line's own points, scales and opacities leaves it unchanged
+	FreeLines.SetPoints(0, FreeLines.GetPoints(0), FreeLines.GetStrokeScales(0), FreeLines.GetStrokeOpacities(0));
 	bResult &= TestCompareWithKey(this, FreeLines, FreeLines.GetPrimitiveIds(),
 		[](int32 Index)
 		{
@@ -227,6 +209,73 @@ bool FDoodleFreeLinesAddPointTest::RunTest(const FString& InParameters)
 	bResult &= TestArrayCounts(this, FreeLines, 3);
 	bResult &= TestTrue(TEXT("The free line past both keeps its points"), TArray<FVector2f>(FreeLines.GetPoints(2)) == LastFreeLine.Stroke.Points);
 	bResult &= TestTrue(TEXT("The free line past both keeps its stroke scales"), TArray<float>(FreeLines.GetStrokeScales(2)) == LastFreeLine.Stroke.Scales);
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesStrokeOpacitiesTest, "VirtualProduction.Doodle.Primitives.FreeLines.StrokeOpacities", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesStrokeOpacitiesTest::RunTest(const FString& InParameters)
+{
+	bool bResult = true;
+
+	// Key 1 makes a free line without scales or opacities. Keys 2 and 4 make ones with scales only, and key 3 makes one with opacities only.
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLines({ MakeFreeLine(1), MakeFreeLine(2) });
+	bResult &= TestTrue(TEXT("Free lines without stroke opacities have none"), FreeLines.GetAllStrokeOpacities().IsEmpty());
+
+	FreeLines.AddFreeLine(MakeFreeLine(3));
+	bResult &= TestArrayCounts(this, FreeLines, 3);
+	bResult &= TestTrue(TEXT("A free line without stroke scales or opacities stays without them"), FreeLines.GetStrokeScales(0).IsEmpty() && FreeLines.GetStrokeOpacities(0).IsEmpty());
+	bResult &= TestTrue(TEXT("A free line with stroke scales is at full opacity once another free line has stroke opacities"), TArray<float>(FreeLines.GetStrokeOpacities(1)) == GetPointValuesOrOnes({}, FreeLines.GetPoints(1).Num()));
+	bResult &= TestTrue(TEXT("A free line with stroke opacities keeps them"), TArray<float>(FreeLines.GetStrokeOpacities(2)) == MakeFreeLine(3).Stroke.Opacities);
+	bResult &= TestTrue(TEXT("A free line with stroke opacities only is at its brush size"), TArray<float>(FreeLines.GetStrokeScales(2)) == GetPointValuesOrOnes({}, FreeLines.GetPoints(2).Num()));
+
+	const TArray<FVector2f> NewPoints = { FVector2f(1.f, 2.f), FVector2f(3.f, 4.f), FVector2f(5.f, 6.f) };
+	const TArray<float> OpaqueStrokeOpacities = { 1.f, 1.f, 1.f };
+	const TArray<float> NewStrokeOpacities = { 0.25f, 0.5f, 0.75f };
+
+	FreeLines.SetPoints(0, NewPoints, {}, OpaqueStrokeOpacities);
+	bResult &= TestTrue(TEXT("Stroke opacities all at 1 are kept as none"), FreeLines.GetStrokeScales(0).IsEmpty() && FreeLines.GetStrokeOpacities(0).IsEmpty());
+
+	FreeLines.SetPoints(0, NewPoints, {}, NewStrokeOpacities);
+	bResult &= TestTrue(TEXT("Set stroke opacities replace the stroke opacities of the free line"), TArray<float>(FreeLines.GetStrokeOpacities(0)) == NewStrokeOpacities);
+	bResult &= TestTrue(TEXT("Set stroke opacities leave the free line at its brush size"), TArray<float>(FreeLines.GetStrokeScales(0)) == GetPointValuesOrOnes({}, NewPoints.Num()));
+	bResult &= TestTrue(TEXT("The free line past it keeps its stroke opacities"), TArray<float>(FreeLines.GetStrokeOpacities(2)) == MakeFreeLine(3).Stroke.Opacities);
+
+	const int32 PointCount = FreeLines.GetPoints(1).Num();
+	FreeLines.AddPoint(1, FVector2f(7.f, 8.f), {}, 0.5f);
+	const TConstArrayView<float> StrokeOpacities = FreeLines.GetStrokeOpacities(1);
+	if (TestEqual(TEXT("A point added to a free line keeps a stroke opacity per point"), StrokeOpacities.Num(), PointCount + 1))
+	{
+		bool bEarlierPointsAtFullOpacity = true;
+		for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+		{
+			bEarlierPointsAtFullOpacity &= StrokeOpacities[PointIndex] == 1.f;
+		}
+		bResult &= TestTrue(TEXT("The points before it stay at full opacity"), bEarlierPointsAtFullOpacity);
+		bResult &= TestEqual(TEXT("The point keeps its stroke opacity"), StrokeOpacities.Last(), 0.5f);
+	}
+	else
+	{
+		bResult = false;
+	}
+
+	FDoodleFreeLines Other;
+	Other.AddFreeLine(MakeFreeLine(4));
+	FreeLines.Append(MoveTemp(Other));
+	bResult &= TestArrayCounts(this, FreeLines, 4);
+	bResult &= TestTrue(TEXT("A free line appended without stroke opacities is at full opacity"), TArray<float>(FreeLines.GetStrokeOpacities(3)) == GetPointValuesOrOnes({}, FreeLines.GetPoints(3).Num()));
+
+	const int32 RemovedIndices[] = { 0 };
+	FreeLines.Remove(RemovedIndices);
+	bResult &= TestArrayCounts(this, FreeLines, 3);
+	bResult &= TestTrue(TEXT("Removing a free line keeps the stroke opacities of the free lines after it"), TArray<float>(FreeLines.GetStrokeOpacities(1)) == MakeFreeLine(3).Stroke.Opacities);
+
+	FDoodleFreeLines PlainFreeLines;
+	PlainFreeLines.AddFreeLine(MakeFreeLine(4));
+	PlainFreeLines.Append(MoveTemp(FreeLines));
+	bResult &= TestArrayCounts(this, PlainFreeLines, 4);
+	bResult &= TestTrue(TEXT("Free lines without stroke opacities are at full opacity once free lines with them are appended"), TArray<float>(PlainFreeLines.GetStrokeOpacities(0)) == GetPointValuesOrOnes({}, PlainFreeLines.GetPoints(0).Num()));
+	bResult &= TestTrue(TEXT("Appended free lines keep their stroke opacities"), TArray<float>(PlainFreeLines.GetStrokeOpacities(2)) == MakeFreeLine(3).Stroke.Opacities);
 	return bResult;
 }
 

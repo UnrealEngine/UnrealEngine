@@ -3,6 +3,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 #include "/Plugin/Doodle/Private/DoodleErase.ush"
+#include "/Plugin/Doodle/Private/DoodleStrokeOpacity.ush"
 
 /** Geometry space to clip space. */
 float4x4 CanvasTransform;
@@ -56,12 +57,96 @@ uint GetEraseMaskCoverage(float2 InPixelPosition)
 }
 #endif
 
+#if DOODLE_STROKE_OPACITY
+/**
+ * Stroke points of the drawn chunk, in each primitive's own space.
+ * xy holds the position, z holds the radius of the disk, and w holds the opacity.
+ */
+StructuredBuffer<float4> StrokePoints;
+
+/** Lists of stroke point ranges in the drawn chunk. x holds the first range, and y holds the number of ranges. */
+StructuredBuffer<uint2> StrokePointRangeLists;
+
+/** Ranges that the lists hold, packed like a vertex's range. Each list starts with its most opaque range. */
+StructuredBuffer<uint> ListedStrokePointRanges;
+
+/** Highest opacity of each listed range */
+StructuredBuffer<float> ListedStrokePointRangeOpacities;
+
+/**
+ * Adds the segments of the range to the pixel's state, as AddStrokeSegment does.
+ * The upper 24 bits hold the first point, and the lower 7 bits hold the number of points.
+ */
+void AddStrokePointRange(inout FStrokeOpacityState InOutState, float2 InPoint, uint InStrokePointRange, float InTolerance, float InBlendWidth)
+{
+	const uint First = InStrokePointRange >> 8;
+	const uint End = First + (InStrokePointRange & 0x7Fu);
+
+	// A range of a single point is the disk of that point
+	float4 Start = StrokePoints[First];
+	if (End == First + 1)
+	{
+		AddStrokeSegment(InOutState, InPoint, Start, Start, InTolerance, InBlendWidth);
+	}
+
+	// The loop stops once a fully opaque part covers the whole pixel, as the pixel can't get more opaque
+	LOOP
+	for (uint Index = First + 1; Index < End && InOutState.Full < 1.0f; ++Index)
+	{
+		const float4 Next = StrokePoints[Index];
+		AddStrokeSegment(InOutState, InPoint, Start, Next, InTolerance, InBlendWidth);
+		Start = Next;
+	}
+}
+
+/**
+ * Gets the stroke opacity at the given point from a vertex's stroke point ranges.
+ * The range is packed as AddStrokePointRange reads it. If bit 7 is set, the upper 24 bits are the index of a list of ranges instead.
+ */
+float GetStrokeOpacity(float2 InPoint, uint InStrokePointRange, float InTolerance, float InBlendWidth)
+{
+	FStrokeOpacityState State = MakeStrokeOpacityState();
+	uint FirstRange = InStrokePointRange;
+	if ((InStrokePointRange & 0x80u) == 0u)
+	{
+		AddStrokePointRange(State, InPoint, InStrokePointRange, InTolerance, InBlendWidth);
+	}
+	else
+	{
+		const uint2 List = StrokePointRangeLists[InStrokePointRange >> 8];
+		FirstRange = ListedStrokePointRanges[List.x];
+
+		// The loop stops once Full is as high as the next range's opacity, since no later range can change the pixel.
+		// The check is inside the loop because HLSL can run both sides of '&&' and read past the last list.
+		LOOP
+		for (uint Index = List.x; Index < List.x + List.y; ++Index)
+		{
+			if (State.Full >= ListedStrokePointRangeOpacities[Index])
+			{
+				break;
+			}
+			AddStrokePointRange(State, InPoint, ListedStrokePointRanges[Index], InTolerance, InBlendWidth);
+		}
+	}
+
+	// A pixel that no part reaches takes the first point's opacity
+	const float Opacity = GetStrokeStateOpacity(State);
+	return Opacity >= 0.0f ? Opacity : StrokePoints[FirstRange >> 8].w;
+}
+#endif
+
 void MainVS(in float2 InPosition : ATTRIBUTE0
 	, in uint InChunkPrimitiveIndex : ATTRIBUTE1
+#if DOODLE_STROKE_OPACITY
+	, in uint InStrokePointRange : ATTRIBUTE2
+#endif
 	, in uint InVertexId : SV_VertexID
 	, out float4 OutColor : TEXCOORD0
 	, out float2 OutLocalPosition : TEXCOORD1
 	, nointerpolation out uint OutPrimitiveIndex : TEXCOORD2
+#if DOODLE_STROKE_OPACITY
+	, nointerpolation out uint OutStrokePointRange : TEXCOORD3
+#endif
 	, out float4 OutPosition : SV_POSITION)
 {
 	const uint PrimitiveIndex = InChunkPrimitiveIndex + PrimitiveIndexOffset;
@@ -73,14 +158,21 @@ void MainVS(in float2 InPosition : ATTRIBUTE0
 	const bool bFillVertex = int(InVertexId) >= PrimitiveFillVertexStarts[InChunkPrimitiveIndex];
 	OutColor = PrimitiveColors[InChunkPrimitiveIndex * 2 + (bFillVertex ? 1 : 0)];
 
-	// Erasers are in the primitive's own space, so that they move with it
+	// Erasers and stroke points are in the primitive's own space, so that they move with it
 	OutLocalPosition = InPosition;
 	OutPrimitiveIndex = PrimitiveIndex;
+#if DOODLE_STROKE_OPACITY
+	OutStrokePointRange = InStrokePointRange;
+#endif
 }
 
 void MainPS(in float4 InColor : TEXCOORD0
 	, in float2 InLocalPosition : TEXCOORD1
 	, in nointerpolation uint InPrimitiveIndex : TEXCOORD2
+#if DOODLE_STROKE_OPACITY
+	, in nointerpolation uint InStrokePointRange : TEXCOORD3
+	, in uint InCoverage : SV_Coverage
+#endif
 	, in float4 SvPosition : SV_POSITION
 	, out float4 OutColor : SV_Target0
 #if DOODLE_ERASE || DOODLE_ERASE_MASK
@@ -98,9 +190,13 @@ void MainPS(in float4 InColor : TEXCOORD0
 	OutCoverage = 0xFFFFFFFFu;
 #endif
 
-#if DOODLE_ERASE
+#if DOODLE_ERASE || DOODLE_STROKE_OPACITY
+	// The derivatives come before any branch, as a pixel's neighbors can take other branches
 	const float2 LocalPositionDx = ddx(InLocalPosition);
 	const float2 LocalPositionDy = ddy(InLocalPosition);
+#endif
+
+#if DOODLE_ERASE
 	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, LocalPositionDx, LocalPositionDy);
 
 	// A pixel erased at every sample isn't drawn
@@ -116,6 +212,27 @@ void MainPS(in float4 InColor : TEXCOORD0
 	if (EraseSoftEnabled != 0)
 	{
 		OutColor.a *= EraseMaskTexture.Load(int3(SvPosition.xy, 0)).g;
+	}
+#endif
+
+#if DOODLE_STROKE_OPACITY && !DOODLE_SOLID_COLOR
+	// Only the samples that erasing keeps take part, and a pixel without any isn't drawn
+	uint ShadedCoverage = InCoverage;
+#if DOODLE_ERASE || DOODLE_ERASE_MASK
+	ShadedCoverage &= OutCoverage;
+#endif
+
+	if ((InStrokePointRange & 0xFFu) != 0 && ShadedCoverage != 0)
+	{
+		// A partly covered pixel can have its center outside the triangle, beyond the reach of its ranges.
+		// It takes the opacity at the middle of its shaded samples instead, which is inside the triangle.
+		const float2 SampleOffset = GetCoveredSampleOffset(ShadedCoverage, EraseSampleCount);
+		const float2 OpacityPosition = InLocalPosition + LocalPositionDx * SampleOffset.x + LocalPositionDy * SampleOffset.y;
+
+		float BlendWidth;
+		float Tolerance;
+		GetStrokeEdgeWidths(0.5f * (length(LocalPositionDx) + length(LocalPositionDy)), BlendWidth, Tolerance);
+		OutColor.a *= GetStrokeOpacity(OpacityPosition, InStrokePointRange, Tolerance, BlendWidth);
 	}
 #endif
 

@@ -13,15 +13,16 @@ namespace Private
 namespace
 {
 
+/** Runs one Chaikin pass, keeping the values before the base index. Returns the index of the first value it wrote. */
 template<typename T>
-void SmoothValues(TConstArrayView<T> InValues, int32 InBaseIndex, TArray<T>& OutValues)
+int32 SmoothValues(TConstArrayView<T> InValues, int32 InBaseIndex, TArray<T>& OutValues)
 {
 	// No corner to cut
 	if (InValues.Num() < 3)
 	{
 		OutValues.Reset(InValues.Num());
 		OutValues.Append(InValues);
-		return;
+		return 0;
 	}
 
 	const int32 LastPointIndex = InValues.Num() - 1;
@@ -46,34 +47,39 @@ void SmoothValues(TConstArrayView<T> InValues, int32 InBaseIndex, TArray<T>& Out
 	}
 
 	OutValues.Last() = InValues[LastPointIndex];
+
+	// The loop wrote the values from its first point on, and the last value is always written
+	return BaseIndex == 0 ? 0 : FMath::Min(2 * StartPointIndex - 1, OutValues.Num() - 1);
 }
 
 template<typename T>
-void SmoothValues(TConstArrayView<T> InValues, int32 InCachedCount, TArrayView<TArray<T>> InOutResults)
+int32 SmoothValues(TConstArrayView<T> InValues, int32 InCachedCount, TArrayView<TArray<T>> InOutResults)
 {
 	TConstArrayView<T> PassInput = InValues;
+	int32 FirstWrittenIndex = 0;
 
 	int32 CachedIndex = InCachedCount - 1;
 	for (TArray<T>& PassOutput : InOutResults)
 	{
 		// The last entry of the previous output held its endpoint, which more points replace
 		CachedIndex = FMath::Min(2 * CachedIndex - 2, PassOutput.Num() - 2);
-		SmoothValues(PassInput, CachedIndex + 1, PassOutput);
+		FirstWrittenIndex = SmoothValues(PassInput, CachedIndex + 1, PassOutput);
 		PassInput = PassOutput;
 	}
+	return FirstWrittenIndex;
 }
 
 } // Anonymous namespace
 } // Private
 
-void SmoothPoints(TConstArrayView<FVector2f> InPoints, int32 InCachedPointCount, TArrayView<TArray<FVector2f>> InOutResults)
+int32 SmoothPoints(TConstArrayView<FVector2f> InPoints, int32 InCachedPointCount, TArrayView<TArray<FVector2f>> InOutResults)
 {
-	Private::SmoothValues(InPoints, InCachedPointCount, InOutResults);
+	return Private::SmoothValues(InPoints, InCachedPointCount, InOutResults);
 }
 
-void SmoothPointScalars(TConstArrayView<float> InValues, int32 InCachedValueCount, TArrayView<TArray<float>> InOutResults)
+int32 SmoothPointScalars(TConstArrayView<float> InValues, int32 InCachedValueCount, TArrayView<TArray<float>> InOutResults)
 {
-	Private::SmoothValues(InValues, InCachedValueCount, InOutResults);
+	return Private::SmoothValues(InValues, InCachedValueCount, InOutResults);
 }
 
 } // UE::Doodle

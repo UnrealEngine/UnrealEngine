@@ -1,0 +1,218 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Plugin/Doodle/Private/DoodleErase.ush"
+
+/** Largest distance that rounding can put a point of a stroke's triangles outside its disks */
+static const float StrokeRoundingTolerance = 0.02f;
+
+/** Gets the opacity of the disk at T along a stroke segment, or -1 when T is past either end */
+float GetDiskOpacity(float InT, float InStartOpacity, float InEndOpacity)
+{
+	return (InT >= 0.0f && InT <= 1.0f) ? lerp(InStartOpacity, InEndOpacity, InT) : -1.0f;
+}
+
+/** Gets the highest opacity of the segment's disks that cover the point, or -1 if none does. The tolerance widens every disk. */
+float GetStrokeSegmentOpacity(float2 InPoint, float4 InStart, float4 InEnd, float InTolerance)
+{
+	// The disk at T along the segment covers the point when A * T^2 - 2 * B * T + C <= 0
+	const float2 Delta = InEnd.xy - InStart.xy;
+	const float StartRadius = InStart.z + InTolerance;
+	const float DeltaRadius = InEnd.z - InStart.z;
+	const float2 Offset = InPoint - InStart.xy;
+
+	const float A = dot(Delta, Delta) - DeltaRadius * DeltaRadius;
+	const float B = dot(Offset, Delta) + StartRadius * DeltaRadius;
+	const float C = dot(Offset, Offset) - StartRadius * StartRadius;
+
+	// The disks that cover the point form one or two ranges of T. The opacity changes linearly along the segment, so its highest value is at the end of a range.
+	// That is an end of the segment, or a disk whose edge passes through the point.
+	float Opacity = -1.0f;
+	if (C <= 0.0f)
+	{
+		Opacity = InStart.w;
+	}
+	if (A - 2.0f * B + C <= 0.0f)
+	{
+		Opacity = max(Opacity, InEnd.w);
+	}
+
+	const float Discriminant = B * B - A * C;
+	if (Discriminant >= 0.0f)
+	{
+		// This form of the roots stays accurate when A is near zero, which happens when one end disk almost holds the other
+		const float Q = B + (B >= 0.0f ? 1.0f : -1.0f) * sqrt(Discriminant);
+		if (abs(A) > 1e-6f)
+		{
+			Opacity = max(Opacity, GetDiskOpacity(Q / A, InStart.w, InEnd.w));
+		}
+		if (abs(Q) > 1e-6f)
+		{
+			Opacity = max(Opacity, GetDiskOpacity(C / Q, InStart.w, InEnd.w));
+		}
+	}
+	return Opacity;
+}
+
+/** Gets the signed distance from the point to the edge of the segment's disks. It is negative inside them. */
+float GetStrokeSegmentDistance(float2 InPoint, float4 InStart, float4 InEnd)
+{
+	const float2 Offset = InPoint - InStart.xy;
+	const float2 Delta = InEnd.xy - InStart.xy;
+	const float Length = length(Delta);
+	const float DeltaRadius = InStart.z - InEnd.z;
+
+	// One end disk can hold the other. The larger disk is then the whole shape.
+	if (Length <= abs(DeltaRadius) + 1e-4f)
+	{
+		return min(length(Offset) - InStart.z, length(InPoint - InEnd.xy) - InEnd.z);
+	}
+
+	// In the segment's frame, the start is at the origin and the end is at (0, Length). The two sides are the same.
+	const float2 Axis = Delta / Length;
+	const float2 Local = float2(abs(Offset.x * Axis.y - Offset.y * Axis.x), dot(Offset, Axis));
+
+	// The straight edges touch both end disks, tilted by the change in radius
+	const float Slope = DeltaRadius / Length;
+	const float2 EdgeNormal = float2(sqrt(1.0f - Slope * Slope), Slope);
+	const float AlongEdge = dot(Local, float2(-EdgeNormal.y, EdgeNormal.x));
+	if (AlongEdge < 0.0f)
+	{
+		return length(Local) - InStart.z;
+	}
+	if (AlongEdge > EdgeNormal.x * Length)
+	{
+		return length(Local - float2(0.0f, Length)) - InEnd.z;
+	}
+	return dot(Local, EdgeNormal) - InStart.z;
+}
+
+/** Opacities of the stroke segments at a pixel, gathered one segment at a time */
+struct FStrokeOpacityState
+{
+	/** Highest opacity of the segments that cover the whole pixel, or -1 when none does */
+	float Full;
+
+	/** Highest opacity of the segments that reach the point, or -1 when none does */
+	float Reached;
+
+	/** Highest opacity of the segments whose disks hold the point, or -1 when none does */
+	float Covering;
+
+	/** Opacity and coverage of the partial segment with the highest opacity times coverage */
+	float2 Widest;
+
+	/** Opacity and coverage of the partial segment with the highest opacity */
+	float2 Brightest;
+};
+
+/** Returns the state before any segment */
+FStrokeOpacityState MakeStrokeOpacityState()
+{
+	FStrokeOpacityState State;
+	State.Full = -1.0f;
+	State.Reached = -1.0f;
+	State.Covering = -1.0f;
+	State.Widest = float2(0.0f, 0.0f);
+	State.Brightest = float2(0.0f, 0.0f);
+	return State;
+}
+
+/**
+ * Gets the width over which a segment's edge goes from no coverage to full coverage, and the tolerance that widens every disk.
+ * The pixel size is in the units of the stroke points.
+ */
+void GetStrokeEdgeWidths(float InPixelSize, out float OutBlendWidth, out float OutTolerance)
+{
+	// Each part blends in across one pixel at its edge, so it reaches half a pixel past its disks.
+	// The ranges hold every segment within 0.5 units of a triangle, so the reach must stay within that.
+	OutBlendWidth = clamp(InPixelSize, 1e-4f, 0.96f);
+	OutTolerance = 0.5f * OutBlendWidth + StrokeRoundingTolerance;
+}
+
+/**
+ * Adds the segment to the state of the pixel at the given point.
+ * The tolerance widens every disk. The blend width is the distance over which a segment's edge goes from no coverage to full coverage.
+ */
+void AddStrokeSegment(inout FStrokeOpacityState InOutState, float2 InPoint, float4 InStart, float4 InEnd, float InTolerance, float InBlendWidth)
+{
+	// A segment that is no more opaque than Full can't change the pixel, so it skips the coverage
+	const float Opacity = GetStrokeSegmentOpacity(InPoint, InStart, InEnd, InTolerance);
+	if (Opacity < 0.0f || Opacity <= InOutState.Full)
+	{
+		return;
+	}
+	InOutState.Reached = max(InOutState.Reached, Opacity);
+
+	const float Distance = GetStrokeSegmentDistance(InPoint, InStart, InEnd);
+	if (Distance <= StrokeRoundingTolerance)
+	{
+		InOutState.Covering = max(InOutState.Covering, Opacity);
+	}
+
+	const float Coverage = saturate(0.5f - Distance / InBlendWidth);
+	if (Coverage >= 1.0f)
+	{
+		InOutState.Full = max(InOutState.Full, Opacity);
+		return;
+	}
+	if (Coverage <= 0.0f)
+	{
+		return;
+	}
+
+	if (Opacity * Coverage > InOutState.Widest.x * InOutState.Widest.y)
+	{
+		InOutState.Widest = float2(Opacity, Coverage);
+	}
+	if (Opacity > InOutState.Brightest.x || (Opacity == InOutState.Brightest.x && Coverage > InOutState.Brightest.y))
+	{
+		InOutState.Brightest = float2(Opacity, Coverage);
+	}
+}
+
+/** Gets the opacity of the pixel from the segments added to its state. Returns -1 when no segment reaches the point. */
+float GetStrokeStateOpacity(FStrokeOpacityState InState)
+{
+	// On the stroke's outer edge, no part covers the whole pixel, and the triangles' samples smooth the edge.
+	// Such a pixel starts from the part that holds the point, so a more opaque part nearby only blends in by its coverage.
+	const float Base = InState.Full >= 0.0f ? InState.Full : InState.Covering;
+
+	// A more opaque part whose edge crosses the pixel blends over the base by its coverage
+	if (Base >= 0.0f)
+	{
+		const float WidestLift = max(InState.Widest.x - Base, 0.0f) * InState.Widest.y;
+		const float BrightestLift = max(InState.Brightest.x - Base, 0.0f) * InState.Brightest.y;
+		return Base + max(WidestLift, BrightestLift);
+	}
+
+	// Rounding can leave a pixel outside every disk. It then takes the most opaque part that reaches it.
+	return InState.Reached;
+}
+
+/** Gets the average offset of the covered samples from the center of the pixel, in pixels */
+float2 GetCoveredSampleOffset(uint InCoverage, uint InSampleCount)
+{
+	const uint SampleCount = max(InSampleCount, 1u);
+	const uint AllSamples = (1u << SampleCount) - 1u;
+	if ((InCoverage & AllSamples) == AllSamples)
+	{
+		return float2(0.0f, 0.0f);
+	}
+
+	float2 OffsetSum = float2(0.0f, 0.0f);
+	uint CoveredCount = 0;
+
+	LOOP
+	for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+	{
+		if ((InCoverage & (1u << SampleIndex)) != 0)
+		{
+			OffsetSum += GetSampleOffset(SampleCount, SampleIndex);
+			++CoveredCount;
+		}
+	}
+
+	return CoveredCount > 0 ? OffsetSum / float(CoveredCount) : float2(0.0f, 0.0f);
+}

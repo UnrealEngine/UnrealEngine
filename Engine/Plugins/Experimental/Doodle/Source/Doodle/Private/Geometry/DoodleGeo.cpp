@@ -2,11 +2,13 @@
 
 #include "Geometry/DoodleGeo.h"
 #include "Containers/ArrayView.h"
+#include "Geometry/DoodleGeoStroke.h"
 #include "Hash/xxhash.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Primitives/DoodleBrushStyle.h"
+#include "Primitives/DoodleStroke.h"
 #include "Templates/TypeHash.h"
 
 namespace UE::Doodle
@@ -70,9 +72,22 @@ uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
 	return GetTypeHash(InBrushStyles.GetBrushSizes()[InIndex]);
 }
 
-uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales)
+uint32 HashStroke(const FDoodleStrokes& InStrokes, int32 InIndex)
 {
-	return GetTypeHash(FXxHash64::HashBuffer(InStrokeScales.GetData(), InStrokeScales.NumBytes()).Hash);
+	const TConstArrayView<FVector2f> Points = InStrokes.GetPoints(InIndex);
+	const TConstArrayView<float> StrokeScales = InStrokes.GetStrokeScales(InIndex);
+	const TConstArrayView<float> StrokeOpacities = HasFadedPoints(InStrokes.GetStrokeOpacities(InIndex))
+		? InStrokes.GetStrokeOpacities(InIndex)
+		: TConstArrayView<float>();
+
+	const int32 Counts[] = { Points.Num(), StrokeScales.Num(), StrokeOpacities.Num() };
+
+	FXxHash64Builder Builder;
+	Builder.Update(Counts, sizeof(Counts));
+	Builder.Update(Points.GetData(), Points.NumBytes());
+	Builder.Update(StrokeScales.GetData(), StrokeScales.NumBytes());
+	Builder.Update(StrokeOpacities.GetData(), StrokeOpacities.NumBytes());
+	return GetTypeHash(Builder.Finalize().Hash);
 }
 
 void FGeometrySize::Accumulate(const FGeometrySize& InOther)

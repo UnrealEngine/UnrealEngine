@@ -21,6 +21,9 @@ struct FStroke
 
 	/** Multiple of the brush size each point is drawn at: one per point, or empty for the brush size throughout */
 	TArray<float> Scales;
+
+	/** Multiple of the brush opacity each point is drawn at. It has one per point, or is empty for the brush opacity throughout. */
+	TArray<float> Opacities;
 };
 
 /** Contains the strokes of the primitives drawn along points, e.g. free lines and lassos. */
@@ -61,11 +64,19 @@ struct FDoodleStrokes
 		return StrokeScales;
 	}
 
-	/** Gets the stroke scale at each point of the stroke at the given index, or none if it is at the brush size throughout (i.e. scales are all 1) */
+	/** Gets the stroke scale at each point of the stroke at the given index. It is empty when the stroke has neither scales nor opacities. */
 	UE_API TConstArrayView<float> GetStrokeScales(int32 InIndex) const;
 
+	TConstArrayView<float> GetAllStrokeOpacities() const
+	{
+		return StrokeOpacities;
+	}
+
+	/** Gets the stroke opacity at each point of the stroke at the given index. It is empty when the stroke has no opacities. */
+	UE_API TConstArrayView<float> GetStrokeOpacities(int32 InIndex) const;
+
 private:
-	/** Adds a stroke. Its scales are either empty or one per point, and kept as none when all are 1. Internal only when adding primitives. */
+	/** Adds a stroke. Its scales and opacities are each either empty or one per point. The stroke keeps neither when both are all 1. Internal only when adding primitives. */
 	UE_API void AddStroke(FStroke&& InStroke);
 
 	/** Reserves room for the given number of strokes, points and stroke scales. Behaves in the same way reserving containers do */
@@ -89,17 +100,29 @@ private:
 	/** Replaces every stroke with ones along the given points */
 	UE_API void ResetStrokes(TArray<int32>&& InPointRanges, TArray<FVector2f>&& InPoints);
 
-	/** Appends a point to the stroke at the given index, at the given stroke scale or, if unset, at the brush size */
-	UE_API void AddPoint(int32 InIndex, FVector2f InPoint, TOptional<float> InStrokeScale);
+	/** Appends a point to the stroke at the given index. Its stroke scale and stroke opacity are 1 when unset. */
+	UE_API void AddPoint(int32 InIndex, FVector2f InPoint, TOptional<float> InStrokeScale, TOptional<float> InStrokeOpacity);
 
-	/** Replaces all points of the stroke at the given index. Stroke scales are either empty or one per point, and kept as none when all are 1. */
-	UE_API void SetPoints(int32 InIndex, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales);
+	/** Replaces all points of the stroke at the given index. Stroke scales and stroke opacities are each either empty or one per point. The stroke keeps neither when both are all 1. */
+	UE_API void SetPoints(int32 InIndex, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities);
 
-	/** Returns true if the stroke ranges and scales are valid */
+	/** Returns true if the stroke ranges, scales and opacities are valid */
 	bool AreStrokeScalesValid() const;
 
-	/** Checks whether the stroke scales are valid. If they aren't, resets the strokes to have no scale override. */
+	/**
+	 * Checks whether the stroke ranges, scales and opacities are valid. Opacities that don't match the scales are dropped on their own.
+	 * If the ranges or scales aren't valid, resets the strokes to have no scale or opacity override.
+	 */
 	UE_API void EnsureValidStrokeScales();
+
+	/**
+	 * Replaces the scales and opacities of the stroke at the given index, which has the given number of points. Its range must be valid.
+	 * Empty scales or opacities are at 1, and both empty leave the stroke without either. The given values must not point into the arrays.
+	 */
+	void SetScalesAndOpacities(int32 InIndex, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, int32 InPointCount);
+
+	/** Gives every stroke scale an opacity of 1, if the strokes have no opacities yet */
+	void AddMissingStrokeOpacities();
 
 	/**
 	 * Indices to the starting points of the strokes.
@@ -116,8 +139,8 @@ private:
 	TArray<FVector2f> Points;
 
 	/**
-	 * Indices to the first stroke scale of each stroke, like 'PointRanges'.
-	 * A stroke at the brush size throughout has an empty range.
+	 * Indices to the first stroke scale and stroke opacity of each stroke, like 'PointRanges'.
+	 * A stroke at the brush size and opacity throughout has an empty range.
 	 */
 	UPROPERTY()
 	TArray<int32> StrokeRanges;
@@ -125,6 +148,10 @@ private:
 	/** Multiple of the brush size each point of the strokes is drawn at */
 	UPROPERTY()
 	TArray<float> StrokeScales;
+
+	/** Multiple of the brush opacity each point of the strokes is drawn at. It is either empty, when no stroke has opacities, or as long as StrokeScales. */
+	UPROPERTY()
+	TArray<float> StrokeOpacities;
 
 	template<typename InPrimitive>
 	friend struct TStrokesProvider;
@@ -181,16 +208,26 @@ struct TStrokesProvider
 		return GetStrokes().GetStrokeScales(InIndex);
 	}
 
-	/** Appends a single point to the primitive at the given index, at the given stroke scale or else at the brush size */
-	UE_INTERNAL void AddPoint(int32 InIndex, FVector2f InPoint, TOptional<float> InStrokeScale = {})
+	TConstArrayView<float> GetAllStrokeOpacities() const
 	{
-		GetStrokesMutable().AddPoint(InIndex, InPoint, InStrokeScale);
+		return GetStrokes().GetAllStrokeOpacities();
 	}
 
-	/** Replaces all points of the primitive at the given index. Stroke scales are either empty or one per point, and kept as none when all are 1. */
-	UE_INTERNAL void SetPoints(int32 InIndex, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales = {})
+	TConstArrayView<float> GetStrokeOpacities(int32 InIndex) const
 	{
-		GetStrokesMutable().SetPoints(InIndex, InPoints, InStrokeScales);
+		return GetStrokes().GetStrokeOpacities(InIndex);
+	}
+
+	/** Appends a single point to the primitive at the given index. Its stroke scale and stroke opacity are 1 when unset. */
+	UE_INTERNAL void AddPoint(int32 InIndex, FVector2f InPoint, TOptional<float> InStrokeScale = {}, TOptional<float> InStrokeOpacity = {})
+	{
+		GetStrokesMutable().AddPoint(InIndex, InPoint, InStrokeScale, InStrokeOpacity);
+	}
+
+	/** Replaces all points of the primitive at the given index. Stroke scales and stroke opacities are each either empty or one per point. The primitive keeps neither when both are all 1. */
+	UE_INTERNAL void SetPoints(int32 InIndex, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales = {}, TConstArrayView<float> InStrokeOpacities = {})
+	{
+		GetStrokesMutable().SetPoints(InIndex, InPoints, InStrokeScales, InStrokeOpacities);
 	}
 
 protected:

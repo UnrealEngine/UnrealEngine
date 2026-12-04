@@ -35,13 +35,18 @@ struct FGeometrySceneErase;
 struct FSlateEraseMaskPlacement;
 struct FSlateEraseMaskPoint;
 struct FSlateSceneDrawParams;
+struct FSlateStrokePreviewDraw;
 
 /** GPU copy of a chunk of a geometry scene */
 struct FGeometryChunkBuffers
 {
-	bool IsValid() const
+	/** Returns true if the chunk has the buffers it draws with, and either all of its stroke opacity buffers or none */
+	bool IsValid() const;
+
+	/** Returns true if the chunk has strokes with opacities */
+	bool HasStrokeOpacities() const
 	{
-		return Positions.IsValid() && PrimitiveIndices.IsValid() && PrimitiveColors.IsValid() && PrimitiveFillVertexStarts.IsValid() && Indices.IsValid();
+		return StrokePointRanges.IsValid();
 	}
 
 	/** Vertex positions of the chunk */
@@ -55,6 +60,21 @@ struct FGeometryChunkBuffers
 
 	/** Index in the chunk of each primitive's first fill vertex */
 	FShaderResourceViewRHIRef PrimitiveFillVertexStarts;
+
+	/** Stroke point range of each vertex, parallel to the positions. It is null for a chunk without stroke opacities. */
+	FBufferRHIRef StrokePointRanges;
+
+	/** Stroke points of the chunk. It is null for a chunk without stroke opacities. */
+	FShaderResourceViewRHIRef StrokePoints;
+
+	/** Lists of stroke point ranges of the chunk. It is null for a chunk without stroke opacities. */
+	FShaderResourceViewRHIRef StrokePointRangeLists;
+
+	/** Stroke point ranges that the lists hold. It is null for a chunk without stroke opacities. */
+	FShaderResourceViewRHIRef ListedStrokePointRanges;
+
+	/** Highest opacity of the stroke points of each listed range. It is null for a chunk without stroke opacities. */
+	FShaderResourceViewRHIRef ListedStrokePointRangeOpacities;
 
 	/** Triangle indices of the chunk, addressing the chunk's vertices */
 	FBufferRHIRef Indices;
@@ -181,6 +201,9 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 
 /** Adds a pass that clears the erase mask and draws the area around the path into it */
 void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement, const FEraserStyle& InStyle);
+
+/** Adds a raster pass drawing a stroke preview's tiles into the target, placed as the scene's geometry is placed by the draw params */
+void AddStrokePreviewPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, const FSlateStrokePreviewDraw& InDraw, const FSlateSceneDrawParams& InDrawParams, float InDisplayGamma);
 
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements, each primitive placed by its transform */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams);

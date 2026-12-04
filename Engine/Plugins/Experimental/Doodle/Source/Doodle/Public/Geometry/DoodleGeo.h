@@ -7,6 +7,7 @@
 #include "HAL/Platform.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 
@@ -16,6 +17,7 @@ namespace UE::Doodle
 {
 
 struct FDoodleBrushStyles;
+struct FDoodleStrokes;
 
 /**
  * What the counts of an FGeometrySize say about the geometry that gets built from them.
@@ -73,6 +75,69 @@ struct FVertexColors
 	FLinearColor Fill = FLinearColor::Transparent;
 };
 
+/**
+ * A stroke point and the disk around it. A stroke is the disks swept from each point to the next, with radius and opacity changing linearly.
+ * A place takes the highest opacity of the disks that cover it.
+ */
+struct FGeometryStrokePoint
+{
+	FVector2f Position = FVector2f::ZeroVector;
+	float Radius = 0.f;
+
+	/** Opacity from 0 to 1. It multiplies the opacity of the stroke color. */
+	float Opacity = 1.f;
+};
+
+/** Stroke points whose disks can cover the triangles at a vertex, as one range or as a list of ranges */
+struct FGeometryStrokePointRange
+{
+	/** Most points in one range */
+	static constexpr uint32 MaxCount = 127;
+
+	/** Returns true if the range has no points and is not a list. A vertex with an empty range is not part of a stroke with opacities. */
+	bool IsEmpty() const
+	{
+		return Count == 0 && !bIsList;
+	}
+
+	bool operator==(const FGeometryStrokePointRange& InOther) const = default;
+
+	/** Index of the first point, or of the list */
+	uint32 First : 24 = 0;
+
+	/** Number of points */
+	uint32 Count : 7 = 0;
+
+	/** Indicates whether First is the index of a list of ranges */
+	uint32 bIsList : 1 = 0;
+};
+
+/** Ranges of stroke points that a vertex takes together, stored one after another in the listed ranges */
+struct FGeometryStrokePointRangeList
+{
+	/** Index of the first range */
+	uint32 Start = 0;
+
+	/** Number of ranges */
+	uint32 Num = 0;
+};
+
+/** Receives the opacities of the strokes a primitive builds */
+struct FGeometryStrokeOpacityBuilder
+{
+	/** Called to add a stroke point. Returns its index among the primitive's stroke points, one more than the last. */
+	TFunctionRef<int32(const FGeometryStrokePoint& StrokePoint)> AddStrokePoint;
+
+	/**
+	 * Called to add the given ranges, none of which is a list. Returns the range that gives a vertex all of them. A single range comes back as it is.
+	 * Each range has at most FGeometryStrokePointRange::MaxCount points.
+	 */
+	TFunctionRef<FGeometryStrokePointRange(TConstArrayView<FGeometryStrokePointRange> Ranges)> AddStrokePointRanges;
+
+	/** Called to give the following vertices the given range, which is empty or comes from AddStrokePointRanges. Vertices get no range until it is called. */
+	TFunctionRef<void(FGeometryStrokePointRange Range)> SetStrokePointRange;
+};
+
 /** Allows primitives to generate vertices and index buffers generically */
 struct FGeometryBuilder
 {
@@ -93,6 +158,9 @@ struct FGeometryBuilder
 
 	/** Called to add the triangle that comprises the 3 given indices */
 	TFunctionRef<void(int32 Index0, int32 Index1, int32 Index2)> AddTriangle;
+
+	/** Receives the opacities of strokes. It is null for a builder that doesn't use them. */
+	const FGeometryStrokeOpacityBuilder* StrokeOpacity = nullptr;
 };
 
 /** Additional options to build the geometry */
@@ -116,8 +184,8 @@ UE_API uint32 HashPoints(TConstArrayView<FVector2f> InPoints);
 /** Hashes the parts of the brush style at the given index that the built geometry depends on. */
 UE_API uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex);
 
-/** Hashes the stroke scales of a primitive's points */
-UE_API uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales);
+/** Hashes the points, stroke scales and stroke opacities of the stroke at the given index */
+UE_API uint32 HashStroke(const FDoodleStrokes& InStrokes, int32 InIndex);
 
 /** Gets the number of segments used to approximate a semicircle of the given radius. */
 UE_API int32 GetSemiCircleSegmentCount(float InRadius);

@@ -3,6 +3,7 @@
 #include "Primitives/DoodleLasso.h"
 #include "Algo/IsSorted.h"
 #include "DoodleUtils.h"
+#include "Math/UnrealMathUtility.h"
 #include "Serialization/Archive.h"
 
 namespace UE::Doodle
@@ -36,7 +37,7 @@ int32 FDoodleLassos::AddLassos(TArray<FLasso>&& InLassos)
 	for (const FLasso& Lasso : InLassos)
 	{
 		PointNum += Lasso.Stroke.Points.Num();
-		StrokeScaleNum += Lasso.Stroke.Scales.Num();
+		StrokeScaleNum += FMath::Max(Lasso.Stroke.Scales.Num(), Lasso.Stroke.Opacities.Num());
 	}
 
 	ReserveStrokes(ReserveNum, PointNum, StrokeScaleNum);

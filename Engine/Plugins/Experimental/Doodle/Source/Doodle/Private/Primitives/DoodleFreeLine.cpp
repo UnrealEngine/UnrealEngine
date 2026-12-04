@@ -2,6 +2,7 @@
 
 #include "Primitives/DoodleFreeLine.h"
 #include "Algo/IsSorted.h"
+#include "Math/UnrealMathUtility.h"
 #include "Serialization/Archive.h"
 
 namespace UE::Doodle
@@ -35,7 +36,7 @@ int32 FDoodleFreeLines::AddFreeLines(TArray<FFreeLine>&& InFreeLines)
 	for (const FFreeLine& FreeLine : InFreeLines)
 	{
 		PointNum += FreeLine.Stroke.Points.Num();
-		StrokeScaleNum += FreeLine.Stroke.Scales.Num();
+		StrokeScaleNum += FMath::Max(FreeLine.Stroke.Scales.Num(), FreeLine.Stroke.Opacities.Num());
 	}
 
 	ReserveStrokes(ReserveNum, PointNum, StrokeScaleNum);

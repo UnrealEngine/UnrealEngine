@@ -15,6 +15,38 @@ namespace UE::Doodle
 {
 
 class FSlateCanvasDrawerBase;
+class FSlateStrokePreview;
+
+/** Stroke that the stroke preview shows, as the tool last gave it */
+struct FSlateCanvasStrokePreview
+{
+	/** Points in the scene's view box space */
+	TArray<FVector2f> Points;
+
+	/** Stroke scale at each point, or none */
+	TArray<float> StrokeScales;
+
+	/** Stroke opacity at each point, or none */
+	TArray<float> StrokeOpacities;
+
+	/** Number of stroke scales that are zero, negative or not finite */
+	int32 UnusableScaleCount = 0;
+
+	/** Color of the stroke */
+	FLinearColor Color = FLinearColor::White;
+
+	/** Brush size of the stroke, in the scene's view box space */
+	float BrushSize = 0.f;
+
+	/** First point that changed since the points were last handed to the render thread, or unset when none did */
+	TOptional<int32> FirstUnsentPoint;
+
+	/** Transform that the handed points went through into geometry space, or unset when none were handed */
+	TOptional<FViewTransform> GeometryTransform;
+
+	/** Indicates whether the handed points took their radii from the stroke scales */
+	bool bHandedScales = false;
+};
 
 /** Slate elements scene data to draw the scene */
 struct FSlateSceneInstance
@@ -122,6 +154,8 @@ public:
 	virtual void EndMoveSelection() override;
 	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle) override;
 	virtual void ClearEraseMask() override;
+	virtual void UpdateStrokePreview(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, const FBrushStyle& InBrushStyle) override;
+	virtual void ClearStrokePreview() override;
 	//~ End ISlateToolContextCanvas
 
 protected:
@@ -186,6 +220,9 @@ private:
 	/** Updates how the erase mask's path maps to the pixels of the output, if that changed */
 	void PlaceEraseMask(const FGeometry& InAllottedGeometry, const FSlateSceneDrawParams& InDrawParams) const;
 
+	/** Hands the points of the stroke preview that changed to the render thread, in the geometry space of the preview scene as last painted */
+	void HandStrokePreviewPoints() const;
+
 	/** Resets the preview primitives data */
 	void ResetPreviewScene();
 
@@ -230,6 +267,12 @@ private:
 
 	/** How the erase mask's path maps to the pixels of the output, as last handed to it */
 	mutable TOptional<FSlateEraseMaskPlacement> EraseMaskPlacement;
+
+	/** Stroke preview of the stroke being drawn. It is shared with the preview drawer and used only on the render thread. */
+	TSharedPtr<FSlateStrokePreview> StrokePreview;
+
+	/** Stroke that the stroke preview shows */
+	mutable FSlateCanvasStrokePreview StrokePreviewStroke;
 
 	/** Brush properties to use (size, color, etc.) */
 	FBrushStyle BrushStyle;

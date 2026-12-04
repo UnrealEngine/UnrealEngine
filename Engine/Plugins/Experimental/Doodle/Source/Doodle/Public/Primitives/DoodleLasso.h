@@ -39,7 +39,7 @@ struct FLasso
 
 /**
  * Struct of arrays of lasso data.
- * Each array (including the arrays in Strokes, BrushStyles, Descs and SceneTransforms) except the points and stroke scales has the same number of elements,
+ * Each array (including the arrays in Strokes, BrushStyles, Descs and SceneTransforms) except the points, stroke scales and stroke opacities has the same number of elements,
  * where a lasso is composed by an entry at a given index of each array.
  */
 USTRUCT()
@@ -88,7 +88,7 @@ protected:
 	bool EnsureValidNum() const;
 	void Empty();
 
-	/** Points and stroke scales of the lassos */
+	/** Points, stroke scales and stroke opacities of the lassos */
 	UPROPERTY()
 	FDoodleStrokes Strokes;
 

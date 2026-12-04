@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoScene.h"
+#include "Algo/Compare.h"
 #include "Algo/IsSorted.h"
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
@@ -34,6 +35,13 @@ namespace Private
 namespace
 {
 
+/** A stroke point range and the highest opacity of its points */
+struct FStrokePointRangeOpacity
+{
+	FGeometryStrokePointRange Range;
+	float MaxOpacity = 0.f;
+};
+
 /** Builds one primitive's geometry into the given mesh, with its indices starting from zero */
 void BuildPrimitiveGeometry(FGeometryPrimitiveMesh& OutMesh, FGeometryPrimitives::FBuildGeometry InBuildGeometry, const FDoodleScene& InScene, int32 InPrimitiveIndex, const FGeometryOptions& InOptions)
 {
@@ -44,9 +52,22 @@ void BuildPrimitiveGeometry(FGeometryPrimitiveMesh& OutMesh, FGeometryPrimitives
 
 	EVertexGroup CurrentGroup = EVertexGroup::Stroke;
 	int32 FillVertexStart = INDEX_NONE;
+	FGeometryStrokePointRange CurrentStrokePointRange;
+	bool bKeepsStrokePointRanges = false;
 
-	auto AddVertex = [&OutMesh](FVector2f InPoint)->int32
+	auto AddVertex = [&OutMesh, &CurrentStrokePointRange, &bKeepsStrokePointRanges](FVector2f InPoint)->int32
 		{
+			// Only a primitive with stroke opacities keeps a range for each vertex.
+			// A flag tracks this, since the ranges are still empty when the first vertex gets one.
+			if (!CurrentStrokePointRange.IsEmpty() && !bKeepsStrokePointRanges)
+			{
+				OutMesh.VertexStrokePointRanges.SetNum(OutMesh.Vertices.Num());
+				bKeepsStrokePointRanges = true;
+			}
+			if (bKeepsStrokePointRanges)
+			{
+				OutMesh.VertexStrokePointRanges.Add(CurrentStrokePointRange);
+			}
 			return OutMesh.Vertices.Add(InPoint);
 		};
 
@@ -74,17 +95,97 @@ void BuildPrimitiveGeometry(FGeometryPrimitiveMesh& OutMesh, FGeometryPrimitives
 				});
 		};
 
+	auto AddStrokePoint = [&OutMesh](const FGeometryStrokePoint& InStrokePoint)->int32
+		{
+			return OutMesh.StrokePoints.Add(InStrokePoint);
+		};
+
+	TArray<FStrokePointRangeOpacity> SortedRanges;
+	TArray<FGeometryStrokePointRange> LastListRanges;
+
+	auto AddStrokePointRanges = [&OutMesh, &SortedRanges, &LastListRanges](TConstArrayView<FGeometryStrokePointRange> InRanges)->FGeometryStrokePointRange
+		{
+			if (InRanges.Num() <= 1)
+			{
+				return InRanges.IsEmpty() ? FGeometryStrokePointRange() : InRanges[0];
+			}
+
+			// Neighboring disks often give the same ranges. Their vertices then share the first disk's list.
+			if (!OutMesh.StrokePointRangeLists.IsEmpty() && Algo::Compare(LastListRanges, InRanges))
+			{
+				return FGeometryStrokePointRange
+					{
+						.First = static_cast<uint32>(OutMesh.StrokePointRangeLists.Num() - 1),
+						.bIsList = 1,
+					};
+			}
+			LastListRanges = InRanges;
+
+			// Lists start with their most opaque range, so the pixel shader can stop at the first range that can't change a pixel
+			SortedRanges.Reset(InRanges.Num());
+			for (const FGeometryStrokePointRange& Range : InRanges)
+			{
+				float MaxOpacity = 0.f;
+				const int32 End = FMath::Min(static_cast<int32>(Range.First + Range.Count), OutMesh.StrokePoints.Num());
+				for (int32 Index = static_cast<int32>(Range.First); Index < End; ++Index)
+				{
+					MaxOpacity = FMath::Max(MaxOpacity, OutMesh.StrokePoints[Index].Opacity);
+				}
+				SortedRanges.Add(FStrokePointRangeOpacity{ .Range = Range, .MaxOpacity = MaxOpacity });
+			}
+			SortedRanges.Sort(
+				[](const FStrokePointRangeOpacity& InA, const FStrokePointRangeOpacity& InB)
+				{
+					return InA.MaxOpacity > InB.MaxOpacity;
+				});
+
+			OutMesh.StrokePointRangeLists.Add(FGeometryStrokePointRangeList
+				{
+					.Start = static_cast<uint32>(OutMesh.ListedStrokePointRanges.Num()),
+					.Num = static_cast<uint32>(SortedRanges.Num()),
+				});
+			for (const FStrokePointRangeOpacity& SortedRange : SortedRanges)
+			{
+				OutMesh.ListedStrokePointRanges.Add(SortedRange.Range);
+				OutMesh.ListedStrokePointRangeOpacities.Add(SortedRange.MaxOpacity);
+			}
+
+			return FGeometryStrokePointRange
+				{
+					.First = static_cast<uint32>(OutMesh.StrokePointRangeLists.Num() - 1),
+					.bIsList = 1,
+				};
+		};
+
+	auto SetStrokePointRange = [&CurrentStrokePointRange](FGeometryStrokePointRange InRange)
+		{
+			CurrentStrokePointRange = InRange;
+		};
+
+	const FGeometryStrokeOpacityBuilder StrokeOpacityBuilder
+		{
+			.AddStrokePoint = AddStrokePoint,
+			.AddStrokePointRanges = AddStrokePointRanges,
+			.SetStrokePointRange = SetStrokePointRange,
+		};
+
 	const FGeometryBuilder GeometryBuilder
 		{
 			.AddVertex = AddVertex,
 			.SetVertexGroup = SetVertexGroup,
 			.AddTriangle = AddTriangle,
+			.StrokeOpacity = &StrokeOpacityBuilder,
 		};
 
 	Invoke(InBuildGeometry, GeometryBuilder, InScene, InPrimitiveIndex, InOptions);
 	OutMesh.FillVertexStart = FillVertexStart == INDEX_NONE ? OutMesh.Vertices.Num() : FillVertexStart; //-V547
 	OutMesh.Vertices.Shrink();
 	OutMesh.Triangles.Shrink();
+	OutMesh.StrokePoints.Shrink();
+	OutMesh.VertexStrokePointRanges.Shrink();
+	OutMesh.StrokePointRangeLists.Shrink();
+	OutMesh.ListedStrokePointRanges.Shrink();
+	OutMesh.ListedStrokePointRangeOpacities.Shrink();
 
 	for (const FVector2f& Vertex : OutMesh.Vertices)
 	{
@@ -812,6 +913,59 @@ TArray<FChunkDefinition> DefineChunks(TConstArrayView<TSharedRef<const FGeometry
 	return Definitions;
 }
 
+/**
+ * Appends the mesh's vertex stroke point ranges and lists of ranges to the chunk.
+ * The ranges index the chunk's stroke points, where the mesh's points start at the given index.
+ */
+void AppendVertexStrokePointRanges(FGeometrySceneChunk& OutChunk, const FGeometryPrimitiveMesh& InMesh, int32 InStrokePointStart)
+{
+	// A range's first point and a list's index each have 24 bits
+	constexpr int64 MaxIndexCount = 1 << 24;
+
+	const int32 ListStart = OutChunk.StrokePointRangeLists.Num();
+	const bool bFits = static_cast<int64>(InStrokePointStart) + InMesh.StrokePoints.Num() <= MaxIndexCount
+		&& static_cast<int64>(ListStart) + InMesh.StrokePointRangeLists.Num() <= MaxIndexCount;
+	if (!ensureMsgf(bFits, TEXT("A Doodle geometry chunk has more stroke points or lists than a stroke point range can index. The stroke draws at full opacity.")))
+	{
+		OutChunk.VertexStrokePointRanges.AddDefaulted(InMesh.Vertices.Num());
+		return;
+	}
+
+	const uint32 ListedRangeStart = static_cast<uint32>(OutChunk.ListedStrokePointRanges.Num());
+	for (const FGeometryStrokePointRangeList& List : InMesh.StrokePointRangeLists)
+	{
+		OutChunk.StrokePointRangeLists.Add(FGeometryStrokePointRangeList
+			{
+				.Start = List.Start + ListedRangeStart,
+				.Num = List.Num,
+			});
+	}
+
+	for (FGeometryStrokePointRange Range : InMesh.ListedStrokePointRanges)
+	{
+		Range.First = Range.First + static_cast<uint32>(InStrokePointStart);
+		OutChunk.ListedStrokePointRanges.Add(Range);
+	}
+	OutChunk.ListedStrokePointRangeOpacities.Append(InMesh.ListedStrokePointRangeOpacities);
+
+	for (int32 VertexIndex = 0; VertexIndex < InMesh.Vertices.Num(); ++VertexIndex)
+	{
+		FGeometryStrokePointRange Range = InMesh.VertexStrokePointRanges.IsValidIndex(VertexIndex)
+			? InMesh.VertexStrokePointRanges[VertexIndex]
+			: FGeometryStrokePointRange();
+
+		if (Range.bIsList)
+		{
+			Range.First = Range.First + static_cast<uint32>(ListStart);
+		}
+		else if (Range.Count > 0)
+		{
+			Range.First = Range.First + static_cast<uint32>(InStrokePointStart);
+		}
+		OutChunk.VertexStrokePointRanges.Add(Range);
+	}
+}
+
 /** Builds the chunk holding the geometry of the primitives the definition covers */
 TSharedRef<const FGeometrySceneChunk> BuildChunk(const FChunkDefinition& InDefinition, const FChunkPrimitives& InPrimitives)
 {
@@ -819,9 +973,18 @@ TSharedRef<const FGeometrySceneChunk> BuildChunk(const FChunkDefinition& InDefin
 	const TConstArrayView<FGeometryPrimitiveCache> Entries = InPrimitives.Entries.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount);
 
 	int32 TriangleCount = 0;
+	int32 StrokePointCount = 0;
+	int32 StrokePointRangeListCount = 0;
+	int32 ListedStrokePointRangeCount = 0;
+	bool bHasStrokeOpacities = false;
+
 	for (const FGeometryPrimitiveCache& Entry : Entries)
 	{
 		TriangleCount += Entry.Mesh.Triangles.Num();
+		StrokePointCount += Entry.Mesh.StrokePoints.Num();
+		StrokePointRangeListCount += Entry.Mesh.StrokePointRangeLists.Num();
+		ListedStrokePointRangeCount += Entry.Mesh.ListedStrokePointRanges.Num();
+		bHasStrokeOpacities = bHasStrokeOpacities || !Entry.Mesh.VertexStrokePointRanges.IsEmpty();
 	}
 
 	Chunk->PrimitiveIds.Append(InPrimitives.Ids.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount));
@@ -833,16 +996,34 @@ TSharedRef<const FGeometrySceneChunk> BuildChunk(const FChunkDefinition& InDefin
 	Chunk->PrimitiveTriangleStarts.Reserve(InDefinition.PrimitiveCount);
 	Chunk->Vertices.Reserve(InDefinition.VertexCount);
 	Chunk->Triangles.Reserve(TriangleCount);
+	Chunk->PrimitiveStrokePointStarts.Reserve(InDefinition.PrimitiveCount);
+	Chunk->StrokePoints.Reserve(StrokePointCount);
+
+	if (bHasStrokeOpacities)
+	{
+		Chunk->VertexStrokePointRanges.Reserve(InDefinition.VertexCount);
+		Chunk->StrokePointRangeLists.Reserve(StrokePointRangeListCount);
+		Chunk->ListedStrokePointRanges.Reserve(ListedStrokePointRangeCount);
+		Chunk->ListedStrokePointRangeOpacities.Reserve(ListedStrokePointRangeCount);
+	}
 
 	for (const FGeometryPrimitiveCache& Entry : Entries)
 	{
 		const FGeometryPrimitiveMesh& Mesh = Entry.Mesh;
 		const int32 VertexStart = Chunk->Vertices.Num();
+		const int32 StrokePointStart = Chunk->StrokePoints.Num();
 
 		Chunk->PrimitiveBounds.Add(Mesh.Bounds);
 		Chunk->PrimitiveVertexStarts.Add(VertexStart);
 		Chunk->PrimitiveFillVertexStarts.Add(VertexStart + FMath::Clamp(Mesh.FillVertexStart, 0, Mesh.Vertices.Num()));
 		Chunk->PrimitiveTriangleStarts.Add(Chunk->Triangles.Num());
+		Chunk->PrimitiveStrokePointStarts.Add(StrokePointStart);
+
+		Chunk->StrokePoints.Append(Mesh.StrokePoints);
+		if (bHasStrokeOpacities)
+		{
+			AppendVertexStrokePointRanges(*Chunk, Mesh, StrokePointStart);
+		}
 
 		Chunk->Vertices.Append(Mesh.Vertices);
 		for (const FGeometryPrimitiveMesh::FTriangle& Triangle : Mesh.Triangles)

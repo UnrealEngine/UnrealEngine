@@ -7,6 +7,8 @@
 #include "Curves/RichCurve.h"
 #include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
+#include "Primitives/DoodleBrushStyle.h"
+#include "Primitives/DoodlePrimitive.h"
 #include "Tools/DoodleSlateStrokeCapture.h"
 
 #define UE_API DOODLESLATE_API
@@ -32,6 +34,8 @@ struct FSlateFreeDrawToolOptions
 	float FillOpacity = 0.f;
 	/** Multiple of the brush size at each stylus pressure, for pressures from 0 to 1. A curve without keys or a default value keeps the brush size. */
 	FRichCurve PressureSizeCurve;
+	/** Multiple of the stroke opacity at each stylus pressure, for pressures from 0 to 1. A curve without keys or a default value keeps the stroke opacity. */
+	FRichCurve PressureOpacityCurve;
 };
 
 /**
@@ -52,11 +56,11 @@ private:
 	/** Number of Chaikin corner cutting passes applied to the raw points */
 	static constexpr int32 SmoothIterations = 2;
 
-	/** Gets the primitive count of the current free draw tool type */
-	int32 GetPrimitiveCount(const FSlateToolContext& InContext) const;
-
-	/** Rebuilds the smoothed points from the raw points. The first points [0, InUnchangedRawPointCount) remain unchanged. */
+	/** Rebuilds the smoothed points from the raw points and shows them in the canvas' stroke preview. The first points [0, InUnchangedRawPointCount) remain unchanged. */
 	void RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InUnchangedRawPointCount);
+
+	/** Adds the stroke to the canvas' preview scene as a primitive of the tool's type */
+	void AddStrokeToPreviewScene(const FSlateToolContext& InContext);
 
 	/** Type of the free draw tool */
 	ESlateFreeDrawToolType Type = ESlateFreeDrawToolType::Freeform;
@@ -64,8 +68,14 @@ private:
 	/** Additional draw options */
 	FSlateFreeDrawToolOptions Options;
 
-	/** Index to the added primitive */
-	int32 Index = INDEX_NONE;
+	/** Indicates whether a stroke is being drawn */
+	bool bStrokeStarted = false;
+
+	/** Brush style of the stroke being drawn */
+	FBrushStyle BrushStyle;
+
+	/** Description of the primitive that the stroke becomes */
+	FPrimitiveDesc PrimitiveDesc;
 
 	/** Width of the stroke at its last point, under the cursor */
 	float StrokeTipWidth = 0.f;
@@ -82,8 +92,14 @@ private:
 	/** Pressures of the smoothed points, smoothed alongside them. Unused for strokes drawn without pressure. */
 	TArray<float> SmoothedPressures[SmoothIterations];
 
+	/** Opacity pressures of the smoothed points, smoothed alongside them. Unused for strokes drawn without pressure. */
+	TArray<float> SmoothedOpacityPressures[SmoothIterations];
+
 	/** Stroke scales the smoothed pressures map to. Stored as a class member to avoid per-update allocations. */
 	TArray<float> SmoothedStrokeScales;
+
+	/** Stroke opacities that the smoothed opacity pressures map to */
+	TArray<float> SmoothedStrokeOpacities;
 };
 
 } // UE::Doodle

@@ -258,6 +258,345 @@ int32 CountVerticesOnEdges(const FBuiltGeometry& InBuilt)
 	return VerticesOnEdges.Num();
 }
 
+/** Returns true if one of the segment's disks, widened by the tolerance, covers the point */
+bool IsCoveredByStrokeSegment(const FVector2d& InPoint, const FGeometryStrokePoint& InStart, const FGeometryStrokePoint& InEnd, double InTolerance)
+{
+	// The disk at T along the segment covers the point when A * T^2 - 2 * B * T + C <= 0, as in the geometry shader
+	const FVector2d Delta(InEnd.Position - InStart.Position);
+	const double StartRadius = InStart.Radius + InTolerance;
+	const double DeltaRadius = static_cast<double>(InEnd.Radius) - InStart.Radius;
+	const FVector2d Offset = InPoint - FVector2d(InStart.Position);
+
+	const double A = Delta.Dot(Delta) - DeltaRadius * DeltaRadius;
+	const double B = Offset.Dot(Delta) + StartRadius * DeltaRadius;
+	const double C = Offset.Dot(Offset) - StartRadius * StartRadius;
+
+	const bool bEndCovers = C <= 0.0 || A - 2.0 * B + C <= 0.0;
+
+	// Between the ends, the curve is lowest at T = B / A when it opens upward
+	const bool bMiddleCovers = A > 0.0 && B > 0.0 && B < A && C - B * B / A <= 0.0;
+	return bEndCovers || bMiddleCovers;
+}
+
+/** Gets the ranges of stroke points that a vertex with the given range takes. A list gives the ranges it holds, and a range without points gives none. */
+TArray<FGeometryStrokePointRange> GetVertexStrokePointRanges(const FGeometrySceneChunk& InChunk, FGeometryStrokePointRange InRange)
+{
+	if (!InRange.bIsList)
+	{
+		return InRange.Count > 0 ? TArray<FGeometryStrokePointRange>{ InRange } : TArray<FGeometryStrokePointRange>();
+	}
+
+	if (!InChunk.StrokePointRangeLists.IsValidIndex(static_cast<int32>(InRange.First)))
+	{
+		return {};
+	}
+
+	const FGeometryStrokePointRangeList& List = InChunk.StrokePointRangeLists[static_cast<int32>(InRange.First)];
+	const int32 Start = static_cast<int32>(List.Start);
+	const int32 Num = static_cast<int32>(List.Num);
+	if (Start < 0 || Num < 0 || Start + Num > InChunk.ListedStrokePointRanges.Num())
+	{
+		return {};
+	}
+	return TArray<FGeometryStrokePointRange>(TConstArrayView<FGeometryStrokePointRange>(InChunk.ListedStrokePointRanges).Slice(Start, Num));
+}
+
+/** Returns true if a disk of the ranges, widened by the tolerance, covers the point. It walks the ranges as the geometry shader does. */
+bool IsCoveredByStrokePointRanges(const FVector2d& InPoint, TConstArrayView<FGeometryStrokePoint> InStrokePoints, TConstArrayView<FGeometryStrokePointRange> InRanges, double InTolerance)
+{
+	for (const FGeometryStrokePointRange& Range : InRanges)
+	{
+		const int32 First = static_cast<int32>(Range.First);
+		const int32 End = First + static_cast<int32>(Range.Count);
+		if (Range.Count == 0 || End > InStrokePoints.Num())
+		{
+			continue;
+		}
+
+		// A range of a single point is the disk of that point
+		if (Range.Count == 1 && IsCoveredByStrokeSegment(InPoint, InStrokePoints[First], InStrokePoints[First], InTolerance))
+		{
+			return true;
+		}
+
+		for (int32 Index = First; Index + 1 < End; ++Index)
+		{
+			if (IsCoveredByStrokeSegment(InPoint, InStrokePoints[Index], InStrokePoints[Index + 1], InTolerance))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** Returns true if one of the ranges holds the segment from the given stroke point to the next. A one-point stroke has a segment from the point to itself. */
+bool HasStrokeSegment(TConstArrayView<FGeometryStrokePointRange> InRanges, int32 InSegment, bool bInSinglePoint)
+{
+	for (const FGeometryStrokePointRange& Range : InRanges)
+	{
+		const int32 First = static_cast<int32>(Range.First);
+		const int32 Last = First + static_cast<int32>(Range.Count) - 1;
+		const int32 SegmentEnd = bInSinglePoint ? InSegment : InSegment + 1;
+		if (Range.Count > 0 && InSegment >= First && SegmentEnd <= Last)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Tests the stroke point ranges of the primitive at the given index. Each stroke vertex has ranges of the primitive's stroke points, and each fill vertex has none.
+ * Each corner's ranges cover the whole triangle and hold every segment that can reach it in the geometry shader.
+ */
+bool TestStrokePointRanges(TNotNull<FAutomationTestBase*> InTest, const FGeometrySceneChunk& InChunk, int32 InPrimitiveIndex, const FString& InLabel)
+{
+	// Rounding can leave a point of the triangles this far outside the disks
+	constexpr double CoverTolerance = 0.02;
+
+	// The geometry shader widens the disks by up to this much to reach a pixel
+	constexpr double ReachTolerance = 0.5;
+
+	const TConstArrayView<FGeometryStrokePointRange> Ranges = InChunk.GetPrimitiveVertexStrokePointRanges(InPrimitiveIndex);
+	if (!InTest->TestEqual(*FString::Printf(TEXT("%s: Each vertex has a stroke point range"), *InLabel), Ranges.Num(), InChunk.GetPrimitiveVertices(InPrimitiveIndex).Num()))
+	{
+		return false;
+	}
+
+	const int32 VertexStart = InChunk.PrimitiveVertexStarts[InPrimitiveIndex];
+	const int32 FillVertexStart = InChunk.PrimitiveFillVertexStarts[InPrimitiveIndex];
+	const int32 StrokePointStart = InChunk.PrimitiveStrokePointStarts[InPrimitiveIndex];
+	const int32 StrokePointCount = InChunk.GetPrimitiveStrokePoints(InPrimitiveIndex).Num();
+	const int32 StrokePointEnd = StrokePointStart + StrokePointCount;
+
+	bool bStrokeRangesInPrimitive = true;
+	bool bFillRangesEmpty = true;
+	for (int32 Index = 0; Index < Ranges.Num(); ++Index)
+	{
+		const FGeometryStrokePointRange Range = Ranges[Index];
+		if (VertexStart + Index >= FillVertexStart)
+		{
+			bFillRangesEmpty &= Range.IsEmpty();
+			continue;
+		}
+
+		const TArray<FGeometryStrokePointRange> VertexRanges = GetVertexStrokePointRanges(InChunk, Range);
+		bStrokeRangesInPrimitive &= !VertexRanges.IsEmpty();
+		for (const FGeometryStrokePointRange& VertexRange : VertexRanges)
+		{
+			bStrokeRangesInPrimitive &= !VertexRange.bIsList
+				&& VertexRange.Count > 0
+				&& VertexRange.Count <= FGeometryStrokePointRange::MaxCount
+				&& static_cast<int32>(VertexRange.First) >= StrokePointStart
+				&& static_cast<int32>(VertexRange.First + VertexRange.Count) <= StrokePointEnd;
+		}
+	}
+
+	if (!bStrokeRangesInPrimitive || StrokePointCount == 0)
+	{
+		InTest->TestTrue(*FString::Printf(TEXT("%s: Each stroke vertex has ranges of the primitive's stroke points"), *InLabel), bStrokeRangesInPrimitive && StrokePointCount > 0);
+		return false;
+	}
+
+	const bool bSinglePoint = StrokePointCount == 1;
+	const int32 SegmentCount = bSinglePoint ? 1 : StrokePointCount - 1;
+
+	int32 UncoveredCount = 0;
+	int32 LeftOutSegmentCount = 0;
+	TArray<int32> ReachingSegments;
+	for (const FGeometryPrimitiveMesh::FTriangle& Triangle : InChunk.GetPrimitiveTriangles(InPrimitiveIndex))
+	{
+		const bool bFillTriangle = Triangle.A >= FillVertexStart || Triangle.B >= FillVertexStart || Triangle.C >= FillVertexStart;
+		if (bFillTriangle)
+		{
+			continue;
+		}
+
+		const FVector2d CornerA(InChunk.Vertices[Triangle.A]);
+		const FVector2d CornerB(InChunk.Vertices[Triangle.B]);
+		const FVector2d CornerC(InChunk.Vertices[Triangle.C]);
+		const FVector2d Center = (CornerA + CornerB + CornerC) / 3.0;
+
+		// The samples are the center, and points just inside the corners and the middles of the edges
+		const FVector2d Samples[] =
+			{
+				Center,
+				FMath::Lerp(CornerA, Center, 0.01),
+				FMath::Lerp(CornerB, Center, 0.01),
+				FMath::Lerp(CornerC, Center, 0.01),
+				FMath::Lerp((CornerA + CornerB) * 0.5, Center, 0.01),
+				FMath::Lerp((CornerB + CornerC) * 0.5, Center, 0.01),
+				FMath::Lerp((CornerC + CornerA) * 0.5, Center, 0.01),
+			};
+
+		const TArray<FGeometryStrokePointRange> CornerRanges[] =
+			{
+				GetVertexStrokePointRanges(InChunk, InChunk.VertexStrokePointRanges[Triangle.A]),
+				GetVertexStrokePointRanges(InChunk, InChunk.VertexStrokePointRanges[Triangle.B]),
+				GetVertexStrokePointRanges(InChunk, InChunk.VertexStrokePointRanges[Triangle.C]),
+			};
+
+		for (const FVector2d& Sample : Samples)
+		{
+			ReachingSegments.Reset();
+			for (int32 Segment = 0; Segment < SegmentCount; ++Segment)
+			{
+				const FGeometryStrokePoint& Start = InChunk.StrokePoints[StrokePointStart + Segment];
+				const FGeometryStrokePoint& End = InChunk.StrokePoints[StrokePointStart + (bSinglePoint ? Segment : Segment + 1)];
+				if (IsCoveredByStrokeSegment(Sample, Start, End, ReachTolerance))
+				{
+					ReachingSegments.Add(StrokePointStart + Segment);
+				}
+			}
+
+			// The GPU gives the triangle the ranges of any one of its corners
+			for (const TArray<FGeometryStrokePointRange>& Corner : CornerRanges)
+			{
+				UncoveredCount += IsCoveredByStrokePointRanges(Sample, InChunk.StrokePoints, Corner, CoverTolerance) ? 0 : 1;
+				for (const int32 Segment : ReachingSegments)
+				{
+					LeftOutSegmentCount += HasStrokeSegment(Corner, Segment, bSinglePoint) ? 0 : 1;
+				}
+			}
+		}
+	}
+
+	// A list goes from its most opaque range to its least, and holds the highest opacity of each range
+	bool bListsInOrder = InChunk.ListedStrokePointRangeOpacities.Num() == InChunk.ListedStrokePointRanges.Num();
+	for (const FGeometryStrokePointRangeList& List : InChunk.StrokePointRangeLists)
+	{
+		float PreviousOpacity = TNumericLimits<float>::Max();
+		for (int32 Index = static_cast<int32>(List.Start); bListsInOrder && Index < static_cast<int32>(List.Start + List.Num); ++Index)
+		{
+			const FGeometryStrokePointRange& Range = InChunk.ListedStrokePointRanges[Index];
+			float MaxOpacity = 0.f;
+			for (int32 PointIndex = static_cast<int32>(Range.First); PointIndex < static_cast<int32>(Range.First + Range.Count); ++PointIndex)
+			{
+				MaxOpacity = FMath::Max(MaxOpacity, InChunk.StrokePoints[PointIndex].Opacity);
+			}
+			bListsInOrder &= InChunk.ListedStrokePointRangeOpacities[Index] == MaxOpacity && MaxOpacity <= PreviousOpacity;
+			PreviousOpacity = MaxOpacity;
+		}
+	}
+
+	bool bResult = true;
+	bResult &= InTest->TestTrue(*FString::Printf(TEXT("%s: Lists go from their most opaque range to their least"), *InLabel), bListsInOrder);
+	bResult &= InTest->TestTrue(*FString::Printf(TEXT("%s: Each stroke vertex has ranges of the primitive's stroke points"), *InLabel), bStrokeRangesInPrimitive);
+	bResult &= InTest->TestTrue(*FString::Printf(TEXT("%s: Fill vertices have no stroke point range"), *InLabel), bFillRangesEmpty);
+	bResult &= InTest->TestEqual(*FString::Printf(TEXT("%s: Points of stroke triangles that the ranges of one of their corners don't cover"), *InLabel), UncoveredCount, 0);
+	bResult &= InTest->TestEqual(*FString::Printf(TEXT("%s: Segments reaching a point of a stroke triangle that the ranges of one of its corners leave out"), *InLabel), LeftOutSegmentCount, 0);
+	return bResult;
+}
+
+/** Brush size of the strokes in the stroke opacity tests */
+constexpr float StrokeOpacityBrushSize = 16.f;
+
+/** Type of stroke that a test scene holds */
+enum class ETestStrokeType : uint8
+{
+	FreeLine,
+	Lasso,
+};
+
+/** Adds a free line, or a lasso with a fill, to the scene at the given draw order */
+void AddTestStroke(FDoodleScene& InOutScene, ETestStrokeType InType, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, uint32 InDrawOrder)
+{
+	FStroke Stroke{ .Points = TArray<FVector2f>(InPoints), .Scales = TArray<float>(InStrokeScales), .Opacities = TArray<float>(InStrokeOpacities) };
+	if (InType == ETestStrokeType::Lasso)
+	{
+		InOutScene.Lassos.AddLasso(
+			{
+				.Stroke = MoveTemp(Stroke),
+				.FillOpacity = 0.5f,
+				.BrushStyle = { .Size = StrokeOpacityBrushSize },
+				.Desc = { .DrawOrder = InDrawOrder },
+			});
+	}
+	else
+	{
+		InOutScene.FreeLines.AddFreeLine(
+			{
+				.Stroke = MoveTemp(Stroke),
+				.BrushStyle = { .Size = StrokeOpacityBrushSize },
+				.Desc = { .DrawOrder = InDrawOrder },
+			});
+	}
+	InOutScene.MarkDirty();
+}
+
+/** Builds the scene's geometry */
+FGeometryScene BuildTestGeometryScene(const FDoodleScene& InScene)
+{
+	FGeometryPrimitives Primitives;
+	GatherGeometryScenePrimitives(Primitives, InScene);
+
+	FGeometryScene GeometryScene;
+	BuildGeometryScene(GeometryScene, Primitives, InScene, FGeometryOptions());
+	return GeometryScene;
+}
+
+/** Builds a scene with one free line or one lasso, and returns its chunk. It is null when the scene has no chunk. */
+TSharedPtr<const FGeometrySceneChunk> BuildStrokeChunk(TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, ETestStrokeType InType)
+{
+	FDoodleScene Scene;
+	AddTestStroke(Scene, InType, InPoints, InStrokeScales, InStrokeOpacities, /*InDrawOrder*/1);
+
+	const FGeometryScene GeometryScene = BuildTestGeometryScene(Scene);
+	return GeometryScene.Chunks.IsEmpty() ? TSharedPtr<const FGeometrySceneChunk>() : TSharedPtr<const FGeometrySceneChunk>(GeometryScene.Chunks[0]);
+}
+
+/** Builds a free line and returns its stroke points */
+TArray<FGeometryStrokePoint> BuildStrokePoints(TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities)
+{
+	const TSharedPtr<const FGeometrySceneChunk> Chunk = BuildStrokeChunk(InPoints, InStrokeScales, InStrokeOpacities, ETestStrokeType::FreeLine);
+	return Chunk ? TArray<FGeometryStrokePoint>(Chunk->GetPrimitiveStrokePoints(0)) : TArray<FGeometryStrokePoint>();
+}
+
+/** Returns the points of a line with one bend */
+TArray<FVector2f> MakeBentLinePoints()
+{
+	return { FVector2f(0.f, 0.f), FVector2f(50.f, 40.f), FVector2f(100.f, 0.f) };
+}
+
+/** Returns the points of a loop that makes a turn and a quarter, so that its last quarter goes over its first */
+TArray<FVector2f> MakeLoopPoints()
+{
+	constexpr int32 PointCount = 46;
+
+	TArray<FVector2f> Points;
+	Points.Reserve(PointCount);
+	for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+	{
+		const float Angle = UE_TWO_PI * 1.25f * PointIndex / (PointCount - 1);
+		Points.Add(FVector2f(30.f * FMath::Cos(Angle), 30.f * FMath::Sin(Angle)));
+	}
+	return Points;
+}
+
+/** Returns an opacity for each point. Points before the given index get the first opacity, and the rest get the last. */
+TArray<float> MakeOpacities(int32 InPointCount, float InFirstOpacity, float InLastOpacity, int32 InLastOpacityStart)
+{
+	TArray<float> Opacities;
+	Opacities.Reserve(InPointCount);
+	for (int32 PointIndex = 0; PointIndex < InPointCount; ++PointIndex)
+	{
+		Opacities.Add(PointIndex < InLastOpacityStart ? InFirstOpacity : InLastOpacity);
+	}
+	return Opacities;
+}
+
+/** Returns the number of the chunk's vertices that take a list of ranges */
+int32 CountListVertices(const FGeometrySceneChunk& InChunk)
+{
+	int32 Count = 0;
+	for (const FGeometryStrokePointRange& Range : InChunk.VertexStrokePointRanges)
+	{
+		Count += Range.bIsList ? 1 : 0;
+	}
+	return Count;
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -1208,6 +1547,490 @@ bool FDoodleFreeLinesWidthHashTest::RunTest(const FString& InParameters)
 	bool bResult = true;
 	bResult &= TestNotEqual(TEXT("Stroke scales are part of the hash"), HashGeometry(Line, 0), HashGeometry(RewidenedLine, 0));
 	bResult &= TestEqual(TEXT("A line added without stroke scales hashes as one at its brush size"), HashGeometry(UnscaledLine, 0), HashGeometry(BrushSizeLine, 0));
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleStrokeOpacityRangesTest, "VirtualProduction.Doodle.Primitives.Geometry.StrokeOpacities.Ranges", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleStrokeOpacityRangesTest::RunTest(const FString& InParameters)
+{
+	TArray<Private::FTestStroke> Cases;
+
+	// The stroke turns sharply, and its width changes at each point
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Zig zag") };
+		Case.Points = { FVector2f(0.f, 0.f), FVector2f(40.f, 100.f), FVector2f(80.f, 0.f), FVector2f(120.f, 100.f) };
+		Case.Widths = { 8.f, 24.f, 12.f, 32.f };
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The stroke turns tighter than it is wide
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Tight turn") };
+		for (int32 PointIndex = 0; PointIndex < 16; ++PointIndex)
+		{
+			const float Angle = UE_PI * PointIndex / 15.f;
+			Case.Points.Add(FVector2f(10.f * FMath::Cos(Angle), 10.f * FMath::Sin(Angle)));
+			Case.Widths.Add(40.f);
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The pen turns back on itself in short steps, and the width grows, then shrinks, by a tenth at each point
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Hairpin") };
+		FVector2f Point = FVector2f::ZeroVector;
+		float Width = 20.f;
+		for (int32 PointIndex = 0; PointIndex < 16; ++PointIndex)
+		{
+			Case.Points.Add(Point);
+			Case.Widths.Add(Width);
+
+			const bool bGoingBack = PointIndex >= 8;
+			const float Angle = bGoingBack ? FMath::DegreesToRadians(170.f) : 0.f;
+			Point += FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * 1.5f;
+			Width *= bGoingBack ? 0.9f : 1.1f;
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The points are as close together as a pen gives them, on a widening spiral
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Dense spiral") };
+		float Angle = 0.f;
+		for (int32 PointIndex = 0; PointIndex < 200; ++PointIndex)
+		{
+			const float SpiralRadius = 20.f + 0.5f * PointIndex;
+			Case.Points.Add(FVector2f(SpiralRadius * FMath::Cos(Angle), SpiralRadius * FMath::Sin(Angle)));
+			Case.Widths.Add(FMath::Lerp(4.f, 48.f, PointIndex / 199.f));
+			Angle += 2.f / SpiralRadius;
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The pen goes back and forth over the same place, where the ranges reach the most points
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Scribble") };
+		for (int32 PointIndex = 0; PointIndex < 300; ++PointIndex)
+		{
+			Case.Points.Add(FVector2f(10.f * FMath::Sin(0.37f * PointIndex), 10.f * FMath::Sin(0.53f * PointIndex)));
+			Case.Widths.Add(40.f);
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// Some points repeat, and one disk is inside the one before it
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Repeats and a drop") };
+		Case.Points = { FVector2f(0.f, 0.f), FVector2f(0.f, 0.f), FVector2f(30.f, 0.f), FVector2f(30.f, 0.f), FVector2f(31.f, 0.f), FVector2f(60.f, 0.f) };
+		Case.Widths = { 16.f, 16.f, 40.f, 40.f, 8.f, 16.f };
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// The stroke is a single point
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Dot") };
+		Case.Points = { FVector2f(5.f, 5.f) };
+		Case.Widths = { 16.f };
+		Cases.Add(MoveTemp(Case));
+	}
+
+	bool bResult = true;
+	for (const Private::FTestStroke& Case : Cases)
+	{
+		const TArray<float> StrokeScales = Private::ToStrokeScales(Case.Widths, Private::StrokeOpacityBrushSize);
+		const int32 PointCount = Case.Points.Num();
+
+		TArray<float> StrokeOpacities;
+		StrokeOpacities.Reserve(PointCount);
+		for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+		{
+			StrokeOpacities.Add(0.2f + 0.8f * static_cast<float>(PointIndex) / FMath::Max(PointCount - 1, 1));
+		}
+
+		// The scenes have a free line, then a lasso with a fill
+		FDoodleScene FadedScene;
+		Private::AddTestStroke(FadedScene, Private::ETestStrokeType::FreeLine, Case.Points, StrokeScales, StrokeOpacities, /*InDrawOrder*/1);
+		Private::AddTestStroke(FadedScene, Private::ETestStrokeType::Lasso, Case.Points, StrokeScales, StrokeOpacities, /*InDrawOrder*/2);
+
+		FDoodleScene PlainScene;
+		Private::AddTestStroke(PlainScene, Private::ETestStrokeType::FreeLine, Case.Points, StrokeScales, {}, /*InDrawOrder*/1);
+		Private::AddTestStroke(PlainScene, Private::ETestStrokeType::Lasso, Case.Points, StrokeScales, {}, /*InDrawOrder*/2);
+
+		const FGeometryScene FadedGeometryScene = Private::BuildTestGeometryScene(FadedScene);
+		const FGeometryScene PlainGeometryScene = Private::BuildTestGeometryScene(PlainScene);
+		if (!TestTrue(*FString::Printf(TEXT("%s: Each scene is one chunk"), Case.Name), FadedGeometryScene.Chunks.Num() == 1 && PlainGeometryScene.Chunks.Num() == 1))
+		{
+			bResult = false;
+			continue;
+		}
+
+		const FGeometrySceneChunk& Faded = *FadedGeometryScene.Chunks[0];
+		const FGeometrySceneChunk& Plain = *PlainGeometryScene.Chunks[0];
+
+		bool bSameTriangles = Faded.Triangles.Num() == Plain.Triangles.Num();
+		for (int32 TriangleIndex = 0; bSameTriangles && TriangleIndex < Faded.Triangles.Num(); ++TriangleIndex)
+		{
+			const FGeometryPrimitiveMesh::FTriangle& FadedTriangle = Faded.Triangles[TriangleIndex];
+			const FGeometryPrimitiveMesh::FTriangle& PlainTriangle = Plain.Triangles[TriangleIndex];
+			bSameTriangles = FadedTriangle.A == PlainTriangle.A && FadedTriangle.B == PlainTriangle.B && FadedTriangle.C == PlainTriangle.C;
+		}
+
+		bResult &= TestTrue(*FString::Printf(TEXT("%s: Opacities leave the vertices and triangles as they are"), Case.Name), Faded.Vertices == Plain.Vertices && bSameTriangles);
+		bResult &= TestTrue(*FString::Printf(TEXT("%s: Strokes without opacities have no stroke points or lists"), Case.Name),
+			Plain.StrokePoints.IsEmpty() && Plain.VertexStrokePointRanges.IsEmpty() && Plain.StrokePointRangeLists.IsEmpty() && Plain.ListedStrokePointRanges.IsEmpty());
+
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Faded.Num(); ++PrimitiveIndex)
+		{
+			const FString Label = FString::Printf(TEXT("%s %s"), Case.Name, PrimitiveIndex == 0 ? TEXT("free line") : TEXT("lasso"));
+			bResult &= Private::TestStrokePointRanges(this, Faded, PrimitiveIndex, Label);
+		}
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleStrokeOpacityStrokePointsTest, "VirtualProduction.Doodle.Primitives.Geometry.StrokeOpacities.StrokePoints", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleStrokeOpacityStrokePointsTest::RunTest(const FString& InParameters)
+{
+	bool bResult = true;
+
+	// The stroke points take the positions, radii and opacities of the points
+	{
+		const TArray<FVector2f> Points = Private::MakeBentLinePoints();
+		const TArray<FGeometryStrokePoint> StrokePoints = Private::BuildStrokePoints(Points, { 0.5f, 1.f, 1.5f }, { 0.25f, 0.5f, 1.f });
+		if (TestEqual(TEXT("A stroke point for each point"), StrokePoints.Num(), Points.Num()))
+		{
+			const float ExpectedRadii[] = { 4.f, 8.f, 12.f };
+			const float ExpectedOpacities[] = { 0.25f, 0.5f, 1.f };
+			for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+			{
+				bResult &= TestEqual(*FString::Printf(TEXT("Position of stroke point %d"), PointIndex), StrokePoints[PointIndex].Position, Points[PointIndex]);
+				bResult &= TestEqual(*FString::Printf(TEXT("Radius of stroke point %d"), PointIndex), StrokePoints[PointIndex].Radius, ExpectedRadii[PointIndex]);
+				bResult &= TestEqual(*FString::Printf(TEXT("Opacity of stroke point %d"), PointIndex), StrokePoints[PointIndex].Opacity, ExpectedOpacities[PointIndex]);
+			}
+		}
+		else
+		{
+			bResult = false;
+		}
+	}
+
+	// A straight line whose width and opacity change evenly keeps only the stroke points at its ends
+	{
+		constexpr int32 LinePointCount = 20;
+		constexpr int32 MiddlePointIndex = LinePointCount / 2;
+
+		TArray<FVector2f> LinePoints;
+		TArray<float> LineScales;
+		TArray<float> LineOpacities;
+		LinePoints.Reserve(LinePointCount);
+		LineScales.Reserve(LinePointCount);
+		LineOpacities.Reserve(LinePointCount);
+		for (int32 PointIndex = 0; PointIndex < LinePointCount; ++PointIndex)
+		{
+			const float Alpha = static_cast<float>(PointIndex) / (LinePointCount - 1);
+			LinePoints.Add(FVector2f(2.f * PointIndex, 0.f));
+			LineScales.Add(FMath::Lerp(0.5f, 1.5f, Alpha));
+			LineOpacities.Add(FMath::Lerp(0.25f, 1.f, Alpha));
+		}
+
+		const float FirstRadius = 0.5f * Private::StrokeOpacityBrushSize * LineScales[0];
+		const float LastRadius = 0.5f * Private::StrokeOpacityBrushSize * LineScales.Last();
+
+		// The left out points lie on the swept disks, so the kept ones keep their own radii
+		const TArray<FGeometryStrokePoint> StrokePoints = Private::BuildStrokePoints(LinePoints, LineScales, LineOpacities);
+		if (TestEqual(TEXT("A straight line keeps two stroke points"), StrokePoints.Num(), 2))
+		{
+			bResult &= TestEqual(TEXT("Position of the first stroke point"), StrokePoints[0].Position, LinePoints[0]);
+			bResult &= TestEqual(TEXT("Position of the last stroke point"), StrokePoints[1].Position, LinePoints.Last());
+			bResult &= TestEqual(TEXT("Opacity of the first stroke point"), StrokePoints[0].Opacity, LineOpacities[0]);
+			bResult &= TestEqual(TEXT("Opacity of the last stroke point"), StrokePoints[1].Opacity, LineOpacities.Last());
+			bResult &= TestEqual(TEXT("The first stroke point keeps its point's radius"), StrokePoints[0].Radius, FirstRadius, 1e-4f);
+			bResult &= TestEqual(TEXT("The last stroke point keeps its point's radius"), StrokePoints[1].Radius, LastRadius, 1e-4f);
+		}
+		else
+		{
+			bResult = false;
+		}
+
+		// A point a little off the line grows the stroke points around it by as much, so that they hold its disk
+		constexpr float BendOffset = 0.1f;
+		TArray<FVector2f> BentPoints = LinePoints;
+		BentPoints[MiddlePointIndex].Y += BendOffset;
+		const TArray<FGeometryStrokePoint> BentStrokePoints = Private::BuildStrokePoints(BentPoints, LineScales, LineOpacities);
+		if (TestEqual(TEXT("A slightly bent line keeps two stroke points"), BentStrokePoints.Num(), 2))
+		{
+			bResult &= TestEqual(TEXT("The first stroke point of the bent line grows by the bend"), BentStrokePoints[0].Radius, FirstRadius + BendOffset, 1e-3f);
+			bResult &= TestEqual(TEXT("The last stroke point of the bent line grows by the bend"), BentStrokePoints[1].Radius, LastRadius + BendOffset, 1e-3f);
+		}
+		else
+		{
+			bResult = false;
+		}
+
+		LineOpacities[MiddlePointIndex] += 0.1f;
+		const TArray<FGeometryStrokePoint> RaisedStrokePoints = Private::BuildStrokePoints(LinePoints, LineScales, LineOpacities);
+		const bool bKeepsRaisedPoint = RaisedStrokePoints.ContainsByPredicate(
+			[&LinePoints, &LineOpacities](const FGeometryStrokePoint& InStrokePoint)
+			{
+				return InStrokePoint.Position == LinePoints[MiddlePointIndex] && InStrokePoint.Opacity == LineOpacities[MiddlePointIndex];
+			});
+		bResult &= TestTrue(TEXT("A point whose opacity stands out keeps its stroke point"), bKeepsRaisedPoint);
+
+		// The same bend on a thin line is more than a quarter of its radius, so the bent point keeps its stroke point
+		constexpr float ThinScale = 0.05f;
+		constexpr float ThinBendOffset = 0.15f;
+		TArray<float> ThinScales;
+		ThinScales.Init(ThinScale, LinePointCount);
+		TArray<FVector2f> ThinBentPoints = LinePoints;
+		ThinBentPoints[MiddlePointIndex].Y += ThinBendOffset;
+		const TArray<FGeometryStrokePoint> ThinStrokePoints = Private::BuildStrokePoints(ThinBentPoints, ThinScales, Private::MakeOpacities(LinePointCount, 0.5f, 0.5f, 0));
+		const bool bKeepsThinBend = ThinStrokePoints.ContainsByPredicate(
+			[&ThinBentPoints](const FGeometryStrokePoint& InStrokePoint)
+			{
+				return InStrokePoint.Position == ThinBentPoints[MiddlePointIndex];
+			});
+		bResult &= TestTrue(TEXT("A thin line keeps a bend of more than a quarter of its radius"), bKeepsThinBend);
+
+		// A stroke that turns back to its start keeps the turn point when its opacity changes, because its ends are close but far apart in opacity
+		const TArray<FVector2f> TurnPoints = { FVector2f(0.f, 0.f), FVector2f(0.25f, 0.f), FVector2f(0.f, 0.f) };
+		const TArray<FGeometryStrokePoint> TurnStrokePoints = Private::BuildStrokePoints(TurnPoints, { 0.125f, 0.125f, 0.125f }, { 0.f, 0.5f, 1.f });
+		bResult &= TestEqual(TEXT("A stroke that turns back keeps its turn when its opacity changes"), TurnStrokePoints.Num(), TurnPoints.Num());
+	}
+
+	// Two points at the same place but at other opacities keep a stroke point each, so that the segments on either side keep their own opacities
+	{
+		const TArray<FVector2f> RepeatPoints = { FVector2f(0.f, 0.f), FVector2f(20.f, 0.f), FVector2f(20.f, 0.f), FVector2f(40.f, 0.f) };
+		const TArray<FGeometryStrokePoint> StrokePoints = Private::BuildStrokePoints(RepeatPoints, {}, { 0.2f, 0.3f, 0.9f, 0.3f });
+		const bool bKeepsBoth = StrokePoints.Num() == 4 && StrokePoints[1].Opacity == 0.3f && StrokePoints[2].Opacity == 0.9f;
+		bResult &= TestTrue(TEXT("Repeated points at other opacities keep a stroke point each"), bKeepsBoth);
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleStrokeOpacityListsTest, "VirtualProduction.Doodle.Primitives.Geometry.StrokeOpacities.Lists", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleStrokeOpacityListsTest::RunTest(const FString& InParameters)
+{
+	bool bResult = true;
+
+	// Only the vertices that far parts of their stroke reach take a list of ranges.
+	// The loop goes faint, then opaque from its last quarter on, over the faint start.
+	{
+		const TArray<FVector2f> LoopPoints = Private::MakeLoopPoints();
+		const TArray<FVector2f> LinePoints = Private::MakeBentLinePoints();
+		const TArray<FVector2f> SquarePoints = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) };
+
+		const TSharedPtr<const FGeometrySceneChunk> LoopChunk = Private::BuildStrokeChunk(LoopPoints, {}, Private::MakeOpacities(LoopPoints.Num(), 0.25f, 1.f, LoopPoints.Num() * 4 / 5), Private::ETestStrokeType::FreeLine);
+		const TSharedPtr<const FGeometrySceneChunk> LineChunk = Private::BuildStrokeChunk(LinePoints, {}, Private::MakeOpacities(LinePoints.Num(), 0.5f, 0.5f, 0), Private::ETestStrokeType::FreeLine);
+		const TSharedPtr<const FGeometrySceneChunk> SquareChunk = Private::BuildStrokeChunk(SquarePoints, {}, { 0.25f, 0.5f, 0.75f, 1.f }, Private::ETestStrokeType::Lasso);
+
+		if (TestTrue(TEXT("The strokes have chunks"), LoopChunk.IsValid() && LineChunk.IsValid() && SquareChunk.IsValid()))
+		{
+			const int32 LoopListCount = Private::CountListVertices(*LoopChunk);
+			bResult &= TestTrue(TEXT("Some vertices of a loop that goes over itself take a list"), LoopListCount > 0 && LoopListCount < LoopChunk->VertexStrokePointRanges.Num());
+			bResult &= TestEqual(TEXT("No vertex of a line that doesn't go over itself takes a list"), Private::CountListVertices(*LineChunk), 0);
+			bResult &= TestTrue(TEXT("Some vertices of a closed lasso take a list, as its ends meet"), Private::CountListVertices(*SquareChunk) > 0);
+			bResult &= Private::TestStrokePointRanges(this, *LoopChunk, 0, TEXT("Loop"));
+			bResult &= Private::TestStrokePointRanges(this, *SquareChunk, 0, TEXT("Square lasso"));
+		}
+		else
+		{
+			bResult = false;
+		}
+	}
+
+	// The pen goes back and forth over one place, so that the range around a disk holds more points than one range can
+	{
+		constexpr int32 ScribblePointCount = 300;
+		TArray<FVector2f> ScribblePoints;
+		TArray<float> ScribbleOpacities;
+		ScribblePoints.Reserve(ScribblePointCount);
+		ScribbleOpacities.Reserve(ScribblePointCount);
+		for (int32 PointIndex = 0; PointIndex < ScribblePointCount; ++PointIndex)
+		{
+			ScribblePoints.Add(FVector2f(10.f * FMath::Sin(0.37f * PointIndex), 10.f * FMath::Sin(0.53f * PointIndex)));
+			ScribbleOpacities.Add(PointIndex % 2 == 0 ? 0.25f : 0.7f);
+		}
+
+		const TSharedPtr<const FGeometrySceneChunk> ScribbleChunk = Private::BuildStrokeChunk(ScribblePoints, {}, ScribbleOpacities, Private::ETestStrokeType::FreeLine);
+		if (TestTrue(TEXT("The scribble has a chunk"), ScribbleChunk.IsValid()))
+		{
+			uint32 MostListedRanges = 0;
+			for (const FGeometryStrokePointRangeList& List : ScribbleChunk->StrokePointRangeLists)
+			{
+				MostListedRanges = FMath::Max(MostListedRanges, List.Num);
+			}
+
+			bResult &= TestTrue(TEXT("The scribble keeps more stroke points than one range can hold"), static_cast<uint32>(ScribbleChunk->StrokePoints.Num()) > FGeometryStrokePointRange::MaxCount);
+			bResult &= TestTrue(TEXT("A long range splits into a list of ranges"), MostListedRanges > 1);
+			bResult &= Private::TestStrokePointRanges(this, *ScribbleChunk, 0, TEXT("Scribble"));
+		}
+		else
+		{
+			bResult = false;
+		}
+	}
+
+	// A long slanted segment of a thin stroke crosses a great many cells of the segment grid.
+	// A scribble before it gives the stroke enough segments for the build to use the grid.
+	{
+		constexpr int32 ScribblePointCount = 150;
+		TArray<FVector2f> SlantedPoints;
+		TArray<float> SlantedScales;
+		TArray<float> SlantedOpacities;
+		SlantedPoints.Reserve(ScribblePointCount + 1);
+		SlantedScales.Reserve(ScribblePointCount + 1);
+		SlantedOpacities.Reserve(ScribblePointCount + 1);
+		for (int32 PointIndex = 0; PointIndex < ScribblePointCount; ++PointIndex)
+		{
+			SlantedPoints.Add(FVector2f(10.f * FMath::Sin(0.37f * PointIndex), 10.f * FMath::Sin(0.53f * PointIndex)));
+			SlantedScales.Add(0.125f);
+			SlantedOpacities.Add(PointIndex % 2 == 0 ? 0.25f : 0.7f);
+		}
+		SlantedPoints.Add(FVector2f(3000.f, 3000.f));
+		SlantedScales.Add(0.125f);
+		SlantedOpacities.Add(1.f);
+
+		const TSharedPtr<const FGeometrySceneChunk> SlantedChunk = Private::BuildStrokeChunk(SlantedPoints, SlantedScales, SlantedOpacities, Private::ETestStrokeType::FreeLine);
+		if (TestTrue(TEXT("The slanted stroke has a chunk"), SlantedChunk.IsValid()))
+		{
+			bResult &= Private::TestStrokePointRanges(this, *SlantedChunk, 0, TEXT("Long slanted segment"));
+		}
+		else
+		{
+			bResult = false;
+		}
+
+		// A segment too long for the grid's cells still reaches every disk near it
+		SlantedPoints.Last() = FVector2f(7000.f, 7000.f);
+		const TSharedPtr<const FGeometrySceneChunk> LongerChunk = Private::BuildStrokeChunk(SlantedPoints, SlantedScales, SlantedOpacities, Private::ETestStrokeType::FreeLine);
+		if (TestTrue(TEXT("The stroke with a longer segment has a chunk"), LongerChunk.IsValid()))
+		{
+			bResult &= Private::TestStrokePointRanges(this, *LongerChunk, 0, TEXT("Segment too long for the grid's cells"));
+		}
+		else
+		{
+			bResult = false;
+		}
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleStrokeOpacityLassoEndsTest, "VirtualProduction.Doodle.Primitives.Geometry.StrokeOpacities.LassoEnds", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleStrokeOpacityLassoEndsTest::RunTest(const FString& InParameters)
+{
+	// A lasso end inside the disk of its neighbor stays when it is more opaque than the neighbor, and is left out when it isn't
+	const TArray<FVector2f> LassoPoints = { FVector2f(1.f, 0.f), FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) };
+	const TArray<float> LassoScales = { 0.25f, 1.5f, 1.f, 1.f, 1.f };
+	const TSharedPtr<const FGeometrySceneChunk> OpaqueEndChunk = Private::BuildStrokeChunk(LassoPoints, LassoScales, { 1.f, 0.25f, 0.25f, 0.25f, 0.25f }, Private::ETestStrokeType::Lasso);
+	const TSharedPtr<const FGeometrySceneChunk> FaintEndChunk = Private::BuildStrokeChunk(LassoPoints, LassoScales, { 0.1f, 0.25f, 0.25f, 0.25f, 0.25f }, Private::ETestStrokeType::Lasso);
+	if (!TestTrue(TEXT("The lassos have chunks"), OpaqueEndChunk.IsValid() && FaintEndChunk.IsValid()))
+	{
+		return false;
+	}
+
+	auto HasEndStrokePoint =
+		[&LassoPoints](const FGeometrySceneChunk& InChunk)
+		{
+			return InChunk.StrokePoints.ContainsByPredicate(
+				[&LassoPoints](const FGeometryStrokePoint& InStrokePoint)
+				{
+					return InStrokePoint.Position == LassoPoints[0];
+				});
+		};
+
+	auto HasStrokePoint =
+		[](const FGeometrySceneChunk& InChunk, const FVector2f& InPosition, float InOpacity)
+		{
+			return InChunk.StrokePoints.ContainsByPredicate(
+				[&InPosition, InOpacity](const FGeometryStrokePoint& InStrokePoint)
+				{
+					return InStrokePoint.Position == InPosition && InStrokePoint.Opacity == InOpacity;
+				});
+		};
+
+	bool bResult = true;
+	bResult &= TestTrue(TEXT("A lasso keeps an end that is more opaque than the neighbor whose disk holds it"), HasEndStrokePoint(*OpaqueEndChunk));
+	bResult &= TestFalse(TEXT("A lasso leaves out an end that is fainter than the neighbor whose disk holds it"), HasEndStrokePoint(*FaintEndChunk));
+	bResult &= TestTrue(TEXT("The seam ends at the neighbor of a left out first point, at that point's opacity"), HasStrokePoint(*FaintEndChunk, LassoPoints[1], 0.1f));
+	bResult &= Private::TestStrokePointRanges(this, *OpaqueEndChunk, 0, TEXT("Lasso with an opaque end"));
+	bResult &= Private::TestStrokePointRanges(this, *FaintEndChunk, 0, TEXT("Lasso with a faint first point"));
+
+	// The same lasso drawn the other way leaves out its last point, and its seam starts at that point's opacity
+	const TArray<FVector2f> ReversedPoints = { LassoPoints[4], LassoPoints[3], LassoPoints[2], LassoPoints[1], LassoPoints[0] };
+	const TArray<float> ReversedScales = { LassoScales[4], LassoScales[3], LassoScales[2], LassoScales[1], LassoScales[0] };
+	const TSharedPtr<const FGeometrySceneChunk> FaintLastChunk = Private::BuildStrokeChunk(ReversedPoints, ReversedScales, { 0.25f, 0.25f, 0.25f, 0.25f, 0.1f }, Private::ETestStrokeType::Lasso);
+	if (TestTrue(TEXT("The reversed lasso has a chunk"), FaintLastChunk.IsValid()))
+	{
+		bResult &= TestTrue(TEXT("The seam starts at the neighbor of a left out last point, at that point's opacity"), HasStrokePoint(*FaintLastChunk, LassoPoints[1], 0.1f));
+		bResult &= Private::TestStrokePointRanges(this, *FaintLastChunk, 0, TEXT("Lasso with a faint last point"));
+	}
+	else
+	{
+		bResult = false;
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleStrokeOpacityHashTest, "VirtualProduction.Doodle.Primitives.Geometry.StrokeOpacities.Hash", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleStrokeOpacityHashTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = Private::StrokeOpacityBrushSize;
+	const TArray<FVector2f> Points = Private::MakeBentLinePoints();
+	bool bResult = true;
+
+	// Once another stroke of its container has opacities, a stroke whose opacities are all 1 builds like one without them and keeps its hash
+	{
+		FDoodleScene Scene;
+		Private::AddTestStroke(Scene, Private::ETestStrokeType::FreeLine, Points, { 0.5f, 1.f, 1.5f }, {}, /*InDrawOrder*/1);
+		const uint32 HashBefore = HashGeometry(Scene.FreeLines, 0);
+		Private::AddTestStroke(Scene, Private::ETestStrokeType::FreeLine, Points, { 0.5f, 1.f, 1.5f }, { 0.25f, 0.5f, 1.f }, /*InDrawOrder*/2);
+
+		bResult &= TestEqual(TEXT("A stroke with scales gets opacities of 1 once another stroke has opacities"), Scene.FreeLines.GetStrokeOpacities(0).Num(), Points.Num());
+		bResult &= TestEqual(TEXT("A stroke keeps its hash once another stroke of its container has opacities"), HashGeometry(Scene.FreeLines, 0), HashBefore);
+
+		const FGeometryScene GeometryScene = Private::BuildTestGeometryScene(Scene);
+		if (TestEqual(TEXT("The two strokes are one chunk"), GeometryScene.Chunks.Num(), 1))
+		{
+			const FGeometrySceneChunk& Chunk = *GeometryScene.Chunks[0];
+			bResult &= TestTrue(TEXT("A stroke with opacities all at 1 has no stroke points"), Chunk.GetPrimitiveStrokePoints(0).IsEmpty());
+			bResult &= TestFalse(TEXT("A stroke with other opacities has stroke points"), Chunk.GetPrimitiveStrokePoints(1).IsEmpty());
+		}
+		else
+		{
+			bResult = false;
+		}
+
+		const int32 RemovedIndices[] = { 1 };
+		Scene.FreeLines.Remove(RemovedIndices);
+		bResult &= TestTrue(TEXT("Removing the last stroke with other opacities leaves none"), Scene.FreeLines.GetStrokeOpacities(0).IsEmpty());
+	}
+
+	// The hash tells points apart from scales that hold the same bytes
+	{
+		FDoodleFreeLines ScaledLine;
+		ScaledLine.AddFreeLine(
+			{
+				.Stroke = { .Points = { FVector2f(0.f, 0.f), FVector2f(10.f, 0.f) }, .Scales = { 0.5f, 1.5f } },
+				.BrushStyle = { .Size = BrushSize },
+			});
+
+		FDoodleFreeLines LongerLine;
+		LongerLine.AddFreeLine(
+			{
+				.Stroke = { .Points = { FVector2f(0.f, 0.f), FVector2f(10.f, 0.f), FVector2f(0.5f, 1.5f) } },
+				.BrushStyle = { .Size = BrushSize },
+			});
+
+		bResult &= TestNotEqual(TEXT("Strokes whose points and scales hold the same bytes hash apart"), HashGeometry(ScaledLine, 0), HashGeometry(LongerLine, 0));
+	}
+
+	const FDoodleFreeLines Line = MakeFadedFreeLine(Points, { 0.25f, 0.5f, 1.f }, BrushSize);
+	const FDoodleFreeLines RefadedLine = MakeFadedFreeLine(Points, { 0.25f, 0.75f, 1.f }, BrushSize);
+	const FDoodleFreeLines OpaqueLine = MakeFadedFreeLine(Points, { 1.f, 1.f, 1.f }, BrushSize);
+	const FDoodleFreeLines PlainLine = MakeFadedFreeLine(Points, {}, BrushSize);
+
+	bResult &= TestNotEqual(TEXT("Stroke opacities are part of the hash"), HashGeometry(Line, 0), HashGeometry(RefadedLine, 0));
+	bResult &= TestEqual(TEXT("A line added without stroke opacities hashes as one at full opacity"), HashGeometry(PlainLine, 0), HashGeometry(OpaqueLine, 0));
 	return bResult;
 }
 

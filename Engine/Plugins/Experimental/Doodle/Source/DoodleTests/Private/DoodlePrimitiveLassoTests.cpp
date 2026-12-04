@@ -100,41 +100,23 @@ bool FDoodleLassosAppendTest::RunTest(const FString& InParameters)
 	bResult &= TestArrayCounts(this, Lassos, 2);
 	bResult &= TestArrayCounts(this, Other, 2);
 
+	TArray<FGuid> ExpectedIds(Lassos.GetPrimitiveIds());
+	ExpectedIds.Append(Other.GetPrimitiveIds());
+
 	Lassos.Append(MoveTemp(Other));
 
-	bResult &= TestArrayCounts(this, Lassos, 4);
+	const bool bCountMatches = TestArrayCounts(this, Lassos, ExpectedIds.Num());
+	bResult &= bCountMatches;
 	bResult &= TestArrayCounts(this, Other, 0);
 
-	int32 RunningStart = 0;
-	for (int32 Index = 0; Index < Lassos.Num(); ++Index)
+	// The IDs are compared by index, so a wrong count would read past them
+	if (bCountMatches)
 	{
-		const TConstArrayView<FVector2f> Points = Lassos.GetPoints(Index);
-		const int32 Key = Points.Num() > 0 ? ToKey(Points[0]) : Index;
-		const FLasso Lasso = MakeLasso(Key);
-
-		bResult &= TestEqual(*FString::Printf(TEXT("Appended lasso at %d keeps insertion order"), Index), Key, Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("Rebased point range start at %d"), Index), Lassos.GetPointRanges()[Index], RunningStart);
-		bResult &= TestEqual(*FString::Printf(TEXT("Point count at %d matches key %d"), Index, Key), Points.Num(), Lasso.Stroke.Points.Num());
-
-		const int32 PointNum = FMath::Min(Points.Num(), Lasso.Stroke.Points.Num());
-		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
-		{
-			bResult &= TestEqual(*FString::Printf(TEXT("Point %d at %d matches key %d"), PointIndex, Index, Key), Points[PointIndex], Lasso.Stroke.Points[PointIndex]);
-		}
-
-		const TConstArrayView<float> StrokeScales = Lassos.GetStrokeScales(Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("Stroke scale count at %d matches key %d"), Index, Key), StrokeScales.Num(), Lasso.Stroke.Scales.Num());
-
-		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), Lasso.Stroke.Scales.Num());
-		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
-		{
-			bResult &= TestEqual(*FString::Printf(TEXT("Stroke scale %d at %d matches key %d"), StrokeScaleIndex, Index, Key), StrokeScales[StrokeScaleIndex], Lasso.Stroke.Scales[StrokeScaleIndex]);
-		}
-
-		bResult &= TestEqual(*FString::Printf(TEXT("BrushSize at %d matches key %d"), Index, Key), Lassos.GetBrushSizes()[Index], FromKey<float>(Key));
-		bResult &= TestEqual(*FString::Printf(TEXT("DrawOrder at %d matches key %d"), Index, Key), Lassos.GetDrawOrders()[Index], FromKey<uint32>(Key));
-
-		RunningStart += Points.Num();
+		bResult &= TestCompareWithKey(this, Lassos, ExpectedIds,
+			[](int32 Index)
+			{
+				return Index;
+			});
 	}
 	return bResult;
 }
@@ -162,15 +144,15 @@ bool FDoodleLassosSetPointsTest::RunTest(const FString& InParameters)
 
 	// Setting the original back restores every lasso
 	const FLasso OriginalLasso = MakeLasso(1);
-	Lassos.SetPoints(1, OriginalLasso.Stroke.Points, OriginalLasso.Stroke.Scales);
+	Lassos.SetPoints(1, OriginalLasso.Stroke.Points, OriginalLasso.Stroke.Scales, OriginalLasso.Stroke.Opacities);
 	bResult &= TestCompareWithKey(this, Lassos, Lassos.GetPrimitiveIds(),
 		[](int32 Index)
 		{
 			return Index;
 		});
 
-	// Setting a lasso's own points and scales leaves it unchanged
-	Lassos.SetPoints(0, Lassos.GetPoints(0), Lassos.GetStrokeScales(0));
+	// Setting a lasso's own points, scales and opacities leaves it unchanged
+	Lassos.SetPoints(0, Lassos.GetPoints(0), Lassos.GetStrokeScales(0), Lassos.GetStrokeOpacities(0));
 	bResult &= TestCompareWithKey(this, Lassos, Lassos.GetPrimitiveIds(),
 		[](int32 Index)
 		{

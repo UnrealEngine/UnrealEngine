@@ -8,6 +8,7 @@
 #include "DoodleSlateCanvasDrawer.h"
 #include "DoodleSlateEraseMask.h"
 #include "DoodleSlatePreviewCanvasDrawer.h"
+#include "DoodleSlateStrokePreview.h"
 #include "DoodleView.h"
 #include "DoodleViewFunctions.h"
 #include "Engine/Engine.h"
@@ -347,6 +348,21 @@ void ReleaseEraseMask(TSharedPtr<FSlateEraseMask>&& InEraseMask)
 		});
 }
 
+/** Releases the stroke preview on the render thread, after every command that still uses it */
+void ReleaseStrokePreview(TSharedPtr<FSlateStrokePreview>&& InStrokePreview)
+{
+	if (!InStrokePreview.IsValid())
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateStrokePreviewRelease)(
+		[StrokePreview=MoveTemp(InStrokePreview)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			StrokePreview.Reset();
+		});
+}
+
 void SetSceneEraseMask(const FSlateSceneInstance& Instance, TSharedPtr<FSlateEraseMask> InEraseMask)
 {
 	if (!Instance.CanvasDrawer.IsValid())
@@ -414,11 +430,13 @@ SSlateCanvasImpl::~SSlateCanvasImpl()
 	}
 	Private::ReleaseCanvasDrawer(MoveTemp(PreviewInstance.CanvasDrawer));
 	Private::ReleaseEraseMask(MoveTemp(EraseMask));
+	Private::ReleaseStrokePreview(MoveTemp(StrokePreview));
 }
 
 void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 {
-	PreviewInstance.CanvasDrawer = MakeShared<FSlatePreviewCanvasDrawer>();
+	StrokePreview = MakeShared<FSlateStrokePreview>();
+	PreviewInstance.CanvasDrawer = MakeShared<FSlatePreviewCanvasDrawer>(StrokePreview.ToSharedRef());
 	EraseMask = MakeShared<FSlateEraseMask>();
 
 	VisitScenesDelegate  = InArgs._VisitScenes;
@@ -718,6 +736,65 @@ void SSlateCanvasImpl::ClearEraseMask()
 		});
 }
 
+void SSlateCanvasImpl::UpdateStrokePreview(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InStrokeScales, TConstArrayView<float> InStrokeOpacities, const FBrushStyle& InBrushStyle)
+{
+	FSlateCanvasStrokePreview& Stroke = StrokePreviewStroke;
+
+	// As in the stroke's geometry, a brush size that isn't positive draws nothing, and scales and opacities that don't match the points are left out
+	const TConstArrayView<FVector2f> Points = InBrushStyle.Size > 0.f ? InPoints : TConstArrayView<FVector2f>();
+	const TConstArrayView<float> StrokeScales = InStrokeScales.Num() == Points.Num() ? InStrokeScales : TConstArrayView<float>();
+	const TConstArrayView<float> StrokeOpacities = InStrokeOpacities.Num() == Points.Num() ? InStrokeOpacities : TConstArrayView<float>();
+
+	// A new color or brush size changes every point, and so do scales or opacities that come or go
+	const bool bSameStyle = Stroke.Color == InBrushStyle.Color
+		&& Stroke.BrushSize == InBrushStyle.Size
+		&& Stroke.StrokeScales.IsEmpty() == StrokeScales.IsEmpty()
+		&& Stroke.StrokeOpacities.IsEmpty() == StrokeOpacities.IsEmpty();
+	const int32 FirstChangedPoint = bSameStyle ? FMath::Clamp(InFirstChangedPoint, 0, FMath::Min(Stroke.Points.Num(), Points.Num())) : 0;
+	if (FirstChangedPoint == Points.Num() && FirstChangedPoint == Stroke.Points.Num())
+	{
+		return;
+	}
+
+	auto IsUnusableScale =
+		[](float InStrokeScale)
+		{
+			return InStrokeScale <= 0.f || !FMath::IsFinite(InStrokeScale);
+		};
+
+	for (int32 PointIndex = FirstChangedPoint; PointIndex < Stroke.StrokeScales.Num(); ++PointIndex)
+	{
+		Stroke.UnusableScaleCount -= IsUnusableScale(Stroke.StrokeScales[PointIndex]) ? 1 : 0;
+	}
+	for (int32 PointIndex = FirstChangedPoint; PointIndex < StrokeScales.Num(); ++PointIndex)
+	{
+		Stroke.UnusableScaleCount += IsUnusableScale(StrokeScales[PointIndex]) ? 1 : 0;
+	}
+
+	Stroke.Color = InBrushStyle.Color;
+	Stroke.BrushSize = InBrushStyle.Size;
+
+	Stroke.Points.SetNum(FirstChangedPoint);
+	Stroke.Points.Append(Points.RightChop(FirstChangedPoint));
+	Stroke.StrokeScales.SetNum(FMath::Min(FirstChangedPoint, StrokeScales.Num()));
+	Stroke.StrokeScales.Append(StrokeScales.RightChop(Stroke.StrokeScales.Num()));
+	Stroke.StrokeOpacities.SetNum(FMath::Min(FirstChangedPoint, StrokeOpacities.Num()));
+	Stroke.StrokeOpacities.Append(StrokeOpacities.RightChop(Stroke.StrokeOpacities.Num()));
+
+	Stroke.FirstUnsentPoint = FMath::Min(Stroke.FirstUnsentPoint.Get(FirstChangedPoint), FirstChangedPoint);
+}
+
+void SSlateCanvasImpl::ClearStrokePreview()
+{
+	StrokePreviewStroke = FSlateCanvasStrokePreview();
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateStrokePreviewClear)(
+		[StrokePreview=StrokePreview](FRHICommandListImmediate& RHICmdList)
+		{
+			StrokePreview->Clear_RenderThread();
+		});
+}
+
 void SSlateCanvasImpl::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	Super::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
@@ -802,6 +879,9 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		FGeometryOptions GeometryOptions;
 		GeometryOptions.bPreview = true;
 		Private::PaintSceneInstance(OutDrawElements, PreviewInstance, PreviewScene, ViewBox, DrawParams, GeometryOptions, ++InLayerId);
+
+		// The preview drawer draws the stroke preview in the geometry space it just painted the preview scene in
+		HandStrokePreviewPoints();
 	}
 
 	if (!bCinematicMode)
@@ -1140,6 +1220,66 @@ void SSlateCanvasImpl::PlaceEraseMask(const FGeometry& InAllottedGeometry, const
 		[EraseMask=EraseMask, Placement](FRHICommandListImmediate& RHICmdList)
 		{
 			EraseMask->SetPlacement_RenderThread(Placement);
+		});
+}
+
+void SSlateCanvasImpl::HandStrokePreviewPoints() const
+{
+	if (!PreviewInstance.GeometryTransform.IsSet())
+	{
+		return;
+	}
+
+	FSlateCanvasStrokePreview& Stroke = StrokePreviewStroke;
+
+	// Points handed through another transform are in another geometry space, so all of them are handed again
+	const FViewTransform& GeometryTransform = *PreviewInstance.GeometryTransform;
+	if (!Stroke.GeometryTransform.IsSet() || !Stroke.GeometryTransform->Equals(GeometryTransform))
+	{
+		Stroke.GeometryTransform = GeometryTransform;
+		if (!Stroke.Points.IsEmpty())
+		{
+			Stroke.FirstUnsentPoint = 0;
+		}
+	}
+
+	// As in the stroke's geometry, the radii follow every stroke scale or none of them
+	const bool bUsesScales = !Stroke.StrokeScales.IsEmpty() && Stroke.UnusableScaleCount == 0;
+	if (bUsesScales != Stroke.bHandedScales)
+	{
+		Stroke.bHandedScales = bUsesScales;
+		if (!Stroke.Points.IsEmpty())
+		{
+			Stroke.FirstUnsentPoint = 0;
+		}
+	}
+
+	if (!Stroke.FirstUnsentPoint.IsSet())
+	{
+		return;
+	}
+
+	const int32 FirstPoint = FMath::Clamp(*Stroke.FirstUnsentPoint, 0, Stroke.Points.Num());
+	Stroke.FirstUnsentPoint.Reset();
+
+	TArray<FSlateStrokePreviewPoint> Points;
+	Points.Reserve(Stroke.Points.Num() - FirstPoint);
+	for (int32 PointIndex = FirstPoint; PointIndex < Stroke.Points.Num(); ++PointIndex)
+	{
+		const float StrokeScale = bUsesScales ? Stroke.StrokeScales[PointIndex] : 1.f;
+		const float StrokeOpacity = Stroke.StrokeOpacities.IsEmpty() ? 1.f : FMath::Clamp(Stroke.StrokeOpacities[PointIndex], 0.f, 1.f);
+		Points.Add(FSlateStrokePreviewPoint
+			{
+				.Position = GeometryTransform.TransformPoint(Stroke.Points[PointIndex]),
+				.Radius = GeometryTransform.TransformScalar(0.5f * Stroke.BrushSize * StrokeScale),
+				.Opacity = StrokeOpacity,
+			});
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateStrokePreviewUpdate)(
+		[StrokePreview=StrokePreview, FirstPoint, Points=MoveTemp(Points), Color=Stroke.Color, BrushSize=GeometryTransform.TransformScalar(Stroke.BrushSize)](FRHICommandListImmediate& RHICmdList)
+		{
+			StrokePreview->UpdateStroke_RenderThread(FirstPoint, Points, Color, BrushSize);
 		});
 }
 

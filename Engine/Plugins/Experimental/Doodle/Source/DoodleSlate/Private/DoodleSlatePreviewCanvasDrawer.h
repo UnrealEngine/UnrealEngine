@@ -4,16 +4,21 @@
 
 #include "DoodleSlateCanvasDrawerBase.h"
 #include "Rendering/RenderingCommon.h"
+#include "Templates/SharedPointer.h"
 
 class FRDGTexture;
 
 namespace UE::Doodle
 {
 
+class FSlateStrokePreview;
+
 /** Draws a scene in 'preview' mode, e.g. the shapes being drawn */
 class FSlatePreviewCanvasDrawer : public FSlateCanvasDrawerBase
 {
 public:
+	explicit FSlatePreviewCanvasDrawer(TSharedRef<FSlateStrokePreview> InStrokePreview);
+
 	//~ Begin ICustomSlateElement
 	virtual void Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs) override;
 	//~ End ICustomSlateElement
@@ -22,8 +27,8 @@ private:
 	/** Adds a pass drawing every primitive, each blending at most once per sample where its own geometry overlaps */
 	void AddPrimitivesPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, uint16 InMSAASampleCount, float InDisplayGamma);
 
-	/** Draws the preview scene in wireframe */
-	void AddWireframePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorTexture, float InDisplayGamma);
+	/** Stroke preview that the drawer draws above the scene */
+	TSharedRef<FSlateStrokePreview> StrokePreview;
 };
 
 } // UE::Doodle

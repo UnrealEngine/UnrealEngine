@@ -14,9 +14,7 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex)
 {
-	uint32 Hash = HashCombineFast(HashBrushGeometry(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashPoints(InFreeLines.GetPoints(InFreeLineIndex)));
-	Hash = HashCombineFast(Hash, HashStrokeScales(InFreeLines.GetStrokeScales(InFreeLineIndex)));
-	return Hash;
+	return HashCombineFast(HashBrushGeometry(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashStroke(InFreeLines.GetStrokes(), InFreeLineIndex));
 }
 
 FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions)
@@ -42,6 +40,7 @@ FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeomet
 			{
 				.BrushSize = BrushSizes[Index],
 				.StrokeScales = InFreeLines.GetStrokeScales(Index),
+				.StrokeOpacities = InFreeLines.GetStrokeOpacities(Index),
 			}));
 	}
 
@@ -61,6 +60,7 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 		{
 			.BrushSize = BrushSize,
 			.StrokeScales = InFreeLines.GetStrokeScales(InFreeLineIndex),
+			.StrokeOpacities = InFreeLines.GetStrokeOpacities(InFreeLineIndex),
 		});
 }
 

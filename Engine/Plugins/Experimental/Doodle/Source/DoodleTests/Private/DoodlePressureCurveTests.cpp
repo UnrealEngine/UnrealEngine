@@ -61,6 +61,7 @@ bool FDoodlePressureCurveTest::RunTest(const FString& InParameters)
 		for (float Pressure : Pressures)
 		{
 			bResult &= TestEqual(*FString::Printf(TEXT("An empty size curve keeps the full width at pressure %f"), Pressure), EvaluatePressureStrokeScale(EmptyCurve, Pressure), 1.f);
+			bResult &= TestEqual(*FString::Printf(TEXT("An empty opacity curve keeps the full opacity at pressure %f"), Pressure), EvaluatePressureStrokeOpacity(EmptyCurve, Pressure), 1.f);
 		}
 	}
 
@@ -92,6 +93,11 @@ bool FDoodlePressureCurveTest::RunTest(const FString& InParameters)
 					return EvaluatePressureStrokeScale(Curve, InPressure);
 				}));
 		}
+
+		for (const float Pressure : { 0.f, 0.5f, 1.f })
+		{
+			bResult &= TestEqual(*FString::Printf(TEXT("Default opacity curve keeps the full opacity at pressure %f"), Pressure), EvaluatePressureStrokeOpacity(Curves.BrushOpacity, Pressure), 1.f);
+		}
 	}
 
 	{
@@ -113,6 +119,8 @@ bool FDoodlePressureCurveTest::RunTest(const FString& InParameters)
 
 		bResult &= TestEqual(TEXT("A size below the lowest stroke scale is clamped to it"), EvaluatePressureStrokeScale(OutOfRangeCurve, 0.f), MinStrokeScale);
 		bResult &= TestEqual(TEXT("A size above the highest stroke scale is clamped to it"), EvaluatePressureStrokeScale(OutOfRangeCurve, 1.f), MaxStrokeScale);
+		bResult &= TestEqual(TEXT("An opacity below 0 is clamped to 0"), EvaluatePressureStrokeOpacity(OutOfRangeCurve, 0.f), 0.f);
+		bResult &= TestEqual(TEXT("An opacity above 1 is clamped to 1"), EvaluatePressureStrokeOpacity(OutOfRangeCurve, 1.f), 1.f);
 	}
 
 	{
@@ -120,6 +128,7 @@ bool FDoodlePressureCurveTest::RunTest(const FString& InParameters)
 		NaNCurve.AddKey(0.f, std::numeric_limits<float>::quiet_NaN());
 
 		bResult &= TestEqual(TEXT("A size that isn't finite keeps the full width"), EvaluatePressureStrokeScale(NaNCurve, 0.f), 1.f);
+		bResult &= TestEqual(TEXT("An opacity that isn't finite keeps the full opacity"), EvaluatePressureStrokeOpacity(NaNCurve, 0.f), 1.f);
 	}
 
 	return bResult;

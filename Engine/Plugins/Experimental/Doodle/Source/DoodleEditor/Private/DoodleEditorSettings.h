@@ -140,6 +140,10 @@ private:
 	UPROPERTY(Config, EditAnywhere, DisplayName="Brush Size", Category="Stylus Settings", meta=(XAxisName="Pressure", YAxisName="Size"))
 	FRuntimeFloatCurve BrushSizePressureCurve;
 
+	/** Multiple of the stroke opacity at each stylus pressure, from 0 (lightest) to 1 (hardest). It is kept between 0 and 1. */
+	UPROPERTY(Config, EditAnywhere, DisplayName="Brush Opacity", Category="Stylus Settings", meta=(XAxisName="Pressure", YAxisName="Opacity"))
+	FRuntimeFloatCurve BrushOpacityPressureCurve;
+
 	/** Multiple of the eraser size at each stylus pressure, from 0 (lightest) to 1 (hardest). It is kept between 0.1 and 10. */
 	UPROPERTY(Config, EditAnywhere, DisplayName="Eraser Size", Category="Stylus Settings", meta=(XAxisName="Pressure", YAxisName="Size"))
 	FRuntimeFloatCurve EraserSizePressureCurve;

@@ -58,6 +58,18 @@ float StrokeScaleFromKey(int32 InKey, int32 InPointIndex)
 	return 0.5f + 0.25f * static_cast<float>(InKey) + 0.125f * static_cast<float>(InPointIndex);
 }
 
+/** Returns true if the stroke made for the key has opacities. Every third one does. */
+bool HasStrokeOpacitiesFromKey(int32 InKey)
+{
+	return InKey % 3 == 0;
+}
+
+/** Returns a fixed stroke opacity for the point at the given index of a stroke */
+float StrokeOpacityFromPointIndex(int32 InPointIndex)
+{
+	return 0.1f + 0.05f * static_cast<float>(InPointIndex);
+}
+
 /** Builds the geometry of every given primitive and returns what got built */
 template<typename InPrimitivesType>
 FBuiltGeometry BuildPrimitivesGeometry(const InPrimitivesType& InPrimitives, const FGeometryOptions& InOptions)
@@ -168,6 +180,11 @@ FFreeLine MakeFreeLine(int32 InKey)
 		{
 			FreeLine.Stroke.Scales.Add(Private::StrokeScaleFromKey(InKey, PointIndex));
 		}
+
+		if (Private::HasStrokeOpacitiesFromKey(InKey))
+		{
+			FreeLine.Stroke.Opacities.Add(Private::StrokeOpacityFromPointIndex(PointIndex));
+		}
 	}
 
 	FromKey(FreeLine.BrushStyle, InKey);
@@ -192,6 +209,11 @@ FLasso MakeLasso(int32 InKey)
 		if (Private::HasStrokeScalesFromKey(InKey))
 		{
 			Lasso.Stroke.Scales.Add(Private::StrokeScaleFromKey(InKey, PointIndex));
+		}
+
+		if (Private::HasStrokeOpacitiesFromKey(InKey))
+		{
+			Lasso.Stroke.Opacities.Add(Private::StrokeOpacityFromPointIndex(PointIndex));
 		}
 	}
 
@@ -583,6 +605,35 @@ FDoodleFreeLines MakeScaledFreeLine(TArray<FVector2f> InPoints, TArray<float> In
 	return FreeLines;
 }
 
+TArray<float> GetPointValuesOrOnes(TConstArrayView<float> InValues, int32 InPointCount)
+{
+	if (!InValues.IsEmpty())
+	{
+		return TArray<float>(InValues);
+	}
+
+	TArray<float> Ones;
+	Ones.Init(1.f, InPointCount);
+	return Ones;
+}
+
+FDoodleFreeLines MakeFadedFreeLine(TArray<FVector2f> InPoints, TArray<float> InStrokeOpacities, float InBrushSize)
+{
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLine({
+		.Stroke =
+			{
+				.Points = MoveTemp(InPoints),
+				.Opacities = MoveTemp(InStrokeOpacities)
+			},
+		.BrushStyle =
+			{
+				.Size = InBrushSize
+			},
+	});
+	return FreeLines;
+}
+
 FDoodleLassos MakeScaledLasso(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize)
 {
 	FDoodleLassos Lassos;
@@ -794,13 +845,20 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleFreeLin
 	bResult &= InTest->TestEqual(TEXT("Point ranges match expected num"), In.GetPointRanges().Num(), InExpectedNum);
 	bResult &= InTest->TestEqual(TEXT("Stroke ranges match expected num"), In.GetStrokeRanges().Num(), InExpectedNum);
 
+	bResult &= InTest->TestTrue(TEXT("Stroke opacities are either none or as many as the stroke scales"), In.GetAllStrokeOpacities().IsEmpty() || In.GetAllStrokeOpacities().Num() == In.GetAllStrokeScales().Num());
+
 	bool bStrokeScalesMatchPoints = true;
+	bool bStrokeOpacitiesMatchPoints = true;
 	for (int32 Index = 0; Index < In.Num(); ++Index)
 	{
+		const int32 PointCount = In.GetPoints(Index).Num();
 		const int32 StrokeScaleCount = In.GetStrokeScales(Index).Num();
-		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == In.GetPoints(Index).Num();
+		const int32 StrokeOpacityCount = In.GetStrokeOpacities(Index).Num();
+		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == PointCount;
+		bStrokeOpacitiesMatchPoints &= StrokeOpacityCount == 0 || StrokeOpacityCount == PointCount;
 	}
 	bResult &= InTest->TestTrue(TEXT("Stroke scales are either none or one per point"), bStrokeScalesMatchPoints);
+	bResult &= InTest->TestTrue(TEXT("Stroke opacities are either none or one per point"), bStrokeOpacitiesMatchPoints);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetSceneTransforms(), InExpectedNum);
@@ -814,13 +872,20 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleLassos&
 	bResult &= InTest->TestEqual(TEXT("Lasso stroke ranges match expected num"), In.GetStrokeRanges().Num(), InExpectedNum);
 	bResult &= InTest->TestEqual(TEXT("Lasso fill opacities match expected num"), In.GetFillOpacities().Num(), InExpectedNum);
 
+	bResult &= InTest->TestTrue(TEXT("Lasso stroke opacities are either none or as many as the stroke scales"), In.GetAllStrokeOpacities().IsEmpty() || In.GetAllStrokeOpacities().Num() == In.GetAllStrokeScales().Num());
+
 	bool bStrokeScalesMatchPoints = true;
+	bool bStrokeOpacitiesMatchPoints = true;
 	for (int32 Index = 0; Index < In.Num(); ++Index)
 	{
+		const int32 PointCount = In.GetPoints(Index).Num();
 		const int32 StrokeScaleCount = In.GetStrokeScales(Index).Num();
-		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == In.GetPoints(Index).Num();
+		const int32 StrokeOpacityCount = In.GetStrokeOpacities(Index).Num();
+		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == PointCount;
+		bStrokeOpacitiesMatchPoints &= StrokeOpacityCount == 0 || StrokeOpacityCount == PointCount;
 	}
 	bResult &= InTest->TestTrue(TEXT("Lasso stroke scales are either none or one per point"), bStrokeScalesMatchPoints);
+	bResult &= InTest->TestTrue(TEXT("Lasso stroke opacities are either none or one per point"), bStrokeOpacitiesMatchPoints);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetSceneTransforms(), InExpectedNum);
@@ -875,6 +940,32 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleArrows&
 
 namespace
 {
+
+/** Returns true if one of the values is not 1. A stroke stores no values when every one of them is 1. */
+bool HasValueOtherThanOne(TConstArrayView<float> InValues)
+{
+	return InValues.ContainsByPredicate(
+		[](float InValue)
+		{
+			return InValue != 1.f;
+		});
+}
+
+/** Tests that the values of a stroke's points match the expected ones. Having no values counts as a value of 1 at each point. */
+bool TestPointValues(TNotNull<FAutomationTestBase*> InTest, const TCHAR* InLabel, int32 InIndex, TConstArrayView<float> InValues, TConstArrayView<float> InExpectedValues, int32 InPointCount)
+{
+	const TArray<float> Values = GetPointValuesOrOnes(InValues, InPointCount);
+	const TArray<float> ExpectedValues = GetPointValuesOrOnes(InExpectedValues, InPointCount);
+
+	bool bResult = InTest->TestEqual(*FString::Printf(TEXT("%s count at %d matches with key"), InLabel, InIndex), Values.Num(), ExpectedValues.Num());
+
+	const int32 ValueNum = FMath::Min(Values.Num(), ExpectedValues.Num());
+	for (int32 ValueIndex = 0; ValueIndex < ValueNum; ++ValueIndex)
+	{
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("%s %d at %d matches with key"), InLabel, ValueIndex, InIndex), Values[ValueIndex], ExpectedValues[ValueIndex]);
+	}
+	return bResult;
+}
 
 bool TestKeys(TNotNull<FAutomationTestBase*> InTest, const FDoodleBrushStyles& In, int32 InIndex, int32 InKey)
 {
@@ -952,13 +1043,11 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleFree
 			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], FreeLine.Stroke.Points[PointIndex]);
 		}
 
-		const TConstArrayView<float> StrokeScales = In.GetStrokeScales(Index);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line stroke scale count at %d matches with key"), Index), StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
-
-		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
-		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
+		bResult &= TestPointValues(InTest, TEXT("Free line stroke scale"), Index, In.GetStrokeScales(Index), FreeLine.Stroke.Scales, Points.Num());
+		bResult &= TestPointValues(InTest, TEXT("Free line stroke opacity"), Index, In.GetStrokeOpacities(Index), FreeLine.Stroke.Opacities, Points.Num());
+		if (!HasValueOtherThanOne(FreeLine.Stroke.Scales) && !HasValueOtherThanOne(FreeLine.Stroke.Opacities))
 		{
-			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line stroke scale %d at %d matches with key"), StrokeScaleIndex, Index), StrokeScales[StrokeScaleIndex], FreeLine.Stroke.Scales[StrokeScaleIndex]);
+			bResult &= InTest->TestTrue(*FString::Printf(TEXT("Free line at %d, made without stroke values, stores none"), Index), In.GetStrokeScales(Index).IsEmpty() && In.GetStrokeOpacities(Index).IsEmpty());
 		}
 
 		bResult &= TestKeys(InTest, In.GetDescs(), Index, Key, InOriginalIds);
@@ -988,13 +1077,11 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleLass
 			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], Lasso.Stroke.Points[PointIndex]);
 		}
 
-		const TConstArrayView<float> StrokeScales = In.GetStrokeScales(Index);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso stroke scale count at %d matches with key"), Index), StrokeScales.Num(), Lasso.Stroke.Scales.Num());
-
-		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), Lasso.Stroke.Scales.Num());
-		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
+		bResult &= TestPointValues(InTest, TEXT("Lasso stroke scale"), Index, In.GetStrokeScales(Index), Lasso.Stroke.Scales, Points.Num());
+		bResult &= TestPointValues(InTest, TEXT("Lasso stroke opacity"), Index, In.GetStrokeOpacities(Index), Lasso.Stroke.Opacities, Points.Num());
+		if (!HasValueOtherThanOne(Lasso.Stroke.Scales) && !HasValueOtherThanOne(Lasso.Stroke.Opacities))
 		{
-			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso stroke scale %d at %d matches with key"), StrokeScaleIndex, Index), StrokeScales[StrokeScaleIndex], Lasso.Stroke.Scales[StrokeScaleIndex]);
+			bResult &= InTest->TestTrue(*FString::Printf(TEXT("Lasso at %d, made without stroke values, stores none"), Index), In.GetStrokeScales(Index).IsEmpty() && In.GetStrokeOpacities(Index).IsEmpty());
 		}
 
 		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso fill opacity at %d matches with key"), Index), In.GetFillOpacities()[Index], Lasso.FillOpacity);

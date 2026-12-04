@@ -1,0 +1,196 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Plugin/Doodle/Private/DoodleStrokeOpacity.ush"
+
+/** Transform from geometry space to clip space */
+float4x4 CanvasTransform;
+
+/** Display gamma of the target */
+float DisplayGamma;
+
+/** Color of the stroke. Its alpha is multiplied by the stroke's opacity. */
+float4 StrokeColor;
+
+/** Number of samples per pixel of the target */
+uint TargetSampleCount;
+
+/** Width of a tile, in geometry space */
+float TileSize;
+
+/** Index of the stroke's last point */
+uint LastPointIndex;
+
+/**
+ * Points of the stroke, in geometry space.
+ * xy holds the position, z holds the radius of the disk, and w holds the opacity.
+ */
+StructuredBuffer<float4> StrokePoints;
+
+/** One tile of the stroke. It must match FSlateStrokePreviewTile. */
+struct FStrokePreviewTile
+{
+	/** Tile coordinates. The tile spans from Cell * TileSize to (Cell + 1) * TileSize. */
+	int2 Cell;
+
+	/** Index in TileSegments of the tile's first segment */
+	uint FirstSegment;
+
+	/** Number of the tile's segments */
+	uint SegmentCount;
+
+	/** Highest opacity of the tile's segments */
+	float MaxOpacity;
+};
+
+/** Tiles of the stroke. Each instance draws one tile. */
+StructuredBuffer<FStrokePreviewTile> Tiles;
+
+/** Segments that can change the pixels of each tile. Each entry is the index of a segment's start point. A segment ends at the next point. */
+StructuredBuffer<uint> TileSegments;
+
+/** Corners of the two triangles of a tile */
+static const float2 TileCorners[6] =
+{
+	float2(0.0f, 0.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f),
+	float2(1.0f, 0.0f), float2(1.0f, 1.0f), float2(0.0f, 1.0f)
+};
+
+/** Gets the start and end points of the segment of a tile entry */
+void GetTileSegment(uint InEntry, out float4 OutStart, out float4 OutEnd)
+{
+	const uint StartIndex = TileSegments[InEntry];
+	OutStart = StrokePoints[StartIndex];
+	OutEnd = StrokePoints[min(StartIndex + 1, LastPointIndex)];
+}
+
+void MainVS(in uint InVertexId : SV_VertexID
+	, in uint InInstanceId : SV_InstanceID
+	, out float2 OutLocalPosition : TEXCOORD0
+	, nointerpolation out uint OutTileIndex : TEXCOORD1
+	, out float4 OutPosition : SV_POSITION)
+{
+	const FStrokePreviewTile Tile = Tiles[InInstanceId];
+	const float2 Position = (float2(Tile.Cell) + TileCorners[InVertexId]) * TileSize;
+
+	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
+	OutLocalPosition = Position;
+	OutTileIndex = InInstanceId;
+}
+
+void MainPS(in float2 InLocalPosition : TEXCOORD0
+	, in nointerpolation uint InTileIndex : TEXCOORD1
+	, in float4 SvPosition : SV_POSITION
+	, out float4 OutColor : SV_Target0
+	, out uint OutCoverage : SV_Coverage)
+{
+	// The derivatives come before any branch, as a pixel's neighbors can take other branches
+	const float2 LocalPositionDx = ddx(InLocalPosition);
+	const float2 LocalPositionDy = ddy(InLocalPosition);
+	const float PixelSize = 0.5f * (length(LocalPositionDx) + length(LocalPositionDy));
+
+	const FStrokePreviewTile Tile = Tiles[InTileIndex];
+	const uint EndEntry = Tile.FirstSegment + Tile.SegmentCount;
+
+	// The samples the stroke covers take the place of the samples its triangles would cover.
+	// No sample is farther from the pixel's center than the pixel size, so a segment farther away covers none, and one deeper inside covers all.
+	const uint SampleCount = max(TargetSampleCount, 1u);
+	const uint AllSamples = (1u << SampleCount) - 1u;
+	uint Coverage = 0;
+
+	LOOP
+	for (uint Entry = Tile.FirstSegment; Entry < EndEntry && Coverage != AllSamples; ++Entry)
+	{
+		float4 Start;
+		float4 End;
+		GetTileSegment(Entry, Start, End);
+
+		const float Distance = GetStrokeSegmentDistance(InLocalPosition, Start, End);
+		if (Distance >= PixelSize)
+		{
+			continue;
+		}
+
+		uint SegmentCoverage = AllSamples;
+		if (Distance > -PixelSize)
+		{
+			SegmentCoverage = 0;
+
+			LOOP
+			for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+			{
+				const float2 Offset = GetSampleOffset(SampleCount, SampleIndex);
+				const float2 SamplePoint = InLocalPosition + LocalPositionDx * Offset.x + LocalPositionDy * Offset.y;
+				if (GetStrokeSegmentDistance(SamplePoint, Start, End) <= 0.0f)
+				{
+					SegmentCoverage |= 1u << SampleIndex;
+				}
+			}
+		}
+
+		Coverage |= SegmentCoverage;
+	}
+
+	if (Coverage == 0)
+	{
+		discard;
+	}
+
+	// As with the triangles, a partly covered pixel takes the opacity at the middle of its covered samples
+	const float2 SampleOffset = GetCoveredSampleOffset(Coverage, SampleCount);
+	const float2 OpacityPosition = InLocalPosition + LocalPositionDx * SampleOffset.x + LocalPositionDy * SampleOffset.y;
+
+	float BlendWidth;
+	float Tolerance;
+	GetStrokeEdgeWidths(PixelSize, BlendWidth, Tolerance);
+
+	// The loop stops once a part as opaque as the tile's most opaque segment covers the whole pixel, as no other segment can change the pixel then
+	FStrokeOpacityState State = MakeStrokeOpacityState();
+
+	LOOP
+	for (uint Entry = Tile.FirstSegment; Entry < EndEntry && State.Full < Tile.MaxOpacity; ++Entry)
+	{
+		float4 Start;
+		float4 End;
+		GetTileSegment(Entry, Start, End);
+		AddStrokeSegment(State, OpacityPosition, Start, End, Tolerance, BlendWidth);
+	}
+
+	float Opacity = GetStrokeStateOpacity(State);
+
+	// The middle of the covered samples can lie outside every disk, as when the samples are on two parts of the stroke.
+	// The pixel then takes the highest opacity at its covered samples.
+	if (Opacity < 0.0f)
+	{
+		LOOP
+		for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+		{
+			if ((Coverage & (1u << SampleIndex)) == 0)
+			{
+				continue;
+			}
+
+			const float2 Offset = GetSampleOffset(SampleCount, SampleIndex);
+			const float2 SamplePoint = InLocalPosition + LocalPositionDx * Offset.x + LocalPositionDy * Offset.y;
+
+			LOOP
+			for (uint Entry = Tile.FirstSegment; Entry < EndEntry; ++Entry)
+			{
+				float4 Start;
+				float4 End;
+				GetTileSegment(Entry, Start, End);
+				Opacity = max(Opacity, GetStrokeSegmentOpacity(SamplePoint, Start, End, Tolerance));
+			}
+		}
+	}
+
+	OutColor = StrokeColor;
+	OutColor.a *= max(Opacity, 0.0f);
+	OutCoverage = Coverage;
+
+	if (DisplayGamma != 1.0f)
+	{
+		OutColor.rgb = ApplyGammaCorrection(saturate(OutColor.rgb), 2.2f / DisplayGamma);
+	}
+}

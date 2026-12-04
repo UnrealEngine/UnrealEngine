@@ -201,6 +201,21 @@ struct FGeometryPrimitiveMesh
 	/** All the triangles of the primitive, indexing into Vertices */
 	TArray<FTriangle> Triangles;
 
+	/** Points of the primitive's strokes with opacities */
+	TArray<FGeometryStrokePoint> StrokePoints;
+
+	/** Range of StrokePoints that each vertex takes, or its list in StrokePointRangeLists. It is empty for a primitive without stroke opacities. */
+	TArray<FGeometryStrokePointRange> VertexStrokePointRanges;
+
+	/** Lists of ranges for the vertices that far parts of their stroke can reach, such as where the stroke loops back */
+	TArray<FGeometryStrokePointRangeList> StrokePointRangeLists;
+
+	/** Ranges of StrokePoints that the lists hold. A list goes from its most opaque range to its least. */
+	TArray<FGeometryStrokePointRange> ListedStrokePointRanges;
+
+	/** Highest opacity of the stroke points of each listed range */
+	TArray<float> ListedStrokePointRangeOpacities;
+
 	/** Bounding box of the vertices */
 	FBox2f Bounds = FBox2f(ForceInit);
 };
@@ -229,6 +244,22 @@ struct FGeometrySceneChunk
 		return GetSlicedViewSafe(TConstArrayView<FGeometryPrimitiveMesh::FTriangle>(Triangles), PrimitiveTriangleStarts, InIndex);
 	}
 
+	/** Gets the stroke points of the primitive at the given index in the chunk */
+	TConstArrayView<FGeometryStrokePoint> GetPrimitiveStrokePoints(int32 InIndex) const
+	{
+		return GetSlicedViewSafe(TConstArrayView<FGeometryStrokePoint>(StrokePoints), PrimitiveStrokePointStarts, InIndex);
+	}
+
+	/** Gets the stroke point range of each vertex of the primitive at the given index in the chunk. It is empty for a chunk without stroke opacities. */
+	TConstArrayView<FGeometryStrokePointRange> GetPrimitiveVertexStrokePointRanges(int32 InIndex) const
+	{
+		if (VertexStrokePointRanges.IsEmpty())
+		{
+			return {};
+		}
+		return GetSlicedViewSafe(TConstArrayView<FGeometryStrokePointRange>(VertexStrokePointRanges), PrimitiveVertexStarts, InIndex);
+	}
+
 	/** Id of each primitive */
 	TArray<FGuid> PrimitiveIds;
 
@@ -255,6 +286,24 @@ struct FGeometrySceneChunk
 
 	/** Triangles of all the primitives, indexing into Vertices */
 	TArray<FGeometryPrimitiveMesh::FTriangle> Triangles;
+
+	/** Index into StrokePoints of each primitive's first stroke point. Each primitive's points end where the next one's start. */
+	TArray<int32> PrimitiveStrokePointStarts;
+
+	/** Stroke points of all the primitives, each in its primitive's own space */
+	TArray<FGeometryStrokePoint> StrokePoints;
+
+	/** Range of StrokePoints that each vertex takes, or its list in StrokePointRangeLists. It is empty for a chunk without stroke opacities. */
+	TArray<FGeometryStrokePointRange> VertexStrokePointRanges;
+
+	/** Lists of ranges for the vertices that far parts of their stroke can reach, such as where the stroke loops back */
+	TArray<FGeometryStrokePointRangeList> StrokePointRangeLists;
+
+	/** Ranges of StrokePoints that the lists hold. A list goes from its most opaque range to its least. */
+	TArray<FGeometryStrokePointRange> ListedStrokePointRanges;
+
+	/** Highest opacity of the stroke points of each listed range */
+	TArray<float> ListedStrokePointRangeOpacities;
 };
 
 /** Geometry of every primitive of a scene, in draw order, split in chunks */

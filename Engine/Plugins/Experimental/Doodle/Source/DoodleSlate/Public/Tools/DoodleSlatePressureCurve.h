@@ -22,6 +22,9 @@ struct FSlatePressureCurves
 	/** Multiple of the brush size at each pressure */
 	FRichCurve BrushSize;
 
+	/** Multiple of the stroke opacity at each pressure */
+	FRichCurve BrushOpacity;
+
 	/** Multiple of the eraser size at each pressure */
 	FRichCurve EraserSize;
 };
@@ -31,6 +34,9 @@ UE_API FSlatePressureCurves MakeDefaultPressureCurves();
 
 /** Returns the stroke scale the pressure (0 to 1) maps to on the given curve, from MinStrokeScale to MaxStrokeScale. A curve without keys returns its default value, or 1 when it has none. */
 UE_API float EvaluatePressureStrokeScale(const FRichCurve& InCurve, float InPressure);
+
+/** Returns the stroke opacity the pressure (0 to 1) maps to on the given curve, from 0 to 1. A curve without keys returns its default value, or 1 when it has none. */
+UE_API float EvaluatePressureStrokeOpacity(const FRichCurve& InCurve, float InPressure);
 
 } // UE::Doodle
 

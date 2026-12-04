@@ -15,11 +15,12 @@ namespace UE::Doodle
 /**
  * Runs one Chaikin pass per entry of InOutResults, each over the result of the one before it, the last entry holding the final result.
  * Only the tail that the points past InCachedPointCount reach is rebuilt, so the entries have to be kept between calls.
+ * Returns the index of the first point of the final result that this call wrote. The points before it are as the last call left them.
  */
-UE_INTERNAL UE_API void SmoothPoints(TConstArrayView<FVector2f> InPoints, int32 InCachedPointCount, TArrayView<TArray<FVector2f>> InOutResults);
+UE_INTERNAL UE_API int32 SmoothPoints(TConstArrayView<FVector2f> InPoints, int32 InCachedPointCount, TArrayView<TArray<FVector2f>> InOutResults);
 
-/** Smooths per point values, e.g. pressures, the way SmoothPoints smooths their points */
-UE_INTERNAL UE_API void SmoothPointScalars(TConstArrayView<float> InValues, int32 InCachedValueCount, TArrayView<TArray<float>> InOutResults);
+/** Smooths per point values, for example pressures, the way SmoothPoints smooths their points. Returns the index of the first value of the final result that this call wrote. */
+UE_INTERNAL UE_API int32 SmoothPointScalars(TConstArrayView<float> InValues, int32 InCachedValueCount, TArrayView<TArray<float>> InOutResults);
 
 } // UE::Doodle
 
