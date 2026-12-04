@@ -3,9 +3,6 @@
 #include "LaunchLoop.h"
 #include "LaunchEngineLoop.h"
 
-// The old flow is in ToBeDeletedLaunchEngineLoop.cpp.
-#if UE_LAUNCH_STEP_LOOP
-
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "BuildSettings.h"
 #include "HAL/PlatformStackWalk.h"
@@ -246,7 +243,6 @@
 	#include "PreLoadScreenManager.h"
 	#include "InstallBundleManagerInterface.h"
 
-	#include "ShaderCodeLibrary.h"
 	#include "ShaderPipelineCache.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -299,7 +295,6 @@ class FFeedbackContext;
 		#include "VisualLogger/VisualLogger.h"
 	#endif
 	#include "FramePro/FrameProProfiler.h"
-	#include "ProfilingDebugging/CsvProfiler.h"
 #endif
 
 #if defined(WITH_LAUNCHERCHECK) && WITH_LAUNCHERCHECK
@@ -977,7 +972,6 @@ void FEngineLoop::InitTime()
 	// Init variables used for benchmarking and ticking.
 	FApp::SetCurrentTime(FPlatformTime::Seconds());
 	TotalTickTime				= 0;
-	LastFrameCycles				= FPlatformTime::Cycles();
 
 	const UE::MainLoop::FMainLoopLimits Limits = UE::MainLoop::FMainLoopLimits::ReadCommandLine(FCommandLine::Get());
 	MaxTickTime					= Limits.MaxSeconds;
@@ -2143,5 +2137,3 @@ void FPreInitContext::Cleanup()
 }
 
 #undef LOCTEXT_NAMESPACE
-
-#endif // UE_LAUNCH_STEP_LOOP

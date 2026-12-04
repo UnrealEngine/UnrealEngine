@@ -10,18 +10,7 @@
 	#include "UnrealEngine.h"
 #endif
 
-// Selects the startup flow: 1 is the step loop in LaunchLoop.cpp, 0 the old flow in ToBeDeletedLaunchEngineLoop.cpp.
-// A game without the engine only exists with the step loop.
-#if !WITH_ENGINE && !IS_PROGRAM
-	#define UE_LAUNCH_STEP_LOOP 1
-#else
-	#define UE_LAUNCH_STEP_LOOP 1
-#endif
-
-class FEngineService;
-class FTraceService;
 class FPendingCleanupObjects;
-class ISessionService;
 class FSlateRenderer;
 
 struct FScopedSlowTask;
@@ -166,18 +155,10 @@ public:
 	static void AppExit();
 
 private:
-#if !UE_LAUNCH_STEP_LOOP
-	/** The first part of AppInit, which is shared with AppInitLoggingOnly. */
-	static void AppInitUpToSetupOutputDevices();
-#endif
-
 	/** Utility function that processes Slate operations. */
 	void ProcessLocalPlayerSlateOperations() const;
 
 protected:
-
-	/** Holds a dynamically expanding array of frame times in milliseconds (if FApp::IsBenchmarking() is set). */
-	TArray<float> FrameTimes;
 
 	/** Holds the total time spent ticking engine. */
 	double TotalTickTime;
@@ -187,9 +168,6 @@ protected:
 	
 	/** Holds the maximum number of frames to render in benchmarking mode. */
 	uint64 MaxFrameCounter;
-	
-	/** Holds the number of cycles in the last frame. */
-	uint32 LastFrameCycles;
 
 #if WITH_ENGINE
 
@@ -197,38 +175,6 @@ protected:
 	FPendingCleanupObjects* PendingCleanupObjects = nullptr;
 
 #endif //WITH_ENGINE
-
-#if !UE_LAUNCH_STEP_LOOP
-private:
-
-	// PreInitPostStartupScreen helper functions, splitting up the monolithic function into more manageable functions
-	// note that currently these names are not fully accurate, as there is additional functionality in them, but this is a
-	// starting point for more refactoring and splitting
-	void InitializeConsoleExecutable();
-	int32 InitializeStartupGraphicsAndModules();
-	void MountPaksAfterEarlyStartup();
-	void InitializeGameTextLocalization();
-	int32 InitializeAssetRegistryAndUObjectSystem();
-	int32 LoadCoreAndPreLoadingScreenModules();
-	int32 InitializeMoviePlayerAndRenderThread();
-	int32 ProcessRemainingStartupModules();
-	int32 HandleCommandletExecution(class FScopeCycleCounter& CycleCount_AfterStats, bool& bExecutedCommandlet);
-	int32 FinalizePreInit();
-
-#if WITH_ENGINE
-
-	/** Holds the engine service. */
-	FEngineService* EngineService;
-
-	/** Trace control service */
-	FTraceService* TraceService;
-
-	/** Holds the application session service. */
-	TSharedPtr<ISessionService> SessionService;
-
-#endif // WITH_ENGINE
-	FPreInitContext PreInitContext;
-#endif // !UE_LAUNCH_STEP_LOOP
 };
 
 
