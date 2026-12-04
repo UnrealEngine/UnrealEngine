@@ -241,6 +241,7 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 	REQUIRE(NumLocalUsers == -1);
 	NumLocalUsers = AccountIds.size();
 
+
 	bool bUseAutoLogin = false;
 	bool bUseImplicitLogin = false;
 	FString LoginCredentialCategory = GetLoginCredentialCategory();
@@ -249,6 +250,23 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 	
 	// Make sure input delegates are fired for adding the required user count.
 	EnsureLocalUserCount(NumLocalUsers);
+
+	// A test whose interface this service doesn't have is skipped, or fails if the service's ExpectedInterfaces lists it.
+	if (OnlineAutoReg::TestNeedsAnyInterface())
+	{
+		FString MissingMessage;
+		OnlineAutoReg::EMissingInterfaceVerdict Verdict = OnlineAutoReg::CheckMissingInterfaces(Service, GetServices(), MissingMessage);
+		if (Verdict != OnlineAutoReg::EMissingInterfaceVerdict::None)
+		{
+			// As RunToCompletion would have. A test that holds its own services pointer here gets the registry's "still referenced" log.
+			DestroyCurrentServiceModule();
+			if (Verdict == OnlineAutoReg::EMissingInterfaceVerdict::Fail)
+			{
+				FAIL(TCHAR_TO_UTF8(*MissingMessage));
+			}
+			SKIP(TCHAR_TO_UTF8(*MissingMessage));
+		}
+	}
 
 	if (bUseImplicitLogin)
 	{
@@ -564,6 +582,128 @@ void OnlineAutoReg::CheckRunningTestSkipOnTags() {
 	if (OnlineAutoReg::ShouldSkipTest(CurrentRunningTestTags)) {
 		SKIP("Test skipped due to TestReporting DisableTestTags");
 	}
+}
+
+namespace OnlineCatchHelperPrivate
+{
+	struct FSuiteInterface
+	{
+		const TCHAR* Interface;
+		// Lower-case test tags meaning "this test needs Interface" (matched case-insensitively)
+		TArray<const TCHAR*> Tags;
+		bool (*Has)(UE::Online::IOnlineServices&);
+	};
+
+	// One row per interface getter on IOnlineServices. Tags are matched with their brackets, case-insensitively.
+	// Leaderboards tests also write stats (LeaderboardsFixture), so they need both; [needs_stats] marks other tests that do.
+	static const TArray<FSuiteInterface>& GetSuiteInterfaces()
+	{
+		using UE::Online::IOnlineServices;
+		static const TArray<FSuiteInterface> SuiteInterfaces = {
+			{ TEXT("Achievements"), { TEXT("[suite_achievements]") }, [](IOnlineServices& S) { return S.GetAchievementsInterface().IsValid(); } },
+			{ TEXT("Auth"), { TEXT("[auth]"), TEXT("[suite_auth]") }, [](IOnlineServices& S) { return S.GetAuthInterface().IsValid(); } },
+			{ TEXT("Commerce"), { TEXT("[suite_commerce]") }, [](IOnlineServices& S) { return S.GetCommerceInterface().IsValid(); } },
+			{ TEXT("Connectivity"), { TEXT("[suite_connectivity]") }, [](IOnlineServices& S) { return S.GetConnectivityInterface().IsValid(); } },
+			{ TEXT("ExternalUI"), { TEXT("[suite_externalui]") }, [](IOnlineServices& S) { return S.GetExternalUIInterface().IsValid(); } },
+			{ TEXT("Leaderboards"), { TEXT("[leaderboards]"), TEXT("[suite_leaderboards]") }, [](IOnlineServices& S) { return S.GetLeaderboardsInterface().IsValid(); } },
+			{ TEXT("Lobbies"), { TEXT("[lobby]"), TEXT("[suite_lobbies]") }, [](IOnlineServices& S) { return S.GetLobbiesInterface().IsValid(); } },
+			{ TEXT("Presence"), { TEXT("[presence]"), TEXT("[suite_presence]") }, [](IOnlineServices& S) { return S.GetPresenceInterface().IsValid(); } },
+			{ TEXT("Privileges"), { TEXT("[suite_privileges]") }, [](IOnlineServices& S) { return S.GetPrivilegesInterface().IsValid(); } },
+			{ TEXT("Sessions"), { TEXT("[suite_sessions]") }, [](IOnlineServices& S) { return S.GetSessionsInterface().IsValid(); } },
+			{ TEXT("Social"), { TEXT("[suite_social]") }, [](IOnlineServices& S) { return S.GetSocialInterface().IsValid(); } },
+			{ TEXT("Stats"), { TEXT("[stats]"), TEXT("[leaderboards]"), TEXT("[needs_stats]"), TEXT("[suite_stats]") }, [](IOnlineServices& S) { return S.GetStatsInterface().IsValid(); } },
+			{ TEXT("TitleFile"), { TEXT("[titlefile]"), TEXT("[suite_titlefile]") }, [](IOnlineServices& S) { return S.GetTitleFileInterface().IsValid(); } },
+			{ TEXT("UserFile"), { TEXT("[userfile]"), TEXT("[suite_userfile]") }, [](IOnlineServices& S) { return S.GetUserFileInterface().IsValid(); } },
+			{ TEXT("UserInfo"), { TEXT("[suite_userinfo]") }, [](IOnlineServices& S) { return S.GetUserInfoInterface().IsValid(); } },
+		};
+		return SuiteInterfaces;
+	}
+}
+
+TArray<FString> OnlineAutoReg::GetKnownInterfaceNames()
+{
+	TArray<FString> Names;
+	for (const OnlineCatchHelperPrivate::FSuiteInterface& Row : OnlineCatchHelperPrivate::GetSuiteInterfaces())
+	{
+		Names.Emplace(Row.Interface);
+	}
+	return Names;
+}
+
+bool OnlineAutoReg::HasInterface(const UE::Online::IOnlineServicesPtr& Services, const FString& InterfaceName)
+{
+	if (!Services)
+	{
+		return false;
+	}
+	const FString Name = InterfaceName.TrimStartAndEnd();
+	for (const OnlineCatchHelperPrivate::FSuiteInterface& Row : OnlineCatchHelperPrivate::GetSuiteInterfaces())
+	{
+		if (Name.Equals(Row.Interface, ESearchCase::IgnoreCase))
+		{
+			return Row.Has(*Services);
+		}
+	}
+	return false;
+}
+
+bool OnlineAutoReg::GetExpectedInterfaces(const FString& ServiceTag, TArray<FString>& OutExpected)
+{
+	OutExpected.Reset();
+	const FString ConfigCategory = FString::Printf(TEXT("OnlineServicesTests %s"), *ServiceTag);
+	GConfig->GetArray(*ConfigCategory, TEXT("ExpectedInterfaces"), OutExpected, GEngineIni);
+	for (FString& Name : OutExpected)
+	{
+		Name.TrimStartAndEndInline();
+	}
+	return !OutExpected.IsEmpty();
+}
+
+bool OnlineAutoReg::TestNeedsAnyInterface()
+{
+	const FString RunningTags(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str()));
+	return OnlineCatchHelperPrivate::GetSuiteInterfaces().ContainsByPredicate([&RunningTags](const OnlineCatchHelperPrivate::FSuiteInterface& Row)
+	{
+		return Row.Tags.ContainsByPredicate([&RunningTags](const TCHAR* Tag) { return RunningTags.Contains(Tag); });
+	});
+}
+
+OnlineAutoReg::EMissingInterfaceVerdict OnlineAutoReg::CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, FString& OutMessage)
+{
+	OutMessage.Reset();
+	if (!Services)
+	{
+		return EMissingInterfaceVerdict::None; // no services instance at all: the login steps report that
+	}
+	const FString RunningTags(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str()));
+	TArray<FString> Expected;
+	const bool bHasExpectedList = GetExpectedInterfaces(ServiceTag, Expected);
+	TArray<FString> MissingListed;
+	TArray<FString> MissingUnlisted;
+	for (const OnlineCatchHelperPrivate::FSuiteInterface& Row : OnlineCatchHelperPrivate::GetSuiteInterfaces())
+	{
+		const bool bNeeded = Row.Tags.ContainsByPredicate([&RunningTags](const TCHAR* Tag) { return RunningTags.Contains(Tag); });
+		if (!bNeeded || Row.Has(*Services))
+		{
+			continue;
+		}
+		const bool bListed = Expected.ContainsByPredicate([&Row](const FString& Name) { return Name.Equals(Row.Interface, ESearchCase::IgnoreCase); });
+		(bListed ? MissingListed : MissingUnlisted).Emplace(Row.Interface);
+	}
+	if (!MissingListed.IsEmpty())
+	{
+		OutMessage = FString::Printf(TEXT("%s has no %s interface, but [OnlineServicesTests %s] ExpectedInterfaces lists it"), *ServiceTag, *FString::Join(MissingListed, TEXT(", ")), *ServiceTag);
+		UE_LOG_ONLINETESTS(Error, TEXT("FAIL (missing expected interface): %s"), *OutMessage);
+		return EMissingInterfaceVerdict::Fail;
+	}
+	if (!MissingUnlisted.IsEmpty())
+	{
+		OutMessage = FString::Printf(TEXT("%s has no %s interface"), *ServiceTag, *FString::Join(MissingUnlisted, TEXT(", ")));
+		UE_LOG_ONLINETESTS(Display, TEXT("SKIP (missing interface): %s%s"), *OutMessage,
+			bHasExpectedList ? TEXT("") : TEXT("; no ExpectedInterfaces list for this service"));
+		return EMissingInterfaceVerdict::Skip;
+	}
+	return EMissingInterfaceVerdict::None;
 }
 
 // This code is kept identical to Catch internals so that there is as little deviation from OSS_TESTS and Online_OSS_TESTS as possible

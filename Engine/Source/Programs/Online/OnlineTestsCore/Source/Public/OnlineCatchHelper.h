@@ -159,6 +159,26 @@ public:
 	static bool ShouldSkipTest(const FString& TagsToCheck);
 	static void CheckRunningTestSkipOnTags();
 
+	enum class EMissingInterfaceVerdict : uint8 { None, Skip, Fail };
+
+	/** Whether the running test's tags name any interface (e.g. [suite_sessions] -> Sessions). */
+	static bool TestNeedsAnyInterface();
+
+	/**
+	 * Checks the interfaces the running test needs (from its tags) against Services. Fail if any missing one is in
+	 * [OnlineServicesTests <Service>] ExpectedInterfaces; else Skip if any is missing; else None. OutMessage says which.
+	 */
+	static EMissingInterfaceVerdict CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, FString& OutMessage);
+
+	/** Interface names the check knows (one per IOnlineServices getter), in a fixed order. */
+	static TArray<FString> GetKnownInterfaceNames();
+
+	/** Whether Services has the named interface; false for an unknown name or no Services. */
+	static bool HasInterface(const UE::Online::IOnlineServicesPtr& Services, const FString& InterfaceName);
+
+	/** Reads [OnlineServicesTests <Service>] ExpectedInterfaces; returns false if the service has no list. */
+	static bool GetExpectedInterfaces(const FString& ServiceTag, TArray<FString>& OutExpected);
+
 	// This code is kept identical to Catch internals so that there is as little deviation from OSS_TESTS and Online_OSS_TESTS as possible
 	OnlineAutoReg(OnlineTestConstructor TestCtor, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo);
 
