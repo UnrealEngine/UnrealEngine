@@ -25,7 +25,11 @@ public class MoverUnitTests : TestModuleRules
 				"Core",
 				"CoreUObject",
 				"Mover",
+				"ChaosMover",
 			}
 		);
+
+		// The tests reach systems that are private to the ChaosMover plugin
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Plugins/Experimental/ChaosMover/Source/ChaosMover/Private"));
 	}
 }
