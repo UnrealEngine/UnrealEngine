@@ -213,7 +213,10 @@ public:
 	static UActorComponent* AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name);
 
 	/**
-	 * Removes a component from an actor instance or blueprint. Raises if the component can't be removed.
+	 * Removes a component from an actor instance or blueprint. Raises, saying why, if the component can't be
+	 * removed, as a blueprint's DefaultSceneRoot can't (see AddComponent for replacing it). If graph nodes
+	 * still use a removed blueprint component, the blueprint fails to compile and the error names them and the
+	 * compiler's messages; the component stays removed.
 	 * @param Component The component to remove.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
@@ -283,8 +286,14 @@ private:
 	 */
 	static FTransform ComponentTransformRelativeToActor(USceneComponent* Component);
 
-	/** Compiles Blueprint, raising and returning false if compilation reports an error. */
-	static bool RequireBlueprintCompiles(UBlueprint* Blueprint);
+	/** Returns why the editor will not delete the subobject, as the rest of a sentence about it. */
+	static FString DescribeWhyNotDeletable(const FSubobjectData& Data, const UBlueprint* Blueprint);
+
+	/**
+	 * Returns a description of each node in Blueprint's graphs that a component deletion leaves broken: those
+	 * fed by the component variable VariableName, and events bound to the component.
+	 */
+	static TArray<FString> FindNodesUsingComponent(UBlueprint* Blueprint, FName VariableName);
 
 	friend class FActorToolsetSpec;
 };

@@ -27,6 +27,12 @@ namespace UE::EditorToolset
 	bool RequireEditable(UObject* Object);
 
 	/**
+	 * Compiles Blueprint, raising and returning false if it reports an error. The error lists the compiler's
+	 * messages, which the compile does not otherwise surface, followed by Note when it is not empty.
+	 */
+	bool RequireBlueprintCompiles(UBlueprint* Blueprint, const FString& Note = FString());
+
+	/**
 	 * Brings the world transforms and bounds of Object's unregistered scene components up to date,
 	 * without registering them. Object may be an actor (all of its components), or an actor component
 	 * (that component, unless its owning actor is unregistered, in which case all of the actor's).

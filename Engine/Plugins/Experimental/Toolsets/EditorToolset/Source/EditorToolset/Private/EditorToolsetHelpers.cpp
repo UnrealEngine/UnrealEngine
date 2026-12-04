@@ -20,7 +20,9 @@
 #include "InterchangeTranslatorBase.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Logging/TokenizedMessage.h"
 #include "ScopedTransaction.h"
 #include "SubobjectData.h"
 #include "SubobjectDataBlueprintFunctionLibrary.h"
@@ -39,17 +41,6 @@ namespace UE::EditorToolset
 		ETeleportType ToTeleportType(bool bTeleport)
 		{
 			return bTeleport ? ETeleportType::TeleportPhysics : ETeleportType::None;
-		}
-
-		bool RequireBlueprintCompiles(UBlueprint* Blueprint)
-		{
-			if (UBlueprintEditorLibrary::CompileBlueprint(Blueprint))
-			{
-				return true;
-			}
-			UKismetSystemLibrary::RaiseScriptError(
-				FString::Printf(TEXT("Blueprint '%s' failed to compile."), *Blueprint->GetName()));
-			return false;
 		}
 
 		void GatherSubobjectHandles(AActor* Actor, TArray<FSubobjectDataHandle>& OutHandles)
@@ -127,6 +118,45 @@ namespace UE::EditorToolset
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("'%s' is inside level instance '%s' which is not in edit mode. Edit the level instance before modifying it."),
 			*Actor->GetActorLabel(), *LevelInstanceActor->GetActorLabel()));
+		return false;
+	}
+
+	bool RequireBlueprintCompiles(UBlueprint* Blueprint, const FString& Note)
+	{
+		FCompilerResultsLog Results;
+		Results.SetSourcePath(Blueprint->GetPathName());
+		if (UBlueprintEditorLibrary::CompileBlueprintWithResults(Blueprint, Results))
+		{
+			return true;
+		}
+		// The skeleton and full passes report many messages twice, so each is kept once.
+		TArray<FString> Errors;
+		for (const TSharedRef<FTokenizedMessage>& Message : Results.Messages)
+		{
+			if (Message->GetSeverity() != EMessageSeverity::Error)
+			{
+				continue;
+			}
+			// Built from the tokens after the severity word, which ToText would spell out.
+			FString Text;
+			for (const TSharedRef<IMessageToken>& Token : Message->GetMessageTokens())
+			{
+				if (Token->GetType() != EMessageToken::Severity)
+				{
+					Text += TEXT(" ") + Token->ToText().ToString();
+				}
+			}
+			TArray<FString> Words;
+			Text.ParseIntoArrayWS(Words);
+			Errors.AddUnique(FString::Join(Words, TEXT(" ")));
+		}
+		FString Message = FString::Printf(TEXT("Blueprint '%s' failed to compile"), *Blueprint->GetName());
+		Message += Errors.IsEmpty() ? TEXT(".") : *FString::Printf(TEXT(": %s."), *FString::Join(Errors, TEXT("; ")));
+		if (!Note.IsEmpty())
+		{
+			Message += TEXT(" ") + Note;
+		}
+		UKismetSystemLibrary::RaiseScriptError(Message);
 		return false;
 	}
 

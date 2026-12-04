@@ -8,12 +8,16 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Dom/JsonValue.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/Blueprint.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "K2Node_ComponentBoundEvent.h"
+#include "K2Node_Variable.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
 #include "SubobjectData.h"
@@ -310,7 +314,7 @@ void UActorToolset::SetComponentTransform(
 			}
 		}
 		Component->SetRelativeTransform(NewRelative, false, nullptr, TeleportType(true));
-		RequireBlueprintCompiles(Context.Blueprint);
+		UE::EditorToolset::RequireBlueprintCompiles(Context.Blueprint);
 		return;
 	}
 	if (bWorldSpace)
@@ -349,7 +353,7 @@ void UActorToolset::LookAt(AActor* Actor, const FVector& Target)
 		const FRotator Rotation = UKismetMathLibrary::FindLookAtRotation(Root->GetRelativeLocation(), Target);
 		Root->Modify();
 		Root->SetRelativeRotation(Rotation, false, nullptr, TeleportType(true));
-		RequireBlueprintCompiles(Blueprint);
+		UE::EditorToolset::RequireBlueprintCompiles(Blueprint);
 		return;
 	}
 	UE::EditorToolset::ReconcileWorldTransform(Actor);
@@ -776,6 +780,18 @@ void UActorToolset::RemoveComponent(UActorComponent* Component)
 		return;
 	}
 
+	if (!ComponentHandle.GetData()->CanDelete())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot remove %s: %s"), *Component->GetName(),
+			*DescribeWhyNotDeletable(*ComponentHandle.GetData(), Blueprint)));
+		return;
+	}
+	// Found before the delete, while the variable still exists, for the error if the graphs break.
+	const TArray<FString> NodesUsingComponent = Blueprint
+		? FindNodesUsingComponent(Blueprint, ComponentHandle.GetData()->GetVariableName())
+		: TArray<FString>();
+
 	const FScopedTransaction Transaction(LOCTEXT("RemoveComponent", "Remove Component"));
 	const int32 Deleted = Blueprint
 		? Sds()->DeleteSubobject(ActorHandle, ComponentHandle, Blueprint)
@@ -789,9 +805,10 @@ void UActorToolset::RemoveComponent(UActorComponent* Component)
 
 	if (Blueprint)
 	{
-		RequireBlueprintCompiles(Blueprint);
+		UE::EditorToolset::RequireBlueprintCompiles(Blueprint, NodesUsingComponent.IsEmpty() ? FString()
+			: FString::Printf(TEXT("%s was removed, but these nodes used it: %s."), *Component->GetName(),
+				*FString::Join(NodesUsingComponent, TEXT(", "))));
 	}
-	return;
 }
 
 FString UActorToolset::Diff(AActor* OldActor, AActor* NewActor)
@@ -876,15 +893,57 @@ FTransform UActorToolset::ComponentTransformRelativeToActor(USceneComponent* Com
 	return Xform;
 }
 
-bool UActorToolset::RequireBlueprintCompiles(UBlueprint* Blueprint)
+FString UActorToolset::DescribeWhyNotDeletable(const FSubobjectData& Data, const UBlueprint* Blueprint)
 {
-	if (UBlueprintEditorLibrary::CompileBlueprint(Blueprint))
+	if (Data.IsDefaultSceneRoot() && Blueprint)
 	{
-		return true;
+		return TEXT("it is the Blueprint's DefaultSceneRoot, which cannot be deleted. To replace it, add the new ")
+			TEXT("root with AddComponent, then call SetParentComponent with the DefaultSceneRoot as the component ")
+			TEXT("and the new root as the parent; that removes the DefaultSceneRoot.");
 	}
-	UKismetSystemLibrary::RaiseScriptError(
-		FString::Printf(TEXT("Blueprint '%s' failed to compile."), *Blueprint->GetName()));
-	return false;
+	if (Data.IsInheritedComponent())
+	{
+		return TEXT("it is inherited from the parent class, so only the class that declares it can remove it.");
+	}
+	if (Data.IsChildActor() || Data.IsChildActorSubtreeObject())
+	{
+		return TEXT("it belongs to a child actor, so it is removed from the child actor's own Blueprint.");
+	}
+	return TEXT("the editor does not allow deleting it.");
+}
+
+TArray<FString> UActorToolset::FindNodesUsingComponent(UBlueprint* Blueprint, FName VariableName)
+{
+	TArray<FString> Result;
+	for (UEdGraph* Graph : UBlueprintEditorLibrary::ListGraphs(Blueprint))
+	{
+		const auto Describe = [&Result, Graph](const UEdGraphNode* Node)
+		{
+			Result.AddUnique(FString::Printf(
+				TEXT("'%s' in %s"), *Node->GetNodeTitle(ENodeTitleType::ListView).ToString(), *Graph->GetName()));
+		};
+		for (const UEdGraphNode* Node : Graph->Nodes)
+		{
+			const UK2Node_Variable* Variable = Cast<UK2Node_Variable>(Node);
+			const UK2Node_ComponentBoundEvent* BoundEvent = Cast<UK2Node_ComponentBoundEvent>(Node);
+			if (BoundEvent && BoundEvent->ComponentPropertyName == VariableName)
+			{
+				Describe(Node);
+			}
+			else if (Variable && Variable->GetVarName() == VariableName)
+			{
+				// Deleting the component removes its variable nodes, so the nodes they fed are the ones left broken.
+				for (const UEdGraphPin* Pin : Node->Pins)
+				{
+					for (const UEdGraphPin* Linked : Pin->LinkedTo)
+					{
+						Describe(Linked->GetOwningNode());
+					}
+				}
+			}
+		}
+	}
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

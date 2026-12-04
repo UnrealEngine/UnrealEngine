@@ -11,6 +11,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "DiffTestHelpers.h"
 #include "Editor.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor/Transactor.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/Blueprint.h"
@@ -21,6 +23,11 @@
 #include "Factories/BlueprintFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/DefaultPawn.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_Event.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "IAssetTools.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
@@ -1304,6 +1311,104 @@ void FActorToolsetSpec::Define()
 						UActorToolset::GetComponents(CdoAfterRemove, nullptr).Contains(Light));
 				}
 			}
+		});
+
+		It(TEXT("blueprint: RemoveComponent on the DefaultSceneRoot says why and how to replace it"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("RemoveRoot"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("CDO"), Cdo))
+			{
+				return;
+			}
+			USceneComponent* Root = UActorToolset::GetRootComponent(Cdo);
+			if (!TestNotNull(TEXT("Default root"), Root))
+			{
+				return;
+			}
+			const FString Error = CaptureError([Root]() { UActorToolset::RemoveComponent(Root); });
+			TestTrue(FString::Printf(TEXT("Names the DefaultSceneRoot (got: %s)"), *Error),
+				Error.Contains(TEXT("DefaultSceneRoot")));
+			TestTrue(TEXT("Points at SetParentComponent"), Error.Contains(TEXT("SetParentComponent")));
+		});
+
+		It(TEXT("blueprint: a new root replaces the DefaultSceneRoot through SetParentComponent"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("ReplaceRoot"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			USceneComponent* OldRoot = Cdo ? UActorToolset::GetRootComponent(Cdo) : nullptr;
+			USceneComponent* NewRoot = Cast<USceneComponent>(
+				UActorToolset::AddComponent(Blueprint, USphereComponent::StaticClass(), TEXT("NewRoot")));
+			if (!TestNotNull(TEXT("Old root"), OldRoot) || !TestNotNull(TEXT("New root"), NewRoot))
+			{
+				return;
+			}
+			UActorToolset::SetParentComponent(OldRoot, NewRoot);
+			AActor* After = GetBlueprintCdo(Blueprint);
+			if (TestNotNull(TEXT("CDO after"), After))
+			{
+				USceneComponent* Root = UActorToolset::GetRootComponent(After);
+				TestTrue(TEXT("The sphere is the root"), Root && Root->GetName().Contains(TEXT("NewRoot")));
+				TestFalse(TEXT("The DefaultSceneRoot is gone"),
+					UActorToolset::GetComponents(After, nullptr).ContainsByPredicate([](const UActorComponent* Component)
+					{
+						return Component->GetName().Contains(TEXT("DefaultSceneRoot"));
+					}));
+			}
+		});
+
+		It(TEXT("blueprint: RemoveComponent names the nodes still using the component and the compiler's errors"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("RemoveUsed"), AActor::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			UActorComponent* Mesh = UActorToolset::AddComponent(
+				Blueprint, UStaticMeshComponent::StaticClass(), TEXT("UsedMesh"));
+			UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+			if (!TestNotNull(TEXT("Mesh added"), Mesh) || !TestNotNull(TEXT("Event graph"), Graph))
+			{
+				return;
+			}
+			FGraphNodeCreator<UK2Node_VariableGet> Creator(*Graph);
+			UK2Node_VariableGet* Get = Creator.CreateNode();
+			Get->VariableReference.SetSelfMember(TEXT("UsedMesh"));
+			Creator.Finalize();
+			// The engine removes the get node with the component, leaving this call with no target.
+			FGraphNodeCreator<UK2Node_CallFunction> CallCreator(*Graph);
+			UK2Node_CallFunction* Call = CallCreator.CreateNode();
+			Call->SetFromFunction(UStaticMeshComponent::StaticClass()->FindFunctionByName(TEXT("SetStaticMesh")));
+			CallCreator.Finalize();
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			// The compiler prunes a node no execution reaches before validating it, so the call hangs off an event.
+			int32 EventPosY = 0;
+			UK2Node_Event* BeginPlay = FKismetEditorUtilities::AddDefaultEventNode(
+				Blueprint, Graph, TEXT("ReceiveBeginPlay"), AActor::StaticClass(), EventPosY);
+			if (!TestNotNull(TEXT("BeginPlay event"), BeginPlay))
+			{
+				return;
+			}
+			BeginPlay->SetEnabledState(ENodeEnabledState::Enabled);
+			if (!TestTrue(TEXT("Wired the mesh to the call"),
+				Schema->TryCreateConnection(Get->GetValuePin(), Call->FindPinChecked(UEdGraphSchema_K2::PN_Self)))
+				|| !TestTrue(TEXT("Wired the event to the call"),
+					Schema->TryCreateConnection(
+						BeginPlay->FindPinChecked(UEdGraphSchema_K2::PN_Then),
+						Call->FindPinChecked(UEdGraphSchema_K2::PN_Execute))))
+			{
+				return;
+			}
+
+			// The removal is expected to break the compile, so the compiler's own error logging is
+			// registered up front, as an unregistered error line fails the test.
+			AddExpectedError(TEXT("must have a connection"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedError(TEXT("UsedMesh"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString Error = CaptureError([Mesh]() { UActorToolset::RemoveComponent(Mesh); });
+			// The messages leave out the raised text, which would match the expected errors above.
+			TestTrue(TEXT("Names the consuming node and its graph"),
+				Error.Contains(FString::Printf(TEXT("'SetStaticMesh' in %s"), *Graph->GetName())));
+			TestTrue(TEXT("Carries the compiler's message"), Error.Contains(TEXT("must have a connection")));
 		});
 
 		It(TEXT("surfaces a real SubobjectDataSubsystem failure as a raised error"), [this]()
