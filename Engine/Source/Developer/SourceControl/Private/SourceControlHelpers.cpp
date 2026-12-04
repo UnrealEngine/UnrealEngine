@@ -17,6 +17,7 @@
 #include "SourceControlHost.h"
 #include "SourceControlSubmitOverride.h"
 #include "HAL/FileManager.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/Paths.h"
 #include "Internationalization/Text.h"
 #include "Misc/ConfigContext.h"
@@ -408,9 +409,40 @@ void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InC
 }  // namespace SourceControlHelpersInternal
 
 
-bool USourceControlHelpers::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+TArray<FName> USourceControlHelpers::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
-	return !Provider.GetInterface() || Provider->IsRestricted();
+#if WITH_EDITOR
+	if (Provider.GetInterface() && !Provider->IsRestricted())
+	{
+		return {};
+	}
+
+	return {
+		// The restricted editor handles syncing, submitting, branches and changelists itself.
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Sync),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SubmitChanges),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SubmitChangelist),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, RestoreAsLatest),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, DeleteBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, RestoreBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, PushBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SwitchBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MergeBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ListBranches),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryBranch),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateChangelist),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MoveFilesToChangelist),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, EditChangelistDescription),
+		// Download, load or delete files at any path on disk.
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Download),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, LoadAssetFromFile),
+		GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Delete),
+	};
+#else
+	// Toolsets only exist in editor builds.
+	return {};
+#endif
 }
 
 FString USourceControlHelpers::CurrentProvider()

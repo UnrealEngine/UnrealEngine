@@ -10,6 +10,7 @@
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Features/IModularFeatures.h"
@@ -53,6 +54,75 @@ namespace
 		TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation> Result;
 	};
 }
+
+#if WITH_EDITOR
+namespace SourceControlHelpersSpecToolset
+{
+	TArray<FName> GetRestrictedHiddenTools()
+	{
+		return {
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Sync),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SubmitChanges),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SubmitChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, RestoreAsLatest),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, DeleteBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, RestoreBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, PushBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, SwitchBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MergeBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ListBranches),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryBranch),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CreateChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, MoveFilesToChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, EditChangelistDescription),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Download),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, LoadAssetFromFile),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Delete),
+		};
+	}
+
+	TArray<FName> GetRestrictedVisibleTools()
+	{
+		return {
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, GetAssetSourceControlState),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ListAssetRevisions),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, LoadAssetRevision),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, GetCheckedOutAssets),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ListChangelists),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, GetChangelistFiles),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ValidateChangelist),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ListSubmittedChangelists),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryChangelistDetails),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ValidateChanges),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryStates),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryProvider),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryHistory),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Add),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CheckOut),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Revert),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, RevertUnchanged),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Resolve),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ResolveMine),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ResolveTheirs),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ResolveComplete),
+		};
+	}
+
+	TSet<FName> GetAICallableTools()
+	{
+		TSet<FName> Tools;
+		for (TFieldIterator<UFunction> FunctionIt(USourceControlHelpers::StaticClass(), EFieldIterationFlags::None); FunctionIt; ++FunctionIt)
+		{
+			if (FunctionIt->HasMetaData(TEXT("AICallable")))
+			{
+				Tools.Add(FunctionIt->GetFName());
+			}
+		}
+		return Tools;
+	}
+}
+#endif
 
 BEGIN_DEFINE_SPEC(FSourceControlHelpersSpec, "Editor.SourceControl.Helpers",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2450,28 +2520,68 @@ void FSourceControlHelpersSpec::Define()
 
 	Describe(TEXT("Toolset"), [this]()
 	{
-		It(TEXT("Is hidden when the host restricts tools"), [this]()
+		It(TEXT("Stays visible when the host restricts tools"), [this]()
 		{
 			TStrongObjectPtr<USourceControlTestPermissionProvider> Provider(NewObject<USourceControlTestPermissionProvider>());
 			Provider->bRestricted = true;
-			TestTrue(TEXT("Hidden"), IToolsetProvider::Execute_IsToolsetHidden(
-				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>(Provider.Get())));
-		});
-
-		It(TEXT("Is visible when the host does not restrict tools"), [this]()
-		{
-			TStrongObjectPtr<USourceControlTestPermissionProvider> Provider(NewObject<USourceControlTestPermissionProvider>());
 			TestFalse(TEXT("Hidden"), IToolsetProvider::Execute_IsToolsetHidden(
 				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>(Provider.Get())));
 		});
 
-		It(TEXT("Is hidden when there is no permission provider"), [this]()
+		It(TEXT("Hides no tool when the host does not restrict tools"), [this]()
 		{
-			TestTrue(TEXT("Hidden"), IToolsetProvider::Execute_IsToolsetHidden(
-				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>()));
+			TStrongObjectPtr<USourceControlTestPermissionProvider> Provider(NewObject<USourceControlTestPermissionProvider>());
+			TestTrue(TEXT("Nothing hidden"), IToolsetProvider::Execute_GetToolsToHide(
+				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>(Provider.Get())).IsEmpty());
 		});
 
 #if WITH_EDITOR
+		It(TEXT("Hides the sync, submit, branch, changelist edit and local file tools when the host restricts tools"), [this]()
+		{
+			TStrongObjectPtr<USourceControlTestPermissionProvider> Provider(NewObject<USourceControlTestPermissionProvider>());
+			Provider->bRestricted = true;
+			const TSet<FName> Hidden(IToolsetProvider::Execute_GetToolsToHide(
+				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>(Provider.Get())));
+			const TArray<FName> ExpectedHidden = SourceControlHelpersSpecToolset::GetRestrictedHiddenTools();
+			TestEqual(TEXT("Hidden tool count"), Hidden.Num(), ExpectedHidden.Num());
+			for (const FName Tool : ExpectedHidden)
+			{
+				TestTrue(FString::Printf(TEXT("%s is hidden"), *Tool.ToString()), Hidden.Contains(Tool));
+			}
+			for (const FName Tool : SourceControlHelpersSpecToolset::GetRestrictedVisibleTools())
+			{
+				TestFalse(FString::Printf(TEXT("%s is hidden"), *Tool.ToString()), Hidden.Contains(Tool));
+			}
+		});
+
+		It(TEXT("Hides the restricted tools when there is no permission provider"), [this]()
+		{
+			const TSet<FName> Hidden(IToolsetProvider::Execute_GetToolsToHide(
+				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>()));
+			const TArray<FName> ExpectedHidden = SourceControlHelpersSpecToolset::GetRestrictedHiddenTools();
+			TestEqual(TEXT("Hidden tool count"), Hidden.Num(), ExpectedHidden.Num());
+			for (const FName Tool : ExpectedHidden)
+			{
+				TestTrue(FString::Printf(TEXT("%s is hidden"), *Tool.ToString()), Hidden.Contains(Tool));
+			}
+		});
+
+		It(TEXT("Decides for every tool whether restricted hosts hide it"), [this]()
+		{
+			TStrongObjectPtr<USourceControlTestPermissionProvider> Provider(NewObject<USourceControlTestPermissionProvider>());
+			Provider->bRestricted = true;
+			const TSet<FName> Hidden(IToolsetProvider::Execute_GetToolsToHide(
+				GetDefault<USourceControlHelpers>(), TScriptInterface<IToolsetPermissionProvider>(Provider.Get())));
+			const TSet<FName> Visible(SourceControlHelpersSpecToolset::GetRestrictedVisibleTools());
+			TestTrue(TEXT("No tool is both hidden and visible"), Hidden.Intersect(Visible).IsEmpty());
+
+			const TSet<FName> Decided = Hidden.Union(Visible);
+			for (const FName Tool : SourceControlHelpersSpecToolset::GetAICallableTools())
+			{
+				TestTrue(FString::Printf(TEXT("%s is listed as hidden or visible"), *Tool.ToString()), Decided.Contains(Tool));
+			}
+		});
+
 		It(TEXT("Is registered with the toolset registrar while the module is loaded"), [this]()
 		{
 			if (!IModularFeatures::Get().IsModularFeatureAvailable(UE::Toolset::IToolsetRegistrar::ModularFeatureName))
@@ -2486,14 +2596,7 @@ void FSourceControlHelpersSpec::Define()
 #if WITH_EDITOR
 		It(TEXT("Exposes exactly the expected AICallable functions"), [this]()
 		{
-			TSet<FName> Actual;
-			for (TFieldIterator<UFunction> FunctionIt(USourceControlHelpers::StaticClass(), EFieldIterationFlags::None); FunctionIt; ++FunctionIt)
-			{
-				if (FunctionIt->HasMetaData(TEXT("AICallable")))
-				{
-					Actual.Add(FunctionIt->GetFName());
-				}
-			}
+			const TSet<FName> Actual = SourceControlHelpersSpecToolset::GetAICallableTools();
 			const TSet<FName> Expected = {
 				TEXT("GetAssetSourceControlState"),
 				TEXT("ListAssetRevisions"),

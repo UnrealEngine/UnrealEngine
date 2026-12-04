@@ -11,6 +11,7 @@
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
 #include "Internationalization/Text.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/TextProperty.h"
@@ -490,6 +491,8 @@ typedef class USourceControlHelpers SourceControlHelpers;
 /**
  * Editor source control common functionality.
  * Functions tagged AICallable are also exposed over MCP as the toolset "SourceControl.SourceControlHelpers".
+ * Restricted editors such as UEFN hide the sync, submit, branch and changelist editing tools, and the tools that
+ * download, load or delete files by path.
  *
  * @note Many of these source control methods use *smart* file strings which can be one of:
  *   - fully qualified path
@@ -514,7 +517,7 @@ class USourceControlHelpers : public UObject, public IToolsetProvider
 
 public:
 	//~ Begin IToolsetProvider
-	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End IToolsetProvider
 
 	/**
