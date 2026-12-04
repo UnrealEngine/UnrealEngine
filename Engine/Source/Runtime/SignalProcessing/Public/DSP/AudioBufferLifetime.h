@@ -56,7 +56,7 @@ namespace Audio
 		/** Row pool takes and gives on its shared lists since the last call, which restarts the count. Zero in shipping or without the pool. */
 		[[nodiscard]] SIGNALPROCESSING_API uint64 ConsumePoolSharedOps();
 
-		/** Rows the heap served because a reclaim held their list, since the last call. Zero in shipping or without the pool. */
+		/** Rows the heap served because a reclaim or a carve held their list, since the last call. Zero in shipping or without the pool. */
 		[[nodiscard]] SIGNALPROCESSING_API uint64 ConsumePoolHeapFallbacks();
 
 		/** Row takes that waited for another thread's carve, since the last call. Zero in shipping or without the pool. */

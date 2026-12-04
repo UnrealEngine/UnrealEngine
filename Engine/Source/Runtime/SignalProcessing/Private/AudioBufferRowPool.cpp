@@ -71,6 +71,9 @@ namespace Audio::AudioBufferRowPool
 		}
 #endif // !UE_BUILD_SHIPPING
 
+		// CPU pauses a take spends on another thread's carve before it falls back to the heap.
+		static constexpr int32 MaxCarveWaitSpins = 64;
+
 		static SIZE_T GetSlotBytes(const SIZE_T InNumBytes)
 		{
 			return Align(FMath::Max<SIZE_T>(InNumBytes, 1), PLATFORM_CACHE_LINE_SIZE);
@@ -83,6 +86,7 @@ namespace Audio::AudioBufferRowPool
 		{
 			FPlatformMemory::FPlatformVirtualMemoryBlock Block;
 			uint8* Base = nullptr;
+			SIZE_T Bytes = 0;
 		};
 
 		// Read by Free without the function-local static's guard.
@@ -93,7 +97,11 @@ namespace Audio::AudioBufferRowPool
 			static FReservation* Reservation = []()
 			{
 				FReservation* New = new FReservation();
-				New->Block = FPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(MaxRowSizes * ListReserveBytes);
+				// One page short of a multiple of 2 MB: some platforms back such a reservation with 2 MB pages, then fail any
+				// commit smaller than that, whatever GetCommitAlignment says. Short rather than over, since others round a
+				// reservation up to a power of two.
+				New->Bytes = MaxRowSizes * ListReserveBytes - FPlatformMemory::FPlatformVirtualMemoryBlock::GetVirtualSizeAlignment();
+				New->Block = FPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(New->Bytes);
 				New->Base = static_cast<uint8*>(New->Block.GetVirtualPointer());
 				GReservation.store(New, std::memory_order_release);
 				return New;
@@ -115,7 +123,9 @@ namespace Audio::AudioBufferRowPool
 				, SlotsPerPage(static_cast<int32>(CommitBytes / InSlotBytes))
 				, Block(GetReservation().Block)
 				, Base(GetReservation().Base + static_cast<SIZE_T>(InListIndex) * ListReserveBytes)
-				, MaxPages(static_cast<int32>(ListReserveBytes / CommitBytes))
+				// The last list's slice is the reservation's short end.
+				, MaxPages(static_cast<int32>(
+					FMath::Min(ListReserveBytes, GetReservation().Bytes - static_cast<SIZE_T>(InListIndex) * ListReserveBytes) / CommitBytes))
 				, Size(static_cast<SIZE_T>(MaxPages) * CommitBytes)
 			{
 			}
@@ -493,23 +503,22 @@ namespace Audio::AudioBufferRowPool
 
 			uint8* Refill()
 			{
-				// A reclaim holds the lock while it sorts every free slot of this size, at background priority, so a take doesn't
-				// wait for that: it gets a heap row, which Free tells apart. Anything else holding it is a short carve, waited out
-				// by retrying, since a reclaim can take the lock next and a blocking wait would then sit behind it.
+				// A take never waits on the lock: it gets a heap row, which Free tells apart. A reclaim holds the lock while it
+				// sorts every free slot of this size, at background priority. Anything else holding it is a carve, given a brief
+				// spin, since where threads of equal priority aren't time-sliced, a longer one can keep the carver off its core.
 				if (!CarveLock.TryLock())
 				{
-					bool bWaited = false;
+					int32 Spins = 0;
 					do
 					{
-						if (bReclaiming.load(std::memory_order_relaxed))
+						if (bReclaiming.load(std::memory_order_relaxed) || Spins == MaxCarveWaitSpins)
 						{
 							NoteHeapFallback();
 							return nullptr;
 						}
-						if (!bWaited)
+						if (Spins++ == 0)
 						{
 							NoteLockWait();
-							bWaited = true;
 						}
 						FPlatformProcess::Yield();
 					}

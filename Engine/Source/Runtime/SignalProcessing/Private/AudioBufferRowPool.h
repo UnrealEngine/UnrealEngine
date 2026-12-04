@@ -64,7 +64,7 @@ namespace Audio::AudioBufferRowPool
 	/** Pops and pushes on the shared lists, since the last call. Zero in shipping. */
 	[[nodiscard]] uint64 ConsumeSharedOps();
 
-	/** Rows that came from the heap because a reclaim or trim held their list, since the last call. Zero in shipping. */
+	/** Rows that came from the heap because a reclaim, trim or carve held their list, since the last call. Zero in shipping. */
 	[[nodiscard]] uint64 ConsumeHeapFallbacks();
 
 	/** Takes that waited for another thread's carve, since the last call. Zero in shipping. */
