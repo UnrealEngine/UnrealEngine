@@ -84,6 +84,42 @@ namespace UE::ConversationGraph
 		Private::ForEachLinked(Pin, Pin.LinkedTo, EGPD_Input, Visitor);
 	}
 
+	bool ReachesThroughOutputs(const UEdGraphNode& Start, const UEdGraphNode& Target, const TSet<UEdGraphNode*>* Within)
+	{
+		TSet<const UEdGraphNode*> Visited;
+		TArray<const UEdGraphNode*> Pending({ &Start });
+		while (!Pending.IsEmpty())
+		{
+			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			if (Node == &Target)
+			{
+				return true;
+			}
+			bool bAlreadyVisited = false;
+			Visited.Add(Node, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (!Pin || Pin->Direction != EGPD_Output)
+				{
+					continue;
+				}
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					UEdGraphNode* Next = Linked ? Linked->GetOwningNode() : nullptr;
+					if (Next && (!Within || Within->Contains(Next)))
+					{
+						Pending.Add(Next);
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	void ForEachOutgoingConversationNodeSorted(const UEdGraphPin& Pin, TFunctionRef<void(UConversationGraphNode*)> Visitor)
 	{
 		TArray<UEdGraphPin*> SortedPins = Pin.LinkedTo;

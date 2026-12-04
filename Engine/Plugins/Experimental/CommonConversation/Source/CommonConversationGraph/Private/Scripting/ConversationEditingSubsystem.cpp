@@ -879,48 +879,8 @@ namespace UE::ConversationGraph::Private
 		return true;
 	}
 
-	/**
-	 * Whether Target is reachable from Start through output links, reroute nodes included.
-	 * With Within, the walk past Start enters only nodes in it; without, every link is followed.
-	 */
-	bool ReachesThroughOutputs(const UEdGraphNode& Start, const UEdGraphNode& Target, const TSet<UEdGraphNode*>* Within = nullptr)
-	{
-		TSet<const UEdGraphNode*> Visited;
-		TArray<const UEdGraphNode*> Pending({ &Start });
-		while (!Pending.IsEmpty())
-		{
-			const UEdGraphNode* Node = Pending.Pop(EAllowShrinking::No);
-			if (Node == &Target)
-			{
-				return true;
-			}
-			bool bAlreadyVisited = false;
-			Visited.Add(Node, &bAlreadyVisited);
-			if (bAlreadyVisited)
-			{
-				continue;
-			}
-			for (const UEdGraphPin* Pin : Node->Pins)
-			{
-				if (!Pin || Pin->Direction != EGPD_Output)
-				{
-					continue;
-				}
-				for (const UEdGraphPin* Linked : Pin->LinkedTo)
-				{
-					UEdGraphNode* Next = Linked ? Linked->GetOwningNode() : nullptr;
-					if (Next && (!Within || Within->Contains(Next)))
-					{
-						Pending.Add(Next);
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-	// The editor's wire rules plus the subsystem's own cycle check: the schema's follows the first input link only and sits
-	// behind a cvar, so a script gets the editor's no-cycle rule over every link, whatever the cvar says.
+	// The editor's wire rules plus the subsystem's own cycle check: the schema's check sits behind a cvar, so a script gets the
+	// editor's no-cycle rule whatever the cvar says.
 	FConversationConnectionCheck CheckConnection(const FLinkEnds& Ends)
 	{
 		FConversationConnectionCheck Result;
@@ -1724,7 +1684,7 @@ TArray<UEdGraphNode*> UConversationEditingSubsystem::CopyGraphNodes(
 			for (const UEdGraphPin* Linked : Pin && Pin->Direction == EGPD_Output ? Pin->LinkedTo : TArray<UEdGraphPin*>())
 			{
 				if (Linked && Linked->GetOwningNode() && CopiedSet.Contains(Linked->GetOwningNode())
-					&& ConversationEditingPrivate::ReachesThroughOutputs(*Linked->GetOwningNode(), *Node, &CopiedSet))
+					&& UE::ConversationGraph::ReachesThroughOutputs(*Linked->GetOwningNode(), *Node, &CopiedSet))
 				{
 					ConversationEditingPrivate::Raise(FString::Printf(TEXT("The copied nodes form a cycle through %s; nothing was copied.")
 						, *ConversationEditingPrivate::NodeLabel(Node)));

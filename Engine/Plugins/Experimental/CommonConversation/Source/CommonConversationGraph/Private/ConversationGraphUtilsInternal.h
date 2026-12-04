@@ -4,11 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Templates/Function.h"
 
 class UClass;
 class UConversationDatabase;
 class UConversationGraphNode;
+class UEdGraphNode;
 class UEdGraphPin;
 struct FAssetData;
 struct FGraphNodeClassData;
@@ -16,8 +18,8 @@ struct FGraphNodeClassHelper;
 
 /**
  * Graph walks, asset gathers and compiled-data checks for the compiler, the schema and the editing subsystem; module-internal.
- * The compiler does not use the graph walks: they mirror its own (FConversationCompiler::ForeachConnectedOutgoingConversationNode),
- * so a change to one belongs in the other.
+ * The compiler does not use the ForEach*ConversationNode walks: they mirror its own
+ * (FConversationCompiler::ForeachConnectedOutgoingConversationNode), so a change to one belongs in the other.
  */
 namespace UE::ConversationGraph
 {
@@ -52,6 +54,13 @@ namespace UE::ConversationGraph
 	 * the same number of times from either end.
 	 */
 	void ForEachIncomingConversationNode(const UEdGraphPin& Pin, TFunctionRef<void(UConversationGraphNode*)> Visitor);
+
+	/**
+	 * Whether Target is reachable from Start through output links, reroute nodes included; true when Start is Target.
+	 * With Within, the walk past Start enters only nodes in it; without, every link is followed.
+	 * The walk tests for Target, not for revisits, so a node reached by two paths is not taken for a cycle.
+	 */
+	bool ReachesThroughOutputs(const UEdGraphNode& Start, const UEdGraphNode& Target, const TSet<UEdGraphNode*>* Within = nullptr);
 
 	/** The editor's cache of Conversation node classes, native and Blueprint, built on first use. */
 	FGraphNodeClassHelper& GetConversationClassCache();
