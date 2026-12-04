@@ -835,7 +835,7 @@ void TraceVoxels(
 			if (Coverage.bValid)
 			{
 				float TransparencyBeforeRadianceCache = TraceResult.Transparency;
-				// Extra AO, Skylight Leaking and fogging need hit distances further than what screen probes trace
+				// Skylight Leaking and fogging need hit distances further than what screen probes trace
 				float RadianceCacheHitDistance = TraceHitDistance;
 				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, RadianceCacheHitDistance);
 

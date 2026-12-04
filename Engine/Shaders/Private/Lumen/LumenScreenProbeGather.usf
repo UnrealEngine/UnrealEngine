@@ -861,15 +861,6 @@ float3 GetScreenProbeIrradiance(uint2 ScreenProbeAtlasCoord, float2 IrradiancePr
 	return ScreenProbeIrradianceWithBorder.SampleLevel(GlobalBilinearClampedSampler, AtlasUV, 0).xyz;
 }
 
-Texture2D<float> ScreenProbeExtraAOWithBorder;
-
-float GetScreenProbeExtraAO(uint2 ScreenProbeAtlasCoord, float2 IrradianceProbeUV)
-{
-	float2 IrradianceProbeUVCoord = IrradianceProbeUV * IRRADIANCE_PROBE_RES + 1.0f;
-	float2 AtlasUV = (ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeUVCoord) / (ScreenProbeAtlasBufferSize * IRRADIANCE_PROBE_WITH_BORDER_RES);
-	return ScreenProbeExtraAOWithBorder.SampleLevel(GlobalBilinearClampedSampler, AtlasUV, 0);
-}
-
 // Bias the important sampling of SampleBxDF(SHADING_TERM_SPECULAR, ....)
 float4 BiasBSDFImportantSample(float4 E)
 {
@@ -940,21 +931,6 @@ float3 InterpolateScreenProbeIrradiance(FScreenProbeSample ScreenProbeSample, fl
 #endif
 
 	return Irradiance;
-}
-
-float InterpolateScreenProbeExtraAO(FScreenProbeSample ScreenProbeSample, float3 WorldNormal)
-{
-	float2 IrradianceProbeUV = InverseEquiAreaSphericalMapping(WorldNormal);
-
-	float AO = GetScreenProbeExtraAO(ScreenProbeSample.AtlasCoord[0], IrradianceProbeUV) * ScreenProbeSample.Weights.x;
-
-#if !STOCHASTIC_PROBE_INTERPOLATION
-	AO += GetScreenProbeExtraAO(ScreenProbeSample.AtlasCoord[1], IrradianceProbeUV) * ScreenProbeSample.Weights.y;
-	AO += GetScreenProbeExtraAO(ScreenProbeSample.AtlasCoord[2], IrradianceProbeUV) * ScreenProbeSample.Weights.z;
-	AO += GetScreenProbeExtraAO(ScreenProbeSample.AtlasCoord[3], IrradianceProbeUV) * ScreenProbeSample.Weights.w;
-#endif
-
-	return AO;
 }
 
 uint ApplyMaterialAO;
@@ -1303,12 +1279,6 @@ void ScreenProbeIntegrateCS(
 				}
 			#endif // SHORT_RANGE_AO
 
-			#if SCREEN_PROBE_EXTRA_AO
-			{
-				AO = min(AO, InterpolateScreenProbeExtraAO(ScreenProbeSample, Material.WorldNormal));
-			}
-			#endif
-
 			const uint DiffuseIntegrationMethod = GetDiffuseIntegrationMethod(Material);
 
 			if (DiffuseIntegrationMethod == DIFFUSE_INTEGRATION_SPHERICAL_HARMONIC)
@@ -1345,7 +1315,7 @@ void ScreenProbeIntegrateCS(
 						float DirectionVisibility = 1.0f;
 					#endif
 
-					#if SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO
+					#if SHORT_RANGE_AO
 						float LVisibility = saturate(Evaluate(VisibleSG, BxDFSample.L) / Evaluate(HemisphereSG, BxDFSample.L));
 						// #lumen_todo: temporarily apply scalar AO at the end in order to match ApplyDuringIntegration 0 path better
 						//DirectionVisibility *= LVisibility;
@@ -1414,7 +1384,7 @@ void ScreenProbeIntegrateCS(
 							}
 							float DirectionalOcclusion = 1.0f;
 
-							#if SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO
+							#if SHORT_RANGE_AO
 								float LVisibility = saturate(Evaluate(VisibleSG, WorldConeDirection) / Evaluate(HemisphereSG, WorldConeDirection));
 								// #lumen_todo: temporarily apply scalar AO at the end in order to match ApplyDuringIntegration 0 path better
 								//DirectionalOcclusion *= LVisibility;
@@ -1559,7 +1529,7 @@ void ScreenProbeIntegrateCS(
 
 					float DirectionVisibility = 1.0f;
 
-					#if SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO
+					#if SHORT_RANGE_AO
 						float LVisibility = saturate(Evaluate(VisibleSG, BxDFSample.L) / Evaluate(HemisphereSG, BxDFSample.L));
 						DirectionVisibility *= LVisibility;
 					#endif

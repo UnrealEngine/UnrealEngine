@@ -57,7 +57,6 @@ namespace LumenScreenProbeGather
 	bool UseRadianceCacheSkyVisibility();
 	bool UseRejectBasedOnNormal();
 	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity);
-	bool UseScreenProbeExtraAO();
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	uint32 GetStateFrameIndex(const FSceneViewState* ViewState);
 	uint32 GetRequestedIntegrateDownsampleFactor();
@@ -120,8 +119,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER(float, ScreenProbeGatherMaxMip)
 	SHADER_PARAMETER(float, RelativeSpeedDifferenceToConsiderLightingMoving)
 	SHADER_PARAMETER(float, ScreenTraceNoFallbackThicknessScale)
-	SHADER_PARAMETER(float, ExtraAOMaxDistanceWorldSpace)
-	SHADER_PARAMETER(float, ExtraAOExponent)
 	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeight)
 	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeightFoliage)
 	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeightFallback)
@@ -168,7 +165,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeGatherParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenProbeRadianceSHAmbient)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ScreenProbeRadianceSHDirectional)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenProbeIrradianceWithBorder)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenProbeExtraAOWithBorder)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ScreenProbeMoving)
 END_SHADER_PARAMETER_STRUCT()
 

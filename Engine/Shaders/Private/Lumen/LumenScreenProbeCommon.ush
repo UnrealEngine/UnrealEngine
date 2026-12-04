@@ -52,9 +52,6 @@ uint ScreenProbeJitterIndex;
 uint2 ScreenProbeTileJitter;
 uint2 ScreenProbeHistoryTileJitter;
 
-float ExtraAOMaxDistanceWorldSpace; 
-float ExtraAOExponent;
-
 // Screen Probe GBuffers.  These are indexed by ScreenProbeAtlasCoord and adaptive probes are placed at the bottom of the texture.
 // Note: negative if unlit
 Texture2D<uint> ScreenProbeSceneDepth;
