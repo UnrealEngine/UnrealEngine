@@ -204,7 +204,8 @@ namespace Audio::AudioBufferLifetimePrivate
 		TEXT("au.AudioBuffer.PoisonRecycledRows"),
 		bPoisonRecycledRows,
 		TEXT("Dev only. Fill each recycled audio buffer row with NaN and free it after the next sweep instead of at once, so a stale ")
-		TEXT("sample pointer reads NaN rather than recycled audio. Costs up to two blocks' worth of extra row memory per table."),
+		TEXT("sample pointer reads NaN rather than recycled audio. Rows asked for uninitialized start as NaN too. Costs up to two ")
+		TEXT("blocks' worth of extra row memory per table."),
 		ECVF_Default);
 
 	// A quiet NaN, with a payload that is easy to spot in a debugger.
@@ -684,6 +685,13 @@ namespace Audio
 		{
 			FMemory::Memzero(Samples, NumBytes);
 		}
+#if !UE_BUILD_SHIPPING
+		else if (AudioBufferLifetimePrivate::bPoisonRecycledRows)
+		{
+			// A node that asks for Uninitialized and then reads a frame it didn't write reads NaN, not the last user's audio.
+			ArraySetToConstantInplace(MakeArrayView(Samples, NumFrames), BitCast<float>(AudioBufferLifetimePrivate::PoisonBits));
+		}
+#endif // !UE_BUILD_SHIPPING
 
 		// Claimed after the allocation so a growing row array cannot invalidate a caller's reference.
 		const int32 RowIndex = TakeFreeRow();
