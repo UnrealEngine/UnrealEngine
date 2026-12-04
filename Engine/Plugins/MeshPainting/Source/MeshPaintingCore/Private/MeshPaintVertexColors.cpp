@@ -11,6 +11,8 @@
 #include "Engine/StaticMesh.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "Math/GenericOctree.h"
+#include "MeshPaintAdapterFactory.h"
+#include "MeshPaintInstanceVertexColors.h"
 #include "MeshPaintSkeletalMeshPropagation.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -584,6 +586,37 @@ namespace UE::MeshPaintingCore
 		}
 
 		return bPerLODColors;
+	}
+
+	bool SetInstanceVertexColors(UStaticMeshComponent& InOutComponent, TConstArrayView<FColor> InLOD0Colors)
+	{
+		UStaticMesh* Mesh = InOutComponent.GetStaticMesh();
+		if (Mesh == nullptr || Mesh->GetRenderData() == nullptr || Mesh->GetRenderData()->LODResources.IsEmpty()
+			|| InLOD0Colors.IsEmpty() || Mesh->GetRenderData()->LODResources[0].GetNumVertices() != InLOD0Colors.Num())
+		{
+			return false;
+		}
+
+		// A copy, as the view may point into the colors the component is about to release.
+		const TArray<FColor> LOD0Colors(InLOD0Colors);
+
+		// Everything inside one re-register, so the scene proxy is rebuilt with every LOD's new colors.
+		FComponentReregisterContext ComponentReregisterContext(&InOutComponent);
+
+		const int32 NumLODs = Mesh->GetNumLODs();
+		InOutComponent.SetFlags(RF_Transactional);
+		InOutComponent.Modify();
+		InOutComponent.SetLODDataCount(NumLODs, NumLODs);
+		RemoveComponentInstanceVertexColors(InOutComponent);
+		SetInstanceColorDataForLOD(InOutComponent, 0, LOD0Colors);
+		InOutComponent.StaticMeshDerivedDataKey = Mesh->GetRenderData()->DerivedDataKey;
+
+		// The other LODs take LOD 0's colors through the nearest vertex remap, which also covers vertices LOD 0 doesn't have.
+		if (const TSharedPtr<IMeshPaintComponentAdapter> Adapter = FMeshPaintComponentAdapterFactory::CreateAdapterForMesh(&InOutComponent, 0))
+		{
+			ApplyVertexColorsToAllLODs(*Adapter, &InOutComponent);
+		}
+		return true;
 	}
 
 	void RemovePerLODColors(TConstArrayView<UMeshComponent*> InComponents)
