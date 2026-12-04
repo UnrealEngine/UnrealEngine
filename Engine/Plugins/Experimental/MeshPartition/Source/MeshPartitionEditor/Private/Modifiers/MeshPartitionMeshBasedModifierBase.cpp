@@ -149,10 +149,11 @@ bool UMeshBasedModifierBase::CopyStaticMesh(const UStaticMesh* StaticMesh, EMesh
 		UStaticMeshReadOnlyToolTarget::FGetMeshDescriptionOptions Options
 		{
 			.bAllowRecomputeNormals = bWantAttributes,
-			.bAllowRecomputeTangents = bWantAttributes
+			// Convert() below leaves bCopyTangents = false, so recomputing MikkTSpace tangents would be discarded.
+			.bAllowRecomputeTangents = false
 		};
 		const FMeshDescription* MeshDescription = UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(
-			StaticMesh, LODIndexToUse, UnusedCache);
+			StaticMesh, LODIndexToUse, UnusedCache, Options);
 
 		if (!MeshDescription)
 		{
