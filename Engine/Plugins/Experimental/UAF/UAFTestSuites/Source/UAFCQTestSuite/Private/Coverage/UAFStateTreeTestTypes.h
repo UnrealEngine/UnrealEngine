@@ -10,6 +10,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeEvaluatorBase.h"
+#include "BindableValue/UAFBindableOutputTypes.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "UAFStateTreeTestTypes.generated.h"
 
 USTRUCT()
@@ -38,6 +40,31 @@ struct FUAFSendEventTask : public FStateTreeTaskCommonBase
 
 	UPROPERTY()
 	int32 SendOnTick = 3;
+};
+
+// The State Tree compile rejects a task without instance data.
+USTRUCT()
+struct FUAFTestBindableTaskInstanceData
+{
+	GENERATED_BODY()
+};
+
+// Test-only task holding a read binding and a write binding, for the tests of the binding walk over State Tree tasks.
+// No UAF State Tree task holds either kind.
+USTRUCT(meta = (DisplayName = "UAF Cov Bindable Task (test)", Hidden))
+struct FUAFTestBindableTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FUAFTestBindableTaskInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	UPROPERTY(EditAnywhere, Category = Test)
+	FBindableFloat Input;
+
+	UPROPERTY(EditAnywhere, Category = Test)
+	FBindableOutputFloat Output;
 };
 
 // Test-only evaluator: UAF State Tree schemas disallow evaluators, so this must be stripped by schema validation.

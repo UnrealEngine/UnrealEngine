@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Param/ParamType.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Misc/NotNull.h"
 #include "WorkspaceNavigation.h"
@@ -21,7 +22,6 @@ class UStruct;
 class UScriptStruct;
 class FProperty;
 struct FAnimNextFunctionReference;
-struct FAnimNextParamType;
 struct FBindableValueBase;
 struct FBindableOutputBase;
 struct FUAFOutputPropertyBinding;
@@ -100,9 +100,12 @@ namespace UE::UAF::UncookedOnly
 		FAnimNextVariableReference Reference;
 
 		// The owning object that holds this reference (URigVMVariableNode for a node ref, the pin-hosting node or live UObject for a binding ref).
+		// The asset, for a reference that ForEachOtherVariableReference reports.
 		const UObject* OwningObject = nullptr;
 
 		// Location within OwningObject: a property path for binding refs, a value-pin path for variable-node refs.
+		// A display path, such as "Run.Variable", for a reference that ForEachOtherVariableReference reports.
+		// It is also the details path that compile messages focus when BuildNavigationRequest is unset.
 		FString ReferencePath;
 
 		// The specific bindable instance a binding ref is held by.
@@ -110,7 +113,29 @@ namespace UE::UAF::UncookedOnly
 		const FBindableOutputBase* OwningOutput = nullptr;
 
 		// How the reference is used (Read/Write), for export.
+		// For a reference that ForEachOtherVariableReference reports, the compile checks a Write as a write binding and anything else as a read binding.
 		EAnimNextExportedVariableFlags Flags = {};
+
+		// The members below describe a reference that UUAFRigVMAssetEditorData::ForEachOtherVariableReference reports, such as a State Tree task's target variable.
+		// UUAFRigVMAssetEditorData::SetVariableReferenceAtSite writes a new reference to that site, and the compile checks the reference like a binding.
+
+		// The node holding the reference, when OwningObject holds several.
+		// Binding and variable-node sites leave NodeID unset, so a valid NodeID with no OwningBindable or OwningOutput marks a reported reference.
+		FGuid NodeID;
+
+		// Type of the value written to or read from the variable.
+		// The compile skips the type check when ValueType is invalid.
+		FAnimNextParamType ValueType;
+
+		// What holds the reference, for compile messages, e.g. "Set Variable in state 'Run'".
+		FText Description;
+
+		// False for a reference that never runs, such as a disabled task's.
+		// ForEachVariableReference still reports the reference for export and replace, but the compile skips it.
+		bool bCheckOnCompile = true;
+
+		// Optional. When unset, compile messages link to OwningObject's details.
+		TFunction<TInstancedStruct<FWorkspaceNavigationRequest>()> BuildNavigationRequest;
 	};
 
 	using FVariableReferenceVisitor = TFunctionRef<void(const FUAFVariableReferenceSite&)>;

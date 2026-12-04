@@ -701,8 +701,22 @@ protected:
 	// Reports each binding property whose type is InMatchType or a subtype
 	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const;
 
-	// Read-only walk of all variable references (nodes + bindable bindings)
+	// Read-only walk of all variable references: variable nodes, bindings, then the references ForEachOtherVariableReference reports.
+	// The walk also reports references that never run, so find and replace still reaches them.
 	UE_API void ForEachVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const;
+
+	// Reports the variable references a derived asset type holds outside variable nodes and bindings, such as a State Tree task's target variable.
+	// The compile checks each reference the way it checks a binding, as a read or a write.
+	// Overrides call Super, and fill the FUAFVariableReferenceSite members that SetVariableReferenceAtSite needs to find the reference again.
+	virtual void ForEachOtherVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const {}
+
+	// Writes InNewRef to a reference that ForEachOtherVariableReference reports.
+	// FUtils::SetVariableReference offers every site that isn't on a variable node, before it tries bindings.
+	// A None InNewRef clears the reference.
+	// Returns false for a site this asset type didn't report, so the caller falls back to the bindings.
+	// Overrides call Super first.
+	// Without undo, an override still marks the edited object's package dirty, so the edit is saved.
+	virtual bool SetVariableReferenceAtSite(const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& InSite, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo) { return false; }
 
 	// Resolves the bindable at InSite, applying InMutate - returns true if handled.
 	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo);
@@ -979,16 +993,14 @@ protected:
 	// Called during compilation to generate wrapper events for natively-callable RigVM functions
 	UE_API void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
 
-	// Walks every binding in this asset during compilation, outputting warnings for any validation failure
+	// Walks every binding, and every variable reference held outside variable nodes and bindings, during compilation.
+	// Reports each validation failure through ReportBindingDiagnostic.
 	UE_API void ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const;
-
-	// Called at the end of ValidateBindings, for variable references the binding walk does not visit (e.g. node instance data)
-	virtual void ValidateOtherVariableReferences(const FAnimNextRigVMAssetCompileContext& InContext) const {}
 
 	// Reports a binding or reference validation failure during compilation.
 	// The message links to InSite when it can be navigated to, otherwise to InSite's owning object.
 	// Without a link, any severity other than Error is reported as a Warning.
-	UE_API void ReportBindingDiagnostic(const FAnimNextRigVMAssetCompileContext& InContext, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity = EMessageSeverity::Warning) const;
+	void ReportBindingDiagnostic(const FAnimNextRigVMAssetCompileContext& InContext, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity = EMessageSeverity::Warning) const;
 
 	// Reports every binding property of type T (FBindableValueBase default; or FUAFPropertyBinding / FAnimNextFunctionReference) bound anywhere in this asset, with its binding-site.
 	template<typename T = FBindableValueBase>

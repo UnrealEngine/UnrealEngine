@@ -2999,6 +2999,11 @@ void FUtils::SetVariableReference(UUAFRigVMAssetEditorData* InEditorData, const 
 	}
 	else if (InEditorData)
 	{
+		if (InEditorData->SetVariableReferenceAtSite(InSite, InNewRef, bSetupUndoRedo))
+		{
+			return;
+		}
+
 		FUAFBindingSite BindingSite;
 		BindingSite.OwningObject = OwningObject;
 		BindingSite.PropertyPath = InSite.ReferencePath;
@@ -3172,9 +3177,9 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	TArray<FAssetData> AssetDatas;
 	FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssets(AssetFilter, AssetDatas);
 
-	// Bindable-era exports miss only migrated write bindings, so they still match most references without a load.
+	// Bindable-era exports miss only migrated write bindings and State Tree tasks, so they still match most references without a load.
 	const FUAFAssetRegistryDataVersion::Type RequiredVersion = bForceLoadAssets
-		? FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings
+		? FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeStateTreeTasks
 		: FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables;
 
 	TArray<UUAFRigVMAssetEditorData*> EditorDataRequiringReplacing;
@@ -3202,8 +3207,8 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 
 		if (!bReferencesVariable)
 		{
-			// A stale unloaded asset can still hold a write-binding reference.
-			if (!AssetData.IsAssetLoaded() && GetAssetRegistryDataVersion(AssetData) < FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeOutputBindings)
+			// A stale unloaded asset can still hold a write-binding or State Tree task reference.
+			if (!AssetData.IsAssetLoaded() && GetAssetRegistryDataVersion(AssetData) < FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeStateTreeTasks)
 			{
 				SkippedAssets.Add(AssetData.GetSoftObjectPath());
 			}
