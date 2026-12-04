@@ -1519,6 +1519,17 @@ void FVulkanDevice::PrepareForDestroy()
 	WaitUntilIdle();
 }
 
+void FVulkanDevice::ReleasePendingResources()
+{
+	ImmediateContext->ReleasePendingState();
+
+	if (TransientHeapCache)
+	{
+		delete TransientHeapCache;
+		TransientHeapCache = nullptr;
+	}
+}
+
 void FVulkanDevice::Destroy()
 {
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
@@ -1532,18 +1543,6 @@ void FVulkanDevice::Destroy()
 		}
 	}
 #endif
-
-	// Release pending state that might hold references to RHI resources before we do final FlushPendingDeletes
-	ImmediateContext->ReleasePendingState();
-
-	if (TransientHeapCache)
-	{
-		delete TransientHeapCache;
-		TransientHeapCache = nullptr;
-	}
-
-	// Flush all pending deletes before destroying the device and any Vulkan context objects.
-	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	delete DescriptorSetCache;
 	DescriptorSetCache = nullptr;
