@@ -4032,11 +4032,14 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 		Revision = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
 		if (Revision.IsEmpty())
 		{
-			if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revision))
+			FString RevisionLocal;
+			FString RevisionRemote;
+			if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, RevisionLocal, RevisionRemote))
 			{
 				OutContext.bCommandSuccessful = false;
 				return OutContext.bCommandSuccessful;
 			}
+			Revision = RevisionRemote.IsEmpty() ? RevisionLocal : RevisionRemote;
 		}
 		ensureMsgf(Revision != FString(), TEXT("This should not happen."));
 
@@ -7460,11 +7463,14 @@ bool FLoreBranchMergeWorker::ExecuteRepository(const FRepositoryInputContext& In
 	FString Revision = Operation->GetRevision();
 	if (Revision.IsEmpty())
 	{
-		if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, Operation->GetBranch(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revision))
+		FString RevisionLocal;
+		FString RevisionRemote;
+		if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, Operation->GetBranch(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, RevisionLocal, RevisionRemote))
 		{
 			OutContext.bCommandSuccessful = false;
 			return OutContext.bCommandSuccessful;
 		}
+		Revision = RevisionRemote.IsEmpty() ? RevisionLocal : RevisionRemote;
 		ensureMsgf(Revision != FString(), TEXT("This should not happen."));
 	}
 

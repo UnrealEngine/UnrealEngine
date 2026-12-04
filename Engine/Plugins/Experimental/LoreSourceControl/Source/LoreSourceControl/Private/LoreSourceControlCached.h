@@ -40,6 +40,18 @@ FString GetUserName();
 bool GetLocalRewound(const FString& InRepositoryRoot);
 
 /**
+ * Gets the *** cached *** local ahead state for the given repository root.
+ * This means there are local revisions that have not been pushed.
+ */
+bool GetLocalAhead(const FString& InRepositoryRoot);
+
+/**
+ * Gets the *** cached *** remote ahead state for the given repository root.
+ * This means there are remote revisions that have not been synced.
+ */
+bool GetRemoteAhead(const FString& InRepositoryRoot);
+
+/**
  * Gets the *** cached *** remote available state for the given repository root.
  */
 bool GetRemoteAvailable(const FString& InRepositoryRoot);

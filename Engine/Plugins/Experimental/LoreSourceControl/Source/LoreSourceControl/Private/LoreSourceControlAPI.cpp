@@ -153,6 +153,8 @@ static FString UserId;
 static FString UserName;
 
 static TMap<FString, bool> LocalRewound;
+static TMap<FString, bool> LocalAhead;
+static TMap<FString, bool> RemoteAhead;
 
 static TMap<FString, bool> RemoteAvailable;
 static TMap<FString, bool> RemoteAuthorized;
@@ -1714,6 +1716,8 @@ struct FRepositoryStatusRevisionCache
 		RemoteHeadRevisionNumber = InEvent.GetRevisionRemoteNumber();
 		bRemoteAvailable = InEvent.IsRemoteAvailable();
 		bRemoteAuthorized = InEvent.IsRemoteAuthorized();
+		bLocalAhead = InEvent.IsLocalAhead();
+		bRemoteAhead = InEvent.IsRemoteAhead();
 	}
 
 	void Apply(const FString& InRepositoryRoot) const
@@ -1733,6 +1737,8 @@ struct FRepositoryStatusRevisionCache
 			LoreSourceControlCached::CurrentRevisionId.Emplace(InRepositoryRoot, CurrentRevisionId);
 			LoreSourceControlCached::RemoteAvailable.Emplace(InRepositoryRoot, bRemoteAvailable);
 			LoreSourceControlCached::RemoteAuthorized.Emplace(InRepositoryRoot, bRemoteAuthorized);
+			LoreSourceControlCached::LocalAhead.Emplace(InRepositoryRoot, bLocalAhead);
+			LoreSourceControlCached::RemoteAhead.Emplace(InRepositoryRoot, bRemoteAhead);
 		}
 		LoreSourceControlCached::Lock.Unlock();
 
@@ -1759,6 +1765,8 @@ struct FRepositoryStatusRevisionCache
 
 	bool bRemoteAvailable = true;
 	bool bRemoteAuthorized = true;
+	bool bLocalAhead = false;
+	bool bRemoteAhead = false;
 };
 
 struct FBranchInfoCache
@@ -3228,7 +3236,8 @@ bool RunBranchHead(
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
-	FString& OutRevision)
+	FString& OutRevisionLocal,
+	FString& OutRevisionRemote)
 {
 	// Update the branch cache with the remote head revision.
 	FLoreSourceControlBranchPtr Description;
@@ -3259,18 +3268,10 @@ bool RunBranchHead(
 		}
 	}
 
-	if (Description->HeadRemote != FString())
-	{
-		OutRevision = Description->HeadRemote;
-		return true;
-	}
-	if (Description->HeadLocal != FString())
-	{
-		OutRevision = Description->HeadLocal;
-		return true;
-	}
+	OutRevisionLocal = Description->HeadLocal;
+	OutRevisionRemote = Description->HeadRemote;
 
-	return false;
+	return OutRevisionLocal != FString() || OutRevisionRemote != FString();
 }
 
 bool RunBranchStatus(
@@ -4559,6 +4560,7 @@ bool RunBranchPush(
 		}
 	}
 
+	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
 	return true;
 }
 
@@ -4616,6 +4618,7 @@ bool RunBranchReset(
 		UpdateBranchCache(InRepositoryRoot, Branch, Revision, FString());
 	}
 
+	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
 	return true;
 }
 
@@ -4749,6 +4752,8 @@ bool RunBranchSwitch(
 		LoreSourceControlCached::StagedRevisionId.Emplace(InRepositoryRoot, FString());
 		LoreSourceControlCached::MergedRevisionId.Emplace(InRepositoryRoot, FString());
 		LoreSourceControlCached::MergedParentRevisionId.Emplace(InRepositoryRoot, FString());
+		LoreSourceControlCached::LocalAhead.Emplace(InRepositoryRoot, false);
+		LoreSourceControlCached::RemoteAhead.Emplace(InRepositoryRoot, false);
 	}
 	LoreSourceControlCached::Lock.Unlock();
 
@@ -4758,6 +4763,7 @@ bool RunBranchSwitch(
 	UpdateUnsavedChangesCache(InRepositoryRoot, TArray<FString>(), TSet<FString>()); // Reset unsaved changes.
 	UpdateDirectoryChangesCache(InRepositoryRoot, TArray<FString>(), TSet<FString>()); // Reset directory changes.
 
+	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
 	return true;
 }
 
@@ -7110,6 +7116,7 @@ bool RunRevisionCommit(
 		UpdateBranchCache(InRepositoryRoot, BranchId, OutCreatedRevisionId, FString());
 	}
 
+	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
 	return true;
 }
 
@@ -8665,6 +8672,8 @@ void Reset()
 	UserId.Empty();
 	UserName.Empty();
 //	LocalRewound.Empty();
+	LocalAhead.Empty();
+	RemoteAhead.Empty();
 	RemoteAvailable.Empty();
 	RemoteAuthorized.Empty();
 	LocalRepositoryId.Empty();
@@ -8723,6 +8732,28 @@ bool GetLocalRewound(const FString& InRepositoryRoot)
 	if (bool* bLocalRewound = LocalRewound.Find(InRepositoryRoot))
 	{
 		return *bLocalRewound;
+	}
+	return false;
+}
+
+bool GetLocalAhead(const FString& InRepositoryRoot)
+{
+	FScopeLock ScopedLock(&Lock);
+
+	if (bool* bLocalAhead = LocalAhead.Find(InRepositoryRoot))
+	{
+		return *bLocalAhead;
+	}
+	return false;
+}
+
+bool GetRemoteAhead(const FString& InRepositoryRoot)
+{
+	FScopeLock ScopedLock(&Lock);
+
+	if (bool* bRemoteAhead = RemoteAhead.Find(InRepositoryRoot))
+	{
+		return *bRemoteAhead;
 	}
 	return false;
 }

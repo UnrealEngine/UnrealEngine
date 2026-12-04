@@ -137,7 +137,8 @@ bool RunBranchHead(
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
-	FString& OutRevision
+	FString& OutRevisionLocal,
+	FString& OutRevisionRemote
 );
 
 bool RunBranchReset(
