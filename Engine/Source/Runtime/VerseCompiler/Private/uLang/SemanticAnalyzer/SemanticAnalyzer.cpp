@@ -13357,7 +13357,7 @@ private:
                                                        const CDataDefinition* DataDefinition)
     {
         DataDefinition = DataDefinition->GetPrototypeDefinition();
-        ULANG_ASSERT(DataDefinition->CanBeAccessedFromPredicts());
+        ULANG_ASSERT(DataDefinition->HasPredictsAttribute());
 
 
         ULANG_ASSERT(_Context._Scope);
@@ -13928,16 +13928,12 @@ private:
                 Context,
                 Move(Qualifier)));
 
-            if (DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class
-                && !DataDefinition->_EnclosingScope.AsClass()->IsStruct()
-                && ExprCtx.SetContext == NotInSetContext)
+            // Clients only receive <predicts> fields; module-scoped vars are per-process and never replicated.
+            // Reads and writes (including `set` targets and compound assignments) are checked here alike.
+            if (DataDefinition->IsModuleScopedVar()
+                || (DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class && !DataDefinition->HasPredictsAttribute()))
             {
-                SEffectSet RequiredEffects = EffectSets::Dictates;
-                if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
-                {
-                    RequiredEffects &= ~EffectSets::Dictates;
-                }
-                RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "data read");
+                RequireEffects(*Result, EffectSets::Dictates, ExprCtx.AllowedEffects, "data access");
             }
 
             if (DataDefinition->IsVar())
@@ -13956,7 +13952,7 @@ private:
                 const bool bIsPredictsAccess =
                     _BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM
                     && _Context._Function
-                    && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
+                    && DataDefinition->GetPrototypeDefinition()->HasPredictsAttribute()
                     && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
 
                 if (ExprCtx.SetContext == InSetContext && bIsPredictsAccess)
@@ -13995,16 +13991,6 @@ private:
                         AppendGlitch(*Result, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
                     }
                 });
-
-                if (!DataDefinition->HasPredictsAttribute()
-                    && DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class)
-                {
-                    const CClass& EnclosingClass = static_cast<const CClass&>(DataDefinition->_EnclosingScope);
-                    if (EnclosingClass.IsStruct())
-                    {
-                        RequireEffects(*Result, EEffect::dictates, ExprCtx.AllowedEffects, "struct member read");
-                    }
-                }
             }
 
             // Explicit `Move` required because conversion constructor is required.
@@ -22821,101 +22807,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------
-    bool IsLocalVar(const CDataDefinition& Def)
-    {
-        if (!Def.IsVar())
-        {
-            return false;
-        }
-
-        for (CScope* Scope = &Def._EnclosingScope; Scope; Scope = Scope->GetParentScope())
-        {
-            const CScope::EKind Kind = Scope->GetKind();
-            if (Kind == CScope::EKind::ControlScope)
-            {
-                continue;
-            }
-            else if (Kind == CScope::EKind::Function)
-            {
-                return true;
-            }
-
-            break;
-        }
-
-        return false;
-    }
-
-    bool IsLocalVarAssignmentLhs(const CExprAssignment& Assignment)
-    {
-        // nb: this function is currently too strict (eg. if we support first-class var references,
-        //     it will return `false` for locally-decidable references-to-locals, passed-in
-        //     references to locals from outer scopes, etc.), but its strictness can be relaxed over
-        //     time without breaking backcompat
-
-        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
-        if (!SetExpr)
-        {
-            return false;
-        }
-
-        const CExpressionBase* Operand = RemoveSubscripts(SetExpr->Operand(), *_Program);
-
-        auto PtrToRef = AsNullable<CExprPointerToReference>(Operand);
-        if (!PtrToRef)
-        {
-            return false;
-        }
-
-        auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
-        if (!IdentifierData)
-        {
-            return false;
-        }
-
-        return IsLocalVar(IdentifierData->_DataDefinition);
-    }
-
-    bool IsPredictsVarLhs(const CExprAssignment& Assignment)
-    {
-        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
-        if (!SetExpr)
-        {
-            return false;
-        }
-
-        if (_BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM)
-        {
-            auto Invocation = AsNullable<CExprInvocation>(SetExpr->Operand());
-            if (!Invocation)
-            {
-                return false;
-            }
-
-            auto IdentifierFunc = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
-            if (!IdentifierFunc)
-            {
-                return false;
-            }
-
-            return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
-        }
-        else
-        {
-            auto Deref = AsNullable<CExprPointerToReference>(SetExpr->Operand());
-            if (!Deref)
-            {
-                return false;
-            }
-
-            auto IdentifierData = AsNullable<CExprIdentifierData>(Deref->Operand());
-            ULANG_ASSERT(IdentifierData);
-
-            return IdentifierData->_DataDefinition.GetPrototypeDefinition()->CanBeAccessedFromPredicts();
-        }
-    }
-    
-    //-------------------------------------------------------------------------------------------
     struct SCustomAccessorClassVarLhs
     {
         TSPtr<CExprPointerToReference> PointerToReference;
@@ -23283,12 +23174,8 @@ private:
                 Assignment.SetRhs(Move(NewRhs.AsRef()));
             }
 
-            SEffectSet RequiredEffects = EffectSets::Transacts;
-            if (IsPredictsVarLhs(Assignment) || IsLocalVarAssignmentLhs(Assignment))
-            {
-                RequiredEffects &= ~EffectSets::Dictates;
-            }
-            RequireEffects(Assignment, RequiredEffects, ExprCtx.AllowedEffects, "assignment");
+            // The assigned data definition's <dictates> requirement is checked when its identifier is resolved.
+            RequireEffects(Assignment, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, "assignment");
 
             Assignment.SetResultType(LhsReferenceType->PositiveValueType());
             return nullptr;

@@ -166,11 +166,6 @@ bool CDataDefinition::HasPredictsExternAttribute() const
     return GetBaseOverriddenDefinition().SelfHasPredictsExternAttribute();
 }
 
-bool CDataDefinition::CanBeAccessedFromPredicts() const
-{
-    return HasPredictsAttribute();
-}
-
 void CDataDefinition::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
 {
     TSRef<CDataDefinition> InstDataMember = InstPositiveScope.CreateDataDefinition(GetName());
