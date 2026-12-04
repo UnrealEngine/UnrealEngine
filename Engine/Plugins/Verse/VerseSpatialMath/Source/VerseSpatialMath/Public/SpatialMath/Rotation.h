@@ -58,6 +58,9 @@ struct TStructOpsTypeTraits<FVRotation> : public TStructOpsTypeTraitsBase2<FVRot
 	};
 };
 
+// The VerseVM persists a rotation by reading and writing the FQuat at its start (see Verse::RotationToPersistentJson).
+static_assert(STRUCT_OFFSET(FVRotation, Quaternion) == 0);
+
 // Only used to do the custom SerializeFromMismatchedTag 
 USTRUCT()
 struct FVerseRotation_Deprecated_Copy

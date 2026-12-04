@@ -7,7 +7,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @doc("A combination of scale, rotation, and translation, applied in that order.")
 @replicatable
 @import_as("/*.FVTransform")
-transform<native><public> := struct<concrete><computes><predicts><uht_comparable>:
+transform<native><public> := struct<concrete><computes><persistable><predicts><uht_comparable>:
     @editable
     @doc("The location of this `transform`.")
     Translation<native><public><predicts>:vector3 := vector3{Forward:=0.0,Left:=0.0,Up:=0.0}

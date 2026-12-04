@@ -5,6 +5,7 @@
 #include "VerseVM/VVMClass.h"
 
 #include "AutoRTFM.h"
+#include "Math/Quat.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/VersePath.h"
 #include "UObject/Class.h"
@@ -2027,6 +2028,12 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 			VNativeConstructorWrapper& Wrapper = NewNativeStruct(Context);
 			VNativeStruct& Object = Wrapper.WrappedObject().StaticCast<VNativeStruct>();
 			if (!SetFieldsAndConstruct(Context, *this, Wrapper, Object, Fields, Format))
+			{
+				return VValue();
+			}
+			// `rotation` has no Verse fields, so it is persisted as its native FQuat (see `VObject::ToJSONImpl`).
+			if (bPersistence && ClassArchetype.NumEntries == 0 && IsRotation(*this)
+				&& !RotationFromPersistentJson(**JsonObject, *static_cast<FQuat*>(Object.GetStruct())))
 			{
 				return VValue();
 			}

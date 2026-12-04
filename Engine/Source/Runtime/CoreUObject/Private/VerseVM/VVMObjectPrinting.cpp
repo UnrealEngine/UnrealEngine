@@ -5,9 +5,11 @@
 #include "Containers/Utf8String.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Math/Quat.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/Object.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMClass.h"
@@ -16,7 +18,11 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeConstructorWrapper.h"
 #include "VerseVM/VVMNativeString.h"
+#include "VerseVM/VVMNamedType.h"
+#include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMObject.h"
+#include "VerseVM/VVMPersistence.h"
+#include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -196,6 +202,13 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 	}
 
 	VEmergentType* EmergentType = GetEmergentType();
+	// `rotation` has no Verse fields, so its data is only in its native FQuat.
+	if (Format == EValueJSONFormat::Persistence && IsA<VNativeStruct>() && EmergentType->Shape->GetNumFields() == 0
+		&& IsRotation(EmergentType->Type->StaticCast<VNamedType>()))
+	{
+		const FQuat& Quaternion = *static_cast<const FQuat*>(StaticCast<VNativeStruct>().GetStruct());
+		return MakeShared<FJsonValueObject>(RotationToPersistentJson(Quaternion));
+	}
 	for (auto I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
 	{
 		if (I->Value.IsMethod())

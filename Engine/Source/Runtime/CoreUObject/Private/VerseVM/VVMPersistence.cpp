@@ -3,6 +3,11 @@
 #include "VerseVM/VVMPersistence.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Math/Quat.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "Misc/StringBuilder.h"
+#include "VerseVM/VVMNamedType.h"
+#endif
 
 namespace Verse
 {
@@ -59,5 +64,60 @@ TSharedPtr<FJsonObject> MigrateVector3AsPositionJson(const FJsonObject& JsonObje
 	Migrated->SetField(ShortNameToFieldName(TEXT("Up")), MakeShared<FJsonValueNumber>(Up));
 	return Migrated;
 }
+
+TSharedRef<FJsonObject> RotationToPersistentJson(const FQuat& Quaternion)
+{
+	TSharedRef<FJsonObject> QuaternionJsonObject = MakeShared<FJsonObject>();
+	QuaternionJsonObject->SetField(ShortNameToFieldName(TEXT("X")), MakeShared<FJsonValueNumber>(Quaternion.X));
+	QuaternionJsonObject->SetField(ShortNameToFieldName(TEXT("Y")), MakeShared<FJsonValueNumber>(Quaternion.Y));
+	QuaternionJsonObject->SetField(ShortNameToFieldName(TEXT("Z")), MakeShared<FJsonValueNumber>(Quaternion.Z));
+	QuaternionJsonObject->SetField(ShortNameToFieldName(TEXT("W")), MakeShared<FJsonValueNumber>(Quaternion.W));
+	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	JsonObject->SetField(ShortNameToFieldName(TEXT("Quaternion")), MakeShared<FJsonValueObject>(MoveTemp(QuaternionJsonObject)));
+	return JsonObject;
+}
+
+bool RotationFromPersistentJson(const FJsonObject& JsonObject, FQuat& Quaternion)
+{
+	TOptional<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>> JsonValues = MapFromPersistentJson(JsonObject);
+	if (!JsonValues)
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonValue>* QuaternionJsonValue = JsonValues->Find(TEXT("Quaternion"));
+	if (!QuaternionJsonValue)
+	{
+		return true;
+	}
+	const TSharedPtr<FJsonObject>* QuaternionJsonObject;
+	if (!(*QuaternionJsonValue)->TryGetObject(QuaternionJsonObject))
+	{
+		return false;
+	}
+	TOptional<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>> ComponentJsonValues = MapFromPersistentJson(**QuaternionJsonObject);
+	if (!ComponentJsonValues)
+	{
+		return false;
+	}
+	// A missing component keeps its value, as a missing field of any other struct does.
+	auto ReadComponent = [&ComponentJsonValues](const TCHAR* ComponentName, double& OutComponent)
+	{
+		const TSharedPtr<FJsonValue>* ComponentJsonValue = ComponentJsonValues->Find(ComponentName);
+		return !ComponentJsonValue || (*ComponentJsonValue)->TryGetNumber(OutComponent);
+	};
+	return ReadComponent(TEXT("X"), Quaternion.X)
+		&& ReadComponent(TEXT("Y"), Quaternion.Y)
+		&& ReadComponent(TEXT("Z"), Quaternion.Z)
+		&& ReadComponent(TEXT("W"), Quaternion.W);
+}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+bool IsRotation(const VNamedType& Type)
+{
+	TUtf8StringBuilder<64> ScopeName;
+	Type.AppendScopeName(ScopeName);
+	return ScopeName.ToView() == "/Verse.org/SpatialMath/rotation";
+}
+#endif
 
 } // namespace Verse

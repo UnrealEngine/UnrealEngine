@@ -119,13 +119,20 @@ static bool IsVerseVector3(const UStruct* Struct)
 
 static TOptional<FString> PropertyToShortName(const FProperty* Property)
 {
-	return NameToShortName(Property->GetName());
+	return PropertyNameToShortName(Property->GetName());
 }
 
 static bool IsStructPaddingDummy(const FProperty* Property)
 {
 	static FName StructPaddingDummyName{TEXT("$StructPaddingDummy")};
 	return Property->GetFName() == StructPaddingDummyName;
+}
+
+// Padding is not data. Editor-only data would make a value saved in the editor differ from the same value saved by a cooked server,
+// and the VerseVM leaves it out too.
+static bool IsSkippedField(const FProperty* Property)
+{
+	return IsStructPaddingDummy(Property) || Property->IsEditorOnlyProperty();
 }
 
 FPersistentContext MakePersistentContext()
@@ -147,7 +154,7 @@ AUTORTFM_DISABLE_IF(WITH_VERSE_VM) static bool ToPersistentJson(
 	{
 		FProperty* FieldProperty = *I;
 		check(FieldProperty != nullptr);
-		if (IsStructPaddingDummy(FieldProperty))
+		if (IsSkippedField(FieldProperty))
 		{
 			continue;
 		}
@@ -428,7 +435,7 @@ static bool FromPersistentJson(
 		FProperty* FieldProperty = *I;
 		check(FieldProperty != nullptr);
 		void* FieldValue = FieldProperty->ContainerPtrToValuePtr<void>(Value);
-		if (IsStructPaddingDummy(FieldProperty))
+		if (IsSkippedField(FieldProperty))
 		{
 			continue;
 		}

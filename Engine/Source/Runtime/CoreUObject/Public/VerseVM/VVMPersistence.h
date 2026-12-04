@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Dom/JsonObject.h"
+#include "Math/MathFwd.h"
 #include "Templates/Function.h"
 #include "VerseVM/VVMValue.h"
 
@@ -46,6 +47,34 @@ TOptional<TArg> NameToShortName(TArg PropertyName)
 	}
 	return PropertyName.RightChop(Index + 1);
 }
+
+// The persisted short name of a property: the Verse name of a mangled Verse property, or the property name itself for a
+// field of a native type that is not a Verse type, such as the X of the FQuat in `/Verse.org/SpatialMath/rotation`.
+template <typename TArg>
+TArg PropertyNameToShortName(TArg PropertyName)
+{
+	if (TOptional<TArg> ShortName = NameToShortName(PropertyName))
+	{
+		return *ShortName;
+	}
+	return PropertyName;
+}
+
+// `/Verse.org/SpatialMath/rotation` has no Verse fields. Both VMs persist it as its native FQuat, in UE's X/Y/Z/W:
+// `{"x_Quaternion":{"x_X":0,"x_Y":0,"x_Z":0,"x_W":1}}`. The BPVM writes that by reflection. The VerseVM doesn't depend on
+// reflection, so it writes the FQuat at the start of the struct with these, and FVRotation static_asserts that it is there.
+COREUOBJECT_API TSharedRef<FJsonObject> RotationToPersistentJson(const FQuat& Quaternion);
+
+// Reads `RotationToPersistentJson`'s form into `Quaternion`. A missing component keeps its value in `Quaternion`.
+// Returns false if a component cannot be read.
+COREUOBJECT_API bool RotationFromPersistentJson(const FJsonObject& JsonObject, FQuat& Quaternion);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+struct VNamedType;
+
+// Whether `Type` is `/Verse.org/SpatialMath/rotation`.
+AUTORTFM_DISABLE COREUOBJECT_API bool IsRotation(const VNamedType& Type);
+#endif
 
 struct VPersistentMap;
 
