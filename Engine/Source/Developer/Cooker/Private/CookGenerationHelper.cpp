@@ -1386,14 +1386,12 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	ICookPackageSplitter::FGeneratedPackageForPopulate SplitterInfo{ Info.RelativePath,
 		Info.GeneratedRootPath, Package, Info.IsCreateAsMap() };
 
-	UE::Cook::FScopedCookActivePackage ScopedActivePackage(OwnerPackageName,
-#if UE_WITH_OBJECT_HANDLE_TRACKING
-		PackageAccessTrackingOps::NAME_CookerBuildObject
-#else
-		FName()
-#endif
-	);
+	// The generator is the active package for diagnostics; reads and logs are recorded on the generated package below.
+	UE::Cook::FScopedCookActivePackage ScopedActivePackage(OwnerPackageName, FName() /* PackageTrackingOpsName */);
 	TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
+	// What populating a generated package reads is a build input of that package. Recorded on the generator it
+	// would be kept only if the generator is committed after this call, and the order of the two is not fixed.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package->GetFName(), PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);

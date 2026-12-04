@@ -1371,7 +1371,15 @@ bool FPackageHarvester::IsSoftObjectPathUncookableDueToClass(const FSoftObjectPa
 		// A cook-generated package is in memory only in a process that populated its generator, and its class can
 		// not be read from disk. Treat it as not loaded in every process so that the recorded NativeClass
 		// dependency does not depend on which process saves the referencer.
-		if (UObject* TargetObject = bTargetIsGeneratedPackage ? nullptr : Value.ResolveObject(); TargetObject)
+		UObject* TargetObject = nullptr;
+		if (!bTargetIsGeneratedPackage)
+		{
+			// Whether the target is in memory depends on what was loaded earlier. Only its class is used, and
+			// that is recorded as a NativeClass dependency, so resolving it records nothing on the package.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			TargetObject = Value.ResolveObject();
+		}
+		if (TargetObject)
 		{
 			// The target object is already loaded, read Class from GetClass rather than package on disk.
 			UClass* ClosestNativeClass = TargetObject->GetClass();

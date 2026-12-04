@@ -24,6 +24,7 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -171,6 +172,9 @@ bool GetEditorDomainSaveUnversioned()
 {
 	auto Initialize = []()
 	{
+		// Read once per process and hashed into every package digest, so dependents are invalidated through their
+		// package dependencies rather than through a config dependency of the package in scope.
+		UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigAccess;
 		bool bParsedValue;
 		bool bResult = GConfig->GetBool(TEXT("EditorDomain"), TEXT("SaveUnversioned"), bParsedValue, GEditorIni) ? bParsedValue : true;
 		return bResult;
@@ -916,6 +920,9 @@ void InitializeGlobalConstructClasses()
 	}
 	bGGlobalConstructClassesInitialized = true;
 	{
+		// Read once per process and hashed into every package digest, so dependents are invalidated through their
+		// package dependencies rather than through a config dependency of the package in scope.
+		UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigAccess;
 		TArray<FString> Lines;
 		GConfig->GetArray(TEXT("EditorDomain"), TEXT("GlobalCanConstructClasses"), Lines, GEditorIni);
 		GGlobalConstructClasses.Reserve(Lines.Num());
