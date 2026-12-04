@@ -89,38 +89,6 @@ private:
 	FCriticalSection* SyncObject;
 };
 
-/**
- * Utility to disable 'GIsRunningUnattendedScript' for a given scope.
- * We only change 'GIsRunningUnattendedScript' if called on the GameThread as the
- * value is not thread safe and is generally only changed on that thread.
- * 
- * We need this so that we can try to force a modal dialog to be shown during
- * the editor if a payload fails to pull as our only other option is to
- * terminate the process.
- */
-struct FDisableUnattendedScriptGlobal
-{
-	FDisableUnattendedScriptGlobal()
-	{
-		if (IsInGameThread())
-		{
-			bOriginalValue = GIsRunningUnattendedScript;
-			GIsRunningUnattendedScript = false;
-		}
-	}
-
-	~FDisableUnattendedScriptGlobal()
-	{
-		if (IsInGameThread())
-		{
-			GIsRunningUnattendedScript = bOriginalValue;
-		}
-	}
-
-private:
-	bool bOriginalValue = false;
-};
-
 /** 
  * Utility class to help manage pull requests. When created it will remove invalid and duplicate requests so
  * that backends do not need to worry about them.
@@ -1255,6 +1223,18 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		{
 			UE_LOGF(LogVirtualization, Display, "\tUnattendedRetries : disabled");
 		}
+
+		ConfigFile.GetInt(ConfigSection, TEXT("UnattendedScriptRetryTimer"), UnattendedScriptRetryTimer);
+		ConfigFile.GetInt(ConfigSection, TEXT("UnattendedScriptRetryCount"), UnattendedScriptRetryCount);
+
+		if (UnattendedScriptRetryCount > 0)
+		{
+			UE_LOGF(LogVirtualization, Display, "\tUnattendedScriptRetryTimer : %d retries every %d(s)", UnattendedScriptRetryCount, UnattendedScriptRetryTimer);
+		}
+		else
+		{
+			UE_LOGF(LogVirtualization, Display, "\tUnattendedScriptRetries : disabled");
+		}
 	}
 
 	// Deprecated
@@ -2103,7 +2083,7 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 		// By default we should quit the process unless the user can opt to retry
 		EAppReturnType::Type Result = EAppReturnType::No;
 
-		if (Utils::IsProcessInteractive())
+		if (Utils::IsProcessInteractive() && !UE::IsRunningUnattendedScript())
 		{
 			MsgBuilder.AppendLine(FString(TEXT("")));
 			MsgBuilder.AppendLine(LOCTEXT("VAPullMsgYes", "[Yes] Retry pulling the data"));
@@ -2111,14 +2091,19 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 
 			const FText Message = MsgBuilder.ToText();
 
-			FDisableUnattendedScriptGlobal DisableScope;
 			Result = FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message, Title);
 		}
 		else
 		{
 			const FText Message = MsgBuilder.ToText();
 
-			if (!ShouldRetryWhenUnattended() || UnattendedFailureMsgCount >= UnattendedRetryCount)
+			// An unattended process retries infrequently; an interactive editor running an operation that cannot prompt
+			// (a tool call, a save, a thumbnail render) checks more often, since a person is waiting on it.
+			const bool bUnattendedProcess = !Utils::IsProcessInteractive();
+			const int32 RetryCount = bUnattendedProcess ? UnattendedRetryCount : UnattendedScriptRetryCount;
+			const int32 RetryTimer = bUnattendedProcess ? UnattendedRetryTimer : UnattendedScriptRetryTimer;
+
+			if (RetryCount <= 0 || UnattendedFailureMsgCount >= RetryCount)
 			{
 				UE_LOGF(LogVirtualization, Error, "%ls", *Message.ToString());
 			}
@@ -2126,14 +2111,14 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 			{
 				// Only log as a warning while we are retrying so that if we do recover out logging will
 				// not cause the running process to be considered a failure due to an error.
-				UE_LOGF(LogVirtualization, Warning, "Failed to pull from any backend on attempt (%d/%d)", UnattendedFailureMsgCount.load(), UnattendedRetryCount);
+				UE_LOGF(LogVirtualization, Warning, "Failed to pull from any backend on attempt (%d/%d)", UnattendedFailureMsgCount.load(), RetryCount);
 
 				Result = EAppReturnType::Yes; // Attempt to retry the failed pull
 
-				if (UnattendedRetryTimer > 0)
+				if (RetryTimer > 0)
 				{
-					UE_LOGF(LogVirtualization, Warning, "Waiting for %d seconds before trying to pull again...", UnattendedRetryTimer);
-					FPlatformProcess::SleepNoStats(static_cast<float>(UnattendedRetryTimer));
+					UE_LOGF(LogVirtualization, Warning, "Waiting for %d seconds before trying to pull again...", RetryTimer);
+					FPlatformProcess::SleepNoStats(static_cast<float>(RetryTimer));
 				}
 
 				UnattendedFailureMsgCount++;

@@ -149,6 +149,11 @@ struct FAnalyticsEventAttribute;
  * UnattendedRetryTimer [int32]					If 'UnattendedRetryCount' is set to a positive value then this value sets how long (in seconds)
  *												the process should wait after a failure is encountered before retrying the pull. Depending on the
 												likely cause of the failure you may want to set this value to several minutes. [Default=0]
+ * UnattendedScriptRetryCount [int32]:			How many times to retry pulling payloads after a failure while an interactive editor runs an
+ *												operation that cannot prompt (UE::IsRunningUnattendedScript(): a tool call, a save, a thumbnail render).
+ *												Checks more often than 'UnattendedRetryCount' because a person is waiting. Zero or negative values
+ *												quit on the first failure. [Default=30]
+ * UnattendedScriptRetryTimer [int32]			How long (in seconds) to wait before each of those retries. [Default=10]
  */
 
 namespace UE::Virtualization
@@ -359,6 +364,12 @@ private:
 
 	/** The how long (in seconds) to wait after payload pulling errors before retrying. Does nothing if 'UnattendedRetryCount' is disabled */
 	int32 UnattendedRetryTimer = 0;
+
+	/** The number of times to retry pulling when errors are encountered while an interactive editor runs an operation that cannot prompt, values <=0 disable the system */
+	int32 UnattendedScriptRetryCount = 30;
+
+	/** How long (in seconds) to wait after payload pulling errors before retrying while an interactive editor runs an operation that cannot prompt */
+	int32 UnattendedScriptRetryTimer = 10;
 
 private:
 
