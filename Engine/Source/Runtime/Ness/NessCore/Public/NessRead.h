@@ -671,6 +671,7 @@ void FMemberReader::GrabLeaves(T* Out, uint32 N)
 		}
 		else
 		{
+			checkSlow(HasMore() && PeekType().AsLeaf().Type != ELeafType::Enum);
 			GrabLeaves(Out, N, sizeof(T));
 		}
 	}
@@ -681,6 +682,7 @@ void FMemberReader::GrabEnums(T* Out, uint32 N)
 {
 	if (N)
 	{
+		checkSlow(HasMore() && PeekType().AsLeaf().Type == ELeafType::Enum);
 		GrabLeaves(Out, N, sizeof(T));
 		InnerSchemaIdx += N;
 	}

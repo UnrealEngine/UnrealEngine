@@ -247,7 +247,6 @@ void FMemberReader::GrabLeaves(void* Out, uint32 Num, SIZE_T Size)
 	check(MemberIdx + Num <= NumMembers);
 	const FMemberType* Types = GetMemberTypes() + MemberIdx;
 	FLeafType Leaf = Types[0].AsLeaf();
-	checkSlow(Leaf.Type != ELeafType::Enum);
 	checkSlow(SizeOf(Leaf.Width) == Size);
 	for (FMemberType Type : MakeArrayView(Types + 1, Num - 1))
 	{
