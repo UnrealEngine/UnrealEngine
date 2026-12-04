@@ -30,6 +30,7 @@ namespace
 {
 
 FDelegateHandle GPostGCHandle;
+FEffectiveStyleMerger GEffectiveStyleMerger = nullptr;
 #if WITH_EDITOR
 FDelegateHandle GReinstancedHandle;
 #endif
@@ -39,19 +40,27 @@ TMap<FObjectKey, TArray<TWeakObjectPtr<UObject>>> GTestStyleObjects;
 
 /**
  * The components of Entity as entity::GetComponents() returns them to the Verse code at CallerPath, so a style the caller
- * could not reach through GetComponents does not reach it through the cascade either.
+ * could not reach through GetComponents does not reach it through the cascade either. A null CallerPath is native code,
+ * which sees every component.
  */
 TArray<TNonNullPtr<verse::component>> GetCascadeComponents(const verse::entity& Entity,
-	const UE::Core::FWeakVersePath& CallerPath)
+	const UE::Core::FWeakVersePath* CallerPath)
 {
 	TArray<TNonNullPtr<verse::component>> Components;
-	Entity.GetComponents(Components, EEntityIterationFlags::IncludePending, CallerPath);
+	if (CallerPath)
+	{
+		Entity.GetComponents(Components, EEntityIterationFlags::IncludePending, *CallerPath);
+	}
+	else
+	{
+		Entity.GetComponents(Components, EEntityIterationFlags::IncludePending);
+	}
 	return Components;
 }
 
 /** Visits the entity, then its components, then (in tests) its test style objects: the cascade order. */
 template <typename VisitorType>
-void ForEachCascadeObject(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath, VisitorType&& Visitor)
+void ForEachCascadeObject(const verse::entity& Entity, const UE::Core::FWeakVersePath* CallerPath, VisitorType&& Visitor)
 {
 	Visitor(static_cast<const UObject*>(&Entity));
 	for (const TNonNullPtr<verse::component>& Component : GetCascadeComponents(Entity, CallerPath))
@@ -77,7 +86,7 @@ void ForEachCascadeObject(const verse::entity& Entity, const UE::Core::FWeakVers
 
 const verse::style_scope_component* FindScope(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath)
 {
-	for (const TNonNullPtr<verse::component>& Component : GetCascadeComponents(Entity, CallerPath))
+	for (const TNonNullPtr<verse::component>& Component : GetCascadeComponents(Entity, &CallerPath))
 	{
 		if (const verse::style_scope_component* Scope = Cast<verse::style_scope_component>(Component.Get()))
 		{
@@ -147,6 +156,18 @@ const verse::entity* FindStyleOwner(const UObject* Object, const UE::Core::FWeak
 	return Entity;
 }
 
+/** The owner of Self with its cascade objects, and the index among them where the cascade after Self starts. */
+const verse::entity* FindCascadeAfter(const UObject* Self, const UE::Core::FWeakVersePath& CallerPath,
+	FCascadeObjects& OutObjects, int32& OutFirstIndex)
+{
+	int32 SelfIndex = INDEX_NONE;
+	const verse::entity* Entity = FindStyleOwner(Self, CallerPath, SelfIndex, OutObjects);
+	// Components follow the entity and later components follow earlier ones. Self outside its owner's objects has no
+	// position among them, so none of them comes after it.
+	OutFirstIndex = SelfIndex == INDEX_NONE ? OutObjects.Num() : SelfIndex + 1;
+	return Entity;
+}
+
 TOptional<TInterfaceInstance<verse::has_cascading_style>> ToStyleInstance(const UObject* Implementer)
 {
 	if (Implementer)
@@ -154,6 +175,21 @@ TOptional<TInterfaceInstance<verse::has_cascading_style>> ToStyleInstance(const 
 		return TInterfaceInstance<verse::has_cascading_style>(const_cast<UObject*>(Implementer));
 	}
 	return {};
+}
+
+/** The nearest implementer of StyleType, or what the registered merger builds in its place. */
+const UObject* FindEffectiveStyle(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath,
+	TConstArrayView<const UObject*> Objects, int32 FirstIndex, const UClass* StyleType)
+{
+	const UObject* Implementer = FindImplementer(Entity, CallerPath, Objects, FirstIndex, StyleType);
+	if (Implementer && GEffectiveStyleMerger)
+	{
+		if (const UObject* Merged = GEffectiveStyleMerger(Entity, CallerPath, Objects, FirstIndex, *StyleType))
+		{
+			return Merged;
+		}
+	}
+	return Implementer;
 }
 
 /** The Verse code that called the style natives, past the /Verse.org/SceneGraph function that forwards to them. */
@@ -190,7 +226,12 @@ void OnObjectsReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& Re
 
 void CollectCascadeObjects(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath, FCascadeObjects& Out)
 {
-	ForEachCascadeObject(Entity, CallerPath, [&Out](const UObject* Object) { Out.Add(Object); });
+	ForEachCascadeObject(Entity, &CallerPath, [&Out](const UObject* Object) { Out.Add(Object); });
+}
+
+void CollectCascadeObjects(const verse::entity& Entity, FCascadeObjects& Out)
+{
+	ForEachCascadeObject(Entity, nullptr, [&Out](const UObject* Object) { Out.Add(Object); });
 }
 
 const UObject* FindImplementer(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath,
@@ -239,17 +280,18 @@ const UObject* FindCascadedStyle(const UObject* Self, const UE::Core::FWeakVerse
 	{
 		return nullptr;
 	}
-	int32 SelfIndex = INDEX_NONE;
 	FCascadeObjects Objects;
-	const verse::entity* Entity = FindStyleOwner(Self, CallerPath, SelfIndex, Objects);
-	if (!Entity)
-	{
-		return nullptr;
-	}
-	// Components follow the entity and later components follow earlier ones. Self outside its owner's objects has no
-	// position among them, so none of them comes after it.
-	const int32 FirstIndex = SelfIndex == INDEX_NONE ? Objects.Num() : SelfIndex + 1;
-	return FindImplementer(*Entity, CallerPath, Objects, FirstIndex, StyleType);
+	int32 FirstIndex = 0;
+	const verse::entity* Entity = FindCascadeAfter(Self, CallerPath, Objects, FirstIndex);
+	return Entity ? FindImplementer(*Entity, CallerPath, Objects, FirstIndex, StyleType) : nullptr;
+}
+
+FEffectiveStyleMerger SetEffectiveStyleMerger(FEffectiveStyleMerger Merger)
+{
+	check(IsInGameThread());
+	const FEffectiveStyleMerger Previous = GEffectiveStyleMerger;
+	GEffectiveStyleMerger = Merger;
+	return Previous;
 }
 
 void StartupStyles()
@@ -301,8 +343,21 @@ TOptional<TInterfaceInstance<verse::has_cascading_style>> FindCascadedStyleInter
 {
 	using namespace UE::SceneGraph::Style;
 	check(IsInGameThread());
-	return ToStyleInstance(FindCascadedStyle(Style.GetObject(), GetStyleCallerVersePath(),
-		StyleType.AsUEClassNullableUnsafeDoNotUse()));
+	const UObject* Self = Style.GetObject();
+	const UClass* StyleClass = StyleType.AsUEClassNullableUnsafeDoNotUse();
+	if (!Self || !StyleClass)
+	{
+		return {};
+	}
+	const UE::Core::FWeakVersePath CallerPath = GetStyleCallerVersePath();
+	FCascadeObjects Objects;
+	int32 FirstIndex = 0;
+	const verse::entity* Entity = FindCascadeAfter(Self, CallerPath, Objects, FirstIndex);
+	if (!Entity)
+	{
+		return {};
+	}
+	return ToStyleInstance(FindEffectiveStyle(*Entity, CallerPath, Objects, FirstIndex, StyleClass));
 }
 
 TOptional<TInterfaceInstance<verse::has_cascading_style>> ResolveEffectiveStyleInternal(
@@ -318,7 +373,7 @@ TOptional<TInterfaceInstance<verse::has_cascading_style>> ResolveEffectiveStyleI
 	const UE::Core::FWeakVersePath CallerPath = GetStyleCallerVersePath();
 	FCascadeObjects Objects;
 	CollectCascadeObjects(*Entity, CallerPath, Objects);
-	return ToStyleInstance(FindImplementer(*Entity, CallerPath, Objects, 0, StyleClass));
+	return ToStyleInstance(FindEffectiveStyle(*Entity, CallerPath, Objects, 0, StyleClass));
 }
 
 } // namespace verse::StyleNatives

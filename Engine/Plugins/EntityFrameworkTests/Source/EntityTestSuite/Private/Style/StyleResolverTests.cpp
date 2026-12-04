@@ -128,6 +128,36 @@ bool FStyleCascadeComponentAccessTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleNativeCascadeObjectsTest, "SceneGraph.Style.NativeCascadeObjects", TestFlags)
+bool FStyleNativeCascadeObjectsTest::RunTest(const FString& Parameters)
+{
+	verse::entity* Entity = NewObject<verse::entity>();
+	verse::style_scope_component* Hidden = NewObject<verse::style_scope_component>(Entity);
+	verse::component* Visible = NewObject<verse::lambda_test_component>(Entity);
+	if (!TestTrue(TEXT("epic_internal component attached"),
+			Entity->AddComponentsNative({Hidden}, EVerseAccessLevel::EpicInternal))
+		|| !TestTrue(TEXT("public component attached"), Entity->AddComponentsNative({Visible})))
+	{
+		return false;
+	}
+	const FScopedAccessSpecifiers HiddenEpicInternal(/*bEnforce*/ true, /*bHideEpicInternal*/ true);
+
+	FCascadeObjects Native;
+	CollectCascadeObjects(*Entity, Native);
+	TestTrue(TEXT("Native code sees a component no Verse caller can access"), Native.Contains(Hidden));
+	if (TestEqual(TEXT("Native code sees the entity and both components"), Native.Num(), 3))
+	{
+		TestTrue(TEXT("The entity comes first"), Native[0] == Entity);
+		TestTrue(TEXT("The accessible component cascades too"), Native.Contains(Visible));
+	}
+
+	FCascadeObjects Caller;
+	CollectCascadeObjects(*Entity, UE::Core::InvalidVersePathHandle, Caller);
+	TestFalse(TEXT("The caller-path overload still hides it"), Caller.Contains(Hidden));
+	TestTrue(TEXT("and keeps the accessible component"), Caller.Contains(Visible));
+	return true;
+}
+
 #if WITH_VERSE_BPVM
 // The fixtures below pass synthetic classes as verse::castable_type, which only the BPVM accepts:
 // the Verse VM looks every native type up among its imports.
@@ -249,6 +279,152 @@ const UObject* FindCascaded(UObject* Self, UClass* StyleType)
 		verse::StyleNatives::FindCascadedStyleInternal(
 			TInterfaceInstance<verse::has_cascading_style>(Self), verse::castable_type(StyleType));
 	return Found.IsSet() ? Found.GetValue().GetObject().Get() : nullptr;
+}
+
+/** What the test mergers saw and return. Static because a merger is a plain function. */
+struct FTestMergerState
+{
+	const UObject* Merged = nullptr;
+	const UClass* MergedType = nullptr;
+	int32 Calls = 0;
+	const verse::entity* LastEntity = nullptr;
+	int32 LastFirstIndex = INDEX_NONE;
+	const UObject* LastFirstObject = nullptr;
+	const UClass* LastStyleType = nullptr;
+
+	static FTestMergerState& Get()
+	{
+		static FTestMergerState State;
+		return State;
+	}
+};
+
+/** Returns FTestMergerState's Merged for MergedType and nothing for every other style type. */
+const UObject* TestMerger(const verse::entity& Entity, const UE::Core::FWeakVersePath& CallerPath,
+	TConstArrayView<const UObject*> Objects, int32 FirstIndex, const UClass& StyleType)
+{
+	FTestMergerState& State = FTestMergerState::Get();
+	++State.Calls;
+	State.LastEntity = &Entity;
+	State.LastFirstIndex = FirstIndex;
+	State.LastFirstObject = Objects.IsValidIndex(FirstIndex) ? Objects[FirstIndex] : nullptr;
+	State.LastStyleType = &StyleType;
+	return &StyleType == State.MergedType ? State.Merged : nullptr;
+}
+
+/** Registers a merger for one scope and restores the one it replaced, with fresh merger state. */
+struct FScopedStyleMerger
+{
+	explicit FScopedStyleMerger(FEffectiveStyleMerger Merger)
+		: Previous(SetEffectiveStyleMerger(Merger))
+	{
+		FTestMergerState::Get() = FTestMergerState();
+	}
+	~FScopedStyleMerger()
+	{
+		SetEffectiveStyleMerger(Previous);
+		FTestMergerState::Get() = FTestMergerState();
+	}
+	FEffectiveStyleMerger Previous;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleMergerResultTest, "SceneGraph.Style.MergerResult", TestFlags)
+bool FStyleMergerResultTest::RunTest(const FString& Parameters)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Child = NewChildEntity(*Root);
+	if (!TestNotNull(TEXT("Child attached"), Child))
+	{
+		return false;
+	}
+	FScopedStyleTest Scoped;
+	UObject* RootA = NewStyleObject(Types.ClassA);
+	UObject* ChildA = NewStyleObject(Types.ClassA);
+	UObject* ChildLaterA = NewStyleObject(Types.ClassA);
+	SetTestStyleObjects(*Root, {RootA});
+	SetTestStyleObjects(*Child, {ChildA, ChildLaterA});
+
+	const FScopedStyleMerger Merger(&TestMerger);
+	FTestMergerState& State = FTestMergerState::Get();
+	UObject* Merged = NewStyleObject(Types.ClassA);
+	State.Merged = Merged;
+	State.MergedType = Types.InterfaceA;
+
+	TestTrue(TEXT("ResolveEffectiveStyle returns the merger's object"), Resolve(*Child, Types.InterfaceA) == Merged);
+	TestTrue(TEXT("The merger gets the resolved entity"), State.LastEntity == Child);
+	TestEqual(TEXT("and its whole cascade"), State.LastFirstIndex, 0);
+	TestTrue(TEXT("for the style type asked for"), State.LastStyleType == Types.InterfaceA);
+
+	TestTrue(TEXT("FindCascadedStyle returns the merger's object"), FindCascaded(ChildA, Types.InterfaceA) == Merged);
+	TestTrue(TEXT("The merger gets Self's owner"), State.LastEntity == Child);
+	TestTrue(TEXT("and the cascade after Self"), State.LastFirstObject == ChildLaterA);
+	TestTrue(TEXT("past its owner's objects too"), FindCascaded(ChildLaterA, Types.InterfaceA) == Merged);
+
+	const int32 CallsBefore = State.Calls;
+	TestNull(TEXT("Without an implementer the result stays empty"), Resolve(*Child, Types.InterfaceB));
+	TestNull(TEXT("for FindCascadedStyle too"), FindCascaded(RootA, Types.InterfaceA));
+	TestEqual(TEXT("and the merger is not asked"), State.Calls, CallsBefore);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleMergerDeclinesTest, "SceneGraph.Style.MergerDeclines", TestFlags)
+bool FStyleMergerDeclinesTest::RunTest(const FString& Parameters)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Child = NewChildEntity(*Root);
+	if (!TestNotNull(TEXT("Child attached"), Child))
+	{
+		return false;
+	}
+	FScopedStyleTest Scoped;
+	UObject* RootB = NewStyleObject(Types.ClassB);
+	UObject* ChildB = NewStyleObject(Types.ClassB);
+	SetTestStyleObjects(*Root, {RootB});
+	SetTestStyleObjects(*Child, {ChildB});
+
+	const FScopedStyleMerger Merger(&TestMerger);
+	FTestMergerState& State = FTestMergerState::Get();
+	State.Merged = NewStyleObject(Types.ClassA);
+	State.MergedType = Types.InterfaceA;
+
+	TestTrue(TEXT("A merger returning nothing keeps the nearest implementer"),
+		Resolve(*Child, Types.InterfaceB) == ChildB);
+	TestTrue(TEXT("for FindCascadedStyle too"), FindCascaded(ChildB, Types.InterfaceB) == RootB);
+	TestEqual(TEXT("The merger was asked both times"), State.Calls, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleMergerUnregisteredTest, "SceneGraph.Style.MergerUnregistered", TestFlags)
+bool FStyleMergerUnregisteredTest::RunTest(const FString& Parameters)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Child = NewChildEntity(*Root);
+	if (!TestNotNull(TEXT("Child attached"), Child))
+	{
+		return false;
+	}
+	FScopedStyleTest Scoped;
+	UObject* RootA = NewStyleObject(Types.ClassA);
+	UObject* ChildA = NewStyleObject(Types.ClassA);
+	SetTestStyleObjects(*Root, {RootA});
+	SetTestStyleObjects(*Child, {ChildA});
+
+	const FScopedStyleMerger Merger(&TestMerger);
+	FTestMergerState& State = FTestMergerState::Get();
+	State.Merged = NewStyleObject(Types.ClassA);
+	State.MergedType = Types.InterfaceA;
+	TestTrue(TEXT("A registered merger replaces the result"), Resolve(*Child, Types.InterfaceA) == State.Merged);
+
+	TestTrue(TEXT("Unregistering returns the registered merger"), SetEffectiveStyleMerger(nullptr) == &TestMerger);
+	const int32 CallsBefore = State.Calls;
+	TestTrue(TEXT("With no merger, ResolveEffectiveStyle returns the nearest implementer"),
+		Resolve(*Child, Types.InterfaceA) == ChildA);
+	TestTrue(TEXT("and FindCascadedStyle the next one"), FindCascaded(ChildA, Types.InterfaceA) == RootA);
+	TestEqual(TEXT("The unregistered merger is not asked"), State.Calls, CallsBefore);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleClassInfoTest, "SceneGraph.Style.ClassInfo", TestFlags)

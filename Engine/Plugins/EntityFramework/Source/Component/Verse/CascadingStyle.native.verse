@@ -9,7 +9,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @experimental
 @available{MinUploadedAtFNVersion := 4500}
 has_cascading_style<epic_internal><native> := interface<castable>:
-    @doc("Returns the style cascaded down to this object: the next `StyleType` after `Self` in style priority. Fails if there is none.")
+    @doc("Returns the style cascaded down to this object: the next `StyleType` after `Self` in style priority. For a built-in text style interface, the result is a new snapshot with every field resolved; for any other interface it is the implementing object. Fails if there is none.")
     FindCascadedStyle<protected>(StyleType:castable_subtype(has_cascading_style))<decides><reads>:StyleType =
         StyleNatives.FindCascadedStyleInternal[Self, StyleType]
 
@@ -22,7 +22,7 @@ style_scope_component<epic_internal><native> := class<final_super>(component):
     @replicated("")
     var EscapeStyleTypes<public><native>:[]castable_subtype(has_cascading_style) = array{}
 
-@doc("Returns this entity's effective `StyleType`. The result is the nearest implementer of `StyleType` in style priority. Fails if no object in the cascade implements `StyleType`.")
+@doc("Returns this entity's effective `StyleType`. For a built-in text style interface, the result is a new snapshot with every field resolved; for any other interface it is the nearest implementer of `StyleType` in style priority. Fails if no object in the cascade implements `StyleType`.")
 @experimental
 @available{MinUploadedAtFNVersion := 4500}
 (Entity:entity).ResolveEffectiveStyle<epic_internal>(StyleType:castable_subtype(has_cascading_style))<decides><reads>:StyleType =
