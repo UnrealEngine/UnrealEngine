@@ -10,6 +10,8 @@ public class RenderGridEditor : ModuleRules
 		//PCHUsage = PCHUsageMode.NoPCHs;
 		//bUseUnity = false;
 
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

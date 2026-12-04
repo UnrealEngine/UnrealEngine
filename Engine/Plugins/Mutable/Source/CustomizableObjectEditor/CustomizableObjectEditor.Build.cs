@@ -11,6 +11,7 @@ public class CustomizableObjectEditor : ModuleRules
 		ShortName = "MuCOE";
 
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
 		//bUseUnity = false;
 
 		PrivateIncludePathModuleNames.AddRange(

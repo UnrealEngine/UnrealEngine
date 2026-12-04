@@ -8,6 +8,7 @@ public class LevelSnapshots : ModuleRules
     public LevelSnapshots(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+        AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
 
         PublicIncludePaths.AddRange(
 	        new string[] 

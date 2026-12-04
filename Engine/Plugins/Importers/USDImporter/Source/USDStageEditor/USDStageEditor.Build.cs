@@ -10,6 +10,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public USDStageEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to UWorld::OnActorDestroyed, which can be broadcast inside an AutoRTFM transaction.
+
 			PrivateIncludePathModuleNames.AddRange([
 				"MainFrame", // IMainFrameModule
 			]);

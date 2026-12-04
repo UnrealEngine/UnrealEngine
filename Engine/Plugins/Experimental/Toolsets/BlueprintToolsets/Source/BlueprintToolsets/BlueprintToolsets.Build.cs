@@ -7,6 +7,7 @@ public class BlueprintToolsets : ModuleRules
 	public BlueprintToolsets(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
 
 		// UBlueprintGraphEditor is BlueprintEditorLibrary's Python-facing Blueprint graph editing
 		// API - a UCLASS reflected for the Python bridge, but its header lives in that module's

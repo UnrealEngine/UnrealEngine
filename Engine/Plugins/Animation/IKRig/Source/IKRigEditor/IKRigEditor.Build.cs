@@ -9,6 +9,7 @@ namespace UnrealBuildTool.Rules
         public IKRigEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
 
 			// the AI tools (Public/Toolsets) describe themselves with their doc comments, which a shipping editor (UEFN) drops otherwise
 			bForcePreserveMetaDataInShippingEditor = true;

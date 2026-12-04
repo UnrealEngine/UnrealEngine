@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public DataprepCore(ReadOnlyTargetRules Target) : base(Target)
 		{
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to FCoreUObjectDelegates::OnObjectModified, which can be broadcast inside an AutoRTFM transaction.
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
