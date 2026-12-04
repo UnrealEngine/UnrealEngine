@@ -6,8 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleCurveScriptMethods)
 
-using namespace UE::CurveScripting::Private;
-
 TArray<FSimpleCurveKey> USimpleCurveScriptMethods::GetKeys(const FSimpleCurve& Curve)
 {
 	return Curve.GetCopyOfKeys();
@@ -15,13 +13,13 @@ TArray<FSimpleCurveKey> USimpleCurveScriptMethods::GetKeys(const FSimpleCurve& C
 
 float USimpleCurveScriptMethods::Evaluate(const FSimpleCurve& Curve, const float Time)
 {
-	return CheckFiniteTime(Time) ? Curve.Eval(Time) : 0.f;
+	return UE::CurveScripting::Private::CheckFiniteTime(Time) ? Curve.Eval(Time) : 0.f;
 }
 
 void USimpleCurveScriptMethods::SetKeys(FSimpleCurve& Curve, const TArray<FSimpleCurveKey>& Keys)
 {
 	TArray<FSimpleCurveKey> SortedKeys = Keys;
-	if (SortAndValidateKeys(SortedKeys))
+	if (UE::CurveScripting::Private::SortAndValidateKeys(SortedKeys))
 	{
 		Curve.SetKeys(SortedKeys);
 	}
@@ -31,7 +29,7 @@ void USimpleCurveScriptMethods::AddKey(FSimpleCurve& Curve, const float Time, co
 {
 	TArray<FSimpleCurveKey> NewKeys = Curve.GetCopyOfKeys();
 	NewKeys.Add(FSimpleCurveKey(Time, Value));
-	if (SortAndValidateKeys(NewKeys))
+	if (UE::CurveScripting::Private::SortAndValidateKeys(NewKeys))
 	{
 		Curve.SetKeys(NewKeys);
 	}
@@ -39,7 +37,7 @@ void USimpleCurveScriptMethods::AddKey(FSimpleCurve& Curve, const float Time, co
 
 void USimpleCurveScriptMethods::RemoveKey(FSimpleCurve& Curve, const int32 Index)
 {
-	if (CheckKeyIndex(Index, Curve.GetNumKeys()))
+	if (UE::CurveScripting::Private::CheckKeyIndex(Index, Curve.GetNumKeys()))
 	{
 		TArray<FSimpleCurveKey> RemainingKeys = Curve.GetCopyOfKeys();
 		RemainingKeys.RemoveAt(Index);
@@ -57,7 +55,7 @@ void USimpleCurveScriptMethods::SetInterpMode(FSimpleCurve& Curve, const ERichCu
 	// Cubic needs tangents, which a simple curve has none of, and anything other than constant is evaluated as linear, so None would behave as linear
 	if (Mode != RCIM_Linear && Mode != RCIM_Constant)
 	{
-		RaiseError(TEXT("A simple curve can only use linear or constant interpolation"));
+		UE::CurveScripting::Private::RaiseError(TEXT("A simple curve can only use linear or constant interpolation"));
 		return;
 	}
 	Curve.SetKeyInterpMode(Mode);
