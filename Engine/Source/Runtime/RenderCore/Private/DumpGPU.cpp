@@ -270,7 +270,7 @@ public:
 	bool bEnableDiskWrite = false;
 	bool bUpload = false;
 	bool bStream = false;
-	float DeltaTime = 0.0f;
+	double DeltaTime = 0.0;
 	int32 DumpedFrameId = 0;
 	int32 FrameCount = 1;
 	FName UploadResourceCompressionName;
@@ -2560,6 +2560,7 @@ void FRDGResourceDumpContext::Start()
 		JsonObject->SetStringField(TEXT("RHIMaxFeatureLevel"), LexToString(GMaxRHIFeatureLevel));
 		JsonObject->SetStringField(TEXT("DumpTime"), Time.ToString());
 		JsonObject->SetStringField(TEXT("DumpContext"), Context);
+		JsonObject->SetNumberField(TEXT("DeltaTime"), DeltaTime);
 		{
 			const FString LogSrcAbsolute = FPlatformOutputDevices::GetAbsoluteLogFilename();
 			FString LogFilename = FPaths::GetCleanFilename(LogSrcAbsolute);
