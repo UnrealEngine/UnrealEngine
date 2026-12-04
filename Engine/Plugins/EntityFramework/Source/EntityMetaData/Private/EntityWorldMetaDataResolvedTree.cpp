@@ -176,8 +176,9 @@ void UEntityWorldMetaDataResolvedTree::Initialize(FSubsystemCollectionBase& Coll
 	//   - the world metadata's first Refresh, for a world being loaded;
 	//   - the next store change, for a subsystem created when the metadata is turned on at run time (that world metadata read its world
 	//     before this subsystem existed).
-	// Not now: for a world being loaded the store is not read yet. A tree built on it would wait for the next flush to list anything, while a
-	// consumer reading the tree right after the load expects the world's entities
+	// Not built here: for a world being loaded the store is not read yet. A handler of OnTreeCreated may build it at once all the same (the
+	// outliner of the editor does, and listens to it): that tree lists nothing until the flush that follows the store's first Refresh, so a
+	// consumer reading the tree right after the load flushes it first
 
 	if (UWorld* World = GetWorld())
 	{
@@ -190,8 +191,8 @@ void UEntityWorldMetaDataResolvedTree::PreDeinitialize()
 	// Removed from a live world (the metadata turned off at run time, OnEnabledChanged: the world's collection runs PreDeinitialize for a world
 	// not being cleaned up), the world metadata and its store are still there: the changes received since the last flush are applied, and
 	// checked, before the tree goes. Not in a world's cleanup, where the world metadata's own PreDeinitialize may have reset the store already:
-	// nothing here reads it, and nothing is broadcast. Not while the tree is updating, when a flush is refused (StopFollowingStore reports that
-	// case)
+	// nothing here reads it, and the tree's own events are not broadcast (OnTreeRemoving still is, by StopFollowingStore). Not while the tree
+	// is updating, when a flush is refused (StopFollowingStore reports that case)
 	const UWorld* World = GetWorld();
 	if (World != nullptr && !World->IsBeingCleanedUp() && Tree.IsValid() && StoreChangedHandle.IsValid() && !Tree->IsUpdating())
 	{
@@ -213,13 +214,11 @@ void UEntityWorldMetaDataResolvedTree::Deinitialize()
 void UEntityWorldMetaDataResolvedTree::StopFollowingStore()
 {
 	// Once per tree (PreDeinitialize, then Deinitialize, both come here): the consumers drop their handles and pointer before the tree goes.
-	// Nothing is read: at a world's cleanup the store may be reset already
+	// Nothing is read: at a world's cleanup the store may be reset already. Broadcast even when the subsystem has lost its world, so that
+	// no consumer is left with a pointer to a destroyed tree
 	if (Tree.IsValid())
 	{
-		if (UWorld* World = GetWorld())
-		{
-			OnTreeRemoving().Broadcast(World, *Tree);
-		}
+		OnTreeRemoving().Broadcast(GetWorld(), *Tree);
 	}
 	FTSTicker::RemoveTicker(FlushTickHandle);
 	FlushTickHandle.Reset();
@@ -258,11 +257,17 @@ UE::EntityMetaData::Read::FResolvedEntityTree* UEntityWorldMetaDataResolvedTree:
 	{
 		return nullptr;
 	}
-	if (!UE::EntityMetaData::Read::FResolvedEntityTreeOwnerAccess::IsBuilt(*Tree))
+	BuildTreeIfNeeded();
+	return Tree.Get();
+}
+
+void UEntityWorldMetaDataResolvedTree::BuildTreeIfNeeded()
+{
+	check(IsInGameThread());
+	if (Tree.IsValid() && !UE::EntityMetaData::Read::FResolvedEntityTreeOwnerAccess::IsBuilt(*Tree))
 	{
 		UE::EntityMetaData::Read::FResolvedEntityTreeOwnerAccess::Build(*Tree);
 	}
-	return Tree.Get();
 }
 
 bool UEntityWorldMetaDataResolvedTree::BuildIfVerifyAfterFlushEnabled()

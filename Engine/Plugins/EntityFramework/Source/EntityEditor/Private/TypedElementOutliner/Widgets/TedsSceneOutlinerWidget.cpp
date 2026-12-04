@@ -22,6 +22,7 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "LevelEditor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "MetaDataOutliner/EntityMetaDataOutlinerIntegration.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGraphEditorSettings.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
@@ -307,7 +308,19 @@ UE::Editor::DataStorage::FQueryDescription FEntityEditorTedsSceneOutlinerWidgetC
 	QueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAny);
 	QueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FPrefabRemovedEntityTag::StaticStruct();
 
+	// Add the entities of the world that are not loaded, from the entity metadata
+	UE::EntityEditor::MetaDataOutliner::AddToOutlinerQuery(QueryDescription);
+
 	return QueryDescription;
+}
+
+void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetAdditionalObserverQueries(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	Super::GetAdditionalObserverQueries(OutlinerParams);
+
+	// The base observers only match rows with an object, a folder or an actor desc; without this, hiding or showing an entity metadata row
+	// would never reach the outliner. A hide is still only applied in a tick where the outliner refreshes its queries
+	UE::EntityEditor::MetaDataOutliner::AddToObserverQueries(OutlinerParams);
 }
 
 void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetTypeFilterCategories(TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap) const
@@ -375,15 +388,16 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 			using namespace UE::Editor::DataStorage;
 			const RowHandle Row = Context.GetCurrentRow();
 
-			// Always pass things that are not verse::entity, verse::component, and placeholder rows for removed entities
+			// Always pass things that are not verse::entity, verse::component, placeholder rows for removed entities, and rows of entities that are not loaded
 			if (!DataStorage->HasColumns<FEntityTag>(Row) &&
 				!DataStorage->HasColumns<FEntityComponentTag>(Row) &&
-				!DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row))
+				!DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row) &&
+				!UE::EntityEditor::MetaDataOutliner::IsMetaDataRow(*DataStorage, Row))
 			{
 				return true;
 			}
 
-			// A removed entity placeholder has not field representation today, use the ancestor path to decide for now
+			// A removed entity placeholder and an entity that is not loaded have no field representation today, use the ancestor path to decide for now
 			// This will change in the future with more explicit verse representation of entity + component fields
 			return UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
 				*DataStorage, Scope::GetCurrentScope(), Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
@@ -602,6 +616,10 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Ed
 	{
 		if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
 		{
+			// Registered for the full refreshes the entity metadata mirrors ask for. Needed, not only faster: without one the outliner keeps
+			// showing a metadata row that was hidden, and can miss a hidden row that is shown again. Also used for a large batch of new rows
+			UE::EntityEditor::MetaDataOutliner::RegisterOutliner(Outliner);
+
 			GetMutableDefault<USceneGraphEditorSettings>()->OnSettingChanged().AddSPLambda(Outliner.Get(),
 				[ApplyShowEntityGuids](UObject*, FPropertyChangedEvent& PropertyChangedEvent)
 				{

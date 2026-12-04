@@ -5,6 +5,7 @@
 #include "Columns/EntityIdentificationColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "EntityNameHelpers.h"
+#include "MetaDataOutliner/EntityMetaDataOutlinerIntegration.h"
 #include "Sorting/NaturalSortKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerEntityLabelWidget)
@@ -13,13 +14,19 @@
 
 namespace UE::Editor::DataStorage
 {
+	// Whether the rows of the table stand for entities, loaded or not
+	static bool IsEntityTable(const ICoreProvider& Storage, TableHandle Table)
+	{
+		return Storage.TableHasColumns<FEntityTag>(Table) || UE::EntityEditor::MetaDataOutliner::IsMetaDataTable(Storage, Table);
+	}
+
 	// If the Row is an Entity, strip the Guid from the label before returning
 	// If the Row is not an Entity, return the Label without modifying it
 	static FString GetGuidStrippedLabel(const ICoreProvider& Storage, const RowHandle& Row, const FTypedElementLabelColumn* LabelColumn)
 	{
 		if (LabelColumn)
 		{
-			if (const TableHandle Table = Storage.FindTable(Row); Storage.TableHasColumns<FEntityTag>(Table))
+			if (IsEntityTable(Storage, Storage.FindTable(Row)))
 			{
 				FName LabelFName = FName(*LabelColumn->Label);
 				UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
@@ -63,7 +70,7 @@ namespace UE::Editor::DataStorage
 			return 3;
 		}
 
-		if (Storage.TableHasColumns<FEntityTag>(Table))
+		if (IsEntityTable(Storage, Table))
 		{
 			return 4;
 		}
