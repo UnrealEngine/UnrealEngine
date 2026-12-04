@@ -6,8 +6,12 @@
 
 #include "Async/EventCount.h"
 #include "AutoRTFM/Defines.h"
+#include "Containers/Map.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFrame.h"
@@ -23,13 +27,31 @@ namespace Verse
 // Enabled via cmd-line arg `-trace=verse` passed to the program being sampled
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(VerseChannel, FVerseChannel, COREUOBJECT_API)
 
+// A sampled frame's callee as it's traced (see FTracedProcedureKey). Not the procedure itself: that would keep its constants,
+// classes among them, alive until the sample is processed, past the collection that should free them.
+struct AUTORTFM_DISABLE FSampledCallee
+{
+	TWriteBarrier<VUniqueString> Name;
+	TWriteBarrier<VUniqueString> FilePath;
+	uint32 Line{0};
+
+	FSampledCallee(FAccessContext Context, VUniqueString* InName, VUniqueString* InFilePath, uint32 InLine)
+		: Name(Context, InName)
+		, FilePath(Context, InFilePath)
+		, Line(InLine)
+	{
+	}
+};
+
 struct AUTORTFM_DISABLE FSampledFrame
 {
 	// Do not retain VFrame; stack frames do not outlive the sample.
 	bool bIsNativeCall{false};
-	TArray<TWriteBarrier<VUniqueString>> Callstack;
-	TWriteBarrier<VProcedure> Procedure; // top frame; for native samples, the native call's caller, if known
-	uint32 BytecodeOffset{0};            // top frame PC, or the native call, within Procedure
+	// Innermost first. Compiler-generated procedures are left out unless the stack has nothing else.
+	TArray<FSampledCallee> Callstack;
+	// The innermost visible frame's PC, or the native call, as an offset within its procedure and as a line; 0 if unknown.
+	uint32 BytecodeOffset{0};
+	uint32 Line{0};
 	uint64 Cycles{0};
 	// When the sampled context last entered the VM from the top level, as FPlatformTime::Cycles64().
 	uint64 RunningSinceCycles{0};
@@ -37,11 +59,32 @@ struct AUTORTFM_DISABLE FSampledFrame
 	uint32 SleepCycles{0};
 	void MarkReferencedCells(FMarkStack& MarkStack)
 	{
-		MarkStack.Mark(Procedure.Get());
 		for (uint32 Index = 0; Index < Callstack.Num(); ++Index)
 		{
-			MarkStack.MarkNonNull(Callstack[Index].Get());
+			MarkStack.MarkNonNull(Callstack[Index].Name.Get());
+			MarkStack.Mark(Callstack[Index].FilePath.Get());
 		}
+	}
+};
+
+// What a traced id stands for. Closures carry the name and file of the function that created them, and their own line.
+struct FTracedProcedureKey
+{
+	VUniqueString* Name = nullptr;
+	// The procedure's FilePath as compiled, usually relative to its package; traced through GetTracedFilePath. Null for
+	// native functions, compiler-generated procedures, and procedures without a definition line.
+	VUniqueString* FilePath = nullptr;
+	// The procedure's DefinitionLine; 0 when FilePath is null.
+	uint32 Line = 0;
+
+	friend bool operator==(const FTracedProcedureKey& Left, const FTracedProcedureKey& Right)
+	{
+		return Left.Name == Right.Name && Left.FilePath == Right.FilePath && Left.Line == Right.Line;
+	}
+
+	friend uint32 GetTypeHash(const FTracedProcedureKey& Key)
+	{
+		return HashCombineFast(HashCombineFast(::GetTypeHash(Key.Name), ::GetTypeHash(Key.FilePath)), ::GetTypeHash(Key.Line));
 	}
 };
 
@@ -81,7 +124,11 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	void ProcessSamples();
 	void MarkReferencedCells(FMarkStack&);
 
-	void RedeclareTracedStrings();
+	void RedeclareTracedProcedures();
+
+	// The file path traced for a procedure: package-relative with '/' separators, or only the file name when the path is
+	// absolute or leaves its package directory, so no machine's directory layout is traced.
+	AUTORTFM_ENABLE static COREUOBJECT_API FString GetTracedFilePath(FStringView FilePath);
 
 	TUniquePtr<FRunnableThread> Thread;
 	FProcessor Processor;
@@ -89,11 +136,12 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
 
 	// Preallocated so Sample() and SampleNativeCall() avoid malloc while the sampled thread is stopped.
-	TArray<TWriteBarrier<VUniqueString>> NextSampleCallstackBuffer;
+	TArray<FSampledCallee> NextSampleCallstackBuffer;
 
-	// Strings already declared to trace. Ids stay stable while a tail buffer exists.
-	uint32 StringIdCounter = 0;
-	TMap<VUniqueString*, uint32> TracedStringIds;
+	// Procedures already declared to trace. Ids stay while a tail buffer exists, so a Verse change that moves a function adds an
+	// id for its new line.
+	uint32 TracedProcedureIdCounter = 0;
+	TMap<FTracedProcedureKey, uint32> TracedProcedureIds;
 
 	std::atomic<bool> bIsRunning = false;
 	// Set before each sample request to how long the Sampling thread slept before it, in cycles. The thread that takes the

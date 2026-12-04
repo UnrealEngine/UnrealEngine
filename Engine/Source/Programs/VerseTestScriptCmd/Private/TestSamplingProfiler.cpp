@@ -11,9 +11,11 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/Analysis.h"
 #include "Trace/DataStream.h"
+#include "VerseVM/VVMSamplingProfiler.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSamplingProfilerTest, Log, All);
 
@@ -28,6 +30,8 @@ public:
     {
         uint32 Id;
         FString Name;
+        FString FilePath;
+        uint32 Line = 0;
     };
 
     struct FBytecodeSample
@@ -88,6 +92,8 @@ bool FSamplingProfilerTestAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const 
         FDeclaredString Entry;
         Entry.Id = EventData.GetValue<uint32>("Id");
         EventData.GetString("Name", Entry.Name);
+        EventData.GetString("FilePath", Entry.FilePath);
+        Entry.Line = EventData.GetValue<uint32>("Line", 0);
         DeclaredStrings.Add(Entry);
         StringIdToName.Add(Entry.Id, Entry.Name);
         break;
@@ -129,9 +135,16 @@ namespace TestNames {
 static constexpr const TCHAR* SamplesWereCollected = TEXT("Samples were collected");
 static constexpr const TCHAR* StringDeclarationsExist = TEXT("String declarations exist");
 static constexpr const TCHAR* StringIdsAreUnique = TEXT("String IDs are unique");
+static constexpr const TCHAR* DeclaredKeysAreUnique = TEXT("Each name, file and line is declared under one id");
+static constexpr const TCHAR* RedeclaredIdsKeepKey = TEXT("A re-declared id keeps its name, file and line");
 static constexpr const TCHAR* AllCallstackIdsReferenceDeclared = TEXT("All callstack IDs reference declared strings");
 static constexpr const TCHAR* AllSamplesHaveNonEmptyCallstacks = TEXT("All samples have non-empty callstacks");
 static constexpr const TCHAR* NativeSamplesExist = TEXT("Native samples exist");
+static constexpr const TCHAR* TracedFilePathsAreSanitized =
+    TEXT("Traced file paths are package-relative or a bare file name");
+static constexpr const TCHAR* DeclaredFilesHaveLines =
+    TEXT("Declarations have a file exactly when they have a line: natives, package and module procedures and "
+         "procedures without located ops have neither");
 // Sampling
 static constexpr const TCHAR* NonNativeLoopIncludesOuter =
     TEXT("Non-native loop (sync): inner samples include outer frame");
@@ -143,6 +156,27 @@ static constexpr const TCHAR* LongNativeCallCovered =
 static constexpr const TCHAR* SampleTimingMatchesClock =
     TEXT("Sleep gap and running-since time are in the samples' clock: about a millisecond's sleep, runs start before "
          "their samples");
+static constexpr const TCHAR* DeclarationsCarryLocation =
+    TEXT("Declarations of the test's functions carry a relative file path and a definition line");
+static constexpr const TCHAR* SameNamedMethodsHaveOwnIds =
+    TEXT("Same-named methods of two classes in one file have an id each, declared at their own lines");
+static constexpr const TCHAR* SpawnClosureHasOwnId =
+    TEXT("A spawn closure has an id of its own, with the name of the function that spawned it and the spawn's line");
+static constexpr const TCHAR* ResumedSpawnClosureHasOwnId =
+    TEXT("A spawn closure resumed by another task keeps its own id");
+static constexpr const TCHAR* SelfResumedSpawnClosureHasOwnId =
+    TEXT("A spawn closure resumed by the function that spawned it, further down the stack, keeps its own id");
+static constexpr const TCHAR* WhenClosureHasOwnId =
+    TEXT("A when body has an id of its own, with its function's name and the when's line");
+static constexpr const TCHAR* LiveSetClosureHasOwnId =
+    TEXT("A set live's right-hand side has an id of its own, with its function's name and the set's line");
+static constexpr const TCHAR* CompilerGeneratedFramesAreHidden =
+    TEXT("Compiler-generated procedures are left out of callstacks, but InitSuper is kept");
+static constexpr const TCHAR* NoNativeNextToSameName =
+    TEXT("No native is next to a frame of the same name, as its parameter wrapper would be");
+static constexpr const TCHAR* NativeWithNamedParamsUnderCaller =
+    TEXT("A native with named parameters is right above its Verse caller, without its parameter wrapper");
+static constexpr const TCHAR* NativesHaveNoFile = TEXT("Natives on the test's stacks are declared without a file");
 } // namespace TestNames
 
 // ===== Test Groups =====
@@ -155,9 +189,13 @@ static const TSet<FString>& GetStructuralTests()
         TestNames::SamplesWereCollected,
         TestNames::StringDeclarationsExist,
         TestNames::StringIdsAreUnique,
+        TestNames::DeclaredKeysAreUnique,
+        TestNames::RedeclaredIdsKeepKey,
         TestNames::AllCallstackIdsReferenceDeclared,
         TestNames::AllSamplesHaveNonEmptyCallstacks,
         TestNames::NativeSamplesExist,
+        TestNames::TracedFilePathsAreSanitized,
+        TestNames::DeclaredFilesHaveLines,
     };
     return Tests;
 }
@@ -176,6 +214,17 @@ static const TMap<FString, TSet<FString>>& GetTestGroups()
                   TestNames::NativeCallSampledAtReturn,
                   TestNames::LongNativeCallCovered,
                   TestNames::SampleTimingMatchesClock,
+                  TestNames::DeclarationsCarryLocation,
+                  TestNames::SameNamedMethodsHaveOwnIds,
+                  TestNames::SpawnClosureHasOwnId,
+                  TestNames::ResumedSpawnClosureHasOwnId,
+                  TestNames::SelfResumedSpawnClosureHasOwnId,
+                  TestNames::WhenClosureHasOwnId,
+                  TestNames::LiveSetClosureHasOwnId,
+                  TestNames::CompilerGeneratedFramesAreHidden,
+                  TestNames::NoNativeNextToSameName,
+                  TestNames::NativeWithNamedParamsUnderCaller,
+                  TestNames::NativesHaveNoFile,
               });
 
         return M;
@@ -317,6 +366,14 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
     FSamplingProfilerTestRunner Runner;
     FParse::Value(FCommandLine::Get(), TEXT("-test-profiler-filter="), Runner.Filter);
 
+    using FDeclaredString = FSamplingProfilerTestAnalyzer::FDeclaredString;
+
+    TMap<uint32, const FDeclaredString*> Declarations;
+    for (const FDeclaredString& Declaration : Analyzer.DeclaredStrings)
+    {
+        Declarations.FindOrAdd(Declaration.Id, &Declaration);
+    }
+
     // --- Structural tests ---
 
     Runner.Test(TestNames::SamplesWereCollected, [&](FString& Detail) {
@@ -331,16 +388,75 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
         return Analyzer.DeclaredStrings.Num() > 0;
     });
 
-    Runner.Test(TestNames::StringIdsAreUnique, [&](FString& Detail) {
+    // The harness's one trace connection is made before any Verse code runs, so no declaration is re-sent on connect.
+    Runner.Test(TestNames::StringIdsAreUnique, [&Analyzer](FString& Detail) {
         TSet<uint32> SeenIds;
-        for (const auto& DS : Analyzer.DeclaredStrings)
+        for (const FDeclaredString& Declaration : Analyzer.DeclaredStrings)
         {
-            if (SeenIds.Contains(DS.Id))
+            if (SeenIds.Contains(Declaration.Id))
             {
-                Detail = FString::Printf(TEXT("Duplicate Id=%u Name='%s'"), DS.Id, *DS.Name);
+                Detail = FString::Printf(TEXT("Duplicate Id=%u Name='%s'"), Declaration.Id, *Declaration.Name);
                 return false;
             }
-            SeenIds.Add(DS.Id);
+            SeenIds.Add(Declaration.Id);
+        }
+        return true;
+    });
+
+    // Sorted rather than hashed: FString hashing ignores case, and Verse names don't.
+    Runner.Test(TestNames::DeclaredKeysAreUnique, [&Analyzer](FString& Detail) {
+        auto CompareKeys = [](const FDeclaredString& A, const FDeclaredString& B) -> int32 {
+            int32 Order = A.Name.Compare(B.Name, ESearchCase::CaseSensitive);
+            if (Order == 0)
+            {
+                Order = A.FilePath.Compare(B.FilePath, ESearchCase::CaseSensitive);
+            }
+            if (Order == 0)
+            {
+                Order = A.Line < B.Line ? -1 : (A.Line > B.Line ? 1 : 0);
+            }
+            return Order;
+        };
+        TArray<FDeclaredString> Sorted = Analyzer.DeclaredStrings;
+        Sorted.Sort(
+            [&CompareKeys](const FDeclaredString& A, const FDeclaredString& B) { return CompareKeys(A, B) < 0; });
+        for (int32 Index = 1; Index < Sorted.Num(); ++Index)
+        {
+            const FDeclaredString& Previous = Sorted[Index - 1];
+            const FDeclaredString& Declaration = Sorted[Index];
+            if (Previous.Id != Declaration.Id && CompareKeys(Previous, Declaration) == 0)
+            {
+                Detail = FString::Printf(TEXT("%s in '%s' at line %u is declared as Id=%u and Id=%u"),
+                                         *Declaration.Name,
+                                         *Declaration.FilePath,
+                                         Declaration.Line,
+                                         Previous.Id,
+                                         Declaration.Id);
+                return false;
+            }
+        }
+        return true;
+    });
+
+    Runner.Test(TestNames::RedeclaredIdsKeepKey, [&Analyzer, &Declarations](FString& Detail) {
+        for (const FDeclaredString& Declaration : Analyzer.DeclaredStrings)
+        {
+            const FDeclaredString* First = Declarations.FindChecked(Declaration.Id);
+            if (!First->Name.Equals(Declaration.Name, ESearchCase::CaseSensitive)
+                || !First->FilePath.Equals(Declaration.FilePath, ESearchCase::CaseSensitive)
+                || First->Line != Declaration.Line)
+            {
+                Detail = FString::Printf(
+                    TEXT("Id=%u is declared as '%s' in '%s' at line %u, then as '%s' in '%s' at line %u"),
+                    Declaration.Id,
+                    *First->Name,
+                    *First->FilePath,
+                    First->Line,
+                    *Declaration.Name,
+                    *Declaration.FilePath,
+                    Declaration.Line);
+                return false;
+            }
         }
         return true;
     });
@@ -399,6 +515,44 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
     Runner.Test(TestNames::NativeSamplesExist, [&](FString& Detail) {
         Detail = FString::Printf(TEXT("%d native samples"), Analyzer.NativeSamples.Num());
         return Analyzer.NativeSamples.Num() > 0;
+    });
+
+    Runner.Test(TestNames::TracedFilePathsAreSanitized, [](FString& Detail) {
+        const TPair<const TCHAR*, const TCHAR*> Cases[] = {
+            {TEXT("Sub/foo.verse"), TEXT("Sub/foo.verse")},
+            {TEXT("Sub\\foo.verse"), TEXT("Sub/foo.verse")},
+            {TEXT("foo.verse"), TEXT("foo.verse")},
+            {TEXT("D:/a/b/foo.verse"), TEXT("foo.verse")},
+            {TEXT("D:\\a\\foo.verse"), TEXT("foo.verse")},
+            {TEXT("/home/a/foo.verse"), TEXT("foo.verse")},
+            {TEXT("\\\\server\\a\\foo.verse"), TEXT("foo.verse")},
+            {TEXT("../../Users/a/foo.verse"), TEXT("foo.verse")},
+            {TEXT("Sub/../../foo.verse"), TEXT("foo.verse")},
+            {TEXT(""), TEXT("")},
+        };
+        for (const TPair<const TCHAR*, const TCHAR*>& Case : Cases)
+        {
+            const FString Traced = Verse::FSamplingProfiler::GetTracedFilePath(Case.Key);
+            if (!Traced.Equals(Case.Value, ESearchCase::CaseSensitive))
+            {
+                Detail = FString::Printf(TEXT("'%s' is traced as '%s', expected '%s'"), Case.Key, *Traced, Case.Value);
+                return false;
+            }
+        }
+        return true;
+    });
+
+    Runner.Test(TestNames::DeclaredFilesHaveLines, [&Analyzer](FString& Detail) {
+        for (const FSamplingProfilerTestAnalyzer::FDeclaredString& Declaration : Analyzer.DeclaredStrings)
+        {
+            if (Declaration.FilePath.IsEmpty() != (Declaration.Line == 0))
+            {
+                Detail = FString::Printf(
+                    TEXT("%s is declared in '%s' at line %u"), *Declaration.Name, *Declaration.FilePath, Declaration.Line);
+                return false;
+            }
+        }
+        return true;
     });
 
     // --- Sampling tests ---
@@ -550,6 +704,278 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
         Detail = FString::Printf(TEXT("Median sleep %.0f us over %d samples, %d samples with a bad running-since time"),
                                  MedianSleepMicroseconds, SleepMicroseconds.Num(), BadRunningSince);
         return BadRunningSince == 0 && MedianSleepMicroseconds >= 500.0 && MedianSleepMicroseconds <= 20'000.0;
+    });
+
+    Runner.Test(TestNames::DeclarationsCarryLocation, [&Analyzer](FString& Detail) {
+        int32 Checked = 0;
+        for (const FDeclaredString& Declaration : Analyzer.DeclaredStrings)
+        {
+            if (!Declaration.Name.Contains(TEXT("Sampler"), ESearchCase::CaseSensitive))
+            {
+                continue;
+            }
+            ++Checked;
+            if (!Declaration.FilePath.EndsWith(TEXT(".versetest")) || !FPathViews::IsRelativePath(Declaration.FilePath)
+                || Declaration.Line == 0)
+            {
+                Detail = FString::Printf(
+                    TEXT("%s is declared in '%s' at line %u"), *Declaration.Name, *Declaration.FilePath, Declaration.Line);
+                return false;
+            }
+        }
+        Detail = FString::Printf(TEXT("%d declarations"), Checked);
+        return Checked > 0;
+    });
+
+    auto FindSampledDeclarations = [&Analyzer, &Declarations](const TCHAR* Function,
+                                                              TSet<uint32>& OutIds,
+                                                              TSet<uint32>& OutLines) {
+        auto AddCallstack = [&Analyzer, Function, &OutIds](const TArray<uint32>& Callstack) {
+            for (uint32 StringId : Callstack)
+            {
+                const FString* Name = Analyzer.StringIdToName.Find(StringId);
+                if (Name && Name->Contains(Function, ESearchCase::CaseSensitive))
+                {
+                    OutIds.Add(StringId);
+                }
+            }
+        };
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            AddCallstack(S.Callstack);
+        }
+        for (const FSamplingProfilerTestAnalyzer::FNativeSample& S : Analyzer.NativeSamples)
+        {
+            AddCallstack(S.Callstack);
+        }
+        for (uint32 Id : OutIds)
+        {
+            OutLines.Add(Declarations.FindChecked(Id)->Line);
+        }
+    };
+    auto DescribeDeclarations = [](const TSet<uint32>& Ids, const TSet<uint32>& Lines) {
+        return FString::Printf(TEXT("%d ids, lines %s"),
+                               Ids.Num(),
+                               *FString::JoinBy(Lines, TEXT(", "), [](uint32 Line) { return LexToString(Line); }));
+    };
+
+    auto AllCallstacksSatisfy = [&Analyzer](TFunctionRef<bool(const TArray<uint32>&)> Predicate) {
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            if (!Predicate(S.Callstack))
+            {
+                return false;
+            }
+        }
+        for (const FSamplingProfilerTestAnalyzer::FNativeSample& S : Analyzer.NativeSamples)
+        {
+            if (!Predicate(S.Callstack))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // On the test's stacks, those with a Sampler frame, every frame whose name contains Callee is right above a frame
+    // whose name contains Caller, declared at CallerLine. Other test files call some of the same natives.
+    auto CheckDirectCaller = [&Analyzer, &Declarations, &AllCallstacksSatisfy](FString& Detail,
+                                                                               const TCHAR* Callee,
+                                                                               const TCHAR* Caller,
+                                                                               uint32 CallerLine) -> bool {
+        int32 Calls = 0;
+        const bool bAllDirect = AllCallstacksSatisfy(
+            [&Analyzer, &Declarations, &Detail, &Calls, Callee, Caller, CallerLine](const TArray<uint32>& Callstack) {
+                if (!CallstackContainsFunction(Callstack, Analyzer.StringIdToName, TEXT("Sampler")))
+                {
+                    return true;
+                }
+                for (int32 Index = 0; Index < Callstack.Num(); ++Index)
+                {
+                    const FDeclaredString* Frame = Declarations.FindRef(Callstack[Index]);
+                    if (!Frame || !Frame->Name.Contains(Callee, ESearchCase::CaseSensitive))
+                    {
+                        continue;
+                    }
+                    ++Calls;
+                    const FDeclaredString* Next =
+                        Callstack.IsValidIndex(Index + 1) ? Declarations.FindRef(Callstack[Index + 1]) : nullptr;
+                    if (!Next || !Next->Name.Contains(Caller, ESearchCase::CaseSensitive) || Next->Line != CallerLine)
+                    {
+                        Detail = FString::Printf(TEXT("%s is right above '%s' at line %u"),
+                                                 *Frame->Name,
+                                                 Next ? *Next->Name : TEXT(""),
+                                                 Next ? Next->Line : 0u);
+                        return false;
+                    }
+                }
+                return true;
+            });
+        if (bAllDirect)
+        {
+            Detail = FString::Printf(TEXT("%d frames of %s"), Calls, Callee);
+        }
+        return bAllDirect && Calls > 0;
+    };
+
+    // Function and its closure have an id each, both of Function's name, declared at FunctionLine and ClosureLine, and
+    // every frame of Work, which the closure calls, is right above the closure.
+    auto CheckClosure = [&Analyzer, &FindSampledDeclarations, &DescribeDeclarations, &CheckDirectCaller](
+                            FString& Detail,
+                            const TCHAR* Work,
+                            const TCHAR* Function,
+                            uint32 FunctionLine,
+                            uint32 ClosureLine) -> bool {
+        TSet<uint32> Ids;
+        TSet<uint32> Lines;
+        FindSampledDeclarations(Function, Ids, Lines);
+        const FString* FunctionName = nullptr;
+        bool bOneName = true;
+        for (uint32 Id : Ids)
+        {
+            const FString& Name = Analyzer.StringIdToName.FindChecked(Id);
+            bOneName = bOneName && (!FunctionName || FunctionName->Equals(Name, ESearchCase::CaseSensitive));
+            FunctionName = &Name;
+        }
+        FString CallerDetail;
+        const bool bWorkUnderClosure = CheckDirectCaller(CallerDetail, Work, Function, ClosureLine);
+        Detail = FString::Printf(TEXT("%s%s; %s"),
+                                 *DescribeDeclarations(Ids, Lines),
+                                 bOneName ? TEXT("") : TEXT(" of different names"),
+                                 *CallerDetail);
+        return bOneName && bWorkUnderClosure && Ids.Num() == 2 && Lines.Num() == 2 && Lines.Contains(FunctionLine)
+            && Lines.Contains(ClosureLine);
+    };
+
+    // The two SamplerSameName methods of SamplingProfiler.versetest are at lines 78 and 85.
+    Runner.Test(TestNames::SameNamedMethodsHaveOwnIds,
+                [&FindSampledDeclarations, &DescribeDeclarations](FString& Detail) {
+                    TSet<uint32> Ids;
+                    TSet<uint32> Lines;
+                    FindSampledDeclarations(TEXT("SamplerSameName"), Ids, Lines);
+                    Detail = DescribeDeclarations(Ids, Lines);
+                    return Ids.Num() == 2 && Lines.Num() == 2 && Lines.Contains(78) && Lines.Contains(85);
+                });
+
+    // SamplerNativeSpawnRunner is at line 42 of SamplingProfiler.versetest, its spawn at line 43.
+    Runner.Test(TestNames::SpawnClosureHasOwnId, [&CheckClosure](FString& Detail) {
+        return CheckClosure(Detail, TEXT("SamplerNativeLoop"), TEXT("SamplerNativeSpawnRunner"), 42, 43);
+    });
+
+    // SamplerSuspendingSpawner is at line 120 of SamplingProfiler.versetest, its spawn at line 121.
+    Runner.Test(TestNames::ResumedSpawnClosureHasOwnId, [&CheckClosure](FString& Detail) {
+        return CheckClosure(Detail, TEXT("SamplerAwaitThenWork"), TEXT("SamplerSuspendingSpawner"), 120, 121);
+    });
+
+    // SamplerSelfResumingSpawner is at line 145 of SamplingProfiler.versetest, its spawn at line 147.
+    Runner.Test(TestNames::SelfResumedSpawnClosureHasOwnId, [&CheckClosure](FString& Detail) {
+        return CheckClosure(
+            Detail, TEXT("SamplerAwaitThenSelfResumedWork"), TEXT("SamplerSelfResumingSpawner"), 145, 147);
+    });
+
+    // SamplerWhenRunner is at line 165 of SamplingProfiler.versetest, its when at line 166.
+    Runner.Test(TestNames::WhenClosureHasOwnId, [&CheckClosure](FString& Detail) {
+        return CheckClosure(Detail, TEXT("SamplerWhenWork"), TEXT("SamplerWhenRunner"), 165, 166);
+    });
+
+    // SamplerLiveRunner is at line 182 of SamplingProfiler.versetest, its set live at line 185. The right-hand side's
+    // function and the loop that calls it again when Input changes are both at that line, so they share an id.
+    Runner.Test(TestNames::LiveSetClosureHasOwnId, [&CheckClosure](FString& Detail) {
+        return CheckClosure(Detail, TEXT("SamplerLiveWork"), TEXT("SamplerLiveRunner"), 182, 185);
+    });
+
+    // A compiler-generated frame stays only when the whole stack is compiler-generated, as its innermost frame. Native
+    // parameter wrappers have their natives' names, so the tests below check them. InitSuper evaluates the delegating
+    // call's arguments, so it stays, declared at that call: line 215 of SamplingProfiler.versetest.
+    Runner.Test(TestNames::CompilerGeneratedFramesAreHidden,
+                [&Analyzer, &AllCallstacksSatisfy, &CheckDirectCaller](FString& Detail) {
+                    const bool bHidden = AllCallstacksSatisfy([&Analyzer, &Detail](const TArray<uint32>& Callstack) {
+                        if (Callstack.Num() == 1)
+                        {
+                            return true;
+                        }
+                        for (uint32 StringId : Callstack)
+                        {
+                            const FString* Name = Analyzer.StringIdToName.Find(StringId);
+                            if (Name
+                                && (Name->Equals(TEXT("__SpawnedFunction__"), ESearchCase::CaseSensitive)
+                                    || Name->Equals(TEXT("__SpawnReturnImpl__"), ESearchCase::CaseSensitive)
+                                    || Name->EndsWith(TEXT("_BodyWrapper"), ESearchCase::CaseSensitive)))
+                            {
+                                Detail = FString::Printf(
+                                    TEXT("%s is on a stack of %d frames"), **Name, Callstack.Num());
+                                return false;
+                            }
+                        }
+                        return true;
+                    });
+                    return bHidden && CheckDirectCaller(Detail, TEXT("SamplerMakeBase"), TEXT("InitSuper"), 215);
+                });
+
+    // A leaked parameter wrapper would sit right under its native, with the same name. A closure sits right above its
+    // function, with the same name, but both have a file.
+    Runner.Test(TestNames::NoNativeNextToSameName, [&Analyzer, &Declarations, &AllCallstacksSatisfy](FString& Detail) {
+        return AllCallstacksSatisfy([&Analyzer, &Declarations, &Detail](const TArray<uint32>& Callstack) {
+            if (!CallstackContainsFunction(Callstack, Analyzer.StringIdToName, TEXT("Sampler")))
+            {
+                return true;
+            }
+            for (int32 Index = 1; Index < Callstack.Num(); ++Index)
+            {
+                const FDeclaredString* Inner = Declarations.FindRef(Callstack[Index - 1]);
+                const FDeclaredString* Outer = Declarations.FindRef(Callstack[Index]);
+                if (Inner && Outer && Inner->Name.Equals(Outer->Name, ESearchCase::CaseSensitive)
+                    && (Inner->FilePath.IsEmpty() || Outer->FilePath.IsEmpty()))
+                {
+                    Detail = FString::Printf(TEXT("%s is next to a frame of the same name"), *Inner->Name);
+                    return false;
+                }
+            }
+            return true;
+        });
+    });
+
+    // SamplerNamedParamsCaller is at line 232 of SamplingProfiler.versetest.
+    Runner.Test(TestNames::NativeWithNamedParamsUnderCaller, [&CheckDirectCaller](FString& Detail) {
+        return CheckDirectCaller(Detail, TEXT("ReportedNativeNamed"), TEXT("SamplerNamedParamsCaller"), 232);
+    });
+
+    // A leaked parameter wrapper would be declared under its native's name, with a file.
+    Runner.Test(TestNames::NativesHaveNoFile, [&Analyzer](FString& Detail) {
+        TSet<uint32> Ids;
+        auto AddCallstack = [&Analyzer, &Ids](const TArray<uint32>& Callstack) {
+            if (CallstackContainsFunction(Callstack, Analyzer.StringIdToName, TEXT("Sampler")))
+            {
+                Ids.Append(Callstack);
+            }
+        };
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            AddCallstack(S.Callstack);
+        }
+        for (const FSamplingProfilerTestAnalyzer::FNativeSample& S : Analyzer.NativeSamples)
+        {
+            AddCallstack(S.Callstack);
+        }
+        TSet<FString> NamesWithFile;
+        TSet<FString> NamesWithoutFile;
+        for (const FDeclaredString& Declaration : Analyzer.DeclaredStrings)
+        {
+            if (Ids.Contains(Declaration.Id))
+            {
+                (Declaration.FilePath.IsEmpty() ? NamesWithoutFile : NamesWithFile).Add(Declaration.Name);
+            }
+        }
+        for (const FString& Name : NamesWithoutFile)
+        {
+            if (NamesWithFile.Contains(Name))
+            {
+                Detail = FString::Printf(TEXT("%s is declared both with and without a file"), *Name);
+                return false;
+            }
+        }
+        Detail = FString::Printf(TEXT("%d names without a file"), NamesWithoutFile.Num());
+        return !NamesWithoutFile.IsEmpty();
     });
 
     return Runner.Summarize();

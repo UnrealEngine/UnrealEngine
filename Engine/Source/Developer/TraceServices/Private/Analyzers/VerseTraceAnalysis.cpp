@@ -72,8 +72,13 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		const uint32 Id = EventData.GetValue<uint32>("Id");
 		FString Name;
 		EventData.GetString("Name", Name);
+		// Older runtimes don't trace the procedure's location.
+		FString FilePath;
+		EventData.GetString("FilePath", FilePath);
+		const TCHAR* File = FilePath.IsEmpty() ? nullptr : *FilePath;
+		const uint32 Line = EventData.GetValue<uint32>("Line", 0);
 
-		UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] DeclareString Id=0x%X Name=\"%ls\"", Id, *Name);
+		UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] DeclareString Id=0x%X Name=\"%ls\" FilePath=\"%ls\" Line=%u", Id, *Name, *FilePath, Line);
 
 		uint32 TimerId = 0;
 		uint32* FoundTimerId = Timers.Find(Id);
@@ -85,11 +90,16 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			if (UnknownTimerName.Equals(TimerName))
 			{
 				FAnalysisSessionEditScope _(Session);
-				TimingProfilerProvider.SetTimerName(TimerId, Name);
+				TimingProfilerProvider.SetTimerNameAndLocation(TimerId, Name, File, Line);
 			}
 			else if (!FStringView(Name).Equals(TimerName))
 			{
 				UE_LOGF(LogTraceServices, Warning, "[Verse] Timer Id=0x%X re-declared with a different name \"%ls\" (was \"%ls\") --> TimerId=%u", Id, *Name, TimerName, TimerId);
+			}
+			else if (!FStringView(FilePath).Equals((Timer && Timer->File) ? Timer->File : TEXT("")) || Line != (Timer ? Timer->Line : 0u))
+			{
+				UE_LOGF(LogTraceServices, Warning, "[Verse] Timer Id=0x%X \"%ls\" re-declared at \"%ls\" (%u) (was \"%ls\" (%u)) --> TimerId=%u",
+					Id, *Name, *FilePath, Line, (Timer && Timer->File) ? Timer->File : TEXT(""), Timer ? Timer->Line : 0u, TimerId);
 			}
 			else
 			{
@@ -101,7 +111,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		{
 			{
 				FAnalysisSessionEditScope _(Session);
-				TimerId = TimingProfilerProvider.AddTimer(ETimingProfilerTimerType::VerseSampling, Name);
+				TimerId = TimingProfilerProvider.AddTimer(ETimingProfilerTimerType::VerseSampling, Name, File, Line);
 				++NumVerseTimers;
 			}
 			Timers.Add(Id, TimerId);

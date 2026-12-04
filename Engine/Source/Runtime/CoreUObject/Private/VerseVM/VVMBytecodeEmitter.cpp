@@ -47,6 +47,8 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	Procedure.NumRegisters = NumRegisters;
 	Procedure.NumPositionalParameters = NumPositionalParameters;
 	Procedure.bNeedsHeapFrame = bNeedsHeapFrame;
+	Procedure.bIsCompilerGenerated = bIsCompilerGenerated;
+	Procedure.DefinitionLine = DefinitionLine;
 
 	FNamedParam* ProcNamedParams = Procedure.GetNamedParamsBegin();
 	for (int32 I = 0; I < NamedParameters.Num(); ++I)

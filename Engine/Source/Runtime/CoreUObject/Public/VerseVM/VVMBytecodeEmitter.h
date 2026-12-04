@@ -52,6 +52,16 @@ struct AUTORTFM_DISABLE FOpEmitter
 		bNeedsHeapFrame = true;
 	}
 
+	void MarkCompilerGenerated()
+	{
+		bIsCompilerGenerated = true;
+	}
+
+	void SetDefinitionLocation(const FLocation& Location)
+	{
+		DefinitionLine = Location.Line;
+	}
+
 	VUniqueString& GetFilePath()
 	{
 		return *FilePath;
@@ -279,6 +289,9 @@ private:
 	// Set for any procedure with an instruction that can yield: a <suspends> function that calls another
 	// <suspends> function, and compiler-generated code such as a task body.
 	bool bNeedsHeapFrame{false};
+
+	bool bIsCompilerGenerated{false};
+	uint32 DefinitionLine{0};
 
 	// An open region of the program with an associated unwind label. Nested regions wrap this label with their own.
 	// As code generation proceeds, this stack is flattened into a series of non-overlapping "unwind edges."

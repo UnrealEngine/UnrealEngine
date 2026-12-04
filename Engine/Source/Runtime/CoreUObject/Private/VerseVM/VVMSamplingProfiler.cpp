@@ -12,10 +12,14 @@
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Fork.h"
+#include "Misc/PathViews.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMNativeProcedure.h"
+#include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMUniqueString.h"
 
 #include "Trace/Detail/Channel.h"
 #include "Trace/Trace.inl"
@@ -81,9 +85,14 @@ AUTORTFM_DISABLE static bool IsVerseTraceEnabled()
 #endif
 }
 
+// One per traced id, sent again on each new connection. An id stands for a name, file and definition line, so a function and
+// its closures have separate ids. FilePath (see FSamplingProfiler::GetTracedFilePath) and Line are empty and 0 for native
+// functions, compiler-generated procedures and procedures without a definition line.
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
 UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, FilePath)
+UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Line)
 UE_TRACE_MINIMAL_EVENT_END()
 
 // RunningSince: when the sampled context last entered the VM from the top level, in cycles. SleepGap: how long the
@@ -180,7 +189,7 @@ AUTORTFM_DISABLE static void HandleTraceConnected()
 		return;
 	}
 
-	Sampler->RedeclareTracedStrings();
+	Sampler->RedeclareTracedProcedures();
 }
 
 AUTORTFM_DISABLE static void HandleTraceStarted(FTraceAuxiliary::EConnectionType, const FString&)
@@ -391,37 +400,79 @@ void FSamplingProfiler::Exit()
 	if (!UE::Trace::IsTailing())
 	{
 		UE::TUniqueLock Lock(ProcessingMutex);
-		UE_LOGF(LogVerseVM, Log, "Sampler stopped, dropping %d traced string declarations", TracedStringIds.Num());
-		TracedStringIds.Reset();
+		UE_LOGF(LogVerseVM, Log, "Sampler stopped, dropping %d traced procedure declarations", TracedProcedureIds.Num());
+		TracedProcedureIds.Reset();
 	}
 
 	bThreadExited.store(true, std::memory_order_release);
 }
 
-AUTORTFM_DISABLE static TArray<TWriteBarrier<VUniqueString>> CollectCallstack(FSamplingProfiler& Profiler, FRunningContext Context)
+namespace
 {
-	TArray<TWriteBarrier<VUniqueString>> Callstack;
+// The innermost Verse frame of a sampled stack that isn't compiler-generated, to take the sample's line from. For a native
+// on top, that's its call site.
+struct FLineFrame
+{
+	VProcedure* Procedure = nullptr;
+	FOp* PC = nullptr;
+};
+} // namespace
+
+// Procedures without a definition line get no file: their FilePath may be a name.
+AUTORTFM_DISABLE static FTracedProcedureKey GetTracedProcedureKey(VProcedure& Procedure)
+{
+	VUniqueString* FilePath = Procedure.FilePath.Get();
+	if (Procedure.DefinitionLine == 0 || !FilePath || FilePath->AsStringView().IsEmpty())
+	{
+		return FTracedProcedureKey{Procedure.Name.Get(), nullptr, 0};
+	}
+	return FTracedProcedureKey{Procedure.Name.Get(), FilePath, Procedure.DefinitionLine};
+}
+
+AUTORTFM_DISABLE static TArray<FSampledCallee> CollectCallstack(FSamplingProfiler& Profiler, FRunningContext Context, FLineFrame& OutLineFrame)
+{
+	TArray<FSampledCallee> Callstack;
 	{
 		UE::TUniqueLock Lock(Profiler.SampleMutex);
 		Callstack = MoveTemp(Profiler.NextSampleCallstackBuffer);
 	}
-	Context.WalkCallstack([&Callstack](VValue Callee, FOp*, VFrame* Frame) {
+	VProcedure* InnermostHidden = nullptr;
+	Context.WalkCallstack([&Callstack, &OutLineFrame, &InnermostHidden, Context](VValue Callee, FOp* PC, VFrame* Frame) {
 		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
 		{
 			if (Procedure->Name && !Procedure->Name->AsStringView().IsEmpty())
 			{
-				Callstack.Add(Procedure->Name);
+				if (Procedure->bIsCompilerGenerated)
+				{
+					if (!InnermostHidden)
+					{
+						InnermostHidden = Procedure;
+					}
+				}
+				else
+				{
+					const FTracedProcedureKey Key = GetTracedProcedureKey(*Procedure);
+					Callstack.Emplace(Context, Key.Name, Key.FilePath, Key.Line);
+					if (!OutLineFrame.Procedure && PC && Procedure->GetOpsBegin() <= PC && PC < Procedure->GetOpsEnd())
+					{
+						OutLineFrame = FLineFrame{Procedure, PC};
+					}
+				}
 			}
 		}
 		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
 		{
 			if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
 			{
-				Callstack.Add(NativeProcedure->Name);
+				Callstack.Emplace(Context, NativeProcedure->Name.Get(), nullptr, 0u);
 			}
 		}
 		return false;
 	});
+	if (Callstack.IsEmpty() && InnermostHidden)
+	{
+		Callstack.Emplace(Context, InnermostHidden->Name.Get(), nullptr, 0u);
+	}
 	return Callstack;
 }
 
@@ -465,18 +516,25 @@ void FSamplingProfiler::Sample(FRunningContext Context, uint32 SleepCycles)
 
 	// Before walking the stack, which takes time.
 	const uint64 Cycles = FPlatformTime::Cycles64();
-	TArray<TWriteBarrier<VUniqueString>> Callstack = CollectCallstack(*this, Context);
+	FLineFrame LineFrame;
+	TArray<FSampledCallee> Callstack = CollectCallstack(*this, Context, LineFrame);
 
 	// Do not retain Frame; stack frames do not outlive the sample.
 	VProcedure* Procedure = Frame->Procedure.Get();
+	if (Procedure->bIsCompilerGenerated && LineFrame.Procedure)
+	{
+		Procedure = LineFrame.Procedure;
+		PC = LineFrame.PC;
+	}
 	const uint32 BytecodeOffset = Procedure->BytecodeOffset(*PC);
+	const FLocation* Location = Procedure->GetLocation(BytecodeOffset);
 
 	UE::TUniqueLock Lock(SampleMutex);
 	Samples.Add(FSampledFrame{
 		.bIsNativeCall = false,
 		.Callstack = MoveTemp(Callstack),
-		.Procedure = {Context, Procedure},
 		.BytecodeOffset = BytecodeOffset,
+		.Line = Location ? Location->Line : 0u,
 		.Cycles = Cycles,
 		.RunningSinceCycles = GetRunningSinceCycles(Context.GetImpl()->StartTime, Cycles),
 		.SleepCycles = SleepCycles,
@@ -490,18 +548,26 @@ void FSamplingProfiler::SampleNativeCall(FRunningContext Context, uint32 SleepCy
 		return;
 	}
 
-	TArray<TWriteBarrier<VUniqueString>> Callstack = CollectCallstack(*this, Context);
+	FLineFrame LineFrame;
+	TArray<FSampledCallee> Callstack = CollectCallstack(*this, Context, LineFrame);
 
 	// Do not retain the caller's frame; stack frames do not outlive the sample.
 	uint32 LineBytecodeOffset = 0;
 	VProcedure* LineProcedure = FindNativeCallLine(*Context.NativeFrame(), LineBytecodeOffset);
+	if (LineProcedure && LineProcedure->bIsCompilerGenerated && LineFrame.Procedure)
+	{
+		// The native's parameter wrapper: the call that counts is the wrapper's call site.
+		LineProcedure = LineFrame.Procedure;
+		LineBytecodeOffset = LineProcedure->BytecodeOffset(*LineFrame.PC);
+	}
+	const FLocation* Location = LineProcedure ? LineProcedure->GetLocation(LineBytecodeOffset) : nullptr;
 
 	UE::TUniqueLock Lock(SampleMutex);
 	Samples.Add(FSampledFrame{
 		.bIsNativeCall = true,
 		.Callstack = MoveTemp(Callstack),
-		.Procedure = {Context, LineProcedure},
 		.BytecodeOffset = LineBytecodeOffset,
+		.Line = Location ? Location->Line : 0u,
 		.Cycles = Cycles,
 		.RunningSinceCycles = GetRunningSinceCycles(Context.GetImpl()->StartTime, Cycles),
 		.SleepCycles = SleepCycles,
@@ -512,9 +578,10 @@ void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
 {
 	// Prevent GC collecting local copy's VCells in ProcessSamples()
 	UE::TUniqueLock ProcessingLock(ProcessingMutex);
-	for (auto& Pair : TracedStringIds)
+	for (const TPair<FTracedProcedureKey, uint32>& Pair : TracedProcedureIds)
 	{
-		MarkStack.MarkNonNull(Pair.Key);
+		MarkStack.MarkNonNull(Pair.Key.Name);
+		MarkStack.Mark(Pair.Key.FilePath);
 	}
 
 	UE::TUniqueLock SampleLock(SampleMutex); // Prevent race against Sample()
@@ -524,31 +591,57 @@ void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
 	}
 }
 
-void FSamplingProfiler::RedeclareTracedStrings()
+FString FSamplingProfiler::GetTracedFilePath(FStringView FilePath)
+{
+	FString Path(FilePath);
+	Path.ReplaceCharInline(TEXT('\\'), TEXT('/'));
+
+	bool bLeavesPackageDirectory = !FPathViews::IsRelativePath(Path) || Path.Contains(TEXT(":"));
+	if (!bLeavesPackageDirectory)
+	{
+		FPathViews::IterateComponents(Path, [&bLeavesPackageDirectory](FStringView Component) {
+			bLeavesPackageDirectory |= Component.Equals(TEXTVIEW(".."));
+		});
+	}
+	if (bLeavesPackageDirectory)
+	{
+		return FString(FPathViews::GetCleanFilename(Path));
+	}
+	return Path;
+}
+
+AUTORTFM_DISABLE static FString GetTracedFilePathForKey(const FTracedProcedureKey& Key)
+{
+	return Key.FilePath ? FSamplingProfiler::GetTracedFilePath(Key.FilePath->AsString()) : FString();
+}
+
+AUTORTFM_DISABLE static void DeclareTracedProcedure(const FTracedProcedureKey& Key, uint32 Id, const FString& TracedFilePath)
+{
+	UE_TRACE_MINIMAL_LOG(Verse, DeclareString, VerseChannel)
+		<< DeclareString.Id(Id)
+		<< DeclareString.Name(*Key.Name->AsString())
+		<< DeclareString.FilePath(*TracedFilePath)
+		<< DeclareString.Line(Key.Line);
+}
+
+void FSamplingProfiler::RedeclareTracedProcedures()
 {
 	UE::TUniqueLock Lock(ProcessingMutex);
-	UE_LOGF(LogVerseVM, Log, "Trace connected, re-declaring %d traced strings", TracedStringIds.Num());
-	for (const TPair<VUniqueString*, uint32>& Pair : TracedStringIds)
+	UE_LOGF(LogVerseVM, Log, "Trace connected, re-declaring %d traced procedures", TracedProcedureIds.Num());
+	TMap<VUniqueString*, FString> TracedFilePaths;
+	for (const TPair<FTracedProcedureKey, uint32>& Pair : TracedProcedureIds)
 	{
-		UE_TRACE_MINIMAL_LOG(Verse, DeclareString, VerseChannel)
-			<< DeclareString.Id(Pair.Value)
-			<< DeclareString.Name(*Pair.Key->AsString());
+		const FString* TracedFilePath = TracedFilePaths.Find(Pair.Key.FilePath);
+		if (!TracedFilePath)
+		{
+			TracedFilePath = &TracedFilePaths.Add(Pair.Key.FilePath, GetTracedFilePathForKey(Pair.Key));
+		}
+		DeclareTracedProcedure(Pair.Key, Pair.Value, *TracedFilePath);
 	}
 }
 
 void FSamplingProfiler::ProcessSamples()
 {
-	auto GetAndTraceString = [this](VUniqueString* String) -> uint32 {
-		if (uint32* Result = TracedStringIds.Find(String))
-		{
-			return *Result;
-		}
-		UE_TRACE_MINIMAL_LOG(Verse, DeclareString, VerseChannel)
-			<< DeclareString.Id(++StringIdCounter)
-			<< DeclareString.Name(*String->AsString());
-		return TracedStringIds.Add(String, StringIdCounter);
-	};
-
 	UE::TUniqueLock GCLock(ProcessingMutex);
 
 	TArray<FSampledFrame> LocalSamples;
@@ -557,39 +650,45 @@ void FSamplingProfiler::ProcessSamples()
 		LocalSamples = MoveTemp(Samples);
 	}
 
+	auto FindOrDeclareId = [this](const FSampledCallee& Callee) -> uint32 {
+		const FTracedProcedureKey Key{Callee.Name.Get(), Callee.FilePath.Get(), Callee.Line};
+		if (const uint32* Id = TracedProcedureIds.Find(Key))
+		{
+			return *Id;
+		}
+		const uint32 Id = ++TracedProcedureIdCounter;
+		TracedProcedureIds.Add(Key, Id);
+		DeclareTracedProcedure(Key, Id, GetTracedFilePathForKey(Key));
+		return Id;
+	};
+
+	TArray<uint32> CallstackIds;
 	for (uint32 Index = 0; Index < LocalSamples.Num(); ++Index)
 	{
 		FSampledFrame& Sample = LocalSamples[Index];
-		TArray<uint32> CallstackIds;
-		for (uint32 CallstackIndex = 0; CallstackIndex < Sample.Callstack.Num();
-			 ++CallstackIndex)
+
+		CallstackIds.Reset(Sample.Callstack.Num());
+		for (const FSampledCallee& Callee : Sample.Callstack)
 		{
-			CallstackIds.Add(
-				GetAndTraceString(Sample.Callstack[CallstackIndex].Get()));
+			CallstackIds.Add(FindOrDeclareId(Callee));
 		}
 
 		if (Sample.bIsNativeCall)
 		{
-			const FLocation* Location = nullptr;
-			if (VProcedure* Procedure = Sample.Procedure.Get())
-			{
-				Location = Procedure->GetLocation(Sample.BytecodeOffset);
-			}
 			UE_TRACE_MINIMAL_LOG(Verse, NativeSample, VerseChannel)
 				<< NativeSample.Cycles(Sample.Cycles)
 				<< NativeSample.BytecodeOffset(Sample.BytecodeOffset)
-				<< NativeSample.Line(Location ? Location->Line : 0u)
+				<< NativeSample.Line(Sample.Line)
 				<< NativeSample.RunningSince(Sample.RunningSinceCycles)
 				<< NativeSample.SleepGap(Sample.SleepCycles)
 				<< NativeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
 		}
-		else if (VProcedure* Procedure = Sample.Procedure.Get())
+		else
 		{
-			const FLocation* Location = Procedure->GetLocation(Sample.BytecodeOffset);
 			UE_TRACE_MINIMAL_LOG(Verse, BytecodeSample, VerseChannel)
 				<< BytecodeSample.Cycles(Sample.Cycles)
 				<< BytecodeSample.BytecodeOffset(Sample.BytecodeOffset)
-				<< BytecodeSample.Line(Location ? Location->Line : 0u)
+				<< BytecodeSample.Line(Sample.Line)
 				<< BytecodeSample.RunningSince(Sample.RunningSinceCycles)
 				<< BytecodeSample.SleepGap(Sample.SleepCycles)
 				<< BytecodeSample.Callstack(CallstackIds.GetData(),

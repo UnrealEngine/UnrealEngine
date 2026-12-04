@@ -7,8 +7,6 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "ISourceCodeAccessModule.h"
-#include "ISourceCodeAccessor.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
@@ -23,6 +21,7 @@
 #include "InsightsCore/Table/Widgets/SAsyncOperationStatus.h"
 
 // TraceInsights
+#include "Insights/Common/SourceFileOpenHelper.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Table/ViewModels/TableCommands.h"
@@ -400,55 +399,10 @@ TSharedPtr<SWidget> STimerTreeView::TreeView_GetMenuContent()
 
 		// Open Source in IDE
 		{
-			ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-			ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-
 			FString File;
 			uint32 Line = 0;
-			bool bIsValidSource = bIsValidNode && SingleSelectedNode->GetSourceFileAndLine(File, Line);
-			FString UsablePath;
-			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
-
-			FText ItemLabel;
-			FText ItemToolTip;
-
-			if (SourceCodeAccessor.CanAccessSourceCode())
-			{
-				ItemLabel = FText::Format(LOCTEXT("ContextMenu_OpenSource", "Open Source in {0}"), SourceCodeAccessor.GetNameText());
-				if (bIsValidSource)
-				{
-					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc1", "Opens the source file of the selected timer in {0}.\n{1} ({2})"),
-						SourceCodeAccessor.GetNameText(),
-						FText::FromString(UsablePath),
-						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
-				}
-				else
-				{
-					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSource_Desc2", "Opens the source file of the selected timer in {0}."),
-						SourceCodeAccessor.GetNameText());
-				}
-			}
-			else
-			{
-				ItemLabel = LOCTEXT("ContextMenu_OpenSourceNA", "Open Source");
-				if (bIsValidSource)
-				{
-					ItemToolTip = FText::Format(LOCTEXT("ContextMenu_OpenSourceNA_Desc1", "{0} ({1})\nSource Code Accessor is not available."),
-						FText::FromString(UsablePath),
-						FText::AsNumber(Line, &FNumberFormattingOptions::DefaultNoGrouping()));
-				}
-				else
-				{
-					ItemToolTip = LOCTEXT("ContextMenu_OpenSourceNA_Desc2", "Source Code Accessor is not available.");
-				}
-			}
-
-			MenuBuilder.AddMenuEntry(
-				FTimerTreeViewCommands::Get().Command_OpenSource,
-				NAME_None,
-				ItemLabel,
-				ItemToolTip,
-				FSlateIcon(SourceCodeAccessor.GetStyleSet(), SourceCodeAccessor.GetOpenIconName()));
+			const bool bIsValidSource = bIsValidNode && SingleSelectedNode->GetSourceFileAndLine(File, Line);
+			AddOpenSourceMenuEntry(MenuBuilder, FTimerTreeViewCommands::Get().Command_OpenSource, bIsValidSource, File, Line);
 		}
 	}
 	MenuBuilder.EndSection();
@@ -2223,14 +2177,6 @@ void STimerTreeView::ContextMenu_CopyTimerNameToClipboard_Execute()
 
 bool STimerTreeView::ContextMenu_OpenSource_CanExecute() const
 {
-	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-	ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-
-	if (!SourceCodeAccessor.CanAccessSourceCode())
-	{
-		return false;
-	}
-
 	FTimerNodePtr SelectedNode = GetSingleSelectedTimerNode();
 	if (!SelectedNode.IsValid())
 	{
@@ -2239,7 +2185,7 @@ bool STimerTreeView::ContextMenu_OpenSource_CanExecute() const
 
 	FString File;
 	uint32 Line = 0;
-	return SelectedNode->GetSourceFileAndLine(File, Line);
+	return SelectedNode->GetSourceFileAndLine(File, Line) && CanOpenSourceFile(File);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2269,19 +2215,7 @@ void STimerTreeView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 		return;
 	}
 
-	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-
-	FString UsablePath;
-	const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
-	if (bPathExists)
-	{
-		ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-		SourceCodeAccessor.OpenFileAtLine(UsablePath, Line);
-	}
-	else
-	{
-		SourceCodeAccessModule.OnOpenFileFailed().Broadcast(UsablePath);
-	}
+	OpenSourceFile(File, Line);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

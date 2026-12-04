@@ -724,9 +724,9 @@ public:
 		}
 	}
 
-	FVmCodeGeneratorImpl MakeNested(VUniqueString& ProcedureName, uint32 NumPositionalParams, uint32 NumNamedParams)
+	FVmCodeGeneratorImpl MakeNested(VUniqueString& ProcedureName, FLocation Location, uint32 NumPositionalParams, uint32 NumNamedParams)
 	{
-		return FVmCodeGeneratorImpl{
+		FVmCodeGeneratorImpl Nested{
 			Config,
 			Emitter.GetFilePath(),
 			ProcedureName,
@@ -738,6 +738,8 @@ public:
 			AllProcedures,
 			GlobalInitializers,
 			bIsCurrentlyCompilingConstructorBody};
+		Nested.Emitter.SetDefinitionLocation(Location);
+		return Nested;
 	}
 
 	FValueOperand AsValueOperand(CCodeResult Value)
@@ -962,6 +964,8 @@ public:
 	// definitions found into a flat array for the native thunk and wrap named parameters in optionals as native expects them as such
 	void CompileNativeProcedureWrapper(const uLang::CFunction& Function, VNativeProcedure& NativeProcedure)
 	{
+		Emitter.MarkCompilerGenerated();
+
 		TArray<FValueOperand> UnpackedParams;
 		const uLang::TArray<uLang::CDataDefinition*>& Params = Function._Signature.GetParams();
 		for (uint32 i = 0, j = Function._Signature.NumParams(); i != j; ++i)
@@ -997,6 +1001,7 @@ public:
 
 	void CompileFunctionBody(const uLang::CFunction& Function)
 	{
+		Emitter.SetDefinitionLocation(GetLocation(Function));
 		const bool bFunctionSuspends = Function._Signature.GetEffects()[uLang::EEffect::suspends];
 		TGuardValue<bool> GuardReturnTrailed(bMustTrailReturn, bFunctionSuspends);
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope{CaptureScope, &Function};
@@ -3048,7 +3053,7 @@ public:
 		FRegisterIndex LoopFunction = Emitter.AllocateRegister(Location);
 		{
 			VUniqueString& EnclosingName = Emitter.GetProcedureName();
-			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, 3, 0);
+			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, Location, 3, 0);
 			TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(LoopCodeGenerator.CaptureScope, IrNode._DomainScope);
 			FRegisterIndex NoRegister = LoopCodeGenerator.Emitter.NoRegister();
 			LoopCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
@@ -3103,7 +3108,8 @@ public:
 		auto GetSpawnedFunction = [&]() -> VFunction& {
 			const uint32 NumParams = 2;
 			const uint32 NumNamedParams = 0;
-			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), NumParams, NumNamedParams);
+			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), Location, NumParams, NumNamedParams);
+			SpawnCodeGenerator.Emitter.MarkCompilerGenerated();
 
 			FRegisterIndex NoRegister = SpawnCodeGenerator.Emitter.NoRegister();
 			SpawnCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
@@ -3310,7 +3316,7 @@ public:
 	FRegisterIndex CompileClosure(FLocation Location, const uLang::CCaptureScope& NestedCaptureScope, TCompileBody CompileBody)
 	{
 		VUniqueString& EnclosingName = Emitter.GetProcedureName();
-		FVmCodeGeneratorImpl CodeGenerator = MakeNested(EnclosingName, 0, 0);
+		FVmCodeGeneratorImpl CodeGenerator = MakeNested(EnclosingName, Location, 0, 0);
 		TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(CodeGenerator.CaptureScope, &NestedCaptureScope);
 		CompileBody(CodeGenerator);
 		FRegisterIndex Closure = Emitter.AllocateRegister(Location);
@@ -3528,7 +3534,7 @@ public:
 		VUniqueString& EnclosingName = Emitter.GetProcedureName();
 		FRegisterIndex RightFunction = Emitter.AllocateRegister(Location);
 		{
-			FVmCodeGeneratorImpl RightCodeGenerator = MakeNested(EnclosingName, sizeof...(TExtraArgs), 0);
+			FVmCodeGeneratorImpl RightCodeGenerator = MakeNested(EnclosingName, Location, sizeof...(TExtraArgs), 0);
 			TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(
 				RightCodeGenerator.CaptureScope,
 				NestedCaptureScope ? NestedCaptureScope : RightCodeGenerator.CaptureScope);
@@ -3552,7 +3558,7 @@ public:
 		}
 		FRegisterIndex LoopFunction = Emitter.AllocateRegister(Location);
 		{
-			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, 3 + sizeof...(TExtraArgs), 0);
+			FVmCodeGeneratorImpl LoopCodeGenerator = MakeNested(EnclosingName, Location, 3 + sizeof...(TExtraArgs), 0);
 			FRegisterIndex NoRegister = LoopCodeGenerator.Emitter.NoRegister();
 			LoopCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
 				LoopCodeGenerator.CompileShallowSetLive(
@@ -3637,7 +3643,8 @@ public:
 		auto GetSpawnedFunction = [&]() -> VFunction& {
 			const uint32 NumParams = 3 + sizeof...(TExtraArgs);
 			const uint32 NumNamedParams = 0;
-			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), NumParams, NumNamedParams);
+			FVmCodeGeneratorImpl SpawnCodeGenerator = MakeNested(VUniqueString::New(Config.Context, "__SpawnedFunction__"), Location, NumParams, NumNamedParams);
+			SpawnCodeGenerator.Emitter.MarkCompilerGenerated();
 			FRegisterIndex NoRegister = SpawnCodeGenerator.Emitter.NoRegister();
 			SpawnCodeGenerator.CompileTaskBody(Location, NoRegister, NoRegister, FValueOperand(), FValueOperand(), [&] {
 				FRegisterIndex InnerLoopFunction = SpawnCodeGenerator.Emitter.Argument(0);
@@ -4434,6 +4441,7 @@ public:
 					AllProcedures,
 					GlobalInitializers,
 					bIsCurrentlyCompilingConstructorBody);
+				InitSuperCodeGenerator.Emitter.SetDefinitionLocation(Location);
 
 				TGuardValue<const uLang::CCaptureScope*> GuardCaptureScope(InitSuperCodeGenerator.CaptureScope, Callee._ConstructorCaptureScope);
 				FRegisterIndex InitSuperObjectRegister = InitSuperCodeGenerator.Emitter.Argument(InitSuperObjectParam);
@@ -5282,6 +5290,7 @@ public:
 				AllProcedures,
 				GlobalInitializers,
 				bIsCurrentlyCompilingConstructorBody);
+			CodeGenerator.Emitter.SetDefinitionLocation(GetLocation(Definition));
 			TOptional<FVmCodeGeneratorImpl> BlocksCodeGenerator;
 			if (!CVarUObjectLeniency.GetValueOnAnyThread())
 			{
@@ -5300,6 +5309,7 @@ public:
 						AllProcedures,
 						GlobalInitializers,
 						bIsCurrentlyCompilingConstructorBody);
+					BlocksCodeGenerator->Emitter.SetDefinitionLocation(GetLocation(Definition));
 				}
 			}
 			Archetype = &CodeGenerator.CompileClassConstructor(
@@ -6479,6 +6489,7 @@ public:
 				AllProcedures,
 				GlobalInitializers,
 				bIsCurrentlyCompilingConstructorBody);
+			CodeGenerator.Emitter.SetDefinitionLocation(GetLocation(Function));
 			CodeGenerator.CompileParameters(Function, NumConstructorParams);
 			// Constructor bodies don't go through CompileFunctionBody, so report them here.
 			if (ShouldIncludeInFunctionReport(Function))
@@ -6523,6 +6534,7 @@ public:
 			AllProcedures,
 			GlobalInitializers,
 			bIsCurrentlyCompilingConstructorBody);
+		CodeGeneratorWrapper.Emitter.MarkCompilerGenerated();
 		CodeGeneratorWrapper.CompileConstructorWrapper(Function, ArchetypeClass, *ConstructorFunctionArchetype, ConstructorBodyFunction);
 		VProcedure& WrapperConstructorProcedure = CodeGeneratorWrapper.MakeProcedure();
 		Package.AddDefinition(Config.Context, ProcedurePath, WrapperConstructorProcedure);
