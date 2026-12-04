@@ -17,6 +17,7 @@
 #include "ToolMenu.h"
 #include "GraphEditorActions.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "EdGraph/EdGraph.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraOverviewNode)
 
@@ -51,6 +52,13 @@ static FNiagaraEmitterHandle* FindEmitterHandleByID(UNiagaraSystem* System, cons
 	}
 
 	return nullptr;
+}
+
+// The graph panel builds widgets for added nodes on its next paint, so a node removed in the same frame can still be asked for its title
+static bool IsNodeInGraph(const UEdGraphNode& Node)
+{
+	const UEdGraph* Graph = Cast<UEdGraph>(Node.GetOuter());
+	return Graph != nullptr && Graph->Nodes.ContainsByPredicate([&Node](const UEdGraphNode* GraphNode) { return GraphNode == &Node; });
 }
 
 void UNiagaraOverviewNode::Initialize(UNiagaraSystem* InOwningSystem)
@@ -88,10 +96,11 @@ FText UNiagaraOverviewNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	if (EmitterHandleGuid.IsValid())
 	{
 		const FNiagaraEmitterHandle* Handle = FindEmitterHandleByID(OwningSystem, EmitterHandleGuid);
-		if (ensureMsgf(Handle != nullptr, TEXT("Failed to find matching emitter handle for existing overview node!")))
+		if (Handle != nullptr)
 		{
 			return FText::FromName(Handle->GetName());
 		}
+		ensureMsgf(IsNodeInGraph(*this) == false, TEXT("Failed to find matching emitter handle for existing overview node!"));
 
 		return LOCTEXT("UnknownEmitterName", "Unknown Emitter");
 	}
@@ -119,7 +128,7 @@ FLinearColor UNiagaraOverviewNode::GetNodeTitleColor() const
 		if (OwningSystem != nullptr)
 		{
 			const FNiagaraEmitterHandle* Handle = FindEmitterHandleByID(OwningSystem, EmitterHandleGuid);
-			if (ensureMsgf(Handle != nullptr, TEXT("Failed to find matching emitter handle for existing overview node!")))
+			if (Handle != nullptr)
 			{
 				if (OwningSystem->GetIsolateEnabled())
 				{
@@ -129,6 +138,10 @@ FLinearColor UNiagaraOverviewNode::GetNodeTitleColor() const
 				{
 					return StatelessEmitterColor;
 				}
+			}
+			else
+			{
+				ensureMsgf(IsNodeInGraph(*this) == false, TEXT("Failed to find matching emitter handle for existing overview node!"));
 			}
 		}
 		
