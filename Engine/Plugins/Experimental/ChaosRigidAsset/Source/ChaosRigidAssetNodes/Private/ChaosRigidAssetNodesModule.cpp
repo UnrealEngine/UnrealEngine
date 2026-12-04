@@ -5,6 +5,7 @@
 #include "PhysicsAssetDataflowNodes.h"
 #include "AnimationTerminalNodes.h"
 #include "Generators/SimulationAffector.h"
+#include "PhysicsAssetTransferNodes.h"
 
 IMPLEMENT_MODULE(FChaosRigidAssetNodesModule, ChaosRigidAssetNodes);
 
@@ -15,6 +16,7 @@ IMPLEMENT_MODULE(FChaosRigidAssetNodesModule, ChaosRigidAssetNodes);
 	UE::Dataflow::RegisterPhysicsAssetNodes();
 	UE::Dataflow::RegisterShapeNodes();
 	UE::Dataflow::RegisterAnimationTerminalNodes();
+	UE::Dataflow::RegisterPhysicsAssetTransferNodes();
  }
 
  void FChaosRigidAssetNodesModule::ShutdownModule()

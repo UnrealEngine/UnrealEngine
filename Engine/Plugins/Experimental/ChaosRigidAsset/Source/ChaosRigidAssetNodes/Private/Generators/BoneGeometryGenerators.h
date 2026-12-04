@@ -135,6 +135,9 @@ struct FBoneVertData
 	FBoxSphereBounds3f Bounds;
 };
 
+/** Extract the triangles skinned to a bone, with positions and normals in that bone's ref pose space */
+FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, EVertexSelectMode SelectMode);
+
 struct FRigidAssetBoneGeometry
 {
 	FRigidAssetBoneInfo Bone;
