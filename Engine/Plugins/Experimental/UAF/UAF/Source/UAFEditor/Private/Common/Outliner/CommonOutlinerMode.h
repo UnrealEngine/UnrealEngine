@@ -59,6 +59,8 @@ public:
 	void SaveAsset() const;
 	bool CanSaveAsset() const;
 	void GetAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutAssets) const;
+	// Only the export's own assets, without the shared variables assets they reference
+	void GetExportAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutAssets) const;
 	SCommonOutliner* GetOutliner() const;
 protected:
 	virtual void HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const {};

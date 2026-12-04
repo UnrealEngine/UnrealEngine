@@ -71,7 +71,7 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSo
 
 	TArray<const FSoftObjectPath> SharedAssetPaths;
 	RetrieveSharedAssetPaths(Asset, SharedAssetPaths);
-	if (const FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{InSoftAsset, AssetDepth, SharedAssetPaths}))
+	if (const FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{InSoftAsset, AssetDepth, SharedAssetPaths, IsDirectReferenceAsset(InSoftAsset)}))
 	{
 		OutItems.Add(AssetItem);
 
@@ -79,6 +79,55 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSo
 	}
 
 	CreateItemsForAsset(EditorData, OutItems);
+}
+
+TOptional<bool> FOutlinerHierarchy::IsDirectReferenceAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset) const
+{
+	CacheDirectReferenceAssets();
+
+	const FSoftObjectPath& AssetPath = InSoftAsset.ToSoftObjectPath();
+	if (AssetPath.IsNull() || ExportAssetPaths.Contains(AssetPath))
+	{
+		return {};
+	}
+
+	return DirectReferenceAssetPaths.Contains(AssetPath);
+}
+
+void FOutlinerHierarchy::CacheDirectReferenceAssets() const
+{
+	if (!ExportAssetPaths.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<TSoftObjectPtr<UUAFRigVMAsset>> ExportAssets;
+	static_cast<const FCommonOutlinerMode*>(Mode)->GetExportAssets(ExportAssets);
+
+	for (const TSoftObjectPtr<UUAFRigVMAsset>& ExportAsset : ExportAssets)
+	{
+		ExportAssetPaths.Add(ExportAsset.ToSoftObjectPath());
+
+		const UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ExportAsset.Get());
+		if (EditorData == nullptr)
+		{
+			continue;
+		}
+
+		for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : EditorData->Entries)
+		{
+			const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry.Get());
+			if (SharedVariablesEntry == nullptr)
+			{
+				continue;
+			}
+
+			if (const UObject* ReferencedAsset = SharedVariablesEntry->GetAsset())
+			{
+				DirectReferenceAssetPaths.Add(FSoftObjectPath(ReferencedAsset));
+			}
+		}
+	}
 }
 
 void FOutlinerHierarchy::RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const

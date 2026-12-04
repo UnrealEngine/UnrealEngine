@@ -64,6 +64,8 @@ void FUAFStyle::SetVariablesOutlinerStyles()
 		.SetPressed(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::Foreground))
 		.SetHovered(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::ForegroundHover));
 	Set("VariablesOutliner.SharedVariablesPill.CloseButton", CloseButtonStyle);
+
+	Set("VariablesOutliner.ReferencedSharedVariables", new IMAGE_PLUGIN_BRUSH_SVG("Icons/ReferencedSharedVariables_16.svg", Icon16x16));
 }
 
 void FUAFStyle::SetTraitStyles()

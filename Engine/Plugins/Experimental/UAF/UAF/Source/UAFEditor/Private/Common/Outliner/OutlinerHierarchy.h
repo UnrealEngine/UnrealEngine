@@ -28,10 +28,15 @@ public:
 protected:
 	void ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
 	void RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
+	TOptional<bool> IsDirectReferenceAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset) const;
+	void CacheDirectReferenceAssets() const;
 
 	mutable TSet<TWeakObjectPtr<const UUAFRigVMAsset>> WeakProcessedAssets;
 	mutable TSet<TWeakObjectPtr<const UScriptStruct>> WeakProcessedStructs;
 	mutable TSet<TWeakObjectPtr<const UObject>> WeakProcessedRigVMAssets;
+
+	mutable TSet<FSoftObjectPath> ExportAssetPaths;
+	mutable TSet<FSoftObjectPath> DirectReferenceAssetPaths;
 };
 
 }
