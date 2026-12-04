@@ -61,6 +61,7 @@ void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> 
 	}
 
 	Assets = InAssets;
+	NumExportAssets = InAssets.Num();
 
 	for(const TSoftObjectPtr<UUAFRigVMAsset>& NewSoftAsset : InAssets)
 	{

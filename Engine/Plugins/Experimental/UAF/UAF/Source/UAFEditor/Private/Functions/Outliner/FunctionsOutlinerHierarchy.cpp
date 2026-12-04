@@ -101,7 +101,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 		if (SoftAsset.IsValid())
 		{
 			RetrieveSharedAssetPaths(SoftAsset, SharedVariableSourcePaths);
-			if (FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{SoftAsset, 0, SharedVariableSourcePaths}, bCreate))
+			if (FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{SoftAsset, 0, SharedVariableSourcePaths, IsDirectReferenceAsset(SoftAsset)}, bCreate))
 			{
 				UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "+ FOutlinerAssetItem: %ls  %i", *SoftAsset.GetAssetName(), 0);				
 				return AssetItem;

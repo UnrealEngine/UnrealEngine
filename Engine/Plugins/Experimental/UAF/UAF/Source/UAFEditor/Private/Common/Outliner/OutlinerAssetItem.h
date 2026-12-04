@@ -22,6 +22,7 @@ struct FOutlinerAssetItem : FOutlinerItem
 		const TSoftObjectPtr<UUAFRigVMAsset>& Asset;
 		const int32 SortValue;
 		const TArrayView<const FSoftObjectPath> ImplementedSharedVariablesPaths;
+		const TOptional<bool> IsDirectReferenceAsset = {};
 	};
 
 	FOutlinerAssetItem(FSceneOutlinerTreeItemType InType, const FItemData& InItemData);
@@ -50,6 +51,9 @@ struct FOutlinerAssetItem : FOutlinerItem
 	TSoftObjectPtr<UUAFRigVMAsset> SoftAsset;
 
 	TArray<const FSoftObjectPath> SharedVariableSourcePaths;
+
+	// Unset for the export's own assets, otherwise whether one of them has a direct shared variables entry for this asset
+	TOptional<bool> IsDirectReferenceAsset;
 
 	TSharedPtr<class SOutlinerAssetLabel> AssetLabel;
 };

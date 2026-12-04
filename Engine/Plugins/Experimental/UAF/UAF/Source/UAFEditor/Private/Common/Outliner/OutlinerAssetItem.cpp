@@ -80,6 +80,17 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			]
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
+			.Padding(2.0f, 0.0f)
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Visibility(this, &SOutlinerAssetLabel::GetReachabilityImageVisibility)
+				.ToolTipText(LOCTEXT("DirectlyReferencedTooltip", "Referenced directly by this asset. Using a variable from an indirectly referenced asset adds a direct reference to it."))
+				.Image(FUAFStyle::Get().GetBrush("VariablesOutliner.ReferencedSharedVariables"))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
 			.Padding(2.0f, 0.0f, 2.0f, 3.0f)
 			.AutoWidth()
 			[
@@ -266,6 +277,17 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 		return false;
 	}
 
+	TOptional<bool> IsDirectReferenceAsset() const
+	{
+		const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin();
+		return Item.IsValid() ? Item->IsDirectReferenceAsset : TOptional<bool>();
+	}
+
+	EVisibility GetReachabilityImageVisibility() const
+	{
+		return IsDirectReferenceAsset().Get(false) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
 	FText GetDirtyTooltipText() const
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
@@ -408,6 +430,7 @@ FOutlinerAssetItem::FOutlinerAssetItem(FSceneOutlinerTreeItemType InType, const 
 	: FOutlinerItem(InType, { InItemData.Asset.Get(), InItemData.SortValue})
 	, SoftAsset(InItemData.Asset)
 	, SharedVariableSourcePaths(InItemData.ImplementedSharedVariablesPaths)
+	, IsDirectReferenceAsset(InItemData.IsDirectReferenceAsset)
 {
 }
 

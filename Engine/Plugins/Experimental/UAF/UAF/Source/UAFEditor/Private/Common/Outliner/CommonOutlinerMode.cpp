@@ -1159,6 +1159,12 @@ void FCommonOutlinerMode::GetAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutA
 	OutAssets.Append(static_cast<SCommonOutliner*>(SceneOutliner)->Assets);
 }
 
+void FCommonOutlinerMode::GetExportAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutAssets) const
+{
+	const SCommonOutliner* Outliner = GetOutliner();
+	OutAssets.Append(TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>>(Outliner->Assets).Left(Outliner->NumExportAssets));
+}
+
 void FCommonOutlinerMode::ResetOutlinerSelection() const
 {
 	SceneOutliner->ClearSelection();

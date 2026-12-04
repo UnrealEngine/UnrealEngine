@@ -41,7 +41,7 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void SetExport(const FWorkspaceOutlinerItemExport& InExport);
-	TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> GetAssetsView() const { return Assets; }	
+	TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> GetAssetsView() const { return Assets; }
 	void UpdateAssets();
 	bool HasAssets() const;
 
@@ -57,6 +57,8 @@ protected:
 	void TrySelectPendingEntry();
 
 	TArray<TSoftObjectPtr<UUAFRigVMAsset>> Assets;
+	// Number of assets directly referenced by Export (recursive references are appended later during RegisterAssetDelegates)
+	int32 NumExportAssets = 0;
 	FWorkspaceOutlinerItemExport Export;
 
 	FAssetEditorDataDelegate BindAssetDelegate;
