@@ -247,6 +247,64 @@ void FUserDefinedStructToolsetSpec::Define()
 			TestTrue(TEXT("Save-game applied"), Info.bSaveGame);
 		});
 
+		It(TEXT("accepts a default value equal to the type's zero default"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			const TArray<TPair<FString, FString>> Cases = {
+				{TEXT("int"), TEXT("0")}, {TEXT("bool"), TEXT("False")}, {TEXT("float"), TEXT("0.0")},
+				{TEXT("name"), TEXT("None")}, {TEXT("int"), TEXT("5")}};
+			int32 Index = 0;
+			for (const TPair<FString, FString>& Case : Cases)
+			{
+				const FString Name = FString::Printf(TEXT("Zero%d"), Index++);
+				FUserDefinedStructVariableInfo Spec = SpecNamed(Name);
+				Spec.DefaultValue = Case.Value;
+				const FString Error = CaptureError([&]()
+				{
+					UUserDefinedStructToolset::AddVariable(Struct, Case.Key, Spec);
+				});
+				TestTrue(*FString::Printf(TEXT("%s default '%s' does not raise (%s)"), *Case.Key, *Case.Value, *Error),
+					Error.IsEmpty());
+				TestEqual(*FString::Printf(TEXT("%s variable exists"), *Case.Key),
+					FindVariable(Struct, Name).Name, Name);
+			}
+		});
+
+		It(TEXT("replaces the placeholder variable with the first added variable"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
+			const TArray<FUserDefinedStructVariableInfo> Vars = UUserDefinedStructToolset::ListVariables(Struct);
+			TestEqual(TEXT("Only the added variable remains"), Vars.Num(), 1);
+			TestEqual(TEXT("It is the added variable"), Vars.Num() == 1 ? Vars[0].Name : FString(), FString(TEXT("Health")));
+
+			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Mana")));
+			TestEqual(TEXT("Later adds just append"), UUserDefinedStructToolset::ListVariables(Struct).Num(), 2);
+		});
+
+		It(TEXT("keeps a placeholder that was renamed before the first add"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			UUserDefinedStructToolset::RenameVariable(Struct, TEXT("MemberVar_0"), TEXT("Kept"));
+			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
+			TestEqual(TEXT("Both variables present"), UUserDefinedStructToolset::ListVariables(Struct).Num(), 2);
+			TestEqual(TEXT("Kept variable remains"), FindVariable(Struct, TEXT("Kept")).Name, FString(TEXT("Kept")));
+		});
+
+		It(TEXT("keeps the placeholder when the first add fails"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			FUserDefinedStructVariableInfo Spec = SpecNamed(TEXT("Health"));
+			Spec.DefaultValue = TEXT("not-a-number");
+			CaptureError([&]()
+			{
+				UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), Spec);
+			});
+			const TArray<FUserDefinedStructVariableInfo> Vars = UUserDefinedStructToolset::ListVariables(Struct);
+			TestEqual(TEXT("Struct is unchanged"), Vars.Num(), 1);
+			TestEqual(TEXT("Placeholder still there"), Vars.Num() == 1 ? Vars[0].Name : FString(), FString(TEXT("MemberVar_0")));
+		});
+
 		It(TEXT("rolls back the added variable when the default value is rejected"), [this]()
 		{
 			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
@@ -355,9 +413,12 @@ void FUserDefinedStructToolsetSpec::Define()
 		It(TEXT("removes the named variable"), [this]()
 		{
 			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			// A struct cannot be empty, so keep a second variable around to remove the first.
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
+			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Bar")));
 			UUserDefinedStructToolset::RemoveVariable(Struct, TEXT("Foo"));
 			TestTrue(TEXT("Foo is gone"), FindVariable(Struct, TEXT("Foo")).Name.IsEmpty());
+			TestEqual(TEXT("Bar remains"), FindVariable(Struct, TEXT("Bar")).Name, FString(TEXT("Bar")));
 		});
 
 		It(TEXT("raises when the variable does not exist"), [this]()

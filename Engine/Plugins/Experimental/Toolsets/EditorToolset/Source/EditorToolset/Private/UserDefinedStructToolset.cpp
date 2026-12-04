@@ -466,6 +466,17 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 		return;
 	}
 
+	// Create seeds the struct with an engine placeholder variable, and a struct cannot be empty.
+	// Remember an untouched placeholder so it can be replaced once the real variable is in.
+	FGuid PlaceholderGuid;
+	{
+		const TArray<FStructVariableDescription>& Existing = FStructureEditorUtils::GetVarDesc(Struct);
+		if (Existing.Num() == 1 && IsUntouchedPlaceholder(Struct, Existing[0]))
+		{
+			PlaceholderGuid = Existing[0].VarGuid;
+		}
+	}
+
 	if (!FStructureEditorUtils::AddVariable(Struct, PinType))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -495,7 +506,11 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 	{
 		return;
 	}
+	// The engine reports "no change" as failure, and the new variable may already hold the
+	// type's zero default (e.g. "0" or "False"), so only change it when it differs.
+	const FStructVariableDescription* NewVarDesc = FStructureEditorUtils::GetVarDescByGuid(Struct, NewGuid);
 	if (!Spec.DefaultValue.IsEmpty()
+		&& !(NewVarDesc && NewVarDesc->DefaultValue == Spec.DefaultValue)
 		&& !ApplyOrRollback(
 			FStructureEditorUtils::ChangeVariableDefaultValue(Struct, NewGuid, Spec.DefaultValue),
 			FString::Printf(TEXT("set default value '%s'"), *Spec.DefaultValue)))
@@ -523,6 +538,26 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 	{
 		return;
 	}
+
+	if (PlaceholderGuid.IsValid())
+	{
+		FStructureEditorUtils::RemoveVariable(Struct, PlaceholderGuid);
+	}
+}
+
+bool UUserDefinedStructToolset::IsUntouchedPlaceholder(
+	const UUserDefinedStruct* Struct, const FStructVariableDescription& Var)
+{
+	// Matches what FStructureEditorUtils::CreateUserDefinedStruct adds: a bool named MemberVar_0
+	// with no default, tooltip or other customization.
+	const FEdGraphPinType PinType = Var.ToPinType();
+	return Var.FriendlyName == TEXT("MemberVar_0")
+		&& PinType.PinCategory == UEdGraphSchema_K2::PC_Boolean
+		&& PinType.ContainerType == EPinContainerType::None
+		&& (Var.DefaultValue.IsEmpty() || Var.DefaultValue.Equals(TEXT("false"), ESearchCase::IgnoreCase))
+		&& FStructureEditorUtils::GetVariableTooltip(Struct, Var.VarGuid).IsEmpty()
+		&& !Var.bDontEditOnInstance
+		&& !Var.bEnableSaveGame;
 }
 
 bool UUserDefinedStructToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const

@@ -12,6 +12,7 @@
 class UScriptStruct;
 class UUserDefinedStruct;
 struct FEdGraphPinType;
+struct FStructVariableDescription;
 
 /**
  * A single variable on a user-defined struct. Used both as the result of ListVariables and as
@@ -69,7 +70,9 @@ class UUserDefinedStructToolset : public UToolsetDefinition
 public:
 	/**
 	 * Creates a new user-defined struct asset.
-	 * The new struct starts with one default bool variable (engine convention).
+	 * The new struct starts with one placeholder bool variable (MemberVar_0), because the engine does
+	 * not allow an empty struct. The first variable added with an Add* tool replaces it, unless the
+	 * placeholder has been renamed or customized.
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @return The created struct.
@@ -235,6 +238,10 @@ private:
 		UUserDefinedStruct* Struct,
 		const FEdGraphPinType& PinType,
 		const FUserDefinedStructVariableInfo& Spec);
+
+	/** True for the engine's untouched seed variable (a plain bool named MemberVar_0). */
+	static bool IsUntouchedPlaceholder(
+		const UUserDefinedStruct* Struct, const FStructVariableDescription& Var);
 
 	/** When EngineResult is false, raises "Failed to <Action> on variable '<Name>' of struct
 	 *  '<StructName>'." Returns EngineResult unchanged so callers can branch on the outcome. */
