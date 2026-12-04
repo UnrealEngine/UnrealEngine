@@ -422,10 +422,10 @@ bool FRigVMAdvancedCopyCustomization_CopyFromFixturesTest::RunTest(const FString
 	//
 	// Important gotcha: FEditorFileUtils::PromptForCheckoutAndSave - which AdvancedCopyPackages
 	// uses to write the duplicated packages to disk - short-circuits to PR_Cancelled when
-	// FApp::IsUnattended() is true UNLESS GIsRunningUnattendedScript is also true. So we have to
-	// flip that flag for the duration of the call, otherwise the in-memory duplicates never get
+	// FApp::IsUnattended() is true UNLESS UE::IsRunningUnattendedScript() is also true. So we have to
+	// open a scope for the duration of the call, otherwise the in-memory duplicates never get
 	// written and we'd "succeed" without producing any files. (See FileHelpers.cpp:4680.)
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	RunAdvancedCopyWithSave(InputPackageNames, TargetFolder);
@@ -637,9 +637,9 @@ bool FRigVMAdvancedCopy_BaselineEnumRenameTest::RunTest(const FString& Parameter
 		EAutomationExpectedErrorFlags::Contains, /*ExpectedOccurrences=*/-1);
 
 	// Make sure save paths fire in -unattended mode (FEditorFileUtils::PromptForCheckoutAndSave
-	// short-circuits when FApp::IsUnattended() is true unless GIsRunningUnattendedScript is also
+	// short-circuits when FApp::IsUnattended() is true unless UE::IsRunningUnattendedScript() is also
 	// true; RenameAssets needs the save to write fixed-up references back to disk).
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	// Nothing here is under version control (scratch mount); the engine's counter-based scope is enough and leaves the provider
 	// connected for the rest of the session.
@@ -841,7 +841,7 @@ bool FRigVMAdvancedCopy_IsolationViaRenameTest::RunTest(const FString& Parameter
 		EAutomationExpectedErrorFlags::Contains, /*ExpectedOccurrences=*/-1);
 
 	// Engine save path requires this in -unattended mode.
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	// Nothing here is under version control (scratch mount); the engine's counter-based scope is enough and leaves the provider
 	// connected for the rest of the session.

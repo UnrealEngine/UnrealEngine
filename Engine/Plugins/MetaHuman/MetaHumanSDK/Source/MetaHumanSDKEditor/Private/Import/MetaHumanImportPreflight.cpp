@@ -746,7 +746,7 @@ TSharedPtr<const FValidatedImportPlan> FValidatedImportPlan::Create(
 		if (!bAcceptWarnings)
 		{
 			bool bAccepted = false;
-			if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && !IsRunningCommandlet() && FSlateApplication::IsInitialized())
+			if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && !IsRunningCommandlet() && FSlateApplication::IsInitialized())
 			{
 				const FText Prompt = FText::Format(LOCTEXT("CapabilityWarningPrompt", "{0}\n\nImport only if you trust its source. Continue?"), Message);
 				TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)

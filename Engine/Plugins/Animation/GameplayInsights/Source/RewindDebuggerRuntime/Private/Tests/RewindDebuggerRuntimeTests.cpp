@@ -154,7 +154,7 @@ bool FRewindDebuggerRuntimeFileRecordingRestartTest::RunTest(const FString& Para
 		return true;
 	}
 
-	const TSharedRef<TGuardValue<bool>> UnattendedGuard = MakeShared<TGuardValue<bool>>(GIsRunningUnattendedScript, true);
+	const TSharedRef<UE::FUnattendedScriptScope> UnattendedGuard = MakeShared<UE::FUnattendedScriptScope>();
 	const TSharedRef<std::atomic<int32>> NumStarted = MakeShared<std::atomic<int32>>(0);
 	const TSharedRef<std::atomic<int32>> NumStopped = MakeShared<std::atomic<int32>>(0);
 

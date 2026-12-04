@@ -1921,7 +1921,7 @@ bool ValidateAlternateSkeleton(const FSkeletalMeshImportData& ImportDataSrc, con
 			"Alternate skinning import for skeletal mesh '%ls' LOD %d failed: the alternate mesh has bones that are not in the LOD skeleton. Bones:\n%ls",
 			*SkeletalMeshDestName, LODIndexDest, *BoneList);
 
-		if (!(GIsRunningUnattendedScript || FApp::IsUnattended()))
+		if (!(UE::IsRunningUnattendedScript() || FApp::IsUnattended()))
 		{
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("SkeletalMeshName"), FText::FromString(SkeletalMeshDestName));
@@ -4026,7 +4026,7 @@ bool FLODUtilities::RestoreCustomImportedMorphTargetData(USkeletalMesh* Skeletal
 			}
 		}
 	}
-	if (!GIsRunningUnattendedScript && !FApp::IsUnattended() && !RemovedImportedMorphTargetInfo.IsEmpty())
+	if (!UE::IsRunningUnattendedScript() && !FApp::IsUnattended() && !RemovedImportedMorphTargetInfo.IsEmpty())
 	{
 		FTextBuilder ErrorMessage;
 		ErrorMessage.AppendLine(LOCTEXT("BadTopologyMorphRemoveMessage", "Morph target(s) removed because of topology changes:"));

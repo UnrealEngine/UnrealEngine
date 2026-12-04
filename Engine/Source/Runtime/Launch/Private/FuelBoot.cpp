@@ -94,11 +94,11 @@ int32 RunFuelBoot(const TCHAR* InCmdLine)
 	{
 		// FProjectManager::LoadProjectFile pops a modal FMessageDialog on failure, which would hang a boot
 		// that exists to be non-interactive. FMessageDialog only skips it when FApp::IsUnattended() or
-		// GIsRunningUnattendedScript, and neither is implied here - the standalone mode's
+		// UE::IsRunningUnattendedScript(), and neither is implied here - the standalone mode's
 		// WindowsPlatform.DisableMessageBox governs the OS box on check/ensure, not this dialog. The
 		// descriptor failing is recoverable for our purposes, so take the dialog out of the picture rather
 		// than the load. It already logs the reason at Error; the Warning below adds what it costs us.
-		TGuardValue<bool> UnattendedScope(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScope;
 
 		if (IProjectManager::Get().LoadProjectFile(FPaths::GetProjectFilePath()))
 		{

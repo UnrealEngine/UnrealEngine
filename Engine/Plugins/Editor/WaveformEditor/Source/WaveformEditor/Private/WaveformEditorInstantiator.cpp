@@ -142,7 +142,7 @@ void FWaveformEditorInstantiator::DisplayErrorDialog(const FText& ErrorMessage) 
 	{
 		UKismetSystemLibrary::RaiseScriptError(ErrorMessage.ToString());
 	}
-	if (GIsRunningUnattendedScript || FApp::IsUnattended() || IsRunningCommandlet() || GIsAutomationTesting)
+	if (UE::IsRunningUnattendedScript() || FApp::IsUnattended() || IsRunningCommandlet() || GIsAutomationTesting)
 	{
 		return;
 	}

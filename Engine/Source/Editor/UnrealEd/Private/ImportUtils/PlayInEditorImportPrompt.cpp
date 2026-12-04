@@ -60,7 +60,7 @@ namespace UE::Editor
 			return bPlayInEditorImportAllowed;
 		}
 
-		if (bIsAutomated || FApp::IsUnattended() || GIsAutomationTesting || GIsRunningUnattendedScript || IsRunningCommandlet())
+		if (bIsAutomated || FApp::IsUnattended() || GIsAutomationTesting || UE::IsRunningUnattendedScript() || IsRunningCommandlet())
 		{
 			UE_LOGF(LogImportPlayInEditor, Warning, "Starting an import while PIE is running.");
 			return true;

@@ -45,7 +45,7 @@ private:
 	/**
 	 * Core of the fixup operation. After the referencers are rewritten and saved, ConfirmDelete decides
 	 * whether to delete the fixed-up redirectors. Still shows message boxes, so headless callers must run
-	 * under GIsRunningUnattendedScript to suppress them.
+	 * under a UE::FUnattendedScriptScope to suppress them.
 	 * @return Unset if the fixup could not run; otherwise the redirectors that could not be fully fixed up.
 	 */
 	TOptional<TArray<UObjectRedirector*>> ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirector>> Objects, bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode, TFunctionRef<bool(const TArray<FRedirectorRefs>&, bool bCanDelete)> ConfirmDelete) const;

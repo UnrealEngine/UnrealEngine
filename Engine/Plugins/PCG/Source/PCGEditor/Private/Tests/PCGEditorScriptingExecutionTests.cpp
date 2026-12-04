@@ -717,7 +717,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 		It(TEXT("exports collection items with their tags and pins and saves unchanged data on request"), [this]()
 		{
 			// Match Python's unattended save path instead of cancelling a checkout dialog in the automation runner.
-			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedScriptGuard;
 			// The sandbox lives under Saved/Automation, which revision control ignores, so marking the saved package for add fails.
 			FScopedDisableSourceControl DisableSourceControl;
 			// The directory watcher can report the saved file after the sandbox has deleted its package.

@@ -4168,7 +4168,7 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 				auto DidUserWantToRebuild = [this, &Runtime, bAllowUserPrompts](const TSet<UVerseClass*>& ActiveDeadClasses, const TSet<UObject*>& AffectedInstances)
 					{
 						// No one is present to answer this modal in an unattended session or a scripted build, so skip it.
-						if (bAllowUserPrompts && !GIsRunningUnattendedScript && !FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
+						if (bAllowUserPrompts && !UE::IsRunningUnattendedScript() && !FApp::IsUnattended() && DoesUserWantToRebuild(ActiveDeadClasses, AffectedInstances))
 						{
 							// Let Solaris Runtime know we found dead classes with active instances so that it 
 							// can look them up when creating new classes and pass them to the reinstancer

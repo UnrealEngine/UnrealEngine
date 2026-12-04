@@ -225,7 +225,7 @@ namespace UE::Interchange::InterchangeEditorModule
 
 	void ShowAnimationImportNotification(EAnimationImportResult Outcome, const FString& Filename, const FString& LevelSequenceName)
 	{
-		if (FApp::IsUnattended() || GIsRunningUnattendedScript || GIsAutomationTesting)
+		if (FApp::IsUnattended() || UE::IsRunningUnattendedScript() || GIsAutomationTesting)
 		{
 			return;
 		}

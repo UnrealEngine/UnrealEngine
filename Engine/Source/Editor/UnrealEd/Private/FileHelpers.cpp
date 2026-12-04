@@ -4412,7 +4412,7 @@ bool FEditorFileUtils::SaveLevel(ULevel* Level, const FString& DefaultFilename, 
 
 			if( !Filename.Len() )
 			{
-				if (GIsRunningUnattendedScript) // prevent modal if running in Unattended Script mode
+				if (UE::IsRunningUnattendedScript()) // prevent modal if running in Unattended Script mode
 				{
 					return false;
 				}
@@ -4822,7 +4822,7 @@ FEditorFileUtils::EPromptReturnCode FEditorFileUtils::PromptForCheckoutAndSave(c
 		}
 	}
 
-	if (GIsRunningUnattendedScript)
+	if (UE::IsRunningUnattendedScript())
 	{
 		return UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, InOutParams.bCheckDirty) ? PR_Success : PR_Failure;
 	}
@@ -6112,7 +6112,7 @@ static bool InternalCheckoutAndSavePackages(const TArray<UPackage*>& PackagesToS
 	{
 		const FScopedBusyCursor BusyCursor;
 		// Prevent modal window if not requested.
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 		TArray<UPackage*> PackagesCheckedOut;
 		const bool bErrorIfAlreadyCheckedOut = false;

@@ -1878,7 +1878,7 @@ TArray<UWidget*> UWidgetBlueprintEditorSubsystem::DuplicateWidgets(UWidgetBluepr
 TArray<UWidget*> UWidgetBlueprintEditorSubsystem::PasteWidgetsInternal(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* BP, const FString& TextToImport, UWidget* ParentWidgetTemplate, FName SlotName, FVector2D PasteLocation, bool bForceSibling, bool& bTransactionSuccessful, FText& OutErrorMessage)
 {
 	// Automation tests, AI tool calls and unattended scripts cannot answer a prompt.
-	const bool bInteractive = !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+	const bool bInteractive = !FApp::IsUnattended() && !UE::IsRunningUnattendedScript();
 
 	// Do an intial text processing to make sure we have any widgets to paste
 	UPackage* TempPackage = nullptr;

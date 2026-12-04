@@ -34,7 +34,7 @@ public:
 		// Make sure that if bAllowOperationCanceling is false then the default behavior should never be "Cancel".
 		ensureAlways(bAllowOperationCanceling || (!bAllowOperationCanceling && RecommendedBehavior != ELocalizedVariantsInclusion::Cancel));
 
-		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 		{
 			return UnattendedDefaultBehavior;
 		}

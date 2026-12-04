@@ -275,7 +275,7 @@ namespace UE::AnimGenOffline::Scripting::CharacterHelpers
 			OutError = TEXT("the character favorites could not be loaded");
 			return false;
 		}
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		const FAnimGenOfflineCharacterFavoriteSaveResult SaveResult = Catalog.Store->SaveFavorite(Favorite, bAddToSourceControl);
 		OutError = SaveResult.Error.ToString().Replace(TEXT("\n"), TEXT(" "));
 		OutSourceControlAction = SaveResult.SourceControlAction;
@@ -713,7 +713,7 @@ namespace UE::AnimGenOffline::Scripting::CharacterHelpers
 		bool bAdded = false;
 		{
 			// Add Character reports its failures in a message box, which a script must never open.
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			bAdded = FAnimGenOfflineMenuActions::AddCharacter(Options, Creation);
 		}
 		UAnimGenOfflineGeneratorSection* Section = Creation.GeneratorSection.Get();
@@ -924,7 +924,7 @@ namespace UE::AnimGenOffline::Scripting::CharacterHelpers
 		{
 			return nullptr;
 		}
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		return StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
@@ -1725,7 +1725,7 @@ FName UAnimGenOfflineScriptingSubsystem::DuplicateCharacterFavorite(const FStrin
 	FAnimGenOfflineCharacterFavoriteSaveResult SaveResult;
 	{
 		// Saving the favorite asset can report a problem in a message box, which a script must never open.
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		SaveResult = Catalog.Store->DuplicateFavorite(SourceFavoriteId, Duplicate, bAddToSourceControl);
 	}
 	const FString SaveError = SaveResult.Error.ToString().Replace(TEXT("\n"), TEXT(" "));
@@ -1769,7 +1769,7 @@ FString UAnimGenOfflineScriptingSubsystem::CaptureCharacterFavoriteThumbnail(con
 	}
 
 	// Capturing and saving can report a problem in a message box, which a script must never open.
-	const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedGuard;
 	TArray<FColor> Bitmap;
 	FText CaptureError;
 	if (!FAnimGenOfflineMenuActions::CaptureCharacterThumbnail(Bitmap, CaptureError))
@@ -1818,7 +1818,7 @@ FString UAnimGenOfflineScriptingSubsystem::AddCharacterFavoriteToSourceControl(c
 	const FString Filename = Catalog.Store->GetFavoriteFilename(FavoriteId);
 	FAnimGenOfflineCharacterFavoriteSaveResult AddResult;
 	{
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		AddResult = Catalog.Store->MarkFavoriteForAdd(FavoriteId);
 	}
 	if (!AddResult.bSaved)
@@ -1863,7 +1863,7 @@ FString UAnimGenOfflineScriptingSubsystem::RemoveCharacterFavorite(const FString
 	}
 
 	// Deleting the asset can ask about remaining references, which a script must never show.
-	const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedGuard;
 	const FString FavoriteName = StoredFavorite->Favorite.Name;
 	const FName FavoriteId = StoredFavorite->Favorite.FavoriteId;
 	const FString Filename = Catalog.Store->GetFavoriteFilename(FavoriteId);
@@ -2342,7 +2342,7 @@ FString UAnimGenOfflineScriptingSubsystem::RemoveCharacter(UAnimGenOfflineGenera
 	bool bRemovedFolder = false;
 	{
 		// The delete action can report a problem in a message box, which a script must never open.
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		bRemoved = FAnimGenOfflineMenuActions::DeleteBindingsTracksAndFolders(*Sequencer, *MovieScene, BindingsToRemove,
 			TSet<UMovieSceneTrack*>(), TSet<UMovieSceneFolder*>());
 
@@ -2660,7 +2660,7 @@ void UAnimGenOfflineScriptingSubsystem::SetupControlRig(UAnimGenOfflineGenerator
 	RequestSelectionSyncOutsideTransaction(*Sequencer);
 
 	// Setting up a rig can report a problem in a message box, which a script must never open.
-	const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedGuard;
 	FScopedLogCapture LogCapture;
 	if (!FAnimGenOfflineControlRigAuthoring::Setup(*Sequencer, BindingGuid, RigPath, RigError, true))
 	{
@@ -2703,7 +2703,7 @@ void UAnimGenOfflineScriptingSubsystem::SetCharacterEditing(UAnimGenOfflineGener
 	RequestSelectionSyncOutsideTransaction(*Sequencer);
 
 	// Switching the mode can report a problem in a message box, which a script must never open.
-	const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedGuard;
 	FScopedLogCapture LogCapture;
 	if (!FAnimGenOfflineControlRigAuthoring::SetEditing(*Sequencer, BindingGuid, bEditing))
 	{
@@ -2845,7 +2845,7 @@ TArray<UAnimGenOfflineGeneratorSection*> UAnimGenOfflineScriptingSubsystem::Batc
 	{
 		// One transaction for the whole batch, as the Batch Import window uses. The progress window stays closed.
 		const TGuardValue<bool> SilentGuard(GIsSilent, true);
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		const FScopedTransaction Transaction(LOCTEXT("BatchImportCharacters", "Batch Import AnimGenOffline Characters"));
 		Importer->Import(*Sequencer);
 

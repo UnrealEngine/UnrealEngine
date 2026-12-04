@@ -30,7 +30,7 @@ namespace WorldPartitionSubsystemTests
 
 	UWorld* NewMap(bool bIsPartitioned)
 	{
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScriptGuard;
 		return GEditor->NewMap(bIsPartitioned);
 	}
 

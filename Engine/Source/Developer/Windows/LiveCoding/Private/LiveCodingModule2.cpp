@@ -1390,7 +1390,7 @@ bool FLiveCodingModule::ShouldShowAutoStartPrompt()
 
 	// Not asked when Activate() is going to refuse anyway.
 	const ULiveCodingSettings* Settings = GetDefault<ULiveCodingSettings>();
-	return GIsEditor && !IsRunningCommandlet() && !FApp::IsUnattended() && !GIsRunningUnattendedScript && !GIsAutomationTesting && !Settings->bAutoStartPromptShown
+	return GIsEditor && !IsRunningCommandlet() && !FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && !GIsAutomationTesting && !Settings->bAutoStartPromptShown
 		&& !(Settings->bEnabled && Settings->Startup != ELiveCodingStartupMode::Manual) && CanEnableForSession();
 #else
 	return false;
@@ -1403,7 +1403,7 @@ void FLiveCodingModule::ShowAutoStartPrompt()
 	check(IsInGameThread());
 
 	// FMessageDialog returns the default without asking in unattended runs, so do not record an answer then.
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 	{
 		return;
 	}

@@ -335,7 +335,7 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 	}
 
 #if WITH_EDITOR
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		const FString StoreId = TEXT("Epic Games");
 		const FString SectionName = TEXT("GlobalDataCachePath");

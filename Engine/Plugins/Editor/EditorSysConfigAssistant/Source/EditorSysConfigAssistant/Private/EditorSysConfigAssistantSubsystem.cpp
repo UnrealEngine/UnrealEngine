@@ -126,7 +126,7 @@ bool UEditorSysConfigAssistantSubsystem::ShouldCreateSubsystem(UObject* Outer) c
 	return false;
 #endif
 	
-	if (FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript || !FSlateApplication::IsInitialized())
+	if (FApp::IsUnattended() || IsRunningCommandlet() || UE::IsRunningUnattendedScript() || !FSlateApplication::IsInitialized())
 	{
 		return false;
 	}

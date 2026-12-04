@@ -456,7 +456,7 @@ namespace ActorPlacementUtils
 			// if this is the only level
 			return true;
 		}
-		if (GIsRunningUnattendedScript)
+		if (UE::IsRunningUnattendedScript())
 		{
 			// Don't prompt user for checks in unattended mode
 			return true;

@@ -1602,7 +1602,7 @@ TSharedPtr<SDockTab> SVersaTilesIde::CreateOrOpenTab(const uLang::TSRef<uLang::I
 							TmpDocumentDocs.Remove(Path);
 
 							// No one is present to answer this modal in an unattended session, so save instead of prompting.
-							if (GIsRunningUnattendedScript || FApp::IsUnattended())
+							if (UE::IsRunningUnattendedScript() || FApp::IsUnattended())
 							{
 								const bool bWasSaved = (*CurrentDocument)->GetDataSource()->SaveToDisk();
 								ensureMsgf(bWasSaved == true, TEXT("Failed to save to disk!"));

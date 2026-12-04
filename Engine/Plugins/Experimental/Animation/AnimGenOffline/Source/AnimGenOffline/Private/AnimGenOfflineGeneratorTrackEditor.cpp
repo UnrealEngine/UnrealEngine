@@ -1076,7 +1076,7 @@ namespace UE::AnimGenOffline
 			}
 
 			// A script reports the switch itself once it has handled the character mesh, and it never gets a notification.
-			if (!GIsRunningUnattendedScript)
+			if (!UE::IsRunningUnattendedScript())
 			{
 				FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(*Section, Section->GetLastGeneratorChangeReport(), true);
 			}

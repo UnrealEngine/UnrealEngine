@@ -21,6 +21,7 @@
 #include "ContentBrowserModule.h"
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
+#include "Misc/Optional.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -58,8 +59,12 @@ void UPCGLevelToAsset::CreateOrUpdatePCGAssets(const TArray<FAssetData>& WorldAs
 	// Save the file(s)
 	if (!PackagesToSave.IsEmpty() && Parameters.bSaveOnExportEnded)
 	{
-		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
+		// Suppress dialogs while running commandlets
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+		if (IsRunningCommandlet())
+		{
+			UnattendedScriptGuard.Emplace();
+		}
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
 	}
 }

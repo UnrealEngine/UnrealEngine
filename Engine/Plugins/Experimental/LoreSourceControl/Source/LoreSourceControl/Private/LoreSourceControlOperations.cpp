@@ -2006,7 +2006,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	const FString DefaultBranchId = LoreSourceControlCached::GetBranchDefaultId(InContext.RepositoryRoot);
 	const FString DefaultBranchHeadIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot, DefaultBranchId);
 	const FString DefaultBranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, DefaultBranchId);
-	if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot) && !FApp::IsUnattended() && !GIsRunningUnattendedScript && !IsRunningCommandlet())
+	if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot) && !FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && !IsRunningCommandlet())
 	{
 		const bool bHeadLocalEmpty = (DefaultBranchHeadIdLocal == FString());
 		if (!bHeadLocalEmpty) // Staged files are expected during project creation.

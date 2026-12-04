@@ -1689,7 +1689,7 @@ namespace UE::AnimGenOffline::Scripting
 		}
 
 		// Opening a sequence can report a problem in a message box, which a script must never open.
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 
 		// A sequence the Sequencer already shows is used as it is, also when it is a sub sequence of the open root sequence.
 		const TSharedPtr<ISequencer> OpenedSequencer = FAnimGenOfflineEditorHelpers::GetLevelEditorSequencer();

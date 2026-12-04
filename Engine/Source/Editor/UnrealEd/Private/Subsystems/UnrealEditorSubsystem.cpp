@@ -60,7 +60,7 @@ void UUnrealEditorSubsystem::SetLevelViewportCameraInfo(FVector CameraLocation, 
 
 UWorld* UUnrealEditorSubsystem::GetEditorWorld()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -72,7 +72,7 @@ UWorld* UUnrealEditorSubsystem::GetEditorWorld()
 
 UWorld* UUnrealEditorSubsystem::GetGameWorld()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	return InternalUnrealEditorSubsystemLibrary::GetGameWorld();
 }

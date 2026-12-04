@@ -51,7 +51,7 @@ void FPluginWardenModule::CheckEntitlementForPlugin(const FText& PluginFriendlyN
 		return;
 	}
 
-	if (IsRunningCommandlet() || GIsRunningUnattendedScript)
+	if (IsRunningCommandlet() || UE::IsRunningUnattendedScript())
 	{
 		if (RunAuthorizationPipeline(PluginFriendlyName, PluginItemId, PluginOfferId, CacheLevel))
 		{

@@ -1492,7 +1492,7 @@ bool UMovieSceneControlRigParameterTrack::CanPromptForRotationOrder() const
 	return GIsEditor
 		&& !IsRunningCommandlet()
 		&& !FApp::IsUnattended()
-		&& !GIsRunningUnattendedScript
+		&& !UE::IsRunningUnattendedScript()
 		&& !GIsAutomationTesting
 		&& GEditor
 		&& !GEditor->IsPlaySessionInProgress();

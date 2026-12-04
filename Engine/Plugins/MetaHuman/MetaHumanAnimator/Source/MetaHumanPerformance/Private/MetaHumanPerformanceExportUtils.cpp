@@ -2983,7 +2983,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 void UMetaHumanPerformanceExportUtils::PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton)
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 	{
 		return;
 	}

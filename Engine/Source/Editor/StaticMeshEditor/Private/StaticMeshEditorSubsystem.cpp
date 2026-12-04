@@ -364,7 +364,7 @@ UStaticMeshEditorSubsystem::UStaticMeshEditorSubsystem()
 
 int32 UStaticMeshEditorSubsystem::SetLodsWithNotification(UStaticMesh* StaticMesh, const FStaticMeshReductionOptions& ReductionOptions, bool bApplyChanges)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -451,7 +451,7 @@ int32 UStaticMeshEditorSubsystem::SetLodsWithNotification(UStaticMesh* StaticMes
 
 void UStaticMeshEditorSubsystem::GetLodReductionSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshReductionSettings& OutReductionOptions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -479,7 +479,7 @@ void UStaticMeshEditorSubsystem::GetLodReductionSettings(const UStaticMesh* Stat
 
 void UStaticMeshEditorSubsystem::SetLodReductionSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshReductionSettings& ReductionOptions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -527,7 +527,7 @@ void UStaticMeshEditorSubsystem::SetLodReductionSettings(UStaticMesh* StaticMesh
 
 void UStaticMeshEditorSubsystem::GetLodBuildSettings(const UStaticMesh* StaticMesh, const int32 LodIndex, FMeshBuildSettings& OutBuildOptions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -555,7 +555,7 @@ void UStaticMeshEditorSubsystem::GetLodBuildSettings(const UStaticMesh* StaticMe
 
 void UStaticMeshEditorSubsystem::SetLodBuildSettings(UStaticMesh* StaticMesh, const int32 LodIndex, const FMeshBuildSettings& BuildOptions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -649,7 +649,7 @@ bool UStaticMeshEditorSubsystem::SetLODGroup(UStaticMesh* StaticMesh, FName LODG
 
 int32 UStaticMeshEditorSubsystem::ImportLOD(UStaticMesh* BaseStaticMesh, const int32 LODIndex, const FString& SourceFilename)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -703,7 +703,7 @@ int32 UStaticMeshEditorSubsystem::ImportLOD(UStaticMesh* BaseStaticMesh, const i
 
 bool UStaticMeshEditorSubsystem::ReimportAllCustomLODs(UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -746,7 +746,7 @@ bool UStaticMeshEditorSubsystem::ReimportAllCustomLODs(UStaticMesh* StaticMesh)
 
 int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationStaticMesh, int32 DestinationLodIndex, UStaticMesh* SourceStaticMesh, int32 SourceLodIndex, bool bReuseExistingMaterialSlots)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -963,7 +963,7 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 
 int32 UStaticMeshEditorSubsystem::GetLodCount(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -982,7 +982,7 @@ int32 UStaticMeshEditorSubsystem::GetLodCount(const UStaticMesh* StaticMesh)
 
 bool UStaticMeshEditorSubsystem::RemoveLods(UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -1030,7 +1030,7 @@ bool UStaticMeshEditorSubsystem::RemoveLods(UStaticMesh* StaticMesh)
 
 TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<float> ScreenSizes;
 
@@ -1064,7 +1064,7 @@ TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(const UStaticMesh* S
 
 bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, const TArray<float>& ScreenSizes)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1331,7 +1331,7 @@ void UStaticMeshEditorSubsystem::SetNaniteSettings(UStaticMesh* StaticMesh, FMes
 
 int32 UStaticMeshEditorSubsystem::AddSimpleCollisionsWithNotification(UStaticMesh* StaticMesh, const EScriptCollisionShapeType ShapeType, bool bApplyChanges)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -1453,7 +1453,7 @@ int32 UStaticMeshEditorSubsystem::AddSimpleCollisionsWithNotification(UStaticMes
 
 int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -1481,7 +1481,7 @@ int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(const UStaticMesh* Sta
 
 TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplexity(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -1504,7 +1504,7 @@ TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplex
 
 bool UStaticMeshEditorSubsystem::SetCollisionComplexity(UStaticMesh* StaticMesh, TEnumAsByte<ECollisionTraceFlag> CollisionTraceFlag)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1560,7 +1560,7 @@ bool UStaticMeshEditorSubsystem::SetCollisionComplexity(UStaticMesh* StaticMesh,
 
 int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (StaticMesh == nullptr)
 	{
@@ -1586,7 +1586,7 @@ bool UStaticMeshEditorSubsystem::BulkSetConvexDecompositionCollisionsWithNotific
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshEditorSubsystem::SetConvexDecompositionCollisionsWithNotification)
 
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1707,7 +1707,7 @@ bool UStaticMeshEditorSubsystem::SetConvexDecompositionCollisionsWithNotificatio
 
 bool UStaticMeshEditorSubsystem::RemoveCollisionsWithNotification(UStaticMesh* StaticMesh, bool bApplyChanges)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1791,7 +1791,7 @@ bool UStaticMeshEditorSubsystem::CanModifyStaticMeshSection(const UStaticMesh* S
 
 void UStaticMeshEditorSubsystem::EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionCastShadow"))
 	{
@@ -1809,7 +1809,7 @@ void UStaticMeshEditorSubsystem::EnableSectionCastShadow(UStaticMesh* StaticMesh
 
 bool UStaticMeshEditorSubsystem::IsSectionCastShadowEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionCastShadowEnabled"))
 	{
@@ -1822,7 +1822,7 @@ bool UStaticMeshEditorSubsystem::IsSectionCastShadowEnabled(const UStaticMesh* S
 
 void UStaticMeshEditorSubsystem::EnableSectionCollision(UStaticMesh* StaticMesh, bool bCollisionEnabled, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionCollision"))
 	{
@@ -1840,7 +1840,7 @@ void UStaticMeshEditorSubsystem::EnableSectionCollision(UStaticMesh* StaticMesh,
 
 bool UStaticMeshEditorSubsystem::IsSectionCollisionEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionCollisionEnabled"))
 	{
@@ -1852,7 +1852,7 @@ bool UStaticMeshEditorSubsystem::IsSectionCollisionEnabled(const UStaticMesh* St
 
 void UStaticMeshEditorSubsystem::EnableSectionVisibleInRayTracing(UStaticMesh* StaticMesh, bool bVisibleInRayTracing, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionVisibleInRayTracing"))
 	{
@@ -1870,7 +1870,7 @@ void UStaticMeshEditorSubsystem::EnableSectionVisibleInRayTracing(UStaticMesh* S
 
 bool UStaticMeshEditorSubsystem::IsSectionVisibleInRayTracingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionVisibleInRayTracingEnabled"))
 	{
@@ -1882,7 +1882,7 @@ bool UStaticMeshEditorSubsystem::IsSectionVisibleInRayTracingEnabled(const UStat
 
 void UStaticMeshEditorSubsystem::EnableSectionAffectDistanceFieldLighting(UStaticMesh* StaticMesh, bool bAffectDistanceFieldLighting, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionAffectDistanceFieldLighting"))
 	{
@@ -1900,7 +1900,7 @@ void UStaticMeshEditorSubsystem::EnableSectionAffectDistanceFieldLighting(UStati
 
 bool UStaticMeshEditorSubsystem::IsSectionAffectDistanceFieldLightingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionAffectDistanceFieldLightingEnabled"))
 	{
@@ -1912,7 +1912,7 @@ bool UStaticMeshEditorSubsystem::IsSectionAffectDistanceFieldLightingEnabled(con
 
 void UStaticMeshEditorSubsystem::EnableSectionForceOpaque(UStaticMesh* StaticMesh, bool bForceOpaque, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionForceOpaque"))
 	{
@@ -1930,7 +1930,7 @@ void UStaticMeshEditorSubsystem::EnableSectionForceOpaque(UStaticMesh* StaticMes
 
 bool UStaticMeshEditorSubsystem::IsSectionForceOpaqueEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionForceOpaqueEnabled"))
 	{
@@ -1942,7 +1942,7 @@ bool UStaticMeshEditorSubsystem::IsSectionForceOpaqueEnabled(const UStaticMesh* 
 
 void UStaticMeshEditorSubsystem::SetLODMaterialSlot(UStaticMesh* StaticMesh, int32 MaterialSlotIndex, int32 LODIndex, int32 SectionIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1988,7 +1988,7 @@ void UStaticMeshEditorSubsystem::SetLODMaterialSlot(UStaticMesh* StaticMesh, int
 
 int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex )
 {
-	TGuardValue<bool> UnattendedScriptGuard( GIsRunningUnattendedScript, true );
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if ( !EditorScriptingHelpers::CheckIfInEditorAndPIE() )
 	{
@@ -2018,7 +2018,7 @@ int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot(const UStaticMesh* StaticMe
 
 bool UStaticMeshEditorSubsystem::HasVertexColors(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2055,7 +2055,7 @@ bool UStaticMeshEditorSubsystem::HasVertexColors(const UStaticMesh* StaticMesh)
 
 bool UStaticMeshEditorSubsystem::HasInstanceVertexColors(const UStaticMeshComponent* StaticMeshComponent)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2081,7 +2081,7 @@ bool UStaticMeshEditorSubsystem::HasInstanceVertexColors(const UStaticMeshCompon
 
 bool UStaticMeshEditorSubsystem::SetGenerateLightmapUVs(UStaticMesh* StaticMesh, bool bGenerateLightmapUVs)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2128,7 +2128,7 @@ bool UStaticMeshEditorSubsystem::SetGenerateLightmapUVs(UStaticMesh* StaticMesh,
 
 int32 UStaticMeshEditorSubsystem::GetNumberVerts(const UStaticMesh* StaticMesh, int32 LODIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2146,7 +2146,7 @@ int32 UStaticMeshEditorSubsystem::GetNumberVerts(const UStaticMesh* StaticMesh, 
 
 int32 UStaticMeshEditorSubsystem::GetNumberMaterials(const UStaticMesh* StaticMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2164,7 +2164,7 @@ int32 UStaticMeshEditorSubsystem::GetNumberMaterials(const UStaticMesh* StaticMe
 
 void UStaticMeshEditorSubsystem::SetAllowCPUAccess(UStaticMesh* StaticMesh, bool bAllowCPUAccess)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2184,7 +2184,7 @@ void UStaticMeshEditorSubsystem::SetAllowCPUAccess(UStaticMesh* StaticMesh, bool
 
 int32 UStaticMeshEditorSubsystem::GetNumUVChannels(const UStaticMesh* StaticMesh, int32 LODIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2208,7 +2208,7 @@ int32 UStaticMeshEditorSubsystem::GetNumUVChannels(const UStaticMesh* StaticMesh
 
 bool UStaticMeshEditorSubsystem::AddUVChannel(UStaticMesh* StaticMesh, int32 LODIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2238,7 +2238,7 @@ bool UStaticMeshEditorSubsystem::AddUVChannel(UStaticMesh* StaticMesh, int32 LOD
 
 bool UStaticMeshEditorSubsystem::InsertUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2275,7 +2275,7 @@ bool UStaticMeshEditorSubsystem::InsertUVChannel(UStaticMesh* StaticMesh, int32 
 
 bool UStaticMeshEditorSubsystem::RemoveUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2312,7 +2312,7 @@ bool UStaticMeshEditorSubsystem::RemoveUVChannel(UStaticMesh* StaticMesh, int32 
 
 bool UStaticMeshEditorSubsystem::GeneratePlanarUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2336,7 +2336,7 @@ bool UStaticMeshEditorSubsystem::GeneratePlanarUVChannel(UStaticMesh* StaticMesh
 
 bool UStaticMeshEditorSubsystem::GenerateCylindricalUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector2D& Tiling)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2360,7 +2360,7 @@ bool UStaticMeshEditorSubsystem::GenerateCylindricalUVChannel(UStaticMesh* Stati
 
 bool UStaticMeshEditorSubsystem::GenerateBoxUVChannel(UStaticMesh* StaticMesh, int32 LODIndex, int32 UVChannelIndex, const FVector& Position, const FRotator& Orientation, const FVector& Size)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2384,7 +2384,7 @@ bool UStaticMeshEditorSubsystem::GenerateBoxUVChannel(UStaticMesh* StaticMesh, i
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterials(const TArray<UMeshComponent*>& MeshComponents, UMaterialInterface* MaterialToBeReplaced, UMaterialInterface* NewMaterial)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2406,7 +2406,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterials(const TArray<UMe
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterialsOnActors(const TArray<AActor*>& Actors, UMaterialInterface* MaterialToBeReplaced, UMaterialInterface* NewMaterial)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2439,7 +2439,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterialsOnActors(const TA
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshes(const TArray<UStaticMeshComponent*>& MeshComponents, UStaticMesh* MeshToBeReplaced, UStaticMesh* NewMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2461,7 +2461,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshes(const TArray<UStati
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshesOnActors(const TArray<AActor*>& Actors, UStaticMesh* MeshToBeReplaced, UStaticMesh* NewMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2493,7 +2493,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshesOnActors(const TArra
 
 AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMeshActor*>& ActorsToMerge, const FJoinStaticMeshActorsOptions& JoinOptions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -2573,7 +2573,7 @@ AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMes
 
 bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshActor*>& ActorsToMerge, const FMergeStaticMeshActorsOptions& MergeOptions, AStaticMeshActor*& OutMergedActor)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	OutMergedActor = nullptr;
 
@@ -2677,7 +2677,7 @@ bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshA
 bool UStaticMeshEditorSubsystem::CreateProxyMeshActor(const TArray<class AStaticMeshActor*>& ActorsToMerge, const FCreateProxyMeshActorOptions& MergeOptions, class AStaticMeshActor*& OutMergedActor)
 {
 	// See FMeshProxyTool::RunMerge (Engine\Source\Editor\MergeActors\Private\MeshProxyTool\MeshProxyTool.cpp)
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	OutMergedActor = nullptr;
 

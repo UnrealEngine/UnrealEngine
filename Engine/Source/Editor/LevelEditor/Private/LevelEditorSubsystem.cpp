@@ -780,7 +780,7 @@ void ULevelEditorSubsystem::SetLevelViewportFOV(float FOV, FName ViewportConfigK
 
 bool ULevelEditorSubsystem::NewLevel(const FString& AssetPath, bool bIsPartitionedWorld)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -834,7 +834,7 @@ bool ULevelEditorSubsystem::NewLevel(const FString& AssetPath, bool bIsPartition
 
 bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -905,7 +905,7 @@ bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const
 
 bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -946,7 +946,7 @@ bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath, ELevelEditorUnsa
 
 bool ULevelEditorSubsystem::SaveCurrentLevel()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -999,7 +999,7 @@ bool ULevelEditorSubsystem::SaveCurrentLevel()
 
 bool ULevelEditorSubsystem::SaveAllDirtyLevels()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1079,7 +1079,7 @@ bool ULevelEditorSubsystem::SaveAllDirtyLevels()
 
 bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -1129,7 +1129,7 @@ bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 
 bool ULevelEditorSubsystem::DeleteActorFolder(FName FolderPath)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{

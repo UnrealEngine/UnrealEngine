@@ -100,7 +100,7 @@ private:
 	UPROPERTY(Transient)
 	bool bCancelRequested = false;
 
-	bool Cached_GIsRunningUnattendedScript = false;
+	TUniquePtr<UE::FUnattendedScriptScope> UnattendedScriptScope;
 
 	TUniquePtr<FAsyncTaskNotification> TaskNotification;
 

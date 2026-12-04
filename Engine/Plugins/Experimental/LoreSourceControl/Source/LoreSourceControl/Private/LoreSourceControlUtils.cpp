@@ -118,7 +118,7 @@ namespace LoreSourceControlUtils
 
 bool CanPromptUser()
 {
-	return !FApp::IsUnattended() && !GIsRunningUnattendedScript && !IsRunningCommandlet() && FSlateApplication::IsInitialized();
+	return !FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && !IsRunningCommandlet() && FSlateApplication::IsInitialized();
 }
 
 void Reset()

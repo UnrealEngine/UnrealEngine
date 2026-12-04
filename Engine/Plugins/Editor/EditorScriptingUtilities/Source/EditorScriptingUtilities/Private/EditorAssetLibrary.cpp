@@ -580,7 +580,7 @@ void UEditorAssetLibrary::RemoveMetadataTag(UObject* Object, FName Tag)
 
 void UEditorAssetLibrary::SyncBrowserToObjects(const TArray<FString>& AssetPaths)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditor() || !InternalEditorLevelLibrary::IsAssetRegistryModuleLoading())
 	{

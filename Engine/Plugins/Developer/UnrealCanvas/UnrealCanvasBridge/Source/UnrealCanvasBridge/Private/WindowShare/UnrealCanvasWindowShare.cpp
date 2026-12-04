@@ -364,7 +364,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	 */
 	static bool CloseEditorsUnasked(UAssetEditorSubsystem& Subsystem, UObject& Asset)
 	{
-		TGuardValue<bool> UnattendedWhileClosing(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedWhileClosing;
 		Subsystem.CloseAllEditorsForAsset(&Asset);
 		// The subsystem forgets an editor only once its toolkit is destroyed, which can be a tick later; the toolkit
 		// manager lets go of one that closed at once.
@@ -1039,7 +1039,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			// A modal an editor raises while it opens (the Material Editor's warning on a default material) comes before
 			// any card can show it, and would hold this call and the editor's tick until someone answers. Slate cancels a
 			// modal raised from an unattended script; one raised once the share is up goes to its card (AdoptModal).
-			TGuardValue<bool> UnattendedWhileOpening(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedWhileOpening;
 			bOpened = Subsystem->OpenEditorForAsset(Asset, EToolkitMode::Standalone, nullptr, false);
 		}
 		FGlobalTabmanager::Get()->SetProxyTabManager(nullptr);

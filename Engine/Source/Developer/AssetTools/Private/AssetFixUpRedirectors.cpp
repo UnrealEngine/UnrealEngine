@@ -572,7 +572,7 @@ TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::FixupReferencersFo
 {
 	// This entry point promises no interactive UI. Running unattended suppresses the editor dialogs the
 	// shared fixup code would otherwise show (informational and error message boxes, checkout/save prompts).
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	// Referencer lookups need a complete asset registry. The interactive path shows a discovering-assets
 	// dialog while it scans; here we simply block until the scan finishes, then fix up synchronously.

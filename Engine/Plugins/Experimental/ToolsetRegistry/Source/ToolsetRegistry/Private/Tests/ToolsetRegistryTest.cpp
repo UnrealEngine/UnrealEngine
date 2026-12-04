@@ -4,7 +4,6 @@
 
 #if WITH_EDITOR
 
-#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Dom/JsonObject.h"
@@ -540,9 +539,8 @@ namespace UE::ToolsetRegistry
 		}
 	};
 
-	// Minimal toolset whose tool records, from inside its own execution, whether
-	// GIsRunningUnattendedScript is currently set. Lets a test observe the effect the way a real
-	// tool would.
+	// Minimal toolset whose tool records, from inside its own execution, whether dialogs are
+	// suppressed. Lets a test observe the effect the way a real tool would.
 	class FUnattendedScriptProbeToolset : public FToolset
 	{
 	public:
@@ -553,14 +551,14 @@ namespace UE::ToolsetRegistry
 		FString GetToolsetVersion() const override { return TEXT("1.0"); }
 		FString GetToolsetDescription() const override
 		{
-			return TEXT("Records GIsRunningUnattendedScript as observed while a tool executes.");
+			return TEXT("Records UE::IsRunningUnattendedScript() as observed while a tool executes.");
 		}
 
 	protected:
 		TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 			const FString& ToolName, const FString& JsonInput, FToolCallContext Context) override
 		{
-			bUnattendedScriptDuringExecution = GIsRunningUnattendedScript;
+			bUnattendedScriptDuringExecution = UE::IsRunningUnattendedScript();
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
 				MakeValue(FString(TEXT("{}")))).GetFuture();
 		}
@@ -833,41 +831,39 @@ namespace UE::ToolsetRegistry
 	{
 		Describe("Executing a tool through the registry", [this]()
 		{
-			It("sets GIsRunningUnattendedScript to suppress modal dialogs while the tool executes, "
-				"restoring the previous value on completion", [this]()
+			It("suppresses modal dialogs while the tool executes", [this]()
 			{
-				const bool OriginalValue = GIsRunningUnattendedScript;
+				const bool OriginalValue = UE::IsRunningUnattendedScript();
 
 				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 				TSharedPtr<FUnattendedScriptProbeToolset> Probe =
 					MakeShared<FUnattendedScriptProbeToolset>();
 				Registry->RegisterToolset(Probe);
 
-				// The probe records, from inside its own execution, whether the flag is set.
+				// The probe records, from inside its own execution, whether dialogs are suppressed.
 				Registry->ExecuteTool(TEXT("UnattendedScriptProbe.Probe"), FString())
 					.Next([](TValueOrError<FString, FString>) {})
 					.Wait();
 
 				if (TestTrue(
-					TEXT("Probe captured GIsRunningUnattendedScript"),
+					TEXT("Probe captured UE::IsRunningUnattendedScript()"),
 					Probe->bUnattendedScriptDuringExecution.IsSet()))
 				{
 					TestTrue(
-						TEXT("GIsRunningUnattendedScript is set while the tool executes"),
+						TEXT("UE::IsRunningUnattendedScript() is true while the tool executes"),
 						Probe->bUnattendedScriptDuringExecution.GetValue());
 				}
-				// The probe completes before ExecuteTool returns, so the flag is restored at release.
 				TestEqual(
-					TEXT("GIsRunningUnattendedScript restored after completion"),
-					GIsRunningUnattendedScript, OriginalValue);
+					TEXT("UE::IsRunningUnattendedScript() returns to its previous value after completion"),
+					UE::IsRunningUnattendedScript(), OriginalValue);
 			});
 
-			It("leaves GIsRunningUnattendedScript at its previous value when a call starts inside another "
-				"owner's scope and completes after that scope ends", [this]()
+			It("leaves dialogs unsuppressed when a call starts inside another writer's scope and completes "
+				"after that scope ends", [this]()
 			{
-				if (GIsRunningUnattendedScript)
+				if (UE::IsRunningUnattendedScript())
 				{
-					AddInfo(TEXT("Test skipped: GIsRunningUnattendedScript is already set by another owner."));
+					AddInfo(TEXT("Test skipped: dialogs are already suppressed by another owner."));
 					return;
 				}
 
@@ -879,28 +875,28 @@ namespace UE::ToolsetRegistry
 
 				TFuture<TValueOrError<FString, FString>> Future;
 				{
-					// Another owner's scope, such as a package save, set when the call starts.
-					TGuardValue<bool> EnclosingScope(GIsRunningUnattendedScript, true);
+					// Another writer's scope, such as a package save, set when the call starts.
+					UE::FUnattendedScriptScope EnclosingScope;
 					Future = Registry->ExecuteTool(TEXT("Fake.Deferred"), FString());
 				}
+				TestTrue(
+					TEXT("UE::IsRunningUnattendedScript() stays true while the call is in flight after the enclosing "
+						"scope ends"),
+					UE::IsRunningUnattendedScript());
 
 				Promise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 				Future.Wait();
-				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TestFalse(
-					TEXT("GIsRunningUnattendedScript is not left set by the enclosing scope's value"),
-					GIsRunningUnattendedScript);
-
-				// Restore the baseline so a failure here cannot hide one in a later case.
-				GIsRunningUnattendedScript = false;
+					TEXT("UE::IsRunningUnattendedScript() is false once the call completes"),
+					UE::IsRunningUnattendedScript());
 			});
 
-			It("leaves GIsRunningUnattendedScript at its previous value when a call completes inside another "
-				"owner's scope that started after it", [this]()
+			It("keeps dialogs suppressed when a call completes inside another writer's scope that started "
+				"after it", [this]()
 			{
-				if (GIsRunningUnattendedScript)
+				if (UE::IsRunningUnattendedScript())
 				{
-					AddInfo(TEXT("Test skipped: GIsRunningUnattendedScript is already set by another owner."));
+					AddInfo(TEXT("Test skipped: dialogs are already suppressed by another owner."));
 					return;
 				}
 
@@ -913,28 +909,27 @@ namespace UE::ToolsetRegistry
 				TFuture<TValueOrError<FString, FString>> Future =
 					Registry->ExecuteTool(TEXT("Fake.Deferred"), FString());
 				{
-					// Another owner's scope, such as a package save, that ends after the release.
-					TGuardValue<bool> LaterScope(GIsRunningUnattendedScript, true);
+					// Another writer's scope, such as a package save, that ends after the call completes.
+					UE::FUnattendedScriptScope LaterScope;
 					Promise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 					Future.Wait();
 					TestTrue(
-						TEXT("GIsRunningUnattendedScript stays set for the rest of the later scope"),
-						GIsRunningUnattendedScript);
+						TEXT("UE::IsRunningUnattendedScript() stays true for the rest of the later scope"),
+						UE::IsRunningUnattendedScript());
 				}
 
-				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TestFalse(
-					TEXT("GIsRunningUnattendedScript is not left set after the later scope restores it"),
-					GIsRunningUnattendedScript);
-
-				// Restore the baseline so a failure here cannot hide one in a later case.
-				GIsRunningUnattendedScript = false;
+					TEXT("UE::IsRunningUnattendedScript() is false after the later scope ends"),
+					UE::IsRunningUnattendedScript());
 			});
 
-			It("keeps GIsRunningUnattendedScript set across two overlapping in-flight calls, only "
-				"restoring it once both complete", [this]()
+			It("keeps dialogs suppressed across two overlapping in-flight calls until both complete", [this]()
 			{
-				const bool OriginalValue = GIsRunningUnattendedScript;
+				if (UE::IsRunningUnattendedScript())
+				{
+					AddInfo(TEXT("Test skipped: dialogs are already suppressed by another owner."));
+					return;
+				}
 
 				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -952,33 +947,28 @@ namespace UE::ToolsetRegistry
 				TFuture<TValueOrError<FString, FString>> FutureB =
 					Registry->ExecuteTool(TEXT("Fake.DeferredB"), FString());
 				TestTrue(
-					TEXT("GIsRunningUnattendedScript set once both calls are in flight"),
-					GIsRunningUnattendedScript);
+					TEXT("UE::IsRunningUnattendedScript() is true once both calls are in flight"),
+					UE::IsRunningUnattendedScript());
 
-				// Complete the first call started; a non-ref-counted implementation would clear the
-				// flag here as soon as any one call finishes, instead of waiting for the last one.
+				// A non-counting implementation would end suppression here.
 				PromiseA->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 				FutureA.Wait();
 				TestTrue(
-					TEXT("GIsRunningUnattendedScript stays set while the other call is still in "
+					TEXT("UE::IsRunningUnattendedScript() stays true while the other call is still in "
 						"flight"),
-					GIsRunningUnattendedScript);
+					UE::IsRunningUnattendedScript());
 
 				PromiseB->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 				FutureB.Wait();
-				FTSTicker::GetCoreTicker().Tick(0.0f);
-				TestEqual(
-					TEXT("GIsRunningUnattendedScript restored once both calls complete"),
-					GIsRunningUnattendedScript, OriginalValue);
+				TestFalse(
+					TEXT("UE::IsRunningUnattendedScript() is false once both calls complete"),
+					UE::IsRunningUnattendedScript());
 			});
 
-			It("leaves a pre-existing true value set rather than clearing it to false", [this]()
+			It("leaves suppression held by another owner in place after the call", [this]()
 			{
-				// Some other system (e.g. -RUNNINGUNATTENDEDSCRIPT, a commandlet) may have already
-				// set this before any registry call runs. Completing a call must leave it set.
-				// Tick first so no clear from an earlier case is still pending.
-				FTSTicker::GetCoreTicker().Tick(0.0f);
-				TGuardValue<bool> ForcePreexistingTrue(GIsRunningUnattendedScript, true);
+				// Another owner (a commandlet, a save) may already suppress dialogs before the call runs.
+				UE::FUnattendedScriptScope ExistingOwner;
 
 				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 				TSharedPtr<FUnattendedScriptProbeToolset> Probe =
@@ -989,11 +979,12 @@ namespace UE::ToolsetRegistry
 					.Next([](TValueOrError<FString, FString>) {})
 					.Wait();
 
-				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TestTrue(
-					TEXT("GIsRunningUnattendedScript remains set after completion, rather than "
-						"being cleared"),
-					GIsRunningUnattendedScript);
+					TEXT("UE::IsRunningUnattendedScript() is true while the tool executes"),
+					Probe->bUnattendedScriptDuringExecution.Get(false));
+				TestTrue(
+					TEXT("UE::IsRunningUnattendedScript() stays true after the call, while the other owner holds it"),
+					UE::IsRunningUnattendedScript());
 			});
 		});
 	}

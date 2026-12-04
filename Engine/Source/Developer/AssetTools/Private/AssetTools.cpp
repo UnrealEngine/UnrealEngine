@@ -2558,7 +2558,7 @@ void UAssetToolsImpl::GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InPa
 
 bool UAssetToolsImpl::CanShowDialogs()
 {
-	return !FApp::IsUnattended() && FSlateApplication::IsInitialized() && !GIsRunningUnattendedScript && !IsRunningCommandlet();
+	return !FApp::IsUnattended() && FSlateApplication::IsInitialized() && !UE::IsRunningUnattendedScript() && !IsRunningCommandlet();
 }
 
 FString UAssetToolsImpl::GenerateAdvancedCopyDestinationPackageName(const FString& SourcePackage, const FString& SourcePath, const FString& DestinationFolder)
@@ -4332,7 +4332,11 @@ void UAssetToolsImpl::OnNewCreateRecord(UClass* AssetType, bool bDuplicated)
 
 TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Files, const FString& RootDestinationPath, TArray<TPair<FString, FString>> *FilesAndDestinationsPtr, const FAssetImportParams& Params) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || Params.bAutomated);
+	TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+	if (Params.bAutomated)
+	{
+		UnattendedScriptGuard.Emplace();
+	}
 
 	{
 		//Stopping PIE runs a garbage collection, and the caller is not required to keep these objects alive.

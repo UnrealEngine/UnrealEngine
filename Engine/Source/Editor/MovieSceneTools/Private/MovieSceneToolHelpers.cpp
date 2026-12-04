@@ -3148,7 +3148,7 @@ FString MovieSceneToolHelpers::GetCameraName(FbxCamera* InCamera)
 /** True when problems should notify the UI */
 static bool ShouldNotifySlate()
 {
-	return !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+	return !FApp::IsUnattended() && !UE::IsRunningUnattendedScript();
 }
 
 /** Logs the outcome and notifies the UI as well when it is watching. The log is unconditional so an unattended import still reports the camera half. */

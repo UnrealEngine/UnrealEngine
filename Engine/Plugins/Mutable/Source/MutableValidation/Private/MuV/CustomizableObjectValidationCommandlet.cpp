@@ -30,7 +30,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	UCustomizableObjectSystemPrivate::SetUsageOfBenchmarkingSettings(true);
 	
 	// Ensure we do not show any OK dialog since we are not an user that can interact with them
-	GIsRunningUnattendedScript = true;
+	UE::FUnattendedScriptScope UnattendedScriptScope;
 	
 	// Get the package name of the CO to test
 	TStrongObjectPtr<UCustomizableObject> TargetCustomizableObject = nullptr;

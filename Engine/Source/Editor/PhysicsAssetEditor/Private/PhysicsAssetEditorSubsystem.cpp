@@ -53,7 +53,7 @@ UPhysicsAssetEditorSubsystem::UPhysicsAssetEditorSubsystem()
 
 UPhysicsAsset* UPhysicsAssetEditorSubsystem::GetActiveEditorPhysicsAsset() const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	if (!AssetEditorSubsystem)
@@ -89,7 +89,7 @@ UPhysicsAsset* UPhysicsAssetEditorSubsystem::GetActiveEditorPhysicsAsset() const
 
 USkeletalMesh* UPhysicsAssetEditorSubsystem::GetPhysicsAssetSkeletalMesh(const UPhysicsAsset* PhysicsAsset) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!PhysicsAsset)
 	{
@@ -170,7 +170,7 @@ bool UPhysicsAssetEditorSubsystem::ValidateConstraintIndex(const UPhysicsAsset* 
 
 int32 UPhysicsAssetEditorSubsystem::GetBodyCount(const UPhysicsAsset* PhysicsAsset) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("GetBodyCount")))
 	{
 		return -1;
@@ -181,7 +181,7 @@ int32 UPhysicsAssetEditorSubsystem::GetBodyCount(const UPhysicsAsset* PhysicsAss
 
 TArray<FName> UPhysicsAssetEditorSubsystem::GetAllBodyNames(const UPhysicsAsset* PhysicsAsset) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TArray<FName> Result;
 
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("GetAllBodyNames")))
@@ -203,7 +203,7 @@ TArray<FName> UPhysicsAssetEditorSubsystem::GetAllBodyNames(const UPhysicsAsset*
 
 int32 UPhysicsAssetEditorSubsystem::FindBodyIndex(const UPhysicsAsset* PhysicsAsset, FName BoneName) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("FindBodyIndex")))
 	{
 		return INDEX_NONE;
@@ -214,7 +214,7 @@ int32 UPhysicsAssetEditorSubsystem::FindBodyIndex(const UPhysicsAsset* PhysicsAs
 
 FName UPhysicsAssetEditorSubsystem::GetBodyBoneName(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyBoneName")))
 	{
 		return NAME_None;
@@ -225,7 +225,7 @@ FName UPhysicsAssetEditorSubsystem::GetBodyBoneName(const UPhysicsAsset* Physics
 
 TEnumAsByte<EPhysicsType> UPhysicsAssetEditorSubsystem::GetBodyPhysicsType(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyPhysicsType")))
 	{
 		return PhysType_Default;
@@ -236,7 +236,7 @@ TEnumAsByte<EPhysicsType> UPhysicsAssetEditorSubsystem::GetBodyPhysicsType(const
 
 int32 UPhysicsAssetEditorSubsystem::GetConstraintCount(const UPhysicsAsset* PhysicsAsset) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("GetConstraintCount")))
 	{
 		return -1;
@@ -247,7 +247,7 @@ int32 UPhysicsAssetEditorSubsystem::GetConstraintCount(const UPhysicsAsset* Phys
 
 int32 UPhysicsAssetEditorSubsystem::FindConstraintIndex(const UPhysicsAsset* PhysicsAsset, FName ConstraintName) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("FindConstraintIndex")))
 	{
 		return INDEX_NONE;
@@ -258,7 +258,7 @@ int32 UPhysicsAssetEditorSubsystem::FindConstraintIndex(const UPhysicsAsset* Phy
 
 int32 UPhysicsAssetEditorSubsystem::FindConstraintByBoneNames(const UPhysicsAsset* PhysicsAsset, FName Bone1Name, FName Bone2Name) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("FindConstraintByBoneNames")))
 	{
 		return INDEX_NONE;
@@ -269,7 +269,7 @@ int32 UPhysicsAssetEditorSubsystem::FindConstraintByBoneNames(const UPhysicsAsse
 
 void UPhysicsAssetEditorSubsystem::GetConstraintBoneNames(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FName& OutBone1Name, FName& OutBone2Name) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutBone1Name = NAME_None;
 	OutBone2Name = NAME_None;
 
@@ -285,7 +285,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintBoneNames(const UPhysicsAsset* P
 
 bool UPhysicsAssetEditorSubsystem::IsCollisionEnabledBetween(const UPhysicsAsset* PhysicsAsset, int32 BodyIndexA, int32 BodyIndexB) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndexA, TEXT("IsCollisionEnabledBetween")) ||
 		!ValidateBodyIndex(PhysicsAsset, BodyIndexB, TEXT("IsCollisionEnabledBetween")))
 	{
@@ -297,7 +297,7 @@ bool UPhysicsAssetEditorSubsystem::IsCollisionEnabledBetween(const UPhysicsAsset
 
 int32 UPhysicsAssetEditorSubsystem::GetPrimitiveCount(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetPrimitiveCount")))
 	{
 		return -1;
@@ -308,7 +308,7 @@ int32 UPhysicsAssetEditorSubsystem::GetPrimitiveCount(const UPhysicsAsset* Physi
 
 TArray<int32> UPhysicsAssetEditorSubsystem::GetBodyIndicesBelow(const UPhysicsAsset* PhysicsAsset, const USkeletalMesh* SkelMesh, FName BoneName, bool bIncludeParent) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TArray<int32> Result;
 
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("GetBodyIndicesBelow")))
@@ -328,7 +328,7 @@ TArray<int32> UPhysicsAssetEditorSubsystem::GetBodyIndicesBelow(const UPhysicsAs
 
 int32 UPhysicsAssetEditorSubsystem::FindParentBodyIndex(const UPhysicsAsset* PhysicsAsset, const USkeletalMesh* SkelMesh, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("FindParentBodyIndex")))
 	{
 		return INDEX_NONE;
@@ -371,7 +371,7 @@ int32 UPhysicsAssetEditorSubsystem::FindParentBodyIndex(const UPhysicsAsset* Phy
 
 int32 UPhysicsAssetEditorSubsystem::GetSkeletonBoneCount(const USkeletalMesh* SkelMesh) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneCount: SkeletalMesh is null.");
@@ -383,7 +383,7 @@ int32 UPhysicsAssetEditorSubsystem::GetSkeletonBoneCount(const USkeletalMesh* Sk
 
 FName UPhysicsAssetEditorSubsystem::GetSkeletonBoneName(const USkeletalMesh* SkelMesh, int32 BoneIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneName: SkeletalMesh is null.");
@@ -402,7 +402,7 @@ FName UPhysicsAssetEditorSubsystem::GetSkeletonBoneName(const USkeletalMesh* Ske
 
 int32 UPhysicsAssetEditorSubsystem::FindSkeletonBoneIndex(const USkeletalMesh* SkelMesh, FName BoneName) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "FindSkeletonBoneIndex: SkeletalMesh is null.");
@@ -414,7 +414,7 @@ int32 UPhysicsAssetEditorSubsystem::FindSkeletonBoneIndex(const USkeletalMesh* S
 
 int32 UPhysicsAssetEditorSubsystem::GetSkeletonBoneParentIndex(const USkeletalMesh* SkelMesh, int32 BoneIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneParentIndex: SkeletalMesh is null.");
@@ -433,7 +433,7 @@ int32 UPhysicsAssetEditorSubsystem::GetSkeletonBoneParentIndex(const USkeletalMe
 
 FVector UPhysicsAssetEditorSubsystem::GetSkeletonBoneLocalTranslation(const USkeletalMesh* SkelMesh, int32 BoneIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneLocalTranslation: SkeletalMesh is null.");
@@ -452,7 +452,7 @@ FVector UPhysicsAssetEditorSubsystem::GetSkeletonBoneLocalTranslation(const USke
 
 FRotator UPhysicsAssetEditorSubsystem::GetSkeletonBoneLocalRotation(const USkeletalMesh* SkelMesh, int32 BoneIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneLocalRotation: SkeletalMesh is null.");
@@ -471,7 +471,7 @@ FRotator UPhysicsAssetEditorSubsystem::GetSkeletonBoneLocalRotation(const USkele
 
 FTransform UPhysicsAssetEditorSubsystem::GetSkeletonBoneComponentSpaceTransform(const USkeletalMesh* SkelMesh, int32 BoneIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!SkelMesh)
 	{
 		UE_LOGF(LogPhysicsAssetEditor, Error, "GetSkeletonBoneComponentSpaceTransform: SkeletalMesh is null.");
@@ -503,7 +503,7 @@ FTransform UPhysicsAssetEditorSubsystem::GetSkeletonBoneComponentSpaceTransform(
 
 TArray<FVector> UPhysicsAssetEditorSubsystem::GetBoneVertices(const USkeletalMesh* SkelMesh, FName BoneName, bool bDominantOnly, int32 LodIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TArray<FVector> Result;
 
 	if (!SkelMesh)
@@ -539,7 +539,7 @@ TArray<FVector> UPhysicsAssetEditorSubsystem::GetBoneVertices(const USkeletalMes
 
 TArray<FVector> UPhysicsAssetEditorSubsystem::GetBoneVerticesWeighted(const USkeletalMesh* SkelMesh, const TArray<FName>& BoneNames, float MinWeight, int32 LodIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TArray<FVector> Result;
 
 	if (!SkelMesh)
@@ -697,7 +697,7 @@ FPhysicsAssetCapsuleFitResult UPhysicsAssetEditorSubsystem::ComputeFittedCapsule
 	bool bDominantOnly,
 	int32 LodIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	FPhysicsAssetCapsuleFitResult Result;
 
 	if (!SkelMesh)
@@ -793,7 +793,7 @@ FPhysicsAssetCapsuleFitResult UPhysicsAssetEditorSubsystem::ComputeFittedCapsule
 	bool bDominantOnly,
 	int32 LodIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	FPhysicsAssetCapsuleFitResult Result;
 
 	if (!SkelMesh)
@@ -905,7 +905,7 @@ FPhysicsAssetCapsuleFitResult UPhysicsAssetEditorSubsystem::ComputeFittedCapsule
 
 UPhysicsAsset* UPhysicsAssetEditorSubsystem::CreatePhysicsAsset(const FString& AssetPath, USkeletalMesh* SkelMesh)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -950,7 +950,7 @@ UPhysicsAsset* UPhysicsAssetEditorSubsystem::CreatePhysicsAsset(const FString& A
 
 int32 UPhysicsAssetEditorSubsystem::CreateEmptyBody(UPhysicsAsset* PhysicsAsset, FName BoneName)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("CreateEmptyBody")))
 	{
 		return INDEX_NONE;
@@ -981,7 +981,7 @@ int32 UPhysicsAssetEditorSubsystem::CreateEmptyBody(UPhysicsAsset* PhysicsAsset,
 
 int32 UPhysicsAssetEditorSubsystem::CreateBody(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, FName BoneName, const FPhysicsAssetCreateBodyOptions& Options)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("CreateBody")))
 	{
 		return INDEX_NONE;
@@ -1023,7 +1023,7 @@ int32 UPhysicsAssetEditorSubsystem::CreateBody(UPhysicsAsset* PhysicsAsset, USke
 
 bool UPhysicsAssetEditorSubsystem::CreateAllBodies(UPhysicsAsset* PhysicsAsset, USkeletalMesh* SkelMesh, const FPhysicsAssetCreateBodyOptions& Options)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("CreateAllBodies")))
 	{
 		return false;
@@ -1053,7 +1053,7 @@ bool UPhysicsAssetEditorSubsystem::CreateAllBodies(UPhysicsAsset* PhysicsAsset, 
 
 bool UPhysicsAssetEditorSubsystem::DeleteBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("DeleteBody")))
 	{
 		return false;
@@ -1073,7 +1073,7 @@ bool UPhysicsAssetEditorSubsystem::DeleteBody(UPhysicsAsset* PhysicsAsset, int32
 
 void UPhysicsAssetEditorSubsystem::SetBodyPhysicsType(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EPhysicsType> PhysicsType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyPhysicsType")))
 	{
 		return;
@@ -1089,7 +1089,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyPhysicsType(UPhysicsAsset* PhysicsAsse
 
 int32 UPhysicsAssetEditorSubsystem::SetAllBodiesBelowPhysicsType(UPhysicsAsset* PhysicsAsset, const USkeletalMesh* SkelMesh, FName BoneName, TEnumAsByte<EPhysicsType> PhysicsType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("SetAllBodiesBelowPhysicsType")))
 	{
 		return 0;
@@ -1128,7 +1128,7 @@ int32 UPhysicsAssetEditorSubsystem::SetAllBodiesBelowPhysicsType(UPhysicsAsset* 
 
 float UPhysicsAssetEditorSubsystem::GetBodyMassOverride(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyMassOverride")))
 	{
 		return 0.f;
@@ -1139,7 +1139,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyMassOverride(const UPhysicsAsset* Phy
 
 bool UPhysicsAssetEditorSubsystem::SetBodyMassOverride(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float MassInKg)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMassOverride")))
 	{
 		return false;
@@ -1156,7 +1156,7 @@ bool UPhysicsAssetEditorSubsystem::SetBodyMassOverride(UPhysicsAsset* PhysicsAss
 
 void UPhysicsAssetEditorSubsystem::RotateBodyPrimitives(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FRotator DeltaRotation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("RotateBodyPrimitives")))
 	{
 		return;
@@ -1211,7 +1211,7 @@ void UPhysicsAssetEditorSubsystem::RotateBodyPrimitives(UPhysicsAsset* PhysicsAs
 
 float UPhysicsAssetEditorSubsystem::GetBodyLinearDamping(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyLinearDamping")))
 	{
 		return 0.f;
@@ -1222,7 +1222,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyLinearDamping(const UPhysicsAsset* Ph
 
 void UPhysicsAssetEditorSubsystem::SetBodyLinearDamping(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float LinearDamping)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyLinearDamping")))
 	{
 		return;
@@ -1238,7 +1238,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyLinearDamping(UPhysicsAsset* PhysicsAs
 
 float UPhysicsAssetEditorSubsystem::GetBodyAngularDamping(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyAngularDamping")))
 	{
 		return 0.f;
@@ -1249,7 +1249,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyAngularDamping(const UPhysicsAsset* P
 
 void UPhysicsAssetEditorSubsystem::SetBodyAngularDamping(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float AngularDamping)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyAngularDamping")))
 	{
 		return;
@@ -1267,7 +1267,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyAngularDamping(UPhysicsAsset* PhysicsA
 
 FVector UPhysicsAssetEditorSubsystem::GetBodyCenterOfMassOffset(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyCenterOfMassOffset")))
 	{
 		return FVector::ZeroVector;
@@ -1278,7 +1278,7 @@ FVector UPhysicsAssetEditorSubsystem::GetBodyCenterOfMassOffset(const UPhysicsAs
 
 void UPhysicsAssetEditorSubsystem::SetBodyCenterOfMassOffset(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector COMOffset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyCenterOfMassOffset")))
 	{
 		return;
@@ -1296,7 +1296,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyCenterOfMassOffset(UPhysicsAsset* Phys
 
 float UPhysicsAssetEditorSubsystem::GetBodyMassScale(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyMassScale")))
 	{
 		return 0.f;
@@ -1307,7 +1307,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyMassScale(const UPhysicsAsset* Physic
 
 void UPhysicsAssetEditorSubsystem::SetBodyMassScale(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float MassScale)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMassScale")))
 	{
 		return;
@@ -1323,7 +1323,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyMassScale(UPhysicsAsset* PhysicsAsset,
 
 bool UPhysicsAssetEditorSubsystem::IsBodyMassOverrideEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyMassOverrideEnabled")))
 	{
 		return false;
@@ -1336,7 +1336,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyMassOverrideEnabled(const UPhysicsAsset
 
 FVector UPhysicsAssetEditorSubsystem::GetBodyInertiaTensorScale(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyInertiaTensorScale")))
 	{
 		return FVector::OneVector;
@@ -1347,7 +1347,7 @@ FVector UPhysicsAssetEditorSubsystem::GetBodyInertiaTensorScale(const UPhysicsAs
 
 void UPhysicsAssetEditorSubsystem::SetBodyInertiaTensorScale(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector InertiaTensorScale)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyInertiaTensorScale")))
 	{
 		return;
@@ -1363,7 +1363,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyInertiaTensorScale(UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::IsBodyInertiaConditioningEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyInertiaConditioningEnabled")))
 	{
 		return false;
@@ -1374,7 +1374,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyInertiaConditioningEnabled(const UPhysi
 
 void UPhysicsAssetEditorSubsystem::SetBodyInertiaConditioningEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyInertiaConditioningEnabled")))
 	{
 		return;
@@ -1392,7 +1392,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyInertiaConditioningEnabled(UPhysicsAss
 
 float UPhysicsAssetEditorSubsystem::GetBodyMaxAngularVelocity(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyMaxAngularVelocity")))
 	{
 		return 0.f;
@@ -1403,7 +1403,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyMaxAngularVelocity(const UPhysicsAsse
 
 void UPhysicsAssetEditorSubsystem::SetBodyMaxAngularVelocity(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float MaxAngularVelocity)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMaxAngularVelocity")))
 	{
 		return;
@@ -1421,7 +1421,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyMaxAngularVelocity(UPhysicsAsset* Phys
 
 float UPhysicsAssetEditorSubsystem::GetBodyMaxDepenetrationVelocity(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyMaxDepenetrationVelocity")))
 	{
 		return 0.f;
@@ -1432,7 +1432,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyMaxDepenetrationVelocity(const UPhysi
 
 void UPhysicsAssetEditorSubsystem::SetBodyMaxDepenetrationVelocity(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float MaxDepenetrationVelocity)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMaxDepenetrationVelocity")))
 	{
 		return;
@@ -1450,7 +1450,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyMaxDepenetrationVelocity(UPhysicsAsset
 
 bool UPhysicsAssetEditorSubsystem::IsBodyMaxAngularVelocityOverridden(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyMaxAngularVelocityOverridden")))
 	{
 		return false;
@@ -1461,7 +1461,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyMaxAngularVelocityOverridden(const UPhy
 
 void UPhysicsAssetEditorSubsystem::SetBodyMaxAngularVelocityOverridden(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bOverride)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMaxAngularVelocityOverridden")))
 	{
 		return;
@@ -1477,7 +1477,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyMaxAngularVelocityOverridden(UPhysicsA
 
 bool UPhysicsAssetEditorSubsystem::IsBodyMaxDepenetrationVelocityOverridden(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyMaxDepenetrationVelocityOverridden")))
 	{
 		return false;
@@ -1488,7 +1488,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyMaxDepenetrationVelocityOverridden(cons
 
 void UPhysicsAssetEditorSubsystem::SetBodyMaxDepenetrationVelocityOverridden(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bOverride)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyMaxDepenetrationVelocityOverridden")))
 	{
 		return;
@@ -1506,7 +1506,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyMaxDepenetrationVelocityOverridden(UPh
 
 bool UPhysicsAssetEditorSubsystem::IsBodySimulatePhysics(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodySimulatePhysics")))
 	{
 		return false;
@@ -1517,7 +1517,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodySimulatePhysics(const UPhysicsAsset* Ph
 
 void UPhysicsAssetEditorSubsystem::SetBodySimulatePhysics(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bSimulatePhysics)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodySimulatePhysics")))
 	{
 		return;
@@ -1533,7 +1533,7 @@ void UPhysicsAssetEditorSubsystem::SetBodySimulatePhysics(UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::IsBodyGravityEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyGravityEnabled")))
 	{
 		return false;
@@ -1544,7 +1544,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyGravityEnabled(const UPhysicsAsset* Phy
 
 void UPhysicsAssetEditorSubsystem::SetBodyGravityEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bEnableGravity)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyGravityEnabled")))
 	{
 		return;
@@ -1560,7 +1560,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyGravityEnabled(UPhysicsAsset* PhysicsA
 
 bool UPhysicsAssetEditorSubsystem::IsBodyCCDEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyCCDEnabled")))
 	{
 		return false;
@@ -1571,7 +1571,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyCCDEnabled(const UPhysicsAsset* Physics
 
 void UPhysicsAssetEditorSubsystem::SetBodyCCDEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bUseCCD)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyCCDEnabled")))
 	{
 		return;
@@ -1589,7 +1589,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyCCDEnabled(UPhysicsAsset* PhysicsAsset
 
 bool UPhysicsAssetEditorSubsystem::IsBodyNotifyRigidBodyCollisionEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyNotifyRigidBodyCollisionEnabled")))
 	{
 		return false;
@@ -1600,7 +1600,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyNotifyRigidBodyCollisionEnabled(const U
 
 void UPhysicsAssetEditorSubsystem::SetBodyNotifyRigidBodyCollisionEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bNotifyCollision)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyNotifyRigidBodyCollisionEnabled")))
 	{
 		return;
@@ -1616,7 +1616,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyNotifyRigidBodyCollisionEnabled(UPhysi
 
 bool UPhysicsAssetEditorSubsystem::IsBodyIgnoreAnalyticCollisionsEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyIgnoreAnalyticCollisionsEnabled")))
 	{
 		return false;
@@ -1627,7 +1627,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyIgnoreAnalyticCollisionsEnabled(const U
 
 void UPhysicsAssetEditorSubsystem::SetBodyIgnoreAnalyticCollisionsEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bIgnoreAnalyticCollisions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyIgnoreAnalyticCollisionsEnabled")))
 	{
 		return;
@@ -1643,7 +1643,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyIgnoreAnalyticCollisionsEnabled(UPhysi
 
 bool UPhysicsAssetEditorSubsystem::IsBodySmoothEdgeCollisionsEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodySmoothEdgeCollisionsEnabled")))
 	{
 		return false;
@@ -1654,7 +1654,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodySmoothEdgeCollisionsEnabled(const UPhys
 
 void UPhysicsAssetEditorSubsystem::SetBodySmoothEdgeCollisionsEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bSmoothEdgeCollisions)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodySmoothEdgeCollisionsEnabled")))
 	{
 		return;
@@ -1670,7 +1670,7 @@ void UPhysicsAssetEditorSubsystem::SetBodySmoothEdgeCollisionsEnabled(UPhysicsAs
 
 bool UPhysicsAssetEditorSubsystem::IsBodyContactModificationEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyContactModificationEnabled")))
 	{
 		return false;
@@ -1681,7 +1681,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyContactModificationEnabled(const UPhysi
 
 void UPhysicsAssetEditorSubsystem::SetBodyContactModificationEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bContactModification)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyContactModificationEnabled")))
 	{
 		return;
@@ -1699,7 +1699,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyContactModificationEnabled(UPhysicsAss
 
 bool UPhysicsAssetEditorSubsystem::IsBodyTranslationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyTranslationLocked")))
 	{
 		return false;
@@ -1710,7 +1710,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyTranslationLocked(const UPhysicsAsset* 
 
 void UPhysicsAssetEditorSubsystem::SetBodyTranslationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockTranslation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyTranslationLocked")))
 	{
 		return;
@@ -1726,7 +1726,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyTranslationLocked(UPhysicsAsset* Physi
 
 bool UPhysicsAssetEditorSubsystem::IsBodyRotationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyRotationLocked")))
 	{
 		return false;
@@ -1737,7 +1737,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyRotationLocked(const UPhysicsAsset* Phy
 
 void UPhysicsAssetEditorSubsystem::SetBodyRotationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockRotation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyRotationLocked")))
 	{
 		return;
@@ -1753,7 +1753,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyRotationLocked(UPhysicsAsset* PhysicsA
 
 bool UPhysicsAssetEditorSubsystem::IsBodyXTranslationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyXTranslationLocked")))
 	{
 		return false;
@@ -1764,7 +1764,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyXTranslationLocked(const UPhysicsAsset*
 
 void UPhysicsAssetEditorSubsystem::SetBodyXTranslationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockXTranslation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyXTranslationLocked")))
 	{
 		return;
@@ -1780,7 +1780,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyXTranslationLocked(UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::IsBodyYTranslationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyYTranslationLocked")))
 	{
 		return false;
@@ -1791,7 +1791,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyYTranslationLocked(const UPhysicsAsset*
 
 void UPhysicsAssetEditorSubsystem::SetBodyYTranslationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockYTranslation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyYTranslationLocked")))
 	{
 		return;
@@ -1807,7 +1807,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyYTranslationLocked(UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::IsBodyZTranslationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyZTranslationLocked")))
 	{
 		return false;
@@ -1818,7 +1818,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyZTranslationLocked(const UPhysicsAsset*
 
 void UPhysicsAssetEditorSubsystem::SetBodyZTranslationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockZTranslation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyZTranslationLocked")))
 	{
 		return;
@@ -1834,7 +1834,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyZTranslationLocked(UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::IsBodyXRotationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyXRotationLocked")))
 	{
 		return false;
@@ -1845,7 +1845,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyXRotationLocked(const UPhysicsAsset* Ph
 
 void UPhysicsAssetEditorSubsystem::SetBodyXRotationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockXRotation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyXRotationLocked")))
 	{
 		return;
@@ -1861,7 +1861,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyXRotationLocked(UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::IsBodyYRotationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyYRotationLocked")))
 	{
 		return false;
@@ -1872,7 +1872,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyYRotationLocked(const UPhysicsAsset* Ph
 
 void UPhysicsAssetEditorSubsystem::SetBodyYRotationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockYRotation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyYRotationLocked")))
 	{
 		return;
@@ -1888,7 +1888,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyYRotationLocked(UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::IsBodyZRotationLocked(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyZRotationLocked")))
 	{
 		return false;
@@ -1899,7 +1899,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyZRotationLocked(const UPhysicsAsset* Ph
 
 void UPhysicsAssetEditorSubsystem::SetBodyZRotationLocked(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bLockZRotation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyZRotationLocked")))
 	{
 		return;
@@ -1917,7 +1917,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyZRotationLocked(UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::IsBodyOneWayInteractionEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyOneWayInteractionEnabled")))
 	{
 		return false;
@@ -1928,7 +1928,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyOneWayInteractionEnabled(const UPhysics
 
 void UPhysicsAssetEditorSubsystem::SetBodyOneWayInteractionEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bOneWayInteraction)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyOneWayInteractionEnabled")))
 	{
 		return;
@@ -1944,7 +1944,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyOneWayInteractionEnabled(UPhysicsAsset
 
 bool UPhysicsAssetEditorSubsystem::IsBodyWalkableSlopeOverridden(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyWalkableSlopeOverridden")))
 	{
 		return false;
@@ -1955,7 +1955,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyWalkableSlopeOverridden(const UPhysicsA
 
 void UPhysicsAssetEditorSubsystem::SetBodyWalkableSlopeOverridden(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bOverrideWalkableSlope)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyWalkableSlopeOverridden")))
 	{
 		return;
@@ -1974,7 +1974,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyWalkableSlopeOverridden(UPhysicsAsset*
 
 bool UPhysicsAssetEditorSubsystem::IsBodyPartialIslandSleepAllowed(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyPartialIslandSleepAllowed")))
 	{
 		return false;
@@ -1985,7 +1985,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyPartialIslandSleepAllowed(const UPhysic
 
 void UPhysicsAssetEditorSubsystem::SetBodyPartialIslandSleepAllowed(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bAllowPartialIslandSleep)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyPartialIslandSleepAllowed")))
 	{
 		return;
@@ -2003,7 +2003,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyPartialIslandSleepAllowed(UPhysicsAsse
 
 bool UPhysicsAssetEditorSubsystem::IsBodyStartAwake(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("IsBodyStartAwake")))
 	{
 		return false;
@@ -2014,7 +2014,7 @@ bool UPhysicsAssetEditorSubsystem::IsBodyStartAwake(const UPhysicsAsset* Physics
 
 void UPhysicsAssetEditorSubsystem::SetBodyStartAwake(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bStartAwake)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyStartAwake")))
 	{
 		return;
@@ -2030,7 +2030,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyStartAwake(UPhysicsAsset* PhysicsAsset
 
 float UPhysicsAssetEditorSubsystem::GetBodyCustomSleepThresholdMultiplier(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyCustomSleepThresholdMultiplier")))
 	{
 		return 0.f;
@@ -2041,7 +2041,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyCustomSleepThresholdMultiplier(const 
 
 void UPhysicsAssetEditorSubsystem::SetBodyCustomSleepThresholdMultiplier(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float Multiplier)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyCustomSleepThresholdMultiplier")))
 	{
 		return;
@@ -2057,7 +2057,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyCustomSleepThresholdMultiplier(UPhysic
 
 float UPhysicsAssetEditorSubsystem::GetBodyStabilizationThresholdMultiplier(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyStabilizationThresholdMultiplier")))
 	{
 		return 0.f;
@@ -2068,7 +2068,7 @@ float UPhysicsAssetEditorSubsystem::GetBodyStabilizationThresholdMultiplier(cons
 
 void UPhysicsAssetEditorSubsystem::SetBodyStabilizationThresholdMultiplier(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, float Multiplier)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyStabilizationThresholdMultiplier")))
 	{
 		return;
@@ -2086,7 +2086,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyStabilizationThresholdMultiplier(UPhys
 
 int32 UPhysicsAssetEditorSubsystem::GetBodyPositionSolverIterationCount(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyPositionSolverIterationCount")))
 	{
 		return 0;
@@ -2097,7 +2097,7 @@ int32 UPhysicsAssetEditorSubsystem::GetBodyPositionSolverIterationCount(const UP
 
 int32 UPhysicsAssetEditorSubsystem::GetBodyVelocitySolverIterationCount(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyVelocitySolverIterationCount")))
 	{
 		return 0;
@@ -2108,7 +2108,7 @@ int32 UPhysicsAssetEditorSubsystem::GetBodyVelocitySolverIterationCount(const UP
 
 void UPhysicsAssetEditorSubsystem::SetBodySolverIterationCounts(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 PositionIterations, int32 VelocityIterations)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodySolverIterationCounts")))
 	{
 		return;
@@ -2131,7 +2131,7 @@ void UPhysicsAssetEditorSubsystem::SetBodySolverIterationCounts(UPhysicsAsset* P
 
 int32 UPhysicsAssetEditorSubsystem::AddSphereToBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector BoneSpacePosition, float Radius)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("AddSphereToBody")))
 	{
 		return INDEX_NONE;
@@ -2152,7 +2152,7 @@ int32 UPhysicsAssetEditorSubsystem::AddSphereToBody(UPhysicsAsset* PhysicsAsset,
 
 int32 UPhysicsAssetEditorSubsystem::AddBoxToBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector BoneSpacePosition, FRotator BoneSpaceOrientation, FVector Extents)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("AddBoxToBody")))
 	{
 		return INDEX_NONE;
@@ -2176,7 +2176,7 @@ int32 UPhysicsAssetEditorSubsystem::AddBoxToBody(UPhysicsAsset* PhysicsAsset, in
 
 int32 UPhysicsAssetEditorSubsystem::AddCapsuleToBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector BoneSpacePosition, FRotator BoneSpaceOrientation, float Radius, float Length)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("AddCapsuleToBody")))
 	{
 		return INDEX_NONE;
@@ -2200,7 +2200,7 @@ int32 UPhysicsAssetEditorSubsystem::AddCapsuleToBody(UPhysicsAsset* PhysicsAsset
 bool UPhysicsAssetEditorSubsystem::GetSphereProperties(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 SphereIndex,
 	FVector& OutCenter, float& OutRadius) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 	OutRadius = 0.f;
 
@@ -2224,7 +2224,7 @@ bool UPhysicsAssetEditorSubsystem::GetSphereProperties(const UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::SetSphereRadius(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 SphereIndex, float NewRadius)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetSphereRadius")))
 	{
 		return false;
@@ -2248,7 +2248,7 @@ bool UPhysicsAssetEditorSubsystem::SetSphereRadius(UPhysicsAsset* PhysicsAsset, 
 
 bool UPhysicsAssetEditorSubsystem::SetSphereCenter(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 SphereIndex, FVector BoneSpacePosition)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetSphereCenter")))
 	{
 		return false;
@@ -2272,7 +2272,7 @@ bool UPhysicsAssetEditorSubsystem::SetSphereCenter(UPhysicsAsset* PhysicsAsset, 
 
 bool UPhysicsAssetEditorSubsystem::GetSphereCenter(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 SphereIndex, FVector& OutCenter) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetSphereCenter")))
@@ -2294,7 +2294,7 @@ bool UPhysicsAssetEditorSubsystem::GetSphereCenter(const UPhysicsAsset* PhysicsA
 bool UPhysicsAssetEditorSubsystem::GetBoxProperties(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex,
 	FVector& OutCenter, FRotator& OutRotation, float& OutX, float& OutY, float& OutZ) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 	OutRotation = FRotator::ZeroRotator;
 	OutX = 0.f;
@@ -2324,7 +2324,7 @@ bool UPhysicsAssetEditorSubsystem::GetBoxProperties(const UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::SetBoxExtents(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex, float X, float Y, float Z)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBoxExtents")))
 	{
 		return false;
@@ -2350,7 +2350,7 @@ bool UPhysicsAssetEditorSubsystem::SetBoxExtents(UPhysicsAsset* PhysicsAsset, in
 
 bool UPhysicsAssetEditorSubsystem::SetBoxCenter(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex, FVector BoneSpacePosition)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBoxCenter")))
 	{
 		return false;
@@ -2374,7 +2374,7 @@ bool UPhysicsAssetEditorSubsystem::SetBoxCenter(UPhysicsAsset* PhysicsAsset, int
 
 bool UPhysicsAssetEditorSubsystem::SetBoxRotation(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex, FRotator BoneSpaceOrientation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBoxRotation")))
 	{
 		return false;
@@ -2398,7 +2398,7 @@ bool UPhysicsAssetEditorSubsystem::SetBoxRotation(UPhysicsAsset* PhysicsAsset, i
 
 bool UPhysicsAssetEditorSubsystem::GetBoxCenter(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex, FVector& OutCenter) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBoxCenter")))
@@ -2419,7 +2419,7 @@ bool UPhysicsAssetEditorSubsystem::GetBoxCenter(const UPhysicsAsset* PhysicsAsse
 
 bool UPhysicsAssetEditorSubsystem::GetBoxRotation(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 BoxIndex, FRotator& OutRotation) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutRotation = FRotator::ZeroRotator;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBoxRotation")))
@@ -2441,7 +2441,7 @@ bool UPhysicsAssetEditorSubsystem::GetBoxRotation(const UPhysicsAsset* PhysicsAs
 bool UPhysicsAssetEditorSubsystem::GetCapsuleProperties(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex,
 	FVector& OutCenter, FRotator& OutRotation, float& OutRadius, float& OutLength) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 	OutRotation = FRotator::ZeroRotator;
 	OutRadius = 0.f;
@@ -2469,7 +2469,7 @@ bool UPhysicsAssetEditorSubsystem::GetCapsuleProperties(const UPhysicsAsset* Phy
 
 bool UPhysicsAssetEditorSubsystem::SetCapsuleRadius(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, float NewRadius)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetCapsuleRadius")))
 	{
 		return false;
@@ -2493,7 +2493,7 @@ bool UPhysicsAssetEditorSubsystem::SetCapsuleRadius(UPhysicsAsset* PhysicsAsset,
 
 bool UPhysicsAssetEditorSubsystem::SetCapsuleCenter(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, FVector BoneSpacePosition)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetCapsuleCenter")))
 	{
 		return false;
@@ -2517,7 +2517,7 @@ bool UPhysicsAssetEditorSubsystem::SetCapsuleCenter(UPhysicsAsset* PhysicsAsset,
 
 bool UPhysicsAssetEditorSubsystem::SetCapsuleRotation(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, FRotator BoneSpaceOrientation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetCapsuleRotation")))
 	{
 		return false;
@@ -2541,7 +2541,7 @@ bool UPhysicsAssetEditorSubsystem::SetCapsuleRotation(UPhysicsAsset* PhysicsAsse
 
 bool UPhysicsAssetEditorSubsystem::GetCapsuleCenter(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, FVector& OutCenter) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetCapsuleCenter")))
@@ -2562,7 +2562,7 @@ bool UPhysicsAssetEditorSubsystem::GetCapsuleCenter(const UPhysicsAsset* Physics
 
 bool UPhysicsAssetEditorSubsystem::GetCapsuleRotation(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, FRotator& OutRotation) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutRotation = FRotator::ZeroRotator;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetCapsuleRotation")))
@@ -2583,7 +2583,7 @@ bool UPhysicsAssetEditorSubsystem::GetCapsuleRotation(const UPhysicsAsset* Physi
 
 bool UPhysicsAssetEditorSubsystem::SetCapsuleLength(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 CapsuleIndex, float NewLength)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetCapsuleLength")))
 	{
 		return false;
@@ -2607,7 +2607,7 @@ bool UPhysicsAssetEditorSubsystem::SetCapsuleLength(UPhysicsAsset* PhysicsAsset,
 
 bool UPhysicsAssetEditorSubsystem::DeletePrimitive(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("DeletePrimitive")))
 	{
 		return false;
@@ -2667,7 +2667,7 @@ bool UPhysicsAssetEditorSubsystem::DeletePrimitive(UPhysicsAsset* PhysicsAsset, 
 
 int32 UPhysicsAssetEditorSubsystem::AddTaperedCapsuleToBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FVector BoneSpacePosition, FRotator BoneSpaceOrientation, float Radius0, float Radius1, float Length)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("AddTaperedCapsuleToBody")))
 	{
 		return INDEX_NONE;
@@ -2692,7 +2692,7 @@ int32 UPhysicsAssetEditorSubsystem::AddTaperedCapsuleToBody(UPhysicsAsset* Physi
 bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleProperties(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 TaperedCapsuleIndex,
 	FVector& OutCenter, FRotator& OutRotation, float& OutRadius0, float& OutRadius1, float& OutLength) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 	OutRotation = FRotator::ZeroRotator;
 	OutRadius0 = 0.f;
@@ -2722,7 +2722,7 @@ bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleProperties(const UPhysicsAss
 
 bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleCenter(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 TaperedCapsuleIndex, FVector& OutCenter) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutCenter = FVector::ZeroVector;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetTaperedCapsuleCenter")))
@@ -2743,7 +2743,7 @@ bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleCenter(const UPhysicsAsset* 
 
 bool UPhysicsAssetEditorSubsystem::SetTaperedCapsuleCenter(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 TaperedCapsuleIndex, FVector BoneSpacePosition)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetTaperedCapsuleCenter")))
 	{
 		return false;
@@ -2767,7 +2767,7 @@ bool UPhysicsAssetEditorSubsystem::SetTaperedCapsuleCenter(UPhysicsAsset* Physic
 
 bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleRotation(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 TaperedCapsuleIndex, FRotator& OutRotation) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutRotation = FRotator::ZeroRotator;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetTaperedCapsuleRotation")))
@@ -2788,7 +2788,7 @@ bool UPhysicsAssetEditorSubsystem::GetTaperedCapsuleRotation(const UPhysicsAsset
 
 bool UPhysicsAssetEditorSubsystem::SetTaperedCapsuleRotation(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 TaperedCapsuleIndex, FRotator BoneSpaceOrientation)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetTaperedCapsuleRotation")))
 	{
 		return false;
@@ -2812,7 +2812,7 @@ bool UPhysicsAssetEditorSubsystem::SetTaperedCapsuleRotation(UPhysicsAsset* Phys
 
 int32 UPhysicsAssetEditorSubsystem::AddConvexToBody(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, const TArray<FVector>& Vertices, FTransform Transform)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("AddConvexToBody")))
 	{
 		return INDEX_NONE;
@@ -2835,7 +2835,7 @@ int32 UPhysicsAssetEditorSubsystem::AddConvexToBody(UPhysicsAsset* PhysicsAsset,
 bool UPhysicsAssetEditorSubsystem::GetConvexProperties(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 ConvexIndex,
 	TArray<FVector>& OutVertices, FTransform& OutTransform) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutVertices.Reset();
 	OutTransform = FTransform::Identity;
 
@@ -2859,7 +2859,7 @@ bool UPhysicsAssetEditorSubsystem::GetConvexProperties(const UPhysicsAsset* Phys
 
 bool UPhysicsAssetEditorSubsystem::GetConvexTransform(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 ConvexIndex, FTransform& OutTransform) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutTransform = FTransform::Identity;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetConvexTransform")))
@@ -2880,7 +2880,7 @@ bool UPhysicsAssetEditorSubsystem::GetConvexTransform(const UPhysicsAsset* Physi
 
 bool UPhysicsAssetEditorSubsystem::SetConvexTransform(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, int32 ConvexIndex, const FTransform& Transform)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetConvexTransform")))
 	{
 		return false;
@@ -2905,7 +2905,7 @@ bool UPhysicsAssetEditorSubsystem::SetConvexTransform(UPhysicsAsset* PhysicsAsse
 int32 UPhysicsAssetEditorSubsystem::CopyPrimitivesToBody(UPhysicsAsset* SourcePhysicsAsset, int32 SourceBodyIndex,
 	UPhysicsAsset* TargetPhysicsAsset, int32 TargetBodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(SourcePhysicsAsset, SourceBodyIndex, TEXT("CopyPrimitivesToBody(Source)")))
 	{
 		return -1;
@@ -3000,7 +3000,7 @@ int32 UPhysicsAssetEditorSubsystem::CopyPrimitivesToBody(UPhysicsAsset* SourcePh
 
 TEnumAsByte<ECollisionEnabled::Type> UPhysicsAssetEditorSubsystem::GetPrimitiveCollisionEnabled(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetPrimitiveCollisionEnabled")))
 	{
 		return ECollisionEnabled::NoCollision;
@@ -3011,7 +3011,7 @@ TEnumAsByte<ECollisionEnabled::Type> UPhysicsAssetEditorSubsystem::GetPrimitiveC
 
 void UPhysicsAssetEditorSubsystem::SetPrimitiveCollisionEnabled(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex, TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetPrimitiveCollisionEnabled")))
 	{
 		return;
@@ -3027,7 +3027,7 @@ void UPhysicsAssetEditorSubsystem::SetPrimitiveCollisionEnabled(UPhysicsAsset* P
 
 void UPhysicsAssetEditorSubsystem::SetPrimitiveContributeToMass(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex, bool bContributeToMass)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetPrimitiveContributeToMass")))
 	{
 		return;
@@ -3096,7 +3096,7 @@ FKShapeElem* UPhysicsAssetEditorSubsystem::GetShapeElement(const UPhysicsAsset* 
 
 bool UPhysicsAssetEditorSubsystem::GetPrimitiveContributeToMass(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	const FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("GetPrimitiveContributeToMass"));
 	if (!Elem)
@@ -3109,7 +3109,7 @@ bool UPhysicsAssetEditorSubsystem::GetPrimitiveContributeToMass(const UPhysicsAs
 
 FTransform UPhysicsAssetEditorSubsystem::GetPrimitiveTransform(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	const FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("GetPrimitiveTransform"));
 	if (!Elem)
@@ -3122,7 +3122,7 @@ FTransform UPhysicsAssetEditorSubsystem::GetPrimitiveTransform(const UPhysicsAss
 
 bool UPhysicsAssetEditorSubsystem::SetPrimitiveTransform(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex, const FTransform& Transform)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetPrimitiveTransform")))
 	{
@@ -3188,7 +3188,7 @@ bool UPhysicsAssetEditorSubsystem::SetPrimitiveTransform(UPhysicsAsset* PhysicsA
 
 FName UPhysicsAssetEditorSubsystem::GetPrimitiveName(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	const FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("GetPrimitiveName"));
 	if (!Elem)
@@ -3201,7 +3201,7 @@ FName UPhysicsAssetEditorSubsystem::GetPrimitiveName(const UPhysicsAsset* Physic
 
 void UPhysicsAssetEditorSubsystem::SetPrimitiveName(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex, FName Name)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("SetPrimitiveName"));
 	if (!Elem)
@@ -3219,7 +3219,7 @@ void UPhysicsAssetEditorSubsystem::SetPrimitiveName(UPhysicsAsset* PhysicsAsset,
 
 float UPhysicsAssetEditorSubsystem::GetPrimitiveRestOffset(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	const FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("GetPrimitiveRestOffset"));
 	if (!Elem)
@@ -3232,7 +3232,7 @@ float UPhysicsAssetEditorSubsystem::GetPrimitiveRestOffset(const UPhysicsAsset* 
 
 void UPhysicsAssetEditorSubsystem::SetPrimitiveRestOffset(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, TEnumAsByte<EAggCollisionShape::Type> ShapeType, int32 PrimitiveIndex, float RestOffset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	FKShapeElem* Elem = GetShapeElement(PhysicsAsset, BodyIndex, ShapeType, PrimitiveIndex, TEXT("SetPrimitiveRestOffset"));
 	if (!Elem)
@@ -3254,7 +3254,7 @@ void UPhysicsAssetEditorSubsystem::SetPrimitiveRestOffset(UPhysicsAsset* Physics
 
 int32 UPhysicsAssetEditorSubsystem::CreateConstraint(UPhysicsAsset* PhysicsAsset, FName Bone1Name, FName Bone2Name)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidatePhysicsAsset(PhysicsAsset, TEXT("CreateConstraint")))
 	{
 		return INDEX_NONE;
@@ -3291,7 +3291,7 @@ int32 UPhysicsAssetEditorSubsystem::CreateConstraint(UPhysicsAsset* PhysicsAsset
 
 bool UPhysicsAssetEditorSubsystem::DeleteConstraint(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("DeleteConstraint")))
 	{
 		return false;
@@ -3308,7 +3308,7 @@ bool UPhysicsAssetEditorSubsystem::DeleteConstraint(UPhysicsAsset* PhysicsAsset,
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularLimits(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, float Swing1LimitDeg, float Swing2LimitDeg, float TwistLimitDeg)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularLimits")))
 	{
 		return;
@@ -3327,7 +3327,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularLimits(UPhysicsAsset* Phy
 
 void UPhysicsAssetEditorSubsystem::GetConstraintAngularLimits(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, float& OutSwing1LimitDeg, float& OutSwing2LimitDeg, float& OutTwistLimitDeg) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutSwing1LimitDeg = 0.f;
 	OutSwing2LimitDeg = 0.f;
 	OutTwistLimitDeg = 0.f;
@@ -3345,7 +3345,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintAngularLimits(const UPhysicsAsse
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularMotion(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, TEnumAsByte<EAngularConstraintMotion> Swing1Motion, TEnumAsByte<EAngularConstraintMotion> Swing2Motion, TEnumAsByte<EAngularConstraintMotion> TwistMotion)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularMotion")))
 	{
 		return;
@@ -3364,7 +3364,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularMotion(UPhysicsAsset* Phy
 
 void UPhysicsAssetEditorSubsystem::GetConstraintAngularMotion(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, TEnumAsByte<EAngularConstraintMotion>& OutSwing1Motion, TEnumAsByte<EAngularConstraintMotion>& OutSwing2Motion, TEnumAsByte<EAngularConstraintMotion>& OutTwistMotion) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutSwing1Motion = ACM_Free;
 	OutSwing2Motion = ACM_Free;
 	OutTwistMotion = ACM_Free;
@@ -3382,7 +3382,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintAngularMotion(const UPhysicsAsse
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearLimits(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, TEnumAsByte<ELinearConstraintMotion> XMotion, TEnumAsByte<ELinearConstraintMotion> YMotion, TEnumAsByte<ELinearConstraintMotion> ZMotion, float Limit)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearLimits")))
 	{
 		return;
@@ -3399,7 +3399,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearLimits(UPhysicsAsset* Phys
 
 void UPhysicsAssetEditorSubsystem::GetConstraintLinearLimits(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, TEnumAsByte<ELinearConstraintMotion>& OutXMotion, TEnumAsByte<ELinearConstraintMotion>& OutYMotion, TEnumAsByte<ELinearConstraintMotion>& OutZMotion, float& OutLimit) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutXMotion = LCM_Free;
 	OutYMotion = LCM_Free;
 	OutZMotion = LCM_Free;
@@ -3419,7 +3419,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintLinearLimits(const UPhysicsAsset
 
 void UPhysicsAssetEditorSubsystem::SetConstraintProfile(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FName ProfileName)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintProfile")))
 	{
 		return;
@@ -3440,7 +3440,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintProfile(UPhysicsAsset* PhysicsAs
 
 FTransform UPhysicsAssetEditorSubsystem::GetConstraintRefFrame(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, EConstraintFrame::Type Frame) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintRefFrame")))
 	{
 		return FTransform::Identity;
@@ -3452,7 +3452,7 @@ FTransform UPhysicsAssetEditorSubsystem::GetConstraintRefFrame(const UPhysicsAss
 
 void UPhysicsAssetEditorSubsystem::SetConstraintRefFrame(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, EConstraintFrame::Type Frame, const FTransform& RefFrame)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintRefFrame")))
 	{
 		return;
@@ -3469,7 +3469,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintRefFrame(UPhysicsAsset* PhysicsA
 
 FRotator UPhysicsAssetEditorSubsystem::GetConstraintAngularRotationOffset(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintAngularRotationOffset")))
 	{
 		return FRotator::ZeroRotator;
@@ -3481,7 +3481,7 @@ FRotator UPhysicsAssetEditorSubsystem::GetConstraintAngularRotationOffset(const 
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularRotationOffset(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FRotator Offset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularRotationOffset")))
 	{
 		return;
@@ -3667,7 +3667,7 @@ FPhysicsAssetConstraintROMBounds UPhysicsAssetEditorSubsystem::ComputeAnimationR
 	int32 NumSamples,
 	TArray<FPhysicsAssetConstraintROMSample>& OutSamples) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutSamples.Reset();
 
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("ComputeAnimationROM")))
@@ -3699,7 +3699,7 @@ FPhysicsAssetConstraintROMBounds UPhysicsAssetEditorSubsystem::ComputeAnimationR
 	const FTransform& CandidateFrame1,
 	const FTransform& CandidateFrame2) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("ComputeAnimationROMForOrientation")))
 	{
@@ -3725,7 +3725,7 @@ FPhysicsAssetConstraintROMBounds UPhysicsAssetEditorSubsystem::ComputeAnimationR
 
 TEnumAsByte<EAngularDriveMode::Type> UPhysicsAssetEditorSubsystem::GetConstraintAngularDriveMode(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintAngularDriveMode")))
 	{
 		return EAngularDriveMode::SLERP;
@@ -3737,7 +3737,7 @@ TEnumAsByte<EAngularDriveMode::Type> UPhysicsAssetEditorSubsystem::GetConstraint
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveMode(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, TEnumAsByte<EAngularDriveMode::Type> DriveMode)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularDriveMode")))
 	{
 		return;
@@ -3755,7 +3755,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveMode(UPhysicsAsset* 
 void UPhysicsAssetEditorSubsystem::GetConstraintAngularDriveParams(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType,
 	float& OutSpring, float& OutDamping, float& OutMaxForce) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutSpring = 0.f;
 	OutDamping = 0.f;
 	OutMaxForce = 0.f;
@@ -3791,7 +3791,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintAngularDriveParams(const UPhysic
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveParams(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType,
 	float Spring, float Damping, float MaxForce)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularDriveParams")))
 	{
 		return;
@@ -3828,7 +3828,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveParams(UPhysicsAsset
 void UPhysicsAssetEditorSubsystem::GetConstraintLinearDriveParams(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis,
 	float& OutSpring, float& OutDamping, float& OutMaxForce) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutSpring = 0.f;
 	OutDamping = 0.f;
 	OutMaxForce = 0.f;
@@ -3864,7 +3864,7 @@ void UPhysicsAssetEditorSubsystem::GetConstraintLinearDriveParams(const UPhysics
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearDriveParams(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis,
 	float Spring, float Damping, float MaxForce)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearDriveParams")))
 	{
 		return;
@@ -3904,7 +3904,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearDriveParams(UPhysicsAsset*
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintLinearPositionDriveEnabled(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintLinearPositionDriveEnabled")))
 	{
 		return false;
@@ -3930,7 +3930,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintLinearPositionDriveEnabled(const 
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearPositionDriveEnabled(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis, bool bEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearPositionDriveEnabled")))
 	{
 		return;
@@ -3964,7 +3964,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearPositionDriveEnabled(UPhys
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintLinearVelocityDriveEnabled(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintLinearVelocityDriveEnabled")))
 	{
 		return false;
@@ -3990,7 +3990,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintLinearVelocityDriveEnabled(const 
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearVelocityDriveEnabled(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 Axis, bool bEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearVelocityDriveEnabled")))
 	{
 		return;
@@ -4024,7 +4024,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearVelocityDriveEnabled(UPhys
 
 FVector UPhysicsAssetEditorSubsystem::GetConstraintLinearPositionTarget(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintLinearPositionTarget")))
 	{
 		return FVector::ZeroVector;
@@ -4036,7 +4036,7 @@ FVector UPhysicsAssetEditorSubsystem::GetConstraintLinearPositionTarget(const UP
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearPositionTarget(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FVector PositionTarget)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearPositionTarget")))
 	{
 		return;
@@ -4053,7 +4053,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearPositionTarget(UPhysicsAss
 
 FVector UPhysicsAssetEditorSubsystem::GetConstraintLinearVelocityTarget(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintLinearVelocityTarget")))
 	{
 		return FVector::ZeroVector;
@@ -4065,7 +4065,7 @@ FVector UPhysicsAssetEditorSubsystem::GetConstraintLinearVelocityTarget(const UP
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearVelocityTarget(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FVector VelocityTarget)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearVelocityTarget")))
 	{
 		return;
@@ -4082,7 +4082,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearVelocityTarget(UPhysicsAss
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintLinearDriveAccelerationMode(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintLinearDriveAccelerationMode")))
 	{
 		return true;
@@ -4094,7 +4094,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintLinearDriveAccelerationMode(const
 
 void UPhysicsAssetEditorSubsystem::SetConstraintLinearDriveAccelerationMode(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, bool bAccelerationMode)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintLinearDriveAccelerationMode")))
 	{
 		return;
@@ -4115,7 +4115,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintLinearDriveAccelerationMode(UPhy
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintAngularOrientationDriveEnabled(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintAngularOrientationDriveEnabled")))
 	{
 		return false;
@@ -4141,7 +4141,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintAngularOrientationDriveEnabled(co
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularOrientationDriveEnabled(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType, bool bEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularOrientationDriveEnabled")))
 	{
 		return;
@@ -4175,7 +4175,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularOrientationDriveEnabled(U
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintAngularVelocityDriveEnabled(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintAngularVelocityDriveEnabled")))
 	{
 		return false;
@@ -4201,7 +4201,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintAngularVelocityDriveEnabled(const
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularVelocityDriveEnabled(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, int32 AxisType, bool bEnabled)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularVelocityDriveEnabled")))
 	{
 		return;
@@ -4235,7 +4235,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularVelocityDriveEnabled(UPhy
 
 FRotator UPhysicsAssetEditorSubsystem::GetConstraintAngularOrientationTarget(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintAngularOrientationTarget")))
 	{
 		return FRotator::ZeroRotator;
@@ -4247,7 +4247,7 @@ FRotator UPhysicsAssetEditorSubsystem::GetConstraintAngularOrientationTarget(con
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularOrientationTarget(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FRotator OrientationTarget)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularOrientationTarget")))
 	{
 		return;
@@ -4264,7 +4264,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularOrientationTarget(UPhysic
 
 FVector UPhysicsAssetEditorSubsystem::GetConstraintAngularVelocityTarget(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintAngularVelocityTarget")))
 	{
 		return FVector::ZeroVector;
@@ -4276,7 +4276,7 @@ FVector UPhysicsAssetEditorSubsystem::GetConstraintAngularVelocityTarget(const U
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularVelocityTarget(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, FVector VelocityTarget)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularVelocityTarget")))
 	{
 		return;
@@ -4293,7 +4293,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularVelocityTarget(UPhysicsAs
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintAngularDriveAccelerationMode(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintAngularDriveAccelerationMode")))
 	{
 		return true;
@@ -4305,7 +4305,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintAngularDriveAccelerationMode(cons
 
 void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveAccelerationMode(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, bool bAccelerationMode)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintAngularDriveAccelerationMode")))
 	{
 		return;
@@ -4322,7 +4322,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintAngularDriveAccelerationMode(UPh
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintCollisionDisabled(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintCollisionDisabled")))
 	{
 		return false;
@@ -4334,7 +4334,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintCollisionDisabled(const UPhysicsA
 
 void UPhysicsAssetEditorSubsystem::SetConstraintCollisionDisabled(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, bool bDisableCollision)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintCollisionDisabled")))
 	{
 		return;
@@ -4351,7 +4351,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintCollisionDisabled(UPhysicsAsset*
 
 bool UPhysicsAssetEditorSubsystem::IsConstraintParentDominates(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("IsConstraintParentDominates")))
 	{
 		return false;
@@ -4363,7 +4363,7 @@ bool UPhysicsAssetEditorSubsystem::IsConstraintParentDominates(const UPhysicsAss
 
 void UPhysicsAssetEditorSubsystem::SetConstraintParentDominates(UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex, bool bParentDominates)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("SetConstraintParentDominates")))
 	{
 		return;
@@ -4380,7 +4380,7 @@ void UPhysicsAssetEditorSubsystem::SetConstraintParentDominates(UPhysicsAsset* P
 
 TArray<FName> UPhysicsAssetEditorSubsystem::GetConstraintProfileNames(const UPhysicsAsset* PhysicsAsset, int32 ConstraintIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateConstraintIndex(PhysicsAsset, ConstraintIndex, TEXT("GetConstraintProfileNames")))
 	{
 		return TArray<FName>();
@@ -4402,7 +4402,7 @@ TArray<FName> UPhysicsAssetEditorSubsystem::GetConstraintProfileNames(const UPhy
 
 void UPhysicsAssetEditorSubsystem::SetCollisionBetween(UPhysicsAsset* PhysicsAsset, int32 BodyIndexA, int32 BodyIndexB, bool bEnableCollision)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndexA, TEXT("SetCollisionBetween")) ||
 		!ValidateBodyIndex(PhysicsAsset, BodyIndexB, TEXT("SetCollisionBetween")))
 	{
@@ -4427,7 +4427,7 @@ void UPhysicsAssetEditorSubsystem::SetCollisionBetween(UPhysicsAsset* PhysicsAss
 
 int32 UPhysicsAssetEditorSubsystem::EnableCollisionAll(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, bool bEnableCollision)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("EnableCollisionAll")))
 	{
 		return 0;
@@ -4467,7 +4467,7 @@ int32 UPhysicsAssetEditorSubsystem::EnableCollisionAll(UPhysicsAsset* PhysicsAss
 
 int32 UPhysicsAssetEditorSubsystem::GetAllDisabledCollisionPairs(const UPhysicsAsset* PhysicsAsset, TArray<int32>& OutBodyIndexA, TArray<int32>& OutBodyIndexB) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	OutBodyIndexA.Reset();
 	OutBodyIndexB.Reset();
 
@@ -4491,7 +4491,7 @@ int32 UPhysicsAssetEditorSubsystem::GetAllDisabledCollisionPairs(const UPhysicsA
 
 void UPhysicsAssetEditorSubsystem::WeldBodies(UPhysicsAsset* PhysicsAsset, int32 BaseBodyIndex, int32 AddBodyIndex, USkeletalMeshComponent* SkelMeshComp)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BaseBodyIndex, TEXT("WeldBodies")) ||
 		!ValidateBodyIndex(PhysicsAsset, AddBodyIndex, TEXT("WeldBodies")))
 	{
@@ -4516,7 +4516,7 @@ void UPhysicsAssetEditorSubsystem::WeldBodies(UPhysicsAsset* PhysicsAsset, int32
 
 void UPhysicsAssetEditorSubsystem::SetBodyPhysicalMaterial(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, UPhysicalMaterial* PhysicalMaterial)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyPhysicalMaterial")))
 	{
 		return;
@@ -4532,7 +4532,7 @@ void UPhysicsAssetEditorSubsystem::SetBodyPhysicalMaterial(UPhysicsAsset* Physic
 
 UPhysicalMaterial* UPhysicsAssetEditorSubsystem::GetBodyPhysicalMaterial(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyPhysicalMaterial")))
 	{
 		return nullptr;
@@ -4543,7 +4543,7 @@ UPhysicalMaterial* UPhysicsAssetEditorSubsystem::GetBodyPhysicalMaterial(const U
 
 FName UPhysicsAssetEditorSubsystem::GetBodyCollisionProfileName(const UPhysicsAsset* PhysicsAsset, int32 BodyIndex) const
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("GetBodyCollisionProfileName")))
 	{
 		return NAME_None;
@@ -4554,7 +4554,7 @@ FName UPhysicsAssetEditorSubsystem::GetBodyCollisionProfileName(const UPhysicsAs
 
 void UPhysicsAssetEditorSubsystem::SetBodyCollisionProfileName(UPhysicsAsset* PhysicsAsset, int32 BodyIndex, FName ProfileName)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!ValidateBodyIndex(PhysicsAsset, BodyIndex, TEXT("SetBodyCollisionProfileName")))
 	{
 		return;
@@ -4643,7 +4643,7 @@ namespace PhysicsAssetEditorSelectionPrivate
 
 int32 UPhysicsAssetEditorSubsystem::SelectBodiesByBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectBodiesByBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4669,7 +4669,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectBodiesByBoneNamePatterns(UPhysicsAsset
 
 int32 UPhysicsAssetEditorSubsystem::DeselectBodiesByBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("DeselectBodiesByBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4695,7 +4695,7 @@ int32 UPhysicsAssetEditorSubsystem::DeselectBodiesByBoneNamePatterns(UPhysicsAss
 
 int32 UPhysicsAssetEditorSubsystem::SelectBodiesByPrimitiveType(UPhysicsAsset* PhysicsAsset, TEnumAsByte<EAggCollisionShape::Type> ShapeType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectBodiesByPrimitiveType"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4720,7 +4720,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectBodiesByPrimitiveType(UPhysicsAsset* P
 
 int32 UPhysicsAssetEditorSubsystem::SelectBodiesByPhysicsType(UPhysicsAsset* PhysicsAsset, TEnumAsByte<EPhysicsType> PhysicsType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectBodiesByPhysicsType"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4746,7 +4746,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectBodiesByPhysicsType(UPhysicsAsset* Phy
 
 int32 UPhysicsAssetEditorSubsystem::SelectBodiesByIndex(UPhysicsAsset* PhysicsAsset, const TArray<int32>& BodyIndices)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectBodiesByIndex"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4772,7 +4772,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectBodiesByIndex(UPhysicsAsset* PhysicsAs
 
 TArray<int32> UPhysicsAssetEditorSubsystem::GetSelectedBodyIndices(UPhysicsAsset* PhysicsAsset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("GetSelectedBodyIndices"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4786,7 +4786,7 @@ TArray<int32> UPhysicsAssetEditorSubsystem::GetSelectedBodyIndices(UPhysicsAsset
 
 int32 UPhysicsAssetEditorSubsystem::SelectBonesByBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const USkeletalMesh* SkelMesh, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectBonesByBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4820,7 +4820,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectBonesByBoneNamePatterns(UPhysicsAsset*
 
 int32 UPhysicsAssetEditorSubsystem::SelectPrimitivesByType(UPhysicsAsset* PhysicsAsset, TEnumAsByte<EAggCollisionShape::Type> ShapeType)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectPrimitivesByType"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4854,7 +4854,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectPrimitivesByType(UPhysicsAsset* Physic
 
 int32 UPhysicsAssetEditorSubsystem::SelectPrimitivesByBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectPrimitivesByBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4882,7 +4882,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectPrimitivesByBoneNamePatterns(UPhysicsA
 
 int32 UPhysicsAssetEditorSubsystem::SelectCenterOfMassByBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectCenterOfMassByBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4910,7 +4910,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectCenterOfMassByBoneNamePatterns(UPhysic
 
 int32 UPhysicsAssetEditorSubsystem::SelectConstraintsByParentBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectConstraintsByParentBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4941,7 +4941,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectConstraintsByParentBoneNamePatterns(UP
 
 int32 UPhysicsAssetEditorSubsystem::SelectConstraintsByChildBoneNamePatterns(UPhysicsAsset* PhysicsAsset, const TArray<FString>& Patterns)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("SelectConstraintsByChildBoneNamePatterns"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4972,7 +4972,7 @@ int32 UPhysicsAssetEditorSubsystem::SelectConstraintsByChildBoneNamePatterns(UPh
 
 TArray<int32> UPhysicsAssetEditorSubsystem::GetSelectedConstraintIndices(UPhysicsAsset* PhysicsAsset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("GetSelectedConstraintIndices"));
 	if (!PhysicsAssetEditor)
 	{
@@ -4986,7 +4986,7 @@ TArray<int32> UPhysicsAssetEditorSubsystem::GetSelectedConstraintIndices(UPhysic
 
 bool UPhysicsAssetEditorSubsystem::ClearSelection(UPhysicsAsset* PhysicsAsset)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	IPhysicsAssetEditor* PhysicsAssetEditor = FindPhysicsAssetEditorForAsset(PhysicsAsset, TEXT("ClearSelection"));
 	if (!PhysicsAssetEditor)
 	{

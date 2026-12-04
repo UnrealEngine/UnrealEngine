@@ -81,7 +81,7 @@ UObject* UAlembicImportFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 	const bool bIsUnattended = (IsAutomatedImport()
 		|| FApp::IsUnattended()
 		|| IsRunningCommandlet()
-		|| GIsRunningUnattendedScript);
+		|| UE::IsRunningUnattendedScript());
 	bShowOption = !bIsUnattended;
 
 	// Check if it's a re-import
@@ -461,7 +461,7 @@ EReimportResult::Type UAlembicImportFactory::Reimport(UObject* Obj)
 	const bool bIsUnattended = (IsAutomatedImport()
 		|| FApp::IsUnattended()
 		|| IsRunningCommandlet()
-		|| GIsRunningUnattendedScript);
+		|| UE::IsRunningUnattendedScript());
 	bShowOption = !bIsUnattended;
 
 	FText ReimportingText = FText::Format(LOCTEXT("AbcFactoryReimporting", "Reimporting {0}.abc"), FText::FromString(Obj->GetName()));

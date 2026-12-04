@@ -78,7 +78,7 @@ bool FInterchangeIntializeStepCommand::Update()
 {
 	using namespace InterchangeAutomationTestUtils::Private;
 
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TestStepData->bIsReimportStep = bIsReimport;
 	TestStepData->StepIndex = StepIndex;
 	TestStepData->TestPlanData.ImportedAssets.Empty();

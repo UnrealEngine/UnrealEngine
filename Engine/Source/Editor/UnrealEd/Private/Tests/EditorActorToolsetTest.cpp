@@ -184,7 +184,7 @@ void FEditorActorToolsetSpec::Define()
 		if (!OriginalLevel.IsEmpty() && CurrentLevelPath() != OriginalLevel)
 		{
 			// Unattended, so the sandbox level's unsaved changes are discarded without a prompt.
-			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedScriptGuard;
 			if (FPackageName::IsTempPackage(FPackageName::ObjectPathToPackageName(OriginalLevel)))
 			{
 				// An editor that started without a startup map has a /Temp/ level, with no file to load back.

@@ -1531,7 +1531,7 @@ bool UEditorEngine::SpawnPlayFromHereStart( UWorld* World, AActor*& PlayerStart,
 
 bool UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(TConstArrayView<UObject*> InAssetsWithErrors, const FText& AssetTypeText, TFunction<void(const TWeakObjectPtr<UObject>&)> InOpenAssetFunc)
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript || !InAssetsWithErrors.Num())
+	if (FApp::IsUnattended() || UE::IsRunningUnattendedScript() || !InAssetsWithErrors.Num())
 	{
 		// App is running in unattended mode, so we should avoid modal dialogs and proceed
 		return true;

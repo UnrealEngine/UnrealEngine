@@ -159,7 +159,7 @@ bool UEditorDialogLibrary::ShowObjectDetailsView(const FText& Title, UObject* In
 
 bool UEditorDialogLibrary::ShowObjectsDetailsView(const FText& Title, const TArray<UObject*>& InOutObjects, const FEditorDialogLibraryObjectDetailsViewOptions& Options) 
 {
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript())
 	{
 		TArray<UObject*> ViewObjects = InOutObjects;
 		ViewObjects.Remove(nullptr);

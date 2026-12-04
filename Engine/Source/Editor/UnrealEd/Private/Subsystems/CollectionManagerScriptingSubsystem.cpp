@@ -597,7 +597,7 @@ FCollectionScriptingContainerSource UCollectionManagerScriptingSubsystem::GetBas
 
 void UCollectionManagerScriptingSubsystem::SyncBrowserToCollections(const TArray<FCollectionScriptingRef>& Collections)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<FCollectionRef> CollectionsToSync;
 	CollectionsToSync.Reserve(Collections.Num());

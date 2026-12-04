@@ -437,7 +437,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 	const bool bIsUnattended = (IsAutomatedImport()
 		|| FApp::IsUnattended()
 		|| IsRunningCommandlet()
-		|| GIsRunningUnattendedScript);
+		|| UE::IsRunningUnattendedScript());
 
 	FOpenVDBPreviewData PreviewData;
 

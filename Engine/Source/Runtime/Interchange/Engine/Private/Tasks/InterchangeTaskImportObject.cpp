@@ -128,7 +128,7 @@ namespace UE::Interchange::Private
 		// An import that cannot show the dialog skips the asset. Slate also closes the modal windows of unattended scripts
 		const bool bCanShowDialog = !AsyncHelper.TaskData.bIsAutomated
 			&& !GIsAutomationTesting
-			&& !GIsRunningUnattendedScript
+			&& !UE::IsRunningUnattendedScript()
 			&& !FApp::IsUnattended()
 			&& !FApp::IsGame()
 			&& FSlateApplication::IsInitialized();

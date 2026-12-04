@@ -467,7 +467,7 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 								{
 									if (InstanceDataObjectFixupToolModuleLocals::bPromptToSaveOnPlaceholderFixupToolClose
 										&& !FApp::IsUnattended()
-										&& !GIsRunningUnattendedScript)
+										&& !UE::IsRunningUnattendedScript())
 									{
 										FUnsavedAssetsTrackerModule::Get().PromptToSavePackages();
 									}

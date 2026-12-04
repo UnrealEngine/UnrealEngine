@@ -850,7 +850,7 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 		FText ErrorText;
 		bool bGenerated = false;
 		{
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			bGenerated = FAnimGenOfflineEditorHelpers::GenerateTrajectory(Sequencer, Section, GeneratorOverride, ErrorText);
 		}
 		if (!bGenerated)
@@ -1795,7 +1795,7 @@ namespace UE::AnimGenOffline::Scripting::SectionHelpers
 		{
 			// Sequencer answers this change with a question in a message box when the new generator needs another character mesh.
 			// A script never opens one. bUpdateCharacterMesh below is the answer to that question.
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			Section.SwitchPoseGenerator(NewGenerator);
 
 			// The animation was made by the generator that was replaced. Sequencer only clears it while it shows the section.

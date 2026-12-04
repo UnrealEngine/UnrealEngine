@@ -1444,7 +1444,7 @@ UPCGDataAsset* UPCGEditorSubsystem::SaveDataAsAsset(const FPCGDataCollection& Da
 	}
 
 	FPCGAssetExporterParameters ExportParameters = Parameters;
-	if (IsRunningCommandlet() || FApp::IsUnattended() || GIsRunningUnattendedScript || !FApp::CanEverRender())
+	if (IsRunningCommandlet() || FApp::IsUnattended() || UE::IsRunningUnattendedScript() || !FApp::CanEverRender())
 	{
 		ExportParameters.bOpenSaveDialog = false;
 	}

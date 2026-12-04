@@ -153,7 +153,7 @@ void SMarkedFrameEdit::OpenDialogForNew(const TSharedRef<FSequencer>& InSequence
 
 bool SMarkedFrameEdit::CanOpenDialog()
 {
-	return !GIsRunningUnattendedScript
+	return !UE::IsRunningUnattendedScript()
 		&& !IsRunningCommandlet()
 		&& FSlateApplication::IsInitialized()
 		&& !FApp::IsUnattended(); // Returns true for GIsAutomationTesting

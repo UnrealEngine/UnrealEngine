@@ -196,7 +196,7 @@ bool FMetaHumanImportPreflightRoundTripTest::RunTest(const FString& Parameters)
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflight"));
 	ON_SCOPE_EXIT
 	{
@@ -281,7 +281,7 @@ bool FMetaHumanImportPreflightScriptFileTest::RunTest(const FString& Parameters)
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightScript"));
 	ON_SCOPE_EXIT
 	{
@@ -404,7 +404,7 @@ bool FMetaHumanImportPreflightContentRootsTest::RunTest(const FString& Parameter
 {
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightRoots"));
 	ON_SCOPE_EXIT
 	{
@@ -466,7 +466,7 @@ bool FMetaHumanImportPreflightSharedDependencyTest::RunTest(const FString& Param
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightShared"));
 	ON_SCOPE_EXIT
 	{
@@ -612,7 +612,7 @@ bool FMetaHumanImportPreflightCapabilityTest::RunTest(const FString& Parameters)
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightCapability"));
 	ON_SCOPE_EXIT
 	{
@@ -648,7 +648,7 @@ bool FMetaHumanImportPreflightStartupUtilityTest::RunTest(const FString& Paramet
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	UClass* BlueprintClass = FindObject<UClass>(nullptr, TEXT("/Script/Blutility.EditorUtilityBlueprint"));
 	UClass* ParentClass = FindObject<UClass>(nullptr, TEXT("/Script/Blutility.EditorUtilityObject"));
 	if (!TestNotNull(TEXT("Editor utility blueprint class"), BlueprintClass) || !TestNotNull(TEXT("Editor utility object class"), ParentClass))
@@ -759,7 +759,7 @@ bool FMetaHumanImportPreflightRigDataTest::RunTest(const FString& Parameters)
 		return true;
 	}
 	// A declined warning must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightShapes"));
 	ON_SCOPE_EXIT
 	{
@@ -828,7 +828,7 @@ bool FMetaHumanImportPreflightTableCountTest::RunTest(const FString& Parameters)
 	using namespace UE::MetaHuman;
 	using namespace UE::MetaHuman::ImportTest;
 	// Declined warnings must fail the import rather than wait on a confirmation dialog, however the test is run.
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightTables"));
 	ON_SCOPE_EXIT
 	{
@@ -893,7 +893,7 @@ bool FMetaHumanImportPreflightAssemblyVersionTest::RunTest(const FString& Parame
 		AddInfo(TEXT("Skipped: assembly imports need the LiveLink plugin."));
 		return true;
 	}
-	TGuardValue<bool> UnattendedScript(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScript;
 	const FString Directory = MakeTempDirectory(TEXT("MetaHumanPreflightVersion"));
 	ON_SCOPE_EXIT
 	{

@@ -240,7 +240,7 @@ bool FNavigationTraceRuntimeTransitionsTest::RunTest(const FString& Parameters)
 
 	if (Parameters == TEXT("FailedStartClock"))
 	{
-		const TSharedRef<TGuardValue<bool>> UnattendedDialogGuard = MakeShared<TGuardValue<bool>>(GIsRunningUnattendedScript, true);
+		const TSharedRef<UE::FUnattendedScriptScope> UnattendedDialogGuard = MakeShared<UE::FUnattendedScriptScope>();
 		UE::TraceBasedDebuggers::FStartRecordingCommandMessage Command;
 		Command.InstanceId = FApp::GetInstanceId();
 		Command.RecordingMode = static_cast<UE::TraceBasedDebuggers::ERecordingMode>(MAX_uint8);

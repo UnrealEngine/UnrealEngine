@@ -298,7 +298,7 @@ UWorld* UEditorLevelLibrary::GetGameWorld()
 
 TArray<UWorld*> UEditorLevelLibrary::GetPIEWorlds(bool bIncludeDedicatedServer)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<UWorld*> PIEWorlds;
 

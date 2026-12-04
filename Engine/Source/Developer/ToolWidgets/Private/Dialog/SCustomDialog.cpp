@@ -89,7 +89,7 @@ void SCustomDialog::Construct(const FArguments& InArgs)
 int32 SCustomDialog::ShowModal(const int32 InDefaultReturnValue)
 {
 	int32 Result = InDefaultReturnValue;
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
 		if (LastPressedButton != INDEX_NONE)
@@ -166,7 +166,7 @@ bool SCustomDialog::OnIsActiveChanged(const FWindowActivateEvent& ActivateEvent)
 
 void SCustomDialog::Show()
 {
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && FSlateApplication::IsInitialized())
 	{
 		const TSharedRef<SWindow> Window = FSlateApplication::Get().AddWindow(StaticCastSharedRef<SWindow>(this->AsShared()), true);
 		if (OnClosed.IsBound())

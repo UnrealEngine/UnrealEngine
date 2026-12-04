@@ -258,7 +258,7 @@ bool GetFbxSceneReImportOptions(UnFbx::FFbxImporter* FbxImporter
 
 	GlobalImportSettings->OverrideMaterials.Reset();
 
-	if (!GIsRunningUnattendedScript)
+	if (!UE::IsRunningUnattendedScript())
 	{
 		TSharedPtr<SWindow> ParentWindow;
 		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
@@ -699,7 +699,7 @@ EReimportResult::Type UReimportFbxSceneFactory::Reimport(UObject* Obj)
 			//Delete the asset and use the normal dialog to make sure the user understands they will remove some content.
 			//The user can decide to cancel the delete or not. This will not interrupt the reimport process.
 			//The delete is done at the end because we want to remove the Blueprint reference before deleting the object.
-			ObjectTools::DeleteAssets(AssetDataToDelete, !GIsRunningUnattendedScript);
+			ObjectTools::DeleteAssets(AssetDataToDelete, !UE::IsRunningUnattendedScript());
 		}
 	}
 	//Make sure the content browser is in sync
@@ -719,7 +719,7 @@ EReimportResult::Type UReimportFbxSceneFactory::Reimport(UObject* Obj)
 void UReimportFbxSceneFactory::ScriptReimportHelper(UObject* Obj)
 {
 	//Scripted reimport should be consider unattended
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	Reimport(Obj);
 }
 

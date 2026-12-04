@@ -175,16 +175,16 @@ bool FBrushRebuildScriptGuardsTest::RunTest(const FString& Parameters)
 
 	// RaiseScriptError is a no-op for native calls; failures still preserve the caller's state.
 	{
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, false);
+		const bool bWasUnattendedScript = UE::IsRunningUnattendedScript();
 
 		TestFalse(TEXT("Script rejected invalid actor"), Subsystem->RebuildBrush(nullptr, Builder));
-		TestFalse(TEXT("Restored unattended state after invalid actor"), GIsRunningUnattendedScript);
+		TestEqual(TEXT("Restored unattended state after invalid actor"), UE::IsRunningUnattendedScript(), bWasUnattendedScript);
 
 		const float OriginalX = Builder->X;
 		Builder->X = -1.0f;
 
 		TestFalse(TEXT("Script rejected invalid parameters"), Subsystem->RebuildBrush(Brush, Builder));
-		TestFalse(TEXT("Restored unattended state after rejected build"), GIsRunningUnattendedScript);
+		TestEqual(TEXT("Restored unattended state after rejected build"), UE::IsRunningUnattendedScript(), bWasUnattendedScript);
 
 		Builder->X = OriginalX;
 	}

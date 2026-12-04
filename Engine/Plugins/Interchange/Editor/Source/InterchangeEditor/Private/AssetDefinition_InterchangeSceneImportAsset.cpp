@@ -74,7 +74,7 @@ namespace MenuExtension_InterchangeSceneImportAsset
 		if (InterchangeManager.CanTranslateSourceData(SourceData))
 		{
 			FImportAssetParameters ImportAssetParameters;
-			ImportAssetParameters.bIsAutomated = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+			ImportAssetParameters.bIsAutomated = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || UE::IsRunningUnattendedScript();
 			ImportAssetParameters.ReimportAsset = Asset;
 			ImportAssetParameters.ReimportSourceIndex = INDEX_NONE;
 			ImportAssetParameters.ImportLevel = nullptr;

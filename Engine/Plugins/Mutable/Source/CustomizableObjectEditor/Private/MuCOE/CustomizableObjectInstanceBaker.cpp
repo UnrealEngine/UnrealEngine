@@ -3,6 +3,7 @@
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 
 #include "Containers/Ticker.h"
+#include "Misc/Optional.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
@@ -120,9 +121,8 @@ void UCustomizableObjectInstanceBaker::OnInstanceUpdated(const FUpdateContext& R
 
 void UCustomizableObjectInstanceBaker::Bake() const
 {
-	// Set this flag so we ensure that the systems that make use of it know that should not display interaction messages to the user
-	const bool GIsRunningUnattendedScript_Cached = GIsRunningUnattendedScript;
-	GIsRunningUnattendedScript = true;
+	// Ensure that the systems that check it know they should not display interaction messages to the user
+	UE::FUnattendedScriptScope UnattendedScriptScope;
 	
 	// Array with all the packages that did get saved. Packages that failed the saving procedure will not appear in this array.
 	TMap<UPackage*, const FResourceBakingData> SavedPackages;
@@ -130,14 +130,13 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	bool bBakeWasSuccessful = false;
 	if (ensure(InstanceToBake))
 	{
-		// Ensures no interaction from the user will be required (alongside GIsRunningUnattendedScript)
+		// Ensures no interaction from the user will be required (alongside UnattendedScriptScope)
 		constexpr bool bIsUnhandledExecution = true;		// TODO: UE-314349
 		bBakeWasSuccessful = BakeCustomizableObjectInstance(*InstanceToBake, Configuration, bIsUnhandledExecution, SavedPackages);
 	}
 	else
 	{
 		FinishBakingOperation(false, nullptr);
-		GIsRunningUnattendedScript = GIsRunningUnattendedScript_Cached;
 		return;
 	}
 
@@ -174,9 +173,6 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	// Report that the baking operation has been completed
 	UE_LOGF(LogMutable, Display, "Finishing COI baking procedure.");
 	FinishBakingOperation(bBakeWasSuccessful, &SavedPackagesData);
-	
-	// Reset the GIsRunningUnattendedScript flag 
-	GIsRunningUnattendedScript = GIsRunningUnattendedScript_Cached;
 }
 
 
@@ -192,9 +188,13 @@ void UCustomizableObjectInstanceBaker::FinishBakingOperation(const bool bBakeWas
 	// Notify from the core ticker, after the current callback returns. From the instance update callback the baking utils still
 	// hold the bake guard, so a bake started from OnBakeOperationCompletedCallback would be rejected. Keep the unattended state
 	// the callbacks would have run with.
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnBakeOperationCompletedCallback = Configuration.OnBakeOperationCompletedCallback, OnWorkFinished = OnWorkFinished, Output = MoveTemp(Output), bIsRunningUnattendedScript = GIsRunningUnattendedScript]()
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnBakeOperationCompletedCallback = Configuration.OnBakeOperationCompletedCallback, OnWorkFinished = OnWorkFinished, Output = MoveTemp(Output), bIsRunningUnattendedScript = UE::IsRunningUnattendedScript()]()
 	{
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, bIsRunningUnattendedScript);
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptScope;
+		if (bIsRunningUnattendedScript)
+		{
+			UnattendedScriptScope.Emplace();
+		}
 
 		// Report that the baking operation has been completed
 		OnBakeOperationCompletedCallback.ExecuteIfBound(Output);

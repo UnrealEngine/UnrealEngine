@@ -2373,7 +2373,7 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::AddModalWindow);
 
-	if( GIsRunningUnattendedScript && !bSlowTaskWindow )
+	if( UE::IsRunningUnattendedScript() && !bSlowTaskWindow )
 	{
 		UE_LOGF(LogSlate, Warning, "A modal window tried to take control while running in unattended script mode. The window was canceled.");
 		if (FPlatformMisc::IsDebuggerPresent())

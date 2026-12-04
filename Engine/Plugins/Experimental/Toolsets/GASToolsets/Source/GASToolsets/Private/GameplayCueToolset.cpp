@@ -378,7 +378,7 @@ FString UGameplayCueToolset::CreateCueNotifyAsset(
 	}
 	bool bInValidCuePath = false;
 	{
-		TGuardValue<bool> NoDialogGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope NoDialogGuard;
 		bInValidCuePath = CueManager->VerifyNotifyAssetIsInValidPath(PackagePath / AssetName);
 	}
 	if (!bInValidCuePath)

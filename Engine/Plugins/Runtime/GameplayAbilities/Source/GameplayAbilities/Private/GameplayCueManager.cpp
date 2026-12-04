@@ -1229,7 +1229,7 @@ bool UGameplayCueManager::VerifyNotifyAssetIsInValidPath(FString Path)
 		MessageTry += FString::Printf(TEXT("\n\nThis asset must be moved to a valid location to work in game."));
 
 		// Nobody can answer the dialog in an unattended session or a script-driven edit
-		if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+		if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript())
 		{
 			const FText MessageText = FText::FromString(MessageTry);
 			const FText TitleText = NSLOCTEXT("GameplayCuePathWarning", "GameplayCuePathWarningTitle", "Invalid GameplayCue Path");

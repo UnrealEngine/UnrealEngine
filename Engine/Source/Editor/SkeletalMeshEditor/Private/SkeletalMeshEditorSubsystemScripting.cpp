@@ -1518,7 +1518,7 @@ USkeletalMeshEditorAsyncResult* USkeletalMeshEditorSubsystem::ImportLODFromFile(
 	{
 		return nullptr;
 	}
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(FilePath);
 	constexpr bool bAsync = true;
 	TFuture<bool> Future = UInterchangeMeshUtilities::ImportCustomLod(SkeletalMesh, LODIndex, SourceData, bAsync);
@@ -1758,7 +1758,7 @@ USkeletalMeshEditorAsyncResult* USkeletalMeshEditorSubsystem::ImportMorphTargetF
 	{
 		return nullptr;
 	}
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(FilePath);
 	constexpr bool bAsync = true;
 	TFuture<bool> Future = UInterchangeMeshUtilities::ImportMorphTarget(SkeletalMesh, LODIndex, SourceData, bAsync, MorphTargetName);
@@ -1846,7 +1846,7 @@ USkeletalMeshEditorAsyncResult* USkeletalMeshEditorSubsystem::ImportSkinWeightPr
 		return nullptr;
 	}
 
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	FScopedTransaction Transaction(LOCTEXT("ImportSkinWeightProfile", "Import Skin Weight Profile"));
 	SkeletalMesh->Modify();
 	{

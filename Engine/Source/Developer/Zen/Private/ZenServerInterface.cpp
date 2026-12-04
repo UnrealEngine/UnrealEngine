@@ -751,7 +751,7 @@ static void
 PromptUserToSyncInTreeVersion(const FString& ServerFilePath)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenSyncSourcePromptTitle = NSLOCTEXT("Zen", "Zen_SyncSourcePromptTitle", "Failed to launch");
 		FText ZenSyncSourcePromptText = FText::Format(NSLOCTEXT("Zen", "Zen_SyncSourcePromptText", "Unreal Zen Storage Server can not verify installation. Please make sure your source installation in properly synced at '{0}'"), FText::FromString(FPaths::GetPath(ServerFilePath)));
@@ -1123,7 +1123,7 @@ static void
 PromptUserUnableToDetermineValidDataPath()
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FString LogDirPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
 		FText ZenInvalidDataPathPromptTitle = NSLOCTEXT("Zen", "Zen_InvalidDataPathPromptTitle", "No Valid Data Path Configuration");
@@ -1141,7 +1141,7 @@ static void
 PromptUserInvalidSystemServiceDataPath()
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FString LogDirPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
 		FText ZenInvalidDataPathPromptTitle = NSLOCTEXT("Zen", "Zen_InvalidDataPathPromptTitle", "No Valid Data Path Configuration");
@@ -1159,7 +1159,7 @@ static void
 PromptUserAboutInvalidValidDataPathConfiguration(const FString& UsedDataPath)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FString LogDirPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
 		FText ZenInvalidValidDataPathConfigurationPromptTitle = NSLOCTEXT("Zen", "Zen_InvalidValidDataPathConfigurationPromptTitle", "Invalid Data Paths");
@@ -1178,7 +1178,7 @@ static void
 PromptUserIsUsingGoogleDriveAsDataPath(const FString& BadDataPath)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FString LogDirPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
 		FText ZenInvalidDataPathPromptTitle = NSLOCTEXT("Zen", "Zen_GoogleDriveDataPathPromptTitle", "Using Google Drive as a data path");
@@ -1196,7 +1196,7 @@ static void
 PromptUserIsUsingNetworkDriveAsDataPath(const FString& BadDataPath)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FString LogDirPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
 		FText ZenInvalidDataPathPromptTitle = NSLOCTEXT("Zen", "Zen_NetworkDriveDataPathPromptTitle", "Using Network Drive as a data path");
@@ -2762,7 +2762,7 @@ RunZenUp(const FZenLocalServiceRunContext& Context, EZenUpWait WaitPolicy, bool*
 			bLaunchIsSlow = true;
 		}
 #if !IS_PROGRAM
-		else if (!(FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript) && WaitDuration > NextPromptSeconds)
+		else if (!(FApp::IsUnattended() || IsRunningCommandlet() || UE::IsRunningUnattendedScript()) && WaitDuration > NextPromptSeconds)
 		{
 			FText ZenLongWaitPromptTitle = NSLOCTEXT("Zen", "Zen_LongWaitPromptTitle", "Wait for ZenServer?");
 			FText ZenLongWaitPromptText = NSLOCTEXT("Zen", "Zen_LongWaitPromptText", "Unreal Zen Storage Server is taking a long time to launch. It may be performing maintenance. Keep waiting?");
@@ -4342,7 +4342,7 @@ static void
 PromptUserNeedsElevatedPermissions()
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenPermissionsPromptTitle = NSLOCTEXT("Zen", "Zen_PermissionsPromptTitle", "Administrator permissions required");
 		FText ZenPermissionsPromptText = NSLOCTEXT("Zen", "Zen_PermissionsPromptText", "Unable to update Unreal Zen Storage Server. Updating the installed system service requires administrator privileges.");
@@ -4359,7 +4359,7 @@ static void
 PromptUserToStopRunningServerInstanceForUpdate(const FString& ServerFilePath)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenUpdatePromptTitle = NSLOCTEXT("Zen", "Zen_UpdatePromptTitle", "Update required");
 		FText ZenUpdatePromptText = FText::Format(NSLOCTEXT("Zen", "Zen_UpdatePromptText", "Unreal Zen Storage Server needs to be updated to a new version. Please shut down Unreal Editor and any tools that are using the ZenServer at '{0}'"), FText::FromString(ServerFilePath));
@@ -4376,7 +4376,7 @@ static void
 PromptUserOfFailedShutDownOfExistingProcess(uint16 Port)
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenLaunchFailurePromptTitle = NSLOCTEXT("Zen", "Zen_ShutdownFailurePromptTitle", "Failed to launch");
 		FText ZenLaunchFailurePromptText = FText::Format(NSLOCTEXT("Zen", "Zen_ShutdownFailurePromptText", "Unreal Zen Storage Server Failed to auto launch, failed to shut down currently running service using port '{0}'"), FText::AsNumber(Port, &FNumberFormattingOptions::DefaultNoGrouping()));
@@ -4393,7 +4393,7 @@ static void
 PromptUserOfFailedSystemServiceInstall()
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenInstallSystemServiceFailurePromptTitle = NSLOCTEXT("Zen", "Zen_SystemServiceInstallFailurePromptTitle", "Failed to install system service");
 		FText ZenInstallSystemServiceFailurePromptText = NSLOCTEXT("Zen", "Zen_SystemServiceInstallFailurePromptText", "Unreal Zen Storage Server failed to install as a system service. Zen will run using AutoLaunch or ConnectExisting settings.");
@@ -4410,7 +4410,7 @@ static void
 PromptUserOfFailedSystemServiceUninstall()
 {
 #if !IS_PROGRAM
-	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 	{
 		FText ZenUninstallSystemServiceFailurePromptTitle = NSLOCTEXT("Zen", "Zen_SystemServiceUninstallFailurePromptTitle", "Failed to uninstall system service");
 		FText ZenUninstallSystemServiceFailurePromptText = NSLOCTEXT("Zen", "Zen_SystemServiceUninstallFailurePromptText", "Unreal Zen Storage Server was unable to uninstall a running system service instance. Zen AutoLaunch or ConnectExisting settings may fail to function correctly.");

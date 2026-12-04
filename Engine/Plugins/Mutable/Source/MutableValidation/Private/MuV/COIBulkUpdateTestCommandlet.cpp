@@ -27,7 +27,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	UCustomizableObjectSystemPrivate::SetUsageOfBenchmarkingSettings(true);
 	
 	// Ensure we do not show any OK dialog since we are not an user that can interact with them
-	GIsRunningUnattendedScript = true;
+	UE::FUnattendedScriptScope UnattendedScriptScope;
 
 	// Get the path where to look for the Customizable Object Instances we want to validate
 	FName InstancesPackagePath;

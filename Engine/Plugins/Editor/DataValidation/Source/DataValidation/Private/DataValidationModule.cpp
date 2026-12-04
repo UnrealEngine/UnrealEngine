@@ -301,7 +301,7 @@ void FDataValidationModule::Menu_ValidateData()
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (AssetRegistryModule.Get().IsLoadingAssets())
 	{
-		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 		{
 			UE_LOGF(LogContentValidation, Error, "Cannot run data validation while still discovering assets.");
 		}
@@ -318,7 +318,7 @@ void FDataValidationModule::Menu_ValidateData()
 	// display an error if the task failed
 	if (!bSuccess)
 	{
-		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 		{
 			UE_LOGF(LogContentValidation, Error, "An error was encountered during data validation. See the log for details.");
 		}

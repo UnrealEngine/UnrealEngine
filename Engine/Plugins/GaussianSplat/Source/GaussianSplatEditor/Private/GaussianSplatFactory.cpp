@@ -951,7 +951,7 @@ bool UGaussianSplatFactory::ConfigureProperties()
 	}
 
 	// Automated / unattended import
-	if (IsAutomatedImport() || GIsRunningUnattendedScript || FApp::IsUnattended())
+	if (IsAutomatedImport() || UE::IsRunningUnattendedScript() || FApp::IsUnattended())
 	{
 		return true;
 	}

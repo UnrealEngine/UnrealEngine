@@ -67,7 +67,7 @@ void SFileListReportDialog::Construct(const FArguments& InArgs)
 
 void SFileListReportDialog::OpenListDialog(const FText& InTitle, const FText& InHeader, const TArray<FText>& InFiles, bool bOpenAsModal /*= false*/)
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 	{
 		return;
 	}

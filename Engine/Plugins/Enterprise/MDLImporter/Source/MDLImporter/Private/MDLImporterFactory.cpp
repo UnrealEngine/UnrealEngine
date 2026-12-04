@@ -144,7 +144,7 @@ UObject* UMDLImporterFactory::FactoryCreateFile(UClass*           InClass,
 	const FString PackagePath = InParent->GetPathName();
 
 	
-	if (!(IsRunningCommandlet() || GIsRunningUnattendedScript || FApp::IsUnattended() || IsAutomatedImport()))
+	if (!(IsRunningCommandlet() || UE::IsRunningUnattendedScript() || FApp::IsUnattended() || IsAutomatedImport()))
 	{
 		if (!MDLImporterImpl::ShowOptionsWindow(Filepath, PackagePath, *ImporterOptions))
 		{

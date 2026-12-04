@@ -1267,7 +1267,7 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	{
 		bIsEnabled = false;
 		UE_LOGF(LogPython, Error, "Python could not be initialized and was disabled.")
-		if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
+		if (!FApp::IsUnattended() && !IsRunningCommandlet() && !UE::IsRunningUnattendedScript())
 		{
 			FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::EndOfEngineInit, &UE::Python::Private::ShowPythonDisabledNotification);
 		}
@@ -2538,7 +2538,11 @@ bool FPythonScriptPlugin::RunString(FPythonCommandEx& InOutPythonCommand)
 	// Execute Python code within this block
 	{
 		FPyScopedGIL GIL;
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || EnumHasAnyFlags(InOutPythonCommand.Flags, EPythonCommandFlags::Unattended));
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+		if (EnumHasAnyFlags(InOutPythonCommand.Flags, EPythonCommandFlags::Unattended))
+		{
+			UnattendedScriptGuard.Emplace();
+		}
 
 		int PyExecMode = 0;
 		switch (InOutPythonCommand.ExecutionMode)
@@ -2658,7 +2662,11 @@ bool FPythonScriptPlugin::RunFile(
 	double ElapsedSeconds = 0.0;
 	{
 		FPyScopedGIL GIL;
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || EnumHasAnyFlags(InOutPythonCommand.Flags, EPythonCommandFlags::Unattended));
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+		if (EnumHasAnyFlags(InOutPythonCommand.Flags, EPythonCommandFlags::Unattended))
+		{
+			UnattendedScriptGuard.Emplace();
+		}
 
 		FPyObjectPtr PyFileGlobalDict = PyConsoleGlobalDict;
 		FPyObjectPtr PyFileLocalDict = PyConsoleLocalDict;

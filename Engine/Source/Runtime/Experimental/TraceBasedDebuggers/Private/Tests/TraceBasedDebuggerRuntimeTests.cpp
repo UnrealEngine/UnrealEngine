@@ -319,7 +319,7 @@ namespace UE::TraceBasedDebuggers::Tests
 	public:
 		explicit FTestContext(FAutomationTestBase& InTest)
 			: Test(InTest)
-			, UnattendedGuard(MakeShared<TGuardValue<bool>>(GIsRunningUnattendedScript, true))
+			, UnattendedGuard(MakeShared<UE::FUnattendedScriptScope>())
 			, Directory(FPaths::ProjectSavedDir() / TEXT("Automation/TraceBasedDebuggerRuntimeTests"))
 			, bOriginalPayloadChannel(IsChannelEnabled(PayloadChannelName))
 			, bOriginalBaselineChannel(IsChannelEnabled(BaselineChannelName))
@@ -401,7 +401,7 @@ namespace UE::TraceBasedDebuggers::Tests
 		FAutomationTestBase& Test;
 
 	private:
-		TSharedRef<TGuardValue<bool>> UnattendedGuard;
+		TSharedRef<UE::FUnattendedScriptScope> UnattendedGuard;
 		FString Directory;
 		TArray<FString> TraceFiles;
 		TMap<FString, bool> BaselineChannels;

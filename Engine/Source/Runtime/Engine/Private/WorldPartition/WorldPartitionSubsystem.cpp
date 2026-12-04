@@ -1153,7 +1153,7 @@ bool UWorldPartitionSubsystem::RepairErrors()
 
 		{
 			// Saves without the checkout dialog, which an unattended editor cancels, skipping the save
-			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedScriptGuard;
 			WorldPartitionEditorModule.RepairErrors(GetWorld());
 		}
 

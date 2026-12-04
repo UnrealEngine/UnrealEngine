@@ -283,7 +283,7 @@ void SEditorUtilityDialog::HandleHostedBlueprintCompiled(UBlueprint* RecompiledB
 
 EAppReturnType::Type SEditorUtilityDialog::ShowModal()
 {
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().AddModalWindow(
 			SharedThis(this),
@@ -308,7 +308,7 @@ void SEditorUtilityDialog::Show(FOnEditorUtilityDialogSlateClosedNative InOnClos
 {
 	OnClosedDelegate = InOnClosed;
 
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript() && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().AddWindow(
 			SharedThis(this), true);

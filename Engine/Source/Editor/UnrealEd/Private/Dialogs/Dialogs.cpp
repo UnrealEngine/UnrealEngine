@@ -400,7 +400,7 @@ void CreateMsgDlgWindow(TSharedPtr<SWindow>& OutWindow, TSharedPtr<SChoiceDialog
 EAppReturnType::Type OpenMessageDialog_Internal(EAppMsgCategory InMessageCategory, EAppMsgType::Type InMessageType, EAppReturnType::Type InDefaultValue, const FText& InMessage, const FText& InTitle)
 {
 	EAppReturnType::Type Response = InDefaultValue;
-	if (FApp::IsUnattended() == true || GIsRunningUnattendedScript)
+	if (FApp::IsUnattended() == true || UE::IsRunningUnattendedScript())
 	{
 		UE_LOGF(LogDialogs, Log, "Message Dialog was triggered in unattended script mode without a default value. %d will be used.", (int32)InDefaultValue);
 	}
@@ -448,7 +448,7 @@ EAppReturnType::Type OpenMessageDialog_Internal(EAppMsgCategory InMessageCategor
 		break;
 	}
 
-	if (GIsRunningUnattendedScript && InMessageType != EAppMsgType::Ok)
+	if (UE::IsRunningUnattendedScript() && InMessageType != EAppMsgType::Ok)
 	{
 		UE_LOGF(LogDialogs, Error, "Message Dialog was triggered in unattended script mode without a default value. %d will be used.", (int32)DefaultValue);
 		if (FPlatformMisc::IsDebuggerPresent())

@@ -20,7 +20,7 @@ bool UInterchangeEditorUtilities::SaveAsset(UObject* Asset) const
 	FEditorFileUtils::EPromptReturnCode ReturnCode;
 	if (GIsAutomationTesting)
 	{
-		TGuardValue<bool> RunningUnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope RunningUnattendedScriptGuard;
 		ReturnCode = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, false /*bPromptToSave*/);
 	}
 	else

@@ -301,7 +301,7 @@ int32 UEditorBrushBuilder::GetPolyCount() const
 
 bool UEditorBrushBuilder::BadParameters(const FText& Msg)
 {
-	if ( NotifyBadParams && !GIsRunningUnattendedScript )
+	if ( NotifyBadParams && !UE::IsRunningUnattendedScript() )
 	{
 		FFormatNamedArguments Arguments;
 		Arguments.Add(TEXT("Msg"), Msg);

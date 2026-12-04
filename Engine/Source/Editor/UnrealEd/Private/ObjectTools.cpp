@@ -6168,7 +6168,7 @@ namespace ThumbnailTools
 		{
 			// Make sure we suppress any message dialogs that might result from constructing
 			// or initializing any of the renderable objects.
-			TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope Unattended;
 
 			const float ZoomFactor = 1.0f;
 

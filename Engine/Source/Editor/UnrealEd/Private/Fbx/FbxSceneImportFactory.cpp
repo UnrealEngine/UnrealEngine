@@ -150,7 +150,7 @@ bool GetFbxSceneImportOptions(UnFbx::FFbxImporter* FbxImporter
 	GlobalImportSettings->OverrideMaterials.Reset();
 
 	// Don't show the import options in unattended mode
-	if (!GIsRunningUnattendedScript)
+	if (!UE::IsRunningUnattendedScript())
 	{
 		TSharedPtr<SWindow> ParentWindow;
 		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))

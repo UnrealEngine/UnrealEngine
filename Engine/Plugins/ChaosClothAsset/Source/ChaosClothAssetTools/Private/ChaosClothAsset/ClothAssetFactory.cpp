@@ -28,7 +28,7 @@ UObject* UChaosClothAssetFactory::CreateClothAssetFromTemplate(UClass* Class, UO
 
 UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags, UObject* /*Context*/, FFeedbackContext* /*Warn*/)
 {
-	const bool bIsNotInteractive = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+	const bool bIsNotInteractive = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || UE::IsRunningUnattendedScript();
 	if (bIsNotInteractive)
 	{
 		// in non interactive mode we need to set a default Dataflow asset

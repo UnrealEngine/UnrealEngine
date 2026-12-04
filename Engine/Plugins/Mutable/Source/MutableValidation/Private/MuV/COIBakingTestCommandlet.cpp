@@ -69,7 +69,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	// UCustomizableObjectSystemPrivate::SetUsageOfBenchmarkingSettings(true);		// try to be as close as the end user in terms of settings
 	
 	// Ensure we do not show any OK dialog since we are not an user that can interact with them
-	GIsRunningUnattendedScript = true;
+	UE::FUnattendedScriptScope UnattendedScriptScope;
 	
 	// Look for the COI to be baked and load it
 	{

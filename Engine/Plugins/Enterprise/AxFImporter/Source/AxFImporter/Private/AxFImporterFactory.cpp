@@ -141,7 +141,7 @@ UObject* UAxFImporterFactory::FactoryCreateFile(UClass*           InClass,
 	const FString PackagePath = InParent->GetPathName();
 
 	
-	if (!(IsRunningCommandlet() || GIsRunningUnattendedScript || FApp::IsUnattended()))
+	if (!(IsRunningCommandlet() || UE::IsRunningUnattendedScript() || FApp::IsUnattended()))
 	{
 		if (!AxFImporterImpl::ShowOptionsWindow(Filepath, PackagePath, *ImporterOptions))
 		{

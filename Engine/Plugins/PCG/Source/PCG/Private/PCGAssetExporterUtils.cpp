@@ -212,8 +212,12 @@ UPackage* UPCGAssetExporterUtils::CreateAsset(const UClass* AssetClass, const FP
 	// Save the file
 	if (Package && Parameters.bSaveOnExportEnded)
 	{
-		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
+		// Suppress dialogs while running commandlets
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+		if (IsRunningCommandlet())
+		{
+			UnattendedScriptGuard.Emplace();
+		}
 		if (FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false) != FEditorFileUtils::PR_Success)
 		{
 			return nullptr;
@@ -279,8 +283,12 @@ void UPCGAssetExporterUtils::UpdateAssets(const TArray<FAssetData>& PCGAssets, c
 	// Save the file(s)
 	if (!PackagesToSave.IsEmpty() && Parameters.bSaveOnExportEnded)
 	{
-		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
+		// Suppress dialogs while running commandlets
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptGuard;
+		if (IsRunningCommandlet())
+		{
+			UnattendedScriptGuard.Emplace();
+		}
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, /*bCheckDirty=*/false, /*bPromptToSave=*/false);
 	}
 #else

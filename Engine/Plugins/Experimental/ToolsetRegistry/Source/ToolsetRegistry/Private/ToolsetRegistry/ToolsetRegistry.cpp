@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Set.h"
-#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
@@ -43,12 +42,8 @@
 
 namespace UE::ToolsetRegistry::Internal
 {
-	// Editor state adjusted for the duration of a tool call. Ref-counted / per-instance so
-	// overlapping in-flight tool calls compose correctly. Acquired in the constructor on the
-	// game thread; Release() must be called explicitly on the game thread once the tool
-	// completes. This is a shared object with no fixed single owner (it's captured by multiple
-	// lambdas to stay alive across an async completion), so its destructor's calling thread is
-	// unsynchronized and cannot be relied on to perform the cleanup itself.
+	// Editor state held for one tool call. Release() must run on the game thread when the tool
+	// completes: the last shared reference can drop on any thread.
 	class FEditorStateGuard
 	{
 	public:
@@ -56,17 +51,8 @@ namespace UE::ToolsetRegistry::Internal
 		{
 			check(IsInGameThread());
 
-			// Suppress modal popups. Ref-counted; the last call to complete clears the flag only if
-			// a call set it. A flag set by another owner (-RUNNINGUNATTENDEDSCRIPT, a package save)
-			// is left for that owner to restore. Starting a call cancels a pending clear.
-			bSoleOwnerAtAcquire = RefCount == 0 && !bOwnsUnattendedScriptFlag && !GIsRunningUnattendedScript;
-			++RefCount;
-			bClearPending = false;
-			if (!GIsRunningUnattendedScript)
-			{
-				GIsRunningUnattendedScript = true;
-				bOwnsUnattendedScriptFlag = true;
-			}
+			// Suppress modal popups for the duration of the call.
+			UnattendedScriptScope.Emplace();
 
 #if WITH_EDITOR
 			// Opt the editor out of "Use Less CPU when in Background" throttling so a backgrounded
@@ -87,9 +73,8 @@ namespace UE::ToolsetRegistry::Internal
 			checkf(bReleased, TEXT("FEditorStateGuard::Release() was never called."));
 		}
 
-		// Must be called exactly once, on the game thread. bCompletedSynchronously: the tool
-		// completed before ExecuteTool returned.
-		void Release(const bool bCompletedSynchronously)
+		// Must be called exactly once, on the game thread.
+		void Release()
 		{
 			check(IsInGameThread());
 			checkf(!bReleased, TEXT("FEditorStateGuard::Release() must only be called once."));
@@ -110,34 +95,7 @@ namespace UE::ToolsetRegistry::Internal
 			}
 #endif
 
-			if (--RefCount == 0 && bOwnsUnattendedScriptFlag)
-			{
-				if (bSoleOwnerAtAcquire && bCompletedSynchronously)
-				{
-					// No other owner's scope can be open on the stack that set the flag.
-					bOwnsUnattendedScriptFlag = false;
-					GIsRunningUnattendedScript = false;
-				}
-				else
-				{
-					// This release may run inside another owner's scope, such as a package save's slow
-					// task, where clearing the flag would undo that owner's suppression. Defer the
-					// clear to the core ticker, which modal loops and slow tasks do not tick.
-					bClearPending = true;
-					FTSTicker::GetCoreTicker().AddTicker(
-						TEXT("ToolsetRegistry.ClearUnattendedScript"), 0.0f, [](float)
-					{
-						check(IsInGameThread());
-						if (bClearPending)
-						{
-							bClearPending = false;
-							bOwnsUnattendedScriptFlag = false;
-							GIsRunningUnattendedScript = false;
-						}
-						return false;
-					});
-				}
-			}
+			UnattendedScriptScope.Reset();
 		}
 
 	private:
@@ -145,18 +103,8 @@ namespace UE::ToolsetRegistry::Internal
 		FDelegateHandle ThrottleOptOutHandle;
 #endif
 		bool bReleased = false;
-		// Whether this call was the flag's only owner when it started.
-		bool bSoleOwnerAtAcquire = false;
-		static int32 RefCount;
-		// Whether a call set GIsRunningUnattendedScript, and so must clear it.
-		static bool bOwnsUnattendedScriptFlag;
-		// Whether the last call has completed and the clear is waiting for the core ticker.
-		static bool bClearPending;
+		TOptional<UE::FUnattendedScriptScope> UnattendedScriptScope;
 	};
-
-	int32 FEditorStateGuard::RefCount = 0;
-	bool FEditorStateGuard::bOwnsUnattendedScriptFlag = false;
-	bool FEditorStateGuard::bClearPending = false;
 }
 
 namespace UE::ToolsetRegistry
@@ -553,9 +501,7 @@ namespace UE::ToolsetRegistry
 	TFuture<TValueOrError<FString, FString>> FToolsetRegistry::ExecuteTool(
 		const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCallContext Context)
 	{
-		// GIsRunningUnattendedScript is not thread-safe and is only ever mutated below on this
-		// assumption; every known caller (HTTP server tool-call handlers, automation tests) already
-		// runs on the game thread.
+		// FEditorStateGuard is game-thread only; every known caller already runs there.
 		checkf(IsInGameThread(), TEXT("FToolsetRegistry::ExecuteTool must be called from the game thread."));
 
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
@@ -573,21 +519,16 @@ namespace UE::ToolsetRegistry
 		TSharedRef<Internal::FEditorStateGuard> EditorStateGuard = MakeShared<Internal::FEditorStateGuard>();
 
 		// Execute the tool.
-		TFuture<TValueOrError<FString, FString>> ToolFuture = (*FoundToolsetHandler)->ExecuteTool(
-			ToolDescriptor.ToolName, JsonInput, MoveTemp(Context));
-		const bool bCompletedSynchronously = ToolFuture.IsReady();
-		return ToolFuture.Then([EditorStateGuard, bCompletedSynchronously](
-			TFuture<TValueOrError<FString, FString>> Future)
-		{
-			// Release() performs the actual game-thread-only mutations explicitly, rather
-			// than relying on which thread ends up destroying the last shared reference to
-			// EditorStateGuard.
-			Internal::RunOnMainThread([EditorStateGuard, bCompletedSynchronously]()
+		return (*FoundToolsetHandler)->ExecuteTool(
+				ToolDescriptor.ToolName, JsonInput, MoveTemp(Context))
+			.Then([EditorStateGuard](TFuture<TValueOrError<FString, FString>> Future)
 			{
-				EditorStateGuard->Release(bCompletedSynchronously);
+				// Release() performs the actual game-thread-only mutations explicitly, rather
+				// than relying on which thread ends up destroying the last shared reference to
+				// EditorStateGuard.
+				Internal::RunOnMainThread([EditorStateGuard]() { EditorStateGuard->Release(); });
+				return Future.Get();
 			});
-			return Future.Get();
-		});
 	}
 
 	void FToolsetRegistry::ForEachToolset(

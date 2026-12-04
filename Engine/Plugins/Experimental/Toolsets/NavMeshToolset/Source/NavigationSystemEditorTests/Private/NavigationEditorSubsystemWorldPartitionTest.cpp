@@ -23,7 +23,7 @@ namespace UE::Navigation::BuildSubsystemTests
 // Opens a new blank map without the save prompt, as the World Partition subsystem tests do
 static UWorld* NewMap(const bool bPartitioned)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	return GEditor->NewMap(bPartitioned);
 }
 

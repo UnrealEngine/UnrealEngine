@@ -551,7 +551,7 @@ bool UCacheTrackRecorder::ShouldShowNotifications()
 	return Parameters.Project.bShowNotifications
 		&& !bCmdLineCacheTrackRecorderIsHeadless
 		&& !FApp::IsUnattended()
-		&& !GIsRunningUnattendedScript;
+		&& !UE::IsRunningUnattendedScript();
 }
 
 void UCacheTrackRecorder::BackupEditorTickState()

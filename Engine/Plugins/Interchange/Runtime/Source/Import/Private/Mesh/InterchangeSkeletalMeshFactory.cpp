@@ -1862,7 +1862,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 					return false;
 				}
 
-				if (GIsRunningUnattendedScript)
+				if (UE::IsRunningUnattendedScript())
 				{
 					UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
 					Message->Text = NSLOCTEXT("InterchangeSkeletalMeshFactory", "ImportWithScriptIncompatibleSkeleton", "Interchange Import UInterchangeSkeletalMeshFactory::EndImportAssetObject_GameThread, cannot merge bone tree with the existing skeleton.");

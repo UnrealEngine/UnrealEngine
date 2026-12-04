@@ -239,7 +239,7 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 	const bool bIsUnattended = (IsAutomatedImport()
 		|| FApp::IsUnattended()
 		|| IsRunningCommandlet()
-		|| GIsRunningUnattendedScript);
+		|| UE::IsRunningUnattendedScript());
 	const bool ShowImportDialog = !bIsUnattended && !bImportAll;
 
 	// Translate the hair data from the file

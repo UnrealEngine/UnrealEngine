@@ -50,8 +50,7 @@ UWorld* UEditorUtilityTask::GetWorld() const
 
 void UEditorUtilityTask::StartExecutingTask()
 {
-	Cached_GIsRunningUnattendedScript = GIsRunningUnattendedScript;
-	GIsRunningUnattendedScript = true;
+	UnattendedScriptScope = MakeUnique<UE::FUnattendedScriptScope>();
 
 	CreateNotification();
 
@@ -74,7 +73,7 @@ void UEditorUtilityTask::FinishExecutingTask(const bool bSuccess)
 		TaskNotification.Reset();
 	}
 
-	GIsRunningUnattendedScript = Cached_GIsRunningUnattendedScript;
+	UnattendedScriptScope.Reset();
 
 	// Notify anyone who needs to know that we're done.
 	OnFinished.Broadcast(this);

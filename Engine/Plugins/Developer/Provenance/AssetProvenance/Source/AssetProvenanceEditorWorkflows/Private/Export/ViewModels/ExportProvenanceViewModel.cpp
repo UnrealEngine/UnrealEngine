@@ -26,7 +26,7 @@ namespace UE::AssetProvenanceEditorWorkflows::ExportViewModelDetail
 {
 static bool IsUnattended(bool bInIsAutomatedExport)
 {
-	return bInIsAutomatedExport || FApp::IsUnattended() || GIsRunningUnattendedScript || IsRunningCommandlet();
+	return bInIsAutomatedExport || FApp::IsUnattended() || UE::IsRunningUnattendedScript() || IsRunningCommandlet();
 }
 
 /** @return The sidecar path for InFile, or empty when InProvenance's standard is not registered. */

@@ -24,7 +24,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 	UCustomizableObjectSystemPrivate::SetUsageOfBenchmarkingSettings(true);
 	
 	// Ensure we do not show any OK dialog since we are not a user that can interact with them
-	GIsRunningUnattendedScript = true;
+	UE::FUnattendedScriptScope UnattendedScriptScope;
 
 	// Parse the arguments provided ------------------------------------------------------------------------------------------------------------------
 	

@@ -1689,7 +1689,7 @@ bool FNiagaraSystemToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason
 	if (InCloseReason != EAssetEditorCloseReason::AssetForceDeleted && bScratchPadChangesDiscarded == false && bHasUnappliedScratchPadChanges)
 	{
 		EAppReturnType::Type YesNoCancelReply = EAppReturnType::No;
-		if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+		if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript())
 		{
 			YesNoCancelReply = FMessageDialog::Open(EAppMsgType::YesNoCancel, NSLOCTEXT("NiagaraEditor", "UnsavedScratchPadScriptsPrompt", "Would you like to apply changes to scratch pad scripts? (No will discard unapplied changes)"));
 		}

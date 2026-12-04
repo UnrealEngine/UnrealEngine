@@ -58,7 +58,7 @@ namespace UE::Editor::CrashDiagnostics::Private
 	{
 		return !FApp::IsUnattended()
 			&& FSlateApplication::IsInitialized()
-			&& !GIsRunningUnattendedScript
+			&& !UE::IsRunningUnattendedScript()
 			&& !GIsAutomationTesting
 			&& !IsRunningCommandlet()
 			&& !GIsBuildMachine;

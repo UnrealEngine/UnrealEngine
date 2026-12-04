@@ -419,7 +419,7 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 							PotentiallyDirtyModifiersCount);
 					}
 					
-					if (FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript)
+					if (FApp::IsUnattended() || IsRunningCommandlet() || UE::IsRunningUnattendedScript())
 					{
 						UE_LOGF(LogMegaMeshEditor, Warning, "Running unattended - proceeding without prompting (dialog suppressed): %ls", *WarningMessage.ToString());
 					}

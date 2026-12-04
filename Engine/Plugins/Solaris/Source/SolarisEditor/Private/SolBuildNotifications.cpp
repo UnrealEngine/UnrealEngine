@@ -543,7 +543,7 @@ bool SolBuildNotifications::ShowBuildErrorModalDialog(
 	const FForceLinkDelegate&     OnForceLink)
 {
 	// The modal cannot be shown or answered in a non-interactive session
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript || !FSlateApplication::IsInitialized())
+	if (FApp::IsUnattended() || UE::IsRunningUnattendedScript() || !FSlateApplication::IsInitialized())
 	{
 		UE_LOGF(VerseBuild, Error, "Unresolved Verse %ls errors in a non-interactive session.", bIsLinkErrors ? TEXT("link") : TEXT("build"));
 

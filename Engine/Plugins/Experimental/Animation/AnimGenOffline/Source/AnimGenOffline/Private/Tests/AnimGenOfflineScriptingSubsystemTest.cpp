@@ -5582,7 +5582,7 @@ bool FAnimGenOfflineScriptingTargetsTest::RunTest(const FString& Parameters)
 			if (Object == Section && ChangedEvent.GetPropertyName() == UAnimGenOfflineGeneratorSection::GetPoseGeneratorPropertyName())
 			{
 				bSawGeneratorChange = true;
-				bWasUnattended = GIsRunningUnattendedScript;
+				bWasUnattended = UE::IsRunningUnattendedScript();
 			}
 		});
 	const TSharedPtr<FJsonObject> ReplacedJson = ParseJson(Subsystem->SetPoseGenerator(Section, UAnimGenOfflineScriptingTestGenerator::StaticClass()));
@@ -5591,7 +5591,7 @@ bool FAnimGenOfflineScriptingTargetsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("SetPoseGenerator replaces the generator"), ReplacedGenerator && ReplacedGenerator != GeneratorBefore
 		&& GetSwitchedGeneratorClass(ReplacedJson) == UAnimGenOfflineScriptingTestGenerator::StaticClass()->GetPathName());
 	TestTrue(TEXT("The generator change is announced while dialogs are suppressed"), bSawGeneratorChange && bWasUnattended);
-	TestFalse(TEXT("Dialogs are not left suppressed after the call"), GIsRunningUnattendedScript);
+	TestFalse(TEXT("Dialogs are not left suppressed after the call"), UE::IsRunningUnattendedScript());
 
 	// A section without an end frame makes the engine assert when its range is read, so the functions refuse it first.
 	Section->SetEndFrame(TRangeBound<FFrameNumber>::Open());
@@ -6751,7 +6751,7 @@ bool FAnimGenOfflineScriptingGeneratorMeshTest::RunTest(const FString& Parameter
 		&& GetSwitchedGeneratorClass(KeptMeshJson) == OtherSkeletonClass->GetPathName());
 	TestTrue(TEXT("The result names the mesh that is still pending"), GetJsonString(KeptMeshJson, TEXT("pending_character_mesh")) == OtherMesh->GetPathName()
 		&& !GetJsonBool(KeptMeshJson, TEXT("character_mesh_updated"), true));
-	TestFalse(TEXT("Dialogs are not left suppressed after the call"), GIsRunningUnattendedScript);
+	TestFalse(TEXT("Dialogs are not left suppressed after the call"), UE::IsRunningUnattendedScript());
 	TestTrue(TEXT("The new generator asks for another character mesh"),
 		FAnimGenOfflineEditorHelpers::GetPendingCharacterMeshForGenerator(*Sequencer, *Section) == OtherMesh);
 	const USkeletalMeshComponent* KeptComponent = FAnimGenOfflineEditorHelpers::FindSkeletalMeshComponent(Section, *Sequencer);

@@ -81,7 +81,7 @@ namespace
 	// Nobody is there to dismiss a dialog during a script, automated import, commandlet or unattended run, so those log the failure.
 	void ReportImportFailure(const UFactory& Factory, FFeedbackContext* Warn, const FText& Message)
 	{
-		if (Factory.IsAutomatedImport() || GAllowActorScriptExecutionInEditor || IsRunningCommandlet() || FApp::IsUnattended() || GIsRunningUnattendedScript)
+		if (Factory.IsAutomatedImport() || GAllowActorScriptExecutionInEditor || IsRunningCommandlet() || FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 		{
 			Warn->Logf(ELogVerbosity::Error, TEXT("%s"), *Message.ToString());
 		}

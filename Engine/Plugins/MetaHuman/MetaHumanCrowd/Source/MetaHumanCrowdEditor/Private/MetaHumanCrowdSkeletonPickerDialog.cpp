@@ -98,7 +98,7 @@ static USkeleton* PromptCreateSkeletonFromTemplate(USkeleton* TemplateSkeleton, 
 
 bool CanPromptUser()
 {
-	return !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+	return !FApp::IsUnattended() && !UE::IsRunningUnattendedScript();
 }
 
 FString GetDefaultTargetSkeletonName(TNotNull<const USkeleton*> TemplateSkeleton)

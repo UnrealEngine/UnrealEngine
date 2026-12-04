@@ -503,7 +503,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 		}
 
 		const FText MessageText = FText::Format(LOCTEXT("RenameCDOReferences", "Source code, config INI, and text files may need Find/Replace for:\n\n{0}\n\nOtherwise assets can be missing from cooked builds. Continue with rename?"), FText::FromString(AssetNames));
-		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		if (FApp::IsUnattended() || UE::IsRunningUnattendedScript())
 		{
 			// Nobody can answer the prompt, and defaulting to Cancel would silently abort the rename. The prompt is advisory, so log it and continue.
 			UE_LOGF(LogAssetTools, Display, "Continuing rename without confirmation. %ls", *MessageText.ToString());
@@ -572,7 +572,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 
 					// Warn user before saving referencing packages
 					// Without a user to answer, save: declining would leave the fixed-up references broken on disk.
-					bool bAgreedToSaveReferencingPackages = bAutoCheckout || FApp::IsUnattended() || GIsRunningUnattendedScript;
+					bool bAgreedToSaveReferencingPackages = bAutoCheckout || FApp::IsUnattended() || UE::IsRunningUnattendedScript();
 					if (!bAgreedToSaveReferencingPackages)
 					{
 						const FText MessageText = FText::Format(LOCTEXT("SoftReferenceFixedUp", "The following packages were fixed up because they have soft references to a renamed object: \n{0}\n\nDo you want to save them now?\nIf you quit without saving references will be broken!"), FText::FromString(AssetNames));

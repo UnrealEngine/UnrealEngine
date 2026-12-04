@@ -56,7 +56,7 @@ enum class EPythonCommandFlags : uint8
 {
 	/** No special behavior. */
 	None = 0,
-	/** Run the Python command in "unattended" mode (GIsRunningUnattendedScript set to true), which will suppress certain pieces of UI. */
+	/** Run the Python command in "unattended" mode (UE::IsRunningUnattendedScript() is true), which will suppress certain pieces of UI. */
 	Unattended = 1<<0,
 };
 ENUM_CLASS_FLAGS(EPythonCommandFlags);

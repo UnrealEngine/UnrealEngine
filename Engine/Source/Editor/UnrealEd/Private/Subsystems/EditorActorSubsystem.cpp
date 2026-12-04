@@ -424,7 +424,7 @@ TArray<AActor*> UEditorActorSubsystem::GetActorsForActorDescs(const TArray<FActo
 
 TArray<AActor*> UEditorActorSubsystem::GetAllLevelActors()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	TArray<AActor*> Result;
 
 	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
@@ -453,7 +453,7 @@ TArray<AActor*> UEditorActorSubsystem::GetAllLevelActors()
 
 TArray<UActorComponent*> UEditorActorSubsystem::GetAllLevelActorsComponents()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -465,7 +465,7 @@ TArray<UActorComponent*> UEditorActorSubsystem::GetAllLevelActorsComponents()
 
 TArray<AActor*> UEditorActorSubsystem::GetSelectedLevelActors()
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<AActor*> Result;
 
@@ -488,7 +488,7 @@ TArray<AActor*> UEditorActorSubsystem::GetSelectedLevelActors()
 
 void UEditorActorSubsystem::SetSelectedLevelActors(const TArray<class AActor*>& ActorsToSelect)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<AActor*> Result;
 
@@ -558,7 +558,7 @@ AActor* UEditorActorSubsystem::GetActorReference(FString PathToActor)
 
 AActor* UEditorActorSubsystem::SpawnActorFromObject(UObject* ObjToUse, FVector Location, FRotator Rotation, bool bTransient)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -576,7 +576,7 @@ AActor* UEditorActorSubsystem::SpawnActorFromObject(UObject* ObjToUse, FVector L
 
 AActor* UEditorActorSubsystem::SpawnActorFromClass(TSubclassOf<class AActor> ActorClass, FVector Location, FRotator Rotation, bool bTransient)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
@@ -601,7 +601,7 @@ bool UEditorActorSubsystem::DestroyActor(AActor* ActorToDestroy)
 
 bool UEditorActorSubsystem::DestroyActors(const TArray<AActor*>& ActorsToDestroy)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	const FScopedTransaction Transaction(LOCTEXT("DeleteActors", "Delete Actors"));
 	
@@ -683,7 +683,7 @@ bool UEditorActorSubsystem::DestroyActors(const TArray<AActor*>& ActorsToDestroy
 
 TArray<class AActor*> UEditorActorSubsystem::ConvertActors(const TArray<class AActor*>& Actors, TSubclassOf<class AActor> ActorClass, const FString& StaticMeshPackagePath)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<class AActor*> Result;
 
@@ -1938,7 +1938,7 @@ void UEditorActorSubsystem::ConvertSelectedBrushesToVolumes(UClass* InVolumeClas
 
 bool UEditorActorSubsystem::RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush requires the editor game thread with no active PIE/SIE session."));
@@ -2804,7 +2804,7 @@ namespace UE::EditorActorSubsystem::Private
 TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithClass(
 	const TArray<AActor*>& ActorsToReplace, TSubclassOf<AActor> NewActorClass)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<AActor*> NewActors;
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
@@ -2878,7 +2878,7 @@ TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithClass(
 TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithAsset(
 	const TArray<AActor*>& ActorsToReplace, UObject* NewActorAsset, bool bCopySourceProperties)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	TArray<AActor*> NewActors;
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
@@ -2942,7 +2942,7 @@ TArray<AActor*> UEditorActorSubsystem::DuplicateActors(const TArray<AActor*>& Ac
 
 TArray<AActor*> UEditorActorSubsystem::DuplicateActors(const TArray<AActor*>& ActorsToDuplicate, UWorld* InToWorld, FVector Offset, const FActorDuplicateParameters& DuplicateParams)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	UE::FUnattendedScriptScope UnattendedScriptGuard;
 
 	FScopedTransaction Transaction(LOCTEXT("DuplicateActors", "Duplicate Actors"), DuplicateParams.bTransact);
 

@@ -115,7 +115,7 @@ EAppReturnType::Type FMessageDialog::Open( EAppMsgCategory MessageCategory, EApp
 		break;
 	}
 
-	if (GIsRunningUnattendedScript && MessageType != EAppMsgType::Ok)
+	if (UE::IsRunningUnattendedScript() && MessageType != EAppMsgType::Ok)
 	{
 		if (GWarn)
 		{
@@ -154,7 +154,7 @@ EAppReturnType::Type FMessageDialog::Open(EAppMsgCategory MessageCategory, EAppM
 {
 	EAppReturnType::Type Result = DefaultValue;
 
-	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+	if (!FApp::IsUnattended() && !UE::IsRunningUnattendedScript())
 	{
 		if ( GIsEditor && !IsRunningCommandlet() && FCoreDelegates::ModalMessageDialog.IsBound() )
 		{

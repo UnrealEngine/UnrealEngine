@@ -95,7 +95,7 @@ FTestAssetSandbox::~FTestAssetSandbox()
 	if (UEditorAssetSubsystem* Eas = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr)
 	{
 		// Keeps ForceDeleteObjects from prompting, as DeleteDirectory does.
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScriptGuard;
 		for (const FString& Path : GetOwnedPaths(SandboxFolderPath))
 		{
 			if (Path == SandboxFolderPath)

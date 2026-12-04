@@ -130,7 +130,7 @@ BEGIN_DEFINE_SPEC(FGameplayCueToolsetSpec,
 		// Both this check and the tool's own check do that, and neither is a test failure.
 		AddExpectedMessage(TEXT("Invalid GameplayCuePath|Valid Paths|\\s\\s/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
-		TGuardValue<bool> NoDialogGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope NoDialogGuard;
 		return UAbilitySystemGlobals::Get().GetGameplayCueManager()->VerifyNotifyAssetIsInValidPath(Path);
 	}
 

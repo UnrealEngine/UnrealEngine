@@ -38,13 +38,13 @@ namespace WorldPartitionRuntimeHashSetUndoTests
 
 	UWorldPartitionRuntimeHashSet* NewPartitionedMap()
 	{
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScriptGuard;
 		return GetRuntimeHashSet(GEditor->NewMap(true));
 	}
 
 	void NewBlankMap()
 	{
-		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedScriptGuard;
 		GEditor->NewMap(false);
 	}
 

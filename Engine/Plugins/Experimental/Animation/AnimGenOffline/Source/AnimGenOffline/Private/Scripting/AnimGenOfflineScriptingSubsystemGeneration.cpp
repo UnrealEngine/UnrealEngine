@@ -671,7 +671,7 @@ namespace UE::AnimGenOffline::Scripting::GenerationHelpers
 		FScopedLogCapture LogCapture;
 		{
 			const TGuardValue<bool> SilentGuard(GIsSilent, true);
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			FAnimGenOfflineEditorHelpers::GenerateAnimation(Sequencer, Section);
 		}
 
@@ -795,7 +795,7 @@ namespace UE::AnimGenOffline::Scripting::GenerationHelpers
 
 		if (!BackgroundSections.IsEmpty())
 		{
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			Manager->RequestGenerateBatch(BackgroundSections, Sequencer, 0, 0, 0, TRange<FFrameNumber>::Empty(), FPlatformTime::Seconds());
 		}
 
@@ -884,7 +884,7 @@ namespace UE::AnimGenOffline::Scripting::GenerationHelpers
 		bool bExported = false;
 		{
 			const TGuardValue<bool> SilentGuard(GIsSilent, true);
-			const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+			UE::FUnattendedScriptScope UnattendedGuard;
 			bExported = FAnimGenOfflineEditorHelpers::ExportAnimationSequence(Section, bLastFrameIsClosingKey);
 		}
 		UAnimSequence* Exported = bExported ? FindObject<UAnimSequence>(nullptr, *ObjectPath) : nullptr;
@@ -2181,7 +2181,7 @@ void UAnimGenOfflineScriptingSubsystem::ClearAnimation(UAnimGenOfflineGeneratorS
 		return;
 	}
 	{
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		FAnimGenOfflineEditorHelpers::ClearAnimation(*Section);
 	}
 
@@ -2230,7 +2230,7 @@ void UAnimGenOfflineScriptingSubsystem::SetActiveVariation(UAnimGenOfflineGenera
 
 	FScopedLogCapture LogCapture;
 	{
-		const TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		FAnimGenOfflineEditorHelpers::SetActiveVariation(*Sequencer, *Section, VariationIndex);
 	}
 	if (Section->GetActiveVariationIndex() != VariationIndex || Section->GetBakedVariationIndex() != VariationIndex)

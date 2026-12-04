@@ -870,7 +870,7 @@ bool UTakeRecorder::ShouldShowNotifications()
 	return Parameters.Project.bShowNotifications
 		&& !bCmdLineTakeRecorderIsHeadless
 		&& !FApp::IsUnattended()
-		&& !GIsRunningUnattendedScript;
+		&& !UE::IsRunningUnattendedScript();
 #else // WITH_EDITOR
 	return false;
 #endif // WITH_EDITOR

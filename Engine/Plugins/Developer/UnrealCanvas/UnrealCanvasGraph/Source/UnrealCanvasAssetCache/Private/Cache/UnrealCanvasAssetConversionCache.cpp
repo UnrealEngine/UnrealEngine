@@ -1440,7 +1440,7 @@ static UObject* UnrealCanvasCacheImportSplat(
 	{
 		// Cache imports are background work: suppress the modal slow-task
 		// progress dialog (bAutomated only silences the async notification).
-		TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		AssetToolsModule.Get().ImportAssetTasks(Tasks);
 	}
 	SaveCachePackages(Task->GetObjects());
@@ -1578,7 +1578,7 @@ static UObject* UnrealCanvasCacheImportMesh(
 	Tasks.Add(Task.Get());
 	{
 		// Same rationale as ImportSplat: no modal progress for background work.
-		TGuardValue<bool> UnattendedGuard(GIsRunningUnattendedScript, true);
+		UE::FUnattendedScriptScope UnattendedGuard;
 		AssetToolsModule.Get().ImportAssetTasks(Tasks);
 	}
 
