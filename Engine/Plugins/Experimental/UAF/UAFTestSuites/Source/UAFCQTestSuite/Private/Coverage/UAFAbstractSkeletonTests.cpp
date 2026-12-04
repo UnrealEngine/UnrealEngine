@@ -16,7 +16,7 @@
 #include "UAF/AnimNodes/UAFApplyAdditiveNode.h"
 #include "UAF/AnimNodes/UAFBlendLayerNode.h"
 #include "UAF/BlendMask/UAFAbstractBlendMask.h"
-#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
 #include "UAFLayeringCommonTypes.h"
 
 TEST_CLASS(FUAFAbstractSkeletonTests, "Animation.UAF.Coverage.AbstractSkeleton")
@@ -158,7 +158,7 @@ TEST_CLASS(FUAFAbstractSkeletonTests, "Animation.UAF.Coverage.AbstractSkeleton")
 		ASSERT_THAT(IsTrue(RotDelta(PoseB[0], RefPose[0]) < 0.01, FString::Printf(TEXT("Mesh B leaves bone 0 (not in its CovUpper) at bind pose: %.4f deg"), RotDelta(PoseB[0], RefPose[0]))));
 	}
 
-	// CovID: G4-059 - Abstract blend mask acceptance: Blend Layer accepts it, Layer Stack layer + Apply Additive refuse it,
+	// CovID: G4-059 - Abstract blend mask acceptance: Blend Layer, Layer Stack layer and Apply Additive accept it,
 	// a set added to the mask's collection starts at weight 0
 	TEST_METHOD(AbstractBlendMaskAcceptanceRules)
 	{
@@ -172,15 +172,15 @@ TEST_CLASS(FUAFAbstractSkeletonTests, "Animation.UAF.Coverage.AbstractSkeleton")
 		const FUAFBlendLayerNodeDesc BlendLayer;
 		ASSERT_THAT(IsTrue(BlendLayer.BlendMask.GetObjectClass() != nullptr && Mask->IsA(BlendLayer.BlendMask.GetObjectClass()), TEXT("Blend Layer accepts an Abstract blend mask")));
 
-		// Layer Stack layer properties: FBindableObject filtered on UUAFSkeletonBlendMask
+		// Layer Stack layer properties: FBindableObject filtered on UUAFBlendMask, which an abstract mask is
 		const FUAFLayerProperties LayerProperties;
-		ASSERT_THAT(IsTrue(LayerProperties.BlendMask.GetObjectClass() == UUAFSkeletonBlendMask::StaticClass(), TEXT("Layer Stack mask is filtered on Skeleton blend masks")));
-		ASSERT_THAT(IsFalse(Mask->IsA(LayerProperties.BlendMask.GetObjectClass()), TEXT("Layer Stack refuses an Abstract blend mask")));
+		ASSERT_THAT(IsTrue(LayerProperties.BlendMask.GetObjectClass() == UUAFBlendMask::StaticClass(), TEXT("Layer Stack mask is filtered on blend masks")));
+		ASSERT_THAT(IsTrue(Mask->IsA(LayerProperties.BlendMask.GetObjectClass()), TEXT("Layer Stack accepts an Abstract blend mask")));
 
-		// Apply Additive: a hard TObjectPtr<UUAFSkeletonBlendMask>
+		// Apply Additive: a TObjectPtr<UUAFBlendMask>
 		const FObjectProperty* AdditiveMask = CastField<FObjectProperty>(FUAFApplyAdditiveNodeDesc::StaticStruct()->FindPropertyByName(TEXT("BlendMask")));
 		ASSERT_THAT(IsNotNull(AdditiveMask, TEXT("Apply Additive has a BlendMask property")));
-		ASSERT_THAT(IsFalse(Mask->IsA(AdditiveMask->PropertyClass), TEXT("Apply Additive refuses an Abstract blend mask")));
+		ASSERT_THAT(IsTrue(Mask->IsA(AdditiveMask->PropertyClass), TEXT("Apply Additive accepts an Abstract blend mask")));
 
 		// New set weights start at 0
 		const FUAFSetGuid NewSet = Collection->AddSet(TEXT("CovNewSet"));

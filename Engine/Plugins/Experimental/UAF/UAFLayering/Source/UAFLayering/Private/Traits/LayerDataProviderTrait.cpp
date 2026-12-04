@@ -111,7 +111,8 @@ namespace UE::UAF
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
-		return SharedData->LayerProperties.BlendMask.GetValue<UUAFSkeletonBlendMask>(InstanceData->OwningAssetInstance);
+		// The trait runtime only reads skeleton blend masks.
+		return Cast<UUAFSkeletonBlendMask>(SharedData->LayerProperties.BlendMask.GetValue<UUAFBlendMask>(InstanceData->OwningAssetInstance));
 	}
 	
 	uint32 FLayerDataProviderTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const

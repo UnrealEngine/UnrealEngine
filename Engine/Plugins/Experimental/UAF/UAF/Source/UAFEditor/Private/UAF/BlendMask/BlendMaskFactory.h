@@ -29,6 +29,9 @@ public:
 	// Returns false if no hierarchy table handler is registered for skeleton tables.
 	bool ConfigureForSkeleton(TNonNullPtr<USkeleton> InSkeleton);
 
+	// Configures the factory to create an abstract blend mask for InSetCollection, without the ConfigureProperties dialogs.
+	void ConfigureForSetCollection(TNonNullPtr<UAbstractSkeletonSetCollection> InSetCollection);
+
 private:
 	// Creates the skeleton table handler and empty skeleton table metadata, and returns false if no handler is registered.
 	bool InitSkeletonTable();

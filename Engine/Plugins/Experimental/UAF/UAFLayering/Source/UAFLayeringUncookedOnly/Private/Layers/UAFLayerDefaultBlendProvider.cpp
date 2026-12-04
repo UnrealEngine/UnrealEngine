@@ -21,6 +21,7 @@
 #include "Traits/CachePoseTraitData.h"
 #include "Traits/LayerDataProviderTraitData.h"
 #include "Traits/PassthroughTraitData.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "Widgets/SDefaultBlendProvider.h"
 
 #define LOCTEXT_NAMESPACE "UAFDefaultBlendProvider"
@@ -41,7 +42,16 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 			*LayerCreationContext.Layer->GetLayerName().ToString());
 	}
 
-	const bool bUsesBlendMask = BlendMask.HasBinding() || BlendMask.GetConstantValue() != nullptr;
+	// The trait runtime only reads skeleton blend masks, so a layer with any other constant mask uses the unmasked blend traits.
+	const UObject* ConstantBlendMask = BlendMask.GetConstantValue();
+	const bool bHasSkeletonConstantMask = ConstantBlendMask != nullptr && ConstantBlendMask->IsA<UUAFSkeletonBlendMask>();
+	const bool bUsesBlendMask = BlendMask.HasBinding() || bHasSkeletonConstantMask;
+
+	if (!BlendMask.HasBinding() && ConstantBlendMask != nullptr && !bHasSkeletonConstantMask)
+	{
+		LayerCreationContext.CompileSettings.ReportWarningf(TEXT("Layer '%s': Blend mask '%s' is only supported when the layer stack generates anim nodes. Trait generation blends without it."),
+			*LayerCreationContext.Layer->GetLayerName().ToString(), *ConstantBlendMask->GetName());
+	}
 	
 	// Create pre blend trait stack if needed (e.g. Cache Only or to provide name set optimization) 
 	if ( bUsesBlendMask || BlendMode == EUAFLayerBlendMode::CacheOnly)

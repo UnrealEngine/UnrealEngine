@@ -75,6 +75,12 @@ bool UUAFBlendMaskFactory::ConfigureForSkeleton(TNonNullPtr<USkeleton> InSkeleto
 	return true;
 }
 
+void UUAFBlendMaskFactory::ConfigureForSetCollection(TNonNullPtr<UAbstractSkeletonSetCollection> InSetCollection)
+{
+	MaskClass = UUAFAbstractBlendMask::StaticClass();
+	SetCollection = InSetCollection;
+}
+
 bool UUAFBlendMaskFactory::InitSkeletonTable()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");

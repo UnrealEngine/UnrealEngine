@@ -36,7 +36,7 @@ namespace UE::UAF
 
 		// Optional blend mask to mask the additive with
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-		TObjectPtr<UUAFSkeletonBlendMask> BlendMask = nullptr;
+		TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 		
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};

@@ -8,7 +8,7 @@
 #include "Misc/Optional.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimOps/UAFBlendRotationSpace.h"
-#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
 
 #include "UAFLayeringCommonTypes.generated.h"
 
@@ -44,7 +44,7 @@ public:
 	FBindableFloat BlendOutTime = 0.0f;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableObject BlendMask = FBindableObject(UUAFSkeletonBlendMask::StaticClass());
+	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
 	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());
