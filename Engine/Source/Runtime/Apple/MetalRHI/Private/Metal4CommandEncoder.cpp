@@ -51,6 +51,18 @@ static TAutoConsoleVariable<bool> CVarMetal4BatchBarriers(
 	TEXT("Suppress redundant or subsumed consecutive Metal 4 compute-encoder barriers since the last command (default: true)."),
 	ECVF_RenderThreadSafe);
 
+// Instruments shows encoder labels but not debug groups, so name encoders after their pass like Metal 3 does.
+static void SetEncoderPassLabel(MTL4::CommandEncoder* Encoder, const TCHAR* EncoderKind, const TArray<NS::String*>& DebugGroups)
+{
+	if (GetEmitDrawEvents())
+	{
+		// Callers may have no autorelease pool for the temporary label string.
+		MTL_SCOPED_AUTORELEASE_POOL;
+		const FString PassName = DebugGroups.Num() > 0 ? NSStringToFString(DebugGroups.Last()) : FString(TEXT("InitialPass"));
+		Encoder->setLabel(FStringToNSString(FString::Printf(TEXT("%s: %s"), EncoderKind, *PassName)));
+	}
+}
+
 FMetal4CommandEncoder::FMetal4CommandEncoder(FMetalDevice& InDevice, FMetal4CommandQueue& InCommandQueue)
 	: FMetalEncoderCommon(InDevice)
 	, CommandQueue(InCommandQueue)
@@ -327,6 +339,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding()
 	{
 		RenderCommandEncoder->pushDebugGroup(Group);
 	}
+	SetEncoderPassLabel(RenderCommandEncoder.get(), TEXT("RenderEncoder"), DebugGroups);
 
 	EncoderNum++;
 
@@ -361,6 +374,7 @@ MTLParallelRenderCommandEncoderPtr FMetal4CommandEncoder::BeginParallelRenderCom
 	{
 		RenderCommandEncoder->pushDebugGroup(Group);
 	}
+	SetEncoderPassLabel(RenderCommandEncoder.get(), TEXT("RenderEncoder"), DebugGroups);
 
 	EncoderNum++;
 
@@ -399,6 +413,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	{
 		RenderCommandEncoder->pushDebugGroup(Group);
 	}
+	SetEncoderPassLabel(RenderCommandEncoder.get(), TEXT("RenderEncoder"), DebugGroups);
 
 	EncoderNum++;
 
@@ -525,6 +540,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	{
 		RenderCommandEncoder->pushDebugGroup(Group);
 	}
+	SetEncoderPassLabel(RenderCommandEncoder.get(), TEXT("RenderEncoder"), DebugGroups);
 
 	EncoderNum++;
 
@@ -568,6 +584,7 @@ void FMetal4CommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Type)
 	{
 		ComputeCommandEncoder->pushDebugGroup(Group);
 	}
+	SetEncoderPassLabel(ComputeCommandEncoder.get(), TEXT("ComputeEncoder"), DebugGroups);
 
 	EncoderNum++;
 
