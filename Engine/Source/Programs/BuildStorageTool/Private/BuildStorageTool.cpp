@@ -1461,8 +1461,11 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 		FEngineLoop::AppExit();
 	};
 
+	// The standalone D3D renderer skips software adapters unless asked, which leaves a machine without a GPU with no adapter to draw on.
+	const FString CmdLineWithSoftwareRendering = FString(CmdLine) + TEXT(" -AllowSoftwareRendering");
+
 	// start up the main loop
-	GEngineLoop.PreInit(CmdLine);
+	GEngineLoop.PreInit(*CmdLineWithSoftwareRendering);
 
 	// Explicitly load the module so its shutdown drains widget tasks.
 	FModuleManager::Get().LoadModuleChecked("StorageServerWidgets");
