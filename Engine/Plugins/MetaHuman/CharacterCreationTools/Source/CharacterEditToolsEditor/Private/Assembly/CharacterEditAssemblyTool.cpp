@@ -335,7 +335,7 @@ bool UCharacterEditAssemblyTool::IsValidUnpackRoot(EMetaHumanCharacterUnpackPath
 	if (!FPackageName::MountPointExists(MountPoint.ToString()))
 	{
 		OutFailureReason = FText::Format(
-			LOCTEXT("UnpackRootFailed_NoMountPoint", "'{0}' is not a content folder. Choose one under a mounted root, such as /Game/MetaHumans."),
+			LOCTEXT("UnpackRootFailed_NoMountPoint", "'{0}' is not a content folder. Choose one under a mounted content root, such as your project's or a plugin's content folder."),
 			FText::FromString(InFolderPath));
 		return false;
 	}
