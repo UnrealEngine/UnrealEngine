@@ -117,6 +117,12 @@ static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 	TEXT("Enables the AutoRTFM runtime"),
 	FConsoleVariableDelegate::CreateLambda([] (IConsoleVariable* Variable)
 	{
+		if constexpr (UE_SERVER)
+		{
+			UE_LOGF(LogAutoRTFM, Warning, "'AutoRTFMRuntimeEnabled' CVar is ignored on a server build. Disabling AutoRTFM is not supported.");
+			return;
+		}
+
 		FString Value = Variable->GetString().ToLower();
 		if (Value == "default")
 		{
