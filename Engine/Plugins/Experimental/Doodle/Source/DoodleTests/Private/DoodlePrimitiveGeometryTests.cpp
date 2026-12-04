@@ -7,6 +7,7 @@
 #include "Algo/Reverse.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Curve/GeneralPolygon2.h"
 #include "DoodlePrimitiveTestUtils.h"
@@ -1322,6 +1323,92 @@ bool FDoodleSceneChunksTest::RunTest(const FString& InParameters)
 		bResult &= TestTrue(*FString::Printf(TEXT("Removing a primitive of the first chunk keeps chunk %d"), ChunkIndex)
 			, GeometryScene.Chunks.IsValidIndex(ChunkIndex) && GeometryScene.Chunks[ChunkIndex] == AddedChunks[ChunkIndex]);
 	}
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSceneCacheOrderTest, "VirtualProduction.Doodle.Primitives.Geometry.CacheOrder", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSceneCacheOrderTest::RunTest(const FString& InParameters)
+{
+	constexpr int32 LineCount = 1000;
+
+	FDoodleScene Scene;
+	for (int32 LineIndex = 0; LineIndex < LineCount; ++LineIndex)
+	{
+		const FVector2f Start(static_cast<float>(LineIndex % 100) * 10.f, static_cast<float>(LineIndex / 100) * 10.f);
+		Scene.FreeLines.AddFreeLine(
+			{
+				.Stroke = { .Points = { Start, Start + FVector2f(5.f, 5.f) } },
+				.BrushStyle = { .Size = 2.f, .Color = FLinearColor::White },
+				.Desc = { .DrawOrder = static_cast<uint32>(LineIndex) },
+			});
+	}
+
+	FGeometryPrimitives Primitives;
+	FGeometryCache Cache;
+	FGeometryScene GeometryScene;
+
+	auto Build = [&Primitives, &Cache, &GeometryScene, &Scene]()
+		{
+			GatherGeometryScenePrimitives(Primitives, Scene);
+			BuildGeometryScene(GeometryScene, Cache, Primitives, Scene, FGeometryOptions());
+		};
+
+	// Returns the address of each line's cached vertices, which stays the same while the cache keeps the line's geometry
+	auto GetCachedVertices = [&Cache]()
+		{
+			TMap<FGuid, const FVector2f*> CachedVertices;
+			CachedVertices.Reserve(Cache.Ids.Num());
+			for (int32 Index = 0; Index < Cache.Ids.Num(); ++Index)
+			{
+				CachedVertices.Add(Cache.Ids[Index], Cache.Entries[Index].Mesh.Vertices.GetData());
+			}
+			return CachedVertices;
+		};
+
+	// Returns the number of lines whose cached geometry is the one they had before
+	auto CountKeptGeometry = [&GetCachedVertices](const TMap<FGuid, const FVector2f*>& InBefore)
+		{
+			int32 KeptCount = 0;
+			for (const TPair<FGuid, const FVector2f*>& Entry : GetCachedVertices())
+			{
+				const FVector2f* const* const BeforeVertices = InBefore.Find(Entry.Key);
+				if (BeforeVertices && *BeforeVertices == Entry.Value)
+				{
+					++KeptCount;
+				}
+			}
+			return KeptCount;
+		};
+
+	Build();
+	TMap<FGuid, const FVector2f*> CachedVertices = GetCachedVertices();
+
+	// The top line goes to the back, so its id moves from the end of the ids to the start
+	TArrayView<uint32> DrawOrders = Scene.FreeLines.GetDrawOrders();
+	for (uint32& DrawOrder : DrawOrders)
+	{
+		++DrawOrder;
+	}
+	DrawOrders.Last() = 0;
+	Scene.MarkDirty();
+	Build();
+
+	bool bResult = TestEqual(TEXT("Sending a line to the back keeps the geometry of every line"), CountKeptGeometry(CachedVertices), LineCount);
+
+	// Removing every other line makes the search step over many ids
+	CachedVertices = GetCachedVertices();
+	TSet<FGuid> RemovedIds;
+	RemovedIds.Reserve(LineCount / 2);
+	const TConstArrayView<FGuid> LineIds = Scene.FreeLines.GetPrimitiveIds();
+	for (int32 LineIndex = 0; LineIndex < LineIds.Num(); LineIndex += 2)
+	{
+		RemovedIds.Add(LineIds[LineIndex]);
+	}
+	RemovePrimitives(Scene, RemovedIds);
+	Build();
+
+	bResult &= TestEqual(TEXT("Removing every other line keeps the geometry of the other lines"), CountKeptGeometry(CachedVertices), LineCount - RemovedIds.Num());
 
 	return bResult;
 }

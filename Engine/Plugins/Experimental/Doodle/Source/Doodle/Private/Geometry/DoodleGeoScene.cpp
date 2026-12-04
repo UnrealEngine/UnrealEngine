@@ -636,6 +636,86 @@ int32 FindIndexWithId(TConstArrayView<FGuid> InIds, const FGuid& InId, int32& In
 	return INDEX_NONE;
 }
 
+/** Gets the index of each id among the previous ids, or INDEX_NONE for a new id. No previous index is given to more than one id. */
+void FindPreviousIndices(TConstArrayView<FGuid> InPreviousIds, TConstArrayView<FGuid> InIds, TArray<int32>& OutPreviousIndices)
+{
+	const int32 PreviousCount = InPreviousIds.Num();
+	const int32 IdCount = InIds.Num();
+	OutPreviousIndices.SetNum(IdCount);
+
+	// Ids mostly keep their order, so each search goes on from the last match and needs one comparison.
+	// Stepping over the ids of removed primitives costs one comparison each, so removals never need the map below.
+	constexpr int32 MaxSteppedOverCount = 64;
+
+	int32 SearchStart = 0;
+	int32 SteppedOverCount = 0;
+	int64 MissedSearchCount = 0;
+	int32 IdIndex = 0;
+
+	for (; IdIndex < IdCount; ++IdIndex)
+	{
+		const int32 SearchFrom = SearchStart;
+		const int32 PreviousIndex = FindIndexWithId(InPreviousIds, InIds[IdIndex], SearchStart);
+		if (PreviousIndex != INDEX_NONE)
+		{
+			SteppedOverCount += PreviousIndex - SearchFrom;
+			OutPreviousIndices[IdIndex] = PreviousIndex;
+			continue;
+		}
+
+		// The searches for missing ids stop once they have gone over more ids than a map would hold.
+		// They also stop once a missing id may be one of many ids stepped over, as when a primitive moves back. A map then finds the rest.
+		MissedSearchCount += PreviousCount - SearchFrom;
+
+		const bool bSearchesCostMoreThanMap = MissedSearchCount > PreviousCount;
+		const bool bMayBeSteppedOver = SteppedOverCount > MaxSteppedOverCount;
+		if (bSearchesCostMoreThanMap || bMayBeSteppedOver)
+		{
+			break;
+		}
+
+		OutPreviousIndices[IdIndex] = INDEX_NONE;
+	}
+
+	if (IdIndex == IdCount)
+	{
+		return;
+	}
+
+	// The map holds the previous ids that no id has taken, which are the ones stepped over and the ones after the last match
+	TMap<FGuid, int32> UnmatchedPreviousIndices;
+	UnmatchedPreviousIndices.Reserve(SteppedOverCount + PreviousCount - SearchStart);
+
+	int32 UnmatchedPreviousIndex = 0;
+	for (int32 MatchedIdIndex = 0; MatchedIdIndex < IdIndex; ++MatchedIdIndex)
+	{
+		const int32 MatchedPreviousIndex = OutPreviousIndices[MatchedIdIndex];
+		if (MatchedPreviousIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		for (; UnmatchedPreviousIndex < MatchedPreviousIndex; ++UnmatchedPreviousIndex)
+		{
+			UnmatchedPreviousIndices.Add(InPreviousIds[UnmatchedPreviousIndex], UnmatchedPreviousIndex);
+		}
+
+		UnmatchedPreviousIndex = MatchedPreviousIndex + 1;
+	}
+
+	for (; UnmatchedPreviousIndex < PreviousCount; ++UnmatchedPreviousIndex)
+	{
+		UnmatchedPreviousIndices.Add(InPreviousIds[UnmatchedPreviousIndex], UnmatchedPreviousIndex);
+	}
+
+	for (; IdIndex < IdCount; ++IdIndex)
+	{
+		int32 PreviousIndex = INDEX_NONE;
+		UnmatchedPreviousIndices.RemoveAndCopyValue(InIds[IdIndex], PreviousIndex);
+		OutPreviousIndices[IdIndex] = PreviousIndex;
+	}
+}
+
 /** Gets the bounding box of the given box once transformed */
 FBox2f TransformBox(const FTransform2f& InTransform, const FBox2f& InBox)
 {
@@ -1136,14 +1216,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	InOutCache.Ids = InPrimitives.Ids;
 
 	TArray<int32> PreviousIndices;
-	PreviousIndices.SetNum(PrimitiveCount);
-	{
-		int32 SearchStart = 0;
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
-		{
-			PreviousIndices[PrimitiveIndex] = Private::FindIndexWithId(PreviousIds, InPrimitives.Ids[PrimitiveIndex], SearchStart);
-		}
-	}
+	Private::FindPreviousIndices(PreviousIds, InPrimitives.Ids, PreviousIndices);
 
 	TArray<uint32> GeometryHashes;
 	GeometryHashes.SetNum(PrimitiveCount);
