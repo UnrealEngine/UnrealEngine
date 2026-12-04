@@ -1120,8 +1120,9 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #if USE_PARTICLE_VELOCITY
 	{
 		const float3 DirectionVector = NiagaraSpriteVFLooseParameters.ParticleAlignmentMode == ALIGNMENT_MODE_CUSTOMALIGNMENT ? Intermediates.CustomAlignmentVector : ParticleVelocity;
-		Intermediates.ParticleVelocity.xyz = normalize(DirectionVector);
-		Intermediates.ParticleVelocity.w = length(DirectionVector);
+		const float DirectionLength = length(DirectionVector);
+		Intermediates.ParticleVelocity.xyz = DirectionLength > 0.0f ? DirectionVector / DirectionLength : float3(0.0f, 0.0f, 0.0f);
+		Intermediates.ParticleVelocity.w = DirectionLength;
 	}
 #endif
 
