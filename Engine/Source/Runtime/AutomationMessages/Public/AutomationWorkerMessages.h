@@ -134,12 +134,25 @@ struct FAutomationWorkerWorkerOffline : public FAutomationWorkerMessageBase
 };
 
 
+/** True when dispatch id A was issued after B: a signed difference, so it orders ids less than 2^31 apart across a wrap; zero is not an id. */
+inline bool IsLaterDispatchId(uint32 A, uint32 B) { return static_cast<int32>(A - B) > 0; }
+
+
 /**
  */
 USTRUCT()
 struct FAutomationWorkerPing : public FAutomationWorkerMessageBase
 {
 	GENERATED_USTRUCT_BODY()
+
+	/** Numbers the controller's pings; echoed in the pong, it tells which pongs answer pings sent after a re-send. Zero from an older controller. */
+	UPROPERTY()
+	uint32 PingSequence = 0;
+
+	/** The sender's latest fence for this worker, repeated on every message to it so a fence that was lost still takes effect: a copy of any
+	    request of the sender's up to it is ignored, and one of them running is stopped. Zero means none. */
+	UPROPERTY()
+	uint32 StopThroughDispatchId = 0;
 };
 
 
@@ -158,6 +171,10 @@ USTRUCT()
 struct FAutomationWorkerStopTestSession : public FAutomationWorkerMessageBase
 {
 	GENERATED_USTRUCT_BODY()
+
+	/** As FAutomationWorkerPing::StopThroughDispatchId. */
+	UPROPERTY()
+	uint32 StopThroughDispatchId = 0;
 };
 
 
@@ -167,6 +184,20 @@ USTRUCT()
 struct FAutomationWorkerStopTests : public FAutomationWorkerMessageBase
 {
 	GENERATED_USTRUCT_BODY()
+
+	/** Set by a controller that stops only its own requests: those up to StopThroughDispatchId, whichever is running and whichever copies
+	    arrive later. Unset from an older controller, which stops whatever runs. */
+	UPROPERTY()
+	bool bOnlyOwnRequests = false;
+
+	/** With bOnlyOwnRequests: the sender's whole run is over, so an idle executor kept from its last test may go. Unset for one request
+	    given up on. */
+	UPROPERTY()
+	bool bEndOfRun = false;
+
+	/** With bOnlyOwnRequests, the sender's fence: the last request it issued, or the one it gave up on. Zero when it has issued none. */
+	UPROPERTY()
+	uint32 StopThroughDispatchId = 0;
 };
 
 
@@ -184,6 +215,34 @@ struct FAutomationWorkerPong : public FAutomationWorkerMessageBase
 	/** Always set by a worker that fills in CurrentDispatchId. Without it, an idle worker and one too old to answer look identical. */
 	UPROPERTY()
 	bool bReportsDispatchId = false;
+
+	/** DispatchId of the last request completed for the pinging controller, or zero. Proves a start after the fact when the reply was lost. */
+	UPROPERTY()
+	uint32 LastCompletedDispatchId = 0;
+
+	/** Set by a worker that ignores a duplicate of the request it runs and answers a duplicate of a completed one from its reply. */
+	UPROPERTY()
+	bool bAnswersDuplicateRequests = false;
+
+	/** True while the worker runs any request, including one from an older controller that set no dispatch id. */
+	UPROPERTY()
+	bool bRunningATest = false;
+
+	/** True when CurrentDispatchId is the pinging controller's own request. Dispatch ids are per controller, so another's can collide with it. */
+	UPROPERTY()
+	bool bRunningYourRequest = false;
+
+	/** DispatchId of the newest request received from the pinging controller, or zero. */
+	UPROPERTY()
+	uint32 LastReceivedDispatchId = 0;
+
+	/** True once the re-sent copy of that request arrived. Both copies carry one id, so only this tells a controller its re-send got through. */
+	UPROPERTY()
+	bool bLastReceivedWasResend = false;
+
+	/** PingSequence of the ping this answers, or zero when the controller sent none. */
+	UPROPERTY()
+	uint32 PingSequence = 0;
 };
 
 
@@ -323,6 +382,18 @@ struct FAutomationWorkerRunTests : public FAutomationWorkerMessageBase
 	UPROPERTY()
 	uint32 DispatchId = 0;
 
+	/** True on the second copy of a request, sent when the first went unanswered. The worker reports in its pongs that this copy arrived. */
+	UPROPERTY()
+	bool bResend = false;
+
+	/** Seconds the controller may still ask about this request's reply after the worker last hears from it. Zero from an older controller. */
+	UPROPERTY()
+	float ReplyHoldSeconds = 0.0f;
+
+	/** As FAutomationWorkerPing::StopThroughDispatchId. */
+	UPROPERTY()
+	uint32 StopThroughDispatchId = 0;
+
 	/** Default constructor. */
 	FAutomationWorkerRunTests( ) :ExecutionCount(0), RoleIndex(0), bSendAnalytics(false), bPruneLogsOnSuccess(false) { }
 
@@ -413,6 +484,10 @@ USTRUCT()
 struct FAutomationWorkerNextNetworkCommandReply : public FAutomationWorkerMessageBase
 {
 	GENERATED_USTRUCT_BODY()
+
+	/** DispatchId of the request the command belongs to, so a cue delayed past that test does not advance the next. Zero from an older controller. */
+	UPROPERTY()
+	uint32 DispatchId = 0;
 };
 
 
