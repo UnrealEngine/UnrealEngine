@@ -60,6 +60,21 @@ const VerseInc::CExpressionBase* SAstNodeRef::Get() const
 	return Desugared->Ast.FindNode(_Id);
 }
 
+SAstNodeRef MakeAstNodeRef(const SAstNodeRef& Ancestor, const VerseInc::CExpressionBase& Node)
+{
+	const VerseInc::SAstSnippet& Ast = Ancestor._Snippet.Get()->Ast;
+
+	// What is under a node follows it in the snippet's nodes
+	int32 NodeIndex = Ast.FindNodeIndex(Ancestor._Id);
+	check(NodeIndex != INDEX_NONE);
+	while (NodeIndex < Ast._Nodes.Num() && Ast._Nodes[NodeIndex] != &Node)
+	{
+		++NodeIndex;
+	}
+	check(NodeIndex < Ast._Nodes.Num());
+	return SAstNodeRef{Ancestor._Snippet, Ast._Ids[NodeIndex]};
+}
+
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
 {
 	const FParsedSnippet* Parsed = Vst.Get();

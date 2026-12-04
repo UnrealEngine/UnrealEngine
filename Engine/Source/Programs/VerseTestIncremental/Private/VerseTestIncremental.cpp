@@ -3,6 +3,7 @@
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
 #include "Compiler/BuildQueries.h"
+#include "Compiler/DataDefinitionQueries.h"
 #include "Compiler/DeclarationQueries.h"
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
@@ -11,6 +12,8 @@
 #include "Compiler/LookupQueries.h"
 #include "Compiler/ParseQueries.h"
 #include "Compiler/ProjectQueries.h"
+#include "Compiler/TypeExpressionQueries.h"
+#include "Compiler/TypeQueries.h"
 #include "NessCtti.h"
 #include "QueryEngine/FileQueries.h"
 #include "QueryEngine/QueryArguments.h"
@@ -483,7 +486,8 @@ private:
 		PrintDesugaredProject(*ProjectHandle.Get());
 	}
 
-	// Semantic analysis through the queries, of one package. So far: what each snippet declares, and the members of each module.
+	// Semantic analysis through the queries, of one package: what each snippet declares, the type of each data definition
+	// and what its names resolve to, and the members of each module.
 	void Sema(const FString& PackageName)
 	{
 		if (ProjectFilePath.IsEmpty())
@@ -571,6 +575,11 @@ private:
 			{
 				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
 				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  member %s  built-in %s", *LexToString(Member.BuiltIn.GetContentHash()).Left(8), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
+				if (!BuiltIn.AliasType.Identity.IsZero())
+				{
+					const TQueryHandle<FType> TypeHandle = BuiltIn.AliasType;
+					UE_LOGF(LogVerseTestIncremental, Display, "        %ls  type %s", *LexToString(TypeHandle.GetContentHash()).Left(8), AsCode(*TypeHandle.Get()).AsCString());
+				}
 			}
 		}
 
@@ -627,14 +636,14 @@ private:
 		const TQueryHandle<FNameLookup> LookupHandle = QuerySession.RequestQuery(&LookupNameQuery, ProjectHandle, ModuleHandle, Name);
 		const FString Hash = LexToString(LookupHandle.GetContentHash()).Left(8);
 
-		const TArray<TQueryHandle<FModuleMember>> Candidates = LookupHandle.Get()->Candidates;
+		const TArray<FNameCandidate> Candidates = LookupHandle.Get()->Candidates;
 		if (Candidates.IsEmpty())
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: nothing", *Hash, Name.AsCString());
 		}
-		for (const TQueryHandle<FModuleMember>& Candidate : Candidates)
+		for (const FNameCandidate& Candidate : Candidates)
 		{
-			const FModuleMember& Member = *Candidate.Get();
+			const FModuleMember& Member = *Candidate.Member.Get();
 			for (const TQueryHandle<FDeclaration>& DeclarationHandle : Member.Declarations)
 			{
 				const FDeclaration& Declaration = *DeclarationHandle.Get();
@@ -652,8 +661,91 @@ private:
 		}
 	}
 
+	// One line for the definition the name means from the module, with the content hash of the resolve
+	void PrintResolved(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FModuleParts>& ModuleHandle, const uLang::CUTF8String& Name)
+	{
+		const TQueryHandle<FResolvedIdentifier> ResolvedHandle = QuerySession.RequestQuery(&ResolveIdentifierQuery, ProjectHandle, ModuleHandle, Name);
+		const FString Hash = LexToString(ResolvedHandle.GetContentHash()).Left(8);
+
+		// Copied: a request can run queries
+		const FResolvedIdentifier Resolved = *ResolvedHandle.Get();
+		if (Resolved.Kind == EResolvedKind::Declaration)
+		{
+			const FDeclaration& Declaration = *Resolved.Declaration.Get();
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  resolve %s: %s  %s", *Hash, Name.AsCString(), GetQualifiedName(Declaration).AsCString(), ToString(Declaration.Kind));
+		}
+		else if (Resolved.Kind == EResolvedKind::BuiltIn)
+		{
+			const FBuiltInDefinition& BuiltIn = *Resolved.BuiltIn.Get();
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  resolve %s: %s  built-in %s", *Hash, Name.AsCString(), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
+		}
+		else if (Resolved.Kind == EResolvedKind::Submodule)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  resolve %s: module %s", *Hash, Name.AsCString(), Resolved.Submodule.Get()->Path.AsCString());
+		}
+		else
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  resolve %s: %s", *Hash, Name.AsCString(), ToString(Resolved.Kind));
+		}
+	}
+
+	// One line for the type of a data definition, with the content hash of the query, then one for its value domain
+	void PrintDataDefinitionType(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDeclaration>& DeclarationHandle)
+	{
+		const TQueryHandle<FDataDefinitionType> TypeHandle = QuerySession.RequestQuery(&DataDefinitionTypeQuery, ProjectHandle, DeclarationHandle);
+		const FString Hash = LexToString(TypeHandle.GetContentHash()).Left(8);
+
+		// Copied: a request can run queries
+		const FDataDefinitionType Type = *TypeHandle.Get();
+		if (Type.Kind != EDataDefinitionTypeKind::HasType)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  type: not handled", *Hash);
+		}
+		else
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  type %s  negative %s", *Hash, AsCode(*Type.PositiveType.Get()).AsCString(), AsCode(*Type.NegativeType.Get()).AsCString());
+		}
+
+		if (!Type.ValueDomain.Identity.IsZero())
+		{
+			const VerseInc::CExprDefinition& Definition = static_cast<const VerseInc::CExprDefinition&>(*DeclarationHandle.Get()->Node.Get());
+			PrintTypeExpression(Type.ValueDomain, *Definition.ValueDomain().Get());
+		}
+	}
+
+	// One line for the type an expression in type position denotes, with the content hash of the type expression
+	void PrintTypeExpression(const TQueryHandle<FTypeExpression>& TypeHandle, const VerseInc::CExpressionBase& Expression)
+	{
+		int32 Row = 0;
+		int32 Column = 0;
+		if (const VerseLegacy::Verse::Vst::Node* VstNode = Expression.GetMappedVstNode().Get())
+		{
+			Row = VstNode->Whence().BeginRow() + 1;
+			Column = VstNode->Whence().BeginColumn() + 1;
+		}
+
+		const FString Hash = LexToString(TypeHandle.GetContentHash()).Left(8);
+
+		// Copied: a request can run queries
+		const FTypeExpression TypeExpression = *TypeHandle.Get();
+		if (TypeExpression.Kind != ETypeExpressionKind::IsType)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  value domain: not handled", *Hash, Row, Column);
+			return;
+		}
+
+		// The alias, as the legacy Ast has it
+		uLang::CUTF8String Alias;
+		if (!TypeExpression.Resolved.Identity.IsZero() && TypeExpression.Resolved.Get()->Kind == EResolvedKind::BuiltIn)
+		{
+			Alias = uLang::CUTF8String("  alias %s", GetQualifiedName(*TypeExpression.Resolved.Get()->BuiltIn.Get()).AsCString());
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  value domain: %s  negative %s%s", *Hash, Row, Column,
+			AsCode(*TypeExpression.PositiveType.Get()).AsCString(), AsCode(*TypeExpression.NegativeType.Get()).AsCString(), Alias.AsCString());
+	}
+
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
-	// Under a data definition, what each name of its attributes and type is found to be from the module.
+	// Under a data definition, its type and the type its value domain denotes, then what each name of its attributes and type is found to be from the module.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
 	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
@@ -686,9 +778,12 @@ private:
 				// Copied: a request can run queries
 				TArray<uLang::CUTF8String> Names;
 				GetLookedUpNames(*Declaration.Node.Get(), Names);
+
+				PrintDataDefinitionType(ProjectHandle, DeclarationHandle);
 				for (const uLang::CUTF8String& Name : Names)
 				{
 					PrintLookup(ProjectHandle, ModuleHandle, Name);
+					PrintResolved(ProjectHandle, ModuleHandle, Name);
 				}
 			}
 		}
@@ -1314,8 +1409,8 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
 		UE_LOGF(LogVerseTestIncremental, Display, "  desugar        Parse and desugar every source file through the queries, without compiling.");
-		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. So far it lists what each source file declares");
-		UE_LOGF(LogVerseTestIncremental, Display, "                 and the members of each module.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. Lists what each source file declares, the type of");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 each data definition, what its names resolve to, and the members of each module.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  legacybuild    Analyze the project with the Legacy compiler copy, which reads it from disk:");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 no query runs and the overlay is not seen. What the queries are compared with.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  legacyast <package>");

@@ -8,10 +8,12 @@
 #include "Templates/UnrealTemplate.h"
 
 // 1 - initial version
-static constexpr uint32 GBuiltInTableQueryVersion = 1;
+// 2 - an entry of a type alias has the type it names
+static constexpr uint32 GBuiltInTableQueryVersion = 2;
 
 // 1 - initial version
-static constexpr uint32 GBuiltInDefinitionQueryVersion = 1;
+// 2 - outputs the handle of the type a type alias names
+static constexpr uint32 GBuiltInDefinitionQueryVersion = 2;
 
 FBuiltInModule MakeBuiltInModule()
 {
@@ -24,16 +26,54 @@ static FBuiltInTable MakeBuiltInTable()
 	const uLang::CUTF8String ModulePath = MakeBuiltInModule().Path;
 
 	FBuiltInTable Table;
-	for (const char* Name : {"false", "true", "void", "any", "comparable", "logic", "int", "float", "rational", "char", "char32", "string", "type"})
+
+	const auto AddTypeAlias = [&Table, &ModulePath](const char* Name, const FType* Type)
 	{
-		Table.Definitions.Add(FBuiltInDefinition{ModulePath, Name, EBuiltInKind::TypeAlias});
-	}
+		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
+		Entry.ModulePath = ModulePath;
+		Entry.Name = Name;
+		Entry.Kind = EBuiltInKind::TypeAlias;
+		if (Type != nullptr)
+		{
+			Entry.bHasAliasType = true;
+			Entry.AliasType = *Type;
+		}
+	};
+	const auto AddKindAlias = [&AddTypeAlias](const char* Name, ETypeKind Kind)
+	{
+		FType Type;
+		Type.Kind = Kind;
+		AddTypeAlias(Name, &Type);
+	};
+
+	AddKindAlias("false", ETypeKind::False);
+	AddKindAlias("true", ETypeKind::True);
+	AddKindAlias("void", ETypeKind::Void);
+	AddKindAlias("any", ETypeKind::Any);
+	AddKindAlias("comparable", ETypeKind::Comparable);
+	AddKindAlias("logic", ETypeKind::Logic);
+	AddKindAlias("rational", ETypeKind::Rational);
+	AddKindAlias("char", ETypeKind::Char8);
+	AddKindAlias("char32", ETypeKind::Char32);
+
+	const FType IntType = MakeIntType();
+	AddTypeAlias("int", &IntType);
+	const FType FloatType = MakeFloatType();
+	AddTypeAlias("float", &FloatType);
+
+	// TODO: `string` is the array of `char`, and `type` is the type of types from `false` to `any` (_stringAlias, _typeAlias in PopulateCoreAPI)
+	AddTypeAlias("string", nullptr);
+	AddTypeAlias("type", nullptr);
+
 	for (const char* Name : {"public", "private", "protected", "internal", "scoped", "epic_internal"})
 	{
-		Table.Definitions.Add(FBuiltInDefinition{ModulePath, Name, EBuiltInKind::AccessLevel});
+		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
+		Entry.ModulePath = ModulePath;
+		Entry.Name = Name;
+		Entry.Kind = EBuiltInKind::AccessLevel;
 	}
 
-	Table.Definitions.Sort([](const FBuiltInDefinition& A, const FBuiltInDefinition& B) { return A.Name < B.Name; });
+	Table.Definitions.Sort([](const FBuiltInTableEntry& A, const FBuiltInTableEntry& B) { return A.Name < B.Name; });
 	return Table;
 }
 
@@ -68,10 +108,17 @@ void BuiltInDefinitionQuery(IQueryContext& Context, TOutputHandle<FBuiltInDefini
 {
 	const FBuiltInTable* Table = Context.Execute(BuiltInTableQuery).Get();
 
-	const FBuiltInDefinition* Found = Table->Definitions.FindByPredicate([&Name](const FBuiltInDefinition& Definition) { return Definition.Name == Name; });
+	const FBuiltInTableEntry* Found = Table->Definitions.FindByPredicate([&Name](const FBuiltInTableEntry& Entry) { return Entry.Name == Name; });
 	check(Found != nullptr);
 
-	FBuiltInDefinition Definition = *Found;
+	FBuiltInDefinition Definition;
+	Definition.ModulePath = Found->ModulePath;
+	Definition.Name = Found->Name;
+	Definition.Kind = Found->Kind;
+	if (Found->bHasAliasType)
+	{
+		Definition.AliasType = InternType(Context, Found->AliasType);
+	}
 	OutHandle.Finalize(MoveTemp(Definition));
 }
 

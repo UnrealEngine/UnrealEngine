@@ -38,6 +38,7 @@ public:
 		, BaseIdentity(MakeBaseIdentity(InName, DescribeSignature<TOutput, TInputs...>()))
 		, Function(reinterpret_cast<UPTRINT>(InFunction))
 		, Invoke(&InvokeFunction<TOutput, TInputs...>)
+		, GetArgumentsSchemaHash(&HashArgumentsSchema<TInputs...>)
 	{
 	}
 
@@ -65,7 +66,8 @@ public:
 	uint32 GetVersion() const { return Version; }
 	EQueryValidation GetValidation() const { return Validation; }
 
-	// Hash of the version, and of the type name and saved bytes of each struct of data. Not part of the identity.
+	// Hash of the version, of the schema of the arguments, and of the type name, schema and saved bytes of each struct
+	// of data. Not part of the identity.
 	// A result is reused only while this is what it was when the query ran.
 	const FIoHash& GetReuseResult() const;
 
@@ -109,7 +111,24 @@ private:
 		LoadedArguments.Values.ApplyAfter(reinterpret_cast<void (*)(IQueryContext&, TOutput, TInputs...)>(Function), Context, OutHandle);
 	}
 
+	// See HashNessSchema. Zero for a query with no inputs.
+	template <typename... TInputs>
+	static FIoHash HashArgumentsSchema()
+	{
+		if constexpr (sizeof...(TInputs) > 0)
+		{
+			return HashNessSchema<TQueryArguments<std::decay_t<TInputs>...>>();
+		}
+		else
+		{
+			return FIoHash();
+		}
+	}
+
 	static FIoHash MakeBaseIdentity(const ANSICHAR* Name, const FString& Signature);
+
+	// Of the query's TQueryArguments: the structs and enums its inputs are saved as
+	FIoHash (*const GetArgumentsSchemaHash)();
 
 	void AddDataBytes(const FDataItemType* Type, TArray64<uint8>&& Bytes);
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Compiler/TypeQueries.h"
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
@@ -22,6 +23,29 @@ NESS_REFLECT_ENUM(, EBuiltInKind, TypeAlias, AccessLevel);
 
 const char* ToString(EBuiltInKind Kind);
 
+// A built-in definition as the table has it
+struct FBuiltInTableEntry
+{
+	// Verse path of the module it is in, as "/Verse.org/Verse"
+	uLang::CUTF8String ModulePath;
+
+	uLang::CUTF8String Name;
+
+	EBuiltInKind Kind = EBuiltInKind::TypeAlias;
+
+	// Of a type alias: AliasType is the type it names. False for `string` and `type` so far.
+	bool bHasAliasType = false;
+	FType AliasType;
+};
+NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, bHasAliasType, AliasType);
+
+struct FBuiltInTable
+{
+	// Sorted by name
+	TArray<FBuiltInTableEntry> Definitions;
+};
+NESS_REFLECT_STRUCT(, FBuiltInTable, void, Definitions);
+
 // A definition that no source file declares
 struct FBuiltInDefinition
 {
@@ -31,15 +55,11 @@ struct FBuiltInDefinition
 	uLang::CUTF8String Name;
 
 	EBuiltInKind Kind = EBuiltInKind::TypeAlias;
-};
-NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind);
 
-struct FBuiltInTable
-{
-	// Sorted by name
-	TArray<FBuiltInDefinition> Definitions;
+	// The type a type alias names, null if the definition has none
+	TQueryHandle<FType> AliasType;
 };
-NESS_REFLECT_STRUCT(, FBuiltInTable, void, Definitions);
+NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, AliasType);
 
 // The module every built-in definition is in
 struct FBuiltInModule

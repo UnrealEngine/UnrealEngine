@@ -41,6 +41,9 @@ struct SAstNodeRef
 };
 NESS_REFLECT_STRUCT(, SAstNodeRef, void, _Snippet, _Id);
 
+// The ref of Node, a node under Ancestor
+SAstNodeRef MakeAstNodeRef(const SAstNodeRef& Ancestor, const VerseInc::CExpressionBase& Node);
+
 // The Ast of one snippet. Vst is the parse or filter output, and Settings are those of the snippet's package.
 // A Vst with errors is not desugared.
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings);

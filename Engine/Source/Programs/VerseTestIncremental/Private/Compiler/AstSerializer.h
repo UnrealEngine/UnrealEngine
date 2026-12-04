@@ -47,9 +47,12 @@ struct SAstSnippet
 	// Null if the snippet has no such node
 	const CExpressionBase* FindNode(const SAstNodeId& Id) const;
 
+	// Position in _Nodes, INDEX_NONE if the snippet has no such node
+	int32 FindNodeIndex(const SAstNodeId& Id) const;
+
 	uLang::TSPtr<CExprSnippet> _Root;
 
-	// Every node under _Root, in the order they are saved
+	// Every node under _Root, in the order they are saved: a node, then what is under it
 	::TArray<const CExpressionBase*> _Nodes;
 
 	// The id of each of _Nodes. Not saved: they are worked out from the tree and _DefinitionNames.
@@ -72,7 +75,7 @@ struct SAstSnippet
 		int32 _NodeIndex = 0;
 	};
 
-	// Sorted by id, for FindNode. Not saved.
+	// Sorted by id, for FindNodeIndex. Not saved.
 	::TArray<SIdIndex> _NodesById;
 };
 

@@ -53,10 +53,10 @@ For `Base<public>:int = 10`.
 | # | Piece | State |
 |---|---|---|
 | 0 | Declaration of `Base`, and the member list of its module | done |
-| 1 | Built-in definitions no source file declares (`int`, `public`), behind a query | done: names and kinds, no types |
+| 1 | Built-in definitions no source file declares (`int`, `public`), behind a query | done: names and kinds; the type of each type alias but `string` and `type` |
 | 2 | Name entry per (scope, name) | done for a module scope |
-| 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope, nothing chosen |
-| 4 | Type of a data definition: resolve `int` | not started |
+| 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope; the definition is chosen when there is only one |
+| 4 | Type of a data definition: resolve `int` | done for a module's data definition whose value domain is a built-in type alias, not `var` or `live`: types are handles (`TypeQueries.h`), the value domain denotes a type (`TypeExpressionQueries.h`), the definition takes it (`DataDefinitionQueries.h`) |
 | 5 | Access level of a definition: resolve `<public>` | not started |
 | 6 | Initializer: type `10` against the definition's type | not started |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | not started |
@@ -82,8 +82,12 @@ Queries:
 8ef86610  module /incremental.test/Minimal/Main, 1 parts
 c00fdc5b  .../TestProjects/Minimal/Main/Main.verse
   26c501b8  5:1  data  Base
-    e0486dd3  lookup public: (/Verse.org/Verse:)public  built-in access level
-    db67df8c  lookup int: (/Verse.org/Verse:)int  built-in type alias
+    cc5392ec  type int  negative int
+      f28d3174  5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
+    1dd17110  lookup public: (/Verse.org/Verse:)public  built-in access level
+    5ba74618  resolve public: (/Verse.org/Verse:)public  built-in access level
+    6d1141ef  lookup int: (/Verse.org/Verse:)int  built-in type alias
+    0c245fb8  resolve int: (/Verse.org/Verse:)int  built-in type alias
   2d2b3e80  name Base
     member (/incremental.test/Minimal/Main:)Base  data
 ```
@@ -92,17 +96,20 @@ And from `sema Verse/Verse`, two of the 19 built-in members of `/Verse.org/Verse
 
 ```
 caa6423b  name int
-  c91bb04e  member (/Verse.org/Verse:)int  built-in type alias
+  f1540ad6  member (/Verse.org/Verse:)int  built-in type alias
+    00ed7c16  type int
 ff8e6869  name public
-  6c8ff4a1  member (/Verse.org/Verse:)public  built-in access level
+  b7060785  member (/Verse.org/Verse:)public  built-in access level
 ```
 
-The lookups find the definitions `int` and `public` mean. Nothing gives `Base` a type or an access level from them yet, so the table below is unchanged.
+`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, and `Base` has that type. Nothing gives `Base` an access level yet, and the initializer is not looked at. A clean `sema Main` runs 497 queries.
 
 | Legacy fact | `sema` |
 |---|---|
 | Data definition at 5:1 | same |
 | `(/incremental.test/Minimal/Main:)Base` | same |
-| Type `int`, from the alias `(/Verse.org/Verse:)int` | nothing |
+| Value domain at 5:14 is the alias `(/Verse.org/Verse:)int` | same |
+| Type `int` of the definition | same |
+| Type `int` of its element `Base` at 5:1 | same: the one `type` line, there is no separate fact for the element |
 | Initializer `10` as `type{10}`, invoked to `int` | nothing |
 | Access level from `<public>` (read, not in the Ast) | nothing |

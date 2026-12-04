@@ -62,10 +62,16 @@ void FQueryRegistration::Close()
 
 	FIoHashBuilder Builder;
 	Builder.Update(&Version, sizeof(Version));
+
+	// A saved argument or struct of data means what its schema says, enumerators included
+	const FIoHash ArgumentsSchema = GetArgumentsSchemaHash();
+	Builder.Update(ArgumentsSchema.GetBytes(), sizeof(FIoHash::ByteArray));
 	for (const FData& Entry : Data)
 	{
 		const FTCHARToUTF8 TypeName(*Entry.Type->GetTypeName());
 		Builder.Update(TypeName.Get(), static_cast<uint64>(TypeName.Length()));
+		const FIoHash DataSchema = Entry.Type->GetSchemaHash();
+		Builder.Update(DataSchema.GetBytes(), sizeof(FIoHash::ByteArray));
 		Builder.Update(Entry.Bytes.GetData(), static_cast<uint64>(Entry.Bytes.Num()));
 	}
 	ReuseResult = Builder.Finalize();

@@ -1194,8 +1194,14 @@ SAstSnippet::SAstSnippet(const uLang::TSRef<CExprSnippet>& Root, const CAstNameL
 
 const CExpressionBase* SAstSnippet::FindNode(const SAstNodeId& Id) const
 {
+	const int32 NodeIndex = FindNodeIndex(Id);
+	return NodeIndex != INDEX_NONE ? _Nodes[NodeIndex] : nullptr;
+}
+
+int32 SAstSnippet::FindNodeIndex(const SAstNodeId& Id) const
+{
 	const int32 Index = ::Algo::LowerBoundBy(_NodesById, Id._Hash, [](const SIdIndex& Entry) { return Entry._Hash; });
-	return _NodesById.IsValidIndex(Index) && _NodesById[Index]._Hash == Id._Hash ? _Nodes[_NodesById[Index]._NodeIndex] : nullptr;
+	return _NodesById.IsValidIndex(Index) && _NodesById[Index]._Hash == Id._Hash ? _NodesById[Index]._NodeIndex : INDEX_NONE;
 }
 
 ::TArray64<uint8> SaveAstSnippet(const SAstSnippet& Snippet)

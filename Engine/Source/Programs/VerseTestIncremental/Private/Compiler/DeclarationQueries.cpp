@@ -417,7 +417,7 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 
 	if (Parts->Path == Context.GetQueryData<FBuiltInModule>()->Path)
 	{
-		for (const FBuiltInDefinition& BuiltIn : Context.Execute(BuiltInTableQuery).Get()->Definitions)
+		for (const FBuiltInTableEntry& BuiltIn : Context.Execute(BuiltInTableQuery).Get()->Definitions)
 		{
 			FindOrAddMember(Result.Members, BuiltIn.Name).BuiltIn = Context.Execute(BuiltInDefinitionQuery, BuiltIn.Name);
 		}
