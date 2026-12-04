@@ -13,6 +13,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
@@ -86,6 +87,29 @@ static bool EnsureAssetsLoaded()
 	return true;
 }
 
+// A host that doesn't search all assets at startup only knows the paths it has scanned, so a package that is on disk
+// but unknown to the registry is scanned when it is first asked for. PackageName is the package to scan; without it,
+// the package is taken from the object path, which names an external object's outer package rather than its own.
+static FAssetData GetAssetByObjectPath(IAssetRegistry& AssetRegistry, const FString& ObjectPath, const FString& PackageName = FString())
+{
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	if (!AssetData.IsValid() && !AssetRegistry.IsSearchAllAssets())
+	{
+		// The scan finds the package's file from its name, and skips a package that doesn't exist
+		AssetRegistry.ScanFilesSynchronous({ PackageName.IsEmpty() ? FPackageName::ObjectPathToPackageName(ObjectPath) : PackageName });
+		AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	}
+	return AssetData;
+}
+
+static void ScanUnsearchedPath(IAssetRegistry& AssetRegistry, const FString& PackagePath)
+{
+	if (!AssetRegistry.IsSearchAllAssets())
+	{
+		AssetRegistry.ScanPathsSynchronous({ PackagePath });
+	}
+}
+
 static TValueOrError<FAssetData, FString> FindAssetDataFromAnyPath(const FString& AnyAssetPath)
 {
 	FString FailureReason;
@@ -96,7 +120,7 @@ static TValueOrError<FAssetData, FString> FindAssetDataFromAnyPath(const FString
 	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	FAssetData AssetData = GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 	if (!AssetData.IsValid())
 	{
 		ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AnyAssetPath, FailureReason);
@@ -105,7 +129,7 @@ static TValueOrError<FAssetData, FString> FindAssetDataFromAnyPath(const FString
 			return MakeError(FailureReason);
 		}
 
-		AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+		AssetData = GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 		if (!AssetData.IsValid())
 		{
 			return MakeError(FString::Printf(TEXT("The AssetData '%s' could not be found in the Asset Registry."), *ObjectPath));
@@ -157,9 +181,8 @@ static TError<FString> IsARegisteredAsset(UObject* Object, bool bAllowSkipBrowsa
 		return MakeError(FString::Printf(TEXT("The object '%s' is not an asset."), *Object->GetName()));
 	}
 
-	FSoftObjectPath ObjectPath = FSoftObjectPath(Object);
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(ObjectPath);
+	FAssetData AssetData = GetAssetByObjectPath(AssetRegistryModule.Get(), Object->GetPathName(), Object->GetPackage()->GetName());
 	if (!AssetData.IsValid())
 	{
 		return MakeError(FString::Printf(TEXT("The AssetData '%s' could not be found in the Asset Registry."), *Object->GetPathName()));
@@ -181,6 +204,7 @@ static TError<FString> EnumerateAssetsInDirectory(const FString& AnyPathDirector
 	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	ScanUnsearchedPath(AssetRegistryModule.Get(), OutDirectoryPath);
 	if (!AssetRegistryModule.Get().GetAssetsByPath(*OutDirectoryPath, OutResult, bRecursive))
 	{
 		return MakeError(FString::Printf(TEXT("Could not get assets from path '%s'"), *OutDirectoryPath));
@@ -558,7 +582,7 @@ bool UEditorAssetSubsystem::DoesAssetExist(const FString& AssetPath)
 	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	FAssetData AssetData = UE::EditorAssetUtils::GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 	if (!AssetData.IsValid())
 	{
 		ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
@@ -568,7 +592,7 @@ bool UEditorAssetSubsystem::DoesAssetExist(const FString& AssetPath)
 			return false;
 		}
 
-		AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+		AssetData = UE::EditorAssetUtils::GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 		if (!AssetData.IsValid())
 		{
 			return false;
@@ -599,7 +623,7 @@ bool UEditorAssetSubsystem::DoAssetsExist(const TArray<FString>& AssetPaths)
 			return false;
 		}
 
-		FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+		FAssetData AssetData = UE::EditorAssetUtils::GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 		if (!AssetData.IsValid())
 		{
 			ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(Path, FailureReason);
@@ -609,7 +633,7 @@ bool UEditorAssetSubsystem::DoAssetsExist(const TArray<FString>& AssetPaths)
 				return false;
 			}
 
-			AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+			AssetData = UE::EditorAssetUtils::GetAssetByObjectPath(AssetRegistryModule.Get(), ObjectPath);
 			if (!AssetData.IsValid())
 			{
 				return false;
@@ -949,6 +973,7 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 
 	TArray<FAssetData> AssetDatas;
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	UE::EditorAssetUtils::ScanUnsearchedPath(AssetRegistryModule.Get(), ValidDirectoryPath);
 	if (!AssetRegistryModule.Get().GetAssetsByPath(*ValidDirectoryPath, AssetDatas, true))
 	{
 		UE_LOGF(LogEditorAssetSubsystem, Error, "DeleteDirectory failed: Could not get asset data for the directory '%ls'", *ValidDirectoryPath);
