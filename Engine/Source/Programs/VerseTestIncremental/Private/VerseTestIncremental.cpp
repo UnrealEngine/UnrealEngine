@@ -2,6 +2,7 @@
 
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
+#include "Compiler/AccessLevelQueries.h"
 #include "Compiler/BuildQueries.h"
 #include "Compiler/DataDefinitionQueries.h"
 #include "Compiler/DeclarationQueries.h"
@@ -189,6 +190,10 @@ public:
 		else if (Command == TEXT("sema"))
 		{
 			Sema(Arguments.TrimQuotes());
+		}
+		else if (Command == TEXT("semacompare"))
+		{
+			SemaCompare(Arguments.TrimQuotes());
 		}
 		else if (Command == TEXT("legacybuild"))
 		{
@@ -496,6 +501,8 @@ private:
 			return;
 		}
 
+		SemaFacts.Reset();
+
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
 		BeginQuerySession();
@@ -630,6 +637,101 @@ private:
 		AddIdentifier(Definition.ValueDomain().Get());
 	}
 
+	void AddSemaFact(const FSemaFact& Place, const uLang::CUTF8String& Text)
+	{
+		FSemaFact& Fact = SemaFacts.Add_GetRef(Place);
+		Fact.Text = Text;
+	}
+
+	static bool IsFactBefore(const FSemaFact& A, const FSemaFact& B)
+	{
+		if (A.Path != B.Path)
+		{
+			return A.Path < B.Path;
+		}
+		if (A.Row != B.Row)
+		{
+			return A.Row < B.Row;
+		}
+		if (A.Column != B.Column)
+		{
+			return A.Column < B.Column;
+		}
+		return A.Text < B.Text;
+	}
+
+	// `sema` of one package, then each fact of its data definitions next to the Legacy compiler's of the last `legacybuild`
+	void SemaCompare(const FString& PackageName)
+	{
+		if (!LegacyBuild.HasProgram())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built by the Legacy compiler yet. Use `legacybuild` first.");
+			return;
+		}
+
+		TArray<FSemaFact> LegacyFacts;
+		if (!LegacyBuild.ListFacts(ToUtf8String(PackageName), LegacyFacts))
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Usage: semacompare <package>, where package is one of:");
+			for (const uLang::CUTF8String& Name : LegacyBuild.GetPackageNames())
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %s", Name.AsCString());
+			}
+			return;
+		}
+
+		Sema(PackageName);
+
+		UE_LOGF(LogVerseTestIncremental, Display, "  Data definitions, compared with the Legacy compiler:");
+		if (FileSystem->HasOverlay())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "  An overlay is set, which the Legacy compiler does not see: the two sides are not of the same source.");
+		}
+
+		LegacyFacts.Sort(&IsFactBefore);
+		SemaFacts.Sort(&IsFactBefore);
+
+		const uLang::CUTF8String* Path = nullptr;
+		const auto PrintFact = [&Path](const char* Side, const FSemaFact& Fact)
+		{
+			if (Path == nullptr || *Path != Fact.Path)
+			{
+				Path = &Fact.Path;
+				UE_LOGF(LogVerseTestIncremental, Display, "    %s", Fact.Path.AsCString());
+			}
+			UE_LOGF(LogVerseTestIncremental, Display, "      %-12s  %d:%d  %s", Side, Fact.Row, Fact.Column, Fact.Text.AsCString());
+		};
+
+		int32 NumSame = 0;
+		int32 NumQueriesOnly = 0;
+		int32 LegacyIndex = 0;
+		int32 SemaIndex = 0;
+		while (LegacyIndex < LegacyFacts.Num() || SemaIndex < SemaFacts.Num())
+		{
+			const bool bHasLegacy = LegacyIndex < LegacyFacts.Num();
+			const bool bHasQueries = SemaIndex < SemaFacts.Num();
+			if (bHasLegacy && (!bHasQueries || IsFactBefore(LegacyFacts[LegacyIndex], SemaFacts[SemaIndex])))
+			{
+				PrintFact("legacy only", LegacyFacts[LegacyIndex]);
+				++LegacyIndex;
+			}
+			else if (bHasQueries && (!bHasLegacy || IsFactBefore(SemaFacts[SemaIndex], LegacyFacts[LegacyIndex])))
+			{
+				PrintFact("queries only", SemaFacts[SemaIndex]);
+				++NumQueriesOnly;
+				++SemaIndex;
+			}
+			else
+			{
+				PrintFact("same", LegacyFacts[LegacyIndex]);
+				++NumSame;
+				++LegacyIndex;
+				++SemaIndex;
+			}
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "  %d of %d Legacy facts are the same, %d are only from the queries", NumSame, LegacyFacts.Num(), NumQueriesOnly);
+	}
+
 	// One line per candidate of the name looked up from the module, each with the content hash of the lookup
 	void PrintLookup(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FModuleParts>& ModuleHandle, const uLang::CUTF8String& Name)
 	{
@@ -690,38 +792,49 @@ private:
 	}
 
 	// One line for the type of a data definition, with the content hash of the query, then one for its value domain
-	void PrintDataDefinitionType(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDeclaration>& DeclarationHandle)
+	void PrintDataDefinitionType(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDeclaration>& DeclarationHandle, const FSemaFact& Place)
 	{
 		const TQueryHandle<FDataDefinitionType> TypeHandle = QuerySession.RequestQuery(&DataDefinitionTypeQuery, ProjectHandle, DeclarationHandle);
 		const FString Hash = LexToString(TypeHandle.GetContentHash()).Left(8);
 
 		// Copied: a request can run queries
 		const FDataDefinitionType Type = *TypeHandle.Get();
-		if (Type.Kind != EDataDefinitionTypeKind::HasType)
-		{
-			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  type: not handled", *Hash);
-		}
-		else
-		{
-			UE_LOGF(LogVerseTestIncremental, Display, "      %ls  type %s  negative %s", *Hash, AsCode(*Type.PositiveType.Get()).AsCString(), AsCode(*Type.NegativeType.Get()).AsCString());
-		}
+		const uLang::CUTF8String Text = Type.Kind != EDataDefinitionTypeKind::HasType
+			? uLang::CUTF8String("type: not handled")
+			: uLang::CUTF8String("type %s  negative %s", AsCode(*Type.PositiveType.Get()).AsCString(), AsCode(*Type.NegativeType.Get()).AsCString());
+		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %s", *Hash, Text.AsCString());
+		AddSemaFact(Place, Text);
 
 		if (!Type.ValueDomain.Identity.IsZero())
 		{
 			const VerseInc::CExprDefinition& Definition = static_cast<const VerseInc::CExprDefinition&>(*DeclarationHandle.Get()->Node.Get());
-			PrintTypeExpression(Type.ValueDomain, *Definition.ValueDomain().Get());
+			PrintTypeExpression(Type.ValueDomain, *Definition.ValueDomain().Get(), Place);
 		}
 	}
 
-	// One line for the type an expression in type position denotes, with the content hash of the type expression
-	void PrintTypeExpression(const TQueryHandle<FTypeExpression>& TypeHandle, const VerseInc::CExpressionBase& Expression)
+	// One line for the access level of a definition, with the content hash of the query
+	void PrintDefinitionAccessLevel(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDeclaration>& DeclarationHandle, const FSemaFact& Place)
 	{
-		int32 Row = 0;
-		int32 Column = 0;
+		const TQueryHandle<FDefinitionAccessLevel> AccessHandle = QuerySession.RequestQuery(&DefinitionAccessLevelQuery, ProjectHandle, DeclarationHandle);
+		const FString Hash = LexToString(AccessHandle.GetContentHash()).Left(8);
+
+		const FDefinitionAccessLevel Access = *AccessHandle.Get();
+		const uLang::CUTF8String Text = Access.Kind != EDefinitionAccessLevelKind::HasLevel
+			? uLang::CUTF8String("access: not handled")
+			: uLang::CUTF8String("access %s%s", ToString(Access.Level), Access.bStated ? "" : "  default");
+		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %s", *Hash, Text.AsCString());
+		AddSemaFact(Place, Text);
+	}
+
+	// One line for the type an expression in type position denotes, with the content hash of the type expression
+	void PrintTypeExpression(const TQueryHandle<FTypeExpression>& TypeHandle, const VerseInc::CExpressionBase& Expression, const FSemaFact& Definition)
+	{
+		FSemaFact Place;
+		Place.Path = Definition.Path;
 		if (const VerseLegacy::Verse::Vst::Node* VstNode = Expression.GetMappedVstNode().Get())
 		{
-			Row = VstNode->Whence().BeginRow() + 1;
-			Column = VstNode->Whence().BeginColumn() + 1;
+			Place.Row = VstNode->Whence().BeginRow() + 1;
+			Place.Column = VstNode->Whence().BeginColumn() + 1;
 		}
 
 		const FString Hash = LexToString(TypeHandle.GetContentHash()).Left(8);
@@ -730,7 +843,8 @@ private:
 		const FTypeExpression TypeExpression = *TypeHandle.Get();
 		if (TypeExpression.Kind != ETypeExpressionKind::IsType)
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  value domain: not handled", *Hash, Row, Column);
+			UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  value domain: not handled", *Hash, Place.Row, Place.Column);
+			AddSemaFact(Place, "value domain: not handled");
 			return;
 		}
 
@@ -740,12 +854,14 @@ private:
 		{
 			Alias = uLang::CUTF8String("  alias %s", GetQualifiedName(*TypeExpression.Resolved.Get()->BuiltIn.Get()).AsCString());
 		}
-		UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  value domain: %s  negative %s%s", *Hash, Row, Column,
+		const uLang::CUTF8String Text("value domain: %s  negative %s%s",
 			AsCode(*TypeExpression.PositiveType.Get()).AsCString(), AsCode(*TypeExpression.NegativeType.Get()).AsCString(), Alias.AsCString());
+		UE_LOGF(LogVerseTestIncremental, Display, "        %ls  %d:%d  %s", *Hash, Place.Row, Place.Column, Text.AsCString());
+		AddSemaFact(Place, Text);
 	}
 
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
-	// Under a data definition, its type and the type its value domain denotes, then what each name of its attributes and type is found to be from the module.
+	// Under a data definition, its type and the type its value domain denotes, its access level, then what each name of its attributes and type is found to be from the module.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
 	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
@@ -779,7 +895,16 @@ private:
 				TArray<uLang::CUTF8String> Names;
 				GetLookedUpNames(*Declaration.Node.Get(), Names);
 
-				PrintDataDefinitionType(ProjectHandle, DeclarationHandle);
+				// The facts `semacompare` has the Legacy compiler's side of
+				FSemaFact Place;
+				Place.Path = Root->_Path;
+				Place.Row = Row;
+				Place.Column = Column;
+				AddSemaFact(Place, uLang::CUTF8String("%s%s%s  %s", Declaration.bVar ? "var " : "", Declaration.bLive ? "live " : "", ToString(Declaration.Kind), Declaration.Name.AsCString()));
+				AddSemaFact(Place, uLang::CUTF8String("qualified %s", GetQualifiedName(Declaration).AsCString()));
+
+				PrintDataDefinitionType(ProjectHandle, DeclarationHandle, Place);
+				PrintDefinitionAccessLevel(ProjectHandle, DeclarationHandle, Place);
 				for (const uLang::CUTF8String& Name : Names)
 				{
 					PrintLookup(ProjectHandle, ModuleHandle, Name);
@@ -1415,6 +1540,9 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 no query runs and the overlay is not seen. What the queries are compared with.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  legacyast <package>");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Print the Ast the Legacy analyzer left of one package of the last `legacybuild`.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  semacompare <package>");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 `sema`, then each fact of the package's data definitions next to what the Legacy analyzer");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 found in the last `legacybuild`: same, legacy only, or queries only.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
@@ -1457,6 +1585,9 @@ private:
 	// The Legacy compiler copy's last analysis of the open project
 	FLegacyBuild LegacyBuild;
 	bool bLegacyBuildFailed = false;
+
+	// What the last `sema` found of each data definition
+	TArray<FSemaFact> SemaFacts;
 };
 
 static void PrintUsage()

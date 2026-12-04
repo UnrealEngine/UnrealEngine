@@ -23,6 +23,21 @@ NESS_REFLECT_ENUM(, EBuiltInKind, TypeAlias, AccessLevel);
 
 const char* ToString(EBuiltInKind Kind);
 
+// Who can access a definition, as SAccessLevel::EKind of the legacy compiler
+enum class EAccessLevel : uint8
+{
+	Public,
+	Internal,
+	Protected,
+	Private,
+	Scoped,
+	EpicInternal,
+};
+NESS_REFLECT_ENUM(, EAccessLevel, Public, Internal, Protected, Private, Scoped, EpicInternal);
+
+// As SAccessLevel::KindAsCString: "public", "epic_internal"
+const char* ToString(EAccessLevel Level);
+
 // A built-in definition as the table has it
 struct FBuiltInTableEntry
 {
@@ -36,8 +51,11 @@ struct FBuiltInTableEntry
 	// Of a type alias: AliasType is the type it names. False for `string` and `type` so far.
 	bool bHasAliasType = false;
 	FType AliasType;
+
+	// Of an access level: the level it sets
+	EAccessLevel AccessLevel = EAccessLevel::Public;
 };
-NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, bHasAliasType, AliasType);
+NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, bHasAliasType, AliasType, AccessLevel);
 
 struct FBuiltInTable
 {
@@ -58,8 +76,11 @@ struct FBuiltInDefinition
 
 	// The type a type alias names, null if the definition has none
 	TQueryHandle<FType> AliasType;
+
+	// Of an access level: the level it sets
+	EAccessLevel AccessLevel = EAccessLevel::Public;
 };
-NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, AliasType);
+NESS_REFLECT_STRUCT(, FBuiltInDefinition, void, ModulePath, Name, Kind, AliasType, AccessLevel);
 
 // The module every built-in definition is in
 struct FBuiltInModule

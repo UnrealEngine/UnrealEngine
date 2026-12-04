@@ -54,6 +54,8 @@ public:
 		Overlay = OverlayDirectory;
 	}
 
+	bool HasOverlay() const { return Overlay.IsFilled(); }
+
 	void ClearOverlay()
 	{
 		OverlayBase.Reset();

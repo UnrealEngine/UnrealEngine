@@ -9,11 +9,17 @@
 #include "Compiler/Legacy/HostServices/FileSystem.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "Compiler/Legacy/Semantics/AccessLevel.h"
 #include "Compiler/Legacy/Semantics/AstPrinter.h"
+#include "Compiler/Legacy/Semantics/DataDefinition.h"
+#include "Compiler/Legacy/Semantics/Definition.h"
 #include "Compiler/Legacy/Semantics/Expression.h"
 #include "Compiler/Legacy/Semantics/SemanticProgram.h"
+#include "Compiler/Legacy/Semantics/SemanticTypes.h"
 #include "Compiler/Legacy/SourceProject/SourceFileProject.h"
 #include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/Semantics/TypeAlias.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 #include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
 struct FLegacyBuild::FImpl
@@ -118,5 +124,97 @@ bool FLegacyBuild::PrintAst(const uLang::CUTF8String& PackageName, uLang::CUTF8S
 	}
 
 	OutText = VerseLegacy::PrintAst(Program, *Package);
+	return true;
+}
+
+// The facts of one data definition, each in the text `sema` prints the same fact in
+static void ListDataDefinitionFacts(const VerseLegacy::CSemanticProgram& Program, const uLang::CUTF8String& Path, const VerseLegacy::CExprDataDefinition& Definition, TArray<FSemaFact>& OutFacts)
+{
+	const auto AddFact = [&Path, &OutFacts](const VerseLegacy::CExpressionBase& Node, uLang::CUTF8String Text)
+	{
+		FSemaFact& Fact = OutFacts.AddDefaulted_GetRef();
+		Fact.Path = Path;
+		if (const VerseLegacy::Verse::Vst::Node* VstNode = Node.GetMappedVstNode())
+		{
+			Fact.Row = VstNode->Whence().BeginRow() + 1;
+			Fact.Column = VstNode->Whence().BeginColumn() + 1;
+		}
+		Fact.Text = MoveTemp(Text);
+	};
+
+	const VerseLegacy::CDataDefinition& DataMember = *Definition._DataMember;
+
+	AddFact(Definition, uLang::CUTF8String("%s%sdata  %s", DataMember.IsVar() ? "var " : "", DataMember.IsLive() ? "live " : "", DataMember.AsNameCString()));
+	AddFact(Definition, uLang::CUTF8String("qualified %s", VerseLegacy::GetQualifiedNameString(DataMember).AsCString()));
+
+	if (DataMember.GetType() != nullptr && DataMember._NegativeType != nullptr)
+	{
+		AddFact(Definition, uLang::CUTF8String("type %s  negative %s", DataMember.GetType()->AsCode().AsCString(), DataMember._NegativeType->AsCode().AsCString()));
+	}
+
+	if (const VerseLegacy::CExpressionBase* ValueDomain = Definition.ValueDomain().Get())
+	{
+		uLang::CUTF8String Alias;
+		if (ValueDomain->GetNodeType() == VerseLegacy::EAstNodeType::Identifier_TypeAlias)
+		{
+			const VerseLegacy::CTypeAlias& TypeAlias = static_cast<const VerseLegacy::CExprIdentifierTypeAlias&>(*ValueDomain)._TypeAlias;
+			Alias = uLang::CUTF8String("  alias %s", VerseLegacy::GetQualifiedNameString(TypeAlias).AsCString());
+		}
+
+		const VerseLegacy::CTypeBase* ResultType = ValueDomain->GetResultType(Program);
+		const VerseLegacy::CTypeType* TypeType = ResultType != nullptr ? ResultType->GetNormalType().AsNullable<VerseLegacy::CTypeType>() : nullptr;
+		if (TypeType != nullptr)
+		{
+			AddFact(*ValueDomain, uLang::CUTF8String("value domain: %s  negative %s%s", TypeType->PositiveType()->AsCode().AsCString(), TypeType->NegativeType()->AsCode().AsCString(), Alias.AsCString()));
+		}
+		else
+		{
+			AddFact(*ValueDomain, uLang::CUTF8String("value domain: not a type%s", Alias.AsCString()));
+		}
+	}
+
+	AddFact(Definition, uLang::CUTF8String("access %s%s",
+		VerseLegacy::SAccessLevel::KindAsCString(DataMember.DerivedAccessLevel()._Kind),
+		DataMember.SelfAccessLevel().IsSet() ? "" : "  default"));
+}
+
+// The top-level members of the snippets under Members: of a package, or of a directory module of one
+static void ListMemberFacts(const VerseLegacy::CSemanticProgram& Program, const VerseLegacy::CMemberDefinitions& Members, TArray<FSemaFact>& OutFacts)
+{
+	for (const uLang::TSRef<VerseLegacy::CExpressionBase>& Member : Members.Members())
+	{
+		if (Member->GetNodeType() == VerseLegacy::EAstNodeType::Definition_Module)
+		{
+			ListMemberFacts(Program, static_cast<const VerseLegacy::CExprModuleDefinition&>(*Member), OutFacts);
+		}
+		else if (Member->GetNodeType() == VerseLegacy::EAstNodeType::Context_Snippet)
+		{
+			const VerseLegacy::CExprSnippet& Snippet = static_cast<const VerseLegacy::CExprSnippet&>(*Member);
+			for (const uLang::TSRef<VerseLegacy::CExpressionBase>& SnippetMember : Snippet.Members())
+			{
+				if (SnippetMember->GetNodeType() == VerseLegacy::EAstNodeType::Definition_Data)
+				{
+					ListDataDefinitionFacts(Program, Snippet._Path, static_cast<const VerseLegacy::CExprDataDefinition&>(*SnippetMember), OutFacts);
+				}
+			}
+		}
+	}
+}
+
+bool FLegacyBuild::ListFacts(const uLang::CUTF8String& PackageName, TArray<FSemaFact>& OutFacts) const
+{
+	if (!HasProgram())
+	{
+		return false;
+	}
+
+	const VerseLegacy::CSemanticProgram& Program = *Impl->BuildManager->GetProgramContext()._Program;
+	const VerseLegacy::CAstPackage* Package = Program._AstProject->FindPackageByName(PackageName);
+	if (Package == nullptr)
+	{
+		return false;
+	}
+
+	ListMemberFacts(Program, *Package, OutFacts);
 	return true;
 }

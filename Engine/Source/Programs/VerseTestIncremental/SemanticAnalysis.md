@@ -192,7 +192,7 @@ Next after it, in dependency order: module member list (merge across snippets an
 - `GetQualifiedName(FDeclaration)` reads the parent and gives `(/incremental.test/Minimal/Main:)Base`. Only its callers depend on the module.
 - `sema <package>` prints, per module of the package, its snippets as before, and then for each name of the whole module a `name` line with the content hash of its `ModuleMemberQuery` entry and a `member` line per declaration, submodule and built-in definition.
 - Checked by hand: Minimal gives `(/incremental.test/Minimal/Main:)Base`, the name Legacy's `DataMember` has. `/Verse.org` has 3 parts and the submodules of all three packages. On Incremental.A's Lib with an overlay of `Lib/Numbers.verse`: with only bodies changed 8 queries run and the member list's hash is the same; with a member added and another renamed, the list changes and the untouched declarations keep their hashes.
-- Not compared with Legacy beyond that one name. No walker over `CModule` is written.
+- Not compared with Legacy beyond the qualified names of data definitions (`semacompare`). No walker over `CModule` is written.
 - Left out: the modules a path implies above a package's root (`/incremental.test`, `/incremental.test/Minimal`), members nested in a `module` macro or a class, the members of a digest part, `using`, which parts a package can see, and glitches for duplicates.
 - `int` is not declared by a source file. It is a built-in definition, see below.
 
@@ -214,6 +214,7 @@ Next after it, in dependency order: module member list (merge across snippets an
 - `sema Verse/Verse` prints a `member` line for each, with its content hash.
 - The table is of `FBuiltInTableEntry`, which has the type a type alias names as a value. `BuiltInDefinitionQuery` outputs an `FBuiltInDefinition` with the handle of that type, `AliasType`: a table made at registration cannot hold a handle, and the type's handle follows its query's arguments, not the order of creation.
 - Checked: `(/Verse.org/Verse:)int` is the `TypeAlias` in Legacy's Ast for `Base`. The other 18 names are read from `PopulateCoreAPI`, not run: built-ins are in no package's Ast. No source member of `/Verse.org/Verse` in Minimal's project has one of the 19 names. With an overlay edit of `Main.verse`, every built-in hash and the member list hash of `/Verse.org/Verse` stay the same and no query runs for them.
+- An access level has the level it sets, `EAccessLevel` (Legacy's `SAccessLevel::EKind`), in the table entry and in the definition [V, 2026-12-03]. A reader does not compare names.
 - Left out: the types of `string` and `type` (see Types), the attribute scopes and `attribute` superclass of the access levels, every other built-in (the other attribute and effect classes, intrinsic functions and operators, `Inf`, `NaN`, `unknown`), and the built-in parts of `/Verse.org` and `/Verse.org/Native`.
 
 **Types** [V, 2026-12-03]: `TypeQueries.h/.cpp`.
@@ -276,6 +277,28 @@ Next after it, in dependency order: module member list (merge across snippets an
 - Checked on Minimal: `type int  negative int` for `Base`, where Legacy's Ast has `ResultType := int` on the `CExprDataDefinition` and on its `Element`. Legacy's Ast does not print the member's negative type; that it is `int` is read from the code.
 - Checked with overlays: with `10` changed to `11` the line keeps its hash, 4 queries run and this one is reused after the check. With `Other:int = 5` added, `Base`'s line keeps its hash; `Other` is `int` too with another hash, as its output holds the handle of its own value domain. With `int` changed to `float` the line is `type float  negative float`, not compared with Legacy, which does not see the overlay. With `var` added it is `type: not handled`.
 - Left out, each with a TODO in the query: `var` and `live` and their checks, the persistence map case, `ValidateNonAttributeType`, the value domain's effects, a definition with no value domain, the extension field error, data members of classes, and a value domain that is not handled or not a type, where Legacy's type is the unknown type.
+
+**Access level of a definition** [V, 2026-12-03]: `AccessLevelQueries.h/.cpp`.
+
+- How Legacy does it [V, read]: the data definition's task at stage Attributes (`LSA:21696-21702`) analyzes the name's attributes and then the definition's (`AnalyzeNameAndDefAttributes`), and `GetAccessLevelFromAttributes` (`LSA:1732`) counts those of each access level class. One gives that level, none leaves the definition's level unset. `private` and `protected` outside a class are `ErrSemantic_InvalidAccessLevel` and then public; two or more are `ErrSemantic_AccessLevelConflict` or `ErrSemantic_DuplicateAccessLevel`.
+- With no level set, `CDefinition::DerivedAccessLevel` (`LegacyDefinition.cpp:101`) gives the default of the scope of the definition's accessibility root. For a module that is `Internal` as soon as one part's package does not treat modules as implicit (`CModule::GetDefaultDefinitionAccessLevel`, `LegacySemanticProgram.cpp:93`).
+- `DefinitionAccessLevelQuery(Project, TQueryHandle<FDeclaration>)` outputs an `FDefinitionAccessLevel`: a kind (`NotHandled`, `HasLevel`), the level, and whether an attribute states it or it is the scope's default.
+- It is one query for the stated and the default level. It opens the module's parts and their package settings only when no attribute states a level.
+- It asks `ResolveIdentifierQuery` for each attribute's name and reads the level from the built-in definition.
+- Built: a module's data definition whose attributes are at most one `<specifier>`, a built-in access level that is `public`, `internal` or `epic_internal`.
+- `sema` prints an `access` line under a data definition, after its type: `access public`, or `access internal  default`, with the query's content hash.
+- Checked on Minimal: `access public` for `Base`, the same as Legacy's `DerivedAccessLevel` of the data member (`semacompare`, see Comparison with Legacy).
+- Checked with overlays: with `10` changed to `11` the line keeps its hash and 4 queries run. With `Other:int = 5` added, `Base`'s line keeps its hash and `Other` is `access internal  default`. With `<public>` removed `Base` is `access internal  default`, with `<internal>` it is `access internal`; neither is compared with Legacy, which does not see the overlay. `<public><internal>` and `<private>` are `access: not handled`.
+- Left out, each with a TODO in the query: the three glitches, `scoped{..}` and source-defined scoped levels, `@` attributes and every attribute that is not an access level (one makes the result `NotHandled`), qualified attributes, the `var` access level, every definition that is not a data definition, members of classes and the level of an overridden definition, the default of a module whose packages all have implicit modules, and the SOL-820 fields.
+
+**Comparison with Legacy** [V, 2026-12-03]: `FLegacyBuild::ListFacts` in `LegacyBuild.h/.cpp`, `semacompare` in the host.
+
+- `ListFacts(Package)` walks the Ast the Legacy analyzer left of a package, through its directory modules to each snippet, and for each top-level `CExprDataDefinition` lists what its `CDataDefinition` has, each fact in the text `sema` prints: kind and name, qualified name, `GetType` and `_NegativeType`, the two types of the value domain's `CTypeType` and its alias, and `DerivedAccessLevel` with `default` if `SelfAccessLevel` is not set.
+- A fact is an `FSemaFact`: snippet path, row, column, text. `sema` records one for each line it prints under a data definition, and one for the qualified name, which it does not print there.
+- `semacompare <package>` runs `sema`, sorts both lists and prints each fact as `same`, `legacy only` or `queries only`, then the count. It needs a `legacybuild` first, and does not change the host's exit code.
+- Run: Minimal's `Main` 5 of 5. Incremental.A's `Lib` 15 of 15 (three definitions, one in a submodule), `App` and the two Solaris packages have no top-level data definition. `Verse/Verse` 6 of 10: `SecondsSinceEpochClock` has a class as its type, and it and `PiFloat` have an attribute that is not an access level, so the queries print `not handled` where Legacy has `type clock  negative clock` and `access public`.
+- The access level of `Base` is now run on both sides, where it was read from Legacy's code.
+- Left out: every definition that is not a top-level data definition, module member lists (no walk over `CModule`), lookups (Legacy keeps no record of one), and glitches.
 
 Legacy's Ast for `Base` shows `int` resolved to the alias `(/Verse.org/Verse:)int`, the literal typed `type{10}` inside a `CExprInvokeType` to `int`, and no trace of `<public>`, which lives on the data definition object.
 

@@ -7,7 +7,7 @@ Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build a
 ## Rules
 
 - The focus is `TestProjects/Minimal`: package `Main`, one line of code. It grows only when its current line is fully analyzed.
-- Use `sema`, `legacybuild` and `legacyast`. Do not use `build`: it runs the Legacy analyzer too, but on Vsts from the parse and filter queries, so it is not independent of them.
+- Use `sema`, `semacompare`, `legacybuild` and `legacyast`. Do not use `build`: it runs the Legacy analyzer too, but on Vsts from the parse and filter queries, so it is not independent of them.
 - One small piece per run, then stop for Mike to look. Where a step has more than one reasonable shape, recommend one and ask.
 - Queries and handles only: no stages, no deferred tasks, no in-place Ast mutation.
 - Each query version bump gets a `// N - what changed` line above the version's named constant.
@@ -20,7 +20,7 @@ Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build a
 
    ```
    Engine\Build\BatchFiles\Build.bat VerseTestIncremental Win64 Development -WaitMutex
-   Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;legacyast Main;sema Main"
+   Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;legacyast Main;semacompare Main"
    ```
 
    Check the host's own exit code, and that `legacybuild` says `SUCCEEDED: 0 errors`.
@@ -29,13 +29,18 @@ Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build a
 
 3. **Pick** the first piece of "Peel order" that is not done; split it if it is too big for one run. State its inputs, its output, the Legacy code it replaces, and what it leaves out.
 
-4. **Build it** once Mike agrees. Add its facts to what `sema` prints, each line with its content hash.
+4. **Build it** once Mike agrees. Add its facts to what `sema` prints, each line with its content hash, and to both sides of `semacompare`.
 
 5. **Check it**: the comparison again, and an `overlay` edit that should not change the new output leaves its hash the same.
 
 6. **Write it down**: "What is built" in `SemanticAnalysis.md`, and "Peel order" and "Baseline" here.
 
 ## Comparing `sema` with `legacyast`
+
+- **`semacompare <package>` does the comparison for data definitions.** It runs `sema`, then lists each fact as `same`, `legacy only` or `queries only`, joined on snippet path, position and text. The Legacy side is `FLegacyBuild::ListFacts` (`Private/Compiler/LegacyBuild.cpp`), a walk over the analyzed program of the last `legacybuild`; the query side is what `sema` records as it prints (`AddSemaFact`).
+- A new fact goes in both: the line `sema` prints, and the same text from Legacy's objects in `ListFacts`. Until it is in both, compare it by eye as below.
+- It does not fail the host: a form the queries do not handle is `queries only ... not handled` next to Legacy's `legacy only` line.
+- With an overlay set it says so: Legacy reads the disk, so the two sides are of different sources.
 
 - **Join on source position.** A `sema` line has `row:column`; a Legacy node has `MappedVstNode := Kind(row,column,endRow,endColumn)`. Both are 1-based and come from the same Vst. The qualified name is a second key.
 - **List Legacy's facts** for each definition: the node class, and each field analysis filled in (`ResultType`, `DataMember`, `TypeAlias`, `NegativeType`, `bIsFallible`, and the same for the nodes under `ValueDomain` and `Value`).
@@ -57,10 +62,10 @@ For `Base<public>:int = 10`.
 | 2 | Name entry per (scope, name) | done for a module scope |
 | 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope; the definition is chosen when there is only one |
 | 4 | Type of a data definition: resolve `int` | done for a module's data definition whose value domain is a built-in type alias, not `var` or `live`: types are handles (`TypeQueries.h`), the value domain denotes a type (`TypeExpressionQueries.h`), the definition takes it (`DataDefinitionQueries.h`) |
-| 5 | Access level of a definition: resolve `<public>` | not started |
+| 5 | Access level of a definition: resolve `<public>` | done for a module's data definition with at most one access level attribute, a built-in one that is not `private`, `protected` or `scoped`; with none it is the module's default (`AccessLevelQueries.h`) |
 | 6 | Initializer: type `10` against the definition's type | not started |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | not started |
-| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | not started |
+| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level (`semacompare`). Not the module member lists, and no other kind of definition |
 
 ## Baseline
 
@@ -84,6 +89,7 @@ c00fdc5b  .../TestProjects/Minimal/Main/Main.verse
   26c501b8  5:1  data  Base
     cc5392ec  type int  negative int
       f28d3174  5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
+    bbea7cc0  access public
     1dd17110  lookup public: (/Verse.org/Verse:)public  built-in access level
     5ba74618  resolve public: (/Verse.org/Verse:)public  built-in access level
     6d1141ef  lookup int: (/Verse.org/Verse:)int  built-in type alias
@@ -96,13 +102,24 @@ And from `sema Verse/Verse`, two of the 19 built-in members of `/Verse.org/Verse
 
 ```
 caa6423b  name int
-  f1540ad6  member (/Verse.org/Verse:)int  built-in type alias
+  db5202a0  member (/Verse.org/Verse:)int  built-in type alias
     00ed7c16  type int
 ff8e6869  name public
-  b7060785  member (/Verse.org/Verse:)public  built-in access level
+  b1e26330  member (/Verse.org/Verse:)public  built-in access level
 ```
 
-`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, and `Base` has that type. Nothing gives `Base` an access level yet, and the initializer is not looked at. A clean `sema Main` runs 497 queries.
+`semacompare Main`:
+
+```
+same          5:1  access public
+same          5:1  data  Base
+same          5:1  qualified (/incremental.test/Minimal/Main:)Base
+same          5:1  type int  negative int
+same          5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
+5 of 5 Legacy facts are the same, 0 are only from the queries
+```
+
+`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, `Base` has that type, and `Base` is public. The initializer is not looked at. A clean `sema Main` runs 498 queries.
 
 | Legacy fact | `sema` |
 |---|---|
@@ -112,4 +129,4 @@ ff8e6869  name public
 | Type `int` of the definition | same |
 | Type `int` of its element `Base` at 5:1 | same: the one `type` line, there is no separate fact for the element |
 | Initializer `10` as `type{10}`, invoked to `int` | nothing |
-| Access level from `<public>` (read, not in the Ast) | nothing |
+| Access level `public`, from the data member (`semacompare`) | same |

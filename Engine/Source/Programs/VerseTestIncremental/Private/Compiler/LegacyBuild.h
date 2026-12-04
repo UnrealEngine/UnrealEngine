@@ -9,6 +9,18 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 
+// One thing analysis found of a snippet, in the text `sema` prints it
+struct FSemaFact
+{
+	uLang::CUTF8String Path;
+
+	// Where in the snippet, 1-based
+	int32 Row = 0;
+	int32 Column = 0;
+
+	uLang::CUTF8String Text;
+};
+
 // The Legacy compiler copy on a whole project, front end only: what the queries are compared with.
 // It reads the project from disk itself. No query runs, and the host's overlay is not seen.
 class FLegacyBuild
@@ -31,6 +43,10 @@ public:
 
 	// The Ast the analyzer left of one package of the last build. False if it has no such package.
 	bool PrintAst(const uLang::CUTF8String& PackageName, uLang::CUTF8String& OutText) const;
+
+	// What the analyzer found of each top-level data definition of one package of the last build, as the facts `sema` has of it.
+	// False if it has no such package.
+	bool ListFacts(const uLang::CUTF8String& PackageName, TArray<FSemaFact>& OutFacts) const;
 
 private:
 	struct FImpl;

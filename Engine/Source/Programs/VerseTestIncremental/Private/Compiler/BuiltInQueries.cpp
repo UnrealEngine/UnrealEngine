@@ -9,11 +9,13 @@
 
 // 1 - initial version
 // 2 - an entry of a type alias has the type it names
-static constexpr uint32 GBuiltInTableQueryVersion = 2;
+// 3 - an entry of an access level has the level it sets
+static constexpr uint32 GBuiltInTableQueryVersion = 3;
 
 // 1 - initial version
 // 2 - outputs the handle of the type a type alias names
-static constexpr uint32 GBuiltInDefinitionQueryVersion = 2;
+// 3 - outputs the level an access level sets
+static constexpr uint32 GBuiltInDefinitionQueryVersion = 3;
 
 FBuiltInModule MakeBuiltInModule()
 {
@@ -65,13 +67,20 @@ static FBuiltInTable MakeBuiltInTable()
 	AddTypeAlias("string", nullptr);
 	AddTypeAlias("type", nullptr);
 
-	for (const char* Name : {"public", "private", "protected", "internal", "scoped", "epic_internal"})
+	const auto AddAccessLevel = [&Table, &ModulePath](const char* Name, EAccessLevel Level)
 	{
 		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
 		Entry.ModulePath = ModulePath;
 		Entry.Name = Name;
 		Entry.Kind = EBuiltInKind::AccessLevel;
-	}
+		Entry.AccessLevel = Level;
+	};
+	AddAccessLevel("public", EAccessLevel::Public);
+	AddAccessLevel("private", EAccessLevel::Private);
+	AddAccessLevel("protected", EAccessLevel::Protected);
+	AddAccessLevel("internal", EAccessLevel::Internal);
+	AddAccessLevel("scoped", EAccessLevel::Scoped);
+	AddAccessLevel("epic_internal", EAccessLevel::EpicInternal);
 
 	Table.Definitions.Sort([](const FBuiltInTableEntry& A, const FBuiltInTableEntry& B) { return A.Name < B.Name; });
 	return Table;
@@ -98,6 +107,20 @@ const char* ToString(EBuiltInKind Kind)
 	return "";
 }
 
+const char* ToString(EAccessLevel Level)
+{
+	switch (Level)
+	{
+	case EAccessLevel::Public: return "public";
+	case EAccessLevel::Internal: return "internal";
+	case EAccessLevel::Protected: return "protected";
+	case EAccessLevel::Private: return "private";
+	case EAccessLevel::Scoped: return "scoped";
+	case EAccessLevel::EpicInternal: return "epic_internal";
+	}
+	return "";
+}
+
 void BuiltInTableQuery(IQueryContext& Context, TOutputHandle<FBuiltInTable> OutHandle)
 {
 	FBuiltInTable Table = *Context.GetQueryData<FBuiltInTable>();
@@ -115,6 +138,7 @@ void BuiltInDefinitionQuery(IQueryContext& Context, TOutputHandle<FBuiltInDefini
 	Definition.ModulePath = Found->ModulePath;
 	Definition.Name = Found->Name;
 	Definition.Kind = Found->Kind;
+	Definition.AccessLevel = Found->AccessLevel;
 	if (Found->bHasAliasType)
 	{
 		Definition.AliasType = InternType(Context, Found->AliasType);
