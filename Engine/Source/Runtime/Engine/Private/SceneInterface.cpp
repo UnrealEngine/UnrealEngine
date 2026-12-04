@@ -29,6 +29,13 @@ FSceneInterface::FSceneInterface(EShaderPlatform InShaderPlatform)
 {
 }
 
+FGameTime FSceneInterface::GetTickTime() const
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	return World ? World->GetTime() : FGameTime::GetTimeSinceAppStart();
+}
+
 // Deprecated decal API, forwarding shims to the decal primitive path.
 void FSceneInterface::AddDecal(UDecalComponent* Component)
 {
@@ -91,7 +98,7 @@ void FSceneInterface::BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& Upd
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
+void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList, const FGameTime* Time)
 {
 	FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
 	// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.

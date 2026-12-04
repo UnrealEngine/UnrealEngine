@@ -564,7 +564,7 @@ void FSkinningSceneExtension::PerformSkinning(
 	const FGameTime& CurrentTime,
 	FRDGBufferSRVRef InBatchAnimSlotUsageSRV,
 	ESkinningProviderPhase Phase,
-	bool bHasRenderViews,
+	bool bIncludeActiveSlotProviders,
 	const UE::Tasks::FTask& SkeletalMeshUploadTask)
 {
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
@@ -854,7 +854,7 @@ void FSkinningSceneExtension::PerformSkinning(
 			check(RangeIndex != PrimitiveRanges.Num());
 
 			const bool bReportsActiveSlots = RangeReportsActiveSlots.IsValidIndex(RangeIndex) && RangeReportsActiveSlots[RangeIndex];
-			if (bReportsActiveSlots && !bHasRenderViews)
+			if (bReportsActiveSlots && !bIncludeActiveSlotProviders)
 			{
 				continue;
 			}
@@ -1278,7 +1278,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 		}
 	}
 
-	if (HasRenderViews())
+	if (HasPlanViews())
 	{
 		SceneData->ApplyVertexFactoryChanges();
 	}
@@ -2378,7 +2378,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->LastUpdateFrameNumber = GFrameNumberRenderThread;
 	});
 
-	if (HasRenderViews())
+	if (HasPlanViews())
 	{
 		GraphBuilder.Blackboard.GetOrCreate<FSkinningPendingPlan>().Updater = this;
 	}
@@ -2876,7 +2876,7 @@ void FSkinningSceneExtension::FUpdater::LaunchPlan(FRDGBuilder& GraphBuilder)
 		*PendingPlan = {};
 	}
 
-	if (!HasRenderViews())
+	if (!HasPlanViews())
 	{
 		return;
 	}
@@ -2902,6 +2902,13 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate);
 
+	const bool bIsViewlessTick = !bHasRenderViews && CurrentTime != nullptr;
+	if (bIsViewlessTick)
+	{
+		SceneData->ApplyVertexFactoryChanges();
+		RenderViews.Emplace();
+	}
+
 	// Renders launch the plan at PreVisibilityTasks; scene updates without one launch it here.
 	LaunchPlan(GraphBuilder);
 
@@ -2914,19 +2921,21 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 	const FGameTime ResolvedTime = SceneData->SkinningTimeTracker.ResolveCurrentTime(CurrentTime);
 
 	FSkinningSceneParameters Parameters;
-	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
+	const bool bUpdateStats = false;
+	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
 
 	// Every scene update writes the transforms and mesh object headers of the meshes it updated: mesh deformers and other compute work
 	// read them in the same update, with or without views.
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
-		SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate, bHasRenderViews, SkeletalMeshUploadTask);
+		const bool bIncludeActiveSlotProviders = bHasRenderViews || bIsViewlessTick;
+		SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate, bIncludeActiveSlotProviders, SkeletalMeshUploadTask);
 	}
 
 	// The frame's first scene update commits and dispatches the skinning cache's plan, so every renderer of the frame reads its entries.
 	FSkinningCacheScheduler& Scheduler = *SceneData->SkinningCacheScheduler;
 	UE::Tasks::FTask InlineSwitchTask;
-	if (bHasRenderViews && Scheduler.CommitPlan(GraphBuilder))
+	if (Scheduler.CommitPlan(GraphBuilder))
 	{
 		// Only a plan that can turn primitives away switches draws to inline; otherwise no draw changes before the next scene update.
 		const bool bCanSwitchToInline = Scheduler.GetRasterModeTask().IsValid();
@@ -2966,8 +2975,8 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 		if (SceneData->HasProvidersForPhase(ESkinningProviderPhase::Renderer))
 		{
 			const UE::Tasks::FTask NoSkeletalMeshUploadTask;
-			const bool bHasRenderViews = true;
-			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily->Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer, bHasRenderViews, NoSkeletalMeshUploadTask);
+			const bool bIncludeActiveSlotProviders = true;
+			SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily->Time, BatchAnimSlotUsageSRV, ESkinningProviderPhase::Renderer, bIncludeActiveSlotProviders, NoSkeletalMeshUploadTask);
 		}
 
 		SceneData->ResolveAttachments(GraphBuilder);

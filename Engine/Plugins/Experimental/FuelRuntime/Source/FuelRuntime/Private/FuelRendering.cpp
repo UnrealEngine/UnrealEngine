@@ -808,13 +808,15 @@ namespace UE::Fuel
 				World->SendAllEndOfFrameUpdates();
 				USceneCaptureComponent::UpdateDeferredCaptures(World->Scene);
 			}
-			ENQUEUE_SCENE_UPDATE(FuelSceneEndFrame, Scenes)([Scenes](FRHICommandListImmediate& RHICmdList)
+
+			for (FSceneInterface* Scene : Scenes)
 			{
-				for (FSceneInterface* Scene : Scenes)
+				ENQUEUE_SCENE_UPDATE(FuelSceneEndFrame, Scene)([Scene, TickTime = Scene->GetTickTime()](FRHICommandListImmediate& RHICmdList)
 				{
-					Scene->EndFrame(RHICmdList);
-				}
-			});
+					Scene->EndFrame(RHICmdList, TickTime);
+				});
+			}
+
 			ENQUEUE_RENDER_COMMAND(FuelEndFrame)([](FRHICommandListImmediate& RHICmdList)
 			{
 				FCoreDelegates::OnEndFrameRT.Broadcast();

@@ -491,6 +491,7 @@ public:
 	struct FUpdateParameters
 	{
 		FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
+		const FGameTime* Time = nullptr;
 		EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None;
 		UE::Tasks::FTask GPUSceneUpdateTaskPrerequisites;
 		bool bDestruction = false;
@@ -525,7 +526,7 @@ public:
 	virtual void BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) override;
-	virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList) override;
+	virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList, const FGameTime* Time = nullptr) override;
 	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead.")
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
@@ -774,7 +775,7 @@ public:
 
 	virtual void StartFrame() override;
 
-	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) override;
+	virtual void EndFrame(FRHICommandListImmediate& RHICmdList, const FGameTime& Time) override;
 
 	/**
 	 * Returns the current "FrameNumber" where frame corresponds to how many times FRendererModule::BeginRenderingViewFamilies has been called.
@@ -999,7 +1000,7 @@ private:
 	uint32 SceneFrameNumber;
 	uint32 SceneFrameNumberRenderThread;
 
-	uint32 LastUpdateFrameCounter = UINT32_MAX;
+	uint32 LastTimedUpdateFrameCounter = UINT32_MAX;
 
 	/** Whether world settings has bForceNoPrecomputedLighting set */
 	bool bForceNoPrecomputedLighting;

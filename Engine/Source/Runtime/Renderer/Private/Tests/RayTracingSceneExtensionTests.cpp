@@ -94,7 +94,7 @@ static FEndFrameLifecycleResults RunEndFrameLifecycle(FScene* Scene)
 				Extension->RayTracingSBT.NumMissShaderSlots = 4;
 				Extension->RayTracingSBT.CallableCommands.AddDefaulted();
 
-				Scene->EndFrame(RHICmdList);
+				Scene->EndFrame(RHICmdList, FGameTime::GetTimeSinceAppStart());
 
 				Results.bDeferredUnusedReleased = (State.PathTracingSBT.ID == INDEX_NONE) && (Extension->RayTracingSBT.GetPersistentSBT(PathTracingID) == nullptr);
 				Results.bDeferredUsedKept = (State.MaterialSBT.ID == MaterialID) && (Extension->RayTracingSBT.GetPersistentSBT(MaterialID) != nullptr);
@@ -115,7 +115,7 @@ static FEndFrameLifecycleResults RunEndFrameLifecycle(FScene* Scene)
 				FRayTracingSceneExtension& Extension = Scene->GetExtension<FRayTracingSceneExtension>();
 				auto& State = Extension.RayTracingPersistentSBTState;
 
-				Scene->EndFrame(RHICmdList);
+				Scene->EndFrame(RHICmdList, FGameTime::GetTimeSinceAppStart());
 
 				Results.bDeferredViewlessFrameReleasedAll =
 					(State.MaterialSBT.ID == INDEX_NONE)
@@ -152,7 +152,7 @@ static FEndFrameLifecycleResults RunEndFrameLifecycle(FScene* Scene)
 				Extension.RayTracingSBT.NumMissShaderSlots = 3;
 				Extension.RayTracingSBT.CallableCommands.AddDefaulted();
 
-				Scene->EndFrame(RHICmdList);
+				Scene->EndFrame(RHICmdList, FGameTime::GetTimeSinceAppStart());
 
 				Results.bImmediateEndFramePreservedIDs =
 					(State.MaterialSBT.ID == MaterialID)

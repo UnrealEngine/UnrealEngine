@@ -2085,12 +2085,12 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 
 #endif // RHI_RAYTRACING
 
-void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
+void FScene::EndFrame(FRHICommandListImmediate& RHICmdList, const FGameTime& Time)
 {
 	// Performs a final update of any queued scene primitives in the case where the scene wasn't rendered to avoid a build-up of queued data that is never flushed.
-	if (LastUpdateFrameCounter != GFrameCounterRenderThread)
+	if (LastTimedUpdateFrameCounter != GFrameCounterRenderThread)
 	{
-		UpdateAllPrimitiveSceneInfos(RHICmdList);
+		UpdateAllPrimitiveSceneInfos(RHICmdList, &Time);
 	}
 
 #if RHI_RAYTRACING
@@ -2556,12 +2556,14 @@ void FScene::UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllP
 	Update(GraphBuilder, Parameters);
 }
 
-void FScene::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList)
+void FScene::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList, const FGameTime* Time)
 {
 	FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("UpdateAllPrimitiveSceneInfos")));
 	// Declared after the builder so its wait for the update's tasks runs before the builder's allocations go away.
 	FRendererSceneDataScope SceneDataSyncScope(GraphBuilder, GetShaderPlatform());
-	UpdateAllPrimitiveSceneInfos(GraphBuilder);
+	FUpdateParameters Parameters;
+	Parameters.Time = Time;
+	Update(GraphBuilder, Parameters);
 	GraphBuilder.Execute();
 }
 
@@ -3407,7 +3409,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		RendererModuleExtensions->PostGPUSceneUpdate(*this, GraphBuilder);
 	}
 
-	SkinningUpdater.PerformSkinningSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
+	const FGameTime* SkinningTime = Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : Parameters.Time;
+	SkinningUpdater.PerformSkinningSceneUpdate(GraphBuilder, SkinningTime);
 
 	DeletePrimitiveSceneInfoTask = GraphBuilder.AddSetupTask([DeletedPrimitiveSceneInfos = MoveTemp(DeletedPrimitiveSceneInfos)]
 	{
@@ -3424,7 +3427,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	AddStaticMeshesTask.Wait();
 
-	LastUpdateFrameCounter = GFrameCounterRenderThread;
+	if (Parameters.ViewUpdateChangeSet || Parameters.Time)
+	{
+		LastTimedUpdateFrameCounter = GFrameCounterRenderThread;
+	}
 
 	TRACE_COUNTER_SET(SceneLights, LightSceneData.Num());
 	TRACE_COUNTER_SET(ScenePrimitives, PrimitiveData.Num());

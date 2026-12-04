@@ -1803,9 +1803,9 @@ void FEngineLoop::Tick()
 #if !UE_SERVER
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{
-				ENQUEUE_SCENE_UPDATE(FScene_EndFrame, Scene)([Scene](FRHICommandListImmediate& RHICmdList)
+				ENQUEUE_SCENE_UPDATE(FScene_EndFrame, Scene)([Scene, TickTime = Scene->GetTickTime()](FRHICommandListImmediate& RHICmdList)
 				{
-					Scene->EndFrame(RHICmdList);
+					Scene->EndFrame(RHICmdList, TickTime);
 				});
 			}
 #endif

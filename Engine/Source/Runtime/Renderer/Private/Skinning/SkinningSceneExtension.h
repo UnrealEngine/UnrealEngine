@@ -367,7 +367,7 @@ private:
 		const FGameTime& CurrentTime,
 		FRDGBufferSRVRef BatchAnimSlotUsageSRV,
 		ESkinningProviderPhase Phase,
-		bool bHasRenderViews,
+		bool bIncludeActiveSlotProviders,
 		const UE::Tasks::FTask& SkeletalMeshUploadTask
 	);
 
@@ -480,13 +480,13 @@ public:
 
 	void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
 
-	/** Launches the skinning cache's plan for the render's views, once per scene update with render views. */
+	/** Launches the skinning cache's plan for the update's views (empty on an unrendered tick). */
 	void LaunchPlan(FRDGBuilder& GraphBuilder);
 
 private:
 	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
-	bool HasRenderViews() const
+	bool HasPlanViews() const
 	{
 		return RenderViews.IsSet();
 	}

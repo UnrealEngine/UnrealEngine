@@ -128,7 +128,7 @@ public:
 	 * game frame so we have an opportunity to flush the ticks avoiding a stall
 	 * when we gain focus again.
 	 */
-	void ProcessPendingTicksFlush(FRHICommandListImmediate& RHICmdList, bool bForceFlush);
+	void ProcessPendingTicksFlush(FRHICommandListImmediate& RHICmdList, bool bForceFlush, const FGameTime& WorldTime);
 
 	/** Processes all pending readbacks */
 	virtual void ProcessDebugReadbacks(FRDGBuilder& GraphBuilder) override;

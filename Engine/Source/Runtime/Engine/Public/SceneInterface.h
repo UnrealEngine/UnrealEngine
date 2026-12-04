@@ -51,6 +51,7 @@ class FViewInfo;
 class FVolumetricCloudRenderSceneInfo;
 class UDecalComponent;
 struct FDeferredDecalUpdateParams;
+struct FGameTime;
 class UInstancedStaticMeshComponent;
 class ULightComponent;
 class UPlanarReflectionComponent;
@@ -157,8 +158,12 @@ public:
 	* Updates all primitive scene info additions, remobals and translation changes
 	*/
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) = 0;
-	/** Runs the update in its own graph builder and SceneData sync scope; a renderer override can widen what the scope does. */
-	ENGINE_API virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList);
+
+	/**
+	 * Runs the update in its own graph builder and SceneData sync scope; a renderer override can widen what the scope does.
+	 * Time is the game time of the tick the update belongs to; without one, time-driven work estimates it from the previous update.
+	 */
+	ENGINE_API virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList, const FGameTime* Time = nullptr);
 
 	// A primitive's updates (transform, instances, custom data, culling distances, attachment, distance field) are written to the
 	// primitive state stream: see UE::StateStream::Primitive in StateStream/StateStreamPrimitiveUtils.h.
@@ -526,6 +531,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @return UWorld instance used by this scene
 	 */
 	virtual class UWorld* GetWorld() const = 0;
+
+	/** The time of the world's current tick, or the time since application start when the scene has no world. Game thread only. */
+	ENGINE_API FGameTime GetTickTime() const;
 	
 	/**
 	 * Return the scene to be used for rendering. Note that this can return null if rendering has
@@ -640,7 +648,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITOR
 
 	virtual void StartFrame() {}
-	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) {}
+	virtual void EndFrame(FRHICommandListImmediate& RHICmdList, const FGameTime& Time) {}
 	virtual uint32 GetFrameNumber() const { return 0; }
 	virtual void IncrementFrameNumber() {}
 

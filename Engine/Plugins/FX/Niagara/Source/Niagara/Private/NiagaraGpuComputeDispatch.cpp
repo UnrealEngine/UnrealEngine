@@ -33,12 +33,11 @@
 #include "PipelineStateCache.h"
 #include "RHI.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "SceneRenderTargetParameters.h"
 #include "TextureResource.h"
 #include "FXRenderingUtils.h"
 #include "Rendering/RenderCommandPipes.h"
-#include "GPUSkinCache.h"
-#include "SkeletalMeshUpdater.h"
 
 #include "NiagaraDataChannelData.h"
 
@@ -402,11 +401,14 @@ void FNiagaraGpuComputeDispatch::RemoveNDCDataProxy(FNiagaraDataChannelDataProxy
 void FNiagaraGpuComputeDispatch::Tick(UWorld* World, float DeltaTime)
 {
 	check(IsInGameThread());
-	UE::RenderCommandPipe::FSyncScope Scope(MakeArrayView({ &UE::RenderCommandPipe::SkeletalMesh }));
-	ENQUEUE_RENDER_COMMAND(NiagaraPumpBatcher)(
-		[RT_NiagaraBatcher=this](FRHICommandListImmediate& RHICmdList)
+	UE::RenderCommandPipe::FSyncScope Scope;
+	FSceneInterface* TargetScene = GetSceneInterface();
+	const FGameTime WorldTime = World ? World->GetTime() : TargetScene->GetTickTime();
+	ENQUEUE_SCENE_UPDATE(NiagaraPumpBatcher, TargetScene)(
+		[RT_NiagaraBatcher=this, WorldTime](FRHICommandListImmediate& RHICmdList)
 		{
-			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, false);
+			const bool bForceFlush = false;
+			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, bForceFlush, WorldTime);
 			RT_NiagaraBatcher->GetGPUInstanceCounterManager().FlushIndirectArgsPool(RHICmdList);
 		}
 	);
@@ -415,11 +417,14 @@ void FNiagaraGpuComputeDispatch::Tick(UWorld* World, float DeltaTime)
 void FNiagaraGpuComputeDispatch::FlushPendingTicks_GameThread()
 {
 	check(IsInGameThread());
-	UE::RenderCommandPipe::FSyncScope Scope(MakeArrayView({ &UE::RenderCommandPipe::SkeletalMesh }));
-	ENQUEUE_RENDER_COMMAND(NiagaraFlushPendingTicks)(
-		[RT_NiagaraBatcher=this](FRHICommandListImmediate& RHICmdList)
+	UE::RenderCommandPipe::FSyncScope Scope;
+	FSceneInterface* TargetScene = GetSceneInterface();
+	const FGameTime WorldTime = TargetScene->GetTickTime();
+	ENQUEUE_SCENE_UPDATE(NiagaraFlushPendingTicks, TargetScene)(
+		[RT_NiagaraBatcher=this, WorldTime](FRHICommandListImmediate& RHICmdList)
 		{
-			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, true);
+			const bool bForceFlush = true;
+			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, bForceFlush, WorldTime);
 			RT_NiagaraBatcher->GetGPUInstanceCounterManager().FlushIndirectArgsPool(RHICmdList);
 		}
 	);
@@ -428,11 +433,14 @@ void FNiagaraGpuComputeDispatch::FlushPendingTicks_GameThread()
 void FNiagaraGpuComputeDispatch::FlushAndWait_GameThread()
 {
 	check(IsInGameThread());
-	UE::RenderCommandPipe::FSyncScope Scope(MakeArrayView({ &UE::RenderCommandPipe::SkeletalMesh }));
-	ENQUEUE_RENDER_COMMAND(NiagaraFlushPendingTicks)(
-		[RT_NiagaraBatcher=this](FRHICommandListImmediate& RHICmdList)
+	UE::RenderCommandPipe::FSyncScope Scope;
+	FSceneInterface* TargetScene = GetSceneInterface();
+	const FGameTime WorldTime = TargetScene->GetTickTime();
+	ENQUEUE_SCENE_UPDATE(NiagaraFlushPendingTicks, TargetScene)(
+		[RT_NiagaraBatcher=this, WorldTime](FRHICommandListImmediate& RHICmdList)
 		{
-			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, true);
+			const bool bForceFlush = true;
+			RT_NiagaraBatcher->ProcessPendingTicksFlush(RHICmdList, bForceFlush, WorldTime);
 			RT_NiagaraBatcher->GetGPUInstanceCounterManager().FlushIndirectArgsPool(RHICmdList);
 			RT_NiagaraBatcher->GetGpuReadbackManager()->WaitCompletion(RHICmdList);
 		}
@@ -440,7 +448,7 @@ void FNiagaraGpuComputeDispatch::FlushAndWait_GameThread()
 	FlushRenderingCommands();
 }
 
-void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmediate& RHICmdList, bool bForceFlush)
+void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmediate& RHICmdList, bool bForceFlush, const FGameTime& WorldTime)
 {
 	// Test to see if we have any proxies, if not we have nothing to do
 	bool bHasProxies = false;
@@ -509,24 +517,7 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 			FDeferredUpdateResource::UpdateResources(RHICmdList);
 			FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
-			FSkeletalMeshUpdater* SkeletalMeshUpdater = GetSceneInterface()->GetSkeletalMeshUpdater();
-			FGPUSkinCache* GPUSkinCache = GetSceneInterface()->GetGPUSkinCache();
-
-			if (SkeletalMeshUpdater || GPUSkinCache)
-			{
-				const ERHIPipeline GPUSkinCachePipeline = ERHIPipeline::Graphics;
-
-				FRDGBuilder GraphBuilder(RHICmdList);
-				if (SkeletalMeshUpdater)
-				{
-					SkeletalMeshUpdater->Submit(GraphBuilder, GPUSkinCachePipeline);
-				}
-				if (GPUSkinCache)
-				{
-					GPUSkinCache->Dispatch(GraphBuilder, {}, GPUSkinCachePipeline);
-				}
-				GraphBuilder.Execute();
-			}
+			GetSceneInterface()->UpdateAllPrimitiveSceneInfos(RHICmdList, &WorldTime);
 
 			// Make a temporary ViewInfo
 			//-TODO: We could gather some more information here perhaps?

@@ -4,18 +4,26 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "InstanceLODOverrideDefinitions.h"
 #include "Misc/AutomationTest.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "Rendering/RenderCommandPipes.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
+#include "ScenePrivate.h"
+#include "SceneSystemTestUtils.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinnedGeometryShaderParameters.h"
 #include "Skinning/SkinnedGeometryReadback.h"
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningDynamicMeshBounds.h"
+#include "Skinning/SkinningSceneExtension.h"
 #include "SkinningCacheDefinitions.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 namespace UE::SkinnedGeometryTests
 {
@@ -318,5 +326,155 @@ bool FSkinnedGeometryReadbacksRemovedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A pose readback of a mesh object the scene no longer registers has no LODs and no pose"), bIsPoseEmpty);
 	return true;
 }
+
+#if WITH_EDITOR
+namespace
+{
+	struct FUnrenderedTickReadback
+	{
+		FVector3f Position = FVector3f::ZeroVector;
+		FVector3f PreviousPosition = FVector3f::ZeroVector;
+		FSkinnedGeometry::ESource Source = FSkinnedGeometry::ESource::None;
+	};
+}
+
+static FUnrenderedTickReadback ReadSkinnedGeometryVertex0(UE::Renderer::Tests::FSceneSystemTestWorld& World, const FSkeletalMeshObject& MeshObject)
+{
+	FUnrenderedTickReadback Result;
+	World.ReadRenderThread([&MeshObject, &Result](FScene& Scene)
+	{
+		FSkinningSceneExtension* Extension = Scene.GetExtensionPtr<FSkinningSceneExtension>();
+		if (!Extension)
+		{
+			return;
+		}
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+		FRDGBuilder GraphBuilder(RHICmdList);
+		const FSkinnedGeometry Geometry = Extension->GetSkinnedGeometry(GraphBuilder, MeshObject);
+		Result.Source = Geometry.Source;
+
+		if (Geometry.Source != FSkinnedGeometry::ESource::SkinningCache)
+		{
+			GraphBuilder.Execute();
+			return;
+		}
+
+		const uint32 NumReadVertices = 1;
+		const uint32 NumOutputBytes = NumReadVertices * UE::SkinnedGeometry::NumReadFloatsPerVertex * sizeof(float);
+		FRDGBufferRef Output = UE::SkinnedGeometry::AddReadPass(GraphBuilder, Geometry, NumReadVertices);
+
+		FRHIGPUBufferReadback Readback(TEXT("SkinnedGeometryTests.UnrenderedTick"));
+		AddEnqueueCopyPass(GraphBuilder, &Readback, Output, NumOutputBytes);
+		GraphBuilder.Execute();
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const float* Data = static_cast<const float*>(Readback.Lock(NumOutputBytes));
+		Result.Position = FVector3f(Data[1], Data[2], Data[3]);
+		Result.PreviousPosition = FVector3f(Data[4], Data[5], Data[6]);
+		Readback.Unlock();
+	});
+	return Result;
+}
+
+static void RunUnrenderedEndFrame(FScene* Scene, const FGameTime& TickTime)
+{
+	UE::RenderCommandPipe::FSyncScope SyncScope;
+	ENQUEUE_SCENE_UPDATE(SkinnedGeometryUnrenderedEndFrame, Scene)([Scene, TickTime](FRHICommandListImmediate& RHICmdList)
+	{
+		Scene->EndFrame(RHICmdList, TickTime);
+	});
+	FlushRenderingCommands();
+}
+
+static void RunTimedUnrenderedSceneUpdate(FScene* Scene, const FGameTime& TickTime)
+{
+	UE::RenderCommandPipe::FSyncScope SyncScope;
+	ENQUEUE_SCENE_UPDATE(SkinnedGeometryUnrenderedTick, Scene)([Scene, TickTime](FRHICommandListImmediate& RHICmdList)
+	{
+		Scene->UpdateAllPrimitiveSceneInfos(RHICmdList, &TickTime);
+	});
+	FlushRenderingCommands();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedGeometryUnrenderedTickTest,
+	"System.Renderer.SkinnedGeometry.UnrenderedTick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FSkinnedGeometryUnrenderedTickTest::RunTest(const FString& Parameters)
+{
+	if (!UE::Renderer::Tests::CanRunSceneSystemTests(*this))
+	{
+		return true;
+	}
+
+	USkeletalMesh* SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh.DefaultSkeletalMesh"));
+	if (!TestNotNull(TEXT("Default skeletal mesh is available"), SkeletalMesh))
+	{
+		return false;
+	}
+
+	UE::Renderer::Tests::FSceneSystemTestWorld World(*this, EWorldType::GamePreview);
+	if (!World.IsValid())
+	{
+		return false;
+	}
+
+	if (!UE::SkinningCache::IsEnabled(World.GetScene().GetShaderPlatform()))
+	{
+		AddInfo(TEXT("Skinning cache is disabled for this shader platform."));
+		return true;
+	}
+
+	UWorld* TestWorld = World.GetWorld();
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(TestWorld, NAME_None, RF_Transient);
+	Component->SetMobility(EComponentMobility::Movable);
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCanEverAffectNavigation(false);
+	Component->SkinCacheUsage.Init(ESkinCacheUsage::Enabled, SkeletalMesh->GetLODNum());
+	Component->SetSkinnedAssetAndUpdate(SkeletalMesh);
+	Component->RegisterComponentWithWorld(TestWorld);
+
+	const FSkeletalMeshObject* MeshObject = Component->GetMeshObject();
+	if (!TestNotNull(TEXT("The skeletal mesh has a render object"), MeshObject))
+	{
+		return false;
+	}
+
+	World.UpdateScene();
+	const FUnrenderedTickReadback Untimed = ReadSkinnedGeometryVertex0(World, *MeshObject);
+	TestNotEqual(TEXT("An untimed scene update does not serve the skinning cache"), Untimed.Source, FSkinnedGeometry::ESource::SkinningCache);
+
+	FScene* Scene = &World.GetScene();
+	RunUnrenderedEndFrame(Scene, FGameTime::CreateUndilated(1.0, 0.016f));
+
+	const FUnrenderedTickReadback FirstTick = ReadSkinnedGeometryVertex0(World, *MeshObject);
+	TestEqual(TEXT("EndFrame on an unrendered tick serves the skinning cache"), FirstTick.Source, FSkinnedGeometry::ESource::SkinningCache);
+	TestFalse(TEXT("First unrendered tick writes finite vertex positions"), FirstTick.Position.ContainsNaN());
+
+	const FVector BoneOffset(10.0, 20.0, 30.0);
+	TArray<FTransform>& EditableTransforms = Component->GetEditableComponentSpaceTransforms();
+	EditableTransforms = Component->GetComponentSpaceTransforms();
+	for (FTransform& BoneTransform : EditableTransforms)
+	{
+		BoneTransform.AddToTranslation(BoneOffset);
+	}
+
+	Component->ApplyEditedComponentSpaceTransforms();
+	TestWorld->SendAllEndOfFrameUpdates();
+
+	RunTimedUnrenderedSceneUpdate(Scene, FGameTime::CreateUndilated(2.0, 0.016f));
+
+	const FUnrenderedTickReadback SecondTick = ReadSkinnedGeometryVertex0(World, *MeshObject);
+	const FVector3f ExpectedPosition = FirstTick.Position + FVector3f(BoneOffset);
+	TestEqual(TEXT("Second timed unrendered scene update serves the skinning cache"), SecondTick.Source, FSkinnedGeometry::ESource::SkinningCache);
+	TestTrue(TEXT("Second timed unrendered tick updates GPU skinned vertex position to the new pose"), SecondTick.Position.Equals(ExpectedPosition, 1.0e-2f));
+	TestTrue(TEXT("Second timed unrendered tick preserves the prior tick pose as previous position"), SecondTick.PreviousPosition.Equals(FirstTick.Position, 1.0e-2f));
+
+	Component->DestroyComponent();
+	return true;
+}
+#endif
 
 #endif
