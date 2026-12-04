@@ -101,6 +101,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Verse/VerseUObjectBinding.h"
 
 #define LOCTEXT_NAMESPACE "BlueprintActionDatabase"
 
@@ -509,6 +510,13 @@ namespace BlueprintActionDatabaseImpl
 	 */
 	static void OnReloadComplete(EReloadCompleteReason Reason);
 
+	/**
+	 * Replaces the entries of a class whose instances reinstancing moved to another class, as a Verse build does
+	 * with the classes it regenerates. A Blueprint's class keeps its object and refreshes through its Blueprint.
+	 */
+	static void OnObjectsReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& OldToNewObjects);
+	FDelegateHandle OnObjectsReinstancedDelegateHandle;
+
 	/** 
 	 * Assets that we cleared from the database (to remove references, and make 
 	 * way for a delete), but in-case the class wasn't deleted we need them 
@@ -573,6 +581,42 @@ static void BlueprintActionDatabaseImpl::OnModulesChanged(FName InModuleName, EM
 static void BlueprintActionDatabaseImpl::OnReloadComplete(EReloadCompleteReason Reason)
 {
 	BlueprintActionDatabaseImpl::bRefreshAllRequested = true;
+}
+
+//------------------------------------------------------------------------------
+static void BlueprintActionDatabaseImpl::OnObjectsReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& OldToNewObjects)
+{
+	// The map pairs the old class's default object, archetypes and instances with the new class's; the class objects
+	// themselves appear only on the legacy reload path. A pair whose old class is not outdated is a subobject's, not a
+	// replaced class's. A class a Blueprint generated is left alone: its Blueprint refreshes its entries. A native
+	// class is left alone too: it is replaced by a reload, which refreshes the whole database once it completes
+	// (OnReloadComplete). Only under the Verse UObject binding, where Blueprints call and read Verse classes; without it
+	// the entries of a dead class are dropped when priming reaches them (Tick), as they are for any other dead class.
+	if (!UE::Private::GIsVerseUObjectBindingActive)
+	{
+		return;
+	}
+	FBlueprintActionDatabase* Database = FBlueprintActionDatabase::TryGet();
+	if (!Database)
+	{
+		return;
+	}
+	TSet<UClass*> ReplacedClasses;
+	for (const TPair<UObject*, UObject*>& OldToNew : OldToNewObjects)
+	{
+		UClass* const OldClass = OldToNew.Key ? OldToNew.Key->GetClass() : nullptr;
+		UClass* const NewClass = OldToNew.Value ? OldToNew.Value->GetClass() : nullptr;
+		if (OldClass && NewClass && OldClass != NewClass && OldClass->HasAnyClassFlags(CLASS_NewerVersionExists) && !OldClass->HasAnyClassFlags(CLASS_Native) && !OldClass->ClassGeneratedBy)
+		{
+			bool bAlreadyReplaced = false;
+			ReplacedClasses.Add(OldClass, &bAlreadyReplaced);
+			if (!bAlreadyReplaced)
+			{
+				Database->ClearAssetActions(OldClass);
+				Database->RefreshClassActions(NewClass);
+			}
+		}
+	}
 }
 
 //------------------------------------------------------------------------------
@@ -1184,6 +1228,7 @@ void FBlueprintActionDatabase::Init()
 	OnModulesChangedDelegateHandle = FModuleManager::Get().OnModulesChanged().AddStatic(&BlueprintActionDatabaseImpl::OnModulesChanged);
 
 	OnReloadCompleteDelegateHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddStatic(&BlueprintActionDatabaseImpl::OnReloadComplete);
+	BlueprintActionDatabaseImpl::OnObjectsReinstancedDelegateHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddStatic(&BlueprintActionDatabaseImpl::OnObjectsReinstanced);
 }
 
 //------------------------------------------------------------------------------
@@ -1216,6 +1261,7 @@ FBlueprintActionDatabase::~FBlueprintActionDatabase()
 
 
 	FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(OnReloadCompleteDelegateHandle);
+	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(BlueprintActionDatabaseImpl::OnObjectsReinstancedDelegateHandle);
 }
 
 //------------------------------------------------------------------------------
@@ -1356,10 +1402,20 @@ void FBlueprintActionDatabase::Tick(float DeltaTime)
 
 	while ((ActionPrimingQueue.Num() > 0) && (PrimedCount < GBlueprintDatabasePrimingMaxPerFrame))
 	{
-		auto ActionIndex = ActionPrimingQueue.CreateIterator();	
-			
-		const FObjectKey& ActionsKey = ActionIndex.Key();
-		if (ActionsKey.ResolveObjectPtr())
+		auto ActionIndex = ActionPrimingQueue.CreateIterator();
+
+		// A copy, as the key's queue element is removed below
+		const FObjectKey ActionsKey = ActionIndex.Key();
+		UObject* const ActionsOwner = ActionsKey.ResolveObjectPtr();
+		UClass* const OwnerClass = Cast<UClass>(ActionsOwner);
+		if (OwnerClass && OwnerClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			// The class died since its entry was made, and no reinstancing replaced it with another (see
+			// OnObjectsReinstanced), so priming its entries would ensure on each of them: the entry goes instead.
+			ClearAssetActions(ActionsKey);
+			ActionPrimingQueue.Remove(ActionsKey);
+		}
+		else if (ActionsOwner)
 		{
 			// make sure this class is still listed in the database
 			if (FActionList* ClassActionList = ActionRegistry.Find(ActionsKey))
@@ -1792,22 +1848,19 @@ bool FBlueprintActionDatabase::ClearAssetActions(UObject* const AssetObject)
 //------------------------------------------------------------------------------
 bool FBlueprintActionDatabase::ClearAssetActions(const FObjectKey& AssetObjectKey)
 {
-	FActionList* ActionList = ActionRegistry.Find(AssetObjectKey);
-
-	bool const bHasEntry = (ActionList != nullptr);
-	if (bHasEntry)
+	// The entry is taken out of the registry before anything is done with it, so that nothing below holds a pointer
+	// into the registry past its change
+	FActionList ActionList;
+	bool const bHasEntry = ActionRegistry.RemoveAndCopyValue(AssetObjectKey, ActionList);
+	for (UBlueprintNodeSpawner* Action : ActionList)
 	{
-		for (UBlueprintNodeSpawner* Action : *ActionList)
+		if (Action != nullptr)
 		{
-			if (Action != nullptr)
-			{
-			// because some asserts expect everything to be cleaned up in a 
+			// because some asserts expect everything to be cleaned up in a
 			// single GC pass, we can't wait for the GC'd Action to release its
 			// template node from the cache
 			Action->ClearCachedTemplateNode();
 		}
-		}
-		ActionRegistry.Remove(AssetObjectKey);
 	}
 
 	if (UObject* AssetObject = AssetObjectKey.ResolveObjectPtr())
@@ -1818,7 +1871,7 @@ bool FBlueprintActionDatabase::ClearAssetActions(const FObjectKey& AssetObjectKe
 			BlueprintAsset->OnCompiled().RemoveAll(this);
 		}
 
-		if (bHasEntry && (ActionList->Num() > 0) && !BlueprintActionDatabaseImpl::bIsInitializing)
+		if (bHasEntry && (ActionList.Num() > 0) && !BlueprintActionDatabaseImpl::bIsInitializing)
 		{
 			EntryRemovedDelegate.Broadcast(AssetObject);
 		}
