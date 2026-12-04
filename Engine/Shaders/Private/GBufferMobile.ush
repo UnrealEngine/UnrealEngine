@@ -132,8 +132,8 @@ void MobileEncodeGBuffer(
 #if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING
 		OutGBufferA.rgb = EncodeNormal(GBuffer.WorldNormal);
 #else
-		half3 UnitWorldNormal = normalize(GBuffer.WorldNormal);
-		OutGBufferA.rg = UnitVectorToOctahedron(UnitWorldNormal) * 0.5 + 0.5;
+		// The octahedron encode divides by the sum of the absolute components, so the normal's length does not matter.
+		OutGBufferA.rg = UnitVectorToOctahedron(GBuffer.WorldNormal) * 0.5 + 0.5;
 		#if ALLOW_STATIC_LIGHTING
 			OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
 		#else
@@ -208,7 +208,7 @@ void MobileEncodeGBuffer(
 			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, sqrt(saturate(GBuffer.GBufferAO)), true);
 			float2 CoatRG;
 			uint CoatLowBits;
-			MobileEncodeClearCoatNormal11(UnitWorldNormal, CoatRG, CoatLowBits);
+			MobileEncodeClearCoatNormal11(GBuffer.WorldNormal, CoatRG, CoatLowBits);
 			OutGBufferA.rg = CoatRG;
 			// GBufferB.a encodes [ClearCoat amount: 6 bits][Normal low bit/axis: 2 bits]
 			uint Coat6 = (uint)round(saturate(GBuffer.CustomData.x) * 63.0);
