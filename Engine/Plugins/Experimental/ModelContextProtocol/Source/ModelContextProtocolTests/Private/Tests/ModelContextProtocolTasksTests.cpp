@@ -23,6 +23,8 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -927,6 +929,27 @@ void FModelContextProtocolTasksTests::Define()
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		if (!TestNotNull(TEXT("The task transport socket subsystem exists"), SocketSubsystem)) { return; }
 		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		// The stalled reader below is closed by the HTTP server's write timeout in real time, so the timeout is pinned
+		// well under the wait for it. A connection takes the timeout when it is accepted, and the HTTP server reads the
+		// section again only after this delegate.
+		const TCHAR* const ConnectionsSection = TEXT("HTTPServer.Connections");
+		const TCHAR* const ConnectionTimeoutKey = TEXT("ConnectionTimeoutSeconds");
+		float PreviousConnectionTimeout = 0.0f;
+		const bool bHadConnectionTimeout = GConfig->GetFloat(ConnectionsSection, ConnectionTimeoutKey, PreviousConnectionTimeout, GEngineIni);
+		GConfig->SetFloat(ConnectionsSection, ConnectionTimeoutKey, 5.0f, GEngineIni);
+		FCoreDelegates::TSOnConfigSectionsChanged().Broadcast(GEngineIni, TSet<FString>{ FString(ConnectionsSection) });
+		ON_SCOPE_EXIT
+		{
+			if (bHadConnectionTimeout)
+			{
+				GConfig->SetFloat(ConnectionsSection, ConnectionTimeoutKey, PreviousConnectionTimeout, GEngineIni);
+			}
+			else
+			{
+				GConfig->RemoveKey(ConnectionsSection, ConnectionTimeoutKey, GEngineIni);
+			}
+			FCoreDelegates::TSOnConfigSectionsChanged().Broadcast(GEngineIni, TSet<FString>{ FString(ConnectionsSection) });
+		};
 		const uint32 TestPort = Tests::StartOnAvailablePort(*Server, TEXT("/mcp-task-wire"));
 		if (!TestTrue(TEXT("The task transport server starts"), TestPort != 0)) { return; }
 		ON_SCOPE_EXIT { if (Server.IsValid()) { Server->Stop(); } FHttpServerModule::Get().StopListener(TestPort); };
