@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using Microsoft.AspNetCore.Http;
+
 namespace Jupiter.Implementation
 {
 	public static class CommonHeaders
@@ -12,6 +15,13 @@ namespace Jupiter.Implementation
 		public const string InlinePayloadHash = "X-Jupiter-InlinePayloadHash";
 
 		public const string AllowOverwrite = "X-Jupiter-Allow-Overwrite";
+		public const string ForceDataStore = "X-Jupiter-Force-DataStore";
 		public const string ForceConsistentRead = "X-Jupiter-Force-Consistent-Read";
+	}
+
+	/// <summary>Reads the current request's best-effort DataStore selection without retaining its HttpContext.</summary>
+	public sealed class DataStoreRequestPolicy(IHttpContextAccessor httpContextAccessor)
+	{
+		public bool UseDataStore => Boolean.TryParse(httpContextAccessor.HttpContext?.Request.Headers[CommonHeaders.ForceDataStore].ToString(), out bool requested) && requested;
 	}
 }

@@ -24,14 +24,16 @@ namespace Jupiter.DataStore;
 public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struct, IDataStoreTableObject<T>
 {
 	private static readonly JsonSerializerOptions s_jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+	private readonly DataStoreRequestPolicy? _requestPolicy;
 	private readonly IHttpClientFactory _clients;
 	private readonly IServiceCredentials _credentials;
 	private readonly Tracer _tracer;
 	private readonly TableType _type;
 	private readonly Uri _endpoint;
 
-	public RemoteDataStoreTable(TableType type, IHttpClientFactory clients, IServiceCredentials credentials, IOptionsMonitor<DataStoreSettings> settings, Tracer tracer)
+	public RemoteDataStoreTable(TableType type, IHttpClientFactory clients, IServiceCredentials credentials, IOptionsMonitor<DataStoreSettings> settings, Tracer tracer, DataStoreRequestPolicy? requestPolicy = null)
 	{
+		_requestPolicy = requestPolicy;
 		string table = type switch
 		{
 			TableType.Blob when typeof(T) == typeof(DataStoreBlobRecord) => "blob",
@@ -99,6 +101,7 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	private async Task<TResult> ExecuteAsync<TResult>(string operation, HttpMethod method, KeyspaceId keyspace, string prefix, string suffix,
 		Func<HttpContent>? content, HttpStatusCode expectedStatus, Func<HttpResponseMessage, byte[], TResult> read, CancellationToken cancellationToken)
 	{
+		bool dataStoreOnly = _requestPolicy?.UseDataStore == true;
 		if (!DataStoreReplicationPartition.IsValidPathComponent(keyspace.ToString()))
 		{
 			throw new ArgumentException("Invalid remote keyspace.", nameof(keyspace));
@@ -130,6 +133,10 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			if (!string.IsNullOrEmpty(credential))
 			{
 				request.Headers.Authorization = new AuthenticationHeaderValue(_credentials.GetAuthenticationScheme(), credential);
+			}
+			if (dataStoreOnly)
+			{
+				request.Headers.Add(CommonHeaders.ForceDataStore, "true");
 			}
 			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
 			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/problem+json"));

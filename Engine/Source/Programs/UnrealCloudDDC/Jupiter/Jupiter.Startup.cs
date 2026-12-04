@@ -165,6 +165,8 @@ namespace Jupiter
 			});
 			services.AddSingleton<BufferedPayloadFactory>();
 			services.AddSingleton<ReplicationLogFactory>();
+			services.AddHttpContextAccessor();
+			services.AddSingleton<DataStoreRequestPolicy>();
 
 			services.AddSingleton<BlockMaintenanceService>();
 			services.AddSingleton<BlockPayloadStorage>();

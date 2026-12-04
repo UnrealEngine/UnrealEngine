@@ -17,6 +17,7 @@ namespace Jupiter.Implementation
 	/// </summary>
 	public class GalileoReferencesStore : IReferencesStore
 	{
+		private readonly DataStoreRequestPolicy? _requestPolicy;
 		private readonly IOptionsMonitor<GalileoSettings> _settings;
 		private readonly ILogger<GalileoReferencesStore> _logger;
 		private readonly GalileoRepairTelemetry _telemetry;
@@ -25,12 +26,13 @@ namespace Jupiter.Implementation
 		private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
 
 		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
-			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
+			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
 		{
 		}
 
-		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
+		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null, DataStoreRequestPolicy? requestPolicy = null)
 		{
+			_requestPolicy = requestPolicy;
 			_settings = settings;
 			_logger = logger;
 			_telemetry = telemetry;
@@ -41,6 +43,11 @@ namespace Jupiter.Implementation
 
 		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			}
+
 			Task<RefRecord?>? datastoreGet = _settings.CurrentValue.WriteOnly ? null : _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
 			RefRecord? refRecord = null;
 			try
@@ -149,6 +156,12 @@ namespace Jupiter.Implementation
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
+				return;
+			}
+
 			// forward all writes to datastore but keep everything in scylla as well so that we can read from there
 			// write to scylla first so that any conflicting writes reported by scylla takes president, reduces noise when data store detects conflicts
 			await _scyllaReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
@@ -173,6 +186,11 @@ namespace Jupiter.Implementation
 
 		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			}
+
 			Task<RefWriteResult> datastoreFinalize = _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			bool scyllaFinalized = false;
 			try
@@ -243,7 +261,7 @@ namespace Jupiter.Implementation
 
 		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
 		{
-			return _scyllaReferenceStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			return (_requestPolicy?.UseDataStore == true ? _datastoreReferenceStore : _scyllaReferenceStore).DeleteAsync(ns, bucket, key, cancellationToken);
 		}
 
 		public Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)

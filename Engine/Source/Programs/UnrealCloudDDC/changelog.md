@@ -1,5 +1,6 @@
 # Unreleased
 New features:
+* Added best-effort `X-Jupiter-Force-DataStore` to select DataStore through Galileo and bypass the Ref and content-ID MemoryCached stores.
 * Added `JwtIssuers` to JWTBearer auth schemes: other values the token's `iss` claim may have besides `JwtAuthority`, for an identity provider whose tokens name it differently than its discovery URL (UCS Auth does). Picking the scheme and applying `AllowedNamespaces` use these names too.
 * Added `ResourcePermissions` to JWTBearer auth schemes (off by default): a token's `resources` claim (`[{"resource_id": "...", "permission": ["..."]}]`, as UCS Auth narrowed tokens carry) becomes one `resource-permission=<resource_id>#<permission>` claim per permission, so policies can require e.g. `resource-permission=build-storage:<org>:<namespace>#reader`. A token's own `resource-permission` claims are ignored.
 

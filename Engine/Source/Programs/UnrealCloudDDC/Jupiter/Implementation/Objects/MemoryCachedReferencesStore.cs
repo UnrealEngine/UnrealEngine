@@ -14,13 +14,15 @@ namespace Jupiter.Implementation.Objects
 {
 	public class MemoryCachedReferencesStore : IReferencesStore
 	{
+		private readonly DataStoreRequestPolicy? _requestPolicy;
 		private readonly IReferencesStore _actualStore;
 		private readonly ConcurrentDictionary<NamespaceId, MemoryCache> _referenceCaches = new ConcurrentDictionary<NamespaceId, MemoryCache>();
 		private readonly IOptionsMonitor<MemoryCacheReferencesSettings> _options;
 		private readonly Tracer _tracer;
 
-		public MemoryCachedReferencesStore(IReferencesStore actualStore, IOptionsMonitor<MemoryCacheReferencesSettings> options, Tracer tracer)
+		public MemoryCachedReferencesStore(IReferencesStore actualStore, IOptionsMonitor<MemoryCacheReferencesSettings> options, Tracer tracer, DataStoreRequestPolicy? requestPolicy = null)
 		{
+			_requestPolicy = requestPolicy;
 			_actualStore = actualStore;
 			_options = options;
 			_tracer = tracer;
@@ -49,6 +51,11 @@ namespace Jupiter.Implementation.Objects
 
 		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _actualStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			}
+
 			if (opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache))
 			{
 				return await _actualStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, opFlags, cancellationToken);
@@ -84,6 +91,11 @@ namespace Jupiter.Implementation.Objects
 
 		public Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return _actualStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
+			}
+
 			RefRecord objectRecord = new RefRecord(ns, bucket, key, DateTime.Now, blob, blobHash, isFinalized);
 			AddCacheEntry(ns, bucket, key, objectRecord);
 
@@ -92,6 +104,11 @@ namespace Jupiter.Implementation.Objects
 
 		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return await _actualStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			}
+
 			RefWriteResult result = await _actualStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			if (result.IsComplete)
 			{
@@ -142,6 +159,11 @@ namespace Jupiter.Implementation.Objects
 
 		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				return _actualStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			}
+
 			MemoryCache cache = GetCacheForNamespace(ns);
 			cache.Remove(new CachedReferenceKey(bucket, key));
 			return _actualStore.DeleteAsync(ns, bucket, key, cancellationToken);

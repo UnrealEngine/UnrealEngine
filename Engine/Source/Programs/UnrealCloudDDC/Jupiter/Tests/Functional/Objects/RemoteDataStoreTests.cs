@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +51,59 @@ public class RemoteDataStoreTests : FunctionalTestBase
 	private IHost? _api;
 	private IHost? _worker;
 	private Func<HttpRequestMessage, HttpResponseMessage, CancellationToken, Task>? _afterResponse;
+	private readonly DefaultHttpContext _workerPolicyContext = new DefaultHttpContext();
+
+	[TestMethod]
+	public async Task ForcedRemoteWritesPropagatePolicyToRequiredCallbacksAsync()
+	{
+		await StartPairAsync(s_remoteTables);
+		byte[] attachment = new byte[] { 17, 18 };
+		BlobId attachmentHash = BlobId.FromBlob(attachment);
+		await _api!.Services.GetRequiredService<IBlobService>().PutObjectAsync(s_namespace, attachment, attachmentHash);
+		_workerPolicyContext.Request.Headers[CommonHeaders.ForceDataStore] = "true";
+		_afterResponse = (request, response, _) =>
+		{
+			Assert.AreEqual("true", request.Headers.GetValues(CommonHeaders.ForceDataStore).Single());
+			return Task.CompletedTask;
+		};
+		IReferencesStore refs = _worker!.Services.GetRequiredService<IReferencesStore>();
+		CbObject payload = CbObject.Build(writer => writer.WriteBinaryAttachment("attachment", attachmentHash.AsIoHash()));
+		byte[] bytes = payload.GetView().ToArray();
+		BlobId hash = BlobId.FromBlob(bytes);
+		await refs.PutAsync(s_namespace, s_bucket, s_ref, hash, bytes, false);
+		Assert.IsTrue(_apiResolver.Calls > 0);
+		Assert.AreEqual(_apiResolver.Calls, _apiResolver.ForcedCalls);
+		Assert.IsFalse((await refs.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None))!.IsFinalized);
+		await refs.FinalizeAsync(s_namespace, s_bucket, s_ref, hash);
+		Assert.IsTrue((await refs.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None))!.IsFinalized);
+		await refs.DeleteAsync(s_namespace, s_bucket, s_ref);
+		Assert.IsNull(await refs.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
+		Assert.AreEqual(_apiResolver.Calls, _apiResolver.ForcedCalls);
+	}
+
+	[TestMethod]
+	public async Task ForcedRemoteOperationsAllowMissingAcknowledgementAsync()
+	{
+		await StartPairAsync(s_remoteTables);
+		_workerPolicyContext.Request.Headers[CommonHeaders.ForceDataStore] = "true";
+		_afterResponse = (request, response, _) =>
+		{
+			Assert.AreEqual("true", request.Headers.GetValues(CommonHeaders.ForceDataStore).Single());
+			Assert.IsFalse(response.Headers.Contains("X-Jupiter-DataStore"));
+			return Task.CompletedTask;
+		};
+		IBlobIndex blobs = _worker!.Services.GetRequiredService<IBlobIndex>();
+		BlobId blob = BlobId.FromBlob(new byte[] { 1 });
+		_credentials.Token = "write";
+		await blobs.AddBlobToIndexAsync(s_namespace, blob, 1);
+		_credentials.Token = "read";
+		Assert.IsTrue(await blobs.BlobExistsInRegionAsync(s_namespace, blob));
+		_credentials.Token = "write";
+		await blobs.RemoveBlobFromAllRegionsAsync(s_namespace, blob);
+		_credentials.Token = "read";
+		Assert.IsFalse(await blobs.BlobExistsInRegionAsync(s_namespace, blob));
+		CollectionAssert.AreEqual(new[] { "PUT", "GET", "DELETE", "GET" }, _requests.Select(path => path.Split(' ')[0]).ToArray());
+	}
 
 	[TestCleanup]
 	public async Task CleanupAsync()
@@ -506,7 +560,7 @@ public class RemoteDataStoreTests : FunctionalTestBase
 				{
 					services.AddSingleton<IDataStoreObjectStore>(new InMemoryDataStoreObjectStore());
 					services.AddSingleton(Mock.Of<INamespacePolicyResolver>(p => p.GetPoliciesForNs(It.IsAny<NamespaceId>()) == new NamespacePolicy { StoragePool = "shared-pool", AllowOverwritesOfRefs = false }));
-					services.AddSingleton<IReferenceResolver>(p => new CountingResolver(ActivatorUtilities.CreateInstance<ReferenceResolver>(p), worker ? _workerResolver : _apiResolver));
+					services.AddSingleton<IReferenceResolver>(p => new CountingResolver(ActivatorUtilities.CreateInstance<ReferenceResolver>(p), worker ? _workerResolver : _apiResolver, p.GetRequiredService<DataStoreRequestPolicy>()));
 					services.AddAuthentication(options =>
 					{
 						options.DefaultAuthenticateScheme = "remote-test";
@@ -514,6 +568,7 @@ public class RemoteDataStoreTests : FunctionalTestBase
 					}).AddScheme<AuthenticationSchemeOptions, RemoteDataStoreAuthenticationHandler>("remote-test", _ => { });
 					if (worker)
 					{
+						services.AddSingleton(new DataStoreRequestPolicy(Mock.Of<IHttpContextAccessor>(a => a.HttpContext == _workerPolicyContext)));
 						services.AddSingleton<IServiceCredentials>(_credentials);
 						IHttpClientBuilder client = services.AddHttpClient("DataStore").AddHttpMessageHandler(() => new CaptureHandler(_requests,
 							(request, response, token) => _afterResponse?.Invoke(request, response, token) ?? Task.CompletedTask));
@@ -561,16 +616,22 @@ public class RemoteDataStoreTests : FunctionalTestBase
 	private sealed class ResolverCounter
 	{
 		public int Calls;
+		public int ForcedCalls;
 	}
 
 	private sealed class CountingResolver : IReferenceResolver
 	{
 		private readonly IReferenceResolver _inner;
 		private readonly ResolverCounter _counter;
-		public CountingResolver(IReferenceResolver inner, ResolverCounter counter) => (_inner, _counter) = (inner, counter);
+		private readonly DataStoreRequestPolicy _policy;
+		public CountingResolver(IReferenceResolver inner, ResolverCounter counter, DataStoreRequestPolicy policy) => (_inner, _counter, _policy) = (inner, counter, policy);
 		public IAsyncEnumerable<ReferenceResolutionItem> ResolveReferencesAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken = default)
 		{
 			Interlocked.Increment(ref _counter.Calls);
+			if (_policy.UseDataStore)
+			{
+				Interlocked.Increment(ref _counter.ForcedCalls);
+			}
 			return _inner.ResolveReferencesAsync(ns, cb, cancellationToken);
 		}
 		public IAsyncEnumerable<AttachmentResolutionItem> GetAttachmentsAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken) => _inner.GetAttachmentsAsync(ns, cb, cancellationToken);

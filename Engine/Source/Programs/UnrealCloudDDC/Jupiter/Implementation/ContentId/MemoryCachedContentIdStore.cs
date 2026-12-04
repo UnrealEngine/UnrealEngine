@@ -15,14 +15,16 @@ namespace Jupiter.Implementation
 {
 	public class MemoryCachedContentIdStore : IContentIdStore
 	{
+		private readonly DataStoreRequestPolicy? _requestPolicy;
 		private readonly IContentIdStore _actualContentIdStore;
 		private readonly object _cacheLock = new();
 		private long _cacheVersion;
 		private readonly ConcurrentDictionary<NamespaceId, MemoryCache> _contentIdCaches = new ConcurrentDictionary<NamespaceId, MemoryCache>();
 		private readonly IOptionsMonitor<MemoryCacheContentIdSettings> _options;
 
-		public MemoryCachedContentIdStore(IContentIdStore actualContentIdStore, IOptionsMonitor<MemoryCacheContentIdSettings> options)
+		public MemoryCachedContentIdStore(IContentIdStore actualContentIdStore, IOptionsMonitor<MemoryCacheContentIdSettings> options, DataStoreRequestPolicy? requestPolicy = null)
 		{
+			_requestPolicy = requestPolicy;
 			_actualContentIdStore = actualContentIdStore;
 			_options = options;
 		}
@@ -46,6 +48,15 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				await foreach (ContentIdMapping mapping in _actualContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken))
+				{
+					yield return mapping;
+				}
+				yield break;
+			}
+
 			MemoryCache cache = GetCacheForNamespace(ns);
 			ContentIdMapping[]? mappings;
 			long version;
@@ -81,6 +92,12 @@ namespace Jupiter.Implementation
 
 		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
+			if (_requestPolicy?.UseDataStore == true)
+			{
+				await _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
+				return;
+			}
+
 			await _actualContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
 			lock (_cacheLock)
 			{

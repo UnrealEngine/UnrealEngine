@@ -16,6 +16,7 @@ namespace Jupiter.Implementation.Blob;
 /// </summary>
 public class GalileoBlobIndex : IBlobIndex
 {
+	private readonly DataStoreRequestPolicy? _requestPolicy;
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoBlobIndex> _logger;
 	private readonly GalileoRepairTelemetry _telemetry;
@@ -24,12 +25,13 @@ public class GalileoBlobIndex : IBlobIndex
 	private readonly IBlobIndex _datastoreBlobIndex;
 
 	public GalileoBlobIndex(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger)
-		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
+		: this(ActivatorUtilities.CreateInstance<ScyllaBlobIndex>(provider), ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
 	{
 	}
 
-	internal GalileoBlobIndex(IBlobIndex scyllaBlobIndex, IBlobIndex datastoreBlobIndex, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
+	internal GalileoBlobIndex(IBlobIndex scyllaBlobIndex, IBlobIndex datastoreBlobIndex, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoBlobIndex> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null, DataStoreRequestPolicy? requestPolicy = null)
 	{
+		_requestPolicy = requestPolicy;
 		_settings = settings;
 		_logger = logger;
 		_telemetry = telemetry;
@@ -40,6 +42,12 @@ public class GalileoBlobIndex : IBlobIndex
 
 	public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null, CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			await _datastoreBlobIndex.AddBlobToIndexAsync(ns, id, rawSize, region, cancellationToken);
+			return;
+		}
+
 		Task datastoreAdd = _datastoreBlobIndex.AddBlobToIndexAsync(ns, id, rawSize, region, cancellationToken);
 		await _scyllaBlobIndex.AddBlobToIndexAsync(ns, id, rawSize, region, cancellationToken);
 		try
@@ -76,6 +84,12 @@ public class GalileoBlobIndex : IBlobIndex
 
 	public async Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			await _datastoreBlobIndex.RemoveBlobFromAllRegionsAsync(ns, id, cancellationToken);
+			return;
+		}
+
 		Task datastoreRemove = _datastoreBlobIndex.RemoveBlobFromAllRegionsAsync(ns, id, cancellationToken);
 		await _scyllaBlobIndex.RemoveBlobFromAllRegionsAsync(ns, id, cancellationToken);
 		try
@@ -94,6 +108,11 @@ public class GalileoBlobIndex : IBlobIndex
 
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			return await _datastoreBlobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, region, cancellationToken);
+		}
+
 		Task<bool> datastoreExists = Task.FromResult(false);
 		if (!_settings.CurrentValue.WriteOnly)
 		{
@@ -147,6 +166,11 @@ public class GalileoBlobIndex : IBlobIndex
 	}
 	public async Task<List<string>> GetBlobRegionsAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			return await _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		}
+
 		Task datastoreRegions = _settings.CurrentValue.WriteOnly ? Task.CompletedTask : _datastoreBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
 
 		List<string> regions = await _scyllaBlobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);

@@ -127,3 +127,22 @@ GC:
 A longer retention period may be worth considering for large teams where build times are significant and the cost of cache misses is high.
 
 See [Garbage Collection](garbage-collection.md) for details on GC configuration.
+
+
+## Selecting DataStore through the DDC API
+
+Send `X-Jupiter-Force-DataStore: true` to select DataStore for supported Galileo ref, content-ID and blob-index reads and writes. These operations skip Galileo's Scylla access, comparison and repair, regardless of its `WriteOnly` setting. `MemoryCachedReferencesStore` and `MemoryCachedContentIdStore` forward these requests without reading, filling or modifying their caches.
+
+This header is best effort. Unsupported operations keep their normal behavior, and absent, false or malformed values do not select DataStore. Remote DataStore requests forward the same header; there is no support probe or required response acknowledgement. Existing authorization and error handling apply.
+
+Other behavior remains ordinary: blob and block-payload caches, resolver memoization, metadata refresh, last-access tracking, replication logs, payload fallback and on-demand replication are unaffected. This selects a metadata backend; it does not guarantee that the entire request avoids Scylla or all caches. Writes persist and may affect payloads shared with normal requests.
+
+```bash
+curl --fail-with-body \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'X-Jupiter-Force-DataStore: true' \
+  -H 'Accept: application/x-ue-cb' \
+  "$REGIONAL_ORIGIN/api/v1/refs/$NS/$BUCKET/$KEY"
+```
+
+Set the header on each request that should select DataStore, including follow-up requests and retries.

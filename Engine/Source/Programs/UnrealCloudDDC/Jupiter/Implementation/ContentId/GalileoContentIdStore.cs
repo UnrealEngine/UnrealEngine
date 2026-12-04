@@ -18,6 +18,7 @@ namespace Jupiter.Implementation;
 /// </summary>
 public class GalileoContentIdStore : IContentIdStore
 {
+	private readonly DataStoreRequestPolicy? _requestPolicy;
 	private readonly IOptionsMonitor<GalileoSettings> _settings;
 	private readonly ILogger<GalileoContentIdStore> _logger;
 	private readonly GalileoRepairTelemetry _telemetry;
@@ -26,12 +27,13 @@ public class GalileoContentIdStore : IContentIdStore
 	private readonly IContentIdStore _datastoreContentIdStore;
 
 	public GalileoContentIdStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger)
-		: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>())
+		: this(CreateScyllaStore(provider), ActivatorUtilities.CreateInstance<DataStoreContentIdStore>(provider), settings, logger, provider.GetRequiredService<GalileoRepairTelemetry>(), requestPolicy: provider.GetRequiredService<DataStoreRequestPolicy>())
 	{
 	}
 
-	internal GalileoContentIdStore(IContentIdStore scyllaContentIdStore, IContentIdStore datastoreContentIdStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null)
+	internal GalileoContentIdStore(IContentIdStore scyllaContentIdStore, IContentIdStore datastoreContentIdStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoContentIdStore> logger, GalileoRepairTelemetry telemetry, Func<string, Func<Task>, Task>? runBackgroundTask = null, DataStoreRequestPolicy? requestPolicy = null)
 	{
+		_requestPolicy = requestPolicy;
 		_settings = settings;
 		_logger = logger;
 		_telemetry = telemetry;
@@ -49,6 +51,12 @@ public class GalileoContentIdStore : IContentIdStore
 
 	public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			await _datastoreContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
+			return;
+		}
+
 		Task datastorePut = _datastoreContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
 
 		await _scyllaContentIdStore.PutAsync(ns, contentId, blobIdentifiers, compressedSize, rawSize, cancellationToken);
@@ -65,6 +73,15 @@ public class GalileoContentIdStore : IContentIdStore
 
 	public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId identifier, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
+		if (_requestPolicy?.UseDataStore == true)
+		{
+			await foreach (ContentIdMapping mapping in _datastoreContentIdStore.GetContentIdMappingsAsync(ns, identifier, cancellationToken))
+			{
+				yield return mapping;
+			}
+			yield break;
+		}
+
 		GalileoSettings settings = _settings.CurrentValue;
 		using CancellationTokenSource pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		Task<ContentIdMapping[]?> secondary = settings.WriteOnly
