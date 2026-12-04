@@ -25,8 +25,8 @@ FSpanHandle StartSpanInProvider(const FTraceScope& Scope, const FSpanName Name, 
 	// Callers come here once Scope.bEnabled has read true in IsEnabled(), a relaxed load that keeps the disabled path
 	// free of ordering. The registry exchanges Provider (acq_rel), then stores bEnabled with release; an acquire fence
 	// after a load that read that store synchronizes with it ([atomics.fences]), so the acquire load of Provider below
-	// sees the provider that enabled Scope. Without the fence ARM64 may read null here and pass the span through; x86
-	// keeps loads in order, so no test there can show the difference.
+	// sees the provider that enabled Scope. Without the fence, weakly ordered hardware may read null here and pass the
+	// span through; strongly ordered hardware keeps loads in order, so no test there can show the difference.
 	std::atomic_thread_fence(std::memory_order_acquire);
 	ITraceProvider* const Provider = GetTraceProvider();
 	// IsEnabled() is read without the registry lock, so the provider that enabled Scope may since have been removed

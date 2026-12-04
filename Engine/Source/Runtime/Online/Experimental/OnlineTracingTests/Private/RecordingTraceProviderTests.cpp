@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Async/Async.h"
-#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
@@ -991,6 +989,79 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a later root never takes 
 	NextRoot.End();
 }
 
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a reservation beyond the cap is dropped and counted and a later span may take its id", "[OnlineTracing][Recorder]")
+{
+	// Every span is dropped, so only the reservations grow: each parent holds one far serial, in both of its ids.
+	Get().SetMaxSpans(0);
+	constexpr uint64 FarSerial = uint64(1) << 32;
+	const auto MakeHandMade = [](const uint64 TraceSerial, const uint64 SpanSerial)
+	{
+		return FSpanContext(FRecordingTraceProvider::MakeTraceId(TraceSerial), FRecordingTraceProvider::MakeSpanId(SpanSerial), ETraceFlags::Sampled, ESpanContextOrigin::TrustedRemote);
+	};
+	for (int32 Index = 0; Index < FRecordingTraceProvider::MaxReservedSerials; ++Index)
+	{
+		const FOwnedSpan Filler = StartSpan(OnlineTracingTestScope, "Reserve.Filler", { .Parent = MakeHandMade(FarSerial + Index, FarSerial + Index) });
+	}
+	CHECK(Get().GetNumDroppedReservations() == 0);
+
+	// The set is full. The next start takes serial Next; its parent's span id holds Next + 1 and is not reserved, so
+	// the root after it takes that id. The parent's trace id holds a serial already reserved: no new reservation.
+	const uint64 Next = static_cast<uint64>(FRecordingTraceProvider::MaxReservedSerials) + 1;
+	const FSpanContext Unreserved = MakeHandMade(FarSerial, Next + 1);
+	const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Reserve.Child", { .Parent = Unreserved });
+	CHECK(Get().GetNumDroppedReservations() == 1);
+	const FOwnedSpan Root = StartSpan(OnlineTracingTestScope, "Reserve.Root", { .Parent = FSpanParent::Root() });
+	CHECK(Child.GetContext().GetSpanId() == FRecordingTraceProvider::MakeSpanId(Next));
+	CHECK(Root.GetContext().GetSpanId() == Unreserved.GetSpanId());
+
+	// Reset() keeps the reservations and the count, so a parent kept across it still gets no duplicate id: the set is
+	// still full, and a new serial in a trace id is dropped and counted.
+	Get().Reset();
+	CHECK(Get().GetNumDroppedReservations() == 1);
+	{
+		const FOwnedSpan AfterReset = StartSpan(OnlineTracingTestScope, "Reserve.AfterReset", { .Parent = MakeHandMade(FarSerial - 1, FarSerial) });
+	}
+	CHECK(Get().GetNumDroppedReservations() == 2);
+	CHECK(Get().GetNumSpans() == 0);
+}
+
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a child never takes its parent's span id beyond the reservation cap", "[OnlineTracing][Recorder]")
+{
+	// The fillers are dropped, so they take serials 1 to MaxReservedSerials and fill the set with far serials.
+	Get().SetMaxSpans(0);
+	constexpr uint64 FarSerial = uint64(1) << 32;
+	for (int32 Index = 0; Index < FRecordingTraceProvider::MaxReservedSerials; ++Index)
+	{
+		const FSpanContext Filler(FRecordingTraceProvider::MakeTraceId(FarSerial + Index), FRecordingTraceProvider::MakeSpanId(FarSerial + Index), ETraceFlags::Sampled, ESpanContextOrigin::TrustedRemote);
+		const FOwnedSpan Dropped = StartSpan(OnlineTracingTestScope, "OwnId.Filler", { .Parent = Filler });
+	}
+	Get().SetMaxSpans(FRecordingTraceProvider::Unlimited);
+
+	// The parent's span id holds Next, the serial its child reaches first; the set is full, so it is not reserved. Its
+	// trace id holds a serial already reserved.
+	const uint64 Next = static_cast<uint64>(FRecordingTraceProvider::MaxReservedSerials) + 1;
+	const FSpanContext Parent(FRecordingTraceProvider::MakeTraceId(FarSerial), FRecordingTraceProvider::MakeSpanId(Next), ETraceFlags::Sampled, ESpanContextOrigin::TrustedRemote);
+#if DO_ENSURE
+	ResetEnsureState();
+	FEnsureScope Ensures([](const FEnsureHandlerArgs& Args)
+	{
+		return true;
+	});
+#endif
+	FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "OwnId.Child", { .Parent = Parent });
+#if DO_ENSURE
+	CHECK(Ensures.GetCount() == 0);
+#endif
+
+	CHECK(Get().GetNumDroppedReservations() == 1);
+	CHECK_FALSE(Child.GetContext().GetSpanId() == Parent.GetSpanId());
+	CHECK(Child.GetContext().GetSpanId() == FRecordingTraceProvider::MakeSpanId(Next + 1));
+	const FRecordedSpan& Recorded = RequireSpan(Get(), "OwnId.Child");
+	CHECK(Recorded.ParentSpanId == Parent.GetSpanId());
+	CHECK(Recorded.Context.GetTraceId() == Parent.GetTraceId());
+	Child.End();
+}
+
 TEST_CASE("Recorder - two live recorders never hand out the same ids", "[OnlineTracing][Recorder]")
 {
 	// Without the ordinal in the high byte, both recorders would give their first root serial 1.
@@ -1172,7 +1243,7 @@ TEST_CASE("Recorder - a recorder destroyed while installed is refused", "[Online
 
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - spans started and written on many threads are all recorded", "[OnlineTracing][Recorder]")
 {
-	// Without threads Async would run each worker in turn, and nothing would run concurrently.
+	// Without threads the workers would run in turn, and nothing would run concurrently.
 	if (!FPlatformProcess::SupportsMultithreading())
 	{
 		SKIP("This platform runs no other threads.");
@@ -1183,10 +1254,10 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - spans started and written
 	const FOwnedSpan Parent = StartSpan(OnlineTracingTestScope, "Recorder.Parent");
 	const FSpanHandle ParentHandle = Parent.GetHandle();
 
-	TArray<TFuture<void>> Workers;
+	TArray<TestUtils::FJoinedThread> Workers;
 	for (int32 ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
 	{
-		Workers.Add(Async(EAsyncExecution::Thread, [ThreadIndex, ParentHandle]()
+		Workers.Emplace([ThreadIndex, ParentHandle]()
 		{
 			for (int32 SpanIndex = 0; SpanIndex < NumSpansPerThread; ++SpanIndex)
 			{
@@ -1196,11 +1267,11 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - spans started and written
 				UE_ONLINE_TRACE_ADD_EVENT(ParentHandle, "recorder.child_done");
 				UE_ONLINE_TRACE_SET_OK(Span);
 			}
-		}));
+		});
 	}
-	for (const TFuture<void>& Worker : Workers)
+	for (TestUtils::FJoinedThread& Worker : Workers)
 	{
-		TestUtils::RequireFinished(Worker);
+		Worker.Join();
 	}
 
 	const TArray<FRecordedSpan> Spans = Get().GetSpans();

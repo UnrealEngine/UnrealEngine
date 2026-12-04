@@ -246,6 +246,12 @@ int32 FRecordingTraceProvider::GetNumDroppedSpans() const
 	return NumDroppedSpans;
 }
 
+int32 FRecordingTraceProvider::GetNumDroppedReservations() const
+{
+	UE::TUniqueLock Lock(Mutex);
+	return NumDroppedReservations;
+}
+
 int32 FRecordingTraceProvider::GetNumLiveSpans() const
 {
 	UE::TUniqueLock Lock(Mutex);
@@ -300,8 +306,9 @@ FSpanHandle FRecordingTraceProvider::StartSpan(const FSpanStartRequest& Request)
 		ReserveSerialOf(Parent.GetTraceId().GetBytes());
 		ReserveSerialOf(Parent.GetSpanId().GetBytes());
 	}
+	// The parent's span id is skipped even when the full set could not reserve it: its child never takes it.
 	uint64 Serial = SerialPrefix | NextSerial++;
-	while (ReservedSerials.Remove(Serial) != 0)
+	while (ReservedSerials.Remove(Serial) != 0 || (bHasParent && MakeSpanId(Serial) == Parent.GetSpanId()))
 	{
 		Serial = SerialPrefix | NextSerial++;
 	}
@@ -442,9 +449,17 @@ void FRecordingTraceProvider::ReserveSerialOf(const TConstArrayView<uint8> IdByt
 	{
 		Serial = (Serial << 8) | Byte;
 	}
-	if ((Serial & SerialPrefixMask) == SerialPrefix && (Serial & ~SerialPrefixMask) >= NextSerial)
+	if ((Serial & SerialPrefixMask) == SerialPrefix && (Serial & ~SerialPrefixMask) >= NextSerial && !ReservedSerials.Contains(Serial))
 	{
-		ReservedSerials.Add(Serial);
+		// Bounded, as nothing else limits it: a full set drops the reservation and counts it.
+		if (ReservedSerials.Num() < MaxReservedSerials)
+		{
+			ReservedSerials.Add(Serial);
+		}
+		else
+		{
+			++NumDroppedReservations;
+		}
 	}
 }
 

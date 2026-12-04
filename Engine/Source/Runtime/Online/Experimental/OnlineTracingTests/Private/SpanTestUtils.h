@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "Async/Async.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/Future.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/Thread.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Timespan.h"
 #include "Online/Trace/SpanContext.h"
@@ -69,6 +69,11 @@ void RequireFinished(const UE::Tasks::TTask<ResultType>& Task)
 /**
  * Gives UE::Tasks worker threads while it lives, when it has none, as in this test program: a task launched without
  * workers runs at once on the launching thread. Skips the test on a platform without threads.
+ *
+ * StartWorkers and StopWorkers do not wait for a task launched by any thread but this one and the workers, and such a
+ * launch can meet the scheduler's queues half set up or half torn down. So a thread a test starts is an FJoinedThread,
+ * gone before the test ends, and never the thread of Async(EAsyncExecution::Thread), which launches a task to delete
+ * itself after its future is set.
  */
 class FScopedTaskWorkers
 {
@@ -102,25 +107,67 @@ private:
 };
 
 /**
+ * Runs Work on a new thread, which Join, or else the destructor, waits for and joins: once that returns the thread has
+ * ended and has launched nothing, so it cannot race the next test's FScopedTaskWorkers. The caller skips the test on a
+ * platform without threads.
+ */
+class FJoinedThread
+{
+public:
+	explicit FJoinedThread(TUniqueFunction<void()>&& Work)
+	{
+		TPromise<void> Finished;
+		Done = Finished.GetFuture();
+		Thread = FThread(TEXT("OnlineTracingTests Thread"), [Work = MoveTemp(Work), Finished = MoveTemp(Finished)]() mutable
+		{
+			Work();
+			Finished.SetValue();
+		});
+	}
+
+	~FJoinedThread()
+	{
+		if (Thread.IsJoinable())
+		{
+			Join();
+		}
+	}
+
+	FJoinedThread(FJoinedThread&&) = default;
+	FJoinedThread(const FJoinedThread&) = delete;
+	FJoinedThread& operator=(const FJoinedThread&) = delete;
+
+	/** Waits for Work as RequireFinished does, stopping the run if it does not finish within MaxWait, then joins. */
+	void Join()
+	{
+		RequireFinished(Done);
+		Thread.Join();
+	}
+
+private:
+	TFuture<void> Done;
+	FThread Thread;
+};
+
+/**
  * Runs Work on a new thread and waits for it to finish, stopping the run if it does not finish within MaxWait. Skips
  * the test on a platform without threads.
  */
 inline void RunOnOtherThread(TUniqueFunction<void()>&& Work)
 {
-	// Without threads Async would run Work right here, and a test of cross-thread behavior would prove nothing.
+	// Without threads Work would not run on another thread, and a test of cross-thread behavior would prove nothing.
 	if (!FPlatformProcess::SupportsMultithreading())
 	{
 		SKIP("This platform runs no other threads.");
 	}
 	const uint32 CallerThreadId = FPlatformTLS::GetCurrentThreadId();
 	uint32 WorkerThreadId = CallerThreadId;
-	TFuture<void> Done = Async(EAsyncExecution::Thread, [&WorkerThreadId, Work = MoveTemp(Work)]()
+	FJoinedThread Thread([&WorkerThreadId, Work = MoveTemp(Work)]()
 	{
 		WorkerThreadId = FPlatformTLS::GetCurrentThreadId();
 		Work();
 	});
-	RequireFinished(Done);
+	Thread.Join();
 	CHECK(WorkerThreadId != CallerThreadId);
 }
-
 } // UE::Online::Trace::TestUtils

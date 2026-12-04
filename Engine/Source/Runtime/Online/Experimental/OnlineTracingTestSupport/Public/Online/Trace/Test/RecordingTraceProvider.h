@@ -43,6 +43,13 @@ public:
 	static constexpr int32 MaxStoredSpans = 1 << 20;
 
 	/**
+	 * How many serials one recorder reserves for the ids of parents given to StartSpan, kept until a span reaches them
+	 * and across Reset(); a reservation beyond it is not made, and is counted by GetNumDroppedReservations. A child
+	 * never takes its own parent's span id, whatever the cap; only a later span may repeat a dropped parent's id.
+	 */
+	static constexpr int32 MaxReservedSerials = 4096;
+
+	/**
 	 * Every scope is enabled and roots are sampled until set otherwise. Takes the lowest ordinal no other live recorder
 	 * holds; a 65th live recorder stops the run with a fatal error.
 	 */
@@ -110,6 +117,12 @@ public:
 	ONLINETRACINGTESTSUPPORT_API int32 GetNumDroppedSpans() const;
 
 	/**
+	 * Parent ids not reserved because MaxReservedSerials serials already were: a later span may repeat such a parent's
+	 * id, but the parent's own child never takes its span id. Reset() keeps this count, as it keeps the reservations.
+	 */
+	ONLINETRACINGTESTSUPPORT_API int32 GetNumDroppedReservations() const;
+
+	/**
 	 * Recorded spans, dropped ones excluded, that have not ended, including those recorded before a Reset(). A handle
 	 * to one of them calls into this recorder when it ends, so the recorder must outlive it.
 	 */
@@ -118,14 +131,15 @@ public:
 	/**
 	 * Forgets every recorded span and the dropped span count, freeing what FindSpan returned. Settings are kept,
 	 * spans live at the reset stop recording though they still count as live until they end, and ids keep counting,
-	 * so no later span shares an id with an earlier one still in use.
+	 * so no later span shares an id with an earlier one still in use. Reserved serials and their dropped count stay.
 	 */
 	ONLINETRACINGTESTSUPPORT_API void Reset();
 
 	/**
 	 * Serial in big-endian order. A recorder made while no other is alive gives its Nth span started, dropped or not,
-	 * MakeSpanId(N), skipping every serial that would repeat a trace or span id of a parent it was given; others put
-	 * their ordinal in its high byte.
+	 * MakeSpanId(N), skipping every serial that would repeat a trace or span id of a parent it was given, up to
+	 * MaxReservedSerials of them at once; others put their ordinal in its high byte. A child never takes its own
+	 * parent's span id, whatever the cap; only a later span may repeat a dropped parent's id.
 	 */
 	static ONLINETRACINGTESTSUPPORT_API FSpanId MakeSpanId(uint64 Serial);
 
@@ -185,8 +199,13 @@ private:
 	int32 NumDroppedSpans = 0;
 	/** The serial number of the next span to start; ids are made from it. Never restarts. */
 	uint64 NextSerial = 1;
-	/** Unused serials, prefix included, whose ids a parent given to StartSpan already holds; skipped when reached. */
+	/**
+	 * Unused serials, prefix included, whose ids a parent given to StartSpan already holds; skipped when reached. At
+	 * most MaxReservedSerials, and kept on Reset(): a parent kept across it would otherwise get a duplicate id.
+	 */
 	TSet<uint64> ReservedSerials;
+	/** Reservations not made because ReservedSerials was full; kept on Reset(), as the set is. */
+	int32 NumDroppedReservations = 0;
 	/** The lowest number no other live recorder held when this one was made. */
 	int32 Ordinal = 0;
 	/** Ordinal, in the high byte of every serial. */

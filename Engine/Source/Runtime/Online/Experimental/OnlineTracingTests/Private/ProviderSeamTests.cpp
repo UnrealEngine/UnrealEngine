@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Async/Async.h"
-#include "Async/Future.h"
 #include "Concepts/SameAs.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
@@ -373,7 +371,7 @@ TEST_CASE("Provider seam - a span started once its scope reads enabled reaches t
 	for (int32 Install = 0; Install < NumInstalls; ++Install)
 	{
 		REQUIRE_FALSE(OnlineTracingTestScope.IsEnabled());
-		TFuture<void> Installed = Async(EAsyncExecution::Thread, [&Provider]()
+		TestUtils::FJoinedThread Installer([&Provider]()
 		{
 			SetTraceProvider(&Provider);
 		});
@@ -387,7 +385,7 @@ TEST_CASE("Provider seam - a span started once its scope reads enabled reaches t
 			const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.FirstInstall", { .Parent = FSpanParent::Root() });
 			NumReachedProvider += Span.GetContext().IsValid() ? 1 : 0;
 		}
-		TestUtils::RequireFinished(Installed);
+		Installer.Join();
 		SetTraceProvider(nullptr);
 		// Stops at the first install that never enabled the scope, rather than waiting MaxWait for each of the others.
 		REQUIRE(bEnabledInTime);
