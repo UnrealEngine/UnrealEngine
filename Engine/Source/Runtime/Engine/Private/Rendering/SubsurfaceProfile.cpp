@@ -6,6 +6,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
 #include "EngineModule.h"
@@ -54,6 +55,18 @@ static bool ForceUpdateSSProfilesPreIntegratedTexture()
 
 // lives on the render thread
 ENGINE_API TGlobalResource<FSubsurfaceProfileTexture> GSubsurfaceProfileTextureObject;
+
+class FSubsurfaceProfileOps final : public UE::Materials::IMaterialProfileOps
+{
+public:
+	virtual float EncodeProfileId(int32 Slot) const override
+	{
+		return Slot / 255.0f;
+	}
+};
+
+static const FSubsurfaceProfileOps GSubsurfaceProfileOps;
+static UE::Materials::FMaterialProfileType GSubsurfaceProfileType(&GSubsurfaceProfileOps, true);
 
 // Texture with one or more SubSurfaceProfiles or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GSSProfiles;
@@ -183,7 +196,7 @@ FSubsurfaceProfileTexture::FSubsurfaceProfileTexture()
 	}
 
 	// add element 0, it is used as default profile
-	SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(DefaultSkin, 0));
+	SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(DefaultSkin));
 }
 
 FSubsurfaceProfileTexture::~FSubsurfaceProfileTexture()
@@ -195,23 +208,10 @@ int32 FSubsurfaceProfileTexture::AddProfile(const FSubsurfaceProfileStruct Setti
 	check(InProfile);
 	check(FindAllocationId(InProfile) == -1);
 
-	int32 RetAllocationId = -1;
+	const int32 RetAllocationId = GSubsurfaceProfileType.AllocateSlot(InProfile);
+	if (RetAllocationId == SubsurfaceProfileEntries.Num())
 	{
-		for (int32 i = 1; i < SubsurfaceProfileEntries.Num(); ++i)
-		{
-			if (SubsurfaceProfileEntries[i].Profile == 0)
-			{
-				RetAllocationId = i;
-				SubsurfaceProfileEntries[RetAllocationId].Profile = InProfile;
-				break;
-			}
-		}
-
-		if(RetAllocationId == -1)
-		{
-			RetAllocationId = SubsurfaceProfileEntries.Num();
-			SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(Settings, InProfile));
-		}
+		SubsurfaceProfileEntries.Add(FSubsurfaceProfileEntry(Settings));
 	}
 
 	UpdateProfile(RetAllocationId, Settings);
@@ -233,10 +233,8 @@ void FSubsurfaceProfileTexture::RemoveProfile(const USubsurfaceProfile* InProfil
 	// >0 as 0 is used as default profile which should never be removed
 	check(AllocationId > 0);
 
-	check(SubsurfaceProfileEntries[AllocationId].Profile == InProfile);
-
 	// make it available for reuse
-	SubsurfaceProfileEntries[AllocationId].Profile = 0;
+	GSubsurfaceProfileType.ReleaseSlot(InProfile);
 	SubsurfaceProfileEntries[AllocationId].Settings.Invalidate();
 }
 
@@ -759,7 +757,7 @@ bool FSubsurfaceProfileTexture::GetEntryString(uint32 Index, FString& Out) const
 	Out = FString::Printf(TEXT(" %c. %p SurfaceAlbedo=%.1f %.1f %.1f, MeanFreePathColor=%.1f %.1f %.1f, MeanFreePathDistance=%.1f, WorldUnitScale=%.1f,\
 								Tint=%.1f %.1f %.1f, BoundaryColorBleeding=%.1f %.1f %.1f, TransmissionTintColor=%.1f %.1f %.1f, %s"), 
 		MiniFontCharFromIndex(Index), 
-		SubsurfaceProfileEntries[Index].Profile,
+		GSubsurfaceProfileType.GetProfile(Index),
 		ref.SurfaceAlbedo.R, ref.SurfaceAlbedo.G, ref.SurfaceAlbedo.B,
 		ref.MeanFreePathColor.R, ref.MeanFreePathColor.G, ref.MeanFreePathColor.B,
 		ref.MeanFreePathDistance,
@@ -774,16 +772,7 @@ bool FSubsurfaceProfileTexture::GetEntryString(uint32 Index, FString& Out) const
 
 int32 FSubsurfaceProfileTexture::FindAllocationId(const USubsurfaceProfile* InProfile) const
 {
-	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
-	for (int32 i = 1; i < SubsurfaceProfileEntries.Num(); ++i)
-	{
-		if (SubsurfaceProfileEntries[i].Profile == InProfile)
-		{
-			return i;
-		}
-	}
-
-	return -1;
+	return GSubsurfaceProfileType.FindSlot(InProfile);
 }
 
 // for debugging
@@ -794,7 +783,7 @@ void FSubsurfaceProfileTexture::Dump()
 	for (int32 i = 0; i < SubsurfaceProfileEntries.Num(); ++i)
 	{
 		// + 1 as the Id is one higher than the array index, 0 is used for the default profile (not assigned)
-		UE_LOGF(LogSubsurfaceProfile, Log, "  %d. AllocationId=%d, Pointer=%p", i, i + 1, SubsurfaceProfileEntries[i].Profile);
+		UE_LOGF(LogSubsurfaceProfile, Log, "  %d. AllocationId=%d, Pointer=%p", i, i + 1, GSubsurfaceProfileType.GetProfile(i));
 
 		{
 			UE_LOGF(LogSubsurfaceProfile, Log, "     SurfaceAlbedo=%f %f %f",
@@ -876,18 +865,13 @@ FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile)
 
 float GetSubsurfaceProfileId(const USubsurfaceProfile* In)
 {
-	int32 AllocationId = 0;
-	if (In)
-	{
-		// can be optimized (cached)
-		AllocationId = GSubsurfaceProfileTextureObject.FindAllocationId(In);
-	}
-	else
-	{
-		// no profile specified means we use the default one stored at [0] which is human skin
-		AllocationId = 0;
-	}
-	return AllocationId / 255.0f;
+	// no profile specified means we use the default one stored at [0] which is human skin
+	return GSubsurfaceProfileType.GetProfileId(In);
+}
+
+const UE::Materials::FMaterialProfileType* GetMaterialProfileType()
+{
+	return &GSubsurfaceProfileType;
 }
 
 FRHITexture* GetSubsurfaceProfileTexture()

@@ -3,6 +3,7 @@
 #include "Engine/NeuralProfile.h"
 #include "Engine/Texture2D.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
 #include "EngineModule.h"
@@ -19,6 +20,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogNeuralProfile, Log, All);
 
 TUniquePtr<NeuralProfile::INeuralProfileManager> GNeuralProfileManager;
+
+static UE::Materials::FMaterialProfileType GNeuralProfileType;
 
 static const TCHAR* GetNeuralProfileRuntimeName(ENeuralProfileRuntimeType NeuralProfileRuntimeType)
 {
@@ -76,26 +79,10 @@ public:
 		check(InProfile);
 		check(FindAllocationId(InProfile) == INDEX_NONE);
 
-		int32 AllocationId = INDEX_NONE;
+		const int32 AllocationId = GNeuralProfileType.AllocateSlot(InProfile);
+		if (AllocationId == NeuralProfileEntries.Num())
 		{
-			for (int i = 0; i < NeuralProfileEntries.Num(); ++i)
-			{
-				if (NeuralProfileEntries[i].Profile == nullptr)
-				{
-					AllocationId = i;
-					FProfileEntry& Entry = NeuralProfileEntries[AllocationId];
-					Entry.Profile = InProfile;
-
-					break;
-				}
-			}
-
-			if (AllocationId == INDEX_NONE)
-			{
-				AllocationId = NeuralProfileEntries.Num();
-				FProfileEntry& Entry = NeuralProfileEntries.AddDefaulted_GetRef();
-				Entry.Profile = InProfile;
-			}
+			NeuralProfileEntries.AddDefaulted();
 		}
 
 		UpdateProfile(AllocationId, Settings);
@@ -171,7 +158,6 @@ public:
 		if (AllocationId != INDEX_NONE)
 		{
 			check(AllocationId >= 0);
-			check(NeuralProfileEntries[AllocationId].Profile == InProfile);
 			FNeuralProfileStruct LocalSettings = NeuralProfileEntries[AllocationId].Settings;
 
 			ENQUEUE_RENDER_COMMAND(RemoveNeuralProfile)(
@@ -184,22 +170,14 @@ public:
 					}
 				});
 
-			NeuralProfileEntries[AllocationId].Profile = nullptr;
+			GNeuralProfileType.ReleaseSlot(InProfile);
 			NeuralProfileEntries[AllocationId].Settings.Invalidate();
 		}
 	}
 
 	int32 FindAllocationId(const UNeuralProfile* InProfile) const
 	{
-		for (int i = 0; i < NeuralProfileEntries.Num(); ++i)
-		{
-			if (NeuralProfileEntries[i].Profile == InProfile)
-			{
-				return i;
-			}
-		}
-
-		return INDEX_NONE;
+		return GNeuralProfileType.FindSlot(InProfile);
 	}
 
 	FNeuralProfileStruct GetProfileSetting(int32 AllocationId)
@@ -215,10 +193,10 @@ public:
 
 private:
 
+	// Indexed by the profile ID allocated by GNeuralProfileType.
 	struct FProfileEntry
 	{
 		FNeuralProfileStruct Settings;
-		const UNeuralProfile* Profile = nullptr;
 	};
 
 	TArray<FProfileEntry> NeuralProfileEntries;
@@ -302,6 +280,11 @@ namespace NeuralProfile
 	::FNeuralProfileStruct GetProfileSetting(int32 AllocationId)
 	{
 		return GNeuralProfileModelTextureManager.GetProfileSetting(AllocationId);
+	}
+
+	const UE::Materials::FMaterialProfileType* GetMaterialProfileType()
+	{
+		return &GNeuralProfileType;
 	}
 
 } // namespace NeuralProfile

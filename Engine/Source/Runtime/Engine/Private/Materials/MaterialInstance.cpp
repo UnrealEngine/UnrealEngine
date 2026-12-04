@@ -743,22 +743,21 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 		// array version at index 0
 		if (Substrate::IsSubstrateEnabled())
 		{
-			const USubsurfaceProfile* SSProfileOverrideRT = GetSubsurfaceProfileRT();
-			const USubsurfaceProfile* SSProfileRT = NumSubsurfaceProfileRT() > 0 ? GetSubsurfaceProfileRT(0) : nullptr;
+			const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
+			const UE::Materials::FMaterialProfileRef SSProfileRT = NumSubsurfaceProfileRT() > 0 ? GetSubsurfaceProfileRT(0) : UE::Materials::FMaterialProfileRef();
 			// Set the root material Profile, or the profile overriden by any instances.
-			OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : SSProfileRT);
+			OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : SSProfileRT).GetProfileId();
 			bResult = true;
 		}
 		else
 		{
-			const USubsurfaceProfile* MySubsurfaceProfileRT = GetSubsurfaceProfileRT();
-			OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(MySubsurfaceProfileRT);
+			OutValue = GetSubsurfaceProfileRT().GetProfileId();
 			bResult = true;
 		}
 	}
 	else if (Type == EMaterialParameterType::Scalar && NumSubsurfaceProfileRT() > 0)
 	{
-		const USubsurfaceProfile* SSProfileOverrideRT = GetSubsurfaceProfileRT();
+		const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
 		// Substrate general SubsurfaceProfile
 		for (uint32 It = 0, Count = NumSubsurfaceProfileRT(); It < Count; ++It)
 		{
@@ -767,7 +766,7 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
 
 				// Set the root material Profile, or the profile overriden by any instances.
-				OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It));
+				OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It)).GetProfileId();
 				bResult = true;
 				break;
 			}
@@ -775,13 +774,14 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 	}
 	else if (Type == EMaterialParameterType::Scalar && NumSpecularProfileRT() > 0)
 	{
-		const USpecularProfile* SPOverrideRT = GetSpecularProfileOverrideRT();
+		const UE::Materials::FMaterialProfileRef SPOverrideRT = GetSpecularProfileOverrideRT();
 		for (uint32 It=0,Count=NumSpecularProfileRT();It<Count;++It)
 		{
-			if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(GetSpecularProfileRT(It)))
+			const UE::Materials::FMaterialProfileRef SpecularProfileRT = GetSpecularProfileRT(It);
+			if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(static_cast<const USpecularProfile*>(SpecularProfileRT.Profile)))
 			{
 				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
-				OutValue = SpecularProfile::GetSpecularProfileId(SPOverrideRT ? SPOverrideRT : GetSpecularProfileRT(It));
+				OutValue = (SPOverrideRT.Profile ? SPOverrideRT : SpecularProfileRT).GetProfileId();
 				bResult = true;
 				break;
 			}

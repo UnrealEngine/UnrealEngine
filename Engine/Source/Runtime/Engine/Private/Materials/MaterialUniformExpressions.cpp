@@ -7,6 +7,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 
 #include "Engine/Texture.h"
+#include "Engine/TextureCollection.h"
 #include "ExternalTexture.h"
 #include "GlobalRenderResources.h"
 #include "IndirectVirtualTextureDefinitions.h"
@@ -19,8 +20,10 @@
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "Shader/PreshaderTypes.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Textures/TextureResource.h"
 #include "VirtualTexturing.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 #include "MaterialCache/MaterialCacheTagSceneData.h"
@@ -137,7 +140,7 @@ void FMaterialRenderContext::GetTextureParameterValue(const FHashedMaterialParam
 {
 	if (ParameterInfo.Name.IsNone() || !MaterialRenderProxy || !MaterialRenderProxy->GetTextureValue(ParameterInfo, &OutValue, *this))
 	{
-		OutValue = UE::Materials::GetMaterialHost().CastToRuntimeVirtualTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
+		OutValue = Cast<URuntimeVirtualTexture>(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 
@@ -145,7 +148,7 @@ void FMaterialRenderContext::GetTextureParameterValue(const FHashedMaterialParam
 {
 	if (ParameterInfo.Name.IsNone() || !MaterialRenderProxy || !MaterialRenderProxy->GetTextureValue(ParameterInfo, &OutValue, *this))
 	{
-		OutValue = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
+		OutValue = Cast<USparseVolumeTexture>(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 
@@ -155,7 +158,7 @@ static UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material
 	const TArrayView<const TObjectPtr<UObject>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
 	if (ReferencedTextureCollections.IsValidIndex(TextureCollectionIndex))
 	{
-		IndexedTextureCollection = UE::Materials::GetMaterialHost().CastToTextureCollection(ReferencedTextureCollections[TextureCollectionIndex]);
+		IndexedTextureCollection = Cast<UTextureCollection>(ReferencedTextureCollections[TextureCollectionIndex]);
 	}
 
 	if (IndexedTextureCollection == nullptr)
@@ -2617,7 +2620,7 @@ void FMaterialTextureParameterInfo::GetGameThreadTextureValue(const UMaterialInt
 	}
 	else
 	{
-		OutValue = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
+		OutValue = Cast<USparseVolumeTexture>(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 

@@ -516,29 +516,29 @@ public:
 				// array version at index 0
 				if (Substrate::IsSubstrateEnabled())
 				{
-					const USubsurfaceProfile* SSProfileOverrideRT = GetSubsurfaceProfileRT();
-					const USubsurfaceProfile* SSProfileRT = NumSubsurfaceProfileRT() > 0 ? GetSubsurfaceProfileRT(0) : nullptr;
+					const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
+					const UE::Materials::FMaterialProfileRef SSProfileRT = NumSubsurfaceProfileRT() > 0 ? GetSubsurfaceProfileRT(0) : UE::Materials::FMaterialProfileRef();
 					// Set the root material Profile, or the profile overriden by any instances.
-					OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : SSProfileRT);
+					OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : SSProfileRT).GetProfileId();
 					return true;
 				}
 				else
 				{
 					// Legacy single SubsurfaceProfile (Substrate do not add this one in the material shader)
-					OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(GetSubsurfaceProfileRT());
+					OutValue = GetSubsurfaceProfileRT().GetProfileId();
 					return true;
 				}
 			}
 			else if (Type == EMaterialParameterType::Scalar && NumSubsurfaceProfileRT() > 0)
 			{
-				const USubsurfaceProfile* SSProfileOverrideRT = GetSubsurfaceProfileRT();
+				const UE::Materials::FMaterialProfileRef SSProfileOverrideRT = GetSubsurfaceProfileRT();
 				// Substrate general SubsurfaceProfile
 				for (uint32 It = 0, Count = NumSubsurfaceProfileRT(); It < Count; ++It)
 				{
 					if (ParameterInfo.Name == GetSubsurfaceProfileParameterNameRT(It))
 					{
 						// Set the root material Profile, or the profile overriden by any instances.
-						OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It));
+						OutValue = (SSProfileOverrideRT.Profile ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It)).GetProfileId();
 						return true;
 					}
 				}
@@ -547,11 +547,11 @@ public:
 			{
 				for (uint32 It=0,Count=NumSpecularProfileRT();It<Count;++It)
 				{
-					if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(GetSpecularProfileRT(It)))
+					const UE::Materials::FMaterialProfileRef SpecularProfileRT = GetSpecularProfileRT(It);
+					if (ParameterInfo.Name == SpecularProfile::GetSpecularProfileParameterName(static_cast<const USpecularProfile*>(SpecularProfileRT.Profile)))
 					{
-						const USpecularProfile* SpecularProfile = GetSpecularProfileRT(It);
-						const USpecularProfile* SpecularProfileOverride = GetSpecularProfileOverrideRT();
-						OutValue = SpecularProfile::GetSpecularProfileId(SpecularProfileOverride ? SpecularProfileOverride : SpecularProfile);
+						const UE::Materials::FMaterialProfileRef SpecularProfileOverride = GetSpecularProfileOverrideRT();
+						OutValue = (SpecularProfileOverride.Profile ? SpecularProfileOverride : SpecularProfileRT).GetProfileId();
 						return true;
 					}
 				}
@@ -563,8 +563,7 @@ public:
 					if (ParameterInfo.Name == GetToonProfileParameterNameRT(It)) // SUBSTRATE_TODO optimise using a hash/guid instead of string comparison
 					{
 						// ToonProfile has no override from a base Material, so we directly get the profile for the current index when the parameter name matches.
-						const UToonProfile* ToonProfileIt = GetToonProfileRT(It);
-						OutValue = ToonProfile::GetToonProfileId(ToonProfileIt);
+						OutValue = GetToonProfileRT(It).GetProfileId();
 						return true;
 					}
 				}

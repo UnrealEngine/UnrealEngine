@@ -3,6 +3,7 @@
 #include "Engine/SpecularProfile.h"
 #include "Engine/Texture2D.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
 #include "EngineModule.h"
@@ -184,16 +185,28 @@ private:
 	struct FProfileEntry
 	{
 		FSpecularProfileStruct Settings;
-		const USpecularProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
 		const FTextureReference* Texture = nullptr;
 		FIntPoint CachedResolution = FIntPoint::ZeroValue;
 		FName ParameterName;
 	};
+	// Indexed by the profile ID allocated by GSpecularProfileType; [0] is the default profile
 	TArray<FProfileEntry> SpecularProfileEntries;
 };
 
 // Global resources - lives on the render thread
 TGlobalResource<FSpecularProfileTextureManager> GSpecularProfileTextureManager;
+
+class FSpecularProfileOps final : public UE::Materials::IMaterialProfileOps
+{
+public:
+	virtual float EncodeProfileId(int32 Slot) const override
+	{
+		return GSpecularProfileTextureManager.GetParameterizationSign(Slot) * Slot / 255.0f;
+	}
+};
+
+static const FSpecularProfileOps GSpecularProfileOps;
+static UE::Materials::FMaterialProfileType GSpecularProfileType(&GSpecularProfileOps, true);
 
 // SpecularProfile atlas storing several texture profiles or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GSpecularProfileTextureAtlas;
@@ -204,9 +217,8 @@ FSpecularProfileTextureManager::FSpecularProfileTextureManager()
 
 	// add element 0, it is used as default profile
 	FProfileEntry& Entry = SpecularProfileEntries.AddDefaulted_GetRef(); 
-	Entry.Settings = FSpecularProfileStruct(); 
-	Entry.Profile = nullptr; 
-	Entry.Texture = nullptr; 
+	Entry.Settings = FSpecularProfileStruct();
+	Entry.Texture = nullptr;
 }
 
 FSpecularProfileTextureManager::~FSpecularProfileTextureManager()
@@ -236,30 +248,12 @@ int32 FSpecularProfileTextureManager::AddProfile(const USpecularProfile* InProfi
 	check(InProfile);
 	check(FindAllocationId(InProfile) == INDEX_NONE);
 
-	int32 RetAllocationId = INDEX_NONE;
+	const int32 RetAllocationId = GSpecularProfileType.AllocateSlot(InProfile);
+	if (RetAllocationId == SpecularProfileEntries.Num())
 	{
-		for (int32 i = 1; i < SpecularProfileEntries.Num(); ++i)
-		{
-			if (SpecularProfileEntries[i].Profile == nullptr)
-			{
-				RetAllocationId = i;
-
-				FProfileEntry& Entry= SpecularProfileEntries[RetAllocationId];
-				Entry.Profile 		= InProfile;
-				Entry.ParameterName = FName(TEXT("__SpecularProfile") + Guid.ToString());
-				break;
-			}
-		}
-
-		if (RetAllocationId == INDEX_NONE)
-		{
-			RetAllocationId = SpecularProfileEntries.Num();
-
-			FProfileEntry& Entry= SpecularProfileEntries.AddDefaulted_GetRef(); 			
-			Entry.Profile 		= InProfile;
-			Entry.ParameterName = FName(TEXT("__SpecularProfile") + Guid.ToString());
-		}
+		SpecularProfileEntries.AddDefaulted();
 	}
+	SpecularProfileEntries[RetAllocationId].ParameterName = FName(TEXT("__SpecularProfile") + Guid.ToString());
 
 	UpdateProfile(RetAllocationId, InSettings, InTexture);
 
@@ -274,10 +268,9 @@ void FSpecularProfileTextureManager::RemoveProfile(const USpecularProfile* InPro
 	{
 		// >0 as 0 is used as default profile which should never be removed
 		check(AllocationId > 0);
-		check(SpecularProfileEntries[AllocationId].Profile == InProfile);
 
 		// make it available for reuse
-		SpecularProfileEntries[AllocationId].Profile = nullptr;
+		GSpecularProfileType.ReleaseSlot(InProfile);
 		SpecularProfileEntries[AllocationId].Settings.Invalidate();
 		SpecularProfileEntries[AllocationId].Texture = nullptr;
 		SpecularProfileEntries[AllocationId].ParameterName = FName();
@@ -506,15 +499,7 @@ void FSpecularProfileTextureManager::ReleaseRHI()
 
 int32 FSpecularProfileTextureManager::FindAllocationId(const USpecularProfile* InProfile) const
 {
-	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
-	for (int32 i = 1; i < SpecularProfileEntries.Num(); ++i)
-	{
-		if (SpecularProfileEntries[i].Profile == InProfile)
-		{
-			return i;
-		}
-	}
-	return INDEX_NONE;
+	return GSpecularProfileType.FindSlot(InProfile);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -683,15 +668,14 @@ namespace SpecularProfile
 	float GetSpecularProfileId(const USpecularProfile* In)
 	{
 		// No profile specified means we use the default one (constant one)
-		int32 AllocationId = 0;
-		if (In)
-		{
-			// can be optimized (cached)
-			AllocationId = GSpecularProfileTextureManager.FindAllocationId(In);
-		}
-		return GSpecularProfileTextureManager.GetParameterizationSign(AllocationId) * AllocationId / 255.0f;
+		return GSpecularProfileType.GetProfileId(In);
 	}
-	
+
+	const UE::Materials::FMaterialProfileType* GetMaterialProfileType()
+	{
+		return &GSpecularProfileType;
+	}
+
 	int32 AddOrUpdateProfile(const USpecularProfile* InProfile, const FGuid& InGuid, const FSpecularProfileStruct InSettings, const FTextureReference* InTexture)
 	{
 		return GSpecularProfileTextureManager.AddOrUpdateProfile(InProfile, InGuid, InSettings, InTexture);

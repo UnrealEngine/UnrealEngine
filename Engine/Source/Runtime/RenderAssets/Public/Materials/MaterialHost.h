@@ -91,16 +91,11 @@ public:
 	virtual bool GetVirtualTextureCollectionResources(const UTextureCollection& Collection, FRHIShaderResourceView*& OutCollection, FRHITexture*& OutPageTable, FRHIShaderResourceView*& OutPhysicalTexture) = 0;
 	virtual bool GetVirtualTextureCollectionProducerHandle(const UTextureCollection& Collection, FVirtualTextureProducerHandle& OutHandle) = 0;
 	virtual void AppendTextureCollectionTextures(const UTextureCollection& Collection, TArray<UTexture*>& OutTextures) = 0;
-	virtual UTextureCollection* CastToTextureCollection(UObject* Object) = 0;
-	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject* Object) = 0;
-	virtual USparseVolumeTexture* CastToSparseVolumeTexture(UObject* Object) = 0;
 
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection& Collection) = 0;
 	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection& Collection, const FGuid& StateId) = 0;
 
 	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) = 0;
-	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) = 0;
-	virtual UObject* AsUObject(USparseVolumeTexture* Texture) = 0;
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) = 0;
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid& TagGuid) = 0;

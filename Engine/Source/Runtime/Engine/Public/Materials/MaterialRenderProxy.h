@@ -10,6 +10,7 @@
 #include "Async/Mutex.h"
 #include "Tasks/Task.h"
 #include "Engine/BlendableInterface.h"
+#include "Materials/MaterialProfileType.h"
 
 #include <atomic>
 
@@ -27,10 +28,7 @@ class IAllocatedVirtualTexture;
 class UMaterialInterface;
 class URuntimeVirtualTexture;
 class USparseVolumeTexture;
-class USubsurfaceProfile;
-class USpecularProfile;
 class UToonProfile;
-class UNeuralProfile;
 class UTexture;
 class UTextureCollection;
 class UMaterialParameterCollection;
@@ -237,31 +235,31 @@ public:
 
 	// Subsurface profile
 	// When Substrate is enabled, this is ONLY used as an override for Subsurface Profile on material instance (override all Subsurface Profiles at once for now)
-	void SetSubsurfaceProfileRT(const USubsurfaceProfile* Ptr) { SubsurfaceProfileRT = Ptr; }
-	const USubsurfaceProfile* GetSubsurfaceProfileRT() const { return SubsurfaceProfileRT; }
+	void SetSubsurfaceProfileRT(const UE::Materials::FMaterialProfileRef& Ref) { SubsurfaceProfileRT = Ref; }
+	UE::Materials::FMaterialProfileRef GetSubsurfaceProfileRT() const { return SubsurfaceProfileRT; }
 
 	// Subsurface profiles
 	void ClearSubsurfaceProfileRT() { SubsurfaceProfilesRT.Empty(); SubsurfaceProfilesParameterNamesRT.Empty(); }
 	// ParameterName MUST come from SubsurfaceProfile::CreateSubsurfaceProfileParameterName so it matches the name the
 	// material translator baked into the uniform expression set. Cached at proxy-update time because rebuilding it per
 	// lookup costs two FString allocations plus a name-table hash, on the uniform expression update path.
-	void AddSubsurfaceProfileRT(const USubsurfaceProfile* Ptr, const FName& ParameterName) { SubsurfaceProfilesRT.Add(Ptr); SubsurfaceProfilesParameterNamesRT.Add(ParameterName); }
-	const USubsurfaceProfile* GetSubsurfaceProfileRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesRT.Num())); return SubsurfaceProfilesRT[Index]; }
+	void AddSubsurfaceProfileRT(const UE::Materials::FMaterialProfileRef& Ref, const FName& ParameterName) { SubsurfaceProfilesRT.Add(Ref); SubsurfaceProfilesParameterNamesRT.Add(ParameterName); }
+	UE::Materials::FMaterialProfileRef GetSubsurfaceProfileRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesRT.Num())); return SubsurfaceProfilesRT[Index]; }
 	const FName& GetSubsurfaceProfileParameterNameRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesParameterNamesRT.Num())); return SubsurfaceProfilesParameterNamesRT[Index]; }
 	const uint32 NumSubsurfaceProfileRT() const { return SubsurfaceProfilesRT.Num(); }
 
 	// Specular profiles
-	void AddSpecularProfileRT(const USpecularProfile* Ptr) { SpecularProfilesRT.Add(Ptr); }
-	const USpecularProfile* GetSpecularProfileRT(uint32 Index) const { check(Index<uint32(SpecularProfilesRT.Num())); return SpecularProfilesRT[Index]; }
+	void AddSpecularProfileRT(const UE::Materials::FMaterialProfileRef& Ref) { SpecularProfilesRT.Add(Ref); }
+	UE::Materials::FMaterialProfileRef GetSpecularProfileRT(uint32 Index) const { check(Index<uint32(SpecularProfilesRT.Num())); return SpecularProfilesRT[Index]; }
 	const uint32 NumSpecularProfileRT() const { return SpecularProfilesRT.Num(); }
 	// Specular profiles override
-	void SetSpecularProfileOverrideRT(const USpecularProfile* Ptr) { SpecularProfileOverrideRT = Ptr; }
-	const USpecularProfile* GetSpecularProfileOverrideRT() const { return SpecularProfileOverrideRT; }
+	void SetSpecularProfileOverrideRT(const UE::Materials::FMaterialProfileRef& Ref) { SpecularProfileOverrideRT = Ref; }
+	UE::Materials::FMaterialProfileRef GetSpecularProfileOverrideRT() const { return SpecularProfileOverrideRT; }
 
 	// Toon profiles
 	void ClearToonProfileRT() { ToonProfilesRT.Empty(); ToonProfilesParameterNamesRT.Empty(); }
-	void AddToonProfileRT(const UToonProfile* Ptr, const FName& ParameterName) { ToonProfilesRT.Add(Ptr); ToonProfilesParameterNamesRT.Add(ParameterName); }
-	const UToonProfile* GetToonProfileRT(uint32 Index) const { check(Index<uint32(ToonProfilesRT.Num())); return ToonProfilesRT[Index]; }
+	void AddToonProfileRT(const UE::Materials::FMaterialProfileRef& Ref, const FName& ParameterName) { ToonProfilesRT.Add(Ref); ToonProfilesParameterNamesRT.Add(ParameterName); }
+	UE::Materials::FMaterialProfileRef GetToonProfileRT(uint32 Index) const { check(Index<uint32(ToonProfilesRT.Num())); return ToonProfilesRT[Index]; }
 	const FName& GetToonProfileParameterNameRT(uint32 Index) const { check(Index<uint32(ToonProfilesParameterNamesRT.Num())); return ToonProfilesParameterNamesRT[Index]; }
 	const uint32 NumToonProfileRT() const { return ToonProfilesRT.Num(); }
 	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
@@ -274,8 +272,8 @@ public:
 	const UToonProfile* GetToonProfileOverrideRT() const { return nullptr; }
 
 	// Neural profiles
-	void SetNeuralProfileRT(const UNeuralProfile* Ptr) { NeuralProfileRT = Ptr; }
-	const UNeuralProfile* GetNeuralProfileRT() const { return NeuralProfileRT; }
+	void SetNeuralProfileRT(const UE::Materials::FMaterialProfileRef& Ref) { NeuralProfileRT = Ref; }
+	UE::Materials::FMaterialProfileRef GetNeuralProfileRT() const { return NeuralProfileRT; }
 
 	static ENGINE_API void UpdateDeferredCachedUniformExpressions();
 	static ENGINE_API void UpdateDeferredCachedUniformExpressions(FRHICommandListBase& RHICmdList, UE::Tasks::FTask* TaskIfAsync = nullptr);
@@ -304,15 +302,14 @@ private:
 	// Drops a cached uniform buffer, bumping ReleasedUniformBufferSerialNumber.
 	static ENGINE_API void ReleaseCachedUniformBuffer(FUniformBufferRHIRef& UniformBuffer);
 
-	/** 0 if not set, game thread pointer, do not dereference, only for comparison */
-	const USubsurfaceProfile* SubsurfaceProfileRT;	// Overrides all SubsurfaceProfilesRT when set, used when set from material instance to respect the legacy workflow
-	TArray<const USubsurfaceProfile*> SubsurfaceProfilesRT;
+	UE::Materials::FMaterialProfileRef SubsurfaceProfileRT;	// Overrides all SubsurfaceProfilesRT when set, used when set from material instance to respect the legacy workflow
+	TArray<UE::Materials::FMaterialProfileRef> SubsurfaceProfilesRT;
 	TArray<FName> SubsurfaceProfilesParameterNamesRT;	// Parallel to SubsurfaceProfilesRT
-	TArray<const USpecularProfile*> SpecularProfilesRT;
-	const USpecularProfile* SpecularProfileOverrideRT = nullptr;
-	const UNeuralProfile* NeuralProfileRT;
+	TArray<UE::Materials::FMaterialProfileRef> SpecularProfilesRT;
+	UE::Materials::FMaterialProfileRef SpecularProfileOverrideRT;
+	UE::Materials::FMaterialProfileRef NeuralProfileRT;
 	FString MaterialName;
-	TArray<const UToonProfile*> ToonProfilesRT;
+	TArray<UE::Materials::FMaterialProfileRef> ToonProfilesRT;
 	TArray<const FName> ToonProfilesParameterNamesRT;
 
 	/** Incremented each time UniformExpressionCache is modified */

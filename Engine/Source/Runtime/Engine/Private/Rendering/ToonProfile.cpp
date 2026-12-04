@@ -5,6 +5,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Materials/MaterialProfileType.h"
 #include "Math/Float16.h"
 #include "Rendering/BurleyNormalizedSSS.h"
 #include "EngineModule.h"
@@ -190,10 +191,10 @@ public:
 	uint32 GetToonProfileCountUpdateThisFrame() const { return ToonProfileCountUpdateThisFrame; }
 private:
 
+	// Indexed by the profile ID allocated by GToonProfileType; [0] is the default profile.
 	struct FToonProfileEntry
 	{
 		FToonProfileStruct Settings;
-		const UToonProfile* ProfileGT = nullptr; // Game thread pointer! Do not dereference, only for comparison.
 	#if !UE_BUILD_SHIPPING
 		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
 	#endif
@@ -242,6 +243,16 @@ TGlobalResource<FToonProfileTextureManager> GToonProfileTextureManager;
 // ToonProfile atlas storing several texture profiles or 0 if there is no user
 static TRefCountPtr<IPooledRenderTarget> GToonProfileTextureAtlas;
 
+struct FToonProfileOps final : UE::Materials::IMaterialProfileOps
+{
+	virtual float EncodeProfileId(int32 Slot) const override
+	{
+		return Slot == INDEX_NONE ? 0.0f : float(Slot);
+	}
+};
+static const FToonProfileOps GToonProfileOps;
+static UE::Materials::FMaterialProfileType GToonProfileType(&GToonProfileOps, true);
+
 FToonProfileTextureManager::FToonProfileTextureManager()
 {
 	check(IsInGameThread());
@@ -249,7 +260,6 @@ FToonProfileTextureManager::FToonProfileTextureManager()
 	// add element 0, it is used as default profile
 	FToonProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
 	Entry.Settings = FToonProfileStruct();
-	Entry.ProfileGT = nullptr;
 #if !UE_BUILD_SHIPPING
 	Entry.DebugAssetName = TEXT("DefaultProfile");
 #endif
@@ -282,35 +292,15 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 	// Hazard: DebugAssetName is read with InProfile->GetName() here on the render thread, dereferencing the game thread pointer. It
 	// races with a rename on the game thread, and reads freed memory if the profile was purged before this command ran.
 	FToonProfileIdQuery ToonProfileIdQuery;
+	ToonProfileIdQuery.bFound = true;
+	ToonProfileIdQuery.AllocationId = GToonProfileType.AllocateSlot(InProfile);
+	if (ToonProfileIdQuery.AllocationId == ToonProfileEntries.Num())
 	{
-		for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
-		{
-			if (ToonProfileEntries[i].ProfileGT == nullptr)
-			{
-				ToonProfileIdQuery.bFound = true;
-				ToonProfileIdQuery.AllocationId = i;
-
-				FToonProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
-				Entry.ProfileGT			= InProfile;
-			#if !UE_BUILD_SHIPPING
-				Entry.DebugAssetName	= InProfile->GetName();
-			#endif
-				break;
-			}
-		}
-
-		if (!ToonProfileIdQuery.bFound)
-		{
-			ToonProfileIdQuery.bFound = true;
-			ToonProfileIdQuery.AllocationId = ToonProfileEntries.Num();
-
-			FToonProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
-			Entry.ProfileGT			= InProfile;
-		#if !UE_BUILD_SHIPPING
-			Entry.DebugAssetName	= InProfile->GetName();
-		#endif
-		}
+		ToonProfileEntries.AddDefaulted();
 	}
+#if !UE_BUILD_SHIPPING
+	ToonProfileEntries[ToonProfileIdQuery.AllocationId].DebugAssetName = InProfile->GetName();
+#endif
 
 	UpdateProfile(ToonProfileIdQuery, InSettings);
 
@@ -325,10 +315,9 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 	{
 		// >0 as 0 is used as default profile which should never be removed
 		check(ToonProfileIdQuery.AllocationId > 0);
-		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT == InProfile);
 
 		// make it available for reuse
-		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ProfileGT = nullptr;
+		GToonProfileType.ReleaseSlot(InProfile);
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
 
 		// Re-render the freed slice so it reflects the default (invalidated) settings.
@@ -670,16 +659,11 @@ void FToonProfileTextureManager::ReleaseRHI()
 FToonProfileIdQuery FToonProfileTextureManager::FindAllocationId(const UToonProfile* InProfile) const
 {
 	FToonProfileIdQuery ToonProfileIdQuery;
-
-	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
-	for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
+	const int32 Slot = GToonProfileType.FindSlot(InProfile);
+	if (Slot != INDEX_NONE)
 	{
-		if (ToonProfileEntries[i].ProfileGT == InProfile)
-		{
-			ToonProfileIdQuery.bFound = true;
-			ToonProfileIdQuery.AllocationId = i;
-			return ToonProfileIdQuery;
-		}
+		ToonProfileIdQuery.bFound = true;
+		ToonProfileIdQuery.AllocationId = Slot;
 	}
 	return ToonProfileIdQuery;
 }
@@ -929,14 +913,7 @@ namespace ToonProfile
 {
 	float GetToonProfileId(const UToonProfile* In)
 	{
-		// No profile specified means we use the default one (constant one)
-		int32 AllocationId = 0;
-		if (In)
-		{
-			// can be optimized (cached)
-			AllocationId = GToonProfileTextureManager.FindAllocationId(In).AllocationId;
-		}
-		return AllocationId;
+		return GToonProfileType.GetProfileId(In);
 	}
 	
 	int32 AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct InSettings)
@@ -969,6 +946,11 @@ namespace ToonProfile
 		GToonProfileTextureManager.FillUpVisualizationData(Data);
 
 		return Data;
+	}
+
+	const UE::Materials::FMaterialProfileType* GetMaterialProfileType()
+	{
+		return &GToonProfileType;
 	}
 
 } // namespace ToonProfile

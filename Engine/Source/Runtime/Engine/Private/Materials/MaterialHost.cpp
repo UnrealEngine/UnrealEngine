@@ -277,21 +277,6 @@ static struct FEngineMaterialHost final : IMaterialHost
 		}
 	}
 
-	virtual UTextureCollection* CastToTextureCollection(UObject* Object) override
-	{
-		return Cast<UTextureCollection>(Object);
-	}
-
-	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject* Object) override
-	{
-		return Cast<URuntimeVirtualTexture>(Object);
-	}
-
-	virtual USparseVolumeTexture* CastToSparseVolumeTexture(UObject* Object) override
-	{
-		return Cast<USparseVolumeTexture>(Object);
-	}
-
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection& Collection) override
 	{
 		return Collection.StateId;
@@ -305,16 +290,6 @@ static struct FEngineMaterialHost final : IMaterialHost
 	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) override
 	{
 		return Font.Textures.IsValidIndex(Page) ? Font.Textures[Page].Get() : nullptr;
-	}
-
-	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) override
-	{
-		return Texture;
-	}
-
-	virtual UObject* AsUObject(USparseVolumeTexture* Texture) override
-	{
-		return Texture;
 	}
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) override
@@ -495,15 +470,16 @@ static struct FEngineMaterialHost final : IMaterialHost
 			}
 
 			FMaterialRenderProxy* InProxy = &Proxy;
+			const UE::Materials::FMaterialProfileType* SubsurfaceType = SubsurfaceProfile::GetMaterialProfileType();
 			ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySubsurface)(
-			[Settings, LocalSubsurfaceProfile, InProxy](FRHICommandListImmediate& RHICmdList)
+			[Settings, LocalSubsurfaceProfile, SubsurfaceType, InProxy](FRHICommandListImmediate& RHICmdList)
 			{
 				if (LocalSubsurfaceProfile)
 				{
 					const uint32 AllocationId = GSubsurfaceProfileTextureObject.AddOrUpdateProfile(Settings, LocalSubsurfaceProfile);
 					check(AllocationId >= 0 && AllocationId < MAX_SUBSURFACE_PROFILE_COUNT);
 				}
-				InProxy->SetSubsurfaceProfileRT(LocalSubsurfaceProfile);
+				InProxy->SetSubsurfaceProfileRT({ SubsurfaceType, LocalSubsurfaceProfile });
 			});
 		}
 
@@ -527,14 +503,15 @@ static struct FEngineMaterialHost final : IMaterialHost
 				Entry.Guid = LocalNeuralProfile->Guid;
 
 				FMaterialRenderProxy* InProxy = &Proxy;
+				const UE::Materials::FMaterialProfileRef NeuralRef{ NeuralProfile::GetMaterialProfileType(), LocalNeuralProfile };
 				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyNNEModelData)(
-					[LocalNeuralProfile, InProxy, Entry, BaseMaterial](FRHICommandListImmediate& RHICmdList)
+					[NeuralRef, InProxy, Entry, BaseMaterial](FRHICommandListImmediate& RHICmdList)
 					{
 						const uint32 AllocationId = NeuralProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Setting);
 						check(AllocationId >= 0 && AllocationId < MAX_NEURAL_PROFILE_COUNT);
 
 						BaseMaterial->NeuralProfileId = AllocationId;
-						InProxy->SetNeuralProfileRT(LocalNeuralProfile);
+						InProxy->SetNeuralProfileRT(NeuralRef);
 					});
 			}
 		}
@@ -571,8 +548,9 @@ static struct FEngineMaterialHost final : IMaterialHost
 				USpecularProfile* SpecularProfileOverride = EngineData.GetSpecularProfileOverride_Internal();
 				if (Entries.Num() > 0 || SpecularProfileOverride)
 				{
+					const UE::Materials::FMaterialProfileType* SpecularType = SpecularProfile::GetMaterialProfileType();
 					ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySpecular)(
-					[InProxy, Entries, SpecularProfileOverride](FRHICommandListImmediate& RHICmdList)
+					[InProxy, Entries, SpecularProfileOverride, SpecularType](FRHICommandListImmediate& RHICmdList)
 					{
 						for (const FEntry& Entry : Entries)
 						{
@@ -581,7 +559,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 								const uint32 AllocationId = SpecularProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings, Entry.Texture);
 								check(AllocationId >= 0 && AllocationId < MAX_SPECULAR_PROFILE_COUNT);
 							}
-							InProxy->AddSpecularProfileRT(Entry.Profile);
+							InProxy->AddSpecularProfileRT({ SpecularType, Entry.Profile });
 						}
 
 						if (SpecularProfileOverride)
@@ -595,7 +573,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 							SpecularProfile::AddOrUpdateProfile(SpecularProfileOverride, SpecularProfileOverride->Guid, SpecularProfileOverride->Settings, SPOverrideTexture);
 						}
 
-						InProxy->SetSpecularProfileOverrideRT(SpecularProfileOverride);
+						InProxy->SetSpecularProfileOverrideRT({ SpecularType, SpecularProfileOverride });
 					});
 				}
 			}
@@ -637,8 +615,9 @@ static struct FEngineMaterialHost final : IMaterialHost
 					SubsurfaceProfileOverrideSettings = SubsurfaceProfileOverride->Settings;
 				}
 
+				const UE::Materials::FMaterialProfileType* SubsurfaceType = SubsurfaceProfile::GetMaterialProfileType();
 				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySubsurfaceProfiles)(
-				[InProxy, Entries, SubsurfaceProfileOverride, SubsurfaceProfileOverrideSettings](FRHICommandListImmediate& RHICmdList)
+				[InProxy, Entries, SubsurfaceProfileOverride, SubsurfaceProfileOverrideSettings, SubsurfaceType](FRHICommandListImmediate& RHICmdList)
 				{
 					InProxy->ClearSubsurfaceProfileRT();
 					for (const FEntry& Entry : Entries)
@@ -648,7 +627,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 							const uint32 AllocationId = GSubsurfaceProfileTextureObject.AddOrUpdateProfile(Entry.Settings, Entry.Profile);
 							check(AllocationId >= 0 && AllocationId < MAX_SUBSURFACE_PROFILE_COUNT);
 						}
-						InProxy->AddSubsurfaceProfileRT(Entry.Profile, Entry.ParameterName);
+						InProxy->AddSubsurfaceProfileRT({ SubsurfaceType, Entry.Profile }, Entry.ParameterName);
 					}
 
 					if (SubsurfaceProfileOverride)
@@ -656,7 +635,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 						GSubsurfaceProfileTextureObject.AddOrUpdateProfile(SubsurfaceProfileOverrideSettings, SubsurfaceProfileOverride);
 					}
 
-					InProxy->SetSubsurfaceProfileRT(SubsurfaceProfileOverride);
+					InProxy->SetSubsurfaceProfileRT({ SubsurfaceType, SubsurfaceProfileOverride });
 				});
 			}
 
@@ -685,8 +664,9 @@ static struct FEngineMaterialHost final : IMaterialHost
 
 				if (Entries.Num() > 0)
 				{
+					const UE::Materials::FMaterialProfileType* ToonType = ToonProfile::GetMaterialProfileType();
 					ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
-						[InProxy, Entries](FRHICommandListImmediate& RHICmdList)
+						[InProxy, Entries, ToonType](FRHICommandListImmediate& RHICmdList)
 						{
 							InProxy->ClearToonProfileRT();
 							for (const FEntry& Entry : Entries)
@@ -696,7 +676,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 									const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings);
 									check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
 								}
-								InProxy->AddToonProfileRT(Entry.Profile, Entry.ParameterName);
+								InProxy->AddToonProfileRT({ ToonType, Entry.Profile }, Entry.ParameterName);
 							}
 						});
 				}

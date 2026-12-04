@@ -19,6 +19,8 @@ class FTextureReference;
 
 struct IPooledRenderTarget;
 
+namespace UE::Materials { class FMaterialProfileType; }
+
 UENUM()
 enum class EToonProfileSpecularIndirectReflectionCubemapTextureMode : uint8
 {
@@ -251,4 +253,5 @@ struct FToonProfileAtlasVisualizationData
 };
 ENGINE_API FToonProfileAtlasVisualizationData GetToonProfileAtlasVisualizationData();
 
+const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 }

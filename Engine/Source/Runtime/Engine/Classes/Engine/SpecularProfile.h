@@ -15,6 +15,8 @@ class UTexture2D;
 class FRDGBuilder;
 class FTextureReference;
 
+namespace UE::Materials { class FMaterialProfileType; }
+
 /** List of niagara solvers */
 UENUM(BlueprintType)
 enum class ESpecularProfileFormat : uint8
@@ -124,4 +126,6 @@ ENGINE_API float GetSpecularProfileId(const USpecularProfile* In);
 
 // Profile - Returns the shader parameter name for a Specular profile.
 ENGINE_API FName CreateSpecularProfileParameterName(USpecularProfile* InProfile);
+
+const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 }

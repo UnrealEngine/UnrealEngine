@@ -9,6 +9,8 @@
 
 #define MAX_NEURAL_PROFILE_COUNT 64
 
+namespace UE::Materials { class FMaterialProfileType; }
+
 
 UENUM(BlueprintType)
 enum class ENeuralProfileFormat : uint8
@@ -164,6 +166,8 @@ namespace NeuralProfile
 
 	// Profile - Returns the profile ID for a given neural profile object
 	ENGINE_API int32 GetNeuralProfileId(const UNeuralProfile* In);
+
+	const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 
 	// Experimental APIs to manage neural profiles.
 	class INeuralProfileManager

@@ -71,16 +71,11 @@ static struct FDefaultMaterialHost final : IMaterialHost
 		return false;
 	}
 	virtual void AppendTextureCollectionTextures(const UTextureCollection&, TArray<UTexture*>&) override {}
-	virtual UTextureCollection* CastToTextureCollection(UObject*) override { return nullptr; }
-	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject*) override { return nullptr; }
-	virtual USparseVolumeTexture* CastToSparseVolumeTexture(UObject*) override { return nullptr; }
 
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection&) override { return FGuid(); }
 	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection&, const FGuid&) override { return false; }
 
 	virtual UObject* GetFontPageTexture(const UFont&, int32) override { return nullptr; }
-	virtual UObject* AsUObject(URuntimeVirtualTexture*) override { return nullptr; }
-	virtual UObject* AsUObject(USparseVolumeTexture*) override { return nullptr; }
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid&) override { return FUintVector4(ForceInitToZero); }
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid&) override { return FMaterialCacheTagBindingView(); }

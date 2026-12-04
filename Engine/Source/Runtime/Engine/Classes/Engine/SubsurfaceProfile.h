@@ -9,6 +9,8 @@
 
 #define MAX_SUBSURFACE_PROFILE_COUNT 256
 
+namespace UE::Materials { class FMaterialProfileType; }
+
 UENUM()
 enum class ESubsurfaceImplementationTechniqueHint : uint8
 {
@@ -267,21 +269,15 @@ private:
 
 	struct FSubsurfaceProfileEntry
 	{
-		// @param InProfile game thread pointer, do not dereference, only for comparison, 0 if the entry can be reused or it's [0] which is used as default
-		FSubsurfaceProfileEntry(FSubsurfaceProfileStruct InSubsurfaceProfileStruct, const USubsurfaceProfile* InProfile)
+		FSubsurfaceProfileEntry(FSubsurfaceProfileStruct InSubsurfaceProfileStruct)
 			: Settings(InSubsurfaceProfileStruct)
-			, Profile(InProfile)
 		{
 		}
 
 		FSubsurfaceProfileStruct Settings;
-
-		// 0 if the entry can be reused or it's [0] which is used as default
-		// game thread pointer, do not dereference, only for comparison
-		const USubsurfaceProfile* Profile;
 	};
 
-	//
+	// Indexed by the profile ID allocated by the subsurface material profile type; [0] is the default profile
 	TArray<FSubsurfaceProfileEntry> SubsurfaceProfileEntries;
 
 	// Could be optimized but should not happen too often (during level load or editor operations).
@@ -349,4 +345,6 @@ ENGINE_API float GetSubsurfaceProfileId(const USubsurfaceProfile* In);
 
 // Returns the shader parameter name for a Subsurface profile.
 ENGINE_API FName CreateSubsurfaceProfileParameterName(const USubsurfaceProfile* InProfile);
+
+const UE::Materials::FMaterialProfileType* GetMaterialProfileType();
 };

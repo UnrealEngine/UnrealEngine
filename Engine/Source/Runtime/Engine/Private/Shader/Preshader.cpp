@@ -7,7 +7,9 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialUniformExpressions.h"
 #include "Shader/PreshaderPrivate.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Textures/TextureResource.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 namespace UE
 {
@@ -430,7 +432,7 @@ static void EvaluateRuntimeVirtualTextureUniform(const FMaterialRenderContext& C
 	const URuntimeVirtualTexture* Texture = nullptr;
 	if (ParameterInfo.Name.IsNone() || !Context.MaterialRenderProxy || !Context.MaterialRenderProxy->GetTextureValue(ParameterInfo, &Texture, Context))
 	{
-		Texture = UE::Materials::GetMaterialHost().CastToRuntimeVirtualTexture(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
+		Texture = Cast<URuntimeVirtualTexture>(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 	if (Texture != nullptr && VectorIndex != INDEX_NONE)
 	{
@@ -451,7 +453,7 @@ static void EvaluateSparseTextureUniform(const FMaterialRenderContext& Context, 
 	const USparseVolumeTexture* Texture = nullptr;
 	if (ParameterInfo.Name.IsNone() || !Context.MaterialRenderProxy || !Context.MaterialRenderProxy->GetTextureValue(ParameterInfo, &Texture, Context))
 	{
-		Texture = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
+		Texture = Cast<USparseVolumeTexture>(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 	if (Texture != nullptr && VectorIndex != INDEX_NONE)
 	{

@@ -6,7 +6,9 @@
 #include "Hash/xxhash.h"
 #include "Materials/MaterialHost.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "UObject/Object.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialParameters)
 
@@ -62,8 +64,8 @@ UObject* FMaterialParameterValue::AsTextureObject() const
 	switch (Type)
 	{
 	case EMaterialParameterType::Texture: Result = Texture; break;
-	case EMaterialParameterType::RuntimeVirtualTexture: Result = RuntimeVirtualTexture ? UE::Materials::GetMaterialHost().AsUObject(RuntimeVirtualTexture) : nullptr; break;
-	case EMaterialParameterType::SparseVolumeTexture: Result = SparseVolumeTexture ? UE::Materials::GetMaterialHost().AsUObject(SparseVolumeTexture) : nullptr; break;
+	case EMaterialParameterType::RuntimeVirtualTexture: Result = RuntimeVirtualTexture; break;
+	case EMaterialParameterType::SparseVolumeTexture: Result = SparseVolumeTexture; break;
 	case EMaterialParameterType::Font:
 		if (Font.Value)
 		{
