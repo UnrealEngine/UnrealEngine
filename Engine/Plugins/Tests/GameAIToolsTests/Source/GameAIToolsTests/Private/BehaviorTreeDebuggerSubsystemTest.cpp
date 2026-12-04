@@ -210,6 +210,46 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeDebuggerSubsystemSpec, "System.AI.Scripting.Behav
 		return Cast<UBehaviorTreeComponent>(Controller->GetBrainComponent());
 	}
 
+	/** With a breakpoint on WaitTask, starts a session and one instance, and runs until the debugger stops on the breakpoint. */
+	TArray<TFunction<bool()>> StopOnWaitTaskBreakpoint()
+	{
+		UBehaviorTreeDebuggerSubsystem::AddBreakpoint(WaitTask);
+		RequestPlaySession();
+
+		TArray<TFunction<bool()>> Steps;
+		Steps.Add([this]()
+		{
+			if (!GEditor->PlayWorld)
+			{
+				return false;
+			}
+			FirstInstance = StartInstance();
+			TestTrue(TEXT("An instance runs the tree"), FirstInstance.IsValid());
+			return true;
+		});
+		Steps.Add([]()
+		{
+			return UBehaviorTreeDebuggerSubsystem::IsPlaySessionPaused();
+		});
+		Steps.Add([this]()
+		{
+			Hit = UBehaviorTreeDebuggerSubsystem::GetBreakpointHit(Tree);
+			TestTrue(TEXT("Paused on the wait task's breakpoint"), Hit.bHit && Hit.Node == WaitTask);
+			TestTrue(TEXT("The hit shows the breakpoint arrow"), ShowsBreakpointArrow());
+			return true;
+		});
+		return Steps;
+	}
+
+	/** Whether any node of the shown step carries the breakpoint arrow. */
+	bool ShowsBreakpointArrow()
+	{
+		return UBehaviorTreeDebuggerSubsystem::GetShownStep(Tree).Nodes.ContainsByPredicate([](const FBehaviorTreeDebuggerNodeState& State)
+		{
+			return State.bBreakpointTrigger;
+		});
+	}
+
 	void ExpectRaise(const TCHAR* What, const TCHAR* Expected, TFunction<void()>&& Call)
 	{
 		UE::GameAIToolsTests::TestRaises(*this, What, Expected, MoveTemp(Call));
@@ -557,6 +597,56 @@ void FBehaviorTreeDebuggerSubsystemSpec::Define()
 				TestFalse(TEXT("Not paused after the session"), FSubsystem::IsPlaySessionPaused());
 				TestFalse(TEXT("No hit after the session"), FSubsystem::GetBreakpointHit(Tree).bHit);
 				TestEqual(TEXT("No debuggable instance after the session"), FSubsystem::GetDebuggableInstances(Tree).Num(), 0);
+				return true;
+			});
+			TickedSteps.Run(MoveTemp(Steps), Done);
+		});
+
+		LatentIt(TEXT("Clears the breakpoint arrow when the session resumes"), DebuggerSessionTimeout, [this](const FDoneDelegate& Done)
+		{
+			if (!MakeOpenTree() || !TestNull(TEXT("No session runs before the case"), GEditor->PlayWorld.Get()))
+			{
+				Done.Execute();
+				return;
+			}
+			TArray<TFunction<bool()>> Steps = StopOnWaitTaskBreakpoint();
+			Steps.Add([this]()
+			{
+				// the wait task runs for five seconds, so no new step redraws the tree right after the resume
+				FSubsystem::ResumePlaySession();
+				TestFalse(TEXT("Resumed"), FSubsystem::IsPlaySessionPaused());
+				TestFalse(TEXT("No breakpoint arrow once resumed"), ShowsBreakpointArrow());
+				GEditor->RequestEndPlayMap();
+				return true;
+			});
+			Steps.Add([]()
+			{
+				return GEditor->PlayWorld == nullptr;
+			});
+			TickedSteps.Run(MoveTemp(Steps), Done);
+		});
+
+		LatentIt(TEXT("Clears the breakpoint arrow when the session ends while stopped on a hit"), DebuggerSessionTimeout
+			, [this](const FDoneDelegate& Done)
+		{
+			if (!MakeOpenTree() || !TestNull(TEXT("No session runs before the case"), GEditor->PlayWorld.Get()))
+			{
+				Done.Execute();
+				return;
+			}
+			TArray<TFunction<bool()>> Steps = StopOnWaitTaskBreakpoint();
+			Steps.Add([]()
+			{
+				GEditor->RequestEndPlayMap();
+				return true;
+			});
+			Steps.Add([]()
+			{
+				return GEditor->PlayWorld == nullptr;
+			});
+			Steps.Add([this]()
+			{
+				TestFalse(TEXT("No breakpoint arrow after the session"), ShowsBreakpointArrow());
 				return true;
 			});
 			TickedSteps.Run(MoveTemp(Steps), Done);

@@ -46,6 +46,7 @@ FBehaviorTreeDebugger::FBehaviorTreeDebugger()
 	UE::Editor::PIE::OnBegin.AddRaw(this, &FBehaviorTreeDebugger::OnBeginPIE);
 	UE::Editor::PIE::OnEnd.AddRaw(this, &FBehaviorTreeDebugger::OnEndPIE);
 	UE::Editor::PIE::OnPause.AddRaw(this, &FBehaviorTreeDebugger::OnPausePIE);
+	UE::Editor::PIE::OnResume.AddRaw(this, &FBehaviorTreeDebugger::OnResumePIE);
 
 #if USE_BEHAVIORTREE_DEBUGGER
 	UBehaviorTreeComponent::ActiveDebuggerCounter++;
@@ -57,6 +58,7 @@ FBehaviorTreeDebugger::~FBehaviorTreeDebugger()
 	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	UE::Editor::PIE::OnPause.RemoveAll(this);
+	UE::Editor::PIE::OnResume.RemoveAll(this);
 	USelection::SelectObjectEvent.RemoveAll(this);
 	FBehaviorTreeDelegates::OnTreeStarted.RemoveAll(this);
 	FBehaviorTreeDelegates::OnDebugLocked.RemoveAll(this);
@@ -355,6 +357,23 @@ void FBehaviorTreeDebugger::OnPausePIE(const bool bIsSimulating)
 #endif
 }
 
+void FBehaviorTreeDebugger::OnResumePIE(const bool bIsSimulating)
+{
+	StoppedOnBreakpointExecutionIndex = INDEX_NONE;
+
+#if USE_BEHAVIORTREE_DEBUGGER
+	// a tree waiting in a task records no new step, so the shown one is redrawn here to drop the breakpoint arrow
+	// the id match keeps eviction since the last Tick from shifting ActiveStepIndex onto an unprocessed step, whose breakpoints Tick would then skip
+	if (TreeInstance.IsValid() && TreeInstance->DebuggerSteps.IsValidIndex(ActiveStepIndex)
+		&& TreeInstance->DebuggerSteps[ActiveStepIndex].ExecutionStepId == DisplayedExecutionStepId
+		&& TreeInstance->DebuggerSteps[ActiveStepIndex].InstanceStack.IsValidIndex(DebuggerInstanceIndex))
+	{
+		const FBehaviorTreeExecutionStep& ExecutionStep = TreeInstance->DebuggerSteps[ActiveStepIndex];
+		UpdateAssetFlags(ExecutionStep.InstanceStack[DebuggerInstanceIndex], RootNode.Get(), ExecutionStep.ExecutionStepId);
+	}
+#endif
+}
+
 void FBehaviorTreeDebugger::OnObjectSelected(UObject* Object)
 {
 	if (Object && Object->IsSelected())
@@ -405,6 +424,7 @@ void FBehaviorTreeDebugger::ClearDebuggerState(bool bKeepSubtree)
 
 	DebuggerInstanceIndex = INDEX_NONE;
 	ActiveStepIndex = INDEX_NONE;
+	StoppedOnBreakpointExecutionIndex = INDEX_NONE;
 
 	if (TreeAsset && RootNode.IsValid())
 	{

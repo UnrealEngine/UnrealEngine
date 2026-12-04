@@ -651,7 +651,7 @@ FBehaviorTreeBreakpointHit UBehaviorTreeDebuggerSubsystem::GetBreakpointHit(UBeh
 			Trigger = &Node;
 		}
 	});
-	// the debugger resets its stopped-on index only when it evaluates the next step, so the arrow alone outlives the hit
+	// stepping through history keeps the debugger's stopped-on index, so the arrow alone also marks the node on other steps
 	if (!Trigger || !IsActive(*Trigger))
 	{
 		return Hit;

@@ -57,6 +57,7 @@ public:
 	void OnBeginPIE(const bool bIsSimulating);
 	void OnEndPIE(const bool bIsSimulating);
 	void OnPausePIE(const bool bIsSimulating);
+	void OnResumePIE(const bool bIsSimulating);
 
 	void OnBreakpointAdded(UBehaviorTreeGraphNode* Node);
 	void OnBreakpointRemoved(UBehaviorTreeGraphNode* Node);
@@ -156,7 +157,7 @@ private:
 	uint32 bIsCurrentSubtree : 1;
 
 	/** execution index of node that caused activated the breakpoint */
-	uint16 StoppedOnBreakpointExecutionIndex;
+	int32 StoppedOnBreakpointExecutionIndex;
 
 	/** Lookup of currently debugged blackboard values */
 	TMap<FName, FString> SavedValues;
