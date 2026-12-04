@@ -4,6 +4,8 @@
 
 #include "QueryEngine/NessBlob.h"
 
+#include "HAL/Platform.h"
+#include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "NessBuild.h"
 #include "NessLoadMember.h"
@@ -33,6 +35,9 @@ constexpr uint32 Magic = 0x54535656; // "VVST"
 // 1 - initial version
 constexpr uint32 FormatVersion = 1;
 
+// The format is little-endian, and the writer and reader copy the bytes of a value as they are
+static_assert(PLATFORM_LITTLE_ENDIAN);
+
 // Type, Tag, Whence and the two newline counts
 constexpr uint64 MinNodeSize = 1 + 1 + 16 + 4 + 4;
 
@@ -56,18 +61,12 @@ public:
 
 	void WriteU32(uint32 Value)
 	{
-		for (int32 Shift = 0; Shift < 32; Shift += 8)
-		{
-			Bytes.Add(static_cast<uint8>((Value >> Shift) & 0xff));
-		}
+		Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
 	}
 
 	void WriteU64(uint64 Value)
 	{
-		for (int32 Shift = 0; Shift < 64; Shift += 8)
-		{
-			Bytes.Add(static_cast<uint8>((Value >> Shift) & 0xff));
-		}
+		Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
 	}
 
 	void WriteString(const CUTF8String& Text)
@@ -280,11 +279,9 @@ public:
 		{
 			return 0;
 		}
-		uint32 Value = 0;
-		for (int32 Shift = 0; Shift < 32; Shift += 8)
-		{
-			Value |= static_cast<uint32>(*Cursor++) << Shift;
-		}
+		uint32 Value;
+		FMemory::Memcpy(&Value, Cursor, sizeof(Value));
+		Cursor += sizeof(Value);
 		return Value;
 	}
 
@@ -294,11 +291,9 @@ public:
 		{
 			return 0;
 		}
-		uint64 Value = 0;
-		for (int32 Shift = 0; Shift < 64; Shift += 8)
-		{
-			Value |= static_cast<uint64>(*Cursor++) << Shift;
-		}
+		uint64 Value;
+		FMemory::Memcpy(&Value, Cursor, sizeof(Value));
+		Cursor += sizeof(Value);
 		return Value;
 	}
 

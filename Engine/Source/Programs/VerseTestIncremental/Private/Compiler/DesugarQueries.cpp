@@ -19,7 +19,8 @@
 
 // 1 - initial version
 // 2 - the nodes of the Ast have ids
-static constexpr uint32 GDesugarSnippetQueryVersion = 2;
+// 3 - a number literal has what the desugarer parses of it
+static constexpr uint32 GDesugarSnippetQueryVersion = 3;
 
 // 1 - initial version
 // 2 - takes the module's own layout handle

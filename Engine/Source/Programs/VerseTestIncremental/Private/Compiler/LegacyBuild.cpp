@@ -176,6 +176,21 @@ static void ListDataDefinitionFacts(const VerseLegacy::CSemanticProgram& Program
 	AddFact(Definition, uLang::CUTF8String("access %s%s",
 		VerseLegacy::SAccessLevel::KindAsCString(DataMember.DerivedAccessLevel()._Kind),
 		DataMember.SelfAccessLevel().IsSet() ? "" : "  default"));
+
+	// The value is inside the CExprInvokeType that applies the definition's type to it
+	const VerseLegacy::CExpressionBase* Value = Definition.Value().Get();
+	if (Value != nullptr && Value->GetNodeType() == VerseLegacy::EAstNodeType::Invoke_Type)
+	{
+		Value = static_cast<const VerseLegacy::CExprInvokeType&>(*Value)._Argument.Get();
+	}
+	if (Value != nullptr && Value->GetNodeType() == VerseLegacy::EAstNodeType::Literal_Number)
+	{
+		const VerseLegacy::CExprNumber& Number = static_cast<const VerseLegacy::CExprNumber&>(*Value);
+		const uLang::CUTF8String Type = Number.GetResultType(Program)->AsCode();
+		AddFact(Number, Number.IsFloat()
+			? uLang::CUTF8String("number %.17g  type %s", Number.GetFloatValue(), Type.AsCString())
+			: uLang::CUTF8String("number %lld  type %s", static_cast<long long>(Number.GetIntValue()), Type.AsCString()));
+	}
 }
 
 // The top-level members of the snippets under Members: of a package, or of a directory module of one

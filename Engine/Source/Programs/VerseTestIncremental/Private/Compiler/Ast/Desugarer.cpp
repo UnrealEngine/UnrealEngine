@@ -7,12 +7,17 @@
 #include "Compiler/Legacy/Diagnostics/Glitch.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Ast/Expression.h"
+#include "Compiler/Legacy/Semantics/IntegerLiteralParser.h"
 #include "Compiler/Legacy/Semantics/SemanticClass.h"
 #include "Compiler/Ast/UnknownType.h"
 #include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
 #include "Compiler/Legacy/SourceProject/VerseVersion.h"
 #include "Compiler/Legacy/Syntax/VstNode.h"
 #include "Compiler/Legacy/Syntax/vsyntax_types.h"
+
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
 
 namespace
 {
@@ -1449,13 +1454,41 @@ private:
     
     uLang::TSRef<VerseInc::CExpressionBase> DesugarIntLiteral(const Vst::IntLiteral& IntLiteralNode)
     {
-        // We look back at the mapped Vst node during analysis
-        return AddMapping(IntLiteralNode, uLang::TSRef<VerseInc::CExprNumber>::New());
+        // Parsed as AnalyzeNumberLiteral of the legacy compiler does
+        const bool bUseLegacyOctal = _EffectiveVerseVersion < VerseLegacy::Verse::Version::NoOctalLiterals;
+        const VerseLegacy::SParsedIntegerLiteral Parsed = VerseLegacy::ParseIntegerLiteralSourceText(IntLiteralNode.GetSourceText().AsCString(), bUseLegacyOctal);
+
+        uLang::TSRef<VerseInc::CExprNumber> Number = uLang::TSRef<VerseInc::CExprNumber>::New();
+        Number->_Magnitude = Parsed.Magnitude;
+        Number->_bOverflowed = Parsed.bOverflowed;
+        Number->_bLegacyOctalUsed = Parsed.bLegacyOctalUsed;
+        return AddMapping(IntLiteralNode, uLang::Move(Number));
     }
 
     uLang::TSRef<VerseInc::CExpressionBase> DesugarFloatLiteral(const Vst::FloatLiteral& FloatLiteralNode)
     {
-        return AddMapping(FloatLiteralNode, uLang::TSRef<VerseInc::CExprNumber>::New());
+        uLang::TSRef<VerseInc::CExprNumber> Number = uLang::TSRef<VerseInc::CExprNumber>::New();
+        Number->_bIsFloat = true;
+        Number->_FloatFormat = FloatLiteralNode._Format;
+
+        // Parsed as AnalyzeNumberLiteral of the legacy compiler does, which reports the other formats
+        if (FloatLiteralNode._Format == Vst::FloatLiteral::EFormat::F64)
+        {
+            errno = 0;
+            char* StringEnd = nullptr;
+            const double Value = ::strtod(FloatLiteralNode.GetSourceText().AsCString(), &StringEnd);
+
+            // Underflow is ignored
+            if (errno == ERANGE && std::isinf(Value))
+            {
+                Number->_bFloatOutOfRange = true;
+            }
+            else
+            {
+                Number->_FloatValue = Value;
+            }
+        }
+        return AddMapping(FloatLiteralNode, uLang::Move(Number));
     }
 
     uLang::TSRef<VerseInc::CExpressionBase> DesugarCharLiteral(const Vst::CharLiteral& CharLiteralNode)

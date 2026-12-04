@@ -632,11 +632,25 @@ public:
 
 /**
  * Number literal - 42, 0x12fe, 3.14
- * The value is not stored here. The analyzer reads it from the mapped Vst node.
+ * Holds what the desugarer parses of the text. The sign, the range and the type are the analysis's.
  */
 class AUTORTFM_DISABLE CExprNumber : public CExpressionBase
 {
 public:
+    using EFloatFormat = VerseLegacy::Verse::Vst::FloatLiteral::EFormat;
+
+    bool _bIsFloat = false;
+
+    // Of an int, as ParseIntegerLiteralSourceText gives them
+    uint64_t _Magnitude = 0;
+    bool _bOverflowed = false;
+    bool _bLegacyOctalUsed = false;
+
+    // Of a float. The value is zero unless the format is F64 and it is in range.
+    EFloatFormat _FloatFormat = EFloatFormat::Unspecified;
+    double _FloatValue = 0.0;
+    bool _bFloatOutOfRange = false;
+
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Number; }
     virtual CUTF8String  GetErrorDesc() const override  { return "number literal"; }
 };

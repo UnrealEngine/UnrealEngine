@@ -8,6 +8,8 @@
 #include "Algo/BinarySearch.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "HAL/Platform.h"
+#include "HAL/UnrealMemory.h"
 #include "Hash/CityHash.h"
 #include "IO/IoHash.h"
 #include "Misc/AssertionMacros.h"
@@ -39,7 +41,11 @@ namespace AstSerializerPrivate
 constexpr uint32 Magic = 0x54534156; // "VAST"
 // 1 - initial version
 // 2 - the named definitions follow the snippet node
-constexpr uint32 FormatVersion = 2;
+// 3 - a number literal has what the desugarer parses of it
+constexpr uint32 FormatVersion = 3;
+
+// The format is little-endian, and the writer and reader copy the bytes of a value as they are
+static_assert(PLATFORM_LITTLE_ENDIAN);
 
 constexpr uint64 IdentitySize = sizeof(FIoHash::ByteArray);
 
@@ -87,16 +93,12 @@ public:
 
 	void WriteU64(uint64 Value)
 	{
-		WriteU32(static_cast<uint32>(Value));
-		WriteU32(static_cast<uint32>(Value >> 32));
+		Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
 	}
 
 	void WriteU32(uint32 Value)
 	{
-		for (int32 Shift = 0; Shift < 32; Shift += 8)
-		{
-			Bytes.Add(static_cast<uint8>((Value >> Shift) & 0xff));
-		}
+		Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
 	}
 
 	void WriteString(const CUTF8String& Text)
@@ -233,8 +235,25 @@ private:
 				break;
 
 			case EAstNodeType::Literal_Number:
-				// The analyzer reads the value from the Vst node.
+			{
+				const CExprNumber& Typed = static_cast<const CExprNumber&>(Node);
+				WriteBool(Typed._bIsFloat);
+				if (Typed._bIsFloat)
+				{
+					uint64 ValueBits = 0;
+					FMemory::Memcpy(&ValueBits, &Typed._FloatValue, sizeof(ValueBits));
+					WriteU8(static_cast<uint8>(Typed._FloatFormat));
+					WriteU64(ValueBits);
+					WriteBool(Typed._bFloatOutOfRange);
+				}
+				else
+				{
+					WriteU64(Typed._Magnitude);
+					WriteBool(Typed._bOverflowed);
+					WriteBool(Typed._bLegacyOctalUsed);
+				}
 				break;
+			}
 
 			case EAstNodeType::Literal_Char:
 			{
@@ -495,11 +514,21 @@ public:
 		{
 			return 0;
 		}
-		uint32 Value = 0;
-		for (int32 Shift = 0; Shift < 32; Shift += 8)
+		uint32 Value;
+		FMemory::Memcpy(&Value, Cursor, sizeof(Value));
+		Cursor += sizeof(Value);
+		return Value;
+	}
+
+	uint64 ReadU64()
+	{
+		if (!CanRead(8))
 		{
-			Value |= static_cast<uint32>(*Cursor++) << Shift;
+			return 0;
 		}
+		uint64 Value;
+		FMemory::Memcpy(&Value, Cursor, sizeof(Value));
+		Cursor += sizeof(Value);
 		return Value;
 	}
 
@@ -741,7 +770,24 @@ private:
 				return MakeNode<CExprBreak>();
 
 			case EAstNodeType::Literal_Number:
-				return MakeNode<CExprNumber>();
+			{
+				TSRef<CExprNumber> Typed = TSRef<CExprNumber>::New();
+				Typed->_bIsFloat = ReadBool();
+				if (Typed->_bIsFloat)
+				{
+					Typed->_FloatFormat = static_cast<CExprNumber::EFloatFormat>(ReadEnum(static_cast<uint8>(CExprNumber::EFloatFormat::F64)));
+					const uint64 ValueBits = ReadU64();
+					FMemory::Memcpy(&Typed->_FloatValue, &ValueBits, sizeof(ValueBits));
+					Typed->_bFloatOutOfRange = ReadBool();
+				}
+				else
+				{
+					Typed->_Magnitude = ReadU64();
+					Typed->_bOverflowed = ReadBool();
+					Typed->_bLegacyOctalUsed = ReadBool();
+				}
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
 
 			case EAstNodeType::Literal_Char:
 			{

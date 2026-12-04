@@ -11,10 +11,16 @@
 // 1 - initial version
 static constexpr uint32 GDataDefinitionTypeQueryVersion = 1;
 
+// 1 - initial version
+static constexpr uint32 GDataDefinitionValueQueryVersion = 1;
+
 static void RegisterDataDefinitionQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DataDefinitionTypeQuery, "DataDefinitionTypeQuery")
 		.SetVersion(GDataDefinitionTypeQueryVersion);
+
+	Session.RegisterQuery(&DataDefinitionValueQuery, "DataDefinitionValueQuery")
+		.SetVersion(GDataDefinitionValueQueryVersion);
 }
 static const FQueryRegistrar GDataDefinitionQueriesRegistrar(&RegisterDataDefinitionQueries);
 
@@ -77,6 +83,82 @@ void DataDefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDataDefiniti
 			Result.PositiveType = TypeExpression.PositiveType;
 		}
 	}
+
+	OutHandle.Finalize(MoveTemp(Result));
+}
+
+// As the AnalyzeValueExpression task of AnalyzeDataDefinition of the legacy compiler (LSA:21550), and AnalyzeNumberLiteral (LSA:12375)
+void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinitionValue> OutHandle, TQueryHandle<FDeclaration> Definition)
+{
+	const FDeclaration& Declaration = *Definition.Get();
+	check(Declaration.Kind == EDeclarationKind::Data);
+
+	const VerseInc::CExpressionBase* Node = Declaration.Node.Get();
+	check(Node != nullptr && Node->GetNodeType() == VerseInc::EAstNodeType::Definition);
+	const VerseInc::CExpressionBase* Value = static_cast<const VerseInc::CExprDefinition&>(*Node).Value().Get();
+
+	// A `-` on a number literal folds into it, and two of them fold away (AnalyzeUnaryArithmetic, LSA:16855)
+	bool bNegative = false;
+	while (Value != nullptr && Value->GetNodeType() == VerseInc::EAstNodeType::Invoke_UnaryArithmetic)
+	{
+		const VerseInc::CExprUnaryArithmetic& Negation = static_cast<const VerseInc::CExprUnaryArithmetic&>(*Value);
+		check(Negation.Op() == VerseInc::CExprUnaryArithmetic::EOp::Negate);
+		bNegative = !bNegative;
+		Value = Negation.Operand().Get();
+	}
+
+	FDataDefinitionValue Result;
+	if (Value == nullptr)
+	{
+		// TODO: ErrSemantic_MissingValueInitializer in a module or control scope, ErrSemantic_MissingFinalFieldInitializer (LSA:21669-21691)
+	}
+	else if (Declaration.bVar || Declaration.bLive)
+	{
+		// TODO: `var` and `live`: the value is of the pointer's value type and is wrapped in a CExprNewPointer, with a capture scope for `live`
+	}
+	else if (Value->GetNodeType() != VerseInc::EAstNodeType::Literal_Number)
+	{
+		// TODO: every other expression (AnalyzeExpressionAst). A `-` on one is a call of the negation operator.
+	}
+	else
+	{
+		const VerseInc::CExprNumber& Number = static_cast<const VerseInc::CExprNumber&>(*Value);
+		if (!Number._bIsFloat)
+		{
+			// The negative side has one more
+			const uint64 MaxMagnitude = static_cast<uint64>(MAX_int64) + (bNegative ? 1 : 0);
+			if (Number._bOverflowed || Number._Magnitude > MaxMagnitude)
+			{
+				// TODO: ErrSemantic_IntegerLiteralOutOfRange
+			}
+			else
+			{
+				// TODO: WarnSemantic_DeprecatedOctalLiteral if _bLegacyOctalUsed
+				const FIntBound Bound{true, static_cast<int64>(bNegative ? ~Number._Magnitude + 1 : Number._Magnitude)};
+				Result.Kind = EDataDefinitionValueKind::NumberLiteral;
+				Result.IntValue = Bound.Value;
+				Result.Type = Context.Execute(IntTypeQuery, Bound, Bound);
+			}
+		}
+		else if (Number._FloatFormat != VerseInc::CExprNumber::EFloatFormat::F64)
+		{
+			// TODO: ErrSemantic_Unsupported: a rational literal, or a float format that is not f64
+		}
+		else if (Number._bFloatOutOfRange)
+		{
+			// TODO: ErrSemantic_FloatLiteralOutOfRange
+		}
+		else
+		{
+			Result.Kind = EDataDefinitionValueKind::NumberLiteral;
+			Result.bFloat = true;
+			Result.FloatValue = bNegative ? -Number._FloatValue : Number._FloatValue;
+			Result.Type = Context.Execute(FloatTypeQuery, Result.FloatValue, Result.FloatValue);
+		}
+	}
+
+	// TODO: the definition's type applied to the value: the constraint and the CExprInvokeType (ApplyTypeToExpression, LSA:21641)
+	// TODO: the effects of the value (RequireEffects), ErrSemantic_ExpectedExternal in an external package, ValidateControlFlow
 
 	OutHandle.Finalize(MoveTemp(Result));
 }

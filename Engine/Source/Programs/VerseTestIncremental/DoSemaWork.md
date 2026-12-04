@@ -44,7 +44,7 @@ Both have one package, `Main`, so the commands differ only in the project name.
      Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;semacompare Verse/Verse"
      ```
 
-     Today that is 6 of 10: a data definition whose type is a class, and two with an attribute that is not an access level. It compares data definitions only. For every other kind (the functions and classes of `Incremental.A`'s packages, say) `sema` prints the declaration line and nothing under it; `legacyast <package>` shows what Legacy found. "Peel order" lists what is known to be next.
+     Today that is 7 of 11: a data definition whose type is a class, and two with an attribute that is not an access level. It compares data definitions only. For every other kind (the functions and classes of `Incremental.A`'s packages, say) `sema` prints the declaration line and nothing under it; `legacyast <package>` shows what Legacy found. "Peel order" lists what is known to be next.
    - The form has to compile: `legacybuild` on Minimal says 0 errors. Forms that are errors wait for glitches (piece 7).
 
 3. **Compare** on Minimal (section "Comparing `sema` with `legacyast`") and report the table. Say what was run and what was only read.
@@ -109,7 +109,7 @@ How the engine decides, in four lines:
 **Reads the engine does not see.** A query's output may depend only on its arguments, the handles it opened and its registered data.
 
 - No globals: `AddData` and `GetQueryData`.
-- No Vst read through `GetMappedVstNode()`: a Vst node is not part of the Ast's content. Known case: the value of a number literal is not saved with the Ast (`AstSerializer.cpp`, `Literal_Number`), so changing `10` to `11` leaves the desugared snippet's content the same and nothing after desugaring runs. Piece 6 has to settle this before a query types a literal.
+- No Vst read through `GetMappedVstNode()`: a Vst node is not part of the Ast's content. What a query needs of the source text, the desugarer puts in the Ast node and the serializer saves (`AstSerializer.cpp`), as it does for a number literal. Otherwise an edit of that text leaves the desugared snippet's content the same and nothing after desugaring runs.
 - No pointer shared between two outputs. What is passed on is cloned.
 
 **For a changed query**, also:
@@ -179,27 +179,30 @@ For `Base<public>:int = 10`.
 | 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope; the definition is chosen when there is only one |
 | 4 | Type of a data definition: resolve `int` | done for a module's data definition whose value domain is a built-in type alias, not `var` or `live`: types are handles (`TypeQueries.h`), the value domain denotes a type (`TypeExpressionQueries.h`), the definition takes it (`DataDefinitionQueries.h`) |
 | 5 | Access level of a definition: resolve `<public>` | done for a module's data definition with at most one access level attribute, a built-in one that is not `private`, `protected` or `scoped`; with none it is the module's default (`AccessLevelQueries.h`) |
-| 6 | Initializer: type `10` against the definition's type | not started. First: the value of a number literal is not in the Ast's content, see "Reads the engine does not see" |
+| 6 | Initializer: type `10` against the definition's type | done for the value itself: a number literal, with or without `-`, has its value and its own type `type{10}` (`DataDefinitionValueQuery`). Not started: the definition's type applied to it, the constraint of `type{10}` against `int` and Legacy's `CExprInvokeType` (`ApplyTypeToExpression`) |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | not started |
-| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level (`semacompare`). Not the module member lists, and no other kind of definition |
+| 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Not the module member lists, and no other kind of definition |
 
 ## Baseline
 
 ### SemaCorpus
 
-2026-12-03, exit code 0, `legacybuild` 0 errors. 13 data definitions: 11 in `Main/DataDefinitions.verse`, 2 in the submodule `Main/Inner`.
+2026-12-04, exit code 0, `legacybuild` 0 errors. 27 data definitions: 11 in `Main/DataDefinitions.verse`, 14 in `Main/NumberLiterals.verse`, 2 in the submodule `Main/Inner`.
 
 ```
-65 of 65 Legacy facts are the same, 0 are only from the queries
+159 of 159 Legacy facts are the same, 0 are only from the queries
 ```
 
-A clean `sema Main` runs 630 queries. On Minimal, with one definition, it runs 498.
+A clean `sema Main` runs 751 queries. On Minimal, with one definition, it runs 500.
 
-What the corpus has: a module's data definition with `<public>`, `<internal>` or no access level, and each built-in type alias that has a type and can be given a value at module scope as its value domain (`int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable`, `void`); the same in a directory submodule.
+What the corpus has:
+
+- A module's data definition with `<public>`, `<internal>` or no access level, and each built-in type alias that has a type and can be given a value at module scope as its value domain (`int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable`, `void`); the same in a directory submodule.
+- A number literal as the value: decimal and hex ints up to the int64 limits, floats, one `-` on each, and two and three `-`. No octal literal: at Verse version 1 Legacy warns of one, and the queries report no glitches yet.
 
 ### Example: `Base<public>:int = 10`
 
-What the two sides print for the line Minimal has when reverted. 2026-12-03.
+What the two sides print for the line Minimal has when reverted. 2026-12-04.
 
 Legacy, cut to the facts:
 
@@ -220,6 +223,7 @@ c00fdc5b  .../TestProjects/Minimal/Main/Main.verse
     cc5392ec  type int  negative int
       f28d3174  5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
     bbea7cc0  access public
+    e569729a  5:20  number 10  type type{10}
     1dd17110  lookup public: (/Verse.org/Verse:)public  built-in access level
     5ba74618  resolve public: (/Verse.org/Verse:)public  built-in access level
     6d1141ef  lookup int: (/Verse.org/Verse:)int  built-in type alias
@@ -246,10 +250,11 @@ same          5:1  data  Base
 same          5:1  qualified (/incremental.test/Minimal/Main:)Base
 same          5:1  type int  negative int
 same          5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int
-5 of 5 Legacy facts are the same, 0 are only from the queries
+same          5:20  number 10  type type{10}
+6 of 6 Legacy facts are the same, 0 are only from the queries
 ```
 
-`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, `Base` has that type, and `Base` is public. The initializer is not looked at.
+`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, `Base` has that type, `Base` is public, and its value is the int 10 of type `type{10}`. That `type{10}` fits `int` is not checked.
 
 | Legacy fact | `sema` |
 |---|---|
@@ -258,5 +263,6 @@ same          5:14  value domain: int  negative int  alias (/Verse.org/Verse:)in
 | Value domain at 5:14 is the alias `(/Verse.org/Verse:)int` | same |
 | Type `int` of the definition | same |
 | Type `int` of its element `Base` at 5:1 | same: the one `type` line, there is no separate fact for the element |
-| Initializer `10` as `type{10}`, invoked to `int` | nothing |
+| Initializer `10`, an int of type `type{10}`, at 5:20 | same |
+| The initializer invoked to `int` (`CExprInvokeType`) | nothing |
 | Access level `public`, from the data member (`semacompare`) | same |

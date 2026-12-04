@@ -66,10 +66,10 @@ On the 941 files, as of 2026-12-03:
 Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"
 ```
 
-A passing run, as of 2026-12-03: exit code 0, `SUCCEEDED: 0 errors` from `legacybuild`, no `legacy only`, `queries only` or `not handled` line, and the last line
+A passing run, as of 2026-12-04: exit code 0, `SUCCEEDED: 0 errors` from `legacybuild`, no `legacy only`, `queries only` or `not handled` line, and the last line
 
 ```
-65 of 65 Legacy facts are the same, 0 are only from the queries
+159 of 159 Legacy facts are the same, 0 are only from the queries
 ```
 
 `semacompare` does not fail the host on a difference, so read that line. `DoSemaWork.md` has how the corpus grows and what to run before a change to semantic analysis is submitted.

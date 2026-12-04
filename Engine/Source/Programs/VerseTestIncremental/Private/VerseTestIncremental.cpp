@@ -826,6 +826,47 @@ private:
 		AddSemaFact(Place, Text);
 	}
 
+	// One line for the number literal a data definition is initialized with, with the content hash of the query
+	void PrintDataDefinitionValue(const TQueryHandle<FDeclaration>& DeclarationHandle, const FSemaFact& Definition)
+	{
+		// The literal is under its `-`, if it has any
+		const VerseInc::CExpressionBase* Value = static_cast<const VerseInc::CExprDefinition&>(*DeclarationHandle.Get()->Node.Get()).Value().Get();
+		while (Value != nullptr && Value->GetNodeType() == VerseInc::EAstNodeType::Invoke_UnaryArithmetic)
+		{
+			Value = static_cast<const VerseInc::CExprUnaryArithmetic&>(*Value).Operand().Get();
+		}
+
+		// TODO: every other value
+		if (Value == nullptr || Value->GetNodeType() != VerseInc::EAstNodeType::Literal_Number)
+		{
+			return;
+		}
+
+		FSemaFact Place;
+		Place.Path = Definition.Path;
+		if (const VerseLegacy::Verse::Vst::Node* VstNode = Value->GetMappedVstNode().Get())
+		{
+			Place.Row = VstNode->Whence().BeginRow() + 1;
+			Place.Column = VstNode->Whence().BeginColumn() + 1;
+		}
+
+		const TQueryHandle<FDataDefinitionValue> ValueHandle = QuerySession.RequestQuery(&DataDefinitionValueQuery, DeclarationHandle);
+		const FString Hash = LexToString(ValueHandle.GetContentHash()).Left(8);
+
+		// Copied: a request can run queries
+		const FDataDefinitionValue Result = *ValueHandle.Get();
+		uLang::CUTF8String Text("number: not handled");
+		if (Result.Kind == EDataDefinitionValueKind::NumberLiteral)
+		{
+			const uLang::CUTF8String Type = AsCode(*Result.Type.Get());
+			Text = Result.bFloat
+				? uLang::CUTF8String("number %.17g  type %s", Result.FloatValue, Type.AsCString())
+				: uLang::CUTF8String("number %lld  type %s", static_cast<long long>(Result.IntValue), Type.AsCString());
+		}
+		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %d:%d  %s", *Hash, Place.Row, Place.Column, Text.AsCString());
+		AddSemaFact(Place, Text);
+	}
+
 	// One line for the type an expression in type position denotes, with the content hash of the type expression
 	void PrintTypeExpression(const TQueryHandle<FTypeExpression>& TypeHandle, const VerseInc::CExpressionBase& Expression, const FSemaFact& Definition)
 	{
@@ -861,7 +902,7 @@ private:
 	}
 
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
-	// Under a data definition, its type and the type its value domain denotes, its access level, then what each name of its attributes and type is found to be from the module.
+	// Under a data definition, its type and the type its value domain denotes, its access level, the number it is initialized with, then what each name of its attributes and type is found to be from the module.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
 	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
@@ -905,6 +946,7 @@ private:
 
 				PrintDataDefinitionType(ProjectHandle, DeclarationHandle, Place);
 				PrintDefinitionAccessLevel(ProjectHandle, DeclarationHandle, Place);
+				PrintDataDefinitionValue(DeclarationHandle, Place);
 				for (const uLang::CUTF8String& Name : Names)
 				{
 					PrintLookup(ProjectHandle, ModuleHandle, Name);

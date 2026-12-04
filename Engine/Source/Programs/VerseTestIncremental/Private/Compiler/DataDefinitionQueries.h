@@ -40,3 +40,33 @@ NESS_REFLECT_STRUCT(, FDataDefinitionType, void, Kind, NegativeType, PositiveTyp
 // The type of Definition, a data definition of a module of Project.
 // So far only one with a value domain that is not `var` or `live`.
 void DataDefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDataDefinitionType> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FDeclaration> Definition);
+
+enum class EDataDefinitionValueKind : uint8
+{
+	// A form that is not analyzed yet, or a value that is an error. Nothing is reported for either.
+	NotHandled,
+
+	NumberLiteral,
+};
+NESS_REFLECT_ENUM(, EDataDefinitionValueKind, NotHandled, NumberLiteral);
+
+// The value a data definition is initialized with
+struct FDataDefinitionValue
+{
+	EDataDefinitionValueKind Kind = EDataDefinitionValueKind::NotHandled;
+
+	// Of a NumberLiteral, as CExprNumber of the legacy compiler
+	bool bFloat = false;
+	int64 IntValue = 0;
+	double FloatValue = 0.0;
+
+	// The value's own type, `type{10}` for `10`, before the definition's type is applied to it. Null if NotHandled.
+	TQueryHandle<FType> Type;
+
+	// TODO: a typed tree, once a value is more than one literal.
+};
+NESS_REFLECT_STRUCT(, FDataDefinitionValue, void, Kind, bFloat, IntValue, FloatValue, Type);
+
+// The value Definition is initialized with, a data definition of a module.
+// So far only a number literal, with or without a `-`, not `var` or `live`.
+void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinitionValue> OutHandle, TQueryHandle<FDeclaration> Definition);
