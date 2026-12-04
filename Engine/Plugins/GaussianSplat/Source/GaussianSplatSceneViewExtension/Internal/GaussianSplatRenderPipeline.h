@@ -72,8 +72,6 @@ namespace GaussianSplat
 {
 	class FRenderStats;
 
-	bool IsHardwareRasterization();
-	bool IsHardwareRasterization(EShaderPlatform ShaderPlatform);
 	bool IsGPUDrivenPipeline();
 
 	void Render(

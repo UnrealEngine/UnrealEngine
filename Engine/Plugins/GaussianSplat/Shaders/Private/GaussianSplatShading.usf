@@ -23,16 +23,13 @@
 	// Pipeline debug configurations are enabled with shader constants
 	uint DebugGpuDrivenPipeline;
 	uint DebugFrustumCull;
-	uint DebugWriteSortKeys;
 
 	#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE (DebugGpuDrivenPipeline != 0u)
 	#define FRUSTUM_CULL (DebugFrustumCull != 0u)
-	#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS (DebugWriteSortKeys != 0u)
 #else
 	// Production environment forces preferred execution
 	#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 1
 	#define FRUSTUM_CULL 1
-	#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS 1
 #endif
 
 struct FGaussianSplatData
@@ -425,25 +422,19 @@ void MainCS(
 				const uint WriteIndex = Offset + SplatIndex;
 				const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
 				RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
-				if (GAUSSIAN_SPLAT_WRITE_SORT_KEYS)
-				{
-					RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
-					RWSortValues[WriteIndex] = WriteIndex;
-				}
+				RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+				RWSortValues[WriteIndex] = WriteIndex;
 			}
 		}
 		else if (bInBounds)
 		{
 			const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
 			RWShadedGaussianSplatBuffer[OutputSplatIndex] = PackedShadedSplatData;
-			if (GAUSSIAN_SPLAT_WRITE_SORT_KEYS)
-			{
-				// Mark culled splats with sentinel value
-				RWSortKeys[OutputSplatIndex] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
-					? GetSortKeySentinel()
-					: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
-				RWSortValues[OutputSplatIndex] = OutputSplatIndex;
-			}
+			// Mark culled splats with sentinel value
+			RWSortKeys[OutputSplatIndex] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
+				? GetSortKeySentinel()
+				: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+			RWSortValues[OutputSplatIndex] = OutputSplatIndex;
 		}
 	}
 }

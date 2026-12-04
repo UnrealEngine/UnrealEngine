@@ -191,51 +191,19 @@ FScreenPassTexture FGaussianSplatViewExtension::PostProcessPass_RenderThread(FRD
 
 	FScreenPassRenderTarget Output = InOutInputs.OverrideOutput;
 
-	if (GaussianSplat::IsHardwareRasterization(View.GetShaderPlatform()))
+	if (!Output.IsValid())
 	{
-		if (!Output.IsValid())
-		{
-			Output = FScreenPassRenderTarget(SceneColor.Texture, SceneColor.ViewRect, View.GetOverwriteLoadAction());
-		}
-		else
-		{
-			AddDrawTexturePass(GraphBuilder, View, SceneColorSlice, Output);
-		}
-
-		FRDGTextureRef SceneDepthTexture = nullptr;
-		FRDGTextureRef SceneVelocityTexture = nullptr;
-		GetSceneDepthAndVelocityTextures(InOutInputs, SceneDepthTexture, SceneVelocityTexture);
-		Render(GraphBuilder, View, Output, SceneDepthTexture, SceneVelocityTexture);
+		Output = FScreenPassRenderTarget(SceneColor.Texture, SceneColor.ViewRect, View.GetOverwriteLoadAction());
 	}
 	else
 	{
-		FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
-			SceneColor.Texture->Desc.Extent,
-			SceneColor.Texture->Desc.Format,
-			//FClearValueBinding::Black,
-			FClearValueBinding::Transparent,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
-		FRDGTextureRef ColorTexture = GraphBuilder.CreateTexture(ColorDesc, TEXT("GaussianSplat.Color"));
-		// Copy SceneColor into the intermediate so splats composite on top of the scene.
-		AddCopyTexturePass(GraphBuilder, SceneColor.Texture, ColorTexture);
-
-		FScreenPassRenderTarget ColorRT(ColorTexture, SceneColor.ViewRect, ERenderTargetLoadAction::ELoad);
-
-		FRDGTextureRef SceneDepthTexture = nullptr;
-		FRDGTextureRef SceneVelocityTexture = nullptr;
-		GetSceneDepthAndVelocityTextures(InOutInputs, SceneDepthTexture, SceneVelocityTexture);
-		Render(GraphBuilder, View, ColorRT, SceneDepthTexture, SceneVelocityTexture);
-
-		// Write the composited result to the engine's expected output.
-		if (Output.IsValid())
-		{
-			AddDrawTexturePass(GraphBuilder, View, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, FScreenPassTexture(ColorTexture, SceneColor.ViewRect)), Output);
-		}
-		else
-		{
-			Output = ColorRT;
-		}
+		AddDrawTexturePass(GraphBuilder, View, SceneColorSlice, Output);
 	}
+
+	FRDGTextureRef SceneDepthTexture = nullptr;
+	FRDGTextureRef SceneVelocityTexture = nullptr;
+	GetSceneDepthAndVelocityTextures(InOutInputs, SceneDepthTexture, SceneVelocityTexture);
+	Render(GraphBuilder, View, Output, SceneDepthTexture, SceneVelocityTexture);
 
 	return MoveTemp(Output);
 }
