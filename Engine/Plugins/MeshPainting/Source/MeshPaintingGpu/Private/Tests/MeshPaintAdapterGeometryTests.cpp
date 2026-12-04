@@ -26,6 +26,7 @@
 #include "RenderingThread.h"
 #include "StaticMeshResources.h"
 #include "Tests/MeshPaintGpuTestUtils.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -60,10 +61,30 @@ namespace UE::MeshPaintingGpu::Tests::AdapterGeometry
 		TWeakObjectPtr<AActor> Actor;
 	};
 
-	static USkeletalMesh* LoadSkeletalCube()
+	/**
+	 * The engine skeletal cube, with its package dirty flag put back on exit. Painting it calls Modify on the mesh,
+	 * and a dirty engine package makes later save-all steps fail, engine content is read-only on build agents.
+	 * Declare it before the scene that uses it, so it outlives the scene.
+	 */
+	struct FScopedSkeletalCube
 	{
-		return LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
-	}
+		FScopedSkeletalCube()
+		{
+			Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+			bWasDirty = (Mesh != nullptr) && Mesh->GetPackage()->IsDirty();
+		}
+
+		~FScopedSkeletalCube()
+		{
+			if (Mesh != nullptr)
+			{
+				Mesh->GetPackage()->SetDirtyFlag(bWasDirty);
+			}
+		}
+
+		USkeletalMesh* Mesh = nullptr;
+		bool bWasDirty = false;
+	};
 
 	static UStaticMesh* MakeBoxMesh()
 	{
@@ -117,7 +138,8 @@ bool FMeshPaintAdapterGeometrySkeletalRebuildTest::RunTest(const FString& Parame
 	using namespace UE::MeshPaintingGpu;
 	using namespace UE::MeshPaintingGpu::Tests::AdapterGeometry;
 
-	USkeletalMesh* Mesh = LoadSkeletalCube();
+	const FScopedSkeletalCube SkeletalCube;
+	USkeletalMesh* Mesh = SkeletalCube.Mesh;
 	if (!TestNotNull(TEXT("The engine skeletal cube loads"), Mesh))
 	{
 		return false;
@@ -161,7 +183,8 @@ bool FMeshPaintAdapterGeometrySkeletalSectionsTest::RunTest(const FString& Param
 	using namespace UE::MeshPaintingGpu;
 	using namespace UE::MeshPaintingGpu::Tests::AdapterGeometry;
 
-	USkeletalMesh* Mesh = LoadSkeletalCube();
+	const FScopedSkeletalCube SkeletalCube;
+	USkeletalMesh* Mesh = SkeletalCube.Mesh;
 	if (!TestNotNull(TEXT("The engine skeletal cube loads"), Mesh))
 	{
 		return false;
@@ -269,7 +292,8 @@ bool FMeshPaintAdapterGeometryGpuOnEachTypeTest::RunTest(const FString& Paramete
 		return true;
 	}
 	Tests::FTestPaintScene SplineScene(MakeBoxMesh(), TConstArrayView<UMaterialInterface*>(), FTransform::Identity, USplineMeshComponent::StaticClass());
-	USkeletalMesh* SkeletalMesh = LoadSkeletalCube();
+	const FScopedSkeletalCube SkeletalCube;
+	USkeletalMesh* SkeletalMesh = SkeletalCube.Mesh;
 	if (!TestTrue(TEXT("The spline scene and the skeletal cube"), SplineScene.Component != nullptr && SkeletalMesh != nullptr))
 	{
 		return false;
@@ -303,7 +327,8 @@ bool FMeshPaintAdapterGeometryMixedSelectionTest::RunTest(const FString& Paramet
 	UMaterialInterface* Materials[] = { Material };
 	Tests::FTestPaintScene StaticScene(Mesh, Materials, FTransform(FVector(0.0, 4000.0, 0.0)));
 	Tests::FTestPaintScene SplineScene(Mesh, Materials, FTransform(FVector(0.0, 5000.0, 0.0)), USplineMeshComponent::StaticClass());
-	USkeletalMesh* SkeletalMesh = LoadSkeletalCube();
+	const FScopedSkeletalCube SkeletalCube;
+	USkeletalMesh* SkeletalMesh = SkeletalCube.Mesh;
 	if (StaticScene.Component == nullptr || SplineScene.Component == nullptr || SkeletalMesh == nullptr)
 	{
 		AddError(TEXT("The scenes are not made"));
@@ -433,7 +458,8 @@ bool FMeshPaintAdapterGeometrySkeletalBadRemapTest::RunTest(const FString& Param
 	using namespace UE::MeshPaintingGpu;
 	using namespace UE::MeshPaintingGpu::Tests::AdapterGeometry;
 
-	USkeletalMesh* Mesh = LoadSkeletalCube();
+	const FScopedSkeletalCube SkeletalCube;
+	USkeletalMesh* Mesh = SkeletalCube.Mesh;
 	FSkeletalMeshLODInfo* LODInfo = (Mesh != nullptr) ? Mesh->GetLODInfo(0) : nullptr;
 	FSkeletalMeshRenderData* RenderData = (Mesh != nullptr) ? Mesh->GetResourceForRendering() : nullptr;
 	if (LODInfo == nullptr || RenderData == nullptr || RenderData->LODRenderData.Num() == 0 || RenderData->LODRenderData[0].RenderSections.Num() == 0)

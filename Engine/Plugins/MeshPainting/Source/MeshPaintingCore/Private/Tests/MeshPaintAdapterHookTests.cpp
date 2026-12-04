@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "MeshPaintSkeletalMeshAdapter.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -38,6 +39,14 @@ bool FMeshPaintAdapterHookPairingTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("Skipped, there is no editor world or no skeletal cube."));
 		return true;
 	}
+
+	// The engine skeletal cube must not stay dirty, later save-all steps fail on the read-only engine package.
+	UPackage* const SkeletalMeshPackage = SkeletalMesh->GetPackage();
+	const bool bSkeletalMeshWasDirty = SkeletalMeshPackage->IsDirty();
+	ON_SCOPE_EXIT
+	{
+		SkeletalMeshPackage->SetDirtyFlag(bSkeletalMeshWasDirty);
+	};
 
 	const bool bLevelWasDirty = World->GetOutermost()->IsDirty();
 	FActorSpawnParameters SpawnParameters;
