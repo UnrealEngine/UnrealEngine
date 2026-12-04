@@ -12,6 +12,7 @@
 #include "LandscapeSubsystem.h"
 #include "WaterUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PSOPrecache.h"
 #include "WaterViewExtension.h"
 #include "Algo/AnyOf.h"
 #include "Engine/GameViewportClient.h"

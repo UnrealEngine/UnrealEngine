@@ -6,6 +6,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PSOPrecacheParams.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "WaterBodyComponent.h"

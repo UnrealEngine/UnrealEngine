@@ -9,6 +9,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterfaceBuildData.h"
+#include "RenderingThread.h"
 #include "ThumbnailHelpers.h"
 #include "Slate/WidgetRenderer.h"
 #include "Widgets/Images/SImage.h"

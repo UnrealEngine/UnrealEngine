@@ -10,6 +10,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ShaderCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollisionVisComponent)
 

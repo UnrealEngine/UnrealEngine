@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
+#include "RenderingThread.h"
 #include "SceneView.h"
 #include "ThumbnailHelpers.h"
 #include "Slate/WidgetRenderer.h"

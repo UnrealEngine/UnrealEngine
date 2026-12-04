@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolDataVisualizer.h"
+#include "Engine/EngineTypes.h"
 #include "MaterialShared.h"
 #include "ToolContextInterfaces.h"
 #include "PrimitiveDrawingUtils.h"   // DrawCircle

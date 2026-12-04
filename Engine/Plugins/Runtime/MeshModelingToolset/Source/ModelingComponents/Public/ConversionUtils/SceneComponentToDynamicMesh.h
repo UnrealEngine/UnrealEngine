@@ -7,6 +7,7 @@
 #include "Internationalization/Text.h"
 
 class USceneComponent;
+class UStaticMesh;
 struct FMeshDescription;
 struct FMeshBuildSettings;
 
