@@ -70,6 +70,12 @@ bool AreVerseUnionsGloballyEnabled()
     return CVar != nullptr && CVar->GetBool();
 }
 
+bool IsReactiveProgrammingGloballyEnabled()
+{
+    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableReactiveProgramming"));
+    return CVar != nullptr && CVar->GetBool();
+}
+
 bool AreRootModuleScopesEnabled()
 {
     // Defined by Solaris; root module scopes stay enabled in processes that don't load it.
@@ -8650,6 +8656,13 @@ private:
         }
     }
 
+    // Reactive programming (live variables and the `await`, `when`, `upon` and `batch` macros) is not shipped yet. It
+    // needs the Verse VM and verse.EnableReactiveProgramming, which the test and benchmark programs and VerseCmd turn on.
+    bool IsReactiveProgrammingEnabled() const
+    {
+        return _BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM && IsReactiveProgrammingGloballyEnabled();
+    }
+
     // User code (anything that cannot access <epic_internal>) gets a reduced <predicts> feature set.
     bool IsUserPredictsContext(const SAllowedEffects& AllowedEffects) const
     {
@@ -15671,7 +15684,7 @@ private:
     {
         if (Set->_bIsLive)
         {
-            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+            if (!IsReactiveProgrammingEnabled())
             {
                 AppendGlitch(
                     *Set,
@@ -19893,7 +19906,7 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -19931,7 +19944,7 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Batch(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -19975,7 +19988,7 @@ private:
         char const* EffectErrorMessage,
         TTransformRangeResultType TransformRangeResultType)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -21491,7 +21504,7 @@ private:
 
         if (ElementAnalysis.bIsLive)
         {
-            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+            if (!IsReactiveProgrammingEnabled())
             {
                 AppendGlitch(
                     DefinitionAst,

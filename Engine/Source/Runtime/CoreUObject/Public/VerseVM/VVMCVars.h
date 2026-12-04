@@ -40,6 +40,7 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
 extern COREUOBJECT_API bool GUObjectLeniency;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFastArrayAppend;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableVerseUnions;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableReactiveProgramming;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFunctionReport;
 extern COREUOBJECT_API bool GAlwaysAllocateHeapFrames;
 #endif // WITH_VERSE_VM

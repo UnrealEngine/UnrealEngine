@@ -20,6 +20,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "VerseString.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMSocketDebugger.h"
 #include <stdio.h>  // for fprintf
@@ -164,6 +165,11 @@ struct FVerseCmdMainInitScope
 
         // Loading the Solaris module initializes the uLang system params for UE integration.
         ISolarisModule::Get();
+
+        // These features are not shipped yet, but scripts may use them.
+        Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
+        Verse::CVarEnableReactiveProgramming->Set(true, ECVF_SetByCommandline);
+        Verse::CVarEnableMapRemoval->Set(true, ECVF_SetByCommandline);
 
         bInitialized = true;
         return true;
