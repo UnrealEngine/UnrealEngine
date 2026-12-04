@@ -280,6 +280,9 @@ namespace PCGGenerateLandscapeTextures
 
 					HeightMap = GraphBuilder.CreateTexture(HeightMapDesc, TEXT("PCGLandscapeHeightMapUnpacked"));
 
+					// The unpacker only writes texels that are covered by a landscape component, the rest are left at zero.
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeightMap), 0.0f);
+
 					// Only needs export if we're generating the heightmap.
 					bHeightMapRequiresExport = bGenerateHeightMap;
 				}
@@ -302,6 +305,7 @@ namespace PCGGenerateLandscapeTextures
 						NumOutputSlices);
 
 					GrassMap = GraphBuilder.CreateTexture(GrassMapDesc, TEXT("PCGLandscapeGrassMapUnpacked"));
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GrassMap), 0.0f);
 
 					// Only needs export if we're generating grass maps.
 					bGrassMapRequiresExport = bGenerateGrassMaps;

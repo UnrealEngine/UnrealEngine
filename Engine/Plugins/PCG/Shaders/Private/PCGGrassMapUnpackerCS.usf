@@ -89,16 +89,9 @@ void PCGGrassMapUnpacker_CS(const uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint TileLinearIndex = TileCoords.y * InNumTiles.x + TileCoords.x;
 	const int ComponentIndex = InLinearTileIndexToComponentIndex[TileLinearIndex][0];
 
-	// Invalid component index means there was no component present for this output tile.
+	// Invalid component index means this pass has no component for this output tile. Another pass may have written the tile, so leave its texels untouched.
 	if (ComponentIndex == -1)
 	{
-		// First layer of threads also deals with height.
-		if (InOutputHeight == 1 && OutputSlice == 0)
-		{
-			OutUnpackedHeight[OutputCoord] = 0.0f;
-		}
-
-		OutUnpackedGrassMaps[uint3(OutputCoord, OutputSlice)] = 0.0f;
 		return;
 	}
 
