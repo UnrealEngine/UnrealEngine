@@ -609,14 +609,13 @@ void FContentBrowserSingleton::GetSelectedAssets(TArray<FAssetData>& SelectedAss
 
 void FContentBrowserSingleton::GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets)
 {
-	for (const TWeakPtr<SContentBrowser>& Browser : AllContentBrowsers)
+	auto AddSelection = [&SelectedAssets](const TSharedPtr<SContentBrowser>& BrowserPin)
 	{
-		TSharedPtr<SContentBrowser> BrowserPin = Browser.Pin();
 		// Skip browsers not currently showing the legacy (asset view) source. Querying them would
 		// force-switch them away from their active source (e.g. Fab) and they have no legacy selection anyway.
 		if (!BrowserPin.IsValid() || !BrowserPin->IsLegacyContentSourceActive())
 		{
-			continue;
+			return;
 		}
 
 		TArray<FAssetData> BrowserSelection;
@@ -625,6 +624,19 @@ void FContentBrowserSingleton::GetAllSelectedAssets(TArray<FAssetData>& Selected
 		{
 			SelectedAssets.AddUnique(MoveTemp(Asset));
 		}
+	};
+
+	for (const TWeakPtr<SContentBrowser>& Browser : AllContentBrowsers)
+	{
+		AddSelection(Browser.Pin());
+	}
+
+	// The drawer is not in AllContentBrowsers, so its selection would otherwise be missed.
+	const TSharedPtr<SContentBrowser> DrawerPin = ContentBrowserDrawer.Pin();
+	if (DrawerPin.IsValid() && !AllContentBrowsers.ContainsByPredicate(
+		[&DrawerPin](const TWeakPtr<SContentBrowser>& Browser) { return Browser.Pin() == DrawerPin; }))
+	{
+		AddSelection(DrawerPin);
 	}
 }
 
