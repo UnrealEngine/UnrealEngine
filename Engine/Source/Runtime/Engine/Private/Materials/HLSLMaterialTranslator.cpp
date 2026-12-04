@@ -8565,10 +8565,6 @@ int32 FHLSLMaterialTranslator::SceneTextureLookup(int32 ViewportUV, uint32 InSce
 		{
 			return Error(TEXT("PostProcessInput1 (AfterDOF translucency) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
 		}
-		if (SceneTextureId == PPI_SceneColor || SceneTextureId == PPI_PostProcessInput0)
-		{
-			return Error(TEXT("PostProcessInput0 (SceneColor) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
-		}
 	}
 
 	UseSceneTextureId(SceneTextureId, true);

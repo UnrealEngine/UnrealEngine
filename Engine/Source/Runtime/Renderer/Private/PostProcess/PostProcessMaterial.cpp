@@ -1204,13 +1204,13 @@ bool AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, const FVie
 		return false;
 	}
 
-	// The PostProcessInput1 and SceneColor (also read through PostProcessInput0) compile errors are based on the base material's location (the shader map is shared with instances and 
-	// is not keyed on the instance location override). So an instance overriding its location to BeforeFog can reach this point with a shader that reads input that should not be allowed: skip such materials with a one-time warning.
+	// PostProcessInput1 accesses generate compile errors are based on the base material's location (the shader map is shared with instances and is not keyed on the instance location override). 
+	// So an instance overriding its location to BeforeFog can reach this point with a shader that reads input that should not be allowed: skip such materials with a one-time warning.
 	MaterialChain.RemoveAll([&View](const FPostProcessMaterialRenderInput* ChainMaterial)
 	{
 		const FMaterial* Material = ChainMaterial->MaterialProxy ? ChainMaterial->MaterialProxy->GetMaterialNoFallback(View.FeatureLevel) : nullptr;
 		const FMaterialShaderMap* MaterialShaderMap = Material ? Material->GetRenderingThreadShaderMap() : nullptr;
-		if (MaterialShaderMap && (MaterialShaderMap->UsesSceneTexture(PPI_PostProcessInput1) || MaterialShaderMap->UsesSceneTexture(PPI_SceneColor) || MaterialShaderMap->UsesSceneTexture(PPI_PostProcessInput0)))
+		if (MaterialShaderMap && (MaterialShaderMap->UsesSceneTexture(PPI_PostProcessInput1)))
 		{
 		#if !(UE_BUILD_SHIPPING)
 			static TSet<FString> WarnedMaterials;
@@ -1218,7 +1218,7 @@ bool AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, const FVie
 			if (!WarnedMaterials.Contains(MaterialName))
 			{
 				WarnedMaterials.Add(MaterialName);
-				UE_LOGF(LogRenderer, Warning, "Post process material '%ls' reads PostProcessInput1 (AfterDOF translucency) or PostProcessInput0 (SceneColor), which are not available at location 'Scene Color Before Fog' (location overridden by a material instance?): it will be skipped.", *MaterialName);
+				UE_LOGF(LogRenderer, Warning, "Post process material '%ls' reads PostProcessInput1 (AfterDOF translucency), which is not available at location 'Scene Color Before Fog' (location overridden by a material instance?): it will be skipped.", *MaterialName);
 			}
 		#endif
 			return true;
@@ -1242,8 +1242,8 @@ bool AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, const FVie
 
 	const FScreenPassTexture SceneColor(SceneColorTexture, View.ViewRect);
 
-	// Scene color is read through PostProcessInput0 but it is not allowed for BeforeFog PP location, so it is excluded from the scene texture uniform buffer.
 	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All;
+	// Post process materials cannot sample SceneTexture:SceneColor (compile error). The previous material output, is read through PostProcessInput0.
 	EnumRemoveFlags(SetupMode, ESceneTextureSetupMode::SceneColor);
 
 	FPostProcessMaterialInputs Inputs;

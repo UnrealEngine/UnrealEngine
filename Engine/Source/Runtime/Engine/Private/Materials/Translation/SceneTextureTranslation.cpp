@@ -189,10 +189,6 @@ struct FScreenTextureExtern
 					{
 						return Context.Error(TEXT("PostProcessInput1 (AfterDOF translucency) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
 					}
-					if (SceneTextureId == PPI_SceneColor || SceneTextureId == PPI_PostProcessInput0)
-					{
-						return Context.Error(TEXT("PostProcessInput0 (SceneColor) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
-					}
 				}
 
 				if (MaterialDomain == MD_DeferredDecal)
