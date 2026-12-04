@@ -175,20 +175,32 @@ public:
 	 */
 	bool GetBool() const
 	{
-		check(Type == EAttributeType::Bool);
-		return Type == EAttributeType::Bool ? bValue : false;
+		if (Type != EAttributeType::Bool)
+		{
+			checkNoEntry();
+			return false;
+		}
+		return bValue;
 	}
 
 	int64 GetInt64() const
 	{
-		check(Type == EAttributeType::Int64);
-		return Type == EAttributeType::Int64 ? IntValue : 0;
+		if (Type != EAttributeType::Int64)
+		{
+			checkNoEntry();
+			return 0;
+		}
+		return IntValue;
 	}
 
 	double GetDouble() const
 	{
-		check(Type == EAttributeType::Double);
-		return Type == EAttributeType::Double ? DoubleValue : 0.0;
+		if (Type != EAttributeType::Double)
+		{
+			checkNoEntry();
+			return 0.0;
+		}
+		return DoubleValue;
 	}
 
 	/** True for a String value held as TCHAR text, false for one held as UTF-8. */
@@ -199,14 +211,22 @@ public:
 
 	FUtf8StringView GetUtf8String() const
 	{
-		check(Type == EAttributeType::String && !bTcharString);
-		return Type == EAttributeType::String && !bTcharString ? FUtf8StringView(static_cast<const UTF8CHAR*>(StringValue.Data), StringValue.Length) : FUtf8StringView();
+		if (Type != EAttributeType::String || bTcharString)
+		{
+			checkNoEntry();
+			return FUtf8StringView();
+		}
+		return FUtf8StringView(static_cast<const UTF8CHAR*>(StringValue.Data), StringValue.Length);
 	}
 
 	FStringView GetTcharString() const
 	{
-		check(Type == EAttributeType::String && bTcharString);
-		return Type == EAttributeType::String && bTcharString ? FStringView(static_cast<const TCHAR*>(StringValue.Data), StringValue.Length) : FStringView();
+		if (Type != EAttributeType::String || !bTcharString)
+		{
+			checkNoEntry();
+			return FStringView();
+		}
+		return FStringView(static_cast<const TCHAR*>(StringValue.Data), StringValue.Length);
 	}
 
 	/**
