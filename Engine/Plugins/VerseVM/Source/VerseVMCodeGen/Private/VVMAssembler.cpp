@@ -28,6 +28,7 @@
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnsureStillAlive.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMInstantiationContext.h"
@@ -351,7 +352,12 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 				FInstantiationScope InitCtx(FInstantiationContext(Outer, RF_Public));
 
 				VFunction& Function = InitFunctions.GetValue(InitFunctionIndex++).StaticCast<VFunction>();
-				FOpResult Result = Function.InvokeWithSelf(RunningContext, Function.Self.Get(), VFunction::Args(), {}, {}, /*bRequireConcreteEffectToken*/ false);
+				FOpResult Result = FOpResult::Error;
+				{
+					// A build releases its execution block to run the package's definitions, which construct attribute values.
+					const verse::FScopedAllowExecutionForBuild AllowExecutionForBuild;
+					Result = Function.InvokeWithSelf(RunningContext, Function.Self.Get(), VFunction::Args(), {}, {}, /*bRequireConcreteEffectToken*/ false);
+				}
 				if (Result.IsError())
 				{
 					BuildContext._Diagnostics->AppendGlitch(
@@ -381,20 +387,25 @@ void FVerseVmAssembler::TranslateExpressions(const uLang::TSRef<uLang::CSemantic
 
 	FOpResult LinkResult = FOpResult::Error;
 	VTask* LinkTask = nullptr;
-	RunningContext.EnterVM([&] {
-		LinkResult = GlobalInitializerFunction.Spawn(RunningContext, VFunction::Args());
-		if (LinkResult.IsError())
-		{
-			return;
-		}
-		V_DIE_UNLESS(LinkResult.Kind == FOpResult::Yield);
-		LinkTask = &LinkResult.Value.StaticCast<VTask>();
-	});
+	{
+		// A build releases its execution block to run the global initializers, here and at each resume below.
+		const verse::FScopedAllowExecutionForBuild AllowExecutionForBuild;
+		RunningContext.EnterVM([&] {
+			LinkResult = GlobalInitializerFunction.Spawn(RunningContext, VFunction::Args());
+			if (LinkResult.IsError())
+			{
+				return;
+			}
+			V_DIE_UNLESS(LinkResult.Kind == FOpResult::Yield);
+			LinkTask = &LinkResult.Value.StaticCast<VTask>();
+		});
+	}
 	while (!LinkResult.IsError() && !LinkTask->Completed())
 	{
 		FTopLevelAssetPath ImportPath = RunningContext.PopImport();
 		UObject* ImportClass = StaticLoadAsset(nullptr, ImportPath);
 
+		const verse::FScopedAllowExecutionForBuild AllowExecutionForBuild;
 		RunningContext.EnterVM([&] {
 			LinkResult = LinkTask->Resume(RunningContext, CastChecked<UStruct>(ImportClass));
 			if (LinkResult.IsError())

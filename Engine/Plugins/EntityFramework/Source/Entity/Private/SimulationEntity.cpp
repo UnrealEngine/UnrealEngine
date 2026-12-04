@@ -558,10 +558,6 @@ void ASimulationEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& Ol
 		// Need c++ cast as the class has been replaced and Cast<> will return null
 		verse::entity* SimulationEntityPtr = static_cast<verse::entity*>(SimulationEntity.Get());
 
-		// We are post re-instantiation, so verse execution is ok!
-		const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-		ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
-
 		TSet<TObjectPtr<UObject>> OwnedObjects;
 
 		auto CollectOwnedObjects = [&OwnedObjects](TNotNull<verse::entity*> Entity, auto& CollectOwnedObjectsFunc)->void
@@ -644,10 +640,6 @@ void ASimulationEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject
 		verse::entity* SimulationEntityPtr = Cast<verse::entity>(SimulationEntity.Get());
 		if (OldToNewInstanceMap.FindKey(SimulationEntityPtr))
 		{
-			// We are post re-instantiation, so verse execution is ok!
-			const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-			ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
-
 			const EEntityNotificationState NotificationState = World->HasBegunPlay() ? EEntityNotificationState::BeganSimulation : EEntityNotificationState::AddedToScene;
 			UE_LOGF(LogSimulationEntity, Verbose, "Rebooting Simulation Entity %ls(0x%p)", *GetNameSafe(SimulationEntityPtr), SimulationEntityPtr);
 

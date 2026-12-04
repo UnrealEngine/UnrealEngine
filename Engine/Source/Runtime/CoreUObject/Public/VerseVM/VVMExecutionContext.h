@@ -28,6 +28,9 @@ private:
 };
 #endif
 
+class FScopedBlockExecutionForBuild;
+class FScopedAllowExecutionForBuild;
+
 // A thread must have an active execution context to run Verse code.
 struct FExecutionContext
 {
@@ -62,14 +65,6 @@ struct FExecutionContext
 	}
 #endif
 
-	static bool SetBlockExecution(bool ShouldBlock)
-	{
-		bool bWasBlocked = bBlockAllExecution;
-		bBlockAllExecution = ShouldBlock;
-		return bWasBlocked;
-	}
-	static bool IsExecutionBlocked() { return bBlockAllExecution; }
-
 private:
 #if WITH_VERSE_BPVM
 	explicit FExecutionContext(FExecutionContextImpl* InImpl)
@@ -83,6 +78,9 @@ private:
 	{
 	}
 #endif
+
+	friend class FScopedBlockExecutionForBuild;
+	friend class FScopedAllowExecutionForBuild;
 
 	COREUOBJECT_API static bool bBlockAllExecution;
 

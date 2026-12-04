@@ -44,15 +44,20 @@
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
+#include "SimulationEntity.h"
+#include "SolarisLoadCompilerModule.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UniquePtr.h"
 #include "TransformEntityComponent.h"
+#include "uLang/Diagnostics/Diagnostics.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMExecutionBlock.h"
+#include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #define LOCTEXT_NAMESPACE "LevelEntityEditorWorkflowTests"
@@ -354,6 +359,94 @@ namespace FLevelEntityEditorWorkflowTests
 				}
 			}
 			return nullptr;
+		}
+
+		// Builds Verse, expecting the build to reinstance, and checks when the build let Verse run: its reinstancing pass reaches
+		// its listeners with the execution block released, and every build phase starts with the block held.
+		bool BuildVerseAndTestReinstancingRunsUnblocked()
+		{
+			int32 NumReplacedWhileReleased = 0;
+			int32 NumReinstancedWhileReleased = 0;
+			int32 NumPhasesStarted = 0;
+			int32 NumPhasesStartedUnblocked = 0;
+			int32 NumOpenPhases = 0;
+
+			// Reinstancing also runs once the build has returned, with no block left to release, so only broadcasts made inside a
+			// build phase count.
+			const auto CountIfReleasedByBuild = [&NumOpenPhases](int32& Count)
+			{
+				if (NumOpenPhases > 0 && !verse::IsExecutionBlocked())
+				{
+					++Count;
+				}
+			};
+			const FDelegateHandle ReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddLambda(
+				[&](const FCoreUObjectDelegates::FReplacementObjectMap&) { CountIfReleasedByBuild(NumReplacedWhileReleased); });
+			const FDelegateHandle ReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddLambda(
+				[&](const FCoreUObjectDelegates::FReplacementObjectMap&) { CountIfReleasedByBuild(NumReinstancedWhileReleased); });
+			ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
+			const FDelegateHandle BuildStatisticHandle = CompilerModule.OnBuildStatistic().AddLambda(
+				[&](const TSharedRef<FSolBuildResults>&, const uLang::SBuildEventInfo& EventInfo)
+				{
+					if (EventInfo.Type == uLang::EBuildEvent::PhaseStarted)
+					{
+						++NumPhasesStarted;
+						++NumOpenPhases;
+						if (!verse::IsExecutionBlocked())
+						{
+							++NumPhasesStartedUnblocked;
+						}
+					}
+					else if (EventInfo.Type == uLang::EBuildEvent::PhaseCompleted)
+					{
+						--NumOpenPhases;
+					}
+				});
+
+			const bool bBuilt = BuildVerse();
+
+			FCoreUObjectDelegates::OnObjectsReplaced.Remove(ReplacedHandle);
+			FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ReinstancedHandle);
+			CompilerModule.OnBuildStatistic().Remove(BuildStatisticHandle);
+
+			TestTrue(TEXT("OnObjectsReplaced ran inside the build with Verse execution allowed"), NumReplacedWhileReleased > 0);
+			TestTrue(TEXT("OnObjectsReinstanced ran inside the build with Verse execution allowed"), NumReinstancedWhileReleased > 0);
+			TestTrue(TEXT("The build started phases"), NumPhasesStarted > 0);
+			TestEqual(TEXT("Build phases that started with Verse execution allowed"), NumPhasesStartedUnblocked, 0);
+			TestFalse(TEXT("Verse execution is blocked after the build"), verse::IsExecutionBlocked());
+			return bBuilt;
+		}
+
+		// Puts a component of a new Verse class on Owner, then adds a field to the class and builds again, which reinstances the
+		// component. Returns false once a step has failed. The caller deletes SourcePath and builds once more to drop the class.
+		bool RebuildVerseComponentOn(TNotNull<verse::entity*> Owner, const FString& ClassName, const FString& SourcePath,
+			verse::component*& OutOldComponent, UClass*& OutRebuiltClass)
+		{
+			if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0") }) || !BuildVerse())
+			{
+				return false;
+			}
+			UClass* ComponentClass = FindLiveVerseClass(ClassName);
+			if (!TestNotNull(TEXT("Verse component class"), ComponentClass))
+			{
+				return false;
+			}
+
+			OutOldComponent = UE::SceneGraphAPI::CreateComponent(Owner, ComponentClass);
+			if (!TestNotNull(TEXT("Component on the owner"), OutOldComponent)
+				|| !TestTrue(TEXT("The component starts out in the scene"), OutOldComponent->IsInScene().IsSet()))
+			{
+				return false;
+			}
+
+			// Adding a field changes the class layout, so the build reinstances the component.
+			if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0"), TEXT("AddedValue : int = 0") })
+				|| !BuildVerseAndTestReinstancingRunsUnblocked())
+			{
+				return false;
+			}
+			OutRebuiltClass = FindLiveVerseClass(ClassName);
+			return TestNotNull(TEXT("Rebuilt Verse component class"), OutRebuiltClass);
 		}
 
 	END_DEFINE_SPEC(FLevelEntityEditorWorkflowTestFixture)
@@ -699,30 +792,9 @@ namespace FLevelEntityEditorWorkflowTests
 					BuildVerse();
 				};
 
-				if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0") }) || !BuildVerse())
-				{
-					return;
-				}
-				UClass* ComponentClass = FindLiveVerseClass(ClassName);
-				if (!TestNotNull(TEXT("Verse component class"), ComponentClass))
-				{
-					return;
-				}
-
-				verse::component* OldComponent = UE::SceneGraphAPI::CreateComponent(Root, ComponentClass);
-				if (!TestNotNull(TEXT("Component on the level entity"), OldComponent)
-					|| !TestTrue(TEXT("The component starts out in the scene"), OldComponent->IsInScene().IsSet()))
-				{
-					return;
-				}
-
-				// Adding a field changes the class layout, so the build reinstances the component.
-				if (!WriteVerseComponent(SourcePath, ClassName, { TEXT("Value : int = 0"), TEXT("AddedValue : int = 0") }) || !BuildVerse())
-				{
-					return;
-				}
-				UClass* RebuiltClass = FindLiveVerseClass(ClassName);
-				if (!TestNotNull(TEXT("Rebuilt Verse component class"), RebuiltClass))
+				verse::component* OldComponent = nullptr;
+				UClass* RebuiltClass = nullptr;
+				if (!RebuildVerseComponentOn(Root, ClassName, SourcePath, OldComponent, RebuiltClass))
 				{
 					return;
 				}
@@ -734,6 +806,42 @@ namespace FLevelEntityEditorWorkflowTests
 				}
 				AddInfo(FString::Printf(TEXT("The build reinstanced the component %s"), NewComponent == OldComponent ? TEXT("in place") : TEXT("into a new object")));
 				if (TestTrue(TEXT("The rebuilt component is in the scene"), NewComponent->IsInScene().IsSet()))
+				{
+					NewComponent->RemoveFromEntity();
+				}
+			});
+
+			// The simulation entity tears the replaced component down, which runs Verse. Nothing brings the new component back up,
+			// because the simulation entity itself is not replaced.
+			It("Rebuilding the Verse class of a component on the simulation entity reinstances it with Verse execution allowed", [this]()
+			{
+				verse::simulation_entity* SimulationEntity = ASimulationEntity::GetRootSimulationEntity(GetEditorWorld());
+				if (!TestNotNull(TEXT("Root simulation entity"), SimulationEntity))
+				{
+					return;
+				}
+
+				const FString ClassName = TEXT("simulation_entity_reinstance_test_component");
+				const FString SourcePath = GetVerseSourcePath(ClassName);
+				if (!TestFalse(TEXT("Test plugin content directory"), SourcePath.IsEmpty()))
+				{
+					return;
+				}
+
+				ON_SCOPE_EXIT
+				{
+					IFileManager::Get().Delete(*SourcePath);
+					BuildVerse();
+				};
+
+				verse::component* OldComponent = nullptr;
+				UClass* RebuiltClass = nullptr;
+				if (!RebuildVerseComponentOn(SimulationEntity, ClassName, SourcePath, OldComponent, RebuiltClass))
+				{
+					return;
+				}
+
+				if (verse::component* NewComponent = SimulationEntity->GetComponentByType(TSubclassOf<verse::component>(RebuiltClass)))
 				{
 					NewComponent->RemoveFromEntity();
 				}

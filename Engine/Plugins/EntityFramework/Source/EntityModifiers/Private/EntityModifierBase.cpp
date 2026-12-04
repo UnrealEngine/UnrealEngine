@@ -18,6 +18,7 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "UObject/UObjectIterator.h"
 #include "Verse.h"
+#include "VerseVM/VVMExecutionBlock.h"
 
 namespace UE::EntityModifiers::Private
 {
@@ -120,7 +121,7 @@ bool UEntityModifierBase::LazyCreate()
 	{
 		BindToEntity();
 
-		if (GetWorld() != nullptr && GetWorld()->bIsWorldInitialized && !verse::FExecutionContext::IsExecutionBlocked())
+		if (GetWorld() != nullptr && GetWorld()->bIsWorldInitialized && !verse::IsExecutionBlocked())
 		{
 			FGuardValue_Bitfield(bIsLazyCreating, true);
 			bIsLazyCreated = TryCreateModifier();

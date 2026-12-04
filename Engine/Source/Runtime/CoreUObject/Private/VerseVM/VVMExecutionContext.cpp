@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMExecutionContext.h"
+#include "CoreGlobals.h"
 #include "UObject/UObjectThreadContext.h"
+#include "VerseVM/VVMExecutionBlock.h"
 
 namespace verse
 {
@@ -29,7 +31,46 @@ FExecutionContextImpl* FExecutionContextImpl::GetCurrent()
 }
 #endif
 
-COREUOBJECT_API bool FExecutionContext::bBlockAllExecution = false;
+bool FExecutionContext::bBlockAllExecution = false;
+
+bool IsExecutionBlocked()
+{
+	return FScopedBlockExecutionForBuild::IsBlocked();
+}
+
+bool FScopedBlockExecutionForBuild::IsBlocked()
+{
+	return FExecutionContext::bBlockAllExecution;
+}
+
+FScopedBlockExecutionForBuild::FScopedBlockExecutionForBuild()
+	: bWasBlocked(FExecutionContext::bBlockAllExecution)
+{
+	check(IsInGameThread());
+	FExecutionContext::bBlockAllExecution = true;
+}
+
+FScopedBlockExecutionForBuild::~FScopedBlockExecutionForBuild()
+{
+	FExecutionContext::bBlockAllExecution = bWasBlocked;
+}
+
+FScopedAllowExecutionForBuild::FScopedAllowExecutionForBuild()
+	: bWasBlocked(ensure(IsInGameThread()) && FExecutionContext::bBlockAllExecution)
+{
+	if (bWasBlocked)
+	{
+		FExecutionContext::bBlockAllExecution = false;
+	}
+}
+
+FScopedAllowExecutionForBuild::~FScopedAllowExecutionForBuild()
+{
+	if (bWasBlocked)
+	{
+		FExecutionContext::bBlockAllExecution = true;
+	}
+}
 
 #if WITH_VERSE_BPVM
 thread_local bool bInGameThreadScope = false;

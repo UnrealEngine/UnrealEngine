@@ -13,6 +13,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "ULangUEUtils.h"
 #include "UObject/OverridableManager.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
@@ -1079,6 +1080,9 @@ bool FUObjectGenerator::InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDia
 			// Run the init function if supplied
 			if (TaskInfo.InitCDO)
 			{
+				// The init function is Verse. A build releases its execution block to run it.
+				const verse::FScopedAllowExecutionForBuild AllowExecutionForBuild;
+
 				verse::FTransientContentScopeGuard TransientContentScopeGuard(CDO);
 				const bool bIsModule = VerseClass && (VerseClass->SolClassFlags & EVerseClassFlags::VCLASS_Module);
 				FInstantiationScope InitCtx({.Outer = CDO, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject, .bModuleTopLevel = bIsModule});

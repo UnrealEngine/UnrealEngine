@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "VerseStm.h"
 #include "VerseValue.h"
+#include "VerseVM/VVMExecutionBlock.h"
 
 #include "Temporary.Diagnostics.debug_draw_duration_policy.gen.h"
 #include "Temporary.Diagnostics.debug_draw_duration_policy.gen.ipp"
@@ -108,7 +109,7 @@ namespace verse
 				const UObject* WorldContext = thisPtr->Scope.Pin()->GetWorldContext();;
 				World = WorldContext ? WorldContext->GetWorld() : nullptr;
 			}
-			else if (const TSharedPtr<FContentScope> VerseScope = RequestScope.Pin(); VerseScope && !FExecutionContext::IsExecutionBlocked())
+			else if (const TSharedPtr<FContentScope> VerseScope = RequestScope.Pin(); VerseScope && !IsExecutionBlocked())
 			{
 				const UObject* WorldContext = VerseScope->GetWorldContext();
 				World = WorldContext ? WorldContext->GetWorld() : nullptr;

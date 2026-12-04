@@ -31,6 +31,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "Verse/VersePathRegistry.h"
 
@@ -187,6 +188,9 @@ bool FSolarisRuntime::TryLink(TArray<FSolDiagnostic>& OutDiagnostics, bool bRequ
 		{
 			GetLinkStatus(OutDiagnostics);
 		}
+
+		// Reinstancing runs Verse, and so do its listeners. A build releases its execution block for the pass.
+		const verse::FScopedAllowExecutionForBuild AllowExecutionForBuild;
 
 		// We batch up reinstancing tasks, as it's more optimal to run them all together.
 		ProcessReinstancingQueue();

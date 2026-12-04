@@ -22,6 +22,10 @@ public class VerseTestScriptCmd : ModuleRules
 
 		SetupVerse("/Verse.org/Tests/VerseTestScriptCmd", VerseScope.InternalAPI);
 
+		// The harness uses CoreUObject's Internal APIs (VerseVM/VVMExecutionBlock.h).
+		// Program modules are outside the engine scope, so UBT does not pass them CoreUObject's Internal include path.
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("CoreUObject"), "Internal"));
+
 		PrivateDependencyModuleNames.AddRange(new string[]{
 			"MainLoop",
 			"ApplicationCore",

@@ -27,6 +27,7 @@
 #include "SolFileSystemBroker.h"
 #include "SolarisCVars.h"
 #include "Templates/Function.h"
+#include "TestIrisDefaultState.h"
 #include "TestSerialization.h"
 #include "TestUtils/PlaceholderObjectForContentScope.h"
 #include "TestUtils/TickQueue.h"
@@ -42,6 +43,7 @@
 #include "VerseProfilingLibrary.h" // for event delegates
 #include "VerseRuntimeType.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMPackage.h"
@@ -4557,8 +4559,7 @@ RunTestPackages(FIncrementalScope& Scope, const VerseLegacy::SBuildContext& Buil
     }
     // The enclosing test-script BuildAll blocks Verse execution while it compiles; the packages these
     // asserts touch finished building above, so execution is safe here.
-    const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-    ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
+    const verse::FScopedAllowExecutionForBuild AllowExecution;
 
     for (const FRegisteredTestPackage& Package : Scope.TestPackages)
     {
@@ -7508,6 +7509,17 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                             }
                             if (bAnyRecompiled)
                             {
+                                // The nested build must leave the enclosing test-script build's block in place.
+                                if (!verse::IsExecutionBlocked())
+                                {
+                                    ++GState.NumErrors;
+                                    BuildContext._Diagnostics->AppendGlitch(
+                                        SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                                                      VerseLegacy::CUTF8String("`incremental_compilation` build %d left Verse "
+                                                                         "execution unblocked.",
+                                                                         Scope.BuildCount)),
+                                        SGlitchLocus(Step.ErrorLocus));
+                                }
                                 RunTestPackages(Scope, BuildContext, *Step.ErrorLocus);
                             }
                         }
@@ -10197,6 +10209,12 @@ VERSE_API TIfNoRuntimeError<bool> CanCallerAccessEpicInternal(verse::FExecutionC
 
 namespace verse {
 namespace VerseTestScriptCmd {
+
+AUTORTFM_DISABLE void ReportNativeAssertionFailure(const TCHAR* Message)
+{
+	VerseLegacy::ReportError(GState.CurrentAssert ? GState.CurrentAssert->_Locus : VerseLegacy::STextRange{}, TCHAR_TO_UTF8(Message));
+	++GState.NumErrors;
+}
 
 void DebugPrint(const verse::string& String)
 {

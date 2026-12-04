@@ -9,6 +9,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMTupleType.h"
@@ -214,7 +215,7 @@ FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const
 bool UVerseStruct::InvokeDefaultFactoryFunction(uint8* InStructData) const
 {
 #if WITH_VERSE_BPVM
-	if (!verse::FExecutionContext::IsExecutionBlocked())
+	if (!verse::IsExecutionBlocked())
 	{
 		if (FactoryFunction && ModuleClass)
 		{

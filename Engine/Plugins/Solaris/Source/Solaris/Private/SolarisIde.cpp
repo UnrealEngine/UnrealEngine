@@ -34,7 +34,7 @@
 #include "VersePathInjection.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMCVars.h"
-#include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -718,7 +718,12 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 		const bool bQualifyIdentifiers = Verse::CVarAutoQualifyBeforeCompile.GetValueOnAnyThread();
 		const bool bPrintQualifiedCode = Verse::CVarLogAutoQualifiedCode.GetValueOnAnyThread();
 
-		const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(true);
+		// Block Verse execution while rebuilding code. Semantic analysis alone does not change executable code.
+		TOptional<verse::FScopedBlockExecutionForBuild> BlockExecutionForBuild;
+		if (!Settings.bSemanticAnalysisOnly)
+		{
+			BlockExecutionForBuild.Emplace();
+		}
 
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = CreateDiagnostics(IdeDiagnostics);
 
@@ -797,8 +802,6 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			(*TargetRuntime)->SetSourceProject(BuildManager->GetSourceProject());
 		}
 #endif
-
-		verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked);
 
 #if DO_CHECK
 		LogPackages();

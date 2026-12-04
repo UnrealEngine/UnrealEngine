@@ -1170,10 +1170,6 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 {
 	if (UWorld* World = GetWorld())
 	{
-		// We are post re-instantiation, so verse execution is ok!
-		const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-		ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
-
 		TArray<verse::entity*> EntitiesToTearDown;
 		TArray<verse::component*> ComponentsToTearDown;
 
@@ -1357,10 +1353,6 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 		// Reboot entities
 		bool bNeedsSyncProxy = false;
 		{
-			// We are post re-instantiation, so verse execution is ok!
-			const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-			ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
-
 			auto RebootEntity = [this, &World](TNotNull<verse::entity*> EntityToReboot, TNotNull<verse::entity*> ParentEntity)
 			{
 				const EEntityNotificationState NotificationState = ParentEntity->NotificationState;
@@ -1496,8 +1488,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 				}
 			}
 
-			// The SyncEntityProxiesInternal needs to be inside the allowed FExecutionContext::SetBlockExecution block
-			// Because it might call back into verse to unregister some components
+			// SyncEntityProxiesInternal might call back into verse to unregister some components
 			if (bNeedsSyncProxy)
 			{
 				if (UE::SceneGraph::AreEntityProxyActorsEnabled())

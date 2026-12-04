@@ -113,9 +113,6 @@ namespace verse
 		
 		TVerseFunction<double(double)> CubicBezier(double X1, double Y1, double X2, double Y2)
 		{
-			const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
-			ON_SCOPE_EXIT{ verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
-
 			cubic_bezier_capture_internal* Capture = NewObject<cubic_bezier_capture_internal>();
 			Capture->X1.Init(X1, Capture);
 			Capture->Y1.Init(Y1, Capture);
