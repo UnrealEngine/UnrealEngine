@@ -349,6 +349,7 @@ void FAutomationControllerManager::RequestAvailableWorkers(const FGuid& SessionI
 	++ExecutionCount;
 	DeviceClusterManager.Reset();
 	WorkersReportingDispatchId.Reset();
+	WorkersAnsweringDuplicates.Reset();
 
 	ControllerResetDelegate.Broadcast();
 
@@ -404,6 +405,16 @@ void FAutomationControllerManager::RequestTests()
 static bool IsFinishedAutomationState(const EAutomationState State)
 {
 	return State == EAutomationState::Success || State == EAutomationState::Fail || State == EAutomationState::Skipped;
+}
+
+/** Pre-increments a counter whose values go on the wire, skipping zero, which there means none. */
+static uint32 NextNonZero(uint32& Counter)
+{
+	if (++Counter == 0)
+	{
+		++Counter;
+	}
+	return Counter;
 }
 
 namespace
@@ -763,11 +774,8 @@ void FAutomationControllerManager::StopTests()
 				// Send command to reset tests (delete local files, etc)
 				FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex);
 
-				UE_LOGF(LogAutomationController, Log, "Sending StopTests to %ls", *MessageAddress.ToString());
-				SendMessage(
-					FMessageEndpoint::MakeMessage<FAutomationWorkerStopTests>(), 
-					FAutomationWorkerStopTests::StaticStruct(),
-					MessageAddress);
+				// Names every request issued so far, so a copy still in flight is not started for a run that has ended.
+				FenceWorker(MessageAddress, NextDispatchId, true);
 			}
 		}
 
@@ -1558,15 +1566,20 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							// Send the test to the device for execution!
 							UE_LOGF(LogAutomationController, Log, "Sending RunTest %ls to %ls", *NextTest->GetDisplayName(), *DeviceAddress.ToString());
 
-							const uint32 DispatchId = ++NextDispatchId;
+							const uint32 DispatchId = NextNonZero(NextDispatchId);
 
-							SendMessage(
-								FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(ExecutionCount, AddressIndex, NextTest->GetCommand(), NextTest->GetDisplayName(), NextTest->GetFullTestPath(), bSendAnalytics, bPruneLogsOnSuccess, DispatchId),
-								FAutomationWorkerRunTests::StaticStruct(),
+							FAutomationWorkerRunTests Request(ExecutionCount, AddressIndex, NextTest->GetCommand(), NextTest->GetDisplayName(),
+								NextTest->GetFullTestPath(), bSendAnalytics, bPruneLogsOnSuccess, DispatchId);
+							Request.ReplyHoldSeconds = GameInstanceLostTimerSeconds + ReplyHoldCheckIntervals * CheckTestIntervalSeconds;
+							Request.StopThroughDispatchId = WorkerFences.FindRef(DeviceAddress);
+							SendMessage(FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(Request), FAutomationWorkerRunTests::StaticStruct(),
 								DeviceAddress);
 
 							// Track the request, keeping the report it was sent for so results land on the right test whatever the device holds by then.
-							TestRunningArray.Add(FTestRunningInfo(DeviceAddress, DeviceInfo.Instance, NextTest, DispatchId, ClusterIndex));
+							FTestRunningInfo RunningInfo(DeviceAddress, DeviceInfo.Instance, NextTest, DispatchId, ClusterIndex);
+							RunningInfo.SentRequest = MoveTemp(Request);
+							RunningInfo.DispatchPingSequence = PingSequence;
+							TestRunningArray.Add(MoveTemp(RunningInfo));
 						}
 
 						NextTest->ResetNetworkCommandResponses();
@@ -1919,6 +1932,18 @@ void FAutomationControllerManager::RemoveTestRunningByInstance(const FGuid& Owne
 	}
 }
 
+uint32 FAutomationControllerManager::FindDispatchIdForWorker(const FMessageAddress& WorkerAddress, const TSharedPtr<IAutomationReport>& Report) const
+{
+	for (const FTestRunningInfo& RunningInfo : TestRunningArray)
+	{
+		if (RunningInfo.OwnerMessageAddress == WorkerAddress && RunningInfo.OwnerReport == Report)
+		{
+			return RunningInfo.DispatchId;
+		}
+	}
+	return 0;
+}
+
 void FAutomationControllerManager::RemoveTestRunning(uint32 InDispatchId)
 {
 	// Keyed on the request: a device can hold a second one by the time the first replies, and removing by device drops the wrong entry.
@@ -2001,6 +2026,67 @@ void FAutomationControllerManager::FailRunningRequest(const int32 Index, const F
 	TestRunningArray.RemoveAt(Index);
 }
 
+void FAutomationControllerManager::ResendRunningRequest(const int32 Index)
+{
+	FTestRunningInfo& RunningInfo = TestRunningArray[Index];
+	RunningInfo.bRequestResent = true;
+	// The verdict counts only pongs answering pings sent after the re-send that report the copy received, so the count starts over.
+	RunningInfo.ResendPingSequence = PingSequence;
+	const int32 IdlePongs = RunningInfo.NotRunningPongCount;
+	RunningInfo.NotRunningPongCount = 0;
+
+	UE_LOGF(LogAutomationController, Display, "Re-sending RunTest %ls to %ls after %d pongs without it",
+		*RunningInfo.SentRequest.BeautifiedTestName, *RunningInfo.OwnerMessageAddress.ToString(), IdlePongs);
+	FAutomationWorkerRunTests* Request = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(RunningInfo.SentRequest);
+	Request->bResend = true;
+	Request->StopThroughDispatchId = WorkerFences.FindRef(RunningInfo.OwnerMessageAddress);
+	SendMessage(Request, FAutomationWorkerRunTests::StaticStruct(), RunningInfo.OwnerMessageAddress);
+}
+
+void FAutomationControllerManager::SendPing(const FMessageAddress& WorkerAddress)
+{
+	FAutomationWorkerPing* Ping = FMessageEndpoint::MakeMessage<FAutomationWorkerPing>();
+	Ping->PingSequence = NextNonZero(PingSequence);
+	Ping->StopThroughDispatchId = WorkerFences.FindRef(WorkerAddress);
+	SendMessage(Ping, FAutomationWorkerPing::StaticStruct(), WorkerAddress);
+}
+
+uint32 FAutomationControllerManager::RaiseFence(const FMessageAddress& WorkerAddress, uint32 ThroughDispatchId)
+{
+	// Nothing issued yet means nothing to fence, and no entry to carry.
+	if (ThroughDispatchId == 0)
+	{
+		return WorkerFences.FindRef(WorkerAddress);
+	}
+	uint32& Fence = WorkerFences.FindOrAdd(WorkerAddress);
+	if (Fence == 0 || IsLaterDispatchId(ThroughDispatchId, Fence))
+	{
+		Fence = ThroughDispatchId;
+	}
+	return Fence;
+}
+
+void FAutomationControllerManager::FenceWorker(const FMessageAddress& WorkerAddress, uint32 ThroughDispatchId, bool bEndOfRun)
+{
+	UE_LOGF(LogAutomationController, Log, "Sending StopTests to %ls through request %u", *WorkerAddress.ToString(), ThroughDispatchId);
+	FAutomationWorkerStopTests* StopMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerStopTests>();
+	StopMessage->bOnlyOwnRequests = true;
+	StopMessage->bEndOfRun = bEndOfRun;
+	StopMessage->StopThroughDispatchId = RaiseFence(WorkerAddress, ThroughDispatchId);
+	SendMessage(StopMessage, FAutomationWorkerStopTests::StaticStruct(), WorkerAddress);
+}
+
+bool FAutomationControllerManager::ShouldResend(const FTestRunningInfo& RunningInfo) const
+{
+	// One more chance a third of the way to the verdict, so a configured count still leaves the re-send time to be answered.
+	// Never for a test that needs several participants: the others have run or given up by now, so a late start would run it alone.
+	return !RunningInfo.bRequestResent && RunningInfo.bWorkerReportedIdle
+		&& RunningInfo.OwnerReport.IsValid() && RunningInfo.OwnerReport->GetNumParticipantsRequired() <= 1
+		&& RunningInfo.SentRequest.ExecutionCount == ExecutionCount
+		&& WorkersAnsweringDuplicates.Contains(RunningInfo.OwnerMessageAddress)
+		&& RunningInfo.NotRunningPongCount > LostResultPongCount / 3;
+}
+
 void FAutomationControllerManager::UpdateTests()
 {
 	const double kIgnoreAsFrameHitchDelta = 2.0f;
@@ -2019,25 +2105,48 @@ void FAutomationControllerManager::UpdateTests()
 		{
 			for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
 			{
-				TestRunningArray[Index].LastPingTime += CheckTestTimer;
-
-				// Derived, not latched, so a pong reporting the worker running it takes the conclusion back.
-				const bool bResultLost = TestRunningArray[Index].NotRunningPongCount > LostResultPongCount;
-				if (TestRunningArray[Index].LastPingTime > GameInstanceLostTimerSeconds || bResultLost)
+				FTestRunningInfo& RunningInfo = TestRunningArray[Index];
+				RunningInfo.LastPingTime += CheckTestTimer;
+				if (RunningInfo.bRequestResent)
 				{
-					const int32 ClusterIndex = TestRunningArray[Index].ClusterIndex;
+					RunningInfo.SecondsSinceResend += CheckTestTimer;
+				}
+
+				if (ShouldResend(RunningInfo))
+				{
+					ResendRunningRequest(Index);
+				}
+
+				// Derived, not latched, so a pong reporting the worker running it takes it back; a re-send no pong reported received is lost too.
+				const bool bResendLost = RunningInfo.bRequestResent && !RunningInfo.bResendReceived
+					&& RunningInfo.PongsSinceResend > LostResultPongCount
+					&& RunningInfo.SecondsSinceResend > LostResultPongCount * CheckTestIntervalSeconds;
+				const bool bResultLost = RunningInfo.NotRunningPongCount > LostResultPongCount || bResendLost;
+				if (RunningInfo.LastPingTime > GameInstanceLostTimerSeconds || bResultLost)
+				{
+					const int32 ClusterIndex = RunningInfo.ClusterIndex;
 					// Looked up to retire it below; FailRunningRequest writes the verdict whether or not the device is still known.
 					int32 FoundClusterIndex = INDEX_NONE;
 					int32 DeviceIndex = INDEX_NONE;
-					const bool bDeviceKnown = DeviceClusterManager.FindDevice(TestRunningArray[Index].OwnerInstanceId, FoundClusterIndex, DeviceIndex);
+					const bool bDeviceKnown = DeviceClusterManager.FindDevice(RunningInfo.OwnerInstanceId, FoundClusterIndex, DeviceIndex);
 
 					const FString Reason = !bDeviceKnown
 						? FString(TEXT("Device went offline before reporting a result"))
 						: bResultLost
-							? FString(TestRunningArray[Index].bStartConfirmed
+							? FString(RunningInfo.bStartConfirmed
 								? TEXT("Device ran the test but its result never arrived")
 								: TEXT("Device never ran the test and reported no result"))
 							: FString::Printf(TEXT("Timeout waiting for device after %.1f seconds"), GameInstanceLostTimerSeconds);
+					// A copy in flight must not run for a written verdict; an older build reads StopTests as stop-all, so gets the fence on a ping.
+					if (WorkersAnsweringDuplicates.Contains(RunningInfo.OwnerMessageAddress))
+					{
+						FenceWorker(RunningInfo.OwnerMessageAddress, RunningInfo.DispatchId, false);
+					}
+					else
+					{
+						RaiseFence(RunningInfo.OwnerMessageAddress, RunningInfo.DispatchId);
+						SendPing(RunningInfo.OwnerMessageAddress);
+					}
 					FailRunningRequest(Index--, Reason);
 
 					// Only retire a device that stopped answering; one that answered but lost the request stays in service.
@@ -2064,10 +2173,7 @@ void FAutomationControllerManager::UpdateTests()
 				}
 				else
 				{
-					SendMessage(
-						FMessageEndpoint::MakeMessage<FAutomationWorkerPing>(),
-						FAutomationWorkerPing::StaticStruct(),
-						TestRunningArray[Index].OwnerMessageAddress);
+					SendPing(RunningInfo.OwnerMessageAddress);
 				}
 			}
 			CheckTestTimer = 0.f;
@@ -2085,16 +2191,26 @@ void FAutomationControllerManager::StopStartedTestSessions()
 	int32 DeviceIndex = INDEX_NONE;
 
 	// Notify the workers about stopping the session.
+	TSet<FMessageAddress> Notified;
 	for (const auto& WorkerInstanceId : StartedTestSessionWorkerInstanceIdSet)
 	{
 		if (DeviceClusterManager.FindDevice(WorkerInstanceId, ClusterIndex, DeviceIndex))
 		{
 			const FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex);
 			UE_LOGF(LogAutomationController, Log, "Sending StopTestSession to %ls", *MessageAddress.ToString());
-			SendMessage(
-				FMessageEndpoint::MakeMessage<FAutomationWorkerStopTestSession>(),
-				FAutomationWorkerStopTestSession::StaticStruct(),
-				MessageAddress);
+			FAutomationWorkerStopTestSession* StopSession = FMessageEndpoint::MakeMessage<FAutomationWorkerStopTestSession>();
+			StopSession->StopThroughDispatchId = WorkerFences.FindRef(MessageAddress);
+			SendMessage(StopSession, FAutomationWorkerStopTestSession::StaticStruct(), MessageAddress);
+			Notified.Add(MessageAddress);
+		}
+	}
+
+	// A worker fenced during the run but found after the session started gets the same repeat, on a ping.
+	for (const TPair<FMessageAddress, uint32>& Fence : WorkerFences)
+	{
+		if (!Notified.Contains(Fence.Key))
+		{
+			SendPing(Fence.Key);
 		}
 	}
 }
@@ -2184,10 +2300,7 @@ void FAutomationControllerManager::ProbeRetiredDevices( const double DeltaSecond
 		{
 			if (!DeviceClusterManager.DeviceEnabled(ClusterIndex, DeviceIndex))
 			{
-				SendMessage(
-					FMessageEndpoint::MakeMessage<FAutomationWorkerPing>(),
-					FAutomationWorkerPing::StaticStruct(),
-					DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex));
+				SendPing(DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex));
 			}
 		}
 	}
@@ -2203,19 +2316,73 @@ void FAutomationControllerManager::HandlePongMessage( const FAutomationWorkerPon
 	{
 		WorkersReportingDispatchId.Add(Context->GetSender());
 	}
+	if (Message.bAnswersDuplicateRequests)
+	{
+		WorkersAnsweringDuplicates.Add(Context->GetSender());
+	}
 
 	// A request the worker keeps saying it is not running has no result coming, and its pings hold the lost-instance timeout off.
 	const bool bWorkerReportsRequests = WorkersReportingDispatchId.Contains(Context->GetSender());
 	for ( int32 Index = 0; Index < TestRunningArray.Num(); Index++ )
 	{
 		FTestRunningInfo& RunningInfo = TestRunningArray[Index];
-		if (RunningInfo.DispatchId == Message.CurrentDispatchId)
+		if (RunningInfo.OwnerMessageAddress != Context->GetSender())
+		{
+			continue;
+		}
+		// A pong answering a ping sent before this request went out says nothing about it, late as it may arrive; one answering a ping sent
+		// before the re-send says nothing about the re-send.
+		if (Message.PingSequence != 0 && !IsLaterDispatchId(Message.PingSequence, RunningInfo.DispatchPingSequence))
+		{
+			continue;
+		}
+		// Pongs are read in ping order: one overtaken in transit by a later pong is stale and says nothing newer than what is known.
+		if (Message.PingSequence != 0)
+		{
+			if (RunningInfo.LastPongPingSequence != 0 && !IsLaterDispatchId(Message.PingSequence, RunningInfo.LastPongPingSequence))
+			{
+				continue;
+			}
+			RunningInfo.LastPongPingSequence = Message.PingSequence;
+		}
+		const bool bBeforeResend = RunningInfo.bRequestResent && Message.PingSequence != 0
+			&& !IsLaterDispatchId(Message.PingSequence, RunningInfo.ResendPingSequence);
+		// Named as this controller's own: dispatch ids are per controller, so another's can collide with it.
+		const bool bRunningThisRequest = RunningInfo.DispatchId == Message.CurrentDispatchId
+			&& (Message.bRunningYourRequest || !Message.bAnswersDuplicateRequests);
+		if (bRunningThisRequest)
 		{
 			RunningInfo.bStartConfirmed = true;
+			RunningInfo.bWorkerReportedIdle = false;
 			RunningInfo.NotRunningPongCount = 0;
+			// Running it takes the lost-re-send conclusion back as well, from the first pong after the re-send that says so.
+			if (!bBeforeResend)
+			{
+				RunningInfo.PongsSinceResend = 0;
+				RunningInfo.SecondsSinceResend = 0.0;
+			}
 		}
-		else if (bWorkerReportsRequests && RunningInfo.OwnerMessageAddress == Context->GetSender())
+		else if (bWorkerReportsRequests)
 		{
+			// A finished request whose reply never arrived still counts toward the re-send, which the worker answers from that reply.
+			RunningInfo.bStartConfirmed |= RunningInfo.DispatchId == Message.LastCompletedDispatchId;
+			RunningInfo.bWorkerReportedIdle = !Message.bRunningATest;
+			if (RunningInfo.bRequestResent)
+			{
+				// After the re-send only a pong reporting the copy received counts.
+				if (bBeforeResend)
+				{
+					continue;
+				}
+				RunningInfo.PongsSinceResend++;
+				const bool bReceived = Message.bLastReceivedWasResend && Message.LastReceivedDispatchId != 0
+					&& !IsLaterDispatchId(RunningInfo.DispatchId, Message.LastReceivedDispatchId);
+				RunningInfo.bResendReceived |= bReceived;
+				if (!bReceived)
+				{
+					continue;
+				}
+			}
 			RunningInfo.NotRunningPongCount++;
 		}
 	}
@@ -2420,10 +2587,9 @@ void FAutomationControllerManager::HandleRequestNextNetworkCommandMessage(const 
 			for ( int32 AddressIndex = 0; AddressIndex < DeviceAddresses.Num(); ++AddressIndex )
 			{
 				//send "next command message" to worker
-				SendMessage(
-					FMessageEndpoint::MakeMessage<FAutomationWorkerNextNetworkCommandReply>(),
-					FAutomationWorkerNextNetworkCommandReply::StaticStruct(),
-					DeviceAddresses[AddressIndex]	);
+				FAutomationWorkerNextNetworkCommandReply* NextCommand = FMessageEndpoint::MakeMessage<FAutomationWorkerNextNetworkCommandReply>();
+				NextCommand->DispatchId = FindDispatchIdForWorker(DeviceAddresses[AddressIndex], Report);
+				SendMessage(NextCommand, FAutomationWorkerNextNetworkCommandReply::StaticStruct(), DeviceAddresses[AddressIndex]);
 			}
 		}
 	}
@@ -2620,6 +2786,8 @@ void FAutomationControllerManager::HandleWorkerOfflineMessage( const FAutomation
 	}
 
 	DeviceClusterManager.Remove(Message.InstanceId);
+	// Its address dies with it; a worker that comes back has a new one.
+	WorkerFences.Remove(Context->GetSender());
 }
 
 bool FAutomationControllerManager::IsDeviceGroupFlagSet( EAutomationDeviceGroupTypes::Type InDeviceGroup ) const
