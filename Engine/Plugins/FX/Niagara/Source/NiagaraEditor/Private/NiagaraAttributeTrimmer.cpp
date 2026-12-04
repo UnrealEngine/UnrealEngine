@@ -16,6 +16,121 @@
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScriptVariable.h"
+#include "String/ParseTokens.h"
+
+namespace NiagaraAttributeTrimmerImpl
+{
+	// TSet/TMap::Append reserves exactly Num() + Source.Num(), so appending repeatedly into a growing container reallocates
+	// (and rehashes) every time; Add grows with slack and reserves nothing for elements that are already present
+	template<typename ContainerType>
+	static void AddAll(ContainerType& Destination, const ContainerType& Source)
+	{
+		for (const typename ContainerType::ElementType& Element : Source)
+		{
+			Destination.Add(Element);
+		}
+	}
+
+	// The parameter map history aliases the 'Module' namespace to the module's call stack name (which contains '.' for
+	// nested functions) with FNiagaraUtilities::ResolveAliases and FNiagaraAliasContext::ChangeModuleToModuleName: the
+	// first namespace is aliased, as is the second namespace of a name with more than two parts (e.g. Particles.Module.Value).
+	// So Module.Drag in the Drag module becomes Drag.Drag.  The inverse can't use ChangeModuleNameToModule, which compares
+	// the module name against a single segment and so never matches a nested call stack name (Outer.Inner.Value), and a
+	// substring replace would also rewrite text inside other segments (Drag.Drag -> Module.Module).
+
+	static bool SegmentsMatch(TConstArrayView<FStringView> Segments, int32 Start, TConstArrayView<FStringView> Pattern)
+	{
+		if (Start + Pattern.Num() > Segments.Num())
+		{
+			return false;
+		}
+		for (int32 PatternIt = 0; PatternIt < Pattern.Num(); ++PatternIt)
+		{
+			if (!Segments[Start + PatternIt].Equals(Pattern[PatternIt], ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static FString JoinSegments(TConstArrayView<FStringView> Segments)
+	{
+		TStringBuilder<256> Builder;
+		for (int32 SegmentIt = 0; SegmentIt < Segments.Num(); ++SegmentIt)
+		{
+			if (SegmentIt > 0)
+			{
+				Builder << TEXT('.');
+			}
+			Builder << Segments[SegmentIt];
+		}
+		return FString(Builder.ToView());
+	}
+
+	// resolving a rapid iteration constant needs the script usage; ResolveAliases asserts when the context has none
+	static bool IsRapidIterationConstant(FStringView Name)
+	{
+		const FStringView Namespace = FNiagaraConstants::RapidIterationParametersNamespaceString;
+		return Name.StartsWith(Namespace, ESearchCase::IgnoreCase) && (Name.Len() == Namespace.Len() || Name[Namespace.Len()] == TEXT('.'));
+	}
+
+	// inverse of ChangeModuleToModuleName: <ModuleName>.Value -> Module.Value, Particles.<ModuleName>.Value -> Particles.Module.Value.
+	// The aliasing is not one to one (Module.Module.Value, Module.Drag.Value and Drag.Module.Value all become Drag.Drag.Value
+	// in the Drag module), so every name that aliases to Name is returned; empty when Name contains no module name.
+	static TArray<FString, TInlineAllocator<3>> UnaliasModuleNamespace(FStringView Name, FStringView ModuleName)
+	{
+		TArray<FString, TInlineAllocator<3>> UnaliasedNames;
+
+		TArray<FStringView, TInlineAllocator<8>> Segments;
+		UE::String::ParseTokens(Name, TEXT('.'), [&Segments](FStringView Token) { Segments.Add(Token); });
+
+		TArray<FStringView, TInlineAllocator<4>> ModuleSegments;
+		UE::String::ParseTokens(ModuleName, TEXT('.'), [&ModuleSegments](FStringView Token) { ModuleSegments.Add(Token); });
+
+		if (ModuleSegments.IsEmpty())
+		{
+			return UnaliasedNames;
+		}
+
+		const FStringView ModuleNamespace = FNiagaraConstants::ModuleNamespaceString;
+		const TConstArrayView<FStringView> SegmentsView(Segments);
+		const int32 ModuleSegmentCount = ModuleSegments.Num();
+		TArray<FStringView, TInlineAllocator<8>> Result;
+
+		// a module name in the first position needs a value name after it
+		const bool bFirstMatches = Segments.Num() > ModuleSegmentCount && SegmentsMatch(Segments, 0, ModuleSegments);
+		if (bFirstMatches)
+		{
+			Result.Add(ModuleNamespace);
+			Result.Append(SegmentsView.RightChop(ModuleSegmentCount));
+			UnaliasedNames.Add(JoinSegments(Result));
+		}
+
+		// a module name in the second position needs a namespace before it and a value name after it
+		if (Segments.Num() > ModuleSegmentCount + 1 && SegmentsMatch(Segments, 1, ModuleSegments))
+		{
+			Result.Reset();
+			Result.Add(Segments[0]);
+			Result.Add(ModuleNamespace);
+			Result.Append(SegmentsView.RightChop(ModuleSegmentCount + 1));
+			UnaliasedNames.Add(JoinSegments(Result));
+		}
+
+		// both namespaces aliased; the second follows the whole (possibly dotted) module name
+		if (bFirstMatches && Segments.Num() > 2 * ModuleSegmentCount && SegmentsMatch(Segments, ModuleSegmentCount, ModuleSegments))
+		{
+			Result.Reset();
+			Result.Add(ModuleNamespace);
+			Result.Add(ModuleNamespace);
+			Result.Append(SegmentsView.RightChop(2 * ModuleSegmentCount));
+			UnaliasedNames.Add(JoinSegments(Result));
+		}
+
+		return UnaliasedNames;
+	}
+}
+
 
 template<typename GraphBridge>
 class FNiagaraAttributeTrimmerHelper<GraphBridge>::FFunctionInputResolver
@@ -176,9 +291,8 @@ class FNiagaraAttributeTrimmerHelper<GraphBridge>::FExpressionBuilder
 {
 public:
 
-	FExpressionBuilder(const FParamMapHistory& InParamMap, const FFunctionInputResolver& InInputResolver, FTrimAttributeCache& InCache)
-		: ParamMap(InParamMap)
-		, InputResolver(InInputResolver)
+	FExpressionBuilder(const FFunctionInputResolver& InInputResolver, FTrimAttributeCache& InCache)
+		: InputResolver(InInputResolver)
 		, Cache(InCache)
 	{}
 
@@ -198,17 +312,24 @@ private:
 	//		An expression is the set of nodes that define what is being set in a MapSet.  It does not traverse through
 	//		Exec pins as those nodes would be part of another expression
 	//	-generates the list of custom HLSL nodes that are encountered in the traversal
+	//	-if InputNodes is supplied, the input nodes of the graph that are reached are recorded rather than resolved to the
+	//		inputs of the calling function node (the result then depends only on EndPin, which allows it to be cached)
 	void FindDependenciesInternal(const FModuleScopedPin& EndPin, FDependencyChain& Dependencies, TArray<const FInputNode*>* InputNodes)
 	{
 		TStringBuilder<1024> NamespaceBuilder;
 
 		TArray<FModuleScopedPin> PinsToEvaluate;
+		TSet<FModuleScopedPin> EvaluatedPins;
 		TSet<const FNode*> EvaluatedNodes;
 
-		FModuleScopedPin CurrentPin = EndPin;
-		while (CurrentPin.Pin)
+		PinsToEvaluate.Add(EndPin);
+		while (PinsToEvaluate.Num())
 		{
-			if (CurrentPin.Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+			const FModuleScopedPin CurrentPin = PinsToEvaluate.Pop(EAllowShrinking::No);
+
+			bool bPinAlreadyEvaluated = false;
+			EvaluatedPins.Add(CurrentPin, &bPinAlreadyEvaluated);
+			if (bPinAlreadyEvaluated || CurrentPin.Pin == nullptr || CurrentPin.Pin->Direction == EEdGraphPinDirection::EGPD_Output)
 			{
 				continue;
 			}
@@ -247,11 +368,12 @@ private:
 							{
 								if (InnerOutputNodePin->PinName == TracedPin->PinName)
 								{
-									TArray<const FInputNode*> InnerInputNodes;
-									FindDependenciesInternal(FModuleScopedPin(InnerOutputNodePin, AggregateModuleName), Dependencies, &InnerInputNodes);
+									const FFunctionOutputDependencies& InnerDependencies = FindFunctionOutputDependencies(FModuleScopedPin(InnerOutputNodePin, AggregateModuleName));
+									NiagaraAttributeTrimmerImpl::AddAll(Dependencies.Pins, InnerDependencies.Dependencies.Pins);
+									NiagaraAttributeTrimmerImpl::AddAll(Dependencies.CustomNodes, InnerDependencies.Dependencies.CustomNodes);
 
 									// map the InputNodes we found to the input pins on the FunctionCallNode
-									for (const FInputNode* InnerInputNode : InnerInputNodes)
+									for (const FInputNode* InnerInputNode : InnerDependencies.InputNodes)
 									{
 										for (const FInputPin* NodePin : GraphBridge::GetInputPins(FunctionCallNode))
 										{
@@ -319,23 +441,23 @@ private:
 					}
 				}
 			}
-
-			if (PinsToEvaluate.Num())
-			{
-				CurrentPin = PinsToEvaluate.Pop(EAllowShrinking::No);
-			}
-			else
-			{
-				break;
-			}
 		}
 	}
 
-	const FParamMapHistory& ParamMap;
+	const FFunctionOutputDependencies& FindFunctionOutputDependencies(const FModuleScopedPin& FunctionOutputPin)
+	{
+		if (const FFunctionOutputDependencies* Existing = Cache.FunctionOutputCache.Find(FunctionOutputPin))
+		{
+			return *Existing;
+		}
+
+		FFunctionOutputDependencies Result;
+		FindDependenciesInternal(FunctionOutputPin, Result.Dependencies, &Result.InputNodes);
+		return Cache.FunctionOutputCache.Add(FunctionOutputPin, MoveTemp(Result));
+	}
+
 	const FFunctionInputResolver& InputResolver;
 	FTrimAttributeCache& Cache;
-
-	const bool EvaluateStaticSwitches = false;
 };
 
 template<typename GraphBridge>
@@ -357,42 +479,113 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::BuildCustomHlslNodeInfo(FTrimA
 	InCache.CustomNodeCache.Add(CustomNode, NodeInfo);
 }
 
+template<typename GraphBridge>
+const TArray<FName>& FNiagaraAttributeTrimmerHelper<GraphBridge>::FindCustomHlslReferencedVariables(FTrimAttributeCache& InCache, const FCustomHlslNode* CustomNode, TConstArrayView<FName> VariableNames)
+{
+	if (const TArray<FName>* Existing = InCache.CustomNodeReferencedVariables.Find(CustomNode))
+	{
+		return *Existing;
+	}
+
+	TArray<bool> VariableReferenced;
+	VariableReferenced.SetNumZeroed(VariableNames.Num());
+	GraphBridge::CustomHlslReferencesTokens(CustomNode, VariableNames, VariableReferenced);
+
+	TArray<FName> ReferencedVariables;
+	for (int32 VariableIt = 0; VariableIt < VariableNames.Num(); ++VariableIt)
+	{
+		if (VariableReferenced[VariableIt])
+		{
+			ReferencedVariables.Add(VariableNames[VariableIt]);
+		}
+	}
+
+	return InCache.CustomNodeReferencedVariables.Add(CustomNode, MoveTemp(ReferencedVariables));
+}
+
+template<typename GraphBridge>
+FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapLookup::FParamMapLookup(const FParamMapHistory& InParamMap)
+	: ParamMap(InParamMap)
+{
+	// FindOrAdd keeps the first index for each key, matching the front to back searches these maps replace
+	for (int32 VariableIt = 0; VariableIt < ParamMap.PerVariableReadHistory.Num(); ++VariableIt)
+	{
+		const TArray<typename FParamMapHistory::FReadHistory>& ReadHistoryEntries = ParamMap.PerVariableReadHistory[VariableIt];
+		for (int32 ReadIt = 0; ReadIt < ReadHistoryEntries.Num(); ++ReadIt)
+		{
+			ReadEntries.FindOrAdd(ReadHistoryEntries[ReadIt].ReadPin, TPair<int32, int32>(VariableIt, ReadIt));
+		}
+	}
+
+	for (int32 VariableIt = 0; VariableIt < ParamMap.Variables.Num(); ++VariableIt)
+	{
+		VariableIndices.FindOrAdd(ParamMap.Variables[VariableIt].GetName(), VariableIt);
+	}
+
+	for (int32 VariableIt = 0; VariableIt < ParamMap.VariablesWithOriginalAliasesIntact.Num(); ++VariableIt)
+	{
+		AliasedVariableIndices.FindOrAdd(ParamMap.VariablesWithOriginalAliasesIntact[VariableIt].GetName(), VariableIt);
+	}
+
+	for (int32 VisitationIt = 0; VisitationIt < ParamMap.MapNodeVisitations.Num(); ++VisitationIt)
+	{
+		NodeVisitationIndices.FindOrAdd(ParamMap.MapNodeVisitations[VisitationIt], VisitationIt);
+	}
+}
+
+template<typename GraphBridge>
+const typename FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapHistory::FReadHistory* FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapLookup::FindReadHistory(const FModuleScopedPin& ReadPin, int32* OutVariableIndex) const
+{
+	if (const TPair<int32, int32>* Entry = ReadEntries.Find(ReadPin))
+	{
+		if (OutVariableIndex)
+		{
+			*OutVariableIndex = Entry->Key;
+		}
+		return &ParamMap.PerVariableReadHistory[Entry->Key][Entry->Value];
+	}
+	return nullptr;
+}
+
+template<typename GraphBridge>
+int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapLookup::FindVariableByName(FName VariableName) const
+{
+	const int32* Index = VariableIndices.Find(VariableName);
+	return Index ? *Index : INDEX_NONE;
+}
+
+template<typename GraphBridge>
+int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapLookup::FindAliasedVariableByName(FName VariableName) const
+{
+	const int32* Index = AliasedVariableIndices.Find(VariableName);
+	return Index ? *Index : INDEX_NONE;
+}
+
+template<typename GraphBridge>
+int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FParamMapLookup::FindNodeVisitation(const FNode* Node) const
+{
+	const int32* Index = NodeVisitationIndices.Find(Node);
+	return Index ? *Index : INDEX_NONE;
+}
+
 // For a specific read of a variable finds the corresponding PreviousWritePin if one exists (only considers actual writes
 // rather than default pins on a MapGet)
 template<typename GraphBridge>
-typename FNiagaraAttributeTrimmerHelper<GraphBridge>::FModuleScopedPin FNiagaraAttributeTrimmerHelper<GraphBridge>::FindWriteForRead(const FParamMapHistory& ParamMap, const FModuleScopedPin& ReadPin, int32* OutVariableIndex)
+typename FNiagaraAttributeTrimmerHelper<GraphBridge>::FModuleScopedPin FNiagaraAttributeTrimmerHelper<GraphBridge>::FindWriteForRead(const FParamMapLookup& Lookup, const FModuleScopedPin& ReadPin, int32* OutVariableIndex)
 {
 	if (ReadPin.Pin == nullptr)
 	{
 		return FModuleScopedPin();
 	}
 
-	int32 VariableCount = ParamMap.Variables.Num();
-
-	// without more context we need to do a full linear search through the ReadHistory
-	for (int32 VariableIt = 0; VariableIt < VariableCount; ++VariableIt)
+	if (const typename FParamMapHistory::FReadHistory* ReadHistoryEntry = Lookup.FindReadHistory(ReadPin, OutVariableIndex))
 	{
-		const TArray<typename FParamMapHistory::FReadHistory>& ReadHistoryEntries = ParamMap.PerVariableReadHistory[VariableIt];
-
-		for (const typename FParamMapHistory::FReadHistory& ReadHistoryEntry : ReadHistoryEntries)
+		if (ReadHistoryEntry->PreviousWritePin.Pin)
 		{
-			if (ReadHistoryEntry.ReadPin == ReadPin)
+			// we only care about writes (MapSets).  This will exclude default variables that are set as the input to the MapGet
+			if (GraphBridge::AsParamMapSetNode(GraphBridge::GetOwningNode(ReadHistoryEntry->PreviousWritePin.Pin)))
 			{
-				if (OutVariableIndex)
-				{
-					*OutVariableIndex = VariableIt;
-				}
-
-				if (ReadHistoryEntry.PreviousWritePin.Pin)
-				{
-					// we only care about writes (MapSets).  This will exclude default variables that are set as the input to the MapGet
-					if (const FParamMapSetNode* WriteNode = GraphBridge::AsParamMapSetNode(GraphBridge::GetOwningNode(ReadHistoryEntry.PreviousWritePin.Pin)))
-					{
-						return ReadHistoryEntry.PreviousWritePin;
-					}
-				}
-
-				return FModuleScopedPin();
+				return ReadHistoryEntry->PreviousWritePin;
 			}
 		}
 	}
@@ -401,23 +594,37 @@ typename FNiagaraAttributeTrimmerHelper<GraphBridge>::FModuleScopedPin FNiagaraA
 }
 
 template<typename GraphBridge>
-int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FindDefaultBinding(const FParamMapHistory& ParamMap, int32 VariableIndex, const FModuleScopedPin& ReadPin)
+int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FindDefaultBinding(const FParamMapLookup& Lookup, int32 VariableIndex, const FModuleScopedPin& ReadPin)
 {
 	if (const FGraph* OwnerGraph = GraphBridge::GetOwningGraph(GraphBridge::GetOwningNode(ReadPin.Pin)))
 	{
-		FNiagaraVariable ParamVariable = ParamMap.Variables[VariableIndex];
-		FString ParamName = ParamVariable.GetName().ToString();
+		FNiagaraVariable ParamVariable = Lookup.ParamMap.Variables[VariableIndex];
 
-		// now we need to replace the module name with 'module'
-		ParamName.ReplaceInline(*ReadPin.ModuleName.ToString(), *FNiagaraConstants::ModuleNamespace.ToString());
-
-		ParamVariable.SetName(*ParamName);
-
-		FNiagaraScriptVariableBinding DefaultBinding;
-		TOptional<ENiagaraDefaultMode> DefaultMode = GraphBridge::GetGraphDefaultMode(OwnerGraph, ParamVariable, DefaultBinding);
-		if (DefaultMode.IsSet() && *DefaultMode == ENiagaraDefaultMode::Binding && DefaultBinding.IsValid())
+		// the graph knows the variable by its 'Module' name rather than the module's name
+		TArray<FString, TInlineAllocator<3>> GraphNames;
+		if (ReadPin.ModuleName != NAME_None)
 		{
-			return ParamMap.FindVariableByName(DefaultBinding.GetName());
+			GraphNames = NiagaraAttributeTrimmerImpl::UnaliasModuleNamespace(FNameBuilder(ParamVariable.GetName()).ToView(), FNameBuilder(ReadPin.ModuleName).ToView());
+		}
+		if (GraphNames.IsEmpty())
+		{
+			GraphNames.Add(ParamVariable.GetName().ToString());
+		}
+
+		// the default mode is only set for a name the graph has a variable for
+		for (const FString& GraphName : GraphNames)
+		{
+			ParamVariable.SetName(*GraphName);
+			FNiagaraScriptVariableBinding DefaultBinding;
+			TOptional<ENiagaraDefaultMode> DefaultMode = GraphBridge::GetGraphDefaultMode(OwnerGraph, ParamVariable, DefaultBinding);
+			if (DefaultMode.IsSet())
+			{
+				if (*DefaultMode == ENiagaraDefaultMode::Binding && DefaultBinding.IsValid())
+				{
+					return Lookup.FindVariableByName(DefaultBinding.GetName());
+				}
+				break;
+			}
 		}
 	}
 
@@ -426,22 +633,12 @@ int32 FNiagaraAttributeTrimmerHelper<GraphBridge>::FindDefaultBinding(const FPar
 
 // for a specific read of a variable finds the actual name of the attribute being read
 template<typename GraphBridge>
-FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindAttributeForRead(const FParamMapHistory& ParamMap, const FModuleScopedPin& ReadPin)
+FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindAttributeForRead(const FParamMapLookup& Lookup, const FModuleScopedPin& ReadPin)
 {
-	const int32 VariableCount = ParamMap.Variables.Num();
-
-	// without more context we need to do a full linear search through the ReadHistory
-	for (int32 VariableIt = 0; VariableIt < VariableCount; ++VariableIt)
+	int32 VariableIndex = INDEX_NONE;
+	if (Lookup.FindReadHistory(ReadPin, &VariableIndex))
 	{
-		const TArray<typename FParamMapHistory::FReadHistory>& ReadHistoryEntries = ParamMap.PerVariableReadHistory[VariableIt];
-
-		for (const typename FParamMapHistory::FReadHistory& ReadHistoryEntry : ReadHistoryEntries)
-		{
-			if (ReadHistoryEntry.ReadPin == ReadPin)
-			{
-				return ParamMap.Variables[VariableIt].GetName();
-			}
-		}
+		return Lookup.ParamMap.Variables[VariableIndex].GetName();
 	}
 
 	return NAME_None;
@@ -449,26 +646,21 @@ FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindAttributeForRead(const FP
 
 // for a given pin search through the variables of the parameter map and try to resolve any potential ambiguity with module namespaces
 template<typename GraphBridge>
-FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindParameterMapVariable(const FParamMapHistory& ParamMap, const FModuleScopedPin& Pin)
+FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindParameterMapVariable(const FParamMapLookup& Lookup, const FModuleScopedPin& Pin)
 {
-	auto FindVariableName = [&ParamMap](FName NameToEvaluate, FName& OutVariableName) -> bool
+	auto FindVariableName = [&Lookup](FName NameToEvaluate, FName& OutVariableName) -> bool
 	{
-		if (ParamMap.FindVariableByName(NameToEvaluate) != INDEX_NONE)
+		if (Lookup.FindVariableByName(NameToEvaluate) != INDEX_NONE)
 		{
 			OutVariableName = NameToEvaluate;
 			return true;
 		}
 
 		// we also need to check to see if the attribute has resolved namespaces (i.e. Particles.Module.MyAttribute or StackContext.MyAttribute)
-		// for which we'll just search through the parameter maps variables directly
-		const int32 AliasedIndex = ParamMap.VariablesWithOriginalAliasesIntact.IndexOfByPredicate([&](const FNiagaraVariable& Variable)
+		const int32 AliasedIndex = Lookup.FindAliasedVariableByName(NameToEvaluate);
+		if (Lookup.ParamMap.Variables.IsValidIndex(AliasedIndex))
 		{
-			return Variable.GetName() == NameToEvaluate;
-		});
-
-		if (ParamMap.Variables.IsValidIndex(AliasedIndex))
-		{
-			OutVariableName = ParamMap.Variables[AliasedIndex].GetName();
+			OutVariableName = Lookup.ParamMap.Variables[AliasedIndex].GetName();
 			return true;
 		}
 
@@ -484,11 +676,11 @@ FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindParameterMapVariable(cons
 	}
 	else if (Pin.ModuleName != NAME_None)
 	{
-		FNameBuilder ModuleNameString(Pin.ModuleName);
+		const FNameBuilder ModuleNameString(Pin.ModuleName);
+		const FNameBuilder PinNameString(Pin.Pin->PinName);
 
 		// check if we need to replace an explicit module name with 'Module'
-		FString GenericPinName = Pin.Pin->PinName.ToString();
-		if (GenericPinName.ReplaceInline(*ModuleNameString, *FNiagaraConstants::ModuleNamespaceString))
+		for (const FString& GenericPinName : NiagaraAttributeTrimmerImpl::UnaliasModuleNamespace(PinNameString.ToView(), ModuleNameString.ToView()))
 		{
 			if (FindVariableName(*GenericPinName, FoundVariableName))
 			{
@@ -497,10 +689,11 @@ FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindParameterMapVariable(cons
 		}
 
 		// try replacing 'Module' with the explicit ModuleName
-		FString ExplicitPinName = Pin.Pin->PinName.ToString();
-		if (ExplicitPinName.ReplaceInline(*FNiagaraConstants::ModuleNamespaceString, *ModuleNameString))
+		if (!NiagaraAttributeTrimmerImpl::IsRapidIterationConstant(PinNameString.ToView()))
 		{
-			if (FindVariableName(*ExplicitPinName, FoundVariableName))
+			const FNiagaraVariable PinVariable(FNiagaraTypeDefinition::GetFloatDef(), Pin.Pin->PinName);
+			const FNiagaraVariable ExplicitPinVariable = FNiagaraUtilities::ResolveAliases(PinVariable, FNiagaraAliasContext().ChangeModuleToModuleName(FString(ModuleNameString.ToView())));
+			if (ExplicitPinVariable.GetName() != Pin.Pin->PinName && FindVariableName(ExplicitPinVariable.GetName(), FoundVariableName))
 			{
 				return FoundVariableName;
 			}
@@ -512,9 +705,10 @@ FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindParameterMapVariable(cons
 
 // given the set of expressions (as defined in FindDependencies above) we resolve the named attribute aggregating the dependent reads and custom nodes
 template<typename GraphBridge>
-void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const FParamMapHistory& ParamMap, const FDependencyMap& DependencyData, const FName& AttributeName, FDependencyChain& ResolvedDependencies)
+void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const FParamMapLookup& Lookup, const FDependencyMap& DependencyData, const FName& AttributeName, FDependencyChain& ResolvedDependencies)
 {
-	const int32 VariableIndex = ParamMap.FindVariableByName(AttributeName);
+	const FParamMapHistory& ParamMap = Lookup.ParamMap;
+	const int32 VariableIndex = Lookup.FindVariableByName(AttributeName);
 	if (VariableIndex != INDEX_NONE)
 	{
 		if (ParamMap.PerVariableWriteHistory[VariableIndex].Num())
@@ -538,7 +732,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const F
 						if (!AlreadyAdded)
 						{
 							int32 SourceVariableIndex = INDEX_NONE;
-							const FModuleScopedPin WritePin = FindWriteForRead(ParamMap, ReadPin, &SourceVariableIndex);
+							const FModuleScopedPin WritePin = FindWriteForRead(Lookup, ReadPin, &SourceVariableIndex);
 
 							if (WritePin.Pin)
 							{
@@ -546,7 +740,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const F
 							}
 							else if (SourceVariableIndex != INDEX_NONE)
 							{
-								const int32 DefaultBoundVariable = FindDefaultBinding(ParamMap, SourceVariableIndex, ReadPin);
+								const int32 DefaultBoundVariable = FindDefaultBinding(Lookup, SourceVariableIndex, ReadPin);
 
 								// if we are bound to a variable we need to grab the last relevant write to that variable and continue our resolution
 								if (DefaultBoundVariable != INDEX_NONE)
@@ -554,7 +748,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const F
 									bool bValidDefaultWriteFound = false;
 
 									const FNode* ReadPinOwningNode = GraphBridge::GetOwningNode(ReadPin.Pin);
-									const int32 ReadNodeVisitationIndex = ParamMap.MapNodeVisitations.IndexOfByKey(ReadPinOwningNode);
+									const int32 ReadNodeVisitationIndex = Lookup.FindNodeVisitation(ReadPinOwningNode);
 									if (ReadNodeVisitationIndex != INDEX_NONE)
 									{
 										const int32 VariableWriteCount = ParamMap.PerVariableWriteHistory[DefaultBoundVariable].Num();
@@ -562,7 +756,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const F
 										{
 											const FModuleScopedPin& DefaultWritePin = ParamMap.PerVariableWriteHistory[DefaultBoundVariable][VariableWriteIt];
 											const FNode* DefaultWritePinOwningNode = GraphBridge::GetOwningNode(DefaultWritePin.Pin);
-											const int32 DefaultWriteNodeVisitationIndex = ParamMap.MapNodeVisitations.IndexOfByKey(DefaultWritePinOwningNode);
+											const int32 DefaultWriteNodeVisitationIndex = Lookup.FindNodeVisitation(DefaultWritePinOwningNode);
 											if (DefaultWriteNodeVisitationIndex != INDEX_NONE && DefaultWriteNodeVisitationIndex < ReadNodeVisitationIndex)
 											{
 												PinsToResolve.Add(DefaultWritePin);
@@ -601,7 +795,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::ResolveDependencyChain(const F
 						}
 					}
 
-					ResolvedDependencies.CustomNodes.Append(Dependencies->CustomNodes);
+					NiagaraAttributeTrimmerImpl::AddAll(ResolvedDependencies.CustomNodes, Dependencies->CustomNodes);
 				}
 			}
 		}
@@ -625,7 +819,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Safe(TConstArra
 		}
 	}
 
-	Attributes.SetNum(Algo::StableRemoveIf(Attributes, [=](const FNiagaraVariable& Var)
+	Attributes.SetNum(Algo::StableRemoveIf(Attributes, [&](const FNiagaraVariable& Var)
 	{
 		// preserve attributes which have a record of being read
 		for (const FParamMapHistory* ParamMap : LocalParamHistories)
@@ -677,10 +871,25 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 		}
 	}
 
-	FDependencyMap PerVariableDependencySets;
+	TArray<FName> UnifiedVariableNames;
+	UnifiedVariableNames.Reserve(UnifiedVariables.Num());
+	for (const FNiagaraVariableBase& Variable : UnifiedVariables)
+	{
+		UnifiedVariableNames.Add(Variable.GetName());
+	}
 
+	TArray<FParamMapLookup, TInlineAllocator<2>> ParamMapLookups;
+	ParamMapLookups.Reserve(LocalParamHistories.Num());
 	for (const FParamMapHistory* ParamMap : LocalParamHistories)
 	{
+		ParamMapLookups.Emplace(*ParamMap);
+	}
+
+	FDependencyMap PerVariableDependencySets;
+
+	for (const FParamMapLookup& Lookup : ParamMapLookups)
+	{
+		const FParamMapHistory* ParamMap = &Lookup.ParamMap;
 		FFunctionInputResolver InputResolver(GraphBridge::GetGraph(CompileDuplicateData), ParamMap->OriginatingScriptUsage, ParamMap->UsageGuid);
 
 		const int32 VariableCount = ParamMap->Variables.Num();
@@ -693,7 +902,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 			{
 				FDependencyChain& Dependencies = PerVariableDependencySets.Add(WritePin);
 
-				FExpressionBuilder Builder(*ParamMap, InputResolver, Cache);
+				FExpressionBuilder Builder(InputResolver, Cache);
 				Builder.FindDependencies(WritePin, Dependencies);
 
 				for (typename FCustomHlslNodeMap::TConstIterator CustomNodeIt = Dependencies.CustomNodes.CreateConstIterator(); CustomNodeIt; ++CustomNodeIt)
@@ -711,7 +920,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 		{
 			FDependencyChain Dependencies;
 
-			FExpressionBuilder Builder(*ParamMap, InputResolver, Cache);
+			FExpressionBuilder Builder(InputResolver, Cache);
 			Builder.FindDependencies(RequiredFunctionInput, Dependencies);
 
 			for (const FModuleScopedPin& DependentPin : Dependencies.Pins)
@@ -720,7 +929,7 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 				// if it does then we need to mark it as something that needs to be preserved
 				// Note that the parameter map can have the variable represented with either an explicit namespace
 				// or the generic Module, so we need to try both.
-				const FName MatchingVariableName = FindParameterMapVariable(*ParamMap, DependentPin);
+				const FName MatchingVariableName = FindParameterMapVariable(Lookup, DependentPin);
 				if (MatchingVariableName != NAME_None)
 				{
 					AttributesToPreserve.Add(MatchingVariableName);
@@ -745,21 +954,21 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 	{
 		const FName AttributeName = SearchList.Pop(EAllowShrinking::No);
 
-		for (const FParamMapHistory* ParamMap : LocalParamHistories)
+		for (const FParamMapLookup& Lookup : ParamMapLookups)
 		{
 			FDependencyChain ResolvedChain;
-			ResolveDependencyChain(*ParamMap, PerVariableDependencySets, AttributeName, ResolvedChain);
+			ResolveDependencyChain(Lookup, PerVariableDependencySets, AttributeName, ResolvedChain);
 
 			for (const FModuleScopedPin& ParameterRead : ResolvedChain.Pins)
 			{
-				const FName DependentAttributeName = FindAttributeForRead(*ParamMap, ParameterRead);
+				const FName DependentAttributeName = FindAttributeForRead(Lookup, ParameterRead);
 
 				if (DependentAttributeName != NAME_None)
 				{
 					// for each of the reads we are dependent on, check to see if we have a write associated with it
 					// if we don't then it's value will be coming from the previous frame/stage and so we need to preserve
 					// the attribute.
-					if (!FindWriteForRead(*ParamMap, ParameterRead, nullptr).Pin)
+					if (!FindWriteForRead(Lookup, ParameterRead, nullptr).Pin)
 					{
 						ConditionalAddAttribute(DependentAttributeName);
 					}
@@ -780,37 +989,14 @@ void FNiagaraAttributeTrimmerHelper<GraphBridge>::TrimAttributes_Aggressive(cons
 
 			for (const auto& CustomHlslInfo : ResolvedChain.CustomNodes)
 			{
-				// go through all of the variables in the attributes to see if they are referenced by any encountered CustomNodes
-				TArray<FName> VariableNames;
-				for (const FNiagaraVariableBase& Variable : UnifiedVariables)
+				// preserve any of the variables that are referenced by the encountered CustomNodes
+				for (const FName ReferencedVariable : FindCustomHlslReferencedVariables(Cache, CustomHlslInfo.Key, UnifiedVariableNames))
 				{
-					// skip searching through the hlsl code if we're already included
-					if (AttributesToPreserve.Find(Variable.GetName()))
-					{
-						continue;
-					}
-					VariableNames.Push(Variable.GetName());
-				}
-
-				const int32 VariableCount = VariableNames.Num();
-				TArray<bool> VariableReferenced;
-				VariableReferenced.SetNumZeroed(VariableCount);
-				GraphBridge::CustomHlslReferencesTokens(CustomHlslInfo.Key, VariableNames, VariableReferenced);
-				for (int32 VariableIt = 0; VariableIt < VariableCount; ++VariableIt)
-				{
-					if (VariableReferenced[VariableIt])
-					{
-						ConditionalAddAttribute(VariableNames[VariableIt]);
-					}
+					ConditionalAddAttribute(ReferencedVariable);
 				}
 			}
 		}
 	}
-
-	auto SafeToRemove = [&](const FNiagaraVariable& Var)
-	{
-		return !AttributesToPreserve.Contains(Var.GetName());
-	};
 
 	int32 AttributeIt = 0;
 	while (AttributeIt < Attributes.Num())
