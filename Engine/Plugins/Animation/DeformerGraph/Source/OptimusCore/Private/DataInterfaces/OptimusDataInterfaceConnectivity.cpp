@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceConnectivity.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -212,14 +213,13 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 {
 	UOptimusConnectivityDataProvider* Provider = NewObject<UOptimusConnectivityDataProvider>();
 
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 
-	if (Provider->SkinnedMesh != nullptr)
+	if (ISkinnedMeshComponent* SkinnedMeshInterface = Optimus::GetSkinnedMesh(InBinding))
 	{
 		// Build adjacency and store with the provider.
 		// todo[CF]: We need to move this to the skeletal mesh and make part of cooked mesh data instead.
-		FSkeletalMeshRenderData const* SkeletalMeshRenderData =
-			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*Provider->SkinnedMesh->GetSkinnedMeshComponentInterface());
+		FSkeletalMeshRenderData const* SkeletalMeshRenderData = FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*SkinnedMeshInterface);
 		if (SkeletalMeshRenderData != nullptr)
 		{
 			// Only resident LODs have index and position data; a LOD streamed in later has no adjacency and the graph falls back there.
@@ -249,7 +249,7 @@ UComputeDataProvider* UOptimusConnectivityDataInterface::CreateDataProvider(TObj
 
 FComputeDataProviderRenderProxy* UOptimusConnectivityDataProvider::GetRenderProxy()
 {
-	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	ISkinnedMeshComponent* SkinnedMeshComponent = Optimus::GetSkinnedMesh(SkinnedMesh.Get());
 	return new FOptimusConnectivityDataProviderProxy(SkinnedMeshComponent, AdjacencyBufferPerLod);
 }
 

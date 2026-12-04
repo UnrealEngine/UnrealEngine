@@ -161,6 +161,15 @@ namespace Optimus
 		int32& OutLodIndex,
 		TArray<int32>& OutInvocationThreadCount
 		);
+
+	// Same for binding objects that need not be actor components: sizes through the source's object-level API.
+	bool EvaluateExecutionDomainExpressionParseResultForObject(
+		const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
+		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,
+		TWeakObjectPtr<const UObject> InWeakBindingObject,
+		int32& OutLodIndex,
+		TArray<int32>& OutInvocationThreadCount
+		);
 	
 	bool FindMovedItemInNameArray(const TArray<FName>& Old, const TArray<FName>& New, FName& OutSubjectName, FName& OutNextName);
 

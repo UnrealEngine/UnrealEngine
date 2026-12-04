@@ -89,9 +89,9 @@ protected:
 	U* CreateProvider(TObjectPtr<UObject> InBinding) const
 	{
 		U *Provider = NewObject<U>();
-		if (UActorComponent* Component = Cast<UActorComponent>(InBinding))
+		if (InBinding)
 		{
-			Provider->Component = Component;
+			Provider->BindingObject = InBinding;
 			Provider->ComponentSource = GetComponentSource();
 			Provider->ElementStride = ValueType->GetResourceElementSize();
 			Provider->RawStride = GetRawStride();
@@ -203,8 +203,8 @@ public:
 		TArray<int32>& OutInvocationElementCounts
 		) const;
 
-	/** The skinned mesh component that governs the sizing and LOD of this buffer */
-	TWeakObjectPtr<const UActorComponent> Component = nullptr;
+	// The binding object (a component or another host) that governs the sizing and LOD of this buffer
+	TWeakObjectPtr<const UObject> BindingObject = nullptr;
 
 	TWeakObjectPtr<const UOptimusComponentSource> ComponentSource = nullptr;
 

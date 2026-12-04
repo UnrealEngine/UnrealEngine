@@ -62,7 +62,8 @@ class UOptimusSkinnedMeshVertexAttributeDataProvider :
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMeshComponent = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMeshComponent = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = VertexAttribute)
 	FName AttributeName;

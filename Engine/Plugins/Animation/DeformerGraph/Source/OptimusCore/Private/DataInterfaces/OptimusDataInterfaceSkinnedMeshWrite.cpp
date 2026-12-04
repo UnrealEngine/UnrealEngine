@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -139,7 +140,7 @@ void UOptimusSkinnedMeshWriteDataInterface::GetHLSL(FString& OutHLSL, FString co
 UComputeDataProvider* UOptimusSkinnedMeshWriteDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusSkinnedMeshWriteDataProvider* Provider = NewObject<UOptimusSkinnedMeshWriteDataProvider>();
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 	Provider->OutputMask = InOutputMask;
 	return Provider;
 }
@@ -178,7 +179,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
 
-	IPrimitiveComponent* PrimitiveComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetPrimitiveComponentInterface() : nullptr;
+	IPrimitiveComponent* PrimitiveComponent = Optimus::GetPrimitive(SkinnedMesh.Get());
 	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 	{
 		Proxy->SceneInterface = PrimitiveComponent->GetScene();
@@ -197,7 +198,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 #if WITH_EDITORONLY_DATA
 	Proxy->FrameNumber = GFrameNumber;
 	
-	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	ISkinnedMeshComponent* SkinnedMeshComponent = Optimus::GetSkinnedMesh(SkinnedMesh.Get());
 	Proxy->SkeletalMeshAsset = SkinnedMeshComponent ? Cast<USkeletalMesh>(SkinnedMeshComponent->GetSkinnedAsset()) : nullptr;
 	for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
 	{

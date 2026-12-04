@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceDuplicateVertices.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -109,14 +110,14 @@ void UOptimusDuplicateVerticesDataInterface::GetHLSL(FString& OutHLSL, FString c
 UComputeDataProvider* UOptimusDuplicateVerticesDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusDuplicateVerticesDataProvider* Provider = NewObject<UOptimusDuplicateVerticesDataProvider>();
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 	return Provider;
 }
 
 
 FComputeDataProviderRenderProxy* UOptimusDuplicateVerticesDataProvider::GetRenderProxy()
 {
-	return new FOptimusDuplicateVerticesDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr);
+	return new FOptimusDuplicateVerticesDataProviderProxy(Optimus::GetSkinnedMesh(SkinnedMesh.Get()));
 }
 
 

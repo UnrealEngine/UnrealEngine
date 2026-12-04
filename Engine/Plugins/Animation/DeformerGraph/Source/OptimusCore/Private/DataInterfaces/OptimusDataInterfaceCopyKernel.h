@@ -76,7 +76,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 protected:
-	TWeakObjectPtr<const UActorComponent> WeakComponent = nullptr;
+	TWeakObjectPtr<const UObject> WeakBindingObject = nullptr;
 	TWeakObjectPtr<const UOptimusComponentSource> WeakComponentSource = nullptr;
 	TVariant<Optimus::Expression::FExpressionObject, Optimus::Expression::FParseError> ParseResult;
 };

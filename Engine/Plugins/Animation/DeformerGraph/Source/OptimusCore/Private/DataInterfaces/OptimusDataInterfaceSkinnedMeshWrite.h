@@ -20,7 +20,6 @@ class FRDGBufferUAV;
 class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinedMeshWriteDataInterfaceParameters;
-class USkinnedMeshComponent;
 enum class EMeshDeformerOutputBuffer : uint8;
 
 #if WITH_EDITORONLY_DATA
@@ -84,7 +83,8 @@ public:
 	~UOptimusSkinnedMeshWriteDataProvider() = default;
 	UOptimusSkinnedMeshWriteDataProvider(FVTableHelper& Helper);
 	
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMesh = nullptr;
 
 	uint64 OutputMask = 0;
 

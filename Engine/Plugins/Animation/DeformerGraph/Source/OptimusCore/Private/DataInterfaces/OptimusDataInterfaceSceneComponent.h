@@ -7,7 +7,6 @@
 #include "OptimusDataInterfaceSceneComponent.generated.h"
 
 class FSceneComponentDataInterfaceParameters;
-class USceneComponent;
 
 /** Compute Framework Data Interface for reading general scene component data. */
 UCLASS(Category = ComputeFramework)
@@ -44,7 +43,8 @@ class UOptimusSceneComponentDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USceneComponent> SceneComponent = nullptr;
+	// The binding object. Its transform is read when the render proxy is built.
+	TWeakObjectPtr<UObject> SceneComponent = nullptr;
 
 	//~ Begin UComputeDataProvider Interface
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
@@ -55,7 +55,7 @@ public:
 class FOptimusSceneComponentDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusSceneComponentDataProviderProxy(USceneComponent* SceneComponent);
+	FOptimusSceneComponentDataProviderProxy(UObject* InBindingObject);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	virtual bool IsValid(FValidationData const& InValidationData) const override;

@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceSceneComponent.h"
 
 #include "Components/SceneComponent.h"
+#include "OptimusHostInterfaces.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusHelpers.h"
 #include "SceneInterface.h"
@@ -77,7 +78,7 @@ UComputeDataProvider* UOptimusSceneComponentDataInterface::CreateDataProvider() 
 
 void UOptimusSceneComponentDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
 {
-	SceneComponent = Cast<USceneComponent>(InBinding);
+	SceneComponent = InBinding;
 }
 
 FComputeDataProviderRenderProxy* UOptimusSceneComponentDataProvider::GetRenderProxy()
@@ -86,11 +87,18 @@ FComputeDataProviderRenderProxy* UOptimusSceneComponentDataProvider::GetRenderPr
 }
 
 
-FOptimusSceneComponentDataProviderProxy::FOptimusSceneComponentDataProviderProxy(USceneComponent* SceneComponent)
+FOptimusSceneComponentDataProviderProxy::FOptimusSceneComponentDataProviderProxy(UObject* InBindingObject)
 {
-	bIsValid = SceneComponent != nullptr;
-	if (bIsValid)
+	// Primitive components and hosts that are not components report their transform through IPrimitiveComponent.
+	if (const IPrimitiveComponent* PrimitiveComponent = Optimus::GetPrimitive(InBindingObject))
 	{
+		bIsValid = true;
+		WorldTransform = PrimitiveComponent->GetTransform();
+	}
+	// A scene component that is not a primitive has no component interface.
+	else if (const USceneComponent* SceneComponent = Cast<USceneComponent>(InBindingObject))
+	{
+		bIsValid = true;
 		WorldTransform = SceneComponent->GetComponentTransform();
 	}
 }

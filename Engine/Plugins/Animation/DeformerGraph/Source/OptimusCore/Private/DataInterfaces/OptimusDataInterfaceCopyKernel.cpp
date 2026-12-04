@@ -115,7 +115,7 @@ const TCHAR* UOptimusCopyKernelDataInterface::GetReadThreadIndexOffsetFunctionNa
 
 void UOptimusCopyKernelDataProvider::InitFromDataInterface(const UOptimusCopyKernelDataInterface* InDataInterface, const UObject* InBinding)
 {
-	WeakComponent = Cast<UActorComponent>(InBinding);
+	WeakBindingObject = InBinding;
 	WeakComponentSource = InDataInterface->ComponentSourceBinding->GetComponentSource();
 	ParseResult = Optimus::ParseExecutionDomainExpression(InDataInterface->NumThreadsExpression, WeakComponentSource);
 }
@@ -125,7 +125,7 @@ FComputeDataProviderRenderProxy* UOptimusCopyKernelDataProvider::GetRenderProxy(
 	int32 LodIndex = INDEX_NONE;
 	TArray<int32> InvocationCounts;
 
-	Optimus::EvaluateExecutionDomainExpressionParseResult(ParseResult, WeakComponentSource, WeakComponent, LodIndex, InvocationCounts);
+	Optimus::EvaluateExecutionDomainExpressionParseResultForObject(ParseResult, WeakComponentSource, WeakBindingObject, LodIndex, InvocationCounts);
 	
 	FOptimusCopyKernelDataProviderProxy* Proxy = new FOptimusCopyKernelDataProviderProxy(MoveTemp(InvocationCounts));
 	return Proxy;

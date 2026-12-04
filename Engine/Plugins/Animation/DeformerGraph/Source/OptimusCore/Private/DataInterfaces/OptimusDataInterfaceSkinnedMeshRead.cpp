@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceSkinnedMeshRead.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -144,7 +145,7 @@ void UOptimusSkinnedMeshReadDataInterface::GetDefines(FComputeKernelDefinitionSe
 UComputeDataProvider* UOptimusSkinnedMeshReadDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusSkinnedMeshReadDataProvider* Provider = NewObject<UOptimusSkinnedMeshReadDataProvider>();
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 	Provider->InputMask = InInputMask;
 	return Provider;
 }
@@ -163,7 +164,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderP
 		Invocation = Instance->CurrentGraphInvocation;
 	}
 
-	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	ISkinnedMeshComponent* SkinnedMeshComponent = Optimus::GetSkinnedMesh(SkinnedMesh.Get());
 	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMeshComponent, InputMask, bIsPrimary, ExecGroup, Invocation);
 }
 

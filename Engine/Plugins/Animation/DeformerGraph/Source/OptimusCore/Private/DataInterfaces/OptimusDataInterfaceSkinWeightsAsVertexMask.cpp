@@ -16,6 +16,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/SkinWeightProfileManager.h"
 #include "Components/ComponentInterfaces.h"
+#include "OptimusHostInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceSkinWeightsAsVertexMask)
@@ -158,7 +159,7 @@ UComputeDataProvider* UOptimusSkinWeightsAsVertexMaskDataInterface::CreateDataPr
 	uint64 InOutputMask) const
 {
 	UOptimusSkinWeightsAsVertexMaskDataProvider* Provider = NewObject<UOptimusSkinWeightsAsVertexMaskDataProvider>();
-	Provider->Init(this, Cast<USkeletalMeshComponent>(InBinding));
+	Provider->Init(this, InBinding);
 	return Provider;
 }
 
@@ -168,10 +169,10 @@ void UOptimusSkinWeightsAsVertexMaskDataProvider::SetDeformerInstance(UOptimusDe
 	WeakDeformerInstance = InInstance;
 }
 
-void UOptimusSkinWeightsAsVertexMaskDataProvider::Init(const UOptimusSkinWeightsAsVertexMaskDataInterface* InDataInterface, USkeletalMeshComponent* InSkeletalMesh)
+void UOptimusSkinWeightsAsVertexMaskDataProvider::Init(const UOptimusSkinWeightsAsVertexMaskDataInterface* InDataInterface, UObject* InBindingObject)
 {
 	WeakDataInterface = InDataInterface;
-	SkeletalMesh = InSkeletalMesh;
+	SkeletalMesh = InBindingObject;
 
 	SkinWeightProfile = InDataInterface->SkinWeightProfile;
 	BoneNames = InDataInterface->BoneNames;
@@ -182,14 +183,21 @@ void UOptimusSkinWeightsAsVertexMaskDataProvider::Init(const UOptimusSkinWeights
 
 	// Request profiles early here for all the LODs that can run this deformer so that we can avoid requesting profiles
 	// during gameplay or LOD transitions as it can cause T-Posing for a few frames due to GPU readback delay
-	Optimus::RequestSkinWeightProfileForDeformer(InSkeletalMesh, SkinWeightProfile);
+	RequestSkinWeightProfile();
+}
+
+void UOptimusSkinWeightsAsVertexMaskDataProvider::RequestSkinWeightProfile(TOptional<int32> InLOD) const
+{
+	// Skin weight profile requests are a skeletal mesh component feature with no component interface yet. Other hosts read
+	// the weights their mesh object binds.
+	Optimus::RequestSkinWeightProfileForDeformer(Cast<USkeletalMeshComponent>(SkeletalMesh.Get()), SkinWeightProfile, InLOD);
 }
 
 FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::GetRenderProxy()
 {
 	FOptimusSkinWeightsAsVertexMaskDataProviderProxy* Proxy = new FOptimusSkinWeightsAsVertexMaskDataProviderProxy();
 
-	ISkinnedMeshComponent* SkinnedMeshInterface = SkeletalMesh.Get() ? SkeletalMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	ISkinnedMeshComponent* SkinnedMeshInterface = Optimus::GetSkinnedMesh(SkeletalMesh.Get());
 	if (SkinnedMeshInterface && SkinnedMeshInterface->GetMeshObject())
 	{
 		const UOptimusSkinWeightsAsVertexMaskDataInterface* DataInterface = WeakDataInterface.Get();
@@ -279,13 +287,15 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 		
 		FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshInterface->GetMeshObject();
 		// The mesh object's LOD is last frame's until the render thread updates it; this is the LOD sent to it this frame.
-		const int32 CurrentLodIndex = FMath::Max(SkeletalMesh->GetRenderLODIndex(), 0);
+		// Hosts that do not know their render LOD report INDEX_NONE and are sized at their predicted LOD.
+		const int32 RenderLodIndex = SkinnedMeshInterface->GetRenderLODIndex();
+		const int32 CurrentLodIndex = FMath::Max(RenderLodIndex != INDEX_NONE ? RenderLodIndex : SkinnedMeshInterface->GetPredictedLODLevel(), 0);
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const& CurrentLodRenderData = SkeletalMeshRenderData.LODRenderData[CurrentLodIndex];
 
 		if (Optimus::IsSkinWeightProfileLoading(CurrentLodRenderData, SkinWeightProfile))
 		{
-			Optimus::RequestSkinWeightProfileForDeformer(SkeletalMesh.Get(), SkinWeightProfile, CurrentLodIndex);
+			RequestSkinWeightProfile(CurrentLodIndex);
 		}
 		else
 		{
@@ -405,7 +415,8 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 					{
 						if (WeakThis.IsValid())
 						{
-							USkeletalMeshComponent* Mesh = WeakThis->SkeletalMesh.Get();
+							// Editor-only debug draw reads the component space bone transforms, which only skeletal mesh components expose.
+							USkeletalMeshComponent* Mesh = Cast<USkeletalMeshComponent>(WeakThis->SkeletalMesh.Get());
 							ISkinnedMeshComponent* SkinnedMeshInterface = Mesh ? Mesh->GetSkinnedMeshComponentInterface() : nullptr;
 							if (USkinnedAsset* SkinnedAsset = SkinnedMeshInterface ? SkinnedMeshInterface->GetSkinnedAsset() : nullptr)
 							{
@@ -429,7 +440,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 			}
 			
 			
-			IPrimitiveComponent* PrimitiveComponent = SkeletalMesh.IsValid() ? SkeletalMesh->GetPrimitiveComponentInterface() : nullptr;
+			IPrimitiveComponent* PrimitiveComponent = Optimus::GetPrimitive(SkeletalMesh.Get());
 			if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 			{
 				Proxy->SceneInterface = PrimitiveComponent->GetScene();

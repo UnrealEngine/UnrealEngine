@@ -250,7 +250,7 @@ bool UOptimusRawBufferDataProvider::GetLodAndInvocationElementCounts(
 	TArray<int32>& OutInvocationElementCounts
 	) const
 {
-	return Optimus::EvaluateExecutionDomainExpressionParseResult(DataDomainExpressionParseResult, ComponentSource, Component, OutLodIndex, OutInvocationElementCounts);
+	return Optimus::EvaluateExecutionDomainExpressionParseResultForObject(DataDomainExpressionParseResult, ComponentSource, BindingObject, OutLodIndex, OutInvocationElementCounts);
 }
 
 FComputeDataProviderRenderProxy* UOptimusTransientBufferDataProvider::GetRenderProxy()

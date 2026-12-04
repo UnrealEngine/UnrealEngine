@@ -382,13 +382,25 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 	TArray<int32>& OutInvocationThreadCount
 	)
 {
-	if (!InWeakComponent.IsValid() || !InComponentSource.IsValid())
+	// For an actor component the object-level source API answers as the component API does.
+	return EvaluateExecutionDomainExpressionParseResultForObject(InParseResult, InComponentSource, InWeakComponent, OutLodIndex, OutInvocationThreadCount);
+}
+
+bool Optimus::EvaluateExecutionDomainExpressionParseResultForObject(
+	const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
+	TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,
+	TWeakObjectPtr<const UObject> InWeakBindingObject,
+	int32& OutLodIndex,
+	TArray<int32>& OutInvocationThreadCount
+	)
+{
+	if (!InWeakBindingObject.IsValid() || !InComponentSource.IsValid())
 	{
 		return false;
 	}
 
-	const UActorComponent* Component = InWeakComponent.Get();
-	const int32 LodIndex = InComponentSource->GetLodIndex(Component);
+	const UObject* BindingObject = InWeakBindingObject.Get();
+	const int32 LodIndex = InComponentSource->GetLodIndexForObject(BindingObject);
 	OutLodIndex = LodIndex;
 
 	using namespace Expression;
@@ -397,7 +409,7 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 		return false;
 	}
 
-	int32 NumInvocations = InComponentSource->GetDefaultNumInvocations(Component, LodIndex);
+	int32 NumInvocations = InComponentSource->GetDefaultNumInvocationsForObject(BindingObject, LodIndex);
 
 	// In some cases the component can be set to an unusable state intentionally
 	// such as when the OptimusEditor shuts down,
@@ -411,9 +423,9 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 	// in the case of unified dispatch, it run a single invocation with thread count equal to the sum of all invocations
 	if (TOptional<FName> FixedDomain = InParseResult.Get<FExpressionObject>().GetAsSingleConstant())
 	{
-		InComponentSource->GetComponentElementCountsForExecutionDomain(
+		InComponentSource->GetElementCountsForExecutionDomainForObject(
 				*FixedDomain,
-				Component,
+				BindingObject,
 				LodIndex,
 				OutInvocationThreadCount);
 		
@@ -426,9 +438,9 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 	for(FName ExecutionDomain: InComponentSource->GetExecutionDomains())
 	{
 		TArray<int32> ElementCounts;
-		if (!InComponentSource->GetComponentElementCountsForExecutionDomain(
+		if (!InComponentSource->GetElementCountsForExecutionDomainForObject(
 				ExecutionDomain,
-				Component,
+				BindingObject,
 				LodIndex,
 				ElementCounts))
 		{

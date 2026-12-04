@@ -15,7 +15,6 @@ class FSceneInterface;
 class FSkeletalMeshObject;
 class ISkinnedMeshComponent;
 class FSkinnedMeshDataInterfaceParameters;
-class USkinnedMeshComponent;
 
 /** Compute Framework Data Interface for reading data from the skeletal mesh asset */
 UCLASS(MinimalAPI, Category = ComputeFramework)
@@ -53,7 +52,8 @@ class UOptimusSkinnedMeshDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMesh = nullptr;
 
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;

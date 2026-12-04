@@ -11,7 +11,6 @@
 #define UE_API OPTIMUSCORE_API
 
 class FDebugDrawDataInterfaceParameters;
-class UPrimitiveComponent;
 
 /* User controllable debug draw settings. */
 USTRUCT()
@@ -89,7 +88,8 @@ class UOptimusDebugDrawDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<UPrimitiveComponent> PrimitiveComponent = nullptr;
+	// The binding object. Resolved to IPrimitiveComponent when the render proxy is built.
+	TWeakObjectPtr<UObject> PrimitiveComponent = nullptr;
 
 	FOptimusDebugDrawParameters DebugDrawParameters;
 
@@ -101,7 +101,7 @@ public:
 class FOptimusDebugDrawDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FOptimusDebugDrawDataProviderProxy(UPrimitiveComponent* InPrimitiveComponent, FOptimusDebugDrawParameters const& InDebugDrawParameters);
+	FOptimusDebugDrawDataProviderProxy(UObject* InBindingObject, FOptimusDebugDrawParameters const& InDebugDrawParameters);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceSkeleton.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -121,14 +122,14 @@ void UOptimusSkeletonDataInterface::GetHLSL(FString& OutHLSL, FString const& InD
 UComputeDataProvider* UOptimusSkeletonDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusSkeletonDataProvider* Provider = NewObject<UOptimusSkeletonDataProvider>();
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 	return Provider;
 }
 
 
 FComputeDataProviderRenderProxy* UOptimusSkeletonDataProvider::GetRenderProxy()
 {
-	return new FOptimusSkeletonDataProviderProxy(SkinnedMesh.IsValid() ? SkinnedMesh->GetPrimitiveComponentInterface() : nullptr);
+	return new FOptimusSkeletonDataProviderProxy(Optimus::GetPrimitive(SkinnedMesh.Get()));
 }
 
 

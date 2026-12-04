@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceSkinnedMeshVertexAttribute.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -115,7 +116,7 @@ UComputeDataProvider* UOptimusSkinnedMeshVertexAttributeDataInterface::CreateDat
 	) const
 {
 	UOptimusSkinnedMeshVertexAttributeDataProvider* Provider = NewObject<UOptimusSkinnedMeshVertexAttributeDataProvider>();
-	Provider->SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMeshComponent = InBinding;
 	Provider->AttributeName = AttributeName;
 	Provider->DefaultValue = DefaultValue;
 	Provider->WeakDataInterface = this;
@@ -159,7 +160,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider:
 		}
 	}
 	
-	ISkinnedMeshComponent* SkinnedComponent = SkinnedMeshComponent.IsValid() ? SkinnedMeshComponent->GetSkinnedMeshComponentInterface() : nullptr;
+	ISkinnedMeshComponent* SkinnedComponent = Optimus::GetSkinnedMesh(SkinnedMeshComponent.Get());
 	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedComponent, AttributeName, DefaultValue);
 }
 

@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceDebugDraw.h"
 
 #include "OptimusCoreModule.h"
+#include "OptimusHostInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
@@ -125,7 +126,7 @@ void UOptimusDebugDrawDataInterface::GetHLSL(FString& OutHLSL, FString const& In
 UComputeDataProvider* UOptimusDebugDrawDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusDebugDrawDataProvider* Provider = NewObject<UOptimusDebugDrawDataProvider>();
-	Provider->PrimitiveComponent = Cast<UPrimitiveComponent>(InBinding);
+	Provider->PrimitiveComponent = InBinding;
 	Provider->DebugDrawParameters = DebugDrawParameters;
 
 	if (!bIsSupported)
@@ -143,13 +144,15 @@ FComputeDataProviderRenderProxy* UOptimusDebugDrawDataProvider::GetRenderProxy()
 }
 
 
-FOptimusDebugDrawDataProviderProxy::FOptimusDebugDrawDataProviderProxy(UPrimitiveComponent* InPrimitiveComponent, FOptimusDebugDrawParameters const& InDebugDrawParameters)
+FOptimusDebugDrawDataProviderProxy::FOptimusDebugDrawDataProviderProxy(UObject* InBindingObject, FOptimusDebugDrawParameters const& InDebugDrawParameters)
 	: Setup(FIntRect(0, 0, 1920, 1080))
 {
-	Scene = InPrimitiveComponent != nullptr ? InPrimitiveComponent->GetScene() : nullptr;
+	const IPrimitiveComponent* PrimitiveComponent = Optimus::GetPrimitive(InBindingObject);
+	Scene = PrimitiveComponent != nullptr ? PrimitiveComponent->GetScene() : nullptr;
 
 	// Split LocalToWorld into a pre-translation and transform for large world coordinate support.
-	FMatrix RenderMatrix = InPrimitiveComponent != nullptr ? InPrimitiveComponent->GetRenderMatrix() : FMatrix();
+	// The host transform equals UPrimitiveComponent::GetRenderMatrix() for the skinned mesh components this data interface binds.
+	FMatrix RenderMatrix = PrimitiveComponent != nullptr ? PrimitiveComponent->GetTransform().ToMatrixWithScale() : FMatrix();
 	FVector PreViewTranslation = -RenderMatrix.GetOrigin();
 	LocalToWorld = FMatrix44f(RenderMatrix.ConcatTranslation(PreViewTranslation));
 

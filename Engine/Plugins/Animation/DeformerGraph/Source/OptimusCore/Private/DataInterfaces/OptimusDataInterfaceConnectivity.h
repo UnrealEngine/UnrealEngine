@@ -15,7 +15,6 @@ class FRDGBufferSRV;
 class FSceneInterface;
 class FSkeletalMeshObject;
 class ISkinnedMeshComponent;
-class USkinnedMeshComponent;
 
 
 /** Compute Framework Data Interface for reading skeletal mesh. */
@@ -57,7 +56,8 @@ class UOptimusConnectivityDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMesh = nullptr;
 
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;

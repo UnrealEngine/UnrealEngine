@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceScene.h"
 
 #include "Components/SceneComponent.h"
+#include "OptimusHostInterfaces.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "CoreGlobals.h"
@@ -87,7 +88,7 @@ void UOptimusSceneDataInterface::GetHLSL(FString& OutHLSL, FString const& InData
 UComputeDataProvider* UOptimusSceneDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	UOptimusSceneDataProvider* Provider = NewObject<UOptimusSceneDataProvider>();
-	Provider->SceneComponent = Cast<USceneComponent>(InBinding);
+	Provider->SceneComponent = InBinding;
 	return Provider;
 }
 
@@ -98,21 +99,27 @@ FComputeDataProviderRenderProxy* UOptimusSceneDataProvider::GetRenderProxy()
 }
 
 
-FOptimusSceneDataProviderProxy::FOptimusSceneDataProviderProxy(USceneComponent* SceneComponent)
+FOptimusSceneDataProviderProxy::FOptimusSceneDataProviderProxy(UObject* InBindingObject)
 {
-	bIsValid = SceneComponent != nullptr;
-	
-	bool bUseSceneTime = bIsValid;
+	bIsValid = InBindingObject != nullptr;
+
+	// Hosts that are not components report their world and scene through IPrimitiveComponent. A plain scene component
+	// has no primitive interface and reads them from its world, as before.
+	const IPrimitiveComponent* PrimitiveComponent = Optimus::GetPrimitive(InBindingObject);
+	UWorld* World = PrimitiveComponent ? PrimitiveComponent->GetWorld() : (bIsValid ? InBindingObject->GetWorld() : nullptr);
+	FSceneInterface* Scene = PrimitiveComponent ? PrimitiveComponent->GetScene() : (World ? World->Scene : nullptr);
+
+	bool bUseSceneTime = bIsValid && World != nullptr;
 #if WITH_EDITOR
 	// Don't tick time in Editor unless in PIE.
 	if (GIsEditor && bUseSceneTime)
 	{
-		bUseSceneTime = SceneComponent->GetWorld() != nullptr && SceneComponent->GetWorld()->WorldType != EWorldType::Editor;
+		bUseSceneTime = World->WorldType != EWorldType::Editor;
 	}
 #endif
-	GameTime = bUseSceneTime ? SceneComponent->GetWorld()->TimeSeconds : 0;
-	GameTimeDelta = bUseSceneTime ? SceneComponent->GetWorld()->DeltaTimeSeconds : 0;
-	FrameNumber = bUseSceneTime ? SceneComponent->GetScene()->GetFrameNumber() : 0;
+	GameTime = bUseSceneTime ? World->TimeSeconds : 0;
+	GameTimeDelta = bUseSceneTime ? World->DeltaTimeSeconds : 0;
+	FrameNumber = bUseSceneTime && Scene ? Scene->GetFrameNumber() : 0;
 }
 
 bool FOptimusSceneDataProviderProxy::IsValid(FValidationData const& InValidationData) const

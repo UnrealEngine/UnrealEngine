@@ -19,7 +19,6 @@ class FRDGBufferSRV;
 class FSceneInterface;
 class FSkeletalMeshObject;
 class ISkinnedMeshComponent;
-class USkinnedMeshComponent;
 class USkinnedAsset;
 
 
@@ -65,7 +64,8 @@ class UOptimusHalfEdgeDataProvider :
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMesh = nullptr;
 
 	//~ Begin UObject Interface
 	void BeginDestroy() override;

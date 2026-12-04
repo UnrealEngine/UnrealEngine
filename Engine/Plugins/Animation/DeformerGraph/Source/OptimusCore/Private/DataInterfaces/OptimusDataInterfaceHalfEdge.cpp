@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusDataInterfaceHalfEdge.h"
+#include "OptimusHostInterfaces.h"
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -157,12 +158,12 @@ UComputeDataProvider* UOptimusHalfEdgeDataInterface::CreateDataProvider(TObjectP
 {
 	UOptimusHalfEdgeDataProvider* Provider = NewObject<UOptimusHalfEdgeDataProvider>();
 
-	Provider->SkinnedMesh = Cast<USkinnedMeshComponent>(InBinding);
+	Provider->SkinnedMesh = InBinding;
 
-	if (Provider->SkinnedMesh != nullptr)
+	if (ISkinnedMeshComponent* SkinnedMeshInterface = Optimus::GetSkinnedMesh(InBinding))
 	{
 		FSkeletalMeshRenderData const* SkeletalMeshRenderData =
-			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*Provider->SkinnedMesh->GetSkinnedMeshComponentInterface());
+			FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*SkinnedMeshInterface);
 		if (SkeletalMeshRenderData != nullptr)
 		{
 			// Items in this array are initialized on demand by the render proxy
@@ -205,7 +206,7 @@ FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 	}
 #endif
 	
-	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr; 
+	ISkinnedMeshComponent* SkinnedMeshComponent = Optimus::GetSkinnedMesh(SkinnedMesh.Get()); 
 	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMeshComponent, OnDemandHalfEdgeBuffers);
 }
 
@@ -221,7 +222,7 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 {
 	check(IsInGameThread());
 
-	const ISkinnedMeshComponent* SkinnedMeshInterface = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
+	const ISkinnedMeshComponent* SkinnedMeshInterface = Optimus::GetSkinnedMesh(SkinnedMesh.Get());
 	if (!SkinnedMeshInterface)
 	{
 		return;
@@ -234,7 +235,7 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 		{
 			ValidatedAssets.Add(Asset);
 					
-			const int32 RenderLODIndex = SkinnedMesh->GetRenderLODIndex();
+			const int32 RenderLODIndex = SkinnedMeshInterface->GetRenderLODIndex();
 			if (RenderLODIndex != INDEX_NONE)
 			{
 				if (!Asset->HasHalfEdgeBuffer(RenderLODIndex))

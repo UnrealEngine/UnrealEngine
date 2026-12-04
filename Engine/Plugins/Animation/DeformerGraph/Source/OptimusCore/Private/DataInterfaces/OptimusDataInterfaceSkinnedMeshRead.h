@@ -19,7 +19,6 @@ class FSceneInterface;
 class FSkeletalMeshObject;
 class ISkinnedMeshComponent;
 class FSkinnedMeshReadDataInterfaceParameters;
-class USkinnedMeshComponent;
 enum class EMeshDeformerOutputBuffer : uint8;
 
 /** Compute Framework Data Interface for reading the current state of skinned mesh, which may have been deformed by deformers run earlier */
@@ -63,7 +62,8 @@ class UOptimusSkinnedMeshReadDataProvider :
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
+	// The binding object. Providers resolve its ISkinnedMeshComponent each time they build a render proxy.
+	TWeakObjectPtr<UObject> SkinnedMesh = nullptr;
 
 	uint64 InputMask = 0;
 

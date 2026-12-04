@@ -15,7 +15,6 @@
 class FSceneInterface;
 class FSkinWeightsAsVertexMaskDataInterfaceParameters;
 class FSkeletalMeshObject;
-class USkeletalMeshComponent;
 class FSkeletalMeshLODRenderData;
 struct FReferenceSkeleton;
 
@@ -97,11 +96,12 @@ class UOptimusSkinWeightsAsVertexMaskDataProvider :
 	GENERATED_BODY()
 
 public:
-	void Init(const UOptimusSkinWeightsAsVertexMaskDataInterface* InDataInterface, USkeletalMeshComponent* InSkeletalMesh);
+	void Init(const UOptimusSkinWeightsAsVertexMaskDataInterface* InDataInterface, UObject* InBindingObject);
 	
 	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
 
-	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMesh = nullptr;
+	// The binding object. Resolved to ISkinnedMeshComponent each time the render proxy is built.
+	TWeakObjectPtr<UObject> SkeletalMesh = nullptr;
 
 	FName SkinWeightProfile = NAME_None;
 	
@@ -121,6 +121,8 @@ public:
 
 
 private:
+	void RequestSkinWeightProfile(TOptional<int32> InLOD = {}) const;
+
 	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance;
 
 	TWeakObjectPtr<const UOptimusSkinWeightsAsVertexMaskDataInterface> WeakDataInterface;
