@@ -126,9 +126,9 @@ static bool SwitchBranchImpl(const FString& InRepositoryRoot, const FString& InT
 	FString RevisionId;
 	if (InTargetRevisionId.IsEmpty())
 	{
-		FString RevisionIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InRepositoryRoot, InTargetBranch);
-		FString RevisionIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(InRepositoryRoot, InTargetBranch);
-		if (RevisionIdRemote.IsEmpty() || RevisionIdLocal.IsEmpty())
+		FString BranchHeadIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(InRepositoryRoot, InTargetBranch);
+		FString BranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InRepositoryRoot, InTargetBranch);
+		if (BranchHeadIdLocal.IsEmpty() || BranchHeadIdRemote.IsEmpty())
 		{
 			TSharedRef<FBranchInfo> BranchInfoOperation = ISourceControlOperation::Create<FBranchInfo>();
 			BranchInfoOperation->SetBranch(InTargetBranch);
@@ -141,45 +141,24 @@ static bool SwitchBranchImpl(const FString& InRepositoryRoot, const FString& InT
 				return false;
 			}
 			
-			RevisionIdRemote = BranchInfoOperation->GetBranchInfo().FindRef(ELoreBranchInfoKeys::HeadRemote);
-			RevisionIdLocal = BranchInfoOperation->GetBranchInfo().FindRef(ELoreBranchInfoKeys::HeadLocal);
+			BranchHeadIdLocal = BranchInfoOperation->GetBranchInfo().FindRef(ELoreBranchInfoKeys::HeadLocal);
+			BranchHeadIdRemote = BranchInfoOperation->GetBranchInfo().FindRef(ELoreBranchInfoKeys::HeadRemote);
 		}
 
-		const auto ResolveRevisionNumber = [&InRepositoryRoot](const FString& InRevisionId, uint64& OutRevisionNumber) -> bool
-			{
-				OutRevisionNumber = LoreSourceControlCached::GetRevisionNumber(InRevisionId);
-				if (OutRevisionNumber != 0 || InRevisionId.IsEmpty())
-				{
-					return true;
-				}
-
-				TArray<FString> DummyMessages;
-				TArray<FString> DummyWarnings;
-				TArray<FString> DummyErrors;
-
-				FLoreSourceControlSnapshotPtr Description;
-				if (!LoreSourceControlAPI::RunRevisionInfo(InRepositoryRoot, InRevisionId, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors, Description))
-				{
-					return false;
-				}
-
-				OutRevisionNumber = Description->Sequence;
-				return true;
-			};
-
-		uint64 RevisionNumberRemote = 0;
-		uint64 RevisionNumberLocal = 0;
-		if (!ResolveRevisionNumber(RevisionIdRemote, RevisionNumberRemote) ||
-			!ResolveRevisionNumber(RevisionIdLocal, RevisionNumberLocal))
+		if (!BranchHeadIdLocal.IsEmpty() && !BranchHeadIdRemote.IsEmpty() && BranchHeadIdLocal != BranchHeadIdRemote)
 		{
-			LoreSourceControlHandlers::DisplaySourceControlOperationNotification(
-				LOCTEXT("SwitchBranchRevisionInfoFailed", "Could not execute branch switch (revision info failed)."), SNotificationItem::CS_Fail
-			);
-			return false;
+			// A local head the remote doesn't have holds unpushed revisions, diverged or not, so the switch keeps them.
+			TArray<FString> DummyMessages;
+			TArray<FString> DummyWarnings;
+			TArray<FString> DummyErrors;
+			RevisionId = LoreSourceControlHelpers::IsRevisionPushed(InRepositoryRoot, BranchHeadIdLocal, DummyMessages, DummyWarnings, DummyErrors)
+				? BranchHeadIdRemote
+				: BranchHeadIdLocal;
 		}
-
-		// Note: This check handles unpushed revisions, but is insufficient if there is divergence on the branch.
-		RevisionId = (RevisionNumberLocal > RevisionNumberRemote) ? RevisionIdLocal : RevisionIdRemote;
+		else
+		{
+			RevisionId = BranchHeadIdRemote.IsEmpty() ? BranchHeadIdLocal : BranchHeadIdRemote;
+		}
 	}
 	else
 	{

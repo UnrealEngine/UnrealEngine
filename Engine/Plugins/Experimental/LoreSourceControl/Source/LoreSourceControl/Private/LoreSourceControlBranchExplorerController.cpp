@@ -1625,17 +1625,47 @@ public:
 			return;
 		}
 
-		const FText Message = InTargetBranch->IsPersonal()
-			? FText::Format(
-				LOCTEXT("ArchiveBranchPersonal_ConfirmMessage", "Are you sure you want to archive personal branch '{0}'?\n\nAny pending changes saved on this branch will be permanently lost. Personal branches can't be restored after archiving."),
-				GetBranchDisplayName(CurrentRepositoryRoot, InTargetBranch->Id))
-			: FText::Format(
-				LOCTEXT("ArchiveBranch_ConfirmMessage", "Are you sure you want to archive '{0}'?\n\nIf this branch has never been merged, it will not be recoverable after archiving. If it has been merged, you will be able to restore it later if needed."),
-				GetBranchDisplayName(CurrentRepositoryRoot, InTargetBranch->Id));
-		const FText Title = LOCTEXT("ArchiveBranch_ConfirmTitle", "Archive Branch");
-		if (LoreSourceControlUtils::CanPromptUser() && FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message, Title) != EAppReturnType::Yes)
+		if (LoreSourceControlUtils::CanPromptUser())
 		{
-			return;
+			FText Message;
+			if (InTargetBranch->IsPersonal())
+			{
+				Message = FText::Format(
+					LOCTEXT("ArchiveBranchPersonal_ConfirmMessage", "Are you sure you want to archive personal branch '{0}'?\n\nAny pending changes saved on this branch will be permanently lost. Personal branches can't be restored after archiving."),
+					GetBranchDisplayName(CurrentRepositoryRoot, InTargetBranch->Id));
+			}
+			else
+			{
+				TArray<FString> DummyMessages;
+				TArray<FString> DummyWarnings;
+				TArray<FString> DummyErrors;
+
+				const FString BranchHeadIdLocal = LoreSourceControlCached::GetBranchHeadIdLocal(CurrentRepositoryRoot, InTargetBranch->Id);
+				const FString BranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(CurrentRepositoryRoot, InTargetBranch->Id);
+
+				const bool bIsPushed = (BranchHeadIdLocal != BranchHeadIdRemote) && (BranchHeadIdLocal != FString())
+					? LoreSourceControlHelpers::IsRevisionPushed(CurrentRepositoryRoot, BranchHeadIdLocal, DummyMessages, DummyWarnings, DummyErrors)
+					: true;
+
+				if (!bIsPushed)
+				{
+					Message = FText::Format(
+						LOCTEXT("ArchiveBranch_ConfirmUnpushed", "Are you sure you want to archive '{0}'?\n\nThis branch has revisions that have not been pushed yet. They will not be recoverable after archiving. Push the branch first if you want to keep them."),
+						GetBranchDisplayName(CurrentRepositoryRoot, InTargetBranch->Id));
+				}
+				else
+				{
+					Message = FText::Format(
+						LOCTEXT("ArchiveBranch_ConfirmMessage", "Are you sure you want to archive '{0}'?\n\nIf this branch has never been merged, it will not be recoverable after archiving. If it has been merged, you will be able to restore it later if needed."),
+						GetBranchDisplayName(CurrentRepositoryRoot, InTargetBranch->Id));
+				}
+			}
+
+			const FText Title = LOCTEXT("ArchiveBranch_ConfirmTitle", "Archive Branch");
+			if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message, Title) != EAppReturnType::Yes)
+			{
+				return;
+			}
 		}
 
 		ArchiveBranchInternal(CurrentRepositoryRoot, InTargetBranch);

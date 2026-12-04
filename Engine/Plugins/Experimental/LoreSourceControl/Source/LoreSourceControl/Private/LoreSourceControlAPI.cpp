@@ -642,6 +642,48 @@ bool IsCompatibleRevision(
 	return true;
 }
 
+bool IsRevisionPushed(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors)
+{
+	TArray<FString> Messages;
+	TArray<FString> Warnings;
+	TArray<FString> Errors;
+
+	FLoreSourceControlSnapshotPtr RevisionDescription;
+	if (!LoreSourceControlAPI::RunRevisionInfo(InRepositoryRoot, InRevision, TArray<FString>(), OutMessages, OutWarnings, OutErrors, RevisionDescription))
+	{
+		return false;
+	}
+
+	const FString RemoteRevisionOnBranch = FString::Printf(TEXT("%s@%lld"), *RevisionDescription->BranchId, RevisionDescription->Sequence);
+
+	// A commit uploads the revision to the remote so cannot merely use a hash check.
+	// Only the remote branch having it at its number tells it is pushed.
+	FLoreSourceControlSnapshotPtr RemoteRevision;
+	if (LoreSourceControlAPI::RunRevisionInfo(InRepositoryRoot, RemoteRevisionOnBranch, TArray<FString>{ TEXT("--remote") }, Messages, Warnings, Errors, RemoteRevision))
+	{
+		OutMessages.Append(Messages);
+		OutWarnings.Append(Warnings);
+		OutErrors.Append(Errors);
+		return RemoteRevision->Id == InRevision;
+	}
+
+	// Not found means the remote branch doesn't have the number yet, so it is not pushed.
+	const bool bNotFound = Errors.ContainsByPredicate([](const FString& InError) { return InError.Contains(TEXT("not found"), ESearchCase::IgnoreCase); });
+	if (!bNotFound)
+	{
+		OutMessages.Append(Messages);
+		OutWarnings.Append(Warnings);
+		OutErrors.Append(Errors);
+	}
+
+	return false;
+}
+
 void CacheLockState(const FString& InRepositoryRoot, const TArray<FLoreSourceControlLock>& InLocks, TArray<FLoreSourceControlState>& InOutStates)
 {
 	TMap<FString, FString> LockedBy;
@@ -7131,6 +7173,9 @@ bool RunRevisionInfo(
 {
 	using namespace Helpers;
 
+	const bool bLocal = InParameters.Contains(TEXT("--local"));
+	const bool bRemote = InParameters.Contains(TEXT("--remote"));
+
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
@@ -7149,6 +7194,9 @@ bool RunRevisionInfo(
 		};
 
 		FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+		Globals
+			.SetLocal(bLocal)
+			.SetRemote(bRemote);
 
 		FLoreRevisionInfoArgs Args{};
 		Args

@@ -34,6 +34,15 @@ bool IsCompatibleRevision(
 	TArray<FString>& OutErrors
 );
 
+// Is the given revision pushed on the branch it was created on (i.e. on that branch on the remote)?
+bool IsRevisionPushed(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors
+);
+
 void CacheLockState(const FString& InRepositoryRoot, const TArray<FLoreSourceControlLock>& InLocks, TArray<FLoreSourceControlState>& InOutStates);
 
 bool CacheMinimalState(
