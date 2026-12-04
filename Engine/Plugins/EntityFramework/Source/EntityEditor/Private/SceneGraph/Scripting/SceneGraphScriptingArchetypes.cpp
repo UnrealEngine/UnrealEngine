@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingArchetypes.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingArchetypes.h"
 
 #include "Component.h"
 #include "Entity.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "SceneGraph/SceneGraphScripting.h"
-#include "SceneGraph/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingOverrides.h"
 #include "Templates/NonNullPointer.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"

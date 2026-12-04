@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingVerseAccess.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingVerseAccess.h"
 
-#include "SceneGraph/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingOverrides.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingSelection.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingSelection.h"
 
 #include "Component.h"
 #include "Editor.h"
@@ -9,7 +9,7 @@
 #include "EntityTypedElementSupport.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelEditorSubsystem.h"
-#include "SceneGraph/SceneGraphScripting.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
 
 namespace UE::SceneGraphScripting
 {

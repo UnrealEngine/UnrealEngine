@@ -15,8 +15,8 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
-#include "SceneGraph/SceneGraphScripting.h"
-#include "SceneGraph/SceneGraphScriptingPrefabs.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingPrefabs.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
 #include "SphereLightEntityComponent.h"
 #include "SVerseClassCombo.h"  // FVerseClassComboEntry, the entity type registry's list entries

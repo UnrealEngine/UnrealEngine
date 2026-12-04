@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingOverrides.h"
 
 #include "Misc/NotNull.h"
 #include "Misc/StringBuilder.h"

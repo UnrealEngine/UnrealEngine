@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingTags.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingTags.h"
 
 #include "Containers/VersePath.h"
 #include "EntityEditorUtils/EntityVerseTagHolderWrapper.h"

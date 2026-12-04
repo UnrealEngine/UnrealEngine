@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScripting.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ClassViewerFilter.h"
@@ -20,9 +20,9 @@
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "ReplicationEntityComponent.h"
-#include "SceneGraph/SceneGraphScriptingOverrides.h"
-#include "SceneGraph/SceneGraphScriptingPrefabs.h"
-#include "SceneGraph/SceneGraphScriptingVerseAccess.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingPrefabs.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingVerseAccess.h"
 #include "SceneGraphUtil.h"
 #include "Templates/NonNullPointer.h"
 #include "TransformEntityComponent.h"

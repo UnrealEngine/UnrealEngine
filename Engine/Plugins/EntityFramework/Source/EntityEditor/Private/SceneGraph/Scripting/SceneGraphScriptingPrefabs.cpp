@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SceneGraph/SceneGraphScriptingPrefabs.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingPrefabs.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -17,8 +17,8 @@
 #include "LevelEntity.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
-#include "SceneGraph/SceneGraphScripting.h"
-#include "SceneGraph/SceneGraphScriptingVerseAccess.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
+#include "SceneGraph/Scripting/SceneGraphScriptingVerseAccess.h"
 #include "SceneGraphUtil.h"
 #include "SimulationEntity.h"
 #include "UObject/Package.h"
