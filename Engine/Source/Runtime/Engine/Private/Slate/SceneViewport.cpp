@@ -47,6 +47,13 @@ static TAutoConsoleVariable<int32> CVarCompositeSceneViewportToRenderTarget(
 	TEXT("Takes effect when the viewport is resized or the display's HDR state changes."),
 	ECVF_RenderThreadSafe);
 
+static bool GSkipResizeRedrawWhileLoadingThreadActive = true;
+static FAutoConsoleVariableRef CVarSkipResizeRedrawWhileLoadingThreadActive(
+	TEXT("r.SceneViewport.SkipResizeRedrawWhileLoadingThreadActive"),
+	GSkipResizeRedrawWhileLoadingThreadActive,
+	TEXT("Skips the immediate scene redraw after a viewport resize while a loading screen thread is presenting the window and may target the same backbuffer."),
+	ECVF_Default);
+
 // The HDR UI composition checks live in SlateRHIRenderer, which this module cannot depend on; mirror them here.
 static bool ShouldUseSeparateRenderTargetForHDRComposite(bool bInIsHDRViewport)
 {
@@ -2048,7 +2055,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// as they continue to resize the window.
 			Invalidate();
 
-			if (ClientPtr->GetWorld())
+			// Only draw if the loading thread isn't active, as it may target and present the same back-buffer before we draw into it
+			const bool bAllowedToRedraw = !GSkipResizeRedrawWhileLoadingThreadActive || DoesThreadOwnSlateRendering();
+			if (ClientPtr->GetWorld() && bAllowedToRedraw)
 			{
 				Draw();
 			}
