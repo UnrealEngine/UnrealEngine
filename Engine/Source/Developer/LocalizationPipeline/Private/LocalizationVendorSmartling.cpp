@@ -551,9 +551,9 @@ FVendorResult FSmartlingVendor::DownloadProject(const FVendorTarget& Target, con
 				return;
 			}
 
-			// Known cost, kept on purpose in this CL: every download of a target's batch is held in memory until it completes
-			// and is compared here, on the game thread, as UAT also holds and compares them. A target's .po files are small;
-			// streaming and moving this off the game thread is tracked in FORT-1204381. Decided before the file is replaced.
+			// Known cost: every download of a target's batch is held in memory until it completes and is compared here, on
+			// the game thread, as UAT also holds and compares them. Decided before the file is replaced.
+			// TODO: stream the downloads, and compare them off the game thread.
 			const bool bHoldsSameTranslations = LocalizationSmartlingPrivate::HoldsSameTranslations(Transfer.LocalFilePath, Response->GetContent());
 
 			// A dry run writes beside the file held rather than over it, and the import reads that _dryrun file in its place

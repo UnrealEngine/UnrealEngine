@@ -24,14 +24,25 @@ namespace Private
 	static constexpr float HttpTickIntervalSeconds = 0.01f;
 
 	/** Each attempt at a request that may be retried waits this much longer than the one before, as UAT does: a
-	 * request that timed out once is likely to be slow again rather than lost. The HTTP module starts the clock when
-	 * the request is queued rather than when it connects, so on a batch longer than the module runs at once, part of
-	 * it is spent waiting its turn; at these lengths that only matters for downloads far bigger than a .po file. */
+	 * request that timed out once is likely to be slow again rather than lost. */
 	static constexpr float RetryableAttemptTimeoutSeconds = 250.0f;
 
 	/** The longest any single attempt may take, matching UAT's HTTP client. */
 	static constexpr float MaxAttemptTimeoutSeconds = 1300.0f;
 
+	/** The most attempts in flight at once; the rest wait here, not in the HTTP module. A request the module holds waiting
+	 * for a connection counts that wait against the connection timeout, 30 seconds by default, and a target's large
+	 * downloads to one host can take longer than that, so a request queued behind them would time out without ever being
+	 * sent. Enough to keep the line busy. */
+	static constexpr int32 MaxAttemptsInFlight = 8;
+
+	/** MaxAttemptsInFlight, kept under the module's own limit of connections to one server when it sets one, with a
+	 * connection to spare for the request that renews the authorization, which the batch does not count. */
+	static int32 GetMaxAttemptsInFlight()
+	{
+		const int32 MaxConnectionsPerServer = FHttpModule::Get().GetHttpMaxConnectionsPerServer();
+		return MaxConnectionsPerServer > 0 ? FMath::Clamp(MaxConnectionsPerServer - 1, 1, MaxAttemptsInFlight) : MaxAttemptsInFlight;
+	}
 
 	/** Everything the completions touch. Shared with them rather than on Run's stack, so a completion that arrives
 	 * after Run gave up finds it alive, sees it abandoned, and does nothing. Locked, as Run may be waiting on another
@@ -67,6 +78,13 @@ namespace Private
 		TArray<FRequestState> Requests;
 		TArray<int32> RequestsToResend;
 		int32 NumOutstanding = 0;
+
+		/** Attempts sent and not yet finished, and the first request never sent: Run sends them in order as slots free. */
+		int32 NumAttemptsInFlight = 0;
+		int32 NextRequestToSend = 0;
+
+		/** Every attempt finished, whatever came of it: what Run's watchdog counts as progress. */
+		int32 NumAttemptsFinished = 0;
 		int32 NumRetried = 0;
 		bool bHasRefusedRequest = false;
 		bool bCanRenewAuthorization = false;
@@ -87,6 +105,8 @@ namespace Private
 		}
 		RequestState.AttemptsFinished = Attempt;
 		RequestState.InFlight.Reset();
+		--State.NumAttemptsInFlight;
+		++State.NumAttemptsFinished;
 
 		// Failed while still being sent: the pre-check refused it, on the game thread, before the module reported it
 		bCouldNotStart |= RequestState.AttemptBeingSent == Attempt && !bConnectedSuccessfully;
@@ -103,7 +123,7 @@ namespace Private
 		const bool bIsStaleRefusal = bWasRefused && RequestState.AuthorizationGenerationSent != State.AuthorizationGeneration;
 		RequestState.NumStaleRefusals += bIsStaleRefusal ? 1 : 0;
 
-		// Retried exactly when UAT's Smartling client retries, which this mimics for now rather than doing better: a 401,
+		// Retried exactly when UAT's localization provider client retries, which this mimics for now rather than doing better: a 401,
 		// for any request, and no answer at all (UAT's exceptions: a timeout, a lost connection, a request that could not
 		// start), for an idempotent one only. Any other status, 5xx and 429 included, is final, and every resend goes
 		// straight out with no backoff, as in UAT.
@@ -149,6 +169,7 @@ namespace Private
 			FScopeLock ScopeLock(&State->Lock);
 			Attempt = ++RequestState.AttemptsMade;
 			RequestState.AuthorizationGenerationSent = State->AuthorizationGeneration;
+			++State->NumAttemptsInFlight;
 		}
 
 		const FHttpRequestRef Request = RequestState.Pending.MakeRequest();
@@ -233,15 +254,17 @@ bool FHttpBatch::Run(const double TimeoutSeconds)
 	}
 	PendingRequests.Reset();
 
-	for (int32 RequestIndex = 0; RequestIndex < State->Requests.Num(); ++RequestIndex)
-	{
-		Private::SendAttempt(State, RequestIndex);
-	}
-
 	FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
+
+	const int32 MaxAttemptsInFlight = Private::GetMaxAttemptsInFlight();
 
 	const double StartTime = FPlatformTime::Seconds();
 	double LastTickTime = StartTime;
+
+	// Measured from the last attempt that finished, not from the start: a batch larger than what is kept in flight
+	// sends in waves, and a slow service can take longer than the timeout over the whole of it and still be working
+	double LastProgressTime = StartTime;
+	int32 NumAttemptsFinishedSeen = 0;
 
 	while (true)
 	{
@@ -257,16 +280,25 @@ bool FHttpBatch::Run(const double TimeoutSeconds)
 			bHasRefusedRequest = State->bHasRefusedRequest;
 			State->bHasRefusedRequest = false;
 
+			// Resends first, as they have waited longest, then requests never sent, as long as a slot is free. Only this
+			// thread sends, so the count cannot rise before these go out; completions only free slots.
+			int32 NumFreeSlots = MaxAttemptsInFlight - State->NumAttemptsInFlight;
 			const double Now = FPlatformTime::Seconds();
-			State->RequestsToResend.RemoveAll([&State, &RequestsDue, Now](const int32 RequestIndex)
+			State->RequestsToResend.RemoveAll([&State, &RequestsDue, &NumFreeSlots, Now](const int32 RequestIndex)
 			{
-				if (State->Requests[RequestIndex].ResendTime <= Now)
+				if (NumFreeSlots > 0 && State->Requests[RequestIndex].ResendTime <= Now)
 				{
 					RequestsDue.Add(RequestIndex);
+					--NumFreeSlots;
 					return true;
 				}
 				return false;
 			});
+			while (NumFreeSlots > 0 && State->NextRequestToSend < State->Requests.Num())
+			{
+				RequestsDue.Add(State->NextRequestToSend++);
+				--NumFreeSlots;
+			}
 		}
 
 		// Renewed once for every request refused since the last renewal, and before any of them is sent again. Outside
@@ -297,10 +329,17 @@ bool FHttpBatch::Run(const double TimeoutSeconds)
 
 		bool bIsDone = false;
 		int32 NumOutstanding = 0;
+		int32 NumNeverSent = 0;
 		{
 			FScopeLock ScopeLock(&State->Lock);
 			NumOutstanding = State->NumOutstanding;
+			NumNeverSent = State->Requests.Num() - State->NextRequestToSend;
 			bIsDone = NumOutstanding <= 0;
+			if (State->NumAttemptsFinished != NumAttemptsFinishedSeen)
+			{
+				NumAttemptsFinishedSeen = State->NumAttemptsFinished;
+				LastProgressTime = Now;
+			}
 		}
 
 		// Checked after the tick, so a batch whose last request just finished is not reported as given up on
@@ -317,11 +356,12 @@ bool FHttpBatch::Run(const double TimeoutSeconds)
 			return false;
 		}
 
-		if (Now - StartTime > TimeoutSeconds)
+		if (Now - LastProgressTime > TimeoutSeconds)
 		{
-			// Each attempt carries its own timeout, so getting here means one is neither finishing nor timing out.
-			// Abandoning the wait loses those responses, but hanging the job loses the run.
-			UE_LOGF(LogLocalizationHttp, Error, "Gave up waiting for %d HTTP request(s) after %.0f seconds.", NumOutstanding, TimeoutSeconds);
+			// Each attempt carries its own timeout, shorter than this, so going this long with none finishing means one
+			// is neither finishing nor timing out. Abandoning the wait loses those responses, but hanging the job loses the run.
+			UE_LOGF(LogLocalizationHttp, Error, "Gave up after %.0f seconds with no HTTP request finishing: %d still outstanding, %d of them never sent.",
+				TimeoutSeconds, NumOutstanding, NumNeverSent);
 			Private::AbandonBatch(*State);
 			return false;
 		}

@@ -45,7 +45,7 @@ TEST_CASE("System::Localization::Pipeline::Smartling::FileUri", "[LocalizationPi
 {
 	SECTION("The branch name becomes a suffix before the extension")
 	{
-		CHECK(MakeSmartlingFileUri(TEXT("Game.po"), TEXT("Release-43.10")) == TEXT("Game_Release-43.10.po"));
+		CHECK(MakeSmartlingFileUri(TEXT("Game.po"), TEXT("Release-1.2")) == TEXT("Game_Release-1.2.po"));
 	}
 
 	SECTION("Two branches of the same target are different files at the vendor")

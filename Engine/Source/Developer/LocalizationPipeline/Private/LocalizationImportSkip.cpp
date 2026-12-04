@@ -72,8 +72,8 @@ TOptional<FString> FindUnimportedDownload(const FString& LocInfoPath)
 	}
 
 	// Intentional, same as UAT (FindUnimportedDownload): gathers are not considered here. A run that gathers keeps every
-	// import before this is asked. A gather run separately since the last import is a known gap in both paths, which
-	// this CL mimics rather than closes (FORT-1204381).
+	// import before this is asked. A gather run separately since the last import is a known gap in both paths, to close
+	// in both together.
 	const FString DownloadRevision = Private::ReadStepRevision(LocInfoPath, LocInfo::StepNames::Download, LocInfo::EStepRevisions::LastChanged);
 	if (DownloadRevision.IsEmpty())
 	{

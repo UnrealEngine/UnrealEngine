@@ -131,7 +131,7 @@ FSourceControlFinalizeResult FinalizeSourceControlState(
 
 	// Intentional, same as UAT (FinalizeSourceControlState): the .po files under each batch's Content/Localization only.
 	// A target downloading elsewhere is not seen here in either path, nor are deletions, which the job opens itself as
-	// UAT's commandlets do, and which UAT does not submit either. This CL mimics UAT rather than doing better (FORT-1204381).
+	// UAT's commandlets do, and which UAT does not submit either.
 	const FPortableObjectHashes CurrentHashes = HashPortableObjectFiles(Batches, ProjectRoot);
 	const TArray<FPortableObjectChange> Changes = ComparePortableObjectHashes(InitialHashes, CurrentHashes);
 	if (Changes.IsEmpty())

@@ -26,7 +26,7 @@ using FPortableObjectHashes = TMap<FString, FMD5Hash>;
 UE_API bool PortableObjectHasSourceStrings(const FString& FilePath);
 
 /** Hashes a .po's content, skipping everything up to the first blank line. Line by line, unlike HashPortableObjectContent,
- * on purpose: this one decides whether a file is worth submitting, and a file Smartling only rewrapped still differs
+ * on purpose: this one decides whether a file is worth submitting, and a file the provider only rewrapped still differs
  * from the depot, while that one decides whether a download is worth importing, which a rewrap is not. Every export rewrites the header with
  * the time it ran, so hashing the whole file would say every one changed. Invalid hash if the file cannot be read.
  * As UAT does, this assumes the file has a header, which the exporter always writes. */

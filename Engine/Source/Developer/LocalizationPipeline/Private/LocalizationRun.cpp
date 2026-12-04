@@ -38,6 +38,53 @@ DEFINE_LOG_CATEGORY_STATIC(LogLocalizationRun, Log, All);
 namespace LocalizationRunPrivate
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;
+
+	/**
+	 * Reports how the localization folders' sync went. Most targets have no Config/Localization folder, and Perforce
+	 * answers a sync of a path with nothing under it with "no such file(s)": p4 calls that a warning and exits 0, and UAT,
+	 * which runs p4, prints it as output, but the provider fails the sync over it. So those count as folders with nothing
+	 * to sync, and only the other messages as a sync that went wrong.
+	 *
+	 * Only Perforce's replies are recognized for now. With another provider, its reply for a folder with nothing to sync
+	 * shows as a warning instead, and the run goes on as for any sync that did not complete.
+	 * TODO: recognize the equivalent replies of other providers once their sync reports them.
+	 */
+	static void ReportFolderSync(const bool bSynced, const FSourceControlResultInfo& ResultInfo)
+	{
+		int32 NumFoldersWithNothingToSync = 0;
+		TArray<FString> Problems;
+		for (const FText& Message : ResultInfo.ErrorMessages)
+		{
+			FString Text = Message.ToString().TrimStartAndEnd();
+			if (Text.EndsWith(TEXT(" - no such file(s)."), ESearchCase::IgnoreCase))
+			{
+				++NumFoldersWithNothingToSync;
+				UE_LOGF(LogLocalizationRun, Verbose, "Nothing to sync: %ls", *Text);
+			}
+			else if (Text.EndsWith(TEXT(" - file(s) up-to-date."), ESearchCase::IgnoreCase))
+			{
+				UE_LOGF(LogLocalizationRun, Verbose, "Already at head: %ls", *Text);
+			}
+			else if (!Text.IsEmpty())
+			{
+				Problems.Add(MoveTemp(Text));
+			}
+		}
+
+		if (NumFoldersWithNothingToSync > 0)
+		{
+			UE_LOGF(LogLocalizationRun, Display, "%d localization folder(s) have nothing in revision control to sync.", NumFoldersWithNothingToSync);
+		}
+		// Whether or not the sync went through: the provider logs none of its messages now, so this is the only place they show
+		for (const FString& Problem : Problems)
+		{
+			UE_LOGF(LogLocalizationRun, Warning, "Sync: %ls", *Problem);
+		}
+		if (!bSynced && (!Problems.IsEmpty() || NumFoldersWithNothingToSync == 0))
+		{
+			UE_LOGF(LogLocalizationRun, Warning, "Could not sync every localization folder to head, so some files may be out of date.");
+		}
+	}
 }
 
 namespace UE::Localization::Pipeline
@@ -639,16 +686,15 @@ FRunResult RunLocalization(const FRunRequest& Request)
 		}
 
 		const FStageTimer Timer(TEXT("Sync localization folders"));
+		// Its messages are reported below rather than by the provider, which logs each as an error
+		const TSharedRef<FSync, ESPMode::ThreadSafe> SyncOperation = ISourceControlOperation::Create<FSync>();
+		SyncOperation->SetEnableErrorLogging(false);
 		bool bSynced = false;
-		Private::RunOnGameThread(Request, [&DirectoriesToSync, &bSynced]()
+		Private::RunOnGameThread(Request, [&DirectoriesToSync, &bSynced, &SyncOperation]()
 		{
-			bSynced = ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FSync>(),
-				DirectoriesToSync) == ECommandResult::Succeeded;
+			bSynced = ISourceControlModule::Get().GetProvider().Execute(SyncOperation, DirectoriesToSync) == ECommandResult::Succeeded;
 		});
-		if (!bSynced)
-		{
-			UE_LOGF(LogLocalizationRun, Warning, "Could not sync every localization folder to head, so some files may be out of date.");
-		}
+		LocalizationRunPrivate::ReportFolderSync(bSynced, SyncOperation->GetResultInfo());
 	}
 
 	// Written for the run and removed afterwards - they are not the plugin's to keep. Declared here so
@@ -733,7 +779,7 @@ FRunResult RunLocalization(const FRunRequest& Request)
 
 	// Asked before any work is done, because check-outs otherwise happen as each file is written and a run that cannot
 	// open its files would find out only after producing them all. Intentional, same scope as UAT's finalize: each
-	// batch's Content/Localization. Outputs a config writes elsewhere are opened as they are written (FORT-1204381).
+	// batch's Content/Localization. Outputs a config writes elsewhere are opened as they are written.
 	if (SourceControlConnection.IsValid() && !Request.bScheduleOnly)
 	{
 		FSourceControlProbeResult ProbeResult;

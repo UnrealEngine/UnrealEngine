@@ -94,8 +94,8 @@ bool FGeneratedConfigFiles::GenerateForPlugins(
 				: GenerateDefaultSettingsConfigFiles(GeneratorParams);
 
 			// Intentional, same as UAT (AutoGeneratePluginLocalizationFiles): logged as an error, the target skipped, the run
-			// goes on. Not silent - the error is in the log and fails the job that reads it. This CL mimics UAT rather than
-			// doing better; failing the run here is to change in both paths together (FORT-1204381).
+			// goes on. Not silent - the error is in the log and fails the job that reads it. Failing the run here instead is a
+			// change to make in both paths together.
 			if (bUseTemplates && PluginConfigFiles.Num() != TemplateFiles.Num())
 			{
 				UE_LOGFMT(LogLocalizationGeneratedConfigs, Error, "1 or more localization config files failed to be auto generated for localization target '{targetName}'",
@@ -107,7 +107,6 @@ bool FGeneratedConfigFiles::GenerateForPlugins(
 
 			// Intentional, same as UAT: each file is named as its template is. A template with no step suffix therefore makes
 			// <Target>.ini, which planning then prefers to modular configs, in UAT too: templates must carry step suffixes.
-			// This CL mimics UAT rather than doing better (FORT-1204381).
 			for (const FLocalizationConfigFile& PluginConfigFile : PluginConfigFiles)
 			{
 				const FString SaveFilePath = PluginConfigLocalizationPath / PluginConfigFile.GetName();

@@ -58,7 +58,7 @@ FMD5Hash HashPortableObjectFile(const FString& FilePath)
 
 		// Hash the UTF-8 bytes of the line without its terminator, so a file's hash does not depend on whether it was
 		// written with CRLF or LF. Intentional, same as UAT (GetPOFileHashes): no separator between lines, so text split
-		// into lines differently hashes the same. Both paths must agree on which files changed (FORT-1204381).
+		// into lines differently hashes the same. Both paths must agree on which files changed.
 		FTCHARToUTF8 LineUtf8(*Line);
 		Md5.Update(reinterpret_cast<const uint8*>(LineUtf8.Get()), LineUtf8.Length());
 	}
@@ -121,7 +121,7 @@ FMD5Hash HashPortableObjectContent(FStringView Contents)
 	};
 
 	// Intentional, same as UAT (HashPortableObjectContent): a final newline, or its absence, does not change the hash.
-	// The exporter always ends the file with one, and both paths compare downloads the same way (FORT-1204381).
+	// The exporter always ends the file with one, and both paths compare downloads the same way.
 	// The first entry is held back until we know whether it is the header, which is left out
 	TArray<FStringView> FirstEntry;
 	bool bIsInFirstEntry = true;

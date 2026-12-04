@@ -313,7 +313,7 @@ TArray<FString> GetLocalizationTargetsFromDirectory(const FString& ConfigDirecto
 
 	// Intentional, same as UAT (GetLocalizationTargetsFromDirectory): every file in the directory names a target. A
 	// directory that also holds other configs, such as generated dialogue ones, breaks UAT the same way, so they must
-	// live elsewhere. This CL mimics UAT rather than doing better (FORT-1204381).
+	// live elsewhere.
 	IFileManager::Get().IterateDirectory(*ConfigDirectory, [&LocalizationTargets](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
 	{
 		if (bIsDirectory)

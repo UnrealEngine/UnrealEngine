@@ -93,8 +93,7 @@ bool BuildJobPlan(const FBatchResult& InBatchResult, const FString& ProjectRoot,
 
 			TargetsWithWork.Add(ProjectInfo.ProjectName);
 			// Intentional, same as UAT (GetConfigFilesToRun per project): two targets of one name list the same files, and
-			// both run them. Two targets of one name is a set-up error in either path; this CL mimics UAT rather than
-			// working around it (FORT-1204381).
+			// both run them. Two targets of one name is a set-up error in either path, which neither works around.
 			OutPlan.ConfigFilePaths.Append(MoveTemp(ConfigFiles));
 		}
 	}

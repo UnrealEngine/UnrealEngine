@@ -78,6 +78,42 @@ TEST_CASE("System::Localization::Pipeline::HttpBatch::Run", "[LocalizationPipeli
 		CHECK(LastResponseCode == 200);
 	}
 
+	// A mocked request completes while it is being sent, so these cannot see how many are in flight at once: they check
+	// that a batch larger than that limit still sends everything, and a short timeout makes a slot that is never freed
+	// fail the test rather than hang it.
+	SECTION("A batch larger than what is kept in flight at once still sends and completes every request")
+	{
+		int32 NumBuilt = 0;
+		int32 NumCompleted = 0;
+
+		FHttpBatch Batch;
+		for (int32 Index = 0; Index < 50; ++Index)
+		{
+			Batch.Add(MakeFactory(TEXT("ok"), NumBuilt), [&NumCompleted](FHttpRequestPtr, FHttpResponsePtr, bool) { ++NumCompleted; });
+		}
+
+		CHECK(Batch.Run(/*TimeoutSeconds*/30.0));
+		CHECK(NumBuilt == 50);
+		CHECK(NumCompleted == 50);
+	}
+
+	SECTION("Retries share the slots with requests never sent, and every request still gets all its attempts")
+	{
+		int32 NumBuilt = 0;
+		int32 NumCompleted = 0;
+
+		FHttpBatch Batch;
+		Batch.SetRenewAuthorization([]() {});
+		for (int32 Index = 0; Index < 20; ++Index)
+		{
+			Batch.Add(MakeFactory(TEXT("refused"), NumBuilt), [&NumCompleted](FHttpRequestPtr, FHttpResponsePtr, bool) { ++NumCompleted; });
+		}
+
+		CHECK(Batch.Run(/*TimeoutSeconds*/30.0));
+		CHECK(NumBuilt == 20 * FHttpBatch::MaxAttempts);
+		CHECK(NumCompleted == 20);
+	}
+
 	SECTION("A refused request is sent again once the authorization is renewed, up to the attempt limit")
 	{
 		int32 NumBuilt = 0;

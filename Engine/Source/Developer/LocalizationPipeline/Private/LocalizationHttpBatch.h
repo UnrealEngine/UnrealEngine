@@ -11,7 +11,7 @@
 namespace UE::Localization::Pipeline
 {
 
-/** Runs a set of HTTP requests concurrently and waits for all of them. Completions are always delivered on the game
+/** Runs a set of HTTP requests concurrently, a few at a time, and waits for all of them. Completions are always delivered on the game
  * thread. Run on the game thread, it ticks the HTTP module itself, as a localization run in a program has no engine
  * loop to do it. Run on any other thread, it leaves the ticking to the engine loop, as an editor's is, and waits. */
 class FHttpBatch
@@ -27,7 +27,7 @@ public:
 	/** When a request that failed is sent again. */
 	enum class ERetryPolicy : uint8
 	{
-		/** Again when it got no answer at all, or its authorization was refused (401), as UAT's Smartling client retries a
+		/** Again when it got no answer at all, or its authorization was refused (401), as UAT's localization provider client retries a
 		 * download. For a request that changes nothing. */
 		Idempotent,
 
@@ -59,8 +59,8 @@ public:
 	}
 
 	/** Sends everything queued and waits until it has all come back. Returns false if it was cancelled, or if
-	 * TimeoutSeconds elapsed, meaning a request neither completed nor timed out: either way, what is still in flight is
-	 * cancelled, and its completion is never called. */
+	 * TimeoutSeconds elapsed with no request finishing, meaning one neither completed nor timed out: either way, what is
+	 * still in flight is cancelled, and no completion is called for it or for what was never sent. */
 	bool Run(double TimeoutSeconds = 7200.0);
 
 	/** Attempts made for a request that got no answer. A run makes thousands of requests, so one will occasionally

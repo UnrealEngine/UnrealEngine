@@ -84,7 +84,7 @@ TArray<FString> EnumerateExistingOutputFiles(const TArray<FLocalizationBatch>& B
 	for (const FLocalizationBatch& Batch : Batches)
 	{
 		// Intentional, same scope as UAT's finalize: Content/Localization, every target in it whether or not the run selected
-		// it, as finalize acts on that same set. Outputs a config writes elsewhere are opened as they are written (FORT-1204381).
+		// it, as finalize acts on that same set. Outputs a config writes elsewhere are opened as they are written.
 		const FString LocalizationPath = ProjectRoot / Batch.LocalizationTargetDirectory / TEXT("Content") / TEXT("Localization");
 		if (!FileManager.DirectoryExists(*LocalizationPath))
 		{
