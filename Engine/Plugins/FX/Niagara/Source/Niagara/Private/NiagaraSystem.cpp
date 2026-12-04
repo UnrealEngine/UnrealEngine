@@ -766,6 +766,23 @@ bool UNiagaraSystem::ChangeEmitterVersion(const FVersionedNiagaraEmitter& Versio
 
 #endif
 
+#if WITH_EDITORONLY_DATA
+/**
+ * Returns the system script of the given name, creating it when the system has none.
+ * A cooked package can hold a script under the system that the system does not reference. That object is reused, because
+ * creating a new one under the same name destroys it in place while the async loading thread may be loading the package again.
+ */
+static UNiagaraScript* FindOrCreateSystemScript(UNiagaraSystem& System, FName ScriptName)
+{
+	if (UNiagaraScript* ExistingScript = FindObjectFast<UNiagaraScript>(&System, ScriptName))
+	{
+		ExistingScript->SetFlags(RF_Transactional);
+		return ExistingScript;
+	}
+	return NewObject<UNiagaraScript>(&System, ScriptName, RF_Transactional);
+}
+#endif
+
 void UNiagaraSystem::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -1072,7 +1089,7 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 		UNiagaraScriptSourceBase* SystemScriptSource;
 		if (SystemSpawnScript == nullptr)
 		{
-			SystemSpawnScript = NewObject<UNiagaraScript>(this, "SystemSpawnScript", RF_Transactional);
+			SystemSpawnScript = FindOrCreateSystemScript(*this, "SystemSpawnScript");
 			SystemSpawnScript->SetUsage(ENiagaraScriptUsage::SystemSpawnScript);
 			INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 			SystemScriptSource = NiagaraModule.GetEditorOnlyDataUtilities().CreateDefaultScriptSource(this);
@@ -1086,7 +1103,7 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 
 		if (SystemUpdateScript == nullptr)
 		{
-			SystemUpdateScript = NewObject<UNiagaraScript>(this, "SystemUpdateScript", RF_Transactional);
+			SystemUpdateScript = FindOrCreateSystemScript(*this, "SystemUpdateScript");
 			SystemUpdateScript->SetUsage(ENiagaraScriptUsage::SystemUpdateScript);
 			SystemUpdateScript->SetLatestSource(SystemScriptSource);
 		}
