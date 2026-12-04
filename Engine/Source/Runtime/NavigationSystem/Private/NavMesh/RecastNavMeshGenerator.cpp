@@ -6769,7 +6769,7 @@ void FRecastNavMeshGenerator::Init()
 					}
 					else
 					{
-						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance %ls due to saved navmesh origin (%ls, usually the RecastNavMesh location) not being aligned with tile size (%d uu) "
+						UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning, "Recreating dtNavMesh instance %ls due to saved navmesh origin (%ls, usually the RecastNavMesh location) not being aligned with tile size (%d uu) "
 							, *GetNameSafe(DestNavMesh), *Orig.ToString(), int(TileDim));
 					}
 				}
@@ -6794,7 +6794,7 @@ void FRecastNavMeshGenerator::Init()
 						if (!bSavedPoolFits)
 						{
 							bRecreateNavmesh = true;
-							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls): the saved tile pool has %d slots (%d bits) "
+							UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning, "Recreating dtNavMesh instance (%ls): the saved tile pool has %d slots (%d bits) "
 								"and the bounds need %d slots (%d bits)"
 								, *DestNavMesh->GetName(), SavedNavParams->maxTiles, SavedTileBits, MaxTiles, RequiredTileBits);
 						}
@@ -7785,7 +7785,7 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 				}
 				else
 				{
-					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%ls)", *GetNameSafe(AreaClass));
+					UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%ls)", *GetNameSafe(AreaClass));
 				}
 			}
 		};
@@ -7802,7 +7802,8 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 
 				if (DetourJumpConfig.downDirArea == RECAST_NULL_AREA && DetourJumpConfig.upDirArea == RECAST_NULL_AREA)
 				{
-					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: no area class has been defined for the jump down links. Disabling them");
+					UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning,
+						"FRecastTileGenerator: no area class has been defined for the jump down links. Disabling them");
 					DetourJumpConfig.enabled = false;
 				}
 			}
@@ -7848,7 +7849,7 @@ void FRecastNavMeshGenerator::CalcNavMeshProperties(int32& MaxTiles, int32& MaxP
 
 	if (MaxRequestedTiles < 0 || MaxRequestedTiles > MaxTilesFromMask)
 	{
-		UE_LOGF(LogNavigation, Error, "Navmesh bounds are too large! Limiting requested tiles count (%d) to: (%d) for %ls. To resolve this, try using bigger tiles or increasing the TileNumberHardLimit in the NavMesh properties.",
+		UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Error, "Navmesh bounds are too large! Limiting requested tiles count (%d) to: (%d) for %ls. To resolve this, try using bigger tiles or increasing the TileNumberHardLimit in the NavMesh properties.",
 			MaxRequestedTiles, MaxTilesFromMask, *GetFullNameSafe(DestNavMesh));
 		MaxRequestedTiles = MaxTilesFromMask;
 	}
@@ -8380,7 +8381,7 @@ void FRecastNavMeshGenerator::RefreshBakingVolumeTileSet()
 		// geometry build, so a mis-scaled brush is worth catching before the loop below expands it.
 		if (TileBox.HasMoreTilesThan(UE::NavMesh::Private::MaxBakingVolumeTiles))
 		{
-			UE_LOGF(LogNavigation, Warning, "%ls: ignoring baking volume %ls - it covers %lld x %lld tiles at %.0f uu "
+			UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning, "%ls: ignoring baking volume %ls - it covers %lld x %lld tiles at %.0f uu "
 				"per tile, which reads as a mis-scaled brush. Scale it down to the region you meant to build.",
 				*DestNavMesh->GetName(), *Volume->GetName(), TileBox.GetNumTilesX(), TileBox.GetNumTilesY(), (float)TileSizeInWorldUnits);
 			continue;
@@ -9050,7 +9051,7 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 				{
 					// The tile is not marked Built below: a dropped layer is not finished.
 					bLayerDropped = true;
-					UE_LOGF(LogNavigation, Warning,
+					UE_VLOG_UELOGF(DestNavMesh, LogNavigation, Warning,
 						"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %s). "
 						"Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles. "
 						"A pool sized by the world's navigation system config follows its TilePoolNavBoundsSizeUU instead.",
@@ -9970,7 +9971,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 						{
 							const FVector2D AdjustedAreaBoundsSize(AdjustedAreaBounds.GetSize());
 
-							UE_LOGF(LogNavigationDirtyArea, Warning,
+							UE_VLOG_UELOGF(GetOwner(), LogNavigationDirtyArea, Warning,
 								"(navmesh: %-30ls) Added an oversized dirty area | Tiles marked: %2u | Source Element = %ls | Bounds size = %ls | Threshold: %.0f",
 								*GetNameSafe(GetOwner()), PendingTilesMarked, *DirtyArea.GetSourceDescription(),
 								*AdjustedAreaBoundsSize.ToString(), NavSys->GetDirtyAreaWarningSizeThreshold());

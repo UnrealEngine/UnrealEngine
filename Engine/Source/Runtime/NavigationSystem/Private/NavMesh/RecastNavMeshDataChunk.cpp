@@ -8,6 +8,7 @@
 #include "NavMesh/RecastHelpers.h"
 #include "NavMesh/RecastVersion.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_RECAST
 #include "Detour/DetourNavMeshBuilder.h"
@@ -272,7 +273,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 				{
 					if (dtStatusDetail(status, DT_OUT_OF_MEMORY))
 					{
-						UE_LOGF(LogNavigation, Warning, 
+						UE_VLOG_UELOGF(&NavMesh, LogNavigation, Warning,
 							"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from: %s). Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
 							*NavMesh.GetName(), Header->x, Header->y, Header->layer, DetourNavMesh->getMaxTiles(), __FUNCTION__);
 					}

@@ -6,6 +6,7 @@
 #include "AI/NavigationSystemBase.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavSystemConfigOverride)
 
@@ -233,7 +234,7 @@ void ANavSystemConfigOverride::InitializeForWorld(const TWeakObjectPtr<UNavigati
 	
 	if (!NewNavSys.IsValid())
 	{
-		UE_LOGF(LogNavigation, Warning, "Failed initialization of ANavSystemConfigOverride (%ls) due to stale memory. This could be caused by having multiple ANavSystemConfigOverride actors in your level.", *GetName());
+		UE_VLOG_UELOGF(this, LogNavigation, Warning, "Failed initialization of ANavSystemConfigOverride (%ls) due to stale memory. This could be caused by having multiple ANavSystemConfigOverride actors in your level.", *GetName());
 		return;
 	}
 

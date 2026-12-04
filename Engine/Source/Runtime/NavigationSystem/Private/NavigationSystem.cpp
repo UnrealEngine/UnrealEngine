@@ -3024,7 +3024,7 @@ void UNavigationSystemV1::ProcessRegistrationCandidates()
 
 			if (Result != RegistrationSuccessful && Result != RegistrationFailed_DataPendingKill)
 			{
-				UE_LOGF(LogNavigation, Warning, "%s %ls will be removed. This warning will disapear once the map is saved.", 
+				UE_VLOG_UELOGF(this, LogNavigation, Warning, "%s %ls will be removed. This warning will disapear once the map is saved.",
 					__FUNCTION__, *GetNameSafe(NavDataPtr));
 				
 #if WITH_EDITOR				
@@ -4940,7 +4940,7 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			// The level author should rebuild navigation in the editor and resave the level to prevent this.
 			if (NavWorld->IsGameWorld() && RuntimeGenerationMode == ERuntimeGenerationType::Static)
 			{
-				UE_LOGF(LogNavigation, Warning, "SpawnMissingNavigationData: No saved navigation data found for '%ls' in level '%ls'. "
+				UE_VLOG_UELOGF(this, LogNavigation, Warning, "SpawnMissingNavigationData: No saved navigation data found for '%ls' in level '%ls'. "
 					"Spawning and rebuilding at runtime to recover - this has a performance cost. "
 					"Rebuild navigation and resave the level to fix this.",
 					*NavConfig.Name.ToString(), *GetNameSafe(InLevel ? InLevel : NavWorld->PersistentLevel.Get()));

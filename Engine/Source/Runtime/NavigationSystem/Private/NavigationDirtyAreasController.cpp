@@ -222,7 +222,11 @@ void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAr
 
 		if (ShouldReportOversizedDirtyArea() && BoundsSize.GetMax() > DirtyAreaWarningSizeThreshold)
 		{
-			UE_LOGF(LogNavigationDirtyArea, Warning, "Adding an oversized dirty area: %ls | Threshold: %.2f", *DumpExtraInfo(), DirtyAreaWarningSizeThreshold);
+			// formatted once: DumpExtraInfo draws a Visual Logger box, and UE_VLOG_UELOGF evaluates its arguments once per output
+			// logged on the element's outer, the row that box is drawn on
+			const FString ExtraInfo = DumpExtraInfo();
+			UE_VLOG_UELOGF(SourceElement && SourceElement->GetWeakUObject().IsValid() ? SourceElement->GetWeakUObject().Get()->GetOuter() : nullptr,
+				LogNavigationDirtyArea, Warning, "Adding an oversized dirty area: %ls | Threshold: %.2f", *ExtraInfo, DirtyAreaWarningSizeThreshold);
 		}
 		else
 		{

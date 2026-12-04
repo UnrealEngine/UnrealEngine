@@ -6,6 +6,7 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "NavigationSystem.h"
 #include "UObject/Package.h"
+#include "VisualLogger/VisualLogger.h"
 
 LLM_DEFINE_TAG(NavigationOctree);
 
@@ -229,7 +230,7 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 			{
 				if (const double DeltaTime = FPlatformTime::Seconds() - StartTime; DeltaTime > GatheringNavModifiersTimeLimitWarning)
 				{
-					UE_LOGF(LogNavigation, Warning, "The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %ls",
+					UE_VLOG_UELOGF(SourceElement.GetWeakUObject().Get(), LogNavigation, Warning, "The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %ls",
 						DeltaTime,
 						GatheringNavModifiersTimeLimitWarning,
 						*SourceElement.GetName());

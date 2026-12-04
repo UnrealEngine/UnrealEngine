@@ -360,7 +360,7 @@ void UCrowdManager::RegisterAgent(ICrowdAgentInterface* Agent)
 		// simulated. Warn once per no-navmesh episode (reset once a navmesh is acquired).
 		bWarnedMissingNavData = true;
 		const UObject* const AgentObject = Cast<const UObject>(Agent);
-		UE_LOGF(LogCrowdFollowing, Warning,
+		UE_VLOG_UELOGF(this, LogCrowdFollowing, Warning,
 			"Crowd agent '%ls' registered in world '%ls' but no RecastNavMesh is available - crowd simulation will not run.",
 			*GetNameSafe(AgentObject), *GetNameSafe(GetWorld()));
 	}
