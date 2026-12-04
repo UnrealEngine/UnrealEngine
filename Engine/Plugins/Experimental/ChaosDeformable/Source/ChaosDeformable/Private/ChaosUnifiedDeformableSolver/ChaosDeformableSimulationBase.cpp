@@ -5,6 +5,7 @@
 #if CHAOS_DEBUG_DRAW
 #include "Chaos/ChaosDebugDrawInterface.h"
 #include "Chaos/Deformable/DeformableDebugDraw.h"
+#include "ChaosUnifiedDeformableSolver/ChaosDeformableClothConstraints.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableDebugDraw.h"
 #endif
 #include "ChaosUnifiedDeformableSolver/ChaosUnifiedDeformableSolver.h"
@@ -12,7 +13,6 @@
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableSimulationConfig.h"
 #include "ChaosDeformable/ChaosDeformablePrivate.h"
 #include "Chaos/CollectionPropertyFacade.h"
-#include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/VelocityField.h"
@@ -756,6 +756,8 @@ void FDeformableSimulationBase::DebugDrawGravity(const Chaos::FDebugDrawHandle& 
 
 	const TConstArrayView<Softs::FSolverVec3> Positions = GetParticlePositions();
 	const TConstArrayView<Softs::FSolverReal> InvMasses = GetParticleInvMasses();
+	const FDeformableSoftBodyConstraints* const Constraints = Solver->FindSoftBodyDeformableConstraints(ParticleRangeId);
+	const Softs::FExternalForces* const ExternalForces = Constraints ? Constraints->GetExternalForces().Get() : nullptr;
 	const FVector DebugGravity(GetGravity());
 
 	for (int32 ParticleIndex = 0; ParticleIndex < Positions.Num(); ++ParticleIndex)
@@ -769,7 +771,8 @@ void FDeformableSimulationBase::DebugDrawGravity(const Chaos::FDebugDrawHandle& 
 			continue;
 		}
 		const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, Positions[ParticleIndex]);
-		Draw.DrawLine(Position, Position + DebugGravity * Solver->GetLocalSpaceScale());
+		const FVector ParticleGravity = ExternalForces ? FVector(ExternalForces->GetScaledGravity(ParticleIndex)) : DebugGravity;
+		Draw.DrawLine(Position, Position + ParticleGravity * Solver->GetLocalSpaceScale());
 	}
 }
 
@@ -819,9 +822,8 @@ void FDeformableSimulationBase::DebugDrawLocalSpace(const Chaos::FDebugDrawHandl
 		Draw.DrawLine(Origin, Origin + Direction * Length);
 	};
 
-	const FRigidTransform3& RefTransform = GetReferenceSpaceTransform();
-	const FVector RefOrigin = RefTransform.GetLocation();
-	const FQuat RefRotation = RefTransform.GetRotation();
+	const FVector RefOrigin = GetReferenceSpaceTransform().GetLocation();
+	const FQuat RefRotation(GetReferenceBoneSpaceRotation());
 	const float RefAxisLength = 10.f * Solver->GetLocalSpaceScale();
 
 	DrawAxis(RefOrigin, RefRotation.RotateVector(FVector::XAxisVector), FLinearColor::Red, RefAxisLength);
@@ -952,24 +954,26 @@ void FDeformableSimulationBase::DebugDrawMaxDistancesAsNumbers(const Chaos::FDeb
 		return;
 	}
 
-	const int32 NumParticles = GetNumParticles();
-	const Softs::FPBDFlatWeightMapView MaxDistances(
-		(Softs::FSolverVec2)(Softs::FPBDSphericalConstraint::GetWeightedFloatMaxDistance(
-			GetConfig()->GetProperties(CurrentLODIndex), FVector2f(0.f, 1.f))),
-		GetWeightMapByProperty(Softs::FPBDSphericalConstraint::MaxDistanceName),
-		NumParticles);
+	const FDeformableSoftBodyConstraints* const Constraints = Solver->FindSoftBodyDeformableConstraints(ParticleRangeId);
+	const FDeformableClothConstraints* const ClothConstraints = Constraints ? Constraints->Cast<FDeformableClothConstraints>() : nullptr;
+	const Softs::FPBDSphericalConstraint* const MaxDistanceConstraint = ClothConstraints ? ClothConstraints->GetMaximumDistanceConstraints().Get() : nullptr;
+	if (!MaxDistanceConstraint)
+	{
+		return;
+	}
 
 	const TConstArrayView<Softs::FSolverVec3> Positions = GetParticlePositions();
 	const TConstArrayView<Softs::FSolverReal> InvMasses = GetParticleInvMasses();
+	const Softs::FSolverReal DistanceScale = MaxDistanceConstraint->GetScale() * (Softs::FSolverReal)Solver->GetLocalSpaceScale();
 
-	for (int32 ParticleIndex = 0; ParticleIndex < MaxDistances.Num(); ++ParticleIndex)
+	for (int32 ParticleIndex = 0; ParticleIndex < Positions.Num(); ++ParticleIndex)
 	{
 		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
 		{
 			continue;
 		}
 		const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, Positions[ParticleIndex]);
-		const Softs::FSolverReal MaxDistance = MaxDistances.GetValue(ParticleIndex);
+		const Softs::FSolverReal MaxDistance = MaxDistanceConstraint->GetMaxDistance(ParticleIndex) * DistanceScale;
 		Draw.SetColor(InvMasses[ParticleIndex] == (Softs::FSolverReal)0. ? DeformableDebugDraw::KinematicColor : DeformableDebugDraw::DynamicColor);
 		Draw.DrawText3d(FString::Printf(TEXT("%.1f"), MaxDistance), Position);
 	}

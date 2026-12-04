@@ -118,7 +118,7 @@ namespace Chaos::Softs
 			{
 				continue;
 			}
-			const FSolverReal StiffnessValue = StiffnessOffset + Stiffness[ParticleIndex] * StiffnessDelta;
+			const FSolverReal StiffnessValue = Stiffness.HasWeightMap() ? StiffnessOffset + Stiffness[ParticleIndex] * StiffnessDelta : StiffnessOffset;
 			Draw.SetColor(BaseColor * StiffnessValue);
 			Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(InAnimationPositions[ParticleIndex])), DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.P(ParticleIndex))));
 		}
