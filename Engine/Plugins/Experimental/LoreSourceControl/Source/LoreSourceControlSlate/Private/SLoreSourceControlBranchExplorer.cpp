@@ -2,6 +2,7 @@
 
 #include "SLoreSourceControlBranchExplorer.h"
 #include "LoreSourceControlBranchExplorer.h"
+#include "ILoreSourceControlBranchExplorerRevisionDetailsController.h"
 #include "LoreSourceControlBranchExplorerHooks.h"
 #include "LoreSourceControlModuleMenuBuilder.h"
 #include "LoreSourceControlWeb.h"
@@ -125,6 +126,17 @@ enum class EBranchNameValidity
 	Empty, // The branch name is empty
 	TooLong, // The branch name is too long
 	Invalid // The branch name is using invalid characters
+};
+
+/** What Revision Details showed before a revision link was followed, restored by Back */
+struct FRevisionDetailsBackStep
+{
+	ELoreBranchExplorerView View = ELoreBranchExplorerView::RevisionHistory;
+	/** The branch the revision was shown from, which can differ from its own, as a child branch shows its branch point */
+	FString BranchId;
+	FString RevisionId;
+	/** Names the step in the Back tooltip */
+	int64 RevisionNumber = 0;
 };
 
 /** CreateBranchDialog */
@@ -1485,6 +1497,9 @@ private:
 							SAssignNew(RevisionDetails, SLoreSourceControlBranchExplorerRevisionDetails)
 							.Controller(Controller)
 							.OnShowRevisionInOtherView(this, &SLoreSourceControlBranchExplorerWidget::OnShowRevisionInOtherView)
+							.OnFollowRevisionLink(this, &SLoreSourceControlBranchExplorerWidget::FollowRevisionLink)
+							.BackToolTip(this, &SLoreSourceControlBranchExplorerWidget::GetBackToolTip)
+							.OnGoBack(this, &SLoreSourceControlBranchExplorerWidget::GoBack)
 						]
 					]
 				]
@@ -1895,6 +1910,8 @@ private:
 
 	void OnSourceControlModuleChanged()
 	{
+		// Back steps name branches and revisions of the previous repository
+		BackSteps.Reset();
 		RefreshBranchTree();
 		RefreshGraphView();
 	}
@@ -1933,6 +1950,8 @@ private:
 
 	void OnSourceControlBranchSwitched(const FString& InRepositoryRoot, const FString& NewBranchId, const FString& InRevisionId)
 	{
+		// The user starts over on the switched-to branch, a branch they create included as they are switched to it
+		BackSteps.Reset();
 		RefreshBranchTree();
 
 		if (Hooks != nullptr)
@@ -2154,23 +2173,98 @@ private:
 	/** Views the local branch with its synced revision selected, brought into sight by the current view */
 	void GoToSyncedRevision()
 	{
-		const FString RepositoryRoot = Controller->GetRepositoryRoot();
-		const FString LocalBranchId = Controller->GetLocalBranchId(RepositoryRoot);
-		const FString LocalRevisionId = Controller->GetCurrentLocalRevisionId(RepositoryRoot);
+		// Returning to the synced revision starts the link navigation over
+		BackSteps.Reset();
 
+		const FString RepositoryRoot = Controller->GetRepositoryRoot();
+		GoToRevision(Controller->GetCurrentView(), Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
+	}
+
+	/** Views the given branch in the given view, with the given revision selected and brought into sight */
+	void GoToRevision(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId)
+	{
 		// As a click on the revision in the graph, which is then focused on it
-		if (Controller->GetCurrentView() == ELoreBranchExplorerView::BranchGraph)
+		if (InView == ELoreBranchExplorerView::BranchGraph)
 		{
-			Controller->SelectInGraph(LocalBranchId, LocalRevisionId);
-			FocusRevisionInGraph(LocalBranchId, LocalRevisionId);
+			// The graph places a revision on the branch that owns it, which may be an older ancestor; the history the link was followed from knows it when the target's isn't fetched
+			const TSharedRef<ILoreSourceControlBranchExplorerRevisionDetailsController> DetailsController = Controller->GetRevisionDetailsController();
+			TSharedPtr<FLoreBranchExplorerRevisionData> Revision = DetailsController->FindRevision(InBranchId, InRevisionId);
+			if (!Revision.IsValid())
+			{
+				Revision = DetailsController->FindRevision(Controller->GetSelectedRevisionBranchId(), InRevisionId);
+			}
+
+			Controller->SwitchView(InView);
+			Controller->SelectInGraph(InBranchId, InRevisionId);
+			FocusRevisionInGraph(Revision.IsValid() ? Revision->BranchId : InBranchId, InRevisionId);
 			return;
 		}
 
-		Controller->ShowRevisionInView(ELoreBranchExplorerView::RevisionHistory, LocalBranchId, LocalRevisionId);
-		if (const TSharedPtr<FLoreBranchExplorerBranchData> LocalBranch = Controller->GetBranchData(LocalBranchId))
+		Controller->ShowRevisionInView(InView, InBranchId, InRevisionId);
+		// A revision already shown keeps the branch it is shown from, so a branch point shown from its child branch would stay there
+		Controller->SelectRevision(InBranchId, InRevisionId);
+		if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = Controller->GetBranchData(InBranchId))
 		{
-			BranchTree->SelectBranch(LocalBranch.ToSharedRef());
+			BranchTree->SelectBranch(Branch.ToSharedRef());
 		}
+	}
+
+	/** Goes to the given revision in the current view, from where Back returns */
+	void FollowRevisionLink(const FString& InBranchId, const FString& InRevisionId)
+	{
+		FRevisionDetailsBackStep Step;
+		Step.View = Controller->GetCurrentView();
+		Step.BranchId = Controller->GetSelectedRevisionBranchId();
+		Step.RevisionId = Controller->GetSelectedRevisionId();
+		if (const TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Controller->GetRevisionDetailsController()->FindRevision(Step.BranchId, Step.RevisionId))
+		{
+			Step.RevisionNumber = Revision->Number;
+		}
+		BackSteps.Add(MoveTemp(Step));
+
+		GoToRevision(Controller->GetCurrentView(), InBranchId, InRevisionId);
+	}
+
+	/** The step Back returns to, skipping those whose branch the tree no longer shows, as an archived branch with no shown descendants once let go */
+	int32 FindBackStepIndex() const
+	{
+		// Follows the tree rather than the controller's list, which keeps a let-go archived branch until its next refresh
+		return BackSteps.FindLastByPredicate([this](const FRevisionDetailsBackStep& InStep)
+			{
+				return BranchTree->ShouldShowBranch(Controller->GetBranchData(InStep.BranchId));
+			});
+	}
+
+	/** Returns to the view and revision shown before the last followed link */
+	void GoBack()
+	{
+		const int32 StepIndex = FindBackStepIndex();
+		if (StepIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		const FRevisionDetailsBackStep Step = BackSteps[StepIndex];
+		BackSteps.SetNum(StepIndex);
+		GoToRevision(Step.View, Step.BranchId, Step.RevisionId);
+	}
+
+	/** Names the revision Back returns to, empty while there is nothing to go back to */
+	FText GetBackToolTip() const
+	{
+		const int32 StepIndex = FindBackStepIndex();
+		if (StepIndex == INDEX_NONE)
+		{
+			return FText::GetEmpty();
+		}
+
+		const FRevisionDetailsBackStep& Step = BackSteps[StepIndex];
+		return FText::Format(
+			LOCTEXT("RevisionDetailsBack_ToolTip", "Back to {0}"),
+			Controller->FormatRevisionRef(
+				Controller->GetBranchDisplayName(Controller->GetRepositoryRoot(), Step.BranchId),
+				static_cast<uint64>(Step.RevisionNumber),
+				Controller->GetBranchData(Step.BranchId)->bDeletedRemote));
 	}
 
 	EVisibility GetBranchExplorerViewVisibility() const
@@ -2250,6 +2344,8 @@ private:
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionDetails> RevisionDetails;
 	/** Whether the revision details are shown next to their sidebar, reset on every view switch */
 	bool bIsRevisionDetailsExpanded = false;
+	/** One per followed revision link, the latest last */
+	TArray<FRevisionDetailsBackStep> BackSteps;
 	/** The web browser which shows the branch graph visualizer frontend */
 	TSharedPtr<SWebBrowser> WebBrowser;
 	/** Holds the web browser in the graph area, empty while there is none */

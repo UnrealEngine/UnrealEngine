@@ -10,6 +10,7 @@
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
+#include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -27,6 +28,7 @@ struct FLoreBranchExplorerRevisionDetailsEntry;
 struct FLoreBranchExplorerRevisionFileData;
 
 DECLARE_DELEGATE_TwoParams(FOnShowRevisionInOtherView, const FString& /*InBranchId*/, const FString& /*InRevisionId*/);
+DECLARE_DELEGATE_TwoParams(FOnFollowRevisionLink, const FString& /*InBranchId*/, const FString& /*InRevisionId*/);
 
 /** Details of the revision selected in the branch explorer, with the files it changed */
 class SLoreSourceControlBranchExplorerRevisionDetails : public SCompoundWidget
@@ -36,6 +38,11 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<ILoreSourceControlBranchExplorerController>, Controller)
 		/** Shows the given revision on the opposite view */
 		SLATE_EVENT(FOnShowRevisionInOtherView, OnShowRevisionInOtherView)
+		/** Shows the given revision, from the given branch, in the current view; Back then returns to the revision shown before */
+		SLATE_EVENT(FOnFollowRevisionLink, OnFollowRevisionLink)
+		/** Names the revision Back returns to; empty hides Back */
+		SLATE_ATTRIBUTE(FText, BackToolTip)
+		SLATE_EVENT(FSimpleDelegate, OnGoBack)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -47,10 +54,14 @@ public:
 	void RefreshDetails();
 
 private:
+	/** Panel name, with Back once a revision link was followed */
+	TSharedRef<SWidget> MakeHeader();
 	/** Branch and number of the shown revision with its actions, kept above the scrolled details */
 	TSharedRef<SWidget> MakeTitle();
 	/** Author, date and description of the shown revision */
 	TSharedRef<SWidget> MakeSummary();
+	/** Links the parent branch when the shown revision is the branch point of the branch it is shown from */
+	TSharedRef<SWidget> MakeBranchedFrom();
 	/** Number of modified, deleted and added files shown */
 	TSharedRef<SWidget> MakeChangeCounts();
 	/** State filter and name search over the file list */
@@ -91,6 +102,9 @@ private:
 	TSharedPtr<ILoreSourceControlBranchExplorerController> Controller;
 	TSharedPtr<ILoreSourceControlBranchExplorerRevisionDetailsController> DetailsController;
 	FOnShowRevisionInOtherView OnShowRevisionInOtherViewDelegate;
+	FOnFollowRevisionLink OnFollowRevisionLinkDelegate;
+	TAttribute<FText> BackToolTip;
+	FSimpleDelegate OnGoBackDelegate;
 
 	/** The branch the selected revision is shown from, whose cache holds it */
 	FString BranchId;

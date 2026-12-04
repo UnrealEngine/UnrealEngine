@@ -39,7 +39,7 @@ private:
 	void OnSelectionChanged(TSharedPtr<FLoreBranchExplorerRevisionData> InItem, ESelectInfo::Type InSelectInfo);
 
 	/** Gets the revision synced on the shown branch, returns false when the user is not on it */
-	bool GetSyncedRevision(FString& OutRevisionId, uint64& OutRevisionNumber) const;
+	bool GetSyncedRevision(FString& OutRevisionId) const;
 	/** Highlights the synced revision when listed, the latest one otherwise */
 	void SelectDefaultRevision();
 	/** Selects the pending revision once listed, or no row when the history ends without it */
@@ -49,6 +49,7 @@ private:
 	void OnBranchSwitched(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId);
 	void OnBranchSynced(const FString& InRepositoryRoot, const FString& InRevisionId);
 	void OnRewoundStateChanged(const FString& InRepositoryRoot, bool bInIsRewound);
+	void OnBranchListChanged(const FString& InRepositoryRoot);
 	void OnBranchHistoryChanged(const FString& InBranchId, const TArray<TSharedPtr<FLoreBranchExplorerRevisionData>>& InRevisions);
 
 	/** The branch shown, owned by the controller; its history is requested once the view is ticked */
@@ -80,6 +81,10 @@ private:
 	/** Whether the repository has conflicts or changes pending check-in, as of the last tick */
 	bool bHasConflicts = false;
 	bool bHasChangesToCheckIn = false;
+
+	/** Whether the shown branch and its parent were archived when the rows were built, which dims their lanes */
+	bool bIsLaneArchived = false;
+	bool bIsParentLaneArchived = false;
 
 	/** Set once the user picks a row, which then stays selected instead of the default one */
 	bool bHasUserSelection = false;

@@ -481,6 +481,11 @@ public:
 		return Revision != nullptr ? static_cast<uint64>((*Revision)->Number) : 0;
 	}
 
+	virtual FText FormatRevisionRef(const FText& InBranchName, uint64 InNumber, bool bInIsArchived) const override
+	{
+		return FText::Format(bInIsArchived ? INVTEXT("[Archived] {0}@{1}") : INVTEXT("{0}@{1}"), InBranchName, FText::AsNumber(InNumber, &FNumberFormattingOptions::DefaultNoGrouping()));
+	}
+
 	virtual bool IsRewound() const override
 	{
 		return false;

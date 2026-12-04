@@ -218,6 +218,8 @@ public:
 	virtual FString GetCurrentLocalRevisionId(const FString& InRepositoryRoot) const = 0;
 	/** The number of the given revision; 0 when unknown */
 	virtual uint64 GetRevisionNumber(const FString& InRevisionId) const = 0;
+	/** "<branch>@<number>", prefixed when the branch is archived */
+	virtual FText FormatRevisionRef(const FText& InBranchName, uint64 InNumber, bool bInIsArchived) const = 0;
 
 	virtual bool IsRewound() const = 0;
 

@@ -11,7 +11,6 @@
 #include "Misc/DateTime.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SAvatar.h"
-#include "SLoreSourceControlBranchHistoryListRow.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -43,6 +42,15 @@ namespace BranchExplorerRevisionHistoryDefs
 	/** Fraction of the list left to scroll below which the next page is requested */
 	constexpr float PaginationThreshold = 0.2f;
 
+	/** Left edge of the 26px box each lane's brushes are centered in */
+	constexpr float ParentLaneLeft = 21.f;
+	constexpr float LaneLeft = 52.f;
+
+	/** The lane color all personal branches share, in sRGB */
+	constexpr FColor PersonalBranchColor(0x40, 0x57, 0x6F);
+	/** Greys out archived branches and skipped revisions, in sRGB */
+	constexpr FColor DimmedColor(0x57, 0x57, 0x57);
+
 	/** Color hashed from the branch ID, the way SAvatar hashes identities */
 	FSlateColor GetBranchColor(const FString& InBranchId)
 	{
@@ -59,6 +67,97 @@ namespace BranchExplorerRevisionHistoryDefs
 		const uint8 V = 128 + ((HashValue >> 16) & 0x7F) / 2;
 		return FLinearColor::FromSRGBColor(FLinearColor::MakeFromHSV8(H, S, V).QuantizeRound());
 	}
+
+	/** The branch color in the lanes; personal branches share one */
+	FSlateColor GetLaneColor(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData, const FString& InBranchId)
+	{
+		return InBranchData.IsValid() && InBranchData->IsPersonal()
+			? FSlateColor(FLinearColor::FromSRGBColor(PersonalBranchColor))
+			: GetBranchColor(InBranchId);
+	}
+}
+
+/** What the Graph column draws on a row's revision */
+enum class ERevisionGraphNode : uint8
+{
+	Dot,
+	Synced,
+	/** The revision the branch started from, on the parent lane */
+	Start,
+	Conflicted,
+	CheckInAvailable,
+	Rewound,
+};
+
+/** How far down the row the parent lane runs */
+enum class ERevisionGraphParentLane : uint8
+{
+	None,
+	Full,
+	ToCenter,
+};
+
+/** What the Graph cell of one row draws */
+struct FRevisionGraphRowData
+{
+	ERevisionGraphNode Node = ERevisionGraphNode::Dot;
+	bool bIsSkipped = false;
+	/** Set on the revision the branch started from, whose node sits on the parent lane */
+	bool bIsStart = false;
+	/** Whether the row is the revision the user rewound to, shown even when the node is a higher priority state */
+	bool bIsRewound = false;
+	/** Rows run newest first, so the newer revision is the row above */
+	bool bHasNewer = false;
+	bool bIsNewerSkipped = false;
+	bool bHasOlder = false;
+	bool bIsOlderSkipped = false;
+	ERevisionGraphParentLane ParentLane = ERevisionGraphParentLane::None;
+	FSlateColor BranchColor = FLinearColor::White;
+	FSlateColor ParentColor = FLinearColor::White;
+	FText ParentLaneToolTip;
+	FText LaneToolTip;
+	FText StartToolTip;
+};
+
+/** What decides the node of every row of the list */
+struct FRevisionGraphNodeContext
+{
+	/** Empty when the user is not on the shown branch */
+	FString SyncedRevisionId;
+	/** Working state is shown on the local branch, which changes are checked in to, so a personal branch keeps its check */
+	bool bShowsWorkingState = false;
+	bool bIsRewound = false;
+	bool bHasConflicts = false;
+	bool bHasChangesToCheckIn = false;
+	/** The revision the branch started from, empty for a branch with no parent */
+	FString StartRevisionId;
+};
+
+static ERevisionGraphNode GetRevisionGraphNode(const FLoreBranchExplorerRevisionData& InItem, const FRevisionGraphNodeContext& InContext)
+{
+	// The branch point takes priority, as any other state belongs to the branch rather than to the parent it sits on
+	if (!InContext.StartRevisionId.IsEmpty() && InItem.Id == InContext.StartRevisionId)
+	{
+		return ERevisionGraphNode::Start;
+	}
+
+	const bool bIsSynced = !InContext.SyncedRevisionId.IsEmpty() && InItem.Id == InContext.SyncedRevisionId;
+	if (bIsSynced && InContext.bShowsWorkingState)
+	{
+		if (InContext.bHasConflicts)
+		{
+			return ERevisionGraphNode::Conflicted;
+		}
+		if (InContext.bIsRewound)
+		{
+			return ERevisionGraphNode::Rewound;
+		}
+		if (InContext.bHasChangesToCheckIn)
+		{
+			return ERevisionGraphNode::CheckInAvailable;
+		}
+	}
+	return bIsSynced ? ERevisionGraphNode::Synced : ERevisionGraphNode::Dot;
 }
 
 /** Row of the revision history, one widget per column */
@@ -67,10 +166,7 @@ class SLoreBranchExplorerRevisionHistoryRow : public SMultiColumnTableRow<TShare
 public:
 	SLATE_BEGIN_ARGS(SLoreBranchExplorerRevisionHistoryRow) {}
 		SLATE_ARGUMENT(TSharedPtr<FLoreBranchExplorerRevisionData>, Item)
-		SLATE_ARGUMENT(EBranchHistoryStateIcon, StateIcon)
-		/** Whether the row is the revision the user rewound to, shown even when the state icon is a higher priority one */
-		SLATE_ARGUMENT_DEFAULT(bool, IsRewound) { false };
-		SLATE_ARGUMENT(FSlateColor, BranchColor)
+		SLATE_ARGUMENT(FRevisionGraphRowData, Graph)
 		SLATE_ARGUMENT(FText, Message)
 		SLATE_ARGUMENT(FText, MessageToolTip)
 		SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
@@ -79,9 +175,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		Item = InArgs._Item;
-		StateIcon = InArgs._StateIcon;
-		bIsRewound = InArgs._IsRewound;
-		BranchColor = InArgs._BranchColor;
+		Graph = InArgs._Graph;
 		Message = InArgs._Message;
 		MessageToolTip = InArgs._MessageToolTip;
 
@@ -93,23 +187,20 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
+		if (ColumnName == BranchExplorerRevisionHistoryDefs::ColumnID_Graph)
+		{
+			return MakeGraph();
+		}
+
 		TSharedRef<SWidget> ColumnContent = SNullWidget::NullWidget;
 		const FSlateColor TextColor = Item->bIsSkipped ? FSlateColor::UseSubduedForeground() : Item->bIsUnpushed ? FSlateColor(FStyleColors::AccentOrange) : FSlateColor::UseForeground();
 		FMargin CellPadding(4.f, 0.f);
 
-		if (ColumnName == BranchExplorerRevisionHistoryDefs::ColumnID_Graph)
-		{
-			ColumnContent = MakeStateIcon();
-			// The rewound pill reaches the revision cell, padding is dropped on both sides to keep the icon centered
-			if (bIsRewound)
-			{
-				CellPadding = FMargin(0.f);
-			}
-		}
-		else if (ColumnName == BranchExplorerRevisionHistoryDefs::ColumnID_Revision)
+		if (ColumnName == BranchExplorerRevisionHistoryDefs::ColumnID_Revision)
 		{
 			ColumnContent = MakeRevisionNumber(TextColor);
-			if (bIsRewound)
+			// Continues the rewound pill the graph cell starts
+			if (Graph.bIsRewound)
 			{
 				CellPadding.Left = 0.f;
 			}
@@ -162,111 +253,42 @@ public:
 	}
 
 private:
-	/** Composes the state glyph over the connectors that join it to the neighbor rows */
-	TSharedRef<SWidget> MakeStateIcon() const
+	/** Lanes and node of the row, layered in a 26px box per lane */
+	TSharedRef<SWidget> MakeGraph() const
 	{
-		const ISlateStyle& RevisionControlStyle = FRevisionControlStyleManager::Get();
-		const bool bHasOlderRevisionBelow = StateIcon != EBranchHistoryStateIcon::BranchPoint && Item->Number != 1;
+		using namespace BranchExplorerRevisionHistoryDefs;
 
+		const ISlateStyle& RevisionControlStyle = FRevisionControlStyleManager::Get();
 		TSharedRef<SOverlay> Overlay = SNew(SOverlay);
-		const auto AddImage = [&Overlay, &RevisionControlStyle](FName BrushName, const FSlateColor& Color)
+		// The topmost image under the mouse shows its tooltip, so nodes win over lanes; an empty tooltip shows nothing
+		const auto AddImage = [&Overlay, &RevisionControlStyle](float InLeft, FName InBrushName, const FSlateColor& InColor, const FText& InToolTip)
 			{
 				Overlay->AddSlot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(InLeft, 0.f, 0.f, 0.f)
 				[
 					SNew(SImage)
-					.Image(RevisionControlStyle.GetBrush(BrushName))
-					.ColorAndOpacity(Color)
+					.Image(RevisionControlStyle.GetBrush(InBrushName))
+					.ColorAndOpacity(InColor)
+					.ToolTipText(InToolTip)
 				];
 			};
 
-		switch (StateIcon)
+		const float NodeLeft = Graph.bIsStart ? ParentLaneLeft : LaneLeft;
+
+		if (Graph.bIsRewound)
 		{
-		case EBranchHistoryStateIcon::BranchPoint:
-			// Rows run newest first; the index is only known once the row is placed in the list
+			// Starts behind the node and runs to the cell edge, where the revision cell continues it
+			static const FSlateRoundedBoxBrush RewoundPillLeftBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2f(13.f, 19.f));
+			static const FSlateRoundedBoxBrush RewoundPillFillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0.f, 0.f), FVector2f(1.f, 19.f));
 			Overlay->AddSlot()
-			[
-				SNew(SImage)
-				.Image(RevisionControlStyle.GetBrush("RevisionControl.TailUp"))
-				.ColorAndOpacity(BranchColor)
-				.Visibility_Lambda(
-					[this]()
-					{
-						return IndexInList > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-			];
-			AddImage("RevisionControl.Circle", BranchColor);
-			AddImage("RevisionControl.BranchGlyph", FLinearColor::White);
-			break;
-		case EBranchHistoryStateIcon::Conflicted:
-			if (bHasOlderRevisionBelow)
-			{
-				AddImage("RevisionControl.TailDown", BranchColor);
-			}
-			AddImage("RevisionControl.ConflictedState", FLinearColor::FromSRGBColor(FColor::FromHex("#FFB800")));
-			break;
-		case EBranchHistoryStateIcon::CheckInAvailable:
-			if (bHasOlderRevisionBelow)
-			{
-				AddImage("RevisionControl.TailDown", BranchColor);
-			}
-			AddImage("RevisionControl.CheckInAvailable", FLinearColor::FromSRGBColor(FColor::FromHex("#13AFF0")));
-			break;
-		case EBranchHistoryStateIcon::Rewound:
-			if (bHasOlderRevisionBelow)
-			{
-				AddImage("RevisionControl.TailDown", BranchColor);
-			}
-			AddImage("RevisionControl.Rewound", BranchColor);
-			break;
-		case EBranchHistoryStateIcon::CheckCircle:
-			if (bHasOlderRevisionBelow)
-			{
-				AddImage("RevisionControl.TailDown", BranchColor);
-			}
-			AddImage("RevisionControl.Circle", BranchColor);
-			AddImage("RevisionControl.CheckGlyph", FLinearColor::White);
-			break;
-		case EBranchHistoryStateIcon::RemoteHead:
-			AddImage("RevisionControl.VerticalLineEnd", BranchColor);
-			break;
-		case EBranchHistoryStateIcon::Skipped:
-			AddImage("RevisionControl.VerticalLineDashed", FLinearColor::White);
-			break;
-		case EBranchHistoryStateIcon::Boundary:
-			AddImage("RevisionControl.LineCircle", BranchColor);
-			break;
-		case EBranchHistoryStateIcon::SequenceStart:
-			AddImage("RevisionControl.VerticalLineStart", BranchColor);
-			break;
-		case EBranchHistoryStateIcon::VerticalLine:
-			AddImage("RevisionControl.VerticalLine", BranchColor);
-			break;
-		case EBranchHistoryStateIcon::None:
-			break;
-		}
-
-		// Keeps the brushes at their native size instead of stretching across the column
-		TSharedRef<SWidget> Icon = SNew(SBox)
-			.HAlign(HAlign_Center)
-			[
-				Overlay
-			];
-
-		if (!bIsRewound)
-		{
-			return Icon;
-		}
-
-		// Rewound pill starts behind the icon and runs to the cell edge, where the revision cell continues it
-		static const FSlateRoundedBoxBrush RewoundPillLeftBrush(FStyleColors::Warning, FVector4(9.5f, 0.f, 0.f, 9.5f), FVector2f(13.f, 19.f));
-		static const FSlateRoundedBoxBrush RewoundPillFillBrush(FStyleColors::Warning, FVector4(0.f, 0.f, 0.f, 0.f), FVector2f(1.f, 19.f));
-		return SNew(SOverlay)
-			+ SOverlay::Slot()
 			.VAlign(VAlign_Center)
+			.Padding(NodeLeft, 0.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
+				.AutoWidth()
 				[
 					SNew(SImage)
 					.Image(&RewoundPillLeftBrush)
@@ -276,11 +298,70 @@ private:
 					SNew(SImage)
 					.Image(&RewoundPillFillBrush)
 				]
-			]
-			+ SOverlay::Slot()
-			[
-				Icon
 			];
+		}
+
+		if (Graph.ParentLane == ERevisionGraphParentLane::Full)
+		{
+			AddImage(ParentLaneLeft, "RevisionControl.VerticalLine", Graph.ParentColor, Graph.ParentLaneToolTip);
+		}
+		else if (Graph.ParentLane == ERevisionGraphParentLane::ToCenter)
+		{
+			AddImage(ParentLaneLeft, "RevisionControl.TailUp", Graph.ParentColor, Graph.ParentLaneToolTip);
+		}
+
+		// The start node joins the lane above through the connector; elsewhere a dot covers the lane while a ring leaves it outside its edge
+		if (Graph.bIsStart)
+		{
+			if (Graph.bHasNewer)
+			{
+				// Dashed like the lane it joins when a restore skipped the revision above
+				const bool bIsDashed = Graph.bIsSkipped || Graph.bIsNewerSkipped;
+				AddImage(ParentLaneLeft, bIsDashed ? "RevisionControl.BranchConnectorDashed" : "RevisionControl.BranchConnector", bIsDashed ? FSlateColor(FLinearColor::White) : Graph.BranchColor, Graph.StartToolTip);
+			}
+		}
+		else
+		{
+			const bool bIsDot = Graph.Node == ERevisionGraphNode::Dot;
+			if (Graph.bHasNewer)
+			{
+				const bool bIsDashed = Graph.bIsSkipped || Graph.bIsNewerSkipped;
+				AddImage(LaneLeft, bIsDashed ? "RevisionControl.LaneTopDashed" : (bIsDot ? "RevisionControl.LaneTop" : "RevisionControl.TailUp"), bIsDashed ? FSlateColor(FLinearColor::White) : Graph.BranchColor, Graph.LaneToolTip);
+			}
+			if (Graph.bHasOlder)
+			{
+				const bool bIsDashed = Graph.bIsSkipped || Graph.bIsOlderSkipped;
+				AddImage(LaneLeft, bIsDashed ? "RevisionControl.LaneBottomDashed" : (bIsDot ? "RevisionControl.LaneBottom" : "RevisionControl.TailDown"), bIsDashed ? FSlateColor(FLinearColor::White) : Graph.BranchColor, Graph.LaneToolTip);
+			}
+		}
+
+		// A glyph shares its ring's tooltip, as it covers the ring's center
+		const FText NodeToolTip = Graph.bIsStart ? Graph.StartToolTip : Graph.LaneToolTip;
+		switch (Graph.Node)
+		{
+		case ERevisionGraphNode::Dot:
+			AddImage(NodeLeft, "RevisionControl.Dot", Graph.bIsSkipped ? FSlateColor(FLinearColor::FromSRGBColor(DimmedColor)) : Graph.BranchColor, NodeToolTip);
+			break;
+		case ERevisionGraphNode::Start:
+			AddImage(NodeLeft, "RevisionControl.Circle", Graph.ParentColor, NodeToolTip);
+			AddImage(NodeLeft, "RevisionControl.BranchGlyph", FLinearColor::White, NodeToolTip);
+			break;
+		case ERevisionGraphNode::Synced:
+			AddImage(NodeLeft, "RevisionControl.Circle", Graph.BranchColor, NodeToolTip);
+			AddImage(NodeLeft, "RevisionControl.CheckGlyph", FLinearColor::White, NodeToolTip);
+			break;
+		case ERevisionGraphNode::Conflicted:
+			AddImage(NodeLeft, "RevisionControl.ConflictedState", FLinearColor::FromSRGBColor(FColor::FromHex("#FFB800")), FText::GetEmpty());
+			break;
+		case ERevisionGraphNode::CheckInAvailable:
+			AddImage(NodeLeft, "RevisionControl.CheckInAvailable", FLinearColor::FromSRGBColor(FColor::FromHex("#13AFF0")), FText::GetEmpty());
+			break;
+		case ERevisionGraphNode::Rewound:
+			AddImage(NodeLeft, "RevisionControl.Rewound", Graph.BranchColor, FText::GetEmpty());
+			break;
+		}
+
+		return Overlay;
 	}
 
 	/** Revision number, closing the rewound pill when the row is rewound */
@@ -288,9 +369,9 @@ private:
 	{
 		TSharedRef<STextBlock> Number = SNew(STextBlock)
 			.Text(FText::FromString(FString::Printf(TEXT("%" INT64_FMT), Item->Number)))
-			.ColorAndOpacity(bIsRewound ? FStyleColors::AccentBlack : InTextColor);
+			.ColorAndOpacity(Graph.bIsRewound ? FStyleColors::AccentBlack : InTextColor);
 
-		if (!bIsRewound)
+		if (!Graph.bIsRewound)
 		{
 			return Number;
 		}
@@ -311,9 +392,7 @@ private:
 	}
 
 	TSharedPtr<FLoreBranchExplorerRevisionData> Item;
-	EBranchHistoryStateIcon StateIcon = EBranchHistoryStateIcon::VerticalLine;
-	bool bIsRewound = false;
-	FSlateColor BranchColor;
+	FRevisionGraphRowData Graph;
 	FText Message;
 	FText MessageToolTip;
 };
@@ -327,6 +406,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments
 	Controller->OnBranchSynced().AddSP(this, &SLoreSourceControlBranchExplorerRevisionHistory::OnBranchSynced);
 	Controller->OnBranchHistoryChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionHistory::OnBranchHistoryChanged);
 	Controller->OnRewoundStateChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionHistory::OnRewoundStateChanged);
+	Controller->OnBranchListChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionHistory::OnBranchListChanged);
 
 	HeaderColumnStyle = FAppStyle::Get().GetWidgetStyle<FTableColumnHeaderStyle>("TableView.Header.Column");
 	HeaderColumnStyle.SetNormalBrush(FSlateColorBrush(FStyleColors::Panel));
@@ -375,7 +455,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments
 						.Style(&HeaderRowStyle)
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Graph)
 						.DefaultLabel(LOCTEXT("ColumnLabel_Graph", "Graph"))
-						.FixedWidth(60.f)
+						.FixedWidth(121.f)
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Revision)
 						.DefaultLabel(LOCTEXT("ColumnLabel_Revision", "Revision No."))
 						.FixedWidth(100.f)
@@ -410,6 +490,7 @@ SLoreSourceControlBranchExplorerRevisionHistory::~SLoreSourceControlBranchExplor
 		Controller->OnBranchSynced().RemoveAll(this);
 		Controller->OnBranchHistoryChanged().RemoveAll(this);
 		Controller->OnRewoundStateChanged().RemoveAll(this);
+		Controller->OnBranchListChanged().RemoveAll(this);
 	}
 }
 
@@ -417,7 +498,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Tick(const FGeometry& Allo
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	// Polled as no event reports conflicts or pending changes, the rows are rebuilt so the local revision's icon follows
+	// Polled as no event reports conflicts or pending changes, the rows are rebuilt so the local revision's node follows
 	const bool bNewHasConflicts = Controller->GetNumConflictsRemaining() > 0;
 	const bool bNewHasChangesToCheckIn = Controller->IsRepositoryModified(Controller->GetRepositoryRoot());
 	if (bNewHasConflicts != bHasConflicts || bNewHasChangesToCheckIn != bHasChangesToCheckIn)
@@ -526,71 +607,77 @@ bool SLoreSourceControlBranchExplorerRevisionHistory::IsShown() const
 
 TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionHistory::OnGenerateRow(TSharedPtr<FLoreBranchExplorerRevisionData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
 {
+	using namespace BranchExplorerRevisionHistoryDefs;
+
 	const FString RepositoryRoot = Controller->GetRepositoryRoot();
 	const FString BranchId = GetBranchId();
 	const TSharedPtr<FLoreBranchExplorerBranchData> BranchData = Controller->GetBranchData(BranchId);
+	const bool bHasParent = BranchData.IsValid() && BranchData->HasParent();
 	const bool bIsBranchPoint = BranchData.IsValid() && InItem->Id == BranchData->BranchPoint;
 
-	FString SyncedRevisionId;
-	uint64 SyncedRevisionNumber = 0;
-	const bool bIsCurrentBranch = GetSyncedRevision(SyncedRevisionId, SyncedRevisionNumber);
-
-	// A synced revision can also be listed in another branch's history, where it must not place us on that branch
-	const bool bIsSyncedRevision = bIsCurrentBranch && InItem->Id == SyncedRevisionId;
-	// The history is fetched from the branch head, so the first row is the head
-	const bool bIsHead = !Items.IsEmpty() && Items[0] == InItem;
-	// Revision numbers only compare within a branch; the one row from the parent, the branch point, is older anyway
-	const bool bIsAheadOfSyncedRevision = bIsCurrentBranch && SyncedRevisionNumber > 0 && static_cast<uint64>(InItem->Number) > SyncedRevisionNumber;
-
-	EBranchHistoryStateIcon StateIcon = EBranchHistoryStateIcon::VerticalLine;
-	bool bIsRewound = false;
-	if (bIsBranchPoint && !bIsSyncedRevision)
+	FRevisionGraphNodeContext NodeContext;
+	if (GetSyncedRevision(NodeContext.SyncedRevisionId))
 	{
-		StateIcon = EBranchHistoryStateIcon::BranchPoint;
+		NodeContext.bShowsWorkingState = BranchId == Controller->GetLocalBranchId(RepositoryRoot);
+		NodeContext.bIsRewound = Controller->IsRewound();
 	}
-	else if (bIsSyncedRevision)
+	NodeContext.bHasConflicts = bHasConflicts;
+	NodeContext.bHasChangesToCheckIn = bHasChangesToCheckIn;
+	if (bHasParent)
 	{
-		StateIcon = EBranchHistoryStateIcon::CheckCircle;
+		NodeContext.StartRevisionId = BranchData->BranchPoint;
+	}
 
-		// Working state is shown on the local branch, which changes are checked in to, so a personal branch keeps its check
-		if (BranchId == Controller->GetLocalBranchId(RepositoryRoot))
+	FRevisionGraphRowData Graph;
+	Graph.Node = GetRevisionGraphNode(*InItem, NodeContext);
+	Graph.bIsSkipped = InItem->bIsSkipped;
+	Graph.bIsStart = InItem->Id == NodeContext.StartRevisionId;
+	// Like the node, the rewound pill gives way to the branch point
+	Graph.bIsRewound = !Graph.bIsStart && NodeContext.bShowsWorkingState && NodeContext.bIsRewound && InItem->Id == NodeContext.SyncedRevisionId;
+
+	// Rows run newest first, so the neighbors in the list are the adjacent revisions
+	const int32 ItemIndex = Items.Find(InItem);
+	Graph.bHasNewer = ItemIndex > 0;
+	Graph.bIsNewerSkipped = Graph.bHasNewer && Items[ItemIndex - 1]->bIsSkipped;
+	// Older revisions may not be loaded yet; the lane ends at revision 1, or at the start of a child branch
+	Graph.bHasOlder = !Graph.bIsStart && InItem->Number != 1;
+	Graph.bIsOlderSkipped = ItemIndex != INDEX_NONE && Items.IsValidIndex(ItemIndex + 1) && Items[ItemIndex + 1]->bIsSkipped;
+
+	const bool bIsArchived = BranchData.IsValid() && BranchData->bDeletedRemote;
+	bIsLaneArchived = bIsArchived;
+	bIsParentLaneArchived = false;
+	Graph.BranchColor = bIsArchived ? FSlateColor(FLinearColor::FromSRGBColor(DimmedColor)) : GetLaneColor(BranchData, BranchId);
+
+	const FText BranchName = Controller->GetBranchDisplayName(RepositoryRoot, BranchId);
+	Graph.LaneToolTip = bHasParent ? FText::Format(LOCTEXT("ChildBranchToolTip", "Child branch: {0}"), BranchName) : BranchName;
+	if (bHasParent)
+	{
+		// Until the start row is loaded, the parent lane runs on past the last row
+		const int32 StartIndex = Items.IndexOfByPredicate([&NodeContext](const TSharedPtr<FLoreBranchExplorerRevisionData>& InOther)
+			{
+				return InOther->Id == NodeContext.StartRevisionId;
+			});
+		if (StartIndex == INDEX_NONE || ItemIndex < StartIndex)
 		{
-			bIsRewound = Controller->IsRewound();
-			if (bHasConflicts)
-			{
-				StateIcon = EBranchHistoryStateIcon::Conflicted;
-			}
-			else if (bIsRewound)
-			{
-				StateIcon = EBranchHistoryStateIcon::Rewound;
-			}
-			else if (bHasChangesToCheckIn)
-			{
-				StateIcon = EBranchHistoryStateIcon::CheckInAvailable;
-			}
+			Graph.ParentLane = ERevisionGraphParentLane::Full;
 		}
-	}
-	else if (!bIsCurrentBranch && bIsHead)
-	{
-		StateIcon = EBranchHistoryStateIcon::RemoteHead;
-	}
-	else if (bIsAheadOfSyncedRevision)
-	{
-		StateIcon = EBranchHistoryStateIcon::None;
-	}
-	else if (InItem->bIsSkipped)
-	{
-		StateIcon = EBranchHistoryStateIcon::Skipped;
-	}
-	else
-	{
-		// Rows run newest first, so the neighbors in the list are the adjacent revisions
-		const int32 ItemIndex = Items.Find(InItem);
-		const bool bIsNewerSkipped = Items.IsValidIndex(ItemIndex - 1) && Items[ItemIndex - 1]->bIsSkipped;
-		const bool bIsOlderSkipped = ItemIndex != INDEX_NONE && Items.IsValidIndex(ItemIndex + 1) && Items[ItemIndex + 1]->bIsSkipped;
-		if (bIsNewerSkipped || bIsOlderSkipped)
+		else if (ItemIndex == StartIndex)
 		{
-			StateIcon = EBranchHistoryStateIcon::Boundary;
+			Graph.ParentLane = ERevisionGraphParentLane::ToCenter;
+		}
+
+		const TSharedPtr<FLoreBranchExplorerBranchData> ParentData = Controller->GetBranchData(BranchData->ParentId);
+		const FText ParentName = Controller->GetBranchDisplayName(RepositoryRoot, BranchData->ParentId);
+		const bool bIsParentArchived = ParentData.IsValid() && ParentData->bDeletedRemote;
+		bIsParentLaneArchived = bIsParentArchived;
+		Graph.ParentColor = bIsParentArchived ? FSlateColor(FLinearColor::FromSRGBColor(DimmedColor)) : GetLaneColor(ParentData, BranchData->ParentId);
+		Graph.ParentLaneToolTip = FText::Format(LOCTEXT("ParentBranchToolTip", "Parent branch: {0}"), ParentName);
+		if (Graph.bIsStart)
+		{
+			Graph.StartToolTip = FText::Format(
+				LOCTEXT("StartToolTip", "{0}\nBranched from: {1}"),
+				Controller->FormatRevisionRef(BranchName, static_cast<uint64>(InItem->Number), bIsArchived),
+				Controller->FormatRevisionRef(ParentName, static_cast<uint64>(InItem->Number), bIsParentArchived));
 		}
 	}
 
@@ -614,21 +701,15 @@ TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionHistory::OnGenerat
 		Message = FText::FromString(SingleLineMessage);
 	}
 
-	const FSlateColor BranchColor = BranchData.IsValid() && BranchData->IsPersonal()
-		? FSlateColor(FLinearColor::FromSRGBColor(FColor::FromHex("#40576F")))
-		: BranchExplorerRevisionHistoryDefs::GetBranchColor(BranchId);
-
 	return SNew(SLoreBranchExplorerRevisionHistoryRow, InOwnerTable)
 		.Item(InItem)
-		.StateIcon(StateIcon)
-		.IsRewound(bIsRewound)
-		.BranchColor(BranchColor)
+		.Graph(Graph)
 		.Message(Message)
 		.MessageToolTip(MessageToolTip)
 		.Style(&RowStyle);
 }
 
-bool SLoreSourceControlBranchExplorerRevisionHistory::GetSyncedRevision(FString& OutRevisionId, uint64& OutRevisionNumber) const
+bool SLoreSourceControlBranchExplorerRevisionHistory::GetSyncedRevision(FString& OutRevisionId) const
 {
 	const FString RepositoryRoot = Controller->GetRepositoryRoot();
 	const FString BranchId = GetBranchId();
@@ -636,13 +717,11 @@ bool SLoreSourceControlBranchExplorerRevisionHistory::GetSyncedRevision(FString&
 	if (BranchId == Controller->GetBranchId(RepositoryRoot))
 	{
 		OutRevisionId = Controller->GetRevisionId(RepositoryRoot);
-		OutRevisionNumber = Controller->GetRevisionNumber(OutRevisionId);
 		return true;
 	}
 	if (BranchId == Controller->GetLocalBranchId(RepositoryRoot))
 	{
 		OutRevisionId = Controller->GetCurrentLocalRevisionId(RepositoryRoot);
-		OutRevisionNumber = Controller->GetRevisionNumber(OutRevisionId);
 		return true;
 	}
 	return false;
@@ -656,8 +735,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::SelectDefaultRevision()
 	}
 
 	FString SyncedRevisionId;
-	uint64 SyncedRevisionNumber = 0;
-	GetSyncedRevision(SyncedRevisionId, SyncedRevisionNumber);
+	GetSyncedRevision(SyncedRevisionId);
 
 	const TSharedPtr<FLoreBranchExplorerRevisionData>* SyncedItem = Items.FindByPredicate([&SyncedRevisionId](const TSharedPtr<FLoreBranchExplorerRevisionData>& InItem)
 	{
@@ -770,6 +848,19 @@ void SLoreSourceControlBranchExplorerRevisionHistory::OnRewoundStateChanged(cons
 	ListView->RebuildList();
 }
 
+void SLoreSourceControlBranchExplorerRevisionHistory::OnBranchListChanged(const FString& InRepositoryRoot)
+{
+	// Archiving or unarchiving either branch the lanes draw changes their color, which is set when a row is built
+	const TSharedPtr<FLoreBranchExplorerBranchData> BranchData = Controller->GetBranchData(GetBranchId());
+	const TSharedPtr<FLoreBranchExplorerBranchData> ParentData = BranchData.IsValid() && BranchData->HasParent() ? Controller->GetBranchData(BranchData->ParentId) : nullptr;
+	const bool bNewIsLaneArchived = BranchData.IsValid() && BranchData->bDeletedRemote;
+	const bool bNewIsParentLaneArchived = ParentData.IsValid() && ParentData->bDeletedRemote;
+	if (!Items.IsEmpty() && (bNewIsLaneArchived != bIsLaneArchived || bNewIsParentLaneArchived != bIsParentLaneArchived))
+	{
+		ListView->RebuildList();
+	}
+}
+
 TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionHistory::MakeArchivedBranchBanner()
 {
 	return SNew(SBorder)
@@ -875,7 +966,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::OnBranchHistoryChanged(con
 
 	bPageRequestInFlight = false;
 	bReachedLastRevision = false;
-	// Cached revisions would keep their rows, whose state icon may be outdated
+	// Cached revisions would keep their rows, whose graph cell may be outdated
 	ListView->RebuildList();
 
 	// The default follows the synced revision as pages load in, until the user picks another one in this branch

@@ -56,6 +56,9 @@ public:
 	/** While only local branches are listed, personal branch owners are only partially known, so the filters are disabled */
 	static bool IsBranchListLocalOnly();
 
+	/** Archived branches are only listed while the user is on, viewing or chose to show them, or one of their descendants */
+	bool ShouldShowBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const;
+
 private:
 	/** The consolidated view only shows the tree in the open Branch Selector */
 	bool IsBranchTreeShown() const;
@@ -100,7 +103,6 @@ private:
 	bool IsCurrentLocalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData);
 	bool IsCurrentPersonalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData);
 	bool ShouldShowPersonalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const;
-	bool ShouldShowBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const;
 	bool HasChildBranches(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranch) const;
 	void GenerateChildItems(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, TArray<TSharedPtr<FLoreBranchExplorerBranchData>>& BranchChildren);
 	void SortChildItems(TArray<TSharedPtr<FLoreBranchExplorerBranchData>>& UnorderedChildren);

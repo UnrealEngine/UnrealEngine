@@ -30,6 +30,7 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -430,6 +431,9 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments
 	check(Controller.IsValid());
 	DetailsController = Controller->GetRevisionDetailsController();
 	OnShowRevisionInOtherViewDelegate = InArgs._OnShowRevisionInOtherView;
+	OnFollowRevisionLinkDelegate = InArgs._OnFollowRevisionLink;
+	BackToolTip = InArgs._BackToolTip;
+	OnGoBackDelegate = InArgs._OnGoBack;
 
 	FilesStatusEntry = MakeShared<FLoreBranchExplorerRevisionDetailsEntry>();
 	FilesStatusEntry->Type = ELoreBranchExplorerRevisionDetailsEntryType::FilesStatus;
@@ -447,9 +451,7 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SHeaderRow)
-				+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_Title)
-				.DefaultLabel(LOCTEXT("Header", "Revision Details"))
+				MakeHeader()
 			]
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
@@ -518,6 +520,79 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Tick(const FGeometry& Allo
 void SLoreSourceControlBranchExplorerRevisionDetails::RefreshDetails()
 {
 	bIsDetailsRequestPending = true;
+}
+
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeHeader()
+{
+	static const FHeaderRowStyle HeaderStyle = FHeaderRowStyle(FAppStyle::Get().GetWidgetStyle<FHeaderRowStyle>("TableView.Header"))
+		.SetHorizontalSeparatorThickness(1.f);
+
+	// Only the foreground reacts to hover, with no background
+	static const FButtonStyle BackButtonStyle = FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+		.SetNormalForeground(FStyleColors::Foreground)
+		.SetHoveredForeground(FStyleColors::ForegroundHover)
+		.SetPressedForeground(FStyleColors::ForegroundHover)
+		.SetNormalPadding(FMargin(0.f))
+		.SetPressedPadding(FMargin(0.f));
+
+	return SNew(SHeaderRow)
+		.Style(&HeaderStyle)
+		+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_Title)
+		.HeaderContentPadding(FMargin(12.f, 0.f))
+		.HeaderContent()
+		[
+			// With the separator below, 32px tall
+			SNew(SBox)
+			.HeightOverride(31.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Header", "Revision Details"))
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(&BackButtonStyle)
+					.ContentPadding(FMargin(0.f))
+					.Visibility_Lambda([this]() { return BackToolTip.Get().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+					.ToolTipText(BackToolTip)
+					.OnClicked_Lambda([this]()
+					{
+						OnGoBackDelegate.ExecuteIfBound();
+						return FReply::Handled();
+					})
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.ArrowLeft"))
+							.DesiredSizeOverride(FVector2D(14.f, 14.f))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("Back", "Back"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				]
+			]
+		];
 }
 
 TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeTitle()
@@ -704,6 +779,11 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
+		[
+			MakeBranchedFrom()
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		.Padding(0.f, 8.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)
@@ -744,6 +824,102 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary
 				[
 					SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("GenericCommands.Copy"))
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeBranchedFrom()
+{
+	// Revision History lists the branch point among a child branch's revisions, where it stands for the start of the branch
+	const TSharedPtr<FLoreBranchExplorerBranchData> ShownBranch = Controller->GetBranchData(BranchId);
+	if (!Revision.IsValid() || !ShownBranch.IsValid() || !ShownBranch->HasParent() || ShownBranch->BranchPoint != Revision->Id)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Ancestors are listed even when archived, so a missing parent means its info couldn't be fetched
+	const TSharedPtr<FLoreBranchExplorerBranchData> ParentBranch = Controller->GetBranchData(ShownBranch->ParentId);
+	if (!ParentBranch.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	static const FHyperlinkStyle LinkStyle = []()
+	{
+		FHyperlinkStyle Style = FAppStyle::Get().GetWidgetStyle<FHyperlinkStyle>("HoverOnlyHyperlink");
+		Style.TextStyle
+			.SetFont(FAppStyle::Get().GetFontStyle("SmallFont"))
+			.SetColorAndOpacity(FSlateColor::UseForeground());
+		Style.UnderlineStyle.Hovered.TintColor = FStyleColors::ForegroundHover;
+		return Style;
+	}();
+
+	// Read on every paint, as the parent can be archived or unarchived while its branch point is shown
+	const auto GetParentRef =[this, ParentBranchId = ParentBranch->Id, RevisionNumber = static_cast<uint64>(Revision->Number)]()
+	{
+		const TSharedPtr<FLoreBranchExplorerBranchData> Parent = Controller->GetBranchData(ParentBranchId);
+		return Controller->FormatRevisionRef(
+			Controller->GetBranchDisplayName(Controller->GetRepositoryRoot(), ParentBranchId),
+			RevisionNumber,
+			Parent.IsValid() && Parent->bDeletedRemote);
+	};
+
+	const TSharedRef<SHyperlink> ParentLink = SNew(SHyperlink)
+		.Style(&LinkStyle)
+		.Text_Lambda(GetParentRef)
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.ToolTipText_Lambda([this, GetParentRef]()
+		{
+			return Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory
+				? FText::Format(LOCTEXT("BranchedFrom_HistoryToolTip", "View {0} in Revision History"), GetParentRef())
+				: FText::Format(LOCTEXT("BranchedFrom_GraphToolTip", "View {0} in Branch Graph"), GetParentRef());
+		})
+		.OnNavigate_Lambda([this, ParentBranchId = ParentBranch->Id, BranchPointId = Revision->Id]()
+		{
+			OnFollowRevisionLinkDelegate.ExecuteIfBound(ParentBranchId, BranchPointId);
+		});
+
+	const FSlateFontInfo SmallFont = FAppStyle::Get().GetFontStyle("SmallFont");
+	return SNew(SBox)
+		.Padding(FMargin(0.f, 4.f, 0.f, 0.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.BranchList.Branch"))
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("BranchedFrom_Label", "Branched from:"))
+				.Font(SmallFont)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+			// Shrinks rather than grows, so a long name ends in an ellipsis and the link stays as wide as its text
+			+ SHorizontalBox::Slot()
+			.FillContentWidth(0.f, 1.f)
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SBorder)
+				.BorderImage(FStyleDefaults::GetNoBrush())
+				.Padding(0.f)
+				.ForegroundColor_Lambda([WeakParentLink = TWeakPtr<SHyperlink>(ParentLink)]()
+				{
+					const TSharedPtr<SHyperlink> Link = WeakParentLink.Pin();
+					return Link.IsValid() && Link->IsHovered() ? FStyleColors::ForegroundHover : FStyleColors::Foreground;
+				})
+				[
+					ParentLink
 				]
 			]
 		];
@@ -1035,6 +1211,12 @@ void SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionSelected(const F
 
 		// The details are the list's first entry, so the new revision starts with them in view
 		ListView->ScrollToTop();
+	}
+
+	// Rebuilt even for the same revision, as the branch point only links its parent when shown from the child branch
+	if (InBranchId != BranchId)
+	{
+		Revision.Reset();
 	}
 
 	BranchId = InBranchId;

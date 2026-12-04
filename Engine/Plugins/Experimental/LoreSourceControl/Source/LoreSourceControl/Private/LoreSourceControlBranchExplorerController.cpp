@@ -818,6 +818,14 @@ public:
 		return LoreSourceControlCached::GetRevisionNumber(InRevisionId);
 	}
 
+	virtual FText FormatRevisionRef(const FText& InBranchName, uint64 InNumber, bool bInIsArchived) const override
+	{
+		const FText Number = FText::AsNumber(InNumber, &FNumberFormattingOptions::DefaultNoGrouping());
+		return bInIsArchived
+			? FText::Format(LOCTEXT("ArchivedRevisionRef", "[Archived] {0}@{1}"), InBranchName, Number)
+			: FText::Format(LOCTEXT("RevisionRef", "{0}@{1}"), InBranchName, Number);
+	}
+
 	virtual bool IsRewound() const override
 	{
 		return bIsRewound;

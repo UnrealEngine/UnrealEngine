@@ -205,6 +205,13 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.Circle", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Circle", CoreStyleConstants::Icon26x26));
 	Set("RevisionControl.TailUp", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_TailUp", CoreStyleConstants::Icon26x26));
 	Set("RevisionControl.TailDown", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_TailDown", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.Dot", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Dot", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.LaneTop", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_LaneTop", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.LaneBottom", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_LaneBottom", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.LaneTopDashed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_LaneTopDashed", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.LaneBottomDashed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_LaneBottomDashed", CoreStyleConstants::Icon26x26));
+	Set("RevisionControl.BranchConnector", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchConnector", FVector2f(57.f, 26.f)));
+	Set("RevisionControl.BranchConnectorDashed", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_BranchConnectorDashed", FVector2f(57.f, 26.f)));
 
 	Set("RevisionControl.File", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_File", CoreStyleConstants::Icon6x8));
 	Set("RevisionControl.DiskSize", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_DiskSize", CoreStyleConstants::Icon8x8));
