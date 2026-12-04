@@ -114,15 +114,6 @@ FAutoConsoleVariableRef CVarWaitForSoundWaveToLoad(
 	TEXT("0: Attempt to play back, 1: Wait for load."),
 	ECVF_Default);
 
-static int32 EnforceWaveInstanceSourceBindingCvar = 1;
-FAutoConsoleVariableRef CVarEnforceWaveInstanceSourceBinding(
-	TEXT("au.EnforceWaveInstanceSourceBinding"),
-	EnforceWaveInstanceSourceBindingCvar,
-	TEXT("Whether a wave instance and the sound source rendering it are kept strictly bound to each other.\n")
-	TEXT("Just for rollback if needed; this is expected to be forced to 1 and removed soon.\n")
-	TEXT("0: Legacy behaviour, 1: Enforce the binding."),
-	ECVF_Default);
-
 static int32 UseLegacyAzimuthCvar = 0;
 FAutoConsoleVariableRef CVarUseLegacyAzimuth(
 	TEXT("au.UseLegacyAzimuth"),
@@ -4679,11 +4670,6 @@ void FAudioDevice::StopOldestStoppingSource()
 	check(FreeSources.Num() > 0);
 }
 
-bool FAudioDevice::IsWaveInstanceSourceBindingEnforced()
-{
-	return EnforceWaveInstanceSourceBindingCvar != 0;
-}
-
 void FAudioDevice::BindSource(FSoundSource* Source, FWaveInstance* WaveInstance)
 {
 	check(Source);
@@ -4717,19 +4703,11 @@ void FAudioDevice::UnbindSource(FSoundSource* Source)
 	}
 }
 
-void FAudioDevice::ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance)
+void FAudioDevice::ReleaseBoundSource(FSoundSource* Source, FWaveInstance* WaveInstance)
 {
-	// Unbind before StopNow() so the profiler trace guard inside StopNow() skips the dangling pointer.
-	if (IsWaveInstanceSourceBindingEnforced())
-	{
-		ensure(Source->WaveInstance == WaveInstance);
-		UnbindSource(Source);
-	}
-	else
-	{
-		Source->WaveInstance = nullptr;
-		WaveInstanceSourceMap.Remove(WaveInstance);
-	}
+	// Unbind before StopNow() so StopNow() runs with no WaveInstance and the profiler trace inside it skips it.
+	ensure(Source->WaveInstance == WaveInstance);
+	UnbindSource(Source);
 
 	Source->StopNow();
 	FreeSources.AddUnique(Source);
@@ -4737,9 +4715,9 @@ void FAudioDevice::ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveI
 
 void FAudioDevice::ReleaseOrphanedWaveInstances(FActiveSound& ActiveSound)
 {
-	// A wave instance outliving its owner leaves a dangling ActiveSound back-pointer that no
-	// pointer-keyed staleness check can see. Stop the voice and delete the instance while the
-	// owner is still alive, matching the stop-then-delete FActiveSound::Stop already does.
+	// A wave instance outliving its owner would leave a dangling ActiveSound back-pointer. Stop
+	// the voice and delete the instance while the owner is still alive, matching the
+	// stop-then-delete FActiveSound::Stop already does.
 	TArray<UPTRINT> ToDelete;
 	for (const TPair<UPTRINT, FWaveInstance*>& WaveInstanceIt : ActiveSound.GetWaveInstances())
 	{
@@ -4748,7 +4726,7 @@ void FAudioDevice::ReleaseOrphanedWaveInstances(FActiveSound& ActiveSound)
 			if (FSoundSource* Source = WaveInstanceSourceMap.FindRef(WaveInstance))
 			{
 				UE_LOGF(LogAudio, Warning, "Releasing voice for wave instance outliving its active sound '%ls'.", *ActiveSound.GetOwnerName());
-				ReleaseStaleSource(Source, WaveInstance);
+				ReleaseBoundSource(Source, WaveInstance);
 			}
 		}
 
@@ -4795,14 +4773,6 @@ void FAudioDevice::StopSources(TArray<FWaveInstance*>& WaveInstances, int32 Firs
 
 		if (FWaveInstance* WaveInstance = Source->WaveInstance)
 		{
-			// If an initialized source no longer maps back to itself, its owning sound was torn down and
-			// WaveInstance is dangling: tear it down without dereferencing it (pointer-keyed lookup).
-			if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
-			{
-				ReleaseStaleSource(Source, WaveInstance);
-				continue;
-			}
-
 			// If we need to stop this sound due to max concurrency (i.e. it was quietest in a concurrency group)
 			if (WaveInstance->ShouldStopDueToMaxConcurrency() || Source->LastUpdate != CurrentTick)
 			{
@@ -4864,8 +4834,6 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 
 	TArray<USoundWave*> StartingSoundWaves;
 
-	const bool bEnforceBinding = IsWaveInstanceSourceBindingEnforced();
-
 	// Start sources as needed.
 	for (int32 InstanceIndex = FirstActiveIndex; InstanceIndex < WaveInstances.Num(); InstanceIndex++)
 	{
@@ -4904,10 +4872,7 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 				StartingSoundWaves.AddUnique(WaveData);
 
 				// Commit the source to this wave instance for the whole preparation window.
-				if (bEnforceBinding)
-				{
-					BindSource(Source, WaveInstance);
-				}
+				BindSource(Source, WaveInstance);
 
 				// Prepare for initialization...
 				bool bSuccess = false;
@@ -4945,15 +4910,7 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					}
 				}
 
-				if (bSuccess)
-				{
-					if (!bEnforceBinding)
-					{
-						// Associate wave instance with it which is used earlier in this function.
-						WaveInstanceSourceMap.Add(WaveInstance, Source);
-					}
-				}
-				else
+				if (!bSuccess)
 				{
 					// If we failed, then we need to stop the wave instance and add the source back to the free list
 					// This can happen if e.g. the USoundWave pointed to by the WaveInstance is not a valid sound file.
@@ -4961,17 +4918,8 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					UE_LOGF(LogAudio, Log, "Failed to start sound source for %ls", (WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN") );
 					AddSoundToStop(WaveInstance->ActiveSound);
 					WaveInstance->StopWithoutNotification();
-					if (bEnforceBinding)
-					{
-						UnbindSource(Source);
-						FreeSources.AddUnique(Source);
-					}
-					else
-					{
-						Source->WaveInstance = nullptr;
-						FreeSources.Add(Source);
-						WaveInstanceSourceMap.Remove(WaveInstance);
-					}
+					UnbindSource(Source);
+					FreeSources.AddUnique(Source);
 				}
 			}
 			else // Source is valid
@@ -4996,10 +4944,7 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					{
 						// If were ready to call init but failed, then we need to add the source and stop with notification
 						WaveInstance->StopWithoutNotification();
-						if (IsWaveInstanceSourceBindingEnforced())
-						{
-							UnbindSource(Source);
-						}
+						UnbindSource(Source);
 						FreeSources.Add(Source);
 					}
 				}
@@ -5245,15 +5190,6 @@ void FAudioDevice::Update(bool bGameTicking)
 		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
 		{
 			FSoundSource* Source = Sources[SourceIndex];
-			// Same stale-pointer guard as StopSources
-			if (FWaveInstance* WaveInstance = Source->WaveInstance)
-			{
-				if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
-				{
-					ReleaseStaleSource(Source, WaveInstance);
-					continue;
-				}
-			}
 			// Source has finished playing (it's one shot)
 			if (Source->IsFinished())
 			{
@@ -7282,23 +7218,6 @@ void FAudioDevice::Flush(UWorld* WorldToFlush, bool bClearActivatedReverb)
 
 	if (WorldToFlush == nullptr)
 	{
-		// Abandon any source whose WaveInstance was already freed during teardown before the loop
-		// below dereferences it (via ActiveSound, or WaveData inside FSoundSource::Stop). Same stale-
-		// pointer guard as StopSources; the pointer-keyed lookup never dereferences the dangling
-		// WaveInstance, and StopNow() with a null WaveInstance is safe (leaves source NotInitialized
-		// so Stop() below no-ops).
-		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
-		{
-			FSoundSource* Source = Sources[SourceIndex];
-			if (FWaveInstance* WaveInstance = Source->WaveInstance)
-			{
-				if (Source->IsInitialized() && WaveInstanceSourceMap.FindRef(WaveInstance) != Source)
-				{
-					ReleaseStaleSource(Source, WaveInstance);
-				}
-			}
-		}
-
 		// Make sure sounds are fully stopped.
 		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); SourceIndex++)
 		{

@@ -515,17 +515,8 @@ void FSoundSource::Stop()
 		NotifyPlaybackData();
 
 		check(AudioDevice);
-		if (FAudioDevice::IsWaveInstanceSourceBindingEnforced())
-		{
-			AudioDevice->UnbindSource(this);
-			StoppingWaveInstance->NotifyFinished(true);
-		}
-		else
-		{
-			AudioDevice->WaveInstanceSourceMap.Remove(StoppingWaveInstance);
-			StoppingWaveInstance->NotifyFinished(true);
-			WaveInstance = nullptr;
-		}
+		AudioDevice->UnbindSource(this);
+		StoppingWaveInstance->NotifyFinished(true);
 	}
 
 	// Remove this source from free list regardless of if this had a wave instance created

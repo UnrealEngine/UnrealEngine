@@ -962,15 +962,8 @@ namespace Audio
 		check(InWaveInstance->WaveData);
 		USoundWave& SoundWave = *InWaveInstance->WaveData;
 
-		if (FAudioDevice::IsWaveInstanceSourceBindingEnforced())
-		{
-			// FAudioDevice::BindSource should already have bound us to InWaveInstance.
-			check(WaveInstance == InWaveInstance);
-		}
-		else
-		{
-			WaveInstance = InWaveInstance;
-		}
+		// FAudioDevice::BindSource should already have bound us to InWaveInstance.
+		check(WaveInstance == InWaveInstance);
 
 		LPFFrequency = MAX_FILTER_FREQUENCY;
 
@@ -1252,7 +1245,7 @@ namespace Audio
 		if (MixerSourceVoice && Playing)
 		{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-			// Trace requires a valid WaveInstance; skip it when called with a stale/null pointer.
+			// Trace requires a valid WaveInstance; skip it when there is none.
 			if (WaveInstance)
 			{
 				SendSoundWaveStopTraceMessage();

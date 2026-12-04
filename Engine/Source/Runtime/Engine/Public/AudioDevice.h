@@ -1917,20 +1917,11 @@ private:
 	 */
 	void BindSource(FSoundSource* Source, FWaveInstance* WaveInstance);
 
-public:
-	/**
-	 * Whether the wave instance / sound source binding is strictly enforced (au.EnforceWaveInstanceSourceBinding).
-	 * This is expected always to be true once it is proven not to cause any regressions.
-	 */
-	UE_INTERNAL static ENGINE_API bool IsWaveInstanceSourceBindingEnforced();
-
-private:
-
 	/** Unbind a source from its bound WaveInstance, if any. */
 	void UnbindSource(FSoundSource* Source);
 
-	/** Releases a source whose WaveInstance pointer is stale, nulling it and tearing down the voice safely. */
-	void ReleaseStaleSource(FSoundSource* Source, FWaveInstance* WaveInstance);
+	/** Unbinds a source from WaveInstance before tearing down its voice, so the voice never reads it, then frees the source. */
+	void ReleaseBoundSource(FSoundSource* Source, FWaveInstance* WaveInstance);
 
 	/** Stops and deletes any wave instances still owned by an FActiveSound that is about to be deleted. */
 	void ReleaseOrphanedWaveInstances(FActiveSound& ActiveSound);

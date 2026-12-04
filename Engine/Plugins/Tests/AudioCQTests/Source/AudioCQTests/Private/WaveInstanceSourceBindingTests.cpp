@@ -8,7 +8,6 @@
 #include "AudioThread.h"
 #include "CQTest.h"
 #include "CoreMinimal.h"
-#include "HAL/IConsoleManager.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -93,12 +92,6 @@ TEST_CLASS(WaveInstanceSourceBinding_Tests, "Audio.AudioDevice.WaveInstanceSourc
 	TUniquePtr<FWaveInstance> WaveInstance;
 	TUniquePtr<FScriptedSoundSource> Source;
 	TStrongObjectPtr<USoundWave> SoundWave;
-	int32 PreviousEnforceBinding = 1;
-
-	static IConsoleVariable* GetEnforceBindingCVar()
-	{
-		return IConsoleManager::Get().FindConsoleVariable(TEXT("au.EnforceWaveInstanceSourceBinding"));
-	}
 
 	TUniquePtr<FWaveInstance> MakeWaveInstance(UPTRINT WaveInstanceHash) const
 	{
@@ -109,12 +102,6 @@ TEST_CLASS(WaveInstanceSourceBinding_Tests, "Audio.AudioDevice.WaveInstanceSourc
 
 	BEFORE_EACH()
 	{
-		if (IConsoleVariable* CVar = GetEnforceBindingCVar())
-		{
-			PreviousEnforceBinding = CVar->GetInt();
-			CVar->Set(1);
-		}
-
 		AudioThreadSuspension = MakeUnique<FAudioThreadSuspendContext>();
 
 		Device = MakeUnique<FTestAudioDevice>();
@@ -139,11 +126,6 @@ TEST_CLASS(WaveInstanceSourceBinding_Tests, "Audio.AudioDevice.WaveInstanceSourc
 		Device.Reset();
 		SoundWave.Reset();
 		AudioThreadSuspension.Reset();
-
-		if (IConsoleVariable* CVar = GetEnforceBindingCVar())
-		{
-			CVar->Set(PreviousEnforceBinding);
-		}
 	}
 
 	// The binding is committed up front, for the whole preparation window, so a source awaiting an
