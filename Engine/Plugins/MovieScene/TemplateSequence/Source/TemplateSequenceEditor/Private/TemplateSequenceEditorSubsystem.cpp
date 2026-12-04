@@ -77,6 +77,12 @@ TSubclassOf<AActor> UTemplateSequenceEditorSubsystem::GetBoundActorClass(UTempla
 	{
 		return nullptr;
 	}
+	// Resolving the class finds or loads it, which is fatal during a package write or while garbage collection holds the object hash lock.
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseScriptingError(TEXT("The bound actor class cannot be resolved while a package is saving or garbage collection is running; retry when it finishes"));
+		return nullptr;
+	}
 	return TemplateSequence->BoundActorClass.LoadSynchronous();
 }
 
