@@ -905,14 +905,17 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 		}
 		else
 		{
-			UE_LOGF(LogAnimationCompression, Warning, "Couldn't find default compression setting for '%ls' under '[Animation.DefaultObjectSettings]'", IniValueName);
+			// An optional setting is not set by default, for example when the plugin that sets it is disabled. This is a supported flow.
+			UE_LOGF(LogAnimationCompression, Verbose, "Default compression setting for '%ls' under '[Animation.DefaultObjectSettings]' isn't set", IniValueName);
 		}
 
 		return nullptr;
 	}
 
 	const FString& CompressionSettingsName = Value->GetValue();
-	UObject* DefaultCompressionSettings = LoadObject<UObject>(nullptr, *CompressionSettingsName);
+
+	// We log our own message below if the load fails
+	UObject* DefaultCompressionSettings = LoadObject<UObject>(nullptr, *CompressionSettingsName, {}, LOAD_NoWarn);
 
 	if (DefaultCompressionSettings == nullptr)
 	{
@@ -936,6 +939,37 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 	return DefaultCompressionSettings;
 }
 
+/**
+ * Returns the first default compression settings that load, in this order:
+ * - ProjectIniValueName: optional, a project sets it in its DefaultEngine.ini.
+ * - PluginIniValueName: optional, a plugin sets it in its Config/Engine.ini. It isn't set when the plugin is disabled.
+ * - FallbackIniValueName: required, BaseEngine.ini sets it to an engine asset.
+ * The project and plugin settings are separate keys because plugin config files apply after project config files.
+ * A plugin that sets the project key would override the project value.
+ */
+template<typename SettingsType>
+SettingsType* GetDefaultAnimationCompressionSettingsWithFallback(const TCHAR* ProjectIniValueName, const TCHAR* PluginIniValueName, const TCHAR* FallbackIniValueName)
+{
+	const TCHAR* UsedIniValueName = ProjectIniValueName;
+	SettingsType* DefaultCompressionSettings = Cast<SettingsType>(GetDefaultAnimationCompressionSettings(ProjectIniValueName, false));
+
+	if (DefaultCompressionSettings == nullptr)
+	{
+		UsedIniValueName = PluginIniValueName;
+		DefaultCompressionSettings = Cast<SettingsType>(GetDefaultAnimationCompressionSettings(PluginIniValueName, false));
+	}
+
+	if (DefaultCompressionSettings == nullptr)
+	{
+		UsedIniValueName = FallbackIniValueName;
+		DefaultCompressionSettings = Cast<SettingsType>(GetDefaultAnimationCompressionSettings(FallbackIniValueName, true));
+	}
+
+	UE_LOGF(LogAnimationCompression, Log, "Using default compression settings '%ls' from '%ls' under '[Animation.DefaultObjectSettings]'", *GetPathNameSafe(DefaultCompressionSettings), UsedIniValueName);
+
+	return DefaultCompressionSettings;
+}
+
 #if WITH_EDITOR
 
 void FAnimationUtils::PreloadCompressionSettings()
@@ -952,12 +986,8 @@ UAnimBoneCompressionSettings* FAnimationUtils::GetDefaultAnimationBoneCompressio
 {
 	if (DefaultBoneCompressionSettings == nullptr)
 	{
-		DefaultBoneCompressionSettings = Cast<UAnimBoneCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("BoneCompressionSettings"), false));
-
-		if (DefaultBoneCompressionSettings == nullptr)
-		{
-			DefaultBoneCompressionSettings = Cast<UAnimBoneCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("BoneCompressionSettingsFallback"), true));
-		}
+		DefaultBoneCompressionSettings = GetDefaultAnimationCompressionSettingsWithFallback<UAnimBoneCompressionSettings>(
+			TEXT("BoneCompressionSettings"), TEXT("BoneCompressionSettingsPlugin"), TEXT("BoneCompressionSettingsFallback"));
 	}
 
 	return DefaultBoneCompressionSettings;
@@ -967,12 +997,8 @@ UAnimBoneCompressionSettings* FAnimationUtils::GetDefaultAnimationRecorderBoneCo
 {
 	if (DefaultRecorderBoneCompressionSettings == nullptr)
 	{
-		DefaultRecorderBoneCompressionSettings = Cast<UAnimBoneCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("AnimationRecorderBoneCompressionSettings"), false));
-
-		if (DefaultRecorderBoneCompressionSettings == nullptr)
-		{
-			DefaultRecorderBoneCompressionSettings = Cast<UAnimBoneCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("AnimationRecorderBoneCompressionSettingsFallback"), true));
-		}
+		DefaultRecorderBoneCompressionSettings = GetDefaultAnimationCompressionSettingsWithFallback<UAnimBoneCompressionSettings>(
+			TEXT("AnimationRecorderBoneCompressionSettings"), TEXT("AnimationRecorderBoneCompressionSettingsPlugin"), TEXT("AnimationRecorderBoneCompressionSettingsFallback"));
 	}
 
 	return DefaultRecorderBoneCompressionSettings;
@@ -982,12 +1008,8 @@ UAnimCurveCompressionSettings* FAnimationUtils::GetDefaultAnimationCurveCompress
 {
 	if (DefaultCurveCompressionSettings == nullptr)
 	{
-		DefaultCurveCompressionSettings = Cast<UAnimCurveCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("CurveCompressionSettings"), false));
-
-		if (DefaultCurveCompressionSettings == nullptr)
-		{
-			DefaultCurveCompressionSettings = Cast<UAnimCurveCompressionSettings>(GetDefaultAnimationCompressionSettings(TEXT("CurveCompressionSettingsFallback"), true));
-		}
+		DefaultCurveCompressionSettings = GetDefaultAnimationCompressionSettingsWithFallback<UAnimCurveCompressionSettings>(
+			TEXT("CurveCompressionSettings"), TEXT("CurveCompressionSettingsPlugin"), TEXT("CurveCompressionSettingsFallback"));
 	}
 
 	return DefaultCurveCompressionSettings;
