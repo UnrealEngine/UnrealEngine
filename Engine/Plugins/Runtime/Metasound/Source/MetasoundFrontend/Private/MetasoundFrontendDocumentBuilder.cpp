@@ -5788,8 +5788,8 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphVariable(FName VariableName, 
 {
 	if (const FMetasoundFrontendVariable* Variable = FindGraphVariable(VariableName, InPageID))
 	{
-		RemoveNode(Variable->VariableNodeID);
-		RemoveNode(Variable->MutatorNodeID);
+		RemoveNode(Variable->VariableNodeID, InPageID);
+		RemoveNode(Variable->MutatorNodeID, InPageID);
 
 		// Copy ids as node removal will update AccessorNodeIDs array on FrontendVariable internally to RemoveNode call
 		TArray<FGuid> AccessorNodeIDs = Variable->AccessorNodeIDs;

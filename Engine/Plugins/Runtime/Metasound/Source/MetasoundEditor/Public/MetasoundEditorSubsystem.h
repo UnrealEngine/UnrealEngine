@@ -292,6 +292,62 @@ public:
 	static UE_API TArray<FMetaSoundGraphMember> GetGraphVariables(UObject* MetaSound, FName PageName);
 
 	/**
+	 * Creates graph input InputName with the data type's default value, as the Members panel does. Its node is on
+	 * every page but not on the canvas. Call AddGraphInputNode to place one. Returns the input as GetGraphInputs
+	 * lists it. Raises if InputName is empty or has a character a member name can't use. Also raises if InputName
+	 * or its namespace matches another input's name, or InputName matches another input's namespace. Raises if a
+	 * graph member can't use DataTypeName.
+	 *
+	 * @param bIsConstructorInput True for an input read once, when the MetaSound is built. Raises if the data type
+	 *                            has no constructor form.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundGraphMember CreateGraphInput(UObject* MetaSound, FName InputName, FName DataTypeName, bool bIsConstructorInput = false);
+
+	/**
+	 * Creates graph output OutputName, as the Members panel does. Its node is on every page with no location. Call
+	 * PlaceUnplacedNodes to put it on the canvas. Returns the output as GetGraphOutputs lists it. Raises if OutputName
+	 * is empty or has a character a member name can't use. Also raises if OutputName or its namespace matches another
+	 * output's name, or OutputName matches another output's namespace. Raises if a graph member can't use DataTypeName.
+	 *
+	 * @param bIsConstructorOutput True for an output written once, when the MetaSound is built. Raises if the data
+	 *                             type has no constructor form.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundGraphMember CreateGraphOutput(UObject* MetaSound, FName OutputName, FName DataTypeName, bool bIsConstructorOutput = false);
+
+	/**
+	 * Removes graph input InputName, its nodes on every page and their edges, as the Members panel does. Raises if
+	 * the MetaSound has no input InputName, or the input belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphInput(UObject* MetaSound, FName InputName);
+
+	/**
+	 * Removes graph output OutputName, its node on every page and the node's edges, as the Members panel does.
+	 * Raises if the MetaSound has no output OutputName, or the output belongs to an interface.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphOutput(UObject* MetaSound, FName OutputName);
+
+	/**
+	 * Creates variable VariableName on PageName's graph with the data type's default value, as the Members panel
+	 * does. Returns the variable as GetGraphVariables lists it. Raises if the MetaSound has no graph for PageName.
+	 * Raises if VariableName is empty or has a character a member name can't use. Also raises if VariableName or its
+	 * namespace matches another variable's name on the page, or VariableName matches another variable's namespace.
+	 * Raises if a graph member can't use DataTypeName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundGraphMember CreateGraphVariable(UObject* MetaSound, FName PageName, FName VariableName, FName DataTypeName);
+
+	/**
+	 * Removes variable VariableName from PageName's graph, with its Get and Set nodes and their edges, as the Members
+	 * panel does. Other pages keep their copy. Raises if the page has no variable VariableName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveGraphVariable(UObject* MetaSound, FName PageName, FName VariableName);
+
+	/**
 	 * Renames VariableName on PageName's graph to NewName. Its Get and Set nodes and their edges stay. Raises if the page
 	 * has no variable VariableName, or NewName is empty or has a character a member name can't use. Also raises if
 	 * NewName or its namespace matches another variable's name, or NewName matches another variable's namespace.

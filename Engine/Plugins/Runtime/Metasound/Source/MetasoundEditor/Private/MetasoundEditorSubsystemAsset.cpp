@@ -3,6 +3,7 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "Algo/Sort.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioEditorScriptingUtils.h"
 #include "AudioParameter.h"
@@ -40,6 +41,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendGraphLinter.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -116,6 +118,13 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		if (Access == EAssetAccess::Write && Builder.GetConstBuilder().IsPreset())
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is a preset; its graph is rebuilt from its parent, so it can't be edited"), *ToDisplayPath(MetaSound)));
+			return nullptr;
+		}
+		if (const UScriptStruct* TemplateStruct = Builder.GetConstBuilder().GetConstDocumentTemplate().GetScriptStruct();
+			Access == EAssetAccess::Write && TemplateStruct)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' uses the %s template; its graph is rebuilt from the template, so it can't be edited"),
+				*ToDisplayPath(MetaSound), *TemplateStruct->GetDisplayNameText().ToString()));
 			return nullptr;
 		}
 		return &Builder;
@@ -267,6 +276,17 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			&& FGraphBuilder::GetGraphMemberArrayTypeName(ElementTypeName) == DataTypeName;
 	}
 
+	TValueOrError<void, FString> CheckGraphMemberDataType(FName DataTypeName)
+	{
+		if (!CanGraphMemberUseDataType(DataTypeName))
+		{
+			return MakeError(FString::Printf(
+				TEXT("'%s' is not a data type a graph member can use. Call GetGraphMemberDataTypes to list the names, and add ':Array' to one whose bHasArrayType is set"),
+				*DataTypeName.ToString()));
+		}
+		return MakeValue();
+	}
+
 	TValueOrError<const FMetasoundFrontendClassVertex*, FString> FindGraphVertex(const UObject& MetaSound, const FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName)
 	{
 		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
@@ -295,11 +315,10 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			return MakeError(FString::Printf(TEXT("'%s' belongs to interface '%s', which sets its data type"), *MemberName.ToString(), *InterfaceName.ToString()));
 		}
-		if (!CanGraphMemberUseDataType(DataTypeName))
+		TValueOrError<void, FString> DataTypeCheck = CheckGraphMemberDataType(DataTypeName);
+		if (DataTypeCheck.HasError())
 		{
-			return MakeError(FString::Printf(
-				TEXT("'%s' is not a data type a graph member can use. Call GetGraphMemberDataTypes to list the names, and add ':Array' to one whose bHasArrayType is set"),
-				*DataTypeName.ToString()));
+			return DataTypeCheck;
 		}
 		if (Vertex->TypeName == DataTypeName)
 		{
@@ -984,6 +1003,23 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 	}
 
+	void AddNeighbourNodeIDs(const FMetasoundFrontendGraph& Graph, TSet<FGuid>& InOutNodeIDs)
+	{
+		TArray<FGuid> Neighbours;
+		for (const FMetasoundFrontendEdge& Edge : Graph.Edges)
+		{
+			if (InOutNodeIDs.Contains(Edge.FromNodeID))
+			{
+				Neighbours.Add(Edge.ToNodeID);
+			}
+			else if (InOutNodeIDs.Contains(Edge.ToNodeID))
+			{
+				Neighbours.Add(Edge.FromNodeID);
+			}
+		}
+		InOutNodeIDs.Append(MoveTemp(Neighbours));
+	}
+
 	void MarkDocumentModified(UObject& MetaSound)
 	{
 		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
@@ -1106,45 +1142,63 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		return MakeError(FString::Printf(TEXT("Page '%s' has no variable '%s'. Variables: %s"), *PageName.ToString(), *VariableName.ToString(), *Variables));
 	}
 
-	TValueOrError<void, FString> CheckVariableName(const FMetasoundFrontendGraph& Graph, const FGuid& VariableID, FName NewName)
+	TValueOrError<void, FString> CheckMemberName(FName Name, const TCHAR* ParamName, const TCHAR* MemberKind)
 	{
-		const FString NewNameString = NewName.ToString();
-		if (NewName.IsNone() || NewNameString.TrimStartAndEnd().IsEmpty())
+		const FString NameString = Name.ToString();
+		if (Name.IsNone() || NameString.TrimStartAndEnd().IsEmpty())
 		{
-			return MakeError(FString(TEXT("NewName must not be empty")));
+			return MakeError(FString::Printf(TEXT("%s must not be empty"), ParamName));
 		}
 		FText InvalidReason;
-		if (!FName::IsValidXName(NewNameString, Metasound::Frontend::GetInvalidMemberNameCharacters(), &InvalidReason))
+		if (!FName::IsValidXName(NameString, Metasound::Frontend::GetInvalidMemberNameCharacters(), &InvalidReason))
 		{
-			return MakeError(FString::Printf(TEXT("'%s' can't be a variable name: %s"), *NewNameString, *InvalidReason.ToString()));
+			return MakeError(FString::Printf(TEXT("'%s' can't be a %s name: %s"), *NameString, MemberKind, *InvalidReason.ToString()));
 		}
+		return MakeValue();
+	}
 
+	TValueOrError<void, FString> CheckMemberNameIsFree(TConstArrayView<FName> OtherNames, FName Name, const FString& Owner, const TCHAR* MemberKind)
+	{
 		FName Namespace;
 		FName ParameterName;
-		::Audio::FParameterPath::SplitName(NewName, Namespace, ParameterName);
-		for (const FMetasoundFrontendVariable& Other : Graph.Variables)
+		::Audio::FParameterPath::SplitName(Name, Namespace, ParameterName);
+		for (const FName OtherName : OtherNames)
 		{
-			if (Other.ID == VariableID)
+			if (OtherName == Name)
 			{
-				continue;
+				return MakeError(FString::Printf(TEXT("%s has a %s named '%s' already"), *Owner, MemberKind, *Name.ToString()));
 			}
-			if (Other.Name == NewName)
+			if (OtherName == Namespace)
 			{
-				return MakeError(FString::Printf(TEXT("The page has a variable named '%s' already"), *NewNameString));
-			}
-			if (Other.Name == Namespace)
-			{
-				return MakeError(FString::Printf(TEXT("'%s' can't use namespace '%s': a variable has that name"), *NewNameString, *Namespace.ToString()));
+				return MakeError(FString::Printf(TEXT("'%s' can't use namespace '%s': a %s has that name"), *Name.ToString(), *Namespace.ToString(), MemberKind));
 			}
 			FName OtherNamespace;
 			FName OtherParameterName;
-			::Audio::FParameterPath::SplitName(Other.Name, OtherNamespace, OtherParameterName);
-			if (OtherNamespace == NewName)
+			::Audio::FParameterPath::SplitName(OtherName, OtherNamespace, OtherParameterName);
+			if (OtherNamespace == Name)
 			{
-				return MakeError(FString::Printf(TEXT("'%s' is the namespace of variable '%s'"), *NewNameString, *Other.Name.ToString()));
+				return MakeError(FString::Printf(TEXT("'%s' is the namespace of %s '%s'"), *Name.ToString(), MemberKind, *OtherName.ToString()));
 			}
 		}
 		return MakeValue();
+	}
+
+	TValueOrError<void, FString> CheckVariableName(const FMetasoundFrontendGraph& Graph, const FGuid& VariableID, FName Name, const TCHAR* ParamName)
+	{
+		TValueOrError<void, FString> NameCheck = CheckMemberName(Name, ParamName, TEXT("variable"));
+		if (NameCheck.HasError())
+		{
+			return NameCheck;
+		}
+		TArray<FName> OtherNames;
+		for (const FMetasoundFrontendVariable& Other : Graph.Variables)
+		{
+			if (Other.ID != VariableID)
+			{
+				OtherNames.Add(Other.Name);
+			}
+		}
+		return CheckMemberNameIsFree(OtherNames, Name, TEXT("The page"), TEXT("variable"));
 	}
 
 	void SetOrClearSetNodeValue(FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, const FGuid& MutatorNodeID, const FMetasoundFrontendLiteral& Value)
@@ -1321,6 +1375,226 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		NewPreset->MarkPackageDirty();
 		return MakeValue(NewPreset);
 	}
+
+	FMetaSoundGraphMember MakeVariableMember(const FMetasoundFrontendVariable& Variable)
+	{
+		FMetaSoundGraphMember Member;
+		Member.Name = Variable.Name;
+		Member.DataType = Variable.TypeName;
+		Member.DisplayName = Variable.DisplayName;
+		Member.Description = Variable.Description;
+		return Member;
+	}
+
+	TValueOrError<FMetaSoundGraphMember, FString> CreateGraphVertex(
+		UObject& MetaSound,
+		FMetaSoundFrontendDocumentBuilder& DocBuilder,
+		EMetasoundFrontendClassType MemberType,
+		FName MemberName,
+		FName DataTypeName,
+		bool bIsConstructor)
+	{
+		using namespace Metasound::Frontend;
+
+		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
+		const TCHAR* MemberKind = bIsInput ? TEXT("graph input") : TEXT("graph output");
+		TValueOrError<void, FString> NameCheck = CheckMemberName(MemberName, bIsInput ? TEXT("InputName") : TEXT("OutputName"), MemberKind);
+		if (NameCheck.HasError())
+		{
+			return MakeError(NameCheck.StealError());
+		}
+		const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+		const FMetasoundFrontendClassInterface& Interface = Document.RootGraph.GetDefaultInterface();
+		TArray<FName> OtherNames;
+		if (bIsInput)
+		{
+			Algo::Transform(Interface.Inputs, OtherNames, &FMetasoundFrontendClassInput::Name);
+		}
+		else
+		{
+			Algo::Transform(Interface.Outputs, OtherNames, &FMetasoundFrontendClassOutput::Name);
+		}
+		NameCheck = CheckMemberNameIsFree(OtherNames, MemberName, FString::Printf(TEXT("'%s'"), *ToDisplayPath(&MetaSound)), MemberKind);
+		if (NameCheck.HasError())
+		{
+			return MakeError(NameCheck.StealError());
+		}
+		TValueOrError<void, FString> DataTypeCheck = CheckGraphMemberDataType(DataTypeName);
+		if (DataTypeCheck.HasError())
+		{
+			return MakeError(DataTypeCheck.StealError());
+		}
+		FDataTypeRegistryInfo DataTypeInfo;
+		if (bIsConstructor && (!IDataTypeRegistry::Get().GetDataTypeInfo(DataTypeName, DataTypeInfo) || !DataTypeInfo.bIsConstructorType))
+		{
+			return MakeError(FString::Printf(TEXT("'%s' can't be the data type of a constructor %s. Call GetGraphMemberDataTypes and pick one whose bIsConstructorType is set"),
+				*DataTypeName.ToString(), bIsInput ? TEXT("input") : TEXT("output")));
+		}
+
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(FText::Format(bIsInput
+			? LOCTEXT("CreateGraphInput", "Create MetaSound Graph Input '{0}'")
+			: LOCTEXT("CreateGraphOutput", "Create MetaSound Graph Output '{0}'"), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		FDocumentIDGenerator& IDGenerator = FDocumentIDGenerator::Get();
+		const EMetasoundFrontendVertexAccessType AccessType = bIsConstructor ? EMetasoundFrontendVertexAccessType::Value : EMetasoundFrontendVertexAccessType::Reference;
+		const FMetasoundFrontendNode* NewNode = nullptr;
+		if (bIsInput)
+		{
+			FMetasoundFrontendClassInput ClassInput;
+			ClassInput.Name = MemberName;
+			ClassInput.TypeName = DataTypeName;
+			ClassInput.VertexID = IDGenerator.CreateVertexID(Document);
+			ClassInput.NodeID = IDGenerator.CreateNodeID(Document);
+			ClassInput.AccessType = AccessType;
+			ClassInput.InitDefault();
+			NewNode = DocBuilder.AddGraphInput(MoveTemp(ClassInput));
+		}
+		else
+		{
+			FMetasoundFrontendClassOutput ClassOutput;
+			ClassOutput.Name = MemberName;
+			ClassOutput.TypeName = DataTypeName;
+			ClassOutput.VertexID = IDGenerator.CreateVertexID(Document);
+			ClassOutput.NodeID = IDGenerator.CreateNodeID(Document);
+			ClassOutput.AccessType = AccessType;
+			NewNode = DocBuilder.AddGraphOutput(MoveTemp(ClassOutput));
+		}
+		if (!NewNode)
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString::Printf(TEXT("The document refused %s '%s'. The output log has the reason"), MemberKind, *MemberName.ToString()));
+		}
+		RegisterWithViewSync(MetaSound);
+
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Created = FindGraphVertex(MetaSound, DocBuilder, MemberType, MemberName);
+		check(Created.HasValue());
+		return MakeValue(MakeMember(Document, *Created.GetValue(), MemberType));
+	}
+
+	TValueOrError<void, FString> RemoveGraphVertex(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName)
+	{
+		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
+		const TValueOrError<const FMetasoundFrontendClassVertex*, FString> Found = FindGraphVertex(MetaSound, DocBuilder, MemberType, MemberName);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		const FName InterfaceName = FindOwningInterface(DocBuilder.GetConstDocumentChecked(), *Found.GetValue(), MemberType);
+		if (!InterfaceName.IsNone())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' belongs to interface '%s'. Remove the interface instead"), *MemberName.ToString(), *InterfaceName.ToString()));
+		}
+
+		const FGuid MemberNodeID = Found.GetValue()->NodeID;
+		TSet<FGuid> ModifiedNodeIDs;
+		DocBuilder.GetConstDocumentChecked().RootGraph.IterateGraphPages([&DocBuilder, &ModifiedNodeIDs, MemberNodeID, MemberName, bIsInput](const FMetasoundFrontendGraph& Graph)
+		{
+			TSet<FGuid> PageNodeIDs = { MemberNodeID };
+			if (bIsInput)
+			{
+				for (const FMetasoundFrontendNode* TemplateNode : DocBuilder.GetGraphInputTemplateNodes(MemberName, &Graph.PageID))
+				{
+					PageNodeIDs.Add(TemplateNode->GetID());
+				}
+			}
+			AddNeighbourNodeIDs(Graph, PageNodeIDs);
+			ModifiedNodeIDs.Append(MoveTemp(PageNodeIDs));
+		});
+
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(FText::Format(bIsInput
+			? LOCTEXT("RemoveGraphInput", "Remove MetaSound Graph Input '{0}'")
+			: LOCTEXT("RemoveGraphOutput", "Remove MetaSound Graph Output '{0}'"), FText::FromName(MemberName)));
+		MetaSound.Modify();
+		const bool bRemoved = bIsInput ? DocBuilder.RemoveGraphInput(MemberName) : DocBuilder.RemoveGraphOutput(MemberName);
+		if (!bRemoved)
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString::Printf(TEXT("The document refused to remove graph %s '%s'. The output log has the reason"),
+				bIsInput ? TEXT("input") : TEXT("output"), *MemberName.ToString()));
+		}
+		MarkNodesModified(MetaSound, ModifiedNodeIDs);
+		RegisterWithViewSync(MetaSound);
+		return MakeValue();
+	}
+
+	TValueOrError<FMetaSoundGraphMember, FString> CreatePageVariable(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, FName VariableName, FName DataTypeName)
+	{
+		const FMetasoundFrontendGraph& Graph = DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID);
+		TValueOrError<void, FString> Check = CheckVariableName(Graph, FGuid(), VariableName, TEXT("VariableName"));
+		if (Check.HasError())
+		{
+			return MakeError(Check.StealError());
+		}
+		Check = CheckGraphMemberDataType(DataTypeName);
+		if (Check.HasError())
+		{
+			return MakeError(Check.StealError());
+		}
+
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("CreateGraphVariable", "Create MetaSound Variable '{0}'"), FText::FromName(VariableName)));
+		MetaSound.Modify();
+		const FMetasoundFrontendVariable* Variable = DocBuilder.AddGraphVariable(VariableName, DataTypeName, nullptr, nullptr, nullptr, &PageID);
+		if (!Variable)
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString::Printf(TEXT("The document refused variable '%s'. The output log has the reason"), *VariableName.ToString()));
+		}
+		const FMetaSoundGraphMember Member = MakeVariableMember(*Variable);
+		RegisterWithViewSync(MetaSound);
+		return MakeValue(Member);
+	}
+
+	TValueOrError<void, FString> RemovePageVariable(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, FName PageName, FName VariableName)
+	{
+		const TValueOrError<const FMetasoundFrontendVariable*, FString> Found = FindVariable(DocBuilder, PageID, PageName, VariableName);
+		if (Found.HasError())
+		{
+			return MakeError(Found.GetError());
+		}
+		const FMetasoundFrontendVariable& Variable = *Found.GetValue();
+		const FGuid VariableID = Variable.ID;
+		TSet<FGuid> ModifiedNodeIDs = { Variable.VariableNodeID, Variable.MutatorNodeID };
+		ModifiedNodeIDs.Append(Variable.AccessorNodeIDs);
+		ModifiedNodeIDs.Append(Variable.DeferredAccessorNodeIDs);
+		ModifiedNodeIDs.Remove(FGuid());
+		AddNeighbourNodeIDs(DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID), ModifiedNodeIDs);
+
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveGraphVariable", "Remove MetaSound Variable '{0}'"), FText::FromName(VariableName)));
+		MetaSound.Modify();
+		if (!DocBuilder.RemoveGraphVariable(VariableName, &PageID))
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString::Printf(TEXT("The document refused to remove variable '%s'. The output log has the reason"), *VariableName.ToString()));
+		}
+		bool bOtherPageHasVariable = false;
+		DocBuilder.GetConstDocumentChecked().RootGraph.IterateGraphPages([&bOtherPageHasVariable, VariableID](const FMetasoundFrontendGraph& Graph)
+		{
+			bOtherPageHasVariable |= Graph.Variables.ContainsByPredicate([VariableID](const FMetasoundFrontendVariable& Other) { return Other.ID == VariableID; });
+		});
+		if (!bOtherPageHasVariable)
+		{
+			DocBuilder.ClearMemberMetadata(VariableID);
+		}
+		MarkNodesModified(MetaSound, ModifiedNodeIDs);
+		RegisterWithViewSync(MetaSound);
+		return MakeValue();
+	}
 }
 
 UMetaSoundSource* UMetaSoundEditorSubsystem::CreateMetaSoundSource(const FString& PackagePath, const FString& AssetName)
@@ -1443,15 +1717,112 @@ TArray<FMetaSoundGraphMember> UMetaSoundEditorSubsystem::GetGraphVariables(UObje
 		return Members;
 	}
 
-	for (const FMetasoundFrontendVariable& Variable : DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageSettings->UniqueId).Variables)
-	{
-		FMetaSoundGraphMember& Member = Members.AddDefaulted_GetRef();
-		Member.Name = Variable.Name;
-		Member.DataType = Variable.TypeName;
-		Member.DisplayName = Variable.DisplayName;
-		Member.Description = Variable.Description;
-	}
+	Algo::Transform(DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageSettings->UniqueId).Variables, Members, &MakeVariableMember);
 	return Members;
+}
+
+FMetaSoundGraphMember UMetaSoundEditorSubsystem::CreateGraphInput(UObject* MetaSound, FName InputName, FName DataTypeName, bool bIsConstructorInput)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateGraphInput");
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write);
+	if (!Builder)
+	{
+		return { };
+	}
+	TValueOrError<FMetaSoundGraphMember, FString> Created = CreateGraphVertex(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, DataTypeName, bIsConstructorInput);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return { };
+	}
+	return Created.StealValue();
+}
+
+FMetaSoundGraphMember UMetaSoundEditorSubsystem::CreateGraphOutput(UObject* MetaSound, FName OutputName, FName DataTypeName, bool bIsConstructorOutput)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateGraphOutput");
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write);
+	if (!Builder)
+	{
+		return { };
+	}
+	TValueOrError<FMetaSoundGraphMember, FString> Created = CreateGraphVertex(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, DataTypeName, bIsConstructorOutput);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return { };
+	}
+	return Created.StealValue();
+}
+
+void UMetaSoundEditorSubsystem::RemoveGraphInput(UObject* MetaSound, FName InputName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveGraphInput");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = RemoveGraphVertex(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::RemoveGraphOutput(UObject* MetaSound, FName OutputName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveGraphOutput");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = RemoveGraphVertex(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+FMetaSoundGraphMember UMetaSoundEditorSubsystem::CreateGraphVariable(UObject* MetaSound, FName PageName, FName VariableName, FName DataTypeName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("CreateGraphVariable");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return { };
+	}
+	TValueOrError<FMetaSoundGraphMember, FString> Created = CreatePageVariable(*MetaSound, Page.Builder->GetBuilder(), Page.PageID, VariableName, DataTypeName);
+	if (Created.HasError())
+	{
+		RaiseError(FunctionName, Created.GetError());
+		return { };
+	}
+	return Created.StealValue();
+}
+
+void UMetaSoundEditorSubsystem::RemoveGraphVariable(UObject* MetaSound, FName PageName, FName VariableName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveGraphVariable");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return;
+	}
+	const TValueOrError<void, FString> Result = RemovePageVariable(*MetaSound, Page.Builder->GetBuilder(), Page.PageID, PageName, VariableName);
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
 }
 
 void UMetaSoundEditorSubsystem::SetGraphVariableName(UObject* MetaSound, FName PageName, FName VariableName, FName NewName)
@@ -1477,7 +1848,7 @@ void UMetaSoundEditorSubsystem::SetGraphVariableName(UObject* MetaSound, FName P
 		return;
 	}
 	const FMetasoundFrontendGraph& Graph = DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(Page.PageID);
-	const TValueOrError<void, FString> NameCheck = CheckVariableName(Graph, Variable.ID, NewName);
+	const TValueOrError<void, FString> NameCheck = CheckVariableName(Graph, Variable.ID, NewName, TEXT("NewName"));
 	if (NameCheck.HasError())
 	{
 		RaiseError(FunctionName, NameCheck.GetError());
@@ -2358,17 +2729,7 @@ void UMetaSoundEditorSubsystem::RemoveNode(UObject* MetaSound, FName PageName, c
 	const FGuid NodeID = Resolved->NodeID;
 	// The builder marks only the removed node. Its neighbours would keep stale wires in an open editor.
 	TSet<FGuid> ModifiedNodeIDs = { NodeID };
-	for (const FMetasoundFrontendEdge& Edge : DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(Page.PageID).Edges)
-	{
-		if (Edge.FromNodeID == NodeID)
-		{
-			ModifiedNodeIDs.Add(Edge.ToNodeID);
-		}
-		else if (Edge.ToNodeID == NodeID)
-		{
-			ModifiedNodeIDs.Add(Edge.FromNodeID);
-		}
-	}
+	AddNeighbourNodeIDs(DocBuilder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(Page.PageID), ModifiedNodeIDs);
 
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveNode", "Remove MetaSound Node '{0}'"), FText::FromString(Resolved->Ref)));
 	MetaSound->Modify();
