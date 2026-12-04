@@ -8,6 +8,7 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AnimNodeMessages.h"
 #include "Animation/AnimInertializationRequest.h"
+#include "Animation/AnimTraceDefines.h"
 #include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
 
 #include "AnimNode_Inertialization.generated.h"
@@ -499,6 +500,11 @@ private:
 	// Anim Instance for the current inertialization request
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> InertializationRequestAnimInstance = nullptr;
+
+#if ANIM_TRACE_ENABLED
+	// Blend profile resolved for the current inertialization request
+	TWeakObjectPtr<const UBlendProfile> InertializationRequestBlendProfile;
+#endif
 
 // endif ANIM_TRACE_ENABLED
 

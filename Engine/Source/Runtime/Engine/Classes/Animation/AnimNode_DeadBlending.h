@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimNode_Inertialization.h"
+#include "Animation/AnimTraceDefines.h"
 #include "AnimNode_DeadBlending.generated.h"
 
 /**
@@ -327,6 +328,11 @@ private:
 	// Anim Instance for the current inertialization request
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> InertializationRequestAnimInstance = nullptr;
+
+#if ANIM_TRACE_ENABLED
+	// Blend profile resolved for the current inertialization request
+	TWeakObjectPtr<const UBlendProfile> InertializationRequestBlendProfile;
+#endif
 
 // endif ANIM_TRACE_ENABLED
 };

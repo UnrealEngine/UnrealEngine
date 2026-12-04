@@ -517,6 +517,7 @@ void FAnimNode_Inertialization::Evaluate_AnyThread(FPoseContext& Output)
 		InertializationRequestDescription = RequestQueue[0].DescriptionString;
 		InertializationRequestNodeId = RequestQueue[0].NodeId;
 		InertializationRequestAnimInstance = RequestQueue[0].AnimInstance;
+		InertializationRequestBlendProfile = RequestQueue[0].BlendProfile ? ToRawPtr(RequestQueue[0].BlendProfile) : ToRawPtr(DefaultBlendProfile);
 #endif
 
 		FillSkeletonBoneDurationsArray(InertializationDurationPerBone, InertializationDuration, RequestQueue[0].BlendProfile);
@@ -538,6 +539,7 @@ void FAnimNode_Inertialization::Evaluate_AnyThread(FPoseContext& Output)
 					InertializationRequestDescription = Request.DescriptionString;
 					InertializationRequestNodeId = Request.NodeId;
 					InertializationRequestAnimInstance = Request.AnimInstance;
+					InertializationRequestBlendProfile = Request.BlendProfile ? ToRawPtr(Request.BlendProfile) : ToRawPtr(DefaultBlendProfile);
 #endif
 				}
 
@@ -713,6 +715,7 @@ void FAnimNode_Inertialization::Evaluate_AnyThread(FPoseContext& Output)
 	TRACE_ANIM_NODE_VALUE_WITH_ID(Output, GetNodeIndex(), TEXT("Inertialization Weight"), InertializationWeight);
 	TRACE_ANIM_NODE_VALUE_WITH_ID(Output, GetNodeIndex(), TEXT("Request Description"), *InertializationRequestDescription);
 	TRACE_ANIM_NODE_VALUE_WITH_ID_ANIM_NODE(Output, GetNodeIndex(), TEXT("Request Node"), InertializationRequestNodeId, InertializationRequestAnimInstance);
+	TRACE_ANIM_NODE_VALUE_WITH_ID(Output, GetNodeIndex(), TEXT("Blend Profile"), InertializationRequestBlendProfile.Get());
 
 	TRACE_ANIM_INERTIALIZATION(*Output.AnimInstanceProxy, GetNodeIndex(), InertializationWeight, FAnimTrace::EInertializationType::Inertialization);
 }
