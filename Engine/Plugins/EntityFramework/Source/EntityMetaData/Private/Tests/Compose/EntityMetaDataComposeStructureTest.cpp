@@ -1478,28 +1478,6 @@ static verse::mesh_component* FindTemplateChildMesh(UEntityPrefab& InPrefab, FNa
 	return Child != nullptr ? UE::EntityMetaData::Tests::Utils::FindMeshComponent(*Child) : nullptr;
 }
 
-/** An editable bool of InMeshClass the record rules do not record now, by preference among a few known names; null when there is none. */
-static const FBoolProperty* FindUnrecordedBool(const UClass& InMeshClass)
-{
-	const TArray<const FProperty*> Recorded = UE::EntityMetaData::Generated::GetRecordedProperties(InMeshClass);
-	for (const TCHAR* VerseName : { TEXT("Collidable"), TEXT("Queryable"), TEXT("CanAffectNavigation") })
-	{
-		const FBoolProperty* Property = CastField<FBoolProperty>(UE::EntityMetaData::Rules::FindPropertyByVerseName(InMeshClass, VerseName));
-		if (Property != nullptr && !Recorded.Contains(Property))
-		{
-			return Property;
-		}
-	}
-	for (TFieldIterator<FBoolProperty> It(&InMeshClass); It; ++It)
-	{
-		if (It->HasAnyPropertyFlags(CPF_Edit) && !It->HasAnyPropertyFlags(CPF_Transient | CPF_SkipSerialization | CPF_Deprecated) && !Recorded.Contains(*It))
-		{
-			return *It;
-		}
-	}
-	return nullptr;
-}
-
 /** Sets InProperty of InOutMesh to bInValue as the details panel does, which records the override, then saves InOutPrefab. */
 static bool SetBoolAndSave(const FBoolProperty& InProperty, bool bInValue, verse::mesh_component& InOutMesh, UEntityPrefab& InOutPrefab)
 {
@@ -1730,7 +1708,7 @@ bool FEntityMetaDataGymReadersTestBase::CheckStaleRecordPropagatesToInstances(co
  *
  * Written and read through the real save, on the gym generated in the test's own folder (PrepareGym): the chain Prefab_ChainBase ->
  * Prefab_ChainDerived -> Prefab_ChainReAdd, and the mesh (BasicShapes_cube) of their shared child KeepMe. X is a bool of that mesh the
- * rules do not record (FindUnrecordedBool).
+ * rules do not record, or that the test's rules leave out (FindBoolToLeaveUnrecorded).
  *   1. Prefab_ChainDerived sets X on KeepMe's mesh and is saved: its list holds X.
  *   2. The rules start recording X (real rules on BasicShapes_cube, SetExtraRecordedPropertyRules). Prefab_ChainDerived is not saved again.
  *   3. Control: Prefab_ChainDerived's KeepMe is StaleRecord (its package holds X, its record does not).
@@ -1782,8 +1760,14 @@ bool FEntityMetaDataUnrecordedValuesNotInheritedTest::RunTest(const FString& Par
 	verse::mesh_component* DerivedMesh = FindTemplateChildMesh(*DerivedPrefab, KeepMeName);
 	UTEST_NOT_NULL("Prefab_ChainDerived's KeepMe has a mesh component", DerivedMesh);
 	const UClass* MeshClass = DerivedMesh->GetClass();
-	const FBoolProperty* X = FindUnrecordedBool(*MeshClass);
-	UTEST_NOT_NULL("KeepMe's mesh class has a bool the rules do not record", X);
+	const FBoolProperty* X = UE::EntityMetaData::Tests::GeneratedUtils::FindBoolToLeaveUnrecorded(*MeshClass);
+	UTEST_NOT_NULL("KeepMe's mesh class has a bool to leave unrecorded", X);
+	// The mesh component's rules record X (a collision setting): the test's rules leave it out until step 2
+	if (UE::EntityMetaData::Generated::GetRecordedProperties(*MeshClass).Contains(X))
+	{
+		UE::EntityMetaData::Tests::GeneratedUtils::SetExtraRecordedPropertyRules(MeshClass, NAME_None, X->GetFName());
+	}
+	UTEST_FALSE("The rules do not record X", UE::EntityMetaData::Generated::GetRecordedProperties(*MeshClass).Contains(X));
 	const FName XVerseName = UE::EntityMetaData::Rules::GetVerseNameOfRecordKey(X->GetFName());
 	AddInfo(FString::Printf(TEXT("Mesh class '%s', unrecorded bool '%s' (Verse name '%s')."), *MeshClass->GetPathName(), *X->GetName(), *XVerseName.ToString()));
 	const bool bInherited = X->GetPropertyValue_InContainer(DerivedMesh);

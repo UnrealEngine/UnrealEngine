@@ -77,35 +77,25 @@ static bool HasValuesRecordedSinceSaved(const UClass& InComponentClass, const FE
 }
 
 /**
+ * The property the test's rules leave out of what the mesh component's rules record (None: none), so the test has an unrecorded bool
+ * whatever the mesh component's rules record.
+ */
+static FName& GetLeftOutProperty()
+{
+	static FName LeftOut;
+	return LeftOut;
+}
+
+/**
  * Makes the rules of the mesh class record one more property (None: none): real rules registered on BasicShapes_cube, the mesh
- * component's own plus that property (SetExtraRecordedPropertyRules), which win over the mesh component's as the nearer class.
+ * component's own plus that property and without the left out one (SetExtraRecordedPropertyRules), which win over the mesh component's
+ * as the nearer class. Recording the left out property stops leaving it out.
  */
 static void SetExtraRecordedProperty(FName InName)
 {
 	const UClass* MeshClass = LoadObject<UClass>(nullptr, MeshClassPath);
-	UE::EntityMetaData::Tests::GeneratedUtils::SetExtraRecordedPropertyRules(InName.IsNone() ? nullptr : MeshClass, InName);
-}
-
-/** An editable bool property of InMeshClass the mesh component's rules do not record, by preference among a few known names. */
-static const FBoolProperty* FindUnrecordedBool(const UClass& InMeshClass)
-{
-	const TArray<const FProperty*> Recorded = GetRecordedProperties(InMeshClass);
-	for (const TCHAR* VerseName : { TEXT("Collidable"), TEXT("Queryable"), TEXT("CanAffectNavigation") })
-	{
-		const FBoolProperty* Property = CastField<FBoolProperty>(UE::EntityMetaData::Rules::FindPropertyByVerseName(InMeshClass, VerseName));
-		if (Property != nullptr && !Recorded.Contains(Property))
-		{
-			return Property;
-		}
-	}
-	for (TFieldIterator<FBoolProperty> It(&InMeshClass); It; ++It)
-	{
-		if (It->HasAnyPropertyFlags(CPF_Edit) && !It->HasAnyPropertyFlags(CPF_Transient) && !Recorded.Contains(*It))
-		{
-			return *It;
-		}
-	}
-	return nullptr;
+	const FName LeftOut = InName == GetLeftOutProperty() ? FName() : GetLeftOutProperty();
+	UE::EntityMetaData::Tests::GeneratedUtils::SetExtraRecordedPropertyRules(InName.IsNone() && LeftOut.IsNone() ? nullptr : MeshClass, InName, LeftOut);
 }
 
 /** Marks InProperty of InOutObject overridden, as the details panel records an edit: an object with overridable serialization saves only those. */
@@ -329,7 +319,8 @@ static void SetUnrecordedSavedValues(TArray<uint32> InValues, TOptional<FEntityM
  * flagged stale (ComposeEntityRecordLevel fails, which composing turns into StaleRecord) once the rules record one of them.
  *
  * On BasicShapes_cube, the rules recording one more property while the test asks them to (real rules registered on the cube class, the
- * mesh component's own plus that property):
+ * mesh component's own plus that property). The bool is one the mesh component's rules record (a collision setting), which the test's
+ * rules leave out while the test needs it unrecorded:
  * - a level overriding an unrecorded bool keeps it in its unrecorded saved values, and is not stale under the rules it was written with;
  * - the rules then record the bool: loading reads the saved value, the metadata would resolve the default, and the level is stale, as a
  *   component level and as a record;
@@ -364,15 +355,23 @@ bool FEntityMetaDataRecordRulesChangeTest::RunTest(const FString& Parameters)
 	SetExtraRecordedProperty(NAME_None);
 	ON_SCOPE_EXIT
 	{
+		GetLeftOutProperty() = NAME_None;
 		SetExtraRecordedProperty(NAME_None);
 	};
 	// The tables every block of bytes below is written with, as one record's
 	FTestRecordTables RecordTables;
 
-	const FBoolProperty* Unrecorded = FindUnrecordedBool(*MeshClass);
+	const FBoolProperty* Unrecorded = UE::EntityMetaData::Tests::GeneratedUtils::FindBoolToLeaveUnrecorded(*MeshClass);
 	const FBoolProperty* CastShadow = CastField<FBoolProperty>(UE::EntityMetaData::Rules::FindPropertyByVerseName(*MeshClass, TEXT("CastShadow")));
-	UTEST_NOT_NULL("The mesh class's unrecorded editable bool", Unrecorded);
+	UTEST_NOT_NULL("The mesh class's editable bool to leave unrecorded", Unrecorded);
 	UTEST_NOT_NULL("The mesh class's CastShadow", CastShadow);
+	// The mesh component's rules record the bool (its collision settings): the test's rules leave it out until the test has them record it
+	if (GetRecordedProperties(*MeshClass).Contains(Unrecorded))
+	{
+		GetLeftOutProperty() = Unrecorded->GetFName();
+		SetExtraRecordedProperty(NAME_None);
+	}
+	UTEST_FALSE("The mesh class's bool is unrecorded", GetRecordedProperties(*MeshClass).Contains(Unrecorded));
 	UTEST_TRUE("The mesh class has an unrecorded editable bool and a recorded CastShadow", GetRecordedProperties(*MeshClass).Contains(CastShadow));
 	AddInfo(FString::Printf(TEXT("Unrecorded property: '%s'."), *Unrecorded->GetName()));
 	const UObject* Defaults = MeshClass->GetDefaultObject();

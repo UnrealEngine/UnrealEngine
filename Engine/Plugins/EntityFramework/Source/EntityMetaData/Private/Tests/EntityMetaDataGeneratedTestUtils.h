@@ -9,6 +9,8 @@
 #include "Containers/StringConv.h"
 #include "Serialization/MemoryReader.h"
 #include "Tests/EntityMetaDataGeneratedTestTypes.h"
+#include "MetaData/GeneratedStructs/EntityMetaDataGeneratedStructs.h"
+#include "MetaData/MeshComponentMetaData.h"
 #include "MetaData/Rules/EntityMetaDataPayloadMapping.h"
 #include "MetaData/Record/EntityMetaDataRecord.h"
 #include "MetaData/Write/EntityMetaDataRecordWriter.h"
@@ -314,6 +316,7 @@ struct FExtraRecordedPropertyRulesState
 	TWeakObjectPtr<const UClass> Class;
 	UE::EntityMetaData::Rules::FComponentRecordRulesFactory BaseRules;
 	FName Property;
+	FName LeftOutProperty;
 };
 
 inline FExtraRecordedPropertyRulesState& GetExtraRecordedPropertyRulesState()
@@ -324,14 +327,15 @@ inline FExtraRecordedPropertyRulesState& GetExtraRecordedPropertyRulesState()
 
 /**
  * Real record rules registered for InClass while it is set: the rules that applied to InClass before (copied; none for a class without rules)
- * plus the property named InProperty, so that a test changes what is recorded through the registry as a component type would. The test
+ * plus the property named InProperty and without the one named InLeftOutProperty (None: none left out), so that a test changes what is
+ * recorded through the registry as a component type would. The test
  * rules win over the rules InClass had only when the test rules are nearer (FindComponentRecordRulesClass: the nearest registered ancestor wins,
  * the first one registered on a tie), so InClass must have no rules registered on itself (a subclass of a class with rules, or a class
  * without any). The test rules are registered by the first call with a class and unregistered by a call with a null InClass, which every
  * test makes before it ends: no validation and no later test sees them. Every call tells the metadata that the rules changed
  * (Tests::Hooks::NotifyComponentRecordRulesChanged).
  */
-inline void SetExtraRecordedPropertyRules(const UClass* InClass, FName InProperty)
+inline void SetExtraRecordedPropertyRules(const UClass* InClass, FName InProperty, FName InLeftOutProperty = NAME_None)
 {
 	using namespace UE::EntityMetaData;
 	// A handle rather than a scope: the test rules are unregistered by the call with a null InClass, never at shutdown
@@ -341,6 +345,7 @@ inline void SetExtraRecordedPropertyRules(const UClass* InClass, FName InPropert
 	State.Class = nullptr;
 	State.BaseRules = nullptr;
 	State.Property = NAME_None;
+	State.LeftOutProperty = NAME_None;
 	if (InClass == nullptr)
 	{
 		Rules::UnregisterComponentRecordRules(Registration);
@@ -355,8 +360,12 @@ inline void SetExtraRecordedPropertyRules(const UClass* InClass, FName InPropert
 				const FExtraRecordedPropertyRulesState& Current = GetExtraRecordedPropertyRulesState();
 				Rules::FComponentRecordRules RecordRules = Current.BaseRules ? Current.BaseRules(Component) : Rules::FComponentRecordRules();
 				TFunction<bool(const UObject&, const FProperty&)> BaseShouldRecord = MoveTemp(RecordRules.ShouldRecord);
-				RecordRules.ShouldRecord = [BaseShouldRecord = MoveTemp(BaseShouldRecord), Extra = Current.Property](const UObject& Object, const FProperty& Recorded)
+				RecordRules.ShouldRecord = [BaseShouldRecord = MoveTemp(BaseShouldRecord), Extra = Current.Property, LeftOut = Current.LeftOutProperty](const UObject& Object, const FProperty& Recorded)
 				{
+					if (!LeftOut.IsNone() && Recorded.GetFName() == LeftOut)
+					{
+						return false;
+					}
 					return (BaseShouldRecord && BaseShouldRecord(Object, Recorded)) || (!Extra.IsNone() && Recorded.GetFName() == Extra);
 				};
 				return RecordRules;
@@ -369,8 +378,36 @@ inline void SetExtraRecordedPropertyRules(const UClass* InClass, FName InPropert
 		}
 		State.Class = InClass;
 		State.Property = InProperty;
+		State.LeftOutProperty = InLeftOutProperty;
 	}
 	UE::EntityMetaData::Tests::Hooks::NotifyComponentRecordRulesChanged();
+}
+
+/**
+ * An editable bool property of InMeshClass for a test to have unrecorded: one the mesh component's rules do not record, else one they
+ * record that the mesh visualization does not read (a collision setting), which the test's rules must then leave out
+ * (SetExtraRecordedPropertyRules, InLeftOutProperty); null when there is none.
+ */
+inline const FBoolProperty* FindBoolToLeaveUnrecorded(const UClass& InMeshClass)
+{
+	const TArray<const FProperty*> Recorded = UE::EntityMetaData::Generated::GetRecordedProperties(InMeshClass);
+	const FBoolProperty* RecordedBool = nullptr;
+	for (TFieldIterator<FBoolProperty> It(&InMeshClass); It; ++It)
+	{
+		if (!It->HasAnyPropertyFlags(CPF_Edit) || It->HasAnyPropertyFlags(CPF_Transient | CPF_SkipSerialization | CPF_Deprecated))
+		{
+			continue;
+		}
+		if (!Recorded.Contains(*It))
+		{
+			return *It;
+		}
+		if (RecordedBool == nullptr && !UE::EntityMetaData::Read::IsMeshVisualizationField(It->GetFName()))
+		{
+			RecordedBool = *It;
+		}
+	}
+	return RecordedBool;
 }
 
 /** The source class the switchable test mapping reads from now (null: UEntityMetaDataTestMappingSource, which fits it). */
