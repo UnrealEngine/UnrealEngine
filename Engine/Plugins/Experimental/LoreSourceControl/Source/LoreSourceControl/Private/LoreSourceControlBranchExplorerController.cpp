@@ -595,8 +595,15 @@ public:
 		// This event includes the revision so there is no need to send a follow up 'branch synced' event
 		if (SnapshotOld.CurrentBranchId != SnapshotNew.CurrentBranchId)
 		{
+			const FString PreviousViewedBranchId = GetSelectedBranchId();
 			SetSelectedBranch(FString());
 			OnSourceControlBranchSwitched.Broadcast(CurrentRepositoryRoot, SnapshotNew.CurrentBranchId, SnapshotNew.CurrentRevisionId);
+
+			// The view falls back to the synced branch, so the graph lets go of the one it was viewing, as on a tree click
+			if (PreviousViewedBranchId != GetSelectedBranchId())
+			{
+				OnSourceControlBranchHighlighted.Broadcast(CurrentRepositoryRoot, GetSelectedBranchId());
+			}
 		}
 		// Broadcast 'branch synced' event.
 		else if (SnapshotOld.CurrentRevisionId != SnapshotNew.CurrentRevisionId)
