@@ -127,7 +127,7 @@ namespace AutomationTool.Tasks
 				maxParallelism = _parameters.MaxParallelism > 0 ? _parameters.MaxParallelism : Environment.ProcessorCount;
 
 				// A file that is written as another file's output while that one is still being read would race, so strip serially in that case
-				HashSet<FileReference> sources = new HashSet<FileReference>(sourceFiles);
+				HashSet<FileReference> sources = [.. sourceFiles];
 				for (int idx = 0; idx < sourceFiles.Length && maxParallelism > 1; idx++)
 				{
 					if (targetFiles[idx] != sourceFiles[idx] && sources.Contains(targetFiles[idx]))
