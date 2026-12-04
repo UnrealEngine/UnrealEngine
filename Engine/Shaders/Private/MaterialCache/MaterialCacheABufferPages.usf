@@ -7,133 +7,6 @@
 #include "/Engine/Private/BCCompressionCommon.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheNormalEncoding.ush"
 
-uint4 Quantize7ARound(float4 X)
-{
-	return (uint4)(saturate(X) * 127.0f + 0.5f);
-}
-
-void ComputeBC7APrincipalEndpoints(float4 Texels[16], out float4 BlockMin, out float4 BlockMax)
-{
-	float4 Mean = 0.0f;
-	float4 BoundsMin = Texels[0];
-	float4 BoundsMax = Texels[0];
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		Mean += Texels[TexelIndex];
-		BoundsMin = min(BoundsMin, Texels[TexelIndex]);
-		BoundsMax = max(BoundsMax, Texels[TexelIndex]);
-	}
-	Mean *= 1.0f / 16.0f;
-
-	float4x4 CoV = 0.0f;
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		const float4 Delta = Texels[TexelIndex] - Mean;
-		CoV[0] += Delta.x * Delta;
-		CoV[1] += Delta.y * Delta;
-		CoV[2] += Delta.z * Delta;
-		CoV[3] += Delta.w * Delta;
-	}
-
-	// Power iteration
-	float4 Axis = BoundsMax - BoundsMin;
-	for (uint Iteration = 0; Iteration < 8; ++Iteration)
-	{
-		Axis = mul(CoV, Axis);
-		Axis *= rsqrt(max(dot(Axis, Axis), 1e-12f));
-	}
-
-	float MinProjection = 0.0f;
-	float MaxProjection = 0.0f;
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		const float Projection = dot(Texels[TexelIndex] - Mean, Axis);
-		MinProjection = min(MinProjection, Projection);
-		MaxProjection = max(MaxProjection, Projection);
-	}
-
-	BlockMin = saturate(Mean + Axis * MinProjection);
-	BlockMax = saturate(Mean + Axis * MaxProjection);
-}
-
-uint4 CompressBC7ABlockHQ(in float4 BlockRGBA[16], float AlphaFitWeight)
-{
-	const float4 Scale = float4(1.0f, 1.0f, 1.0f, sqrt(AlphaFitWeight));
-
-	float4 Weighted[16];
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		Weighted[TexelIndex] = BlockRGBA[TexelIndex] * Scale;
-	}
-
-	float4 BlockMin;
-	float4 BlockMax;
-	ComputeBC7APrincipalEndpoints(Weighted, BlockMin, BlockMax);
-
-#if LEAST_SQUARES_ENDPOINT_OPTIMIZATION
-	{
-		OptimizeEndpointsBC7A(Weighted, BlockMin, BlockMax);
-	}
-#endif // LEAST_SQUARES_ENDPOINT_OPTIMIZATION
-
-	uint4 Endpoint0 = Quantize7ARound(BlockMin / Scale);
-	uint4 Endpoint1 = Quantize7ARound(BlockMax / Scale);
-	const float4 Decoded0 = ((Endpoint0 << 1) / 255.0f) * Scale;
-	const float4 Decoded1 = ((Endpoint1 << 1) / 255.0f) * Scale;
-	const float4 BlockVector = Decoded1 - Decoded0;
-	float EndPoint0Pos = dot(Decoded0, BlockVector);
-	float EndPoint1Pos = dot(Decoded1, BlockVector);
-
-	// Endpoint swap?
-	if (ComputeBC7AIndex(Weighted[0], BlockVector, EndPoint0Pos, EndPoint1Pos) > 7)
-	{
-		Swap(EndPoint0Pos, EndPoint1Pos);
-		Swap(Endpoint0, Endpoint1);
-	}
-
-	// Indices
-	uint Indices[16];
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		Indices[TexelIndex] = ComputeBC7AIndex(Weighted[TexelIndex], BlockVector, EndPoint0Pos, EndPoint1Pos);
-	}
-
-	// Mode 6
-	uint4 Block = 0;
-	Block.x = 0x40;
-
-	// Endpoints
-	Block.x |= Endpoint0.x << 7;
-	Block.x |= Endpoint1.x << 14;
-	Block.x |= Endpoint0.y << 21;
-	Block.x |= Endpoint1.y << 28;
-	Block.y |= Endpoint1.y >> 4;
-	Block.y |= Endpoint0.z << 3;
-	Block.y |= Endpoint1.z << 10;
-	Block.y |= Endpoint0.w << 17;
-	Block.y |= Endpoint1.w << 24;
-
-	// Indices
-	Block.z |= Indices[0] << 1;
-	Block.z |= Indices[1] << 4;
-	Block.z |= Indices[2] << 8;
-	Block.z |= Indices[3] << 12;
-	Block.z |= Indices[4] << 16;
-	Block.z |= Indices[5] << 20;
-	Block.z |= Indices[6] << 24;
-	Block.z |= Indices[7] << 28;
-	Block.w |= Indices[8] << 0;
-	Block.w |= Indices[9] << 4;
-	Block.w |= Indices[10] << 8;
-	Block.w |= Indices[11] << 12;
-	Block.w |= Indices[12] << 16;
-	Block.w |= Indices[13] << 20;
-	Block.w |= Indices[14] << 24;
-	Block.w |= Indices[15] << 28;
-
-	return Block;
-}
-
 StructuredBuffer<FMaterialCachePageWriteData> PageWriteData;
 
 #if COMPRESS_MODE == BC_NONE
@@ -246,11 +119,11 @@ void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 			BlockRGBA[TexelIndex] = float4(BlockRGB[TexelIndex], BlockA[TexelIndex]);
 		}
 
-		RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC7ABlockHQ(BlockRGBA, MATERIAL_CACHE_WS_NORMAL_ALPHA_WEIGHT);
+		RWVTLayerCompressed128[VTPhysicalLocation] = BC7ACompressBlock(BlockRGBA, 1);
 	}
 	else
 	{
-		RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC7Block(BlockRGB);
+		RWVTLayerCompressed128[VTPhysicalLocation] = BC7CompressBlock(BlockRGB, 1);
 	}
 #else // COMPRESS_MODE == BC7
 	#error Unexpected compression mode

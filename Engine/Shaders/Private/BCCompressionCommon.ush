@@ -14,9 +14,6 @@
 
 #include "GammaCorrectionCommon.ush"
 
-// A bit slower, but higher quality compression (affects BC7 only as of this writing)
-#define LEAST_SQUARES_ENDPOINT_OPTIMIZATION 1
-
 #ifndef BCN_COMPRESS_QUALITY
 #define BCN_COMPRESS_QUALITY 0 // Quality used by the CompressBC*Block wrappers: 0=Low 1=Medium 2=High
 #endif
@@ -58,6 +55,23 @@ float3 RGB2YCoCg(float3 RGB)
 // The functions have more comments on the details.
 
 // ---- Shared between multiple formats
+
+// You would think compilers would reliably pattern-match the mad-less equivalent
+// using either "dot(A, B) + Bias" or the expanded-out expression into all-mads, but no.
+float BCnDot2Add(in float2 A, in float2 B, in float Bias)
+{
+	return mad(A.x, B.x, mad(A.y, B.y, Bias));
+}
+
+float BCnDot3Add(in float3 A, in float3 B, in float Bias)
+{
+	return mad(A.x, B.x, mad(A.y, B.y, mad(A.z, B.z, Bias)));
+}
+
+float BCnDot4Add(in float4 A, in float4 B, in float Bias)
+{
+	return mad(A.x, B.x, mad(A.y, B.y, mad(A.z, B.z, mad(A.w, B.w, Bias))));
+}
 
 // Endpoint rounding post-linear least squares solve to minimize the LLS residual.
 void BCnEndpointRoundComponent(inout float Ep0, inout float Ep1, in float SumA, in float SumB, in float3 Coeffs, in float Scale)
@@ -156,18 +170,206 @@ void BCnEndpointRoundComponent(inout float Ep0, inout float Ep1, in float SumA, 
 	}
 }
 
-// ---- BC1 encoder
-
 // We store candidate seed vectors in a float4 with their max norm as .w component
-float4 BC1EncodeCandidateSeed(in float X, in float Y, in float Z)
+float4 BCnEncodeCandidateSeed3(in float X, in float Y, in float Z)
 {
 	return float4(X, Y, Z, max(max(abs(X), abs(Y)), abs(Z)));
 }
 
-float4 BC1TakeSeedIfBetter(in float4 Current, in float4 Candidate)
+float4 BCnTakeSeedIfBetter3(in float4 Current, in float4 Candidate)
 {
 	return (Candidate.w > Current.w) ? Candidate : Current;
 }
+
+float3 BCnCovarTimesVec3(in float3 Vec, in float3 Cov0, in float3 Cov1)
+{
+	// See below for how covariance matrix is laid out
+	return Cov0 * Vec + Cov1 * Vec.yzx + (Cov1 * Vec).zxy;
+}
+
+// 2D PCA: determine dominant eigenvector of symmetric covariance matrix
+//
+//	   |Cov.x  Cov.y|
+// C = |Cov.y  Cov.z|
+float2 BCnPCAVector2(float3 Cov)
+{
+	// We can solve for the largest eigenvalue in closed form:
+	//
+	// det(C - lambda*I)
+	// = (Cov.x - lambda) (Cov.z - lambda) - Cov.y^2
+	// = Cov.x * Cov.z - lambda * (Cov.x + Cov.z) + lambda^2 - Cov.y^2
+	// = lambda^2 - (Cov.x + Cov.z) * lambda + (Cov.x * Cov.z - Cov.y^2)
+	//
+	// solve quadratic, both eigenvalues are always non-negative, we want the larger one.
+	//
+	// Discriminant:
+	//	(Cov.x + Cov.z)^2 - 4 * (Cov.x * Cov.z - Cov.y^2)
+	// =(Cov.x - Cov.z)^2 + 4 * Cov.y^2 
+	float Discriminant = (Cov.x - Cov.z) * (Cov.x - Cov.z) + 4.f * Cov.y * Cov.y; // note: always non-negative (sum of squares)
+	float Lambda = (sqrt(Discriminant) + Cov.x + Cov.z) * .5f;
+	
+	// Put it into characteristic equation to solve for eigenvector:
+	//
+	//	 [Cov.x - lambda	   Cov.y	] [vx]	 [0]
+	//	 [	  Cov.y		  Cov.z - lambda] [vy] = [0]
+	//
+	// Solutions for the first and second rows, respectively, are clearly
+	//
+	//	 [	  Cov.y		]		[lambda - Cov.z]
+	//	 [lambda - Cov.x]  and	[	 Cov.y	   ]
+	//
+	// because the system is singular by construction, either works. Pick whichever has larger magnitude
+	// to behave sanely in cases when one of the two vectors is zero.
+	//
+	// Cov.x and Cov.z are non-negative in exact arithmetic, and Lambda is actually non-negative even in FP.
+	// If Cov was 0, Lambda ends up 0, and both of these vectors ends up zero; we add a tiny regularization
+	// term to avoid getting a 0 vector in this case. In exact arithmetic, Cov.xz <= Lambda, too.
+	float2 Axis;
+	if (Cov.x <= Cov.z)
+	{
+		Axis = float2(Cov.y, max(Lambda - Cov.x, 0.f) + 1e-15f);
+	}
+	else
+	{
+		Axis = float2(max(Lambda - Cov.z, 0.f) + 1e-15f, Cov.y);
+	}
+
+	return normalize(Axis);
+}
+
+// 3D PCA: determine approximate dominant eigenvector of symmetric covariance matrix
+//
+//	   |Cov0.x	Cov1.x	Cov1.z|
+// C = |Cov1.x	Cov0.y	Cov1.y|
+//	   |Cov1.z	Cov1.y	Cov0.z|
+float3 BCnPCAVector3(float3 Cov0, float3 Cov1)
+{
+	// Pick whichever of the 3 canonical basis vectors has the largest max norm
+	// under transform by C as a seed. In particular, since we're trying a
+	// linearly independent set of seed vectors, if all of them have a norm of
+	// 0, that means C was zero.
+	float4 Seed = BCnEncodeCandidateSeed3(Cov0.x, Cov1.x, Cov1.z);
+	Seed = BCnTakeSeedIfBetter3(Seed, BCnEncodeCandidateSeed3(Cov1.x, Cov0.y, Cov1.y));
+	Seed = BCnTakeSeedIfBetter3(Seed, BCnEncodeCandidateSeed3(Cov1.z, Cov1.y, Cov0.z));
+
+	float3 Vec = Seed.xyz;
+
+	// Do a few more power iterations to get PCA dir
+	// More than 3 extra iters here is pointless in practice
+	for (int Iter = 0; Iter < 3; Iter++)
+	{
+		Vec = BCnCovarTimesVec3(Vec, Cov0, Cov1);
+		Vec *= rsqrt(BCnDot3Add(Vec, Vec, 1e-15f));
+	}
+
+	return Vec;
+}
+
+float BCnMaxNorm4(in float4 Vec)
+{
+	return max(max(abs(Vec.x), abs(Vec.y)), max(abs(Vec.z), abs(Vec.w)));
+}
+
+void BCnTakeSeedIfBetter4(inout float4 CurrentBest, inout float CurrentBestNorm, in float4 Candidate)
+{
+	float Norm = BCnMaxNorm4(Candidate);
+	if (Norm > CurrentBestNorm)
+	{
+		CurrentBestNorm = Norm;
+		CurrentBest = Candidate;
+	}
+}
+
+float4 BCnCovarTimesVec4(in float4 Vec, in float4 Cov0, in float4 Cov1, in float2 Cov2)
+{
+	// See below for how covariance matrix is laid out
+	return Cov0 * Vec + Cov1 * Vec.yzwx + Cov2.xyxy * Vec.zwxy + (Cov1 * Vec).wxyz;
+}
+
+// 4D PCA: determine approximate dominant eigenvector of symmetric covariance matrix
+//
+//	   |Cov0.x	Cov1.x	Cov2.x	Cov1.w|
+//	   |Cov1.x	Cov0.y	Cov1.y	Cov2.y|
+// C = |Cov2.x	Cov1.y	Cov0.z	Cov1.z|
+//	   |Cov1.w	Cov2.y	Cov1.z	Cov0.w|
+float4 BCnPCAVector4(float4 Cov0, float4 Cov1, float2 Cov2)
+{
+	// Pick whichever of the 4 canonical basis vectors has the largest max norm
+	// under transform by C as a seed. In particular, since we're trying a
+	// linearly independent set of seed vectors, if all of them have a norm of
+	// 0, that means C was zero.
+	float4 Seed = float4(Cov0.x, Cov1.x, Cov2.x, Cov1.w);
+	float SeedBestNorm = BCnMaxNorm4(Seed);
+
+	BCnTakeSeedIfBetter4(Seed, SeedBestNorm, float4(Cov1.x, Cov0.y, Cov1.y, Cov2.y));
+	BCnTakeSeedIfBetter4(Seed, SeedBestNorm, float4(Cov2.x, Cov1.y, Cov0.z, Cov1.z));
+	BCnTakeSeedIfBetter4(Seed, SeedBestNorm, float4(Cov1.w, Cov2.y, Cov1.z, Cov0.w));
+
+	float4 Vec = Seed;
+
+	// Do a few more power iterations to get PCA dir
+	// More than 3 extra iters here is pointless in practice
+	for (int Iter = 0; Iter < 3; Iter++)
+	{
+		Vec = BCnCovarTimesVec4(Vec, Cov0, Cov1, Cov2);
+		Vec *= rsqrt(BCnDot4Add(Vec, Vec, 1e-15f));
+	}
+
+	return Vec;
+}
+
+// Determine whether a packed vector of 2b indices is all the same index
+bool BCnInds2bAllSame(in uint PackedIndices)
+{
+	// 2b indices are the same if and only if each index is the same as the one before it, which we
+	// can test like this:
+	return (PackedIndices ^ (PackedIndices << 2)) <= 3u;
+}
+
+// Determine sum of weights and sum of squared weights from 2-bit packed indices (in linear order),
+// which we can use to derive the coefficients for the normal equations using BCnDetermineNormalEquations
+// below.
+float2 BCnWeightSumsFromInds2b(in uint PackedIndices)
+{
+	// Det
+	uint EvenBitMask = 0x55555555u;
+	uint HighIndexBit = PackedIndices >> 1;
+
+	float NumBit0 = float(countbits(EvenBitMask & PackedIndices));
+	float NumBit1 = float(countbits(EvenBitMask & HighIndexBit));
+	float NumWeight3 = float(countbits(EvenBitMask & PackedIndices & HighIndexBit));
+
+	float SumWeights = NumBit0 + 2.f * NumBit1;
+	// Weight=1 contributes to NumBit0 but not NumBit1
+	// Weight=2 contributes to NumBit1 but not NumBit0
+	// Weight=3 gets 1 from bit 0 being set and 4 from bit 1 being set, then needs 4 extra to make its weight 9
+	float SumWeightsSq = NumBit0 + 4.f * (NumBit1 + NumWeight3);
+
+	return float2(SumWeights, SumWeightsSq);
+}
+
+float3 BCnDetermineNormalEquations(in float2 WeightSums, in float MaxWeight)
+{
+	// Determine coefficients of normal equations given sum of weights, sum of squared
+	// weights, and the max weight value M.
+	//
+	// These are, with w_i being the indices (weights) as integers in 0..M:
+	//   x = sum_i (M - w_i)^2 = M^2*16 - 2M (sum_i w_i) + (sum_i w_i^2)
+	//   y = sum_i (w_i (M - w_i)) = M (sum_i w_i) - (sum_i w_i^2)
+	//   z = sum_i w_i^2
+	//
+	// so we can infer everything we need from the sum of weights, and the sum of weights squared.
+	// These in turn can be inferred from the number of weights that are 1, 2 or 3, which we can
+	// compute using population counts. We don't need to know how many zeros we have since their
+	// contribution into the sums in question is always 0.
+	return float3(
+		16.f * (MaxWeight * MaxWeight) - (2.f * MaxWeight) * WeightSums.x + WeightSums.y,
+		MaxWeight * WeightSums.x - WeightSums.y,
+		WeightSums.y
+	);
+}
+
+// ---- BC1 encoder
 
 // Scale nominal [0,1] endpoints to RGB565 grid (integer points=representable values)
 float3 BC1EndpointToRGB565Scaled(in float3 Endpoint01)
@@ -183,7 +385,7 @@ bool BC1DetermineEndpointsPCA(in float3 Block[16], out float3 OutEp0, out float3
 	float3 Cov0 = float3(0.f, 0.f, 0.f);
 	float3 Cov1 = float3(0.f, 0.f, 0.f);
 	float3 AllPixelSum = float3(0.f, 0.f, 0.f);
-	for (int i = 0; i < 16; i++)
+	[unroll] for (int i = 0; i < 16; i++)
 	{
 		float3 Pixel = Block[i];
 		Cov0 += Pixel * Pixel; // Diagonal terms
@@ -196,38 +398,15 @@ bool BC1DetermineEndpointsPCA(in float3 Block[16], out float3 OutEp0, out float3
 	Cov0 -= Mean * AllPixelSum;
 	Cov1 -= Mean * AllPixelSum.gbr;
 
-	// Covariance matrix is
-	//
-	//     |Cov0.x  Cov1.x  Cov1.z|
-	// C = |Cov1.x  Cov0.y  Cov1.y|
-	//     |Cov1.z  Cov1.y  Cov0.z|
-	//
-	// pick whichever of the 3 canonical basis vectors has the largest max norm
-	// under transform by C as a seed. In particular, since we're trying a
-	// linearly independent set of seed vectors, if all of them have a norm of
-	// 0, that means C was zero.
-	float4 Seed = BC1EncodeCandidateSeed(Cov0.x, Cov1.x, Cov1.z);
-	Seed = BC1TakeSeedIfBetter(Seed, BC1EncodeCandidateSeed(Cov1.x, Cov0.y, Cov1.y));
-	Seed = BC1TakeSeedIfBetter(Seed, BC1EncodeCandidateSeed(Cov1.z, Cov1.y, Cov0.z));
-
-	float3 Vec = Seed.xyz;
-
-	// Do a few more power iterations to get PCA dir
-	// More than 3 extra iters here is pointless in practice
-	for (int Iter = 0; Iter < 3; Iter++)
-	{
-		Vec = Cov0 * Vec + Cov1 * Vec.yzx + (Cov1 * Vec).zxy;
-		Vec *= rsqrt(dot(Vec, Vec) + 1e-15f);
-	}
-
-	float3 Axis = (float3)Vec;
+	// PCA
+	float3 Axis = BCnPCAVector3(Cov0, Cov1);
 	
 	// Determine endpoint axis through mean that hits extremes
 	// in either direction. Better than using the support vector
 	// points directly.
 	float MinDot, MaxDot;
 	MinDot = MaxDot = dot(Block[0], Axis);
-	for (int i = 1; i < 16; i++)
+	[unroll] for (int i = 1; i < 16; i++)
 	{
 		float Dot = dot(Block[i], Axis);
 		MinDot = min(MinDot, Dot);
@@ -281,14 +460,14 @@ uint BC1DetermineIndicesDotProduct(in float3 Block[16], in float3 Ep0Int, in flo
 	//
 	// The coefficients from the normal equations are actually more efficient
 	// to compute from PackedIndices after the fact.
-	for (int i = 0; i < 16; i++)
+	[unroll] for (int i = 0; i < 16; i++)
 	{
 		// Determine linear-order index in [0,1] - 0 means ep0, 1 means ep1.
 		// We use [0,1] so we can use saturate for the clamp.
-		float Projection = saturate(Block[i].x * Axis.x + Block[i].y * Axis.y + Block[i].z * Axis.z + Bias);
+		float Projection = saturate(BCnDot3Add(Block[i], Axis, Bias));
 
 		// Round to integer in [0,3] and accumulate weighted contribution
-		uint NewIndex = uint(Projection * 3.f + .5f);
+		uint NewIndex = uint(mad(Projection, 3.f, .5f));
 		WeightedPixels += Block[i] * float(NewIndex);
 
 		PackedIndices += NewIndex << (2 * i);
@@ -299,47 +478,11 @@ uint BC1DetermineIndicesDotProduct(in float3 Block[16], in float3 Ep0Int, in flo
 
 float4 BC1DetermineNormalEquations(in uint PackedIndices)
 {
-	// Determine coefficients of BC1 Normal Equations from Packed Indices
-	// (in our linear order convention)
-	//
-	// These are, with w_i being the indices (weights) as integers in 0..3:
-	//   x = sum_i (3 - w_i)^2 = 9*16 - 6 (sum_i w_i) + (sum_i w_i^2)
-	//   y = sum_i (w_i (3 - w_i)) = 3 (sum_i w_i) - (sum_i w_i^2)
-	//   z = sum_i w_i^2
-	//
-	// so we can infer everything we need from the sum of weights, and the sum of weights squared.
-	// These in turn can be inferred from the number of weights that are 1, 2 or 3, which we can
-	// compute using population counts. We don't need to know how many zeros we have since their
-	// contribution into the sums in question is always 0.
-	//
-	// We also return just SumWeights (sum_i w_i) for BC3-YCoCg which uses it to introduce its
-	// bias term.
-	uint EvenBitMask = 0x55555555u;
-	uint HighIndexBit = PackedIndices >> 1;
-
-	float NumBit0 = float(countbits(EvenBitMask & PackedIndices));
-	float NumBit1 = float(countbits(EvenBitMask & HighIndexBit));
-	float NumWeight3 = float(countbits(EvenBitMask & PackedIndices & HighIndexBit));
-
-	float SumWeights = NumBit0 + 2.f * NumBit1;
-	// Weight=1 contributes to NumBit0 but not NumBit1
-	// Weight=2 contributes to NumBit1 but not NumBit0
-	// Weight=3 gets 1 from bit 0 being set and 4 from bit 1 being set, then needs 4 extra to make its weight 9
-	float SumWeightsSquared = NumBit0 + 4.f * (NumBit1 + NumWeight3);
-
-	return float4(
-		(16.f * 3.f * 3.f) - (2.f * 3.f) * SumWeights + SumWeightsSquared,
-		3.f * SumWeights - SumWeightsSquared,
-		SumWeightsSquared,
-		SumWeights
-	);
-}
-
-bool BC1AllIndicesSame(in uint PackedIndices)
-{
-	// All BC1 indices are the same if and only if each index is the same as the one before it, which we
-	// can test like this:
-	return (PackedIndices ^ (PackedIndices << 2)) <= 3u;
+	// See documentation on these two functions. We also return just the sum of weights
+	// for BC3-YCoCg which uses it to introduce its bias term.
+	float2 WeightSums = BCnWeightSumsFromInds2b(PackedIndices);
+	float3 Coeffs = BCnDetermineNormalEquations(WeightSums, 3.f);
+	return float4(Coeffs, WeightSums.x);
 }
 
 // Least-squares optimize endpoints for indices
@@ -381,7 +524,7 @@ void BC1OptimizeEndpointsForIndices(in float3 Block[16], inout float3 Ep0, inout
 	PackedIndices = BC1DetermineIndicesDotProduct(Block, Ep0, Ep1, SumB);
 
 	// The least-squares system we're about to solve is degenerate if and only if all indices are the same
-	if (BC1AllIndicesSame(PackedIndices))
+	if (BCnInds2bAllSame(PackedIndices))
 	{
 		// All indices the same, so least-squares system is singular, no point optimizing
 		return;
@@ -416,12 +559,13 @@ uint2 BC1BlockEncode(in float3 Ep0Int, in float3 Ep1Int, uint PackedIndices)
 {
 	// Assumes values are integers in range for RGB565 encoding.
 	// Can combine as floats with mul-adds and only do a single convert at the end
-	uint Packed0 = uint(Ep0Int.r * float(1 << 11) + Ep0Int.g * float(1 << 5) + Ep0Int.b);
-	uint Packed1 = uint(Ep1Int.r * float(1 << 11) + Ep1Int.g * float(1 << 5) + Ep1Int.b);
+	float2 Weights = float2(1 << 11, 1 << 5);
+	uint Packed0 = uint(BCnDot2Add(Ep0Int.rg, Weights, Ep0Int.b));
+	uint Packed1 = uint(BCnDot2Add(Ep1Int.rg, Weights, Ep1Int.b));
 
 	// Figure out whether to swap endpoints
-	uint PackedEndpoints = Packed0 | (Packed1 << 16);
-	uint SwappedEndpoints = Packed1 | (Packed0 << 16);
+	uint PackedEndpoints = Packed0 + (Packed1 << 16);
+	uint SwappedEndpoints = Packed1 + (Packed0 << 16);
 	if (SwappedEndpoints < PackedEndpoints)
 	{
 		// We would end up in 3-color mode, use swapped endpoints
@@ -519,7 +663,7 @@ uint2 BC1CompressBlock(in float3 Block[16], uint Quality)
 	}
 
 	// Handle solid-color blocks
-	if (BC1AllIndicesSame(PackedIndices) || all(Ep0 == Ep1))
+	if (BCnInds2bAllSame(PackedIndices) || all(Ep0 == Ep1))
 	{
 		BC1SolidColorSolve(Ep0, Ep1, PackedIndices, Mean);
 	}
@@ -544,11 +688,11 @@ uint2 BC4DetermineIndices(in float Block[16], in float Ep0, in float Ep1, out fl
 	{
 		// Determine normalized position in [0,1] for where Value lies along the line
 		float Value = Block[Index];
-		float Normalized = saturate(Value * Scale + Bias);
+		float Normalized = saturate(mad(Value, Scale, Bias));
 
 		// Convert to [0,7] integer range with rounding
 		// this is in natural order
-		uint IntWeight = uint(Normalized * 7.f + .5f);
+		uint IntWeight = uint(mad(Normalized, 7.f, .5f));
 
 		if (Index < 8)
 		{
@@ -570,17 +714,6 @@ uint2 BC4DetermineIndices(in float Block[16], in float Ep0, in float Ep1, out fl
 	return PackedIndices;
 }
 
-float3 BC4DetermineNormalEquations(float SumWeights, float SumWeightSq)
-{
-	// See BC1DetermineNormalEquations for the derivation
-	// (with 3 and 3^2 replaced by 7 and 7^2, respectively)
-	return float3(
-		(16.f * 7.f * 7.f) - (2.f * 7.f) * SumWeights + SumWeightSq,
-		7.f * SumWeights - SumWeightSq,
-		SumWeightSq
-	);
-}
-
 void BC4OptimizeEndpointsForIndices(in float Block[16], inout float Ep0, inout float Ep1, out uint2 PackedIndices)
 {
 	// Set up the least squares system (see BC1OptimizeEndpointsForIndices for explanation)
@@ -588,7 +721,7 @@ void BC4OptimizeEndpointsForIndices(in float Block[16], inout float Ep0, inout f
 	PackedIndices = BC4DetermineIndices(Block, Ep0, Ep1, Sums);
 
 	// 3 components of the normal equations sytem
-	float3 Coeffs = BC4DetermineNormalEquations(Sums.z, Sums.w);
+	float3 Coeffs = BCnDetermineNormalEquations(Sums.zw, 7.f);
 
 	// Calculate determinant. All quantities here are machine numbers (exact), exact equality test is OK.
 	// (This is because everything Coeffs is computed from is sums of small integers.)
@@ -639,7 +772,7 @@ uint2 BC4CompressBlock(in float Block[16], uint Quality)
 	// Ep0 > Ep1 for the mode we want
 	float Ep0 = Block[0];
 	float Ep1 = Block[0];
-	for (int Index = 1; Index < 16; Index++)
+	[unroll] for (int Index = 1; Index < 16; Index++)
 	{
 		Ep0 = max(Ep0, Block[Index]);
 		Ep1 = min(Ep1, Block[Index]);
@@ -701,7 +834,7 @@ bool BC3YCoCgDetermineEndpointsPCA(in float2 BlockCoCg[16], out float2 OutEp0, o
 {
 	float3 Cov = float3(0.f, 0.f, 0.f);
 	float2 AllPixelSum = float2(0.f, 0.f);
-	for (int Index = 0; Index < 16; Index++)
+	[unroll] for (int Index = 0; Index < 16; Index++)
 	{
 		float2 CoCg = BlockCoCg[Index];
 		Cov += CoCg.xxy * CoCg.xyy;
@@ -712,59 +845,14 @@ bool BC3YCoCgDetermineEndpointsPCA(in float2 BlockCoCg[16], out float2 OutEp0, o
 	Mean = AllPixelSum * (1.f / 16.f);
 	Cov -= Mean.xxy * AllPixelSum.xyy;
 
-	// Covariance matrix is
-	//
-	//  C = |Cov.x Cov.y|
-	//      |Cov.y Cov.z|
-	//
-	// we can solve for the largest eigenvalue in closed form:
-	//
-	// det(C - lambda*I)
-	// = (Cov.x - lambda) (Cov.z - lambda) - Cov.y^2
-	// = Cov.x * Cov.z - lambda * (Cov.x + Cov.z) + lambda^2 - Cov.y^2
-	// = lambda^2 - (Cov.x + Cov.z) * lambda + (Cov.x * Cov.z - Cov.y^2)
-	//
-	// solve quadratic, both eigenvalues are always non-negative, we want the larger one.
-	//
-	// Discriminant:
-	//  (Cov.x + Cov.z)^2 - 4 * (Cov.x * Cov.z - Cov.y^2)
-	// =(Cov.x - Cov.z)^2 + 4 * Cov.y^2 
-	float Discriminant = (Cov.x - Cov.z) * (Cov.x - Cov.z) + 4.f * Cov.y * Cov.y; // note: always non-negative (sum of squares)
-	float Lambda = (sqrt(Discriminant) + Cov.x + Cov.z) * .5f;
-	
-	// Put it into characteristic equation to solve for eigenvector:
-	//
-	//   [Cov.x - lambda       Cov.y    ] [vx]   [0]
-	//   [    Cov.y       Cov.z - lambda] [vy] = [0]
-	//
-	// Solutions for the first and second rows, respectively, are clearly
-	//
-	//   [    Cov.y     ]       [lambda - Cov.z]
-	//   [lambda - Cov.x]  and  [    Cov.y     ]
-	//
-	// because the system is singular by construction, either works. Pick whichever has larger magnitude
-	// to behave sanely in cases when one of the two vectors is zero.
-	//
-	// Cov.x and Cov.z are non-negative in exact arithmetic, and Lambda is actually non-negative even in FP.
-	// If Cov was 0, Lambda ends up 0, and both of these vectors ends up zero; we add a tiny regularization
-	// term to avoid getting a 0 vector in this case. In exact arithmetic, Cov.xz <= Lambda, too.
-	float2 Axis;
-	if (Cov.x <= Cov.z)
-	{
-		Axis = float2(Cov.y, max(Lambda - Cov.x, 0.f) + 1e-15f);
-	}
-	else
-	{
-		Axis = float2(max(Lambda - Cov.z, 0.f) + 1e-15f, Cov.y);
-	}
-
-	Axis = normalize(Axis);
+	// PCA axis
+	float2 Axis = BCnPCAVector2(Cov);
 	
 	// Determine endpoint axis through mean that hits extremes in either direction. Better than using
 	// support vector points directly.
 	float MinDot, MaxDot;
 	MinDot = MaxDot = dot(BlockCoCg[0], Axis);
-	for (int Index = 1; Index < 16; Index++)
+	[unroll] for (int Index = 1; Index < 16; Index++)
 	{
 		float Dot = dot(BlockCoCg[Index], Axis);
 		MinDot = min(MinDot, Dot);
@@ -813,7 +901,7 @@ uint BC3YCoCgDetermineIndicesDotProduct(in float2 BlockCoCg[16], in float2 Ep0In
 	Ep0 = (Ep0 - 128.f / 255.f) * CoCgScale.y;
 	Diff *= CoCgScale.y;
 
-	float2 Axis = Diff * (1.f / (dot(Diff, Diff) + 1e-15f));
+	float2 Axis = Diff * (1.f / BCnDot2Add(Diff, Diff, 1e-15f));
 	float Bias = -dot(Ep0, Axis);
 
 	WeightedPixels = float2(0.f, 0.f);
@@ -821,14 +909,14 @@ uint BC3YCoCgDetermineIndicesDotProduct(in float2 BlockCoCg[16], in float2 Ep0In
 
 	// We work in linear [0,3] index space here with endpoint 0 at index 0
 	// and endpoint 1 at index 3; we fix this up to actual BC1 values later.
-	for (int i = 0; i < 16; i++)
+	[unroll] for (int i = 0; i < 16; i++)
 	{
 		// Determine linear-order index in [0,1] - 0 means ep0, 1 means ep1.
 		// We use [0,1] so we can use saturate for the clamp.
-		float Projection = saturate(BlockCoCg[i].x * Axis.x + BlockCoCg[i].y * Axis.y + Bias);
+		float Projection = saturate(BCnDot2Add(BlockCoCg[i], Axis, Bias));
 
 		// Round to integer in [0,3] and accumulate weighted contribution
-		uint NewIndex = uint(Projection * 3.f + .5f);
+		uint NewIndex = uint(mad(Projection, 3.f, .5f));
 		WeightedPixels += BlockCoCg[i] * float(NewIndex);
 
 		PackedIndices += NewIndex << (2 * i);
@@ -843,7 +931,7 @@ void BC3YCoCgOptimizeEndpointsForIndices(in float2 BlockCoCg[16], inout float2 E
 	float2 SumB; // Sum of contributions for endpoint 1
 	PackedIndices = BC3YCoCgDetermineIndicesDotProduct(BlockCoCg, Ep0, Ep1, SumB, CoCgScale);
 
-	if (BC1AllIndicesSame(PackedIndices))
+	if (BCnInds2bAllSame(PackedIndices))
 	{
 		// Singular system
 		return;
@@ -881,7 +969,7 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 	float2 BlockCoCg[16];
 	float BlockY[16];
 	float BlockMaxAbsCoCg = 0.f;
-	for (int Index = 0; Index < 16; Index++)
+	[unroll] for (int Index = 0; Index < 16; Index++)
 	{
 		float3 YCoCg = RGB2YCoCgUnbiased(BlockRGB[Index]);
 
@@ -928,7 +1016,7 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 	Ep1_3 = float3(Ep1, BiasedScale);
 
 	// Handle solid-color blocks
-	if (BC1AllIndicesSame(PackedIndices) || all(Ep0_3 == Ep1_3))
+	if (BCnInds2bAllSame(PackedIndices) || all(Ep0_3 == Ep1_3))
 	{
 		BC1SolidColorSolve(Ep0_3, Ep1_3, PackedIndices, float3(Mean * CoCgScale.x + 128.f / 255.f, 0.0f));
 		// Put the scale factor back
@@ -1087,277 +1175,924 @@ uint4 CompressBC6HBlock(in float3 BlockRGB[16])
 	return Block;
 }
 
-// ---- BC7
+// ---- BC7 Common
 
-uint3 Quantize7(float3 X)
+// BC7 channel swap for cases when ScalarChan in [0,2]
+float4 BC7APerformChannelSwap012(float4 Pixel, int ScalarChan)
 {
-	return (uint3(X * 0xFF)) >> 1;
+	return float4(
+		(ScalarChan == 0) ? Pixel.w : Pixel.x,
+		(ScalarChan == 1) ? Pixel.w : Pixel.y,
+		(ScalarChan == 2) ? Pixel.w : Pixel.z,
+		(ScalarChan == 0) ? Pixel.x : (ScalarChan == 1) ? Pixel.y : Pixel.z
+	);
 }
 
-uint ComputeBC7Index(float3 Color, float3 BlockVector, float EndPoint0Pos, float EndPoint1Pos)
+// BC7 channel swap for cases when ScalarChan in [0,1]
+float3 BC7PerformChannelSwap01(float3 Pixel, int ScalarChan)
 {
-	float Pos = dot(Color, BlockVector);
-	float NormalizedPos = saturate((Pos - EndPoint0Pos) / (EndPoint1Pos - EndPoint0Pos));
-	return (uint)clamp(NormalizedPos * 14.93333f + 0.03333f + 0.5f, 0.0f, 15.0f);
+	return float3(
+		(ScalarChan == 0) ? Pixel.z : Pixel.x,
+		(ScalarChan == 1) ? Pixel.z : Pixel.y,
+		(ScalarChan == 0) ? Pixel.x : Pixel.y
+	);
 }
 
-// Least squares optimization to find best endpoints for the selected block indices in a mode 6 BC7 block
-void OptimizeEndpointsBC7(float3 Texels[16], inout float3 BlockMin, inout float3 BlockMax)
+// Endpoints from initial PCA, 4D version
+bool BC7ADetermineEndpointsPCA(inout float4 Block[16], out float4 OutEp0, out float4 OutEp1, out float4 AllPixelSum, inout int ScalarChan, in bool bConsiderScalarModes)
 {
-	float3 BlockVector = BlockMax - BlockMin;
+	// Make sum-of-squares matrix, to be turned into covariance later
+	// We work by diagonals because it's a better match for the symmetry pattern
+	float4 Cov0 = 0.f;
+	float4 Cov1 = 0.f;
+	float2 Cov2 = 0.f;
+	AllPixelSum = 0.f;
 
-	float EndPoint0Pos = dot(BlockMin, BlockVector);
-	float EndPoint1Pos = dot(BlockMax, BlockVector);
-
-	float3 AlphaTexelSum = 0.0f;
-	float3 BetaTexelSum = 0.0f;
-	float AlphaBetaSum = 0.0f;
-	float AlphaSqSum = 0.0f;
-	float BetaSqSum = 0.0f;
-
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
+	[unroll] for (int i = 0; i < 16; i++)
 	{
-		uint Index = ComputeBC7Index(Texels[TexelIndex], BlockVector, EndPoint0Pos, EndPoint1Pos);
-
-		float Beta = saturate(Index / 15.0f);
-		float Alpha = 1.0f - Beta;
-
-		AlphaTexelSum += Alpha * Texels[TexelIndex];
-		BetaTexelSum += Beta * Texels[TexelIndex];
-
-		AlphaBetaSum += Alpha * Beta;
-
-		AlphaSqSum += Alpha * Alpha;
-		BetaSqSum += Beta * Beta;
+		float4 Pixel = Block[i];
+		Cov0 += Pixel * Pixel; // Diagonal terms
+		Cov1 += Pixel * Pixel.gbar; // 1st superdiagonal
+		Cov2 += Pixel.rg * Pixel.ba; // 2nd superdiagonal
+		AllPixelSum += Pixel;
 	}
 
-	float Det = AlphaSqSum * BetaSqSum - AlphaBetaSum * AlphaBetaSum;
+	// Subtract out mean
+	float4 Mean = AllPixelSum * float(1.f / 16.f);
+	Cov0 -= Mean * AllPixelSum;
+	Cov1 -= Mean * AllPixelSum.gbar;
+	Cov2 -= Mean.rg * AllPixelSum.ba;
 
-	if (abs(Det) > 0.1f)
+	float Trace = dot(Cov0, 1.f); // Trace of covariance matrix is overall variance
+	ScalarChan = -1;
+
+	// 1/127 is the endpoint resolution with 7b endpoints, about as small a variance
+	// as we can expect to resolve in a single channel
+	float MinVariance = 1.f / (127.f * 127.f);
+	float SolidBlockThreshold = 1.75f * MinVariance; // Variance below this -> use solid-color blocks
+	float ScalarModeThreshold = 0.96f; // if principal component accounts for less than this fraction of total variance, use scalar modes
+	float SmallVarianceThreshold = 40.0f * MinVariance;
+
+	if (Trace <= SolidBlockThreshold)
 	{
-		float RcpDet = rcp(Det);
-		BlockMin = saturate(RcpDet * (AlphaTexelSum * BetaSqSum - BetaTexelSum * AlphaBetaSum));
-		BlockMax = saturate(RcpDet * (BetaTexelSum * AlphaSqSum - AlphaTexelSum * AlphaBetaSum));
+		return false;
+	}
+	
+	// Okay, actually do the PCA
+	float4 Axis = BCnPCAVector4(Cov0, Cov1, Cov2);
+
+	// Figure out the corresponding eigenvalue and the trace (=sum of eigenvalues)
+	float EV = dot(Axis, BCnCovarTimesVec4(Axis, Cov0, Cov1, Cov2));
+
+	// Relative criterion: if there's a given fraction of variance unaccounted for, consider scalar
+	if (bConsiderScalarModes && (EV < ScalarModeThreshold * Trace || Trace <= SmallVarianceThreshold))
+	{
+		// Dominant EV doesn't capture a significant fraction of the variance
+		// use "most diagonally dominant" component as the scalar one
+		// (the diagonal element that is largest compared to the rest of its row/column)
+		float4 Score = Cov0 - abs(Cov1) - abs(Cov1.wxyz) - abs(Cov2.xyxy);
+
+		float MaxDiag = max(max(Score.x, Score.y), max(Score.z, Score.w));
+		if (MaxDiag > 0.0f) // Require the winner to actually be strictly diagonally dominant
+		{
+			// Default to A = separate channel
+			ScalarChan = 3;
+			float3 Cov3_0 = Cov0.xyz;
+			float3 Cov3_1 = float3(Cov1.xy, Cov2.x);
+
+			if (Score.w < MaxDiag)
+			{
+				// A is not max variance, find out which channel is
+				if (Score.z == MaxDiag)
+				{
+					ScalarChan = 2;
+					Cov3_0 = Cov0.xyw;
+					Cov3_1 = float3(Cov1.x, Cov2.y, Cov1.w);
+				}
+				else if (Score.y == MaxDiag)
+				{
+					ScalarChan = 1;
+					Cov3_0 = Cov0.xwz;
+					Cov3_1 = float3(Cov1.wz, Cov2.x);
+				}
+				else
+				{
+					ScalarChan = 0;
+					Cov3_0 = Cov0.wyz;
+					Cov3_1 = float3(Cov2.y, Cov1.yz);
+				}
+
+				// Swap scalar channel into A
+				for (int i = 0; i < 16; i++)
+				{
+					Block[i] = BC7APerformChannelSwap012(Block[i], ScalarChan);
+				}
+
+				Mean = BC7APerformChannelSwap012(Mean, ScalarChan);
+				AllPixelSum = BC7APerformChannelSwap012(AllPixelSum, ScalarChan);
+			}
+
+			// Do the PCA for the dimensionality-reduced remainder
+			Axis = float4(BCnPCAVector3(Cov3_0, Cov3_1), 0.f);
+		}
+	}
+
+	// Determine endpoint axis through mean that hits extremes
+	// in either direction. Better than using the support vector
+	// points directly.
+	float MinDot, MaxDot;
+	MinDot = MaxDot = dot(Block[0], Axis);
+	[unroll] for (int i = 1; i < 16; i++)
+	{
+		float Dot = dot(Block[i], Axis);
+		MinDot = min(MinDot, Dot);
+		MaxDot = max(MaxDot, Dot);
+	}
+
+	// Tweakables here!
+	//
+	// "Scaling" is accounting for the fact that the observed min/max
+	// along our axis is, by definition, a bit too far out to be the
+	// optimal endpoint; we want to reel in the extrema a bit.
+	float ScalingA = float(0.87f); // Scaling in modes with scalar A - much lower index res
+	float Scaling = (ScalarChan == -1) ? float(0.99f) : ScalingA;
+	float MeanDot = dot(Mean, Axis);
+
+	OutEp0 = saturate(Mean + ((MinDot - MeanDot) * Scaling) * Axis);
+	OutEp1 = saturate(Mean + ((MaxDot - MeanDot) * Scaling) * Axis);
+	
+	if (ScalarChan != -1)
+	{
+		float MinA, MaxA;
+		MinA = MaxA = Block[0].w;
+		[unroll] for (int i = 1; i < 16; i++)
+		{
+			float A = Block[i].w;
+			MinA = min(MinA, A);
+			MaxA = max(MaxA, A);
+		}
+		
+		OutEp0.w = saturate(Mean.w + (MinA - Mean.w) * ScalingA);
+		OutEp1.w = saturate(Mean.w + (MaxA - Mean.w) * ScalingA);
+	}
+
+	return true;
+}
+
+// Endpoints from initial PCA, 3D version
+bool BC7DetermineEndpointsPCA(inout float3 Block[16], out float3 OutEp0, out float3 OutEp1, out float3 AllPixelSum, inout int ScalarChan, in bool bConsiderScalarModes)
+{
+	// Make sum-of-squares matrix, to be turned into covariance later
+	// Cov0 is the diagonal and Cov1 the off-diagonal terms
+	float3 Cov0 = 0.f;
+	float3 Cov1 = 0.f;
+	AllPixelSum = 0.f;
+
+	[unroll] for (int i = 0; i < 16; i++)
+	{
+		float3 Pixel = Block[i];
+		Cov0 += Pixel * Pixel; // Diagonal terms
+		Cov1 += Pixel * Pixel.gbr; // Off-diagonal terms
+		AllPixelSum += Pixel;
+	}
+
+	// Subtract out mean
+	float3 Mean = AllPixelSum * float(1.f / 16.f);
+	Cov0 -= Mean * AllPixelSum;
+	Cov1 -= Mean * AllPixelSum.gbr;
+
+	float Trace = dot(Cov0, 1.f); // Trace of covariance matrix is overall variance
+	ScalarChan = -1;
+
+	// 1/127 is the endpoint resolution with 7b endpoints, about as small a variance
+	// as we can expect to resolve in a single channel
+	float MinVariance = 1.f / (127.f * 127.f);
+	float SolidBlockThreshold = 1.75f * MinVariance; // Variance below this -> use solid-color blocks
+	float ScalarModeThreshold = 0.96f; // if principal component accounts for less than this fraction of total variance, use scalar modes
+	float SmallVarianceThreshold = 40.0f * MinVariance;
+
+	if (Trace <= SolidBlockThreshold)
+	{
+		return false;
+	}
+	
+	// Okay, actually do the PCA
+	float3 Axis = BCnPCAVector3(Cov0, Cov1);
+
+	// Figure out the corresponding eigenvalue and the trace (=sum of eigenvalues)
+	float EV = dot(Axis, BCnCovarTimesVec3(Axis, Cov0, Cov1));
+
+	// Relative criterion: if there's a given fraction of variance unaccounted for, consider scalar
+	if (bConsiderScalarModes && (EV < ScalarModeThreshold * Trace || Trace <= SmallVarianceThreshold))
+	{
+		// Dominant EV doesn't capture a significant fraction of the variance
+		// use "most diagonally dominant" component as the scalar one
+		// (the diagonal element that is largest compared to the rest of its row/column)
+		float3 Score = Cov0 - abs(Cov1) - abs(Cov1.zxy);
+
+		float MaxDiag = max(max(Score.x, Score.y), Score.z);
+		if (MaxDiag > 0.0f) // Require the winner to actually be strictly diagonally dominant
+		{
+			// Default to B = separate channel
+			ScalarChan = 2;
+			float3 Cov2 = float3(Cov0.x, Cov1.x, Cov0.y);
+
+			if (Score.z < MaxDiag)
+			{
+				// B is not max variance, find out which channel is
+				if (Score.y == MaxDiag)
+				{
+					ScalarChan = 1;
+					Cov2 = float3(Cov0.x, Cov1.z, Cov0.z);
+				}
+				else
+				{
+					ScalarChan = 0;
+					Cov2 = float3(Cov0.z, Cov1.y, Cov0.y);
+				}
+
+				// Swap scalar channel into B
+				for (int i = 0; i < 16; i++)
+				{
+					Block[i] = BC7PerformChannelSwap01(Block[i], ScalarChan);
+				}
+
+				Mean = BC7PerformChannelSwap01(Mean, ScalarChan);
+				AllPixelSum = BC7PerformChannelSwap01(AllPixelSum, ScalarChan);
+			}
+
+			// Do the PCA for the dimensionality-reduced remainder
+			Axis = float3(BCnPCAVector2(Cov2), 0.f);
+		}
+	}
+
+	// Determine endpoint axis through mean that hits extremes
+	// in either direction. Better than using the support vector
+	// points directly.
+	float MinDot, MaxDot;
+	MinDot = MaxDot = dot(Block[0], Axis);
+	[unroll] for (int i = 1; i < 16; i++)
+	{
+		float Dot = dot(Block[i], Axis);
+		MinDot = min(MinDot, Dot);
+		MaxDot = max(MaxDot, Dot);
+	}
+
+	// Tweakables here!
+	//
+	// "Scaling" is accounting for the fact that the observed min/max
+	// along our axis is, by definition, a bit too far out to be the
+	// optimal endpoint; we want to reel in the extrema a bit.
+	float ScalingA = float(0.87f); // Scaling in modes with scalar A - much lower index res
+	float Scaling = (ScalarChan == -1) ? float(0.99f) : ScalingA;
+	float MeanDot = dot(Mean, Axis);
+
+	OutEp0 = saturate(Mean + ((MinDot - MeanDot) * Scaling) * Axis);
+	OutEp1 = saturate(Mean + ((MaxDot - MeanDot) * Scaling) * Axis);
+	
+	if (ScalarChan != -1)
+	{
+		float MinA, MaxA;
+		MinA = MaxA = Block[0].z;
+		[unroll] for (int i = 1; i < 16; i++)
+		{
+			float A = Block[i].z;
+			MinA = min(MinA, A);
+			MaxA = max(MaxA, A);
+		}
+		
+		OutEp0.z = saturate(Mean.z + (MinA - Mean.z) * ScalingA);
+		OutEp1.z = saturate(Mean.z + (MaxA - Mean.z) * ScalingA);
+	}
+
+	return true;
+}
+
+uint4 BC7EncodeSolidColorBlock(in float4 Color)
+{
+	// Round the colors to RGBA8
+	uint4 ColorInt = uint4(saturate(Color) * 255.f + .5f);
+
+	// The basic idea here is this: for every color channel, we get the right
+	// results with
+	//	 e0 = val >> 1
+	//	 e1 = (val + (val < 128 ? 1 : -1)) >> 1
+	// the bias in the e1 computation
+	//	 (val < 128 ? 1 : -1)
+	// can be written as
+	//	 1 - ((val >> 6) & 2)
+	// and the rest is just bit fiddling and accounting for the layout of mode 5.
+	uint2 ColorBits = uint2(ColorInt.r + (ColorInt.g << 14), ColorInt.b);
+	uint2 Temp = ColorBits << 6;
+
+	uint Bit6Mask = 0x40 | (0x40 << 14);
+	uint Lo7Mask = 0x7f | (0x7f << 14);
+
+	ColorBits = ((ColorBits >> 1) & Lo7Mask) - (ColorBits & ~Lo7Mask);
+	ColorBits += Temp + (Temp & Bit6Mask);
+
+	// Alpha sets endpoint 0 to the target value then uses all-0 index bits.
+	// Put everything together with the mode bits.
+	return uint4(
+		0x20 + (ColorBits.x << 8),
+		(ColorBits.x >> 24) + (ColorBits.y << 4) + (ColorInt.a << 18),
+		0xaaaaaaacu,
+		0
+	);
+}
+
+// Solves the Least Squares system for the endpoints via Cramer's rule, given the sum of weights
+// and sum of squared weights in WeightSums. Returns whether the system has a solution or not,
+// and puts the corresponding coefficients in SolveCoeffs.
+bool BC7SolveEndpointLeastSquares(in float2 WeightSums, in float MaxWeight, out float4 SolveCoeffs)
+{
+	float3 Coeffs = BCnDetermineNormalEquations(WeightSums, MaxWeight);
+	float Det = mad(Coeffs.x, Coeffs.z, -Coeffs.y * Coeffs.y);
+
+	// Exact test is OK, "Coeffs" here is always computed from small integers and a machine number
+	if (Det != 0.0f)
+	{
+		// Solve via Cramer's rule
+		Coeffs *= MaxWeight / Det;
+
+		// First two coeffs are for AllPixelSum, second two for SumB
+		SolveCoeffs = float4(MaxWeight * Coeffs.z, -MaxWeight * Coeffs.y, -Coeffs.y - Coeffs.z, Coeffs.x + Coeffs.y);
+		return true;
+	}
+
+	return false;
+}
+
+// ---- BC7 Mode 5
+
+float4 BC7AQuantizeMode5Endpoint(inout float4 Ep)
+{
+	float4 Scaling = float4(127.f, 127.f, 127.f, 255.f);
+	
+	float4 Scaled = Ep * Scaling;
+	float4 GridQuant = round(Scaled);
+	Ep = GridQuant / Scaling;
+	
+	return GridQuant;
+}
+
+uint2 BC7ADetermineMode5Indices(in float4 Block[16], in float4 Ep0, in float4 Ep1, out float4 WeightedPixels)
+{
+	// This path needs to handle cases where Diff=0 in either vector or scalar channels,
+	// hence the 1e-15f terms added to avoid infinities when the diffs are 0
+	float3 Diff = Ep1.xyz - Ep0.xyz;
+	float3 Axis = Diff / (BCnDot3Add(Diff, Diff, 1e-15f));
+	float Bias = -dot(Ep0.xyz, Axis);
+
+	float Scale = 1.f / (Ep1.w - Ep0.w + 1e-15f);
+	float ScalarBias = -Ep0.w * Scale;
+	
+	uint2 PackedIndices = 0u;
+	WeightedPixels = 0.f;
+
+	[unroll] for (int Index = 0; Index < 16; Index++)
+	{
+		// Vector part goes to first index vector (PackedIndices.x)
+		float VectorProjection = saturate(BCnDot3Add(Block[Index].xyz, Axis, Bias));
+		uint VectorIntWeight = uint(mad(VectorProjection, 3.f, .5f));
+		PackedIndices.x += VectorIntWeight << (2 * Index);
+		WeightedPixels.xyz += float(VectorIntWeight) * Block[Index].xyz;
+
+		// Scalar part goes to second index vector (PackedIndices.y)
+		float ScalarProjection = saturate(mad(Block[Index].w, Scale, ScalarBias));
+		uint ScalarIntWeight = uint(mad(ScalarProjection, 3.f, .5f));
+		PackedIndices.y += ScalarIntWeight << (2 * Index);
+		WeightedPixels.w += float(ScalarIntWeight) * Block[Index].w;
+	}
+
+	return PackedIndices;
+}
+
+float3 BC7QuantizeMode5Endpoint(inout float3 Ep)
+{
+	float3 Scaling = float3(127.f, 127.f, 255.f);
+	
+	float3 Scaled = Ep * Scaling;
+	float3 GridQuant = round(Scaled);
+	Ep = GridQuant / Scaling;
+	
+	return GridQuant;
+}
+
+uint2 BC7DetermineMode5Indices(in float3 Block[16], in float3 Ep0, in float3 Ep1, out float3 WeightedPixels)
+{
+	// This path needs to handle cases where Diff=0 in either vector or scalar channels,
+	// hence the 1e-15f terms added to avoid infinities when the diffs are 0
+	float2 Diff = Ep1.xy - Ep0.xy;
+	float2 Axis = Diff / BCnDot2Add(Diff, Diff, 1e-15f);
+	float Bias = -dot(Ep0.xy, Axis);
+
+	float Scale = 1.f / (Ep1.z - Ep0.z + 1e-15f);
+	float ScalarBias = -Ep0.z * Scale;
+	
+	uint2 PackedIndices = 0u;
+	WeightedPixels = 0.f;
+
+	[unroll] for (int Index = 0; Index < 16; Index++)
+	{
+		// Vector part goes to first index vector (PackedIndices.x)
+		float VectorProjection = saturate(BCnDot2Add(Block[Index].xy, Axis.xy, Bias));
+		uint VectorIntWeight = uint(mad(VectorProjection, 3.f, .5f));
+		PackedIndices.x += VectorIntWeight << (2 * Index);
+		WeightedPixels.xy += float(VectorIntWeight) * Block[Index].xy;
+
+		// Scalar part goes to second index vector (PackedIndices.y)
+		float ScalarProjection = saturate(mad(Block[Index].z, Scale, ScalarBias));
+		uint ScalarIntWeight = uint(mad(ScalarProjection, 3.f, .5f));
+		PackedIndices.y += ScalarIntWeight << (2 * Index);
+		WeightedPixels.z += float(ScalarIntWeight) * Block[Index].z;
+	}
+
+	return PackedIndices;
+}
+
+// Ep0 and Ep1 are assumed to be integers in range
+// PackWeights.xy controls RGB and must be either (1,128) or (128,1) depending on which
+// order you want the endpoints in
+// PackWeights.zw must be either (1,256) or (256,1) and controls A endpoint order
+uint2 BC7Mode5PackEndpoints(in float4 Ep0, in float4 Ep1, in float4 PackWeights)
+{
+	// Use multiply-adds to combine, it's all machine numbers as long as we're <=24 bits total
+	// first pack pairs of R, G, B, A endpoints together
+	float4 Pairs = Ep0 * PackWeights.xxxz + Ep1 * PackWeights.yyyw;
+
+	// Convert to uint and assemble bits
+	uint MergedRG = uint(Pairs.x) + (uint(Pairs.y) << 14);
+	uint MergedBA = uint(Pairs.z) + (uint(Pairs.w) << 14);
+	return uint2(MergedRG, MergedBA);
+}
+
+uint4 BC7EncodeMode5Block(in float4 Ep0Quant, in float4 Ep1Quant, int ScalarChannel, in uint2 Indices)
+{
+	// Default to packing endpoints in regular order (Ep0 first)
+	float4 PackWeights = float4(1.f, 128.f, 1.f, 256.f);
+	
+	// If index MSB in first index is set, we need to swap the quantized endpoints
+	// and invert the indices to match
+	if ((Indices.x & 2u) != 0)
+	{
+		// Swap the order the A endpoints get packed in and flip the indices to match
+		PackWeights.xy = float2(128.f, 1.f);
+		Indices.x = ~Indices.x;
+	}
+	
+	if ((Indices.y & 2u) != 0)
+	{
+		// Swap order RGB endpoints get packed and flip index bits too
+		PackWeights.zw = float2(256.f, 1.f);
+		Indices.y = ~Indices.y;
+	}
+	
+	// We've made sure the MSB of the first index is 0; compact the
+	// remaining bits, aligning bits at the top of their words
+	// NOTE: this means the scalar (alpha) index now occupies bits [31:1]
+	// and needs to be shifted by 17 to start at bit 50 in the block (bit 18 in the second word).
+	Indices.x += Indices.x & 1u;
+	Indices.y += Indices.y & 1u;
+	
+	// Pack endpoints
+	// PackedEP.x = first 28 bits of endpoints
+	// PackedEP.y = last 30 bits of endpoints
+	uint2 PackedEP = BC7Mode5PackEndpoints(Ep0Quant, Ep1Quant, PackWeights);
+	
+	// Channel rotate:
+	// scalar channel is: 0=w 1=x 2=y 3=z
+	// our ScalarChannel is 0=x, 1=y 2=z 3=w so we need to translate:
+	uint Rbits = (ScalarChannel + 1) & 3u;
+	
+	// Now assemble the block!
+	return uint4(
+		0x20 + (Rbits << 6) + (PackedEP.x << 8), // Mode 5: 0x10 in low bits, channel rot, idxMode=1, RG (bottom)
+		(PackedEP.x >> 24) + (PackedEP.y << 4), // rest of G, B, most of A
+		(PackedEP.y >> 28) + (Indices.x << 1), // rest of A, most of ind1
+		(Indices.x >> 31) + Indices.y // last bit of ind1, ind2
+	);
+}
+
+float4 BC7Mode5FinalColor(in float3 Endpoint, in int ScalarChan)
+{
+	// For BC7, if we use scalar modes, we swapped the scalar channel into .z
+	// and assumed the original input alpha was all 1. Put components back
+	// into the real order in the BC7 block: first swap z back into the
+	// original channel it came from, then swap that channel with w (which
+	// contains 1.f).
+	return
+		(ScalarChan == 0) ? float4(127.f, Endpoint.y, Endpoint.x, Endpoint.z) :
+		(ScalarChan == 1) ? float4(Endpoint.x, 127.f, Endpoint.y, Endpoint.z) :
+		float4(Endpoint.x, Endpoint.y, 127.f, Endpoint.z);
+}
+
+// ---- BC7 Mode 6
+
+float4 BC7AQuantizeMode6Endpoint(inout float4 Ep, inout uint Pbits, in uint Pmask)
+{
+	// P=0 reference:
+	//	 quant:   Quant = min(round(Ep * 127.5f), 127.f)  (need to catch ==1 case)
+	//	 dequant: Dequant = Quant / 127.5f
+	// P=1 reference:
+	//	 quant:  Quant = floor(Ep * 127.5f)
+	//	 dequant: Dequant = (Quant + .5f) / 127.5f
+	//
+	// Initial quantization as if we're using P=1
+	float4 Scaled = Ep * 127.5f;
+	float4 GridQuant = floor(Scaled);
+	float4 GridPoint = GridQuant + .5f;
+
+	// The P=0 and P=1 lattices nest inside each other as follows (2D version):
+	//
+	// 0---*---0
+	// | /   \ |
+	// *   1   *
+	// | \   / |
+	// 0---*---0
+	//
+	// "0" are the points on the P=0 lattice. The "1" is on the P=1 lattice
+	// at the exact centroid of those outer grid points. The diamond in the
+	// middle is the set of points where the P=1 lattice point is closest;
+	// the Voronoi cells turn out to be diamonds in 2D, octahedrons in 3D,
+	// and in general n-D it's balls in the 1-norm. The "1" point is offset
+	// by 0.5 along all of the coordinate axis from its neighboring "0"-lattice
+	// points. Therefore, the 1-norm distance from 1 to each of the "0" points
+	// in n dimensions is n/2, and 1 is the closet point to the value we want
+	// to approximate to exactly halfway that distance, i.e. n/4. For points
+	// exactly on the edge we could go either way, but in practice breaking
+	// ties in favor of P=1 gives better results.
+	float L1DistFromGridPoint = dot(abs(Scaled - GridPoint), 1.f);
+	if (L1DistFromGridPoint <= 1.f)
+	{
+		// P=1 is closest; set the Pbit
+		Pbits |= Pmask;
+		Ep = GridPoint / 127.5f;
+	}
+	else
+	{
+		// P=0 is closer, use alternate quantizer
+		GridQuant = min(round(Scaled), 127.f);
+		Ep = GridQuant / 127.5f;
+	}
+
+	return GridQuant;
+}
+
+uint2 BC7ADetermineMode6Indices(in float4 Block[16], in float4 Ep0, in float4 Ep1, out float4 WeightedPixels, out float2 WeightSums)
+{
+	float4 Diff = Ep1 - Ep0;
+	float4 Axis = Diff / BCnDot4Add(Diff, Diff, 1e-15f);
+	float Bias = -dot(Ep0, Axis);
+
+	uint2 PackedIndices = uint2(0, 0);
+	WeightedPixels = 0.f;
+	WeightSums = 0.f;
+
+	[unroll] for (int Index = 0; Index < 16; Index++)
+	{
+		float Projection = saturate(BCnDot4Add(Block[Index], Axis, Bias));
+		uint IntWeight =  uint(mad(Projection, 15.f, .5f));
+
+		if (Index < 8)
+		{
+			PackedIndices.x += IntWeight << (4 * Index);
+		}
+		else
+		{
+			PackedIndices.y += IntWeight << (4 * (Index - 8));
+		}
+
+		// Update the sum totals
+		float Weight = (float)IntWeight;
+		WeightedPixels += Weight * Block[Index];
+		WeightSums += float2(Weight, Weight * Weight);
+	}
+
+	return PackedIndices;
+}
+
+float3 BC7QuantizeMode6Endpoint(inout float3 Ep, inout uint Pbits, in uint Pmask)
+{
+	// Initial quantization as if we're using P=1
+	float3 Scaled = Ep * 127.5f;
+	float3 GridQuant = floor(Scaled);
+	float3 GridPoint = GridQuant + .5f;
+
+	// See BC7AQuantizeMode6Endpoint for explanation. We're ignoring A so n=3; this
+	// changes our threshold from 1.0f to 0.75f.
+	float L1DistFromGridPoint = dot(abs(Scaled - GridPoint), 1.f);
+	if (L1DistFromGridPoint <= 0.75f)
+	{
+		// P=1 is closest; set the Pbit
+		Pbits |= Pmask;
+		Ep = GridPoint / 127.5f;
+	}
+	else
+	{
+		// P=0 is closer, use alternate quantizer
+		GridQuant = min(round(Scaled), 127.f);
+		Ep = GridQuant / 127.5f;
+	}
+
+	return GridQuant;
+}
+
+uint2 BC7DetermineMode6Indices(in float3 Block[16], in float3 Ep0, in float3 Ep1, out float3 WeightedPixels, out float2 WeightSums)
+{
+	float3 Diff = Ep1 - Ep0;
+	float3 Axis = Diff / BCnDot3Add(Diff, Diff, 1e-15f);
+	float Bias = -dot(Ep0, Axis);
+
+	uint2 PackedIndices = uint2(0, 0);
+	WeightedPixels = 0.f;
+	WeightSums = 0.f;
+
+	[unroll] for (int Index = 0; Index < 16; Index++)
+	{
+		float Projection = saturate(BCnDot3Add(Block[Index], Axis, Bias));
+		uint IntWeight =  uint(Projection * 15.f + .5f);
+
+		if (Index < 8)
+		{
+			PackedIndices.x += IntWeight << (4 * Index);
+		}
+		else
+		{
+			PackedIndices.y += IntWeight << (4 * (Index - 8));
+		}
+
+		// Update the sum totals
+		float Weight = (float)IntWeight;
+		WeightedPixels += Weight * Block[Index];
+		WeightSums += float2(Weight, Weight * Weight);
+	}
+
+	return PackedIndices;
+}
+
+// Ep0 and Ep1 are assumed to be integers in range
+// PackWeights must be either (1,128) or (128,1) depending on which
+// order you want the endpoints in
+uint BC7Mode6PackEndpoints(in float2 Ep0, in float2 Ep1, in float2 PackWeights)
+{
+	// Use multiply-adds to combine, it's all machine numbers here
+	uint Packed0 = uint(Ep0.x * PackWeights.x + Ep1.x * PackWeights.y);
+	uint Packed1 = uint(Ep0.y * PackWeights.x + Ep1.y * PackWeights.y);
+	return Packed0 + (Packed1 << 14);
+}
+
+uint4 BC7EncodeMode6Block(in float4 Ep0Quant, in float4 Ep1Quant, in uint2 Indices, in uint P)
+{
+	// Default to packing endpoints in regular order (Ep0 first)
+	float2 PackWeights = float2(1.f, 128.f);
+
+	// If index MSB in first index is set, we need to swap the quantized endpoints
+	// and invert the indices to match
+	if ((Indices.x & 8u) != 0)
+	{
+		// Swap the order the endpoints get packed in
+		PackWeights = float2(128.f, 1.f);
+
+		// We can swap P0 and P1 this way (since we created two copies of P0)
+		P >>= 1;
+
+		Indices = ~Indices;
+	}
+
+	// We've now made sure the index MSB is 0; compact the index to 63 bits
+	// by shifting the low 3 bits up.
+	Indices.x += Indices.x & 7u;
+
+	// Bitpack the quantized endpoints into 7-bit values
+	// 28 bits per uint
+	uint PackedRG = BC7Mode6PackEndpoints(Ep0Quant.rg, Ep1Quant.rg, PackWeights);
+	uint PackedBA = BC7Mode6PackEndpoints(Ep0Quant.ba, Ep1Quant.ba, PackWeights);
+
+	// Now assemble the block!
+	return uint4(
+		0x40 + (PackedRG << 7), // Mode 6: 0x40 in low bits, then R0, R1, G0, G1
+		(PackedRG >> 25) + (PackedBA << 3) + (P << 31), // (cont'd) G1 then B0, B1, A0, A1, P0
+		((P >> 1) & 1) | Indices.x, // P1, Inds
+		Indices.y
+	);
+}
+
+// ---- BC7 top-level
+
+uint4 BC7ACompressBlock(in float4 Block[16], uint Quality)
+{
+	float4 Ep0, Ep1;
+	float4 AllPixelSum;
+	int ScalarChannel;
+	uint2 PackedIndices;
+
+	if (!BC7ADetermineEndpointsPCA(Block, Ep0, Ep1, AllPixelSum, ScalarChannel, Quality > 0))
+	{
+		return BC7EncodeSolidColorBlock(AllPixelSum * float(1.f / 16.f));
+	}
+
+	if (ScalarChannel == -1)
+	{
+		// Optimize endpoints for indices if desired.
+		if (Quality > 0)
+		{
+			// Quantize!
+			uint Ignored = 0;
+			BC7AQuantizeMode6Endpoint(Ep0, Ignored, 0);
+			BC7AQuantizeMode6Endpoint(Ep1, Ignored, 0);
+
+			// Determine packed indices and linear system coeffs
+			float4 SumB;
+			float2 WeightSums;
+			PackedIndices = BC7ADetermineMode6Indices(Block, Ep0, Ep1, SumB, WeightSums);
+
+			// Solve LLS system
+			float4 SolveCoeffs;
+			if (BC7SolveEndpointLeastSquares(WeightSums, 15.f, SolveCoeffs))
+			{
+				Ep0 = saturate(SolveCoeffs.x * AllPixelSum + SolveCoeffs.z * SumB);
+				Ep1 = saturate(SolveCoeffs.y * AllPixelSum + SolveCoeffs.w * SumB);
+			}
+		}
+
+		// Quantize endpoints. We set up P = (P0 << 2) | (P1 << 1) | (P0 << 0)
+		uint P = 0;
+		float4 Ep0Quant = BC7AQuantizeMode6Endpoint(Ep0, P, 5);
+		float4 Ep1Quant = BC7AQuantizeMode6Endpoint(Ep1, P, 2);
+
+		// Final indices.
+		// Quality=0 (low) does its only index find here,
+		// Quality=1 (medium) did the index find in OptimizeEndpointsForIndices and leaves it alone,
+		// Quality=2 (high) did an initial index find and re-does it here.
+		if (Quality != 1)
+		{
+			float4 Ignored1;
+			float2 Ignored2;
+			PackedIndices = BC7ADetermineMode6Indices(Block, Ep0, Ep1, Ignored1, Ignored2);
+		}
+
+		return BC7EncodeMode6Block(Ep0Quant, Ep1Quant, PackedIndices, P);
+	}
+	else
+	{
+		// Optimize endpoints for indices if desired.
+		if (Quality > 0)
+		{
+			// Quantize!
+			BC7AQuantizeMode5Endpoint(Ep0);
+			BC7AQuantizeMode5Endpoint(Ep1);
+			
+			// Determine linear system coeffs
+			float4 SumB;
+			PackedIndices = BC7ADetermineMode5Indices(Block, Ep0, Ep1, SumB);
+
+			// Linear least squares solve for vector channels
+			float4 SolveCoeffs;
+			if (BC7SolveEndpointLeastSquares(BCnWeightSumsFromInds2b(PackedIndices.x), 3.f, SolveCoeffs))
+			{
+				Ep0.xyz = saturate(SolveCoeffs.x * AllPixelSum.xyz + SolveCoeffs.z * SumB.xyz);
+				Ep1.xyz = saturate(SolveCoeffs.y * AllPixelSum.xyz + SolveCoeffs.w * SumB.xyz);
+			}
+
+			// LLS solve for scalar channels
+			if (BC7SolveEndpointLeastSquares(BCnWeightSumsFromInds2b(PackedIndices.y), 3.f, SolveCoeffs))
+			{
+				Ep0.w = saturate(SolveCoeffs.x * AllPixelSum.w + SolveCoeffs.z * SumB.w);
+				Ep1.w = saturate(SolveCoeffs.y * AllPixelSum.w + SolveCoeffs.w * SumB.w);
+			}
+		}
+		
+		// Quantize endpoints.
+		float4 Ep0Quant = BC7AQuantizeMode5Endpoint(Ep0);
+		float4 Ep1Quant = BC7AQuantizeMode5Endpoint(Ep1);
+
+		// Final indices.
+		// Quality=0 (low) does its only index find here,
+		// Quality=1 (medium) did the index find in OptimizeEndpointsForIndices and leaves it alone,
+		// Quality=2 (high) did an initial index find and re-does it here.
+		if (Quality != 1)
+		{
+			float4 Ignored;
+			PackedIndices = BC7ADetermineMode5Indices(Block, Ep0, Ep1, Ignored);
+		}
+
+		return BC7EncodeMode5Block(Ep0Quant, Ep1Quant, ScalarChannel, PackedIndices);
 	}
 }
 
-// Compress a BC7 color only block. Evaluates only mode 6 for performance
+uint4 BC7CompressBlock(in float3 Block[16], uint Quality)
+{
+	float3 Ep0, Ep1;
+	float3 AllPixelSum;
+	int ScalarChannel;
+	uint2 PackedIndices;
+
+	if (!BC7DetermineEndpointsPCA(Block, Ep0, Ep1, AllPixelSum, ScalarChannel, Quality > 0))
+	{
+		return BC7EncodeSolidColorBlock(float4(AllPixelSum / 16.f, 1.f));
+	}
+
+	if (ScalarChannel == -1)
+	{
+		// Optimize endpoints for indices if desired.
+		if (Quality > 0)
+		{
+			// Quantize!
+			uint Ignored = 0;
+			BC7QuantizeMode6Endpoint(Ep0, Ignored, 0);
+			BC7QuantizeMode6Endpoint(Ep1, Ignored, 0);
+
+			// Determine packed indices and linear system coeffs
+			float3 SumB;
+			float2 WeightSums;
+			PackedIndices = BC7DetermineMode6Indices(Block, Ep0, Ep1, SumB, WeightSums);
+
+			// Solve LLS system
+			float4 SolveCoeffs;
+			if (BC7SolveEndpointLeastSquares(WeightSums, 15.f, SolveCoeffs))
+			{
+				Ep0 = saturate(SolveCoeffs.x * AllPixelSum + SolveCoeffs.z * SumB);
+				Ep1 = saturate(SolveCoeffs.y * AllPixelSum + SolveCoeffs.w * SumB);
+			}
+		}
+
+		// Quantize endpoints. We set up P = (P0 << 2) | (P1 << 1) | (P0 << 0)
+		uint P = 0;
+		float3 Ep0Quant = BC7QuantizeMode6Endpoint(Ep0, P, 5);
+		float3 Ep1Quant = BC7QuantizeMode6Endpoint(Ep1, P, 2);
+
+		// Final indices.
+		// Quality=0 (low) does its only index find here,
+		// Quality=1 (medium) did the index find in OptimizeEndpointsForIndices and leaves it alone,
+		// Quality=2 (high) did an initial index find and re-does it here.
+		if (Quality != 1)
+		{
+			float3 Ignored1;
+			float2 Ignored2;
+			PackedIndices = BC7DetermineMode6Indices(Block, Ep0, Ep1, Ignored1, Ignored2);
+		}
+
+		return BC7EncodeMode6Block(float4(Ep0Quant, 127.f), float4(Ep1Quant, 127.f), PackedIndices, P);
+	}
+	else
+	{
+		// Optimize endpoints for indices if desired.
+		if (Quality > 0)
+		{
+			// Quantize!
+			BC7QuantizeMode5Endpoint(Ep0);
+			BC7QuantizeMode5Endpoint(Ep1);
+			
+			// Determine linear system coeffs
+			float3 SumB;
+			PackedIndices = BC7DetermineMode5Indices(Block, Ep0, Ep1, SumB);
+
+			// Linear least squares solve for vector channels
+			float4 SolveCoeffs;
+			if (BC7SolveEndpointLeastSquares(BCnWeightSumsFromInds2b(PackedIndices.x), 3.f, SolveCoeffs))
+			{
+				Ep0.xy = saturate(SolveCoeffs.x * AllPixelSum.xy + SolveCoeffs.z * SumB.xy);
+				Ep1.xy = saturate(SolveCoeffs.y * AllPixelSum.xy + SolveCoeffs.w * SumB.xy);
+			}
+
+			// LLS solve for scalar channels
+			if (BC7SolveEndpointLeastSquares(BCnWeightSumsFromInds2b(PackedIndices.y), 3.f, SolveCoeffs))
+			{
+				Ep0.z = saturate(SolveCoeffs.x * AllPixelSum.z + SolveCoeffs.z * SumB.z);
+				Ep1.z = saturate(SolveCoeffs.y * AllPixelSum.z + SolveCoeffs.w * SumB.z);
+			}
+		}
+		
+		// Quantize endpoints.
+		float3 Ep0Quant = BC7QuantizeMode5Endpoint(Ep0);
+		float3 Ep1Quant = BC7QuantizeMode5Endpoint(Ep1);
+
+		// Final indices.
+		// Quality=0 (low) does its only index find here,
+		// Quality=1 (medium) did the index find in OptimizeEndpointsForIndices and leaves it alone,
+		// Quality=2 (high) did an initial index find and re-does it here.
+		if (Quality != 1)
+		{
+			float3 Ignored;
+			PackedIndices = BC7DetermineMode5Indices(Block, Ep0, Ep1, Ignored);
+		}
+
+		float4 Ep0Quant4 = BC7Mode5FinalColor(Ep0Quant, ScalarChannel);
+		float4 Ep1Quant4 = BC7Mode5FinalColor(Ep1Quant, ScalarChannel);
+
+		return BC7EncodeMode5Block(Ep0Quant4, Ep1Quant4, ScalarChannel, PackedIndices);
+	}
+}
+
+// ---- Wrappers for BC7
+
 uint4 CompressBC7Block(in float3 BlockRGB[16])
 {
-	// Compute initial endpoints
-	float3 BlockMin = BlockRGB[0];
-	float3 BlockMax = BlockRGB[0];
-	{
-		for (uint TexelIndex = 1; TexelIndex < 16; ++TexelIndex)
-		{
-			BlockMin = min(BlockMin, BlockRGB[TexelIndex]);
-			BlockMax = max(BlockMax, BlockRGB[TexelIndex]);
-		}
-	}
-
-	#if LEAST_SQUARES_ENDPOINT_OPTIMIZATION
-	{
-		OptimizeEndpointsBC7(BlockRGB, BlockMin, BlockMax);
-	}
-	#endif
-
-	float3 BlockVector = BlockMax - BlockMin;
-
-	uint3 Endpoint0 = Quantize7(BlockMin);
-	uint3 Endpoint1 = Quantize7(BlockMax);
-	float EndPoint0Pos = dot(BlockMin, BlockVector);
-	float EndPoint1Pos = dot(BlockMax, BlockVector);
-
-	// Check if endpoint swap is required
-	uint FixupIndex = ComputeBC7Index(BlockRGB[0], BlockVector, EndPoint0Pos, EndPoint1Pos);
-	if (FixupIndex > 7)
-	{
-		Swap(EndPoint0Pos, EndPoint1Pos);
-		Swap(Endpoint0, Endpoint1);
-	}
-
-	// Compute indices
-	uint Indices[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		Indices[TexelIndex] = ComputeBC7Index(BlockRGB[TexelIndex], BlockVector, EndPoint0Pos, EndPoint1Pos);
-	}
-
-	uint4 Block = 0;
-	Block.x = 0;
-	Block.y = 0;
-	Block.z = 0;
-	Block.w = 0;
-	{
-		// Encode mode 6 block
-		Block.x = 0x40;
-
-		// Encode endpoints
-		Block.x |= Endpoint0.x << 7;
-		Block.x |= Endpoint1.x << 14;
-		Block.x |= Endpoint0.y << 21;
-		Block.x |= Endpoint1.y << 28;
-		Block.y |= Endpoint1.y >> 4;
-		Block.y |= Endpoint0.z << 3;
-		Block.y |= Endpoint1.z << 10;
-
-		// Encode endpoint p-bit
-
-		// Encode indices
-		Block.z |= Indices[0] << 1;
-		Block.z |= Indices[1] << 4;
-		Block.z |= Indices[2] << 8;
-		Block.z |= Indices[3] << 12;
-		Block.z |= Indices[4] << 16;
-		Block.z |= Indices[5] << 20;
-		Block.z |= Indices[6] << 24;
-		Block.z |= Indices[7] << 28;
-		Block.w |= Indices[8] << 0;
-		Block.w |= Indices[9] << 4;
-		Block.w |= Indices[10] << 8;
-		Block.w |= Indices[11] << 12;
-		Block.w |= Indices[12] << 16;
-		Block.w |= Indices[13] << 20;
-		Block.w |= Indices[14] << 24;
-		Block.w |= Indices[15] << 28;
-	}
-
-	return Block;
+	return BC7CompressBlock(BlockRGB, BCN_COMPRESS_QUALITY);
 }
 
-uint4 Quantize7A(float4 X)
-{
-	return (uint4(X * 0xFF)) >> 1;
-}
-
-uint ComputeBC7AIndex(float4 Color, float4 BlockVector, float EndPoint0Pos, float EndPoint1Pos)
-{
-	float Pos = dot(Color, BlockVector);
-	float NormalizedPos = saturate((Pos - EndPoint0Pos) / (EndPoint1Pos - EndPoint0Pos));
-	return (uint)clamp(NormalizedPos * 14.93333f + 0.03333f + 0.5f, 0.0f, 15.0f);
-}
-
-// Least squares optimization to find best endpoints for the selected block indices in a mode 6 BC7 block
-void OptimizeEndpointsBC7A(float4 Texels[16], inout float4 BlockMin, inout float4 BlockMax)
-{
-	float4 BlockVector = BlockMax - BlockMin;
-
-	float EndPoint0Pos = dot(BlockMin, BlockVector);
-	float EndPoint1Pos = dot(BlockMax, BlockVector);
-
-	float4 AlphaTexelSum = 0.0f;
-	float4 BetaTexelSum = 0.0f;
-	float AlphaBetaSum = 0.0f;
-	float AlphaSqSum = 0.0f;
-	float BetaSqSum = 0.0f;
-
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		uint Index = ComputeBC7AIndex(Texels[TexelIndex], BlockVector, EndPoint0Pos, EndPoint1Pos);
-
-		float Beta = saturate(Index / 15.0f);
-		float Alpha = 1.0f - Beta;
-
-		AlphaTexelSum += Alpha * Texels[TexelIndex];
-		BetaTexelSum += Beta * Texels[TexelIndex];
-
-		AlphaBetaSum += Alpha * Beta;
-
-		AlphaSqSum += Alpha * Alpha;
-		BetaSqSum += Beta * Beta;
-	}
-
-	float Det = AlphaSqSum * BetaSqSum - AlphaBetaSum * AlphaBetaSum;
-
-	if (abs(Det) > 0.1f)
-	{
-		float RcpDet = rcp(Det);
-		BlockMin = saturate(RcpDet * (AlphaTexelSum * BetaSqSum - BetaTexelSum * AlphaBetaSum));
-		BlockMax = saturate(RcpDet * (BetaTexelSum * AlphaSqSum - AlphaTexelSum * AlphaBetaSum));
-	}
-}
-
-// Compress a BC7 color only block. Evaluates only mode 6 for performance
 uint4 CompressBC7ABlock(in float4 BlockRGBA[16])
 {
-	// Compute initial endpoints
-	float4 BlockMin = BlockRGBA[0];
-	float4 BlockMax = BlockRGBA[0];
-	{
-		for (uint TexelIndex = 1; TexelIndex < 16; ++TexelIndex)
-		{
-			BlockMin = min(BlockMin, BlockRGBA[TexelIndex]);
-			BlockMax = max(BlockMax, BlockRGBA[TexelIndex]);
-		}
-	}
-
-	#if LEAST_SQUARES_ENDPOINT_OPTIMIZATION
-	{
-		OptimizeEndpointsBC7A(BlockRGBA, BlockMin, BlockMax);
-	}
-	#endif
-
-	float4 BlockVector = BlockMax - BlockMin;
-	uint4 Endpoint0 = Quantize7A(BlockMin);
-	uint4 Endpoint1 = Quantize7A(BlockMax);
-	float EndPoint0Pos = dot(BlockMin, BlockVector);
-	float EndPoint1Pos = dot(BlockMax, BlockVector);
-
-	// Check if endpoint swap is required
-	uint FixupIndex = ComputeBC7AIndex(BlockRGBA[0], BlockVector, EndPoint0Pos, EndPoint1Pos);
-	if (FixupIndex > 7)
-	{
-		Swap(EndPoint0Pos, EndPoint1Pos);
-		Swap(Endpoint0, Endpoint1);
-	}
-
-	// Compute indices
-	uint Indices[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-	for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-	{
-		Indices[TexelIndex] = ComputeBC7AIndex(BlockRGBA[TexelIndex], BlockVector, EndPoint0Pos, EndPoint1Pos);
-	}
-
-	uint4 Block = 0;
-	Block.x = 0;
-	Block.y = 0;
-	Block.z = 0;
-	Block.w = 0;
-	{
-		// Encode mode 6 block
-		Block.x = 0x40;
-
-		// Encode endpoints
-		Block.x |= Endpoint0.x << 7;
-		Block.x |= Endpoint1.x << 14;
-		Block.x |= Endpoint0.y << 21;
-		Block.x |= Endpoint1.y << 28;
-		Block.y |= Endpoint1.y >> 4;
-		Block.y |= Endpoint0.z << 3;
-		Block.y |= Endpoint1.z << 10;
-		Block.y |= Endpoint0.w << 17;
-		Block.y |= Endpoint1.w << 24;
-
-		// Encode endpoint p-bit
-
-		// Encode indices
-		Block.z |= Indices[0] << 1;
-		Block.z |= Indices[1] << 4;
-		Block.z |= Indices[2] << 8;
-		Block.z |= Indices[3] << 12;
-		Block.z |= Indices[4] << 16;
-		Block.z |= Indices[5] << 20;
-		Block.z |= Indices[6] << 24;
-		Block.z |= Indices[7] << 28;
-		Block.w |= Indices[8] << 0;
-		Block.w |= Indices[9] << 4;
-		Block.w |= Indices[10] << 8;
-		Block.w |= Indices[11] << 12;
-		Block.w |= Indices[12] << 16;
-		Block.w |= Indices[13] << 20;
-		Block.w |= Indices[14] << 24;
-		Block.w |= Indices[15] << 28;
-	}
-
-	return Block;
+	return BC7ACompressBlock(BlockRGBA, BCN_COMPRESS_QUALITY);
 }
