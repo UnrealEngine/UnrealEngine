@@ -236,7 +236,7 @@ public:
 		return Response;
 	}
 
-	virtual	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
+	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override
 	{
 		if( InKeyEvent.GetKey() == EKeys::Escape )
 		{
@@ -255,7 +255,7 @@ public:
 	}
 
 	/** Override the base method to allow for keyboard focus */
-	virtual bool SupportsKeyboardFocus() const
+	virtual bool SupportsKeyboardFocus() const override
 	{
 		return true;
 	}
