@@ -62,6 +62,11 @@ void UpdateSourceControlProjectDir(FString&& InProjectDir);
 void UpdateSourceControlProjects(TArray<FSourceControlProjectInfo>&& InProjects);
 
 /**
+ * Returns the directory holding the shared stores that created and cloned repositories use.
+ */
+FString GetSharedStoreDir();
+
+/**
  * Returns the cached source control project directory.
  * This is the project directory of the MAIN project.
  */

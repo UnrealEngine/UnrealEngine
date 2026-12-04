@@ -78,6 +78,12 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerRemoteBranchesEn
 	gBranchExplorerRemoteBranchesEnabled,
 	TEXT("Lists every remote branch. When disabled, lists branches from the local store only and fetches remote state per branch."));
 
+static bool gSharedStoreEnable = true;
+TAutoConsoleVariable<bool> CVarLoreRevisionControlSharedStoreEnable(
+	TEXT("Lore.SharedStore.Enable"),
+	gSharedStoreEnable,
+	TEXT("Makes newly created or downloaded repositories use the shared store in Saved/SourceControl/LoreStore. Existing repositories keep the store they were set up with."));
+
 FAutoConsoleCommand CCmdLoreRevisionControlFocusConflictResolution(
 	TEXT("LoreSourceControl.FocusConflictResolution"),
 	TEXT("Bring conflict resolution panel into focus."),

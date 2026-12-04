@@ -65,6 +65,16 @@ public:
 		bBare = bInBare;
 	}
 
+	bool IsTemporary() const
+	{
+		return bTemporary;
+	}
+
+	void SetTemporary(const bool bInTemporary)
+	{
+		bTemporary = bInTemporary;
+	}
+
 protected:
 	/** Project url */
 	FString ProjectUrl;
@@ -80,6 +90,9 @@ protected:
 
 	/** Whether to clone the repository data only, without a working copy */
 	bool bBare = false;
+
+	/** Whether the clone is deleted after use rather than kept as a project */
+	bool bTemporary = false;
 };
 
 using FLoreProjectInit UE_DEPRECATED(5.9, "Use FLoreClone instead.") = FLoreClone;

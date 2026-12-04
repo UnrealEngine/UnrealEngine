@@ -1061,6 +1061,7 @@ bool IsRevisionSyncable(
 bool Clone(
 	const FString& InRepositoryRoot,
 	const FString& InRepositoryUrl,
+	bool bInUseSharedStore,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
@@ -1200,13 +1201,8 @@ bool Clone(
 	}
 
 	// Make sure no pending tasks are left running before attempting to delete the data directory.
-	LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
-
 	// Make sure no pending stores are left open before attempting to delete the data directory.
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.Library.StoreKeepAliveSeconds")); ensure(CVar))
-	{
-		FPlatformProcess::Sleep(CVar->GetFloat() + 0.5f);
-	}
+	LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
 
 	const FString DataDirectoryUrc = FPaths::Combine(InRepositoryRoot, TEXT(".urc"));
 	const FString DataDirectoryLore = FPaths::Combine(InRepositoryRoot, TEXT(".lore"));
@@ -1220,15 +1216,127 @@ bool Clone(
 		return false;
 	}
 
-	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, RevisionToClone, FString(), TArray<FString>{ TEXT("--bare") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+	// Only the final clone goes on the shared store; the probe clone at @1 and its temporary revision would move the branch for every instance on it.
+	const TArray<FString> CloneParameters = bInUseSharedStore
+		? TArray<FString>{ TEXT("--bare"), TEXT("--shared-store") }
+		: TArray<FString>{ TEXT("--bare") };
+	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, RevisionToClone, FString(), CloneParameters, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
 	{
 		UE_LOGF(LogSourceControl, Error, "Failed to restore data directory.");
 		return false;
 	}
 
+	LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
+
 	FTimespan Taken = FDateTime::UtcNow() - TimeStarted;
 	UE_LOGF(LogSourceControl, Log, "Restored data directory to revision '%ls' - took %ls.", *RevisionToClone, *Taken.ToString(TEXT("%m.%s:%f")));
 	return true;
+}
+
+bool CheckSharedStore(
+	const FString& InRepositoryRoot,
+	const FString& InRepositoryUrl,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutAffectedFiles)
+{
+	const TArray<FString> StoreErrors =
+	{
+		TEXT("A shared store was supposed to exist"),
+		TEXT("anchor branch is missing")
+	};
+
+	const FString DataDirectory = FPaths::Combine(InRepositoryRoot, TEXT(".lore"));
+	const FString DataDirectoryBackup = FPaths::Combine(InRepositoryRoot, TEXT(".lore.backup"));
+	const FString DataDirectoryConfigFile = FPaths::Combine(DataDirectory, TEXT("config.toml"));
+
+	// Check if the repository is on a shared store.
+	bool bIsOnSharedStore = false;
+
+	if (FPaths::DirectoryExists(DataDirectory))
+	{
+		FString Config;
+		if (FFileHelper::LoadFileToString(Config, *DataDirectoryConfigFile))
+		{
+			bIsOnSharedStore |= Config.Replace(TEXT(" "), TEXT("")).Replace(TEXT("\t"), TEXT("")).Contains(TEXT("use_shared_store=true"));
+		}
+	}
+
+	if (!bIsOnSharedStore)
+	{
+		return true;
+	}
+
+	// Check if the shared store is in good shape.
+	TArray<FString> ProbeMessages;
+	TArray<FString> ProbeWarnings;
+	TArray<FString> ProbeErrors;
+	TSet<FString>   ProbeFiles;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		ProbeMessages.Empty();
+		ProbeWarnings.Empty();
+		ProbeErrors.Empty();
+		ProbeFiles.Empty();
+
+		if (LoreSourceControlAPI::RunRepositoryStatusStaged(InRepositoryRoot, ProbeMessages, ProbeWarnings, ProbeErrors, ProbeFiles))
+		{
+			return true;
+		}
+
+		// Ensure nothing is running before the 2nd check.
+		TArray<FString> DummyMessages;
+		TArray<FString> DummyWarnings;
+		TArray<FString> DummyErrors;
+		LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
+	}
+
+	// Check if a shared store error was returned.
+	const bool bIsBroken = ProbeErrors.ContainsByPredicate(
+		[&StoreErrors](const FString& Error)
+		{
+			return StoreErrors.ContainsByPredicate([&Error](const FString& StoreError) { return Error.Contains(StoreError); });
+		}
+	);
+	if (!bIsBroken)
+	{
+		return true;
+	}
+
+	// Check if we can rebuild it.
+	UE_LOGF(LogSourceControl, Log, "The Lore repository '%ls' cannot open its shared store in '%ls' (%ls).", *InRepositoryRoot, *LoreSourceControlUtils::GetSharedStoreDir(), *FString::Join(ProbeErrors, TEXT(" ")));
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	if (!PlatformFile.DeleteDirectoryRecursively(*DataDirectoryBackup))
+	{
+		UE_LOGF(LogSourceControl, Error, "Failed to delete the previous data directory backup '%ls'.", *DataDirectoryBackup);
+		return false;
+	}
+	if (!PlatformFile.MoveFile(*DataDirectoryBackup, *DataDirectory))
+	{
+		UE_LOGF(LogSourceControl, Error, "Failed to back up the data directory '%ls' to '%ls'.", *DataDirectory, *DataDirectoryBackup);
+		return false;
+	}
+
+	const bool bRebuilt = LoreSourceControlOperationsUtils::Clone(InRepositoryRoot, InRepositoryUrl, /*bUseSharedStore*/true, OutMessages, OutWarnings, OutErrors, OutAffectedFiles);
+	if (bRebuilt)
+	{
+		// Delete backed up data directory.
+		PlatformFile.DeleteDirectoryRecursively(*DataDirectoryBackup);
+	}
+	else
+	{
+		// Restore backed up data directory.
+		TArray<FString> DummyMessages;
+		TArray<FString> DummyWarnings;
+		TArray<FString> DummyErrors;
+		LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
+
+		PlatformFile.DeleteDirectoryRecursively(*DataDirectory);
+		PlatformFile.MoveFile(*DataDirectory, *DataDirectoryBackup);
+	}
+	return bRebuilt;
 }
 
 } // namespace LoreSourceControlOperationsUtils
@@ -1866,11 +1974,28 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		check(bIsRepositoryV2 == true);
 	}
 
+	// Is there a shared store configured? Check if it's still accessible.
+	if (!bIsAvailable && bIsProjectIdSupplied && bIsRepositoryV2)
+	{
+		const FString ProjectUrl = LoreSourceControlHelpers::GetRepositoryUrl(RepositoryRemote, ProjectId);
+		if (!LoreSourceControlOperationsUtils::CheckSharedStore(InContext.RepositoryRoot, ProjectUrl, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+		{
+		#if LORE_ANALYTICS
+			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectSharedStoreBroken")));
+		#endif
+
+			OutContext.ErrorMessages.Add(FText::Format(LOCTEXT("LoreProjectSharedStoreBroken", "The Lore repository could not be rebuilt after its shared store in '{0}' failed to open."), FText::FromString(LoreSourceControlUtils::GetSharedStoreDir())).ToString());
+			OutContext.bCommandSuccessful = false;
+			return OutContext.bCommandSuccessful;
+		}
+	}
+
 	const TArray<FSourceControlProjectInfo> CustomProjects = LoreSourceControlUtils::GetSourceControlProjects();
 
 	// Is there is no Lore repository in this location, optionally auto create one.
 	// This happens for custom projects with a project identifier - for the main project only, which is first in the list.
 	const bool bUseAutoCreateRepository = (CustomProjects.Num() > 0) && (CustomProjects[0].ProjectDirectory == InContext.RepositoryRoot);
+	const bool bUseSharedStore = LoreSourceControlCVars::CVarLoreRevisionControlSharedStoreEnable.GetValueOnAnyThread();
 	if (!bIsAvailable && bIsProjectIdSupplied && !bIsRepositoryV1 && !bIsRepositoryV2 && bUseAutoCreateRepository)
 	{
 		// First attempt to - bare - clone the project.
@@ -1887,10 +2012,14 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		TArray<FString> DummyErrors;
 
 		const FString ProjectUrl = LoreSourceControlHelpers::GetRepositoryUrl(RepositoryRemote, ProjectId);
-		if (!LoreSourceControlOperationsUtils::Clone(InContext.RepositoryRoot, ProjectUrl, DummyMessages, DummyWarnings, DummyErrors, OutContext.AffectedFiles))
+		if (!LoreSourceControlOperationsUtils::Clone(InContext.RepositoryRoot, ProjectUrl, bUseSharedStore, DummyMessages, DummyWarnings, DummyErrors, OutContext.AffectedFiles))
 		{
+			const TArray<FString> CreateParameters = bUseSharedStore
+				? TArray<FString>{ TEXT("--shared-store") }
+				: TArray<FString>();
+
 			const FString ProjectDescription = FPaths::GetBaseFilename(InContext.RepositoryRoot);
-			if (!LoreSourceControlAPI::RunRepositoryCreate(InContext.RepositoryRoot, ProjectUrl, ProjectId, ProjectDescription, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+			if (!LoreSourceControlAPI::RunRepositoryCreate(InContext.RepositoryRoot, ProjectUrl, ProjectId, ProjectDescription, CreateParameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 			{
 			#if LORE_ANALYTICS
 				OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectNotInitialized")));
@@ -5152,9 +5281,18 @@ bool FLoreCloneWorker::ExecuteRepository(const FRepositoryInputContext& InContex
 			}
 		}
 
-		const TArray<FString> Parameters = Operation->IsBare() 
-			? TArray<FString>{ TEXT("--bare") }
-			: TArray<FString>(); 
+		const bool bIsBare = Operation->IsBare();
+		const bool bIsSharedStore = !Operation->IsTemporary() && LoreSourceControlCVars::CVarLoreRevisionControlSharedStoreEnable.GetValueOnAnyThread();
+
+		TArray<FString> Parameters;
+		if (bIsBare)
+		{
+			Parameters.Emplace(TEXT("--bare"));
+		}
+		if (bIsSharedStore)
+		{
+			Parameters.Emplace(TEXT("--shared-store"));
+		}
 		if (!LoreSourceControlAPI::RunRepositoryClone(RepositoryRoot, RepositoryUrl, Operation->GetRevision(), Operation->GetView(), Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 		{
 			continue;
@@ -5187,6 +5325,11 @@ bool FLoreCloneWorker::ExecuteRepository(const FRepositoryInputContext& InContex
 	{
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
+	}
+
+	if (!LoreSourceControlAPI::RunRepositoryFlush(RepositoryRoot, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	{
+		// Not fatal.
 	}
 
 	const bool bIsTemporaryClone = FPaths::IsUnderDirectory(RepositoryRoot, FPlatformProcess::UserTempDir());

@@ -12,6 +12,7 @@
 #include "LoreSourceControlSchema.h"
 #include "LoreSourceControlSubmittable.h"
 #include "LoreSourceControlTasks.h"
+#include "LoreSourceControlUtils.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Compression/CompressedBuffer.h"
@@ -5656,6 +5657,7 @@ bool RunRepositoryCloneImpl(
 	const FString& InView,
 	bool bInBare,
 	bool bInPreview,
+	bool bInSharedStore,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
@@ -5735,7 +5737,9 @@ bool RunRepositoryCloneImpl(
 		.SetRepositoryUrl(InRepositoryUrl)
 		.SetRevision(InRevision)
 		.SetView(InView)
-		.SetBare(bInBare);
+		.SetBare(bInBare)
+		.SetUseSharedStore(bInSharedStore ? LORE_SHARED_STORE_MODE_ENABLED : LORE_SHARED_STORE_MODE_DISABLED)
+		.SetSharedStorePath(LoreSourceControlUtils::GetSharedStoreDir());
 
 	FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
@@ -5766,6 +5770,7 @@ bool RunRepositoryCloneWithRetry(
 	const FString& InView,
 	bool bInBare,
 	bool bInPreview,
+	bool bInSharedStore,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
@@ -5773,7 +5778,7 @@ bool RunRepositoryCloneWithRetry(
 	TArray<uint64>& OutSizes)
 {
 	// Initial attempt using the given endpoint.
-	if (RunRepositoryCloneImpl(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bInBare, bInPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
+	if (RunRepositoryCloneImpl(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bInBare, bInPreview, bInSharedStore, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
 	{
 		return true;
 	}
@@ -5790,7 +5795,7 @@ bool RunRepositoryCloneWithRetry(
 	OutSizes.Empty();
 
 	// Retry.
-	if (RunRepositoryCloneImpl(InRepositoryRoot, RepositoryUrlGrpc, InRevision, InView, bInBare, bInPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
+	if (RunRepositoryCloneImpl(InRepositoryRoot, RepositoryUrlGrpc, InRevision, InView, bInBare, bInPreview, bInSharedStore, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
 	{
 		return true;
 	}
@@ -5819,7 +5824,8 @@ bool RunRepositoryClone(
 
 		const bool bBare = InParameters.Contains(TEXT("--bare"));
 		const bool bPreview = false;
-		if (!RunRepositoryCloneWithRetry(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bBare, bPreview, OutMessages, OutWarnings, OutErrors, Files, Sizes))
+		const bool bSharedStore = InParameters.Contains(TEXT("--shared-store"));
+		if (!RunRepositoryCloneWithRetry(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bBare, bPreview, bSharedStore, OutMessages, OutWarnings, OutErrors, Files, Sizes))
 		{
 			return false;
 		}
@@ -5849,7 +5855,8 @@ bool RunRepositoryClonePreview(
 
 		const bool bBare = InParameters.Contains(TEXT("--bare"));
 		const bool bPreview = true;
-		if (!RunRepositoryCloneWithRetry(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bBare, bPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
+		const bool bSharedStore = InParameters.Contains(TEXT("--shared-store"));
+		if (!RunRepositoryCloneWithRetry(InRepositoryRoot, InRepositoryUrl, InRevision, InView, bBare, bPreview, bSharedStore, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes))
 		{
 			return false;
 		}
@@ -5863,6 +5870,7 @@ bool RunRepositoryCreate(
 	const FString& InRepositoryUrl,
 	const FString& InRepositoryId,
 	const FString& InRepositoryDescription,
+	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors)
@@ -5891,7 +5899,9 @@ bool RunRepositoryCreate(
 		Args
 			.SetRepositoryUrl(InRepositoryUrl)
 			.SetId(Helpers::FormatGuid(InRepositoryId))
-			.SetDescription(InRepositoryDescription);
+			.SetDescription(InRepositoryDescription)
+			.SetUseSharedStore(InParameters.Contains(TEXT("--shared-store")) ? LORE_SHARED_STORE_MODE_ENABLED : LORE_SHARED_STORE_MODE_DISABLED)
+			.SetSharedStorePath(LoreSourceControlUtils::GetSharedStoreDir());
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
@@ -6243,6 +6253,15 @@ bool RunRepositoryFlush(
 		if (!Result.IsSuccess())
 		{
 			return false;
+		}
+	}
+
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.Library.StoreKeepAliveSeconds")); ensure(CVar))
+	{
+		const float Seconds = CVar->GetFloat();
+		if (Seconds > 0.f)
+		{
+			FPlatformProcess::Sleep(Seconds + 0.5f);
 		}
 	}
 

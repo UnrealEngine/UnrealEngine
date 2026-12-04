@@ -590,6 +590,7 @@ bool RunRepositoryCreate(
 	const FString& InRepositoryUrl,
 	const FString& InRepositoryId,
 	const FString& InRepositoryDescription,
+	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors

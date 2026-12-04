@@ -263,6 +263,11 @@ void UpdateSourceControlProjects(TArray<FSourceControlProjectInfo>&& InProjects)
 	CachedSourceControlRepositories = MoveTemp(Repositories);
 }
 
+FString GetSharedStoreDir()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SourceControl") / TEXT("LoreStore"));
+}
+
 FString GetSourceControlProjectDir()
 {
 	FScopeLock ScopedLock(&CachedLock);

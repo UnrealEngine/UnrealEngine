@@ -44,4 +44,7 @@ extern TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerConsolida
 // Does the branch list include every remote branch, or only local branches with remote state filled per branch?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled;
 
+// Do newly created or downloaded repositories use the shared store?
+extern TAutoConsoleVariable<bool> CVarLoreRevisionControlSharedStoreEnable;
+
 }
