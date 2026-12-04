@@ -23,6 +23,7 @@
 #include "CoreGlobals.h"
 #include "Templates/TypeHash.h"
 #include "UObject/UObjectArray.h"
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
@@ -107,16 +108,31 @@ namespace UE::Mass::Debug
 		Ar.SetAutoEmitLineTerminator(bAutoLineEnd);
 	}
 
-	// First Id of a range of lightweight entity for which we want to activate debug information
-	int32 DebugEntityBegin = INDEX_NONE;
+	// First and last Id of a range of lightweight entity for which we want to activate debug information
+	struct FDebugEntityRange
+	{
+		int32 Begin = INDEX_NONE;
+		int32 End = INDEX_NONE;
+	};
 
-	// Last Id of a range of lightweight entity for which we want to activate debug information
-	int32 DebugEntityEnd = INDEX_NONE;
+	static constexpr uint64 PackDebugEntityRange(const int32 Begin, const int32 End)
+	{
+		return (static_cast<uint64>(static_cast<uint32>(Begin)) << 32) | static_cast<uint64>(static_cast<uint32>(End));
+	}
+
+	// Written on the game thread, read by processors on worker threads
+	// Both bounds in one atomic so a reader never pairs Begin and End from different writes; relaxed since nothing else is published through it
+	static std::atomic<uint64> PackedDebugEntityRange{ PackDebugEntityRange(INDEX_NONE, INDEX_NONE) };
+
+	static FDebugEntityRange LoadDebugEntityRange()
+	{
+		const uint64 Packed = PackedDebugEntityRange.load(std::memory_order_relaxed);
+		return { static_cast<int32>(static_cast<uint32>(Packed >> 32)), static_cast<int32>(static_cast<uint32>(Packed)) };
+	}
 
 	void SetDebugEntityRange(const int32 InDebugEntityBegin, const int32 InDebugEntityEnd)
 	{
-		DebugEntityBegin = InDebugEntityBegin;
-		DebugEntityEnd = InDebugEntityEnd;
+		PackedDebugEntityRange.store(PackDebugEntityRange(InDebugEntityBegin, InDebugEntityEnd), std::memory_order_relaxed);
 	}
 
 	static FAutoConsoleCommand SetDebugEntityRangeCommand(
@@ -159,25 +175,29 @@ namespace UE::Mass::Debug
 
 	bool HasDebugEntities()
 	{
-		return DebugEntityBegin != INDEX_NONE && DebugEntityEnd != INDEX_NONE;
+		const FDebugEntityRange Range = LoadDebugEntityRange();
+		return Range.Begin != INDEX_NONE && Range.End != INDEX_NONE;
 	}
 
 	bool IsDebuggingSingleEntity()
 	{
-		return DebugEntityBegin != INDEX_NONE && DebugEntityBegin == DebugEntityEnd;
+		const FDebugEntityRange Range = LoadDebugEntityRange();
+		return Range.Begin != INDEX_NONE && Range.Begin == Range.End;
 	}
 
 	bool GetDebugEntitiesRange(int32& OutBegin, int32& OutEnd)
 	{
-		OutBegin = DebugEntityBegin;
-		OutEnd = DebugEntityEnd;
-		return DebugEntityBegin != INDEX_NONE && DebugEntityEnd != INDEX_NONE && DebugEntityBegin <= DebugEntityEnd;
+		const FDebugEntityRange Range = LoadDebugEntityRange();
+		OutBegin = Range.Begin;
+		OutEnd = Range.End;
+		return Range.Begin != INDEX_NONE && Range.End != INDEX_NONE && Range.Begin <= Range.End;
 	}
 
 	bool IsDebuggingEntity(FMassEntityHandle Entity, FColor* OutEntityColor)
 	{
 		const int32 EntityIdx = Entity.Index;
-		const bool bIsDebuggingEntity = (DebugEntityBegin != INDEX_NONE && DebugEntityEnd != INDEX_NONE && DebugEntityBegin <= EntityIdx && EntityIdx <= DebugEntityEnd);
+		const FDebugEntityRange Range = LoadDebugEntityRange();
+		const bool bIsDebuggingEntity = (Range.Begin != INDEX_NONE && Range.End != INDEX_NONE && Range.Begin <= EntityIdx && EntityIdx <= Range.End);
 
 		if (bIsDebuggingEntity && OutEntityColor != nullptr)
 		{
