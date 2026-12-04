@@ -3788,9 +3788,16 @@ bool RunBranchMergeAbort(
 	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
-	TArray<FString>& OutErrors)
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutFiles)
 {
 	using namespace Helpers;
+
+	// The abort doesn't report the files it puts back, so collect the staged files first.
+	if (!RunRepositoryStatusStaged(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutFiles))
+	{
+		return false;
+	}
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
@@ -4285,7 +4292,7 @@ bool RunBranchMergeStart(
 	// If there are no conflicts and the user provided a message and the automatic commit failed, abort the merge.
 	if (InMessage.Len() > 0 && !bHasConflicts && OutCreatedRevisionId.IsEmpty())
 	{
-		if (RunBranchMergeAbort(InRepositoryRoot, InParameters, OutMessages, OutWarnings, OutErrors))
+		if (RunBranchMergeAbort(InRepositoryRoot, InParameters, OutMessages, OutWarnings, OutErrors, OutFiles))
 		{
 			OutStagedRevisionId.Empty();
 			OutMergedRevisionId.Empty();

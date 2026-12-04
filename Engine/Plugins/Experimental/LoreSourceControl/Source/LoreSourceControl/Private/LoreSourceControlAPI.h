@@ -199,7 +199,8 @@ bool RunBranchMergeAbort(
 	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
-	TArray<FString>& OutErrors
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutFiles
 );
 
 bool RunBranchMergeInto(
