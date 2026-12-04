@@ -16,7 +16,6 @@
 #include "HttpRouteHandle.h"
 #include "IHttpRouter.h"
 #include "HttpServerModule.h"
-#include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
@@ -24,8 +23,10 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/SourceLocation.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
+#include "TestMacros/ExpectedLogs.h"
 #include "Serialization/JsonSerializerMacros.h"
 #include "catch2/generators/catch_generators.hpp"
 #include "Ssl.h"
@@ -128,9 +129,103 @@ namespace HttpTestUtils
 	}
 };
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing upload http requests.", HTTP_TAG)
+/**
+ * Holds the log lines a test expects until its fixture has been destroyed: the fixture teardown waits for the requests
+ * still in flight and shuts the http module down, which logs too. Use it through TExpectLogs.
+ */
+class FExpectedHttpLogs
 {
-	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
+public:
+	static constexpr FExpectedLogCount AnyNumber = FExpectedLogCount::AnyNumber();
+	static constexpr FExpectedLogCount AtLeastOnce = FExpectedLogCount::AtLeastOnce();
+	static constexpr FExpectedLogCount Never = FExpectedLogCount::Never();
+
+	static constexpr FExpectedLogCount Exactly(int32 Count)
+	{
+		return FExpectedLogCount::Exactly(Count);
+	}
+
+	/** Expects LogHttp warnings whose message contains Text. A count which does not agree is reported at Location. */
+	void ExpectWarning(const TCHAR* Text, FExpectedLogCount Count = FExpectedLogCount::Exactly(1), EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogHttp, ELogVerbosity::Warning, Text, Count, CompareType), ToLineInfo(Location)));
+	}
+
+	/** Expects no LogHttp warning whose message contains Text */
+	void ExpectNoWarning(const TCHAR* Text, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogHttp, ELogVerbosity::Warning, Text, Never), ToLineInfo(Location), "EXPECT_NO_LOG"));
+	}
+
+	/** Requests which fail, and the lines about why, which some http backends log, each in its own words */
+	void ExpectFailedRequests(FExpectedLogCount Count, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		ExpectWarning(TEXT("completed with reason"), Count, EAutomationExpectedMessageFlags::Contains, Location);
+		ExpectRequestFailureDetails();
+	}
+
+	/** Lines about why a request failed, which some http backends log, each in its own words */
+	void ExpectRequestFailureDetails()
+	{
+		ExpectWarning(TEXT("libcurl"), AnyNumber);
+		ExpectWarning(TEXT("Http request failed - "), AnyNumber);
+		ExpectWarning(TEXT(", ErrorCode: 0x"), AnyNumber);
+		ExpectWarning(TEXT(" memory stats: "), AnyNumber);
+	}
+
+	/** A connection timeout shorter than the activity timeout, which some http backends warn about for each request */
+	void ExpectShortConnectionTimeoutNotice()
+	{
+		ExpectWarning(TEXT("HttpConnectionTimeout can't be less than HttpActivityTimeout"), AnyNumber);
+	}
+
+	/** Uploading a file which cannot be read, which some http backends report in their own words */
+	void ExpectUploadFileFailureDetails()
+	{
+		ExpectWarning(TEXT("Failed to open"), AnyNumber);
+		ExpectWarning(TEXT("failed to get file size"), AnyNumber);
+		ExpectWarning(TEXT("Could not create native stream from stream source"), AnyNumber);
+	}
+
+	/**
+	 * Lines about the requests still in flight when the http manager flushes or shuts down, and about requests which
+	 * waited long in the queue. How many depends on timing, and most are not logged when the application runs unattended.
+	 */
+	void ExpectOutstandingRequestsReport()
+	{
+		ExpectWarning(TEXT("[FHttpManager::Flush] "), AnyNumber);
+		ExpectWarning(TEXT("[FHttpManager::Shutdown] Unbinding delegates for"), AnyNumber);
+		ExpectWarning(TEXT("outstanding Http Requests."), AnyNumber);
+		ExpectWarning(TEXT("\tverb=["), AnyNumber);
+		ExpectWarning(TEXT(" waited in queue for "), AnyNumber);
+	}
+
+	/** Retries of the retry system, and the log verbosity changes it makes when configured to */
+	void ExpectRetries(FExpectedLogCount Count, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		ExpectWarning(TEXT("Retry "), Count, EAutomationExpectedMessageFlags::Contains, Location);
+		ExpectWarning(TEXT("HttpRetry: "), AnyNumber);
+	}
+
+private:
+	static Catch::SourceLineInfo ToLineInfo(const UE::FSourceLocation& Location)
+	{
+		return Catch::SourceLineInfo(Location.GetFileName(), Location.GetLine());
+	}
+
+	TArray<TUniquePtr<UE::LowLevelTests::FExpectedLog>> ExpectedLogs;
+};
+
+/** Fixture which can expect log lines, destroyed after FixtureType so the lines logged by its teardown are expected too */
+template <typename FixtureType>
+class TExpectLogs : public FExpectedHttpLogs, public FixtureType
+{
+};
+
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Shutdown http module without issue when there are ongoing upload http requests.", HTTP_TAG)
+{
+	ExpectOutstandingRequestsReport();
 
 	uint32 ChunkSize = 1024 * 1024;
 	TArray<uint8> DataChunk;
@@ -161,10 +256,13 @@ TEST_CASE("Get domain of url can work well", HTTP_TAG)
 	CHECK(DefaultUrlDomain == TEXT("www.epicgames.com"));
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Duplicated scheme protocol will trigger warning", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Duplicated scheme protocol will trigger warning", HTTP_TAG)
 {
-	// TODO: find a way to catch expected warning log instead
-	DisableWarningsInThisTest();
+	// The request may still be resolving the host, or already have failed, when the module shuts down. Shipping builds
+	// do not check the url.
+	ExpectWarning(TEXT("Duplicated delimiter '://' found in url"), UE_BUILD_SHIPPING ? Never : Exactly(1));
+	ExpectFailedRequests(AnyNumber);
+	ExpectOutstandingRequestsReport();
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	CHECK(HttpRequest->GetVerb() == TEXT("GET"));
@@ -173,7 +271,7 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Duplicated scheme protocol will trigge
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue when there are ongoing streaming http requests with timeout.", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Shutdown http module without issue when there are ongoing streaming http requests with timeout.", HTTP_TAG)
 {
 	if (!bRunHeavyTests)
 	{
@@ -205,7 +303,9 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module without issue whe
 
 	DYNAMIC_SECTION(" making " << NumRequests << " requests")
 	{
-		DisableWarningsInThisTest();
+		ExpectWarning(TEXT("HTTP request timed out after"), AnyNumber);
+		ExpectFailedRequests(AnyNumber);
+		ExpectOutstandingRequestsReport();
 
 		uint32 ChunkSize = 1024 * 1024;
 		TArray<uint8> DataChunk;
@@ -311,9 +411,19 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods with payloads", HT
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request can LogContent correctly with different strings", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request can LogContent correctly with different strings", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	// Inspected requests log as warnings when they start and complete, their headers, and their content line by line
+	ExpectWarning(TEXT(" started from http thread"), AtLeastOnce);
+	ExpectWarning(TEXT(" Header "), AtLeastOnce);
+	ExpectWarning(TEXT(" completed with code "), AtLeastOnce);
+	ExpectWarning(TEXT("Request Content("), AnyNumber);
+	ExpectWarning(TEXT("Response Content("), AnyNumber);
+	// "line1\n\rline2" logs its second line as "\rline2"
+	for (const TCHAR* ContentLine : { TEXT("l"), TEXT("li"), TEXT("line"), TEXT("line1"), TEXT("line2"), TEXT("\rline2"), TEXT("{}") })
+	{
+		ExpectWarning(ContentLine, AnyNumber, EAutomationExpectedMessageFlags::Exact);
+	}
 
 	CVarHttpUrlPatternsToInspect->Set(TEXT("methods"));
 	CVarHttpLogJsonContentOnly->Set(false);
@@ -455,9 +565,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requ
 	WaitUntilAllHttpRequestsComplete();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error through CVar", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Can mock connection error through CVar", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(AnyNumber);
 
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
 
@@ -580,7 +690,7 @@ public:
 	TSharedPtr<IHttpRequest> HttpRequest;
 };
 
-TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during complete callback for mock failures", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FEarlyCompleteHttpFixture>, "Can delete failed request during complete callback for mock failures", HTTP_TAG)
 {
 	// When use retry manager, the request adapter will keep the shared ptr of the request impl, which can't reproduce the deletion
 	if (bRetryEnabled)
@@ -588,7 +698,7 @@ TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during co
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(AnyNumber);
 
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
 
@@ -612,7 +722,7 @@ TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during co
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during complete callback in pre process phase", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FEarlyCompleteHttpFixture>, "Can delete failed request during complete callback in pre process phase", HTTP_TAG)
 {
 	// When use retry manager, the request adapter will keep the shared ptr of the request impl, which can't reproduce the deletion
 	if (bRetryEnabled)
@@ -620,7 +730,9 @@ TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during co
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
+	ExpectWarning(TEXT("ProcessRequest failed. No Verb was specified."), AnyNumber);
+	ExpectUploadFileFailureDetails();
 
 	HttpRequest = CreateRequest();
 
@@ -714,9 +826,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Get large response content with
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request connect timeout", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request connect timeout", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
 
 	HttpModule->HttpActivityTimeout = 3.0f; // Make sure this won't be triggered before establishing connection
 	float ExpectedTimeoutDuration = 15.0f;
@@ -776,7 +888,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request connect timeout", 
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming http download", HTTP_TAG)
 {
 	uint32 Chunks = 3;
 	uint32 ChunkSize = 1024*1024;
@@ -849,7 +961,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 	}
 	SECTION("Use customized stream to receive response body but failed when serialize")
 	{
-		DisableWarningsInThisTest();
+		ExpectFailedRequests(Exactly(1));
 
 		class FTestHttpReceiveStream final : public FArchive
 		{
@@ -879,7 +991,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 	}
 	SECTION("Use customized stream delegate to receive response body but failed when call")
 	{
-		DisableWarningsInThisTest();
+		ExpectFailedRequests(Exactly(1));
 
 		FHttpRequestStreamDelegateV2 Delegate;
 		Delegate.BindLambda([TotalBytesReceived](void* Ptr, int64& Length) {
@@ -975,9 +1087,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "In streaming downloading http r
 	UserInstance.Reset();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "In streaming downloading http request won't crash if shared ptr bound to delegate got destroyed", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "In streaming downloading http request won't crash if shared ptr bound to delegate got destroyed", HTTP_TAG)
 {
-	DisableWarningsInThisTest(); // Failed writing received data to disk/application
+	ExpectFailedRequests(AnyNumber);
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetURL(UrlStreamDownload(60, 1024*1024));
@@ -1009,14 +1121,15 @@ public:
 	TSharedPtr<FUserStreamingClass> UserStreamingInstance;
 };
 
-TEST_CASE_METHOD(FInvalidateDelegateShutdownFixture, "Shutdown http module without issue when there are ongoing download http requests", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FInvalidateDelegateShutdownFixture>, "Shutdown http module without issue when there are ongoing download http requests", HTTP_TAG)
 {
 	// The shutdown abandons these downloads.
 	const uint32 NumRequests = 10;
 	const uint32 Chunks = 10;
 	const uint32 ChunkSize = GetAbandonedDownloadChunkSize(NumRequests * Chunks, 1024 * 1024);
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(AnyNumber);
+	ExpectOutstandingRequestsReport();
 
 	for (uint32 i = 0; i < NumRequests; ++i)
 	{
@@ -1121,12 +1234,12 @@ public:
 	}
 };
 
-TEST_CASE_METHOD(FPerfAsyncEventLoopNotifierHttpFixture, "Can use event loop notify with good performance", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FPerfAsyncEventLoopNotifierHttpFixture>, "Can use event loop notify with good performance", HTTP_TAG)
 #else // HAS_EVENTLOOP_NOTIFIER_EVENTFD
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Can use event loop notify with good performance", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Can use event loop notify with good performance", HTTP_TAG)
 #endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
 {
-	DisableWarningsInThisTest(); // for: [FHttpManager::Shutdown] Unbinding delegates for 5 outstanding Http Requests
+	ExpectOutstandingRequestsReport();
 
 	for (int32 i = 0; i < 20; ++i)
 	{
@@ -1347,9 +1460,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 	UE_LOGF(LogHttp, Log, "%" UINT64_FMT " GB of big download request spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(AnyNumber);
+	ExpectWarning(TEXT("Payload size exceeds int32 limits"), AnyNumber);
 
 	if (!bRunHeavyTests) // TODO: This can be removed once we can make the http request fail early. 
 	{
@@ -1581,9 +1695,10 @@ void WriteTestFile(const FString& TestFileName, uint64 TestFileSize)
 }
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request activity timeout", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request activity timeout", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	// Http backends which do not report activity timeouts themselves fail the request with their receive timeout
+	ExpectFailedRequests(AnyNumber);
 
 	float ActivityTimeoutSetting = 3.0f;
 	HttpModule->HttpActivityTimeout = ActivityTimeoutSetting;
@@ -1642,9 +1757,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request won't trigger acti
 	FPlatformProcess::Sleep(3.0f); // Just make sure there is no warning or assert triggered by the activity timeout callback
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request won't trigger activity timeout after total timeout", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request won't trigger activity timeout after total timeout", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("HTTP request timed out after"));
 
 	HttpModule->HttpActivityTimeout = 2.0f;
 	HttpModule->HttpTotalTimeout = 3.5f;
@@ -1659,7 +1774,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request won't trigger acti
 		CHECK(!bSucceeded);
 		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::TimedOut);
-		ResumeLogVerbosity();
 	});
 	HttpRequest->ProcessRequest();
 	FPlatformProcess::Sleep(6.0f); // Just make sure there is no warning or assert triggered by the activity timeout callback
@@ -1684,9 +1798,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request receive won't time
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout with get", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request total timeout with get", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("HTTP request timed out after"));
+	ExpectShortConnectionTimeoutNotice();
 
 	float TotalTimeoutSetting = 3.0f;
 	HttpModule->HttpConnectionTimeout = 5.0f;
@@ -1778,9 +1893,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout igno
 	CHECK(TimeoutWarnings.Count.load() == 0);
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout with streaming download", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request total timeout with streaming download", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("HTTP request timed out after"));
 
 	float TimeoutSetting = 3.0f;
 	HttpModule->HttpActivityTimeout = 2.5f; // Make sure it won't fail because of receive timeout
@@ -1845,9 +1960,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from file
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from invalid file by PUT will fail", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming http upload from invalid file by PUT will fail", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
+	ExpectUploadFileFailureDetails();
 	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadNonExist.dat");
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -1863,13 +1979,13 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from inva
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming uploading http request will re-open file when retry", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming uploading http request will re-open file when retry", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
-	DisableWarningsInThisTest();
+	ExpectRetries(Exactly(1));
 
 	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadRetry.dat");
 	UE::TestHttp::WriteTestFile(Filename, 1*1024*1024/*1MB*/);
@@ -1994,9 +2110,9 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request can be reused", HT
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request can be reused when there is total timeout setting", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestFixture>, "Http request can be reused when there is total timeout setting", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("HTTP request timed out after"));
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetURL(UrlMockLatency(3));
@@ -2018,9 +2134,10 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request can be reused when
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Make sure connection time out can work well for 2nd same http request", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestFixture>, "Make sure connection time out can work well for 2nd same http request", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(2));
+	ExpectShortConnectionTimeoutNotice();
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 
@@ -2293,9 +2410,10 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Http upload request progress callbac
 #endif
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request pre check will fail", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request pre check will fail", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
+	ExpectWarning(TEXT("ProcessRequest failed."), AnyNumber);
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpModule->CreateRequest();
 
@@ -2447,9 +2565,10 @@ void SetupURLRequestFilter(FHttpModule* HttpModule)
 }
 
 // Pre-check failed requests won't be added into http manager, so it can't rely on the requested added/completed callback in FWaitUntilCompleteHttpFixture
-TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request pre check will fail by thread policy", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestFixture>, "Http request pre check will fail by thread policy", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("is not using an allowed domain."));
+	ExpectFailedRequests(Exactly(1));
 
 	// Pre check will fail when domain is not allowed
 	UE::TestHttp::SetupURLRequestFilter(HttpModule);
@@ -2491,9 +2610,10 @@ public:
 };
 
 // Pre-check failed requests won't be added into http manager, so it can't rely on the requested added/completed callback in FWaitUntilCompleteHttpFixture
-TEST_CASE_METHOD(FWaitUntilQuitFromTestThreadedFixture, "Threaded http request pre check will fail by thread policy", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestThreadedFixture>, "Threaded http request pre check will fail by thread policy", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectWarning(TEXT("is not using an allowed domain."));
+	ExpectFailedRequests(Exactly(1));
 
 	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this]() {
 		// Pre check will fail when domain is not allowed
@@ -2685,9 +2805,9 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities w
 	ThreadedHttpRunnable.StartTestHttpThread(true/*bBlockGameThread*/);
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Cancel http request connect before timeout", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Cancel http request connect before timeout", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectRequestFailureDetails();
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	SetInvalidDomainToTestConnectTimeout();
@@ -2715,14 +2835,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Cancel http request connect bef
 	HttpRequest->CancelRequest(); // Duplicated calls to CancelRequest should be fine
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry respect Retry-After header in response", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry respect Retry-After header in response", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectRetries(Exactly(1));
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		1/*InRetryLimitCountOverride*/,
@@ -2760,14 +2880,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry respect Retry-After heade
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can time out during lock out", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Request can time out during lock out", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectRetries(AnyNumber);
 
 	EHttpRequestDelegateThreadPolicy ThreadPolicyExpected = EHttpRequestDelegateThreadPolicy::CompleteOnGameThread;
 	SECTION("From game thread")
@@ -2809,14 +2929,15 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can time out during loc
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can time out during retry request", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Request can time out during retry request", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectRetries(Exactly(1));
+	ExpectWarning(TEXT("HTTP request timed out after"));
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		1/*InRetryLimitCountOverride*/,
@@ -2863,8 +2984,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 	{
 		return;
 	}
-
-	DisableWarningsInThisTest();
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		1/*InRetryLimitCountOverride*/,
@@ -2946,8 +3065,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 		return;
 	}
 
-	DisableWarningsInThisTest();
-
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		1/*InRetryLimitCountOverride*/,
 		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
@@ -3027,14 +3144,15 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 	}
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request will not retry", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Request will not retry", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	// Only the request which times out during the streaming download logs it
+	ExpectWarning(TEXT("HTTP request timed out after"), AnyNumber);
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(1/*InRetryLimitCountOverride*/);
 	SECTION("When response code is not listed for retry")
@@ -3061,14 +3179,16 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request will not retry", HTTP_T
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock out if connect failed and there are alt domains", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry immediately without lock out if connect failed and there are alt domains", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
+	ExpectShortConnectionTimeoutNotice();
+	ExpectRetries(Exactly(1));
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
 
@@ -3101,14 +3221,17 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHttpThread policy won't add same duplicated request to http manager", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry request with CompleteOnHttpThread policy won't add same duplicated request to http manager", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	// The first attempt fails to connect, the retry succeeds
+	ExpectFailedRequests(Exactly(1));
+	ExpectShortConnectionTimeoutNotice();
+	ExpectRetries(Exactly(1));
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
 
@@ -3157,9 +3280,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHt
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 }
 
-TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Will keep request reference with mock connection failure which using CompleteOnHttpThread policy until mocked connection timeout", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestFixture>, "Will keep request reference with mock connection failure which using CompleteOnHttpThread policy until mocked connection timeout", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
 
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT("www.epicgames.com->0"));
 	HttpModule->HttpConnectionTimeout = 1.0f;
@@ -3178,14 +3301,15 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Will keep request reference wit
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain to alt domains", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry will add default domain to alt domains", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(5));
+	ExpectRetries(Exactly(4));
 
 	CVarHttpUrlPatternsToMockResponse->Set(TEXT("fakedomain->0"));
 
@@ -3254,15 +3378,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain t
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Optionally retry limit can be set differently for connection error", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Optionally retry limit can be set differently for connection error", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
-
+	ExpectShortConnectionTimeoutNotice();
 	HttpModule->HttpConnectionTimeout = 1.0f;
 
 	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
@@ -3282,6 +3405,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Optionally retry limit can be s
 	float TimeDiffTolerance = 0.0f;
 	SECTION("RetryLimitCountForConnectionErrorDefault:1 will be used so retries for connection error take less time")
 	{
+		// The request and its only retry fail to connect
+		ExpectFailedRequests(Exactly(2));
+		ExpectRetries(Exactly(1));
 		SetInvalidDomainToTestConnectTimeout();
 		HttpRequest->SetURL(UrlMockStatus(EHttpResponseCodes::TooManyRequests));
 
@@ -3290,6 +3416,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Optionally retry limit can be s
 	}
 	SECTION("RetryLimitCountDefault:3 will be used so retries in general take long")
 	{
+		ExpectRetries(Exactly(3));
 		HttpRequest->SetURL(UrlMockStatus(EHttpResponseCodes::TooManyRequests));
 		HttpRequest->SetHeader(TEXT("Retry-After"), FString::Format(TEXT("{0}"), { 3 }));
 
@@ -3305,14 +3432,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Optionally retry limit can be s
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry fallback with exponential lock out if there is no Retry-After header", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry fallback with exponential lock out if there is no Retry-After header", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectRetries(Exactly(2));
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		2/*InRetryLimitCountOverride*/,
@@ -3341,14 +3468,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry fallback with exponential
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Dead lock test by retrying requests while completing requests", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Dead lock test by retrying requests while completing requests", HTTP_TAG)
 {
 	if (!bRetryEnabled)
 	{
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectRetries(AtLeastOnce);
 
 	for (uint32 i = 0; i < 50; ++i)
 	{
@@ -3391,7 +3518,7 @@ public:
 	}
 };
 
-TEST_CASE_METHOD(FThreadedBatchRequestsFixture, "Retry manager and http manager is thread safe for flushing", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FThreadedBatchRequestsFixture>, "Retry manager and http manager is thread safe for flushing", HTTP_TAG)
 {
 	// A flush can give up on downloads that are still running, which abandons them.
 	const uint32 NumBatches = 2;
@@ -3399,7 +3526,10 @@ TEST_CASE_METHOD(FThreadedBatchRequestsFixture, "Retry manager and http manager 
 	const uint32 Chunks = 3;
 	const uint32 ChunkSize = GetAbandonedDownloadChunkSize(NumBatches * BatchSize * Chunks, 1024 * 1024);
 
-	DisableWarningsInThisTest();
+	ExpectOutstandingRequestsReport();
+	ExpectFailedRequests(AnyNumber);
+	// Each thread can add requests while the other flushes
+	ExpectWarning(TEXT("to http manager while flushing"), AnyNumber);
 
 	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this, BatchSize, Chunks, ChunkSize]() {
 		LaunchBatchRequests(BatchSize, Chunks, ChunkSize);
@@ -3411,9 +3541,10 @@ TEST_CASE_METHOD(FThreadedBatchRequestsFixture, "Retry manager and http manager 
 	BlockUntilFlushed();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Flush while activity timeout shouldn't dead lock", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Flush while activity timeout shouldn't dead lock", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectOutstandingRequestsReport();
+	ExpectFailedRequests(AnyNumber);
 
 	HttpModule->HttpActivityTimeout = 2.0f;
 
@@ -3429,10 +3560,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Flush while activity timeout sh
 }
 
 #if UE_HTTP_SUPPORT_FORK
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "OnBeforeFork can clear http requests", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "OnBeforeFork can clear http requests", HTTP_TAG)
 {
 	// Warning: Sleeping 0.500s to wait for 1 outstanding Http Requests.
-	DisableWarningsInThisTest();
+	ExpectOutstandingRequestsReport();
 
 	{
 		TSharedPtr<IHttpRequest> HttpRequest = CreateRequest();
@@ -3538,10 +3669,11 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Will NOT trigger check if flush from
 	CHECK(NumFlushChecksTriggered == 0);
 }
 
-TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Can disable failed log through CVar", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilQuitFromTestFixture>, "Can disable failed log through CVar", HTTP_TAG)
 {
-	// Only disable warning in this function scope for pre check warning log, but not disable warning when complete
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttp, ELogVerbosity::Error);
+	ExpectWarning(TEXT("ProcessRequest failed. No Verb was specified."));
+	// The CVar logs the failure of the request below Warning
+	ExpectNoWarning(TEXT("completed with reason"));
 
 	CVarHttpUrlPatternsToDisableFailedLog->Set(TEXT("unrealengine.com"));
 
@@ -3564,7 +3696,7 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Can disable failed log through 
 }
 
 #if UE_HTTP_SUPPORT_LOCAL_SERVER
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Scheme besides http and https can work if allowed by settings", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Scheme besides http and https can work if allowed by settings", HTTP_TAG)
 {
 	bool bShouldSucceed = false;
 	SECTION("when allowed")
@@ -3573,7 +3705,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Scheme besides http and https c
 	}
 	SECTION("when not allowed")
 	{
-		DisableWarningsInThisTest();
+		ExpectWarning(TEXT("is not using an allowed domain."));
+		ExpectFailedRequests(Exactly(1));
 		// Pre check will fail when scheme is not listed
 		UE::TestHttp::SetupURLRequestFilter(HttpModule);
 	}
@@ -3705,9 +3838,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 	}
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "RecordStatRequest increments RequestResults for None and ConnectionError", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "RecordStatRequest increments RequestResults for None and ConnectionError", HTTP_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(AnyNumber);
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 
@@ -3778,7 +3911,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "POST body is received correctly
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "RetryHttpRequestWithDelay called during Flush does not crash", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "RetryHttpRequestWithDelay called during Flush does not crash", HTTP_TAG)
 {
 	// Regression test for EXCEPTION_ACCESS_VIOLATION in FHttpRetrySystem::FManager::RetryHttpRequestWithDelay
 	// during engine shutdown (tick [0]). The crash occurs when a retry request's connection error completion
@@ -3795,7 +3928,10 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "RetryHttpRequestWithDelay called durin
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	// A shutdown flush configured to give up at once cancels the request before it can fail, which is not logged
+	ExpectFailedRequests(AnyNumber);
+	ExpectShortConnectionTimeoutNotice();
+	ExpectOutstandingRequestsReport();
 
 	// Short connection timeout so the request fails quickly during Flush.
 	// GetHttpConnectionTimeout() returns int32, so use at least 1 (0.5f truncates to 0 which check-fails).
@@ -3831,7 +3967,7 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "RetryHttpRequestWithDelay called durin
 	HttpRequest.Reset();
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module while request is in back-off delay after connection error", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Shutdown http module while request is in back-off delay after connection error", HTTP_TAG)
 {
 	// Regression test for shutdown during back-off after connection error.
 	// Verifies that FManager destruction while a delayed retry task is pending doesn't crash,
@@ -3842,7 +3978,9 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module while request is 
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(1));
+	ExpectShortConnectionTimeoutNotice();
+	ExpectOutstandingRequestsReport();
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
 
@@ -3964,9 +4102,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can send request with Content-E
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with Content-Encoding: gzip should not double-compress", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Retry request with Content-Encoding: gzip should not double-compress", HTTP_TAG)
 {
-	DisableWarningsInThisTest(); // for: Retry 1 on ... with response 429, HttpRetry: Resetting log verbosity
+	ExpectRetries(bRetryEnabled ? Exactly(1) : Never);
 
 	// This test only makes sense when the retry system is enabled
 	if (!bRetryEnabled)
@@ -4477,7 +4615,7 @@ static FHttpRetryVerbosityStaticOwner& GetHttpRetryVerbosityStaticOwner()
 	return Owner;
 }
 
-TEST_CASE_METHOD(FHttpModuleTestFixture, "Retry manager owned by a static destroyed after the retry log verbosity state", HTTP_TAG)
+TEST_CASE_METHOD(TExpectLogs<FHttpModuleTestFixture>, "Retry manager owned by a static destroyed after the retry log verbosity state", HTTP_TAG)
 {
 	// Regression test for a client crash during shutdown in the retry system's log verbosity tracking.
 	//
@@ -4500,7 +4638,9 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Retry manager owned by a static destro
 		return;
 	}
 
-	DisableWarningsInThisTest();
+	ExpectFailedRequests(Exactly(2));
+	ExpectShortConnectionTimeoutNotice();
+	ExpectRetries(Exactly(1));
 
 	// Construct the static owner before any retry happens in this process.
 	FHttpRetryVerbosityStaticOwner& Owner = GetHttpRetryVerbosityStaticOwner();

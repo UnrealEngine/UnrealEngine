@@ -5,10 +5,12 @@
 #include "HAL/PlatformProcess.h"
 #include "Http.h"
 #include "Misc/CommandLine.h"
+#include "Misc/SourceLocation.h"
 #include "WebSocketsLog.h"
 #include "WebSocketsModule.h"
 #include "IWebSocket.h"
 #include "TestHarness.h"
+#include "TestMacros/ExpectedLogs.h"
 #include "WebTestFixtures.h"
 
 /**
@@ -60,14 +62,6 @@ public:
 		}
 	}
 
-	void DisableWarningsInThisTest()
-	{
-		if (!Settings.bVeryVerbose)
-		{
-			LogWebSockets.SetVerbosity(ELogVerbosity::Error);
-		}
-	}
-
 	const FString UrlWithInvalidPortToTestConnectTimeout() const { return FString::Format(TEXT("ws://{0}:{1}"), { *Settings.WebServerIp, 8765 }); }
 	const FString UrlWebSocketsTests() const { return Settings.UrlWebSocketsTests(); }
 
@@ -93,6 +87,39 @@ public:
 	bool HasSucceeded() const   { return TickRunner.bSucceeded; }
 
 	FWebTestTickRunner TickRunner;
+};
+
+/**
+ * Holds the log lines a test expects until its fixture has been destroyed: the fixture teardown runs the test until it
+ * quits and shuts the websockets module down, which logs too. Use it through TExpectWebSocketsLogs.
+ */
+class FExpectedWebSocketsLogs
+{
+public:
+	static constexpr FExpectedLogCount AnyNumber = FExpectedLogCount::AnyNumber();
+
+	/** Expects LogWebSockets warnings whose message contains Text. A count which does not agree is reported at Location. */
+	void ExpectWarning(const TCHAR* Text, FExpectedLogCount Count = FExpectedLogCount::Exactly(1), UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogWebSockets, ELogVerbosity::Warning, Text, Count),
+			Catch::SourceLineInfo(Location.GetFileName(), Location.GetLine())));
+	}
+
+	/** Warnings and errors of libwebsockets itself, which it logs depending on timing, as LogWebSockets warnings */
+	void ExpectLibWebSocketsWarnings()
+	{
+		ExpectWarning(TEXT("Lws(Warning): "), AnyNumber);
+		ExpectWarning(TEXT("Lws(Error): "), AnyNumber);
+	}
+
+private:
+	TArray<TUniquePtr<UE::LowLevelTests::FExpectedLog>> ExpectedLogs;
+};
+
+/** Fixture which can expect log lines, destroyed after FixtureType so the lines logged by its teardown are expected too */
+template <typename FixtureType>
+class TExpectWebSocketsLogs : public FExpectedWebSocketsLogs, public FixtureType
+{
 };
 
 TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect then send and receive message", WEBSOCKETS_TAG)
@@ -143,9 +170,9 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can be closed by ser
 	WebSocket->Connect();
 }
 
-TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets module can shut down when there are still websockets connections", WEBSOCKETS_TAG)
+TEST_CASE_METHOD(TExpectWebSocketsLogs<FRunUntilQuitRequestedFixture>, "WebSockets module can shut down when there are still websockets connections", WEBSOCKETS_TAG)
 {
-	DisableWarningsInThisTest();
+	ExpectLibWebSocketsWarnings();
 
 	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(FString::Format(TEXT("{0}/echo/"), { *UrlWebSocketsTests() }));
 
@@ -180,9 +207,12 @@ public:
 	TSharedPtr<IWebSocket> WebSocket;
 };
 
-TEST_CASE_METHOD(FConnectWhenShutdownFixture, "WebSockets can call connect when shutdown", WEBSOCKETS_TAG)
+TEST_CASE_METHOD(TExpectWebSocketsLogs<FConnectWhenShutdownFixture>, "WebSockets can call connect when shutdown", WEBSOCKETS_TAG)
 {
-	DisableWarningsInThisTest();
+	// The fixture teardown connects the closed websocket again, and the module shutdown which follows cancels that
+	// connection. WinHttp warns about it in several ways, depending on how far the connection got.
+	ExpectWarning(TEXT("WinHttp WebSocket["), AnyNumber);
+	ExpectLibWebSocketsWarnings();
 
 	WebSocket->OnConnected().AddLambda([this](){
 		WebSocket->Send(TEXT("hi websockets tests"));
