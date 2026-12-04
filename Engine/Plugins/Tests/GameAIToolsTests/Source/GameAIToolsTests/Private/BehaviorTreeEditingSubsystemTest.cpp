@@ -951,6 +951,39 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			});
 		});
 
+		It(TEXT("Without the full editor, finds a Blueprint, raises for a native class and does not open either"), [this, AddBlueprintTask]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* NativeTask = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			UBlueprint* Blueprint = nullptr;
+			UBehaviorTreeGraphNode* BlueprintTask = AddBlueprintTask(Blueprint);
+			if (!TestNotNull(TEXT("Wait task added"), NativeTask) || !TestNotNull(TEXT("Blueprint task added"), BlueprintTask))
+			{
+				return;
+			}
+
+			// a commandlet runs a UEditorEngine without GUnrealEd; the calls below are synchronous and do not tick
+			TGuardValue<UUnrealEdEngine*> NoUnrealEd(GUnrealEd, nullptr);
+			const FBehaviorTreeNodeImplementation Implementation = FSubsystem::GetNodeImplementation(BlueprintTask);
+			TestTrue(FString::Printf(TEXT("BlueprintPath '%s' names the Blueprint"), *Implementation.BlueprintPath)
+				, Implementation.BlueprintPath.EndsWith(FString::Printf(TEXT("/%s.%s"), *Blueprint->GetName(), *Blueprint->GetName())));
+			ExpectRaise(TEXT("Get on a native class"), TEXT("C++ policy cannot be read"), [NativeTask]()
+			{
+				FSubsystem::GetNodeImplementation(NativeTask);
+			});
+			ExpectRaise(TEXT("Open on a Blueprint"), TEXT("no editor user interface"), [BlueprintTask]()
+			{
+				FSubsystem::OpenNodeImplementation(BlueprintTask);
+			});
+			ExpectRaise(TEXT("Open on a native class"), TEXT("no editor user interface"), [NativeTask]()
+			{
+				FSubsystem::OpenNodeImplementation(NativeTask);
+			});
+		});
+
 		It(TEXT("Raises for the root graph node and for null"), [this]()
 		{
 			if (!MakeTreeWithRootComposite())

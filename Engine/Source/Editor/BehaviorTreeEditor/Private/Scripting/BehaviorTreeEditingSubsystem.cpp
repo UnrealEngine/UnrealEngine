@@ -45,6 +45,7 @@
 #include "EdGraphSchema_BehaviorTree.h"
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -1463,12 +1464,29 @@ namespace UE::BehaviorTreeEditing::Private
 		return true;
 	}
 
-	// GUnrealEd is checked here, ahead of FSourceCodeNavigation::CanNavigateToClass, which ensures on it
+	// the C++ policy is bound on GUnrealEd's options, so without GUnrealEd (a commandlet) it cannot be read
 	bool CheckCPPAllowed(const UClass& NodeClass)
 	{
-		if (!GUnrealEd || !GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed())
+		if (!GUnrealEd)
+		{
+			Raise(FString::Printf(TEXT("%s has no Blueprint, and without the full editor (as in a commandlet) the C++ policy cannot be read.")
+				, *NodeClass.GetAuthoredName()));
+			return false;
+		}
+		if (!GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed())
 		{
 			Raise(FString::Printf(TEXT("%s has no Blueprint and this editor does not allow C++."), *NodeClass.GetAuthoredName()));
+			return false;
+		}
+		return true;
+	}
+
+	// GUnrealEd is required as well, ahead of FSourceCodeNavigation::CanNavigateToClass, which ensures on it
+	bool CheckEditorUI(const UClass& NodeClass)
+	{
+		if (!GUnrealEd || !FSlateApplication::IsInitialized())
+		{
+			Raise(FString::Printf(TEXT("There is no editor user interface to open the implementation of %s in."), *NodeClass.GetAuthoredName()));
 			return false;
 		}
 		return true;
@@ -1534,7 +1552,7 @@ void UBehaviorTreeEditingSubsystem::OpenNodeImplementation(UBehaviorTreeGraphNod
 {
 	using namespace UE::BehaviorTreeEditing::Private;
 	const UClass* NodeClass = GetImplementedNodeClass(GraphNode);
-	if (!NodeClass)
+	if (!NodeClass || !CheckEditorUI(*NodeClass))
 	{
 		return;
 	}

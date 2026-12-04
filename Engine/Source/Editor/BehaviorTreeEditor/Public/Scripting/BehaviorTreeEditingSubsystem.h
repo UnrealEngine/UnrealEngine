@@ -187,15 +187,16 @@ public:
 	/**
 	 * Returns where a graph node's class is implemented: its Blueprint asset, or its native header and source files.
 	 * Raises for a graph node with no node instance (see GetNodeInstance), for a Blueprint hidden from the user, for a cooked class
-	 * with neither, for a native class where this editor does not allow C++, and when the native header is not found.
+	 * with neither, for a native class where this editor does not allow C++ or cannot tell without the full editor (as in a commandlet),
+	 * and when the native header is not found.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "BehaviorTree")
 	static UE_API FBehaviorTreeNodeImplementation GetNodeImplementation(UBehaviorTreeGraphNode* GraphNode);
 
 	/**
 	 * Opens a graph node's class implementation: the Blueprint editor for a Blueprint class, the class header in the IDE for a
-	 * native one. Raises where GetNodeImplementation does, where this editor has no IDE, when the Blueprint editor does not open,
-	 * and when the header is not found.
+	 * native one. Raises where GetNodeImplementation does, where there is no editor user interface (as in a commandlet), where this editor
+	 * has no IDE, when the Blueprint editor does not open, and when the header is not found.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "BehaviorTree")
 	static UE_API void OpenNodeImplementation(UBehaviorTreeGraphNode* GraphNode);
