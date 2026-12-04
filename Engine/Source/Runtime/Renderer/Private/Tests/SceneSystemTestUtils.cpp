@@ -425,11 +425,26 @@ void FFrameCaptureSession::ExpectDifferent(const FString& Configuration, const F
 		LargestMean >= MinMeanDifference);
 }
 
+static FFrameDifference GetNoiseBound(FFrameDifference InNoiseFloor)
+{
+	// A driver can swap a shader mid-session for one that rounds differently (seen on D3D11): captures on either side of the swap differ by
+	// one level on a few pixels, while takes on one side agree exactly.
+	constexpr float MinMean = 0.002f;
+	constexpr float MinMax = 1.0f;
+	FFrameDifference Bound = InNoiseFloor;
+	for (int32 Channel = 0; Channel < 3; ++Channel)
+	{
+		Bound.Mean.Component(Channel) = FMath::Max(Bound.Mean.Component(Channel), MinMean);
+		Bound.Max.Component(Channel) = FMath::Max(Bound.Max.Component(Channel), MinMax);
+	}
+	return Bound;
+}
+
 void FFrameCaptureSession::ExpectWithinNoise(const FString& Configuration, const FString& Other, const FFrameDifference& Difference)
 {
 	Entries.Add({ Configuration, Other, Difference });
-	Test.TestTrue(FString::Printf(TEXT("%s is %s from %s, within the noise floor %s"), *Configuration, *Difference.ToString(), *Other, *NoiseFloor.ToString()),
-		Difference.IsWithin(NoiseFloor));
+	const FFrameDifference Bound = GetNoiseBound(NoiseFloor);
+	Test.TestTrue(FString::Printf(TEXT("%s is %s from %s, within the noise bound %s"), *Configuration, *Difference.ToString(), *Other, *Bound.ToString()), Difference.IsWithin(Bound));
 }
 
 void FFrameCaptureSession::CompareWithReference(const FString& Configuration, const FCapturedFrame& Frame, const TCHAR* Take)
@@ -458,20 +473,20 @@ void FFrameCaptureSession::CompareWithReference(const FString& Configuration, co
 	const FString Capture = FString::Printf(TEXT("%s_%s"), *Configuration, Take);
 	Entries.Add({ Capture, TEXT("reference"), Difference });
 
-	FFrameDifference Bound = NoiseFloor;
+	const FFrameDifference NoiseBound = GetNoiseBound(NoiseFloor);
+	FFrameDifference Bound = NoiseBound;
 	for (int32 Channel = 0; Channel < 3; ++Channel)
 	{
 		Bound.Mean.Component(Channel) += Tolerance;
 		Bound.Max.Component(Channel) += Tolerance;
 	}
-	Test.TestTrue(FString::Printf(TEXT("%s is %s from the reference, within the noise floor %s plus %.2f"), *Capture, *Difference.ToString(), *NoiseFloor.ToString(), Tolerance),
-		Difference.IsWithin(Bound));
+	Test.TestTrue(FString::Printf(TEXT("%s is %s from the reference, within the noise bound %s plus %.2f"), *Capture, *Difference.ToString(), *NoiseBound.ToString(), Tolerance), Difference.IsWithin(Bound));
 }
 
 void FFrameCaptureSession::Finish() const
 {
-	FString Json = FString::Printf(TEXT("{\n\t\"system\": \"%s\",\n\t\"variant\": \"%s\",\n\t\"reference\": \"%s\",\n\t\"noiseFloor\": %s,\n\t\"comparisons\": [\n"),
-		*System, *Variant, *ReferenceDir.ReplaceCharWithEscapedChar(), *NoiseFloor.ToJson());
+	FString Json = FString::Printf(TEXT("{\n\t\"system\": \"%s\",\n\t\"variant\": \"%s\",\n\t\"reference\": \"%s\",\n\t\"noiseFloor\": %s,\n\t\"noiseBound\": %s,\n\t\"comparisons\": [\n"),
+		*System, *Variant, *ReferenceDir.ReplaceCharWithEscapedChar(), *NoiseFloor.ToJson(), *GetNoiseBound(NoiseFloor).ToJson());
 	for (int32 Index = 0; Index < Entries.Num(); ++Index)
 	{
 		const FEntry& Entry = Entries[Index];

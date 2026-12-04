@@ -167,7 +167,7 @@ private:
 /**
  * Where a system's captures go and what they are compared against, from the command line:
  * -FrameCaptureDir=<dir> (default <project>/Saved/Automation/FrameCaptures), -FrameCaptureVariant=<label> (default "Default"),
- * -FrameCaptureReference=<dir of an earlier variant> and -FrameCaptureTolerance=<8-bit levels added to the noise floor, default 0>.
+ * -FrameCaptureReference=<dir of an earlier variant> and -FrameCaptureTolerance=<8-bit levels added to the noise bound, default 0>.
  * Frames are written to <dir>/<system>/<variant>/<configuration>_<A|B>.png, the differences to noise.json beside them.
  */
 class FFrameCaptureSession
@@ -184,11 +184,11 @@ public:
 	/** Records how far a configuration is from another, and fails unless it is MinMeanDifference levels or more on some channel. */
 	void ExpectDifferent(const FString& Configuration, const FString& Other, const FFrameDifference& Difference, float MinMeanDifference);
 
-	/** Records how far a capture is from another of this session, and fails unless it is within the noise floor. Call after every AddNoiseSample. */
+	/** Records how far a capture is from another of this session, and fails unless it is within the noise bound. Call after every AddNoiseSample. */
 	void ExpectWithinNoise(const FString& Configuration, const FString& Other, const FFrameDifference& Difference);
 
 	/**
-	 * With -FrameCaptureReference, fails when the frame, captured as Take, is further from the reference take A than the noise floor plus the tolerance.
+	 * With -FrameCaptureReference, fails when the frame, captured as Take, is further from the reference take A than the noise bound plus the tolerance.
 	 * Call after every AddNoiseSample.
 	 */
 	void CompareWithReference(const FString& Configuration, const FCapturedFrame& Frame, const TCHAR* Take = TEXT("A"));
