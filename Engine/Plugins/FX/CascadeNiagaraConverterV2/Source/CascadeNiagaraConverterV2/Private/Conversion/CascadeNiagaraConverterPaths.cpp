@@ -81,7 +81,8 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_CascadeEventReceive = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventReceive.CascadeEventReceive");
 	const TCHAR* const Script_CascadeEventWrite = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWrite.CascadeEventWrite");
 	const TCHAR* const Script_CascadeEventWriteSpawn = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWriteSpawn.CascadeEventWriteSpawn");
-	const TCHAR* const Script_CascadeLocationEmitterFromCpu = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationEmitterFromCpu.CascadeLocationEmitterFromCpu");
+	const TCHAR* const Script_CascadeLocalVectorField = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocalVectorField.CascadeLocalVectorField");
+	const TCHAR* const Script_CascadeLocationEmitterFromCpu =TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationEmitterFromCpu.CascadeLocationEmitterFromCpu");
 	const TCHAR* const Script_CascadeSkelMeshRequireMesh = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelMeshRequireMesh.CascadeSkelMeshRequireMesh");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroid = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroid.CascadeSkelSurfaceCentroid");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroidUpdate.CascadeSkelSurfaceCentroidUpdate");

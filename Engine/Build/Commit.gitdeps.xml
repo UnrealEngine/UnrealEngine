@@ -90682,6 +90682,7 @@
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeEventReceive.uasset" Hash="7435dd4363a5e15a979ce2b8425629654ba85ead" />
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeEventWrite.uasset" Hash="266cc055c09f226a5b2c7b89987583a8bb5d39cc" />
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeEventWriteSpawn.uasset" Hash="ce45b70accdf31dc1b2667d962d67d3f1bb0dca4" />
+    <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeLocalVectorField.uasset" Hash="d4501d329ac78d0592b9594929121d092f0ad9e8" />
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeLocationEmitterFromCpu.uasset" Hash="c687ff81e4eaf4e89397a3797790df16006e65e9" />
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeSkelMeshRequireMesh.uasset" Hash="d9eb301fae5c43125d50b76aaae8ee1c7bfa90c7" />
     <File Name="Engine/Plugins/FX/CascadeNiagaraConverterV2/Content/Modules/CascadeSkelSurfaceCentroid.uasset" Hash="91d0a2d23cc6592a4acf6b1b000de91637f480c7" />
@@ -203293,6 +203294,7 @@
     <Blob Hash="d44b2aabd45f72bee12d2322b287c4e9fb5aebe1" Size="245227" PackHash="9800aa50d674860fa1cc9097bf990a5023184ba6" PackOffset="1841430" />
     <Blob Hash="d44b52323fb68d2e47f74849290dabcc28130546" Size="18" PackHash="504ab066b887e1833a13ce2b751becbe3b93d2fb" PackOffset="1780958" />
     <Blob Hash="d44c3d7c4d2042ef9b0707ab85c9dde7293e3866" Size="3557" PackHash="d9cd2c7bd54546441ef49a264802a8def71406ec" PackOffset="1404671" />
+    <Blob Hash="d4501d329ac78d0592b9594929121d092f0ad9e8" Size="78566" PackHash="19e94a5ca149d25f7bbc143bfdd767739b656872" PackOffset="8" />
     <Blob Hash="d45056f60809d9dc6f1d9583c76422fc10cc606d" Size="7455" PackHash="ff29d42fee093be2485c51d2e77cd9202287647b" PackOffset="1688724" />
     <Blob Hash="d45161fc16448b4317516dedbb02fdfd50cf21f6" Size="127" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="279615" />
     <Blob Hash="d451ff174012d571de131d204c160add37932fc0" Size="1659" PackHash="4b6b5d2c6f67f1e74382bf1f42e903311a5fa5a9" PackOffset="439093" />
@@ -219442,6 +219444,7 @@
     <Pack Hash="19e23a24318cc1693dc7c880cb0d5d3aa80a12d8" Size="2096805" CompressedSize="232192" RemotePath="UnrealEngine-54500819" />
     <Pack Hash="19e6a159d027e2c93e5c794d87a1755e1e121586" Size="4166312" CompressedSize="1070913" RemotePath="UnrealEngine-42566482" />
     <Pack Hash="19e8d1632b28e25027aeb15a039c41be0c3da3b4" Size="4313251" CompressedSize="4293861" RemotePath="UnrealEngine-42435770" />
+    <Pack Hash="19e94a5ca149d25f7bbc143bfdd767739b656872" Size="78574" CompressedSize="13854" RemotePath="UnrealEngine-61336190" />
     <Pack Hash="19eb9f1c6c044c6d36330200f430df9b7fc1c949" Size="2096633" CompressedSize="1249033" RemotePath="UnrealEngine-42642462" />
     <Pack Hash="19ef0dc838f42ce6021525832d47b2283ee07a64" Size="4036" CompressedSize="1417" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="19f018edcdff733cf08655e455d17875874352b5" Size="239" CompressedSize="181" RemotePath="UnrealEngine-56164850" />

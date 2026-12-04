@@ -30,7 +30,6 @@ namespace CascadeConvInvariantTestsPrivate
 		TEXT("ParticleModuleRequired"),
 		TEXT("ParticleModuleVectorFieldGlobal"),
 		TEXT("ParticleModuleVectorFieldRotation"),
-		TEXT("ParticleModuleVectorFieldRotationRate"),
 	};
 
 	const TCHAR* const UnconvertedTypeDataClasses[] =

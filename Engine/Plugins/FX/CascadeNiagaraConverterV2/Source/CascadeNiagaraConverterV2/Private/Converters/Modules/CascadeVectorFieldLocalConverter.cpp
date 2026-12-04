@@ -9,12 +9,14 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "NiagaraDataInterfaceVectorField.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldRotationRate.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldScale.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldScaleOverLife.h"
 
-// Local Vector Field -> Sample Vector Field (holds the field asset + transform) feeding Apply Vector Field (force/velocity).
+// Local Vector Field -> the bespoke CascadeLocalVectorField module, which applies the field as Cascade's GPU simulation does.
 class FCascadeVectorFieldLocalConverter : public IFXModuleConverter
 {
 public:
@@ -42,10 +44,17 @@ public:
 			return;
 		}
 
-		// Sample Vector Field: the field asset + its emitter-relative transform.
-		UCascadeConvScriptContext* SampleScript = Emitter->FindOrAddModuleScript(
-			TEXT("SampleVectorField"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SampleVectorField)),
+		// Cascade leaves out a field whose module and asset intensities multiply to zero, Tightness included.
+		if (Module->Intensity * Module->VectorField->Intensity == 0.0f)
+		{
+			Emitter->Log(TEXT("Local Vector Field has zero intensity, so Cascade doesn't apply it; nothing to convert."), ENiagaraMessageSeverity::Info, true);
+			return;
+		}
+
+		// Stock Apply Vector Field doesn't reproduce Cascade's Tightness or edge weight, so the bespoke module does EvaluateVectorFields.
+		UCascadeConvScriptContext* FieldScript = Emitter->FindOrAddModuleScript(
+			TEXT("CascadeLocalVectorField"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeLocalVectorField)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		UNiagaraDataInterfaceVectorField* FieldDI = NewObject<UNiagaraDataInterfaceVectorField>();
@@ -53,43 +62,50 @@ public:
 		FieldDI->bTileX = Module->bTileX != 0;
 		FieldDI->bTileY = Module->bTileY != 0;
 		FieldDI->bTileZ = Module->bTileZ != 0;
-		SampleScript->SetParameter(TEXT("VectorField"), CreateScriptInputDI(FieldDI));
+		FieldScript->SetParameter(TEXT("VectorField"), CreateScriptInputDI(FieldDI));
+		FieldScript->SetParameter(TEXT("Intensity"), MakeIntensity(Args, *Module));
+		FieldScript->SetParameter(TEXT("Tightness"), CreateScriptInputFloat(Module->Tightness));
+		FieldScript->SetParameter(TEXT("RelativeTranslation"), CreateScriptInputVector(Module->RelativeTranslation));
+		FieldScript->SetParameter(TEXT("RelativeRotation"), CreateScriptInputVector(Module->RelativeRotation.Euler()));
+		FieldScript->SetParameter(TEXT("RelativeScale"), CreateScriptInputVector(Module->RelativeScale3D));
 
-		// The Cascade transform is relative to the emitter, so sample in Local space.
-		SampleScript->SetParameter(TEXT("FieldCoordinates"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
-		SampleScript->SetParameter(TEXT("FieldTranslate"), CreateScriptInputVector(Module->RelativeTranslation));
-		SampleScript->SetParameter(TEXT("FieldScale"), CreateScriptInputVector(Module->RelativeScale3D));
-
-		if (!Module->RelativeRotation.IsNearlyZero())
+		// Cascade turns the field by Rotation Rate, in turns per second summed over modules.
+		FVector RotationRate = FVector::ZeroVector;
+		for (const UParticleModule* SiblingModule : Args.AllModules)
 		{
-			// FieldRotate is a quaternion; build it from the rotator's euler via MakeQuaternion (Roll/Pitch/Yaw -> X/Y/Z axes).
-			UCascadeConvScriptContext* QuatScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeQuaternion)));
-			QuatScript->SetParameter(TEXT("Quaternion From"), CreateScriptInputInt(CascadeConvPaths::MakeQuaternionFromXYZ));
-			QuatScript->SetParameter(TEXT("Angle Type"), CreateScriptInputEnum(CascadeConvPaths::Enum_AngleInput, TEXT("Degrees")));
-			QuatScript->SetParameter(TEXT("X"), CreateScriptInputFloat(Module->RelativeRotation.Roll));
-			QuatScript->SetParameter(TEXT("Y"), CreateScriptInputFloat(Module->RelativeRotation.Pitch));
-			QuatScript->SetParameter(TEXT("Z"), CreateScriptInputFloat(Module->RelativeRotation.Yaw));
-			SampleScript->SetParameter(TEXT("FieldRotate"), CreateScriptInputDynamic(QuatScript, ECascadeConvScriptInputType::Quaternion));
+			const UParticleModuleVectorFieldRotationRate* RateModule = Cast<UParticleModuleVectorFieldRotationRate>(SiblingModule);
+			if (RateModule != nullptr && RateModule->bEnabled)
+			{
+				RotationRate += RateModule->RotationRate;
+			}
 		}
+		FieldScript->SetParameter(TEXT("RotationRate"), CreateScriptInputVector(RotationRate));
 
-		// Apply Vector Field: Cascade applies the field as a force, so drive force intensity and leave velocity at 0.
-		UCascadeConvScriptContext* ApplyScript = Emitter->FindOrAddModuleScript(
-			TEXT("ApplyVectorField"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ApplyVectorField)),
+		// Cascade places the field in the component's frame only for world-space emitters that don't ignore it.
+		const bool bLocalSpace = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
+		FieldScript->SetParameter(TEXT("UseComponentTransform"), CreateScriptInputBool(!bLocalSpace && !Module->bIgnoreComponentTransform));
+
+		// Applying a force needs the force solver.
+		Emitter->FindOrAddModuleScript(
+			TEXT("SolveForcesAndVelocity"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+	}
 
-		// Cascade multiplies the field intensity by a per-particle scale (spawn scale * over-life curve); fold it into the
-		// force intensity here so it is computed as this module reads it, not written elsewhere in the update stack where
-		// ordering isn't guaranteed. Spawn scale is captured per-particle into Particles.VectorFieldScale (order-safe: a
-		// spawn attribute); the over-life curve is a pure function of age, so it's evaluated inline. Velocity stays 0.
-		UCascadeConvScriptInput* ForceIntensity = CreateScriptInputFloat(Module->Intensity);
+private:
+	// The module's and the field asset's intensity times the per-particle spawn scale and over-life curve, evaluated as the field module
+	// reads it.
+	UCascadeConvScriptInput* MakeIntensity(const FFXModuleConverterArgs& Args, const UParticleModuleVectorFieldLocal& Module)
+	{
+		using namespace CascadeConv;
 
+		UCascadeConvScriptInput* Intensity = CreateScriptInputFloat(Module.Intensity * Module.VectorField->Intensity);
 		if (Args.FindModule(UParticleModuleVectorFieldScale::StaticClass()) != nullptr)
 		{
 			UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
-			ScaleScript->SetParameter(TEXT("A"), ForceIntensity);
+			ScaleScript->SetParameter(TEXT("A"), Intensity);
 			ScaleScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(CascadeConvVectorFieldScale::AttributeName, ECascadeConvScriptInputType::Float));
-			ForceIntensity = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+			Intensity = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
 		}
 
 		for (UParticleModule* SiblingModule : Args.AllModules)
@@ -101,24 +117,28 @@ public:
 			}
 
 			UCascadeConvScriptContext* OverLifeScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
-			OverLifeScript->SetParameter(TEXT("A"), ForceIntensity);
+			OverLifeScript->SetParameter(TEXT("A"), Intensity);
 			OverLifeScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(OverLifeModule->VectorFieldScaleOverLifeRaw.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
-			ForceIntensity = CreateScriptInputDynamic(OverLifeScript, ECascadeConvScriptInputType::Float);
+			Intensity = CreateScriptInputDynamic(OverLifeScript, ECascadeConvScriptInputType::Float);
 		}
+		return Intensity;
+	}
+};
 
-		ApplyScript->SetParameter(TEXT("Vector Field Intensity as Force"), ForceIntensity);
-		ApplyScript->SetParameter(TEXT("Vector Field Intensity as Velocity"), CreateScriptInputFloat(0.0f));
-		ApplyScript->SetParameter(TEXT("Vector Field Velocity Tightness"), CreateScriptInputFloat(Module->Tightness));
+// Rotation Rate is applied by CascadeVectorFieldLocalConverter, which turns the field it samples.
+class FCascadeVectorFieldRotationRateConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleVectorFieldRotationRate::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeVectorFieldRotationRateConverter"); }
 
-		// Applying a force needs the force solver.
-		Emitter->FindOrAddModuleScript(
-			TEXT("SolveForcesAndVelocity"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
-			ECascadeConvScriptExecutionCategory::ParticleUpdate);
-
-		if (Module->bIgnoreComponentTransform || Module->bUseFixDT)
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindModule(UParticleModuleVectorFieldLocal::StaticClass()));
+		if (!bGpuEmitter || VectorField == nullptr || VectorField->VectorField == nullptr)
 		{
-			Emitter->Log(TEXT("Local Vector Field 'Ignore Component Transform' / 'Use Fixed DT' have no Niagara equivalent and were not applied."), ENiagaraMessageSeverity::Info, true);
+			Args.EmitterContext->Log(TEXT("VF Rotation Rate has no GPU local vector field to turn; nothing to convert."), ENiagaraMessageSeverity::Info, true);
 		}
 	}
 };
@@ -126,4 +146,9 @@ public:
 TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeVectorFieldLocalConverter()
 {
 	return MakeUnique<FCascadeVectorFieldLocalConverter>();
+}
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeVectorFieldRotationRateConverter()
+{
+	return MakeUnique<FCascadeVectorFieldRotationRateConverter>();
 }

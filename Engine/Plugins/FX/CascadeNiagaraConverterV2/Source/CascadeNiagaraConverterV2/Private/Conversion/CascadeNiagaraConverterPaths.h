@@ -92,6 +92,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_CascadeEventReceive;
 	extern const TCHAR* const Script_CascadeEventWrite;
 	extern const TCHAR* const Script_CascadeEventWriteSpawn;
+	extern const TCHAR* const Script_CascadeLocalVectorField;
 	extern const TCHAR* const Script_CascadeLocationEmitterFromCpu;
 	extern const TCHAR* const Script_CascadeSkelMeshRequireMesh;
 	extern const TCHAR* const Script_CascadeSkelSurfaceCentroid;
