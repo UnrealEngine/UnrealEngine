@@ -6,6 +6,7 @@
 #include "UbaCacheClient.h"
 #include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
+#include "UbaDirectoryPool.h"
 #include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendQuic.h"
 #include "UbaNetworkBackendTcp.h"
@@ -392,10 +393,33 @@ extern "C"
 		return storageServer;
 	}
 
+	// UBA_DIRPOOL=<pooldir> replaces the caller's root dir with the first free slot in that pool, so concurrent
+	// builds on one machine do not fight over one root dir. The slot is claimed once and held until the process
+	// exits, so every storage and session server in the process uses the same slot.
+	const uba::tchar* GetPooledRootDir(uba::LogWriter& writer, const uba::tchar* rootDir)
+	{
+		using namespace uba;
+		static StringBuffer<> pooledRootDir;
+		static bool usePool = [&]()
+			{
+				StringBuffer<> envValue;
+				envValue.count = GetEnvironmentVariableW(TC("UBA_DIRPOOL"), envValue.data, envValue.capacity);
+				if (!envValue.count)
+					return false;
+				LoggerWithWriter logger(writer, TC("UbaDirPool"));
+				StringBuffer<> poolDir;
+				if (!GetFullPathNameW(poolDir, envValue.Replace('/', PathSeparator).data))
+					return logger.Error(TC("UBA_DIRPOOL has an invalid path: %s"), envValue.data);
+				// Never freed: the OS releases the claim when the process exits, after every user of the slot
+				return (new DirectoryPool())->Acquire(logger, poolDir, pooledRootDir);
+			}();
+		return usePool ? pooledRootDir.data : rootDir;
+	}
+
 	uba::StorageServer* StorageServer_Create(uba::NetworkServer& server, const uba::tchar* rootDir, uba::u64 casCapacityBytes, bool storeCompressed, uba::LogWriter& writer, const uba::tchar* zone)
 	{
 		using namespace uba;
-		StorageServerCreateInfo info(server, rootDir, writer);
+		StorageServerCreateInfo info(server, GetPooledRootDir(writer, rootDir), writer);
 		info.Apply(GetConfig());
 		if (zone && !*zone)
 			info.zone = zone;
@@ -533,7 +557,7 @@ extern "C"
 	{
 		auto info = new uba::SessionServerCreateInfo(storage, client, writer);
 		info->Apply(uba::GetConfig());
-		info->rootDir = uba::TStrdup(rootDir);
+		info->rootDir = uba::TStrdup(GetPooledRootDir(writer, rootDir));
 		info->traceOutputFile = uba::TStrdup(traceOutputFile);
 		info->allowCustomAllocator = !disableCustomAllocator;
 		info->launchVisualizer = launchVisualizer;
@@ -1363,6 +1387,7 @@ extern "C"
 
 		SessionServerCreateInfo ssci((Storage&)*storageServer, *networkServer);
 		ssci.Apply(config);
+		ssci.rootDir = GetPooledRootDir(ssci.logWriter, ssci.rootDir);
 		auto sessionServer = SessionServer_Create(ssci);
 
 		uba::SchedulerCreateInfo sci{*sessionServer};
