@@ -17,7 +17,9 @@
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "IAssetTools.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
@@ -41,20 +43,30 @@ BEGIN_DEFINE_SPEC(
 
 	UAudioAnalysisSubsystem* Subsystem = nullptr;
 	TArray<TWeakObjectPtr<UObject>> Created;
+	bool bPlatformHeadroomOverridden = false;
+	TOptional<FString> SavedPlatformHeadroom;
+	// Counts finished tests, so a continuation still ticking after its test timed out can tell and do nothing.
+	int32 NumFinishedTests = 0;
 
 	static float Tone(int32 Frame, float Amplitude = ToneAmplitude)
 	{
 		return Amplitude * static_cast<float>(FMath::Sin(UE_DOUBLE_TWO_PI * 1000.0 * Frame / WaveSampleRate));
 	}
 
-	// A mono wave made the way RenderSounds makes its own, in the transient package or, with a folder, as an asset.
-	USoundWave* MakeWave(float Seconds, TFunctionRef<float(int32)> Sample, const FString& Folder = FString())
+	// A wave made the way RenderSounds makes its own, in the transient package or, with a folder, as an asset. Every
+	// channel holds the same samples.
+	USoundWave* MakeWave(float Seconds, TFunctionRef<float(int32)> Sample, const FString& Folder = FString(), int32 NumChannels = 1)
 	{
+		const int32 NumFrames = FMath::RoundToInt32(Seconds * WaveSampleRate);
 		TArray<float> Samples;
-		Samples.SetNumUninitialized(FMath::RoundToInt32(Seconds * WaveSampleRate));
-		for (int32 Frame = 0; Frame < Samples.Num(); ++Frame)
+		Samples.SetNumUninitialized(NumFrames * NumChannels);
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
-			Samples[Frame] = Sample(Frame);
+			const float Value = Sample(Frame);
+			for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+			{
+				Samples[Frame * NumChannels + Channel] = Value;
+			}
 		}
 
 		UObject* Outer = GetTransientPackage();
@@ -69,7 +81,7 @@ BEGIN_DEFINE_SPEC(
 		}
 
 		FString Problem;
-		USoundWave* Wave = Audio::AnalysisSubsystem::CreateSoundWave(*Outer, Name, Flags, Samples, 1, WaveSampleRate, Problem);
+		USoundWave* Wave = Audio::AnalysisSubsystem::CreateSoundWave(*Outer, Name, Flags, Samples, NumChannels, WaveSampleRate, Problem);
 		TestEqual(TEXT("Wave creation problem"), Problem, FString());
 		if (Wave)
 		{
@@ -81,6 +93,52 @@ BEGIN_DEFINE_SPEC(
 	USoundWave* MakeToneWave(float Seconds, const FString& Folder = FString())
 	{
 		return MakeWave(Seconds, [](int32 Frame) { return Tone(Frame); }, Folder);
+	}
+
+	// A tone for level checks: stereo, which plays through its channel map unscaled (mono's upmix gain is a project
+	// setting), and uncompressed, since a lossy codec moves a tone's sample peak.
+	USoundWave* MakeLevelWave(float Amplitude)
+	{
+		USoundWave* Wave = MakeWave(0.5f, [Amplitude](int32 Frame) { return Tone(Frame, Amplitude); }, FString(), 2);
+		if (Wave)
+		{
+			Wave->SetSoundAssetCompressionType(ESoundAssetCompressionType::PCM);
+		}
+		return Wave;
+	}
+
+	// A device reads the platform's headroom when it's created, so renders started after this use HeadroomDb.
+	// AfterEach puts the setting back.
+	void OverridePlatformHeadroomDb(float HeadroomDb)
+	{
+		if (!bPlatformHeadroomOverridden)
+		{
+			FString Saved;
+			if (GConfig->GetString(TEXT("Audio"), TEXT("PlatformHeadroomDB"), Saved, GEngineIni))
+			{
+				SavedPlatformHeadroom = MoveTemp(Saved);
+			}
+			bPlatformHeadroomOverridden = true;
+		}
+		GConfig->SetFloat(TEXT("Audio"), TEXT("PlatformHeadroomDB"), HeadroomDb, GEngineIni);
+	}
+
+	void RestorePlatformHeadroom()
+	{
+		if (!bPlatformHeadroomOverridden)
+		{
+			return;
+		}
+		if (SavedPlatformHeadroom.IsSet())
+		{
+			GConfig->SetString(TEXT("Audio"), TEXT("PlatformHeadroomDB"), *SavedPlatformHeadroom.GetValue(), GEngineIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(TEXT("Audio"), TEXT("PlatformHeadroomDB"), GEngineIni);
+		}
+		SavedPlatformHeadroom.Reset();
+		bPlatformHeadroomOverridden = false;
 	}
 
 	USoundWave* MakeSilentLoop()
@@ -247,6 +305,9 @@ void FAudioAnalyzeRenderedSoundsSpec::Define()
 
 	AfterEach([this]()
 	{
+		++NumFinishedTests;
+		RestorePlatformHeadroom();
+
 		TArray<UObject*> ToDelete;
 		for (const TWeakObjectPtr<UObject>& Object : Created)
 		{
@@ -359,12 +420,59 @@ void FAudioAnalyzeRenderedSoundsSpec::Define()
 
 	LatentIt(TEXT("measures a peak over full scale that a rendered wave would clip"), [this](const FDoneDelegate& Done)
 	{
-		USoundWave* Wave = MakeWave(0.5f, [](int32 Frame) { return Tone(Frame, 0.9f); });
+		USoundWave* Wave = MakeLevelWave(0.9f);
 		USoundCue* Louder = Wave ? MakeCue(*Wave, 4.f) : nullptr;
 		Measure({ Louder }, MakeDryRenderSettings(), FAudioAnalysisSettings(), Done, [this](const TArray<FAudioAnalysisReport>& Reports)
 		{
 			TestTrue(FString::Printf(TEXT("Sample peak over full scale (%g dBFS)"), Reports[0].SamplePeakDb), Reports[0].SamplePeakDb > 1.f);
 			TestTrue(TEXT("True peak at least the sample peak"), Reports[0].TruePeakDb >= Reports[0].SamplePeakDb);
+		});
+	});
+
+	// Compared with a render at 0 dB, so the project's fixed routing and class gains cancel out. Dynamics on a submix
+	// other than the main one, whose effects the dry settings clear, would not.
+	LatentIt(TEXT("measures a sound after the platform's headroom, as the game plays it"), [this](const FDoneDelegate& Done)
+	{
+		TStrongObjectPtr<USoundWave> Wave(MakeLevelWave(ToneAmplitude));
+		if (!Wave.IsValid())
+		{
+			Done.Execute();
+			return;
+		}
+		OverridePlatformHeadroomDb(0.f);
+		UAudioAnalysisReportsResult* AtUnity = Start({ Wave.Get() }, MakeDryRenderSettings());
+		if (!AtUnity)
+		{
+			Done.Execute();
+			return;
+		}
+		const int32 Test = NumFinishedTests;
+		AfterAll({ AtUnity }, [this, Done, Wave, Test, AtUnity = TStrongObjectPtr<UAudioAnalysisReportsResult>(AtUnity)]()
+		{
+			// After a timeout, AfterEach has already put the setting back.
+			if (NumFinishedTests != Test)
+			{
+				return;
+			}
+			OverridePlatformHeadroomDb(-6.f);
+			UAudioAnalysisReportsResult* AtHeadroom = Start({ Wave.Get() }, MakeDryRenderSettings());
+			if (!AtHeadroom)
+			{
+				Done.Execute();
+				return;
+			}
+			AfterAll({ AtHeadroom }, [this, Done, AtUnity, AtHeadroom = TStrongObjectPtr<UAudioAnalysisReportsResult>(AtHeadroom)]()
+			{
+				const bool bBothMeasured = TestEqual(TEXT("Result error at 0 dB"), AtUnity->Error, FString())
+					&& TestEqual(TEXT("Result error at -6 dB"), AtHeadroom->Error, FString())
+					&& TestEqual(TEXT("Reports at 0 dB"), AtUnity->Value.Num(), 1)
+					&& TestEqual(TEXT("Reports at -6 dB"), AtHeadroom->Value.Num(), 1);
+				if (bBothMeasured)
+				{
+					TestEqual(TEXT("Sample peak change"), AtHeadroom->Value[0].SamplePeakDb - AtUnity->Value[0].SamplePeakDb, -6.f, 0.05f);
+				}
+				Done.Execute();
+			});
 		});
 	});
 
