@@ -6,13 +6,14 @@
 #include "Tools/UEdMode.h"
 #include "DataStorage/Handles.h"
 #include "UnrealEdMisc.h"
-#include "UObject/ObjectSaveContext.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "EntityPrefabEditorMode.generated.h"
 
 #define UE_API ENTITYEDITOR_API
 
 class AActor;
+class UBlueprint;
 class UEntityPrefab;
 struct FAssetData;
 namespace verse
@@ -122,6 +123,7 @@ public:
 	UE_API virtual void ModeTick(float DeltaTime) override;
 	UE_API virtual void CreateToolkit() override;
 	UE_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	UE_API virtual bool CanAutoSave() const override;
 	UE_API virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	UE_API virtual bool IsSelectionDisallowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
 	UE_API virtual bool IsEditingDisallowed(AActor* InActor) const override;
@@ -183,7 +185,7 @@ protected:
 	UE_API void OnAssetsPreDelete(const TArray<UObject*>& Objects);
 	UE_API void OnPackageReload(EPackageReloadPhase Phase, FPackageReloadedEvent* Event);
 	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& Map);
-	UE_API void OnObjectPreSave(UObject* Object, FObjectPreSaveContext Context);
+	UE_API void OnBlueprintPreCompile(UBlueprint* Blueprint);
 	UE_API void OnActorDestroyed(AActor* InActor);
 	UE_API void OnMapChanged(UWorld* World, EMapChangeType ChangeType);
 	UE_API void OnEditorPreExit();
@@ -218,6 +220,9 @@ private:
 	/** True if Entity is the current prefab archetype or a descendant of it. */
 	bool IsEntityInActivePrefab(const verse::entity* Entity) const;
 
+	/** Steps back into the entries OnBlueprintPreCompile stepped out of. Exits the mode if none could be stepped into. */
+	void ReenterAfterCompile();
+
 	bool bAllowIsolateRendering = true;
 
 	/** Observers that react to entity/components added to the active prefab. Registered in Enter(), unregistered in Exit(). */
@@ -229,6 +234,11 @@ private:
 
 	/** How many scope entries this mode has pushed. Tracked so Exit() can unwind any the step-out path did not. */
 	int32 PushedScopeCount = 0;
+
+	/** Instances of the entries stepped out of for a prefab compile, outermost first. Stepped back into on the next ModeTick. */
+	TArray<FSoftObjectPath> InstancesToReenter;
+	/** The entities that were selected when stepping out for a prefab compile. */
+	TArray<FSoftObjectPath> SelectionToRestoreAfterCompile;
 };
 
 #undef UE_API

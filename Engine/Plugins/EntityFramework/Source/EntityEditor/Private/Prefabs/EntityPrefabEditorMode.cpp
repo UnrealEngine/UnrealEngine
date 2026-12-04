@@ -31,6 +31,7 @@
 #include "Misc/MessageDialog.h"
 #include "Prefabs/EntityPrefabEditorModeToolkit.h"
 #include "SceneGraphEditorSettings.h"
+#include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "TransformEntityComponent.h"
 #include "UnrealEdGlobals.h"
@@ -472,7 +473,7 @@ void UEntityPrefabEditorMode::Enter()
 	UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &UEntityPrefabEditorMode::OnAssetsPreDelete);
 	FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &UEntityPrefabEditorMode::OnPackageReload);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UEntityPrefabEditorMode::OnObjectsReplaced);
-	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UEntityPrefabEditorMode::OnObjectPreSave);
+	GEditor->OnBlueprintPreCompile().AddUObject(this, &UEntityPrefabEditorMode::OnBlueprintPreCompile);
 	GUnrealEd->OnPasteActorsEnd().AddUObject(this, &UEntityPrefabEditorMode::OnPasteActors);
 	
 	if (USceneGraphEditorSettings* Settings = GetMutableDefault<USceneGraphEditorSettings>())
@@ -507,10 +508,12 @@ void UEntityPrefabEditorMode::Exit()
 	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
+	GEditor->OnBlueprintPreCompile().RemoveAll(this);
 	GUnrealEd->OnPasteActorsEnd().RemoveAll(this);
 
 	bPendingRenderUpdate = false;
+	InstancesToReenter.Reset();
+	SelectionToRestoreAfterCompile.Reset();
 
 	const static FName LevelEditorModuleName("LevelEditor");		
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
@@ -757,6 +760,12 @@ void UEntityPrefabEditorMode::CreateToolkit()
 bool UEntityPrefabEditorMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 {
 	return OtherModeID != FBuiltinEditorModes::EM_Foliage && OtherModeID != FBuiltinEditorModes::EM_Landscape;
+}
+
+bool UEntityPrefabEditorMode::CanAutoSave() const
+{
+	// Deliberate: a timed save should not interrupt an in-place editing session.
+	return false;
 }
 
 bool UEntityPrefabEditorMode::IsEntitySelectionAllowed(verse::entity* Entity) const
@@ -1149,6 +1158,12 @@ void UEntityPrefabEditorMode::OnPackageReload(EPackageReloadPhase Phase, FPackag
 
 void UEntityPrefabEditorMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& Map)
 {
+	// Stepped out for a prefab compile: nothing is attached to the level until ModeTick steps back in.
+	if (!InstancesToReenter.IsEmpty())
+	{
+		return;
+	}
+
 	for (const TPair<UObject*, UObject*>& Pair : Map)
 	{
 		if (IsEditingObject(Pair.Key))
@@ -1162,14 +1177,70 @@ void UEntityPrefabEditorMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& 
 	}
 }
 
-void UEntityPrefabEditorMode::OnObjectPreSave(UObject* Object, FObjectPreSaveContext Context)
+void UEntityPrefabEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 {
-	if (IsEditingObject(Object))
+	// Stepping out destroys entities, which must not land in someone else's transaction. OnObjectsReplaced closes the mode in that case.
+	if (Entries.IsEmpty() || !Blueprint || Blueprint->bIsRegeneratingOnLoad || GIsTransacting || GEditor->IsTransactionActive())
 	{
-		// An external save is being executed, so we cancel everything.
+		return;
+	}
+
+	// Only compiles that replace attached entities matter: an open prefab, or one with an instance nested in what is being edited.
+	bool bReplacesAttachedEntities = OpenPrefabs.Contains(Blueprint);
+	if (!bReplacesAttachedEntities && Blueprint->GeneratedClass)
+	{
+		FForEachEntityHelper::ForEachEntityAndDescendants(TNotNull<verse::entity*>(Entries[0].TempParent), [&bReplacesAttachedEntities, Blueprint](TNotNull<verse::entity*> Entity)
+			{
+				bReplacesAttachedEntities = Entity->IsA(Blueprint->GeneratedClass);
+				return !bReplacesAttachedEntities;
+			});
+	}
+
+	if (!bReplacesAttachedEntities)
+	{
+		return;
+	}
+
+	UE::SceneGraphEditorUtil::ForEachSelectedEntityInTEDS([this](TNotNull<verse::entity*> Entity) { SelectionToRestoreAfterCompile.Add(FSoftObjectPath(Entity)); });
+	Algo::Transform(Entries, InstancesToReenter, [](const FEntry& Entry) { return FSoftObjectPath(Entry.Instance); });
+	while (!Entries.IsEmpty())
+	{
+		StepOut();
+	}
+
+	// StepOut selects the instance. Reinstancing a selected entity drops it from the selection set but keeps its TEDS selection column.
+	SelectEntity(nullptr);
+}
+
+void UEntityPrefabEditorMode::ReenterAfterCompile()
+{
+	const TArray<FSoftObjectPath> InstancePaths = MoveTemp(InstancesToReenter);
+	const TArray<FSoftObjectPath> SelectionPaths = MoveTemp(SelectionToRestoreAfterCompile);
+	for (const FSoftObjectPath& InstancePath : InstancePaths)
+	{
+		verse::entity* Instance = Cast<verse::entity>(InstancePath.ResolveObject());
+		if (!Instance || !StepInto(Instance))
+		{
+			break;
+		}
+	}
+
+	if (Entries.IsEmpty())
+	{
 		Deactivate(EHandleChanges::Ignore);
-		
-		UE_LOGF(LogEntityPrefabEditorMode, Display, "In-place prefab editor has been closed automatically due to one of the prefabs being saved.");
+
+		UE_LOGF(LogEntityPrefabEditorMode, Display, "In-place prefab editor has been closed automatically because the edited instance could not be stepped into after a prefab was compiled.");
+		return;
+	}
+
+	// StepInto selects the prefab root. Put back what was selected before, which may be nothing.
+	SelectEntity(nullptr);
+	for (const FSoftObjectPath& SelectionPath : SelectionPaths)
+	{
+		if (verse::entity* Entity = Cast<verse::entity>(SelectionPath.ResolveObject()); IsEntityInActivePrefab(Entity))
+		{
+			SelectEntity(Entity);
+		}
 	}
 }
 
@@ -1276,6 +1347,11 @@ void UEntityPrefabEditorMode::ModeTick(float DeltaTime)
 		{
 			SetIsolateFlagForSubtree(Entries.Last().TempParent, true);
 		}
+	}
+
+	if (!InstancesToReenter.IsEmpty())
+	{
+		ReenterAfterCompile();
 	}
 }
 
