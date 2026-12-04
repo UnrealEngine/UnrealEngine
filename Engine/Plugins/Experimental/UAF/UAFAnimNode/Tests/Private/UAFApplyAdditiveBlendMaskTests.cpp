@@ -16,6 +16,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/BlendMask/UAFAbstractBlendMask.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UAFPerValueBlendTestFixture.h"
@@ -539,4 +540,61 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.BlendMaskWithStaleBoneWeightsKeepsCurveWeight
 	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.0));
 	CHECK(GetCurveWeightB(Output, CurveWithEntryName) == ApproxWeight(0.25));
 	CHECK(GetCurveWeightB(Output, CurveWithoutEntryName) == ApproxWeight(0.0));
+}
+
+// An abstract blend mask applies each set's weight multiplied by the additive weight, while unbound values use the additive weight.
+TEST_CASE("FUAFApplyAdditiveAnimOp.AbstractBlendMaskAppliesSetWeights", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+
+	const FName LowerBodySetName("LowerBody");
+	const FName UpperBodySetName("UpperBody");
+	const FName HeadSetName("Head");
+
+	FPerValueEvaluatorFixture Fixture({
+		{ LowerBodySetName, NAME_None, { RootBoneName, PelvisBoneName } },
+		{ UpperBodySetName, NAME_None, { SpineBoneName, CurveWithEntryName } },
+		{ HeadSetName, UpperBodySetName, { HeadBoneName } } });
+
+	const TStrongObjectPtr<UUAFAbstractBlendMask> BlendMask = Fixture.MakeAbstractBlendMask({
+		{ LowerBodySetName, 0.0f },
+		{ UpperBodySetName, 0.5f },
+		{ HeadSetName, 0.5f } });
+
+	FUAFApplyAdditiveAnimOp Op;
+	Op.SetAdditiveWeight(0.5f);
+	Op.SetBlendMask(BlendMask.Get());
+	const FPoseValueBundleCoWRef OutputRef = FApplyAdditiveFixture::Apply(*Fixture.Evaluator, Op);
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(GetBoneWeightB(Output, RootBoneName) == ApproxWeight(0.0));
+	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.0));
+	CHECK(GetBoneWeightB(Output, SpineBoneName) == ApproxWeight(0.25));
+	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.25));
+	CHECK(GetCurveWeightB(Output, CurveWithEntryName) == ApproxWeight(0.25));
+	CHECK(GetCurveWeightB(Output, CurveWithoutEntryName) == ApproxWeight(0.5));
+	CHECK(GetUnboundVectorWeightB(Output, UnboundVectorName) == ApproxWeight(0.5));
+}
+
+// Values outside any named set keep a mask weight of 1 and receive the full additive weight.
+TEST_CASE("FUAFApplyAdditiveAnimOp.AbstractBlendMaskUnboundValuesUseAdditiveWeight", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+
+	const FName UpperBodySetName("UpperBody");
+	FPerValueEvaluatorFixture Fixture({
+		{ UpperBodySetName, NAME_None, { SpineBoneName } } });
+
+	const TStrongObjectPtr<UUAFAbstractBlendMask> BlendMask = Fixture.MakeAbstractBlendMask({
+		{ UpperBodySetName, 0.0f } });
+
+	FUAFApplyAdditiveAnimOp Op;
+	Op.SetAdditiveWeight(0.5f);
+	Op.SetBlendMask(BlendMask.Get());
+	const FPoseValueBundleCoWRef OutputRef = FApplyAdditiveFixture::Apply(*Fixture.Evaluator, Op);
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(GetBoneWeightB(Output, SpineBoneName) == ApproxWeight(0.0));
+	CHECK(GetBoneWeightB(Output, RootBoneName) == ApproxWeight(0.5));
+	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.5));
 }

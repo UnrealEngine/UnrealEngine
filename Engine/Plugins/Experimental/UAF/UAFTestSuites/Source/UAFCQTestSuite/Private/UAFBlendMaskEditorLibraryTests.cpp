@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
 
+#include <limits>
 #include "Animation/Skeleton.h"
 #include "AnimNextTest.h"
 #include "CQTest.h"
@@ -10,6 +11,8 @@
 #include "HierarchyTable.h"
 #include "ObjectTools.h"
 #include "SkeletonHierarchyTableType.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/BlendMask/UAFAbstractBlendMask.h"
 #include "UAF/BlendMask/UAFBlendMaskEditorLibrary.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UObject/Package.h"
@@ -167,6 +170,118 @@ TEST_CLASS(FUAFBlendMaskEditorLibraryTests, "Animation.UAF.BlendMask.EditorLibra
 		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::HasOwnBoneWeight(Copy, RootBone)));
 		ASSERT_THAT(IsNear(0.0f, Copy->GetSkeletonBoneWeights()[0], KINDA_SMALL_NUMBER));
 		ASSERT_THAT(IsNear(0.5f, Copy->GetSkeletonBoneWeights()[1], KINDA_SMALL_NUMBER));
+	}
+};
+
+TEST_CLASS(FUAFAbstractBlendMaskEditorLibraryTests, "Animation.UAF.BlendMask.EditorLibrary.Abstract")
+{
+	const FName RootSetName = FName("RootSet");
+	const FName UpperBodySetName = FName("UpperBody");
+	const FName HeadSetName = FName("Head");
+
+	UAbstractSkeletonSetCollection* SetCollection = nullptr;
+	UUAFAbstractBlendMask* BlendMask = nullptr;
+
+	AFTER_EACH()
+	{
+		UE::UAF::Tests::FUtils::CleanupAfterTests();
+		if (BlendMask)
+		{
+			ObjectTools::DeleteSingleObject(BlendMask);
+			BlendMask = nullptr;
+		}
+		if (SetCollection)
+		{
+			ObjectTools::DeleteSingleObject(SetCollection);
+			SetCollection = nullptr;
+		}
+		UE::UAF::Tests::FUtils::CleanupAfterTests();
+	}
+
+	bool CreateAbstractMask(const FString& InAssetName)
+	{
+		// The mask references its collection, which has to be an asset (public, in a non-transient package).
+		const FString CollectionName = InAssetName + TEXT("_Sets");
+		UPackage* CollectionPackage = CreatePackage(*(FString(TEXT("/Game/UAFBlendMaskEditorLibraryTests/")) + CollectionName));
+		SetCollection = NewObject<UAbstractSkeletonSetCollection>(CollectionPackage, FName(CollectionName), RF_Public | RF_Standalone);
+		SetCollection->AddSet(RootSetName);
+		const FUAFSetGuid UpperBodyGuid = SetCollection->AddSet(UpperBodySetName);
+		SetCollection->AddSet(HeadSetName, UpperBodyGuid);
+
+		BlendMask = UUAFBlendMaskEditorLibrary::CreateAbstractBlendMask(TEXT("/Game/UAFBlendMaskEditorLibraryTests"), InAssetName, SetCollection);
+		return BlendMask != nullptr;
+	}
+
+	TEST_METHOD(CreateAbstractBlendMask_InitializesSets)
+	{
+		ASSERT_THAT(IsTrue(CreateAbstractMask(TEXT("ABM_Create"))));
+
+		float Weight = -1.0f;
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, RootSetName, Weight)));
+		ASSERT_THAT(IsNear(0.0f, Weight, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, UpperBodySetName, Weight)));
+		ASSERT_THAT(IsNear(0.0f, Weight, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.0f, Weight, KINDA_SMALL_NUMBER));
+
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, RootSetName)));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, UpperBodySetName)));
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, HeadSetName)));
+	}
+
+	TEST_METHOD(CreateAbstractBlendMask_RejectsTransientSetCollection)
+	{
+		UAbstractSkeletonSetCollection* TransientCollection = NewObject<UAbstractSkeletonSetCollection>(GetTransientPackage(), NAME_None, RF_Transient);
+		TransientCollection->AddSet(RootSetName);
+
+		TestRunner->AddExpectedMessagePlain(TEXT("is not an asset"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		BlendMask = UUAFBlendMaskEditorLibrary::CreateAbstractBlendMask(TEXT("/Game/UAFBlendMaskEditorLibraryTests"), TEXT("ABM_Transient"), TransientCollection);
+		ASSERT_THAT(IsNull(BlendMask));
+	}
+
+	TEST_METHOD(SetAndClearSetWeight_PropagatesAndValidates)
+	{
+		ASSERT_THAT(IsTrue(CreateAbstractMask(TEXT("ABM_SetClear"))));
+
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::SetSetWeight(BlendMask, UpperBodySetName, 0.5f)));
+
+		float Weight = -1.0f;
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.5f, Weight, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, HeadSetName)));
+
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::SetSetWeight(BlendMask, HeadSetName, 0.25f)));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, HeadSetName)));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.25f, Weight, KINDA_SMALL_NUMBER));
+
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::ClearSetWeight(BlendMask, HeadSetName)));
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::HasOwnSetWeight(BlendMask, HeadSetName)));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.5f, Weight, KINDA_SMALL_NUMBER));
+
+		TestRunner->AddExpectedMessagePlain(TEXT("is outside [0, 1]"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::SetSetWeight(BlendMask, UpperBodySetName, 1.5f)));
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::SetSetWeight(BlendMask, UpperBodySetName, std::numeric_limits<float>::quiet_NaN())));
+
+		TestRunner->AddExpectedMessagePlain(TEXT("is a root set"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		ASSERT_THAT(IsFalse(UUAFBlendMaskEditorLibrary::ClearSetWeight(BlendMask, UpperBodySetName)));
+	}
+
+	TEST_METHOD(SetSetWeight_Undo_RestoresPreviousWeight)
+	{
+		ASSERT_THAT(IsTrue(CreateAbstractMask(TEXT("ABM_Undo"))));
+
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::SetSetWeight(BlendMask, UpperBodySetName, 0.5f)));
+		float Weight = -1.0f;
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.5f, Weight, KINDA_SMALL_NUMBER));
+
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, UpperBodySetName, Weight)));
+		ASSERT_THAT(IsNear(0.0f, Weight, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(UUAFBlendMaskEditorLibrary::GetSetWeight(BlendMask, HeadSetName, Weight)));
+		ASSERT_THAT(IsNear(0.0f, Weight, KINDA_SMALL_NUMBER));
 	}
 };
 

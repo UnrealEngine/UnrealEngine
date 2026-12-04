@@ -322,7 +322,20 @@ namespace UE::UAF
 		}
 		else
 		{
-			// TODO: Add support for abstract blend masks
+			OptionalBlendMask->PopulateWeightsBundle(OutPerValueWeights);
+
+			for (auto It = OutPerValueWeights.GetBoundValueMaps().CreateIterator(); It; ++It)
+			{
+				if (TBoundValueMap<FFloatAnimationAttribute>* WeightMap = Cast<FFloatAnimationAttribute>(It.GetMap()))
+				{
+					FFloatAnimationAttribute* Weights = WeightMap->GetData();
+					const int32 NumWeights = WeightMap->Num();
+					for (int32 WeightIndex = 0; WeightIndex < NumWeights; ++WeightIndex)
+					{
+						Weights[WeightIndex].Value *= AdditiveWeight;
+					}
+				}
+			}
 		}
 	}
 }
