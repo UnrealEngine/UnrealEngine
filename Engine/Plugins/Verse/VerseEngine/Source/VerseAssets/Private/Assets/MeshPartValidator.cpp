@@ -447,11 +447,14 @@ bool FMeshPartValidatorCumulative::SpeculativeAddInterface(
 				{
 					if (ErrorMessage)
 					{
+						// The part that already has the interface, not the one it is being added to.
+						// TODO: which part to name when both parts of the pair are being added.
+						const FName ConflictingPart = PartNames.Contains(PartB) && !PartNames.Contains(PartA) ? PartA : PartB;
 						*ErrorMessage = FText::Format(
 							LOCTEXT("InterfaceConflict", "Interface \"{Interface}\" is already associated with mesh part \"{ConflictingPart}\""),
 							FFormatNamedArguments{
 								{ TEXT("Interface"), FText::FromName(Interface) },
-								{ TEXT("ConflictingPart"), FText::FromName(PartB) }
+								{ TEXT("ConflictingPart"), FText::FromName(ConflictingPart) }
 							}
 						);
 					}
