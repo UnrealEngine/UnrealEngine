@@ -2,12 +2,17 @@
 
 #include "GameplayAbilitiesEditorSubsystem.h"
 
+#include "AbilitySystemGlobals.h"
 #include "Engine/Blueprint.h"
+#include "GameplayCueManager.h"
+#include "GameplayCueSet.h"
+#include "GameplayCueTranslator.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectComponent.h"
 #include "GameplayEffectExecutionCalculation.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
+#include "Templates/Function.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbilitiesEditorSubsystem)
@@ -29,19 +34,22 @@ namespace UE::GameplayAbilitiesEditor::Private
 	}
 
 	/** A Blueprint or class stands for its class default object, which is what the Blueprint editor's details edit. */
+	UObject* ResolveClassDefaults(UObject* Object)
+	{
+		if (const UBlueprint* Blueprint = Cast<UBlueprint>(Object))
+		{
+			return Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject() : nullptr;
+		}
+		if (const UClass* Class = Cast<UClass>(Object))
+		{
+			return Class->GetDefaultObject();
+		}
+		return Object;
+	}
+
 	UGameplayEffect* ResolveGameplayEffect(UObject* GameplayEffect, const TCHAR* FunctionName)
 	{
-		UObject* Resolved = GameplayEffect;
-		if (const UBlueprint* Blueprint = Cast<UBlueprint>(GameplayEffect))
-		{
-			Resolved = Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject() : nullptr;
-		}
-		else if (const UClass* Class = Cast<UClass>(GameplayEffect))
-		{
-			Resolved = Class->GetDefaultObject();
-		}
-
-		UGameplayEffect* Effect = Cast<UGameplayEffect>(Resolved);
+		UGameplayEffect* Effect = Cast<UGameplayEffect>(ResolveClassDefaults(GameplayEffect));
 		if (Effect == nullptr)
 		{
 			RaiseScriptError(FString::Printf(TEXT("%s needs a Gameplay Effect (a Gameplay Effect Blueprint, its class or a Gameplay Effect object); got %s"),
@@ -91,13 +99,14 @@ namespace UE::GameplayAbilitiesEditor::Private
 	}
 
 	/**
-	 * The loaded Gameplay Effects based on an archetype whose value of Property still matches the archetype's: the objects the details panel
+	 * The loaded objects based on an archetype whose value of Property still matches the archetype's: the objects the details panel
 	 * also changes when it edits that property on the archetype (FPropertyNode::GatherInstancesAffectedByContainerPropertyChange).
 	 * Gather them before changing the archetype.
 	 */
-	TArray<UGameplayEffect*> GatherInstancesWithSameValue(UGameplayEffect& Archetype, const FProperty& Property)
+	template <typename ObjectType>
+	TArray<ObjectType*> GatherInstancesWithSameValue(ObjectType& Archetype, const FProperty& Property)
 	{
-		TArray<UGameplayEffect*> Matching;
+		TArray<ObjectType*> Matching;
 		if (!Archetype.HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 		{
 			return Matching;
@@ -108,13 +117,13 @@ namespace UE::GameplayAbilitiesEditor::Private
 		const void* ArchetypeValue = Property.ContainerPtrToValuePtr<void>(&Archetype);
 		for (UObject* Instance : Instances)
 		{
-			UGameplayEffect* InstanceEffect = Cast<UGameplayEffect>(Instance);
-			if (InstanceEffect
-				&& !InstanceEffect->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists)
-				&& InstanceEffect->IsBasedOnArchetype(&Archetype)
-				&& Property.Identical(ArchetypeValue, Property.ContainerPtrToValuePtr<void>(InstanceEffect), PPF_DeepComparison))
+			ObjectType* TypedInstance = Cast<ObjectType>(Instance);
+			if (TypedInstance
+				&& !TypedInstance->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists)
+				&& TypedInstance->IsBasedOnArchetype(&Archetype)
+				&& Property.Identical(ArchetypeValue, Property.ContainerPtrToValuePtr<void>(TypedInstance), PPF_DeepComparison))
 			{
-				Matching.Add(InstanceEffect);
+				Matching.Add(TypedInstance);
 			}
 		}
 		return Matching;
@@ -125,31 +134,49 @@ namespace UE::GameplayAbilitiesEditor::Private
 		return UGameplayEffect::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGameplayEffect, Executions));
 	}
 
-	/** Brackets an edit of one Gameplay Effect property the way the details panel does: undoable, with the change notifications. */
-	struct FScopedGameplayEffectEdit
+	/**
+	 * Brackets an edit of one property of an object as an undoable change, with PreEditChange and PostEditChangeProperty. The change is
+	 * reported as a ValueSet of Property itself, also when an entry of an array inside it is added or removed (which the details panel
+	 * reports as an ArrayAdd or ArrayRemove of the inner array). OnChanged runs after PostEditChangeProperty, inside the transaction.
+	 */
+	struct FScopedPropertyEdit
 	{
-		FScopedGameplayEffectEdit(UGameplayEffect& InEffect, FProperty* InProperty, const FText& Description)
+		FScopedPropertyEdit(UObject& InObject, FProperty* InProperty, const FText& Description, TFunction<void()> InOnChanged = nullptr)
 			: Transaction(Description)
-			, Effect(InEffect)
+			, Object(InObject)
 			, Property(InProperty)
+			, OnChanged(MoveTemp(InOnChanged))
 		{
 			// As the details panel does: a Blueprint's class default object is not transactional until it is first edited.
-			Effect.SetFlags(RF_Transactional);
-			Effect.Modify();
-			Effect.PreEditChange(Property);
+			Object.SetFlags(RF_Transactional);
+			Object.Modify();
+			Object.PreEditChange(Property);
 		}
 
-		~FScopedGameplayEffectEdit()
+		~FScopedPropertyEdit()
 		{
 			FPropertyChangedEvent ChangedEvent(Property, EPropertyChangeType::ValueSet);
-			Effect.PostEditChangeProperty(ChangedEvent);
-			// PostEditChangeProperty does not refresh the tags cached from the components.
-			Effect.OnGameplayEffectChanged();
+			Object.PostEditChangeProperty(ChangedEvent);
+			if (OnChanged)
+			{
+				OnChanged();
+			}
 		}
 
 		FScopedTransaction Transaction;
-		UGameplayEffect& Effect;
+		UObject& Object;
 		FProperty* Property;
+		TFunction<void()> OnChanged;
+	};
+
+	/** Brackets an edit of one Gameplay Effect property (see FScopedPropertyEdit). */
+	struct FScopedGameplayEffectEdit : public FScopedPropertyEdit
+	{
+		FScopedGameplayEffectEdit(UGameplayEffect& Effect, FProperty* InProperty, const FText& Description)
+			// PostEditChangeProperty does not refresh the tags cached from the components.
+			: FScopedPropertyEdit(Effect, InProperty, Description, [&Effect]() { Effect.OnGameplayEffectChanged(); })
+		{
+		}
 	};
 
 	const UGameplayEffectExecutionCalculation* GetExecutionCalculation(const UGameplayEffect& Effect, int32 ExecutionIndex, const TCHAR* FunctionName)
@@ -207,6 +234,164 @@ namespace UE::GameplayAbilitiesEditor::Private
 
 		FScopedGameplayEffectEdit Edit(Effect, ExecutionsProperty, Description);
 		Effect.Executions[ExecutionIndex].CalculationModifiers[ModifierIndex] = NewModifier;
+	}
+
+	/** Lists the translations of ParentTagName, each followed by its own, as SGameplayCueEditor's AddChildTranslatedTags_r builds its tree. */
+	void AddTranslations_r(FGameplayCueTranslationManager& TranslationManager, FName ParentTagName, const TMap<int32, UClass*>& TranslatorByRuleID,
+		TArray<FName>& TagPath, TArray<FGameplayCueTranslationInfo>& OutTranslations)
+	{
+		TArray<FGameplayCueTranslationEditorInfo> Children;
+		TranslationManager.GetTranslatedTags(ParentTagName, Children);
+		for (const FGameplayCueTranslationEditorInfo& Child : Children)
+		{
+			FGameplayCueTranslationInfo& Translation = OutTranslations.AddDefaulted_GetRef();
+			Translation.TranslatedTagName = Child.GameplayTagName;
+			Translation.ParentTagName = ParentTagName;
+			Translation.bTagExists = Child.GameplayTag.IsValid();
+			Translation.TranslatorClass = TranslatorByRuleID.FindRef(Child.EditorData.UniqueID);
+			Translation.Description = Child.EditorData.EditorDescription.IsNone() ? FString() : Child.EditorData.EditorDescription.ToString();
+			Translation.ToolTip = Child.EditorData.ToolTip;
+
+			// The editor does not guard against a cycle of rules, which would recurse forever.
+			if (!TagPath.Contains(Child.GameplayTagName))
+			{
+				TagPath.Push(Child.GameplayTagName);
+				AddTranslations_r(TranslationManager, Child.GameplayTagName, TranslatorByRuleID, TagPath, OutTranslations);
+				TagPath.Pop();
+			}
+		}
+	}
+
+	bool IsGameplayTagPropertyMap(const FStructProperty& Property)
+	{
+		return Property.Struct && Property.Struct->IsChildOf(FGameplayTagBlueprintPropertyMap::StaticStruct());
+	}
+
+	/** Resolves the owner of a Gameplay Tag Blueprint Property Map and finds the map property on its class. */
+	UObject* ResolvePropertyMapOwner(UObject* Owner, FName MapPropertyName, const TCHAR* FunctionName, FStructProperty*& OutMapProperty)
+	{
+		OutMapProperty = nullptr;
+		UObject* Resolved = ResolveClassDefaults(Owner);
+		if (Resolved == nullptr)
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s needs an object, class or Blueprint that has a Gameplay Tag Blueprint Property Map; got %s"),
+				FunctionName, *GetNameSafe(Owner)));
+			return nullptr;
+		}
+
+		FStructProperty* MapProperty = CastField<FStructProperty>(Resolved->GetClass()->FindPropertyByName(MapPropertyName));
+		if (MapProperty == nullptr || !IsGameplayTagPropertyMap(*MapProperty))
+		{
+			TArray<FString> MapNames;
+			for (TFieldIterator<FStructProperty> It(Resolved->GetClass()); It; ++It)
+			{
+				if (IsGameplayTagPropertyMap(**It))
+				{
+					MapNames.Add(It->GetName());
+				}
+			}
+			RaiseScriptError(FString::Printf(TEXT("%s: %s has no Gameplay Tag Blueprint Property Map property named '%s' (its maps: %s)"),
+				FunctionName, *Resolved->GetClass()->GetName(), *MapPropertyName.ToString(), MapNames.IsEmpty() ? TEXT("none") : *FString::Join(MapNames, TEXT(", "))));
+			return nullptr;
+		}
+
+		OutMapProperty = MapProperty;
+		return Resolved;
+	}
+
+	/**
+	 * Resolves the owner of a Gameplay Tag Blueprint Property Map to change, whose details must edit the map. A native class default object
+	 * is refused, as for Gameplay Effects, and so is an object inside one (such as a default subobject): it is never saved, yet Blueprints
+	 * deriving from the class inherit its map.
+	 */
+	UObject* ResolvePropertyMapOwnerToEdit(UObject* Owner, FName MapPropertyName, const TCHAR* FunctionName, FStructProperty*& OutMapProperty)
+	{
+		UObject* Resolved = ResolvePropertyMapOwner(Owner, MapPropertyName, FunctionName, OutMapProperty);
+		if (Resolved == nullptr)
+		{
+			return nullptr;
+		}
+		for (const UObject* Object = Resolved; Object; Object = Object->GetOuter())
+		{
+			if (Object->HasAnyFlags(RF_ClassDefaultObject) && Object->GetClass()->HasAnyClassFlags(CLASS_Native))
+			{
+				const FString Relation = (Object == Resolved) ? TEXT("is") : FString::Printf(TEXT("is inside %s,"), *Object->GetName());
+				RaiseScriptError(FString::Printf(TEXT("%s: %s %s the class defaults of the native class %s, which Blueprints deriving from it inherit; edit a Blueprint instead"),
+					FunctionName, *Resolved->GetName(), *Relation, *Object->GetClass()->GetName()));
+				OutMapProperty = nullptr;
+				return nullptr;
+			}
+		}
+		const EPropertyFlags NotEditableHere = Resolved->IsTemplate() ? CPF_DisableEditOnTemplate : CPF_DisableEditOnInstance;
+		// CanEditChange is what greys a property out in the details panel.
+		if (!OutMapProperty->HasAnyPropertyFlags(CPF_Edit) || OutMapProperty->HasAnyPropertyFlags(CPF_EditConst | NotEditableHere)
+			|| !Resolved->CanEditChange(OutMapProperty))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: the details of %s do not edit %s"), FunctionName, *Resolved->GetName(), *MapPropertyName.ToString()));
+			OutMapProperty = nullptr;
+			return nullptr;
+		}
+		return Resolved;
+	}
+
+	/** PropertyMappings is protected; the details panel edits it through reflection too. */
+	TArray<FGameplayTagBlueprintPropertyMapping>* GetPropertyMappings(UObject& Owner, const FStructProperty& MapProperty, const TCHAR* FunctionName)
+	{
+		const FArrayProperty* MappingsProperty = CastField<FArrayProperty>(FGameplayTagBlueprintPropertyMap::StaticStruct()->FindPropertyByName(TEXT("PropertyMappings")));
+		if (!ensureMsgf(MappingsProperty, TEXT("FGameplayTagBlueprintPropertyMap::PropertyMappings not found")))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: GameplayTagBlueprintPropertyMap has no PropertyMappings property"), FunctionName));
+			return nullptr;
+		}
+		return MappingsProperty->ContainerPtrToValuePtr<TArray<FGameplayTagBlueprintPropertyMapping>>(MapProperty.ContainerPtrToValuePtr<void>(&Owner));
+	}
+
+	/**
+	 * The properties an entry of a property map owned by an object of OwnerClass can update, as FGameplayTagBlueprintPropertyMappingDetails
+	 * offers them; keep in step with its CustomizeHeader and GetPropertyGuid.
+	 */
+	TArray<const FProperty*> GetMappableProperties(const UClass& OwnerClass)
+	{
+		TArray<const FProperty*> Properties;
+		for (TFieldIterator<FProperty> It(&OwnerClass); It; ++It)
+		{
+			const FProperty* Property = *It;
+			// The map's runtime binding supports these types only, and an entry follows a renamed property by its Blueprint variable's GUID.
+			FGuid Guid;
+			if ((Property->IsA<FBoolProperty>() || Property->IsA<FIntProperty>() || Property->IsA<FFloatProperty>())
+				&& UBlueprint::GetBlueprintFromClass(Property->GetOwnerClass())
+				&& UBlueprint::GetGuidFromClassByFieldName<FProperty>(Property->GetOwnerClass(), Property->GetFName(), Guid)
+				&& Guid.IsValid())
+			{
+				Properties.AddUnique(Property);
+			}
+		}
+		Properties.StableSort([](const FProperty& A, const FProperty& B) { return A.GetName() < B.GetName(); });
+		return Properties;
+	}
+
+	/**
+	 * Changes the property map's entries, undoably. On a class default object or other archetype, the loaded objects whose map still matches
+	 * the archetype's get the change too, each recorded in the same transaction.
+	 */
+	void EditPropertyMappings(UObject& Owner, FStructProperty& MapProperty, const FText& Description, const TCHAR* FunctionName,
+		TFunctionRef<void(TArray<FGameplayTagBlueprintPropertyMapping>&)> Edit)
+	{
+		const FScopedTransaction Transaction(Description);
+		for (UObject* Instance : GatherInstancesWithSameValue(Owner, MapProperty))
+		{
+			if (TArray<FGameplayTagBlueprintPropertyMapping>* InstanceMappings = GetPropertyMappings(*Instance, MapProperty, FunctionName))
+			{
+				FScopedPropertyEdit InstanceEdit(*Instance, &MapProperty, Description);
+				Edit(*InstanceMappings);
+			}
+		}
+
+		if (TArray<FGameplayTagBlueprintPropertyMapping>* Mappings = GetPropertyMappings(Owner, MapProperty, FunctionName))
+		{
+			FScopedPropertyEdit OwnerEdit(Owner, &MapProperty, Description);
+			Edit(*Mappings);
+		}
 	}
 }
 
@@ -484,6 +669,169 @@ void UGameplayAbilitiesEditorSubsystem::SetScopedModifierTemporaryVariable(UObje
 			Modifier.AggregatorType = EGameplayEffectScopedModifierAggregatorType::Transient;
 			Modifier.CapturedAttribute = FGameplayEffectAttributeCaptureDefinition();
 			Modifier.TransientAggregatorIdentifier = Identifier;
+		});
+}
+
+TArray<FGameplayCueTranslationInfo> UGameplayAbilitiesEditorSubsystem::GetGameplayCueTranslations(FGameplayTag CueTag, bool bIncludePossibleTags) const
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+
+	TArray<FGameplayCueTranslationInfo> Translations;
+	if (!CueTag.MatchesTag(UGameplayCueSet::BaseGameplayCueTag()))
+	{
+		RaiseScriptError(FString::Printf(TEXT("GetGameplayCueTranslations needs a gameplay cue tag (one under %s); got '%s'"),
+			*UGameplayCueSet::BaseGameplayCueTag().ToString(), *CueTag.ToString()));
+		return Translations;
+	}
+	UGameplayCueManager* CueManager = UAbilitySystemGlobals::Get().GetGameplayCueManager();
+	if (CueManager == nullptr)
+	{
+		RaiseScriptError(TEXT("GetGameplayCueTranslations: the project has no Gameplay Cue Manager"));
+		return Translations;
+	}
+
+	// As the Gameplay Cue Editor does, build the table anew, so translators and tags added since the last build count.
+	FGameplayCueTranslationManager& TranslationManager = CueManager->TranslationManager;
+	if (bIncludePossibleTags)
+	{
+		TranslationManager.BuildTagTranslationTable_Forward();
+	}
+	else
+	{
+		TranslationManager.BuildTagTranslationTable();
+	}
+
+	// A translation carries the editor data of the rule that made it, whose ID is unique across all translators' rules.
+	TMap<int32, UClass*> TranslatorByRuleID;
+	for (const FNameSwapData& SwapData : TranslationManager.GetNameSwapData())
+	{
+		for (const FGameplayCueTranslationNameSwap& NameSwap : SwapData.NameSwaps)
+		{
+			TranslatorByRuleID.Add(NameSwap.EditorData.UniqueID, SwapData.ClassCDO ? SwapData.ClassCDO->GetClass() : nullptr);
+		}
+	}
+
+	TArray<FName> TagPath = { CueTag.GetTagName() };
+	AddTranslations_r(TranslationManager, CueTag.GetTagName(), TranslatorByRuleID, TagPath, Translations);
+
+	// The table of all possible tags is for the editor only; leave the one the game translates with.
+	if (bIncludePossibleTags)
+	{
+		TranslationManager.BuildTagTranslationTable();
+	}
+	return Translations;
+}
+
+TArray<FGameplayTagPropertyMappingInfo> UGameplayAbilitiesEditorSubsystem::GetGameplayTagPropertyMappings(UObject* Owner, FName MapPropertyName) const
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("GetGameplayTagPropertyMappings");
+
+	TArray<FGameplayTagPropertyMappingInfo> Result;
+	FStructProperty* MapProperty = nullptr;
+	UObject* MapOwner = ResolvePropertyMapOwner(Owner, MapPropertyName, FunctionName, MapProperty);
+	if (const TArray<FGameplayTagBlueprintPropertyMapping>* Mappings = MapOwner ? GetPropertyMappings(*MapOwner, *MapProperty, FunctionName) : nullptr)
+	{
+		for (const FGameplayTagBlueprintPropertyMapping& Mapping : *Mappings)
+		{
+			FGameplayTagPropertyMappingInfo& Info = Result.AddDefaulted_GetRef();
+			Info.Tag = Mapping.TagToMap;
+			Info.PropertyName = Mapping.PropertyName;
+		}
+	}
+	return Result;
+}
+
+TArray<FName> UGameplayAbilitiesEditorSubsystem::GetGameplayTagPropertyMappingOptions(UObject* Owner, FName MapPropertyName) const
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+
+	TArray<FName> Options;
+	FStructProperty* MapProperty = nullptr;
+	if (const UObject* MapOwner = ResolvePropertyMapOwner(Owner, MapPropertyName, TEXT("GetGameplayTagPropertyMappingOptions"), MapProperty))
+	{
+		for (const FProperty* Property : GetMappableProperties(*MapOwner->GetClass()))
+		{
+			Options.Add(Property->GetFName());
+		}
+	}
+	return Options;
+}
+
+int32 UGameplayAbilitiesEditorSubsystem::AddGameplayTagPropertyMapping(UObject* Owner, FName MapPropertyName, FGameplayTag Tag, FName PropertyName)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("AddGameplayTagPropertyMapping");
+
+	FStructProperty* MapProperty = nullptr;
+	UObject* MapOwner = ResolvePropertyMapOwnerToEdit(Owner, MapPropertyName, FunctionName, MapProperty);
+	const TArray<FGameplayTagBlueprintPropertyMapping>* Mappings = MapOwner ? GetPropertyMappings(*MapOwner, *MapProperty, FunctionName) : nullptr;
+	if (Mappings == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	if (!Tag.IsValid())
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s needs a gameplay tag, not an empty one"), FunctionName));
+		return INDEX_NONE;
+	}
+	const TArray<const FProperty*> Options = GetMappableProperties(*MapOwner->GetClass());
+	const FProperty* const* Property = Options.FindByPredicate([PropertyName](const FProperty* Option) { return Option->GetFName() == PropertyName; });
+	if (Property == nullptr)
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s: '%s' is not a property the map of %s can update (GetGameplayTagPropertyMappingOptions lists them)"),
+			FunctionName, *PropertyName.ToString(), *MapOwner->GetName()));
+		return INDEX_NONE;
+	}
+
+	// The details panel allows it, but FGameplayTagBlueprintPropertyMap::GameplayTagEventCallback updates only the first entry for a tag.
+	const int32 ExistingIndex = Mappings->IndexOfByPredicate([&Tag](const FGameplayTagBlueprintPropertyMapping& Mapping) { return Mapping.TagToMap == Tag; });
+	if (ExistingIndex != INDEX_NONE)
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s: entry %d of %s's %s already maps %s, and only the first entry for a tag is updated"),
+			FunctionName, ExistingIndex, *MapOwner->GetName(), *MapPropertyName.ToString(), *Tag.ToString()));
+		return INDEX_NONE;
+	}
+
+	// As FGameplayTagBlueprintPropertyMappingDetails::OnChangeProperty sets it; Initialize fills in PropertyToEdit at runtime.
+	FGameplayTagBlueprintPropertyMapping NewMapping;
+	NewMapping.TagToMap = Tag;
+	NewMapping.PropertyName = (*Property)->GetFName();
+	UBlueprint::GetGuidFromClassByFieldName<FProperty>((*Property)->GetOwnerClass(), NewMapping.PropertyName, NewMapping.PropertyGuid);
+
+	const int32 NewIndex = Mappings->Num();
+	EditPropertyMappings(*MapOwner, *MapProperty, LOCTEXT("AddPropertyMapping", "Add Gameplay Tag Blueprint Property Mapping"), FunctionName,
+		[&NewMapping](TArray<FGameplayTagBlueprintPropertyMapping>& EditedMappings)
+		{
+			EditedMappings.Add(NewMapping);
+		});
+	return NewIndex;
+}
+
+void UGameplayAbilitiesEditorSubsystem::RemoveGameplayTagPropertyMapping(UObject* Owner, FName MapPropertyName, int32 Index)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("RemoveGameplayTagPropertyMapping");
+
+	FStructProperty* MapProperty = nullptr;
+	UObject* MapOwner = ResolvePropertyMapOwnerToEdit(Owner, MapPropertyName, FunctionName, MapProperty);
+	const TArray<FGameplayTagBlueprintPropertyMapping>* Mappings = MapOwner ? GetPropertyMappings(*MapOwner, *MapProperty, FunctionName) : nullptr;
+	if (Mappings == nullptr)
+	{
+		return;
+	}
+	if (!Mappings->IsValidIndex(Index))
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s: Index %d is outside the %d entries of %s's %s"),
+			FunctionName, Index, Mappings->Num(), *MapOwner->GetName(), *MapPropertyName.ToString()));
+		return;
+	}
+
+	// Matching maps hold the entry at the same index.
+	EditPropertyMappings(*MapOwner, *MapProperty, LOCTEXT("RemovePropertyMapping", "Remove Gameplay Tag Blueprint Property Mapping"), FunctionName,
+		[Index](TArray<FGameplayTagBlueprintPropertyMapping>& EditedMappings)
+		{
+			EditedMappings.RemoveAt(Index);
 		});
 }
 

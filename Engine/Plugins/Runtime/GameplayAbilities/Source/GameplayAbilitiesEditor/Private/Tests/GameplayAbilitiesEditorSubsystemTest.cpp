@@ -18,14 +18,48 @@ UGameplayAbilitiesEditorTestExecution::UGameplayAbilitiesEditorTestExecution()
 #endif // WITH_EDITORONLY_DATA
 }
 
+#if WITH_EDITOR
+bool UGameplayAbilitiesEditorTestTagMapOwner::CanEditChange(const FProperty* InProperty) const
+{
+	return Super::CanEditChange(InProperty) && InProperty->GetFName() != GET_MEMBER_NAME_CHECKED(UGameplayAbilitiesEditorTestTagMapOwner, LockedTagMap);
+}
+#endif // WITH_EDITOR
+
+UGameplayAbilitiesEditorTestTagMapOwnerHolder::UGameplayAbilitiesEditorTestTagMapOwnerHolder()
+{
+	Owner = CreateDefaultSubobject<UGameplayAbilitiesEditorTestTagMapOwner>(TEXT("Owner"));
+}
+
+bool UGameplayAbilitiesEditorTestCueTranslator::bEnabledForTests = false;
+
+void UGameplayAbilitiesEditorTestCueTranslator::GetTranslationNameSpawns(TArray<FGameplayCueTranslationNameSwap>& SwapList) const
+{
+	const auto AddRule = [&SwapList](const TCHAR* FromName, const TCHAR* ToName, bool bEnabled)
+	{
+		FGameplayCueTranslationNameSwap& Swap = SwapList.AddDefaulted_GetRef();
+		Swap.FromName = FromName;
+		Swap.ToNames.Add(ToName);
+		Swap.EditorData.EditorDescription = *FString::Printf(TEXT("%s to %s"), FromName, ToName);
+		Swap.EditorData.ToolTip = TEXT("Editor subsystem test rule");
+		Swap.EditorData.Enabled = bEnabled;
+	};
+	AddRule(TEXT("GASEdTestHero"), TEXT("GASEdTestSteel"), true);
+	AddRule(TEXT("GASEdTestSteel"), TEXT("GASEdTestElite"), true);
+	AddRule(TEXT("GASEdTestHero"), TEXT("GASEdTestGhost"), true);
+	AddRule(TEXT("GASEdTestHero"), TEXT("GASEdTestHidden"), false);
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AbilitySystemGlobals.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameplayAbilitiesEditorSubsystem.h"
+#include "GameplayCueManager.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectComponent.h"
 #include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
@@ -33,8 +67,11 @@ UGameplayAbilitiesEditorTestExecution::UGameplayAbilitiesEditorTestExecution()
 #include "GameplayEffectComponents/ChanceToApplyGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
+#include "GameplayTagsManager.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/DataValidation.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -52,10 +89,10 @@ namespace UE::GameplayAbilitiesEditor::Tests
 		return FGameplayAttribute(FindFProperty<FProperty>(UAbilitySystemTestAttributeSet::StaticClass(), Name));
 	}
 
-	/** A transient Gameplay Effect Blueprint in a package of its own, so reruns before garbage collection do not collide. */
-	UBlueprint* CreateGameplayEffectBlueprint(UClass* ParentClass, UPackage*& OutPackage)
+	/** A transient Blueprint in a package of its own, so reruns before garbage collection do not collide. */
+	UBlueprint* CreateTestBlueprint(UClass* ParentClass, UPackage*& OutPackage)
 	{
-		const FString Name = FString::Printf(TEXT("GE_EditorSubsystemTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FString::Printf(TEXT("BP_EditorSubsystemTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		OutPackage = CreatePackage(*FString::Printf(TEXT("/Temp/GameplayAbilitiesEditorSubsystemTest/%s"), *Name));
 		return FKismetEditorUtilities::CreateBlueprint(ParentClass, OutPackage, *Name, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	}
@@ -186,7 +223,7 @@ bool FGameplayAbilitiesEditorSubsystemComponentsTest::RunTest(const FString& Par
 	const FScopedUndoBuffer UndoBuffer;
 
 	UPackage* Package = nullptr;
-	TStrongObjectPtr<UBlueprint> Blueprint(CreateGameplayEffectBlueprint(UGameplayEffect::StaticClass(), Package));
+	TStrongObjectPtr<UBlueprint> Blueprint(CreateTestBlueprint(UGameplayEffect::StaticClass(), Package));
 	if (!TestNotNull(TEXT("A Gameplay Effect Blueprint is created"), Blueprint.Get()))
 	{
 		return false;
@@ -225,7 +262,7 @@ bool FGameplayAbilitiesEditorSubsystemComponentsTest::RunTest(const FString& Par
 
 	// A child Blueprint inherits the components; it cannot remove one (compiling would add it back), and a parent's new component reaches it.
 	UPackage* ChildPackage = nullptr;
-	TStrongObjectPtr<UBlueprint> Child(CreateGameplayEffectBlueprint(Blueprint->GeneratedClass, ChildPackage));
+	TStrongObjectPtr<UBlueprint> Child(CreateTestBlueprint(Blueprint->GeneratedClass, ChildPackage));
 	if (TestNotNull(TEXT("A child Gameplay Effect Blueprint is created"), Child.Get()))
 	{
 		ON_SCOPE_EXIT
@@ -274,7 +311,7 @@ bool FGameplayAbilitiesEditorSubsystemComponentsTest::RunTest(const FString& Par
 
 		// As with the details panel, removing a parent's component removes it from the loaded children whose components still match the parent's.
 		UPackage* ChangedChildPackage = nullptr;
-		TStrongObjectPtr<UBlueprint> ChangedChild(CreateGameplayEffectBlueprint(Blueprint->GeneratedClass, ChangedChildPackage));
+		TStrongObjectPtr<UBlueprint> ChangedChild(CreateTestBlueprint(Blueprint->GeneratedClass, ChangedChildPackage));
 		if (TestNotNull(TEXT("A second child Gameplay Effect Blueprint is created"), ChangedChild.Get()))
 		{
 			ON_SCOPE_EXIT
@@ -478,7 +515,7 @@ bool FGameplayAbilitiesEditorSubsystemScopedModifiersTest::RunTest(const FString
 	// A change to a parent Blueprint's class defaults reaches a loaded child Gameplay Effect that inherits the executions.
 	UPackage* ParentPackage = nullptr;
 	UPackage* ChildPackage = nullptr;
-	TStrongObjectPtr<UBlueprint> Parent(CreateGameplayEffectBlueprint(UGameplayEffect::StaticClass(), ParentPackage));
+	TStrongObjectPtr<UBlueprint> Parent(CreateTestBlueprint(UGameplayEffect::StaticClass(), ParentPackage));
 	if (!TestNotNull(TEXT("A parent Gameplay Effect Blueprint is created"), Parent.Get()))
 	{
 		return false;
@@ -487,7 +524,7 @@ bool FGameplayAbilitiesEditorSubsystemScopedModifiersTest::RunTest(const FString
 	FGameplayEffectExecutionDefinition& ParentExecution = ParentDefaults->Executions.AddDefaulted_GetRef();
 	ParentExecution.CalculationClass = UGameplayAbilitiesEditorTestExecution::StaticClass();
 	ParentExecution.CalculationModifiers.AddDefaulted();
-	TStrongObjectPtr<UBlueprint> Child(CreateGameplayEffectBlueprint(Parent->GeneratedClass, ChildPackage));
+	TStrongObjectPtr<UBlueprint> Child(CreateTestBlueprint(Parent->GeneratedClass, ChildPackage));
 	ON_SCOPE_EXIT
 	{
 		Parent->MarkAsGarbage();
@@ -521,6 +558,257 @@ bool FGameplayAbilitiesEditorSubsystemScopedModifiersTest::RunTest(const FString
 	ParentPackage->SetDirtyFlag(false);
 	Subsystem->SetScopedModifierTemporaryVariable(Parent.Get(), 0, 0, TAG_TestTemporaryVariable);
 	TestFalse(TEXT("Setting the backing data it already has leaves the package clean"), ParentPackage->IsDirty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGameplayAbilitiesEditorSubsystemCueTranslationsTest, "System.AbilitySystem.EditorSubsystem.GameplayCueTranslations",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGameplayAbilitiesEditorSubsystemCueTranslationsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GameplayAbilitiesEditor::Tests;
+
+	UGameplayAbilitiesEditorSubsystem* Subsystem = GetSubsystem(*this);
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+	TestTrue(TEXT("GetGameplayCueTranslations is script-only"), IsPythonOnly(*UGameplayAbilitiesEditorSubsystem::StaticClass(), TEXT("GetGameplayCueTranslations")));
+
+	const FName HeroName(TEXT("GameplayCue.GASEdTest.GASEdTestHero.Burst"));
+	const FName SteelName(TEXT("GameplayCue.GASEdTest.GASEdTestSteel.Burst"));
+	const FName EliteName(TEXT("GameplayCue.GASEdTest.GASEdTestElite.Burst"));
+	const FName GhostName(TEXT("GameplayCue.GASEdTest.GASEdTestGhost.Burst"));
+	UGameplayTagsManager& TagManager = UGameplayTagsManager::Get();
+	const FGameplayTag HeroTag = TagManager.AddNativeGameplayTag(HeroName, TEXT("Gameplay Abilities editor subsystem test"));
+	TagManager.AddNativeGameplayTag(SteelName, TEXT("Gameplay Abilities editor subsystem test"));
+	TagManager.AddNativeGameplayTag(EliteName, TEXT("Gameplay Abilities editor subsystem test"));
+	if (!TestTrue(TEXT("The test cue tags were added"), FGameplayTag::RequestGameplayTag(HeroName, false).IsValid()
+		&& FGameplayTag::RequestGameplayTag(SteelName, false).IsValid() && FGameplayTag::RequestGameplayTag(EliteName, false).IsValid()))
+	{
+		return false;
+	}
+
+	UGameplayAbilitiesEditorTestCueTranslator::bEnabledForTests = true;
+	ON_SCOPE_EXIT
+	{
+		UGameplayAbilitiesEditorTestCueTranslator::bEnabledForTests = false;
+		if (UGameplayCueManager* CueManager = UAbilitySystemGlobals::Get().GetGameplayCueManager())
+		{
+			CueManager->TranslationManager.BuildTagTranslationTable();
+		}
+	};
+
+	// The project's own translators may translate the test tags too; only the test translator's translations are checked.
+	const auto GetTestTranslations = [Subsystem, &HeroTag](bool bIncludePossibleTags)
+	{
+		TArray<FGameplayCueTranslationInfo> Translations = Subsystem->GetGameplayCueTranslations(HeroTag, bIncludePossibleTags);
+		Translations.RemoveAll([](const FGameplayCueTranslationInfo& Translation) { return Translation.TranslatorClass != UGameplayAbilitiesEditorTestCueTranslator::StaticClass(); });
+		return Translations;
+	};
+	const auto FindTranslation = [](const TArray<FGameplayCueTranslationInfo>& Translations, FName TagName)
+	{
+		return Translations.FindByPredicate([TagName](const FGameplayCueTranslationInfo& Translation) { return Translation.TranslatedTagName == TagName; });
+	};
+
+	const TArray<FGameplayCueTranslationInfo> Existing = GetTestTranslations(false);
+	const FGameplayCueTranslationInfo* Steel = FindTranslation(Existing, SteelName);
+	TestTrue(TEXT("A translation into an existing tag is listed, with the rule that makes it"), Steel && Steel->ParentTagName == HeroName && Steel->bTagExists
+		&& Steel->Description == TEXT("GASEdTestHero to GASEdTestSteel") && Steel->ToolTip == TEXT("Editor subsystem test rule"));
+	const FGameplayCueTranslationInfo* Elite = FindTranslation(Existing, EliteName);
+	TestTrue(TEXT("The translated tag's own translation is listed, under it"), Elite && Elite->ParentTagName == SteelName && Elite->bTagExists
+		&& Elite->Description == TEXT("GASEdTestSteel to GASEdTestElite"));
+	TestEqual(TEXT("Translations into tags that do not exist are left out by default"), Existing.Num(), 2);
+
+	const TArray<FGameplayCueTranslationInfo> Possible = GetTestTranslations(true);
+	const FGameplayCueTranslationInfo* Ghost = FindTranslation(Possible, GhostName);
+	TestTrue(TEXT("With possible tags, a translation into a tag that does not exist is listed"),
+		Ghost && Ghost->ParentTagName == HeroName && !Ghost->bTagExists && Ghost->Description == TEXT("GASEdTestHero to GASEdTestGhost"));
+	TestNull(TEXT("As in the editor, a rule its translator marks as disabled translates nothing"),
+		FindTranslation(Possible, FName(TEXT("GameplayCue.GASEdTest.GASEdTestHidden.Burst"))));
+	TestEqual(TEXT("as well as the translations into existing tags"), Possible.Num(), 3);
+
+	TArray<FGameplayCueTranslationEditorInfo> RuntimeTranslations;
+	UAbilitySystemGlobals::Get().GetGameplayCueManager()->TranslationManager.GetTranslatedTags(HeroName, RuntimeTranslations);
+	TestFalse(TEXT("The table of possible tags is not left for the game to translate with"), RuntimeTranslations.ContainsByPredicate(
+		[&GhostName](const FGameplayCueTranslationEditorInfo& Translation) { return Translation.GameplayTagName == GhostName; }));
+
+	// Defined by the Gameplay Abilities runtime tests; editor modules cannot define native tags.
+	const FGameplayTag NonCueTag = FGameplayTag::RequestGameplayTag(TEXT("Tests.GenericTag"), false);
+	if (TestTrue(TEXT("The test tag Tests.GenericTag exists"), NonCueTag.IsValid()))
+	{
+		ExpectScriptError(*this, TEXT("GetGameplayCueTranslations needs a gameplay cue tag (one under GameplayCue); got 'Tests.GenericTag'"), [Subsystem, &NonCueTag, this]()
+		{
+			TestTrue(TEXT("A tag outside GameplayCue raises"), Subsystem->GetGameplayCueTranslations(NonCueTag).IsEmpty());
+		});
+	}
+	ExpectScriptError(*this, TEXT("GetGameplayCueTranslations needs a gameplay cue tag (one under GameplayCue); got 'None'"), [Subsystem, this]()
+	{
+		TestTrue(TEXT("An empty tag raises"), Subsystem->GetGameplayCueTranslations(FGameplayTag()).IsEmpty());
+	});
+
+	UGameplayAbilitiesEditorTestCueTranslator::bEnabledForTests = false;
+	TestTrue(TEXT("A disabled translator's rules translate nothing"), GetTestTranslations(true).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGameplayAbilitiesEditorSubsystemTagPropertyMapTest, "System.AbilitySystem.EditorSubsystem.GameplayTagBlueprintPropertyMap",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGameplayAbilitiesEditorSubsystemTagPropertyMapTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GameplayAbilitiesEditor::Tests;
+
+	UGameplayAbilitiesEditorSubsystem* Subsystem = GetSubsystem(*this);
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+	for (const TCHAR* Name : { TEXT("GetGameplayTagPropertyMappings"), TEXT("GetGameplayTagPropertyMappingOptions"), TEXT("AddGameplayTagPropertyMapping"), TEXT("RemoveGameplayTagPropertyMapping") })
+	{
+		TestTrue(FString::Printf(TEXT("%s is script-only"), Name), IsPythonOnly(*UGameplayAbilitiesEditorSubsystem::StaticClass(), Name));
+	}
+
+	// Defined by the Gameplay Abilities runtime tests; editor modules cannot define native tags.
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("Tests.GenericTag"), false);
+	const FGameplayTag OtherTag = FGameplayTag::RequestGameplayTag(TEXT("Tests.GenericTag.One"), false);
+	if (!TestTrue(TEXT("The test tags Tests.GenericTag and Tests.GenericTag.One exist"), Tag.IsValid() && OtherTag.IsValid()))
+	{
+		return false;
+	}
+	if (!TestFalse(TEXT("No editor transaction is open"), GEditor->Trans->IsActive()))
+	{
+		return false;
+	}
+	const FScopedUndoBuffer UndoBuffer;
+
+	// A Blueprint deriving from the map's owner declares a variable of each type the map can and cannot update.
+	UPackage* Package = nullptr;
+	TStrongObjectPtr<UBlueprint> Blueprint(CreateTestBlueprint(UGameplayAbilitiesEditorTestTagMapOwner::StaticClass(), Package));
+	if (!TestNotNull(TEXT("A Blueprint owning the property maps is created"), Blueprint.Get()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Blueprint->MarkAsGarbage();
+	};
+	const auto AddVariable = [&Blueprint](const TCHAR* Name, FName Category, FName SubCategory)
+	{
+		FEdGraphPinType PinType;
+		PinType.PinCategory = Category;
+		PinType.PinSubCategory = SubCategory;
+		return FBlueprintEditorUtils::AddMemberVariable(Blueprint.Get(), Name, PinType);
+	};
+	const bool bAddedVariables = AddVariable(TEXT("IsHit"), UEdGraphSchema_K2::PC_Boolean, NAME_None)
+		&& AddVariable(TEXT("HitCount"), UEdGraphSchema_K2::PC_Int, NAME_None)
+		&& AddVariable(TEXT("HitFloat"), UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Float)
+		&& AddVariable(TEXT("HitDouble"), UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Double)
+		&& AddVariable(TEXT("Label"), UEdGraphSchema_K2::PC_String, NAME_None);
+	if (!TestTrue(TEXT("The Blueprint's variables are added"), bAddedVariables))
+	{
+		return false;
+	}
+	FKismetEditorUtilities::CompileBlueprint(Blueprint.Get());
+
+	const FName TagMap = GET_MEMBER_NAME_CHECKED(UGameplayAbilitiesEditorTestTagMapOwner, TagMap);
+	UGameplayAbilitiesEditorTestTagMapOwner* ClassDefaults = Blueprint->GeneratedClass->GetDefaultObject<UGameplayAbilitiesEditorTestTagMapOwner>();
+	TestTrue(TEXT("A new map has no entries"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).IsEmpty());
+	TestTrue(TEXT("The choices are the Blueprint's bool, integer and float variables, sorted"),
+		Subsystem->GetGameplayTagPropertyMappingOptions(Blueprint.Get(), TagMap) == TArray<FName>({ TEXT("HitCount"), TEXT("HitFloat"), TEXT("IsHit") }));
+	TestTrue(TEXT("A native class declares no choices"), Subsystem->GetGameplayTagPropertyMappingOptions(UGameplayAbilitiesEditorTestTagMapOwner::StaticClass(), TagMap).IsEmpty());
+
+	// Objects of the Blueprint's class: one whose map matches the class defaults', and one with an entry of its own.
+	TStrongObjectPtr<UGameplayAbilitiesEditorTestTagMapOwner> MatchingInstance(NewObject<UGameplayAbilitiesEditorTestTagMapOwner>(GetTransientPackage(), Blueprint->GeneratedClass, NAME_None, RF_Transactional));
+	TStrongObjectPtr<UGameplayAbilitiesEditorTestTagMapOwner> ChangedInstance(NewObject<UGameplayAbilitiesEditorTestTagMapOwner>(GetTransientPackage(), Blueprint->GeneratedClass, NAME_None, RF_Transactional));
+	TestEqual(TEXT("An object's own map can get an entry"), Subsystem->AddGameplayTagPropertyMapping(ChangedInstance.Get(), TagMap, OtherTag, TEXT("HitCount")), 0);
+
+	TestEqual(TEXT("The first entry added is at index 0"), Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, Tag, TEXT("IsHit")), 0);
+	const TArray<FGameplayTagPropertyMappingInfo> Mappings = Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap);
+	TestTrue(TEXT("The entry maps the tag to the property"), Mappings.Num() == 1 && Mappings[0].Tag == Tag && Mappings[0].PropertyName == TEXT("IsHit"));
+
+	// The details panel stores the variable's GUID, by which the entry follows a renamed variable.
+	const FArrayProperty* MappingsProperty = CastField<FArrayProperty>(FGameplayTagBlueprintPropertyMap::StaticStruct()->FindPropertyByName(TEXT("PropertyMappings")));
+	const TArray<FGameplayTagBlueprintPropertyMapping>* StoredMappings = MappingsProperty ? MappingsProperty->ContainerPtrToValuePtr<TArray<FGameplayTagBlueprintPropertyMapping>>(&ClassDefaults->TagMap) : nullptr;
+	TestTrue(TEXT("The entry stores the variable's GUID"), StoredMappings && StoredMappings->Num() == 1
+		&& (*StoredMappings)[0].PropertyGuid == FBlueprintEditorUtils::FindMemberVariableGuidByName(Blueprint.Get(), TEXT("IsHit")));
+	FDataValidationContext ValidationContext;
+	TestTrue(TEXT("The map passes its data validation"), ClassDefaults->TagMap.IsDataValid(ClassDefaults, ValidationContext) == EDataValidationResult::Valid);
+
+	TestEqual(TEXT("As with the details panel, an object whose map matched the class defaults' gets the entry"), Subsystem->GetGameplayTagPropertyMappings(MatchingInstance.Get(), TagMap).Num(), 1);
+	const TArray<FGameplayTagPropertyMappingInfo> ChangedMappings = Subsystem->GetGameplayTagPropertyMappings(ChangedInstance.Get(), TagMap);
+	TestTrue(TEXT("An object whose map differs keeps its own"), ChangedMappings.Num() == 1 && ChangedMappings[0].PropertyName == TEXT("HitCount"));
+
+	TestTrue(TEXT("Adding records a transaction to undo"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo takes the entry from the class defaults and the matching object"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).IsEmpty()
+		&& Subsystem->GetGameplayTagPropertyMappings(MatchingInstance.Get(), TagMap).IsEmpty());
+	TestTrue(TEXT("and to redo"), GEditor->RedoTransaction());
+	TestTrue(TEXT("Redo adds it back to both"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).Num() == 1
+		&& Subsystem->GetGameplayTagPropertyMappings(MatchingInstance.Get(), TagMap).Num() == 1);
+
+	TestEqual(TEXT("The next entry is added at the end"), Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, OtherTag, TEXT("HitFloat")), 1);
+	Subsystem->RemoveGameplayTagPropertyMapping(Blueprint.Get(), TagMap, 0);
+	const TArray<FGameplayTagPropertyMappingInfo> AfterRemove = Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap);
+	TestTrue(TEXT("Remove takes the entry at the index"), AfterRemove.Num() == 1 && AfterRemove[0].PropertyName == TEXT("HitFloat"));
+	const TArray<FGameplayTagPropertyMappingInfo> MatchingAfterRemove = Subsystem->GetGameplayTagPropertyMappings(MatchingInstance.Get(), TagMap);
+	TestTrue(TEXT("and from the matching object"), MatchingAfterRemove.Num() == 1 && MatchingAfterRemove[0].PropertyName == TEXT("HitFloat"));
+	TestTrue(TEXT("Removing records a transaction to undo"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Undo restores the removed entry"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).Num(), 2);
+
+	const FName DefaultsOnlyTagMap = GET_MEMBER_NAME_CHECKED(UGameplayAbilitiesEditorTestTagMapOwner, DefaultsOnlyTagMap);
+	TestEqual(TEXT("A map edited in the class defaults only can be changed there"), Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), DefaultsOnlyTagMap, Tag, TEXT("HitCount")), 0);
+
+	ExpectScriptError(*this, TEXT("AddGameplayTagPropertyMapping: 'HitDouble' is not a property the map of"), [Subsystem, &Blueprint, &TagMap, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, Tag, TEXT("HitDouble"));
+	});
+	ExpectScriptError(*this, TEXT("AddGameplayTagPropertyMapping: 'NativeCount' is not a property the map of"), [Subsystem, &Blueprint, &TagMap, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, Tag, TEXT("NativeCount"));
+	});
+	ExpectScriptError(*this, TEXT("already maps Tests.GenericTag, and only the first entry for a tag is updated"), [Subsystem, &Blueprint, &TagMap, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, Tag, TEXT("HitCount"));
+	});
+	ExpectScriptError(*this, TEXT("AddGameplayTagPropertyMapping needs a gameplay tag, not an empty one"), [Subsystem, &Blueprint, &TagMap]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), TagMap, FGameplayTag(), TEXT("IsHit"));
+	});
+	ExpectScriptError(*this, TEXT("GetGameplayTagPropertyMappings: GameplayAbilitiesEditorTestTagMapOwner has no Gameplay Tag Blueprint Property Map property named 'NativeCount'"), [Subsystem]()
+	{
+		Subsystem->GetGameplayTagPropertyMappings(UGameplayAbilitiesEditorTestTagMapOwner::StaticClass(), TEXT("NativeCount"));
+	});
+	ExpectScriptError(*this, TEXT("do not edit ReadOnlyTagMap"), [Subsystem, &Blueprint, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), GET_MEMBER_NAME_CHECKED(UGameplayAbilitiesEditorTestTagMapOwner, ReadOnlyTagMap), Tag, TEXT("IsHit"));
+	});
+	ExpectScriptError(*this, TEXT("do not edit LockedTagMap"), [Subsystem, &Blueprint, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(Blueprint.Get(), GET_MEMBER_NAME_CHECKED(UGameplayAbilitiesEditorTestTagMapOwner, LockedTagMap), Tag, TEXT("IsHit"));
+	});
+	ExpectScriptError(*this, TEXT("do not edit DefaultsOnlyTagMap"),[Subsystem, &ChangedInstance, &DefaultsOnlyTagMap, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(ChangedInstance.Get(), DefaultsOnlyTagMap, Tag, TEXT("IsHit"));
+	});
+	ExpectScriptError(*this, TEXT("RemoveGameplayTagPropertyMapping: Default__GameplayAbilitiesEditorTestTagMapOwner is the class defaults of the native class GameplayAbilitiesEditorTestTagMapOwner"), [Subsystem, &TagMap]()
+	{
+		Subsystem->RemoveGameplayTagPropertyMapping(UGameplayAbilitiesEditorTestTagMapOwner::StaticClass(), TagMap, 0);
+	});
+	UGameplayAbilitiesEditorTestTagMapOwner* NativeDefaultSubobject = GetDefault<UGameplayAbilitiesEditorTestTagMapOwnerHolder>()->Owner;
+	ExpectScriptError(*this, TEXT("AddGameplayTagPropertyMapping: Owner is inside Default__GameplayAbilitiesEditorTestTagMapOwnerHolder, the class defaults of the native class GameplayAbilitiesEditorTestTagMapOwnerHolder"),
+		[Subsystem, NativeDefaultSubobject, &TagMap, &Tag]()
+	{
+		Subsystem->AddGameplayTagPropertyMapping(NativeDefaultSubobject, TagMap, Tag, TEXT("IsHit"));
+	});
+	TestTrue(TEXT("A native class's default subobject is left as it was"), Subsystem->GetGameplayTagPropertyMappings(NativeDefaultSubobject, TagMap).IsEmpty());
+	ExpectScriptError(*this, TEXT("RemoveGameplayTagPropertyMapping: Index 7 is outside the 2 entries"), [Subsystem, &Blueprint, &TagMap]()
+	{
+		Subsystem->RemoveGameplayTagPropertyMapping(Blueprint.Get(), TagMap, 7);
+	});
+	ExpectScriptError(*this, TEXT("GetGameplayTagPropertyMappingOptions needs an object, class or Blueprint that has a Gameplay Tag Blueprint Property Map; got None"), [Subsystem, &TagMap]()
+	{
+		Subsystem->GetGameplayTagPropertyMappingOptions(nullptr, TagMap);
+	});
+	TestEqual(TEXT("Refused changes leave the map as it was"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).Num(), 2);
+	TestEqual(TEXT("and the object's defaults-only map with only the entry its class defaults gave it"), Subsystem->GetGameplayTagPropertyMappings(ChangedInstance.Get(), DefaultsOnlyTagMap).Num(), 1);
 	return true;
 }
 
