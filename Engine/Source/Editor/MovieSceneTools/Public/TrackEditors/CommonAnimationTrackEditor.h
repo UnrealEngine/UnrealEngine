@@ -131,20 +131,6 @@ protected:
 	/** Callback to Creae the Animation Asset after getting the name*/
 	UE_API bool CreateAnimationSequence(const TArray<UObject*> NewAssets,USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink);
 
-	/**
-	 * Optionally bake the binding into the anim sequence and, if bCreateSoftLink is set, link the anim sequence to the focused level sequence.
-	 * The link records the current export options, so they are what later auto-bakes use.
-	 * @param bBake Whether to bake the binding into the anim sequence now. If false the anim sequence is only linked.
-	 * @param bShowExportOptionsWindow Whether to let the user edit the export options before baking. Returns false if they cancel.
-	 */
-	bool BakeAndLinkAnimSequence(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink, bool bBake, bool bShowExportOptionsWindow);
-
-	/** Open the linked Anim Sequence*/
-	UE_API void OpenLinkedAnimSequence(FGuid Binding);
-
-	/** Can Open the linked Anim Sequence*/
-	UE_API bool CanOpenLinkedAnimSequence(FGuid Binding);
-
 	/** Resolve the linked AnimSequence for the given binding and unlink it from the LevelSequence*/
 	UE_API void HandleDeleteLinkedAnimSequence(FGuid Binding);
 
@@ -173,6 +159,21 @@ public:
 	 * queued auto-bake fills it in), and the return value is whether that worked. Otherwise the user is prompted and this always returns true.
 	 */
 	UE_API bool CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink, UAnimSequence* InExistingAnimSequence = nullptr);
+
+	/**
+	 * Optionally bake the binding into the anim sequence and, if bCreateSoftLink is set, link the anim sequence to the focused level sequence.
+	 * The link records the current export options, so they are what later auto-bakes use.
+	 * Create Linked Animation Sequence runs this (bBake and bShowExportOptionsWindow set) on the anim sequence the name dialog creates.
+	 * @param bBake Whether to bake the binding into the anim sequence now. If false the anim sequence is only linked.
+	 * @param bShowExportOptionsWindow Whether to let the user edit the export options before baking. Returns false if they cancel.
+	 */
+	UE_API bool BakeAndLinkAnimSequence(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink, bool bBake, bool bShowExportOptionsWindow);
+
+	/** Open the linked Anim Sequence (the Open Linked Animation Sequence menu entry)*/
+	UE_API void OpenLinkedAnimSequence(FGuid Binding);
+
+	/** Can Open the linked Anim Sequence*/
+	UE_API bool CanOpenLinkedAnimSequence(FGuid Binding);
 
 	/** Remove the bidirectional link between an AnimSequence and its owning LevelSequence. */
 	UE_API static bool UnlinkLinkedAnimSequence(UAnimSequence* AnimSequence);
