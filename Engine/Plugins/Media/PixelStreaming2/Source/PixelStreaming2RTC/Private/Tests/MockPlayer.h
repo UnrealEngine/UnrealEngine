@@ -44,7 +44,7 @@ namespace UE::PixelStreaming2
 		uint8 R;
 	};
 
-	class FMockVideoConsumer final : public IPixelStreaming2VideoConsumer, public TSharedFromThis<FMockVideoConsumer>
+	class FMockVideoConsumer : public IPixelStreaming2VideoConsumer, public TSharedFromThis<FMockVideoConsumer>
 	{
 	public:
 		// IPixelStreaming2VideoConsumer

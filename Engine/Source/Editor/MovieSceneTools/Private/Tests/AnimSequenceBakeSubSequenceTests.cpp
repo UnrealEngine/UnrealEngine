@@ -102,7 +102,7 @@ public:
 };
 
 /** Records, each time the Sequencer baker starts baking it, whether Sequencer evaluated sub-sequences in isolation */
-class FIsolationRecordingBakeRecorder final : public ISequencerBakeRecorder
+class FIsolationRecordingBakeRecorder : public ISequencerBakeRecorder
 {
 public:
 	FIsolationRecordingBakeRecorder(TSharedRef<ISequencer> InSequencer, const FGuid& InBinding)

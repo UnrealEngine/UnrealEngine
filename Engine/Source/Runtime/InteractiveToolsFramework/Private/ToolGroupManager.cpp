@@ -10,7 +10,7 @@
 namespace
 {
 	/** Simple adapter that exposes a pre-built behavior set through the IInputBehaviorSource interface. */
-	class FBehaviorSetSource final : public IInputBehaviorSource
+	class FBehaviorSetSource : public IInputBehaviorSource
 	{
 	public:
 		explicit FBehaviorSetSource(const UInputBehaviorSet* InSet)

@@ -981,10 +981,7 @@ static class UhtCodeGeneratorClass
 			string interfaceSourceName = classObj.NativeInterfaceClass.SourceName;
 
 			builder.Append("protected: \\\r\n");
-			// The destructor is protected, so it can't be called through the interface and doesn't need to be virtual, which saves code size
-			builder.Append("\tPRAGMA_DISABLE_MISSING_VIRTUAL_DESTRUCTOR_WARNINGS \\\r\n");
-			builder.Append("\t~").Append(interfaceSourceName).Append("() {} \\\r\n");
-			builder.Append("\tPRAGMA_ENABLE_MISSING_VIRTUAL_DESTRUCTOR_WARNINGS \\\r\n");
+			builder.Append("\tvirtual ~").Append(interfaceSourceName).Append("() {} \\\r\n");
 			builder.Append("public: \\\r\n");
 			builder.Append("\ttypedef ").Append(classObj.SourceName).Append(" UClassType; \\\r\n");
 			builder.Append("\ttypedef ").Append(interfaceSourceName).Append(" ThisClass; \\\r\n");

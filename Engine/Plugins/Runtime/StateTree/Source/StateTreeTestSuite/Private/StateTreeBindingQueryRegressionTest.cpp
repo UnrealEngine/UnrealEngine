@@ -516,7 +516,7 @@ struct FStateTreeTest_BindingQuery_NullObjectPathRemainsBindable : FStateTreeTes
 {
 	virtual bool InstantTest() override
 	{
-		struct FOwner final : IPropertyBindingBindingCollectionOwner
+		struct FOwner : IPropertyBindingBindingCollectionOwner
 		{
 			FPropertyBindingDataView DataView;
 			virtual void GetBindableStructs(FGuid, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>&) const override
