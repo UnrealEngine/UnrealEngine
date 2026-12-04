@@ -168,6 +168,10 @@ bool UStaticMeshToolset::SetMaterial(UStaticMesh* Mesh, const FString& SlotName,
 	{
 		return false;
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return false;
+	}
 	Mesh->Modify();
 	Mesh->SetMaterial(SlotIndex, Material);
 	return Mesh->GetMaterial(SlotIndex) == Material;
@@ -236,6 +240,10 @@ bool UStaticMeshToolset::SetLodThresholds(UStaticMesh* Mesh, const TArray<float>
 			return false;
 		}
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return false;
+	}
 	return Smes->SetLodScreenSizes(Mesh, Thresholds);
 }
 
@@ -272,6 +280,10 @@ int32 UStaticMeshToolset::GenerateLods(UStaticMesh* Mesh, const TArray<float>& T
 		Setting.PercentTriangles = Percent;
 		Options.ReductionSettings.Add(Setting);
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return 0;
+	}
 	return Smes->SetLods(Mesh, Options);
 }
 
@@ -284,6 +296,10 @@ bool UStaticMeshToolset::RemoveLods(UStaticMesh* Mesh)
 	}
 	UStaticMeshEditorSubsystem* Smes = GetSmes();
 	if (!Smes)
+	{
+		return false;
+	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
 	{
 		return false;
 	}
@@ -303,6 +319,10 @@ bool UStaticMeshToolset::GenerateConvexCollisions(
 	{
 		return false;
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return false;
+	}
 	return Smes->SetConvexDecompositionCollisions(Mesh, HullCount, MaxHullVerts, HullPrecision);
 }
 
@@ -315,6 +335,10 @@ bool UStaticMeshToolset::RemoveCollisions(UStaticMesh* Mesh)
 	}
 	UStaticMeshEditorSubsystem* Smes = GetSmes();
 	if (!Smes)
+	{
+		return false;
+	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
 	{
 		return false;
 	}
@@ -345,6 +369,10 @@ void UStaticMeshToolset::SetCollisionComplexity(UStaticMesh* Mesh, TEnumAsByte<E
 	}
 	UStaticMeshEditorSubsystem* Smes = GetSmes();
 	if (!Smes)
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
 	{
 		return;
 	}
@@ -407,6 +435,10 @@ void UStaticMeshToolset::SetQualityLevelMinLod(UStaticMesh* Mesh, const TMap<EPe
 			Current.Add(Pair.Key, Pair.Value);
 		}
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return;
+	}
 	Mesh->Modify();
 	Mesh->SetMinLODForQualityLevels(Current, Default);
 }
@@ -425,6 +457,10 @@ void UStaticMeshToolset::SetQualityLevelMinLodDefault(UStaticMesh* Mesh, int32 D
 	TMap<EPerQualityLevels, int32> Overrides;
 	int32 CurrentDefault = 0;
 	Mesh->GetMinLODForQualityLevels(Overrides, CurrentDefault);
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return;
+	}
 	Mesh->Modify();
 	Mesh->SetMinLODForQualityLevels(Overrides, Default);
 }
@@ -448,6 +484,10 @@ void UStaticMeshToolset::SetNaniteEnabled(UStaticMesh* Mesh, bool bEnabled)
 	}
 	UStaticMeshEditorSubsystem* Smes = GetSmes();
 	if (!Smes)
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
 	{
 		return;
 	}

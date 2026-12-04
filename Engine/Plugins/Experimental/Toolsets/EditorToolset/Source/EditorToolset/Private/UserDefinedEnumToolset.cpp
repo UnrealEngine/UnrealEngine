@@ -2,6 +2,7 @@
 
 #include "UserDefinedEnumToolset.h"
 
+#include "EditorToolsetHelpers.h"
 #include "Engine/UserDefinedEnum.h"
 #include "Factories/EnumFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -38,6 +39,11 @@ FUserDefinedEnumerator UUserDefinedEnumToolset::AddEnumerator(UUserDefinedEnum* 
 	if (!Enum)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Enum must not be null."));
+		return {};
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Enum))
+	{
 		return {};
 	}
 
@@ -85,6 +91,11 @@ void UUserDefinedEnumToolset::RemoveEnumerator(UUserDefinedEnum* Enum, int32 Ind
 		return;
 	}
 
+	if (!UE::EditorToolset::RequireEditable(Enum))
+	{
+		return;
+	}
+
 	FEnumEditorUtils::RemoveEnumeratorFromUserDefinedEnum(Enum, Index);
 }
 
@@ -101,6 +112,11 @@ void UUserDefinedEnumToolset::SetDisplayName(UUserDefinedEnum* Enum, int32 Index
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Index %d is out of range; the enum has %d enumerators."), Index, Count));
+		return;
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Enum))
+	{
 		return;
 	}
 
@@ -130,6 +146,11 @@ void UUserDefinedEnumToolset::MoveEnumerator(UUserDefinedEnum* Enum, int32 FromI
 		return;
 	}
 
+	if (!UE::EditorToolset::RequireEditable(Enum))
+	{
+		return;
+	}
+
 	FEnumEditorUtils::MoveEnumeratorInUserDefinedEnum(Enum, FromIndex, ToIndex);
 }
 
@@ -149,6 +170,11 @@ void UUserDefinedEnumToolset::SetBitflags(UUserDefinedEnum* Enum, bool bEnabled)
 	if (!Enum)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Enum must not be null."));
+		return;
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Enum))
+	{
 		return;
 	}
 

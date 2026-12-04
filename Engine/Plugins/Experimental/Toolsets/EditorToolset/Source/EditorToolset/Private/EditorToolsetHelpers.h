@@ -21,8 +21,8 @@ namespace UE::EditorToolset
 	 * Returns whether a write to Object is allowed. Object may be an actor, or an actor component
 	 * (in which case its owning actor is checked).
 	 *
-	 * Raises if Object (or its owning actor) sits inside a level instance that is not currently
-	 * being edited.
+	 * Raises if Object is null or destroyed, if the asset that owns it is read-only, or if Object
+	 * (or its owning actor) sits inside a level instance that is not currently being edited.
 	 */
 	bool RequireEditable(UObject* Object);
 

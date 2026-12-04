@@ -3,6 +3,7 @@
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include "Algo/AllOf.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetScriptingUtils.h"
@@ -18,6 +19,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverrideEventHelper.h"
+#include "UObject/Package.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -1494,9 +1496,11 @@ TArray<FString> UToolsetLibrary::GetPluginContentPaths(bool bIncludeEngine)
 
 TArray<FString> UToolsetLibrary::GetAssetContentRoots(bool bRequireVisible)
 {
-	TArray<FString> Roots;
-	Roots.Add(FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory()));
-	Roots.Append(GetPluginContentPaths(/*bIncludeEngine=*/true));
+	const FString ProjectRoot = FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory());
+	TArray<FString> Roots = GetPluginContentPaths(/*bIncludeEngine=*/true);
+	// When the project's content lives in a plugin, its root is also that plugin's mount. List it once, first.
+	Roots.Remove(ProjectRoot);
+	Roots.Insert(ProjectRoot, 0);
 	if (bRequireVisible)
 	{
 		Roots.RemoveAll([](const FString& Root) { return !IsPathVisible(Root); });
@@ -1606,6 +1610,75 @@ bool UToolsetLibrary::IsPathWritable(const FString& Path)
 		return false;
 	}
 	return IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath });
+}
+
+bool UToolsetLibrary::IsObjectWritable(const UObject* Object)
+{
+	FString Error;
+	return TryValidateObjectWritable(Object, Error);
+}
+
+bool UToolsetLibrary::ValidateObjectWritable(const UObject* Object)
+{
+	FString Error;
+	if (!TryValidateObjectWritable(Object, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return false;
+	}
+	return true;
+}
+
+bool UToolsetLibrary::TryValidateObjectWritable(const UObject* Object, FString& OutError)
+{
+	OutError.Reset();
+	if (!IsValid(Object))
+	{
+		OutError = TEXT("Object is null or has been destroyed.");
+		return false;
+	}
+
+	const UPackage* Package = Object->GetPackage();
+	if (!Package
+		|| Package == GetTransientPackage()
+		|| Package->HasAnyFlags(RF_Transient)
+		|| Package->HasAnyPackageFlags(PKG_PlayInEditor | PKG_CompiledIn))
+	{
+		return true;
+	}
+
+	const FString PackageName = Package->GetName();
+	if (FPackageName::IsTempPackage(PackageName) || FPackageName::IsMemoryPackage(PackageName))
+	{
+		return true;
+	}
+
+	// CDOs and component templates aren't assets: use the asset in their package.
+	const UObject* Asset = Object->IsAsset() ? Object : Package->FindAssetInPackage();
+	if (!Asset)
+	{
+		return true;
+	}
+
+	const FAssetData AssetData(Asset, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+	if (!IAssetTools::Get().IsAssetReadOnly(AssetData))
+	{
+		return true;
+	}
+
+	// Test fixtures mount their own sandbox paths, which the writable-folder list doesn't know about.
+	FString PackageFilename;
+	if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename) &&
+		FPaths::ConvertRelativePathToFull(PackageFilename).StartsWith(
+			FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir())))
+	{
+		return true;
+	}
+
+	OutError = FString::Printf(
+		TEXT("Asset \"%s\" is read-only in this project and cannot be edited. Use one of the project's own assets instead."),
+		*Asset->GetPathName());
+	return false;
 }
 
 FString UToolsetLibrary::ResolveAssetPath(const FString& Path)

@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorToolsetHelpers.h"
 #include "Factories/StringTableFactory.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/StringTable.h"
@@ -182,6 +183,10 @@ void UStringTableToolset::SetEntry(UStringTable* StringTable, const FString& Key
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Key must not be empty."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(StringTable))
+	{
+		return;
+	}
 	StringTable->Modify();
 #if WITH_EDITORONLY_DATA
 	StringTable->GetMutableStringTable()->SetSourceString(Key, Value, FString());
@@ -206,6 +211,10 @@ void UStringTableToolset::RemoveEntry(UStringTable* StringTable, const FString& 
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
 			"Cannot remove the last entry \"%s\" from a StringTable. The API does not support "
 			"clearing all entries programmatically."), *Key));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(StringTable))
+	{
 		return;
 	}
 	StringTable->Modify();

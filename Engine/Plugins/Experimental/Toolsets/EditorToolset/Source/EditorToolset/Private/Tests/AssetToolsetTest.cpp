@@ -854,6 +854,29 @@ void FAssetToolsetSpec::Define()
 			});
 		});
 
+		It(TEXT("bWritableOnly leaves out read-only assets"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindWritableOnly"));
+			Sandbox->CreateSavedAssetIn(Folder, TEXT("ReadOnlyItem"));
+			const FString ItemPath = Folder / TEXT("ReadOnlyItem.ReadOnlyItem");
+
+			const FName TestOwner = TEXT("AssetToolsetFindAssetsWritableOnlyTest");
+			IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(TestOwner, Folder);
+
+			FAssetSearchFilter AllFilter;
+			AllFilter.FolderPath = Folder;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> AllPending(UAssetToolset::FindAssets(AllFilter));
+			FAssetSearchFilter WritableFilter = AllFilter;
+			WritableFilter.bWritableOnly = true;
+			TStrongObjectPtr<UToolCallAsyncResultAssetPaths> WritablePending(UAssetToolset::FindAssets(WritableFilter));
+			FindAssetsThen({AllPending, WritablePending}, [this, AllPending, WritablePending, ItemPath, TestOwner]()
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(TestOwner);
+				TestTrue(TEXT("found without the filter"), AllPending->Value.Contains(ItemPath));
+				TestFalse(TEXT("left out with bWritableOnly"), WritablePending->Value.Contains(ItemPath));
+			});
+		});
+
 		It(TEXT("filters by asset type"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("FindType"));

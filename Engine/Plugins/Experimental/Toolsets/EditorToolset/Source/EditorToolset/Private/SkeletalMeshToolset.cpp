@@ -18,6 +18,21 @@
 #include "SkeletalMeshEditorSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 
+namespace SkeletalMeshToolsetPrivate
+{
+	// Socket edits also change the skeleton when it holds a socket of the same name.
+	bool RequireSocketEditable(USkeletalMesh* Mesh, FName SocketName)
+	{
+		USkeletalMeshSocket* Socket = Mesh->FindSocket(SocketName);
+		if (Socket && !UE::EditorToolset::RequireEditable(Socket))
+		{
+			return false;
+		}
+		USkeleton* Skeleton = Mesh->GetSkeleton();
+		return !Skeleton || !Skeleton->FindSocket(SocketName) || UE::EditorToolset::RequireEditable(Skeleton);
+	}
+}
+
 UAsyncImportResult* USkeletalMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 	USkeleton* Skeleton, bool bImportMaterials, bool bImportTextures, bool bImportAnimations,
@@ -239,6 +254,10 @@ bool USkeletalMeshToolset::SetMaterial(USkeletalMesh* Mesh, const FString& SlotN
 	{
 		return false;
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return false;
+	}
 	Mesh->Modify();
 	Mesh->GetMaterials()[SlotIndex].MaterialInterface = Material;
 	return Mesh->GetMaterials()[SlotIndex].MaterialInterface == Material;
@@ -268,6 +287,10 @@ bool USkeletalMeshToolset::AssignPhysicsAsset(USkeletalMesh* Mesh, UPhysicsAsset
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Mesh must not be null."));
 		return false;
 	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
+	{
+		return false;
+	}
 	return USkeletalMeshEditorSubsystem::AssignPhysicsAsset(Mesh, PhysicsAsset);
 }
 
@@ -290,6 +313,10 @@ USkeletalMeshSocket* USkeletalMeshToolset::AddSocket(
 		return nullptr;
 	}
 	if (!ValidateBoneName(Mesh, BoneName))
+	{
+		return nullptr;
+	}
+	if (!UE::EditorToolset::RequireEditable(Mesh))
 	{
 		return nullptr;
 	}
@@ -361,6 +388,10 @@ void USkeletalMeshToolset::SetSocketTransform(
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Socket))
+	{
+		return;
+	}
 	FTransform Transform(Socket->RelativeRotation.Quaternion(), Socket->RelativeLocation, Socket->RelativeScale);
 	if (Translation.IsSet())
 	{
@@ -388,6 +419,10 @@ bool USkeletalMeshToolset::RemoveSocket(USkeletalMesh* Mesh, const FString& Sock
 	{
 		return false;
 	}
+	if (!SkeletalMeshToolsetPrivate::RequireSocketEditable(Mesh, FName(*SocketName)))
+	{
+		return false;
+	}
 	return USkeletalMeshEditorSubsystem::RemoveSocket(Mesh, FName(*SocketName));
 }
 
@@ -399,6 +434,10 @@ bool USkeletalMeshToolset::RenameSocket(USkeletalMesh* Mesh, const FString& OldN
 		return false;
 	}
 	if (!FindSocket(Mesh, OldName))
+	{
+		return false;
+	}
+	if (!SkeletalMeshToolsetPrivate::RequireSocketEditable(Mesh, FName(*OldName)))
 	{
 		return false;
 	}

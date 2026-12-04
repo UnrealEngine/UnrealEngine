@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "ImportTestHelpers.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshCardBuild.h"
 #include "Misc/App.h"
@@ -17,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "PerQualityLevelProperties.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "Rendering/NaniteResources.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshCompiler.h"
@@ -1300,6 +1302,70 @@ void FStaticMeshToolsetSpec::Define()
 				Smes->SetNaniteSettings(Mesh, FMeshNaniteSettings(), /*bApplyChanges=*/false);
 				TestTrue(TEXT("Still reflects built data"), UStaticMeshToolset::IsNaniteMesh(Mesh));
 			}
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to modify a read-only mesh and leaves it unchanged"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UStaticMesh* Mesh = ReadOnly.CreateAsset<UStaticMesh>(TEXT("ReadOnlyMesh"));
+			Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Slot")));
+			UMaterialInterface* Material = LoadObject<UMaterialInterface>(
+				nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
+			if (!TestNotNull(TEXT("Material loaded"), Material))
+			{
+				return;
+			}
+
+			bool bResult = true;
+			FString Error = CaptureError([&]()
+			{
+				bResult = UStaticMeshToolset::SetMaterial(Mesh, TEXT("Slot"), Material);
+			});
+			TestFalse(TEXT("SetMaterial refused"), bResult);
+			TestTrue(TEXT("SetMaterial reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+			TestNull(TEXT("Slot unchanged"), Mesh->GetStaticMaterials()[0].MaterialInterface.Get());
+
+			int32 LodCount = -1;
+			Error = CaptureError([&]()
+			{
+				LodCount = UStaticMeshToolset::GenerateLods(Mesh, {0.5f});
+			});
+			TestEqual(TEXT("GenerateLods refused"), LodCount, 0);
+			TestTrue(TEXT("GenerateLods reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("No LODs added"), Mesh->GetNumSourceModels(), 0);
+		});
+
+		It(TEXT("assigns a read-only material to a writable mesh"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UMaterialInstanceConstant* Material =
+				ReadOnly.CreateAsset<UMaterialInstanceConstant>(TEXT("ReadOnlyMaterial"));
+			UStaticMesh* Mesh = Sandbox->CreateMeshCopy();
+			if (!TestNotNull(TEXT("Mesh copy created"), Mesh))
+			{
+				return;
+			}
+			const TArray<FString> Slots = UStaticMeshToolset::GetMaterialSlots(Mesh);
+			if (!TestTrue(TEXT("At least one slot"), Slots.Num() > 0))
+			{
+				return;
+			}
+			const int32 SlotIndex = Mesh->GetMaterialIndex(FName(*Slots[0]));
+			UMaterialInterface* OriginalMaterial = Mesh->GetMaterial(SlotIndex);
+
+			bool bResult = false;
+			const FString Error = CaptureError([&]()
+			{
+				bResult = UStaticMeshToolset::SetMaterial(Mesh, Slots[0], Material);
+			});
+			TestEqual(TEXT("No error"), Error, FString());
+			TestTrue(TEXT("Set succeeded"), bResult);
+			TestEqual(TEXT("Read-only material assigned"), Mesh->GetMaterial(SlotIndex), static_cast<UMaterialInterface*>(Material));
+
+			UStaticMeshToolset::SetMaterial(Mesh, Slots[0], OriginalMaterial);
 		});
 	});
 }

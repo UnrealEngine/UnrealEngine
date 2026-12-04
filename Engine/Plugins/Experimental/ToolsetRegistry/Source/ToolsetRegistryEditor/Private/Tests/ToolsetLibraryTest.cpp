@@ -50,6 +50,7 @@
 #include "UObject/OverrideEventHelper.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyVisitor.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -7013,6 +7014,13 @@ void FToolsetLibrarySpec::Define()
 			TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
 			TestTrue(FString::Printf(TEXT("contains %s"), *ExpectedRoot), Roots.Contains(ExpectedRoot));
 		});
+
+		It(TEXT("lists each root once."), [this]()
+		{
+			const TArray<FString> Roots = UToolsetLibrary::GetAssetContentRoots();
+			const TSet<FString> UniqueRoots(Roots);
+			TestEqual(TEXT("no duplicates"), UniqueRoots.Num(), Roots.Num());
+		});
 	});
 
 	Describe(TEXT("GetPluginContentPaths"), [this]()
@@ -7308,6 +7316,113 @@ void FToolsetLibrarySpec::Define()
 
 			TestFalse(TEXT("not writable even when reached via a \"..\" segment"),
 				UToolsetLibrary::IsPathWritable(SneakyPath));
+		});
+	});
+
+	Describe(TEXT("IsObjectWritable"), [this]()
+	{
+		It(TEXT("refuses an asset, and its sub-objects, in a folder the writable-folder list denies."), [this]()
+		{
+			const FString Folder = FString::Printf(TEXT("/%s/ObjectWritableTest_%s"),
+				*UEditorAssetLibrary::GetProjectRootAssetDirectory(), *FGuid::NewGuid().ToString());
+			UPackage* Package = CreatePackage(*(Folder / TEXT("ObjectWritableAsset")));
+			UToolsetJsonTestObject* Asset = NewObject<UToolsetJsonTestObject>(
+				Package, TEXT("ObjectWritableAsset"), RF_Public | RF_Standalone);
+			UToolsetJsonTestObject* SubObject = NewObject<UToolsetJsonTestObject>(Asset, TEXT("SubObject"));
+			ON_SCOPE_EXIT
+			{
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->MarkAsGarbage();
+				Package->MarkAsGarbage();
+			};
+			TestEqual(TEXT("follows the folder before the deny-list entry exists"),
+				UToolsetLibrary::IsObjectWritable(Asset), UToolsetLibrary::IsPathWritable(Folder));
+
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsObjectWritableTest");
+			WritableFolders->AddDenyListItem(TestOwner, Folder);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(TestOwner);
+			};
+
+			TestFalse(TEXT("asset not writable"), UToolsetLibrary::IsObjectWritable(Asset));
+			TestFalse(TEXT("sub-object not writable"), UToolsetLibrary::IsObjectWritable(SubObject));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&bAccepted, SubObject]()
+			{
+				bAccepted = UToolsetLibrary::ValidateObjectWritable(SubObject);
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestTrue(TEXT("error names the asset"), ExceptionHandler.GetException().Contains(Asset->GetPathName()));
+			TestTrue(TEXT("error says read-only"), ExceptionHandler.GetException().Contains(TEXT("read-only")));
+		});
+
+		It(TEXT("refuses null and destroyed objects."), [this]()
+		{
+			TestFalse(TEXT("null"), UToolsetLibrary::IsObjectWritable(nullptr));
+			TStrongObjectPtr<UToolsetJsonTestObject> Destroyed(NewObject<UToolsetJsonTestObject>(GetTransientPackage()));
+			Destroyed->MarkAsGarbage();
+			TestFalse(TEXT("destroyed"), UToolsetLibrary::IsObjectWritable(Destroyed.Get()));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&bAccepted]()
+			{
+				bAccepted = UToolsetLibrary::ValidateObjectWritable(nullptr);
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestTrue(TEXT("error says null"), ExceptionHandler.GetException().Contains(TEXT("null")));
+		});
+
+		It(TEXT("accepts transient, temp and native objects."), [this]()
+		{
+			TStrongObjectPtr<UToolsetJsonTestObject> Transient(NewObject<UToolsetJsonTestObject>(GetTransientPackage()));
+			TestTrue(TEXT("transient"), UToolsetLibrary::IsObjectWritable(Transient.Get()));
+			TestTrue(TEXT("native class default object"), UToolsetLibrary::IsObjectWritable(GetDefault<UToolsetJsonTestObject>()));
+
+			UPackage* TempPackage = CreatePackage(*FString::Printf(TEXT("/Temp/ToolsetObjectWritableTest_%s"), *FGuid::NewGuid().ToString()));
+			UToolsetJsonTestObject* TempAsset = NewObject<UToolsetJsonTestObject>(TempPackage, TEXT("TempAsset"), RF_Public | RF_Standalone);
+			ON_SCOPE_EXIT
+			{
+				TempAsset->ClearFlags(RF_Public | RF_Standalone);
+				TempAsset->MarkAsGarbage();
+				TempPackage->MarkAsGarbage();
+			};
+			TestTrue(TEXT("temp"), UToolsetLibrary::IsObjectWritable(TempAsset));
+		});
+
+		It(TEXT("accepts an asset under a mount backed by the automation transient directory, even when the writable-folder list denies it."),
+			[this]()
+		{
+			const FString MountName = FString::Printf(TEXT("ToolsetLibraryIsObjectWritableTest_%s"), *FGuid::NewGuid().ToString());
+			const FString MountPoint = FString::Printf(TEXT("/%s/"), *MountName);
+			const FString MountDir = FPaths::AutomationTransientDir() / MountName;
+			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
+			FPackageName::RegisterMountPoint(MountPoint, MountDir);
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryIsObjectWritableSandboxTest");
+			WritableFolders->AddDenyListItem(TestOwner, MountPoint.LeftChop(1));
+			UPackage* Package = CreatePackage(*(MountPoint / TEXT("SandboxAsset")));
+			UToolsetJsonTestObject* Asset = NewObject<UToolsetJsonTestObject>(
+				Package, TEXT("SandboxAsset"), RF_Public | RF_Standalone);
+			ON_SCOPE_EXIT
+			{
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->MarkAsGarbage();
+				Package->MarkAsGarbage();
+				WritableFolders->UnregisterOwner(TestOwner);
+				FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
+				IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
+			};
+			if (!TestFalse(TEXT("the writable-folder list denies the mount"),
+				UToolsetLibrary::IsPathWritable(MountPoint.LeftChop(1))))
+			{
+				return;
+			}
+			TestTrue(TEXT("exempt"), UToolsetLibrary::IsObjectWritable(Asset));
 		});
 	});
 

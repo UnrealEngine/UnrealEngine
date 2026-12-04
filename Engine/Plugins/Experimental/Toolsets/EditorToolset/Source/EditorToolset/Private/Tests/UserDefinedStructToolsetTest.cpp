@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
+#include "ReadOnlyAssetTestHelpers.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -748,6 +749,40 @@ void FUserDefinedStructToolsetSpec::Define()
 			{
 				UUserDefinedStructToolset::MoveVariable(nullptr, TEXT("a"), TEXT("b"), true);
 			});
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to add a variable to a read-only struct"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UUserDefinedStruct* Struct = ReadOnly.Duplicate(Sandbox->CreateStruct(), TEXT("ReadOnlyStruct"));
+
+			const FString Error = CaptureError([&]()
+			{
+				UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Blocked")));
+			});
+			TestTrue(TEXT("Read-only struct raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("Variable count unchanged"),
+				UUserDefinedStructToolset::ListVariables(Struct).Num(), DefaultVariableCount);
+		});
+
+		It(TEXT("adds a variable typed by a read-only struct to a writable struct"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UUserDefinedStruct* MemberType = ReadOnly.Duplicate(Sandbox->CreateStruct(), TEXT("ReadOnlyMemberType"));
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+
+			const FString Error = CaptureError([&]()
+			{
+				UUserDefinedStructToolset::AddStructVariable(Struct, MemberType, SpecNamed(TEXT("Nested")));
+			});
+			TestEqual(TEXT("No error"), Error, FString());
+			TestEqual(TEXT("Variable added"), FindVariable(Struct, TEXT("Nested")).Name, FString(TEXT("Nested")));
+
+			// Drop the reference before the read-only member type is discarded.
+			UUserDefinedStructToolset::RemoveVariable(Struct, TEXT("Nested"));
 		});
 	});
 }

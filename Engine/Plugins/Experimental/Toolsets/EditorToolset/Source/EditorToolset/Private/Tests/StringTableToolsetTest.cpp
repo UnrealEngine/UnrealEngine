@@ -9,6 +9,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
@@ -458,6 +459,22 @@ void FStringTableToolsetSpec::Define()
 
 			TestEqual(TEXT("Exact diff text (line numbers normalized, '\\r' stripped for cross-platform stability)"),
 				NormalizeDiffForComparison(Diff), Expected);
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to add an entry to a read-only table"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UStringTable* Table = ReadOnly.CreateAsset<UStringTable>(TEXT("ReadOnlyTable"));
+
+			const FString Error = CaptureError([&]()
+			{
+				UStringTableToolset::SetEntry(Table, TEXT("Key"), TEXT("Value"));
+			});
+			TestTrue(TEXT("Read-only table raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("No entries added"), UStringTableToolset::ListKeys(Table).Num(), 0);
 		});
 	});
 }

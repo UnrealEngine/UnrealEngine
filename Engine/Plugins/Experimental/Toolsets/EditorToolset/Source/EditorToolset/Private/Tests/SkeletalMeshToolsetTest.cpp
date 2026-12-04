@@ -8,12 +8,14 @@
 #include "Engine/StaticMesh.h"
 #include "Exporters/Exporter.h"
 #include "ImportTestHelpers.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshEditorSubsystem.h"
 #include "SkeletalMeshToolset.h"
@@ -787,6 +789,83 @@ void FSkeletalMeshToolsetSpec::Define()
 			TestTrue(TEXT("Raises the missing-skeleton error"), Error.Contains(TEXT("has no skeleton assigned")));
 			TestFalse(TEXT("Does not also raise the misleading bone-not-found error"),
 				Error.Contains(TEXT("not found")));
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to set a material on a read-only mesh and leaves it unchanged"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			USkeletalMesh* Mesh = ReadOnly.CreateAsset<USkeletalMesh>(TEXT("ReadOnlyMesh"));
+			FSkeletalMaterial Slot;
+			Slot.MaterialSlotName = TEXT("Slot");
+			Mesh->GetMaterials().Add(Slot);
+			UMaterialInterface* Material = LoadObject<UMaterialInterface>(
+				nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
+			if (!TestNotNull(TEXT("Material loaded"), Material))
+			{
+				return;
+			}
+
+			bool bResult = true;
+			const FString Error = CaptureError([&]()
+			{
+				bResult = USkeletalMeshToolset::SetMaterial(Mesh, TEXT("Slot"), Material);
+			});
+			TestFalse(TEXT("SetMaterial refused"), bResult);
+			TestTrue(TEXT("Reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+			TestNull(TEXT("Slot unchanged"), Mesh->GetMaterials()[0].MaterialInterface.Get());
+		});
+
+		It(TEXT("assigns a read-only material to a writable mesh"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UMaterialInstanceConstant* Material =
+				ReadOnly.CreateAsset<UMaterialInstanceConstant>(TEXT("ReadOnlyMaterial"));
+			USkeletalMesh* Mesh = Sandbox->CreateMeshCopy();
+			if (!TestNotNull(TEXT("Mesh copy created"), Mesh))
+			{
+				return;
+			}
+			const TArray<FString> Slots = USkeletalMeshToolset::GetMaterialSlots(Mesh);
+			if (!TestTrue(TEXT("At least one slot"), Slots.Num() > 0))
+			{
+				return;
+			}
+			UMaterialInterface* OriginalMaterial = Mesh->GetMaterials()[0].MaterialInterface;
+
+			bool bResult = false;
+			const FString Error = CaptureError([&]()
+			{
+				bResult = USkeletalMeshToolset::SetMaterial(Mesh, Slots[0], Material);
+			});
+			TestEqual(TEXT("No error"), Error, FString());
+			TestTrue(TEXT("Set succeeded"), bResult);
+			TestEqual(TEXT("Read-only material assigned"),
+				Mesh->GetMaterials()[0].MaterialInterface.Get(), static_cast<UMaterialInterface*>(Material));
+
+			USkeletalMeshToolset::SetMaterial(Mesh, Slots[0], OriginalMaterial);
+		});
+
+		It(TEXT("refuses to remove a socket that lives on a read-only skeleton"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			USkeleton* Skeleton = ReadOnly.CreateAsset<USkeleton>(TEXT("ReadOnlySkeleton"));
+			USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(Skeleton);
+			Socket->SocketName = TEXT("SkeletonSocket");
+			Skeleton->Sockets.Add(Socket);
+			USkeletalMesh* Mesh = NewObject<USkeletalMesh>(GetTransientPackage());
+			Mesh->SetSkeleton(Skeleton);
+
+			bool bResult = true;
+			const FString Error = CaptureError([&]()
+			{
+				bResult = USkeletalMeshToolset::RemoveSocket(Mesh, TEXT("SkeletonSocket"));
+			});
+			TestFalse(TEXT("RemoveSocket refused"), bResult);
+			TestTrue(TEXT("Reports the skeleton is read-only"), Error.Contains(TEXT("read-only")));
+			TestTrue(TEXT("Skeleton socket kept"), Skeleton->Sockets.Contains(Socket));
 		});
 	});
 }

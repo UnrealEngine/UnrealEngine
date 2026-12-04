@@ -6,6 +6,7 @@
 #include "Curves/SimpleCurve.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorToolsetHelpers.h"
 #include "Engine/CurveTable.h"
 #include "Factories/CSVImportFactory.h"
 #include "Factories/CurveTableFactory.h"
@@ -103,6 +104,10 @@ void UCurveTableToolset::AddRow(UCurveTable* CurveTable, const FString& RowName,
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(CurveTable))
+	{
+		return;
+	}
 	UDataTableFunctionLibrary::AddSimpleCurveToTable(CurveTable, RowFName);
 	if (DefaultValue.IsSet())
 	{
@@ -120,6 +125,10 @@ void UCurveTableToolset::RemoveRow(UCurveTable* CurveTable, const FString& RowNa
 	}
 	const FName RowFName(*RowName);
 	if (!RequireRowExists(CurveTable, RowFName))
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(CurveTable))
 	{
 		return;
 	}
@@ -141,6 +150,10 @@ void UCurveTableToolset::RenameRow(
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(CurveTable))
+	{
+		return;
+	}
 	UDataTableFunctionLibrary::RenameCurveTableRow(CurveTable, RowFName, NewRowFName);
 	RequireRowDoesntExist(CurveTable, RowFName);
 	RequireRowExists(CurveTable, NewRowFName);
@@ -157,6 +170,10 @@ bool UCurveTableToolset::AddKey(UCurveTable* CurveTable, const FString& RowName,
 	{
 		return false;
 	}
+	if (!UE::EditorToolset::RequireEditable(CurveTable))
+	{
+		return false;
+	}
 	return UDataTableFunctionLibrary::AddCurveTableKey(CurveTable, FName(*RowName), Key.Time, Key.Value);
 }
 
@@ -170,6 +187,10 @@ bool UCurveTableToolset::SetKeys(
 	}
 	const FName RowFName(*RowName);
 	if (!RequireRowExists(CurveTable, RowFName) || !RequireSimpleCurveMode(CurveTable))
+	{
+		return false;
+	}
+	if (!UE::EditorToolset::RequireEditable(CurveTable))
 	{
 		return false;
 	}

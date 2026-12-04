@@ -7,6 +7,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorToolsetHelpers.h"
 #include "Engine/DataTable.h"
 #include "Factories/CSVImportFactory.h"
 #include "Factories/DataTableFactory.h"
@@ -170,6 +171,10 @@ void UDataTableToolset::AddRows(UDataTable* DataTable, const TArray<FString>& Ro
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(DataTable))
+	{
+		return;
+	}
 	TArray<TSharedPtr<FJsonValue>> Rows;
 	if (!ReadTable(DataTable, Rows))
 	{
@@ -195,6 +200,10 @@ void UDataTableToolset::RemoveRows(UDataTable* DataTable, const TArray<FString>&
 		return;
 	}
 	if (!RequireNoDuplicateNames(RowNames, TEXT("remove")) || !RequireRowsExist(DataTable, RowNames))
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(DataTable))
 	{
 		return;
 	}
@@ -240,6 +249,11 @@ void UDataTableToolset::RenameRows(UDataTable* DataTable, const TMap<FString, FS
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("New row names already exist in the data table: %s."),
 			*FString::Join(Conflicts, TEXT(", "))));
+		return;
+	}
+
+	if (!UE::EditorToolset::RequireEditable(DataTable))
+	{
 		return;
 	}
 
@@ -382,6 +396,11 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 				TEXT("Properties not found in schema: %s"), *FString::Join(Invalid, TEXT(", "))));
 			return;
 		}
+	}
+
+	if (!UE::EditorToolset::RequireEditable(DataTable))
+	{
+		return;
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Rows;

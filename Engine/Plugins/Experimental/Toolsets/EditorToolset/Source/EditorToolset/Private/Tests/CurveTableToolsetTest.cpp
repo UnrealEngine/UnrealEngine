@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
@@ -530,6 +531,44 @@ void FCurveTableToolsetSpec::Define()
 			TestTrue(TEXT("Mentions added row"), Diff.Contains(TEXT("RowC")));
 			TestTrue(TEXT("Mentions old value of modified row"), Diff.Contains(TEXT("5")));
 			TestTrue(TEXT("Mentions new value of modified row"), Diff.Contains(TEXT("99")));
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to edit keys of a read-only table and leaves it unchanged"), [this]()
+		{
+			UCurveTable* Source = Sandbox->CreateTable();
+			if (!TestNotNull(TEXT("Table created"), Source))
+			{
+				return;
+			}
+			UCurveTableToolset::AddRow(Source, TEXT("Row"), TOptional<float>());
+			UCurveTableToolset::AddKey(Source, TEXT("Row"), MakeKey(0.0f, 1.0f));
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UCurveTable* Table = ReadOnly.Duplicate(Source, TEXT("ReadOnlyTable"));
+
+			bool bResult = true;
+			FString Error = CaptureError([&]()
+			{
+				bResult = UCurveTableToolset::AddKey(Table, TEXT("Row"), MakeKey(1.0f, 2.0f));
+			});
+			TestFalse(TEXT("AddKey refused"), bResult);
+			TestTrue(TEXT("AddKey reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+
+			bResult = true;
+			Error = CaptureError([&]()
+			{
+				bResult = UCurveTableToolset::SetKeys(Table, TEXT("Row"), {MakeKey(2.0f, 3.0f)});
+			});
+			TestFalse(TEXT("SetKeys refused"), bResult);
+			TestTrue(TEXT("SetKeys reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+
+			const TArray<FSimpleCurveKey> Keys = UCurveTableToolset::GetKeys(Table, TEXT("Row"));
+			if (TestEqual(TEXT("Keys unchanged"), Keys.Num(), 1))
+			{
+				TestEqual(TEXT("Key value unchanged"), Keys[0].Value, 1.0f);
+			}
 		});
 	});
 }

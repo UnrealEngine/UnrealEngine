@@ -24,6 +24,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
@@ -1003,6 +1004,34 @@ void FMaterialToolsetSpec::Define()
 			TestNull(
 				TEXT("Connected"),
 				UMaterialEditingLibrary::GetMaterialPropertyInputNode(Material, MP_Roughness));
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("AddExpression refuses a read-only Material and leaves its graph unchanged"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnlyFolder;
+			UMaterial* Material = ReadOnlyFolder.Duplicate(Sandbox->CreateMaterial(), TEXT("ReadOnlyMat"));
+			const int32 OriginalCount = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::AddExpression(Material, UMaterialExpressionConstant::StaticClass());
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("Expression count"), Material->GetPartial<FMaterialBuildData>().GetExpressions().Num(), OriginalCount);
+		});
+
+		It(TEXT("DeleteParameterGroup refuses a read-only MaterialFunction before looking up the group"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnlyFolder;
+			UMaterialFunction* Function = ReadOnlyFolder.Duplicate(Sandbox->CreateFunction(), TEXT("ReadOnlyFunc"));
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialToolset::DeleteParameterGroup(Function, TEXT("MissingGroup"));
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("read-only")));
+			TestFalse(TEXT("Does not report the group lookup"), Error.Contains(TEXT("not found")));
 		});
 	});
 }

@@ -9,6 +9,7 @@
 #include "MaterialAssetSandbox.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
@@ -358,6 +359,42 @@ void FMaterialInstanceToolsetSpec::Define()
 			TestEqual(
 				TEXT("Scalar value"),
 				UMaterialInstanceToolset::GetScalarParameter(Instance, TEXT("TestScalar")), 0.25f);
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("SetScalarParameter refuses a read-only instance and leaves its value unchanged"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnlyFolder;
+			UMaterial* Parent = Sandbox->CreateMaterialWithParams();
+			UMaterialInstanceConstant* Source = Sandbox->CreateInstance(Parent);
+			UMaterialInstanceToolset::SetScalarParameter(Source, TEXT("TestScalar"), 0.25f);
+			UMaterialInstanceConstant* Instance = ReadOnlyFolder.Duplicate(Source, TEXT("ReadOnlyInst"));
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialInstanceToolset::SetScalarParameter(Instance, TEXT("TestScalar"), 0.75f);
+			});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("Scalar value"),
+				UMaterialInstanceToolset::GetScalarParameter(Instance, TEXT("TestScalar")), 0.25f);
+		});
+
+		It(TEXT("SetParent accepts a read-only parent for a writable instance"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnlyFolder;
+			UMaterial* Parent = Sandbox->CreateMaterialWithParams();
+			UMaterial* ReadOnlyParent = ReadOnlyFolder.Duplicate(Parent, TEXT("ReadOnlyParent"));
+			UMaterialInstanceConstant* Instance = Sandbox->CreateInstance(Parent);
+			const FString Error = CaptureError([&]()
+			{
+				UMaterialInstanceToolset::SetParent(Instance, ReadOnlyParent);
+			});
+			TestEqual(TEXT("Does not raise"), Error, FString());
+			TestEqual(TEXT("Parent assigned"), Instance->Parent.Get(), static_cast<UMaterialInterface*>(ReadOnlyParent));
+			// Re-parent before the read-only copy is discarded at scope exit.
+			UMaterialInstanceToolset::SetParent(Instance, Parent);
+			FAssetCompilingManager::Get().FinishAllCompilation();
 		});
 	});
 }

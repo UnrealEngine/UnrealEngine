@@ -5,6 +5,7 @@
 #include "UObject/Package.h"
 
 #include "Engine/UserDefinedEnum.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "UserDefinedEnumToolset.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -324,6 +325,24 @@ void FUserDefinedEnumToolsetSpec::Define()
 				UUserDefinedEnumToolset::SetBitflags(nullptr, true);
 			});
 			TestTrue(TEXT("Null enum raises"), Error.Contains(TEXT("must not be null")));
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to add an enumerator to a read-only enum"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UUserDefinedEnum* Source = Sandbox->CreateEnum();
+			UUserDefinedEnumToolset::AddEnumerator(Source, TEXT("First"));
+			UUserDefinedEnum* Enum = ReadOnly.Duplicate(Source, TEXT("ReadOnlyEnum"));
+
+			const FString Error = CaptureError([&]()
+			{
+				UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Second"));
+			});
+			TestTrue(TEXT("Read-only enum raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("Enumerator count unchanged"), UUserDefinedEnumToolset::GetEnumerators(Enum).Num(), 1);
 		});
 	});
 }

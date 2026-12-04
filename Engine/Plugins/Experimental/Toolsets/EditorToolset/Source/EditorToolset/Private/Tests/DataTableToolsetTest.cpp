@@ -14,6 +14,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -974,6 +975,29 @@ void FDataTableToolsetSpec::Define()
 
 			TestEqual(TEXT("Exact diff text (line numbers normalized, '\\r' stripped for cross-platform stability)"),
 				NormalizeDiffForComparison(Diff), Expected);
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to edit rows of a read-only table and leaves it unchanged"), [this]()
+		{
+			UDataTable* Source = Sandbox->CreateTable();
+			if (!TestNotNull(TEXT("Table created"), Source))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Source, {TEXT("RowA")});
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			UDataTable* Table = ReadOnly.Duplicate(Source, TEXT("ReadOnlyTable"));
+
+			FString Error = CaptureError([&]() { UDataTableToolset::AddRows(Table, {TEXT("RowB")}); });
+			TestTrue(TEXT("AddRows reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+			Error = CaptureError([&]() { UDataTableToolset::RemoveRows(Table, {TEXT("RowA")}); });
+			TestTrue(TEXT("RemoveRows reports the asset is read-only"), Error.Contains(TEXT("read-only")));
+			const TArray<FString> Rows = UDataTableToolset::ListRows(Table);
+			TestEqual(TEXT("Row count unchanged"), Rows.Num(), 1);
+			TestTrue(TEXT("Row kept"), Rows.Contains(TEXT("RowA")));
 		});
 	});
 }

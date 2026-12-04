@@ -4,6 +4,7 @@
 
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
+#include "EditorToolsetHelpers.h"
 #include "Factories/CurveFactory.h"
 #include "Factories/CurveLinearColorAtlasFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -145,6 +146,11 @@ void UCurveAtlasToolset::SetGradients(
 				*Gradients[Index]->GetName(), FirstIndex, Index));
 			return;
 		}
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Atlas))
+	{
+		return;
 	}
 
 	Atlas->Modify();
@@ -316,6 +322,11 @@ void UCurveAtlasToolset::SetColorStops(
 		return;
 	}
 
+	if (!UE::EditorToolset::RequireEditable(Gradient))
+	{
+		return;
+	}
+
 	Gradient->Modify();
 	for (int32 Channel = 0; Channel < NumColorChannels; ++Channel)
 	{
@@ -388,6 +399,11 @@ void UCurveAtlasToolset::SetAlphaStops(
 		return;
 	}
 
+	if (!UE::EditorToolset::RequireEditable(Gradient))
+	{
+		return;
+	}
+
 	Gradient->Modify();
 	RebuildChannel(ChannelCurve(Gradient, EColorCurveChannel::Alpha), Times, Values, InterpModes);
 	NotifyGradientChanged(Gradient);
@@ -427,6 +443,11 @@ void UCurveAtlasToolset::SetChannelKeys(
 
 	// FRichCurve::SetKeys assumes its input is sorted and does not check.
 	if (!ValidateStrictlyIncreasing(Times))
+	{
+		return;
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Gradient))
 	{
 		return;
 	}

@@ -33,6 +33,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "StaticMeshCompiler.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Subsystems/EditorAssetSubsystem.h"
@@ -151,6 +152,10 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 	FString OriginalLevel;
 
 	TArray<TStrongObjectPtr<AActor>> SpawnedActors;
+
+	// Released at the end of AfterEach, once the test's level is unloaded: deleting a data layer asset
+	// while a level that uses it is still loaded leaves that level failing map check.
+	TUniquePtr<UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder> ReadOnlyFolder;
 
 	// Captures the error raised by a tool call, or empty if none was raised.
 	FString CaptureError(TFunction<void()> Body)
@@ -762,6 +767,8 @@ void FLevelToolsetSpec::Define()
 				Les()->LoadLevel(OriginalLevel, ELevelEditorUnsavedChangesPolicy::Discard);
 			}
 		}
+
+		ReadOnlyFolder.Reset();
 	});
 
 	BeforeAll([this]()
@@ -2218,12 +2225,11 @@ void FLevelToolsetSpec::Define()
 			{
 				return;
 			}
-			AddExpectedErrorPlain(TEXT("contains a null actor"));
 			const FString Error = CaptureError([&]()
 			{
 				ULevelToolset::ReplaceActorsWithClass({Actor, nullptr}, APointLight::StaticClass());
 			});
-			TestTrue(TEXT("Raises"), Error.Contains(TEXT("Failed to replace")));
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("null or has been destroyed")));
 		});
 
 		It(TEXT("raises when the same actor is listed more than once"), [this]()
@@ -3932,6 +3938,36 @@ void FLevelToolsetSpec::Define()
 			ByOtherLayer.Name = Name;
 			ByOtherLayer.DataLayer = OtherLayerPath;
 			TestEqual(TEXT("A layer it is not assigned to does not match"), ULevelToolset::FindActors(ByOtherLayer).Num(), 0);
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("data layer assignment accepts a read-only data layer asset for a writable actor"), [this]()
+		{
+			MakeWPLevel(TEXT("DLReadOnlyLayerLevel"));
+			ReadOnlyFolder = MakeUnique<UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder>();
+			UDataLayerAsset* Layer = ReadOnlyFolder->CreateAsset<UDataLayerAsset>(TEXT("ReadOnlyLayer"));
+			Layer->SetType(EDataLayerType::Runtime);
+			const FString AssetPath = Layer->GetPackage()->GetName();
+			if (!TestFalse(TEXT("Data layer is read-only"), UToolsetLibrary::IsObjectWritable(Layer)))
+			{
+				return;
+			}
+			AActor* Actor = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("DLReadOnlyLayerMember"), FTransform());
+			if (!TestNotNull(TEXT("Actor created"), Actor))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+
+			const FString AddError = CaptureError([&Actor, &AssetPath]() { ULevelToolset::AddActorsToDataLayer({Actor}, AssetPath); });
+			TestEqual(TEXT("Add does not raise"), AddError, FString());
+			TestEqual(TEXT("Assigned"), ULevelToolset::GetActorsInDataLayer(AssetPath).Num(), 1);
+
+			const FString RemoveError = CaptureError([&Actor, &AssetPath]() { ULevelToolset::RemoveActorsFromDataLayer({Actor}, AssetPath); });
+			TestEqual(TEXT("Remove does not raise"), RemoveError, FString());
+			TestEqual(TEXT("Unassigned"), ULevelToolset::GetActorsInDataLayer(AssetPath).Num(), 0);
 		});
 	});
 

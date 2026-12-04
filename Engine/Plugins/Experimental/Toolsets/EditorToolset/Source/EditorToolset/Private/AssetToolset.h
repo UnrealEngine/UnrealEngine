@@ -58,6 +58,10 @@ struct FAssetSearchFilter
 	UPROPERTY()
 	TOptional<bool> bEditorOnly;
 
+	/** If set, only return assets that are not read-only in this project. */
+	UPROPERTY()
+	bool bWritableOnly = false;
+
 	/** The maximum number of results to return, or 0 for no limit. */
 	UPROPERTY()
 	int32 MaxResults = 100;

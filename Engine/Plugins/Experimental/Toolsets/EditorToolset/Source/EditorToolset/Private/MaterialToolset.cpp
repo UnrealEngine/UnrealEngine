@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorToolsetHelpers.h"
 #include "Factories/MaterialFactoryNew.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Factories/MaterialParameterCollectionFactoryNew.h"
@@ -28,9 +29,13 @@ namespace
 	// UMaterialEditingLibrary edits graphs without calling Modify(), so nothing it changes
 	// reaches the transaction buffer. Record the graph's owner, whose Modify() also records the
 	// editor-only data holding its expressions and property inputs, and every expression before
-	// a library edit, so the edit can be undone.
-	void ModifyGraph(UObject* MaterialOrFunction)
+	// a library edit, so the edit can be undone. Returns false, having raised, if the owner is not editable.
+	bool ModifyGraph(UObject* MaterialOrFunction)
 	{
+		if (!UE::EditorToolset::RequireEditable(MaterialOrFunction))
+		{
+			return false;
+		}
 		TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
 		if (UMaterial* Material = Cast<UMaterial>(MaterialOrFunction))
 		{
@@ -49,6 +54,7 @@ namespace
 				Expression->Modify();
 			}
 		}
+		return true;
 	}
 }
 
@@ -129,7 +135,10 @@ UMaterialExpression* UMaterialToolset::AddExpression(UObject* MaterialOrFunction
 		return nullptr;
 	}
 
-	ModifyGraph(MaterialOrFunction);
+	if (!ModifyGraph(MaterialOrFunction))
+	{
+		return nullptr;
+	}
 	const TSubclassOf<UMaterialExpression> TypedClass = ExpressionClass;
 	const TOptional<UMaterialExpression*> Dispatched = Dispatch<UMaterialExpression*>(
 		MaterialOrFunction,
@@ -163,7 +172,10 @@ void UMaterialToolset::DeleteExpression(UObject* MaterialOrFunction, UMaterialEx
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Expression must not be null."));
 		return;
 	}
-	ModifyGraph(MaterialOrFunction);
+	if (!ModifyGraph(MaterialOrFunction))
+	{
+		return;
+	}
 	if (!DispatchVoid(MaterialOrFunction,
 		[Expression](UMaterial* Material) { UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression); },
 		[Expression](UMaterialFunction* Function) { UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(Function, Expression); }))
@@ -180,7 +192,10 @@ TArray<UMaterialExpression*> UMaterialToolset::GetExpressions(UObject* MaterialO
 
 void UMaterialToolset::LayoutExpressions(UObject* MaterialOrFunction)
 {
-	ModifyGraph(MaterialOrFunction);
+	if (!ModifyGraph(MaterialOrFunction))
+	{
+		return;
+	}
 	if (!DispatchVoid(MaterialOrFunction,
 		[](UMaterial* Material) { UMaterialEditingLibrary::LayoutMaterialExpressions(Material); },
 		[](UMaterialFunction* Function) { UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function); }))
@@ -293,7 +308,10 @@ void UMaterialToolset::ConnectExpressions(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("FromExpression and ToExpression must not be null."));
 		return;
 	}
-	ModifyGraph(ToExpression->GetOuter());
+	if (!ModifyGraph(ToExpression->GetOuter()))
+	{
+		return;
+	}
 	const bool bConnected = UMaterialEditingLibrary::ConnectMaterialExpressions(
 		FromExpression, FromOutputName, ToExpression, ToInputName);
 	if (!bConnected)
@@ -315,7 +333,10 @@ void UMaterialToolset::DisconnectExpressions(UMaterialExpression* ToExpression, 
 		UKismetSystemLibrary::RaiseScriptError(TEXT("ToExpression must not be null."));
 		return;
 	}
-	ModifyGraph(ToExpression->GetOuter());
+	if (!ModifyGraph(ToExpression->GetOuter()))
+	{
+		return;
+	}
 	const bool bDisconnected = UMaterialEditingLibrary::DisconnectMaterialExpressions(ToExpression, ToInputName);
 	if (!bDisconnected)
 	{
@@ -398,7 +419,10 @@ void UMaterialToolset::ConnectToOutput(UMaterialExpression* Expression, const FS
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Expression must not be null."));
 		return;
 	}
-	ModifyGraph(Expression->GetOuter());
+	if (!ModifyGraph(Expression->GetOuter()))
+	{
+		return;
+	}
 	const bool bConnected = UMaterialEditingLibrary::ConnectMaterialProperty(Expression, OutputName, MaterialProperty);
 	if (!bConnected)
 	{
@@ -419,7 +443,10 @@ void UMaterialToolset::DisconnectFromOutput(UMaterial* Material, EMaterialProper
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
 		return;
 	}
-	ModifyGraph(Material);
+	if (!ModifyGraph(Material))
+	{
+		return;
+	}
 	const bool bDisconnected = UMaterialEditingLibrary::DisconnectMaterialProperty(Material, MaterialProperty);
 	if (!bDisconnected)
 	{
@@ -439,7 +466,10 @@ void UMaterialToolset::DeleteUnusedExpressions(UMaterial* Material)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
 		return;
 	}
-	ModifyGraph(Material);
+	if (!ModifyGraph(Material))
+	{
+		return;
+	}
 	UMaterialEditingLibrary::DeleteUnusedExpressions(Material);
 	RefreshEditor(Material);
 }
@@ -555,7 +585,10 @@ TArray<FString> UMaterialToolset::LocalizeCompileErrors(const TArray<FString>& E
 
 TOptional<bool> UMaterialToolset::RenameGroup(UObject* MaterialOrFunction, const FString& OldName, const FString& NewName)
 {
-	ModifyGraph(MaterialOrFunction);
+	if (!ModifyGraph(MaterialOrFunction))
+	{
+		return {};
+	}
 	return Dispatch<bool>(
 		MaterialOrFunction,
 		[&OldName, &NewName](UMaterial* Material)

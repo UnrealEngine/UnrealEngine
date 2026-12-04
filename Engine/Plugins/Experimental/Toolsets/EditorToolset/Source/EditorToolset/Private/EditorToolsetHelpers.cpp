@@ -30,6 +30,7 @@
 #include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 namespace UE::EditorToolset
 {
@@ -83,6 +84,11 @@ namespace UE::EditorToolset
 
 	bool RequireEditable(UObject* Object)
 	{
+		if (!UToolsetLibrary::ValidateObjectWritable(Object))
+		{
+			return false;
+		}
+
 		AActor* Actor = Cast<AActor>(Object);
 		if (!Actor)
 		{

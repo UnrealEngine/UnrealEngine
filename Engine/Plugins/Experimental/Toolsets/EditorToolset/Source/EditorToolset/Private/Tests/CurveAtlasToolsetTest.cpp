@@ -7,6 +7,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "CurveAtlasToolset.h"
+#include "ReadOnlyAssetTestHelpers.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -1183,6 +1184,43 @@ void FCurveAtlasToolsetSpec::Define()
 				UCurveAtlasToolset::SampleGradient(nullptr, 0.0f);
 			});
 			TestTrue(TEXT("Null gradient raises"), Error.Contains(TEXT("Gradient must not be null")));
+		});
+	});
+
+	Describe(TEXT("read-only assets"), [this]()
+	{
+		It(TEXT("refuses to edit a read-only gradient and leaves it unchanged"), [this]()
+		{
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			FCurveAssetSandbox Sandbox;
+			UCurveLinearColor* Gradient = ReadOnly.Duplicate(Sandbox.CreateRamp(), TEXT("ReadOnlyRamp"));
+
+			const FString Error = CaptureError([&]()
+			{
+				UCurveAtlasToolset::SetColorStops(Gradient, {
+					FCurveAssetSandbox::MakeStop(0.0f, FLinearColor::White),
+					FCurveAssetSandbox::MakeStop(1.0f, FLinearColor::White),
+				});
+			});
+			TestTrue(TEXT("Read-only gradient raises"), Error.Contains(TEXT("read-only")));
+			TestEqual(TEXT("Gradient still starts black"),
+				UCurveAtlasToolset::SampleGradient(Gradient, 0.0f).R, 0.0f, 0.001f);
+		});
+
+		It(TEXT("adds a read-only gradient to a writable atlas"), [this]()
+		{
+			// Declared first so the sandbox detaches its atlases before the read-only gradient goes away.
+			UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder ReadOnly;
+			FCurveAssetSandbox Sandbox;
+			UCurveLinearColorAtlas* Atlas = Sandbox.CreateAtlas();
+			UCurveLinearColor* Gradient = ReadOnly.Duplicate(Sandbox.CreateRamp(), TEXT("ReadOnlyRamp"));
+
+			const FString Error = CaptureError([&]()
+			{
+				UCurveAtlasToolset::AddGradient(Atlas, Gradient);
+			});
+			TestEqual(TEXT("No error"), Error, FString());
+			TestTrue(TEXT("Gradient is in the atlas"), UCurveAtlasToolset::GetGradients(Atlas).Contains(Gradient));
 		});
 	});
 }

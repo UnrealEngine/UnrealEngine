@@ -5,6 +5,7 @@
 #include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
+#include "EditorToolsetHelpers.h"
 #include "Factories/StructureFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/StructureEditorUtils.h"
@@ -35,6 +36,10 @@ void UUserDefinedStructToolset::SetTooltip(UUserDefinedStruct* Struct, const FSt
 	if (!Struct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
 		return;
 	}
 	if (FStructureEditorUtils::GetTooltip(Struct) == Tooltip)
@@ -147,6 +152,10 @@ void UUserDefinedStructToolset::RemoveVariable(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
+		return;
+	}
 	FGuid Guid;
 	if (!RequireVariableGuid(Struct, VariableName, Guid))
 	{
@@ -173,6 +182,10 @@ void UUserDefinedStructToolset::RenameVariable(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("New variable name must not be empty."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
+		return;
+	}
 	FGuid Guid;
 	if (!RequireVariableGuid(Struct, OldName, Guid)
 		|| !RequireUniqueVariableName(Struct, NewName))
@@ -191,6 +204,10 @@ void UUserDefinedStructToolset::SetVariableDefaultValue(
 	if (!Struct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
 		return;
 	}
 	FGuid Guid;
@@ -217,6 +234,10 @@ void UUserDefinedStructToolset::SetVariableTooltip(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
+		return;
+	}
 	FGuid Guid;
 	if (!RequireVariableGuid(Struct, VariableName, Guid))
 	{
@@ -237,6 +258,10 @@ void UUserDefinedStructToolset::SetVariableEditableOnInstance(
 	if (!Struct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
 		return;
 	}
 	FGuid Guid;
@@ -260,6 +285,10 @@ void UUserDefinedStructToolset::SetVariableSaveGame(
 	if (!Struct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Struct must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
 		return;
 	}
 	FGuid Guid;
@@ -292,6 +321,10 @@ void UUserDefinedStructToolset::MoveVariable(
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			TEXT("VariableName and RelativeToName must differ."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Struct))
+	{
 		return;
 	}
 	FGuid MoveGuid;
@@ -462,6 +495,11 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 		return;
 	}
 	if (!RequireUniqueVariableName(Struct, Spec.Name))
+	{
+		return;
+	}
+
+	if (!UE::EditorToolset::RequireEditable(Struct))
 	{
 		return;
 	}

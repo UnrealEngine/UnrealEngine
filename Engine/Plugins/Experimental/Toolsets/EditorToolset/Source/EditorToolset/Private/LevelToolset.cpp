@@ -1589,6 +1589,13 @@ TArray<FActorDesc> ULevelToolset::GetActorsInDataLayer(const FString& AssetPath)
 
 void ULevelToolset::AddActorsToDataLayer(const TArray<AActor*>& Actors, const FString& AssetPath)
 {
+	for (AActor* Actor : Actors)
+	{
+		if (!UE::EditorToolset::RequireEditable(Actor))
+		{
+			return;
+		}
+	}
 	UDataLayerInstance* Instance = ResolveOrCreateInstance(AssetPath);
 	if (!Instance)
 	{
@@ -1599,6 +1606,13 @@ void ULevelToolset::AddActorsToDataLayer(const TArray<AActor*>& Actors, const FS
 
 void ULevelToolset::RemoveActorsFromDataLayer(const TArray<AActor*>& Actors, const FString& AssetPath)
 {
+	for (AActor* Actor : Actors)
+	{
+		if (!UE::EditorToolset::RequireEditable(Actor))
+		{
+			return;
+		}
+	}
 	UDataLayerInstance* Instance = RequireDataLayerInstance(AssetPath);
 	if (!Instance)
 	{

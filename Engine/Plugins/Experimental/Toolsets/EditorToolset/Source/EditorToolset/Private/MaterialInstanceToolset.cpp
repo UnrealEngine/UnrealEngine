@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorToolsetHelpers.h"
 #include "Engine/Texture.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -82,6 +83,10 @@ void UMaterialInstanceToolset::SetScalarParameter(UMaterialInstanceConstant* Ins
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
+	{
+		return;
+	}
 	// UMaterialEditingLibrary's instance mutators do not call Modify(), so record the
 	// instance here or the edit cannot be undone.
 	Instance->Modify();
@@ -102,6 +107,10 @@ FLinearColor UMaterialInstanceToolset::GetVectorParameter(UMaterialInstanceConst
 void UMaterialInstanceToolset::SetVectorParameter(UMaterialInstanceConstant* Instance, const FString& Name, FLinearColor Value)
 {
 	if (!RequireParameter(Instance, Name, EMaterialInstanceParameterType::Vector))
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
 	{
 		return;
 	}
@@ -126,6 +135,10 @@ void UMaterialInstanceToolset::SetTextureParameter(UMaterialInstanceConstant* In
 	{
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
+	{
+		return;
+	}
 	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(Instance, FName(*Name), Value);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
@@ -144,6 +157,10 @@ bool UMaterialInstanceToolset::GetStaticSwitchParameter(UMaterialInstanceConstan
 void UMaterialInstanceToolset::SetStaticSwitchParameter(UMaterialInstanceConstant* Instance, const FString& Name, bool Value)
 {
 	if (!RequireParameter(Instance, Name, EMaterialInstanceParameterType::StaticSwitch))
+	{
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
 	{
 		return;
 	}
@@ -168,6 +185,10 @@ void UMaterialInstanceToolset::SetParent(UMaterialInstanceConstant* Instance, UM
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
+	{
+		return;
+	}
 	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceParent(Instance, Parent);
 	Instance->MarkPackageDirty();
@@ -181,6 +202,10 @@ void UMaterialInstanceToolset::ClearParameters(UMaterialInstanceConstant* Instan
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
+	{
+		return;
+	}
 	Instance->Modify();
 	UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(Instance);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
@@ -192,6 +217,10 @@ void UMaterialInstanceToolset::SetParameterOverride(UMaterialInstanceConstant* I
 	if (!Instance)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Instance))
+	{
 		return;
 	}
 	// SetMaterialInstanceParameterOverride internally runs UpdateMaterialInstance +

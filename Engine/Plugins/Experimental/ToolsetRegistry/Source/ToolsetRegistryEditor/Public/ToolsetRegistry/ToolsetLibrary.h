@@ -308,7 +308,7 @@ public:
 	 * root plus the content mount of every enabled plugin that has content, including engine plugins.
 	 *
 	 * @param bRequireVisible Exclude roots that fail the folder-visibility permission list.
-	 * @return The asset content root paths, e.g. ["/Game/", "/MyPlugin/"].
+	 * @return The asset content root paths, project root first and each listed once, e.g. ["/Game/", "/MyPlugin/"].
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API TArray<FString> GetAssetContentRoots(bool bRequireVisible = false);
@@ -345,6 +345,28 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool IsPathWritable(const FString& Path);
+
+	/*
+	 * Returns whether Object is valid and the asset that owns it is not read-only in the Content Browser.
+	 * Objects in transient, temp, PIE or native packages are always writable. Never raises.
+	 *
+	 * @param Object An asset or a sub-object of one.
+	 * @return False if Object is null or destroyed, or its owning asset is read-only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool IsObjectWritable(const UObject* Object);
+
+	/*
+	 * Like IsObjectWritable, but raises a script error saying why Object was refused.
+	 *
+	 * @param Object The asset, or a sub-object of one, that is about to be modified.
+	 * @return True if Object can be edited; false if it was rejected (and a script error raised).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool ValidateObjectWritable(const UObject* Object);
+
+	/** Native validation without publishing a script error. */
+	static UE_API bool TryValidateObjectWritable(const UObject* Object, FString& OutError);
 
 	/*
 	 * Resolves Path to its real content path: collapses ".." and translates a Content Browser

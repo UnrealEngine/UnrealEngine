@@ -364,7 +364,8 @@ namespace
 				{
 					continue;
 				}
-				if (!IAssetTools::Get().IsAssetVisible(AssetDataItem))
+				if (!IAssetTools::Get().IsAssetVisible(AssetDataItem) ||
+					(Filter.bWritableOnly && IAssetTools::Get().IsAssetReadOnly(AssetDataItem)))
 				{
 					continue;
 				}
