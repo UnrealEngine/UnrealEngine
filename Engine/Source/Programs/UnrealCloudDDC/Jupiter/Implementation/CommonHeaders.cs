@@ -14,6 +14,8 @@ namespace Jupiter.Implementation
 
 		public const string InlinePayloadHash = "X-Jupiter-InlinePayloadHash";
 
+		public const string ExecutingJob = "X-Jupiter-ExecutingJob";
+
 		public const string AllowOverwrite = "X-Jupiter-Allow-Overwrite";
 		public const string ForceDataStore = "X-Jupiter-Force-DataStore";
 		public const string ForceConsistentRead = "X-Jupiter-Force-Consistent-Read";
