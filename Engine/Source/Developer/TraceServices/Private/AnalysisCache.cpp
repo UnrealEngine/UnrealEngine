@@ -18,6 +18,7 @@
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "TraceServices/Containers/Allocators.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAnalysisCache, Log, All);
 
@@ -25,8 +26,9 @@ namespace TraceServices
 {
 
 //////////////////////////////////////////////////////////////////////
-FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
+FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath, ILinearAllocator& InAllocator)
 	: CacheFilePath(FilePath)
+	, Allocator(InAllocator)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -132,6 +134,14 @@ void FAnalysisCache::FFileContents::EnterTransientMode()
 }
 
 //////////////////////////////////////////////////////////////////////
+uint8* FAnalysisCache::FFileContents::AllocateUserData()
+{
+	uint8* UserData = static_cast<uint8*>(Allocator.Allocate(UserDataSize));
+	FMemory::Memzero(UserData, UserDataSize);
+	return UserData;
+}
+
+//////////////////////////////////////////////////////////////////////
 FCacheId FAnalysisCache::FFileContents::GetId(const TCHAR* Name, uint16 Flags)
 {
 	const FIndexEntry* Entry = Algo::FindByPredicate(IndexEntries, [Name](const FIndexEntry& Entry){ return Entry.Name.Equals(Name); });
@@ -146,6 +156,7 @@ FCacheId FAnalysisCache::FFileContents::GetId(const TCHAR* Name, uint16 Flags)
 	NewEntry.Name = Name;
 	NewEntry.Id = NewId;
 	NewEntry.Flags = uint32(Flags);
+	NewEntry.UserData = AllocateUserData();
 	return NewId;
 }
 
@@ -204,7 +215,7 @@ void FAnalysisCache::FFileContents::SaveVersion1Index(FCbWriter& Writer)
 		Writer << ANSITEXTVIEW("N") << Entry.Name;
 		Writer << ANSITEXTVIEW("I") << Entry.Id;
 		Writer << ANSITEXTVIEW("F") << Entry.Flags;
-		Writer.AddBinary(ANSITEXTVIEW("UD"), &Entry.UserData, UserDataSize);
+		Writer.AddBinary(ANSITEXTVIEW("UD"), Entry.UserData, UserDataSize);
 		Writer.EndObject();
 	}
 	Writer.EndArray();
@@ -341,7 +352,8 @@ void FAnalysisCache::FFileContents::LoadVersion1Index(const FCbPackage& Package)
 		Entry.Name = FString(NameView);
 		Entry.Id = Id;
 		Entry.Flags = Flags;
-		FMutableMemoryView UserDataDst(&Entry.UserData, UserDataSize);
+		Entry.UserData = AllocateUserData();
+		FMutableMemoryView UserDataDst(Entry.UserData, UserDataSize);
 		FMutableMemoryView Remainder = UserDataDst.CopyFrom(UserData);
 		check(Remainder.GetSize() == 0);
 	}
@@ -539,7 +551,7 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForRead()
 }
 
 //////////////////////////////////////////////////////////////////////
-FAnalysisCache::FAnalysisCache(const TCHAR* Path)
+FAnalysisCache::FAnalysisCache(const TCHAR* Path, ILinearAllocator& Allocator)
 	: Stats()
 {
 	// Find the cache file path.
@@ -548,7 +560,7 @@ FAnalysisCache::FAnalysisCache(const TCHAR* Path)
 	// We expect to receive the full path to the session file
 	FString CacheFilePath(Path);
 	CacheFilePath = FPaths::SetExtension(CacheFilePath, TEXT(".ucache"));
-	Contents = MakeUnique<FFileContents>(*CacheFilePath);
+	Contents = MakeUnique<FFileContents>(*CacheFilePath, Allocator);
 
 	// Build a dictionary of number of blocks per cache id.
 	for (const FFileContents::FBlockEntry& Block : Contents->Blocks)

@@ -15,12 +15,13 @@ class FCbPackage;
 namespace TraceServices {
 
 class IAnalysisSession;
+class ILinearAllocator;
 	
 //////////////////////////////////////////////////////////////////////
 class FAnalysisCache : public IAnalysisCache
 {
 public:
-	explicit FAnalysisCache(const TCHAR* Path);
+	FAnalysisCache(const TCHAR* Path, ILinearAllocator& Allocator);
 	virtual ~FAnalysisCache() override;
 
 	virtual FCacheId GetCacheId(const TCHAR* Name, uint16 Flags) override;
@@ -52,7 +53,7 @@ private:
 		// Number of bytes allocated for user data (per named entry)
 		static constexpr uint32 UserDataSize = 64;
 
-		explicit FFileContents(const TCHAR* FilePath);
+		FFileContents(const TCHAR* FilePath, ILinearAllocator& InAllocator);
 		~FFileContents();
 		FCacheId GetId(const TCHAR* Name, uint16 Flags);
 		FMutableMemoryView GetUserData(FCacheId Id);
@@ -69,7 +70,7 @@ private:
 			FString Name;
 			uint32 Id;
 			uint32 Flags;
-			uint8 UserData[UserDataSize];
+			uint8* UserData;
 		};
 		
 		struct FBlockEntry
@@ -86,6 +87,7 @@ private:
 		TUniquePtr<IFileHandle> CacheFile;
 		// Opened on construction and held for the lifetime of the session so no other session can write to the file.
 		TUniquePtr<IFileHandle> CacheFileWrite;
+		ILinearAllocator& Allocator;
 		TArray<FIndexEntry> IndexEntries;
 		TArray<FBlockEntry> Blocks;
 		// When this is set blocks or table of contents are never written.
@@ -100,6 +102,7 @@ private:
 	private:
 		static uint32 ReadHeader(IFileHandle* File);
 		static bool WriteHeader(IFileHandle* File, uint32 Version);
+		uint8* AllocateUserData();
 		void EnterTransientMode();
 		void LoadVersion1Index(const FCbPackage& Package);
 		void SaveVersion1Index(FCbWriter& Writer);

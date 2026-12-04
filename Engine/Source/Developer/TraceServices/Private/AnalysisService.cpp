@@ -129,7 +129,7 @@ FAnalysisSession::FAnalysisSession(uint32 InTraceId, const TCHAR* SessionName, T
 	, DurationSeconds(0.0)
 	, Allocator(32 << 20)
 	, StringStore(Allocator)
-	, Cache(*Name)
+	, Cache(*Name, Allocator)
 	, DataStream(MoveTemp(InDataStream))
 {
 }
