@@ -4,6 +4,7 @@
 
 #include "Assets/AssetTypes.h"
 #include "Component.h"
+#include "Containers/ArrayView.h"
 #include "Misc/NotNull.h"
 #include "PlaybackPresentation.h"
 #include "Templates/UniquePtr.h"
@@ -26,6 +27,7 @@ namespace verse
 {
 	class entity;
 	class metasound;
+	class player;
 	class sound_component;
 	class transform_component;
 
@@ -73,6 +75,15 @@ namespace verse
 		COMPONENT_API virtual void Stop();
 		// End: playable interface
 
+		/**
+		 * Starts this sound, presented on the machines of the players Players names and on no others.
+		 * An empty Players starts nothing. Call Play to reach everyone.
+		 * Call on the authority: a client is refused.
+		 * Lasts until the next Play, Stop, Enable or Disable, which governs the sound from then on.
+		 * A machine the play does not name keeps whatever it was already playing rather than stopping it.
+		 */
+		UE_INTERNAL COMPONENT_API void PlayForPlayers(TConstArrayView<TNonNullPtr<player>> Players);
+
 		// Begin: enabled interface
 		COMPONENT_API virtual void Enable();
 		COMPONENT_API virtual void Disable();
@@ -102,8 +113,16 @@ namespace verse
 		COMPONENT_API void DebugSetAutoPlay(bool bInAutoPlay);
 		COMPONENT_API void DebugSetFloatParameter(FName InParameterName, float InValue);
 		COMPONENT_API void DebugExecuteTrigger(FName InTriggerName);
+
+		/** The audience the most recent play was published to, sorted and deduplicated; empty names everybody. */
+		COMPONENT_API TConstArrayView<TNonNullPtr<player>> DebugGetPlayAudience() const;
 #endif // !UE_BUILD_SHIPPING
 
+		/**
+		 * The playback delegates - OnStartCounterChanged, OnPlay, OnStop and OnDecision - report what this
+		 * machine presents, not what was authored: a start this machine is not named in (see PlayForPlayers)
+		 * is not broadcast. A stop is broadcast whether or not the start before it was.
+		 */
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnStartCounterChanged, int64)
 		FOnStartCounterChanged& OnStartCounterChanged() { return StartCounterChangedEvent; }
 
@@ -238,6 +257,15 @@ namespace verse
 
 		void PresentPlayback(UE::SceneGraphPlayback::EPlaybackDecision Decision);
 
+		/**
+		 * Replaces the audience the next play is presented to, on the authority.
+		 * A client is refused: it reads the replicated audience and never writes one.
+		 */
+		void SetPlayAudience(TConstArrayView<TNonNullPtr<player>> Players);
+
+		/** Whether PlayAudience names a player at this machine. True for an empty audience, which names everybody. */
+		bool HasLocalPlayerInAudience() const;
+
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;
 
@@ -274,6 +302,20 @@ namespace verse
 
 		TPtr<int64> StartCounter;
 		FPredictedBool bPlaying{MakeWeakObjectPtr(this), [this] { OnPlayStop(); }};
+
+		/** Replicated play audience; see PlayAudience in SoundComponent.native.verse. */
+		TPtr<TArray<TNonNullPtr<player>>> PlayAudience;
+
+		/**
+		 * Whether this machine presents the most recent play; a presentation reads this with bPlaying.
+		 * Latched when a play is decided rather than read from the audience at each publish, so a later
+		 * play naming somebody else leaves a playback already sounding here running to its end.
+		 * Latched by scene entry, by Play and PlayForPlayers on the authority, and by OnRep_StartCounter.
+		 * Not replicated: every machine derives it from the same replicated audience.
+		 * True by default, so a sound no per-player play ever names presents everywhere, and an
+		 * uninitialized component, which has no world to resolve an audience against, needs no reset.
+		 */
+		bool bPresentsCurrentPlay = true;
 
 		TPtr<bool> PlayingInternal;
 		TPtr<int64> StartCountInternal;

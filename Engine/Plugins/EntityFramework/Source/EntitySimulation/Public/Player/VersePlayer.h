@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Agent/VerseAgent.h"
+#include "Containers/Array.h"
 #include "GameFramework/OnlineReplStructs.h"
 
 #include "Simulation.player.gen.h"
@@ -28,8 +29,15 @@ public:
 	UE_API void SetActive(bool);
 
 	static UE_API player* GetPlayerForController(const UWorld* World, APlayerController* InPlayerController);
-	
+
 	static UE_API player* GetPlayerForNetId(const UWorld* World, const FUniqueNetIdRepl& UniqueId);
+
+	/**
+	 * The players at this machine: more than one under split screen, none on a dedicated server.
+	 * A player whose controller or player state has not arrived yet is left out, and appears once it has.
+	 * Empty when World is null or has no game instance.
+	 */
+	static UE_API TArray<player*, TInlineAllocator<4>> GetLocalPlayers(const UWorld* World);
 
 private:
 

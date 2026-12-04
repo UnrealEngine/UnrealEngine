@@ -24,6 +24,7 @@
 #include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "Misc/NotNull.h"
+#include "Player/VersePlayer.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphTestFixtures.h"
 #include "Sound/SoundBase.h"
@@ -860,6 +861,227 @@ bool FSceneGraphMassAudioActiveSoundFollowsRenderPoseTest::RunTest(const FString
 
 	// Stops the sound: the device drops it on its next update.
 	EntityManager.DestroyEntity(Entity);
+	return true;
+}
+
+/**
+ * The replicated play audience, through the Mass presentation.
+ * An automation world has no local players, so every named audience is one this machine is not in,
+ * which is the case the gate exists for: the play is published, and nothing here presents it.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioPerPlayerAudienceGatesPresentationTest, UE_TEST_NAME_ROOT ".PerPlayerAudienceGatesPresentation"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioPerPlayerAudienceGatesPresentationTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_NOT_NULL(TEXT("The test world"), World);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+	// AutoPlay off before scene entry, so every start below is one this test asked for.
+	// It also keeps Enable from playing on this test's behalf, which would reset the audience the assertions turn on.
+	Sound->DebugSetAutoPlay(false);
+
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// A named player, not a local one: the world has no local player, so an audience naming it is one this machine is not in.
+	// Allocated under the same guard the sound is: a Verse class reaches the test as abstract.
+	FScopedAllowAbstractClassAllocation AllowAbstractPlayers;
+	verse::player* const Absent = NewObject<verse::player>(World, NAME_None, RF_Transient);
+	UTEST_NOT_NULL(TEXT("A named player to build an audience from"), Absent);
+	const TNonNullPtr<verse::player> AbsentPtr(Absent);
+
+	// The view is fetched again after every write, since a write may move the entity.
+	const auto ReadAudioFragment = [Child]() -> const FMassActiveSoundFragment*
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		return View.GetFragmentDataPtr<FMassActiveSoundFragment>();
+	};
+
+	// A play that reaches everybody: the baseline the audience gate must not alter.
+	Sound->Play();
+	uint32 EveryonePlayEpoch = 0;
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after a play for everybody"), AudioFragment);
+		UTEST_TRUE(TEXT("A play naming nobody in particular presents here"), AudioFragment->PlayState == EMassActiveSoundPlayState::Playing);
+		EveryonePlayEpoch = AudioFragment->PlayEpoch;
+	}
+
+	// A play this machine is not named in leaves the playback already sounding here alone: no stop, and no new epoch.
+	Sound->PlayForPlayers({ AbsentPtr });
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after a play for somebody else"), AudioFragment);
+		TestTrue(TEXT("A play this machine is not named in does not stop what is sounding"), AudioFragment->PlayState == EMassActiveSoundPlayState::Playing);
+		TestTrue(TEXT("A play this machine is not named in starts nothing new here"), AudioFragment->PlayEpoch == EveryonePlayEpoch);
+	}
+
+	// The stop is not gated on the audience: a machine that was presenting has to hear about it.
+	Sound->Stop();
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after stopping"), AudioFragment);
+		UTEST_TRUE(TEXT("Stop reaches the play state whatever the audience is"), AudioFragment->PlayState == EMassActiveSoundPlayState::Stopped);
+	}
+
+	// From stopped, a play naming somebody else starts nothing here.
+	Sound->PlayForPlayers({ AbsentPtr });
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after a play for somebody else from stopped"), AudioFragment);
+		TestTrue(TEXT("A play this machine is not named in presents nothing"), AudioFragment->PlayState == EMassActiveSoundPlayState::Stopped);
+	}
+
+	// A disable and a re-enable each republish the fragments. Neither may revive the play this machine was left out of,
+	// which is the hole OnRep_Enabled's reactivation closes on the UAudioComponent path.
+	Sound->Disable();
+	Sound->Enable();
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after re-enabling"), AudioFragment);
+		TestTrue(TEXT("Re-enabling does not revive a play this machine is not named in"), AudioFragment->PlayState == EMassActiveSoundPlayState::Stopped);
+	}
+
+	// An ordinary play empties the audience again, so this machine is back in it.
+	Sound->Play();
+	uint32 EpochBeforeEmptyPlay = 0;
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after playing for everybody again"), AudioFragment);
+		TestTrue(TEXT("A play for everybody presents here again"), AudioFragment->PlayState == EMassActiveSoundPlayState::Playing);
+		TestTrue(TEXT("The audience is empty again"), Sound->DebugGetPlayAudience().IsEmpty());
+		EpochBeforeEmptyPlay = AudioFragment->PlayEpoch;
+	}
+
+	// An empty audience names nobody, so it starts nothing and leaves the current play alone.
+	Sound->PlayForPlayers({});
+	{
+		const FMassActiveSoundFragment* AudioFragment = ReadAudioFragment();
+		UTEST_NOT_NULL(TEXT("Audio fragment after a play naming nobody"), AudioFragment);
+		TestTrue(TEXT("A play naming nobody starts nothing"), AudioFragment->PlayEpoch == EpochBeforeEmptyPlay);
+		TestTrue(TEXT("A play naming nobody leaves the audience alone"), Sound->DebugGetPlayAudience().IsEmpty());
+	}
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+/**
+ * The audience comparison in SetPlayAudience: the same players in another order, or with repeats, are the same audience,
+ * and an audience that has not moved is not rewritten, so an ordinary play never dirties a second property.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioPerPlayerAudienceIsNormalizedTest, UE_TEST_NAME_ROOT ".PerPlayerAudienceIsNormalized"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioPerPlayerAudienceIsNormalizedTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_NOT_NULL(TEXT("The test world"), World);
+
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Sound)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the sound entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// Allocated under the same guard the sound is: a Verse class reaches the test as abstract.
+	FScopedAllowAbstractClassAllocation AllowAbstractPlayers;
+	verse::player* const First = NewObject<verse::player>(World, NAME_None, RF_Transient);
+	verse::player* const Second = NewObject<verse::player>(World, NAME_None, RF_Transient);
+	UTEST_NOT_NULL(TEXT("The first named player"), First);
+	UTEST_NOT_NULL(TEXT("The second named player"), Second);
+
+	// Ordered by address, which is the order Algo::Sort leaves the audience in.
+	verse::player* Lower = First;
+	verse::player* Higher = Second;
+	if (Second < First)
+	{
+		Lower = Second;
+		Higher = First;
+	}
+	const TNonNullPtr<verse::player> LowerPtr(Lower);
+	const TNonNullPtr<verse::player> HigherPtr(Higher);
+
+	Sound->PlayForPlayers({ HigherPtr, LowerPtr, HigherPtr });
+	const TNonNullPtr<verse::player>* NormalizedData = nullptr;
+	{
+		const TConstArrayView<TNonNullPtr<verse::player>> Audience = Sound->DebugGetPlayAudience();
+		UTEST_EQUAL(TEXT("Repeats are dropped from the audience"), Audience.Num(), 2);
+		TestTrue(TEXT("The audience is sorted"), Audience[0] == LowerPtr && Audience[1] == HigherPtr);
+		NormalizedData = Audience.GetData();
+	}
+
+	// The same audience again, in the order the property already holds: answered before anything is copied or sorted.
+	Sound->PlayForPlayers({ LowerPtr, HigherPtr });
+	{
+		const TConstArrayView<TNonNullPtr<verse::player>> Audience = Sound->DebugGetPlayAudience();
+		UTEST_EQUAL(TEXT("A repeated audience keeps its contents"), Audience.Num(), 2);
+		TestTrue(TEXT("A repeated audience is not rewritten"), Audience.GetData() == NormalizedData);
+	}
+
+	// The same audience reordered and repeated: the first comparison misses, the one after the sort catches it, and still nothing is written.
+	Sound->PlayForPlayers({ HigherPtr, HigherPtr, LowerPtr });
+	{
+		const TConstArrayView<TNonNullPtr<verse::player>> Audience = Sound->DebugGetPlayAudience();
+		UTEST_EQUAL(TEXT("A reordered audience keeps its contents"), Audience.Num(), 2);
+		TestTrue(TEXT("A reordered, repeated audience is not rewritten"), Audience.GetData() == NormalizedData);
+	}
+
+	// A smaller audience is a different one, so it is written.
+	Sound->PlayForPlayers({ LowerPtr });
+	{
+		const TConstArrayView<TNonNullPtr<verse::player>> Audience = Sound->DebugGetPlayAudience();
+		UTEST_EQUAL(TEXT("A narrowed audience holds one player"), Audience.Num(), 1);
+		TestTrue(TEXT("A narrowed audience holds the player it names"), Audience[0] == LowerPtr);
+	}
+
+	// Play reaches everybody, which is the empty audience.
+	Sound->Play();
+	TestTrue(TEXT("Play empties the audience"), Sound->DebugGetPlayAudience().IsEmpty());
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 	return true;
 }
 

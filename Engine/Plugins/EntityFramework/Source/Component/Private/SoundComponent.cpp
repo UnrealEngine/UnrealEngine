@@ -2,6 +2,8 @@
 
 #include "SoundComponent.h"
 
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Audio/MassEngineActiveSoundFragments.h"
 #include "AudioDevice.h"
 #include "Component.gen.h"
@@ -16,9 +18,11 @@
 #include "ExecutionManager.h"
 #include "GameFramework/GameStateBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Logging/LogMacros.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "PlaybackPresentation.h"
+#include "Player/VersePlayer.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassWorldSupport.h"
 #include "Sound/SoundAttenuation.h"
@@ -49,6 +53,8 @@ namespace UE::SceneGraphConfig
 		TEXT("Applies to sounds initialized after the change."));
 #endif // !UE_BUILD_SHIPPING
 } // UE::SceneGraphConfig
+
+DEFINE_LOG_CATEGORY_STATIC(LogSoundComponent, Log, All);
 
 namespace verse
 {
@@ -180,6 +186,10 @@ namespace verse
 
 		PredictedPlayback.OnEnteredScene();
 		const bool bPredictedPlayback = PredictedPlayback.IsActive();
+
+		// Joining mid-play reaches no decision callback, and a StartCounter that has not moved since reaches no RepNotify,
+		// so the audience of the play already under way is resolved here, ahead of every presentation below.
+		bPresentsCurrentPlay = HasLocalPlayerInAudience();
 
 		if (Presentation == EPresentation::Mass)
 		{
@@ -403,6 +413,16 @@ namespace verse
 			return;
 		}
 
+		// An empty audience reaches everybody. FPredictedBool::Set applies a repeated value, so every call that
+		// gets this far publishes a start for the audience to be resolved against.
+		SetPlayAudience({});
+
+		// Reaching everybody includes this machine, whatever audience the authority last replicated here: on a
+		// client the play is a local prediction the authority has not seen, so that audience cannot speak for it.
+		// A refused prediction leaves this true while bPlaying is restored to false, which presents nothing, and
+		// the next replicated start latches it again in OnRep_StartCounter.
+		bPresentsCurrentPlay = true;
+
 		if (PredictedPlayback.IsActive())
 		{
 			PredictedPlayback.Play();
@@ -413,6 +433,112 @@ namespace verse
 		{
 			OnPlayStop();
 		}
+	}
+
+	void sound_component::PlayForPlayers(const TConstArrayView<TNonNullPtr<player>> Players)
+	{
+		// Shared Verse reaches this on every client each call, by design.
+		if (VersePredicts().IsClientObject(this))
+		{
+			UE_LOGF(LogSoundComponent, Verbose, "PlayForPlayers: '%ls' was called on a client; per-player playback is authority only. Sound will not play.", *GetPathName());
+			return;
+		}
+
+		if (Players.IsEmpty())
+		{
+			return;
+		}
+
+		if (!Enabled.Get())
+		{
+			UE_LOGF(LogSoundComponent, Verbose, "PlayForPlayers: '%ls' is disabled. Sound will not play.", *GetPathName());
+			return;
+		}
+
+		SetPlayAudience(Players);
+
+		// The authority is also a machine that may have to present this play, or stay out of it.
+		bPresentsCurrentPlay = HasLocalPlayerInAudience();
+
+		if (PredictedPlayback.IsActive())
+		{
+			PredictedPlayback.Play();
+			return;
+		}
+
+		// Set applies a repeated value, so naming a new audience on a sound already playing still publishes a
+		// start and every client resolves itself against the audience that came with it.
+		// The one write Set refuses is one made while resimulating a frame, which only reaches the Cadence path above.
+		if (bPlaying.Set(true))
+		{
+			OnPlayStop();
+		}
+	}
+
+	void sound_component::SetPlayAudience(const TConstArrayView<TNonNullPtr<player>> Players)
+	{
+		// A refused prediction restores bPlaying through FPredictedBool's confirmation timer, but a TPtr write has
+		// no such path, and the authority dirties PlayAudience only when its own copy moves, so it never resends a
+		// value a client cleared. That client would resolve the next counter-only start against an empty audience.
+		if (VersePredicts().IsClientObject(this))
+		{
+			return;
+		}
+
+		const TConstArrayView<TNonNullPtr<player>> CurrentAudience = PlayAudience.Get();
+
+		// Early-return if the new audience is the same as the sound_component's current audience.
+		if (CurrentAudience.Num() == Players.Num()
+			&& CompareItems(CurrentAudience.GetData(), Players.GetData(), Players.Num()))
+		{
+			return;
+		}
+
+		// Sorted and deduplicated so the same players in another order compare equal below.
+		TArray<TNonNullPtr<player>> NewAudience(Players);
+		int32 UniqueCount = NewAudience.Num();
+		if (UniqueCount > 1)
+		{
+			Algo::Sort(NewAudience);
+			UniqueCount = Algo::Unique(NewAudience);
+		}
+
+		// Only the unique prefix is compared, so an audience that differed from the current one by order or repeats alone costs no resize.
+		if (CurrentAudience.Num() == UniqueCount
+			&& CompareItems(CurrentAudience.GetData(), NewAudience.GetData(), UniqueCount))
+		{
+			return;
+		}
+
+		// SetNumUninitialized: TNonNullPtr has no default constructor, so SetNum will not instantiate.
+		// EAllowShrinking::No: the buffer moves into the property below, so reallocating it smaller buys nothing.
+		NewAudience.SetNumUninitialized(UniqueCount, EAllowShrinking::No);
+
+		PlayAudience.Set(MoveTemp(NewAudience), this);
+
+		// Dirtied with StartCounter, per the PlayAudience declaration in SoundComponent.native.verse.
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &PlayAudience);
+	}
+
+	bool sound_component::HasLocalPlayerInAudience() const
+	{
+		const TConstArrayView<TNonNullPtr<player>> Audience = PlayAudience.Get();
+		if (Audience.IsEmpty())
+		{
+			return true;
+		}
+
+		const UWorld* const World = GetWorld();
+		const TArray<player*, TInlineAllocator<4>> LocalPlayers = player::GetLocalPlayers(World);
+		for (player* const LocalPlayer : LocalPlayers)
+		{
+			if (Audience.Contains(LocalPlayer))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	void sound_component::Stop()
@@ -481,7 +607,15 @@ namespace verse
 	{
 		// Under a prediction system the playback's decisions say whether the sound is presented, and each start it presents moves the epoch.
 		const bool bPredictedPlayback = PredictedPlayback.IsActive();
-		const bool bPresented = bPredictedPlayback ? PredictedPlayback.IsPresenting() : (Enabled.Get() && static_cast<bool>(bPlaying));
+		bool bDecidedPresented = Enabled.Get() && static_cast<bool>(bPlaying);
+		if (bPredictedPlayback)
+		{
+			bDecidedPresented = PredictedPlayback.IsPresenting();
+		}
+
+		// A publish any other value moves - the enabled state, the sound asset, scene entry - reaches here too,
+		// so without the second term one of those would start a play this machine is not named in.
+		const bool bPresented = bDecidedPresented && bPresentsCurrentPlay;
 		OutAudio.PlayState = bPresented ? EMassActiveSoundPlayState::Playing : EMassActiveSoundPlayState::Stopped;
 
 		// The epoch magnitude is the write version of bPlaying, and its sign is the value PlayState above already carries.
@@ -520,6 +654,9 @@ namespace verse
 			PublishedAudioFragments->Audio = Audio;
 			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), PublishedAudioFragments->Audio);
 		}
+
+		// The asset is a Verse constant: the initialization publish runs before the entity has a world,
+		// where it resolves to nothing, and scene entry republishes it resolved.
 		if (bAssetsChanged)
 		{
 			PublishedAudioFragments->Assets = Assets;
@@ -841,7 +978,7 @@ namespace verse
 		{
 			PresentedAudioComponent->Deactivate();
 		}
-		else if (bPlaying)
+		else if (bPlaying && bPresentsCurrentPlay)
 		{
 			PresentedAudioComponent->Activate();
 		}
@@ -859,6 +996,11 @@ namespace verse
 		{
 			return;
 		}
+
+		// Latched here, ahead of either path below, so a start a prediction defers still presents against the
+		// audience of its own play; PlayAudience is already applied, per its declaration in SoundComponent.native.verse.
+		bPresentsCurrentPlay = HasLocalPlayerInAudience();
+
 		if (PredictedPlayback.IsActive())
 		{
 			PredictedPlayback.OnStartCounterReplicated();
@@ -880,6 +1022,11 @@ namespace verse
 		{
 			StartCounter = bPlaying.GetEpoch();
 			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &StartCounter);
+		}
+
+		if (bPlaying && !bPresentsCurrentPlay)
+		{
+			return;
 		}
 
 		OnStartCounterChanged().Broadcast(bPlaying.GetEpoch());
@@ -927,6 +1074,12 @@ namespace verse
 			return;
 		}
 		const bool bStart = Decision == EPlaybackDecision::Start;
+
+		// The same audience rule the legacy path applies in OnPlayStop.
+		if (bStart && !bPresentsCurrentPlay)
+		{
+			return;
+		}
 
 		DecisionEvent.Broadcast(Decision);
 
@@ -991,6 +1144,12 @@ namespace verse
 	void sound_component::DebugExecuteTrigger(const FName InTriggerName)
 	{
 		FireTrigger(InTriggerName, 1);
+	}
+
+	// The view is onto the property's own storage, so its data pointer moves only when the audience was rewritten.
+	TConstArrayView<TNonNullPtr<player>> sound_component::DebugGetPlayAudience() const
+	{
+		return PlayAudience.Get();
 	}
 #endif // !UE_BUILD_SHIPPING
 

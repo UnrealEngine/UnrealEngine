@@ -68,6 +68,15 @@ sound_component<native><public> := class<epic_internal><abstract><final_super>(c
     @validator_ignore_access_specifiers
     LoopsInternal<epic_internal><native>:logic = false
 
+    # The players the most recent play is presented to. Empty names no audience, which every client
+    # presents, as Play does.
+    # Written only by the authority, so every machine resolves a play against the same value.
+    # No RepNotify: it is dirtied in the same call as StartCounter, and an object's whole received
+    # state is applied before any of its RepNotifies run, so OnRep_StartCounter already reads it.
+    @replicated("")
+    @transient
+    var PlayAudience<private><native>:[]player = array{}
+
     OnRep_StartCounter<private><native>():void
     OnRep_Enabled<private><native>():void
     OnRep_Sound<private><native>():void
