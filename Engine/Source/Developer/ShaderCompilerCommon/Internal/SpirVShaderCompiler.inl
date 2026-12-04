@@ -1566,6 +1566,9 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
 	{
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_REAL_TYPES"), 1);
+
+		// Vulkan requires the sampled type of OpTypeImage to be 32 bits, so texture declarations must not use the 16-bit types.
+		Input.Environment.SetDefine(TEXT("PLATFORM_USES_SPIRV_RESOURCE_TYPES"), 1);
 	}
 
 	// We have ETargetEnvironment::Vulkan_1_1 by default as a min spec now
