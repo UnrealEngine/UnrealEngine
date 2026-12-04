@@ -7,14 +7,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Misc/Guid.h"
-#include "Templates/UniquePtr.h"
 #include "RenderCommandFence.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 #include "MaterialParameterCollection.generated.h"
 
+#define UE_API RENDERASSETS_API
+
+class FMaterialParameterCollectionInstanceResource;
 class FShaderParametersMetadata;
 struct FPropertyChangedEvent;
 namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
@@ -102,31 +105,31 @@ public:
 	
 #if WITH_EDITOR
 	/** Set the default value of a scalar parameter on the Material Parameter Collection asset itself by struct **/
-	bool SetScalarParameterDefaultValueByInfo(FCollectionScalarParameter ScalarParameter);
+	UE_API bool SetScalarParameterDefaultValueByInfo(FCollectionScalarParameter ScalarParameter);
 
 	/** Set the default value of a scalar parameter on the Material Parameter Collection asset itself by name **/
-	bool SetScalarParameterDefaultValue(FName ParameterName, const float Value);
+	UE_API bool SetScalarParameterDefaultValue(FName ParameterName, const float Value);
 
 	/** Set the default value of a vector parameter on the Material Parameter Collection asset itself by struct **/
-	bool SetVectorParameterDefaultValueByInfo(FCollectionVectorParameter VectorParameter);
-	
+	UE_API bool SetVectorParameterDefaultValueByInfo(FCollectionVectorParameter VectorParameter);
+
 	/** Set the default value of a vector parameter on the Material Parameter Collection asset itself by name **/
-	bool SetVectorParameterDefaultValue(FName ParameterName, const FLinearColor& Value);
+	UE_API bool SetVectorParameterDefaultValue(FName ParameterName, const FLinearColor& Value);
 #endif // WITH_EDITOR
 
 	/** Get the index in the ScalarParameters array of the parameter matching the input parameter name, returns -1 if not found **/
-	int32 GetScalarParameterIndexByName(FName ParameterName) const;
+	UE_API int32 GetScalarParameterIndexByName(FName ParameterName) const;
 
 	/** Get the index in the VectorParameters array of the parameter matching the input parameter name, returns -1 if not found **/
-	int32 GetVectorParameterIndexByName(FName ParameterName) const;
+	UE_API int32 GetVectorParameterIndexByName(FName ParameterName) const;
 
 	/** Returns an array of the names of all the scalar parameters in this Material Parameter Collection **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetScalarParameterNames"))
-	ENGINE_API TArray<FName> GetScalarParameterNames() const;
+	UE_API TArray<FName> GetScalarParameterNames() const;
 
 	/** Returns an array of the names of all the vector parameters in this Material Parameter Collection **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetVectorParameterNames"))
-	ENGINE_API TArray<FName> GetVectorParameterNames() const;
+	UE_API TArray<FName> GetVectorParameterNames() const;
 
 	/** Gets the default value of a scalar parameter from a material collection.
 	 * @param ParameterName - The name of the value to get the value of
@@ -134,7 +137,7 @@ public:
 	 * @returns the value of the parameter
 	 **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetFloatParameterDefaultValue"))
-	ENGINE_API float GetScalarParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
+	UE_API float GetScalarParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
 
 	/** Gets the default value of a scalar parameter from a material collection.
 	 * @param ParameterName - The name of the value to get the value of
@@ -142,43 +145,46 @@ public:
 	 * @returns the value of the parameter
 	 **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetFloatParameterDefaultValue"))
-	ENGINE_API FLinearColor GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
-	
+	UE_API FLinearColor GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
+
 	/** Gets the base Material Parameter Collection for this one. Returns nullptr if not set. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API UMaterialParameterCollection* GetBaseParameterCollection() const;
+	UE_API UMaterialParameterCollection* GetBaseParameterCollection() const;
 
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
 	using Super::PreEditChange;
-	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
 	virtual bool CanBeInCluster() const override { return false; }
 	//~ End UObject Interface.
 
 	/** Finds a parameter name given an Id, returns NAME_None if the parameter was not found. */
-	ENGINE_API FName GetParameterName(const FGuid& Id) const;
+	UE_API FName GetParameterName(const FGuid& Id) const;
 
 	/** Finds a parameter id given a name, returns the default guid if the parameter was not found. */
-	ENGINE_API FGuid GetParameterId(FName ParameterName) const;
+	UE_API FGuid GetParameterId(FName ParameterName) const;
 
 	/** Gets a vector and component index for the given parameter, used when compiling materials, to know where to access a certain parameter. */
-	ENGINE_API void GetParameterIndex(const FGuid& Id, int32& OutIndex, int32& OutComponentIndex) const;
+	UE_API void GetParameterIndex(const FGuid& Id, int32& OutIndex, int32& OutComponentIndex) const;
 
 	/** Returns total vector storage of the parameter collection, used for math involving OutIndex returned by GetParameterIndex above, when compiling materials. */
-	ENGINE_API int32 GetTotalVectorStorage() const;
+	UE_API int32 GetTotalVectorStorage() const;
+
+	/** Maximum vector storage of a collection before it warns, set by the r.MPC.MaxVectorStorage cvar. */
+	static UE_API int32 GetMaxVectorStorage();
 
 	/** Populates an array with either scalar or vector parameter names. */
-	ENGINE_API void GetParameterNames(TArray<FName>& OutParameterNames, bool bVectorParameters) const;
+	UE_API void GetParameterNames(TArray<FName>& OutParameterNames, bool bVectorParameters) const;
 
 	/** Utility to find a scalar parameter struct given a parameter name.  Returns NULL if not found. */
-	ENGINE_API const FCollectionScalarParameter* GetScalarParameterByName(FName ParameterName) const;
+	UE_API const FCollectionScalarParameter* GetScalarParameterByName(FName ParameterName) const;
 
 	/** Utility to find a vector parameter struct given a parameter name.  Returns NULL if not found. */
-	ENGINE_API const FCollectionVectorParameter* GetVectorParameterByName(FName ParameterName) const;
+	UE_API const FCollectionVectorParameter* GetVectorParameterByName(FName ParameterName) const;
 
 	/** Accessor for the uniform buffer layout description. */
 	const FShaderParametersMetadata& GetUniformBufferStruct() const
@@ -194,14 +200,14 @@ public:
 	}
 
 	/** Create an instance for this collection in every world. */
-	ENGINE_API void SetupWorldParameterCollectionInstances();
+	UE_API void SetupWorldParameterCollectionInstances();
 
-	ENGINE_API void GetParameterData(TArray<FVector4f>& ParameterData, const TMap<FName, float>* ScalarParameterInstanceOverrides, const TMap<FName, FLinearColor>* VectorParameterInstanceOverrides) const;
+	UE_API void GetParameterData(TArray<FVector4f>& ParameterData, const TMap<FName, float>* ScalarParameterInstanceOverrides, const TMap<FName, FLinearColor>* VectorParameterInstanceOverrides) const;
 
-	ENGINE_API bool IsInstanceOf(const FGuid& CollectionStateId) const;
+	UE_API bool IsInstanceOf(const FGuid& CollectionStateId) const;
 
 #if WITH_EDITOR
-	static ENGINE_API FName GetBaseParameterCollectionMemberName();
+	static UE_API FName GetBaseParameterCollectionMemberName();
 
 	DECLARE_MULTICAST_DELEGATE(FOnCollectionChanged);
 	FOnCollectionChanged& OnCollectionChanged() const
@@ -211,13 +217,13 @@ public:
 #endif
 
 private:
-	virtual ENGINE_API void FinishDestroy() override;
-	virtual ENGINE_API bool IsReadyForFinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
 
 	template<typename FCollectionParameterType>
 	void SanitizeParameters(TArray<FCollectionParameterType> UMaterialParameterCollection::* CollectionParameters);
 
-	bool UpdateOverrides(UMaterialParameterCollection* BaseCollection);
+	UE_API bool UpdateOverrides(UMaterialParameterCollection* BaseCollection);
 
 	UPROPERTY(EditAnywhere, Category=Material, AssetRegistrySearchable)
 	TObjectPtr<UMaterialParameterCollection> Base;
@@ -236,8 +242,8 @@ private:
 	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
 	FThreadSafeBool ReleasedByRT;
 
-	/** Default resource used when no instance is available. */
-	class FMaterialParameterCollectionInstanceResource* DefaultResource;
+	/** Default resource used when no instance is available. Created and owned through UE::Materials::IParameterCollectionHost. */
+	FMaterialParameterCollectionInstanceResource* DefaultResource;
 
 	TUniquePtr<FShaderParametersMetadata> UniformBufferStruct;
 
@@ -246,14 +252,16 @@ private:
 	mutable FOnCollectionChanged CollectionChangedDelegate;
 
 	/** Creates the default resources of collections loaded while the process could not render. */
-	static void HandleRenderingAvailable();
-	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+	static UE_API void HandleRenderingAvailable();
+	static UE_API UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 #endif
 
-	void CreateBufferStruct();
+	UE_API void CreateBufferStruct();
 
 	/** Gets default values into data to be set on the uniform buffer. */
-	void GetDefaultParameterData(TArray<FVector4f>& ParameterData) const;
+	UE_API void GetDefaultParameterData(TArray<FVector4f>& ParameterData) const;
 
-	void UpdateDefaultResource(bool bCreating);
+	UE_API void UpdateDefaultResource(bool bCreating);
 };
+
+#undef UE_API

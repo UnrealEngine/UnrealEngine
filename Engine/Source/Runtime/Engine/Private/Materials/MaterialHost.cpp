@@ -1143,16 +1143,3 @@ static struct FEngineMaterialCookHost final : IMaterialCookHost
 #endif
 
 } // namespace UE::Materials::Private
-
-bool UMaterialParameterCollection::IsInstanceOf(const FGuid& CollectionStateId) const
-{
-	for (const UMaterialParameterCollection* BaseCollection = this; BaseCollection; BaseCollection = BaseCollection->Base)
-	{
-		if (BaseCollection->StateId == CollectionStateId)
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
