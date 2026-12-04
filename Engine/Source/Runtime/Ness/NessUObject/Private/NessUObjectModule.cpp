@@ -727,14 +727,14 @@ static void StartupUObject()
 
 	UE_LOGFMT(LogNessUObject, Display,
 		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}).", uint8(BindMode));
-	
-	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GIds.Indexer, "SensName");
+
+	PatchUeLoadSaveSettings();
 	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
 	GPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&DrainBindings);
 
+	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GIds.Indexer, "SensName");
 	InitBatchedProperties();
 	SetPropertyBindMode(BindMode);
-	PatchUeLoadSaveSettings();
 
 #if UE_WITH_NESS
 	SetEngineHooks(GetNessHookModeFromCommandLine());
