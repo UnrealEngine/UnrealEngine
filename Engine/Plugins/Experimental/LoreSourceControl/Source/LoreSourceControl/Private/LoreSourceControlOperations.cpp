@@ -4586,10 +4586,34 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 	const FString BranchHeadIdLocal = Description.IsValid() ? Description->HeadLocal : LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot, Branch);
 	const FString BranchHeadIdRemote = Description.IsValid() ? Description->HeadRemote : LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, Branch);
 
-	// Backups reach the remote only from time to time, so the synced personal branch reads its local head to list them right away
-	const bool bIsSyncedPersonalBranch = LoreSourceControlCached::GetBranchCategory(InContext.RepositoryRoot) == ID_BranchCategory_Personal
-		&& LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot, Branch) == LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot);
-	const bool bUseLocal = bIsSyncedPersonalBranch && !BranchHeadIdLocal.IsEmpty();
+	const FString RequestBranchId = LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot, Branch);
+	const FString CurrentBranchId = LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot);
+
+	bool bUseLocal = false;
+
+	if (RequestBranchId == CurrentBranchId)
+	{
+		// Current branch with unpushed revisions lists its local revisions, even when divergent so the local revisions can be synced to.
+		// A branch that was never pushed isn't reported as ahead.
+		const bool bLocalAhead = LoreSourceControlCached::GetLocalAhead(InContext.RepositoryRoot);
+		const bool bNeverPushed = BranchHeadIdRemote.IsEmpty();
+		bUseLocal = bLocalAhead || bNeverPushed;
+	}
+	else
+	{
+		// Another branch is being queried.
+		// - Use local if it was never pushed by anyone.
+		if (BranchHeadIdRemote.IsEmpty())
+		{
+			bUseLocal = true;
+		}
+		// - Use local if its local head was never pushed.
+		else if (BranchHeadIdRemote != BranchHeadIdLocal && !BranchHeadIdLocal.IsEmpty())
+		{
+			const bool bLocalHeadPushed = LoreSourceControlHelpers::IsRevisionPushed(InContext.RepositoryRoot, BranchHeadIdLocal, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages);
+			bUseLocal = !bLocalHeadPushed;
+		}
+	}
 
 	if (RevisionOffset.Len() > 0)
 	{
@@ -4746,6 +4770,37 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 		}
 
 		Swap(Revisions, FilteredRevisions);
+	}
+
+	// A local history lists its unpushed revisions first, down to the first one the remote has.
+	if (Revisions.Num() > 0)
+	{
+		// The `bIsUnpushed` field is not returned by the server but needs to be calculated.
+
+		int64 PushedRevisionNumber = bUseLocal ? 0 : MAX_int64;
+
+		if (bUseLocal)
+		{
+			// When viewing a local list, look for the first revision that exists on the remote.
+			// This operation becomes potentially expensive if the user never pushed for a long period of time!
+			for (FLoreSourceControlSnapshotRef& Revision : Revisions)
+			{
+				TArray<FString> DummyMessages;
+				TArray<FString> DummyWarnings;
+				TArray<FString> DummyErrors;
+				if (LoreSourceControlHelpers::IsRevisionPushed(InContext.RepositoryRoot, Revision->Id, DummyMessages, DummyWarnings, DummyErrors) || !DummyErrors.IsEmpty())
+				{
+					PushedRevisionNumber = Revision->Sequence;
+					break;
+				}
+			}
+		}
+
+		// Update the flag on all revisions (cache correctness).
+		for (FLoreSourceControlSnapshotRef& Revision : Revisions)
+		{
+			Revision->bIsUnpushed = (Revision->Sequence > PushedRevisionNumber);
+		}
 	}
 
 	return OutContext.bCommandSuccessful;

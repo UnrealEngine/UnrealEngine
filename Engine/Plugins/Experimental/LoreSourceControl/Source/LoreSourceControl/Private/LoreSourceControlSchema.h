@@ -62,6 +62,7 @@ struct FSnapshot : public FJsonSerializable
 	int64 Size = 0;
 	int64 PromotedFromSequence = 0;
 	bool bIsSkipped = false;
+	bool bIsUnpushed = false;
 
 	FString BranchId;				// Unused by Skein so not part of the Json schema.
 

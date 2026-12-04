@@ -203,6 +203,28 @@ void FLoreSourceControlBranchExplorerHistoryController::FetchHistory(const FStri
 					Context->RestoredNumbers.Empty();
 					AppendPage(InRepositoryRoot, InBranchId, *Context, Changelists);
 				}
+				else
+				{
+					// A push changes the listed revisions too: they take the page's flag, and once one is pushed so are the older ones.
+					bool bPushedAbove = false;
+					for (const TSharedPtr<FLoreBranchExplorerRevisionData>& Revision : Context->History)
+					{
+						const FSourceControlChangelistRef* PageItem = Changelists.FindByPredicate([&Revision](const FSourceControlChangelistRef& InItem) { return Helpers::GetSnapshot(InItem).Id == Revision->Id; });
+						if (PageItem != nullptr)
+						{
+							Revision->bIsUnpushed = Helpers::GetSnapshot(*PageItem).bIsUnpushed;
+						}
+						else if (!Revision->bIsUnpushed)
+						{
+							break;
+						}
+						else if (bPushedAbove)
+						{
+							Revision->bIsUnpushed = false;
+						}
+						bPushedAbove |= !Revision->bIsUnpushed;
+					}
+				}
 
 				Helpers::MarkSkippedRevisions(Context->History, Context->RestoredNumbers);
 				OnHistoryChangedDelegate.Broadcast(InBranchId, Context->History);
@@ -290,11 +312,12 @@ TSharedPtr<FLoreBranchExplorerRevisionData> FLoreSourceControlBranchExplorerHist
 		InOutContext.RestoredNumbers.Add(InSnapshot.Id, InSnapshot.PromotedFromSequence);
 	}
 
-	// Kept so what was fetched of it stays, a revision only changes by being skipped
+	// Kept so what was fetched of it stays, a revision only changes by being skipped or pushed
 	TSharedPtr<FLoreBranchExplorerRevisionData> Revision = Cache.FindRevision(InRepositoryRoot, InSnapshot.Id);
 	if (Revision.IsValid())
 	{
 		Revision->bIsSkipped |= InSnapshot.bIsSkipped;
+		Revision->bIsUnpushed = InSnapshot.bIsUnpushed;
 	}
 	else
 	{

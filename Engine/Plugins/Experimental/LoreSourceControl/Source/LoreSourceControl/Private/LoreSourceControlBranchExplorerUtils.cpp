@@ -20,6 +20,7 @@ TSharedPtr<FLoreBranchExplorerRevisionData> MakeRevisionData(const FLoreSourceCo
 	Revision->CreatedAt = InSnapshot.CreatedAt;
 	Revision->Number = InSnapshot.Sequence;
 	Revision->bIsSkipped = InSnapshot.bIsSkipped;
+	Revision->bIsUnpushed = InSnapshot.bIsUnpushed;
 
 	if (!InSnapshot.MergedBy.IsEmpty())
 	{

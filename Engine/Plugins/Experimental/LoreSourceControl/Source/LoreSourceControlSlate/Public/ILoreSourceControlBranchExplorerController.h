@@ -121,6 +121,7 @@ struct FLoreBranchExplorerRevisionData
 	FDateTime    CreatedAt;
 	int64 Number = 0;
 	bool bIsSkipped = false;
+	bool bIsUnpushed = false;
 	/** The files changed by the revision, unset until fetched */
 	TOptional<TArray<TSharedPtr<FLoreBranchExplorerRevisionFileData>>> Files;
 };

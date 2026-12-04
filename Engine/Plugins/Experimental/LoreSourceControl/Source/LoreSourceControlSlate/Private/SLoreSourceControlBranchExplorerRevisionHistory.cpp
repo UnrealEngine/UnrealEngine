@@ -94,7 +94,7 @@ public:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
 		TSharedRef<SWidget> ColumnContent = SNullWidget::NullWidget;
-		const FSlateColor TextColor = Item->bIsSkipped ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
+		const FSlateColor TextColor = Item->bIsSkipped ? FSlateColor::UseSubduedForeground() : Item->bIsUnpushed ? FSlateColor(FStyleColors::AccentOrange) : FSlateColor::UseForeground();
 		FMargin CellPadding(4.f, 0.f);
 
 		if (ColumnName == BranchExplorerRevisionHistoryDefs::ColumnID_Graph)
