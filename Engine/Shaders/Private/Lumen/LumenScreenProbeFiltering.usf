@@ -1097,7 +1097,7 @@ void ScreenProbeFixupBordersCS(
 			ProbeRadiance = ScreenProbeRadiance.Load(int3(ReadIndex, 0)).xyz;
 		}
 
-		RWScreenProbeRadiance[DispatchThreadId.xy] = QuantizeForFloatRenderTarget(ProbeRadiance, int3(DispatchThreadId.xy, View.StateFrameIndexMod8));
+		RWScreenProbeRadiance[DispatchThreadId.xy] = ProbeRadiance;
 	}
 }
 

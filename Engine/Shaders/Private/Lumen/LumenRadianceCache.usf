@@ -1487,7 +1487,7 @@ void FixupBordersAndGenerateMipsCS(
 		uint2 FinalAtlasCoord = FinalProbeTexelCoord + FinalProbeResolution * ProbeCoord;
 
 		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(InputAtlasCoord, 0)).xyz;
-		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting, int3(InputAtlasCoord, View.StateFrameIndexMod8));
+		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = Lighting;
 
 #if RADIANCE_CACHE_SKY_VISIBILITY
 		float SkyVisibility = SkyVisibilityProbeAtlasTexture.Load(uint3(InputAtlasCoord, 0)).x;
