@@ -1144,7 +1144,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UAnimNextEdGraph> FunctionLibraryEdGraph;
 
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	bool bAutoRecompileVM = true;
 	
 	/** Whether to show a warning when attempting to start in PIE and there is a compiler error on this asset */
