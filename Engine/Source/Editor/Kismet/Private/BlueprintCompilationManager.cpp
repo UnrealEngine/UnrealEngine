@@ -3253,6 +3253,9 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		}
 
 		FBlueprintCompileReinstancer::FinishUpdateBytecodeReferences(DependentBPs, FieldMappings);
+
+		// A Verse class a Verse build replaced with a new class object has no reinstancer to map its fields.
+		FBlueprintCompileReinstancer::UpdateBytecodeReferencesToReplacedVerseClasses(InOutOldToNewClassMap);
 	}
 	
 	// Now we can update templates and archetypes - note that we don't look for direct references to archetypes - doing

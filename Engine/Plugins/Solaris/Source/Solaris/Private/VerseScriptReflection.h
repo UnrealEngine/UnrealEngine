@@ -77,6 +77,12 @@ namespace Verse::ScriptReflection
 	void Shutdown();
 
 	/**
+	 * Whether a Blueprint or asset has changed since Verse code bound to it. Until the next build rebuilds the Verse
+	 * packages that import it, that code runs against the state it was built for.
+	 */
+	bool HasStaleBindings();
+
+	/**
 	 * Adds one empty External package per loaded UE module (`Script/<Module>` at `/Script/<Module>`) and per mounted
 	 * content root (`Content/<Root>` at `/<Root>`) to the project, plus an umbrella package that depends on all of them,
 	 * and makes every source package that imports a module or a content path depend on the package it names and on

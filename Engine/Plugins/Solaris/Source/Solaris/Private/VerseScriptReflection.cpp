@@ -2698,6 +2698,19 @@ namespace Private
 		}
 	}
 
+	/** Whether any asset has changed since Verse bound to it, so that the next build would rebuild its importers. */
+	static bool HasStaleBindings()
+	{
+		for (const TPair<FName, FBinding>& Pair : GBindings)
+		{
+			if (!IsBindingCurrent(Pair.Key, Pair.Value))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	static FString DescribeLoadedClass(const UClass& Class)
 	{
 		const UBlueprint* Blueprint = Cast<UBlueprint>(Class.ClassGeneratedBy);
@@ -2719,6 +2732,7 @@ namespace Private
 	static void BindStructAsset(const UScriptStruct&, const TArray<FName>*) {}
 	static void BindValueAsset(const UObject&, const UObject&, const TArray<FName>*) {}
 	static void RebuildStaleImporters() {}
+	static bool HasStaleBindings() { return false; }
 	static FString DescribeLoadedClass(const UClass&) { return FString(); }
 #endif
 
@@ -3537,6 +3551,11 @@ namespace Private
 #endif
 	}
 } // namespace Private
+
+bool HasStaleBindings()
+{
+	return Private::HasStaleBindings();
+}
 
 void Startup()
 {

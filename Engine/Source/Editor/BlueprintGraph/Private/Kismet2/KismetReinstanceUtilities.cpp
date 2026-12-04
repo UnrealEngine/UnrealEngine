@@ -30,6 +30,7 @@
 #include "Layers/LayersSubsystem.h"
 #include "Editor.h"
 #include "UObject/ReferencerFinder.h"
+#include "UObject/ScriptReferenceIndex.h"
 #include "UObject/UObjectThreadContext.h"
 
 #include "UObject/UObjectHash.h"
@@ -37,8 +38,11 @@
 #include "UObject/VerseValueProperty.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "Serialization/FindObjectReferencers.h"
 #include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
+#include "Serialization/ArchiveUObject.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "K2BlueprintEditorContext.h"
@@ -63,6 +67,7 @@ DECLARE_CYCLE_STAT(TEXT("Find Referencers"), EKismetReinstancerStats_FindReferen
 DECLARE_CYCLE_STAT(TEXT("Replace References"), EKismetReinstancerStats_ReplaceReferences, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Construct Replacements"), EKismetReinstancerStats_ReplacementConstruction, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Update Bytecode References"), EKismetReinstancerStats_UpdateBytecodeReferences, STATGROUP_KismetReinstancer );
+DECLARE_CYCLE_STAT(TEXT("Gather Bytecode Dependent Classes"), EKismetReinstancerStats_GatherBytecodeDependentClasses, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Recompile Child Classes"), EKismetReinstancerStats_RecompileChildClasses, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Replace Classes Without Reinstancing"), EKismetReinstancerStats_ReplaceClassNoReinsancing, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Reinstance Objects"), EKismetCompilerStats_ReinstanceObjects, STATGROUP_KismetCompiler);
@@ -1228,6 +1233,160 @@ protected:
 	const TMap<FFieldVariant, FFieldVariant>& ReplacementMap;
 };
 
+// Rewrites a function's bytecode from a recompiled class's old fields to the new, as FArchiveReplaceFieldReferences does a
+// dependent Blueprint's, and notes whether it replaced anything and whether the function refers to a member the class no
+// longer has: a field the mappings map to nothing, or a removed function's name in a call or delegate binding by name.
+// Such a name (EX_VirtualFunction) comes with no class, so a call to another class's function of the same name counts
+// too, until the function's class is generated again. Only the bytecode is walked: the function's own parameters and
+// locals have names too, and one of them sharing a removed function's name must not count.
+class FArchiveReplaceScriptReferences : public FArchiveUObject
+{
+public:
+	FArchiveReplaceScriptReferences(UFunction* Function, const TMap<FFieldVariant, FFieldVariant>& InReplacements, const TSet<FName>& InRemovedFunctionNames)
+		: Replacements(InReplacements)
+		, RemovedFunctionNames(InRemovedFunctionNames)
+	{
+		ArIsObjectReferenceCollector = true;
+		ArIsModifyingWeakAndStrongReferences = true;
+		for (int32 iCode = 0; iCode < Function->Script.Num();)
+		{
+			Function->SerializeExpr(iCode, *this);
+		}
+	}
+
+	bool ReplacedReferences() const { return bReplacedReferences; }
+	bool FoundRemovedMember() const { return bFoundRemovedMember; }
+
+	using FArchiveUObject::operator<<;
+	virtual FArchive& operator<<(UObject*& Object) override
+	{
+		if (const FFieldVariant* Replacement = FindReplacement(Object))
+		{
+			Object = Replacement->ToUObject();
+			bReplacedReferences = true;
+		}
+		return *this;
+	}
+	virtual FArchive& operator<<(FField*& Field) override
+	{
+		if (const FFieldVariant* Replacement = FindReplacement(Field))
+		{
+			Field = Replacement->ToField();
+			bReplacedReferences = true;
+		}
+		return *this;
+	}
+	virtual FArchive& operator<<(FName& Name) override
+	{
+		bFoundRemovedMember |= RemovedFunctionNames.Contains(Name);
+		return *this;
+	}
+
+private:
+	const FFieldVariant* FindReplacement(const FFieldVariant& Field)
+	{
+		const FFieldVariant* Replacement = Field.IsValid() ? Replacements.Find(Field) : nullptr;
+		if (Replacement && !Replacement->IsValid())
+		{
+			bFoundRemovedMember = true;
+			return nullptr;
+		}
+		return Replacement;
+	}
+
+	const TMap<FFieldVariant, FFieldVariant>& Replacements;
+	const TSet<FName>& RemovedFunctionNames;
+	bool bReplacedReferences = false;
+	bool bFoundRemovedMember = false;
+};
+
+// The classes no Blueprint generated whose bytecode refers to the compiled class's members: those derived from it, and
+// those whose bytecode or properties refer to it, as a dependent Blueprint's do. Nothing in the batch recompiles them,
+// so their functions are rewritten here. Dependent Blueprints are found over every loaded Blueprint
+// (FBlueprintEditorUtils::FindDependentBlueprints); these through the index over every struct's references.
+static TArray<UClass*> GatherBytecodeDependentClasses(UClass* ClassToReinstance)
+{
+	// Such classes are Verse classes under the Verse UObject binding: without it Verse sees no Blueprint class to derive
+	// from or refer to, and the index is not kept. A class generated otherwise (Python) has no bytecode to rewrite.
+	if (!UE::Private::GIsVerseUObjectBindingActive)
+	{
+		return {};
+	}
+	BP_SCOPED_COMPILER_EVENT_STAT(EKismetReinstancerStats_GatherBytecodeDependentClasses);
+	TArray<UClass*> Candidates;
+	GetDerivedClasses(ClassToReinstance, Candidates);
+	UE::ScriptReferenceIndex::GetReferencingClasses(ClassToReinstance, Candidates);
+	TArray<UClass*> DependentClasses;
+	for (UClass* Candidate : TSet<UClass*>(Candidates))
+	{
+		if (Candidate != ClassToReinstance && !Candidate->ClassGeneratedBy && !Candidate->HasAnyClassFlags(CLASS_Native) && IsValid(Candidate))
+		{
+			DependentClasses.Add(Candidate);
+		}
+	}
+	return DependentClasses;
+}
+
+// Whether bytecode compiled against the old property reads and writes the new one as it did the old: a property of the
+// same kind, of the same type and static array size. The type test is the engine's own (FProperty::SameType). It takes
+// a delegate's signature function by identity, and a Blueprint's is a new object every compile, so a delegate property
+// compares its signature instead, by the test the functions are compared by (IsSignatureCompatibleWith).
+static bool HaveSameScriptType(const FProperty* OldProperty, const FProperty* NewProperty)
+{
+	if (OldProperty->GetClass() != NewProperty->GetClass() || OldProperty->ArrayDim != NewProperty->ArrayDim)
+	{
+		return false;
+	}
+	const UFunction* OldSignature = nullptr;
+	const UFunction* NewSignature = nullptr;
+	if (const FDelegateProperty* OldDelegate = CastField<FDelegateProperty>(OldProperty))
+	{
+		OldSignature = OldDelegate->SignatureFunction;
+		NewSignature = CastFieldChecked<FDelegateProperty>(NewProperty)->SignatureFunction;
+	}
+	else if (const FMulticastDelegateProperty* OldMulticastDelegate = CastField<FMulticastDelegateProperty>(OldProperty))
+	{
+		OldSignature = OldMulticastDelegate->SignatureFunction;
+		NewSignature = CastFieldChecked<FMulticastDelegateProperty>(NewProperty)->SignatureFunction;
+	}
+	else
+	{
+		return OldProperty->SameType(NewProperty);
+	}
+	return OldSignature && NewSignature && NewSignature->IsSignatureCompatibleWith(OldSignature);
+}
+
+// Rewrites the dependent classes' functions as a dependent Blueprint's are. A function that refers to a member the class
+// no longer has cannot be made right that way, and running it would crash the script VM: its bytecode is emptied, which
+// the VM runs as nothing, as the compiler empties a trashed function's, until whoever generated its class generates it
+// again. A function whose bytecode changed has the objects it refers to gathered again, so that the array the garbage
+// collector reads matches it (a dependent Blueprint's is rewritten along with its bytecode, in one serialization). A
+// derived class's layout was relinked already (FBlueprintCompilationManagerImpl::RelinkDerivedClasses).
+static void UpdateBytecodeReferencesInDependentClasses(const TArray<UClass*>& DependentClasses, const UClass* ClassToReinstance, const TMap<FFieldVariant, FFieldVariant>& FieldMappings, const TSet<FName>& RemovedFunctionNames)
+{
+	for (UClass* DependentClass : DependentClasses)
+	{
+		DependentClass->ClearFunctionMapsCaches();
+		for (UFunction* Function : TFieldRange<UFunction>(DependentClass, EFieldIteratorFlags::ExcludeSuper))
+		{
+			if (Function->Script.IsEmpty())
+			{
+				continue;
+			}
+			const FArchiveReplaceScriptReferences Archive(Function, FieldMappings, RemovedFunctionNames);
+			if (Archive.FoundRemovedMember())
+			{
+				UE_LOGF(LogBlueprint, Warning, "%ls refers to a member %ls no longer has, or has with another signature or type; it does nothing until its class is generated again.", *Function->GetPathName(), *ClassToReinstance->GetPathName());
+				Function->Script.Empty();
+			}
+			if (Archive.FoundRemovedMember() || Archive.ReplacedReferences())
+			{
+				Function->CollectBytecodeAndPropertyReferencedObjects();
+			}
+		}
+	}
+}
+
 void FBlueprintCompileReinstancer::UpdateBytecodeReferences(
 	TSet<UBlueprint*>& OutDependentBlueprints,
 	TMap<FFieldVariant, FFieldVariant>& OutFieldMapping)
@@ -1303,6 +1462,40 @@ void FBlueprintCompileReinstancer::UpdateBytecodeReferences(
 			}
 
 			OutDependentBlueprints.Add(DependentBP);
+		}
+
+		// For the classes no Blueprint generated, a function the class has again under its name but with another signature
+		// is as gone as a removed one, by the test the batch applies to dependent Blueprints (IsSignatureCompatibleWith):
+		// a call compiled against the old one cannot be made to it. The old functions sit renamed in the compiler's trash
+		// class, so the names are those FunctionMap recorded; the duplicated class keeps the old signatures. A property the
+		// class has again under its name but with another type is as gone too: bytecode compiled against the old one would
+		// read and write the new as the old type. The mappings pair the properties by name alone, as the dependent
+		// Blueprints, recompiled against the new types, need no more.
+		const TArray<UClass*> DependentClasses = GatherBytecodeDependentClasses(ClassToReinstance);
+		if (DependentClasses.Num() > 0)
+		{
+			TMap<FFieldVariant, FFieldVariant> ScriptFieldMappings = FieldMappings;
+			TSet<FName> RemovedFunctionNames;
+			for (const TPair<FName, TObjectPtr<UFunction>>& Function : FunctionMap)
+			{
+				const UFunction* NewFunction = ClassToReinstance->FindFunctionByName(Function.Key, EIncludeSuperFlag::ExcludeSuper);
+				const UFunction* OldFunction = DuplicatedClass ? FindUField<UFunction>(DuplicatedClass, Function.Key, EFieldIterationFlags::None) : nullptr;
+				if (!NewFunction || (OldFunction && !NewFunction->IsSignatureCompatibleWith(OldFunction)))
+				{
+					RemovedFunctionNames.Add(Function.Key);
+					ScriptFieldMappings.Add(FFieldVariant(Function.Value.Get()), FFieldVariant());
+				}
+			}
+			for (const TPair<FName, FProperty*>& Property : PropertyMap)
+			{
+				const FProperty* OldProperty = Property.Value;
+				const FProperty* NewProperty = FindFProperty<FProperty>(ClassToReinstance, Property.Key);
+				if (OldProperty && NewProperty && !HaveSameScriptType(OldProperty, NewProperty))
+				{
+					ScriptFieldMappings.Add(FFieldVariant(OldProperty), FFieldVariant());
+				}
+			}
+			UpdateBytecodeReferencesInDependentClasses(DependentClasses, ClassToReinstance, ScriptFieldMappings, RemovedFunctionNames);
 		}
 	}
 }
@@ -1406,6 +1599,146 @@ void FBlueprintCompileReinstancer::FinishUpdateBytecodeReferences(
 				ReplaceInBPAr.GetCount(), *GetPathNameSafe(DependentBP));
 		}
 	}
+}
+
+/**
+ * Whether a call compiled against one function can run the other: the same parameters by name, kind, size and
+ * direction. Parameter types are not compared with SameType, since a Verse build replaces every class of a package
+ * and so the class an unchanged object parameter names.
+ */
+static bool HaveSameParameterLayout(const UFunction& A, const UFunction& B)
+{
+	if (A.NumParms != B.NumParms || A.ParmsSize != B.ParmsSize)
+	{
+		return false;
+	}
+	const EPropertyFlags DirectionFlags = CPF_Parm | CPF_OutParm | CPF_ReturnParm | CPF_ReferenceParm;
+	TFieldIterator<FProperty> ItA(&A);
+	TFieldIterator<FProperty> ItB(&B);
+	for (; ItA && ItB && ItA->HasAnyPropertyFlags(CPF_Parm) && ItB->HasAnyPropertyFlags(CPF_Parm); ++ItA, ++ItB)
+	{
+		if (ItA->GetClass() != ItB->GetClass()
+			|| ItA->GetFName() != ItB->GetFName()
+			|| ItA->GetSize() != ItB->GetSize()
+			|| (ItA->PropertyFlags & DirectionFlags) != (ItB->PropertyFlags & DirectionFlags))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FBlueprintCompileReinstancer::UpdateBytecodeReferencesToReplacedVerseClasses(const TMap<UClass*, UClass*>& OldToNewClasses)
+{
+	// Blueprints call and read Verse classes only under the Verse UObject binding.
+	if (!UE::Private::GIsVerseUObjectBindingActive)
+	{
+		return;
+	}
+	TMap<FFieldVariant, FFieldVariant> FieldMappings;
+	TSet<UClass*> IncompletelyMappedClasses; // New classes whose old class had a field with no compatible replacement.
+	TSet<const UClass*> ReplacedVerseClasses;
+	for (const TPair<UClass*, UClass*>& OldToNew : OldToNewClasses)
+	{
+		UClass* OldClass = OldToNew.Key;
+		UClass* NewClass = OldToNew.Value;
+		if (!OldClass || !NewClass || OldClass == NewClass || !OldClass->IsA(UVerseClass::StaticClass()))
+		{
+			continue;
+		}
+		ReplacedVerseClasses.Add(OldClass);
+		for (UFunction* OldFunction : TFieldRange<UFunction>(OldClass, EFieldIteratorFlags::ExcludeSuper))
+		{
+			UFunction* NewFunction = NewClass->FindFunctionByName(OldFunction->GetFName(), EIncludeSuperFlag::ExcludeSuper);
+			if (NewFunction && HaveSameParameterLayout(*OldFunction, *NewFunction))
+			{
+				FieldMappings.Add(OldFunction, NewFunction);
+			}
+			else
+			{
+				IncompletelyMappedClasses.Add(NewClass);
+			}
+		}
+		for (FProperty* OldProperty : TFieldRange<FProperty>(OldClass, EFieldIteratorFlags::ExcludeSuper))
+		{
+			FProperty* NewProperty = FindFProperty<FProperty>(NewClass, OldProperty->GetFName());
+			if (NewProperty && NewProperty->GetOwnerStruct() == NewClass && NewProperty->GetClass() == OldProperty->GetClass())
+			{
+				FieldMappings.Add(OldProperty, NewProperty);
+			}
+			else
+			{
+				IncompletelyMappedClasses.Add(NewClass);
+			}
+		}
+	}
+	if (FieldMappings.Num() == 0 && IncompletelyMappedClasses.Num() == 0)
+	{
+		return;
+	}
+
+	// Any Blueprint may call or read a replaced class, not only those derived from it, and nothing records which do.
+	int64 NumReplaced = 0;
+	ForEachObjectOfClass(UBlueprintGeneratedClass::StaticClass(), [&FieldMappings, &IncompletelyMappedClasses, &ReplacedVerseClasses, &NumReplaced](UObject* Object)
+	{
+		UBlueprintGeneratedClass* BPClass = static_cast<UBlueprintGeneratedClass*>(Object);
+		UBlueprint* Blueprint = Cast<UBlueprint>(BPClass->ClassGeneratedBy);
+		if (!Blueprint
+			|| Blueprint->GeneratedClass != BPClass
+			|| BPClass->GetOutermost() == GetTransientPackage()
+			|| BPClass->HasAnyClassFlags(CLASS_NewerVersionExists)
+			|| Blueprint->HasAnyFlags(RF_NeedLoad | RF_BeingRegenerated))
+		{
+			return;
+		}
+
+		int64 NumReplacedInClass = 0;
+		for (UFunction* Function : TFieldRange<UFunction>(BPClass, EFieldIteratorFlags::ExcludeSuper))
+		{
+			NumReplacedInClass += FArchiveReplaceFieldReferences(Function, FieldMappings).GetCount();
+
+			// An override of a function the replaced class has no replacement for (the class was removed and a stand-in
+			// holds its place, or the function is gone or has other parameters) would keep the dead function as the
+			// function it overrides. Saving the Blueprint asserts on that: the dead class is in the transient package. It
+			// overrides what the class it derives from now has under the name, as it will once recompiled, or nothing.
+			const UFunction* SuperFunction = Function->GetSuperFunction();
+			if (SuperFunction && ReplacedVerseClasses.Contains(SuperFunction->GetOwnerClass()))
+			{
+				const UClass* ParentClass = BPClass->GetSuperClass();
+				Function->SetSuperStruct(ParentClass ? ParentClass->FindFunctionByName(Function->GetFName(), EIncludeSuperFlag::IncludeSuper) : nullptr);
+				++NumReplacedInClass;
+			}
+		}
+		if (NumReplacedInClass > 0)
+		{
+			BPClass->ClearFunctionMapsCaches();
+			for (TObjectPtr<UFunction>& CalledFunction : BPClass->CalledFunctions)
+			{
+				if (const FFieldVariant* NewFunction = FieldMappings.Find(FFieldVariant(CalledFunction.Get())))
+				{
+					CalledFunction = NewFunction->Get<UFunction>();
+				}
+			}
+			NumReplacedInClass += FArchiveReplaceFieldReferences(Blueprint, FieldMappings).GetCount();
+			NumReplaced += NumReplacedInClass;
+			UE_LOGF(LogBlueprint, Log, "%lld references to replaced Verse fields were updated in BP %ls", NumReplacedInClass, *Blueprint->GetPathName());
+		}
+
+		for (const UClass* NewClass : IncompletelyMappedClasses)
+		{
+			if (BPClass->IsChildOf(NewClass))
+			{
+				UE_LOGF(LogBlueprint, Warning,
+					"The Verse class %ls was replaced and not every field has a compatible replacement; %ls needs to be recompiled.",
+					*NewClass->GetPathName(), *Blueprint->GetPathName());
+				if (Blueprint->Status == BS_UpToDate || Blueprint->Status == BS_UpToDateWithWarnings)
+				{
+					Blueprint->Status = BS_Dirty;
+				}
+				break;
+			}
+		}
+	});
 }
 
 /** Lots of redundancy with ReattachActorsHelper */

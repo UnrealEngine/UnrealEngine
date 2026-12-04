@@ -54,6 +54,7 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/StructScriptLoader.h"
+#include "UObject/ScriptReferenceIndex.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectMacros.h"
@@ -806,6 +807,9 @@ void UStruct::CollectBytecodeAndPropertyReferencedObjects()
 	ScriptAndPropertyObjectReferences.Empty();
 	CollectBytecodeReferencedObjects(MutableView(ScriptAndPropertyObjectReferences));
 	CollectPropertyReferencedObjects(MutableView(ScriptAndPropertyObjectReferences));
+#if WITH_EDITOR
+	UE::ScriptReferenceIndex::NotifyReferencesChanged(this);
+#endif
 }
 
 void UStruct::CollectBytecodeAndPropertyReferencedObjectsRecursively()
@@ -1174,6 +1178,10 @@ void UStruct::LinkInternal(FArchive& Ar, bool bRelinkExistingProperties, int32& 
 			}
 		}
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
+
+#if WITH_EDITOR
+		UE::ScriptReferenceIndex::NotifyReferencesChanged(this);
+#endif
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -2204,6 +2212,9 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 void UStruct::FinishDestroy()
 {
 	InternalUnregisterStruct(this);
+#if WITH_EDITOR
+	UE::ScriptReferenceIndex::Private::OnStructDestroyed(this);
+#endif
 	Script.Empty();
 #if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE && UE_WITH_CONSTINIT_UOBJECT
 	// GC skips the destructor of compiled-in constinit structs, so their properties never run ~FProperty. Clear their
@@ -2625,6 +2636,13 @@ void UStruct::Serialize(FArchive& Ar)
 	if (Ar.IsObjectReferenceCollector() && !Ar.IsPersistent())
 	{
 		Ar << ScriptAndPropertyObjectReferences;
+#if WITH_EDITOR
+		if (Ar.IsModifyingWeakAndStrongReferences())
+		{
+			// A collector that replaces references, such as FArchiveReplaceObjectRef, changes the array
+			UE::ScriptReferenceIndex::NotifyReferencesChanged(this);
+		}
+#endif
 	}
 }
 
@@ -2656,6 +2674,9 @@ void UStruct::PostLoad()
 				UE_LOGF(LogClass, Warning, "Failed to resolve bytecode referenced field from path: %ls when loading %ls", *MissingProperty.Key.ToString(), *GetFullName());
 			}
 		}
+#if WITH_EDITOR
+		UE::ScriptReferenceIndex::NotifyReferencesChanged(this);
+#endif
 		DeleteUnresolvedScriptProperties();
 	}
 }

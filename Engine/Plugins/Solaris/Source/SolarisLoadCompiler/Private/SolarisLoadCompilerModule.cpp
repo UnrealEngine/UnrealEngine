@@ -54,11 +54,13 @@
 #include "VerseExportMetadataLogging.h"
 #include "uLangVplModule.h"
 #include "VerseInteropTypes.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "VersePackagePaths.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 #include "uLang/Diagnostics/Glitch.h"
 #include "ULangUEUtils.h"
 #include "uLang/SourceProject/VerseVersion.h"
+#include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMNames.h"
@@ -76,6 +78,57 @@ DEFINE_LOG_CATEGORY_STATIC(LogSolLoadCompiler, Log, All);
 namespace Private
 {
 	struct FSolBuildResultsFactory;
+
+	// Whether a source snapshot holds the same Verse source as the project it was made from: for each of the snapshot's
+	// packages, the project's package of that name has the same snippets, each taken as its text, so that neither file
+	// paths nor order count. The snapshot's packages are the ones a rollback can restore, those a user could have edited
+	// (FSolarisModule::CreateSnapshot); a package of the project the snapshot left out, a cooked, framework or generated
+	// one, has no source to roll back and is not compared. A snapshot thus compares equal to the project it was made from
+	// until that project's source changes.
+	AUTORTFM_DISABLE static bool HaveSameSource(const ISolIdeSourceProject& Snapshot, const ISolIdeSourceProject& Project)
+	{
+		auto GatherSource = [] AUTORTFM_DISABLE (const uLang::CSourcePackage& Package)
+		{
+			TSet<FString> Source;
+			Package._RootModule->VisitAll([&Source] AUTORTFM_DISABLE (const uLang::CSourceModule& Module)
+			{
+				for (const uLang::TSRef<uLang::ISourceSnippet>& Snippet : Module._SourceSnippets)
+				{
+					uLang::TOptional<uLang::CUTF8String> Text = Snippet->GetText();
+					if (Text.IsSet())
+					{
+						Source.Add(FULangConversionUtils::ULangStrToFString(*Text));
+					}
+				}
+				return true;
+			});
+			return Source;
+		};
+		for (const uLang::CSourceProject::SPackage& SnapshotPackage : Snapshot.GetProject()->_Packages)
+		{
+			const FString PackageName = FULangConversionUtils::ULangStrToFString(SnapshotPackage._Package->GetName());
+			const uLang::CSourcePackage* ProjectPackage = nullptr;
+			for (const uLang::CSourceProject::SPackage& Candidate : Project.GetProject()->_Packages)
+			{
+				if (FULangConversionUtils::ULangStrToFString(Candidate._Package->GetName()) == PackageName)
+				{
+					ProjectPackage = Candidate._Package.Get();
+					break;
+				}
+			}
+			if (!ProjectPackage)
+			{
+				return false;
+			}
+			const TSet<FString> SnapshotSource = GatherSource(*SnapshotPackage._Package);
+			const TSet<FString> ProjectSource = GatherSource(*ProjectPackage);
+			if (SnapshotSource.Num() != ProjectSource.Num() || !SnapshotSource.Includes(ProjectSource))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 	// A switch rather than a call because plugin mounting compiles Verse before any commandlet runs.
 	static bool ShouldSkipRuntimeArtifacts()
@@ -1409,6 +1462,18 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 			else
 			{
 				if (SnapshotSourceProject.IsValid()
+					&& SourceProject.IsValid()
+					&& !Verse::CVarDisableRollbackOnCompileFailure.GetValueOnAnyThread()
+					&& UE::Private::GIsVerseUObjectBindingActive
+					&& Private::HaveSameSource(*SnapshotSourceProject, *SourceProject))
+				{
+					// The source that failed is the last known good source, so what changed is something it depends on
+					// and is not Verse: a Blueprint it derives from lost a member, say. Building the snapshot would fail
+					// the same way, and dropping it would leave a later failing edit with nothing to roll back to. What the
+					// last successful build generated stays in place until the source follows the change.
+					UE_LOGF(LogSolLoadCompiler, Display, "No rollback: the last known good source is the source that just failed, so what changed is outside Verse.");
+				}
+				else if (SnapshotSourceProject.IsValid()
 					&& SourceProject.IsValid()
 					&& ISolarisModule::Get().IsSnapshotValid(SnapshotSourceBasePath)
 					&& !Verse::CVarDisableRollbackOnCompileFailure.GetValueOnAnyThread())

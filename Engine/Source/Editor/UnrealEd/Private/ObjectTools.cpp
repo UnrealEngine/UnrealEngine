@@ -4135,6 +4135,9 @@ namespace ObjectTools
 							// Reparent any direct children to the parent class of the blueprint that's about to be deleted
 							if (BlueprintObject->ParentClass != nullptr)
 							{
+								// The classes no Blueprint generates that derive from the deleted class, a script runtime's or a
+								// placeholder type, say, are not recompiled by anything: see below.
+								TArray<UClass*> ClassesToRelink;
 								for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 								{
 									UClass* ChildClass = *ClassIt;
@@ -4158,6 +4161,33 @@ namespace ObjectTools
 											}
 										}
 									}
+									if (!ChildClass->ClassGeneratedBy && !ChildClass->HasAnyFlags(RF_BeginDestroyed) && ChildClass != BlueprintObject->GeneratedClass && ChildClass->IsChildOf(BlueprintObject->GeneratedClass))
+									{
+										ClassesToRelink.Add(ChildClass);
+									}
+								}
+
+								// A class's property chains run on into its parent's properties, which go when the parent is
+								// destroyed. A derived class nothing recompiles would keep walking them from freed memory, as
+								// soon as one of its objects is serialized. Each is pointed at the deleted class's parent and
+								// relinked without its properties moving, so that its objects keep their layout; a class after
+								// the class it derives from, since a relink reads the parent's chains. Each class also caches the
+								// functions it inherits as they are looked up; setting a new parent clears that cache, a relink
+								// alone does not, and one of the deleted class's functions left in it would be handed back after
+								// the class is freed.
+								ClassesToRelink.Sort([](const UClass& A, const UClass& B)
+								{
+									auto Depth = [](const UClass& Class) { int32 Count = 0; for (const UStruct* Super = Class.GetSuperStruct(); Super; Super = Super->GetSuperStruct()) { ++Count; } return Count; };
+									return Depth(A) < Depth(B);
+								});
+								for (UClass* ClassToRelink : ClassesToRelink)
+								{
+									if (ClassToRelink->GetSuperStruct() == BlueprintObject->GeneratedClass)
+									{
+										ClassToRelink->SetSuperStruct(BlueprintObject->ParentClass);
+									}
+									ClassToRelink->StaticLink(/*bRelinkExistingProperties*/ false);
+									ClassToRelink->ClearFunctionMapsCaches();
 								}
 							}
 

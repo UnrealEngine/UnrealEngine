@@ -440,6 +440,12 @@ public:
 	virtual bool HaveAllModuleLoadingPhasesCompleted() const = 0;
 
 	/**
+	 * Whether a Blueprint or asset has changed since Verse code bound to it (`verse.UObjectBinding`), so that Verse
+	 * needs a build before that code runs again.
+	 */
+	virtual bool HasStaleContentBindings() const = 0;
+
+	/**
 	   Queries if there is an actively deferred build waiting to be executed. For more information, see
 	   the comment at the beginning of `TryHandlingDeferredPlugins`.
 	*/

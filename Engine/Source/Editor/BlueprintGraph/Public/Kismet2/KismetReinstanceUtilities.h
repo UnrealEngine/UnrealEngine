@@ -199,7 +199,7 @@ public:
 	/** Reinstances all objects in the ObjectReinstancingMap */
 	UE_API void ReinstanceObjects(bool bForceAlwaysReinstance = false);
 
-	/** Updates references to properties and functions of the class that has in the bytecode of dependent blueprints */
+	/** Updates references to properties and functions of the class in the bytecode of dependent blueprints and of the classes no Blueprint generated that hold such references: those derived from it, and those whose bytecode or properties refer to it */
 	UE_API void UpdateBytecodeReferences( TSet<UBlueprint*>& OutDependentBlueprints, TMap<FFieldVariant, FFieldVariant>& OutFieldMapping);
 
 	/** Populates SCDSnapshot, for use via PropagateSparseClassDataToNewClass */
@@ -213,6 +213,14 @@ public:
 
 	/** Consumes the set and map populated by calls to UpdateBytecodeReferences */
 	static UE_API void FinishUpdateBytecodeReferences( const TSet<UBlueprint*>& DependentBPs, const TMap<FFieldVariant, FFieldVariant>& FieldMappings);
+
+	/**
+	 * Repoints Blueprint bytecode from the functions and properties of Verse classes a Verse build replaced to those of
+	 * their replacements, matched by name. Such a class is replaced by a new class object, with no reinstancer to map
+	 * its fields. A Blueprint derived from a replaced class that had a field with no compatible replacement is marked
+	 * dirty, since its bytecode may still name that field.
+	 */
+	static UE_API void UpdateBytecodeReferencesToReplacedVerseClasses(const TMap<UClass*, UClass*>& OldToNewClasses);
 
 	// @todo_deprecated - To be removed in a future release.
 	UE_DEPRECATED(5.2, "Please use the version that takes an FReplaceInstancesOfClassParameters input instead.")

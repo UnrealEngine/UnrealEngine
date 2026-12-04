@@ -7,6 +7,7 @@
 #include "Serialization/ArchiveScriptReferenceCollector.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyProxyArchive.h"
+#include "UObject/ScriptReferenceIndex.h"
 
 /*******************************************************************************
  * FDeferredScriptTracker
@@ -292,6 +293,9 @@ bool FStructScriptLoader::LoadStructWithScript(UStruct* DestScriptContainer, FAr
 	{
 		DestScriptContainer->ScriptAndPropertyObjectReferences.Empty();
 		DestScriptContainer->CollectBytecodeReferencedObjects(MutableView(DestScriptContainer->ScriptAndPropertyObjectReferences));
+#if WITH_EDITOR
+		UE::ScriptReferenceIndex::NotifyReferencesChanged(DestScriptContainer);
+#endif
 	}
 
 	// success! (we filled the target with serialized script code)

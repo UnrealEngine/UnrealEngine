@@ -246,6 +246,7 @@ private:
 	virtual FOnIsExperimentalAllowed& OnIsExperimentalAllowed() override;
 	virtual void ResetPersistence() override;
 	virtual bool HaveAllModuleLoadingPhasesCompleted() const override { return bAllModuleLoadingPhasesComplete; }
+	virtual bool HasStaleContentBindings() const override;
 	virtual bool IsVerseBuildCurrentlyDeferred() const override;
 	virtual void SetShouldScheduleBuild(const bool bInShouldScheduleBuild) override;
 	virtual void TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& MaybePlugin = nullptr, TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override;

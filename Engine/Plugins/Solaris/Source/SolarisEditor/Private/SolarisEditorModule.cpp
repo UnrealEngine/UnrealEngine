@@ -26,6 +26,7 @@
 #include "VerseClassAliasManager.h"
 #include "VerseFileCreationConfig.h"
 #include "VerseMathCustomizations.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "VersePackagePaths.h"
 #include "VerseStringCustomizations.h"
 #include "VerseTemplateDescriptor.h"
@@ -126,6 +127,7 @@
 #include "Features/IModularFeatures.h"
 #include "IContentBrowserDataModule.h"
 #include "IPackageAutoSaver.h"
+#include "IOutOfDateAssetCompilation.h"
 #include "IPIEAuthorizer.h"
 #include "ISettingsModule.h"
 #include "Kismet2/DebuggerCommands.h"
@@ -160,6 +162,9 @@
 #define LOCTEXT_NAMESPACE "SolarisEditor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisEditor, Log, All);
+
+static bool bBuildStaleVerseBindingsBeforePlay = false;
+static FAutoConsoleVariableRef CVarBuildStaleVerseBindingsBeforePlay(TEXT("sol.BuildStaleBindingsBeforePlay"), bBuildStaleVerseBindingsBeforePlay, TEXT("If true, starting play builds Verse first when a Blueprint or asset has changed since Verse code bound to it (verse.UObjectBinding)."));
 
 static bool bUseInsidersVSCodeIfAvailable = false;
 static FAutoConsoleVariableRef CVarUseInsidersVSCodeIfAvailable(TEXT("sol.UseInsidersVSCodeIfAvailable"), bUseInsidersVSCodeIfAvailable, TEXT("If `true` and both the production/Insiders' build of VS Code are installed, will favour the Insiders build instead."));
@@ -507,18 +512,23 @@ namespace SolarisEditorPrivate {
 	};
 }
 
-static void GatherAllDeadInstances(TSet<UObject*>& OutDeadInstances)
+static void GatherDeadClasses(TArray<UVerseClass*>& OutDeadClasses)
 {
-	// Find all dead classes
-	TArray<UVerseClass*> DeadClasses;
-	ForEachObjectOfClass(UVerseClass::StaticClass(), [&DeadClasses](UObject* Obj)
+	ForEachObjectOfClass(UVerseClass::StaticClass(), [&OutDeadClasses](UObject* Obj)
 	{
 		UVerseClass* VerseClass = CastChecked<UVerseClass>(Obj);
 		if (VerseClass->HasAnyClassFlags(CLASS_NewerVersionExists))
 		{
-			DeadClasses.Add(VerseClass);
+			OutDeadClasses.Add(VerseClass);
 		}
 	});
+}
+
+static void GatherAllDeadInstances(TSet<UObject*>& OutDeadInstances)
+{
+	// Find all dead classes
+	TArray<UVerseClass*> DeadClasses;
+	GatherDeadClasses(DeadClasses);
 
 	// Gather all instances of dead classes
 	for (UVerseClass* VerseClass : DeadClasses)
@@ -2009,7 +2019,7 @@ bool FSolarisEditor::CanBuildScripts() const
 	return ISolarisLoadCompilerModule::Get().HasAllModuleLoadingPhaseCompleted();
 }
 
-class FSolarisEditorModule final : public ISolarisEditorModule, public IPIEAuthorizer
+class FSolarisEditorModule final : public ISolarisEditorModule, public IPIEAuthorizer, public UE::PIE::IOutOfDateAssetCompilation
 {
 public:
 	FSolarisEditorModule();
@@ -2069,6 +2079,10 @@ private:
 	virtual TValueOrError<bool, FText> IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const override;
 	virtual TValueOrError<bool, FText> RequestPIEPermissionInternal(bool bIsSimulateInEditor) const override;
 	//~ End IPIEAuthorizer interface
+
+	//~ Begin UE::PIE::IOutOfDateAssetCompilation interface
+	virtual bool HandleOutOfDateAssets_Internal(const FRequestPlaySessionParams& InPlaySessionParams, TArray<UObject*>& OutAssetsWithErrors) const override;
+	//~ End UE::PIE::IOutOfDateAssetCompilation interface
 	
 	bool OpenVSCodeWithArguments(const TArray<FString> InArguments) const;
 	/** Open a file in VS Code with the project workspace. Backs FVisualStudioCodeVerseEditorAccessor. */
@@ -2166,7 +2180,8 @@ void FSolarisEditorModule::StartupModule()
 
 	SetContentBrowserIntegrationEnabled(true);
 
-	IModularFeatures::Get().RegisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
+	IModularFeatures::Get().RegisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), static_cast<IPIEAuthorizer*>(this));
+	IModularFeatures::Get().RegisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), static_cast<UE::PIE::IOutOfDateAssetCompilation*>(this));
 
 	// Built-in Verse editors. Other plugins register their own IVerseEditorAccessor; the user picks one in
 	// Editor Preferences > Content Editors > Verse.
@@ -2486,7 +2501,8 @@ void FSolarisEditorModule::ShutdownModule()
 
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
-	IModularFeatures::Get().UnregisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
+	IModularFeatures::Get().UnregisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), static_cast<UE::PIE::IOutOfDateAssetCompilation*>(this));
+	IModularFeatures::Get().UnregisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), static_cast<IPIEAuthorizer*>(this));
 	IModularFeatures::Get().UnregisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), VSCodeVerseEditorAccessor.Get());
 	IModularFeatures::Get().UnregisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), CustomCommandLineVerseEditorAccessor.Get());
 	VSCodeVerseEditorAccessor.Reset();
@@ -3555,7 +3571,30 @@ TValueOrError<bool, FText> FSolarisEditorModule::RequestPIEPermissionInternal(bo
 	return MakeValue(true);
 }
 
-/** 
+bool FSolarisEditorModule::HandleOutOfDateAssets_Internal(const FRequestPlaySessionParams& InPlaySessionParams, TArray<UObject*>& OutAssetsWithErrors) const
+{
+	// Runs after Play has compiled the dirty Blueprints. Verse code bound to a Blueprint that has been compiled since the
+	// last Verse build was built for the Blueprint's previous properties, functions and defaults, and a Verse class
+	// derived from it for its previous layout. Only a Verse build rebinds them.
+	if (!bBuildStaleVerseBindingsBeforePlay || !ISolarisModule::Get().HasStaleContentBindings())
+	{
+		return true;
+	}
+	if (!ISolarisLoadCompilerModule::Get().IsBuildingAllowed())
+	{
+		UE_LOGF(LogSolarisEditor, Warning, "Blueprints or assets changed since Verse bound to them, but Verse building is not allowed right now; playing with the last Verse build.");
+		return true;
+	}
+	UE_LOGF(LogSolarisEditor, Display, "Blueprints or assets changed since Verse bound to them; building Verse before play.");
+	if (!ISolarisEditorModule::Get().BuildScripts(EBuildScriptsInstigator::Unspecified))
+	{
+		FSlateNotificationManager::Get().AddNotification(FNotificationInfo(LOCTEXT("StaleBindingsBuildFailed", "Play canceled: the Verse build needed after Blueprint changes failed.")));
+		return false;
+	}
+	return true;
+}
+
+/**
  * Attempts to find an existing installation of VS Code, along with the bundled installer that we package with UEFN during staging.
  * 
  * @param OutInfo 	The struct that will get filled out with the info about the current environment.
@@ -3925,6 +3964,38 @@ bool FSolarisEditorModule::CheckVSCodePrerequisitesAndPrompt(FString& OutVSCodeI
 	return false;
 }
 
+// The stand-in for a dead class of a content package: a property-bag type at the class's old path, under a stand-in for
+// its parent if that is gone too, that holds the class's instances and references until a class is generated at the
+// path again. None for a class of any other kind of package (a VNI package's, say), or for a class whose path a type of
+// another kind holds now (a struct the class was turned into with its name kept, say).
+static UVerseClass* FindOrCreatePlaceholderForDeadClass(UVerseClass* DeadClass, const FTopLevelAssetPath& DeadClassPath)
+{
+	EVersePackageType PackageType;
+	Verse::FPackageName::GetVersePackageNameFromUPackagePath(DeadClassPath.GetPackageName(), &PackageType);
+	if (PackageType != EVersePackageType::Content)
+	{
+		return nullptr;
+	}
+	UPackage* DeadClassPackage = FindPackage(nullptr, *DeadClassPath.GetPackageName().ToString());
+	if (!DeadClassPackage)
+	{
+		return nullptr;
+	}
+	// The placeholder type is made at the path, or returned from it when a class of the dead class's kind is there already.
+	// A type of another kind there, a struct or an enum the class was turned into with its name kept, would be replaced,
+	// which object allocation refuses with a fatal error; it keeps the path, and the dead class keeps its references.
+	UObject* const PathHolder = StaticFindObjectFast(UObject::StaticClass(), DeadClassPackage, DeadClassPath.GetAssetName());
+	if (PathHolder && !PathHolder->IsA(DeadClass->GetClass()))
+	{
+		return nullptr;
+	}
+	UClass* SuperClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(DeadClass);
+	UVerseClass* Placeholder = CastChecked<UVerseClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
+		DeadClassPackage, DeadClass->GetClass(), DeadClassPath.GetAssetName(), DeadClass->GetFlags() & ~RF_Transient, SuperClass));
+	Placeholder->SolClassFlags = DeadClass->SolClassFlags;
+	return Placeholder;
+}
+
 bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 {
 	using namespace SolarisEditorPrivate;
@@ -3948,10 +4019,26 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 	TSet<UObject*> AllDeadInstances;
 	GatherAllDeadInstances(AllDeadInstances);
 
-	bool bRemoveReferencesToOutdatedClassesCalled = false;
-	if (AllDeadInstances.Num())
+	// Under the Verse UObject binding, Blueprints hold Verse classes directly: a variable or a pin typed to one, a class
+	// default, a cast. A class that died with no instances but with such references is reached by nothing below, which
+	// finds dead classes through their instances, and the references would stay on it. It gets the stand-in at its old
+	// path that a dead class with instances gets, and the references move to the stand-in; a class generated at the path
+	// again takes over from the stand-in as from any class it replaces. A collection took every dead class nothing refers
+	// to, so a dead class still here is referenced.
+	const bool bStandInForReferencedDeadClasses = UE::Private::GIsVerseUObjectBindingActive
+		&& UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::ReplaceDeadClassInstanceTypes);
+	TArray<UVerseClass*> DeadClasses;
+	if (bStandInForReferencedDeadClasses)
 	{
-		if (GEditor)
+		GatherDeadClasses(DeadClasses);
+	}
+
+	bool bRemoveReferencesToOutdatedClassesCalled = false;
+	if (AllDeadInstances.Num() || DeadClasses.Num())
+	{
+		// Only for dead instances, as before dead classes were looked at: a dead class with no instances needs only the
+		// stand-in below, and is not worth the user's undo history.
+		if (GEditor && AllDeadInstances.Num())
 		{
 			// When we get here it might be because the selection or undo buffer refer to no longer existing Verse properties or classes
 			// So to be safe, make sure no editor systems are holding onto instances of the dead verse classes that we are trying to delete
@@ -3961,6 +4048,37 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 			AllDeadInstances.Reset();
 			GatherAllDeadInstances(AllDeadInstances);
+		}
+
+		if (bStandInForReferencedDeadClasses)
+		{
+			DeadClasses.Reset();
+			GatherDeadClasses(DeadClasses);
+			bool bNeedsReinstancing = false;
+			for (UVerseClass* DeadClass : DeadClasses)
+			{
+				// A class at the path already, live or a stand-in, took what the build or an earlier sweep could reach. A class
+				// with instances is dealt with below; an instance already marked garbage, destroyed but still held somewhere,
+				// is not one.
+				const FTopLevelAssetPath DeadClassPath = DeadClass->GetReinstancedClassPathName();
+				TArray<UObject*> Instances;
+				GetObjectsOfClass(DeadClass, Instances, /*bIncludeDerivedClasses*/ false, RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
+				if (IsValid(DeadClass) && DeadClassPath.IsValid() && FindObject<UVerseClass>(DeadClassPath) == nullptr && Instances.IsEmpty())
+				{
+					if (UVerseClass* Placeholder = FindOrCreatePlaceholderForDeadClass(DeadClass, DeadClassPath))
+					{
+						Runtime->EnqueueReinstancingTask(DeadClass, Placeholder);
+						bNeedsReinstancing = true;
+					}
+				}
+			}
+			if (bNeedsReinstancing)
+			{
+				Runtime->ProcessReinstancingQueue();
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				AllDeadInstances.Reset();
+				GatherAllDeadInstances(AllDeadInstances);
+			}
 		}
 
 		// Any dead class instances left at this point?
@@ -4002,19 +4120,7 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 							else
 							{
 								// Restrict placeholder types to dead content package types with active instances (ignore VNI package types, etc.).
-								EVersePackageType PackageType;
-								FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(DeadClassPath.GetPackageName(), &PackageType);
-								if (PackageType == EVersePackageType::Content)
-								{
-									if (UPackage* DeadClassPackage = FindPackage(nullptr, *DeadClassPath.GetPackageName().ToString()))
-									{
-										UClass* SuperClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(DeadClass);
-
-										ReplacementClass = CastChecked<UVerseClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
-											DeadClassPackage, DeadClass->GetClass(), DeadClassPath.GetAssetName(), DeadClass->GetFlags() & ~RF_Transient, SuperClass));
-										ReplacementClass->SolClassFlags = DeadClass->SolClassFlags;
-									}
-								}
+								ReplacementClass = FindOrCreatePlaceholderForDeadClass(DeadClass, DeadClassPath);
 							}
 						}
 

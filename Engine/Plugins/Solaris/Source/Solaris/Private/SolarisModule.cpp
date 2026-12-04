@@ -682,6 +682,48 @@ TSharedRef<ISolarisIde> FSolarisModule::MakeDevEnvironment(const FSolIdeConfig& 
 #endif // WITH_VERSE_COMPILER
 
 #if WITH_VERSE_COMPILER
+// The asset registry learns of a Verse file added to or removed from disk through its directory watcher, some time
+// after the change. A build started before then (an agent that writes source with file tools and builds at once, say)
+// would compile the files the registry last saw: it fails on a file that is gone and leaves out a new one without a
+// word, and for a file removed and written again it takes the classes the file declares away from the Blueprints
+// derived from them. So the registry is told of the difference before its list is used. Returns whether it was.
+static bool SyncAssetRegistryVerseFilesWithDisk(IAssetRegistry& AssetRegistry, const FString& PackagePath, const FString& DirectoryOnDisk, const TArray<FName>& KnownVerseFiles)
+{
+	int32 NumAdded = 0;
+	int32 NumRemoved = 0;
+	const TSet<FName> Known(KnownVerseFiles);
+	for (const FName& KnownFile : KnownVerseFiles)
+	{
+		const FString KnownFileString = KnownFile.ToString();
+		FStringView RelativePath;
+		if (FPathViews::TryMakeChildPathRelativeTo(KnownFileString, PackagePath, RelativePath))
+		{
+			const FString Filename = FPaths::Combine(DirectoryOnDisk, FString(RelativePath));
+			if (!IFileManager::Get().FileExists(*Filename) && AssetRegistry.VerseDeleted(Filename))
+			{
+				++NumRemoved;
+			}
+		}
+	}
+	TArray<FString> FilesOnDisk;
+	IFileManager::Get().FindFilesRecursive(FilesOnDisk, *DirectoryOnDisk, TEXT("*.verse"), /*Files*/ true, /*Directories*/ false);
+	for (const FString& Filename : FilesOnDisk)
+	{
+		FString PackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, /*OutFailureReason*/ nullptr, FPackageName::EConvertFlags::AllowDots)
+			&& !Known.Contains(FName(*(PackageName + FPaths::GetExtension(Filename, /*bIncludeDot*/ true))))
+			&& AssetRegistry.VerseCreated(Filename))
+		{
+			++NumAdded;
+		}
+	}
+	if (NumAdded > 0 || NumRemoved > 0)
+	{
+		UE_LOGF(LogSolaris, Display, "Verse files under %ls changed on disk since the asset registry last saw them: %d added, %d removed.", *PackagePath, NumAdded, NumRemoved);
+	}
+	return NumAdded > 0 || NumRemoved > 0;
+}
+
 TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const TCHAR* ProjectName,
 	EBuildMode BuildMode,
@@ -1905,6 +1947,18 @@ TSharedPtr<FSolBuildResults> FSolarisModule::RequestVerseBuild()
 	}
 }
 #endif  // WITH_VERSE_COMPILER
+
+bool FSolarisModule::HasStaleContentBindings() const
+{
+#if WITH_VERSE_COMPILER
+	// The binding state is not transactional, and reading it changes nothing.
+	bool bHasStaleBindings = false;
+	UE_AUTORTFM_OPEN{ bHasStaleBindings = Verse::ScriptReflection::HasStaleBindings(); };
+	return bHasStaleBindings;
+#else
+	return false;
+#endif
+}
 
 bool FSolarisModule::IsVerseBuildCurrentlyDeferred() const
 {
@@ -3154,6 +3208,12 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 			// Gather absolute file paths of Verse files and add to the package descriptor
 			TArray<FName> VerseFiles;
 			AssetRegistry.GetVerseFilesByPath(*MaybeAssetPath, VerseFiles, true);
+			if (UE::Private::GIsVerseUObjectBindingActive && GIsEditor && IsInGameThread()
+				&& SyncAssetRegistryVerseFilesWithDisk(AssetRegistry, MaybeAssetPath, FULangConversionUtils::ULangStrToFString(ConvertedPackageDesc._DirPath), VerseFiles))
+			{
+				VerseFiles.Reset();
+				AssetRegistry.GetVerseFilesByPath(*MaybeAssetPath, VerseFiles, true);
+			}
 			// NOTE: (yiliang.siew) Need to gate by UploadedAtFNVersion to not consider `*.*.verse` files in older versions of UEFN,
 			// since the Asset Registry switch shipped with this behaviour.
 			// TODO: (yiliang.siew) Might need to gate on when we actually switched to using the asset registry in the first place.
