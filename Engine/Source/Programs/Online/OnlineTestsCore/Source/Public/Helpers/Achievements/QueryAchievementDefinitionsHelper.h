@@ -4,6 +4,7 @@
 #include "TestDriver.h"
 #include "TestHarness.h"
 #include "OnlineCatchHelper.h"
+#include "Helpers/CompletionResultCheck.h"
 
 #include "Online/AuthCommon.h"
 #include "Online/OnlineAsyncOp.h"
@@ -42,23 +43,8 @@ struct FQueryAchievementDefinitionsHelper : public FTestPipeline::FStep
 			AchievementsInterface->QueryAchievementDefinitions(MoveTemp(HelperParams.OpParams))
 			.OnComplete([this](const ResultType& Result)
 			{
-				// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
-				// throw through them and abort the process. Tick REQUIREs the recorded result instead.
-				if (!HelperParams.ExpectedError.IsSet())
-				{
-					CHECK_OP(Result);
-					bResultAsExpected = Result.IsOk();
-				}
-				else
-				{
-					const UE::Online::FOnlineError* ErrorValuePtr = Result.TryGetErrorValue();
-					CHECK(ErrorValuePtr != nullptr);
-					if (ErrorValuePtr != nullptr)
-					{
-						CHECK(*ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue());
-						bResultAsExpected = *ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue();
-					}
-				}
+				// CHECK, not REQUIRE (see CompletionResultCheck.h): Tick REQUIREs the recorded result.
+				bResultAsExpected = UE::OnlineTests::CheckCompletionResult(Result, HelperParams.ExpectedError);
 				// Last, after the result is recorded (as UnlockAchievementsHelper does).
 				State = EState::Done;
 			});
