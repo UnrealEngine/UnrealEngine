@@ -6,7 +6,7 @@
 	"Description": "Modular Test Framework tests for core Sequencer: tracks, sections, playback and editor workflows (one spec per QMetry case).",
 	"Category": "Testing",
 	"IsExperimentalVersion": true,
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"EnabledByDefault": false,
 	"ExplicitlyLoaded": true,
 	"TestPlugin": true,
@@ -25,6 +25,10 @@
 		},
 		{
 			"Name": "LevelSequenceEditor",
+			"Enabled": true
+		},
+		{
+			"Name": "Metasound",
 			"Enabled": true
 		}
 	]
