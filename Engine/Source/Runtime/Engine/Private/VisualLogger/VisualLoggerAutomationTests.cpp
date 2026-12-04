@@ -386,6 +386,27 @@ bool FVisualLogRedirectionsCleanupTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogCleanupPrunesLoggingOnlyWorldTest, "System.Engine.VisualLogger.Redirections.Cleanup prunes a world that only logged", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogCleanupPrunesLoggingOnlyWorldTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = GetSimpleEngineAutomationTestWorld(GetTestFlags());
+	CHECK_NOT_NULL(World);
+
+	FTestDeviceContext<> Context;
+	FVisualLogger& Logger = FVisualLogger::Get();
+	const AActor* Actor = NewObject<AActor>(World->GetCurrentLevel(), TEXT("VLogTestLoggingOnlyActor"), RF_Transient);
+
+	// no redirect involves the actor, so only initializing its first recorded entry can register its world
+	CHECK_NOT_NULL(Logger.GetEntryToWrite(Actor, World->TimeSeconds));
+	Logger.Flush();
+	CHECK_SUCCESS(Logger.GetObjectToWorldMap().Contains(Actor));
+
+	Logger.Cleanup(World);
+	CHECK_FAIL(Logger.GetObjectToWorldMap().Contains(Actor));
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogRedirectionsMultipleChildrenTest, "System.Engine.VisualLogger.Redirections.MultipleChildren", EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FVisualLogRedirectionsMultipleChildrenTest::RunTest(const FString& Parameters)
 {

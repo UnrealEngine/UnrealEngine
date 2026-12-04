@@ -845,24 +845,29 @@ bool FVisualLogger::CreateEntryInternal(const UObject* Object, FVisualLogEntry& 
 	FVisualLogEntry NewEntry;
 	NewEntry.InitializeEntry(VisualLogger.GetTimeStampForObject(Object));
 
-	FObjectNames* Names;
+	// Names are copied inside the lock scopes: an Add on another thread can reallocate ObjectToNamesMap once the lock is released.
+	bool bFoundNames = false;
 	{
 		UE::TReadScopeLock Lock(VisualLogger.RedirectRWLock);
-		Names = VisualLogger.ObjectToNamesMap.Find(Object);
+		if (const FObjectNames* Names = VisualLogger.ObjectToNamesMap.Find(Object))
+		{
+			OutNames = *Names;
+			bFoundNames = true;
+		}
 	}
 
-	if (Names == nullptr)
+	if (!bFoundNames)
 	{
 		UE::TWriteScopeLock Lock(VisualLogger.RedirectRWLock);
-		Names = VisualLogger.ObjectToNamesMap.Find(Object);
+		const FObjectNames* Names = VisualLogger.ObjectToNamesMap.Find(Object);
 		if (Names == nullptr)
 		{
 			Names = &VisualLogger.ObjectToNamesMap.Add(Object, VisualLogger.CreateObjectNames(Object));
 		}
+		OutNames = *Names;
 	}
 
 	OutEntry = MoveTemp(NewEntry);
-	OutNames = *Names;
 
 	return true;
 }
@@ -1115,7 +1120,11 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 
 	if (ThreadCurrentEntry != nullptr && ThreadCurrentEntry->bIsAllowedToLog)
 	{
-		bIsFlushRequired = true;
+		// Stored open because this path is closed-reachable, and a flag surviving an abort costs one redundant flush.
+		AutoRTFM::Open([this]
+		{
+			bIsFlushRequired.store(true, std::memory_order_relaxed);
+		});
 	}
 	else
 	{
@@ -1202,17 +1211,30 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 			}
 		}
 
+		// Registering the world in WorldToRedirectionMap is what lets Cleanup(OldWorld) prune its entries.
+		const UWorld* RedirectionWorld = GetWorldForRedirectionMap(LogOwner);
+		bool bIsWorldRegistered = false;
+		{
+			UE::TReadScopeLock RedirectReadLock(RedirectRWLock);
+			bIsWorldRegistered = WorldToRedirectionMap.Contains(RedirectionWorld);
+		}
+		if (!bIsWorldRegistered)
+		{
+			UE::TWriteScopeLock RedirectWriteLock(RedirectRWLock);
+			WorldToRedirectionMap.FindOrAdd(RedirectionWorld);
+		}
+
 		UE::TReadScopeLock RedirectScopeLock(RedirectRWLock);
-		FOwnerToChildrenRedirectionMap& RedirectionMap = GetRedirectionMap(LogOwner);
+		const FOwnerToChildrenRedirectionMap* RedirectionMap = WorldToRedirectionMap.Find(RedirectionWorld);
 		if (const IVisualLoggerDebugSnapshotInterface* DebugSnapshotInterface = Cast<const IVisualLoggerDebugSnapshotInterface>(LogOwner))
 		{
 			DebugSnapshotInterface->GrabDebugSnapshot(CurrentEntry);
 		}
-		
-		TArray<TWeakObjectPtr<const UObject>>* Children = RedirectionMap.Find(LogOwner);
+
+		const TArray<TWeakObjectPtr<const UObject>>* Children = RedirectionMap ? RedirectionMap->Find(LogOwner) : nullptr;
 		if (Children != nullptr)
 		{
-			for (TWeakObjectPtr<const UObject>& Child : *Children)
+			for (const TWeakObjectPtr<const UObject>& Child : *Children)
 			{
 				if (const IVisualLoggerDebugSnapshotInterface* DebugSnapshotInterface = Cast<const IVisualLoggerDebugSnapshotInterface>(Child.Get()))
 				{
@@ -1222,11 +1244,8 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 		}
 	}
 
-	if (CurrentEntry != nullptr && CurrentEntry->bIsAllowedToLog)
-	{
-		bIsFlushRequired = true;
-	}
-	else
+	// No bIsFlushRequired store: GetEntryToWrite arms it for the entry it returns, and Flush serializes every entry it merges here.
+	if (CurrentEntry != nullptr && !CurrentEntry->bIsAllowedToLog)
 	{
 		CurrentEntry = nullptr;
 	}
@@ -1441,7 +1460,6 @@ FVisualLogger::FVisualLogger()
 
 #if UE_DEBUG_RECORDING_USING_VLOG
 	bIsRecordingToFile = false;
-	bIsFlushRequired = false;
 
 	BlockAllCategories(false);
 	AddDevice(&FVisualLoggerBinaryFileDevice::Get());
@@ -1716,10 +1734,10 @@ FVisualLogger::FObjectNames FVisualLogger::CreateObjectNames(TNotNull<const UObj
 void FVisualLogger::Tick(float DeltaTime)
 {
 #if UE_DEBUG_RECORDING_USING_VLOG
-	if (bIsFlushRequired)
+	// Clear before flushing so an entry logged while Flush runs re-arms the flag instead of being wiped.
+	if (bIsFlushRequired.exchange(false, std::memory_order_relaxed))
 	{
 		Flush();
-		bIsFlushRequired = false;
 	}
 #endif //UE_DEBUG_RECORDING_USING_VLOG
 
@@ -1896,7 +1914,10 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 		ObjectToNamesMap.Reset();
 	}
 
-	LastUniqueIds.Reset();
+	{
+		UE::TWriteScopeLock Lock(LastUniqueIdsLock);
+		LastUniqueIds.Reset();
+	}
 
 	if (WasRecordingToFile)
 	{
@@ -1906,10 +1927,11 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 
 int32 FVisualLogger::GetUniqueId(const double Timestamp)
 {
+	UE::TWriteScopeLock Lock(LastUniqueIdsLock);
 	return LastUniqueIds.FindOrAdd(Timestamp)++;
 }
 
-FVisualLogger::FOwnerToChildrenRedirectionMap& FVisualLogger::GetRedirectionMap(const UObject* InObject)
+const UWorld* FVisualLogger::GetWorldForRedirectionMap(const UObject* InObject)
 {
 	const UWorld* World = nullptr;
 	if (const TWeakObjectPtr<const UWorld>* Entry = Get().ObjectToWorldMap.Find(InObject))
@@ -1922,7 +1944,12 @@ FVisualLogger::FOwnerToChildrenRedirectionMap& FVisualLogger::GetRedirectionMap(
 		World = GetWorldForVisualLogger(InObject);
 	}
 
-	return WorldToRedirectionMap.FindOrAdd(World);
+	return World;
+}
+
+FVisualLogger::FOwnerToChildrenRedirectionMap& FVisualLogger::GetRedirectionMap(const UObject* InObject)
+{
+	return WorldToRedirectionMap.FindOrAdd(GetWorldForRedirectionMap(InObject));
 }
 
 void FVisualLogger::SetIsRecordingToFile(const bool InIsRecording)

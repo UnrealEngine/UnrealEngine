@@ -1106,6 +1106,12 @@ public:
 		return !!bIsRecordingOnServer;
 	}
 
+	/** Whether GetEntryToWrite returned an entry since Tick last consumed the flush request. */
+	bool IsFlushRequired() const
+	{
+		return bIsFlushRequired.load(std::memory_order_relaxed);
+	}
+
 	/** Add visual logger output device. Game thread only; waits for a flush in flight on another thread. */
 	void AddDevice(FVisualLogDevice* InDevice)
 	{
@@ -1258,6 +1264,9 @@ private:
 	 */
 	UE_API FVisualLogEntry* GetLastEntryForObject(const UObject* Object);
 
+	/** Resolves the world whose WorldToRedirectionMap entry holds InObject's redirection children. */
+	static const UWorld* GetWorldForRedirectionMap(const UObject* InObject);
+
 	/** Get global entry to write where all logs are combined, not thread safe */
 	UE_API FVisualLogEntry* GetEntryToWriteInternal(const UObject* Object, double TimeStamp, ECreateIfNeeded ShouldCreate);
 
@@ -1313,6 +1322,9 @@ protected:
 	/** last generated unique id for given times tamp */
 	TMap<double, int32> LastUniqueIds;
 
+	/** Guards LastUniqueIds against concurrent GetUniqueId calls and Cleanup. */
+	FTransactionallySafeRWLock LastUniqueIdsLock;
+
 	/** Current entry with all data */
 	FVisualLoggerObjectEntryMap CurrentEntryPerObject;
 
@@ -1348,8 +1360,13 @@ protected:
 	/** variable set (from cheat manager) when logging is active on server */
 	bool bIsRecordingOnServer : 1;
 
-	/** Indicates that entries were added/updated and that a flush is required */
-	bool bIsFlushRequired : 1;
+	/**
+	 * Indicates that entries were added/updated and that a flush is required.
+	 * Consumed and cleared by Tick.
+	 * Atomic and outside the bitfield group above because logging threads set it without a lock.
+	 * Writers on closed-reachable paths must wrap the store in AutoRTFM::Open.
+	 */
+	std::atomic<bool> bIsFlushRequired{false};
 
 #else // ^^^ UE_DEBUG_RECORDING_USING_VLOG ^^^ / vvv INSIGHT TRACES ONLY vvv
 

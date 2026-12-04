@@ -6,6 +6,7 @@
 #include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include <atomic>
@@ -117,6 +118,152 @@ bool FVisualLogDeviceListChangedDuringThreadFlushTest::RunTest(const FString& Pa
 	TestTrue(TEXT("the device that stayed listed is still listed"), Logger.GetDevices().Contains(&StayingDevice));
 	TestFalse(TEXT("the toggled device ended removed"), Logger.GetDevices().Contains(&ToggledDevice));
 	TestEqual(TEXT("no flush serialized into the toggled device after RemoveDevice returned"), ToggledDevice.NumSerializedWhileUnlisted.load(), 0);
+
+	return true;
+}
+
+namespace UE::VisualLogger::Tests::TickFlush
+{
+	/** Counts the entries serialized for two owners and logs the second owner while the first one's entry is being delivered. */
+	class FFlushCountingDevice : public FVisualLogDevice
+	{
+	public:
+		FFlushCountingDevice(const UObject* InOwner, const UObject* InLateOwner)
+			: OwnerKey(InOwner)
+			, LateOwnerKey(InLateOwner)
+			, LateOwner(InLateOwner)
+		{
+			FVisualLogger::Get().AddDevice(this);
+		}
+
+		virtual ~FFlushCountingDevice() override
+		{
+			FVisualLogger::Get().RemoveDevice(this);
+		}
+
+		virtual void Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) override
+		{
+			const FObjectKey LogOwnerKey(InLogOwner);
+			if (LogOwnerKey == OwnerKey)
+			{
+				++NumOwnerEntries;
+				if (bLogLateOwnerOnNextDelivery)
+				{
+					bLogLateOwnerOnNextDelivery = false;
+					FVisualLogger::Get().GetEntryToWrite(LateOwner, FPlatformTime::Seconds());
+				}
+			}
+			else if (LogOwnerKey == LateOwnerKey)
+			{
+				++NumLateOwnerEntries;
+			}
+		}
+
+		/** Makes the next delivery of the owner's entry log the late owner, from inside Flush. */
+		void LogLateOwnerOnNextDelivery()
+		{
+			bLogLateOwnerOnNextDelivery = true;
+		}
+
+		void ResetCounts()
+		{
+			NumOwnerEntries = 0;
+			NumLateOwnerEntries = 0;
+		}
+
+		int32 GetNumOwnerEntries() const
+		{
+			return NumOwnerEntries;
+		}
+
+		int32 GetNumLateOwnerEntries() const
+		{
+			return NumLateOwnerEntries;
+		}
+
+	private:
+		const FObjectKey OwnerKey;
+		const FObjectKey LateOwnerKey;
+
+		/** Kept alive by the test until its last step. */
+		const UObject* const LateOwner;
+
+		int32 NumOwnerEntries = 0;
+		int32 NumLateOwnerEntries = 0;
+		bool bLogLateOwnerOnNextDelivery = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogTickFlushTest
+	, "System.Engine.VisualLogger.Devices.Tick delivers each entry once, including one logged during the flush"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogTickFlushTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VisualLogger::Tests::TickFlush;
+
+	FVisualLogger& Logger = FVisualLogger::Get();
+	if (FVisualLogger::IsRecording() || Logger.IsRecordingToTrace())
+	{
+		AddInfo(TEXT("Skipped: a visual log capture is active and would log between the test's frames."));
+		return true;
+	}
+
+	// the late owner is new, so logging it from inside Flush creates a thread entry without taking EntryRWLock
+	const UObject* LogOwner = GetTransientPackage();
+	const TSharedRef<TStrongObjectPtr<UObject>> LateOwner = MakeShared<TStrongObjectPtr<UObject>>(CreatePackage(*(TEXT("/Temp/VLogTickFlushLateOwner_") + FGuid::NewGuid().ToString())));
+	const TSharedRef<FFlushCountingDevice> Device = MakeShared<FFlushCountingDevice>(LogOwner, LateOwner->Get());
+
+	// each step runs once FVisualLogger::Tick, driven by the core ticker, has run at least once since the previous step
+	// two frames, because the previous step may have run after the core ticker in its own frame
+	constexpr uint64 MinFramesBetweenSteps = 2;
+	const TSharedRef<uint64> PreviousStepFrame = MakeShared<uint64>(GFrameCounter);
+	const auto AfterTick = [PreviousStepFrame](TFunction<void()> Step)
+	{
+		return [PreviousStepFrame, Step = MoveTemp(Step)]()
+		{
+			if (GFrameCounter < *PreviousStepFrame + MinFramesBetweenSteps)
+			{
+				return false;
+			}
+			Step();
+			*PreviousStepFrame = GFrameCounter;
+			return true;
+		};
+	};
+
+	const TSharedRef<bool> bSkipped = MakeShared<bool>(false);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(AfterTick([this, &Logger, LogOwner, Device, bSkipped]()
+	{
+		TestFalse(TEXT("no flush is pending once the ticker has run with nothing logged"), Logger.IsFlushRequired());
+		Device->ResetCounts();
+		// this also creates the game thread's entry map, which GetEntryToWrite must not create from inside Flush
+		if (Logger.GetEntryToWrite(LogOwner, FPlatformTime::Seconds()) == nullptr)
+		{
+			AddInfo(TEXT("Skipped: the visual logger's allow lists reject the transient package."));
+			*bSkipped = true;
+			return;
+		}
+		TestTrue(TEXT("logging an entry requests a flush"), Logger.IsFlushRequired());
+		Device->LogLateOwnerOnNextDelivery();
+	})));
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(AfterTick([this, Device, bSkipped]()
+	{
+		if (!*bSkipped)
+		{
+			TestEqual(TEXT("the ticker delivered the entry once"), Device->GetNumOwnerEntries(), 1);
+		}
+	})));
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(AfterTick([this, &Logger, Device, LateOwner, bSkipped]()
+	{
+		if (!*bSkipped)
+		{
+			TestEqual(TEXT("later ticks do not deliver the entry again"), Device->GetNumOwnerEntries(), 1);
+			TestEqual(TEXT("a later tick delivered the entry logged while Flush ran"), Device->GetNumLateOwnerEntries(), 1);
+			TestFalse(TEXT("the ticker consumed the flush request once nothing more was logged"), Logger.IsFlushRequired());
+		}
+	})));
 
 	return true;
 }
