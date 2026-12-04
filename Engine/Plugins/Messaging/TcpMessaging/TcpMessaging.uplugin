@@ -14,17 +14,17 @@
 	"CanContainContent" : false,
 	"IsBetaVersion" : false,
 	"Installed" : false,
-	"SupportedPrograms": [ "UnrealFrontend" , "UnrealInsights", "UnrealPak" ],
+	"SupportedPrograms": [ "UnrealFrontend" , "UnrealInsights", "UnrealPak", "UnrealMultiUserServer" ],
 	"Modules" :
 	[
 		{
 			"Name" : "TcpMessaging",
-			"Type" : "Runtime",
+			"Type" : "RuntimeAndProgram",
 			"LoadingPhase" : "PreDefault",
 			"PlatformDenyList" :
 			[
 			],
-			"ProgramAllowList": [ "UnrealFrontend", "UnrealInsights", "UnrealPak" ]
+			"ProgramAllowList": [ "UnrealFrontend", "UnrealInsights", "UnrealPak", "UnrealMultiUserServer" ]
 	    }
 	]
 }

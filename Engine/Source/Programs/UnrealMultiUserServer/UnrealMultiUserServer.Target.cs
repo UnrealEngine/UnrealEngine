@@ -12,6 +12,10 @@ public class UnrealMultiUserServerTarget : TargetRules
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LaunchModuleName = "UnrealMultiUserServer";
 		AdditionalPlugins.Add("UdpMessaging");
+		// Inactive unless -TcpMessagingListen/-TcpMessagingConnect or EnableTransport is set. Don't reach the same
+		// client over both TCP and UDP: the message router keeps one route per address, so a disconnect on either
+		// transport drops the route for both.
+		AdditionalPlugins.Add("TcpMessaging");
 		AdditionalPlugins.Add("QuicMessaging");
 		AdditionalPlugins.Add("ConcertSyncServer");
 
