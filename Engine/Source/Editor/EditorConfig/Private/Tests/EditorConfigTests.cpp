@@ -755,4 +755,60 @@ R"_JSON({
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditorConfigTests_Save_Object_NestedResetToDefault, "EditorConfig.Save.Object.NestedResetToDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEditorConfigTests_Save_Object_NestedResetToDefault::RunTest(const FString& Parameters)
+{
+	// values equal to their default are not written, so a nested value going back to its default has to remove the entry the previous save left behind
+
+	UEditorConfigTestObject* Object = NewObject<UEditorConfigTestObject>();
+	Object->AddToRoot();
+
+	Object->Struct.Int = 42;
+	Object->Struct.String = TEXT("foo");
+
+	FEditorConfig Config;
+	Config.SetRootUObject(Object, FEditorConfig::EPropertyFilter::All);
+
+	Object->Struct.Int = FEditorConfigTestSimpleStruct().Int;
+	Config.SetRootUObject(Object, FEditorConfig::EPropertyFilter::All);
+
+	Object->RemoveFromRoot();
+
+	FString Result;
+	if (!Config.SaveToString(Result))
+	{
+		AddError("Failed to save config.");
+		return false;
+	}
+
+	const FString Expected =
+R"_JSON({
+	"$type": "EditorConfigTestObject",
+	"Struct":
+	{
+		"$type": "EditorConfigTestSimpleStruct",
+		"String": "foo"
+	}
+})_JSON";
+
+	if (!FEditorConfigTestHelpers::AreJsonStringsEquivalent(Result, Expected))
+	{
+		AddError(FString::Printf(TEXT("Contents does not match. Expected:\n%s\n\nActual:\n%s"), *Expected, *Result));
+		return false;
+	}
+
+	UEditorConfigTestObject* Loaded = NewObject<UEditorConfigTestObject>();
+	if (!Config.TryGetRootUObject(Loaded, FEditorConfig::EPropertyFilter::All))
+	{
+		AddError("Failed to load into object.");
+		return false;
+	}
+
+	bool bResult = true;
+	bResult &= TestEqual(TEXT("Int"), Loaded->Struct.Int, FEditorConfigTestSimpleStruct().Int);
+	bResult &= TestEqual(TEXT("String"), Loaded->Struct.String, TEXT("foo"));
+	return bResult;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

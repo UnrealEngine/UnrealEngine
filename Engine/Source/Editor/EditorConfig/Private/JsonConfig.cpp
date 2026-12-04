@@ -1477,6 +1477,40 @@ namespace UE
 		return true;
 	}
 
+	// Values equal to their default are left out of a written struct, so a field missing from the new struct means it went back to its default.
+	// Only objects written from a struct ("$type") are pruned, maps keep their entries.
+	static void RemoveStaleStructFields(const TSharedPtr<FJsonObject>& ExistingObject, const TSharedPtr<FJsonObject>& NewObject)
+	{
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& NewPair : NewObject->Values)
+		{
+			const TSharedPtr<FJsonObject>* NewChild = nullptr;
+			if (!NewPair.Value.IsValid() || !NewPair.Value->TryGetObject(NewChild) || !(*NewChild)->TryGetField(TEXT("$type")).IsValid())
+			{
+				continue;
+			}
+
+			const TSharedPtr<FJsonValue> ExistingValue = ExistingObject->TryGetField(NewPair.Key);
+			const TSharedPtr<FJsonObject>* ExistingChild = nullptr;
+			if (!ExistingValue.IsValid() || !ExistingValue->TryGetObject(ExistingChild))
+			{
+				continue;
+			}
+
+			TArray<FJsonObject::FStringType> ExistingKeys;
+			(*ExistingChild)->Values.GenerateKeyArray(ExistingKeys);
+
+			for (const FJsonObject::FStringType& Key : ExistingKeys)
+			{
+				if (!(*NewChild)->Values.Contains(Key))
+				{
+					(*ExistingChild)->RemoveField(FStringView(Key));
+				}
+			}
+
+			RemoveStaleStructFields(*ExistingChild, *NewChild);
+		}
+	}
+
 	bool FJsonConfig::SetRootObject(const TSharedPtr<FJsonObject>& Object)
 	{
 		if (!Object.IsValid())
@@ -1504,6 +1538,8 @@ namespace UE
 				OverrideObject->RemoveField(FStringView(Key));
 			}
 		}
+
+		RemoveStaleStructFields(OverrideObject, Object);
 
 		MergeThisWithParent();
 		OnConfigChanged.ExecuteIfBound();
