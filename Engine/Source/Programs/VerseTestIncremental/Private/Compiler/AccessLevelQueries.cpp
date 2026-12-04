@@ -3,6 +3,7 @@
 #include "Compiler/AccessLevelQueries.h"
 
 #include "Compiler/Ast/Expression.h"
+#include "Compiler/Legacy/Parser/ReservedSymbols.h"
 #include "Compiler/LookupQueries.h"
 #include "Compiler/ModuleQueries.h"
 #include "Compiler/ProjectQueries.h"
@@ -15,17 +16,105 @@
 #include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
 
 // 1 - initial version
-static constexpr uint32 GDefinitionAccessLevelQueryVersion = 1;
+// 2 - `scoped{..}` with module paths
+static constexpr uint32 GDefinitionAccessLevelQueryVersion = 2;
+
+struct FAccessLevelWords
+{
+	/** The name of the scoped macro */
+	uLang::CUTF8String ScopedMacro;
+};
+NESS_REFLECT_STRUCT(, FAccessLevelWords, void, ScopedMacro);
+
+// From the reserved symbols of the legacy compiler
+static FAccessLevelWords MakeAccessLevelWords()
+{
+	FAccessLevelWords Words;
+	Words.ScopedMacro = uLang::CUTF8String(VerseLegacy::GetReservedSymbol(VerseLegacy::EReservedSymbol::Scoped));
+
+	return Words;
+}
 
 static void RegisterAccessLevelQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DefinitionAccessLevelQuery, "DefinitionAccessLevelQuery")
-		.SetVersion(GDefinitionAccessLevelQueryVersion);
+		.SetVersion(GDefinitionAccessLevelQueryVersion)
+		.AddData(MakeAccessLevelWords());
 }
 static const FQueryRegistrar GAccessLevelQueriesRegistrar(&RegisterAccessLevelQueries);
 
-// Adds the levels the attributes say to OutLevels. False if an attribute is not handled.
-static bool GetStatedLevels(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExpressionBase& Attributed, TArray<EAccessLevel>& OutLevels)
+// A built-in access level by name. False if not handled.
+static bool GetNamedLevel(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExprIdentifierUnresolved& Identifier, TArray<EAccessLevel>& OutLevels)
+{
+	if (Identifier.Context() || Identifier.Qualifier())
+	{
+		// TODO: a qualified attribute (AnalyzeQualifier)
+		return false;
+	}
+
+	const TQueryHandle<FResolvedIdentifier> ResolvedHandle = Context.Execute(ResolveIdentifierQuery, Project, Scope, uLang::CUTF8String(Identifier._Symbol.GetText()));
+	const FResolvedIdentifier& Resolved = *ResolvedHandle.Get();
+	if (Resolved.Kind != EResolvedKind::BuiltIn)
+	{
+		// TODO: an attribute class of a source file, which a `scoped` definition is too, and the errors for a name that is no attribute
+		return false;
+	}
+	const FBuiltInDefinition& BuiltIn = *Resolved.BuiltIn.Get();
+	if (BuiltIn.Kind != EBuiltInKind::AccessLevel)
+	{
+		return false;
+	}
+	OutLevels.Add(BuiltIn.AccessLevel);
+
+	return true;
+}
+
+// As AnalyzeMacroCall_Scoped and ResolveScopedModulePaths of the legacy compiler, for module paths. False if not handled.
+static bool GetScopedLevel(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const VerseInc::CExprMacroCall& MacroCall, TArray<EAccessLevel>& OutLevels, TArray<TQueryHandle<FModuleParts>>& OutScopes)
+{
+	if (!VerseInc::IsPlainIdentifier(*MacroCall.Name(), Context.GetQueryData<FAccessLevelWords>()->ScopedMacro))
+	{
+		// TODO: any other macro as an attribute (AnalyzeAttributes)
+		return false;
+	}
+
+	// One untagged clause with a module in it, as ValidateMacroForm
+	const uLang::TArray<VerseInc::CExprMacroCall::CClause>& Clauses = MacroCall.Clauses();
+	if (Clauses.Num() != 1 || Clauses[0].Tag() != VerseInc::EMacroClauseTag::None || Clauses[0].Exprs().Num() == 0)
+	{
+		// TODO: ErrSemantic_NotEnoughMacroClauses, ErrSemantic_TooManyMacroClauses, ErrSyntax_UnexpectedClauseTag and ErrSemantic_MalformedMacro
+		return false;
+	}
+
+	for (const uLang::TSRef<VerseInc::CExpressionBase>& ModuleReference : Clauses[0].Exprs())
+	{
+		if (ModuleReference->GetNodeType() != VerseInc::EAstNodeType::Literal_Path)
+		{
+			// TODO: a module by name, and ErrSemantic_ExpectedModule for anything else
+			return false;
+		}
+
+		const TQueryHandle<FModuleParts> Module = Context.Execute(ModulePartsQuery, Project, static_cast<const VerseInc::CExprPath&>(*ModuleReference)._Path);
+		if (Module.Get()->Parts.Num() == 0)
+		{
+			// TODO: a path that is no module here, which Legacy keeps as unresolved, or a module of a `module{}` definition (TryResolvePathToModule)
+			return false;
+		}
+
+		// Each module once
+		if (!OutScopes.ContainsByPredicate([&Module](const TQueryHandle<FModuleParts>& Listed) { return Listed.Identity == Module.Identity; }))
+		{
+			OutScopes.Add(Module);
+		}
+	}
+	OutLevels.Add(EAccessLevel::Scoped);
+
+	return true;
+}
+
+// Adds the levels the attributes say to OutLevels, and the modules of a scoped level to OutScopes. False if an attribute is not handled.
+PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+static bool GetStatedLevels(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExpressionBase& Attributed, TArray<EAccessLevel>& OutLevels, TArray<TQueryHandle<FModuleParts>>& OutScopes)
 {
 	for (const VerseInc::SAttribute& Attribute : Attributed._Attributes)
 	{
@@ -34,34 +123,29 @@ static bool GetStatedLevels(IQueryContext& Context, const TQueryHandle<FDesugare
 			// TODO: an `@attribute` (AnalyzeAttributes)
 			return false;
 		}
-		if (Attribute._Expression->GetNodeType() != VerseInc::EAstNodeType::Identifier_Unresolved)
-		{
-			// TODO: `scoped{..}` and any other attribute that is not a name (AnalyzeAttributes, GetScopedModulesFromAttribute)
-			return false;
-		}
-		const VerseInc::CExprIdentifierUnresolved& Identifier = static_cast<const VerseInc::CExprIdentifierUnresolved&>(*Attribute._Expression);
-		if (Identifier.Context() || Identifier.Qualifier())
-		{
-			// TODO: a qualified attribute (AnalyzeQualifier)
-			return false;
-		}
 
-		const TQueryHandle<FResolvedIdentifier> ResolvedHandle = Context.Execute(ResolveIdentifierQuery, Project, Scope, uLang::CUTF8String(Identifier._Symbol.GetText()));
-		const FResolvedIdentifier& Resolved = *ResolvedHandle.Get();
-		if (Resolved.Kind != EResolvedKind::BuiltIn)
+		bool bHandled = false;
+		switch (Attribute._Expression->GetNodeType())
 		{
-			// TODO: an attribute class of a source file, which a `scoped` definition is too, and the errors for a name that is no attribute
+		case VerseInc::EAstNodeType::Identifier_Unresolved:
+			bHandled = GetNamedLevel(Context, Project, Scope, static_cast<const VerseInc::CExprIdentifierUnresolved&>(*Attribute._Expression), OutLevels);
+			break;
+		case VerseInc::EAstNodeType::MacroCall:
+			bHandled = GetScopedLevel(Context, Project, static_cast<const VerseInc::CExprMacroCall&>(*Attribute._Expression), OutLevels, OutScopes);
+			break;
+		default:
+			// TODO: any other attribute that is not a name or a macro (AnalyzeAttributes)
+			break;
+		}
+		if (!bHandled)
+		{
 			return false;
 		}
-		const FBuiltInDefinition& BuiltIn = *Resolved.BuiltIn.Get();
-		if (BuiltIn.Kind != EBuiltInKind::AccessLevel)
-		{
-			return false;
-		}
-		OutLevels.Add(BuiltIn.AccessLevel);
 	}
+
 	return true;
 }
+PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 
 // As CModule::GetDefaultDefinitionAccessLevel of the legacy compiler. False if the default is not handled.
 static bool GetModuleDefaultLevel(const FModuleParts& Module, EAccessLevel& OutLevel)
@@ -116,8 +200,9 @@ static FDefinitionAccessLevel AnalyzeAccessLevel(IQueryContext& Context, const T
 
 	// The name's attributes, then the definition's (AnalyzeNameAndDefAttributes)
 	TArray<EAccessLevel> Levels;
-	if (!GetStatedLevels(Context, Project, Declaration.Parent, *Element, Levels)
-		|| !GetStatedLevels(Context, Project, Declaration.Parent, DefinitionNode, Levels))
+	TArray<TQueryHandle<FModuleParts>> Scopes;
+	if (!GetStatedLevels(Context, Project, Declaration.Parent, *Element, Levels, Scopes)
+		|| !GetStatedLevels(Context, Project, Declaration.Parent, DefinitionNode, Levels, Scopes))
 	{
 		return Result;
 	}
@@ -136,9 +221,9 @@ static FDefinitionAccessLevel AnalyzeAccessLevel(IQueryContext& Context, const T
 			// TODO: ErrSemantic_InvalidAccessLevel outside a class, and then public
 			return Result;
 		}
-		if (Level == EAccessLevel::Scoped)
+		if (Level == EAccessLevel::Scoped && Scopes.Num() == 0)
 		{
-			// TODO: the modules of a scoped level (GetScopedModulesFromAttribute)
+			// TODO: `scoped` with no modules (GetScopedModulesFromAttribute)
 			return Result;
 		}
 
@@ -146,6 +231,7 @@ static FDefinitionAccessLevel AnalyzeAccessLevel(IQueryContext& Context, const T
 		Result.Kind = EDefinitionAccessLevelKind::HasLevel;
 		Result.Level = Level;
 		Result.bStated = true;
+		Result.Scopes = MoveTemp(Scopes);
 		return Result;
 	}
 
