@@ -273,7 +273,7 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 		{
 			Writer << "class" << ClassPath;
 		}
-		static UClass* const PrimaryDataAssetClass = FindObject<UClass>(nullptr, TEXT("/Script/Engine.PrimaryDataAsset"));
+		static UClass* const PrimaryDataAssetClass = FindObject<UClass>(nullptr, TEXT("/Script/CoreUObject.PrimaryDataAsset"));
 		if (Asset->IsA(PrimaryDataAssetClass))
 		{
 			Writer << "isprimaryasset" << true;

@@ -1241,8 +1241,28 @@ UE::HLSL::FIndirectVirtualTextureUniform FVirtualTextureCollectionResource::GetV
 
 	AllocatedVT->GetPackedPageTableUniform(Out.PackedPageTableUniform);
 	AllocatedVT->GetPackedUniform(&Out.PackedUniform, 0);
-	
+
 	return Out;
+}
+
+bool FVirtualTextureCollectionResource::GetVirtualPackedUniform(UE::HLSL::FIndirectVirtualTextureUniform& OutUniform) const
+{
+	OutUniform = GetVirtualPackedUniform();
+	return true;
+}
+
+bool FVirtualTextureCollectionResource::GetVirtualResources(FRHIShaderResourceView*& OutCollection, FRHITexture*& OutPageTable, FRHIShaderResourceView*& OutPhysicalTexture) const
+{
+	OutCollection = GetVirtualCollectionRHI();
+	OutPageTable = GetVirtualPageTable();
+	OutPhysicalTexture = GetVirtualPhysicalTextureSRV();
+	return true;
+}
+
+bool FVirtualTextureCollectionResource::GetVirtualProducerHandle(FVirtualTextureProducerHandle& OutHandle) const
+{
+	OutHandle = GetProducerHandle();
+	return true;
 }
 
 void FVirtualTextureCollectionResource::FormatCollectionError(const TCHAR* Reason, uint32 TextureIndex)

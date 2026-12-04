@@ -6,8 +6,10 @@
 #include "ClassViewerModule.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "ClassViewerFilter.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "SDetailsDiff.h"
+#include "UObject/CoreRedirects.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
@@ -18,7 +20,10 @@ FText FAssetTypeActions_DataAsset::GetDisplayNameFromAssetData(const FAssetData&
 		const FAssetDataTagMapSharedView::FFindTagResult NativeClassTag = AssetData.TagsAndValues.FindTag(UDataAsset::NativeClassTag);
 		if (NativeClassTag.IsSet())
 		{
-			if (UClass* FoundClass = FindObjectSafe<UClass>(nullptr, *NativeClassTag.GetValue()))
+			// Follow redirects: assets saved before their native class moved still name the old path.
+			const FCoreRedirectObjectName ClassName(FPackageName::ExportTextPathToObjectPath(NativeClassTag.GetValue()));
+			const FCoreRedirectObjectName RedirectedClassName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, ClassName);
+			if (UClass* FoundClass = FindObjectSafe<UClass>(nullptr, *RedirectedClassName.ToString()))
 			{
 				return FText::Format(LOCTEXT("DataAssetWithType", "Data Asset ({0})"), FoundClass->GetDisplayNameText());
 			}

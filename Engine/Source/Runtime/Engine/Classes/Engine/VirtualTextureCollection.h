@@ -8,7 +8,7 @@
 #include "IndirectVirtualTextureDefinitions.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Engine/Texture2D.h"
-#include "TextureCollection.h"
+#include "Engine/TextureCollection.h"
 #include "VirtualTexturing.h"
 #include "VT/VirtualTextureBuildSettings.h"
 #include "VirtualTextureCollection.generated.h"
@@ -27,6 +27,11 @@ struct FVirtualTextureCollectionResource : public FTextureCollectionResource
 public: /** FRenderResource */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) final;
 	virtual void ReleaseRHI() override;
+
+public: /** FTextureCollectionResource */
+	virtual bool GetVirtualPackedUniform(UE::HLSL::FIndirectVirtualTextureUniform& OutUniform) const override;
+	virtual bool GetVirtualResources(FRHIShaderResourceView*& OutCollection, FRHITexture*& OutPageTable, FRHIShaderResourceView*& OutPhysicalTexture) const override;
+	virtual bool GetVirtualProducerHandle(FVirtualTextureProducerHandle& OutHandle) const override;
 
 	struct FTextureEntry
 	{

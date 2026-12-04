@@ -1,27 +1,41 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/TextureCollection.h"
-#include "Engine/Engine.h"
+
 #include "Engine/Texture.h"
+#include "GlobalRenderResources.h"
 #include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "ShaderPlatformConfig.h"
-#include "TextureResource.h"
-
-#if WITH_EDITOR
-#include "Materials/Material.h"
-#include "Materials/MaterialInterface.h"
-#include "MaterialShared.h"
-#include "ObjectCacheContext.h"
-#endif
+#include "Textures/TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureCollection)
 
 #define LOCTEXT_NAMESPACE "UTextureCollection"
 
+static ITextureCollectionHost* GTextureCollectionHost = nullptr;
+
 FTextureCollectionResource::FTextureCollectionResource(UTextureCollection* InParent)
 {
 	CollectionName = InParent->GetFName();
+}
+
+bool FTextureCollectionResource::GetVirtualPackedUniform(UE::HLSL::FIndirectVirtualTextureUniform& OutUniform) const
+{
+	return false;
+}
+
+bool FTextureCollectionResource::GetVirtualResources(FRHIShaderResourceView*& OutCollection, FRHITexture*& OutPageTable, FRHIShaderResourceView*& OutPhysicalTexture) const
+{
+	OutCollection = nullptr;
+	OutPageTable = nullptr;
+	OutPhysicalTexture = nullptr;
+	return false;
+}
+
+bool FTextureCollectionResource::GetVirtualProducerHandle(FVirtualTextureProducerHandle& OutHandle) const
+{
+	return false;
 }
 
 FBindlessTextureCollectionResource::FBindlessTextureCollectionResource(UTextureCollection* InParent) : FTextureCollectionResource(InParent)
@@ -32,8 +46,8 @@ FBindlessTextureCollectionResource::FBindlessTextureCollectionResource(UTextureC
 	for (TObjectPtr<UTexture> Texture : ParentTextures)
 	{
 		// TODO: figure out what we do with null textures
-		UTexture* ActualTexture = Texture != nullptr ? (UTexture*)Texture : (UTexture*)GEngine->DefaultTexture;
-		InputTextureResources.Emplace(ActualTexture->GetResource());
+		UTexture* ActualTexture = Texture != nullptr ? (UTexture*)Texture : (GTextureCollectionHost ? GTextureCollectionHost->GetDefaultTexture() : nullptr);
+		InputTextureResources.Emplace(ActualTexture ? ActualTexture->GetResource() : nullptr);
 	}
 }
 
@@ -44,8 +58,15 @@ void FBindlessTextureCollectionResource::InitRHI(FRHICommandListBase& RHICmdList
 
 	for (FTextureResource* TextureResource : InputTextureResources)
 	{
-		FRHITextureReference* TextureReference = TextureResource ? TextureResource->GetTextureReference() : nullptr;
-		CollectionMembers.Emplace(TextureReference);
+		if (FRHITextureReference* TextureReference = TextureResource ? TextureResource->GetTextureReference() : nullptr)
+		{
+			CollectionMembers.Emplace(TextureReference);
+		}
+		else
+		{
+			// No texture and no default texture from the host; the RHI does not accept a null member
+			CollectionMembers.Emplace(GBlackTexture->TextureRHI.GetReference());
+		}
 	}
 
 	ResourceCollectionRHI = RHICmdList.CreateResourceCollection(CollectionMembers);
@@ -59,26 +80,9 @@ void FBindlessTextureCollectionResource::ReleaseRHI()
 #if WITH_EDITOR
 void UTextureCollection::NotifyMaterials()
 {
-	FMaterialUpdateContext UpdateContext;
-	FObjectCacheContextScope ObjectCache;
-
-	// Notify any material that uses this texture
-	TSet<UMaterial*> BaseMaterialsThatUseThisTexture;
-	for (UMaterialInterface* MaterialInterface : ObjectCache.GetContext().GetMaterialsAffectedByTextureCollection(this))
+	if (GTextureCollectionHost)
 	{
-		UpdateContext.AddMaterialInterface(MaterialInterface);
-		// This is a bit tricky. We want to make sure all materials using this texture are
-		// updated. Materials are always updated. Material instances may also have to be
-		// updated and if they have static permutations their children must be updated
-		// whether they use the texture or not! The safe thing to do is to add the instance's
-		// base material to the update context causing all materials in the tree to update.
-		BaseMaterialsThatUseThisTexture.Add(MaterialInterface->GetMaterial());
-	}
-
-	// Go ahead and update any base materials that need to be.
-	for (TSet<UMaterial*>::TConstIterator It(BaseMaterialsThatUseThisTexture); It; ++It)
-	{
-		(*It)->PostEditChange();
+		GTextureCollectionHost->NotifyMaterials(*this);
 	}
 }
 
@@ -117,6 +121,11 @@ void UTextureCollection::PostLoad()
 
 		UpdateResource(false);
 	}
+}
+
+void UTextureCollection::SetHost(ITextureCollectionHost* Host)
+{
+	GTextureCollectionHost = Host;
 }
 
 void UTextureCollection::SetResource(FTextureCollectionResource* InResource)

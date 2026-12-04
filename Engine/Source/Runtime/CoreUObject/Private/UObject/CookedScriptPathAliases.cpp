@@ -32,8 +32,12 @@ namespace UE::CookedScriptPathAliases::Private
 	{
 		FRWLock Lock;
 		std::atomic<bool> bInitialized = false;
-		/** Not changed after initialization, read without the lock. */
+		/** Not changed after initialization, read without the lock. The packages with an alias for any of their types. */
 		TArray<FName> Packages;
+		/** Not changed after initialization, read without the lock. The packages whose every moved type has an alias. */
+		TArray<FName> WholePackages;
+		/** Not changed after initialization, read without the lock. The package and name of single types with an alias. */
+		TSet<TPair<FName, FName>> Types;
 		/** Cached lookups, NAME_None package for objects that keep their path. */
 		TMap<TPair<FName, FName>, FCookedPath> Paths;
 	};
@@ -58,25 +62,56 @@ namespace UE::CookedScriptPathAliases::Private
 
 		TArray<FString> PackageStrings;
 		GConfig->GetArray(TEXT("CookedScriptPathAliases"), TEXT("Package"), PackageStrings, GEngineIni);
+		TArray<FString> TypeStrings;
+		GConfig->GetArray(TEXT("CookedScriptPathAliases"), TEXT("Type"), TypeStrings, GEngineIni);
 
 		FWriteScopeLock WriteLock(State.Lock);
 		if (!State.bInitialized.load(std::memory_order_relaxed))
 		{
 			for (const FString& PackageString : PackageStrings)
 			{
+				State.WholePackages.AddUnique(FName(PackageString));
 				State.Packages.AddUnique(FName(PackageString));
+			}
+			for (const FString& TypeString : TypeStrings)
+			{
+				const FTopLevelAssetPath TypePath(TypeString);
+				if (!TypePath.IsValid())
+				{
+					UE_LOGF(LogCookedScriptPathAliases, Warning, "[CookedScriptPathAliases] Type=%ls is not a /Script/Package.Type path.", *TypeString);
+					continue;
+				}
+				State.Types.Add({ TypePath.GetPackageName(), TypePath.GetAssetName() });
+				State.Packages.AddUnique(TypePath.GetPackageName());
 			}
 			State.bInitialized.store(true, std::memory_order_release);
 		}
 		return true;
 	}
 
-	static FCookedPath FindPreviousPath(FName PackageName, FName ObjectName)
+	/** The type a top level script object is, or is the CDO of. */
+	static FName GetTypeName(FName ObjectName, bool& bOutIsCDO)
 	{
 		TStringBuilder<FName::StringBufferSize> NameString;
 		ObjectName.ToString(NameString);
-		const bool bIsCDO = NameString.ToView().StartsWith(CDOPrefix);
-		const FName TypeName = bIsCDO ? FName(NameString.ToView().RightChop(CDOPrefix.Len())) : ObjectName;
+		bOutIsCDO = NameString.ToView().StartsWith(CDOPrefix);
+		return bOutIsCDO ? FName(NameString.ToView().RightChop(CDOPrefix.Len())) : ObjectName;
+	}
+
+	static bool IsListed(const FState& State, FName PackageName, FName ObjectName)
+	{
+		if (State.WholePackages.Contains(PackageName))
+		{
+			return true;
+		}
+		bool bIsCDO;
+		return State.Types.Contains({ PackageName, GetTypeName(ObjectName, bIsCDO) });
+	}
+
+	static FCookedPath FindPreviousPath(FName PackageName, FName ObjectName)
+	{
+		bool bIsCDO;
+		const FName TypeName = GetTypeName(ObjectName, bIsCDO);
 
 		TArray<FCoreRedirectObjectName> PreviousNames;
 		const ECoreRedirectFlags Types = ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Struct | ECoreRedirectFlags::Type_Enum;
@@ -160,7 +195,7 @@ namespace UE::CookedScriptPathAliases
 		}
 		if (!bFound)
 		{
-			CookedPath = FindPreviousPath(PackageName, ObjectName);
+			CookedPath = IsListed(State, PackageName, ObjectName) ? FindPreviousPath(PackageName, ObjectName) : FCookedPath();
 			FWriteScopeLock WriteLock(State.Lock);
 			State.Paths.Add(Key, CookedPath);
 		}
@@ -289,9 +324,19 @@ namespace UE::CookedScriptPathAliases
 	FString GetAliasesString()
 	{
 		TArray<FString> Entries;
-		for (FName PackageName : GetAliasedPackages())
+		// Initializes the state
+		const TConstArrayView<FName> AliasedPackages = GetAliasedPackages();
+		const Private::FState& State = Private::GetState();
+		for (const TPair<FName, FName>& Type : State.Types)
 		{
-			Entries.Add(PackageName.ToString());
+			Entries.Add(FString(WriteToString<256>(Type.Key, TEXT('.'), Type.Value)));
+		}
+		for (FName PackageName : AliasedPackages)
+		{
+			if (State.WholePackages.Contains(PackageName))
+			{
+				Entries.Add(PackageName.ToString());
+			}
 			const UPackage* Package = static_cast<UPackage*>(StaticFindObjectFastInternal(UPackage::StaticClass(), nullptr, PackageName));
 			if (!Package)
 			{
@@ -318,6 +363,8 @@ namespace UE::CookedScriptPathAliases
 		Private::FState& State = Private::GetState();
 		FWriteScopeLock WriteLock(State.Lock);
 		State.Packages.Empty();
+		State.WholePackages.Empty();
+		State.Types.Empty();
 		State.Paths.Empty();
 		State.bInitialized.store(false, std::memory_order_release);
 	}

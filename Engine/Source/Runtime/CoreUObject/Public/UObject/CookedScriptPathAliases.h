@@ -16,11 +16,13 @@ struct FTopLevelAssetPath;
  * Temporary: cooked data keeps the old path of script types that moved to another module, so a move does not change
  * every cooked package that uses the type (and does not grow the patch).
  *
- * Opt in per destination script package in the engine ini:
+ * Opt in per destination script package, or per type, in the engine ini:
  *   [CookedScriptPathAliases]
  *   +Package=/Script/RenderAssets
- * Each class, struct and enum in a listed package that has a CoreRedirect from another script package cooks under the
- * redirect's old path, and the loader finds it under both paths. The old script package must still exist; saving a
+ *   +Type=/Script/CoreUObject.DataAsset
+ * Each class, struct and enum in a listed package, and each listed type, that has a CoreRedirect from another script
+ * package cooks under the redirect's old path, and the loader finds it under both paths. List single types when the
+ * destination package already has types moved in earlier that cook under their new path. The old script package must still exist; saving a
  * package that uses the type is an error otherwise. Use one class, struct or enum redirect per moved type; package
  * redirects are not used.
  *
@@ -49,12 +51,12 @@ namespace UE::CookedScriptPathAliases
 	/** Calls Callback with the cooked path of a top level script object and of each of its public subobjects. Does nothing if it has no alias. */
 	COREUOBJECT_API void ForEachCookedPath(UObject* Object, TFunctionRef<void(FStringView CookedPath, UObject* PathObject)> Callback);
 
-	/** The script packages whose moved types cook under their old path. */
+	/** The script packages with moved types that cook under their old path: the listed packages and those of the listed types. */
 	COREUOBJECT_API TConstArrayView<FName> GetAliasedPackages();
 
 #if WITH_EDITOR
 	/**
-	 * The aliased packages and the old path of each loaded type in them that has one, empty without a list. The cooker
+	 * The listed packages and types, and the old path of each loaded type with an alias, empty without a list. The cooker
 	 * stores a hash of it with its settings, so that changing the list or the redirects invalidates the cook.
 	 */
 	COREUOBJECT_API FString GetAliasesString();

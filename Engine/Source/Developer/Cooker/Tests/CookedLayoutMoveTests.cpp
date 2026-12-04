@@ -165,26 +165,28 @@ static TArray<uint8> MakeValue(UScriptStruct* Struct)
 class FMoveConfig
 {
 public:
-	explicit FMoveConfig(TArray<FString> InMoves = {}, TArray<FString> InAliasedPackages = {}, TArray<FCoreRedirect> InRedirects = {})
+	explicit FMoveConfig(TArray<FString> InMoves = {}, TArray<FString> InAliasedPackages = {}, TArray<FCoreRedirect> InRedirects = {}, TArray<FString> InAliasedTypes = {})
 		: Redirects(MoveTemp(InRedirects))
 	{
 		GConfig->GetArray(TEXT("CookedPropertyOrder"), TEXT("Move"), OriginalMoves, GEngineIni);
 		GConfig->GetArray(TEXT("CookedScriptPathAliases"), TEXT("Package"), OriginalAliasedPackages, GEngineIni);
-		Set(InMoves, InAliasedPackages);
+		GConfig->GetArray(TEXT("CookedScriptPathAliases"), TEXT("Type"), OriginalAliasedTypes, GEngineIni);
+		Set(InMoves, InAliasedPackages, InAliasedTypes);
 		FCoreRedirects::AddRedirectList(Redirects, "CookedLayoutMoveTests");
 	}
 
 	~FMoveConfig()
 	{
 		FCoreRedirects::RemoveRedirectList(Redirects, "CookedLayoutMoveTests");
-		Set(OriginalMoves, OriginalAliasedPackages);
+		Set(OriginalMoves, OriginalAliasedPackages, OriginalAliasedTypes);
 	}
 
 private:
-	static void Set(const TArray<FString>& Moves, const TArray<FString>& AliasedPackages)
+	static void Set(const TArray<FString>& Moves, const TArray<FString>& AliasedPackages, const TArray<FString>& AliasedTypes)
 	{
 		GConfig->SetArray(TEXT("CookedPropertyOrder"), TEXT("Move"), Moves, GEngineIni);
 		GConfig->SetArray(TEXT("CookedScriptPathAliases"), TEXT("Package"), AliasedPackages, GEngineIni);
+		GConfig->SetArray(TEXT("CookedScriptPathAliases"), TEXT("Type"), AliasedTypes, GEngineIni);
 		UE::CookedPropertyOrder::ResetForTest();
 		UE::CookedScriptPathAliases::ResetForTest();
 	}
@@ -192,6 +194,7 @@ private:
 	TArray<FCoreRedirect> Redirects;
 	TArray<FString> OriginalMoves;
 	TArray<FString> OriginalAliasedPackages;
+	TArray<FString> OriginalAliasedTypes;
 };
 
 // A cooked package in each form a build ships it in, all of which a patch diffs.
@@ -460,6 +463,27 @@ TEST_CASE("Cooker::CookedLayout::PackageRedirectIsNotAnAlias", "[Cooker]")
 	REQUIRE(UE::CookedScriptPathAliases::FindCookedPath(FName(NewModule), FName(StructName), CookedPackage, CookedName));
 	CHECK(CookedPackage == FName(OldModule));
 	CHECK(CookedName == FName(StructName));
+}
+
+TEST_CASE("Cooker::CookedLayout::TypeListedAlone", "[Cooker]")
+{
+	// Another type moved into the same package keeps its new path
+	const TCHAR* OtherName = TEXT("OtherStruct");
+	TArray<FCoreRedirect> Redirects = StructMoveRedirect();
+	Redirects.Append(MoveRedirect(ECoreRedirectFlags::Type_Struct, OtherName));
+	FMoveConfig Config({}, {}, Redirects, { NewStruct });
+	CHECK(UE::CookedScriptPathAliases::GetAliasedPackages().Contains(FName(NewModule)));
+
+	FName CookedPackage;
+	FName CookedName;
+	REQUIRE(UE::CookedScriptPathAliases::FindCookedPath(FName(NewModule), FName(StructName), CookedPackage, CookedName));
+	CHECK(CookedPackage == FName(OldModule));
+	CHECK(CookedName == FName(StructName));
+	// The CDO of a listed type follows it
+	REQUIRE(UE::CookedScriptPathAliases::FindCookedPath(FName(NewModule), FName(FString(TEXT("Default__")) + StructName), CookedPackage, CookedName));
+	CHECK(CookedPackage == FName(OldModule));
+	CHECK(CookedName == FName(FString(TEXT("Default__")) + StructName));
+	CHECK_FALSE(UE::CookedScriptPathAliases::FindCookedPath(FName(NewModule), FName(OtherName), CookedPackage, CookedName));
 }
 
 TEST_CASE("Cooker::CookedLayout::AliasesStringForCookSettings", "[Cooker]")

@@ -14,6 +14,8 @@
 #include "Engine/Engine.h"
 #include "ToolMenuSection.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/PackageName.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/Linker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataAsset)
@@ -162,7 +164,10 @@ FText UAssetDefinition_DataAsset::GetAssetDisplayName(const FAssetData& AssetDat
 		const FAssetDataTagMapSharedView::FFindTagResult NativeClassTag = AssetData.TagsAndValues.FindTag(UDataAsset::NativeClassTag);
 		if (NativeClassTag.IsSet())
 		{
-			if (UClass* FoundClass = FindObjectSafe<UClass>(nullptr, *NativeClassTag.GetValue()))
+			// Follow redirects: assets saved before their native class moved still name the old path.
+			const FCoreRedirectObjectName ClassName(FPackageName::ExportTextPathToObjectPath(NativeClassTag.GetValue()));
+			const FCoreRedirectObjectName RedirectedClassName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, ClassName);
+			if (UClass* FoundClass = FindObjectSafe<UClass>(nullptr, *RedirectedClassName.ToString()))
 			{
 				return FText::Format(LOCTEXT("DataAssetWithType", "Data Asset ({0})"), FoundClass->GetDisplayNameText());
 			}

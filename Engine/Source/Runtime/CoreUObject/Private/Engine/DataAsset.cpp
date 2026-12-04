@@ -5,12 +5,22 @@
 #include "Misc/PackageName.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectVersion.h"
 #include "UObject/Package.h"
-#include "Engine/AssetManager.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataAsset)
 
 const FName UDataAsset::NativeClassTag(TEXT("NativeClass"));
+
+#if WITH_EDITORONLY_DATA
+static IPrimaryDataAssetBundleUpdater* GPrimaryDataAssetBundleUpdater = nullptr;
+
+static IPrimaryDataAssetBundleUpdater* GetReadyAssetBundleUpdater()
+{
+	return GPrimaryDataAssetBundleUpdater && GPrimaryDataAssetBundleUpdater->IsReady() ? GPrimaryDataAssetBundleUpdater : nullptr;
+}
+#endif
 
 void UDataAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -53,13 +63,18 @@ void UDataAsset::Serialize(FStructuredArchive::FRecord Record)
 	}
 }
 
+void UPrimaryDataAsset::SetAssetBundleUpdater(IPrimaryDataAssetBundleUpdater* Updater)
+{
+	GPrimaryDataAssetBundleUpdater = Updater;
+}
+
 void UPrimaryDataAsset::UpdateAssetBundleData()
 {
 	// By default parse the metadata
-	if (UAssetManager::IsInitialized())
+	if (IPrimaryDataAssetBundleUpdater* Updater = GetReadyAssetBundleUpdater())
 	{
 		AssetBundleData.Reset();
-		UAssetManager::Get().InitializeAssetBundlesFromMetadata(this, AssetBundleData);
+		Updater->InitializeAssetBundlesFromMetadata(*this, AssetBundleData);
 	}
 }
 
@@ -69,10 +84,10 @@ void UPrimaryDataAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	UpdateAssetBundleData();
 
-	if (UAssetManager::IsInitialized())
+	if (IPrimaryDataAssetBundleUpdater* Updater = GetReadyAssetBundleUpdater())
 	{
 		// Bundles may have changed, refresh
-		UAssetManager::Get().RefreshAssetData(this);
+		Updater->RefreshAssetData(*this);
 	}
 }
 #endif
@@ -137,10 +152,11 @@ void UPrimaryDataAsset::PostLoad()
 	
 	UpdateAssetBundleData();
 
-	if (UAssetManager::IsInitialized() && OldData != AssetBundleData)
+	IPrimaryDataAssetBundleUpdater* Updater = GetReadyAssetBundleUpdater();
+	if (Updater && OldData != AssetBundleData)
 	{
 		// Bundles changed, refresh
-		UAssetManager::Get().RefreshAssetData(this);
+		Updater->RefreshAssetData(*this);
 	}
 #endif
 }

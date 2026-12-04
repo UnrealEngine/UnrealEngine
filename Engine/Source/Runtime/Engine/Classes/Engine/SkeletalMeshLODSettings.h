@@ -7,7 +7,7 @@
 #include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "SkeletalMeshReductionSettings.h"
-#include "DataAsset.h"
+#include "Engine/DataAsset.h"
 #include "UObject/PerPlatformProperties.h"
 #include "PerQualityLevelProperties.h"
 #include "SkeletalMeshLODSettings.generated.h"

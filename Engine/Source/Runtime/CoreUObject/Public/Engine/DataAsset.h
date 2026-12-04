@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 #include "DataAsset.generated.h"
+
+#define UE_API COREUOBJECT_API
 
 /**
  * Create a simple asset that stores data related to a particular system in an instance of this class.
@@ -19,19 +21,36 @@ class UDataAsset : public UObject
 	GENERATED_BODY()
 public:
 	// UObject interface
-	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITORONLY_DATA
-	ENGINE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
+	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 #endif
 
 #if WITH_EDITOR
-	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
-	ENGINE_API virtual FText GetDisplayNameText() const;
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	UE_API virtual FText GetDisplayNameText() const;
 #endif
 
 	/** Asset registry tag NativeClass with full path in export form Class'/Script/ModuleName.ClassName' of the first found parent native class */
-	static ENGINE_API const FName NativeClassTag;
+	static UE_API const FName NativeClassTag;
 };
+
+#if WITH_EDITORONLY_DATA
+/** Computes and publishes the asset bundles of primary data assets. The asset manager registers it with UPrimaryDataAsset::SetAssetBundleUpdater. */
+class IPrimaryDataAssetBundleUpdater
+{
+public:
+	/** False until the asset manager can compute bundles. */
+	virtual bool IsReady() = 0;
+	/** Scans the AssetBundles metadata on Asset's properties into OutBundleData. */
+	virtual void InitializeAssetBundlesFromMetadata(const UObject& Asset, FAssetBundleData& OutBundleData) = 0;
+	/** Tells the asset manager that Asset's bundles changed. */
+	virtual void RefreshAssetData(UObject& Asset) = 0;
+
+protected:
+	~IPrimaryDataAssetBundleUpdater() = default;
+};
+#endif
 
 /**
  * A DataAsset that implements GetPrimaryAssetId and has asset bundle support, which allows it to be manually loaded/unloaded from the AssetManager.
@@ -51,15 +70,17 @@ class UPrimaryDataAsset : public UDataAsset
 
 public:
 	// UObject interface
-	ENGINE_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
-	ENGINE_API virtual void PostLoad() override;
+	UE_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+	UE_API virtual void PostLoad() override;
 
 #if WITH_EDITORONLY_DATA
 	/** This scans the class for AssetBundles metadata on asset properties and initializes the AssetBundleData with InitializeAssetBundlesFromMetadata */
-	ENGINE_API virtual void UpdateAssetBundleData();
+	UE_API virtual void UpdateAssetBundleData();
 
 	/** Updates AssetBundleData */
-	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
+	UE_API static void SetAssetBundleUpdater(IPrimaryDataAssetBundleUpdater* Updater);
 
 protected:
 	/** Asset Bundle data computed at save time. In cooked builds this is accessible from AssetRegistry */
@@ -67,3 +88,5 @@ protected:
 	FAssetBundleData AssetBundleData;
 #endif
 };
+
+#undef UE_API

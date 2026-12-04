@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "DataAsset.h"
 #include "Engine/AssetManagerTypes.h"
+#include "Engine/DataAsset.h"
 #include "Engine/EngineTypes.h"
 #include "PrimaryAssetLabel.generated.h"
 
