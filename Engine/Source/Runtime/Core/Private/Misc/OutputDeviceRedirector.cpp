@@ -196,7 +196,7 @@ struct FOutputDeviceRedirectorState
 	std::atomic<bool> bThreadStarted = false;
 
 	/** Whether the backlog is enabled. */
-	bool bEnableBacklog = !IS_PROGRAM; // Programs may not use FEngineLoop which disables the backlog but other targets do.
+	std::atomic<bool> bEnableBacklog = !IS_PROGRAM; // Programs may not use FEngineLoop which disables the backlog but other targets do.
 
 	/** Whether the output device at the corresponding index can be used on the panic thread. */
 	TBitArray<TInlineAllocator<1>> BufferedOutputDevicesCanBeUsedOnPanicThread;
@@ -651,8 +651,7 @@ void FOutputDeviceRedirectorState::WaitFence(uint64 Index)
 bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 {
 	FWriteScopeLock ScopeLock(BacklogLock);
-	const bool bWasEnabled = bEnableBacklog;
-	bEnableBacklog = bEnable;
+	const bool bWasEnabled = bEnableBacklog.exchange(bEnable, std::memory_order_relaxed);
 	if (!bEnable)
 	{
 		BacklogLines.Empty();
@@ -718,7 +717,10 @@ void FOutputDeviceRedirectorState::AddToBacklog(
 	LLM_UMR_SCOPED_SUPPRESS_REPORT(); // ignore report to prevent deadlock
 	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // bypass to prevent deadlock
 	FWriteScopeLock ScopeLock(BacklogLock);
-	BacklogLines.Emplace(Data, Category, Verbosity, Time);
+	if (bEnableBacklog.load(std::memory_order_relaxed))
+	{
+		BacklogLines.Emplace(Data, Category, Verbosity, Time);
+	}
 }
 
 void FOutputDeviceRedirectorState::SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice)
@@ -764,7 +766,7 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 
 	if (OutputDevice)
 	{
-		if (State->bEnableBacklog)
+		if (State->bEnableBacklog.load(std::memory_order_relaxed))
 		{
 			// Flush buffered items before adding the output device to avoid an item being logged
 			// twice due to being in both the backlog and the buffer.
@@ -773,7 +775,7 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 
 		State->AddOutputDevice(OutputDevice);
 
-		if (State->bEnableBacklog)
+		if (State->bEnableBacklog.load(std::memory_order_relaxed))
 		{
 			State->SerializeBacklog(OutputDevice);
 		}
@@ -851,7 +853,7 @@ void FOutputDeviceRedirector::SerializeRecord(const UE::FLogRecord& Record)
 
 	// Serialize to the backlog when not in panic mode. This will deadlock in panic mode when the
 	// FPlatformMallocCrash allocator has been enabled and logging occurs on a non-panic thread.
-	if (UNLIKELY(State->bEnableBacklog && !State->HasPanicThread()))
+	if (UNLIKELY(State->bEnableBacklog.load(std::memory_order_relaxed) && !State->HasPanicThread()))
 	{
 		State->AddToBacklog(Record);
 	}
@@ -913,7 +915,7 @@ void FOutputDeviceRedirector::Serialize(const TCHAR* const Data, const ELogVerbo
 
 	// Serialize to the backlog when not in panic mode. This will deadlock in panic mode when the
 	// FPlatformMallocCrash allocator has been enabled and logging occurs on a non-panic thread.
-	if (UNLIKELY(State->bEnableBacklog && !State->HasPanicThread()))
+	if (UNLIKELY(State->bEnableBacklog.load(std::memory_order_relaxed) && !State->HasPanicThread()))
 	{
 		State->AddToBacklog(Data, Verbosity, Category, RealTime);
 	}
@@ -1044,8 +1046,7 @@ void FOutputDeviceRedirector::TearDown()
 
 bool FOutputDeviceRedirector::HasBacklogForCrash() const
 {
-	FReadScopeLock Lock(State->BacklogLock);
-	return State->bEnableBacklog;
+	return State->bEnableBacklog.load(std::memory_order_relaxed);
 }
 
 void FOutputDeviceRedirector::SerializeBacklogForCrash(TNotNull<FOutputDevice*> OutputDevice) const
