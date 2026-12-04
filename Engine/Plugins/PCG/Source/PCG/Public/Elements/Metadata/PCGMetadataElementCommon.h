@@ -20,9 +20,6 @@ struct FPCGTaggedData;
 
 namespace PCGMetadataElementCommon
 {
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	PCG_API void DuplicateTaggedData(const FPCGTaggedData& InTaggedData, FPCGTaggedData& OutTaggedData, UPCGMetadata*& OutMetadata);
-
 	PCG_API void DuplicateTaggedData(FPCGContext* InContext, const FPCGTaggedData& InTaggedData, FPCGTaggedData& OutTaggedData, UPCGMetadata*& OutMetadata);
 
 	/** Copies the entry to value key relationship stored in the given Metadata, including its parents */
@@ -411,13 +408,4 @@ namespace PCGMetadataElementCommon
 	};
 
 	PCG_API bool CopyFromAccessorToAccessor(FCopyFromAccessorToAccessorParams& Params);
-
-
-	template <typename EnumOperation>
-	UE_DEPRECATED(5.6, "Please use FPCGPreConfiguredSettingsInfo::PopulateFromEnum instead.")
-	TArray<FPCGPreConfiguredSettingsInfo> FillPreconfiguredSettingsInfoFromEnum(const TSet<EnumOperation>& InValuesToSkip = {}, const FText& InOptionalPrefix = FText())
-	{
-		FTextFormat Format = FTextFormat(FText::Format(INVTEXT("{0}{1}"), InOptionalPrefix, INVTEXT("{0}")));
-		return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EnumOperation>(InValuesToSkip, std::move(Format));
-	}
 }

@@ -83,10 +83,6 @@ namespace PCGSurfaceSampler
 		FSurfaceSamplerData SamplerData;
 
 		UPCGBasePointData* OutputData = nullptr;
-
-		// This will be set to the same value as OutputData when using UPCGPointData type to support deprecated code
-		UE_DEPRECATED(5.6, "Use OutputData instead")
-		UPCGPointData* OutputPoints = nullptr;
 	};
 
 	/** Sample a surface and returns the resulting point data. Can't be timesliced. */

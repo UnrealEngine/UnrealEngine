@@ -11,26 +11,11 @@
 */
 struct FPCGAsyncState
 {
-	// Deprecating a property requires to have deprecation warning disable for the default copy ctor...
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FPCGAsyncState() = default;
-	~FPCGAsyncState() = default;
-
-	FPCGAsyncState(const FPCGAsyncState&) = default;
-	FPCGAsyncState(FPCGAsyncState&&) = default;
-
-	FPCGAsyncState& operator=(const FPCGAsyncState&) = default;
-	FPCGAsyncState& operator=(FPCGAsyncState&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** For timeslicing, it will be set by the graph executor to know when we should stop. */
 	double EndTime = 0.0;
 
 	/** How many tasks are available to run async. */
 	int32 NumAvailableTasks = 0;
-
-	UE_DEPRECATED(5.5, "Not used anymore")
-	int32 AsyncCurrentReadIndex = 0;
 
 	/** For async process, keep track of where the write processing is in output data. */
 	int32 AsyncCurrentWriteIndex = 0;

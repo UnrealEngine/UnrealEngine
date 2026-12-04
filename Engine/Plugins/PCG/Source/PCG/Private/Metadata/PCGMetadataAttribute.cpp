@@ -268,14 +268,6 @@ namespace PCGMetadataAttributeBase
 	}
 }
 
-FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation)
-	: Metadata(InMetadata)
-	, Parent(InParent)
-	, bAllowsInterpolation(bInAllowsInterpolation)
-	, Name(InName)
-{
-}
-
 FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation)
 	: Metadata(InMetadata)
 	, bAllowsInterpolation(bInAllowsInterpolation)

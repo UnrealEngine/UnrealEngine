@@ -509,20 +509,6 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 	}
 }
 
-TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching, bool bQuiet)
-{
-	FPCGCreateAccessorWithAttributeCreationParams Params =
-	{
-		.InData = InData,
-		.InSelector = &InSelector,
-		.InMatchingAccessor = InMatchingAccessor,
-		.InTypeMatching = InTypeMatching,
-		.bQuiet = bQuiet
-	};
-
-	return CreateAccessorWithAttributeCreation(Params);
-}
-
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(const FPCGCreateAccessorWithAttributeCreationParams& InParams)
 {
 	if (!InParams.InData || !InParams.InSelector)

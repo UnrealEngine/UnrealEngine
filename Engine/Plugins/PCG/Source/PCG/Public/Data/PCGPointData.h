@@ -22,48 +22,6 @@ namespace PCGPointHelpers
 	void BilerpWithSnapping(const FPCGPoint& X0Y0, const FPCGPoint& X1Y0, const FPCGPoint& X0Y1, const FPCGPoint& X1Y1, const UPCGMetadata* SourceMetadata, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, float XFactor, float YFactor);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-struct UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRef instead") FPCGPointRef
-{
-	PCG_API FPCGPointRef(const FPCGPoint& InPoint);
-	PCG_API FPCGPointRef(const FPCGPoint& InPoint, const FBox& InBoundsOverride);
-
-	const FPCGPoint* Point;
-	FBoxSphereBounds Bounds;
-};
-
-struct UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRefSemantics instead") FPCGPointRefSemantics
-{
-	enum { MaxElementsPerLeaf = 16 };
-	enum { MinInclusiveElementsPerNode = 7 };
-	enum { MaxNodeDepth = 12 };
-
-	typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
-
-	inline static const FBoxSphereBounds& GetBoundingBox(const FPCGPointRef& InPoint)
-	{
-		return InPoint.Bounds;
-	}
-
-	inline static const bool AreElementsEqual(const FPCGPointRef& A, const FPCGPointRef& B)
-	{
-		// TODO: verify if that's sufficient
-		return A.Point == B.Point;
-	}
-
-	inline static void ApplyOffset(FPCGPointRef& InPoint)
-	{
-		ensureMsgf(false, TEXT("Not implemented"));
-	}
-
-	inline static void SetElementId(const FPCGPointRef& Element, FOctreeElementId2 OctreeElementID)
-	{
-	}
-};
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 // TODO: Split this in "concrete" vs "api" class (needed for views)
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGPointData : public UPCGBasePointData
@@ -71,13 +29,8 @@ class UPCGPointData : public UPCGBasePointData
 	GENERATED_BODY()
 
 public:
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointOctree instead")
-	typedef TOctree2<FPCGPointRef, FPCGPointRefSemantics> PointOctree;
-PCG_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	//~Begin UObject Interface
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
 	// Static helper to create an accessor on a data that doesn't yet exist, as accessors for point data don't rely on existing data.
@@ -139,29 +92,7 @@ public:
 
 	PCG_API TArray<FPCGPoint>& GetMutablePoints();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use GetPointOctree instead")
-	PCG_API const PointOctree& GetOctree() const;
-	UE_DEPRECATED(5.6, "Use IsPointOctreeDirty instead")
-	bool IsOctreeDirty() const { return bOctreeOldIsDirty; }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 protected:
-	void RebuildOctreeOld() const;
-
-	virtual void DirtyCache() override
-	{
-		Super::DirtyCache();
-		bOctreeOldIsDirty = true;
-	}
-	
 	UPROPERTY()
 	TArray<FPCGPoint> Points;
-
-	mutable bool bOctreeOldIsDirty = true;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// deprecated
-	mutable PointOctree Octree;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

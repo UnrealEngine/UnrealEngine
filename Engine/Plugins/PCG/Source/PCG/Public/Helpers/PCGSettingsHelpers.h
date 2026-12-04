@@ -124,14 +124,6 @@ namespace PCGSettingsHelpers
 
 	struct FPCGGetAllOverridableParamsConfig
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FPCGGetAllOverridableParamsConfig() = default;
-		FPCGGetAllOverridableParamsConfig(const FPCGGetAllOverridableParamsConfig&) = default;
-		FPCGGetAllOverridableParamsConfig(FPCGGetAllOverridableParamsConfig&&) = default;
-		FPCGGetAllOverridableParamsConfig& operator=(const FPCGGetAllOverridableParamsConfig&) = default;
-		FPCGGetAllOverridableParamsConfig& operator=(FPCGGetAllOverridableParamsConfig&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		// If we don't use the seed, don't add it as override.
 		bool bUseSeed = false;
 
@@ -143,41 +135,9 @@ namespace PCGSettingsHelpers
 		const UStruct* StopClass = nullptr;
 
 #if WITH_EDITOR
-		// List of metadata values to find in property metadata. Only works in editor builds as metadata on property is not available elsewise.
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		TArray<FName> IncludeMetadataValues;
-
-		// If the metadata values is a conjunction (all values need to be present to keep), or disjunction (any values needs to be present to keep)
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		bool bIncludeMetadataIsConjunction = false;
-
-		// List of metadata values to find in property metadata. Only works in editor builds as metadata on property is not available elsewise.
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		TArray<FName> ExcludeMetadataValues;
-
-		// If the exclude values is a conjunction (all values need to be present to discard), or disjunction (any values needs to be present to discard)
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		bool bExcludeMetadataIsConjunction = false;
-
 		// Discard properties rejected by the user property access restriction.
 		bool bApplyUserPropertyAccessRestriction = false;
 #endif // WITH_EDITOR
-
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		// Flags to exclude in property flags
-		uint64 ExcludePropertyFlags = 0;
-
-		// If the exclude flags is a conjunction (all flags need to be present to discard), or disjunction (any flag needs to be present to discard)
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		bool bExcludePropertyFlagsIsConjunction = false;
-
-		// Flags to include in property flags. Note that if exclusion says discard, it will be discarded.
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		uint64 IncludePropertyFlags = 0;
-
-		// If the include flags is a conjunction (all flags need to be present to keep), or disjunction (any flag needs to be present to keep)
-		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
-		bool bIncludePropertyFlagsIsConjunction = false;
 
 		// To accomodate all the different combinations for property flags and metadata flags, the caller can provide a function to evaluate
 		// if the property should be kept or discarded.
@@ -213,9 +173,6 @@ namespace PCGSettingsHelpers
 		FPinTypeScopeHelper(FPinTypeScopeHelper&&) = delete;
 		FPinTypeScopeHelper& operator=(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper& operator=(FPinTypeScopeHelper&&) = delete;
-
-		UE_DEPRECATED(5.7, "Use GetCurrentPinTypeID version")
-		PCG_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin) const;
 
 		PCG_API FPCGDataTypeIdentifier GetCurrentPinTypeID(const UPCGPin* InPin) const;
 	private:

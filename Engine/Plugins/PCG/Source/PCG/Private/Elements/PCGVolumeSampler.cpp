@@ -21,11 +21,6 @@
 
 namespace PCGVolumeSampler
 {
-	UPCGPointData* SampleVolume(FPCGContext* Context, const FVolumeSamplerParams& SamplerSettings, const UPCGSpatialData* Volume, const UPCGSpatialData* BoundingShape)
-	{
-		return Cast<UPCGPointData>(SampleVolume(Context, UPCGPointData::StaticClass(), SamplerSettings, Volume, BoundingShape));
-	}
-
 	UPCGBasePointData* SampleVolume(FPCGContext* Context, const UPCGSpatialData* Volume, const FVolumeSamplerParams& SamplerSettings, const UPCGSpatialData* BoundingShape)
 	{
 		return SampleVolume(Context, nullptr, SamplerSettings, Volume, BoundingShape);
@@ -325,9 +320,6 @@ bool FPCGVolumeSamplerElement::PrepareDataInternal(FPCGContext* Context) const
 
 			OutState.Volume = GeneratingShape;
 			OutState.OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			OutState.OutputData = Cast<UPCGPointData>(OutState.OutputPointData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FPCGInitializeFromDataParams InitializeFromDataParams(OutState.Volume);
 			InitializeFromDataParams.bInheritSpatialData = false;

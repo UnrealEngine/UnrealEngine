@@ -48,9 +48,6 @@ public:
 	PCG_API void GenerateGraph(const FPCGGenerateGraphParams& InParams);
 
 	PCG_API virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) override;
-
-	UE_DEPRECATED(5.8, "Use static IPCGBaseSubsystem version instead")
-	PCG_API UPCGDefaultExecutionSource* CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams);
 #endif // WITH_EDITOR
 
 protected:

@@ -279,11 +279,6 @@ private:
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
 	mutable TObjectPtr<const UPCGNode> ResolvedNode = nullptr;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Override IsKernelDataValid(const UPCGDataBinding*, FPCGContext*) instead.")
-	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
 };
 
 namespace PCGComputeKernel

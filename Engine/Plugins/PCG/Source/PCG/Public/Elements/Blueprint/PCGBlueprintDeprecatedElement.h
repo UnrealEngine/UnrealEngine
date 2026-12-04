@@ -34,12 +34,6 @@ class UPCGBlueprintElement : public UPCGBlueprintBaseElement
 	GENERATED_BODY()
 
 public:
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.7, "Use OnBlueprintElementChangedDelegate instead")
-	FOnPCGBlueprintChanged OnBlueprintChangedDelegate;
-#endif
-
 	/**
 	 * Main execution function that will contain the logic for this PCG Element, with the context as parameter.
 	 * @param InContext - Context of the execution

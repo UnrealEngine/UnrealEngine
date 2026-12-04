@@ -18,14 +18,6 @@ namespace PCGPointOperation
 	/** Stores the input and output data as the state of the time sliced execution */
 	struct IterationState
 	{
-		// This will be set to the same value as InputData when using UPCGPointData type to support deprecated code
-		UE_DEPRECATED(5.6, "Use InputData instead")
-		const UPCGPointData* InputPointData = nullptr;
-
-		// This will be set to the same value as OutputData when using UPCGPointData type to support deprecated code
-		UE_DEPRECATED(5.6, "Use OutputData instead")
-		UPCGPointData* OutputPointData = nullptr;
-
 		const UPCGBasePointData* InputData = nullptr;
 
 		UPCGBasePointData* OutputData = nullptr;

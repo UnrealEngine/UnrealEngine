@@ -144,9 +144,6 @@ public:
 	virtual FPCGTaskId Generate(const FGenerateParams& InGenerateParams) { return InvalidPCGTaskId; }
 	FPCGTaskId Generate() { return Generate(FGenerateParams()); }
 
-	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")
-	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) { return InvalidPCGTaskId; }
-
 	/** Requests the execution source to clean up. */
 	virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams) { return InvalidPCGTaskId; }
 	FPCGTaskId Cleanup() { return Cleanup(FCleanupParams()); }
@@ -156,9 +153,6 @@ public:
 
 	/** Lookup data using a resource key that identifies the pin. */
 	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const { return nullptr; }
-
-	UE_DEPRECATED(5.8, "Use GetManagedResourceContainer instead.")
-	PCG_API virtual void AddToManagedResources(UPCGManagedResource* InResource);
 
 	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() { return nullptr; }
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() { return nullptr; }

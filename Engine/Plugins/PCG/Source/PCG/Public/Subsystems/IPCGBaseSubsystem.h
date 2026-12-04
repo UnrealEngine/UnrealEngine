@@ -99,9 +99,6 @@ public:
 	
 	PCG_API FPCGGraphCompiler* GetGraphCompiler();
 
-	UE_DEPRECATED(5.8, "Use FPCGContext::GetComputeGraph instead, which resolves from the executing graph's compiler cache.")
-	PCG_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex);
-
 	/** Returns the cached value if the entry exists for the given source's task, unset otherwise. */
 	template<typename T>
 	static TOptional<typename T::ValueType> GetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId)

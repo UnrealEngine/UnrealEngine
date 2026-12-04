@@ -284,18 +284,6 @@ bool UPCGComputeKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, 
 	return true;
 }
 
-// Deprecated (5.8)
-bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
-{
-	const UPCGDataBinding* DataBinding = nullptr;
-	if (InContext && InContext->IsComputeContext())
-	{
-		DataBinding = static_cast<FPCGComputeGraphContext*>(InContext)->DataBinding.Get();
-	}
-
-	return IsKernelDataValid(DataBinding, InContext);
-}
-
 #if WITH_EDITOR
 FString UPCGComputeKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {

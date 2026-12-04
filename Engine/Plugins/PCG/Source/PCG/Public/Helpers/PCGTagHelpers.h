@@ -66,12 +66,5 @@ namespace Private
 
 	PCG_API bool SetAttributeFromTag(const FString& InTag, FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags = ESetAttributeFromTagFlags::None, FParseTagResult* OutResult = nullptr, TOptional<FName> OptionalAttributeName = {});
 	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags = ESetAttributeFromTagFlags::None, TOptional<FName> OptionalAttributeName = {});
-
-	// Deprecated methods
-	UE_DEPRECATED(5.6, "Use the version with the flags parameters")
-	PCG_API bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute, FParseTagResult* OutResult = nullptr);
-
-	UE_DEPRECATED(5.6, "Use the version with the flags parameter")
-	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute);
 }
 }

@@ -21,9 +21,6 @@ public:
 	virtual double GetGenerationRadiusFromGrid(uint32 InGrid) const override;
 	virtual double GetCleanupRadiusFromGrid(uint32 InGrid) const override;
 
-	UE_DEPRECATED_OVERRIDE(5.8, "Call/Implement Generate instead.")
-	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
-
 private:
 	UPCGComponent* GetComponent() const;
 };

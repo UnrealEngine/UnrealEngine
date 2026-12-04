@@ -132,22 +132,10 @@ namespace FPCGWorldRaycast
 
 	struct FIterationState
 	{
-		// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FIterationState() = default;
-		FIterationState(const FIterationState&) = default;
-		FIterationState(FIterationState&&) = default;
-		FIterationState& operator=(const FIterationState&) = default;
-		FIterationState& operator=(FIterationState&&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		TArray<FVector> CachedRayOrigins;
 		TArray<FVector> CachedRayVectors;
 		TArray<double> CachedRayLengths;
 		TSet<FObjectKey> CachedFilterObjects;
-
-		UE_DEPRECATED(5.8, "Use CachedFilterObjects instead")
-		TSet<TObjectKey<AActor>> CachedFilterActors;
 	};
 }
 

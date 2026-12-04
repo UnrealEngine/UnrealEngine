@@ -266,11 +266,4 @@ private:
 	/** Per-spawner culling cell storage sizing, guarded by CullingCellStorageLock (desc computation can run off the game thread). */
 	TMap<TObjectPtr<const UPCGSettings>, FPCGCullingCellStorage> CullingCellStorageCache;
 	mutable PCG::FLock CullingCellStorageLock;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
-	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 };

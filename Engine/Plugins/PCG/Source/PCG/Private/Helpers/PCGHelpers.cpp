@@ -649,12 +649,6 @@ namespace PCGHelpers
 	}
 #endif
 
-	// Note: deprecated
-	void AttachToParent(AActor* InActorToAttach, AActor* InParent, EPCGAttachOptions AttachOptions, const FString& InGeneratedPath)
-	{
-		AttachToParent(InActorToAttach, InParent, AttachOptions, nullptr, InGeneratedPath);
-	}
-
 	void AttachToParent(AActor* InActorToAttach, AActor* InParent, EPCGAttachOptions AttachOptions, const FPCGContext* InContext, const FString& InGeneratedPath)
 	{
 		if (!InParent)

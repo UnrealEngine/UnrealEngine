@@ -214,18 +214,9 @@ bool UPCGManagedResource::SetHiddenInEditor(bool bInHiddenInEditor)
 }
 #endif // WITH_EDITOR
 
-bool UPCGManagedResource::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MoveResourceToNewActor(NewActor);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool UPCGManagedResource::MoveResource(const FPCGMoveResourceParams& Params)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return MoveResourceToNewActor(Params.GetTarget<AActor>(), Params.GetExpectedPreviousOwner<AActor>());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return false;
 }
 
 FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope()
@@ -384,16 +375,6 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 bool UPCGManagedActors::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
 	return Super::ReleaseIfUnused(OutActorsToDelete) || GeneratedActorsArray.IsEmpty();
-}
-
-bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
-{
-	FPCGMoveResourceParams Params
-	{
-		.Target = NewActor
-	};
-
-	return MoveResource(Params);
 }
 
 bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
@@ -835,17 +816,6 @@ bool UPCGManagedComponentList::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& Out
 
 	// Nothing left - this resource can be released
 	return GeneratedComponents.IsEmpty();
-}
-
-bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
-{
-	FPCGMoveResourceParams Params
-	{
-		.Target = NewActor,
-		.ExpectedPreviousOwner = ExpectedPreviousOwner
-	};
-
-	return MoveResource(Params);
 }
 
 bool UPCGManagedComponentBase::MoveResource(const FPCGMoveResourceParams& Params)

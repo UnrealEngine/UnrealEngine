@@ -37,9 +37,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Add Difference"))
 	PCG_API void K2_AddDifference(const UPCGSpatialData* InDifference);
 
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	void AddDifference(const UPCGSpatialData* InDifference) { AddDifference(nullptr, InDifference); }
-
 	PCG_API void AddDifference(FPCGContext* InContext, const UPCGSpatialData* InDifference);
 
 	UFUNCTION(BlueprintCallable, Category = Settings)

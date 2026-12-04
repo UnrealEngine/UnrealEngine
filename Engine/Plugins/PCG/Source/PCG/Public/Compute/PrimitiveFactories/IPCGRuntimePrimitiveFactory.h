@@ -25,7 +25,4 @@ public:
 	virtual bool IsRenderStateCreated() const = 0;
 	/** True if any owned primitive is awaiting render state recreate; callers must defer GPU-slot writes until this returns false. */
 	PCG_API virtual bool IsAnyRenderStateDirty() const;
-
-	UE_DEPRECATED(5.8, "Use version that takes cell ID instead")
-	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const { return 0; }
 };

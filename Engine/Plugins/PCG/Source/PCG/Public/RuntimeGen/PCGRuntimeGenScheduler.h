@@ -196,19 +196,6 @@ protected:
 		{
 			return HashCombine(GetTypeHash(In.GridCoords), GetTypeHash(In.GridSize), GetTypeHash(In.bUse2DGrid), GetTypeHash(In.OriginalSource), GetTypeHash(In.GridOffset));
 		}
-
-		// Deprecated section
-	protected:
-		UE_DEPRECATED(5.8, "Use GetOriginalSource() instead.")
-		PCG_API UPCGComponent* GetOriginalComponent() const;
-		UE_DEPRECATED(5.8, "Use GetOriginalSourceEvenIfGarbage() instead.")
-		PCG_API UPCGComponent* GetOriginalComponentEvenIfGarbage() const;
-		UE_DEPRECATED(5.8, "Use SetOriginalSource() instead.")
-		PCG_API void SetOriginalComponent(UPCGComponent* InComponent);
-		UE_DEPRECATED(5.8, "Use GetCachedLocalSource() instead.")
-		PCG_API IPCGGraphExecutionSource* GetCachedLocalComponent() const;
-		UE_DEPRECATED(5.8, "Use SetCachedLocalSource() instead.")
-		PCG_API void SetCachedLocalComponent(IPCGGraphExecutionSource* InLocalComponent) const;
 	};
 
 	/** Returns true if the scheduler should tick this frame. */
@@ -450,15 +437,4 @@ private:
 	double TimeToNextTick = 0.0;
 
 	friend struct PCGRuntimeGenSchedulerHelpers::FStatsOverlay;
-
-	// Deprecated section
-protected:
-	struct UE_DEPRECATED(5.8, "Use FTickQueueSourcesForGenerationInputs instead") FTickQueueComponentsForGenerationInputs
-	{
-		const TSet<IPCGGenSourceBase*>* GenSources = nullptr;
-		const APCGWorldActor* PCGWorldActor = nullptr;
-		TSet<IPCGGraphExecutionSource*> AllPartitionedExecutionSources;
-		TSet<IPCGGraphExecutionSource*> AllNonPartitionedExecutionSources;
-		TSet<FGridGenerationKey>* GeneratedComponents = nullptr;
-	};
 };

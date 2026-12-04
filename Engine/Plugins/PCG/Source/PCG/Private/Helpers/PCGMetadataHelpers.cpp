@@ -474,18 +474,6 @@ namespace PCGMetadataHelpers
 		}
 	}
 
-	bool CopyAllAttributes(const UPCGData* SourceData, UPCGData* TargetData, FPCGContext* OptionalContext)
-	{
-		const FPCGCopyAllAttributesParams InParams
-		{
-			.SourceData = SourceData,
-			.TargetData = TargetData,
-			.OptionalContext = OptionalContext
-		};
-
-		return CopyAllAttributes(InParams);
-	}
-
 	bool CopyAllAttributes(const FPCGCopyAllAttributesParams& InParams)
 	{
 		if (!InParams.TargetData || !InParams.SourceData)

@@ -69,9 +69,6 @@ public:
 
 	PCGEDITOR_API void OnSourceGenerated(IPCGGraphExecutionSource* InSource) const;
 
-	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
-	const FPCGDataCollection* GetInspectionData(const FPCGEditorInspectionDataEntrySetupParams& InParams) const { return nullptr; }
-
 	PCGEDITOR_API const TSharedPtr<FPCGInspectionData> GetInspectionDataPtr(const FPCGEditorInspectionDataEntrySetupParams& InParams) const;
 	PCGEDITOR_API bool InspectData(const FPCGEditorInspectionDataEntrySetupParams& InParams, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
 	

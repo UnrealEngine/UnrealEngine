@@ -76,13 +76,6 @@ namespace PCGSelfPruningElement
 		void Initialize(int32 NumPoints);
 		void Add(int32 Index);
 		bool Contains(int32 Index);
-
-		UE_DEPRECATED(5.6, "Use int32 param version")
-		void Initialize(const TArray<FPCGPoint>& Points) {}
-		UE_DEPRECATED(5.6, "Use int32 param version")
-		void Add(const FPCGPoint* Point) {}
-		UE_DEPRECATED(5.6, "Use int32 param version")
-		bool Contains(const FPCGPoint* Point) { return false; }
 	};
 
 	struct FIterationState
@@ -100,17 +93,6 @@ namespace PCGSelfPruningElement
 		// Additionally, in the cases where two points to compare use the same instance, we'll have to do a temporary copy.
 		FPCGCollisionWrapper CollisionWrapper;
 		TMap<FBodyInstance*, FBodyInstance*> TemporaryBodyInstances;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_DEPRECATED(5.6, "Use SortedPointRefs instead")
-		TArray<FPCGPointRef> SortedPoints;
-
-		UE_DEPRECATED(5.6, "Use InputData instead")
-		const UPCGPointData* InputPointData = nullptr;
-
-		UE_DEPRECATED(5.6, "Use OutputData instead")
-		UPCGPointData* OutputPointData = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Will do the self pruning on all inputs in the context. Blocking call (no time slicing). Be careful, it can be very costly. */

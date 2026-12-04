@@ -24,12 +24,6 @@ namespace PCGKernelHelpers
 		{
 		}
 
-		UE_DEPRECATED(5.8, "Use the overload that takes a UPCGNode.")
-		FCreateKernelParams(UObject* InObjectOuter, const UPCGSettings* InSettings = nullptr)
-			: FCreateKernelParams(InObjectOuter, InSettings, nullptr)
-		{
-		}
-
 		UObject* ObjectOuter = nullptr;
 
 		/** When true, discovers GPU-overridable params and exposes them as wireable pins via an auto-created UPCGKernelParamsDataInterface. */

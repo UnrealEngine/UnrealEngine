@@ -33,7 +33,7 @@ bool UPCGMeshSelectorBase::SelectMeshInstances(
 	TArray<FPCGMeshInstanceList>& OutMeshInstances,
 	UPCGBasePointData* OutPointData) const
 {
-	// This method should be overwritten by the subclasses but in case that subclass hasn't yet been updated try and call the old signature
+	// This method should be overwritten by the subclasses.
 	const UPCGPointData* TypedInPointData = Cast<UPCGPointData>(InPointData);
 	UPCGPointData* TypedOutPointData = Cast<UPCGPointData>(OutPointData);
 
@@ -41,7 +41,7 @@ bool UPCGMeshSelectorBase::SelectMeshInstances(
 	if (TypedInPointData && TypedOutPointData)
 	{
 		PCGE_LOG_C(Warning, GraphAndLog, &Context, Message);
-		return SelectInstances(Context, Settings, TypedInPointData, OutMeshInstances, TypedOutPointData);
+		return true;
 	}
 	else
 	{

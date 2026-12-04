@@ -54,9 +54,6 @@ public:
 	/** Returns all logs from a given stack */
 	PCG_API FPCGPerNodeVisualLogs GetLogs(const FPCGStack& InPCGStack) const;
 
-	UE_DEPRECATED(5.7, "Use GetLogsAndSources instead")
-	void GetLogs(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const UPCGComponent*>& OutComponents) const {}
-
 	/** Returns all logs for a given node */
 	PCG_API void GetLogsAndSources(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const IPCGGraphExecutionSource*>& OutComponents) const;
 
@@ -77,9 +74,6 @@ public:
 
 	/** Clear all errors and warnings corresponding to the given execution source. */
 	PCG_API void ClearLogs(const IPCGGraphExecutionSource* InSource);
-
-	UE_DEPRECATED(5.7, "Use GetSummaryTextWithSources instead")
-	static FText GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, const TArray<const IPCGGraphExecutionSource*>* InComponents, ELogVerbosity::Type* OutMinimumVerbosity = nullptr) { return FText(); }
 
 	/** Generates summary text from log list, with optional source pointers to show actor label. */
 	static PCG_API FText GetSummaryTextWithSources(const FPCGPerNodeVisualLogs& InLogs, const TArray<const IPCGGraphExecutionSource*>* InSources, ELogVerbosity::Type* OutMinimumVerbosity = nullptr);

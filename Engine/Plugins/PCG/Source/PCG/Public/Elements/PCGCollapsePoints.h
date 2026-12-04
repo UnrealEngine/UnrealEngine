@@ -93,7 +93,6 @@ public:
 
 namespace PCGCollapsePoints
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	struct FCollapsePointsState
 	{
 		TArray<FTransform> PointTransforms;
@@ -113,23 +112,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const UPCGBasePointData* SourcePointData = nullptr;
 		UPCGBasePointData* OutputPointData = nullptr;
 
-		// Output data
-		UE_DEPRECATED(5.6, "Use SourcePointData instead")
-		const UPCGPointData* SourceData = nullptr;
-
-		UE_DEPRECATED(5.6, "Use OutputPointData instead")
-		UPCGPointData* OutData = nullptr;
-
 		TArray<TUniquePtr<const IPCGAttributeAccessor>> SourceMergeAccessors;
 		TUniquePtr<const IPCGAttributeAccessorKeys> SourceMergeKeys;
 		TArray<TUniquePtr<IPCGAttributeAccessor>> OutputMergeAccessors;
 		TArray<FPCGAttributePropertyOutputSelector> OutputMergeSelectors;
-
-		UE_DEPRECATED(5.6, "Use PointTransforms instead")
-		TArray<FPCGPoint> Points;
-
-		UE_DEPRECATED(5.6, "Use PointOctree instead")
-		UPCGPointData::PointOctree Octree;
 	};
 		
 	struct FCollapsePointsSettings
@@ -152,23 +138,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GetPointSearchBoundsFuncType GetPointSearchBoundsFunc = nullptr;
 
 		double DistanceThreshold = 0.0;
-
-		using GetPositionFuncType = FVector(*)(const FPCGPoint&);
-		
-		UE_DEPRECATED(5.6, "Use GetPointPositionFunc instead")
-		GetPositionFuncType GetPositionFunc = nullptr;
-
-		using GetPointRefFuncType = FPCGPointRef(*)(const FPCGPoint&);
-		
-		UE_DEPRECATED(5.6, "Use GetPointSearchBoundsFunc instead")
-		GetPointRefFuncType GetPointRefFunc = nullptr;
-
-		using GetSearchBoundsFuncType = FBoxCenterAndExtent(*)(const FPCGPoint&, const double&);
-		
-		UE_DEPRECATED(5.6, "Use GetPointSearchBoundsFunc instead")
-		GetSearchBoundsFuncType GetSearchBoundsFunc = nullptr;
 	};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 } // namespace PCGCollapsePoints
 
 class FPCGCollapsePointsElement : public TPCGTimeSlicedElementBase<PCGCollapsePoints::FCollapsePointsSettings, PCGCollapsePoints::FCollapsePointsState>

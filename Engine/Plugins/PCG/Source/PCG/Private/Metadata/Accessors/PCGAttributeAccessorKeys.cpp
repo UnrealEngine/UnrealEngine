@@ -11,12 +11,6 @@
 #include "Metadata/PCGMetadataAttribute.h"
 
 //////////////////////////////////////////////////////////////////// 
-FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(const FPCGMetadataAttributeBase* Attribute)
-	: FPCGAttributeAccessorKeysEntries(Attribute->GetMetadata())
-{
-	// Deprecated
-}
-
 FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(PCGMetadataEntryKey EntryKey)
 	: IPCGAttributeAccessorKeys(/*bInReadOnly=*/ false)
 {

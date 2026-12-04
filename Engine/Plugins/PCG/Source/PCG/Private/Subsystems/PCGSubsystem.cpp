@@ -320,11 +320,6 @@ UPCGSubsystem* UPCGSubsystem::GetInstance(UWorld* World)
 	}
 }
 
-void UPCGSubsystem::RegisterBeginTickAction(FTickAction&& Action)
-{
-	BeginTickActions.Emplace(Action);
-}
-
 #if WITH_EDITOR
 UPCGSubsystem* UPCGSubsystem::GetActiveEditorInstance()
 {
@@ -890,12 +885,6 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponentBase* PCGComponent, uin
 	return PCGComponent->ScheduleGenerationCompletion(OriginalComponentTask, LocalComponentTasks);
 }
 
-// Deprecated 5.8
-FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponentBase* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies)
-{
-	return ScheduleComponent(PCGComponent, PCGHiGenGrid::GridToGridSize(Grid), bForce, InDependencies);
-}
-
 FPCGTaskId UPCGSubsystem::ScheduleCleanup(UPCGComponentBase* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
 {
 	if (!PCGComponent)
@@ -1076,12 +1065,6 @@ void UPCGSubsystem::CancelGenerationInternal(IPCGGraphExecutionSource* Source, b
 	}
 }
 
-// DEPRECATED 5.8
-void UPCGSubsystem::RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType)
-{
-	RefreshRuntimeGenExecutionSource(RuntimeComponent, ChangeType);
-}
-
 void UPCGSubsystem::RefreshRuntimeGenExecutionSource(IPCGGraphExecutionSource* ExecutionSource, EPCGChangeType ChangeType)
 {
 	if (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem() && RuntimeGenScheduler)
@@ -1090,12 +1073,6 @@ void UPCGSubsystem::RefreshRuntimeGenExecutionSource(IPCGGraphExecutionSource* E
 		const bool bRemovePartitionActors = !!(ChangeType & EPCGChangeType::GenerationGrid);
 		RuntimeGenScheduler->RefreshExecutionSource(ExecutionSource, bRemovePartitionActors);
 	}
-}
-
-// DEPRECATED 5.8
-void UPCGSubsystem::RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType)
-{
-	RefreshAllRuntimeGenExecutionSources(ChangeType);
 }
 
 void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType, ERuntimeGenRefreshReason Reason)
@@ -1602,17 +1579,6 @@ void UPCGSubsystem::DirtyGraph(UPCGComponentBase* Component, const FBox& InBound
 	};
 
 	TrackingManager->DispatchToRegisteredLocalComponents(Component, DirtyTask);
-}
-
-// deprecated
-void UPCGSubsystem::ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor)
-{
-	FPCGMoveResourceParams Params
-	{
-		.Target = InNewActor
-	};
-
-	ClearPCGLink(InComponent, InBounds, Params);
 }
 
 void UPCGSubsystem::ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds, const FPCGMoveResourceParams& InParams)
@@ -2363,90 +2329,4 @@ void UPCGSubsystem::ForAllIntersectingPartitionedExecutionSources(const FBoxCent
 TArray<IPCGGraphExecutionSource*> UPCGSubsystem::GetAllIntersectingExecutionSources(const FBoxCenterAndExtent& InBounds) const
 {
 	return TrackingManager->GetAllIntersectingExecutionSources(InBounds);
-}
-
-// deprecated
-bool UPCGSubsystem::RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping)
-{
-	return RegisterOrUpdateExecutionSource(InComponent, bDoActorMapping);
-}
-
-// deprecated
-bool UPCGSubsystem::RemapPCGComponent(const UPCGComponent* OldComponent, UPCGComponent* NewComponent, bool bDoActorMapping)
-{
-	return RemapExecutionSource(OldComponent, NewComponent, bDoActorMapping);
-}
-
-// deprecated
-void UPCGSubsystem::UnregisterPCGComponent(UPCGComponent* InComponent, bool bForce)
-{
-	UnregisterExecutionSource(InComponent, bForce);
-}
-
-// deprecated
-TSet<UPCGComponent*> UPCGSubsystem::GetAllRegisteredPartitionedComponents() const
-{
-	TSet<IPCGGraphExecutionSource*> ExecutionSources = TrackingManager->GetAllRegisteredPartitionedExecutionSources();
-
-	TSet<UPCGComponent*> PCGComponents;
-	PCGComponents.Reserve(ExecutionSources.Num());
-	Algo::TransformIf(ExecutionSources, PCGComponents,
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource) != nullptr; },
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource); });
-
-	return PCGComponents;
-}
-
-// deprecated
-TSet<UPCGComponent*> UPCGSubsystem::GetAllRegisteredComponents() const
-{
-	TSet<IPCGGraphExecutionSource*> ExecutionSources = TrackingManager->GetAllRegisteredExecutionSources();
-
-	TSet<UPCGComponent*> PCGComponents;
-	PCGComponents.Reserve(ExecutionSources.Num());
-	Algo::TransformIf(ExecutionSources, PCGComponents,
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource) != nullptr; },
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource); });
-
-	return PCGComponents;
-}
-
-// deprecated
-void UPCGSubsystem::ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const
-{
-	auto WrapperFunc = [&InFunc](IPCGGraphExecutionSource* InExecutionSource)
-	{
-		if(UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
-		{
-			InFunc(PCGComponent);
-		}
-	};
-
-	return TrackingManager->ForAllIntersectingPartitionedExecutionSources(InBounds, WrapperFunc);
-}
-
-// deprecated
-TArray<UPCGComponent*> UPCGSubsystem::GetAllIntersectingComponents(const FBoxCenterAndExtent& InBounds) const
-{
-	TArray<IPCGGraphExecutionSource*> IntersectingExecutionSources = TrackingManager->GetAllIntersectingExecutionSources(InBounds);
-	
-	TArray<UPCGComponent*> IntersectingPCGComponents;
-	IntersectingPCGComponents.Reserve(IntersectingExecutionSources.Num());
-	Algo::TransformIf(IntersectingExecutionSources, IntersectingPCGComponents,
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource) != nullptr; },
-		[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource); });
-
-	return IntersectingPCGComponents;
-}
-
-// deprecated
-void UPCGSubsystem::OnOriginalComponentRegistered(UPCGComponent* InComponent)
-{
-	OnOriginalExecutionSourceRegistered(InComponent);
-}
-
-// deprecated
-void UPCGSubsystem::OnOriginalComponentUnregistered(UPCGComponent* InComponent)
-{
-	OnOriginalExecutionSourceUnregistered(InComponent);
 }

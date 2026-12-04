@@ -72,11 +72,6 @@ bool FPCGPointOperationElementBase::PreparePointOperationData(ContextType* InCon
 
 			Output.Data = OutState.OutputData;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			OutState.InputPointData = Cast<UPCGPointData>(OutState.InputData);
-			OutState.OutputPointData = Cast<UPCGPointData>(OutState.OutputData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 			return EPCGTimeSliceInitResult::Success;
 		});
 
@@ -87,11 +82,11 @@ namespace PCGPointOperationElementBase
 {
 	bool ExecuteSliceOneToOne(FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::IterStateType& IterState, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk, bool bShouldCopyPoints)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		check(IterState.InputPointData && IterState.OutputPointData);
-		const TArray<FPCGPoint>& InPoints = IterState.InputPointData->GetPoints();
-		TArray<FPCGPoint>& OutPoints = IterState.OutputPointData->GetMutablePoints();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		const UPCGPointData* InputPointData = Cast<UPCGPointData>(IterState.InputData);
+		UPCGPointData* OutputPointData = Cast<UPCGPointData>(IterState.OutputData);
+		check(InputPointData && OutputPointData);
+		const TArray<FPCGPoint>& InPoints = InputPointData->GetPoints();
+		TArray<FPCGPoint>& OutPoints = OutputPointData->GetMutablePoints();
 
 		// Conversion lambda from index to point ref for ease of use
 		auto InternalPointFunction = [&Callback, &InPoints, &OutPoints, bShouldCopyPoints](int32 ReadIndex, int32 WriteIndex) -> bool

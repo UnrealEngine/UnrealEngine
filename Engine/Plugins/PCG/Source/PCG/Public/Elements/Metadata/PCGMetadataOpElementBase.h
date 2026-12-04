@@ -136,9 +136,6 @@ public:
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 	PCG_API virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
 
-	UE_DEPRECATED(5.8, "No longer needed - default values are included in settings CRC automatically via UPROPERTY serialization.")
-	void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const {}
-
 protected:
 	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	PCG_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
@@ -172,16 +169,6 @@ public:
 	virtual bool HasDifferentOutputTypes() const { return false; }
 	virtual TArray<uint16> GetAllOutputTypes() const { return TArray<uint16>(); }
 
-	/* Can be overriden by child class to support default values on unplugged pins. */
-	UE_DEPRECATED(5.6, "Override 'UPCGSettings::IsPinDefaultValueEnabled' and 'UPCGSettings::IsPinDefaultValueActivated' instead.")
-	virtual bool DoesInputSupportDefaultValue(uint32 Index) const { return false; }
-
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGParamData* CreateDefaultValueParam(uint32 Index) const { return nullptr; }
-
-	UE_DEPRECATED(5.6, "Replaced by inline DefaultValue system. Use CreateDefaultValueParamData instead.")
-	virtual UPCGParamData* CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const { return nullptr; }
-
 	/* Return the current input pin to forward to the output. */
 	PCG_API uint32 GetInputPinToForward() const;
 
@@ -209,9 +196,6 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
-	UE_DEPRECATED(5.7, "Use GetInputPinTypeID")
-	PCG_API EPCGDataType GetInputPinType(uint32 Index) const;
-	
 	/* Return the type union from incident edges with the support for default values. */
 	PCG_API FPCGDataTypeIdentifier GetInputPinTypeID(uint32 Index) const;
 

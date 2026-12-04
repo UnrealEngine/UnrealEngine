@@ -116,9 +116,6 @@ public:
 	PCG_API bool IsDeltaResolved(const FPCGSourceDataStorageKey& InStorageKey, const FPCGDeltaKey& InDeltaKey) const;
 
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
-
-	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
-	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const { return nullptr;}
 #endif // WITH_EDITOR
 
 private:

@@ -174,9 +174,6 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
-
-	UE_DEPRECATED(5.8, "Use Mesh property")
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 /**
@@ -185,10 +182,8 @@ public:
 struct FPCGMeshSamplerContext : public FPCGLoadObjectsFromPathContext
 {
 public:
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGMeshSamplerContext() = default;
 	virtual ~FPCGMeshSamplerContext();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	using SetPointDensityFunc = void(*)(const FLinearColor&, FPCGPoint&);
 
@@ -209,9 +204,6 @@ public:
 	TArray<FGeometryScriptIndexList> TriangleIds;
 
 	// Output point data.
-	UE_DEPRECATED(5.6, "Use OutputData instead")
-	TArray<UPCGPointData*> OutPointData;
-
 	TArray<UPCGBasePointData*> OutputData;
 
 	// Optional attributes.

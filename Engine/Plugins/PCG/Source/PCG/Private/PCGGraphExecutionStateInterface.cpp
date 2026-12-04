@@ -16,12 +16,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
 
-void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
-{
-	ensure(false);
-	UE_LOGF(LogPCG, Error, "Use FPCGManagedResourceContainerHelper with GetManagedResourceContainer instead.");
-}
-
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 {
 	IPCGBaseSubsystem* Subsystem = nullptr;

@@ -640,13 +640,6 @@ bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, con
 	return bInitializeDone;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
-{
-	return Initialize(InTexture, InTextureIndex, InTransform, bCreateCPUDuplicateEditorOnly);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform)
 {
 	ResourceType = EPCGTextureResourceType::ExportedTexture;
@@ -669,13 +662,6 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 
 	return bSuccessfullyInitialized;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU)
-{
-	return Initialize(MoveTemp(InTextureHandle), InTextureIndex, InTransform);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UPCGTextureData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {

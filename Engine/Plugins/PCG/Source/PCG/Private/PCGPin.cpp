@@ -401,13 +401,6 @@ int32 UPCGPin::EdgeCount() const
 	return EdgeNum;
 }
 
-EPCGDataType UPCGPin::GetCurrentTypes() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetCurrentTypesID();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 FPCGDataTypeIdentifier UPCGPin::GetCurrentTypesID() const
 {
 	check(Node);

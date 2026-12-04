@@ -266,18 +266,6 @@ protected:
 
 private:
 	mutable TMap<TObjectKey<UPCGPin>, FLinearColor> CachedPinColors;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use GenerationGridSize")
-	EPCGHiGenGrid GetGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(GenerationGridSize); }
-	UE_DEPRECATED(5.8, "Use GetInspectedGridSize")
-	EPCGHiGenGrid GetInspectedGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(InspectedGridSize); }
-protected:
-	UE_DEPRECATED(5.8, "Use GenerationGridSize")
-	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
-	UE_DEPRECATED(5.8, "Use InspectedGridSize")
-	EPCGHiGenGrid InspectedGenerationGrid = EPCGHiGenGrid::Uninitialized;
 };
 
 /** Disables reconstruct on nodes (or from a pin) and re-enables in destructor. */

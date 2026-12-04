@@ -73,10 +73,6 @@ void FPCGContext::InitFromParams(const FPCGInitializeElementParams& InParams)
 	ExecutionSource = InParams.ExecutionSource;
 	InputData = *InParams.InputData;
 	Node = InParams.Node;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SourceComponent = Cast<UPCGComponent>(ExecutionSource.Get());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
@@ -150,11 +146,6 @@ int FPCGContext::GetSeed() const
 	{
 		return PCGValueConstants::DefaultSeed;
 	}
-}
-
-FString FPCGContext::GetComponentName() const
-{
-	return GetExecutionSourceName();
 }
 
 FString FPCGContext::GetExecutionSourceName() const
@@ -394,13 +385,6 @@ void FPCGContext::OverrideSettings()
 				if (StructView.IsValid() && StructView.GetScriptStruct() == Param.Properties[0]->GetOwnerStruct())
 				{
 					Container = StructView.GetMemory();
-				}
-				else if (!StructView.IsValid())
-				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// It's the responsability of the callee to make sure we have a valid memory space to read from.
-					Container = GetUnsafeExternalContainerForOverridableParam(Param);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}

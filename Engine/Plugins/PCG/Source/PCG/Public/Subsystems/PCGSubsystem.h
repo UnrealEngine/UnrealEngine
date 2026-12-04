@@ -117,9 +117,6 @@ public:
 	/** Adds an action that will be executed once at the beginning of this subsystem's next Tick(). */
 	using FTickAction = TFunction<void()>;
 
-	UE_DEPRECATED(5.6, "Use FPCGModule::ExecuteNextTick instead")
-	PCG_API void RegisterBeginTickAction(FTickAction&& Action);
-
 #if WITH_EDITOR
 	/** Returns PIE world if it is active, otherwise returns editor world. */
 	static PCG_API UPCGSubsystem* GetActiveEditorInstance();
@@ -161,9 +158,6 @@ public:
 
 	/** Schedules the component's graph, and the local components a partitioned component maps to. */
 	PCG_API FPCGTaskId ScheduleComponent(UPCGComponentBase* PCGComponent, uint32 Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
-
-	UE_DEPRECATED(5.8, "Use the version that takes a uint32 Grid")
-	PCG_API FPCGTaskId ScheduleComponent(UPCGComponentBase* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
 
 	/** Schedules the component's cleanup, and the local components' a partitioned component maps to. */
 	PCG_API FPCGTaskId ScheduleCleanup(UPCGComponentBase* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
@@ -285,39 +279,6 @@ public:
 	/** Call the InFunc on all partitioned execution source in specified bounds. */
 	PCG_API void ForAllIntersectingPartitionedExecutionSources(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(IPCGGraphExecutionSource*)> InFunc) const;
 
-	UE_DEPRECATED(5.8, "Use OnOriginalExecutionSourceRegistered instead")
-	PCG_API void OnOriginalComponentRegistered(UPCGComponent* InComponent);
-	
-	UE_DEPRECATED(5.8, "Use OnOriginalExecutionSourceUnregistered instead")
-	PCG_API void OnOriginalComponentUnregistered(UPCGComponent* InComponent);
-
-	UE_DEPRECATED(5.8, "Use RegisterOrUpdateExecutionSource instead")
-	PCG_API bool RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping = true);
-
-	UE_DEPRECATED(5.8, "Use RemapExecutionSource instead")
-	PCG_API bool RemapPCGComponent(const UPCGComponent* OldComponent, UPCGComponent* NewComponent, bool bDoActorMapping);
-
-	UE_DEPRECATED(5.8, "Use UnregisterExecutionSource instead")
-	PCG_API void UnregisterPCGComponent(UPCGComponent* InComponent, bool bForce = false);
-
-	UE_DEPRECATED(5.8, "Use GetAllRegisteredPartitionedExecutionSources instead")
-	PCG_API TSet<UPCGComponent*> GetAllRegisteredPartitionedComponents() const;
-
-	UE_DEPRECATED(5.8, "Use GetAllRegisteredExecutionSources instead")
-	PCG_API TSet<UPCGComponent*> GetAllRegisteredComponents() const;
-
-	UE_DEPRECATED(5.8, "Use GetAllIntersectingExecutionSources instead")
-	PCG_API TArray<UPCGComponent*> GetAllIntersectingComponents(const FBoxCenterAndExtent& InBounds) const;
-
-	UE_DEPRECATED(5.8, "Use ForAllIntersectingPartitionedExecutionSources instead")
-	PCG_API void ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const;
-
-	UE_DEPRECATED(5.8, "Use RefreshRuntimeGenExecutionSource instead")
-	PCG_API void RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType = EPCGChangeType::None);
-
-	UE_DEPRECATED(5.8, "Use RefreshAllRuntimeGenExecutionSources instead")
-	PCG_API void RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType = EPCGChangeType::None);
-
 	/**
 	 * Call InFunc to all partition grid cells matching 'InGridSizes' and overlapping with 'InBounds'. 'InFunc' can schedule work or execute immediately.
 	 * 'InGridSizes' should be sorted in descending order. If 'bCanCreateActor' is true, it will create the partition actor at that cell if necessary.
@@ -373,18 +334,11 @@ public:
 	/** Update the tracking on a given component. */
 	PCG_API void UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
 
-	UE_DEPRECATED(5.8, "Use UpdateTracking instead")
-	void UpdateComponentTracking(IPCGGraphExecutionSource* InExecutionSource, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr) { UpdateTracking(InExecutionSource, OptionalChangedKeys); }
-
 	/** Propagates transient state change from an original component to the relevant partition actors */
 	PCG_API void PropagateEditingModeToLocalComponents(UPCGComponentBase* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
 
 	/** Move all resources from sub actors to a new actor */
 	PCG_API void ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds, const FPCGMoveResourceParams& InParams);
-
-	UE_DEPRECATED(5.8, "Use the version with the move resource params.")
-	/** Move all resources from sub actors to a new actor */
-	PCG_API void ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor);
 
 	/** If the partition grid size change, call this to empty the Partition actors map */
 	PCG_API void ResetPartitionActorsMap();
@@ -407,19 +361,9 @@ public:
 	/** Notification that a Selection key needs refreshing */
 	PCG_API void NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
 
-	/** Notify that we exited the Landscape edit mode. */
-	UE_DEPRECATED(5.8, "No longer used")
-	void NotifyLandscapeEditModeExited() {}
-
 	FPCGOnAllComponentsGenerated OnAllComponentsGenerated;
 	FPCGOnAllComponentsCleanedup OnAllComponentsCleanedup;
 	FPCGOnAllComponentsClearedLink OnAllComponentsClearedLink;
-	
-	UE_DEPRECATED(5.7, "Deprecated in favor of OnPCGSourceGenerationDone, will not be notified anymore")
-	FPCGOnPCGComponentGenerationDone OnPCGComponentGenerationDone;
-
-	UE_DEPRECATED(5.8, "Deprecated in favor of OnPCGSourceUnregistered, will not be notified anymore")
-	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
 
 	PCG_API void CreateMissingPartitionActors();
 

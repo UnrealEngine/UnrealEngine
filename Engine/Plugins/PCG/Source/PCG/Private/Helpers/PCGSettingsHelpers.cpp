@@ -116,59 +116,7 @@ namespace PCGSettingsHelpers
 				{
 					bValid &= PCGPropertyHelpers::IsPropertyAccessAllowed(InClass, Property);
 				}
-
-				auto HasMetadata = [Property](const TArray<FName>& InValues, bool bIsConjunction) -> bool
-				{
-					bool bFound = false;
-					for (const FName& Metadata : InValues)
-					{
-						if (Property->HasMetaData(Metadata) && !bIsConjunction)
-						{
-							bFound = true;
-							if (!bIsConjunction)
-							{
-								break;
-							}
-						}
-						else if (bIsConjunction)
-						{
-							bFound = false;
-							break;
-						}
-					}
-
-					return bFound;
-				};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (!InConfig.IncludeMetadataValues.IsEmpty())
-				{
-					bValid &= HasMetadata(InConfig.IncludeMetadataValues, InConfig.bIncludeMetadataIsConjunction);
-				}
-
-				if (!InConfig.ExcludeMetadataValues.IsEmpty())
-				{
-					bValid &= !HasMetadata(InConfig.ExcludeMetadataValues, InConfig.bExcludeMetadataIsConjunction);
-				}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
-
-				auto HasPropertyFlags = [Property](uint64 InFlags, bool bIsConjunction) -> bool
-				{
-					return bIsConjunction ? Property->HasAllPropertyFlags(InFlags) : Property->HasAnyPropertyFlags(InFlags);
-				};
-				
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (InConfig.IncludePropertyFlags != 0)
-				{
-					bValid &= HasPropertyFlags(InConfig.IncludePropertyFlags, InConfig.bIncludePropertyFlagsIsConjunction);
-				}
-
-				if (InConfig.ExcludePropertyFlags != 0)
-				{
-					bValid &= !HasPropertyFlags(InConfig.ExcludePropertyFlags, InConfig.bExcludePropertyFlagsIsConjunction);
-				}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// Don't allow to override the seed if the settings doesn't use the seed.
 				if (!InConfig.bUseSeed && Property->GetOwnerClass() && Property->GetOwnerClass()->IsChildOf<UPCGSettings>())
@@ -194,7 +142,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						return;
 					}
 
-					// Use the seed, and don't check metadata for PCG overridable.
+					// Use the seed.
 					FPCGGetAllOverridableParamsConfig RecurseConfig = InConfig;
 					InAlreadySeenProperties.Add(ContainerProperty ? ContainerProperty : Property);
 					RecurseConfig.bUseSeed = true;
@@ -203,12 +151,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// this stays empty in non-editor builds, which disables the filter instead of breaking it.
 					TArray<FString> ChildPropertiesFiltering;
 #if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
-					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPU);
-					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 					if (Property->HasMetaData(PCGObjectMetadata::OverridableChildProperties))
 					{
 						const FString& ChildPropertiesMetadata = Property->GetMetaData(PCGObjectMetadata::OverridableChildProperties);
@@ -390,13 +332,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			VisitedPinsMap.Empty();
 			bVisitedPinsMapExists = false;
 		}
-	}
-
-	EPCGDataType FPinTypeScopeHelper::GetCurrentPinType(const UPCGPin* InPin) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetCurrentPinTypeID(InPin);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FPCGDataTypeIdentifier FPinTypeScopeHelper::GetCurrentPinTypeID(const UPCGPin* InPin) const

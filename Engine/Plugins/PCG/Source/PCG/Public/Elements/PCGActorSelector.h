@@ -194,15 +194,6 @@ struct FPCGSelectionKey
 	UPROPERTY()
 	TArray<FBox> OptionalBounds;
 
-	// Deprecated methods
-	UE_DEPRECATED(5.8, "Replaced by the version using IPCGGraphExecutionSource.")
-	PCG_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
-	
-	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
-	PCG_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
-	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
-	PCG_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
-
 protected:
 	FString CachedTagString;
 	bool bTagContainsWildcard = false;

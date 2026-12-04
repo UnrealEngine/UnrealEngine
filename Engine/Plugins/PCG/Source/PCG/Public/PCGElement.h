@@ -142,9 +142,6 @@ public:
 	/** Creates a custom context object paired to this element */
 	PCG_API virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams);
 
-	UE_DEPRECATED(5.6, "Use/Implement version with FPCGInitializeElementParams parameter instead")
-	PCG_API virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node);
-
 	/** Returns true if the element, in its current phase can be executed only from the main thread */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const { return false; }
 
@@ -167,17 +164,11 @@ public:
 	 */
 	PCG_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const;
 
-	UE_DEPRECATED(5.6, "Use/Implement version with FPCGGetDependenciesCrcParams parameter instead")
-	PCG_API virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
-
 	/** Build a query structure to call RetrieveResultsFromCache */
 	PCG_API bool BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const;
 
 	/** Gather input data (pre-context creation) and tries to retrieve matching data from the cache if the element is cacheable. */
 	PCG_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const;
-
-	UE_DEPRECATED(5.8, "Use BuildCacheParam/RetrieveResultsFromCache combination instead")
-	PCG_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
 
 	/** Public function that executes the element on the appropriately created context.
 	* The caller should call the Execute function until it returns true.
@@ -265,6 +256,3 @@ class IPCGElementWithCustomContext : public IPCGElement
 public:
 	virtual FPCGContext* CreateContext() override { return new ContextType(); }
 };
-
-class UE_DEPRECATED(5.4, "This class has been deprecated. Please inherit from IPCGElement directly.") FSimplePCGElement : public IPCGElement
-{};

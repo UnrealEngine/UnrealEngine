@@ -364,39 +364,3 @@ public:
 private:
 	const UStruct* TopPropertyStruct = nullptr;
 };
-
-// DEPRECATION
-
-enum class UE_DEPRECATED(5.8, "Not used anymore. Replaced by EPCGSplineDataProperties") EPCGSplineAccessorTarget
-{
-	Transform,
-	ClosedLoop
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-// Consteval function to convert the old enum to the new one, to be used in a template (hence the consteval)
-template <EPCGSplineAccessorTarget Target>
-consteval EPCGSplineDataProperties DeprecationSplineAccessorTarget()
-{
-	if constexpr (Target == EPCGSplineAccessorTarget::Transform)
-	{
-		return EPCGSplineDataProperties::SplineTransform;
-	}
-	else if constexpr (Target == EPCGSplineAccessorTarget::ClosedLoop)
-	{
-		return EPCGSplineDataProperties::IsClosed;
-	}
-	else
-	{
-		// Pitfall assert
-		static_assert(!std::is_same_v<decltype(Target), EPCGSplineAccessorTarget>);
-		return {};
-	}
-}
-
-template <typename T, EPCGSplineAccessorTarget Target>
-class UE_DEPRECATED(5.8, "Use FPCGSplineAccessorV2") FPCGSplineAccessor : public FPCGSplineAccessorV2<T, DeprecationSplineAccessorTarget<Target>()>
-{
-	using FPCGSplineAccessorV2<T, DeprecationSplineAccessorTarget<Target>()>::FPCGSplineAccessorV2;
-};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

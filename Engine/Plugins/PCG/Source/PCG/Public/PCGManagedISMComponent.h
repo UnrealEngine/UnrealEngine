@@ -38,12 +38,6 @@ public:
 
 	PCG_API void SetRootLocation(const FVector& InRootLocation);
 
-	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
-	uint64 GetSettingsUID() const { return -1; }
-	
-	UE_DEPRECATED(5.6, "Use SetSettingsCrc instead")
-	void SetSettingsUID(uint64 InSettingsUID) { }
-
 protected:
 	UPROPERTY()
 	bool bHasDescriptor = false;

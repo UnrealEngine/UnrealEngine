@@ -75,16 +75,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Params, meta = (DisplayName = "Filter Params By Name"))
 	PCG_API UPCGParamData* K2_FilterParamsByName(const FName& InName) const;
 
-	UE_DEPRECATED(5.5, "Call version with FPCGContext parameter")
-	UPCGParamData* FilterParamsByName(const FName& InName) const { return FilterParamsByName(nullptr, InName); }
-
 	PCG_API UPCGParamData* FilterParamsByName(FPCGContext* Context, const FName& InName) const;
 
 	UFUNCTION(BlueprintCallable, Category = Params, meta = (DisplayName = "Filter Params By Key"))
 	PCG_API UPCGParamData* K2_FilterParamsByKey(int64 InKey) const;
-
-	UE_DEPRECATED(5.5, "Call version with FPCGContext parameter")
-	UPCGParamData* FilterParamsByKey(int64 InKey) const { return FilterParamsByKey(nullptr, InKey); }
 
 	PCG_API UPCGParamData* FilterParamsByKey(FPCGContext* Context, int64 InKey) const;
 

@@ -1684,9 +1684,6 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		Task.Context->CompiledTaskId = Task.CompiledTaskId;
 		Task.Context->DependenciesCrc = CacheParam.Crc;
 		Task.Context->StackHandle = Task.GetStackHandle();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Task.Context->Stack = Task.GetStack();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Safe to remove async flags on CombineParams here
 		PCGGraphExecutor::ClearAsyncFlags(Task.CombineParamsAsyncObjects);

@@ -19,9 +19,6 @@ struct FPCGGetDataFunctionRegistryParams
 	bool bParseActor = true;
 	bool bIgnorePCGGeneratedComponents = true;
 	bool bAddActorTags = true;
-
-	UE_DEPRECATED(5.8, "Use Source instead")
-	const UPCGComponent* SourceComponent = nullptr;
 };
 
 struct FPCGGetDataFunctionRegistryOutput

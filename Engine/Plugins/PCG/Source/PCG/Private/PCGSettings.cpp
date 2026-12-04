@@ -641,13 +641,6 @@ TArray<FPCGPinProperties> UPCGSettings::AllInputPinProperties() const
 	return InputPins;
 }
 
-EPCGDataType UPCGSettings::GetTypeUnionOfIncidentEdges(const FName& PinLabel) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetTypeUnionIDOfIncidentEdges(PinLabel);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 FPCGDataTypeIdentifier UPCGSettings::GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const
 {
 	return GetTypeUnionIDOfAllIncidentEdges({PinLabel});
@@ -769,10 +762,6 @@ EPCGChangeType UPCGSettings::GetChangeTypeForProperty(const FName& InPropertyNam
 	{
 		ChangeType |= EPCGChangeType::Structural;
 	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ChangeType |= IsStructuralProperty(InPropertyName) ? EPCGChangeType::Structural : EPCGChangeType::None;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Changes to GPU nodes can deeply affect the compiled compute graph so trigger recompiles on any non-trivial changes.
 	if (ChangeType != EPCGChangeType::Cosmetic && ShouldExecuteOnGPU())
@@ -1056,29 +1045,8 @@ bool UPCGSettings::DoesPinSupportPassThrough(UPCGPin* InPin) const
 	return InPin && !InPin->Properties.IsAdvancedPin();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-EPCGDataType UPCGSettings::GetCurrentPinTypes(const UPCGPin* InPin) const
-{
-	return EPCGDataType::DeprecationSentinel;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FPCGDataTypeIdentifier UPCGSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
-	// To support old code, we call the legacy version. If we have anything different from the Sentinel, it means the function is overridden
-	// in a child class and we want to use that result to avoid any issue, even if we have a loss of info. We'll show a message to indicate
-	// the child class to have its code updated
-	// All PCG vanilla nodes are updated, and none is implementing `GetCurrentPinTypes` anymore.
-	// @todo_pcg: To be removed when GetCurrentPinTypes is removed, in 2 versions
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const EPCGDataType LegacyResult = GetCurrentPinTypes(InPin);
-	if (LegacyResult != EPCGDataType::DeprecationSentinel)
-	{
-		UE_LOGF(LogPCG, Warning, "Class '%ls' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated.", *GetClass()->GetName());
-		return LegacyResult;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// @todo_pcg: investigate the nodes that still rely on this fallback (i.e. CustomHLSL kernels) and migrate them to IPCGDynamicPinsProvider.
 	// IPCGDynamicPinsProvider implementers store explicit pin types in their containers, so use the declared type directly.
 	// Other HasDynamicPins() nodes need their output type inferred from the first input pin's incident edges.
@@ -1133,11 +1101,6 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 	};
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
-}
-
-void UPCGSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
-{
-	CreateKernels(InOutContext, InObjectOuter, GetTypedOuter<UPCGNode>(), OutKernels, OutEdges);
 }
 
 bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
@@ -1399,13 +1362,6 @@ void UPCGSettings::FixingOverridableParamPropertyClass(FPCGSettingsOverridablePa
 	{
 		Param.PropertyClass = GetClass();
 	}
-}
-
-// deprecated
-const FPCGCrc& UPCGSettings::GetCachedCrc() const
-{
-	static FPCGCrc InvalidCrc;
-	return InvalidCrc;
 }
 
 FPCGCrc UPCGSettings::GetSettingsCrc() const

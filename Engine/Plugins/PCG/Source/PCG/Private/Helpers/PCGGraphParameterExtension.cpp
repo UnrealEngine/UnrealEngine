@@ -243,14 +243,3 @@ EPropertyBagResult FPCGGraphParameterExtension::SetGraphParameter(FInstancedProp
 	// TODO: To stay congruent with BP Enums and Property Bag, Value converted to uint8. Update this if/when this is improved externally
 	return Enum ? PropertyBag.SetValueEnum(PropertyName, static_cast<uint8>(Value), Enum) : PropertyBag.SetValueByte(PropertyName, static_cast<uint8>(Value));
 }
-
-// DEPRECATED 5.7
-template<> TValueOrError<FSoftObjectPath*, EPropertyBagResult> FPCGGraphParameterExtension::GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName)
-{
-	return PropertyBag.GetValueStruct<FSoftObjectPath>(PropertyName);
-}
-// DEPRECATED 5.7
-template<> TValueOrError<FSoftClassPath*, EPropertyBagResult> FPCGGraphParameterExtension::GetGraphParameter(const FInstancedPropertyBag& PropertyBag, const FName PropertyName)
-{
-	return PropertyBag.GetValueStruct<FSoftClassPath>(PropertyName);
-}

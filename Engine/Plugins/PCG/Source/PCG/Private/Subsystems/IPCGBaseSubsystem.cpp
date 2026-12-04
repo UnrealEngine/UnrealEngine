@@ -185,17 +185,6 @@ FPCGGraphCompiler* IPCGBaseSubsystem::GetGraphCompiler()
 	return GraphExecutor ? GraphExecutor->GetCompiler() : nullptr;
 }
 
-// deprecated (5.8)
-UPCGComputeGraph* IPCGBaseSubsystem::GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex)
-{
-	if (FPCGGraphCompiler* GraphCompiler = GetGraphCompiler())
-	{
-		return GraphCompiler->GetComputeGraph(InGraph, GridSize, ComputeGraphIndex);
-	}
-
-	return nullptr;
-}
-
 bool IPCGBaseSubsystem::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& OutData)
 {
 	check(GraphExecutor);

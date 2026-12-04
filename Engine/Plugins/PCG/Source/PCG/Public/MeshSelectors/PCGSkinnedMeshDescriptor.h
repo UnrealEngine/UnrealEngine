@@ -42,9 +42,4 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings|Tags", meta = (DisplayAfter = "ComponentTags", Tooltip = "Comma-separated tag list. Normally should be left empty, and used as a property override instead."))
 	FString AdditionalCommaSeparatedTags;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "No longer used and will be removed.")
-	int32 GetOrAddAnimationIndex(const FSoftAnimBankItem& BankItem) { return INDEX_NONE; }
 };

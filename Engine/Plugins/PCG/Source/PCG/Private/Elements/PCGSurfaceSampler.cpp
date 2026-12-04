@@ -600,9 +600,6 @@ bool FPCGSurfaceSamplerElement::PrepareDataInternal(FPCGContext* InContext) cons
 			check(GeneratingShape);
 
 			OutState.OutputData = FPCGContext::NewPointData_AnyThread(Context);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			OutState.OutputPoints = Cast<UPCGPointData>(OutState.OutputData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			OutState.OutputData->InitializeFromData(GeneratingShape);
 
 			// This bounds will be used to generate the pre-projected grid

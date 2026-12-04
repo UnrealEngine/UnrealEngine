@@ -11,12 +11,6 @@
 
 #include "PCGSubgraph.generated.h"
 
-namespace PCGBaseSubgraphConstants
-{
-	UE_DEPRECATED(5.8, "Use PCG::Private::UserParameterTagData")
-	inline const FString& UserParameterTagData = PCG::Private::UserParameterTagData;
-}
-
 UCLASS(MinimalAPI, Abstract)
 class UPCGBaseSubgraphSettings : public UPCGSettings
 {

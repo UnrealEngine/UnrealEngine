@@ -520,9 +520,6 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 
 		OutState.OutputData = OutPointData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OutState.OutPointData = Cast<UPCGPointData>(OutPointData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OutState.Accessor = PCGAttributeAccessorHelpers::CreateAccessor(OutPointData, Selector);
 		OutState.Keys = PCGAttributeAccessorHelpers::CreateKeys(OutPointData, Selector);

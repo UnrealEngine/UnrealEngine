@@ -543,11 +543,6 @@ void FPCGEditor::ClearStackBeingInspected()
 	}
 }
 
-UPCGComponent* FPCGEditor::GetPCGComponentBeingInspected() const
-{
-	return const_cast<UPCGComponent*>(Cast<UPCGComponent>(GetPCGSourceBeingInspected()));
-}
-
 IPCGGraphExecutionSource* FPCGEditor::GetPCGSourceBeingInspected() const
 {
 	return InspectionDataManager.GetPCGSourceBeingInspected();
@@ -685,59 +680,6 @@ void FPCGEditor::JumpToNode(const UPCGNode* InNode)
 		JumpToNode(EditorNode);
 	}
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
-{
-	switch (Panel)
-	{
-		case EPCGEditorPanel::Attributes1:
-			return PCGEditorTabs::AttributesID[0];
-		case EPCGEditorPanel::Attributes2:
-			return PCGEditorTabs::AttributesID[1];
-		case EPCGEditorPanel::Attributes3:
-			return PCGEditorTabs::AttributesID[2];
-		case EPCGEditorPanel::Attributes4:
-			return PCGEditorTabs::AttributesID[3];
-		case EPCGEditorPanel::DebugObjectTree:
-			return PCGEditorTabs::DebugObjectID;
-		case EPCGEditorPanel::Determinism:
-			return PCGEditorTabs::DeterminismID;
-		case EPCGEditorPanel::Find:
-			return PCGEditorTabs::FindID;
-		case EPCGEditorPanel::GraphEditor:
-			return PCGEditorTabs::GraphEditorID;
-		case EPCGEditorPanel::Log:
-			return PCGEditorTabs::LogID;
-		case EPCGEditorPanel::NodePalette:
-			return PCGEditorTabs::PaletteID;
-		case EPCGEditorPanel::NodeSource:
-			return PCGEditorTabs::CodeEditorID;
-		case EPCGEditorPanel::Profiling:
-			return PCGEditorTabs::ProfilingID;
-		case EPCGEditorPanel::PropertyDetails1:
-			return PCGEditorTabs::PropertyDetailsID[0];
-		case EPCGEditorPanel::PropertyDetails2:
-			return PCGEditorTabs::PropertyDetailsID[1];
-		case EPCGEditorPanel::PropertyDetails3:
-			return PCGEditorTabs::PropertyDetailsID[2];
-		case EPCGEditorPanel::PropertyDetails4:
-			return PCGEditorTabs::PropertyDetailsID[3];
-		case EPCGEditorPanel::UserParams:
-			return PCGEditorTabs::UserParamsID;
-		case EPCGEditorPanel::Viewport1:
-			return PCGEditorTabs::ViewportID[0];
-		case EPCGEditorPanel::Viewport2:
-			return PCGEditorTabs::ViewportID[1];
-		case EPCGEditorPanel::Viewport3:
-			return PCGEditorTabs::ViewportID[2];
-		case EPCGEditorPanel::Viewport4:
-			return PCGEditorTabs::ViewportID[3];
-		default:
-			return NAME_None;
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGEditor::BringFocusToPanel(FName PanelID) const
 {
@@ -1984,11 +1926,6 @@ void FPCGEditor::OnJumpToSource()
 			JumpToDefinition(Settings->GetClass());
 		}
 	}
-}
-
-FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph)
-{
-	return OnSpawnNodeByShortcut(InChord, UE::Slate::CastToVector2f(InPosition), InGraph);
 }
 
 FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph)
@@ -3969,12 +3906,6 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateCodeEditorTabFactory()
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::CodeEditorID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateCodeEditorWidget(); });
 	Params.Label = LOCTEXT("CodeEditorLabel", "Code Editor");
 	return MakeShared<FPCGGenericTabFactory>(Params);
-}
-
-// Deprecated 5.8
-TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateNodeSourceTabFactory()
-{
-	return CreateCodeEditorTabFactory();
 }
 
 TSharedRef<SPCGCodeEditor> FPCGEditor::GetOrCreateCodeEditorWidget()

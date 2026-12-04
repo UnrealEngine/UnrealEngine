@@ -17,15 +17,20 @@
 
 #include "PCGSettings.generated.h"
 
+class UComputeDataInterface;
 class UPCGComponent;
 class UPCGPin;
+class UPCGComputeGraph;
 class UPCGComputeKernel;
+class UPCGDataBinding;
 class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
 class UPropertyBag;
 class UTexture;
+struct FPCGDataCollectionDesc;
 struct FPCGGPUCompilationContext;
+struct FPCGKernelAttributeKey;
 struct FPCGKernelEdge;
 struct FPCGPinProperties;
 struct FPCGPinReference;
@@ -321,9 +326,6 @@ public:
 	/** Whether this node can deactivate its output pins during execution, which can dynamically cull downstream nodes. */
 	virtual bool OutputPinsCanBeDeactivated() const { return false; }
 
-	UE_DEPRECATED(5.7, "Use GetTypeUnionIDOfIncidentEdges version")
-	PCG_API EPCGDataType GetTypeUnionOfIncidentEdges(const FName& PinLabel) const;
-
 	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
 	UFUNCTION(BlueprintCallable, Category="Settings|DynamicPins")
 	PCG_API FPCGDataTypeIdentifier GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const;
@@ -346,9 +348,6 @@ public:
 
 	// Get the seed, combined with optional ExecutionSource seed
 	int GetSeed(const IPCGGraphExecutionSource* InExecutionSource = nullptr) const;
-
-	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
-	PCG_API const FPCGCrc& GetCachedCrc() const;
 
 	PCG_API FPCGCrc GetSettingsCrc() const;
 
@@ -439,9 +438,6 @@ public:
 
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) {}
 
-	UE_DEPRECATED(5.4, "AdditionalTaskName is deprecated and is replaced with GetAdditionalTitleInformation.")
-	virtual FName AdditionalTaskName() const { return FName(GetAdditionalTitleInformation()); }
-
 	/** By default a node does not specify any pin requirements, and will execute if it has no non-advanced pins or if it has any active
 	* connection to any pin. Set the Required status on pin properties to specify which pins *must* have active connections to avoid getting culled.
 	*/
@@ -467,9 +463,6 @@ public:
 	/** Return true if the output of this node can be stolen (need to be false for example if it is coming from external sources). */
 	virtual bool CanStealOutputData() const { return true; }
 
-	UE_DEPRECATED(5.7, "Use GetCurrentPinTypesID version")
-	PCG_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
-	
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges.
 	* By default we set output pin types to the union of the default input pin incident edge types, if it is dynamic and the default input exists.
 	*/
@@ -530,7 +523,8 @@ protected:
 	int32 BP_GetTypeUnionOfIncidentEdges(const FName& PinLabel) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return static_cast<int32>(GetTypeUnionOfIncidentEdges(PinLabel));
+		const EPCGDataType TypeUnion = GetTypeUnionIDOfIncidentEdges(PinLabel);
+		return static_cast<int32>(TypeUnion);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -547,9 +541,6 @@ protected:
 
 #if WITH_EDITOR
 	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
-	UE_DEPRECATED(5.4, "IsStructuralProperty is deprecated, return EPCGChangeType::Structural from GetChangeTypeForProperty instead.")
-	virtual bool IsStructuralProperty(const FName& InPropertyName) const { return false; }
 
 	/** Gets the change impact for a given property. Can be used to signal structural or cosmetic node changes for example - calls the named version by default. */
 	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const;
@@ -663,10 +654,6 @@ public:
 	void SetExecuteOnGPU(bool bValue) { bExecuteOnGPU = bValue; }
 
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
-	UE_DEPRECATED(5.8, "Override the overload that takes a UPCGNode.")
-	PCG_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const;
-
-	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {}
 
 	/** Whether to display GPU execution option in node settings UI. */
@@ -741,34 +728,6 @@ private:
 
 	/** Builds and returns list of pins as visible for graph creation purposes. */
 	FPCGAssetCachedPins BuildCachedPins() const;
-#endif
-
-public:
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual FString GetCookedKernelSource(const class UPCGComputeGraph* InComputeGraph) const { return FString(); }
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void GetKernelAttributeKeys(TArray<struct FPCGKernelAttributeKey>& OutKeys) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {};
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual int ComputeKernelThreadCount(const class UPCGDataBinding* Binding) const { return 0; };
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	bool ComputeOutputPinDataDesc(const FName& OutputPinLabel, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const { return false; }
-#if WITH_EDITOR
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
-	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
 #endif
 };
 

@@ -68,9 +68,6 @@ public:
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug", meta = (EditCondition = "Mode!=EPCGAppendMeshesFromPointsMode::DynamicMesh", EditConditionHides))
 	bool bSynchronousLoad = false;
-
-	UE_DEPRECATED(5.8, "Use Mesh property")
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 struct FPCGAppendMeshesFromPointsContext : public FPCGContext, public IPCGAsyncLoadingContext

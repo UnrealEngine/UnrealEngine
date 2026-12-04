@@ -22,9 +22,6 @@ class UPCGSplineInteriorSurfaceData : public UPCGSurfaceData
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.5, "Call version with FPCGContext parameter")
-	void Initialize(const UPCGSplineData* InSplineData) { Initialize(nullptr, InSplineData); }
-
 	PCG_API void Initialize(FPCGContext* Context, const UPCGSplineData* InSplineData);
 
 	// ~Begin UObject interface

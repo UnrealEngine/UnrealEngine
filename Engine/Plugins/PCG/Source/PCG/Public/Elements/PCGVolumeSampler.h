@@ -43,18 +43,10 @@ namespace PCGVolumeSampler
 		const UPCGSpatialData* Volume = nullptr;
 
 		UPCGBasePointData* OutputPointData = nullptr;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_DEPRECATED(5.6, "Use OutputPointData instead")
-		UPCGPointData* OutputData = nullptr;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Sample a volume and returns the resulting point data. */
 	PCG_API UPCGBasePointData* SampleVolume(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass, const FVolumeSamplerParams& SamplerSettings, const UPCGSpatialData* Volume, const UPCGSpatialData* BoundingShape = nullptr);
-
-	UE_DEPRECATED(5.6, "Use SampleVolume returning UPCGBasePointData")
-	PCG_API UPCGPointData* SampleVolume(FPCGContext* Context, const FVolumeSamplerParams& SamplerSettings, const UPCGSpatialData* Volume, const UPCGSpatialData* BoundingShape = nullptr);
 
 	PCG_API UPCGBasePointData* SampleVolume(FPCGContext* Context, const UPCGSpatialData* Volume, const FVolumeSamplerParams& SamplerSettings, const UPCGSpatialData* BoundingShape = nullptr);
 

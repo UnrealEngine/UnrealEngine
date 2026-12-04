@@ -91,14 +91,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	PCG_API void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
-	UE_DEPRECATED(5.6, "Use the FPCGMetadataInitializeParams version")
-	PCG_API void InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
-
 	/** Initializes the metadata from a parent metadata by copying all attributes to it. */
 	PCG_API void InitializeAsCopy(const FPCGMetadataInitializeParams& InParams);
-
-	UE_DEPRECATED(5.6, "Use InitializeAsCopy with FPCGMetadataInitializeParams version")
-	PCG_API void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);	
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
@@ -147,9 +141,6 @@ public:
 
 	/** Unparents current metadata by flattening the attributes (values, entries, etc.) */
 	PCG_API void FlattenImpl();
-
-	UE_DEPRECATED(5.6, "Use the version with the mapping")
-	PCG_API bool FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep);
 
 	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
 	PCG_API bool FlattenAndCompress(const TMap<FPCGMetadataDomainID, TArrayView<const PCGMetadataEntryKey>>& InEntryKeysToKeepMapping);
@@ -256,10 +247,6 @@ public:
 	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName);
 
 	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
-	UE_DEPRECATED(5.8, "Should not be used anymore.")
-	FPCGMetadataAttribute<T>* GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName);
-
-	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const;
 
 	/** Get all the attributes names and type on the default domain. If you need all the attributes on all domains, use GetAllAttributes. */
@@ -299,9 +286,6 @@ public:
 	
 	/** Change type of an attribute */
 	PCG_API bool ChangeAttributeType(FPCGAttributeIdentifier AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc);
-	
-	UE_DEPRECATED(5.8, "Use the version with the Attribute Desc")
-	PCG_API bool ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType);
 
 	/** Adds a unique entry key to the metadata */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
@@ -543,15 +527,6 @@ FPCGMetadataAttributeBase* UPCGMetadata::FindOrCreateAttribute(FPCGAttributeIden
 {
 	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
 	return FoundSubMetadata ? FoundSubMetadata->FindOrCreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent, bOverwriteIfTypeMismatch) : nullptr;
-}
-
-template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
-FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName)
-{
-	FPCGMetadataDomain* FoundSubMetadata = GetMetadataDomain(AttributeName.MetadataDomain);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute_Unsafe<T>(AttributeName.Name) : nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)

@@ -179,27 +179,6 @@ public:
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "No longer used")
-	int32 NumGrassTypes = 0;
-	UE_DEPRECATED(5.8, "Use Landscape")
-	TWeakObjectPtr<ALandscapeProxy> LandscapeProxy = nullptr;
-	UE_DEPRECATED(5.8, "No longer used")
-	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, int32>> SelectedGrassTypes;
-	UE_DEPRECATED(5.8, "No longer used")
-	TArray<TObjectPtr<ULandscapeGrassType>> GlobalGrassTypes;
-	UE_DEPRECATED(5.8, "No longer used")
-	FLandscapeGrassWeightExporter* LandscapeGrassWeightExporter = nullptr;
-	UE_DEPRECATED(5.8, "Replaced with FOutputTextureData")
-	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
-	UE_DEPRECATED(5.8, "Replaced with FOutputTextureData")
-	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
-	UE_DEPRECATED(5.8, "Replaced with GrassNamesToExport")
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToExport;
-	UE_DEPRECATED(5.8, "Replaced with GrassNamesToOutput")
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToOutput;
 };
 
 class FPCGGenerateLandscapeTexturesElement : public IPCGElement

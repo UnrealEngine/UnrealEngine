@@ -61,12 +61,4 @@ protected:
 
 	bool bDirty = false;
 	const FPCGRuntimeGenContext& Context;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use constructor that takes runtime gen context.")
-	FPCGGenSourceManager(const UWorld* InWorld);
-
-private:
-	FPCGRuntimeGenContext FallBackContext;
 };

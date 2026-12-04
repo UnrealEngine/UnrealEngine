@@ -128,23 +128,11 @@ namespace PCGPointHelpers
 	}
 }
 
-FPCGPointRef::FPCGPointRef(const FPCGPoint& InPoint)
-{
-	Point = &InPoint;
-	Bounds = InPoint.GetDensityBounds();
-}
-
-FPCGPointRef::FPCGPointRef(const FPCGPoint& InPoint, const FBox& InOverrideBounds)
-{
-	Point = &InPoint;
-	Bounds = FBoxSphereBounds(InOverrideBounds.TransformBy(InPoint.Transform));
-}
-
 void UPCGPointData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize() + Octree.GetSizeBytes());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize());
 }
 
 TArray<FPCGPoint>& UPCGPointData::GetMutablePoints()
@@ -152,18 +140,6 @@ TArray<FPCGPoint>& UPCGPointData::GetMutablePoints()
 	DirtyCache();
 	return Points;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-const UPCGPointData::PointOctree& UPCGPointData::GetOctree() const
-{
-	if (bOctreeOldIsDirty)
-	{
-		RebuildOctreeOld();
-	}
-
-	return Octree;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TUniquePtr<IPCGAttributeAccessor> UPCGPointData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
@@ -358,43 +334,6 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 		UE_LOGF(LogPCG, Error, "Invalid index in GetPoint call");
 		return FPCGPoint();
 	}
-}
-
-void UPCGPointData::RebuildOctreeOld() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	PCG::TScopeLock Lock(CachedDataLock);
-
-	if (!bOctreeOldIsDirty)
-	{
-		return;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctreeOld)
-	check(bOctreeOldIsDirty);
-
-	FBox PointBounds = GetBounds();
-	const bool bHasInvalidBounds = PointBounds.ContainsNaN();
-
-	if (bHasInvalidBounds)
-	{
-		UE_LOGF(LogPCG, Error, "Invalid bounds in the point data makes it impossible to create a valid Octree.");
-		PointBounds = FBox(EForceInit::ForceInit);
-	}
-
-	TOctree2<FPCGPointRef, FPCGPointRefSemantics> NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
-
-	if (!bHasInvalidBounds)
-	{
-		for (const FPCGPoint& Point : Points)
-		{
-			NewOctree.AddElement(FPCGPointRef(Point));
-		}
-	}
-
-	Octree = MoveTemp(NewOctree);
-	bOctreeOldIsDirty = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UPCGSpatialData* UPCGPointData::CopyInternal(FPCGContext* Context) const

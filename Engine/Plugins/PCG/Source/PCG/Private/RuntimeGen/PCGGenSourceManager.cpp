@@ -283,10 +283,3 @@ void FPCGGenSourceManager::AddReferencedObjects(FReferenceCollector& Collector)
 		KeyValuePair.Value.AddReferencedObjects(Collector);
 	}
 }
-
-// Deprecated (5.8)
-FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
-	: Context(FallBackContext)
-	, FallBackContext(FPCGRuntimeGenContext{ .World = const_cast<UWorld*>(InWorld), .bAnyRuntimeGenSourcesExist = true, .bAnySourcesUseFrustumCulling = true, .bAnySourcesUse2DGrids = true, .bAnySourcesUse3DGrids = true })
-{
-}

@@ -144,10 +144,6 @@ public:
 	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FName AttributeName);
 
 	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
-	UE_DEPRECATED(5.8, "Should not be used anymore.")
-	FPCGMetadataAttribute<T>* GetMutableTypedAttribute_Unsafe(FName AttributeName);
-
-	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FName AttributeName) const;
 	
 	PCG_API void GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
@@ -170,9 +166,6 @@ public:
 
 	/** Change type of an attribute */
 	PCG_API bool ChangeAttributeType(FName AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc);
-	
-	UE_DEPRECATED(5.8, "Use the version with the Attribute Desc")
-	PCG_API bool ChangeAttributeType(FName AttributeName, int16 AttributeNewType);
 
 	/** Adds a unique entry key to the metadata */
 	PCG_API int64 AddEntry(int64 ParentEntryKey = -1);
@@ -353,15 +346,6 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::FindOrCreateAttribute(FName Attri
 	{
 		Attribute->SetDefaultValue(DefaultValue);
 	});
-}
-
-template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
-FPCGMetadataAttribute<T>* FPCGMetadataDomain::GetMutableTypedAttribute_Unsafe(FName AttributeName)
-{
-	FPCGMetadataAttributeBase* BaseAttribute = GetMutableAttribute_Unsafe(AttributeName);
-	return (BaseAttribute && (BaseAttribute->GetAttributeDesc().IsSameType(PCG::Private::GetDefaultAttributeDesc<T>())))
-		? static_cast<FPCGMetadataAttribute<T>*>(BaseAttribute)
-		: nullptr;
 }
 
 template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)

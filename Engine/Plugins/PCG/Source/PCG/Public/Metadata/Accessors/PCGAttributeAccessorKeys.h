@@ -178,9 +178,6 @@ protected:
 class FPCGAttributeAccessorKeysEntries : public IPCGAttributeAccessorKeys
 {
 public:
-	UE_DEPRECATED(5.5, "This key accessor is deprecated and replaced by the one taking a const or non-const UPCGMetadata object instead")
-	PCG_API explicit FPCGAttributeAccessorKeysEntries(const FPCGMetadataAttributeBase* Attribute);
-
 	PCG_API explicit FPCGAttributeAccessorKeysEntries(PCGMetadataEntryKey EntryKey);
 	PCG_API explicit FPCGAttributeAccessorKeysEntries(const TArrayView<PCGMetadataEntryKey>& InEntries);
 	PCG_API explicit FPCGAttributeAccessorKeysEntries(const TArrayView<const PCGMetadataEntryKey>& InEntries);

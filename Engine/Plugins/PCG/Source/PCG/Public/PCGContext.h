@@ -101,14 +101,11 @@ struct FPCGContext
 	friend struct FPCGGraphActiveTask;
 	friend struct FPCGGraphTask;
 
-	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGContext() = default;
 	FPCGContext(const FPCGContext&) = default;
 	FPCGContext(FPCGContext&&) = default;
 	FPCGContext& operator=(const FPCGContext&) = default;
 	FPCGContext& operator=(FPCGContext&&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	PCG_API virtual ~FPCGContext();
 
@@ -118,9 +115,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FPCGDataCollection OutputData;
 
 	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = nullptr;
-
-	UE_DEPRECATED(5.6, "Use ExecutionSource instead")
-	TWeakObjectPtr<UPCGComponent> SourceComponent = nullptr;
 
 	/** Used to track when data transformations (such as CPU readback) occurred on the input data collection as part of the element prepare data. */
 	bool bInputDataModified = false;
@@ -143,9 +137,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Get the current call stack. */
 	const FPCGStack* GetStack() const { return StackHandle.GetStack(); }
-
-	UE_DEPRECATED(5.6, "Access the stack via GetStack()")
-	const FPCGStack* Stack = nullptr;
 
 	bool CanExecuteOnlyOnMainThread() const { return bMustRunOnMainThread; }
 	void RequestToRunOnMainThread() { bMustRunOnMainThread = true; }
@@ -203,9 +194,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCG_API FPCGTaskId GetGraphExecutionTaskId() const;
 
 	PCG_API FString GetTaskName() const;
-
-	UE_DEPRECATED(5.6, "Use GetExecutionSourceName() instead")
-	PCG_API FString GetComponentName() const;
 
 	PCG_API FString GetExecutionSourceName() const;
 
@@ -281,18 +269,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static PCG_API void Release(FPCGContext* InContext);
 
 	template <typename ContextType>
-	UE_DEPRECATED(5.6, "Use FSharedContext instead")
-	static ContextType* GetContextFromHandle(TWeakPtr<FPCGContextHandle> WeakHandle)
-	{
-		if (TSharedPtr<FPCGContextHandle> SharedHandle = WeakHandle.Pin())
-		{
-			return (ContextType*)SharedHandle->GetContext();
-		}
-
-		return nullptr;
-	}
-
-	template <typename ContextType>
 	class FSharedContext
 	{
 	public:
@@ -329,9 +305,6 @@ protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	virtual FStructView GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return {}; }
 
-	UE_DEPRECATED(5.8, "You should use GetExternalStructContainerForOverridableParam for structs overrides.")
-	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
-	
 	PCG_API void InitializeGraphExecutor(FPCGContext* InContext);
 
 	TWeakPtr<FPCGGraphExecutor> GetGraphExecutor() { return GraphExecutor; }

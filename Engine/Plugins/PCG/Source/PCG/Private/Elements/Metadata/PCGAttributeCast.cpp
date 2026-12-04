@@ -56,11 +56,6 @@ FString UPCGAttributeCastSettings::GetAdditionalTitleInformation() const
 	return FText::Format(LOCTEXT("FullInfo", "{0} -> {1} as {2}"), InputSource.GetDisplayText(), OutputTarget.GetDisplayText(), PCG::Private::GetTypeNameText((uint16)OutputType)).ToString();
 }
 
-FName UPCGAttributeCastSettings::AdditionalTaskName() const
-{
-	return FName(*FText::Format(LOCTEXT("AdditionalTaskName", "Attribute Cast: {0}"), PCG::Private::GetTypeNameText(static_cast<uint16>(OutputType))).ToString());
-}
-
 void UPCGAttributeCastSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>())

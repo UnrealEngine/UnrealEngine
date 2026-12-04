@@ -491,9 +491,6 @@ namespace PCGSelfPruningElement
 			const UPCGBasePointData* InputData = SpatialInput->ToBasePointData(Context);
 			FIterationState IterationState;
 			IterationState.InputData = InputData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			IterationState.InputPointData = Cast<UPCGPointData>(InputData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			while (!ExecuteSlice(IterationState, InParameters, Context)) {}
 
@@ -700,9 +697,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PrunedData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 			InState.OutputData = PrunedData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			InState.OutputPointData = Cast<UPCGPointData>(PrunedData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 			TArray<int32> Indices;
 			Indices.Reserve(InputNumPoints);
@@ -813,9 +807,6 @@ bool FPCGSelfPruningElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		// Retro-compatibility
 		OutState.InputData = SpatialData->ToBasePointData(InContext);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OutState.InputPointData = Cast<UPCGPointData>(OutState.InputData);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!OutState.InputData)
 		{

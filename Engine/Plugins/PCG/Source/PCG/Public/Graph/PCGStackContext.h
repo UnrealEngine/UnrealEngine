@@ -117,17 +117,6 @@ struct FPCGStack
 	friend struct FPCGStackContext;
 
 public:
-#if WITH_EDITOR
-	// Disable deprecation warnings on the rule of 5 because of the Timer member. To be removed when that that member is removed.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FPCGStack() = default;
-	FPCGStack(const FPCGStack&) = default;
-	FPCGStack(FPCGStack&&) = default;
-	FPCGStack& operator=(const FPCGStack&) = default;
-	FPCGStack& operator=(FPCGStack&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
-
 	/** Returns root graph execution id */
 	FPCGTaskId GetGraphExecutionTaskId() const { return GraphExecutionTaskId; }
 
@@ -150,10 +139,6 @@ public:
 
 	const TArray<FPCGStackFrame>& GetStackFrames() const { return StackFrames; }
 	TArray<FPCGStackFrame>& GetStackFramesMutable() { return StackFrames; }
-
-	/** Component given by first stack frame. */
-	UE_DEPRECATED(5.7, "Use GetRootSource instead")
-	PCG_API const UPCGComponent* GetRootComponent() const;
 
 	/** Execution source given by first stack frame. */
 	PCG_API const IPCGGraphExecutionSource* GetRootSource() const;
@@ -182,9 +167,6 @@ public:
 	/** Stack has a frame corresponding to the given object. */
 	PCG_API bool HasObject(const UObject* InObject) const;
 
-	UE_DEPRECATED(5.6, "No longer supported")
-	bool ReplaceRoot(const TMap<UObject*, UObject*>& ReplacementMap) { return false; }
-
 	PCG_API bool operator==(const FPCGStack& Other) const;
 	bool operator!=(const FPCGStack& Other) const { return !(*this == Other); }
 
@@ -207,13 +189,6 @@ private:
 
 	UPROPERTY()
 	TArray<FPCGStackFrame> StackFrames;
-
-public:
-#if WITH_EDITOR
-	// Used to store node & hierarchy information
-	UE_DEPRECATED(5.5, "The timer has been moved to the FPCGContext struct.")
-	PCGUtils::FCallTime Timer;
-#endif
 };
 
 struct FPCGStackSharedPtr : public TSharedPtr<FPCGStack>

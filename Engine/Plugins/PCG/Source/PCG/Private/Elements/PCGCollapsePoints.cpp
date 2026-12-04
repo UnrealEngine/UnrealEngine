@@ -309,9 +309,6 @@ bool FPCGCollapsePointsElement::PrepareDataInternal(FPCGContext* InContext) cons
 		}
 
 		OutState.SourcePointData = PointData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OutState.SourceData = Cast<UPCGPointData>(PointData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Get points, octree will be rebuilt later
 		OutState.PointTransforms = PointData->GetTransformsCopy();
@@ -411,9 +408,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 		OutState.OutputPointData = OutPointData;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OutState.OutData = Cast<UPCGPointData>(OutPointData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Initialize merge accessors
 		for(const FPCGAttributePropertyOutputNoSourceSelector& InAttributeToMerge : Settings->AttributesToMerge)

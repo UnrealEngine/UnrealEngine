@@ -367,11 +367,6 @@ bool FPCGAttractElement::PrepareDataInternal(FPCGContext* InContext) const
 		OutState.OutputData = OutPointData;
 		OutState.IterationIndex = 0;
 		OutState.bTargetIsSource = bTargetIsSource;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OutState.TargetPointData = Cast<UPCGPointData>(TargetPointData);
-		OutState.SourcePointData = Cast<UPCGPointData>(SourcePointData);
-		OutState.OutPointData = Cast<UPCGPointData>(OutPointData);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OutState.Mapping.SetNumUninitialized(SourcePointData->GetNumPoints());
 

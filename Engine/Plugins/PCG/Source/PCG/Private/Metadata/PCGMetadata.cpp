@@ -541,26 +541,6 @@ void UPCGMetadata::Initialize(const FPCGMetadataInitializeParams& InParams)
 	});
 }
 
-void UPCGMetadata::InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
-{
-	if (!IsValid(InMetadataToCopy))
-	{
-		return;
-	}
-
-	InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, EntriesToCopy));
-}
-
-void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
-{
-	if (!IsValid(InMetadataToCopy))
-	{
-		return;
-	}
-
-	InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, InFilteredAttributes, InFilterMode, InMatchOperator, EntriesToCopy));
-}
-
 void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams)
 {
 	if (!InParams.Parent)
@@ -762,16 +742,6 @@ void UPCGMetadata::FlattenImpl()
 	ForEachValidUniqueMetadataDomain([](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain) { MetadataDomain.FlattenImpl();});
 
 	Parent = nullptr;
-}
-
-bool UPCGMetadata::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenAndCompress);
-	
-	ForEachValidUniqueMetadataDomain([&InEntryKeysToKeep](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain){ MetadataDomain.FlattenAndCompress(InEntryKeysToKeep); });
-
-	Parent = nullptr;
-	return true;
 }
 
 bool UPCGMetadata::FlattenAndCompress(const TMap<FPCGMetadataDomainID, TArrayView<const PCGMetadataEntryKey>>& InEntryKeysToKeepMapping)
@@ -1024,14 +994,6 @@ bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, co
 {
 	// Need to differentiate overloads.
 	return WithMetadataDomain(AttributeName.MetadataDomain, static_cast<bool(FPCGMetadataDomain::*)(FName, const FPCGMetadataAttributeDesc&)>(&FPCGMetadataDomain::ChangeAttributeType), AttributeName.Name, AttributeNewDesc);
-}
-
-bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Need to differentiate overloads.
-	return WithMetadataDomain(AttributeName.MetadataDomain, static_cast<bool(FPCGMetadataDomain::*)(FName, int16)>(&FPCGMetadataDomain::ChangeAttributeType), AttributeName.Name, AttributeNewType);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 int64 UPCGMetadata::GetItemCountForChild() const

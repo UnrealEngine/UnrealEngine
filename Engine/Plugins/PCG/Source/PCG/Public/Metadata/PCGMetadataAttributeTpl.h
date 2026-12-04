@@ -57,17 +57,6 @@ protected:
 	}
 	
 public:
-	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
-	FPCGMetadataAttribute(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
-		: FPCGMetadataAttribute(FProtectedToken{}, InMetadata, InName, InParent, InDefaultValue, bInAllowsInterpolation)
-	{}
-
-	// This constructor is used only during serialization
-	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
-	FPCGMetadataAttribute()
-		: FPCGMetadataAttribute(FProtectedToken{})
-	{}
-
 	virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive) override
 	{
 		InArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -603,23 +592,6 @@ protected:
 
 namespace PCGMetadataAttribute
 {
-	UE_DEPRECATED(5.8, "Should never be used anymore")
-	inline FPCGMetadataAttributeBase* AllocateEmptyAttributeFromType(int16 TypeId)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		switch (TypeId)
-		{
-
-#define PCG_ALLOCATEEMPTY_DECL(T) case PCG::Private::MetadataTypes<T>::Id: return new FPCGMetadataAttribute<T>();
-		PCG_FOREACH_SUPPORTEDTYPES(PCG_ALLOCATEEMPTY_DECL)
-#undef PCG_ALLOCATEEMPTY_DECL
-
-		default:
-			return nullptr;
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	template <typename Func, typename... Args>
 	FORCEINLINE decltype(auto) CallbackWithRightType(uint16 TypeId, Func Callback, Args&& ...InArgs)
 	{

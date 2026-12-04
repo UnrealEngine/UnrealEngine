@@ -146,12 +146,6 @@ struct FPCGAttributeIdentifier
 		return *this;
 	}
 
-	UE_DEPRECATED(5.6, "Explicitly use the Name field.")
-	operator FName() const
-	{
-		return Name;
-	}
-
 	bool operator==(const FPCGAttributeIdentifier& Other) const
 	{
 		return Name == Other.Name && MetadataDomain == Other.MetadataDomain;

@@ -110,11 +110,6 @@ private:
 	uint32 ComputeHash() const;
 
 	mutable TOptional<uint32> Hash;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use GetGridSize")
-	EPCGHiGenGrid GetHiGenGrid() const { return PCGHiGenGrid::GridSizeToGrid(GetGridSize()); }
 };
 
 /**

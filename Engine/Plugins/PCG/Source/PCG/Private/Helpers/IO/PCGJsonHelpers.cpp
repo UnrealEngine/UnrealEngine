@@ -228,11 +228,6 @@ namespace PCG::IO::Json
 			return MakeShared<FJsonValueObject>(JsonTransformObject);
 		}
 
-		void AppendHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion, int32 CustomDataVersion)
-		{
-			AppendVersionToHeader(InOutJsonObject, DataVersion);
-		}
-
 		void AppendVersionToHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, const int32 DataVersion)
 		{
 			if (ensure(InOutJsonObject.IsValid()))

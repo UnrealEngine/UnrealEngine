@@ -286,10 +286,44 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 		}
 	}
 
-	// When deprecated ReceiveDataFromGPU_GameThread functions removed, inline here.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, Tags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	{
+		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
+		TaggedData.Pin = InPinLabelAlias;
+		TaggedData.Data = InData;
+		TaggedData.Tags = Tags;
+
+#if !UE_BUILD_SHIPPING
+		// Record the producing node so diagnostics (e.g. pcg.GraphExecution.LogOutputData) can identify which kernel/node in a collapsed compute graph emitted this data.
+		TaggedData.OriginatingNode = PCGDataBinding::ResolveProducerNode(Graph, InProducerSettings);
+#endif
+	}
+
+	auto SetupDataToDebug = [&](FPCGDataToDebug& Data)
+	{
+		Data.Data = InData;
+		Data.ProducerSettings = InProducerSettings;
+		Data.PinLabel = InPinLabel;
+		Data.PinLabelAlias = InPinLabelAlias;
+		Data.Tags = Tags;
+	};
+
+	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
+	{
+		SetupDataToDebug(DataToDebug.Emplace_GetRef());
+	}
+
+	if (!!(InExportMode & EPCGExportMode::Inspection))
+	{
+		SetupDataToDebug(DataToInspect.Emplace_GetRef());
+	}
+
+#if !NO_LOGGING
+	if (!!(InExportMode & EPCGExportMode::LogOutputData))
+	{
+		SetupDataToDebug(DataToLog.Emplace_GetRef());
+	}
+#endif
 }
 
 const TMap<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& UPCGDataBinding::GetSourceBufferAttributeToGraphAttributeIndex() const
@@ -734,57 +768,6 @@ void UPCGDataBinding::DebugLogDataDescriptions() const
 
 		UE_LOGF(LogPCG, Display, "\n### INPUT PIN DATA DESCRIPTIONS ###");
 		Graph->DebugLogDataDescriptions(this);
-	}
-#endif
-}
-
-// Deprecated
-void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*AdditionalTags*/TSet<FString>());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-// Deprecated
-void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags)
-{
-	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
-	{
-		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
-		TaggedData.Pin = InPinLabelAlias;
-		TaggedData.Data = InData;
-		TaggedData.Tags = AdditionalTags;
-
-#if !UE_BUILD_SHIPPING
-		// Record the producing node so diagnostics (e.g. pcg.GraphExecution.LogOutputData) can identify which kernel/node in a collapsed compute graph emitted this data.
-		TaggedData.OriginatingNode = PCGDataBinding::ResolveProducerNode(Graph, InProducerSettings);
-#endif
-	}
-
-	auto SetupDataToDebug = [&](FPCGDataToDebug& Data)
-	{
-		Data.Data = InData;
-		Data.ProducerSettings = InProducerSettings;
-		Data.PinLabel = InPinLabel;
-		Data.PinLabelAlias = InPinLabelAlias;
-		Data.Tags = AdditionalTags;
-	};
-
-	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
-	{
-		SetupDataToDebug(DataToDebug.Emplace_GetRef());
-	}
-
-	if (!!(InExportMode & EPCGExportMode::Inspection))
-	{
-		SetupDataToDebug(DataToInspect.Emplace_GetRef());
-	}
-
-#if !NO_LOGGING
-	if (!!(InExportMode & EPCGExportMode::LogOutputData))
-	{
-		SetupDataToDebug(DataToLog.Emplace_GetRef());
 	}
 #endif
 }

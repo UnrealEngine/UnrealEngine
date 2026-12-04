@@ -100,14 +100,6 @@ class UE_DEPRECATED(6.0, "Use the FPCGMeshSelectorStructBase selectors instead."
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.6, "Call / Override SelectMeshInstances with UPCGBasePointData parameter")
-	virtual bool SelectInstances(
-		FPCGStaticMeshSpawnerContext& Context,
-		const UPCGStaticMeshSpawnerSettings* Settings,
-		const UPCGPointData* InPointData,
-		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const { return true; }
-
 	PCG_API virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,

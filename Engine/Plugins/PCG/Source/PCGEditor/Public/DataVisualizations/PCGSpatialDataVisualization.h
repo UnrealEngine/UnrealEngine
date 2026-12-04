@@ -27,9 +27,6 @@ public:
 	PCGEDITOR_API virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const override;
 	// ~End IPCGDataVisualization interface
 
-	UE_DEPRECATED(5.6, "Implement CollapseToDebugBasePointData instead")
-	PCGEDITOR_API virtual const UPCGPointData* CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const;
-
 	PCGEDITOR_API virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const;
 
 	PCGEDITOR_API virtual void ExecuteDebugDisplayHelper(

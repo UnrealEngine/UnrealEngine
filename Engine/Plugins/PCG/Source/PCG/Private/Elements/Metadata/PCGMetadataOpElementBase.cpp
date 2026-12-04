@@ -65,13 +65,6 @@ void UPCGMetadataSettingsBase::PostLoad()
 #endif // WITH_EDITOR
 }
 
-EPCGDataType UPCGMetadataSettingsBase::GetInputPinType(uint32 Index) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetInputPinTypeID(Index);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 FPCGDataTypeIdentifier UPCGMetadataSettingsBase::GetInputPinTypeID(uint32 Index) const
 {
 	const FName PinLabel = GetInputPinLabel(Index);

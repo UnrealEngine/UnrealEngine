@@ -43,9 +43,4 @@ public:
 	PCG_API virtual bool IsEquivalent(IPCGGenSourceBase* InOther, const FPCGRuntimeGenContext& InContext) const;
 
 	virtual FString GetDebugName() const { return TEXT("AnonymousGenSource"); }
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Implement version that takes runtime generation context instead.")
-	virtual void Tick() {}
 };

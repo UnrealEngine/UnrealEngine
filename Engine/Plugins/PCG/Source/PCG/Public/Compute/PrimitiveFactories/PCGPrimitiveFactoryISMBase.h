@@ -101,9 +101,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_DEPRECATED(6.0, "Use PrimitiveSpawnInfos instead.")
 		TArray<FPCGPrimitiveInfo> PrimitiveInfos;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		UE_DEPRECATED(5.8, "Use PrimitiveSpawnInfos instead.")
-		TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
 	};
 
 	virtual void Initialize(FParameters&& InParameters) = 0;

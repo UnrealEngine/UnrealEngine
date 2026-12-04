@@ -319,16 +319,8 @@ public:
 
 	PCG_API int32 EdgeCount() const;
 
-	UE_DEPRECATED(5.7, "Use GetCurrentTypesID")
-	PCG_API EPCGDataType GetCurrentTypes() const;
-
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges. */
 	PCG_API FPCGDataTypeIdentifier GetCurrentTypesID() const;
-
-	UE_DEPRECATED(5.7, "Not used anymore. Use the result from GetCompatibilityWithOtherPin and query the conversion function from FPCGDataTypeInfo form the FPCGDataTypeRegistry.")
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	EPCGTypeConversion GetRequiredTypeConversion(const UPCGPin* InOtherPin) const { return EPCGTypeConversion::Failed; };
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	friend UPCGNode;

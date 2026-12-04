@@ -212,11 +212,4 @@ protected:
 	int32 StartIndex = INDEX_NONE;
 };
 
-/** Deprecated accessor, use the generic one.*/
-template <typename T>
-class UE_DEPRECATED(5.8, "Use the Generic Accessor.") FPCGAttributeAccessor : public FPCGAttributeGenericAccessor
-{
-	using FPCGAttributeGenericAccessor::FPCGAttributeGenericAccessor;
-};
-
 #undef LOCTEXT_NAMESPACE

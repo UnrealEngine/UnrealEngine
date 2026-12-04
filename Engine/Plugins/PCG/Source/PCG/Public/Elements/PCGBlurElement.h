@@ -75,23 +75,17 @@ public:
 
 struct FPCGBlurIterState
 {
-	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGBlurIterState() = default;
 	~FPCGBlurIterState() = default;
 	FPCGBlurIterState(const FPCGBlurIterState&) = delete;
 	FPCGBlurIterState& operator=(const FPCGBlurIterState&) = delete;
 	FPCGBlurIterState(FPCGBlurIterState&&) = default;
 	FPCGBlurIterState& operator=(FPCGBlurIterState&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<const IPCGAttributeAccessor> InputAccessor;
 	TUniquePtr<IPCGAttributeAccessor> OutputAccessor;
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 	TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys;
-
-	UE_DEPRECATED(5.6, "Use InputData instead")
-	const UPCGPointData* InputPointData = nullptr;
 
 	const UPCGBasePointData* InputData = nullptr;
 	

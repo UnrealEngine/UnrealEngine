@@ -154,15 +154,6 @@ protected:
 	UPROPERTY(Transient, NonTransactional)
 	bool bHiddenInEditor = false;
 #endif
-
-	// Deprecated calls section
-public:
-	/** Move the given resource to a new actor. Return true if it has succeeded */
-	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
-	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
-
-	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
-	PCG_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner);
 };
 
 struct FPCGManagedActorLoadingScope

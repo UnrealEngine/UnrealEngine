@@ -30,9 +30,6 @@ public:
 	PCG_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
-	UE_DEPRECATED_OVERRIDE(5.8, "Implement or use MoveResource instead.")
-	PCG_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
-
 protected:
 #if WITH_EDITOR
 	PCG_API virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) override;

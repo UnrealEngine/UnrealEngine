@@ -40,12 +40,6 @@ public:
 	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
 	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
 
-	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
-	uint64 GetSettingsUID() const { return -1; }
-
-	UE_DEPRECATED(5.6, "Use SetSettingsCrc instead")
-	void SetSettingsUID(uint64 InSettingsUID) { }
-
 protected:
 	UPROPERTY()
 	FSplineMeshComponentDescriptor Descriptor;

@@ -167,15 +167,6 @@ namespace PCGSystemSwitches
 		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
 		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
-
-	// Deprecated section.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
-		TEXT("pcg.ReleaseTransientResourcesEarly"),
-		true,
-		TEXT("DEPRECATED: This feature is always enabled now."),
-		ECVF_ReadOnly);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 namespace PCGHiGenGrid

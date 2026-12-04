@@ -405,8 +405,6 @@ void UPCGMeshSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap
 }
 #endif // WITH_EDITOR
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FPCGMeshSamplerContext::~FPCGMeshSamplerContext()
 {
 	// The context can be destroyed if the task is canceled. In that case, we need to notify the futures that they should stop,
@@ -420,8 +418,6 @@ FPCGMeshSamplerContext::~FPCGMeshSamplerContext()
 		}
 	}
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGMeshSamplerContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
@@ -700,9 +696,6 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
 		UPCGBasePointData* CurrentOutPointData = FPCGContext::NewPointData_AnyThread(Context);
 		Context->OutputData.Emplace(CurrentOutPointData);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Context->OutPointData.Emplace(Cast<UPCGPointData>(CurrentOutPointData));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		int32 NumIterations = -1;
 

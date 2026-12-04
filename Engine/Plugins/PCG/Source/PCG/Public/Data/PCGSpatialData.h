@@ -203,17 +203,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Intersect With"))
 	PCG_API UPCGIntersectionData* K2_IntersectWith(const UPCGSpatialData* InOther) const;
 
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGIntersectionData* IntersectWith(const UPCGSpatialData* InOther) const { return IntersectWith(nullptr, InOther); }
-
 	PCG_API virtual UPCGIntersectionData* IntersectWith(FPCGContext* InContext, const UPCGSpatialData* InOther) const;
 
 	/** Returns a specialized data to project this on another data of equal or higher dimension. Returns copy of this data if projection fails. */
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (AutoCreateRefTerm = "InParams", DisplayName  ="Project On"))
 	PCG_API UPCGSpatialData* K2_ProjectOn(const UPCGSpatialData* InOther, const FPCGProjectionParams& InParams = FPCGProjectionParams()) const;
-
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGSpatialData* ProjectOn(const UPCGSpatialData* InOther, const FPCGProjectionParams& InParams = FPCGProjectionParams()) const { return ProjectOn(nullptr, InOther, InParams); }
 
 	PCG_API virtual UPCGSpatialData* ProjectOn(FPCGContext* InContext, const UPCGSpatialData* InOther, const FPCGProjectionParams& InParams = FPCGProjectionParams()) const;
 
@@ -221,16 +215,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Union With"))
 	PCG_API UPCGUnionData* K2_UnionWith(const UPCGSpatialData* InOther) const;
 
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGUnionData* UnionWith(const UPCGSpatialData* InOther) const { return UnionWith(nullptr, InOther); }
-
 	PCG_API virtual UPCGUnionData* UnionWith(FPCGContext* InContext, const UPCGSpatialData* InOther) const;
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData, meta = (DisplayName = "Subtract"))
 	PCG_API UPCGDifferenceData* K2_Subtract(const UPCGSpatialData* InOther) const;
-
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGDifferenceData* Subtract(const UPCGSpatialData* InOther) const { return Subtract(nullptr, InOther); }
 
 	PCG_API virtual UPCGDifferenceData* Subtract(FPCGContext* InContext, const UPCGSpatialData* InOther) const;
 
@@ -274,9 +262,6 @@ public:
 	PCG_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
 
 protected:
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	virtual UPCGSpatialData* CopyInternal() const { return nullptr; }
-
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CopyInternal, return nullptr;);
 	PCG_API virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams);
 	PCG_API void InitializeMetadata(const FPCGInitializeFromDataParams& InParams);

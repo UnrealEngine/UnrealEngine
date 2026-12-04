@@ -130,9 +130,6 @@ namespace PCGAttributeAccessorHelpers
 
 	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessorWithAttributeCreation(const FPCGCreateAccessorWithAttributeCreationParams& InParams);
 
-	UE_DEPRECATED(5.8, "Use the version with the params")
-	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false);
-
 	/**
 	* Creates an accessor to an attribute without requiring a selector.
 	*/

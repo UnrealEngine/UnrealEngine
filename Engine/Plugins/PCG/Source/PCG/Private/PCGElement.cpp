@@ -1315,34 +1315,12 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 	}
 }
 
-FPCGContext* IPCGElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
-{
-	return nullptr;
-}
-
 FPCGContext* IPCGElement::Initialize(const FPCGInitializeElementParams& InParams)
 {
 	check(InParams.InputData);
-	// For backward compatibility (call the old signature)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FPCGContext* Context = Initialize(*InParams.InputData, Cast<UPCGComponent>(InParams.ExecutionSource.GetObject()), InParams.Node);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (!Context)
-	{
-		Context = CreateContext();
-		Context->InitFromParams(InParams);
-	}
-	else
-	{
-		Context->ExecutionSource = InParams.ExecutionSource;
 
-		const UPCGSettings* Settings = InParams.Node ? InParams.Node->GetSettings() : nullptr;
-		const FString SettingsName = Settings ? Settings->GetName() : TEXT("Unknown");
-		const bool bComponentDropped = InParams.ExecutionSource.IsValid() && !Cast<UPCGComponent>(InParams.ExecutionSource.GetObject());
-		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of Initialize%ls. Please implement version with FPCGInitializeElementParams parameter.",
-			*SettingsName, bComponentDropped ? TEXT(" and received a null component because the execution source is not a legacy PCG component") : TEXT(""));
-	}
+	FPCGContext* Context = CreateContext();
+	Context->InitFromParams(InParams);
 
 	return Context;
 }
@@ -1376,62 +1354,44 @@ bool IPCGElement::ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* 
 	return CVarPCGShouldVerifyIfOutputsAreUsedMultipleTimes.GetValueOnAnyThread();
 }
 
-void IPCGElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
-{
-	// do nothing
-}
-
 void IPCGElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("IPCGElement::GetDependenciesCrc (%s)"), InParams.Settings ? *InParams.Settings->GetName() : TEXT("")));
-	
+
 	check(InParams.InputData);
-	FPCGCrc CopyCrc(OutCrc);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GetDependenciesCrc(*InParams.InputData, InParams.Settings, Cast<UPCGComponent>(InParams.ExecutionSource), OutCrc);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Call to deprecated method didn't yield a different Crc so we calculate it here
-	if (!OutCrc.IsValid() || CopyCrc == OutCrc)
+	// Start from a random prime.
+	FPCGCrc Crc(1000003);
+
+	// The cached data CRCs are computed in FPCGGraphExecutor::BuildTaskInput and incorporate data CRC, tags, output pin label and input pin label.
+	for (const FPCGCrc& DataCrc : InParams.InputData->DataCrcs)
 	{
-		// Start from a random prime.
-		FPCGCrc Crc(1000003);
-
-		// The cached data CRCs are computed in FPCGGraphExecutor::BuildTaskInput and incorporate data CRC, tags, output pin label and input pin label.
-		for (const FPCGCrc& DataCrc : InParams.InputData->DataCrcs)
-		{
-			Crc.Combine(DataCrc);
-		}
-
-		if (InParams.Settings)
-		{
-			FPCGCrc SettingsCrc = InParams.Settings->GetSettingsCrc();
-			if (ensure(SettingsCrc.IsValid()))
-			{
-				Crc.Combine(SettingsCrc);
-			}
-		}
-
-		if (InParams.ExecutionSource && (!InParams.Settings || InParams.Settings->UseSeed()))
-		{
-			Crc.Combine(InParams.ExecutionSource->GetExecutionState().GetSeed());
-		}
-
-		const FPCGSourceDataContainer* DataContainer = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
-		if (DataContainer && !DataContainer->IsEmpty())
-		{
-			// @todo_pcg: This ties a non-empty data container to every element's Crc. If the data within the container is changed,
-			// every element's Crc will be invalidated. To be addressed in a secondary pass.
-			Crc.Combine(DataContainer->GetDirtyGeneration());
-		}
-
-		OutCrc = Crc;
+		Crc.Combine(DataCrc);
 	}
-	else
+
+	if (InParams.Settings)
 	{
-		const FString SettingsName = InParams.Settings ? InParams.Settings->GetName() : TEXT("Unknown");
-		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter.", *SettingsName);
+		FPCGCrc SettingsCrc = InParams.Settings->GetSettingsCrc();
+		if (ensure(SettingsCrc.IsValid()))
+		{
+			Crc.Combine(SettingsCrc);
+		}
 	}
+
+	if (InParams.ExecutionSource && (!InParams.Settings || InParams.Settings->UseSeed()))
+	{
+		Crc.Combine(InParams.ExecutionSource->GetExecutionState().GetSeed());
+	}
+
+	const FPCGSourceDataContainer* DataContainer = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+	if (DataContainer && !DataContainer->IsEmpty())
+	{
+		// @todo_pcg: This ties a non-empty data container to every element's Crc. If the data within the container is changed,
+		// every element's Crc will be invalidated. To be addressed in a secondary pass.
+		Crc.Combine(DataContainer->GetDirtyGeneration());
+	}
+
+	OutCrc = Crc;
 }
 
 bool IPCGElement::BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const
@@ -1468,39 +1428,6 @@ EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, c
 	}
 
 	return EPCGCachingStatus::NotInCache;
-}
-
-EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
-{
-	if (!Cache || !Cache->IsEnabled())
-	{
-		return EPCGCachingStatus::NotInCache;
-	}
-
-	const UPCGSettingsInterface* SettingsInterface = Input.GetSettingsInterface(Node ? Node->GetSettingsInterface() : nullptr);
-	const UPCGSettings* Settings = SettingsInterface ? SettingsInterface->GetSettings() : nullptr;
-	const bool bCacheable = IsCacheableInstance(SettingsInterface);
-
-	FPCGGetFromCacheParams Params = { .Node = Node, .Element = this, .ExecutionSource = ExecutionSource };
-
-	if (Settings && bCacheable)
-	{
-		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Input, Settings, ExecutionSource), Params.Crc);
-
-		if (OutCrc)
-		{
-			*OutCrc = Params.Crc;
-		}
-	}
-
-	if (Params.Crc.IsValid() && Cache->GetFromCache(Params, Output))
-	{
-		return EPCGCachingStatus::Cached;
-	}
-	else
-	{
-		return EPCGCachingStatus::NotInCache;
-	}
 }
 
 bool IPCGElement::ReadbackGPUDataForOverrides(FPCGContext* Context) const

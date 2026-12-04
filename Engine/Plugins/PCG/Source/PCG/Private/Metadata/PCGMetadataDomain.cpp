@@ -1045,15 +1045,6 @@ void FPCGMetadataDomain::DeleteAttribute(FName AttributeToDelete)
 	}
 }
 
-bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 AttributeNewType)
-{
-	FPCGMetadataAttributeDesc NewDesc{};
-	NewDesc.Name = AttributeName;
-	NewDesc.ValueType = static_cast<EPCGMetadataTypes>(AttributeNewType);
-	
-	return ChangeAttributeType(AttributeName, NewDesc);
-}
-
 bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc)
 {
 	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);

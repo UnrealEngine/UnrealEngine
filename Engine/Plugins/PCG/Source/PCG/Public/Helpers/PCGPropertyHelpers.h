@@ -101,14 +101,7 @@ namespace PCGPropertyHelpers
 	
 	struct FExtractorParameters
 	{
-		// Disable deprecation warning on the rule of 5 because of the PropertySelector member.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FExtractorParameters() = default;
-		FExtractorParameters(const FExtractorParameters&) = default;
-		FExtractorParameters(FExtractorParameters&&) = default;
-		FExtractorParameters& operator=(const FExtractorParameters&) = default;
-		FExtractorParameters& operator=(FExtractorParameters&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible);
 		FExtractorParameters(const void* InContainer, const UStruct* InClass, const TArray<FPCGAttributePropertySelector>& InPropertySelectors, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible);
@@ -126,11 +119,6 @@ namespace PCGPropertyHelpers
 		// Optional name of the attribute that will receive the extracted property. If @Source or @SourceName, will take the property name. 
 		// Also not used for Structs/Object extraction, as we will create multiple attributes, and they will be the name of all the extracted members.
 		FName OutputAttributeName = NAME_None;
-		
-		// If the property we want to extract is an object/struct, give the possibility to extract all their member in one go.
-		// Only work if their members are not structs or containers (like array).
-		UE_DEPRECATED(5.8, "Should set the enum EPCGStructExtractorBehavior/EPCGObjectExtractorBehavior")
-		bool bShouldExtract = false;
 		
 		// Extra flag if the property needs to be visible to be extractable.
 		bool bPropertyNeedsToBeVisible = false;

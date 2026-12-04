@@ -234,36 +234,6 @@ FPCGGridDescriptor FPCGRuntimeGenScheduler::FGridGenerationKey::GetGridDescripto
 	return FPCGGridDescriptor().SetGridSize(GetGridSize()).SetIsRuntime(true).SetIs2DGrid(Use2DGrid()).SetGridOffset(GridOffset);
 }
 
-// DEPRECATED 5.8
-UPCGComponent* FPCGRuntimeGenScheduler::FGridGenerationKey::GetOriginalComponent() const
-{
-	return Cast<UPCGComponent>(GetOriginalSource());
-}
-
-// DEPRECATED 5.8
-UPCGComponent* FPCGRuntimeGenScheduler::FGridGenerationKey::GetOriginalComponentEvenIfGarbage() const
-{
-	return Cast<UPCGComponent>(GetOriginalSourceEvenIfGarbage());
-}
-
-// DEPRECATED 5.8
-void FPCGRuntimeGenScheduler::FGridGenerationKey::SetOriginalComponent(UPCGComponent* InComponent)
-{
-	SetOriginalSource(InComponent);
-}
-
-// DEPRECATED 5.8
-IPCGGraphExecutionSource* FPCGRuntimeGenScheduler::FGridGenerationKey::GetCachedLocalComponent() const
-{
-	return GetCachedLocalSource();
-}
-
-// DEPRECATED 5.8
-void FPCGRuntimeGenScheduler::FGridGenerationKey::SetCachedLocalComponent(IPCGGraphExecutionSource* InLocalComponent) const
-{
-	SetCachedLocalSource(InLocalComponent);
-}
-
 FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingManager* InTrackingManager)
 	: ChangeDetector(MakeUnique<PCGRuntimeGenChangeDetection::FDetector>())
 {

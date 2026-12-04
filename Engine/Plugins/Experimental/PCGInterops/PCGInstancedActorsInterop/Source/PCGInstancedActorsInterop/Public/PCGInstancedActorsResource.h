@@ -28,9 +28,6 @@ public:
 	PCGINSTANCEDACTORSINTEROP_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 	PCGINSTANCEDACTORSINTEROP_API virtual void MarkTransientOnLoad() override;
 #endif
-
-	UE_DEPRECATED_OVERRIDE(5.8, "This has been replaced with MoveResource.")
-	virtual bool MoveResourceToNewActor(AActor* NewActor) override { ensure(0); return false; }
 	//~End UPCGManagedResource interface
 
 public:

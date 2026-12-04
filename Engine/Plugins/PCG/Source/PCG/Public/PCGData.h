@@ -117,9 +117,6 @@ public:
 	/** Set the last selector used to modify an attribute. */
 	virtual void SetLastSelector(const FPCGAttributePropertySelector& InSelector) {};
 
-	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	PCG_API virtual UPCGData* DuplicateData(bool bInitializeMetadata = true) const;
-
 	/** Return a copy of the data, with Metadata inheritence for spatial data. */
 	PCG_API virtual UPCGData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const;
 
@@ -203,11 +200,6 @@ private:
 	/** Usage flags to record any current usages of this data. Used to help manage lifetimes of any internal transient resources. */
 	mutable std::atomic<__underlying_type(EPCGDataUsage)> Usage{ 0 };
 	mutable std::atomic<int32> CollectionRefCount{ 0 };
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "No longer required")
-	virtual bool HoldsTransientResources() const { return false; }
 };
 
 USTRUCT(BlueprintType, meta = (HasNativeBreak = "/Script/PCG.PCGDataFunctionLibrary.BreakTaggedData", HasNativeMake = "/Script/PCG.PCGDataFunctionLibrary.MakeTaggedData"))
@@ -256,10 +248,6 @@ struct FPCGDataCollection
 {
 	GENERATED_BODY()
 
-	/** Returns all spatial data in the collection */
-	UE_DEPRECATED(5.6, "Use GetAllSpatialInputs for only spatial inputs, or use GetAllInputs.")
-	PCG_API TArray<FPCGTaggedData> GetInputs() const;
-
 	/** Returns all spatial data in the collection. */
 	PCG_API TArray<FPCGTaggedData> GetAllSpatialInputs() const;
 
@@ -302,9 +290,6 @@ struct FPCGDataCollection
 	/** Returns spatial union of all data on a given pin, returns null if no such data exists. bOutUnionDataCreated indicates if new data created that may need rooting. */
 	PCG_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(FPCGContext* InContext, const FName& InPinLabel, bool& bOutUnionDataCreated) const;
 
-	UE_DEPRECATED(5.5, "Use version with FPCGContext param")
-	PCG_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(const FName& InPinLabel, bool& bOutUnionDataCreated) const;
-
 	/** Returns all spatial data in the collection with the given tag */
 	PCG_API TArray<FPCGTaggedData> GetTaggedInputs(const FString& InTag) const;
 	/** Returns all settings in the collection */
@@ -319,11 +304,6 @@ struct FPCGDataCollection
 	/** Returns all data in the collection with the given tag and given type */
 	template <typename PCGDataType>
 	TArray<FPCGTaggedData> GetTaggedTypedInputs(const FString& InTag) const;
-
-	// Only used as a temporary solution for old graph with nodes that didn't have params pins.
-	// Should NOT be used with new nodes.
-	UE_DEPRECATED(5.4, "Was not supposed to be used anyway, you should query the data per pin using GetParamsByPin")
-	PCG_API UPCGParamData* GetParamsWithDeprecation(const UPCGNode* Node) const;
 
 	/** Returns the first/only param found on the default params pin */
 	PCG_API UPCGParamData* GetFirstParamsOnParamsPin() const;

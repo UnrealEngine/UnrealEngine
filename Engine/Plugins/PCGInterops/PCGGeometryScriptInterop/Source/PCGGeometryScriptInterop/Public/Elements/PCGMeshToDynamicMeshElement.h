@@ -55,9 +55,6 @@ public:
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
-
-	UE_DEPRECATED(5.8, "Use Mesh property")
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 struct FPCGMeshToDynamicMeshContext : public FPCGContext, public IPCGAsyncLoadingContext {};

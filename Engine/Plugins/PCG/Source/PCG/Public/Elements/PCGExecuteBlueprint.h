@@ -95,9 +95,6 @@ public:
 	TSubclassOf<UPCGBlueprintBaseElement> GetElementType() const { return BlueprintElementType; }
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.7, "Use GetElementObject instead")
-	TObjectPtr<UPCGBlueprintBaseElement> GetElementInstance() const { return nullptr; }
-
 	TObjectPtr<UPCGBlueprintBaseElement> GetElementObject() const { return BlueprintElementInstance; }
 #endif
 
@@ -119,9 +116,6 @@ protected:
 
 protected:
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "No longer supported")
-	void OnBlueprintChanged(UBlueprint* InBlueprint) {}
-
 	PCG_API void OnBlueprintElementChanged(UPCGBlueprintBaseElement* InElement);
 	PCG_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif

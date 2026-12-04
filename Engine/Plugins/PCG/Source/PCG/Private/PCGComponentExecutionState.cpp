@@ -49,13 +49,3 @@ double FPCGComponentExecutionState::GetCleanupRadiusFromGrid(uint32 InGrid) cons
 {
 	return GetComponent()->GetCleanupRadiusFromGrid(InGrid);
 }
-
-// UE_DEPRECATED(5.8)
-FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)
-{
-	FGenerateParams GenerateParams;
-	GenerateParams.bEvenIfAlreadyGenerated = true;
-	GenerateParams.bGenerateLocalSources = Grid == EPCGHiGenGrid::Uninitialized;
-
-	return Generate(GenerateParams);
-}

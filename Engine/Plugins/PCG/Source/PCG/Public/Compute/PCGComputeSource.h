@@ -51,19 +51,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Source", meta = (DisplayAfter = "AdditionalSources"))
 	FString Source;
 #endif
-
-	// Deprecated section
-#if WITH_EDITOR
-public:
-	UE_DEPRECATED(5.8, "Use GetSourceText() instead")
-	FString GetShaderText() const { return GetSource(); }
-	UE_DEPRECATED(5.8, "Use GetFunctionsText() instead")
-	FString GetShaderFunctionsText() const { return {}; }
-	UE_DEPRECATED(5.8, "Use SetFunctionsText() instead")
-	void SetShaderFunctionsText(const FString& InText) {}
-	UE_DEPRECATED(5.8, "Use IsReadOnly() instead")
-	bool IsShaderTextReadOnly() const { return false; }
-#endif
 };
 
 /** Compute source whose HLSL is read from a shader file. */

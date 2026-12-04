@@ -2442,12 +2442,6 @@ void UPCGGraph::DisableInspection()
 	InspectedStack = FPCGStack();
 }
 
-FPCGStack UPCGGraph::GetInspectedStack() const
-{
-	PCG::TSharedScopeLock ReadLock(InspectionStateLock);
-	return InspectedStack;
-}
-
 bool UPCGGraph::IsSameInspectedStack(const FPCGStack& InOtherStack) const
 {
 	PCG::TSharedScopeLock ReadLock(InspectionStateLock);

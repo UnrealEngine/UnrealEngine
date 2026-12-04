@@ -50,31 +50,6 @@ class FWorkspaceItem;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
 
-enum class UE_DEPRECATED(5.8, "Use PCGEditorTabs instead") EPCGEditorPanel
-{
-	Attributes1,
-	Attributes2,
-	Attributes3,
-	Attributes4,
-	DebugObjectTree,
-	Determinism,
-	Find,
-	GraphEditor,
-	Log,
-	NodePalette,
-	NodeSource,
-	Profiling,
-	PropertyDetails1,
-	PropertyDetails2,
-	PropertyDetails3,
-	PropertyDetails4,
-	UserParams,
-	Viewport1,
-	Viewport2,
-	Viewport3,
-	Viewport4
-};
-
 enum class EPCGToolbarButtons
 {
 	Find,
@@ -120,9 +95,6 @@ namespace PCGEditorTabs
 	constexpr int32 NumPropertyDetailTabs = sizeof(PropertyDetailsID) / sizeof(FLazyName);
 	constexpr int32 NumAttributeTabs = sizeof(AttributesID) / sizeof(FLazyName);
 	constexpr int32 NumViewportTabs = sizeof(ViewportID) / sizeof(FLazyName);
-
-	UE_DEPRECATED(5.8, "Use CodeEditorID instead.")
-	constexpr FLazyName HLSLSourceID = TEXT("HLSLSource");
 }
 
 class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public FSelfRegisteringEditorUndoClient
@@ -147,9 +119,6 @@ public:
 	PCGEDITOR_API FPCGEditor* OpenEditorForGraph(UPCGGraph* InPCGGraph);
 	PCGEDITOR_API static void OpenAssets(const FAssetOpenArgs& OpenArgs);
 
-	UE_DEPRECATED(5.8, "Use GetMainEditorGraph/GetFocusedEditorGraph instead")
-	UPCGEditorGraph* GetPCGEditorGraph() { return GetMainEditorGraph(); }
-
 	/** Get the root PCG editor graph being edited. */
 	PCGEDITOR_API UPCGEditorGraph* GetMainEditorGraph() const;
 
@@ -160,9 +129,6 @@ public:
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(UPCGGraph* InGraph);
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGNode* InNode);
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGSettings* InSettings);
-
-	UE_DEPRECATED(5.8, "Use GetMainGraph/GetFocusedGraph instead")
-	const UPCGGraph* GetPCGGraph() { return GetMainGraph(); }
 
 	/** Get the root PCG graph being edited */
 	PCGEDITOR_API UPCGGraph* GetMainGraph() const;
@@ -182,9 +148,6 @@ public:
 	PCGEDITOR_API void ClearStackBeingInspected();
 
 	/** Gets the PCG source we are debugging */
-	UE_DEPRECATED(5.7, "Use GetPCGSourceBeingInspected instead")
-	PCGEDITOR_API UPCGComponent* GetPCGComponentBeingInspected() const;
-
 	PCGEDITOR_API IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const;
 	
 	/** Gets the PCG stack we are inspecting */
@@ -198,12 +161,6 @@ public:
 	/** Focus the graph view on a specific node */
 	PCGEDITOR_API void JumpToNode(const UEdGraphNode* InNode);
 	PCGEDITOR_API void JumpToNode(const UPCGNode* InNode);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Get the TabID of the editor panel. */
-	UE_DEPRECATED(5.8, "Use PCGEditorTabs directly")
-	PCGEDITOR_API FName GetPanelID(EPCGEditorPanel Panel) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Focuses the user on a specific panel and flashes the tab. */
 	PCGEDITOR_API void BringFocusToPanel(const FName PanelID) const;
@@ -272,8 +229,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @return	FReply	Whether chord was handled.
 	 */
-	UE_DEPRECATED(5.6, "Please use the version of the function accepting FVector2f.")
-	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
 	PCGEDITOR_API FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
 
 	FActionMenuContent OnCreateActionMenu(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
@@ -305,9 +260,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateEmbeddedSubgraphsTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDataOverridesTabFactory();
 
-	UE_DEPRECATED(5.8, "Use CreateCodeEditorTabFactory() instead")
-	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateNodeSourceTabFactory();
-
 	/** Called when graph editor focus is changed */
 	PCGEDITOR_API void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
 
@@ -333,14 +285,8 @@ protected:
 
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
-	UE_DEPRECATED(5.8, "Implement version with FToolbarBuilder parameter instead")
-	virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const {}
-
 	/** Register PCG specific toolbar for the editor */
 	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const;
-
-	UE_DEPRECATED(5.8, "Use version with FToolBarBuilder parameter instead")
-	void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const {}
 
 	/** Register PCG default editor toolbar button */
 	PCGEDITOR_API void RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGToolbarButtons Button) const;

@@ -628,9 +628,6 @@ public:
 	bool DebugFlagAppliesToIndividualComponents() const { return bDebugFlagAppliesToIndividualComponents; }
 	PCG_API bool IsSameInspectedStack(const FPCGStack& InOtherStack) const;
 
-	UE_DEPRECATED(5.8, "Compare using the IsSameInspectedStack method.")
-	PCG_API FPCGStack GetInspectedStack() const;
-	
 	/** Instruct the graph compiler to cache the relevant permutations of this graph. */
 	PCG_API bool PrimeGraphCompilationCache();
 
@@ -649,12 +646,6 @@ public:
 	PCG_API FPCGSelectionKeyToSettingsMap GetTrackedSelectionKeysToSettings() const;
 	PCG_API void GetTrackedSelectionKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const;
 	PCG_API bool UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExistingKeys, FPCGSelectionKeyToSettingsMap& InOutUpdatedKeys, TArray<FPCGSelectionKey>* OptionalChangedKeys) const;
-
-	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
-	FPCGSelectionKeyToSettingsMap GetTrackedActorKeysToSettings() const { return GetTrackedSelectionKeysToSettings(); }
-
-	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
-	void GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const { GetTrackedSelectionKeysToSettings(OutKeysToSettings, OutVisitedGraphs); }
 #endif
 
 	/** Size of grid on which this node should be executed. Nodes execute at the minimum of all input grid sizes. */
@@ -938,12 +929,6 @@ private:
 
 	// Deprecated section
 public:
-	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
-	double GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridGenerationRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
-	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
-	double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
-	UE_DEPRECATED(5.8, "Use GetGridSizeMultiplier instead")
-	uint32 GetGridExponential() const { return FMath::RoundToInt(FMath::Log2(FMath::Max(HiGenGridSizeMultiplier, UE_KINDA_SMALL_NUMBER))); }
 	UE_DEPRECATED(5.8, "Use ShouldCook instead")
 	UPROPERTY()
 	bool bIsEditorOnly = false;

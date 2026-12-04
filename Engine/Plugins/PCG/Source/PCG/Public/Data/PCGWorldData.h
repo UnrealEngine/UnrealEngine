@@ -51,9 +51,6 @@ enum class EPCGWorldQuerySelectLandscapeHits : uint8
 
 namespace PCGWorldRayHitConstants
 {
-	UE_DEPRECATED(5.5, "Please use 'PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute' instead.")
-	const FName PhysicalMaterialReferenceAttribute = PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute;
-	
 	const FName FilterActorPinLabel = TEXT("FilterActors");
 }
 
@@ -126,12 +123,6 @@ struct FPCGWorldCommonQueryParams
 
 	/** Utility function to extract the Object Filters (from loaded actors)  from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
 	PCG_API bool ExtractLoadedObjectFiltersIfNeeded(const UPCGData* InData, TSet<FObjectKey>& OutSet, FPCGContext* InContext = nullptr) const;
-
-	UE_DEPRECATED(5.8, "Use ExtractObjectFiltersIfNeeded instead")
-	PCG_API bool ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext = nullptr) const;
-
-	UE_DEPRECATED(5.8, "Use ExtractLoadedObjectFiltersIfNeeded instead")
-	PCG_API bool ExtractLoadedActorFiltersIfNeeded(const UPCGData* InData, TSet<TObjectKey<AActor>>& OutSet, FPCGContext* InContext = nullptr) const;
 
 protected:
 	/** Sets up the data we need to efficiently perform the queries */
@@ -392,9 +383,6 @@ private:
 	mutable TSet<FObjectKey> CachedFilteredObjects;
 
 public:
-	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
-	void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit)) {}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")
 	UPROPERTY(Transient)
@@ -483,9 +471,6 @@ private:
 	mutable TSet<FObjectKey> CachedFilteredObjects;
 
 public:
-	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
-	void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit)) {}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")
 	UPROPERTY(Transient)

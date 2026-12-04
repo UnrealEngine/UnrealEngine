@@ -25,11 +25,6 @@ namespace PCG::IO
 			static FName GetFriendlyName() { return FName(TEXT("PCG::IO::AttributeExport")); }
 			const static FGuid GUID;
 		};
-
-		namespace Attribute
-		{
-			struct UE_DEPRECATED(5.8, "Use PCG::IO::Constants::FCustomExportVersion") FCustomExportVersion : Constants::FCustomExportVersion {};
-		}
 	} // namespace Constants
 
 	namespace Binary::Constants

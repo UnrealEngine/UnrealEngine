@@ -385,16 +385,6 @@ FPCGTableVisualizerInfo IPCGSpatialDataVisualization::GetTableVisualizerInfoWith
 	return Info;
 }
 
-const UPCGPointData* IPCGSpatialDataVisualization::CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const
-{
-	if (const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Data))
-	{
-		return SpatialData->ToPointData(Context);
-	}
-
-	return nullptr;
-}
-
 const UPCGBasePointData* IPCGSpatialDataVisualization::CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const
 {	
 	if (const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Data))
@@ -405,9 +395,7 @@ const UPCGBasePointData* IPCGSpatialDataVisualization::CollapseToDebugBasePointD
 		}
 		else
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			return CollapseToDebugPointData(Context, Data);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			return SpatialData->ToPointData(Context);
 		}
 	}
 

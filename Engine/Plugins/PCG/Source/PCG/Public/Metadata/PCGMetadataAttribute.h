@@ -62,9 +62,6 @@ private:
 class FPCGMetadataAttributeBase
 {
 public:
-	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
-	PCG_API FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
-
 	PCG_API virtual ~FPCGMetadataAttributeBase();
 
 	PCG_API virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);

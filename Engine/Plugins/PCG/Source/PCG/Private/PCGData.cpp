@@ -281,18 +281,11 @@ TArray<UPCGData*> UPCGData::ApplyPartition(const TArray<TArray<int32>>& InIndice
 	return {};
 }
 
-UPCGData* UPCGData::DuplicateData(bool bInitializeMetadata) const
+UPCGData* UPCGData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
 {
 	//@todo_pcg: Not sure StaticDuplicateObject is thread safe, most UPCGDAta subclasses override DuplicateData
 	ensure(IsInGameThread());
 	return Cast<UPCGData>(StaticDuplicateObject(this, GetTransientPackage()));
-}
-
-UPCGData* UPCGData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return DuplicateData(bInitializeMetadata);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FPCGTaggedData::operator==(const FPCGTaggedData& Other) const
@@ -325,11 +318,6 @@ FPCGCrc FPCGTaggedData::ComputeCrc(bool bFullDataCrc) const
 	Ar << const_cast<TSet<FString>&>(Tags);
 
 	return FPCGCrc(Ar.GetCrc());
-}
-
-TArray<FPCGTaggedData> FPCGDataCollection::GetInputs() const
-{
-	return GetAllSpatialInputs();
 }
 
 TArray<FPCGTaggedData> FPCGDataCollection::GetAllSpatialInputs() const
@@ -387,12 +375,6 @@ int32 FPCGDataCollection::GetSpatialInputCountByPin(const FName& InPinLabel) con
 		}
 	}
 	return Count;
-}
-
-const UPCGSpatialData* FPCGDataCollection::GetSpatialUnionOfInputsByPin(const FName& InPinLabel, bool& bOutUnionDataCreated) const
-{
-	check(IsInGameThread());
-	return GetSpatialUnionOfInputsByPin(nullptr, InPinLabel, bOutUnionDataCreated);
 }
 
 const UPCGSpatialData* FPCGDataCollection::GetSpatialUnionOfInputsByPin(FPCGContext* InContext, const FName& InPinLabel, bool& bOutUnionDataCreated) const
@@ -475,41 +457,6 @@ TArray<FPCGTaggedData> FPCGDataCollection::GetTaggedParams(const FString& InTag)
 	{
 		return Data.Tags.Contains(InTag) && (Cast<UPCGParamData>(Data.Data) || (Data.Data && Data.Data->GetUnderlyingDataType() == EPCGDataType::Param));
 	});
-}
-
-UPCGParamData* FPCGDataCollection::GetParamsWithDeprecation(const UPCGNode* Node) const
-{
-	// First try with the param pin
-	if (UPCGParamData* ParamData = GetFirstParamsOnParamsPin())
-	{
-		return ParamData;
-	}
-
-	// If there is nothing on the params pin, temporarily supports reading param from the input pin, to avoid breaking graphs with nodes that doesn't have a param pin
-	// Log a warning too
-	if (Node)
-	{
-		for (const UPCGPin* InputPin : Node->GetInputPins())
-		{
-			// To avoid matching the individual parameters pins added by the override system, we'll ignore
-			// any input pin that only accepts params.
-			if (InputPin->Properties.AllowedTypes == EPCGDataType::Param)
-			{
-				continue;
-			}
-
-			for (const FPCGTaggedData& TaggedDatum : GetParamsByPin(InputPin->Properties.Label))
-			{
-				if (const UPCGParamData* Params = Cast<UPCGParamData>(TaggedDatum.Data))
-				{
-					UE_LOGF(LogPCG, Warning, "[%ls] Found an Attribute Set data on an input pin that should not accept attributes. Make sure to re-wire it to the Overrides pin if it is used for overrides.", *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
-					return const_cast<UPCGParamData*>(Params);
-				}
-			}
-		}
-	}
-
-	return nullptr;
 }
 
 UPCGParamData* FPCGDataCollection::GetFirstParamsOnParamsPin() const

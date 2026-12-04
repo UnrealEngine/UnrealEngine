@@ -92,9 +92,6 @@ namespace PCGMetadataHelpers
 		PCG_API void InitializeMappingForAllDomains();
 	};
 
-	UE_DEPRECATED(5.6, "Use the version with FPCGCopyAllAttributesParams")
-	PCG_API bool CopyAllAttributes(const UPCGData* SourceData, UPCGData* TargetData, FPCGContext* OptionalContext = nullptr);
-
 	/** Copy all the attributes coming from Source Data into Target Data. */
 	PCG_API bool CopyAllAttributes(const FPCGCopyAllAttributesParams& InParams);
 	

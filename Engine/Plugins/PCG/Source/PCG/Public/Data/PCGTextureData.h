@@ -162,18 +162,10 @@ protected:
 
 	// Deprecated section
 public:
-	UE_DEPRECATED(5.8, "Use GetResolution instead")
-	virtual FIntPoint GetTextureSize() const { return GetResolution(); }
-	UE_DEPRECATED(5.8, "Use GetFormat instead")
-	EPixelFormat GetTextureFormat() const { return Format; }
 	UE_DEPRECATED(5.9, "Use GetRHI instead")
 	FTextureRHIRef GetTextureRHI() const { return GetRHI(); }
 	UE_DEPRECATED(5.9, "Use GetResourceType instead")
 	EPCGTextureResourceType GetTextureResourceType() const { return GetResourceType(); }
-
-protected:
-	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
-	bool bSkipReadbackToCPU = false;
 };
 
 USTRUCT(meta = (PCG_DataTypeDisplayName = "Texture 2D"))
@@ -197,11 +189,6 @@ public:
 	 */
 	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false);
 	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform);
-
-	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use the overload without bSkipReadbackToCPU.")
-	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU);
-	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use the overload without bSkipReadbackToCPU.")
-	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU);
 
 	//~Begin UPCGTexture2DSingleBaseData interface
 	PCG_API virtual bool RequestCPUReadback() override;

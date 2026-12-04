@@ -75,9 +75,6 @@ namespace PCG::IO::Json
 			}
 		}
 
-		UE_DEPRECATED(5.8, "AppendHeader is deprecated, please use AppendVersionToHeader instead.")
-		void AppendHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion, int32 CustomDataVersion = -1);
-
 		// Append PCG Json data version header object to a Json object
 		void AppendVersionToHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion);
 
