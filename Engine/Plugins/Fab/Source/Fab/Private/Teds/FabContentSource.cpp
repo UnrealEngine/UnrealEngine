@@ -62,7 +62,7 @@ void FFabMyLibraryContentSource::GetAssetViewInitParams(UE::Editor::ContentBrows
 				.All<FFabObjectColumn>()
 			.Compile();
 
-	OutInitParams.Columns = { FFabObjectNameColumn::StaticStruct(), FUrlColumn::StaticStruct() };
+	OutInitParams.ColumnParams = { { FFabObjectNameColumn::StaticStruct() }, { FUrlColumn::StaticStruct() } };
 
 	OutInitParams.CellWidgetPurpose = IUiProvider::FPurposeID(IUiProvider::FPurposeInfo(
 		"General", "Cell", NAME_None).GeneratePurposeID());

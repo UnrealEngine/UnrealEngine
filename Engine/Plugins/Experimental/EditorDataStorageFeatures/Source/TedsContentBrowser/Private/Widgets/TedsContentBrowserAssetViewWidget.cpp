@@ -54,18 +54,28 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 		{
 			UE::Editor::ContentBrowser::FTableViewerInitParams InitParams;
 			ContentSourcePtr->GetAssetViewInitParams(InitParams);
+			// Reads the deprecated Columns, which a content source written before ColumnParams sets
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (InitParams.ColumnParams.IsEmpty())
+			{
+				for (const TWeakObjectPtr<const UScriptStruct>& Column : InitParams.Columns)
+				{
+					InitParams.ColumnParams.Add({ .Type = Column });
+				}
+			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			return SNew(SNavigableContentView)
 				.TableViewMode(InitParams.TableViewMode)
-				.Columns(InitParams.Columns)
+				.Columns(InitParams.ColumnParams)
+				.NameColumn(InitParams.NameColumn)
 				.CellWidgetPurpose(InitParams.CellWidgetPurpose)
+				.TileWidgetPurpose(InitParams.TileWidgetPurpose)
 				.Storage(DataStorage)
 				.QueryDescription(InitParams.QueryDescription)
+				.ExcludedItems(InitParams.ExcludedItems)
 				.Hierarchy(InitParams.Hierarchy)
-				.OnItemDoubleClicked(InitParams.OnItemDoubleClicked)
-				.OnContextMenuOpening(InitParams.OnContextMenuOpening)
-				.GetItemLabel(InitParams.GetItemLabel)
-				.ShouldShowItem(InitParams.ShouldShowItem);
+				.ContentSource(ContentSourcePtr);
 		}
 
 	}

@@ -4,6 +4,7 @@
 
 #include "VerseAssetUtils.h"
 #include "VersePathKinds.h"
+#include "VerseTileWidget.h"
 
 #include "ContentBrowserDataSubsystem.h"
 #include "DataStorage/Features.h"
@@ -123,14 +124,14 @@ void FVerseContentSource::GetAssetViewInitParams(UE::Editor::ContentBrowser::FTa
 {
 	using namespace UE::Editor::DataStorage;
 
-	OutInitParams.CellWidgetPurpose = IUiProvider::FPurposeInfo("ContentBrowser", "TileLabel", NAME_None).GeneratePurposeID();
+	OutInitParams.CellWidgetPurpose = UVerseTileWidgetFactory::GetCellPurpose();
 	OutInitParams.TableViewMode = ETableViewMode::Type::Tile;
+	// No row has the dummy tag: it gives the Name column a TEDS column type, which selects its cell constructor
+	OutInitParams.ColumnParams = { { FVerseNameColumnDummyTag::StaticStruct() } };
 
 	OutInitParams.QueryDescription = Queries::Select()
 		.Where(VerseContentBrowser::MakeFolderConditions() || VerseContentBrowser::MakeAssetConditions())
 		.Compile();
-
-	OutInitParams.OnItemDoubleClicked = &VerseContentBrowser::Private::OpenAssetEditorForRow;
 
 	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	if (Storage)
@@ -146,25 +147,18 @@ void FVerseContentSource::GetAssetViewInitParams(UE::Editor::ContentBrowser::FTa
 			OutInitParams.Hierarchy->FolderColor = FStyleColors::AccentBlue;
 		}
 
-		OutInitParams.GetItemLabel = [Storage](RowHandle Row) -> FText
+		// Hides the functions, the aliases, the fields with no Verse asset and the generated bases of the classes of assets
+		OutInitParams.ExcludedItems = [Storage](RowHandle Row)
 		{
-			// No label for the root row "/"
-			if (GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Root)
-			{
-				return FText::GetEmpty();
-			}
-			const TValueOrError<FName, UE::UnifiedError::FError> Name = GetVersePathName(*Storage, Row);
-			return Name.HasValue() ? FText::FromName(Name.GetValue()) : FText::GetEmpty();
-		};
-
-		// The table viewer hides each field with no Verse asset, such as a color of /Verse.org/Colors/NamedColors written in
-		// Verse code
-		OutInitParams.ShouldShowItem = [Storage](RowHandle Row)
-		{
-			return GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) != EVersePathKind::Field
-				|| Storage->IsRowAvailable(VerseContentBrowser::FindFieldAssetRow(*Storage, Row));
+			return !VerseContentBrowser::IsShownVersePathRow(*Storage, Row);
 		};
 	}
+}
+
+bool FVerseContentSource::OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row)
+{
+	VerseContentBrowser::Private::OpenAssetEditorForRow(Row);
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

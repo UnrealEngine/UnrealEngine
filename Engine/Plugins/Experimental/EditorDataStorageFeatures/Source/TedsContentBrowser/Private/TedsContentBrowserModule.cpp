@@ -466,8 +466,11 @@ namespace UE::Editor::ContentBrowser
 			.Compile();
 
 		// A few columns shown in the Outliner as a sample
-		OutInitParams.Columns = { FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct(),
-			FTedsAlertColumn::StaticStruct(), FTedsChildAlertColumn::StaticStruct() };
+		OutInitParams.ColumnParams = {
+			{ FTypedElementLabelColumn::StaticStruct() },
+			{ FTypedElementClassTypeInfoColumn::StaticStruct() },
+			{ FTedsAlertColumn::StaticStruct() },
+			{ FTedsChildAlertColumn::StaticStruct() } };
 
 		// Same widget purposes as the Outliner for now
 		

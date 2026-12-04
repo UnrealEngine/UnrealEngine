@@ -67,7 +67,8 @@ private:
 		UE::Editor::DataStorage::RowHandle ParentWidgetRowHandle;
 		bool bIsAsset;
 		TSharedPtr<SWidget> ThumbnailWidget;
-		TSharedPtr<SWidget> TileItem;
+		// Weak, because the widgets of the tile hold these arguments
+		TWeakPtr<SWidget> TileItem;
 	};
 
 	/** Get the folder shadow image */
@@ -86,7 +87,10 @@ private:
 	FSlateFontInfo GetThumbnailFont() const;
 
 	/** Get the name area text color */
-	FSlateColor GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static FSlateColor GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
+
+	/** Returns true while the mouse is over the tile */
+	static bool IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments);
 
 	/** Get the maximum height for the name area */
 	FOptionalSize GetNameAreaMaxDesiredHeight() const;

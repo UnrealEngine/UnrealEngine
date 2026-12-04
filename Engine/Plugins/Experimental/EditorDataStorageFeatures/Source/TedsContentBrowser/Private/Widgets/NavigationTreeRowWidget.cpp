@@ -2,6 +2,7 @@
 
 #include "NavigationTreeRowWidget.h"
 
+#include "ContentBrowserItemWidgetFactory.h"
 #include "TedsTableViewerUtils.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
@@ -65,14 +66,14 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 	const FContentSourceViewParamsColumn* ViewParamsColumn =
 		DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow));
 	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground();
-	TAttribute<FText> Label;
-	if (ViewParamsColumn)
-	{
-		Label = TAttribute<FText>::CreateLambda([GetItemLabel = ViewParamsColumn->GetItemLabel, TargetRow]()
-		{
-			return (*GetItemLabel)(TargetRow);
-		});
-	}
+	const TSharedPtr<SWidget> Label = DataStorageUi
+		? TedsContentBrowser::Private::ConstructItemLabelWidget(
+			*DataStorage,
+			*DataStorageUi,
+			TargetRow,
+			WidgetRow,
+			TedsContentBrowser::Private::FItemLabelLook{ .Font = FAppStyle::GetFontStyle("NormalFont") })
+		: TSharedPtr<SWidget>();
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -91,8 +92,7 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(STextBlock)
-			.Text(MoveTemp(Label))
+			Label ? Label.ToSharedRef() : SNullWidget::NullWidget
 		];
 }
 

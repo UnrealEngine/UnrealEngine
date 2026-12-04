@@ -17,6 +17,7 @@ namespace VerseContentBrowser
 	 *   Verse texture object stored in MyTexture:texture
 	 * - TedsAssetData makes an asset row for each asset, such as the MyPrefab Blueprint or the texture asset. A type info row
 	 *   or a value row links to its asset row
+	 * A class with no asset of its own takes the asset of its super class when that super class is a hidden generated base
 	 */
 	UE::Editor::DataStorage::RowHandle FindVerseAssetRow(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -32,6 +33,14 @@ namespace VerseContentBrowser
 
 	/** Returns the asset data of the Verse asset of a Verse path row, or empty asset data if it has none */
 	FAssetData FindVerseAssetData(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle VersePathRow);
+
+	/**
+	 * Returns true for a Verse path row which the Verse content source shows: not a function or an alias, a field only with a
+	 * Verse asset, and a class unless it is the generated base of the class of an asset
+	 */
+	bool IsShownVersePathRow(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle VersePathRow);
 } // namespace VerseContentBrowser

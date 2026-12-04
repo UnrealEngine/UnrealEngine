@@ -1,0 +1,98 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "DataStorage/Handles.h"
+#include "Elements/Framework/TypedElementSorter.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Internationalization/Text.h"
+#include "Misc/Attribute.h"
+#include "UObject/NameTypes.h"
+
+#include "ContentBrowserItemWidgets.generated.h"
+
+class STextBlock;
+class SWidget;
+
+/** The values of one row which FNavigableRowsFirstSorter reads before it sorts, so the comparisons read no column */
+USTRUCT(MinimalAPI)
+struct UE_INTERNAL FContentBrowserSortScratch
+{
+	GENERATED_BODY()
+
+	/** True if the row is a navigable row (a folder) of the view */
+	bool bIsNavigable = false;
+
+	/** The text the row sorts by, or empty for a row without a text */
+	FString Text;
+};
+
+/**
+ * The widget purposes of the view of a content source, and the parts of the Content Browser look which a widget constructor of a
+ * content source uses. A content source shows its own data with a constructor registered under a purpose
+ */
+namespace UE::Editor::ContentBrowser
+{
+	/**
+	 * The label of an item: the text of its name on its tile and in the navigation tree. A content source registers a constructor
+	 * with the conditions of its rows
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
+
+	/**
+	 * Returns a text block with Text, in the look which the columns of the widget row give, as the type line of a tile reads them: the
+	 * font, the color, the visibility and the overflow policy. With the multiline ellipsis overflow policy, the text wraps, also inside a word
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<STextBlock> MakeItemTextWidget(
+		DataStorage::ICoreProvider* Storage,
+		DataStorage::RowHandle WidgetRow,
+		TAttribute<FText> Text);
+
+	/**
+	 * Returns the text block of MakeItemTextWidget with Label, which highlights the search text of the table viewer of the widget row,
+	 * as a label constructor shows a label
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<STextBlock> MakeItemLabelWidget(
+		DataStorage::ICoreProvider* Storage,
+		DataStorage::RowHandle WidgetRow,
+		TAttribute<FText> Label);
+
+	/** Returns the cell of a text column of the List view */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeTextCellWidget(TAttribute<FText> Text);
+
+	/**
+	 * Sorts the folders before the other rows, the folders by their name and the other rows by their text, as SAssetView sorts the
+	 * folders by name and the assets by the sorted column. A descending sort reverses the whole order, so the folders go last, unlike
+	 * SAssetView, which keeps them first. The sorter of a column derives from it, and fills the scratch of each row in OnCacheScratch
+	 * from the data of the row. The sort runs on worker threads, so OnCacheScratch reads only the TEDS columns and relations
+	 */
+	class UE_INTERNAL FNavigableRowsFirstSorter
+		: public DataStorage::TCachingColumnSorterInterface<DataStorage::FColumnSorterInterface::ESortType::ComparativeSort, FContentBrowserSortScratch>
+	{
+	public:
+		/**
+		 * InIdentifier is the name of the column type, so the sorts of the columns keep their own timings. InShortName is the name of the
+		 * sort in the tooltip of a header
+		 */
+		TEDSCONTENTBROWSER_API FNavigableRowsFirstSorter(FName InIdentifier, FText InShortName);
+
+		TEDSCONTENTBROWSER_API virtual FText GetShortName() const override;
+
+		TEDSCONTENTBROWSER_API virtual FName GetIdentifier() const override;
+
+	protected:
+		TEDSCONTENTBROWSER_API virtual int32 OnCompare(
+			const DataStorage::ICoreProvider& Storage,
+			DataStorage::RowHandle Left,
+			const FContentBrowserSortScratch& LeftScratch,
+			DataStorage::RowHandle Right,
+			const FContentBrowserSortScratch& RightScratch) const override final;
+
+	private:
+		FName Identifier;
+
+		FText ShortName;
+	};
+}

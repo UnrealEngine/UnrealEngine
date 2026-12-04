@@ -27,11 +27,6 @@ struct FContentSourceViewParamsColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	// Returns the label of a row: the GetItemLabel of the content source, or the name in the FAssetNameColumn of the row
-	// when the content source has none. In a shared pointer so TEDS can move the column, as the delegates of
-	// FWidgetDoubleClickedColumn
-	TSharedPtr<const UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel> GetItemLabel;
-
 	// The conditions of the navigable rows, shown as folders. Empty when the content source has no hierarchy
 	UE::Editor::DataStorage::Queries::FConditions NavigableConditions;
 

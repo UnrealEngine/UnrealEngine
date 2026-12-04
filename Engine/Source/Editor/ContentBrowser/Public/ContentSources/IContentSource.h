@@ -18,23 +18,16 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
 
+class FMenuBuilder;
 class SWidget;
 
 namespace UE::Editor::ContentBrowser
 {
 	/*
-	 * Init Params used by the STedsTableViewer displayed in place of the legacy Content Browser when this content source is active
+	 * Init Params used by the view (SNavigableContentView) displayed in place of the legacy Content Browser when this content source is active
 	 */
 	struct FTableViewerInitParams
 	{
-		using FOnItemDoubleClicked = TFunction<void(UE::Editor::DataStorage::RowHandle Row)>;
-
-		using FOnItemsContextMenuOpening = TFunction<TSharedPtr<SWidget>(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows)>;
-
-		using FGetItemLabel = TFunction<FText(UE::Editor::DataStorage::RowHandle Row)>;
-
-		using FShouldShowItem = TFunction<bool(UE::Editor::DataStorage::RowHandle Row)>;
-
 		struct FHierarchyParams
 		{
 			// The relation that links a row to its parent row. Must be valid. Register it with bEnableSubjectChangedColumn,
@@ -59,38 +52,57 @@ namespace UE::Editor::ContentBrowser
 			FSlateColor FolderColor = FSlateColor::UseForeground();
 		};
 
+		struct UE_INTERNAL FColumnParams
+		{
+			// The TEDS column type shown in this column. Its cell constructor in CellWidgetPurpose makes the cell, and gives the sort and
+			// the search of the column
+			TWeakObjectPtr<const UScriptStruct> Type;
+		};
+
+		// The defaulted members copy the deprecated members with no deprecation warning
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FTableViewerInitParams() = default;
+		FTableViewerInitParams(const FTableViewerInitParams&) = default;
+		FTableViewerInitParams(FTableViewerInitParams&&) = default;
+		FTableViewerInitParams& operator=(const FTableViewerInitParams&) = default;
+		FTableViewerInitParams& operator=(FTableViewerInitParams&&) = default;
+		~FTableViewerInitParams() = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		// The query that populates the table viewer. With a hierarchy, the table viewer shows the rows of this query
 		// that are children of the current navigable row. Include the navigable rows in this query to show them too.
 		DataStorage::FQueryDescription QueryDescription;
 
+		// Return true to hide the given item from the view, regardless of the query. The view runs the test again on each update of
+		// its rows. Leave unset to show all items
+		UE_INTERNAL TFunction<bool(DataStorage::RowHandle Row)> ExcludedItems;
+
 		// The columns shown in the table viewer
+		UE_DEPRECATED(6.0, "Use ColumnParams.")
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 
-		// The widget purposes used by the table viewer to display the widgets in the cells
+		// The columns of the List view, in the order they show. Unless NameColumn specifies a column, the first column of this array
+		// is considered the Name Column
+		UE_INTERNAL TArray<FColumnParams> ColumnParams;
+
+		// The column which gives the name of each row. The view shows this name in the breadcrumb, and sorts the rows and the
+		// navigation tree by it. The tiles and the tree show the label of the ContentBrowser.Item.Label purpose instead. Leave unset
+		// to use the first column of ColumnParams. The column must be in ColumnParams, and its cell constructor must give a
+		// searcher, and a sorter which puts the navigable rows first
+		UE_INTERNAL TWeakObjectPtr<const UScriptStruct> NameColumn;
+
+		// The widget purpose used by the List view to display the widgets in the cells
 		DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
+
+		// The widget purpose used by the Tile view to display the tile of each row. The default purpose, ContentBrowser.TileLabel,
+		// makes the whole tile, not only its label
+		UE_INTERNAL DataStorage::IUiProvider::FPurposeID TileWidgetPurpose = DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "TileLabel", NAME_None).GeneratePurposeID();
 
 		// The table view type to use, currently only supports list and tile
 		ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;
 
-		// The navigation tree shown beside the table viewer. The table viewer is flat when this is unset.
+		// The navigation tree shown beside the table viewer. The table viewer is flat when this is unset
 		TOptional<FHierarchyParams> Hierarchy;
-
-		// Runs when a row is double-clicked, unless Hierarchy is set and the row is navigable. A double-click on a
-		// navigable row navigates to it.
-		FOnItemDoubleClicked OnItemDoubleClicked;
-
-		// Builds the right-click menu from the rows selected at the moment of the click, navigable rows
-		// included. Return null for no menu.
-		FOnItemsContextMenuOpening OnContextMenuOpening;
-
-		// Returns the label of a row, shown on its tile, in the navigation tree and in the breadcrumb, and used to sort the
-		// rows when Hierarchy is set. When unset, the label is the name in the FAssetNameColumn of the row. Runs on worker
-		// threads while the rows sort, so read only TEDS columns
-		FGetItemLabel GetItemLabel;
-
-		// Returns false to hide a row of QueryDescription from the table viewer, for a test which the query cannot express,
-		// such as a test which follows a relation. When unset, the table viewer shows every row of the query
-		FShouldShowItem ShouldShowItem;
 	};
 
 	/*
@@ -125,5 +137,18 @@ namespace UE::Editor::ContentBrowser
 
 		// Called when this content source is swapped out
 		virtual void OnContentSourceDisabled() {}
+
+		// Runs when a non-navigable row is double-clicked. A double-click on a navigable row navigates to it
+		UE_INTERNAL virtual bool OnItemDoubleClicked(DataStorage::RowHandle Row)
+		{
+			return false;
+		}
+
+		// Adds the entries of the right-click menu of the rows selected at the moment of the click, navigable rows included.
+		// Returns true if it added an entry. No menu shows when nothing is added
+		UE_INTERNAL virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<DataStorage::RowHandle> SelectedRows)
+		{
+			return false;
+		}
 	};
 }

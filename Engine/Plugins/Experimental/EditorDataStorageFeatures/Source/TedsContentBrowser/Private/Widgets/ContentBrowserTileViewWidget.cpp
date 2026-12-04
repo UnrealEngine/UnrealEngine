@@ -2,6 +2,7 @@
 
 #include "ContentBrowserTileViewWidget.h"
 
+#include "ContentBrowserItemWidgetFactory.h"
 #include "AssetThumbnail.h"
 #include "AssetDefinition.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
@@ -108,22 +109,6 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 			bIsAsset = !DataStorage->MatchesColumns(TargetRow, ViewParamsColumn->NavigableConditions);
 		}
 
-		TAttribute<FText> Label;
-		if (ViewParamsColumn)
-		{
-			Label = TAttribute<FText>::CreateLambda([GetItemLabel = ViewParamsColumn->GetItemLabel, TargetRow]()
-			{
-				return (*GetItemLabel)(TargetRow);
-			});
-		}
-		else
-		{
-			Label = RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
-			{
-				return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
-			});
-		}
-
 		// Maybe divide them into Folder and Asset
 		TSharedPtr<SBox> TileItem = SNew(SBox)
 			.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 1.f));
@@ -157,6 +142,44 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 		}
 
 		TedsTileViewCommonArguments.ThumbnailWidget = ThumbnailWidget;
+
+		// The label of the row, from the label purpose, so a content source shows its own names. The name area wraps the name
+		// over its lines, and the overlay of a tiny folder shows it on one line. The color reads the tile by a weak pointer, because
+		// the tile holds the label
+		using TedsContentBrowser::Private::FItemLabelLook;
+		const TSharedPtr<SWidget> NameAreaLabel = TedsContentBrowser::Private::ConstructItemLabelWidget(
+			*DataStorage,
+			*DataStorageUi,
+			TargetRow,
+			WidgetRow,
+			FItemLabelLook{
+				.Font = GetThumbnailFont(),
+				.OverflowPolicy = ETextOverflowPolicy::MultilineEllipsis,
+				.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda(
+					[DataStorage, TargetRow, WidgetRow, ParentWidgetRowHandle, bIsAsset, WeakTileItem = TWeakPtr<SWidget>(TileItem)]()
+					{
+						return GetNameAreaTextColor(FTedsTileViewCommonArguments{
+							.DataStorage = DataStorage,
+							.TargetRow = TargetRow,
+							.WidgetRow = WidgetRow,
+							.ParentWidgetRowHandle = ParentWidgetRowHandle,
+							.bIsAsset = bIsAsset,
+							.TileItem = WeakTileItem });
+					}) });
+		// An asset tile never shows the overlay of a tiny folder
+		const TSharedPtr<SWidget> TinyFolderLabel = bIsAsset
+			? TSharedPtr<SWidget>()
+			: TedsContentBrowser::Private::ConstructItemLabelWidget(
+				*DataStorage,
+				*DataStorageUi,
+				TargetRow,
+				WidgetRow,
+				FItemLabelLook{
+					.Font = FAppStyle::GetFontStyle("NormalFont"),
+					.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda([]()
+					{
+						return FSlateColor(FStyleColors::White);
+					}) });
 
 		TileItem->SetContent(
 				SNew(SBorder)
@@ -214,10 +237,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									return !bIsAsset && InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
 								}))
 								[
-									SNew(STextBlock)
-									.ColorAndOpacity(FStyleColors::White)
-									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(Label)
+									TinyFolderLabel ? TinyFolderLabel.ToSharedRef() : SNullWidget::NullWidget
 								]
 							]
 						]
@@ -240,22 +260,8 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									.VAlign(VAlign_Top)
 									.HeightOverride(GetNameAreaMaxDesiredHeight())
 									[
-										SNew(SInlineEditableTextBlock)
-											.Font(GetThumbnailFont())
-											.Text(Label)
-											// TODO: Renaming logic for later, this should be synced between the actual AssetData and TEDS
-											// .OnBeginTextEdit()
-											// .OnTextCommitted()
-											// .OnVerifyTextChanged()
-											// .HighlightText(InArgs._HighlightText)
-											.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetExclusiveSelectionColumn::IsSelectedExclusively))
-											// TODO: need to check if in EditMode if valid if temporary and if can be renamed, for now true by default need to be changed when the rename logic is ready
-											.IsReadOnly(true)
-											// TODO: CB TileView instead of setting this to true is updating this on the tick only when needed, see: SAssetViewItem::Tick
-											.AutoWrapNonEditText(true)
-											.LineBreakPolicy(FBreakIterator::CreateCamelCaseBreakIterator())
-											.OverflowPolicy(ETextOverflowPolicy::MultilineEllipsis)
-											.ColorAndOpacity_Lambda([this, TedsTileViewCommonArguments] () { return GetNameAreaTextColor(TedsTileViewCommonArguments); })
+										// TODO: an inline editable label again with the rename logic, synced between the AssetData and TEDS
+										NameAreaLabel ? NameAreaLabel.ToSharedRef() : SNullWidget::NullWidget
 									]
 								]
 
@@ -299,7 +305,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackground
 	FIsSelected IsSelected = WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected);
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver*/;
 
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
@@ -322,7 +328,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderSlotBorder
 	FIsSelected IsSelected = WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected);
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver*/;
 
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
@@ -359,7 +365,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetNameAreaBackgrou
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		return FAppStyle::Get().GetBrush(SelectedHover);
@@ -385,7 +391,13 @@ FSlateFontInfo FContentBrowserTileViewWidgetConstructor::GetThumbnailFont() cons
     return FAppStyle::GetFontStyle(RegularFont);
 }
 
-FSlateColor FContentBrowserTileViewWidgetConstructor::GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+bool FContentBrowserTileViewWidgetConstructor::IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments)
+{
+	const TSharedPtr<SWidget> TileItem = InTedsTileViewCommonArguments.TileItem.Pin();
+	return TileItem && TileItem->IsHovered();
+}
+
+FSlateColor FContentBrowserTileViewWidgetConstructor::GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -398,7 +410,7 @@ FSlateColor FContentBrowserTileViewWidgetConstructor::GetNameAreaTextColor(FTeds
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
 		return FStyleColors::White;
@@ -420,7 +432,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetAssetThumbnailBo
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		static const FLazyName SelectedHover("ContentBrowser.AssetTileItem.AssetBorderSelectedHoverBackground");
@@ -469,7 +481,7 @@ FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColo
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
 	if (bIsSelected || bIsHoveredOrDraggedOver)
 	{
 		return FStyleColors::White;
@@ -490,7 +502,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackground
 	FIsSelected IsSelected = WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected);
 
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
-	const bool bIsHoveredOrDraggedOver = (InTedsTileViewCommonArguments.TileItem.IsValid() && InTedsTileViewCommonArguments.TileItem->IsHovered()) /*|| bDraggedOver*/;
+	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver*/;
 
 	if (bIsSelected && bIsHoveredOrDraggedOver)
 	{

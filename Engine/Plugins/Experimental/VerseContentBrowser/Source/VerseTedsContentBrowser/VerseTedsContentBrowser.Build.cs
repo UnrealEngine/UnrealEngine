@@ -25,6 +25,7 @@ public class VerseTedsContentBrowser : ModuleRules
 			"Slate",
 			"SlateCore",
 			"TedsAssetData",
+			"TedsContentBrowser",
 			"TedsTableViewer",
 			"TedsVerseEntityFields",
 			"TedsVersePathRegistry",

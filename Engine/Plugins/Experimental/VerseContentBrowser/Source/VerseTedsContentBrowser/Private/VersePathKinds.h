@@ -32,6 +32,13 @@ namespace VerseContentBrowser
 		}
 	}
 
+	/** Returns the name of a Verse path row, or an empty string for a row which is not a Verse path row */
+	inline FString GetVersePathNameString(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		const TValueOrError<FName, UE::UnifiedError::FError> Name = UE::Editor::DataStorage::GetVersePathName(DataStorage, Row);
+		return Name.HasValue() ? Name.GetValue().ToString() : FString();
+	}
+
 	/** Returns the conditions of the Verse path rows shown as folders: the domains and the modules */
 	inline UE::Editor::DataStorage::Queries::FConditions MakeFolderConditions()
 	{
@@ -41,7 +48,7 @@ namespace VerseContentBrowser
 
 	/**
 	 * Returns the conditions of the Verse path rows shown as assets: the classes, the interfaces and the fields. The Verse
-	 * content source hides each field with no Verse asset
+	 * content source hides each field with no Verse asset, and the generated base of the class of an asset
 	 */
 	inline UE::Editor::DataStorage::Queries::FConditions MakeAssetConditions()
 	{

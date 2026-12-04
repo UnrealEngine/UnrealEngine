@@ -19,6 +19,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetThumbnail.h"
+#include "ContentBrowserItemWidgets.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
@@ -273,6 +274,21 @@ struct TWidgetTypeTraits<VerseContentBrowser::Private::SVerseAssetThumbnail>
 	static constexpr bool SupportsInvalidation() { return true; }
 };
 
+UE::Editor::DataStorage::IUiProvider::FPurposeID UVerseTileWidgetFactory::GetCellPurpose()
+{
+	return UE::Editor::DataStorage::IUiProvider::FPurposeInfo("VerseContentBrowser", "Cell", NAME_None).GeneratePurposeID();
+}
+
+void UVerseTileWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("VerseContentBrowser", "Cell", NAME_None,
+		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		NSLOCTEXT("VerseContentBrowser", "Cell_PurposeDescription", "The cells of the List view of the Verse content source"),
+		IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID()));
+}
+
 void UVerseTileWidgetFactory::RegisterWidgetConstructors(
 	UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -282,6 +298,12 @@ void UVerseTileWidgetFactory::RegisterWidgetConstructors(
 
 	const FConditions AssetConditions = VerseContentBrowser::MakeAssetConditions();
 	const FConditions FolderConditions = VerseContentBrowser::MakeFolderConditions();
+
+	DataStorageUi.RegisterWidgetFactory<FVerseItemLabelWidgetConstructor>(
+		DataStorageUi.FindPurpose(UE::Editor::ContentBrowser::GetItemLabelPurpose()),
+		FolderConditions || AssetConditions);
+	// The cell matches the column type of the view, because the table viewer picks one constructor for each column
+	DataStorageUi.RegisterWidgetFactory<FVerseNameCellWidgetConstructor>(DataStorageUi.FindPurpose(GetCellPurpose()), TColumn<FVerseNameColumnDummyTag>());
 
 	DataStorageUi.RegisterWidgetFactory<FVerseAssetSubtitleWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None).GeneratePurposeID()),
@@ -294,6 +316,146 @@ void UVerseTileWidgetFactory::RegisterWidgetConstructors(
 	DataStorageUi.RegisterWidgetFactory<FVerseFolderThumbnailWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID()),
 		FolderConditions);
+}
+
+FVerseItemLabelWidgetConstructor::FVerseItemLabelWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseItemLabelWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return UE::Editor::ContentBrowser::MakeItemLabelWidget(
+		DataStorage,
+		WidgetRow,
+		TAttribute<FText>::CreateLambda([DataStorage, TargetRow]()
+		{
+			return FText::FromString(VerseContentBrowser::GetVersePathNameString(*DataStorage, TargetRow));
+		}));
+}
+
+namespace VerseContentBrowser::Private
+{
+	/** Returns true for a domain or a module, which the Verse content source shows as a folder */
+	static bool IsVerseFolder(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const EVersePathKind Kind = GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+		return Kind == EVersePathKind::Domain || Kind == EVersePathKind::Module;
+	}
+
+	static FString ReadNameText(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		return GetVersePathNameString(Storage, Row);
+	}
+
+	/** Sorts the rows by their text in one Verse column, with the domains and the modules first by their name */
+	class FVerseColumnSorter final : public UE::Editor::ContentBrowser::FNavigableRowsFirstSorter
+	{
+	public:
+		FVerseColumnSorter(const UScriptStruct& ColumnType, FVerseCellWidgetConstructor::FReadCellText InReadCellText)
+			: FNavigableRowsFirstSorter(ColumnType.GetFName(), ColumnType.GetDisplayNameText())
+			, ReadCellText(MoveTemp(InReadCellText))
+		{
+		}
+
+	protected:
+		virtual void OnCacheScratch(
+			const UE::Editor::DataStorage::ICoreProvider& Storage,
+			UE::Editor::DataStorage::RowHandle Row,
+			FContentBrowserSortScratch& OutScratch) const override
+		{
+			OutScratch.bIsNavigable = IsVerseFolder(Storage, Row);
+			OutScratch.Text = OutScratch.bIsNavigable ? ReadNameText(Storage, Row) : ReadCellText(Storage, Row);
+		}
+
+	private:
+		FVerseCellWidgetConstructor::FReadCellText ReadCellText;
+	};
+
+	/** Gives the search the text of a row in one Verse column */
+	class FVerseColumnSearcher final : public UE::Editor::DataStorage::FColumnSearcherInterface
+	{
+	public:
+		explicit FVerseColumnSearcher(FVerseCellWidgetConstructor::FReadCellText InReadCellText)
+			: ReadCellText(MoveTemp(InReadCellText))
+		{
+		}
+
+		virtual void GetSearchableString(
+			FString& SearchableString,
+			const UE::Editor::DataStorage::ICoreProvider& Storage,
+			UE::Editor::DataStorage::RowHandle Row) const override
+		{
+			SearchableString = ReadCellText(Storage, Row);
+		}
+
+	private:
+		FVerseCellWidgetConstructor::FReadCellText ReadCellText;
+	};
+} // namespace VerseContentBrowser::Private
+
+FVerseCellWidgetConstructor::FVerseCellWidgetConstructor()
+	: FVerseCellWidgetConstructor(StaticStruct(), FVerseNameColumnDummyTag::StaticStruct(), &VerseContentBrowser::Private::ReadNameText)
+{
+}
+
+FVerseCellWidgetConstructor::FVerseCellWidgetConstructor(const UScriptStruct* InTypeInfo, const UScriptStruct* InColumnType, FReadCellText InReadCellText)
+	: FSimpleWidgetConstructor(InTypeInfo)
+	, ColumnType(InColumnType)
+	, ReadCellText(MoveTemp(InReadCellText))
+{
+}
+
+TAttribute<FText> FVerseCellWidgetConstructor::MakeCellText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow) const
+{
+	// The text can change while its row stays, such as the type of a class after a recompile
+	return TAttribute<FText>::CreateLambda([ReadCellText = ReadCellText, DataStorage, TargetRow]()
+	{
+		return FText::FromString(ReadCellText(*DataStorage, TargetRow));
+	});
+}
+
+TSharedPtr<SWidget> FVerseCellWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return UE::Editor::ContentBrowser::MakeTextCellWidget(MakeCellText(DataStorage, TargetRow));
+}
+
+const UE::Editor::DataStorage::Queries::FConditions* FVerseCellWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
+{
+	return nullptr;
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FVerseCellWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return { MakeShared<VerseContentBrowser::Private::FVerseColumnSorter>(*ColumnType, ReadCellText) };
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FVerseCellWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return { MakeShared<VerseContentBrowser::Private::FVerseColumnSearcher>(ReadCellText) };
+}
+
+FVerseNameCellWidgetConstructor::FVerseNameCellWidgetConstructor()
+	: FVerseCellWidgetConstructor(StaticStruct(), FVerseNameColumnDummyTag::StaticStruct(), &VerseContentBrowser::Private::ReadNameText)
+{
 }
 
 FVerseAssetSubtitleWidgetConstructor::FVerseAssetSubtitleWidgetConstructor()

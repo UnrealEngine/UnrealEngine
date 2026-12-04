@@ -2,10 +2,38 @@
 
 #include "VerseAssetUtils.h"
 
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsVersePathAccess.h"
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
+
+namespace VerseContentBrowser::Private
+{
+	/** Returns the asset row which TedsAssetData links to the type info row of VersePathRow, or InvalidRowHandle */
+	static UE::Editor::DataStorage::RowHandle FindTypeAssetRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle VersePathRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RelationTypeHandle VerseTypeAssetRelation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
+		if (!Storage.IsValidRelationType(VerseTypeAssetRelation))
+		{
+			return InvalidRowHandle;
+		}
+
+		const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(Storage, VersePathRow).GetValueOr(FTedsRowHandle{});
+		if (!Storage.IsRowAvailable(TypeInfoRow))
+		{
+			return InvalidRowHandle;
+		}
+
+		const RowHandle AssetRow = Storage.GetRelationObject(VerseTypeAssetRelation, TypeInfoRow);
+		return Storage.IsRowAvailable(AssetRow) ? AssetRow : InvalidRowHandle;
+	}
+} // namespace VerseContentBrowser::Private
 
 UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseAssetRow(
 	const UE::Editor::DataStorage::ICoreProvider& Storage,
@@ -21,20 +49,17 @@ UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseAssetRow(
 		return FindFieldAssetRow(Storage, VersePathRow);
 	}
 
-	const RelationTypeHandle VerseTypeAssetRelation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
-	if (!Storage.IsValidRelationType(VerseTypeAssetRelation))
+	const RowHandle AssetRow = Private::FindTypeAssetRow(Storage, VersePathRow);
+	if (Storage.IsRowAvailable(AssetRow))
 	{
-		return InvalidRowHandle;
+		return AssetRow;
 	}
-
-	const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(Storage, VersePathRow).GetValueOr(FTedsRowHandle{});
-	if (!Storage.IsRowAvailable(TypeInfoRow))
-	{
-		return InvalidRowHandle;
-	}
-
-	const RowHandle AssetRow = Storage.GetRelationObject(VerseTypeAssetRelation, TypeInfoRow);
-	return Storage.IsRowAvailable(AssetRow) ? AssetRow : InvalidRowHandle;
+	// A class such as SM_Chair has no asset of its own: TedsAssetData links the asset to its hidden generated base SM_Chair_reflected.
+	// The shown class takes the asset of that base
+	const RowHandle SuperClassRow = GetVersePathSuperClassRow(Storage, VersePathRow).GetValueOr(FTedsRowHandle{});
+	return Storage.IsRowAvailable(SuperClassRow) && !IsShownVersePathRow(Storage, SuperClassRow)
+		? Private::FindTypeAssetRow(Storage, SuperClassRow)
+		: InvalidRowHandle;
 }
 
 UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindFieldAssetRow(
@@ -72,4 +97,44 @@ FAssetData VerseContentBrowser::FindVerseAssetData(
 	const FAssetDataColumn_Experimental* AssetDataColumn =
 		Storage.IsRowAvailable(AssetRow) ? Storage.GetColumn<FAssetDataColumn_Experimental>(AssetRow) : nullptr;
 	return AssetDataColumn ? AssetDataColumn->AssetData : FAssetData();
+}
+
+bool VerseContentBrowser::IsShownVersePathRow(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const EVersePathKind Kind = GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined);
+	// The view shows no function and no alias
+	if (Kind == EVersePathKind::Function || Kind == EVersePathKind::Alias)
+	{
+		return false;
+	}
+	if (Kind == EVersePathKind::Field)
+	{
+		// A field with no Verse asset is hidden, such as a color of /Verse.org/Colors/NamedColors written in Verse code
+		return Storage.IsRowAvailable(FindFieldAssetRow(Storage, Row));
+	}
+	if (Kind != EVersePathKind::Class)
+	{
+		return true;
+	}
+
+	// The generated base of the class made for an asset, such as M_Layer_reflected below M_Layer, is hidden, as in the Verse Class
+	// Editor. That base is a Verse asset type with the asset of the class, an internal constructor and a super class without that
+	// asset, such as material. A Blueprint class, such as the class of an entity prefab, has no Verse asset tag, so it shows
+	const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(Storage, Row).GetValueOr(FTedsRowHandle{});
+	if (!Storage.IsRowAvailable(TypeInfoRow) || !Storage.HasColumns<FVerseAssetTag>(TypeInfoRow))
+	{
+		return true;
+	}
+	const RowHandle AssetRow = Private::FindTypeAssetRow(Storage, Row);
+	// FindVersePathAccess only reads the row, but takes a mutable storage
+	const TOptional<EVerseAccessLevel> ConstructAccess = FindVersePathAccess(const_cast<ICoreProvider&>(Storage), Row, EVersePathAccessSetting::Construct)
+		.GetValueOr(TOptional<EVerseAccessLevel>());
+	if (!Storage.IsRowAvailable(AssetRow) || ConstructAccess != EVerseAccessLevel::Internal)
+	{
+		return true;
+	}
+	const RowHandle SuperClassRow = GetVersePathSuperClassRow(Storage, Row).GetValueOr(FTedsRowHandle{});
+	return Storage.IsRowAvailable(SuperClassRow) && Private::FindTypeAssetRow(Storage, SuperClassRow) == AssetRow;
 }

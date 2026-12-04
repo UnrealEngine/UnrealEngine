@@ -20,14 +20,14 @@ public class TedsContentBrowser : ModuleRules
 				new string[]
 				{
 					"Core",
-					"CoreUObject"
+					"CoreUObject",
+					"SlateCore",
+					"TypedElementFramework"
 				});
 			
 			PrivateDependencyModuleNames.AddRange(
             	new string[]
             	{
-		            "TypedElementFramework",
-		            "SlateCore",
 		            "Slate",
 		            "TedsTableViewer",
 		            "ContentBrowser",
