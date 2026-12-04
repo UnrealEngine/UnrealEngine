@@ -48,3 +48,13 @@ uint SelectWaterInfoSlice(float2 InPosXY, float4 InSliceAABBs[WATER_INFO_MAX_SLI
 
 	return BestSlice;
 }
+
+float GetWaterRingNearFadeRatio()
+{
+	return 0.5;
+}
+
+float GetWaterRingFarFadeRatio()
+{
+	return 0.9;
+}

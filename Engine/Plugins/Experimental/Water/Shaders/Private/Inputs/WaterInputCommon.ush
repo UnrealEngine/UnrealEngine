@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Various support functions for input shaders to use.
+
+#include "../WaterCommon.ush"
+#include "../DynamicData/WaterDisplacementStorage.ush"
+#include "WaterInputBounds.ush"
+
+// Per-texel context resolved for a water input (generation) dispatch group.
+struct FWaterInputData
+{
+	// Position relative to the observer (translated world space)
+	float2 PosViewRelativeXY;
+	// Position relative to the page LOD's grid center; exact float math, so it is stable under camera motion between re-anchors
+	float2 PosGridLocalXY;
+	// Ladder ring index of the page (payload LOD)
+	uint LodIndex;
+	// False for padding threads beyond the composed-displacement page.
+	bool bValid;
+	// Write location in the displacement atlas
+	uint2  OutputCoords;
+	// Tile extent in world units (useful for wave LOD / frequency)
+	float PageScale;
+};
+
+// Resolves all per-texel state for a water input dispatch: page identity, thread-group-to-tile
+// remapping, world position, and atlas write coordinates.
+FWaterInputData WaterResolveInputData(uint2 GroupID, uint GroupThreadID)
+{
+	const uint HashSlot = InPageIndicesPerInput[InPageListIndex * InPageListStride + GroupID.x];
+
+	uint   PageIndex;
+	float  PageScale;
+	const FWaterHashPagePayload HashPayload = UnpackWaterHashPayload(InHashTablePayload[HashSlot]);
+	// Payload LODs are kind-local ring indices; the dispatch's page list is kind-pure, so
+	// InPageExtentLOD0 is bound to the matching kind's anchor (shape anchor in the shape phase,
+	// normals anchor in the normals phase), and WaterInput.LadderGridAnchors to the matching ladder.
+	PageScale = InPageExtentLOD0 * float(1u << HashPayload.LOD);
+	const int2 GridCenterTile = asint(WaterInput.LadderGridAnchors[HashPayload.LOD].zw) & ~1;
+	PageIndex = InSlotToAtlasPage[HashSlot];
+
+	const uint OutputPageRes = WaterInput.IsNormalsBand != 0 ? WATER_NORMALS_DISPLACEMENT_PAGE_RES : InPageResTotal;
+	int2 CoordWithinTile;
+	if (WaterInput.IsNormalsBand != 0)
+	{
+		// Compact 41x41 pages; only the final group's padding lanes are discarded.
+		const uint LinearIndex = GroupID.y * WATER_ATLAS_THREADS_PER_GROUP + GroupThreadID;
+		CoordWithinTile = int2(LinearIndex % OutputPageRes, LinearIndex / OutputPageRes);
+	}
+	else
+	{
+		const int2 CoordWithinBlock = int2(GroupThreadID % WATER_ATLAS_BLOCK_SIZE, GroupThreadID / WATER_ATLAS_BLOCK_SIZE);
+		const int PageGroups = InPageResTotal / WATER_ATLAS_BLOCK_SIZE;
+		const int2 BlockCoords = int2(GroupID.y % PageGroups, GroupID.y / PageGroups);
+		CoordWithinTile = WATER_ATLAS_BLOCK_SIZE * BlockCoords + CoordWithinBlock;
+	}
+
+	const float2 UV = CoordWithinTile / float(WaterInput.PageResUsable);
+
+	FWaterInputData Out;
+	// Exact float math (small tile deltas times a pow2-multiple scale), camera-independent until the grid re-anchors.
+	Out.PosGridLocalXY = (float2(int2(HashPayload.TileX, HashPayload.TileY) - GridCenterTile) + 0.5f) * PageScale + (UV - 0.5f) * PageScale;
+	Out.PosViewRelativeXY = Out.PosGridLocalXY + WaterInput.LadderGridAnchors[HashPayload.LOD].xy;
+	Out.LodIndex = HashPayload.LOD;
+	Out.bValid = all(CoordWithinTile < int(OutputPageRes));
+	Out.OutputCoords = OutputPageRes * uint2(PageIndex % WATER_ATLAS_WIDTH_PAGES, PageIndex / WATER_ATLAS_WIDTH_PAGES) + CoordWithinTile;
+	Out.PageScale = PageScale;
+	return Out;
+}
+
+// Accumulates a displacement contribution into the current page. Shape pages only take content whose finest
+// texel requirement (InMinTexelSize, world units) is resolvable at the best shape resolution (ring 0 texel).
+// Normals pages take everything, since their normals are resolved from the complete composed surface.
+void AddDisplacement(const uint2 InCoords, const float3 InDisplacement, const float InMinTexelSize)
+{
+	const bool bShapeBand = InMinTexelSize >= WaterInput.ShapeRing0TexelSize;
+	if (WaterInput.IsNormalsBand == 0 && !bShapeBand)
+	{
+		return;
+	}
+
+	StoreWaterDisplacement(InCoords, LoadWaterDisplacement(InCoords) + float4(InDisplacement, 0.0f));
+}
+
+// Safe default for inputs that don't know their content's frequency ceiling: always lands in the normals
+// pages (correct normals, but the mesh never shows the content and the finest pages carry all of it).
+void AddDisplacement(const uint2 InCoords, const float3 InDisplacement)
+{
+	AddDisplacement(InCoords, InDisplacement, 0.0f);
+}
+
+// Returns the effective texel size in world units, accounting for LOD blend at ring edges.
+// InPagesPerRingSide: the owning ladder's ClipmapRes - ring geometry differs per ladder, so the blend
+// window sits at the shared ring fade ratios of the ring's half-width. The doubled footprint/step at a
+// ring's outer edge then matches the next ring's base step, keeping derivative distances continuous.
+float GetTexelSizeWithLOD(float2 InPositionViewRelative, float InPageScale, float InPagesPerRingSide)
+{
+	const float LInfDist = max(abs(InPositionViewRelative.x), abs(InPositionViewRelative.y));
+	const float RingHalfWidth = InPageScale * 0.5f * InPagesPerRingSide;
+	const float LODAlpha = smoothstep(GetWaterRingNearFadeRatio(), GetWaterRingFarFadeRatio(), LInfDist / RingHalfWidth);
+	return InPageScale / float(WaterInput.PageResUsable) * (1.0 + LODAlpha);
+}

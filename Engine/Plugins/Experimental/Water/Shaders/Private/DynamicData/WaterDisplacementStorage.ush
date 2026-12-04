@@ -1,0 +1,83 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Three signed 21-bit floats occupy 63 bits of an RG32_UINT texel. Each has a 5-bit exponent (bias 15)
+// and 15 fraction bits: FP16's exponent range with five extra precision bits. Zero clears to zero displacement.
+// Arithmetic and blending remain FP32; every store rounds to nearest, ties to even.
+uint PackWaterDisplacementComponent(float InValue)
+{
+	const uint Bits = asuint(InValue);
+	const uint Sign = (Bits >> 11) & 0x100000u;
+	const uint Magnitude = Bits & 0x7fffffffu;
+	if (Magnitude >= 0x7f800000u)
+	{
+		return Sign | 0xf8000u | (Magnitude > 0x7f800000u ? 0x4000u : 0u);
+	}
+
+	if (Magnitude < 0x38800000u) // Below 2^-14: subnormal spacing is 2^-29.
+	{
+		return Sign | uint(round(asfloat(Magnitude) * 536870912.0f));
+	}
+
+	// Drop eight FP32 fraction bits, allowing a rounding carry into the exponent; overflow encodes infinity.
+	const uint Rounded = (min(Magnitude, 0x47800000u) + 0x7fu + ((Magnitude >> 8) & 1u)) >> 8;
+	return Sign | min(Rounded - (112u << 15), 0xf8000u);
+}
+
+float UnpackWaterDisplacementComponent(uint InValue)
+{
+	const uint Sign = (InValue & 0x100000u) << 11;
+	const uint Magnitude = InValue & 0xfffffu;
+	const uint Exponent = Magnitude >> 15;
+	if (Exponent == 0)
+	{
+		return asfloat(Sign | asuint(float(Magnitude) * (1.0f / 536870912.0f)));
+	}
+
+	const uint FloatBits = Exponent == 31 ? 0x7f800000u | ((Magnitude & 0x7fffu) << 8) : (Magnitude + (112u << 15)) << 8;
+	return asfloat(Sign | FloatBits);
+}
+
+uint2 PackWaterDisplacement(float3 InDisplacement)
+{
+	const uint X = PackWaterDisplacementComponent(InDisplacement.x);
+	const uint Y = PackWaterDisplacementComponent(InDisplacement.y);
+	const uint Z = PackWaterDisplacementComponent(InDisplacement.z);
+	return uint2(X | (Y << 21), (Y >> 11) | (Z << 10));
+}
+
+float3 UnpackWaterDisplacement(uint2 InPacked)
+{
+	return float3(UnpackWaterDisplacementComponent(InPacked.x & 0x1fffffu),
+		UnpackWaterDisplacementComponent((InPacked.x >> 21) | ((InPacked.y & 0x3ffu) << 11)),
+		UnpackWaterDisplacementComponent((InPacked.y >> 10) & 0x1fffffu));
+}
+
+// Input shaders select storage at compile time; the resolve only needs the codec above.
+#if defined(WATER_PACKED_DISPLACEMENT)
+#if WATER_PACKED_DISPLACEMENT
+RWTexture2D<uint2> OutDisplacements;
+#else
+RWTexture2D<float4> OutDisplacements;
+#endif
+
+float4 LoadWaterDisplacement(uint2 InCoords)
+{
+#if WATER_PACKED_DISPLACEMENT
+	return float4(UnpackWaterDisplacement(OutDisplacements[InCoords]), 0.0f);
+#else
+	return OutDisplacements[InCoords];
+#endif
+}
+
+void StoreWaterDisplacement(uint2 InCoords, float4 InDisplacement)
+{
+#if WATER_PACKED_DISPLACEMENT
+	OutDisplacements[InCoords] = PackWaterDisplacement(InDisplacement.xyz);
+#else
+	// Shape pages retain their slope variance in W.
+	OutDisplacements[InCoords] = InDisplacement;
+#endif
+}
+#endif

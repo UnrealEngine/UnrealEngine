@@ -6,6 +6,7 @@
 
 #define UE_API WATER_API
 
+class FWaterInputWavesProxy;
 class UWaterWaves;
 
 
@@ -15,6 +16,9 @@ class UWaterWavesBase : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Creates a displacement input proxy on the game thread. Null when this wave type has no input generator; caller owns the result. */
+	UE_API virtual FWaterInputWavesProxy* CreateRenderProxy() const;
+
 	/** Returns the maximum wave height that can be reached by those waves */
 	virtual float GetMaxWaveHeight() const PURE_VIRTUAL(UWaterWavesBase::GetMaxWaveHeight, return 0.0f;)
 
@@ -59,6 +63,9 @@ class UWaterWavesAsset : public UObject
 public:
 	UE_API UWaterWavesAsset();
 
+	/** Creates a proxy from the selected wave source; null without a supported source. Caller owns the result. */
+	UE_API FWaterInputWavesProxy* CreateRenderProxy() const;
+
 	UE_API void SetWaterWaves(UWaterWaves* InWaterWaves);
 	const UWaterWaves* GetWaterWaves() const { return WaterWaves; }
 	UWaterWaves* GetWaterWaves() { return WaterWaves; }
@@ -98,6 +105,7 @@ class UWaterWavesAssetReference : public UWaterWavesBase
 
 public:
 	UE_API void SetWaterWavesAsset(UWaterWavesAsset* InWaterWavesAsset);
+	UE_API virtual FWaterInputWavesProxy* CreateRenderProxy() const override;
 	UE_API virtual void BeginDestroy() override;
 	const UWaterWavesAsset* GetWaterWavesAsset(UWaterWaves* InWaterWavesAsset) const { return WaterWavesAsset; }
 

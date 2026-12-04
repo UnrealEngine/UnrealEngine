@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "RHITextureReference.h"
+#include "WaterCommon.h"
+#include "DynamicData/WaterStageDisplacement.h"
+#include "Inputs/WaterInputProxy.h"
+#include "Templates/SharedPointer.h"
+
+/** Shared displacement routing and direction data for concrete wave generators. */
+class FWaterInputWavesProxy : public FWaterInputProxy
+{
+public:
+	virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override { return GetWaterStageTypes<FWaterStageDisplacement>(); }
+	virtual bool UsesBlend(FWaterStageTypeId StageType) const override { return false; }
+
+	void SetCenter(const FVector& InCenter) { Center = InCenter; }
+	void SetFlipDirection(bool bInFlipDirection) { bFlipDirection = bInFlipDirection; }
+
+	/** How the generator obtains its wave direction. */
+	EWaterWaveDirectionMode DirectionMode = EWaterWaveDirectionMode::Directional;
+
+	/** Unit XY heading for Directional mode. */
+	FVector2f Direction = FVector2f(1, 0);
+
+	/** Streaming-aware reference for shader binding. Read only on the render thread after publication. */
+	FRHITexture* GetDirectionTexture_RenderThread() const { check(IsInRenderingThread()); return DirectionTexture ? DirectionTexture->GetReference() : nullptr; }
+
+protected:
+	/** World-space center for radial wave directions. */
+	FVector Center = FVector::ZeroVector;
+
+	/** Reverses radial, spline or flow-aligned directions. */
+	bool bFlipDirection = false;
+
+private:
+	friend struct FWaterInputDirectionSettings;
+
+	/** Shared with the initialization command so discarding an unpublished proxy is safe. Render-thread contents only. */
+	TSharedPtr<FTextureReferenceRHIRef, ESPMode::ThreadSafe> DirectionTexture;
+};

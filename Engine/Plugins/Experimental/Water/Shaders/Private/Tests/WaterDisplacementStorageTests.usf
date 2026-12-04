@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "../DynamicData/WaterDisplacementStorage.ush"
+
+StructuredBuffer<float4> InOperations;
+RWStructuredBuffer<float4> OutDecoded;
+uint InValueCount;
+uint InOutputOffset;
+
+[numthreads(64, 1, 1)]
+void MainCS(uint Index : SV_DispatchThreadID)
+{
+	if (Index >= InValueCount)
+	{
+		return;
+	}
+
+	const uint2 Coords = uint2(Index, 0);
+	const float4 Operation = InOperations[Index];
+	const float4 Previous = LoadWaterDisplacement(Coords);
+	StoreWaterDisplacement(Coords, float4(Previous.xyz * Operation.w + Operation.xyz, 0.0f));
+	OutDecoded[InOutputOffset + Index] = LoadWaterDisplacement(Coords);
+}

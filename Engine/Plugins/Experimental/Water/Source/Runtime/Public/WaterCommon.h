@@ -8,6 +8,18 @@
 #include "WaterCommon.generated.h"
 
 UENUM()
+enum class EWaterWaveDirectionMode
+{
+	// Values must match the input shaders.
+	Directional = 0,
+	Radial = 1,
+	DirectionTexture = 2,
+	Spline = 3,
+	// Waves follow the flow velocity from the water info texture, ramping down where flow is weak.
+	FlowAligned = 4,
+};
+
+UENUM()
 enum class EWaterInputBoundsMode
 {
 	// Values must match the WATER_INPUT_BOUNDS_MODE_* defines in Inputs/WaterInputBounds.ush.

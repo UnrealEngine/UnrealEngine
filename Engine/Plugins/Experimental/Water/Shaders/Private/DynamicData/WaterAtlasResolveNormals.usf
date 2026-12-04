@@ -1,0 +1,97 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Resolves shading normals from displacement composed by all water inputs at the normals ladder's resolution.
+// Scratch and output have the same 2D page grid and page indices: page P is at (P % atlas width, P / atlas width).
+// Each output page is 40x40 RGB10A2 normals; its scratch page is 41x41 packed displacement samples (three signed 21-bit floats in RG32_UINT).
+// The extra positive-X column and positive-Y row provide derivative neighbours for the last output texels.
+
+#include "WaterPageHashTable.ush"
+#include "WaterDisplacementStorage.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+
+Buffer<uint> InAtlasPageCounter;
+Buffer<uint> InAtlasPageToSlot;
+StructuredBuffer<uint4> InHashTablePayload;
+Texture2D<uint2> InDisplacement;
+RWTexture2D<float4> OutNormals;
+uint InPageResTotal;
+uint InPageResUsable;
+uint InAtlasPageCapacity;
+uint InOwnerViewKey;
+float InPageExtentLOD0;
+
+[numthreads(WATER_ATLAS_THREADS_PER_GROUP, 1, 1)]
+void MainCS(uint3 GroupID : SV_GroupID, uint GroupThreadID : SV_GroupThreadID)
+{
+	const uint PageGroups = InPageResTotal / WATER_ATLAS_BLOCK_SIZE;
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupID);
+	const uint PageIndex = GroupIndex / (PageGroups * PageGroups);
+	if (PageIndex >= min(InAtlasPageCounter[0], InAtlasPageCapacity))
+	{
+		return;
+	}
+
+	const FWaterHashPagePayload Payload = UnpackWaterHashPayload(InHashTablePayload[InAtlasPageToSlot[PageIndex]]);
+
+	// All writers share the pool; each view resolves only its own composition and ladder spacing.
+	if (Payload.OwnerViewKey != InOwnerViewKey)
+	{
+		return;
+	}
+
+	// The 64 lanes map onto one 8x8 block of output normals.
+	const uint BlockIndex = GroupIndex % (PageGroups * PageGroups);
+	const uint2 BlockCoords = uint2(BlockIndex % PageGroups, BlockIndex / PageGroups);
+	const uint2 Local = WATER_ATLAS_BLOCK_SIZE * BlockCoords + uint2(GroupThreadID % WATER_ATLAS_BLOCK_SIZE, GroupThreadID / WATER_ATLAS_BLOCK_SIZE);
+	const uint2 Coords = InPageResTotal * uint2(PageIndex % WATER_ATLAS_WIDTH_PAGES, PageIndex / WATER_ATLAS_WIDTH_PAGES) + Local;
+	const float Step = InPageExtentLOD0 * float(1u << Payload.LOD) / float(InPageResUsable);
+	const uint2 SampleCoords = WATER_NORMALS_DISPLACEMENT_PAGE_RES * uint2(PageIndex % WATER_ATLAS_WIDTH_PAGES, PageIndex / WATER_ATLAS_WIDTH_PAGES) + Local;
+	const float3 Center = UnpackWaterDisplacement(InDisplacement.Load(int3(SampleCoords, 0)));
+
+	// Scratch contains displacement, so add the undisplaced grid spacing to recover surface tangents.
+	// Local coordinates are 0..39; the +1 reads reach at most 40, staying inside this page's 41x41 scratch.
+	// Integer loads cannot filter across a page boundary.
+	const float3 DX = float3(Step, 0, 0) + UnpackWaterDisplacement(InDisplacement.Load(int3(SampleCoords + uint2(1, 0), 0))) - Center;
+	const float3 DY = float3(0, Step, 0) + UnpackWaterDisplacement(InDisplacement.Load(int3(SampleCoords + uint2(0, 1), 0))) - Center;
+	const float3 CrossNormal = cross(DX, DY);
+	const float LengthSquared = dot(CrossNormal, CrossNormal);
+	const float3 Normal = LengthSquared > 1.e-20f ? CrossNormal * rsqrt(LengthSquared) : float3(0, 0, 1);
+
+	// Linear UNORM remapping preserves hardware filtering across all normal directions, including overturned waves.
+	OutNormals[Coords] = float4(Normal * 0.5f + 0.5f, 0.0f);
+}
+
+RWTexture2D<uint2> OutDisplacement;
+
+// Inputs add or blend displacement and may skip texels, so scratch must start at zero.
+// Reuse the resolve's indirect arguments: 40x40 = 1600 lanes per resident page, clearing 41x41 = 1681 texels.
+// Here lanes index scratch in row-major order: the first 81 lanes take a second iteration to finish the page.
+// Flattening the work does not change storage: each scratch page remains a 41x41 square in the same 2D page grid.
+[numthreads(WATER_ATLAS_THREADS_PER_GROUP, 1, 1)]
+void ClearCS(uint3 GroupID : SV_GroupID, uint GroupThreadID : SV_GroupThreadID)
+{
+	const uint PageGroups = InPageResTotal / WATER_ATLAS_BLOCK_SIZE;
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupID);
+	const uint PageIndex = GroupIndex / (PageGroups * PageGroups);
+	if (PageIndex >= min(InAtlasPageCounter[0], InAtlasPageCapacity))
+	{
+		return;
+	}
+
+	// Scratch is private to this view, just like the composition resolved by MainCS.
+	const FWaterHashPagePayload Payload = UnpackWaterHashPayload(InHashTablePayload[InAtlasPageToSlot[PageIndex]]);
+	if (Payload.OwnerViewKey != InOwnerViewKey)
+	{
+		return;
+	}
+
+	const uint BlockIndex = GroupIndex % (PageGroups * PageGroups);
+	const uint LanesPerPage = PageGroups * PageGroups * WATER_ATLAS_THREADS_PER_GROUP;
+	const uint2 PageOrigin = WATER_NORMALS_DISPLACEMENT_PAGE_RES * uint2(PageIndex % WATER_ATLAS_WIDTH_PAGES, PageIndex / WATER_ATLAS_WIDTH_PAGES);
+
+	// At most two iterations with current sizes: all 1600 lanes clear once; the first 81 clear a second texel to cover 41x41.
+	for (uint Index = BlockIndex * WATER_ATLAS_THREADS_PER_GROUP + GroupThreadID; Index < WATER_NORMALS_DISPLACEMENT_PAGE_RES * WATER_NORMALS_DISPLACEMENT_PAGE_RES; Index += LanesPerPage)
+	{
+		OutDisplacement[PageOrigin + uint2(Index % WATER_NORMALS_DISPLACEMENT_PAGE_RES, Index / WATER_NORMALS_DISPLACEMENT_PAGE_RES)] = 0;
+	}
+}

@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "WaterWaves.h"
 #include "Inputs/IWaterInput.h"
+#include "Inputs/Components/WaterInputWavesComponent.h"
 #include "Templates/Function.h"
 #include "UObject/Object.h"
 
@@ -25,4 +27,33 @@ public:
 
 	/** Optional proxy factory for publication tests without production input components. */
 	TFunction<FWaterInputProxy*()> ProxyFactory;
+};
+
+/** Wave-source fixture for testing proxy creation without a concrete wave generator. */
+UCLASS(Transient, Hidden, HideDropdown, NotBlueprintable)
+class UWaterGenerationTestWaves : public UWaterWaves
+{
+	GENERATED_BODY()
+
+public:
+	virtual FWaterInputWavesProxy* CreateRenderProxy() const override { return ProxyFactory ? ProxyFactory() : nullptr; }
+	virtual float GetMaxWaveHeight() const override { return 50.0f; }
+	virtual float GetWaveHeightAtPosition(const FVector&, float, float, FVector& OutNormal) const override { OutNormal = FVector::UpVector; return 0.0f; }
+	virtual float GetSimpleWaveHeightAtPosition(const FVector&, float, float) const override { return 0.0f; }
+	virtual float GetWaveAttenuationFactor(const FVector&, float, float) const override { return 1.0f; }
+
+	TFunction<FWaterInputWavesProxy*()> ProxyFactory;
+};
+
+/** Exposes authored settings to component tests without adding production setters. */
+UCLASS(Transient, Hidden, HideDropdown, NotBlueprintable)
+class UWaterGenerationTestWavesComponent : public UWaterInputWavesComponent
+{
+	GENERATED_BODY()
+
+public:
+	void SetTestWaves(UWaterWavesBase* InWaves) { SetWaterWaves(InWaves); }
+	void SetTestWeight(float InWeight) { SetWeight(InWeight); }
+	void SetTestActive(bool bInActive) { bActive = bInActive; }
+	FWaterInputDirectionSettings& GetTestDirection() { return WaveDirection; }
 };

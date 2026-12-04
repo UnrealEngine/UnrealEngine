@@ -2,8 +2,10 @@
 
 #include "WaterBodyManager.h"
 #include "WaterBodyComponent.h"
+#include "WaterInputsSubsystem.h"
 #include "WaterSubsystem.h"
 #include "WaterViewExtension.h"
+#include "Engine/World.h"
 
 void FWaterBodyManager::Initialize(UWorld* World)
 {
@@ -25,6 +27,12 @@ int32 FWaterBodyManager::AddWaterBodyComponent(UWaterBodyComponent* InWaterBodyC
 	RequestWaveDataRebuild();
 	int32 LowestFreeIndex = 0;
 	const int32 WaterIndex = WaterBodyComponents.EmplaceAtLowestFreeIndex(LowestFreeIndex, InWaterBodyComponent);
+
+	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(InWaterBodyComponent->GetWorld()))
+	{
+		InputsSubsystem->DirtyRenderState();
+	}
+
 	OnWaterBodyAdded.Broadcast(InWaterBodyComponent);
 	return WaterIndex;
 }
@@ -33,6 +41,12 @@ void FWaterBodyManager::RemoveWaterBodyComponent(UWaterBodyComponent* InWaterBod
 {
 	RequestWaveDataRebuild();
 	WaterBodyComponents.RemoveAt(InWaterBodyComponent->GetWaterBodyIndex());
+
+	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(InWaterBodyComponent->GetWorld()))
+	{
+		InputsSubsystem->DirtyRenderState();
+	}
+
 	OnWaterBodyRemoved.Broadcast(InWaterBodyComponent);
 }
 

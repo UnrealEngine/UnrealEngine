@@ -8,6 +8,8 @@
 #include "RHIGlobals.h"
 #include "WaterModule.h"
 
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FWaterInputUniformParameters, "WaterInput");
+
 namespace WaterAtlasLayout
 {
 	// Formula: PageResUsable = ScreenWidth / (PixelsPerTexel * ClipmapRes * tan(FovH/2))
@@ -83,20 +85,36 @@ namespace WaterAtlasLayout
 		}
 
 		// RHI capabilities are fixed for the process. Do not cache before RHI initialization.
-		static const bool bFormatsSupported = []()
+		static const bool bDisplacementSupported = []()
 		{
-			const bool bDisplacementSupported = IsAtlasFormatSupported(DisplacementAtlasFormat);
-			const bool bNormalsSupported = IsAtlasFormatSupported(NormalsAtlasFormat);
-			if (!bDisplacementSupported || !bNormalsSupported)
+			const bool bSupported = IsAtlasFormatSupported(DisplacementAtlasFormat);
+			if (!bSupported)
 			{
-				UE_LOGF(LogWater, Warning, "Water atlases disabled: required typed UAV capabilities are unavailable (PF_FloatRGBA load/store: %d, PF_A2B10G10R10 store: %d).",
-					bDisplacementSupported, bNormalsSupported);
+				UE_LOGF(LogWater, Warning, "Water atlases disabled: PF_FloatRGBA typed UAV load/store support is unavailable.");
 			}
-			
-			return bDisplacementSupported && bNormalsSupported;
+
+			return bSupported;
 		}();
 
-		return bFormatsSupported;
+		if (!bDisplacementSupported || !AreNormalsPagesEnabled())
+		{
+			return bDisplacementSupported;
+		}
+
+		static const bool bNormalsFormatsSupported = []()
+		{
+			const bool bNormalsSupported = IsAtlasFormatSupported(NormalsAtlasFormat);
+			const bool bNormalsDisplacementSupported = IsAtlasFormatSupported(NormalsDisplacementFormat);
+			if (!bNormalsSupported || !bNormalsDisplacementSupported)
+			{
+				UE_LOGF(LogWater, Warning, "Water atlases disabled while normals pages are enabled: required typed UAV capabilities are unavailable (PF_A2B10G10R10 store: %d, PF_R32G32_UINT load/store: %d).",
+					bNormalsSupported, bNormalsDisplacementSupported);
+			}
+			
+			return bNormalsSupported && bNormalsDisplacementSupported;
+		}();
+
+		return bNormalsFormatsSupported;
 	}
 
 	bool AreNormalsPagesEnabled()
@@ -372,4 +390,10 @@ void SetWaterLadderGridAnchorParameters(FWaterLadderGridAnchorParameters& OutPar
 	}
 
 	OutParameters.InLadderObserverTranslated = FVector4f(InGridAnchors.ObserverTranslatedSpace.X, InGridAnchors.ObserverTranslatedSpace.Y, (float)InGridAnchors.NumLODs, 0.0f);
+}
+
+const FWaterZoneStaticInfo& FWaterStaticInfoData::GetZone(int32 InZoneIndex) const
+{
+	static const FWaterZoneStaticInfo NotReady;
+	return Zones.IsValidIndex(InZoneIndex) ? Zones[InZoneIndex] : NotReady;
 }

@@ -1,0 +1,50 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "WaterWaves.h"
+#include "Inputs/WaterInputDirectionSettings.h"
+#include "Inputs/Components/WaterInputBoundedComponent.h"
+
+#include "WaterInputWavesComponent.generated.h"
+
+class FWaterInputWavesProxy;
+
+UCLASS(ClassGroup = (Water), meta = (BlueprintSpawnableComponent))
+class UWaterInputWavesComponent
+	: public UWaterInputBoundedComponent
+{
+	GENERATED_BODY()
+
+public:
+	/** Changes the source and refreshes the registered input on the next publication update. */
+	UFUNCTION(BlueprintSetter, Category = "Waves")
+	WATER_API void SetWaterWaves(UWaterWavesBase* InWaterWaves);
+
+protected:
+	// Begin IWaterInput interface
+	virtual bool IsReady() const override;
+	virtual FWaterInputProxy* CreateWaterInputProxy() const override;
+	// End IWaterInput interface
+
+	virtual FFloatInterval GetDisplacementZRange() const override;
+
+#if WITH_EDITOR
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+
+	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	void RegisterOnUpdateWavesData(bool bRegister);
+
+	void OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType);
+#endif
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetWaterWaves, Instanced, Interp, Category = "Waves", DisplayName = "Waves Source")
+	TObjectPtr<UWaterWavesBase> WaterWaves = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Waves", meta = (ShowOnlyInnerProperties))
+	FWaterInputDirectionSettings WaveDirection;
+};

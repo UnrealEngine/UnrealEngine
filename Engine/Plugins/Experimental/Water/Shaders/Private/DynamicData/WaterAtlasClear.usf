@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Zeroes the resident pages of the shape atlas. Dispatched indirectly off the page-pool counter, so only allocated pages are touched.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Plugin/Water/Shared/WaterViewDataDefinitions.h"
+
+RWTexture2D<half4> OutAtlas;
+
+uint InPageResTotal;
+uint InAtlasPageCapacity;
+Buffer<uint> InAtlasPageCounter;
+uint2 InDispatchDimensionLimit;
+RWBuffer<uint> OutDispatchArgs;
+
+// Keep the allocation counter unchanged: diagnostics need demand, including pages beyond capacity.
+[numthreads(1, 1, 1)]
+void BuildArgsCS()
+{
+	const uint PageCount = min(InAtlasPageCounter[0], InAtlasPageCapacity);
+	const uint PageGroups = InPageResTotal / WATER_ATLAS_BLOCK_SIZE;
+	const uint3 GroupCount = GetGroupCountWrapped(PageCount * PageGroups * PageGroups, InDispatchDimensionLimit);
+	OutDispatchArgs[0] = GroupCount.x;
+	OutDispatchArgs[1] = GroupCount.y;
+	OutDispatchArgs[2] = GroupCount.z;
+}
+
+[numthreads(WATER_ATLAS_THREADS_PER_GROUP, 1, 1)]
+void MainCS(const uint3 GroupID : SV_GroupID, const uint GroupThreadID : SV_GroupThreadID)
+{
+	const uint PageGroups = InPageResTotal / WATER_ATLAS_BLOCK_SIZE;
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupID);
+	const uint PageIndex = GroupIndex / (PageGroups * PageGroups);
+	if (PageIndex >= min(InAtlasPageCounter[0], InAtlasPageCapacity))
+	{
+		return;
+	}
+
+	// Remap the linear thread group onto a square texel block within its page.
+	const int2 CoordWithinBlock = int2(GroupThreadID % WATER_ATLAS_BLOCK_SIZE, GroupThreadID / WATER_ATLAS_BLOCK_SIZE);
+	const uint BlockIndex = GroupIndex % (PageGroups * PageGroups);
+	const int2 BlockCoords = int2(BlockIndex % PageGroups, BlockIndex / PageGroups);
+	const int2 CoordWithinTile = WATER_ATLAS_BLOCK_SIZE * BlockCoords + CoordWithinBlock;
+
+	const uint2 OutputCoords = InPageResTotal * uint2((PageIndex % WATER_ATLAS_WIDTH_PAGES), PageIndex / WATER_ATLAS_WIDTH_PAGES) + CoordWithinTile;
+
+	OutAtlas[OutputCoords] = 0;
+}

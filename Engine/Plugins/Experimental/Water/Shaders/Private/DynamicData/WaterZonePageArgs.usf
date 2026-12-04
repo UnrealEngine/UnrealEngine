@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Converts resident-page counters into candidate dispatch arguments, reused by every input in the zone.
+
+#include "/Engine/Private/Common.ush"
+#include "/Plugin/Water/Shared/WaterViewDataDefinitions.h"
+
+// The atlas's per-zone page counters ([ZoneIndex]); raw atomics, so they can exceed capacity on pool overflow.
+Buffer<uint> InZonePageCount;
+uint InAtlasPageCapacity;
+// .x = 1 for zones with inputs, 0 otherwise.
+uint4 InZoneNumInputs[WATER_MAX_ZONES];
+
+// [ZoneIndex * 3 + {0, 1, 2}] = (GroupsX, 1, 1).
+RWBuffer<uint> OutZoneInputCullArgs;
+
+[numthreads(WATER_MAX_ZONES, 1, 1)]
+void MainCS(uint ZoneIndex : SV_DispatchThreadID)
+{
+	if (ZoneIndex >= WATER_MAX_ZONES)
+	{
+		return;
+	}
+
+	const uint NumPages = min(InZonePageCount[ZoneIndex], InAtlasPageCapacity);
+	const uint NumThreads = NumPages * InZoneNumInputs[ZoneIndex].x;
+
+	OutZoneInputCullArgs[ZoneIndex * 3 + 0] = (NumThreads + 63u) / 64u;
+	OutZoneInputCullArgs[ZoneIndex * 3 + 1] = 1u;
+	OutZoneInputCullArgs[ZoneIndex * 3 + 2] = 1u;
+}

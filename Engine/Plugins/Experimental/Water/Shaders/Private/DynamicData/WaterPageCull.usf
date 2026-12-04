@@ -14,8 +14,6 @@ uint  InMaxTheoreticalPageCount;
 // Per zone slot: .xy = Z range (MinZ, MaxZ) unioned across that zone's water inputs, translated world space.
 // Used to position the per-tile cull AABB at the zone's water surface band rather than world Z = 0.
 float4 InZoneBoundsZViewRelative[WATER_MAX_ZONES];
-// Max horizontal displacement (cm) of any surface point from its undisplaced position; pads the cull AABB so waves pulled into view from just outside a page aren't culled.
-float InMaxHorizontalDisplacement;
 
 // Per-LOD grid anchors of the culled ladder.
 float4 InLadderGridAnchors[WATER_MAX_ANCHOR_LODS];

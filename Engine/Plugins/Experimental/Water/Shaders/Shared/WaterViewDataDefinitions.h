@@ -44,6 +44,7 @@
 // sampled by the PS for shading normals. Kind identifies the owning atlas (each has its own hash table, so it is not part of the hash key); it is stamped into the payload for debug self-description.
 #define WATER_PAGE_KIND_SHAPE   0u
 #define WATER_PAGE_KIND_NORMALS 1u
+#define WATER_PAGE_KIND_COUNT   2u
 
 // Upper bound on water info slices (one per local player view).
 #define WATER_INFO_MAX_SLICES 4

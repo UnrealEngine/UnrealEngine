@@ -29,6 +29,8 @@ uint  InNumZones;
 uint4 InZoneIndices[WATER_MAX_ZONES];
 // Per-slot XY AABB (MinX, MinY, MaxX, MaxY) of the slot zone's water inputs, translated world space. Pages outside it are skipped.
 float4 InZoneBoundsTranslatedXY[WATER_MAX_ZONES];
+// Shared conservative XY margin for page culling and page-versus-zone overlap.
+float InMaxHorizontalDisplacement;
 
 // Destination atlas's per-zone page counters ([ZoneIndex]) and page lists ([ZoneIndex * InZonePageListStride + Slot] = atlas page index).
 RWBuffer<uint> OutZonePageCount;
@@ -40,7 +42,7 @@ bool WaterPageOverlapsZoneBounds(FWaterAtlasPageData InPageData, uint InZoneSlot
 {
 	const float4 Bounds = InZoneBoundsTranslatedXY[InZoneSlot];
 	const float2 PageCenter = InPageData.PositionXYTranslatedSpace;
-	const float PageHalfExtent = InPageData.PageScale * 0.5;
+	const float PageHalfExtent = InPageData.PageScale * 0.5 + InMaxHorizontalDisplacement;
 	return !(PageCenter.x + PageHalfExtent < Bounds.x || PageCenter.x - PageHalfExtent > Bounds.z || PageCenter.y + PageHalfExtent < Bounds.y || PageCenter.y - PageHalfExtent > Bounds.w);
 }
 

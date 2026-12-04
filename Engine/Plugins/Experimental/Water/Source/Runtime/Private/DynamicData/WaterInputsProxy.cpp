@@ -76,6 +76,23 @@ void FWaterInputsProxy::BuildInputLists(TConstArrayView<const FWaterInputProxy*>
 		});
 	}
 
+	RefreshInputBounds();
+}
+
+void FWaterInputsProxy::RefreshInputBounds() const
+{
+	if (bInputListsDirty)
+	{
+		SortInputs();
+		return;
+	}
+
+	if (!ensureMsgf(InputConsumptionDepth == 0, TEXT("Cannot rebuild water input lists while they are in use.")))
+	{
+		return;
+	}
+
+	DisplacementInputs.Initialize(GetInputs(GetWaterStageTypeId<FWaterStageDisplacement>()));
 }
 
 struct FWaterInputRegistration::FState

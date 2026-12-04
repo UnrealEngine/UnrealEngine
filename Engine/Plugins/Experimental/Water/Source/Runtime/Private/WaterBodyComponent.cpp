@@ -16,12 +16,14 @@
 #include "WaterBodyExclusionVolume.h"
 #include "WaterBodyIslandActor.h"
 #include "WaterEditorServices.h"
+#include "WaterInputsSubsystem.h"
 #include "WaterSplineComponent.h"
 #include "WaterRuntimeSettings.h"
 #include "WaterUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "WaterMeshComponent.h"
 #include "WaterVersion.h"
 #include "Misc/UObjectToken.h"
@@ -1636,6 +1638,15 @@ void UWaterBodyComponent::UpdateAll(const FOnWaterBodyChangedParams& InParams)
 
 	// Always update the visibility, since it might change based on CVars and there's a transient boolean (bIsComponent
 	UpdateVisibility();
+
+	if (bShapeOrPositionChanged)
+	{
+		if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(GetWorld()))
+		{
+			// Input bounds include the combined surface-height range of all water bodies.
+			InputsSubsystem->DirtyRenderState();
+		}
+	}
 }
 
 void UWaterBodyComponent::OnPostRegisterAllComponents()

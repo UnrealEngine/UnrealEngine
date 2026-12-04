@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "DynamicData/WaterStageDisplacement.h"
 #include "Inputs/WaterInputRegistration.h"
 #include "Templates/SharedPointer.h"
 
@@ -21,6 +22,12 @@ public:
 
 	/** Borrow all registered inputs in registration order, rebuilding derived lists if dirty. */
 	TConstArrayView<const FWaterInputProxy*> GetAllInputs() const { SortInputs(); return AllInputs; }
+
+	/** Borrow displacement inputs and cached culling bounds, rebuilding if membership changed. */
+	const FWaterStageDisplacement::FInputList& GetDisplacementInputs() const { SortInputs(); return DisplacementInputs; }
+
+	/** Refresh culling bounds after changing inputs' bounds or zones. Requires no active generation. */
+	void RefreshInputBounds() const;
 
 	/** Register outside input consumption; the returned handle owns removal. SortOrder preserves ordering across replacement. */
 	[[nodiscard]] FWaterInputHandle RegisterInput(TSharedRef<FWaterInputProxy> Input, uint64 SortOrder = MAX_uint64);
@@ -58,4 +65,7 @@ private:
 	TArray<uint64, TInlineAllocator<4>> PendingRemovals;
 	mutable TArray<const FWaterInputProxy*> AllInputs;
 	mutable TMap<FWaterStageTypeId, TArray<const FWaterInputProxy*>> StageInputs;
+
+	/** Cached displacement bounds; refreshed separately from compositing order. */
+	mutable FWaterStageDisplacement::FInputList DisplacementInputs;
 };

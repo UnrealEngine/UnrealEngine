@@ -140,6 +140,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FWaterPageCullCommonParameters, )
 	SHADER_PARAMETER(uint32, InNumZones)
 	SHADER_PARAMETER_ARRAY(FUintVector4, InZoneIndices, [WATER_MAX_ZONES])
 	SHADER_PARAMETER_ARRAY(FVector4f, InZoneBoundsTranslatedXY, [WATER_MAX_ZONES])
+	SHADER_PARAMETER(float, InMaxHorizontalDisplacement)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutZonePageCount)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutZonePageList)
 	SHADER_PARAMETER(uint32, InZonePageListStride)
@@ -157,7 +158,6 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FWaterPageCullCommonParameters, Common)
 		SHADER_PARAMETER(uint32, InMaxTheoreticalPageCount)
 		SHADER_PARAMETER_ARRAY(FVector4f, InZoneBoundsZViewRelative, [WATER_MAX_ZONES])
-		SHADER_PARAMETER(float, InMaxHorizontalDisplacement)
 	END_SHADER_PARAMETER_STRUCT()
 
 };
@@ -233,6 +233,7 @@ static void SetPageCullCommonParameters(
 	OutCommon.OutAtlasPageToSlot = InAtlasData.AtlasPageToSlotUAV;
 	OutCommon.HashTableSize = InAtlasData.GetHashTableSize();
 	OutCommon.InAtlasPageCapacity = InAtlasData.AtlasPageCapacity;
+	OutCommon.InMaxHorizontalDisplacement = WaterDisplacementBounds::GetMaxHorizontalDisplacement();
 
 	const FVector3d PreViewTranslation = InView.ViewMatrices.GetPreViewTranslation();
 
@@ -682,8 +683,6 @@ void FWaterDataAtlasStorage::PopulatePagesForView_RenderThread(FRDGBuilder& InGr
 				? FVector4f((float)(Bounds.Min.Z + PreViewTranslation.Z), (float)(Bounds.Max.Z + PreViewTranslation.Z), 0.0f, 0.0f)
 				: FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		}
-
-		PassParameters->InMaxHorizontalDisplacement = WaterDisplacementBounds::GetMaxHorizontalDisplacement();
 
 		TShaderMapRef<FWaterPageCullCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("WaterPageCull(View: %i, Zones: %d)", InView.PrimaryViewIndex, NumZones), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCount(InAtlasData.GetMaxTheoreticalPageCount() * (uint32)NumZones, 64));

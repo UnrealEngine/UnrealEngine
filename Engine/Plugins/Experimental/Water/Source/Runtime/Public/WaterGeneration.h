@@ -27,6 +27,8 @@ class FWaterInputsProxy;
 class FWaterSceneExtension;
 class IWaterRenderStage;
 class FWaterSceneParameters;
+struct FWaterStaticInfoData;
+struct FWaterAtlasViewParams;
 
 /** Identifies one registration request, independently of its stage type. Default construction produces an invalid handle. */
 class FWaterStageRegistrationHandle
@@ -49,6 +51,12 @@ private:
 };
 
 
+namespace WaterStageOrder
+{
+	// Lower orders run first; values do not identify stage types.
+	inline constexpr int32 Displacement = 1000;
+}
+
 /** Per-view zone visibility supplied by renderer integrations. */
 struct FWaterZoneViewVisibility
 {
@@ -69,7 +77,19 @@ public:
 	TConstArrayView<const FSceneView*> GetWriterViews() const { return WriterViews; }
 
 	/** Water time snapshotted on the game thread before this family. */
-	float GetTime() const { return Time; }
+	WATER_API float GetTime() const;
+
+	/** Observer parameters in GetWriterViews() order, including each view's water height. */
+	TConstArrayView<FWaterAtlasViewParams> GetViewParams() const { return ViewParams; }
+
+	/** Static zone data borrowed for this hook; supplied by the caller. */
+	const FWaterStaticInfoData& GetStaticInfo() const { return StaticInfo; }
+
+	/** Read-only access to the input manager and its cached displacement bounds. */
+	TSharedPtr<const FWaterInputsProxy> GetInputsProxy() const { return Inputs; }
+
+	/** Preparation only, after updating registered inputs' bounds or zones. */
+	WATER_API void RefreshInputBounds() const;
 
 	/** Borrow inputs in compositing order. During preparation, reacquire after registration changes; during generation, valid until the hook ends. */
 	template <typename StageType>
@@ -90,14 +110,18 @@ private:
 	WATER_API IWaterRenderStage* FindStageByType(FWaterStageTypeId StageType) const;
 	WATER_API TConstArrayView<const FWaterInputProxy*> GetInputsByType(FWaterStageTypeId StageType) const;
 
-	FWaterGenerationContext(TConstArrayView<const FSceneView*> InWriterViews, float InTime,
+	FWaterGenerationContext(TConstArrayView<const FSceneView*> InWriterViews, const FWaterStaticInfoData& InStaticInfo,
+		TConstArrayView<FWaterAtlasViewParams> InViewParams,
 		TSharedPtr<FWaterInputsProxy> InInputs, FWaterSceneExtension& InScene, EPhase InPhase);
 
 	/** Borrowed from this family's renderer. */
 	TConstArrayView<const FSceneView*> WriterViews;
 
-	/** Game-thread time for this family. */
-	float Time = 0.0f;
+	/** Parameters parallel to WriterViews, borrowed for this hook. */
+	TConstArrayView<FWaterAtlasViewParams> ViewParams;
+
+	/** Zone resources and water time borrowed for this hook. */
+	const FWaterStaticInfoData& StaticInfo;
 
 	/** Retains the input manager while its lists are consumed. */
 	TSharedPtr<FWaterInputsProxy> Inputs;

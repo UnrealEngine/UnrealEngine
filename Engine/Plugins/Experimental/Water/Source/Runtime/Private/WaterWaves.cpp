@@ -271,3 +271,18 @@ void UWaterWavesAssetReference::RegisterOnUpdateWavesAssetData(UWaterWavesAsset*
 	}
 }
 #endif // WITH_EDITOR
+
+FWaterInputWavesProxy* UWaterWavesBase::CreateRenderProxy() const
+{
+	return nullptr;
+}
+
+FWaterInputWavesProxy* UWaterWavesAsset::CreateRenderProxy() const
+{
+	return WaterWaves ? WaterWaves->CreateRenderProxy() : nullptr;
+}
+
+FWaterInputWavesProxy* UWaterWavesAssetReference::CreateRenderProxy() const
+{
+	return WaterWavesAsset ? WaterWavesAsset->CreateRenderProxy() : nullptr;
+}

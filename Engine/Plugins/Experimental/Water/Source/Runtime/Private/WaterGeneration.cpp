@@ -5,17 +5,21 @@
 #include "RenderingThread.h"
 #include "WaterRenderStageRegistry.h"
 #include "WaterSceneExtension.h"
+#include "DynamicData/WaterDataAtlasTypes.h"
 #include "DynamicData/WaterInputsProxy.h"
 
-FWaterGenerationContext::FWaterGenerationContext(TConstArrayView<const FSceneView*> InWriterViews, float InTime,
+FWaterGenerationContext::FWaterGenerationContext(TConstArrayView<const FSceneView*> InWriterViews, const FWaterStaticInfoData& InStaticInfo,
+	TConstArrayView<FWaterAtlasViewParams> InViewParams,
 	TSharedPtr<FWaterInputsProxy> InInputs, FWaterSceneExtension& InScene, EPhase InPhase)
 	: WriterViews(InWriterViews)
-	, Time(InTime)
+	, ViewParams(InViewParams)
+	, StaticInfo(InStaticInfo)
 	, Inputs(MoveTemp(InInputs))
 	, Scene(InScene)
 	, Phase(InPhase)
 {
 	check(IsInRenderingThread());
+	check(ViewParams.Num() == WriterViews.Num());
 	if (Phase == EPhase::Generate && Inputs)
 	{
 		Inputs->BeginInputConsumption();
@@ -77,3 +81,16 @@ FWaterStageRegistrationHandle WaterGeneration::Private::RegisterStageInstance(FS
 	return Handle;
 }
 
+float FWaterGenerationContext::GetTime() const
+{
+	return StaticInfo.Global.Time;
+}
+
+void FWaterGenerationContext::RefreshInputBounds() const
+{
+	check(IsInRenderingThread());
+	if (ensureMsgf(Phase == EPhase::Prepare, TEXT("Water input bounds can only be refreshed during preparation.")))
+	{
+		Inputs->RefreshInputBounds();
+	}
+}

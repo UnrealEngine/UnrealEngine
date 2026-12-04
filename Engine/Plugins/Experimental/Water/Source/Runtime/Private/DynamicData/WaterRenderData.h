@@ -24,6 +24,7 @@ namespace WaterAtlasLayout
 {
 	static constexpr EPixelFormat DisplacementAtlasFormat = PF_FloatRGBA;
 	static constexpr EPixelFormat NormalsAtlasFormat = PF_A2B10G10R10;
+	static constexpr EPixelFormat NormalsDisplacementFormat = PF_R32G32_UINT;
 
 	// Requires an initialized RHI. Displacement compositing needs typed UAV loads/stores; resolved normals only need stores.
 	bool IsAtlasFormatSupported(EPixelFormat InFormat);
@@ -166,7 +167,7 @@ namespace WaterAtlasLayout
 	// Compute current allocation params from CVars + observer-set worst cases.
 	FWaterDataAtlasParams ComputeCurrentAtlasParams(float MaxScreenWidth, float MaxTanHalfFovH, int32 NumViews, float MinShapeTexelSize, float LOD0Distance, int32 GeometryMaxLOD, float ZoneOverlapScale);
 
-	// Returns true when requested by r.Water.Atlas.Enable and both atlas formats are supported.
+	// Requires displacement-format support; normals formats are required only while normals pages are enabled.
 	bool IsAtlasEnabled();
 
 	// Normals-page toggle, enables/disables the whole normals ladder.
@@ -300,6 +301,24 @@ struct FWaterZoneStaticInfo
 	FVector2f HeightExtents = FVector2f::ZeroVector;
 };
 
+// Frame-global static info, independent of zones.
+struct FWaterGlobalStaticInfo
+{
+	float Time = 0.0f;
+};
+
+// Static water info supplied by the caller for this generation. No zone lookup or publication is performed here.
+struct FWaterStaticInfoData
+{
+	FWaterGlobalStaticInfo Global;
+
+	/** Indexed by zone index; absent or unavailable zones have no texture. */
+	TArray<FWaterZoneStaticInfo, TInlineAllocator<4>> Zones;
+
+	/** Returns an empty entry for invalid or unknown zone indices. */
+	WATER_API const FWaterZoneStaticInfo& GetZone(int32 InZoneIndex) const;
+};
+
 /** Per-frame CPU data for culling water inputs before generation. */
 struct FWaterInputsCullData
 {
@@ -342,4 +361,72 @@ struct FWaterInputsCullData
 		RequestPageExtent = 0.0;
 		bEnabled = true;
 	}
+};
+
+// Displacement-only band routing uniform buffer ("WaterInput" in HLSL). Created by
+// FWaterInputProxy::CreateWaterInputUniformBuffer.
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FWaterInputUniformParameters, WATER_API)
+	// 1 when the current dispatch writes normals pages.
+	SHADER_PARAMETER(uint32, IsNormalsBand)
+	SHADER_PARAMETER(float, ShapeRing0TexelSize)
+	// Usable texels per page for the current dispatch's page kind (total minus gutter).
+	SHADER_PARAMETER(uint32, PageResUsable)
+	// Grid anchors of the dispatched kind's ladder.
+	SHADER_PARAMETER_ARRAY(FVector4f, LadderGridAnchors, [WATER_MAX_ANCHOR_LODS])
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+// Displacement dispatch view built by FWaterStageDisplacement and passed to inputs by const reference.
+// Atlas resources, page lists and phase selection belong to that generation invocation; inputs must not retain this view.
+// TODO: Support hardware (raster) and software (compute) blending behind a shared compositing abstraction.
+// Inputs should produce contributions and explicit blend operations rather than access atlas UAVs directly.
+// Hardware normal blending may require a different representation and a resolve pass.
+struct FWaterInputGenerateData
+{
+	FWaterDataAtlasData ShapeAtlasData;
+
+	// Set when the normals atlas is active this frame.
+	TOptional<FWaterDataAtlasData> NormalsAtlasData;
+
+	FRDGBufferRef GenerateArgsBuffer = nullptr;
+
+	FRDGBufferRef PageIndicesPerInput = nullptr;
+	FRDGBufferSRVRef PageIndicesPerInputSRV = nullptr;
+
+	// Stride of one (input, kind) page list in PageIndicesPerInput: the larger of the two atlases' page capacities, so either kind's list fits at any slot.
+	uint32 PageListStride = 0;
+
+	// Page list / indirect args slot for the current dispatch: InputIndex * 2 + page kind.
+	uint32 PageListIndex = (uint32)-1;
+
+	// Per-frame weight for the current dispatch's input; applied on top of the input's own authored Weight.
+	float InputWeight = 1.0f;
+
+	// Page kind being dispatched.
+	EWaterPageKind PageKind = EWaterPageKind::Shape;
+
+	bool IsNormalsPhase() const { return PageKind == EWaterPageKind::Normals; }
+
+	// Atlas the current phase's page lists and writes target; the normals phase only runs when NormalsAtlasData is set.
+	const FWaterDataAtlasData& GetAtlasData() const { return IsNormalsPhase() ? NormalsAtlasData.GetValue() : ShapeAtlasData; }
+
+	// Selects the page list / indirect-args slot for InInputIndex in the current page kind's phase.
+	void SetPageListForInput(uint32 InInputIndex) { PageListIndex = InInputIndex * WATER_PAGE_KIND_COUNT + (uint32)PageKind; }
+
+	// Usable (non-gutter) page resolution of the atlas the current phase writes.
+	uint32 GetPageResUsable() const { return GetAtlasData().UsableRes; }
+
+	// Shader flag: whether this dispatch writes the normals band.
+	uint32 GetIsNormalsBand() const { return IsNormalsPhase() ? 1u : 0u; }
+
+	// Pages per ring side of the ladder the current phase writes.
+	float GetPageLadderClipmapRes() const { return (float)GetAtlasData().Ladder.ClipmapRes; }
+
+	uint32 MaxTotalPageIndices = 0;
+
+	// Output texture pair for the current dispatch; a transient dummy stands in for whichever the phase does not write.
+	// Shape phase writes the shape atlas; normals phase writes the composed-displacement scratch.
+	FRDGTextureUAVRef OutDisplacementsUAV = nullptr;
+
+	// Always-tracked (never skip-barrier) variant of OutDisplacementsUAV, for inputs whose successive dispatches must barrier against each other.
+	FRDGTextureUAVRef OutDisplacementsTrackedUAV = nullptr;
 };

@@ -18,6 +18,8 @@
 
 class FRDGBuilder;
 class FWaterInputBoundsParameters;
+class FWaterInputUniformParameters;
+struct FWaterInputGenerateData;
 struct FWaterInputTileCullData;
 
 
@@ -55,6 +57,9 @@ public:
 
 	/** True when this input blends with previously composited content instead of overwriting it. */
 	virtual bool UsesBlend(FWaterStageTypeId StageType) const = 0;
+
+	/** True if this input also contributes to the complete displacement surface used to resolve normals pages. */
+	virtual bool AffectsNormalsPages() const { return false; }
 
 	/** Short type name for input diagnostics. */
 	virtual const TCHAR* GetInputTypeName() const { return TEXT("Input"); }
@@ -103,6 +108,9 @@ public:
 
 	/** Shared footprint parameters. Use the same translation as the target's texel-to-world mapping. */
 	WATER_API TRDGUniformBufferRef<FWaterInputBoundsParameters> CreateWaterInputBoundsUniformBuffer(FRDGBuilder& InGraphBuilder, const FVector& InPreViewTranslation, float InInputWeight) const;
+
+	/** Displacement page routing parameters for the current generation phase. */
+	WATER_API TRDGUniformBufferRef<FWaterInputUniformParameters> CreateWaterInputUniformBuffer(FRDGBuilder& InGraphBuilder, const FWaterInputGenerateData& InGenerateData) const;
 
 public:
 	/** How the input's write footprint and weight falloff are defined. Set by the owning component; only

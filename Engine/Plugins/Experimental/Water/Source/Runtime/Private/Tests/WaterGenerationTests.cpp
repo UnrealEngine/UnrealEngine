@@ -6,22 +6,30 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GenerateMips.h"
+#include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "SceneView.h"
+#include "ShaderCompilerCore.h"
 #include "RHIGPUReadback.h"
 #include "WaterGeneration.h"
+#include "WaterBodyCustomActor.h"
+#include "WaterBodyOceanActor.h"
+#include "WaterBodyOceanComponent.h"
+#include "WaterSplineComponent.h"
 #include "WaterInputsSubsystem.h"
 #include "WaterMeshComponent.h"
 #include "WaterRenderStageRegistry.h"
 #include "WaterSceneExtension.h"
+#include "WaterSubsystem.h"
 #include "WaterZoneActor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Components/BoxComponent.h"
 #include "Containers/Array.h"
 #include "DynamicData/WaterInputsProxy.h"
+#include "DynamicData/WaterInputWavesProxy.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -94,6 +102,20 @@ namespace WaterGenerationTests
 		virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override { return {}; }
 		virtual bool UsesBlend(FWaterStageTypeId) const override { return false; }
 		virtual void Generate_RenderThread(FRDGBuilder&, const FWaterInputDispatchData&) const override {}
+	};
+
+	class FComponentWavesProxy final : public FWaterInputWavesProxy
+	{
+	public:
+		virtual void Generate_RenderThread(FRDGBuilder&, const FWaterInputDispatchData&) const override {}
+		const FVector& GetTestCenter() const { return Center; }
+		bool IsTestDirectionFlipped() const { return bFlipDirection; }
+	};
+
+	class FDisplacementInput final : public FTileCullInput
+	{
+	public:
+		virtual TConstArrayView<FWaterStageTypeId> GetSupportedStages() const override { return GetWaterStageTypes<FWaterStageDisplacement>(); }
 	};
 
 	struct FDenseTileCullResults
@@ -1551,7 +1573,7 @@ bool FWaterGenerationContextTest::RunTest(const FString& Parameters)
 	Extension->UpdateStages_GameThread(Update);
 	TestEqual(TEXT("GT updates begin before queued RT registration runs"), Results->GameThreadUpdates, 1);
 
-	ENQUEUE_RENDER_COMMAND(TestWaterGenerationContext)([Scene, Results](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(TestWaterGenerationContext)([Scene, Results](FRHICommandListImmediate& RHICmdList)
 	{
 		FWaterSceneExtension* RenderExtension = FWaterSceneExtension::Get(Scene);
 		if (RenderExtension == nullptr)
@@ -1559,10 +1581,12 @@ bool FWaterGenerationContextTest::RunTest(const FString& Parameters)
 			return;
 		}
 
+		FWaterStaticInfoData StaticInfo;
+		StaticInfo.Global.Time = 12.5f;
 		FWaterInputHandle InputHandle;
 		TWeakPtr<FInput> WeakInput;
 		{
-			FWaterGenerationContext Prepare({}, 12.5f, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Prepare);
+			FWaterGenerationContext Prepare({}, StaticInfo, {}, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Prepare);
 			Results->bFoundStage = Prepare.FindStage<FExecutionStage>() != nullptr;
 			TSharedRef<FInput> Input = MakeShared<FInput>(false);
 			WeakInput = Input;
@@ -1571,7 +1595,12 @@ bool FWaterGenerationContextTest::RunTest(const FString& Parameters)
 		}
 
 		{
-			FWaterGenerationContext Generate({}, 12.5f, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Generate);
+			FWaterGenerationContext Generate({}, StaticInfo, {}, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Generate);
+			FWaterStageDisplacement UnconfiguredStage;
+			FRDGBuilder GraphBuilder(RHICmdList);
+			UnconfiguredStage.Prepare_RenderThread(GraphBuilder, Generate);
+			UnconfiguredStage.Render_RenderThread(GraphBuilder, Generate, {});
+			GraphBuilder.Execute();
 			const TConstArrayView<const FWaterInputProxy*> Borrowed = Generate.GetInputs<FFirstStage>();
 			InputHandle.Reset();
 			Results->bTimeSnapshot = Generate.GetTime() == 12.5f;
@@ -1618,5 +1647,526 @@ bool FWaterFixedStepClockTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Subtraction round-off cannot create an extra step"), Clock.Accumulate(8, 1e-17, StepTime, 3), 0);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterWavesComponentTest, "Water.Generation.WavesComponent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FWaterWavesComponentTest::RunTest(const FString& Parameters)
+{
+	using namespace WaterGenerationTests;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (World == nullptr)
+	{
+		AddError(TEXT("Could not create test world."));
+		return false;
+	}
+
+	ON_SCOPE_EXIT { World->DestroyWorld(false); FlushRenderingCommands(); };
+	UWaterInputsSubsystem* Subsystem = World->GetSubsystem<UWaterInputsSubsystem>();
+	if (Subsystem == nullptr)
+	{
+		AddError(TEXT("Water input subsystem is required."));
+		return false;
+	}
+
+	AActor* Actor = World->SpawnActor<AActor>();
+	if (Actor == nullptr)
+	{
+		AddError(TEXT("Could not spawn input actor."));
+		return false;
+	}
+
+	UWaterGenerationTestWavesComponent* Component = NewObject<UWaterGenerationTestWavesComponent>(Actor);
+	Actor->SetRootComponent(Component);
+	Component->SetWorldLocation(FVector(100, 200, 5000));
+	Component->SetWorldScale3D(FVector(2, -3, 1));
+	IWaterInput* Input = Cast<IWaterInput>(Component);
+	if (Input == nullptr)
+	{
+		AddError(TEXT("Waves component must implement IWaterInput."));
+		return false;
+	}
+
+	TUniquePtr<FWaterInputProxy> MissingSource(Input->CreateWaterInputProxy());
+	TestFalse(TEXT("No wave source produces no proxy"), MissingSource.IsValid());
+	UWaterGenerationTestWaves* Waves = NewObject<UWaterGenerationTestWaves>(Component);
+	TSharedRef<int32> FactoryCalls = MakeShared<int32>(0);
+	TSharedRef<FComponentWavesProxy*> LastCreatedProxy = MakeShared<FComponentWavesProxy*>(nullptr);
+	Waves->ProxyFactory = [FactoryCalls, LastCreatedProxy]()
+	{
+		++FactoryCalls.Get();
+		FComponentWavesProxy* Proxy = new FComponentWavesProxy();
+		Proxy->SetWeight(0.5f);
+		LastCreatedProxy.Get() = Proxy;
+		return Proxy;
+	};
+	Component->SetTestWaves(Waves);
+	Component->SetTestWeight(0.4f);
+	Component->GetTestDirection().DirectionHeadingAngle = 90.0f;
+
+	TUniquePtr<FWaterInputProxy> Proxy(Input->CreateWaterInputProxy());
+	if (Proxy == nullptr)
+	{
+		AddError(TEXT("Supported wave source did not create a proxy."));
+		return false;
+	}
+
+	const FComponentWavesProxy& WaveProxy = static_cast<const FComponentWavesProxy&>(*Proxy);
+	TestEqual(TEXT("Component weight multiplies source weight"), Proxy->GetWeight(), 0.2f);
+	TestTrue(TEXT("Direction heading becomes a unit XY vector"), WaveProxy.Direction.Equals(FVector2f(0, 1), 1.e-6f));
+	TestEqual(TEXT("Radial center follows the component"), WaveProxy.GetTestCenter(), FVector(100, 200, 5000));
+	TestEqual(TEXT("Nonuniform radius scale stays conservative"), Proxy->GetBounds().Extents.X, 3000.0);
+	TestEqual(TEXT("Wave height bounds are independent of actor height"), Proxy->GetBoundsAABB().Min.Z, -50.0);
+	TestEqual(TEXT("Wave height upper bound"), Proxy->GetBoundsAABB().Max.Z, 50.0);
+	const TConstArrayView<FWaterStageTypeId> Stages = Proxy->GetSupportedStages();
+	TestTrue(TEXT("Wave proxies route only to displacement"), Stages.Num() == 1 && Stages[0] == GetWaterStageTypeId<FWaterStageDisplacement>());
+
+	Component->GetTestDirection().DirectionMode = EWaterWaveDirectionMode::Radial;
+	Component->GetTestDirection().bFlipDirection = true;
+	TUniquePtr<FWaterInputProxy> Radial(Input->CreateWaterInputProxy());
+	if (Radial == nullptr)
+	{
+		AddError(TEXT("Radial input did not create a proxy."));
+		return false;
+	}
+
+	TestTrue(TEXT("Radial direction flip reaches the proxy"), static_cast<FComponentWavesProxy&>(*Radial).IsTestDirectionFlipped());
+	Component->SetTestActive(false);
+	TUniquePtr<FWaterInputProxy> Inactive(Input->CreateWaterInputProxy());
+	TestFalse(TEXT("Inactive input produces no proxy"), Inactive.IsValid());
+	Component->SetTestActive(true);
+	Component->SetTestWeight(0.0f);
+	TUniquePtr<FWaterInputProxy> ZeroWeight(Input->CreateWaterInputProxy());
+	TestFalse(TEXT("Zero-weight input produces no proxy"), ZeroWeight.IsValid());
+	Component->SetTestWeight(1.0f);
+
+	UWaterWavesAsset* Asset = NewObject<UWaterWavesAsset>(Component);
+	Asset->SetWaterWaves(Waves);
+	UWaterWavesAssetReference* Reference = NewObject<UWaterWavesAssetReference>(Component);
+	Reference->SetWaterWavesAsset(Asset);
+	TUniquePtr<FWaterInputWavesProxy> Forwarded(Reference->CreateRenderProxy());
+	TestTrue(TEXT("Asset reference delegates proxy creation to its source"), Forwarded.IsValid());
+	Asset->SetWaterWaves(nullptr);
+	TUniquePtr<FWaterInputWavesProxy> EmptyAsset(Reference->CreateRenderProxy());
+	TestFalse(TEXT("Empty asset produces no proxy"), EmptyAsset.IsValid());
+
+	AWaterBodyCustom* CustomBody = World->SpawnActor<AWaterBodyCustom>();
+	if (CustomBody == nullptr)
+	{
+		AddError(TEXT("Could not spawn a custom water body."));
+		return false;
+	}
+
+	UWaterSplineComponent* WaterSpline = CustomBody->GetWaterSpline();
+	if (WaterSpline == nullptr)
+	{
+		AddError(TEXT("Custom water body must have a spline."));
+		return false;
+	}
+
+	WaterSpline->SetLocationAtSplinePoint(0, FVector(0, 0, 100), ESplineCoordinateSpace::World);
+	WaterSpline->SetLocationAtSplinePoint(1, FVector(1000, 0, 1000), ESplineCoordinateSpace::World);
+	const FBox SlopedBounds(Component->GetWaterInputBounds());
+	TestTrue(TEXT("Input bounds enclose sloped custom water surfaces and wave displacement"), SlopedBounds.Min.Z <= 50 && SlopedBounds.Max.Z >= 1050);
+
+	const int32 BeforeRegistration = FactoryCalls.Get();
+	Component->RegisterComponent();
+	TestEqual(TEXT("Component registration adds exactly one input"), Subsystem->GetInputs().Num(), 1);
+	TestEqual(TEXT("Registration alone does not publish or render"), FactoryCalls.Get(), BeforeRegistration);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Explicit publication creates a proxy"), FactoryCalls.Get(), BeforeRegistration + 1);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Clean input is not recreated"), FactoryCalls.Get(), BeforeRegistration + 1);
+	Component->SetWorldLocation(FVector(400, 500, 6000));
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Moving the component republishes its proxy"), FactoryCalls.Get(), BeforeRegistration + 2);
+#if WITH_EDITOR
+	Waves->OnUpdateWavesData.Broadcast(Waves, EPropertyChangeType::ValueSet);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Wave source edits republish its component"), FactoryCalls.Get(), BeforeRegistration + 3);
+#endif
+	const int32 BeforeSetters = FactoryCalls.Get();
+	Component->SetWeight(0.25f);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Runtime weight setter republishes the input"), FactoryCalls.Get(), BeforeSetters + 1);
+	Component->SetWaterWaves(nullptr);
+	Subsystem->UpdateRenderState(true);
+	Component->SetWaterWaves(Waves);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Runtime source setter republishes the input"), FactoryCalls.Get(), BeforeSetters + 2);
+
+	UWaterSubsystem* WaterSubsystem = World->GetSubsystem<UWaterSubsystem>();
+	if (WaterSubsystem == nullptr)
+	{
+		AddError(TEXT("Water subsystem is required for surface-height updates."));
+		return false;
+	}
+
+	const int32 BeforeWaterBodyChanges = FactoryCalls.Get();
+	AWaterBodyOcean* Ocean = World->SpawnActor<AWaterBodyOcean>();
+	if (Ocean == nullptr)
+	{
+		AddError(TEXT("Could not spawn an ocean water body."));
+		return false;
+	}
+
+	UWaterBodyOceanComponent* OceanComponent = Cast<UWaterBodyOceanComponent>(Ocean->GetWaterBodyComponent());
+	if (OceanComponent == nullptr)
+	{
+		AddError(TEXT("Ocean must have an ocean water component."));
+		return false;
+	}
+
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Adding a water body republishes existing inputs"), FactoryCalls.Get(), BeforeWaterBodyChanges + 1);
+	WaterSubsystem->SetOceanBodyComponent(OceanComponent);
+	WaterSubsystem->SetOceanFloodHeight(2000.0f);
+	WaterSubsystem->SetOceanFloodHeight(3000.0f);
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Multiple surface-height changes coalesce into one input refresh"), FactoryCalls.Get(), BeforeWaterBodyChanges + 2);
+
+	TSharedRef<FBox, ESPMode::ThreadSafe> PublishedBounds = MakeShared<FBox, ESPMode::ThreadSafe>(ForceInit);
+	// Publication owns this proxy; read after its queued initialization and before any subsequent replacement.
+	ENQUEUE_RENDER_COMMAND(CheckFloodedWaterInputBounds)([PublishedInput = LastCreatedProxy.Get(), PublishedBounds](FRHICommandListImmediate&)
+	{
+		if (PublishedInput == nullptr)
+		{
+			return;
+		}
+
+		PublishedBounds.Get() = PublishedInput->GetBoundsAABB();
+	});
+	FlushRenderingCommands();
+	TestTrue(TEXT("Published bounds include the raised ocean and wave displacement"), PublishedBounds->IsValid
+		&& PublishedBounds->Max.Z >= OceanComponent->GetConstantSurfaceZ() + Waves->GetMaxWaveHeight());
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Unchanged water heights do not repeatedly refresh inputs"), FactoryCalls.Get(), BeforeWaterBodyChanges + 2);
+	Ocean->Destroy();
+	Subsystem->UpdateRenderState(true);
+	TestEqual(TEXT("Removing a water body republishes existing inputs"), FactoryCalls.Get(), BeforeWaterBodyChanges + 3);
+
+	Component->UnregisterComponent();
+	TestTrue(TEXT("Unregistering releases input membership"), Subsystem->GetInputs().IsEmpty());
+#if WITH_EDITOR
+	Component->PostEditUndo();
+	TestTrue(TEXT("Undo on an unregistered component does not register an input"), Subsystem->GetInputs().IsEmpty());
+#endif
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterDisplacementInputsTest, "Water.Generation.DisplacementInputs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterDisplacementInputsTest::RunTest(const FString& Parameters)
+{
+	using namespace WaterGenerationTests;
+	struct FResults
+	{
+		bool bZoneBounds = false;
+		bool bBatches = false;
+		bool bRefreshed = false;
+		bool bRemoved = false;
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterDisplacementInputs)([Results](FRHICommandListImmediate&)
+	{
+		TSharedRef<FWaterInputsProxy> Manager = MakeShared<FWaterInputsProxy>();
+		TArray<TSharedRef<FDisplacementInput>> Inputs;
+		TArray<FWaterInputHandle> Handles;
+		// Same-zone disjoint inputs share a batch; overlapping inputs of another zone also remain independent.
+		const int32 Zones[] = {0, 0, 1, 0, INDEX_NONE, WATER_MAX_ZONES};
+		const double Centers[] = {0, 30, 0, 5, 1000, 2000};
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Zones); ++Index)
+		{
+			TSharedRef<FDisplacementInput> Input = MakeShared<FDisplacementInput>();
+			Input->SetBounds(UE::Geometry::FOrientedBox3d(FVector(Centers[Index], 0, 0), FVector(10, 10, 10)));
+			Input->SetZoneIndex(Zones[Index]);
+			Handles.Add(Manager->RegisterInput(Input));
+			Inputs.Add(Input);
+		}
+
+		const FWaterStageDisplacement::FInputList& List = Manager->GetDisplacementInputs();
+		const TConstArrayView<FWaterZoneCullBounds> Bounds = List.GetZoneBounds();
+		Results->bZoneBounds = Bounds.Num() == 2 && Bounds[0].ZoneIndex == 0 && Bounds[1].ZoneIndex == 1
+			&& Bounds[0].Bounds.Min.X == -10 && Bounds[0].Bounds.Max.X == 40 && List.GetBounds().Max.X == 40;
+
+		const FWaterInputProxy* OrderedInputs[] = {&Inputs[0].Get(), &Inputs[1].Get(), &Inputs[2].Get(), &Inputs[3].Get()};
+		TArray<int32, TInlineAllocator<FWaterStageDisplacement::InlineInputCapacity>> Batches;
+		FWaterStageDisplacement::AssignOverlapBatches(OrderedInputs, Batches);
+		Results->bBatches = Batches.Num() == 4 && Batches[0] == 0 && Batches[1] == 0 && Batches[2] == 0 && Batches[3] == 1;
+
+		Inputs[1]->SetBounds(UE::Geometry::FOrientedBox3d(FVector(100, 0, 0), FVector(10, 10, 10)));
+		Inputs[1]->SetZoneIndex(2);
+		Manager->RefreshInputBounds();
+		const TConstArrayView<FWaterZoneCullBounds> Refreshed = Manager->GetDisplacementInputs().GetZoneBounds();
+		Results->bRefreshed = Refreshed.Num() == 3 && Refreshed[0].Bounds.Max.X == 15
+			&& Refreshed[2].ZoneIndex == 2 && Refreshed[2].Bounds.Max.X == 110;
+
+		Handles.Reset();
+		Results->bRemoved = Manager->GetDisplacementInputs().GetZoneBounds().IsEmpty();
+	});
+	FlushRenderingCommands();
+	TestTrue(TEXT("Bounds exclude invalid zones and remain partitioned by zone"), Results->bZoneBounds);
+	TestTrue(TEXT("Overlap batches preserve order and separate conflicting writes"), Results->bBatches);
+	TestTrue(TEXT("Moving an input and changing its zone refreshes cached bounds"), Results->bRefreshed);
+	TestTrue(TEXT("Removing inputs clears cached bounds"), Results->bRemoved);
+	return true;
+}
+
+// Exercise the production argument builder without allocating a large atlas.
+class FWaterAtlasDispatchArgsTestCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FWaterAtlasDispatchArgsTestCS);
+	SHADER_USE_PARAMETER_STRUCT(FWaterAtlasDispatchArgsTestCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InAtlasPageCounter)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutDispatchArgs)
+		SHADER_PARAMETER(FUintVector2, InDispatchDimensionLimit)
+		SHADER_PARAMETER(uint32, InPageResTotal)
+		SHADER_PARAMETER(uint32, InAtlasPageCapacity)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FWaterAtlasDispatchArgsTestCS, "/Plugin/Water/Private/DynamicData/WaterAtlasClear.usf", "BuildArgsCS", SF_Compute);
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterAtlasDispatchArgsTest, "Water.Generation.AtlasDispatchArgs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FWaterAtlasDispatchArgsTest::RunTest(const FString& Parameters)
+{
+	struct FCase
+	{
+		uint32 Demand;
+		uint32 Capacity;
+		uint32 PageRes;
+		FUintVector3 Expected;
+	};
+	const TArray<FCase> Cases = {
+		{ 0, 70000, 8, FUintVector3(0, 1, 1) },
+		{ 65535, 70000, 8, FUintVector3(65535, 1, 1) },
+		{ 65536, 70000, 8, FUintVector3(128, 512, 1) },
+		{ 65537, 70000, 8, FUintVector3(128, 513, 1) }, // Padding must not become resident pages.
+		{ 100000, 17, 40, FUintVector3(425, 1, 1) }, // Overflow demand is clamped before wrapping.
+		{ 100000, 70000, 8, FUintVector3(128, 547, 1) }, // Capacity itself may exceed 65535.
+		{ 400000, 400000, 40, FUintVector3(128, 128, 611) } // Wrap into Z as well.
+	};
+	TSharedRef<TArray<uint32>, ESPMode::ThreadSafe> Results = MakeShared<TArray<uint32>, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterAtlasDispatchArgs)([Results, Cases](FRHICommandListImmediate& RHICmdList)
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+		FRDGBufferDesc OutputDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Cases.Num() * 4);
+		OutputDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef Output = GraphBuilder.CreateBuffer(OutputDesc, TEXT("WaterTest.AtlasDispatchResults"));
+		for (int32 Index = 0; Index < Cases.Num(); ++Index)
+		{
+			const FCase& TestCase = Cases[Index];
+			FRDGBufferDesc CounterDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1);
+			CounterDesc.Usage |= BUF_SourceCopy;
+			FRDGBufferRef Counter = GraphBuilder.CreateBuffer(CounterDesc, TEXT("WaterTest.AtlasCounter"));
+			GraphBuilder.QueueBufferUpload(Counter, &TestCase.Demand, sizeof(uint32));
+			FRDGBufferDesc ArgsDesc = FRDGBufferDesc::CreateIndirectDesc(3);
+			ArgsDesc.Usage |= BUF_SourceCopy;
+			FRDGBufferRef Args = GraphBuilder.CreateBuffer(ArgsDesc, TEXT("WaterTest.AtlasDispatchArgs"));
+			FWaterAtlasDispatchArgsTestCS::FParameters* ShaderParameters = GraphBuilder.AllocParameters<FWaterAtlasDispatchArgsTestCS::FParameters>();
+			ShaderParameters->InAtlasPageCounter = GraphBuilder.CreateSRV(Counter, PF_R32_UINT);
+			ShaderParameters->OutDispatchArgs = GraphBuilder.CreateUAV(Args, PF_R32_UINT);
+			ShaderParameters->InDispatchDimensionLimit = FUintVector2(65535, 65535);
+			ShaderParameters->InPageResTotal = TestCase.PageRes;
+			ShaderParameters->InAtlasPageCapacity = TestCase.Capacity;
+			TShaderMapRef<FWaterAtlasDispatchArgsTestCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("WaterTest.AtlasDispatchArgs"), Shader, ShaderParameters, FIntVector(1, 1, 1));
+			AddCopyBufferPass(GraphBuilder, Output, Index * 4 * sizeof(uint32), Args, 0, 3 * sizeof(uint32));
+			AddCopyBufferPass(GraphBuilder, Output, (Index * 4 + 3) * sizeof(uint32), Counter, 0, sizeof(uint32));
+		}
+
+		const uint32 ReadbackBytes = Cases.Num() * 4 * sizeof(uint32);
+		FRHIGPUBufferReadback Readback(TEXT("WaterTest.AtlasDispatchArgs"));
+		AddEnqueueCopyPass(GraphBuilder, &Readback, Output, ReadbackBytes);
+		GraphBuilder.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		if (!Readback.IsReady())
+		{
+			return;
+		}
+
+		const uint32* Data = static_cast<const uint32*>(Readback.Lock(ReadbackBytes));
+		if (Data == nullptr)
+		{
+			return;
+		}
+
+		Results->Append(Data, Cases.Num() * 4);
+		Readback.Unlock();
+	});
+	FlushRenderingCommands();
+	if (Results->Num() != Cases.Num() * 4)
+	{
+		AddError(TEXT("Atlas dispatch arguments GPU readback failed"));
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Cases.Num(); ++Index)
+	{
+		const uint32* Actual = Results->GetData() + Index * 4;
+		TestEqual(FString::Printf(TEXT("Wrapped dimensions for case %d"), Index), FUintVector3(Actual[0], Actual[1], Actual[2]), Cases[Index].Expected);
+		TestEqual(FString::Printf(TEXT("Raw demand preserved for case %d"), Index), Actual[3], Cases[Index].Demand);
+	}
+
+	return true;
+}
+
+class FWaterDisplacementStorageTestCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FWaterDisplacementStorageTestCS);
+	SHADER_USE_PARAMETER_STRUCT(FWaterDisplacementStorageTestCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint2>, OutDisplacements)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, InOperations)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, OutDecoded)
+		SHADER_PARAMETER(uint32, InValueCount)
+		SHADER_PARAMETER(uint32, InOutputOffset)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("WATER_PACKED_DISPLACEMENT"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FWaterDisplacementStorageTestCS, "/Plugin/Water/Private/Tests/WaterDisplacementStorageTests.usf", "MainCS", SF_Compute);
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterDisplacementStorageTest, "Water.Generation.PackedDisplacement", EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FWaterDisplacementStorageTest::RunTest(const FString& Parameters)
+{
+	if (!WaterAtlasLayout::IsAtlasFormatSupported(PF_R32G32_UINT))
+	{
+		AddInfo(TEXT("Skipping packed displacement test: PF_R32G32_UINT typed UAV loads and stores are unavailable."));
+		return true;
+	}
+
+	// Boundary cases include ties on either side of an even mantissa, subnormals, sign bits, and the largest finite value.
+	const FVector3f Values[] = {
+		FVector3f(0, 0, 0), FVector3f(1, -1, 1.0000152587890625f),
+		FVector3f(1.0000457763671875f, 1000.015625f, -1000.015625f),
+		FVector3f(1.0f / 16384.0f, 1.0f / 536870912.0f, -1.0f / 536870912.0f),
+		FVector3f(0.25f / 536870912.0f, 0.5f / 536870912.0f, 1.5f / 536870912.0f),
+		FVector3f(65535, -65535, 32768), FVector3f(10000.125f, -10000.375f, -0.125f),
+		FVector3f(0.125f, 0.25f, -0.125f)};
+	constexpr uint32 ValueCount = UE_ARRAY_COUNT(Values);
+	constexpr uint32 PassCount = 4;
+	TArray<FVector4f> Operations;
+	Operations.Reserve(ValueCount * PassCount);
+	for (uint32 Pass = 0; Pass < PassCount; ++Pass)
+	{
+		for (uint32 Index = 0; Index < ValueCount; ++Index)
+		{
+			const FVector3f Addition = Index == ValueCount - 1 ? FVector3f(1000, -1000, 1000) : FVector3f(0.125f, -0.25f, 0.5f);
+			const FVector3f Contribution = Pass == 0 ? Values[Index] : (Pass == 1 ? Addition : (Pass == 2 ? FVector3f(6, -12, 3) : FVector3f::ZeroVector));
+			const float Scale = Pass < 2 ? 1.0f : (Pass == 2 ? 0.25f : 0.0f);
+			Operations.Emplace(Contribution, Scale);
+		}
+	}
+
+	struct FResults
+	{
+		bool bReadback = false;
+		TArray<FVector4f> Values;
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterDisplacementStorage)([Results, Operations](FRHICommandListImmediate& RHICmdList)
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+		FRDGTextureRef Scratch = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(ValueCount, 1), PF_R32G32_UINT,
+			FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("WaterTest.PackedScratch"));
+		FRDGTextureUAVRef ScratchUAV = GraphBuilder.CreateUAV(Scratch);
+		AddClearUAVPass(GraphBuilder, ScratchUAV, FUintVector4(0, 0, 0, 0));
+		FRDGBufferDesc DecodedDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), Operations.Num());
+		DecodedDesc.Usage |= BUF_SourceCopy;
+		FRDGBufferRef Decoded = GraphBuilder.CreateBuffer(DecodedDesc, TEXT("WaterTest.PackedDecoded"));
+		for (uint32 Pass = 0; Pass < PassCount; ++Pass)
+		{
+			FWaterDisplacementStorageTestCS::FParameters* ShaderParameters = GraphBuilder.AllocParameters<FWaterDisplacementStorageTestCS::FParameters>();
+			ShaderParameters->OutDisplacements = ScratchUAV;
+			ShaderParameters->InOperations = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WaterTest.PackedOperations"),
+				MakeArrayView(Operations.GetData() + Pass * ValueCount, ValueCount)));
+			ShaderParameters->OutDecoded = GraphBuilder.CreateUAV(Decoded);
+			ShaderParameters->InValueCount = ValueCount;
+			ShaderParameters->InOutputOffset = Pass * ValueCount;
+			TShaderMapRef<FWaterDisplacementStorageTestCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("WaterTest.PackedDisplacement"), Shader, ShaderParameters, FIntVector(1, 1, 1));
+		}
+
+		FRHIGPUBufferReadback Readback(TEXT("WaterTest.PackedDisplacement"));
+		AddEnqueueCopyPass(GraphBuilder, &Readback, Decoded, Operations.Num() * sizeof(FVector4f));
+		GraphBuilder.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		if (!Readback.IsReady())
+		{
+			return;
+		}
+
+		const FVector4f* Data = static_cast<const FVector4f*>(Readback.Lock(Operations.Num() * sizeof(FVector4f)));
+		if (Data == nullptr)
+		{
+			return;
+		}
+
+		Results->Values.Append(Data, Operations.Num());
+		Readback.Unlock();
+		Results->bReadback = true;
+	});
+	FlushRenderingCommands();
+	if (!Results->bReadback)
+	{
+		AddError(TEXT("Packed displacement GPU readback failed"));
+		return false;
+	}
+
+	// Independent numerical reference: quantize by the represented value's spacing, without bit packing.
+	auto Quantize = [](float Value)
+	{
+		if (Value == 0.0f)
+		{
+			return Value;
+		}
+
+		const double Magnitude = FMath::Abs(double(Value));
+		const double Exponent = FMath::Max(-14.0, FMath::FloorToDouble(FMath::Log2(Magnitude)));
+		const double Step = FMath::Pow(2.0, Exponent - 15.0);
+		const double Scaled = Magnitude / Step;
+		const double Lower = FMath::FloorToDouble(Scaled);
+		const double Fraction = Scaled - Lower;
+		const double Rounded = Lower + ((Fraction > 0.5 || (Fraction == 0.5 && (uint32(Lower) & 1u))) ? 1.0 : 0.0);
+		return float((Value < 0.0f ? -1.0 : 1.0) * Rounded * Step);
+	};
+	FVector3f Previous[ValueCount] = {};
+	for (uint32 Pass = 0; Pass < PassCount; ++Pass)
+	{
+		for (uint32 Index = 0; Index < ValueCount; ++Index)
+		{
+			const FVector4f Operation = Operations[Pass * ValueCount + Index];
+			const FVector3f Composed = Previous[Index] * Operation.W + FVector3f(Operation);
+			const FVector3f Expected(Quantize(Composed.X), Quantize(Composed.Y), Quantize(Composed.Z));
+			const FVector4f Actual = Results->Values[Pass * ValueCount + Index];
+			if (FVector3f(Actual) != Expected || Actual.W != 0.0f)
+			{
+				AddError(FString::Printf(TEXT("Packed displacement differs from reference at pass %u, value %u: got (%g,%g,%g), expected (%g,%g,%g)"),
+					Pass, Index, Actual.X, Actual.Y, Actual.Z, Expected.X, Expected.Y, Expected.Z));
+				return false;
+			}
+
+			Previous[Index] = Expected;
+		}
+	}
+
+	return true;
+}
+
 
 #endif // WITH_DEV_AUTOMATION_TESTS
