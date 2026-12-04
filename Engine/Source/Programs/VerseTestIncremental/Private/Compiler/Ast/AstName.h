@@ -2,14 +2,13 @@
 
 #pragma once
 
-#include "Compiler/ULangNessContainerBindings.h"
+#include "Compiler/ULangNessBindings.h"
 #include "NessCtti.h"
 #include "QueryEngine/NessCoreBindings.h"
 #include "QueryEngine/QueryHandle.h"
 
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Containers/Map.h"
-#include "uLang/Common/Text/Symbol.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/UTF8StringView.h"
 
@@ -37,34 +36,14 @@ private:
 };
 NESS_REFLECT_STRUCT(VerseInc, CAstNameList, void, _Texts);
 
-// A name in a snippet's Ast, or one analysis made from a symbol. Null if it has neither.
+// A name in a snippet's Ast. Null if _Index is 0.
 struct SAstName
 {
-    SAstName() = default;
-
-    SAstName(const TQueryHandle<CAstNameList>& List, uint32_t Index)
-        : _List(List)
-        , _Index(Index)
-    {
-    }
-
-    SAstName(const uLang::CSymbol& Symbol)
-        : _Symbol(Symbol)
-    {
-    }
-
     // The list that has the text
     TQueryHandle<CAstNameList> _List;
     uint32_t _Index = 0;
 
-    // Set by analysis: the name's symbol, for a name of the list once it is interned
-    uLang::CSymbol _Symbol;
-
-    bool IsNull() const { return _Index == 0 && _Symbol.IsNull(); }
-
-    // Only for a name analysis has, so one with a symbol or a null one.
-    const uLang::CSymbol& AsSymbol() const;
-    operator const uLang::CSymbol&() const { return AsSymbol(); }
+    bool IsNull() const { return _Index == 0; }
 
     // Opens _List, so not for the query that is making the list.
     uLang::CUTF8StringView GetText() const;

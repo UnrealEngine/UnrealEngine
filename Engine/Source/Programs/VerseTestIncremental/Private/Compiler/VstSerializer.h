@@ -8,7 +8,7 @@
 #include "HAL/Platform.h"
 #include "Memory/MemoryView.h"
 
-#include "Compiler/Inc/Syntax/VstNode.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 
 // A snippet with its nodes numbered in the order they are saved. The snippet is node 0.
 struct SVstSnippet
@@ -16,12 +16,12 @@ struct SVstSnippet
 	SVstSnippet() = default;
 
 	// Numbers the nodes of Root, which must not change afterwards.
-	explicit SVstSnippet(const VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet>& Root);
+	explicit SVstSnippet(const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& Root);
 
-	VerseInc::Verse::Vst::TNodePtr<VerseInc::Verse::Vst::Snippet> _Root;
+	VerseLegacy::Verse::Vst::TNodePtr<VerseLegacy::Verse::Vst::Snippet> _Root;
 
 	// The nodes under _Root by index. Not saved: a node's index is its position in the saved bytes.
-	TArray<const VerseInc::Verse::Vst::Node*> _Nodes;
+	TArray<const VerseLegacy::Verse::Vst::Node*> _Nodes;
 };
 
 /**
@@ -29,7 +29,7 @@ struct SVstSnippet
  * Parent links and mapped AST nodes are not saved. Project, Package, Module and ParseError nodes are not supported.
  * If OutNodes is given, it gets the nodes in the order they are written.
  */
-TArray64<uint8> SaveVstSnippet(const VerseInc::Verse::Vst::Snippet& Snippet, TArray<const VerseInc::Verse::Vst::Node*>* OutNodes = nullptr);
+TArray64<uint8> SaveVstSnippet(const VerseLegacy::Verse::Vst::Snippet& Snippet, TArray<const VerseLegacy::Verse::Vst::Node*>* OutNodes = nullptr);
 
 /** No root if the blob is not one that SaveVstSnippet wrote. */
 SVstSnippet LoadVstSnippet(FMemoryView Blob);

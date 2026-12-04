@@ -25,7 +25,7 @@
 // Named, so that the using directives stay out of the rest of a unity build.
 namespace VstSerializerPrivate
 {
-using namespace VerseInc::Verse::Vst;
+using namespace VerseLegacy::Verse::Vst;
 using uLang::CUTF8String;
 using uLang::CUTF8StringView;
 
@@ -88,7 +88,7 @@ public:
 
 	void WriteNode(const Node& InNode)
 	{
-		const VerseInc::Verse::SLocus& Whence = InNode.Whence();
+		const VerseLegacy::Verse::SLocus& Whence = InNode.Whence();
 
 		if (WrittenNodes != nullptr)
 		{
@@ -364,7 +364,7 @@ public:
 
 		// Set afterwards, as the constructors refuse an invalid locus and some set a tag.
 		Result->SetTag(Tag);
-		Result->SetWhence(VerseInc::Verse::SLocus(BeginRow, BeginColumn, EndRow, EndColumn));
+		Result->SetWhence(VerseLegacy::Verse::SLocus(BeginRow, BeginColumn, EndRow, EndColumn));
 		Result->SetNumNewLinesBefore(NumNewLinesBefore);
 		Result->SetNumNewLinesAfter(NumNewLinesAfter);
 
@@ -401,7 +401,7 @@ private:
 	// Reads the fields WriteTypeFields wrote and makes the node. Null for a type that cannot be saved.
 	TNodePtr<Node> ReadTypedNode(NodeType Type)
 	{
-		const VerseInc::Verse::SLocus Whence = VerseInc::Verse::NullWhence();
+		const VerseLegacy::Verse::SLocus Whence = VerseLegacy::Verse::NullWhence();
 
 		switch (Type)
 		{
@@ -512,7 +512,7 @@ private:
 			case NodeType::Lambda: return MakeNode<Lambda>(Whence);
 			case NodeType::Macro: return MakeNode<Macro>(Whence);
 			case NodeType::Commas: return MakeNode<Commas>(Whence);
-			case NodeType::Escape: return MakeNode<VerseInc::Verse::Vst::Escape>(Whence);
+			case NodeType::Escape: return MakeNode<VerseLegacy::Verse::Vst::Escape>(Whence);
 			case NodeType::Where: return MakeNode<Where>(Whence);
 			case NodeType::Definition: return MakeNode<Definition>(Whence);
 			case NodeType::MarkupTag: return MakeNode<MarkupTag>(Whence);
@@ -542,14 +542,14 @@ private:
 };
 } // namespace VstSerializerPrivate
 
-SVstSnippet::SVstSnippet(const VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet>& Root)
+SVstSnippet::SVstSnippet(const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& Root)
 	: _Root(Root)
 {
 	// The order nodes are written in is the numbering, so the writer does it.
 	SaveVstSnippet(*Root, &_Nodes);
 }
 
-TArray64<uint8> SaveVstSnippet(const VerseInc::Verse::Vst::Snippet& Snippet, TArray<const VerseInc::Verse::Vst::Node*>* OutNodes)
+TArray64<uint8> SaveVstSnippet(const VerseLegacy::Verse::Vst::Snippet& Snippet, TArray<const VerseLegacy::Verse::Vst::Node*>* OutNodes)
 {
 	VstSerializerPrivate::FVstWriter Writer;
 	Writer.WrittenNodes = OutNodes;
@@ -561,7 +561,7 @@ TArray64<uint8> SaveVstSnippet(const VerseInc::Verse::Vst::Snippet& Snippet, TAr
 
 SVstSnippet LoadVstSnippet(FMemoryView Blob)
 {
-	using namespace VerseInc::Verse::Vst;
+	using namespace VerseLegacy::Verse::Vst;
 
 	VstSerializerPrivate::FVstReader Reader(Blob);
 	if (Reader.ReadU32() != VstSerializerPrivate::Magic || Reader.ReadU32() != VstSerializerPrivate::FormatVersion)

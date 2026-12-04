@@ -4,18 +4,21 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
-#include "Compiler/Inc/Semantics/ModuleAlias.h"
-#include "Compiler/Inc/Semantics/ScopedAccessLevelType.h"
-#include "Compiler/Inc/Semantics/SemanticEnumeration.h"
-#include "Compiler/Inc/Semantics/SemanticFunction.h"
-#include "Compiler/Inc/Semantics/SemanticUnion.h"
-#include "Compiler/Inc/Semantics/SemanticProgram.h"
-#include "Compiler/Inc/Semantics/SemanticTypes.h"
-#include "Compiler/Inc/Semantics/TypeAlias.h"
-#include "Compiler/Inc/Semantics/TypeVariable.h"
-#include "Compiler/Inc/Semantics/UnknownType.h"
-#include "Compiler/Inc/SourceProject/PackageRole.h"
-#include "Compiler/Inc/Syntax/VstNode.h"
+#include "Compiler/Legacy/Semantics/ModuleAlias.h"
+#include "Compiler/Legacy/Semantics/ScopedAccessLevelType.h"
+#include "Compiler/Legacy/Semantics/SemanticEnumeration.h"
+#include "Compiler/Legacy/Semantics/SemanticFunction.h"
+#include "Compiler/Legacy/Semantics/SemanticUnion.h"
+#include "Compiler/Legacy/Semantics/SemanticProgram.h"
+#include "Compiler/Legacy/Semantics/SemanticTypes.h"
+#include "Compiler/Legacy/Semantics/TypeAlias.h"
+#include "Compiler/Legacy/Semantics/TypeVariable.h"
+#include "Compiler/Legacy/Semantics/UnknownType.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
+
+// A line commented out with [no semantic link] tells a semantic object (a module, class, function, ...) which node it came from.
+// The semantic types are still the mainline compiler's and only take its nodes, so the lines are off until the analyzer is copied too.
 
 namespace VerseInc
 {
@@ -133,39 +136,6 @@ CExprLogic::CExprLogic(const CSemanticProgram& Program, bool Value)
     , _Value(Value)
 {}
 
-
-//=======================================================================================
-// CExprNumber Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-CExprNumber::CExprNumber(CSemanticProgram& Program, Integer IntValue)
-    : _IntValue(IntValue)
-    , _bIsFloat(false)
-{
-    SetResultType(&Program.GetOrCreateConstrainedIntType(IntValue, IntValue));
-}
-
-CExprNumber::CExprNumber(CSemanticProgram& Program, Float FloatValue)
-    : _FloatValue(FloatValue)
-    , _bIsFloat(true)
-{
-    SetResultType(&Program.GetOrCreateConstrainedFloatType(FloatValue, FloatValue));
-}
-
-void CExprNumber::SetIntValue(CSemanticProgram& Program, Integer IntValue)
-{
-    _IntValue = IntValue;
-    _bIsFloat = false;
-    SetResultType(&Program.GetOrCreateConstrainedIntType(IntValue, IntValue));
-}
-
-void CExprNumber::SetFloatValue(CSemanticProgram& Program, Float FloatValue)
-{
-    _FloatValue = FloatValue;
-    _bIsFloat = true;
-    SetResultType(&Program.GetOrCreateConstrainedFloatType(FloatValue, FloatValue));
-}
 
 //=======================================================================================
 // CExprEnumLiteral Methods
@@ -541,7 +511,7 @@ bool IsConstructorInvocation(const CExpressionBase& Expression)
 
 bool CExprTupleElement::CanFail(const CAstPackage* Package) const
 {
-    if (!VerseInc::VerseFN::UploadedAtFNVersion::EnforceTupleElementExprFallibility(Package->_UploadedAtFNVersion))
+    if (!VerseLegacy::VerseFN::UploadedAtFNVersion::EnforceTupleElementExprFallibility(Package->_UploadedAtFNVersion))
     {
         return false;
     }
@@ -573,12 +543,12 @@ const char* CExprComparison::OpAsCode(EOp Op)
 {
     switch(Op)
     {
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::eq:    return "=";
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::gt:    return ">";
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::gteq:  return ">=";
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::lt:    return "<";
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::lteq:  return "<=";
-    case VerseInc::Verse::Vst::BinaryOpCompare::op::noteq: return "<>";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::eq:    return "=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::gt:    return ">";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::gteq:  return ">=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::lt:    return "<";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::lteq:  return "<=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::noteq: return "<>";
     default:
         ULANG_UNREACHABLE();
     }
@@ -827,7 +797,7 @@ const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProg
 bool CExprFirst::CanFail(const CAstPackage* Package) const
 {
     // first fails when its domain turns out to be empty, no matter what its clauses do.
-    if (!VerseInc::VerseFN::UploadedAtFNVersion::FirstIsAlwaysFallible(Package->_UploadedAtFNVersion))
+    if (!VerseLegacy::VerseFN::UploadedAtFNVersion::FirstIsAlwaysFallible(Package->_UploadedAtFNVersion))
     {
         return !_Filters || _Filters->CanFail(Package) || (_Body && _Body->CanFail(Package));
     }
@@ -954,7 +924,7 @@ const CTypeBase* CExprBreak::GetResultType(const CSemanticProgram& Program) cons
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-const VerseInc::CTypeBase* CExprSnippet::GetResultType(const CSemanticProgram& Program) const
+const VerseLegacy::CTypeBase* CExprSnippet::GetResultType(const CSemanticProgram& Program) const
 {
     return &Program._trueType;
 }
@@ -971,8 +941,8 @@ CExprModuleDefinition::CExprModuleDefinition(CModulePart& Module, TArray<TSRef<C
     , _SemanticModule(&Module)
 {
     // This constructor is not used when creating IR
-    ULANG_ASSERTF(Module.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-    Module.SetAstNode(this);
+    // [no semantic link] ULANG_ASSERTF(Module.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+    // [no semantic link] Module.SetAstNode(this);
 }
 
 //---------------------------------------------------------------------------------------
@@ -982,13 +952,13 @@ CExprModuleDefinition::~CExprModuleDefinition()
     {
         if (IsIrNode())
         {
-            ULANG_ASSERTF(_SemanticModule->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-            _SemanticModule->SetIrNode(nullptr);
+            // [no semantic link] ULANG_ASSERTF(_SemanticModule->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+            // [no semantic link] _SemanticModule->SetIrNode(nullptr);
         }
         else
         {
-            ULANG_ASSERTF(_SemanticModule->GetAstNode() == this, "Expected reciprocal pairing with Ast node");
-            _SemanticModule->SetAstNode(nullptr);
+            // [no semantic link] ULANG_ASSERTF(_SemanticModule->GetAstNode() == this, "Expected reciprocal pairing with Ast node");
+            // [no semantic link] _SemanticModule->SetAstNode(nullptr);
         }
     }
 }
@@ -1012,13 +982,13 @@ CExprEnumDefinition::CExprEnumDefinition(CEnumeration& Enum, TArray<TSRef<CExpre
 {   
     if(IsIrNode())
     { 
-        ULANG_ASSERTF(_Enum.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Enum.SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Enum.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Enum.SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Enum.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Enum.SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Enum.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Enum.SetAstNode(this);
     }
 }
 
@@ -1027,13 +997,13 @@ CExprEnumDefinition::~CExprEnumDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Enum.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Enum.SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Enum.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Enum.SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Enum.GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Enum.SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Enum.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Enum.SetAstNode(nullptr);
     }
 }
 
@@ -1063,13 +1033,13 @@ CExprUnionDefinition::CExprUnionDefinition(CUnion& Union, TArray<TSRef<CExpressi
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Union.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Union.SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Union.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Union.SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Union.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Union.SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Union.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Union.SetAstNode(this);
     }
 }
 
@@ -1078,13 +1048,13 @@ CExprUnionDefinition::~CExprUnionDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Union.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Union.SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Union.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Union.SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Union.GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Union.SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Union.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Union.SetAstNode(nullptr);
     }
 }
 
@@ -1115,13 +1085,13 @@ CExprUnionVariant::CExprUnionVariant(CUnionVariant& Variant, EVstMappingType Vst
 
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Variant.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Variant.SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Variant.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Variant.SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Variant.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Variant.SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Variant.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Variant.SetAstNode(this);
     }
 }
 
@@ -1130,13 +1100,13 @@ CExprUnionVariant::~CExprUnionVariant()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Variant.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Variant.SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Variant.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Variant.SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Variant.GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Variant.SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Variant.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Variant.SetAstNode(nullptr);
     }
 }
 
@@ -1159,13 +1129,13 @@ CExprScopedAccessLevelDefinition::CExprScopedAccessLevelDefinition(TSRef<CScoped
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_AccessLevelDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _AccessLevelDefinition->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_AccessLevelDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _AccessLevelDefinition->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_AccessLevelDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _AccessLevelDefinition->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_AccessLevelDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _AccessLevelDefinition->SetAstNode(this);
     }
     SetResultType(_AccessLevelDefinition->GetTypeType());
 }
@@ -1175,13 +1145,13 @@ CExprScopedAccessLevelDefinition::~CExprScopedAccessLevelDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_AccessLevelDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _AccessLevelDefinition->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_AccessLevelDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _AccessLevelDefinition->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_AccessLevelDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _AccessLevelDefinition->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_AccessLevelDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _AccessLevelDefinition->SetAstNode(nullptr);
     }
 }
 
@@ -1205,13 +1175,13 @@ CExprClassDefinition::CExprClassDefinition(CClass& Class, TArray<TSRef<CExpressi
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Class.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Class.SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Class.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Class.SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Class.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Class.SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Class.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Class.SetAstNode(this);
     }
     SetResultType(Class.GetTypeType());
 }
@@ -1231,13 +1201,13 @@ CExprClassDefinition::~CExprClassDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Class.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Class.SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Class.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Class.SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Class.GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Class.SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Class.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Class.SetAstNode(nullptr);
     }
 }
 
@@ -1264,13 +1234,13 @@ CExprDataDefinition::CExprDataDefinition(const TSRef<CDataDefinition>& DataMembe
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_DataMember->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _DataMember->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_DataMember->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _DataMember->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_DataMember->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _DataMember->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_DataMember->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _DataMember->SetAstNode(this);
     }
 }
 
@@ -1279,13 +1249,13 @@ CExprDataDefinition::~CExprDataDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_DataMember->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _DataMember->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_DataMember->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _DataMember->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_DataMember->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _DataMember->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_DataMember->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _DataMember->SetAstNode(nullptr);
     }
 }
 
@@ -1328,19 +1298,19 @@ CExprIterationPairDefinition::CExprIterationPairDefinition(
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_KeyDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _KeyDefinition->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_KeyDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _KeyDefinition->SetIrNode(this);
 
-        ULANG_ASSERTF(_ValueDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _ValueDefinition->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_ValueDefinition->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _ValueDefinition->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_KeyDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _KeyDefinition->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_KeyDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _KeyDefinition->SetAstNode(this);
 
-        ULANG_ASSERTF(_ValueDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _ValueDefinition->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_ValueDefinition->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _ValueDefinition->SetAstNode(this);
     }
 }
 
@@ -1348,19 +1318,19 @@ CExprIterationPairDefinition::~CExprIterationPairDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_KeyDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _KeyDefinition->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_KeyDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _KeyDefinition->SetIrNode(nullptr);
 
-        ULANG_ASSERTF(_ValueDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _ValueDefinition->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_ValueDefinition->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _ValueDefinition->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_KeyDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _KeyDefinition->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_KeyDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _KeyDefinition->SetAstNode(nullptr);
 
-        ULANG_ASSERTF(_ValueDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _ValueDefinition->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_ValueDefinition->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _ValueDefinition->SetAstNode(nullptr);
     }
 }
 
@@ -1376,13 +1346,13 @@ CExprFunctionDefinition::CExprFunctionDefinition(const TSRef<CFunction>& Functio
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Function->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _Function->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Function->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Function->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_Function->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _Function->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_Function->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Function->SetAstNode(this);
     }
 }
 
@@ -1391,13 +1361,13 @@ CExprFunctionDefinition::~CExprFunctionDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_Function->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _Function->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Function->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _Function->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_Function->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _Function->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_Function->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _Function->SetAstNode(nullptr);
     }
 }
 
@@ -1425,13 +1395,13 @@ CExprTypeAliasDefinition::CExprTypeAliasDefinition(const TSRef<CTypeAlias>& Type
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_TypeAlias->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _TypeAlias->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_TypeAlias->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _TypeAlias->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_TypeAlias->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _TypeAlias->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_TypeAlias->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _TypeAlias->SetAstNode(this);
     }
 }
 
@@ -1440,13 +1410,13 @@ CExprTypeAliasDefinition::~CExprTypeAliasDefinition()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_TypeAlias->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _TypeAlias->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_TypeAlias->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _TypeAlias->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_TypeAlias->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _TypeAlias->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_TypeAlias->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _TypeAlias->SetAstNode(nullptr);
     }
 }
 
@@ -1481,13 +1451,13 @@ CExprImport::CExprImport(const TSRef<CModuleAlias>& ModuleAlias, TSRef<CExpressi
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_ModuleAlias->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
-        _ModuleAlias->SetIrNode(this);
+        // [no semantic link] ULANG_ASSERTF(_ModuleAlias->GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _ModuleAlias->SetIrNode(this);
     }
     else
     {
-        ULANG_ASSERTF(_ModuleAlias->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
-        _ModuleAlias->SetAstNode(this);
+        // [no semantic link] ULANG_ASSERTF(_ModuleAlias->GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _ModuleAlias->SetAstNode(this);
     }
 }
 
@@ -1495,13 +1465,13 @@ CExprImport::~CExprImport()
 {
     if (IsIrNode())
     {
-        ULANG_ASSERTF(_ModuleAlias->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
-        _ModuleAlias->SetIrNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_ModuleAlias->GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        // [no semantic link] _ModuleAlias->SetIrNode(nullptr);
     }
     else
     {
-        ULANG_ASSERTF(_ModuleAlias->GetAstNode() == this, "Expected reciprocal pairing with AST node");
-        _ModuleAlias->SetAstNode(nullptr);
+        // [no semantic link] ULANG_ASSERTF(_ModuleAlias->GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        // [no semantic link] _ModuleAlias->SetAstNode(nullptr);
     }
 }
 
@@ -1579,33 +1549,6 @@ bool CAstPackage::CanSeePackage(const CAstPackage& DependencyPackage) const
         }
     }
     return true;
-}
-
-bool CAstPackage::CanSeeDefinition(const CDefinition& Definition) const
-{
-    if (Definition.IsBuiltIn())
-    {
-        return true;
-    }
-    else if (const CModule* Module = Definition.AsNullable<CModule>())
-    {
-        for (const CModulePart* Part : Module->GetParts())
-        {
-            const CAstPackage* DefinitionPackage = Part->GetPackage();
-            if (!DefinitionPackage || CanSeePackage(*DefinitionPackage))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-    else
-    {
-        const CAstPackage* DefinitionPackage = Definition._EnclosingScope.GetPackage();
-
-        return !DefinitionPackage || CanSeePackage(*DefinitionPackage);
-    }
 }
 
 //=======================================================================================

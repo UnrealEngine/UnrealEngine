@@ -14,11 +14,11 @@
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/Common/Text/UTF8StringView.h"
-#include "Compiler/Inc/Diagnostics/Diagnostics.h"
-#include "Compiler/Inc/HostServices/FileSystem.h"
-#include "Compiler/Inc/SourceProject/SourceFileProject.h"
-#include "Compiler/Inc/SourceProject/SourceProject.h"
-#include "Compiler/Inc/SourceProject/UploadedAtFNVersion.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/HostServices/FileSystem.h"
+#include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
 
 // 1 - initial version
 // 2 - a package's settings, files and dialect are each behind their own handle
@@ -32,7 +32,7 @@ static const FQueryRegistration GPackageFilesQueryRegistration(&PackageFilesQuer
 static const FQueryRegistration GPackageModulesQueryRegistration(&PackageModulesQuery, "PackageModulesQuery", 3);
 
 // As CSourceProject::ComputePackageDialects of a build that is not BPVerse
-static TArray<VerseInc::EVerseDialect> ComputePackageDialects(const TArray<FPackageSettings>& Packages)
+static TArray<VerseLegacy::EVerseDialect> ComputePackageDialects(const TArray<FPackageSettings>& Packages)
 {
 	uLang::TMap<uLang::CUTF8String, int32_t> IndexByName;
 	for (int32 Index = 0; Index < Packages.Num(); ++Index)
@@ -52,8 +52,8 @@ static TArray<VerseInc::EVerseDialect> ComputePackageDialects(const TArray<FPack
 			return States[Index] == EState::BPVerse;
 		}
 		States[Index] = EState::Resolving;
-		const VerseInc::CSourcePackage::SSettings& Settings = Packages[Index].Settings;
-		bool bBPVerse = Settings._Dialect == VerseInc::EVerseDialect::BPVerse;
+		const VerseLegacy::CSourcePackage::SSettings& Settings = Packages[Index].Settings;
+		bool bBPVerse = Settings._Dialect == VerseLegacy::EVerseDialect::BPVerse;
 		for (int32_t DependencyIndex = 0; !bBPVerse && DependencyIndex < Settings._DependencyPackages.Num(); ++DependencyIndex)
 		{
 			if (const int32_t* Dependency = IndexByName.Find(Settings._DependencyPackages[DependencyIndex]))
@@ -65,25 +65,25 @@ static TArray<VerseInc::EVerseDialect> ComputePackageDialects(const TArray<FPack
 		return bBPVerse;
 	};
 
-	TArray<VerseInc::EVerseDialect> Dialects;
+	TArray<VerseLegacy::EVerseDialect> Dialects;
 	for (int32 Index = 0; Index < Packages.Num(); ++Index)
 	{
-		Dialects.Add(Resolve(Index, Resolve) ? VerseInc::EVerseDialect::BPVerse : VerseInc::EVerseDialect::Standard);
+		Dialects.Add(Resolve(Index, Resolve) ? VerseLegacy::EVerseDialect::BPVerse : VerseLegacy::EVerseDialect::Standard);
 	}
 	return Dialects;
 }
 
-// As the VerseInc::CSourceFileProject constructor that takes a project file path
+// As the VerseLegacy::CSourceFileProject constructor that takes a project file path
 void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> OutHandle, uLang::CUTF8String ProjectPath)
 {
 	FProjectLayout Layout;
 	TArray<FPackageSettings> PackageSettings;
-	const uLang::TSRef<VerseInc::CDiagnostics> Diagnostics = uLang::TSRef<VerseInc::CDiagnostics>::New();
+	const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 
 	const TQueryHandleUntyped Contents = Context.ReadFile(ProjectPath);
 	if (Contents.IsEmpty())
 	{
-		Diagnostics->AppendGlitch({VerseInc::EDiagnostic::ErrSystem_CannotReadText,
+		Diagnostics->AppendGlitch({VerseLegacy::EDiagnostic::ErrSystem_CannotReadText,
 			uLang::CUTF8String("Unable to read project file `%s`.", *ProjectPath)});
 	}
 	else
@@ -91,16 +91,16 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 		const FMemoryView Bytes = Contents.GetBytes();
 		const uLang::CUTF8StringView Text(static_cast<const char*>(Bytes.GetData()), static_cast<size_t>(Bytes.GetSize()));
 
-		VerseInc::SProjectDesc ProjectDesc;
-		if (!VerseInc::CSourceFileProject::ParseProjectDesc(Text, ProjectDesc))
+		VerseLegacy::SProjectDesc ProjectDesc;
+		if (!VerseLegacy::CSourceFileProject::ParseProjectDesc(Text, ProjectDesc))
 		{
-			Diagnostics->AppendGlitch({VerseInc::EDiagnostic::ErrSyntax_MalformedProjectFile,
+			Diagnostics->AppendGlitch({VerseLegacy::EDiagnostic::ErrSyntax_MalformedProjectFile,
 				uLang::CUTF8String("Cannot parse contents of project file `%s`.", *ProjectPath)});
 		}
 		else
 		{
 			const uLang::CUTF8String ProjectDirectory = uLang::FilePathUtils::GetDirectory(ProjectPath);
-			for (const VerseInc::SPackageRef& PackageRef : ProjectDesc._Packages)
+			for (const VerseLegacy::SPackageRef& PackageRef : ProjectDesc._Packages)
 			{
 				if (!PackageRef._Build)
 				{
@@ -110,12 +110,12 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 				if (!PackageRef._Desc)
 				{
 					// Not supported yet: the package's settings would come from its package file.
-					Diagnostics->AppendGlitch({VerseInc::EDiagnostic::ErrSyntax_MalformedProjectFile,
+					Diagnostics->AppendGlitch({VerseLegacy::EDiagnostic::ErrSyntax_MalformedProjectFile,
 						uLang::CUTF8String("Project file `%s` names a package by its package file, which is not supported.", *ProjectPath)});
 					continue;
 				}
 
-				const VerseInc::SPackageDesc& Desc = *PackageRef._Desc;
+				const VerseLegacy::SPackageDesc& Desc = *PackageRef._Desc;
 
 				FPackageSettings Package;
 				Package.Name = Desc._Name;
@@ -150,7 +150,7 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 		}
 	}
 
-	const TArray<VerseInc::EVerseDialect> Dialects = ComputePackageDialects(PackageSettings);
+	const TArray<VerseLegacy::EVerseDialect> Dialects = ComputePackageDialects(PackageSettings);
 	for (int32 Index = 0; Index < PackageSettings.Num(); ++Index)
 	{
 		const TOutputHandle<FPackageSettings> SettingsHandle = Context.CreateHandle<FPackageSettings>();
@@ -162,7 +162,7 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 		Layout.Packages[Index].Dialect = DialectHandle;
 	}
 
-	for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 	{
 		Layout.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
@@ -185,9 +185,9 @@ void PackageFilesQuery(IQueryContext& Context, TOutputHandle<FPackageFiles> OutH
 	for (const FDirectoryEntry& Entry : Listing->Entries)
 	{
 		if (!Entry.bIsDirectory
-			&& (VerseInc::CSourceFileProject::IsSnippetFile(Entry.Name)
-				|| VerseInc::CSourceFileProject::IsModuleFile(Entry.Name)
-				|| VerseInc::CSourceFileProject::IsPackageFile(Entry.Name)))
+			&& (VerseLegacy::CSourceFileProject::IsSnippetFile(Entry.Name)
+				|| VerseLegacy::CSourceFileProject::IsModuleFile(Entry.Name)
+				|| VerseLegacy::CSourceFileProject::IsPackageFile(Entry.Name)))
 		{
 			Files.FilePaths.Add(uLang::FilePathUtils::CombinePaths(Entry.DirPath, Entry.Name));
 		}
@@ -196,9 +196,9 @@ void PackageFilesQuery(IQueryContext& Context, TOutputHandle<FPackageFiles> OutH
 	OutHandle.Finalize(MoveTemp(Files));
 }
 
-VerseInc::SPackageDesc MakePackageDesc(const FPackageSettings& Settings, const FPackageFiles& Files)
+VerseLegacy::SPackageDesc MakePackageDesc(const FPackageSettings& Settings, const FPackageFiles& Files)
 {
-	VerseInc::SPackageDesc Desc;
+	VerseLegacy::SPackageDesc Desc;
 	Desc._Name = Settings.Name;
 	Desc._PublicName = Settings.PublicName;
 	Desc._DirPath = Settings.DirPath;
@@ -229,28 +229,28 @@ static bool CaselessLessThan(const uLang::CUTF8String& Lhs, const uLang::CUTF8St
 }
 
 // The layout of Module and the modules in it, ordered as CToolchain::FillInVst orders them
-static TQueryHandle<FModuleLayout> MakeModuleLayout(IQueryContext& Context, const VerseInc::CSourceModule& Module, bool bSortFiles, bool bSortSubmodules)
+static TQueryHandle<FModuleLayout> MakeModuleLayout(IQueryContext& Context, const VerseLegacy::CSourceModule& Module, bool bSortFiles, bool bSortSubmodules)
 {
-	uLang::TSRefArray<VerseInc::ISourceSnippet> Snippets = Module._SourceSnippets;
+	uLang::TSRefArray<VerseLegacy::ISourceSnippet> Snippets = Module._SourceSnippets;
 	if (bSortFiles)
 	{
-		Snippets.Sort([](VerseInc::ISourceSnippet* A, VerseInc::ISourceSnippet* B) { return CaselessLessThan(A->GetPath(), B->GetPath()); });
+		Snippets.Sort([](VerseLegacy::ISourceSnippet* A, VerseLegacy::ISourceSnippet* B) { return CaselessLessThan(A->GetPath(), B->GetPath()); });
 	}
 
-	uLang::TSRefArray<VerseInc::CSourceModule> Submodules = Module._Submodules;
+	uLang::TSRefArray<VerseLegacy::CSourceModule> Submodules = Module._Submodules;
 	if (bSortSubmodules)
 	{
-		Submodules.Sort([](VerseInc::CSourceModule* A, VerseInc::CSourceModule* B) { return CaselessLessThan(A->GetFilePath(), B->GetFilePath()); });
+		Submodules.Sort([](VerseLegacy::CSourceModule* A, VerseLegacy::CSourceModule* B) { return CaselessLessThan(A->GetFilePath(), B->GetFilePath()); });
 	}
 
 	FModuleLayout Layout;
 	Layout.Name = Module.GetName();
 	Layout.FilePath = Module.GetFilePath();
-	for (const uLang::TSRef<VerseInc::ISourceSnippet>& Snippet : Snippets)
+	for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& Snippet : Snippets)
 	{
 		Layout.SnippetPaths.Add(Snippet->GetPath());
 	}
-	for (const uLang::TSRef<VerseInc::CSourceModule>& Submodule : Submodules)
+	for (const uLang::TSRef<VerseLegacy::CSourceModule>& Submodule : Submodules)
 	{
 		Layout.Submodules.Add(MakeModuleLayout(Context, *Submodule, bSortFiles, bSortSubmodules));
 	}
@@ -263,23 +263,23 @@ static TQueryHandle<FModuleLayout> MakeModuleLayout(IQueryContext& Context, cons
 void PackageModulesQuery(IQueryContext& Context, TOutputHandle<FPackageModules> OutHandle, TQueryHandle<FPackageSettings> Settings, TQueryHandle<FPackageFiles> Files, uint32 UploadedAtFNVersion)
 {
 	// The legacy package works the tree out from the file paths. Nothing is read through the file system.
-	const uLang::TSRef<VerseInc::CDiagnostics> Diagnostics = uLang::TSRef<VerseInc::CDiagnostics>::New();
-	const uLang::TSRef<VerseInc::CSourceFilePackage> SourcePackage = uLang::TSRef<VerseInc::CSourceFilePackage>::New(
-		MakePackageDesc(*Settings.Get(), *Files.Get()), uLang::TSRef<VerseInc::CFileSystem>::New(), Diagnostics);
+	const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
+	const uLang::TSRef<VerseLegacy::CSourceFilePackage> SourcePackage = uLang::TSRef<VerseLegacy::CSourceFilePackage>::New(
+		MakePackageDesc(*Settings.Get(), *Files.Get()), uLang::TSRef<VerseLegacy::CFileSystem>::New(), Diagnostics);
 
 	const uint32 EffectiveVersion = SourcePackage->GetSettings().GetUploadedAtFNVersion(UploadedAtFNVersion);
 
 	FPackageModules Modules;
 	Modules.RootModule = MakeModuleLayout(Context, *SourcePackage->_RootModule,
-		VerseInc::VerseFN::UploadedAtFNVersion::SortSourceFilesLexicographically(EffectiveVersion),
-		VerseInc::VerseFN::UploadedAtFNVersion::SortSourceSubmodulesLexicographically(EffectiveVersion));
+		VerseLegacy::VerseFN::UploadedAtFNVersion::SortSourceFilesLexicographically(EffectiveVersion),
+		VerseLegacy::VerseFN::UploadedAtFNVersion::SortSourceSubmodulesLexicographically(EffectiveVersion));
 
 	if (SourcePackage->_Digest.IsSet())
 	{
 		Modules.DigestPath = SourcePackage->_Digest->_Snippet->GetPath();
 	}
 
-	for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 	{
 		Modules.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}

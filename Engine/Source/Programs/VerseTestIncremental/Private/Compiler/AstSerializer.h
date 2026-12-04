@@ -82,8 +82,8 @@ struct SAstSnippet
  */
 ::TArray64<uint8> SaveAstSnippet(const SAstSnippet& Snippet);
 
-/** Has no root if the blob is not one that SaveAstSnippet wrote. With Symbols, each name is interned in it. */
-SAstSnippet LoadAstSnippet(FMemoryView Blob, uLang::CSymbolTable* Symbols = nullptr);
+/** Has no root if the blob is not one that SaveAstSnippet wrote. */
+SAstSnippet LoadAstSnippet(FMemoryView Blob);
 } // namespace VerseInc
 
 // A snippet is saved by Ness as the bytes SaveAstSnippet writes. The binding is in AstSerializer.cpp.

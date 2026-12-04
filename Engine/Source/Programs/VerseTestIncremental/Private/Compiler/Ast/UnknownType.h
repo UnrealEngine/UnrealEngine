@@ -5,8 +5,7 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
-#include "uLang/Common/Containers/UniquePointer.h"
-#include "Compiler/Inc/Semantics/SemanticClass.h"
+#include "Compiler/Legacy/Semantics/SemanticClass.h"
 #include "Compiler/Ast/Expression.h"
 
 #define UE_API
@@ -14,8 +13,6 @@
 // The host's copy of the two Ast nodes of uLang/Semantics/UnknownType.h.
 namespace VerseInc
 {
-class CUnknownType;
-
 
 /**
  * Error expression - "~er~" produced when an expression couldn't be analyzed due to an error.
@@ -23,9 +20,7 @@ class CUnknownType;
 class AUTORTFM_DISABLE CExprError : public CExpressionBase
 {
 public:
-    UE_API CExprError(TUPtr<CUnknownType>&& ExprType = nullptr, bool bCanFail = false);
-
-    UE_API ~CExprError();
+    UE_API explicit CExprError(bool bCanFail = false);
 
     virtual EAstNodeType GetNodeType() const override    { return EAstNodeType::Error_; }
     virtual CUTF8String GetErrorDesc() const override    { return "error"; }
@@ -40,9 +35,6 @@ public:
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("UnknownChildren", _UnknownChildren); }
 
 private:
-    /** Unknown type the error stands for */
-    TUPtr<CUnknownType> _ExprType;
-
     TSPtrArray<CAstNode> _UnknownChildren;
     bool _bCanFail;
 };

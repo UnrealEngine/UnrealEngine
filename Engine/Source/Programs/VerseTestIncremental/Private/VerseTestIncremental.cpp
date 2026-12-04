@@ -47,19 +47,19 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/HostServices/CmdLineUtils.h"
 #include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
-#include "Compiler/Inc/HostServices/FileSystem.h"
-#include "Compiler/Inc/Parser/ParserPass.h"
-#include "Compiler/Inc/SemanticAnalyzer/SemanticAnalyzerPass.h"
-#include "Compiler/Inc/Semantics/AstPrinter.h"
-#include "Compiler/Ast/Expression.h"
-#include "Compiler/Inc/Semantics/SemanticProgram.h"
-#include "Compiler/Inc/SourceProject/PackageRole.h"
-#include "Compiler/Inc/SourceProject/SourceFileProject.h"
-#include "Compiler/Inc/SourceProject/SourceProject.h"
-#include "Compiler/Inc/SourceProject/VerseScope.h"
-#include "Compiler/Inc/SourceProject/VerseVersion.h"
-#include "Compiler/Inc/Toolchain/CommandLine.h"
-#include "Compiler/Inc/Toolchain/ProgramBuildManager.h"
+#include "Compiler/Legacy/HostServices/FileSystem.h"
+#include "Compiler/Legacy/Parser/ParserPass.h"
+#include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "Compiler/Legacy/Semantics/AstPrinter.h"
+#include "Compiler/Legacy/Semantics/Expression.h"
+#include "Compiler/Legacy/Semantics/SemanticProgram.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
+#include "Compiler/Legacy/Toolchain/CommandLine.h"
+#include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
 #include <stdio.h>
 
@@ -123,7 +123,7 @@ class FSession
 {
 public:
 	explicit FSession(const FBuildSettings& InBuildSettings)
-		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<VerseInc::CFileSystem>::New()))
+		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<VerseLegacy::CFileSystem>::New()))
 		, QuerySession(*FileSystem)
 		, BuildHost{FileSystem, MakeBuildManager(), nullptr}
 		, BuildSettings(InBuildSettings)
@@ -259,7 +259,7 @@ public:
 			return false;
 		}
 
-		// VerseInc::CSourceFileProject assumes an absolute path.
+		// VerseLegacy::CSourceFileProject assumes an absolute path.
 		TArray<FString> Candidates;
 		const auto AddCandidatesFor = [&Candidates](const FString& FullPath)
 		{
@@ -364,14 +364,14 @@ private:
 		}
 	}
 
-	static uLang::TSRef<VerseInc::CProgramBuildManager> MakeBuildManager()
+	static uLang::TSRef<VerseLegacy::CProgramBuildManager> MakeBuildManager()
 	{
 		// Front end only: a parser and a semantic analyzer, and no assembler.
-		const VerseInc::SBuildManagerParams Params = {
+		const VerseLegacy::SBuildManagerParams Params = {
 			._ToolchainOverrides{
-				.Parser = uLang::TSPtr<VerseInc::IParserPass>(uLang::TSPtr<VerseInc::CParserPass>::New()),
-				.SemanticAnalyzer = uLang::TSPtr<VerseInc::ISemanticAnalyzerPass>(uLang::TSPtr<VerseInc::CSemanticAnalyzerPass>::New())}};
-		return uLang::TSRef<VerseInc::CProgramBuildManager>::New(Params);
+				.Parser = uLang::TSPtr<VerseLegacy::IParserPass>(uLang::TSPtr<VerseLegacy::CParserPass>::New()),
+				.SemanticAnalyzer = uLang::TSPtr<VerseLegacy::ISemanticAnalyzerPass>(uLang::TSPtr<VerseLegacy::CSemanticAnalyzerPass>::New())}};
+		return uLang::TSRef<VerseLegacy::CProgramBuildManager>::New(Params);
 	}
 
 	// Starts a build. Hashes every file and directory an earlier build asked the hash of,
@@ -578,7 +578,7 @@ private:
 
 			int32 Row = 0;
 			int32 Column = 0;
-			if (const VerseInc::Verse::Vst::Node* VstNode = Declaration.Node.Get()->GetMappedVstNode().Get())
+			if (const VerseLegacy::Verse::Vst::Node* VstNode = Declaration.Node.Get()->GetMappedVstNode().Get())
 			{
 				Row = VstNode->Whence().BeginRow() + 1;
 				Column = VstNode->Whence().BeginColumn() + 1;
@@ -653,7 +653,7 @@ private:
 
 				const FDesugaredPackage* Package = UnitPackage.Package.Get();
 				UE_LOGF(LogVerseTestIncremental, Display, "      %s: dialect %s, Verse version %u, uploaded at %u", GetPackageName(UnitPackage.Package),
-					VerseInc::ToString(Package->Dialect.Get()->Dialect), Package->EffectiveVerseVersion, Package->UploadedAtFNVersion);
+					VerseLegacy::ToString(Package->Dialect.Get()->Dialect), Package->EffectiveVerseVersion, Package->UploadedAtFNVersion);
 				UE_LOGF(LogVerseTestIncremental, Display, "        depends on: %s", Dependencies.Len() > 0 ? Dependencies.ToString() : "nothing");
 
 				if (!Package->Digest.Identity.IsZero())
@@ -673,7 +673,7 @@ private:
 	}
 
 	// Reports the glitches of the snippet, and counts it.
-	static void ReportSnippet(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, VerseInc::CDiagnostics& Diagnostics, int32& NumSnippets)
+	static void ReportSnippet(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
 	{
 		++NumSnippets;
 		for (const FGlitchRecord& Glitch : SnippetHandle.Get()->Glitches)
@@ -683,7 +683,7 @@ private:
 	}
 
 	// Reports the glitches of the snippets in the module and its submodules, and counts the snippets.
-	static void ReportModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, VerseInc::CDiagnostics& Diagnostics, int32& NumSnippets)
+	static void ReportModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
 	{
 		if (ModuleHandle.Identity.IsZero())
 		{
@@ -706,7 +706,7 @@ private:
 	static void DesugarReportQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
 	{
 		FBuildRecord Record;
-		const uLang::TSRef<VerseInc::CDiagnostics> Diagnostics = uLang::TSRef<VerseInc::CDiagnostics>::New();
+		const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 
 		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
 		const FDesugaredProject* Project = Context.Execute(DesugarProjectQuery, ProjectPath, Settings.UploadedAtFNVersion, Settings.Dialect, FilterSettings).Get();
@@ -738,7 +738,7 @@ private:
 		Record.NumErrors = Diagnostics->GetErrorNum();
 		Record.NumWarnings = Diagnostics->GetWarningNum();
 		Record.bSucceeded = Record.NumErrors == 0;
-		for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics->GetGlitches())
+		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 		{
 			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
 		}
@@ -819,7 +819,7 @@ private:
 		FString Text;
 		for (const FGlitchRecord& Glitch : Glitches)
 		{
-			const uint16 Code = VerseInc::GetDiagnosticInfo(static_cast<VerseInc::EDiagnostic>(Glitch.Id)).ReferenceCode;
+			const uint16 Code = VerseLegacy::GetDiagnosticInfo(static_cast<VerseLegacy::EDiagnostic>(Glitch.Id)).ReferenceCode;
 			Text += FString::Printf(TEXT(" %u at (%u,%u, %u,%u) \"%s\""), Code, Glitch.BeginRow + 1, Glitch.BeginColumn + 1, Glitch.EndRow + 1, Glitch.EndColumn + 1, *ToFString(Glitch.Message));
 		}
 		return Glitches.IsEmpty() ? FString(TEXT(" none")) : Text;
@@ -1074,7 +1074,7 @@ private:
 	{
 		for (const FGlitchRecord& GlitchRecord : Record.Glitches)
 		{
-			const uLang::TSRef<VerseInc::SGlitch> Glitch = MakeGlitch(GlitchRecord);
+			const uLang::TSRef<VerseLegacy::SGlitch> Glitch = MakeGlitch(GlitchRecord);
 			const uLang::CUTF8String Message = Glitch->AsFormattedString();
 			if (Glitch->_Result.IsError())
 			{
@@ -1110,15 +1110,15 @@ private:
 			return;
 		}
 
-		for (const VerseInc::CSourceProject::SPackage& Package : BuildHost.LastProject->_Packages)
+		for (const VerseLegacy::CSourceProject::SPackage& Package : BuildHost.LastProject->_Packages)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "%s  (%s, %d source files)",
 				Package._Package->GetName().AsCString(),
 				Package._Package->GetSettings()._VersePath.AsCString(),
 				Package._Package->GetNumSnippets());
-			Package._Package->_RootModule->VisitAll([](const VerseInc::CSourceModule& Module)
+			Package._Package->_RootModule->VisitAll([](const VerseLegacy::CSourceModule& Module)
 			{
-				for (const uLang::TSRef<VerseInc::ISourceSnippet>& Snippet : Module._SourceSnippets)
+				for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& Snippet : Module._SourceSnippets)
 				{
 					UE_LOGF(LogVerseTestIncremental, Display, "  %s", Snippet->GetPath().AsCString());
 				}
@@ -1130,18 +1130,18 @@ private:
 	// Prints the Ast the Legacy analyzer left of one package of the last build
 	void PrintLegacyAst(const FString& PackageName) const
 	{
-		const VerseInc::CSemanticProgram& Program = *BuildHost.BuildManager->GetProgramContext()._Program;
+		const VerseLegacy::CSemanticProgram& Program = *BuildHost.BuildManager->GetProgramContext()._Program;
 		if (!BuildHost.LastProject || !Program._AstProject)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
 			return;
 		}
 
-		const VerseInc::CAstPackage* Package = Program._AstProject->FindPackageByName(ToUtf8String(PackageName));
+		const VerseLegacy::CAstPackage* Package = Program._AstProject->FindPackageByName(ToUtf8String(PackageName));
 		if (Package == nullptr)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Usage: legacyast <package>, where package is one of:");
-			for (const VerseInc::CSourceProject::SPackage& SourcePackage : BuildHost.LastProject->_Packages)
+			for (const VerseLegacy::CSourceProject::SPackage& SourcePackage : BuildHost.LastProject->_Packages)
 			{
 				UE_LOGF(LogVerseTestIncremental, Display, "  %s", SourcePackage._Package->GetName().AsCString());
 			}
@@ -1149,7 +1149,7 @@ private:
 		}
 
 		TArray<FString> Lines;
-		ToFString(VerseInc::PrintAst(Program, *Package)).ParseIntoArrayLines(Lines);
+		ToFString(VerseLegacy::PrintAst(Program, *Package)).ParseIntoArrayLines(Lines);
 		for (const FString& Line : Lines)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "%ls", *Line);
@@ -1262,12 +1262,12 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 	uLang::SSystemParams SystemParams = {ULANG_API_VERSION, &malloc, &realloc, &free, &uLang::DefaultAssertHandler, &uLang::DefaultLogMessage};
 	uLang::Initialize(SystemParams);
 
-	VerseInc::CommandLine::Init(ArgC, ArgV);
+	VerseLegacy::CommandLine::Init(ArgC, ArgV);
 
 	bool bHasRunSwitch = false;
 	FString Script;
-	VerseInc::EVerseDialect Dialect = VerseInc::EVerseDialect::Standard;
-	for (const uLang::CUTF8String& Switch : VerseInc::CommandLine::Get()._Switches)
+	VerseLegacy::EVerseDialect Dialect = VerseLegacy::EVerseDialect::Standard;
+	for (const uLang::CUTF8String& Switch : VerseLegacy::CommandLine::Get()._Switches)
 	{
 		uLang::CUTF8StringView Value;
 		if (Switch == "help" || Switch == "?")
@@ -1282,7 +1282,7 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 		}
 		if (uLang::CmdLineUtils::ParseSwitchValue(Switch, "dialect", Value))
 		{
-			const uLang::TOptional<VerseInc::EVerseDialect> Parsed = VerseInc::ToVerseDialect(Value);
+			const uLang::TOptional<VerseLegacy::EVerseDialect> Parsed = VerseLegacy::ToVerseDialect(Value);
 			if (!Parsed)
 			{
 				UE_LOGF(LogVerseTestIncremental, Display, "Unknown dialect `%ls`. Use Standard or BPVerse.", *ToFString(Value));
@@ -1298,9 +1298,9 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 	BuildSettings.Dialect = Dialect;
 	FSession Session(BuildSettings);
 
-	if (VerseInc::CommandLine::Get()._Tokens.Num() > 0)
+	if (VerseLegacy::CommandLine::Get()._Tokens.Num() > 0)
 	{
-		if (!Session.Open(ToFString(VerseInc::CommandLine::Get()._Tokens[0])))
+		if (!Session.Open(ToFString(VerseLegacy::CommandLine::Get()._Tokens[0])))
 		{
 			return 1;
 		}

@@ -11,18 +11,18 @@
 #include "Compiler/Ast/AstName.h"
 #include "Compiler/Ast/Attributable.h"
 #include "Compiler/ParseQueries.h"
-#include "Compiler/Inc/Semantics/SemanticClass.h"
-#include "Compiler/Inc/Semantics/DataDefinition.h"
-#include "Compiler/Inc/Semantics/Effects.h"
-#include "Compiler/Inc/Semantics/SemanticTypes.h"
-#include "Compiler/Inc/Semantics/Signature.h"
-#include "Compiler/Inc/SourceProject/PackageRole.h"
-#include "Compiler/Inc/CompilerPasses/VerseDialect.h"
-#include "Compiler/Inc/Syntax/VstNode.h"
+#include "Compiler/Legacy/Semantics/SemanticClass.h"
+#include "Compiler/Legacy/Semantics/DataDefinition.h"
+#include "Compiler/Legacy/Semantics/Effects.h"
+#include "Compiler/Legacy/Semantics/SemanticTypes.h"
+#include "Compiler/Legacy/Semantics/Signature.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/CompilerPasses/VerseDialect.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 
 #define UE_API
 
-namespace VerseInc
+namespace VerseLegacy
 {
 class CScope;
 class CCaptureScope;
@@ -44,6 +44,7 @@ class CTypeVariable;
 namespace VerseInc
 {
 using namespace uLang;
+using namespace VerseLegacy;
 using uLang::TArray;
 using uLang::TOptional;
 
@@ -255,7 +256,7 @@ struct AUTORTFM_DISABLE SAstVisitor
     virtual void VisitImmediate(const char* FieldName, bool Value) {}
     virtual void VisitImmediate(const char* FieldName, const CTypeBase* Type) {}
     virtual void VisitImmediate(const char* FieldName, const CDefinition& Definition) {}
-    virtual void VisitImmediate(const char* FieldName, const VerseInc::Verse::Vst::Node& VstNode) {}
+    virtual void VisitImmediate(const char* FieldName, const VerseLegacy::Verse::Vst::Node& VstNode) {}
 
     void VisitImmediate(const char* FieldName, const char* CString) { VisitImmediate(FieldName, CUTF8StringView(CString)); }
 
@@ -631,50 +632,13 @@ public:
 
 /**
  * Number literal - 42, 0x12fe, 3.14
- * The desugarer leaves the value unset. The analyzer reads it from the mapped Vst node and stores it here, which is not saved.
+ * The value is not stored here. The analyzer reads it from the mapped Vst node.
  */
 class AUTORTFM_DISABLE CExprNumber : public CExpressionBase
 {
-private:
-    union
-    {
-        Integer _IntValue;
-        Float _FloatValue;
-    };
-    bool _bIsFloat : 1;
-
 public:
-
-    explicit CExprNumber()
-        : _IntValue(0)
-        , _bIsFloat(false)
-    {}
-
-    UE_API explicit CExprNumber(CSemanticProgram&, Integer);
-
-    UE_API explicit CExprNumber(CSemanticProgram&, Float);
-
-    bool IsFloat() const { return _bIsFloat; }
-    Integer GetIntValue() const { ULANG_ASSERTF(!_bIsFloat, "Float number being treated as integer."); return _IntValue; }
-    UE_API void SetIntValue(CSemanticProgram&, Integer);
-    Float GetFloatValue() const { ULANG_ASSERTF( _bIsFloat, "Int number being treated as float"); return _FloatValue; }
-    UE_API void SetFloatValue(CSemanticProgram&, Float);
-
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Number; }
-    virtual CUTF8String  GetErrorDesc() const override  { return _bIsFloat ? "float literal" : "integer literal"; }
-
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override
-    {
-        CExpressionBase::VisitImmediates(Visitor);
-        if (_bIsFloat)
-        {
-            Visitor.VisitImmediate("FloatValue", _FloatValue);
-        }
-        else
-        {
-            Visitor.VisitImmediate("IntValue", _IntValue);
-        }
-    }
+    virtual CUTF8String  GetErrorDesc() const override  { return "number literal"; }
 };
 
 
@@ -1344,16 +1308,16 @@ inline const char* MacroClauseTagAsCString(EMacroClauseTag Tag)
     default: ULANG_UNREACHABLE();
     };
 }
-inline const char* MacroClauseFormAsCString(VerseInc::Verse::Vst::Clause::EForm Form)
+inline const char* MacroClauseFormAsCString(VerseLegacy::Verse::Vst::Clause::EForm Form)
 {
     switch(Form)
     {
-    case VerseInc::Verse::Vst::Clause::EForm::Synthetic: return "Synthetic";
-    case VerseInc::Verse::Vst::Clause::EForm::NoSemicolonOrNewline: return "NoSemicolonOrNewline";
-    case VerseInc::Verse::Vst::Clause::EForm::HasSemicolonOrNewline: return "HasSemicolonOrNewline";
-    case VerseInc::Verse::Vst::Clause::EForm::IsAppendAttributeHolder: return "IsAppendAttributeHolder";
-    case VerseInc::Verse::Vst::Clause::EForm::IsPrependAttributeHolder: return "IsPrependAttributeHolder";
-    case VerseInc::Verse::Vst::Clause::EForm::MarkupList: return "MarkupList";
+    case VerseLegacy::Verse::Vst::Clause::EForm::Synthetic: return "Synthetic";
+    case VerseLegacy::Verse::Vst::Clause::EForm::NoSemicolonOrNewline: return "NoSemicolonOrNewline";
+    case VerseLegacy::Verse::Vst::Clause::EForm::HasSemicolonOrNewline: return "HasSemicolonOrNewline";
+    case VerseLegacy::Verse::Vst::Clause::EForm::IsAppendAttributeHolder: return "IsAppendAttributeHolder";
+    case VerseLegacy::Verse::Vst::Clause::EForm::IsPrependAttributeHolder: return "IsPrependAttributeHolder";
+    case VerseLegacy::Verse::Vst::Clause::EForm::MarkupList: return "MarkupList";
     default:
         ULANG_UNREACHABLE();
     };
@@ -1369,7 +1333,7 @@ public:
     class CClause
     {
     public:
-        using EForm = VerseInc::Verse::Vst::Clause::EForm;
+        using EForm = VerseLegacy::Verse::Vst::Clause::EForm;
 
         CClause(EMacroClauseTag Tag, EForm Form, TArray<TSRef<CExpressionBase>>&& Exprs)
             : _Tag(Tag)
@@ -1385,7 +1349,7 @@ public:
 
     private:
         EMacroClauseTag _Tag;
-        VerseInc::Verse::Vst::Clause::EForm _Form;
+        VerseLegacy::Verse::Vst::Clause::EForm _Form;
         TArray<TSRef<CExpressionBase>> _Exprs;
     };
 
@@ -1625,7 +1589,7 @@ public:
 class AUTORTFM_DISABLE CExprAssignment : public CExpressionBase
 {
 public:
-    using EOp = VerseInc::Verse::Vst::Assignment::EOp;
+    using EOp = VerseLegacy::Verse::Vst::Assignment::EOp;
 
     CExprAssignment(EOp Op, TSRef<CExpressionBase>&& Lhs, TSRef<CExpressionBase>&& Rhs)
         : _Op(Op), _Lhs(Move(Lhs)), _Rhs(Move(Rhs))
@@ -1648,7 +1612,7 @@ public:
     
     virtual bool CanFail(const CAstPackage* Package) const override { return _Lhs->CanFail(Package) || _Rhs->CanFail(Package); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Lhs", _Lhs); Visitor.Visit("Rhs", _Rhs); }
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", VerseInc::Verse::Vst::AssignmentOpAsCString(_Op)); }
+    virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", VerseLegacy::Verse::Vst::AssignmentOpAsCString(_Op)); }
     //~ End CExpressionBase interface
 
 private:
@@ -1834,7 +1798,7 @@ public:
 class AUTORTFM_DISABLE CExprComparison : public CExprInvocation
 {
 public:
-    using EOp = VerseInc::Verse::Vst::BinaryOpCompare::op;
+    using EOp = VerseLegacy::Verse::Vst::BinaryOpCompare::op;
 
     CExprComparison(EOp Op, TSRef<CExpressionBase>&& Argument)
         : CExprInvocation(Move(Argument))
@@ -1845,7 +1809,7 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Comparison; }
     UE_API virtual CUTF8String GetErrorDesc() const override;
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", VerseInc::Verse::Vst::BinaryCompareOpAsCString(_Op)); }
+    virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", VerseLegacy::Verse::Vst::BinaryCompareOpAsCString(_Op)); }
 
     static UE_API const char* OpAsCode(EOp Op);
 
@@ -3497,8 +3461,8 @@ public:
     TSPtr<CExpressionBase> _UserTag;         // Must resolve to a string type
     
 #if WITH_VERSE_BPVM
-    const VerseInc::CTupleType* _ProfileLocusType; 
-    const VerseInc::CTupleType* _ProfileDataType;
+    const VerseLegacy::CTupleType* _ProfileLocusType; 
+    const VerseLegacy::CTupleType* _ProfileDataType;
 #endif
 
 };
@@ -3684,7 +3648,7 @@ public:
     /// now need to be supported for backwards compatability.
     /// When we can confirm that all Fortnite packages that are currently uploaded are beyond this
     /// version being used in all instances of the codebase, this can then be removed.
-    uint32_t _UploadedAtFNVersion = VerseInc::VerseFN::UploadedAtFNVersion::Latest;
+    uint32_t _UploadedAtFNVersion = VerseLegacy::VerseFN::UploadedAtFNVersion::Latest;
 
     // Track the number of persistent values found per-package.
     int32_t _NumPersistentVars = 0;
@@ -3707,7 +3671,7 @@ public:
 
     bool _bEnableAssetRedirectorReflection = false; // Whether to emit CoreRedirects for type aliases.
 
-    VerseInc::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = VerseInc::EAssetAccessSpecifier::Private;
+    VerseLegacy::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = VerseLegacy::EAssetAccessSpecifier::Private;
 
     // Extra Verse paths granted access by the default scoped{} of asset-reflected modules.
     TArray<CUTF8String> _AdditionalScopedAccessPaths;
@@ -3759,7 +3723,6 @@ public:
     // Determine if code in this package can see definitions in a different package.
     UE_API bool CanSeePackage(const CAstPackage& DependencyPackage) const;
 
-    UE_API bool CanSeeDefinition(const CDefinition& Definition) const;
 };
 
 /**

@@ -9,7 +9,7 @@
 
 #define UE_API
 
-namespace VerseInc
+namespace VerseLegacy
 {
 class CClass;
 class CFunction;
@@ -20,6 +20,7 @@ class CSemanticProgram;
 namespace VerseInc
 {
 using namespace uLang;
+using namespace VerseLegacy;
 using uLang::TArray;
 using uLang::TOptional;
 

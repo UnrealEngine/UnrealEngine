@@ -5,10 +5,10 @@
 #include "QueryEngine/QueryRegistry.h"
 
 #include "Misc/AssertionMacros.h"
-#include "Compiler/Inc/CompilerPasses/CompilerTypes.h"
-#include "Compiler/Inc/Diagnostics/Diagnostics.h"
-#include "Compiler/Inc/Toolchain/Toolchain.h"
 
+#include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/Toolchain/Toolchain.h"
 
 // 1 - initial version
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
@@ -29,22 +29,22 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 	}
 
 	// The parsed snippet belongs to its handle, so the output is a copy.
-	const VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<VerseInc::Verse::Vst::Snippet>();
+	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
 
 	FParsedSnippet Filtered;
 	Filtered.Glitches = ParsedSnippet->Glitches;
 
-	VerseInc::SBuildContext BuildContext(uLang::TSRef<VerseInc::CDiagnostics>::New());
-	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? VerseInc::SBuildParams::EWhichVM::VerseVM : VerseInc::SBuildParams::EWhichVM::BPVM;
+	VerseLegacy::SBuildContext BuildContext(uLang::TSRef<VerseLegacy::CDiagnostics>::New());
+	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? VerseLegacy::SBuildParams::EWhichVM::VerseVM : VerseLegacy::SBuildParams::EWhichVM::BPVM;
 	BuildContext._Params._bUObjectLeniency = Settings.bUObjectLeniency;
 	BuildContext._Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
 
-	VerseInc::HackVerseVMFilter(Snippet, BuildContext);
+	VerseLegacy::HackVerseVMFilter(Snippet, BuildContext);
 
 	// Numbered after the filter, which changes the tree.
 	Filtered.Vst = SVstSnippet(Snippet);
 
-	for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
 		Filtered.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}

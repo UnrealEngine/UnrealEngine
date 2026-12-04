@@ -12,9 +12,9 @@
 #include "HAL/Platform.h"
 
 #include "uLang/Common/Text/UTF8String.h"
-#include "Compiler/Inc/CompilerPasses/VerseDialect.h"
-#include "Compiler/Inc/SourceProject/SourceProject.h"
-#include "Compiler/Inc/SourceProject/SourceProjectWriter.h"
+#include "Compiler/Legacy/CompilerPasses/VerseDialect.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/SourceProjectWriter.h"
 
 // A package as its project file describes it
 struct FPackageSettings
@@ -25,7 +25,7 @@ struct FPackageSettings
 	// Absolute
 	uLang::CUTF8String DirPath;
 
-	VerseInc::CSourcePackage::SSettings Settings;
+	VerseLegacy::CSourcePackage::SSettings Settings;
 	bool bReadOnly = false;
 };
 NESS_REFLECT_STRUCT(, FPackageSettings, void, Name, PublicName, DirPath, Settings, bReadOnly);
@@ -40,7 +40,7 @@ NESS_REFLECT_STRUCT(, FPackageFiles, void, FilePaths);
 // A package's dialect by its own settings and those of the packages it depends on. A BPVerse build overrides it.
 struct FPackageDialect
 {
-	VerseInc::EVerseDialect Dialect = VerseInc::EVerseDialect::Standard;
+	VerseLegacy::EVerseDialect Dialect = VerseLegacy::EVerseDialect::Standard;
 };
 NESS_REFLECT_STRUCT(, FPackageDialect, void, Dialect);
 
@@ -102,7 +102,7 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 void PackageFilesQuery(IQueryContext& Context, TOutputHandle<FPackageFiles> OutHandle, uLang::CUTF8String DirPath);
 
 // The legacy description of a package
-VerseInc::SPackageDesc MakePackageDesc(const FPackageSettings& Settings, const FPackageFiles& Files);
+VerseLegacy::SPackageDesc MakePackageDesc(const FPackageSettings& Settings, const FPackageFiles& Files);
 
 // The modules of a package and the snippets in each, in the order the toolchain compiles them.
 // Each module is behind its own handle, so that a change to one module is not a change to the others.

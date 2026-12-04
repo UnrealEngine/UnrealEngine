@@ -12,12 +12,12 @@
 #include "uLang/Common/Text/TextRange.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/UTF8StringView.h"
-#include "Compiler/Inc/CompilerPasses/CompilerTypes.h"
-#include "Compiler/Inc/Diagnostics/Glitch.h"
-#include "Compiler/Inc/SourceProject/UploadedAtFNVersion.h"
-#include "Compiler/Inc/SourceProject/VerseVersion.h"
-#include "Compiler/Inc/Syntax/VstNode.h"
-#include "Compiler/Inc/Syntax/vsyntax_types.h"
+#include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
+#include "Compiler/Legacy/Diagnostics/Glitch.h"
+#include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
+#include "Compiler/Legacy/Syntax/vsyntax_types.h"
 
 #include <cstdlib>
 
@@ -27,11 +27,11 @@ static const FQueryRegistration GTestAssertTextQueryRegistration(&TestAssertText
 // 2 - filters the script for the Verse VM
 static const FQueryRegistration GTestScriptQueryRegistration(&TestScriptQuery, "TestScriptQuery", 2);
 
-static bool HoldsOnlyStrings(const VerseInc::Verse::Vst::Clause& Clause)
+static bool HoldsOnlyStrings(const VerseLegacy::Verse::Vst::Clause& Clause)
 {
-	for (const VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Node>& Child : Clause.GetChildren())
+	for (const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Node>& Child : Clause.GetChildren())
 	{
-		if (!Child->IsA<VerseInc::Verse::Vst::StringLiteral>())
+		if (!Child->IsA<VerseLegacy::Verse::Vst::StringLiteral>())
 		{
 			return false;
 		}
@@ -41,7 +41,7 @@ static bool HoldsOnlyStrings(const VerseInc::Verse::Vst::Clause& Clause)
 
 void TestAssertTextQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, TQueryHandle<FParsedSnippet> Script, uint32 ClauseIndex)
 {
-	using namespace VerseInc::Verse::Vst;
+	using namespace VerseLegacy::Verse::Vst;
 
 	const FParsedSnippet* Parsed = Script.Get();
 	const Node* ClauseNode = Parsed->Vst._Nodes.IsValidIndex(static_cast<int32>(ClauseIndex)) ? Parsed->Vst._Nodes[static_cast<int32>(ClauseIndex)] : nullptr;
@@ -68,20 +68,20 @@ struct FExpectedCodes
 	TArray<uint16> Codes;
 };
 
-static bool IsCodesWildcard(const VerseInc::Verse::Vst::Node& CodeNode)
+static bool IsCodesWildcard(const VerseLegacy::Verse::Vst::Node& CodeNode)
 {
-	if (!CodeNode.IsA<VerseInc::Verse::Vst::Identifier>())
+	if (!CodeNode.IsA<VerseLegacy::Verse::Vst::Identifier>())
 	{
 		return false;
 	}
-	const VerseInc::Verse::Vst::Identifier& Identifier = CodeNode.As<VerseInc::Verse::Vst::Identifier>();
+	const VerseLegacy::Verse::Vst::Identifier& Identifier = CodeNode.As<VerseLegacy::Verse::Vst::Identifier>();
 	return !Identifier.IsQualified() && Identifier.GetSourceText() == "_";
 }
 
 // False for a list the Legacy runner rejects
-static bool ReadExpectedCodes(const VerseInc::Verse::Vst::Clause& CodesClause, FExpectedCodes& OutExpected)
+static bool ReadExpectedCodes(const VerseLegacy::Verse::Vst::Clause& CodesClause, FExpectedCodes& OutExpected)
 {
-	using namespace VerseInc::Verse::Vst;
+	using namespace VerseLegacy::Verse::Vst;
 
 	if (CodesClause.GetChildCount() == 0)
 	{
@@ -112,20 +112,20 @@ static bool ReadExpectedCodes(const VerseInc::Verse::Vst::Clause& CodesClause, F
 }
 
 // What parsing the strings of TextClause reports. The text is a snippet of its own, parsed as the Legacy runner does: without a package.
-static TArray<FGlitchRecord> ParseAssertText(IQueryContext& Context, const TQueryHandle<FParsedSnippet>& Script, const VerseInc::Verse::Vst::Clause& TextClause, const uLang::CUTF8String& Path)
+static TArray<FGlitchRecord> ParseAssertText(IQueryContext& Context, const TQueryHandle<FParsedSnippet>& Script, const VerseLegacy::Verse::Vst::Clause& TextClause, const uLang::CUTF8String& Path)
 {
-	const int32 ClauseIndex = Script.Get()->Vst._Nodes.IndexOfByKey(static_cast<const VerseInc::Verse::Vst::Node*>(&TextClause));
+	const int32 ClauseIndex = Script.Get()->Vst._Nodes.IndexOfByKey(static_cast<const VerseLegacy::Verse::Vst::Node*>(&TextClause));
 	check(ClauseIndex != INDEX_NONE);
 
 	const TQueryHandleUntyped Text = Context.Execute(TestAssertTextQuery, Script, static_cast<uint32>(ClauseIndex));
-	const FParseSettings Settings{VerseInc::Verse::Version::Default, VerseInc::VerseFN::UploadedAtFNVersion::Latest};
+	const FParseSettings Settings{VerseLegacy::Verse::Version::Default, VerseLegacy::VerseFN::UploadedAtFNVersion::Latest};
 	return Context.Execute(ParseSnippetQuery, Text, Path, Settings).Get()->Glitches;
 }
 
 // The source text of a clause, as ClauseToStringView of the Legacy runner
-static uLang::CUTF8StringView GetClauseText(const uLang::CUTF8StringView& Source, const VerseInc::Verse::Vst::Clause& Clause, bool& bOutBraced)
+static uLang::CUTF8StringView GetClauseText(const uLang::CUTF8StringView& Source, const VerseLegacy::Verse::Vst::Clause& Clause, bool& bOutBraced)
 {
-	uLang::CUTF8StringView Text = VerseInc::TextRangeToStringView(Source, Clause.Whence());
+	uLang::CUTF8StringView Text = VerseLegacy::TextRangeToStringView(Source, Clause.Whence());
 
 	bOutBraced = Text.StartsWith("{") && Text.EndsWith("}");
 	if (bOutBraced)
@@ -166,7 +166,7 @@ static uLang::CUTF8String WithUnixLineEndings(const uLang::CUTF8StringView& Text
 	return Builder.MoveToString();
 }
 
-static FTestAssertResult& AddAssert(FTestScriptResult& Result, const uLang::CUTF8String& MacroName, const VerseInc::Verse::Vst::Macro& MacroNode)
+static FTestAssertResult& AddAssert(FTestScriptResult& Result, const uLang::CUTF8String& MacroName, const VerseLegacy::Verse::Vst::Macro& MacroNode)
 {
 	FTestAssertResult& Assert = Result.Asserts.AddDefaulted_GetRef();
 	Assert.Macro = MacroName;
@@ -177,7 +177,7 @@ static FTestAssertResult& AddAssert(FTestScriptResult& Result, const uLang::CUTF
 
 void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> OutHandle, uLang::CUTF8String Path)
 {
-	using namespace VerseInc::Verse::Vst;
+	using namespace VerseLegacy::Verse::Vst;
 
 	FTestScriptResult Result;
 	Result.Path = Path;
@@ -185,7 +185,7 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 	// The script is parsed as a snippet of the package the Legacy runner makes for it: newest version, not user code,
 	// so filtered, for the Verse VM.
 	const TQueryHandleUntyped Text = Context.ReadFile(Path);
-	const FParseSettings ScriptSettings{VerseInc::Verse::Version::LatestUnstable, VerseInc::VerseFN::UploadedAtFNVersion::Latest};
+	const FParseSettings ScriptSettings{VerseLegacy::Verse::Version::LatestUnstable, VerseLegacy::VerseFN::UploadedAtFNVersion::Latest};
 	const FVstFilterSettings FilterSettings;
 	const TQueryHandle<FParsedSnippet> Script = Context.Execute(FilterSnippetQuery, Context.Execute(ParseSnippetQuery, Text, Path, ScriptSettings), FilterSettings);
 	const FParsedSnippet* Parsed = Script.Get();
@@ -234,8 +234,8 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 		{
 			FExpectedCodes Expected;
 			if (MacroNode.GetChildCount() == 3
-				&& MacroNode.GetClause(0)->GetTag<VerseInc::vsyntax::res_t>() == VerseInc::vsyntax::res_of
-				&& MacroNode.GetClause(1)->GetTag<VerseInc::vsyntax::res_t>() == VerseInc::vsyntax::res_none
+				&& MacroNode.GetClause(0)->GetTag<VerseLegacy::vsyntax::res_t>() == VerseLegacy::vsyntax::res_of
+				&& MacroNode.GetClause(1)->GetTag<VerseLegacy::vsyntax::res_t>() == VerseLegacy::vsyntax::res_none
 				&& MacroNode.GetClause(1)->GetChildCount() != 0
 				&& ReadExpectedCodes(*MacroNode.GetClause(0), Expected)
 				&& HoldsOnlyStrings(*MacroNode.GetClause(1)))
@@ -246,7 +246,7 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 				TArray<uint16> Codes;
 				for (const FGlitchRecord& Glitch : Assert.Glitches)
 				{
-					Codes.Add(VerseInc::GetDiagnosticInfo(static_cast<VerseInc::EDiagnostic>(Glitch.Id)).ReferenceCode);
+					Codes.Add(VerseLegacy::GetDiagnosticInfo(static_cast<VerseLegacy::EDiagnostic>(Glitch.Id)).ReferenceCode);
 				}
 				Assert.bPassed = Expected.bAny ? !Codes.IsEmpty() : Codes == Expected.Codes;
 			}
@@ -254,10 +254,10 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 		else if (MacroName == "assert_roundtrip")
 		{
 			const bool bSameText = MacroNode.GetChildCount() == 2
-				&& MacroNode.GetClause(0)->GetTag<VerseInc::vsyntax::res_t>() == VerseInc::vsyntax::res_none;
+				&& MacroNode.GetClause(0)->GetTag<VerseLegacy::vsyntax::res_t>() == VerseLegacy::vsyntax::res_none;
 			const bool bGivenText = MacroNode.GetChildCount() == 3
-				&& MacroNode.GetClause(0)->GetTag<VerseInc::vsyntax::res_t>() == VerseInc::vsyntax::res_of
-				&& MacroNode.GetClause(1)->GetTag<VerseInc::vsyntax::res_t>() == VerseInc::vsyntax::res_none;
+				&& MacroNode.GetClause(0)->GetTag<VerseLegacy::vsyntax::res_t>() == VerseLegacy::vsyntax::res_of
+				&& MacroNode.GetClause(1)->GetTag<VerseLegacy::vsyntax::res_t>() == VerseLegacy::vsyntax::res_none;
 			if (bSameText || bGivenText)
 			{
 				bool bBraced = false;
@@ -272,14 +272,14 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 					PrintedClause->AccessChildren()[0]->SetNumNewLinesBefore(0);
 				}
 
-				const uLang::CUTF8String Printed = WithUnixLineEndings(VerseInc::Verse::PrettyPrintClause(PrintedClause, 0, bBraced ? "; " : ""));
+				const uLang::CUTF8String Printed = WithUnixLineEndings(VerseLegacy::Verse::PrettyPrintClause(PrintedClause, 0, bBraced ? "; " : ""));
 				const uLang::CUTF8String Expected = WithUnixLineEndings(ExpectedText);
 				if (Printed != Expected)
 				{
 					// The Legacy runner reports it on the script
-					Result.Glitches.Add(MakeGlitchRecord(VerseInc::SGlitch(
-						VerseInc::SGlitchResult(VerseInc::EDiagnostic::ErrSemantic_Internal, uLang::CUTF8String("assert_roundtrip produced:\n'%s'\nbut expected:\n'%s'", Printed.AsCString(), Expected.AsCString())),
-						VerseInc::SGlitchLocus(&MacroNode))));
+					Result.Glitches.Add(MakeGlitchRecord(VerseLegacy::SGlitch(
+						VerseLegacy::SGlitchResult(VerseLegacy::EDiagnostic::ErrSemantic_Internal, uLang::CUTF8String("assert_roundtrip produced:\n'%s'\nbut expected:\n'%s'", Printed.AsCString(), Expected.AsCString())),
+						VerseLegacy::SGlitchLocus(&MacroNode))));
 				}
 
 				FTestAssertResult& Assert = AddAssert(Result, MacroName, MacroNode);

@@ -11,11 +11,11 @@
 
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "Compiler/Inc/Diagnostics/Diagnostics.h"
-#include "Compiler/Inc/SourceProject/PackageRole.h"
-#include "Compiler/Inc/SourceProject/SourceProject.h"
-#include "Compiler/Inc/SourceProject/VerseScope.h"
-#include "Compiler/Inc/SourceProject/VerseVersion.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
 
 // 1 - initial version
 // 2 - the nodes of the Ast have ids
@@ -59,11 +59,11 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 	const TOutputHandle<VerseInc::CAstNameList> NamesHandle = Context.CreateHandle<VerseInc::CAstNameList>();
 	VerseInc::CAstNameList Names;
 
-	VerseInc::CDiagnostics Diagnostics;
+	VerseLegacy::CDiagnostics Diagnostics;
 	Desugared.Ast = VerseInc::SAstSnippet(VerseInc::DesugarSnippet(Parsed->Vst, Vst, Names, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion), Names);
 	Desugared.Names = NamesHandle;
 
-	for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics.GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
 	{
 		Desugared.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
@@ -105,31 +105,31 @@ void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage
 	const FPackageModules* Modules = Context.Execute(PackageModulesQuery, Settings, Files, UploadedAtFNVersion).Get();
 
 	const FPackageSettings* Package = Settings.Get();
-	const VerseInc::CSourcePackage::SSettings& PackageSettings = Package->Settings;
+	const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package->Settings;
 
 	FDesugaredPackage Desugared;
 	Desugared.Settings = Settings;
 	Desugared.Dialect = Dialect;
-	Desugared.EffectiveVerseVersion = PackageSettings._VerseVersion.Get(VerseInc::Verse::Version::Default);
+	Desugared.EffectiveVerseVersion = PackageSettings._VerseVersion.Get(VerseLegacy::Verse::Version::Default);
 	Desugared.UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(UploadedAtFNVersion);
 	Desugared.Glitches = Modules->Glitches;
 
-	if (Desugared.EffectiveVerseVersion < VerseInc::Verse::Version::Minimum
-		|| Desugared.EffectiveVerseVersion > VerseInc::Verse::Version::Maximum)
+	if (Desugared.EffectiveVerseVersion < VerseLegacy::Verse::Version::Minimum
+		|| Desugared.EffectiveVerseVersion > VerseLegacy::Verse::Version::Maximum)
 	{
-		VerseInc::CDiagnostics Diagnostics;
-		Diagnostics.AppendGlitch({VerseInc::EDiagnostic::ErrSystem_InvalidVerseVersion,
+		VerseLegacy::CDiagnostics Diagnostics;
+		Diagnostics.AppendGlitch({VerseLegacy::EDiagnostic::ErrSystem_InvalidVerseVersion,
 			uLang::CUTF8String("Invalid Verse version for package %s: %u", Package->Name.AsCString(), Desugared.EffectiveVerseVersion)});
-		for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics.GetGlitches())
+		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
 		{
 			Desugared.Glitches.Add(MakeGlitchRecord(*Glitch));
 		}
 	}
 
 	const FParseSettings ParseSettings{Desugared.EffectiveVerseVersion, Desugared.UploadedAtFNVersion};
-	const bool bFilter = PackageSettings._VerseScope != VerseInc::EVerseScope::PublicUser;
+	const bool bFilter = PackageSettings._VerseScope != VerseLegacy::EVerseScope::PublicUser;
 
-	if (PackageSettings._Role == VerseInc::ExternalPackageRole && !Modules->DigestPath.IsEmpty())
+	if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && !Modules->DigestPath.IsEmpty())
 	{
 		TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, Context.ReadFile(Modules->DigestPath), Modules->DigestPath, ParseSettings);
 		if (bFilter)
@@ -147,7 +147,7 @@ void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage
 }
 
 // As DesugarProject of the legacy desugarer
-void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseInc::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings)
+void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseLegacy::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings)
 {
 	const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectPath).Get();
 
@@ -169,7 +169,7 @@ void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject
 
 	// As CSourceProject::ComputePackageDialects, a BPVerse build overrides the dialect of every package.
 	TQueryHandle<FPackageDialect> BuildDialectHandle;
-	if (BuildDialect == VerseInc::EVerseDialect::BPVerse)
+	if (BuildDialect == VerseLegacy::EVerseDialect::BPVerse)
 	{
 		const TOutputHandle<FPackageDialect> Handle = Context.CreateHandle<FPackageDialect>();
 		Handle.Finalize(FPackageDialect{BuildDialect});
@@ -184,7 +184,7 @@ void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject
 		Vertex.Package.Package = Context.Execute(DesugarPackageQuery, Package.Settings, Package.Files, Dialect, UploadedAtFNVersion, FilterSettings);
 	}
 
-	VerseInc::CDiagnostics Diagnostics;
+	VerseLegacy::CDiagnostics Diagnostics;
 	for (FPackageVertex& Vertex : Vertices)
 	{
 		for (const uLang::CUTF8String& DependencyName : Vertex.Settings->Settings._DependencyPackages)
@@ -195,14 +195,14 @@ void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject
 				Vertex.Dependencies.Add(DependencyIndex);
 				Vertex.Package.Dependencies.Add(Vertices[DependencyIndex].Package.Package);
 			}
-			else if (Vertex.Settings->Settings._Role != VerseInc::ConstraintPackageRole)
+			else if (Vertex.Settings->Settings._Role != VerseLegacy::ConstraintPackageRole)
 			{
-				Diagnostics.AppendGlitch({VerseInc::EDiagnostic::ErrSemantic_UnknownPackageDependency,
+				Diagnostics.AppendGlitch({VerseLegacy::EDiagnostic::ErrSemantic_UnknownPackageDependency,
 					uLang::CUTF8String("Package `%s` specifies dependency `%s` which does not exist.", *Vertex.Settings->Name, *DependencyName)});
 			}
 		}
 	}
-	for (const uLang::TSRef<VerseInc::SGlitch>& Glitch : Diagnostics.GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
 	{
 		Project.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
