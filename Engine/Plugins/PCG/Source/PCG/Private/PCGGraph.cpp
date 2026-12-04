@@ -2657,8 +2657,8 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		bool bExecutionAffected = true;
 
 		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
-		// does not support settings changes.
-		if (!(ChangeType & EPCGChangeType::Settings))
+		// does not support settings changes, nor grid changes since it compiles at the uninitialized grid size.
+		if (!(ChangeType & (EPCGChangeType::Settings | EPCGChangeType::GenerationGrid)))
 		{
 			bExecutionAffected = Recompile();
 		}
