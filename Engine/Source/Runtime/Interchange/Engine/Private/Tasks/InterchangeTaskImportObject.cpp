@@ -590,14 +590,16 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		ExistingAsset = StaticFindObject(nullptr, Pkg, *AssetName);
 		if (!bSkipObjectNoReplace && ExistingAsset)
 		{
-			const EInterchangeAssetCollisionHandling Handling = Private::GetAssetCollisionHandling(
-				*AsyncHelper, 
-				SourceIndex, 
-				*FactoryNode, 
-				*ExistingAsset, 
-				PackageName, 
-				RequestedAssetName
-			);
+			const EInterchangeAssetCollisionHandling Handling = InterchangeManager.IsObjectBeingImported(ExistingAsset)
+				? EInterchangeAssetCollisionHandling::Append
+				: Private::GetAssetCollisionHandling(
+					*AsyncHelper,
+					SourceIndex,
+					*FactoryNode,
+					*ExistingAsset,
+					PackageName,
+					RequestedAssetName
+				);
 
 			switch (Handling)
 			{
