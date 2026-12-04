@@ -242,7 +242,8 @@ void FSlateFontTextureRHI::UpdateTextureFromSource(FRHICommandListImmediate& RHI
 	{
 		for (uint32 RowIndex = 0; RowIndex < SourceHeight; ++RowIndex)
 		{
-			FMemory::Memcpy(LockedTextureData + (RowIndex * DestStride), SourceData.GetData() + (RowIndex * SourceWidth), BytesPerPixel * SourceWidth);
+			FMemory::Memcpy(LockedTextureData + (RowIndex * DestStride), SourceData.GetData() + (RowIndex * SourceWidth * BytesPerPixel),
+				BytesPerPixel * SourceWidth);
 		}
 	}
 	

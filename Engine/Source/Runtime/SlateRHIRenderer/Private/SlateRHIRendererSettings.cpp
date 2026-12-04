@@ -71,22 +71,47 @@ void USlateRHIRendererSettings::BeginDestroy()
 
 FSlatePostSettings& USlateRHIRendererSettings::GetMutableSlatePostSetting(ESlatePostRT InPostBufferBit)
 {
-	return SlatePostSettings[InPostBufferBit];
+	if (FSlatePostSettings* SlatePostSetting = SlatePostSettings.Find(InPostBufferBit))
+	{
+		return *SlatePostSetting;
+	}
+
+	// Blueprints can pass any ESlatePostRT value (None, All, ...), and a config can omit entries.
+	// A reference must be returned, so hand out a disabled placeholder that is reset on every invalid request (game thread only).
+	ensureMsgf(false, TEXT("GetMutableSlatePostSetting: no Slate post settings for ESlatePostRT value %d."), (int32)InPostBufferBit);
+	static FSlatePostSettings InvalidSlatePostSetting;
+	InvalidSlatePostSetting = FSlatePostSettings();
+	return InvalidSlatePostSetting;
 }
 
 const FSlatePostSettings& USlateRHIRendererSettings::GetSlatePostSetting(ESlatePostRT InPostBufferBit) const
 {
-	return SlatePostSettings[InPostBufferBit];
+	if (const FSlatePostSettings* SlatePostSetting = SlatePostSettings.Find(InPostBufferBit))
+	{
+		return *SlatePostSetting;
+	}
+
+	// Blueprints can pass any ESlatePostRT value (None, All, ...), and a config can omit entries.
+	ensureMsgf(false, TEXT("GetSlatePostSetting: no Slate post settings for ESlatePostRT value %d."), (int32)InPostBufferBit);
+	static const FSlatePostSettings InvalidSlatePostSetting;
+	return InvalidSlatePostSetting;
 }
 
 UTextureRenderTarget2D* USlateRHIRendererSettings::TryGetPostBufferRT(ESlatePostRT InPostBufferBit) const
 {
-	return SlatePostSettings[InPostBufferBit].CachedSlatePostRT;
+	const FSlatePostSettings* SlatePostSetting = SlatePostSettings.Find(InPostBufferBit);
+	return SlatePostSetting ? SlatePostSetting->CachedSlatePostRT.Get() : nullptr;
 }
 
 UTextureRenderTarget2D* USlateRHIRendererSettings::LoadGetPostBufferRT(ESlatePostRT InPostBufferBit)
 {
-	FSlatePostSettings& SlatePostSetting = SlatePostSettings[InPostBufferBit];
+	FSlatePostSettings* SlatePostSettingPtr = SlatePostSettings.Find(InPostBufferBit);
+	if (!SlatePostSettingPtr)
+	{
+		return nullptr;
+	}
+
+	FSlatePostSettings& SlatePostSetting = *SlatePostSettingPtr;
 
 	UTextureRenderTarget2D* Result = nullptr;
 

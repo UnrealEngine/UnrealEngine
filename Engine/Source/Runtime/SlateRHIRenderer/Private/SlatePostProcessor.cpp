@@ -789,16 +789,58 @@ FScreenPassTexture AddSlatePostProcessOldGaussianBlur(FRDGBuilder& GraphBuilder,
 		return FVector2f(TotalWeight, Offset);
 	};
 
-	const int32 SampleCount = FMath::DivideAndRoundUp(Inputs.KernelSize, 2u);
+	// The kernel must be odd (the loop below writes one entry past the array for even sizes) and must fit in WeightAndOffsets,
+	// which holds 4 samples per entry. SBackgroundBlur can request up to 255 (or more via Slate.BackgroundBlurMaxKernelSize).
+	const uint32 MaxKernelSize = uint32(FSlatePostProcessBlurPS::MAX_BLUR_SAMPLES) * 4u - 1u;
+	uint32 KernelSize = FMath::Clamp(Inputs.KernelSize, 1u, MaxKernelSize);
+	if (KernelSize % 2u == 0u)
+	{
+		--KernelSize;
+	}
+
+	const int32 SampleCount = FMath::DivideAndRoundUp(KernelSize, 2u);
 
 	// We need half of the sample count array because we're packing two samples into one float;
 	TArray<FVector4f, FRDGArrayAllocator> WeightsAndOffsets;
 	WeightsAndOffsets.AddUninitialized(SampleCount % 2 == 0 ? SampleCount / 2 : SampleCount / 2 + 1);
 	WeightsAndOffsets[0] = FVector4f(FVector2f(GetWeight(0, Inputs.Strength), 0), GetWeightsAndOffset(1, Inputs.Strength) );
 
-	for (uint32 X = 3, SampleIndex = 1; X < Inputs.KernelSize; X += 4, SampleIndex++)
+	for (uint32 X = 3, SampleIndex = 1; X < KernelSize; X += 4, SampleIndex++)
 	{
 		WeightsAndOffsets[SampleIndex] = FVector4f(GetWeightsAndOffset((float)X, Inputs.Strength), GetWeightsAndOffset((float)(X + 2), Inputs.Strength));
+	}
+
+	// Clamping the kernel drops its outermost samples, and the shader does not normalize the weights.
+	// Scale the kept weights to the total weight of the requested kernel so an oversized blur is not darker than requested.
+	// An even size samples the same SampleCount as the odd size below it, so rounding it down drops nothing and is not compensated.
+	const uint32 RequestedKernelSize = Inputs.KernelSize % 2u == 0u && Inputs.KernelSize > 0u ? Inputs.KernelSize - 1u : Inputs.KernelSize;
+	if (KernelSize != RequestedKernelSize)
+	{
+		const auto GetKernelTotalWeight = [&GetWeight, &GetWeightsAndOffset, KernelSize, Strength = Inputs.Strength](uint32 InKernelSize)
+		{
+			// Same samples as the array above: the center, then pairs on both sides of it.
+			// Weights more than 8 sigma from the center are below 1e-13 of the peak, so samples past that distance are not summed:
+			// the cost stays bounded by the blur strength even when Slate.BackgroundBlurMaxKernelSize allows huge requested kernels.
+			const uint32 SummedKernelSize =
+				FMath::Min(InKernelSize, FMath::Max(KernelSize, uint32(FMath::CeilToInt(8.0f * FMath::Abs(Strength))) + 4u));
+			float TotalWeight = GetWeight(0, Strength) + 2.0f * GetWeightsAndOffset(1, Strength).X;
+			for (uint32 X = 3; X < SummedKernelSize; X += 4)
+			{
+				TotalWeight += 2.0f * (GetWeightsAndOffset((float)X, Strength).X + GetWeightsAndOffset((float)(X + 2), Strength).X);
+			}
+			return TotalWeight;
+		};
+
+		const float KeptTotalWeight = GetKernelTotalWeight(KernelSize);
+		if (KeptTotalWeight > 0.0f)
+		{
+			const float WeightScale = GetKernelTotalWeight(RequestedKernelSize) / KeptTotalWeight;
+			for (FVector4f& WeightAndOffset : WeightsAndOffsets)
+			{
+				WeightAndOffset.X *= WeightScale;
+				WeightAndOffset.Z *= WeightScale;
+			}
+		}
 	}
 
 	FScreenPassTextureViewport OutputTextureViewport(Inputs.InputRect.Size());

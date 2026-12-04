@@ -185,6 +185,12 @@ static TAutoConsoleVariable<bool> CVarSlateDumpNumDefaultPostBufferUpdates(
 );
 #endif // WITH_SLATE_DEBUGGING
 
+// ESlatePostRT values are bit flags (1 << N); per-buffer arrays sized by ESlatePostRT::Num must be indexed by N, not by the flag value.
+static int32 GetSlatePostRTIndex(ESlatePostRT InPostBufferBit)
+{
+	return (int32)FMath::CountTrailingZeros((uint32)InPostBufferBit);
+}
+
 static bool IsVSyncRequired(const FSlateElementBatcher& ElementBatcher)
 {
 	bool bLockToVsync = ElementBatcher.RequiresVsync();
@@ -2025,7 +2031,7 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 						}
 						RenderTarget->InitCustomFormat(TargetSize.X, TargetSize.Y, AppViewportSceneFormat, true);
 					}
-					PostProcessRenderTargets.LastUsedFrameCounter[(int32)Bit] = GFrameCounter;
+					PostProcessRenderTargets.LastUsedFrameCounter[GetSlatePostRTIndex(Bit)] = GFrameCounter;
 				}
 			}
 		}
@@ -2038,7 +2044,7 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 				&& RenderTarget->GetResource()
 				&& RenderTarget->SizeX != 1
 				&& RenderTarget->SizeY != 1
-				&& PostProcessRenderTargets.LastUsedFrameCounter[(int32)Bit] < GFrameCounter)
+				&& PostProcessRenderTargets.LastUsedFrameCounter[GetSlatePostRTIndex(Bit)] < GFrameCounter)
 			{
 				// Trim unused post process render targets down to 1x1 to reclaim memory.
 				TRACE_CPUPROFILER_EVENT_SCOPE(TrimPostProcessTexture);

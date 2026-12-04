@@ -242,14 +242,23 @@ void FDynamicResourceMap::RemoveExpiredMaterialResources(TArray< TSharedPtr<FSla
 }
 
 FSlateRHIResourceManager::FSlateRHIResourceManager()
+	: FSlateRHIResourceManager(/*bRegisterConsoleCommands*/ true)
+{
+}
+
+FSlateRHIResourceManager::FSlateRHIResourceManager(bool bRegisterConsoleCommands)
 	: bResourceCriticalSectionLockedForGC(false)
 	, bExpiredResourcesNeedCleanup(false)
 	, BadResourceTexture(nullptr)
-	, DeleteResourcesCommand(
-		TEXT("Slate.DeleteResources"),
-		*LOCTEXT("CommandText_DeleteResources", "Flushes and deletes all resources created by Slate's RHI Resource Manager.").ToString(),
-		FConsoleCommandDelegate::CreateRaw(this, &FSlateRHIResourceManager::DeleteBrushResourcesCommand))
 {
+	if (bRegisterConsoleCommands)
+	{
+		DeleteResourcesCommand = MakeUnique<FAutoConsoleCommand>(
+			TEXT("Slate.DeleteResources"),
+			*LOCTEXT("CommandText_DeleteResources", "Flushes and deletes all resources created by Slate's RHI Resource Manager.").ToString(),
+			FConsoleCommandDelegate::CreateRaw(this, &FSlateRHIResourceManager::DeleteBrushResourcesCommand));
+	}
+
 	FCoreDelegates::OnPreExit.AddRaw(this, &FSlateRHIResourceManager::OnAppExit);
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FSlateRHIResourceManager::OnPreGarbageCollect);
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FSlateRHIResourceManager::OnPostGarbageCollect);
@@ -362,12 +371,18 @@ void FSlateRHIResourceManager::CleanupExpiredResources()
 
 int32 FSlateRHIResourceManager::GetNumAtlasPages() const
 {
-	return PrecachedTextureAtlases.Num() + VectorGraphicsCache->GetNumAtlasPages();
+	// VectorGraphicsCache is reset by DeleteResources (e.g. on app exit) and only recreated by ReloadTextures.
+	return PrecachedTextureAtlases.Num() + (VectorGraphicsCache.IsValid() ? VectorGraphicsCache->GetNumAtlasPages() : 0);
 }
 
 FSlateShaderResource* FSlateRHIResourceManager::GetAtlasPageResource(const int32 InIndex) const
 {
-	return InIndex < PrecachedTextureAtlases.Num() ? PrecachedTextureAtlases[InIndex]->GetAtlasTexture() : VectorGraphicsCache->GetAtlasPageResource(InIndex - PrecachedTextureAtlases.Num());
+	if (InIndex < PrecachedTextureAtlases.Num())
+	{
+		return PrecachedTextureAtlases[InIndex]->GetAtlasTexture();
+	}
+
+	return VectorGraphicsCache.IsValid() ? VectorGraphicsCache->GetAtlasPageResource(InIndex - PrecachedTextureAtlases.Num()) : nullptr;
 }
 
 bool FSlateRHIResourceManager::IsAtlasPageResourceAlphaOnly(const int32 InIndex) const
@@ -385,9 +400,15 @@ FAtlasSlotInfo FSlateRHIResourceManager::GetAtlasSlotInfoAtPosition(FIntPoint In
 	{
 		Atlas = PrecachedTextureAtlases[AtlasIndex];
 	}
-	else
+	else if (VectorGraphicsCache.IsValid())
 	{
-		Atlas = VectorGraphicsCache->GetAtlas(AtlasIndex - PrecachedTextureAtlases.Num());
+		// The atlas visualizer can query a page index that does not exist (e.g. page 0 when there are no atlas pages),
+		// so validate the index before accessing the vector graphics atlases.
+		const int32 VectorAtlasIndex = AtlasIndex - PrecachedTextureAtlases.Num();
+		if (VectorAtlasIndex >= 0 && VectorAtlasIndex < VectorGraphicsCache->GetNumAtlasPages())
+		{
+			Atlas = VectorGraphicsCache->GetAtlas(VectorAtlasIndex);
+		}
 	}
 
 	FAtlasSlotInfo NewInfo;
@@ -506,10 +527,11 @@ bool FSlateRHIResourceManager::LoadTexture( const FSlateBrush& InBrush, uint32& 
 	return LoadTexture(InBrush.GetResourceName(), ResourcePath, Width, Height, DecodedImage);
 }
 
-/** 
- * Loads a UTexture2D from a package and stores it in the cache
+/**
+ * Loads an image file from disk and decodes it to BGRA8 (sRGB) raw data
  *
- * @param TextureName	The name of the texture to load
+ * @param TextureName	The name of the texture to load (used for logging)
+ * @param ResourcePath	The path of the image file on disk
  */
 bool FSlateRHIResourceManager::LoadTexture( const FName& TextureName, const FString& ResourcePath, 
 	uint32& OutWidth, uint32& OutHeight, TArray<uint8>& OutDecodedImage )
@@ -947,7 +969,7 @@ FSlateMaterialResource* FSlateRHIResourceManager::GetMaterialResource(const UObj
 
 FSlateShaderResourceProxy* FSlateRHIResourceManager::GetVectorResource(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale)
 {
-	return VectorGraphicsCache->GetShaderResource(Brush, LocalSize, DrawScale);
+	return VectorGraphicsCache.IsValid() ? VectorGraphicsCache->GetShaderResource(Brush, LocalSize, DrawScale) : nullptr;
 }
 
 void FSlateRHIResourceManager::OnAppExit()
@@ -1054,13 +1076,19 @@ void FSlateRHIResourceManager::UpdateTextureAtlases()
 		PrecachedTextureAtlases[AtlasIndex]->ConditionalUpdateTexture();
 	}
 
-	VectorGraphicsCache->UpdateCache();
+	if (VectorGraphicsCache.IsValid())
+	{
+		VectorGraphicsCache->UpdateCache();
+	}
 }
 
 
 void FSlateRHIResourceManager::ConditionalFlushAtlases()
 {
-	VectorGraphicsCache->ConditionalFlushCache();
+	if (VectorGraphicsCache.IsValid())
+	{
+		VectorGraphicsCache->ConditionalFlushCache();
+	}
 }
 
 void FSlateRHIResourceManager::ReleaseResources()

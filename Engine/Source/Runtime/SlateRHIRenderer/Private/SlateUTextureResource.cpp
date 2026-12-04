@@ -15,12 +15,27 @@ FSlateBaseUTextureResource::FSlateBaseUTextureResource(UTexture* InTexture)
 	UpdateDebugName();
 #endif
 
+	RefreshCachedIsVirtualTexture();
+}
+
+void FSlateBaseUTextureResource::RefreshCachedIsVirtualTexture()
+{
+	bool bIsVirtualTexture = false;
+	if (TextureObject)
+	{
 #if WITH_EDITOR
-	// Use a looser condition when in editor because the texture may still be compiling which would return false for IsCurrentlyVirtualTextured()
-	CachedIsVirtualTexture = TextureObject != nullptr && TextureObject->VirtualTextureStreaming && UseVirtualTexturing(GMaxRHIShaderPlatform);
+		// Use a looser condition when in editor because the texture may still be compiling which would return false for IsCurrentlyVirtualTextured().
+		// IsCurrentlyVirtualTextured() is still checked for textures that are virtual without VirtualTextureStreaming (e.g. UVirtualTextureAdapter),
+		// as in cooked builds. It is not gated on UseVirtualTexturing: the feedback compaction only runs once virtual textures are allocated.
+		bIsVirtualTexture = (TextureObject->VirtualTextureStreaming && UseVirtualTexturing(GMaxRHIShaderPlatform))
+			|| TextureObject->IsCurrentlyVirtualTextured();
 #else
-	CachedIsVirtualTexture = TextureObject != nullptr && TextureObject->IsCurrentlyVirtualTextured();
+		bIsVirtualTexture = TextureObject->IsCurrentlyVirtualTextured();
 #endif
+	}
+
+	// Relaxed is enough: the flag is an independent value, and merge tasks only need to see a whole bool, never a torn or racing write.
+	CachedIsVirtualTexture.store(bIsVirtualTexture, std::memory_order_relaxed);
 }
 
 FSlateBaseUTextureResource::~FSlateBaseUTextureResource()
@@ -49,7 +64,7 @@ ESlatePostRT FSlateBaseUTextureResource::GetUsedSlatePostBuffers() const
 
 bool FSlateBaseUTextureResource::RequiresVirtualTextureFeedback() const
 {
-	return CachedIsVirtualTexture;
+	return CachedIsVirtualTexture.load(std::memory_order_relaxed);
 }
 
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
@@ -137,6 +152,10 @@ void FSlateUTextureResource::UpdateTexture(UTexture* InTexture)
 	UpdateDebugName();
 #endif
 
+	// Recycled from the free list, or the texture finished compiling: refresh the virtual texture state.
+	// Only refreshed here: brushes that keep this resource across a later virtual texture state change see it on the next update.
+	RefreshCachedIsVirtualTexture();
+
 	if (!Proxy && TextureObject)
 	{
 		Proxy = new FSlateShaderResourceProxy;
@@ -186,6 +205,7 @@ void FSlateUTextureResource::ResetTexture()
 #endif
 
 	CachedSlatePostBuffers = ESlatePostRT::None;
+	CachedIsVirtualTexture.store(false, std::memory_order_relaxed);
 
 	if (Proxy)
 	{

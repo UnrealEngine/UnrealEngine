@@ -8,6 +8,8 @@
 #include "TextureResource.h"
 #include "Engine/Texture.h"
 
+#include <atomic>
+
 /** A resource for rendering a UTexture object in Slate */
 class FSlateBaseUTextureResource : public FSlateShaderResource
 {
@@ -50,6 +52,9 @@ protected:
 	void UpdateDebugName();
 #endif
 
+	/** Recomputes CachedIsVirtualTexture from TextureObject (game thread). */
+	void RefreshCachedIsVirtualTexture();
+
 	/** Texture UObject.  Note: lifetime is managed externally */
 	UTexture* TextureObject;
 
@@ -61,8 +66,11 @@ protected:
 
 	/** Cached slate SlatePostRT assets / buffers in use */
 	ESlatePostRT CachedSlatePostBuffers;
-	/** Cached result of whether we use virtual textures */
-	bool CachedIsVirtualTexture;
+	/**
+	 * Cached result of whether we use virtual textures.
+	 * Written on the game thread when the texture is set, reset or recycled; read by the asynchronous Slate batch merge tasks.
+	 */
+	std::atomic<bool> CachedIsVirtualTexture;
 };
 
 

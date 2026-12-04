@@ -113,6 +113,10 @@ private:
  */
 class FSlateRHIResourceManager : public ISlateAtlasProvider, public FSlateShaderResourceManager, public FTickableGameObject
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	friend struct FSlateRHIResourceManagerTestAccess;
+#endif
+
 public:
 	FSlateRHIResourceManager();
 	virtual ~FSlateRHIResourceManager();
@@ -186,7 +190,7 @@ public:
 	void ReleaseDynamicResource( const FSlateBrush& InBrush );
 
 	/** 
-	 * Creates a new texture from the given texture name
+	 * Loads and decodes the image file for the given texture into raw BGRA8 data (does not create a rendering resource)
 	 *
 	 * @param TextureName	The name of the texture to load
 	 */
@@ -201,8 +205,6 @@ public:
 
 	/**
 	 * Reloads texture resources for all used textures.  
-	 *
-	 * @param InExtraResources     Optional list of textures to create that aren't in the style.
 	 */
 	void ReloadTextures();
 
@@ -214,6 +216,12 @@ public:
 	FCriticalSection* GetResourceCriticalSection() { return &ResourceCriticalSection; }
 
 private:
+	/**
+	 * Console command names are global: a second manager registering Slate.DeleteResources replaces the live command,
+	 * and destroying it then unregisters the name, so only the renderer's manager registers them (tests pass false).
+	 */
+	explicit FSlateRHIResourceManager(bool bRegisterConsoleCommands);
+
 	void CreateVectorGraphicsCache();
 
 	void OnPreGarbageCollect();
@@ -267,16 +275,16 @@ private:
 	FSlateMaterialResource* GetMaterialResource( const UObject* InMaterial, const FSlateBrush* InBrush, FSlateShaderResource* TextureMask, int32 InMaskKey );
 
 	/** 
-	 * Returns a rendering resource for a brush that generates ector graphics (may generate it internally)
+	 * Returns a rendering resource for a brush that generates vector graphics (may generate it internally)
 	 * 
-	 * @param InBrush	The brush to with texture to get
+	 * @param Brush		The brush to with texture to get
 	 * @param LocalSize	The unscaled local size of the final image
 	 * @param DrawScale	Any scaling applied to the final image
 	 */
 	FSlateShaderResourceProxy* GetVectorResource(const FSlateBrush& Brush, FVector2f LocalSize, float DrawScale);
 
 	/**
-	 * Called when the application exists before the UObject system shuts down so we can free object resources
+	 * Called when the application exits before the UObject system shuts down so we can free object resources
 	 */
 	void OnAppExit();
 
@@ -320,8 +328,8 @@ private:
 	/**  */
 	TArray<FSceneInterface*> ActiveScenes;
 
-	/** Debugging Commands */
-	FAutoConsoleCommand DeleteResourcesCommand;
+	/** Debugging Commands, null when the manager was created without console commands. */
+	TUniquePtr<FAutoConsoleCommand> DeleteResourcesCommand;
 
 	/** Cache for atlases generated from vector graphics */
 	TUniquePtr<FSlateVectorGraphicsCache> VectorGraphicsCache;

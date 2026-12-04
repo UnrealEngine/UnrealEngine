@@ -32,7 +32,7 @@ public:
 
 private:
 
-	/** Double buffered draw buffers so that the rendering thread can be rendering windows while the game thread is setting up for next frame */
+	/** Multiple draw buffers so that the rendering thread can be rendering windows while the game thread is setting up for next frame */
 	static const int32 NUM_DRAW_BUFFERS = 4;
 	FSlateDrawBuffer DrawBuffers[NUM_DRAW_BUFFERS];
 
@@ -49,7 +49,7 @@ private:
 	TUniquePtr<FSlateElementBatcher> ElementBatcher;
 
 	/** The draw buffer that is currently free for use by the game thread */
-	uint8 FreeBufferIndex;
+	uint8 FreeBufferIndex = 0;
 
 	/** Set to true when the render target was cleared and prevent another clear to be called for nothing.**/
 	bool bRenderTargetWasCleared = false;

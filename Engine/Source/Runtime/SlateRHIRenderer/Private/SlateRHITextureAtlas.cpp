@@ -63,7 +63,21 @@ void FSlateTextureAtlasRHI::UpdateTexture_RenderThread(FRHICommandListImmediate&
 
 		if ( TempData != nullptr )
 		{
-			FMemory::Memcpy(TempData, RawBytesPtr, RenderThreadData->GetBytesPerPixel() * RenderThreadData->GetWidth() * RenderThreadData->GetHeight());
+			const uint32 SourceStride = RenderThreadData->GetBytesPerPixel() * RenderThreadData->GetWidth();
+			const uint32 NumRows = RenderThreadData->GetHeight();
+			if (DestStride == SourceStride)
+			{
+				FMemory::Memcpy(TempData, RawBytesPtr, SourceStride * NumRows);
+			}
+			else
+			{
+				// The locked texture rows can be padded, copy row by row to respect the destination stride.
+				const uint32 BytesPerRow = FMath::Min(SourceStride, DestStride);
+				for (uint32 Row = 0; Row < NumRows; ++Row)
+				{
+					FMemory::Memcpy(TempData + Row * DestStride, RawBytesPtr + Row * SourceStride, BytesPerRow);
+				}
+			}
 
 			RHICmdList.UnlockTexture2D(AtlasTexture->GetTypedResource(), 0, false);
 		}

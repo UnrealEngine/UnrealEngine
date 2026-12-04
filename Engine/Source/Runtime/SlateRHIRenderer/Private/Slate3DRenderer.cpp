@@ -49,7 +49,7 @@ FSlateDrawBuffer& FSlate3DRenderer::AcquireDrawBuffer()
 		FlushRenderingCommands();
 
 		UE_LOGF(LogSlate, Log, "Slate: Had to block on waiting for a draw buffer");
-		FreeBufferIndex = (FreeBufferIndex + 1) % NumDrawBuffers;
+		FreeBufferIndex = (FreeBufferIndex + 1) % NUM_DRAW_BUFFERS;
 
 		Buffer = &DrawBuffers[FreeBufferIndex];
 	}
