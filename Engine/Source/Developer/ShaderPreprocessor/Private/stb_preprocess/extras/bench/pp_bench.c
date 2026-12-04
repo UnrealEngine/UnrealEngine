@@ -263,7 +263,7 @@ static const char* option_value(int argc, char** argv, int* i)
 int main(int argc, char** argv)
 {
 	bench_context ctx;
-	struct stb_arena macro_arena;
+	struct rad_arena macro_arena;
 	struct macro_definition** macros = NULL;  // stb_ds array, rebuilt before every preprocess_file call
 	const char** defines = NULL;			  // stb_ds array of "NAME VALUE" strings
 	input_stats* inputs = NULL;				  // stb_ds array
@@ -408,7 +408,7 @@ int main(int argc, char** argv)
 			else
 			{
 				// pp_define definitions are only valid for a single preprocess_file call, so make fresh ones untimed
-				stb_arena_free(&macro_arena);
+				rad_arena_free(&macro_arena);
 				arrsetlen(macros, 0);
 				for (k = 0; k < (int)arrlen(defines); ++k)
 					arrput(macros, pp_define(&macro_arena, defines[k]));
@@ -512,6 +512,6 @@ int main(int argc, char** argv)
 	arrfree(defines);
 	arrfree(macros);
 	arrfree(inputs);
-	stb_arena_free(&macro_arena);
+	rad_arena_free(&macro_arena);
 	return 0;
 }

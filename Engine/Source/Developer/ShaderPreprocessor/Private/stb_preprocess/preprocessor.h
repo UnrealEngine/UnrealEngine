@@ -45,7 +45,7 @@ enum
 
 
 struct macro_definition;
-struct stb_arena;
+struct rad_arena;
 
 typedef struct
 {
@@ -64,9 +64,9 @@ typedef struct
 
 
 #ifdef __cplusplus
-#define STB_PP_DEF extern "C"
+#define RAD_PP_DEF extern "C"
 #else
-#define STB_PP_DEF extern
+#define RAD_PP_DEF extern
 #endif
 
 // callback function required to be passed to init_preprocessor for implementation of file loading functionality
@@ -94,7 +94,7 @@ typedef const char* (*custommacro_begin_callback_func)(const char* original_text
 typedef void (*custommacro_end_callback_func)(const char* original_text, void* custom_context, const char* substitution_text);
 
 // init function must be called once before any invocations of preprocess_file
-STB_PP_DEF void init_preprocessor(
+RAD_PP_DEF void init_preprocessor(
 	loadfile_callback_func load_callback,
 	freefile_callback_func free_callback,
 	resolveinclude_callback_func resolve_callback,
@@ -108,12 +108,12 @@ STB_PP_DEF void init_preprocessor(
 // function is invoked more than once on the same text, it is a no-op.
 // The function returns the new length of the text, which will always be less than or equal to the original length.
 // This function does not depend on any context and is therefore safe to apply immediately after loading a file.
-STB_PP_DEF size_t preprocess_file_prepare(char* text, size_t length);
+RAD_PP_DEF size_t preprocess_file_prepare(char* text, size_t length);
 
 // main preprocessing execution function; returns the preprocessed string and sets any diagnostic messages
 // in the pd array (setting num_pd to the diagnostic count). preprocessor_file_free should be called for 
 // each invocation to free any allocated memory.
-STB_PP_DEF char* preprocess_file(
+RAD_PP_DEF char* preprocess_file(
 	const char* filename,
 	void* custom_context,
 	struct macro_definition** predefined_macros,
@@ -123,27 +123,27 @@ STB_PP_DEF char* preprocess_file(
 	char* output_inlinebuffer,
 	size_t output_inlinebuffersize);
 
-STB_PP_DEF int preprocessor_file_size(char* text);
-STB_PP_DEF int preprocessor_file_capacity(char* text);
+RAD_PP_DEF int preprocessor_file_size(char* text);
+RAD_PP_DEF int preprocessor_file_capacity(char* text);
 
 // Append text to the end of a file generated with preprocess_file.  Can save reallocation overhead relative
 // to appending the text later, as there will usually be slack space available.
-STB_PP_DEF char* preprocessor_file_append(char* text, const char* appended_text, int appended_text_len);
+RAD_PP_DEF char* preprocessor_file_append(char* text, const char* appended_text, int appended_text_len);
 
 // frees memory allocated by preprocess_file (preprocessed results and diagnostic messages)
-STB_PP_DEF void preprocessor_file_free(char* text, pp_diagnostic* pd);
+RAD_PP_DEF void preprocessor_file_free(char* text, pp_diagnostic* pd);
 
 // constructs a preprocessor definition, allocating on the given arena. "def" should be in the format:
 // DEFINE_NAME DEFINE_VALUE
-STB_PP_DEF struct macro_definition* pp_define(struct stb_arena* a, const char* def);
+RAD_PP_DEF struct macro_definition* pp_define(struct rad_arena* a, const char* def);
 
 // specifies a custom macro name, with substitution to be handled by the custom macro callback functions.  If "preprocess_args_first" is set,
 // args of macro are preprocessed before begin callback (and again afterwards).
-STB_PP_DEF struct macro_definition* pp_define_custom_macro(struct stb_arena* a, const char* identifier, unsigned char preprocess_args_first);
+RAD_PP_DEF struct macro_definition* pp_define_custom_macro(struct rad_arena* a, const char* identifier, unsigned char preprocess_args_first);
 
 // override behaviour of a particular error result (can be used to, for instance, downgrade
 // an error to a warning or a "no warning" i.e. valid case).
-STB_PP_DEF void pp_set_warning_mode(int result_code, int result_mode);
+RAD_PP_DEF void pp_set_warning_mode(int result_code, int result_mode);
 
 // hash function for string of length 'len', roughly xxhash32
-STB_PP_DEF unsigned int preprocessor_hash(const char* data, size_t len);
+RAD_PP_DEF unsigned int preprocessor_hash(const char* data, size_t len);

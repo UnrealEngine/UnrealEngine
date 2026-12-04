@@ -35,8 +35,8 @@
 // Route library asserts to the harness, so a test can expect them (e.g. for a malformed pp_define) and an
 // unexpected one fails the current test instead of aborting the run.
 static void test_assert_failed(const char* file, int line, const char* expression, const char* format);
-#define STB_COMMON_ASSERT(expr) ((expr) ? (void)0 : test_assert_failed(__FILE__, __LINE__, #expr, ""))
-#define STB_COMMON_ASSERTF(expr, fmt, ...) ((expr) ? (void)0 : test_assert_failed(__FILE__, __LINE__, #expr, fmt))
+#define RAD_COMMON_ASSERT(expr) ((expr) ? (void)0 : test_assert_failed(__FILE__, __LINE__, #expr, ""))
+#define RAD_COMMON_ASSERTF(expr, fmt, ...) ((expr) ? (void)0 : test_assert_failed(__FILE__, __LINE__, #expr, fmt))
 
 #include "../../preprocessor.c"
 #include "../../cond_expr.c"
@@ -309,7 +309,7 @@ static pp_result* run_with_macros(const char* source, struct macro_definition** 
 	if (run_prepare)
 	{
 		// make a local copy so we can modify the text in-place
-		copy = STB_COMMON_STRDUP(source);
+		copy = RAD_COMMON_STRDUP(source);
 		preprocess_file_prepare(copy, strlen(source));
 		source = copy;
 	}
@@ -318,7 +318,7 @@ static pp_result* run_with_macros(const char* source, struct macro_definition** 
 	pp_result* result = run_context(macros, num_macros, NULL, 0);
 	if (run_prepare)
 	{
-		STB_COMMON_FREE(copy);
+		RAD_COMMON_FREE(copy);
 	}
 	return result;
 }
@@ -2265,9 +2265,9 @@ static void test_include_errors(void)
 
 // pp_define definitions are only valid for one preprocess_file call (see test_known_predefined_macro_reuse),
 // so each run gets a fresh set
-static struct macro_definition** make_predefined_macros(struct stb_arena* arena, struct macro_definition* macros[5])
+static struct macro_definition** make_predefined_macros(struct rad_arena* arena, struct macro_definition* macros[5])
 {
-	stb_arena_free(arena);
+	rad_arena_free(arena);
 	macros[0] = pp_define(arena, "FOO 1");
 	macros[1] = pp_define(arena, "BAR 2");
 	macros[2] = pp_define(arena, "MAX(a,b) ((a)>(b)?(a):(b))");
@@ -2278,7 +2278,7 @@ static struct macro_definition** make_predefined_macros(struct stb_arena* arena,
 
 static void test_predefined_macros(void)
 {
-	struct stb_arena arena;
+	struct rad_arena arena;
 	struct macro_definition* macros[5];
 	pp_result* r;
 
@@ -2302,19 +2302,19 @@ static void test_predefined_macros(void)
 	CHECK(contains(r, "int has_empty;"));
 
 	reset_result();
-	stb_arena_free(&arena);
+	rad_arena_free(&arena);
 }
 
 static void test_malformed_predefined_macros(void)
 {
-	struct stb_arena arena;
+	struct rad_arena arena;
 	struct macro_definition* macros[4];
 	pp_result* r;
 	int asserts;
 
 	memset(&arena, 0, sizeof(arena));
 
-	// malformed definitions are a host error, reported through STB_COMMON_ASSERTF
+	// malformed definitions are a host error, reported through RAD_COMMON_ASSERTF
 	pp_tests_expect_asserts_begin("is malformed:");
 	macros[0] = pp_define(&arena, "FOO 1");
 	macros[1] = pp_define(&arena, "BAR 2");
@@ -2332,13 +2332,13 @@ static void test_malformed_predefined_macros(void)
 	CHECK(contains(r, "int B = 2;"));
 
 	reset_result();
-	stb_arena_free(&arena);
+	rad_arena_free(&arena);
 }
 
 // Custom macros: CustomText pre-expands its arguments, CustomRaw doesn't
 static pp_result* run_custom(const char* source, int echo, int fail)
 {
-	static struct stb_arena arena;
+	static struct rad_arena arena;
 	static struct macro_definition* macros[2];
 	test_context* ctx;
 
@@ -2546,7 +2546,7 @@ static void test_hash(void)
 // then crashes, so this makes a single call and checks the expansion directly afterwards.
 static void test_known_predefined_macro_reuse(void)
 {
-	struct stb_arena arena;
+	struct rad_arena arena;
 	struct macro_definition* macros[2];
 	pp_result* r;
 
@@ -2562,7 +2562,7 @@ static void test_known_predefined_macro_reuse(void)
 #endif
 
 	reset_result();
-	stb_arena_free(&arena);
+	rad_arena_free(&arena);
 }
 
 // When a handler echoes its input after its arguments were pre-expanded, the end callback receives an internal

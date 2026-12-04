@@ -21,21 +21,21 @@ TABLE OF CONTENTS
 
 COMPILE-TIME OPTIONS
 
-  #define STBDS_NO_SHORT_NAMES
+  #define RADDS_NO_SHORT_NAMES
 
 	 This flag needs to be set globally.
 
 	 By default stb_ds exposes shorter function names that are not qualified
-	 with the "stbds_" prefix. If these names conflict with the names in your
+	 with the "radds_" prefix. If these names conflict with the names in your
 	 code, define this flag.
 
-  #define STBDS_UNIT_TESTS
+  #define RADDS_UNIT_TESTS
 
-	 Defines a function stbds_unit_tests() that checks the functioning of the data structures.
+	 Defines a function radds_unit_tests() that checks the functioning of the data structures.
 
   Note that on older versions of gcc (e.g. 5.x.x) you may need to build with '-std=c++0x'
 	 (or equivalentally '-std=c++11') when using anonymous structures as seen on the web
-	 page or in STBDS_UNIT_TESTS.
+	 page or in RADDS_UNIT_TESTS.
 
 LICENSE
 
@@ -132,8 +132,8 @@ DOCUMENTATION
 
 	Special interface:
 
-	  stbds_hash_string:
-		size_t stbds_hash_string(char *str, size_t seed);
+	  radds_hash_string:
+		size_t radds_hash_string(char *str, size_t seed);
 		  Returns a hash value for a string.
 
 	Non-function interface:
@@ -233,7 +233,7 @@ NOTES - HASH MAP
 	not consistent between different platforms.
 
   * If adversarial input is a serious concern, ensure values returned by the
-	STB_LCG_NEXT implementation are strong random numbers (see stb_common.h).
+	RAD_LCG_NEXT implementation are strong random numbers (see stb_common.h).
 
   * The default value for the hash table is stored in foo[-1], so if you
 	use code like 'shgetp(T,k)->value = 5' you can accidentally overwrite
@@ -257,7 +257,7 @@ CREDITS
 
 #pragma once
 
-#ifdef STBDS_UNIT_TESTS
+#ifdef RADDS_UNIT_TESTS
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
@@ -267,46 +267,46 @@ CREDITS
 
 #include "stb_common.h"
 
-#ifndef STBDS_NO_SHORT_NAMES
-#define arrlen stbds_arrlen
-#define arrlennonull stbds_arrlennonull
-#define arrlenu stbds_arrlenu
-#define arrput stbds_arrput
-#define arrpush stbds_arrput
-#define arrpop stbds_arrpop
-#define arrfree stbds_arrfree
-#define arraddn stbds_arraddn  // deprecated, use one of the following instead:
-#define arraddnptr stbds_arraddnptr
-#define arraddnindex stbds_arraddnindex
-#define arrsetlen stbds_arrsetlen
-#define arrsetlennocap stbds_arrsetlennocap
-#define arrinitlen stbds_arrinitlen
-#define arrlast stbds_arrlast
-#define arrins stbds_arrins
-#define arrinsn stbds_arrinsn
-#define arrdel stbds_arrdel
-#define arrdeln stbds_arrdeln
-#define arrdelswap stbds_arrdelswap
-#define arrcap stbds_arrcap
-#define arrcapnonull stbds_arrcapnonull
-#define arrsetcap stbds_arrsetcap
+#ifndef RADDS_NO_SHORT_NAMES
+#define arrlen radds_arrlen
+#define arrlennonull radds_arrlennonull
+#define arrlenu radds_arrlenu
+#define arrput radds_arrput
+#define arrpush radds_arrput
+#define arrpop radds_arrpop
+#define arrfree radds_arrfree
+#define arraddn radds_arraddn  // deprecated, use one of the following instead:
+#define arraddnptr radds_arraddnptr
+#define arraddnindex radds_arraddnindex
+#define arrsetlen radds_arrsetlen
+#define arrsetlennocap radds_arrsetlennocap
+#define arrinitlen radds_arrinitlen
+#define arrlast radds_arrlast
+#define arrins radds_arrins
+#define arrinsn radds_arrinsn
+#define arrdel radds_arrdel
+#define arrdeln radds_arrdeln
+#define arrdelswap radds_arrdelswap
+#define arrcap radds_arrcap
+#define arrcapnonull radds_arrcapnonull
+#define arrsetcap radds_arrsetcap
 
-#define shput stbds_shput
-#define shget stbds_shget
-#define shgeti stbds_shgeti
-#define shgetp stbds_shgetp
-#define shfree stbds_shfree
-#define sh_new_arena stbds_sh_new_arena
-#define sh_new_strdup stbds_sh_new_strdup
+#define shput radds_shput
+#define shget radds_shget
+#define shgeti radds_shgeti
+#define shgetp radds_shgetp
+#define shfree radds_shfree
+#define sh_new_arena radds_sh_new_arena
+#define sh_new_strdup radds_sh_new_strdup
 
-#define stralloc stbds_stralloc
-#define strreset stbds_strreset
+#define stralloc radds_stralloc
+#define strreset radds_strreset
 #endif
 
 #ifdef _MSC_VER
-#define STBDS_NOTUSED(v) (void)(v)
+#define RADDS_NOTUSED(v) (void)(v)
 #else
-#define STBDS_NOTUSED(v) (void)sizeof(v)
+#define RADDS_NOTUSED(v) (void)sizeof(v)
 #endif
 
 #ifdef __cplusplus
@@ -315,15 +315,15 @@ extern "C"
 #endif
 
 	// this is the hash function used internally if you want to test it or use it for other purposes
-	extern size_t stbds_hash_string(char* str, size_t seed);
+	extern size_t radds_hash_string(char* str, size_t seed);
 
-	// this is a simple string arena allocator, initialize with e.g. 'stbds_string_arena my_arena={0}'.
-	typedef struct stbds_string_arena stbds_string_arena;
-	extern char* stbds_stralloc(stbds_string_arena* a, char* str);
-	extern void stbds_strreset(stbds_string_arena* a);
+	// this is a simple string arena allocator, initialize with e.g. 'radds_string_arena my_arena={0}'.
+	typedef struct radds_string_arena radds_string_arena;
+	extern char* radds_stralloc(radds_string_arena* a, char* str);
+	extern void radds_strreset(radds_string_arena* a);
 
-	// have to #define STBDS_UNIT_TESTS to call this
-	extern void stbds_unit_tests(void);
+	// have to #define RADDS_UNIT_TESTS to call this
+	extern void radds_unit_tests(void);
 
 	///////////////
 	//
@@ -332,52 +332,52 @@ extern "C"
 
 	// Returns 'count' unchanged, asserting it is not negative.  Lengths here are pointer differences, so an
 	// inverted pair otherwise becomes an enormous allocation request rather than a diagnosable failure.
-	extern ptrdiff_t stbds_arrcheckcount(ptrdiff_t count);
-	extern void* stbds_arrinlinef(size_t* buf, size_t elemsize, size_t elemcount);
-	extern void* stbds_arrgrowf(void* a, size_t elemsize, size_t addlen, size_t min_cap);
-	extern void stbds_hmfree_func(void* p, size_t elemsize);
-	extern void* stbds_hmget_key(void* a, size_t elemsize, char* key);
-	extern void* stbds_hmput_key(void* a, size_t elemsize, char* key);
-	extern void* stbds_shmode_func(size_t elemsize, int mode);
+	extern ptrdiff_t radds_arrcheckcount(ptrdiff_t count);
+	extern void* radds_arrinlinef(size_t* buf, size_t elemsize, size_t elemcount);
+	extern void* radds_arrgrowf(void* a, size_t elemsize, size_t addlen, size_t min_cap);
+	extern void radds_hmfree_func(void* p, size_t elemsize);
+	extern void* radds_hmget_key(void* a, size_t elemsize, char* key);
+	extern void* radds_hmput_key(void* a, size_t elemsize, char* key);
+	extern void* radds_shmode_func(size_t elemsize, int mode);
 
 #ifdef __cplusplus
 }
 #endif
 
-#define stbds_header(t) ((stbds_array_header*)(t)-1)
-#define stbds_temp(t) stbds_header(t)->temp
+#define radds_header(t) ((radds_array_header*)(t)-1)
+#define radds_temp(t) radds_header(t)->temp
 
 // Macro to reserve inline stack memory storage for an array
-#define stbds_arrinline(a, a_type, n) \
-	size_t __buf ## a[(sizeof(stbds_array_header) + n * sizeof(a_type) + sizeof(size_t) - 1) / sizeof(size_t)];		\
-	((stbds_array_header*)(&__buf ## a[0]))->length = 0;															\
-	((stbds_array_header*)(&__buf ## a[0]))->capacity = n;															\
-	((stbds_array_header*)(&__buf ## a[0]))->hash_table = 0;														\
-	((stbds_array_header*)(&__buf ## a[0]))->temp = 0;																\
-	((stbds_array_header*)(&__buf ## a[0]))->elemsize = sizeof(a_type);												\
-	((stbds_array_header*)(&__buf ## a[0]))->inlinealloc = 1;														\
-	a = (a_type*)(((stbds_array_header*)(&__buf ## a[0])) + 1)
+#define radds_arrinline(a, a_type, n) \
+	size_t __buf ## a[(sizeof(radds_array_header) + n * sizeof(a_type) + sizeof(size_t) - 1) / sizeof(size_t)];		\
+	((radds_array_header*)(&__buf ## a[0]))->length = 0;															\
+	((radds_array_header*)(&__buf ## a[0]))->capacity = n;															\
+	((radds_array_header*)(&__buf ## a[0]))->hash_table = 0;														\
+	((radds_array_header*)(&__buf ## a[0]))->temp = 0;																\
+	((radds_array_header*)(&__buf ## a[0]))->elemsize = sizeof(a_type);												\
+	((radds_array_header*)(&__buf ## a[0]))->inlinealloc = 1;														\
+	a = (a_type*)(((radds_array_header*)(&__buf ## a[0])) + 1)
 
 // Allow a single inline storage buffer to be used for multiple sub-allocations.  Trims current allocation to what's used and returns a new allocation with the remainder if enough capacity exists.
 // The logic is specialized for the character type.  Avoids elemsize multiply/divide math and call overhead.
-#define stbds_arrinline_suballoc_char(a, min_capacity) \
+#define radds_arrinline_suballoc_char(a, min_capacity) \
 	do {																						    \
-		if (a && stbds_header(a)->inlinealloc)														\
+		if (a && radds_header(a)->inlinealloc)														\
 		{																							\
-			stbds_array_header* h = stbds_header(a);												\
+			radds_array_header* h = radds_header(a);												\
 			char* used_end = a + ((h->length + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1));		\
 			char* capacity_end = a + h->capacity;													\
-			STB_COMMON_ASSERT(h->length >= 0 && h->capacity >= h->length);							\
+			RAD_COMMON_ASSERT(h->length >= 0 && h->capacity >= h->length);							\
 			h->capacity = h->length;																\
-			if (capacity_end - used_end < sizeof(stbds_array_header) + min_capacity)				\
+			if (capacity_end - used_end < sizeof(radds_array_header) + min_capacity)				\
 			{																						\
 				a = 0;																				\
 			}																						\
 			else																					\
 			{																						\
-				stbds_array_header* h_suballoc = (stbds_array_header*)used_end;						\
+				radds_array_header* h_suballoc = (radds_array_header*)used_end;						\
 				h_suballoc->length = 0;																\
-				h_suballoc->capacity = ((capacity_end - used_end) - sizeof(stbds_array_header));	\
+				h_suballoc->capacity = ((capacity_end - used_end) - sizeof(radds_array_header));	\
 				h_suballoc->hash_table = 0;															\
 				h_suballoc->temp = 0;																\
 				h_suballoc->elemsize = 1;															\
@@ -388,44 +388,44 @@ extern "C"
 	} while (0)
 
 
-#define stbds_arrsetcap(a, n) ((!(a) || stbds_arrcheckcount(n) > stbds_header(a)->capacity) ? (stbds_arrgrow(a, 0, n), 0) : 0)
-#define stbds_arrsetlen(a, n) ((stbds_arrcap(a) < stbds_arrcheckcount(n) ? stbds_arrsetcap((a), (n)), 0 : 0), (a) ? stbds_header(a)->length = (n) : 0)
-#define stbds_arrsetlennocap(a, n) (stbds_header(a)->length = stbds_arrcheckcount(n))
-#define stbds_arrinitlen(a, n) ((stbds_arrsetcap((a), (n)), stbds_header(a)->length = (n)))
-#define stbds_arrcap(a) ((a) ? stbds_header(a)->capacity : 0)
-#define stbds_arrcapnonull(a) (stbds_header(a)->capacity)
-#define stbds_arrlen(a) ((a) ? (ptrdiff_t)stbds_header(a)->length : 0)
-#define stbds_arrlennonull(a) ((ptrdiff_t)stbds_header(a)->length)
-#define stbds_arrlenu(a) ((a) ? stbds_header(a)->length : 0)
-#define stbds_arrput(a, v) (stbds_arrmaybegrow(a, 1), (a)[stbds_header(a)->length++] = (v))
-#define stbds_arrpush stbds_arrput	// synonym
-#define stbds_arrpop(a) (stbds_header(a)->length--, (a)[stbds_header(a)->length])
-#define stbds_arraddn(a, n) ((void)(stbds_arraddnoff(a, n)))  // deprecated, use one of the following instead:
-#define stbds_arraddnptr(a, n) (stbds_arrmaybegrow(a, n), stbds_header(a)->length += (n), &(a)[stbds_header(a)->length - (n)])
-#define stbds_arraddnoff(a, n) (stbds_arrmaybegrow(a, n), stbds_header(a)->length += (n), stbds_header(a)->length - (n))
-#define stbds_arraddnindex(a, n) stbds_arraddnoff(a, n)
-#define stbds_arrlast(a) ((a)[stbds_header(a)->length - 1])
-#define stbds_arrfree(a) ((void)((a) && !stbds_header(a)->inlinealloc ? STB_COMMON_FREE(stbds_header(a)) : (void)0), (a) = NULL)
-#define stbds_arrdel(a, i) stbds_arrdeln(a, i, 1)
-#define stbds_arrdeln(a, i, n) (memmove(&(a)[i], &(a)[(i) + (n)], sizeof *(a) * (stbds_header(a)->length - (n) - (i))), stbds_header(a)->length -= (n))
-#define stbds_arrdelswap(a, i) ((a)[i] = stbds_arrlast(a), stbds_header(a)->length -= 1)
-#define stbds_arrinsn(a, i, n)                               \
-	((a) ? stbds_temp(a) = (i) : 0, stbds_arraddn((a), (n)), \
-	 memmove(&(a)[stbds_temp(a) + (n)], &(a)[stbds_temp(a)], sizeof *(a) * (stbds_header(a)->length - (n)-stbds_temp(a))))
-#define stbds_arrins(a, i, v) (stbds_arrinsn((a), (i), 1), (a)[i] = (v))
+#define radds_arrsetcap(a, n) ((!(a) || radds_arrcheckcount(n) > radds_header(a)->capacity) ? (radds_arrgrow(a, 0, n), 0) : 0)
+#define radds_arrsetlen(a, n) ((radds_arrcap(a) < radds_arrcheckcount(n) ? radds_arrsetcap((a), (n)), 0 : 0), (a) ? radds_header(a)->length = (n) : 0)
+#define radds_arrsetlennocap(a, n) (radds_header(a)->length = radds_arrcheckcount(n))
+#define radds_arrinitlen(a, n) ((radds_arrsetcap((a), (n)), radds_header(a)->length = (n)))
+#define radds_arrcap(a) ((a) ? radds_header(a)->capacity : 0)
+#define radds_arrcapnonull(a) (radds_header(a)->capacity)
+#define radds_arrlen(a) ((a) ? (ptrdiff_t)radds_header(a)->length : 0)
+#define radds_arrlennonull(a) ((ptrdiff_t)radds_header(a)->length)
+#define radds_arrlenu(a) ((a) ? radds_header(a)->length : 0)
+#define radds_arrput(a, v) (radds_arrmaybegrow(a, 1), (a)[radds_header(a)->length++] = (v))
+#define radds_arrpush radds_arrput	// synonym
+#define radds_arrpop(a) (radds_header(a)->length--, (a)[radds_header(a)->length])
+#define radds_arraddn(a, n) ((void)(radds_arraddnoff(a, n)))  // deprecated, use one of the following instead:
+#define radds_arraddnptr(a, n) (radds_arrmaybegrow(a, n), radds_header(a)->length += (n), &(a)[radds_header(a)->length - (n)])
+#define radds_arraddnoff(a, n) (radds_arrmaybegrow(a, n), radds_header(a)->length += (n), radds_header(a)->length - (n))
+#define radds_arraddnindex(a, n) radds_arraddnoff(a, n)
+#define radds_arrlast(a) ((a)[radds_header(a)->length - 1])
+#define radds_arrfree(a) ((void)((a) && !radds_header(a)->inlinealloc ? RAD_COMMON_FREE(radds_header(a)) : (void)0), (a) = NULL)
+#define radds_arrdel(a, i) radds_arrdeln(a, i, 1)
+#define radds_arrdeln(a, i, n) (memmove(&(a)[i], &(a)[(i) + (n)], sizeof *(a) * (radds_header(a)->length - (n) - (i))), radds_header(a)->length -= (n))
+#define radds_arrdelswap(a, i) ((a)[i] = radds_arrlast(a), radds_header(a)->length -= 1)
+#define radds_arrinsn(a, i, n)                               \
+	((a) ? radds_temp(a) = (i) : 0, radds_arraddn((a), (n)), \
+	 memmove(&(a)[radds_temp(a) + (n)], &(a)[radds_temp(a)], sizeof *(a) * (radds_header(a)->length - (n)-radds_temp(a))))
+#define radds_arrins(a, i, v) (radds_arrinsn((a), (i), 1), (a)[i] = (v))
 
-#define stbds_arrmaybegrow(a, n) ((!(a) || stbds_header(a)->length + (n) > stbds_header(a)->capacity) ? (stbds_arrgrow(a, n, 0), 0) : 0)
+#define radds_arrmaybegrow(a, n) ((!(a) || radds_header(a)->length + (n) > radds_header(a)->capacity) ? (radds_arrgrow(a, n, 0), 0) : 0)
 
-#define stbds_arrgrow(a, b, c) ((a) = stbds_arrgrowf_wrapper((a), sizeof *(a), (b), (c)))
+#define radds_arrgrow(a, b, c) ((a) = radds_arrgrowf_wrapper((a), sizeof *(a), (b), (c)))
 
-#define stbds_shput(t, k, v) ((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (char*)(k)), (t)[stbds_temp((t)-1)].value = (v))
-#define stbds_shgeti(t, k) ((t) = stbds_hmget_key_wrapper((t), sizeof *(t), (char*)(k)), stbds_temp((t)-1))
-#define stbds_shgetp(t, k) ((void)stbds_shgeti(t, k), &(t)[stbds_temp((t)-1)])
-#define stbds_shget(t, k) (stbds_shgetp(t, k)->value)
-#define stbds_shfree(p) ((void)((p) != NULL ? stbds_hmfree_func((p)-1, sizeof *(p)), 0 : 0), (p) = NULL)
+#define radds_shput(t, k, v) ((t) = radds_hmput_key_wrapper((t), sizeof *(t), (char*)(k)), (t)[radds_temp((t)-1)].value = (v))
+#define radds_shgeti(t, k) ((t) = radds_hmget_key_wrapper((t), sizeof *(t), (char*)(k)), radds_temp((t)-1))
+#define radds_shgetp(t, k) ((void)radds_shgeti(t, k), &(t)[radds_temp((t)-1)])
+#define radds_shget(t, k) (radds_shgetp(t, k)->value)
+#define radds_shfree(p) ((void)((p) != NULL ? radds_hmfree_func((p)-1, sizeof *(p)), 0 : 0), (p) = NULL)
 
-#define stbds_sh_new_arena(t) ((t) = stbds_shmode_func_wrapper(t, sizeof *(t), STBDS_SH_ARENA))
-#define stbds_sh_new_strdup(t) ((t) = stbds_shmode_func_wrapper(t, sizeof *(t), STBDS_SH_STRDUP))
+#define radds_sh_new_arena(t) ((t) = radds_shmode_func_wrapper(t, sizeof *(t), RADDS_SH_ARENA))
+#define radds_sh_new_strdup(t) ((t) = radds_shmode_func_wrapper(t, sizeof *(t), RADDS_SH_STRDUP))
 
 typedef struct
 {
@@ -433,30 +433,30 @@ typedef struct
 	int inlinealloc;		// Allocated inline, don't free!
 	void* hash_table;
 	ptrdiff_t temp;
-	// Signed, so an underflowed length stays negative and trips stbds_arrcheckcount instead of wrapping to a
+	// Signed, so an underflowed length stays negative and trips radds_arrcheckcount instead of wrapping to a
 	// near-SIZE_MAX value on its way to the allocator.
 	ptrdiff_t capacity;
 	ptrdiff_t length;
-} stbds_array_header;
+} radds_array_header;
 
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable: 4200)
 #endif
 
-typedef struct stbds_string_block
+typedef struct radds_string_block
 {
-	struct stbds_string_block* next;
+	struct radds_string_block* next;
 	char storage[];
-} stbds_string_block;
+} radds_string_block;
 
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
 
-struct stbds_string_arena
+struct radds_string_arena
 {
-	stbds_string_block* storage;
+	radds_string_block* storage;
 	size_t remaining;
 	unsigned char block;
 	unsigned char mode;	 // this isn't used by the string arena itself
@@ -464,39 +464,39 @@ struct stbds_string_arena
 
 enum
 {
-	STBDS_SH_DEFAULT,
-	STBDS_SH_STRDUP,
-	STBDS_SH_ARENA
+	RADDS_SH_DEFAULT,
+	RADDS_SH_STRDUP,
+	RADDS_SH_ARENA
 };
 
 #ifdef __cplusplus
 // in C we use implicit assignment from these void*-returning functions to T*.
 // in C++ these templates make the same code work
 template <class T>
-static T* stbds_arrgrowf_wrapper(T* a, size_t elemsize, size_t addlen, size_t min_cap)
+static T* radds_arrgrowf_wrapper(T* a, size_t elemsize, size_t addlen, size_t min_cap)
 {
-	return (T*)stbds_arrgrowf((void*)a, elemsize, addlen, min_cap);
+	return (T*)radds_arrgrowf((void*)a, elemsize, addlen, min_cap);
 }
 template <class T>
-static T* stbds_hmget_key_wrapper(T* a, size_t elemsize, char* key)
+static T* radds_hmget_key_wrapper(T* a, size_t elemsize, char* key)
 {
-	return (T*)stbds_hmget_key((void*)a, elemsize, key);
+	return (T*)radds_hmget_key((void*)a, elemsize, key);
 }
 template <class T>
-static T* stbds_hmput_key_wrapper(T* a, size_t elemsize, char* key)
+static T* radds_hmput_key_wrapper(T* a, size_t elemsize, char* key)
 {
-	return (T*)stbds_hmput_key((void*)a, elemsize, key);
+	return (T*)radds_hmput_key((void*)a, elemsize, key);
 }
 template <class T>
-static T* stbds_shmode_func_wrapper(T*, size_t elemsize, int mode)
+static T* radds_shmode_func_wrapper(T*, size_t elemsize, int mode)
 {
-	return (T*)stbds_shmode_func(elemsize, mode);
+	return (T*)radds_shmode_func(elemsize, mode);
 }
 #else
-#define stbds_arrgrowf_wrapper stbds_arrgrowf
-#define stbds_hmget_key_wrapper stbds_hmget_key
-#define stbds_hmput_key_wrapper stbds_hmput_key
-#define stbds_shmode_func_wrapper(t, e, m) stbds_shmode_func(e, m)
+#define radds_arrgrowf_wrapper radds_arrgrowf
+#define radds_hmget_key_wrapper radds_hmget_key
+#define radds_hmput_key_wrapper radds_hmput_key
+#define radds_shmode_func_wrapper(t, e, m) radds_shmode_func(e, m)
 #endif
 
 

@@ -8,26 +8,26 @@
 extern "C"
 {
 #endif
-void* StbMalloc(size_t Size);
-void* StbRealloc(void* Pointer, size_t Size);
-void StbFree(void* Pointer);
-char* StbStrDup(const char* String);
-size_t StbLcgNext();
-void StbAssertFailed(const char* File, int Line, const char* Expression, const char* Format, ...);
+void* RadMalloc(size_t Size);
+void* RadRealloc(void* Pointer, size_t Size);
+void RadFree(void* Pointer);
+char* RadStrDup(const char* String);
+size_t RadLcgNext();
+void RadAssertFailed(const char* File, int Line, const char* Expression, const char* Format, ...);
 #ifdef __cplusplus
 }
 #endif
 
-#define STB_COMMON_MALLOC(Size) StbMalloc(Size)
-#define STB_COMMON_REALLOC(Pointer, Size) StbRealloc(Pointer, Size)
-#define STB_COMMON_FREE(Pointer) StbFree(Pointer)
-#define STB_COMMON_STRDUP(String) StbStrDup(String)
-#define STB_LCG_NEXT() StbLcgNext()
+#define RAD_COMMON_MALLOC(Size) RadMalloc(Size)
+#define RAD_COMMON_REALLOC(Pointer, Size) RadRealloc(Pointer, Size)
+#define RAD_COMMON_FREE(Pointer) RadFree(Pointer)
+#define RAD_COMMON_STRDUP(String) RadStrDup(String)
+#define RAD_LCG_NEXT() RadLcgNext()
 
-#define STB_COMMON_ASSERT(expr) \
-	do { if (!(expr)) { StbAssertFailed(__FILE__, __LINE__, #expr, ""); } } while (0)
-#define STB_COMMON_ASSERTF(expr, fmt, ...) \
-	do { if (!(expr)) { StbAssertFailed(__FILE__, __LINE__, #expr, fmt, ##__VA_ARGS__); } } while (0)
+#define RAD_COMMON_ASSERT(expr) \
+	do { if (!(expr)) { RadAssertFailed(__FILE__, __LINE__, #expr, ""); } } while (0)
+#define RAD_COMMON_ASSERTF(expr, fmt, ...) \
+	do { if (!(expr)) { RadAssertFailed(__FILE__, __LINE__, #expr, fmt, ##__VA_ARGS__); } } while (0)
 
 // Unreal's x64 minimum spec includes SSE 4.2 - so force usage on x86-64
 #if defined(__SSE4_2__) || (defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC))

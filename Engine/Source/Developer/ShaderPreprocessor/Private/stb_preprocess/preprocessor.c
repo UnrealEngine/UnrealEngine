@@ -177,7 +177,7 @@ static custommacro_end_callback_func custommacro_end;
 
 typedef struct
 {
-	table_entry* table;	   // stb_pp_malloc
+	table_entry* table;	   // rad_pp_malloc
 	hashtable_pair* pair;  // stb_ds array
 	int first_unused_pair;
 	uint32 table_size;
@@ -185,7 +185,7 @@ typedef struct
 	uint32 count_in_use;
 	uint32 count_tombstones;
 	uint32 doubling_threshold;
-	struct stb_arena arena;
+	struct rad_arena arena;
 } pphash;
 
 #define MACRO_BLOOM_FILTER_SIZE 128
@@ -231,7 +231,7 @@ typedef struct pp_context
 	// one, so every scan for sentinels is skipped. See "Permanent suppression of re-expansion".
 	int wrote_noexpand_sentinel;
 
-	struct stb_arena macro_arena;
+	struct rad_arena macro_arena;
 	void* custom_context;
 } pp_context;
 
@@ -274,11 +274,11 @@ typedef struct parse_state
 //  UTILITIES
 //
 
-static char* arena_alloc_padded_string(struct stb_arena* a, const char* text, size_t stringlen)
+static char* arena_alloc_padded_string(struct rad_arena* a, const char* text, size_t stringlen)
 {
 	// allocate a string with whitespace at each end to prevent accidental token-pasting
 	size_t final_length = stringlen + 3;
-	char* mem = (char*)stb_arena_alloc_aligned(a, final_length, 4);
+	char* mem = (char*)rad_arena_alloc_aligned(a, final_length, 4);
 	mem[0] = ' ';
 	memcpy(mem + 1, text, stringlen);
 	mem[stringlen + 1] = ' ';
@@ -286,11 +286,11 @@ static char* arena_alloc_padded_string(struct stb_arena* a, const char* text, si
 	return mem;
 }
 
-static char* arena_alloc_string_trailingspace(struct stb_arena* a, const char* text, size_t stringlen)
+static char* arena_alloc_string_trailingspace(struct rad_arena* a, const char* text, size_t stringlen)
 {
 	// allocate a string with a trailing space appended
 	size_t final_length = stringlen + 2;
-	char* mem = (char*)stb_arena_alloc_aligned(a, final_length, 4);
+	char* mem = (char*)rad_arena_alloc_aligned(a, final_length, 4);
 	memcpy(mem, text, stringlen);
 	mem[stringlen] = ' ';
 	mem[stringlen + 1] = 0;
@@ -459,7 +459,7 @@ static void output_line_directive(parse_state* cs)
 	q = out + arrlen(out);
 
 	// write the line directive
-	STB_ASSUME(q != NULL);
+	RAD_ASSUME(q != NULL);
 	
 	// ensure line directives start on a new line
 	if (q != out && q[-1] != '\n')
@@ -508,7 +508,7 @@ static int did_you_mean_threshold = PP_RESULT_MODE_warning;
 void fill_where(parse_state* stack, pp_diagnostic* diagnostic, int* line_number)
 {
 	pp_where where = { 0 };
-	where.filename = STB_COMMON_STRDUP(stack->filename);
+	where.filename = RAD_COMMON_STRDUP(stack->filename);
 	where.line_number = (*line_number > 0 ? *line_number : stack->src_line_number);
 	where.column = 0;
 	*line_number = 0;
@@ -517,7 +517,7 @@ void fill_where(parse_state* stack, pp_diagnostic* diagnostic, int* line_number)
 
 static int error_explicit(parse_state* ps, int code, int line_number, char* text)
 {
-	STB_ASSUME(ps != NULL);
+	RAD_ASSUME(ps != NULL);
 	parse_state* stack;
 	pp_diagnostic d;
 
@@ -568,7 +568,7 @@ static int error_explicit_v(parse_state* ps, int code, int line_number, char* te
 	if (size < 1)
 		return 1;
 
-	char* message = (char*)STB_COMMON_MALLOC(size);
+	char* message = (char*)RAD_COMMON_MALLOC(size);
 	len = _vsnprintf(message, size, text, va);
 	
 	message[size - 1] = 0;
@@ -721,9 +721,9 @@ void stringhash_init_table(pphash* ht, unsigned int size)
 {
 	table_entry t = {0}, *table;
 	unsigned int i;
-	STB_ASSUME(size > 0u);
-	table = (table_entry*)STB_COMMON_MALLOC(sizeof(table[0]) * size);
-	STB_ASSUME(table != NULL);
+	RAD_ASSUME(size > 0u);
+	table = (table_entry*)RAD_COMMON_MALLOC(sizeof(table[0]) * size);
+	RAD_ASSUME(table != NULL);
 	ht->table_size = size;
 	ht->table_mask = size - 1;
 	ht->table = table;
@@ -791,7 +791,7 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 	}
 	if (table[slot].hash == HASH_EMPTY_MARKER)
 	{
-		STB_COMMON_ASSERT(vresult == NULL);
+		RAD_COMMON_ASSERT(vresult == NULL);
 		return NULL;
 	}
 
@@ -810,7 +810,7 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 		}
 		if (table[slot].hash == HASH_EMPTY_MARKER)
 		{
-			STB_COMMON_ASSERT(vresult == NULL);
+			RAD_COMMON_ASSERT(vresult == NULL);
 			return NULL;
 		}
 	}
@@ -910,7 +910,7 @@ void stringhash_put(pphash* ht, const char* key, size_t keylen, void* value)
 	if (table[slot].hash == HASH_TOMBSTONE)
 		--ht->count_tombstones;
 
-	p.key = (char*)stb_arena_alloc_aligned(&ht->arena, keylen + 1, 1);
+	p.key = (char*)rad_arena_alloc_aligned(&ht->arena, keylen + 1, 1);
 	p.key_length = keylen;
 	p.value = value;
 	memcpy(p.key, key, keylen);
@@ -943,7 +943,7 @@ void stringhash_put(pphash* ht, const char* key, size_t keylen, void* value)
 		for (i = 0; i < size; ++i)
 			if (table[i].hash > HASH_TOMBSTONE)
 				stringhash_insert_ref(ht, table[i]);
-		STB_COMMON_FREE(table);
+		RAD_COMMON_FREE(table);
 	}
 }
 
@@ -956,9 +956,9 @@ void stringhash_create(pphash* ht, int init_size)  // must be power of two or 0
 
 void stringhash_destroy(pphash* ht)
 {
-	stb_arena_free(&ht->arena);
+	rad_arena_free(&ht->arena);
 	arrfree(ht->pair);
-	STB_COMMON_FREE(ht->table);
+	RAD_COMMON_FREE(ht->table);
 }
 
 #ifdef HASHTEST
@@ -1021,25 +1021,25 @@ void test_stringhash(void)
 		{
 			char* z = get_string(i);
 			void* v = stringhash_get(&h, z, strlen(z));
-			STB_COMMON_ASSERT(v == (void*)(size_t)i);
+			RAD_COMMON_ASSERT(v == (void*)(size_t)i);
 		}
 		for (i = 1; i < n; i += 2)
 		{
 			char* z = get_string(i);
 			int r = stringhash_delete(&h, z, strlen(z));
-			STB_COMMON_ASSERT(r == 1);
+			RAD_COMMON_ASSERT(r == 1);
 		}
 		for (i = 1; i < n; ++i)
 		{
 			char* z = get_string(i);
 			void* v = stringhash_get(&h, z, strlen(z));
-			STB_COMMON_ASSERT(v == ((i & 1) ? 0 : (void*)(size_t)i));
+			RAD_COMMON_ASSERT(v == ((i & 1) ? 0 : (void*)(size_t)i));
 		}
 		for (i = 1; i < n; ++i)
 		{
 			char* z = get_string(i);
 			int r = stringhash_delete(&h, z, strlen(z));
-			STB_COMMON_ASSERT(r == ((i & 1) ? 0 : 1));
+			RAD_COMMON_ASSERT(r == ((i & 1) ? 0 : 1));
 		}
 		stringhash_destroy(&h);
 	}
@@ -1159,7 +1159,7 @@ static const char* preprocessor_skip_whitespace_reverse(const char* s, const cha
 
 static const char* scan_pp_identifier(const char* p)
 {
-	STB_COMMON_ASSERT(char_is_pp_identifier_first(*p));
+	RAD_COMMON_ASSERT(char_is_pp_identifier_first(*p));
 	++p;
 	while (char_is_pp_identifier(*p))
 		++p;
@@ -1381,7 +1381,7 @@ static FORCE_INLINE const char* copy_and_filter_macro(parse_state* cs, const cha
 
 	// There is an implicit contract that "maybe_expand_macro" should consume identifiers copied by "copy_and_filter_macro".
 	// To allow validation of this, the length starts as zero, is set to non-zero here, then back to zero in "maybe_expand_macro".
-	STB_COMMON_ASSERT(cs->copied_identifier_length == 0);
+	RAD_COMMON_ASSERT(cs->copied_identifier_length == 0);
 
 	cs->copied_identifier_length = identifier_length;
 	return NULL;		// Could be a macro, return NULL
@@ -1396,10 +1396,10 @@ static FORCE_INLINE const char* copy_and_filter_macro(parse_state* cs, const cha
 static int copy_to_action_point(parse_state* cs)
 {
 	int state;
-	STB_COMMON_ASSERTF(cs->src != NULL && cs->src_offset <= cs->src_length,
+	RAD_COMMON_ASSERTF(cs->src != NULL && cs->src_offset <= cs->src_length,
 		"source buffer null or offset past end (filename=%s, src=%p, src_length=%zu, src_offset=%zu)",
 		cs->filename ? cs->filename : "<null>", (const void*)cs->src, cs->src_length, cs->src_offset);
-	STB_ASSUME(cs->src != NULL);
+	RAD_ASSUME(cs->src != NULL);
 	const char* p = cs->src + cs->src_offset;
 	char* out;
 	char* q = NULL;
@@ -1433,11 +1433,11 @@ static int copy_to_action_point(parse_state* cs)
 #if STRIP_BLANK_LINE_WHITESPACE
 				uint8 ch = (uint8)*p++;
 				uint8 ch_class;
-				STB_COMMON_ASSERT(q < out + arrcap(out));
-				STB_ASSUME(q != NULL);
+				RAD_COMMON_ASSERT(q < out + arrcap(out));
+				RAD_ASSUME(q != NULL);
 				ch_class = pp_char_class[ch];
 				prev_state = state;
-				STB_ASSUME(state < PP_STATE_active_count && ch_class < PP_CHAR_CLASS_count);
+				RAD_ASSUME(state < PP_STATE_active_count && ch_class < PP_CHAR_CLASS_count);
 				state = pp_transition_table[state][ch_class];
 				if (ch == '\n')				// pp_state_is_end_of_line[state] -- Assume newlines are normalized
 				{
@@ -1453,12 +1453,12 @@ static int copy_to_action_point(parse_state* cs)
 #else
 				uint8 ch = (uint8)*p++;
 				uint8 ch_class;
-				STB_COMMON_ASSERT(q < out + arrcap(out));
-				STB_ASSUME(q != NULL);
+				RAD_COMMON_ASSERT(q < out + arrcap(out));
+				RAD_ASSUME(q != NULL);
 				*q++ = ch;
 				ch_class = pp_char_class[ch];
 				prev_state = state;
-				STB_ASSUME(state < PP_STATE_active_count && ch_class < PP_CHAR_CLASS_count);
+				RAD_ASSUME(state < PP_STATE_active_count && ch_class < PP_CHAR_CLASS_count);
 				state = pp_transition_table[state][ch_class];
 				line_count += (ch == '\n') ? 1 : 0;				// pp_state_is_end_of_line[state] -- Assume newlines are normalized, avoid memory read
 #endif
@@ -1524,7 +1524,7 @@ static int copy_to_action_point(parse_state* cs)
 
 		if (state == PP_STATE_saw_backslash)
 		{
-			STB_COMMON_ASSERT(p[-1] == '\\');
+			RAD_COMMON_ASSERT(p[-1] == '\\');
 			if (!char_is_newline(*p))
 			{
 				// if there's not a newline, just treat backslash as normal character and continue
@@ -1548,7 +1548,7 @@ static int copy_to_action_point(parse_state* cs)
 			// after the above backslash code runs, this code
 			// is run on the next CR or LF
 
-			STB_COMMON_ASSERT(p[-1] == '\n' || p[-1] == '\r');
+			RAD_COMMON_ASSERT(p[-1] == '\n' || p[-1] == '\r');
 
 			// finish copying a CR LF or LF CR pair
 			if (is_twochar_newline_given_first_is_newline(p[-1], p[0]))
@@ -1588,13 +1588,13 @@ static int copy_to_action_point(parse_state* cs)
 static int copy_to_action_point_macro_expansion(parse_state* cs)
 {
 	int state;
-	STB_COMMON_ASSERTF(cs->src != NULL && cs->src_offset <= cs->src_length,
+	RAD_COMMON_ASSERTF(cs->src != NULL && cs->src_offset <= cs->src_length,
 		"source buffer null or offset past end during macro expansion (filename=%s, src=%p, src_length=%zu, src_offset=%zu)",
 		cs->filename ? cs->filename : "<null>", (const void*)cs->src, cs->src_length, cs->src_offset);
-	STB_ASSUME(cs->src != NULL);
+	RAD_ASSUME(cs->src != NULL);
 	const char* p = cs->src + cs->src_offset;
 	char* out = cs->dest;
-	STB_ASSUME(out != NULL);
+	RAD_ASSUME(out != NULL);
 	char* q;
 
 	// expand output so copying entire file unmodified is possible.
@@ -1604,7 +1604,7 @@ static int copy_to_action_point_macro_expansion(parse_state* cs)
 	cs->dest = out;  // arrsetcap may realloc 'out' to a new address; keep cs->dest in sync so copy_and_filter_macro uses a valid pointer
 	q = out + out_len;
 
-	STB_ASSUME(q != NULL);
+	RAD_ASSUME(q != NULL);
 
 	state = PP_STATE_ready;
 
@@ -1839,7 +1839,7 @@ static const char* scan_to_directive(const char* p, int* p_line_number)
 			return p - 1;
 		}
 
-		STB_COMMON_ASSERT(p[-1] == '\\');
+		RAD_COMMON_ASSERT(p[-1] == '\\');
 
 		// if character after \ is CR/LF, join the lines together
 		if (*p == '\n' || *p == '\r')
@@ -1999,7 +1999,7 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 		}
 		else
 		{
-			STB_COMMON_ASSERT(out >= end);
+			RAD_COMMON_ASSERT(out >= end);
 		}
 
 		if (out >= end)
@@ -2088,7 +2088,7 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 			}
 			else
 			{
-				STB_COMMON_ASSERT(0);
+				RAD_COMMON_ASSERT(0);
 			}
 		}
 	}
@@ -2330,7 +2330,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 
 		action = in_macro_expansion > IN_MACRO_no ? copy_to_action_point_macro_expansion(cs) : copy_to_action_point(cs);
 
-		STB_COMMON_ASSERT(cons.conditional_compilation_nesting_level >= 0);
+		RAD_COMMON_ASSERT(cons.conditional_compilation_nesting_level >= 0);
 
 		switch (action)
 		{
@@ -2454,7 +2454,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 			}
 
 			default:
-				STB_COMMON_ASSERT(0);
+				RAD_COMMON_ASSERT(0);
 				break;
 		}
 	}
@@ -2469,7 +2469,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 
 static void update_macro_filter(pp_context* c, char* identifier, size_t identifier_length)
 {
-	STB_COMMON_ASSERT(identifier[0] != 0 && identifier_length > 0);
+	RAD_COMMON_ASSERT(identifier[0] != 0 && identifier_length > 0);
 
 	size_t bloom_filter_offset = identifier_length < MACRO_BLOOM_FILTER_SIZE ? identifier_length : MACRO_BLOOM_FILTER_SIZE - 1;
 
@@ -2491,7 +2491,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 
 	pp_context* c = ps->context;
 	char identifier_buffer[MAX_MACRO_PARAMETER_NAME_LENGTH + 1];
-	struct macro_definition* m = (struct macro_definition*)stb_arena_alloc(&c->macro_arena, sizeof(*m));
+	struct macro_definition* m = (struct macro_definition*)rad_arena_alloc(&c->macro_arena, sizeof(*m));
 	const char* start = preprocessor_skip_whitespace_simple(def);
 	const char* p;
 	pphash parameters;				// only created for a function-like definition, hence the flag
@@ -2506,7 +2506,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 	while (char_is_pp_identifier(*p))
 		++p;
 
-	m->symbol_name = stb_arena_alloc_string_length(&c->macro_arena, start, p - start);
+	m->symbol_name = rad_arena_alloc_string_length(&c->macro_arena, start, p - start);
 	m->symbol_name_length = (int)(p - start);
 
 	if (*p != '(')
@@ -2530,7 +2530,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		{
 			while (char_is_whitespace(p[-1]))
 				--p;
-			STB_COMMON_ASSERT(p > start);
+			RAD_COMMON_ASSERT(p > start);
 		}
 
 		m->num_parameters = MACRO_NUM_PARAMETERS_no_parentheses;
@@ -2543,7 +2543,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		}
 		else
 		{
-			m->simple_expansion = stb_arena_alloc_string_length(&c->macro_arena, start, expansion_length);
+			m->simple_expansion = rad_arena_alloc_string_length(&c->macro_arena, start, expansion_length);
 			m->simple_expansion_length = (int)(expansion_length);
 		}
 	}
@@ -2554,7 +2554,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		state = STATE_function_like;
 		m->num_parameters = 0;
 		m->is_variadic = 0;
-		STB_COMMON_ASSERT(*p == '(');
+		RAD_COMMON_ASSERT(*p == '(');
 		// in the () case, we can do simple non-function-like expansion, but to share
 		// code, we use this same path, but that means in the () case we still need to
 		// allocate the parameters dictionary so it can return -1 as the default
@@ -2641,7 +2641,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			}
 		}
 
-		STB_COMMON_ASSERT(*p == ')');
+		RAD_COMMON_ASSERT(*p == ')');
 		p = preprocessor_skip_whitespace_simple(p + 1);
 
 		// now the remainder of p is the substitution string. we need to parse it
@@ -2756,7 +2756,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			{
 				size_t len;
 				const char* s;
-				STB_COMMON_ASSERT(require_identifier);
+				RAD_COMMON_ASSERT(require_identifier);
 				p = preprocessor_skip_whitespace_simple(p);
 				if (!char_is_pp_identifier_first(*p))
 					goto expected_parameter_name;
@@ -2908,7 +2908,7 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 		}
 		oldlen = arrlennonull(out);
 		addlen = p - q;
-		STB_ASSUME(out != NULL && oldlen > 0);
+		RAD_ASSUME(out != NULL && oldlen > 0);
 		arrsetlen(out, oldlen + addlen);
 		memcpy(out + oldlen, q, addlen);
 
@@ -2984,7 +2984,7 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 					*p_out = out;
 					return p;
 				}
-				STB_COMMON_ASSERT(*p == ch);
+				RAD_COMMON_ASSERT(*p == ch);
 				arrput(out, *p);
 				++p;
 				break;
@@ -3034,7 +3034,7 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 				}
 				break;
 			default:
-				STB_COMMON_ASSERT(0);
+				RAD_COMMON_ASSERT(0);
 			case 0:
 			{
 				*p_out = out;
@@ -3141,7 +3141,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		cs->copied_identifier_length = 0;
 
 		// "maybe_expand_macro" consumes identifiers originally copied by "copy_and_filter_macro" -- make sure one was copied
-		STB_COMMON_ASSERT(identifier_length > 0);
+		RAD_COMMON_ASSERT(identifier_length > 0);
 
 		p += identifier_length;
 		q += identifier_length;
@@ -3437,7 +3437,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		int parse_rest = 0;
 		const char* s = p;
 
-		stbds_arrinline(arguments, char*, 16);
+		radds_arrinline(arguments, char*, 16);
 
 		// plan:
 		//   1. find opening parenthesis, if any
@@ -3478,9 +3478,9 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		//   2. parse arguments into arguments[] array
 		//
 
-		// Inline storage shared for all argument strings.  Uses stbds_arrinline_suballoc to reuse remaining portion of buffer.
+		// Inline storage shared for all argument strings.  Uses radds_arrinline_suballoc to reuse remaining portion of buffer.
 		char* argument_buffer;
-		stbds_arrinline(argument_buffer, char, 4096);
+		radds_arrinline(argument_buffer, char, 4096);
 
 		for (i = 0; i < md->num_parameters; ++i)
 		{
@@ -3523,7 +3523,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			}
 			else
 			{
-				STB_COMMON_ASSERT(*s == 0);
+				RAD_COMMON_ASSERT(*s == 0);
 				if (in_macro_expansion == IN_MACRO_if_condition || in_macro_expansion == IN_MACRO_directive)
 					do_error(cs, "Macro '%s' argument list unterminated in %s", md->symbol_name, in_macro);
 				else if (in_macro)
@@ -3563,7 +3563,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 #if SSE_READ_PADDING
 				// Need to ensure padding for safe SSE reads without special cases -- normally this comes from a stack allocated buffer with plenty
 				// of padding, so it won't need to reallocate, but we need to handle edge cases.  Both the measurement and the growth belong before
-				// stbds_arrinline_suballoc_char, which trims this array's capacity down to its length: measuring on one side of that trim and acting
+				// radds_arrinline_suballoc_char, which trims this array's capacity down to its length: measuring on one side of that trim and acting
 				// on the other leaves the argument with no slack at all behind its null terminator.
 				ptrdiff_t copy_len = arrlennonull(copy);
 				if (arrcapnonull(copy) - copy_len < SSE_READ_PADDING)
@@ -3576,7 +3576,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				// the call to arrsetlen below, because downstream code assumes there is a null terminator beyond the official length of the array.  Doing
 				// the sub-allocation first preserves the null terminator -- without this, the sub-allocation will overwrite it.  We only suballocate if
 				// a minimum of 200 characters is available, as copy_argument reserves this.
-				stbds_arrinline_suballoc_char(argument_buffer, 200);
+				radds_arrinline_suballoc_char(argument_buffer, 200);
 
 				arrsetlen(copy, len); // set argument string len to exclude null terminator
 				arrput(arguments, copy);
@@ -3602,7 +3602,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					p = close;
 				}
 			}
-			STB_COMMON_ASSERT(*p == ')' || md->is_variadic);
+			RAD_COMMON_ASSERT(*p == ')' || md->is_variadic);
 			s = p;
 		}
 
@@ -3652,7 +3652,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				}
 
 				// s points to closing parenthesis
-				STB_COMMON_ASSERT(*s == ')');
+				RAD_COMMON_ASSERT(*s == ')');
 
 				arrput(copy, 0);
 				p = copy;
@@ -3706,7 +3706,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		acs.dest_will_be_rescanned = 1;
 
 		// populate temporary buffer
-		stbds_arrinline(tmp, char, 4096);
+		radds_arrinline(tmp, char, 4096);
 		for (i = 0; i < arrlen(md->expansion) - 1; ++i)
 		{
 			int an;
@@ -3931,7 +3931,7 @@ static char* macro_expand_directive(parse_state* cs, const char* p, char* direct
 static int evaluate_if(parse_state* cs, const char* p, const char* directive, int* stop_directive)
 {
 	char* dest = 0;
-	stbds_arrinline(dest, char, 1024);
+	radds_arrinline(dest, char, 1024);
 
 	int result = 0;
 	int result_code = CE_RESULT_ok;
@@ -4030,7 +4030,7 @@ static char* preprocess_string_from_file(parse_state* ps, const char* filename, 
 static void pragma_once(pp_context* c, const char* filename, char* macroname)
 {
 	if (macroname)
-		macroname = stb_arena_alloc_string(&c->macro_arena, macroname);
+		macroname = rad_arena_alloc_string(&c->macro_arena, macroname);
 	else
 		macroname = (char*)(size_t)1;
 	shput(c->once_map, filename, macroname);
@@ -4166,7 +4166,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 	char buffer[2048 + SSE_READ_PADDING];
 	int dummy = 0;
 
-	STB_COMMON_ASSERT(cs->src[cs->src_offset] == '#');
+	RAD_COMMON_ASSERT(cs->src[cs->src_offset] == '#');
 	p = copy_line_without_comments(buffer, sizeof(buffer) - SSE_READ_PADDING, cs->src + cs->src_offset + 1, &cs->src_line_number, &endptr);
 	if (p != buffer)
 		alloc = p;
@@ -4323,7 +4323,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			// apply new file path
 			if (path_end != p)
-				cs->filename = stb_arena_alloc_string_length(&c->macro_arena, p, path_end - p);
+				cs->filename = rad_arena_alloc_string_length(&c->macro_arena, p, path_end - p);
 
 		line_done:
 			// every exit above lands here; the directive may have been long enough that
@@ -4410,7 +4410,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 						pp_diagnostic diag;
 						diag.error_level = PP_RESULT_MODE_no_warning;
 						diag.diagnostic_code = PP_RESULT_ok;
-						diag.message = (char*)STB_COMMON_MALLOC(len);
+						diag.message = (char*)RAD_COMMON_MALLOC(len);
 						memcpy(diag.message, p, len - 1);
 						diag.message[len - 1] = 0;
 						diag.where = 0;
@@ -4594,7 +4594,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				return;
 
 			if (n == HASH_ifndef && c->include_guard_detect)
-				c->last_ifndef = stb_arena_alloc_string(&c->macro_arena, identifier);
+				c->last_ifndef = rad_arena_alloc_string(&c->macro_arena, identifier);
 
 			arrpush(c->ifdef_stack, ifinfo);
 			++cons->conditional_compilation_nesting_level;
@@ -4813,7 +4813,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				str_end++;
 		
 			ptrdiff_t len = (str_end - p) + 1;
-			char* str = (char*)STB_COMMON_MALLOC(len);
+			char* str = (char*)RAD_COMMON_MALLOC(len);
 			memcpy(str, p, len - 1);
 			str[len - 1] = 0;
 
@@ -4859,7 +4859,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				return;
 			}
 
-			STB_COMMON_ASSERT(*p == '#');
+			RAD_COMMON_ASSERT(*p == '#');
 			q = p + 1;
 			cs->src_line_number += newlines;
 			c->num_disabled_lines += newlines;
@@ -5011,7 +5011,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 int preprocessor_automatic_include_guard_detection = 1;
 static char* preprocess_string_from_file(parse_state* ps, const char* filename, const char* text, size_t textlen, int conditional_compilation_nesting, int is_header)
 {
-	STB_COMMON_ASSERTF(text != NULL,
+	RAD_COMMON_ASSERTF(text != NULL,
 		"loader returned null source buffer for include (filename=%s, text=%p, textlen=%zu)",
 		filename ? filename : "<null>", (const void*)text, textlen);
 
@@ -5113,7 +5113,7 @@ void init_preprocessor_scanner(void)
 
 	// build character class tables
 
-	STB_COMMON_ASSERT(PP_CHAR_CLASS_count <= sizeof(pp_transition_table[0]));
+	RAD_COMMON_ASSERT(PP_CHAR_CLASS_count <= sizeof(pp_transition_table[0]));
 
 	memset(pp_char_class, PP_CHAR_CLASS_default, 256);
 
@@ -5128,7 +5128,7 @@ void init_preprocessor_scanner(void)
 		if (isspace(i))
 			pp_char_class[i] = PP_CHAR_CLASS_whitespace;
 	}
-	STB_COMMON_ASSERT(pp_char_class['\t'] == PP_CHAR_CLASS_whitespace);
+	RAD_COMMON_ASSERT(pp_char_class['\t'] == PP_CHAR_CLASS_whitespace);
 
 	pp_char_class['e'] = pp_char_class['E'] = PP_CHAR_CLASS_idtype_e_E,
 
@@ -5152,7 +5152,7 @@ void init_preprocessor_scanner(void)
 	pp_char_class['#'] = PP_CHAR_CLASS_hash;
 
 	// the sentinel must be copied through by the scanner without joining or splitting an identifier
-	STB_COMMON_ASSERT(pp_char_class[(unsigned char)PP_NOEXPAND_SENTINEL] == PP_CHAR_CLASS_default);
+	RAD_COMMON_ASSERT(pp_char_class[(unsigned char)PP_NOEXPAND_SENTINEL] == PP_CHAR_CLASS_default);
 
 	// the scanner does the same as above, but doesn't stop on identifiers
 	memcpy(pp_scan_char_class, pp_char_class, 256);
@@ -5316,7 +5316,7 @@ void init_preprocessor_scanner(void)
 }
 
 
-struct macro_definition* pp_define(struct stb_arena* a, const char* p)
+struct macro_definition* pp_define(struct rad_arena* a, const char* p)
 {
 	struct macro_definition* m;
 	pp_context c = {0};
@@ -5333,7 +5333,7 @@ struct macro_definition* pp_define(struct stb_arena* a, const char* p)
 	// Predefined macro strings come from the host application rather than from shader source, so a malformed one
 	// is a programming error rather than something to report to the shader author. Assert on it, and release the
 	// diagnostics either way: this signature has no channel to hand them back, and they used to simply leak.
-	STB_COMMON_ASSERTF(arrlen(c.diagnostics) == 0, "predefined macro definition '%s' is malformed: %s",
+	RAD_COMMON_ASSERTF(arrlen(c.diagnostics) == 0, "predefined macro definition '%s' is malformed: %s",
 					   p, arrlen(c.diagnostics) > 0 ? c.diagnostics[0].message : "");
 	preprocessor_file_free(NULL, c.diagnostics);
 
@@ -5345,9 +5345,9 @@ static void define_macro(pphash* map, struct macro_definition* m)
 	stringhash_put(map, m->symbol_name, m->symbol_name_length, m);
 }
 
-struct macro_definition* pp_define_custom_macro(struct stb_arena* a, const char* identifier, unsigned char preprocess_args_first)
+struct macro_definition* pp_define_custom_macro(struct rad_arena* a, const char* identifier, unsigned char preprocess_args_first)
 {
-	struct macro_definition* md = (struct macro_definition*)stb_arena_alloc(a, sizeof(*md));
+	struct macro_definition* md = (struct macro_definition*)rad_arena_alloc(a, sizeof(*md));
 
 	memset(md, 0, sizeof(*md));
 	md->symbol_name = (char*)identifier;
@@ -5438,7 +5438,7 @@ static size_t normalize_newlines(char* data, size_t len)
 		PROCESS_BYTE
     }
 #undef PROCESS_BYTE
-	STB_COMMON_ASSERT(write_pos <= len);
+	RAD_COMMON_ASSERT(write_pos <= len);
     return write_pos; // new length
 }
 
@@ -5501,7 +5501,7 @@ static size_t process_line_continuations(char* data, size_t len)
 		PROCESS_BYTE
 	}
 #undef PROCESS_BYTE
-	STB_COMMON_ASSERT(write_pos <= len);	
+	RAD_COMMON_ASSERT(write_pos <= len);	
 	return write_pos; // new length
 }
 
@@ -5632,7 +5632,7 @@ static size_t strip_comments(char* data, size_t len)
 		PROCESS_BYTE
 	}
 #undef PROCESS_BYTE
-	STB_COMMON_ASSERT(write_pos <= len);
+	RAD_COMMON_ASSERT(write_pos <= len);
 	return write_pos;
 }
 
@@ -5667,7 +5667,7 @@ char* preprocess_file(const char* filename,
 
 	if (output_inlinebuffer && output_inlinebuffersize)
 	{
-		output = (char*)stbds_arrinlinef((size_t*)output_inlinebuffer, sizeof(char), output_inlinebuffersize - sizeof(stbds_array_header));
+		output = (char*)radds_arrinlinef((size_t*)output_inlinebuffer, sizeof(char), output_inlinebuffersize - sizeof(radds_array_header));
 	}
 
 	main_file = (*loadfile_callback)(filename, custom_context, &length);
@@ -5693,7 +5693,7 @@ char* preprocess_file(const char* filename,
 	stringhash_create(&c.macro_map, 4096);
 	
 	// enable string arena allocation for undef_map, as the map is passed stack memory identifiers that need to be duplicated
-	stbds_sh_new_arena(c.undef_map);
+	radds_sh_new_arena(c.undef_map);
 
 	memset(c.macro_bloom_filter, 0, sizeof(c.macro_bloom_filter));
 
@@ -5750,7 +5750,7 @@ char* preprocess_file(const char* filename,
 	shfree(c.undef_map);
 	arrfree(c.ifdef_stack);
 	stringhash_destroy(&c.macro_map);
-	stb_arena_free(&c.macro_arena);
+	rad_arena_free(&c.macro_arena);
 
 	if (c.diagnostics)
 	{
@@ -5810,10 +5810,10 @@ void preprocessor_file_free(char* text, pp_diagnostic* pd)
 // in which an uninitialized pp_where can be added to the array, so this is bogus
 #pragma warning(disable:6001)
 		for (j = 0; j < arrlen(pd[i].where); ++j)
-			STB_COMMON_FREE(pd[i].where[j].filename);
+			RAD_COMMON_FREE(pd[i].where[j].filename);
 #pragma warning(pop)
 		arrfree(pd[i].where);
-		STB_COMMON_FREE(pd[i].message);
+		RAD_COMMON_FREE(pd[i].message);
 	}
 	arrfree(pd);
 }

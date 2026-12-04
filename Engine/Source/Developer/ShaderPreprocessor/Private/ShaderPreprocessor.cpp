@@ -68,17 +68,17 @@ struct FCompareResultPath
 	}
 };
 
-static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, const TCHAR* Name, const TCHAR* Value);
-static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines, const FShaderCompilerDefinitions& Defines);
+static void AddRadDefine(rad_arena* MacroArena, macro_definition**& RadDefines, const TCHAR* Name, const TCHAR* Value);
+static void AddRadDefines(rad_arena* MacroArena, macro_definition**& RadDefines, const FShaderCompilerDefinitions& Defines);
 
 class FShaderPreprocessorUtilities
 {
 public:
-	static void PopulateDefines(const FShaderCompilerEnvironment& Environment, const FShaderCompilerDefinitions& AdditionalDefines, stb_arena* MacroArena, macro_definition**& OutDefines)
+	static void PopulateDefines(const FShaderCompilerEnvironment& Environment, const FShaderCompilerDefinitions& AdditionalDefines, rad_arena* MacroArena, macro_definition**& OutDefines)
 	{
 		arrsetcap(OutDefines, Environment.Definitions->Num() + AdditionalDefines.Num());
-		AddStbDefines(MacroArena, OutDefines, *Environment.Definitions);
-		AddStbDefines(MacroArena, OutDefines, AdditionalDefines);
+		AddRadDefines(MacroArena, OutDefines, *Environment.Definitions);
+		AddRadDefines(MacroArena, OutDefines, AdditionalDefines);
 	}
 };
 
@@ -86,35 +86,35 @@ public:
 extern "C"
 {
 	// adapter functions for STB memory allocation
-	void* StbMalloc(size_t Size) 
+	void* RadMalloc(size_t Size) 
 	{
 		void* Alloc = FMemory::Malloc(Size);
 		return Alloc; 
 	}
 
-	void* StbRealloc(void* Pointer, size_t Size) 
+	void* RadRealloc(void* Pointer, size_t Size) 
 	{
 		void* Alloc = FMemory::Realloc(Pointer, Size);
 		return Alloc;
 	}
 
-	void StbFree(void* Pointer) 
+	void RadFree(void* Pointer) 
 	{
 		return FMemory::Free(Pointer); 
 	}
 
-	ANSICHAR* StbStrDup(const ANSICHAR* InString)
+	ANSICHAR* RadStrDup(const ANSICHAR* InString)
 	{
 		if (InString)
 		{
 			int32 Len = FCStringAnsi::Strlen(InString) + 1;
-			ANSICHAR* Result = reinterpret_cast<ANSICHAR*>(StbMalloc(Len));
+			ANSICHAR* Result = reinterpret_cast<ANSICHAR*>(RadMalloc(Len));
 			return FCStringAnsi::Strncpy(Result, InString, Len);
 		}
 		return nullptr;
 	}
 
-	size_t StbLcgNext()
+	size_t RadLcgNext()
 	{
 		// thread local linear congruential generator
 		static thread_local uint64 Current = 0x31415926;
@@ -127,7 +127,7 @@ extern "C"
 		return (size_t)Next;
 	}
 
-	void StbAssertFailed(const char* File, int Line, const char* Expression, const char* Format, ...)
+	void RadAssertFailed(const char* File, int Line, const char* Expression, const char* Format, ...)
 	{
 		ANSICHAR Message[1024];
 		Message[0] = '\0';
@@ -147,7 +147,7 @@ extern "C"
 	}
 }
 
-struct FStbLoadedInclude
+struct FRadLoadedInclude
 {
 	const ANSICHAR* FileName = nullptr;			// Points to ResultPath in FShaderPreprocessDependenciesShared, or LocalFileName
 	const ANSICHAR* Data = nullptr;				// Points to SharedData, LocalData, or data from FShaderCompilerEnvironment
@@ -157,21 +157,21 @@ struct FStbLoadedInclude
 	TArray<ANSICHAR> LocalFileName;
 };
 
-static bool HasDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, const FStbLoadedInclude* CacheShared);
+static bool HasDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, const FRadLoadedInclude* CacheShared);
 
-struct FStbPreprocessContext
+struct FRadPreprocessContext
 {
 	const FShaderCompilerInput& ShaderInput;
 	const FShaderCompilerEnvironment& Environment;
-	TMap<FString, FStbLoadedInclude> LoadedIncludesCache;
+	TMap<FString, FRadLoadedInclude> LoadedIncludesCache;
 
 	// Shared includes from PreprocessDependencies, VertexFactoryDependencies, and Environment.IncludeVirtualPathToSharedContentsMap
 	// are stored in this array instead of the map, indexed sequentially.  Avoids hash table overhead of "LoadedIncludesCache".
-	TArray<FStbLoadedInclude> LoadedIncludesCacheShared;
+	TArray<FRadLoadedInclude> LoadedIncludesCacheShared;
 	FShaderPreprocessDependenciesShared PreprocessDependencies;
 	FShaderPreprocessDependenciesShared VertexFactoryDependencies;
 	FHashTable SharedContentsHash;								// Case insensitive hash table pointing at LoadedIncludesCacheShared with entries from IncludeVirtualPathToSharedContentsMap
-	uint32 SharedIncludeIndex = INDEX_NONE;						// Index in LoadedIncludesCacheShared propagated from StbResolveInclude to StbLoadFile
+	uint32 SharedIncludeIndex = INDEX_NONE;						// Index in LoadedIncludesCacheShared propagated from RadResolveInclude to RadLoadFile
 	uint32 VertexFactoryOffset = INDEX_NONE;					// Vertex factory dependencies start at this offset in LoadedIncludesCacheShared
 	uint32 VirtualSharedContentsOffset = INDEX_NONE;			// Virtual shared contents start at this offset in LoadedIncludesCacheShared
 
@@ -236,7 +236,7 @@ static void CopyStringToAnsiCharArraySSEPadded(const TCHAR* Text, int32 TextLen,
 	FMemory::Memset(OutData, 0, SSEPadding * sizeof(ANSICHAR));
 }
 
-static void StbLoadedIncludeTrimPadding(FStbLoadedInclude* ContentsCached)
+static void RadLoadedIncludeTrimPadding(FRadLoadedInclude* ContentsCached)
 {
 	// Need 15 characters beyond null terminator, so an unaligned SSE read at the null terminator can safely read 15 extra unused characters
 	// without going out of memory bounds.  ShaderConvertAndStripComments adds this padding in the form of extra trailing zeroes.  Verify the
@@ -254,20 +254,20 @@ static void StbLoadedIncludeTrimPadding(FStbLoadedInclude* ContentsCached)
 	ContentsCached->DataLength -= 15;
 }
 
-static const ANSICHAR* StbLoadFile(const ANSICHAR* Filename, void* RawContext, size_t* OutLength)
+static const ANSICHAR* RadLoadFile(const ANSICHAR* Filename, void* RawContext, size_t* OutLength)
 {
-	FStbPreprocessContext& Context = *reinterpret_cast<FStbPreprocessContext*>(RawContext);
+	FRadPreprocessContext& Context = *reinterpret_cast<FRadPreprocessContext*>(RawContext);
 
 	// Check if we found this file in our preprocess dependencies (fast path)
 	if (Context.SharedIncludeIndex != INDEX_NONE)
 	{
-		FStbLoadedInclude* ContentsCached = &Context.LoadedIncludesCacheShared[Context.SharedIncludeIndex];
+		FRadLoadedInclude* ContentsCached = &Context.LoadedIncludesCacheShared[Context.SharedIncludeIndex];
 
-		// Reset this after we consume it (although StbResolveInclude should clear it as well before StbLoadFile is called again)
+		// Reset this after we consume it (although RadResolveInclude should clear it as well before RadLoadFile is called again)
 		Context.SharedIncludeIndex = INDEX_NONE;
 
 		checkf(ContentsCached->Data != nullptr && ContentsCached->DataLength > 0,
-			TEXT("StbLoadFile: shared include '%hs' (requested as '%hs') has invalid data (Data=%p, Length=%llu)."),
+			TEXT("RadLoadFile: shared include '%hs' (requested as '%hs') has invalid data (Data=%p, Length=%llu)."),
 			ContentsCached->FileName ? ContentsCached->FileName : "<unnamed>",
 			Filename ? Filename : "<null>",
 			ContentsCached->Data, (unsigned long long)ContentsCached->DataLength);
@@ -279,7 +279,7 @@ static const ANSICHAR* StbLoadFile(const ANSICHAR* Filename, void* RawContext, s
 	FString FilenameConverted = StringCast<TCHAR>(Filename).Get();
 	uint32 FilenameConvertedHash = GetTypeHash(FilenameConverted);
 
-	FStbLoadedInclude& ContentsCached = Context.LoadedIncludesCache.FindOrAddByHash(FilenameConvertedHash, FilenameConverted);
+	FRadLoadedInclude& ContentsCached = Context.LoadedIncludesCache.FindOrAddByHash(FilenameConvertedHash, FilenameConverted);
 	if (!ContentsCached.Data)
 	{
 		const FString* InMemorySource = Context.Environment.IncludeVirtualPathToContentsMap.FindByHash(FilenameConvertedHash, FilenameConverted);
@@ -314,25 +314,25 @@ static const ANSICHAR* StbLoadFile(const ANSICHAR* Filename, void* RawContext, s
 		// Populate the ANSI filename for diagnostic identification by the TrimPadding assert (and any later use).
 		CopyStringToAnsiCharArray(&FilenameConverted[0], FilenameConverted.Len(), ContentsCached.LocalFileName);
 		ContentsCached.FileName = ContentsCached.LocalFileName.GetData();
-		StbLoadedIncludeTrimPadding(&ContentsCached);
+		RadLoadedIncludeTrimPadding(&ContentsCached);
 	}
 
 	// Defense-in-depth: even cache hits must yield a non-null buffer, since downstream C preprocessor code dereferences it unconditionally.
 	checkf(ContentsCached.Data != nullptr && ContentsCached.DataLength > 0,
-		TEXT("StbLoadFile: include '%s' resolved to invalid data (Data=%p, Length=%llu)."),
+		TEXT("RadLoadFile: include '%s' resolved to invalid data (Data=%p, Length=%llu)."),
 		*FilenameConverted, ContentsCached.Data, (unsigned long long)ContentsCached.DataLength);
 
 	*OutLength = ContentsCached.DataLength;
 	return ContentsCached.Data;
 }
 
-static void StbFreeFile(const ANSICHAR* Filename, const ANSICHAR* Contents, void* RawContext)
+static void RadFreeFile(const ANSICHAR* Filename, const ANSICHAR* Contents, void* RawContext)
 {
-	// No-op; stripped/converted shader source will be freed from the cache in FStbPreprocessContext when it's destructed;
+	// No-op; stripped/converted shader source will be freed from the cache in FRadPreprocessContext when it's destructed;
 	// we want to keep it around until that point in case includes are loaded multiple times from different source locations
 }
 
-static uint32 ResolveDependencyFromPathInSource(const FShaderPreprocessDependencies& Dependencies, const ANSICHAR* PathInSource, uint32 PathLen, FXxHash64 PathHash, const ANSICHAR* ParentPathAnsi, FStbLoadedInclude* CacheShared)
+static uint32 ResolveDependencyFromPathInSource(const FShaderPreprocessDependencies& Dependencies, const ANSICHAR* PathInSource, uint32 PathLen, FXxHash64 PathHash, const ANSICHAR* ParentPathAnsi, FRadLoadedInclude* CacheShared)
 {
 	uint32 HashIndex = DependencyHashTableFind(Dependencies, FComparePathInSource(), GetTypeHash(PathHash), PathInSource, PathLen, PathHash, ParentPathAnsi);
 	if (HashIndex != INDEX_NONE)
@@ -342,19 +342,19 @@ static uint32 ResolveDependencyFromPathInSource(const FShaderPreprocessDependenc
 
 		const FShaderPreprocessDependency& Dependency = Dependencies.Dependencies[HashIndex];
 
-		FStbLoadedInclude* ContentsCached = &CacheShared[HashIndex];
+		FRadLoadedInclude* ContentsCached = &CacheShared[HashIndex];
 		if (!ContentsCached->FileName)
 		{
 			ContentsCached->FileName = Dependency.ResultPath.GetData();
 			ContentsCached->Data = Dependency.StrippedSource->GetData();
 			ContentsCached->DataLength = Dependency.StrippedSource->Num();
-			StbLoadedIncludeTrimPadding(ContentsCached);
+			RadLoadedIncludeTrimPadding(ContentsCached);
 		}
 	}
 	return HashIndex;
 }
 
-static uint32 ResolveDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, uint32 ResultPathHash, FStbLoadedInclude* CacheShared)
+static uint32 ResolveDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, uint32 ResultPathHash, FRadLoadedInclude* CacheShared)
 {
 	// ResultPathHash is passed in twice -- once for "Find" function, and again as an argument to the "FCompareResultPath::Equals" function
 	uint32 HashIndex = DependencyHashTableFind(Dependencies, FCompareResultPath(), ResultPathHash, ResultPath, ResultPathHash);
@@ -362,20 +362,20 @@ static uint32 ResolveDependencyFromResultPath(const FShaderPreprocessDependencie
 	{
 		const FShaderPreprocessDependency& Dependency = Dependencies.Dependencies[HashIndex];
 
-		FStbLoadedInclude* ContentsCached = &CacheShared[HashIndex];
+		FRadLoadedInclude* ContentsCached = &CacheShared[HashIndex];
 		if (!ContentsCached->FileName)
 		{
 			ContentsCached->FileName = Dependency.ResultPath.GetData();
 			ContentsCached->Data = Dependency.StrippedSource->GetData();
 			ContentsCached->DataLength = Dependency.StrippedSource->Num();
-			StbLoadedIncludeTrimPadding(ContentsCached);
+			RadLoadedIncludeTrimPadding(ContentsCached);
 		}
 	}
 	return HashIndex;
 }
 
 // Returns true if the path in question was encountered during preprocessing, if the path is one of the paths referenced by that dependency structure.
-static bool HasDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, const FStbLoadedInclude* CacheShared)
+static bool HasDependencyFromResultPath(const FShaderPreprocessDependencies& Dependencies, const FString& ResultPath, const FRadLoadedInclude* CacheShared)
 {
 	uint32 ResultPathHash = GetTypeHash(ResultPath);
 	uint32 HashIndex = DependencyHashTableFind(Dependencies, FCompareResultPath(), ResultPathHash, ResultPath, ResultPathHash);
@@ -384,9 +384,9 @@ static bool HasDependencyFromResultPath(const FShaderPreprocessDependencies& Dep
 	return HashIndex != INDEX_NONE && CacheShared[HashIndex].FileName != nullptr;
 }
 
-static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 PathLen, const ANSICHAR* ParentPathAnsi, void* RawContext)
+static const ANSICHAR* RadResolveInclude(const ANSICHAR* PathInSource, uint32 PathLen, const ANSICHAR* ParentPathAnsi, void* RawContext)
 {
-	FStbPreprocessContext& Context = *reinterpret_cast<FStbPreprocessContext*>(RawContext);
+	FRadPreprocessContext& Context = *reinterpret_cast<FRadPreprocessContext*>(RawContext);
 
 	FXxHash64 PathHash = FXxHash64::HashBuffer(PathInSource, PathLen);
 
@@ -398,7 +398,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 
 		if (DependencyIndex != INDEX_NONE)
 		{
-			// Propagate the found index to StbLoadFile
+			// Propagate the found index to RadLoadFile
 			uint32 SharedIncludeIndex = DependencyIndex;
 			Context.SharedIncludeIndex = SharedIncludeIndex;
 			return Context.LoadedIncludesCacheShared[SharedIncludeIndex].FileName;
@@ -412,7 +412,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 
 		if (DependencyIndex != INDEX_NONE)
 		{
-			// Propagate the found index to StbLoadFile
+			// Propagate the found index to RadLoadFile
 			uint32 SharedIncludeIndex = DependencyIndex + Context.VertexFactoryOffset;
 			Context.SharedIncludeIndex = SharedIncludeIndex;
 			return Context.LoadedIncludesCacheShared[SharedIncludeIndex].FileName;
@@ -425,7 +425,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 	{
 		if (RawPathInSourceView == Context.LoadedIncludesCacheShared[HashIndex].FileName)
 		{
-			// Propagate the found index to StbLoadFile
+			// Propagate the found index to RadLoadFile
 			Context.SharedIncludeIndex = HashIndex;
 			return Context.LoadedIncludesCacheShared[HashIndex].FileName;
 		}
@@ -452,7 +452,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 
 		if (DependencyIndex != INDEX_NONE)
 		{
-			// Propagate the found index to StbLoadFile
+			// Propagate the found index to RadLoadFile
 			uint32 SharedIncludeIndex = DependencyIndex;
 			Context.SharedIncludeIndex = SharedIncludeIndex;
 			return Context.LoadedIncludesCacheShared[SharedIncludeIndex].FileName;
@@ -466,7 +466,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 
 		if (DependencyIndex != INDEX_NONE)
 		{
-			// Propagate the found index to StbLoadFile
+			// Propagate the found index to RadLoadFile
 			uint32 SharedIncludeIndex = DependencyIndex + Context.VertexFactoryOffset;
 			Context.SharedIncludeIndex = SharedIncludeIndex;
 			return Context.LoadedIncludesCacheShared[SharedIncludeIndex].FileName;
@@ -474,7 +474,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 	}
 
 	// If we reach here, the include will be added to the map.  Check if it's already in the map.
-	FStbLoadedInclude* ContentsCached = Context.LoadedIncludesCache.FindByHash(PathModifiedHash, PathModified);
+	FRadLoadedInclude* ContentsCached = Context.LoadedIncludesCache.FindByHash(PathModifiedHash, PathModified);
 	if (ContentsCached)
 	{
 		// We return the same previously resolved path so preprocessor will handle #pragma once with files included with inconsistent casing correctly
@@ -483,7 +483,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 
 	bool bExists =
 		Context.Environment.IncludeVirtualPathToContentsMap.ContainsByHash(PathModifiedHash, PathModified) ||
-		// LoadShaderSourceFile will load the file if it exists, but then cache it internally, so the next call in StbLoadFile will be cheap
+		// LoadShaderSourceFile will load the file if it exists, but then cache it internally, so the next call in RadLoadFile will be cheap
 		// (and hence this is not wasteful, just performs the loading earlier)
 		LoadShaderSourceFile(*PathModified, Context.ShaderInput.Target.GetPlatform(), nullptr, nullptr);
 
@@ -491,7 +491,7 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 	{
 		ContentsCached = &Context.LoadedIncludesCache.AddByHash(PathModifiedHash, PathModified);
 
-		// Initialize the ANSI file name in the map entry.  The file itself will be loaded in StbLoadFile, but we need the ANSI string
+		// Initialize the ANSI file name in the map entry.  The file itself will be loaded in RadLoadFile, but we need the ANSI string
 		// as the return value from this function. 
 		CopyStringToAnsiCharArray(&PathModified[0], PathModified.Len(), ContentsCached->LocalFileName);
 		ContentsCached->FileName = ContentsCached->LocalFileName.GetData();
@@ -504,9 +504,9 @@ static const ANSICHAR* StbResolveInclude(const ANSICHAR* PathInSource, uint32 Pa
 static const char* ShaderPrintTextIdentifier = "TEXT";
 static const char* ShaderPrintAssertIdentifier = "UEReportAssertWithPayload";
 
-static const char* StbCustomMacroBegin(const char* OriginalText, void* RawContext)
+static const char* RadCustomMacroBegin(const char* OriginalText, void* RawContext)
 {
-	FStbPreprocessContext& Context = *reinterpret_cast<FStbPreprocessContext*>(RawContext);
+	FRadPreprocessContext& Context = *reinterpret_cast<FRadPreprocessContext*>(RawContext);
 
 	// Check for assert macro
 	if (FCStringAnsi::Strstr(OriginalText, ShaderPrintAssertIdentifier) == OriginalText)
@@ -537,7 +537,7 @@ static const char* StbCustomMacroBegin(const char* OriginalText, void* RawContex
 
 	// We found a string, add an entry
 	const uint32 EntryIndex = Context.TextEntries.Num();
-	FStbPreprocessContext::FTextEntry& Entry = Context.TextEntries.AddDefaulted_GetRef();
+	FRadPreprocessContext::FTextEntry& Entry = Context.TextEntries.AddDefaulted_GetRef();
 	Entry.Index = EntryIndex;
 	Entry.Offset = Context.TextGlobalCount;
 	Entry.bIsAssert = Context.bInAssert;
@@ -609,9 +609,9 @@ static const char* StbCustomMacroBegin(const char* OriginalText, void* RawContex
 	return Context.TextMacroSubstituted.GetData();
 }
 
-static void StbCustomMacroEnd(const char* OriginalText, void* RawContext, const char* SubstitutionText)
+static void RadCustomMacroEnd(const char* OriginalText, void* RawContext, const char* SubstitutionText)
 {
-	FStbPreprocessContext& Context = *reinterpret_cast<FStbPreprocessContext*>(RawContext);
+	FRadPreprocessContext& Context = *reinterpret_cast<FRadPreprocessContext*>(RawContext);
 
 	if (FCStringAnsi::Strstr(OriginalText, ShaderPrintAssertIdentifier) == OriginalText)
 	{
@@ -619,7 +619,7 @@ static void StbCustomMacroEnd(const char* OriginalText, void* RawContext, const 
 	}
 }
 
-void FStbPreprocessContext::ShaderPrintGenerate(char*& PreprocessedFile, TArray<FShaderDiagnosticData>* OutDiagnosticDatas)
+void FRadPreprocessContext::ShaderPrintGenerate(char*& PreprocessedFile, TArray<FShaderDiagnosticData>* OutDiagnosticDatas)
 {
 	// Check if ShaderPrintCommon.ush was included, to decide whether to add the shader print generated code
 	static FString ShaderPrintHeader("/Engine/Private/ShaderPrintCommon.ush");
@@ -697,7 +697,7 @@ class FShaderPreprocessorModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
-		init_preprocessor(&StbLoadFile, &StbFreeFile, &StbResolveInclude, &StbCustomMacroBegin, &StbCustomMacroEnd);
+		init_preprocessor(&RadLoadFile, &RadFreeFile, &RadResolveInclude, &RadCustomMacroBegin, &RadCustomMacroEnd);
 		// disable the "directive not at start of line" error; this allows a few things:
 		// 1. #define'ing #pragma messages - consumed by the preprocessor (to handle UESHADERMETADATA hackery)
 		// 2. #define'ing other #pragmas (those not processed explicitly by the preprocessor are copied into the preprocessed code
@@ -707,7 +707,7 @@ class FShaderPreprocessorModule : public IModuleInterface
 };
 IMPLEMENT_MODULE(FShaderPreprocessorModule, ShaderPreprocessor);
 
-static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, const TCHAR* Name, const TCHAR* Value)
+static void AddRadDefine(rad_arena* MacroArena, macro_definition**& RadDefines, const TCHAR* Name, const TCHAR* Value)
 {
 	TAnsiStringBuilder<256> Define;
 
@@ -716,14 +716,14 @@ static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, 
 	Define.AppendChar(' ');
 	Define.Append(Value);
 
-	arrput(StbDefines, pp_define(MacroArena, *Define));
+	arrput(RadDefines, pp_define(MacroArena, *Define));
 }
 
-static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines, const FShaderCompilerDefinitions& Defines)
+static void AddRadDefines(rad_arena* MacroArena, macro_definition**& RadDefines, const FShaderCompilerDefinitions& Defines)
 {
 	for (FShaderCompilerDefinitions::FConstIterator It(Defines); It; ++It)
 	{
-		AddStbDefine(MacroArena, StbDefines, It.Key(), It.Value());
+		AddRadDefine(MacroArena, RadDefines, It.Key(), It.Value());
 	}
 }
 
@@ -745,10 +745,10 @@ bool PreprocessShader(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PreprocessShader);
 
-	stb_arena MacroArena = { 0 };
-	macro_definition** StbDefines = nullptr;
+	rad_arena MacroArena = { 0 };
+	macro_definition** RadDefines = nullptr;
 	
-	FShaderPreprocessorUtilities::PopulateDefines(Environment, AdditionalDefines, &MacroArena, StbDefines);
+	FShaderPreprocessorUtilities::PopulateDefines(Environment, AdditionalDefines, &MacroArena, RadDefines);
 
 	// The substitution text generated by custom macros gets run through the preprocessor afterwards, but in some cases we want to
 	// run the arguments through the preprocessor before as well.  The TEXT macro needs this to handle things like TEXT(__FILE__),
@@ -756,10 +756,10 @@ bool PreprocessShader(
 	// the preprocessor first.  By contrast, for shader asserts, we must NOT run the preprocessor on the arguments first, because
 	// the assert macro sets a state flag which modifies behavior of TEXT macros inside the assert.  Asserts store their TEXT tokens
 	// outside the shader for printing in code when an assert is triggered, while ShaderPrint stores TEXT in the shader itself.
-	arrput(StbDefines, pp_define_custom_macro(&MacroArena, ShaderPrintTextIdentifier, 1));
-	arrput(StbDefines, pp_define_custom_macro(&MacroArena, ShaderPrintAssertIdentifier, 0));
+	arrput(RadDefines, pp_define_custom_macro(&MacroArena, ShaderPrintTextIdentifier, 1));
+	arrput(RadDefines, pp_define_custom_macro(&MacroArena, ShaderPrintAssertIdentifier, 0));
 
-	FStbPreprocessContext Context{ Input, Environment };
+	FRadPreprocessContext Context{ Input, Environment };
 
 	auto InFilename = StringCast<ANSICHAR>(*Input.VirtualSourceFilePath);
 	int NumDiagnostics = 0;
@@ -805,19 +805,19 @@ bool PreprocessShader(
 	if (Context.PreprocessDependencies.IsValid())
 	{
 		const FShaderPreprocessDependency& Dependency = Context.PreprocessDependencies->Dependencies[0];
-		FStbLoadedInclude* ContentsCached = &Context.LoadedIncludesCacheShared[0];
+		FRadLoadedInclude* ContentsCached = &Context.LoadedIncludesCacheShared[0];
 
 		ContentsCached->FileName = InFilename.Get();
 		ContentsCached->Data = Dependency.StrippedSource->GetData();
 		ContentsCached->DataLength = Dependency.StrippedSource->Num();
-		StbLoadedIncludeTrimPadding(ContentsCached);
+		RadLoadedIncludeTrimPadding(ContentsCached);
 	}
 
 	// Initialize loaded includes for IncludeVirtualPathToSharedContentsMap, and generate a hash table
 	uint32 SharedContentsMapIndex = Context.VirtualSharedContentsOffset;
 	for (const auto& SharedContentsMapIt : Context.Environment.IncludeVirtualPathToSharedContentsMap)
 	{
-		FStbLoadedInclude& Include = Context.LoadedIncludesCacheShared[SharedContentsMapIndex];
+		FRadLoadedInclude& Include = Context.LoadedIncludesCacheShared[SharedContentsMapIndex];
 
 		// Copy name
 		CopyStringToAnsiCharArray(&SharedContentsMapIt.Key[0], SharedContentsMapIt.Key.Len(), Include.LocalFileName);
@@ -826,7 +826,7 @@ bool PreprocessShader(
 		// Set data
 		Include.Data = SharedContentsMapIt.Value->GetData();
 		Include.DataLength = SharedContentsMapIt.Value->Num();
-		StbLoadedIncludeTrimPadding(&Include);
+		RadLoadedIncludeTrimPadding(&Include);
 
 		// Add to hash table -- GetTypeHash on string view is case insensitive
 		Context.SharedContentsHash.Add(GetTypeHash(FAnsiStringView(Include.LocalFileName.GetData(), Include.LocalFileName.Num() - 1)), SharedContentsMapIndex);
@@ -834,7 +834,7 @@ bool PreprocessShader(
 		SharedContentsMapIndex++;
 	}
 
-	char* OutPreprocessedAnsi = preprocess_file(InFilename.Get(), &Context, StbDefines, arrlen(StbDefines), &Diagnostics, &NumDiagnostics, ThreadLocalPreprocessBuffer, ClampedPreprocessBufferSize);
+	char* OutPreprocessedAnsi = preprocess_file(InFilename.Get(), &Context, RadDefines, arrlen(RadDefines), &Diagnostics, &NumDiagnostics, ThreadLocalPreprocessBuffer, ClampedPreprocessBufferSize);
 
 	bool HasError = false;
 	if (Diagnostics != nullptr)
@@ -879,8 +879,8 @@ bool PreprocessShader(
 	}
 
 	preprocessor_file_free(OutPreprocessedAnsi, Diagnostics);
-	stbds_arrfree(StbDefines);
-	stb_arena_free(&MacroArena);
+	radds_arrfree(RadDefines);
+	rad_arena_free(&MacroArena);
 
 	return !HasError;
 }

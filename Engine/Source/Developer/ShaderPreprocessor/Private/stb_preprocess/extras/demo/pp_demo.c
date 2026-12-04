@@ -35,7 +35,7 @@ typedef struct
 {
 	const char* include_dirs[MAX_INCLUDE_DIRS];
 	int num_include_dirs;
-	struct stb_arena path_arena;  // resolved include paths, which must outlive the preprocess_file call
+	struct rad_arena path_arena;  // resolved include paths, which must outlive the preprocess_file call
 	int num_custom_macros;
 } demo_context;
 
@@ -107,7 +107,7 @@ static const char* try_include(demo_context* ctx, const char* dir, size_t dir_le
 	memcpy(candidate + dir_len, path, path_len);
 	candidate[dir_len + path_len] = 0;
 
-	return file_exists(candidate) ? stb_arena_alloc_string(&ctx->path_arena, candidate) : NULL;
+	return file_exists(candidate) ? rad_arena_alloc_string(&ctx->path_arena, candidate) : NULL;
 }
 
 // Resolve an #include: absolute paths as-is, then relative to the including file, then each -I
@@ -222,7 +222,7 @@ int main(int argc, char** argv)
 	static size_t inline_buffer[64 * 1024 / sizeof(size_t)];
 
 	demo_context ctx = { 0 };
-	struct stb_arena macro_arena = { 0 };
+	struct rad_arena macro_arena = { 0 };
 	struct macro_definition** macros = NULL;  // stb_ds array
 	const char* filename = NULL;
 	pp_diagnostic* pd = NULL;
@@ -242,7 +242,7 @@ int main(int argc, char** argv)
 		if (strncmp(argv[i], "-D", 2) == 0 && argv[i][2] != 0)
 		{
 			// pp_define takes the text of a #define line, so "NAME=VALUE" becomes "NAME VALUE"
-			char* def = stb_arena_alloc_string(&macro_arena, argv[i] + 2);
+			char* def = rad_arena_alloc_string(&macro_arena, argv[i] + 2);
 			char* equals = strchr(def, '=');
 			if (equals != NULL)
 				*equals = ' ';
@@ -297,8 +297,8 @@ int main(int argc, char** argv)
 
 	// the macro definitions are no longer referenced once preprocess_file has returned
 	arrfree(macros);
-	stb_arena_free(&macro_arena);
-	stb_arena_free(&ctx.path_arena);
+	rad_arena_free(&macro_arena);
+	rad_arena_free(&ctx.path_arena);
 
 	return has_error ? 1 : 0;
 }

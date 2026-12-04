@@ -10,7 +10,7 @@
 // init_preprocessor may only be called once per process (a second call asserts), but each set of tests needs its
 // own callbacks. So forwarding callbacks are installed once, and each set of tests selects the callbacks they
 // forward to; tests added to this file alongside the standalone suite can install their own the same way.
-struct FStbTestCallbacks
+struct FRadTestCallbacks
 {
 	loadfile_callback_func Load = nullptr;
 	freefile_callback_func Free = nullptr;
@@ -19,25 +19,25 @@ struct FStbTestCallbacks
 	custommacro_end_callback_func CustomMacroEnd = nullptr;
 };
 
-static FStbTestCallbacks GStbTestCallbacks;
+static FRadTestCallbacks GRadTestCallbacks;
 
-static void SetStbTestCallbacks(const FStbTestCallbacks& Callbacks)
+static void SetRadTestCallbacks(const FRadTestCallbacks& Callbacks)
 {
 	static bool bInitialized = false;
 	if (!bInitialized)
 	{
 		init_preprocessor(
-			[](const char* Filename, void* Context, size_t* OutLength) { return GStbTestCallbacks.Load(Filename, Context, OutLength); },
-			[](const char* Filename, const char* Contents, void* Context) { GStbTestCallbacks.Free(Filename, Contents, Context); },
+			[](const char* Filename, void* Context, size_t* OutLength) { return GRadTestCallbacks.Load(Filename, Context, OutLength); },
+			[](const char* Filename, const char* Contents, void* Context) { GRadTestCallbacks.Free(Filename, Contents, Context); },
 			[](const char* Path, unsigned int PathLen, const char* Parent, void* Context) -> const char*
 			{
-				return GStbTestCallbacks.Resolve ? GStbTestCallbacks.Resolve(Path, PathLen, Parent, Context) : nullptr;
+				return GRadTestCallbacks.Resolve ? GRadTestCallbacks.Resolve(Path, PathLen, Parent, Context) : nullptr;
 			},
-			[](const char* OriginalText, void* Context) { return GStbTestCallbacks.CustomMacroBegin(OriginalText, Context); },
-			[](const char* OriginalText, void* Context, const char* SubstitutionText) { GStbTestCallbacks.CustomMacroEnd(OriginalText, Context, SubstitutionText); });
+			[](const char* OriginalText, void* Context) { return GRadTestCallbacks.CustomMacroBegin(OriginalText, Context); },
+			[](const char* OriginalText, void* Context, const char* SubstitutionText) { GRadTestCallbacks.CustomMacroEnd(OriginalText, Context, SubstitutionText); });
 		bInitialized = true;
 	}
-	GStbTestCallbacks = Callbacks;
+	GRadTestCallbacks = Callbacks;
 }
 
 // The standalone test suite (stb_preprocess/extras/tests/pp_tests.c) compiles as part of this file. It detects the
@@ -62,7 +62,7 @@ int pp_tests_expect_asserts_end()
 
 TEST_CASE("Shaders::ShaderPreprocessor::Standalone", "[EditorContext][EngineFilter]")
 {
-	SetStbTestCallbacks({ &test_load, &test_free, &test_resolve, &test_custom_begin, &test_custom_end });
+	SetRadTestCallbacks({ &test_load, &test_free, &test_resolve, &test_custom_begin, &test_custom_end });
 	for (const pp_test_entry& Test : pp_tests_list)
 	{
 		// don't run the known_issue tests for now
