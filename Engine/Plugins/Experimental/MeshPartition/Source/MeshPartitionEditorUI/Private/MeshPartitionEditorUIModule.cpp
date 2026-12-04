@@ -313,7 +313,7 @@ TSharedRef<SWidget> FMegaMeshEditorUIModule::CreatePreviewSectionSimplificationE
 				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
 				//todo(luc.eygasier): define these values somewhere, probably project settings.
 				.MinSliderValue(0.1)
-				.MaxSliderValue(100)
+				.MaxSliderValue(1000)
 				.Value_Lambda([]()
 				{
 					return CVarMegaMeshPreviewSimplificationEdgeLength->GetFloat();
