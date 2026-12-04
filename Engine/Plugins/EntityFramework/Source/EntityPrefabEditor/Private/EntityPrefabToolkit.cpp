@@ -1062,6 +1062,30 @@ TArray<UEntityPrefab*> FEntityPrefabToolkit::QuerySelectedPrefabAssets() const
 	return SelectedPrefabAssets;
 }
 
+FToolMenuContext FEntityPrefabToolkit::MakeContextMenuContext(TSharedPtr<UEntityPrefabEditorMenuContext::FViewportClickInformation> ClickInfo)
+{
+	const TSharedRef<FEntityPrefabToolkit> ThisToolkit = StaticCastSharedRef<FEntityPrefabToolkit>(AsShared());
+
+	UEntityPrefabEditorMenuContext* PrefabMenuContext = NewObject<UEntityPrefabEditorMenuContext>();
+	PrefabMenuContext->Toolkit = ThisToolkit;
+	PrefabMenuContext->ClickInfo = MoveTemp(ClickInfo);
+	PrefabMenuContext->bIsEditingEnabled = IsEditingEnabled();
+	PrefabMenuContext->SelectedEntities = QuerySelectedEntities();
+	PrefabMenuContext->SelectedComponents = QuerySelectedComponents();
+	PrefabMenuContext->bHasRemovedEntitiesSelected = !QuerySelectedRemovedEntities().IsEmpty();
+	PrefabMenuContext->bHasRemovedComponentsSelected = !QuerySelectedRemovedComponents().IsEmpty();
+
+	FToolMenuContext MenuContext(GetToolkitCommands(), TSharedPtr<FExtender>(), PrefabMenuContext);
+
+	// Modules that can't depend on EntityPrefabEditor read the toolkit and its open method from this
+	UAssetEditorToolkitMenuContext* ToolkitMenuContext = NewObject<UAssetEditorToolkitMenuContext>();
+	ToolkitMenuContext->Toolkit = ThisToolkit;
+	MenuContext.AddObject(ToolkitMenuContext);
+	InitToolMenuContext(MenuContext);
+
+	return MenuContext;
+}
+
 bool FEntityPrefabToolkit::CanDeleteSelection() const
 {
 	if (!IsEditingEnabled())
@@ -1635,9 +1659,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			{
 				UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(EntityPrefabEditorPin->PrefabEditorScopeRow);
 
-				UEntityPrefabEditorMenuContext* ContextObject = NewObject<UEntityPrefabEditorMenuContext>();
-	            ContextObject->Toolkit = EntityPrefabEditorPtr;
-	            FToolMenuContext ToolMenuContext(EntityPrefabEditorPin->GetToolkitCommands(), TSharedPtr<FExtender>(), ContextObject);
+				FToolMenuContext ToolMenuContext = EntityPrefabEditorPin->MakeContextMenuContext(/*ClickInfo=*/ nullptr);
 	    
 	            TSharedPtr<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget(FEntityPrefabEditorContextMenu::GetContextMenuName(), ToolMenuContext);
 	            MenuWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(FEntityPrefabEditorContextMenu::GetContextMenuName()));

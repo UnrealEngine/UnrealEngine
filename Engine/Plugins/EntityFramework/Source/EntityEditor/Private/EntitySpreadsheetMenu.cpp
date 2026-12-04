@@ -3,6 +3,7 @@
 #include "EntitySpreadsheetMenu.h"
 
 #include "AccessSpecifier/VerseAccessUtil.h"
+#include "AssetDefinition.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Columns/EntityIdentificationColumns.h"
@@ -36,6 +37,8 @@
 #include "Styling/AppStyle.h"
 #include "TedsObjectPropertyValue.h"
 #include "TedsVersePathRegistry.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
@@ -523,6 +526,16 @@ namespace UE::EntityEditor
 		{
 			FNewToolMenuDelegate SectionBuilder = FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 			{
+				// The spreadsheet edits the selection, so skip asset editors that aren't open for Edit
+				if (const UAssetEditorToolkitMenuContext* ToolkitMenuContext = InMenu->FindContext<UAssetEditorToolkitMenuContext>())
+				{
+					const TSharedPtr<FAssetEditorToolkit> Toolkit = ToolkitMenuContext->Toolkit.Pin();
+					if (Toolkit && Toolkit->GetOpenMethod() != EAssetOpenMethod::Edit)
+					{
+						return;
+					}
+				}
+
 				const FName SelectionSet = Private::ResolveCurrentSelectionSet();
 				if (CVarShowEntitySpreadsheetMenu.GetValueOnAnyThread() && UE::SceneGraphEditorUtil::IsSomeEntitySelectedInTEDS(SelectionSet) &&
 					!UE::SceneGraphEditorUtil::IsSomeNonEntitySelectedInTEDS(SelectionSet))

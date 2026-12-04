@@ -13,6 +13,7 @@
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "EntityPrefabEditorMenuContext.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -39,6 +40,7 @@ class FTabManager;
 class FEntityPrefabEditorViewportClient;
 class UTypedElementSelectionSet;
 class UViewportInteractionsBehaviorSource;
+struct FToolMenuContext;
 
 namespace verse
 {
@@ -114,6 +116,12 @@ public:
 	 * Plain entities and components are ignored.
 	 */
 	TArray<UEntityPrefab*> QuerySelectedPrefabAssets() const;
+
+	/**
+	 * Includes a filled UEntityPrefabEditorMenuContext.
+	 * @param ClickInfo The viewport click that opened the menu, or null when it was opened from the outliner.
+	 */
+	[[nodiscard]] FToolMenuContext MakeContextMenuContext(TSharedPtr<UEntityPrefabEditorMenuContext::FViewportClickInformation> ClickInfo);
 
 	/** 
 	 * Selects the children of the currently selected entity, components are ignored. When bAppendSelection 

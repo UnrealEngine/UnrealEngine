@@ -3,12 +3,10 @@
 #pragma once
 
 #include "EntityPrefabEditorMenuContext.h" // UEntityPrefabEditorMenuContext::FViewportClickInformation
-#include "LevelEditorMenuContext.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
-class FName;
 class FEntityPrefabToolkit;
-struct FTypedElementHandle;
 
 /**
  * Like FLevelEditorContextMenu, this is a collection of static functions for creating a 
@@ -25,5 +23,5 @@ public:
 	static void RegisterMenuIfNeeded();
 
 	// The name is used as an identifier to generate this menu
-	static FName GetContextMenuName();
+	static ENTITYPREFABEDITOR_API FName GetContextMenuName();
 };

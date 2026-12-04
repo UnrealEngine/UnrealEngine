@@ -2,6 +2,7 @@
 
 #include "EntityPrefabEditorContextMenu.h"
 
+#include "Containers/ArrayView.h"
 #include "Editor.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
@@ -35,11 +36,7 @@ void FEntityPrefabEditorContextMenu::SummonMenuInViewport(TSharedRef<FEntityPref
 {
 	RegisterMenuIfNeeded();
 
-	// Wrap the data we have into a context object to give to the menu
-	UEntityPrefabEditorMenuContext* ContextObject = NewObject<UEntityPrefabEditorMenuContext>();
-	ContextObject->Toolkit = Toolkit;
-	ContextObject->ClickInfo = ClickInfo;
-	FToolMenuContext Context(Toolkit->GetToolkitCommands(), TSharedPtr<FExtender>(), ContextObject);
+	FToolMenuContext Context = Toolkit->MakeContextMenuContext(ClickInfo);
 
 	// The viewport widget carries its editing scope as slate metadata
 	TSharedPtr<SEditorViewport> ViewportWidget;
@@ -103,8 +100,8 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 			return;
 		}
 
-		const TArray<TWeakObjectPtr<verse::entity>> Selection = Toolkit->QuerySelectedEntities();
-		const bool bIsEditingEnabled = Toolkit->IsEditingEnabled();
+		const TArray<TWeakObjectPtr<verse::entity>>& Selection = ContextObject->SelectedEntities;
+		const bool bIsEditingEnabled = ContextObject->bIsEditingEnabled;
 
 		// Entity section
 		FToolMenuSection& EntitySection = InMenu->AddSection("Entity", LOCTEXT("EntitySectionHeader", "Entity"));
@@ -288,7 +285,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 
 		// Component context menu options: removed-component ghosts alone enable Restore. Mixed selections suppress it because the target
 		// row type is ambiguous. Deleting live components is the generic Delete in the General section.
-		const TArray<TWeakObjectPtr<verse::component>> ComponentSelection = Toolkit->QuerySelectedComponents();
+		const TConstArrayView<TWeakObjectPtr<verse::component>> ComponentSelection = ContextObject->SelectedComponents;
 		const TArray<UE::Editor::DataStorage::RowHandle> RemovedComponents = Toolkit->QuerySelectedRemovedComponents();
 		const TArray<UE::Editor::DataStorage::RowHandle> RemovedEntities = Toolkit->QuerySelectedRemovedEntities();
 
