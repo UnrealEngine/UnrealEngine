@@ -7,6 +7,7 @@
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
 #include "Compiler/GlitchRecord.h"
+#include "Compiler/LegacyBuild.h"
 #include "Compiler/ParseQueries.h"
 #include "Compiler/ProjectQueries.h"
 #include "NessCtti.h"
@@ -50,7 +51,6 @@
 #include "Compiler/Legacy/HostServices/FileSystem.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
-#include "Compiler/Legacy/Semantics/AstPrinter.h"
 #include "Compiler/Legacy/Semantics/Expression.h"
 #include "Compiler/Legacy/Semantics/SemanticProgram.h"
 #include "Compiler/Legacy/SourceProject/PackageRole.h"
@@ -186,6 +186,10 @@ public:
 		{
 			Sema(Arguments.TrimQuotes());
 		}
+		else if (Command == TEXT("legacybuild"))
+		{
+			BuildLegacy();
+		}
 		else if (Command == TEXT("legacyast"))
 		{
 			PrintLegacyAst(Arguments.TrimQuotes());
@@ -285,6 +289,7 @@ public:
 			{
 				ProjectFilePath = uLang::FilePathUtils::NormalizePath(ToUtf8String(Candidate));
 				BuildHost.LastProject.Reset();
+				LegacyBuild.Reset();
 				FileSystem->ClearOverlay();
 				UE_LOGF(LogVerseTestIncremental, Display, "Opened %s", ProjectFilePath.AsCString());
 				return true;
@@ -334,7 +339,7 @@ public:
 
 	bool HasFailure() const
 	{
-		if (bDesugarFailed || bTestFailed)
+		if (bDesugarFailed || bTestFailed || bLegacyBuildFailed)
 		{
 			return true;
 		}
@@ -1127,29 +1132,42 @@ private:
 		}
 	}
 
-	// Prints the Ast the Legacy analyzer left of one package of the last build
-	void PrintLegacyAst(const FString& PackageName) const
+	// Semantic analysis of the open project by the Legacy compiler copy, which reads it from disk
+	void BuildLegacy()
 	{
-		const VerseLegacy::CSemanticProgram& Program = *BuildHost.BuildManager->GetProgramContext()._Program;
-		if (!BuildHost.LastProject || !Program._AstProject)
+		if (ProjectFilePath.IsEmpty())
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Use `open <project>` first.");
 			return;
 		}
 
-		const VerseLegacy::CAstPackage* Package = Program._AstProject->FindPackageByName(ToUtf8String(PackageName));
-		if (Package == nullptr)
+		const FBuildRecord Record = LegacyBuild.Build(ProjectFilePath, BuildSettings);
+		bLegacyBuildFailed |= !Record.bSucceeded;
+		PrintBuild(Record);
+	}
+
+	// Prints the Ast the Legacy analyzer left of one package of the last `legacybuild`
+	void PrintLegacyAst(const FString& PackageName) const
+	{
+		if (!LegacyBuild.HasProgram())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built by the Legacy compiler yet. Use `legacybuild` first.");
+			return;
+		}
+
+		uLang::CUTF8String Text;
+		if (!LegacyBuild.PrintAst(ToUtf8String(PackageName), Text))
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Usage: legacyast <package>, where package is one of:");
-			for (const VerseLegacy::CSourceProject::SPackage& SourcePackage : BuildHost.LastProject->_Packages)
+			for (const uLang::CUTF8String& Name : LegacyBuild.GetPackageNames())
 			{
-				UE_LOGF(LogVerseTestIncremental, Display, "  %s", SourcePackage._Package->GetName().AsCString());
+				UE_LOGF(LogVerseTestIncremental, Display, "  %s", Name.AsCString());
 			}
 			return;
 		}
 
 		TArray<FString> Lines;
-		ToFString(VerseLegacy::PrintAst(Program, *Package)).ParseIntoArrayLines(Lines);
+		ToFString(Text).ParseIntoArrayLines(Lines);
 		for (const FString& Line : Lines)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "%ls", *Line);
@@ -1187,8 +1205,10 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  desugar        Parse and desugar every source file through the queries, without compiling.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  sema <package> Analyze one package through the queries. So far it lists what each source file declares");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 and the members of each module.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  legacybuild    Analyze the project with the Legacy compiler copy, which reads it from disk:");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 no query runs and the overlay is not seen. What the queries are compared with.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  legacyast <package>");
-		UE_LOGF(LogVerseTestIncremental, Display, "                 Print the Ast the Legacy analyzer left of one package of the last build.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 Print the Ast the Legacy analyzer left of one package of the last `legacybuild`.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
@@ -1227,6 +1247,10 @@ private:
 	TArray<FBuildCommand> Builds;
 	bool bDesugarFailed = false;
 	bool bTestFailed = false;
+
+	// The Legacy compiler copy's last analysis of the open project
+	FLegacyBuild LegacyBuild;
+	bool bLegacyBuildFailed = false;
 };
 
 static void PrintUsage()

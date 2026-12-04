@@ -1,0 +1,304 @@
+# Semantic analysis on the query engine
+
+Working notes for moving the legacy semantic analyzer onto queries and handles. Started 2026-12-02.
+
+Paths are relative to `Private/Compiler/`. `LSA` is `Legacy/SemanticAnalyzer/LegacySemanticAnalyzer.cpp` (24,631 lines, the unconverted copy).
+
+Evidence: **[V]** read in the copy for these notes. **[R]** carried over from the Leela page `sema-query-proposal` (2026-11-30, surveyed on the mainline file, line numbers not re-checked against the copy). **[D]** design, not fact.
+
+## Goal
+
+- Same language semantics, same generated code. The compiler's internal execution model is rebuilt.
+- No predefined stages that say when data is safe to read. A query asks for what it needs; the engine works out order and dependencies.
+- No in-place mutation of the Ast. Analysis results live behind handles.
+- Break cycles with fine-grained queries: a definition's identity is one handle to a small struct, and each detail of it (supertypes, signature, members, attributes, ...) is its own inner handle bound by a small query.
+- A stage-like step is acceptable only where something truly has to look across the whole program and rewrite it.
+
+## How the legacy analyzer runs
+
+### Deferred tasks and stages
+
+Yes: semantic analysis is where the deferred lambdas live, and it is driven by a fixed list of stages.
+
+- `EDeferredPri` has 15 stages (`LSA:702-727`) [V]:
+
+  | # | Stage | Comment in the code |
+  |---|---|---|
+  | 0 | Module | gather all types but defer their internals |
+  | 1 | Import | import statements |
+  | 2 | ModuleReferences | references to modules |
+  | 3 | AccessSpecifiers | built-in access specifiers, early, "because we need to disambiguate symbols" |
+  | 4 | Type | internals of types |
+  | 5 | ValidateCycles | no cycles in classes or interfaces |
+  | 6 | ClosedFunctionBodyExpressions | closed-world function bodies |
+  | 7 | ValidateType | after LinkOverrides, so `_OverriddenDefinition` is valid |
+  | 8 | AttributeClassAttributes | attributes on attribute classes |
+  | 9 | Attributes | attributes |
+  | 10 | PropagateAttributes | parent to child, e.g. `native` |
+  | 11 | ValidateAttributes | |
+  | 12 | NonFunctionExpressions | e.g. member initializers |
+  | 13 | OpenFunctionBodyExpressions | open-world function bodies |
+  | 14 | FinalValidation | tasks that only report errors |
+
+- One singly linked FIFO of closures per stage, each with its own arena (`LSA:24418-24443`) [V].
+- `EnqueueDeferredTask(Pri, Lambda)` (`LSA:23941-23967`) [V]:
+  - if `Pri` is the current stage or an earlier one, the lambda **runs inline at once**;
+  - otherwise it is appended to that stage's list together with a **copy of `_Context`**.
+- `SContext` is the ambient state a task needs to resume: scope, self type, function, data member stack, returnable/breakable/loop, class block, Vst node, package, two flags, enclosing definitions (`LSA:24400-24415`) [V]. This is the hand-rolled equivalent of query arguments.
+- 104 `EnqueueDeferredTask` call sites [V, counted]. By stage: ValidateAttributes 30, ValidateType 12, Type 11, AccessSpecifiers 10, FinalValidation 10, NonFunctionExpressions 6, Attributes 5, ModuleReferences 4, ValidateCycles 3, others 1-2, four with a computed stage.
+- Tasks capture raw pointers and references to Ast nodes, scopes and definitions (`[this, &AstSnippet]`, `[this, Class, ExprCtx]`, ...) [V]. Nothing a task reads or writes is declared anywhere.
+
+### The driver
+
+`CSemanticAnalyzer::ProcessVst` (`LSA:24576-24623`) [V], called once per pass by the toolchain (`Legacy/Toolchain/LegacyToolchain.cpp:701`):
+
+- **Types pass:** desugar the whole project, `AnalyzeAstTopLevel`, stage Module, *LinkCompatConstraints*, stages Import, ModuleReferences, AccessSpecifiers, Type, ValidateCycles, ClosedFunctionBodyExpressions, *LinkOverrides*, stage ValidateType.
+- **Attributes pass:** stages AttributeClassAttributes, Attributes, PropagateAttributes, ValidateAttributes.
+- **Code pass:** stages NonFunctionExpressions, OpenFunctionBodyExpressions, FinalValidation, *AnalyzeCompatConstraints*.
+
+The italic steps are whole-program walks between stages, not queued tasks.
+
+`ProcessStage(MaxPri)` (`LSA:4421-4456`) [V] starts again from stage Module every time and drains every list up to `MaxPri`, so a task queued "late" at an already drained stage runs at the start of the next `ProcessStage` call.
+
+### What happens before any stage runs
+
+`AnalyzeAstTopLevel` walks project, compilation units, packages (`LSA:4110-4173`) [V]:
+
+- `AnalyzeFileModule` (`LSA:4267-4342`) finds or creates the `CModule` for each directory module, creates a `CModulePart`, and recurses. A module is one shared object across every snippet and package that contributes to it.
+- `AnalyzeSnippet` (`LSA:4345-4382`) creates the `CSnippet` and queues one stage Module task per snippet: `AnalyzeMemberDefinitions` over the snippet's top-level members.
+
+That stage Module task is where every definition is created. `AnalyzeMemberDefinitions` (`LSA:4733-4744`) calls `AnalyzeDefinitionExpression` on each member and **replaces the member in the Ast** with what comes back.
+
+### How one definition is analyzed
+
+- `TryAnalyzeDefinitionLhs` (`LSA:22509`) classifies the left side: `id`, `var id`, `live id`, `id(..)`, `(..).id(..)`. It reads only the Ast, but also **rewrites** it: an extension method `(lhs).Name(rhs)` becomes `operator'.Name'(lhs, rhs)` [V].
+- `AnalyzeDefinition(Def, ElementAnalysis, Ctx)` (`LSA:20933-21038`) [V] picks the kind:
+  - left side is an invocation: function;
+  - right side is a type former, `subtype`/`tuple`/`generator` call, or a `class`/`struct`/`interface`/`enum`/`union`/`module`/`type`/`scoped` macro: type definition;
+  - right side is `import(..)`: import;
+  - no value domain at module scope: type alias;
+  - otherwise: data definition.
+- The one part of that choice that is not syntax: `castable_subtype`, `concrete_subtype`, `castable_concrete_subtype` count as built-in only if **no definition of that name resolves at that moment** (`LSA:20986-20996`) [V]. The answer depends on what has been created so far.
+- Each `AnalyzeMacroCall_Class` / `_Enum` / `_Union` / `_Module` / function / data path creates the semantic object straight away, then scatters the rest of its work as deferred tasks across later stages. A class, for example, queues tasks at AccessSpecifiers, Type, ValidateCycles, AttributeClassAttributes, ValidateAttributes, NonFunctionExpressions and FinalValidation (`LSA:5383-6734`) [V, from the call-site list].
+
+### The on-demand part that already exists
+
+A second mechanism sits on top of the stages, and it is close to what we want (`LSA:23970-24012`, `24445-24464`) [V]:
+
+- `_DeferredTypeTasks`: per definition, the task that analyzes a class's supertypes, a type alias's type, or a function's signature.
+- `_DeferredFunctionBodyTasks`: per function without a result type, the task that analyzes its body.
+- `RunDefinitionTask` runs a definition's task early when someone else needs the result, with the context the task was set in. Callers: an identifier resolving to a class (`LSA:13600`) or a type alias (`LSA:13915`), function instantiation (`LSA:23476`, `23481`), and Tarjan SCC over functions with inferred result types (`LSA:24512`).
+- It refuses to run before stage Type, "as before then the names the task refers to may not yet be defined".
+- The task is removed from the table before it runs. A definition that reaches itself therefore sees a half-built result; cycles are "left to the order the definitions are reached in, and to the checks for one".
+
+So the code already admits that a fixed order is not enough for types, and patches it with forcing. Everything else relies on the stage order.
+
+## What the stage model is hiding
+
+These are the reasons a task sits in a particular stage. Each one is a dependency that a query would state by asking.
+
+- **Names must exist before lookup.** Stage Module creates every non-local definition so later stages can resolve names. Query form: a scope's member list is its own query.
+- **Module references before anything that resolves through them.** `using`, imports, `scoped` levels.
+- **Access specifiers before types**, because access filters multi-candidate lookups [R].
+- **Supertypes before members, overrides and validation.** LinkOverrides is a whole-program walk that sets `_OverriddenDefinition`; stage ValidateType waits for it.
+- **Attributes before bodies.**
+- **Signatures before bodies.** A typed function's body is never needed by anyone else [R].
+- **Validation last**, so it reads finished data. 52 of the 104 call sites are ValidateAttributes, ValidateType or FinalValidation: checks that only report glitches.
+
+### Problems to design around
+
+1. **The Ast is the analysis result.** Analysis replaces unresolved nodes with resolved ones in place (`SetMember`, `ReplaceMapping`), and the node types that exist only after analysis (`Identifier_Class`, `Identifier_Function`, `Definition_Class`, ...) hold pointers to semantic objects. `Ast/Expression.h` still declares all of them; the Ast serializer covers only the 37 node types the desugarer makes [V].
+2. **Semantic objects are shared and mutable.** `CModule`, `CClass`, `CFunction` are created early and filled in by later tasks. Reading one gives whatever has been filled in so far.
+3. **Answers that depend on how far analysis has got** [R]: access filtering in lookup, override-based dedup in lookup, provisional `IsConcrete`/`IsCastable`, a data member's access level, `if`/`case`/iteration rejected "in this context" before the Code pass.
+4. **Decisions that depend on walk order** [R, `castable_subtype` one V]: whether an attribute is an access specifier, built-in `castable_subtype`, `using` clauses seeing only earlier ones, first module part owning the module's attributes, ordinals.
+5. **Diagnostic order is execution order** [R]. Nothing sorts glitches.
+6. **Pointer identity**: interned types, symbols from one table, access levels holding scope pointers [R].
+7. **Whole-program steps**: LinkOverrides, compat constraint linking and checking, the ambiguity check, "did you mean" scans [R].
+8. **Side effects read later**: used-dependency lists, statistics, persistence counters [R].
+
+Items 3 and 4 are the interesting ones for the redesign. With no stages, "the answer at stage N" has no meaning, so each has to become either a separate fact with its own query (access level of a definition, override link of a member) or a rule stated without reference to order.
+
+## Direction [D]
+
+- **A definition's identity is a handle** to a small struct: where it was declared (snippet Ast handle + node index), its name, its syntactic kind, and inner handles for the details. Each inner handle is bound by its own query.
+- **A stage becomes a field.** "Supertypes of class C" is not "what stage Type wrote into `CClass`", it is the output of a query keyed by C's identity. Whoever needs it opens the handle; the engine runs it if it has not run.
+- **Cycles show up as a query reaching its own unfinished handle.** The legacy "depends on itself" errors and the SCC for inferred result types are where the language defines what a cycle means; those need explicit treatment. The rest should fall out of splitting details finely enough.
+- **Validation is a query whose output is only glitches**, requested by whatever assembles the diagnostics of a definition, snippet or package.
+- **Analyzed bodies are a new output**, not a rewritten Ast: per function or initializer, a typed tree whose references are definition identities.
+- **Whole-program steps** get looked at one by one. LinkOverrides is per class once ancestors' members are queries. Compat constraints are likely a real cross-program step.
+
+## Where to start [D]
+
+Recommended first query: **the declarations of one snippet**.
+
+- Input: one `TQueryHandle<FDesugaredSnippet>`. Nothing else.
+- Output: for each top-level member of the snippet, in source order: node index, name, syntactic kind (function, class/struct/interface, enum, union, module, scoped level, type macro, type former, import, alias-or-data, `using`, not a definition), `var`/`live`, and glitches.
+- Legacy code it replaces: the syntactic half of `TryAnalyzeDefinitionLhs` plus the kind dispatch of `AnalyzeDefinition` (`LSA:22509`, `LSA:20933-21038`).
+- Why this one:
+  - it depends on a single Ast and on no other query, so it is a true leaf;
+  - an edit inside a function body leaves its output unchanged, which is the first place the engine can cut off re-analysis of everything downstream;
+  - everything else needs it: a module's member list is the merge of its snippets' declarations, and name lookup reads member lists;
+  - it fixes what a definition's identity is, which every later query is keyed by.
+- What it leaves out on purpose: no name resolution, no semantic objects, no nested members (class and module bodies), no attributes.
+
+Things to decide when building it:
+
+- The `castable_subtype` family needs a lookup, so the leaf cannot classify it. Report it as its own kind and let a later query decide.
+- The extension-method rewrite: do it in the desugarer, or record the operator name in the declaration and leave the Ast alone.
+- Nested members: the same query applied to a class or module body node, or a recursive output.
+- Whether a declaration is a row in the snippet's output, or its own handle from the start (the "identity" handle above).
+
+Next after it, in dependency order: module member list (merge across snippets and parts; built, see below), then a name entry per (scope, name) so that adding an unrelated name does not invalidate readers.
+
+## What is built
+
+`TestProjects/Minimal` is the project the first end-to-end slice targets: one package, one file, `Base<public>:int = 10`. It grows as more works.
+
+**Ast node ids** [V, 2026-12-03]: `SAstNodeId` and `SAstSnippet` in `AstSerializer.h`, `SAstNodeRef` in `DesugarQueries.h`.
+
+- A node's id is one 64-bit hash: of its parent's id and of what the node is to its parent. The snippet node is 0.
+- What a node is to its parent is one of three things:
+  - a definition whose left side names it (`id`, `var id`, `live id`, or any of them called): a hash of the name, and how many of the parent's definitions of that name come before it;
+  - an attribute: how many of the parent's attributes come before it;
+  - anything else: how many of the parent's other children come before it.
+- The three are counted apart, so adding a definition does not move a `using` next to it, and adding an attribute does not move the node's other children.
+- `SAstSnippet` has the id of each node and a table sorted by id for `FindNode`, a binary search. `SAstNodeRef` is the snippet's handle plus the id, with `Get()`.
+- What keeps its id: every node that is not under the place an edit changes. What does not: a renamed definition and all under it (a rename is a new definition), later definitions of the same name when one is added before them, and the later unnamed children of a node when one is added before them.
+- Saved with the Ast (format version 2): the name hash of each named definition, nothing else. The ids are worked out again from the tree on load. The name hashes cannot be: a name's text is behind the snippet's name list handle, which loading cannot open.
+- Two nodes of one snippet never share an id: a clash is rehashed, in node order, so it is deterministic.
+- This replaced, the same day, an id of two parts (the nearest named definition's hash, and an index inside it), which shifted every later node of a definition on an edit inside it.
+- [D] Only ids of top-level members are used so far. That an inner node keeps its id across an edit next to it is by construction, not yet checked by a query that holds one.
+
+**Declarations** [V, 2026-12-03]: `DeclarationQueries.h/.cpp`.
+
+- `DeclarationQuery(SAstNodeRef, TLazyQueryHandle<FModuleParts>)` outputs one `FDeclaration` for a top-level member: its node, the module it is in, kind, name, `var`, `live`. It is a query of its own so that its handle's identity follows the node's id. The module is a lazy input that it stores and does not read.
+- `SnippetDeclarationsQuery(TQueryHandle<FDesugaredSnippet>, TLazyQueryHandle<FModuleParts>)` outputs the handles of those, in source order. Its content changes only when a member is added, removed, moved or renamed.
+- Kinds the syntax cannot settle are their own values: `TypeUnlessDefined` (the `castable_subtype` family, needs a lookup) and `TypeIfGenerators` (a `generator` call, needs the package's upload version).
+- An extension method is named `operator'.Name'` in its declaration. The Ast is not rewritten.
+- It reports no glitches yet. Legacy reports four from the code it mirrors: expected definition, left side not definable, square bracket function definition, and tuple context not implemented.
+- Host commands: `sema <package>` prints the declarations, each line starting with the content hash of what it shows; `legacybuild` analyzes the open project with the `VerseLegacy` copy, read from disk without the queries, and `legacyast <package>` prints its `PrintAst` of a package (2026-12-03; before that `legacyast` printed the program of a `build`, which is what the checks below used). `sema` reads the handles from the host. A host read of a handle that is not up to date has the session resolve it (`WaitUntilFinalized` in `QueryHandle.cpp`): after an edit, a handle that no query opens is left pending, as staleness spreads only through opened handles, while a clean build runs every requested query. A way to resolve every handle reachable from a result is not built; requeueing every known stale query would also run queries whose inputs no longer exist.
+- Checked by hand against `legacyast` on Incremental.A, all five packages: 45 snippets, 247 top-level members, same positions, and every Legacy node class agrees with the kind (172 functions, 38 `using`, 32 type definitions, 5 data). No type alias, import, `var` or error form is in that corpus.
+- Checked by hand with overlays of `Lib/Numbers.verse`: with only bodies changed, every hash `sema` prints is the same; with a member put in first and another renamed, the two untouched declarations keep their hashes and the snippet's list changes.
+
+**Modules** [V, 2026-12-03]: `ModuleQueries.h/.cpp`, and `ModuleMembersQuery` in `DeclarationQueries.h/.cpp`.
+
+- A module is one Verse path for the whole project, as Legacy's `CModule` with a `CModulePart` per contributor. A package's root module is at its `versePath`, a directory submodule at its parent's path plus `/Name`.
+- `ProjectModulesQuery(TQueryHandle<FDesugaredProject>)` outputs one table sorted by path: for each module its parts (package and `FDesugaredModule`, in the order of the compilation units) and the names of its directory submodules. It reads package settings and module trees, and no snippet.
+- `ModulePartsQuery(Project, Path)` outputs that table's entry for one path. Its handle is the module's identity: a handle's identity is its query's arguments, so it follows the path, and its content changes only when that module's parts do. The table has no inner handles because those are numbered in creation order, and adding a module would renumber the ones after it.
+- `ModuleMembersQuery(TQueryHandle<FModuleParts>)` outputs the module's members sorted by name: the `FDeclaration` handles of each name (part order, then snippet order, then source order), and whether a directory submodule has the name. It passes its own input on to `SnippetDeclarationsQuery`, so each declaration holds the module it is in.
+- A declaration points at its module's parts, and the member list points at the declarations. They are two handles, so neither query is an input of the other.
+- `GetQualifiedName(FDeclaration)` reads the parent and gives `(/incremental.test/Minimal/Main:)Base`. Only its callers depend on the module.
+- `sema <package>` prints, per module of the package, its snippets as before and then a `member` line per declaration and submodule of the whole module.
+- Checked by hand: Minimal gives `(/incremental.test/Minimal/Main:)Base`, the name Legacy's `DataMember` has. `/Verse.org` has 3 parts and the submodules of all three packages. On Incremental.A's Lib with an overlay of `Lib/Numbers.verse`: with only bodies changed 8 queries run and the member list's hash is the same; with a member added and another renamed, the list changes and the untouched declarations keep their hashes.
+- Not compared with Legacy beyond that one name. No walker over `CModule` is written.
+- Left out: the modules a path implies above a package's root (`/incremental.test`, `/incremental.test/Minimal`), members nested in a `module` macro or a class, the members of a digest part, `using`, which parts a package can see, glitches for duplicates, and an entry per (scope, name).
+- `int` is not among the members of `/Verse.org/Verse`: no source file declares it, so looking it up needs whatever Legacy's program creates without source.
+
+Legacy's Ast for `Base` shows `int` resolved to the alias `(/Verse.org/Verse:)int`, the literal typed `type{10}` inside a `CExprInvokeType` to `int`, and no trace of `<public>`, which lives on the data definition object.
+
+## Testing and migration
+
+Added 2026-12-02. `VTSC` is `Engine/Source/Programs/VerseTestScriptCmd/Private/VerseTestScriptCmd.cpp` (10,479 lines, the mainline test runner).
+
+### What exists today
+
+- **The Legacy copy runs.** The host's `build` command calls `SemanticBuildQuery`, which runs `CProgramBuildManager::BuildProject` of the copy with `_bSemanticAnalysisOnly` (`SemanticQueries.cpp`). On `TestProjects/Basic`: 46 source files, 0 errors, exit code 0 [V, run 2026-12-02].
+- **Nothing after semantic analysis runs in the host.** Its toolchain is given a parser and a semantic analyzer only (`VerseTestIncremental.cpp:325-326`); the copy has the IR generator's source but no assembler [V].
+- **The analyzed program stays in memory** after the build, in the build manager's `CSemanticProgram` [V].
+- **Hooks that need no change to Legacy** [V, not yet exercised in the host]:
+  - `IIntraSemAnalysisInjection` is called after each of the three passes (Types, Attributes, Code) with the program (`Legacy/Toolchain/LegacyToolchain.cpp:697-709`).
+  - `IPostSemAnalysisInjection` is called once after all three (`:726`).
+  - A host adds either per build through `SBuildContext::_AddedInjections`.
+- **Printers already in the copy** [V, neither is called by the host]:
+  - `PrintAst(Program, Node)` (`Legacy/Semantics/LegacyAstPrinter.cpp`): per node its class, result type, `CanFail`, invoke time, immediates, resolved definitions by qualified name, Vst position.
+  - `DigestGenerator::Generate(.., bIncludeInternalDefinitions, bIncludeEpicInternalDefinitions, ..)` (`Legacy/SemanticAnalyzer/DigestGenerator.h`): a package's interface as Verse text with resolved types.
+
+### Check 1: a query against Legacy [D]
+
+Each query gets a text form of its output, one line per fact. Legacy prints the same facts. A step passes when the two sorted lists are identical for every project of the corpus.
+
+- **Join key: source position** (snippet path, row, column). Both sides read the same Vst from the parse and filter queries, so positions agree exactly. A definition's identity in the new design (snippet Ast handle + node index) maps to one Vst node. Qualified name is a second key.
+- **Three ways to get the Legacy side**, cheapest first:
+  1. *End-state walker*: host code that walks modules and `CScope::GetDefinitions()` after the build. No Legacy edit. Covers every fact that survives to the end.
+  2. *Per-pass injection*: the same walker run after Types or Attributes, for facts whose legacy value changes later (problem 3 above).
+  3. *Record call inside Legacy*: one line in the function being replaced that writes (key, result) to a sink. For answers that are not kept: each name lookup, the `castable_subtype` decision, what `RunDefinitionTask` forced.
+- **By step:**
+
+  | Step | Fact, one line each | Legacy side |
+  |---|---|---|
+  | Declarations of a snippet | position, name, kind, `var`/`live` | walker |
+  | Module member list | module path, member names | walker over `CModule` |
+  | Name lookup | scope, name, candidates | record call in the lookup |
+  | Supertypes, signature, access, attributes, override link | definition position, detail, value (types as `AsCode()`) | walker; digest text as a coarse whole-package check |
+  | Bodies | typed tree in the `PrintAst` format | `PrintAst` per function |
+  | Diagnostics | code, position, message | `FBuildRecord::Glitches`, already there |
+
+- **Differences have to be listed, not tolerated.** Expected sources: diagnostic order, and the order-dependent decisions of problem 4 where the new rule is order-free. Each accepted difference gets an entry here with the test case that shows it.
+
+### Check 2: incremental against clean [D]
+
+Check 1 says a query computes the right thing. It does not say the query is run again when it should be. For each corpus project and each edit, the outputs after an incremental build must equal the outputs of a clean build by the new compiler. This check does not need Legacy and stays after Legacy is gone. `TestProjects/Basic.edit1` and the content hash the build prints are the start of it.
+
+### The `.versetest` runner
+
+Direction from Mike (2026-12-02): **VerseTestScriptCmd will be cloned and made to work on top of the query system**, because it is the primary way the production compiler is tested. Code generation is not available for a while, so the clone first handles the test macros and the asserts that need only static analysis, as the legacy runner does. When to clone it is not decided.
+
+What the mainline runner does [V unless marked]:
+
+- 938 `.versetest` files under `VerseTestScriptCmd/Tests` (304 of them in `Bugs`). Counted by macro: 4,224 `assert_semantic_error`, 377 `assert_syntax_error`, 242 `assert_runtime_error`, 50 `incremental_compilation`.
+- The runner is a Vst filter. `CTestScriptVstFilter::Filter` (`VTSC:7704`) acts on snippets whose path ends in `.versetest`, adds a `__TestScript` module to the snippet, and processes the macros.
+- Macros it knows (`VTSC:1937-1954` and the `MacroName ==` sites): `vpackage`, `vmodule`, `snippet`, `script`, `toggle_compile_features`, `incremental_compilation`, and the asserts `assert`, `assert_valid`, `assert_valid_syntax`, `assert_syntax_error`, `assert_semantic_error`, `assert_ir_error`, `assert_link_error`, `assert_link_valid`, `assert_roundtrip`, `assert_auto_qualification`, `assert_digest_generated`, `assert_used_assets`, `assert_persistence_snapshot`, `assert_exported_metadata`, `assert_fingerprint_determinism`, `assert_runtime_error`, `assert_success_or_runtime_error`, `assert_bytecode`.
+- A static assert builds its own small project: `AnalyzeAssertValidOrInvalid` (`VTSC:2326`) makes a new `CProgramBuildManager` and a Vst `Project` from the macro's clause, and compiles it up to the stage the assert names.
+- `assert_semantic_error(codes)` passes when the build reports **exactly those reference codes, in that order** (`ProcessAssertBuildError`, `VTSC:2690-2786`: same count, then code by code). Nothing sorts the glitches first; `CDiagnostics::GetGlitches` returns them as appended.
+- `Tests/Incremental` has 16 files written as phases: `vpackage` contents, `build_packages{}`, `expected_rebuild_set`. They test the existing package-level incremental build.
+
+The copy in this host, on the Legacy compiler [V]:
+
+- `Private/TestScript/LegacyVerseTestScriptCmd.cpp` is the mainline file, branched with `p4 integ` and written by `Scripts/GenerateLegacyTestScript.py`. Everything that needs code generation, the Verse runtime or the engine is inside `#if VERSE_TEST_SCRIPT_RUNTIME` (defined 0 at the top), so it is still there to turn back on. The hand-written parts are `LegacyTestScriptStandIns.inl` and `LegacyTestScriptHost.inl` next to it.
+- Host commands: `open VerseTestScript`, then `test <file or directory>`. `TestProjects/VerseTestScript` names the five packages the tests compile against, in place: VerseNative, VersePredicts, Verse, VerseRestricted and the runner's own `Verse` folder. The 12 framework packages are left out, as mainline does without `-framework`.
+- Runs: `assert_valid` (through the IR generator, as mainline), `assert_auto_qualification`, `assert_valid_syntax`, `assert_syntax_error`, `assert_semantic_error`, `assert_ir_error`, `assert_roundtrip`. The body of each file and the methods made from `assert`, `assert_runtime_error` and the like are analyzed, not executed.
+- Not run, counted as such: the link asserts, `assert_digest_generated`, `assert_used_assets`, `assert_persistence_snapshot`, `assert_exported_metadata`, `incremental_compilation`, `assert_fingerprint_determinism`, and anything under `toggle_compile_features` with `ExportMetadata`.
+- 2026-12-03, with the compiler copy and the runner copy level with mainline at CL 61281399 (runner revision 96): all 941 files pass in about 90 seconds. The mainline runner on the same files also has no errors.
+
+  | Command | Mainline | Host |
+  |---|---|---|
+  | `assert_valid` | 1,980 | 1,976 |
+  | `assert_valid_syntax` | 453 | 453 |
+  | `assert_syntax_error` | 337 | 337 |
+  | `assert_semantic_error` | 3,977 | 3,971 |
+  | `assert_ir_error` | 27 | 27 |
+  | `assert_roundtrip` | 384 | 384 |
+
+  The 4 and 6 missing are the asserts under `toggle_compile_features` with `ExportMetadata`. The host also analyzed 7,733 evaluation asserts without executing them and counted 258 commands as not run.
+- The table is from when the host was built for BPVM. It now targets the Verse VM only [V, 2026-12-03]: `bUseVerseBPVM = false` in the target, and `LegacyTestScriptHost.inl` turns `verse.EnableUnions` on as the mainline Verse VM runner does. All 941 files pass: 2,080 `assert_valid`, 453, 337, 4,163 `assert_semantic_error`, 0 `assert_ir_error` (all 27 are inside `bp_vm_only{}` or `verse_vm_todo{}`), 383 `assert_roundtrip`. Not yet compared with the counts of `VerseTestScriptCmdVM`.
+- Both copies go stale on a sync. `LegacyMaintenance.md` has the steps and the two scripts that bring them level.
+
+The parser asserts through the queries [V, 2026-12-03]:
+
+- `test -parse <path>` runs the Legacy runner with the build ended before semantic analysis. Only `assert_valid_syntax`, `assert_syntax_error` and `assert_roundtrip` run; the other asserts are counted as not run.
+- `Private/TestScript/TestScriptQueries.cpp` has the query side. `TestScriptQuery(Path)` reads and parses a script (`ParseSnippetQuery`, then `FilterSnippetQuery` as the script's package is not user code) and runs the same three asserts. `TestAssertTextQuery(Script, ClauseIndex)` outputs the string literals of an assert as bytes, which go to `ParseSnippetQuery` as its text handle. A roundtrip prints a clone of the clause from the script's handle.
+- Both runners record an `FTestAssertResult` per assert: macro, position, passed, the glitches with message and range, and the printed text of a roundtrip. `testcompare <path>` runs both and lists each assert where the records differ, and scripts whose own glitches differ.
+- On the 941 files: 453 + 337 + 383 = 1,173 asserts on each side, 0 differences. `testcompare` on all of them takes about 36 seconds.
+- Not on the query side: asserts inside `toggle_compile_features` (no file has a parser assert there), the locus validation the Legacy runner applies to every parsed snippet, and the errors it reports for a malformed test macro.
+- The target VM matters to a script: `Roundtrip/KnownBugs.versetest` has an assert inside `bp_vm_only{}`. Both sides target the Verse VM, with no switch: the Legacy copy is compiled for it and `TestScriptQuery` filters for it.
+
+What follows for the clone [D]:
+
+- Static asserts (`assert_valid`, `assert_valid_syntax`, `assert_syntax_error`, `assert_semantic_error`) need no code generation and are the bulk of the cases. They can run as soon as the clone builds projects through the queries.
+- Asserts that evaluate code (`assert`, `assert_runtime_error`, `assert_bytecode`, link asserts) wait for code generation.
+- Until the clone exists, the static cases are also the best corpus for check 1: each is a small project, and the error cases are where diagnostics differ first.
+- The body of a `.versetest` outside the asserts is ordinary Verse that has to analyze cleanly.
+
+### Order of migration [D]
+
+1. New queries run beside Legacy and are only compared (check 1). Legacy still produces the build result.
+2. First consumer of query output: the digest generator, which reads declarations, signatures and attributes but not bodies. Target: digest text from queries identical to Legacy's.
+3. When the queries cover what the IR generator reads, the IR generator is converted, the Legacy analyzer is deleted, and the fact lists of check 1 are kept as expected-output files.
+
+Not decided: where the comparison is driven from (a host command that lives as long as Legacy, or something else), and whether record calls may be added to the Legacy copy.
+
+## Open questions
+
+- ~~Do tests or hosts depend on glitch order?~~ Yes [V]: `assert_semantic_error` compares reference codes in reported order, 582 of its uses list more than one code, and in 393 of those the codes are not all the same, so their order is checked. A query-based analyzer needs a defined order for diagnostics (by position, or by the order of the queries that assemble them) that reproduces these.
+- Which of the stage-dependent answers (problem 3) are visible in programs that compile, and which only in error cases?
+- Is symbol interning still per-snippet name lists, or does it move behind a handle now that the analyzer is the consumer?
