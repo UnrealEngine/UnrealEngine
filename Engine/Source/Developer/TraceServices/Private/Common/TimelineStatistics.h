@@ -341,6 +341,11 @@ public:
 						// timelines in the same frame is summed before it becomes a Min/Max/Median sample.
 						for (const TimelineType* Timeline : Timelines)
 						{
+							if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
+							{
+								return;
+							}
+
 							EnumerateTimelineBlockIntoFrameBuffer(
 								Timeline, BucketMapper, KeyToDenseIndex, Frames, ChunkLo, ChunkHi,
 								RowInclusive.GetData(), RowExclusive.GetData(), InstanceCounts.GetData(), CancellationToken);
@@ -351,6 +356,11 @@ public:
 						// any timer not present in all frames.
 						for (int32 Dense = 0; Dense < NumTimers; ++Dense)
 						{
+							if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
+							{
+								return;
+							}
+
 							const double* InclusiveRow = RowInclusive[Dense];
 							const double* ExclusiveRow = RowExclusive[Dense];
 							FAggregatedTimingStats& Stats = TaskStats[Dense];
@@ -384,24 +394,18 @@ public:
 
 		check(StartIndex == FramesNum);
 
-		// Merge each task's per-timer stats into the global stats as results arrive.
-		int32 ProcessedResults = 0;
-		while (ProcessedResults < NumTasks)
+		// All tasks have finished writing the global arrays before the median reads them below.
+		UE::Tasks::Wait(AsyncTasks);
+
+		if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
 		{
-			if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
-			{
-				UE::Tasks::Wait(AsyncTasks);
-				return;
-			}
+			return;
+		}
 
-			if (TaskResultsQueue.IsEmpty())
-			{
-				FPlatformProcess::SleepNoStats(0.1f);
-				continue;
-			}
-
-			TSharedPtr<TArray<FAggregatedTimingStats>> TaskStatsPtr;
-			ensure(TaskResultsQueue.Dequeue(TaskStatsPtr));
+		int32 ProcessedResults = 0;
+		TSharedPtr<TArray<FAggregatedTimingStats>> TaskStatsPtr;
+		while (TaskResultsQueue.Dequeue(TaskStatsPtr))
+		{
 			++ProcessedResults;
 
 			const FAggregatedTimingStats* TaskStats = TaskStatsPtr->GetData();
@@ -421,15 +425,18 @@ public:
 				Destination.MaxExclusiveTime = FMath::Max(Destination.MaxExclusiveTime, Source.MaxExclusiveTime);
 			}
 		}
-
-		// All tasks have finished writing the global arrays before the median reads them below.
-		UE::Tasks::Wait(AsyncTasks);
+		ensure(ProcessedResults == NumTasks);
 
 		if (bComputeMedian)
 		{
 			FSlabAllocator HistogramAllocator(1 * 1024 * 1024);
 			for (int32 Dense = 0; Dense < NumTimers; ++Dense)
 			{
+				if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
+				{
+					return;
+				}
+
 				if (GlobalStats[Dense].InstanceCount == 0)
 				{
 					// Timers found only between frames have no samples to take a median over.
