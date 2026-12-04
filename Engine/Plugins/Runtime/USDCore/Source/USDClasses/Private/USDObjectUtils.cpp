@@ -25,6 +25,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialInterfaceBuildData.h"
+#include "SparseVolumeTexture/SparseVolumeTextureImportData.h"
 #include "TextureImportData.h"
 #endif
 
@@ -92,7 +93,7 @@ UAssetImportData* UsdUnreal::ObjectUtils::GetBaseAssetImportData(UObject* Asset)
 	}
 	else if (UStreamableSparseVolumeTexture* SparseVolumeTexture = Cast<UStreamableSparseVolumeTexture>(Asset))
 	{
-		ImportData = SparseVolumeTexture->AssetImportData;
+		ImportData = SparseVolumeTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData;
 	}
 
 #endif
@@ -146,7 +147,7 @@ void UsdUnreal::ObjectUtils::SetAssetImportData(UObject* Asset, UAssetImportData
 	}
 	else if (UStreamableSparseVolumeTexture* SparseVolumeTexture = Cast<UStreamableSparseVolumeTexture>(Asset))
 	{
-		SparseVolumeTexture->AssetImportData = ImportData;
+		SparseVolumeTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData = ImportData;
 	}
 #endif	  // WITH_EDITOR
 }

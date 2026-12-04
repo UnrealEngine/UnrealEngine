@@ -22,7 +22,7 @@ class UNiagaraDataInterfaceVolumeTexture : public UNiagaraDataInterface
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Texture", meta=(AllowedClasses = "/Script/Engine.VolumeTexture,/Script/Engine.TextureRenderTargetVolume"))
+	UPROPERTY(EditAnywhere, Category = "Texture", meta=(AllowedClasses = "/Script/RenderAssets.VolumeTexture,/Script/Engine.TextureRenderTargetVolume"))
 	TObjectPtr<UTexture> Texture;
 
 	UPROPERTY(EditAnywhere, Category = "Texture", meta = (ToolTip = "When valid the user parameter is used as the texture rather than the one on the data interface"))

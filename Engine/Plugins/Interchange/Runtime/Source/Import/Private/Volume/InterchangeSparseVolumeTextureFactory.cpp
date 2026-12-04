@@ -22,6 +22,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/EditorBulkData.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
+#include "SparseVolumeTexture/SparseVolumeTextureImportData.h"
 #include "UDIMUtilities.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectIterator.h"
@@ -637,15 +638,15 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 		if (UStreamableSparseVolumeTexture* OriginalTexture = Cast<UStreamableSparseVolumeTexture>(Arguments.ReimportObject))
 		{
 #if WITH_EDITOR
-			if (OriginalTexture->AssetImportData)
+			if (OriginalTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData)
 			{
-				OldAssetImportData.Reset(OriginalTexture->AssetImportData);
+				OldAssetImportData.Reset(OriginalTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData);
 
 				UObject* NewOuter = GetTransientPackage();
-				FName NewName = MakeUniqueObjectName(NewOuter, OriginalTexture->AssetImportData->GetClass());
+				FName NewName = MakeUniqueObjectName(NewOuter, OriginalTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData->GetClass());
 				ensure(OldAssetImportData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
 
-				OriginalTexture->AssetImportData = nullptr;
+				OriginalTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData = nullptr;
 			}
 #endif	  // WITH_EDITOR
 
@@ -673,7 +674,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 		{
 			if (OldAssetImportData)
 			{
-				NewTexture->AssetImportData = OldAssetImportData.Get();
+				NewTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData = OldAssetImportData.Get();
 
 				UObject* NewOuter = NewTexture;
 				FName NewName = MakeUniqueObjectName(NewOuter, OldAssetImportData->GetClass());
@@ -985,7 +986,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 	{
 		if (UStreamableSparseVolumeTexture* OriginalTexture = Cast<UStreamableSparseVolumeTexture>(Arguments.ReimportObject))
 		{
-			if (UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(OriginalTexture->AssetImportData))
+			if (UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(OriginalTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData))
 			{
 				UInterchangeFactoryBaseNode* PreviousNode = AssetImportData->GetStoredFactoryNode(AssetImportData->NodeUniqueID);
 
@@ -1030,7 +1031,7 @@ void UInterchangeSparseVolumeTextureFactory::SetupObject_GameThread(const FSetup
 		// control
 		UE::Interchange::FFactoryCommon::FSetImportAssetDataParameters SetImportAssetDataParameters(
 			Streamable,
-			Streamable->AssetImportData,
+			Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData,
 			Arguments.SourceData,
 			Arguments.NodeUniqueID,
 			Arguments.NodeContainer,
@@ -1039,7 +1040,7 @@ void UInterchangeSparseVolumeTextureFactory::SetupObject_GameThread(const FSetup
 		);
 		SetImportAssetDataParameters.SourceFiles = MoveTemp(SourceFiles);
 
-		Streamable->AssetImportData = UE::Interchange::FFactoryCommon::SetImportAssetData(SetImportAssetDataParameters);
+		Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData = UE::Interchange::FFactoryCommon::SetImportAssetData(SetImportAssetDataParameters);
 	}
 #endif	  // WITH_EDITOR
 
@@ -1067,7 +1068,7 @@ bool UInterchangeSparseVolumeTextureFactory::GetSourceFilenames(const UObject* O
 #if WITH_EDITOR
 	if (const UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::GetSourceFilenames(Streamable->AssetImportData.Get(), OutSourceFilenames);
+		return UE::Interchange::FFactoryCommon::GetSourceFilenames(Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData.Get(), OutSourceFilenames);
 	}
 #endif
 
@@ -1079,7 +1080,7 @@ bool UInterchangeSparseVolumeTextureFactory::SetSourceFilename(const UObject* Ob
 #if WITH_EDITOR
 	if (const UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::SetSourceFilename(Streamable->AssetImportData.Get(), SourceFilename, SourceIndex);
+		return UE::Interchange::FFactoryCommon::SetSourceFilename(Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData.Get(), SourceFilename, SourceIndex);
 	}
 #endif
 
@@ -1091,7 +1092,7 @@ void UInterchangeSparseVolumeTextureFactory::BackupSourceData(const UObject* Obj
 #if WITH_EDITOR
 	if (const UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::BackupSourceData(Streamable->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::BackupSourceData(Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -1101,7 +1102,7 @@ void UInterchangeSparseVolumeTextureFactory::ReinstateSourceData(const UObject* 
 #if WITH_EDITOR
 	if (const UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ReinstateSourceData(Streamable->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ReinstateSourceData(Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -1111,7 +1112,7 @@ void UInterchangeSparseVolumeTextureFactory::ClearBackupSourceData(const UObject
 #if WITH_EDITOR
 	if (const UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ClearBackupSourceData(Streamable->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ClearBackupSourceData(Streamable->GetPartial<FSparseVolumeTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }

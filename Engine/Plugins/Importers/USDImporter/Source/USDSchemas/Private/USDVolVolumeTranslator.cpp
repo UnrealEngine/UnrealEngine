@@ -30,6 +30,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
+#include "SparseVolumeTexture/SparseVolumeTextureImportData.h"
 
 #if WITH_EDITOR
 #include "AssetImportTask.h"
@@ -716,7 +717,7 @@ void FUsdVolVolumeTranslator::CreateAssets()
 				UUsdAssetImportData* ImportData = NewObject<UUsdAssetImportData>(SparseVolumeTexture);
 				ImportData->UpdateFilenameOnly(VDBFilePath);
 
-				StreamableTexture->AssetImportData = ImportData;
+				StreamableTexture->GetPartial<FSparseVolumeTextureImportData>().AssetImportData = ImportData;
 			}
 		}
 

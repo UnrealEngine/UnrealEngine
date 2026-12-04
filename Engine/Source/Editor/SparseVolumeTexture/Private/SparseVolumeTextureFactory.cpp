@@ -4,6 +4,7 @@
 
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTextureData.h"
+#include "SparseVolumeTexture/SparseVolumeTextureImportData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTextureFactory)
 
@@ -364,9 +365,9 @@ bool USparseVolumeTextureFactory::CanReimport(UObject* Obj, TArray<FString>& Out
 {
 #if OPENVDB_AVAILABLE
 	UStreamableSparseVolumeTexture* StreamableSVT = Cast<UStreamableSparseVolumeTexture>(Obj);
-	if (StreamableSVT && StreamableSVT->AssetImportData)
+	if (StreamableSVT && StreamableSVT->GetPartial<FSparseVolumeTextureImportData>().AssetImportData)
 	{
-		StreamableSVT->AssetImportData->ExtractFilenames(OutFilenames);
+		StreamableSVT->GetPartial<FSparseVolumeTextureImportData>().AssetImportData->ExtractFilenames(OutFilenames);
 		return true;
 	}
 #endif // OPENVDB_AVAILABLE
@@ -379,7 +380,7 @@ void USparseVolumeTextureFactory::SetReimportPaths(UObject* Obj, const TArray<FS
 	UStreamableSparseVolumeTexture* StreamableSVT = Cast<UStreamableSparseVolumeTexture>(Obj);
 	if (StreamableSVT && ensure(NewReimportPaths.Num() == 1))
 	{
-		StreamableSVT->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+		StreamableSVT->GetPartial<FSparseVolumeTextureImportData>().AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
 	}
 #endif // OPENVDB_AVAILABLE
 }
@@ -394,7 +395,7 @@ EReimportResult::Type USparseVolumeTextureFactory::Reimport(UObject* Obj)
 	}
 
 	// Make sure file is valid and exists
-	const FString Filename = StreamableSVT->AssetImportData->GetFirstFilename();
+	const FString Filename = StreamableSVT->GetPartial<FSparseVolumeTextureImportData>().AssetImportData->GetFirstFilename();
 	if (!Filename.Len() || IFileManager::Get().FileSize(*Filename) == INDEX_NONE || !FactoryCanImport(Filename))
 	{
 		UE_LOGF(LogSparseVolumeTextureFactory, Error, "Reimport failed! Filename '%ls' is invalid or no such file exists.", *Filename);
@@ -785,7 +786,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 	// Now notify the system about the imported/updated/created assets
 	check(ResultAssets.Num() == 1);
-	CastChecked<UStreamableSparseVolumeTexture>(ResultAssets[0])->AssetImportData->Update(Filename);
+	CastChecked<UStreamableSparseVolumeTexture>(ResultAssets[0])->GetPartial<FSparseVolumeTextureImportData>().AssetImportData->Update(Filename);
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, ResultAssets[0]);
 
 	return ResultAssets[0];

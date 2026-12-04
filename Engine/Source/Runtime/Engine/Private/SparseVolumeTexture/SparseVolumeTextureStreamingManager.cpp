@@ -128,10 +128,18 @@ namespace SVT
 
 TGlobalResource<FStreamingManager> GStreamingManager;
 
-IStreamingManager& GetStreamingManager()
+static struct FStreamingManagerRegistration
 {
-	return GStreamingManager;
-}
+	FStreamingManagerRegistration()
+	{
+		SetStreamingManager(&GStreamingManager);
+	}
+
+	~FStreamingManagerRegistration()
+	{
+		SetStreamingManager(nullptr);
+	}
+} GStreamingManagerRegistration;
 
 struct FStreamingUpdateParameters
 {

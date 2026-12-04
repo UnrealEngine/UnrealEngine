@@ -4,11 +4,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
 #include "Engine/Texture2D.h"
+#include "UObject/ObjectMacros.h"
 #include "VolumeTexture.generated.h"
 
-extern bool GSupportsVolumeTextureStreaming;
+#define UE_API RENDERASSETS_API
+
+extern UE_API bool GSupportsVolumeTextureStreaming;
 
 class FTextureResource;
 
@@ -23,11 +25,11 @@ class UVolumeTexture : public UTexture
 public:
 
 	/** Set the derived data for this texture on this platform. */
-	ENGINE_API void SetPlatformData(FTexturePlatformData* PlatformData);
+	UE_API void SetPlatformData(FTexturePlatformData* PlatformData);
 	/** Get the derived data for this texture on this platform. */
-	ENGINE_API FTexturePlatformData* GetPlatformData();
+	UE_API FTexturePlatformData* GetPlatformData();
 	/** Get the const derived data for this texture on this platform. */
-	ENGINE_API const FTexturePlatformData* GetPlatformData() const;
+	UE_API const FTexturePlatformData* GetPlatformData() const;
 
 #if WITH_EDITOR
 	TMap<FString, FTexturePlatformData*> CookedPlatformData;
@@ -53,7 +55,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Texture, meta = (DisplayName = "Tiling Method"), AssetRegistrySearchable, AdvancedDisplay)
 	TEnumAsByte<enum TextureAddress> AddressMode = TA_Wrap;
 
-	ENGINE_API bool UpdateSourceFromSourceTexture();
+	UE_API bool UpdateSourceFromSourceTexture();
 	
 	/**
 	 * Updates a volume texture from a user function, which allows for arbitrary UVolumeTexture objects to be filled.
@@ -65,24 +67,24 @@ public:
 	 * @param	SizeZ	The depth of the volume texture.
 	 * @param	Format	The input volume texture format.
 	 */
-	ENGINE_API bool UpdateSourceFromFunction(TFunction<void(int32 /*PosX*/, int32 /*PosY*/, int32 /*PosZ*/, void* /*OutValue*/)> Func, int32 SizeX, int32 SizeY, int32 SizeZ, ETextureSourceFormat Format);
+	UE_API bool UpdateSourceFromFunction(TFunction<void(int32 /*PosX*/, int32 /*PosY*/, int32 /*PosZ*/, void* /*OutValue*/)> Func, int32 SizeX, int32 SizeY, int32 SizeZ, ETextureSourceFormat Format);
 
 	//~ Begin UObject Interface.
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif // WITH_EDITOR
-	virtual FString GetDesc() override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual FString GetDesc() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface.
 
-	ENGINE_API int32 GetSizeX() const;
-	ENGINE_API int32 GetSizeY() const;
-	ENGINE_API int32 GetSizeZ() const;
-	ENGINE_API int32 GetNumMips() const;
-	ENGINE_API EPixelFormat GetPixelFormat() const;
+	UE_API int32 GetSizeX() const;
+	UE_API int32 GetSizeY() const;
+	UE_API int32 GetSizeZ() const;
+	UE_API int32 GetNumMips() const;
+	UE_API EPixelFormat GetPixelFormat() const;
 
 	//~ Begin UTexture Interface
 	virtual ETextureClass GetTextureClass() const override { return ETextureClass::Volume; }
@@ -93,22 +95,22 @@ public:
 	virtual TextureAddress GetTextureAddressX() const override { return AddressMode; }
 	virtual TextureAddress GetTextureAddressY() const override { return AddressMode; }
 	virtual TextureAddress GetTextureAddressZ() const override { return AddressMode; }
-	virtual FTextureResource* CreateResource() override;
+	UE_API virtual FTextureResource* CreateResource() override;
 #if WITH_EDITOR
-	ENGINE_API void SetDefaultSource2DTileSize();
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void SetDefaultSource2DTileSize();
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
+	UE_API virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_VolumeTexture; }
-	virtual FTexturePlatformData** GetRunningPlatformData() override;
+	UE_API virtual FTexturePlatformData** GetRunningPlatformData() override;
 #if WITH_EDITOR
-	virtual bool IsDefaultTexture() const override;
+	UE_API virtual bool IsDefaultTexture() const override;
 	virtual TMap<FString, FTexturePlatformData*>* GetCookedPlatformData() override { return &CookedPlatformData; }
 #endif // WITH_EDITOR
 	//~ End UTexture Interface
 
 	/** Creates and initializes a new VolumeTexture with the requested settings */
-	ENGINE_API static class UVolumeTexture* CreateTransient(int32 InSizeX, int32 InSizeY, int32 InSizeZ, EPixelFormat InFormat = PF_B8G8R8A8, const FName InName = NAME_None);
+	UE_API static class UVolumeTexture* CreateTransient(int32 InSizeX, int32 InSizeY, int32 InSizeZ, EPixelFormat InFormat = PF_B8G8R8A8, const FName InName = NAME_None);
 
 	/**
 	 * Calculates the size of this texture in bytes if it had MipCount miplevels streamed in.
@@ -116,7 +118,7 @@ public:
 	 * @param	MipCount	Number of mips to calculate size for, counting from the smallest 1x1 mip-level and up.
 	 * @return	Size of MipCount mips in bytes
 	 */
-	uint32 CalcTextureMemorySize(int32 MipCount) const;
+	UE_API uint32 CalcTextureMemorySize(int32 MipCount) const;
 
 	/**
 	 * Calculates the size of this texture if it had MipCount miplevels streamed in.
@@ -124,28 +126,21 @@ public:
 	 * @param	Enum	Which mips to calculate size for.
 	 * @return	Total size of all specified mips, in bytes
 	 */
-	virtual uint32 CalcTextureMemorySizeEnum( ETextureMipCount Enum ) const override;
+	UE_API virtual uint32 CalcTextureMemorySizeEnum( ETextureMipCount Enum ) const override;
 
 #if WITH_EDITOR
 	/**
 	* Return maximum dimension for this texture type.
 	*/
-	virtual uint32 GetMaximumDimension() const override;
+	UE_API virtual uint32 GetMaximumDimension() const override;
 
 #endif
 
 	//~ Begin UStreamableRenderAsset Interface
 	virtual int32 CalcCumulativeLODSize(int32 NumLODs) const final override { return CalcTextureMemorySize(NumLODs); }
-	virtual bool StreamOut(int32 NewMipCount) final override;
-	virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) final override;
+	UE_API virtual bool StreamOut(int32 NewMipCount) final override;
+	UE_API virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) final override;
 	//~ End UStreamableRenderAsset Interface
-
-protected:
-
-#if WITH_EDITOR
-	void UpdateMipGenSettings();
-#endif
 };
 
-
-
+#undef UE_API

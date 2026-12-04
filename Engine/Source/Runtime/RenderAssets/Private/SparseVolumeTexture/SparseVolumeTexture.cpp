@@ -6,43 +6,37 @@
 
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
-#include "Materials/Material.h"
-#include "MaterialShared.h"
-#include "UObject/UObjectIterator.h"
-#include "Misc/SecureHash.h"
-#include "EngineUtils.h"
-#include "Shader/ShaderTypes.h"
-#include "RenderingThread.h"
-#include "GlobalRenderResources.h"
-#include "UObject/AssetRegistryTagsContext.h"
-#include "UObject/Package.h"
-#include "SparseVolumeTexture/SparseVolumeTextureData.h"
-#include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
-#include "SparseVolumeTexture/ISparseVolumeTextureStreamingManager.h"
-#include "ContentStreaming.h"
-#include "RenderingAvailable.h"
-
-#if WITH_EDITORONLY_DATA
-#include "Misc/ScopedSlowTask.h"
-#include "DerivedDataCache.h"
-#include "DerivedDataCacheKey.h"
-#include "DerivedDataRequestOwner.h"
-#endif
-#include "EditorFramework/AssetImportData.h"
 #include "Async/ParallelFor.h"
-
-#include "Serialization/LargeMemoryReader.h"
-#include "Serialization/LargeMemoryWriter.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
+#include "GlobalRenderResources.h"
+#include "Misc/SecureHash.h"
+#include "RenderingAvailable.h"
+#include "RenderingThread.h"
 #include "Serialization/BulkDataReader.h"
 #include "Serialization/BulkDataWriter.h"
 #include "Serialization/EditorBulkDataReader.h"
 #include "Serialization/EditorBulkDataWriter.h"
+#include "Serialization/LargeMemoryReader.h"
+#include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Shader/ShaderTypes.h"
+#include "SparseVolumeTexture/ISparseVolumeTextureStreamingManager.h"
+#include "SparseVolumeTexture/SparseVolumeTextureData.h"
+#include "SparseVolumeTexture/SparseVolumeTextureHost.h"
+#include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
+#include "StripDataFlags.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
-#include "Editor/IEditorEngineProvider.h"
-#include "Editor/EditorEngineDelegates.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "Misc/ScopedSlowTask.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTexture)
@@ -56,15 +50,6 @@ static FAutoConsoleVariableRef CVarSVTRemoteDDCBehavior(
 	TEXT("r.SparseVolumeTexture.RemoteDDCBehavior"),
 	GSVTRemoteDDCBehavior,
 	TEXT("Controls how SVTs use remote DDC. 0: The bLocalDDCOnly property controls per-SVT caching behavior, 1: Force local DDC only usage for all SVTs, 2: Force local + remote DDC usage for all SVTs"),
-	ECVF_Default
-);
-
-static float GSVTStreamingRequestMipBias = 1.0f;
-static FAutoConsoleVariableRef CVarSVTStreamingRequestMipBias(
-	TEXT("r.SparseVolumeTexture.Streaming.RequestMipBias"),
-	GSVTStreamingRequestMipBias,
-	TEXT("Bias to apply the calculated mip level to stream at. This is used to account for the mip estimation based on projected screen space size being very conservative. ")
-	TEXT("The default value of 1.0 was found empirically to roughly result in a 1:1 voxel to pixel ratio."),
 	ECVF_Default
 );
 
@@ -136,11 +121,13 @@ static int32 ComputeNumMipLevels(const FIntVector3& InVirtualVolumeMin, const FI
 	return Levels;
 };
 
+#if WITH_EDITOR
 static const FString& GetDerivedDataVersion()
 {
 	static FString CachedVersionString = "C9CD1136-8E72-4E0B-A846-15B339414160";	// Bump this if you want to ignore all cached data so far.
 	return CachedVersionString;
 }
+#endif
 
 // The resolution of a page table covering [PageTableAABBMin, PageTableAABBMax), rounded up to a power of two per axis in
 // order to fit all mips of the page table into the physical mips of the texture resource. For a frame without voxels the
@@ -473,6 +460,11 @@ void FResources::Cache(USparseVolumeTextureFrame* Owner, UE::Serialization::FEdi
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SVT::FResources::Cache);
 
+#if !WITH_EDITOR
+	// Without the editor there is no derived data cache: build the data in place.
+	const bool bBuiltSuccessfully = Build(Owner, SourceData);
+	check(bBuiltSuccessfully);
+#else
 	using namespace UE::DerivedData;
 
 	static const FValueId SVTDataId = FValueId::FromName("SparseVolumeTextureData");
@@ -631,6 +623,7 @@ void FResources::Cache(USparseVolumeTextureFrame* Owner, UE::Serialization::FEdi
 			ResourceFlags &= ~EResourceFlag_StreamingDataInDDC;
 		}
 	}
+#endif // !WITH_EDITOR
 }
 
 void FResources::SetDefault(EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB)
@@ -654,14 +647,19 @@ void FResources::SetDefault(EPixelFormat FormatA, EPixelFormat FormatB, const FV
 
 void FResources::BeginRebuildBulkDataFromCache(const UObject* Owner)
 {
-	using namespace UE::DerivedData;
-
 	check(IsInitialState(DDCRebuildState.load()));
 	if (!HasStreamingData() || (ResourceFlags & EResourceFlag_StreamingDataInDDC) == 0u)
 	{
 		return;
 	}
-	
+
+#if !WITH_EDITOR
+	// Without the editor there is no derived data cache to read from: fail, so the caller rebuilds the data.
+	StreamableMipLevels.Lock(LOCK_READ_WRITE);
+	DDCRebuildState.store(EDDCRebuildState::Failed);
+#else
+	using namespace UE::DerivedData;
+
 	check(!DDCKeyHash.IsZero());
 	*DDCRequestOwner = MakePimpl<FRequestOwner>(EPriority::Normal);
 	DDCRebuildState.store(EDDCRebuildState::Pending);
@@ -709,17 +707,20 @@ void FResources::BeginRebuildBulkDataFromCache(const UObject* Owner)
 				DDCRebuildState.store(EDDCRebuildState::Failed);
 			}
 		});
+#endif // !WITH_EDITOR
 }
 
 void FResources::EndRebuildBulkDataFromCache()
 {
 	StreamableMipLevels.Unlock();
 	StreamableMipLevels.SetBulkDataFlags(BULKDATA_Force_NOT_InlinePayload);
+#if WITH_EDITOR
 	if (*DDCRequestOwner)
 	{
 		(*DDCRequestOwner)->Wait();
 		(*DDCRequestOwner).Reset();
 	}
+#endif
 	EDDCRebuildState NewState = DDCRebuildState.load() != EDDCRebuildState::Failed ?
 		EDDCRebuildState::Initial : EDDCRebuildState::InitialAfterFailed;
 	DDCRebuildState.store(NewState);
@@ -988,40 +989,6 @@ USparseVolumeTexture::USparseVolumeTexture(const FObjectInitializer& ObjectIniti
 {
 }
 
-float USparseVolumeTexture::GetOptimalStreamingMipLevel(const FBoxSphereBounds& Bounds, float MipBias) const
-{
-	check(IsInGameThread());
-	float ResultMipLevel = 0.0f;
-	if (IStreamingManager* StreamingManager = IStreamingManager::Get_Concurrent())
-	{
-		ResultMipLevel = FLT_MAX;
-		const int32 NumViews = StreamingManager->GetNumViews();
-		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
-		{
-			const FStreamingViewInfo& ViewInfo = StreamingManager->GetViewInformation(ViewIndex);
-
-			// Determine the pixel-width at the near-plane.
-			const float PixelWidth = 1.0f / (ViewInfo.FOVScreenSize * 0.5f); // FOVScreenSize = ViewRect.Width / Tan(FOV * 0.5)
-
-			// Project to nearest distance of volume bounds.
-			const float Distance = FMath::Max<float>(1.0f, ((ViewInfo.ViewOrigin - Bounds.Origin).GetAbs() - Bounds.BoxExtent).Length());
-			const float VoxelWidth = Distance * PixelWidth;
-
-			// MIP is defined as the log of the ratio of native voxel resolution to pixel-coverage of volume bounds.
-			// We want to be conservative here (use potentially lower mip), so try to minimize the term we pass into Log2() by using
-			// the maximum dimension of the bounds and the minimum extent of the volume resolution. The bounds are axis aligned, so
-			// we can't assume that a given dimension in SVT UV space aligns with any particular dimension of the axis aligned bounds.
-			const float PixelWidthCoverage = (2.0f * Bounds.BoxExtent.GetMax()) / VoxelWidth;
-			const float VoxelResolution = GetVolumeResolution().GetMin();
-			float ViewMipLevel = FMath::Log2(VoxelResolution / PixelWidthCoverage) + MipBias + GSVTStreamingRequestMipBias;
-			ViewMipLevel = FMath::Clamp(ViewMipLevel, 0.0f, GetNumMipLevels() - 1.0f);
-
-			ResultMipLevel = FMath::Min(ViewMipLevel, ResultMipLevel);
-		}
-	}
-	return ResultMipLevel;
-}
-
 UE::Shader::EValueType USparseVolumeTexture::GetUniformParameterType(int32 Index)
 {
 	switch (Index)
@@ -1040,44 +1007,7 @@ UE::Shader::EValueType USparseVolumeTexture::GetUniformParameterType(int32 Index
 #if WITH_EDITOR
 void USparseVolumeTexture::NotifyMaterials(const ENotifyMaterialsEffectOnShaders EffectOnShaders)
 {
-	// Create a material update context to safely update materials.
-	{
-		FMaterialUpdateContext UpdateContext;
-
-		// Notify any material that uses this texture
-		TSet<UMaterial*> BaseMaterialsThatUseThisTexture;
-		for (TObjectIterator<UMaterialInterface> It; It; ++It)
-		{
-			UMaterialInterface* MaterialInterface = *It;
-			if (!FPlatformProperties::IsServerOnly() && (MaterialInterface->ContainsDefaultTexture(this)))
-			{
-				UpdateContext.AddMaterialInterface(MaterialInterface);
-				// This is a bit tricky. We want to make sure all materials using this texture are
-				// updated. Materials are always updated. Material instances may also have to be
-				// updated and if they have static permutations their children must be updated
-				// whether they use the texture or not! The safe thing to do is to add the instance's
-				// base material to the update context causing all materials in the tree to update.
-				BaseMaterialsThatUseThisTexture.Add(MaterialInterface->GetMaterial());
-			}
-		}
-
-		// Go ahead and update any base materials that need to be.
-		if (EffectOnShaders == ENotifyMaterialsEffectOnShaders::Default)
-		{
-			for (TSet<UMaterial*>::TConstIterator It(BaseMaterialsThatUseThisTexture); It; ++It)
-			{
-				(*It)->PostEditChange();
-			}
-		}
-		else
-		{
-			FPropertyChangedEvent EmptyPropertyUpdateStruct(nullptr);
-			for (TSet<UMaterial*>::TConstIterator It(BaseMaterialsThatUseThisTexture); It; ++It)
-			{
-				(*It)->PostEditChangePropertyInternal(EmptyPropertyUpdateStruct, UMaterial::EPostEditChangeEffectOnShaders::DoesNotInvalidate);
-			}
-		}
-	}
+	UE::SVT::GetHost().NotifyMaterials(*this, EffectOnShaders == ENotifyMaterialsEffectOnShaders::Default);
 }
 #endif
 
@@ -1473,13 +1403,6 @@ bool UStreamableSparseVolumeTexture::Initialize(const TArrayView<UE::SVT::FTextu
 void UStreamableSparseVolumeTexture::PostInitProperties()
 {
 	Super::PostInitProperties();
-
-#if WITH_EDITORONLY_DATA
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		AssetImportData = NewObject<UAssetImportData>(this, TEXT("AssetImportData"));
-	}
-#endif
 }
 
 void UStreamableSparseVolumeTexture::PostLoad()
@@ -1649,10 +1572,7 @@ void UStreamableSparseVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsCont
 	Super::GetAssetRegistryTags(Context);
 
 #if WITH_EDITORONLY_DATA
-	if (AssetImportData)
-	{
-		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
-	}
+	UE::SVT::GetHost().GetAssetRegistryTags(*this, Context);
 #endif
 }
 
@@ -1792,22 +1712,21 @@ void UStreamableSparseVolumeTexture::RecacheFrames()
 #if WITH_EDITOR
 bool UStreamableSparseVolumeTexture::ShouldRegisterDelegates()
 {
-	IEditorEngineProvider* EditorEngineProvider = GetEditorEngineProvider();
-	return EditorEngineProvider && EditorEngineProvider->IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
+	return UE::SVT::GetHost().IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
 }
 void UStreamableSparseVolumeTexture::RegisterEditorDelegates()
 {
 	if (ShouldRegisterDelegates())
 	{
 		UnregisterEditorDelegates();
-		UE::Editor::Assets::OnAddExtraObjectsToDelete.AddUObject(this, &UStreamableSparseVolumeTexture::OnAddExtraObjectsToDelete);
+		UE::SVT::GetHost().RegisterEditorDelegates(*this);
 	}
 }
 void UStreamableSparseVolumeTexture::UnregisterEditorDelegates()
 {
 	if (ShouldRegisterDelegates())
 	{
-		UE::Editor::Assets::OnAddExtraObjectsToDelete.RemoveAll(this);
+		UE::SVT::GetHost().UnregisterEditorDelegates(*this);
 	}
 }
 #endif // WITH_EDITOR

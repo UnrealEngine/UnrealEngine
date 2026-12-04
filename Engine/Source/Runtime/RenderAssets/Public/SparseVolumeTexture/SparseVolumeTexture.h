@@ -4,17 +4,21 @@
 
 #include "CoreMinimal.h"
 
-#include "Engine/VolumeTexture.h"
-
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 #include "Engine/TextureDefines.h"
+#include "Engine/VolumeTexture.h"
 #include "Interfaces/Interface_AssetUserData.h"
+#include "RenderResource.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/EditorBulkData.h"
-#include "UnrealClient.h"
+#include "Templates/DontCopy.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include "SparseVolumeTexture.generated.h"
+
+#define UE_API RENDERASSETS_API
 
 namespace UE { namespace Shader	{ enum class EValueType : uint8; } }
 namespace UE { namespace DerivedData { class FRequestOwner; } }
@@ -44,14 +48,14 @@ struct FHeader
 	TStaticArray<FVector4f, 2> FallbackValues = TStaticArray<FVector4f, 2>(InPlace, FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
 
 	FHeader() = default;
-	ENGINE_API FHeader(const FIntVector3& AABBMin, const FIntVector3& AABBMax, EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB);
+	UE_API FHeader(const FIntVector3& AABBMin, const FIntVector3& AABBMax, EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB);
 
 	// PageTableVolumeAABBMin needs to be aligned to a power of two such that (PageTableVolumeAABBMin / pow(2, MipLevel)) results in an integer value for all mip levels. Otherwise we could end up
 	// with higher mip levels that are shifted in world space (due to PageTableVolumeAABBMin getting rounded down for every mip level) and would therefore not have corresponding voxels for voxels of lower mip levels.
 	// Such a shifted page table mip level causes clearly visible artifacts because the volume looks cut off where the page table ends.
 	// This problem can be avoided by aligning PageTableVolumeAABBMin to pow(2, (NumMipLevelsGlobal - 1)), where NumMipLevelsGlobal is the maximum number of mip levels in the entire animated SVT sequence.
-	ENGINE_API void UpdatePageTableFromGlobalNumMipLevels(int32 NumMipLevelsGlobal);
-	ENGINE_API bool Validate(bool bPrintToLog);
+	UE_API void UpdatePageTableFromGlobalNumMipLevels(int32 NumMipLevelsGlobal);
+	UE_API bool Validate(bool bPrintToLog);
 };
 
 // Linear struct of arrays octree describing the mipped SVT topology
@@ -68,11 +72,11 @@ struct FPageTopology
 	TArray<uint32> TileIndices; // Index of tile data the page points to. One entry per (sparse) page.
 	TArray<uint32> ParentIndices; // Parent index. One entry per (sparse) page.
 
-	void Reset();
-	void Serialize(FArchive& Ar);
+	UE_API void Reset();
+	UE_API void Serialize(FArchive& Ar);
 	uint32 NumPages() const { return PackedPageTableCoords.Num(); }
 	bool IsValidPageIndex(uint32 PageIndex) const { return PackedPageTableCoords.IsValidIndex(PageIndex); }
-	void GetTileRange(uint32 PageOffset, uint32 PageCount, uint32& OutTileOffset, uint32& OutTileCount) const;
+	UE_API void GetTileRange(uint32 PageOffset, uint32 PageCount, uint32& OutTileOffset, uint32& OutTileCount) const;
 };
 
 // Describes a mip level of a SVT frame in terms of the sizes and offsets of the data in the built bulk data.
@@ -179,9 +183,9 @@ struct FTileStreamingMetaData
 		OutMemorySize = ReadEnd - OutMemoryOffset;
 	}
 
-	FTileInfo GetTileInfo(uint32 TileIndex, uint32 FormatSizeA, uint32 FormatSizeB) const;
+	UE_API FTileInfo GetTileInfo(uint32 TileIndex, uint32 FormatSizeA, uint32 FormatSizeB) const;
 
-	void GetNumVoxelsInTileRange(uint32 TileOffset, uint32 TileCount, uint32 FormatSizeA, uint32 FormatSizeB, const TBitArray<>* OptionalValidTiles, uint32& OutNumVoxelsA, uint32& OutNumVoxelsB) const;
+	UE_API void GetNumVoxelsInTileRange(uint32 TileOffset, uint32 TileCount, uint32 FormatSizeA, uint32 FormatSizeB, const TBitArray<>* OptionalValidTiles, uint32& OutNumVoxelsA, uint32& OutNumVoxelsB) const;
 };
 
 enum EResourceFlag : uint32
@@ -214,22 +218,22 @@ public:
 #endif
 
 	// Called when serializing to/from DDC buffers and when serializing the owning USparseVolumeTextureFrame.
-	void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
+	UE_API void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
 	// Returns true if there are streamable mip levels.
-	bool HasStreamingData() const;
+	UE_API bool HasStreamingData() const;
 #if WITH_EDITORONLY_DATA
 	// Removes the StreamableMipLevels bulk data if it was successfully cached to DDC.
-	void DropBulkData();
-	bool HasBuildFromDDCError() const;
-	void SetHasBuildFromDDCError(bool bHasError);
+	UE_API void DropBulkData();
+	UE_API bool HasBuildFromDDCError() const;
+	UE_API void SetHasBuildFromDDCError(bool bHasError);
 	// Fills StreamableMipLevels with data from DDC. Returns true when done.
-	bool RebuildBulkDataFromCacheAsync(const UObject* Owner, bool& bFailed);
+	UE_API bool RebuildBulkDataFromCacheAsync(const UObject* Owner, bool& bFailed);
 	// Builds all the data from SourceData. Is called by Cache().
-	bool Build(USparseVolumeTextureFrame* Owner, UE::Serialization::FEditorBulkData& SourceData);
+	UE_API bool Build(USparseVolumeTextureFrame* Owner, UE::Serialization::FEditorBulkData& SourceData);
 	// Cache the built data to/from DDC. If bLocalCachingOnly is true, the read/write queries will only use the local DDC; otherwise the remote DDC will also be used.
-	void Cache(USparseVolumeTextureFrame* Owner, UE::Serialization::FEditorBulkData& SourceData, bool bLocalCachingOnly);
+	UE_API void Cache(USparseVolumeTextureFrame* Owner, UE::Serialization::FEditorBulkData& SourceData, bool bLocalCachingOnly);
 	// Sets empty default data. This is used when caching/building is canceled but some form of valid data is needed.
-	void SetDefault(EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB);
+	UE_API void SetDefault(EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB);
 #endif
 
 private:
@@ -249,11 +253,11 @@ private:
 	TDontCopy<TPimplPtr<UE::DerivedData::FRequestOwner>> DDCRequestOwner;
 	std::atomic<EDDCRebuildState> DDCRebuildState;
 	std::atomic_int DDCRebuildNumFinishedRequests;
-	void BeginRebuildBulkDataFromCache(const UObject* Owner);
-	void EndRebuildBulkDataFromCache();
+	UE_API void BeginRebuildBulkDataFromCache(const UObject* Owner);
+	UE_API void EndRebuildBulkDataFromCache();
 #endif
 
-	static FTileStreamingMetaData CompressTiles(const FPageTopology& Topology, const struct FDerivedTextureData& DerivedTextureData, TArray<uint8>& OutRootBulkData, TArray64<uint8>& OutStreamingBulkData);
+	UE_API static FTileStreamingMetaData CompressTiles(const FPageTopology& Topology, const struct FDerivedTextureData& DerivedTextureData, TArray<uint8>& OutRootBulkData, TArray64<uint8>& OutStreamingBulkData);
 };
 
 // Encapsulates RHI resources needed to render a SparseVolumeTexture.
@@ -268,13 +272,13 @@ public:
 	FRHITextureReference* GetPageTableTexture() const			{ check(IsInParallelRenderingThread()); return PageTableTextureReferenceRHI.GetReference(); }
 	FRHITextureReference* GetPhysicalTileDataATexture() const	{ check(IsInParallelRenderingThread()); return PhysicalTileDataATextureReferenceRHI.GetReference(); }
 	FRHITextureReference* GetPhysicalTileDataBTexture() const	{ check(IsInParallelRenderingThread()); return PhysicalTileDataBTextureReferenceRHI.GetReference(); }
-	ENGINE_API void GetPackedUniforms(FUintVector4& OutPacked0, FUintVector4& OutPacked1) const;
+	UE_API void GetPackedUniforms(FUintVector4& OutPacked0, FUintVector4& OutPacked1) const;
 	// Updates the GlobalVolumeResolution member in a thread-safe way.
-	ENGINE_API void SetGlobalVolumeResolution_GameThread(const FIntVector3& GlobalVolumeResolution);
+	UE_API void SetGlobalVolumeResolution_GameThread(const FIntVector3& GlobalVolumeResolution);
 
 	//~ Begin FRenderResource Interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseRHI() override;
 	//~ End FRenderResource Interface.
 
 private:
@@ -291,8 +295,8 @@ private:
 }
 }
 
-FArchive& operator<<(FArchive& Ar, UE::SVT::FHeader& Header);
-FArchive& operator<<(FArchive& Ar, UE::SVT::FPageTopology::FMip& Mip);
+UE_API FArchive& operator<<(FArchive& Ar, UE::SVT::FHeader& Header);
+UE_API FArchive& operator<<(FArchive& Ar, UE::SVT::FPageTopology::FMip& Mip);
 
 enum ESparseVolumeTextureShaderUniform
 {
@@ -311,7 +315,7 @@ class USparseVolumeTexture : public UObject
 
 public:
 
-	ENGINE_API USparseVolumeTexture();
+	UE_API USparseVolumeTexture();
 	virtual ~USparseVolumeTexture() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "Texture")
@@ -339,14 +343,12 @@ public:
 	virtual TextureAddress GetTextureAddressY() const { return TA_Wrap; }
 	virtual TextureAddress GetTextureAddressZ() const { return TA_Wrap; }
 	virtual const UE::SVT::FTextureRenderResources* GetTextureRenderResources() const { return nullptr; }
-	// Computes the optimal mip level to stream the SVT at, based on projected screen space size and voxel resolution.
-	float GetOptimalStreamingMipLevel(const FBoxSphereBounds& Bounds, float MipBias) const;
 
 	/** Getter for the shader uniform parameters with index as ESparseVolumeTextureShaderUniform. */
 	FVector4 GetUniformParameter(int32 Index) const { return FVector4(ForceInitToZero); } // SVT_TODO: This mechanism is no longer needed and can be removed
 
 	/** Getter for the shader uniform parameter type with index as ESparseVolumeTextureShaderUniform. */
-	static ENGINE_API UE::Shader::EValueType GetUniformParameterType(int32 Index);
+	static UE_API UE::Shader::EValueType GetUniformParameterType(int32 Index);
 
 #if WITH_EDITOR
 	enum class ENotifyMaterialsEffectOnShaders
@@ -356,7 +358,7 @@ public:
 	};
 
 	/** Notify any loaded material instances that the texture has changed. */
-	ENGINE_API void NotifyMaterials(const ENotifyMaterialsEffectOnShaders EffectOnShaders = ENotifyMaterialsEffectOnShaders::Default);
+	UE_API void NotifyMaterials(const ENotifyMaterialsEffectOnShaders EffectOnShaders = ENotifyMaterialsEffectOnShaders::Default);
 #endif // WITH_EDITOR
 };
 
@@ -371,7 +373,7 @@ class USparseVolumeTextureFrame : public USparseVolumeTexture
 
 public:
 
-	ENGINE_API USparseVolumeTextureFrame();
+	UE_API USparseVolumeTextureFrame();
 	virtual ~USparseVolumeTextureFrame() = default;
 
 	// Retrieves a frame from the given SparseVolumeTexture and also issues a streaming request for it. 
@@ -383,31 +385,31 @@ public:
 	// If bBlocking is true, DDC streaming requests will block on completion, guaranteeing that the requested frame will have been streamed in after the next streaming system update.
 	// If streaming cooked data from disk, the highest priority will be used, but no guarantee is given.
 	// if bHasValidFrameRate is true, the FrameRate argument will be use to predict the required streaming IO bandwidth.
-	static ENGINE_API USparseVolumeTextureFrame* GetFrameAndIssueStreamingRequest(USparseVolumeTexture* SparseVolumeTexture, uint32 StreamingInstanceKey, float FrameRate, float FrameIndex, float MipLevel, bool bBlocking, bool bHasValidFrameRate);
+	static UE_API USparseVolumeTextureFrame* GetFrameAndIssueStreamingRequest(USparseVolumeTexture* SparseVolumeTexture, uint32 StreamingInstanceKey, float FrameRate, float FrameIndex, float MipLevel, bool bBlocking, bool bHasValidFrameRate);
 
-	ENGINE_API bool Initialize(USparseVolumeTexture* InOwner, int32 InFrameIndex, const FTransform& InFrameTransform, UE::SVT::FTextureData& UncookedFrame);
+	UE_API bool Initialize(USparseVolumeTexture* InOwner, int32 InFrameIndex, const FTransform& InFrameTransform, UE::SVT::FTextureData& UncookedFrame);
 	int32 GetFrameIndex() const { return FrameIndex; }
 	UE::SVT::FResources* GetResources() { return &Resources; }
 	// Creates TextureRenderResources if they don't already exist. Returns false if they already existed.
-	ENGINE_API bool CreateTextureRenderResources();
+	UE_API bool CreateTextureRenderResources();
 
 #if WITH_EDITORONLY_DATA
 	// Caches the derived data (FResources) of this frame to/from DDC and ensures that FTextureRenderResources exists.
-	ENGINE_API void Cache(bool bSkipDDCAndSetResourcesToDefault);
+	UE_API void Cache(bool bSkipDDCAndSetResourcesToDefault);
 #endif
 
 	//~ Begin UObject Interface.
-	ENGINE_API virtual void PostLoad() override;
-	ENGINE_API virtual void FinishDestroy() override;
-	ENGINE_API virtual void BeginDestroy() override;
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 #if WITH_EDITOR
-	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
-	ENGINE_API virtual void WillNeverCacheCookedPlatformDataAgain() override;
-	ENGINE_API virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	ENGINE_API virtual void ClearAllCachedCookedPlatformData() override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void WillNeverCacheCookedPlatformDataAgain() override;
+	UE_API virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 #endif
 	//~ End UObject Interface.
 
@@ -447,7 +449,7 @@ private:
 };
 
 // Represents a streamable SparseVolumeTexture asset and serves as base class for UStaticSparseVolumeTexture and UAnimatedSparseVolumeTexture. It has an array of USparseVolumeTextureFrame.
-UCLASS(MinimalAPI, ClassGroup = Rendering, BlueprintType)
+UCLASS(MinimalAPI, ClassGroup = Rendering, BlueprintType, Partial)
 class UStreamableSparseVolumeTexture : public USparseVolumeTexture, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
@@ -509,48 +511,43 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture", AdvancedDisplay)
 	float PrefetchPercentageBias = 20.0f;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
-	TObjectPtr<class UAssetImportData> AssetImportData;
-#endif // WITH_EDITORONLY_DATA
-
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = "Texture")
 	TArray<TObjectPtr<class UAssetUserData>> AssetUserData;
 
-	UStreamableSparseVolumeTexture();
+	UE_API UStreamableSparseVolumeTexture();
 	virtual ~UStreamableSparseVolumeTexture() = default;
 
 	// Multi-phase initialization: Call BeginInitialize(), then call AppendFrame() for each frame to add and then finish initialization with a call to EndInitialize().
 	// The NumExpectedFrames parameter on BeginInitialize() just serves as a potential optimization to reserve memory for the frames to be appended
 	// and doesn't need to match the exact number if it is not known at the time.
-	ENGINE_API virtual bool BeginInitialize(int32 NumExpectedFrames);
-	ENGINE_API virtual bool AppendFrame(UE::SVT::FTextureData& UncookedFrame, const FTransform& FrameTransform);
-	ENGINE_API virtual bool EndInitialize();
+	UE_API virtual bool BeginInitialize(int32 NumExpectedFrames);
+	UE_API virtual bool AppendFrame(UE::SVT::FTextureData& UncookedFrame, const FTransform& FrameTransform);
+	UE_API virtual bool EndInitialize();
 
 	// Convenience function wrapping the multi-phase initialization functions above
-	virtual bool Initialize(const TArrayView<UE::SVT::FTextureData>& UncookedData, const TArrayView<FTransform>& FrameTransforms);
+	UE_API virtual bool Initialize(const TArrayView<UE::SVT::FTextureData>& UncookedData, const TArrayView<FTransform>& FrameTransforms);
 	// Consider using USparseVolumeTextureFrame::GetFrameAndIssueStreamingRequest() if the frame should have streaming requests issued.
 	USparseVolumeTextureFrame* GetFrame(int32 FrameIndex) const { return Frames.IsValidIndex(FrameIndex) ? Frames[FrameIndex] : nullptr; }
 
 	//~ Begin UObject Interface.
-	ENGINE_API virtual void PostInitProperties() override;
-	ENGINE_API virtual void PostLoad() override;
-	ENGINE_API virtual void FinishDestroy() override;
-	ENGINE_API virtual void BeginDestroy() override;
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~ End UObject Interface.
 
 	//~ Begin IInterface_AssetUserData Interface
-	ENGINE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
-	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	ENGINE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	ENGINE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
 	//~ Begin USparseVolumeTexture Interface.
@@ -568,8 +565,8 @@ public:
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.5, "OnAssetsAddExtraObjectsToDelete signature has been deprecated please use OnAddExtraObjectsToDelete instead")
-	ENGINE_API void OnAssetsAddExtraObjectsToDelete(TArray<UObject*>& ObjectsToDelete);
-	ENGINE_API void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
+	UE_API void OnAssetsAddExtraObjectsToDelete(TArray<UObject*>& ObjectsToDelete);
+	UE_API void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
 #endif
 
 protected:
@@ -598,14 +595,14 @@ protected:
 
 	// Ensures all frames have derived data (based on the source data and the current settings like TextureAddress modes etc.) cached to DDC and are ready for rendering.
 	// Disconnects this SVT from the streaming manager, calls Cache() on all frames and finally connects to FStreamingManager again.
-	void RecacheFrames();
+	UE_API void RecacheFrames();
 
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	ENGINE_API bool ShouldRegisterDelegates();
-	ENGINE_API void RegisterEditorDelegates();
-	ENGINE_API void UnregisterEditorDelegates();
+	UE_API bool ShouldRegisterDelegates();
+	UE_API void RegisterEditorDelegates();
+	UE_API void UnregisterEditorDelegates();
 #endif // WITH_EDITOR
 };
 
@@ -617,12 +614,12 @@ class UStaticSparseVolumeTexture : public UStreamableSparseVolumeTexture
 
 public:
 
-	ENGINE_API UStaticSparseVolumeTexture();
+	UE_API UStaticSparseVolumeTexture();
 	virtual ~UStaticSparseVolumeTexture() = default;
 
 	//~ Begin UStreamableSparseVolumeTexture Interface.
 	// Override AppendFrame() to ensure that there is never more than a single frame in a static SVT
-	ENGINE_API virtual bool AppendFrame(UE::SVT::FTextureData& UncookedFrame, const FTransform& InFrameTransform) override;
+	UE_API virtual bool AppendFrame(UE::SVT::FTextureData& UncookedFrame, const FTransform& InFrameTransform) override;
 	//~ End UStreamableSparseVolumeTexture Interface.
 
 	//~ Begin USparseVolumeTexture Interface.
@@ -640,7 +637,7 @@ class UAnimatedSparseVolumeTexture : public UStreamableSparseVolumeTexture
 
 public:
 
-	ENGINE_API UAnimatedSparseVolumeTexture();
+	UE_API UAnimatedSparseVolumeTexture();
 	virtual ~UAnimatedSparseVolumeTexture() = default;
 
 	//~ Begin USparseVolumeTexture Interface.
@@ -677,33 +674,35 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Rendering")
 	bool bBlockingStreamingRequests = false;
 
-	ENGINE_API UAnimatedSparseVolumeTextureController();
+	UE_API UAnimatedSparseVolumeTextureController();
 	virtual ~UAnimatedSparseVolumeTextureController() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API void Play();
+	UE_API void Play();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API void Pause();
+	UE_API void Pause();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API void Stop();
+	UE_API void Stop();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API void Update(float DeltaTime);
+	UE_API void Update(float DeltaTime);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API float GetFractionalFrameIndex();
+	UE_API float GetFractionalFrameIndex();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API USparseVolumeTextureFrame* GetFrameByIndex(int32 FrameIndex);
+	UE_API USparseVolumeTextureFrame* GetFrameByIndex(int32 FrameIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API USparseVolumeTextureFrame* GetCurrentFrame();
+	UE_API USparseVolumeTextureFrame* GetCurrentFrame();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API void GetCurrentFramesForInterpolation(USparseVolumeTextureFrame*& Frame0, USparseVolumeTextureFrame*& Frame1, float& LerpAlpha);
+	UE_API void GetCurrentFramesForInterpolation(USparseVolumeTextureFrame*& Frame0, USparseVolumeTextureFrame*& Frame1, float& LerpAlpha);
 
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API float GetDuration();
+	UE_API float GetDuration();
 };
+
+#undef UE_API

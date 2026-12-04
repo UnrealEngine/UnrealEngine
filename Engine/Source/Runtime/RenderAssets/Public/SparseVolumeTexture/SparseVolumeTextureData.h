@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
+#define UE_API RENDERASSETS_API
+
 namespace UE
 {
 namespace SVT
@@ -51,20 +53,20 @@ struct FTextureData
 	TStaticArray<FVector4f, 2> FallbackValuesQuantized = TStaticArray<FVector4f, 2>(InPlace, FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
 	TArray<FMipMap> MipMaps;
 
-	ENGINE_API bool Create(const ITextureDataProvider& DataProvider);
-	ENGINE_API bool CreateFromDense(const FTextureDataCreateInfo& CreateInfo, const TArrayView64<uint8>& VoxelDataA, const TArrayView64<uint8>& VoxelDataB);
-	ENGINE_API void CreateDefault();
-	ENGINE_API FVector4f Load(const FIntVector3& VolumeCoord, int32 MipLevel, int32 AttributesIdx, const FTextureDataAddressingInfo& AddressingInfo) const;
-	ENGINE_API bool BuildDerivedData(const FTextureDataAddressingInfo& AddressingInfo, int32 NumMipLevelsGlobal, bool bMoveMip0FromThis, struct FDerivedTextureData& OutDerivedData);
+	UE_API bool Create(const ITextureDataProvider& DataProvider);
+	UE_API bool CreateFromDense(const FTextureDataCreateInfo& CreateInfo, const TArrayView64<uint8>& VoxelDataA, const TArrayView64<uint8>& VoxelDataB);
+	UE_API void CreateDefault();
+	UE_API FVector4f Load(const FIntVector3& VolumeCoord, int32 MipLevel, int32 AttributesIdx, const FTextureDataAddressingInfo& AddressingInfo) const;
+	UE_API bool BuildDerivedData(const FTextureDataAddressingInfo& AddressingInfo, int32 NumMipLevelsGlobal, bool bMoveMip0FromThis, struct FDerivedTextureData& OutDerivedData);
 
 private:
 
-	bool GenerateMipMaps(const FTextureDataAddressingInfo& AddressingInfo, int32 NumMipLevels = -1);
-	bool GenerateBorderVoxels(const FTextureDataAddressingInfo& AddressingInfo, int32 MipLevel, const TArray<FIntVector3>& PageCoords);
+	UE_API bool GenerateMipMaps(const FTextureDataAddressingInfo& AddressingInfo, int32 NumMipLevels = -1);
+	UE_API bool GenerateBorderVoxels(const FTextureDataAddressingInfo& AddressingInfo, int32 MipLevel, const TArray<FIntVector3>& PageCoords);
 
-	uint32 ReadPageTable(const FIntVector3& PageTableCoord, int32 MipLevel) const;
-	FVector4f ReadTileDataVoxel(int32 TileIndex, const FIntVector3& TileDataCoord, int32 MipLevel, int32 AttributesIdx) const;
-	void WriteTileDataVoxel(int32 TileIndex, const FIntVector3& TileDataCoord, int32 MipLevel, int32 AttributesIdx, const FVector4f& Value, int32 DstComponent = -1);
+	UE_API uint32 ReadPageTable(const FIntVector3& PageTableCoord, int32 MipLevel) const;
+	UE_API FVector4f ReadTileDataVoxel(int32 TileIndex, const FIntVector3& TileDataCoord, int32 MipLevel, int32 AttributesIdx) const;
+	UE_API void WriteTileDataVoxel(int32 TileIndex, const FIntVector3& TileDataCoord, int32 MipLevel, int32 AttributesIdx, const FVector4f& Value, int32 DstComponent = -1);
 };
 
 // Represents mip mapped SparseVolumeTexture data ready for compression/serializing. The data is stored as a set of arrays for the page table and a set of arrays for the tile data.
@@ -89,11 +91,13 @@ struct FDerivedTextureData
 	TArray64<uint8> PhysicalTileDataA;
 	TArray64<uint8> PhysicalTileDataB;
 
-	void Reset();
-	void Build(const FTextureData& MippedTextureData);
+	UE_API void Reset();
+	UE_API void Build(const FTextureData& MippedTextureData);
 };
 
 }
 }
 
-FArchive& operator<<(FArchive& Ar, UE::SVT::FTextureData& TextureData);
+UE_API FArchive& operator<<(FArchive& Ar, UE::SVT::FTextureData& TextureData);
+
+#undef UE_API

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SparseVolumeTextureUtility.h"
+#include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
 
 namespace UE
 {

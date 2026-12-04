@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
+#define UE_API RENDERASSETS_API
+
 namespace UE
 {
 namespace SVT
@@ -18,16 +20,16 @@ namespace SVT
 	static constexpr int32 NumOccupancyWordsPerPaddedTile = (NumVoxelsPerPaddedTile + 31) / 32;
 	static constexpr int32 OccupancyBitsSizePerPaddedTile = NumOccupancyWordsPerPaddedTile * sizeof(uint32);
 
-	uint32 PackX11Y11Z10(const FIntVector3& Value);
-	uint32 PackPageTableEntry(const FIntVector3& Coord);
-	FIntVector3 UnpackPageTableEntry(uint32 Packed);
-	FVector4f ReadVoxel(int64 VoxelIndex, const uint8* TileData, EPixelFormat Format);
-	void WriteVoxel(int64 VoxelIndex, uint8* TileData, EPixelFormat Format, const FVector4f& Value, int32 DstComponent = -1);
-	bool IsSupportedFormat(EPixelFormat Format);
+	UE_API uint32 PackX11Y11Z10(const FIntVector3& Value);
+	UE_API uint32 PackPageTableEntry(const FIntVector3& Coord);
+	UE_API FIntVector3 UnpackPageTableEntry(uint32 Packed);
+	UE_API FVector4f ReadVoxel(int64 VoxelIndex, const uint8* TileData, EPixelFormat Format);
+	UE_API void WriteVoxel(int64 VoxelIndex, uint8* TileData, EPixelFormat Format, const FVector4f& Value, int32 DstComponent = -1);
+	UE_API bool IsSupportedFormat(EPixelFormat Format);
 	// Returns true if Point >= Min && Point < Max for all components
-	bool IsInBounds(const FIntVector3& Point, const FIntVector3& Min, const FIntVector3& Max);
+	UE_API bool IsInBounds(const FIntVector3& Point, const FIntVector3& Min, const FIntVector3& Max);
 	// Computes Max(Value >> ShiftBy, MinValue)
-	FIntVector3 ShiftRightAndMax(const FIntVector3& Value, uint32 ShiftBy, int32 MinValue);
+	UE_API FIntVector3 ShiftRightAndMax(const FIntVector3& Value, uint32 ShiftBy, int32 MinValue);
 
 namespace Private
 {
@@ -46,3 +48,5 @@ namespace Private
 
 } // SVT
 } // UE
+
+#undef UE_API

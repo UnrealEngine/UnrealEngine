@@ -29,6 +29,7 @@ public class RenderAssets : ModuleRules
 		]);
 
 		PrivateIncludePathModuleNames.AddRange([
+			"DerivedDataCache",
 			"ImageWrapper",
 			"Shaders",
 			"TargetPlatform",

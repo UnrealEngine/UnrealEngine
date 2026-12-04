@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SparseVolumeTexture/SparseVolumeTextureHost.h"
+
+#include "UObject/AssetRegistryTagsContext.h"
+
+namespace UE
+{
+namespace SVT
+{
+
+// The host of a process without the layers above RenderAssets: no import data, no materials and no editor.
+static struct FDefaultHost final : IHost
+{
+#if WITH_EDITORONLY_DATA
+	virtual void GetAssetRegistryTags(const UStreamableSparseVolumeTexture&, FAssetRegistryTagsContext) override {}
+#endif
+
+#if WITH_EDITOR
+	virtual void NotifyMaterials(USparseVolumeTexture&, bool) override {}
+	virtual bool IsEditorEnginePresent() override { return false; }
+	virtual void RegisterEditorDelegates(UStreamableSparseVolumeTexture&) override {}
+	virtual void UnregisterEditorDelegates(UStreamableSparseVolumeTexture&) override {}
+#endif
+} GDefaultHost;
+
+static IHost* GHost = &GDefaultHost;
+
+IHost& GetHost()
+{
+	return *GHost;
+}
+
+void SetHost(IHost* Host)
+{
+	GHost = Host ? Host : &GDefaultHost;
+}
+
+}
+}

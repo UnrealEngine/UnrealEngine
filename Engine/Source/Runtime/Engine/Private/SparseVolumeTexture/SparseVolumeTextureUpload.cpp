@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SparseVolumeTextureUpload.h"
-#include "SparseVolumeTextureUtility.h"
+#include "GlobalShader.h"
 #include "RenderCore.h"
 #include "RenderGraph.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
-#include "GlobalShader.h"
+#include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
 
 static int32 GSVTStreamingAsyncCompute = 1;
 static FAutoConsoleVariableRef CVarSVTStreamingAsyncCompute(

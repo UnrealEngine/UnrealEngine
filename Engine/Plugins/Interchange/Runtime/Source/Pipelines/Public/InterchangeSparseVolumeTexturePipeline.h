@@ -32,7 +32,7 @@ public:
 	FString PipelineDisplayName;
 
 	/** If enabled, imports all sparse volume texture assets found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes", meta = (ImportDialogAssetTypeEnable = "/Script/Engine.SparseVolumeTexture"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes", meta = (ImportDialogAssetTypeEnable = "/Script/RenderAssets.SparseVolumeTexture"))
 	bool bImportSparseVolumeTextures = true;
 
 	/**

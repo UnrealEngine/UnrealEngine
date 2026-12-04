@@ -33,6 +33,7 @@ static struct FDefaultTextureHost final : ITextureHost
 	virtual void ForceDeferredRebuildAnyThread(const TWeakObjectPtr<UTexture>&) override {}
 	virtual void SaveStallStack(uint64) override {}
 	virtual UTexture2D* GetDefaultTexture2D(const UTexture2D&) override { return nullptr; }
+	virtual UVolumeTexture* GetDefaultVolumeTexture(const UVolumeTexture&) override { return nullptr; }
 	virtual void MarkCompilationAsCanceled(UTexture&) override {}
 	virtual TArray<UTexture*> GetTexturesAffectedByTexture(UTexture&) override { return {}; }
 	virtual void NotifyCompositeTextureChanged(UTexture&) override {}
@@ -113,6 +114,10 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual float GetAverageBrightness(UTexture2D&, bool, bool) override { return -1.0f; }
 	virtual bool GetSourceArtCRC(UTexture2D&, uint32&) override { return false; }
 	virtual bool HasSameSourceArt(UTexture2D&, UTexture2D&) override { return false; }
+	virtual int32 GetSourceNumSlices(const UTexture&) override { return 0; }
+	virtual void InitSource(UTexture&, int32, int32, int32, int32, ETextureSourceFormat, const uint8*) override {}
+	virtual void ResetSource(UTexture&) override {}
+	virtual bool InitVolumeSourceFromTiles(UTexture&, UTexture&, int32, int32, int32) override { return false; }
 #endif
 } GDefaultTextureBuildHost;
 

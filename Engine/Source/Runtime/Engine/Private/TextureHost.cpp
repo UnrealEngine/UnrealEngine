@@ -6,6 +6,7 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Engine/Texture2D.h"
+#include "Engine/VolumeTexture.h"
 #include "EngineModule.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
@@ -213,6 +214,16 @@ static struct FEngineTextureHost final : ITextureHost
 			return EmptyTexture.Get();
 		}
 
+		return CheckerboardTexture.Get();
+	}
+
+	virtual UVolumeTexture* GetDefaultVolumeTexture(const UVolumeTexture& Texture) override
+	{
+		static TStrongObjectPtr<UVolumeTexture> CheckerboardTexture;
+		if (!CheckerboardTexture.IsValid())
+		{
+			CheckerboardTexture.Reset(FImageUtils::CreateCheckerboardVolumeTexture(FColor(200, 200, 200, 128), FColor(128, 128, 128, 128)));
+		}
 		return CheckerboardTexture.Get();
 	}
 

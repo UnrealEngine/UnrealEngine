@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SparseVolumeTextureTileDataTexture.h"
-#include "SparseVolumeTextureUtility.h"
-#include "SparseVolumeTextureStreamingManager.h" // LogSparseVolumeTextureStreamingManager
 #include "RenderTargetPool.h"
+#include "SparseVolumeTexture/SparseVolumeTextureUtility.h"
+#include "SparseVolumeTextureStreamingManager.h" // LogSparseVolumeTextureStreamingManager
 
 DECLARE_MEMORY_STAT_POOL(TEXT("TileData GPU Memory"), STAT_SVTTileDataMemory, STATGROUP_SparseVolumeTextureMemory, FPlatformMemory::MCR_GPU);
 

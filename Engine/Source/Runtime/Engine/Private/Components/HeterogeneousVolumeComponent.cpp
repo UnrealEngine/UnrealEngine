@@ -3,6 +3,7 @@
 #include "Components/HeterogeneousVolumeComponent.h"
 
 #include "Components/BillboardComponent.h"
+#include "ContentStreaming.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
@@ -35,6 +36,50 @@ DECLARE_CYCLE_STAT(TEXT("Post Edit Change Property"), STAT_HeterogeneousVolumeCo
 DECLARE_CYCLE_STAT(TEXT("Component Tick"), STAT_HeterogeneousVolumeComponentTick, STATGROUP_HeterogeneousVolumesGT);
 
 #define LOCTEXT_NAMESPACE "HeterogeneousVolumeComponent"
+
+static float GSVTStreamingRequestMipBias = 1.0f;
+static FAutoConsoleVariableRef CVarSVTStreamingRequestMipBias(
+	TEXT("r.SparseVolumeTexture.Streaming.RequestMipBias"),
+	GSVTStreamingRequestMipBias,
+	TEXT("Bias to apply the calculated mip level to stream at. This is used to account for the mip estimation based on projected screen space size being very conservative. ")
+	TEXT("The default value of 1.0 was found empirically to roughly result in a 1:1 voxel to pixel ratio."),
+	ECVF_Default
+);
+
+// Computes the optimal mip level to stream the SVT at, based on projected screen space size and voxel resolution.
+static float GetOptimalStreamingMipLevel(const USparseVolumeTexture& SparseVolumeTexture, const FBoxSphereBounds& Bounds, float MipBias)
+{
+	check(IsInGameThread());
+	float ResultMipLevel = 0.0f;
+	if (IStreamingManager* StreamingManager = IStreamingManager::Get_Concurrent())
+	{
+		ResultMipLevel = FLT_MAX;
+		const int32 NumViews = StreamingManager->GetNumViews();
+		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
+		{
+			const FStreamingViewInfo& ViewInfo = StreamingManager->GetViewInformation(ViewIndex);
+
+			// Determine the pixel-width at the near-plane.
+			const float PixelWidth = 1.0f / (ViewInfo.FOVScreenSize * 0.5f); // FOVScreenSize = ViewRect.Width / Tan(FOV * 0.5)
+
+			// Project to nearest distance of volume bounds.
+			const float Distance = FMath::Max<float>(1.0f, ((ViewInfo.ViewOrigin - Bounds.Origin).GetAbs() - Bounds.BoxExtent).Length());
+			const float VoxelWidth = Distance * PixelWidth;
+
+			// MIP is defined as the log of the ratio of native voxel resolution to pixel-coverage of volume bounds.
+			// We want to be conservative here (use potentially lower mip), so try to minimize the term we pass into Log2() by using
+			// the maximum dimension of the bounds and the minimum extent of the volume resolution. The bounds are axis aligned, so
+			// we can't assume that a given dimension in SVT UV space aligns with any particular dimension of the axis aligned bounds.
+			const float PixelWidthCoverage = (2.0f * Bounds.BoxExtent.GetMax()) / VoxelWidth;
+			const float VoxelResolution = SparseVolumeTexture.GetVolumeResolution().GetMin();
+			float ViewMipLevel = FMath::Log2(VoxelResolution / PixelWidthCoverage) + MipBias + GSVTStreamingRequestMipBias;
+			ViewMipLevel = FMath::Clamp(ViewMipLevel, 0.0f, SparseVolumeTexture.GetNumMipLevels() - 1.0f);
+
+			ResultMipLevel = FMath::Min(ViewMipLevel, ResultMipLevel);
+		}
+	}
+	return ResultMipLevel;
+}
 
 class FHeterogeneousVolumeSceneProxy : public FPrimitiveSceneProxy
 {
@@ -697,7 +742,7 @@ void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 
 			const bool bIsBlocking = bIssueBlockingRequests != 0;
 			const bool bHasValidFrameRate = bPlaying != 0;
-			const float MipLevel = SparseVolumeTexture->GetOptimalStreamingMipLevel(Bounds, StreamingMipBias);
+			const float MipLevel = GetOptimalStreamingMipLevel(*SparseVolumeTexture, Bounds, StreamingMipBias);
 			USparseVolumeTextureFrame* SparseVolumeTextureFrame = USparseVolumeTextureFrame::GetFrameAndIssueStreamingRequest(SparseVolumeTexture, GetTypeHash(this), FrameRate, Frame, MipLevel, bIsBlocking, bHasValidFrameRate);
 			if (SparseVolumeTextureFrame)
 			{

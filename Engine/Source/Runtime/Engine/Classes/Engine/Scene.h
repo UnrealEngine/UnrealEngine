@@ -2319,7 +2319,7 @@ struct FPostProcessSettings
 	 *   Input/output encoding: ACEScct (log).
 	 *   Requires a cubic HDR texture with sRGB and mipmaps disabled.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT", AllowedClasses = "/Script/Engine.Texture2D,/Script/Engine.VolumeTexture"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Color Grading|Misc", meta=(editcondition = "bOverride_ColorGradingLUT", DisplayName = "Color Grading LUT", AllowedClasses = "/Script/RenderAssets.Texture2D,/Script/RenderAssets.VolumeTexture"))
 	TObjectPtr<class UTexture> ColorGradingLUT;
 
 	/** When false, post-process depth of field will not be used. When true, DoF may be used depending on lens and scalability settings. */

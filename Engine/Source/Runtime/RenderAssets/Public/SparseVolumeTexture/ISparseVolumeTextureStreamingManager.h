@@ -3,7 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
+
+#define UE_API RENDERASSETS_API
 
 class UStreamableSparseVolumeTexture;
 class FRDGBuilder;
@@ -86,7 +87,12 @@ public:
 	virtual ~IStreamingManager() = default;
 };
 
-ENGINE_API IStreamingManager& GetStreamingManager();
+/** The SparseVolumeTexture streaming manager. Until one is registered, this is one that streams nothing. */
+UE_API IStreamingManager& GetStreamingManager();
+/** Registers the SparseVolumeTexture streaming manager. The layer that implements it calls this at startup. */
+UE_API void SetStreamingManager(IStreamingManager* StreamingManager);
 
 }
 }
+
+#undef UE_API

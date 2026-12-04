@@ -12,6 +12,7 @@
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #include "Engine/TexturePlatformData.h"
+#include "Math/GuardedInt.h"
 #include "RenderAssetsLogs.h"
 #include "RenderCooker/TextureBuildTask.h"
 #include "RenderCooker/TextureEncodingSettings.h"
@@ -451,6 +452,92 @@ static struct FTextureBuildHost final : ITextureBuildHost
 			}
 		}
 		return bResult;
+	}
+
+	virtual int32 GetSourceNumSlices(const UTexture& Texture) override
+	{
+		return Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices();
+	}
+
+	virtual void InitSource(UTexture& Texture, int32 SizeX, int32 SizeY, int32 NumSlices, int32 NumMips, ETextureSourceFormat Format, const uint8* Data) override
+	{
+		Texture.GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, NumSlices, NumMips, Format, Data);
+	}
+
+	virtual void ResetSource(UTexture& Texture) override
+	{
+		FTextureSource& Source = Texture.GetPartial<FTextureBuildData>().Source;
+		Source = FTextureSource();
+		Source.SetOwner(&Texture);
+	}
+
+	virtual bool InitVolumeSourceFromTiles(UTexture& Texture, UTexture& TiledTexture, int32 TileSizeX, int32 TileSizeY, int32 MaxNumSlices) override
+	{
+		// Returns 0 if the product of A and B would overflow
+		auto CheckedNonNegativeProduct = [](int32 A, int32 B)
+		{
+			FGuardedInt32 Product = FGuardedInt32(A) * FGuardedInt32(B);
+			return Product.Get(0);
+		};
+
+		FTextureSource& InitialSource = TiledTexture.GetPartial<FTextureBuildData>().Source;
+		if (TileSizeX <= 0 || TileSizeY <= 0 || !InitialSource.IsValid())
+		{
+			return false;
+		}
+
+		const int32 Num2DTileX = InitialSource.GetSizeX() / TileSizeX;
+		const int32 Num2DTileY = InitialSource.GetSizeY() / TileSizeY;
+		const int32 TileSizeZ = FMath::Min<int32>(Num2DTileX * Num2DTileY, MaxNumSlices);
+		if (TileSizeZ <= 0)
+		{
+			return false;
+		}
+
+		const int32 FormatDataSize = InitialSource.GetBytesPerPixel();
+
+		// Do an overflow checked product to avoid AllocationSize being smaller than the actual required memory which would cause
+		// the following loops to write past the allocation. We also force allocations to be <2GB with this by using int32.
+		const int32 AllocationSize = CheckedNonNegativeProduct(
+			CheckedNonNegativeProduct(TileSizeX, TileSizeY),
+			CheckedNonNegativeProduct(TileSizeZ, FormatDataSize));
+		if (AllocationSize <= 0)
+		{
+			return false;
+		}
+
+		TArray64<uint8> Ref2DData;
+		if (!InitialSource.GetMipData(Ref2DData, 0))
+		{
+			return false;
+		}
+
+		uint8* NewData = (uint8*)FMemory::Malloc(AllocationSize);
+		uint8* CurPos = NewData;
+
+		for (int32 PosZ = 0; PosZ < TileSizeZ; ++PosZ)
+		{
+			const int32 RefTile2DPosX = (PosZ % Num2DTileX) * TileSizeX;
+			const int32 RefTile2DPosY = ((PosZ / Num2DTileX) % Num2DTileY) * TileSizeY;
+
+			for (int32 PosY = 0; PosY < TileSizeY; ++PosY)
+			{
+				const int32 Ref2DPosY = RefTile2DPosY + PosY;
+
+				for (int32 PosX = 0; PosX < TileSizeX; ++PosX)
+				{
+					const int32 Ref2DPosX = RefTile2DPosX + PosX;
+					const int32 RefPos = Ref2DPosX + Ref2DPosY * InitialSource.GetSizeX();
+					FMemory::Memcpy(CurPos, Ref2DData.GetData() + RefPos * FormatDataSize, FormatDataSize);
+					CurPos += FormatDataSize;
+				}
+			}
+		}
+
+		Texture.GetPartial<FTextureBuildData>().Source.Init(TileSizeX, TileSizeY, TileSizeZ, 1, InitialSource.GetFormat(), NewData);
+
+		FMemory::Free(NewData);
+		return true;
 	}
 #endif
 } GTextureBuildHostInstance;

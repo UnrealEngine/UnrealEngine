@@ -5,32 +5,21 @@
 =============================================================================*/
 
 #include "Engine/VolumeTexture.h"
+
 #include "Engine/Texture2D.h"
 #include "Engine/TextureMipDataProviderFactory.h"
-#include "EngineLogs.h"
-#include "EngineUtils.h"
-#include "ImageUtils.h"
+#include "ImageCoreUtils.h"
 #include "Misc/ScopedSlowTask.h"
+#include "RenderAssetsLogs.h"
 #include "RenderUtils.h"
-#include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "Streaming/TextureStreamIn.h"
-#include "Streaming/Texture2DMipDataProvider_IO.h"
 #include "Streaming/TextureStreamOut.h"
 #include "Streaming/VolumeTextureStreaming.h"
-#include "TextureCompiler.h"
+#include "StripDataFlags.h"
+#include "Texture2DMipMap.h"
+#include "TextureHostPrivate.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
-#include "ImageCoreUtils.h"
-#include "Math/GuardedInt.h"
-
-#if WITH_EDITORONLY_DATA
-#include "RenderCooker/TextureBuildData.h"
-#endif
-
-#if WITH_EDITOR
-#include "AsyncCompilationHelpers.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VolumeTexture)
 
@@ -48,13 +37,6 @@ static FAutoConsoleVariableRef CVarSupportsVolumeTextureStreaming(
 
 // Limit the possible depth of volume texture otherwise when the user converts 2D textures, they can crash the engine.
 const int32 MAX_VOLUME_TEXTURE_DEPTH = 512;
-
-// Returns 0 if the product of A and B would overflow
-static int32 CheckedNonNegativeProduct(int32 A, int32 B)
-{
-	FGuardedInt32 Product = FGuardedInt32(A) * FGuardedInt32(B);
-	return Product.Get(0);
-}
 
 //*****************************************************************************
 //***************************** UVolumeTexture ********************************
@@ -97,19 +79,6 @@ UVolumeTexture* UVolumeTexture::CreateTransient(int32 InSizeX, int32 InSizeY, in
 	return NewTexture;
 }
 
-/**
- * Get the optimal placeholder to use during texture compilation
- */
-static UVolumeTexture* GetDefaultVolumeTexture(const UVolumeTexture* Texture)
-{
-	static TStrongObjectPtr<UVolumeTexture> CheckerboardTexture;
-	if (!CheckerboardTexture.IsValid())
-	{
-		CheckerboardTexture.Reset(FImageUtils::CreateCheckerboardVolumeTexture(FColor(200, 200, 200, 128), FColor(128, 128, 128, 128)));
-	}
-	return CheckerboardTexture.Get();
-}
-
 UVolumeTexture::UVolumeTexture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, PrivatePlatformData(nullptr)
@@ -150,7 +119,7 @@ const FTexturePlatformData* UVolumeTexture::GetPlatformData() const
 		Progress.MakeDialog(true);
 		uint64 StartTime = FPlatformTime::Cycles64();
 		PrivatePlatformData->FinishCache();
-		AsyncCompilationHelpers::SaveStallStack(FPlatformTime::Cycles64() - StartTime);
+		GTextureHost->SaveStallStack(FPlatformTime::Cycles64() - StartTime);
 	}
 #endif // #if WITH_EDITOR
 	
@@ -172,57 +141,7 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 
 	Modify(true);
 
-	if (Source2DTexture && Source2DTileSizeX > 0 && Source2DTileSizeY > 0 && Source2DTexture->GetPartial<FTextureBuildData>().Source.IsValid())
-	{
-		FTextureSource& InitialSource = Source2DTexture->GetPartial<FTextureBuildData>().Source;
-		const int32 Num2DTileX = InitialSource.GetSizeX() / Source2DTileSizeX;
-		const int32 Num2DTileY = InitialSource.GetSizeY() / Source2DTileSizeY;
-		const int32 TileSizeZ = FMath::Min<int32>(Num2DTileX * Num2DTileY, MAX_VOLUME_TEXTURE_DEPTH);
-		if (TileSizeZ > 0)
-		{
-			const int32 FormatDataSize = InitialSource.GetBytesPerPixel();
-
-			// Do an overflow checked product to avoid AllocationSize being smaller than the actual required memory which would cause
-			// the following loops to write past the allocation. We also force allocations to be <2GB with this by using int32.
-			const int32 AllocationSize = CheckedNonNegativeProduct(
-				CheckedNonNegativeProduct(Source2DTileSizeX, Source2DTileSizeY), 
-				CheckedNonNegativeProduct(TileSizeZ, FormatDataSize));
-
-			if (AllocationSize > 0)
-			{
-				TArray64<uint8> Ref2DData;
-				if (InitialSource.GetMipData(Ref2DData, 0))
-				{
-					uint8* NewData = (uint8*)FMemory::Malloc(AllocationSize);
-					uint8* CurPos = NewData;
-					
-					for (int32 PosZ = 0; PosZ < TileSizeZ; ++PosZ)
-					{
-						const int32 RefTile2DPosX = (PosZ % Num2DTileX) * Source2DTileSizeX;
-						const int32 RefTile2DPosY = ((PosZ / Num2DTileX) % Num2DTileY) * Source2DTileSizeY;
-
-						for (int32 PosY = 0; PosY < Source2DTileSizeY; ++PosY)
-						{
-							const int32 Ref2DPosY = RefTile2DPosY + PosY; 
-
-							for (int32 PosX = 0; PosX < Source2DTileSizeX; ++PosX)
-							{
-								const int32 Ref2DPosX = RefTile2DPosX + PosX; 
-								const int32 RefPos = Ref2DPosX + Ref2DPosY * InitialSource.GetSizeX();
-								FMemory::Memcpy(CurPos, Ref2DData.GetData() + RefPos * FormatDataSize, FormatDataSize);
-								CurPos += FormatDataSize;
-							}
-						}
-					}
-
-					GetPartial<FTextureBuildData>().Source.Init(Source2DTileSizeX, Source2DTileSizeY, TileSizeZ, 1, InitialSource.GetFormat(), NewData);
-					bSourceValid = true;
-
-					FMemory::Free(NewData);
-				}
-			}
-		}
-	}
+	bSourceValid = Source2DTexture && GTextureBuildHost->InitVolumeSourceFromTiles(*this, *Source2DTexture, Source2DTileSizeX, Source2DTileSizeY, MAX_VOLUME_TEXTURE_DEPTH);
 
 	if (bSourceValid)
 	{
@@ -230,8 +149,7 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 	}
 	else
 	{
-		GetPartial<FTextureBuildData>().Source = FTextureSource();
-		GetPartial<FTextureBuildData>().Source.SetOwner(this);
+		GTextureBuildHost->ResetSource(*this);
 		// Source2DTexture = nullptr; // ??
 
 		if (GetPlatformData())
@@ -246,7 +164,7 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 	return bSourceValid;
 }
 
-ENGINE_API bool UVolumeTexture::UpdateSourceFromFunction(TFunction<void(int32, int32, int32, void*)> Func, int32 SizeX, int32 SizeY, int32 SizeZ, ETextureSourceFormat Format)
+bool UVolumeTexture::UpdateSourceFromFunction(TFunction<void(int32, int32, int32, void*)> Func, int32 SizeX, int32 SizeY, int32 SizeZ, ETextureSourceFormat Format)
 {
 	bool bSourceValid = false;
 
@@ -288,7 +206,7 @@ ENGINE_API bool UVolumeTexture::UpdateSourceFromFunction(TFunction<void(int32, i
 	}
 
 	// Init the final source data from the temp buffer
-	GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, SizeZ, 1, Format, NewData);
+	GTextureBuildHost->InitSource(*this, SizeX, SizeY, SizeZ, 1, Format, NewData);
 	
 	// Free temp buffers
 	FMemory::Free(NewData);
@@ -325,7 +243,7 @@ void UVolumeTexture::PostLoad()
 
 	if (FApp::CanEverRender())
 	{
-		if (FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+		if (GTextureHost->IsAsyncCompilationAllowed(*this))
 		{
 			BeginCachePlatformData();
 		}
@@ -342,9 +260,10 @@ void UVolumeTexture::PostLoad()
 void UVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
-	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
-	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
-	int32 SizeZ = GetPartial<FTextureBuildData>().Source.GetNumSlices();
+	const FIntPoint SourceSize = GTextureBuildHost->GetSourceSize(*this);
+	int32 SizeX = SourceSize.X;
+	int32 SizeY = SourceSize.Y;
+	int32 SizeZ = GTextureBuildHost->GetSourceNumSlices(*this);
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
@@ -374,7 +293,7 @@ void UVolumeTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 	bool bAsyncFlags = false;
 	// Recache platform data if the source has changed.
 	if (!EnumHasAnyFlags(InFlags, EUpdateResourceFlags::Synchronous) &&
-		FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+		GTextureHost->IsAsyncCompilationAllowed(*this))
 	{
 		bAsyncFlags = true;
 	}
@@ -401,7 +320,7 @@ uint32 UVolumeTexture::CalcTextureMemorySize(int32 MipCount) const
 #if WITH_EDITOR
 	if (IsDefaultTexture())
 	{
-		return GetDefaultVolumeTexture(this)->CalcTextureMemorySize(MipCount);
+		return GTextureHost->GetDefaultVolumeTexture(*this)->CalcTextureMemorySize(MipCount);
 	}
 #endif
 
@@ -456,7 +375,7 @@ int32 UVolumeTexture::GetSizeX() const
 #if WITH_EDITOR
 		if (IsDefaultTexture())
 		{
-			return GetDefaultVolumeTexture(this)->GetSizeX();
+			return GTextureHost->GetDefaultVolumeTexture(*this)->GetSizeX();
 		}
 #endif
 		return PrivatePlatformData->SizeX;
@@ -471,7 +390,7 @@ int32 UVolumeTexture::GetSizeY() const
 #if WITH_EDITOR
 		if (IsDefaultTexture())
 		{
-			return GetDefaultVolumeTexture(this)->GetSizeY();
+			return GTextureHost->GetDefaultVolumeTexture(*this)->GetSizeY();
 		}
 #endif
 		return PrivatePlatformData->SizeY;
@@ -486,7 +405,7 @@ int32 UVolumeTexture::GetSizeZ() const
 #if WITH_EDITOR
 		if (IsDefaultTexture())
 		{
-			return GetDefaultVolumeTexture(this)->GetSizeZ();
+			return GTextureHost->GetDefaultVolumeTexture(*this)->GetSizeZ();
 		}
 #endif
 		return PrivatePlatformData->GetNumSlices();
@@ -501,7 +420,7 @@ int32 UVolumeTexture::GetNumMips() const
 #if WITH_EDITOR
 		if (IsDefaultTexture())
 		{
-			return GetDefaultVolumeTexture(this)->GetNumMips();
+			return GTextureHost->GetDefaultVolumeTexture(*this)->GetNumMips();
 		}
 #endif
 		return PrivatePlatformData->Mips.Num();
@@ -516,7 +435,7 @@ EPixelFormat UVolumeTexture::GetPixelFormat() const
 #if WITH_EDITOR
 		if (IsDefaultTexture())
 		{
-			return GetDefaultVolumeTexture(this)->GetPixelFormat();
+			return GTextureHost->GetDefaultVolumeTexture(*this)->GetPixelFormat();
 		}
 #endif
 		return PrivatePlatformData->PixelFormat;
@@ -537,9 +456,9 @@ FTextureResource* UVolumeTexture::CreateResource()
 		}
 		else
 		{
-			FTextureCompilingManager::Get().AddTextures({ this });
+			GTextureHost->AddToCompilation(*this);
 			UnlinkStreaming();
-			return new FTexture3DResource(this, (const FTexture3DResource*)GetDefaultVolumeTexture(this)->GetResource());
+			return new FTexture3DResource(this, (const FTexture3DResource*)GTextureHost->GetDefaultVolumeTexture(*this)->GetResource());
 		}
 	}
 #endif
@@ -584,10 +503,11 @@ void UVolumeTexture::SetDefaultSource2DTileSize()
 	Source2DTileSizeX = 0;
 	Source2DTileSizeY = 0;
 
-	if (Source2DTexture && Source2DTexture->GetPartial<FTextureBuildData>().Source.IsValid())
+	if (Source2DTexture && GTextureBuildHost->IsSourceValid(*Source2DTexture))
 	{
-		const int32 SourceSizeX = Source2DTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
-		const int32 SourceSizeY = Source2DTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
+		const FIntPoint SourceSize = GTextureBuildHost->GetSourceSize(*Source2DTexture);
+		const int32 SourceSizeX = SourceSize.X;
+		const int32 SourceSizeY = SourceSize.Y;
 		if (SourceSizeX > 0 && SourceSizeY > 0)
 		{
 			const int32 NumPixels = SourceSizeX * SourceSizeY;
@@ -677,7 +597,7 @@ bool UVolumeTexture::StreamIn(int32 NewMipCount, bool bHighPrio)
 		FTextureMipAllocator* MipAllocator = nullptr;
 		FTextureMipDataProvider* DefaultMipDataProvider = nullptr;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor)
 		{
 			DefaultMipDataProvider = new FVolumeTextureMipDataProvider_DDC(this);

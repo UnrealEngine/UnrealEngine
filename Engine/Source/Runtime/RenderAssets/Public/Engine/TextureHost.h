@@ -14,6 +14,7 @@ class ITargetPlatformControls;
 class ITextureCompressorModule;
 class UTexture2D;
 class UTextureLODSettings;
+class UVolumeTexture;
 struct FTextureFormatSettings;
 
 /** What UTexture needs from the layers above RenderAssets. Registered with UTexture::SetHost. */
@@ -43,6 +44,7 @@ public:
 	virtual void SaveStallStack(uint64 Cycles) = 0;
 	/** The placeholder shown while Texture compiles. */
 	virtual UTexture2D* GetDefaultTexture2D(const UTexture2D& Texture) = 0;
+	virtual UVolumeTexture* GetDefaultVolumeTexture(const UVolumeTexture& Texture) = 0;
 	virtual void MarkCompilationAsCanceled(UTexture& Texture) = 0;
 	virtual TArray<UTexture*> GetTexturesAffectedByTexture(UTexture& Texture) = 0;
 	virtual void NotifyCompositeTextureChanged(UTexture& Texture) = 0;
@@ -126,6 +128,11 @@ public:
 	virtual float GetAverageBrightness(UTexture2D& Texture, bool bIgnoreTrueBlack, bool bUseGrayscale) = 0;
 	virtual bool GetSourceArtCRC(UTexture2D& Texture, uint32& OutSourceCRC) = 0;
 	virtual bool HasSameSourceArt(UTexture2D& A, UTexture2D& B) = 0;
+	virtual int32 GetSourceNumSlices(const UTexture& Texture) = 0;
+	virtual void InitSource(UTexture& Texture, int32 SizeX, int32 SizeY, int32 NumSlices, int32 NumMips, ETextureSourceFormat Format, const uint8* Data) = 0;
+	virtual void ResetSource(UTexture& Texture) = 0;
+	/** Fills the source of Texture with the TileSizeX x TileSizeY tiles of TiledTexture's source, one tile per slice. Returns false if there is nothing to fill it with. */
+	virtual bool InitVolumeSourceFromTiles(UTexture& Texture, UTexture& TiledTexture, int32 TileSizeX, int32 TileSizeY, int32 MaxNumSlices) = 0;
 #endif
 
 protected:
