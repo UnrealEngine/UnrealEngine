@@ -58,10 +58,10 @@ struct FSnapshot : public FJsonSerializable
 	FString CreatedBy;
 	FString CreatedById;
 	FDateTime CreatedAt;
-	int64 Sequence;
-	int64 Size;
-	int64 PromotedFromSequence;
-	bool bIsSkipped;
+	int64 Sequence = 0;
+	int64 Size = 0;
+	int64 PromotedFromSequence = 0;
+	bool bIsSkipped = false;
 
 	FString BranchId;				// Unused by Skein so not part of the Json schema.
 
