@@ -119,7 +119,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	MeshPartition::USimpleWriteModifier* ModifierComponent = UE::MeshPartition::Utils::GetPCGManagedMegaMeshModifier<MeshPartition::USimpleWriteModifier>(
 		ResourceParams, Context->bNeedToReinitialize);
-	if (!ensure(ModifierComponent))
+	if (!ModifierComponent)
 	{
 		return true;
 	}

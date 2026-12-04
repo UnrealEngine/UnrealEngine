@@ -270,7 +270,7 @@ bool FPCGTexturePatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InCont
 		}
 
 		IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-		if (!ExecutionSource || !Context->GetTypedExecutionTarget<AActor>())
+		if (!ExecutionSource)
 		{
 			return true;
 		}
@@ -304,7 +304,7 @@ bool FPCGTexturePatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InCont
 
 		bool bModifierWasReset = false;
 		UInstancedTexturePatchModifier* Modifier = Utils::GetPCGManagedMegaMeshModifier<UInstancedTexturePatchModifier>(ResourceParams, bModifierWasReset);
-		if (!ensure(Modifier))
+		if (!Modifier)
 		{
 			return true;
 		}

@@ -156,11 +156,18 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 		return nullptr;
 	}
 
-	AActor* PCGActor = InParams.PCGContext->GetTypedExecutionTarget<AActor>();
 	IPCGGraphExecutionSource* ExecutionSource = InParams.PCGContext->ExecutionSource.Get();
 	const UPCGSettings* Settings = InParams.PCGContext->GetInputSettings<UPCGSettings>();
-	if (!ensure(PCGActor && ExecutionSource && Settings))
+	if (!ensure(ExecutionSource && Settings))
 	{
+		return nullptr;
+	}
+
+	// The modifier is a component, so it can only be created on an actor. Other targets are a graph setup problem and not a code error.
+	AActor* PCGActor = InParams.PCGContext->GetTypedExecutionTarget<AActor>();
+	if (!PCGActor)
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("ModifierNeedsActorTarget", "Mesh Partition modifier nodes need an execution target that is an actor, because the modifier component is created on that actor."), InParams.PCGContext);
 		return nullptr;
 	}
 

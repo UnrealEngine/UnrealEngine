@@ -76,8 +76,7 @@ bool FPCGPatchInstanceSpawnerElement::PrepareDataInternal(FPCGContext* InContext
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 	
 	const MeshPartition::UPCGPatchInstanceSpawnerSettings* Settings = Context->GetInputSettings<MeshPartition::UPCGPatchInstanceSpawnerSettings>();
-	AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
-	if (!ensure(Settings && TargetActor))
+	if (!ensure(Settings))
 	{
 		return true;
 	}
@@ -88,14 +87,17 @@ bool FPCGPatchInstanceSpawnerElement::PrepareDataInternal(FPCGContext* InContext
 
 	// #todo: The affected mega mesh should be passed through the pcg graph or autodetected if none is found.
 	// Simply picking the first random one in the map is not a good solution.
-	if (auto It = TActorIterator<AMeshPartition>(TargetActor->GetWorld()); It)
+	if (UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld())
 	{
-		ResourceParams.MegaMesh = *It;
+		if (auto It = TActorIterator<AMeshPartition>(World); It)
+		{
+			ResourceParams.MegaMesh = *It;
+		}
 	}
 
 	bool bComponentWasReset = false;
 	MeshPartition::UInstancedPatchModifier* Modifier = MeshPartition::Utils::GetPCGManagedMegaMeshModifier<MeshPartition::UInstancedPatchModifier>(ResourceParams, bComponentWasReset);
-	if (!ensure(Modifier))
+	if (!Modifier)
 	{
 		return true;
 	}
@@ -135,20 +137,11 @@ bool FPCGPatchInstanceSpawnerElement::PrepareDataInternal(FPCGContext* InContext
 				return EPCGTimeSliceInitResult::AbortExecution;
 			}
 
-			AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
-	
-			if (!TargetActor)
-			{
-				PCGLog::LogErrorOnGraph(LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData"), Context);
-				return EPCGTimeSliceInitResult::AbortExecution;
-			}
-		
 			if (ExecState.bGenerateOutput)
 			{
 				FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 			}
 		
-			OutState.TargetActor = TargetActor;
 			OutState.PointData = PointData;
 
 			return EPCGTimeSliceInitResult::Success;
@@ -191,7 +184,6 @@ bool FPCGPatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InContext) co
 				return true;
 			}
 			
-			const bool bTargetActorValid = (IterState.TargetActor && IsValid(IterState.TargetActor));
 			if (!ExecState.bSkipDueToReuse)
 			{
 				MeshPartition::UInstancedPatchModifier* PatchModifier = ExecState.Modifier.Get();

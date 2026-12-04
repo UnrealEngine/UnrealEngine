@@ -343,7 +343,7 @@ bool FPCGSculptLayerWriteElement::PrepareDataInternal(FPCGContext* InContext) co
 
 	MeshPartition::UProjectMeshLayersModifier* ModifierComponent = UE::MeshPartition::Utils::GetPCGManagedMegaMeshModifier<MeshPartition::UProjectMeshLayersModifier>(
 		ResourceParams, Context->bNeedToReinitialize);
-	if (!ensure(ModifierComponent))
+	if (!ModifierComponent)
 	{
 		return true;
 	}

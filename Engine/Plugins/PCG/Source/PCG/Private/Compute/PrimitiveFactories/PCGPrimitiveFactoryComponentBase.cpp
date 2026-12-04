@@ -117,6 +117,12 @@ bool FPCGPrimitiveFactoryComponentBase::Create(FPCGContext* InContext)
 		return true;
 	}
 
+	if (!TargetActor)
+	{
+		UE_LOGF(LogPCG, Error, "Component primitive factories require a target actor to attach their components to.");
+		return true;
+	}
+
 	const int32 NumToCreate = FMath::Min(PrimitiveInfos.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
 	while (NumPrimitivesProcessed < NumToCreate)

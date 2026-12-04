@@ -65,8 +65,14 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 	AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
 	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
 
-	if (!IASubsystem || !ContainerHelper.IsValid() || !TargetActor)
+	if (!IASubsystem || !ContainerHelper.IsValid())
 	{
+		return true;
+	}
+
+	if (!TargetActor)
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoActorExecutionTarget", "Spawn Instanced Actors needs an execution target that is an actor, because the instances are added to that actor's level."), Context);
 		return true;
 	}
 

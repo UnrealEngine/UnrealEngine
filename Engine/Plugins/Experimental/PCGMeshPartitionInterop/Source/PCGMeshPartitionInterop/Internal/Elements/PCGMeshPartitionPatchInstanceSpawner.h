@@ -83,7 +83,6 @@ namespace PCGMegaMeshPatchInstanceSpawner
 	
 	struct FIterationContext
 	{
-		AActor* TargetActor = nullptr;
 		const UPCGBasePointData* PointData = nullptr;
 	};
 }

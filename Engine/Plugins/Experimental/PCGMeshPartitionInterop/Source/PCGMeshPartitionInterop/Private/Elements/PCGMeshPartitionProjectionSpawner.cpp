@@ -112,7 +112,7 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 	bool bNeedToAddInstances = true;
 	MeshPartition::UInstancedProjectionModifier* ModifierComponent = UE::MeshPartition::Utils::GetPCGManagedMegaMeshModifier<MeshPartition::UInstancedProjectionModifier>(ResourceParams, bNeedToAddInstances);
-	if (!ensure(ModifierComponent))
+	if (!ModifierComponent)
 	{
 		return true;
 	}

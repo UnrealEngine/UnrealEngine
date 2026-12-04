@@ -369,14 +369,16 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			if (!ExecutionSource->GetExecutionState().GetTarget())
+			// Components can only be added to actors, so a source that runs on anything else has to name its actors through the Target Actor pin.
+			AActor* DefaultTargetActor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
+			if (!DefaultTargetActor)
 			{
-				PCGE_LOG(Error, GraphAndLog, LOCTEXT("DefaultTargetSourceInvalid", "Unable to retrieve the owner of the execution source."));
+				PCGE_LOG(Error, GraphAndLog, LOCTEXT("DefaultTargetNotAnActor", "The execution target is not an actor. Connect the Target Actor pin to choose the actors the components are added to."));
 				continue;
 			}
 
 			// Wrap on the execution source target (in most cases, this will be the owner of the PCG component)
-			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(ExecutionSource->GetExecutionState().GetTarget()));
+			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(DefaultTargetActor));
 			TargetActorKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 		}
 
@@ -489,6 +491,8 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 
 	const EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible;
 
+	int32 NumEntriesWithoutTargetActor = 0;
+
 	for (int32 i = 0; i < NumberOfIterations; ++i)
 	{
 		const int32 StartIndex = i * ChunkSize;
@@ -516,6 +520,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 
 			const FTransform& Transform = TransformsView[j];
 			AActor* TargetActor = TSoftObjectPtr<AActor>(TargetActorsView[j]).Get();
+			if (!TargetActor)
+			{
+				++NumEntriesWithoutTargetActor;
+			}
+
 			const FSoftObjectPath& ClassOrTemplatePath = ComponentsClassOrTemplateView[j];
 
 			TSubclassOf<UActorComponent> ComponentClass;
@@ -612,6 +621,15 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 
 		// Write component reference to accessor
 		OutputComponentAccessor->SetRange<FSoftObjectPath>(ComponentReferencesView, StartIndex, *OutputComponentKeys, Flags);
+	}
+
+	if (NumEntriesWithoutTargetActor > 0)
+	{
+		// The caller has already advanced the index past the input being processed.
+		PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("EntriesWithoutTargetActor", "For input {0}, {1} of {2} entries were skipped because their target actor is not set or not loaded."),
+			Context->CurrentInputIndex - 1,
+			NumEntriesWithoutTargetActor,
+			NumberOfEntries), Context);
 	}
 
 	// Finally add the resource to the component
