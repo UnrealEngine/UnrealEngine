@@ -202,6 +202,13 @@ void AGameplayDebuggerPlayerManager::UpdateAuthReplicators()
 
 void AGameplayDebuggerPlayerManager::RegisterReplicator(AGameplayDebuggerCategoryReplicator& Replicator)
 {
+	// Init keeps the editor world's replicator and its one controller in EditorWorldData;
+	// a PlayerData entry would create a second controller drawing the same HUD on the DebugAI channel
+	if (Replicator.IsEditorWorldReplicator())
+	{
+		return;
+	}
+
 	if (!bInitialized)
 	{
 		PendingRegistrations.Add(&Replicator);
