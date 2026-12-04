@@ -562,7 +562,7 @@ static bool CreateBranchImpl(const FString& InRepositoryRoot, const FString& InB
 		if (!LoreSourceControlHandlers::SwitchBranch(InRepositoryRoot, ParentBranchId))
 		{
 			LoreSourceControlHandlers::DisplaySourceControlOperationNotification(
-				LOCTEXT("SwitchParentBranchError", "Could not create new branch. See logs for details."), SNotificationItem::CS_Fail
+				LOCTEXT("SwitchParentBranchError", "Could not create new branch."), SNotificationItem::CS_Fail
 			);
 			return false;
 		}
