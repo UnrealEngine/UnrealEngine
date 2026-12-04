@@ -14,6 +14,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
+#include <atomic>
+
 /** Controls how package is externally referenced by other plugins and mount points */
 enum class EAssetAccessSpecifier : uint8
 {
@@ -28,6 +30,11 @@ namespace UE::AssetAccessRestrictions
 	namespace Private
 	{
 		UE_INTERNAL COREUOBJECT_API EAssetAccessSpecifier GetDefaultAssetAccessSpecifier(FName PackageName, uint32 PackageFlags);
+
+#if WITH_EDITOR
+		/** Whether any package's access is overridden, so GetAssetAccessSpecifier can return Public inline when none is */
+		UE_INTERNAL extern COREUOBJECT_API std::atomic<bool> GHasPackageAccessSpecifierOverrides;
+#endif
 
 		/** Removes the override of the package's access set through SetPackageAccessSpecifierOverrides, so it doesn't replace an access set on the package */
 		UE_INTERNAL COREUOBJECT_API void RemovePackageAccessSpecifierOverride(FName PackageName);
@@ -50,9 +57,17 @@ namespace UE::AssetAccessRestrictions
 			return EAssetAccessSpecifier::EpicInternal;
 		}
 
+#if WITH_EDITOR
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		return Private::GetDefaultAssetAccessSpecifier(PackageName, PackageFlags);
+		if (Private::GHasPackageAccessSpecifierOverrides.load(std::memory_order_acquire))
+		{
+			return Private::GetDefaultAssetAccessSpecifier(PackageName, PackageFlags);
+		}
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
+#endif
+
+		// Packages saved before access specifiers existed have no access specifier flag, and must remain public
+		return EAssetAccessSpecifier::Public;
 	}
 
 	/**

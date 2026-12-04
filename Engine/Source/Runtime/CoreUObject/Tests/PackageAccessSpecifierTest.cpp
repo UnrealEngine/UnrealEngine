@@ -166,6 +166,46 @@ namespace UE::CoreObject::Private::Tests
 			CHECK(GetAssetDataAccessSpecifier(0, EpicInternalPackageName) == EAssetAccessSpecifier::EpicInternal);
 		}
 
+		SECTION("Many overrides apply to every listed package and to no unlisted one, and clearing them all restores the inline default")
+		{
+			// Enough packages that the lock-free filter in front of the overrides has collisions
+			constexpr int32 NumPackages = 50000;
+			TMap<FName, EAssetAccessSpecifier> ManyOverrides;
+			TMap<FName, EAssetAccessSpecifier> ClearedOverrides;
+			TArray<FName> UnlistedPackageNames;
+			for (int32 Index = 0; Index < NumPackages; ++Index)
+			{
+				const FName ListedPackageName(*FString::Printf(TEXT("/AccessSpecifierTestOverrideMount/Many/Listed%d"), Index));
+				ManyOverrides.Add(ListedPackageName, (Index % 2) ? EAssetAccessSpecifier::Private : EAssetAccessSpecifier::EpicInternal);
+				ClearedOverrides.Add(ListedPackageName, EAssetAccessSpecifier::Public);
+				UnlistedPackageNames.Emplace(*FString::Printf(TEXT("/AccessSpecifierTestOverrideMount/Many/Unlisted%d"), Index));
+			}
+			ON_SCOPE_EXIT
+			{
+				UE::AssetAccessRestrictions::SetPackageAccessSpecifierOverrides(ClearedOverrides);
+			};
+			UE::AssetAccessRestrictions::SetPackageAccessSpecifierOverrides(ManyOverrides);
+
+			int32 NumMismatches = 0;
+			for (const TPair<FName, EAssetAccessSpecifier>& Override : ManyOverrides)
+			{
+				NumMismatches += GetAssetDataAccessSpecifier(0, Override.Key) != Override.Value;
+			}
+			for (const FName ManyUnlistedPackageName : UnlistedPackageNames)
+			{
+				NumMismatches += GetAssetDataAccessSpecifier(0, ManyUnlistedPackageName) != EAssetAccessSpecifier::Public;
+			}
+			CHECK(NumMismatches == 0);
+
+			UE::AssetAccessRestrictions::SetPackageAccessSpecifierOverrides(ClearedOverrides);
+			UE::AssetAccessRestrictions::SetPackageAccessSpecifierOverrides({ { PrivatePackageName, EAssetAccessSpecifier::Public },
+				{ EpicInternalPackageName, EAssetAccessSpecifier::Public } });
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			CHECK_FALSE(UE::AssetAccessRestrictions::Private::GHasPackageAccessSpecifierOverrides.load());
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
+			CHECK(GetAssetDataAccessSpecifier(0, PrivatePackageName) == EAssetAccessSpecifier::Public);
+		}
+
 		SECTION("Formatting writes sorted relative lines that parse back to the same overrides")
 		{
 			Overrides.Add(FName(TEXT("/OtherMount/Package")), EAssetAccessSpecifier::Private);

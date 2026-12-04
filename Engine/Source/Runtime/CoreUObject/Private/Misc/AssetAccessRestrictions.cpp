@@ -31,15 +31,14 @@ TDelegate<bool(FName /*MountPoint*/)> UE::AssetAccessRestrictions::IsMountPointA
 TDelegate<bool(FName, FName)> UE::AssetAccessRestrictions::IsMountPointAllowedToReferencePrivateAssetsFromOverride;
 
 #if WITH_EDITOR
+std::atomic<bool> UE::AssetAccessRestrictions::Private::GHasPackageAccessSpecifierOverrides = false;
+
 namespace UE::AssetAccessRestrictions::Private
 {
 	struct FPackageAccessSpecifierOverrides
 	{
 		UE::FSharedMutex Lock;
 		TMap<FName, EAssetAccessSpecifier> PackageAccessSpecifiers;
-
-		// Lets the common case of no overrides skip the lock
-		std::atomic<bool> bHasOverrides = false;
 	};
 
 	static FPackageAccessSpecifierOverrides& GetPackageAccessSpecifierOverrides()
@@ -48,19 +47,66 @@ namespace UE::AssetAccessRestrictions::Private
 		return Instance;
 	}
 
+	// Lock-free filter of the packages that may have an override, so queries for every other package don't contend for the lock.
+	// Bits are only ever set, so a removed override just costs its package a lookup under the lock.
+	// Two bits per package in 2^21 bits (256 KB) keep false positives around 1% with 100k overrides.
+	static constexpr uint32 OverrideFilterBitsLog2 = 21;
+	static std::atomic<uint64> GOverrideFilter[(1u << OverrideFilterBitsLog2) / 64];
+
+	/** The package name's hash, computed once per query for both the filter and the overrides map */
+	struct FOverrideHash
+	{
+		uint32 Hash;
+		uint32 FilterBits[2];
+
+		explicit FOverrideHash(FName PackageName)
+			: Hash(GetTypeHash(PackageName))
+		{
+			// The second filter bit uses the high bits of a multiplicative rehash, so it is independent of the first
+			FilterBits[0] = Hash & ((1u << OverrideFilterBitsLog2) - 1);
+			FilterBits[1] = (Hash * 0x9E3779B9u) >> (32 - OverrideFilterBitsLog2);
+		}
+	};
+
+	static bool MayHaveOverride(const FOverrideHash& OverrideHash)
+	{
+		for (const uint32 Bit : OverrideHash.FilterBits)
+		{
+			if ((GOverrideFilter[Bit / 64].load(std::memory_order_acquire) & (uint64(1) << (Bit % 64))) == 0)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static void AddToOverrideFilter(const FOverrideHash& OverrideHash)
+	{
+		for (const uint32 Bit : OverrideHash.FilterBits)
+		{
+			GOverrideFilter[Bit / 64].fetch_or(uint64(1) << (Bit % 64), std::memory_order_release);
+		}
+	}
+
 	/** Returns the access that its override gives a package without an access specifier flag, if any */
 	static TOptional<EAssetAccessSpecifier> FindPackageAccessSpecifierOverride(FName PackageName, uint32 PackageFlags)
 	{
 		// Compiled-in and runtime generated packages (eg, generated Verse packages) never get an access specifier flag, and must stay public.
 		// Cooked packages already have the access they were cooked with as a flag, which cooked builds also read, so an override must not contradict it.
-		FPackageAccessSpecifierOverrides& Overrides = GetPackageAccessSpecifierOverrides();
-		if ((PackageFlags & (PKG_CompiledIn | PKG_RuntimeGenerated | PKG_Cooked)) != 0 || !Overrides.bHasOverrides.load(std::memory_order_acquire))
+		if ((PackageFlags & (PKG_CompiledIn | PKG_RuntimeGenerated | PKG_Cooked)) != 0 || !GHasPackageAccessSpecifierOverrides.load(std::memory_order_acquire))
 		{
 			return {};
 		}
 
+		const FOverrideHash OverrideHash(PackageName);
+		if (!MayHaveOverride(OverrideHash))
+		{
+			return {};
+		}
+
+		FPackageAccessSpecifierOverrides& Overrides = GetPackageAccessSpecifierOverrides();
 		UE::TSharedLock ReadLock(Overrides.Lock);
-		if (const EAssetAccessSpecifier* PackageAccessSpecifier = Overrides.PackageAccessSpecifiers.Find(PackageName))
+		if (const EAssetAccessSpecifier* PackageAccessSpecifier = Overrides.PackageAccessSpecifiers.FindByHash(OverrideHash.Hash, PackageName))
 		{
 			return *PackageAccessSpecifier;
 		}
@@ -111,11 +157,13 @@ namespace UE::AssetAccessRestrictions::Private
 				}
 				else
 				{
+					// The filter is updated first, so a query never misses an override that is already in the map
+					AddToOverrideFilter(FOverrideHash(PackageAccessSpecifier.Key));
 					Overrides.PackageAccessSpecifiers.Add(PackageAccessSpecifier.Key, PackageAccessSpecifier.Value);
 				}
 			}
 		}
-		Overrides.bHasOverrides.store(!Overrides.PackageAccessSpecifiers.IsEmpty(), std::memory_order_release);
+		GHasPackageAccessSpecifierOverrides.store(!Overrides.PackageAccessSpecifiers.IsEmpty(), std::memory_order_release);
 #endif // WITH_EDITOR
 	}
 }
@@ -128,12 +176,18 @@ void UE::AssetAccessRestrictions::SetPackageAccessSpecifierOverrides(const TMap<
 void UE::AssetAccessRestrictions::Private::RemovePackageAccessSpecifierOverride(FName PackageName)
 {
 #if WITH_EDITOR
-	FPackageAccessSpecifierOverrides& Overrides = GetPackageAccessSpecifierOverrides();
-	if (Overrides.bHasOverrides.load(std::memory_order_acquire))
+	if (!GHasPackageAccessSpecifierOverrides.load(std::memory_order_acquire))
 	{
+		return;
+	}
+
+	const FOverrideHash OverrideHash(PackageName);
+	if (MayHaveOverride(OverrideHash))
+	{
+		FPackageAccessSpecifierOverrides& Overrides = GetPackageAccessSpecifierOverrides();
 		UE::TUniqueLock WriteLock(Overrides.Lock);
-		Overrides.PackageAccessSpecifiers.Remove(PackageName);
-		Overrides.bHasOverrides.store(!Overrides.PackageAccessSpecifiers.IsEmpty(), std::memory_order_release);
+		Overrides.PackageAccessSpecifiers.RemoveByHash(OverrideHash.Hash, PackageName);
+		GHasPackageAccessSpecifierOverrides.store(!Overrides.PackageAccessSpecifiers.IsEmpty(), std::memory_order_release);
 	}
 #endif // WITH_EDITOR
 }
@@ -658,10 +712,13 @@ UE::AssetAccessRestrictions::EPackageAccessSpecifierOverridesFileResult UE::Asse
 	FString NewText;
 	if (RemovePackageAccessSpecifierOverrides(MountPoint, State->Text, ListedPackageNames, NewText) > 0)
 	{
-		TMap<FName, EAssetAccessSpecifier> RemainingOverrides;
-		TArray<FString> Errors;
-		ParsePackageAccessSpecifierOverrides(MountPoint, NewText, RemainingOverrides, Errors);
-		Result = Private::WritePackageAccessSpecifierOverridesFile(*State, MoveTemp(NewText), !RemainingOverrides.IsEmpty() || !Errors.IsEmpty());
+		// Lines that can't be parsed are kept for the user to fix, so any line that isn't blank or a comment keeps the file
+		bool bHasLines = false;
+		UE::String::ParseLines(NewText, [&bHasLines](FStringView Line)
+		{
+			bHasLines |= !Line.IsEmpty() && !Line.StartsWith(TEXT('#'));
+		}, UE::String::EParseLinesOptions::Trim);
+		Result = Private::WritePackageAccessSpecifierOverridesFile(*State, MoveTemp(NewText), bHasLines);
 		if (Result == EPackageAccessSpecifierOverridesFileResult::Failed)
 		{
 			// Staying listed lets the next save of these packages try again
