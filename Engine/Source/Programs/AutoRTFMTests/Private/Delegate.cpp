@@ -541,3 +541,125 @@ TEST_CASE("Delegate.RemoveAll")
 		REQUIRE(!Delegate.IsBoundToObject(Object));
 	}
 }
+
+namespace
+{
+	struct FSafeDelegateTestTarget
+	{
+		int ClosedCount = 0;
+		int OpenCount = 0;
+
+		AUTORTFM_ENABLE void IncrementEnabled()
+		{
+			++ClosedCount;
+		}
+
+		AUTORTFM_OPEN void IncrementOpen()
+		{
+			++OpenCount;
+		}
+	};
+
+	static int SafeDelegateStaticCount = 0;
+	AUTORTFM_ENABLE static void SafeDelegateStaticEnabled()
+	{
+		++SafeDelegateStaticCount;
+	}
+}
+
+TEST_CASE("Delegate.TransactionallySafePolicy")
+{
+	using FSafeSinglecast = TDelegate<void(), FTransactionallySafeDelegateUserPolicy>;
+	using FSafeMulticast = TMulticastDelegate<void(), FTransactionallySafeDelegateUserPolicy>;
+	using FSafeTSMulticast = TMulticastDelegate<void(), FTransactionallySafeTSDelegateUserPolicy>;
+
+	FSafeDelegateTestTarget Target;
+	SafeDelegateStaticCount = 0;
+
+	FSafeSinglecast Singlecast;
+	Singlecast.BindRaw(&Target, &FSafeDelegateTestTarget::IncrementEnabled);
+
+	FSafeMulticast Multicast;
+	Multicast.AddRaw(&Target, &FSafeDelegateTestTarget::IncrementEnabled);
+	Multicast.AddStatic(&SafeDelegateStaticEnabled);
+	Multicast.AddLambda([&Target] AUTORTFM_ENABLE
+	{
+		++Target.ClosedCount;
+	});
+
+	FSafeTSMulticast TSMulticast;
+	TSMulticast.AddRaw(&Target, &FSafeDelegateTestTarget::IncrementOpen);
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		Singlecast.Execute();
+		Multicast.Broadcast();
+		TSMulticast.Broadcast();
+	});
+
+	REQUIRE(Target.ClosedCount == 3);
+	// Commit can retry, and open increments survive each aborted attempt.
+	REQUIRE(Target.OpenCount >= 1);
+	REQUIRE(SafeDelegateStaticCount == 1);
+
+	const int OpenCountAfterCommit = Target.OpenCount;
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		Singlecast.Execute();
+		Multicast.Broadcast();
+		AutoRTFM::AbortTransaction();
+	});
+
+	REQUIRE(Target.ClosedCount == 3);
+	REQUIRE(Target.OpenCount == OpenCountAfterCommit);
+	REQUIRE(SafeDelegateStaticCount == 1);
+}
+
+// To run this compile-fail test, define UE_TEST_SAFE_DELEGATE_BINDING_DIAGNOSTICS
+// and compile this file with AutoRTFM enabled. EpicClang must reject every binding below.
+#if UE_AUTORTFM_ENABLED && defined(UE_TEST_SAFE_DELEGATE_BINDING_DIAGNOSTICS)
+namespace
+{
+	AUTORTFM_DISABLE void SafeDelegateStaticDisabled() {}
+
+	struct FSafeDelegateDisabledTarget
+	{
+		AUTORTFM_DISABLE void MethodDisabled() {}
+	};
+
+	struct FSafeDelegateDisabledPayload
+	{
+		FSafeDelegateDisabledPayload() = default;
+		AUTORTFM_DISABLE FSafeDelegateDisabledPayload(const FSafeDelegateDisabledPayload&) {}
+	};
+
+	AUTORTFM_ENABLE static void SafeDelegateWithPayload(FSafeDelegateDisabledPayload) {}
+
+	void VerifySafeDelegateBindingsRejected(
+		FSafeDelegateDisabledTarget* Target,
+		UMyAutoRTFMTestObject* TestObject,
+		void (*OpaqueFn)(),
+		void (FSafeDelegateDisabledTarget::*OpaqueMethod)())
+	{
+		using FSafeSinglecast = TDelegate<void(), FTransactionallySafeDelegateUserPolicy>;
+		FSafeSinglecast Singlecast;
+		TMulticastDelegate<void(), FTransactionallySafeDelegateUserPolicy> Multicast;
+
+		Singlecast.BindStatic(&SafeDelegateStaticDisabled);
+		Singlecast.BindStatic(nullptr);
+		Singlecast.BindStatic(OpaqueFn);
+		Singlecast.BindStatic(&SafeDelegateWithPayload, FSafeDelegateDisabledPayload{});
+		Singlecast.BindRaw(Target, &FSafeDelegateDisabledTarget::MethodDisabled);
+		Singlecast.BindRaw(Target, OpaqueMethod);
+		Singlecast.BindLambda([] AUTORTFM_DISABLE {});
+		Singlecast.BindUFunction(TestObject, NAME_None);
+		(void)FSafeSinglecast::CreateUFunction(TestObject, NAME_None);
+
+		Multicast.AddStatic(&SafeDelegateStaticDisabled);
+		Multicast.AddRaw(Target, &FSafeDelegateDisabledTarget::MethodDisabled);
+		Multicast.AddLambda([] AUTORTFM_DISABLE {});
+		Multicast.AddUFunction(TestObject, NAME_None);
+	}
+}
+#endif

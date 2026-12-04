@@ -86,6 +86,14 @@ struct FTransactionallyUnsafeDelegateUserPolicy : FDefaultDelegateUserPolicy
 	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallyUnsafeDelegateUserPolicy>;
 };
 
+// In AutoRTFM builds, this policy requires bindings to come from instrumented
+// modules and the compiler to verify that each callable is not AutoRTFM-disabled.
+// UFunction bindings are unavailable because their targets are resolved by name.
+struct FTransactionallySafeDelegateUserPolicy : FDefaultDelegateUserPolicy
+{
+	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallySafeDelegateUserPolicy>;
+};
+
 // thread-safe version
 struct FDefaultTSDelegateUserPolicy
 {
@@ -97,6 +105,20 @@ struct FDefaultTSDelegateUserPolicy
 	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
 	using FMulticastDelegateExtras = TMulticastDelegateBase<FDefaultTSDelegateUserPolicy>;
 };
+
+// Thread-safe version of FTransactionallySafeDelegateUserPolicy.
+struct FTransactionallySafeTSDelegateUserPolicy : FDefaultTSDelegateUserPolicy
+{
+	using FMulticastDelegateExtras = TMulticastDelegateBase<FTransactionallySafeTSDelegateUserPolicy>;
+};
+
+namespace UE::Delegates::Private
+{
+	template <typename UserPolicy>
+	inline constexpr bool bIsTransactionallySafeUserPolicy =
+		std::is_base_of_v<FTransactionallySafeDelegateUserPolicy, UserPolicy> ||
+		std::is_base_of_v<FTransactionallySafeTSDelegateUserPolicy, UserPolicy>;
+}
 
 // not thread-safe version, no race detection. used primarily for deprecated unsafe delegates that must be kept running for backward compatibility
 struct FNotThreadSafeNotCheckedDelegateUserPolicy

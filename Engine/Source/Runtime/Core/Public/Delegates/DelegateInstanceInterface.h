@@ -5,6 +5,7 @@
 // IWYU pragma: begin_exports
 
 #include "AutoRTFM/Defines.h"
+#include "Delegates/DelegateBase.h"
 #include "Delegates/DelegateSettings.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -46,6 +47,18 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE UE_DELEGATE_LTO_VISIBILITY IBaseDelegateIns
 	 * @return  Returns true if the function was executed
 	 */
 	// NOTE: Currently only delegates with no return value support ExecuteIfSafe()
+	virtual bool ExecuteIfSafe(ArgTypes...) const = 0;
+};
+
+// Transactionally safe delegate instances cannot override CreateCopy, Execute, or ExecuteIfSafe
+// with AutoRTFM-disabled implementations. This also rules out overrides that would be inferred
+// as disabled because they copy a bound payload.
+template <typename RetType, typename... ArgTypes, typename UserPolicy>
+	requires UE::Delegates::Private::bIsTransactionallySafeUserPolicy<UserPolicy>
+struct UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
+{
+	virtual void CreateCopy(const FPrivateDelegateAllocation& Target) const = 0;
+	virtual RetType Execute(ArgTypes...) const = 0;
 	virtual bool ExecuteIfSafe(ArgTypes...) const = 0;
 };
 

@@ -104,7 +104,7 @@ typedef TArray<TWeakObjectPtr<APhysicsVolume> >::TConstIterator FConstPhysicsVol
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogSpawn, Warning, All);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActorSpawned, AActor*);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnActorDestroyed, AActor*);
+using FOnActorDestroyed = TMulticastDelegate<void(AActor*), FTransactionallySafeDelegateUserPolicy>;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostRegisterAllActorComponents, AActor*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreUnregisterAllActorComponents, AActor*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActorRemovedFromWorld, AActor*);
