@@ -274,6 +274,26 @@ public:
 	const FString UrlUnixSocketHttpTests() const { return "http://localhost/webtests/unixsockettests"; }
 	const FString UrlPostEchoBody() const { return FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }); }
 
+	/**
+	 * Measures how fast this device downloads from the web server, so a test can size a download to the connection.
+	 * The first call blocks while it downloads from the web server and ticks the http manager, so call it before the test
+	 * starts its own requests or threads. It fails the test when a download fails. The result is cached once measured.
+	 *
+	 * @return The download speed in bytes per second, never 0
+	 */
+	uint64 GetDownloadBytesPerSecond();
+
+	/**
+	 * Sizes the chunks of downloads that a test abandons. Data already in transit for an abandoned download keeps a slow
+	 * device connection busy and starves the requests of the tests that follow, so the downloads together are sized to
+	 * what the connection moves in a few seconds.
+	 *
+	 * @param TotalChunks The number of chunks in all the downloads together
+	 * @param MaxChunkSize The chunk size to use when the connection is fast enough for it
+	 * @return The chunk size in bytes
+	 */
+	uint32 GetAbandonedDownloadChunkSize(uint32 TotalChunks, uint32 MaxChunkSize);
+
 	FWebTestSettings Settings;
 	FString WebServerUnixSocket;
 	FMockHttpModule* HttpModule = nullptr;

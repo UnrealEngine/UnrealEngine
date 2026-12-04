@@ -396,6 +396,15 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requ
 	CVarHttpDurationInQueueToWarnInSeconds->Set(MAX_int32);
 	ON_SCOPE_EXIT { CVarHttpDurationInQueueToWarnInSeconds->Set(OldQueueWarnThreshold); };
 
+	// On a slow connection the large responses already downloading starve later TLS handshakes until the remote host drops them,
+	// so the requests in flight are limited by the measured speed. The speed to the web server stands in for the speed to these hosts.
+	const int32 OldMaxConcurrentRequests = CVarHttpMaxConcurrentRequests.GetValueOnAnyThread();
+	const uint64 BytesPerSecondPerRequest = 128 * 1024;
+	const int32 MinConcurrentRequests = 4;
+	const int32 ConcurrentRequestsForSpeed = static_cast<int32>(FMath::Min<uint64>(GetDownloadBytesPerSecond() / BytesPerSecondPerRequest, MAX_int32));
+	CVarHttpMaxConcurrentRequests->Set(FMath::Min(OldMaxConcurrentRequests, FMath::Max(ConcurrentRequestsForSpeed, MinConcurrentRequests)));
+	ON_SCOPE_EXIT { CVarHttpMaxConcurrentRequests->Set(OldMaxConcurrentRequests); };
+
 	TArray<FString> Urls{
 		TEXT("https://www.unrealengine.com/"),
 		TEXT("https://www.epicgames.com/"),
@@ -441,6 +450,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requ
 			HttpRequest->ProcessRequest();
 		}
 	}
+
+	// The limits set above have to last until the requests complete, which otherwise happens when the fixture is destroyed.
+	WaitUntilAllHttpRequestsComplete();
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error through CVar", HTTP_TAG)
@@ -999,12 +1011,17 @@ public:
 
 TEST_CASE_METHOD(FInvalidateDelegateShutdownFixture, "Shutdown http module without issue when there are ongoing download http requests", HTTP_TAG)
 {
+	// The shutdown abandons these downloads.
+	const uint32 NumRequests = 10;
+	const uint32 Chunks = 10;
+	const uint32 ChunkSize = GetAbandonedDownloadChunkSize(NumRequests * Chunks, 1024 * 1024);
+
 	DisableWarningsInThisTest();
 
-	for (int32 i = 0; i < 10; ++i)
+	for (uint32 i = 0; i < NumRequests; ++i)
 	{
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule->CreateRequest();
-		HttpRequest->SetURL(UrlStreamDownload(10, 1024*1024));
+		HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
 		FHttpRequestStreamDelegateV2 Delegate;
 		Delegate.BindThreadSafeSP(UserStreamingInstance.ToSharedRef(), &FUserStreamingClass::OnReceivedData);
 		CHECK(HttpRequest->SetResponseBodyReceiveStreamDelegateV2(Delegate));
@@ -1019,6 +1036,7 @@ TEST_CASE_METHOD(FInvalidateDelegateShutdownFixture, "Shutdown http module witho
 	{
 		FPlatformProcess::Sleep(0.001f);
 	}
+	CHECK(*UserStreamingInstance->TotalBytesReceived < static_cast<int64>(NumRequests) * Chunks * ChunkSize);
 
 	HttpModule->GetHttpManager().Tick(0.1f);
 }
@@ -1794,7 +1812,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request total timeout with
 		}
 	}
 
-	HttpRequest->SetURL(UrlStreamDownload(4/*Chunks*/, HTTP_TEST_TIMEOUT_CHUNK_SIZE, 2/*ChunkLatency*/)); // Needs 8s to complete
+	HttpRequest->SetURL(UrlStreamDownload(8/*Chunks*/, HTTP_TEST_TIMEOUT_CHUNK_SIZE, 1/*ChunkLatency*/)); // Needs 8s to complete
 	HttpRequest->SetVerb(TEXT("GET"));
 
 	const double StartTime = FPlatformTime::Seconds();
@@ -3349,12 +3367,12 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Dead lock test by retrying requ
 class FThreadedBatchRequestsFixture : public FWaitThreadedHttpFixture
 {
 public:
-	void LaunchBatchRequests(uint32 BatchSize)
+	void LaunchBatchRequests(uint32 BatchSize, uint32 Chunks, uint32 ChunkSize)
 	{
 		for (uint32 i = 0; i < BatchSize; ++i)
 		{
 			TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
-			HttpRequest->SetURL(UrlStreamDownload(3, 1024*1024));
+			HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
 			HttpRequest->SetVerb(TEXT("GET"));
 			HttpRequest->ProcessRequest();
 		}
@@ -3375,15 +3393,21 @@ public:
 
 TEST_CASE_METHOD(FThreadedBatchRequestsFixture, "Retry manager and http manager is thread safe for flushing", HTTP_TAG)
 {
+	// A flush can give up on downloads that are still running, which abandons them.
+	const uint32 NumBatches = 2;
+	const uint32 BatchSize = 10;
+	const uint32 Chunks = 3;
+	const uint32 ChunkSize = GetAbandonedDownloadChunkSize(NumBatches * BatchSize * Chunks, 1024 * 1024);
+
 	DisableWarningsInThisTest();
 
-	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this]() {
-		LaunchBatchRequests(10);
+	ThreadedHttpRunnable.OnRunFromThread().BindLambda([this, BatchSize, Chunks, ChunkSize]() {
+		LaunchBatchRequests(BatchSize, Chunks, ChunkSize);
 		BlockUntilFlushed();
 	});
 	ThreadedHttpRunnable.StartTestHttpThread(false/*bBlockGameThread*/);
 
-	LaunchBatchRequests(10);
+	LaunchBatchRequests(BatchSize, Chunks, ChunkSize);
 	BlockUntilFlushed();
 }
 
