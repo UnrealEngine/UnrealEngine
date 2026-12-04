@@ -91,11 +91,14 @@ FArchive& operator<<(FArchive& Ar,FModelVertexBuffer& B)
 #if WITH_EDITOR
 void UpdateHash(FBlake3& Builder, const FModelVertexBuffer& B)
 {
-	if (!B.Vertices.IsEmpty())
+	// FModelVertex has uninitialized padding before the 16 byte aligned TangentZ, so the members are hashed one by one
+	for (const FModelVertex& Vertex : B.Vertices)
 	{
-		static_assert(alignof(FModelVertex) <= 1 || sizeof(FModelVertex) % alignof(FModelVertex) == 0, "We rely on zero padding in arrays");
-		checkf(B.Vertices.Num() < 2 || (int64)&B.Vertices[1] - (int64)&B.Vertices[0] == sizeof(B.Vertices[0]), TEXT("We rely on zero padding in arrays"));
-		Builder.Update(B.Vertices.GetData(), B.Vertices.Num() * sizeof(B.Vertices[0]));
+		Builder.Update(&Vertex.Position, sizeof(Vertex.Position));
+		Builder.Update(&Vertex.TangentX, sizeof(Vertex.TangentX));
+		Builder.Update(&Vertex.TangentZ, sizeof(Vertex.TangentZ));
+		Builder.Update(&Vertex.TexCoord, sizeof(Vertex.TexCoord));
+		Builder.Update(&Vertex.ShadowTexCoord, sizeof(Vertex.ShadowTexCoord));
 	}
 	// B.Buffers - Not needed, transient runtime rendering 
 }
@@ -774,7 +777,7 @@ private:
 public:
 	// Helper functions for LightMap Density view mode
 	/**
-	 *	Get the number of entires in the Elements array.
+	 *	Get the number of entries in the Elements array.
 	 *
 	 *	@return	int32		The number of entries in the array.
 	 */
