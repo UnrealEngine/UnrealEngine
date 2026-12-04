@@ -7,6 +7,15 @@
 
 struct FShaderHash;
 
+/**
+ * Precompiled shader cache of one shader library (see PrecompiledShaderCache.h), owned by the RHI that created it.
+ * Shaders created from the library keep a reference, so the cache stays alive as long as they do, also after the
+ * library closed. Opaque here: only the RHI that created it knows the concrete type.
+ */
+class FRHIPrecompiledShaderCache : public FRefCountedObject
+{
+};
+
 //
 // Shader Library
 //
@@ -61,6 +70,9 @@ public:
 
 	/** Called prior to Teardown(), giving subclasses a chance to perform additional cleanup. */
 	virtual void OnCloseShaderCode() {}
+
+	/** Precompiled shader cache for the shaders of this library, null when the RHI uses none for it. */
+	virtual TRefCountPtr<FRHIPrecompiledShaderCache> GetPrecompiledShaderCache() const { return nullptr; }
 
 protected:
 	EShaderPlatform Platform;

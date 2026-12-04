@@ -6,6 +6,7 @@
 
 #include "D3D12Shaders.h"
 #include "D3D12RHIPrivate.h"
+#include "D3D12ExplicitPSDB.h"
 #include "RHICoreShader.h"
 
 // We don't store EntryPoint name in all shader types to avoid memory bloat.
@@ -371,8 +372,8 @@ static TRefCountPtr<ID3D12StateObject> CreatePartialProgramStateObject(
 	PartialDesc.NumSubobjects = NumPartialSubobjects;
 	PartialDesc.ppSubobjects  = PartialSubobjects;
 
+	ID3D12ShaderCacheSession1* const PSDBSession = GetExplicitPSDBSessionForShader(Adapter, &Shader);
 #if D3D12RHI_USE_EXPLICIT_PSDBS
-	ID3D12ShaderCacheSession1* const PSDBSession = Adapter.GetExplicitPSDBSession();
 	const D3D12_SHADER_CACHE_SESSION_SUBOBJECT_DESC PSDBDesc = { PSDBSession, D3D12_SHADER_CACHE_SESSION_SUBOBJECT_FLAG_NONE };
 	if (PSDBSession != nullptr)
 	{
@@ -406,6 +407,8 @@ static TRefCountPtr<ID3D12StateObject> CreatePartialProgramStateObject(
 		StateObject->SetName(ProgramName);
 #endif
 	}
+
+	NoteExplicitPSDBUse(&Shader, PSDBSession);
 
 	return StateObject;
 }
@@ -489,12 +492,25 @@ ID3D12StateObject* GetOrCreatePartialStateObject(FD3D12ShaderData& Shader, EShad
 
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
+// Only shaders whose driver objects are built from the shader alone (compute PSOs, partial program collections)
+// take their library's PSDB; graphics PSOs and linked programs use the default one.
+static void SetPrecompiledShaderCache(FD3D12ShaderData& Shader, const FRHICreateShaderDesc& CreateShaderDesc)
+{
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	if (CreateShaderDesc.Library != nullptr)
+	{
+		Shader.PrecompiledShaderCache = CreateShaderDesc.Library->GetPrecompiledShaderCache();
+	}
+#endif
+}
+
 FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	FD3D12VertexShader* Shader = InitStandardShader(new FD3D12VertexShader(), CreateShaderDesc.Code);
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
+		SetPrecompiledShaderCache(*Shader, CreateShaderDesc);
 	}
 	return Shader;
 }
@@ -505,6 +521,7 @@ FMeshShaderRHIRef FD3D12DynamicRHI::RHICreateMeshShader(const FRHICreateShaderDe
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
+		SetPrecompiledShaderCache(*Shader, CreateShaderDesc);
 	}
 	return Shader;
 }
@@ -520,6 +537,7 @@ FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShader
 	if (Shader)
 	{
 		Shader->PipelineUsage = CreateShaderDesc.PipelineUsage;
+		SetPrecompiledShaderCache(*Shader, CreateShaderDesc);
 	}
 	return Shader;
 }
@@ -536,6 +554,7 @@ FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(const FRHICreateSh
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);
 		Shader->SetNoDerivativeOps(EnumHasAnyFlags(Shader->ResourceCounts.UsageFlags, EShaderResourceUsageFlags::NoDerivativeOps));
+		SetPrecompiledShaderCache(*Shader, CreateShaderDesc);
 	}
 
 	return Shader;
