@@ -353,11 +353,15 @@ void SWidgetDetailsView::ClearFocusIfOwned()
 	if ( !bIsReentrant )
 	{
 		bIsReentrant = true;
-		// When the selection is changed, we may be potentially actively editing a property,
-		// if this occurs we need need to immediately clear keyboard focus
-		if ( FSlateApplication::Get().HasFocusedDescendants(AsShared()) )
+		// Not while an undo or redo is applied: the commit on focus loss cannot be transacted then, so the edit is dropped with the rebuilt details instead
+		if ( !GIsTransacting )
 		{
-			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
+			// When the selection is changed, we may be potentially actively editing a property,
+			// if this occurs we need to immediately clear keyboard focus
+			if ( FSlateApplication::Get().HasFocusedDescendants(AsShared()) )
+			{
+				FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
+			}
 		}
 		bIsReentrant = false;
 	}
