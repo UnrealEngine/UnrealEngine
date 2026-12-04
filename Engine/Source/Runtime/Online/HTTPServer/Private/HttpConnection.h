@@ -311,9 +311,6 @@ private:
 	/** Whether the request being answered is a HEAD request, whose BodyStream responses send their Content-Length but no body. */
 	bool bIsHeadRequest = false;
 
-	/** The duration (seconds) at which connections are forcefully timed out */
-	static constexpr float ConnectionTimeout = 5.0f;
-
 	/** The duration (seconds) at which idle keep-alive connections are forcefully timed out */
 	static constexpr float ConnectionKeepAliveTimeout = 15.0f;
 

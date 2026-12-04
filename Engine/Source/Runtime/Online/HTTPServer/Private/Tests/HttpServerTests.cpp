@@ -16,6 +16,7 @@
 #include "HttpRequestHandlerIterator.h"
 #include "HttpConnectionResponseWriteContext.h"
 #include "HttpConnection.h"
+#include "HttpServerConfig.h"
 #include "HttpRouter.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
@@ -1093,13 +1094,16 @@ bool FHttpServerStreamingQueueBackpressureTest::RunTest(const FString& Parameter
 	TArray<uint8> SecondChunk;
 	SecondChunk.Init('b', ChunkSize);
 	Queue->Enqueue(MoveTemp(SecondChunk));
-	for (int32 Index = 0; Index < 100; ++Index)
+	const float ConnectionTimeoutSeconds = FHttpServerConfig::GetConnectionConfig().ConnectionTimeoutSeconds;
+	const float StalledTickSeconds = 0.25f;
+	const int32 NumStalledTicks = FMath::CeilToInt32(ConnectionTimeoutSeconds / StalledTickSeconds) + 4;
+	for (int32 Index = 0; Index < NumStalledTicks; ++Index)
 	{
-		TestEqual(TEXT("Backpressure keeps the response open"), WriteContext.WriteStream(0.25f), EHttpConnectionContextState::Continue);
+		TestEqual(TEXT("Backpressure keeps the response open"), WriteContext.WriteStream(StalledTickSeconds), EHttpConnectionContextState::Continue);
 	}
 	TestFalse(TEXT("The writer leaves the next chunk queued while the body is blocked"), Queue->IsEmpty());
 	TestTrue(TEXT("The body holds at most one framed chunk"), RetainedResponse->Body.Num() <= ChunkSize + 32);
-	TestTrue(TEXT("An open producer does not suppress a stalled socket timeout"), WriteContext.GetElapsedIdleTime() > 5.0f);
+	TestTrue(TEXT("An open producer does not suppress a stalled socket timeout"), WriteContext.GetElapsedIdleTime() > ConnectionTimeoutSeconds);
 	return true;
 }
 
@@ -1247,7 +1251,8 @@ bool FHttpServerStreamingQueueConnectionLifetimeTest::RunTest(const FString& Par
 		}
 		TestTrue(TEXT("The streaming handler starts"), bHandlerInvoked);
 		TestEqual(TEXT("The connection waits in Writing"), Connection->GetState(), EHttpConnectionState::Writing);
-		for (int32 Index = 0; Index < 10 && Connection->GetState() != EHttpConnectionState::Destroyed; ++Index)
+		const int32 NumIdleTicksPastWriteTimeout = FMath::CeilToInt32(FHttpServerConfig::GetConnectionConfig().ConnectionTimeoutSeconds) + 5;
+		for (int32 Index = 0; Index < NumIdleTicksPastWriteTimeout && Connection->GetState() != EHttpConnectionState::Destroyed; ++Index)
 		{
 			Connection->Tick(1.0f);
 		}
@@ -1272,7 +1277,9 @@ bool FHttpServerStreamingQueueConnectionLifetimeTest::RunTest(const FString& Par
 			Sockets.SocketSubsystem->DestroySocket(Sockets.ClientSocket);
 			Sockets.ClientSocket = nullptr;
 		}
-		for (int32 Index = 0; Index < 1000 && Connection->GetState() != EHttpConnectionState::Destroyed; ++Index)
+		// The stalled socket is destroyed only once it has made no progress for the whole write timeout, on top of the ticks it takes to fill the socket.
+		const int32 MaxTicks = 1000 + FMath::CeilToInt32(FHttpServerConfig::GetConnectionConfig().ConnectionTimeoutSeconds / 0.25f);
+		for (int32 Index = 0; Index < MaxTicks && Connection->GetState() != EHttpConnectionState::Destroyed; ++Index)
 		{
 			if ((Scenario == EQueueLifetimeScenario::SocketStalled || Scenario == EQueueLifetimeScenario::ClientClosedWhileSending) && Queue->IsEmpty())
 			{

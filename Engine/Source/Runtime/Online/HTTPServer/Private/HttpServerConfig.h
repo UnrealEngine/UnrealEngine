@@ -25,6 +25,8 @@ struct FHttpServerConnectionConfig
 {
 	/** Time in milliseconds to wait for data to be available when ticking the connection. */
 	float BeginReadWaitTimeMS = 1;
+	/** Time in seconds a connection may wait on its socket to read more of a request, or to take pending response bytes, before it is closed. A streaming response waiting on its producer does not count. Must be finite and above zero. */
+	float ConnectionTimeoutSeconds = 30.0f;
 };
 
 struct FHttpServerConfig

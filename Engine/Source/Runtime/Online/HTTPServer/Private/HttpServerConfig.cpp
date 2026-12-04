@@ -116,8 +116,25 @@ const FHttpServerConnectionConfig FHttpServerConfig::GetConnectionConfig()
 
 	if (bConnectionsCacheDirty)
 	{
-		// Apply default ini configuration
+		// Start from the defaults, so a key removed from the ini since the last read stops applying.
+		CacheConnectionConfig = FHttpServerConnectionConfig();
 		GConfig->GetFloat(*IniSectionNameHTTPServerConnections, TEXT("BeginReadWaitTimeMS"), CacheConnectionConfig.BeginReadWaitTimeMS, GEngineIni);
+
+		float ConnectionTimeoutSeconds = 0.0f;
+		if (GConfig->GetFloat(*IniSectionNameHTTPServerConnections, TEXT("ConnectionTimeoutSeconds"), ConnectionTimeoutSeconds, GEngineIni))
+		{
+			// A timeout of zero or less would close every read or write that does not finish within one tick, and one that
+			// overflowed to infinity would never close a stalled connection.
+			if (ConnectionTimeoutSeconds > 0.0f && FMath::IsFinite(ConnectionTimeoutSeconds))
+			{
+				CacheConnectionConfig.ConnectionTimeoutSeconds = ConnectionTimeoutSeconds;
+			}
+			else
+			{
+				UE_LOGF(LogHttpServerConfig, Warning, "Ignoring ConnectionTimeoutSeconds=%f in [%ls], it must be a finite value above zero. Using %f.",
+					ConnectionTimeoutSeconds, *IniSectionNameHTTPServerConnections, CacheConnectionConfig.ConnectionTimeoutSeconds);
+			}
+		}
 		bConnectionsCacheDirty = false;
 	}
 

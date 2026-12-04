@@ -41,7 +41,7 @@ void FHttpConnection::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_Tick);
 	const float AwaitReadTimeout = bKeepAlive ?
-		ConnectionKeepAliveTimeout : ConnectionTimeout;
+		ConnectionKeepAliveTimeout : Config.ConnectionTimeoutSeconds;
 
 	// Each state makes progress before it checks its timeout, because the idle clocks only advance inside that progress, so a check made first acts one tick late and closes a connection that became ready during that extra tick, with a reset when request bytes were already buffered.
 	switch (State)
@@ -56,7 +56,7 @@ void FHttpConnection::Tick(float DeltaTime)
 
 	case EHttpConnectionState::Reading:
 		ContinueRead(DeltaTime);
-		if (State == EHttpConnectionState::Reading && ReadContext.GetElapsedIdleTime() > ConnectionTimeout)
+		if (State == EHttpConnectionState::Reading && ReadContext.GetElapsedIdleTime() > Config.ConnectionTimeoutSeconds)
 		{
 			Destroy(EConnectionDestroyReason::ReadTimeout);
 		}
@@ -72,7 +72,7 @@ void FHttpConnection::Tick(float DeltaTime)
 
 	case EHttpConnectionState::Writing:
 		ContinueWrite(DeltaTime);
-		if (State == EHttpConnectionState::Writing && WriteContext.GetElapsedIdleTime() > ConnectionTimeout)
+		if (State == EHttpConnectionState::Writing && WriteContext.GetElapsedIdleTime() > Config.ConnectionTimeoutSeconds)
 		{
 			Destroy(EConnectionDestroyReason::WriteTimeout);
 		}
@@ -518,10 +518,10 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 		// `ReadContext` and `WriteContext` keep their own copies of this pointer, so every entry into them stays state-gated behind `Destroyed`.
 		Socket = nullptr;
 
-		if (Reason == EConnectionDestroyReason::ClientDisconnect)
+		if (Reason == EConnectionDestroyReason::ClientDisconnect || Reason == EConnectionDestroyReason::ReadTimeout || Reason == EConnectionDestroyReason::WriteTimeout)
 		{
-			// Handler authors need to identify disconnects that abandon an outstanding response.
-			UE_LOGF(LogHttpConnection, Log, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+			// Handler authors need to identify disconnects that abandon an outstanding response, and a timeout that cuts a request or response short is otherwise invisible on the server.
+			UE_LOGF(LogHttpConnection, Log, "ConnectionDestroyed, Reason: %ls\t [%d][%u]-%u", LexToString(Reason), OriginPort, ConnectionId, LastRequestNumber);
 		}
 		else
 		{

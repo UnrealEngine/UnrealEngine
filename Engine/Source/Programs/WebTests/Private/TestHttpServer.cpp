@@ -9,6 +9,7 @@
 #include "HttpConstants.h"
 #include "HttpConnection.h"
 #include "HttpRouter.h"
+#include "HttpServerConfig.h"
 #include "catch2/generators/catch_generators.hpp"
 #include "HttpPath.h"
 #include "HttpRouteHandle.h"
@@ -1943,6 +1944,12 @@ namespace ConnectionTimeoutTestHelpers
 {
 	static const TCHAR* const KeepAliveRequestText = TEXT("GET /keep_alive_timeout_frame HTTP/1.1\r\nHost: localhost\r\n\r\n");
 
+	// The read and write timeout expires only once it is exceeded, hence the margin.
+	static float GetFramePastConnectionTimeout()
+	{
+		return FHttpServerConfig::GetConnectionConfig().ConnectionTimeoutSeconds + 1.0f;
+	}
+
 	// The token outlives each request on a keep-alive connection, and only its expiry tells a timeout close apart from an earlier close for another reason.
 	static FHttpRequestHandler MakeKeepAliveHandler(const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>>& CapturedLiveness)
 	{
@@ -2138,32 +2145,6 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server serves a keep-alive
 	CHECK(!bServerClosed);
 }
 
-TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled request read in the frame its timeout expires", HTTP_TAG)
-{
-	using namespace SseTestHelpers;
-	using namespace ConnectionTimeoutTestHelpers;
-
-	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
-	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
-
-	FSocket* ClientSocket = ConnectTestClient();
-
-	// The advertised keep-alive timeout is the longest connection timeout, so a frame this long expires the read timeout too.
-	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
-	REQUIRE(KeepAliveTimeout > 0.0f);
-
-	// Incomplete headers leave the connection in `Reading` once a tick consumes them.
-	SendRequest(ClientSocket, TEXT("GET /keep_alive_timeout_frame HTTP/1.1\r\nHost: loc"));
-	HttpServerModule->Tick(TickFrequency);
-	REQUIRE(Liveness->IsValid());
-	HttpServerModule->Tick(KeepAliveTimeout);
-	CHECK(!Liveness->IsValid());
-
-	// A connection kept past this frame is one a client can still write the rest of its request into, which the next tick then discards with a reset.
-	ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(100));
-	CHECK(HasServerClosed(ClientSocket));
-}
-
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads request bytes that arrive in the frame its read timeout expires", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
@@ -2185,7 +2166,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads request bytes
 
 	// Sent before the long frame, so a timeout charged before the read would close the connection with the rest of this request unread.
 	SendRequest(ClientSocket, TEXT("alhost\r\n\r\n"));
-	HttpServerModule->Tick(KeepAliveTimeout);
+	HttpServerModule->Tick(GetFramePastConnectionTimeout());
 
 	FString Output;
 	bool bServerClosed = false;
@@ -2223,7 +2204,6 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled re
 
 	FSocket* ClientSocket = ConnectTestClient();
 
-	// The advertised keep-alive timeout is the longest connection timeout, so a frame this long expires the write timeout too.
 	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
 	REQUIRE(KeepAliveTimeout > 0.0f);
 
@@ -2234,7 +2214,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled re
 		StreamingBody.StreamingBodyComplete->Store(true);
 	}
 	REQUIRE(Liveness->IsValid());
-	HttpServerModule->Tick(KeepAliveTimeout);
+	HttpServerModule->Tick(GetFramePastConnectionTimeout());
 	CHECK(!Liveness->IsValid());
 
 	// A connection kept past this frame is one whose client can still drain it, after which the next tick discards the write it made room for.
@@ -2280,7 +2260,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response byt
 	int64 BytesReadBeforeFrame = 0;
 	REQUIRE(!DrainUntilIdleOrClosed(ClientSocket, BytesReadBeforeFrame));
 	REQUIRE(BytesReadBeforeFrame > 0);
-	HttpServerModule->Tick(KeepAliveTimeout);
+	HttpServerModule->Tick(GetFramePastConnectionTimeout());
 
 	int64 BytesReadAfterFrame = 0;
 	CHECK(!DrainUntilIdleOrClosed(ClientSocket, BytesReadAfterFrame));
@@ -2330,7 +2310,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps queued produc
 		CHECK(ReadAvailable(ClientSocket, 0.01f).IsEmpty());
 	}
 
-	HttpServerModule->Tick(KeepAliveTimeout + 1.0f);
+	HttpServerModule->Tick(GetFramePastConnectionTimeout() + 1.0f);
 	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
 	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
 	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
@@ -4360,6 +4340,42 @@ TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server drains a large queue
 	CHECK(CountOccurrences(Output, TEXT("\r\n0\r\n\r\n")) == 1);
 }
 
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server keeps a stalled request read open until its timeout is exceeded", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	// Incomplete headers leave the connection in `Reading`. The ticks that wait for it pass no time, so the idle time
+	// below starts from zero.
+	SendRequest(ClientSocket.Get(), TEXT("GET /stalled_read HTTP/1.1\r\nHost: loc"));
+	TickUntil([this]() { return Connection->GetState() == EHttpConnectionState::Reading; });
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Reading);
+
+	const float ConnectionTimeoutSeconds = FHttpServerConfig::GetConnectionConfig().ConnectionTimeoutSeconds;
+	Connection->Tick(ConnectionTimeoutSeconds * 0.5f);
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Reading);
+	Connection->Tick(ConnectionTimeoutSeconds);
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server closes a stalled request read in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	// Incomplete headers leave the connection in `Reading`. The ticks that wait for it pass no time, so the frame
+	// below is the first to count against the timeout.
+	SendRequest(ClientSocket.Get(), TEXT("GET /stalled_read HTTP/1.1\r\nHost: loc"));
+	TickUntil([this]() { return Connection->GetState() == EHttpConnectionState::Reading; });
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Reading);
+
+	Connection->Tick(GetFramePastConnectionTimeout());
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+
+	// A connection kept past this frame is one a client can still write the rest of its request into, which the next tick then discards with a reset.
+	ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(100));
+	CHECK(HasServerClosed(ClientSocket.Get()));
+}
+
 TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server does not charge a producer wait to a chunk that the socket blocks", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
@@ -4391,9 +4407,10 @@ TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server does not charge a pr
 	Chunk.Init('b', 64 * 1024 * 1024);
 	Queue->Enqueue(MoveTemp(Chunk));
 	// A delayed tick longer than the write timeout starts with nothing pending, so only the blocked chunk's own wait may count.
-	Connection->Tick(6.0f);
+	const float PastWriteTimeout = ConnectionTimeoutTestHelpers::GetFramePastConnectionTimeout();
+	Connection->Tick(PastWriteTimeout);
 	CHECK(Connection->GetState() == EHttpConnectionState::Writing);
-	Connection->Tick(6.0f);
+	Connection->Tick(PastWriteTimeout);
 	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
 }
 
