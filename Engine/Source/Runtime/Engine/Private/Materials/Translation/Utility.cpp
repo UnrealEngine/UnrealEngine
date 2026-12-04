@@ -95,6 +95,16 @@ void MaterialTranslation::RequestMaterialPropertyPrecision(MIR::FValueRef Value,
 	}
 }
 
+MIR::EPrecisionFlags MaterialTranslation::GetPrecisionFlags(EMaterialExpressionPrecision Precision)
+{
+	switch (Precision)
+	{
+		case EMaterialExpressionPrecision::Full: return MIR::EPrecisionFlags::FullRequested;
+		case EMaterialExpressionPrecision::Half: return MIR::EPrecisionFlags::HalfRequested;
+		default: return MIR::EPrecisionFlags::None;
+	}
+}
+
 ERHIFeatureLevel::Type MaterialTranslation::GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
 	// Preview platforms use their parent's material logic.

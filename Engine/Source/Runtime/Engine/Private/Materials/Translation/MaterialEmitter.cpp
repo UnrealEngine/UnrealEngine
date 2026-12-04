@@ -486,10 +486,7 @@ FMaterialEmitter& FMaterialEmitter::Output(int32 OutputIndex, MIR::FValueRef Val
 	if (Value.IsValid() && Expression != nullptr)
 	{
 		// The precision setting of the expression applies to every output it defines.
-		const MIR::EPrecisionFlags PrecisionMarkup =
-			(Expression->Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
-			(Expression->Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
-			MIR::EPrecisionFlags::None;
+		const MIR::EPrecisionFlags PrecisionMarkup = MaterialTranslation::GetPrecisionFlags(Expression->Precision);
 		Value = ApplyPrecisionMarkup(Value, PrecisionMarkup);
 
 		Output(Expression->GetOutput(OutputIndex), Value);

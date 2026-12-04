@@ -13,6 +13,7 @@
 
 class UMaterialExpression;
 class UObject;
+enum class EMaterialExpressionPrecision : uint8;
 struct FExpressionInput;
 struct FMaterialModuleParams;
 
@@ -31,6 +32,9 @@ void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessa
 // The request is OR'd into the precision flags, so Full wins when the value is requested both ways.
 // Uniforms are left alone, their precision comes from the EMaterialFloatPrecisionMode of the material.
 void RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Property);
+
+// The precision request the precision setting of an expression stands for.
+MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision);
 
 // The feature level a Feature Level Switch selects on ShaderPlatform: its parent's for a preview platform.
 ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);

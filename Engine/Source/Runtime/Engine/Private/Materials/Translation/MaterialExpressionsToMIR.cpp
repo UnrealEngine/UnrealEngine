@@ -338,10 +338,7 @@ static void BuildMaterialExpressionExternalCodeBase(FMaterialEmitter& Em, UMater
 		// The "else" case below calls Em.Output, which handles precision markup, but OutputsWithComponentMask does not.  It never calls
 		// Em.Output(int32,FValueRef), and instead directly calls the lower level Em.Output(const FExpressionOutput*, FValueRef).
 		// Handle precision here.
-		const MIR::EPrecisionFlags PrecisionMarkup =
-			(InExpression.Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
-			(InExpression.Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
-			MIR::EPrecisionFlags::None;
+		const MIR::EPrecisionFlags PrecisionMarkup = MaterialTranslation::GetPrecisionFlags(InExpression.Precision);
 
 		if (PrecisionMarkup != MIR::EPrecisionFlags::None)
 		{
@@ -430,21 +427,6 @@ bool UMaterialExpressionError::IsResultMaterialAttributes(int32 OutputIndex, TMa
 	return Type == EMaterialExpressionErrorType::MaterialAttributes;
 }
 
-static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
-{
-	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
-
-	static const MIR::EPrecisionFlags PrecisionLookup[3] =
-	{
-		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
-		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
-		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
-	};
-
-	check((uint8)Precision < 3);
-	return  PrecisionLookup[(uint8)Precision];
-}
-
 void UMaterialExpressionMaterialFunctionCall::Build(FMaterialEmitter& Em)
 {
 	if (!MaterialFunction)
@@ -459,38 +441,28 @@ void UMaterialExpressionMaterialFunctionCall::Build(FMaterialEmitter& Em)
 		return;
 	}
 
-	// Each input pin feeds the function input expression of the same index.
-	MIR::TTemporaryArray<FMaterialSubgraphInput> Inputs{ FunctionInputs.Num() };
-	for (int32 i = 0; i < FunctionInputs.Num(); ++i)
-	{
-		Inputs[i] = FMaterialSubgraphInput{};
-		Inputs[i].Connection = &FunctionInputs[i].Input;
-		Inputs[i].Reader = FunctionInputs[i].ExpressionInput.Get();
-	}
-
 	MIR::TTemporaryArray<FMaterialSubgraphOutputMapping> OutputMappings{ FunctionOutputs.Num() };
 	for (int i = 0; i < FunctionOutputs.Num(); ++i)
 	{
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
-
 	// Pass FunctionParameterInfo so that material parameters inside layer/blend functions are scoped with
 	// {Name, LayerParameter/BlendParameter, Index}.
-	FMaterialSubgraphDeclaration Declaration;
-	Declaration.Name = MaterialFunction->GetFName();
-	Declaration.Inputs = Inputs;
-	Declaration.Outputs = OutputMappings;
-	Declaration.ParameterOwner = FunctionParameterInfo;
-	Declaration.Function = MaterialFunction;
-	Declaration.OutputPrecision = GetPrecisionFlags(Precision);
-	Em.Subgraph(Declaration);
+	Em.Subgraph(MaterialFunction->GetFName(), FunctionInputs.Num(), OutputMappings, FunctionParameterInfo, MaterialFunction);
 }
 
 // Present in the build user data once the layers expression of the material has been built, as only one is allowed.
 struct FMaterialLayersTranslationState
 {
 };
+
+// Whether layer InLayerIndex of a layer stack is built: it has a function and is enabled. A layer with no recorded state
+// counts as enabled.
+static bool IsMaterialLayerActive(TConstArrayView<TObjectPtr<UMaterialFunctionInterface>> InLayers, TConstArrayView<bool> InLayerStates, int32 InLayerIndex)
+{
+	return InLayers.IsValidIndex(InLayerIndex) && InLayers[InLayerIndex] && (!InLayerStates.IsValidIndex(InLayerIndex) || InLayerStates[InLayerIndex]);
+}
 
 // The scope an active layer or blend of a layer stack builds in.
 struct FMaterialLayerScope
@@ -613,7 +585,7 @@ void UMaterialExpressionMaterialAttributeLayers::Build(FMaterialEmitter& Em)
 	TArray<int32, TInlineAllocator<8>> LayerScopes;
 	for (int32 LayerIndex = 0; LayerIndex < EffectiveLayers->Layers.Num(); ++LayerIndex)
 	{
-		if (!EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		if (!IsMaterialLayerActive(EffectiveLayers->Layers, LayerStates, LayerIndex))
 		{
 			continue;
 		}
@@ -635,8 +607,7 @@ void UMaterialExpressionMaterialAttributeLayers::Build(FMaterialEmitter& Em)
 	TArray<int32, TInlineAllocator<8>> BlendScopes;
 	for (int32 BlendIndex = 0; BlendIndex < EffectiveLayers->Blends.Num(); ++BlendIndex)
 	{
-		const int32 LayerIndex = BlendIndex + 1;
-		if (LayerIndex >= EffectiveLayers->Layers.Num() || !EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
+		if (!IsMaterialLayerActive(EffectiveLayers->Layers, LayerStates, BlendIndex + 1))
 		{
 			continue;
 		}
@@ -760,12 +731,11 @@ void MaterialTranslation::UpdateMaterialLayerFunctions(const FMaterialModulePara
 		}
 	}
 
-	// The functions the layers expression builds: those of the layers that have one and are enabled, and of the blends
-	// onto those layers. A layer with no recorded state counts as enabled.
+	// The functions the layers expression builds: those of the active layers, and of the blends onto those layers.
 	TArray<UMaterialFunctionInterface*, TInlineAllocator<16>> Functions;
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
-		if (!Layers[LayerIndex] || (LayerStates.IsValidIndex(LayerIndex) && !LayerStates[LayerIndex]))
+		if (!IsMaterialLayerActive(Layers, LayerStates, LayerIndex))
 		{
 			continue;
 		}
@@ -2146,7 +2116,7 @@ static FValueRef BuildTextureSample(FMaterialEmitter& Em, UMaterialExpressionTex
 		.SamplerSourceMode = Expr->SamplerSource,
 		.SamplerType = ReadSamplerType,
 		.bAutomaticViewMipBias = bAutomaticViewMipBias,
-		.Precision = GetPrecisionFlags(Expr->Precision),
+		.Precision = MaterialTranslation::GetPrecisionFlags(Expr->Precision),
 	};
 
 	// A gather reads no mip pins.
@@ -2597,7 +2567,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(FMaterialEmitter& Em)
 		Slot = Em.Error(TEXT("The curve is not contained within the atlas."));
 	}
 
-	const FValueRef Sample = Em.SampleCurveAtlas(Atlas, Slot, Em.InputDefaultFloat(&InputTime, 0.0f), GetPrecisionFlags(Precision));
+	const FValueRef Sample = Em.SampleCurveAtlas(Atlas, Slot, Em.InputDefaultFloat(&InputTime, 0.0f), MaterialTranslation::GetPrecisionFlags(Precision));
 
 	Em.Output(0, Em.Swizzle(Sample, MIR::FSwizzleMask::XYZ()));
 	Em.Output(1, Em.Subscript(Sample, 0));

@@ -496,7 +496,7 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 	FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 
 	// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
-	// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
+	// Without iteration here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
 	FMaterialSubgraphContext* SubgraphCtx;
 	while (MIR::Find(Graph.SubgraphContexts, { Expression, Context }, SubgraphCtx))
 	{
@@ -667,8 +667,8 @@ void FMaterialGraph::DeclareSubgraph(const FMaterialSubgraphDeclaration& Declara
 
 void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
 {
-	// The inputs are the input pins of the expression. Those of a function call feed the function input expression of
-	// the same index, as the function call expression declares them itself.
+	// The inputs are the input pins of the expression. Each pin of a function call is read by the function input
+	// expression of the same index.
 	const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Current.Expression);
 	TArray<FMaterialSubgraphInput, TInlineAllocator<16>> Inputs;
 	Inputs.SetNum(NumInputs);
@@ -687,10 +687,7 @@ void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayVie
 	Declaration.Outputs = Outputs;
 	Declaration.ParameterOwner = ParameterOwner;
 	Declaration.Function = Function;
-	Declaration.OutputPrecision =
-		(Current.Expression->Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
-		(Current.Expression->Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
-		MIR::EPrecisionFlags::None;
+	Declaration.OutputPrecision = MaterialTranslation::GetPrecisionFlags(Current.Expression->Precision);
 	DeclareSubgraph(Declaration);
 }
 
@@ -756,8 +753,9 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 	Current.Context = SubgraphCtx;
 
 	// Push a parent-side connection insight so the edge into the subgraph expression gets colored.
-	// Only for top-level subgraphs (parent is root), and only once per input (tracked via bitfield).
-	if (SubgraphCtx->Parent == RootContext && SubgraphInput && Result.IsSet() && Result.GetValue() && SubgraphInput->Expression)
+	// Only for top-level subgraphs (parent is root), for an input that reads a connection and not a nested scope, and
+	// only once per input (tracked via bitfield).
+	if (SubgraphCtx->Parent == RootContext && !ContextInput.NestedScope && Result.IsSet() && Result.GetValue() && SubgraphInput->Expression)
 	{
 		// Test and set the bit for this input to avoid pushing duplicate insights
 		// when multiple inner expressions consume the same subgraph input.
