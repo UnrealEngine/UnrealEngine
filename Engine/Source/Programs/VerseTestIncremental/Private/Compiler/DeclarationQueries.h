@@ -115,3 +115,11 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 // What Module has of Name: its entry in ModuleMembersQuery's output, or one with only the name if there is none.
 // Its content changes only when what the module has of that name does, not when another name is added or removed.
 void ModuleMemberQuery(IQueryContext& Context, TOutputHandle<FModuleMember> OutHandle, TQueryHandle<FModuleParts> Module, uLang::CUTF8String Name);
+
+namespace VerseInc
+{
+class CExpressionBase;
+
+// As IsIdentifierSymbol of the legacy analyzer: Expression is an identifier whose text is Word, with no context or qualifier
+bool IsPlainIdentifier(const CExpressionBase& Expression, const uLang::CUTF8String& Word);
+} // namespace VerseInc

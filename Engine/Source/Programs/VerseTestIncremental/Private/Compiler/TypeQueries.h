@@ -74,14 +74,26 @@ struct FType
 	 * Types it is formed from
 	 *  Array: element
 	 *  Map: key, value
+	 *  TypeType: negative, positive
+	 *  Option: value
+	 *  Tuple: elements
 	 */
 	TArray<TQueryHandle<FType>> Parts;
 
 	// TODO: the weak flag of a Map (CMapType::_bWeak)
-	// TODO: the parts of CTypeType, CGeneratorType, CPointerType, CReferenceType, COptionType, CTupleType, CFunctionType, CNamedType
+	// TODO: the constraints of a TypeType (CTypeType::_Constraints)
+	// TODO: the first named element of a Tuple (CTupleType::_FirstNamedIndex)
+	// TODO: the parts of CGeneratorType, CPointerType, CReferenceType, CFunctionType, CNamedType
 	// TODO: the kinds whose identity is a definition's handle (CClass, CModule, CEnumeration, CUnion, CTypeVariable)
 };
 NESS_REFLECT_STRUCT(, FType, void, Kind, IntMin, IntMax, FloatMin, FloatMax, Parts);
+
+struct FTypeList
+{
+	/** Types in order */
+	TArray<TQueryHandle<FType>> Types;
+};
+NESS_REFLECT_STRUCT(, FTypeList, void, Types);
 
 // A type that its kind alone says: False, True, Void, Any, Comparable, Logic, Rational, Char8, Char32, Path, Range or Persistable
 void BuiltInTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, ETypeKind Kind);
@@ -95,6 +107,14 @@ void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, doub
 void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Element);
 
 void MapTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Key, TLazyQueryHandle<FType> Value);
+
+// The types from Negative to Positive. `type` is false to any.
+void TypeTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Negative, TLazyQueryHandle<FType> Positive);
+
+void OptionTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Value);
+
+// The elements come in a struct, as a query argument that is an array cannot be loaded
+void TupleTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FTypeList Elements);
 
 // `int` and `float`, as values
 FType MakeIntType();

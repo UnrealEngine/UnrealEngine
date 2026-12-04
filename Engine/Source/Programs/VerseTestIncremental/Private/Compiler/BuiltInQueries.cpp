@@ -10,16 +10,26 @@
 // 1 - initial version
 // 2 - an entry of a type alias has the type it names
 // 3 - an entry of an access level has the level it sets
-static constexpr uint32 GBuiltInTableQueryVersion = 3;
+// 4 - `string` and `type` have their type, its parts as values
+static constexpr uint32 GBuiltInTableQueryVersion = 4;
 
 // 1 - initial version
 // 2 - outputs the handle of the type a type alias names
 // 3 - outputs the level an access level sets
-static constexpr uint32 GBuiltInDefinitionQueryVersion = 3;
+// 4 - interns the parts of a type alias's type
+static constexpr uint32 GBuiltInDefinitionQueryVersion = 4;
 
 FBuiltInModule MakeBuiltInModule()
 {
 	return FBuiltInModule{"/Verse.org/Verse"};
+}
+
+static FType MakeKindType(ETypeKind Kind)
+{
+	FType Type;
+	Type.Kind = Kind;
+
+	return Type;
 }
 
 // As CSemanticProgram::PopulateCoreAPI of the legacy compiler: the global type aliases and the access level attribute classes
@@ -29,23 +39,18 @@ static FBuiltInTable MakeBuiltInTable()
 
 	FBuiltInTable Table;
 
-	const auto AddTypeAlias = [&Table, &ModulePath](const char* Name, const FType* Type)
+	const auto AddTypeAlias = [&Table, &ModulePath](const char* Name, const FType& Type, const TArray<FType>& Parts)
 	{
 		FBuiltInTableEntry& Entry = Table.Definitions.AddDefaulted_GetRef();
 		Entry.ModulePath = ModulePath;
 		Entry.Name = Name;
 		Entry.Kind = EBuiltInKind::TypeAlias;
-		if (Type != nullptr)
-		{
-			Entry.bHasAliasType = true;
-			Entry.AliasType = *Type;
-		}
+		Entry.AliasType = Type;
+		Entry.AliasParts = Parts;
 	};
 	const auto AddKindAlias = [&AddTypeAlias](const char* Name, ETypeKind Kind)
 	{
-		FType Type;
-		Type.Kind = Kind;
-		AddTypeAlias(Name, &Type);
+		AddTypeAlias(Name, MakeKindType(Kind), {});
 	};
 
 	AddKindAlias("false", ETypeKind::False);
@@ -58,14 +63,12 @@ static FBuiltInTable MakeBuiltInTable()
 	AddKindAlias("char", ETypeKind::Char8);
 	AddKindAlias("char32", ETypeKind::Char32);
 
-	const FType IntType = MakeIntType();
-	AddTypeAlias("int", &IntType);
-	const FType FloatType = MakeFloatType();
-	AddTypeAlias("float", &FloatType);
+	AddTypeAlias("int", MakeIntType(), {});
+	AddTypeAlias("float", MakeFloatType(), {});
 
-	// TODO: `string` is the array of `char`, and `type` is the type of types from `false` to `any` (_stringAlias, _typeAlias in PopulateCoreAPI)
-	AddTypeAlias("string", nullptr);
-	AddTypeAlias("type", nullptr);
+	// The array of `char`, and the types from `false` to `any`
+	AddTypeAlias("string", MakeKindType(ETypeKind::Array), {MakeKindType(ETypeKind::Char8)});
+	AddTypeAlias("type", MakeKindType(ETypeKind::TypeType), {MakeKindType(ETypeKind::False), MakeKindType(ETypeKind::Any)});
 
 	const auto AddAccessLevel = [&Table, &ModulePath](const char* Name, EAccessLevel Level)
 	{
@@ -139,9 +142,14 @@ void BuiltInDefinitionQuery(IQueryContext& Context, TOutputHandle<FBuiltInDefini
 	Definition.Name = Found->Name;
 	Definition.Kind = Found->Kind;
 	Definition.AccessLevel = Found->AccessLevel;
-	if (Found->bHasAliasType)
+	if (Found->Kind == EBuiltInKind::TypeAlias)
 	{
-		Definition.AliasType = InternType(Context, Found->AliasType);
+		FType AliasType = Found->AliasType;
+		for (const FType& Part : Found->AliasParts)
+		{
+			AliasType.Parts.Add(InternType(Context, Part));
+		}
+		Definition.AliasType = InternType(Context, AliasType);
 	}
 	OutHandle.Finalize(MoveTemp(Definition));
 }

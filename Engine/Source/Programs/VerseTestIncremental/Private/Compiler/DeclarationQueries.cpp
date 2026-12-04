@@ -125,10 +125,7 @@ const char* ToString(EDeclarationKind Kind)
 
 namespace VerseInc
 {
-namespace
-{
-
-const CExprIdentifierUnresolved* AsUnresolvedIdentifier(const CExpressionBase& Expression)
+static const CExprIdentifierUnresolved* AsUnresolvedIdentifier(const CExpressionBase& Expression)
 {
 	return Expression.GetNodeType() == EAstNodeType::Identifier_Unresolved ? static_cast<const CExprIdentifierUnresolved*>(&Expression) : nullptr;
 }
@@ -143,7 +140,7 @@ bool IsPlainIdentifier(const CExpressionBase& Expression, const uLang::CUTF8Stri
 		&& Identifier->_Symbol.GetText() == Word.ToStringView();
 }
 
-bool IsPlainIdentifier(const CExpressionBase& Expression, const ::TArray<uLang::CUTF8String>& Words)
+static bool IsPlainIdentifier(const CExpressionBase& Expression, const ::TArray<uLang::CUTF8String>& Words)
 {
 	for (const uLang::CUTF8String& Word : Words)
 	{
@@ -154,6 +151,9 @@ bool IsPlainIdentifier(const CExpressionBase& Expression, const ::TArray<uLang::
 	}
 	return false;
 }
+
+namespace
+{
 
 // The kind the value of a definition gives it, or Data if it gives none
 EDeclarationKind GetValueKind(const CExpressionBase& Value, const FDeclarationWords& Words)

@@ -42,3 +42,34 @@ IntToVoid:[int]void = map{}
 IntToComparable:[int]comparable = map{}
 IntToFloat:[int]float = map{}
 IntToIntMapArray:[][int]int = array{}
+
+# string and type as a value domain
+AString<public>:string = "a"
+CharArray:[]char = array{}
+StringArray:[]string = array{}
+StringToInt:[string]int = map{}
+IntToString:[int]string = map{}
+AType:type = int
+
+# Options as a value domain
+OptionInt<internal>:?int = false
+OptionOptionInt:??int = false
+OptionRational:?rational = false
+OptionIntArray:?[]int = false
+OptionString:?string = false
+OptionIntToInt:?[int]int = false
+IntOptionArray:[]?int = array{}
+IntToOptionInt:[int]?int = map{}
+OptionAny:?any = false
+OptionVoid:?void = false
+OptionTuple:?tuple(int, float) = false
+
+# Tuples as a value domain
+IntFloatTuple<public>:tuple(int, float) = (1, 2.0)
+EmptyTuple:tuple() = ()
+OneIntTupleArray:[]tuple(int) = array{}
+IntIntTupleArray:[]tuple(int, int) = array{}
+ArrayOptionTuple:tuple([]int, ?int) = (array{}, false)
+IntToTuple:[int]tuple(int, float) = map{}
+NestedTuple:tuple(tuple(int, int), float) = ((1, 2), 3.0)
+StringTypeTuple:tuple(string, type) = ("a", int)

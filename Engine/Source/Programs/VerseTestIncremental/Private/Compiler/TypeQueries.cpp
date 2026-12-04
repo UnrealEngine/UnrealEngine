@@ -31,6 +31,15 @@ static void RegisterTypeQueries(IQuerySession& Session)
 
 	Session.RegisterQuery(&MapTypeQuery, "MapTypeQuery")
 		.SetVersion(GTypeQueryVersion);
+
+	Session.RegisterQuery(&TypeTypeQuery, "TypeTypeQuery")
+		.SetVersion(GTypeQueryVersion);
+
+	Session.RegisterQuery(&OptionTypeQuery, "OptionTypeQuery")
+		.SetVersion(GTypeQueryVersion);
+
+	Session.RegisterQuery(&TupleTypeQuery, "TupleTypeQuery")
+		.SetVersion(GTypeQueryVersion);
 }
 static const FQueryRegistrar GTypeQueriesRegistrar(&RegisterTypeQueries);
 
@@ -103,6 +112,34 @@ void MapTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQ
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
+void TypeTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Negative, TLazyQueryHandle<FType> Positive)
+{
+	FType Type;
+	Type.Kind = ETypeKind::TypeType;
+	Type.Parts.Add(Negative);
+	Type.Parts.Add(Positive);
+
+	OutHandle.Finalize(MoveTemp(Type));
+}
+
+void OptionTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Value)
+{
+	FType Type;
+	Type.Kind = ETypeKind::Option;
+	Type.Parts.Add(Value);
+
+	OutHandle.Finalize(MoveTemp(Type));
+}
+
+void TupleTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FTypeList Elements)
+{
+	FType Type;
+	Type.Kind = ETypeKind::Tuple;
+	Type.Parts = MoveTemp(Elements.Types);
+
+	OutHandle.Finalize(MoveTemp(Type));
+}
+
 FType MakeIntType()
 {
 	FType Type;
@@ -132,6 +169,12 @@ TQueryHandle<FType> InternType(IQueryContext& Context, const FType& Type)
 		return Context.Execute(ArrayTypeQuery, Type.Parts[0]);
 	case ETypeKind::Map:
 		return Context.Execute(MapTypeQuery, Type.Parts[0], Type.Parts[1]);
+	case ETypeKind::TypeType:
+		return Context.Execute(TypeTypeQuery, Type.Parts[0], Type.Parts[1]);
+	case ETypeKind::Option:
+		return Context.Execute(OptionTypeQuery, Type.Parts[0]);
+	case ETypeKind::Tuple:
+		return Context.Execute(TupleTypeQuery, FTypeList{Type.Parts});
 	default:
 		// TODO: the other kinds that have parts or are a definition (CSemanticProgram::GetOrCreateOptionType and the like)
 		return Context.Execute(BuiltInTypeQuery, Type.Kind);
@@ -238,6 +281,32 @@ uLang::CUTF8String AsCode(const FType& Type)
 	case ETypeKind::Map:
 		// As CMapType::AsCodeRecursive.
 		return uLang::CUTF8String("[%s]%s", AsCode(*Type.Parts[0].Get()).AsCString(), AsCode(*Type.Parts[1].Get()).AsCString());
+	case ETypeKind::TypeType:
+		// As CTypeType::AsCodeRecursive
+		// TODO: subtype(x), supertype(x), type(x, y) and the type of a type literal
+		check(Type.Parts[0].Get()->Kind == ETypeKind::False && Type.Parts[1].Get()->Kind == ETypeKind::Any);
+
+		return "type";
+	case ETypeKind::Option:
+		// As COptionType::AsCodeRecursive
+		return uLang::CUTF8String("?%s", AsCode(*Type.Parts[0].Get()).AsCString());
+	case ETypeKind::Tuple:
+	{
+		// As CTupleType::AsCodeRecursive
+		uLang::CUTF8StringBuilder Code;
+		Code.Append("tuple(");
+		for (int32 ElementIndex = 0; ElementIndex < Type.Parts.Num(); ++ElementIndex)
+		{
+			if (ElementIndex > 0)
+			{
+				Code.Append(",");
+			}
+			Code.Append(AsCode(*Type.Parts[ElementIndex].Get()));
+		}
+		Code.Append(")");
+
+		return Code.MoveToString();
+	}
 	default:
 	{
 		// TODO: the other kinds that have parts or are a definition (their AsCodeRecursive)

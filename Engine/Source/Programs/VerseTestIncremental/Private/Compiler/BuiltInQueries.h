@@ -48,14 +48,16 @@ struct FBuiltInTableEntry
 
 	EBuiltInKind Kind = EBuiltInKind::TypeAlias;
 
-	// Of a type alias: AliasType is the type it names. False for `string` and `type` so far.
-	bool bHasAliasType = false;
+	// Of a type alias: AliasType is the type it names
 	FType AliasType;
+
+	/** Parts of AliasType, as values */
+	TArray<FType> AliasParts;
 
 	// Of an access level: the level it sets
 	EAccessLevel AccessLevel = EAccessLevel::Public;
 };
-NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, bHasAliasType, AliasType, AccessLevel);
+NESS_REFLECT_STRUCT(, FBuiltInTableEntry, void, ModulePath, Name, Kind, AliasType, AliasParts, AccessLevel);
 
 struct FBuiltInTable
 {
