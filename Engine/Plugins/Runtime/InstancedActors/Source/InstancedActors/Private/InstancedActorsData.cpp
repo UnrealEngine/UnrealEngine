@@ -568,24 +568,24 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 	EntityConfig = bInjectedInstanceData && !GetManagerChecked().HasAuthority() ? FMassEntityConfig() : FMassEntityConfig(*this);
 	EntityConfig.SetOwner(*this);
 
-	const TSubclassOf<UMassStationaryDistanceVisualizationTrait> VisTraitClass = GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass());
-	if (!UE::InstancedActors::Private::IsSupportedVisualizationTraitClass(VisTraitClass))
+	const TSubclassOf<UMassStationaryDistanceVisualizationTrait> VisualizationTraitClass
+		= GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass());
+	if (!UE::InstancedActors::Private::IsSupportedVisualizationTraitClass(VisualizationTraitClass))
 	{
 		// no template: SpawnEntities skips this instance data's entities
-		UE::InstancedActors::Private::ReportUnsupportedVisualizationTraitClass(*World, VisTraitClass);
+		UE::InstancedActors::Private::ReportUnsupportedVisualizationTraitClass(*World, VisualizationTraitClass);
 		EntityTemplateID = FMassEntityTemplateID();
+		// neither BuildTemplate nor the refresh below runs for refused data, and GetBulkLOD expects initialized data to have its shared fragment
+		SetSharedInstancedActorDataStruct(RefreshSharedFragmentForCurrentLife(MassEntityManager));
 		return;
 	}
 
 	UMassDistanceLODCollectorTrait* LODCollectorTrait = NewObject<UMassDistanceLODCollectorTrait>(this);
 	EntityConfig.AddTrait(*LODCollectorTrait);
 
-	UMassStationaryDistanceVisualizationTrait* VisTrait = NewObject<UMassStationaryDistanceVisualizationTrait>(this, VisTraitClass);
-	if (UInstancedActorsVisualizationTrait* InstancedActorsVisTrait = Cast<UInstancedActorsVisualizationTrait>(VisTrait))
-	{
-		InstancedActorsVisTrait->InitializeFromInstanceData(*this);
-	}
-	EntityConfig.AddTrait(*VisTrait);
+	UInstancedActorsVisualizationTrait* VisualizationTrait = NewObject<UInstancedActorsVisualizationTrait>(this, VisualizationTraitClass);
+	VisualizationTrait->InitializeFromInstanceData(*this);
+	EntityConfig.AddTrait(*VisualizationTrait);
 
 	// Allow UInstancedActorsComponent's to extend entity config
 	ExemplarActor.ForEachComponent<UInstancedActorsComponent>(/*bIncludeFromChildActors*/ false
@@ -1205,7 +1205,7 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 	else
 	{
 		NewInstanceIndex = InstanceTransforms.Add(Transform);
-		// DespawnEntities sizes InstanceTransforms from NumInstances, and data built without PostLoad has no other source for it
+		// keeps NumInstances in step with the slots, since DespawnEntities sizes InstanceTransforms from it
 		++NumInstances;
 
 		for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)

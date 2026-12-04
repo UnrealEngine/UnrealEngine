@@ -16,7 +16,8 @@
 
 namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
 {
-	const TCHAR* const UnsupportedClassText = TEXT("StationaryVisualizationTraitClass is MassStationaryDistanceVisualizationTrait, which is not UInstancedActorsVisualizationTrait");
+	constexpr const TCHAR* UnsupportedClassText
+		= TEXT("StationaryVisualizationTraitClass is MassStationaryDistanceVisualizationTrait, which is not UInstancedActorsVisualizationTrait");
 
 	/**
 	 * A game world with two managers holding one instance each, played with StationaryVisualizationTraitClass set the way the settings panel
@@ -28,6 +29,7 @@ namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
 		FTestConsoleVariable DeferSpawnEntities;
 		// strong: the test replaces the setting holding this class, and TearDown collects garbage before restoring it
 		TStrongObjectPtr<UClass> SavedTraitClass;
+		// the test world keeps the managers and their instance data alive until TearDown destroys it
 		TArray<AInstancedActorsManager*> Managers;
 		TArray<UInstancedActorsData*> InstanceDatas;
 
@@ -57,7 +59,6 @@ namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
 
 		virtual void TearDown() override
 		{
-			// before the setting is restored, so EndPlay despawns the managers under the class they played with
 			if (WorldWrapper.GetTestWorld() != nullptr)
 			{
 				WorldWrapper.DestroyTestWorld(/*bForceGarbageCollect*/true);
@@ -92,6 +93,14 @@ namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
 			}
 			return WorldWrapper.BeginPlayInTestWorld() && !WorldWrapper.HasFailed();
 		}
+
+		/** Whether a query around the manager's location, where its only instance was placed, finds that instance. */
+		static bool HasInstanceAtManager(const AInstancedActorsManager& Manager)
+		{
+			constexpr double InstanceLocationTolerance = 50.0;
+			return Manager.HasInstancesOfClass(FBox::BuildAABB(Manager.GetActorLocation(), FVector(InstanceLocationTolerance))
+				, AInstancedActorsModifierVolumeTestMeshActor::StaticClass());
+		}
 	};
 
 	/** The base visualization trait class spawns no entities, keeps the instances, reports once for the world, and lets the world play and tear down. */
@@ -101,19 +110,52 @@ namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
 		{
 			GetTestRunner().AddExpectedErrorPlain(UnsupportedClassText, EAutomationExpectedErrorFlags::Contains, 1);
 			AITEST_TRUE("World begun play", SpawnManagersAndPlay(UMassStationaryDistanceVisualizationTrait::StaticClass()));
+			// re-arms the GetBulkLOD ensure, which an earlier test may already have fired, so a missing shared fragment fails this test
+			ResetEnsureState();
 			for (int32 Index = 0; Index < Managers.Num(); ++Index)
 			{
 				AITEST_TRUE("Manager registered", Managers[Index]->GetManagerHandle().IsValid());
 				AITEST_FALSE("No entities", InstanceDatas[Index]->HasSpawnedEntities());
 				AITEST_EQUAL("Instance kept as source data", InstanceDatas[Index]->GetNumInstances(), 1);
 				AITEST_EQUAL("Valid instance kept", Managers[Index]->GetNumValidInstances(), 1);
+				AITEST_FALSE("Refused instances are not queried", HasInstanceAtManager(*Managers[Index]));
 			}
 			return true;
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FUnsupportedClassSpawnsNothing, "System.Mass.InstancedActors.VisualizationTraitClass.UnsupportedClassSpawnsNothing")
 
-	/** The same world with the default class spawns its entities, so the test above does not pass on a fixture that never spawns. */
+	/** Instances kept under the base class spawn at their placed world locations once the instance data is respawned with the default class. */
+	struct FKeptInstancesRespawnWithSupportedClass : public FVisualizationTraitClassTestBase
+	{
+		// Initialize checks that Deinitialize released the exemplar actor, which it skips when this is 0
+		FTestConsoleVariable ReleaseExemplarActors{TEXT("IA.EnableReleasingEntityTemplatesAndExemplarActors")};
+
+		virtual bool InstantTest() override
+		{
+			ReleaseExemplarActors.Set(TEXT("1"));
+			GetTestRunner().AddExpectedErrorPlain(UnsupportedClassText, EAutomationExpectedErrorFlags::Contains, 1);
+			AITEST_TRUE("World begun play", SpawnManagersAndPlay(UMassStationaryDistanceVisualizationTrait::StaticClass()));
+			SetTraitClass(UInstancedActorsVisualizationTrait::StaticClass());
+			for (int32 Index = 0; Index < Managers.Num(); ++Index)
+			{
+				UInstancedActorsData& InstanceData = *InstanceDatas[Index];
+				AITEST_FALSE("Spawn skipped", InstanceData.HasSpawnedEntities());
+				InstanceData.DespawnEntities();
+				InstanceData.Deinitialize();
+				InstanceData.Initialize();
+				InstanceData.SpawnEntities();
+				AITEST_TRUE("Entities spawned", InstanceData.HasSpawnedEntities());
+				AITEST_EQUAL("Live instances", Managers[Index]->GetNumValidInstances(), 1);
+				AITEST_TRUE("Instance at its placed location", HasInstanceAtManager(*Managers[Index]));
+			}
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FKeptInstancesRespawnWithSupportedClass
+		, "System.Mass.InstancedActors.VisualizationTraitClass.KeptInstancesRespawnWithSupportedClass")
+
+	/** The same world with the default class spawns its entities, so FUnsupportedClassSpawnsNothing does not pass on a fixture that never spawns. */
 	struct FSupportedClassSpawns : public FVisualizationTraitClassTestBase
 	{
 		virtual bool InstantTest() override

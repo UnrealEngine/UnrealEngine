@@ -292,6 +292,7 @@ public:
 	FBox Bounds = FBox(ForceInit);
 
 	// Number of consumed instance slots, including removed instances
+	// Set in SetupLoadedInstances and grown by AddInstance and SpawnInjectedInstanceBatch, DespawnEntities restores InstanceTransforms to this size
 	// Injected records beyond this count are pending, clients can also have pending holes below it
 	UPROPERTY(Transient)
 	uint16 NumInstances = 0;
