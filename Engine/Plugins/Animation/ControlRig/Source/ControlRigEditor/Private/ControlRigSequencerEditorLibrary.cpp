@@ -45,6 +45,8 @@
 #include "MovieSceneTimeHelpers.h"
 #include "ScopedTransaction.h"
 #include "Misc/ScopedSlowTask.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectGlobals.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "ControlRigSpaceChannelEditors.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -331,10 +333,26 @@ TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::GetC
 	return ControlRigBindingProxies;
 }
 
+// Evaluation resolves no binding during a package write, so it would return unevaluated values, and creating a player spawns an actor, which is fatal then.
+static bool RaiseIfEvaluationBlocked(const TCHAR* FunctionName)
+{
+	if (UE::IsFindObjectAllowed())
+	{
+		return false;
+	}
+	UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: The sequence cannot be evaluated while a package is saving or garbage collection is running; retry when it finishes"), FunctionName));
+	return true;
+}
+
 static TArray<UObject*> GetBoundObjects(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& Binding, ULevelSequencePlayer** OutPlayer, ALevelSequenceActor** OutActor)
 {
 	FMovieSceneSequencePlaybackSettings Settings;
 
+	if (RaiseIfEvaluationBlocked(TEXT("GetBoundObjects")))
+	{
+		*OutPlayer = nullptr;
+		return {};
+	}
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, *OutActor);
 	*OutPlayer = Player;
 	if (!Player || !Player->GetEvaluationState())
@@ -678,6 +696,14 @@ FControlRigAssetStrongReference UControlRigSequencerEditorLibrary::MakeControlRi
 {
 	using namespace UE::ControlRigEditor::Scripting;
 	static const TCHAR* FunctionName = TEXT("MakeControlRigReference");
+
+	// StaticLoadObject is fatal during a package write or while garbage collection holds the object hash lock.
+	const bool bIsSavingPackage = UE::IsSavingPackage();
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Control Rig asset cannot be loaded while %s"), FunctionName, bIsSavingPackage ? TEXT("a package is saving; retry when the save finishes") : TEXT("garbage collection is running; retry when it finishes")));
+		return FControlRigAssetStrongReference();
+	}
 
 	// A package path such as /Game/Rigs/CR_Body names the asset of the same name inside the package.
 	FString ObjectPath = AssetOrClassPath;
@@ -2381,7 +2407,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetActorWorldTransforms(UL
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("GetActorWorldTransforms");
 	TArray<FTransform> OutWorldTransforms;
-	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName) || !Scripting::CheckNotNull(Actor, FunctionName, TEXT("The actor is null")))
+	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName) || !Scripting::CheckNotNull(Actor, FunctionName, TEXT("The actor is null")) || RaiseIfEvaluationBlocked(FunctionName))
 	{
 		return OutWorldTransforms;
 	}
@@ -2418,7 +2444,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 	static const TCHAR* FunctionName = TEXT("GetSkeletalMeshComponentWorldTransforms");
 	TArray<FTransform> OutWorldTransforms;
 	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
-		|| !Scripting::CheckNotNull(SkeletalMeshComponent, FunctionName, TEXT("The skeletal mesh component is null")))
+		|| !Scripting::CheckNotNull(SkeletalMeshComponent, FunctionName, TEXT("The skeletal mesh component is null")) || RaiseIfEvaluationBlocked(FunctionName))
 	{
 		return OutWorldTransforms;
 	}
@@ -2516,6 +2542,10 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 	const TArray<FFrameNumber>& InFrames,
 	EMovieSceneTimeUnit TimeUnit)
 {
+	if (RaiseIfEvaluationBlocked(TEXT("GetControlRigWorldTransforms")))
+	{
+		return {};
+	}
 	return SampleControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, InFrames, TimeUnit, true);
 }
 
@@ -3330,6 +3360,13 @@ bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimTrack(const FMovieSceneB
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding)
 {
+	// The provider loads the linked AnimSequence, which is fatal during a package write or while garbage collection holds the object hash lock.
+	const bool bIsSavingPackage = UE::IsSavingPackage();
+	if (!UE::IsFindObjectAllowed())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLinkedAnimTrack: The linked animation track cannot be found while %s"), bIsSavingPackage ? TEXT("a package is saving; retry when the save finishes") : TEXT("garbage collection is running; retry when it finishes")));
+		return nullptr;
+	}
 	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetLinkedAnimTrack"));
 	if (!Sequencer.IsValid())
 	{
@@ -4235,7 +4272,7 @@ TArray<FArrayOfRigControlValues> UControlRigSequencerEditorLibrary::GetControlVa
 	TArray<FArrayOfRigControlValues> ControlValues;
 
 	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
-	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("GetControlValues")))
+	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("GetControlValues")) || RaiseIfEvaluationBlocked(TEXT("GetControlValues")))
 	{
 		return ControlValues;
 	}
@@ -4421,7 +4458,7 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 	TArray<FArrayOfRigControlTransforms> ControlValues;
 
 	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
-	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("BatchGetControlTransforms")))
+	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("BatchGetControlTransforms")) || RaiseIfEvaluationBlocked(TEXT("BatchGetControlTransforms")))
 	{
 		return ControlValues;
 	}
@@ -4674,7 +4711,7 @@ static bool LocalGetControlRigControlValues(IMovieScenePlayer* Player, UMovieSce
 	UControlRig* ControlRig, const FName& ControlName, EMovieSceneTimeUnit TimeUnit,
 	const TArray<FFrameNumber>& InFrames, TArray<FRigControlValue>& OutValues)
 {
-	if (Player == nullptr || MovieSceneSequence == nullptr || ControlRig == nullptr)
+	if (Player == nullptr || MovieSceneSequence == nullptr || ControlRig == nullptr || RaiseIfEvaluationBlocked(TEXT("LocalGetControlRigControlValues")))
 	{
 		return false;
 	}
@@ -4754,6 +4791,10 @@ static bool GetControlRigValues(UWorld* World, ULevelSequence* LevelSequence, UC
 		FMovieSceneSequencePlaybackSettings Settings;
 		FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
 		FMovieSceneSequenceTransform RootToLocalTransform;
+		if (RaiseIfEvaluationBlocked(TEXT("GetControlRigValues")))
+		{
+			return false;
+		}
 		ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, OutActor);
 		return LocalGetControlRigControlValues(Player, LevelSequence, Template, RootToLocalTransform,
 			ControlRig, ControlName,TimeUnit, Frames, OutValues);
@@ -8657,6 +8698,11 @@ FControlRigAnimLayerProperties UControlRigSequencerEditorLibrary::GetAnimLayerPr
 {
 	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
 	FControlRigAnimLayerProperties Properties;
+	// GetWeight reads the Sequencer time, which can load a localized audio asset through a scaling anchors time warp.
+	if (RaiseIfEvaluationBlocked(TEXT("GetAnimLayerProperties")))
+	{
+		return Properties;
+	}
 	const UAnimLayer* AnimLayer = RequireAnimLayer(Index, TEXT("GetAnimLayerProperties"));
 	if (!AnimLayer)
 	{
@@ -8675,6 +8721,11 @@ void UControlRigSequencerEditorLibrary::SetAnimLayerProperties(int32 Index, cons
 {
 	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
 	static const TCHAR* FunctionName = TEXT("SetAnimLayerProperties");
+	// Compares against GetAnimLayerProperties, which returns defaults while evaluation is blocked.
+	if (RaiseIfEvaluationBlocked(FunctionName))
+	{
+		return;
+	}
 	UAnimLayer* AnimLayer = RequireAnimLayer(Index, FunctionName);
 	if (!AnimLayer)
 	{
@@ -9007,6 +9058,10 @@ FControlRigSelectionSetActors UControlRigSequencerEditorLibrary::GetSelectionSet
 	}
 	if (SelectionSets->ActorsWithSelectionSets.ActorsWithSet.IsEmpty())
 	{
+		if (RaiseIfEvaluationBlocked(TEXT("GetSelectionSetActors")))
+		{
+			return Actors;
+		}
 		SelectionSets->SequencerBindingsAdded(SequencerPtr);
 	}
 	Actors.bUseViewportSelection = SelectionSets->GetShowAndSetSelectedOnly();

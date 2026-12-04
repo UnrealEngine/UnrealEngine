@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "UObject/UObjectGlobals.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerReferenceTest,
 	"AI.ControlRigEditorSequencer.Reference",
@@ -51,6 +52,18 @@ bool FControlRigEditorSequencerReferenceTest::RunTest(const FString& Parameters)
 		UControlRigSequencerEditorLibrary::MakeControlRigReference(TEXT("/Game/Automation/ControlRigEditorSequencer/NoSuchRig"));
 	});
 	TestTrue(TEXT("A missing asset raises"), IsSingleError(Errors, TEXT("is not a Control Rig asset or Control Rig class")));
+
+	// A package write forbids loads: the reference is empty and a retryable error is raised.
+	Errors = CaptureScriptErrors([this]()
+	{
+		const bool bWasSaving = UE::IsSavingPackage();
+		UE::SetIsSavingPackage(true);
+		const FControlRigAssetStrongReference Reference = UControlRigSequencerEditorLibrary::MakeControlRigReference(TEXT("/Script/ControlRig.FKControlRig"));
+		UE::SetIsSavingPackage(bWasSaving);
+		TestFalse(TEXT("A reference made during a package write is empty"), Reference.IsValid());
+	});
+	TestTrue(TEXT("A reference made during a package write raises a retryable error"),
+		IsSingleError(Errors, TEXT("MakeControlRigReference: The Control Rig asset cannot be loaded while a package is saving; retry when the save finishes")));
 
 	Errors = CaptureScriptErrors([&Fixture]()
 	{
