@@ -2719,7 +2719,7 @@ void FAssetDataDiscovery::WaitForIdle(double EndTimeSeconds)
 
 	constexpr float IdleSleepTime = 0.1f;
 	bool bTickOwner = false;
-	while (!bIsIdle && !IsStopped.load(std::memory_order_relaxed))
+	while (!bIsIdle)
 	{
 		if (!bTickOwner)
 		{
