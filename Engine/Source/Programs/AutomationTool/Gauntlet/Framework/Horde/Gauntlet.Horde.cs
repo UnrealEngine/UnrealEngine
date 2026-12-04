@@ -96,6 +96,7 @@ namespace Gauntlet
 			public static HordeStepMessage LoginFailed = new HordeStepMessage("LoginFailed", JobStepMessageLevels.Error);
 			public static HordeStepMessage MatchmakingFailed = new HordeStepMessage("MatchmakingFailed", JobStepMessageLevels.Error);
 			public static HordeStepMessage TestTimeoutExceeded = new HordeStepMessage("TestTimeoutExceeded", JobStepMessageLevels.Error);
+			public static HordeStepMessage ContentInstallTimeout = new HordeStepMessage("ContentInstallTimeout", JobStepMessageLevels.Error);
 			public static HordeStepMessage HeartbeatTimeout = new HordeStepMessage("HeartbeatTimeout", JobStepMessageLevels.Error);
 			public static HordeStepMessage OverlayException = new HordeStepMessage("OverlayException", JobStepMessageLevels.Error);
 			public static HordeStepMessage TestCasesFailed = new HordeStepMessage("TestCasesFailed", JobStepMessageLevels.Error);
@@ -140,15 +141,16 @@ namespace Gauntlet
 		/// <summary>
 		/// Update the step message (short message written in-line in step view)
 		/// The first Error-severity message wins - later ones are dropped, so a downstream failure cannot mask
-		/// the root cause in the step view.
+		/// the root cause in the step view, unless bForceOverwrite is set.
 		/// These messages should be generic so we can aggregate multiple instances of it.
 		/// Good message example "TestTimedOut", or "IslandNotFound", or "LoginFailed"
 		/// Bad message example "This test timed out after 3 hours", "7 of 8 islands found"
 		/// </summary>
 		/// <param name="InStepMessage">A predefined object that describes what happened.</param>
-		public static void UpdateStepMessage(HordeStepMessage InStepMessage)
+		/// <param name="bForceOverwrite">If true, replaces an already-set message instead of being dropped by the first-wins rule. Use when a caller has a more specific category for a condition a generic/earlier check already categorized (e.g. a specialized timeout cause vs. a generic timeout).</param>
+		public static void UpdateStepMessage(HordeStepMessage InStepMessage, bool bForceOverwrite = false)
 		{
-			if (bStepMessageFound)
+			if (bStepMessageFound && !bForceOverwrite)
 			{
 				return;
 			}
