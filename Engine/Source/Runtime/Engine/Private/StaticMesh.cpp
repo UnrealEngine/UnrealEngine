@@ -10464,8 +10464,12 @@ void UStaticMesh::EnforceLightmapRestrictions(bool bUseRenderData)
 	}
 #endif //WITH_EDITORONLY_DATA
 
-	// do not allow LightMapCoordinateIndex go negative
-	check(NumUVs > 0);
+	// A mesh with vertex data but no UV channels would zero NumUVs; fall back to a single channel like the other missing-data cases instead of asserting
+	if (NumUVs == 0)
+	{
+		UE_ASSET_LOG(LogStaticMesh, Warning, this, TEXT("Static mesh has LODs with vertices but no UV channels; clamping LightMapCoordinateIndex to 0."))
+		NumUVs = 1;
+	}
 
 	// Clamp LightMapCoordinateIndex to be valid for all lightmap uvs
 	SetLightMapCoordinateIndex(FMath::Clamp(GetLightMapCoordinateIndex(), 0, NumUVs - 1));
