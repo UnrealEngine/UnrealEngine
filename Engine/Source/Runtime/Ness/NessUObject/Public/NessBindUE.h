@@ -189,7 +189,8 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 #define UE_NESS_BEGIN_MEMBERS(S)										UE_NESS_BEGIN_MEMBERS_WITH(S, ::Ness::FNoState, ::Ness::FNoState)
 #define UE_NESS_SUPER_MEMBER(SUPER)										struct Super_ : ::Ness::TSuperMember<SUPER, FRuntime> {}; _UE_NESS_INDEX_MEMBER(Super_)
 #define UE_NESS_MEMBER_WITH(M, FLAGS)									_UE_NESS_REGULAR_MEMBER(M, decltype(this_t::M), FLAGS)
-#define UE_NESS_RETYPED_MEMBER_WITH(M, T, FLAGS)						_UE_NESS_REGULAR_MEMBER(M, T, FLAGS)
+#define UE_NESS_RETYPED_MEMBER_WITH(M, T, FLAGS)						static_assert(!::Ness::LeafType<T> || sizeof(T) == sizeof(this_t::M), "Retyped leaf member " #M " must be as large as " #T ", diffs read it as " #T); \
+																		_UE_NESS_REGULAR_MEMBER(M, T, FLAGS)
 #define UE_NESS_CUSTOM_MEMBER_WITH(M, T, FLAGS)							_UE_NESS_SPECIAL_MEMBER(M, T, _UE_NESS_POINT_MEMBER(M), FLAGS)
 #define UE_NESS_SYNTHETIC_MEMBER_WITH(M, T, FLAGS)						_UE_NESS_SPECIAL_MEMBER(M, T, , FLAGS)
 #define UE_NESS_BITFIELD_MEMBER_WITH(M, FLAGS)							_UE_NESS_BITFIELD_MEMBER(M, decltype(this_t::M), , FLAGS)
