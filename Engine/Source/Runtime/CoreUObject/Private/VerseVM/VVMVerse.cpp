@@ -29,6 +29,7 @@ namespace Verse
 namespace Private
 {
 IEngineEnvironment* GEngineEnvironment = nullptr;
+bool GIsStarted = false;
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -83,14 +84,24 @@ void VerseVM::Startup()
 		GlobalValidVerseCallRegistry.Set(Context, &VWeakCellMap::New(Context));
 	}
 #endif
+
+	Private::GIsStarted = true;
 }
 
 void VerseVM::Shutdown()
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
+	Private::GIsStarted = false;
+
 	FHeap::Deinitialize();
 }
+
+bool VerseVM::IsStarted()
+{
+	return Private::GIsStarted;
+}
+
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 void StartupRuntime()

@@ -19,6 +19,7 @@ public:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	COREUOBJECT_API static void Startup();
 	COREUOBJECT_API static void Shutdown();
+	COREUOBJECT_API static bool IsStarted();
 #endif // WITH_VERSE_VM
 	COREUOBJECT_API static IEngineEnvironment* GetEngineEnvironment();
 	COREUOBJECT_API static void SetEngineEnvironment(IEngineEnvironment* Environment);
