@@ -335,6 +335,11 @@ struct EntityPrefabAssetReflection : public ::Verse::AssetReflection::FOverrideI
 	virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override
 	{
 		Output.AddRedirectorAliasFragment();
+
+		if (VerseFN::UploadedAtFNVersion::EnableAdditionalRedirectorAliases(Input.VerseUploadedAtFNVersion))
+		{
+			Output.AddAssetRedirectorAliasFragment();
+		}
 	}
 };
 

@@ -7,6 +7,7 @@
 #include "ISolarisModule.h"
 #include "VerseAssetsConfig.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 
 #define LOCTEXT_NAMESPACE "VerseTextureReflection"
 
@@ -64,7 +65,10 @@ void FTextureReflection::QueryInstancedAsset(FInstancedAssetQueryOutput& Output,
 
 void FTextureReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
 {
-	// No redirector aliases are generated for textures.
+	if (VerseFN::UploadedAtFNVersion::EnableAdditionalRedirectorAliases(Input.VerseUploadedAtFNVersion))
+	{
+		Output.AddRedirectorAliasFragment({ .Type = TEXT("(/Verse.org/Assets:)texture") });
+	}
 }
 
 } // namespace verse::TextureReflection

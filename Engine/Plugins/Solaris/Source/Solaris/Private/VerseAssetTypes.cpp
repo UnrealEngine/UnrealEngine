@@ -847,7 +847,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0x4D8E2193, 0x6A1B47F0, 0x9C35E824, 0x17F0B6D2);
+static constexpr FGuid GAssetManifestCacheVersion(0xFEC4B24E, 0xB47D88A7, 0x9C2A550A, 0x007F06E5);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.

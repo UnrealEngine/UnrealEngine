@@ -70,7 +70,9 @@ namespace IPropertyReflection
 		const uint32 ConfigBits =
 			(bEnableVersePropertyReflection				? 1u << 0 : 0u) |
 			(bEnableVerseParentChildAssetMapping		? 1u << 1 : 0u) |
-			(bEnableVerseGetterSetterPropertyReflection	? 1u << 2 : 0u);
+			(bEnableVerseGetterSetterPropertyReflection	? 1u << 2 : 0u) |
+			// Gates class generation and the redirector class alias. Derived reflectors back it with their own console variables.
+			(IsReflectionEnabledForAssetClass()			? 1u << 3 : 0u);
 
 		// The reflection cache stores the class ReflectInstancedAsset writes. Change this when it would write a different class
 		// from the same properties, so cached classes are written again.
@@ -228,7 +230,11 @@ namespace IPropertyReflection
 
 	void InstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
 	{
-		Output.AddRedirectorAliasFragment();
+		// Create a class alias. This requires the target class, which is only generated when property reflection and class reflection (see QueryInstancedAsset) are enabled.
+		if (bEnableVersePropertyReflection && IsReflectionEnabledForAssetClass())
+		{
+			Output.AddRedirectorAliasFragment();
+		}
 
 		// Also create an alias for the "_asset" entry.
 		if (GetDefaultMakeAssetType(Input.bIsSceneGraphEnabled) == EMakeAssetType::AssetSuffix)
