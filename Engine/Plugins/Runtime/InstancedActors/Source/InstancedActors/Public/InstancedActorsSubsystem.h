@@ -378,4 +378,8 @@ private:
 	TSet<TWeakObjectPtr<AInstancedActorsManager>> ManagersWithPendingInjectedInstanceWork;
 	void ExecutePendingDeferredInjectedInstanceWork();
 
+#if WITH_EDITOR
+	// this subsystem's binding to the IA.RefreshSettings change delegate, which every live subsystem shares
+	FDelegateHandle RefreshSettingsHandle;
+#endif
 };

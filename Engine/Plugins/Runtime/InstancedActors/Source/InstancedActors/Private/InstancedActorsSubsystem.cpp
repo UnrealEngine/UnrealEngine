@@ -182,7 +182,8 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ModifierVolumesHashGrid = FModifierVolumesHashGridType(InstancedActorsCVars::ModifierVolumeHashGridSize);
 
 #if WITH_EDITOR
-	InstancedActorsCVars::CVarRefreshSettings.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateUObject(this, &UInstancedActorsSubsystem::HandleRefreshSettings));
+	// the cvar is process-wide: every live subsystem binds its own handler, which refreshes the data it owns
+	RefreshSettingsHandle = InstancedActorsCVars::CVarRefreshSettings.AsVariable()->OnChangedDelegate().AddUObject(this, &UInstancedActorsSubsystem::HandleRefreshSettings);
 #endif
 
 	UWorld* World = GetWorld();
@@ -241,7 +242,8 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UInstancedActorsSubsystem::Deinitialize()
 {
 #if WITH_EDITOR
-	InstancedActorsCVars::CVarRefreshSettings.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+	InstancedActorsCVars::CVarRefreshSettings.AsVariable()->OnChangedDelegate().Remove(RefreshSettingsHandle);
+	RefreshSettingsHandle.Reset();
 #endif
 
 	Super::Deinitialize();
@@ -1358,10 +1360,23 @@ void UInstancedActorsSubsystem::HandleRefreshSettings(IConsoleVariable* InCVar)
 	// Emptying the Map because FInstancedActorsSettings::OverrideIfDefault checks its bOverride_ members before updating them. This means we can only set them once, and never again.
 	PerActorClassSettings.Empty();
 
+	// data belongs to the subsystem its manager registered with, else to its world's configured one
+	UWorld* World = GetWorld();
+	auto IsOwnedByThis = [this, World](const UInstancedActorsData& InstancedActorsData)
+	{
+		if (InstancedActorsData.GetWorld() != World)
+		{
+			return false;
+		}
+		const AInstancedActorsManager* Manager = InstancedActorsData.GetManager();
+		UInstancedActorsSubsystem* RegisteredSubsystem = Manager ? Manager->GetInstancedActorSubsystem() : nullptr;
+		return (IsValid(RegisteredSubsystem) ? RegisteredSubsystem : UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World)) == this;
+	};
+
 	for (TObjectIterator<UInstancedActorsData> It; It; ++It)
 	{
 		UInstancedActorsData* InstancedActorsData = *It;
-		if (IsValid(InstancedActorsData) && !InstancedActorsData->IsTemplate())
+		if (IsValid(InstancedActorsData) && !InstancedActorsData->IsTemplate() && IsOwnedByThis(*InstancedActorsData))
 		{
 			InstancedActorsData->SetSharedSettings(GetOrCompileSettingsForActorClass(InstancedActorsData->ActorClass));
 		} 
