@@ -4705,6 +4705,18 @@ void FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(FName ParameterNa
 	}
 }
 
+void FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(FName ParameterName, const FNiagaraTypeDefinition& ParameterType, EParameterContext InParameterContext, TArray<FName>& OutOptionalNamespaceModifiers)
+{
+	GetOptionalNamespaceModifiers(ParameterName, InParameterContext, OutOptionalNamespaceModifiers);
+
+	// Objects and static values have no per-frame history, so there is no initial or previous value to read
+	if (ParameterType.IsUObject() || ParameterType.IsStatic())
+	{
+		OutOptionalNamespaceModifiers.Remove(FNiagaraConstants::InitialNamespace);
+		OutOptionalNamespaceModifiers.Remove(FNiagaraConstants::PreviousNamespace);
+	}
+}
+
 FName FNiagaraParameterUtilities::GetEditableNamespaceModifierForParameter(FName InParameterName)
 {
 	FNiagaraParameterHandle ParameterHandle;

@@ -609,6 +609,9 @@ namespace FNiagaraParameterUtilities
 
 	NIAGARAEDITOR_API void GetOptionalNamespaceModifiers(FName ParameterName, EParameterContext InParameterContext, TArray<FName>& OutOptionalNamespaceModifiers);
 
+	/** As above, leaving out the modifiers that make no sense for the parameter's type, such as Initial or Previous on a data interface. */
+	NIAGARAEDITOR_API void GetOptionalNamespaceModifiers(FName ParameterName, const FNiagaraTypeDefinition& ParameterType, EParameterContext InParameterContext, TArray<FName>& OutOptionalNamespaceModifiers);
+
 	NIAGARAEDITOR_API FName GetEditableNamespaceModifierForParameter(FName ParameterName);
 
 	NIAGARAEDITOR_API bool TestCanSetSpecificNamespaceModifierWithMessage(FName InParameterName, FName InNamespaceModifier, FText& OutMessage);

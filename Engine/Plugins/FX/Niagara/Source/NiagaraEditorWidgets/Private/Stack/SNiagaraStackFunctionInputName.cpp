@@ -341,7 +341,7 @@ void SNiagaraStackFunctionInputName::GetChangeNamespaceModifierSubMenu(FMenuBuil
 {
 	FName InputParameterName = *FunctionInput->GetDisplayName().ToString();
 	TArray<FName> OptionalNamespaceModifiers;
-	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(InputParameterName, FNiagaraParameterUtilities::EParameterContext::System, OptionalNamespaceModifiers);
+	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(InputParameterName, FunctionInput->GetInputType(), FNiagaraParameterUtilities::EParameterContext::System, OptionalNamespaceModifiers);
 	for (FName OptionalNamespaceModifier : OptionalNamespaceModifiers)
 	{
 		TAttribute<FText> SetToolTip;

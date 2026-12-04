@@ -2103,7 +2103,7 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 				{
 					const FNiagaraVariableBase& AvailableParameter = AvailableParameterForThisOutput.Key;
 					const FNiagaraParameterHandle& AvailableHandle = AvailableParameterForThisOutput.Value;
-					if (AvailableParameter.GetType().IsStatic() == false)
+					if (AvailableParameter.GetType().IsStatic() == false && AvailableParameter.GetType().IsUObject() == false)
 					{
 						FNiagaraParameterHandle InitialParameterHandle = FNiagaraParameterHandle::CreateInitialParameterHandle(AvailableHandle);
 						OutAvailableParameters.Add(FNiagaraVariableBase(AvailableParameter.GetType(), InitialParameterHandle.GetParameterHandleString()));

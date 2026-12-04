@@ -398,7 +398,8 @@ void UNiagaraNodeParameterMapBase::GetChangeNamespaceModifierSubMenuForPin(UTool
 	FToolMenuSection& Section = Menu->AddSection("Section");
 
 	TArray<FName> OptionalNamespaceModifiers;
-	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(InPin->PinName, FNiagaraParameterUtilities::EParameterContext::Script, OptionalNamespaceModifiers);
+	const FNiagaraTypeDefinition PinType = CastChecked<UEdGraphSchema_Niagara>(GetSchema())->PinToTypeDefinition(InPin);
+	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(InPin->PinName, PinType, FNiagaraParameterUtilities::EParameterContext::Script, OptionalNamespaceModifiers);
 	for (FName OptionalNamespaceModifier : OptionalNamespaceModifiers)
 	{
 		TAttribute<FText> SetToolTip = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateUObject(

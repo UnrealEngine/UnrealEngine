@@ -728,7 +728,7 @@ void INiagaraParameterPanelViewModel::GetChangeNamespaceSubMenu(FMenuBuilder& Me
 void INiagaraParameterPanelViewModel::GetChangeNamespaceModifierSubMenu(FMenuBuilder& MenuBuilder, bool bDuplicateParameter, FNiagaraParameterPanelItem Item) 
 {
 	TArray<FName> OptionalNamespaceModifiers;
-	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(Item.GetVariable().GetName(), GetParameterContext(), OptionalNamespaceModifiers);
+	FNiagaraParameterUtilities::GetOptionalNamespaceModifiers(Item.GetVariable().GetName(), Item.GetVariable().GetType(), GetParameterContext(), OptionalNamespaceModifiers);
 
 	for (const FName OptionalNamespaceModifier : OptionalNamespaceModifiers)
 	{
