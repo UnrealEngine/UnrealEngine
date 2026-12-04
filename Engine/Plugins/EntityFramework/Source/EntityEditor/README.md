@@ -36,6 +36,7 @@ Every entity or prefab argument is a handle; `ListEntities`, `DescribeWorld` (wh
 | `ListEntityClasses` | Concrete `verse::entity` subclasses the editor offers, loaded classes and unloaded prefab classes together, capped by `MaxResults` with the pre-cap count. `AssetRegistryLoading` in `CoverageGaps` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
 | `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
+| `GetSelectedEntities` | The entities and entity components selected in the level editor. Selected actors are left out, `EditorAppToolset.GetSelectedActors` reads those. The selection of an open prefab editor is a separate set and is not read. |
 | `ListPrefabs` | Entity prefab assets in the asset registry, unsaved ones included, without loading them. Assets rather than placeable classes: a cooked plugin's prefabs exist only as generated classes, so they appear in `ListEntityClasses` and not here. |
 | `GetPrefab` | A prefab asset's handles: its root entity (the contents), generated class and parent class. |
 | `GetPrefabForEntity` | The prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
@@ -51,7 +52,7 @@ Archetype reports keep `Sources` apart from the deduplicated `Objects`: a source
 
 ### Write
 
-Every write transacts and participates in undo, except `CreatePrefab`, `CreatePrefabFromEntities` and `ApplyPrefabEdits`, which compile a Blueprint.
+Every write transacts and participates in undo, except `CreatePrefab`, `CreatePrefabFromEntities` and `ApplyPrefabEdits`, which compile a Blueprint, and `SelectEntities`, which opens no transaction.
 
 | Tool | Effect and refusals |
 | --- | --- |
@@ -64,6 +65,7 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 | `SetEntityTransform` | Sets the world transform, or the prefab-relative one inside a prefab, adding a transform component when the entity has none. |
 | `ReparentEntity` | Moves the entity under a new parent keeping identity and world transform; no parent means the hierarchy root. Same refusals as `DeleteEntity`, plus the prefab editor's drop rules. |
 | `RenameEntity` | Renames the outliner label and keeps the entity's uniquifying suffix. Validates the name the way the rename widget does. |
+| `SelectEntities` | Replaces the level editor selection, selected actors included, with the given entities and entity components. An empty array clears it. An object of another type, or one outside the level editor's world such as a prefab asset's contents, raises and leaves the selection as it was. The element handle of each object comes from the typed element API rather than from its TEDS row, so an object created in the same frame can be selected. |
 | `CreatePrefab` | Creates an empty prefab asset, unsaved, in a folder under the open level's content root or at a given mounted path, deriving from the entity base, `simulation_entity` or another prefab's class. |
 | `CreatePrefabFromEntities` | Moves sibling placed entities into a new unsaved prefab asset and replaces them in the scene by an instance of it. |
 | `ApplyPrefabEdits` | Recompiles a prefab so edits to its contents reach placed instances. Not undoable, does not save. |
@@ -76,8 +78,3 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 - Specs live in `Private/Tests/`, registered as `AIAssistant.Toolsets.SceneGraph.Entity`, `AIAssistant.Toolsets.SceneGraph.Prefabs` and `AIAssistant.Toolsets.SceneGraph.Tags` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`): the `AIAssistant.Toolsets.` root is where every toolset's specs live, and the Fortnite Scene Graph presubmit still runs them because its `-RunTest=SceneGraph.` filters are substring matches (`FortniteGame/Build/SceneGraphBuild.xml`, `PresubmitVerse.xml`). They run against the live editor subsystem and the open editor world, and create their scratch entities and prefabs through the tools themselves.
 - `Tests/SceneGraphEditorSubsystemTestUtils.h` provides the transient `UBaseVerseSubobject` fixture the inspection helper specs instantiate, and `FRaisedErrors`, which opens a script frame on the subsystem around a call so `RaiseScriptError` reports, and collects the raised descriptions. Assert tool failures through it; a direct call with no frame raises nothing and looks like success. Each spec wraps a call that must refuse in `ExpectRaise`, which registers the LogScript warning `ThrowScriptException` logs for every raise as an expected message before the call. Without that, each refusal leaves the spec "passed with warnings" on a project that does not set `bSuppressLogWarnings`, as the Verse presubmit's VersePrototypes project does not.
 
-## Adding new code
-
-- Is it a new AI-callable Scene Graph operation? Add it to `USceneGraphEditorSubsystem`. Validate every object argument up front through the `Resolve...` helpers so a bad call raises instead of crashing in the engine path, which `check()`s.
-- Is it a traversal or coverage helper used by more than one report? It belongs in `SceneGraphInspectionUtil`, not in a tool body and not duplicated.
-- The Pinball plugin's `USceneGraphScriptSubsystem` is a separate script API over the same utilities. It is not the model to extend; the operations it has that this subsystem lacks (duplicate, bounds, grouping, asset-path components, selection) are candidates to add here.

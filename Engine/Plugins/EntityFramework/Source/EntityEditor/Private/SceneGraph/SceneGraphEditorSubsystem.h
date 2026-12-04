@@ -289,6 +289,23 @@ public:
 	void SaveEntities(const TArray<UBaseEntity*>& Entities);
 
 	/**
+	 * Get the entities and entity components selected in the level editor.
+	 *
+	 * @return The selected entities and entity components. Empty when none is selected.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<UObject*> GetSelectedEntities() const;
+
+	/**
+	 * Select entities and entity components in the level editor, replacing the current selection.
+	 * When one of the objects cannot be selected, the call raises and the selection stays as it was.
+	 *
+	 * @param Entities Entities or entity components placed in the level open in the editor. An empty array clears the selection.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void SelectEntities(const TArray<UObject*>& Entities);
+
+	/**
 	 * Create an empty Verse prefab asset.
 	 *
 	 * @param FolderPath Folder under the open level's content root, e.g. "Prefabs/Enemies"; empty for the root.

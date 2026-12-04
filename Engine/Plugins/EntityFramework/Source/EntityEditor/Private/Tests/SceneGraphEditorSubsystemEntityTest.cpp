@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
@@ -17,6 +18,7 @@
 #include "EntityPrefab.h"
 #include "EntityTypedElementSupport.h"
 #include "FileHelpers.h"
+#include "GameFramework/Actor.h"
 #include "Interfaces/IPluginManager.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
@@ -2023,6 +2025,72 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TestArchetypeStorage(TEXT("Entity with its own file"), Scratch, EStorage::TopOfExternalFile, ScratchPackage, LevelPackage);
 			TestArchetypeStorage(TEXT("Entity nested in that file"), NestedEntity, EStorage::InsideExternalFile, ScratchPackage, LevelPackage);
 			TestArchetypeStorage(TEXT("Component of the entity with its own file"), GetFirstComponent(Scratch), EStorage::InsideExternalFile, ScratchPackage, LevelPackage);
+		});
+	});
+
+	Describe(TEXT("Selection"), [this]()
+	{
+		It(TEXT("SelectEntities and GetSelectedEntities round-trip an entity and its component created in the same frame, and leave actors out"), [this]()
+		{
+			ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
+			UWorld* World = UE::SceneGraphScripting::FindEditorWorld();
+			UTypedElementSelectionSet* SelectionSet = LevelEditorSubsystem ? LevelEditorSubsystem->GetSelectionSet() : nullptr;
+			if (SelectionSet == nullptr || World == nullptr)
+			{
+				AddInfo(TEXT("Skipping: no level editor is open."));
+				return;
+			}
+
+			const FTypedElementSelectionSetState OriginalSelection = SelectionSet->GetCurrentSelectionState();
+			UBaseEntity* Entity = CreateScratchEntity();
+			AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass());
+			ON_SCOPE_EXIT
+			{
+				SelectionSet->RestoreSelectionState(OriginalSelection);
+				DeleteScratchEntity(Entity);
+				if (Actor != nullptr)
+				{
+					Actor->Destroy();
+				}
+			};
+			ExpectNoException();
+			UObject* Component = Entity ? GetFirstComponent(Entity) : nullptr;
+			if (Entity == nullptr || Component == nullptr || Actor == nullptr)
+			{
+				AddError(TEXT("The entity, its component or the scratch actor was not created"));
+				return;
+			}
+
+			TArray<UObject*> Selected;
+			auto SelectAndRead = [this, &Selected](const TArray<UObject*>& Objects)
+			{
+				RaisedErrors->CaptureErrorsIn([this, &Selected, &Objects]()
+				{
+					Subsystem->SelectEntities(Objects);
+					Selected = Subsystem->GetSelectedEntities();
+				});
+				ExpectNoException();
+			};
+
+			SelectAndRead({ Entity });
+			TestTrue(TEXT("The entity alone is selected"), Selected.Num() == 1 && Selected[0] == Entity);
+			SelectAndRead({ Component });
+			TestTrue(TEXT("The component alone is selected"), Selected.Num() == 1 && Selected[0] == Component);
+			SelectAndRead({ Entity, Component });
+			TestTrue(TEXT("The entity and the component are selected together"), Selected.Num() == 2 && Selected.Contains(Entity) && Selected.Contains(Component));
+
+			// The text names the refused object so the spec can expect both refusals.
+			ExpectRaise(FString::Printf(TEXT("'%s' is not an entity"), *Actor->GetPathName()), [this, Entity, Actor]() { Subsystem->SelectEntities({ Entity, Actor }); });
+			// A class default entity is in no level.
+			UObject* DefaultEntity = verse::entity::StaticClass()->GetDefaultObject();
+			ExpectRaise(FString::Printf(TEXT("'%s' is not an entity"), *GetPathNameSafe(DefaultEntity)), [this, DefaultEntity]() { Subsystem->SelectEntities({ DefaultEntity }); });
+			GEditor->SelectActor(Actor, /*bInSelected=*/ true, /*bNotify=*/ false);
+			TestTrue(TEXT("The scratch actor is selected"), Actor->IsSelected());
+			RaisedErrors->CaptureErrorsIn([this, &Selected]() { Selected = Subsystem->GetSelectedEntities(); });
+			TestTrue(TEXT("Refused calls keep the selection, and a selected actor is left out"), Selected.Num() == 2 && Selected.Contains(Entity) && Selected.Contains(Component));
+
+			SelectAndRead({});
+			TestTrue(TEXT("No objects clears the selection"), Selected.IsEmpty());
 		});
 	});
 

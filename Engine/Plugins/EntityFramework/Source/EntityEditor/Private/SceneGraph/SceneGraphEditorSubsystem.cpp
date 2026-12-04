@@ -7,6 +7,9 @@
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"
 #include "Editor.h"
+#include "Elements/Framework/TypedElementHandle.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "Engine/BlueprintCompileOptions.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -29,6 +32,7 @@
 #include "SceneGraph/SceneGraphScriptingArchetypes.h"
 #include "SceneGraph/SceneGraphScriptingOverrides.h"
 #include "SceneGraph/SceneGraphScriptingPrefabs.h"
+#include "SceneGraph/SceneGraphScriptingSelection.h"
 #include "SceneGraph/SceneGraphScriptingTags.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -1031,6 +1035,46 @@ void USceneGraphEditorSubsystem::SaveEntities(const TArray<UBaseEntity*>& Entiti
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to save the entities. Check the editor log for the reason."));
 	}
+}
+
+TArray<UObject*> USceneGraphEditorSubsystem::GetSelectedEntities() const
+{
+	const UTypedElementSelectionSet* SelectionSet = UE::SceneGraphScripting::GetLevelEditorSelectionSet();
+	if (!SelectionSet)
+	{
+		return {}; // Already raised an error.
+	}
+	TArray<UObject*> SelectedObjects = SelectionSet->GetSelectedObjects(nullptr);
+	SelectedObjects.RemoveAll([](const UObject* Object) { return !Object || (!Object->IsA<verse::entity>() && !Object->IsA<verse::component>()); });
+	return SelectedObjects;
+}
+
+void USceneGraphEditorSubsystem::SelectEntities(const TArray<UObject*>& Entities)
+{
+	using namespace UE::SceneGraphScripting;
+
+	UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
+	if (!SelectionSet)
+	{
+		return; // Already raised an error.
+	}
+
+	// Every element is resolved before the selection changes, so an object that can't be selected leaves it untouched.
+	TArray<FTypedElementHandle> ElementHandles;
+	ElementHandles.Reserve(Entities.Num());
+	for (const UObject* Object : Entities)
+	{
+		FTypedElementHandle ElementHandle = AcquireSelectionElement(Object);
+		if (!ElementHandle)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not an entity or an entity component placed in a level."), *GetPathNameSafe(Object)));
+			return;
+		}
+		ElementHandles.Add(MoveTemp(ElementHandle));
+	}
+
+	SelectionSet->SetSelection(ElementHandles, FTypedElementSelectionOptions());
+	SelectionSet->NotifyPendingChanges();
 }
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
