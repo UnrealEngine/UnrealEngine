@@ -54,6 +54,7 @@ public class NNELiteRT : ModuleRules
 			SharedLibFileName = "libLiteRt.so";
 			string SharedLibSrcPath = Path.Combine(LiteRtPlatformPath, SharedLibFileName);
 
+			PublicRuntimeLibraryPaths.Add(LiteRtPlatformPath);
 			RuntimeDependencies.Add(SharedLibSrcPath);
 			PublicAdditionalLibraries.Add(SharedLibSrcPath);
 		}
