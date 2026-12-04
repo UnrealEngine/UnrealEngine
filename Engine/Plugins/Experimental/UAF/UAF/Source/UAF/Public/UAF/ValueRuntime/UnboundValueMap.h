@@ -347,6 +347,9 @@ namespace UE::UAF
 			// FNames don't need to be destroyed, only destroy the values
 			DestructItems<InValueType>(GetValues(), NumValues);
 
+			const int32 OldSize = Align(sizeof(FName) * MaxValues, ValueTypeAlignment) + (sizeof(InValueType) * MaxValues);
+			(*ReallocFun)(DataPtr, OldSize, 0);
+
 			DataPtr = nullptr;
 			NumValues = MaxValues = 0;
 		}
