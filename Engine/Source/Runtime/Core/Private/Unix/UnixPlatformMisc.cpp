@@ -23,7 +23,6 @@
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Unix/UnixPlatformCrashContext.h"
-#include "Unix/UnixPlatformGuid.h"
 #include "Unix/UnixPlatformSyscallTable.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
@@ -1619,11 +1618,6 @@ bool FUnixPlatformMisc::IsRunningOnBattery()
 	// lack of ADP most likely means that we're not on laptop at all
 
 	return bIsOnBattery;
-}
-
-void FUnixPlatformMisc::CreateGuid(FGuid& Result)
-{
-	Result = FUnixPlatformGuid::CreateGuid();
 }
 
 void FUnixPlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)

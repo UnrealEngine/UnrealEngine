@@ -15,12 +15,13 @@ struct FUnixPlatformGuid
 	 *
 	 * @return New GUID.
 	 */
+	UE_DEPRECATED(6.0, "Use FGuid::NewGuid(), or FGuid::NewGuidFromTimeAndRandom() for UUIDv7.")
 	AUTORTFM_OPEN static CORE_API FGuid CreateGuid();
 
 	/**
 	 * Create a GUID (UUID) using the time-and-random-data method (UUID version 7).
 	 *
-	 * @return New GUID, or Invalid() (Nil UUID—all zeroes) on error.
+	 * @return New GUID.
 	 */
 	UE_DEPRECATED(6.0, "Use FGuid::NewGuidFromTimeAndRandom() instead.")
 	AUTORTFM_OPEN static CORE_API FGuid CreateGuidFromTimeAndRandom();

@@ -155,18 +155,6 @@ int32 FApplePlatformMisc::NumberOfCores()
 	return NumberOfCores;
 }
 
-void FApplePlatformMisc::CreateGuid(FGuid& Result)
-{
-	uuid_t UUID;
-	uuid_generate(UUID);
-	
-	uint32* Values = (uint32*)(&UUID[0]);
-	Result[0] = Values[0];
-	Result[1] = Values[1];
-	Result[2] = Values[2];
-	Result[3] = Values[3];
-}
-
 void FApplePlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
 {
 	AutoRTFM::RecordOpenWrite(Dest, Size);

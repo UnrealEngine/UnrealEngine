@@ -561,6 +561,20 @@ TEST_CASE("System::Core::Misc::GuidGeneration::NewGuidFromRandom", "[Core][Guid]
 	}
 }
 
+TEST_CASE("System::Core::Misc::GuidGeneration::NewGuid", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
+{
+	const FGuid First = FGuid::NewGuid();
+	const FGuid Second = FGuid::NewGuid();
+	CHECK(First != Second);
+	for (const FGuid& Guid : { First, Second })
+	{
+		// The version is not guaranteed, but the variant is RFC 9562 on every platform.
+		CHECK(Guid.IsValid());
+		const FString Text = Guid.ToString(EGuidFormats::DigitsWithHyphensLower);
+		CHECK(FCString::Strchr(TEXT("89ab"), Text[19]) != nullptr);
+	}
+}
+
 TEST_CASE("System::Core::Misc::GuidGeneration::NewGuidFromTimeAndRandom", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
 {
 	// The timestamp counts 1/4096ths of a millisecond. A and the high half of B hold the milliseconds, and the low 12 bits of B the fraction.

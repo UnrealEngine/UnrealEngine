@@ -396,9 +396,9 @@ public:
 public:
 
 	/**
-	 * Returns a new universally unique identifier. Thread-safe. Its UUID version may vary; use NewGuidFromRandom() or
-	 * NewGuidFromTimeAndRandom() when the version matters. For random data, use FPlatformMisc::GetFastRandomBytes() or
-	 * FPlatformMisc::GetSecureRandomBytes().
+	 * Returns a new universally unique identifier. Thread-safe. No particular UUID version or algorithm is guaranteed; use
+	 * NewGuidFromRandom() or NewGuidFromTimeAndRandom() when the version matters. For random data, use
+	 * FPlatformMisc::GetFastRandomBytes() or FPlatformMisc::GetSecureRandomBytes().
 	 *
 	 * @return A new GUID, never an invalid one.
 	 */
@@ -414,7 +414,7 @@ public:
 	 * Returns a new GUID made from the current time and random data (UUID version 7, RFC 9562 § 5.7). Thread-safe.
 	 * operator< and the hex formats of ToString() order GUIDs from one process by creation. GUIDs from different processes sort
 	 * approximately by creation time.
-	 * Returns an invalid GUID if the clock cannot be read or is set before 1970.
+	 * If the clock cannot be read or is set before 1970, logs a warning once and returns NewGuidFromRandom() instead.
 	 */
 	[[nodiscard]] AUTORTFM_OPEN static CORE_API FGuid NewGuidFromTimeAndRandom();
 

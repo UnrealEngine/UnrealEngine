@@ -5,11 +5,13 @@
 #include "Algo/Replace.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
+#include "CoreGlobals.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformString.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
 #include "Hash/Blake3.h"
+#include "Logging/LogMacros.h"
 #include "Math/Int128.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
@@ -322,10 +324,7 @@ void FGuid::AppendString(FWideStringBuilderBase& Builder, EGuidFormats Format) c
 
 FGuid FGuid::NewGuid()
 {
-	FGuid Result(0, 0, 0, 0);
-	FPlatformMisc::CreateGuid(Result);
-
-	return Result;
+	return NewGuidFromRandom();
 }
 
 namespace UE::Core::Private
@@ -339,8 +338,7 @@ namespace UE::Core::Private
 	static FLastGuidTimestamp GLastGuidTimestamp;
 }
 
-// FPlatformMisc::CreateGuid() can call NewGuidFromRandom() and NewGuidFromTimeAndRandom(), so they must not call anything that creates
-// a GUID.
+// These generators must not call FPlatformMisc::CreateGuid() or FGuid::NewGuid(), which would recurse.
 FGuid FGuid::NewGuidFromRandom()
 {
 	FGuid Guid;
@@ -355,11 +353,17 @@ FGuid FGuid::NewGuidFromRandom()
 FGuid FGuid::NewGuidFromTimeAndRandom()
 {
 	const int64 UnixNanoseconds = FPlatformTime::UnixTimeNanoseconds();
-	// ensureMsgf() reports only once per call site and sets its reported flag before reporting, so a GUID made while reporting is not reported again.
-	if (!ensureMsgf(UnixNanoseconds >= 0,
-		TEXT("The system clock is invalid: it cannot be read or is set before 1970. Set the system clock to the correct time.")))
+	if (UNLIKELY(UnixNanoseconds < 0))
 	{
-		return FGuid();
+		// The flag is set before logging, so a GUID made while logging does not log again.
+		static std::atomic<bool> bLoggedInvalidClock{false};
+		if (!bLoggedInvalidClock.exchange(true, std::memory_order_relaxed))
+		{
+			UE_LOGF(LogCore, Warning,
+				"The system clock cannot be read or is set before 1970, so new GUIDs are random (UUID version 4) instead of time-ordered. "
+				"Set the system clock to the correct time.");
+		}
+		return NewGuidFromRandom();
 	}
 	uint32 Random[2];
 	FPlatformMisc::GetFastRandomBytes(Random, sizeof(Random));

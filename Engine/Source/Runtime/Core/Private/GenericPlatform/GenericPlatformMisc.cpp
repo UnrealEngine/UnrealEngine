@@ -1190,7 +1190,7 @@ void FGenericPlatformMisc::CreateGuid(FGuid& Guid)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FGenericPlatformMisc_CreateGuid);
 
-	Guid = FGuid::NewGuidFromRandom();
+	Guid = FGuid::NewGuid();
 }
 
 void FGenericPlatformMisc::GetFastRandomBytes(void* Dest, SIZE_T Size)

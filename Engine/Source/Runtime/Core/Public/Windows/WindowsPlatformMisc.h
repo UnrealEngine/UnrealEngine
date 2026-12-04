@@ -184,7 +184,6 @@ struct FWindowsPlatformMisc
 	static CORE_API void RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite = nullptr);
 	static CORE_API void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
 	static CORE_API const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
-	static CORE_API void CreateGuid(struct FGuid& Result);
 	AUTORTFM_OPEN static CORE_API void GetSecureRandomBytes(void* Dest, SIZE_T Size);
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();

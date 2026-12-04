@@ -4,13 +4,7 @@
 
 FGuid FUnixPlatformGuid::CreateGuid()
 {
-	// Fall back to a random GUID when the time-based one is invalid, so that FGuid::NewGuid() always returns a valid GUID.
-	const FGuid Guid = FGuid::NewGuidFromTimeAndRandom();
-	if (LIKELY(Guid.IsValid()))
-	{
-		return Guid;
-	}
-	return FGuid::NewGuidFromRandom();
+	return FGuid::NewGuidFromTimeAndRandom();
 }
 
 FGuid FUnixPlatformGuid::CreateGuidFromTimeAndRandom()

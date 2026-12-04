@@ -1663,23 +1663,6 @@ const TCHAR* FWindowsPlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32
 	return OutBuffer;
 }
 
-void FWindowsPlatformMisc::CreateGuid(FGuid& Result)
-{
-	if (AutoRTFM::IsTransactional())
-	{
-		Result = AutoRTFM::Open([]
-		{
-			FGuid Guid;
-			verify( CoCreateGuid( (GUID*)&Guid )==S_OK );
-			return Guid;
-		});
-	}
-	else
-	{
-		verify( CoCreateGuid( (GUID*)&Result )==S_OK );
-	}
-}
-
 void FWindowsPlatformMisc::GetSecureRandomBytes(void* Dest, SIZE_T Size)
 {
 	UE::HAL::Private::MicrosoftGetSecureRandomBytes(Dest, Size);
