@@ -2,15 +2,22 @@
 
 #pragma once
 
+#include "AI/Navigation/NavQueryFilter.h"
 #include "MassMovementTypes.h"
 #include "MassNavigationTypes.h"
 #include "MassNavMeshNavigationFragments.h"
 #include "MassStateTreeExecutionContext.h"
 #include "MassStateTreeTypes.h"
+#include "Templates/SubclassOf.h"
 #include "MassNavMeshPathfollowTask.generated.h"
 
 #define UE_API MASSAIBEHAVIOR_API
 
+class ANavigationData;
+class UNavigationQueryFilter;
+struct FMassActorFragment;
+struct FMassNavMeshPendingPathQuery;
+struct FPathFindingResult;
 struct FTransformFragment;
 struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
@@ -81,6 +88,17 @@ struct FMassNavMeshPathFollowTaskInstanceData
 	 */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	bool bNotifyCustomNavLinks = false;
+
+	/**
+	 * Filter for the path query, like an AI controller's default navigation filter class, built for the entity's actor for each path. Without
+	 * one, the nav data's default filter applies. Off the game thread, a path with one starts a frame later, as the query is made on the game
+	 * thread. See UE::MassNavigation::MakeAgentPathQuery.
+	 */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	TSubclassOf<UNavigationQueryFilter> FilterClass;
+
+	/** Path query made on the game thread, which the task follows once it is done. */
+	TSharedPtr<FMassNavMeshPendingPathQuery> PendingPathQuery;
 };
 
 /** Finds a path to TargetLocation, requests a short path, starts a move action and follow the path by updating the short path when needed. */ 
@@ -94,7 +112,35 @@ protected:
 	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 	virtual const UStruct* GetInstanceDataType() const override { return FMassNavMeshPathFollowTaskInstanceData::StaticStruct(); };
 
-	UE_API bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const;
+	enum class ERequestPathResult : uint8
+	{
+		Requested,
+		Failed,
+		/** The query is made on the game thread, and the task is woken up to follow the path once it is done. */
+		WaitingForGameThread
+	};
+
+	/**
+	 * Finds a path to InTargetLocation and starts following it. A query with FilterClass, whose filter runs game code, is made on the game
+	 * thread, as AI controllers make theirs, so off it the agent stands until the query is done there.
+	 */
+	UE_API ERequestPathResult RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const;
+
+	/** Starts following the path of PendingPathQuery, once it is done. */
+	UE_API ERequestPathResult FollowPendingPath(FStateTreeExecutionContext& Context) const;
+
+	/**
+	 * Starts following the path Result found from AgentNavLocation on NavData.
+	 * @param QueryFilter The filter the path was found with; null is the nav data's default.
+	 * @param PendingPathQuery The query the path was found by on the game thread, which readied the path and built its corridor there too;
+	 *	null for a path found here.
+	 */
+	UE_API bool FollowPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation, const ANavigationData& NavData,
+		FPathFindingResult& Result, const FSharedConstNavQueryFilter& QueryFilter, const FVector& AgentNavLocation,
+		FMassNavMeshPendingPathQuery* PendingPathQuery) const;
+
+	/** The task status for a path request that returned RequestResult. */
+	UE_API EStateTreeRunStatus GetRequestPathStatus(FStateTreeExecutionContext& Context, const ERequestPathResult RequestResult) const;
 	UE_API bool UpdateShortPath(FStateTreeExecutionContext& Context) const;
 
 	/** Requests the short path starting at StartPortalIndex of the cached path corridor. */
@@ -133,6 +179,8 @@ protected:
 	TStateTreeExternalDataHandle<FMassTransformHeightAboveFeetFragment, EStateTreeExternalDataRequirement::Optional> HeightAboveFeetHandle;
 	TStateTreeExternalDataHandle<FMassDesiredMovementFragment> DesiredMovementHandle;
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
+	/** Read for the path query, which asks custom nav links about the entity's actor. */
+	TStateTreeExternalDataHandle<FMassActorFragment, EStateTreeExternalDataRequirement::Optional> ActorHandle;
 
 	// Hold a small part of a navmesh path
 	TStateTreeExternalDataHandle<FMassNavMeshShortPathFragment> ShortPathHandle;

@@ -13,10 +13,12 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshCustomNavLinkUtils.h"
 #include "MassNavMeshNavigationUtils.h"
+#include "MassNavMeshPathQueryUtils.h"
 #include "MassSignalSubsystem.h"
 #include "MassStateTreeDependency.h"
 #include "MassStateTreeExecutionContext.h"
 #include "NavCorridor.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomInterface.h"
@@ -24,6 +26,23 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "StateTreeLinker.h"
 #include "Translators/MassTransformHeightAboveFeetFragment.h"
+
+/**
+ * Path query the path follow task queues on the game thread, see FMassNavMeshPathFollowTask::RequestPath. The command sets the fields below
+ * TargetLocation while Mass flushes its commands, which no processor runs alongside, so the task reads them after it is woken up.
+ */
+struct FMassNavMeshPendingPathQuery
+{
+	TWeakObjectPtr<const ANavigationData> NavData;
+	/** Target the path is found to, which the path is followed with, whatever the task's target has become meanwhile. */
+	FMassTargetLocation TargetLocation;
+	FPathFindingResult Result = FPathFindingResult(ENavigationQueryResult::Error);
+	FSharedConstNavQueryFilter QueryFilter;
+	/** Sections and corridor of Result's path, built there too, as finding a corridor's walls runs the filter as well. */
+	TArray<FMassNavMeshPathSection> Sections;
+	TSharedPtr<FNavCorridor> Corridor;
+	bool bDone = false;
+};
 
 namespace UE::MassBehavior::Private
 {
@@ -313,6 +332,49 @@ namespace UE::MassBehavior::Private
 		AddWalkSection(NavPath, WalkStartPathPointIndex, PathPoints.Num() - 1, NavQueryFilter, CorridorParams,
 			OffsetCornersFromBoundaries, CachedPathFragment);
 	}
+
+	FNavCorridorParams MakeCorridorParams(const FMassNavMeshPathFollowTaskInstanceData& InstanceData)
+	{
+		FNavCorridorParams CorridorParams;
+		CorridorParams.SetFromWidth(InstanceData.CorridorWidth);
+		CorridorParams.PathOffsetFromBoundaries = InstanceData.OffsetFromBoundaries;
+		return CorridorParams;
+	}
+
+	/**
+	 * Readies a path found from AgentNavLocation to be followed, before its sections are built.
+	 * @return Number of detour points removed.
+	 */
+	int32 PrepareFoundPath(FNavigationPath& NavPath, const ANavigationData& NavData, const FSharedConstNavQueryFilter& NavQueryFilter,
+		const FVector& AgentNavLocation, const float AgentHeight, const float EndDistanceThreshold)
+	{
+		// Detours are removed first, as removing one can leave points that overlap, which a corridor can't be built through. Detours are
+		// found by area only, so with a filter of FilterClass, which can have costs of its own, e.g. per polygon, they are kept.
+		const int32 NumRemovedPoints = NavQueryFilter == NavData.GetDefaultQueryFilter()
+			? RemoveDetoursAfterNavLinks(NavPath, NavData, NavQueryFilter) : 0;
+		RemoveOverlappingPointsKeepingNavLinks(NavPath, FNavCorridor::OverlappingPointTolerance, EndDistanceThreshold);
+
+		// The path starts at the agent's projection on the navmesh, which overlap removal drops when a nav link starts there. Actors still walk
+		// to that link start and reach it with the nav link acceptance radius before using the link, so start the path where the agent stands.
+		// Likewise, when only the projection is left because the target projects to the same location, start where the agent stands so that
+		// it walks back onto the navmesh instead of standing off it. An agent right above or below that point, further than a link start is
+		// reached from in height, is not at it either. A custom link start is only ever reached as an update point, so that its own reach
+		// condition is asked, unless the agent stands exactly on it.
+		TArray<FNavPathPoint>& PathPoints = NavPath.GetPathPoints();
+		if ((PathPoints.Num() == 1 || (PathPoints.Num() > 1 && FNavMeshNodeFlags(PathPoints[0].Flags).IsNavLink()))
+			&& (FVector::DistSquared2D(PathPoints[0].Location, AgentNavLocation) > 1.
+				|| FMath::Abs(PathPoints[0].Location.Z - AgentNavLocation.Z) > 0.5f * AgentHeight
+				|| (PathPoints[0].CustomNavLinkId != FNavLinkId::Invalid
+					&& FVector::DistSquared(PathPoints[0].Location, AgentNavLocation) > UE_KINDA_SMALL_NUMBER)))
+		{
+			// A link start belongs to the link's off-mesh polygon, but the agent stands on the polygon the path corridor starts with.
+			const FNavMeshPath* NavMeshPath = NavPath.CastPath<FNavMeshPath>();
+			const NavNodeRef StartNodeRef = NavMeshPath && !NavMeshPath->PathCorridor.IsEmpty() ? NavMeshPath->PathCorridor[0]
+				: PathPoints[0].NodeRef;
+			PathPoints.Insert(FNavPathPoint(AgentNavLocation, StartNodeRef), 0);
+		}
+		return NumRemovedPoints;
+	}
 } // UE::MassBehavior::Private
 
 bool FMassNavMeshPathFollowTask::Link(FStateTreeLinker& Linker)
@@ -324,6 +386,7 @@ bool FMassNavMeshPathFollowTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(HeightAboveFeetHandle);
 	Linker.LinkExternalData(DesiredMovementHandle);
 	Linker.LinkExternalData(MovementParamsHandle);
+	Linker.LinkExternalData(ActorHandle);
 	Linker.LinkExternalData(CachedPathHandle);
 	Linker.LinkExternalData(ShortPathHandle);
 
@@ -339,11 +402,160 @@ void FMassNavMeshPathFollowTask::GetDependencies(UE::MassBehavior::FStateTreeDep
 	Builder.AddReadOnly(HeightAboveFeetHandle);
 	Builder.AddReadOnly(DesiredMovementHandle);
 	Builder.AddReadOnly(MovementParamsHandle);
+	Builder.AddReadOnly(ActorHandle);
 	Builder.AddReadWrite(CachedPathHandle);
 	Builder.AddReadWrite(ShortPathHandle);
 }
 
-bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const
+FMassNavMeshPathFollowTask::ERequestPathResult FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context,
+	const FMassTargetLocation& InTargetLocation) const
+{
+	FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
+	FMassNavMeshPathFollowTaskInstanceData& InstanceData = Context.GetInstanceData<FMassNavMeshPathFollowTaskInstanceData>(*this);
+	InstanceData.PendingPathQuery.Reset();
+
+	bool bDisplayDebug = false;
+#if WITH_MASSGAMEPLAY_DEBUG
+	bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(MassContext.GetEntity());
+#endif // WITH_MASSGAMEPLAY_DEBUG
+
+	const FAgentRadiusFragment& AgentRadius = Context.GetExternalData(AgentRadiusHandle);
+	const FAgentHeightFragment& AgentHeight = Context.GetExternalData(AgentHeightHandle);
+	const FVector AgentLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
+	const FNavAgentProperties NavAgentProperties(AgentRadius.Radius, AgentHeight.Height);
+
+	UNavigationSystemV1* NavMeshSubsystem = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
+	if (!NavMeshSubsystem)
+	{
+		MASSBEHAVIOR_LOGF(Warning, "Missing navigation system.");
+		return ERequestPathResult::Failed;
+	}
+
+	const ANavigationData* NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, AgentLocation);
+
+	if (!NavData || !InTargetLocation.EndOfPathPosition.IsSet())
+	{
+		MASSBEHAVIOR_LOGF(Warning, "%ls", !NavData ? TEXT("Invalid NavData") : TEXT("EndOfPathPosition not set") );
+		return ERequestPathResult::Failed;
+	}
+
+	const FVector AgentNavLocation = UE::MassNavigation::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
+		AgentLocation);
+	const FVector EndLocation = InTargetLocation.EndOfPathPosition.GetValue();
+
+	// Building a filter can write the nav data's filter cache and run Blueprint, and its query-time code can be game code, so a query with a
+	// filter class is made on the game thread, where AI controllers make theirs, and so is the path's corridor, whose walls the filter is
+	// asked about too. Links are asked about the agent wherever the query runs, as they were asked about the navigation system before.
+	// BH-RULE: Custom links' IsLinkPathfindingAllowed has run where the task's FindPath runs since before the actor became the querier, when
+	// the querier was the navigation system, which links like UFortDoorLinkComponent also run their checks for.
+	if (!IsInGameThread() && InstanceData.FilterClass)
+	{
+		const TSharedRef<FMassNavMeshPendingPathQuery> PendingPathQuery = MakeShared<FMassNavMeshPendingPathQuery>();
+		PendingPathQuery->NavData = NavData;
+		PendingPathQuery->TargetLocation = InTargetLocation;
+		InstanceData.PendingPathQuery = PendingPathQuery;
+
+		// Stand rather than keep following whatever move came before while the query is made.
+		FMassMoveTargetFragment& MoveTarget = Context.GetExternalData(MoveTargetHandle);
+		MoveTarget.CreateNewAction(EMassMovementAction::Stand, *Context.GetWorld());
+		MoveTarget.Center = AgentNavLocation;
+		UE::MassNavigation::ActivateActionStand(Context.GetOwner(), MassContext.GetEntity(), /*DesiredSpeed*/0.f, MoveTarget,
+			Context.GetExternalData(ShortPathHandle));
+
+		const FMassEntityHandle Entity = MassContext.GetEntity();
+		const TWeakObjectPtr<UWorld> WeakWorld = Context.GetWorld();
+		const TWeakObjectPtr<UNavigationSystemV1> WeakNavigationSystem = NavMeshSubsystem;
+		const TSubclassOf<UNavigationQueryFilter> FilterClass = InstanceData.FilterClass;
+		const FNavCorridorParams CorridorParams = UE::MassBehavior::Private::MakeCorridorParams(InstanceData);
+		const float OffsetCornersFromBoundaries = InstanceData.OffsetCornersFromBoundaries;
+		const float EndDistanceThreshold = InstanceData.EndDistanceThreshold;
+		MassContext.GetMassEntityExecutionContext().Defer().PushCommand<FMassDeferredSetCommand>(
+			[PendingPathQuery, Entity, WeakWorld, WeakNavigationSystem, FilterClass, NavAgentProperties, AgentNavLocation, EndLocation,
+				CorridorParams, OffsetCornersFromBoundaries, EndDistanceThreshold]
+			(FMassEntityManager& EntityManager)
+			{
+				const UNavigationSystemV1* NavigationSystem = WeakNavigationSystem.Get();
+				const ANavigationData* NavData = PendingPathQuery->NavData.Get();
+				if (NavigationSystem && NavData)
+				{
+					const FMassActorFragment* ActorFragment = EntityManager.IsEntityActive(Entity)
+						? EntityManager.GetFragmentDataPtr<FMassActorFragment>(Entity) : nullptr;
+					const FPathFindingQuery Query = UE::MassNavigation::MakeAgentPathQuery(*NavigationSystem, *NavData,
+						ActorFragment ? ActorFragment->Get() : nullptr, FilterClass, AgentNavLocation, EndLocation);
+					FPathFindingResult& Result = PendingPathQuery->Result;
+					Result = NavData->FindPath(NavAgentProperties, Query);
+					PendingPathQuery->QueryFilter = Query.QueryFilter;
+
+					// The agent stands where the query started until the task follows the path.
+					if (Result.IsSuccessful())
+					{
+						const FSharedConstNavQueryFilter NavQueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
+						UE::MassBehavior::Private::PrepareFoundPath(*Result.Path, *NavData, NavQueryFilter, AgentNavLocation,
+							NavAgentProperties.AgentHeight, EndDistanceThreshold);
+						if (Result.Path->GetPathPoints().Num() > 1)
+						{
+							FMassNavMeshCachedPathFragment BuiltPath;
+							BuiltPath.NavPath = Result.Path;
+							UE::MassBehavior::Private::BuildPathSections(BuiltPath, *NavData, NavQueryFilter, CorridorParams,
+								OffsetCornersFromBoundaries);
+							PendingPathQuery->Sections = MoveTemp(BuiltPath.Sections);
+							PendingPathQuery->Corridor = MoveTemp(BuiltPath.Corridor);
+						}
+					}
+				}
+				PendingPathQuery->bDone = true;
+
+				// The task is only ticked when signaled.
+				if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(WeakWorld.Get()))
+				{
+					SignalSubsystem->SignalEntity(UE::Mass::Signals::FollowPointPathDone, Entity);
+				}
+			});
+		MASSBEHAVIOR_LOGF(Verbose, "queued the path query with filter %ls on the game thread", *GetNameSafe(FilterClass.Get()));
+		return ERequestPathResult::WaitingForGameThread;
+	}
+
+	const FMassActorFragment* ActorFragment = Context.GetExternalDataPtr(ActorHandle);
+	const FPathFindingQuery Query = UE::MassNavigation::MakeAgentPathQuery(*NavMeshSubsystem, *NavData,
+		ActorFragment ? ActorFragment->Get() : nullptr, InstanceData.FilterClass, AgentNavLocation, EndLocation);
+	if (bDisplayDebug)
+	{
+		MASSBEHAVIOR_LOGF(Verbose, "requesting synchronous path");
+	}
+	FPathFindingResult Result = NavData->FindPath(NavAgentProperties, Query);
+
+	return FollowPath(Context, InTargetLocation, *NavData, Result, Query.QueryFilter, AgentNavLocation, /*PendingPathQuery*/nullptr)
+		? ERequestPathResult::Requested : ERequestPathResult::Failed;
+}
+
+FMassNavMeshPathFollowTask::ERequestPathResult FMassNavMeshPathFollowTask::FollowPendingPath(FStateTreeExecutionContext& Context) const
+{
+	FMassNavMeshPathFollowTaskInstanceData& InstanceData = Context.GetInstanceData<FMassNavMeshPathFollowTaskInstanceData>(*this);
+	if (!InstanceData.PendingPathQuery->bDone)
+	{
+		return ERequestPathResult::WaitingForGameThread;
+	}
+
+	const TSharedPtr<FMassNavMeshPendingPathQuery> PendingPathQuery = MoveTemp(InstanceData.PendingPathQuery);
+	InstanceData.PendingPathQuery.Reset();
+	const ANavigationData* NavData = PendingPathQuery->NavData.Get();
+	if (!NavData)
+	{
+		MASSBEHAVIOR_LOGF(Warning, "Invalid NavData");
+		return ERequestPathResult::Failed;
+	}
+
+	MASSBEHAVIOR_LOGF(Verbose, "following the path queried on the game thread");
+
+	const FVector AgentNavLocation = UE::MassNavigation::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
+		Context.GetExternalData(TransformHandle).GetTransform().GetLocation());
+	return FollowPath(Context, PendingPathQuery->TargetLocation, *NavData, PendingPathQuery->Result, PendingPathQuery->QueryFilter,
+		AgentNavLocation, PendingPathQuery.Get()) ? ERequestPathResult::Requested : ERequestPathResult::Failed;
+}
+
+bool FMassNavMeshPathFollowTask::FollowPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation,
+	const ANavigationData& NavData, FPathFindingResult& Result, const FSharedConstNavQueryFilter& QueryFilter, const FVector& AgentNavLocation,
+	FMassNavMeshPendingPathQuery* PendingPathQuery) const
 {
 	FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	FMassNavMeshPathFollowTaskInstanceData& InstanceData = Context.GetInstanceData<FMassNavMeshPathFollowTaskInstanceData>(*this);
@@ -352,78 +564,18 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 #if WITH_MASSGAMEPLAY_DEBUG
 	bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(MassContext.GetEntity());
 #endif // WITH_MASSGAMEPLAY_DEBUG
-	
-	const FAgentRadiusFragment& AgentRadius = Context.GetExternalData(AgentRadiusHandle);
-	const FAgentHeightFragment& AgentHeight = Context.GetExternalData(AgentHeightHandle);
-	const FVector AgentLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
-	const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius.Radius, AgentHeight.Height);
-
-	UNavigationSystemV1* NavMeshSubsystem = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
-	if (!NavMeshSubsystem)
-	{
-		MASSBEHAVIOR_LOGF(Warning, "Missing navigation system.");
-		return false;
-	}
-	
-	const ANavigationData* NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, AgentLocation);
-	
-	if (!NavData || !InTargetLocation.EndOfPathPosition.IsSet())
-	{
-		MASSBEHAVIOR_LOGF(Warning, "%ls", !NavData ? TEXT("Invalid NavData") : TEXT("EndOfPathPosition not set") );
-		return false;
-	}
-		
-	const FVector AgentNavLocation = UE::MassNavigation::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
-		AgentLocation);
-
-	FPathFindingQuery Query(NavMeshSubsystem, *NavData, AgentNavLocation, InTargetLocation.EndOfPathPosition.GetValue());
-
-	// Why fix it after if there is none??
-	if (!Query.NavData.IsValid())
-	{
-		Query.NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, Query.StartLocation);
-	}
-
-	FPathFindingResult Result(ENavigationQueryResult::Error);
-	if (Query.NavData.IsValid())
-	{
-		if (bDisplayDebug)
-		{
-			MASSBEHAVIOR_LOGF(Verbose, "requesting synchronous path");
-		}
-		
-		Result = Query.NavData->FindPath(NavAgentProperties, Query);
-	}
 
 	if (Result.IsSuccessful())
 	{
-		// Detours are removed first, as removing one can leave points that overlap, which a corridor can't be built through.
-		const FSharedConstNavQueryFilter NavQueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
-		if (const int32 NumRemovedPoints = UE::MassBehavior::Private::RemoveDetoursAfterNavLinks(*Result.Path, *NavData, NavQueryFilter))
+		// A path queried on the game thread was readied there, from where the query started.
+		const FSharedConstNavQueryFilter NavQueryFilter = QueryFilter ? QueryFilter : NavData.GetDefaultQueryFilter();
+		if (!PendingPathQuery)
 		{
-			MASSBEHAVIOR_LOGF(Verbose, "removed %d detour point(s) after nav links", NumRemovedPoints);
-		}
-		UE::MassBehavior::Private::RemoveOverlappingPointsKeepingNavLinks(*Result.Path, FNavCorridor::OverlappingPointTolerance,
-			InstanceData.EndDistanceThreshold);
-
-		// The path starts at the agent's projection on the navmesh, which overlap removal drops when a nav link starts there. Actors still walk
-		// to that link start and reach it with the nav link acceptance radius before using the link, so start the path where the agent stands.
-		// Likewise, when only the projection is left because the target projects to the same location, start where the agent stands so that
-		// it walks back onto the navmesh instead of standing off it. An agent right above or below that point, further than a link start is
-		// reached from in height, is not at it either. A custom link start is only ever reached as an update point, so that its own reach
-		// condition is asked, unless the agent stands exactly on it.
-		TArray<FNavPathPoint>& PathPoints = Result.Path->GetPathPoints();
-		if ((PathPoints.Num() == 1 || (PathPoints.Num() > 1 && FNavMeshNodeFlags(PathPoints[0].Flags).IsNavLink()))
-			&& (FVector::DistSquared2D(PathPoints[0].Location, AgentNavLocation) > 1.
-				|| FMath::Abs(PathPoints[0].Location.Z - AgentNavLocation.Z) > 0.5f * Context.GetExternalData(AgentHeightHandle).Height
-				|| (PathPoints[0].CustomNavLinkId != FNavLinkId::Invalid
-					&& FVector::DistSquared(PathPoints[0].Location, AgentNavLocation) > UE_KINDA_SMALL_NUMBER)))
-		{
-			// A link start belongs to the link's off-mesh polygon, but the agent stands on the polygon the path corridor starts with.
-			const FNavMeshPath* NavMeshPath = Result.Path->CastPath<FNavMeshPath>();
-			const NavNodeRef StartNodeRef = NavMeshPath && !NavMeshPath->PathCorridor.IsEmpty() ? NavMeshPath->PathCorridor[0]
-				: PathPoints[0].NodeRef;
-			PathPoints.Insert(FNavPathPoint(AgentNavLocation, StartNodeRef), 0);
+			if (const int32 NumRemovedPoints = UE::MassBehavior::Private::PrepareFoundPath(*Result.Path, NavData, NavQueryFilter, AgentNavLocation,
+				Context.GetExternalData(AgentHeightHandle).Height, InstanceData.EndDistanceThreshold))
+			{
+				MASSBEHAVIOR_LOGF(Verbose, "removed %d detour point(s) after nav links", NumRemovedPoints);
+			}
 		}
 
 		if (Result.Path.Get()->GetPathPoints().Num() > 1)
@@ -439,9 +591,7 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 
 			CachedPathFragment.PathSource = EMassNavigationPathSource::NavMesh;
 
-			FNavCorridorParams CorridorParams;
-			CorridorParams.SetFromWidth(InstanceData.CorridorWidth);
-			CorridorParams.PathOffsetFromBoundaries = InstanceData.OffsetFromBoundaries;
+			const FNavCorridorParams CorridorParams = UE::MassBehavior::Private::MakeCorridorParams(InstanceData);
 
 			MASSBEHAVIOR_LOGF(Verbose, "FMassNavMeshPathFollowTask::RequestPath");
 			MASSBEHAVIOR_LOGF(Verbose, "Start: %ls, End: %ls",
@@ -449,8 +599,17 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 				*CachedPathFragment.NavPath->GetPathPoints().Last().Location.ToCompactString());
 			MASSBEHAVIOR_LOGF(Verbose, "Corridor params - %ls", *CorridorParams.ToString());
 
-			UE::MassBehavior::Private::BuildPathSections(CachedPathFragment, *NavData, NavQueryFilter, CorridorParams,
-				InstanceData.OffsetCornersFromBoundaries);
+			if (PendingPathQuery && PendingPathQuery->Corridor.IsValid())
+			{
+				CachedPathFragment.Sections = MoveTemp(PendingPathQuery->Sections);
+				CachedPathFragment.Corridor = MoveTemp(PendingPathQuery->Corridor);
+				CachedPathFragment.CustomNavLinkReachCheck.Reset();
+			}
+			else
+			{
+				UE::MassBehavior::Private::BuildPathSections(CachedPathFragment, NavData, NavQueryFilter, CorridorParams,
+					InstanceData.OffsetCornersFromBoundaries);
+			}
 			MASSBEHAVIOR_LOGF(Verbose, "Path split in %d section(s)", CachedPathFragment.Sections.Num());
 			if (bDisplayDebug)
 			{
@@ -512,8 +671,9 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 	}
 
 	MASSBEHAVIOR_LOGF(Warning, "Failed to find a path, result: %ls (start: %ls, end: %ls",
-		 *UEnum::GetValueAsString(Result.Result), *Query.StartLocation.ToCompactString(), *Query.EndLocation.ToCompactString());
-	
+		 *UEnum::GetValueAsString(Result.Result), *AgentNavLocation.ToCompactString(),
+		 *InTargetLocation.EndOfPathPosition.Get(FVector::ZeroVector).ToCompactString());
+
 	return false;
 }
 
@@ -955,10 +1115,21 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::EnterState(FStateTreeExecutionCo
 		return EStateTreeRunStatus::Failed;
 	}
 
-	if (!RequestPath(Context, InstanceData.TargetLocation))
+	return GetRequestPathStatus(Context, RequestPath(Context, InstanceData.TargetLocation));
+}
+
+EStateTreeRunStatus FMassNavMeshPathFollowTask::GetRequestPathStatus(FStateTreeExecutionContext& Context,
+	const ERequestPathResult RequestResult) const
+{
+	switch (RequestResult)
 	{
+	case ERequestPathResult::Failed:
 		MASSBEHAVIOR_LOGF(Warning, "Failed to request path.");
 		return EStateTreeRunStatus::Failed;
+	case ERequestPathResult::WaitingForGameThread:
+		return EStateTreeRunStatus::Running;
+	case ERequestPathResult::Requested:
+		break;
 	}
 
 	// Without movement no path done signal is sent, so a task waiting on an empty path would never be woken up again.
@@ -985,6 +1156,12 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::Tick(FStateTreeExecutionContext&
 	if (bDisplayDebug)
 	{
 		MASSBEHAVIOR_LOGF(Verbose, "tick");
+	}
+
+	// Nothing to follow until the query made on the game thread is done.
+	if (InstanceData.PendingPathQuery.IsValid())
+	{
+		return GetRequestPathStatus(Context, FollowPendingPath(Context));
 	}
 
 	// A custom link with its own reach condition is entered once that condition agrees, as for UPathFollowingComponent, which can be
@@ -1065,6 +1242,8 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::Tick(FStateTreeExecutionContext&
 
 void FMassNavMeshPathFollowTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
+	Context.GetInstanceData<FMassNavMeshPathFollowTaskInstanceData>(*this).PendingPathQuery.Reset();
+
 	// Matches UPathFollowingComponent::OnPathFinished, which finishes the custom link whether the move succeeded or was aborted.
 	FinishUsingCustomNavLink(Context);
 
