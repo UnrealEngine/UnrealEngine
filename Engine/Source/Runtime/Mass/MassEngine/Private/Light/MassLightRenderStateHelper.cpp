@@ -69,12 +69,6 @@ FTransform FMassLightRenderStateHelper::GetTransform() const
 	return UE::MassEngine::RenderPose::GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
 }
 
-void FMassLightRenderStateHelper::WriteTransform() const
-{
-	const FTransform Transform = GetTransform();
-	StateStreamHandle.SetComponentData(UE::StateStream::Light::MakeTransformComponent(Transform, FVector4(Transform.GetLocation(), 1.0)));
-}
-
 bool FMassLightRenderStateHelper::HasBuilderForLightType(const EMassLightType LightType) const
 {
 	if (!Builder)
@@ -187,7 +181,9 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChangesInPlace(con
 	// The desc holds no transform, so a move touches nothing but the live proxy.
 	if (SceneProxy && EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
 	{
-		WriteTransform();
+		// Without scale: the light math treats LightToWorld as rigid and the radius carries the size.
+		const FTransform Transform = GetTransform();
+		StateStreamHandle.SetComponentData(UE::StateStream::Light::MakeTransformComponent(Transform, FVector4(Transform.GetLocation(), 1.0)));
 	}
 
 	return EMassRenderStateApplyResult::Applied;

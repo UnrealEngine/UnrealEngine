@@ -19,13 +19,13 @@
  * - Handle: DECLARE_STATE_STREAM_HANDLE(<Type>::FEntity) beside the pointer to the proxy it goes with.
  * - Creation, entity first, in one tick: FStateStreamProducer::CreateEntityData on the producer of an FGameProxyBuilder (MakeProxyBuilder),
  *   then the build (it may write the entity), then the proxy component: the renderer adds what it sees created with a proxy component.
- *   BuildSceneProxy does all three; a build returning no proxy releases the entity. The typed helpers name the scene functions:
- *   <Type>::CreateSceneProxy when the producer builds the proxy, Primitive::AddSceneProxy when the scene builds or takes it (the scene
- *   info only the renderer can build). No entity without a renderer scene and a subscribed consumer. Source type from
+ *   BuildSceneProxy does all three; a build returning no proxy releases the entity. The typed helpers in StateStream<Type>Utils.h do
+ *   the same around their scene's functions (a primitive's scene info only the renderer can build). No entity without a renderer scene
+ *   and a subscribed consumer. Source type from
  *   GetClassTypeId(GetClass()) for a UObject producer, GetSourceTypeId<ProducerType>() for the others; mobility from GetEntityMobility:
  *   entities of one class and mobility share their value pages.
- * - Release: ReleaseEntityData on the handle, or the typed helper paired with the creation (<Type>::ReleaseSceneProxy, Primitive::
- *   RemoveSceneProxy); batching primitive producers take the proxy and its entity out of the scene data (Primitive::TakeProxyRelease)
+ * - Release: ReleaseEntityData on the handle, or the typed helper paired with the creation (<Type>::ReleaseSceneProxy);
+ *   batching primitive producers take the proxy and its entity out of the scene data (Primitive::TakeProxyRelease)
  *   and remove them later with Primitive::ReleaseSceneProxies. The renderer removes the proxy from the deleted walk. A primitive's remove
  *   command, which destroys its resources, runs ahead of the scene update consuming the release: both are made in one write scope, and
  *   ENQUEUE_SCENE_UPDATE seals and enqueues under the producer's tick lock.
@@ -36,7 +36,7 @@
  *   (the runtime landscape releases its primitives from the game thread, after the render commands using them): the helpers open the write
  *   scope themselves around the entity write and the render command paired with it, so the game producer never seals in between. A
  *   creation opens it on the world's game producer, any later write from the entity's stream (FStreamWriteScope both). A write outside
- *   the helpers opens one itself.
+ *   the helpers opens one only on a thread nothing scopes: the game thread, its parallel tasks and the end-of-frame workers need none.
  * - Renderer: one F<Type>SceneExtension, the only reader of the type's consumer, with one UpdateScene<Type>s step in FScene::Update
  *   (removed, allocated and bound, added); other extensions use its walks.
  */

@@ -128,9 +128,6 @@ private:
 	/** The entity's render pose. */
 	FTransform GetTransform() const;
 
-	/** Writes the entity transform without scale: the light math treats LightToWorld as rigid and the radius carries the size. */
-	void WriteTransform() const;
-
 	/**
 	 * Whether the last reset settled on LightType: a builder seeded for it, or its rejection as a type nothing presents.
 	 * Either way the caller has nothing to reset, so an unsupported type is logged once rather than on every signal.

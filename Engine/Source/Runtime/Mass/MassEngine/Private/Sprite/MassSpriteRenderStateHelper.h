@@ -143,7 +143,9 @@ private:
 	FMassRenderPrimitiveFragment PrimitiveState;
 
 	/** Valid while the icon renders as an annotation instead of a proxy, decided at each render state creation. */
-	UE::StateStream::Annotation::FAnnotationHandle AnnotationHandle;
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::Annotation::FAnnotationEntity, AnnotationHandle)
+
+private:
 
 	/** The hit proxy the annotation draws with, released with the annotation entity rather than with stream history. */
 	TRefCountPtr<HHitProxy> AnnotationHitProxy;

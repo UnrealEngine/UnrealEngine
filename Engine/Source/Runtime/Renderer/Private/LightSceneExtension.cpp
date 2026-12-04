@@ -171,13 +171,11 @@ void FLightSceneExtension::RemoveSceneLights(TConstArrayView<SceneData::FLightId
 	}
 
 	// Created and deleted within one window: no scene info ever adopts the proxy, and the scene owns it.
-	Consumer->ForeachCreatedEntities([&](const FLightEntity&, const FLightContext& Context)
+	Consumer->ForeachFilteredComponents(
+		UE::StateStream::Filter::Created && UE::StateStream::Filter::Deleted && UE::StateStream::Filter::Valid<UE::StateStream::Light::FProxyComponent>,
+		[](const UE::StateStream::TComponentIterator<FLightEntity>& ComponentIterator, const FLightContext&)
 	{
-		UE::StateStream::Light::FProxyComponent ProxyComponent;
-		if (Context.bIsDeleted && Consumer->ExtractComponentData<FLightEntity>(Context.EntityIndex, ProxyComponent))
-		{
-			delete ProxyComponent.SceneProxy;
-		}
+		delete ComponentIterator.GetComponentData<UE::StateStream::Light::FProxyComponent>().SceneProxy;
 	});
 }
 
@@ -189,23 +187,25 @@ void FLightSceneExtension::AllocateSceneLights(FPendingAddedLights& OutPendingAd
 		return;
 	}
 
-	// Created walks only report unbound entities, so each light is allocated once.
-	Consumer->ForeachCreatedEntities([&](const FLightEntity&, const FLightContext& Context)
+	// Created walks only report unbound entities, so each light is allocated once. RemoveSceneLights freed the proxy of one already deleted
+	// (skipped here rather than filtered out: a !Deleted filter copies the whole valid set on every update).
+	Consumer->ForeachFilteredComponents(
+		UE::StateStream::Filter::Created && UE::StateStream::Filter::Valid<UE::StateStream::Light::FProxyComponent>,
+		[this, Consumer, &OutPendingAddedLights](const UE::StateStream::TComponentIterator<FLightEntity>& ComponentIterator, const FLightContext& Context)
 	{
-		// RemoveSceneLights freed the proxy of one already deleted.
 		if (Context.bIsDeleted)
 		{
 			return;
 		}
 
-		UE::StateStream::Light::FProxyComponent ProxyComponent;
-		if (!Consumer->ExtractComponentData<FLightEntity>(Context.EntityIndex, ProxyComponent) || !ProxyComponent.SceneProxy)
+		FLightSceneProxy* SceneProxy = ComponentIterator.GetComponentData<UE::StateStream::Light::FProxyComponent>().SceneProxy;
+		if (!SceneProxy)
 		{
 			return;
 		}
 
-		FLightSceneInfo* LightSceneInfo = new FLightSceneInfo(ProxyComponent.SceneProxy, true);
-		ProxyComponent.SceneProxy->LightSceneInfo = LightSceneInfo;
+		FLightSceneInfo* LightSceneInfo = new FLightSceneInfo(SceneProxy, true);
+		SceneProxy->LightSceneInfo = LightSceneInfo;
 		// NumVisibleLights_AnyThread was counted up as the light registered (FSceneInterface::AdjustVisibleLights).
 		INC_DWORD_STAT(STAT_SceneLights);
 

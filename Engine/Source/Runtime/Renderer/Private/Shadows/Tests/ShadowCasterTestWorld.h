@@ -321,7 +321,6 @@ public:
 		Component->UpdateBounds();
 
 		UPrimitiveComponent* PrimitiveComponent = Component;
-		UE::StateStream::FStreamWriteScope WriteScope(UE::StateStream::Primitive::Private::FindPrimitiveStream(PrimitiveComponent->GetSceneData()));
 		UE::StateStream::Primitive::Private::PublishPrimitiveTransform(PrimitiveComponent);
 	}
 

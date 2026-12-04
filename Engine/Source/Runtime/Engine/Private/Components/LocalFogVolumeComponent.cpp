@@ -33,7 +33,6 @@ void ULocalFogVolumeComponent::SendRenderTransformCommand()
 		// The volume is a sphere of the largest axis: blending that, not signed axes, keeps its radius between the ticks' radii.
 		FTransform Transform = GetComponentTransform();
 		Transform.SetScale3D(FVector(Transform.GetMaximumAxisScale()));
-		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
 		StateStreamHandle.SetComponentData(UE::StateStream::LocalFogVolume::FTransformComponent{ Transform });
 	}
 }
@@ -57,7 +56,6 @@ void ULocalFogVolumeComponent::SendRenderParameters()
 {
 	if (StateStreamHandle.IsHandleValid())
 	{
-		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
 		StateStreamHandle.SetComponentData(GetStateStreamParameters());
 	}
 }
@@ -77,10 +75,9 @@ void ULocalFogVolumeComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 
 	if (GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		// The renderer builds the volume from both components: written in the entity's tick, so both are valid when it is consumed.
-		UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld());
-		UE::StateStream::FStreamWriteScope WriteScope(GameProducer);
-		if (GameProducer)
+		// The renderer builds the volume from both components: written in the entity's tick, so both are valid when it is consumed. No tick
+		// closes in between: this runs on the game thread, or as an end-of-frame item whose write scope LevelTick holds.
+		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
 		{
 			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::LocalFogVolume::FEntity(), UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 		}
@@ -107,7 +104,6 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 
 	if (StateStreamHandle.IsHandleValid())
 	{
-		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
 		StateStreamHandle.ReleaseEntityData();
 	}
 }

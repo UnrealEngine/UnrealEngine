@@ -11,11 +11,7 @@
 class FPrimitiveSceneInfo;
 
 /** Each primitive entity binds its primitive's scene id: created walks then see only unbound entities, every other walk only bound ones. */
-template<>
-struct UE::StateStream::TEntitySceneDataId<UE::StateStream::Primitive::FEntity>
-{
-	using Type = SceneData::FPrimitiveId;
-};
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::Primitive::FEntity, SceneData::FPrimitiveId);
 
 /**
  * Reads the primitive state stream for the scene update, as FLightSceneExtension does for lights (the setup is described in StateStreamSceneProxyUtils.h).
