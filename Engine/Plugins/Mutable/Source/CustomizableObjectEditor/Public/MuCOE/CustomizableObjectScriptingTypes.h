@@ -142,6 +142,10 @@ struct FCustomizableObjectScriptingLayoutUVInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString UVsSourceAsset;
 
+	/** The path that the content browser shows for the package of UVsSourceAsset, e.g. "/All/Game/CO_Body". For display only: functions take UVsSourceAsset. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString UVsSourceAssetVirtualPath;
+
 	/** The blocks compiling makes for the UVs outside every block, which AddAutomaticLayoutBlocks adds. Empty without a mesh
 	 * or with the Ignore strategy. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
@@ -296,6 +300,10 @@ struct FCustomizableObjectScriptingNodeInfo
 	/** For an External Pin node: path of the object of the Expose Pin node it takes its value from. Set it with SetExternalPinSource. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString ExternalPinSourceObject;
+
+	/** The path that the content browser shows for the package of ExternalPinSourceObject, e.g. "/All/Game/CO_Body". For display only: functions take ExternalPinSourceObject. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString ExternalPinSourceObjectVirtualPath;
 
 	/** For an External Pin node: name of the Expose Pin node it takes its value from, empty if none. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
@@ -468,6 +476,10 @@ struct FCustomizableObjectScriptingObjectInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Path;
 
+	/** The path that the content browser shows for the package of the object, e.g. "/All/Game/CO_Body". For display only: functions take Path. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString VirtualPath;
+
 	/** Null for a root object. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TObjectPtr<UCustomizableObject> ParentObject;
@@ -597,6 +609,13 @@ struct FCustomizableObjectScriptingInstanceInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Path;
 
+	/**
+	 * The path that the content browser shows for the package of the instance, e.g. "/All/Game/COI_Body". Empty for a
+	 * transient instance. For display only: functions take Path.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString VirtualPath;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TObjectPtr<UCustomizableObject> Object;
 
@@ -681,6 +700,13 @@ struct FCustomizableObjectScriptingInstanceBakeResult
 	/** Paths of the assets the bake saved, new or overwritten, e.g. "/Game/Baked/SK_Character_Body". */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FString> SavedAssets;
+
+	/**
+	 * The paths that the content browser shows for SavedAssets, in the same order and the same package format, e.g.
+	 * "/All/Game/Baked/SK_Character_Body". For display only.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FString> SavedAssetVirtualPaths;
 };
 
 /** Completes with the outcome of an asynchronous compilation (CompileCustomizableObject). */

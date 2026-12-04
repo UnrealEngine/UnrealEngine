@@ -631,6 +631,30 @@ bool BakeCustomizableObjectInstance(
 	TArray<UObject*> DuplicatedObjects;
 	TArray<UObject*> HandledSourceObjects;
 	
+	// Stops the bake before it saves a package, when a bake helper returns no asset: e.g. the project's object path filter refuses
+	// its package (FUnrealBakeHelpers). The assets that the bake made before the stop stay in memory, but they are not saved.
+	auto StopBake = [&DuplicatedObjects, &OutSavedPackages, bIsUnattendedExecution]()
+	{
+		for (UObject* Obj : DuplicatedObjects)
+		{
+			if (Obj)
+			{
+				Obj->RemoveFromRoot();
+			}
+		}
+
+		OutSavedPackages.Reset();
+
+		// The bake helpers log the refused path. ShowErrorNotification alone would open a modal dialog during a script's bake in the editor.
+		if (!bIsUnattendedExecution)
+		{
+			ShowErrorNotification(LOCTEXT("CustomizableObjectInstanceBakingUtils_PathRefused",
+				"The bake stopped: the project does not allow the path of a baked asset. Nothing was saved. See the Output Log for the path."));
+		}
+
+		return false;
+	};
+
 	
 	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < InstanceCO->GetComponentCount(); ++ComponentId)
 	{
@@ -726,6 +750,10 @@ bool BakeCustomizableObjectInstance(
 									MaterialInstance->Parent->GetTextureParameterValue(FName(*ParameterName.GetPlainNameString()), OriginalTexture);
 
 									UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, OriginalTexture, nullptr, TextureData);
+									if (!DuplicatedTexture)
+									{
+										return StopBake();
+									}
 									
 									HandledSourceObjects.Add(SourceTexture);
 									DuplicatedObjects.Add(DuplicatedTexture);
@@ -742,6 +770,10 @@ bool BakeCustomizableObjectInstance(
 							{
 								// Duplicate the non-mutable textures of the Material instance (pass-through textures)
 								UObject* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Texture, nullptr, false, TextureData);
+								if (!DuplicatedTexture)
+								{
+									return StopBake();
+								}
 
 								HandledSourceObjects.Add(Texture);
 								DuplicatedObjects.Add(DuplicatedTexture);
@@ -796,6 +828,10 @@ bool BakeCustomizableObjectInstance(
 					
 					UObject* DuplicatedObject = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Material, nullptr,
 						Configuration.bGenerateConstantMaterialInstancesOnBake, MaterialData);
+					if (!DuplicatedObject)
+					{
+						return StopBake();
+					}
 
 					HandledSourceObjects.Add(Interface);
 					DuplicatedObjects.Add(DuplicatedObject);
@@ -879,6 +915,11 @@ bool BakeCustomizableObjectInstance(
 				MaterialData.ComputePackageSaveResolutionType();
 				
 				UObject* DuplicatedMaterial = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Interface, &ReplacementMap, Configuration.bGenerateConstantMaterialInstancesOnBake, MaterialData);
+				if (!DuplicatedMaterial)
+				{
+					return StopBake();
+				}
+
 				HandledSourceObjects.Add(Interface);
 				DuplicatedObjects.Add(DuplicatedMaterial);
 				
@@ -937,6 +978,10 @@ bool BakeCustomizableObjectInstance(
 										TextureData.ComputePackageSaveResolutionType();
 										
 										UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, nullptr, nullptr, TextureData);
+										if (!DuplicatedTexture)
+										{
+											return StopBake();
+										}
 
 										// Cache the file we just have handled and it's duplicate
 										HandledSourceObjects.Add(SourceTexture);
@@ -1017,6 +1062,10 @@ bool BakeCustomizableObjectInstance(
 
 				SkeletonData.ComputePackageSaveResolutionType();
 				UObject* DuplicatedSkeleton = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Skeleton, &ReplacementMap, false, SkeletonData);
+				if (!DuplicatedSkeleton)
+				{
+					return StopBake();
+				}
 
 				HandledSourceObjects.Add(Skeleton);
 				DuplicatedObjects.Add(DuplicatedSkeleton);
@@ -1058,6 +1107,10 @@ bool BakeCustomizableObjectInstance(
 
 				PhysicsAssetData.ComputePackageSaveResolutionType();
 				UObject* DuplicatedPhysicsAsset = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(PhysicsAsset, &ReplacementMap, false, PhysicsAssetData);
+				if (!DuplicatedPhysicsAsset)
+				{
+					return StopBake();
+				}
 
 				HandledSourceObjects.Add(PhysicsAsset);
 				DuplicatedObjects.Add(DuplicatedPhysicsAsset);
@@ -1079,6 +1132,10 @@ bool BakeCustomizableObjectInstance(
 				FResourceBakingData LODSettingsData {LODSettingsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
 				LODSettingsData.ComputePackageSaveResolutionType();
 				UObject* DuplicatedLODSettings = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(LODSettings, &ReplacementMap, false, LODSettingsData);
+				if (!DuplicatedLODSettings)
+				{
+					return StopBake();
+				}
 
 				HandledSourceObjects.Add(LODSettings);
 				DuplicatedObjects.Add(DuplicatedLODSettings);
@@ -1088,6 +1145,10 @@ bool BakeCustomizableObjectInstance(
 
 		SkeletalMeshData.ComputePackageSaveResolutionType();
 		UObject* DuplicatedMesh = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Mesh, &ReplacementMap, false, SkeletalMeshData);
+		if (!DuplicatedMesh)
+		{
+			return StopBake();
+		}
 		
 		HandledSourceObjects.Add(Mesh);
 		DuplicatedObjects.Add(DuplicatedMesh);

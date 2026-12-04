@@ -65,11 +65,21 @@ namespace UE::Toolset { class FToolsetRegistration; }
  * Node types are node class names from ListNodeTypes, e.g. "UCustomizableObjectNodeFloatParameter".
  * Values are in Unreal text export format, e.g. "0.5", "(R=1,G=0,B=0,A=1)" or "/Game/Meshes/SKM_Body.SKM_Body".
  * A macro (a Macro Instance node's ParentMacro) is given and returned by its Name, in the node's ParentMacroLibrary.
- * Asset paths may be content browser virtual paths (e.g. "/All/Game/...").
+ * Asset paths can be virtual paths (e.g. "/All/Game/..."), the paths that the content browser and UEFN show. This is also true
+ * for the object paths in values. Plugins with the same Verse path share one virtual folder. A virtual path that names assets
+ * of several such plugins is rejected: give the internal path of one of them. A new asset or a bake folder in such a shared
+ * folder is rejected too. It would go to one of the plugins without a warning. Returned paths are internal paths (e.g.
+ * "/Game/..."), which every asset function takes. A VirtualPath next to each one is the path that the content browser shows.
  * The object's own settings (compile options...) are GetCustomizableObjectInfo's Properties, set with SetCustomizableObjectProperties.
  * UV layouts are read with GetLayoutInfo and GetLayoutUVInfo, and edited with SetLayoutProperties and the layout block functions.
- * As in the content browser, objects in folders the user cannot see are not found, read-only folders cannot be edited, and an
- * object cannot reference an asset the project's asset reference policy refuses (e.g. free content referencing paid content).
+ * The functions apply the same permissions as the content browser:
+ * - An object that the user cannot see, because of its folder, class or package name, is not found.
+ * - An object whose path the project does not allow is not found, and an asset cannot be created at such a path.
+ * - An asset in a read-only folder or in a cooked package cannot be edited.
+ * - An object cannot reference an asset that the project's asset reference policy refuses (e.g. paid content from free content).
+ * They also apply the same permissions as the details panel:
+ * - A property that the project's property permission list hides is not listed, read or set.
+ * - A class that the project's class filter hides is refused.
  *
  * Instances: CreateCustomizableObjectInstance, then GetCustomizableObjectInstanceInfo for its parameters and their values, the
  * typed Set...Parameter functions (SetFloatParameter, SetEnumParameter...), and UpdateCustomizableObjectInstance to generate
@@ -715,6 +725,8 @@ public:
 	 * as when the editor loads the instance; without one, the values are kept as given until it compiles.
 	 * Nothing is set if the text cannot be read, or has a value a Set...Parameter function would refuse: an asset the instance
 	 * could not reference, or a Primitive value that is not a primitive.
+	 * The asset paths in the text may be virtual paths. A text value can be exactly the virtual path of an existing asset, e.g.
+	 * an enum option named "/All/Game/T_Skin". Such a value is read as the internal path of that asset.
 	 * @param Instance The instance to edit.
 	 * @param Parameters The text.
 	 */

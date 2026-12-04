@@ -19,6 +19,25 @@
 #include "RenderCooker/TextureBuildData.h"
 
 
+namespace
+{
+	/**
+	 * Whether the project's object path filter allows a baked package, as for any other new asset. The filter gets the package
+	 * name, as for the editor's asset creation (IAssetTools::CreateAsset): some filters compare package names. Logs a refusal.
+	 */
+	bool IsBakedPackageAllowed(const FString& PackageName)
+	{
+		FText PathError;
+		if (!IAssetTools::Get().IsObjectPathAllowed(PackageName, &PathError))
+		{
+			UE_LOGF(LogMutable, Error, "The bake stops: the project does not allow the path of the baked asset %ls. %ls", *PackageName, *PathError.ToString());
+			return false;
+		}
+
+		return true;
+	}
+}
+
 
 UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
 											  			FResourceBakingData& InOutPackageData)
@@ -26,6 +45,12 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, TMap<UOb
 	const FString FinalPackageFullName = InOutPackageData.GetResourceComposedFullPath();
 	const FString FinalPackageShortName = InOutPackageData.GetResourceComposedName();
 	
+	// Before the package is made, so that a refused path does not make or change a package in memory
+	if (!IsBakedPackageAllowed(FinalPackageFullName))
+	{
+		return nullptr;
+	}
+
 	// Create or LOAD the package (if said package exists)
 	UPackage* Package = CreatePackage(*FinalPackageFullName);
 	check(Package);
@@ -123,6 +148,12 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	// Begin duplicate texture
 	const FString FinalPackageFullName = InOutPackageData.GetResourceComposedFullPath();
 	const FString FinalPackageShortName = InOutPackageData.GetResourceComposedName();
+
+	// Before the package is made, so that a refused path does not make or change a package in memory
+	if (!IsBakedPackageAllowed(FinalPackageFullName))
+	{
+		return nullptr;
+	}
 
 	UPackage* Package = CreatePackage(*FinalPackageFullName);
 	check(Package);

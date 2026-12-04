@@ -9,6 +9,7 @@
 #include "MuR/Model.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCOE/CompilationOptions.h"
+#include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
@@ -17,22 +18,39 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
+#include "Animation/AnimInstance.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Ticker.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "Editor.h"
 #include "HAL/FileManager.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "IContentBrowserDataModule.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "PropertyPermissionList.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -122,6 +140,274 @@ namespace UE::CustomizableObjectScripting::Tests
 		}
 
 		const FName OwnerName = TEXT("MutableScriptingTests");
+	};
+
+
+	/** Hides the assets of a class from the user, as a project's asset class permission list does, while in scope. */
+	struct FScopedHiddenAssetClass
+	{
+		explicit FScopedHiddenAssetClass(const UClass* Class)
+		{
+			IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->AddDenyListItem(OwnerName, Class->GetClassPathName().ToString());
+		}
+
+		~FScopedHiddenAssetClass()
+		{
+			IAssetTools::Get().GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->UnregisterOwner(OwnerName);
+		}
+
+		const FName OwnerName = TEXT("MutableScriptingTests");
+	};
+
+
+	/** Refuses the object paths that contain Marker, as a project's object path filter does (IAssetTools::IsObjectPathAllowed), while in scope. */
+	struct FScopedRefusedObjectPaths
+	{
+		/**
+		 * @param bPackageNamesOnly Refuse only a path given as a package name, e.g. "/Game/A/SK_A", not "/Game/A/SK_A.SK_A". The
+		 * Fortnite filter of old redirector paths compares package names so, as IAssetTools::CreateAsset gives them.
+		 */
+		explicit FScopedRefusedObjectPaths(const FString& Marker, bool bPackageNamesOnly = false)
+		{
+			IAssetTools::Get().RegisterIsObjectPathAllowedDelegate(OwnerName, FIsObjectPathAllowed::CreateLambda([Marker, bPackageNamesOnly](const FString& Path, FText* OutErrorMessage)
+			{
+				int32 Unused;
+				const bool bIsPackageName = !FPackageName::GetShortName(Path).FindChar(TCHAR('.'), Unused);
+				return !Path.Contains(Marker) || (bPackageNamesOnly && !bIsPackageName);
+			}));
+		}
+
+		~FScopedRefusedObjectPaths()
+		{
+			IAssetTools::Get().UnregisterIsObjectPathAllowedDelegate(OwnerName);
+		}
+
+		const FName OwnerName = TEXT("MutableScriptingTests");
+	};
+
+
+	/** Hides an asset from the user by its package name, as a project's asset permission list does, while in scope. */
+	struct FScopedHiddenPackage
+	{
+		explicit FScopedHiddenPackage(FName PackageName)
+		{
+			IAssetTools::Get().GetAssetPermissionList()->AddDenyListItem(OwnerName, PackageName);
+		}
+
+		~FScopedHiddenPackage()
+		{
+			IAssetTools::Get().GetAssetPermissionList()->UnregisterOwner(OwnerName);
+		}
+
+		const FName OwnerName = TEXT("MutableScriptingTests");
+	};
+
+
+	/** Hides a property from the details panel and from scripts, as a project's property permission list does, while in scope. */
+	struct FScopedHiddenProperty
+	{
+		FScopedHiddenProperty(const UStruct* Struct, FName PropertyName)
+			: WasEnabled(FPropertyEditorPermissionList::Get().DelegateEnablePathFilter())
+		{
+			// The list is off in an editor without restrictions
+			FPropertyEditorPermissionList::Get().SetEnabled(true, /*bAnnounce*/ false);
+			FPropertyEditorPermissionList::Get().AddToDenyList(Struct, PropertyName, OwnerName);
+		}
+
+		~FScopedHiddenProperty()
+		{
+			FPropertyEditorPermissionList::Get().UnregisterOwner(OwnerName);
+			FPropertyEditorPermissionList::Get().SetEnabled(WasEnabled, /*bAnnounce*/ false);
+		}
+
+		const FDelegateEnablePathFilter WasEnabled;
+		const FName OwnerName = TEXT("MutableScriptingTests");
+	};
+
+
+	/** A project class filter for tests: refuses a class and its children, and leaves other classes to the filter it replaced. */
+	class FRefusingClassViewerFilter : public IClassViewerFilter
+	{
+	public:
+		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InitOptions, const UClass* Class, TSharedRef<FClassViewerFilterFuncs> FilterFuncs) override
+		{
+			if (RefusedClass.IsValid() && Class->IsChildOf(RefusedClass.Get()))
+			{
+				return false;
+			}
+
+			return !PreviousFilter.IsValid() || PreviousFilter->IsClassAllowed(InitOptions, Class, FilterFuncs);
+		}
+
+		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InitOptions, const TSharedRef<const IUnloadedBlueprintData> UnloadedClassData,
+			TSharedRef<FClassViewerFilterFuncs> FilterFuncs) override
+		{
+			return !PreviousFilter.IsValid() || PreviousFilter->IsUnloadedClassAllowed(InitOptions, UnloadedClassData, FilterFuncs);
+		}
+
+		TSharedPtr<IClassViewerFilter> PreviousFilter;
+		TWeakObjectPtr<const UClass> RefusedClass;
+	};
+
+
+	/** Hides a class and its children from the editor's class pickers, as a project's class filter does, while in scope. */
+	struct FScopedRefusedClass
+	{
+		explicit FScopedRefusedClass(const UClass* Class)
+		{
+			FClassViewerModule& ClassViewer = FModuleManager::LoadModuleChecked<FClassViewerModule>(TEXT("ClassViewer"));
+			Filter->PreviousFilter = ClassViewer.GetGlobalClassViewerFilter();
+			Filter->RefusedClass = Class;
+			ClassViewer.RegisterGlobalClassViewerFilter(Filter);
+		}
+
+		~FScopedRefusedClass()
+		{
+			// The module cannot unregister a filter: the previous one is registered again, or else this one stays, allowing every class
+			Filter->RefusedClass.Reset();
+			if (Filter->PreviousFilter.IsValid())
+			{
+				FModuleManager::LoadModuleChecked<FClassViewerModule>(TEXT("ClassViewer")).RegisterGlobalClassViewerFilter(Filter->PreviousFilter.ToSharedRef());
+			}
+		}
+
+		const TSharedRef<FRefusingClassViewerFilter> Filter = MakeShared<FRefusingClassViewerFilter>();
+	};
+
+
+	/** Shows the content browser's "All" folder while in scope, as it does by default: virtual paths then start with "/All". */
+	struct FScopedShowAllFolder
+	{
+		FScopedShowAllFolder()
+			: bWasShown(GetDefault<UContentBrowserSettings>()->bShowAllFolder)
+		{
+			SetShowAllFolder(true);
+		}
+
+		~FScopedShowAllFolder()
+		{
+			SetShowAllFolder(bWasShown);
+		}
+
+		static void SetShowAllFolder(bool bShow)
+		{
+			GetMutableDefault<UContentBrowserSettings>()->bShowAllFolder = bShow;
+			if (UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
+			{
+				ContentBrowserData->SetVirtualPathTreeNeedsRebuild();
+				ContentBrowserData->RefreshVirtualPathTreeIfNeeded();
+			}
+		}
+
+		const bool bWasShown;
+	};
+
+
+	/**
+	 * Mounts two content plugins with the same Verse path while in scope. The content browser shows them by that path, as UEFN
+	 * does. So their assets of one name have one virtual path. Delete the assets made in them before the scope ends.
+	 */
+	struct FScopedSharedVersePathPlugins
+	{
+		FScopedSharedVersePathPlugins()
+		{
+			UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+			if (!ContentBrowserData)
+			{
+				SetupError = TEXT("No content browser data subsystem.");
+				return;
+			}
+
+			const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("MutableScriptingTests") / Suffix);
+			const FString VersePath = TEXT("/MutableScriptingTests@epicgames.com/T") + Suffix;
+			for (const TCHAR* Letter : { TEXT("A"), TEXT("B") })
+			{
+				const FString Name = FString::Printf(TEXT("MutableVerseTest%s%s"), Letter, *Suffix);
+				const FString PluginDirectory = Directory / Name;
+				const FString Descriptor = PluginDirectory / (Name + TEXT(".uplugin"));
+				IFileManager::Get().MakeDirectory(*(PluginDirectory / TEXT("Content")), /*Tree*/ true);
+				// MountExplicitlyLoadedPlugin only mounts a plugin marked ExplicitlyLoaded
+				const FString DescriptorText = FString::Printf(
+					TEXT("{\"FileVersion\":3,\"Version\":1,\"VersionName\":\"1.0\",\"FriendlyName\":\"%s\",\"CanContainContent\":true,\"ExplicitlyLoaded\":true,\"EnabledByDefault\":false,\"VersePath\":\"%s\",\"Modules\":[]}"),
+					*Name, *VersePath);
+				if (!FFileHelper::SaveStringToFile(DescriptorText, *Descriptor))
+				{
+					SetupError = FString::Printf(TEXT("Could not write '%s'."), *Descriptor);
+					break;
+				}
+
+				FText FailReason;
+				if (!IPluginManager::Get().AddToPluginsList(Descriptor, &FailReason))
+				{
+					SetupError = FString::Printf(TEXT("Could not add plugin '%s': %s"), *Name, *FailReason.ToString());
+					break;
+				}
+
+				Descriptors.Add(Descriptor);
+				if (!IPluginManager::Get().MountExplicitlyLoadedPlugin(Name))
+				{
+					SetupError = FString::Printf(TEXT("Could not mount plugin '%s'."), *Name);
+					break;
+				}
+
+				PluginNames.Add(Name);
+			}
+
+			PreviousUseVersePath = ContentBrowserData->GetUsePluginVersePathDelegate();
+			ContentBrowserData->SetUsePluginVersePathDelegate(FContentBrowserUsePluginVersePathDelegate::CreateLambda(
+				[PluginNames = PluginNames, PreviousUseVersePath = PreviousUseVersePath](const TSharedRef<IPlugin>& Plugin)
+				{
+					return PluginNames.Contains(Plugin->GetName()) || (PreviousUseVersePath.IsBound() && PreviousUseVersePath.Execute(Plugin));
+				}));
+			ContentBrowserData->SetVirtualPathTreeNeedsRebuild();
+			ContentBrowserData->RefreshVirtualPathTreeIfNeeded();
+		}
+
+		~FScopedSharedVersePathPlugins()
+		{
+			if (UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
+			{
+				ContentBrowserData->SetUsePluginVersePathDelegate(PreviousUseVersePath);
+				ContentBrowserData->SetVirtualPathTreeNeedsRebuild();
+				ContentBrowserData->RefreshVirtualPathTreeIfNeeded();
+			}
+
+			for (const FString& Name : PluginNames)
+			{
+				FText Reason;
+				IPluginManager::Get().UnmountExplicitlyLoadedPlugin(Name, &Reason);
+			}
+
+			for (const FString& Descriptor : Descriptors)
+			{
+				IPluginManager::Get().RemoveFromPluginsList(Descriptor);
+			}
+
+			if (!Directory.IsEmpty())
+			{
+				IFileManager::Get().DeleteDirectory(*Directory, /*RequireExists*/ false, /*Tree*/ true);
+			}
+		}
+
+		bool IsMounted() const
+		{
+			return PluginNames.Num() == 2;
+		}
+
+		/** The content root of the first or second plugin, e.g. "/MutableVerseTestA1234". */
+		FString GetContentRoot(int32 Index) const
+		{
+			return TEXT("/") + PluginNames[Index];
+		}
+
+		FString Directory;
+		TArray<FString> PluginNames;
+		TArray<FString> Descriptors;
+		FContentBrowserUsePluginVersePathDelegate PreviousUseVersePath;
+
+		/** Why the plugins are not mounted, if they are not. */
+		FString SetupError;
 	};
 }
 
@@ -849,7 +1135,9 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FString Layers = GetPropertyValue(SourceNode, TEXT("Layers"));
 			TestTrue(TEXT("Layers name the source node"), Layers.Contains(Source->GetPathName()));
 
+			// Also when the policy refuses the source: the pin references are weak, not asset references
 			UCustomizableObject* Object = CreateObject(TEXT("CO_LayersCopy"));
+			UE::CustomizableObjectScripting::Tests::FScopedRefusingReferencePolicy Policy(TEXT("CO_LayersSource"));
 			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTextureLayer"), { { TEXT("Layers"), Layers } }, FVector2D(-400, 0));
 			TestFalse(TEXT("Copied layers accepted"), Node.Name.IsEmpty());
 			TestTrue(TEXT("Layer input built"), FindPin(Node, TEXT("Layer 0"), TEXT("Input")) != nullptr);
@@ -867,8 +1155,12 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
 				TestEqual(TEXT("Graph not read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
 
-				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"));
+				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath] No asset at"));
 				Scripting->DeleteCustomizableObject(Object->GetPathName());
+
+				// Not "An asset already exists", which would show that the hidden asset exists
+				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath] No folder"));
+				TestNull(TEXT("Not created at the path of the hidden object"), Scripting->CreateCustomizableObject(Folder / TEXT("CO_Hidden")));
 			}
 
 			TestEqual(TEXT("Read once visible again"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
@@ -895,6 +1187,695 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			TestEqual(TEXT("Only the base node"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
+		});
+
+		It(TEXT("does not find assets hidden by their class or by their package name, as the content browser does"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenAsset"));
+			if (!TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			{
+				FScopedHiddenAssetClass Hidden(UCustomizableObject::StaticClass());
+				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
+				TestEqual(TEXT("Graph not read with its class hidden"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
+
+				// In a visible folder, a hidden asset is not reported as existing: its path only cannot be used, and a unique name is made next to it
+				AddExpectedErrorPlain(TEXT("cannot be used. Give another name."));
+				TestNull(TEXT("Not created at the path of an asset hidden by its class"), Scripting->CreateCustomizableObject(GetPackageName(Object)));
+				UCustomizableObject* NextToHidden = CreateObject(TEXT("CO_HiddenAsset"), /*bMakeUniqueName*/ true);
+				TestTrue(TEXT("Unique name made next to the hidden asset"), NextToHidden && NextToHidden != Object && NextToHidden->GetPathName() != Object->GetPathName());
+			}
+
+			{
+				FScopedHiddenPackage Hidden(Object->GetPackage()->GetFName());
+				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
+				TestEqual(TEXT("Graph not read with its package hidden"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
+
+				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"));
+				Scripting->DeleteCustomizableObject(Object->GetPathName());
+				TestNotNull(TEXT("Hidden object not deleted"), FindObject<UCustomizableObject>(nullptr, *Object->GetPathName()));
+			}
+
+			TestEqual(TEXT("Read once visible again"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
+		});
+
+		It(TEXT("refuses a node value that references an asset in a folder the user cannot see"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			// A copy of an engine texture, in a folder that is then hidden
+			const FString HiddenFolder = Folder / TEXT("Hidden");
+			UTexture* Source = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"));
+			UTexture* Texture = Source ? Cast<UTexture>(StaticDuplicateObject(Source, CreatePackage(*(HiddenFolder / TEXT("T_Hidden"))), TEXT("T_Hidden"))) : nullptr;
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenReference"));
+			if (!TestNotNull(TEXT("Texture copy"), Texture) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			Texture->SetFlags(RF_Public | RF_Standalone);
+			FAssetRegistryModule::AssetCreated(Texture);
+			ObjectsToDelete.Add(Texture);
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTexture"), {}, FVector2D(-400, 0));
+
+			{
+				FScopedHiddenFolder Hidden(HiddenFolder);
+				AddExpectedErrorPlain(TEXT("[NotFound:Properties] No asset at"));
+				Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("Texture"), Texture->GetPathName() } });
+				TestFalse(TEXT("Hidden texture not set"), GetPropertyValue(Scripting->GetNodeInfo(Object, Node.Name), TEXT("Texture")).Contains(Texture->GetPathName()));
+			}
+
+			Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("Texture"), Texture->GetPathName() } });
+			TestTrue(TEXT("Texture set once visible"), GetPropertyValue(Scripting->GetNodeInfo(Object, Node.Name), TEXT("Texture")).Contains(Texture->GetPathName()));
+		});
+
+		It(TEXT("does not find or create assets at paths the project's object path filter refuses"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_RefusedPath"));
+			if (!TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			{
+				FScopedRefusedObjectPaths Refused(TEXT("RefusedPath"));
+				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
+				TestEqual(TEXT("Graph not read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
+
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] Path '"));
+				TestNull(TEXT("Object not created at a refused path"), Scripting->CreateCustomizableObject(Folder / TEXT("CO_RefusedPathNew")));
+			}
+
+			{
+				// As the filter of old redirector paths, which compares package names as IAssetTools::CreateAsset gives them
+				FScopedRefusedObjectPaths Refused(TEXT("CO_RefusedPackageName"), /*bPackageNamesOnly*/ true);
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] Path '"));
+				TestNull(TEXT("Object not created at a refused package name"), Scripting->CreateCustomizableObject(Folder / TEXT("CO_RefusedPackageName")));
+			}
+
+			TestEqual(TEXT("Read once allowed again"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
+		});
+
+		It(TEXT("does not list, read or set a property the project's property permission list hides, as Python does not"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenProperty"));
+			const FString NodeType = TEXT("UCustomizableObjectNodeFloatParameter");
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, NodeType, {}, FVector2D(-400, 0));
+			const UClass* NodeClass = FindFirstObject<UClass>(*NodeType.RightChop(1), EFindFirstObjectOptions::NativeFirst);
+			if (!TestNotNull(TEXT("Node class"), NodeClass) || !TestFalse(TEXT("Node added"), Node.Name.IsEmpty()))
+			{
+				return;
+			}
+
+			{
+				FScopedHiddenProperty Hidden(NodeClass, TEXT("ParameterName"));
+				TestNull(TEXT("Not listed on the node"), FindProperty(Scripting->GetNodeInfo(Object, Node.Name).Properties, TEXT("ParameterName")));
+				TestNull(TEXT("Not listed on the node type"), FindProperty(Scripting->GetNodeTypeInfo(NodeType).Properties, TEXT("ParameterName")));
+
+				AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
+				Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParameterName"), TEXT("Hidden") } });
+			}
+
+			TestNotNull(TEXT("Listed once allowed again"), FindProperty(Scripting->GetNodeInfo(Object, Node.Name).Properties, TEXT("ParameterName")));
+			TestFalse(TEXT("Not set while hidden"), GetPropertyValue(Scripting->GetNodeInfo(Object, Node.Name), TEXT("ParameterName")).Contains(TEXT("Hidden")));
+		});
+
+		It(TEXT("applies the property permission list to the settable values the details panel does not show (the values node widgets edit)"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			// Any node type with a plain value that its details panel does not show
+			FString NodeType;
+			FString PropertyName;
+			for (const FCustomizableObjectScriptingNodeTypeInfo& Type : Scripting->ListNodeTypes(FString(), /*bOnlyRecommended*/ false))
+			{
+				const FCustomizableObjectScriptingNodeTypeInfo Info = Scripting->GetNodeTypeInfo(Type.NodeType);
+				const FCustomizableObjectScriptingPropertyInfo* Found = Info.Properties.FindByPredicate([](const FCustomizableObjectScriptingPropertyInfo& Property)
+				{
+					return !Property.bIsInDetailsPanel && !Property.bIsReadOnly;
+				});
+
+				if (Found)
+				{
+					NodeType = Type.NodeType;
+					PropertyName = Found->Name;
+					break;
+				}
+			}
+
+			const UClass* NodeClass = NodeType.IsEmpty() ? nullptr : FindFirstObject<UClass>(*NodeType.RightChop(1), EFindFirstObjectOptions::NativeFirst);
+			if (!NodeClass)
+			{
+				AddWarning(TEXT("No node type has a settable value its details panel does not show: nothing to test."));
+				return;
+			}
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenWidgetValue"));
+			FScopedHiddenProperty Hidden(NodeClass, FName(PropertyName));
+			TestNull(TEXT("Not listed"), FindProperty(Scripting->GetNodeTypeInfo(NodeType).Properties, PropertyName));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
+			TestTrue(TEXT("Node with the hidden value not added"), Scripting->AddNode(Object, NodeType, { { PropertyName, TEXT("1") } }, FVector2D(-400, 0)).Name.IsEmpty());
+		});
+
+		It(TEXT("refuses a class the project's class filter hides from the editor's class pickers"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ClassFilter"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_ClassFilter")) : nullptr;
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			{
+				FScopedRefusedClass Refused(UAnimInstance::StaticClass());
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Value] Class '/Script/Engine.AnimInstance' is not available in this project"));
+				Scripting->SetAnimClassParameter(Instance, TEXT("Anim"), UAnimInstance::StaticClass());
+
+				// The export has only the set values: the getter would look for the default, which logs a warning on an uncompiled object
+				TestFalse(TEXT("Refused class not set"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(UAnimInstance::StaticClass()->GetPathName()));
+			}
+
+			Scripting->SetAnimClassParameter(Instance, TEXT("Anim"), UAnimInstance::StaticClass());
+			TestTrue(TEXT("Set once allowed again"), Instance->GetAnimClassParameterSelectedOption(TEXT("Anim")) == UAnimInstance::StaticClass());
+		});
+
+		It(TEXT("refuses a class the project's class filter hides also in imported parameters"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ClassFilterImport"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_ClassFilterImport")) : nullptr;
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			// The export of an allowed value is the text that a script would import
+			Scripting->SetAnimClassParameter(Instance, TEXT("Anim"), UAnimInstance::StaticClass());
+			const FString Text = Scripting->ExportInstanceParameters(Instance).Get(FString());
+			if (!TestTrue(TEXT("Class exported"), Text.Contains(UAnimInstance::StaticClass()->GetPathName())))
+			{
+				return;
+			}
+
+			Scripting->ImportInstanceParameters(Instance, TEXT("()"));
+			{
+				FScopedRefusedClass Refused(UAnimInstance::StaticClass());
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Parameters] Class '/Script/Engine.AnimInstance' is not available in this project"));
+				Scripting->ImportInstanceParameters(Instance, Text);
+
+				// The export has only the set values: the getter would look for the default, which logs a warning on an uncompiled object
+				TestFalse(TEXT("Refused class not imported"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(UAnimInstance::StaticClass()->GetPathName()));
+			}
+		});
+
+		It(TEXT("refuses a path that is not collapsed, which names a read-only folder from a writable one"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			// "Writable/../ReadOnly" starts with the writable folder, which a prefix check of the writable folder list accepts
+			const FString ReadOnlyFolder = Folder / TEXT("ReadOnly");
+			const FString EscapingPath = Folder / TEXT("Writable/../ReadOnly/CO_Escaped");
+			FScopedReadOnlyFolder ReadOnly(ReadOnlyFolder);
+
+			AddExpectedErrorPlain(TEXT(":AssetPath]"));
+			TestNull(TEXT("Object not created through the path"), Scripting->CreateCustomizableObject(EscapingPath));
+			TestNull(TEXT("Nothing in the read-only folder"), FindObject<UCustomizableObject>(nullptr, *(ReadOnlyFolder / TEXT("CO_Escaped.CO_Escaped"))));
+
+			AddExpectedErrorPlain(TEXT(":AssetPath]"));
+			TestNull(TEXT("Macro Library not created through the path"), Scripting->CreateMacroLibrary(Folder / TEXT("Writable/../ReadOnly/MCL_Escaped"), TEXT("Tint")));
+		});
+
+		It(TEXT("does not read or edit the blocks of a layout when the project's property permission list hides them"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenBlocks"));
+			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
+				{ { TEXT("SkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-500, 0));
+			const FCustomizableObjectScriptingPinInfo* MeshPin = FindPinByDetails(Mesh,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Output") && Details.NumLayouts > 0;
+				});
+			const UClass* LayoutClass = FindFirstObject<UClass>(TEXT("CustomizableObjectLayout"), EFindFirstObjectOptions::NativeFirst);
+			if (!TestNotNull(TEXT("Mesh pin with layouts"), MeshPin) || !TestNotNull(TEXT("Layout class"), LayoutClass))
+			{
+				return;
+			}
+
+			const FString PinPath = MeshPin->Path;
+			const int32 BlockCount = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num();
+			if (!TestTrue(TEXT("A new layout has blocks"), BlockCount > 0))
+			{
+				return;
+			}
+
+			{
+				FScopedHiddenProperty Hidden(LayoutClass, TEXT("Blocks"));
+				TestEqual(TEXT("Hidden blocks not read"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), 0);
+
+				AddExpectedErrorPlain(TEXT("[NotFound:LayoutIndex]"));
+				TestTrue(TEXT("Hidden blocks not edited"), Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), {}, TEXT("Output")).Id.IsEmpty());
+
+				// The grid can still be changed: the hidden blocks are moved to it, as the layout editor moves them
+				Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } }, TEXT("Output"));
+				TestEqual(TEXT("Grid changed with hidden blocks"), Scripting->GetLayoutUVInfo(Object, PinPath, 0, TEXT("Output")).GridSize, FIntPoint(8, 8));
+			}
+
+			TestEqual(TEXT("Blocks read and unchanged once allowed again"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), BlockCount);
+
+			// AddLayoutBlock takes Min and Max as typed arguments, but they set block fields as Properties does
+			for (const TCHAR* Field : { TEXT("Min"), TEXT("Max") })
+			{
+				FScopedHiddenProperty Hidden(FCustomizableObjectLayoutBlock::StaticStruct(), Field);
+				AddExpectedErrorPlain(FString::Printf(TEXT("[NotFound:%s]"), Field));
+				TestTrue(FString::Printf(TEXT("Block not added with hidden field '%s'"), Field),
+					Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), {}, TEXT("Output")).Id.IsEmpty());
+			}
+
+			TestEqual(TEXT("No block added with a hidden field"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), BlockCount);
+
+			// Without blocks, the UVs have unassigned cells and automatic blocks, which would show where hidden blocks are
+			TArray<FString> BlockIds;
+			Algo::Transform(Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks, BlockIds, &FCustomizableObjectScriptingLayoutBlockInfo::Id);
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, BlockIds, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutUVInfo Visible = Scripting->GetLayoutUVInfo(Object, PinPath, 0, TEXT("Output"));
+			if (!TestTrue(TEXT("Unassigned cells and automatic blocks without blocks"), Visible.UnassignedCells.Num() > 0 && Visible.AutomaticBlocks.Num() > 0))
+			{
+				return;
+			}
+
+			FScopedHiddenProperty Hidden(LayoutClass, TEXT("Blocks"));
+			const FCustomizableObjectScriptingLayoutUVInfo WithHiddenBlocks = Scripting->GetLayoutUVInfo(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("No unassigned cells or automatic blocks for hidden blocks"), WithHiddenBlocks.UnassignedCells.IsEmpty() && WithHiddenBlocks.AutomaticBlocks.IsEmpty());
+			TestEqual(TEXT("The used cells are still shown"), WithHiddenBlocks.UsedCells.Num(), Visible.UsedCells.Num());
+		});
+
+		It(TEXT("does not list or set a compile option that the project's property permission list hides"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenCompileOption"));
+			if (!TestNotNull(TEXT("Object"), Object)
+				|| !TestNotNull(TEXT("Listed while allowed"), FindProperty(Scripting->GetCustomizableObjectInfo(Object).Properties, TEXT("OptimizationLevel"))))
+			{
+				return;
+			}
+
+			FScopedHiddenProperty Hidden(UCustomizableObjectPrivate::StaticClass(), TEXT("OptimizationLevel"));
+			TestNull(TEXT("Hidden option not listed"), FindProperty(Scripting->GetCustomizableObjectInfo(Object).Properties, TEXT("OptimizationLevel")));
+			TestNotNull(TEXT("The other option still listed"), FindProperty(Scripting->GetCustomizableObjectInfo(Object).Properties, TEXT("TextureCompression")));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("None") } });
+		});
+
+		It(TEXT("treats a component of a Blueprint class default object as part of the Blueprint, for its read-only folder"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			// The component's outers are the class default object and the package: AssetScriptingUtils::GetOwningAsset finds no asset
+			UCustomizableObject* Object = CreateObject(TEXT("CO_BlueprintComponent"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_BlueprintComponent")) : nullptr;
+			const FString BlueprintFolder = Folder / TEXT("Blueprints");
+			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(ACharacter::StaticClass(), CreatePackage(*(BlueprintFolder / TEXT("BP_Character"))),
+				TEXT("BP_Character"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			ObjectsToDelete.Add(Blueprint);
+			const ACharacter* DefaultCharacter = Blueprint && Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetDefaultObject<ACharacter>() : nullptr;
+			USkeletalMeshComponent* Component = DefaultCharacter ? DefaultCharacter->GetMesh() : nullptr;
+			if (!TestNotNull(TEXT("Instance"), Instance) || !TestNotNull(TEXT("Component of the class default object"), Component))
+			{
+				return;
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(BlueprintFolder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:Component]"));
+				TestFalse(TEXT("Read-only Blueprint not changed"), Scripting->ApplyInstanceToSkeletalMeshComponent(Instance, TEXT("Body"), Component));
+			}
+
+			// The class permission lists name the class of the Blueprint asset, not of the generated class or of its default object
+			FScopedHiddenAssetClass Hidden(UBlueprint::StaticClass());
+			AddExpectedErrorPlain(TEXT("[NotFound:Component]"));
+			TestFalse(TEXT("Component of a hidden Blueprint not found"), Scripting->ApplyInstanceToSkeletalMeshComponent(Instance, TEXT("Body"), Component));
+		});
+	});
+
+	// UEFN shows content by its virtual path, e.g. under its Verse path. The tests use the "All" folder, which every editor shows by default
+	Describe(TEXT("VirtualPaths"), [this]()
+	{
+		It(TEXT("returns the path the content browser shows next to each internal path"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Source = CreateObject(TEXT("CO_VirtualSource"));
+			const FCustomizableObjectScriptingNodeInfo Expose = Scripting->AddNode(Source, TEXT("UCustomizableObjectNodeExposePin"),
+				{ { TEXT("PinType"), TEXT("float") }, { TEXT("Name"), TEXT("Height") } }, FVector2D(-400, 0));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_Virtual"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Virtual")) : nullptr;
+			if (!TestNotNull(TEXT("Source"), Source) || !TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
+			TestEqual(TEXT("Object path stays internal"), Info.Path, Object->GetPathName());
+			TestEqual(TEXT("Object virtual path"), Info.VirtualPath, TEXT("/All") + GetPackageName(Object));
+
+			const FCustomizableObjectScriptingInstanceInfo InstanceInfo = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			TestEqual(TEXT("Instance path stays internal"), InstanceInfo.Path, Instance->GetPathName());
+			TestEqual(TEXT("Instance virtual path"), InstanceInfo.VirtualPath, TEXT("/All") + GetPackageName(Instance));
+
+			const FCustomizableObjectScriptingNodeInfo External = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeExternalPin"), { { TEXT("PinType"), TEXT("float") } }, FVector2D(-400, 0));
+			const FCustomizableObjectScriptingNodeInfo Linked = Scripting->SetExternalPinSource(Object, External.Name, Source, Expose.Name);
+			TestEqual(TEXT("External Pin source stays internal"), Linked.ExternalPinSourceObject, Source->GetPathName());
+			TestEqual(TEXT("External Pin source virtual path"), Linked.ExternalPinSourceObjectVirtualPath, TEXT("/All") + GetPackageName(Source));
+		});
+
+		It(TEXT("takes virtual object paths, package paths and quoted paths in property values, and returns internal paths"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("MCL_Virtual"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_VirtualValues"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString VirtualObjectPath = TEXT("/All") + Library->GetPathName();
+			const FString VirtualPackagePath = TEXT("/All") + Library->GetPackage()->GetName();
+			const FString QuotedPath = FString::Printf(TEXT("%s'%s'"), *Library->GetClass()->GetName(), *VirtualObjectPath);
+			// An internal package path is kept as given, and the property's import finds the asset of the package
+			const FString InternalPackagePath = Library->GetPackage()->GetName();
+			for (const FString& Value : { VirtualObjectPath, VirtualPackagePath, QuotedPath, InternalPackagePath })
+			{
+				const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+					{ { TEXT("ParentMacroLibrary"), Value }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+				const FString ReadValue = GetPropertyValue(Node, TEXT("ParentMacroLibrary"));
+				TestTrue(FString::Printf(TEXT("Library set from '%s', read back by its internal path"), *Value),
+					ReadValue.Contains(Library->GetPathName()) && !ReadValue.Contains(TEXT("/All/")));
+			}
+		});
+
+		It(TEXT("keeps a string value that is a virtual path, which is not an object reference"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Object = CreateObject(TEXT("CO_VirtualString"));
+			if (!TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString VirtualPath = TEXT("/All") + Object->GetPathName();
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatParameter"),
+				{ { TEXT("ParameterName"), VirtualPath } }, FVector2D(-400, 0));
+			TestTrue(TEXT("Name kept"), GetPropertyValue(Node, TEXT("ParameterName")).Contains(VirtualPath));
+		});
+
+		It(TEXT("takes the virtual path of a Blueprint class, which the content browser lists by its Blueprint"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Object = CreateObject(TEXT("CO_VirtualClass"));
+			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(ACharacter::StaticClass(), CreatePackage(*(Folder / TEXT("BP_VirtualClass"))),
+				TEXT("BP_VirtualClass"), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			ObjectsToDelete.Add(Blueprint);
+			const UClass* BlueprintClass = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+			if (!TestNotNull(TEXT("Object"), Object) || !TestNotNull(TEXT("Blueprint class"), BlueprintClass))
+			{
+				return;
+			}
+
+			// "/Game/.../BP_VirtualClass.BP_VirtualClass_C": the object name is not the name of the asset
+			const FString ClassPath = BlueprintClass->GetPathName();
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCONodeAnimClassConstant"),
+				{ { TEXT("AnimClass"), TEXT("/All") + ClassPath } }, FVector2D(-400, 0));
+			const FString ReadValue = GetPropertyValue(Node, TEXT("AnimClass"));
+			TestTrue(FString::Printf(TEXT("Class set by its virtual path, read back by its internal path: '%s'"), *ReadValue),
+				ReadValue.Contains(ClassPath) && !ReadValue.Contains(TEXT("/All/")));
+		});
+
+		It(TEXT("checks an unloaded soft reference to another object of a package against the package's asset"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("MCL_HiddenClassPath"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenClassPath"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			// No object has this path, as for the generated class of a Blueprint that is not loaded: the registry knows only the asset
+			const FString OtherObjectPath = Library->GetPackage()->GetName() + TEXT(".") + Library->GetName() + TEXT("_C");
+			{
+				FScopedHiddenPackage Hidden(Library->GetPackage()->GetFName());
+				AddExpectedErrorPlain(TEXT("No asset at '"));
+				const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCONodeAnimClassConstant"),
+					{ { TEXT("AnimClass"), OtherObjectPath } }, FVector2D(-400, 0));
+				TestTrue(TEXT("Not set to an object of a hidden asset's package"), Node.Name.IsEmpty());
+			}
+
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCONodeAnimClassConstant"),
+				{ { TEXT("AnimClass"), OtherObjectPath } }, FVector2D(-400, 0));
+			TestTrue(TEXT("Set once the asset is visible again"), GetPropertyValue(Node, TEXT("AnimClass")).Contains(OtherObjectPath));
+
+			// A path of no asset, e.g. of an asset not made yet: its folder is visible, but the object path filter refuses the path
+			const FString NoAssetPath = Folder / TEXT("BP_NotMadeYet.BP_NotMadeYet_C");
+			{
+				FScopedRefusedObjectPaths Refused(TEXT("BP_NotMadeYet"));
+				AddExpectedErrorPlain(TEXT("No asset at '"));
+				TestTrue(TEXT("Not set to a refused path of no asset"), Scripting->AddNode(Object, TEXT("UCONodeAnimClassConstant"),
+					{ { TEXT("AnimClass"), NoAssetPath } }, FVector2D(-400, 200)).Name.IsEmpty());
+			}
+
+			const FCustomizableObjectScriptingNodeInfo NoAssetNode = Scripting->AddNode(Object, TEXT("UCONodeAnimClassConstant"),
+				{ { TEXT("AnimClass"), NoAssetPath } }, FVector2D(-400, 200));
+			TestTrue(TEXT("Set to a path of no asset once the path is allowed"), GetPropertyValue(NoAssetNode, TEXT("AnimClass")).Contains(NoAssetPath));
+		});
+
+		It(TEXT("deletes an asset by its virtual path"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			const UCustomizableObject* Object = CreateObject(TEXT("CO_VirtualDelete"));
+			if (!TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString Path = Object->GetPathName();
+			Scripting->DeleteCustomizableObject(TEXT("/All") + Path);
+			TestNull(TEXT("Object after deletion"), FindObject<UCustomizableObject>(nullptr, *Path));
+		});
+
+		It(TEXT("imports instance parameters whose asset paths are virtual paths"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_VirtualParameters"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_VirtualParameters")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), LoadSkeletalCube());
+			const FString Text = Scripting->ExportInstanceParameters(Instance).Get(FString());
+			const FString VirtualMesh = AssetScriptingUtils::ConvertToVirtualPath(SkeletalCubeMesh);
+			if (!TestTrue(TEXT("Mesh exported"), Text.Contains(SkeletalCubeMesh)) || !TestNotEqual(TEXT("Mesh has a virtual path"), VirtualMesh, FString(SkeletalCubeMesh)))
+			{
+				return;
+			}
+
+			// The mesh is also the default, which the getter returns when no value is set: only the export shows the set value
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			if (!TestFalse(TEXT("Mesh cleared before the import"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(SkeletalCubeMesh)))
+			{
+				return;
+			}
+
+			Scripting->ImportInstanceParameters(Instance, Text.Replace(SkeletalCubeMesh, *VirtualMesh, ESearchCase::CaseSensitive));
+			TestTrue(TEXT("Mesh set by the import"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(SkeletalCubeMesh));
+			TestTrue(TEXT("Mesh imported from its virtual path"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("refuses a virtual path that names assets of plugins sharing a Verse path, and takes the internal path of one of them"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedSharedVersePathPlugins Plugins;
+			if (!Plugins.IsMounted())
+			{
+				AddError(TEXT("Two plugins with one Verse path not mounted: ") + Plugins.SetupError);
+				return;
+			}
+
+			UCustomizableObjectMacroLibrary* FirstLibrary = Scripting->CreateMacroLibrary(Plugins.GetContentRoot(0) / TEXT("MCL_Shared"), TEXT("Tint"));
+			UCustomizableObjectMacroLibrary* SecondLibrary = Scripting->CreateMacroLibrary(Plugins.GetContentRoot(1) / TEXT("MCL_Shared"), TEXT("Tint"));
+			UCustomizableObject* FirstObject = Scripting->CreateCustomizableObject(Plugins.GetContentRoot(0) / TEXT("CO_Shared"));
+			UCustomizableObject* SecondObject = Scripting->CreateCustomizableObject(Plugins.GetContentRoot(1) / TEXT("CO_Shared"));
+			UCustomizableObject* Object = Scripting->CreateCustomizableObject(Folder / TEXT("CO_SharedVersePathUser"));
+			UCustomizableObject* NewInSharedFolder = nullptr;
+			UCustomizableObject* NewInInternalFolder = nullptr;
+			UCustomizableObject* NewWithOneVisibleFolder = nullptr;
+
+			// Before the plugins are unmounted
+			ON_SCOPE_EXIT
+			{
+				TArray<UObject*> Assets;
+				for (UObject* Asset : TArray<UObject*>{ Object, FirstLibrary, SecondLibrary, FirstObject, SecondObject, NewInSharedFolder, NewInInternalFolder, NewWithOneVisibleFolder })
+				{
+					if (Asset && IsValid(Asset))
+					{
+						Assets.Add(Asset);
+					}
+				}
+
+				ObjectTools::DeleteObjectsUnchecked(Assets);
+
+				// The undo history keeps the assets of the plugins alive, which unmounting them reports as leaked packages. This also
+				// clears the other undo history of the editor: run the test in an editor without edits to keep
+				GEditor->ResetTransaction(INVTEXT("Mutable scripting test: unmount its plugins"));
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			};
+
+			if (!TestNotNull(TEXT("First library"), FirstLibrary) || !TestNotNull(TEXT("Second library"), SecondLibrary)
+				|| !TestNotNull(TEXT("First object"), FirstObject) || !TestNotNull(TEXT("Second object"), SecondObject) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString LibraryVirtualPath = AssetScriptingUtils::ConvertToVirtualPath(FirstLibrary->GetPathName());
+			const FString ObjectVirtualPath = AssetScriptingUtils::ConvertToVirtualPath(FirstObject->GetPathName());
+			if (!TestEqual(TEXT("The libraries have one virtual path"), AssetScriptingUtils::ConvertToVirtualPath(SecondLibrary->GetPathName()), LibraryVirtualPath)
+				|| !TestEqual(TEXT("The objects have one virtual path"), AssetScriptingUtils::ConvertToVirtualPath(SecondObject->GetPathName()), ObjectVirtualPath))
+			{
+				return;
+			}
+
+			// The error lists each asset by its internal path and its plugin, so that the user can choose one. One expected error
+			// matches only one log line, and the order of the assets can change. So the test expects one asset with its plugin.
+			// Only the ambiguity error writes that text.
+			AddExpectedErrorPlain(FString::Printf(TEXT("'%s' (plugin '%s')"), *SecondLibrary->GetPathName(), *Plugins.PluginNames[1]));
+			TestTrue(TEXT("Node not added from the ambiguous path"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryVirtualPath }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			const FCustomizableObjectScriptingNodeInfo FromInternalPath = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), SecondLibrary->GetPathName() }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+			TestTrue(TEXT("Node added from the internal path of one library"), GetPropertyValue(FromInternalPath, TEXT("ParentMacroLibrary")).Contains(SecondLibrary->GetPathName()));
+
+			AddExpectedErrorPlain(FString::Printf(TEXT("[InvalidArgument:AssetPath] Virtual path '%s' names several assets: "), *ObjectVirtualPath));
+			Scripting->DeleteCustomizableObject(ObjectVirtualPath);
+			TestTrue(TEXT("Neither object deleted from the ambiguous path"), IsValid(FirstObject) && IsValid(SecondObject)
+				&& FindObject<UCustomizableObject>(nullptr, *FirstObject->GetPathName()) && FindObject<UCustomizableObject>(nullptr, *SecondObject->GetPathName()));
+
+			// An asset that the user cannot see is not a match. So the path names the visible asset, and no error shows the hidden one
+			{
+				FScopedHiddenFolder Hidden(Plugins.GetContentRoot(1));
+				const FCustomizableObjectScriptingNodeInfo FromVirtualPath = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+					{ { TEXT("ParentMacroLibrary"), LibraryVirtualPath }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+				TestTrue(TEXT("Virtual path names the visible library"), GetPropertyValue(FromVirtualPath, TEXT("ParentMacroLibrary")).Contains(FirstLibrary->GetPathName()));
+			}
+
+			// A new asset in the shared virtual folder would go to one of the plugins without a warning
+			const FString SharedFolder = AssetScriptingUtils::ConvertToVirtualPath(Plugins.GetContentRoot(0));
+			if (!TestEqual(TEXT("The plugins share one virtual folder"), AssetScriptingUtils::ConvertToVirtualPath(Plugins.GetContentRoot(1)), SharedFolder))
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(FString::Printf(TEXT("[InvalidArgument:AssetPath] Virtual folder '%s' names folders of several plugins"), *SharedFolder));
+			NewInSharedFolder = Scripting->CreateCustomizableObject(SharedFolder / TEXT("CO_New"));
+			TestNull(TEXT("Not created in the shared virtual folder"), NewInSharedFolder);
+
+			AddExpectedErrorPlain(FString::Printf(TEXT("[InvalidArgument:AssetPath] Virtual folder '%s' names folders of several plugins"), *SharedFolder));
+			TestNull(TEXT("Not created in a new subfolder of the shared virtual folder"), Scripting->CreateCustomizableObject(SharedFolder / TEXT("NewFolder/CO_New")));
+
+			NewInInternalFolder = Scripting->CreateCustomizableObject(Plugins.GetContentRoot(1) / TEXT("CO_New"));
+			TestTrue(TEXT("Created in the internal folder of one plugin"), NewInInternalFolder && NewInInternalFolder->GetPathName().StartsWith(Plugins.GetContentRoot(1) + TEXT("/")));
+
+			// A folder that the user cannot see is not a match: the virtual folder names the visible one
+			{
+				FScopedHiddenFolder Hidden(Plugins.GetContentRoot(1));
+				NewWithOneVisibleFolder = Scripting->CreateCustomizableObject(SharedFolder / TEXT("CO_Visible"));
+				TestTrue(TEXT("Created in the visible plugin"), NewWithOneVisibleFolder && NewWithOneVisibleFolder->GetPathName().StartsWith(Plugins.GetContentRoot(0) + TEXT("/")));
+			}
+		});
+
+		It(TEXT("reports the object a modifier's layout UVs are from, with the path the content browser shows"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ModifierUVsSource"));
+			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
+				{ { TEXT("SkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-900, 0));
+			const FCustomizableObjectScriptingPinInfo* MeshPin = FindPinByDetails(Mesh,
+				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
+				{
+					return Pin.Direction == TEXT("Output") && Details.NumLayouts > 0;
+				});
+			if (!TestNotNull(TEXT("Object"), Object) || !TestNotNull(TEXT("Mesh pin with layouts"), MeshPin))
+			{
+				return;
+			}
+
+			// The modifier edits the sections with its required tag: the UVs it shows are those of the section's mesh
+			const FCustomizableObjectScriptingNodeInfo Section = Scripting->AddNode(Object, TEXT("UCONodeSkeletalMeshSection"), { { TEXT("Tags"), TEXT("(\"UVsTag\")") } }, FVector2D(-500, 0));
+			const FCustomizableObjectScriptingPinInfo* SectionMesh = Section.Pins.FindByPredicate([MeshPin](const FCustomizableObjectScriptingPinInfo& Pin)
+			{
+				return Pin.Direction == TEXT("Input") && Pin.PinType == MeshPin->PinType;
+			});
+			if (!TestNotNull(TEXT("Mesh input of the section"), SectionMesh))
+			{
+				return;
+			}
+
+			Scripting->AddLink(Object, MeshPin->Path, SectionMesh->Path);
+			const FCustomizableObjectScriptingNodeInfo Edit = Scripting->AddNode(Object, TEXT("UCONodeModifierEditSkeletalMeshSection"),
+				{ { TEXT("RequiredTags"), TEXT("(\"UVsTag\")") } }, FVector2D(-500, 400));
+
+			const FCustomizableObjectScriptingLayoutUVInfo Preview = Scripting->GetLayoutUVInfo(Object, Edit.Name, 0);
+			TestEqual(TEXT("UVs from the section's object"), Preview.UVsSourceAsset, Object->GetPathName());
+			TestEqual(TEXT("Its virtual path"), Preview.UVsSourceAssetVirtualPath, TEXT("/All") + GetPackageName(Object));
+		});
+
+		It(TEXT("refuses a value with a very long path without stopping the editor"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_LongPath"));
+			const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"), {}, FVector2D(-400, 0));
+			if (!TestFalse(TEXT("Component added"), Component.Name.IsEmpty()))
+			{
+				return;
+			}
+
+			// Shorter than an FName, but the lookup of "<Path>.<Name>" for a package path is about two times longer
+			const FString LongPath = TEXT("/") + FString::ChrN(NAME_SIZE - 10, TCHAR('a'));
+			AddExpectedErrorPlain(TEXT("no such object of that class"));
+			Scripting->SetNodeProperties(Object, Component.Name, { { TEXT("ReferenceSkeletalMesh"), LongPath } });
+			TestEqual(TEXT("Reference mesh unchanged"), GetPropertyValue(Scripting->GetNodeInfo(Object, Component.Name), TEXT("ReferenceSkeletalMesh")), FString(TEXT("None")));
 		});
 	});
 
@@ -3870,12 +4851,61 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
 				TestTrue(TEXT("Succeeded"), Result.Value.bSucceeded);
 				TestFalse(TEXT("Saved assets"), Result.Value.SavedAssets.IsEmpty());
+				TestEqual(TEXT("A virtual path for each saved asset"), Result.Value.SavedAssetVirtualPaths.Num(), Result.Value.SavedAssets.Num());
+				for (int32 Index = 0; Index < Result.Value.SavedAssets.Num(); ++Index)
+				{
+					const FString& AssetPath = Result.Value.SavedAssets[Index];
+					if (Result.Value.SavedAssetVirtualPaths.IsValidIndex(Index))
+					{
+						TestEqual(FString::Printf(TEXT("Virtual path of '%s'"), *AssetPath), Result.Value.SavedAssetVirtualPaths[Index],
+							AssetScriptingUtils::ConvertToVirtualPath(AssetPath));
+					}
+				}
+
 				for (const FString& AssetPath : Result.Value.SavedAssets)
 				{
 					TestTrue(FString::Printf(TEXT("'%s' in the output folder"), *AssetPath), AssetPath.StartsWith(BakeFolder));
 
 					// Deleted with the test's objects, from disk too
 					ObjectsToDelete.Add(LoadObject<UObject>(nullptr, *(AssetPath + TEXT(".") + FPackageName::GetShortName(AssetPath))));
+				}
+			});
+		});
+
+		LatentIt(TEXT("saves nothing when the project's object path filter refuses the path of a baked asset"), FTimespan::FromSeconds(300), [this](const FDoneDelegate& Done)
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_BakeRefused"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_BakeRefused")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The baked mesh, named "SK_...", is refused by its package name, as the filter of old redirector paths refuses it. The
+			// filter stays until the bake ends, so it refuses only the bake folder: other packages of the editor stay allowed
+			const FString BakeFolder = Folder / TEXT("BakedRefused");
+			const TSharedRef<FScopedRefusedObjectPaths> Refused = MakeShared<FScopedRefusedObjectPaths>(BakeFolder / TEXT("SK_"), /*bPackageNamesOnly*/ true);
+			AddExpectedErrorPlain(TEXT("The bake stops: the project does not allow the path of the baked asset"), EAutomationExpectedErrorFlags::Contains, 0);
+			UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = Scripting->BakeCustomizableObjectInstance(Instance, BakeFolder, TEXT("Test"));
+			TestTrue(TEXT("The bake starts"), AsyncResult && !AsyncResult->bIsComplete);
+
+			WaitForResult<UCustomizableObjectScriptingInstanceBakeAsyncResult>(AsyncResult, Done, [this, Refused, BakeFolder](const UCustomizableObjectScriptingInstanceBakeAsyncResult& Result)
+			{
+				TestFalse(TEXT("Failed"), Result.Value.bSucceeded);
+				TestTrue(TEXT("Nothing reported as saved"), Result.Value.SavedAssets.IsEmpty());
+				TArray<FString> Files;
+				IFileManager::Get().FindFilesRecursive(Files, *FPackageName::LongPackageNameToFilename(BakeFolder + TEXT("/")), TEXT("*.uasset"), /*Files*/ true, /*Directories*/ false);
+				TestTrue(TEXT("Nothing saved on disk"), Files.IsEmpty());
+
+				// The path is checked before the package is made, so that no package is made at a refused path
+				for (TObjectIterator<UPackage> It; It; ++It)
+				{
+					const FString PackageName = It->GetName();
+					TestFalse(FString::Printf(TEXT("No package made at the refused path '%s'"), *PackageName),
+						PackageName.StartsWith(BakeFolder / TEXT("SK_")));
 				}
 			});
 		});

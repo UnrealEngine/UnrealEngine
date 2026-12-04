@@ -33,11 +33,14 @@
 #include "Algo/Transform.h"
 #include "Animation/AnimInstance.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Ticker.h"
+#include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "ContentBrowserItemData.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -51,6 +54,7 @@
 #include "EditorScriptingHelpers.h"
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
+#include "Interfaces/IPluginManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
@@ -129,37 +133,173 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	bool IsFolderWritable(const FString& PackageName)
+	/**
+	 * Whether an object is saved with a package: an asset, or an object inside one, e.g. the instance of a component of a level
+	 * or Blueprint. Not a transient instance, e.g. one UCustomizableObject::CreateInstance made.
+	 */
+	bool IsSavedObject(const UObject* Object)
 	{
-		return IAssetTools::Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(PackageName);
+		const UPackage* Package = Object->GetPackage();
+		return Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient) && !Object->HasAnyFlags(RF_Transient);
 	}
 
 
-	/** Checks that the user can edit the asset, as the content browser would. */
-	bool ValidateWritable(const UObject* Object, const TCHAR* ArgumentName)
+	/** A native type or object, e.g. a C++ class or struct: not content, nor transient in a way that matters for saving. */
+	bool IsNativeObject(const UObject* Object)
 	{
-		if (Object && Object->IsAsset() && !IsFolderWritable(Object->GetPackage()->GetName()))
+		return Object->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn);
+	}
+
+
+	using AssetScriptingUtils::EAssetAccess;
+
+
+	/**
+	 * The object that the permission checks use for an object: the asset that it is or is in (AssetScriptingUtils::GetOwningAsset).
+	 * Some saved objects have no asset in their outer chain. Examples are an Anim Blueprint class, whose IsAsset is false, and a
+	 * subobject of a Blueprint class default object. For them, the Blueprint that generated the class is used: it is the asset
+	 * that the content browser shows, and the class permission lists name its class. Without a Blueprint, the outermost object
+	 * is used, as the asset registry and the asset reference policy see its package. The result is null for a transient object
+	 * and for a package.
+	 * TODO: Use AssetScriptingUtils::GetOwningAsset directly when it finds the asset of these objects.
+	 */
+	const UObject* GetPermissionAsset(const UObject* Object)
+	{
+		if (const UObject* Asset = AssetScriptingUtils::GetOwningAsset(Object))
 		{
-			RaiseError(ErrorCode::ReadOnly, ArgumentName, FString::Printf(TEXT("Asset '%s' is read-only."), *Object->GetPathName()));
-			return false;
+			return Asset;
 		}
 
-		return true;
+		const UObject* Outermost = Object && IsSavedObject(Object) ? Object->GetOutermostObject() : nullptr;
+		if (!Outermost)
+		{
+			return nullptr;
+		}
+
+		// A generated class, or a class default object, which holds the subobjects of the class
+		const UClass* GeneratedClass = Cast<UClass>(Outermost);
+		if (!GeneratedClass && Outermost->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			GeneratedClass = Outermost->GetClass();
+		}
+
+		const UObject* Blueprint = GeneratedClass ? GeneratedClass->ClassGeneratedBy.Get() : nullptr;
+		return Blueprint && Blueprint->IsAsset() ? Blueprint : Outermost;
 	}
 
 
+	/**
+	 * The virtual path of the package of the asset that an object is or is in (GetPermissionAsset), as the other scripting APIs
+	 * give it (AssetScriptingUtils::ConvertToVirtualPath). Example: "/Game/Characters/CO_Body" is shown as "/All/Game/Characters/CO_Body".
+	 * The result is empty for an object without an asset, e.g. a transient object, because the content browser does not show it.
+	 */
+	FString ToVirtualPath(const UObject* Object)
+	{
+		const UObject* Asset = GetPermissionAsset(Object);
+		return Asset ? AssetScriptingUtils::ConvertToVirtualPath(*Asset) : FString();
+	}
+
+
+	/**
+	 * A path for an error message, in quotes. When the content browser shows its package at another path, that path follows, so
+	 * that a UEFN user can find it. Example: "'/Game/A/CO.CO' (shown as '/All/Game/A/CO')".
+	 */
+	FString DescribePath(const FString& InternalPath)
+	{
+		const FString PackageName = FPackageName::ObjectPathToPackageName(InternalPath);
+		const FString VirtualPath = AssetScriptingUtils::ConvertToVirtualPath(PackageName);
+		return VirtualPath == PackageName
+			? FString::Printf(TEXT("'%s'"), *InternalPath)
+			: FString::Printf(TEXT("'%s' (shown as '%s')"), *InternalPath, *VirtualPath);
+	}
+
+
+	/** An object's path for an error message, as DescribePath. For an object without an asset, e.g. a transient object, only its path. */
+	FString DescribeObjectPath(const UObject* Object)
+	{
+		return GetPermissionAsset(Object) ? DescribePath(Object->GetPathName()) : FString::Printf(TEXT("'%s'"), *Object->GetPathName());
+	}
+
+
+	/** Whether the user can see a folder. For an existing asset, GetAccess also checks its path, its class and its package. */
 	bool IsFolderVisible(const FString& PackageName)
 	{
 		return IAssetTools::Get().GetFolderPermissionList()->PassesStartsWithFilter(PackageName);
 	}
 
 
-	/** Checks that the user can see the asset, as the content browser would. An asset they cannot see is reported as not found. */
+	/**
+	 * The access of the user to an asset, as the content browser decides it (AssetScriptingUtils::GetAssetAccess). It checks the
+	 * project's object path filter, and the folder, class and package permission lists. If bRequireWritable, it also checks
+	 * read-only folders and cooked packages.
+	 */
+	EAssetAccess GetAccess(const FAssetData& AssetData, bool bRequireWritable)
+	{
+		// The asset registry may not know a loaded asset that is not saved yet
+		if (const UObject* Asset = AssetData.FastGetAsset(/*bLoad*/ false))
+		{
+			return AssetScriptingUtils::GetAssetAccess(*Asset, bRequireWritable);
+		}
+
+		return AssetScriptingUtils::GetAssetAccess(AssetData.GetSoftObjectPath(), bRequireWritable);
+	}
+
+
+	/**
+	 * The access of the user to an object: the access to the asset that it is or is in (GetPermissionAsset). For an object without
+	 * an asset, e.g. a transient object or a package, only the folder of its package is checked.
+	 */
+	EAssetAccess GetAccess(const UObject* Object, bool bRequireWritable)
+	{
+		if (const UObject* Asset = GetPermissionAsset(Object))
+		{
+			return AssetScriptingUtils::GetAssetAccess(*Asset, bRequireWritable);
+		}
+
+		return IsFolderVisible(Object->GetPackage()->GetName()) ? EAssetAccess::Allowed : EAssetAccess::NotVisible;
+	}
+
+
+	/**
+	 * Checks that the user can edit an object: the asset that it is or is in, as the content browser would (GetAccess). An asset
+	 * that the user cannot see, or whose path the project does not allow, is reported as not found.
+	 * @param OutError If not null, gets the raised error message on failure.
+	 */
+	bool ValidateWritable(const UObject* Object, const TCHAR* ArgumentName, FString* OutError = nullptr)
+	{
+		if (!Object)
+		{
+			return true;
+		}
+
+		const EAssetAccess Access = GetAccess(Object, /*bRequireWritable*/ true);
+		if (Access == EAssetAccess::Allowed)
+		{
+			return true;
+		}
+
+		const UObject* Asset = GetPermissionAsset(Object);
+		const FString Error = Access == EAssetAccess::ReadOnly
+			? RaiseError(ErrorCode::ReadOnly, ArgumentName, FString::Printf(TEXT("Asset %s is read-only."), *DescribeObjectPath(Asset ? Asset : Object)))
+			: RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at %s."), *DescribeObjectPath(Asset ? Asset : Object)));
+		if (OutError)
+		{
+			*OutError = Error;
+		}
+
+		return false;
+	}
+
+
+	/**
+	 * Checks that the user can see an object, as the content browser would (GetAccess). An asset that the user cannot see, or
+	 * whose path the project does not allow, is reported as not found.
+	 */
 	bool ValidateVisible(const UObject* Object, const TCHAR* ArgumentName, FString* OutError = nullptr)
 	{
-		if (Object && !IsFolderVisible(Object->GetPackage()->GetName()))
+		if (Object && GetAccess(Object, /*bRequireWritable*/ false) != EAssetAccess::Allowed)
 		{
-			const FString Error = RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Object->GetPathName()));
+			const FString Error = RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at %s."), *DescribeObjectPath(Object)));
 			if (OutError)
 			{
 				*OutError = Error;
@@ -172,46 +312,96 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** The project's asset reference policy for references from Referencing (IAssetReferenceFilter), as the editor's asset pickers apply it. Null without a policy. */
-	TSharedPtr<IAssetReferenceFilter> MakeReferenceFilter(const FAssetData& Referencing)
+	/**
+	 * The project's asset reference policy for the references from one asset (IAssetReferenceFilter), as the editor's asset
+	 * pickers apply it. The filter is made once, at the first check that needs it: making it can be slow, e.g. in UEFN.
+	 * The referencing asset is asset data and not an object, for two reasons. A new asset is checked before it exists. Some
+	 * saved objects have no asset object (GetPermissionAsset). So AssetScriptingUtils::PassesAssetReferenceFilter, which needs
+	 * an asset object, cannot be used.
+	 * TODO: Use AssetScriptingUtils::PassesAssetReferenceFilter when it has an overload that takes the referencing asset as FAssetData.
+	 */
+	class FReferencePolicy
 	{
-		if (!GEditor)
+	public:
+		explicit FReferencePolicy(const FAssetData& InReferencing)
+			: Referencing(InReferencing)
 		{
-			return nullptr;
 		}
 
-		FAssetReferenceFilterContext Context;
-		Context.AddReferencingAsset(Referencing);
-		return GEditor->MakeAssetReferenceFilter(Context);
-	}
-
-
-	/** Whether a reference policy lets its referencing asset reference Referenced, an asset or an object inside one. OutReason is the policy's reason, if any. */
-	bool PassesReferenceFilter(const TSharedPtr<IAssetReferenceFilter>& Filter, const UObject* Referenced, FString& OutReason)
-	{
-		if (!Filter.IsValid())
+		/** Whether the policy lets the referencing asset reference Referenced. A reference into the same package passes. */
+		bool Passes(const FAssetData& Referenced, FText* OutReason)
 		{
-			return true;
+			if (!GEditor || !Referenced.IsValid() || Referenced.PackageName == Referencing.PackageName)
+			{
+				return true;
+			}
+
+			if (!Filter.IsSet())
+			{
+				FAssetReferenceFilterContext Context;
+				Context.AddReferencingAsset(Referencing);
+				Filter = GEditor->MakeAssetReferenceFilter(Context);
+			}
+
+			return !Filter.GetValue().IsValid() || Filter.GetValue()->PassesFilter(Referenced, OutReason);
 		}
 
-		FText Reason;
-		const bool bPasses = Filter->PassesFilter(FAssetData(Referenced->IsAsset() ? Referenced : Referenced->GetOutermostObject()), &Reason);
-		OutReason = Reason.IsEmpty() ? FString() : FString::Printf(TEXT(" (%s)"), *Reason.ToString());
-		return bPasses;
+		const FAssetData& GetReferencing() const
+		{
+			return Referencing;
+		}
+
+	private:
+		FAssetData Referencing;
+		TOptional<TSharedPtr<IAssetReferenceFilter>> Filter;
+	};
+
+
+	/**
+	 * Raises the error for a reference that the project's asset reference policy refuses (FReferencePolicy). The descriptions
+	 * are quoted paths, as DescribePath gives them. Reason is the policy's reason, and can be empty.
+	 * @param Property The property of the value, if the reference is in a property value: the error names it.
+	 */
+	void RaisePolicyRefused(const TCHAR* ArgumentName, const FString& ReferencingDescription, const FString& ReferencedDescription, const FText& Reason,
+		const FProperty* Property = nullptr)
+	{
+		const FString Refusal = FString::Printf(TEXT("refused by the project's asset reference policy%s."),
+			Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Reason.ToString()));
+		RaiseError(ErrorCode::InvalidArgument, ArgumentName, Property
+			? FString::Printf(TEXT("Property '%s' references %s, which %s cannot reference: %s"), *Property->GetName(), *ReferencedDescription, *ReferencingDescription, *Refusal)
+			: FString::Printf(TEXT("%s cannot reference %s: %s"), *ReferencingDescription, *ReferencedDescription, *Refusal));
 	}
 
 
 	/**
 	 * Raises if the asset Referencing may not reference Referenced under the project's asset reference policy, e.g. free
-	 * content referencing paid content, or one plugin's content another plugin's.
+	 * content referencing paid content (FReferencePolicy). Referenced can be an asset or an object inside one.
 	 */
 	bool ValidateReference(const FAssetData& Referencing, const UObject* Referenced, const TCHAR* ArgumentName)
 	{
-		FString Reason;
-		if (Referenced && Referenced->GetPackage()->GetFName() != Referencing.PackageName && !PassesReferenceFilter(MakeReferenceFilter(Referencing), Referenced, Reason))
+		const UObject* ReferencedAsset = GetPermissionAsset(Referenced);
+		FText Reason;
+		if (!ReferencedAsset || FReferencePolicy(Referencing).Passes(FAssetData(ReferencedAsset), &Reason))
 		{
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' cannot reference '%s': refused by the project's asset reference policy%s."),
-				*Referencing.GetObjectPathString(), *Referenced->GetPathName(), *Reason));
+			return true;
+		}
+
+		RaisePolicyRefused(ArgumentName, DescribePath(Referencing.GetObjectPathString()), DescribeObjectPath(Referenced), Reason);
+		return false;
+	}
+
+
+	/**
+	 * Raises if Object is a class that the editor's class pickers do not offer, because the project's class filter hides it
+	 * (UE::PropertyEditor::IsClassAllowed). Anything that is not a class is accepted.
+	 */
+	bool ValidateClassAllowed(const UObject* Object, const TCHAR* ArgumentName)
+	{
+		const UClass* Class = Cast<UClass>(Object);
+		if (Class && !UE::PropertyEditor::IsClassAllowed(Class))
+		{
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("Class '%s' is not available in this project: the project's class filter hides it."),
+				*Class->GetPathName()));
 			return false;
 		}
 
@@ -219,19 +409,350 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** Converts a content browser virtual path, such as the "/All/..." paths shown to UEFN users, to an internal path. */
-	FString ToInternalPath(const FString& Path)
+	/**
+	 * Whether the project's property permission list hides a property from the details panel and from scripts, as Python's
+	 * property access does (UE::PropertyEditor::CheckCanGetProperty). Such a property is not listed, read or set, as if the
+	 * class did not have it.
+	 */
+	bool IsPropertyHidden(const UStruct* Owner, const FProperty* Property)
 	{
-		if (UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
+		// Only the permission list: the settable properties include plain values without CPF_Edit, which the property flags refuse
+		return UE::PropertyEditor::CheckCanGetProperty(Owner, Property, /*bIgnorePropertyFlags*/ true).Denial
+			== UE::PropertyEditor::EPropertyAccessDenial::PermissionListFiltered;
+	}
+
+
+	/**
+	 * Waits until the asset registry has found all assets. The content browser finds assets and folders through the registry.
+	 * Without the wait, a path lookup soon after the editor starts would miss the assets that the scan has not found yet.
+	 */
+	void WaitForAssetRegistry()
+	{
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		if (AssetRegistry.IsLoadingAssets())
 		{
-			FString ConvertedPath;
-			if (ContentBrowserData->TryConvertVirtualPath(Path, ConvertedPath) == EContentBrowserPathType::Internal && !ConvertedPath.IsEmpty())
+			AssetRegistry.WaitForCompletion();
+		}
+	}
+
+
+	/**
+	 * The internal paths for an error about a virtual path that names several of them. Each one is quoted, with the name of its
+	 * plugin. The internal path is the only name that tells them apart. The plugin tells the user which one each path is.
+	 */
+	FString DescribeInternalPaths(const TArray<FString>& InternalPaths)
+	{
+		TArray<FString> Descriptions;
+		for (const FString& InternalPath : InternalPaths)
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(InternalPath);
+			Descriptions.Add(Plugin.IsValid()
+				? FString::Printf(TEXT("'%s' (plugin '%s')"), *InternalPath, *Plugin->GetFriendlyName())
+				: FString::Printf(TEXT("'%s'"), *InternalPath));
+		}
+
+		return JoinNames(Descriptions);
+	}
+
+
+	enum class EAssetPathResolution : uint8
+	{
+		/** No asset has the path. */
+		NoAsset,
+		/** The path names one asset. */
+		Resolved,
+		/** A virtual path names several assets. The error is raised. */
+		Ambiguous,
+	};
+
+
+	/**
+	 * The internal path of the asset that a path names, as the content browser names it. The path can be an internal path, or
+	 * the virtual path of an existing asset, e.g. "/All/Game/A/CO.CO" or "/All/Game/A/CO". A subobject path
+	 * ("Asset.Asset:Subobject") keeps its subobject. OutInternalPath is Path if no asset has the path. Raises if a virtual path
+	 * names several assets, e.g. when plugins have the same Verse path. TryConvertVirtualPath does not report these. Assets that
+	 * the user cannot access (GetAccess) are left out, so that an error does not show them.
+	 * TODO: AssetScriptingUtils takes the first of several matches without a warning. Use it when it reports several matches.
+	 * TODO: An alias item (ContentBrowserAliasDataSource) gives the path of the alias, where no asset is. Use the path of its asset
+	 * (UContentBrowserDataSource::GetItemAliasedPath), or AssetScriptingUtils when it resolves aliases.
+	 */
+	EAssetPathResolution ResolveAssetPath(const FString& Path, FString& OutInternalPath, const TCHAR* ArgumentName)
+	{
+		int32 SubobjectStart = INDEX_NONE;
+		const bool bHasSubobject = Path.FindChar(SUBOBJECT_DELIMITER_CHAR, SubobjectStart);
+		const FString AssetPath = bHasSubobject ? Path.Left(SubobjectStart) : Path;
+
+		OutInternalPath = Path;
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+		if (!ContentBrowserData || AssetPath.IsEmpty())
+		{
+			return EAssetPathResolution::NoAsset;
+		}
+
+		WaitForAssetRegistry();
+
+		TArray<FString> InternalPaths;
+		auto FindItems = [ContentBrowserData, &InternalPaths](const FString& ItemPath)
+		{
+			// A script can give any text: an FName longer than NAME_SIZE stops the editor
+			if (ItemPath.Len() >= NAME_SIZE)
 			{
-				return ConvertedPath;
+				return;
+			}
+
+			ContentBrowserData->EnumerateItemsAtPath(FName(ItemPath), EContentBrowserItemTypeFilter::IncludeFiles, [&InternalPaths](FContentBrowserItemData&& Item)
+			{
+				// Items that are not assets in the asset registry (e.g. native classes) are kept
+				FString InternalPath = Item.GetInternalPath().ToString();
+				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(InternalPath));
+				if (!AssetData.IsValid() || GetAccess(AssetData, /*bRequireWritable*/ false) == EAssetAccess::Allowed)
+				{
+					InternalPaths.AddUnique(MoveTemp(InternalPath));
+				}
+
+				return true;
+			});
+		};
+
+		FindItems(AssetPath);
+
+		// An asset item's path is its object path; a package path, which leaves out the object name, names the same asset
+		const FString ShortName = FPackageName::GetShortName(AssetPath);
+		int32 DotIndex = INDEX_NONE;
+		if (InternalPaths.IsEmpty() && !ShortName.IsEmpty())
+		{
+			if (!ShortName.FindChar(TCHAR('.'), DotIndex))
+			{
+				FindItems(AssetPath + TEXT(".") + ShortName);
+			}
+			else if (ShortName.Mid(DotIndex + 1) != ShortName.Left(DotIndex))
+			{
+				// Another object of the asset's package, e.g. "/All/Game/BP.BP_C", the generated class of Blueprint "BP". The
+				// content browser lists only the asset. The asset is found, and the object name is put back on its path.
+				const FString ObjectName = ShortName.Mid(DotIndex + 1);
+				FindItems(AssetPath.LeftChop(ObjectName.Len()) + ShortName.Left(DotIndex));
+				for (FString& InternalPath : InternalPaths)
+				{
+					InternalPath = FPackageName::ObjectPathToPackageName(InternalPath) + TEXT(".") + ObjectName;
+				}
 			}
 		}
 
-		return Path;
+		if (InternalPaths.IsEmpty())
+		{
+			return EAssetPathResolution::NoAsset;
+		}
+
+		if (InternalPaths.Contains(AssetPath))
+		{
+			return EAssetPathResolution::Resolved;
+		}
+
+		if (InternalPaths.Num() > 1)
+		{
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("Virtual path '%s' names several assets: %s. Give the internal path of one of them."),
+				*AssetPath, *DescribeInternalPaths(InternalPaths)));
+			return EAssetPathResolution::Ambiguous;
+		}
+
+		OutInternalPath = InternalPaths[0] + (bHasSubobject ? Path.Mid(SubobjectStart) : FString());
+		return EAssetPathResolution::Resolved;
+	}
+
+
+	/**
+	 * The internal path of a new asset or folder, which may not exist yet. The path can be an internal path or a virtual path.
+	 * The deepest existing folder of the path decides its plugin. The rest of the path is created in that folder. Raises and
+	 * returns false if that folder is a virtual folder of several plugins: an asset would go to one of them without a warning.
+	 * TODO: Use AssetScriptingUtils::ResolveNewAssetPath alone when it reports a virtual folder of several plugins.
+	 * @param OutError If not null, gets the raised error message on failure.
+	 */
+	bool ResolveNewPath(const FString& Path, FString& OutInternalPath, const TCHAR* ArgumentName, FString* OutError = nullptr)
+	{
+		// Collapsed as TryConvertToInternalPath collapses it, so that a ".." cannot hide the folder that decides the plugin
+		FString Folder = Path;
+		FPaths::RemoveDuplicateSlashes(Folder);
+		FPaths::CollapseRelativeDirectories(Folder);
+
+		AssetScriptingUtils::TryConvertToInternalPath(Path, OutInternalPath);
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+		if (OutInternalPath == Folder || !ContentBrowserData)
+		{
+			return true;
+		}
+
+		WaitForAssetRegistry();
+
+		FString Rest;
+		int32 SlashIndex = INDEX_NONE;
+		while (Folder.FindLastChar(TCHAR('/'), SlashIndex) && SlashIndex > 0)
+		{
+			// The internal paths of the folders at the path. Several plugins can share a virtual folder. Folders that the user
+			// cannot see are left out, so that an error does not show them. A script can give any text: an FName longer than
+			// NAME_SIZE stops the editor.
+			TArray<FString> InternalFolders;
+			if (Folder.Len() < NAME_SIZE)
+			{
+				ContentBrowserData->EnumerateItemsAtPath(FName(Folder), EContentBrowserItemTypeFilter::IncludeFolders, [&InternalFolders](FContentBrowserItemData&& Item)
+				{
+					FString InternalFolder = Item.GetInternalPath().ToString();
+					if (!InternalFolder.IsEmpty() && IsFolderVisible(InternalFolder))
+					{
+						InternalFolders.AddUnique(MoveTemp(InternalFolder));
+					}
+
+					return true;
+				});
+			}
+
+			if (InternalFolders.Num() > 1)
+			{
+				const FString Error = RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(
+					TEXT("Virtual folder '%s' names folders of several plugins: %s. Give the internal path of one of them."),
+					*Folder, *DescribeInternalPaths(InternalFolders)));
+				if (OutError)
+				{
+					*OutError = Error;
+				}
+
+				return false;
+			}
+
+			if (InternalFolders.Num() == 1)
+			{
+				OutInternalPath = InternalFolders[0] + Rest;
+				return true;
+			}
+
+			Rest = Folder.Mid(SlashIndex) + Rest;
+			Folder.LeftInline(SlashIndex);
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Whether a property can hold a reference to an object, hard or soft. A reference inside a struct or a container counts too.
+	 * The text of such a value can have object paths.
+	 * Known limit: the text of a whole struct is converted, also its string members. AssetScriptingUtils has the same limit.
+	 * @param VisitedStructs The structs that the recursion has already looked into. Null for a new check.
+	 */
+	bool CanHoldObjectReference(const FProperty* Property, TSet<const UStruct*>* VisitedStructs = nullptr)
+	{
+		TSet<const UStruct*> NewVisitedStructs;
+		if (!VisitedStructs)
+		{
+			VisitedStructs = &NewVisitedStructs;
+		}
+
+		if (Property->IsA<FObjectPropertyBase>() || Property->IsA<FInterfaceProperty>())
+		{
+			return true;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			const UScriptStruct* Struct = StructProperty->Struct;
+			// The type of an instanced struct is only known in its value
+			if (Struct->IsChildOf(TBaseStructure<FSoftObjectPath>::Get()) || Struct->IsChildOf(FInstancedStruct::StaticStruct()))
+			{
+				return true;
+			}
+
+			bool bIsAlreadyVisited = false;
+			VisitedStructs->Add(Struct, &bIsAlreadyVisited);
+			if (bIsAlreadyVisited)
+			{
+				return false;
+			}
+
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				if (CanHoldObjectReference(*It, VisitedStructs))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return CanHoldObjectReference(ArrayProperty->Inner, VisitedStructs);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			return CanHoldObjectReference(SetProperty->ElementProp, VisitedStructs);
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			return CanHoldObjectReference(MapProperty->KeyProp, VisitedStructs) || CanHoldObjectReference(MapProperty->ValueProp, VisitedStructs);
+		}
+
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			return CanHoldObjectReference(OptionalProperty->GetValueProperty(), VisitedStructs);
+		}
+
+		return false;
+	}
+
+
+	/**
+	 * Replaces the virtual paths of assets in a value text with their internal object paths, which the import resolves. Example:
+	 * "/All/Game/A/SKM_Body" becomes "/Game/A/SKM_Body.SKM_Body". A path must start a token: it comes after the start of the
+	 * text, after a delimiter or after a quote. Examples: "(Mesh=/All/Game/A.A)" and "Texture2D'/All/Game/T'". Other text, and
+	 * paths of no asset, are kept. Raises and returns false if a virtual path names several assets.
+	 * Known limit: a string that is the virtual path of an asset is converted too, e.g. a parameter name in descriptor text.
+	 * TODO: Convert only the text of reference members, so that strings and map keys are kept.
+	 * TODO: Use AssetScriptingUtils::ConvertToInternalPathsInText when it is fixed. Now it does not find a path whose Verse path has
+	 * a "." or an "@", as UEFN content has. It also does not report several matches, and it converts strings.
+	 */
+	bool ConvertVirtualPathsInText(const FString& Text, FString& OutText, const TCHAR* ArgumentName)
+	{
+		// The characters that end an object path in value text, e.g. "(Mesh=/Game/A.A,Texture=Texture2D'/Game/T.T')"
+		auto IsPathDelimiter = [](TCHAR Character)
+		{
+			return FChar::IsWhitespace(Character) || Character == TCHAR(',') || Character == TCHAR('(') || Character == TCHAR(')')
+				|| Character == TCHAR('"') || Character == TCHAR('\'') || Character == TCHAR('=');
+		};
+
+		OutText.Reset(Text.Len());
+		int32 Index = 0;
+		while (Index < Text.Len())
+		{
+			const bool bStartsPath = Text[Index] == TCHAR('/') && (Index == 0 || IsPathDelimiter(Text[Index - 1]));
+			if (!bStartsPath)
+			{
+				OutText.AppendChar(Text[Index++]);
+				continue;
+			}
+
+			int32 End = Index;
+			while (End < Text.Len() && !IsPathDelimiter(Text[End]))
+			{
+				++End;
+			}
+
+			const FString Path = Text.Mid(Index, End - Index);
+			FString InternalPath;
+			if (ResolveAssetPath(Path, InternalPath, ArgumentName) == EAssetPathResolution::Ambiguous)
+			{
+				return false;
+			}
+
+			// An internal package path, e.g. "/Game/T", only gets the object name: it is kept, so that text that is not a reference
+			// (e.g. a parameter name in descriptor text) does not change. An object property imports a package path too.
+			const bool bOnlyAddsObjectName = InternalPath == Path + TEXT(".") + FPackageName::GetShortName(Path);
+			OutText += bOnlyAddsObjectName ? Path : InternalPath;
+			Index = End;
+		}
+
+		return true;
 	}
 
 
@@ -285,35 +806,105 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/**
+	 * Resolves the path of a new asset to the package to create, with the checks of the editor's asset creation
+	 * (AssetScriptingUtils::ResolveNewAssetPath). Raises and returns false if the path is invalid, taken or not allowed, or its
+	 * folder is hidden or read-only.
+	 * @param bMakeUniqueName If the path is taken, use a free name next to it, as the content browser does.
+	 */
 	bool ValidateNewAssetPath(const FString& AssetPath, bool bMakeUniqueName, FString& OutPackageName)
 	{
-		OutPackageName = ToInternalPath(AssetPath);
+		// First, because ResolveNewAssetPath takes one plugin of a shared virtual folder without a warning
+		FString InternalPath;
+		if (!ResolveNewPath(AssetPath, InternalPath, TEXT("AssetPath")))
+		{
+			return false;
+		}
+
+		// The taken check below looks up the assets in the asset registry, also for an internal path
+		WaitForAssetRegistry();
+
+		using AssetScriptingUtils::ENewAssetPath;
 		FText Reason;
-		if (!FPackageName::IsValidLongPackageName(OutPackageName, /*bIncludeReadOnlyRoots*/ false, &Reason))
+		ENewAssetPath Result = AssetScriptingUtils::ResolveNewAssetPath(InternalPath, OutPackageName, &Reason);
+
+		// ResolveNewAssetPath reports a taken path before it checks the access: an error must not show that a hidden asset exists.
+		// The folder and the path decide as for a free path. An asset hidden by its class or package name, in a visible folder, is
+		// reported only as a name that cannot be used, and a unique name is made next to it as next to any other asset.
+		// TODO: Remove this when ResolveNewAssetPath checks the access first
+		bool bTakenByHiddenAsset = false;
+		if (Result == ENewAssetPath::AlreadyExists)
 		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *Reason.ToString()));
-			return false;
+			// The assets of the package in the asset registry, and the main asset if it is loaded: a new asset that is not saved
+			// yet can be loaded but unknown to the registry
+			TArray<FAssetData> ExistingAssets;
+			IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(OutPackageName), ExistingAssets, /*bIncludeOnlyOnDiskAssets*/ false);
+			if (const UObject* Loaded = FindObject<UObject>(nullptr, *(OutPackageName + TEXT(".") + FPackageName::GetShortName(OutPackageName))))
+			{
+				ExistingAssets.AddUnique(FAssetData(Loaded, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering));
+			}
+
+			EAssetAccess Access = EAssetAccess::Allowed;
+			for (const FAssetData& Existing : ExistingAssets)
+			{
+				Access = GetAccess(Existing, /*bRequireWritable*/ false);
+				if (Access != EAssetAccess::Allowed)
+				{
+					break;
+				}
+			}
+
+			if (Access == EAssetAccess::PathNotAllowed)
+			{
+				Result = ENewAssetPath::PathNotAllowed;
+			}
+			else if (!IsFolderVisible(FPackageName::GetLongPackagePath(OutPackageName)))
+			{
+				Result = ENewAssetPath::NotVisible;
+			}
+			else
+			{
+				bTakenByHiddenAsset = Access != EAssetAccess::Allowed;
+			}
 		}
 
-		if (IsAssetPackageTaken(OutPackageName) && bMakeUniqueName)
+		if (Result == ENewAssetPath::AlreadyExists && bMakeUniqueName)
 		{
-			OutPackageName = MakeUniquePackageName(OutPackageName);
+			bTakenByHiddenAsset = false;
+			Result = AssetScriptingUtils::ResolveNewAssetPath(MakeUniquePackageName(OutPackageName), OutPackageName, &Reason);
 		}
 
-		if (IsAssetPackageTaken(OutPackageName))
+		// The editor's asset creation (IAssetTools::CreateAsset) gives the object path filter the package name, and some filters
+		// compare package names, e.g. the filter of old redirector paths. ResolveNewAssetPath gives only the object path.
+		// TODO: Remove this when ResolveNewAssetPath also gives the package name
+		if (Result == ENewAssetPath::Valid && !IAssetTools::Get().IsObjectPathAllowed(OutPackageName))
 		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("An asset already exists at '%s'."), *OutPackageName));
-			return false;
+			Result = ENewAssetPath::PathNotAllowed;
 		}
 
 		const FString PackagePath = FPackageName::GetLongPackagePath(OutPackageName);
-		if (!IsFolderWritable(PackagePath))
+		switch (Result)
 		{
-			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Folder '%s' is read-only."), *PackagePath));
+		case ENewAssetPath::Valid:
+			return true;
+		case ENewAssetPath::Invalid:
+			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *Reason.ToString()));
+			return false;
+		case ENewAssetPath::AlreadyExists:
+			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), bTakenByHiddenAsset
+				? FString::Printf(TEXT("Path %s cannot be used. Give another name."), *DescribePath(OutPackageName))
+				: FString::Printf(TEXT("An asset already exists at %s."), *DescribePath(OutPackageName)));
+			return false;
+		case ENewAssetPath::PathNotAllowed:
+			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Path %s is not allowed in this project."), *DescribePath(OutPackageName)));
+			return false;
+		case ENewAssetPath::NotVisible:
+			RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("No folder %s."), *DescribePath(PackagePath)));
+			return false;
+		default:
+			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Folder %s is read-only."), *DescribePath(PackagePath)));
 			return false;
 		}
-
-		return true;
 	}
 
 
@@ -1088,6 +1679,17 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/**
+	 * Whether the project's property permission list hides a compile option, a property of the object's private object
+	 * (IsPropertyHidden). A hidden option is not listed, read or set, as for any other property.
+	 */
+	bool IsCompileOptionHidden(const TCHAR* Name)
+	{
+		const FProperty* Property = FindFProperty<FProperty>(UCustomizableObjectPrivate::StaticClass(), Name);
+		return Property && IsPropertyHidden(UCustomizableObjectPrivate::StaticClass(), Property);
+	}
+
+
 	TArray<FCustomizableObjectScriptingPropertyInfo> GetCompileOptionInfos(const UCustomizableObject& Object)
 	{
 		TArray<FCustomizableObjectScriptingPropertyInfo> Result;
@@ -1100,17 +1702,24 @@ namespace UE::CustomizableObjectScripting::Private
 		const UCustomizableObjectPrivate* Defaults = GetDefault<UCustomizableObjectPrivate>();
 		const UEnum* CompressionEnum = StaticEnum<ECustomizableObjectTextureCompression>();
 
-		FCustomizableObjectScriptingPropertyInfo& Optimization = Result.AddDefaulted_GetRef();
-		Optimization.Name = CompileOption::OptimizationLevel;
-		Optimization.Type = TEXT("ECustomizableObjectOptimizationLevel");
-		Optimization.Value = ExportOptimizationLevel(Private->OptimizationLevel);
-		Optimization.bIsModified = Optimization.Value != ExportOptimizationLevel(Defaults->OptimizationLevel);
+		if (!IsCompileOptionHidden(CompileOption::OptimizationLevel))
+		{
+			FCustomizableObjectScriptingPropertyInfo& Optimization = Result.AddDefaulted_GetRef();
+			Optimization.Name = CompileOption::OptimizationLevel;
+			Optimization.Type = TEXT("ECustomizableObjectOptimizationLevel");
+			Optimization.Value = ExportOptimizationLevel(Private->OptimizationLevel);
+			Optimization.bIsModified = Optimization.Value != ExportOptimizationLevel(Defaults->OptimizationLevel);
+		}
 
-		FCustomizableObjectScriptingPropertyInfo& Compression = Result.AddDefaulted_GetRef();
-		Compression.Name = CompileOption::TextureCompression;
-		Compression.Type = CompressionEnum->GetName();
-		Compression.Value = CompressionEnum->GetNameStringByValue(int64(Private->TextureCompression));
-		Compression.bIsModified = Private->TextureCompression != Defaults->TextureCompression;
+		if (!IsCompileOptionHidden(CompileOption::TextureCompression))
+		{
+			FCustomizableObjectScriptingPropertyInfo& Compression = Result.AddDefaulted_GetRef();
+			Compression.Name = CompileOption::TextureCompression;
+			Compression.Type = CompressionEnum->GetName();
+			Compression.Value = CompressionEnum->GetNameStringByValue(int64(Private->TextureCompression));
+			Compression.bIsModified = Private->TextureCompression != Defaults->TextureCompression;
+		}
+
 		return Result;
 	}
 
@@ -1147,8 +1756,9 @@ namespace UE::CustomizableObjectScripting::Private
 
 		for (TMap<FString, FString>::TIterator It = Properties.CreateIterator(); It; ++It)
 		{
+			// A hidden option is left for the other settings, which report it as not settable
 			const FString Value = It.Value().TrimStartAndEnd();
-			if (It.Key().Equals(CompileOption::OptimizationLevel, ESearchCase::IgnoreCase))
+			if (It.Key().Equals(CompileOption::OptimizationLevel, ESearchCase::IgnoreCase) && !IsCompileOptionHidden(CompileOption::OptimizationLevel))
 			{
 				if (Value.Equals(TEXT("None"), ESearchCase::IgnoreCase))
 				{
@@ -1167,7 +1777,7 @@ namespace UE::CustomizableObjectScripting::Private
 
 				It.RemoveCurrent();
 			}
-			else if (It.Key().Equals(CompileOption::TextureCompression, ESearchCase::IgnoreCase))
+			else if (It.Key().Equals(CompileOption::TextureCompression, ESearchCase::IgnoreCase) && !IsCompileOptionHidden(CompileOption::TextureCompression))
 			{
 				const UEnum* Enum = StaticEnum<ECustomizableObjectTextureCompression>();
 				const int64 EnumValue = Enum->GetValueByNameString(Value);
@@ -1283,6 +1893,11 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/**
+	 * The value of a property as text, as the functions return it. Object paths in the text are internal paths.
+	 * TODO: Return virtual paths in values, as Dataflow does (AssetScriptingUtils::ConvertToVirtualPathsInText), when that
+	 * function converts only reference members. The default values of parameters and ExportInstanceParameters need the same.
+	 */
 	FString ExportPropertyValue(const FProperty* Property, const UObject* Container)
 	{
 		auto ExportElement = [Property, Container](int32 Index)
@@ -1423,21 +2038,17 @@ namespace UE::CustomizableObjectScripting::Private
 
 	/**
 	 * Whether the details panel lets the user edit a property of Container (UE::PropertyEditor::CheckCanSetProperty: read-only,
-	 * CanEditChange, EditCondition and the project's property permission list). Properties the details panel does not show
-	 * (e.g. a component name, set by the node's widgets) are not checked.
+	 * CanEditChange, EditCondition and the project's property permission list). A property the details panel does not show
+	 * (e.g. a component name, set by the node's widgets) skips only the property flags check.
 	 * @param ConditionMemory Values to evaluate the EditCondition with, laid out as Container's class; null for Container's own.
 	 */
 	UE::PropertyEditor::FPropertyAccessResult CheckPropertyEditable(const UObject* Container, const FProperty* Property, const void* ConditionMemory = nullptr)
 	{
-		if (!Property->HasAnyPropertyFlags(CPF_Edit))
-		{
-			return UE::PropertyEditor::FPropertyAccessResult();
-		}
-
 		UE::PropertyEditor::FCanSetPropertyContext Context;
 		Context.Property = Property;
 		Context.OwnerObject = Container;
 		Context.OwnerStruct = Container->GetClass();
+		Context.bIgnorePropertyFlags = !Property->HasAnyPropertyFlags(CPF_Edit);
 		// Without memory, the EditCondition gate is skipped (the evaluator's own result for a condition it cannot read)
 		Context.ContainerMemory = CanEvaluateEditCondition(Container->GetClass(), Property) ? (ConditionMemory ? ConditionMemory : Container) : nullptr;
 		return UE::PropertyEditor::CheckCanSetProperty(Context);
@@ -1542,6 +2153,11 @@ namespace UE::CustomizableObjectScripting::Private
 
 		for (const FProperty* Property : Properties)
 		{
+			if (IsPropertyHidden(Container->GetClass(), Property))
+			{
+				continue;
+			}
+
 			FCustomizableObjectScriptingPropertyInfo& Info = Result.AddDefaulted_GetRef();
 			Info.Name = Property->GetName();
 			Info.Type = Property->ArrayDim > 1 ? FString::Printf(TEXT("%s[%d]"), *Property->GetCPPType(), Property->ArrayDim) : Property->GetCPPType();
@@ -1593,6 +2209,11 @@ namespace UE::CustomizableObjectScripting::Private
 		Info.bHasMask = Block.Mask != nullptr;
 		for (const FProperty* Property : GetSettableBlockProperties())
 		{
+			if (IsPropertyHidden(FCustomizableObjectLayoutBlock::StaticStruct(), Property))
+			{
+				continue;
+			}
+
 			FCustomizableObjectScriptingPropertyInfo& PropertyInfo = Info.Properties.AddDefaulted_GetRef();
 			PropertyInfo.Name = Property->GetName();
 			PropertyInfo.Type = Property->GetCPPType();
@@ -1615,6 +2236,14 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/** Whether the project's property permission list hides the blocks of a layout (IsPropertyHidden). Its blocks are then not read or edited. */
+	bool AreLayoutBlocksHidden(const UCustomizableObjectLayout* Layout)
+	{
+		const FProperty* BlocksProperty = FindFProperty<FProperty>(UCustomizableObjectLayout::StaticClass(), GET_MEMBER_NAME_CHECKED(UCustomizableObjectLayout, Blocks));
+		return IsPropertyHidden(Layout->GetClass(), BlocksProperty);
+	}
+
+
 	/** @param NewLayout The same layout of a new node or pin data, which tells which values are modified. */
 	FCustomizableObjectScriptingLayoutInfo MakeLayoutInfo(const UCustomizableObjectLayout* Layout, int32 Index, const UCustomizableObjectLayout* NewLayout)
 	{
@@ -1622,7 +2251,11 @@ namespace UE::CustomizableObjectScripting::Private
 		Info.Index = Index;
 		Info.UVChannel = Layout->GetUVChannel();
 		Info.Properties = GetPropertyInfos(Layout, GetSettableLayoutProperties(), NewLayout);
-		Algo::Transform(Layout->Blocks, Info.Blocks, &MakeLayoutBlockInfo);
+		if (!AreLayoutBlocksHidden(Layout))
+		{
+			Algo::Transform(Layout->Blocks, Info.Blocks, &MakeLayoutBlockInfo);
+		}
+
 		return Info;
 	}
 
@@ -1734,6 +2367,7 @@ namespace UE::CustomizableObjectScripting::Private
 		if (const UCustomizableObjectNodeExternalPin* ExternalPin = Cast<UCustomizableObjectNodeExternalPin>(Node))
 		{
 			Info.ExternalPinSourceObject = ExternalPin->ExternalObject ? ExternalPin->ExternalObject->GetPathName() : FString();
+			Info.ExternalPinSourceObjectVirtualPath = ToVirtualPath(ExternalPin->ExternalObject.Get());
 			if (const UCustomizableObjectNodeExposePin* ExposePin = ExternalPin->GetNodeExposePin())
 			{
 				Info.ExternalPinSourceNode = ExposePin->GetName();
@@ -1961,13 +2595,20 @@ namespace UE::CustomizableObjectScripting::Private
 
 	/**
 	 * Reads a text value of a property into Value, over its current value, so that a partial struct merges into it. Raises
-	 * and returns false unless the whole text is a valid value.
+	 * and returns false unless the whole text is a valid value. Object paths in the text may be virtual paths.
 	 */
 	bool ImportGivenValue(const FProperty* Property, const FString& GivenText, void* Value)
 	{
+		// Only the values of properties that can hold an object reference: e.g. a string value is kept
+		FString ConvertedText = GivenText;
+		if (CanHoldObjectReference(Property) && !ConvertVirtualPathsInText(GivenText, ConvertedText, TEXT("Properties")))
+		{
+			return false;
+		}
+
 		// An empty container may be given as nothing, as it used to be exported
-		const FString TrimmedText = GivenText.TrimStartAndEnd();
-		const FString Text = TrimmedText.IsEmpty() && IsContainerProperty(Property) ? FString(TEXT("()")) : GivenText;
+		const FString TrimmedText = ConvertedText.TrimStartAndEnd();
+		const FString Text = TrimmedText.IsEmpty() && IsContainerProperty(Property) ? FString(TEXT("()")) : ConvertedText;
 
 		// The whole text must be read: a numeric property reads "abc" as 0, and "1.5abc" as 1.5, without failing
 		const TCHAR* End = HasValidIntegers(Property, Text) ? ImportPropertyValue(Property, *Text, Value) : nullptr;
@@ -2065,12 +2706,14 @@ namespace UE::CustomizableObjectScripting::Private
 	bool ConvertPropertyValues(const UObject* Container, const TArray<FProperty*>& SettableProperties, const FString& ContainerDescription,
 		const TMap<FString, FString>& Properties, FPropertyValues& OutValues, const TArray<FString>& OtherSettableNames = {})
 	{
+		// A property the project hides is reported as missing, as GetPropertyInfos does not list it
+		const UStruct* Owner = Container ? Container->GetClass() : nullptr;
 		TMap<const FProperty*, const FString*> TextValues;
 		for (const TPair<FString, FString>& Pair : Properties)
 		{
-			FProperty* const* Found = SettableProperties.FindByPredicate([&Pair](const FProperty* Candidate)
+			FProperty* const* Found = SettableProperties.FindByPredicate([&Pair, Owner](const FProperty* Candidate)
 			{
-				return Candidate->GetName().Equals(Pair.Key, ESearchCase::IgnoreCase);
+				return Candidate->GetName().Equals(Pair.Key, ESearchCase::IgnoreCase) && !IsPropertyHidden(Owner, Candidate);
 			});
 
 			if (!Found)
@@ -2078,7 +2721,10 @@ namespace UE::CustomizableObjectScripting::Private
 				TArray<FString> Names;
 				for (const FProperty* Candidate : SettableProperties)
 				{
-					Names.Add(Candidate->GetName());
+					if (!IsPropertyHidden(Owner, Candidate))
+					{
+						Names.Add(Candidate->GetName());
+					}
 				}
 
 				Names.Append(OtherSettableNames);
@@ -2181,15 +2827,86 @@ namespace UE::CustomizableObjectScripting::Private
 		TArray<FSoftObjectPath>& SoftPaths;
 	};
 
-	/** The asset data of a soft reference's asset, without loading it. Invalid if the asset is unknown. */
+	/**
+	 * The asset data of a soft reference's asset, without loading it. Invalid if the asset is unknown. A path to another object
+	 * of the asset's package, e.g. "/Game/BP.BP_C", the generated class of Blueprint "BP", gives the asset of the package: the
+	 * asset registry knows only the asset.
+	 */
 	FAssetData FindReferencedAssetData(const FSoftObjectPath& Path)
 	{
-		if (const UObject* Loaded = Path.ResolveObject())
+		if (const UObject* LoadedAsset = GetPermissionAsset(Path.ResolveObject()))
 		{
-			return FAssetData(Loaded->IsAsset() ? Loaded : Loaded->GetOutermostObject());
+			return FAssetData(LoadedAsset);
 		}
 
-		return IAssetRegistry::GetChecked().GetAssetByObjectPath(Path.GetWithoutSubPath());
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(Path.GetWithoutSubPath());
+		if (AssetData.IsValid() || Path.IsNull())
+		{
+			return AssetData;
+		}
+
+		const FName PackageName = Path.GetLongPackageFName();
+		const FName PackageAssetName(FPackageName::GetShortName(PackageName));
+		TArray<FAssetData> PackageAssets;
+		AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssets, /*bIncludeOnlyOnDiskAssets*/ false);
+		const FAssetData* PackageAsset = PackageAssets.FindByPredicate([PackageAssetName](const FAssetData& Asset) { return Asset.AssetName == PackageAssetName; });
+		return PackageAsset ? *PackageAsset : FAssetData();
+	}
+
+
+	/**
+	 * Whether the user can see the asset of a soft reference (GetAccess). If the asset is unknown, its folder and the object path
+	 * filter are checked (AssetScriptingUtils::GetAssetAccess), as a reference can name an asset that does not exist yet.
+	 */
+	bool IsReferencedAssetVisible(const FSoftObjectPath& Path)
+	{
+		const FAssetData AssetData = FindReferencedAssetData(Path);
+		if (AssetData.IsValid())
+		{
+			return GetAccess(AssetData, /*bRequireWritable*/ false) == EAssetAccess::Allowed;
+		}
+
+		return IsFolderVisible(Path.GetLongPackageName())
+			&& AssetScriptingUtils::GetAssetAccess(Path.GetWithoutSubPath(), /*bRequireWritable*/ false) == EAssetAccess::Allowed;
+	}
+
+
+	/**
+	 * Checks a soft reference of a value, as the editor's asset pickers would offer it. A loaded class must pass the class
+	 * filter (ValidateClassAllowed). The asset must be visible (IsReferencedAssetVisible), and the policy must allow the reference.
+	 * A reference into the package of Referencing, or into a native package, only gets the class check. Raises if a check fails.
+	 * @param Policy The asset reference policy of Referencing. Null if the policy does not apply, e.g. for a transient instance.
+	 * @param Property The property of the value, named in a policy error. Null for a parameter value.
+	 */
+	bool ValidateSoftReference(const FSoftObjectPath& Path, const UObject* Referencing, FReferencePolicy* Policy, const FProperty* Property, const TCHAR* ArgumentName)
+	{
+		// A soft class reference is checked once its class is loaded, as the class pickers list loaded classes
+		if (!ValidateClassAllowed(Path.ResolveObject(), ArgumentName))
+		{
+			return false;
+		}
+
+		const FString PackageName = Path.GetLongPackageName();
+		if (Path.IsNull() || PackageName == Referencing->GetPackage()->GetName() || FPackageName::IsScriptPackage(PackageName))
+		{
+			return true;
+		}
+
+		if (!IsReferencedAssetVisible(Path))
+		{
+			RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Path.ToString()));
+			return false;
+		}
+
+		FText Reason;
+		if (Policy && !Policy->Passes(FindReferencedAssetData(Path), &Reason))
+		{
+			RaisePolicyRefused(ArgumentName, DescribeObjectPath(Referencing), DescribePath(Path.ToString()), Reason, Property);
+			return false;
+		}
+
+		return true;
 	}
 
 
@@ -2197,32 +2914,18 @@ namespace UE::CustomizableObjectScripting::Private
 	 * Raises if a value references an object that is private to another package than Object's (e.g. a subobject of
 	 * another Customizable Object, as text copied from it names), as saving Object would then fail with "Illegal reference
 	 * to private object". Subobjects of Node itself are allowed: an instanced property's text creates them in Node.
-	 * Also raises if the project's asset reference policy does not let Object reference an asset a value references,
-	 * hard or soft, as the editor's asset pickers would not offer it (IAssetReferenceFilter).
+	 * Also raises if a value references a class that the project's class filter hides (ValidateClassAllowed).
+	 * Also raises if a value references an asset that the user cannot see, as instance parameter values do (ValidateVisible).
+	 * Also raises if the project's asset reference policy does not let Object reference an asset that a value references, hard
+	 * or soft (FReferencePolicy). The references are those that FObjectReferenceGatherer finds, also inside instanced structs
+	 * and optional values. AssetScriptingUtils::PassesAssetReferenceFilter does not look inside them, and it checks weak pointers.
+	 * TODO: Use AssetScriptingUtils::PassesAssetReferenceFilter for the policy when it handles these types. The gatherer stays for
+	 * the other checks.
 	 */
 	bool ValidateObjectReferences(const UObject* Node, const UObject* Object, const FPropertyValues& Values, const TCHAR* ArgumentName = TEXT("Properties"))
 	{
 		const UPackage* Package = Object->GetPackage();
-		TOptional<TSharedPtr<IAssetReferenceFilter>> Filter;
-		auto RaiseIfRefused = [&Filter, Object, ArgumentName](const FProperty* Property, const FString& ReferencedPath, const FAssetData& AssetData)
-		{
-			if (!Filter.IsSet())
-			{
-				Filter = MakeReferenceFilter(FAssetData(Object));
-			}
-
-			FText Reason;
-			if (!Filter.GetValue().IsValid() || !AssetData.IsValid() || Filter.GetValue()->PassesFilter(AssetData, &Reason))
-			{
-				return false;
-			}
-
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(
-				TEXT("Property '%s' references '%s', which '%s' cannot reference: refused by the project's asset reference policy%s."),
-				*Property->GetName(), *ReferencedPath, *Object->GetPathName(), Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Reason.ToString())));
-			return true;
-		};
-
+		FReferencePolicy Policy{ FAssetData(Object) };
 		for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
 		{
 			TArray<UObject*> Referenced;
@@ -2250,15 +2953,24 @@ namespace UE::CustomizableObjectScripting::Private
 					return false;
 				}
 
-				if (RaiseIfRefused(Value.Key, Reference->GetPathName(), FAssetData(Reference->IsAsset() ? Reference : Reference->GetOutermostObject())))
+				// Native types are not content, and their /Script packages may not be on the folder permission list
+				if (!ValidateClassAllowed(Reference, ArgumentName) || (!IsNativeObject(Reference) && !ValidateVisible(Reference, ArgumentName)))
 				{
+					return false;
+				}
+
+				FText Reason;
+				const UObject* ReferencedAsset = GetPermissionAsset(Reference);
+				if (ReferencedAsset && !Policy.Passes(FAssetData(ReferencedAsset), &Reason))
+				{
+					RaisePolicyRefused(ArgumentName, DescribeObjectPath(Object), DescribePath(Reference->GetPathName()), Reason, Value.Key);
 					return false;
 				}
 			}
 
 			for (const FSoftObjectPath& Path : SoftReferenced)
 			{
-				if (Path.GetLongPackageFName() != Package->GetFName() && RaiseIfRefused(Value.Key, Path.ToString(), FindReferencedAssetData(Path)))
+				if (!ValidateSoftReference(Path, Object, &Policy, Value.Key, ArgumentName))
 				{
 					return false;
 				}
@@ -2360,8 +3072,11 @@ namespace UE::CustomizableObjectScripting::Private
 
 			if (Block.Min.X < 0 || Block.Min.Y < 0 || Block.Max.X > GridSize.X || Block.Max.Y > GridSize.Y || Block.Min.X >= Block.Max.X || Block.Min.Y >= Block.Max.Y)
 			{
-				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Block %d (Min=(X=%d,Y=%d), Max=(X=%d,Y=%d)) must be a rectangle of grid cells inside GridSize (X=%d,Y=%d)."),
-					Index, Block.Min.X, Block.Min.Y, Block.Max.X, Block.Max.Y, GridSize.X, GridSize.Y));
+				// Hidden blocks are only scaled by a new GridSize (SetLayoutProperties): the error does not show them
+				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), AreLayoutBlocksHidden(Layout)
+					? FString::Printf(TEXT("GridSize (X=%d,Y=%d) would make a block of the layout invalid. Use a larger GridSize."), GridSize.X, GridSize.Y)
+					: FString::Printf(TEXT("Block %d (Min=(X=%d,Y=%d), Max=(X=%d,Y=%d)) must be a rectangle of grid cells inside GridSize (X=%d,Y=%d)."),
+						Index, Block.Min.X, Block.Min.Y, Block.Max.X, Block.Max.Y, GridSize.X, GridSize.Y));
 				return false;
 			}
 		}
@@ -2373,8 +3088,9 @@ namespace UE::CustomizableObjectScripting::Private
 	/**
 	 * Raises if scaling the blocks to a new grid size makes two blocks without a mask overlap that did not before, as only
 	 * the first one would then get the vertices of the shared cells (ClassifyMeshVerticesInLayout ignores the blocks with a mask).
+	 * @param bBlocksHidden The project hides the blocks (AreLayoutBlocksHidden): the error then does not name them.
 	 */
-	bool ValidateScaledBlocksDoNotOverlap(const TArray<FCustomizableObjectLayoutBlock>& Blocks, const TArray<FCustomizableObjectLayoutBlock>& ScaledBlocks)
+	bool ValidateScaledBlocksDoNotOverlap(const TArray<FCustomizableObjectLayoutBlock>& Blocks, const TArray<FCustomizableObjectLayoutBlock>& ScaledBlocks, bool bBlocksHidden)
 	{
 		auto Overlap = [](const FCustomizableObjectLayoutBlock& A, const FCustomizableObjectLayoutBlock& B)
 		{
@@ -2389,9 +3105,10 @@ namespace UE::CustomizableObjectScripting::Private
 				if (!ScaledBlocks[Index].Mask && !ScaledBlocks[OtherIndex].Mask && Overlap(ScaledBlocks[Index], ScaledBlocks[OtherIndex])
 					&& !Overlap(Blocks[Index], Blocks[OtherIndex]))
 				{
-					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(
-						TEXT("The new GridSize would make blocks %d and %d overlap, so block %d would get no vertices in the shared cells. Move or remove one of them first, or use a larger GridSize."),
-						Index, OtherIndex, OtherIndex));
+					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), bBlocksHidden
+						? FString(TEXT("The new GridSize would make two blocks of the layout overlap. Use a larger GridSize."))
+						: FString::Printf(TEXT("The new GridSize would make blocks %d and %d overlap, so block %d would get no vertices in the shared cells. Move or remove one of them first, or use a larger GridSize."),
+							Index, OtherIndex, OtherIndex));
 					return false;
 				}
 			}
@@ -2801,24 +3518,35 @@ namespace UE::CustomizableObjectScripting::Private
 			return;
 		}
 
+		// The asset is found in the asset registry, also when the path is internal
+		WaitForAssetRegistry();
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		FString InternalPath;
+		const EAssetPathResolution Resolution = ResolveAssetPath(AssetPath, InternalPath, TEXT("AssetPath"));
+		if (Resolution == EAssetPathResolution::Ambiguous)
+		{
+			return;
+		}
+
+		if (Resolution == EAssetPathResolution::NoAsset)
+		{
+			AssetScriptingUtils::TryConvertToInternalPath(AssetPath, InternalPath);
+		}
+
 		// Same lookup as UEditorAssetSubsystem::FindAssetData, which also logs an error of its own for a missing asset. The asset
 		// registry also finds assets only in memory, e.g. unsaved ones.
 		FString FailureReason;
-		const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(ToInternalPath(AssetPath), FailureReason);
+		const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(InternalPath, FailureReason);
 		if (ObjectPath.IsEmpty())
 		{
 			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *FailureReason));
 			return;
 		}
 
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		if (AssetRegistry.IsLoadingAssets())
-		{
-			AssetRegistry.WaitForCompletion();
-		}
-
 		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-		if (!AssetData.IsValid() || !IsFolderVisible(AssetData.PackageName.ToString()))
+		const EAssetAccess Access = AssetData.IsValid() ? GetAccess(AssetData, /*bRequireWritable*/ true) : EAssetAccess::NotVisible;
+		if (Access == EAssetAccess::NotVisible || Access == EAssetAccess::PathNotAllowed)
 		{
 			RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("No asset at '%s'."), *AssetPath));
 			return;
@@ -2831,9 +3559,9 @@ namespace UE::CustomizableObjectScripting::Private
 			return;
 		}
 
-		if (!IsFolderWritable(AssetData.PackageName.ToString()))
+		if (Access == EAssetAccess::ReadOnly)
 		{
-			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is read-only."), *AssetPath));
+			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Asset %s is read-only."), *DescribePath(AssetData.GetObjectPathString())));
 			return;
 		}
 
@@ -2885,22 +3613,6 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/**
-	 * Whether an object is saved with a package: an asset, or an object inside one, e.g. the instance of a component of a level
-	 * or Blueprint. Not a transient instance, e.g. one UCustomizableObject::CreateInstance made.
-	 */
-	bool IsSavedObject(const UObject* Object)
-	{
-		const UPackage* Package = Object->GetPackage();
-		return Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient) && !Object->HasAnyFlags(RF_Transient);
-	}
-
-
-	/** The asset a reference from an object saved in a package is checked as, by the asset reference policy: itself or the asset holding it. */
-	FAssetData GetReferencingAssetData(const UObject* Object)
-	{
-		return FAssetData(Object->IsAsset() ? Object : Object->GetOutermostObject());
-	}
 
 
 	/**
@@ -2924,18 +3636,8 @@ namespace UE::CustomizableObjectScripting::Private
 			return Fail(RaiseError(ErrorCode::InvalidArgument, ArgumentName, TEXT("No Customizable Object instance provided.")));
 		}
 
-		if (!ValidateVisible(Instance, ArgumentName, OutError))
-		{
-			return false;
-		}
-
-		// Also an instance inside an asset, whose folder may be read-only, as ValidateWritable only checks assets
-		if (bWritable && IsSavedObject(Instance) && !IsFolderWritable(Instance->GetPackage()->GetName()))
-		{
-			return Fail(RaiseError(ErrorCode::ReadOnly, ArgumentName, FString::Printf(TEXT("Asset '%s' is read-only."), *Instance->GetPathName())));
-		}
-
-		return true;
+		// Also an instance inside an asset, e.g. of a component of a level: the asset decides
+		return ValidateVisible(Instance, ArgumentName, OutError) && (!bWritable || ValidateWritable(Instance, ArgumentName, OutError));
 	}
 
 
@@ -3077,16 +3779,15 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** A native type or object, e.g. a C++ class or struct: not content, nor transient in a way that matters for saving. */
-	bool IsNativeObject(const UObject* Object)
-	{
-		return Object->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn);
-	}
-
-
 	/** Checks that an instance can reference an asset value of a parameter, as the instance editor's asset pickers would offer it. Null is accepted. Raises if not. */
 	bool ValidateParameterValue(const UCustomizableObjectInstance* Instance, const UObject* Value, const TCHAR* ArgumentName = TEXT("Value"))
 	{
+		// Also native classes: the class filter applies to them too
+		if (!ValidateClassAllowed(Value, ArgumentName))
+		{
+			return false;
+		}
+
 		// Native classes and structs are created transient, and their /Script packages may not be on the folder permission list
 		if (!Value || IsNativeObject(Value))
 		{
@@ -3105,7 +3806,7 @@ namespace UE::CustomizableObjectScripting::Private
 			return false;
 		}
 
-		return !IsSavedObject(Instance) || ValidateReference(GetReferencingAssetData(Instance), Value, ArgumentName);
+		return !IsSavedObject(Instance) || ValidateReference(FAssetData(GetPermissionAsset(Instance)), Value, ArgumentName);
 	}
 
 
@@ -3131,6 +3832,12 @@ namespace UE::CustomizableObjectScripting::Private
 		const UPackage* Package = Instance->GetPackage();
 		for (const UObject* Reference : Referenced)
 		{
+			// Before the skips below: the class filter applies to native classes too, as SetAnimClassParameter checks them
+			if (!ValidateClassAllowed(Reference, ArgumentName))
+			{
+				return false;
+			}
+
 			if (Reference->GetPackage() == Package || IsNativeObject(Reference))
 			{
 				continue;
@@ -3149,37 +3856,17 @@ namespace UE::CustomizableObjectScripting::Private
 			}
 		}
 
-		TSharedPtr<IAssetReferenceFilter> Filter;
+		// The policy applies to a saved instance only: a transient instance is not saved with its references
+		TOptional<FReferencePolicy> Policy;
+		if (IsSavedObject(Instance) && !SoftReferenced.IsEmpty())
+		{
+			Policy.Emplace(FAssetData(GetPermissionAsset(Instance)));
+		}
+
 		for (const FSoftObjectPath& Path : SoftReferenced)
 		{
-			const FString PackageName = Path.GetLongPackageName();
-			if (Path.IsNull() || PackageName == Package->GetName() || PackageName.StartsWith(TEXT("/Script/")))
+			if (!ValidateSoftReference(Path, Instance, Policy.GetPtrOrNull(), /*Property*/ nullptr, ArgumentName))
 			{
-				continue;
-			}
-
-			if (!IsFolderVisible(PackageName))
-			{
-				RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Path.ToString()));
-				return false;
-			}
-
-			if (!IsSavedObject(Instance))
-			{
-				continue;
-			}
-
-			if (!Filter.IsValid())
-			{
-				Filter = MakeReferenceFilter(GetReferencingAssetData(Instance));
-			}
-
-			const FAssetData AssetData = FindReferencedAssetData(Path);
-			FText Reason;
-			if (Filter.IsValid() && AssetData.IsValid() && !Filter->PassesFilter(AssetData, &Reason))
-			{
-				RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' cannot reference '%s': refused by the project's asset reference policy%s."),
-					*Instance->GetPathName(), *Path.ToString(), Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Reason.ToString())));
 				return false;
 			}
 		}
@@ -3647,13 +4334,20 @@ namespace UE::CustomizableObjectScripting::Private
 	bool IsLayoutVisible(const UCustomizableObjectLayout& Layout)
 	{
 		const TSoftObjectPtr<UStreamableRenderAsset> Mesh = Layout.GetMesh();
-		return IsFolderVisible(Layout.GetPackage()->GetName()) && (Mesh.IsNull() || IsFolderVisible(Mesh.ToSoftObjectPath().GetLongPackageName()));
+		return GetAccess(&Layout, /*bRequireWritable*/ false) == EAssetAccess::Allowed && (Mesh.IsNull() || IsReferencedAssetVisible(Mesh.ToSoftObjectPath()));
 	}
 
 
 	/** Raises if the layout's blocks cannot be edited: the layout editor does not edit an Overlay layout's. */
 	bool ValidateBlocksEditable(const FResolvedLayout& Resolved)
 	{
+		// As for any property that the project hides: the blocks are treated as if the layout did not have them
+		if (AreLayoutBlocksHidden(Resolved.Layout))
+		{
+			RaiseError(ErrorCode::NotFound, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has no blocks that can be edited in this project."), *Resolved.Description));
+			return false;
+		}
+
 		if (Resolved.Layout->PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Overlay)
 		{
 			RaiseError(ErrorCode::InvalidArgument, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has the Overlay PackingStrategy, which ignores blocks: its layout editor does not edit them."),
@@ -3720,7 +4414,8 @@ namespace UE::CustomizableObjectScripting::Private
 		{
 			FProperty* const* Found = SettableProperties.FindByPredicate([&Pair, &ExcludedNames](const FProperty* Candidate)
 			{
-				return !ExcludedNames.Contains(Candidate->GetFName()) && Candidate->GetName().Equals(Pair.Key, ESearchCase::IgnoreCase);
+				return !ExcludedNames.Contains(Candidate->GetFName()) && Candidate->GetName().Equals(Pair.Key, ESearchCase::IgnoreCase)
+					&& !IsPropertyHidden(FCustomizableObjectLayoutBlock::StaticStruct(), Candidate);
 			});
 
 			if (!Found)
@@ -3728,7 +4423,7 @@ namespace UE::CustomizableObjectScripting::Private
 				TArray<FString> Names;
 				for (const FProperty* Candidate : SettableProperties)
 				{
-					if (!ExcludedNames.Contains(Candidate->GetFName()))
+					if (!ExcludedNames.Contains(Candidate->GetFName()) && !IsPropertyHidden(FCustomizableObjectLayoutBlock::StaticStruct(), Candidate))
 					{
 						Names.Add(Candidate->GetName());
 					}
@@ -4160,6 +4855,7 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Ge
 	}
 
 	Info.Path = Object->GetPathName();
+	Info.VirtualPath = ToVirtualPath(Object);
 
 	FGuid GroupId;
 	Info.ParentObject = GetParentObject(Object, &GroupId);
@@ -5511,6 +6207,13 @@ void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UObject* ObjectO
 		return Value.Key->GetFName() == TEXT("GridSize");
 	});
 
+	// Hidden blocks are still moved, as the layout editor moves them, but they are not checked as a value that the user gives
+	const bool bBlocksHidden = AreLayoutBlocksHidden(Resolved.Layout);
+	if (bBlocksHidden && !ValidateEditable(Resolved.Layout, Values, Resolved.Description))
+	{
+		return;
+	}
+
 	const TArray<FCustomizableObjectLayoutBlock>* ScaledBlocks = nullptr;
 	if (GridSizeValue)
 	{
@@ -5520,8 +6223,8 @@ void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UObject* ObjectO
 		ScaledBlocks = &Blocks;
 	}
 
-	if (!ValidateObjectReferences(Resolved.Layout, GraphAsset, Values) || !ValidateEditable(Resolved.Layout, Values, Resolved.Description)
-		|| !ValidateLayoutValues(Resolved.Layout, Values) || (ScaledBlocks && !ValidateScaledBlocksDoNotOverlap(Resolved.Layout->Blocks, *ScaledBlocks)))
+	if (!ValidateObjectReferences(Resolved.Layout, GraphAsset, Values) || (!bBlocksHidden && !ValidateEditable(Resolved.Layout, Values, Resolved.Description))
+		|| !ValidateLayoutValues(Resolved.Layout, Values) || (ScaledBlocks && !ValidateScaledBlocksDoNotOverlap(Resolved.Layout->Blocks, *ScaledBlocks, bBlocksHidden)))
 	{
 		return;
 	}
@@ -5573,6 +6276,7 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 		{
 			Info.UVsSourceNode = UVsLayout->GetOuter()->GetName();
 			Info.UVsSourceAsset = UVsLayout->GetOutermostObject()->GetPathName();
+			Info.UVsSourceAssetVirtualPath = ToVirtualPath(UVsLayout->GetOutermostObject());
 		}
 	}
 
@@ -5585,6 +6289,7 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 	// In the layout's own grid, which a modifier's blocks are in
 	const FIntPoint GridSize = Resolved.Layout->GetGridSize();
 	Info.GridSize = GridSize;
+	const bool bBlocksHidden = AreLayoutBlocksHidden(Resolved.Layout);
 	if (UVsLayout && GridSize.X > 0 && GridSize.Y > 0)
 	{
 		// The cells of the vertices, as compiling assigns vertices to blocks (ClassifyMeshVerticesInLayout). GetUVs gives each
@@ -5612,6 +6317,12 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 				const FIntPoint Cell(X, Y);
 				Info.UsedCells.Add(Cell);
 
+				// The unassigned cells would show where hidden blocks are
+				if (bBlocksHidden)
+				{
+					continue;
+				}
+
 				const bool bAssigned = Resolved.Layout->Blocks.ContainsByPredicate([&Cell](const FCustomizableObjectLayoutBlock& Block)
 				{
 					return Cell.X >= Block.Min.X && Cell.X < Block.Max.X && Cell.Y >= Block.Min.Y && Cell.Y < Block.Max.Y;
@@ -5625,8 +6336,8 @@ FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::
 		}
 	}
 
-	// No automatic blocks are made in a macro's graph (GenerateAutomaticBlocksFromUVs)
-	if (!Object || !IsLayoutVisible(*Resolved.Layout))
+	// No automatic blocks are made in a macro's graph (GenerateAutomaticBlocksFromUVs). Hidden blocks are not shown
+	if (!Object || !IsLayoutVisible(*Resolved.Layout) || bBlocksHidden)
 	{
 		return Info;
 	}
@@ -5712,7 +6423,16 @@ FCustomizableObjectScriptingLayoutBlockInfo UCustomizableObjectScriptingSubsyste
 
 	UObject* GraphAsset = GetGraphAsset(ObjectOrMacro);
 
-	// Min and Max are given typed
+	// Min and Max are given typed. They set block fields, so the permission list applies to them as to the fields in Properties
+	for (const FName FieldName : { GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Min), GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Max) })
+	{
+		if (IsPropertyHidden(FCustomizableObjectLayoutBlock::StaticStruct(), FCustomizableObjectLayoutBlock::StaticStruct()->FindPropertyByName(FieldName)))
+		{
+			RaiseError(ErrorCode::NotFound, *FieldName.ToString(), FString::Printf(TEXT("Layout blocks have no settable field '%s' here."), *FieldName.ToString()));
+			return {};
+		}
+	}
+
 	FPropertyValues Values;
 	FCustomizableObjectLayoutBlock& Block = AddBlocksValue(Resolved.Layout, Values).Emplace_GetRef(Min, Max);
 	if (!ImportBlockFields(Properties, Block, { GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Min), GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Max) })
@@ -6114,6 +6834,7 @@ FCustomizableObjectScriptingInstanceInfo UCustomizableObjectScriptingSubsystem::
 	}
 
 	Info.Path = Instance->GetPathName();
+	Info.VirtualPath = ToVirtualPath(Instance);
 	Info.Object = Instance->GetCustomizableObject();
 
 	// Without a compiled object, only what the instance set: the parameters, their defaults and the first state are unknown
@@ -6280,19 +7001,10 @@ bool UCustomizableObjectScriptingSubsystem::ApplyInstanceToSkeletalMeshComponent
 		return false;
 	}
 
-	// A component saved with a level or Blueprint, as an instance inside an asset: its folder must be visible and writable
-	if (IsSavedObject(Component))
+	// A component saved with a level or Blueprint, as an instance inside an asset: its asset must be visible and writable
+	if (IsSavedObject(Component) && (!ValidateVisible(Component, TEXT("Component")) || !ValidateWritable(Component, TEXT("Component"))))
 	{
-		if (!ValidateVisible(Component, TEXT("Component")))
-		{
-			return false;
-		}
-
-		if (!IsFolderWritable(Component->GetPackage()->GetName()))
-		{
-			RaiseError(ErrorCode::ReadOnly, TEXT("Component"), FString::Printf(TEXT("Component '%s' is read-only."), *Component->GetPathName()));
-			return false;
-		}
+		return false;
 	}
 
 	// The instance clears everything it manages for a component it has no data of: refuse a name it did not generate, as a
@@ -6363,9 +7075,15 @@ void UCustomizableObjectScriptingSubsystem::ImportInstanceParameters(UCustomizab
 	// Only members of the descriptor, read without errors, and the whole text, as for SetNodeProperties. "()" is an instance
 	// at its defaults, as a new one exports. Deprecated members (IntParameters_DEPRECATED is named IntParameters) are
 	// rejected: only loading an instance converts them
+	FString ConvertedParameters;
+	if (!ConvertVirtualPathsInText(Parameters, ConvertedParameters, TEXT("Parameters")))
+	{
+		return;
+	}
+
 	const UScriptStruct* DescriptorStruct = FCustomizableObjectInstanceDescriptor::StaticStruct();
 	TArray<FString> MemberNames;
-	const bool bIsDescriptorText = GetStructTextMemberNames(Parameters, MemberNames)
+	const bool bIsDescriptorText = GetStructTextMemberNames(ConvertedParameters, MemberNames)
 		&& Algo::AllOf(MemberNames, [DescriptorStruct](const FString& Name) -> bool
 		{
 			const FProperty* Property = FindFProperty<FProperty>(DescriptorStruct, *Name);
@@ -6373,7 +7091,7 @@ void UCustomizableObjectScriptingSubsystem::ImportInstanceParameters(UCustomizab
 		});
 
 	FStringOutputDevice ImportErrors;
-	const TCHAR* End = bIsDescriptorText ? DescriptorProperty->ImportText_Direct(*Parameters, Descriptor, nullptr, PPF_None, &ImportErrors) : nullptr;
+	const TCHAR* End = bIsDescriptorText ? DescriptorProperty->ImportText_Direct(*ConvertedParameters, Descriptor, nullptr, PPF_None, &ImportErrors) : nullptr;
 	while (End && FChar::IsWhitespace(*End))
 	{
 		++End;
@@ -6455,7 +7173,13 @@ UCustomizableObjectScriptingInstanceBakeAsyncResult* UCustomizableObjectScriptin
 		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("Instance"), FString::Printf(TEXT("Customizable Object '%s' cannot be compiled for the bake: its chain of parents loops back to it. Make one of them a root object with SetParentObject."), *Object->GetPathName())));
 	}
 
-	FString Folder = ToInternalPath(OutputPath);
+	FString Folder;
+	FString FolderError;
+	if (!ResolveNewPath(OutputPath, Folder, TEXT("OutputPath"), &FolderError))
+	{
+		return MakeErrorResult(FolderError);
+	}
+
 	while (Folder.Len() > 1 && Folder.EndsWith(TEXT("/")))
 	{
 		Folder.LeftChopInline(1);
@@ -6472,9 +7196,9 @@ UCustomizableObjectScriptingInstanceBakeAsyncResult* UCustomizableObjectScriptin
 		return MakeErrorResult(RaiseError(ErrorCode::NotFound, TEXT("OutputPath"), FString::Printf(TEXT("No folder '%s'."), *Folder)));
 	}
 
-	if (!IsFolderWritable(Folder))
+	if (!IAssetTools::Get().AllPassWritableFolderFilter({ Folder }))
 	{
-		return MakeErrorResult(RaiseError(ErrorCode::ReadOnly, TEXT("OutputPath"), FString::Printf(TEXT("Folder '%s' is read-only."), *Folder)));
+		return MakeErrorResult(RaiseError(ErrorCode::ReadOnly, TEXT("OutputPath"), FString::Printf(TEXT("Folder %s is read-only."), *DescribePath(Folder))));
 	}
 
 	const FString AssetBaseName = BaseName.IsEmpty() ? Instance->GetName() : BaseName;
@@ -6487,6 +7211,9 @@ UCustomizableObjectScriptingInstanceBakeAsyncResult* UCustomizableObjectScriptin
 			return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("BaseName"), FString::Printf(TEXT("'%s' has a character file names cannot have: '%c'."), *AssetBaseName, Character)));
 		}
 	}
+
+	// The project's object path filter is not checked here: no baked asset has the base name alone. The bake helpers check the
+	// path of each asset before they make its package (FUnrealBakeHelpers), and the bake then fails.
 
 	// The baker compiles and updates as the editor ticks, and calls back on a later tick
 	if (IsRunningCommandlet())
@@ -6525,6 +7252,8 @@ UCustomizableObjectScriptingInstanceBakeAsyncResult* UCustomizableObjectScriptin
 
 void UCustomizableObjectScriptingSubsystem::OnBakeOperationCompleted(const FCustomizableObjectInstanceBakeOutput BakeOperationOutput)
 {
+	using namespace UE::CustomizableObjectScripting::Private;
+
 	UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = BakeAsyncResult;
 	BakeAsyncResult = nullptr;
 	BakingInstance.Reset();
@@ -6538,6 +7267,7 @@ void UCustomizableObjectScriptingSubsystem::OnBakeOperationCompleted(const FCust
 	for (const FBakedResourceData& Package : BakeOperationOutput.SavedPackages)
 	{
 		Result.SavedAssets.Add(Package.AssetPath);
+		Result.SavedAssetVirtualPaths.Add(AssetScriptingUtils::ConvertToVirtualPath(Package.AssetPath));
 	}
 
 	AsyncResult->SetValue(MoveTemp(Result));

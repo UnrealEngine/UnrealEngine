@@ -29,6 +29,10 @@ class FUnrealBakeHelpers
 {
 public:
 
+	/**
+	 * Duplicates an asset into the package of InOutPackageData.
+	 * @return The duplicate. Null if the project's object path filter refuses the package: this function then does not make or load the package.
+	 */
 	static UE_API UObject* BakeHelper_DuplicateAsset(UObject* Object,
 											  TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances, FResourceBakingData& InOutPackageData);
 
@@ -36,6 +40,7 @@ public:
 	 * Duplicates a texture asset. Duplicates Mutable and non Mutable textures.
 	 *
 	 * @param OrgTex Original source texture from which a Mutable texture has been generated. Only required when SrcTex is a Mutable texture.
+	 * @return The duplicate. Null if the project's object path filter refuses the package: this function then does not make or load the package.
 	 */
 	static UE_API UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const UTexture* OrgTex,
 													 TMap<UObject*, UObject*>* ReplacementMap, FResourceBakingData& InOutPackageData);
