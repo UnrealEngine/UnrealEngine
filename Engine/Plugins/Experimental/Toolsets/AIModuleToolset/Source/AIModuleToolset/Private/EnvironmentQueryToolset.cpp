@@ -22,10 +22,13 @@
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvironmentQueryToolset)
+
+#define LOCTEXT_NAMESPACE "EnvironmentQueryToolset"
 
 using namespace UE::AIModuleToolset::Graph;
 
@@ -161,6 +164,32 @@ namespace
 		const int32 Target = (Index < 0 || Index > Count) ? Count : Index;
 		Option->SubNodes.Insert(Test, Target);
 	}
+
+	/** Records the graph and the query an edit of Option changes, and what UEnvironmentQueryGraph::UpdateAsset then rewrites for it: the query's option list, Option's runtime test list and its tests' TestOrder. Option is null for an edit that only changes the option list; the root's pin links are left to the caller. */
+	void ModifyForRebuild(UEnvironmentQueryGraph& Graph, UEnvironmentQueryGraphNode* Option)
+	{
+		Graph.Modify();
+		if (UObject* Query = Graph.GetOuter())
+		{
+			Query->Modify();
+		}
+		if (!Option)
+		{
+			return;
+		}
+		Option->Modify();
+		if (Option->NodeInstance)
+		{
+			Option->NodeInstance->Modify();
+		}
+		for (UAIGraphNode* Test : Option->SubNodes)
+		{
+			if (Test && Test->NodeInstance)
+			{
+				Test->NodeInstance->Modify();
+			}
+		}
+	}
 }
 
 // ------------------------------------------------------------------ //
@@ -186,6 +215,9 @@ UEnvQuery* UEnvironmentQueryToolset::CreateEnvironmentQuery(const FDirectoryPath
 	UEnvQuery* Query = Cast<UEnvQuery>(NewAsset);
 	if (!Query)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("CreateEnvironmentQuery: could not create %s in %s (for example an asset of that name may already exist; see the output log)."),
+			*AssetName, *FolderPath.Path));
 		return nullptr;
 	}
 
@@ -220,6 +252,8 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::AddOption(UEnvQuery* Query
 			*GetNameSafe(*GeneratorClass)));
 		return nullptr;
 	}
+	FScopedTransaction Transaction(LOCTEXT("AddOption", "Add EQS Option"));
+	Query->Modify();
 	// a write builds the editor graph a query made by EnvironmentQueryFactory lacks, as opening it in the EQS editor does
 	UEnvironmentQueryGraph* Graph = GetOrCreateEQSGraph(Query);
 	UEnvironmentQueryGraphNode_Root* Root = GetRootOrRaise(Query, TEXT("AddOption"));
@@ -234,6 +268,8 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::AddOption(UEnvQuery* Query
 			TEXT("AddOption: %s's root node has no output pin; open it in the EQS editor to repair it."), *Query->GetName()));
 		return nullptr;
 	}
+	ModifyForRebuild(*Graph, nullptr);
+	Root->Modify();
 
 	const float TargetX = ComputeOptionXPosition(Root, Index);
 
@@ -303,7 +339,10 @@ void UEnvironmentQueryToolset::MoveOption(UEnvQuery* Query, UEnvironmentQueryGra
 		TargetX = 0.5f * (Left + Right);
 	}
 
-	Option->Modify();
+	FScopedTransaction Transaction(LOCTEXT("MoveOption", "Move EQS Option"));
+	ModifyForRebuild(*Graph, Option);
+	// UpdateAsset re-sorts the root's output pin links by X
+	Root->Modify();
 	Option->NodePosX = static_cast<int32>(TargetX);
 	Graph->UpdateAsset();
 	Graph->MarkPackageDirty();
@@ -313,6 +352,7 @@ void UEnvironmentQueryToolset::RemoveOption(UEnvironmentQueryGraphNode* Option)
 {
 	if (!Option)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveOption: Option is null."));
 		return;
 	}
 	if (Option->IsA(UEnvironmentQueryGraphNode_Root::StaticClass()))
@@ -320,13 +360,25 @@ void UEnvironmentQueryToolset::RemoveOption(UEnvironmentQueryGraphNode* Option)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveOption: cannot remove the root node."));
 		return;
 	}
+	if (!Option->IsA(UEnvironmentQueryGraphNode_Option::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveOption: %s is not an option node; RemoveTest removes a test."), *Option->GetName()));
+		return;
+	}
 	UEnvironmentQueryGraph* Graph = Cast<UEnvironmentQueryGraph>(Option->GetGraph());
 	if (!Graph)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveOption: %s is not in an Environment Query graph."), *Option->GetName()));
 		return;
 	}
 
+	FScopedTransaction Transaction(LOCTEXT("RemoveOption", "Remove EQS Option"));
+	ModifyForRebuild(*Graph, nullptr);
 	Option->Modify();
+	if (UEnvironmentQueryGraphNode_Root* Root = GetRoot(Cast<UEnvQuery>(Graph->GetOuter())))
+	{
+		Root->Modify();
+	}
 	Option->DestroyNode();
 
 	Graph->NotifyGraphChanged();
@@ -366,9 +418,12 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::AddTest(UEnvironmentQueryG
 	UEnvironmentQueryGraph* Graph = Cast<UEnvironmentQueryGraph>(Option->GetGraph());
 	if (!Graph)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddTest: %s is not in an Environment Query graph."), *Option->GetName()));
 		return nullptr;
 	}
 
+	FScopedTransaction Transaction(LOCTEXT("AddTest", "Add EQS Test"));
+	ModifyForRebuild(*Graph, Option);
 	UEnvironmentQueryGraphNode_Test* Test = NewObject<UEnvironmentQueryGraphNode_Test>(Graph, NAME_None, RF_Transactional);
 	Test->ClassData = FGraphNodeClassData(*TestClass, FString());
 	Option->AddSubNode(Test, Graph);
@@ -389,6 +444,7 @@ void UEnvironmentQueryToolset::MoveTest(UEnvironmentQueryGraphNode* Option, UEnv
 	UEnvironmentQueryGraph* Graph = Cast<UEnvironmentQueryGraph>(Option->GetGraph());
 	if (!Graph)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveTest: %s is not in an Environment Query graph."), *Option->GetName()));
 		return;
 	}
 	if (!Option->SubNodes.Contains(Test))
@@ -397,7 +453,8 @@ void UEnvironmentQueryToolset::MoveTest(UEnvironmentQueryGraphNode* Option, UEnv
 		return;
 	}
 
-	Option->Modify();
+	FScopedTransaction Transaction(LOCTEXT("MoveTest", "Move EQS Test"));
+	ModifyForRebuild(*Graph, Option);
 	MoveTestInBucket(Option, Test, Index);
 
 	Graph->NotifyGraphChanged();
@@ -409,14 +466,22 @@ void UEnvironmentQueryToolset::RemoveTest(UEnvironmentQueryGraphNode* Option, UE
 {
 	if (!Option || !Test)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveTest: Option or Test is null."));
 		return;
 	}
 	UEnvironmentQueryGraph* Graph = Cast<UEnvironmentQueryGraph>(Option->GetGraph());
 	if (!Graph)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveTest: %s is not in an Environment Query graph."), *Option->GetName()));
 		return;
 	}
-	Option->Modify();
+	if (!Option->SubNodes.Contains(Test))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveTest: Test is not a test of Option."));
+		return;
+	}
+	FScopedTransaction Transaction(LOCTEXT("RemoveTest", "Remove EQS Test"));
+	ModifyForRebuild(*Graph, Option);
 	Test->Modify();
 	Option->RemoveSubNode(Test);
 	Test->DestroyNode();
@@ -437,8 +502,11 @@ void UEnvironmentQueryToolset::SetTestEnabled(UEnvironmentQueryGraphNode* Test, 
 	UEnvironmentQueryGraph* Graph = Cast<UEnvironmentQueryGraph>(TestNode->GetGraph());
 	if (!Graph)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetTestEnabled: %s is not in an Environment Query graph."), *TestNode->GetName()));
 		return;
 	}
+	FScopedTransaction Transaction(LOCTEXT("SetTestEnabled", "Set EQS Test Enabled"));
+	ModifyForRebuild(*Graph, Cast<UEnvironmentQueryGraphNode>(TestNode->ParentNode));
 	TestNode->Modify();
 	TestNode->bTestEnabled = bEnabled;
 
@@ -487,3 +555,5 @@ bool UEnvironmentQueryToolset::IsToolsetHidden_Implementation(const TScriptInter
 {
 	return Provider->IsRestricted();
 }
+
+#undef LOCTEXT_NAMESPACE

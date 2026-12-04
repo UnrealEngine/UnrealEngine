@@ -77,6 +77,7 @@ public:
 
 	/**
 	 * Removes an option and its tests.
+	 * Raises when Option is null, the root node, not an option node, or not in an Environment Query graph.
 	 * @param Option The option graph node to remove.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
@@ -118,6 +119,7 @@ public:
 
 	/**
 	 * Removes a test from its option.
+	 * Raises when Option or Test is null, Option is not in an Environment Query graph, or Test is not one of Option's tests.
 	 * @param Option The option graph node that owns the test.
 	 * @param Test The test graph node to remove.
 	 */

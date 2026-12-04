@@ -13,9 +13,12 @@
 #include "EnvironmentQuery/Tests/EnvQueryTest_Random.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "Editor.h"
 #include "EnvironmentQueryFactory.h"
 #include "EnvironmentQueryGraph.h"
 #include "EnvironmentQueryGraphNode.h"
+#include "EnvironmentQueryGraphNode_Option.h"
+#include "EnvironmentQueryGraphNode_Test.h"
 #include "EnvironmentQueryToolset.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/Package.h"
@@ -314,6 +317,115 @@ void FEnvironmentQueryToolsetSpec::Define()
 			UEnvQuery* RawGraphless = Graphless.Get();
 			TestTrue(TEXT("MoveOption raises on a query without an editor graph"),
 				CaptureRaise([RawGraphless, Foreign]() { UEnvironmentQueryToolset::MoveOption(RawGraphless, Foreign, 0); }).Contains(TEXT("has no editor graph yet")));
+		});
+	});
+
+	Describe(TEXT("Bad input"), [this]()
+	{
+		It(TEXT("Raises on null nodes and on nodes outside an Environment Query graph"), [this]()
+		{
+			// nodes outered to the transient package have no graph
+			TStrongObjectPtr<UEnvironmentQueryGraphNode_Option> LooseOption(NewObject<UEnvironmentQueryGraphNode_Option>(GetTransientPackage()));
+			TStrongObjectPtr<UEnvironmentQueryGraphNode_Test> LooseTest(NewObject<UEnvironmentQueryGraphNode_Test>(GetTransientPackage()));
+			UEnvironmentQueryGraphNode_Option* RawOption = LooseOption.Get();
+			UEnvironmentQueryGraphNode_Test* RawTest = LooseTest.Get();
+
+			TestTrue(TEXT("RemoveOption raises on a null option"),
+				CaptureRaise([]() { UEnvironmentQueryToolset::RemoveOption(nullptr); }).Contains(TEXT("Option is null")));
+			TestTrue(TEXT("RemoveOption raises on an option outside a graph"),
+				CaptureRaise([RawOption]() { UEnvironmentQueryToolset::RemoveOption(RawOption); }).Contains(TEXT("is not in an Environment Query graph")));
+			TestTrue(TEXT("AddTest raises on an option outside a graph"),
+				CaptureRaise([RawOption]() { UEnvironmentQueryToolset::AddTest(RawOption, UEnvQueryTest_Distance::StaticClass()); }).Contains(TEXT("is not in an Environment Query graph")));
+			TestTrue(TEXT("MoveTest raises on an option outside a graph"),
+				CaptureRaise([RawOption, RawTest]() { UEnvironmentQueryToolset::MoveTest(RawOption, RawTest, 0); }).Contains(TEXT("is not in an Environment Query graph")));
+			TestTrue(TEXT("RemoveTest raises on a null test"),
+				CaptureRaise([RawOption]() { UEnvironmentQueryToolset::RemoveTest(RawOption, nullptr); }).Contains(TEXT("Option or Test is null")));
+			TestTrue(TEXT("RemoveTest raises on an option outside a graph"),
+				CaptureRaise([RawOption, RawTest]() { UEnvironmentQueryToolset::RemoveTest(RawOption, RawTest); }).Contains(TEXT("is not in an Environment Query graph")));
+			TestTrue(TEXT("SetTestEnabled raises on a test outside a graph"),
+				CaptureRaise([RawTest]() { UEnvironmentQueryToolset::SetTestEnabled(RawTest, false); }).Contains(TEXT("is not in an Environment Query graph")));
+			TestTrue(TEXT("MoveTest raises on a null test"),
+				CaptureRaise([RawOption]() { UEnvironmentQueryToolset::MoveTest(RawOption, nullptr, 0); }).Contains(TEXT("Option or Test is null")));
+		});
+
+		It(TEXT("Raises on RemoveTest with another option's test and on RemoveOption with a test"), [this]()
+		{
+			UEnvQuery* Query = Sandbox->CreateQuery();
+			UEnvironmentQueryGraphNode* First = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
+			UEnvironmentQueryGraphNode* Second = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
+			UEnvironmentQueryGraphNode* SecondTest = UEnvironmentQueryToolset::AddTest(Second, UEnvQueryTest_Distance::StaticClass());
+
+			TestTrue(TEXT("RemoveTest raises on another option's test"),
+				CaptureRaise([First, SecondTest]() { UEnvironmentQueryToolset::RemoveTest(First, SecondTest); }).Contains(TEXT("is not a test of Option")));
+			TestTrue(TEXT("RemoveOption raises on a test node"),
+				CaptureRaise([SecondTest]() { UEnvironmentQueryToolset::RemoveOption(SecondTest); }).Contains(TEXT("is not an option node")));
+			TestEqual(TEXT("The test stays on its option"), UEnvironmentQueryToolset::GetTestGraphNodes(Second), TArray<UEnvironmentQueryGraphNode*>({ SecondTest }));
+		});
+	});
+
+	Describe(TEXT("Undo"), [this]()
+	{
+		It(TEXT("Undoes and redoes each mutator"), [this]()
+		{
+			UEnvQuery* Query = Sandbox->CreateQuery();
+			if (!TestNotNull(TEXT("Query created"), Query))
+			{
+				return;
+			}
+
+			UEnvironmentQueryGraphNode* First = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of AddOption leaves no option"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query).Num(), 0);
+			TestEqual(TEXT("Undo of AddOption leaves the built query empty"), Query->GetOptions().Num(), 0);
+			GEditor->RedoTransaction();
+			TestEqual(TEXT("Redo of AddOption restores the option"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query), TArray<UEnvironmentQueryGraphNode*>({ First }));
+			TestEqual(TEXT("Redo of AddOption restores the built option"), Query->GetOptions().Num(), 1);
+
+			UEnvironmentQueryGraphNode* Second = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_ActorsOfClass::StaticClass());
+			UEnvironmentQueryToolset::MoveOption(Query, Second, 0);
+			TestEqual(TEXT("MoveOption puts Second first"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query), TArray<UEnvironmentQueryGraphNode*>({ Second, First }));
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of MoveOption restores the option order"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query), TArray<UEnvironmentQueryGraphNode*>({ First, Second }));
+			TestTrue(TEXT("Undo of MoveOption restores the built option order"),
+				Query->GetOptions().Num() == 2 && Query->GetOptions()[0] == First->NodeInstance && Query->GetOptions()[1] == Second->NodeInstance);
+
+			UEnvironmentQueryGraphNode* Distance = UEnvironmentQueryToolset::AddTest(First, UEnvQueryTest_Distance::StaticClass());
+			UEnvQueryOption* FirstInstance = UEnvironmentQueryToolset::GetOptionInstance(First);
+			if (!TestNotNull(TEXT("First has an option instance"), FirstInstance))
+			{
+				return;
+			}
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of AddTest leaves no test node"), UEnvironmentQueryToolset::GetTestGraphNodes(First).Num(), 0);
+			TestEqual(TEXT("Undo of AddTest leaves no built test"), FirstInstance->Tests.Num(), 0);
+			GEditor->RedoTransaction();
+			TestEqual(TEXT("Redo of AddTest restores the test node"), UEnvironmentQueryToolset::GetTestGraphNodes(First), TArray<UEnvironmentQueryGraphNode*>({ Distance }));
+			TestEqual(TEXT("Redo of AddTest restores the built test"), FirstInstance->Tests.Num(), 1);
+
+			UEnvironmentQueryGraphNode* Random = UEnvironmentQueryToolset::AddTest(First, UEnvQueryTest_Random::StaticClass());
+			UEnvironmentQueryToolset::MoveTest(First, Random, 0);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of MoveTest restores the test order"), UEnvironmentQueryToolset::GetTestGraphNodes(First), TArray<UEnvironmentQueryGraphNode*>({ Distance, Random }));
+			TestTrue(TEXT("Undo of MoveTest restores the built test order"),
+				FirstInstance->Tests.Num() == 2 && FirstInstance->Tests[0] == Distance->NodeInstance && FirstInstance->Tests[0]->TestOrder == 0
+				&& FirstInstance->Tests[1] == Random->NodeInstance && FirstInstance->Tests[1]->TestOrder == 1);
+
+			UEnvironmentQueryToolset::SetTestEnabled(Random, false);
+			TestEqual(TEXT("SetTestEnabled drops the built test"), FirstInstance->Tests.Num(), 1);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of SetTestEnabled restores the built test"), FirstInstance->Tests.Num(), 2);
+
+			UEnvironmentQueryToolset::RemoveTest(First, Random);
+			TestEqual(TEXT("RemoveTest removes the test node"), UEnvironmentQueryToolset::GetTestGraphNodes(First).Num(), 1);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of RemoveTest restores the test node"), UEnvironmentQueryToolset::GetTestGraphNodes(First), TArray<UEnvironmentQueryGraphNode*>({ Distance, Random }));
+			TestEqual(TEXT("Undo of RemoveTest restores the built test"), FirstInstance->Tests.Num(), 2);
+
+			UEnvironmentQueryToolset::RemoveOption(Second);
+			TestEqual(TEXT("RemoveOption removes the option"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query).Num(), 1);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Undo of RemoveOption restores the option"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query), TArray<UEnvironmentQueryGraphNode*>({ First, Second }));
+			TestEqual(TEXT("Undo of RemoveOption restores the built option"), Query->GetOptions().Num(), 2);
 		});
 	});
 }
