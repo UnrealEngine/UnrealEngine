@@ -13,11 +13,12 @@ Any Python 3.9 or later runs it (not the engine's: the editor is what's under te
   smoke  rsync: a dry run of Engine/Build/Rsync/RsyncEngine.txt (the filter remote Mac builds copy the engine with)
          over a scratch tree, checking the Python files UBT reads at rules time on the Mac are sent. No editor.
          pycontent: with the engine's Python, compiles every .py under every Content/Python folder (engine, every
-         plugin, enabled or not, and each project beside Engine) and checks its imports. A syntax error, a stdlib
-         module removed in 3.12/3.13, a name a stdlib module no longer has, or a stdlib module or name that only some
-         platforms' Python has, used at import time with no platform check, fails when editor startup runs the file
-         (an init_unreal.py, a project's StartupScripts, or a module they import); everything else found is listed in
-         pycontent.txt. Which platforms have a stdlib name comes from the engine's Python trees (each platform's
+         plugin, enabled or not, and each project beside Engine) and checks its imports. A syntax error or a stdlib
+         module removed in 3.12/3.13 fails in any file. A name a stdlib module no longer has, or a stdlib module or
+         name that only some platforms' Python has, used at import time with no platform check, fails when editor
+         startup runs the file (an init_unreal.py, a project's StartupScripts, or a module they import). Everything
+         else found is listed in pycontent.txt, including Python 2 implicit relative imports (a bare import of a
+         module beside the file in a package, which Python 3 only finds if that folder is on sys.path). Which platforms have a stdlib name comes from the engine's Python trees (each platform's
          stdlib sources, extension modules and core library), so every host checks every platform. No editor; seconds.
          packaged: FortniteGame's PythonDependenciesPackaged (its editor's Python packages, prebuilt and shipped through
          p4; skipped when there's no FortniteGame). Every synced Lib/<Platform> folder's packages must be built for the
@@ -676,6 +677,15 @@ def pycontent_worker(out_json, bases):
 						continue
 				for w in caught:
 					add('syntax-warning', getattr(w, 'lineno', None), str(w.message))
+				# Modules beside the file in a package: Python 2 imported them by bare name, Python 3 only finds them that
+				# way if the folder is on sys.path.
+				beside = set()
+				if os.path.normcase(d) != os.path.normcase(r) and os.path.exists(os.path.join(d, '__init__.py')):
+					for x in os.listdir(d):
+						if x.endswith('.py') and x != '__init__.py':
+							beside.add(x[:-3])
+						elif os.path.exists(os.path.join(d, x, '__init__.py')):
+							beside.add(x)
 				# Folders a script's own imports may come from: its folder and each one up to the root.
 				local, p = set(), d
 				while True:
@@ -745,7 +755,13 @@ def pycontent_worker(out_json, bases):
 								elif not here:
 									add('missing-name', node.lineno, 'cannot import %s from %s' % (nm, full), full)
 							continue
-						if top in ('unreal', '__future__') or top in provided or top in local or top in in_root[r] or installed(top):
+						if top in ('unreal', '__future__') or top in provided:
+							continue
+						if top in beside and not installed(top):
+							add('implicit-relative', node.lineno, 'import %s: a module beside this file; Python 3 needs '
+							    '"from . import %s" or the full package path, unless the folder is on sys.path' % (top, top), top)
+							continue
+						if top in local or top in in_root[r] or installed(top):
 							continue
 						norm = top.lower().replace('-', '_')
 						add('pip-requirement' if norm in reqs else 'unresolved', node.lineno, 'no module %s' % top, top)
@@ -812,6 +828,7 @@ def pycontent_worker(out_json, bases):
 
 
 PYCONTENT_FAIL = ('syntax', 'removed-module', 'missing-name', 'platform-specific')
+PYCONTENT_FAIL_ANYWHERE = ('syntax', 'removed-module')  # fail in any file, not only the ones editor startup runs
 
 # FortniteGame ships its editor's Python packages prebuilt, through p4, in this plugin (see the Collab Hub skill
 # fn-python-dependencies-packaged). The editor runs a packaged copy instead of pip-installing the pin, so the tree must be
@@ -1003,13 +1020,13 @@ def step_pycontent(a):
 		counts[key] = counts.get(key, 0) + 1
 	lines = ['Python %s, %d Content/Python folders, %d files; %d startup scripts run %d files'
 	         % (data['python'], data['roots'], data['files'], data['entries'], data['startup_files']),
-	         'Fails: syntax, removed-module, missing-name and platform-specific (a stdlib module or name only some '
-	         'platforms have, at import time with no platform check) in a file editor startup runs (init_unreal.py, '
-	         'StartupScripts and what they import at module level). The rest is listed for review.', '']
+	         'Fails: syntax and removed-module in any file; missing-name and platform-specific (a stdlib module or name '
+	         'only some platforms have, at import time with no platform check) in a file editor startup runs '
+	         '(init_unreal.py, StartupScripts and what they import at module level). The rest is listed for review.', '']
 	sections = [(k + ' at startup', lambda f, k=k: f['kind'] == k and f['startup'], True) for k in PYCONTENT_FAIL]
-	sections += [(k, lambda f, k=k: f['kind'] == k and not f['startup'], False) for k in PYCONTENT_FAIL]
+	sections += [(k, lambda f, k=k: f['kind'] == k and not f['startup'], k in PYCONTENT_FAIL_ANYWHERE) for k in PYCONTENT_FAIL]
 	sections += [(k, lambda f, k=k: f['kind'] == k, False)
-	             for k in ('platform-specific-review', 'pip-requirement', 'unresolved', 'syntax-warning')]
+	             for k in ('platform-specific-review', 'implicit-relative', 'pip-requirement', 'unresolved', 'syntax-warning')]
 	for title, match, fails in sections:
 		group = sorted((f for f in data['findings'] if match(f)), key=lambda f: (f['file'], f['line'] or 0))
 		if group:
@@ -1021,6 +1038,7 @@ def step_pycontent(a):
 	with open(report, 'w', encoding='utf-8') as f:
 		f.write('\n'.join(lines))
 	problems = ['%d %s at startup' % (counts[k + ' at startup'], k) for k in PYCONTENT_FAIL if counts.get(k + ' at startup')]
+	problems += ['%d %s (not at startup)' % (counts[k], k) for k in PYCONTENT_FAIL_ANYWHERE if counts.get(k)]
 	return {'step': 'pycontent', 'ok': not problems, 'seconds': round(time.time() - start, 1), 'exit': rc,
 	        'problems': problems, 'python': data['python'], 'counts': counts, 'files': data['files'], 'report': report}
 
