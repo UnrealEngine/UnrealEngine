@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowInputOutput.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshResizing/CustomRegionResizing.h"
+#include "MeshDescription.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyResizingNode)
 
@@ -50,8 +51,37 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 				if (const FMeshDescription* const TargetMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
 				{
 					const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
-					if (InInterpolationData.SampleIndices.Num())
+					const bool bHasInvalidSamples = InInterpolationData.SampleIndices.ContainsByPredicate(
+						[TargetMeshDescription](const int32 SampleIndex)
+							{
+								return !TargetMeshDescription->IsVertexValid(SampleIndex);
+							});
+					if (bHasInvalidSamples)
 					{
+						Context.Warning(
+							FText::Format(LOCTEXT("InvalidSampleIndicesDetails", "The interpolation data does not match the vertices of the target skeletal mesh \"{0}\" LOD {1}. The source and target body meshes must share the same topology. Resizing was skipped."),
+								FText::FromString(InTargetSKM->GetName()),
+								InLODIndex),
+							this);
+					}
+					else if (InInterpolationData.SampleIndices.Num())
+					{
+						const FMeshDescription* SourceMeshDescription = nullptr;  // Null when custom region resizing is skipped
+						if (!GetValue(Context, &bSkipCustomRegionResizing) && ClothFacade.GetNumCustomResizingRegions() > 0)
+						{
+							if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
+							{
+								SourceMeshDescription = InSourceSKM->IsValidLODIndex(InLODIndex) ? InSourceSKM->GetMeshDescription(InLODIndex) : nullptr;
+								if (!SourceMeshDescription)
+								{
+									Context.Warning(
+										FText::Format(LOCTEXT("MissingSourceMeshDescriptionDetails", "The source skeletal mesh \"{0}\" has no mesh description for LOD {1}. Custom region resizing was skipped."),
+											FText::FromString(InSourceSKM->GetName()),
+											InLODIndex),
+										this);
+								}
+							}
+						}
 						if (!GetValue(Context, &bForceApplyToRenderMesh) && ClothFacade.HasValidSimulationData())
 						{
 							if (GetValue(Context, &bSavePreResizedSimPosition3D))
@@ -72,15 +102,9 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 								}
 							}
 							TArray<FMeshResizingCustomRegion> ResizingGroupData;
-							if (!GetValue(Context, &bSkipCustomRegionResizing))
+							if (SourceMeshDescription)
 							{
-								if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
-								{
-									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
-									{
-										FClothDataflowTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
-									}
-								}
+								FClothDataflowTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
 							}
 
 							UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal());
@@ -93,15 +117,9 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 						else if (ClothFacade.HasValidRenderData())
 						{
 							TArray<FMeshResizingCustomRegion> ResizingGroupData;
-							if (!GetValue(Context, &bSkipCustomRegionResizing))
+							if (SourceMeshDescription)
 							{
-								if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
-								{
-									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
-									{
-										FClothDataflowTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
-									}
-								}
+								FClothDataflowTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
 							}
 
 							UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetRenderPosition(), ClothFacade.GetRenderNormal(), ClothFacade.GetRenderTangentU(), ClothFacade.GetRenderTangentV());
@@ -113,6 +131,14 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 						}
 					}
 				}
+			}
+			else
+			{
+				Context.Warning(
+					FText::Format(LOCTEXT("MissingTargetMeshDescriptionDetails", "The target skeletal mesh \"{0}\" has no mesh description for LOD {1}. Resizing was skipped."),
+						FText::FromString(InTargetSKM->GetName()),
+						InLODIndex),
+					this);
 			}
 		}
 	}
