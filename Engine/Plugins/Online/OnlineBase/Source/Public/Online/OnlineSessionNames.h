@@ -115,6 +115,12 @@
 #define SETTING_GROUP_NAME_PREFIX TEXT("USERGROUPNAME")
 /** Information to join a third-party auxiliary session (value is FString) */
 #define SETTING_CUSTOM_JOIN_INFO FName(TEXT("CUSTOMJOININFO"))
+/** Localized text a platform shows with an invitation to this session (value is FString); set it DontAdvertise so it stays out of join data */
+#define SETTING_INVITATION_DESCRIPTION FName(TEXT("INVITATIONDESCRIPTION"))
+/** The invitation text per culture, for platforms that show the receiver their own language (value is FString: a JSON object of culture name to text); DontAdvertise. SETTING_INVITATION_DESCRIPTION covers cultures it lacks */
+#define SETTING_INVITATION_DESCRIPTIONS FName(TEXT("INVITATIONDESCRIPTIONS"))
+/** Marks a session that only holds the data a platform friend invitation carries (value is bool); the platform keeps it locally and never creates, advertises or joins it on a service. DontAdvertise. */
+#define SETTING_FRIEND_INVITATION_SESSION FName(TEXT("FRIENDINVITATIONSESSION"))
 /** What verbosity of session updates to subscribe to (value is FString, comma-separated if multiple values needed)*/
 #define SETTING_SESSION_SUBSCRIPTION_TYPES FName(TEXT("SESSIONSUBSCRIPTIONTYPE"))
 /** Whether the session should be considered as the player's activity session or otherwise (value is bool) */
