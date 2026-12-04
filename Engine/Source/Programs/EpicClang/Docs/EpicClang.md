@@ -94,10 +94,14 @@ The per-host binaries produced by the build are:
 - `EpicClang-cl.exe` / `EpicClang++` — the compiler driver.
 - `EpicClangd.exe` / `EpicClangd` — the language server (with AutoRTFM
   hover/inlay support). Not shipped from a PGO-instrumented build.
+- `clang-tidy` — the linter that the coding standards checks in
+  `Engine/Extras/clang-tidy` run. It comes from clang-tools-extra, so like the
+  language server it is not shipped from a PGO-instrumented build.
 
 Alongside them, every host ships the following LLVM utility programs, under
 their upstream names and with the host's executable suffix:
 
+- `clang-format` — the source formatter.
 - `lld-link` and `ld.lld` — both linker drivers.
 - `llvm-ar` — the archiver.
 - `llvm-cov`, `llvm-profdata` — the coverage and profile tools.

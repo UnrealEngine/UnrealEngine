@@ -178,8 +178,11 @@ var (
 	// The LLVM utility programs that deploy, under their upstream names, into
 	// every host's bin directory. The compiler driver and the language server are
 	// absent from this list because they deploy under Epic-specific names, so
-	// copyHostBinaries handles those two separately.
+	// copyHostBinaries handles those two separately. clang-tidy is also absent,
+	// because it comes from clang-tools-extra, which a PGO-instrumented build
+	// omits. copyHostBinaries deploys it alongside the language server.
 	llvmToolsToDeploy = []string{
+		"clang-format",
 		"ld.lld",
 		"lld-link",
 		"llvm-ar",
@@ -2836,9 +2839,12 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 
 	files := []DstSrc{{dst: deployed(epicDriver), src: installed(driver)}}
 	// A PGO-instrumented build omits clang-tools-extra, so it has no language
-	// server to deploy.
+	// server or clang-tidy to deploy.
 	if !cfg.IsPGOInstrumented {
-		files = append(files, DstSrc{dst: deployed("EpicClangd"), src: installed("clangd")})
+		files = append(files,
+			DstSrc{dst: deployed("EpicClangd"), src: installed("clangd")},
+			DstSrc{dst: deployed("clang-tidy"), src: installed("clang-tidy")},
+		)
 	}
 	for _, tool := range llvmToolsToDeploy {
 		files = append(files, DstSrc{dst: deployed(tool), src: installed(tool)})
