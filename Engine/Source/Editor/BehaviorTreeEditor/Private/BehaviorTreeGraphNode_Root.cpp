@@ -27,6 +27,14 @@ void UBehaviorTreeGraphNode_Root::PostPlacedNewNode()
 {
 	Super::PostPlacedNewNode();
 
+	// a tree that already references a blackboard keeps it; the default pick below is only for a tree without one
+	const UBehaviorTree* BTAsset = Cast<UBehaviorTree>(GetOwnerBehaviorTreeGraph()->GetOuter());
+	if (BTAsset && BTAsset->BlackboardAsset)
+	{
+		BlackboardAsset = BTAsset->BlackboardAsset;
+		return;
+	}
+
 	const TSoftObjectPtr<UBlackboardData>& DefaultBlackboard = GET_AI_CONFIG_VAR(DefaultBlackboard);
 	if (DefaultBlackboard.IsLoaded())
 	{

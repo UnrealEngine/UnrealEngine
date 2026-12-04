@@ -66,7 +66,6 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeNodeProblemsSpec, "System.AI.Scripting.BehaviorTr
 			return false;
 		}
 		RootComposite = UBehaviorTreeEditingSubsystem::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
-		// after the graph exists: creating its root node writes the first loaded blackboard into the tree
 		Tree->BlackboardAsset = Blackboard;
 		return TestNotNull(TEXT("Fixture root composite"), RootComposite);
 	}
