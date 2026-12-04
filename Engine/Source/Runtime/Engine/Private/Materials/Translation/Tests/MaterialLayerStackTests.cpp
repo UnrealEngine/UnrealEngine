@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialBuildData.h"
@@ -21,6 +22,7 @@
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -34,6 +36,7 @@
 #include "StaticParameterSet.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
 namespace MaterialLayerStackTests
@@ -266,11 +269,12 @@ namespace MaterialLayerStackTests
 		return Material;
 	}
 
-	/** Translates InMaterial and returns the generated Material.ush. Empty on failure, with the errors in OutErrors. */
-	static FString TranslateMaterialSource(UMaterial& InMaterial, TArray<FString>& OutErrors)
+	/**
+	 * Translates InMaterial, whose cached expression data is up to date, and returns the generated Material.ush. Empty on
+	 * failure, with the errors in OutErrors. OutCompilationOutput, when given, receives the compilation output.
+	 */
+	static FString TranslateUpdatedMaterialSource(UMaterial& InMaterial, TArray<FString>& OutErrors, FMaterialCompilationOutput* OutCompilationOutput = nullptr)
 	{
-		InMaterial.UpdateCachedExpressionData();
-
 		FMaterialResource Resource;
 		Resource.SetMaterial(&InMaterial, nullptr, GMaxRHIShaderPlatform, EMaterialQualityLevel::High);
 
@@ -301,8 +305,20 @@ namespace MaterialLayerStackTests
 			return FString();
 		}
 
+		if (OutCompilationOutput)
+		{
+			*OutCompilationOutput = CompilationOutput;
+		}
+
 		const FString* Source = MaterialEnvironment->IncludeVirtualPathToContentsMap.Find(TEXT("/Engine/Generated/Material.ush"));
 		return Source ? *Source : FString();
+	}
+
+	/** Updates the cached expression data of InMaterial, then translates it, see TranslateUpdatedMaterialSource. */
+	static FString TranslateMaterialSource(UMaterial& InMaterial, TArray<FString>& OutErrors)
+	{
+		InMaterial.UpdateCachedExpressionData();
+		return TranslateUpdatedMaterialSource(InMaterial, OutErrors);
 	}
 
 	/** Returns the first line of InSource containing InFragment, without its line terminator, or empty when there is none. */
@@ -579,6 +595,93 @@ namespace MaterialLayerStackTests
 		Output->A.Connect(0, Make);
 		Output->ConditionallyGenerateId(true);
 		return Function;
+	}
+
+	/** A material layer whose Roughness is a scalar parameter. */
+	static TStrongObjectPtr<UMaterialFunction> CreateParameterLayer(FName InParameterName, float InDefaultValue)
+	{
+		TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+		Function->SetMaterialFunctionUsage(EMaterialFunctionUsage::MaterialLayer);
+
+		UMaterialExpressionScalarParameter* Roughness = AddFunctionExpression<UMaterialExpressionScalarParameter>(*Function);
+		Roughness->ParameterName = InParameterName;
+		Roughness->DefaultValue = InDefaultValue;
+
+		UMaterialExpressionMakeMaterialAttributes* Make = AddFunctionExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
+		Make->Roughness.Connect(0, Roughness);
+
+		UMaterialExpressionFunctionOutput* Output = AddFunctionExpression<UMaterialExpressionFunctionOutput>(*Function);
+		Output->OutputName = TEXT("Result");
+		Output->A.Connect(0, Make);
+		Output->ConditionallyGenerateId(true);
+		return Function;
+	}
+
+	/** A material function that returns its scalar input, which defaults to InDefaultValue when the call leaves it unconnected. */
+	static TStrongObjectPtr<UMaterialFunction> CreatePassThroughFunction(float InDefaultValue)
+	{
+		TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+
+		UMaterialExpressionFunctionInput* Input = AddFunctionExpression<UMaterialExpressionFunctionInput>(*Function);
+		Input->InputName = TEXT("Value");
+		Input->InputType = FunctionInput_Scalar;
+		Input->PreviewValue = FVector4f(InDefaultValue, 0.0f, 0.0f, 0.0f);
+		Input->bUsePreviewValueAsDefault = true;
+		Input->ConditionallyGenerateId(true);
+
+		UMaterialExpressionFunctionOutput* Output = AddFunctionExpression<UMaterialExpressionFunctionOutput>(*Function);
+		Output->OutputName = TEXT("Result");
+		Output->A.Connect(0, Input);
+		Output->ConditionallyGenerateId(true);
+		return Function;
+	}
+
+	/** A material layer whose Roughness is InRoughness passed through a call of InFunction, see CreatePassThroughFunction. */
+	static TStrongObjectPtr<UMaterialFunction> CreateCallingLayer(UMaterialFunction& InFunction, float InRoughness)
+	{
+		TStrongObjectPtr<UMaterialFunction> Function(NewObject<UMaterialFunction>(GetTransientPackage(), NAME_None, RF_Transient));
+		Function->SetMaterialFunctionUsage(EMaterialFunctionUsage::MaterialLayer);
+
+		UMaterialExpressionConstant* Roughness = AddFunctionExpression<UMaterialExpressionConstant>(*Function);
+		Roughness->R = InRoughness;
+
+		UMaterialExpressionMaterialFunctionCall* Call = AddFunctionExpression<UMaterialExpressionMaterialFunctionCall>(*Function);
+		Call->SetMaterialFunction(&InFunction);
+		Call->FunctionInputs[0].Input.Connect(0, Roughness);
+
+		UMaterialExpressionMakeMaterialAttributes* Make = AddFunctionExpression<UMaterialExpressionMakeMaterialAttributes>(*Function);
+		Make->Roughness.Connect(0, Call);
+
+		UMaterialExpressionFunctionOutput* Output = AddFunctionExpression<UMaterialExpressionFunctionOutput>(*Function);
+		Output->OutputName = TEXT("Result");
+		Output->A.Connect(0, Make);
+		Output->ConditionallyGenerateId(true);
+		return Function;
+	}
+
+	/** Every function call expression that exists now, to tell which ones a later step creates. */
+	static TSet<const UMaterialExpressionMaterialFunctionCall*> FindFunctionCallExpressions()
+	{
+		TSet<const UMaterialExpressionMaterialFunctionCall*> Calls;
+		for (TObjectIterator<UMaterialExpressionMaterialFunctionCall> It; It; ++It)
+		{
+			Calls.Add(*It);
+		}
+		return Calls;
+	}
+
+	/** The function call expressions that exist now and are not in InKnownCalls. */
+	static int32 CountNewFunctionCallExpressions(const TSet<const UMaterialExpressionMaterialFunctionCall*>& InKnownCalls)
+	{
+		int32 Count = 0;
+		for (TObjectIterator<UMaterialExpressionMaterialFunctionCall> It; It; ++It)
+		{
+			if (!InKnownCalls.Contains(*It))
+			{
+				++Count;
+			}
+		}
+		return Count;
 	}
 
 	/** Returns true, after noting the skip, when the new translator cannot run alone. */
@@ -1509,6 +1612,175 @@ bool FMaterialLayerStackInstanceLayerFirstInputNotAttributesTest::RunTest(const 
 		}
 		TestStackTranslation(*this, Stack, bUseNewTranslator, Expected, Settings);
 	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackNoCallExpressionsTest,
+	"Engine.Materials.LayerStack.NoCallExpressions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackNoCallExpressionsTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	if (SkipWithoutNewTranslator(*this))
+	{
+		return true;
+	}
+
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions Stack = MakeStack(
+		{ Functions.Layer(0), Functions.Layer(1), Functions.Layer(2) },
+		{ Functions.Blend(0), Functions.Blend(1) });
+	TStrongObjectPtr<UMaterial> Material = CreateLayeredMaterial(Stack, true);
+
+	// Updating the cached expression data rebuilds the layer graph of the legacy translator, which is made of function
+	// call expressions, so it is done before the existing ones are recorded.
+	Material->UpdateCachedExpressionData();
+	const TSet<const UMaterialExpressionMaterialFunctionCall*> CallsBefore = FindFunctionCallExpressions();
+
+	TArray<FString> Errors;
+	const FString Source = TranslateUpdatedMaterialSource(*Material, Errors);
+	const int32 NumCallsCreated = CountNewFunctionCallExpressions(CallsBefore);
+
+	for (FString const& Error : Errors)
+	{
+		AddError(Error);
+	}
+	TestFalse(TEXT("The stack translates"), Source.IsEmpty());
+	TestEqual(TEXT("Function call expressions created by the translation"), NumCallsCreated, 0);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackSharedFunctionTest,
+	"Engine.Materials.LayerStack.SharedFunction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackSharedFunctionTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	if (SkipWithoutNewTranslator(*this))
+	{
+		return true;
+	}
+
+	// The same function in two layers builds once per layer, so its parameter is one parameter of each layer.
+	const FName ParameterName(TEXT("LayerRoughness"));
+	const TStrongObjectPtr<UMaterialFunction> Layer = CreateParameterLayer(ParameterName, 0.5f);
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions Stack = MakeStack({ Layer.Get(), Layer.Get() }, { Functions.Blend(0) });
+	TStrongObjectPtr<UMaterial> Material = CreateLayeredMaterial(Stack, true);
+	Material->UpdateCachedExpressionData();
+
+	TArray<FString> Errors;
+	FMaterialCompilationOutput CompilationOutput;
+	const FString Source = TranslateUpdatedMaterialSource(*Material, Errors, &CompilationOutput);
+	for (FString const& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestFalse(TEXT("The stack translates"), Source.IsEmpty()))
+	{
+		return false;
+	}
+
+	// Parameters with other names are not the function's: the editor adds its own to every material.
+	int32 NumLayerParameters[2] = { 0, 0 };
+	int32 NumParametersOutsideLayers = 0;
+	const FMaterialUniformView Uniforms(CompilationOutput);
+	for (const FMaterialNumericParameterInfo& Parameter : Uniforms.GetNumericParameters())
+	{
+		if (Parameter.ParameterInfo.GetName() != ParameterName)
+		{
+			continue;
+		}
+		const int32 LayerIndex = Parameter.ParameterInfo.Index;
+		if (Parameter.ParameterInfo.Association == EMaterialParameterAssociation::LayerParameter && LayerIndex >= 0 && LayerIndex < 2)
+		{
+			++NumLayerParameters[LayerIndex];
+		}
+		else
+		{
+			++NumParametersOutsideLayers;
+		}
+	}
+	TestEqual(TEXT("Parameters of the function owned by layer 0"), NumLayerParameters[0], 1);
+	TestEqual(TEXT("Parameters of the function owned by layer 1"), NumLayerParameters[1], 1);
+	TestEqual(TEXT("Parameters of the function owned by neither layer"), NumParametersOutsideLayers, 0);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackNestedFunctionCallTest,
+	"Engine.Materials.LayerStack.NestedFunctionCall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackNestedFunctionCallTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	// A layer that passes its roughness through a call of another function: the input of the called function reads the
+	// value the call gives it, not its default, with the call built inside the layer.
+	const TStrongObjectPtr<UMaterialFunction> PassThrough = CreatePassThroughFunction(0.9375f);
+	const TStrongObjectPtr<UMaterialFunction> Layer = CreateCallingLayer(*PassThrough, FStackFunctions::LayerIds[1]);
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions Stack = MakeStack({ Functions.Layer(0), Layer.Get() }, { Functions.Blend(0) });
+
+	FExpectedAttributes Expected;
+	Expected.Roughness = FStackFunctions::LayerIds[1];
+	Expected.Metallic = FStackFunctions::LayerIds[0];
+	Expected.Specular = FStackFunctions::BlendIds[0];
+	TestStack(*this, Stack, Expected);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackStaleNestedCallTest,
+	"Engine.Materials.LayerStack.StaleNestedCall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackStaleNestedCallTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	if (SkipWithoutNewTranslator(*this))
+	{
+		return true;
+	}
+
+	const TStrongObjectPtr<UMaterialFunction> PassThrough = CreatePassThroughFunction(0.9375f);
+	const TStrongObjectPtr<UMaterialFunction> Layer = CreateCallingLayer(*PassThrough, FStackFunctions::LayerIds[1]);
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions Stack = MakeStack({ Functions.Layer(0), Layer.Get() }, { Functions.Blend(0) });
+	TStrongObjectPtr<UMaterial> Material = CreateLayeredMaterial(Stack, true);
+	Material->UpdateCachedExpressionData();
+
+	UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+	for (UMaterialExpression* Expression : Layer->GetExpressions())
+	{
+		if (UMaterialExpressionMaterialFunctionCall* LayerCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+		{
+			Call = LayerCall;
+		}
+	}
+	UTEST_NOT_NULL(TEXT("The layer calls a function"), Call);
+
+	// The called function gains an input after the call was made and the cached expression data updated, which leaves
+	// the call in the layer out of date: nothing but the translation refreshes it.
+	UMaterialExpressionFunctionInput* Extra = AddFunctionExpression<UMaterialExpressionFunctionInput>(*PassThrough);
+	Extra->InputName = TEXT("Extra");
+	Extra->InputType = FunctionInput_Scalar;
+	Extra->bUsePreviewValueAsDefault = true;
+	Extra->ConditionallyGenerateId(true);
+	TestEqual(TEXT("Inputs of the call before the translation"), Call->FunctionInputs.Num(), 1);
+
+	TArray<FString> Errors;
+	const FString Source = TranslateUpdatedMaterialSource(*Material, Errors);
+	for (FString const& Error : Errors)
+	{
+		AddError(Error);
+	}
+	TestFalse(TEXT("The stack translates"), Source.IsEmpty());
+	TestEqual(TEXT("Inputs of the call after the translation"), Call->FunctionInputs.Num(), 2);
 	return !HasAnyErrors();
 }
 

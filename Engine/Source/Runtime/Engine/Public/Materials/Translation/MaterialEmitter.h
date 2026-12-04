@@ -20,6 +20,7 @@
 struct FMaterialGraph;
 struct FMaterialModuleParams;
 struct FMaterialSubgraphContext;
+struct FMaterialSubgraphDeclaration;
 class UCurveLinearColorAtlas;
 class UFont;
 class UMaterialAggregate;
@@ -414,6 +415,11 @@ public:
 	// The parameter overrides of Function apply to the parameters built in the subgraph and in the subgraphs nested in it.
 	UE_API void Subgraph(FName Name, int32 NumInputs, TArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function);
 
+	// Registers the current expression as the subgraph Declaration describes, with the scopes nested in it. Unlike the
+	// overloads above, the inputs of the scopes are the ones Declaration lists, not the input pins of the expression.
+	// For the expressions of this module: the declaration is not a public type.
+	void Subgraph(const FMaterialSubgraphDeclaration& Declaration);
+
 	// Returns the parameter info based on the nearest enclosing subgraph that has
 	// a non-global association, or a default GlobalParameter info if none is active.
 	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
@@ -438,6 +444,22 @@ public:
 	// If the expression opts into on-demand input resolution (see UMaterialExpression::GetBuildParams)
 	// and the dependency hasn't been built yet, sets Pending and returns FInvalid; use UE_MIR_CHECK to defer.
 	[[nodiscard]] UE_API MIR::FValueRef SubgraphInput(int32 InputIndex);
+
+	// Returns the index of the input of the current subgraph scope that Reader reads (see FMaterialSubgraphInput::Reader),
+	// INDEX_NONE if there is none.
+	int32 FindSubgraphInput(const UMaterialExpression* Reader) const;
+
+	// Whether the input of the current subgraph scope at the given index has something connected: a connection that
+	// leads to an expression, or a nested scope.
+	bool IsSubgraphInputConnected(int32 InputIndex) const;
+
+	// Returns the material function the current subgraph scope was declared for, null at root level and in a scope
+	// declared without one.
+	const UMaterialFunctionInterface* GetSubgraphFunction() const;
+
+	// Returns the precision requested for the values the function outputs of the current subgraph scope produce. For a
+	// material function call this is the precision set on the call.
+	MIR::EPrecisionFlags GetSubgraphOutputPrecision() const;
 
 	// Returns the expression that declared the current subgraph scope, or null if at root level.
 	UE_API UMaterialExpression* GetSubgraphExpression() const;

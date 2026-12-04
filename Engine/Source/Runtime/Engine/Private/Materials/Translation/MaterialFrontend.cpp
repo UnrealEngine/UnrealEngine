@@ -18,11 +18,12 @@ using FValueContextInsight = FMaterialInsights::FValueContextInsight;
 using FValueOriginInsight = FMaterialInsights::FValueOriginInsight;
 using FConnectionInsight = FMaterialInsights::FConnectionInsight;
 
-const FMaterialInsights::FValueContextInsight* FMaterialFrontend::InternContext(const FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression)
+const FMaterialInsights::FValueContextInsight* FMaterialFrontend::InternContext(const FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression, int32 ScopeIndex, FName ScopeName)
 {
 	FValueContextInsight Prototype;
 	Prototype.Parent = Parent;
 	Prototype.SubgraphExpression = SubgraphExpression;
+	Prototype.ScopeIndex = ScopeIndex;
 
 	if (const FValueContextInsight* const* Existing = ValueContextInsightSet.Find(&Prototype))
 	{
@@ -32,6 +33,8 @@ const FMaterialInsights::FValueContextInsight* FMaterialFrontend::InternContext(
 	auto Node = MIR::MemStackAlloc<FValueContextInsight>(Insights->Allocator);
 	Node->Parent = Parent;
 	Node->SubgraphExpression = SubgraphExpression;
+	Node->ScopeIndex = ScopeIndex;
+	Node->ScopeName = ScopeName;
 	ValueContextInsightSet.Add(Node);
 
 	return Node;
@@ -65,7 +68,7 @@ FMaterialFrontend::FMaterialFrontend(MIR::FModule& InModule, FMaterialInsights* 
 	checkf(!Insights || Insights->ConnectionInsights.IsEmpty(), TEXT("Material insights must be empty when a translation starts."));
 }
 
-void FMaterialFrontend::OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression)
+void FMaterialFrontend::OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression, int32 ScopeIndex, FName ScopeName)
 {
 	if (!Insights)
 	{
@@ -76,7 +79,7 @@ void FMaterialFrontend::OnSubgraphContextCreated(const FMaterialSubgraphContext*
 
 	// A null SubgraphExpression means "not a real scope", so we skip creating a node and just reuse the parent's.
 	// That way chains stay clean and equivalent origins dedupe to the same entry.
-	const FValueContextInsight* ContextInsight = SubgraphExpression ? InternContext(ParentInsight, SubgraphExpression) : ParentInsight;
+	const FValueContextInsight* ContextInsight = SubgraphExpression ? InternContext(ParentInsight, SubgraphExpression, ScopeIndex, ScopeName) : ParentInsight;
 
 	ContextKeyToInsight.Add(Context, ContextInsight);
 }
@@ -377,12 +380,12 @@ uint32 FMaterialFrontend::FValueOriginInsightKeyFuncs::GetKeyHash(KeyInitType Ke
 
 bool FMaterialFrontend::FValueContextInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
-	return A->Parent == B->Parent && A->SubgraphExpression == B->SubgraphExpression;
+	return A->Parent == B->Parent && A->SubgraphExpression == B->SubgraphExpression && A->ScopeIndex == B->ScopeIndex;
 }
 
 uint32 FMaterialFrontend::FValueContextInsightKeyFuncs::GetKeyHash(KeyInitType Key)
 {
-	return HashCombineFast(GetTypeHash(Key->Parent), GetTypeHash(Key->SubgraphExpression));
+	return HashCombineFast(HashCombineFast(GetTypeHash(Key->Parent), GetTypeHash(Key->SubgraphExpression)), GetTypeHash(Key->ScopeIndex));
 }
 
 

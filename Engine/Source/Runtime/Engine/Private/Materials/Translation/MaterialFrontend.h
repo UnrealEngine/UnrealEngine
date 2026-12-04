@@ -77,8 +77,9 @@ public:
 	bool HasErrors() const { return !Errors.IsEmpty(); }
 
 	// A new subgraph scope has been created. Context identifies the scope for later
-	// InternOrigin calls. A null SubgraphExpression creates a transparent scope.
-	void OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression);
+	// InternOrigin calls. A null SubgraphExpression creates a transparent scope. ScopeIndex tells apart the scopes
+	// SubgraphExpression declares under the same parent, and ScopeName labels the scope.
+	void OnSubgraphContextCreated(const FMaterialSubgraphContext* Context, const FMaterialSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression, int32 ScopeIndex, FName ScopeName);
 
 	//~ Begin MIR::IFrontend interface
 	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Tags) override;
@@ -124,7 +125,7 @@ private:
 	const FMaterialInsights::FValueOriginInsight* InternOrigin(UMaterialExpression* OriginExpression, const FMaterialSubgraphContext* Context);
 
 	// Return the context and origin insights equal to the given ones, allocating them in the insights the first time.
-	const FMaterialInsights::FValueContextInsight* InternContext(const FMaterialInsights::FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression);
+	const FMaterialInsights::FValueContextInsight* InternContext(const FMaterialInsights::FValueContextInsight* Parent, const UMaterialExpression* SubgraphExpression, int32 ScopeIndex, FName ScopeName);
 	const FMaterialInsights::FValueOriginInsight* InternOriginInsight(UMaterialExpression* OriginExpression, const FMaterialInsights::FValueContextInsight* Context);
 
 	struct FValueOriginInsightKeyFuncs : DefaultKeyFuncs<const FMaterialInsights::FValueOriginInsight*>

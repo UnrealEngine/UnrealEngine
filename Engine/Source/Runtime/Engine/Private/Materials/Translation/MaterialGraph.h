@@ -22,12 +22,81 @@ struct FExpressionOutput;
 class FMaterialFrontend;
 namespace MIR { class FEmitter; }
 
+// Where one input of a subgraph scope gets its value.
+struct FMaterialSubgraphInput
+{
+	// The connection the input reads, resolved in the scope the subgraph is declared in. Null when the input reads a
+	// nested scope or nothing.
+	const FExpressionInput* Connection = nullptr;
+
+	// For an input of a nested scope (see FMaterialSubgraphDeclaration::NestedScopes): when not INDEX_NONE, the input reads
+	// output NestedScopeOutputIndex of this nested scope of the same declaration, and Connection is ignored.
+	int32 NestedScope = INDEX_NONE;
+	int32 NestedScopeOutputIndex = 0;
+
+	// The expression inside the scope that reads this input, e.g. the function input expression of a material function.
+	// See FMaterialEmitter::FindSubgraphInput.
+	const UMaterialExpression* Reader = nullptr;
+};
+
+// Describes a subgraph scope, see FMaterialEmitter::Subgraph.
+struct FMaterialSubgraphDeclaration
+{
+	// User-friendly label for the scope (e.g. the called function asset's name), shown in error callstacks. NAME_None
+	// falls back to the name of the declaring expression.
+	FName Name;
+
+	// The inputs of the scope. Their indices are the ones FMaterialEmitter::TrySubgraphInput takes.
+	TConstArrayView<FMaterialSubgraphInput> Inputs;
+
+	// Outputs[i] is the inner expression that produces output i of the scope.
+	TConstArrayView<FMaterialSubgraphOutputMapping> Outputs;
+
+	// When not empty, parallel to Outputs: the nested scope Outputs[i].Expression builds in, INDEX_NONE for the scope itself.
+	TConstArrayView<int32> OutputNestedScopes;
+
+	// Layer/blend owner of the material parameters built in the scope.
+	FMaterialParameterInfo ParameterOwner;
+
+	// The material function whose expressions build in the scope, if any. Its parameter overrides apply to the parameters
+	// built in the scope and in the scopes nested in it.
+	UMaterialFunctionInterface* Function = nullptr;
+
+	// Precision requested for the values the function outputs of the scope produce, see FMaterialEmitter::GetSubgraphOutputPrecision.
+	MIR::EPrecisionFlags OutputPrecision = MIR::EPrecisionFlags::None;
+
+	// Scopes declared by the same expression inside this one, e.g. the layers and blends of a layer stack. Their inputs
+	// and the outputs of this scope refer to them by index. A nested scope has no nested scopes of its own.
+	TConstArrayView<FMaterialSubgraphDeclaration> NestedScopes;
+};
+
 // Tracks a subgraph scope opened by a UMaterialExpression. Chains form via Parent up to the root
-// (which carries a null SubgraphExpression). The (SubgraphExpression, Parent) pair uniquely
-// identifies every instantiation, including nested and duplicate subgraphs. The Outputs[] flexible
-// array at the tail is allocated with the context.
+// (which carries a null SubgraphExpression). An expression declares one scope per scope it is built in, found by the
+// (SubgraphExpression, Parent) pair, and can declare further scopes nested in that one (see
+// FMaterialSubgraphDeclaration::NestedScopes), which are only reached through the inputs and outputs that name them.
 struct FMaterialSubgraphContext
 {
+	// Where an input of the scope gets its value: a connection resolved in the parent scope, an output of a scope
+	// nested in the same parent, or nothing.
+	struct FInput
+	{
+		const FExpressionInput* Connection{};
+		FMaterialSubgraphContext* NestedScope{};
+		int32 NestedScopeOutputIndex = 0;
+
+		// The expression inside the scope that reads the input, see FMaterialSubgraphInput::Reader.
+		const UMaterialExpression* Reader{};
+	};
+
+	// An expression output producing an output of the scope, and the scope the expression builds in: this one, or one
+	// nested in it.
+	struct FOutput
+	{
+		UMaterialExpression* Expression{};
+		int32 OutputIndex = 0;
+		FMaterialSubgraphContext* Context{};
+	};
+
 	// The expression that declared this subgraph scope (null for root).
 	UMaterialExpression* SubgraphExpression{};
 
@@ -38,14 +107,16 @@ struct FMaterialSubgraphContext
 	// reporting to print a readable callstack. NAME_None on the root scope.
 	FName Name;
 
-	// Number of inputs.
-	int32 NumInputs;
+	// The inputs, NumInputs of them.
+	FInput* Inputs{};
+	int32 NumInputs = 0;
 
 	// One bit per input, tracks which parent-side connection insights have already been pushed.
-	uint64* InputInsightsBitField;
+	uint64* InputInsightsBitField{};
 
-	// Length of Outputs[].
-	int32 NumOutputs;
+	// The outputs, NumOutputs of them.
+	FOutput* Outputs{};
+	int32 NumOutputs = 0;
 
 	// Parameter owner scope for this subgraph (layer/blend disambiguation for parameter expressions).
 	FMaterialParameterInfo ParameterOwner;
@@ -53,8 +124,8 @@ struct FMaterialSubgraphContext
 	// The material function whose expressions build in this scope.
 	UMaterialFunctionInterface* Function{};
 
-	// The expressions and their output indices generating this subgraph's outputs.
-	FMaterialSubgraphOutputMapping Outputs[];
+	// Precision requested for the values the function outputs of the scope produce.
+	MIR::EPrecisionFlags OutputPrecision = MIR::EPrecisionFlags::None;
 };
 
 namespace MaterialTranslation
@@ -117,11 +188,15 @@ struct FMaterialGraph
 	// Variant selects the build of the producer to read, see FMaterialEmitter::TryInput.
 	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0);
 
-	// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
+	// Fetches the value of the input of the current subgraph scope at the given index, resolving in the parent scope.
 	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex, uint64 Variant = 0);
 
-	// Registers the current expression as a subgraph with its own scope. Function is the material function whose
-	// expressions build in the scope, if any, see FMaterialSubgraphContext::Function.
+	// Registers the current expression as a subgraph with its own scope, and the scopes nested in it.
+	void DeclareSubgraph(const FMaterialSubgraphDeclaration& Declaration);
+
+	// Registers the current expression as a subgraph whose inputs are its first NumInputs input pins, and whose function
+	// outputs take the precision of the expression. Function is the material function whose expressions build in the
+	// scope, if any, see FMaterialSubgraphContext::Function.
 	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{}, UMaterialFunctionInterface* Function = nullptr);
 
 	// Returns the parameter owner of the nearest ancestor subgraph context with a non-global association,
@@ -208,7 +283,8 @@ struct FMaterialGraph
 	TMap<FOutputKey, MIR::FValue*> OutputValues;
 	TMap<FOutputKey, MIR::FValue*> PreMaskOutputValues;
 
-	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation.
+	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation. The scopes nested in it
+	// are not in the map.
 	TMap<TPair<UMaterialExpression*, FMaterialSubgraphContext*>, FMaterialSubgraphContext*> SubgraphContexts;
 
 	// Named reroute declarations whose input-wire connection insight has already been recorded.  A declaration is

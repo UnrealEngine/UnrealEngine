@@ -7,6 +7,8 @@
 #include "Materials/Translation/Utility.h"
 #include "Algo/Reverse.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "MaterialExpressionIO.h"
@@ -14,22 +16,61 @@
 #include "MIR/MIRValues.h"
 #include "UObject/Package.h"
 
-// Allocates a subgraph context, with its Outputs[] and input insight bits, into Allocator.
-static FMaterialSubgraphContext* CreateSubgraphContext(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FName InName, FMaterialSubgraphContext* InParent, int32 InNumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> InOutputs, FMaterialParameterInfo const& InParameterOwner = FMaterialParameterInfo{})
+// Allocates a subgraph context into Allocator, with default inputs and outputs and its input insight bits.
+static FMaterialSubgraphContext* CreateSubgraphContext(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FMaterialSubgraphContext* InParent, FName InName, int32 InNumInputs, int32 InNumOutputs)
 {
-	const int32 NumInputBitFieldPages = (InNumInputs + 63) / 64;
-
-	FMaterialSubgraphContext* Ctx = (FMaterialSubgraphContext*) Allocator.Alloc(sizeof(FMaterialSubgraphContext) + InOutputs.NumBytes(), alignof(FMaterialSubgraphContext));
+	FMaterialSubgraphContext* Ctx = new (Allocator.Alloc(sizeof(FMaterialSubgraphContext), alignof(FMaterialSubgraphContext))) FMaterialSubgraphContext{};
 	Ctx->SubgraphExpression = InSubgraphExpression;
 	Ctx->Parent = InParent;
 	Ctx->Name = InName;
-	Ctx->NumInputs = InNumInputs;
-	Ctx->InputInsightsBitField = InNumInputs ? (uint64*) Allocator.Alloc(sizeof(uint64) * NumInputBitFieldPages, alignof(uint64)) : nullptr;
-	FMemory::Memzero(Ctx->InputInsightsBitField, sizeof(uint64) * NumInputBitFieldPages);
-	Ctx->NumOutputs = InOutputs.Num();
-	Ctx->ParameterOwner = InParameterOwner;
-	Ctx->Function = nullptr;
-	FMemory::Memcpy(Ctx->Outputs, InOutputs.GetData(), InOutputs.NumBytes());
+
+	if (InNumInputs > 0)
+	{
+		Ctx->NumInputs = InNumInputs;
+		Ctx->Inputs = (FMaterialSubgraphContext::FInput*) Allocator.Alloc(sizeof(FMaterialSubgraphContext::FInput) * InNumInputs, alignof(FMaterialSubgraphContext::FInput));
+		for (int32 InputIndex = 0; InputIndex < InNumInputs; ++InputIndex)
+		{
+			new (&Ctx->Inputs[InputIndex]) FMaterialSubgraphContext::FInput{};
+		}
+
+		const int32 NumInputBitFieldPages = (InNumInputs + 63) / 64;
+		Ctx->InputInsightsBitField = (uint64*) Allocator.Alloc(sizeof(uint64) * NumInputBitFieldPages, alignof(uint64));
+		FMemory::Memzero(Ctx->InputInsightsBitField, sizeof(uint64) * NumInputBitFieldPages);
+	}
+
+	if (InNumOutputs > 0)
+	{
+		Ctx->NumOutputs = InNumOutputs;
+		Ctx->Outputs = (FMaterialSubgraphContext::FOutput*) Allocator.Alloc(sizeof(FMaterialSubgraphContext::FOutput) * InNumOutputs, alignof(FMaterialSubgraphContext::FOutput));
+		for (int32 OutputIndex = 0; OutputIndex < InNumOutputs; ++OutputIndex)
+		{
+			new (&Ctx->Outputs[OutputIndex]) FMaterialSubgraphContext::FOutput{};
+		}
+	}
+	return Ctx;
+}
+
+// Allocates the context of the scope Declaration describes. Its inputs read their connections and its outputs come from
+// its own expressions: what refers to a nested scope is bound by the caller once every nested scope exists.
+static FMaterialSubgraphContext* CreateSubgraphContext(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FMaterialSubgraphContext* InParent, const FMaterialSubgraphDeclaration& Declaration)
+{
+	FMaterialSubgraphContext* Ctx = CreateSubgraphContext(Allocator, InSubgraphExpression, InParent, Declaration.Name, Declaration.Inputs.Num(), Declaration.Outputs.Num());
+	Ctx->ParameterOwner = Declaration.ParameterOwner;
+	Ctx->Function = Declaration.Function;
+	Ctx->OutputPrecision = Declaration.OutputPrecision;
+
+	for (int32 InputIndex = 0; InputIndex < Declaration.Inputs.Num(); ++InputIndex)
+	{
+		Ctx->Inputs[InputIndex].Connection = Declaration.Inputs[InputIndex].Connection;
+		Ctx->Inputs[InputIndex].Reader = Declaration.Inputs[InputIndex].Reader;
+	}
+
+	for (int32 OutputIndex = 0; OutputIndex < Declaration.Outputs.Num(); ++OutputIndex)
+	{
+		Ctx->Outputs[OutputIndex].Expression = Declaration.Outputs[OutputIndex].Expression;
+		Ctx->Outputs[OutputIndex].OutputIndex = Declaration.Outputs[OutputIndex].OutputIndex;
+		Ctx->Outputs[OutputIndex].Context = Ctx;
+	}
 	return Ctx;
 }
 
@@ -344,11 +385,11 @@ static void PushInputConnectionInsight(FMaterialGraph& Graph, const UObject* Inp
 		&& CurrentOutputIndex < SubgraphCtx->NumOutputs
 		&& SubgraphCtx->Outputs[CurrentOutputIndex].Expression)
 	{
-		const FMaterialSubgraphOutputMapping& Mapping = SubgraphCtx->Outputs[CurrentOutputIndex];
+		const FMaterialSubgraphContext::FOutput& Mapping = SubgraphCtx->Outputs[CurrentOutputIndex];
 		Expression = Mapping.Expression;
 		CurrentOutputIndex = Mapping.OutputIndex;
 		Output = Expression->GetOutput(CurrentOutputIndex);
-		Context = SubgraphCtx;
+		Context = Mapping.Context;
 	}
 
 	if (MIR::FValue** ValuePtr = Graph.OutputValues.Find({ Output, Context }))
@@ -408,9 +449,9 @@ FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFr
 	, bBreakLoopsPerOutput(bInBreakLoopsPerOutput)
 {
 	// Root scope for values emitted at the material level.
-	RootContext = CreateSubgraphContext(ContextAllocator, nullptr, NAME_None, nullptr, 0, {});
+	RootContext = CreateSubgraphContext(ContextAllocator, nullptr, nullptr, NAME_None, 0, 0);
 	RootContext->Function = InRootFunction;
-	Frontend->OnSubgraphContextCreated(RootContext, nullptr, nullptr);
+	Frontend->OnSubgraphContextCreated(RootContext, nullptr, nullptr, 0, NAME_None);
 	Current.Context = RootContext;
 }
 
@@ -446,6 +487,86 @@ void FMaterialGraph::BindPreMaskOutputs(MIR::FValue* Value)
 	}
 }
 
+// Resolves the value output OutputIndex of Expression produces in Context, resolving through the subgraph scopes the
+// expression declares. Pushes the producer and returns an empty TOptional when it is not built yet. Input is the
+// connection the value is read through, null when it is read as the output of a nested scope.
+static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMaterialExpression* Expression, int32 OutputIndex, FMaterialSubgraphContext* Context, uint64 Variant, const FExpressionInput* Input)
+{
+	int32 CurrentOutputIndex = OutputIndex;
+	FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
+
+	// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
+	// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
+	FMaterialSubgraphContext* SubgraphCtx;
+	while (MIR::Find(Graph.SubgraphContexts, { Expression, Context }, SubgraphCtx))
+	{
+		if (CurrentOutputIndex >= SubgraphCtx->NumOutputs)
+		{
+			// Subgraph scope exists but output index is out of range, stale connection.
+			// Builder-level resolution: no value slot to flow a deferred error through, so
+			// report unconditionally in every profile, like the cycle error below.
+			Graph.Frontend->AddError(Graph.Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex));
+			break;
+		}
+		const FMaterialSubgraphContext::FOutput& OutputMapping = SubgraphCtx->Outputs[CurrentOutputIndex];
+		if (!OutputMapping.Expression)
+		{
+			break;
+		}
+		Expression         = OutputMapping.Expression;
+		Output             = OutputMapping.Expression->GetOutput(OutputMapping.OutputIndex);
+		Context            = OutputMapping.Context;
+		CurrentOutputIndex = OutputMapping.OutputIndex;
+	}
+
+	// Only an on-demand expression chooses which inputs it reads, so only it can build a variant or a single output.
+	// Any other expression's default build serves every request.
+	uint64 ProducerVariant = 0;
+	int32 ProducerRequestedOutput = INDEX_NONE;
+	if ((Variant != 0 || !Graph.PerOutputExpressions.IsEmpty()) && Expression->GetBuildParams().bOnDemandInputRequest)
+	{
+		ProducerVariant = Variant;
+		if (Graph.PerOutputExpressions.Contains(Expression))
+		{
+			ProducerRequestedOutput = CurrentOutputIndex;
+		}
+	}
+
+	const FMaterialGraph::FExpressionKey Key{ Expression, Context, ProducerVariant, ProducerRequestedOutput };
+	switch (PushDependencyOnStack(Graph, Key))
+	{
+		case EPushResult::Cycle:
+			if (TryBreakLoop(Graph, Key))
+			{
+				return {};
+			}
+			Graph.Frontend->AddError(Graph.Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Graph, Key)));
+			return MIR::FInvalid::Get();
+
+		case EPushResult::Built:
+		{
+			const FMaterialGraph::FOutputKey OutputKey = MakeOutputKey(Output, Key);
+			MIR::FValue** ValuePtr = Graph.OutputValues.Find(OutputKey);
+			MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
+
+			if (Input && ValuePtr && Graph.Frontend->IsCollectingInsights() && !Graph.PerOutputExpressions.IsEmpty())
+			{
+				Graph.BuiltInputValues.Add(Input, *ValuePtr);
+			}
+
+			if (Input && Graph.Emitter.IsCompatibilityMode())
+			{
+				Value = ApplyLegacyComponentMask(Graph, Input, OutputKey, Value);
+			}
+
+			return Value;
+		}
+
+		default:
+			return {};
+	}
+}
+
 TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput* Input, uint64 Variant)
 {
 	if (bRestartTraversal)
@@ -459,12 +580,10 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 	}
 
 	UMaterialExpression* Expression = Input->Expression;
-	int32 CurrentOutputIndex = Input->GetConnectedOutputIndex();
-	FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
-	FMaterialSubgraphContext* Context = Current.Context;
+	const int32 OutputIndex = Input->GetConnectedOutputIndex();
 
 	// A function call whose function failed to load has no outputs, so the stale link would silently read as unconnected.
-	if (!Output && Expression->GetOutputs().IsEmpty())
+	if (!Expression->GetOutput(OutputIndex) && Expression->GetOutputs().IsEmpty())
 	{
 		FString Message = FString::Printf(TEXT("Input is connected to '%s', which has no outputs (Missing Material Function?)."), *Expression->GetName());
 		MaterialTranslation::AppendMissingPackageDependencies(Expression, Message);
@@ -472,79 +591,10 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 		return Error;
 	}
 
-	// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
-	// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
-	FMaterialSubgraphContext* SubgraphCtx;
-	while (MIR::Find(SubgraphContexts, { Expression, Context }, SubgraphCtx))
-	{
-		if (CurrentOutputIndex >= SubgraphCtx->NumOutputs)
-		{
-			// Subgraph scope exists but output index is out of range, stale connection.
-			// Builder-level resolution: no value slot to flow a deferred error through, so
-			// report unconditionally in every profile, like the cycle error below.
-			Frontend->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex));
-			break;
-		}
-		const FMaterialSubgraphOutputMapping& OutputMapping = SubgraphCtx->Outputs[CurrentOutputIndex];
-		if (!OutputMapping.Expression)
-		{
-			break;
-		}
-		Expression         = OutputMapping.Expression;
-		Output             = OutputMapping.Expression->GetOutput(OutputMapping.OutputIndex);
-		Context            = SubgraphCtx;
-		CurrentOutputIndex = OutputMapping.OutputIndex;
-	}
-
-	// Only an on-demand expression chooses which inputs it reads, so only it can build a variant or a single output.
-	// Any other expression's default build serves every request.
-	uint64 ProducerVariant = 0;
-	int32 ProducerRequestedOutput = INDEX_NONE;
-	if ((Variant != 0 || !PerOutputExpressions.IsEmpty()) && Expression->GetBuildParams().bOnDemandInputRequest)
-	{
-		ProducerVariant = Variant;
-		if (PerOutputExpressions.Contains(Expression))
-		{
-			ProducerRequestedOutput = CurrentOutputIndex;
-		}
-	}
-
-	const FExpressionKey Key{ Expression, Context, ProducerVariant, ProducerRequestedOutput };
-	switch (PushDependencyOnStack(*this, Key))
-	{
-		case EPushResult::Cycle:
-			if (TryBreakLoop(*this, Key))
-			{
-				return {};
-			}
-			Frontend->AddError(Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(*this, Key)));
-			return MIR::FInvalid::Get();
-
-		case EPushResult::Built:
-		{
-			const FOutputKey OutputKey = MakeOutputKey(Output, Key);
-			MIR::FValue** ValuePtr = OutputValues.Find(OutputKey);
-			MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
-
-			if (ValuePtr && Frontend->IsCollectingInsights() && !PerOutputExpressions.IsEmpty())
-			{
-				BuiltInputValues.Add(Input, *ValuePtr);
-			}
-
-			if (Emitter.IsCompatibilityMode())
-			{
-				Value = ApplyLegacyComponentMask(*this, Input, OutputKey, Value);
-			}
-
-			return Value;
-		}
-
-		default:
-			return {};
-	}
+	return RequestOutputValue(*this, Expression, OutputIndex, Current.Context, Variant, Input);
 }
 
-void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
+void FMaterialGraph::DeclareSubgraph(const FMaterialSubgraphDeclaration& Declaration)
 {
 	// A subgraph is instantiated once per (expression, parent context) whatever builds of the expression request it. Once
 	// declared, RequestInputValue resolves through the scope to the inner expressions and never pushes the declaring
@@ -555,10 +605,93 @@ void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayVie
 		return;
 	}
 
-	FMaterialSubgraphContext* Ctx = CreateSubgraphContext(ContextAllocator, Current.Expression, Name, Current.Context, NumInputs, Outputs, ParameterOwner);
-	Ctx->Function = Function;
+	checkf(Declaration.OutputNestedScopes.IsEmpty() || Declaration.OutputNestedScopes.Num() == Declaration.Outputs.Num(),
+		TEXT("A subgraph declaration names the nested scope of %d outputs but has %d outputs."), Declaration.OutputNestedScopes.Num(), Declaration.Outputs.Num());
+
+	FMaterialSubgraphContext* Ctx = CreateSubgraphContext(ContextAllocator, Current.Expression, Current.Context, Declaration);
 	SubgraphContexts.Add({ Current.Expression, Current.Context }, Ctx);
-	Frontend->OnSubgraphContextCreated(Ctx, Current.Context, Current.Expression);
+	Frontend->OnSubgraphContextCreated(Ctx, Current.Context, Current.Expression, 0, Declaration.Name);
+
+	// The nested scopes share the declaring expression, so their position tells their insights apart.
+	TArray<FMaterialSubgraphContext*, TInlineAllocator<16>> NestedContexts;
+	NestedContexts.Reserve(Declaration.NestedScopes.Num());
+	for (int32 NestedIndex = 0; NestedIndex < Declaration.NestedScopes.Num(); ++NestedIndex)
+	{
+		const FMaterialSubgraphDeclaration& NestedDeclaration = Declaration.NestedScopes[NestedIndex];
+		checkf(NestedDeclaration.NestedScopes.IsEmpty() && NestedDeclaration.OutputNestedScopes.IsEmpty(),
+			TEXT("Nested subgraph scope %d ('%s') declares nested scopes of its own."), NestedIndex, *NestedDeclaration.Name.ToString());
+
+		FMaterialSubgraphContext* NestedCtx = CreateSubgraphContext(ContextAllocator, Current.Expression, Ctx, NestedDeclaration);
+		Frontend->OnSubgraphContextCreated(NestedCtx, Ctx, Current.Expression, NestedIndex + 1, NestedDeclaration.Name);
+		NestedContexts.Add(NestedCtx);
+	}
+
+	// Bind what refers to a nested scope, now that all of them exist.
+	for (int32 NestedIndex = 0; NestedIndex < NestedContexts.Num(); ++NestedIndex)
+	{
+		TConstArrayView<FMaterialSubgraphInput> NestedInputs = Declaration.NestedScopes[NestedIndex].Inputs;
+		for (int32 InputIndex = 0; InputIndex < NestedInputs.Num(); ++InputIndex)
+		{
+			const FMaterialSubgraphInput& NestedInput = NestedInputs[InputIndex];
+			if (NestedInput.NestedScope != INDEX_NONE)
+			{
+				checkf(NestedContexts.IsValidIndex(NestedInput.NestedScope),
+					TEXT("Input %d of nested subgraph scope %d reads nested scope %d, of %d."), InputIndex, NestedIndex, NestedInput.NestedScope, NestedContexts.Num());
+				checkf(NestedInput.NestedScopeOutputIndex >= 0,
+					TEXT("Input %d of nested subgraph scope %d reads output %d of nested scope %d."), InputIndex, NestedIndex, NestedInput.NestedScopeOutputIndex, NestedInput.NestedScope);
+				FMaterialSubgraphContext::FInput& ContextInput = NestedContexts[NestedIndex]->Inputs[InputIndex];
+				ContextInput.Connection = nullptr;
+				ContextInput.NestedScope = NestedContexts[NestedInput.NestedScope];
+				ContextInput.NestedScopeOutputIndex = NestedInput.NestedScopeOutputIndex;
+			}
+		}
+	}
+
+	for (int32 InputIndex = 0; InputIndex < Declaration.Inputs.Num(); ++InputIndex)
+	{
+		checkf(Declaration.Inputs[InputIndex].NestedScope == INDEX_NONE,
+			TEXT("Input %d of a subgraph scope reads nested scope %d, which only an input of a nested scope can."), InputIndex, Declaration.Inputs[InputIndex].NestedScope);
+	}
+
+	for (int32 OutputIndex = 0; OutputIndex < Declaration.OutputNestedScopes.Num(); ++OutputIndex)
+	{
+		const int32 OutputNestedScope = Declaration.OutputNestedScopes[OutputIndex];
+		if (OutputNestedScope != INDEX_NONE)
+		{
+			checkf(NestedContexts.IsValidIndex(OutputNestedScope),
+				TEXT("Output %d of a subgraph scope comes from nested scope %d, of %d."), OutputIndex, OutputNestedScope, NestedContexts.Num());
+			Ctx->Outputs[OutputIndex].Context = NestedContexts[OutputNestedScope];
+		}
+	}
+}
+
+void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
+{
+	// The inputs are the input pins of the expression. Those of a function call feed the function input expression of
+	// the same index, as the function call expression declares them itself.
+	const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Current.Expression);
+	TArray<FMaterialSubgraphInput, TInlineAllocator<16>> Inputs;
+	Inputs.SetNum(NumInputs);
+	for (int32 InputIndex = 0; InputIndex < NumInputs; ++InputIndex)
+	{
+		Inputs[InputIndex].Connection = Current.Expression->GetInput(InputIndex);
+		if (FunctionCall && FunctionCall->FunctionInputs.IsValidIndex(InputIndex))
+		{
+			Inputs[InputIndex].Reader = FunctionCall->FunctionInputs[InputIndex].ExpressionInput.Get();
+		}
+	}
+
+	FMaterialSubgraphDeclaration Declaration;
+	Declaration.Name = Name;
+	Declaration.Inputs = Inputs;
+	Declaration.Outputs = Outputs;
+	Declaration.ParameterOwner = ParameterOwner;
+	Declaration.Function = Function;
+	Declaration.OutputPrecision =
+		(Current.Expression->Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
+		(Current.Expression->Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
+		MIR::EPrecisionFlags::None;
+	DeclareSubgraph(Declaration);
 }
 
 FMaterialParameterInfo FMaterialGraph::GetCurrentParameterOwner() const
@@ -581,23 +714,50 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 		return nullptr; // Not inside a subgraph scope.
 	}
 
-	const FExpressionInput* SubgraphInput = SubgraphCtx->SubgraphExpression->GetInput(InputIndex);
-	if (!SubgraphInput)
+	if (InputIndex < 0 || InputIndex >= SubgraphCtx->NumInputs)
 	{
 		return nullptr; // Invalid index.
+	}
+
+	const FMaterialSubgraphContext::FInput& ContextInput = SubgraphCtx->Inputs[InputIndex];
+	const FExpressionInput* SubgraphInput = ContextInput.Connection;
+	if (!SubgraphInput && !ContextInput.NestedScope)
+	{
+		return nullptr; // Nothing feeds the input.
 	}
 
 	// Request the value in the parent scope, where errors and values the request emits belong too.
 	const FMaterialValueSource* InnerSource = Frontend->GetCurrentSource();
 	Current.Context = SubgraphCtx->Parent;
 	Frontend->SetCurrentSource(Frontend->FindOrAddSource(Current.Expression, SubgraphCtx->Parent));
-	TOptional<MIR::FValue*> Result = RequestInputValue(SubgraphInput, Variant);
+	TOptional<MIR::FValue*> Result;
+	if (FMaterialSubgraphContext* NestedScope = ContextInput.NestedScope)
+	{
+		if (bRestartTraversal)
+		{
+			// Nothing is requested while the traversal restarts, see RequestInputValue.
+		}
+		else if (ContextInput.NestedScopeOutputIndex < NestedScope->NumOutputs && NestedScope->Outputs[ContextInput.NestedScopeOutputIndex].Expression)
+		{
+			const FMaterialSubgraphContext::FOutput& NestedOutput = NestedScope->Outputs[ContextInput.NestedScopeOutputIndex];
+			Result = RequestOutputValue(*this, NestedOutput.Expression, NestedOutput.OutputIndex, NestedOutput.Context, Variant, nullptr);
+		}
+		else
+		{
+			MIR::FValue* Error = Emitter.Errorf(TEXT("Input is connected to output %d of '%s', which it does not have."), ContextInput.NestedScopeOutputIndex, *NestedScope->Name.ToString());
+			Result = Error;
+		}
+	}
+	else
+	{
+		Result = RequestInputValue(SubgraphInput, Variant);
+	}
 	Frontend->SetCurrentSource(InnerSource);
 	Current.Context = SubgraphCtx;
 
 	// Push a parent-side connection insight so the edge into the subgraph expression gets colored.
 	// Only for top-level subgraphs (parent is root), and only once per input (tracked via bitfield).
-	if (SubgraphCtx->Parent == RootContext && Result.IsSet() && Result.GetValue() && SubgraphInput->Expression)
+	if (SubgraphCtx->Parent == RootContext && SubgraphInput && Result.IsSet() && Result.GetValue() && SubgraphInput->Expression)
 	{
 		// Test and set the bit for this input to avoid pushing duplicate insights
 		// when multiple inner expressions consume the same subgraph input.

@@ -14,6 +14,7 @@
 class UMaterialExpression;
 class UObject;
 struct FExpressionInput;
+struct FMaterialModuleParams;
 
 namespace MaterialTranslation
 {
@@ -33,6 +34,11 @@ void RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Pr
 
 // The feature level a Feature Level Switch selects on ShaderPlatform: its parent's for a preview platform.
 ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+// Brings the function call expressions nested in the layer and blend functions of the material up to date with the
+// functions they call, as the layers expression builds those functions without a call expression of its own that would.
+// Call it before the expression graph is built. Off the game thread it runs the update there and waits for it.
+void UpdateMaterialLayerFunctions(const FMaterialModuleParams& Params);
 
 // The shading path a Shading Path Switch selects on ShaderPlatform.
 ERHIShadingPath::Type GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);

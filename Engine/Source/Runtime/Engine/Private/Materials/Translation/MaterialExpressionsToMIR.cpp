@@ -9,6 +9,7 @@
 #include "Engine/SpecularProfile.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/ToonProfile.h"
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
@@ -285,6 +286,7 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/MaterialGraph.h"
 #include "MaterialShared.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRExtern.h"
@@ -428,6 +430,21 @@ bool UMaterialExpressionError::IsResultMaterialAttributes(int32 OutputIndex, TMa
 	return Type == EMaterialExpressionErrorType::MaterialAttributes;
 }
 
+static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
+{
+	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
+
+	static const MIR::EPrecisionFlags PrecisionLookup[3] =
+	{
+		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
+		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
+		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
+	};
+
+	check((uint8)Precision < 3);
+	return  PrecisionLookup[(uint8)Precision];
+}
+
 void UMaterialExpressionMaterialFunctionCall::Build(FMaterialEmitter& Em)
 {
 	if (!MaterialFunction)
@@ -442,42 +459,117 @@ void UMaterialExpressionMaterialFunctionCall::Build(FMaterialEmitter& Em)
 		return;
 	}
 
+	// Each input pin feeds the function input expression of the same index.
+	MIR::TTemporaryArray<FMaterialSubgraphInput> Inputs{ FunctionInputs.Num() };
+	for (int32 i = 0; i < FunctionInputs.Num(); ++i)
+	{
+		Inputs[i] = FMaterialSubgraphInput{};
+		Inputs[i].Connection = &FunctionInputs[i].Input;
+		Inputs[i].Reader = FunctionInputs[i].ExpressionInput.Get();
+	}
+
 	MIR::TTemporaryArray<FMaterialSubgraphOutputMapping> OutputMappings{ FunctionOutputs.Num() };
 	for (int i = 0; i < FunctionOutputs.Num(); ++i)
 	{
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
+
 	// Pass FunctionParameterInfo so that material parameters inside layer/blend functions are scoped with
 	// {Name, LayerParameter/BlendParameter, Index}.
-	Em.Subgraph(MaterialFunction->GetFName(), FunctionInputs.Num(), OutputMappings, FunctionParameterInfo, MaterialFunction);
+	FMaterialSubgraphDeclaration Declaration;
+	Declaration.Name = MaterialFunction->GetFName();
+	Declaration.Inputs = Inputs;
+	Declaration.Outputs = OutputMappings;
+	Declaration.ParameterOwner = FunctionParameterInfo;
+	Declaration.Function = MaterialFunction;
+	Declaration.OutputPrecision = GetPrecisionFlags(Precision);
+	Em.Subgraph(Declaration);
 }
 
-// Owns the transient material function call instances that realize the layer/blend chain.
-// TStrongObjectPtr keeps them GC-alive; the array is freed when BuildUserData is destroyed at end of build.
+// Present in the build user data once the layers expression of the material has been built, as only one is allowed.
 struct FMaterialLayersTranslationState
 {
-	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
-	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
 };
 
-// Passes the ReadOnly pin to the read-only input of InOutCaller, if it has one. Returns the error when it has one and the pin is not active, else null.
-static MIR::FValueRef WireMaterialLayerReadOnlyInput(UMaterialExpressionMaterialAttributeLayers const& InSelf, UMaterialExpressionMaterialFunctionCall& InOutCaller, MIR::FEmitter& InOutEm)
+// The scope an active layer or blend of a layer stack builds in.
+struct FMaterialLayerScope
 {
-	FFunctionExpressionInput* ReadOnlyInput = UE::MaterialLayers::FindReadOnlyInput(InOutCaller.FunctionInputs);
+	// The inputs and outputs of the layer or blend function, as a call of it would list them.
+	TArray<FFunctionExpressionInput> FunctionInputs;
+	TArray<FFunctionExpressionOutput> FunctionOutputs;
+
+	// What Declaration views. Inputs is parallel to FunctionInputs.
+	TArray<FMaterialSubgraphInput> Inputs;
+	TArray<FMaterialSubgraphOutputMapping> Outputs;
+
+	FMaterialSubgraphDeclaration Declaration;
+};
+
+// Fills the scope of a layer or blend function: one input per function input, read by its function input expression and
+// fed by nothing yet, and one output per function output.
+static void InitializeMaterialLayerScope(FMaterialLayerScope& OutScope, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation, int32 InIndex)
+{
+	InFunction->GetInputsAndOutputs(OutScope.FunctionInputs, OutScope.FunctionOutputs);
+
+	OutScope.Inputs.SetNum(OutScope.FunctionInputs.Num());
+	for (int32 InputIndex = 0; InputIndex < OutScope.FunctionInputs.Num(); ++InputIndex)
+	{
+		OutScope.Inputs[InputIndex].Reader = OutScope.FunctionInputs[InputIndex].ExpressionInput.Get();
+	}
+
+	OutScope.Outputs.Reserve(OutScope.FunctionOutputs.Num());
+	for (const FFunctionExpressionOutput& FunctionOutput : OutScope.FunctionOutputs)
+	{
+		// A function output expression has a single bypass output.
+		OutScope.Outputs.Add({ FunctionOutput.ExpressionOutput.Get(), 0 });
+	}
+
+	// The parameter owner scopes the material parameters inside the function with {Name, LayerParameter/BlendParameter, Index}.
+	OutScope.Declaration.Name = InFunction->GetFName();
+	OutScope.Declaration.ParameterOwner.Association = InAssociation;
+	OutScope.Declaration.ParameterOwner.Index = InIndex;
+	OutScope.Declaration.Function = InFunction;
+}
+
+// Returns the input of InOutScope that feeds InFunctionInput, one of its function inputs.
+static FMaterialSubgraphInput& GetMaterialLayerScopeInput(FMaterialLayerScope& InOutScope, const FFunctionExpressionInput* InFunctionInput)
+{
+	return InOutScope.Inputs[UE_PTRDIFF_TO_INT32(InFunctionInput - InOutScope.FunctionInputs.GetData())];
+}
+
+// Passes the ReadOnly pin to the read-only input of InOutScope, if it has one. Returns the error when it has one and the pin is not active, else null.
+static MIR::FValueRef ConnectMaterialLayerReadOnlyInput(UMaterialExpressionMaterialAttributeLayers const& InSelf, FMaterialLayerScope& InOutScope, MIR::FEmitter& InOutEm)
+{
+	FFunctionExpressionInput* ReadOnlyInput = UE::MaterialLayers::FindReadOnlyInput(InOutScope.FunctionInputs);
 	if (!ReadOnlyInput)
 	{
 		return {};
 	}
 	if (!InSelf.IsReadOnlyInputActive())
 	{
-		return InOutEm.Errorf(TEXT("MaterialAttributeLayers: %s declares a ReadOnly input, but the ReadOnly pin of the layers node is not connected."), *InOutCaller.MaterialFunction->GetName());
+		return InOutEm.Errorf(TEXT("MaterialAttributeLayers: %s declares a ReadOnly input, but the ReadOnly pin of the layers node is not connected."), *InOutScope.Declaration.Function->GetName());
 	}
-	ReadOnlyInput->Input = InSelf.ReadOnly;
+	GetMaterialLayerScopeInput(InOutScope, ReadOnlyInput).Connection = &InSelf.ReadOnly;
 	return {};
 }
 
-static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLayers& Self, FMaterialEmitter& Em)
+// Feeds the Bottom and Top payload inputs of the blend scope InBlendScope from the first output of the scopes InBottomScope and InTopScope.
+static void ConnectMaterialLayerBlendInputs(TArrayView<FMaterialLayerScope> InOutScopes, int32 InBlendScope, int32 InBottomScope, int32 InTopScope)
+{
+	FMaterialLayerScope& BlendScope = InOutScopes[InBlendScope];
+	UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(MakeArrayView(BlendScope.FunctionInputs));
+	if (Slots.Bottom)
+	{
+		GetMaterialLayerScopeInput(BlendScope, Slots.Bottom).NestedScope = InBottomScope;
+	}
+	if (Slots.Top)
+	{
+		GetMaterialLayerScopeInput(BlendScope, Slots.Top).NestedScope = InTopScope;
+	}
+}
+
+void UMaterialExpressionMaterialAttributeLayers::Build(FMaterialEmitter& Em)
 {
 	// The layer stack belongs to the material: inside a material function, the Input and ReadOnly pins would not read
 	// what the function is called with.
@@ -492,12 +584,12 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		UE_MIR_ERROR(Em, TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
 	}
 
-	FMaterialLayersTranslationState* State = Em.BuildUserData().SetNew<FMaterialLayersTranslationState>();
+	Em.BuildUserData().SetNew<FMaterialLayersTranslationState>();
 
 	// Resolve effective layer stack: instance override from the static parameter set, else the expression's defaults.
 	// When an override is present, also stash a copy keyed by FMaterialLayersFunctions for later feedback to FMaterialResource.
 	const FStaticParameterSet* StaticParameters = Em.GetStaticParameterSet();
-	const FMaterialLayersFunctions* EffectiveLayers = &Self.DefaultLayers;
+	const FMaterialLayersFunctions* EffectiveLayers = &DefaultLayers;
 	{
 		FMaterialLayersFunctions OverrideLayers;
 		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
@@ -508,13 +600,17 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
 
 	TArray<FString> ValidationErrors;
-	if (!Self.ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true, &ValidationErrors))
+	if (!ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true, &ValidationErrors))
 	{
 		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: %s"), ValidationErrors.IsEmpty() ? TEXT("invalid layer configuration.") : *ValidationErrors[0]);
 	}
 
-	// Build transient layer callers in build-scoped storage.
-	int32 NumLocalActiveLayerCallers = 0;
+	// The scopes of the active layers and blends, nested in the scope of this expression.
+	TArray<FMaterialLayerScope> Scopes;
+	Scopes.Reserve(EffectiveLayers->Layers.Num() + EffectiveLayers->Blends.Num());
+
+	// The scope of each active layer, as an index in Scopes.
+	TArray<int32, TInlineAllocator<8>> LayerScopes;
 	for (int32 LayerIndex = 0; LayerIndex < EffectiveLayers->Layers.Num(); ++LayerIndex)
 	{
 		if (!EffectiveLayers->Layers[LayerIndex] || !LayerStates[LayerIndex])
@@ -522,30 +618,21 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 			continue;
 		}
 
-		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
-		Caller->MaterialFunction = EffectiveLayers->Layers[LayerIndex];
-		Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
-		Caller->FunctionParameterInfo.Index = LayerIndex;
-		EffectiveLayers->Layers[LayerIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
-		for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
-		{
-			Caller->Outputs.Add(FunctionOutput.Output);
-		}
-		// Wire the layers expression Input pin into the layer caller's payload input (base material attributes).
-		FFunctionExpressionInput* PayloadInput = UE::MaterialLayers::FindLayerPayloadInput(Caller->FunctionInputs);
-		if (PayloadInput && Self.Input.GetTracedInput().Expression)
-		{
-			PayloadInput->Input = Self.Input;
-		}
-		UE_MIR_CHECK(Em, WireMaterialLayerReadOnlyInput(Self, *Caller, Em));
-		Caller->UpdateFromFunctionResource();
+		LayerScopes.Add(Scopes.Num());
+		FMaterialLayerScope& Scope = Scopes.AddDefaulted_GetRef();
+		InitializeMaterialLayerScope(Scope, EffectiveLayers->Layers[LayerIndex], EMaterialParameterAssociation::LayerParameter, LayerIndex);
 
-		State->LayerCallers.Emplace(Caller);
-		++NumLocalActiveLayerCallers;
+		// Pass the layers expression Input pin to the layer's payload input (base material attributes).
+		FFunctionExpressionInput* PayloadInput = UE::MaterialLayers::FindLayerPayloadInput(Scope.FunctionInputs);
+		if (PayloadInput && Input.GetTracedInput().Expression)
+		{
+			GetMaterialLayerScopeInput(Scope, PayloadInput).Connection = &Input;
+		}
+		UE_MIR_CHECK(Em, ConnectMaterialLayerReadOnlyInput(*this, Scope, Em));
 	}
 
-	// Build transient blend callers. Null blend functions are kept as empty entries (opaque layers).
-	int32 NumLocalActiveBlendCallers = 0;
+	// The scope of the blend of each active layer above the first, INDEX_NONE for a null blend function (an opaque layer).
+	TArray<int32, TInlineAllocator<8>> BlendScopes;
 	for (int32 BlendIndex = 0; BlendIndex < EffectiveLayers->Blends.Num(); ++BlendIndex)
 	{
 		const int32 LayerIndex = BlendIndex + 1;
@@ -554,79 +641,66 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 			continue;
 		}
 
-		UMaterialExpressionMaterialFunctionCall* Caller = NewObject<UMaterialExpressionMaterialFunctionCall>();
-		if (EffectiveLayers->Blends[BlendIndex])
+		if (!EffectiveLayers->Blends[BlendIndex])
 		{
-			Caller->MaterialFunction = EffectiveLayers->Blends[BlendIndex];
-			Caller->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
-			Caller->FunctionParameterInfo.Index = BlendIndex;
-			EffectiveLayers->Blends[BlendIndex]->GetInputsAndOutputs(Caller->FunctionInputs, Caller->FunctionOutputs);
-			for (FFunctionExpressionOutput& FunctionOutput : Caller->FunctionOutputs)
-			{
-				Caller->Outputs.Add(FunctionOutput.Output);
-			}
-			UE_MIR_CHECK(Em, WireMaterialLayerReadOnlyInput(Self, *Caller, Em));
-			Caller->UpdateFromFunctionResource();
+			BlendScopes.Add(INDEX_NONE);
+			continue;
 		}
 
-		State->BlendCallers.Emplace(Caller);
-		++NumLocalActiveBlendCallers;
+		BlendScopes.Add(Scopes.Num());
+		FMaterialLayerScope& Scope = Scopes.AddDefaulted_GetRef();
+		InitializeMaterialLayerScope(Scope, EffectiveLayers->Blends[BlendIndex], EMaterialParameterAssociation::BlendParameter, BlendIndex);
+		UE_MIR_CHECK(Em, ConnectMaterialLayerReadOnlyInput(*this, Scope, Em));
 	}
 
 	// Connect blend inputs so each blend mixes (previous result, current layer).
-	if (NumLocalActiveLayerCallers >= 2 && NumLocalActiveBlendCallers >= 1)
+	if (LayerScopes.Num() >= 2 && BlendScopes.Num() >= 1)
 	{
-		UMaterialExpressionMaterialFunctionCall* Blend0 = State->BlendCallers[0].Get();
-		if (Blend0->MaterialFunction)
+		if (BlendScopes[0] != INDEX_NONE)
 		{
-			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(Blend0);
-			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, State->LayerCallers[0].Get()); }
-			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[1].Get()); }
+			ConnectMaterialLayerBlendInputs(Scopes, BlendScopes[0], LayerScopes[0], LayerScopes[1]);
 		}
 
-		for (int32 LayerIndex = 2; LayerIndex < NumLocalActiveLayerCallers; ++LayerIndex)
+		for (int32 LayerIndex = 2; LayerIndex < LayerScopes.Num(); ++LayerIndex)
 		{
-			UMaterialExpressionMaterialFunctionCall* CurrentBlend = State->BlendCallers[LayerIndex - 1].Get();
-			if (!CurrentBlend->MaterialFunction)
+			const int32 CurrentBlend = BlendScopes[LayerIndex - 1];
+			if (CurrentBlend == INDEX_NONE)
 			{
 				continue;
 			}
 
 			// Active blend input is previous blend, or the direct layer if previous was opaque.
-			UMaterialExpressionMaterialFunctionCall* PrevBlend = State->BlendCallers[LayerIndex - 2].Get();
-			UMaterialExpressionMaterialFunctionCall* BlendInput = PrevBlend->MaterialFunction ? PrevBlend : State->LayerCallers[LayerIndex - 1].Get();
-
-			UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs Slots = UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(CurrentBlend);
-			if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, BlendInput); }
-			if (Slots.Top) { Slots.Top->Input.Connect(0, State->LayerCallers[LayerIndex].Get()); }
+			const int32 PrevBlend = BlendScopes[LayerIndex - 2];
+			const int32 BlendInput = PrevBlend != INDEX_NONE ? PrevBlend : LayerScopes[LayerIndex - 1];
+			ConnectMaterialLayerBlendInputs(Scopes, CurrentBlend, BlendInput, LayerScopes[LayerIndex]);
 		}
 	}
 
 	// The top active layer decides the final material attributes: its blend when it has one,
 	// else the layer itself, which is then opaque and hides every layer below it.
-	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
-	if (NumLocalActiveBlendCallers > 0 && State->BlendCallers.Last()->MaterialFunction)
+	int32 TerminalScope = INDEX_NONE;
+	if (!BlendScopes.IsEmpty() && BlendScopes.Last() != INDEX_NONE)
 	{
-		TerminalCaller = State->BlendCallers.Last().Get();
+		TerminalScope = BlendScopes.Last();
 	}
-	else if (NumLocalActiveLayerCallers > 0)
+	else if (!LayerScopes.IsEmpty())
 	{
-		TerminalCaller = State->LayerCallers.Last().Get();
+		TerminalScope = LayerScopes.Last();
 	}
 
-	if (!TerminalCaller)
+	if (TerminalScope == INDEX_NONE)
 	{
 		// No active layers: pass through the Input pin.
-		FValueRef InputValue = Em.TryInput(&Self.Input);
+		FValueRef InputValue = Em.TryInput(&Input);
 		UE_MIR_CHECK(Em, InputValue);
-		if (!Self.PayloadAggregate)
+		if (!PayloadAggregate)
 		{
 			Em.Output(0, InputValue ? InputValue : Em.DefaultMaterialAttributes());
 			return;
 		}
 
 		FValueRef Error;
-		MIR::FAggregate const* MIRPayloadAggregate = Em.DeclareMaterialAggregate(Self.PayloadAggregate, Error);
+		MIR::FAggregate const* MIRPayloadAggregate = Em.DeclareMaterialAggregate(PayloadAggregate, Error);
 		UE_MIR_CHECK(Em, Error);
 		FValueRef OutputValue = InputValue ? Em.CheckIsAggregate(InputValue, MIRPayloadAggregate) : Em.Aggregate(MIRPayloadAggregate);
 		UE_MIR_CHECK(Em, OutputValue);
@@ -634,26 +708,96 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		return;
 	}
 
-	// Declare this expression as a subgraph whose single output maps to the terminal caller's first output.
-	// NumInputs = 0 because the Input pin is already wired into the first layer caller above.
-	FMaterialSubgraphOutputMapping OutputMapping = {
-		.Expression = TerminalCaller,
-	};
-	Em.Subgraph(NAME_None, 0, { &OutputMapping, 1 });
+	if (Scopes[TerminalScope].Outputs.IsEmpty())
+	{
+		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: %s has no outputs."), *Scopes[TerminalScope].Declaration.Function->GetName());
+	}
+
+	TArray<FMaterialSubgraphDeclaration, TInlineAllocator<16>> NestedDeclarations;
+	NestedDeclarations.Reserve(Scopes.Num());
+	for (FMaterialLayerScope& Scope : Scopes)
+	{
+		Scope.Declaration.Inputs = Scope.Inputs;
+		Scope.Declaration.Outputs = Scope.Outputs;
+		NestedDeclarations.Add(Scope.Declaration);
+	}
+
+	// Declare this expression as a subgraph with the layer and blend scopes nested in it. It has no inputs, as the layer
+	// scopes read the Input and ReadOnly pins themselves, and its single output is the first output of the terminal scope.
+	FMaterialSubgraphDeclaration Declaration;
+	Declaration.Outputs = MakeArrayView(&Scopes[TerminalScope].Outputs[0], 1);
+	Declaration.OutputNestedScopes = MakeArrayView(&TerminalScope, 1);
+	Declaration.NestedScopes = NestedDeclarations;
+	Em.Subgraph(Declaration);
 }
 
-void UMaterialExpressionMaterialAttributeLayers::Build(FMaterialEmitter& Em)
+void MaterialTranslation::UpdateMaterialLayerFunctions(const FMaterialModuleParams& Params)
 {
-	// NewObject + TStrongObjectPtr in the body below are not safe off the game thread.
-	if (IsInGameThread())
+	// The stack the layers expression builds is the override of the static parameter set, else its defaults, which the
+	// cached expression data of the material holds.
+	FMaterialLayersFunctions OverrideLayers;
+	TConstArrayView<TObjectPtr<UMaterialFunctionInterface>> Layers;
+	TConstArrayView<TObjectPtr<UMaterialFunctionInterface>> Blends;
+	TConstArrayView<bool> LayerStates;
+	if (Params.StaticParameters && Params.StaticParameters->GetMaterialLayers(OverrideLayers))
 	{
-		BuildMaterialAttributeLayers(*this, Em);
+		Layers = OverrideLayers.Layers;
+		Blends = OverrideLayers.Blends;
+		LayerStates = OverrideLayers.EditorOnly.LayerStates;
 	}
 	else
 	{
-		FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[this, &Em]() { BuildMaterialAttributeLayers(*this, Em); },
-			TStatId(), nullptr, ENamedThreads::GameThread);
+		const FMaterialCachedExpressionData& CachedExpressionData = Params.MaterialInterface->GetCachedExpressionData();
+		if (!CachedExpressionData.bHasMaterialLayers)
+		{
+			return;
+		}
+		Layers = CachedExpressionData.MaterialLayers.Layers;
+		Blends = CachedExpressionData.MaterialLayers.Blends;
+		if (CachedExpressionData.EditorOnlyData)
+		{
+			LayerStates = CachedExpressionData.EditorOnlyData->MaterialLayers.LayerStates;
+		}
+	}
+
+	// The functions the layers expression builds: those of the layers that have one and are enabled, and of the blends
+	// onto those layers. A layer with no recorded state counts as enabled.
+	TArray<UMaterialFunctionInterface*, TInlineAllocator<16>> Functions;
+	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+	{
+		if (!Layers[LayerIndex] || (LayerStates.IsValidIndex(LayerIndex) && !LayerStates[LayerIndex]))
+		{
+			continue;
+		}
+		Functions.AddUnique(Layers[LayerIndex]);
+
+		const int32 BlendIndex = LayerIndex - 1;
+		if (Blends.IsValidIndex(BlendIndex) && Blends[BlendIndex])
+		{
+			Functions.AddUnique(Blends[BlendIndex]);
+		}
+	}
+	if (Functions.IsEmpty())
+	{
+		return;
+	}
+
+	auto UpdateFunctions = [&Functions]()
+	{
+		for (UMaterialFunctionInterface* Function : Functions)
+		{
+			Function->UpdateFromFunctionResource();
+		}
+	};
+
+	// The update can write function call expressions, which is only safe on the game thread.
+	if (IsInGameThread())
+	{
+		UpdateFunctions();
+	}
+	else
+	{
+		FGraphEventRef Task = FFunctionGraphTask::CreateAndDispatchWhenReady(UpdateFunctions, TStatId(), nullptr, ENamedThreads::GameThread);
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
 	}
 }
@@ -676,10 +820,11 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 	// aggregate below.
 	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes || InputType == FunctionInput_Aggregate ? Em.GetVariant() : 0;
 
-	// When inside a function call, find our input index and fetch the caller-provided value.
-	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
+	// When inside the scope of a function (a function call, or a layer or blend of a layer stack), find our input index
+	// and fetch the value the scope provides.
+	if (const UMaterialFunctionInterface* SubgraphFunction = Em.GetSubgraphFunction())
 	{
-		int32 InputIndex = Call->FunctionInputs.IndexOfByPredicate([this](const FFunctionExpressionInput& FI) { return FI.ExpressionInput.Get() == this; });
+		const int32 InputIndex = Em.FindSubgraphInput(this);
 		if (InputIndex != INDEX_NONE)
 		{
 			// Fetch non-erroring; an unconnected input falls through to the Preview pin and then a type-appropriate default below (object types still error there).                                             
@@ -687,14 +832,14 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 			UE_MIR_CHECK(Em, OutputValue);
 
 			// Compatibility mode: like legacy, a connected caller pin with no value gives no value, not the preview.
-			if (Em.IsValueMissing(Call->GetInput(InputIndex), OutputValue))
+			if (!OutputValue && Em.IsCompatibilityMode() && Em.IsSubgraphInputConnected(InputIndex))
 			{
 				return;
 			}
 		}
 		else if (!Em.IsCompatibilityMode())
 		{
-			UE_MIR_ERROR(Em, TEXT("Function input '%s' not found in call '%s'."), *InputName.ToString(), Call->MaterialFunction ? *Call->MaterialFunction->GetName() : TEXT("<null>"));
+			UE_MIR_ERROR(Em, TEXT("Function input '%s' not found in call '%s'."), *InputName.ToString(), *SubgraphFunction->GetName());
 		}
 		else if (!bUsePreviewValueAsDefault && !Preview.GetTracedInput().Expression)
 		{
@@ -821,21 +966,6 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
-static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
-{
-	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
-
-	static const MIR::EPrecisionFlags PrecisionLookup[3] =
-	{
-		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
-		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
-		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
-	};
-
-	check((uint8)Precision < 3);
-	return  PrecisionLookup[(uint8)Precision];
-}
-
 void UMaterialExpressionFunctionOutput::Build(FMaterialEmitter& Em)
 {
 	MIR::FValueRef Value = Em.Input(&A);
@@ -853,14 +983,10 @@ void UMaterialExpressionFunctionOutput::Build(FMaterialEmitter& Em)
 		UE_MIR_CHECK(Em, Value);
 	}
 
-	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material.
-	// Pull the precision flags markup from there, and add a precision cast if present, so precision changes will only
+	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material,
+	// which passes it to the scope it declares. Add a precision cast if present, so precision changes will only
 	// affect the given instance of the material function output, and not all usages.
-	MIR::EPrecisionFlags CallPrecision = MIR::EPrecisionFlags::None;
-	if (UMaterialExpression* CallExpr = Em.GetSubgraphExpression())
-	{
-		CallPrecision = GetPrecisionFlags(CallExpr->Precision);
-	}
+	const MIR::EPrecisionFlags CallPrecision = Em.GetSubgraphOutputPrecision();
 	if (CallPrecision != MIR::EPrecisionFlags::None && !Value->IsConstant() && !Value->HasFlags(MIR::EValueFlags::Uniform))
 	{
 		Value = Em.PrecisionCast(Value, CallPrecision);

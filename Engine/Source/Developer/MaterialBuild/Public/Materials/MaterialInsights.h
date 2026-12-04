@@ -71,6 +71,8 @@ struct FMaterialInsights
 	{
 		const FValueContextInsight* Parent{};            ///< Enclosing scope; null at the material root.
 		const UMaterialExpression* SubgraphExpression{}; ///< Expression that declared this scope, e.g. a function call expression.
+		int32 ScopeIndex{};                              ///< Tells apart the scopes one expression declares in the same enclosing scope, e.g. the layers of a layer stack.
+		FName ScopeName{};                               ///< Label of the scope, e.g. the name of the material function it builds.
 	};
 
 	/**

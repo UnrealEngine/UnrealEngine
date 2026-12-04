@@ -583,6 +583,11 @@ void FMaterialEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FMateria
 	Graph->DeclareSubgraph(Name, NumInputs, Outputs, ParameterOwner, Function);
 }
 
+void FMaterialEmitter::Subgraph(const FMaterialSubgraphDeclaration& Declaration)
+{
+	Graph->DeclareSubgraph(Declaration);
+}
+
 MIR::FValueRef FMaterialEmitter::TrySubgraphInput(int32 InputIndex)
 {
 	return TrySubgraphInput(InputIndex, GetVariant());
@@ -601,6 +606,41 @@ MIR::FValueRef FMaterialEmitter::SubgraphInput(int32 InputIndex)
 		return Value.To(Errorf(TEXT("Missing subgraph input %d."), InputIndex));
 	}
 	return Value;
+}
+
+int32 FMaterialEmitter::FindSubgraphInput(const UMaterialExpression* Reader) const
+{
+	const FMaterialSubgraphContext* Context = Graph->Current.Context;
+	for (int32 InputIndex = 0; InputIndex < Context->NumInputs; ++InputIndex)
+	{
+		if (Context->Inputs[InputIndex].Reader == Reader)
+		{
+			return InputIndex;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool FMaterialEmitter::IsSubgraphInputConnected(int32 InputIndex) const
+{
+	const FMaterialSubgraphContext* Context = Graph->Current.Context;
+	if (InputIndex < 0 || InputIndex >= Context->NumInputs)
+	{
+		return false;
+	}
+	const FMaterialSubgraphContext::FInput& Input = Context->Inputs[InputIndex];
+	return Input.NestedScope || IsInputConnected(Input.Connection);
+}
+
+const UMaterialFunctionInterface* FMaterialEmitter::GetSubgraphFunction() const
+{
+	const FMaterialSubgraphContext* Context = Graph->Current.Context;
+	return Context->SubgraphExpression ? Context->Function : nullptr;
+}
+
+MIR::EPrecisionFlags FMaterialEmitter::GetSubgraphOutputPrecision() const
+{
+	return Graph->Current.Context->OutputPrecision;
 }
 
 UMaterialExpression* FMaterialEmitter::GetSubgraphExpression() const

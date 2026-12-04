@@ -49,6 +49,7 @@
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#include "Materials/Translation/Utility.h"
 #include "MaterialShared.h"
 #include "Math/Color.h"
 #include "MIR/MIRDebug.h"
@@ -961,6 +962,10 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 // on each expression, then emits the material outputs. Returns whether the module is still valid.
 static bool BuildMaterialModule(FTranslation& T)
 {
+	// The layers expression builds the layer and blend functions without function call expressions of its own, so the
+	// call expressions nested in those functions are refreshed here.
+	MaterialTranslation::UpdateMaterialLayerFunctions(T.Params);
+
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
@@ -1282,6 +1287,12 @@ static FString DescribeValueOrigin(const FMaterialInsights::FValueOriginInsight&
 		Out.Append(TEXT("     | "));
 		if (Context->SubgraphExpression)
 		{
+			// The scopes an expression nests in its own, such as the layers and blends of a layer stack, share its
+			// expression, so they are told apart by their label.
+			if (Context->ScopeIndex != 0)
+			{
+				Out.Appendf(TEXT("\"%s\" in "), *Context->ScopeName.ToString());
+			}
 			AppendExpressionDescription(Context->SubgraphExpression, Out);
 		}
 		else

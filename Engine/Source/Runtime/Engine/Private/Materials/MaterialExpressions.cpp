@@ -7641,11 +7641,12 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 
 UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend)
 {
+	return Blend ? ResolveBlendCallerMAInputs(MakeArrayView(Blend->FunctionInputs)) : FBlendCallerMAInputs{};
+}
+
+UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(TArrayView<FFunctionExpressionInput> BlendFunctionInputs)
+{
 	FBlendCallerMAInputs Result;
-	if (!Blend)
-	{
-		return Result;
-	}
 
 	// Bottom and Top carry the payload, MaterialAttributes or an aggregate. The read-only input is never one of them.
 	auto IsPayloadInput = [](FFunctionExpressionInput const& InInput)
@@ -7659,7 +7660,7 @@ UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpres
 	};
 
 	// Pass 1: explicit BlendInputRelevance tags.
-	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	for (FFunctionExpressionInput& Input : BlendFunctionInputs)
 	{
 		if (!IsPayloadInput(Input))
 		{
@@ -7682,7 +7683,7 @@ UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpres
 	}
 
 	// Pass 2: positional fallback over payload inputs with General relevance.
-	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	for (FFunctionExpressionInput& Input : BlendFunctionInputs)
 	{
 		if (!IsPayloadInput(Input))
 		{

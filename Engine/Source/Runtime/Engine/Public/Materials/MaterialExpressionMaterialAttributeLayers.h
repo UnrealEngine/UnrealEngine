@@ -147,6 +147,9 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 
 	// Resolve the payload slots (MaterialAttributes or aggregate, never the read-only input) in a blend caller's FunctionInputs that should receive the Bottom and Top expressions.
 	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
+
+	// Same, for the function inputs of a blend function (UMaterialFunctionInterface::GetInputsAndOutputs).
+	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(TArrayView<FFunctionExpressionInput> BlendFunctionInputs);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
