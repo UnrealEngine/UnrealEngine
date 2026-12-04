@@ -970,6 +970,10 @@ TSharedPtr<SWidget> SBuildSelectionBeta::OnGetBuildGroupContextMenuContent() con
 }
 
 
+// Defined out of line so the TUniquePtr<FUProjectDictionary> members need the complete type only in this file.
+SBuildSelectionBeta::SBuildSelectionBeta() = default;
+SBuildSelectionBeta::~SBuildSelectionBeta() = default;
+
 void SBuildSelectionBeta::Construct(const FArguments& InArgs)
 {
 	using namespace UE::BuildSelection::Internal;

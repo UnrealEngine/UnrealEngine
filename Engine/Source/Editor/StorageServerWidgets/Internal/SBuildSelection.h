@@ -73,6 +73,9 @@ class SBuildSelection : public SCompoundWidget
 		bool bIsPreflight;
 	};
 
+	UE_API SBuildSelection();
+	UE_API virtual ~SBuildSelection();
+
 	UE_API void Construct(const FArguments& InArgs);
 
 	enum class EBuildArtifactAction

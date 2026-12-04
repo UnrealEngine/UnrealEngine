@@ -107,6 +107,10 @@ TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnow
 	return TPair<FRegexPattern, FKnownBuildType>(Pattern, FKnownBuildType{Type, InText, InDefaultSelectionOrdering});
 }
 
+// Defined out of line so the TUniquePtr<FUProjectDictionary> members need the complete type only in this file.
+SBuildSelection::SBuildSelection() = default;
+SBuildSelection::~SBuildSelection() = default;
+
 void SBuildSelection::Construct(const FArguments& InArgs)
 {
 	using namespace UE::BuildSelection::Internal;

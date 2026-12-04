@@ -50,6 +50,9 @@ public:
 	SLATE_ARGUMENT(bool, IsActive)
 	SLATE_END_ARGS()
 
+	UE_API SBuildSelectionBeta();
+	UE_API virtual ~SBuildSelectionBeta();
+
 	UE_API void Construct(const FArguments& InArgs);
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
