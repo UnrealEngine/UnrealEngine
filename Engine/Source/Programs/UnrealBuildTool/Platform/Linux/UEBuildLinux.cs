@@ -124,10 +124,12 @@ namespace UnrealBuildTool
 		public bool bPreservePSYM { get; set; } = false;
 
 		/// <summary>
-		/// Whether to generate 64-bit DWARF. 32-bit DWARF offsets limit each linked debug section to 4 GiB, which a large monolithic binary can exceed.
+		/// Whether to generate 64-bit DWARF. 32-bit DWARF offsets limit each linked debug section to 4 GiB, which a large binary can exceed.
+		/// On by default so that targets which need it (monolithic servers, the modular editor) still match the default targets and can share a build environment.
+		/// Turning it off in a shared build environment changes engine build products, so it still requires a unique build environment.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
-		public bool bUseDwarf64 { get; set; } = false;
+		public bool bUseDwarf64 { get; set; } = true;
 
 		/// <summary>
 		/// Turns on tuning of debug info for LLDB
