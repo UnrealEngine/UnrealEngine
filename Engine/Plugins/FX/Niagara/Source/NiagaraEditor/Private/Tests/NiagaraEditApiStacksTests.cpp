@@ -539,6 +539,69 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestEqual(TEXT("Told not to record its own, it joins the outer transaction"), Transactions->GetQueueLength(), 1);
 	});
 
+	It("Adds and removes Set Parameters entries, each in one undo step, and lists them on the module", [this]()
+	{
+		const float One = 1.0f;
+		const FLinearColor Red(1.0f, 0.0f, 0.0f, 1.0f);
+		FNiagaraApiAssignmentEntry Mass;
+		Mass.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")));
+		Mass.Value = FNiagaraApiLiteral(FNiagaraTypeDefinition::GetFloatDef(), FNiagaraVariant(&One, sizeof(One)));
+		FNiagaraApiAssignmentEntry Color;
+		Color.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")));
+		Color.Value = FNiagaraApiLiteral(FNiagaraTypeDefinition::GetColorDef(), FNiagaraVariant(&Red, sizeof(Red)));
+		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		FNiagaraApiModule Module = Stacks()->AddSetParameters(System.Get(), Update, { Mass }, -1);
+		TestTrue(TEXT("The record lists what the module writes"), Module.Targets.Num() == 1 && Module.Targets[0].Name == FName("Particles.Mass"));
+		TestTrue(TEXT("A module calling a script writes no targets"), Stacks()->GetModules(System.Get(), Update)[0].Targets.IsEmpty());
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "EntriesReady", "Set Parameters module added"));
+
+		TestNotRaised(TEXT("Adding an entry"), [this, &Module, &Update, &Color]() { Module = Stacks()->AddSetParametersEntry(System.Get(), Update, Module.Id, Color); });
+		TestTrue(TEXT("It is written after the others"), Module.Targets.Num() == 2 && Module.Targets[1].Name == FName("Particles.Color"));
+		const UNiagaraNodeAssignment* Node = Cast<UNiagaraNodeAssignment>(FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript));
+		TestTrue(TEXT("Holding the value given"), Node != nullptr && Node->NumTargets() == 2 && !Node->GetAssignmentDefaults()[1].IsEmpty());
+		TestEqual(TEXT("Adding is one undo step"), Transactions->GetQueueLength(), 1);
+
+		TestNotRaised(TEXT("Removing an entry"), [this, &Module, &Update, &Mass]() { Module = Stacks()->RemoveSetParametersEntry(System.Get(), Update, Module.Id, Mass.Target); });
+		TestTrue(TEXT("The others stay"), Module.Targets.Num() == 1 && Module.Targets[0].Name == FName("Particles.Color"));
+		TestEqual(TEXT("Removing is one undo step"), Transactions->GetQueueLength(), 2);
+
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo writes the removed entry again"), Stacks()->GetModule(System.Get(), Update, Module.Id).Targets.Num(), 2);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("And then drops the added one"), Stacks()->GetModule(System.Get(), Update, Module.Id).Targets.Num(), 1);
+
+		TestNotRaised(TEXT("Removing the last entry"), [this, &Module, &Update, &Mass]() { Module = Stacks()->RemoveSetParametersEntry(System.Get(), Update, Module.Id, Mass.Target); });
+		TestTrue(TEXT("Leaves an empty module in the stack"), Module.Targets.IsEmpty() && GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Module.Id.GetGuid()));
+	});
+
+	It("Refuses Set Parameters entries it cannot add or remove, changing nothing", [this]()
+	{
+		const float One = 1.0f;
+		FNiagaraApiAssignmentEntry Mass;
+		Mass.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")));
+		Mass.Value = FNiagaraApiLiteral(FNiagaraTypeDefinition::GetFloatDef(), FNiagaraVariant(&One, sizeof(One)));
+		FNiagaraApiAssignmentEntry FloatForColor = Mass;
+		FloatForColor.Target = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color")));
+		FNiagaraApiVariableDescriptor MassAsColor = Mass.Target;
+		MassAsColor.Type = FloatForColor.Target.Type;
+		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraApiScriptStack Spawn = FindStack(ENiagaraEditApiScriptUsage::EmitterSpawn);
+		const FNiagaraApiModule Module = Stacks()->AddSetParameters(System.Get(), Update, { Mass }, -1);
+		const FNiagaraApiModuleId ScriptModule = Stacks()->GetModules(System.Get(), Update)[0].Id;
+		const FNiagaraApiModuleId Inherited(InheritedModuleId);
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "RefusalsReady", "Set Parameters module added"));
+
+		TestRaised(TEXT("A parameter it writes already"), [this, &Update, &Module, &Mass]() { Stacks()->AddSetParametersEntry(System.Get(), Update, Module.Id, Mass); }, TEXT("already writes"));
+		TestRaised(TEXT("A value of another type"), [this, &Update, &Module, &FloatForColor]() { Stacks()->AddSetParametersEntry(System.Get(), Update, Module.Id, FloatForColor); }, TEXT("exactly the type"));
+		TestRaised(TEXT("A module calling a script"), [this, &Update, &ScriptModule, &FloatForColor]() { Stacks()->AddSetParametersEntry(System.Get(), Update, ScriptModule, FloatForColor); }, TEXT("calls a script"));
+		TestRaised(TEXT("Adding to an inherited module"), [this, &Spawn, &Inherited, &Mass]() { Stacks()->AddSetParametersEntry(System.Get(), Spawn, Inherited, Mass); }, TEXT("comes from the emitter's parent"));
+		TestRaised(TEXT("A target it does not write"), [this, &Update, &Module, &FloatForColor]() { Stacks()->RemoveSetParametersEntry(System.Get(), Update, Module.Id, FloatForColor.Target); }, TEXT("does not write"));
+		TestRaised(TEXT("A target of another type"), [this, &Update, &Module, &MassAsColor]() { Stacks()->RemoveSetParametersEntry(System.Get(), Update, Module.Id, MassAsColor); }, TEXT("writes 'Particles.Mass' as a"));
+		TestRaised(TEXT("Removing from an inherited module"), [this, &Spawn, &Inherited]() { Stacks()->RemoveSetParametersEntry(System.Get(), Spawn, Inherited, FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.InheritedValue")))); }, TEXT("comes from the emitter's parent"));
+		TestEqual(TEXT("The module still writes only its entry"), Stacks()->GetModule(System.Get(), Update, Module.Id).Targets.Num(), 1);
+		TestEqual(TEXT("Nor an undo step recorded"), Transactions->GetQueueLength(), 0);
+	});
+
 	It("Enables and disables a module in one undo step", [this]()
 	{
 		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);

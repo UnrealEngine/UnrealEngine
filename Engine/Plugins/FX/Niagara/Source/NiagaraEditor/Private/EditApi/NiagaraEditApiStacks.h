@@ -122,6 +122,10 @@ struct FNiagaraApiModule
 	/** Comes from the emitter's parent, so only the parent can move or remove it. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bInherited = false;
+
+	/** The parameters a Set Parameters module writes, in order; empty for other modules. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FNiagaraApiVariableDescriptor> Targets;
 };
 
 /** One parameter a Set Parameters module writes and the value it sets it to; pass a list of them to add_set_parameters. */
@@ -207,6 +211,20 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraApiModule AddSetParameters(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const TArray<FNiagaraApiAssignmentEntry>& Entries, int32 Index, bool bShouldTransact = true);
+
+	/**
+	 * Has a Set Parameters module, one get_modules lists with no script, also write Entry after its other entries, setting its input up as the stack's add button does, and returns the
+	 * module read again. Refused for another module, an inherited one, a parameter it writes already, or a value not of the parameter's type or one the module cannot hold, such as an object.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiModule AddSetParametersEntry(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiAssignmentEntry& Entry, bool bShouldTransact = true);
+
+	/**
+	 * Stops a Set Parameters module writing Target, one of its targets, removing the value it set, and when nothing else writes Target clears what read it, as remove_module does. Returns
+	 * the module read again; removing the last entry leaves an empty module. Refused for another module, an inherited one, or a target it does not write with that type.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiModule RemoveSetParametersEntry(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId, const FNiagaraApiVariableDescriptor& Target, bool bShouldTransact = true);
 
 	/** Enables or disables the whole module, including its input nodes. */
 	UFUNCTION(meta = (PythonCallable))

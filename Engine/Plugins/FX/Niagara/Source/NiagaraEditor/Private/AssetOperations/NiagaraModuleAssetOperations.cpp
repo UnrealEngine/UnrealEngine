@@ -14,6 +14,7 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
@@ -533,6 +534,122 @@ UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNi
 	}
 	OnModuleAdded().Broadcast(System, *ModuleNode);
 	return ModuleNode;
+}
+
+bool CanAddSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, FText& OutReason)
+{
+	FNiagaraEmitterHandle EmitterHandle;
+	if (!FindStackEmitterHandle(System, Module, EmitterHandle))
+	{
+		OutReason = FText::Format(LOCTEXT("SetParametersModuleNotInStack", "'{0}' is not a module in a stack of '{1}'."), FText::FromString(Module.GetFunctionName()), FText::FromString(System.GetPathName()));
+		return false;
+	}
+	if (Module.GetAssignmentTargets().ContainsByPredicate([&Entry](const FNiagaraVariable& Written) { return Written.GetName() == Entry.Target.GetName(); }))
+	{
+		OutReason = FText::Format(LOCTEXT("SetParametersEntryExists", "'{0}' already writes '{1}'; remove that entry first to write it again."), FText::FromString(Module.GetFunctionName()), FText::FromName(Entry.Target.GetName()));
+		return false;
+	}
+	TArray<FNiagaraVariable> Targets;
+	TArray<FString> Defaults;
+	return ModuleAssetOperationsPrivate::ResolveSetParametersEntries(MakeArrayView(&Entry, 1), Targets, Defaults, OutReason);
+}
+
+bool AddSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, const FAddSetParametersEntryOptions& Options, bool bShouldTransact)
+{
+	FText Reason;
+	TArray<FNiagaraVariable> Targets;
+	TArray<FString> Defaults;
+	if (!CanAddSetParametersEntry(System, Module, Entry, Reason) || !ModuleAssetOperationsPrivate::ResolveSetParametersEntries(MakeArrayView(&Entry, 1), Targets, Defaults, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddSetParametersEntry", "Add the parameter {0}."), FText::FromName(Targets[0].GetName())), bShouldTransact);
+	System.Modify();
+	Module.AddParameter(Targets[0], Defaults[0]);
+	if (Options.InitializeInput)
+	{
+		Options.InitializeInput(Module, Targets[0].GetName());
+	}
+	ModuleAssetOperationsPrivate::ApplySetParametersDataInterfaces(Module, MakeArrayView(&Entry, 1));
+	Module.GetNiagaraGraph()->NotifyGraphNeedsRecompile();
+	if (Options.bRequestCompile)
+	{
+		System.RequestCompile(false);
+	}
+	return true;
+}
+
+bool CanRemoveSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, FText& OutReason)
+{
+	FNiagaraEmitterHandle EmitterHandle;
+	if (!FindStackEmitterHandle(System, Module, EmitterHandle))
+	{
+		OutReason = FText::Format(LOCTEXT("SetParametersModuleNotInStack", "'{0}' is not a module in a stack of '{1}'."), FText::FromString(Module.GetFunctionName()), FText::FromString(System.GetPathName()));
+		return false;
+	}
+	const FNiagaraVariable* Written = Module.GetAssignmentTargets().FindByPredicate([&Target](const FNiagaraVariable& Candidate) { return Candidate.GetName() == Target.GetName(); });
+	if (Written == nullptr)
+	{
+		const FString WrittenNames = FString::JoinBy(Module.GetAssignmentTargets(), TEXT(", "), [](const FNiagaraVariable& Candidate) { return Candidate.GetName().ToString(); });
+		OutReason = FText::Format(LOCTEXT("SetParametersEntryMissing", "'{0}' does not write '{1}'; it writes {2}."), FText::FromString(Module.GetFunctionName()), FText::FromName(Target.GetName()), WrittenNames.IsEmpty() ? LOCTEXT("SetParametersNoEntries", "nothing") : FText::FromString(WrittenNames));
+		return false;
+	}
+	if (Written->GetType() != Target.GetType())
+	{
+		OutReason = FText::Format(LOCTEXT("SetParametersEntryType", "'{0}' writes '{1}' as a {2}, not a {3}."), FText::FromString(Module.GetFunctionName()), FText::FromName(Target.GetName()), Written->GetType().GetNameText(), Target.GetType().GetNameText());
+		return false;
+	}
+	return true;
+}
+
+bool RemoveSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, bool bShouldTransact, bool* OutClearedUsers)
+{
+	if (OutClearedUsers != nullptr)
+	{
+		*OutClearedUsers = false;
+	}
+	FText Reason;
+	FNiagaraEmitterHandle EmitterHandle;
+	if (!CanRemoveSetParametersEntry(System, Module, Target, Reason) || !FindStackEmitterHandle(System, Module, EmitterHandle))
+	{
+		return false;
+	}
+
+	const FNiagaraVariable Variable(Target.GetType(), Target.GetName());
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveSetParametersEntry", "Remove the parameter {0}."), FText::FromName(Target.GetName())), bShouldTransact);
+	// The removal can change the rapid iteration parameters of the scripts the module runs in.
+	TArray<TWeakObjectPtr<UNiagaraScript>> AffectedScripts;
+	FNiagaraStackGraphUtilities::FindAffectedScripts(&System, EmitterHandle.GetInstance(), Module, AffectedScripts);
+	for (const TWeakObjectPtr<UNiagaraScript>& AffectedScript : AffectedScripts)
+	{
+		if (AffectedScript.IsValid())
+		{
+			AffectedScript->Modify();
+		}
+	}
+	// The input's value is found through the input, so it goes first.
+	const FNiagaraParameterHandle InputHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()), &Module);
+	if (UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(Module, InputHandle))
+	{
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
+		UNiagaraNodeParameterMapSet* OverrideNode = CastChecked<UNiagaraNodeParameterMapSet>(OverridePin->GetOwningNode());
+		OverrideNode->Modify();
+		OverrideNode->RemovePin(OverridePin);
+	}
+	const TOptional<FName> StackContextNamespace = FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(Module));
+	Module.Modify();
+	Module.RemoveParameter(Variable);
+	Module.GetNiagaraGraph()->NotifyGraphNeedsRecompile();
+
+	const TArray<FNiagaraVariable> Unreferenced = ModuleAssetOperationsPrivate::FindUnreferencedParameters(System, EmitterHandle.GetId(), { Variable }, StackContextNamespace);
+	ModuleAssetOperationsPrivate::RemoveParameterUsers(System, EmitterHandle, Unreferenced);
+	if (OutClearedUsers != nullptr)
+	{
+		*OutClearedUsers = !Unreferenced.IsEmpty();
+	}
+	FNiagaraSystemUpdateContext UpdateContext(&System, true);
+	return true;
 }
 
 }

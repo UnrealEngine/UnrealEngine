@@ -1504,9 +1504,16 @@ void UNiagaraStackModuleItem::AddInput(FNiagaraVariable InputParameter)
 {
 	if(ensureMsgf(CanAddInput(InputParameter), TEXT("This module doesn't support adding this input.")))
 	{
-		UNiagaraNodeAssignment* AssignmentNode = CastChecked<UNiagaraNodeAssignment>(FunctionCallNode);
-		AssignmentNode->AddParameter(InputParameter, FNiagaraConstants::GetAttributeDefaultValue(InputParameter));
-		FNiagaraStackGraphUtilities::InitializeStackFunctionInput(GetSystemViewModel(), GetEmitterViewModel(), GetStackEditorData(), *FunctionCallNode, *FunctionCallNode, InputParameter.GetName());
+		UE::Niagara::AssetOperations::FSetParametersEntry Entry;
+		Entry.Target = InputParameter;
+		UE::Niagara::AssetOperations::FAddSetParametersEntryOptions Options;
+		// The view compiles on its own Auto Compile setting.
+		Options.bRequestCompile = false;
+		Options.InitializeInput = [this](UNiagaraNodeAssignment& Module, FName InputName)
+		{
+			FNiagaraStackGraphUtilities::InitializeStackFunctionInput(GetSystemViewModel(), GetEmitterViewModel(), GetStackEditorData(), Module, Module, InputName);
+		};
+		UE::Niagara::AssetOperations::AddSetParametersEntry(GetSystemViewModel()->GetSystem(), *CastChecked<UNiagaraNodeAssignment>(FunctionCallNode), Entry, Options);
 	}
 }
 

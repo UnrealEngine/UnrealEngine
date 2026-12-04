@@ -150,4 +150,32 @@ namespace UE::Niagara::AssetOperations
 	 * belongs to the stack's graph and is gone once the module is removed, undo included.
 	 */
 	UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, TConstArrayView<FSetParametersEntry> Entries, int32 Index, const FAddSetParametersModuleOptions& Options = FAddSetParametersModuleOptions(), bool bShouldTransact = true);
+
+	/** How AddSetParametersEntry adds an entry, beyond its module and entry. */
+	struct FAddSetParametersEntryOptions
+	{
+		/** Has the system recompile; an editor that compiles on its own setting, as the stack does, passes false. */
+		bool bRequestCompile = true;
+
+		/** As FAddModuleOptions::InitializeInputs, for the new entry's input only, which the module reads by the target's name; a data interface value is applied after it. */
+		TFunction<void(UNiagaraNodeAssignment&, FName)> InitializeInput;
+	};
+
+	/**
+	 * Whether AddSetParametersEntry would have Module, one of System's Set Parameters modules, also write Entry, and if not, why: Module must be in a stack of System and not write
+	 * the target already, and the entry must be one CanAddSetParametersModule accepts.
+	 */
+	bool CanAddSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, FText& OutReason);
+
+	/** Has Module also write Entry, after its other entries, and unless told not to, has the system recompile. False, with nothing changed, when CanAddSetParametersEntry refuses it. */
+	bool AddSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FSetParametersEntry& Entry, const FAddSetParametersEntryOptions& Options = FAddSetParametersEntryOptions(), bool bShouldTransact = true);
+
+	/** Whether RemoveSetParametersEntry would remove Target from Module, and if not, why: Module must be in a stack of System and write Target, by name and type. */
+	bool CanRemoveSetParametersEntry(UNiagaraSystem& System, const UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, FText& OutReason);
+
+	/**
+	 * Stops Module writing Target, removing its input's value with it, and when nothing else writes Target clears what read it, as RemoveUnreferencedParameterUsers does; OutClearedUsers
+	 * says whether that cleared any. Running instances are reset. False, with nothing changed, when CanRemoveSetParametersEntry refuses it. Removing the last entry leaves an empty module.
+	 */
+	bool RemoveSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Module, const FNiagaraVariableBase& Target, bool bShouldTransact = true, bool* OutClearedUsers = nullptr);
 }

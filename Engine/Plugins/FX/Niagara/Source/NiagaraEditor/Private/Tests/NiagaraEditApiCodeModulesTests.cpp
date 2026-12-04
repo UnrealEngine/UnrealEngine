@@ -612,7 +612,7 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			TestEqual(FString::Printf(TEXT("%s's calls"), *Area->GetName()), NumFunctions, ExpectedFunctions);
 		};
 		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 9);
-		CheckArea(UNiagaraEditApiStacks::StaticClass(), 9);
+		CheckArea(UNiagaraEditApiStacks::StaticClass(), 11);
 #if WITH_METADATA
 		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct(), FNiagaraApiScriptStack::StaticStruct(), FNiagaraApiModule::StaticStruct(), FNiagaraApiModuleId::StaticStruct(), FNiagaraApiScriptVersionId::StaticStruct(), FNiagaraApiScriptVersion::StaticStruct() })
 		{

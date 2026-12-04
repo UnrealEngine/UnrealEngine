@@ -2942,39 +2942,22 @@ void UNiagaraStackFunctionInput::DeleteInput()
 	{
 		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("RemoveInputTransaction", "Remove Input")));
 		TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
-		FVersionedNiagaraEmitter VersionedEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter() : FVersionedNiagaraEmitter();
-
-		
+		const FNiagaraVariable Var(GetInputType(), GetInputParameterHandle().GetName());
+		// Read first, as the removal can refresh this input and clear its emitter view model.
+		UNiagaraEmitter* Emitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr;
+		bool bCleared = false;
+		if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(CachedSysViewModel->GetSystem(), *NodeAssignment, Var, false, &bCleared))
 		{
-			// Rapid iteration parameters might be affected by this removal, so add them. Variables might also be removed in other bindings, but that is handled elsewhere.
-			UNiagaraSystem& System = GetSystemViewModel()->GetSystem();
-
-			FNiagaraStackGraphUtilities::FindAffectedScripts(&System, VersionedEmitter, *OwningModuleNode.Get(), AffectedScripts);
-
-			for (TWeakObjectPtr<UNiagaraScript> AffectedScript : AffectedScripts)
-			{
-				if (AffectedScript.IsValid())
-					AffectedScript->Modify();
-			}
+			return;
 		}
-
-		// If there is an override pin and connected nodes, remove them before removing the input since removing
-		// the input will prevent us from finding the override pin.
-		RemoveOverridePin();
-		FNiagaraVariable Var = FNiagaraVariable(GetInputType(), GetInputParameterHandle().GetName());
-		// Read while the module is still in its stack, whose output node gives the namespace its stack context targets run in.
-		const TOptional<FName> StackContextNamespace = FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*NodeAssignment));
-		NodeAssignment->Modify();
-		NodeAssignment->RemoveParameter(Var);
 		if (CachedSysViewModel->GetSystemStackViewModel())
+		{
 			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
-		FNiagaraEmitterHandle EmitterHandle;
-		const bool bCleared = UE::Niagara::AssetOperations::FindStackEmitterHandle(CachedSysViewModel->GetSystem(), *NodeAssignment, EmitterHandle)
-			&& UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(CachedSysViewModel->GetSystem(), EmitterHandle, { Var }, StackContextNamespace, false);
+		}
 		if (!bCleared)
 		{
 			// Still referenced, so nothing announced the change; the relay refreshes the parameter panel's usage.
-			CachedSysViewModel->NotifyParameterRemovedExternally(Var, VersionedEmitter.Emitter);
+			CachedSysViewModel->NotifyParameterRemovedExternally(Var, Emitter);
 		}
 	}
 }
