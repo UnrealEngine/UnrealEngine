@@ -322,7 +322,7 @@ FText SLoreSourceControlSettings::GetAutoBackupCheckBoxToolTipText() const
 
 FText SLoreSourceControlSettings::GetAutoBackupDescription()
 {
-	return LOCTEXT("AutoBackup_Tooltip", "Automatically backup changes with each save. When disabled, backups will only made on certain source control interactions.");
+	return LOCTEXT("AutoBackup_Tooltip", "Automatically backup changes with each save.");
 }
 
 bool SLoreSourceControlSettings::IsAutoBackupOnExternalSaveTogglable() const

@@ -233,6 +233,19 @@ static FLoreSourceControlBranchPtr FindCachedBranch(const FString& InRepositoryR
 	return nullptr;
 }
 
+static FString GetBranchLocalHead(const FString& InRepositoryRoot, const FString& InBranch)
+{
+	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InRepositoryRoot);
+	if (RepositoryRoot.Len() > 0)
+	{
+		if (LoreSourceControlUtils::IsRepositoryV2(RepositoryRoot, /*bUseCache=*/true))
+		{
+			return LoreSourceControlCached::GetBranchHeadIdLocal(RepositoryRoot, InBranch);
+		}
+	}
+	return FString();
+}
+
 static FString GetBranchRemoteHead(const FString& InRepositoryRoot, const FString& InBranch)
 {
 	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InRepositoryRoot);
@@ -244,19 +257,6 @@ static FString GetBranchRemoteHead(const FString& InRepositoryRoot, const FStrin
 		}
 	}
 	return FString();
-}
-
-static uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot)
-{
-	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InRepositoryRoot);
-	if (RepositoryRoot.Len() > 0)
-	{
-		if (LoreSourceControlUtils::IsRepositoryV2(RepositoryRoot, /*bUseCache=*/true))
-		{
-			return LoreSourceControlCached::GetRevisionNumber(GetLocalSnapshotId(InRepositoryRoot));
-		}
-	}
-	return 0;
 }
 
 static int32 GetNumConflictsRemaining()
@@ -632,14 +632,15 @@ public:
 					const FString LocalBranchName = Helpers::GetLocalBranchName(InspectingProjectRepositoryRoot);
 					const FString LocalBranchPoint = Helpers::GetLocalBranchPoint(InspectingProjectRepositoryRoot);
 					const FString LocalSnapshotId = Helpers::GetLocalSnapshotId(InspectingProjectRepositoryRoot);
-					const uint64  LocalSnapshotSequence = Helpers::GetLocalSnapshotSequence(InspectingProjectRepositoryRoot);
 					const int32   LocalNumConflicts = Helpers::GetNumConflictsRemaining();
 					const FString BranchHeadIdRemote = Helpers::GetBranchRemoteHead(InspectingProjectRepositoryRoot, LocalBranchId);
+					const FString BranchHeadIdLocal = Helpers::GetBranchLocalHead(InspectingProjectRepositoryRoot, LocalBranchId);
 					const bool bChanged =
 						LocalBranchId != ProjectBranchId ||
 						LocalBranchPoint != ProjectBranchPoint ||
 						LocalSnapshotId != ProjectSnapshotId ||
 						BranchHeadIdRemote != ProjectBranchHeadIdRemote ||
+						BranchHeadIdLocal != ProjectBranchHeadIdLocal ||
 						LocalNumConflicts != ProjectNumConflicts;
 
 					if (bChanged && !bPollInProgress)
@@ -666,8 +667,8 @@ public:
 			ProjectBranchName = Helpers::GetLocalBranchName(ProjectRepositoryRoot);
 			ProjectBranchPoint = Helpers::GetLocalBranchPoint(ProjectRepositoryRoot);
 			ProjectSnapshotId = Helpers::GetLocalSnapshotId(ProjectRepositoryRoot);
-			ProjectSnapshotSequence = Helpers::GetLocalSnapshotSequence(ProjectRepositoryRoot);
 			ProjectBranchHeadIdRemote = Helpers::GetBranchRemoteHead(ProjectRepositoryRoot, ProjectBranchId);
+			ProjectBranchHeadIdLocal = Helpers::GetBranchLocalHead(ProjectRepositoryRoot, ProjectBranchId);
 			ProjectNumConflicts = Helpers::GetNumConflictsRemaining();
 			InspectingProjectRepositoryRoot = ProjectRepositoryRoot;
 			InspectingBranchId = ProjectBranchId;
@@ -814,7 +815,9 @@ public:
 			return FReply::Handled();
 		}
 
-		if (InRevision == ProjectBranchHeadIdRemote)								// Sync to Latest revision requested
+		// A head sync goes to the remote head, or to the local head of a branch that was never pushed.
+		const FString HeadSyncRevisionId = ProjectBranchHeadIdRemote.IsEmpty() ? ProjectBranchHeadIdLocal : ProjectBranchHeadIdRemote;
+		if (InRevision == HeadSyncRevisionId)								// Sync to Latest revision requested
 		{
 			if (IsRewound() && LoreSourceControlHandlers::CanBackupLocalChanges())
 			{
@@ -1007,15 +1010,14 @@ private:
 
 	bool ShowRestoreAsLatestDialog(const FString& InRepositoryRoot, const TArray<TSharedPtr<FLoreSourceControlBranchHistoryData>>& InRevisionsToSkip, FString& OutDescription)
 	{
+		const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InRepositoryRoot));
+
 		if (LoreSourceControlUtils::CanPromptUser())
 		{
 			TSharedRef<SWindow> NewWindow = SNew(SWindow)
 				.SizingRule(ESizingRule::Autosized)
 				.SupportsMaximize(false)
 				.SupportsMinimize(false);
-
-			// The controller's cached sequence tracks the Branch History panel's project, not the restored repository.
-			NewWindow->SetTitle(FText::Format(LOCTEXT("WindowTitle", "Restore revision {0} as Latest"), Helpers::GetLocalSnapshotSequence(InRepositoryRoot)));
 
 			TSharedRef<SLoreRestoreAsLatestWidget> RestoreAsLatestWidget =
 				SNew(SLoreRestoreAsLatestWidget)
@@ -1024,6 +1026,7 @@ private:
 				.Items(InRevisionsToSkip)
 				.RepositoryRoot(InRepositoryRoot);
 
+			NewWindow->SetTitle(FText::Format(LOCTEXT("WindowTitle", "Restore revision {0} as Latest"), RevisionNumber));
 			NewWindow->SetContent(
 				RestoreAsLatestWidget
 			);
@@ -1036,7 +1039,7 @@ private:
 		}
 		else
 		{
-			OutDescription = FText::Format(LOCTEXT("RestoreAsLatestDefaultDescription", "Restore revision {0} as Latest"), Helpers::GetLocalSnapshotSequence(InRepositoryRoot)).ToString();
+			OutDescription = FText::Format(LOCTEXT("RestoreAsLatestDefaultDescription", "Restore revision {0} as Latest"), RevisionNumber).ToString();
 			return true;
 		}
 	}
@@ -1144,12 +1147,14 @@ private:
 
 	ECheckInDialogResult ShowSyncLatestWhileRewoundDialog()
 	{
+		const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InspectingProjectRepositoryRoot));
+
 		if (LoreSourceControlUtils::CanPromptUser())
 		{
 			const FText CheckInTitle = LOCTEXT("SyncLatestWhileRewoundTitle", "Changes Made While Rewound");
 			const FText CheckInMessage = FText::Format(LOCTEXT("SyncLatestWhileRewoundMessage",
 				"You have made changes while rewound to revision {0}. You can either bring your changes "
-				"forward alongside the latest revision, or revert your changes and sync a clean copy of the latest revision."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
+				"forward alongside the latest revision, or revert your changes and sync a clean copy of the latest revision."), RevisionNumber);
 
 			TSharedRef<SMessageDialog> CheckInWarningDialog = SNew(SMessageDialog)
 				.Title(CheckInTitle)
@@ -1171,13 +1176,15 @@ private:
 
 	bool ShowFurtherRewindDialog(uint64 RequestedSequence)
 	{
+		const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InspectingProjectRepositoryRoot));
+
 		if (LoreSourceControlUtils::CanPromptUser())
 		{
 			const FText FurtherRewindTitle = LOCTEXT("FurtherRewindDialogTitle", "Changes Made While Rewound");
 			const FText FurtherRewindMessage = FText::Format(LOCTEXT("FurtherRewindDialogMessage",
 				"You have made changes while rewound to revision {0}.\r\n\r\n"
 				"To rewind to a different revision immediately, you must first discard your changes.\r\n\r\n"
-				"To keep your changes, cancel this operation. Then, either sync to the latest revision or restore revision {0} as the latest. Finally, commit your changes."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
+				"To keep your changes, cancel this operation. Then, either sync to the latest revision or restore revision {0} as the latest. Finally, commit your changes."), RevisionNumber);
 
 			FSuppressableWarningDialog::FSetupInfo Info(FurtherRewindMessage, FurtherRewindTitle, TEXT("ShowFurtherRewindWarning"), GEditorPerProjectIni);
 			Info.ConfirmText = FText::Format(LOCTEXT("FurtherRewindDialog_ConfirmText", "Discard my changes and rewind to {0}"), RequestedSequence);
@@ -1613,11 +1620,11 @@ public:
 
 		if (InRepositoryRoot == InspectingProjectRepositoryRoot)
 		{
-			const uint64 LocalSnapshotSequence = Helpers::GetLocalSnapshotSequence(InRepositoryRoot);
+			const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InRepositoryRoot));
 			OutSnapshots.Append(
-				Snapshots.FilterByPredicate([LocalSnapshotSequence](const TSharedPtr<FLoreSourceControlBranchHistoryData>& Element)
+				Snapshots.FilterByPredicate([RevisionNumber](const TSharedPtr<FLoreSourceControlBranchHistoryData>& Element)
 				{
-					return Element->Sequence > LocalSnapshotSequence;
+					return Element->Sequence > RevisionNumber;
 				})
 			);
 			return true;
@@ -1626,14 +1633,14 @@ public:
 		{
 			// Synchronously retrieves the revisions restoring InRepositoryRoot would skip
 			const FString BranchId = Helpers::GetLocalBranchId(InRepositoryRoot);
-			const uint64 LocalSnapshotSequence = Helpers::GetLocalSnapshotSequence(InRepositoryRoot);
-			const uint64 LatestSnapshotSequence = LoreSourceControlCached::GetRevisionNumber(Helpers::GetBranchRemoteHead(InRepositoryRoot, BranchId));
-			if (LatestSnapshotSequence <= LocalSnapshotSequence)
+			const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InRepositoryRoot));
+			const uint64 RevisionNumberRemote = LoreSourceControlCached::GetRevisionNumber(Helpers::GetBranchRemoteHead(InRepositoryRoot, BranchId));
+			if (RevisionNumberRemote <= RevisionNumber)
 			{
 				return true;
 			}
 
-			const int32 PaginationLimit = static_cast<int32>(LatestSnapshotSequence - LocalSnapshotSequence);
+			const int32 PaginationLimit = static_cast<int32>(RevisionNumberRemote - RevisionNumber);
 
 			// Sequence numbers jump whenever a check-in merges a personal branch, so the range is only an upper bound
 			// on how many revisions it holds. Asking for the whole of it in one request overshoots, never falls short.
@@ -1647,9 +1654,9 @@ public:
 
 			Helpers::BuildBranchHistoryData(Operation->GetSubmittedChangelists(), BranchId, Helpers::GetLocalBranchPoint(InRepositoryRoot), /*InNumSkippedChangelists=*/0, OutSnapshots);
 
-			OutSnapshots.RemoveAll([LocalSnapshotSequence](const TSharedPtr<FLoreSourceControlBranchHistoryData>& Element)
+			OutSnapshots.RemoveAll([RevisionNumber](const TSharedPtr<FLoreSourceControlBranchHistoryData>& Element)
 				{
-					return Element->Sequence <= LocalSnapshotSequence;
+					return Element->Sequence <= RevisionNumber;
 				});
 
 			return true;
@@ -1685,8 +1692,8 @@ public:
 			ProjectBranchName = Helpers::GetLocalBranchName(InspectingProjectRepositoryRoot);
 			ProjectBranchPoint = Helpers::GetLocalBranchPoint(InspectingProjectRepositoryRoot);
 			ProjectSnapshotId = Helpers::GetLocalSnapshotId(InspectingProjectRepositoryRoot);
-			ProjectSnapshotSequence = Helpers::GetLocalSnapshotSequence(InspectingProjectRepositoryRoot);
 			ProjectBranchHeadIdRemote = Helpers::GetBranchRemoteHead(InspectingProjectRepositoryRoot, ProjectBranchId);
+			ProjectBranchHeadIdLocal = Helpers::GetBranchLocalHead(InspectingProjectRepositoryRoot, ProjectBranchId);
 			ProjectNumConflicts = Helpers::GetNumConflictsRemaining();
 
 			// The operation is keyed by branch id. Resolve id, name and point from it.
@@ -1845,8 +1852,7 @@ public:
 
 	virtual uint64 GetLocalSnapshotSequence(const FString& InRepositoryRoot) const override
 	{
-		// The cached value tracks the inspected repository, so any other one has to be asked directly.
-		return InRepositoryRoot == InspectingProjectRepositoryRoot ? ProjectSnapshotSequence : Helpers::GetLocalSnapshotSequence(InRepositoryRoot);
+		return LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetLocalRevisionId(InRepositoryRoot));
 	}
 
 	virtual uint32 GetSelectedDateFilter() const override
@@ -2218,12 +2224,10 @@ private:
 	FString ProjectRepositoryRoot;
 	FString InspectingProjectRepositoryRoot;
 
-	/** The current snapshot id / the branch's remote head */
+	/** The current snapshot id / the branch's remote and local heads */
 	FString ProjectSnapshotId;
 	FString ProjectBranchHeadIdRemote;
-
-	/** The current snapshot sequence */
-	uint64 ProjectSnapshotSequence = 0;
+	FString ProjectBranchHeadIdLocal;
 
 	/** The current number of conflicts */
 	int32  ProjectNumConflicts = 0;
