@@ -905,6 +905,13 @@ void AInstancedActorsManager::TryRegisterWithSubsystem(UInstancedActorsSubsystem
 	}
 	if (IsValid(TargetSubsystem) && (!ManagerHandle.IsValid() || InstancedActorSubsystem != TargetSubsystem))
 	{
+		// AddManager would ensure on this through CanRegisterWithSubsystem
+		if (TargetSubsystem->GetWorld() != GetWorld())
+		{
+			UE_LOGF(LogInstancedActors, Warning, "%ls asked to register with %ls, which belongs to another world; ignored", *GetPathName()
+				, *TargetSubsystem->GetPathName());
+			return;
+		}
 		TargetSubsystem->AddManager(*this);
 	}
 }
@@ -927,6 +934,11 @@ bool AInstancedActorsManager::CanRegisterWithSubsystem(const UInstancedActorsSub
 {
 	const bool bCanChangeRegistration = HasRegistrationRequest() && ActivationState != EInstanceActivationState::Initializing && !IsActorBeingDestroyed();
 	if (!TargetSubsystem.IsInitialized() || !bCanChangeRegistration || !MassEntityManager.IsValid())
+	{
+		return false;
+	}
+	// a subsystem tracks its own world's managers only
+	if (TargetSubsystem.GetWorld() != GetWorld())
 	{
 		return false;
 	}

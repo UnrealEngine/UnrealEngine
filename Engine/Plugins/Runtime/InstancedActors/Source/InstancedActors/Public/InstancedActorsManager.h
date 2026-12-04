@@ -112,6 +112,7 @@ public:
 	/**
 	 * Fulfill an existing request after startup. Without a target, retain the current subsystem or use the configured one
 	 * An explicit different target migrates the manager, despawning entities and rebuilding modifiers and instance state
+	 * A target in another world is refused with a Warning
 	 * Migration must be requested outside initialization and teardown callbacks. Game thread only
 	 * @see RequestRegistration
 	 */

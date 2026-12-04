@@ -80,7 +80,7 @@ public:
 	/**
 	 * Registers with Subsystem unless already registered with that same subsystem; a different initialized subsystem replaces the
 	 * registration. Requires registered component bounds: a volume whose BeginPlay has not run is skipped and registers itself in BeginPlay.
-	 * An uninitialized or deinitialized subsystem is refused with a Warning. Game thread only.
+	 * An uninitialized or deinitialized subsystem, or one of another world, is refused with a Warning. Game thread only.
 	 * @return true when registered with Subsystem on return, whether by this call or before it.
 	 */
 	INSTANCEDACTORS_API bool TryRegisterWithSubsystem(TNotNull<UInstancedActorsSubsystem*> Subsystem);

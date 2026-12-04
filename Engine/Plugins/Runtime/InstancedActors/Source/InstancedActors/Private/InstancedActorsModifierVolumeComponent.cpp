@@ -94,6 +94,14 @@ bool UInstancedActorsModifierVolumeComponent::TryRegisterWithSubsystem(TNotNull<
 		return false;
 	}
 
+	// a subsystem tracks its own world's volumes and managers only
+	if (Subsystem->GetWorld() != GetWorld())
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls asked to register with %ls, which belongs to another world; ignored", *GetReadableName()
+			, *Subsystem->GetPathName());
+		return false;
+	}
+
 	if (ModifierVolumeHandle.IsValid())
 	{
 		if (UInstancedActorsSubsystem* PreviousSubsystem = RegisteredSubsystem.Get())

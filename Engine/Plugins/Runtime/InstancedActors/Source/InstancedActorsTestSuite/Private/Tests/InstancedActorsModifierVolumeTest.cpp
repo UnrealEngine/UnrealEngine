@@ -126,6 +126,8 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 			UInstancedActorsData& InstanceData = Manager->GetOrCreateActorInstanceData(
 				AInstancedActorsModifierVolumeTestMeshActor::StaticClass(), FInstancedActorsTagSet(), /*bCreateEditorPreviewISMCs*/false);
 			InstanceData.AddInstance(FTransform(Location), /*bWorldSpace*/true);
+			// runtime-created data never gets the PostLoad call, which EndPlay relies on for NumInstances
+			InstanceData.SetupLoadedInstances();
 			return Manager;
 		}
 
@@ -425,8 +427,8 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 	IMPLEMENT_AI_INSTANT_TEST(FDoubleRegistrationIgnored, "System.Mass.InstancedActors.ModifierVolumes.DoubleRegistrationIgnored")
 
 	/**
-	 * TryRegisterWithSubsystem with a different initialized subsystem moves the registration: the old subsystem and its managers
-	 * release the volume, the new one holds it; an uninitialized subsystem is ignored.
+	 * TryRegisterWithSubsystem with a different initialized subsystem of the same world moves the registration: the old subsystem and its
+	 * managers release the volume, the new one holds it; an uninitialized subsystem is ignored.
 	 */
 	struct FRegistrationMigratesToAnotherSubsystem : public FModifierVolumeTestBase
 	{
@@ -436,10 +438,19 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 			AInstancedActorsManager* Manager = SpawnManagerWithInstance(FVector::ZeroVector);
 			AITEST_NOT_NULL("Volume", Volume);
 			AITEST_NOT_NULL("Manager", Manager);
-			AITEST_TRUE("World initialized and begun play", InitializeAndBeginPlay());
+			AITEST_TRUE("World initialized", WorldWrapper.InitializeTestWorld() && !WorldWrapper.HasFailed());
 			UInstancedActorsSubsystem* Subsystem = GetSubsystem();
 			AITEST_NOT_NULL("Subsystem", Subsystem);
+
+			// the subclass joins before BeginPlay, so its Initialize pre-collection skips the volume and the manager, which then register with
+			// the configured base subsystem in their BeginPlay
+			FScopedSubclassSubsystem SubclassScope(GetTestWorld());
+			UInstancedActorsSubsystem* SubclassSubsystem = GetTestWorld().GetSubsystem<UInstancedActorsTestSubclassSubsystem>();
+			AITEST_NOT_NULL("Subclass subsystem", SubclassSubsystem);
+			AITEST_TRUE("World begun play", WorldWrapper.BeginPlayInTestWorld() && !WorldWrapper.HasFailed());
 			UInstancedActorsModifierVolumeComponent& Component = *Volume->GetModifierVolumeComponent();
+			AITEST_TRUE("Component registered with the base subsystem", Component.IsRegisteredWithSubsystem(Subsystem));
+			AITEST_EQUAL("Registered volume slots on the subclass subsystem before the migration", SubclassSubsystem->GetNumRegisteredModifierVolumes(), 0);
 			AITEST_TRUE("Manager holds the volume", Manager->HasModifierVolume(Component));
 
 			// an uninitialized subsystem object is refused with a Warning: nothing detaches, nothing registers
@@ -450,49 +461,128 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 			AITEST_TRUE("Still registered with the world's subsystem", Component.IsRegisteredWithSubsystem(Subsystem));
 			AITEST_EQUAL("Uninitialized subsystem took no slot", UninitializedSubsystem->GetNumRegisteredModifierVolumes(), 0);
 
-			// a second game world supplies a second initialized subsystem; it is observed into locals and torn down before the assertions
-			FPreInitTestWorldWrapper OtherWorldWrapper;
-			const bool bOtherWorldCreated = OtherWorldWrapper.CreateTestWorld(EWorldType::Game) && OtherWorldWrapper.InitializeTestWorld();
-			UWorld* OtherWorld = OtherWorldWrapper.GetTestWorld();
-			UInstancedActorsSubsystem* OtherSubsystem = (bOtherWorldCreated && OtherWorld != nullptr)
-				? OtherWorld->GetSubsystem<UInstancedActorsSubsystem>()
-				: nullptr;
-			int32 OldSlotsAfterMigration = INDEX_NONE;
-			int32 NewSlotsAfterMigration = INDEX_NONE;
-			int32 NewSlotsAfterRepeat = INDEX_NONE;
-			bool bManagerReleasedVolume = false;
-			bool bRegisteredWithNew = false;
-			if (OtherSubsystem)
-			{
-				Component.TryRegisterWithSubsystem(OtherSubsystem);
-				OldSlotsAfterMigration = Subsystem->GetNumRegisteredModifierVolumes();
-				NewSlotsAfterMigration = OtherSubsystem->GetNumRegisteredModifierVolumes();
-				bManagerReleasedVolume = !Manager->HasModifierVolume(Component);
-				bRegisteredWithNew = Component.IsRegisteredWithSubsystem(OtherSubsystem);
-				Component.TryRegisterWithSubsystem(OtherSubsystem);
-				NewSlotsAfterRepeat = OtherSubsystem->GetNumRegisteredModifierVolumes();
-			}
-			// the other world goes first, so its Deinitialize detaches the volume and this world's EndPlay finds nothing to remove
-			if (OtherWorld != nullptr)
-			{
-				OtherWorldWrapper.DestroyTestWorld(/*bForceGarbageCollect*/false);
-			}
-			OtherWorldWrapper.ForwardErrorMessages(&GetTestRunner());
+			AITEST_TRUE("Migrated to the subclass subsystem", Component.TryRegisterWithSubsystem(SubclassSubsystem));
+			AITEST_EQUAL("Registered volume slots on the old subsystem", Subsystem->GetNumRegisteredModifierVolumes(), 0);
+			AITEST_FALSE("Manager released the volume", Manager->HasModifierVolume(Component));
+			AITEST_EQUAL("Registered volume slots on the new subsystem", SubclassSubsystem->GetNumRegisteredModifierVolumes(), 1);
+			AITEST_TRUE("Registered with the new subsystem", Component.IsRegisteredWithSubsystem(SubclassSubsystem));
+			AITEST_TRUE("Repeat reports registered", Component.TryRegisterWithSubsystem(SubclassSubsystem));
+			AITEST_EQUAL("Registered volume slots on the new subsystem after a repeat", SubclassSubsystem->GetNumRegisteredModifierVolumes(), 1);
 
-			AITEST_TRUE("Other world created", bOtherWorldCreated);
-			AITEST_NOT_NULL("Other subsystem", OtherSubsystem);
-			AITEST_EQUAL("Registered volume slots on the old subsystem", OldSlotsAfterMigration, 0);
-			AITEST_TRUE("Manager released the volume", bManagerReleasedVolume);
-			AITEST_EQUAL("Registered volume slots on the new subsystem", NewSlotsAfterMigration, 1);
-			AITEST_TRUE("Registered with the new subsystem", bRegisteredWithNew);
-			AITEST_EQUAL("Registered volume slots on the new subsystem after a repeat", NewSlotsAfterRepeat, 1);
-			AITEST_FALSE("Handle cleared by the other subsystem's Deinitialize", Component.GetModifierVolumeHandle().IsValid());
-			AITEST_NULL("No registered subsystem after the other world's teardown", Component.GetRegisteredSubsystem());
+			SubclassScope.Deactivate();
+			AITEST_FALSE("Handle cleared by the subclass subsystem's Deinitialize", Component.GetModifierVolumeHandle().IsValid());
+			AITEST_NULL("No registered subsystem after the deactivation", Component.GetRegisteredSubsystem());
 			return true;
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FRegistrationMigratesToAnotherSubsystem
 		, "System.Mass.InstancedActors.ModifierVolumes.RegistrationMigratesToAnotherSubsystem")
+
+	/** A second game world whose subsystem is initialized. The test calls Destroy before its assertions. */
+	struct FOtherInitializedWorld
+	{
+		FOtherInitializedWorld()
+		{
+			bCreated = Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.InitializeTestWorld();
+			UWorld* World = Wrapper.GetTestWorld();
+			Subsystem = (bCreated && World != nullptr) ? World->GetSubsystem<UInstancedActorsSubsystem>() : nullptr;
+		}
+
+		~FOtherInitializedWorld()
+		{
+			if (Wrapper.GetTestWorld() != nullptr)
+			{
+				Wrapper.DestroyTestWorld(/*bForceGarbageCollect*/false);
+			}
+		}
+
+		void Destroy(FAutomationTestBase& TestRunner)
+		{
+			if (Wrapper.GetTestWorld() != nullptr)
+			{
+				Wrapper.DestroyTestWorld(/*bForceGarbageCollect*/false);
+			}
+			Wrapper.ForwardErrorMessages(&TestRunner);
+		}
+
+		FPreInitTestWorldWrapper Wrapper;
+		UInstancedActorsSubsystem* Subsystem = nullptr;
+		bool bCreated = false;
+	};
+
+	/** A volume asked to register with another world's initialized subsystem refuses with a Warning and keeps its own registration. */
+	struct FVolumeRefusesAnotherWorldsSubsystem : public FModifierVolumeTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			AInstancedActorsRemovalModifierVolume* Volume = SpawnRemovalVolume(FVector::ZeroVector, 300.f);
+			AITEST_NOT_NULL("Volume", Volume);
+			AITEST_TRUE("World initialized and begun play", InitializeAndBeginPlay());
+			UInstancedActorsSubsystem* Subsystem = GetSubsystem();
+			AITEST_NOT_NULL("Subsystem", Subsystem);
+			UInstancedActorsModifierVolumeComponent& Component = *Volume->GetModifierVolumeComponent();
+			AITEST_TRUE("Component registered with the world's subsystem", Component.IsRegisteredWithSubsystem(Subsystem));
+
+			// observed into locals: the other world is torn down before the assertions
+			FOtherInitializedWorld Other;
+			bool bRefused = false;
+			int32 OtherSlots = INDEX_NONE;
+			if (Other.Subsystem)
+			{
+				GetTestRunner().AddExpectedMessage(TEXT("which belongs to another world; ignored"), ELogVerbosity::Warning
+					, EAutomationExpectedMessageFlags::Contains, 1);
+				bRefused = !Component.TryRegisterWithSubsystem(Other.Subsystem);
+				OtherSlots = Other.Subsystem->GetNumRegisteredModifierVolumes();
+			}
+			Other.Destroy(GetTestRunner());
+
+			AITEST_TRUE("Other world created", Other.bCreated);
+			AITEST_NOT_NULL("Other subsystem", Other.Subsystem);
+			AITEST_TRUE("Other world's subsystem refused", bRefused);
+			AITEST_EQUAL("Other world's subsystem took no slot", OtherSlots, 0);
+			AITEST_TRUE("Still registered with the world's subsystem", Component.IsRegisteredWithSubsystem(Subsystem));
+			AITEST_EQUAL("Registered volume slots on the world's subsystem", Subsystem->GetNumRegisteredModifierVolumes(), 1);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FVolumeRefusesAnotherWorldsSubsystem, "System.Mass.InstancedActors.ModifierVolumes.VolumeRefusesAnotherWorldsSubsystem")
+
+	/** A manager is not eligible for another world's initialized subsystem, and asked to register with one refuses with a Warning. */
+	struct FManagerRefusesAnotherWorldsSubsystem : public FModifierVolumeTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			AInstancedActorsManager* Manager = SpawnManagerWithInstance(FVector::ZeroVector);
+			AITEST_NOT_NULL("Manager", Manager);
+			AITEST_TRUE("World initialized and begun play", InitializeAndBeginPlay());
+			UInstancedActorsSubsystem* Subsystem = GetSubsystem();
+			AITEST_NOT_NULL("Subsystem", Subsystem);
+			AITEST_TRUE("Manager registered with the world's subsystem", Manager->GetInstancedActorSubsystem() == Subsystem);
+			const FInstancedActorsManagerHandle Handle = Manager->GetManagerHandle();
+
+			// observed into locals: the other world is torn down before the assertions
+			FOtherInitializedWorld Other;
+			bool bEligible = true;
+			bool bStayed = false;
+			if (Other.Subsystem)
+			{
+				bEligible = Manager->CanRegisterWithSubsystem(*Other.Subsystem);
+				GetTestRunner().AddExpectedMessage(TEXT("which belongs to another world; ignored"), ELogVerbosity::Warning
+					, EAutomationExpectedMessageFlags::Contains, 1);
+				Manager->TryRegisterWithSubsystem(Other.Subsystem);
+				bStayed = Manager->GetInstancedActorSubsystem() == Subsystem;
+			}
+			Other.Destroy(GetTestRunner());
+
+			AITEST_TRUE("Other world created", Other.bCreated);
+			AITEST_NOT_NULL("Other subsystem", Other.Subsystem);
+			AITEST_FALSE("Other world's subsystem not eligible", bEligible);
+			AITEST_TRUE("Manager stays with the world's subsystem", bStayed);
+			AITEST_TRUE("Manager handle unchanged", Manager->GetManagerHandle() == Handle);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FManagerRefusesAnotherWorldsSubsystem, "System.Mass.InstancedActors.ModifierVolumes.ManagerRefusesAnotherWorldsSubsystem")
 
 } // namespace UE::InstancedActorsTestSuite::ModifierVolumes
 
