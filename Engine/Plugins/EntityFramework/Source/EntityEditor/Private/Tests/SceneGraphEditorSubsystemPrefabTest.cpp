@@ -926,8 +926,8 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabDescription Description;
 			RaisedErrors->CaptureErrorsIn([this, &Description, &Created]() { Description = Subsystem->DescribePrefab(Created.Prefab); });
 			ExpectNoException();
-			// An unsaved prefab has no on-disk registry entry, so the Verse metadata block is a coverage gap.
-			TestTrue(TEXT("The missing registry entry is a coverage gap"), Description.CoverageGaps.Contains(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable));
+			TestTrue(TEXT("The Verse metadata of an unsaved prefab is read"), Description.bVerseDataFromLastSave);
+			TestFalse(TEXT("An unsaved prefab has no registry coverage gap"), Description.CoverageGaps.Contains(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable));
 			TestSamePtr(TEXT("The description names the prefab"), Description.Prefab.Prefab.Get(), Created.Prefab.Get());
 			TestSamePtr(TEXT("The description carries the generated class"), Description.Prefab.GeneratedClass.Get(), Created.GeneratedClass.Get());
 			TestSamePtr(TEXT("The chain ends at the entity class"), Description.ParentChain.NativeBaseClass.Get(), verse::entity::StaticClass());

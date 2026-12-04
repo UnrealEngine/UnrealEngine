@@ -1284,7 +1284,7 @@ FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityP
 
 	TSet<const UEntityPrefab*> ChainSet;
 	BuildParentChain(Resolved, Description.ParentChain, ChainSet);
-	ReadPrefabVerseData(Resolved, IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Resolved), true), Description);
+	ReadPrefabVerseData(Resolved, IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Resolved), /*bIncludeOnlyOnDiskAssets*/ false), Description);
 
 	// The expanded count ignores the walk's limits on purpose: it is the size of the thing, whatever slice of it the
 	// caller asked to see

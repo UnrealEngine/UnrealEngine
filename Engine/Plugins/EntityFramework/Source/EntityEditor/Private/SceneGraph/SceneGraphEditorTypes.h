@@ -985,9 +985,8 @@ struct FSceneGraphPrefabDescription
 	bool bIsSimulationPrefab = false;
 
 	/**
-	 * True when bIsConcrete, ReadAccess and ConstructAccess came from the asset registry tag written at last save
-	 * rather than the live object. False means the entry or tag was missing, or parsing failed, so these fields
-	 * are defaults rather than answers; CoverageGaps says which, and a VerseDataUnavailable finding says the same.
+	 * True when bIsConcrete, ReadAccess and ConstructAccess came from the prefab's asset registry entry, saved or not.
+	 * False means they are defaults: CoverageGaps and a VerseDataUnavailable finding say why.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bVerseDataFromLastSave = false;

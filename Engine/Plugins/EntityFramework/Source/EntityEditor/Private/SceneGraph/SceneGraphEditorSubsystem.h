@@ -368,6 +368,7 @@ public:
 	 * Describes a prefab asset: its inheritance chain, its entity tree with each entity's origin (authored here,
 	 * inherited from a base prefab, or part of a nested prefab instance), the components on each entity, and the
 	 * property overrides recorded against the archetypes.
+	 * The Verse access fields are what Verse compiles against: access edited in the prefab editor reaches them at the next save.
 	 * @param Prefab The prefab asset to describe.
 	 * @param MaxDepth Deepest level to return, root being 0. Negative means unlimited.
 	 * @param MaxEntities Cap on returned entities. The walk stops there and bTruncated is set. Negative is unlimited; zero

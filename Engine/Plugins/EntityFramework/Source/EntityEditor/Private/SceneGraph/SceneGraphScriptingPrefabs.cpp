@@ -143,9 +143,8 @@ namespace UE::SceneGraphScripting
 	}
 
 	/**
-	 * What the prefab told Verse about itself at last save. Read from the same asset-registry tag the Verse digest reads
-	 * (EntityFrameworkAssetTypes.cpp, ReflectInstancedAsset) rather than from the live object, so the answer is the one
-	 * Verse code is actually compiled against; bVerseDataFromLastSave says so on the result.
+	 * What the prefab tells Verse about itself. Read from the same asset-registry tag the Verse digest reads
+	 * (EntityFrameworkAssetTypes.cpp, ReflectInstancedAsset) rather than from the prefab's fields.
 	 */
 	void ReadPrefabVerseData(const UEntityPrefab* InPrefab, const FAssetData& AssetData, FSceneGraphPrefabDescription& OutDescription)
 	{
