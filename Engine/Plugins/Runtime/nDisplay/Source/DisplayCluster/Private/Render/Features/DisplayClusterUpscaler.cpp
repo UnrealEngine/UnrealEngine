@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Features/DisplayClusterUpscaler.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "DisplayClusterSceneViewExtensions.h"
 
@@ -226,9 +227,9 @@ namespace UE::DisplayClusterRender::Features::Upscaler
 		const FSceneViewFamily& InViewFamily,
 		const FSceneView& InSceneView)
 	{
-		const bool bWillApplyTemporalAA = InViewFamily.EngineShowFlags.PostProcessing || InSceneView.bIsPlanarReflection;
+		const bool bWillApplyTemporalAA = InViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing || InSceneView.bIsPlanarReflection;
 
-		if (!bWillApplyTemporalAA || !InViewFamily.EngineShowFlags.AntiAliasing)
+		if (!bWillApplyTemporalAA || !InViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().AntiAliasing)
 		{
 			return EDisplayClusterUpscalerAntiAliasingMethod::None;
 		}
@@ -267,7 +268,7 @@ namespace UE::DisplayClusterRender::Features::Upscaler
 		if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TAA)
 		{
 			// Downgrade TAA->FXAA
-			if (!InViewFamily.EngineShowFlags.TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsGen4TAA(InSceneView.GetShaderPlatform()))
+			if (!InViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsGen4TAA(InSceneView.GetShaderPlatform()))
 			{
 				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
 			}
@@ -275,7 +276,7 @@ namespace UE::DisplayClusterRender::Features::Upscaler
 		else if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TSR)
 		{
 			// Downgrade TSR->FXAA
-			if (!InViewFamily.EngineShowFlags.TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsTSR(InSceneView.GetShaderPlatform()))
+			if (!InViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsTSR(InSceneView.GetShaderPlatform()))
 			{
 				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
 			}
@@ -376,17 +377,17 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 	if (GIsEditor)
 	{
 		// Force enable view family show flag for HighDPI derived's screen percentage.
-		InOutViewFamily.EngineShowFlags.ScreenPercentage = true;
+		InOutViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true;
 	}
 #endif
 
 	// Force screen percentage show flag to be turned off if not supported.
 	if (!InOutViewFamily.SupportsScreenPercentage())
 	{
-		InOutViewFamily.EngineShowFlags.ScreenPercentage = false;
+		InOutViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 	}
 
-	if (!InOutViewFamily.EngineShowFlags.ScreenPercentage)
+	if (!InOutViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 	{
 		return NAME_None;
 	}

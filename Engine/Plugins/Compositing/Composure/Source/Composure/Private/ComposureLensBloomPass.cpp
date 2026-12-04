@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComposureLensBloomPass.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "ComposurePostProcessBlendable.h"
 
 #include "Components/SceneCaptureComponent2D.h"
@@ -30,7 +31,7 @@ static void ComposureLensBloomPass_Impl::ApplyBloomSettings(const FLensBloomSett
 	}
 
 	// Enables bloom.
-	SceneCapture->ShowFlags.Bloom = true;
+	SceneCapture->ShowFlags.AsMutable<FPostProcessShowFlags>().Bloom = true;
 }
 
 /* UComposureLensBloomPass

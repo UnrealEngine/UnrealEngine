@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Layers/CompositeLayerPlanarReflection.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeActor.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
@@ -311,7 +312,7 @@ FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::Com
 
 	FResourceMetadata Metadata = {};
 	Metadata.bInvertedAlpha = true;
-	Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
+	Metadata.bDistorted = CaptureComponent->ShowFlags.As<FPostProcessShowFlags>().LensDistortion;
 	Metadata.DebugName = TEXT("CompositePlanarReflectionTex");
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);

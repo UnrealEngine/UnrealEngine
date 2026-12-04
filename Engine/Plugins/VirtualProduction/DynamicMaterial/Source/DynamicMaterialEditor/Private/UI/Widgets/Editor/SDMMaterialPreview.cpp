@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Widgets/Editor/SDMMaterialPreview.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
@@ -322,8 +323,8 @@ void SDMMaterialPreview::ApplyPreviewMaterial_Default()
 		PostProcessVolumeActor = nullptr;
 	}
 
-	GetViewportClient()->EngineShowFlags.SetPostProcessing(false);
-	GetViewportClient()->EngineShowFlags.SetPostProcessMaterial(false);
+	GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+	GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 
 	if (PreviewMeshComponent == nullptr)
 	{
@@ -353,8 +354,8 @@ void SDMMaterialPreview::ApplyPreviewMaterial_PostProcess()
 	{
 		PostProcessVolumeActor = GetWorld()->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity);
 
-		GetViewportClient()->EngineShowFlags.SetPostProcessing(true);
-		GetViewportClient()->EngineShowFlags.SetPostProcessMaterial(true);
+		GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
+		GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(true);
 	}
 
 	// Clear blendables, and re-add them (cleans up any post process materials with UserSceneTextures that are no longer used or loaded)
@@ -557,7 +558,7 @@ TSharedRef<FEditorViewportClient> SDMMaterialPreview::MakeEditorViewportClient()
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
 	EditorViewportClient->EngineShowFlags.SetLighting(true);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
-	EditorViewportClient->EngineShowFlags.SetPostProcessing(false);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 	EditorViewportClient->Invalidate();
 	EditorViewportClient->VisibilityDelegate.BindSP(this, &SDMMaterialPreview::IsVisible);
 

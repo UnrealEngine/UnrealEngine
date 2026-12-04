@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SGeometryCacheEditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
@@ -69,7 +70,7 @@ FGeometryCacheEditorViewportClient::FGeometryCacheEditorViewportClient(FAdvanced
 
 	//EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetTemporalAA(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true);
 	EngineShowFlags.SetShaderPrint(true);
 	
 	OverrideNearClipPlane(0.001f);

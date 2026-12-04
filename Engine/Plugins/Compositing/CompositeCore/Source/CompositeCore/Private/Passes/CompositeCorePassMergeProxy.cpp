@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Passes/CompositeCorePassMergeProxy.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeCoreSettings.h"
 #include "CompositeCoreModule.h"
@@ -189,7 +190,7 @@ namespace UE
 
 				if (PassContext.Location >= ISceneViewExtension::EPostProcessingPass::Tonemap)
 				{
-					if ((Family->EngineShowFlags.Tonemapper == 0) || (Family->EngineShowFlags.PostProcessing == 0))
+					if ((Family->EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper == 0) || (Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing == 0))
 					{
 						OutMetadata.Encoding = EEncoding::Gamma;
 					}

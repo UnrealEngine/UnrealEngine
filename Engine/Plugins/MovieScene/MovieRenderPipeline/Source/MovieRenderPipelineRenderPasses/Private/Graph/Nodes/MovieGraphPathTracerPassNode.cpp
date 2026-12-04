@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Graph/Renderers/MovieGraphPathTracerPass.h"
 #include "Engine/EngineBaseTypes.h"
@@ -256,7 +257,7 @@ FEngineShowFlags UMovieGraphPathTracerRenderPassNode::GetShowFlags() const
 {
 	FEngineShowFlags OutShowFlags = Super::GetShowFlags();
 	OutShowFlags.SetPathTracing(true);
-	OutShowFlags.SetMotionBlur(!bEnableReferenceMotionBlur);
+	OutShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(!bEnableReferenceMotionBlur);
 
 	return OutShowFlags;
 }

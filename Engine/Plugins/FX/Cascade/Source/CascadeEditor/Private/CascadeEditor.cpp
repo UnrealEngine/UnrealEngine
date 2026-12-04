@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CascadeEditor.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "EngineGlobals.h"
@@ -3956,7 +3957,7 @@ void FCascadeEditor::OnTogglePostProcess()
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
-		PreviewViewport->GetViewportClient()->EngineShowFlags.PostProcessing = !PreviewViewport->GetViewportClient()->EngineShowFlags.PostProcessing;
+		PreviewViewport->GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = !PreviewViewport->GetViewportClient()->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 		PreviewViewport->RefreshViewport();
 	}
 }
@@ -3965,7 +3966,7 @@ bool FCascadeEditor::IsTogglePostProcessChecked() const
 {
 	if (PreviewViewport.IsValid() && PreviewViewport->GetViewportClient().IsValid())
 	{
-		return PreviewViewport->GetViewportClient()->EngineShowFlags.PostProcessing;
+		return PreviewViewport->GetViewportClient()->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 	}
 	else
 	{

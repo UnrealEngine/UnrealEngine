@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineDeferredPasses.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MoviePipelineOutputBase.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "SceneManagement.h"
@@ -207,11 +208,11 @@ void UMoviePipelineDeferredPassBase::MoviePipelineRenderShowFlagOverride(FEngine
 {
 	if (bDisableMultisampleEffects)
 	{
-		OutShowFlag.SetAntiAliasing(false);
-		OutShowFlag.SetDepthOfField(false);
-		OutShowFlag.SetMotionBlur(false);
-		OutShowFlag.SetBloom(false);
-		OutShowFlag.SetSceneColorFringe(false);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
 	}
 }
 

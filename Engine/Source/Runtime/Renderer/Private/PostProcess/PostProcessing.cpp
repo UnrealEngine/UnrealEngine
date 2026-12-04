@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessing.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -307,14 +308,14 @@ bool IsPostProcessingEnabled(const FViewInfo& View)
 	if (View.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
 		return
-			 View.Family->EngineShowFlags.PostProcessing &&
+			 View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
 			!View.Family->EngineShowFlags.VisualizeShadingModels &&
 			!View.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
 			!View.Family->EngineShowFlags.ShaderComplexity;
 	}
 	else
 	{
-		return View.Family->EngineShowFlags.PostProcessing && !View.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
+		return View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !View.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
 	}
 }
 
@@ -765,11 +766,11 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
-	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.StereoRendering && EngineShowFlags.HMDDistortion);
+	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering && EngineShowFlags.As<FPostProcessShowFlags>().HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, (bApplyLensDistortion && !bApplyLensDistortionInTSR) || (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && PrimaryViewRect.Size() != View.GetSecondaryViewRectSize()));
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
-	PassSequence.SetEnabled(EPass::AlphaInvert, EngineShowFlags.AlphaInvert && !PassSequence.IsEnabled(EPass::PrimaryUpscale)); // The primary upscale does an alpha invert, so if that is active we do not run the AlphaInvert pass (which would undo the invert).
+	PassSequence.SetEnabled(EPass::AlphaInvert, EngineShowFlags.As<FPostProcessShowFlags>().AlphaInvert && !PassSequence.IsEnabled(EPass::PrimaryUpscale)); // The primary upscale does an alpha invert, so if that is active we do not run the AlphaInvert pass (which would undo the invert).
 
 	const auto GetPostProcessMaterialInputs = [&](FScreenPassTextureSlice InSceneColorSlice)
 	{ 
@@ -2766,7 +2767,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	// add the passes we want to add to the graph (commenting a line means the pass is not inserted into the graph) ---------
 
 	// HQ gaussian 
-	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
+	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
 	bool bUseMobileDof = bUseDof && !View.FinalPostProcessSettings.bMobileHQGaussian;
 
 	// Do not use the tonemapper if output texture is sRGB cause the conversion will be performed by HW.
@@ -2799,7 +2800,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
-	PassSequence.SetEnabled(EPass::HMDDistortion, View.Family->EngineShowFlags.StereoRendering && View.Family->EngineShowFlags.HMDDistortion);
+	PassSequence.SetEnabled(EPass::HMDDistortion, View.Family->EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().HMDDistortion);
 
 	// TODO: Add support for EPass::AlphaInvert if the AlphaInvert show flag is enabled, but EPass::PrimaryUpscale is disabled
 

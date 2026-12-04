@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/TSROutline.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "PostProcess/TemporalAA.h"
 #include "PostProcess/PostProcessMaterial.h"
 #include "PostProcess/PostProcessing.h"
@@ -102,7 +103,7 @@ bool IsTSROutlineEnabled(const FViewInfo& View)
 		&& GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR
 		&& !bSupportsAlpha
 		&& CVarTSROutline.GetValueOnRenderThread() != 0
-		&& View.Family->EngineShowFlags.PostProcessing;
+		&& View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 bool HasOutlineMaterialNode(const FMaterial& Material)

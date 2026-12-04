@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelinePanoramicPass.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "CanvasTypes.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Math/InverseRotationMatrix.h"
@@ -42,10 +43,10 @@ UMoviePipelinePanoramicPass::UMoviePipelinePanoramicPass()
 void UMoviePipelinePanoramicPass::MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag)
 {
 	// Panoramics can't support any of these.
-	OutShowFlag.SetVignette(false);
-	OutShowFlag.SetSceneColorFringe(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetVignette(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
 	OutShowFlag.SetPhysicalMaterialMasks(false);
-	OutShowFlag.SetDepthOfField(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	/*if(bPathTracer)
 	{
 		OutShowFlag.SetPathTracing(true);

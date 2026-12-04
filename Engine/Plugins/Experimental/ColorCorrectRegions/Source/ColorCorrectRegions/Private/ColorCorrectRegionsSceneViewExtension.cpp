@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ColorCorrectRegionsSceneViewExtension.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "ColorCorrectRegionsModule.h"
 #include "ColorCorrectRegionsSubsystem.h"
 #include "ColorCorrectRegionsPostProcessMaterial.h"
@@ -222,8 +223,8 @@ namespace
 
 	bool ViewSupportsRegions(const FSceneView& View)
 	{
-		return View.Family->EngineShowFlags.PostProcessing &&
-				View.Family->EngineShowFlags.PostProcessMaterial;
+		return View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
+				View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessMaterial;
 	}
 
 	// A helper function for getting the right shader for SDF based CCRs.

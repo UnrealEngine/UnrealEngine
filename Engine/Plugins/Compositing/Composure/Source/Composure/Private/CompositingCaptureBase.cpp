@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompositingCaptureBase.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraActor.h"
 #include "CineCameraComponent.h"
@@ -16,7 +17,7 @@ ACompositingCaptureBase::ACompositingCaptureBase()
 	SceneCaptureComponent2D->SetupAttachment(RootComponent);
 
 	// The SceneCaptureComponent2D default constructor disables TAA, but CG Compositing Elements enable it by default
-	SceneCaptureComponent2D->ShowFlags.TemporalAA = true;
+	SceneCaptureComponent2D->ShowFlags.AsMutable<FPostProcessShowFlags>().TemporalAA = true;
 }
 
 void ACompositingCaptureBase::PostInitProperties()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -309,7 +310,7 @@ void UMetaHumanCharacterThumbnailRenderer::Draw(UObject* InObject, int32 InX, in
 			.SetAdditionalViewFamily(bInAdditionalViewFamily));
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-		ViewFamily.EngineShowFlags.MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		ViewFamily.EngineShowFlags.LOD = 0;
 
 		RenderViewFamily(InCanvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, InX, InY, InWidth, InHeight));

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SceneView.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "BufferVisualizationData.h"
 #include "Camera/CameraComponent.h"
@@ -1095,7 +1096,7 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 			}
 		}
 
-		if (Family->bResolveScene && Family->EngineShowFlags.PostProcessing)
+		if (Family->bResolveScene && Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing)
 		{
 			EyeAdaptationViewState = State;
 
@@ -1112,7 +1113,7 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 		}
 
 		//  Cube maps need to share eye adaptation to avoid seams.
-		if (bIsSceneCaptureCube && Family->EngineShowFlags.PostProcessing && Family->Views.Num())
+		if (bIsSceneCaptureCube && Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && Family->Views.Num())
 		{
 			EyeAdaptationViewState = Family->Views[0]->State;
 		}
@@ -1198,16 +1199,16 @@ void FSceneView::SetupAntiAliasingMethod()
 
 	if (Family)
 	{
-		const bool bWillApplyTemporalAA = Family->EngineShowFlags.PostProcessing || bIsPlanarReflection;
+		const bool bWillApplyTemporalAA = Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing || bIsPlanarReflection;
 
-		if (!bWillApplyTemporalAA || !Family->EngineShowFlags.AntiAliasing)
+		if (!bWillApplyTemporalAA || !Family->EngineShowFlags.As<FPostProcessShowFlags>().AntiAliasing)
 		{
 			AntiAliasingMethod = AAM_None;
 		}
 
 		if (AntiAliasingMethod == AAM_TemporalAA)
 		{
-			if (!Family->EngineShowFlags.TemporalAA || !Family->bRealtimeUpdate || !SupportsGen4TAA(GetShaderPlatform()))
+			if (!Family->EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA || !Family->bRealtimeUpdate || !SupportsGen4TAA(GetShaderPlatform()))
 			{
 				AntiAliasingMethod = AAM_FXAA;
 			}
@@ -1215,7 +1216,7 @@ void FSceneView::SetupAntiAliasingMethod()
 		else if (AntiAliasingMethod == AAM_TSR)
 		{
 			// TODO(TSR): Support TSR with bRealtimeUpdate
-			if (!Family->EngineShowFlags.TemporalAA || !Family->bRealtimeUpdate || !SupportsTSR(GetShaderPlatform()))
+			if (!Family->EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA || !Family->bRealtimeUpdate || !SupportsTSR(GetShaderPlatform()))
 			{
 				AntiAliasingMethod = AAM_FXAA;
 			}
@@ -2188,7 +2189,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 
 		const int LocalExposureCVarValue = LocalExposureCVar->GetValueOnGameThread();
 
-		if (LocalExposureCVarValue <= 0 || !Family->EngineShowFlags.LocalExposure)
+		if (LocalExposureCVarValue <= 0 || !Family->EngineShowFlags.As<FPostProcessShowFlags>().LocalExposure)
 		{
 			FinalPostProcessSettings.LocalExposureHighlightContrastScale = 1.0f;
 			FinalPostProcessSettings.LocalExposureShadowContrastScale = 1.0f;
@@ -2209,7 +2210,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		}
 	}
 
-	if(!Family->EngineShowFlags.Bloom)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().Bloom)
 	{
 		FinalPostProcessSettings.BloomIntensity = 0.0f;
 	}
@@ -2240,22 +2241,22 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		}
 	}
 
-	if(!Family->EngineShowFlags.DepthOfField)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField)
 	{
 		FinalPostProcessSettings.DepthOfFieldScale = 0;
 	}
 
-	if(!Family->EngineShowFlags.Vignette)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().Vignette)
 	{
 		FinalPostProcessSettings.VignetteIntensity = 0;
 	}
 
-	if(!Family->EngineShowFlags.Grain)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().Grain)
 	{
 		FinalPostProcessSettings.FilmGrainIntensity = 0.0f;
 	}
 
-	if(!Family->EngineShowFlags.CameraImperfections)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().CameraImperfections)
 	{
 		FinalPostProcessSettings.BloomDirtMaskIntensity = 0;
 	}
@@ -2265,12 +2266,12 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		FinalPostProcessSettings.ContributingCubemaps.Reset();
 	}
 
-	if(!Family->EngineShowFlags.LensFlares)
+	if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().LensFlares)
 	{
 		FinalPostProcessSettings.LensFlareIntensity = 0;
 	}
 
-	if (!Family->EngineShowFlags.ToneCurve)
+	if (!Family->EngineShowFlags.As<FPostProcessShowFlags>().ToneCurve)
 	{
 		FinalPostProcessSettings.ToneCurveAmount = 0;
 	}
@@ -2397,7 +2398,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 			FinalPostProcessSettings.SceneFringeIntensity = 5.0f;
 		}
 
-		if(!Family->EngineShowFlags.SceneColorFringe || !Family->EngineShowFlags.CameraImperfections)
+		if(!Family->EngineShowFlags.As<FPostProcessShowFlags>().SceneColorFringe || !Family->EngineShowFlags.As<FPostProcessShowFlags>().CameraImperfections)
 		{
 			FinalPostProcessSettings.SceneFringeIntensity = 0;
 		}
@@ -3173,7 +3174,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 #endif
 	LandscapeLODOverride = -1;
 
-	EngineShowFlags.ScreenPercentage = SupportsScreenPercentage();
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = SupportsScreenPercentage();
 }
 
 FSceneViewFamily::~FSceneViewFamily()

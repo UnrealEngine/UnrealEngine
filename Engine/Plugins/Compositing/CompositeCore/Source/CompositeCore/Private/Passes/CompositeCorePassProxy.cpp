@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Passes/CompositeCorePassProxy.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeCoreModule.h"
 #include "CompositeCoreSceneViewExtension.h"
@@ -338,7 +339,7 @@ UE::CompositeCore::FPassInputArray::FPassInputArray(
 		if (InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap
 			&& (!Input.Texture.IsValid() || !Private::UsesHardwareSRGBRenderTarget(Input.Texture.Texture->Desc)))
 		{
-			if ((InView.Family->EngineShowFlags.Tonemapper == 0) || (InView.Family->EngineShowFlags.PostProcessing == 0))
+			if ((InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper == 0) || (InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing == 0))
 			{
 				Input.Metadata.Encoding = UE::CompositeCore::EEncoding::Gamma;
 			}

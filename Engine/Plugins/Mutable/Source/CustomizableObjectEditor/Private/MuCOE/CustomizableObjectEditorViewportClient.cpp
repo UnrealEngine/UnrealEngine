@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/CustomizableObjectEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AnimPreviewInstance.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
@@ -246,7 +247,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 
 	SetViewMode(VMI_Lit);
 
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 	EngineShowFlags.SetSnap(0);
 
 	EngineShowFlags.ScreenSpaceReflections = 1;

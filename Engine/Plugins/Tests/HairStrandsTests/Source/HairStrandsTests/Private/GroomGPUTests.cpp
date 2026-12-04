@@ -41,6 +41,7 @@
 #include "TextureCompiler.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 namespace UE::Groom::Test
 {
@@ -640,10 +641,10 @@ namespace UE::Groom::Test
 		{
 			FEngineShowFlags ShowFlags(ESFIM_Game);
 			ShowFlags.SetHair(true);
-			ShowFlags.SetPostProcessing(false);
-			ShowFlags.SetEyeAdaptation(false);
-			ShowFlags.SetAntiAliasing(false);
-			ShowFlags.SetTemporalAA(false);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 			return ShowFlags;
 		}
 

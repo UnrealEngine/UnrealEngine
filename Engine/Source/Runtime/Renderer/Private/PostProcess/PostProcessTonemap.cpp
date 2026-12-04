@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessTonemap.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
 #include "PostProcess/PostProcessing.h"
@@ -310,7 +311,7 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FOutputLuminance);
 
 bool DoShowFlagsForceTonemapperGammaOnly(const FSceneViewFamily& Family)
 {
-	return !Family.EngineShowFlags.Tonemapper || !Family.EngineShowFlags.PostProcessing;
+	return !Family.EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper || !Family.EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
@@ -332,7 +333,7 @@ bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
 
 	// Only enable where the post-processing chain also converts SDR back to HDR.
 	const FEngineShowFlags& ShowFlags = Family.EngineShowFlags;
-	if (!ShowFlags.PostProcessing || !ShowFlags.Tonemapper || ShowFlags.ShaderComplexity || Family.UseDebugViewPS())
+	if (!ShowFlags.As<FPostProcessShowFlags>().PostProcessing || !ShowFlags.As<FPostProcessShowFlags>().Tonemapper || ShowFlags.ShaderComplexity || Family.UseDebugViewPS())
 	{
 		return false;
 	}
@@ -357,8 +358,8 @@ bool IsSDRReferredAfterTonemapMaterials(const FSceneViewFamily& Family)
 		|| Family.SceneCaptureSource != SCS_FinalColorLDR
 		|| !Family.RenderTarget
 		|| !Family.RenderTarget->GetSceneHDREnabled()
-		|| !ShowFlags.PostProcessing
-		|| !ShowFlags.Tonemapper
+		|| !ShowFlags.As<FPostProcessShowFlags>().PostProcessing
+		|| !ShowFlags.As<FPostProcessShowFlags>().Tonemapper
 		|| ShowFlags.ShaderComplexity
 		|| Family.UseDebugViewPS()
 		|| IsSDRSceneInHDROutput(Family))
@@ -785,7 +786,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	const FPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
 
 	const bool bIsEyeAdaptationResource = Inputs.EyeAdaptationBuffer != nullptr;
-	const bool bEyeAdaptation = ViewFamily.EngineShowFlags.EyeAdaptation && bIsEyeAdaptationResource;
+	const bool bEyeAdaptation = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation && bIsEyeAdaptationResource;
 	FRDGBufferRef EyeAdaptationBuffer = Inputs.EyeAdaptationBuffer;
 
 	if (!bEyeAdaptation)

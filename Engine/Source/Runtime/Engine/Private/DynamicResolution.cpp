@@ -8,6 +8,7 @@
 #include "RenderingThread.h"
 #include "RenderTimer.h"
 #include "SceneView.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Stats/StatsTrace.h"
 
 
@@ -638,7 +639,7 @@ public:
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const override
 	{
 		DynamicRenderScaling::TMap<float> UpperBounds = Proxy->Heuristic.GetResolutionFractionUpperBounds();
-		if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+		if (!ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 		{
 			UpperBounds[GDynamicPrimaryResolutionFraction] = 1.0f;
 		}
@@ -656,7 +657,7 @@ public:
 		check(IsInParallelRenderingThread());
 
 		DynamicRenderScaling::TMap<float> ResolutionFractions = Proxy->Heuristic.QueryCurrentFrameResolutionFractions();
-		if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+		if (!ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 		{
 			ResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
 		}

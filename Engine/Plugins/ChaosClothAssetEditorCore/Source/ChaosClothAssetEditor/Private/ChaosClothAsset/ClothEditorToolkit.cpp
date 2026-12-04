@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothEditorToolkit.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "ChaosClothAsset/ChaosClothAssetEditorModule.h"
 #include "ChaosClothAsset/ClothEditor.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
@@ -442,9 +443,9 @@ void FChaosClothAssetEditorToolkit::PostInitAssetEditor()
 		Client->SetRealtime(true);
 
 		// Disable motion blur effects that cause our renders to "fade in" as things are moved
-		Client->EngineShowFlags.SetTemporalAA(false);
-		Client->EngineShowFlags.SetAntiAliasing(true);
-		Client->EngineShowFlags.SetMotionBlur(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 		// Disable the dithering of occluded portions of gizmos.
 		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);

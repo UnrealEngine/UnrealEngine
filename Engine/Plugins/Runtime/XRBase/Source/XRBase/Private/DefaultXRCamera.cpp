@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DefaultXRCamera.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "GameFramework/PlayerController.h"
 #include "Slate/SceneViewport.h"
 #include "StereoRendering.h"
@@ -267,12 +268,12 @@ void FDefaultXRCamera::SetupViewFamily(FSceneViewFamily& InViewFamily)
 	static const auto CVarAllowMotionBlurInVR = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("vr.AllowMotionBlurInVR"));
 	const bool AllowMotionBlur = (CVarAllowMotionBlurInVR && CVarAllowMotionBlurInVR->GetValueOnAnyThread() != 0);
 	const IHeadMountedDisplay* const HMD = TrackingSystem->GetHMDDevice();
-	InViewFamily.EngineShowFlags.MotionBlur = AllowMotionBlur;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = AllowMotionBlur;
 	if (InViewFamily.Views.Num() > 0 && !InViewFamily.Views[0]->bIsSceneCapture)
 	{
-		InViewFamily.EngineShowFlags.HMDDistortion = HMD != nullptr ? HMD->GetHMDDistortionEnabled(InViewFamily.Scene->GetShadingPath()) : false;
+		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = HMD != nullptr ? HMD->GetHMDDistortionEnabled(InViewFamily.Scene->GetShadingPath()) : false;
 	}
-	InViewFamily.EngineShowFlags.StereoRendering = bCurrentFrameIsStereoRendering;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = bCurrentFrameIsStereoRendering;
 	InViewFamily.EngineShowFlags.Rendering = HMD != nullptr ? !HMD->IsRenderingPaused() : true;
 }
 

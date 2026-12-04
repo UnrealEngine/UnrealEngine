@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Layers/CompositeLayerSceneCapture.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
@@ -167,7 +168,7 @@ FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::Composi
 
 	FResourceMetadata Metadata = {};
 	Metadata.bInvertedAlpha = true;
-	Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
+	Metadata.bDistorted = CaptureComponent->ShowFlags.As<FPostProcessShowFlags>().LensDistortion;
 	Metadata.DebugName = TEXT("CompositeSceneCaptureTex");
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);

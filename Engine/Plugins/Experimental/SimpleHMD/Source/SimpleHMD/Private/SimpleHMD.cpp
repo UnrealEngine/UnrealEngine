@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleHMD.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/LocalPlayer.h"
 #include "ISimpleHMDPlugin.h"
@@ -269,9 +270,9 @@ void FSimpleHMD::GetEyeRenderParams_RenderThread(const FHeadMountedDisplayPassCo
 
 void FSimpleHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
-	InViewFamily.EngineShowFlags.MotionBlur = 0;
-	InViewFamily.EngineShowFlags.HMDDistortion = true;
-	InViewFamily.EngineShowFlags.StereoRendering = IsStereoEnabled();
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = true;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = IsStereoEnabled();
 
 	if (UWorld* World = GWorld)
 	{

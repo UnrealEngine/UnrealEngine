@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanIdentityAssetEditorToolkit.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MetaHumanIdentityAssetEditor.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityLog.h"
@@ -2140,7 +2141,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 		// Recreate the ShowFlags for the scene capture component to avoid getting in a state where flags are not reset properly
 		SceneCaptureComponent->ShowFlags = FEngineShowFlags{ ESFIM_Editor };
 		SceneCaptureComponent->ShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
-		SceneCaptureComponent->ShowFlags.SetAntiAliasing(false);
+		SceneCaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 
 		// Apply the ViewMode from the ViewportClient to make sure the capture is consistent with what is in the view
 		const EViewModeIndex ViewMode = CameraFrame->ViewMode;

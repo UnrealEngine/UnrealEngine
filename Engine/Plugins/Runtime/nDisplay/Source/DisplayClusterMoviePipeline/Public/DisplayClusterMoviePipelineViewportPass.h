@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MoviePipelineDeferredPasses.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "DisplayClusterMoviePipelineViewportPass.generated.h"
 
@@ -207,7 +208,7 @@ public:
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 		OutShowFlag.SetPathTracing(true);
-		OutShowFlag.SetMotionBlur(!bReferenceMotionBlur);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetMotionBlur(!bReferenceMotionBlur);
 		OutViewModeIndex = EViewModeIndex::VMI_PathTracing;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }

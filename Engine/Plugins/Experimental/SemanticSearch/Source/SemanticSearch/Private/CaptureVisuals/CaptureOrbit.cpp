@@ -26,6 +26,7 @@
 #include "ShaderCompiler.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 namespace
 {
@@ -687,10 +688,10 @@ bool FOrbitCaptureState::SetupDepthCapture(UWorld* InWorld)
 	SF.SetSkyLighting(false);
 	SF.SetFog(false);
 	SF.SetVolumetricFog(false);
-	SF.SetBloom(false);
-	SF.SetMotionBlur(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	SF.SetAmbientOcclusion(false);
-	SF.SetAntiAliasing(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	SF.SetPathTracing(false);
 
 	return true;
@@ -734,10 +735,10 @@ bool FOrbitCaptureState::SetupNormalCapture(UWorld* InWorld)
 	SF.SetSkyLighting(false);
 	SF.SetFog(false);
 	SF.SetVolumetricFog(false);
-	SF.SetBloom(false);
-	SF.SetMotionBlur(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	SF.SetAmbientOcclusion(false);
-	SF.SetAntiAliasing(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	SF.SetPathTracing(false);
 
 	return true;
@@ -783,15 +784,15 @@ void FOrbitCaptureState::ConfigureMaskShowFlags(USceneCaptureComponent2D* Comp)
 	SF.SetSkyLighting(false);
 	SF.SetFog(false);
 	SF.SetVolumetricFog(false);
-	SF.SetBloom(false);
-	SF.SetMotionBlur(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	SF.SetAmbientOcclusion(false);
 	SF.SetScreenSpaceReflections(false);
-	SF.SetAntiAliasing(false);
+	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	SF.SetLighting(false);
 	SF.SetDirectLighting(false);
-	SF.SetPostProcessing(true);
-	SF.SetPostProcessMaterial(true);
+	SF.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
+	SF.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(true);
 	SF.SetPathTracing(false);
 }
 

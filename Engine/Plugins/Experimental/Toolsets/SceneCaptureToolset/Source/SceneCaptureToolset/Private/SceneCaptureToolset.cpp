@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureToolset.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "BufferVisualizationData.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
@@ -954,7 +955,7 @@ namespace
 
 		case EDispatchKind::SfgVisualize:
 		{
-			ViewFamily.EngineShowFlags.SetPostProcessing(true);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 
 			const int32 FlagIndex = FEngineShowFlags::FindIndexByName(Mode.ShowFlagName);
 			checkf(FlagIndex >= 0, TEXT("SceneCaptureToolset: show flag '%s' passed availability but did not resolve."), Mode.ShowFlagName);
@@ -964,13 +965,13 @@ namespace
 
 		case EDispatchKind::VisualizeMode:
 			ApplyViewMode(Mode.ViewModeIndex, bPerspective, ViewFamily.EngineShowFlags);
-			ViewFamily.EngineShowFlags.SetPostProcessing(true);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 			break;
 
 		case EDispatchKind::BufferVis:
 			// Keep tonemapping enabled so post-tonemap channels include the film curve and grading.
 			// Pre-tonemap channels are captured at their materials' blendable locations.
-			ViewFamily.EngineShowFlags.SetPostProcessing(true);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 			ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
 			break;
 		}
@@ -980,7 +981,7 @@ namespace
 		EngineShowFlagOverride(ESFIM_Game, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, /*bCanDisableTonemapper=*/false);
 
 		// Match the engine viewport lifecycle: extensions finalize family flags before the view is built.
-		ViewFamily.EngineShowFlags.SetScreenPercentage(ScreenPercentage < 1.0f);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(ScreenPercentage < 1.0f);
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, ScreenPercentage));
 		ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(ViewFamily.Scene));
 		for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)

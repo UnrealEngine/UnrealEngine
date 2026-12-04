@@ -28,6 +28,7 @@
 #include "RHI.h"
 #include "Slate/SceneViewport.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPixelInspectorGBufferDetailsTest, "Editor.PixelInspector.GBufferDetails",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -217,8 +218,8 @@ namespace PixelInspector::Tests
 			SetViewportType(LVT_Perspective);
 			SetViewMode(VMI_Lit);
 			SetRealtime(false);
-			EngineShowFlags.SetScreenPercentage(false);
-			EngineShowFlags.SetAntiAliasing(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 		}
 
 		void SetLetterbox(bool bEnabled)
@@ -360,7 +361,7 @@ namespace PixelInspector::Tests
 						FPixelSampler Rejected;
 						Test->TestFalse(TEXT("Default Unlit rejects its minimal post-processing path"),
 							Rejected.Start(ViewportId, { Coordinates[0] }, true).IsEmpty());
-						ViewportFixture->Client->EngineShowFlags.SetPostProcessing(true);
+						ViewportFixture->Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 					}
 					if (Modes[Stage] == VMI_PathTracing)
 					{

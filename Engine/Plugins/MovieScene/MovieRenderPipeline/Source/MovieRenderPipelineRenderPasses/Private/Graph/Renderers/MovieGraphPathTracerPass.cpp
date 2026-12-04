@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphPathTracerPass.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
 
 namespace UE::MovieGraph::Rendering
@@ -34,7 +35,7 @@ namespace Private
 
 		// NOTE: Tiling is not compatible with the reference motion blur mode because it changes the order of the loops over the image.
 		const bool bHasTiles = InCameraInfo.TilingParams.TileCount.X * InCameraInfo.TilingParams.TileCount.Y > 1;
-		const bool bAccumulateSpatialSamplesOnly = InOutFamily->EngineShowFlags.MotionBlur || bHasTiles;
+		const bool bAccumulateSpatialSamplesOnly = InOutFamily->EngineShowFlags.As<FPostProcessShowFlags>().MotionBlur || bHasTiles;
 
 		OutSampleCount = bAccumulateSpatialSamplesOnly ? InCameraInfo.SamplingParams.SpatialSampleCount : InCameraInfo.SamplingParams.TemporalSampleCount * InCameraInfo.SamplingParams.SpatialSampleCount;
 		OutSampleIndex = bAccumulateSpatialSamplesOnly ? InCameraInfo.SamplingParams.SpatialSampleIndex : InCameraInfo.SamplingParams.TemporalSampleIndex * InCameraInfo.SamplingParams.SpatialSampleCount + InCameraInfo.SamplingParams.SpatialSampleIndex;
@@ -71,7 +72,7 @@ void FMovieGraphPathTracerPass::ApplyMovieGraphOverridesToSceneView(TSharedRef<F
 	// If we are using reference motion blur, also force the use of reference DOF (as the post-processed DOF cannot behave well with motion blurred input)
 	// TODO: Is there a way to directly access bEnableReferenceMotionBlur from here?
 	const bool bHasTiles = InCameraInfo.TilingParams.TileCount.X * InCameraInfo.TilingParams.TileCount.Y > 1;
-	const bool bAccumulateSpatialSamplesOnly = InOutFamily->EngineShowFlags.MotionBlur || bHasTiles;
+	const bool bAccumulateSpatialSamplesOnly = InOutFamily->EngineShowFlags.As<FPostProcessShowFlags>().MotionBlur || bHasTiles;
 	if (!bAccumulateSpatialSamplesOnly)
 	{
 		View->FinalPostProcessSettings.bOverride_PathTracingEnableReferenceDOF = true;

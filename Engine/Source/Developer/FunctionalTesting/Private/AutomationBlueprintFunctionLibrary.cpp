@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationBlueprintFunctionLibrary.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "EngineGlobals.h"
@@ -184,15 +185,15 @@ public:
 		{
 			// Turn off common show flags for noisy sources of rendering.
 			FEngineShowFlags& ShowFlags = InViewFamily.EngineShowFlags;
-			ShowFlags.SetAntiAliasing(ViewSettings->AntiAliasing);
-			ShowFlags.SetMotionBlur(ViewSettings->MotionBlur);
-			ShowFlags.SetTemporalAA(ViewSettings->TemporalAA);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(ViewSettings->AntiAliasing);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(ViewSettings->MotionBlur);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(ViewSettings->TemporalAA);
 			ShowFlags.SetScreenSpaceReflections(ViewSettings->ScreenSpaceReflections);
 			ShowFlags.SetScreenSpaceAO(ViewSettings->ScreenSpaceAO);
 			ShowFlags.SetDistanceFieldAO(ViewSettings->DistanceFieldAO);
 			ShowFlags.SetContactShadows(ViewSettings->ContactShadows);
-			ShowFlags.SetEyeAdaptation(ViewSettings->EyeAdaptation);
-			ShowFlags.SetBloom(ViewSettings->Bloom);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(ViewSettings->EyeAdaptation);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(ViewSettings->Bloom);
 		}
 
 		if (Options.bOverride_OverrideTimeTo)
@@ -317,7 +318,7 @@ void FAutomationTestScreenshotEnvSetup::Setup(UWorld* InWorld, FAutomationScreen
 			if (ViewportClient->GetEngineShowFlags())
 			{
 				ViewportClient->GetEngineShowFlags()->SetVisualizeBuffer(InOutOptions.VisualizeBuffer == NAME_None ? false : true);
-				ViewportClient->GetEngineShowFlags()->SetTonemapper(InOutOptions.VisualizeBuffer == NAME_None ? true : false);
+				ViewportClient->GetEngineShowFlags()->AsMutable<FPostProcessShowFlags>().SetTonemapper(InOutOptions.VisualizeBuffer == NAME_None ? true : false);
 				ICVar->Set(*InOutOptions.VisualizeBuffer.ToString());
 			}
 		}
@@ -355,7 +356,7 @@ void FAutomationTestScreenshotEnvSetup::Restore()
 			if (ViewportClient->GetEngineShowFlags())
 			{
 				ViewportClient->GetEngineShowFlags()->SetVisualizeBuffer(false);
-				ViewportClient->GetEngineShowFlags()->SetTonemapper(true);
+				ViewportClient->GetEngineShowFlags()->AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 				ICVar->Set(TEXT(""));
 			}
 		}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanSceneCaptureComponent2D.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
@@ -86,7 +87,7 @@ void UMetaHumanSceneCaptureComponent2D::SetViewMode(EViewModeIndex InViewMode)
 	// Recreate the ShowFlags for the scene capture component to avoid getting in a state where flags are not reset properly
 	ShowFlags = FEngineShowFlags{ ESFIM_Editor };
 	ShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
-	ShowFlags.SetAntiAliasing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 
 	constexpr bool bCanDisableToneMapping = false;
 	EngineShowFlagOverride(ESFIM_Editor, InViewMode, ShowFlags, bCanDisableToneMapping);

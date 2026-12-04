@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessMaterial.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "PostProcess/TSROutline.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LogRenderer.h"
@@ -1071,8 +1072,8 @@ static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 		return CVarPostProcessingDisableMaterials.GetValueOnRenderThread() == 0;
 	}
 
-	if (!View.Family->EngineShowFlags.PostProcessing ||
-		!View.Family->EngineShowFlags.PostProcessMaterial ||
+	if (!View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing ||
+		!View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessMaterial ||
 		View.Family->EngineShowFlags.VisualizeShadingModels ||
 		CVarPostProcessingDisableMaterials.GetValueOnRenderThread() != 0)
 	{

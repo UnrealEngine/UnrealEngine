@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieGraphAccumulationDOFPass.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AccumulationDOFComponent.h"
 #include "AccumulationDOFMath.h"
@@ -318,19 +319,19 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphAccumulationDOFPass::CreateSceneV
 
 	// DOF splats require engine DOF to be enabled
 	const bool bDOFSplatsEnabled = GetEffectiveDOFSplatSize() > UE_KINDA_SMALL_NUMBER;
-	ViewFamily->EngineShowFlags.SetDepthOfField(bDOFSplatsEnabled);
+	ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(bDOFSplatsEnabled);
 
 	// Motion blur is only enabled during injection pass when requested
 	const bool bWantsMotionBlur = CachedDOFComponent.IsValid() && CachedDOFComponent->bEnableMotionBlur;
 	const bool bMotionBlurEnabled = bWantsMotionBlur && !FMath::IsNearlyZero(CachedMotionBlurFraction);
-	ViewFamily->EngineShowFlags.SetMotionBlur(bMotionBlurEnabled);
+	ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(bMotionBlurEnabled);
 
 	// AA show flags: when bUseJitterAA is true (default), TAA show flags are disabled so the pass
 	// uses its own jitter-based AA via aperture sampling. When false, TAA show flags are enabled
 	// and actual TAA processing is controlled via AntiAliasingMethod in ApplyMovieGraphOverridesToSceneView.
 	const bool bUseJitterAA = CachedDOFComponent.IsValid() ? CachedDOFComponent->bUseJitterAA : true;
-	ViewFamily->EngineShowFlags.SetTemporalAA(!bUseJitterAA);
-	ViewFamily->EngineShowFlags.SetAntiAliasing(!bUseJitterAA);
+	ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(!bUseJitterAA);
+	ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(!bUseJitterAA);
 	
 	// Add AccumulationDOF scene view extensions (equivalent to MRQ's AddViewExtensions)
 	if (bInCapturePass && CaptureExtension.IsValid())

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UVEditorToolkit.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AssetEditorModeManager.h"
@@ -656,8 +657,8 @@ void FUVEditorToolkit::PostInitAssetEditor()
 		Client->SetRealtime(true);
 
 		// Disable motion blur effects that cause our renders to "fade in" as things are moved
-		Client->EngineShowFlags.SetTemporalAA(false);
-		Client->EngineShowFlags.SetMotionBlur(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 		// Disable the dithering of occluded portions of gizmos.
 		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);

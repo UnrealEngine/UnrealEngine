@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialEditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SToolTip.h"
@@ -115,7 +116,7 @@ FMaterialEditorViewportClient::FMaterialEditorViewportClient(TWeakPtr<IMaterialE
 	
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;
@@ -750,8 +751,8 @@ void SMaterialEditor3DPreviewViewport::SetPreviewMaterial(UMaterialInterface* In
 		{
 			PostProcessVolumeActor = GetWorld()->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity);
 
-			GetViewportClient()->EngineShowFlags.SetPostProcessing(true);
-			GetViewportClient()->EngineShowFlags.SetPostProcessMaterial(true);
+			GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
+			GetViewportClient()->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(true);
 		}
 
 		// Clear blendables, and re-add them (cleans up any post process materials with UserSceneTextures that are no longer used or loaded)
@@ -1144,7 +1145,7 @@ TSharedRef<FEditorViewportClient> SMaterialEditor3DPreviewViewport::MakeEditorVi
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
 	EditorViewportClient->EngineShowFlags.SetLighting(true);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
-	EditorViewportClient->EngineShowFlags.SetPostProcessing(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	EditorViewportClient->Invalidate();
 	EditorViewportClient->VisibilityDelegate.BindSP( this, &SMaterialEditor3DPreviewViewport::IsVisible );
 

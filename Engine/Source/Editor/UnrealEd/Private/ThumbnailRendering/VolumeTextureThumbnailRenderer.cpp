@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/VolumeTextureThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "Materials/Material.h"
@@ -169,9 +170,9 @@ void UVolumeTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, ui
 				.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-			ViewFamily.EngineShowFlags.SetSeparateTranslucency(true);
-			ViewFamily.EngineShowFlags.MotionBlur = 0;
-			ViewFamily.EngineShowFlags.AntiAliasing = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = 0;
 
 			RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 		}

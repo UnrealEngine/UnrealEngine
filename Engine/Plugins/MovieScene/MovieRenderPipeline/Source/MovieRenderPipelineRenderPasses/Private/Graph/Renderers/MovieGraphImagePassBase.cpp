@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
@@ -331,7 +332,7 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToViewFamily(TSharedRef<F
 	// Skip the whole pass if they don't want motion blur.
 	if (FMath::IsNearlyZero(InInitData.TimeData.MotionBlurFraction))
 	{
-		InOutFamily->EngineShowFlags.SetMotionBlur(false);
+		InOutFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	}
 	
 

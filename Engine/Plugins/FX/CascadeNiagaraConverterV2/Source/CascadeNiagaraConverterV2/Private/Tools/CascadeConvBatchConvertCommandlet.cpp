@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/CascadeConvBatchConvertCommandlet.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
 #include "CascadeToNiagaraConverterV2.h"
@@ -998,10 +999,10 @@ namespace
 
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(RenderTargetResource, Scene, FEngineShowFlags(ESFIM_Game)).SetTime(Time).SetRealtimeUpdate(true));
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-		ViewFamily.EngineShowFlags.SetMotionBlur(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 		// Unlit: the preview sky light captures an empty scene, so lit surfaces would be near-black.
 		ViewFamily.EngineShowFlags.SetLighting(false);
-		ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 
 		FSceneViewInitOptions ViewInitOptions;

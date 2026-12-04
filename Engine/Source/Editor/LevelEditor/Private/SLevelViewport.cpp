@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SLevelViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "SPreviewDeviceOverlay.h"
 #include "Styling/StyleColors.h"
 #include "Materials/MaterialInterface.h"
@@ -674,12 +675,12 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	// Disabling some features for orthographic views. 
 	if(ViewportInstanceSettings.ViewportType != LVT_Perspective)
 	{
-		EditorShowFlags.MotionBlur = 0;
+		EditorShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		EditorShowFlags.Fog = 0;
-		EditorShowFlags.SetDepthOfField(false);
-		GameShowFlags.MotionBlur = 0;
+		EditorShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+		GameShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		GameShowFlags.Fog = 0;
-		GameShowFlags.SetDepthOfField(false);
+		GameShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	}
 
 	EditorShowFlags.SetSnap(1);
@@ -4808,7 +4809,7 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 				ActorPreviewLevelViewportClient->LastEngineShowFlags = FEngineShowFlags(ESFIM_Editor);
 				if (!bPreviewInDesktopViewport)
 				{
-					ActorPreviewLevelViewportClient->EngineShowFlags.Tonemapper = false;
+					ActorPreviewLevelViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().Tonemapper = false;
 				}
 
 				// We don't use view modes for preview viewports

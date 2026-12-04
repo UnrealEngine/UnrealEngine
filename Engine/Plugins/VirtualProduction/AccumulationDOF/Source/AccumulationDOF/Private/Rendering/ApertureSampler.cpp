@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ApertureSampler.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ApertureSamplingRenderer.h"
 #include "AccumulationDOFLog.h"
@@ -342,19 +343,19 @@ void UApertureSampler::InitializeRenderer()
 
 	// Configure ShowFlags
 	RendererConfig.ShowFlags = FEngineShowFlags(ESFIM_Game);
-	RendererConfig.ShowFlags.SetDepthOfField(false);
-	RendererConfig.ShowFlags.SetMotionBlur(false);
+	RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+	RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 	// AA configuration based on jitter mode
 	if (Config.bUseJitterAA)
 	{
-		RendererConfig.ShowFlags.SetTemporalAA(false);
-		RendererConfig.ShowFlags.SetAntiAliasing(false);
+		RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+		RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	}
 	else
 	{
-		RendererConfig.ShowFlags.SetTemporalAA(true);
-		RendererConfig.ShowFlags.SetAntiAliasing(true);
+		RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true);
+		RendererConfig.ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
 	}
 
 	RendererConfig.ViewModeIndex = Config.ViewModeIndex;

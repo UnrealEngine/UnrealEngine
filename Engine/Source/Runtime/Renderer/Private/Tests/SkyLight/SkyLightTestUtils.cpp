@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkyLightTestUtils.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -348,11 +349,11 @@ void FSkyLightTestWorld::RenderFrame(const FRenderFrameOptions& Options)
 	ShowFlags.SetSkyLighting(Options.bSkyLighting);
 	ShowFlags.SetAtmosphere(Options.bAtmosphere);
 	// Linear scene color in the target, no adaptation history.
-	ShowFlags.SetPostProcessing(false);
-	ShowFlags.SetEyeAdaptation(false);
-	ShowFlags.SetMotionBlur(false);
-	ShowFlags.SetAntiAliasing(false);
-	ShowFlags.SetScreenPercentage(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Resource, Scene, ShowFlags)
 		.SetTime(FGameTime::GetTimeSinceAppStart())

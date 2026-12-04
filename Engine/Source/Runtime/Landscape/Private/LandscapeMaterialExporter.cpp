@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeMaterialExporter.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_EDITOR
 
@@ -80,10 +81,10 @@ namespace
 			);
 
 		// To enable visualization mode
-		ViewFamily.EngineShowFlags.SetPostProcessing(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 		ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
-		ViewFamily.EngineShowFlags.SetTonemapper(false);
-		ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 		ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 		FSceneViewStateReference ViewState;

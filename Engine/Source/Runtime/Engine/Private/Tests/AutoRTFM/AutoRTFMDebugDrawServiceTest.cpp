@@ -6,6 +6,7 @@
 #include "AutoRTFM.h"
 #include "UnrealClient.h"
 #include "HitProxies.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -67,7 +68,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 			FEngineShowFlags EngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 
-			EngineShowFlags.SetTonemapper(true);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
 			UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
 
@@ -99,7 +100,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 		FEngineShowFlags EngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 
-		EngineShowFlags.SetTonemapper(true);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
 		UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
 
@@ -127,7 +128,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 		FEngineShowFlags EngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 
-		EngineShowFlags.SetTonemapper(true);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
 		UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
 

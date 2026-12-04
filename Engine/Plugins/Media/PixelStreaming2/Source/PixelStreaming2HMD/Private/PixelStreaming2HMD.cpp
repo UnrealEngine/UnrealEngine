@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelStreaming2HMD.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/WorldSettings.h"
@@ -315,10 +316,10 @@ void FPixelStreaming2HMD::GetEyeRenderParams_RenderThread(const FHeadMountedDisp
 
 void FPixelStreaming2HMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
-	InViewFamily.EngineShowFlags.MotionBlur = 0;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 	// Note: We do not want to apply any distortion on the UE side.
-	InViewFamily.EngineShowFlags.HMDDistortion = false;
-	InViewFamily.EngineShowFlags.StereoRendering = IsStereoEnabled();
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = false;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = IsStereoEnabled();
 
 	if (UWorld* World = GWorld)
 	{

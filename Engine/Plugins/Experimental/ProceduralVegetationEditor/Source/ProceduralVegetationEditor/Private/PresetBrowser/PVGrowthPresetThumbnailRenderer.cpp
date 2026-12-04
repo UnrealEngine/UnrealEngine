@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PresetBrowser/PVGrowthPresetThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "PresetBrowser/PVGrowthPresetThumbnailScene.h"
@@ -34,7 +35,7 @@ void UPVGrowthPresetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, u
 		.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-	ViewFamily.EngineShowFlags.MotionBlur = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 	ViewFamily.EngineShowFlags.LOD = 0;
 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));

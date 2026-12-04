@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Layers/CompositeLayerShadowReflection.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
@@ -206,7 +207,7 @@ FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::Com
 
 			FResourceMetadata Metadata = {};
 			Metadata.bInvertedAlpha = true;
-			Metadata.bDistorted = Component->ShowFlags.LensDistortion;
+			Metadata.bDistorted = Component->ShowFlags.As<FPostProcessShowFlags>().LensDistortion;
 			Metadata.DebugName = DebugNames[Index];
 			const ResourceId TexId = InContext.FindOrCreateExternalTexture(Component->TextureTarget, Metadata);
 

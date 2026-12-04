@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PlanarReflectionRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Scene.h"
 #include "SceneInterface.h"
@@ -581,7 +582,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	ViewFamily.EngineShowFlags.SetHitProxies(ParentRenderInputs.ViewFamily.EngineShowFlags.HitProxies);
 
 	// Fork main renderer's screen percentage interface to have exactly same settings.
-	ViewFamily.EngineShowFlags.ScreenPercentage = ParentRenderInputs.ViewFamily.EngineShowFlags.ScreenPercentage;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = ParentRenderInputs.ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;
 	ViewFamily.SetScreenPercentageInterface(FSceneRenderer::ForkScreenPercentageInterface(
 		ParentRenderInputs.ViewFamily.GetScreenPercentageInterface(), ViewFamily));
 

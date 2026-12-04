@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "EditorModeManager.h"
 #include "EngineGlobals.h"
 #include "RawIndexBuffer.h"
@@ -75,7 +76,7 @@ FStaticMeshEditorViewportClient::FStaticMeshEditorViewportClient(TWeakPtr<IStati
 
 	WidgetMode = UE::Widget::WM_None;
 
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 	EngineShowFlags.SetSnap(0);
 	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	OverrideNearClipPlane(1.0f);

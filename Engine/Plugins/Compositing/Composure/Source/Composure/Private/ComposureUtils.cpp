@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComposureUtils.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ShowFlags.h"
 
@@ -18,22 +19,22 @@ void FComposureUtils::SetEngineShowFlagsForPostprocessingOnly(FEngineShowFlags& 
 	EngineShowFlags.DeferredLighting = false;
 	EngineShowFlags.Decals = false;
 	EngineShowFlags.Translucency = false;
-	EngineShowFlags.AntiAliasing = false;
-	EngineShowFlags.TemporalAA = false;
-	EngineShowFlags.MotionBlur = false;
-	EngineShowFlags.Bloom = false;
-	EngineShowFlags.EyeAdaptation = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().TemporalAA = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().Bloom = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().EyeAdaptation = false;
 	EngineShowFlags.VolumetricFog = false;
 	EngineShowFlags.Atmosphere = false;
 	EngineShowFlags.Fog = false;
-	EngineShowFlags.LocalExposure = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().LocalExposure = false;
 	EngineShowFlags.GlobalIllumination = false;
 	EngineShowFlags.LumenReflections = false;
 
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
 	// Development-only flags
 	EngineShowFlags.ReflectionOverride = false;
-	EngineShowFlags.DepthOfField = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().DepthOfField = false;
 #endif
 }
 

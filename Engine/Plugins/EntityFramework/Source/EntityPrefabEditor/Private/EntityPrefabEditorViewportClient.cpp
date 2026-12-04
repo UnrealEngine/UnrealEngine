@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "EntityPrefabToolkit.h"
@@ -128,7 +129,7 @@ void FEntityPrefabEditorViewportClient::Draw(const FViewportDrawContext& DrawCon
 
 	if (EngineShowFlags.LumenGlobalIllumination || EngineShowFlags.LumenReflections)
 	{
-		EngineShowFlags.SetTemporalAA(true); // Lumen needs this flag to properly converge
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true); // Lumen needs this flag to properly converge
 	}
 
 	FEditorViewportClient::Draw(DrawContext);

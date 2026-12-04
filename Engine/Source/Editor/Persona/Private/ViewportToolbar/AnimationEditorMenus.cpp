@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimationEditorMenus.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AnimPreviewInstance.h"
 #include "AnimViewportContext.h"
@@ -1074,18 +1075,18 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 				static const FShowFlagFilter ShowFlagFilter =
 					FShowFlagFilter(FShowFlagFilter::ExcludeAllFlagsByDefault)
 						// General
-						.IncludeFlag(FEngineShowFlags::SF_AntiAliasing)
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::AntiAliasing))
 						.IncludeFlag(FEngineShowFlags::SF_Collision)
 						.IncludeFlag(FEngineShowFlags::SF_Particles)
 						.IncludeFlag(FEngineShowFlags::SF_Translucency)
 						.IncludeFlag(FEngineShowFlags::SF_Grid)
 						// Post Processing
-						.IncludeFlag(FEngineShowFlags::SF_Bloom)
-						.IncludeFlag(FEngineShowFlags::SF_DepthOfField)
-						.IncludeFlag(FEngineShowFlags::SF_EyeAdaptation)
-						.IncludeFlag(FEngineShowFlags::SF_HMDDistortion)
-						.IncludeFlag(FEngineShowFlags::SF_MotionBlur)
-						.IncludeFlag(FEngineShowFlags::SF_Tonemapper)
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Bloom))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::DepthOfField))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::EyeAdaptation))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::HMDDistortion))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::MotionBlur))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Tonemapper))
 						// Lighting Components
 						.IncludeGroup(SFG_LightingComponents)
 						// Lighting Features
@@ -1101,12 +1102,12 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 						.IncludeFlag(FEngineShowFlags::SF_SubsurfaceScattering)
 						.IncludeFlag(FEngineShowFlags::SF_TexturedLightProfiles)
 						// Developer
-						.IncludeFlag(FEngineShowFlags::SF_Refraction)
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Refraction))
 						// Advanced
 						.IncludeFlag(FEngineShowFlags::SF_DeferredLighting)
 						.IncludeFlag(FEngineShowFlags::SF_Selection)
-						.IncludeFlag(FEngineShowFlags::SF_SeparateTranslucency)
-						.IncludeFlag(FEngineShowFlags::SF_TemporalAA)
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::SeparateTranslucency))
+						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::TemporalAA))
 						.IncludeFlag(FEngineShowFlags::SF_VertexColors)
 						.IncludeFlag(FEngineShowFlags::SF_MeshEdges);
 

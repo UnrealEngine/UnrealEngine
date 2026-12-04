@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/DisplayComposite.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "HDRHelper.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
@@ -129,7 +130,7 @@ void AddDisplayCompositePass(
 		| (Background.IsValid() ? FDisplayCompositePS::FlagHasBackground : 0u)
 		| (IsPostProcessingWithAlphaChannelSupported() ? FDisplayCompositePS::FlagProcessAlpha : 0u);
 	// Scene color alpha is inverted (0 is opaque), unless post processing inverted it back, see EngineShowFlags.AlphaInvert.
-	PassParameters->OpaqueAlpha = View.Family->EngineShowFlags.AlphaInvert ? 1.0f : 0.0f;
+	PassParameters->OpaqueAlpha = View.Family->EngineShowFlags.As<FPostProcessShowFlags>().AlphaInvert ? 1.0f : 0.0f;
 	PassParameters->DisplayEncoding = GetDisplayEncodingParameters(View, OutputEncoding);
 
 	PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(bSceneReferred ? GetEyeAdaptationBuffer(GraphBuilder, View)

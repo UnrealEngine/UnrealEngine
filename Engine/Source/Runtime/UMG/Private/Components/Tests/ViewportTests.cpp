@@ -3,6 +3,7 @@
 #include "Components/Viewport.h"
 #include "Misc/AutomationTest.h"
 #include "ShowFlags.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -46,10 +47,10 @@ bool FViewportEnableAdvancedFeaturesWithoutSlateWidgetTest::RunTest(const FStrin
 	const FEngineShowFlags& ShowFlags = UE::UMG::Private::ViewportTests::FViewportAccess::GetShowFlags(*Viewport);
 
 	Viewport->SetEnableAdvancedFeatures(true);
-	TestTrue(TEXT("Advanced features (TemporalAA) are enabled in the stored flags"), ShowFlags.TemporalAA != 0);
+	TestTrue(TEXT("Advanced features (TemporalAA) are enabled in the stored flags"), ShowFlags.As<FPostProcessShowFlags>().TemporalAA != 0);
 
 	Viewport->SetEnableAdvancedFeatures(false);
-	TestTrue(TEXT("Advanced features (TemporalAA) are disabled in the stored flags"), ShowFlags.TemporalAA == 0);
+	TestTrue(TEXT("Advanced features (TemporalAA) are disabled in the stored flags"), ShowFlags.As<FPostProcessShowFlags>().TemporalAA == 0);
 	return true;
 }
 

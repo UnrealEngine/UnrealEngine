@@ -5,6 +5,7 @@
  */
 
 #include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_EDITOR
 #include "Camera/CameraTypes.h"
@@ -98,8 +99,8 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 	// We only want a basic color view of the world which isn't affected by any lighting or atmospheric effects which might obscure the minimap view:
 	CaptureComponent->ShowFlags.Lighting = false;
 	CaptureComponent->ShowFlags.Atmosphere = false;
-	CaptureComponent->ShowFlags.PostProcessing = false;
-	CaptureComponent->ShowFlags.AntiAliasing = false;
+	CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = false;
+	CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = false;
 	CaptureComponent->ShowFlags.Fog = false;
 	CaptureComponent->ShowFlags.VolumetricFog = false;
 	CaptureComponent->ShowFlags.DynamicShadows = false;

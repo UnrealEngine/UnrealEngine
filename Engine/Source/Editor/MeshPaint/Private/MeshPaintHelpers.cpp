@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintHelpers.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MaterialQualityLevel.h"
 
 #include "ComponentReregisterContext.h"
@@ -1059,8 +1060,8 @@ void MeshPaintHelpers::SetViewportColorMode(EMeshPaintColorViewMode ColorViewMod
 				ViewportClient->EngineShowFlags.SetLighting(false);
 				ViewportClient->EngineShowFlags.SetBSPTriangles(true);
 				ViewportClient->EngineShowFlags.SetVertexColors(true);
-				ViewportClient->EngineShowFlags.SetPostProcessing(false);
-				ViewportClient->EngineShowFlags.SetHMDDistortion(false);
+				ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+				ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(false);
 
 				switch (ColorViewMode)
 				{

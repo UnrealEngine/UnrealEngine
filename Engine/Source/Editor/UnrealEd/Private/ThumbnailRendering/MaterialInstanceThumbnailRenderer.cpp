@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/MaterialInstanceThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
@@ -120,9 +121,9 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-			ViewFamily.EngineShowFlags.SetSeparateTranslucency(ThumbnailScene->ShouldSetSeparateTranslucency(MaterialInterface));
-			ViewFamily.EngineShowFlags.MotionBlur = 0;
-			ViewFamily.EngineShowFlags.AntiAliasing = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(ThumbnailScene->ShouldSetSeparateTranslucency(MaterialInterface));
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = 0;
 
 			RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 

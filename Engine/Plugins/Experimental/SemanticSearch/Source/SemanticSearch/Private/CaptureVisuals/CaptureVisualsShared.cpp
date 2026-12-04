@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureVisualsShared.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -340,10 +341,10 @@ FCaptureActorSetup SpawnCaptureActor(
 		Comp->ShowFlags = FEngineShowFlags(ESFIM_Game);
 	Comp->ShowFlags.SetPathTracing(false);
 	Comp->ShowFlags.SetEditor(false);
-	Comp->ShowFlags.SetMotionBlur(false);
-	Comp->ShowFlags.SetPostProcessing(true);
-	Comp->ShowFlags.SetTonemapper(true);
-	Comp->ShowFlags.SetToneCurve(true);
+	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
+	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
+	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(true);
 	if (bDisableShadows) Comp->ShowFlags.SetDynamicShadows(false);
 
 	const IConsoleVariable* GIMethodCV =

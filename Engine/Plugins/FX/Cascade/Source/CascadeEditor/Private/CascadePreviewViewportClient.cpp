@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CascadePreviewViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
 #include "UObject/Package.h"
@@ -70,7 +71,7 @@ FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCasca
 	SetViewMode(VMI_Lit);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SeparateTranslucency = true;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SeparateTranslucency = true;
 
 	OverrideNearClipPlane(1.0f);
 

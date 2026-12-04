@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
 #include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
 #include "Render/Viewport/DisplayClusterViewportManagerViewPointExtension.h"
@@ -205,14 +206,14 @@ void IDisplayClusterViewportManager::SetupEngineShowFlags(const EDisplayClusterV
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
 		// Disable postprocess for LC\CK
-		InOutEngineShowFlags.SetPostProcessing(0);
+		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(0);
 
 		InOutEngineShowFlags.SetAtmosphere(0);
 		InOutEngineShowFlags.SetFog(0);
 		InOutEngineShowFlags.SetVolumetricFog(0);
-		InOutEngineShowFlags.SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
-		InOutEngineShowFlags.SetSeparateTranslucency(0);
-		InOutEngineShowFlags.SetHMDDistortion(0);
+		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
+		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(0);
+		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(0);
 		InOutEngineShowFlags.SetOnScreenDebug(0);
 		InOutEngineShowFlags.SetHair(0);
 
@@ -852,7 +853,7 @@ FSceneViewFamily::ConstructionValues FDisplayClusterViewportManager::CreateViewF
 	if(RenderFrameSettings.IsPostProcessDisabled())
 	{
 		// Disable postprocess for preview
-		InEngineShowFlags.PostProcessing = 0;
+		InEngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = 0;
 	}
 
 	// A special use case is setting up alpha channel capture:
@@ -863,26 +864,26 @@ FSceneViewFamily::ConstructionValues FDisplayClusterViewportManager::CreateViewF
 	case EDisplayClusterViewportCaptureMode::Lightcard:
 
 		// Disable postprocess for LightCard & CK
-		InEngineShowFlags.PostProcessing = 0;
+		InEngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = 0;
 
 		switch (RenderFrameSettings.AlphaChannelCaptureMode)
 		{
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::Copy:
 			// Disable AA
-			InEngineShowFlags.SetAntiAliasing(0);
-			InEngineShowFlags.SetTemporalAA(0);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(0);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(0);
 			break;
 
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::CopyAA:
 			// Use AA
-			InEngineShowFlags.SetAntiAliasing(1);
-			InEngineShowFlags.SetTemporalAA(0);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(1);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(0);
 			break;
 
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::FXAA:
 			// Alpha captured without AA, own FXAA used
-			InEngineShowFlags.SetAntiAliasing(0);
-			InEngineShowFlags.SetTemporalAA(0);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(0);
+			InEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(0);
 			break;
 
 		default:

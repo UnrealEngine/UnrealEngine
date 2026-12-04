@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ReflectionEnvironmentCapture.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 
 #include "AmbientLightingVolumeSceneProxy.h"
@@ -2952,10 +2953,10 @@ void CaptureSceneIntoScratchCubemap(
 		FSceneViewFamilyContext ViewFamily( ViewFamilyInit );
 
 		// Disable features that are not desired when capturing the scene
-		ViewFamily.EngineShowFlags.PostProcessing = 0;
-		ViewFamily.EngineShowFlags.MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		ViewFamily.EngineShowFlags.SetOnScreenDebug(false);
-		ViewFamily.EngineShowFlags.HMDDistortion = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = 0;
 		// Conditionally exclude particles and light functions as they are usually dynamic, and can't be captured well
 		ViewFamily.EngineShowFlags.Particles = 0;
 		ViewFamily.EngineShowFlags.LightFunctions = abs(GReflectionCaptureEnableLightFunctions) ? 1 : 0;
@@ -2967,7 +2968,7 @@ void CaptureSceneIntoScratchCubemap(
 		// Skip lighting for emissive only
 		ViewFamily.EngineShowFlags.Lighting = !bCaptureEmissiveOnly;
 		// Never do screen percentage in reflection environment capture.
-		ViewFamily.EngineShowFlags.ScreenPercentage = false;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.ViewFamily = &ViewFamily;

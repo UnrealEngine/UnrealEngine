@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Misc/DisplayClusterLog.h"
 
@@ -527,7 +528,7 @@ void FDisplayClusterAutoExposure::ConfigureAutoExposureForSceneView(const FDispl
 		return;
 	}
 
-	if (!View.Family || !View.Family->EngineShowFlags.EyeAdaptation)
+	if (!View.Family || !View.Family->EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation)
 	{
 		// Skip viewports that not use eye adptation.
 		return;

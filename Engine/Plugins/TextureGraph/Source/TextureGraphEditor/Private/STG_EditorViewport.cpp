@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "STG_EditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
 #include "AssetViewerSettings.h"
@@ -99,7 +100,7 @@ FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase>
 
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	//OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;
@@ -328,7 +329,7 @@ TSharedRef<FEditorViewportClient> STG_EditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->EngineShowFlags.SetGrid(false);
 	EditorViewportClient->EngineShowFlags.SetLighting(true);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
-	EditorViewportClient->EngineShowFlags.SetPostProcessing(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	EditorViewportClient->Invalidate();
 	//_editorViewportClient->VisibilityDelegate.BindSP(this, &STG_EditorViewport::IsVisible);
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineImagePassBase.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 // For Cine Camera Variables in Metadata
 #include "CineCameraActor.h"
@@ -224,8 +225,8 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 	// tiled view, and only the eye adaptation is used from these, making blur irrelevant.  Saves history memory and performance.
 	if (bAutoExposurePass)
 	{
-		OutViewFamily->EngineShowFlags.ScreenPercentage = false;
-		OutViewFamily->EngineShowFlags.MotionBlur = false;
+		OutViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
+		OutViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = false;
 	}
 
 	// No need to do anything if screen percentage is not supported. 
@@ -279,7 +280,7 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 			// Skip the whole pass if they don't want motion blur.
 			if (FMath::IsNearlyZero(InOutSampleState.OutputState.TimeData.MotionBlurFraction))
 			{
-				OutViewFamily->EngineShowFlags.SetMotionBlur(false);
+				OutViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 			}
 		}
 
@@ -371,7 +372,7 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 			//    can help reduce strobing
 
 			// NOTE: Tiling is not compatible with the reference motion blur mode because it changes the order of the loops over the image.
-			const bool bAccumulateSpatialSamplesOnly = OutViewFamily->EngineShowFlags.MotionBlur || InOutSampleState.GetTileCount() > 1;
+			const bool bAccumulateSpatialSamplesOnly = OutViewFamily->EngineShowFlags.As<FPostProcessShowFlags>().MotionBlur || InOutSampleState.GetTileCount() > 1;
 
 			const int32 SampleCount = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleCount : InOutSampleState.TemporalSampleCount * InOutSampleState.SpatialSampleCount;
 			const int32 SampleIndex = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleIndex : InOutSampleState.TemporalSampleIndex * InOutSampleState.SpatialSampleCount + InOutSampleState.SpatialSampleIndex;

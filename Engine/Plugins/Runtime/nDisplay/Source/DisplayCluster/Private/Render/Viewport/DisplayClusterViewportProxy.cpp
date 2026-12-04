@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Viewport/DisplayClusterViewportProxy.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CommonRenderResources.h"
 #include "RenderGraphResources.h"
@@ -679,7 +680,7 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 		{
 			// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.
 			const FEngineShowFlags& EngineShowFlags = Contexts[0].RenderThreadData.EngineShowFlags;
-			if (EngineShowFlags.Tonemapper == 0 || EngineShowFlags.PostProcessing == 0)
+			if (EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper == 0 || EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing == 0)
 			{
 				return { EDisplayClusterColorEncoding::Linear };
 			}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Passes/CompositePassDistortion.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -152,7 +153,7 @@ public:
 		else if (!bValidLensDistortion)
 		{
 			// Explicitely render view distortion LUT if existing view one doesn't yet exist, i.e. in a pre-processing context.
-			if (InView.Family->EngineShowFlags.LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
+			if (InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
 			{
 				const FPaniniProjectionConfig PaniniProjection = FPaniniProjectionConfig::ReadCVars();
 

@@ -5,6 +5,7 @@
 #include "Graph/MovieGraphImageOperators.h"
 #include "ActorLayerUtilities.h"
 #include "OpenColorIODisplayExtension.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MoviePipelineDeferredPasses.generated.h"
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
@@ -354,7 +355,7 @@ public:
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 		OutShowFlag.SetPathTracing(true);
-		OutShowFlag.SetMotionBlur(!bReferenceMotionBlur);
+		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetMotionBlur(!bReferenceMotionBlur);
 		OutViewModeIndex = EViewModeIndex::VMI_PathTracing;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }

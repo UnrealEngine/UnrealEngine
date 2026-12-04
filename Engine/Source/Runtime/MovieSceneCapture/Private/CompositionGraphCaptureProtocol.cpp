@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Protocols/CompositionGraphCaptureProtocol.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
@@ -124,7 +125,7 @@ struct FFrameCaptureViewExtension : public FSceneViewExtensionBase
 		if (bDisableScreenPercentage)
 		{
 			// Ensure we're rendering at full size.
-			InViewFamily.EngineShowFlags.ScreenPercentage = false;
+			InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 		}
 	}
 

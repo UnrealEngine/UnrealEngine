@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshEdgesRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Scene.h"
 #include "SceneInterface.h"
@@ -417,12 +418,12 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetCloud(false);
 		WireframeShowFlags.SetDecals(false);
 		WireframeShowFlags.SetAtmosphere(false);
-		WireframeShowFlags.SetPostProcessing(false);
+		WireframeShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 		WireframeShowFlags.SetCompositeDebugPrimitives(false);
 		WireframeShowFlags.SetAuthoringOverlay(false);
 		WireframeShowFlags.SetGrid(false);
 		WireframeShowFlags.SetShaderPrint(false);
-		WireframeShowFlags.SetLensDistortion(false);
+		WireframeShowFlags.AsMutable<FPostProcessShowFlags>().SetLensDistortion(false);
 		//WireframeShowFlags.SetScreenPercentage(false);
 		//WireframeShowFlags.SetTranslucency(false);
 		WireframeShowFlags.SetPathTracing(false);

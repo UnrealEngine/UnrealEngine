@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationUtilsBlueprintLibrary.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "AssetCompilingManager.h"
 #include "SceneViewExtension.h"
 #include "Engine/Level.h"
@@ -37,11 +38,11 @@ public:
 		// Turn off common show flags for noisy sources of rendering.
 		FEngineShowFlags& ShowFlags = InViewFamily.EngineShowFlags;
 		ShowFlags.DisableAdvancedFeatures();
-		ShowFlags.SetAntiAliasing(0);
-		ShowFlags.SetMotionBlur(0);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(0);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0);
 		ShowFlags.SetScreenSpaceAO(0);
 		ShowFlags.SetContactShadows(0);
-		ShowFlags.SetBloom(0);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(0);
 
 		// Turn off time the ultimate source of noise.
 		InViewFamily.Time = FGameTime();

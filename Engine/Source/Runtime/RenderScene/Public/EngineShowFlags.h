@@ -58,6 +58,18 @@ enum class EShowFlagInitModes : uint8
 };
 ENUM_CLASS_FLAGS(EShowFlagInitModes)
 
+// Each value turns the flag Off or On when the FEngineShowFlags preset function with corresponding name runs
+enum class EShowFlagPresetModes : uint8
+{
+	None = 0,
+	OffWithDisableAdvancedFeatures = 1 << 0,
+	OnWithEnableAdvancedFeatures = 1 << 1,
+	OffWithDisableFeaturesForUnlit = 1 << 2,
+
+	AdvancedFeature = OffWithDisableAdvancedFeatures | OnWithEnableAdvancedFeatures,
+};
+ENUM_CLASS_FLAGS(EShowFlagPresetModes)
+
 struct FModularShowFlagEntry
 {
 	const TCHAR* Member = nullptr;
@@ -66,13 +78,14 @@ struct FModularShowFlagEntry
 	bool bFixedValue = false;
 	EShowFlagInitModes DefaultOn = EShowFlagInitModes::All;
 	EShowFlagGroup Group = SFG_Max; // SFG_Max uses the group passed to UE_IMPLEMENT_MODULAR_SHOW_FLAGS
+	EShowFlagPresetModes PresetModes = EShowFlagPresetModes::None;
 };
 
 // A module lists the show flags it owns in a macro and declares their struct in one of its headers:
 //
 //   #define MY_FEATURE_SHOW_FLAGS(Flag, FixedFlag)
 //       Flag(Debug, NSLOCTEXT("MyFeature", "MyFeatureDebugSF", "Debug"), .DefaultOn = EShowFlagInitModes::Editor)
-//       FixedFlag(1, Bounds, NSLOCTEXT("MyFeature", "MyFeatureBoundsSF", "Bounds"), .Group = SFG_Advanced)
+//       FixedFlag(1, Bounds, NSLOCTEXT("MyFeature", "MyFeatureBoundsSF", "Bounds"), .Group = SFG_Advanced, .PresetModes = EShowFlagPresetModes::AdvancedFeature)
 //
 //   UE_DECLARE_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MY_FEATURE_SHOW_FLAGS)
 //
@@ -86,6 +99,8 @@ struct FModularShowFlagEntry
 // and write them through AsMutable. A member named Enabled is the main switch and registers as the bare prefix, MyFeature.
 // FixedFlag(Value, ...) is always Value in optimized Shipping builds, like SHOWFLAG_FIXED_IN_SHIPPING. Other builds take its default from DefaultOn.
 // After the display name, an entry can set the FModularShowFlagEntry fields from DefaultOn onwards, in declaration order.
+// PresetModes says which preset functions, such as FEngineShowFlags::DisableAdvancedFeatures, turn the flag off or on.
+// A preset changes the flags registered when it runs. A flag that registers later keeps its default.
 // Pass the module's API macro to use the flags from other modules: UE_DECLARE_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MY_FEATURE_SHOW_FLAGS, MYMODULE_API)
 // Declare each flag in the lowest module that reads or writes it, Engine included.
 // Code that can't include the flag's header looks it up by name with FShowFlagByName
@@ -107,16 +122,28 @@ struct FModularShowFlagEntry
 	#define SHOWFLAG_MODULAR_FIXED_ENTRY(v, a, ...) SHOWFLAG_MODULAR_ENTRY(a, __VA_ARGS__)
 #endif // UE_BUILD_OPTIMIZED_SHOWFLAGS
 
+#define SHOWFLAG_MODULAR_INDEX(a, ...) a,
+#define SHOWFLAG_MODULAR_FIXED_INDEX(v, a, ...) a,
+
+// IndexOf(EIndex::Member) is the flag's index for GetSingleFlag and SetSingleFlag
 #define UE_DECLARE_MODULAR_SHOW_FLAGS(Type, List, ...) \
 	struct Type \
 	{ \
 		List(SHOWFLAG_MODULAR_MEMBER, SHOWFLAG_MODULAR_FIXED_MEMBER) \
+		enum class EIndex : uint32 { List(SHOWFLAG_MODULAR_INDEX, SHOWFLAG_MODULAR_FIXED_INDEX) }; \
+		static FEngineShowFlags::EShowFlag IndexOf(EIndex Index) \
+		{ \
+			checkfSlow(FirstFlagIndex != MAX_uint32, TEXT("%s::IndexOf was called before the flags were registered."), TEXT(#Type)); \
+			return FEngineShowFlags::EShowFlag(FirstFlagIndex + (uint32)Index); \
+		} \
 		static __VA_ARGS__ uint32 StorageOffset; \
+		static __VA_ARGS__ uint32 FirstFlagIndex; \
 	};
 
 // Start StorageOffset invalid so Debug builds catch reads before the flags register
 #define UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List) \
 	uint32 Type::StorageOffset = MAX_uint32; \
+	uint32 Type::FirstFlagIndex = MAX_uint32; \
 	namespace Type##Registration \
 	{ \
 		using FModularFlagsType = Type; \
@@ -340,7 +367,7 @@ struct FEngineShowFlags
 		static_assert(alignof(TModularFlags) == 1, "Modular show flags are packed byte by byte into ModularFlagStorage.");
 		static_assert(std::is_trivially_copyable_v<TModularFlags>, "Modular show flags are copied with FEngineShowFlags as bytes.");
 
-		RegisterModularShowFlags(sizeof(TModularFlags), NamePrefix, Group, Entries, TModularFlags::StorageOffset);
+		RegisterModularShowFlags(sizeof(TModularFlags), NamePrefix, Group, Entries, TModularFlags::StorageOffset, TModularFlags::FirstFlagIndex);
 	}
 
 	// Iterate all registered custom show flags
@@ -368,7 +395,7 @@ private:
 	// If new custom show flags have been registered, add new default entries to CustomShowFlags
 	void UpdateNewCustomShowFlags();
 
-	static RENDERSCENE_API void RegisterModularShowFlags(uint32 Size, const TCHAR* NamePrefix, EShowFlagGroup Group, TConstArrayView<FModularShowFlagEntry> Entries, uint32& OutStorageOffset);
+	static RENDERSCENE_API void RegisterModularShowFlags(uint32 Size, const TCHAR* NamePrefix, EShowFlagGroup Group, TConstArrayView<FModularShowFlagEntry> Entries, uint32& OutStorageOffset, uint32& OutFirstFlagIndex);
 
 	// Modular show flag defaults by init mode. A table rather than a function lets reads of fixed modular show flags compile away
 	static RENDERSCENE_API uint8 ModularFlagDefaults[ESFIM_All0 + 1][ModularFlagStorageBytes];
@@ -382,6 +409,8 @@ private:
 
 	// Copies the defaults of modular show flags registered after Init into ModularFlagStorage
 	RENDERSCENE_API void UpdateNewModularShowFlags();
+
+	void ApplyPresetToModularFlags(EShowFlagPresetModes PresetModes);
 
 	bool GetModularFlag(uint32 Index) const;
 	void SetModularFlag(uint32 Index, bool bValue);

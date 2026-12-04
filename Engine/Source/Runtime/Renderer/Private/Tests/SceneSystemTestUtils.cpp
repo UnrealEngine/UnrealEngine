@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneSystemTestUtils.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -293,12 +294,12 @@ void FSceneFrameCapture::RenderFrame()
 	FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource();
 
 	FEngineShowFlags ShowFlags(ESFIM_Game);
-	ShowFlags.SetPostProcessing(false);
-	ShowFlags.SetEyeAdaptation(false);
-	ShowFlags.SetMotionBlur(false);
-	ShowFlags.SetAntiAliasing(false);
-	ShowFlags.SetTemporalAA(false);
-	ShowFlags.SetScreenPercentage(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	ShowFlags.SetAmbientOcclusion(false);
 	ShowFlags.SetScreenSpaceAO(false);
 	ShowFlags.SetDistanceFieldAO(false);

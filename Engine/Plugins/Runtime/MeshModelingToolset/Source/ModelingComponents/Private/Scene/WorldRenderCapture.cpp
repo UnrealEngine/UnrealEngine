@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Scene/WorldRenderCapture.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "AssetUtils/Texture2DUtil.h"
 #include "BufferVisualizationData.h"
 
@@ -470,14 +471,14 @@ FSceneViewInitOptions MakeSceneViewInitOptions(
 
 void SetCommonShowFlags(FEngineShowFlags& ShowFlags, bool bAntiAliasing)
 {
-	ShowFlags.SetAntiAliasing(bAntiAliasing);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(bAntiAliasing);
 
 	// Disable advanced features
 	ShowFlags.DisableAdvancedFeatures();
 
 	// Disable some more features. These are sorted alphabetically.
 	ShowFlags.SetAtmosphere(false);
-	ShowFlags.SetBloom(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	ShowFlags.SetCapsuleShadows(false);
 	ShowFlags.SetContactShadows(false);
 	ShowFlags.SetDiffuse(false);
@@ -486,18 +487,18 @@ void SetCommonShowFlags(FEngineShowFlags& ShowFlags, bool bAntiAliasing)
 	ShowFlags.SetFog(false);
 	ShowFlags.SetGlobalIllumination(false);
 	ShowFlags.SetLighting(false);
-	ShowFlags.SetMotionBlur(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	ShowFlags.SetPointLights(false);
-	ShowFlags.SetPostProcessing(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 	ShowFlags.SetRectLights(false);
 	ShowFlags.SetReflectionEnvironment(false);
-	ShowFlags.SetRefraction(false);
-	ShowFlags.SetSceneColorFringe(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetRefraction(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
 	ShowFlags.SetSkyLighting(false);
 	ShowFlags.SetSpecular(false);
 	ShowFlags.SetSpotLights(false);
-	ShowFlags.SetTonemapper(false);
-	ShowFlags.SetToneCurve(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
 	ShowFlags.SetTranslucency(false);
 }
 
@@ -569,8 +570,8 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 	if (bEnableLighting)
 	{
 		// Emissive capture requires the post-processing pipeline to be active.
-		ShowFlags.SetPostProcessing(true);
-		ShowFlags.SetPostProcessMaterial(true);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(true);
 	}
 
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(

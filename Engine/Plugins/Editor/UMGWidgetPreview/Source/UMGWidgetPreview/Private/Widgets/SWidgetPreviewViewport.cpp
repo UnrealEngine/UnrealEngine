@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SWidgetPreviewViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "WidgetPreviewToolkit.h"
 
@@ -32,7 +33,7 @@ namespace UE::UMGWidgetPreview::Private
 		ViewportClient->EngineShowFlags.SetGrid(true);
 		ViewportClient->EngineShowFlags.SetLighting(true);
 		ViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
-		ViewportClient->EngineShowFlags.SetPostProcessing(true);
+		ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 
 		// @todo: temp settings, get from elsewhere?
 		ViewportClient->ExposureSettings.bFixed = true;

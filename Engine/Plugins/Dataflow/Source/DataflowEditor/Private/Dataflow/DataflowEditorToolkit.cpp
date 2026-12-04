@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowEditorToolkit.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneModule.h"
@@ -1039,9 +1040,9 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 		Client->SetRealtime(true);
 
 		// Disable motion blur effects that cause our renders to "fade in" as things are moved
-		Client->EngineShowFlags.SetTemporalAA(false);
-		Client->EngineShowFlags.SetAntiAliasing(true);
-		Client->EngineShowFlags.SetMotionBlur(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
+		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 		// Enable the dithering of occluded selection and portions of gizmos.
 		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(false);

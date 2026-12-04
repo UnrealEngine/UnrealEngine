@@ -19,6 +19,7 @@
 #include "SceneViewState.h"
 #include "ShaderCompilerCore.h"
 #include "UnrealEngine.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #define VISUALIZE_TSR_SHOW_FLAGS(Flag, FixedFlag) \
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeTSRSF", "Temporal Super Resolution"), .DefaultOn = EShowFlagInitModes::None)
@@ -1839,20 +1840,20 @@ bool IsTSRLensDistortionEnabled(EShaderPlatform ShaderPlatform)
 bool NeedTSRAntiFlickeringPass(const FViewInfo& View)
 {
 	// Need to also check PostProcessing flag, as scene captures may run with temporal AA jitter matching the main view, but post processing disabled.
-	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && View.Family->EngineShowFlags.PostProcessing;
+	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 bool NeedTSRThinGeometryDetectionPass(const FViewInfo& View)
 {
 	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && 
 		ShouldEnableThinGeometryDetection() &&
-		View.Family->EngineShowFlags.PostProcessing;
+		View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 bool NeedTSRTranslucentClippedDepthPass(const FViewInfo& View)
 {
 	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR &&
-		View.Family->EngineShowFlags.PostProcessing;
+		View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 bool ShouldAddTSRMainThinGeometryCoveragePass()

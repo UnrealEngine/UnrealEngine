@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEvaluation.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AssetCompilingManager.h"
 #include "CanvasItem.h"
@@ -469,20 +470,20 @@ namespace UE::MaterialEditor::Evaluation
 			ViewFamily.ExposureSettings.bFixed = true;
 			ViewFamily.ExposureSettings.FixedEV100 = 0.0f;
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-			ViewFamily.EngineShowFlags.SetMotionBlur(false);
-			ViewFamily.EngineShowFlags.SetAntiAliasing(false);
-			ViewFamily.EngineShowFlags.SetTemporalAA(false);
-			ViewFamily.EngineShowFlags.SetBloom(false);
-			ViewFamily.EngineShowFlags.SetLensFlares(false);
-			ViewFamily.EngineShowFlags.SetVignette(false);
-			ViewFamily.EngineShowFlags.SetGrain(false);
-			ViewFamily.EngineShowFlags.SetDepthOfField(false);
-			ViewFamily.EngineShowFlags.SetColorGrading(false);
-			ViewFamily.EngineShowFlags.SetToneCurve(false);
-			ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetLensFlares(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetVignette(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetColorGrading(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 			ViewFamily.EngineShowFlags.SetAmbientOcclusion(false);
 			ViewFamily.EngineShowFlags.SetDistanceFieldAO(false);
-			ViewFamily.EngineShowFlags.SetSeparateTranslucency(Scene->ShouldSetSeparateTranslucency(RenderMaterial));
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(Scene->ShouldSetSeparateTranslucency(RenderMaterial));
 
 			FSceneView* View = Scene->CreateView(&ViewFamily, 0, 0, Size, Size);
 			check(View);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DistortionRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 #include "BlueNoise.h"
 #include "Containers/ArrayView.h"
@@ -148,7 +149,7 @@ int32 GetGlobalRefractionQuality()
 
 static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily)
 {
-	return ViewFamily.EngineShowFlags.Refraction ? GetGlobalRefractionQuality() : 0;
+	return ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().Refraction ? GetGlobalRefractionQuality() : 0;
 }
 
 bool UE::Distortion::IsEnabled(const FSceneViewFamily& ViewFamily)

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Components/SceneCaptureComponent.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Components/ComponentInterfaces.h"
 #include "Camera/CameraTypes.h"
 #include "UObject/EditorObjectVersion.h"
@@ -185,9 +186,9 @@ USceneCaptureComponent::USceneCaptureComponent(const FObjectInitializer& ObjectI
 	SkylightScale = FLinearColor::White;
 
 	// Disable features that are not desired when capturing the scene
-	ShowFlags.SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
-	ShowFlags.SetSeparateTranslucency(0);
-	ShowFlags.SetHMDDistortion(0);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(0);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(0);
 	ShowFlags.SetOnScreenDebug(0);
 
 	if (!IsTemplate())
@@ -729,8 +730,8 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 		CaptureSortPriority = 1;
 
 		// previous behavior was not exposing MotionBlur and Temporal AA in scene capture 2d.
-		ShowFlags.TemporalAA = false;
-		ShowFlags.MotionBlur = false;
+		ShowFlags.AsMutable<FPostProcessShowFlags>().TemporalAA = false;
+		ShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = false;
 
 #if WITH_EDITORONLY_DATA
 		//Set the Soft Path that will get resolved on instantiation.
@@ -1029,8 +1030,8 @@ void USceneCaptureComponent2D::Serialize(FArchive& Ar)
 
 		if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::MotionBlurAndTAASupportInSceneCapture2d)
 		{
-			ShowFlags.TemporalAA = false;
-			ShowFlags.MotionBlur = false;
+			ShowFlags.AsMutable<FPostProcessShowFlags>().TemporalAA = false;
+			ShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = false;
 		}
 
 #if WITH_EDITOR

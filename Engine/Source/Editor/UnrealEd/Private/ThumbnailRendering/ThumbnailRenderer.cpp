@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/ThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "RendererInterface.h"
 #include "EngineModule.h"
@@ -25,7 +26,7 @@ void UThumbnailRenderer::RenderViewFamily(FCanvas* Canvas, FSceneViewFamily* Vie
 
 	check(ViewFamily->Views.Num() == 1 && (ViewFamily->Views[0] == View));
 
-	ViewFamily->EngineShowFlags.ScreenPercentage = false;
+	ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 	ViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 		*ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Utils/DynamicMaterialInstanceThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Engine/Texture2D.h"
 #include "Material/DynamicMaterialInstance.h"
@@ -44,9 +45,9 @@ void UDynamicMaterialInstanceThumbnailRenderer::Draw(UObject* InObject, int32 In
 			.SetAdditionalViewFamily(bInAdditionalViewFamily));
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-		ViewFamily.EngineShowFlags.SetSeparateTranslucency(false);
-		ViewFamily.EngineShowFlags.MotionBlur = 0;
-		ViewFamily.EngineShowFlags.AntiAliasing = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = 0;
 
 		RenderViewFamily(InCanvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, InX, InY, InWidth, InHeight));
 

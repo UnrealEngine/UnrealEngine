@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/CompositeSceneCapture2DComponent.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
@@ -46,15 +47,15 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	ShowFlags.SetDeferredAtmospherePass(false);
 	ShowFlags.SetCloud(false);
 	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-	ShowFlags.SetBloom(false);
-	ShowFlags.SetEyeAdaptation(false);
-	ShowFlags.SetLocalExposure(false);
-	ShowFlags.SetPostProcessMaterial(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetLocalExposure(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 	/**
 	 * This can cause temporal ghosting artifacts on moving shadows, but remains preferable over the otherwise default shadow noise.
 	 * Automtically ignored with custom render passes, where post-processing does not apply.
 	 */
-	ShowFlags.SetTemporalAA(true);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true);
 }
 
 void UCompositeSceneCapture2DComponent::BeginDestroy()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/SkeletonThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AssetToolsModule.h"
 #include "Misc/App.h"
@@ -61,7 +62,7 @@ void USkeletonThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 
 		.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-	ViewFamily.EngineShowFlags.MotionBlur = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 	ViewFamily.EngineShowFlags.LOD = 0;
 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));

@@ -4,6 +4,7 @@
 // TODO: Remove these files in 5.10.
 
 #include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
@@ -153,7 +154,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-	ViewFamily.EngineShowFlags.MotionBlur = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 	ViewFamily.EngineShowFlags.LOD = 0;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 

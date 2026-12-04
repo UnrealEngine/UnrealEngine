@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraBakerRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "NiagaraBakerSettings.h"
 #include "NiagaraBakerOutputRegistry.h"
@@ -647,7 +648,7 @@ void FNiagaraBakerRenderer::RenderBufferVisualization(UTextureRenderTarget2D* Re
 		.SetTime(FGameTime::CreateUndilated(WorldTime, FApp::GetDeltaTime()))
 	);
 	
-	ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	//ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 	//ViewFamily.EngineShowFlags.MotionBlur = 0;
 	//ViewFamily.EngineShowFlags.SetDistanceCulledPrimitives(true); // show distance culled objects
@@ -655,10 +656,10 @@ void FNiagaraBakerRenderer::RenderBufferVisualization(UTextureRenderTarget2D* Re
 	
 	if (BufferVisualizationMode.IsValid())
 	{
-		ViewFamily.EngineShowFlags.SetPostProcessing(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 		ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
-		ViewFamily.EngineShowFlags.SetTonemapper(false);
-		ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	}
 	
 	FSceneViewInitOptions ViewInitOptions;

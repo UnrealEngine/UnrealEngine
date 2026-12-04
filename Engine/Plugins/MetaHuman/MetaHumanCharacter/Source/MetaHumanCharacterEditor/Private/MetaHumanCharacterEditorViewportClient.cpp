@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Animation/DebugSkelMeshComponent.h"
 #include "CanvasItem.h"
@@ -546,12 +547,12 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 
 		SetTransmissionForAllLights(ViewportRenderingFlags.bTransmissionForAllLights);
 
-		EngineShowFlags.SetTonemapper(ViewportRenderingFlags.bTonemapper);
-		EngineShowFlags.SetDepthOfField(ViewportRenderingFlags.bDepthOfField);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(ViewportRenderingFlags.bTonemapper);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(ViewportRenderingFlags.bDepthOfField);
 		EngineShowFlags.SetDynamicShadows(ViewportRenderingFlags.bDynamicShadows);
 		EngineShowFlags.SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
 		EngineShowFlags.SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
-		EngineShowFlags.SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
 
 		// Don't enable Lumen show flags if the project can't actually run Lumen, otherwise
 		// the renderer prints an on-screen warning about missing ray tracing data.

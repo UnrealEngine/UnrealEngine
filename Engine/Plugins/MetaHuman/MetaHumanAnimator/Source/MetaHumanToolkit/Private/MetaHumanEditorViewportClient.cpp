@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "MetaHumanViewportSettings.h"
 #include "MetaHumanFootageComponent.h"
@@ -34,7 +35,7 @@ FMetaHumanEditorViewportClient::FMetaHumanEditorViewportClient(FPreviewScene* In
 	SetRealtime(true);
 
 	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
-	EngineShowFlags.SetAntiAliasing(false);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 
 	ViewportSettings = InViewportSettings != nullptr ? InViewportSettings : NewObject<UMetaHumanViewportSettings>();
 

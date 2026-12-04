@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Entity.h"
 #include "EntityPrefab.h"
@@ -155,7 +156,7 @@ void UEntityPrefabThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uin
 			.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-		ViewFamily.EngineShowFlags.MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 
 		RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 	}

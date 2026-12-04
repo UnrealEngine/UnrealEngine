@@ -92,6 +92,7 @@ namespace ModularShowFlagsInternal
 		uint8 Mask; // 0 for a flag fixed in this build
 		bool bFixedValue;
 		EShowFlagGroup Group;
+		EShowFlagPresetModes PresetModes;
 	};
 
 	struct FFlagName
@@ -124,7 +125,7 @@ namespace ModularShowFlagsInternal
 		TMap<FString, uint32> NameToIndex;
 	};
 
-	// Game thread only. Keyed by a hash of the size and of the entry fields that storage and defaults depend on.
+	// Game thread only. Keyed by a hash of the size and of the entry fields that storage, defaults and presets depend on.
 	// A function static because other modules' static initializers register flags
 	TMap<uint64, FRegisteredModularFlags>& GetRegisteredModularFlags()
 	{
@@ -380,18 +381,10 @@ bool FEngineShowFlags::CanBeToggledInEditor(const TCHAR* Name)
 
 void FEngineShowFlags::DisableAdvancedFeatures()
 {
-	SetLensFlares(false);
+	ApplyPresetToModularFlags(EShowFlagPresetModes::OffWithDisableAdvancedFeatures);
+
 	SetOnScreenDebug(false);
-	SetEyeAdaptation(false);
-	SetColorGrading(false);
-	SetCameraImperfections(false);
-	SetDepthOfField(false);
-	SetVignette(false);
-	SetGrain(false);
-	SetSeparateTranslucency(false);
-	SetScreenPercentage(false);
 	SetScreenSpaceReflections(false);
-	SetTemporalAA(false);
 
 	// might cause reallocation if we render rarely to it - for now off
 	SetAmbientOcclusion(false);
@@ -400,10 +393,7 @@ void FEngineShowFlags::DisableAdvancedFeatures()
 	SetIndirectLightingCache(false);
 
 	SetLightShafts(false);
-	SetPostProcessMaterial(false);
 	SetHighResScreenshotMask(false);
-	SetHMDDistortion(false);
-	SetStereoRendering(false);
 	SetDistanceFieldAO(false);
 	SetVolumetricFog(false);
 	SetVolumetricLightmap(false);
@@ -419,16 +409,9 @@ void FEngineShowFlags::DisableAdvancedFeatures()
 
 void FEngineShowFlags::EnableAdvancedFeatures()
 {
-	SetLensFlares(true);
-	SetEyeAdaptation(true);
-	SetColorGrading(true);
-	SetCameraImperfections(true);
-	SetDepthOfField(true);
-	SetVignette(true);
-	SetGrain(true);
-	SetSeparateTranslucency(true);
+	ApplyPresetToModularFlags(EShowFlagPresetModes::OnWithEnableAdvancedFeatures);
+
 	SetScreenSpaceReflections(true);
-	SetTemporalAA(true);
 
 	// might cause reallocation if we render rarely to it - for now off
 	SetAmbientOcclusion(true);
@@ -437,7 +420,6 @@ void FEngineShowFlags::EnableAdvancedFeatures()
 	SetIndirectLightingCache(true);
 
 	SetLightShafts(true);
-	SetPostProcessMaterial(true);
 	SetDistanceFieldAO(true);
 	SetLumenGlobalIllumination(false);
 	SetLumenReflections(false);
@@ -450,10 +432,10 @@ void FEngineShowFlags::EnableAdvancedFeatures()
 
 void FEngineShowFlags::DisableFeaturesForUnlit(bool bAllowAtmosphere)
 {
+	ApplyPresetToModularFlags(EShowFlagPresetModes::OffWithDisableFeaturesForUnlit);
+
 	SetDynamicShadows(false);		// Not supported for CRPs (shadows aren't used if lighting is disabled)
 	SetLighting(false);				// Not supported for CRPs
-	SetPostProcessing(false);		// Not supported for CRPs (post processing is skipped for unlit scene captures, via bResolveScene being set to false)
-	SetRefraction(false);			// Not supported for CRPs (enables separate translucency, which requires post processing to run to composite it back in)
 
 	SetLightFunctions(false);		// Needless performance cost (updates light function atlas, which is unused if lighting is disabled)
 	SetUnlitRichView(false);		// Needless performance cost (expensive dynamic rendering code path, related to main view debug modes active when lighting is disabled)
@@ -568,10 +550,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetCameraAspectRatioBars(false);
 	SetCameraSafeFrames(false);
 	SetHighResScreenshotMask(false);
-	SetHMDDistortion(false); // only effective if a HMD is in use
-	SetAlphaInvert(false);
-	SetStereoMotionVectors(false);
-	SetStereoRendering(false);
 	SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
 	SetVisualizeLightCulling(false);
 	SetVisualizeVolumetricLightmap(false);
@@ -590,10 +568,8 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetOutputMaterialTextureScales(false);
 	SetRequiredTextureResolution(false);
 	SetSampledTextures(false);
-	SetMotionBlur(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
 	SetBones(false);
 	SetServerDrawDebug(false);
-	SetScreenPercentage(InitMode != ESFIM_Editor && InitMode != ESFIM_VREditing);
 	SetVREditing(InitMode == ESFIM_VREditing);
 	SetDisableOcclusionQueries(false);
 	SetPathTracing(false);
@@ -1034,7 +1010,7 @@ bool FEngineShowFlags::IterateModularFlags(TFunctionRef<bool(uint32, const FStri
 	return true;
 }
 
-void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePrefix, EShowFlagGroup Group, TConstArrayView<FModularShowFlagEntry> Entries, uint32& OutStorageOffset)
+void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePrefix, EShowFlagGroup Group, TConstArrayView<FModularShowFlagEntry> Entries, uint32& OutStorageOffset, uint32& OutFirstFlagIndex)
 {
 	using namespace ModularShowFlagsInternal;
 
@@ -1056,7 +1032,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 		checkf(!bMainSwitch || *NamePrefix, TEXT("Modular show flags without a name prefix have an Enabled member, which would have no name."));
 
 		FString Name = bMainSwitch ? FString(NamePrefix) : FString(NamePrefix) + Entry.Member;
-		const uint8 Attributes[] = { uint8(ResolveGroup(Entry)), uint8(Entry.bFixedValue), uint8(Entry.Set != nullptr), uint8(Entry.DefaultOn) };
+		const uint8 Attributes[] = { uint8(ResolveGroup(Entry)), uint8(Entry.bFixedValue), uint8(Entry.Set != nullptr), uint8(Entry.DefaultOn), uint8(Entry.PresetModes) };
 
 		HashBuilder.Update(*Name, (Name.Len() + 1) * sizeof(TCHAR));
 		HashBuilder.Update(Attributes, sizeof(Attributes));
@@ -1083,6 +1059,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 		}
 
 		OutStorageOffset = Existing->Offset;
+		OutFirstFlagIndex = SF_FirstModularFlag + Existing->FirstFlag;
 		BroadcastShowFlagRegisteredOnGameThread();
 		return;
 	}
@@ -1124,6 +1101,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 			FFlagBits& Flag = FlagBits[FlagIndex];
 			Flag.bFixedValue = Entry.bFixedValue;
 			Flag.Group = ResolveGroup(Entry);
+			Flag.PresetModes = Entry.PresetModes;
 
 			Registry.NameToIndex.Add(Name, SF_FirstModularFlag + FlagIndex);
 
@@ -1174,6 +1152,7 @@ void FEngineShowFlags::RegisterModularShowFlags(uint32 Size, const TCHAR* NamePr
 
 	// Set the output before the broadcast because listeners may read the new flags
 	OutStorageOffset = ModularFlagsOffset;
+	OutFirstFlagIndex = SF_FirstModularFlag + FirstFlag;
 
 	NumShowFlagRegistrations.fetch_add(1, std::memory_order_release);
 	BroadcastShowFlagRegisteredOnGameThread();
@@ -1194,6 +1173,26 @@ void FEngineShowFlags::UpdateNewModularShowFlags()
 
 	FMemory::Memcpy(ModularFlagStorage + NumInitializedModularFlagBytes, GetModularFlagDefaults() + NumInitializedModularFlagBytes, NumModularFlagBytes - NumInitializedModularFlagBytes);
 	NumInitializedModularFlagBytes = (uint16)NumModularFlagBytes;
+}
+
+void FEngineShowFlags::ApplyPresetToModularFlags(EShowFlagPresetModes PresetModes)
+{
+	using namespace ModularShowFlagsInternal;
+
+	// Read the flag count first. The storage bytes of every flag counted here are then published too
+	const uint32 NumRegisteredFlags = NumFlags.load(std::memory_order_acquire);
+	UpdateNewModularShowFlags();
+
+	for (uint32 FlagIndex = 0; FlagIndex < NumRegisteredFlags; ++FlagIndex)
+	{
+		const FFlagBits& Flag = FlagBits[FlagIndex];
+		const EShowFlagPresetModes AppliedModes = Flag.PresetModes & PresetModes;
+
+		if (AppliedModes != EShowFlagPresetModes::None)
+		{
+			SetBit(ModularFlagStorage[Flag.ByteOffset], Flag.Mask, EnumHasAnyFlags(AppliedModes, EShowFlagPresetModes::OnWithEnableAdvancedFeatures));
+		}
+	}
 }
 
 bool FEngineShowFlags::GetModularFlag(uint32 Index) const

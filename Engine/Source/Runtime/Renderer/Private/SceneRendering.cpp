@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SceneRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "RenderBroker.h"
 #include "Visualization/DebugViewModeVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
@@ -793,7 +794,7 @@ public:
 	virtual DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const override
 	{
 		DynamicRenderScaling::TMap<float> ResolutionFractions;
-		if (ViewFamily.EngineShowFlags.ScreenPercentage)
+		if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 		{
 			ResolutionFractions[GDynamicPrimaryResolutionFraction] = MaxResolutionFraction;
 		}
@@ -823,7 +824,7 @@ public:
 		}
 
 		DynamicRenderScaling::TMap<float> ResolutionFractions;
-		if (ViewFamily.EngineShowFlags.ScreenPercentage)
+		if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 		{
 			ResolutionFractions[GDynamicPrimaryResolutionFraction] =
 				FrameId == 0 ? MaxResolutionFraction : FMath::Lerp(MinResolutionFraction, MaxResolutionFraction, 0.5f + 0.5f * FMath::Cos((FrameId + 0.25) * PI / 8));
@@ -2851,7 +2852,7 @@ static void PrepareViewRenderInputs(FScene& Scene, FViewRenderInputs& ViewInputs
 
 	// Handle the film grain texture
 	if (View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f &&
-		ViewFamily.EngineShowFlags.Grain &&
+		ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().Grain &&
 		CVarFilmGrain.GetValueOnGameThread() != 0 &&
 		SupportsFilmGrain(ViewFamily.GetShaderPlatform()))
 	{
@@ -3297,11 +3298,11 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 	}
 
 	// Catches inconsistency one engine show flags for screen percentage and whether it is supported or not.
-	checkf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
+	checkf(!(ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
 
 	ForkViewFamilyInterfaces(ViewFamily, Inputs.ViewFamily);
 
-	if (ViewFamily.TemporalUpscalerInterface && ViewFamily.EngineShowFlags.TemporalAA)
+	if (ViewFamily.TemporalUpscalerInterface && ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA)
 	{
 		for (FViewInfo& View : Views)
 		{
@@ -3329,7 +3330,7 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 		{
 			delete ViewFamily.ScreenPercentageInterface;
 			ViewFamily.ScreenPercentageInterface = nullptr;
-			ViewFamily.EngineShowFlags.ScreenPercentage = true;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true;
 			ViewFamily.SetScreenPercentageInterface(new FScreenPercentageHellDriver(ViewFamily));
 		}
 	}
@@ -3445,9 +3446,9 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 	// Check if the translucency are allowed to be rendered after DOF, if not, translucency after DOF will be rendered in standard translucency.
 	{
-		bool SeparateTranslucencyEnabled = ViewFamily.EngineShowFlags.PostProcessing // Used for reflection captures.
+		bool SeparateTranslucencyEnabled = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing // Used for reflection captures.
 			&& !ViewFamily.UseDebugViewPS()
-			&& ViewFamily.EngineShowFlags.SeparateTranslucency;
+			&& ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().SeparateTranslucency;
 
 		const bool bIsMobile = ViewFamily.GetFeatureLevel() == ERHIFeatureLevel::ES3_1;
 		if (bIsMobile)
@@ -3464,7 +3465,7 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 			{
 				// Need to also check PostProcessing flag, as scene captures may run with temporal AA jitter matching the main view, but post processing disabled.
 				// Without this, translucency doesn't show up, because the renderer assumes post processing will composite in the translucency.
-				if (View->AntiAliasingMethod == AAM_TSR && View->Family->EngineShowFlags.PostProcessing)
+				if (View->AntiAliasingMethod == AAM_TSR && View->Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing)
 				{
 					ViewFamily.bAllowTranslucencyAfterDOF = true;
 					break;
@@ -3709,7 +3710,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	{
 		// Ensure screen percentage show flag is respected. Prefer to check() rather rendering at a differen screen percentage
 		// to make sure the renderer does not lie how a frame as been rendering to a dynamic resolution heuristic.
-		if (!ViewFamily.EngineShowFlags.ScreenPercentage)
+		if (!ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 		{
 			checkf(PrimaryResolutionFraction == 1.0f, TEXT("It is illegal to set ResolutionFraction != 1 if screen percentage show flag is disabled."));
 		}
@@ -4503,7 +4504,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		// This must be done after ViewExtension->PreRenderView_RenderThread performs any updates to the camera position
 		PrepareViewStatePrevFrameViewInfo();
 
-		if (ViewFamily.EngineShowFlags.LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
+		if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
 		{
 			const FPaniniProjectionConfig PaniniProjection = FPaniniProjectionConfig::ReadCVars();
 
@@ -4561,7 +4562,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	FSceneTexturesConfig::Set(GetActiveSceneTexturesConfig());
 
 	// Notify StereoRenderingDevice about new ViewRects
-	if (GEngine->StereoRenderingDevice.IsValid() && ViewFamily.EngineShowFlags.StereoRendering)
+	if (GEngine->StereoRenderingDevice.IsValid() && ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering)
 	{
 		for (const FViewInfo& View : Views)
 		{

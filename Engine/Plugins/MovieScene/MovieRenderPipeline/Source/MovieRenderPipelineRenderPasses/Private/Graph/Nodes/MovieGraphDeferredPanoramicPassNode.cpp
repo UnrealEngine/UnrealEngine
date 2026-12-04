@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Graph/DeferredLayerWarmUpHelpers.h"
 #include "Graph/MovieGraphDataTypes.h"
@@ -126,10 +127,10 @@ void UMovieGraphDeferredPanoramicNode::GetFormatResolveArgs(FMovieGraphResolveAr
 FEngineShowFlags UMovieGraphDeferredPanoramicNode::GetShowFlags() const
 {
 	FEngineShowFlags Flags = Super::GetShowFlags();
-	Flags.SetVignette(false);
-	Flags.SetSceneColorFringe(false);
+	Flags.AsMutable<FPostProcessShowFlags>().SetVignette(false);
+	Flags.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
 	Flags.SetPhysicalMaterialMasks(false);
-	Flags.SetDepthOfField(false);
+	Flags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 
 	return Flags;
 }

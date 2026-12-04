@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OpenXRHMD.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AnalyticsEventAttribute.h"
 #include "ClearQuad.h"
@@ -1412,9 +1413,9 @@ void FOpenXRHMD::GetEyeRenderParams_RenderThread(const FHeadMountedDisplayPassCo
 
 void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
-	InViewFamily.EngineShowFlags.MotionBlur = 0;
-	InViewFamily.EngineShowFlags.HMDDistortion = false;
-	InViewFamily.EngineShowFlags.StereoRendering = IsStereoEnabled();
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = false;
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = IsStereoEnabled();
 
 	// For now we are enabling the invert alpha pass with a cvar.
 	// However it seems likely that we might know we are providing alpha to openxr, and that
@@ -1423,20 +1424,20 @@ void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 	{
 		EShaderPlatform Platform = InViewFamily.Scene->GetShaderPlatform();
 		static FShaderPlatformCachedIniValue<bool> AlphaInvertPassIniValue(TEXT("OpenXR.AlphaInvertPass"));
-		InViewFamily.EngineShowFlags.AlphaInvert = AlphaInvertPassIniValue.Get(Platform);
+		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AlphaInvert = AlphaInvertPassIniValue.Get(Platform);
 	}
 	else
 	{
 		static auto CVarAlphaInvertPassLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("OpenXR.AlphaInvertPass"));
-		InViewFamily.EngineShowFlags.AlphaInvert = (CVarAlphaInvertPassLocal != nullptr) && CVarAlphaInvertPassLocal->GetBool();
+		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AlphaInvert = (CVarAlphaInvertPassLocal != nullptr) && CVarAlphaInvertPassLocal->GetBool();
 	}
 
 	FPipelinedFrameStateAccessorReadOnly LockedPipelineState = (const_cast<const FOpenXRHMD*>(this))->GetPipelinedFrameStateForThread();
 	const FPipelinedFrameState& FrameState = LockedPipelineState.GetFrameState();
 	if (FrameState.Views.Num() > 2)
 	{
-		InViewFamily.EngineShowFlags.Vignette = 0;
-		InViewFamily.EngineShowFlags.Bloom = 0;
+		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().Vignette = 0;
+		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().Bloom = 0;
 	}
 
 	if (InViewFamily.Scene)
@@ -1452,7 +1453,7 @@ void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 
 			if (bFrameSynthesisCVarEnabled && bFrameSynthesisExtensionSupported)
 			{
-				InViewFamily.EngineShowFlags.StereoMotionVectors = true;
+				InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoMotionVectors = true;
 			}
 		}
 	}

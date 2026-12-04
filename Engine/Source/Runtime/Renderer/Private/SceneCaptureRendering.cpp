@@ -4,6 +4,7 @@
 	
 =============================================================================*/
 #include "SceneCaptureRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Components/ComponentInterfaces.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -824,7 +825,7 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 
 		if (EnumHasAnyFlags(Flags, ESetupViewFamilyFlags::CaptureSceneColor))
 		{
-			ViewFamily.EngineShowFlags.PostProcessing = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = 0;
 			ViewInitOptions.OverlayColor = FLinearColor::Black;
 		}
 
@@ -1027,13 +1028,13 @@ static FViewFamilyRenderInputs* CreateRenderInputsForSceneCapture(
 
 	if (bInheritMainViewScreenPercentage)
 	{
-		ViewFamily.EngineShowFlags.ScreenPercentage = SceneCaptureComponent2D->MainViewFamily->EngineShowFlags.ScreenPercentage;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = SceneCaptureComponent2D->MainViewFamily->EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;
 		ViewFamily.SetScreenPercentageInterface(SceneCaptureComponent2D->MainViewFamily->GetScreenPercentageInterface()->Fork_AnyThread(ViewFamily));
 	}
 	else
 	{
 		// Screen percentage is still not supported in scene capture.
-		ViewFamily.EngineShowFlags.ScreenPercentage = false;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 	}
 
@@ -2122,7 +2123,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		ViewFamily.SceneCaptureSource = CaptureComponent->CaptureSource;
 
 		// Screen percentage is still not supported in scene capture.
-		ViewFamily.EngineShowFlags.ScreenPercentage = false;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 			ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
 

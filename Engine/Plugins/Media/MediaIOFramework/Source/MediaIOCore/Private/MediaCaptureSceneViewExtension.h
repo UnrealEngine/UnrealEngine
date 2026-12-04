@@ -14,6 +14,7 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "RenderUtils.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 
 class FRDGTexture;
@@ -48,7 +49,7 @@ public:
 			if (InView.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 			{
 				bPostProcessingEnabled =
-					InView.Family->EngineShowFlags.PostProcessing &&
+					InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
 					!InView.Family->EngineShowFlags.VisualizeDistanceFieldAO &&
 					!InView.Family->EngineShowFlags.VisualizeShadingModels &&
 					!InView.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
@@ -56,7 +57,7 @@ public:
 			}
 			else
 			{
-				bPostProcessingEnabled = InView.Family->EngineShowFlags.PostProcessing && !InView.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
+				bPostProcessingEnabled = InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !InView.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
 			}
 
 			if (CapturePhase != EMediaCapturePhase::BeforePostProcessing && CapturePhase != EMediaCapturePhase::EndFrame && CapturePhase != EMediaCapturePhase::PostRender)

@@ -160,6 +160,7 @@
 #include "SceneViewState.h"
 #include "ShadowRendering.h"
 #include "HairStrands/HairStrandsSceneExtension.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -429,7 +430,7 @@ static FRenderTargetBindingSlots MakeMobileDeferredShadingRenderTargets(const FR
 
 static bool PostProcessUsesSceneDepth(const FViewInfo& View)
 {
-	if ((View.FinalPostProcessSettings.DepthOfFieldScale > 0.0f && View.Family->EngineShowFlags.DepthOfField)
+	if ((View.FinalPostProcessSettings.DepthOfFieldScale > 0.0f && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField)
 		|| View.MobileLightShaft.IsSet())
 	{
 		return true;
@@ -741,7 +742,7 @@ void FMobileSceneRenderer::InitViews(
 	// ES requires that the back buffer and depth match dimensions.
 	// For the most part this is not the case when using scene captures. Thus scene captures always render to scene color target.
 	const bool bShouldCompositeEditorPrimitives = FSceneRenderer::ShouldCompositeEditorPrimitives(Views[0]);
-	const bool bShouldRenderHMDDistortion = ViewFamily.EngineShowFlags.StereoRendering && ViewFamily.EngineShowFlags.HMDDistortion;
+	const bool bShouldRenderHMDDistortion = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering && ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().HMDDistortion;
 	bRenderToSceneColor = !bGammaSpace 
 						|| bShouldRenderHMDDistortion 
 						|| bRequiresUpscale 
@@ -2301,7 +2302,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereo() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 		SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
 
-		if (View.Family->EngineShowFlags.StereoMotionVectors
+		if (View.Family->EngineShowFlags.As<FPostProcessShowFlags>().StereoMotionVectors
 			&& HasStereoMotionVectorRenderTargets(SceneTextures) 
 			&& !View.bIsSceneCapture && !View.bIsReflectionCapture)
 		{
@@ -2349,7 +2350,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		}
 	}
 	
-	if (ViewFamily.EngineShowFlags.AlphaInvert)
+	if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().AlphaInvert)
 	{
 		AlphaInvert::AddAlphaInvertPass(GraphBuilder, MainView, SceneTextures);
 	}
@@ -3670,7 +3671,7 @@ IMPLEMENT_SHADER_TYPE(, FPreTonemapMSAA_Mobile,TEXT("/Engine/Private/PostProcess
 void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMinimalSceneTextures& SceneTextures)
 {
 	// iOS only
-	bool bOnChipPP = GSupportsRenderTargetFormat_PF_FloatRGBA && GSupportsShaderFramebufferFetch &&	ViewFamily.EngineShowFlags.PostProcessing;
+	bool bOnChipPP = GSupportsRenderTargetFormat_PF_FloatRGBA && GSupportsShaderFramebufferFetch &&	ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 	bool bOnChipPreTonemapMSAA = bOnChipPP && IsMetalMobilePlatform(ViewFamily.GetShaderPlatform()) && (NumMSAASamples > 1);
 	if (!bOnChipPreTonemapMSAA || bGammaSpace)
 	{

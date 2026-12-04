@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VelocityRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "DistortionRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
@@ -565,7 +566,7 @@ void FVelocityRendering::Render(
 	{
 		FViewInfo& View = InViews[ViewIndex];
 
-		checkf(!(View.Family->EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
+		checkf(!(View.Family->EngineShowFlags.As<FPostProcessShowFlags>().StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
 			TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
 
 		if (View.ShouldRenderView())
@@ -819,7 +820,7 @@ void ResolveSLWMotionVectorWorldOffset(
 void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
 	checkSlow(RHICmdList.IsInsideRenderPass());
-	checkf(!(View.Family->EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
+	checkf(!(View.Family->EngineShowFlags.As<FPostProcessShowFlags>().StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
 		TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
 
 	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity])
@@ -910,7 +911,7 @@ bool FVelocityMeshProcessor::ViewHasVelocity(const FViewInfo& View)
 	}
 	// Only enabled on mobile when TAA is enabled or we're rendering OpenXR motion vectors.
 	const bool bUsesTAA = (View.AntiAliasingMethod == AAM_TemporalAA);
-	if (IsMobilePlatform(View.GetShaderPlatform()) && !(bUsesTAA || View.Family->EngineShowFlags.StereoMotionVectors))
+	if (IsMobilePlatform(View.GetShaderPlatform()) && !(bUsesTAA || View.Family->EngineShowFlags.As<FPostProcessShowFlags>().StereoMotionVectors))
 	{
 		return false;
 	}

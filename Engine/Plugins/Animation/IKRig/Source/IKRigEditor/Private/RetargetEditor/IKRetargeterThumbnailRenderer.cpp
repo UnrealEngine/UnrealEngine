@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "SceneView.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -142,7 +143,7 @@ void UIKRetargeterThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uin
 	.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-	ViewFamily.EngineShowFlags.MotionBlur = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 	ViewFamily.EngineShowFlags.LOD = 0;
 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));

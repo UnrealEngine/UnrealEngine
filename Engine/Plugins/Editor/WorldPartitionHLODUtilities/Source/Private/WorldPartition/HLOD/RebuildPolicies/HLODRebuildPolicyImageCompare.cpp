@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/RebuildPolicies/HLODRebuildPolicyImageCompare.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
@@ -231,44 +232,44 @@ static TSharedPtr<FRHIGPUTextureReadback> RenderSceneToTexture(FSceneInterface* 
 	ShowFlags.DisableAdvancedFeatures();
 	ShowFlags.SetAmbientCubemap(false);
 	ShowFlags.SetAmbientOcclusion(false);
-	ShowFlags.SetAntiAliasing(true);
-	ShowFlags.SetTemporalAA(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 	ShowFlags.SetAtmosphere(false);
-	ShowFlags.SetBloom(false);
-	ShowFlags.SetCameraImperfections(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetCameraImperfections(false);
 	ShowFlags.SetCapsuleShadows(false);
 	ShowFlags.SetCloud(false);
-	ShowFlags.SetColorGrading(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetColorGrading(false);
 	ShowFlags.SetContactShadows(false);
-	ShowFlags.SetDepthOfField(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	ShowFlags.SetDistanceFieldAO(false);
 	ShowFlags.SetDynamicShadows(false);
-	ShowFlags.SetEyeAdaptation(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 	ShowFlags.SetFog(false);
 	ShowFlags.SetGlobalIllumination(false);
-	ShowFlags.SetGrain(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(false);
 	ShowFlags.SetHighResScreenshotMask(false);
-	ShowFlags.SetHMDDistortion(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(false);
 	ShowFlags.SetIndirectLightingCache(false);
 	ShowFlags.SetLightShafts(false);
-	ShowFlags.SetLensFlares(false);
-	ShowFlags.SetMotionBlur(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetLensFlares(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	ShowFlags.SetOnScreenDebug(false);
-	ShowFlags.SetPostProcessing(true);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	ShowFlags.SetReflectionEnvironment(false);
-	ShowFlags.SetScreenPercentage(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	ShowFlags.SetScreenSpaceReflections(false);
-	ShowFlags.SetSeparateTranslucency(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(false);
 	ShowFlags.SetSkyLighting(false);
-	ShowFlags.SetStereoRendering(false);
-	ShowFlags.SetTonemapper(false);
-	ShowFlags.SetToneCurve(false);
-	ShowFlags.SetVignette(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetStereoRendering(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetVignette(false);
 	ShowFlags.SetVolumetricFog(false);
 	ShowFlags.SetVolumetricLightmap(false);	
 	
 	ShowFlags.SetVisualizeBuffer(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
-	ShowFlags.SetPostProcessMaterial(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
 
 	ShowFlags.SetLighting(InCaptureType == EHLODCaptureImageType::Capture_Emissive);
 	

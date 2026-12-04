@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StochasticLightingVisualize.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "SceneRendering.h"
 #include "SceneTextureParameters.h"
 
@@ -17,7 +18,7 @@ StochasticLightingVisualize::FTonemappingParameters StochasticLightingVisualize:
 	TonemappingParameters.Tonemap = 0;
 	if (EyeAdaptationBuffer != nullptr
 		&& ColorGradingTexture != nullptr
-		&& View.Family->EngineShowFlags.Tonemapper != 0
+		&& View.Family->EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper != 0
 		&& bAllowTonemapping)
 	{
 		TonemappingParameters.Tonemap = 1;

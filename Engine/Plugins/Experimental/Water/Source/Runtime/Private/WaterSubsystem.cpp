@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterSubsystem.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "BuoyancyManager.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -803,7 +804,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	SCOPE_CYCLE_COUNTER(STAT_WaterIsUnderwater);
 
 	UWorld* World = GetWorld();
-	const bool bIsPostProcessingEnabled = (SceneView->Family->EngineShowFlags.PostProcessing != 0);
+	const bool bIsPostProcessingEnabled = (SceneView->Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing != 0);
 	const bool bIsUnderwaterPostProcessEnabled = IsUnderwaterPostProcessEnabled();
 	const bool bIsPathTracingEnabled = (SceneView->Family->EngineShowFlags.PathTracing != 0);
 

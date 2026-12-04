@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PathTracing.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "RHI.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
@@ -1095,7 +1096,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.PetzvalExclusionBoxExtents = FVector2f::ZeroVector;
 	PathTracingData.PetzvalExclusionBoxRadius = 0;
 	if (PathTracingData.CameraProjectionType == 0 &&
-        ShowFlags.DepthOfField &&
+        ShowFlags.As<FPostProcessShowFlags>().DepthOfField &&
 		PathTracing::UsesReferenceDOF(View) &&
 		PPV.DepthOfFieldFocalDistance > 0)
 	{

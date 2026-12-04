@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ApertureSamplingRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AccumulationDOFLog.h"
 #include "AccumulationDOFSceneViewExtension.h"
@@ -228,8 +229,8 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 	// Create show flags for injection pass
 
 	FEngineShowFlags ShowFlags(ESFIM_Game);
-	ShowFlags.SetDepthOfField(false);
-	ShowFlags.SetMotionBlur(bEnableMotionBlur);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(bEnableMotionBlur);
 
 	// Create view family for the injection pass
 	TSharedRef<FSceneViewFamilyContext> ViewFamily = MakeShared<FSceneViewFamilyContext>(
@@ -266,7 +267,7 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 			ResolutionFraction = FLegacyScreenPercentageDriver::GetCVarResolutionFraction();
 		}
 		ViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*ViewFamily, ResolutionFraction));
-		ViewFamily->EngineShowFlags.ScreenPercentage = (ResolutionFraction != 1.0f);
+		ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = (ResolutionFraction != 1.0f);
 	}
 
 	// Build view init options from camera
@@ -383,10 +384,10 @@ TSharedRef<FSceneViewFamilyContext> UApertureSamplingRenderer::CreateViewFamily(
 	if (CurrentConfig.bDisableEngineDOF)
 	{
 		// Enable engine DOF only if DOFSplats is being used
-		ShowFlags.SetDepthOfField(Params.DOFSplatsFStop > UE_KINDA_SMALL_NUMBER);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(Params.DOFSplatsFStop > UE_KINDA_SMALL_NUMBER);
 	}
 
-	ShowFlags.SetMotionBlur(Params.bEnableMotionBlur);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(Params.bEnableMotionBlur);
 
 	// TAA configuration based on AA method
 
@@ -394,8 +395,8 @@ TSharedRef<FSceneViewFamilyContext> UApertureSamplingRenderer::CreateViewFamily(
 		   (Params.AntiAliasing == EAntiAliasingMethod::AAM_TemporalAA)
 		|| (Params.AntiAliasing == EAntiAliasingMethod::AAM_TSR);
 
-	ShowFlags.SetTemporalAA(bUseTemporalAA);
-	ShowFlags.SetAntiAliasing(bUseTemporalAA);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(bUseTemporalAA);
+	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(bUseTemporalAA);
 
 	// Apply view mode ShowFlags
 	switch (CurrentConfig.ViewModeIndex)
@@ -452,7 +453,7 @@ TSharedRef<FSceneViewFamilyContext> UApertureSamplingRenderer::CreateViewFamily(
 			ResolutionFraction = FLegacyScreenPercentageDriver::GetCVarResolutionFraction();
 		}
 		ViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*ViewFamily, ResolutionFraction));
-		ViewFamily->EngineShowFlags.ScreenPercentage = (ResolutionFraction != 1.0f);
+		ViewFamily->EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = (ResolutionFraction != 1.0f);
 	}
 
 	return ViewFamily;

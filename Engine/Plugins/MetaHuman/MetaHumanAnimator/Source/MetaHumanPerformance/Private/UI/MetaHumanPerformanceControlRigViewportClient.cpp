@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanPerformanceControlRigViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "EditorModeManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -161,8 +162,8 @@ FMetaHumanPerformanceControlRigViewportClient::FMetaHumanPerformanceControlRigVi
 	// This viewport is locked to display the XZ plane as this is the default plane where the face board control rig is rendered
 	bDrawAxes = false;
 
-	EngineShowFlags.SetAntiAliasing(false);
-	EngineShowFlags.SetTemporalAA(false);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 	EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);
 	EngineShowFlags.SetDisableOcclusionQueries(true);
 	EngineShowFlags.DisableAdvancedFeatures();

@@ -11,6 +11,7 @@
 #include "Engine/TextureCube.h"
 #include "EditorUndoClient.h"
 #include "ShowFlags.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "AssetViewerSettings.generated.h"
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
@@ -210,15 +211,15 @@ struct FPreviewSceneProfile
 		if (bPostProcessingEnabled)
 		{
 			ShowFlags.EnableAdvancedFeatures();
-			ShowFlags.SetBloom(true); // bloom not included in EnableAdvancedFeatures() for thumbnails (see func comments)
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(true); // bloom not included in EnableAdvancedFeatures() for thumbnails (see func comments)
 		}
 		else
 		{
 			ShowFlags.DisableAdvancedFeatures();
-			ShowFlags.SetBloom(false);
+			ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 		}
 
-		ShowFlags.SetTonemapper(bEnableToneMapping);
+		ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(bEnableToneMapping);
 		ShowFlags.SetMeshEdges(bShowMeshEdges);
 	}
 	

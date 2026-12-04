@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraSystemViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
@@ -821,12 +822,12 @@ void FNiagaraSystemViewportClient::LoadSharedSettingsFromConfig()
 	// Disabling some features for orthographic views. 
 	if(ViewportSharedSettings.ViewportType != LVT_Perspective)
 	{
-		EditorShowFlags.MotionBlur = 0;
+		EditorShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		EditorShowFlags.Fog = 0;
-		EditorShowFlags.SetDepthOfField(false);
-		GameShowFlags.MotionBlur = 0;
+		EditorShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+		GameShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 		GameShowFlags.Fog = 0;
-		GameShowFlags.SetDepthOfField(false);
+		GameShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	}
 	
 	ViewportType = ViewportSharedSettings.ViewportType;

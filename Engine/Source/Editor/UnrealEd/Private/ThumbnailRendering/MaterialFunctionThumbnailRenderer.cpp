@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/MaterialFunctionThumbnailRenderer.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "SceneView.h"
@@ -117,7 +118,7 @@ void UMaterialFunctionThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 					.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 				ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-				ViewFamily.EngineShowFlags.MotionBlur = 0;
+				ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 
 				RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 

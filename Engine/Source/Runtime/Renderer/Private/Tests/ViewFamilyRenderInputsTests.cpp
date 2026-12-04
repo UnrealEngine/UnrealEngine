@@ -18,6 +18,7 @@
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewFamilyRenderInputs.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
@@ -209,7 +210,7 @@ bool FViewFamilyRenderInputsReplacedTextureTest::RunTest(const FString& Paramete
 
 	FSceneViewFamilyContext ViewFamily(MakeFamilyValues(*RenderTarget, *Scene));
 	ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
-	ViewFamily.EngineShowFlags.SetGrain(true);
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(true);
 
 	FSceneView& View = AddView(ViewFamily);
 	View.FinalPostProcessSettings.FilmGrainIntensity = 1.0f;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SGaussianSplatEditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Engine/World.h"
 #include "Toolkit/GaussianSplatEditorToolkit.h"
@@ -45,7 +46,7 @@ public:
 		FEditorViewportClient::SetViewMode(VMI_Lit);
 
 		EngineShowFlags.SetSnap(0);
-		EngineShowFlags.SetEyeAdaptation(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 		ExposureSettings.bFixed = true;
 		ExposureSettings.FixedEV100 = 1.0f;
 

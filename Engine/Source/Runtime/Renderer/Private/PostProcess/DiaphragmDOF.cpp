@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/DiaphragmDOF.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
@@ -1503,7 +1504,7 @@ bool DiaphragmDOF::IsEnabled(const FViewInfo& View)
 
 	return
 		DiaphragmDOF::IsSupported(View.GetShaderPlatform()) &&
-		View.Family->EngineShowFlags.DepthOfField &&
+		View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField &&
 		bDepthOfFieldRequestedByCVar &&
 		(!View.Family->EngineShowFlags.PathTracing || PathTracing::NeedsPostProcessDOF(View)) &&
 		View.FinalPostProcessSettings.DepthOfFieldEnabled &&

@@ -20,17 +20,21 @@ static void SetShowFlagConsoleVariable(const TCHAR* Name, int32 Value)
 	FixedFlag(1, Fixed, FText()) \
 	Flag(EditorOnly, FText(), .DefaultOn = EShowFlagInitModes::Editor | EShowFlagInitModes::VREditing) \
 	Flag(Visualize, FText(), .Group = SFG_Visualize) \
+	Flag(Advanced, FText(), .DefaultOn = EShowFlagInitModes::None, .PresetModes = EShowFlagPresetModes::AdvancedFeature) \
+	Flag(LitOnly, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures | EShowFlagPresetModes::OffWithDisableFeaturesForUnlit) \
+	FixedFlag(1, FixedAdvanced, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures) \
 	Flag(Enabled, FText())
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestModularFlags, EngineShowFlagsTestsModular, SFG_Developer, ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS)
 
 #define ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS(Flag, FixedFlag) \
-	Flag(Late, FText())
+	Flag(Late, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures)
 
 // The LateModularFlags test registers this after it creates show flags
 UE_DECLARE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestLateModularFlags, ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS)
 
 uint32 FEngineShowFlagsTestLateModularFlags::StorageOffset = MAX_uint32;
+uint32 FEngineShowFlagsTestLateModularFlags::FirstFlagIndex = MAX_uint32;
 
 TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 {
@@ -53,6 +57,22 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 		CHECK(Game.As<FEngineShowFlagsTestModularFlags>().First);
 
 		CHECK(FEngineShowFlags::FindShowFlagGroup(TEXT("EngineShowFlagsTestsModularVisualize")) == SFG_Visualize);
+	}
+
+	SECTION("IndexOf gives the index of the registered name")
+	{
+		using FFlags = FEngineShowFlagsTestModularFlags;
+		const auto IndexOfName = [](const TCHAR* Name) { return (uint32)FEngineShowFlags::FindIndexByName(Name); };
+
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::First) == FirstIndex);
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::Second) == IndexOfName(TEXT("EngineShowFlagsTestsModularSecond")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::Fixed) == IndexOfName(TEXT("EngineShowFlagsTestsModularFixed")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::EditorOnly) == IndexOfName(TEXT("EngineShowFlagsTestsModularEditorOnly")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::Visualize) == IndexOfName(TEXT("EngineShowFlagsTestsModularVisualize")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::Advanced) == IndexOfName(TEXT("EngineShowFlagsTestsModularAdvanced")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::LitOnly) == IndexOfName(TEXT("EngineShowFlagsTestsModularLitOnly")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::FixedAdvanced) == IndexOfName(TEXT("EngineShowFlagsTestsModularFixedAdvanced")));
+		CHECK((uint32)FFlags::IndexOf(FFlags::EIndex::Enabled) == IndexOfName(TEXT("EngineShowFlagsTestsModular")));
 	}
 
 	SECTION("The Enabled member registers as the bare prefix")
@@ -117,9 +137,11 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 	{
 		const uint32 StorageOffset = FEngineShowFlagsTestModularFlags::StorageOffset;
 		FEngineShowFlagsTestModularFlags::StorageOffset = MAX_uint32;
+		FEngineShowFlagsTestModularFlags::FirstFlagIndex = MAX_uint32;
 		FEngineShowFlags::RegisterModularShowFlags<FEngineShowFlagsTestModularFlags>(TEXT("EngineShowFlagsTestsModular"), SFG_Developer, FEngineShowFlagsTestModularFlagsRegistration::Entries);
 
 		CHECK(FEngineShowFlagsTestModularFlags::StorageOffset == StorageOffset);
+		CHECK(FEngineShowFlagsTestModularFlags::FirstFlagIndex == FirstIndex);
 		CHECK(FEngineShowFlags::FindIndexByName(TEXT("EngineShowFlagsTestsModularSecond")) == int32(FirstIndex + 1));
 	}
 
@@ -147,9 +169,65 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 	}
 }
 
+TEST_CASE("RenderScene::EngineShowFlags::ModularFlagPresets","[RenderScene][Smoke]")
+{
+	FEngineShowFlags Flags(ESFIM_Game);
+	const auto Modular = [&Flags]() -> const FEngineShowFlagsTestModularFlags& { return Flags.As<FEngineShowFlagsTestModularFlags>(); };
+	REQUIRE(!Modular().Advanced);
+	REQUIRE(Modular().LitOnly);
+
+	SECTION("DisableAdvancedFeatures")
+	{
+		Flags.AsMutable<FEngineShowFlagsTestModularFlags>().Advanced = true;
+		Flags.DisableAdvancedFeatures();
+
+		CHECK(!Modular().Advanced);
+		CHECK(!Modular().LitOnly);
+		CHECK(Modular().FixedAdvanced == bool(UE_BUILD_OPTIMIZED_SHOWFLAGS));
+		CHECK(Modular().First);
+	}
+
+	SECTION("EnableAdvancedFeatures")
+	{
+		Flags.AsMutable<FEngineShowFlagsTestModularFlags>().LitOnly = false;
+		Flags.EnableAdvancedFeatures();
+
+		CHECK(Modular().Advanced);
+		CHECK(!Modular().LitOnly);
+		CHECK(Modular().FixedAdvanced);
+		CHECK(Modular().First);
+	}
+
+	SECTION("DisableFeaturesForUnlit")
+	{
+		FEngineShowFlags WithAtmosphere(ESFIM_Game);
+		Flags.AsMutable<FEngineShowFlagsTestModularFlags>().Advanced = true;
+		Flags.DisableFeaturesForUnlit();
+		WithAtmosphere.DisableFeaturesForUnlit(true /*bAllowAtmosphere*/);
+
+		CHECK(Modular().Advanced);
+		CHECK(!Modular().LitOnly);
+		CHECK(Modular().FixedAdvanced);
+		CHECK(Modular().First);
+		CHECK(!Flags.Atmosphere);
+		CHECK(WithAtmosphere.Atmosphere);
+		CHECK(!WithAtmosphere.As<FEngineShowFlagsTestModularFlags>().LitOnly);
+	}
+
+	SECTION("The last preset wins")
+	{
+		Flags.DisableAdvancedFeatures();
+		Flags.EnableAdvancedFeatures();
+
+		CHECK(Modular().Advanced);
+		CHECK(!Modular().LitOnly);
+	}
+}
+
 TEST_CASE("RenderScene::EngineShowFlags::LateModularFlags","[RenderScene][Smoke]")
 {
 	FEngineShowFlags Game(ESFIM_Game);
+	FEngineShowFlags Preset(ESFIM_Game);
 	const FEngineShowFlags All0(ESFIM_All0);
 	Game.AsMutable<FEngineShowFlagsTestModularFlags>().Second = false;
 
@@ -165,11 +243,15 @@ TEST_CASE("RenderScene::EngineShowFlags::LateModularFlags","[RenderScene][Smoke]
 
 	FEngineShowFlags::RegisterModularShowFlags<FEngineShowFlagsTestLateModularFlags>(TEXT("EngineShowFlagsTestsModular"), SFG_Developer, LateEntries);
 	CHECK(LateByName.GetIndex() != INDEX_NONE);
+	CHECK((int32)FEngineShowFlagsTestLateModularFlags::IndexOf(FEngineShowFlagsTestLateModularFlags::EIndex::Late) == LateByName.GetIndex());
 
 	CHECK(FEngineShowFlagsTestLateModularFlags::StorageOffset >= FEngineShowFlagsTestModularFlags::StorageOffset + sizeof(FEngineShowFlagsTestModularFlags));
 
 	CHECK(Game.As<FEngineShowFlagsTestLateModularFlags>().Late);
 	CHECK(!All0.As<FEngineShowFlagsTestLateModularFlags>().Late);
+
+	Preset.DisableAdvancedFeatures();
+	CHECK(!Preset.As<FEngineShowFlagsTestLateModularFlags>().Late);
 
 	Game.AsMutable<FEngineShowFlagsTestLateModularFlags>().Late = false;
 	CHECK(!Game.As<FEngineShowFlagsTestLateModularFlags>().Late);
@@ -206,7 +288,7 @@ TEST_CASE("RenderScene::EngineShowFlags::LateCustomFlags","[RenderScene][Smoke]"
 TEST_CASE("RenderScene::EngineShowFlags::ApplyForcedFlags", "[RenderScene][Smoke]")
 {
 	// A host that boots Engine has registered them already
-	if (!IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.Bloom")))
+	if (!IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.Lighting")))
 	{
 		FEngineShowFlags::RegisterForceFlagConsoleVariables();
 	}
@@ -215,20 +297,20 @@ TEST_CASE("RenderScene::EngineShowFlags::ApplyForcedFlags", "[RenderScene][Smoke
 
 	SECTION("ShowFlag cvars force engine flags off and on")
 	{
-		SetShowFlagConsoleVariable(TEXT("Bloom"), 0);
+		SetShowFlagConsoleVariable(TEXT("Lighting"), 0);
 		FEngineShowFlags Forced0(ESFIM_Game);
 		Forced0.ApplyForcedFlags();
-		CHECK(!Forced0.Bloom);
+		CHECK(!Forced0.Lighting);
 
-		SetShowFlagConsoleVariable(TEXT("Bloom"), 1);
+		SetShowFlagConsoleVariable(TEXT("Lighting"), 1);
 		FEngineShowFlags Forced1(ESFIM_All0);
 		Forced1.ApplyForcedFlags();
-		CHECK(Forced1.Bloom);
+		CHECK(Forced1.Lighting);
 
-		SetShowFlagConsoleVariable(TEXT("Bloom"), 2);
+		SetShowFlagConsoleVariable(TEXT("Lighting"), 2);
 		FEngineShowFlags Unforced(ESFIM_All0);
 		Unforced.ApplyForcedFlags();
-		CHECK(!Unforced.Bloom);
+		CHECK(!Unforced.Lighting);
 	}
 
 	SECTION("ShowFlag cvars force custom flags off and on")

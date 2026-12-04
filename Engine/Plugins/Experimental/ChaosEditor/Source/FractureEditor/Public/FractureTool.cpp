@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FractureTool.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
@@ -339,8 +340,8 @@ void UFractureModalTool::OverrideEditorViewFlagsForLineRendering()
 				FEditorViewportClient& Viewport = ViewportWindow->GetAssetViewportClient();
 				Viewport.EnableOverrideEngineShowFlags([](FEngineShowFlags& Flags)
 					{
-						Flags.SetTemporalAA(false);
-						Flags.SetMotionBlur(false);
+						Flags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+						Flags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 					});
 			}
 		}

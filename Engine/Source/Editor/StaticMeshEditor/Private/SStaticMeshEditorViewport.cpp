@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SStaticMeshEditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewSceneMenus.h"
 #include "StaticMeshViewportLODCommands.h"
@@ -619,7 +620,7 @@ void SStaticMeshEditorViewport::SetViewModeVertexColorSubImplementation(bool bVa
 	EditorViewportClient->EngineShowFlags.SetVertexColors(bValue);
 	EditorViewportClient->EngineShowFlags.SetLighting(!bValue);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(!bValue);
-	EditorViewportClient->EngineShowFlags.SetPostProcessing(!bValue);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(!bValue);
 	SetFloorAndEnvironmentVisibility(!bValue);
 	PreviewMeshComponent->bDisplayVertexColors = bValue;
 }

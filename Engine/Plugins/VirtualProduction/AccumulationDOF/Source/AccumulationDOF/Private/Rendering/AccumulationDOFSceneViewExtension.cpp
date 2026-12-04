@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AccumulationDOFSceneViewExtension.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AccumulationDOFLog.h"
 #include "AccumulationDOFShaders.h"
@@ -65,7 +66,7 @@ void FAccumulationDOFSceneViewExtension::SetupView(FSceneViewFamily& InViewFamil
 	if (Mode == EAccumulationDOFSVEMode::Inject || Mode == EAccumulationDOFSVEMode::InjectViaTemporalUpscaler)
 	{
 		// Disable engine DOF
-		const_cast<FSceneViewFamily*>(InView.Family)->EngineShowFlags.SetDepthOfField(false);
+		const_cast<FSceneViewFamily*>(InView.Family)->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 
 		// Disable engine lateral chromatic aberration unless explicitly allowed.
 		if (!bAllowSceneFringe)

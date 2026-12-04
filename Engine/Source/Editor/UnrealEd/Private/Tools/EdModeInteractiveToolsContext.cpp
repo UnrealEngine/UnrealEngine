@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "BaseGizmos/GizmoViewContext.h"
 #include "ContextObjectStore.h"
@@ -887,8 +888,8 @@ void UEditorInteractiveToolsContext::SetEditorStateForTool()
 				FEditorViewportClient& Viewport = ViewportWindow->GetAssetViewportClient();
 				Viewport.EnableOverrideEngineShowFlags([](FEngineShowFlags& Flags)
 				{
-					Flags.SetTemporalAA(false);
-					Flags.SetMotionBlur(false);
+					Flags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+					Flags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 					// disable this as depending on fixed exposure settings the entire scene may turn black
 					//Flags.SetEyeAdaptation(false);
 				});

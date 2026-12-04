@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineObjectIdPass.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "MoviePipelineObjectIdUtils.h"
 #include "CanvasTypes.h"
 #include "MoviePipelineOutputBuilder.h"
@@ -133,11 +134,11 @@ void UMoviePipelineObjectIdRenderPass::GetViewShowFlags(FEngineShowFlags& OutSho
 {
 	OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
 	OutShowFlag.DisableAdvancedFeatures();
-	OutShowFlag.SetPostProcessing(false);
-	OutShowFlag.SetPostProcessMaterial(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 
 	// Screen-percentage scaling mixes IDs when doing downsampling, so it is disabled.
-	OutShowFlag.SetScreenPercentage(false);
+	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	OutShowFlag.SetHitProxies(true);
 	OutViewModeIndex = EViewModeIndex::VMI_Unlit;
 }

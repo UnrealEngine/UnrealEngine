@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessMotionBlur.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "StaticBoundShaderState.h"
 #include "CanvasTypes.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -93,7 +94,7 @@ namespace
 
 	FMatrix GetPreviousWorldToClipMatrix(const FViewInfo& View)
 	{
-		if (View.Family->EngineShowFlags.CameraInterpolation)
+		if (View.Family->EngineShowFlags.As<FPostProcessShowFlags>().CameraInterpolation)
 		{
 			// Instead of finding the world space position of the current pixel, calculate the world space position offset by the camera position, 
 			// then translate by the difference between last frame's camera position and this frame's camera position,
@@ -137,8 +138,8 @@ bool IsMotionBlurEnabled(const FViewInfo& View)
 
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	return ViewFamily.EngineShowFlags.PostProcessing
-		&& ViewFamily.EngineShowFlags.MotionBlur
+	return ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing
+		&& ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().MotionBlur
 		&& View.FinalPostProcessSettings.MotionBlurAmount > 0.001f
 		&& View.FinalPostProcessSettings.MotionBlurMax > 0.001f
 		&& ViewFamily.bRealtimeUpdate

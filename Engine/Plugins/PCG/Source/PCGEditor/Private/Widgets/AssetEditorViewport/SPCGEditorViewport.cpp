@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "PCGEditorCommands.h"
 #include "PCGEditorSettings.h"
@@ -68,7 +69,7 @@ FPCGEditorViewportClient::FPCGEditorViewportClient(FEditorModeTools* InModeTools
 
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	FAdvancedPreviewScene* AdvancedPreviewScene = static_cast<FAdvancedPreviewScene*>(PreviewScene);
 	check(AdvancedPreviewScene);
@@ -270,7 +271,7 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->EngineShowFlags.SetGrid(false);
 	EditorViewportClient->EngineShowFlags.SetLighting(true);
 	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
-	EditorViewportClient->EngineShowFlags.SetPostProcessing(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 
 	// Pin a fixed exposure since this viewport is not realtime, so eye adaptation cannot converge across frames.
 	EditorViewportClient->ExposureSettings.bFixed = true;

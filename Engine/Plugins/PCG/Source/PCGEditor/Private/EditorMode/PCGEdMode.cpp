@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorMode/PCGEdMode.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "PCGEditorModule.h"
 #include "EditorMode/PCGEdModeCommands.h"
@@ -481,7 +482,7 @@ void UPCGEditorMode::ModeTick(float DeltaTime)
 						Viewport.EnableOverrideEngineShowFlags([](FEngineShowFlags& Flags)
 						{
 							//Flags.SetTemporalAA(false); // <- purposefully not disabled
-							Flags.SetMotionBlur(false);
+							Flags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 							// disable this as depending on fixed exposure settings the entire scene may turn black
 							//Flags.SetEyeAdaptation(false);
 						});

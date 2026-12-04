@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/AvaGameViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
@@ -129,14 +130,14 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	if (GIsEditor)
 	{
 		// Force enable view family show flag for HighDPI derived's screen percentage.
-		ViewFamilyContext.EngineShowFlags.ScreenPercentage = true;
+		ViewFamilyContext.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true;
 	}
 #endif
 
 	if (!bStereoRendering)
 	{
 		// stereo is enabled, as many HMDs require this for proper visuals
-		ViewFamilyContext.EngineShowFlags.SetScreenPercentage(false);
+		ViewFamilyContext.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 	}
 
 	ViewFamilyContext.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(InViewport));
@@ -165,7 +166,7 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		// Force screen percentage show flag to be turned off if not supported.
 		if (!ViewFamilyContext.SupportsScreenPercentage())
 		{
-			ViewFamilyContext.EngineShowFlags.ScreenPercentage = false;
+			ViewFamilyContext.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 		}
 
 		// Set up secondary resolution fraction for the view family.
@@ -175,7 +176,7 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 			ViewFamilyContext.SecondaryViewFraction = GetDPIDerivedResolutionFraction();
 		}
 
-		bFinalScreenPercentageShowFlag = ViewFamilyContext.EngineShowFlags.ScreenPercentage;
+		bFinalScreenPercentageShowFlag = ViewFamilyContext.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;
 	}
 
 	TArray<FSceneView*> Views;
@@ -258,7 +259,7 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	{
 		float GlobalResolutionFraction = 1.0f;
 
-		if (ViewFamilyContext.EngineShowFlags.ScreenPercentage && !bDisableWorldRendering && ViewFamilyContext.Views.Num() > 0)
+		if (ViewFamilyContext.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage && !bDisableWorldRendering && ViewFamilyContext.Views.Num() > 0)
 		{
 			// Get global view fraction.
 			FStaticResolutionFractionHeuristic StaticHeuristic;
@@ -276,7 +277,7 @@ void UAvaGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	check(ViewFamilyContext.GetScreenPercentageInterface() != nullptr);
 
 	// Make sure the engine show flag for screen percentage is still what it was when setting up the screen percentage interface
-	ViewFamilyContext.EngineShowFlags.ScreenPercentage = bFinalScreenPercentageShowFlag;
+	ViewFamilyContext.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = bFinalScreenPercentageShowFlag;
 
 	if (bStereoRendering && bUsesDynamicResolution)
 	{

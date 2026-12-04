@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LidarPointCloudEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "LidarPointCloudEditor.h"
 #include "LidarPointCloudEditorViewport.h"
 #include "LidarPointCloud.h"
@@ -49,7 +50,7 @@ FLidarPointCloudEditorViewportClient::FLidarPointCloudEditorViewportClient(TWeak
 
 	SetViewMode(VMI_Unlit);
 
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 	EngineShowFlags.SetSnap(0);
 	OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;

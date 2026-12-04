@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OpenColorIORendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Engine/RendererSettings.h"
 #include "Engine/TextureRenderTarget.h"
@@ -174,7 +175,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 		DisplayGamma = 1.0f;
 	}
 	// There is a special case where post processing and tonemapper are disabled. In this case tonemapper applies a static display Inverse of Gamma which defaults to 2.2.
-	else if ((View.Family->EngineShowFlags.Tonemapper == 0) || (View.Family->EngineShowFlags.PostProcessing == 0))
+	else if ((View.Family->EngineShowFlags.As<FPostProcessShowFlags>().Tonemapper == 0) || (View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing == 0))
 	{
 		DisplayGamma = DefaultDisplayGammaRT;
 	}
@@ -194,7 +195,7 @@ void FOpenColorIORendering::AddPass_RenderThread(
 void FOpenColorIORendering::PrepareView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
 	//Force ToneCurve to be off while we'are alive to make sure the input color space is the working space : srgb linear
-	InViewFamily.EngineShowFlags.SetToneCurve(false);
+	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
 	// This flags sets tonampper to output to ETonemapperOutputDevice::LinearNoToneCurve
 	InViewFamily.SceneCaptureSource = SCS_FinalColorHDR;
 

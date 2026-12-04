@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureDetails.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/SceneCaptureComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -165,23 +166,23 @@ void FSceneCaptureDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout 
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_DistanceFieldAO);
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LightFunctions);
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LightShafts);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_PostProcessing);
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::PostProcessing));
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_ReflectionEnvironment);
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_ScreenSpaceReflections);
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_TexturedLightProfiles);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_AntiAliasing);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_TemporalAA);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_MotionBlur);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Bloom);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LocalExposure);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_EyeAdaptation);
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::AntiAliasing));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::TemporalAA));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::MotionBlur));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Bloom));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::LocalExposure));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::EyeAdaptation));
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Game);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_ToneCurve); 
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::ToneCurve)); 
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_PathTracing);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Tonemapper);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_PostProcessMaterial);
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Tonemapper));
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::PostProcessMaterial));
 	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_AllowPrimitiveAlphaHoldout);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LensDistortion);
+	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::LensDistortion));
 
 	// Create array of flag name strings for each group
 	TArray< TArray<FString> > ShowFlagsByGroup;

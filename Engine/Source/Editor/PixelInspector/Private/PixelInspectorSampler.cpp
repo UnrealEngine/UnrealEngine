@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelInspectorSampler.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "PixelInspectorResult.h"
 #include "PixelInspectorView.h"
@@ -83,7 +84,7 @@ FEditorViewportClient* FindViewport(int32 Id)
 /** Keep in sync with the deferred IsPostProcessingEnabled path, where after-pass callbacks are registered. */
 static bool HasCapturePass(const FEngineShowFlags& Flags)
 {
-	return Flags.PostProcessing
+	return Flags.As<FPostProcessShowFlags>().PostProcessing
 		&& !Flags.VisualizeDistanceFieldAO
 		&& !Flags.VisualizeShadingModels
 		&& !Flags.VisualizeVolumetricCloudConservativeDensity
@@ -546,13 +547,13 @@ private:
 		// Match the gamma-only fallback in IsPostProcessingEnabled and DoShowFlagsForceTonemapperGammaOnly.
 		const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
 		const bool bPostProcessingEnabled = (GetFeatureLevelShadingPath(View.GetFeatureLevel()) == EShadingPath::Deferred)
-			? ShowFlags.PostProcessing &&
+			? ShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
 				!ShowFlags.VisualizeDistanceFieldAO &&
 				!ShowFlags.VisualizeShadingModels &&
 				!ShowFlags.VisualizeVolumetricCloudConservativeDensity &&
 				!ShowFlags.ShaderComplexity
-			: ShowFlags.PostProcessing && !ShowFlags.ShaderComplexity && IsMobileHDR();
-		const bool bGammaOnly = !bPostProcessingEnabled || !ShowFlags.Tonemapper;
+			: ShowFlags.As<FPostProcessShowFlags>().PostProcessing && !ShowFlags.ShaderComplexity && IsMobileHDR();
+		const bool bGammaOnly = !bPostProcessingEnabled || !ShowFlags.As<FPostProcessShowFlags>().Tonemapper;
 		OutputDevice = bGammaOnly ? EDisplayOutputFormat::SDR_sRGB : View.Family->RenderTarget->GetDisplayOutputFormat();
 		OutputGamut = View.Family->RenderTarget->GetDisplayColorGamut();
 

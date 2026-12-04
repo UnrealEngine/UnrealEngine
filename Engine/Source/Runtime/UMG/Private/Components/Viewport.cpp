@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/Viewport.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Misc/App.h"
 #include "CanvasTypes.h"
 #include "Components/LineBatchComponent.h"
@@ -166,7 +167,7 @@ void FUMGViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	float GlobalResolutionFraction = GetDPIDerivedResolutionFraction();
 
 	// Force screen percentage show flag for High DPI.
-	ViewFamily.EngineShowFlags.ScreenPercentage = true;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true;
 
 	//UpdateLightingShowFlags(ViewFamily.EngineShowFlags);
 

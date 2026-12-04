@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/GameViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Engine/GameInstance.h"
 #include "EngineGlobals.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
@@ -1526,7 +1527,7 @@ EViewStatusForScreenPercentage UGameViewportClient::GetViewStatusForScreenPercen
 	{
 		return EViewStatusForScreenPercentage::PathTracer;
 	}
-	else if (EngineShowFlags.StereoRendering)
+	else if (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering)
 	{
 		return EViewStatusForScreenPercentage::VR;
 	}
@@ -1622,7 +1623,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	if (GIsEditor && ViewFamily.SupportsScreenPercentage())
 	{
 		// Force enable view family show flag for HighDPI derived's screen percentage.
-		ViewFamily.EngineShowFlags.ScreenPercentage = true;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true;
 	}
 #endif
 
@@ -1646,7 +1647,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		
 		// Update stereo flag in viewport client so we can accurately run GetViewStatusForScreenPercentage()
 		static const bool bEmulateStereo = FParse::Param(FCommandLine::Get(), TEXT("emulatestereo"));
-		EngineShowFlags.StereoRendering = bEmulateStereo ? true : ViewFamily.EngineShowFlags.StereoRendering;
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = bEmulateStereo ? true : ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering;
 
 		// Get the stereo mobile primary scaling mode, which determines if primary scaling (e.g. dynres) is redirected to the HMD runtime when otherwise unsupported
 		if (World && World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
@@ -1756,7 +1757,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 			break;
 		}
 		
-		if (ViewFamily.EngineShowFlags.ScreenPercentage || bDynamicResolutionScalingViaHMDRuntime)
+		if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage || bDynamicResolutionScalingViaHMDRuntime)
 		{
 			FDynamicResolutionStateInfos DynamicResolutionStateInfos;
 			GEngine->GetDynamicResolutionCurrentStateInfos(/* out */ DynamicResolutionStateInfos);
@@ -1771,7 +1772,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 			}
 			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 			{
-				ViewFamily.EngineShowFlags.ScreenPercentage = true; // If this is false and we're scaling via HMD, need to set it to true now to avoid an assert in FLegacyScreenPercentageDriver()
+				ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = true; // If this is false and we're scaling via HMD, need to set it to true now to avoid an assert in FLegacyScreenPercentageDriver()
 				ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 					ViewFamily,
 					DynamicResolutionStateInfos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction],
@@ -1805,10 +1806,10 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 #endif // CSV_PROFILER
 		}
 
-		ViewFamily.EngineShowFlags.ScreenPercentage = ViewFamily.EngineShowFlags.ScreenPercentage || bUsesDynamicResolution || bAllResolutionScalingViaHMDRuntime;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage || bUsesDynamicResolution || bAllResolutionScalingViaHMDRuntime;
 #endif // WITH_DYNAMIC_RESOLUTION
 		
-		bFinalScreenPercentageShowFlag = ViewFamily.EngineShowFlags.ScreenPercentage;
+		bFinalScreenPercentageShowFlag = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;
 	}
 
 	TMap<ULocalPlayer*,FSceneView*> PlayerViewMap;
@@ -1975,7 +1976,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		{
 			float GlobalResolutionFraction = 1.0f;
 
-			if (ViewFamily.EngineShowFlags.ScreenPercentage && !bDisableWorldRendering && ViewFamily.Views.Num() > 0)
+			if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage && !bDisableWorldRendering && ViewFamily.Views.Num() > 0)
 			{
 				// Get global view fraction.
 				FStaticResolutionFractionHeuristic StaticHeuristic;
@@ -2005,7 +2006,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 				bUsingRawOutput = !ViewFamily.SupportsScreenPercentage() && bUsesDynamicResolution;
 				break;
 			case 2:		// Only if otherwise unsupported
-				bUsingRawOutput = !ViewFamily.SupportsScreenPercentage() && ViewFamily.EngineShowFlags.ScreenPercentage;
+				bUsingRawOutput = !ViewFamily.SupportsScreenPercentage() && ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;
 				break;
 			default:
 				checkNoEntry();
@@ -2030,11 +2031,11 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		}
 
 		// Make sure the engine show flag for screen percentage is still what it was when setting up the screen percentage interface
-		ViewFamily.EngineShowFlags.ScreenPercentage = bFinalScreenPercentageShowFlag;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = bFinalScreenPercentageShowFlag;
 
 		// Make sure the screen percentage show flag is not set to true if screen percentage is unsupported.
 		// If we're using RawOutput due to the setup above, SupportsScreenPercentage() should now return true.
-		checkf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
+		checkf(!(ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
 	}
 
 	ViewFamily.bIsHDR = GetWindow().IsValid() ? GetWindow().Get()->GetIsHDR() : false;

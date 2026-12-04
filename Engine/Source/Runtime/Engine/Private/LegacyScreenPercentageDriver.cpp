@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LegacyScreenPercentageDriver.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "UnrealEngine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "DynamicResolutionState.h"
@@ -126,7 +127,7 @@ FLegacyScreenPercentageDriver::FLegacyScreenPercentageDriver(
 {
 	if (GlobalResolutionFraction != 1.0f)
 	{
-		check(ViewFamily.EngineShowFlags.ScreenPercentage);
+		checkf(ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage, TEXT("Resolution fraction is %f but the view family's ScreenPercentage show flag is off."), GlobalResolutionFraction);
 	}
 }
 
@@ -135,7 +136,7 @@ DynamicRenderScaling::TMap<float> FLegacyScreenPercentageDriver::GetResolutionFr
 	DynamicRenderScaling::TMap<float> UpperBounds;
 	UpperBounds.SetAll(1.0f);
 
-	if (ViewFamily.EngineShowFlags.ScreenPercentage)
+	if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 	{
 		UpperBounds[GDynamicPrimaryResolutionFraction] = FMath::Clamp(
 			GlobalResolutionFractionUpperBound,
@@ -153,7 +154,7 @@ DynamicRenderScaling::TMap<float> FLegacyScreenPercentageDriver::GetResolutionFr
 	DynamicRenderScaling::TMap<float> ResolutionFractions;
 	ResolutionFractions.SetAll(1.0f);
 
-	if (ViewFamily.EngineShowFlags.ScreenPercentage)
+	if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage)
 	{
 		ResolutionFractions[GDynamicPrimaryResolutionFraction] = FMath::Clamp(
 			GlobalResolutionFraction,
@@ -186,7 +187,7 @@ float FLegacyScreenPercentageDriver::GetCVarResolutionFraction()
 
 FStaticResolutionFractionHeuristic::FStaticResolutionFractionHeuristic(const FEngineShowFlags& EngineShowFlags)
 {
-	Settings.bAllowDisplayBasedScreenPercentageMode = (EngineShowFlags.StereoRendering == 0) && (EngineShowFlags.VREditing == 0);
+	Settings.bAllowDisplayBasedScreenPercentageMode = (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering == 0) && (EngineShowFlags.VREditing == 0);
 }
 
 #if WITH_EDITOR

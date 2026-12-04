@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneTextures.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Shader.h"
 #include "SceneUtils.h"
 #include "SceneRenderTargetParameters.h"
@@ -811,7 +812,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		SceneTextures.DepthAux = CreateTextureMSAA(GraphBuilder, Desc, TEXT("SceneDepthAuxMS"), TEXT("SceneDepthAux"));
 	}
 
-	if (ViewFamily.EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(ViewFamily.GetShaderPlatform()))
+	if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(ViewFamily.GetShaderPlatform()))
 	{
 		FTextureRHIRef StereoMotionVectorRHI, StereoMotionVectorDepthRHI;
 		FIntPoint StereoMotionVectorSize;

@@ -37,6 +37,7 @@
 #include "DisplayClusterRootActor.h" 
 
 #include "ClearQuad.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportManagerPreview
@@ -193,10 +194,10 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 
 			if (RenderTargetIt.CaptureMode == EDisplayClusterViewportCaptureMode::Default && Configuration->GetRenderFrameSettings().IsPostProcessDisabled())
 			{
-				if (ViewFamily.EngineShowFlags.TemporalAA)
+				if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().TemporalAA)
 				{
-					ViewFamily.EngineShowFlags.SetTemporalAA(false);
-					ViewFamily.EngineShowFlags.SetAntiAliasing(true);
+					ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+					ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
 				}
 			}
 

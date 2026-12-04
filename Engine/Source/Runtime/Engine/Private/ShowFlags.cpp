@@ -7,6 +7,9 @@
 #include "ShowFlags.h"
 #include "RenderUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "ShowFlags/PostProcessShowFlags.h"
+
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPostProcessShowFlags, , SFG_PostProcess, POST_PROCESS_SHOW_FLAGS)
 
 void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowFlags& EngineShowFlags)
 {
@@ -142,7 +145,7 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetSampledTextures(ViewModeIndex == VMI_SampledTextures);
 	EngineShowFlags.SetStationaryLightOverlap(ViewModeIndex == VMI_StationaryLightOverlap);
 	EngineShowFlags.SetLightMapDensity(ViewModeIndex == VMI_LightmapDensity || ViewModeIndex == VMI_LitLightmapDensity);
-	EngineShowFlags.SetPostProcessing(bPostProcessing);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(bPostProcessing);
 	EngineShowFlags.SetBSPTriangles(ViewModeIndex != VMI_BrushWireframe && ViewModeIndex != VMI_LitLightmapDensity);
 	EngineShowFlags.SetBrushes(ViewModeIndex == VMI_BrushWireframe);
 	EngineShowFlags.SetWireframe(ViewModeIndex == VMI_Wireframe || ViewModeIndex == VMI_BrushWireframe);
@@ -276,7 +279,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			if(ICVar->GetValueOnGameThread() < 4)
 			{
 				// Disabled as it requires multiple frames, AA can be done by downsampling, more control and better masking
-				EngineShowFlags.SetTemporalAA(false);
+				EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 			}
 
 			// No editor gizmos / selection
@@ -298,7 +301,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.EyeAdaptationQuality"));
 		if(ICVar->GetValueOnGameThread() <= 0)
 		{
-			EngineShowFlags.SetEyeAdaptation(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 		}
 	}
 
@@ -322,7 +325,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AlphaInvertPass"));
 		if (ICVar->GetValueOnGameThread())
 		{
-			EngineShowFlags.SetAlphaInvert(true); 
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAlphaInvert(true); 
 		}
 	}
 
@@ -423,7 +426,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 
 		if (ViewModeIndex == VMI_ShadowCasters || ViewModeIndex == VMI_FarShadowCasters)
 		{
-			EngineShowFlags.SetTemporalAA(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 			EngineShowFlags.SetEditor(false);
 		}
 
@@ -479,12 +482,12 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			EngineShowFlags.SetVisualizeHDR(false);
 			EngineShowFlags.SetVisualizeLocalExposure(false);
 			EngineShowFlags.SetVisualizeMotionBlur(false);
-			EngineShowFlags.SetDepthOfField(false);
-			EngineShowFlags.SetPostProcessMaterial(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 
 			if (bCanDisableTonemapper)
 			{
-				EngineShowFlags.SetTonemapper(false);
+				EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 			}
 		}
 
@@ -493,13 +496,13 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			// TODO: NANITE_VIEW_MODES: Only disable these in fullscreen mode
 			/*EngineShowFlags.SetVisualizeHDR(false);
 			EngineShowFlags.SetVisualizeMotionBlur(false);
-			EngineShowFlags.SetDepthOfField(false);
-			EngineShowFlags.SetPostProcessMaterial(false);
-			EngineShowFlags.SetTemporalAA(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
+			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 
 			if (bCanDisableTonemapper)
 			{
-				EngineShowFlags.SetTonemapper(false);
+				EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 			}*/
 		}
 		
@@ -514,23 +517,23 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 	// Disable AA in full screen GBuffer visualization or calibration material visualization
 	if (bCanDisableTonemapper && EngineShowFlags.VisualizeBuffer)
 	{
-		EngineShowFlags.SetTonemapper(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 	}
 	
 	if (EngineShowFlags.MeshEdges)
 	{
 		// TAA-induced jittering causes a mismatch between the sampled positions for wireframe and lit-view pixels, resulting in z-fighting and flickering.
 		// Enabling jittering on the wireframe means also enabling TAA, which doesn't need it (MSAA) and causes ghosting artifacts.
-		EngineShowFlags.SetTemporalAA(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 	}
 
 
 	if (EngineShowFlags.Bones)
 	{
 		// Disabling some post processing effects when debug rendering bones as they do not work properly together
-		EngineShowFlags.SetTemporalAA(false);
-		EngineShowFlags.SetMotionBlur(false);
-		EngineShowFlags.SetBloom(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
+		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	}
 
 	if (EngineShowFlags.VisualizeColorGrading)
@@ -553,21 +556,22 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			 int32 Value = ICVar->GetValueOnGameThread();
 
 #define DISABLE_ENGINE_SHOWFLAG(Name) if(Value-- >  0) EngineShowFlags.Set##Name(false);
-			 DISABLE_ENGINE_SHOWFLAG(AntiAliasing)
-			 DISABLE_ENGINE_SHOWFLAG(EyeAdaptation)
-			 DISABLE_ENGINE_SHOWFLAG(SeparateTranslucency)
-			 DISABLE_ENGINE_SHOWFLAG(DepthOfField)
+#define DISABLE_MODULAR_SHOWFLAG(Type, Name) if(Value-- >  0) EngineShowFlags.AsMutable<Type>().Set##Name(false);
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, AntiAliasing)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, EyeAdaptation)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, SeparateTranslucency)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, DepthOfField)
 			 DISABLE_ENGINE_SHOWFLAG(AmbientOcclusion)
-			 DISABLE_ENGINE_SHOWFLAG(CameraImperfections)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, CameraImperfections)
 			 DISABLE_ENGINE_SHOWFLAG(Decals)
-			 DISABLE_ENGINE_SHOWFLAG(LensFlares)
-			 DISABLE_ENGINE_SHOWFLAG(Bloom)
-			 DISABLE_ENGINE_SHOWFLAG(ColorGrading)
-			 DISABLE_ENGINE_SHOWFLAG(Tonemapper)
-			 DISABLE_ENGINE_SHOWFLAG(Refraction)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, LensFlares)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Bloom)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, ColorGrading)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Tonemapper)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Refraction)
 			 DISABLE_ENGINE_SHOWFLAG(ReflectionEnvironment)
 			 DISABLE_ENGINE_SHOWFLAG(AmbientCubemap)
-			 DISABLE_ENGINE_SHOWFLAG(MotionBlur)
+			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, MotionBlur)
 			 DISABLE_ENGINE_SHOWFLAG(DirectLighting)
 			 DISABLE_ENGINE_SHOWFLAG(Lighting)
 			 DISABLE_ENGINE_SHOWFLAG(Translucency)
@@ -578,6 +582,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			 DISABLE_ENGINE_SHOWFLAG(NaniteMeshes)
 			 DISABLE_ENGINE_SHOWFLAG(BSP)
 			 DISABLE_ENGINE_SHOWFLAG(Paper2DSprites)
+#undef DISABLE_MODULAR_SHOWFLAG
 #undef DISABLE_ENGINE_SHOWFLAG
 		}
 	}
@@ -593,7 +598,7 @@ void EngineShowFlagOrthographicOverride(bool bIsPerspective, FEngineShowFlags& E
 		/**
 		 * Orthographic feature support has been improved so all features are now enabled by default.
 		 * If you wish to disable a specific feature, add the showflag disable call here.
-		 * e.g.	EngineShowFlags.SetMotionBlur(false);
+		 * e.g.	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 		 */
 	}
 }

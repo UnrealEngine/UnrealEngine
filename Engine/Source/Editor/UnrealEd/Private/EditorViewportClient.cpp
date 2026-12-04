@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ActorFactories/ActorFactory.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -523,7 +524,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	DrawHelper.NumCells = DrawHelper.PerspectiveGridSize / ( EditorViewportClient::CellSize * 2 );
 
 	// Most editor viewports do not want motion blur.
-	EngineShowFlags.MotionBlur = 0;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 
 	EngineShowFlags.SetSnap(1);
 
@@ -3408,7 +3409,7 @@ EViewStatusForScreenPercentage FEditorViewportClient::GetViewStatusForScreenPerc
 	{
 		return EViewStatusForScreenPercentage::PathTracer;
 	}
-	else if (EngineShowFlags.StereoRendering || EngineShowFlags.VREditing)
+	else if (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering || EngineShowFlags.VREditing)
 	{
 		return EViewStatusForScreenPercentage::VR;
 	}
@@ -4675,13 +4676,13 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 		{
 			// in the editor, disable camera motion blur and other rendering features that rely on the former frame
 			// unless the view port is cinematic controlled
-			ViewFamily.EngineShowFlags.CameraInterpolation = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().CameraInterpolation = 0;
 		}
 
 		if (!bStereoRendering)
 		{
 			// stereo is enabled, as many HMDs require this for proper visuals
-			ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 		}
 	}
 
@@ -4719,7 +4720,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	// Landscape brushes don't play well with TAA : 
 	if (GLandscapeEditModeActive && GetDefault<ULandscapeSettings>()->ShouldDisableTemporalAntiAliasingInLandscapeMode())
 	{
-		ViewFamily.EngineShowFlags.SetTemporalAA(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 	}
 
 	// Set the view hit proxies flag as early as possible (but after EngineShowFlagOverride) so that view extensions can check whether they render in the hit proxy pass in SetupView
@@ -4798,12 +4799,12 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 				}
 
 				// Force screen percentage's engine show flag to be turned on for preview screen percentage.
-				ViewFamily.EngineShowFlags.ScreenPercentage = (GlobalResolutionFraction != 1.0);
+				ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = (GlobalResolutionFraction != 1.0);
 			}
 			else if (!ViewFamily.SupportsScreenPercentage())
 			{
 				// Game View show flags enable screen percentage, and cinematic control viewports skip the reset above.
-				ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+				ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 			}
 
 			// In editor viewport, we ignore r.ScreenPercentage and FPostProcessSettings::ScreenPercentage by design.
@@ -6915,7 +6916,7 @@ bool FEditorViewportClient::ProcessScreenShots(FViewport* InViewport)
 				.SetRealtimeUpdate(IsRealtime())
 				.SetViewModeParameters(MakeViewModeParameters(GetViewMode(), ViewModeParam, ViewModeParamName)));
 
-			ViewFamily.EngineShowFlags.SetScreenPercentage(bUseScreenPercentage);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(bUseScreenPercentage);
 
 			auto* ViewportBak = Viewport;
 			Viewport = InViewport;

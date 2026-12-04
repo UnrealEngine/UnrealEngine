@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Widgets/Editor/DMMaterialPreviewViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "Components/StaticMeshComponent.h"
@@ -32,7 +33,7 @@ FDMMaterialPreviewViewportClient::FDMMaterialPreviewViewportClient(const TShared
 
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetSeparateTranslucency(true);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 	EngineShowFlags.SetPivot(false);
 
 	OverrideNearClipPlane(1.0f);

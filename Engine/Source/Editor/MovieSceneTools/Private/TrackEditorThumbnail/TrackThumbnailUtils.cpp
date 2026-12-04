@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditorThumbnail/TrackThumbnailUtils.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraTypes.h"
 #include "CanvasTypes.h"
@@ -51,21 +52,21 @@ namespace UE::MoveSceneTools
 		FSceneViewStateInterface* ViewStateInterface = nullptr;
 
 		// Screen percentage is not supported in thumbnail.
-		ViewFamily.EngineShowFlags.ScreenPercentage = false;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 
 		switch (Quality)
 		{
 		case EThumbnailQuality::Draft:
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-			ViewFamily.EngineShowFlags.SetPostProcessing(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 			break;
 
 		case EThumbnailQuality::Normal:
 		case EThumbnailQuality::Best:
-			ViewFamily.EngineShowFlags.SetMotionBlur(false);
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 			// Default eye adaptation requires a viewstate.
-			ViewFamily.EngineShowFlags.EyeAdaptation = true;
+			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().EyeAdaptation = true;
 			ViewStateInterface = GetMutableDefault<UMovieSceneUserThumbnailSettings>()->ViewState.GetForWorld(Scene.GetWorld());
 			break;
 		}
@@ -108,8 +109,8 @@ namespace UE::MoveSceneTools
 		}
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-		ViewFamily.EngineShowFlags.MotionBlur = 0;
-		ViewFamily.EngineShowFlags.AntiAliasing = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = 0;
 
 		const float GlobalResolutionFraction = 1.f;
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, GlobalResolutionFraction));

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Views/Viewport/DisplayClusterConfiguratorSCSEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Materials/Material.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Views/Viewport/DisplayClusterConfiguratorSCSEditorViewport.h"
@@ -74,8 +75,8 @@ FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorS
 
 	SyncEditorSettings();
 
-	EngineShowFlags.AntiAliasing = DisplayClusterSettings->bEditorEnableAA;
-	EngineShowFlags.EyeAdaptation = false;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = DisplayClusterSettings->bEditorEnableAA;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().EyeAdaptation = false;
 	
 	//OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;
@@ -995,7 +996,7 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ApplyEditorSettings()
 		WorldOriginComponent->SetVisibility(Settings->bEditorShowWorldOrigin);
 	}
 
-	EngineShowFlags.AntiAliasing = Settings->bEditorEnableAA;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = Settings->bEditorEnableAA;
 
 	SyncEditorSettings();
 
@@ -1156,7 +1157,7 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ToggleEnableAA()
 {
 	UDisplayClusterConfiguratorEditorSettings* Settings = GetMutableDefault<UDisplayClusterConfiguratorEditorSettings>();
 	Settings->bEditorEnableAA = !Settings->bEditorEnableAA;
-	EngineShowFlags.AntiAliasing = Settings->bEditorEnableAA;
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = Settings->bEditorEnableAA;
 	
 	Settings->PostEditChange();
 	Settings->SaveConfig();

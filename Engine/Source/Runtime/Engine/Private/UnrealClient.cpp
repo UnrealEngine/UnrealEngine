@@ -2,6 +2,7 @@
 
 
 #include "UnrealClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "BatchedElements.h"
 #include "ContentStreaming.h"
 #include "Engine/GameViewportClient.h"
@@ -1781,10 +1782,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BeginInitResource(DummyViewport.Get());
 
 	bool MaskShowFlagBackup = EngineShowFlags->HighResScreenshotMask;
-	const auto MotionBlurShowFlagBackup = EngineShowFlags->MotionBlur;
+	const auto MotionBlurShowFlagBackup = EngineShowFlags->As<FPostProcessShowFlags>().MotionBlur;
 
 	EngineShowFlags->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
-	EngineShowFlags->SetMotionBlur(false);
+	EngineShowFlags->AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 	// Forcing 128-bit rendering pipeline
 	static IConsoleVariable* SceneColorFormatVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SceneColorFormat"));
@@ -1844,7 +1845,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	EngineShowFlags->SetHighResScreenshotMask(MaskShowFlagBackup);
-	EngineShowFlags->MotionBlur = MotionBlurShowFlagBackup;
+	EngineShowFlags->AsMutable<FPostProcessShowFlags>().MotionBlur = MotionBlurShowFlagBackup;
 	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport.Get());
 
 	SceneColorFormatVar->Set(OldSceneColorFormat, ECVF_SetByCode);

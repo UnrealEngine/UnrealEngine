@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessEyeAdaptation.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 #include "BufferVisualizationData.h"
 #include "CanvasTypes.h"
@@ -216,7 +217,7 @@ namespace EyeAdaptation
 		const FSceneViewFamily& ViewFamily = *View.Family;
 
 		const bool bIsPreExposureRelevant = true
-			&& ViewFamily.EngineShowFlags.EyeAdaptation // Controls whether scene luminance is computed at all.
+			&& ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation // Controls whether scene luminance is computed at all.
 			&& ViewFamily.EngineShowFlags.Lighting
 			&& IsPostProcessingEnabled(View)
 			&& ViewFamily.bResolveScene
@@ -436,7 +437,7 @@ EAutoExposureMethod GetAutoExposureMethod(const FViewInfo& View)
 	}
 
 	// If auto exposure is disabled, revert to manual mode which will clamp to a reasonable default.
-	if (!View.Family->EngineShowFlags.EyeAdaptation)
+	if (!View.Family->EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation)
 	{
 		AutoExposureMethod = AEM_Manual;
 	}
@@ -520,7 +521,7 @@ bool IsAutoExposureDebugMode(const FViewInfo& View)
 		EngineShowFlags.VisualizeVolumetricCloudConservativeDensity ||
 		EngineShowFlags.CollisionVisibility ||
 		EngineShowFlags.CollisionPawn ||
-		!EngineShowFlags.PostProcessing;
+		!EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 
 float CalculateFixedAutoExposure(const FViewInfo& View)
@@ -627,7 +628,7 @@ FEyeAdaptationScalarParameters GetEyeAdaptationScalarParameters(const FViewInfo&
 		MinWhitePointLuminance = MaxWhitePointLuminance = CalculateFixedAutoExposure(View);
 	}
 	// The feature level check should always pass unless on mobile with MobileHDR is false
-	else if (EngineShowFlags.EyeAdaptation && View.GetFeatureLevel() >= GetBasicEyeAdaptationMinFeatureLevel())
+	else if (EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation && View.GetFeatureLevel() >= GetBasicEyeAdaptationMinFeatureLevel())
 	{
 		if (AutoExposureMethod == EAutoExposureMethod::AEM_Manual)
 		{

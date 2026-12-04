@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessUpscale.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneRendering.h"
@@ -314,7 +315,7 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 	PassParameters.UndistortingDisplacementTexture = LensDistortionLUT.UndistortingDisplacementTexture;
 	PassParameters.UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters.GridDimensions = LensDistortionLUT.DistortionGridDimensions;
-	PassParameters.bInvertAlpha = View.Family->EngineShowFlags.AlphaInvert;
+	PassParameters.bInvertAlpha = View.Family->EngineShowFlags.As<FPostProcessShowFlags>().AlphaInvert;
 	PassParameters.SceneColorTexture = Inputs.SceneColor.Texture;
 	PassParameters.SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
 	PassParameters.PointSceneColorTexture = Inputs.SceneColor.Texture;

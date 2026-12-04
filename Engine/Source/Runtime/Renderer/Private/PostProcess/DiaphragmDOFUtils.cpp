@@ -6,6 +6,7 @@
 
 #include "PostProcess/DiaphragmDOF.h"
 #include "SceneRendering.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 namespace 
 {
@@ -56,7 +57,7 @@ float ComputeFocalLengthFromFov(const FSceneView& View)
 FVector4f DiaphragmDOF::CircleDofHalfCoc(const FSceneView& View, const FIntRect& ViewRect)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DepthOfFieldQuality"));
-	bool bDepthOfField = View.Family->EngineShowFlags.DepthOfField && CVar->GetValueOnRenderThread() > 0 
+	bool bDepthOfField = View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField && CVar->GetValueOnRenderThread() > 0 
 		&& View.FinalPostProcessSettings.DepthOfFieldEnabled && View.FinalPostProcessSettings.DepthOfFieldFocalDistance > 0;
 
 	FVector4f Ret(0, 1, 0, 0);

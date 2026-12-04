@@ -49,6 +49,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanAnimatorScriptingIdentityTools"
 
@@ -1029,7 +1030,7 @@ static bool RenderCameraFrame(UObject* InTargetMesh, const UMetaHumanIdentityCam
 	SceneCapture->FOVAngle = InFrame->CameraViewFOV;
 	SceneCapture->ShowFlags = FEngineShowFlags{ ESFIM_Editor };
 	SceneCapture->ShowFlags.SetSelectionOutline(false);
-	SceneCapture->ShowFlags.SetAntiAliasing(false);
+	SceneCapture->ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	EngineShowFlagOverride(ESFIM_Editor, InFrame->ViewMode, SceneCapture->ShowFlags, false);
 	PreviewScene.AddComponent(SceneCapture, InFrame->GetCameraTransform());
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessCombineLUTs.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/VolumeTexture.h"
@@ -1030,7 +1031,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	LocalWeights[0] = 1.0f;
 
 	// Standard ACES bypasses legacy color grading texture LUTs, so keep the neutral table to avoid unnecessary cache invalidation.
-	if (ViewFamily.EngineShowFlags.ColorGrading && GetTonemappingMethod(View.FinalPostProcessSettings) != ETonemappingMethod::StandardACES)
+	if (ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ColorGrading && GetTonemappingMethod(View.FinalPostProcessSettings) != ETonemappingMethod::StandardACES)
 	{
 		const TArray<FPostProcessLUTRenderInput, TInlineAllocator<5>>& ColorGradingLUTs = View.GetPostProcessRenderInputs().ColorGradingLUTs;
 		ColorGradingBlendCount = FMath::Min<uint32>(ColorGradingLUTs.Num(), GMaxLUTBlendCount);
@@ -1052,7 +1053,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	const int32 LUTSize = CVarLUTSize->GetInt();
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
-	const bool bColorGradingEnabled = ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0;
+	const bool bColorGradingEnabled = ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0;
 	const FPostProcessSettings& Settings = bColorGradingEnabled
 		? View.FinalPostProcessSettings
 		: FPostProcessSettings::GetDefault();

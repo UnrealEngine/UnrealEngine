@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterLightCardEditorViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Application/ThrottleManager.h"
 #include "DisplayClusterLightcardEditorViewport.h"
@@ -265,8 +266,8 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 	ViewFamily.bIsHDR = Viewport->IsHDRViewport();
 
 	ViewFamily.EngineShowFlags = UseEngineShowFlags;
-	ViewFamily.EngineShowFlags.CameraInterpolation = 0;
-	ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().CameraInterpolation = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 
 	ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(InViewport));
 
@@ -316,7 +317,7 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 				GlobalResolutionFraction = GetDefaultPrimaryResolutionFractionTarget();
 
 				// Force screen percentage's engine show flag to be turned on for preview screen percentage.
-				ViewFamily.EngineShowFlags.ScreenPercentage = (GlobalResolutionFraction != 1.0);
+				ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = (GlobalResolutionFraction != 1.0);
 			}
 
 			// In editor viewport, we ignore r.ScreenPercentage and FPostProcessSettings::ScreenPercentage by design.

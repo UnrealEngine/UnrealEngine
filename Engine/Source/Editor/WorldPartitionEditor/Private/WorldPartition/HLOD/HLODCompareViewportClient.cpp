@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/HLODCompareViewportClient.h"
+#include "ShowFlags/PostProcessShowFlags.h"
 #include "WorldPartition/HLOD/SHLODCompareWindow.h"
 #include "PreviewScene.h"
 
@@ -65,7 +66,7 @@ void FHLODCompareViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	}
 
 	// Disable temporal AA in buffer visualization modes to avoid flickering
-	EngineShowFlags.SetTemporalAA(GetViewMode() != VMI_VisualizeBuffer);
+	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(GetViewMode() != VMI_VisualizeBuffer);
 
 	// Tick the preview scene's sky light and reflection captures
 	if (FPreviewScene* Scene = GetPreviewScene())
