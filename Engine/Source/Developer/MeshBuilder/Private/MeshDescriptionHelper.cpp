@@ -7,6 +7,7 @@
 #include "CoreTypes.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
+#include "EngineLogs.h"
 #include "IMeshReductionInterfaces.h"
 #include "IMeshReductionManagerModule.h"
 #include "Materials/Material.h"
@@ -96,6 +97,16 @@ void FMeshDescriptionHelper::SetupRenderMeshDescription(UObject* Owner, FMeshDes
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return;
+	}
+
+	// A mesh with no UV channel at all gets one zeroed channel, so its render data has a texcoord buffer
+	{
+		TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+		if (VertexInstanceUVs.IsValid() && VertexInstanceUVs.GetNumChannels() == 0 && VertexInstanceArray.Num() > 0)
+		{
+			UE_ASSET_LOG(LogStaticMesh, Display, StaticMesh, TEXT("Static mesh has vertices but no UV channel; its render data gets one zeroed texcoord channel."));
+			VertexInstanceUVs.SetNumChannels(1);
+		}
 	}
 
 	if (BuildSettings->bGenerateLightmapUVs && VertexInstanceArray.Num() > 0)
