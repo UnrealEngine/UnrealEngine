@@ -74,6 +74,10 @@ class URectLightComponent : public ULocalLightComponent
 	UPROPERTY(meta = (Hidden))
 	bool bLightRequiresBrokenEVMath = false;
 
+	/** Maintain compatibility with lights created before fixing the factor of 2 that was incorrectly applied to all Rect Lights */
+	UPROPERTY(meta = (Hidden))
+	bool bLightRequiresDoubling = false;
+
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Lighting")
 	ENGINE_API void SetSourceTexture(UTexture* NewValue);
 
@@ -128,7 +132,10 @@ protected:
 #if WITH_EDITOR
 	/** Validate source texture is of a valid type. */
 	void ValidateTexture() const;
-	
+
+	/** Clear bLightRequiresDoubling, rescaling the authored intensity so the light keeps its brightness. Undoable. */
+	void RemoveLegacyIntensityDoubling();
+
 	UFUNCTION()
 	bool ShouldFilterSourceTexture(const FAssetData& AssetData) const;
 #endif

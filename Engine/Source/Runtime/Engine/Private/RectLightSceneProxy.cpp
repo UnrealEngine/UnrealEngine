@@ -47,7 +47,7 @@ bool FRectLightSceneProxy::HasSourceTexture() const
 void FRectLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& LightParameters, uint32 Flags) const
 {
 	FLinearColor LightColor = GetColor();
-	LightColor /= 0.5f * SourceWidth * SourceHeight;
+	LightColor /= SourceWidth * SourceHeight;
 	LightParameters.WorldPosition = GetOrigin();
 	LightParameters.InvRadius = InvRadius;
 	LightParameters.Color = LightColor;

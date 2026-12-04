@@ -340,7 +340,7 @@ FLightRenderParameters FRectLightRenderState::GetLightShaderParameters() const
 	LightParameters.InvRadius = 1.0f / AttenuationRadius;
 
 	FLinearColor LightColor = Color;
-	LightColor /= 0.5f * SourceWidth * SourceHeight;
+	LightColor /= SourceWidth * SourceHeight;
 	LightParameters.Color = LightColor;
 
 	LightParameters.SourceRadius = SourceWidth * 0.5f;

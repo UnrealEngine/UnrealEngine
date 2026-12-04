@@ -3,6 +3,7 @@
 #include "Components/RectLightComponent.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureLightProfile.h"
 #include "Lights/LightUnitConversion.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -10,6 +11,7 @@
 #include "SceneInterface.h"
 #include "SceneProxies/LegacySceneProxyFactory.h"
 #include "SceneView.h"
+#include "ScopedTransaction.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
@@ -185,12 +187,23 @@ void URectLightComponent::SetBarnDoorAngle(float NewValue)
 
 float URectLightComponent::ComputeLightBrightness() const
 {
-	return UE::Lights::RectLightIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, SourceWidth, SourceHeight, bLightRequiresBrokenEVMath);
+	float Brightness = UE::Lights::RectLightIntensityToBrightness(Super::ComputeLightBrightness(), IntensityUnits, SourceWidth, SourceHeight, bLightRequiresBrokenEVMath);
+	if (bLightRequiresDoubling)
+	{
+		Brightness *= 2;
+	}
+	return Brightness;
 }
 
 #if WITH_EDITOR
 void URectLightComponent::SetLightBrightness(float InBrightness)
 {
+	// Undo legacy factor applied during ComputeLightBrightness so we can round-trip the value without changing it
+	if (bLightRequiresDoubling)
+	{
+		InBrightness *= 0.5f;
+	}
+
 	if (IntensityUnits == ELightUnits::Candelas)
 	{
 		Super::SetLightBrightness(InBrightness / (100.f * 100.f)); // Conversion from cm2 to m2
@@ -238,6 +251,55 @@ void URectLightComponent::CheckForErrors()
 	Super::CheckForErrors();
 
 	ValidateTexture();
+
+	if (bLightRequiresDoubling)
+	{
+		FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_RectLightLegacyIntensity", "was created before rect light intensity was corrected and is rendered with a legacy 2x intensity factor to preserve its look.")))
+			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_FixRectLightLegacyIntensity", "Fix"),
+				LOCTEXT("MapCheck_FixRectLightLegacyIntensity_Desc", "Click to remove the legacy factor and rescale the intensity so the light keeps its brightness."),
+				FOnActionTokenExecuted::CreateUObject(this, &URectLightComponent::RemoveLegacyIntensityDoubling), true));
+	}
+}
+
+void URectLightComponent::RemoveLegacyIntensityDoubling()
+{
+	// Nothing to do for ordinary lights or EV lights that use the "wrong" math as those are less easy to fix by adjusting intensity
+	if (!bLightRequiresDoubling)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveLegacyIntensityDoubling", "Fix Rect Light Legacy Intensity"));
+	Modify();
+
+	const float TargetBrightness = ComputeLightBrightness();
+	bLightRequiresDoubling = false;
+
+	// A light with no positive brightness (zero intensity, or the broken EV formula at or below EV 0) has nothing to preserve, and the corrected EV formula cannot express it.
+	if (TargetBrightness > 0.0f)
+	{
+		// SetLightBrightness inverts the corrected EV formula only, so the round trip is exact only once the broken one is gone too.
+		bLightRequiresBrokenEVMath = false;
+
+		if (IESTexture && IESTexture->TextureMultiplier > 0.0f && bUseIESBrightness && IESBrightnessScale > 0.0f)
+		{
+			// SetLightBrightness would write into the shared IES asset. Brightness is proportional to this light's own scale in every unit once
+			// the broken EV formula is cleared, so rescale that instead.
+			const float CurrentBrightness = ComputeLightBrightness();
+			if (CurrentBrightness > 0.0f)
+			{
+				IESBrightnessScale *= TargetBrightness / CurrentBrightness;
+			}
+		}
+		else
+		{
+			SetLightBrightness(TargetBrightness);
+		}
+	}
+
+	PostEditChange();
 }
 
 void URectLightComponent::ValidateTexture() const
@@ -324,6 +386,15 @@ void URectLightComponent::Serialize(FArchive& Ar)
 		{
 			bLightRequiresBrokenEVMath = true;
 		}
+	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RectLightFixedTwoSidedFactor)
+	{
+		// Before this version, rect lights included a division by 0.5 * area (perhaps intended to account for lights emitting in both directions)
+		// which meant that lights were 2x brighter than the units they aimed to represent. For backwards compatibility, we cannot blindly "fix"
+		// this factor as content has already been dialed without it. Similarly to the fix above, we detect here when the light was created,
+		// so that we can maintain the look of old scenes, while correcting any scenes created from this point forward.
+		bLightRequiresDoubling = true;
 	}
 }
 

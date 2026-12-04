@@ -841,5 +841,8 @@ FORTNITE_MAIN_VERSION(RigLogicStreamableRuntimeDump, 275)
 // Remove legacy Ray Traced Translucency, upgrades automatically to Lumen's RayTracing Translucency
 FORTNITE_MAIN_VERSION(RemoveLegacyRayTracedTranslucency, 276)
 
+// Rect Lights: fixed intensity off by factor of 2 (UE-395438) (older files need to account for this to maintain the look)
+FORTNITE_MAIN_VERSION(RectLightFixedTwoSidedFactor, 277)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

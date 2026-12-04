@@ -1667,8 +1667,8 @@ FLinearColor FRectLight::GetDirectIntensity(const FVector4f& Point, bool bCalcul
 		DistanceAttenuation = 0;
 	}
 			
-	// TODO Move CPU cide
-	DistanceAttenuation /= 2 * Extent.X * Extent.Y;
+	// TODO Move CPU side
+	DistanceAttenuation /= 4 * Extent.X * Extent.Y;
 
 	float DistanceSqr = ToLight.SizeSquared();
 	float LightRadiusMask = FMath::Square(FMath::Max(0.0f, 1.0f - FMath::Square(DistanceSqr / (Radius * Radius))));

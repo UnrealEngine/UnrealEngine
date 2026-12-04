@@ -126,7 +126,7 @@ void SetupPathTracingLightParameters(
 		DestLight.Tangent = (FVector3f)Light.Tangent;
 
 		FLinearColor LightColor = Light.Color;
-		LightColor /= 0.5f * Light.SourceWidth * Light.SourceHeight;
+		LightColor /= Light.SourceWidth * Light.SourceHeight;
 		DestLight.Color = FVector3f(LightColor);
 
 		DestLight.Dimensions = FVector2f(Light.SourceWidth, Light.SourceHeight);
