@@ -109,6 +109,14 @@ public:
     //! Computes the normals for all meshes and stores it to @p OutNormals
     bool TITAN_API EvaluateNormals(const State& State, const Eigen::Matrix<float, 3, -1>& InVertices, Eigen::Matrix<float, 3, -1>& OutNormals, const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InBodyNormals) const;
 
+    /**
+     * Writes into @p InOutDnaWriter the vertex normals of every mesh of @p InDnaReader, computed as in EvaluateNormals but from the
+     * DNA's own vertex positions, e.g. the refitted neutral of an autorig. The normals are written per vertex layout, so the DNA's
+     * normal indexing is kept. @p InBodyNormals must be in the frame of the DNA up to scale; it may be empty (no neck seam copy).
+     * Meshes whose vertex count differs from the archetype are left unchanged.
+     */
+    bool TITAN_API UpdateDnaNormals(const dna::Reader* InDnaReader, dna::Writer* InOutDnaWriter, const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InBodyNormals) const;
+
     bool TITAN_API GetVertex(const float* InVertices, int DNAMeshIndex, int DNAVertexIndex, float OutVertexXYZ[3]) const;
 
     //! Gets the mesh vertices @p OutVertices based on @p InVertices (as calculated by @see Evaluate())

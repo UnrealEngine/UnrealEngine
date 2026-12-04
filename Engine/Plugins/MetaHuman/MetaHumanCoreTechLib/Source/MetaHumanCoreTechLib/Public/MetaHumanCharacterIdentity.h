@@ -50,6 +50,13 @@ struct FMetaHumanRigOptions
 	/** With bRefitNeutral, the body and neck joints keep the state's bind pose, e.g. joints aligned to a body. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
 	bool bKeepBodyJoints = true;
+
+	/**
+	 * Recompute the rig's vertex normals from its own neutral, with the neck seam taken from the body, as Evaluate does for the state.
+	 * Otherwise the rig keeps the archetype's normals, which do not match its (refitted) neutral.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Autorig")
+	bool bUpdateNormals = true;
 };
 
 /**

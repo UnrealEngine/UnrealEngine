@@ -50,6 +50,7 @@
 #include <set>
 
 #include <dna/Reader.h>
+#include <dna/Writer.h>
 #include <dna/BinaryStreamReader.h>
 #include <terse/archives/binary/InputArchive.h>
 #include <terse/archives/binary/OutputArchive.h>
@@ -1805,6 +1806,101 @@ bool MetaHumanCreatorAPI::EvaluateNormals(const State& State, const Eigen::Matri
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to calculate normals: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::UpdateDnaNormals(const dna::Reader* InDnaReader, dna::Writer* InOutDnaWriter, const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InBodyNormals) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        TITAN_CHECK_OR_RETURN(InDnaReader && InOutDnaWriter, false, "dna reader and writer need to be valid");
+        TITAN_CHECK_OR_RETURN(m->archetypeFaceGeometry, false, "archetype geometry is not loaded");
+
+        const int numMeshes = std::min<int>((int)InDnaReader->getMeshCount(), (int)m->archetypeTriangulatedMeshes.size());
+        for (int meshIndex = 0; meshIndex < numMeshes; ++meshIndex)
+        {
+            const std::uint16_t dnaMeshIndex = (std::uint16_t)meshIndex;
+            const Mesh<float>& triangulatedMesh = m->archetypeTriangulatedMeshes[meshIndex];
+            const int numVertices = (int)InDnaReader->getVertexPositionCount(dnaMeshIndex);
+            if ((numVertices == 0) || (numVertices != triangulatedMesh.NumVertices()))
+            {
+                continue;
+            }
+
+            const auto xs = InDnaReader->getVertexPositionXs(dnaMeshIndex);
+            const auto ys = InDnaReader->getVertexPositionYs(dnaMeshIndex);
+            const auto zs = InDnaReader->getVertexPositionZs(dnaMeshIndex);
+            Eigen::Matrix<float, 3, -1> vertices(3, numVertices);
+            for (int v = 0; v < numVertices; ++v)
+            {
+                vertices.col(v) = Eigen::Vector3f(xs[v], ys[v], zs[v]);
+            }
+
+            // the same normals as EvaluateNormals, but on the DNA's own vertices
+            Eigen::Matrix<float, 3, -1> normals(3, numVertices);
+            triangulatedMesh.CalculateVertexNormalsRef(vertices, normals, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/false, m->threadPool.get());
+
+            if (!InBodyNormals.empty())
+            {
+                const auto it = m->neckBodySnapConfig.find(m->archetypeFaceGeometry->GetMeshName(meshIndex));
+                if (it != m->neckBodySnapConfig.end())
+                {
+                    const auto& [bodyLod, snapConfig] = it->second;
+                    if ((bodyLod >= 0) && (bodyLod < (int)InBodyNormals.size()))
+                    {
+                        // copy normals of neck seam
+                        const auto& bodyNormals = InBodyNormals[bodyLod];
+                        for (size_t v = 0; v < snapConfig.sourceVertexIndices.size(); ++v)
+                        {
+                            const int target = snapConfig.targetVertexIndices[v];
+                            const int source = snapConfig.sourceVertexIndices[v];
+                            if ((target >= 0) && (target < numVertices) && (source >= 0) && (source < (int)bodyNormals.cols()))
+                            {
+                                normals.col(target) = bodyNormals.col(source);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // DNA normals are indexed per vertex layout: write each layout's normal from its position, so the indexing is kept
+            const std::uint32_t numNormals = InDnaReader->getVertexNormalCount(dnaMeshIndex);
+            std::vector<dna::Normal> dnaNormals(numNormals);
+            for (std::uint32_t n = 0; n < numNormals; ++n)
+            {
+                dnaNormals[n] = InDnaReader->getVertexNormal(dnaMeshIndex, n);
+            }
+            const auto layoutPositions = InDnaReader->getVertexLayoutPositionIndices(dnaMeshIndex);
+            const auto layoutNormals = InDnaReader->getVertexLayoutNormalIndices(dnaMeshIndex);
+            const size_t numLayouts = std::min<size_t>(layoutPositions.size(), layoutNormals.size());
+            // a normal can be shared by layouts of different positions: average their normals, so the result does not depend on the layout order
+            std::vector<Eigen::Vector3f> normalSums(numNormals, Eigen::Vector3f::Zero());
+            for (size_t l = 0; l < numLayouts; ++l)
+            {
+                const std::uint32_t position = layoutPositions[l];
+                const std::uint32_t normal = layoutNormals[l];
+                if ((position < (std::uint32_t)numVertices) && (normal < numNormals))
+                {
+                    normalSums[normal] += normals.col(position);
+                }
+            }
+            // normals no layout writes, or whose sum cancels out, keep the DNA's
+            for (std::uint32_t n = 0; n < numNormals; ++n)
+            {
+                if (normalSums[n].squaredNorm() > 0.0f)
+                {
+                    const Eigen::Vector3f normal = normalSums[n].normalized();
+                    dnaNormals[n] = dna::Normal{ normal.x(), normal.y(), normal.z() };
+                }
+            }
+            InOutDnaWriter->setVertexNormals(dnaMeshIndex, dnaNormals.data(), numNormals);
+        }
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to update the dna normals: {}", e.what());
     }
 }
 

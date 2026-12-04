@@ -39,6 +39,21 @@ static_assert(static_cast<int32>(EHeadFitToTargetMeshes::LeftEye) == static_cast
 static_assert(static_cast<int32>(EHeadFitToTargetMeshes::RightEye) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::RightEye));
 static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Teeth) == static_cast<int32>(TITAN_API_NAMESPACE::HeadFitToTargetMeshes::Teeth));
 
+/** Per-LOD views of the body vertex normals, as MetaHumanCreatorAPI takes them. The views reference InVertexNormals. */
+static std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> MakeBodyVertexNormalsViews(const TArray<FVector3f>& InVertexNormals, const TArray<int32>& InNumVerticesPerLod)
+{
+	std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> BodyVertexNormals;
+	BodyVertexNormals.reserve(InNumVerticesPerLod.Num());
+	const float* DataPtr = (const float*)InVertexNormals.GetData();
+	for (int32 Lod = 0; Lod < InNumVerticesPerLod.Num(); ++Lod)
+	{
+		Eigen::Map<const Eigen::Matrix<float, 3, -1>> MappedMatrix(DataPtr, 3, InNumVerticesPerLod[Lod]);
+		BodyVertexNormals.emplace_back(MappedMatrix);
+		DataPtr += InNumVerticesPerLod[Lod] * 3;
+	}
+	return BodyVertexNormals;
+}
+
 
 struct FMetaHumanCharacterIdentity::FImpl
 {
@@ -574,17 +589,8 @@ FMetaHumanRigEvaluatedState FMetaHumanCharacterIdentity::FState::Evaluate() cons
 		ensure(Impl->MHCAPI->Evaluate(*Impl->MHCState, (float*)Out.Vertices.GetData()));
 
 		Eigen::Map<Eigen::Matrix<float, 3, -1>> Vertices((float*)Out.Vertices.GetData(), 3, Impl->MHCAPI->NumVertices());
-		std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> BodyVertexNormals;
+		const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> BodyVertexNormals = MakeBodyVertexNormalsViews(Impl->BodyVertexNormals, Impl->BodyNumVerticesPerLod);
 		{
-			BodyVertexNormals.reserve((Impl->BodyNumVerticesPerLod.Num()));
-			const float* DataPtr = (const float*)Impl->BodyVertexNormals.GetData();
-			for (int32 Lod = 0; Lod < Impl->BodyNumVerticesPerLod.Num(); ++Lod)
-			{
-				Eigen::Map<const Eigen::Matrix<float, 3, -1>> MappedMatrix(DataPtr, 3, Impl->BodyNumVerticesPerLod[Lod]);
-				BodyVertexNormals.emplace_back(MappedMatrix);
-				DataPtr += Impl->BodyNumVerticesPerLod[Lod] * 3;
-			}
-
 			Eigen::Matrix<float, 3, -1> VertexNormals(3, Impl->MHCAPI->NumVertices());
 			Impl->MHCAPI->EvaluateNormals(*Impl->MHCState, Vertices, VertexNormals, BodyVertexNormals);
 			// copy to the state
@@ -1597,6 +1603,29 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToFullRigDna(co
 
 	pma::ScopedPtr<dna::BinaryStreamReader> RigDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	RigDnaReader->read();
+
+	if (InOptions.bUpdateNormals)
+	{
+		// The autorig carries the archetype's normals over to its own (refitted) neutral, so recompute them from that neutral,
+		// with the neck seam from the body as Evaluate does, so the rigged face shades as the unrigged one does.
+		// The rig is in the state's frame up to scale (no target vertices are passed above), so the body normals apply as they are.
+		const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> BodyVertexNormals = MakeBodyVertexNormalsViews(Impl->BodyVertexNormals, Impl->BodyNumVerticesPerLod);
+
+		pma::ScopedPtr<dna::MemoryStream> NormalsStream = pma::makeScoped<dna::MemoryStream>();
+		pma::ScopedPtr<dna::BinaryStreamWriter> NormalsWriter = pma::makeScoped<dna::BinaryStreamWriter>(NormalsStream.get());
+		NormalsWriter->setFrom(RigDnaReader.get());
+		if (Impl->MHCAPI->UpdateDnaNormals(RigDnaReader.get(), NormalsWriter.get(), BodyVertexNormals))
+		{
+			NormalsWriter->write();
+			pma::ScopedPtr<dna::BinaryStreamReader> NormalsReader = pma::makeScoped<dna::BinaryStreamReader>(NormalsStream.get());
+			NormalsReader->read();
+			RigDnaReader = MoveTemp(NormalsReader);
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCoreTechLib, Warning, "failed to update the full rig DNA normals; the rig keeps the archetype's normals");
+		}
+	}
 
 	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(RigDnaReader.release(), FDNAConfig::Legacy());
 }
