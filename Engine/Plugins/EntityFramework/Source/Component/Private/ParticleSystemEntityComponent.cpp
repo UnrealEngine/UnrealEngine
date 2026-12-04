@@ -7,12 +7,16 @@
 #include "EntityTypedElementSupport.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
+#include "ParticleSystem/ParticleSystemEntityComponentBaseImpl.h"
+#include "ParticleSystem/ParticleSystemEntityComponentImpl.h"
+#include "ParticleSystem/ParticleSystemEntityComponentImpl_ProxyActor.h"
 #include "ParticleSystem/ParticleSystemEntitySceneComponentUtils.h"
 #include "PlaybackPresentation.h"
 #include "TransformEntityComponent.h"
 
 #include "Assets/AssetTypes.h"
 #include "Engine/Texture.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/DataBunch.h"
@@ -22,290 +26,50 @@
 #include "VersePredicts.h"
 #include "VerseVM/VVMNames.h"
 
+#include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/ResourceSize.h"
+
 #include "NiagaraComponent.h"
-#include "NiagaraDataInterfaceArrayFloat.h"
-#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
-#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEmitterState.h"
+#include "NiagaraSystemRuntimeRequirement.h"
 #include "SceneGraph.particle_system_component.gen.ipp"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystemEntityComponent)
-
-namespace verse
+namespace ParticleSystemEntityComponentCVars
 {
-namespace particle_system_component_private
+	int32 GDirectSimulation = 2;
+	FAutoConsoleVariableRef CVarDirectSimulation(
+		TEXT("SceneGraph.ParticleSystem.DirectSimulation"),
+		GDirectSimulation,
+		TEXT("How particle_system_component decides to host its Niagara simulation.\n")
+		TEXT("  0: Always use the proxy actor, without reading what the asset requires.\n")
+		TEXT("  1: Always use the proxy actor, and log at Log verbosity the assets the direct implementation could not host.\n")
+		TEXT("  2 or more: Host the simulation directly when the asset requires nothing of it, otherwise use the proxy actor and log what it requires at Verbose. (default)"),
+		ECVF_Default);
+
+	bool IsDirectSimulationEnabled()
+	{
+		return GDirectSimulation >= 2;
+	}
+}
+
+namespace ParticleSystemEntityComponentPrivate
 {
-	static bool SetStructParameter(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource, const FStructProperty* StructProperty, const FString& UnmangledName)
+	/** What the implementation CreateImplementation would pick for these requirements can provide. */
+	static ENiagaraSystemRuntimeRequirement GetPreferredHostCapabilities(ENiagaraSystemRuntimeRequirement InRequirements)
 	{
-		if (StructProperty->Struct)
-		{
-			if (StructProperty->Struct == StaticStruct<verse::vector2>())
-			{
-				const verse::vector2* VerseVector = StructProperty->ContainerPtrToValuePtr<verse::vector2>(ObjectSource);
-				NiagaraComponent->SetVariableVec2(FName(UnmangledName), verse::SpatialMath::ToFVector2D(*VerseVector));
-				return true;
-			}
-			if (StructProperty->Struct == StaticStruct<verse::vector3>())
-			{
-				const verse::vector3* VerseVector = StructProperty->ContainerPtrToValuePtr<verse::vector3>(ObjectSource);
-				NiagaraComponent->SetVariableVec3(FName(UnmangledName), verse::SpatialMath::ToFVector(*VerseVector));
-				return true;
-			}
-			if (StructProperty->Struct == StaticStruct<FVVector3>())
-			{
-				const FVVector3* VerseVector = StructProperty->ContainerPtrToValuePtr<FVVector3>(ObjectSource);
-				// @Todo Figure out if this is a scalar or a translation/position
-				NiagaraComponent->SetVariableVec3(FName(UnmangledName), VerseSpatialMath::ToFVector(*VerseVector));
-				return true;
-			}
-			if (StructProperty->Struct == StaticStruct<verse::color>())
-			{
-				const verse::color* VerseColor = StructProperty->ContainerPtrToValuePtr<verse::color>(ObjectSource);
-				const FLinearColor LinearColor = verse::Colors::ToFLinearColor(*VerseColor);
-				NiagaraComponent->SetVariableLinearColor(FName(UnmangledName), LinearColor);
-				return true;
-			}
-		}
-		return false;
-	}
-
-	static bool SetOptionalParameter(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource, const FOptionalProperty* OptionalProperty, const FString& UnmangledName)
-	{
-		if (const FObjectProperty* OptionalObjectProperty = CastField<FObjectProperty>(OptionalProperty->GetValueProperty()))
-		{
-			const void* OptionalObjectSource = OptionalProperty->ContainerPtrToValuePtr<void>(ObjectSource);
-
-			const bool bIsOptionalSet = OptionalProperty->IsSet(OptionalObjectSource);
-			if ( OptionalObjectProperty->PropertyClass == material::StaticClass() )
-			{
-				UMaterialInterface* MaterialInterface = nullptr;
-				if ( bIsOptionalSet )
-				{
-					material* VerseMaterial = Cast<material>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
-					MaterialInterface = VerseMaterial ? VerseMaterial->GetMaterialInterface() : nullptr;
-				}
-				NiagaraComponent->SetVariableMaterial(FName(UnmangledName), MaterialInterface);
-				return true;
-			}
-			else if (OptionalObjectProperty->PropertyClass == texture::StaticClass())
-			{
-				UTexture* Texture = nullptr;
-				if (bIsOptionalSet)
-				{
-					texture* VerseTexture = Cast<texture>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
-					Texture = VerseTexture ? VerseTexture->Get<UTexture>() : nullptr;
-				}
-				NiagaraComponent->SetVariableTexture(FName(UnmangledName), Texture);
-				return true;
-			}
-			else if (OptionalObjectProperty->PropertyClass == entity::StaticClass())
-			{
-				entity* Entity = nullptr;
-				if (bIsOptionalSet)
-				{
-					Entity = Cast<entity>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
-				}
-				NiagaraComponent->SetVariableObject(FName(UnmangledName), Entity);
-				return true;
-			}
-		}
-		return false;
-	}
-
-	//-OPT: Avoid having to convert the various types into temp arrays
-	static bool SetArrayParameter(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource, const FArrayProperty* ArrayProperty, const FString& UnmangledName)
-	{
-		if (ArrayProperty->Inner)
-		{
-			if (CastField<const FBoolProperty>(ArrayProperty->Inner))
-			{
-				// Note: Due to BoolProperty masking only test the first bit
-				const TArray<uint8>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<uint8>>(ObjectSource);
-				TArray<bool> TempArray;
-				TempArray.SetNumUninitialized(ArrayData->Num());
-				for (int32 i = 0; i < TempArray.Num(); ++i)
-				{
-					const uint8& Value = (*ArrayData)[i];
-					TempArray[i] = (Value & 0x1) != 0;
-				}
-				UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayBool(NiagaraComponent, FName(UnmangledName), TempArray);
-				return true;
-			}
-
-			if (CastField<const FInt64Property>(ArrayProperty->Inner))
-			{
-				const TArray<int64>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<int64>>(ObjectSource);
-				UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayInt32(NiagaraComponent, FName(UnmangledName), *ArrayData);
-				return true;
-			}
-
-			if (CastField<const FDoubleProperty>(ArrayProperty->Inner))
-			{
-				const TArray<double>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<double>>(ObjectSource);
-				UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloat(NiagaraComponent, FName(UnmangledName), *ArrayData);
-				return true;
-			}
-
-			if (const FStructProperty* ArrayStructProperty = CastField<FStructProperty>(ArrayProperty->Inner))
-			{
-				if (ArrayStructProperty->Struct == nullptr)
-				{
-					return false;
-				}
-
-				if (ArrayStructProperty->Struct == StaticStruct<verse::vector2>())
-				{
-					const TArray<verse::vector2>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<verse::vector2>>(ObjectSource);
-					TArray<FVector2f> TempArray;
-					TempArray.SetNumUninitialized(ArrayData->Num());
-					for (int32 i = 0; i < TempArray.Num(); ++i)
-					{
-						const verse::vector2& Value = (*ArrayData)[i];
-						TempArray[i] = FVector2f(verse::SpatialMath::ToFVector2D(Value));
-					}
-					UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector2D(NiagaraComponent, FName(UnmangledName), TempArray);
-					return true;
-				}
-
-				if (ArrayStructProperty->Struct == StaticStruct<verse::vector3>())
-				{
-					const TArray<verse::vector3>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<verse::vector3>>(ObjectSource);
-
-					// vector3 array represents both a Position & FVector3f so we need to figure out which one this is
-					const FName DataInterfaceName(UnmangledName);
-					if (UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayPosition>(NiagaraComponent, DataInterfaceName))
-					{
-						TArray<FVector> TempArray;
-						TempArray.SetNumUninitialized(ArrayData->Num());
-						for (int32 i = 0; i < TempArray.Num(); ++i)
-						{
-							const verse::vector3& Value = (*ArrayData)[i];
-							TempArray[i] = verse::SpatialMath::ToFVector(Value);
-						}
-						UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(NiagaraComponent, DataInterfaceName, TempArray);
-					}
-					else
-					{
-						TArray<FVector3f> TempArray;
-						TempArray.SetNumUninitialized(ArrayData->Num());
-						for (int32 i = 0; i < TempArray.Num(); ++i)
-						{
-							const verse::vector3& Value = (*ArrayData)[i];
-							TempArray[i] = FVector3f(verse::SpatialMath::ToFVector(Value));
-						}
-						UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(NiagaraComponent, DataInterfaceName, TempArray);
-					}
-					return true;
-				}
-
-				if (ArrayStructProperty->Struct == StaticStruct<FVVector3>())
-				{
-					const TArray<FVVector3>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<FVVector3>>(ObjectSource);
-
-					// vector3 array represents both a Position & FVector3f so we need to figure out which one this is
-					const FName DataInterfaceName(UnmangledName);
-					if (UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayPosition>(NiagaraComponent, DataInterfaceName))
-					{
-						TArray<FVector> TempArray;
-						TempArray.SetNumUninitialized(ArrayData->Num());
-						for (int32 i = 0; i < TempArray.Num(); ++i)
-						{
-							const FVVector3& Value = (*ArrayData)[i];
-							// @Todo Figure out if this is a scalar or a translation/position
-							TempArray[i] = VerseSpatialMath::ToFVector(Value);
-						}
-						UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(NiagaraComponent, DataInterfaceName, TempArray);
-					}
-					else
-					{
-						TArray<FVector3f> TempArray;
-						TempArray.SetNumUninitialized(ArrayData->Num());
-						for (int32 i = 0; i < TempArray.Num(); ++i)
-						{
-							const FVVector3& Value = (*ArrayData)[i];
-							// @Todo Figure out if this is a scalar or a translation/position
-							TempArray[i] = FVector3f(VerseSpatialMath::ToFVector(Value));
-						}
-						UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(NiagaraComponent, DataInterfaceName, TempArray);
-					}
-					return true;
-				}
-
-				if (ArrayStructProperty->Struct == StaticStruct<verse::color>())
-				{
-					const TArray<verse::color>* ArrayData = ArrayProperty->ContainerPtrToValuePtr<TArray<verse::color>>(ObjectSource);
-					TArray<FLinearColor> TempArray;
-					TempArray.SetNumUninitialized(ArrayData->Num());
-					for (int32 i = 0; i < TempArray.Num(); ++i)
-					{
-						const verse::color& Value = (*ArrayData)[i];
-						TempArray[i] = verse::Colors::ToFLinearColor(Value);
-					}
-					UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayColor(NiagaraComponent, FName(UnmangledName), TempArray);
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	static bool SetParameterFromProperty(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource, const FProperty* InProperty)
-	{
-		// If the name wasn't mangled it didn't come from Verse
-		//-OPT: We should avoid strings and use FNameBuilder instead, this should tricky into the Verse side also
-		bool bWasUnmangled = false;
-		FString UnmangledName = Verse::Names::Private::UnmangleCasedName(InProperty->GetFName(), &bWasUnmangled);
-		if (!bWasUnmangled)
-		{
-			return false;
-		}
-
-		if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(InProperty))
-		{
-			const bool BoolValue = BoolProperty->GetPropertyValue_InContainer(ObjectSource);
-			NiagaraComponent->SetVariableBool(FName(UnmangledName), BoolValue);
-			return true;
-		}
-
-		if (const FInt64Property* Int64Property = CastField<const FInt64Property>(InProperty))
-		{
-			const int64 IntValue = Int64Property->GetPropertyValue_InContainer(ObjectSource);
-			NiagaraComponent->SetVariableInt(FName(UnmangledName), int32(IntValue));
-			return true;
-		}
-
-		if (const FDoubleProperty* DoubleProperty = CastField<const FDoubleProperty>(InProperty))
-		{
-			const double DoubleValue = DoubleProperty->GetPropertyValue_InContainer(ObjectSource);
-			NiagaraComponent->SetVariableFloat(FName(UnmangledName), float(DoubleValue));
-			return true;
-		}
-
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-		{
-			return SetStructParameter(NiagaraComponent, ObjectSource, StructProperty, UnmangledName);
-		}
-
-		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(InProperty))
-		{
-			return SetOptionalParameter(NiagaraComponent, ObjectSource, OptionalProperty, UnmangledName);
-		}
-
-		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
-		{
-			return SetArrayParameter(NiagaraComponent, ObjectSource, ArrayProperty, UnmangledName);
-		}
-
-		return false;
+		const bool bCanHostDirectly = EnumHasAllFlags(FParticleSystemEntityComponentImpl::OwnerCapabilities, InRequirements);
+		return bCanHostDirectly && ParticleSystemEntityComponentCVars::IsDirectSimulationEnabled()
+			? FParticleSystemEntityComponentImpl::OwnerCapabilities
+			: FParticleSystemEntityComponentImpl_ProxyActor::OwnerCapabilities;
 	}
 
 	/** The material a set optional material property holds, nullptr for any other property. */
-	static material* GetMaterialFromProperty(const UObject* ObjectSource, const FProperty* InProperty)
+	static verse::material* GetMaterialFromProperty(const UObject* ObjectSource, const FProperty* InProperty)
 	{
 		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(InProperty);
 		const FObjectProperty* OptionalObjectProperty = OptionalProperty ? CastField<FObjectProperty>(OptionalProperty->GetValueProperty()) : nullptr;
-		if (!OptionalObjectProperty || OptionalObjectProperty->PropertyClass != material::StaticClass())
+		if (!OptionalObjectProperty || OptionalObjectProperty->PropertyClass != verse::material::StaticClass())
 		{
 			return nullptr;
 		}
@@ -315,7 +79,7 @@ namespace particle_system_component_private
 		{
 			return nullptr;
 		}
-		return Cast<material>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
+		return Cast<verse::material>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
 	}
 
 	/** Visits every property of the Verse classes of an object, from its class up to the first native-bound one. */
@@ -331,31 +95,14 @@ namespace particle_system_component_private
 			}
 		}
 	}
+}
 
-	//-OPT: Build a mapping from component properties -> parameters for quick pushing data.
-	static bool SetParametersFromVerseProperties(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource)
-	{
-		bool bAnyParameterBound = false;
-
-		UVerseClass* CurrentClass = Cast<UVerseClass>(ObjectSource->GetClass());
-		while (CurrentClass != nullptr && !CurrentClass->IsNativeBound())
-		{
-			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
-			{
-				FProperty* Prop = *It;
-				if (Prop && (Prop->GetPropertyFlags() & CPF_Net))
-				{
-					bAnyParameterBound |= SetParameterFromProperty(NiagaraComponent, ObjectSource, Prop);
-				}
-			}
-
-			CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
-		}
-		return bAnyParameterBound;
-	}
-} //namespace particle_system_component_private
+namespace verse
+{
 
 PARTICLE_SYSTEM_COMPONENT_IMPL();
+
+particle_system_component::~particle_system_component() = default;
 
 void particle_system_component::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -389,81 +136,36 @@ void particle_system_component::OnAddedToSceneInternal()
 	bool bIsDedicatedServer = GetWorldChecked()->GetNetMode() == NM_DedicatedServer;
 	if (bWantsImplementation.Get() && !bIsDedicatedServer)
 	{
-		// Spawn particle system proxy actor
-		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.ObjectFlags = RF_Transient; // Make sure this actor is not part of the undo redo (default value is RF_Transitional)
-	#if WITH_EDITOR
-		SpawnParameters.bHideFromSceneOutliner = true;
-	#endif // WITH_EDITOR
+		// Consumes the finalized entity transform right after the TransformComputation graph. Registered before the host is
+		// created, since a recreate or SetExternalRuntimeRequirements can replace it later; UpdateTransform tolerates none.
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
 
-		// Spawn actor, set asset and parameters
-		ParticleSystemProxy = Cast<AParticleSystemProxyActor>(GetWorldChecked()->SpawnActor(AParticleSystemProxyActor::StaticClass(), nullptr, SpawnParameters));
-		if (ParticleSystemProxy)
+		// Re-consumes transforms written after physics so the effect doesn't render a frame behind the entity's meshes
+		UpdateTransformEndFrameConnector = UWorldExecutionSubsystem::GetEndFrameOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
+
+		if (CreateAndInitializeImplementation())
 		{
-			ParticleSystemProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 		#if WITH_EDITOR
-			ParticleSystemProxy->SelectionEntity = Entity;
-		#endif
-
-			// Consumes the finalized entity transform right after the TransformComputation graph
-			FUpdateDependencies Deps;
-			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
-
-			// Re-consumes transforms written after physics so the proxy doesn't render a frame behind the entity's meshes
-			UpdateTransformEndFrameConnector = UWorldExecutionSubsystem::GetEndFrameOrGlobal(GetWorld()).RegisterObject(this, &particle_system_component::UpdateTransform, Deps);
-		}
-
-		if ( UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent() )
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			NiagaraComponent->SetCreateSceneComponentUtilsFunction([Owner=this]() { return new FNiagaraEntitySceneComponentUtils(Owner); });
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			NiagaraComponent->SetAsset(GetNiagaraSystemFromAsset());
-			particle_system_component_private::SetParametersFromVerseProperties(NiagaraComponent, this);
-			RebindMaterialPaths();
-			
-			if (TickPostPhysicsInternal.Get())
-			{
-				NiagaraComponent->SetTickGroup(ETickingGroup::TG_PostPhysics);
-				NiagaraComponent->SetTickBehavior(ENiagaraTickBehavior::UseComponentTickGroup);
-			}
-
-		#if WITH_EDITOR
-			NiagaraComponent->OnSynchronizedWithAssetParameters().AddWeakLambda(this, [this]
-			{
-				// During undo/redo the Niagara component skips reactivation and the transaction does not restore the transient proxy, so reinitialize it once the transaction has completed
-				if (!GIsTransacting || !ParticleSystemProxy || GetWorldChecked()->IsGameWorld() || !Enabled.Get() || !AutoPlayInEditor.Get())
-				{
-					return;
-				}
-
-				GetWorldChecked()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(ParticleSystemProxy.Get(), [this]
-				{
-					UNiagaraComponent* ProxyNiagaraComponent = GetProxyNiagaraComponent();
-					if (ProxyNiagaraComponent && !ProxyNiagaraComponent->IsActive())
-					{
-						ProxyNiagaraComponent->ReinitializeSystem();
-					}
-				}));
-			});
-
 			// When in the editor OnBeginSimulationInternal will not be called so we need to manually activate if required
 			const bool bIsInEditor = !GetWorldChecked()->IsGameWorld();
 			if (bIsInEditor && Enabled.Get() && AutoPlayInEditor.Get())
 			{
-				NiagaraComponent->Activate(true);
+				Implementation->Activate(true);
 			}
 		#endif
-		
-			if (GetWorldChecked()->IsGameWorld() && !PredictedPlayback.IsActive())
-        	{
-        		// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless 
-        		// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
-        		// the OnRep to make sure the client state matches the server state.
-        		OnRep_Enabled();
-        		OnRep_StartCounter();
-        	}
+		}
+
+		// Outside the success branch: the prediction state and the Play/Stop events have to resync even with no host, and
+		// both OnReps already tolerate a null Implementation. Under Cadence, PredictedPlayback resyncs on entering the scene instead.
+		if (GetWorldChecked()->IsGameWorld() && !PredictedPlayback.IsActive())
+		{
+			// When switching from relevant, to not relevant, to relevant again, OnRep are not called if their values didn't change, unless
+			// replicated properties are set to REPNOTIFY_Always. Our replicated properties are defined in verse. So instead we manually call
+			// the OnRep to make sure the client state matches the server state.
+			OnRep_Enabled();
+			OnRep_StartCounter();
 		}
 	}
 }
@@ -481,19 +183,15 @@ void particle_system_component::OnRemovingFromSceneInternal()
 		FExecutionManager::Get().Unregister(UpdateTransformEndFrameConnector);
 	}
 
-	if (ParticleSystemProxy)
-	{
-#if WITH_EDITOR
-		if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
-		{
-			NiagaraComponent->OnSynchronizedWithAssetParameters().RemoveAll(this);
-		}
-#endif
-		GetWorldChecked()->DestroyActor(ParticleSystemProxy.Get());
-		ParticleSystemProxy = nullptr;
-	}
+	DestroyImplementationSafely();
+
+	// Off the scene there is no host to bind to; CreateAndInitializeImplementation binds again on the next add.
+	MaterialPathBindings.Reset(this);
 
 #if WITH_EDITOR
+	// A recreate still pending belongs to the host that just left. The next scene entry decides its replacement's state.
+	bRecreateShouldActivate = false;
+
 	if (SelectedCorrespondingActor && SelectedCorrespondingActor->IsUnreachable())
 	{
 		SelectedCorrespondingActor = nullptr;
@@ -535,40 +233,6 @@ void particle_system_component::UpdateMaterialReplicationLink(const FProperty* P
 			}
 		}
 	}
-}
-
-void particle_system_component::RebindMaterialPaths()
-{
-	TArray<UVerseAssetPtr*, TInlineAllocator<8>> Materials;
-	particle_system_component_private::ForEachVerseClassProperty(this, [this, &Materials](const FProperty* Property)
-	{
-		if (material* Material = particle_system_component_private::GetMaterialFromProperty(this, Property))
-		{
-			Materials.AddUnique(Material);
-		}
-	});
-
-	MaterialPathBindings.Rebind(this, Materials, [this](UVerseAssetPtr& Asset)
-	{
-		Asset.GetOnAssetPathNameReplicated().AddUObject(this, &particle_system_component::OnMaterialPathReplicated);
-	});
-}
-
-void particle_system_component::OnMaterialPathReplicated()
-{
-	UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent();
-	if (!NiagaraComponent)
-	{
-		return;
-	}
-
-	particle_system_component_private::ForEachVerseClassProperty(this, [this, NiagaraComponent](const FProperty* Property)
-	{
-		if (particle_system_component_private::GetMaterialFromProperty(this, Property))
-		{
-			particle_system_component_private::SetParameterFromProperty(NiagaraComponent, this, Property);
-		}
-	});
 }
 
 void particle_system_component::OnBeginSimulation()
@@ -632,11 +296,11 @@ void particle_system_component::OnBeginSimulationInternal()
 #if WITH_EDITOR
 void particle_system_component::SetRenderAsSelected(bool bSelected)
 {
-	if (ParticleSystemProxy)
+	bRenderAsSelected = bSelected;
+
+	if (Implementation)
 	{
-		ParticleSystemProxy->bRenderSelected = bSelected;
-		ParticleSystemProxy->PushSelectionToProxies();
-		ParticleSystemProxy->MarkComponentsRenderStateDirty();
+		Implementation->SetRenderAsSelected(bSelected);
 	}
 }
 #endif
@@ -722,17 +386,255 @@ void particle_system_component::AddReferencedObjects(UObject* InThis, FReference
 	Super::AddReferencedObjects(InThis, Collector);
 
 	particle_system_component* ParticleSystemComponent = (particle_system_component*)InThis;
-	Collector.AddReferencedObject(ParticleSystemComponent->ParticleSystemProxy, ParticleSystemComponent);
+	if (ParticleSystemComponent->Implementation)
+	{
+		ParticleSystemComponent->Implementation->AddReferencedObjects(Collector);
+	}
+	for (const TUniquePtr<FParticleSystemEntityComponentBaseImpl>& RetiredImplementation : ParticleSystemComponent->RetiredImplementations)
+	{
+		RetiredImplementation->AddReferencedObjects(Collector);
+	}
 #if WITH_EDITOR
 	Collector.AddReferencedObject(ParticleSystemComponent->SelectedCorrespondingActor, ParticleSystemComponent);
 #endif //WITH_EDITOR
 }
 
+void particle_system_component::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	if (Implementation)
+	{
+		Implementation->GetResourceSizeEx(CumulativeResourceSize);
+	}
+}
+
+void particle_system_component::BeginDestroy()
+{
+	if (Implementation)
+	{
+		Implementation->OnOwnerBeginDestroy();
+	}
+
+	Super::BeginDestroy();
+}
+
+bool particle_system_component::IsReadyForFinishDestroy()
+{
+	const bool bSuperReady = Super::IsReadyForFinishDestroy();
+	const bool bImplementationReady = !Implementation || Implementation->IsReadyForOwnerFinishDestroy();
+	const bool bRetiredImplementationsReady = !RetiredImplementations.ContainsByPredicate(
+		[](const TUniquePtr<FParticleSystemEntityComponentBaseImpl>& RetiredImplementation)
+		{
+			return !RetiredImplementation->IsReadyForOwnerFinishDestroy();
+		});
+	return bSuperReady && bImplementationReady && bRetiredImplementationsReady;
+}
+
+void particle_system_component::FinishDestroy()
+{
+	if (Implementation)
+	{
+		Implementation->OnOwnerFinishDestroy();
+
+		// Freed here rather than by the destructor, so a teardown the implementation has to finish itself still sees
+		// a whole owner.
+		Implementation.Reset();
+	}
+
+	RetiredImplementations.Reset();
+
+	Super::FinishDestroy();
+}
+
+void particle_system_component::DestroyImplementationSafely()
+{
+	if (!Implementation)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	if (UNiagaraComponent* NiagaraComponent = GetNiagaraComponent())
+	{
+		NiagaraComponent->OnSynchronizedWithAssetParameters().RemoveAll(this);
+	}
+#endif
+
+	// Shutdown removes the primitive, but the render thread may still be reading the scene data that lives inside the
+	// implementation.
+	const bool bHasPrimitive = Implementation->GetPrimitiveComponentInterface() != nullptr;
+	Implementation->Shutdown();
+	if (bHasPrimitive)
+	{
+		Implementation->BeginDeferredDelete();
+		RetiredImplementations.Add(MoveTemp(Implementation));
+	}
+
+	Implementation.Reset();
+	FreeRetiredImplementations();
+}
+
+void particle_system_component::FreeRetiredImplementations()
+{
+	// Polled when the implementation changes and by the destroy protocol rather than ticked, so a retired implementation
+	// can outlive its fence until the next of those.
+	RetiredImplementations.RemoveAll(
+		[](const TUniquePtr<FParticleSystemEntityComponentBaseImpl>& RetiredImplementation)
+		{
+			return RetiredImplementation->IsReadyForOwnerFinishDestroy();
+		});
+}
+
+bool particle_system_component::CreateAndInitializeImplementation()
+{
+	FreeRetiredImplementations();
+
+	Implementation = CreateImplementation();
+	if (!Implementation)
+	{
+		return false;
+	}
+
+	Implementation->Initialize();
+	if (!Implementation->IsInitialized())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	// Only a component backed implementation has a UNiagaraComponent to synchronize against. The
+	// componentless implementation has no equivalent notification, so it does not get this recovery.
+	if (UNiagaraComponent* NiagaraComponent = GetNiagaraComponent())
+	{
+		NiagaraComponent->OnSynchronizedWithAssetParameters().AddWeakLambda(this, [this, WeakNiagaraComponent = TWeakObjectPtr<UNiagaraComponent>(NiagaraComponent)]
+		{
+			// During undo/redo the Niagara component skips reactivation and the transaction does not restore the transient implementation, so reinitialize it once the transaction has completed
+			if (!GIsTransacting || !Implementation || GetWorldChecked()->IsGameWorld() || !Enabled.Get() || !AutoPlayInEditor.Get())
+			{
+				return;
+			}
+
+			GetWorldChecked()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakNiagaraComponent]
+			{
+				// Only the proxy that asked: a replacement since then was set up by its own scene entry.
+				UNiagaraComponent* ProxyNiagaraComponent = GetNiagaraComponent();
+				if (ProxyNiagaraComponent && ProxyNiagaraComponent == WeakNiagaraComponent.Get() && !ProxyNiagaraComponent->IsActive())
+				{
+					ProxyNiagaraComponent->ReinitializeSystem();
+				}
+			}));
+		});
+	}
+
+	// Need to forward on these settings for replacement implementations or when re-adding to the scene
+	if (bRenderAsSelected)
+	{
+		Implementation->SetRenderAsSelected(true);
+	}
+	if (bHiddenInEditor)
+	{
+		Implementation->SetHiddenInEditor(true);
+	}
+#endif
+
+	// Initialize pushed the material parameters; listen for any material path that replicates after them. Runs here so host
+	// swaps and relevancy re-adds bind too.
+	RebindMaterialPaths();
+
+	return true;
+}
+
+void particle_system_component::RebindMaterialPaths()
+{
+	TArray<UVerseAssetPtr*, TInlineAllocator<8>> Materials;
+	ParticleSystemEntityComponentPrivate::ForEachVerseClassProperty(this, [this, &Materials](const FProperty* Property)
+	{
+		if (material* Material = ParticleSystemEntityComponentPrivate::GetMaterialFromProperty(this, Property))
+		{
+			Materials.AddUnique(Material);
+		}
+	});
+
+	MaterialPathBindings.Rebind(this, Materials, [this](UVerseAssetPtr& Asset)
+	{
+		Asset.GetOnAssetPathNameReplicated().AddUObject(this, &particle_system_component::OnMaterialPathReplicated);
+	});
+}
+
+void particle_system_component::OnMaterialPathReplicated()
+{
+	// Both hosts take material parameters through the implementation.
+	if (!Implementation)
+	{
+		return;
+	}
+
+	ParticleSystemEntityComponentPrivate::ForEachVerseClassProperty(this, [this](const FProperty* Property)
+	{
+		if (ParticleSystemEntityComponentPrivate::GetMaterialFromProperty(this, Property))
+		{
+			particle_system_component_private::SetParameterFromProperty(*Implementation, this, Property);
+		}
+	});
+}
+
+#if WITH_EDITOR
+void particle_system_component::RequestRecreateImplementation(bool bActivate)
+{
+	// Written even when a recreate is already pending, so it runs with the latest intent. OnPlayStop and OnRep_Enabled
+	// keep it current if the effect is played or stopped in between.
+	bRecreateShouldActivate = bActivate;
+
+	if (bRecreateImplementationPending)
+	{
+		return;
+	}
+	bRecreateImplementationPending = true;
+
+	GetWorldChecked()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]
+	{
+		bRecreateImplementationPending = false;
+
+		const bool bActivate = bRecreateShouldActivate;
+		bRecreateShouldActivate = false;
+
+		// Removed from the scene since, which already let the implementation go, or there is no asset to host.
+		if (!Implementation)
+		{
+			return;
+		}
+
+		// Already on the host CreateImplementation would pick: SetExternalRuntimeRequirements can have put it in place since,
+		// or the requirements can have changed back. Compared exactly rather than by coverage, so that a proxy host whose
+		// asset no longer needs it is replaced too. Not activated: nothing was torn down, so the host's own state is
+		// current, and activating would replay a one-shot that already finished. A direct host that gave up an
+		// activation to ask for this keeps it pending itself.
+		UNiagaraSystem* NiagaraSystem = GetNiagaraSystemFromAsset();
+		if (NiagaraSystem && Implementation->GetCapabilities() == ParticleSystemEntityComponentPrivate::GetPreferredHostCapabilities(GetHostRuntimeRequirements(*NiagaraSystem)))
+		{
+			return;
+		}
+
+		DestroyImplementationSafely();
+
+		// Nothing to reset on an implementation that has only just been created.
+		if (CreateAndInitializeImplementation() && bActivate)
+		{
+			Implementation->Activate(/*bReset*/ true);
+		}
+	}));
+}
+#endif // WITH_EDITOR
+
+// Runs before physics and again in the EndFrame window, for transforms written after physics (CORO-23685). Both hosts
+// apply it the same frame: the proxy actor moves at once, the direct host pushes its primitive if it already ticked.
 void particle_system_component::UpdateTransform(/*const*/ float DeltaTime)
 {
-	if (ParticleSystemProxy)
+	if (Implementation)
 	{
-		ParticleSystemProxy->SetActorTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
+		// Where the entity is drawn, so a Cadence correction fades on the effect in step with the entity's meshes.
+		Implementation->SetWorldTransform(UE::SceneGraphAPI::GetRenderGlobalFTransform(GetEntityChecked()));
 	}
 }
 
@@ -741,9 +643,99 @@ UNiagaraSystem* particle_system_component::GetNiagaraSystemFromAsset() const
 	return ParticleSystem.Get().IsInitialized() ? ParticleSystem.Get()->Get<UNiagaraSystem>() : nullptr;
 }
 
-UNiagaraComponent* particle_system_component::GetProxyNiagaraComponent() const
+UNiagaraComponent* particle_system_component::GetNiagaraComponent() const
 {
-	return ParticleSystemProxy ? ParticleSystemProxy->GetNiagaraComponent() : nullptr;
+	return Implementation ? Implementation->GetNiagaraComponent() : nullptr;
+}
+
+TUniquePtr<FParticleSystemEntityComponentBaseImpl> particle_system_component::CreateImplementation()
+{
+	UNiagaraSystem* NiagaraSystem = GetNiagaraSystemFromAsset();
+	if (NiagaraSystem == nullptr)
+	{
+		// Nothing to simulate.
+		return nullptr;
+	}
+
+	// Opted out of the direct implementation entirely, so the asset is neither loaded further nor asked what it needs.
+	if (ParticleSystemEntityComponentCVars::GDirectSimulation <= 0)
+	{
+		return MakeUnique<FParticleSystemEntityComponentImpl_ProxyActor>(*this);
+	}
+
+	NiagaraSystem->EnsureFullyLoaded();
+
+	const bool bCanHostDirectly = EnumHasAllFlags(FParticleSystemEntityComponentImpl::OwnerCapabilities, GetHostRuntimeRequirements(*NiagaraSystem));
+	const bool bDirectSimulationEnabled = ParticleSystemEntityComponentCVars::IsDirectSimulationEnabled();
+
+	if (bCanHostDirectly && bDirectSimulationEnabled)
+	{
+		return MakeUnique<FParticleSystemEntityComponentImpl>(*this);
+	}
+
+	if (!bCanHostDirectly)
+	{
+		// Verbose by default, where it fires on every spawn of such an asset, relevancy re-entries included. 1 is the
+		// diagnostic mode.
+		if (bDirectSimulationEnabled)
+		{
+			UE_LOGF(LogParticleSystemEntity, Verbose, "Niagara owner requirements for %ls (%ls): %ls (external: %ls)",
+				*GetNameSafe(NiagaraSystem),
+				*GetPathName(),
+				*LexToString(NiagaraSystem->GetRuntimeRequirements()),
+				*LexToString(ExternalRuntimeRequirements));
+		}
+		else
+		{
+			UE_LOGF(LogParticleSystemEntity, Log, "Niagara owner requirements for %ls (%ls): %ls (external: %ls)",
+				*GetNameSafe(NiagaraSystem),
+				*GetPathName(),
+				*LexToString(NiagaraSystem->GetRuntimeRequirements()),
+				*LexToString(ExternalRuntimeRequirements));
+		}
+	}
+
+	return MakeUnique<FParticleSystemEntityComponentImpl_ProxyActor>(*this);
+}
+
+ENiagaraSystemRuntimeRequirement particle_system_component::GetHostRuntimeRequirements(const UNiagaraSystem& NiagaraSystem) const
+{
+	return NiagaraSystem.GetRuntimeRequirements() | ExternalRuntimeRequirements;
+}
+
+bool particle_system_component::ShouldReplacementPlay() const
+{
+	// Read the way OnAddedToSceneInternal decides to activate.
+#if WITH_EDITOR
+	if (!GetWorldChecked()->IsGameWorld())
+	{
+		return Enabled.Get() && AutoPlayInEditor.Get();
+	}
+#endif
+	// Under Cadence bPlaying is not driven; what PredictedPlayback presents is.
+	return Enabled.Get() && (PredictedPlayback.IsActive() ? PredictedPlayback.IsPresenting() : static_cast<bool>(bPlaying));
+}
+
+void particle_system_component::SetExternalRuntimeRequirements(ENiagaraSystemRuntimeRequirement InRequirements)
+{
+	ExternalRuntimeRequirements = InRequirements;
+
+	// Not in the scene yet, nothing to host, or the current host already covers them: they apply the next time a host is
+	// chosen. Only ever moves to a more capable host; one that could now be cheaper is left alone.
+	if (!Implementation || EnumHasAllFlags(Implementation->GetCapabilities(), InRequirements))
+	{
+		return;
+	}
+
+	// Replaced now rather than through RequestRecreateImplementation's next tick, so the caller can use the new host as
+	// soon as this returns. A replacement restarts.
+	const bool bWasPlaying = ShouldReplacementPlay();
+
+	DestroyImplementationSafely();
+	if (CreateAndInitializeImplementation() && bWasPlaying)
+	{
+		Implementation->Activate(true);
+	}
 }
 
 void particle_system_component::SetWantsImplementation(bool bWants)
@@ -755,24 +747,56 @@ void particle_system_component::SetWantsImplementation(bool bWants)
 #if WITH_EDITOR
 void particle_system_component::SetHiddenInEditor(bool bHidden)
 {
-	if (ParticleSystemProxy)
+	bHiddenInEditor = bHidden;
+
+	if (Implementation)
 	{
-		ParticleSystemProxy->SetIsTemporarilyHiddenInEditor(bHidden);
+		Implementation->SetHiddenInEditor(bHidden);
 	}
 }
 
 void particle_system_component::ResetInLevel()
 {
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->ReinitializeSystem();
+		Implementation->ResetInLevel();
 	}
 }
 #endif
 
 UNiagaraComponent* particle_system_component::GetDebugNiagaraComponent() const
 {
-	return GetProxyNiagaraComponent();
+	return GetNiagaraComponent();
+}
+
+FPrimitiveSceneProxy* particle_system_component::GetDebugSceneProxy() const
+{
+	return Implementation ? Implementation->GetDebugSceneProxy() : nullptr;
+}
+
+TOptional<FTransform> particle_system_component::GetDebugHostTransform() const
+{
+	return Implementation ? Implementation->GetDebugWorldTransform() : NullOpt;
+}
+
+EParticleSystemHostActivity particle_system_component::GetDebugHostActivity() const
+{
+	return Implementation ? Implementation->GetDebugActivity() : EParticleSystemHostActivity::NoHost;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void particle_system_component::SetDebugHostFinishing()
+{
+	if (Implementation)
+	{
+		Implementation->SetDebugFinishing();
+	}
+}
+#endif
+
+TUniquePtr<FNiagaraSceneComponentSocketUtils> particle_system_component::CreateSocketUtils(component* OwnerComponent)
+{
+	return MakeUnique<FNiagaraEntitySceneComponentSocketUtils>(TWeakObjectPtr<UObject>(OwnerComponent));
 }
 
 #if WITH_EDITOR
@@ -815,9 +839,9 @@ void particle_system_component::SetVariableBool(const verse::string& PropertyNam
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariableBool(PropertyName, Value);
+		Implementation->SetVariableBool(PropertyName, Value);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -827,9 +851,9 @@ void particle_system_component::SetVariableInt32(const verse::string& PropertyNa
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariableInt(PropertyName, int32(Value));		//-TODO: LWC-Trunc
+		Implementation->SetVariableInt(PropertyName, int32(Value));		//-TODO: LWC-Trunc
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -839,9 +863,9 @@ void particle_system_component::SetVariableFloat(const verse::string& PropertyNa
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetFloatParameter(PropertyName, float(Value));		//-TODO: LWC-Trunc
+		Implementation->SetVariableFloat(PropertyName, float(Value));		//-TODO: LWC-Trunc
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -851,9 +875,9 @@ void particle_system_component::SetVariableVec2(const verse::string& PropertyNam
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariableVec2(PropertyName, verse::SpatialMath::ToFVector2D(Value));		//-TODO: LWC-Trunc
+		Implementation->SetVariableVec2(PropertyName, verse::SpatialMath::ToFVector2D(Value));		//-TODO: LWC-Trunc
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -863,9 +887,9 @@ void particle_system_component::SetVariableVec3(const verse::string& PropertyNam
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariableVec3(PropertyName, VerseSpatialMath::ToFVector(Value));		//-TODO: LWC-Trunc
+		Implementation->SetVariableVec3(PropertyName, VerseSpatialMath::ToFVector(Value));		//-TODO: LWC-Trunc
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -875,9 +899,9 @@ void particle_system_component::SetVariablePosition(const verse::string& Propert
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariablePosition(PropertyName, VerseSpatialMath::ToFVector(Value));		//-TODO: LWC-Trunc
+		Implementation->SetVariablePosition(PropertyName, VerseSpatialMath::ToFVector(Value));		//-TODO: LWC-Trunc
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -887,9 +911,9 @@ void particle_system_component::SetVariableColor(const verse::string& PropertyNa
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		NiagaraComponent->SetVariableLinearColor(PropertyName, verse::Colors::ToFLinearColor(Value));
+		Implementation->SetVariableLinearColor(PropertyName, verse::Colors::ToFLinearColor(Value));
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -899,10 +923,10 @@ void particle_system_component::SetVariableMaterial(const verse::string& Propert
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		material* VerseMaterial = Value.IsSet() ? Value.GetValue().Get() : nullptr;
-		NiagaraComponent->SetVariableMaterial(PropertyName, VerseMaterial ? VerseMaterial->GetMaterialInterface() : nullptr);
+		Implementation->SetVariableMaterial(PropertyName, VerseMaterial ? VerseMaterial->GetMaterialInterface() : nullptr);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -912,10 +936,10 @@ void particle_system_component::SetVariableTexture(const verse::string& Property
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		texture* VerseTexture = Value.IsSet() ? Value.GetValue().Get() : nullptr;
-		NiagaraComponent->SetVariableTexture(PropertyName, VerseTexture ? VerseTexture->Get<UTexture>() : nullptr);
+		Implementation->SetVariableTexture(PropertyName, VerseTexture ? VerseTexture->Get<UTexture>() : nullptr);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -925,10 +949,10 @@ void particle_system_component::SetVariableEntity(const verse::string& PropertyN
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		entity* VerseEntity = Value.IsSet() ? Value.GetValue().Get() : nullptr;
-		NiagaraComponent->SetVariableObject(PropertyName, VerseEntity);
+		Implementation->SetVariableObject(PropertyName, VerseEntity);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -938,9 +962,9 @@ void particle_system_component::SetVariableArrayBool(const verse::string& Proper
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayBool(NiagaraComponent, PropertyName, ValueArray);
+		Implementation->SetVariableArrayBool(PropertyName, ValueArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -950,9 +974,9 @@ void particle_system_component::SetVariableArrayInt32(const verse::string& Prope
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayInt32(NiagaraComponent, PropertyName, ValueArray);
+		Implementation->SetVariableArrayInt32(PropertyName, ValueArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -962,9 +986,9 @@ void particle_system_component::SetVariableArrayFloat(const verse::string& Prope
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloat(NiagaraComponent, PropertyName, ValueArray);
+		Implementation->SetVariableArrayFloat(PropertyName, ValueArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -974,7 +998,7 @@ void particle_system_component::SetVariableArrayVec2(const verse::string& Proper
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		TArray<FVector2f> TempArray;
 		TempArray.SetNumUninitialized(ValueArray.Num());
@@ -982,7 +1006,7 @@ void particle_system_component::SetVariableArrayVec2(const verse::string& Proper
 		{
 			TempArray[i] = FVector2f(verse::SpatialMath::ToFVector2D(ValueArray[i]));
 		}
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector2D(NiagaraComponent, PropertyName, TempArray);
+		Implementation->SetVariableArrayVec2(PropertyName, TempArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -992,7 +1016,7 @@ void particle_system_component::SetVariableArrayVec3(const verse::string& Proper
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		TArray<FVector3f> TempArray;
 		TempArray.SetNumUninitialized(ValueArray.Num());
@@ -1000,7 +1024,7 @@ void particle_system_component::SetVariableArrayVec3(const verse::string& Proper
 		{
 			TempArray[i] = FVector3f(VerseSpatialMath::ToFVector(ValueArray[i]));
 		}
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(NiagaraComponent, PropertyName, TempArray);
+		Implementation->SetVariableArrayVec3(PropertyName, TempArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -1010,7 +1034,7 @@ void particle_system_component::SetVariableArrayPosition(const verse::string& Pr
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		TArray<FVector> TempArray;
 		TempArray.SetNumUninitialized(ValueArray.Num());
@@ -1018,7 +1042,7 @@ void particle_system_component::SetVariableArrayPosition(const verse::string& Pr
 		{
 			TempArray[i] = VerseSpatialMath::ToFVector(ValueArray[i]);
 		}
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(NiagaraComponent, PropertyName, TempArray);
+		Implementation->SetVariableArrayPosition(PropertyName, TempArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -1028,7 +1052,7 @@ void particle_system_component::SetVariableArrayColor(const verse::string& Prope
 {
 	const FName PropertyName(PropertyNameString);
 	ConditionallyMarkPropertyDirty(PropertyName, bMarkDirty);
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
 		TArray<FLinearColor> TempArray;
 		TempArray.SetNumUninitialized(ValueArray.Num());
@@ -1036,7 +1060,7 @@ void particle_system_component::SetVariableArrayColor(const verse::string& Prope
 		{
 			TempArray[i] = verse::Colors::ToFLinearColor(ValueArray[i]);
 		}
-		UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayColor(NiagaraComponent, PropertyName, TempArray);
+		Implementation->SetVariableArrayColor(PropertyName, TempArray);
 	}
 	
 	VariableChangedEvent.Broadcast(this, PropertyNameString);
@@ -1055,9 +1079,9 @@ void particle_system_component::OnPropertyChangedFromVerse(verse::string const& 
 
 void particle_system_component::OnPropertyChanged(const FProperty* Property)
 {
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	if (Implementation)
 	{
-		particle_system_component_private::SetParameterFromProperty(NiagaraComponent, this, Property);
+		particle_system_component_private::SetParameterFromProperty(*Implementation, this, Property);
 	}
 	RebindMaterialPaths();
 
@@ -1075,15 +1099,23 @@ void particle_system_component::OnRep_Enabled()
 		return;
 	}
 
-	if ( UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent() )
+	if (Implementation)
 	{
 		if (Enabled.Get() == false)
 		{
-			NiagaraComponent->DeactivateImmediate();
+		#if WITH_EDITOR
+			// A recreate still pending must not bring the disabled effect back.
+			bRecreateShouldActivate = false;
+		#endif
+			Implementation->DeactivateImmediate();
 		}
 		else if (bPlaying)
 		{
-			NiagaraComponent->Activate(true);
+		#if WITH_EDITOR
+			// A recreate still pending must carry the enable over to the replacement.
+			bRecreateShouldActivate = true;
+		#endif
+			Implementation->Activate(true);
 		}
 	}
 }
@@ -1119,18 +1151,26 @@ void particle_system_component::OnPlayStop()
 
 	if (bPlaying)
 	{
-		if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	#if WITH_EDITOR
+		// A recreate still pending must carry the play over to the replacement.
+		bRecreateShouldActivate = true;
+	#endif
+		if (Implementation)
 		{
-			NiagaraComponent->Activate(true);
+			Implementation->Activate(true);
 		}
 		UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Start);
 		PlayEvent.Broadcast(this);
 	}
 	else
 	{
-		if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+	#if WITH_EDITOR
+		// A recreate still pending must not bring the stopped effect back.
+		bRecreateShouldActivate = false;
+	#endif
+		if (Implementation)
 		{
-			NiagaraComponent->Deactivate();
+			Implementation->Deactivate();
 		}
 		UE::SceneGraphPlayback::OnPlaybackDecision().Broadcast(*this, UE::SceneGraphPlayback::EPlaybackDecision::Stop);
 		StopEvent.Broadcast(this);
@@ -1149,16 +1189,22 @@ void particle_system_component::PresentPlayback(const UE::SceneGraphPlayback::EP
 	}
 	const bool bStart = Decision == EPlaybackDecision::Start;
 
-	if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+#if WITH_EDITOR
+	// A recreate still pending must follow what was presented, as OnPlayStop does.
+	bRecreateShouldActivate = bStart;
+#endif
+
+	// Through the implementation, so the direct host presents too and not only the proxy actor.
+	if (Implementation)
 	{
 		if (bStart)
 		{
-			NiagaraComponent->Activate(true);
+			Implementation->Activate(true);
 		}
 		else
 		{
-			/** A stop and a fade both let the particles already emitted finish. */
-			NiagaraComponent->Deactivate();
+			// A stop and a fade both let the particles already emitted finish.
+			Implementation->Deactivate();
 		}
 	}
 
@@ -1181,6 +1227,18 @@ bool particle_system_component::IsPlaybackLooping() const
 	return System != nullptr && System->GetPlaybackType() != ENiagaraSystemPlaybackType::OneShot;
 }
 
+void particle_system_component::PresentDisabled()
+{
+#if WITH_EDITOR
+	// A recreate still pending must not bring the disabled effect back.
+	bRecreateShouldActivate = false;
+#endif
+	if (Implementation)
+	{
+		Implementation->DeactivateImmediate();
+	}
+}
+
 double particle_system_component::EstimateOneShotDuration()
 {
 	constexpr double DefaultDurationSeconds = 1.0;
@@ -1200,30 +1258,3 @@ double particle_system_component::EstimateOneShotDuration()
 	return Length > 0.0 ? Length : DefaultDurationSeconds;
 }
 }
-
-//------------------------------------------------------------------------------------------------
-//------------------------------------------------------------------------------------------------
-
-FName AParticleSystemProxyActor::ParticleSystemComponentName(TEXT("NiagaraComponent"));
-
-AParticleSystemProxyActor::AParticleSystemProxyActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	NiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(ParticleSystemComponentName);
-	NiagaraComponent->bAutoActivate = false;
-	RootComponent = NiagaraComponent;
-}
-
-#if WITH_EDITOR
-
-bool AParticleSystemProxyActor::IsSelectedInEditor() const
-{
-	return bRenderSelected;
-}
-
-FTypedElementHandle AParticleSystemProxyActor::GetSelectionElement(FTypedElementListConstPtr InCurrentSelection, const ETypedElementSelectionMethod InSelectionMethod) const
-{
-	return UE::EntityTypedElementSupport::GetEntitySelectionElement(SelectionEntity.Get());
-}
-
-#endif // WITH_EDITOR

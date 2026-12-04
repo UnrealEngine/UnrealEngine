@@ -14,10 +14,15 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraSystem.h"
 #include "ParticleSystemEntityComponent.h"
+#include "ParticleSystemProxyActor.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SphereLightEntityComponent.h"
 #include "TransformEntityComponent.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -665,12 +670,48 @@ namespace FCoreComponentTest
 		});
 	}
 
+	/** Which implementation particle_system_component hosts its effect on, as SceneGraph.ParticleSystem.DirectSimulation picks it. */
+	enum class EParticleSystemHost : uint8
+	{
+		ProxyActor,
+		Direct,
+	};
+
 	BEGIN_DEFINE_SPEC(FDrawnPoseTestFixture, "SceneGraph.Entity.Component.DrawnPose", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
 		UWorld* World = nullptr;
 		verse::entity* Entity = nullptr;
 		verse::transform_component* TransComp = nullptr;
 		bool bEntityInScene = false;
+		/** The particle system asset only references its system by path. */
+		TStrongObjectPtr<UNiagaraSystem> EmptyNiagaraSystem;
+
+		/**
+		 * Gives Component a Niagara system with nothing in it, so that it gets a host at all. A fully loaded system with no emitters
+		 * requires nothing of its host, so either host can take it.
+		 */
+		bool AssignEmptyNiagaraSystem(verse::particle_system_component& Component)
+		{
+			EmptyNiagaraSystem.Reset(NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient));
+		#if WITH_EDITORONLY_DATA
+			// A new system has script objects but no graph for them, which the editor work in its first full load ensures on.
+			// This marks it fully loaded instead, with its requirements computed.
+			EmptyNiagaraSystem->ResetToEmptySystem();
+		#endif
+			verse::particle_system* Asset = NewObject<verse::particle_system>(&Component, NAME_None, RF_Transient);
+			Asset->SetFromAsset(EmptyNiagaraSystem.Get());
+
+			// A private Verse field, so written through its property as Verse would write it
+			for (TFieldIterator<FObjectPropertyBase> It(Component.GetClass()); It; ++It)
+			{
+				if (It->PropertyClass != nullptr && It->PropertyClass->IsChildOf(verse::particle_system::StaticClass()))
+				{
+					It->SetObjectPropertyValue_InContainer(&Component, Asset);
+					return Asset->Get<UNiagaraSystem>() == EmptyNiagaraSystem.Get();
+				}
+			}
+			return false;
+		}
 
 		void TickWorld()
 		{
@@ -760,6 +801,7 @@ namespace FCoreComponentTest
 			bEntityInScene = false;
 			Entity = nullptr;
 			TransComp = nullptr;
+			EmptyNiagaraSystem.Reset();
 			UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
 			World = nullptr;
 			TestContext.Reset();
@@ -783,15 +825,29 @@ namespace FCoreComponentTest
 			});
 		});
 
-		It("Particle system proxy follows its drawn entity", [this]()
+		Describe("Particle system follows its drawn entity", [this]()
 		{
-			const verse::particle_system_component* ParticleSystem = Entity->GetOrCreateComponentByType<verse::particle_system_component>();
-			ENTITY_TEST_NOT_NULL(TEXT("Expecting a particle system component"), ParticleSystem);
-
-			TestPresentationFollowsDrawnPose([this]() -> TOptional<FVector>
+			for (const EParticleSystemHost Host : { EParticleSystemHost::ProxyActor, EParticleSystemHost::Direct })
 			{
-				return FindProxyActorLocation<AParticleSystemProxyActor>();
-			});
+				It(Host == EParticleSystemHost::ProxyActor ? TEXT("on the proxy actor host") : TEXT("on the direct host"), [this, Host]()
+				{
+					const FScopedCVar<int32> DirectSimulationCVar(TEXT("SceneGraph.ParticleSystem.DirectSimulation"), Host == EParticleSystemHost::ProxyActor ? 1 : 2);
+
+					verse::particle_system_component* ParticleSystem = Entity->GetOrCreateComponentByType<verse::particle_system_component>();
+					ENTITY_TEST_NOT_NULL(TEXT("Expecting a particle system component"), ParticleSystem);
+					ENTITY_TEST_TRUE(TEXT("Expecting the component to take an empty Niagara system"), AssignEmptyNiagaraSystem(*ParticleSystem));
+
+					TestPresentationFollowsDrawnPose([this, ParticleSystem, Host]() -> TOptional<FVector>
+					{
+						// A direct host has no actor, so an actor here means the CVar didn't pick the host under test.
+						const bool bHasProxyActor = FindProxyActorLocation<AParticleSystemProxyActor>().IsSet();
+						TestEqual(TEXT("Expecting the effect on the host under test"), bHasProxyActor, Host == EParticleSystemHost::ProxyActor);
+
+						const TOptional<FTransform> HostTransform = ParticleSystem->GetDebugHostTransform();
+						return HostTransform ? TOptional<FVector>(HostTransform->GetLocation()) : NullOpt;
+					});
+				});
+			}
 		});
 
 		It("Decal proxy follows its drawn entity", [this]()

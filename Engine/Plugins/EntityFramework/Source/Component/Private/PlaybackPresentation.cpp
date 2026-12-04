@@ -1064,10 +1064,7 @@ namespace UE::SceneGraphPlayback
 		bPresentedEnabled = bEnabled;
 		if (bJustDisabled && bIsParticle)
 		{
-			if (UNiagaraComponent* Niagara = static_cast<verse::particle_system_component*>(Component.Get())->GetProxyNiagaraComponent())
-			{
-				Niagara->DeactivateImmediate();
-			}
+			static_cast<verse::particle_system_component*>(Component.Get())->PresentDisabled();
 			// A presenter's completion callback may remove the component from the scene.
 			if (!bInScene || GetWorld() != World)
 			{
