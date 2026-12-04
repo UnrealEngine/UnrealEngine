@@ -13,6 +13,7 @@
 #include "EngineDefines.h"
 #include "Logging/LogMacros.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
@@ -1105,19 +1106,21 @@ public:
 		return !!bIsRecordingOnServer;
 	}
 
-	/** Add visual logger output device */
+	/** Add visual logger output device. Game thread only; waits for a flush in flight on another thread. */
 	void AddDevice(FVisualLogDevice* InDevice)
 	{
+		UE::TWriteScopeLock Lock(EntryRWLock);
 		OutputDevices.AddUnique(InDevice);
 	}
 
-	/** Remove visual logger output device */
+	/** Remove visual logger output device. Game thread only; once it returns, no flush on another thread serializes into InDevice. */
 	void RemoveDevice(FVisualLogDevice* InDevice)
 	{
+		UE::TWriteScopeLock Lock(EntryRWLock);
 		OutputDevices.RemoveSwap(InDevice);
 	}
 
-	/** Remove visual logger output device */
+	/** Visual logger output devices. Game thread only: the reference is read without the lock that guards the list against other threads. */
 	const TArray<FVisualLogDevice*>& GetDevices() const
 	{
 		return OutputDevices;
@@ -1280,7 +1283,11 @@ protected:
 	/** Handle to the registered ticker to flush entries */
 	FTSTicker::FDelegateHandle TickerHandle;
 
-	/** Array of output devices to redirect to */
+	/**
+	 * Array of output devices to redirect to.
+	 * Changed only on the game thread, under EntryRWLock for write; flushes on other threads walk it under EntryRWLock.
+	 * Game-thread reads take no lock, as no change can run concurrently with them.
+	 */
 	TArray<FVisualLogDevice*> OutputDevices;
 
 	/** Map for inter-objects redirections */
