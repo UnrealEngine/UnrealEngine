@@ -4897,6 +4897,13 @@ namespace UE::GameFeatures
 
 #if WITH_DEV_AUTOMATION_TESTS
 	static bool bZeroFillStateObjects = false;
+
+	// Allocation sizes cannot stand in for these: mimalloc may serve an aligned request from a larger bin, depending on its heap's state
+	#define GAME_FEATURE_PLUGIN_STATE_MAKE_STATE_SIZE(inEnum, inText) sizeof(FGameFeaturePluginState_##inEnum),
+	static constexpr TStaticArray<SIZE_T, EGameFeaturePluginState::MAX> StateObjectSizes = {
+		GAME_FEATURE_PLUGIN_STATE_LIST(GAME_FEATURE_PLUGIN_STATE_MAKE_STATE_SIZE)
+	};
+	#undef GAME_FEATURE_PLUGIN_STATE_MAKE_STATE_SIZE
 #endif
 
 	template<typename TStateType>
@@ -4905,9 +4912,9 @@ namespace UE::GameFeatures
 #if WITH_DEV_AUTOMATION_TESTS
 		if (bZeroFillStateObjects)
 		{
-			// The allocator's slack is zeroed too, so two objects of a state compare equal up to the size of their allocation
+			// Zeroes the padding too, so two objects of a state compare equal byte for byte when their members hold the same values
 			void* Memory = FMemory::Malloc(sizeof(TStateType), alignof(TStateType));
-			FMemory::Memzero(Memory, FMath::Max<SIZE_T>(FMemory::GetAllocSize(Memory), sizeof(TStateType)));
+			FMemory::Memzero(Memory, sizeof(TStateType));
 			return TUniquePtr<FGameFeaturePluginState>(new (Memory) TStateType(InState, InStateProperties));
 		}
 #endif
@@ -6460,10 +6467,10 @@ namespace UE::GameFeatures::Testing
 				if (FGameFeaturePluginState* StateObject = Machine->FindState(State))
 				{
 					// The base holds the object's identity and its machine, which differ between any two objects
-					const SIZE_T AllocSize = FMemory::GetAllocSize(StateObject);
+					const SIZE_T StateSize = StateObjectSizes[iState];
 					const SIZE_T BaseSize = sizeof(FGameFeaturePluginState);
 					const uint8* StateBytes = reinterpret_cast<const uint8*>(StateObject) + BaseSize;
-					Callback(State, AllocSize > BaseSize ? TConstArrayView<uint8>(StateBytes, static_cast<int32>(AllocSize - BaseSize)) : TConstArrayView<uint8>());
+					Callback(State, StateSize > BaseSize ? TConstArrayView<uint8>(StateBytes, static_cast<int32>(StateSize - BaseSize)) : TConstArrayView<uint8>());
 				}
 			}
 			return true;

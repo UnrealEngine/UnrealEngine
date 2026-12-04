@@ -245,6 +245,6 @@ void UMTFGFPSO_StateObjectsKeepNoResidueAfterTransition::CompareWithFreshFixture
 
 	TEST_ASSERT_EQUAL_INT(*FString::Printf(TEXT("Every state object is kept at %s with transient state objects off"), *TargetStateName), NumCycledStates, static_cast<int32>(EGameFeaturePluginState::MAX));
 	TEST_ASSERT_EQUAL_INT(*FString::Printf(TEXT("The fresh plugin holds the same state objects at %s"), *TargetStateName), FreshStates.Num(), NumCycledStates);
-	TEST_ASSERT_TRUE(TEXT("The allocator reports allocation sizes, so state members were compared"), NumComparedBytes > 0);
+	TEST_ASSERT_TRUE(TEXT("Some state objects have members, so state members were compared"), NumComparedBytes > 0);
 #endif
 }
