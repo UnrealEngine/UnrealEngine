@@ -5,6 +5,7 @@
 #include "TimerManager.h"
 #include "AISystem.h"
 #include "AIController.h"
+#include "AIModuleLog.h"
 #include "VisualLogger/VisualLogger.h"
 #include "AIResources.h"
 #include "GameplayTasksComponent.h"
@@ -142,6 +143,7 @@ void UAITask_MoveTo::PerformMove()
 	UPathFollowingComponent* PFComp = OwnerController ? OwnerController->GetPathFollowingComponent() : nullptr;
 	if (PFComp == nullptr)
 	{
+		UE_VLOG(OwnerController, LogAINavigation, Warning, TEXT("%s> AI MoveTo failed: missing PathFollowingComponent"), *GetName());
 		FinishMoveTask(EPathFollowingResult::Invalid);
 		return;
 	}

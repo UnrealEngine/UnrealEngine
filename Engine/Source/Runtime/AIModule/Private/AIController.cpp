@@ -916,6 +916,12 @@ void AAIController::FindPathForMoveRequest(const FAIMoveRequest& MoveRequest, FP
 				PathResult.Path->EnableRecalculationOnInvalidation(true);
 				OutPath = PathResult.Path;
 			}
+			else
+			{
+				UE_VLOG(this, LogAINavigation, Warning, TEXT("MoveTo failed: no path to %s%s")
+					, MoveRequest.IsMoveToActorRequest() ? *GetNameSafe(MoveRequest.GetGoalActor()) : *MoveRequest.GetGoalLocation().ToString()
+					, !Query.bAllowPartialPaths && PathResult.Path.IsValid() && PathResult.Path->IsPartial() ? TEXT(" (the path found is partial and partial paths are not allowed)") : TEXT(""));
+			}
 		}
 		else
 		{

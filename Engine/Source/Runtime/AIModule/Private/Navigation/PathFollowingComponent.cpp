@@ -5,6 +5,7 @@
 #include "AbstractNavData.h"
 #include "AIConfig.h"
 #include "AIController.h"
+#include "AIModuleLog.h"
 #include "AISystem.h"
 #include "BrainComponent.h"
 #include "Engine/Canvas.h"
@@ -578,6 +579,10 @@ bool UPathFollowingComponent::ShouldCheckPathOnResume() const
 void UPathFollowingComponent::OnPathFinished(const FPathFollowingResult& Result)
 {
 	UE_VLOG(GetOwner(), LogPathFollowing, Log, TEXT("OnPathFinished: %s"), *Result.ToString());
+	// stale rather than invalid: the move had a goal actor and it was destroyed since
+	// a move stopped from the goal's own destruction callbacks finishes before the goal is marked garbage
+	UE_CVLOG(DestinationActor.IsStale() || (DestinationActor.IsValid() && DestinationActor->IsPendingKillPending())
+		, GetOwner(), LogAINavigation, Warning, TEXT("MoveTo: goal actor was destroyed during the move, finished %s"), *Result.ToString());
 	
 	INavLinkCustomInterface* CustomNavLink = Cast<INavLinkCustomInterface>(CurrentCustomLinkOb.Get());
 	if (CustomNavLink)

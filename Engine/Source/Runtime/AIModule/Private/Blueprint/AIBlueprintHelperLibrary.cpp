@@ -146,6 +146,7 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 	if (Pawn == nullptr
 		|| !ensureMsgf(IsValid(Pawn), TEXT("Unusable Pawn pointer fetched from AIController (i.e., garbage)")))
 	{
+		UE_CVLOG(Pawn == nullptr, WorldContextObject, LogAINavigation, Warning, TEXT("AI MoveTo failed: no pawn (Pawn is None and the world context is not an AIController with a pawn)"));
 		return nullptr;
 	}
 
@@ -156,6 +157,7 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 	// The controller can still be marked as garbage later, during MoveTo; see the IsValid() check below.
 	const TWeakObjectPtr WeakAIController = Cast<AAIController>(Pawn->GetController());
 	const TStrongObjectPtr<AAIController> AIController = WeakAIController.Pin();
+	UE_CVLOG(AIController == nullptr, Pawn, LogAINavigation, Warning, TEXT("AI MoveTo failed: pawn is not controlled by an AIController (controller %s)"), *GetNameSafe(Pawn->GetController()));
 	if (AIController != nullptr)
 	{
 		UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
