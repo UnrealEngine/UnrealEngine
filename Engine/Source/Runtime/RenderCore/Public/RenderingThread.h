@@ -677,7 +677,7 @@ public:
 
 	bool Enqueue(FRenderCommandList* RenderCommandList)
 	{
-		if (RenderCommandList)
+		if (RenderCommandList && !IsRenderThreadOutsideReplay())
 		{
 			UE::TScopeLock Lock(Mutex);
 
@@ -702,6 +702,11 @@ public:
 			return true;
 		}
 
+		if (IsRenderThreadOutsideReplay())
+		{
+			return false;
+		}
+
 		UE::TScopeLock Lock(Mutex);
 
 		if (RecordTask.IsValid())
@@ -723,6 +728,11 @@ public:
 			return true;
 		}
 
+		if (IsRenderThreadOutsideReplay())
+		{
+			return false;
+		}
+
 		UE::TScopeLock Lock(Mutex);
 
 		if (RecordTask.IsValid())
@@ -742,6 +752,13 @@ private:
 
 	RENDERCORE_API void EnqueueAndLaunch(FRenderCommandList* CommandList);
 	RENDERCORE_API void EnqueueAndLaunch(FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag);
+
+	// The render thread is between this pipe's replays, so the pipe is drained and idle. A command enqueued now must run
+	// in render thread order; the open recording belongs to a later game thread frame.
+	bool IsRenderThreadOutsideReplay() const
+	{
+		return IsInRenderingThread() && !bReplaying;
+	}
 
 	void EnqueueAndLaunch(FCommandListFunction&& Function, const FRenderCommandTag& Tag)
 	{
