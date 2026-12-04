@@ -2,6 +2,7 @@
 
 #include "TedsTableViewerColumn.h"
 
+#include "Algo/AnyOf.h"
 #include "EditorAnalytics.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "DataStorage/Features.h"
@@ -463,6 +464,27 @@ namespace UE::Editor::DataStorage
 		{
 			Column.ToolTip(TooltipWidget);
 		}
+		{
+			using UE::Editor::DataStorage::FMetaDataEntryView;
+			auto IsSetToFalse = [](const FMetaDataEntryView& MetaDataEntryView)
+			{
+				const bool* bValue = MetaDataEntryView.TryGetExact<bool>();
+				return bValue && !*bValue;
+			};
+			// A column of several types stays shown when one of them cannot be hidden, so each type is read, not only the first one
+			// with a value as FindForColumnsOrGeneric does
+			const bool bCannotBeHidden = IsSetToFalse(GetMetaData().FindGeneric(ColumnCanBeHiddenName))
+				|| Algo::AnyOf(ColumnTypes, [this, &IsSetToFalse](const TWeakObjectPtr<const UScriptStruct>& ColumnType)
+				{
+					return IsSetToFalse(GetMetaData().FindForColumn(ColumnType, ColumnCanBeHiddenName));
+				});
+			if (bCannotBeHidden)
+			{
+				// ShouldGenerateWidget(true) keeps the column shown and disables its entry in the header menu. Left unset, the column also
+				// shows, and the user can hide it from that menu
+				Column.ShouldGenerateWidget(true);
+			}
+		}
 		if (bPersistManualSort)
 		{
 			Column.IsManuallySorted_Raw(this, &FTedsTableViewerColumn::IsManuallySorted);
@@ -511,7 +533,6 @@ namespace UE::Editor::DataStorage
 		if (!RowsToUpdate.IsEmpty())
 		{
 			UpdateWidgets();
-			RowsToUpdate.Empty();
 		}
 	}
 
@@ -648,13 +669,16 @@ namespace UE::Editor::DataStorage
 
 	void FTedsTableViewerColumn::UpdateWidgets()
 	{
+		// The pending rows are taken out first, because the TEDS calls of a widget update can run the observers, and the rows added
+		// by the observers wait for the next update
+		const TMap<RowHandle, bool> PendingRows = MoveTemp(RowsToUpdate);
 		if (!CellWidgetConstructor)
 		{
 			return;
 		}
-		
+
 		// Remove any widget rows that don't actually need an update
-		RowsToUpdate = RowsToUpdate.FilterByPredicate([this](const TPair<RowHandle, bool>& Pair) -> bool
+		const TMap<RowHandle, bool> UpdatedRows = PendingRows.FilterByPredicate([this](const TPair<RowHandle, bool>& Pair) -> bool
 		{
 			// We don't have a widget for this item visible, so there is nothing to update
 			if(!IsRowVisible(Pair.Key))
@@ -709,7 +733,7 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Check if this widget's owning row is in our rows to update
-			bool* bColumnAddedPtr = RowsToUpdate.Find(RowReferenceColumn->Row);
+			const bool* bColumnAddedPtr = UpdatedRows.Find(RowReferenceColumn->Row);
 			// If not, skip it
 			if(!bColumnAddedPtr)
 			{
@@ -763,6 +787,20 @@ namespace UE::Editor::DataStorage
 
 	FName FTedsTableViewerColumn::GetColumnName() const
 	{
+		return ColumnName;
+	}
+
+	FName FTedsTableViewerColumn::GetSavedName() const
+	{
+		// A table viewer which saves its hidden columns shows each TEDS column type in one column only,
+		// so its path names the column
+		for (const TWeakObjectPtr<const UScriptStruct>& MatchedColumn : MatchedColumns)
+		{
+			if (const UScriptStruct* MatchedColumnType = MatchedColumn.Get())
+			{
+				return FName(MatchedColumnType->GetPathName());
+			}
+		}
 		return ColumnName;
 	}
 	

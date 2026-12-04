@@ -27,6 +27,9 @@ namespace UE::Editor::DataStorage
 	// width instead of an equal fill share. Wins over an FHeaderWidgetSizeColumn on the column's widget factories.
 	inline static const FName ColumnFixedWidthName("ColumnFixedWidth");
 
+	// Set via FColumnMetaData::AddImmutableData(ColumnCanBeHiddenName, false) to keep a column visible
+	UE_INTERNAL inline static const FName ColumnCanBeHiddenName("bCanBeHidden");
+
 	// Forces columns to report non-editable when read-only, otherwise a no-op
 	class FForceReadOnlyMetaDataView final : public FMetaDataView
 	{
@@ -74,6 +77,11 @@ namespace UE::Editor::DataStorage
 
 
 		TEDSTABLEVIEWER_API FName GetColumnName() const;
+
+		// Returns the name of this column used in the saved settings: the path of its first TEDS column type, because GetColumnName comes
+		// from the translated display names. A column with no TEDS column type returns GetColumnName, which changes with the editor
+		// language
+		UE_INTERNAL TEDSTABLEVIEWER_API FName GetSavedName() const;
 
 		TEDSTABLEVIEWER_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetMatchedColumns() const;
 

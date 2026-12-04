@@ -41,6 +41,7 @@ namespace UE::Editor::DataStorage
 			, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
 			, _ShowHiddenRows(false)
 			, _GenerateRowToolTip(false)
+			, _AllowDragging(true)
 		{
 			
 		}
@@ -83,6 +84,9 @@ namespace UE::Editor::DataStorage
 			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
 		SLATE_ARGUMENT( bool, GenerateRowToolTip )
 
+		// When false, a tile shows the default cursor instead of the grab hand. For now it changes only the cursor
+		SLATE_ARGUMENT( bool, AllowDragging )
+
 		SLATE_END_ARGS()
 
 	public:
@@ -105,6 +109,9 @@ namespace UE::Editor::DataStorage
 
 		// Deselect all items in the table viewer
 		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
+
+		// Lay out the tiles again, such as after a change of ItemWidth or ItemHeight. Each tile keeps its widget
+		UE_INTERNAL TEDSTABLEVIEWER_API void RequestListRefresh();
 
 		// Get the table viewer as an SWidget
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;

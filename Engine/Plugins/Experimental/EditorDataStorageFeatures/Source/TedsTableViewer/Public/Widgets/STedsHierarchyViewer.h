@@ -87,6 +87,7 @@ namespace UE::Editor::DataStorage
 			, _RowStyle(nullptr)
 			, _RowPadding(FMargin(0.0f))
 			, _ExpanderPlacement(EHierarchyViewerExpanderPlacement::InPrimaryColumn)
+			, _HighlightParentNodesForSelection(false)
 			, _ExpanderIndentAmount(12.0f)
 			, _ExpanderPadding(FMargin(6.0f, 0.0f, 0.0f, 0.0f))
 		{
@@ -184,6 +185,9 @@ namespace UE::Editor::DataStorage
 		// BeforeRowContent keeps columns aligned across tree levels only when the primary column is the leftmost and only Fill
 		// column, and only while it has room left after the indent; see EHierarchyViewerExpanderPlacement.
 		SLATE_ATTRIBUTE(EHierarchyViewerExpanderPlacement, ExpanderPlacement)
+
+		// Highlights the parents of the selected rows, in the parent selection color of the row style, as SPathView
+		SLATE_ARGUMENT(bool, HighlightParentNodesForSelection)
 
 		// Indent per tree level, in slate units
 		SLATE_ARGUMENT(float, ExpanderIndentAmount)

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Math/NumericLimits.h"
 #include "TedsQueryStackInterfaces.h"
 #include "Elements/Framework//TypedElementRowHandleArray.h"
 
@@ -34,7 +35,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	private:
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> Parent;
-		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId ParentRevision = TNumericLimits<RevisionId>::Max();
 		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

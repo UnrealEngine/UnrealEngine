@@ -231,6 +231,7 @@ namespace UE::Editor::DataStorage
 			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection)
 			.ShowWires(HierarchyViewerArgs._ShowWires)
 			.ShowDropIndicator(HierarchyViewerArgs._ShowDropIndicator)
+			.HighlightParentNodesForSelection(HierarchyViewerArgs._HighlightParentNodesForSelection)
 			.ShowHiddenRows(HierarchyViewerArgs._ShowHiddenRows)
 			.AllowDragToScroll(HierarchyViewerArgs._AllowDragToScroll)
 			.IsReadOnly(HierarchyViewerArgs._IsReadOnly)

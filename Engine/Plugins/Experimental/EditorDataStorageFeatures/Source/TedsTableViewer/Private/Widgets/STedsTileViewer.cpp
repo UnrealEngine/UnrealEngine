@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage
 		TableRowStyle = InArgs._TileStyle;
 		TilePadding = InArgs._TilePadding;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
+		bAllowDragging = InArgs._AllowDragging;
 
 		// Use the default purpose if the user didn't specify any
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
@@ -176,6 +177,11 @@ namespace UE::Editor::DataStorage
 	void STedsTileViewer::ClearSelection() const
 	{
 		TileView->ClearSelection();
+	}
+
+	void STedsTileViewer::RequestListRefresh()
+	{
+		TileView->RequestListRefresh();
 	}
 
 	TSharedRef<SWidget> STedsTileViewer::AsWidget()

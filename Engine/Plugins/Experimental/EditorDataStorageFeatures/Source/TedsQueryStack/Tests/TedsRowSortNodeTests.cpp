@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 #include <atomic>
+#include "Algo/Sort.h"
 #include "Algo/StableSort.h"
 #include "Containers/Set.h"
 #include "DataStorage/Features.h"
@@ -14,6 +15,7 @@
 #include "Sorting/ScratchStructArray.h"
 #include "Sorting/SortTasks.h"
 #include "TedsRowArrayNode.h"
+#include "TedsRowCopyNode.h"
 #include "TedsRowSortNode.h"
 #include "TedsQueryStackExecutor.h"
 #include "Tests/TestHarnessAdapter.h"
@@ -1494,6 +1496,126 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_ComparativeSort_Tests,
 				}
 			}
 			CheckScratchObservations(Sorter->Observations, Rows.Num());
+		}
+	}
+}
+
+TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_TwoSorts_Tests,
+	"Editor::DataStorage::QueryStack::FRowSortNode::TwoSorts", "[ApplicationContextMask][EngineFilter]")
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Testing;
+	using namespace UE::Editor::DataStorage::QueryStack;
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		SECTION("A secondary sort which starts again while the primary sort runs leaves the primary sort with the new rows")
+		{
+			// The chain of FTedsTableViewerModel with a primary and a secondary header sort: the primary sort reads a copy of the
+			// rows of the secondary sort, which reorders the rows of the source in place
+			// Enough rows that each sort takes several rounds of tasks
+			constexpr int32 RowCount = 1000;
+			TSharedPtr<FStringCompareColumnSorter> PrimarySorter = MakeShared<FStringCompareColumnSorter>();
+			TSharedPtr<FStringCompareColumnSorter> SecondarySorter = MakeShared<FStringCompareColumnSorter>();
+			for (int32 Row = 0; Row < 2 * RowCount; ++Row)
+			{
+				// Ten primary keys, so the primary sort has ties for the secondary sort to order
+				PrimarySorter->Strings.Add(FString::Printf(TEXT("%i"), Row % 10));
+				SecondarySorter->Strings.Add(FString::Printf(TEXT("%04i"), 2 * RowCount - Row));
+			}
+
+			const TArray<RowHandle> OldRows = MakeShuffledRows(RowCount);
+			TArray<RowHandle> NewRows;
+			for (RowHandle Row : OldRows)
+			{
+				NewRows.Add(static_cast<RowHandle>(Row.AsNumber() + RowCount));
+			}
+
+			// Refills the source after a growing number of rounds of the primary sort, so the refill lands in different phases
+			for (int32 RoundsBeforeRefill = 0; RoundsBeforeRefill < 3; ++RoundsBeforeRefill)
+			{
+				ResetSorterMetrics(PrimarySorter);
+				TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(
+					FRowHandleArray(FRowHandleArrayView(OldRows, FRowHandleArrayView::EFlags::IsUnique)));
+				// One tick per step, as in the tests above, so each update runs one round of tasks of each sort
+				TSharedPtr<FRowSortNode> SecondarySortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, SecondarySorter, FTimespan(1));
+				TSharedPtr<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(SecondarySortNode);
+				TSharedPtr<FRowSortNode> PrimarySortNode = MakeShared<FRowSortNode>(*Storage, CopyNode, PrimarySorter, FTimespan(1));
+				FExplicitUpdateExecutor Executor("RowSortNodeTwoSortsExecutor", PrimarySortNode);
+
+				const uint64 StartTime = FPlatformTime::Cycles64();
+				auto HasTimeLeft = [StartTime]()
+				{
+					return FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime) < 30.0;
+				};
+
+				do
+				{
+					Executor.Update();
+				} while (HasTimeLeft() && SecondarySortNode->IsSorting());
+				for (int32 Round = 0; Round < RoundsBeforeRefill; ++Round)
+				{
+					Executor.Update();
+				}
+				REQUIRE_MESSAGE(TEXT("The primary sort ended before the refill, so the test checks nothing."), PrimarySortNode->IsSorting());
+
+				// Same count at the same address, as a filter node which refills after a rename
+				FRowHandleArray& SourceRows = ArrayNode->GetMutableRows();
+				SourceRows.Reset();
+				SourceRows.Append(NewRows, FRowHandleArrayView::EFlags::IsUnique);
+				ArrayNode->MarkDirty();
+
+				do
+				{
+					Executor.Update();
+				} while (HasTimeLeft() && (SecondarySortNode->IsSorting() || PrimarySortNode->IsSorting()));
+				REQUIRE_MESSAGE(TEXT("The sorts did not end in time."), !SecondarySortNode->IsSorting() && !PrimarySortNode->IsSorting());
+
+				TConstArrayView<RowHandle> SortedRowsView = PrimarySortNode->GetRows();
+				TArray<RowHandle> SortedRows(SortedRowsView);
+				for (int32 Index = 1; Index < SortedRows.Num(); ++Index)
+				{
+					const FString& Previous = PrimarySorter->Strings[static_cast<int32>(SortedRows[Index - 1].AsNumber())];
+					const FString& Current = PrimarySorter->Strings[static_cast<int32>(SortedRows[Index].AsNumber())];
+					if (Previous.Compare(Current) > 0)
+					{
+						CHECK_MESSAGE(TEXT("The rows of the primary sort are not in the order of the primary key."), false);
+						break;
+					}
+				}
+
+				TArray<RowHandle> ExpectedRows = NewRows;
+				Algo::Sort(SortedRows);
+				Algo::Sort(ExpectedRows);
+				CHECK_MESSAGE(TEXT("The rows of the primary sort are not the rows of the source after the refill."),
+					CompareRows(SortedRows, ExpectedRows));
+			}
+		}
+
+		SECTION("The primary sort gets the rows of a secondary sort which has not ended yet")
+		{
+			// FTedsTableViewerModel builds the chain over a new filter node, which gets its rows only in the first update
+			constexpr int32 RowCount = 1000;
+			TSharedPtr<FStringCompareColumnSorter> PrimarySorter = MakeShared<FStringCompareColumnSorter>();
+			TSharedPtr<FStringCompareColumnSorter> SecondarySorter = MakeShared<FStringCompareColumnSorter>();
+			for (int32 Row = 0; Row < RowCount; ++Row)
+			{
+				PrimarySorter->Strings.Add(FString::Printf(TEXT("%i"), Row % 10));
+				SecondarySorter->Strings.Add(FString::Printf(TEXT("%04i"), RowCount - Row));
+			}
+
+			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(FRowHandleArray());
+			TSharedPtr<FRowSortNode> SecondarySortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, SecondarySorter, FTimespan(1));
+			TSharedPtr<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(SecondarySortNode);
+			TSharedPtr<FRowSortNode> PrimarySortNode = MakeShared<FRowSortNode>(*Storage, CopyNode, PrimarySorter, FTimespan(1));
+			FExplicitUpdateExecutor Executor("RowSortNodeTwoSortsFirstUpdateExecutor", PrimarySortNode);
+
+			ArrayNode->GetMutableRows().Append(MakeShuffledRows(RowCount), FRowHandleArrayView::EFlags::IsUnique);
+			ArrayNode->MarkDirty();
+			Executor.Update();
+
+			REQUIRE_MESSAGE(TEXT("The secondary sort ended in the first update, so the test checks nothing."), SecondarySortNode->IsSorting());
+			CHECK_MESSAGE(TEXT("The primary sort has no rows while the secondary sort runs."), PrimarySortNode->GetRows().Num() == RowCount);
 		}
 	}
 }

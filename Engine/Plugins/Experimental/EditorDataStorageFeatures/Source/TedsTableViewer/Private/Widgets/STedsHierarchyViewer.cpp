@@ -140,6 +140,7 @@ namespace UE::Editor::DataStorage
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection)
 			.AllowDragToScroll(InArgs._AllowDragToScroll)
+			.HighlightParentNodesForSelection(InArgs._HighlightParentNodesForSelection)
 			.ExternalScrollbar(InArgs._ExternalScrollbar);
 
 		if (InArgs._BackgroundBrush.IsSet())
@@ -155,13 +156,22 @@ namespace UE::Editor::DataStorage
 			HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn());
 		});
 
-		// Whenever the model changes, refresh the list to update the UI
-		Model->GetOnModelChanged().AddRaw(this, &SHierarchyViewer::OnModelChanged);
-
-		if (InArgs._OnModelChanged.IsBound())
+		// Whenever the model changes, refresh the list to update the UI, then run the OnModelChanged of the owner, so the owner sees
+		// the new rows
+		Model->GetOnModelChanged().AddLambda([this, OwnerOnModelChanged = InArgs._OnModelChanged]()
 		{
-			Model->GetOnModelChanged().Add(InArgs._OnModelChanged);
-		}
+			OnModelChanged();
+			OwnerOnModelChanged.ExecuteIfBound();
+			// The refresh above already took the pending scroll, so a scroll the owner asks for in its callback is handled here
+			if (PendingRowToScrollTo != InvalidRowHandle)
+			{
+				if (IsSelected(PendingRowToScrollTo))
+				{
+					ScrollIntoView(PendingRowToScrollTo);
+				}
+				PendingRowToScrollTo = InvalidRowHandle;
+			}
+		});
 	}
 
 	void SHierarchyViewer::OnModelChanged()

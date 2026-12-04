@@ -2,6 +2,7 @@
 
 #include "TedsTableViewerModel.h"
 
+#include "TedsRowCopyNode.h"
 #include "TedsRowFilterNode.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
@@ -195,7 +196,10 @@ namespace UE::Editor::DataStorage
 		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, QueryStack,
 			RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
 		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, RowSecondaryInversionNode ? RowSecondaryInversionNode->IsEnabled() : false);
-		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode,
+		// A sort node reorders the rows of its parent in place. The primary sort gets its own copy, as the sort of the Outliner does,
+		// so a secondary sort which starts again cannot change the rows under a primary sort which runs over several frames
+		TSharedRef<QueryStack::FRowCopyNode> PrimarySortCopyNode = MakeShared<QueryStack::FRowCopyNode>(RowSecondaryInversionNode);
+		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, PrimarySortCopyNode,
 			RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 		RowQueryStack = RowPrimaryInversionNode;
@@ -402,22 +406,25 @@ namespace UE::Editor::DataStorage
 	{
 		if (RowPrimarySortingNode && RowSecondarySortingNode && RowPrimaryInversionNode && RowSecondaryInversionNode)
 		{
+			// An inversion node turns its rows only when its parent changes, so a sort back to ascending sorts the rows again, as the
+			// Outliner does. Else the rows stay in descending order
+			const bool bIsAscending = Direction == EColumnSortMode::Type::Ascending;
 			if (Priority == EColumnSortPriority::Secondary)
 			{
-				if (RowSecondarySortingNode->GetColumnSorter() != ColumnSorter)
+				if (bIsAscending || RowSecondarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowSecondarySortingNode->SetColumnSorter(ColumnSorter);
 				}
-				RowSecondaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
+				RowSecondaryInversionNode->Enable(!bIsAscending);
 				SecondarySortColumnName = ColumnName;
 			}
 			else
 			{
-				if (RowPrimarySortingNode->GetColumnSorter() != ColumnSorter)
+				if (bIsAscending || RowPrimarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowPrimarySortingNode->SetColumnSorter(ColumnSorter);
 				}
-				RowPrimaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
+				RowPrimaryInversionNode->Enable(!bIsAscending);
 				PrimarySortColumnName = ColumnName;
 				
 				// Reset the secondary sorter.

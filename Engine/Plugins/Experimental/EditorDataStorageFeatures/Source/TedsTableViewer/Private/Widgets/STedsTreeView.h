@@ -29,7 +29,9 @@ namespace UE::Editor::DataStorage
 		/** Delegate that gets the parent row handle for a given row */
 		DECLARE_DELEGATE_RetVal_OneParam(TableViewerItemPtr /** OutParent */, FOnGetParent, TableViewerItemPtr /** InChild */)
 
-		SLATE_BEGIN_ARGS(STedsTreeView) {}
+		SLATE_BEGIN_ARGS(STedsTreeView)
+			: _HighlightParentNodesForSelection(false)
+			{}
 
 			/** All the rows that can be displayed by the widget */
 			SLATE_ARGUMENT( const TArray<TableViewerItemPtr>*, RowsSource )
@@ -63,6 +65,9 @@ namespace UE::Editor::DataStorage
 
 			/** Whether dragging over the tree scrolls it (forwarded to the STreeView) */
 			SLATE_ARGUMENT(bool, AllowDragToScroll);
+
+			// Highlights the parents of the selected rows, as STreeView
+			SLATE_ARGUMENT(bool, HighlightParentNodesForSelection);
 
 			/** Scrollbar owned by the caller, used instead of the tree's own (forwarded to the STreeView) */
 			SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalScrollbar);

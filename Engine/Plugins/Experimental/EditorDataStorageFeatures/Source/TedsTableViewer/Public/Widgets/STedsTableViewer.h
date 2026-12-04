@@ -65,6 +65,7 @@ namespace UE::Editor::DataStorage
 			, _IsReadOnly(false)
 			, _AllowHorizontalScrolling(false)
 			, _MinColumnWidth(120.f)
+			, _HeaderRowVisibility(EVisibility::Visible)
 		{
 			
 		}
@@ -139,6 +140,16 @@ namespace UE::Editor::DataStorage
 		// Only used when AllowHorizontalScrolling is true, the width below which columns are no longer shrunk to fit
 		SLATE_ARGUMENT(float, MinColumnWidth)
 
+		// The visibility of the column header row
+		SLATE_ATTRIBUTE(EVisibility, HeaderRowVisibility)
+
+		// The saved names of the hidden columns, from FTedsTableViewerColumn::GetSavedName. With no OnHiddenColumnsChanged, each refresh of
+		// the columns hides them again
+		SLATE_ARGUMENT(TArray<FName>, HiddenColumnNames)
+
+		// Runs when the user shows or hides a column. Bind it to keep the hidden columns through RefreshColumnWidgets
+		SLATE_EVENT(FSimpleDelegate, OnHiddenColumnsChanged)
+
 		// Tags kept on each row's UI row while their condition holds for the row's item.
 		// Re-evaluated when a UI row is created or reused, on every model change, and on RefreshConditionalUIRowTags().
 		SLATE_ARGUMENT(FTedsConditionalUIRowTags, ConditionalUIRowTags)
@@ -212,6 +223,10 @@ namespace UE::Editor::DataStorage
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 
+		// Returns the saved names of the hidden columns, also of the hidden columns which are not added yet. With no OnHiddenColumnsChanged,
+		// returns HiddenColumnNames as given
+		UE_INTERNAL const TArray<FName>& GetHiddenColumnNames() const { return HiddenColumnNames; }
+
 		// Regenerate the visible item widgets.                                                                                                                                                     
 		TEDSTABLEVIEWER_API void RequestListRefresh();
 
@@ -241,6 +256,12 @@ namespace UE::Editor::DataStorage
 		FOptionalSize GetScrollableContentWidth() const;
 
 		TEDSTABLEVIEWER_API void RefreshColumnWidgets();
+
+		// Adds the columns of the model to the header row, and hides the ones in HiddenColumnNames
+		void AddHeaderRowColumns();
+
+		// Updates HiddenColumnNames after the user shows or hides a column
+		void OnHeaderRowHiddenColumnsChanged();
 
 		TSharedPtr<SScrollBox> GetHorizontalScrollBox() const { return HorizontalScrollBox; }
 
@@ -281,6 +302,14 @@ namespace UE::Editor::DataStorage
 
 		// The actual header widget
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
+
+		// The names of the hidden columns. A hidden column stays in the list while the model does not hold it
+		TArray<FName> HiddenColumnNames;
+
+		FSimpleDelegate OnHiddenColumnsChanged;
+
+		// True while AddHeaderRowColumns hides columns, which is not a change by the user
+		bool bIsAddingHeaderRowColumns = false;
 
 		// Whether columns stop shrinking at MinColumnWidth and the table scrolls sideways past that point
 		bool bAllowHorizontalScrolling = false;

@@ -12,6 +12,7 @@
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Templates/UnrealTemplate.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -96,8 +97,12 @@ namespace UE::Editor::DataStorage
 		GeneratedTableViewerIdentifier = FName("TEDSTableViewerID", InstanceCounter);
 		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
 		
+		HiddenColumnNames = InArgs._HiddenColumnNames;
+		OnHiddenColumnsChanged = InArgs._OnHiddenColumnsChanged;
 		HeaderRowWidget = SNew( SHeaderRow )
-							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
+							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn)
+							.Visibility(InArgs._HeaderRowVisibility)
+							.OnHiddenColumnsListChanged(this, &STedsTableViewer::OnHeaderRowHiddenColumnsChanged);
 
 		TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
 			
@@ -153,10 +158,7 @@ namespace UE::Editor::DataStorage
 		CreateInternalWidget();
 		
 		// Add each Teds column from the model to our header row widget
-		Model->ForEachColumn([this](const TSharedRef<FTedsTableViewerColumn>& Column)
-		{
-			HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn());
-		});
+		AddHeaderRowColumns();
 
 		// Whenever the model changes, refresh the list to update the UI
 		Model->GetOnModelChanged().AddRaw(this, &STedsTableViewer::OnModelChanged);
@@ -356,13 +358,72 @@ namespace UE::Editor::DataStorage
 	void STedsTableViewer::RefreshColumnWidgets()
 	{
 		HeaderRowWidget->ClearColumns();
-		Model->ForEachColumn([this](const TSharedRef<FTedsTableViewerColumn>& Column)
-		{
-			HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn());
-		});
+		AddHeaderRowColumns();
 
 		CreateInternalWidget();
 	}
+
+	void STedsTableViewer::AddHeaderRowColumns()
+	{
+		TGuardValue<bool> AddingColumnsGuard(bIsAddingHeaderRowColumns, true);
+		bool bHasShownColumn = false;
+		FName FirstHiddenColumnName;
+		Model->ForEachColumn([this, &bHasShownColumn, &FirstHiddenColumnName](const TSharedRef<FTedsTableViewerColumn>& Column)
+		{
+			// The header row owns the column, which is added hidden when it is saved as hidden, so the rows build their widgets once
+			SHeaderRow::FColumn* HeaderColumn = new SHeaderRow::FColumn(Column->ConstructHeaderRowColumn());
+			if (!HeaderColumn->ShouldGenerateWidget.IsSet() && HiddenColumnNames.Contains(Column->GetSavedName()))
+			{
+				HeaderColumn->bIsVisible = false;
+				if (FirstHiddenColumnName.IsNone())
+				{
+					FirstHiddenColumnName = HeaderColumn->ColumnId;
+				}
+			}
+			else
+			{
+				bHasShownColumn = true;
+			}
+			HeaderRowWidget->AddColumn(*HeaderColumn);
+		});
+		// A view with no shown column has no header to show a column again, such as after the columns of the model changed
+		if (!bHasShownColumn && !FirstHiddenColumnName.IsNone())
+		{
+			HeaderRowWidget->SetShowGeneratedColumn(FirstHiddenColumnName, true);
+		}
+	}
+
+	void STedsTableViewer::OnHeaderRowHiddenColumnsChanged()
+	{
+		// The viewer keeps the hidden columns through a refresh of the columns only for an owner which saves them
+		if (bIsAddingHeaderRowColumns || !OnHiddenColumnsChanged.IsBound())
+		{
+			return;
+		}
+		TArray<FName> NewHiddenColumnNames = HiddenColumnNames;
+		bool bHasShownColumn = false;
+		Model->ForEachColumn([this, &NewHiddenColumnNames, &bHasShownColumn](const TSharedRef<FTedsTableViewerColumn>& Column)
+		{
+			if (HeaderRowWidget->IsColumnVisible(Column->GetColumnName()))
+			{
+				NewHiddenColumnNames.Remove(Column->GetSavedName());
+				bHasShownColumn = true;
+			}
+			else
+			{
+				NewHiddenColumnNames.AddUnique(Column->GetSavedName());
+			}
+		});
+		// The header row hides every column for its "None" entry, and a view with no shown column has no header to show them again,
+		// so the saved names stay as at the last change, and the next refresh of the columns shows them
+		if (!bHasShownColumn)
+		{
+			return;
+		}
+		HiddenColumnNames = MoveTemp(NewHiddenColumnNames);
+		OnHiddenColumnsChanged.ExecuteIfBound();
+	}
+
 	
 	void STedsTableViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
 	{
