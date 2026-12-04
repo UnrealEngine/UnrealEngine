@@ -437,6 +437,10 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 
 	// The detail is convolved in FFT tiles of this size, overlapping by R and the reach of the gather's and read-back's taps.
 	static constexpr int32 CoreFFTSize = 512;
+
+	// The view's and the map's blurred glare within R are smooth, so they are compared on a patch whose texels each hold this
+	// many of the detail's on a side.
+	static constexpr int32 CoreTexelsPerBlurTexel = 4;
 	static constexpr int32 CoreTileTapMargin = 2;
 
 	// Only the tiles a view sees are convolved, this many at a time so that later batches reuse the earlier ones' memory.
@@ -489,6 +493,7 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 			SHADER_PARAMETER(uint32, GridSize)
 			SHADER_PARAMETER(float, CoreRadius)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float2>, ComplexInput)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float2>, KernelGridTexture)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float2>, ComplexOutput)
 		END_SHADER_PARAMETER_STRUCT()
 	};
@@ -536,6 +541,32 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		SHADER_PARAMETER(FUintVector2, CoreTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
+	/** The view's image on its core patch (ViewPatchCS), from ViewPatchBorder texels before the patch on each side. */
+	BEGIN_SHADER_PARAMETER_STRUCT(FViewPatchParameters, )
+		SHADER_PARAMETER(uint32, ViewPatchBorder)
+		SHADER_PARAMETER(FUintVector2, ViewPatchSize)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FViewPatchCS : public FBloomCS
+	{
+		DECLARE_GLOBAL_SHADER(FViewPatchCS);
+		SHADER_USE_PARAMETER_STRUCT(FViewPatchCS, FBloomCS);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FCorePatchParameters, Patch)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FViewPatchParameters, ViewPatch)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+			SHADER_PARAMETER_SAMPLER(SamplerState, CoreInputSampler)
+			SHADER_PARAMETER(FVector2f, CoreInputInvExtent)
+			SHADER_PARAMETER(FIntPoint, InputRectMin)
+			SHADER_PARAMETER(FUintVector2, RectSize)
+			SHADER_PARAMETER(FVector4f, ProjParams)
+			SHADER_PARAMETER(FMatrix44f, WorldDirToView)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, ViewPatchOutput)
+		END_SHADER_PARAMETER_STRUCT()
+	};
+	IMPLEMENT_GLOBAL_SHADER(FViewPatchCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "ViewPatchCS", SF_Compute);
+
 	/** The tiles of a view's patch one batch convolves, as their index in the patch, Y x CoreTiles.X + X. */
 	BEGIN_SHADER_PARAMETER_STRUCT(FCoreBatchParameters, )
 		SHADER_PARAMETER_ARRAY(FUintVector4, CoreBatchTiles, [CoreTilesPerBatch / 4])
@@ -565,13 +596,8 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FCorePatchParameters, Patch)
 			SHADER_PARAMETER_STRUCT_INCLUDE(FCoreBatchParameters, Batch)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-			SHADER_PARAMETER_SAMPLER(SamplerState, CoreInputSampler)
-			SHADER_PARAMETER(FVector2f, CoreInputInvExtent)
-			SHADER_PARAMETER(FIntPoint, InputRectMin)
-			SHADER_PARAMETER(FUintVector2, RectSize)
-			SHADER_PARAMETER(FVector4f, ProjParams)
-			SHADER_PARAMETER(FMatrix44f, WorldDirToView)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FViewPatchParameters, ViewPatch)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ViewPatchTexture)
 			SHADER_PARAMETER(uint32, GridSize)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, BoostFactorTexture)
 			SHADER_PARAMETER_SAMPLER(SamplerState, BoostFactorSampler)
@@ -579,6 +605,28 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		END_SHADER_PARAMETER_STRUCT()
 	};
 	IMPLEMENT_GLOBAL_SHADER(FCoreGatherCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "CoreGatherCS", SF_Compute);
+
+	class FCoreBlurGatherCS : public FCoreBatchCS
+	{
+		DECLARE_GLOBAL_SHADER(FCoreBlurGatherCS);
+		SHADER_USE_PARAMETER_STRUCT(FCoreBlurGatherCS, FCoreBatchCS);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FCorePatchParameters, Patch)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FCoreBatchParameters, Batch)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FViewPatchParameters, ViewPatch)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ViewPatchTexture)
+			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, PanoramaMap)
+			SHADER_PARAMETER_SAMPLER(SamplerState, PanoramaMapSampler)
+			SHADER_PARAMETER(uint32, CoreTexelsPerBlurTexel)
+			SHADER_PARAMETER(uint32, GridSize)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, BoostFactorTexture)
+			SHADER_PARAMETER_SAMPLER(SamplerState, BoostFactorSampler)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float2>, ComplexOutput)
+		END_SHADER_PARAMETER_STRUCT()
+	};
+	IMPLEMENT_GLOBAL_SHADER(FCoreBlurGatherCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "CoreBlurGatherCS", SF_Compute);
 
 	// The largest grid an FFT pass takes, which sizes its groupshared arrays: smaller ones leave room for more groups.
 	class FFFTSize : SHADER_PERMUTATION_SPARSE_INT("FFT_MAX_SIZE", 512, 2048);
@@ -626,6 +674,7 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FFFTParameters, FFT)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float2>, KernelSpectrum)
+			SHADER_PARAMETER(uint32, KernelSpectrumFirstSlice)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, KernelInfo)
 			SHADER_PARAMETER(float, DetailSigmaSq)
 			SHADER_PARAMETER(float, AddedSigmaSq)
@@ -660,6 +709,20 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 	};
 	IMPLEMENT_GLOBAL_SHADER(FCoreComposeCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "CoreComposeCS", SF_Compute);
 
+	class FCoreBlurComposeCS : public FCoreBatchCS
+	{
+		DECLARE_GLOBAL_SHADER(FCoreBlurComposeCS);
+		SHADER_USE_PARAMETER_STRUCT(FCoreBlurComposeCS, FCoreBatchCS);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FCorePatchParameters, Patch)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FCoreBatchParameters, Batch)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float2>, ComplexInput)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, CoreOutput)
+		END_SHADER_PARAMETER_STRUCT()
+	};
+	IMPLEMENT_GLOBAL_SHADER(FCoreBlurComposeCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "CoreBlurComposeCS", SF_Compute);
+
 	class FApplyConvolutionCS : public FBloomCS
 	{
 		DECLARE_GLOBAL_SHADER(FApplyConvolutionCS);
@@ -679,8 +742,11 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 			SHADER_PARAMETER_SAMPLER(SamplerState, GlareSampler)
 			SHADER_PARAMETER(uint32, FarGridSize)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, CoreTexture)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, CoreBlurTexture)
 			SHADER_PARAMETER_SAMPLER(SamplerState, CoreSampler)
 			SHADER_PARAMETER(FUintVector2, CoreSize)
+			SHADER_PARAMETER(float, CoreBlurTexelAngle)
+			SHADER_PARAMETER(FUintVector2, CoreBlurSize)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, KernelInfo)
 			SHADER_PARAMETER(float, ScatterIntensity)
 		END_SHADER_PARAMETER_STRUCT()
@@ -732,13 +798,15 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 
 	/**
 	 * Forward FFT of every column of every slice. With a kernel spectrum, the slices hold two images' half spectra, each
-	 * multiplied by the kernel's, blurred by a Gaussian of InAddedSigmaSq grid texels squared and transformed back; with a
-	 * detail variance, the slices are left with what a Gaussian of that variance takes out and transformed back.
+	 * multiplied by the kernel's (its color channels from slice InKernelFirstSlice on), blurred by a Gaussian of
+	 * InAddedSigmaSq grid texels squared and transformed back; with a detail variance, the slices are left with what a
+	 * Gaussian of that variance takes out and transformed back.
 	 */
-	static void AddFFTColumnsPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const int32 InGridSize, FRDGTextureRef InInput, FRDGTextureRef OutOutput, FRDGTextureRef InKernelSpectrum, FRDGBufferRef InKernelInfo, const float InDetailSigmaSq = 0.f, const float InAddedSigmaSq = 0.f)
+	static void AddFFTColumnsPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const int32 InGridSize, FRDGTextureRef InInput, FRDGTextureRef OutOutput, FRDGTextureRef InKernelSpectrum, FRDGBufferRef InKernelInfo, const float InDetailSigmaSq = 0.f, const float InAddedSigmaSq = 0.f, const int32 InKernelFirstSlice = 0)
 	{
 		FFFTColumnsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFFTColumnsCS::FParameters>();
 		PassParameters->AddedSigmaSq = InAddedSigmaSq;
+		PassParameters->KernelSpectrumFirstSlice = static_cast<uint32>(InKernelFirstSlice);
 		SetFFTParameters(GraphBuilder, InGridSize, InInput, OutOutput, PassParameters->FFT);
 		const int32 ColumnMode = InKernelSpectrum ? 1 : (InDetailSigmaSq > 0.f ? 2 : 0);
 		FFFTColumnsCS::FPermutationDomain Permutation;
@@ -772,19 +840,21 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		return KernelGrid;
 	}
 
-	/** Spectrum of a grid, one slice per color channel. */
+	/** Spectrum of each slice of a grid. */
 	static FRDGTextureRef AddSpectrumPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const int32 InGridSize, FRDGTextureRef InGrid)
 	{
-		FRDGTextureRef Rows = GraphBuilder.CreateTexture(GetComplexDesc(InGridSize, NumConvolutionChannels), TEXT("nDisplay.Bloom.ConvolutionKernelRows"));
+		const int32 NumSlices = InGrid->Desc.ArraySize;
+		FRDGTextureRef Rows = GraphBuilder.CreateTexture(GetComplexDesc(InGridSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionKernelRows"));
 		AddFFTRowsPass(GraphBuilder, ShaderMap, InGridSize, InGrid, Rows, false, 0, InGridSize);
-		FRDGTextureRef Spectrum = GraphBuilder.CreateTexture(GetComplexDesc(InGridSize, NumConvolutionChannels), TEXT("nDisplay.Bloom.ConvolutionKernelSpectrum"));
+		FRDGTextureRef Spectrum = GraphBuilder.CreateTexture(GetComplexDesc(InGridSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionKernelSpectrum"));
 		AddFFTColumnsPass(GraphBuilder, ShaderMap, InGridSize, Rows, Spectrum, nullptr, nullptr);
 		return Spectrum;
 	}
 
 	/**
-	 * Spectrum of the kernel's detail on a core tile: the kernel less its blur by a Gaussian of InDetailSigmaSq core texels
-	 * squared, the coarse grid's, within InCoreRadiusTexels of its center.
+	 * Spectra of the kernel on a core tile, split by a Gaussian of InDetailSigmaSq core texels squared, the coarse grid's
+	 * blur, both within InCoreRadiusTexels of its center: in slices 0 to 2 the detail, the kernel less its blurred copy; in
+	 * slices 3 to 5 the blurred copy.
 	 */
 	static FRDGTextureRef AddDetailSpectrumPasses(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTextureRef InKernelGrid, const float InDetailSigmaSq, const float InCoreRadiusTexels)
 	{
@@ -794,12 +864,13 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		AddFFTColumnsPass(GraphBuilder, ShaderMap, CoreFFTSize, Rows, Columns, nullptr, nullptr, InDetailSigmaSq);
 		AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Columns, Rows, true, 0, CoreFFTSize);
 
-		FRDGTextureRef Detail = GraphBuilder.CreateTexture(GetComplexDesc(CoreFFTSize, NumConvolutionChannels), TEXT("nDisplay.Bloom.ConvolutionDetail"));
+		FRDGTextureRef Detail = GraphBuilder.CreateTexture(GetComplexDesc(CoreFFTSize, 2 * NumConvolutionChannels), TEXT("nDisplay.Bloom.ConvolutionDetail"));
 		{
 			FCoreWindowCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreWindowCS::FParameters>();
 			PassParameters->GridSize = static_cast<uint32>(CoreFFTSize);
 			PassParameters->CoreRadius = InCoreRadiusTexels;
 			PassParameters->ComplexInput = Rows;
+			PassParameters->KernelGridTexture = InKernelGrid;
 			PassParameters->ComplexOutput = GraphBuilder.CreateUAV(Detail);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreWindow"), TShaderMapRef<FCoreWindowCS>(ShaderMap), PassParameters,
 				FComputeShaderUtils::GetGroupCount(FIntVector(CoreFFTSize, CoreFFTSize, NumConvolutionChannels), FIntVector(GroupSize, GroupSize, 1)));
@@ -1186,8 +1257,20 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddConvolutionPass_R
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("KernelSurvey"), TShaderMapRef<FKernelSurveyCS>(ShaderMap), PassParameters, FIntVector(1, 1, 1));
 		}
 
+		// The detail's spectrum on the core grid, and the blurred kernel's on the blur patch's grid in its place in slices 3 to 5.
 		CoreSpectrum = AddDetailSpectrumPasses(GraphBuilder, ShaderMap, AddKernelResizePass(GraphBuilder, ShaderMap, Kernel, KernelInfo, CoreFFTSize, CoreKernelTexels),
 			DetailSigmaSq, CoreRadius / CoreTexelAngle);
+		{
+			const float BlurTexelAngle = CoreTexelAngle * static_cast<float>(CoreTexelsPerBlurTexel);
+			FRDGTextureRef BlurSpectrum = AddDetailSpectrumPasses(GraphBuilder, ShaderMap,
+				AddKernelResizePass(GraphBuilder, ShaderMap, Kernel, KernelInfo, CoreFFTSize, static_cast<float>(KernelWidth) * BlurTexelAngle / KernelAngle),
+				DetailSigmaSq / FMath::Square(static_cast<float>(CoreTexelsPerBlurTexel)), CoreRadius / BlurTexelAngle);
+			FRHICopyTextureInfo CopyInfo;
+			CopyInfo.SourceSliceIndex = NumConvolutionChannels;
+			CopyInfo.DestSliceIndex = NumConvolutionChannels;
+			CopyInfo.NumSlices = NumConvolutionChannels;
+			AddCopyTexturePass(GraphBuilder, BlurSpectrum, CoreSpectrum, CopyInfo);
+		}
 		FarSpectrum = AddSpectrumPasses(GraphBuilder, ShaderMap, FarGridSize,
 			AddKernelResizePass(GraphBuilder, ShaderMap, Kernel, KernelInfo, FarGridSize, static_cast<float>(KernelWidth) * FarTexelAngle / KernelAngle));
 
@@ -1322,8 +1405,14 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddConvolutionPass_R
 	const FIntPoint CoreTiles(FMath::DivideAndRoundUp(PatchTexels.X, CoreTileTexels), FMath::DivideAndRoundUp(PatchTexels.Y, CoreTileTexels));
 	const int32 NumPatchTiles = CoreTiles.X * CoreTiles.Y;
 
+	// The view's image on the patch reaches as far past it as a tile of the core patch or of the blur patch reads.
+	const float BlurTexelAngle = CoreTexelAngle * static_cast<float>(CoreTexelsPerBlurTexel);
+	const int32 BlurTileBorder = FMath::CeilToInt(CoreRadius / BlurTexelAngle) + CoreTileTapMargin;
+	const int32 ViewPatchBorder = FMath::Max(CoreTileBorder, CoreTexelsPerBlurTexel * BlurTileBorder);
+
 	// The detail lands in one texture over the whole patch, which a pole in the view stretches around every longitude.
-	const bool bPatchFits = NumPatchTiles <= MaxCorePatchTiles && FMath::Max(CoreTiles.X, CoreTiles.Y) * CoreTileTexels <= static_cast<int32>(GetMax2DTextureDimension());
+	const bool bPatchFits = NumPatchTiles <= MaxCorePatchTiles
+		&& FMath::Max(CoreTiles.X, CoreTiles.Y) * CoreTileTexels + 2 * ViewPatchBorder <= static_cast<int32>(GetMax2DTextureDimension());
 
 	// The tiles the view sees inside, or within the read-back's reach of it: those with a point of the view's edges in
 	// them, or with a point of their own edges in the view.
@@ -1377,65 +1466,155 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddConvolutionPass_R
 	Patch.CoreTileBorder = static_cast<uint32>(CoreTileBorder);
 	Patch.CoreTiles = FUintVector2(static_cast<uint32>(CoreTiles.X), static_cast<uint32>(CoreTiles.Y));
 
-	// The detail from the view's own image, in FFT tiles that overlap by R.
+	// The view's detail, and the blurred glare within R the map is missing near its lights, which lag in the map while they
+	// brighten, both from the view's image on its patch.
 	FRDGTextureRef Core = GSystemTextures.GetBlackDummy(GraphBuilder);
 	FIntPoint CoreSize(1, 1);
+	FRDGTextureRef CoreBlur = GSystemTextures.GetBlackDummy(GraphBuilder);
+	FIntPoint CoreBlurSize(1, 1);
 	if (NumSeenTiles > 0 && NumSeenTiles <= MaxCoreTiles)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Core %d of %dx%d tiles", NumSeenTiles, CoreTiles.X, CoreTiles.Y);
 		CoreSize = CoreTiles * CoreTileTexels;
-		Core = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CoreSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("nDisplay.Bloom.ConvolutionCore"));
-		FRDGTextureUAVRef CoreUAV = GraphBuilder.CreateUAV(Core);
-		if (NumSeenTiles < NumPatchTiles)
+
+		FViewPatchParameters ViewPatch;
+		const FIntPoint ViewPatchSize = CoreSize + FIntPoint(2 * ViewPatchBorder);
+		ViewPatch.ViewPatchBorder = static_cast<uint32>(ViewPatchBorder);
+		ViewPatch.ViewPatchSize = FUintVector2(static_cast<uint32>(ViewPatchSize.X), static_cast<uint32>(ViewPatchSize.Y));
+		FRDGTextureRef ViewPatchTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(ViewPatchSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("nDisplay.Bloom.ConvolutionViewPatch"));
 		{
-			AddClearUAVPass(GraphBuilder, CoreUAV, 0.f);
+			FViewPatchCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FViewPatchCS::FParameters>();
+			PassParameters->Patch = Patch;
+			PassParameters->ViewPatch = ViewPatch;
+			PassParameters->InputTexture = SceneColor.Texture;
+			PassParameters->CoreInputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+			PassParameters->CoreInputInvExtent = FVector2f(1.f / static_cast<float>(SceneColor.Texture->Desc.Extent.X), 1.f / static_cast<float>(SceneColor.Texture->Desc.Extent.Y));
+			PassParameters->InputRectMin = Rect.Min;
+			PassParameters->RectSize = FUintVector2(static_cast<uint32>(RectSize.X), static_cast<uint32>(RectSize.Y));
+			PassParameters->ProjParams = ProjParams;
+			PassParameters->WorldDirToView = FMatrix44f(WorldDirToView);
+			PassParameters->ViewPatchOutput = GraphBuilder.CreateUAV(ViewPatchTexture);
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ViewPatch %dx%d", ViewPatchSize.X, ViewPatchSize.Y), TShaderMapRef<FViewPatchCS>(ShaderMap), PassParameters,
+				FComputeShaderUtils::GetGroupCount(ViewPatchSize, GroupSize));
 		}
 
-		for (int32 FirstTile = 0; FirstTile < NumSeenTiles; FirstTile += CoreTilesPerBatch)
-		{
-			FCoreBatchParameters Batch;
-			const int32 NumBatchTiles = FMath::Min(CoreTilesPerBatch, NumSeenTiles - FirstTile);
-			Batch.CoreBatchTileCount = static_cast<uint32>(NumBatchTiles);
-			for (int32 Index = 0; Index < CoreTilesPerBatch; ++Index)
-			{
-				Batch.CoreBatchTiles[Index / 4][Index % 4] = Index < NumBatchTiles ? SeenTiles[FirstTile + Index] : 0u;
-			}
-			const int32 NumSlices = GetNumImagePairs(NumBatchTiles * NumConvolutionChannels);
+		// The blur patch: coarser texels over the same directions.
+		const int32 BlurTileTexels = CoreFFTSize - 2 * BlurTileBorder;
+		const FIntPoint BlurPatchTexels(FMath::CeilToInt((PatchMax.X - PatchMin.X) / BlurTexelAngle) + 1, FMath::CeilToInt((PatchMax.Y - PatchMin.Y) / BlurTexelAngle) + 1);
+		const FIntPoint BlurTiles(FMath::DivideAndRoundUp(BlurPatchTexels.X, BlurTileTexels), FMath::DivideAndRoundUp(BlurPatchTexels.Y, BlurTileTexels));
+		const int32 NumBlurTiles = BlurTiles.X * BlurTiles.Y;
+		FCorePatchParameters BlurPatch = Patch;
+		BlurPatch.CoreTexelAngle = BlurTexelAngle;
+		BlurPatch.CoreTileTexels = static_cast<uint32>(BlurTileTexels);
+		BlurPatch.CoreTileBorder = static_cast<uint32>(BlurTileBorder);
+		BlurPatch.CoreTiles = FUintVector2(static_cast<uint32>(BlurTiles.X), static_cast<uint32>(BlurTiles.Y));
+		CoreBlurSize = BlurTiles * BlurTileTexels;
+		FRDGTextureRef Map = RegisterExternalTexture(GraphBuilder, InParameters.MapCube, TEXT("nDisplay.Bloom.ReceivedMap"));
 
-			FRDGTextureRef Tiles = GraphBuilder.CreateTexture(GetComplexDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreTiles"));
+		// The view's image and the map within the view, blurred alike on the blur patch: the first less the second.
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "CoreBlur %dx%d tiles", BlurTiles.X, BlurTiles.Y);
+			CoreBlur = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CoreBlurSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("nDisplay.Bloom.ConvolutionCoreBlur"));
+			FRDGTextureUAVRef CoreBlurUAV = GraphBuilder.CreateUAV(CoreBlur);
+
+			for (int32 FirstTile = 0; FirstTile < NumBlurTiles; FirstTile += CoreTilesPerBatch)
 			{
-				FCoreGatherCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreGatherCS::FParameters>();
+				FCoreBatchParameters Batch;
+				const int32 NumBatchTiles = FMath::Min(CoreTilesPerBatch, NumBlurTiles - FirstTile);
+				Batch.CoreBatchTileCount = static_cast<uint32>(NumBatchTiles);
+				for (int32 Index = 0; Index < CoreTilesPerBatch; ++Index)
+				{
+					Batch.CoreBatchTiles[Index / 4][Index % 4] = Index < NumBatchTiles ? static_cast<uint32>(FirstTile + Index) : 0u;
+				}
+				const int32 NumSlices = GetNumImagePairs(NumBatchTiles * 2 * NumConvolutionChannels);
+
+				FRDGTextureRef Tiles = GraphBuilder.CreateTexture(GetComplexDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreBlurTiles"));
+				{
+					FCoreBlurGatherCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreBlurGatherCS::FParameters>();
+					PassParameters->View = View.ViewUniformBuffer;
+					PassParameters->Patch = BlurPatch;
+					PassParameters->Batch = Batch;
+					PassParameters->ViewPatch = ViewPatch;
+					PassParameters->ViewPatchTexture = ViewPatchTexture;
+					PassParameters->PanoramaMap = Map;
+					PassParameters->PanoramaMapSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+					PassParameters->CoreTexelsPerBlurTexel = static_cast<uint32>(CoreTexelsPerBlurTexel);
+					PassParameters->GridSize = static_cast<uint32>(CoreFFTSize);
+					PassParameters->BoostFactorTexture = BoostFactor;
+					PassParameters->BoostFactorSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
+					PassParameters->ComplexOutput = GraphBuilder.CreateUAV(Tiles);
+					FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreBlurGather %d tiles", NumBatchTiles), TShaderMapRef<FCoreBlurGatherCS>(ShaderMap), PassParameters,
+						FComputeShaderUtils::GetGroupCount(FIntVector(CoreFFTSize, CoreFFTSize, NumBatchTiles), FIntVector(GroupSize, GroupSize, 1)));
+				}
+
+				FRDGTextureRef Rows = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreBlurRows"));
+				AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Tiles, Rows, false, 0, CoreFFTSize, true);
+				FRDGTextureRef Columns = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreBlurColumns"));
+				AddFFTColumnsPass(GraphBuilder, ShaderMap, CoreFFTSize, Rows, Columns, CoreSpectrum, KernelInfo, 0.f, 0.f, NumConvolutionChannels);
+				AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Columns, Tiles, true, BlurTileBorder, BlurTileTexels, true);
+
+				FCoreBlurComposeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreBlurComposeCS::FParameters>();
+				PassParameters->Patch = BlurPatch;
+				PassParameters->Batch = Batch;
+				PassParameters->ComplexInput = Tiles;
+				PassParameters->CoreOutput = CoreBlurUAV;
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreBlurCompose %d tiles", NumBatchTiles), TShaderMapRef<FCoreBlurComposeCS>(ShaderMap), PassParameters,
+					FComputeShaderUtils::GetGroupCount(FIntVector(BlurTileTexels, BlurTileTexels, NumBatchTiles), FIntVector(GroupSize, GroupSize, 1)));
+			}
+		}
+
+		// The detail, in FFT tiles that overlap by R.
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Core %d of %dx%d tiles", NumSeenTiles, CoreTiles.X, CoreTiles.Y);
+			Core = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CoreSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("nDisplay.Bloom.ConvolutionCore"));
+			FRDGTextureUAVRef CoreUAV = GraphBuilder.CreateUAV(Core);
+			if (NumSeenTiles < NumPatchTiles)
+			{
+				AddClearUAVPass(GraphBuilder, CoreUAV, 0.f);
+			}
+
+			for (int32 FirstTile = 0; FirstTile < NumSeenTiles; FirstTile += CoreTilesPerBatch)
+			{
+				FCoreBatchParameters Batch;
+				const int32 NumBatchTiles = FMath::Min(CoreTilesPerBatch, NumSeenTiles - FirstTile);
+				Batch.CoreBatchTileCount = static_cast<uint32>(NumBatchTiles);
+				for (int32 Index = 0; Index < CoreTilesPerBatch; ++Index)
+				{
+					Batch.CoreBatchTiles[Index / 4][Index % 4] = Index < NumBatchTiles ? SeenTiles[FirstTile + Index] : 0u;
+				}
+				const int32 NumSlices = GetNumImagePairs(NumBatchTiles * NumConvolutionChannels);
+
+				FRDGTextureRef Tiles = GraphBuilder.CreateTexture(GetComplexDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreTiles"));
+				{
+					FCoreGatherCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreGatherCS::FParameters>();
+					PassParameters->Patch = Patch;
+					PassParameters->Batch = Batch;
+					PassParameters->ViewPatch = ViewPatch;
+					PassParameters->ViewPatchTexture = ViewPatchTexture;
+					PassParameters->GridSize = static_cast<uint32>(CoreFFTSize);
+					PassParameters->BoostFactorTexture = BoostFactor;
+					PassParameters->BoostFactorSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
+					PassParameters->ComplexOutput = GraphBuilder.CreateUAV(Tiles);
+					FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreGather %d tiles", NumBatchTiles), TShaderMapRef<FCoreGatherCS>(ShaderMap), PassParameters,
+						FComputeShaderUtils::GetGroupCount(FIntVector(CoreFFTSize, CoreFFTSize, FMath::DivideAndRoundUp(NumBatchTiles, 2)), FIntVector(GroupSize, GroupSize, 1)));
+				}
+
+				FRDGTextureRef Rows = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreRows"));
+				AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Tiles, Rows, false, 0, CoreFFTSize, true);
+				FRDGTextureRef Columns = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreColumns"));
+				AddFFTColumnsPass(GraphBuilder, ShaderMap, CoreFFTSize, Rows, Columns, CoreSpectrum, KernelInfo);
+				AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Columns, Tiles, true, CoreTileBorder, CoreTileTexels, true);
+
+				FCoreComposeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreComposeCS::FParameters>();
 				PassParameters->Patch = Patch;
 				PassParameters->Batch = Batch;
-				PassParameters->InputTexture = SceneColor.Texture;
-				PassParameters->CoreInputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-				PassParameters->CoreInputInvExtent = FVector2f(1.f / static_cast<float>(SceneColor.Texture->Desc.Extent.X), 1.f / static_cast<float>(SceneColor.Texture->Desc.Extent.Y));
-				PassParameters->InputRectMin = Rect.Min;
-				PassParameters->RectSize = FUintVector2(static_cast<uint32>(RectSize.X), static_cast<uint32>(RectSize.Y));
-				PassParameters->ProjParams = ProjParams;
-				PassParameters->WorldDirToView = FMatrix44f(WorldDirToView);
-				PassParameters->GridSize = static_cast<uint32>(CoreFFTSize);
-				PassParameters->BoostFactorTexture = BoostFactor;
-				PassParameters->BoostFactorSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
-				PassParameters->ComplexOutput = GraphBuilder.CreateUAV(Tiles);
-				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreGather %d tiles", NumBatchTiles), TShaderMapRef<FCoreGatherCS>(ShaderMap), PassParameters,
-					FComputeShaderUtils::GetGroupCount(FIntVector(CoreFFTSize, CoreFFTSize, FMath::DivideAndRoundUp(NumBatchTiles, 2)), FIntVector(GroupSize, GroupSize, 1)));
+				PassParameters->ComplexInput = Tiles;
+				PassParameters->CoreOutput = CoreUAV;
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreCompose %d tiles", NumBatchTiles), TShaderMapRef<FCoreComposeCS>(ShaderMap), PassParameters,
+					FComputeShaderUtils::GetGroupCount(FIntVector(CoreTileTexels, CoreTileTexels, NumBatchTiles), FIntVector(GroupSize, GroupSize, 1)));
 			}
-
-			FRDGTextureRef Rows = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreRows"));
-			AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Tiles, Rows, false, 0, CoreFFTSize, true);
-			FRDGTextureRef Columns = GraphBuilder.CreateTexture(GetHalfSpectraDesc(CoreFFTSize, NumSlices), TEXT("nDisplay.Bloom.ConvolutionCoreColumns"));
-			AddFFTColumnsPass(GraphBuilder, ShaderMap, CoreFFTSize, Rows, Columns, CoreSpectrum, KernelInfo);
-			AddFFTRowsPass(GraphBuilder, ShaderMap, CoreFFTSize, Columns, Tiles, true, CoreTileBorder, CoreTileTexels, true);
-
-			FCoreComposeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoreComposeCS::FParameters>();
-			PassParameters->Patch = Patch;
-			PassParameters->Batch = Batch;
-			PassParameters->ComplexInput = Tiles;
-			PassParameters->CoreOutput = CoreUAV;
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("CoreCompose %d tiles", NumBatchTiles), TShaderMapRef<FCoreComposeCS>(ShaderMap), PassParameters,
-				FComputeShaderUtils::GetGroupCount(FIntVector(CoreTileTexels, CoreTileTexels, NumBatchTiles), FIntVector(GroupSize, GroupSize, 1)));
 		}
 	}
 
@@ -1457,6 +1636,9 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddConvolutionPass_R
 		PassParameters->GlareSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->FarGridSize = static_cast<uint32>(FarGridSize);
 		PassParameters->CoreTexture = Core;
+		PassParameters->CoreBlurTexture = CoreBlur;
+		PassParameters->CoreBlurTexelAngle = BlurTexelAngle;
+		PassParameters->CoreBlurSize = FUintVector2(static_cast<uint32>(CoreBlurSize.X), static_cast<uint32>(CoreBlurSize.Y));
 		PassParameters->CoreSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->CoreSize = FUintVector2(static_cast<uint32>(CoreSize.X), static_cast<uint32>(CoreSize.Y));
 		PassParameters->KernelInfo = GraphBuilder.CreateSRV(KernelInfo);

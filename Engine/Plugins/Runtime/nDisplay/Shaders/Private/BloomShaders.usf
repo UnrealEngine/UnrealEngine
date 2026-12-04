@@ -781,6 +781,7 @@ float AddedSigmaSq;
 
 // CoreWindowCS
 float CoreRadius; // R, in grid texels.
+Texture2DArray<float2> KernelGridTexture; // The kernel on the core grid (KernelResizeCS), one slice per color channel.
 
 // KernelResizeCS, CoreWindowCS: one slice per color channel. PanoramaCS, CoreGatherCS: two images per slice. The FFT
 // passes: either.
@@ -807,6 +808,7 @@ uint FFTInverse;
 uint FFTLineOffset;
 Texture2DArray<float2> ComplexInput;
 Texture2DArray<float2> KernelSpectrum;
+uint KernelSpectrumFirstSlice; // FFTColumnsCS with COLUMN_MODE 1: the kernel spectrum's slice for the first color channel.
 
 // PackGlareCS
 RWTexture2D<float4> GlareOutput;
@@ -831,12 +833,24 @@ uint GetBatchTile(uint Index)
 }
 #endif
 
-// CoreGatherCS
+// ViewPatchCS
 float4x4 WorldDirToView;
 SamplerState CoreInputSampler;
 float2 CoreInputInvExtent;
+RWTexture2D<float4> ViewPatchOutput;
 
-// CoreComposeCS
+// ViewPatchCS writes, and CoreGatherCS and CoreBlurGatherCS read, the view's image on its core patch, from ViewPatchBorder
+// texels before the patch on each side: each texel the view's average over its whole footprint, black where the view
+// doesn't see, with the share of it the view sees in alpha.
+Texture2D<float4> ViewPatchTexture;
+uint ViewPatchBorder;
+uint2 ViewPatchSize;
+
+// CoreBlurGatherCS: texels of the core patch on each side of a texel of the blur patch, which starts where the core patch
+// does.
+uint CoreTexelsPerBlurTexel;
+
+// CoreComposeCS, CoreBlurComposeCS
 RWTexture2D<float4> CoreOutput;
 
 // ApplyConvolutionCS
@@ -844,6 +858,9 @@ Texture2D<float4> GlareTexture; // The coarse glare (PackGlareCS), without pre-e
 SamplerState GlareSampler;
 uint FarGridSize;
 Texture2D<float4> CoreTexture; // The view's detail, pre-exposed and signed.
+Texture2D<float4> CoreBlurTexture; // On the blur patch: the view's blurred glare within R less the map's, signed (CoreBlurComposeCS).
+float CoreBlurTexelAngle; // Radians per texel of the blur patch, which starts where the detail's patch does.
+uint2 CoreBlurSize;
 SamplerState CoreSampler;
 uint2 CoreSize;
 float ScatterIntensity; // Scatter Dispersion x Intensity x Convolution Intensity
@@ -1090,40 +1107,157 @@ void PanoramaCS(uint2 GridTexel : SV_DispatchThreadID)
 	ComplexOutput[uint3(GridTexel, 1)] = float2(Color.b, 0.0);
 }
 
-#ifdef CORE_TILES_PER_BATCH
+// Samples a texel of the view's patch takes on each side at most, and the most view pixels between two of them along
+// either side: about one a pixel, so a light smaller than a texel counts the same wherever it lands in it.
+#define VIEW_PATCH_MAX_SAMPLES 32u
+#define VIEW_PATCH_SAMPLE_PIXELS 1.0
+
+/** The direction at a point of the view's patch, in texels from its top left corner. */
+float3 CorePatchDirection(float2 Position)
+{
+	return LongitudeLatitudeDirection(CoreCenterLongitude + CoreOrigin.x + Position.x * CoreTexelAngle, CoreOrigin.y - Position.y * CoreTexelAngle);
+}
+
+/** Where a direction lands on the view's image, in pixels. False behind the view. */
+bool GetViewPixel(float3 Direction, out float2 OutPixel)
+{
+	const float3 ViewDirection = mul(Direction, (float3x3)WorldDirToView);
+	OutPixel = 0.0;
+	if (ViewDirection.z <= 0.0)
+	{
+		return false;
+	}
+	const float2 NDC = ViewDirection.xy / ViewDirection.z * ProjParams.xy + ProjParams.zw;
+	OutPixel = float2(InputRectMin) + (NDC * float2(0.5, -0.5) + 0.5) * float2(RectSize);
+	return true;
+}
+
 /**
- * The view's image at a texel of a tile of its core patch, averaged over four points, black past the view's edges, with
- * the boost the coarse glare gave the light there.
+ * The view's image on its patch, each texel the average over its footprint on the image, sampled about once a pixel, and
+ * in alpha the share of it inside the view. Both the core patch and the blur patch read it, so the detail and the blurred
+ * glare it is weighed against hold the same light.
  */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ViewPatchCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= ViewPatchSize))
+	{
+		return;
+	}
+
+	const float2 Center = float2(DispatchThreadId) - float(ViewPatchBorder) + 0.5;
+	const float2 RectMin = float2(InputRectMin);
+	const float2 RectMax = float2(InputRectMin) + float2(RectSize);
+
+	// The footprint from the middles of the texel's sides. A texel with one of them behind the view is far outside it, and
+	// takes four samples.
+	uint2 Samples = 2u;
+	float2 Left, Right, Top, Bottom;
+	if (GetViewPixel(CorePatchDirection(Center - float2(0.5, 0.0)), Left) && GetViewPixel(CorePatchDirection(Center + float2(0.5, 0.0)), Right)
+		&& GetViewPixel(CorePatchDirection(Center - float2(0.0, 0.5)), Top) && GetViewPixel(CorePatchDirection(Center + float2(0.0, 0.5)), Bottom))
+	{
+		const float2 AlongX = Right - Left;
+		const float2 AlongY = Bottom - Top;
+		const float2 Middle = 0.25 * (Left + Right + Top + Bottom);
+		const float2 Reach = 0.5 * (abs(AlongX) + abs(AlongY)) + 1.0;
+		if (any(Middle + Reach < RectMin) || any(Middle - Reach > RectMax))
+		{
+			ViewPatchOutput[DispatchThreadId] = 0.0;
+			return;
+		}
+		Samples = clamp(uint2(ceil(float2(length(AlongX), length(AlongY)) / VIEW_PATCH_SAMPLE_PIXELS)), 1u, VIEW_PATCH_MAX_SAMPLES);
+	}
+
+	float3 Color = 0.0;
+	uint NumSeen = 0;
+	for (uint SampleY = 0; SampleY < Samples.y; ++SampleY)
+	{
+		for (uint SampleX = 0; SampleX < Samples.x; ++SampleX)
+		{
+			float2 Pixel;
+			if (GetViewPixel(CorePatchDirection(Center - 0.5 + (float2(SampleX, SampleY) + 0.5) / float2(Samples)), Pixel) && all(Pixel >= RectMin) && all(Pixel <= RectMax))
+			{
+				Color += InputTexture.SampleLevel(CoreInputSampler, clamp(Pixel, RectMin + 0.5, RectMax - 0.5) * CoreInputInvExtent, 0).rgb;
+				++NumSeen;
+			}
+		}
+	}
+	const float InvNumSamples = 1.0 / float(Samples.x * Samples.y);
+	ViewPatchOutput[DispatchThreadId] = float4(ClampToHalfFloatRange(Color * InvNumSamples), float(NumSeen) * InvNumSamples);
+}
+
+/** The view's patch (ViewPatchCS) at a texel of the core patch, black past its edges. */
+float4 LoadViewPatch(int2 CoreTexel)
+{
+	const int2 Texel = CoreTexel + int(ViewPatchBorder);
+	return all(Texel >= 0) && all(Texel < int2(ViewPatchSize)) ? ViewPatchTexture.Load(int3(Texel, 0)) : 0.0;
+}
+
+/** The boost the coarse glare gave the light at a direction. The factors lie on the grid as its rows do, latitudes 180 to -180 degrees. */
+float GetBoostFactor(float Longitude, float Latitude)
+{
+	return BoostFactorTexture.SampleLevel(BoostFactorSampler, float2(Longitude + BLOOM_PI, BLOOM_PI - Latitude) / (2.0 * BLOOM_PI), 0);
+}
+
+#ifdef CORE_TILES_PER_BATCH
+/** The view's image at a texel of a tile of its core patch (ViewPatchCS), with the boost the coarse glare gave the light there. */
 float3 GatherCoreTexel(uint Tile, uint2 TileTexel)
 {
 	const int2 PatchTexel = int2(Tile % CoreTiles.x, Tile / CoreTiles.x) * int(CoreTileTexels) - int(CoreTileBorder) + int2(TileTexel);
-	const float2 RectMin = float2(InputRectMin) + 0.5;
-	const float2 RectMax = float2(InputRectMin) + float2(RectSize) - 0.5;
+	const float Longitude = CoreCenterLongitude + CoreOrigin.x + (float(PatchTexel.x) + 0.5) * CoreTexelAngle;
+	const float Latitude = CoreOrigin.y - (float(PatchTexel.y) + 0.5) * CoreTexelAngle;
+	return ClampToHalfFloatRange(LoadViewPatch(PatchTexel).rgb * GetBoostFactor(Longitude, Latitude));
+}
 
-	float3 Color = 0.0;
-	UNROLL
-	for (uint Sample = 0; Sample < 4; ++Sample)
+/**
+ * The view's image and the map at a texel of a tile of its blur patch (the patch parameters at its texel): the view's
+ * patch averaged over the core texels in it, and the map at their centers as much as the view sees them, both pre-exposed
+ * with the boost the coarse glare gave the light at each.
+ */
+void GatherCoreBlurTexel(uint Tile, uint2 TileTexel, out float3 OutViewColor, out float3 OutMapColor)
+{
+	const int2 PatchTexel = int2(Tile % CoreTiles.x, Tile / CoreTiles.x) * int(CoreTileTexels) - int(CoreTileBorder) + int2(TileTexel);
+	const float CoreTexelAngleHere = CoreTexelAngle / float(CoreTexelsPerBlurTexel);
+
+	OutViewColor = 0.0;
+	OutMapColor = 0.0;
+	for (uint Y = 0; Y < CoreTexelsPerBlurTexel; ++Y)
 	{
-		const float2 Position = float2(PatchTexel) + 0.25 + 0.5 * float2(Sample & 1u, Sample >> 1u);
-		const float3 Direction = LongitudeLatitudeDirection(CoreCenterLongitude + CoreOrigin.x + Position.x * CoreTexelAngle, CoreOrigin.y - Position.y * CoreTexelAngle);
-		const float3 ViewDirection = mul(Direction, (float3x3)WorldDirToView);
-		if (ViewDirection.z > 0.0)
+		for (uint X = 0; X < CoreTexelsPerBlurTexel; ++X)
 		{
-			const float2 NDC = ViewDirection.xy / ViewDirection.z * ProjParams.xy + ProjParams.zw;
-			const float2 Pixel = float2(InputRectMin) + (NDC * float2(0.5, -0.5) + 0.5) * float2(RectSize);
-			if (all(Pixel >= float2(InputRectMin)) && all(Pixel <= float2(InputRectMin) + float2(RectSize)))
+			const int2 CoreTexel = PatchTexel * int(CoreTexelsPerBlurTexel) + int2(X, Y);
+			const float4 Seen = LoadViewPatch(CoreTexel);
+			if (Seen.a > 0.0)
 			{
-				Color += InputTexture.SampleLevel(CoreInputSampler, clamp(Pixel, RectMin, RectMax) * CoreInputInvExtent, 0).rgb;
+				const float Longitude = CoreCenterLongitude + CoreOrigin.x + (float(CoreTexel.x) + 0.5) * CoreTexelAngleHere;
+				const float Latitude = CoreOrigin.y - (float(CoreTexel.y) + 0.5) * CoreTexelAngleHere;
+				const float Boost = GetBoostFactor(Longitude, Latitude);
+				OutViewColor += Seen.rgb * Boost;
+				OutMapColor += PanoramaMap.SampleLevel(PanoramaMapSampler, LongitudeLatitudeDirection(Longitude, Latitude), 0).rgb * (Seen.a * Boost);
 			}
 		}
 	}
 
-	// The boost factors lie on the grid as its rows do, latitudes 180 to -180 degrees.
-	const float Longitude = CoreCenterLongitude + CoreOrigin.x + (float(PatchTexel.x) + 0.5) * CoreTexelAngle;
-	const float Latitude = CoreOrigin.y - (float(PatchTexel.y) + 0.5) * CoreTexelAngle;
-	const float2 FactorUV = float2(Longitude + BLOOM_PI, BLOOM_PI - Latitude) / (2.0 * BLOOM_PI);
-	return ClampToHalfFloatRange(0.25 * Color * BoostFactorTexture.SampleLevel(BoostFactorSampler, FactorUV, 0));
+	const float Scale = 1.0 / float(CoreTexelsPerBlurTexel * CoreTexelsPerBlurTexel);
+	OutViewColor = ClampToHalfFloatRange(OutViewColor * Scale);
+	OutMapColor = ClampToHalfFloatRange(OutMapColor * (Scale * View.PreExposure));
+}
+
+/** A batch's tiles of the view's blur patch, one per thread: the view's three images, then the map's, fill three slices. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CoreBlurGatherCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= GridSize) || DispatchThreadId.z >= CoreBatchTileCount)
+	{
+		return;
+	}
+
+	float3 ViewColor, MapColor;
+	GatherCoreBlurTexel(GetBatchTile(DispatchThreadId.z), DispatchThreadId.xy, ViewColor, MapColor);
+	const uint Slice = 3u * DispatchThreadId.z;
+	ComplexOutput[uint3(DispatchThreadId.xy, Slice)] = ViewColor.rg;
+	ComplexOutput[uint3(DispatchThreadId.xy, Slice + 1u)] = float2(ViewColor.b, MapColor.r);
+	ComplexOutput[uint3(DispatchThreadId.xy, Slice + 2u)] = MapColor.gb;
 }
 
 /** A batch's tiles of the view's core patch, two per thread: their six images fill three slices. */
@@ -1294,7 +1428,7 @@ void FFTColumnsCS(uint ThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		const float FrequencySq = ColumnFrequency * ColumnFrequency + RowFrequency * RowFrequency;
 #if COLUMN_MODE == 1
 		const float Blur = exp(-2.0 * BLOOM_PI * BLOOM_PI * AddedSigmaSq * FrequencySq);
-		Values[Slot] = Y < GridSize ? ComplexMultiply(Value, KernelSpectrum[uint3(Frequency, Y, Channel)]) * (Scale * Blur) : 0.0;
+		Values[Slot] = Y < GridSize ? ComplexMultiply(Value, KernelSpectrum[uint3(Frequency, Y, KernelSpectrumFirstSlice + Channel)]) * (Scale * Blur) : 0.0;
 #else
 		const float Detail = 1.0 - exp(-2.0 * BLOOM_PI * BLOOM_PI * DetailSigmaSq * FrequencySq);
 		Values[Slot] = Y < GridSize ? Value * Detail : 0.0;
@@ -1326,7 +1460,10 @@ float CoreWindow(float Radius)
 	return Radius <= 0.6 * CoreRadius ? 1.0 : (Radius >= CoreRadius ? 0.0 : 0.5 - 0.5 * cos(BLOOM_PI * (CoreRadius - Radius) / (0.4 * CoreRadius)));
 }
 
-/** The kernel's detail, back from the FFT unscaled, within R of its center, ready to transform again. */
+/**
+ * The kernel's detail, back from the FFT unscaled, and the rest of the kernel, its blurred copy, both within R of its
+ * center, ready to transform again: the detail in the first CONVOLUTION_CHANNELS slices, the blurred kernel in the next.
+ */
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void CoreWindowCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -1335,8 +1472,10 @@ void CoreWindowCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	const float Window = CoreWindow(length(float2(WrappedOffset(DispatchThreadId.xy)))) / (float(GridSize) * float(GridSize));
-	ComplexOutput[DispatchThreadId] = float2(ComplexInput[DispatchThreadId].x * Window, 0.0);
+	const float Window = CoreWindow(length(float2(WrappedOffset(DispatchThreadId.xy))));
+	const float Detail = ComplexInput[DispatchThreadId].x / (float(GridSize) * float(GridSize));
+	ComplexOutput[DispatchThreadId] = float2(Detail * Window, 0.0);
+	ComplexOutput[DispatchThreadId + uint3(0, 0, CONVOLUTION_CHANNELS)] = float2((KernelGridTexture[DispatchThreadId].x - Detail) * Window, 0.0);
 }
 
 /**
@@ -1377,6 +1516,30 @@ void CoreComposeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 	const uint Tile = GetBatchTile(DispatchThreadId.z);
 	CoreOutput[uint2(Tile % CoreTiles.x, Tile / CoreTiles.x) * CoreTileTexels + DispatchThreadId.xy] = float4(clamp(Core, -65504.0, 65504.0), 0.0);
+}
+
+/** The view's blurred glare less the map's inside each of a batch's tiles (CoreBlurGatherCS's images), into one image over the blur patch. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CoreBlurComposeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= CoreTileTexels) || DispatchThreadId.z >= CoreBatchTileCount)
+	{
+		return;
+	}
+
+	const uint2 TileTexel = DispatchThreadId.xy + CoreTileBorder;
+	float3 Missing;
+	UNROLL
+	for (uint Channel = 0; Channel < CONVOLUTION_CHANNELS; ++Channel)
+	{
+		const uint ViewImage = 2u * CONVOLUTION_CHANNELS * DispatchThreadId.z + Channel;
+		const uint MapImage = ViewImage + CONVOLUTION_CHANNELS;
+		const float2 ViewPair = ComplexInput[uint3(TileTexel, ViewImage / 2u)];
+		const float2 MapPair = ComplexInput[uint3(TileTexel, MapImage / 2u)];
+		Missing[Channel] = ((ViewImage & 1u) != 0 ? ViewPair.y : ViewPair.x) - ((MapImage & 1u) != 0 ? MapPair.y : MapPair.x);
+	}
+	const uint Tile = GetBatchTile(DispatchThreadId.z);
+	CoreOutput[uint2(Tile % CoreTiles.x, Tile / CoreTiles.x) * CoreTileTexels + DispatchThreadId.xy] = float4(clamp(Missing, -65504.0, 65504.0), 0.0);
 }
 #endif
 
@@ -1423,11 +1586,15 @@ void ApplyConvolutionCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	float RelativeLongitude = Longitude - CoreCenterLongitude;
 	RelativeLongitude -= 2.0 * BLOOM_PI * round(RelativeLongitude / (2.0 * BLOOM_PI));
 	const float2 CorePosition = float2(RelativeLongitude - CoreOrigin.x, CoreOrigin.y - Latitude) / CoreTexelAngle - 0.5;
-	Glare += SampleBSpline(CoreTexture, CoreSampler, CorePosition, float2(CoreSize));
+	const float3 Detail = SampleBSpline(CoreTexture, CoreSampler, CorePosition, float2(CoreSize));
 
-	// The detail takes away part of the coarse glare around a light; where the view holds more of a light than the map,
-	// it can take away more than is there.
-	Glare = max(Glare, 0.0);
+	// The detail turns the view's own blurred glare within R into its sharp glare, and the coarse glare holds the map's. The
+	// map's anti-aliasing takes a few frames to follow a change, so while a light brightens the map holds less of it, and the
+	// detail would take away more than the coarse glare has there: a dark ring. So the blurred glare within R the map is
+	// missing is added back. Wherever the map holds at least the view's light, nothing is added and the sum is as before.
+	const float2 BlurPosition = float2(RelativeLongitude - CoreOrigin.x, CoreOrigin.y - Latitude) / CoreBlurTexelAngle - 0.5;
+	const float3 Missing = max(SampleBSpline(CoreBlurTexture, CoreSampler, BlurPosition, float2(CoreBlurSize)), 0.0);
+	Glare = max(Glare + Detail + Missing, 0.0);
 
 	float3 SceneScale, GlareScale;
 	ConvolutionScales(SceneScale, GlareScale);
