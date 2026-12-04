@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Dom/JsonObject.h"
@@ -855,9 +856,79 @@ namespace UE::ToolsetRegistry
 						TEXT("GIsRunningUnattendedScript is set while the tool executes"),
 						Probe->bUnattendedScriptDuringExecution.GetValue());
 				}
+				// The probe completes before ExecuteTool returns, so the flag is restored at release.
 				TestEqual(
 					TEXT("GIsRunningUnattendedScript restored after completion"),
 					GIsRunningUnattendedScript, OriginalValue);
+			});
+
+			It("leaves GIsRunningUnattendedScript at its previous value when a call starts inside another "
+				"owner's scope and completes after that scope ends", [this]()
+			{
+				if (GIsRunningUnattendedScript)
+				{
+					AddInfo(TEXT("Test skipped: GIsRunningUnattendedScript is already set by another owner."));
+					return;
+				}
+
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(Fake);
+				TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise =
+					Fake->AddFakeToolCall(TEXT("Deferred"));
+
+				TFuture<TValueOrError<FString, FString>> Future;
+				{
+					// Another owner's scope, such as a package save, set when the call starts.
+					TGuardValue<bool> EnclosingScope(GIsRunningUnattendedScript, true);
+					Future = Registry->ExecuteTool(TEXT("Fake.Deferred"), FString());
+				}
+
+				Promise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				Future.Wait();
+				FTSTicker::GetCoreTicker().Tick(0.0f);
+				TestFalse(
+					TEXT("GIsRunningUnattendedScript is not left set by the enclosing scope's value"),
+					GIsRunningUnattendedScript);
+
+				// Restore the baseline so a failure here cannot hide one in a later case.
+				GIsRunningUnattendedScript = false;
+			});
+
+			It("leaves GIsRunningUnattendedScript at its previous value when a call completes inside another "
+				"owner's scope that started after it", [this]()
+			{
+				if (GIsRunningUnattendedScript)
+				{
+					AddInfo(TEXT("Test skipped: GIsRunningUnattendedScript is already set by another owner."));
+					return;
+				}
+
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(Fake);
+				TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise =
+					Fake->AddFakeToolCall(TEXT("Deferred"));
+
+				TFuture<TValueOrError<FString, FString>> Future =
+					Registry->ExecuteTool(TEXT("Fake.Deferred"), FString());
+				{
+					// Another owner's scope, such as a package save, that ends after the release.
+					TGuardValue<bool> LaterScope(GIsRunningUnattendedScript, true);
+					Promise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+					Future.Wait();
+					TestTrue(
+						TEXT("GIsRunningUnattendedScript stays set for the rest of the later scope"),
+						GIsRunningUnattendedScript);
+				}
+
+				FTSTicker::GetCoreTicker().Tick(0.0f);
+				TestFalse(
+					TEXT("GIsRunningUnattendedScript is not left set after the later scope restores it"),
+					GIsRunningUnattendedScript);
+
+				// Restore the baseline so a failure here cannot hide one in a later case.
+				GIsRunningUnattendedScript = false;
 			});
 
 			It("keeps GIsRunningUnattendedScript set across two overlapping in-flight calls, only "
@@ -895,16 +966,18 @@ namespace UE::ToolsetRegistry
 
 				PromiseB->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 				FutureB.Wait();
+				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TestEqual(
 					TEXT("GIsRunningUnattendedScript restored once both calls complete"),
 					GIsRunningUnattendedScript, OriginalValue);
 			});
 
-			It("restores a pre-existing true value rather than clearing it to false", [this]()
+			It("leaves a pre-existing true value set rather than clearing it to false", [this]()
 			{
 				// Some other system (e.g. -RUNNINGUNATTENDEDSCRIPT, a commandlet) may have already
-				// set this before any registry call runs. Completing a call must restore that
-				// pre-existing state, not hardcode it back to false.
+				// set this before any registry call runs. Completing a call must leave it set.
+				// Tick first so no clear from an earlier case is still pending.
+				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TGuardValue<bool> ForcePreexistingTrue(GIsRunningUnattendedScript, true);
 
 				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
@@ -916,6 +989,7 @@ namespace UE::ToolsetRegistry
 					.Next([](TValueOrError<FString, FString>) {})
 					.Wait();
 
+				FTSTicker::GetCoreTicker().Tick(0.0f);
 				TestTrue(
 					TEXT("GIsRunningUnattendedScript remains set after completion, rather than "
 						"being cleared"),
