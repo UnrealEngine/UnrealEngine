@@ -712,9 +712,7 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToSync() const
 
 			++NumRepositories;
 
-			const FString LatestSnapshotId = LoreSourceControlCached::GetLatestRevisionId(RepositoryRoot);
-			const FString LocalSnapshotId = LoreSourceControlCached::GetLocalRevisionId(RepositoryRoot);
-			if (LatestSnapshotId != LocalSnapshotId && LatestSnapshotId != FString())
+			if (LoreSourceControlStatus::HasChangesToSync(RepositoryRoot))
 			{
 				return TOptional<bool>(true);
 			}
@@ -734,12 +732,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToSync() const
 			return TOptional<bool>();
 		}
 
-		// Is the latest snapshot id different from the local snapshot id?
-		const FString LatestSnapshotId = LoreSourceControlCached::GetLatestRevisionId(RepositoryRoot);
-		const FString LocalSnapshotId = LoreSourceControlCached::GetLocalRevisionId(RepositoryRoot);
-		if (LatestSnapshotId != LocalSnapshotId && LatestSnapshotId != FString())
+		if (LoreSourceControlStatus::HasChangesToSync(RepositoryRoot))
 		{
-			// If so, client is not on the latest revision.
 			return TOptional<bool>(true);
 		}
 	}
@@ -763,9 +757,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToCheckIn() const
 			}
 
 			++NumRepositories;
-			
-			const uint32 NumLocalSubmittableFileChanges = LoreSourceControlCached::GetLocalSubmittableFileChanges(RepositoryRoot);
-			if (NumLocalSubmittableFileChanges > 0)
+
+			if (LoreSourceControlStatus::HasChangesToCheckIn(RepositoryRoot))
 			{
 				return TOptional<bool>(true);
 			}
@@ -785,8 +778,7 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToCheckIn() const
 			return TOptional<bool>();
 		}
 
-		const uint32 NumLocalSubmittableFileChanges = LoreSourceControlCached::GetLocalSubmittableFileChanges(RepositoryRoot);
-		if (NumLocalSubmittableFileChanges > 0)
+		if (LoreSourceControlStatus::HasChangesToCheckIn(RepositoryRoot))
 		{
 			return TOptional<bool>(true);
 		}

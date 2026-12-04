@@ -9506,4 +9506,26 @@ uint64 GetRevisionNumber(const FString& InRevisionId)
 
 } // namespace LoreSourceControlCached
 
+namespace LoreSourceControlStatus
+{
+
+bool HasChangesToSync(const FString& InRepositoryRoot)
+{
+	FScopeLock ScopedLock(&LoreSourceControlCached::Lock);
+
+	// Is the working copy behind the latest revision?
+	const FString LocalRevisionId = LoreSourceControlCached::GetLocalRevisionId(InRepositoryRoot);
+	const FString LatestRevisionId = LoreSourceControlCached::GetLatestRevisionId(InRepositoryRoot);
+	return LatestRevisionId != LocalRevisionId && LatestRevisionId != FString();
+}
+
+bool HasChangesToCheckIn(const FString& InRepositoryRoot)
+{
+	FScopeLock ScopedLock(&LoreSourceControlCached::Lock);
+
+	return LoreSourceControlCached::GetLocalSubmittableFileChanges(InRepositoryRoot) > 0;
+}
+
+} // namespace LoreSourceControlStatus
+
 #undef LOCTEXT_NAMESPACE

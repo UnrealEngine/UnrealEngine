@@ -227,6 +227,21 @@ uint64 GetRevisionNumber(const FString& InRevisionId);
 
 }
 
+namespace LoreSourceControlStatus
+{
+
+/**
+ * Checks if the given repository root has revisions to sync.
+ */
+bool HasChangesToSync(const FString& InRepositoryRoot);
+
+/**
+ * Checks if the given repository root has changes to check in.
+ */
+bool HasChangesToCheckIn(const FString& InRepositoryRoot);
+
+}
+
 namespace LoreSourceControlTexts
 {
 
