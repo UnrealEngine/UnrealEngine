@@ -93,9 +93,6 @@ void InitializeUObjectSystem()
 
 #if WITH_ENGINE
 	FUMGCoreStyle::ResetToDefault();
-#if UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
-	UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
-#endif // UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 
 #if UE_LLT_USE_PLATFORM_FILE_STUB
 	for (const TCHAR* MissingPackage : KnownEngineMissingPackages)
@@ -116,6 +113,14 @@ void InitializeUObjectSystem()
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 
 	ProcessNewlyLoadedUObjects();
+
+#if WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+	// After the compiled-in classes are registered, so the mock is made with the partials modules add to the material
+	// classes; made before that, it would have none constructed, yet have them destructed when objects are purged.
+	// Before ObjectSystemReady, whose registrants could otherwise be first to make a material and resolve the default
+	// materials (same order as Fuel, CL 61228621).
+	NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
+#endif // WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 
