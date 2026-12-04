@@ -6,6 +6,7 @@
 #include "NessIndex.h"
 #include "NessInternalBind.h"
 #include "NessInternalBuild.h"
+#include "NessInternalDeclare.h"
 #include "NessInternalFormat.h"
 #include "NessInternalRead.h"
 #include "NessSpecify.h"
@@ -509,11 +510,6 @@ static void DecRef(FStructDeclarationPtr& Ptr)
 	}
 }
 
-static uint8* GetBoundMetadataPtr(const FStructDeclaration& Decl)
-{
-	return Align(reinterpret_cast<uint8*>(const_cast<FMemberType*>(Decl.GetInnerRangeTypes() + Decl.NumInnerRanges)), SizeOf(Decl.MemberMetadataAlignment));
-}
-
 static void ValidateSpec(const FStructDeclaration& Decl, FStructSpec Spec)
 {
 	check(Decl.Id == Spec.Id);
@@ -522,7 +518,7 @@ static void ValidateSpec(const FStructDeclaration& Decl, FStructSpec Spec)
 	check(Decl.Occupancy == Spec.Occupancy);
 	check(Algo::Compare(Decl.GetMemberOrder(), Spec.MemberNames));
 	check(!Decl.HasMetadata() || (Decl.MemberMetadataSize == Spec.Metadata.MemberSize && Decl.MemberMetadataAlignment == Spec.Metadata.MemberAlignment));
-	check(MakeMemoryView(GetBoundMetadataPtr(Decl), Decl.NumMembers * Decl.MemberMetadataSize).EqualBytes(Spec.Metadata.Data));
+	check(MakeMemoryView(GetMetadataPtr(Decl), Decl.NumMembers * Decl.MemberMetadataSize).EqualBytes(Spec.Metadata.Data));
 }
 
 static bool MatchesDeclaredTypes(const FStructDeclaration& Decl, const FSchemaBinding& Binding)
@@ -556,13 +552,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 	}
 
 	// Make header and allocate
-	const bool bHasMetadata = !Info.Metadata.Data.IsEmpty();
-	const uint8 MemberMetadataSize = bHasMetadata ? Info.Metadata.MemberSize : 0;
-	const ELeafWidth MemberMetadataAlignment = bHasMetadata ? Info.Metadata.MemberAlignment : ELeafWidth::B8;
-	check(Info.Metadata.Data.GetSize() == Num * MemberMetadataSize && MemberMetadataSize % SizeOf(MemberMetadataAlignment) == 0);
-	FStructDeclaration Header = { 1, Info.Id, Info.Super, Info.Version, Num, Binding.NumInnerRanges, Binding.NumInnerIds, Info.Occupancy, MemberMetadataSize, MemberMetadataAlignment };
-	FStructDeclaration* Ptr = new (FMemory::MallocZeroed(Header.CalculateSize())) FStructDeclaration;
-	FMemory::Memcpy(Ptr, &Header, sizeof(Header));
+	FStructDeclaration* Ptr = AllocateDeclaration(Info, Binding.NumInnerRanges, Binding.NumInnerIds);
 
 	// Copy footer
 	FMemory::Memcpy(Ptr->MemberNames, Info.MemberNames.GetData(), Info.MemberNames.NumBytes());
@@ -572,10 +562,6 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 	for (FMemberBindType BindType : MakeArrayView(Binding.Members, Binding.NumMembers + Binding.NumInnerRanges))
 	{
 		*TypeIt++ = ToMemberType(BindType);
-	}
-	if (bHasMetadata)
-	{
-		FMemory::Memcpy(GetBoundMetadataPtr(*Ptr), Info.Metadata.Data.GetData(), Num * MemberMetadataSize);
 	}
 
 	// Make smart pointer

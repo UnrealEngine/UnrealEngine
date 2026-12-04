@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessDeclare.h"
+#include "NessInternalDeclare.h"
 #include "NessSpecify.h"
 #include "Algo/Compare.h"
 #include "Containers/Set.h"
@@ -162,9 +163,21 @@ bool FStructDeclaration::Release() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static uint8* GetDeclaredMetadataPtr(const FStructDeclaration& Decl)
+FStructDeclaration* AllocateDeclaration(const FStructSpec& Spec, uint16 NumInnerRanges, uint16 NumInnerIds)
 {
-	return Align(reinterpret_cast<uint8*>(const_cast<FMemberType*>(Decl.GetInnerRangeTypes() + Decl.NumInnerRanges)), SizeOf(Decl.MemberMetadataAlignment));
+	const uint16 NumMembers = IntCastChecked<uint16>(Spec.MemberNames.Num());
+	const bool bHasMetadata = !Spec.Metadata.Data.IsEmpty();
+	const uint8 MemberMetadataSize = bHasMetadata ? Spec.Metadata.MemberSize : 0;
+	const ELeafWidth MemberMetadataAlignment = bHasMetadata ? Spec.Metadata.MemberAlignment : ELeafWidth::B8;
+	check(Spec.Metadata.Data.GetSize() == NumMembers * MemberMetadataSize && MemberMetadataSize % SizeOf(MemberMetadataAlignment) == 0);
+	FStructDeclaration Header{1, Spec.Id, Spec.Super, Spec.Version, NumMembers, NumInnerRanges, NumInnerIds, Spec.Occupancy, MemberMetadataSize, MemberMetadataAlignment};
+	FStructDeclaration* Out = new (FMemory::MallocZeroed(Header.CalculateSize())) FStructDeclaration;
+	FMemory::Memcpy(Out, &Header, sizeof(Header));
+	if (bHasMetadata)
+	{
+		FMemory::Memcpy(GetMetadataPtr(*Out), Spec.Metadata.Data.GetData(), Spec.Metadata.Data.GetSize());
+	}
+	return Out;
 }
 
 FStructDeclarationPtr Declare(FStructSpec In) 
@@ -185,21 +198,13 @@ FStructDeclarationPtr Declare(FStructSpec In)
 	}
 
 	// Make header and allocate
-	uint16 NumMembers = IntCastChecked<uint16>(In.MemberNames.Num());
-	uint16 NumInnerIds = IntCastChecked<uint16>(InnerIds.Num());
-	const bool bHasMetadata = !In.Metadata.Data.IsEmpty();
-	const uint8 MemberMetadataSize = bHasMetadata ? In.Metadata.MemberSize : 0;
-	const ELeafWidth MemberMetadataAlignment = bHasMetadata ? In.Metadata.MemberAlignment : ELeafWidth::B8;
-	check(In.Metadata.Data.GetSize() == NumMembers * MemberMetadataSize && MemberMetadataSize % SizeOf(MemberMetadataAlignment) == 0);
-	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, IntCastChecked<uint16>(NumInnerRanges), NumInnerIds, In.Occupancy, MemberMetadataSize, MemberMetadataAlignment};
-	FStructDeclaration* Out = new (FMemory::Malloc(Header.CalculateSize())) FStructDeclaration;
-	FMemory::Memcpy(Out, &Header, sizeof(Header));
+	FStructDeclaration* Out = AllocateDeclaration(In, IntCastChecked<uint16>(NumInnerRanges), IntCastChecked<uint16>(InnerIds.Num()));
 	
 	// Copy footer
 	CopyItems(Out->MemberNames, In.MemberNames);
 	CopyItems(const_cast<FInnerId*>(Out->GetInnerIds()), MakeConstArrayView(InnerIds));
 	FMemberType* TypeIt = const_cast<FMemberType*>(Out->GetTypes());
-	FMemberType* RangeIt = TypeIt + Header.NumMembers;
+	FMemberType* RangeIt = TypeIt + Out->NumMembers;
 	for (FMemberSpecView Member : In.MemberTypes)
 	{
 		if (int32 NumRanges = Member.Ranges.Num())
@@ -218,10 +223,6 @@ FStructDeclarationPtr Declare(FStructSpec In)
 	}
 	check(TypeIt == Out->GetInnerRangeTypes());
 	check(RangeIt == Out->GetInnerRangeTypes() + NumInnerRanges);
-	if (bHasMetadata)
-	{
-		FMemory::Memcpy(GetDeclaredMetadataPtr(*Out), In.Metadata.Data.GetData(), NumMembers * MemberMetadataSize);
-	}
 
 	// Make smart pointer
 	return FStructDeclarationPtr(Out, /* bAddRef */ false);	

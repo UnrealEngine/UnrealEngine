@@ -2374,6 +2374,120 @@ TEST_CASE_NAMED(FNessMemberwiseTest, "System::Core::Serialization::Ness::Memberw
 	}
 }
 
+struct FInterlacedHost
+{
+	int32 A = 0;
+	int32 B = 0;
+	int32 C = 0;
+};
+NESS_NAME_STRUCT(Ness::Test, FInterlacedHost);
+
+struct FWideMetadata
+{
+	uint64 Lo;
+	uint64 Hi;
+	bool operator==(const FWideMetadata&) const = default;
+};
+
+struct FInterlacedResult
+{
+	FStructDeclarationPtr Declaration;
+	uint16 SchemaEnds[3];
+	int32 NumLoweredInners;
+};
+
+template<typename T>
+static FInterlacedResult DeclareInterlacedHost(TConstArrayView<T> SchemaMetadata)
+{
+	const FDualStructId Id = IndexStruct<FIds, FInterlacedHost>();
+	FMemberId Names[] = { FIds::IndexMember("A"), FIds::IndexMember("B"), FIds::IndexMember("C") };
+	FMemberSpec Specs[3];
+	FMemberBinding Members[] = {
+		BindMember<int32, FDefaultRuntime>(offsetof(FInterlacedHost, A), Specs[0]),
+		BindMember<int32, FDefaultRuntime>(offsetof(FInterlacedHost, B), Specs[1]),
+		BindMember<int32, FDefaultRuntime>(offsetof(FInterlacedHost, C), Specs[2]),
+	};
+	const FMemberMetadataSpec Metadata = SchemaMetadata.IsEmpty() ? FMemberMetadataSpec() : MakeMemberMetadata(SchemaMetadata);
+	GSchemas.BindStruct(Id, Members, FStructSpec{Id, NoId, 0, EMemberPresence::AllowSparse, Names, Specs, Metadata});
+
+	const FStructDeclaration* SchemaDecl = nullptr;
+	const FSchemaBinding* Schema = GSchemas.FindStruct(Id, SchemaDecl);
+	check(Schema && SchemaDecl);
+
+	FMemberId OwnNames[] = { FIds::IndexMember("X"), FIds::IndexMember("Y"), FIds::IndexMember("Z") };
+	FMemberSpec OwnSpecs[3];
+	for (FMemberSpec& Spec : OwnSpecs)
+	{
+		(void)BindMember<int32, FDefaultRuntime>(0, Spec);
+	}
+	const FInterlacedSection Sections[] = { {offsetof(FInterlacedHost, B), 1}, {offsetof(FInterlacedHost, C), 1}, {PlaceLast, 1} };
+
+	FInterlacedResult Out;
+	InnerStructArray LoweredInners;
+	Out.Declaration = DeclareInterlaced(*Schema, *SchemaDecl, {OwnNames, OwnSpecs, {}, Sections}, Out.SchemaEnds, LoweredInners, GDebug);
+	Out.NumLoweredInners = LoweredInners.Num();
+
+	GSchemas.DropStruct(Id);
+	return Out;
+}
+
+TEST_CASE_NAMED(FNessInterlacedTest, "System::Core::Serialization::Ness::Interlaced", "[Core][Ness][SmokeFilter]")
+{
+	DbgVis::FIdScope _(GNames, "SensName");
+
+	const FMemberId ExpectedOrder[] = { FIds::IndexMember("A"), FIds::IndexMember("X"), FIds::IndexMember("B"), FIds::IndexMember("Y"), FIds::IndexMember("C"), FIds::IndexMember("Z") };
+	const uint16 ExpectedSchemaEnds[] = { 1, 2, 3 };
+	auto GetEnd = [](const FStructDeclarationPtr& Decl)
+	{
+		return reinterpret_cast<const uint8*>(Decl.GetReference()) + Decl->CalculateSize();
+	};
+	auto CheckLayout = [&](const FInterlacedResult& Result)
+	{
+		REQUIRE(Result.Declaration);
+		CHECK(Result.Declaration->Occupancy == EMemberPresence::AllowSparse);
+		CHECK(Algo::Compare(Result.Declaration->GetMemberOrder(), ExpectedOrder));
+		CHECK(Algo::Compare(Result.SchemaEnds, ExpectedSchemaEnds));
+		CHECK(Result.NumLoweredInners == 0);
+	};
+
+	SECTION("NoMetadata")
+	{
+		const FInterlacedResult Result = DeclareInterlacedHost<uint8>({});
+		CheckLayout(Result);
+		CHECK(!Result.Declaration->HasMetadata());
+		CHECK(Result.Declaration->GetMetadata<uint8>().IsEmpty());
+		CHECK(reinterpret_cast<const uint8*>(Result.Declaration->GetInnerRangeTypes() + Result.Declaration->NumInnerRanges) == GetEnd(Result.Declaration));
+	}
+
+	SECTION("Metadata16")
+	{
+		const uint16 SchemaMetadata[] = { 0x1111, 0x2222, 0x3333 };
+		const uint16 Expected[] = { 0x1111, 0, 0x2222, 0, 0x3333, 0 };
+		const FInterlacedResult Result = DeclareInterlacedHost(MakeConstArrayView(SchemaMetadata));
+		CheckLayout(Result);
+		CHECK(Result.Declaration->HasMetadata());
+		CHECK(Result.Declaration->MemberMetadataSize == 2);
+		CHECK(Result.Declaration->MemberMetadataAlignment == ELeafWidth::B16);
+		CHECK(IsAligned(Result.Declaration->GetMetadata<uint16>().GetData(), alignof(uint16)));
+		CHECK(Algo::Compare(Result.Declaration->GetMetadata<uint16>(), Expected));
+		CHECK(reinterpret_cast<const uint8*>(Result.Declaration->GetMetadata<uint16>().end()) == GetEnd(Result.Declaration));
+	}
+
+	SECTION("Metadata128")
+	{
+		const FWideMetadata SchemaMetadata[] = { {1, 2}, {3, 4}, {0xFEEDF00D, 0xABCD1234} };
+		const FWideMetadata Expected[] = { {1, 2}, {0, 0}, {3, 4}, {0, 0}, {0xFEEDF00D, 0xABCD1234}, {0, 0} };
+		const FInterlacedResult Result = DeclareInterlacedHost(MakeConstArrayView(SchemaMetadata));
+		CheckLayout(Result);
+		CHECK(Result.Declaration->HasMetadata());
+		CHECK(Result.Declaration->MemberMetadataSize == 16);
+		CHECK(Result.Declaration->MemberMetadataAlignment == ELeafWidth::B64);
+		CHECK(IsAligned(Result.Declaration->GetMetadata<FWideMetadata>().GetData(), alignof(FWideMetadata)));
+		CHECK(Algo::Compare(Result.Declaration->GetMetadata<FWideMetadata>(), Expected));
+		CHECK(reinterpret_cast<const uint8*>(Result.Declaration->GetMetadata<FWideMetadata>().end()) == GetEnd(Result.Declaration));
+	}
+}
+
 #undef NESS_TEST_BEGIN_MEMBERS
 #undef NESS_TEST_INDEX_MEMBER
 #undef NESS_TEST_MEMBER

@@ -3,6 +3,7 @@
 #include "NessBindMember.h"
 #include "NessDeclare.h"
 #include "NessInternalBuild.h"
+#include "NessInternalDeclare.h"
 #include "NessSaveMember.h"
 #include "NessVisitDeclaration.h"
 
@@ -108,8 +109,12 @@ FStructDeclarationPtr DeclareInterlaced(
 
 	TArray<FMemberId, TInlineAllocator<64>> Names;
 	TArray<FMemberSpec, TInlineAllocator<64>> Specs;
+	TArray<uint8, TInlineAllocator<64>> Metadata;
+	const uint8 MetadataSize = SchemaDecl.MemberMetadataSize;
+	const uint8* SchemaMetadata = GetMetadataPtr(SchemaDecl);
 	Names.Reserve(NumSchemaNames + Own.Names.Num());
 	Specs.Reserve(NumSchemaNames + Own.Names.Num());
+	Metadata.Reserve((NumSchemaNames + Own.Names.Num()) * MetadataSize);
 
 	FNamedMemberVisitor BindIt(Schema, SchemaNames);
 	FDeclarationVisitor DeclIt(SchemaDecl);
@@ -121,6 +126,7 @@ FStructDeclarationPtr DeclareInterlaced(
 			const FDeepMemberType Declared = DeclIt.GrabMember();
 			Names.Add(Name);
 			Specs.Emplace(Declared.Type, Declared.GetInnerRangeTypes(), Declared.InnermostId);
+			Metadata.Append(SchemaMetadata + BindIt.GetNamedIndex() * MetadataSize, MetadataSize);
 
 			// Custom bindings must list their lowered inner structs, schema bindings hold bind ids instead
 			FOptionalBindId InnerBindId;
@@ -161,6 +167,7 @@ FStructDeclarationPtr DeclareInterlaced(
 			const FMemberId Name = Own.Names[OwnIdx];
 			Names.Add(Name);
 			Specs.Add(Own.Specs[OwnIdx]);
+			Metadata.AddZeroed(MetadataSize);
 			for (; OwnInnerIdx < Own.LoweredInners.Num() && Own.LoweredInners[OwnInnerIdx].Name == Name; ++OwnInnerIdx)
 			{
 				OutLoweredInners.Add(Own.LoweredInners[OwnInnerIdx]);
@@ -171,7 +178,7 @@ FStructDeclarationPtr DeclareInterlaced(
 	check(OwnIdx == Own.Names.Num());
 	check(OwnInnerIdx == Own.LoweredInners.Num());
 
-	return Declare({SchemaDecl.Id, SchemaDecl.Super, SchemaDecl.Version, EMemberPresence::AllowSparse, Names, Specs});
+	return Declare({SchemaDecl.Id, SchemaDecl.Super, SchemaDecl.Version, EMemberPresence::AllowSparse, Names, Specs, {MakeMemoryView(Metadata), MetadataSize, SchemaDecl.MemberMetadataAlignment}});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
