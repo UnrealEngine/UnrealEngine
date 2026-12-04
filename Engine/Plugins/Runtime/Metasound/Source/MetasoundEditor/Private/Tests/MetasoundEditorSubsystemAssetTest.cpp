@@ -13,6 +13,8 @@
 #include "GraphEditorSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
+#include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
@@ -33,6 +35,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
@@ -44,6 +47,7 @@
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "Templates/Function.h"
 #include "UObject/Package.h"
@@ -779,6 +783,40 @@ BEGIN_DEFINE_SPEC(
 	static bool HasMember(const TArray<FMetaSoundGraphMember>& Members, FName Name)
 	{
 		return Members.ContainsByPredicate([Name](const FMetaSoundGraphMember& Member) { return Member.Name == Name; });
+	}
+
+	static bool HasInterface(UObject* Asset, FName InterfaceName)
+	{
+		return UMetaSoundEditorSubsystem::GetMetaSoundInterfaces(Asset).ContainsByPredicate([InterfaceName](const FMetasoundFrontendVersion& Version) { return Version.Name == InterfaceName; });
+	}
+
+	static FName FirstInterfaceInput(FName InterfaceName)
+	{
+		FMetasoundFrontendInterface Interface;
+		if (Metasound::Frontend::ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface) && !Interface.Inputs.IsEmpty())
+		{
+			return Interface.Inputs[0].Name;
+		}
+		return NAME_None;
+	}
+
+	void WithExperimentalClassesHidden(TFunctionRef<void()> Body)
+	{
+		IConsoleVariable* ShowCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.Editor.ShowExperimentalNodes"));
+		if (!TestNotNull(TEXT("Experimental console variable"), ShowCVar))
+		{
+			return;
+		}
+		const bool bWasShown = ShowCVar->GetBool();
+		ShowCVar->SetWithCurrentPriority(false);
+		ON_SCOPE_EXIT
+		{
+			ShowCVar->SetWithCurrentPriority(bWasShown);
+		};
+		if (TestFalse(TEXT("Experimental classes hidden"), ShowCVar->GetBool()))
+		{
+			Body();
+		}
 	}
 
 END_DEFINE_SPEC(FMetaSoundEditorSubsystemAssetSpec)
@@ -3535,6 +3573,236 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			Metasound::Editor::FGraphBuilder::SynchronizeGraph(AssetBuilder().GetBuilder(), *Graph);
 			TestFalse(TEXT("Editor hides the bubble"), EditorNode->bCommentBubbleVisible);
 			TestEqual(TEXT("Editor keeps the text"), EditorNode->NodeComment, FString(TEXT("Carrier")));
+		});
+	});
+	Describe(TEXT("Interfaces"), [this]()
+	{
+		const FName Attenuation = Audio::AttenuationInterface::Name;
+		const FName SourceInterface = Metasound::Frontend::SourceInterface::GetVersion().Name;
+		const FName Mono = Metasound::Engine::OutputFormatMonoInterface::GetVersion().Name;
+		const FName Stereo = Metasound::Engine::OutputFormatStereoInterface::GetVersion().Name;
+		const FName ChannelAgnostic = Metasound::Engine::OutputFormatChannelAgnosticInterface::GetVersion().Name;
+
+		AfterEach([this]()
+		{
+			DestroyCreatedAssets();
+		});
+
+		It(TEXT("GetMetaSoundInterfaces lists every declared interface, sorted by name"), [this, SourceInterface, Mono]()
+		{
+			TArray<FMetasoundFrontendVersion> Interfaces;
+			ExpectNoRaise([this, &Interfaces]() { Interfaces = UMetaSoundEditorSubsystem::GetMetaSoundInterfaces(MetaSound.Get()); });
+			TestTrue(TEXT("Lists the source interface"), Interfaces.ContainsByPredicate([SourceInterface](const FMetasoundFrontendVersion& Version) { return Version.Name == SourceInterface; }));
+			TestTrue(TEXT("Lists the output format"), Interfaces.ContainsByPredicate([Mono](const FMetasoundFrontendVersion& Version) { return Version.Name == Mono; }));
+			TestTrue(TEXT("Sorted"), Algo::IsSorted(Interfaces, [](const FMetasoundFrontendVersion& A, const FMetasoundFrontendVersion& B) { return A.Name.LexicalLess(B.Name); }));
+			TestEqual(TEXT("Every declared interface"), Interfaces.Num(), CastChecked<IMetaSoundDocumentInterface>(MetaSound.Get())->GetConstDocument().Interfaces.Num());
+		});
+
+		It(TEXT("GetMetaSoundInterfaces works on a preset"), [this, SourceInterface]()
+		{
+			CreateSavedPreset();
+			ExpectNoRaise([this, SourceInterface]() { TestTrue(TEXT("Preset lists the source interface"), HasInterface(Preset.Get(), SourceInterface)); });
+		});
+
+		It(TEXT("AddMetaSoundInterface declares the interface and creates its members"), [this, Attenuation]()
+		{
+			const FName MemberName = FirstInterfaceInput(Attenuation);
+			if (!TestFalse(TEXT("Interface has an input"), MemberName.IsNone()))
+			{
+				return;
+			}
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			TestTrue(TEXT("Declared"), HasInterface(MetaSound.Get(), Attenuation));
+			const FMetaSoundGraphMember Member = ReadInput(MemberName);
+			TestEqual(TEXT("Member belongs to the interface"), Member.InterfaceName, Attenuation);
+		});
+
+		It(TEXT("RemoveMetaSoundInterface removes the interface and its members"), [this, Attenuation]()
+		{
+			const FName MemberName = FirstInterfaceInput(Attenuation);
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			TestFalse(TEXT("Not declared"), HasInterface(MetaSound.Get(), Attenuation));
+			TestFalse(TEXT("Member removed"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), MemberName));
+		});
+
+		It(TEXT("AddMetaSoundInterface undoes in one step"), [this, Attenuation]()
+		{
+			const FName MemberName = FirstInterfaceInput(Attenuation);
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			Undo();
+			TestFalse(TEXT("Not declared after undo"), HasInterface(MetaSound.Get(), Attenuation));
+			TestFalse(TEXT("Member gone after undo"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), MemberName));
+		});
+
+		It(TEXT("AddMetaSoundInterface raises on an unknown or declared interface"), [this, SourceInterface]()
+		{
+			ExpectRaise(TEXT("AddMetaSoundInterface: No registered MetaSound interface 'Nope'. Call GetAllInterfaces to list the names"),
+				[this]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), "Nope"); });
+			ExpectRaise(FString::Printf(TEXT("declares interface '%s"), *SourceInterface.ToString()),
+				[this, SourceInterface]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), SourceInterface); });
+		});
+
+		It(TEXT("AddMetaSoundInterface raises and changes nothing when a member has an interface member's name"), [this, Attenuation]()
+		{
+			const FName MemberName = FirstInterfaceInput(Attenuation);
+			ExpectNoRaise([this, MemberName]() { UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), MemberName, "Int32"); });
+			const FString Expected = FString::Printf(TEXT("has graph input '%s' already, and interface '%s' declares the same names. Remove or rename them first"),
+				*MemberName.ToString(), *Attenuation.ToString());
+			ExpectRaise(Expected, [this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			TestFalse(TEXT("Not declared"), HasInterface(MetaSound.Get(), Attenuation));
+			TestEqual(TEXT("Member kept its type"), ReadInput(MemberName).DataType, FName("Int32"));
+		});
+
+		It(TEXT("RemoveMetaSoundInterface undoes in one step"), [this, Attenuation]()
+		{
+			const FName MemberName = FirstInterfaceInput(Attenuation);
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			ExpectNoRaise([this, Attenuation]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			Undo();
+			TestTrue(TEXT("Declared after undo"), HasInterface(MetaSound.Get(), Attenuation));
+			TestEqual(TEXT("Member back after undo"), ReadInput(MemberName).InterfaceName, Attenuation);
+		});
+
+		It(TEXT("RemoveMetaSoundInterface raises on an interface the MetaSound doesn't declare"), [this, Attenuation]()
+		{
+			ExpectRaise(FString::Printf(TEXT("doesn't declare interface '%s'. Call GetMetaSoundInterfaces to list them"), *Attenuation.ToString()),
+				[this, Attenuation]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), Attenuation); });
+		});
+
+		It(TEXT("add and remove raise on an interface the class can't modify"), [this, SourceInterface, Mono, Stereo]()
+		{
+			ExpectRaise(FString::Printf(TEXT("RemoveMetaSoundInterface: Interface '%s' can't be added to or removed from a MetaSoundSource"), *SourceInterface.ToString()),
+				[this, SourceInterface]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), SourceInterface); });
+			ExpectRaise(TEXT("AddMetaSoundInterface: Interface 'MonoSource' can't be added to or removed from a MetaSoundSource"),
+				[this]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), "MonoSource"); });
+			const FString FormatError = TEXT("A Source's output format interface can't be added or removed. Call SetMetaSoundOutputFormat");
+			ExpectRaise(FormatError, [this, Mono]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), Mono); });
+			ExpectRaise(FormatError, [this, Stereo]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Stereo); });
+			TestTrue(TEXT("Source interface kept"), HasInterface(MetaSound.Get(), SourceInterface));
+			TestTrue(TEXT("Format kept"), HasInterface(MetaSound.Get(), Mono));
+		});
+
+		It(TEXT("add and remove raise on a preset or a locked MetaSound"), [this, Attenuation]()
+		{
+			WithPublicLock([this, Attenuation]()
+			{
+				const FString Expected = LockedError(TEXT("graph"));
+				ExpectRaise(Expected, [this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation); });
+				ExpectRaise(Expected, [this, Attenuation]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(MetaSound.Get(), Attenuation); });
+			});
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this, Attenuation]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(Preset.Get(), Attenuation); });
+			ExpectRaise(TEXT("is a preset"), [this, Attenuation]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(Preset.Get(), Attenuation); });
+		});
+
+		It(TEXT("a Patch can add and remove an output format interface"), [this, Stereo]()
+		{
+			UMetaSoundPatch* Patch = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName()));
+			if (!TestNotNull(TEXT("Patch"), Patch))
+			{
+				return;
+			}
+			ExpectNoRaise([Patch, Stereo]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(Patch, Stereo); });
+			TestTrue(TEXT("Declared"), HasInterface(Patch, Stereo));
+			ExpectNoRaise([Patch, Stereo]() { UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(Patch, Stereo); });
+			TestFalse(TEXT("Removed"), HasInterface(Patch, Stereo));
+		});
+
+		It(TEXT("AddMetaSoundInterface raises on an experimental interface while experimental classes are hidden"), [this, ChannelAgnostic]()
+		{
+			UMetaSoundPatch* Patch = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName()));
+			if (!TestNotNull(TEXT("Patch"), Patch))
+			{
+				return;
+			}
+			WithExperimentalClassesHidden([this, Patch, ChannelAgnostic]()
+			{
+				ExpectRaise(FString::Printf(TEXT("Interface '%s' is experimental, and experimental MetaSound classes are hidden in this editor"), *ChannelAgnostic.ToString()),
+					[Patch, ChannelAgnostic]() { UMetaSoundEditorSubsystem::AddMetaSoundInterface(Patch, ChannelAgnostic); });
+			});
+			TestFalse(TEXT("Not declared"), HasInterface(Patch, ChannelAgnostic));
+		});
+	});
+
+	Describe(TEXT("Output format"), [this]()
+	{
+		const FName Mono = Metasound::Engine::OutputFormatMonoInterface::GetVersion().Name;
+		const FName Stereo = Metasound::Engine::OutputFormatStereoInterface::GetVersion().Name;
+
+		AfterEach([this]()
+		{
+			DestroyCreatedAssets();
+		});
+
+		It(TEXT("GetMetaSoundOutputFormat reads a Source's format, and a preset's"), [this]()
+		{
+			ExpectNoRaise([this]() { TestEqual(TEXT("Source is mono"), UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(MetaSound.Get()), EMetaSoundOutputAudioFormat::Mono); });
+			CreateSavedPreset();
+			ExpectNoRaise([this]() { TestEqual(TEXT("Preset is mono"), UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(Preset.Get()), EMetaSoundOutputAudioFormat::Mono); });
+		});
+
+		It(TEXT("SetMetaSoundOutputFormat swaps the format interface and conforms the Source"), [this, Mono, Stereo]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::Stereo); });
+			TestEqual(TEXT("Reads stereo"), UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(MetaSound.Get()), EMetaSoundOutputAudioFormat::Stereo);
+			TestTrue(TEXT("Declares stereo"), HasInterface(MetaSound.Get(), Stereo));
+			TestFalse(TEXT("Drops mono"), HasInterface(MetaSound.Get(), Mono));
+			TestEqual(TEXT("Two channels"), CastChecked<UMetaSoundSource>(MetaSound.Get())->NumChannels, 2);
+			const TArray<FMetaSoundGraphMember> Outputs = UMetaSoundEditorSubsystem::GetGraphOutputs(MetaSound.Get());
+			TestEqual(TEXT("Two stereo outputs"), Outputs.FilterByPredicate([Stereo](const FMetaSoundGraphMember& Output) { return Output.InterfaceName == Stereo; }).Num(), 2);
+		});
+
+		It(TEXT("SetMetaSoundOutputFormat undoes in one step"), [this, Mono]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::Quad); });
+			Undo();
+			TestEqual(TEXT("Mono after undo"), UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(MetaSound.Get()), EMetaSoundOutputAudioFormat::Mono);
+			TestTrue(TEXT("Declares mono after undo"), HasInterface(MetaSound.Get(), Mono));
+		});
+
+		It(TEXT("SetMetaSoundOutputFormat to the current format changes nothing"), [this]()
+		{
+			const int32 QueueLength = GetUndoQueueLength();
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::Mono); });
+			TestEqual(TEXT("No transaction"), GetUndoQueueLength(), QueueLength);
+		});
+
+		It(TEXT("SetMetaSoundOutputFormat raises and changes nothing when an output has a new format member's name"), [this, Mono, Stereo]()
+		{
+			const FName RightOut = Metasound::Engine::OutputFormatStereoInterface::Outputs::RightOut;
+			ExpectNoRaise([this, RightOut]() { UMetaSoundEditorSubsystem::CreateGraphOutput(MetaSound.Get(), RightOut, "Audio"); });
+			const FString Expected = FString::Printf(TEXT("has graph output '%s' already, and interface '%s' declares the same names"), *RightOut.ToString(), *Stereo.ToString());
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::Stereo); });
+			TestTrue(TEXT("Still mono"), HasInterface(MetaSound.Get(), Mono));
+			TestTrue(TEXT("Output kept"), ReadOutput(RightOut).InterfaceName.IsNone());
+		});
+
+		It(TEXT("SetMetaSoundOutputFormat raises on Channel Agnostic while experimental classes are hidden"), [this]()
+		{
+			WithExperimentalClassesHidden([this]()
+			{
+				ExpectRaise(TEXT("is experimental, and experimental MetaSound classes are hidden in this editor"),
+					[this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::ChannelAgnostic); });
+			});
+			TestEqual(TEXT("Still mono"), UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(MetaSound.Get()), EMetaSoundOutputAudioFormat::Mono);
+		});
+
+		It(TEXT("output format functions raise on a Patch, a preset or a locked Source"), [this]()
+		{
+			UMetaSoundPatch* Patch = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPatch(CreateFolder, MakeCreateAssetName()));
+			if (TestNotNull(TEXT("Patch"), Patch))
+			{
+				const FString NotSource = TEXT("is a MetaSoundPatch. Only a MetaSound Source has an output format");
+				ExpectRaise(NotSource, [Patch]() { UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(Patch); });
+				ExpectRaise(NotSource, [Patch]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(Patch, EMetaSoundOutputAudioFormat::Stereo); });
+			}
+			WithPublicLock([this]()
+			{
+				ExpectRaise(LockedError(TEXT("graph")), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(MetaSound.Get(), EMetaSoundOutputAudioFormat::Stereo); });
+			});
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(Preset.Get(), EMetaSoundOutputAudioFormat::Stereo); });
 		});
 	});
 }

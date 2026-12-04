@@ -2,6 +2,7 @@
 
 #include "MetasoundEditorSubsystem.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -16,6 +17,8 @@
 #include "GraphEditorSettings.h"
 #include "IAssetTools.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
+#include "Interfaces/MetasoundInputFormatInterfaces.h"
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextNamespaceUtil.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
@@ -25,6 +28,7 @@
 #include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundBuilderBase.h"
+#include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
@@ -1595,6 +1599,244 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		RegisterWithViewSync(MetaSound);
 		return MakeValue();
 	}
+
+	const FMetasoundFrontendVersion* FindDeclaredInterface(const FMetasoundFrontendDocument& Document, FName InterfaceName)
+	{
+		for (const FMetasoundFrontendVersion& Version : Document.Interfaces)
+		{
+			if (Version.Name == InterfaceName)
+			{
+				return &Version;
+			}
+		}
+		return nullptr;
+	}
+
+	TValueOrError<void, FString> CheckInterfaceModifiable(const UObject& MetaSound, const FMetasoundFrontendInterface& Interface)
+	{
+		const UClass& BaseClass = CastChecked<const IMetaSoundDocumentInterface>(&MetaSound)->GetBaseMetaSoundUClass();
+		const FTopLevelAssetPath ClassPath = BaseClass.GetClassPathName();
+		const FMetasoundFrontendInterfaceUClassOptions* Options = Interface.Metadata.UClassOptions.FindByPredicate(
+			[&ClassPath](const FMetasoundFrontendInterfaceUClassOptions& Candidate) { return Candidate.ClassPath == ClassPath; });
+		if (!Options || Options->bIsModifiable)
+		{
+			return MakeValue();
+		}
+		const FName InterfaceName = Interface.Metadata.Version.Name;
+		const bool bIsOutputFormat = Algo::AnyOf(Metasound::Engine::GetOutputAudioFormatInfo(),
+			[InterfaceName](const Metasound::Engine::FOutputAudioFormatInfoPair& Pair) { return Pair.Value.InterfaceVersion.Name == InterfaceName; });
+		if (bIsOutputFormat && MetaSound.IsA<UMetaSoundSource>())
+		{
+			return MakeError(FString::Printf(TEXT("A Source's output format interface can't be added or removed. Call SetMetaSoundOutputFormat to change '%s' to another format"),
+				*ToDisplayPath(&MetaSound)));
+		}
+		return MakeError(FString::Printf(TEXT("Interface '%s' can't be added to or removed from a %s"), *InterfaceName.ToString(), *BaseClass.GetName()));
+	}
+
+	TValueOrError<void, FString> CheckInterfaceOffered(FName InterfaceName)
+	{
+		const bool bIsChannelAgnosticFormat = InterfaceName == Metasound::Engine::InputFormatChannelAgnosticInterface::GetVersion().Name
+			|| InterfaceName == Metasound::Engine::OutputFormatChannelAgnosticInterface::GetVersion().Name;
+		if (bIsChannelAgnosticFormat && !Metasound::Frontend::IsNodeClassOffered(EMetasoundFrontendClassAccessFlags::Experimental))
+		{
+			return MakeError(FString::Printf(TEXT("Interface '%s' is experimental, and experimental MetaSound classes are hidden in this editor"), *InterfaceName.ToString()));
+		}
+		return MakeValue();
+	}
+
+	TArray<FName> GetInterfaceMemberNames(const FMetasoundFrontendInterface& Interface)
+	{
+		TArray<FName> Names;
+		Algo::Transform(Interface.Inputs, Names, &FMetasoundFrontendClassInput::Name);
+		Algo::Transform(Interface.Outputs, Names, &FMetasoundFrontendClassOutput::Name);
+		return Names;
+	}
+
+	TValueOrError<void, FString> CheckInterfaceMemberNamesFree(const UObject& MetaSound, const FMetasoundFrontendDocument& Document, const FMetasoundFrontendInterface& Interface, TConstArrayView<FName> ReplacedNames)
+	{
+		const FMetasoundFrontendClassInterface& GraphInterface = Document.RootGraph.GetDefaultInterface();
+		TArray<FString> Clashes;
+		for (const FMetasoundFrontendClassInput& Input : Interface.Inputs)
+		{
+			const bool bIsTaken = GraphInterface.Inputs.ContainsByPredicate([&Input](const FMetasoundFrontendClassInput& Existing) { return Existing.Name == Input.Name; });
+			if (bIsTaken && !ReplacedNames.Contains(Input.Name))
+			{
+				Clashes.Add(FString::Printf(TEXT("input '%s'"), *Input.Name.ToString()));
+			}
+		}
+		for (const FMetasoundFrontendClassOutput& Output : Interface.Outputs)
+		{
+			const bool bIsTaken = GraphInterface.Outputs.ContainsByPredicate([&Output](const FMetasoundFrontendClassOutput& Existing) { return Existing.Name == Output.Name; });
+			if (bIsTaken && !ReplacedNames.Contains(Output.Name))
+			{
+				Clashes.Add(FString::Printf(TEXT("output '%s'"), *Output.Name.ToString()));
+			}
+		}
+		if (Clashes.IsEmpty())
+		{
+			return MakeValue();
+		}
+		return MakeError(FString::Printf(TEXT("'%s' has graph %s already, and interface '%s' declares the same names. Remove or rename them first"),
+			*ToDisplayPath(&MetaSound), *FString::Join(Clashes, TEXT(", graph ")), *Interface.Metadata.Version.Name.ToString()));
+	}
+
+	TValueOrError<void, FString> ModifyMetaSoundInterfaces(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FText& TransactionName,
+		TArray<FMetasoundFrontendInterface> InterfacesToRemove, TArray<FMetasoundFrontendInterface> InterfacesToAdd)
+	{
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(TransactionName);
+		MetaSound.Modify();
+		Metasound::Frontend::FModifyInterfaceOptions Options(MoveTemp(InterfacesToRemove), MoveTemp(InterfacesToAdd));
+		Options.bSetDefaultNodeLocations = false;
+		if (!DocBuilder.ModifyInterfaces(MoveTemp(Options)))
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString(TEXT("The document refused the interface change. The output log has the reason")));
+		}
+		MarkDocumentModified(MetaSound);
+		RegisterWithViewSync(MetaSound);
+		return MakeValue();
+	}
+
+	TValueOrError<void, FString> AddInterface(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, FName InterfaceName)
+	{
+		FMetasoundFrontendInterface Interface;
+		if (!Metasound::Frontend::ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+		{
+			return MakeError(FString::Printf(TEXT("No registered MetaSound interface '%s'. Call GetAllInterfaces to list the names"), *InterfaceName.ToString()));
+		}
+		const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+		if (const FMetasoundFrontendVersion* Declared = FindDeclaredInterface(Document, InterfaceName))
+		{
+			return MakeError(FString::Printf(TEXT("'%s' declares interface '%s' already"), *ToDisplayPath(&MetaSound), *Declared->ToString()));
+		}
+		TValueOrError<void, FString> Check = CheckInterfaceModifiable(MetaSound, Interface);
+		if (Check.HasError())
+		{
+			return Check;
+		}
+		Check = CheckInterfaceOffered(InterfaceName);
+		if (Check.HasError())
+		{
+			return Check;
+		}
+		Check = CheckInterfaceMemberNamesFree(MetaSound, Document, Interface, { });
+		if (Check.HasError())
+		{
+			return Check;
+		}
+		const FText TransactionName = FText::Format(LOCTEXT("AddMetaSoundInterface", "Add MetaSound Interface '{0}'"), FText::FromString(Interface.Metadata.Version.ToString()));
+		return ModifyMetaSoundInterfaces(MetaSound, DocBuilder, TransactionName, { }, { MoveTemp(Interface) });
+	}
+
+	TValueOrError<void, FString> RemoveInterface(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, FName InterfaceName)
+	{
+		const FMetasoundFrontendVersion* Declared = FindDeclaredInterface(DocBuilder.GetConstDocumentChecked(), InterfaceName);
+		if (!Declared)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' doesn't declare interface '%s'. Call GetMetaSoundInterfaces to list them"), *ToDisplayPath(&MetaSound), *InterfaceName.ToString()));
+		}
+		FMetasoundFrontendInterface Interface;
+		if (!Metasound::Frontend::IInterfaceRegistry::Get().FindInterface(*Declared, Interface))
+		{
+			return MakeError(FString::Printf(TEXT("Interface '%s' isn't registered, so its members are unknown"), *Declared->ToString()));
+		}
+		const TValueOrError<void, FString> Check = CheckInterfaceModifiable(MetaSound, Interface);
+		if (Check.HasError())
+		{
+			return Check;
+		}
+		const FText TransactionName = FText::Format(LOCTEXT("RemoveMetaSoundInterface", "Remove MetaSound Interface '{0}'"), FText::FromString(Interface.Metadata.Version.ToString()));
+		return ModifyMetaSoundInterfaces(MetaSound, DocBuilder, TransactionName, { MoveTemp(Interface) }, { });
+	}
+
+	TValueOrError<UMetaSoundSource*, FString> CastToSource(UObject& MetaSound)
+	{
+		if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(&MetaSound))
+		{
+			return MakeValue(Source);
+		}
+		return MakeError(FString::Printf(TEXT("'%s' is a %s. Only a MetaSound Source has an output format"), *ToDisplayPath(&MetaSound), *MetaSound.GetClass()->GetName()));
+	}
+
+	TValueOrError<void, FString> SetOutputFormat(UMetaSoundSource& Source, UMetaSoundBuilderBase& Builder, EMetaSoundOutputAudioFormat OutputFormat)
+	{
+		using namespace Metasound::Engine;
+
+		const FOutputAudioFormatInfo* FormatInfo = GetOutputAudioFormatInfo().Find(OutputFormat);
+		if (!FormatInfo)
+		{
+			return MakeError(FString::Printf(TEXT("%d isn't an output format"), static_cast<int32>(OutputFormat)));
+		}
+		if (Source.OutputFormat == OutputFormat)
+		{
+			return MakeValue();
+		}
+		TValueOrError<void, FString> Check = CheckInterfaceOffered(FormatInfo->InterfaceVersion.Name);
+		if (Check.HasError())
+		{
+			return Check;
+		}
+		FMetasoundFrontendInterface FormatInterface;
+		if (!Metasound::Frontend::IInterfaceRegistry::Get().FindInterface(FormatInfo->InterfaceVersion, FormatInterface))
+		{
+			return MakeError(FString::Printf(TEXT("Interface '%s' isn't registered"), *FormatInfo->InterfaceVersion.ToString()));
+		}
+		const FMetasoundFrontendDocument& Document = Builder.GetConstBuilder().GetConstDocumentChecked();
+		TArray<FName> ReplacedNames;
+		for (const FOutputAudioFormatInfoPair& Pair : GetOutputAudioFormatInfo())
+		{
+			FMetasoundFrontendInterface DeclaredFormatInterface;
+			if (Document.Interfaces.Contains(Pair.Value.InterfaceVersion)
+				&& Metasound::Frontend::IInterfaceRegistry::Get().FindInterface(Pair.Value.InterfaceVersion, DeclaredFormatInterface))
+			{
+				ReplacedNames.Append(GetInterfaceMemberNames(DeclaredFormatInterface));
+			}
+		}
+		Check = CheckInterfaceMemberNamesFree(Source, Document, FormatInterface, ReplacedNames);
+		if (Check.HasError())
+		{
+			return Check;
+		}
+
+		UMetaSoundSourceBuilder* SourceBuilder = Cast<UMetaSoundSourceBuilder>(&Builder);
+		if (!SourceBuilder)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' has no Source builder"), *ToDisplayPath(&Source)));
+		}
+		const TSharedPtr<Metasound::Editor::FEditor> Editor = Metasound::Editor::FGraphBuilder::GetEditorForMetasound(Source);
+		if (Editor.IsValid())
+		{
+			Editor->Stop();
+		}
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(LOCTEXT("SetMetaSoundOutputFormat", "Set MetaSound Output Format"));
+		Source.Modify();
+		const EMetaSoundOutputAudioFormat PreviousFormat = Source.OutputFormat;
+		Source.OutputFormat = OutputFormat;
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		SourceBuilder->SetFormat(OutputFormat, Result);
+		if (Result != EMetaSoundBuilderResult::Succeeded)
+		{
+			Source.OutputFormat = PreviousFormat;
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString(TEXT("The document refused the output format change. The output log has the reason")));
+		}
+		Source.ConformObjectToDocument();
+		MarkDocumentModified(Source);
+		RegisterWithViewSync(Source);
+		if (Editor.IsValid())
+		{
+			Editor->CreateAnalyzers(Source);
+		}
+		return MakeValue();
+	}
 }
 
 UMetaSoundSource* UMetaSoundEditorSubsystem::CreateMetaSoundSource(const FString& PackagePath, const FString& AssetName)
@@ -2125,6 +2367,90 @@ void UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(UObject* MetaSound
 	const TArray<FText> NewCategoryHierarchy = MakePackageLocalizedTexts(*MetaSound, CategoryHierarchy);
 	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundCategoryHierarchy", "Set MetaSound Category Hierarchy"),
 		[&DocBuilder, &NewCategoryHierarchy]() { DocBuilder.SetCategoryHierarchy(NewCategoryHierarchy); });
+}
+
+TArray<FMetasoundFrontendVersion> UMetaSoundEditorSubsystem::GetMetaSoundInterfaces(UObject* MetaSound)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	TArray<FMetasoundFrontendVersion> Interfaces;
+	if (const UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("GetMetaSoundInterfaces"), MetaSound, EAssetAccess::Read))
+	{
+		Interfaces = Builder->GetConstBuilder().GetConstDocumentChecked().Interfaces.Array();
+		Interfaces.Sort([](const FMetasoundFrontendVersion& A, const FMetasoundFrontendVersion& B) { return A.Name.LexicalLess(B.Name); });
+	}
+	return Interfaces;
+}
+
+void UMetaSoundEditorSubsystem::AddMetaSoundInterface(UObject* MetaSound, FName InterfaceName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("AddMetaSoundInterface");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = AddInterface(*MetaSound, Builder->GetBuilder(), InterfaceName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::RemoveMetaSoundInterface(UObject* MetaSound, FName InterfaceName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveMetaSoundInterface");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = RemoveInterface(*MetaSound, Builder->GetBuilder(), InterfaceName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+EMetaSoundOutputAudioFormat UMetaSoundEditorSubsystem::GetMetaSoundOutputFormat(UObject* MetaSound)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("GetMetaSoundOutputFormat");
+	if (!FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Read))
+	{
+		return EMetaSoundOutputAudioFormat::Mono;
+	}
+	const TValueOrError<UMetaSoundSource*, FString> Source = CastToSource(*MetaSound);
+	if (Source.HasError())
+	{
+		RaiseError(FunctionName, Source.GetError());
+		return EMetaSoundOutputAudioFormat::Mono;
+	}
+	return Source.GetValue()->OutputFormat;
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(UObject* MetaSound, EMetaSoundOutputAudioFormat OutputFormat)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetMetaSoundOutputFormat");
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write);
+	if (!Builder)
+	{
+		return;
+	}
+	const TValueOrError<UMetaSoundSource*, FString> Source = CastToSource(*MetaSound);
+	if (Source.HasError())
+	{
+		RaiseError(FunctionName, Source.GetError());
+		return;
+	}
+	const TValueOrError<void, FString> Result = SetOutputFormat(*Source.GetValue(), *Builder, OutputFormat);
+	if (Result.HasError())
+	{
+		RaiseError(FunctionName, Result.GetError());
+	}
 }
 
 TArray<FMetaSoundGraphInputPageDefault> UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(UObject* MetaSound, FName InputName)

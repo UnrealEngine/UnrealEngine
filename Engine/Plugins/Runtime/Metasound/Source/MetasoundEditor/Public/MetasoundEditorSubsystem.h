@@ -32,6 +32,8 @@ class USoundWave;
 
 struct FMetaSoundPageSettings;
 
+enum class EMetaSoundOutputAudioFormat : uint8;
+
 
 /** The subsystem in charge of editor MetaSound functionality */
 UCLASS(MinimalAPI, meta = (DisplayName = "MetaSound Editor Subsystem"))
@@ -420,6 +422,41 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void SetMetaSoundCategoryHierarchy(UObject* MetaSound, const TArray<FText>& CategoryHierarchy);
+
+	/** Interfaces MetaSound declares, sorted by name. Works on a preset. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetasoundFrontendVersion> GetMetaSoundInterfaces(UObject* MetaSound);
+
+	/**
+	 * Declares the highest version of InterfaceName and creates its inputs and outputs, as the interface panel does.
+	 * Output nodes have no location. Call PlaceUnplacedNodes to put them on the canvas, and AddGraphInputNode to place
+	 * an input. Raises if InterfaceName is unknown or declared already. Raises if the MetaSound's class can't add it, or it is experimental and experimental
+	 * classes are hidden. Raises if a graph input or output has an interface member's name. Raises on a preset or a
+	 * MetaSound locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void AddMetaSoundInterface(UObject* MetaSound, FName InterfaceName);
+
+	/**
+	 * Removes interface InterfaceName with its inputs, outputs, their nodes and edges, as the interface panel does.
+	 * Raises if the MetaSound doesn't declare it, or its class can't remove it. Raises on a preset or a MetaSound
+	 * locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveMetaSoundInterface(UObject* MetaSound, FName InterfaceName);
+
+	/** Output format of a MetaSound Source. Works on a preset. Raises on a Patch. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API EMetaSoundOutputAudioFormat GetMetaSoundOutputFormat(UObject* MetaSound);
+
+	/**
+	 * Sets a MetaSound Source's output format, as its details panel does. Swaps the output format interface and its
+	 * outputs, and sets the channel count. Stops the open editor's preview. Setting the current format does nothing.
+	 * Raises on a Patch, a preset or a Source locked as externally referenceable. Raises if a graph output has a name
+	 * the new format declares.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundOutputFormat(UObject* MetaSound, EMetaSoundOutputAudioFormat OutputFormat);
 
 	/** Defaults InputName stores, one per page, in project page order. Raises if the input doesn't exist. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
