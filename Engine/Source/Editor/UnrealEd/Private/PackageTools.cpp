@@ -1319,7 +1319,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					continue;
 				}
 
-				if (!ObjectReferencerPtr->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+				UClass*  ObjectClassPtr = ObjectReferencerPtr->GetClass();
+				UObject* ObjectOuterMostPtr = ObjectReferencerPtr->GetOutermostObject();
+
+				// External objects (e.g. OFPA actors) of a replaced package aren't flagged themselves, but their outermost object (e.g. the dead world) is.
+				const bool bHasNewerVersion = ObjectReferencerPtr->HasAnyFlags(RF_NewerVersionExists); // Defensive, should be handled by PackageReload.
+				const bool bHasClassNewerVersion = ObjectClassPtr->HasAnyClassFlags(CLASS_NewerVersionExists);
+				const bool bHasOuterMostNewerVersion = ObjectOuterMostPtr && ObjectOuterMostPtr->HasAnyFlags(RF_NewerVersionExists);
+				if (!bHasNewerVersion && !bHasClassNewerVersion && !bHasOuterMostNewerVersion)
 				{
 					// Calling PostEditChangeProperty on an actor with an outdated class will trigger a check() during construction scripts.
 					FPropertyChangedEvent PropertyEvent(nullptr, EPropertyChangeType::Redirected);
