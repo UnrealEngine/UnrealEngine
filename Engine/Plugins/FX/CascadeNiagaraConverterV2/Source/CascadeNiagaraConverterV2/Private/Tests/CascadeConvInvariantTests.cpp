@@ -12,6 +12,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraSettings.h"
 #include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -21,15 +22,7 @@ namespace CascadeConvInvariantTestsPrivate
 	// Cascade classes that deliberately have no converter. Add to this list when a module is knowingly left unconverted.
 	const TCHAR* const UnconvertedModuleClasses[] =
 	{
-		TEXT("ParticleModuleAccelerationDragScaleOverLife"),
-		TEXT("ParticleModuleBeamModifier"),
-		TEXT("ParticleModuleEventReceiverKillParticles"),
-		TEXT("ParticleModuleLocationEmitterDirect"),
-		TEXT("ParticleModuleLocationPrimitiveBase"),
-		TEXT("ParticleModuleLocationPrimitiveTriangle"),
-		TEXT("ParticleModuleRequired"),
 		TEXT("ParticleModuleVectorFieldGlobal"),
-		TEXT("ParticleModuleVectorFieldRotation"),
 	};
 
 	const TCHAR* const UnconvertedTypeDataClasses[] =
@@ -99,7 +92,8 @@ bool FCascadeConvModuleCoverageTest::RunTest(const FString& Parameters)
 
 	for (UClass* Class : ModuleClasses)
 	{
-		if (Class->IsChildOf(UParticleModuleTypeDataBase::StaticClass()))
+		// The Required module is converted by the emitter properties converter, as it is not in the LOD's module list.
+		if (Class->IsChildOf(UParticleModuleTypeDataBase::StaticClass()) || Class == UParticleModuleRequired::StaticClass())
 		{
 			continue;
 		}

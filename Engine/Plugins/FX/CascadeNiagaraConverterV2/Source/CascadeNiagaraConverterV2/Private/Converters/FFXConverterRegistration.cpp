@@ -46,6 +46,7 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeInheritParentVelocityConverter());
 	RegisterModule(MakeAccelerationOverLifetimeConverter());
 	RegisterModule(MakeAccelerationDragConverter());
+	RegisterModule(MakeAccelerationDragScaleOverLifeConverter());
 	RegisterModule(MakeVelocityConeConverter());
 	RegisterModule(MakeMeshMaterialConverter());
 	RegisterModule(MakeMeshRotationConverter());
@@ -62,12 +63,16 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeLightConverter());
 	RegisterModule(MakeBeamSourceConverter());
 	RegisterModule(MakeBeamTargetConverter());
+	RegisterModule(MakeBeamModifierConverter());
 	RegisterModule(MakeBeamNoiseConverter());
 	RegisterModule(MakeTrailSourceConverter());
 	RegisterModule(MakeLocationSkelVertSurfaceConverter());
 	RegisterModule(MakeLocationBoneSocketConverter());
 	RegisterModule(MakeSizeScaleBySpeedConverter());
 	RegisterModule(MakeLocationEmitterConverter());
+	RegisterModule(MakeLocationEmitterDirectConverter());
+	RegisterModule(MakeLocationPrimitiveBaseConverter());
+	RegisterModule(MakeLocationTriangleConverter());
 	RegisterModule(MakeKillBoxConverter());
 	RegisterModule(MakeKillHeightConverter());
 	RegisterModule(MakeAxisLockConverter());
@@ -76,9 +81,11 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeCollisionConverter());
 	RegisterModule(MakeSourceMovementConverter());
 	RegisterModule(MakeVectorFieldLocalConverter());
+	RegisterModule(MakeVectorFieldRotationConverter());
 	RegisterModule(MakeVectorFieldRotationRateConverter());
 	RegisterModule(MakeVectorFieldScaleConverter());
 	RegisterModule(MakeVectorFieldScaleOverLifeConverter());
 	RegisterModule(MakeEventGeneratorConverter());
+	RegisterModule(MakeEventReceiverKillParticlesConverter());
 	RegisterModule(MakeEventReceiverSpawnConverter());
 }

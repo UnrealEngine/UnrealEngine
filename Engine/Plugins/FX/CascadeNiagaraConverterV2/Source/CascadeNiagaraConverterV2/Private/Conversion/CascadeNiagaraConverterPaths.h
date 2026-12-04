@@ -89,11 +89,15 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_CameraOffset;
 	extern const TCHAR* const Script_CascadeBoneSocketLocation;
 	extern const TCHAR* const Script_CascadeBoneSocketLocationUpdate;
+	extern const TCHAR* const Script_CascadeEventKill;
 	extern const TCHAR* const Script_CascadeEventReceive;
 	extern const TCHAR* const Script_CascadeEventWrite;
 	extern const TCHAR* const Script_CascadeEventWriteSpawn;
 	extern const TCHAR* const Script_CascadeLocalVectorField;
+	extern const TCHAR* const Script_CascadeLocationEmitterDirect;
+	extern const TCHAR* const Script_CascadeLocationEmitterDirectUpdate;
 	extern const TCHAR* const Script_CascadeLocationEmitterFromCpu;
+	extern const TCHAR* const Script_CascadeLocationTriangle;
 	extern const TCHAR* const Script_CascadeSkelMeshRequireMesh;
 	extern const TCHAR* const Script_CascadeSkelSurfaceCentroid;
 	extern const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate;

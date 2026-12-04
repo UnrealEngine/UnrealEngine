@@ -12,6 +12,7 @@
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldRotation.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldRotationRate.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldScale.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldScaleOverLife.h"
@@ -80,6 +81,10 @@ public:
 			}
 		}
 		FieldScript->SetParameter(TEXT("RotationRate"), CreateScriptInputVector(RotationRate));
+		if (UCascadeConvScriptInput* InitialRotation = MakeInitialRotation(Args))
+		{
+			FieldScript->SetParameter(TEXT("InitialRotation"), InitialRotation);
+		}
 
 		// Cascade places the field in the component's frame only for world-space emitters that don't ignore it.
 		const bool bLocalSpace = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
@@ -93,6 +98,44 @@ public:
 	}
 
 private:
+	// Cascade picks the field's starting rotation once per emitter instance, lerping the last VF Rotation module's range in turns by one random.
+	UCascadeConvScriptInput* MakeInitialRotation(const FFXModuleConverterArgs& Args)
+	{
+		using namespace CascadeConv;
+
+		const UParticleModuleVectorFieldRotation* RotationModule = nullptr;
+		for (const UParticleModule* SiblingModule : Args.AllModules)
+		{
+			const UParticleModuleVectorFieldRotation* Candidate = Cast<UParticleModuleVectorFieldRotation>(SiblingModule);
+			if (Candidate != nullptr && Candidate->bEnabled)
+			{
+				RotationModule = Candidate;
+			}
+		}
+
+		if (RotationModule == nullptr)
+		{
+			return nullptr;
+		}
+		if (RotationModule->MinInitialRotation == RotationModule->MaxInitialRotation)
+		{
+			return CreateScriptInputVector(RotationModule->MinInitialRotation * 360.0f);
+		}
+
+		UCascadeConvScriptContext* Random = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_RandomRangeFloat), FCascadeConvScriptVersion(1, 0)));
+		Random->SetParameter(TEXT("Minimum"), CreateScriptInputFloat(0.0f));
+		Random->SetParameter(TEXT("Maximum"), CreateScriptInputFloat(1.0f));
+
+		UCascadeConvScriptContext* Lerp = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_LerpVector)));
+		Lerp->SetParameter(TEXT("A"), CreateScriptInputVector(RotationModule->MinInitialRotation * 360.0f));
+		Lerp->SetParameter(TEXT("B"), CreateScriptInputVector(RotationModule->MaxInitialRotation * 360.0f));
+		Lerp->SetParameter(TEXT("Alpha"), CreateScriptInputDynamic(Random, ECascadeConvScriptInputType::Float));
+
+		const TCHAR* const InitialRotationName = TEXT("Emitter.CascadeVectorFieldInitialRotation");
+		Args.EmitterContext->SetParameterDirectly(InitialRotationName, CreateScriptInputDynamic(Lerp, ECascadeConvScriptInputType::Vec3), ECascadeConvScriptExecutionCategory::EmitterSpawn);
+		return CreateScriptInputLinkedParameter(InitialRotationName, ECascadeConvScriptInputType::Vec3);
+	}
+
 	// The module's and the field asset's intensity times the per-particle spawn scale and over-life curve, evaluated as the field module
 	// reads it.
 	UCascadeConvScriptInput* MakeIntensity(const FFXModuleConverterArgs& Args, const UParticleModuleVectorFieldLocal& Module)
@@ -143,9 +186,32 @@ public:
 	}
 };
 
+// VF Rotation is applied by CascadeVectorFieldLocalConverter, which starts the field it samples at this rotation.
+class FCascadeVectorFieldRotationConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleVectorFieldRotation::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeVectorFieldRotationConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindModule(UParticleModuleVectorFieldLocal::StaticClass()));
+		if (!bGpuEmitter || VectorField == nullptr || VectorField->VectorField == nullptr)
+		{
+			Args.EmitterContext->Log(TEXT("VF Rotation has no GPU local vector field to turn; nothing to convert."), ENiagaraMessageSeverity::Info, true);
+		}
+	}
+};
+
 TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeVectorFieldLocalConverter()
 {
 	return MakeUnique<FCascadeVectorFieldLocalConverter>();
+}
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeVectorFieldRotationConverter()
+{
+	return MakeUnique<FCascadeVectorFieldRotationConverter>();
 }
 
 TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeVectorFieldRotationRateConverter()

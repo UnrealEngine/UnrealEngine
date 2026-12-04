@@ -25,6 +25,7 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "Particles/Event/ParticleModuleEventGenerator.h"
+#include "Particles/Event/ParticleModuleEventReceiverKillParticles.h"
 #include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/Location/ParticleModuleLocation.h"
@@ -616,6 +617,68 @@ bool FCascadeConvReceiverOutlivesLoopsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("Sparkle is still spawning at the end of the second (nearest at %.1f)"), MinOffsetX), MinOffsetX < 20.0);
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvKillParticlesEventTest, "CascadeConvV2.Events.KillParticles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvKillParticlesEventTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	for (const bool bStopSpawning : { false, true })
+	{
+		const TCHAR* CaseName = bStopSpawning ? TEXT("Stop spawning") : TEXT("Keep spawning");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		// One Streaks particle dies after a third of a second, killing every Sparkle, which spawns 30 a second and lives 2 seconds.
+		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 0.0f, 0.33f);
+		FParticleBurst& Burst = Streaks->GetLODLevel(0)->SpawnModule->BurstList.AddDefaulted_GetRef();
+		Burst.Count = 1;
+		Burst.CountLow = -1;
+		Burst.Time = 0.0f;
+		UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
+		FParticleEvent_GenerateInfo& EventInfo = Generator->Events.AddDefaulted_GetRef();
+		EventInfo.Type = EPET_Death;
+		EventInfo.CustomName = TEXT("KillSparkle");
+		Streaks->GetLODLevel(0)->Modules.Add(Generator);
+
+		UParticleSpriteEmitter* Sparkle = AddEmitter(Source, TEXT("Sparkle"), 30.0f, 2.0f);
+		UParticleModuleEventReceiverKillParticles* Receiver = NewObject<UParticleModuleEventReceiverKillParticles>(Source);
+		Receiver->EventName = TEXT("KillSparkle");
+		Receiver->EventGeneratorType = EPET_Death;
+		Receiver->bStopSpawning = bStopSpawning;
+		Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_KillParticles"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), CaseName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+		{
+			for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+			{
+				TestFalse(FString::Printf(TEXT("%s: Kill Particles converts: %s"), CaseName, *Message.Message), Message.Message.Contains(TEXT("ParticleModuleEventReceiverKillParticles")));
+			}
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		// Without the kill a second holds about 30 Sparkles. The kill, a frame after the death, leaves those spawned in the remaining
+		// 0.63 seconds or so, and none once spawning stops.
+		const FVector Origins[] = { FVector::ZeroVector };
+		const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins);
+		const int32 NumSparkle = Positions[0].Num();
+		AddInfo(FString::Printf(TEXT("%s: %d Sparkle particles after a second"), CaseName, NumSparkle));
+		TestTrue(FString::Printf(TEXT("%s: the kill leaves %d Sparkles"), CaseName, NumSparkle), bStopSpawning ? NumSparkle == 0 : NumSparkle >= 16 && NumSparkle <= 22);
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
 	return true;
 }
 

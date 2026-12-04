@@ -81,6 +81,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Cascade Events", meta = (EditCondition = "bReceiveEvents"))
 	float SpawnCountMax = 1.0f;
 
+	/** A receiver kills every particle of its emitter when ReceivedEvent arrives, instead of spawning, as Cascade's Kill Particles receiver. */
+	UPROPERTY(EditAnywhere, Category = "Cascade Events", meta = (EditCondition = "bReceiveEvents"))
+	bool bKillOnEvent = false;
+
+	/** With bKillOnEvent, the emitter also spawns nothing more once the event has arrived, until the system resets. */
+	UPROPERTY(EditAnywhere, Category = "Cascade Events", meta = (EditCondition = "bReceiveEvents && bKillOnEvent"))
+	bool bStopSpawningOnKill = false;
+
 	/** Events a receiver keeps per frame; later ones are dropped with a warning. */
 	UPROPERTY(EditAnywhere, Category = "Cascade Events", meta = (ClampMin = "1"))
 	int32 MaxEventsPerFrame = 4096;
@@ -118,4 +126,5 @@ protected:
 private:
 	void VMWriteEvent(FVectorVMExternalFunctionContext& Context);
 	void VMGetEventSpawn(FVectorVMExternalFunctionContext& Context);
+	void VMGetEventKill(FVectorVMExternalFunctionContext& Context);
 };

@@ -11,6 +11,7 @@
 #include "NiagaraDataInterfaceCascadeEvents.h"
 #include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/Event/ParticleModuleEventReceiverBase.h"
+#include "Particles/Event/ParticleModuleEventReceiverKillParticles.h"
 #include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
 #include "Particles/Location/ParticleModuleLocationBoneSocket.h"
 #include "Particles/Location/ParticleModuleLocationEmitter.h"
@@ -484,9 +485,90 @@ public:
 	}
 };
 
+// Kill Particles receivers go through the Cascade Events data interface, whose CascadeEventKill module kills every particle when
+// the event arrives and, with Stop Spawning, each particle spawned after it.
+class FCascadeEventReceiverKillParticlesConverter : public IFXModuleConverter
+{
+public:
+	virtual UClass* GetInputCascadeModuleClass() const override { return UParticleModuleEventReceiverKillParticles::StaticClass(); }
+	virtual const TCHAR* GetConverterName() const override { return TEXT("CascadeEventReceiverKillParticlesConverter"); }
+
+	virtual void Convert(const FFXModuleConverterArgs& Args) override
+	{
+		using namespace CascadeConv;
+		using namespace CascadeEventConvertersPrivate;
+
+		UParticleModuleEventReceiverKillParticles* Module = CastChecked<UParticleModuleEventReceiverKillParticles>(Args.CascadeModule);
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+		const FString EventName = Module->EventName.ToString();
+
+		UCascadeConvSystemContext* SystemContext = GetActiveConversion();
+		if (SystemContext == nullptr)
+		{
+			Emitter->Log(FString::Printf(TEXT("EventReceiver Kill Particles for \"%ls\" was not converted; it needs the Cascade Events data interface, which is only converted as part of a system."), *EventName), ENiagaraMessageSeverity::Warning);
+			return;
+		}
+
+		if (Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>())
+		{
+			Emitter->Log(FString::Printf(TEXT("EventReceiver Kill Particles for \"%ls\" on a GPU emitter was not converted; the kill is only read by CPU emitters."), *EventName), ENiagaraMessageSeverity::Warning);
+			return;
+		}
+
+		// Every CPU source of the event can trigger the kill; Cascade GPU emitters never generate events.
+		bool bHasSource = false;
+		for (const FEventSource& Source : FindEventSources(Module, Module->EventName, Module->EventGeneratorType))
+		{
+			if (IsConvertedEventType(EParticleEventType(Source.Info->Type)) && !IsGpuEmitter(Source.Emitter))
+			{
+				SystemContext->AddCascadeEventGenerator(Source.Emitter, *Source.Info);
+				bHasSource = true;
+			}
+		}
+		if (!bHasSource)
+		{
+			Emitter->Log(FString::Printf(TEXT("EventReceiver Kill Particles listens for \"%ls\" (%ls) but no CPU emitter generates it as a Death, Spawn or Burst event; nothing to convert."), *EventName, *EventTypeName(Module->EventGeneratorType)), ENiagaraMessageSeverity::Warning);
+			return;
+		}
+
+		const int32 InstanceIndex = Emitter->NextModuleInstanceIndex(TEXT("CascadeEventKill"));
+		for (const bool bSpawnScript : { true, false })
+		{
+			UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
+			EventsDI->bReceiveEvents = true;
+			EventsDI->ReceivedEvent = Module->EventName;
+			EventsDI->ReceivedEventType = ToCascadeEventType(Module->EventGeneratorType);
+			EventsDI->bKillOnEvent = true;
+			EventsDI->bStopSpawningOnKill = Module->bStopSpawning;
+
+			const FString ScriptName = FString::Printf(TEXT("CascadeEventKill%ls%d"), bSpawnScript ? TEXT("Spawn") : TEXT("Update"), InstanceIndex);
+			const ECascadeConvScriptExecutionCategory Category = bSpawnScript ? ECascadeConvScriptExecutionCategory::ParticleSpawn : ECascadeConvScriptExecutionCategory::ParticleUpdate;
+			UCascadeConvScriptContext* KillScript = Emitter->AddUniqueModuleScript(*ScriptName, FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeEventKill)), Category);
+			if (KillScript == nullptr)
+			{
+				continue;
+			}
+			KillScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
+			KillScript->SetParameter(TEXT("SpawnScript"), CreateScriptInputBool(bSpawnScript));
+
+			// A code module can't write DataInstance.Alive, so the stock Kill Particles module acts on its result.
+			const FString KillParticlesName = FString::Printf(TEXT("CascadeEventKillParticles%ls%d"), bSpawnScript ? TEXT("Spawn") : TEXT("Update"), InstanceIndex);
+			if (UCascadeConvScriptContext* KillParticlesScript = Emitter->AddUniqueModuleScript(*KillParticlesName, FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_KillParticles)), Category))
+			{
+				KillParticlesScript->SetParameter(TEXT("Kill Particles"), CreateScriptInputLinkedParameter(TEXT("Transient.CascadeEventKill"), ECascadeConvScriptInputType::Bool));
+			}
+		}
+	}
+};
+
 TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeEventGeneratorConverter()
 {
 	return MakeUnique<FCascadeEventGeneratorConverter>();
+}
+
+TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeEventReceiverKillParticlesConverter()
+{
+	return MakeUnique<FCascadeEventReceiverKillParticlesConverter>();
 }
 
 TUniquePtr<IFXModuleConverter> CascadeConvFactories::MakeEventReceiverSpawnConverter()

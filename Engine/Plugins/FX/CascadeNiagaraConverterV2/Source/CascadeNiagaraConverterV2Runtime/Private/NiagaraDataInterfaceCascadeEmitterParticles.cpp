@@ -6,10 +6,12 @@
 #include "NiagaraDataSet.h"
 #include "NiagaraDataSetAccessor.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraGPUSystemTick.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraShaderParametersBuilder.h"
+#include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraTypes.h"
 #include "RenderGraphBuilder.h"
@@ -27,12 +29,14 @@ namespace NiagaraDataInterfaceCascadeEmitterParticlesPrivate
 
 	static const FName GetNumParticlesName(TEXT("GetNumParticles"));
 	static const FName GetParticleName(TEXT("GetParticle"));
+	static const FName GetLiveParticleName(TEXT("GetLiveParticle"));
 
 	// Each particle is two float4s: position and sprite rotation, then velocity.
 	static constexpr int32 Float4sPerParticle = 2;
 
 	struct FInstanceData
 	{
+		FNiagaraSystemInstance* SystemInstance = nullptr;
 		FNiagaraEmitterID SourceID;
 		bool bWarnedGpuSource = false;
 		TArray<FVector4f> ParticleData;
@@ -63,6 +67,27 @@ namespace NiagaraDataInterfaceCascadeEmitterParticlesPrivate
 			if (EmitterInstance->GetEmitterHandle().GetName() == SourceEmitter)
 			{
 				InstanceData.SourceID = EmitterInstance->GetEmitterID();
+				return &EmitterInstance.Get();
+			}
+		}
+		return nullptr;
+	}
+
+	// Lookup without caching, for VM functions, which can run on several threads at once.
+	const FNiagaraEmitterInstance* FindSourceEmitterNoCache(const FInstanceData& InstanceData, FName SourceEmitter)
+	{
+		if (InstanceData.SystemInstance == nullptr)
+		{
+			return nullptr;
+		}
+		if (const FNiagaraEmitterInstance* Cached = InstanceData.SystemInstance->GetEmitterByID(InstanceData.SourceID))
+		{
+			return Cached;
+		}
+		for (const FNiagaraEmitterInstanceRef& EmitterInstance : InstanceData.SystemInstance->GetEmitters())
+		{
+			if (EmitterInstance->GetEmitterHandle().GetName() == SourceEmitter)
+			{
 				return &EmitterInstance.Get();
 			}
 		}
@@ -165,7 +190,8 @@ bool UNiagaraDataInterfaceCascadeEmitterParticles::CopyToInternal(UNiagaraDataIn
 
 bool UNiagaraDataInterfaceCascadeEmitterParticles::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
-	new(PerInstanceData) NiagaraDataInterfaceCascadeEmitterParticlesPrivate::FInstanceData();
+	NiagaraDataInterfaceCascadeEmitterParticlesPrivate::FInstanceData* InstanceData = new(PerInstanceData) NiagaraDataInterfaceCascadeEmitterParticlesPrivate::FInstanceData();
+	InstanceData->SystemInstance = SystemInstance;
 	return true;
 }
 
@@ -257,6 +283,23 @@ void UNiagaraDataInterfaceCascadeEmitterParticles::ProvidePerInstanceDataForRend
 	}
 }
 
+// Runs the source first, so a CPU reader's GetLiveParticle sees this frame's particles.
+void UNiagaraDataInterfaceCascadeEmitterParticles::GetEmitterDependencies(UNiagaraSystem* Asset, TArray<FVersionedNiagaraEmitter>& Dependencies) const
+{
+	if (Asset == nullptr || SourceEmitter.IsNone())
+	{
+		return;
+	}
+	for (const FNiagaraEmitterHandle& Handle : Asset->GetEmitterHandles())
+	{
+		if (Handle.GetName() == SourceEmitter)
+		{
+			Dependencies.Add(Handle.GetInstance());
+			return;
+		}
+	}
+}
+
 void UNiagaraDataInterfaceCascadeEmitterParticles::GetEmitterReferencesByName(TArray<FString>& EmitterReferences) const
 {
 	if (!SourceEmitter.IsNone())
@@ -282,6 +325,10 @@ void UNiagaraDataInterfaceCascadeEmitterParticles::GetVMExternalFunction(const F
 	else if (BindingInfo.Name == GetParticleName)
 	{
 		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceCascadeEmitterParticles::VMGetParticle);
+	}
+	else if (BindingInfo.Name == GetLiveParticleName)
+	{
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceCascadeEmitterParticles::VMGetLiveParticle);
 	}
 }
 
@@ -333,6 +380,48 @@ void UNiagaraDataInterfaceCascadeEmitterParticles::VMGetParticle(FVectorVMExtern
 	}
 }
 
+void UNiagaraDataInterfaceCascadeEmitterParticles::VMGetLiveParticle(FVectorVMExternalFunctionContext& Context)
+{
+	using namespace NiagaraDataInterfaceCascadeEmitterParticlesPrivate;
+
+	VectorVM::FUserPtrHandler<FInstanceData> InstanceData(Context);
+	FNDIInputParam<int32> InIndex(Context);
+	FNDIOutputParam<bool> OutValid(Context);
+	FNDIOutputParam<FVector3f> OutPosition(Context);
+	FNDIOutputParam<FVector3f> OutVelocity(Context);
+	FNDIOutputParam<float> OutNormalizedAge(Context);
+
+	// The source simulates first, as the emitter reference orders it ahead of this reader, so this is its current frame.
+	const FNiagaraEmitterInstance* Source = FindSourceEmitterNoCache(*InstanceData, SourceEmitter);
+	const FNiagaraDataSet* ParticleData = Source != nullptr && Source->GetSimTarget() == ENiagaraSimTarget::CPUSim ? &Source->GetParticleData() : nullptr;
+	const FNiagaraDataBuffer* CurrentData = ParticleData != nullptr ? ParticleData->GetCurrentData() : nullptr;
+	const int32 NumParticles = CurrentData != nullptr ? int32(CurrentData->GetNumInstances()) : 0;
+	if (NumParticles == 0)
+	{
+		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+		{
+			OutValid.SetAndAdvance(false);
+			OutPosition.SetAndAdvance(FVector3f::ZeroVector);
+			OutVelocity.SetAndAdvance(FVector3f::ZeroVector);
+			OutNormalizedAge.SetAndAdvance(0.0f);
+		}
+		return;
+	}
+
+	const FNiagaraDataSetReaderFloat<FNiagaraPosition> PositionReader = FNiagaraDataSetAccessor<FNiagaraPosition>::CreateReader(*ParticleData, TEXT("Position"));
+	const FNiagaraDataSetReaderFloat<FVector3f> VelocityReader = FNiagaraDataSetAccessor<FVector3f>::CreateReader(*ParticleData, TEXT("Velocity"));
+	const FNiagaraDataSetReaderFloat<float> NormalizedAgeReader = FNiagaraDataSetAccessor<float>::CreateReader(*ParticleData, TEXT("NormalizedAge"));
+	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+	{
+		const int32 Index = InIndex.GetAndAdvance();
+		const bool bValid = Index >= 0 && Index < NumParticles;
+		OutValid.SetAndAdvance(bValid);
+		OutPosition.SetAndAdvance(bValid ? FVector3f(PositionReader.GetSafe(Index, FNiagaraPosition(ForceInitToZero))) : FVector3f::ZeroVector);
+		OutVelocity.SetAndAdvance(bValid ? VelocityReader.GetSafe(Index, FVector3f::ZeroVector) : FVector3f::ZeroVector);
+		OutNormalizedAge.SetAndAdvance(bValid ? NormalizedAgeReader.GetSafe(Index, 0.0f) : 0.0f);
+	}
+}
+
 #if WITH_EDITORONLY_DATA
 void UNiagaraDataInterfaceCascadeEmitterParticles::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
@@ -359,6 +448,17 @@ void UNiagaraDataInterfaceCascadeEmitterParticles::GetFunctionsInternal(TArray<F
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Position"));
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Velocity"));
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("SpriteRotation"));
+	}
+	{
+		FNiagaraFunctionSignature& Signature = OutFunctions.Add_GetRef(BaseSignature);
+		Signature.Name = GetLiveParticleName;
+		Signature.Description = LOCTEXT("GetLiveParticleDescription", "A source particle's simulation space position, velocity and normalized age by index, read from this frame's source for a CPU reader. Valid is false for an index outside the live particles.");
+		Signature.bSupportsGPU = false;
+		Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Valid"));
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Position"));
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Velocity"));
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("NormalizedAge"));
 	}
 }
 

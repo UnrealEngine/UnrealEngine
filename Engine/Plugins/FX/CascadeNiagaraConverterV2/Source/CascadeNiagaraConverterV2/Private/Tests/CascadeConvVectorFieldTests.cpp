@@ -21,6 +21,7 @@
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldRotation.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldRotationRate.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
@@ -48,8 +49,8 @@ namespace CascadeConvVectorFieldTestsPrivate
 		return Speed;
 	}
 
-	// A GPU emitter of particles at rest in a uniform +X field. A Rotation Rate turns the field.
-	UParticleSystem* MakeVectorFieldSource(const FString& Folder, UVectorField* Field, float TurnsPerSecond, double FieldScale, float Tightness)
+	// A GPU emitter of particles at rest in a uniform +X field. A VF Rotation starts the field turned and a Rotation Rate turns it.
+	UParticleSystem* MakeVectorFieldSource(const FString& Folder, UVectorField* Field, float TurnsPerSecond, float InitialYawTurns, double FieldScale, float Tightness)
 	{
 		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
 
@@ -76,6 +77,14 @@ namespace CascadeConvVectorFieldTestsPrivate
 			UParticleModuleVectorFieldRotationRate* RotationRate = NewObject<UParticleModuleVectorFieldRotationRate>(Source);
 			RotationRate->RotationRate = FVector(0.0, 0.0, TurnsPerSecond);
 			Lod->Modules.Add(RotationRate);
+		}
+
+		if (InitialYawTurns != 0.0f)
+		{
+			UParticleModuleVectorFieldRotation* Rotation = NewObject<UParticleModuleVectorFieldRotation>(Source);
+			Rotation->MinInitialRotation = FVector(0.0, 0.0, InitialYawTurns);
+			Rotation->MaxInitialRotation = Rotation->MinInitialRotation;
+			Lod->Modules.Add(Rotation);
 		}
 
 		Source->Emitters.Add(Embers);
@@ -126,27 +135,30 @@ bool FCascadeConvVectorFieldTightnessTest::RunTest(const FString& Parameters)
 	Field->SetCPUAccessEnabled();
 	const double FieldSpeed = 100.0 * Field->Sample(FIntVector::ZeroValue).Size();
 
-	// The field's scale doesn't change its strength; a quarter turn a second turns +X to +Y in a second.
+	// The field's scale doesn't change its strength; a quarter turn a second turns +X to +Y in a second, and a quarter turn
+	// starting rotation turns it to +Y from the start.
 	struct FCase
 	{
 		const TCHAR* Name;
 		float TurnsPerSecond;
+		float InitialYawTurns;
 		double FieldScale;
 		float Tightness;
 		FVector ExpectedDirection;
 	};
 	const FCase Cases[] = {
-		{ TEXT("Still field"), 0.0f, 100.0, 1.0f, FVector::XAxisVector },
-		{ TEXT("Small field"), 0.0f, 10.0, 1.0f, FVector::XAxisVector },
-		{ TEXT("Low tightness"), 0.0f, 100.0, 0.1f, FVector::XAxisVector },
-		{ TEXT("No tightness"), 0.0f, 100.0, 0.0f, FVector::XAxisVector },
-		{ TEXT("Rotation Rate"), 0.25f, 100.0, 1.0f, FVector::YAxisVector },
+		{ TEXT("Still field"), 0.0f, 0.0f, 100.0, 1.0f, FVector::XAxisVector },
+		{ TEXT("Small field"), 0.0f, 0.0f, 10.0, 1.0f, FVector::XAxisVector },
+		{ TEXT("Low tightness"), 0.0f, 0.0f, 100.0, 0.1f, FVector::XAxisVector },
+		{ TEXT("No tightness"), 0.0f, 0.0f, 100.0, 0.0f, FVector::XAxisVector },
+		{ TEXT("Rotation Rate"), 0.25f, 0.0f, 100.0, 1.0f, FVector::YAxisVector },
+		{ TEXT("Initial Rotation"), 0.0f, 0.25f, 100.0, 1.0f, FVector::YAxisVector },
 	};
 
 	for (const FCase& Case : Cases)
 	{
 		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		UParticleSystem* Source = MakeVectorFieldSource(Folder, Field, Case.TurnsPerSecond, Case.FieldScale, Case.Tightness);
+		UParticleSystem* Source = MakeVectorFieldSource(Folder, Field, Case.TurnsPerSecond, Case.InitialYawTurns, Case.FieldScale, Case.Tightness);
 
 		FCascadeConvConversionReport Report;
 		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_VectorField"), &Report, FCascadeConvOptions());

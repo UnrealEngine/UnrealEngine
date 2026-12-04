@@ -35,6 +35,7 @@ namespace NiagaraDataInterfaceCascadeEventsPrivate
 
 	static const FName WriteEventName(TEXT("WriteEvent"));
 	static const FName GetEventSpawnName(TEXT("GetEventSpawn"));
+	static const FName GetEventKillName(TEXT("GetEventKill"));
 
 	// Render thread snapshots kept per system instance, for ticks queued before the GPU dispatches them.
 	static constexpr int32 MaxSnapshotsPerInstance = 8;
@@ -85,6 +86,10 @@ namespace NiagaraDataInterfaceCascadeEventsPrivate
 
 		// The owning emitter's spawned particle total at the last burst event check, so a frame that spawns nothing sends none.
 		int32 LastTotalSpawned = 0;
+
+		// For a kill receiver: the event arrived this frame, and, with bStopSpawningOnKill, it has arrived since the last reset.
+		bool bKillThisFrame = false;
+		bool bSpawningStopped = false;
 
 		// The events spawned this frame and, per event, the end of its range of spawned particles.
 		TArray<FWrittenEvent> ReceivedEvents;
@@ -277,6 +282,8 @@ bool UNiagaraDataInterfaceCascadeEvents::Equals(const UNiagaraDataInterface* Oth
 		&& OtherEvents->ReceivedEventType == ReceivedEventType
 		&& OtherEvents->SpawnCountMin == SpawnCountMin
 		&& OtherEvents->SpawnCountMax == SpawnCountMax
+		&& OtherEvents->bKillOnEvent == bKillOnEvent
+		&& OtherEvents->bStopSpawningOnKill == bStopSpawningOnKill
 		&& OtherEvents->MaxEventsPerFrame == MaxEventsPerFrame;
 }
 
@@ -298,6 +305,8 @@ bool UNiagaraDataInterfaceCascadeEvents::CopyToInternal(UNiagaraDataInterface* D
 	DestinationEvents->ReceivedEventType = ReceivedEventType;
 	DestinationEvents->SpawnCountMin = SpawnCountMin;
 	DestinationEvents->SpawnCountMax = SpawnCountMax;
+	DestinationEvents->bKillOnEvent = bKillOnEvent;
+	DestinationEvents->bStopSpawningOnKill = bStopSpawningOnKill;
 	DestinationEvents->MaxEventsPerFrame = MaxEventsPerFrame;
 	return true;
 }
@@ -374,6 +383,21 @@ bool UNiagaraDataInterfaceCascadeEvents::PerInstanceTick(void* PerInstanceData, 
 	if (SystemInstance->GetTickCount() == 0)
 	{
 		InstanceData->ReceivedEvents.Reset();
+	}
+
+	// Cascade's Kill Particles receiver kills the emitter's particles instead of spawning, and may stop it spawning until the system
+	// resets. Warmup ends by restarting the tick count too, so a stop during warmup is forgotten. It leaves the emitter's event spawning
+	// to its spawn receivers.
+	if (bKillOnEvent)
+	{
+		if (SystemInstance->GetTickCount() == 0)
+		{
+			InstanceData->bSpawningStopped = false;
+		}
+		InstanceData->bKillThisFrame = InstanceData->ReceivedEvents.Num() > 0;
+		InstanceData->bSpawningStopped |= InstanceData->bKillThisFrame && bStopSpawningOnKill;
+		InstanceData->ReceivedEvents.Reset();
+		return false;
 	}
 
 	const FVector3d TileOffset = FVector3d(SystemInstance->GetLWCTile()) * FLargeWorldRenderScalar::GetTileSize();
@@ -508,6 +532,10 @@ void UNiagaraDataInterfaceCascadeEvents::GetVMExternalFunction(const FVMExternal
 	{
 		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceCascadeEvents::VMGetEventSpawn);
 	}
+	else if (BindingInfo.Name == GetEventKillName)
+	{
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceCascadeEvents::VMGetEventKill);
+	}
 }
 
 void UNiagaraDataInterfaceCascadeEvents::VMWriteEvent(FVectorVMExternalFunctionContext& Context)
@@ -591,6 +619,21 @@ void UNiagaraDataInterfaceCascadeEvents::VMGetEventSpawn(FVectorVMExternalFuncti
 	}
 }
 
+void UNiagaraDataInterfaceCascadeEvents::VMGetEventKill(FVectorVMExternalFunctionContext& Context)
+{
+	using namespace NiagaraDataInterfaceCascadeEventsPrivate;
+
+	VectorVM::FUserPtrHandler<FInstanceData> InstanceData(Context);
+	FNDIOutputParam<bool> OutKill(Context);
+	FNDIOutputParam<bool> OutSpawningStopped(Context);
+
+	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+	{
+		OutKill.SetAndAdvance(InstanceData->bKillThisFrame);
+		OutSpawningStopped.SetAndAdvance(InstanceData->bSpawningStopped);
+	}
+}
+
 #if WITH_EDITORONLY_DATA
 void UNiagaraDataInterfaceCascadeEvents::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
@@ -621,6 +664,14 @@ void UNiagaraDataInterfaceCascadeEvents::GetFunctionsInternal(TArray<FNiagaraFun
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Valid"));
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Position"));
 		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Velocity"));
+	}
+	{
+		FNiagaraFunctionSignature& Signature = OutFunctions.Add_GetRef(BaseSignature);
+		Signature.Name = GetEventKillName;
+		Signature.Description = LOCTEXT("GetEventKillDescription", "For a kill receiver: Kill is true the frame after ReceivedEvent arrives; SpawningStopped stays true from then until the system resets, with Stop Spawning On Kill.");
+		Signature.bSupportsGPU = false;
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Kill"));
+		Signature.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SpawningStopped"));
 	}
 }
 

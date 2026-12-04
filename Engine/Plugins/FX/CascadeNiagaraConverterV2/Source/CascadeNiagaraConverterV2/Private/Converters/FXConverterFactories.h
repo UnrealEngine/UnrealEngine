@@ -52,6 +52,7 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeInheritParentVelocityConverter();
 	TUniquePtr<IFXModuleConverter> MakeAccelerationOverLifetimeConverter();
 	TUniquePtr<IFXModuleConverter> MakeAccelerationDragConverter();
+	TUniquePtr<IFXModuleConverter> MakeAccelerationDragScaleOverLifeConverter();
 	TUniquePtr<IFXModuleConverter> MakeVelocityConeConverter();
 	TUniquePtr<IFXModuleConverter> MakeMeshMaterialConverter();
 	TUniquePtr<IFXModuleConverter> MakeMeshRotationConverter();
@@ -68,12 +69,16 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeLightConverter();
 	TUniquePtr<IFXModuleConverter> MakeBeamSourceConverter();
 	TUniquePtr<IFXModuleConverter> MakeBeamTargetConverter();
+	TUniquePtr<IFXModuleConverter> MakeBeamModifierConverter();
 	TUniquePtr<IFXModuleConverter> MakeBeamNoiseConverter();
 	TUniquePtr<IFXModuleConverter> MakeTrailSourceConverter();
 	TUniquePtr<IFXModuleConverter> MakeLocationSkelVertSurfaceConverter();
 	TUniquePtr<IFXModuleConverter> MakeLocationBoneSocketConverter();
 	TUniquePtr<IFXModuleConverter> MakeSizeScaleBySpeedConverter();
 	TUniquePtr<IFXModuleConverter> MakeLocationEmitterConverter();
+	TUniquePtr<IFXModuleConverter> MakeLocationEmitterDirectConverter();
+	TUniquePtr<IFXModuleConverter> MakeLocationPrimitiveBaseConverter();
+	TUniquePtr<IFXModuleConverter> MakeLocationTriangleConverter();
 	TUniquePtr<IFXModuleConverter> MakeKillBoxConverter();
 	TUniquePtr<IFXModuleConverter> MakeKillHeightConverter();
 	TUniquePtr<IFXModuleConverter> MakeAxisLockConverter();
@@ -82,9 +87,11 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeCollisionConverter();
 	TUniquePtr<IFXModuleConverter> MakeSourceMovementConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldLocalConverter();
+	TUniquePtr<IFXModuleConverter> MakeVectorFieldRotationConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldRotationRateConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleOverLifeConverter();
 	TUniquePtr<IFXModuleConverter> MakeEventGeneratorConverter();
+	TUniquePtr<IFXModuleConverter> MakeEventReceiverKillParticlesConverter();
 	TUniquePtr<IFXModuleConverter> MakeEventReceiverSpawnConverter();
 }

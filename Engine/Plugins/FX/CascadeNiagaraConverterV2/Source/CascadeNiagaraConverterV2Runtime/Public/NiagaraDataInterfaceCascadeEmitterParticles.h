@@ -39,6 +39,7 @@ public:
 	virtual bool PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
 
+	virtual void GetEmitterDependencies(UNiagaraSystem* Asset, TArray<FVersionedNiagaraEmitter>& Dependencies) const override;
 	virtual void GetEmitterReferencesByName(TArray<FString>& EmitterReferences) const override;
 	virtual bool HasInternalAttributeReads(const UNiagaraEmitter* OwnerEmitter, const UNiagaraEmitter* Provider) const override;
 
@@ -61,5 +62,6 @@ protected:
 
 private:
 	void VMGetNumParticles(FVectorVMExternalFunctionContext& Context);
+	void VMGetLiveParticle(FVectorVMExternalFunctionContext& Context);
 	void VMGetParticle(FVectorVMExternalFunctionContext& Context);
 };

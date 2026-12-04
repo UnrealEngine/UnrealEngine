@@ -78,11 +78,15 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_CameraOffset = TEXT("/Niagara/Modules/Update/Camera/CameraOffset.CameraOffset");
 	const TCHAR* const Script_CascadeBoneSocketLocation = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeBoneSocketLocation.CascadeBoneSocketLocation");
 	const TCHAR* const Script_CascadeBoneSocketLocationUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeBoneSocketLocationUpdate.CascadeBoneSocketLocationUpdate");
+	const TCHAR* const Script_CascadeEventKill = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventKill.CascadeEventKill");
 	const TCHAR* const Script_CascadeEventReceive = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventReceive.CascadeEventReceive");
 	const TCHAR* const Script_CascadeEventWrite = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWrite.CascadeEventWrite");
 	const TCHAR* const Script_CascadeEventWriteSpawn = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWriteSpawn.CascadeEventWriteSpawn");
 	const TCHAR* const Script_CascadeLocalVectorField = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocalVectorField.CascadeLocalVectorField");
+	const TCHAR* const Script_CascadeLocationEmitterDirect = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationEmitterDirect.CascadeLocationEmitterDirect");
+	const TCHAR* const Script_CascadeLocationEmitterDirectUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationEmitterDirectUpdate.CascadeLocationEmitterDirectUpdate");
 	const TCHAR* const Script_CascadeLocationEmitterFromCpu =TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationEmitterFromCpu.CascadeLocationEmitterFromCpu");
+	const TCHAR* const Script_CascadeLocationTriangle = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeLocationTriangle.CascadeLocationTriangle");
 	const TCHAR* const Script_CascadeSkelMeshRequireMesh = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelMeshRequireMesh.CascadeSkelMeshRequireMesh");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroid = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroid.CascadeSkelSurfaceCentroid");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroidUpdate.CascadeSkelSurfaceCentroidUpdate");
