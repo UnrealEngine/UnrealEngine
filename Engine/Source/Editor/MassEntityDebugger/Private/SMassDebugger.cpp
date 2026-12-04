@@ -50,6 +50,15 @@ namespace UE::Mass::Debugger::Private
 			WorldType == EWorldType::Editor || 
 			WorldType == EWorldType::PIE;
 	}
+
+	/**
+	 * @return whether OnEntityManagerInitialized lists an entity manager whose GetWorld() is World:
+	 * one of a game, editor or PIE world, never null.
+	 */
+	bool IsListedOnInitialize(const UWorld* World)
+	{
+		return World && IsSupportedWorldType(World->WorldType);
+	}
 }
 
 static TAutoConsoleVariable<bool> CVarMassDebuggerAutoSwitchToNewEnvironments(
@@ -331,7 +340,7 @@ TSharedRef<SWidget> SMassDebugger::GenerateWindowMenu()
 void SMassDebugger::OnEntityManagerInitialized(const FMassEntityManager& EntityManager)
 {
 	const UWorld* World = EntityManager.GetWorld();
-	if (World && UE::Mass::Debugger::Private::IsSupportedWorldType(World->WorldType))
+	if (UE::Mass::Debugger::Private::IsListedOnInitialize(World))
 	{
 		const int32 Index = EnvironmentsList.Add(MakeShareable(new FMassDebuggerEnvironment(EntityManager.AsShared())));
 		if (EnvironmentComboBox.IsValid())
@@ -354,9 +363,17 @@ void SMassDebugger::OnProcessorProviderRegistered(const FMassDebugger::FEnvironm
 		return TestedEnvironment->EntityManager == WeakManager;
 	});
 	
-	if (ensureMsgf(FoundIndex != INDEX_NONE, TEXT("We never expect OnProcessorProviderRegistered called for an Environment that has not been registered")))
+	if (FoundIndex != INDEX_NONE)
 	{
 		EnvironmentsList[FoundIndex]->ProcessorProviders = Environment.ProcessorProviders;
+	}
+	else
+	{
+		// OnEntityManagerInitialized leaves out entity managers without a world or of an unsupported world type
+		const TSharedPtr<const FMassEntityManager> EntityManager = Environment.EntityManager.Pin();
+		const UWorld* World = EntityManager.IsValid() ? EntityManager->GetWorld() : nullptr;
+		ensureMsgf(UE::Mass::Debugger::Private::IsListedOnInitialize(World) == false
+			, TEXT("We never expect OnProcessorProviderRegistered called for an Environment that has not been registered"));
 	}
 	// the shown environment can be a wrapper from before the list was rebuilt (SelectEnvironment ahead of the toolbar)
 	if (DebuggerModel->Environment.IsValid() && DebuggerModel->Environment->EntityManager == Environment.EntityManager)
