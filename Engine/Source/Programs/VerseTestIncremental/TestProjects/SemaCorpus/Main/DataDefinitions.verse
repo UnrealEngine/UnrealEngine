@@ -24,3 +24,21 @@ Char32Array:[]char32 = array{}
 VoidArray:[]void = array{}
 AnyArray:[]any = array{}
 ComparableArray:[]comparable = array{}
+
+# Maps as a value domain
+IntToInt<public>:[int]int = map{}
+FloatToInt:[float]int = map{}
+LogicToInt:[logic]int = map{}
+CharToInt:[char]int = map{}
+Char32ToInt:[char32]int = map{}
+RationalToInt:[rational]int = map{}
+ComparableToInt:[comparable]int = map{}
+TrueToInt:[true]int = map{}
+FalseToInt:[false]int = map{}
+IntToIntArray:[int][]int = map{}
+IntToIntToInt:[int][int]int = map{}
+IntToAny:[int]any = map{}
+IntToVoid:[int]void = map{}
+IntToComparable:[int]comparable = map{}
+IntToFloat:[int]float = map{}
+IntToIntMapArray:[][int]int = array{}

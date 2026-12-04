@@ -38,5 +38,5 @@ struct FTypeExpression
 NESS_REFLECT_STRUCT(, FTypeExpression, void, Kind, NegativeType, PositiveType, Resolved);
 
 // The type Expression denotes, an expression in type position in Scope, a module of Project.
-// So far a plain identifier that means a built-in type alias, and arrays of what is handled.
+// So far a plain identifier that means a built-in type alias, and arrays and maps of what is handled.
 void TypeExpressionQuery(IQueryContext& Context, TOutputHandle<FTypeExpression> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FModuleParts> Scope, SAstNodeRef Expression);

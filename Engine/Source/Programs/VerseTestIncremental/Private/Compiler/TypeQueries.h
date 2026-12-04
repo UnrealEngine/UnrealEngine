@@ -70,10 +70,15 @@ struct FType
 	double FloatMin = 0.0;
 	double FloatMax = 0.0;
 
-	/** Types it is formed from: the element of an Array */
+	/**
+	 * Types it is formed from
+	 *  Array: element
+	 *  Map: key, value
+	 */
 	TArray<TQueryHandle<FType>> Parts;
 
-	// TODO: the parts of CTypeType, CGeneratorType, CMapType, CPointerType, CReferenceType, COptionType, CTupleType, CFunctionType, CNamedType
+	// TODO: the weak flag of a Map (CMapType::_bWeak)
+	// TODO: the parts of CTypeType, CGeneratorType, CPointerType, CReferenceType, COptionType, CTupleType, CFunctionType, CNamedType
 	// TODO: the kinds whose identity is a definition's handle (CClass, CModule, CEnumeration, CUnion, CTypeVariable)
 };
 NESS_REFLECT_STRUCT(, FType, void, Kind, IntMin, IntMax, FloatMin, FloatMax, Parts);
@@ -88,6 +93,8 @@ void IntTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, FIntBo
 void FloatTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, double Min, double Max);
 
 void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Element);
+
+void MapTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Key, TLazyQueryHandle<FType> Value);
 
 // `int` and `float`, as values
 FType MakeIntType();

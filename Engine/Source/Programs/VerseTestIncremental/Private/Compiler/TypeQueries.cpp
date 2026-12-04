@@ -13,30 +13,24 @@
 #include <limits>
 
 // 1 - initial version
-static constexpr uint32 GBuiltInTypeQueryVersion = 1;
-
-// 1 - initial version
-static constexpr uint32 GIntTypeQueryVersion = 1;
-
-// 1 - initial version
-static constexpr uint32 GFloatTypeQueryVersion = 1;
-
-// 1 - initial version
-static constexpr uint32 GArrayTypeQueryVersion = 1;
+static constexpr uint32 GTypeQueryVersion = 1;
 
 static void RegisterTypeQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&BuiltInTypeQuery, "BuiltInTypeQuery")
-		.SetVersion(GBuiltInTypeQueryVersion);
+		.SetVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&IntTypeQuery, "IntTypeQuery")
-		.SetVersion(GIntTypeQueryVersion);
+		.SetVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&FloatTypeQuery, "FloatTypeQuery")
-		.SetVersion(GFloatTypeQueryVersion);
+		.SetVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&ArrayTypeQuery, "ArrayTypeQuery")
-		.SetVersion(GArrayTypeQueryVersion);
+		.SetVersion(GTypeQueryVersion);
+
+	Session.RegisterQuery(&MapTypeQuery, "MapTypeQuery")
+		.SetVersion(GTypeQueryVersion);
 }
 static const FQueryRegistrar GTypeQueriesRegistrar(&RegisterTypeQueries);
 
@@ -99,6 +93,16 @@ void ArrayTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLaz
 	OutHandle.Finalize(MoveTemp(Type));
 }
 
+void MapTypeQuery(IQueryContext& Context, TOutputHandle<FType> OutHandle, TLazyQueryHandle<FType> Key, TLazyQueryHandle<FType> Value)
+{
+	FType Type;
+	Type.Kind = ETypeKind::Map;
+	Type.Parts.Add(Key);
+	Type.Parts.Add(Value);
+
+	OutHandle.Finalize(MoveTemp(Type));
+}
+
 FType MakeIntType()
 {
 	FType Type;
@@ -126,6 +130,8 @@ TQueryHandle<FType> InternType(IQueryContext& Context, const FType& Type)
 		return Context.Execute(FloatTypeQuery, Type.FloatMin, Type.FloatMax);
 	case ETypeKind::Array:
 		return Context.Execute(ArrayTypeQuery, Type.Parts[0]);
+	case ETypeKind::Map:
+		return Context.Execute(MapTypeQuery, Type.Parts[0], Type.Parts[1]);
 	default:
 		// TODO: the other kinds that have parts or are a definition (CSemanticProgram::GetOrCreateOptionType and the like)
 		return Context.Execute(BuiltInTypeQuery, Type.Kind);
@@ -229,6 +235,9 @@ uLang::CUTF8String AsCode(const FType& Type)
 	case ETypeKind::Array:
 		// As CArrayType::AsCodeRecursive.
 		return uLang::CUTF8String("[]%s", AsCode(*Type.Parts[0].Get()).AsCString());
+	case ETypeKind::Map:
+		// As CMapType::AsCodeRecursive.
+		return uLang::CUTF8String("[%s]%s", AsCode(*Type.Parts[0].Get()).AsCString(), AsCode(*Type.Parts[1].Get()).AsCString());
 	default:
 	{
 		// TODO: the other kinds that have parts or are a definition (their AsCodeRecursive)

@@ -13,7 +13,8 @@
 
 // 1 - initial version
 // 2 - an array type former
-static constexpr uint32 GTypeExpressionQueryVersion = 2;
+// 3 - a map type former
+static constexpr uint32 GTypeExpressionQueryVersion = 3;
 
 static void RegisterTypeExpressionQueries(IQuerySession& Session)
 {
@@ -85,6 +86,33 @@ static void AnalyzeArrayTypeFormer(IQueryContext& Context, const TQueryHandle<FD
 	Result.PositiveType = Context.Execute(ArrayTypeQuery, TLazyQueryHandle<FType>(Element.PositiveType));
 }
 
+static void AnalyzeMapTypeFormer(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExprMapTypeFormer& Former, FTypeExpression& Result)
+{
+	if (Former.KeyTypeAsts().Num() != 1)
+	{
+		// TODO: ErrSemantic_IncompatibleArgument, "Map type constructor expects exactly one key type argument"
+		return;
+	}
+
+	FTypeExpression Key;
+	AnalyzeTypeExpression(Context, Project, Scope, *Former.KeyTypeAsts()[0], Key);
+
+	FTypeExpression Value;
+	AnalyzeTypeExpression(Context, Project, Scope, *Former.ValueTypeAst(), Value);
+
+	if (Key.Kind != ETypeExpressionKind::IsType || Value.Kind != ETypeExpressionKind::IsType)
+	{
+		// TODO: not handled, or not a type: ErrSemantic_ExpectedType (GetTypeTypes)
+		return;
+	}
+
+	// TODO: an attribute class is not a type of key or value (ValidateNonAttributeType)
+	// TODO: a key that is not comparable is an error (ValidateMapKeyType)
+	Result.Kind = ETypeExpressionKind::IsType;
+	Result.NegativeType = Context.Execute(MapTypeQuery, TLazyQueryHandle<FType>(Key.NegativeType), TLazyQueryHandle<FType>(Value.NegativeType));
+	Result.PositiveType = Context.Execute(MapTypeQuery, TLazyQueryHandle<FType>(Key.PositiveType), TLazyQueryHandle<FType>(Value.PositiveType));
+}
+
 PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
 static void AnalyzeTypeExpression(IQueryContext& Context, const TQueryHandle<FDesugaredProject>& Project, const TQueryHandle<FModuleParts>& Scope, const VerseInc::CExpressionBase& Node, FTypeExpression& Result)
 {
@@ -95,6 +123,9 @@ static void AnalyzeTypeExpression(IQueryContext& Context, const TQueryHandle<FDe
 		break;
 	case VerseInc::EAstNodeType::Invoke_ArrayFormer:
 		AnalyzeArrayTypeFormer(Context, Project, Scope, static_cast<const VerseInc::CExprArrayTypeFormer&>(Node), Result);
+		break;
+	case VerseInc::EAstNodeType::Invoke_MapFormer:
+		AnalyzeMapTypeFormer(Context, Project, Scope, static_cast<const VerseInc::CExprMapTypeFormer&>(Node), Result);
 		break;
 	default:
 		// TODO: the other type formers, macros, functions in type position and ErrSemantic_ExpectedType (MaybeFunctionTypes, GetFunctionTypes)
