@@ -327,11 +327,11 @@ bool FLinkerTables::ResourceIsIn(FPackageIndex LinkerIndex, FPackageIndex OuterI
 	LinkerIndex = ImpExp(LinkerIndex).OuterIndex;
 	while (!LinkerIndex.IsNull())
 	{
-		LinkerIndex = ImpExp(LinkerIndex).OuterIndex;
 		if (LinkerIndex == OuterIndex)
 		{
 			return true;
 		}
+		LinkerIndex = ImpExp(LinkerIndex).OuterIndex;
 	}
 	return false;
 }
@@ -346,14 +346,13 @@ bool FLinkerTables::ImportIsInAnyExport(int32 ImportIndex) const
 	FPackageIndex LinkerIndex = ImportMap[ImportIndex].OuterIndex;
 	while (!LinkerIndex.IsNull())
 	{
-		LinkerIndex = ImpExp(LinkerIndex).OuterIndex;
 		if (LinkerIndex.IsExport())
 		{
 			return true;
 		}
+		LinkerIndex = ImpExp(LinkerIndex).OuterIndex;
 	}
 	return false;
-
 }
 
 bool FLinkerTables::AnyExportIsInImport(int32 ImportIndex) const
