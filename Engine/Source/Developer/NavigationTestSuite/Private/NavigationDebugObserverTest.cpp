@@ -16,6 +16,7 @@
 #include "NavMesh/RecastNavMeshGenerator.h"
 #include "NavMeshSuiteTestWorld.h"
 #include "NavMeshTestWorld.h"
+#include "UObject/ObjectKey.h"
 
 namespace UE::Navigation::DebugObserverTest
 {
@@ -44,7 +45,8 @@ enum class EEventType : uint8
 struct FObservedEvent
 {
 	EEventType Type = EEventType::NavDataRegistered;
-	const ANavigationData* NavData = nullptr;
+	/** A key, not a pointer: a navmesh that GC frees can leave its address to a new navmesh, such as when a fresh world replaces the suite world. */
+	FObjectKey NavData;
 	FIntPoint Tile = FIntPoint(INDEX_NONE, INDEX_NONE);
 	int32 Layer = INDEX_NONE;
 	FNavTileRef TileRef;
@@ -140,9 +142,9 @@ public:
 	/** Events of Type for NavData, in arrival order. */
 	TArray<FObservedEvent> Filter(EEventType Type, const ANavigationData* NavData) const
 	{
-		return Events.FilterByPredicate([Type, NavData](const FObservedEvent& Event)
+		return Events.FilterByPredicate([Type, NavDataKey = FObjectKey(NavData)](const FObservedEvent& Event)
 		{
-			return Event.Type == Type && Event.NavData == NavData;
+			return Event.Type == Type && Event.NavData == NavDataKey;
 		});
 	}
 
@@ -158,17 +160,18 @@ public:
 
 	int32 FirstIndex(EEventType Type, const ANavigationData* NavData) const
 	{
-		return Events.IndexOfByPredicate([Type, NavData](const FObservedEvent& Event)
+		return Events.IndexOfByPredicate([Type, NavDataKey = FObjectKey(NavData)](const FObservedEvent& Event)
 		{
-			return Event.Type == Type && Event.NavData == NavData;
+			return Event.Type == Type && Event.NavData == NavDataKey;
 		});
 	}
 
 	int32 LastIndex(EEventType Type, const ANavigationData* NavData) const
 	{
+		const FObjectKey NavDataKey(NavData);
 		for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
 		{
-			if (Events[Index].Type == Type && Events[Index].NavData == NavData)
+			if (Events[Index].Type == Type && Events[Index].NavData == NavDataKey)
 			{
 				return Index;
 			}
@@ -178,9 +181,9 @@ public:
 
 	int32 FirstTileIndex(EEventType Type, const ANavigationData* NavData, const FIntPoint& Tile) const
 	{
-		return Events.IndexOfByPredicate([Type, NavData, &Tile](const FObservedEvent& Event)
+		return Events.IndexOfByPredicate([Type, NavDataKey = FObjectKey(NavData), &Tile](const FObservedEvent& Event)
 		{
-			return Event.Type == Type && Event.NavData == NavData && Event.Tile == Tile;
+			return Event.Type == Type && Event.NavData == NavDataKey && Event.Tile == Tile;
 		});
 	}
 
@@ -190,7 +193,7 @@ private:
 		check(IsInGameThread());
 		FObservedEvent& Event = Events.AddDefaulted_GetRef();
 		Event.Type = Type;
-		Event.NavData = NavData;
+		Event.NavData = FObjectKey(NavData);
 		return Event;
 	}
 };
@@ -721,9 +724,9 @@ bool FNavigationDebugObserver_NavDataRegistration::RunTest(const FString& Parame
 	ARecastNavMesh* const NavMesh = Environment->NavMesh;
 	TestEqual(TEXT("Registering the navmesh reports it once"), Observer.Filter(EEventType::NavDataRegistered, NavMesh).Num(), 1);
 	TestEqual(TEXT("A registered navmesh is not reported removed"), Observer.Filter(EEventType::NavDataRemoved, NavMesh).Num(), 0);
-	const int32 FirstNavMeshEventIndex = Observer.Events.IndexOfByPredicate([NavMesh](const FObservedEvent& Event)
+	const int32 FirstNavMeshEventIndex = Observer.Events.IndexOfByPredicate([NavMeshKey = FObjectKey(NavMesh)](const FObservedEvent& Event)
 	{
-		return Event.NavData == NavMesh;
+		return Event.NavData == NavMeshKey;
 	});
 	TestEqual(TEXT("Registration is the first navmesh event"), FirstNavMeshEventIndex, Observer.FirstIndex(EEventType::NavDataRegistered, NavMesh));
 
