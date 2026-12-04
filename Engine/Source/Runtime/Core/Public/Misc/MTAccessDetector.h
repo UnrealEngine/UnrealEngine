@@ -63,10 +63,13 @@ namespace UE::Private
 		/** Fires the check that reports a race. Not inline to keep the accesses that call it small. */
 		CORE_API void ReportRace(const TCHAR* Message) const;
 
-		/** @return whether a race is being reported, by any thread and on any detector */
+		/**
+		 * @return whether a race is being reported, by any thread and on any detector.
+		 * Sequentially consistent, see `FMRSWRecursiveAccessDetector::ReleaseReadAccess`.
+		 */
 		UE_FORCEINLINE_HINT static bool IsRaceReported()
 		{
-			return ReportingThreadId.load(std::memory_order_relaxed) != 0;
+			return ReportingThreadId.load(std::memory_order_seq_cst) != 0;
 		}
 
 		UE_NONCOPYABLE(FMTAccessDetectorRaceReportScope);
@@ -447,7 +450,8 @@ private:
 		}
 	};
 
-	// all atomic ops are relaxed to preserve the original memory order, as the detector is compiled out in non-dev builds
+	// atomic ops are relaxed to preserve the original memory order, as the detector is compiled out in non-dev builds. The exceptions
+	// are the ones that keep a thread at its racing access while it is reported, see `ReleaseReadAccess`
 	mutable std::atomic<uint64> State{ 0 }; // it's actually FState, but we need to do `atomic::fetch_add` on it
 
 	UE_FORCEINLINE_HINT FState LoadState() const
@@ -474,7 +478,8 @@ private:
 	inline FState DecrementReaderNum() const
 	{
 		constexpr FState OneReader{ 1, 0, 0 };
-		return FState(State.fetch_sub(OneReader.Value, std::memory_order_relaxed));
+		// ordered with the check for a race report that follows, see `ReleaseReadAccess`
+		return FState(State.fetch_sub(OneReader.Value, std::memory_order_seq_cst));
 	}
 
 	UE_FORCEINLINE_HINT static bool HasOtherThreadWriter(FState InState)
@@ -808,7 +813,8 @@ public:
 
 		// no need to check for writers, unless a race is being reported: a writer on another thread has acquired its access from inside
 		// its race report, see `AcquireWriteAccessSlow`, and this reader can't leave before the report is done.
-		// the state is contended by the readers and isn't read otherwise
+		// the state is contended by the readers and isn't read otherwise. the decrement, this check and what the reporting writer does
+		// to the state are sequentially consistent: on weakly ordered CPUs, this reader could miss the report that sees it otherwise
 		if (UNLIKELY(UE::Private::FMTAccessDetectorRaceReportScope::IsRaceReported()) && HasOtherThreadWriter(LoadState()))
 		{
 			UE::Private::FMTAccessDetectorRaceReportScope RaceReportScope;
@@ -862,7 +868,7 @@ private:
 			const bool bOtherThreadWriter = LocalState.WriterNum != 0 && LocalState.GetWriterThreadId() != CurrentThreadId;
 			NewState = FState{ LocalState.ReaderNum, LocalState.WriterNum + 1u, bOtherThreadWriter ? InvalidThreadId : CurrentThreadId + 1 };
 		}
-		while (!State.compare_exchange_weak(LocalState.Value, NewState.Value, std::memory_order_relaxed));
+		while (!State.compare_exchange_weak(LocalState.Value, NewState.Value, std::memory_order_seq_cst)); // see `ReleaseReadAccess`
 
 		bool bSuccess = true;
 
@@ -914,7 +920,8 @@ private:
 		// See `UE::Private::FMTAccessDetectorRaceReportScope`.
 		UE::Private::FMTAccessDetectorRaceReportScope RaceReportScope;
 
-		LocalState = LoadState();
+		// sequentially consistent, as the compare-exchange below: the readers seen here wait for this report, see `ReleaseReadAccess`
+		LocalState = FState(State.load(std::memory_order_seq_cst));
 		do
 		{
 			if (LocalState.ReaderNum != CurrentThreadReaderNum)
@@ -924,7 +931,7 @@ private:
 					LocalState.ReaderNum - CurrentThreadReaderNum, CurrentThreadId, *GetCurrentThreadCallstack());
 			}
 		}
-		while (!State.compare_exchange_weak(LocalState.Value, RemoveWriter(LocalState).Value, std::memory_order_relaxed));
+		while (!State.compare_exchange_weak(LocalState.Value, RemoveWriter(LocalState).Value, std::memory_order_seq_cst));
 
 		return false;
 	}

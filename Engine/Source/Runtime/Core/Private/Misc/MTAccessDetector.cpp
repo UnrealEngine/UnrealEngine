@@ -39,7 +39,8 @@ namespace UE::Private
 		ECVF_Default);
 
 	std::atomic<uint32> FMTAccessDetectorRaceReportScope::ReportingThreadId{ 0 };
-	// reporting a race can run into another one. only accessed by the reporting thread
+	// reporting a race can run into another one. only accessed by the reporting thread: `ReportingThreadId` is released and acquired
+	// with memory orders that make the next reporting thread see what the previous one has written
 	static uint32 RaceReportDepth = 0;
 	// the checks that are being fired to report a race
 	static std::atomic<int32> NumRaceReportChecks{ 0 };
@@ -58,7 +59,8 @@ namespace UE::Private
 		for (;;)
 		{
 			uint32 NoThreadId = 0;
-			if (ReportingThreadId.compare_exchange_strong(NoThreadId, ThreadId, std::memory_order_relaxed))
+			// sequentially consistent for `IsRaceReported`
+			if (ReportingThreadId.compare_exchange_strong(NoThreadId, ThreadId, std::memory_order_seq_cst, std::memory_order_relaxed))
 			{
 				RaceReportDepth = 1;
 				bExclusive = true;
@@ -87,7 +89,7 @@ namespace UE::Private
 	{
 		if (bExclusive && --RaceReportDepth == 0)
 		{
-			ReportingThreadId.store(0, std::memory_order_relaxed);
+			ReportingThreadId.store(0, std::memory_order_release);
 			UE::ParkingLot::WakeAll(&ReportingThreadId);
 		}
 	}
