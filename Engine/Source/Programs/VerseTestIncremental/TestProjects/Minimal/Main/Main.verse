@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-# The smallest program semantic analysis through the queries is expected to handle. It grows as more works.
+# Scratch for the piece being worked on (DoSemaWork.md): revert before submitting. What works goes into TestProjects/SemaCorpus.
 
 Base<public>:int = 10

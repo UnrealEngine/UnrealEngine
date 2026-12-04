@@ -58,6 +58,22 @@ On the 941 files, as of 2026-12-03:
 
 `testcompare` fails if an assert fails on the query side or if the two sides differ. A difference is listed with the file, position and macro, then each side's result: passed or failed, the glitches with code, range and message, and the text a roundtrip printed. Scripts whose own glitches differ are listed too.
 
+## Semantic analysis through the queries
+
+`TestProjects/SemaCorpus` has every form of code the queries analyze today. `semacompare` lists each fact the queries find of its data definitions next to what the Legacy compiler finds:
+
+```
+Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"
+```
+
+A passing run, as of 2026-12-03: exit code 0, `SUCCEEDED: 0 errors` from `legacybuild`, no `legacy only`, `queries only` or `not handled` line, and the last line
+
+```
+65 of 65 Legacy facts are the same, 0 are only from the queries
+```
+
+`semacompare` does not fail the host on a difference, so read that line. `DoSemaWork.md` has how the corpus grows and what to run before a change to semantic analysis is submitted.
+
 ## What is not tested
 
 - Through the queries, only parsing. Asserts inside `toggle_compile_features` are not run on the query side, nor is the locus validation Legacy applies to each parsed snippet, nor its errors for a malformed test macro.

@@ -1,14 +1,24 @@
 # Do the next piece of semantic analysis work
 
-For a fresh conversation. Find how far the queries get on `TestProjects/Minimal` compared with the Legacy compiler, then build the smallest next piece.
+For a person, or a fresh conversation working for one. Find what the queries do not analyze yet compared with the Legacy compiler, build the smallest next piece, have a person review its queries, and add what now works to the corpus.
 
 Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build and run).
 
+## The two test projects
+
+| Project | What it is for | Submitted |
+|---|---|---|
+| `TestProjects/Minimal` | Scratch: the one form of code being worked on now. Change `Main/Main.verse` freely. | No. Revert it before submitting. |
+| `TestProjects/SemaCorpus` | Every form of code the queries are expected to analyze today with the same result as Legacy. It only grows. | Yes. Each piece adds the form it made work. |
+
+Both have one package, `Main`, so the commands differ only in the project name.
+
 ## Rules
 
-- The focus is `TestProjects/Minimal`: package `Main`, one line of code. It grows only when its current line is fully analyzed.
+- One piece per change: one fact about one form of code. That is usually one new query, sometimes two or three that cannot be shown apart. A piece that needs more is split.
+- A person reviews every query a change adds and every one it changes, first as a proposal and then as code. See "Reviewing the queries of a piece".
+- Stop after each piece for that review. Where a step has more than one reasonable shape, recommend one and ask.
 - Use `sema`, `semacompare`, `legacybuild` and `legacyast`. Do not use `build`: it runs the Legacy analyzer too, but on Vsts from the parse and filter queries, so it is not independent of them.
-- One small piece per run, then stop for Mike to look. Where a step has more than one reasonable shape, recommend one and ask.
 - Queries and handles only: no stages, no deferred tasks, no in-place Ast mutation.
 - Each query version bump gets a `// N - what changed` line above the version's named constant.
 - A query reads no global data. A constant or table it needs is given to its registration with `AddData` and read with `Context.GetQueryData<T>()`.
@@ -20,20 +30,126 @@ Background: `SemanticAnalysis.md` (design, what is built), `Testing.md` (build a
 
    ```
    Engine\Build\BatchFiles\Build.bat VerseTestIncremental Win64 Development -WaitMutex
+   Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"
+   ```
+
+   Check the host's own exit code, that `legacybuild` says `SUCCEEDED: 0 errors`, and that the last line is the one in "Baseline". If it is not, that is the first thing to fix.
+
+2. **Choose the form of code** and put its smallest spelling in `TestProjects/Minimal/Main/Main.verse`: one definition if that shows it, with nothing the piece does not need.
+
+   - You have Verse code you want to see working: cut it down to the first part the queries do not handle.
+   - You do not: get a report of what is not analyzed. `semacompare` on a package of real code lists it as `legacy only` and `not handled` lines:
+
+     ```
+     Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;semacompare Verse/Verse"
+     ```
+
+     Today that is 6 of 10: a data definition whose type is a class, and two with an attribute that is not an access level. It compares data definitions only. For every other kind (the functions and classes of `Incremental.A`'s packages, say) `sema` prints the declaration line and nothing under it; `legacyast <package>` shows what Legacy found. "Peel order" lists what is known to be next.
+   - The form has to compile: `legacybuild` on Minimal says 0 errors. Forms that are errors wait for glitches (piece 7).
+
+3. **Compare** on Minimal (section "Comparing `sema` with `legacyast`") and report the table. Say what was run and what was only read.
+
+   ```
    Engine\Binaries\Win64\VerseTestIncremental.exe Minimal -run="legacybuild;legacyast Main;semacompare Main"
    ```
 
-   Check the host's own exit code, and that `legacybuild` says `SUCCEEDED: 0 errors`.
+4. **Propose the piece** before writing it, in a few lines. For each query it adds or changes: its arguments, the handles it opens, its output, the Legacy code it replaces, and what it leaves out. Then two edits: one that must change the output, and one that must not. A person reviews this.
 
-2. **Compare** the two outputs (next section) and report the table. Say what was run and what was only read.
+5. **Build it** once the proposal is agreed. Add its facts to what `sema` prints, each line with its content hash, and to both sides of `semacompare`.
 
-3. **Pick** the first piece of "Peel order" that is not done; split it if it is too big for one run. State its inputs, its output, the Legacy code it replaces, and what it leaves out.
+6. **Check it** on Minimal: the comparison again, then the two edits of step 4 with an `overlay`. The one that must not change the output leaves its hash the same, and the `Queries:` line shows how many ran. The one that must change it does.
 
-4. **Build it** once Mike agrees. Add its facts to what `sema` prints, each line with its content hash, and to both sides of `semacompare`.
+7. **Have the code reviewed**: every added and changed query, against "Reviewing the queries of a piece".
 
-5. **Check it**: the comparison again, and an `overlay` edit that should not change the new output leaves its hash the same.
+8. **Before submitting**: the section of that name.
 
-6. **Write it down**: "What is built" in `SemanticAnalysis.md`, and "Peel order" and "Baseline" here.
+## Reviewing the queries of a piece
+
+For the reviewer. The aim is a graph where an edit reruns little, without paying for queries that isolate nothing.
+
+How the engine decides, in four lines:
+
+- A handle's identity is its query's arguments. The same arguments give the same handle, and every reader shares the one result.
+- A query runs again when the content of a handle it opened has changed. Every `Get()` inside a query opens a handle, also through an `SAstNodeRef`, which opens the whole snippet.
+- Its readers run again only when the content of its output has changed.
+- So a query costs a node in the graph and a check on every edit that reaches it. It earns that by stopping a change from spreading, or by sharing work.
+
+**Ask of each query**: what are its arguments, what does it open, what is in its output? Which edit makes it run again, and which edit changes its output? An author who cannot answer each in a line is not ready for review.
+
+**A query is worth having when one of these holds:**
+
+- Its output changes less often than what it opens. `SnippetDeclarationsQuery` opens the Ast and changes only when a member is added, removed, moved or renamed.
+- Many readers ask with the same arguments. `ResolveIdentifierQuery` is keyed by the name, not the identifier's node, so every use of a name in a scope shares one result. A type is one handle however often it is used.
+- Its handle is an identity that other outputs hold: `DeclarationQuery`, `ModulePartsQuery`, `BuiltInDefinitionQuery`.
+- It breaks a cycle between two facts.
+
+**Too small: a query that isolates nothing.**
+
+- It has one reader, and its output changes whenever what it opens does. Fold it into the reader.
+- One fact cut into steps. The access level was proposed as three queries (attribute, stated level, derived level) and built as one.
+- It only passes on a field of another query's output. The reader can open that handle.
+- It is keyed by more than the answer depends on, such as a node where the name decides. That gives one query per use where one per name would do.
+- Count: a clean `sema Main` on SemaCorpus runs the number of queries in "Baseline", roughly 10 per data definition. A piece that adds many more per definition needs a reason.
+
+**Too large: a query that runs again, or changes, for unrelated edits.**
+
+- It opens a list or table to read one entry. Ask for a query per key in between, as below.
+- Its output holds more than its readers need: a position, source order, a whole list, a count. Any of those changing runs every reader again. `TypeExpressionQuery`'s output has no node in it, so it changes only when the type does.
+- An argument that moves with unrelated edits: an index into a list, a number given in creation order. The identity changes, so the query and everything keyed by its handle is made anew. Node ids exist so that a key survives edits elsewhere in the file.
+- It answers several questions, and a reader of one runs again when another changes.
+- It opens something broad on a path every definition takes. `DefinitionAccessLevelQuery` opens the module's parts and package settings only when no attribute states a level.
+
+**The lookups are the model.** `ModuleMembersQuery` lists every name of a module and changes with any of them. `ModuleMemberQuery(Module, Name)` opens that list, so it runs again whenever the set changes, but it is cheap and its output is the entry of one name. `LookupNameQuery` asks it for each module it searches and never opens a list, and `ResolveIdentifierQuery` and everything above read the lookup. Adding an unrelated name runs `ModuleMemberQuery` again, its output is the same, and the lookup and all above it are reused after the check. Use this shape wherever a query has to read a set to answer about one member of it: a cheap query per key that runs often, in front of the expensive ones that then do not.
+
+**Evidence to ask for.** Both edits of the proposal, run with an `overlay`, with the hashes and the `Queries:` line written in `SemanticAnalysis.md`:
+
+- The edit that must not change the output: the hash is the same, and the number of queries run is what the author predicted.
+- The edit that must change it: it does. Without this one the first proves nothing, as the edit may not have reached the query at all.
+
+**Reads the engine does not see.** A query's output may depend only on its arguments, the handles it opened and its registered data.
+
+- No globals: `AddData` and `GetQueryData`.
+- No Vst read through `GetMappedVstNode()`: a Vst node is not part of the Ast's content. Known case: the value of a number literal is not saved with the Ast (`AstSerializer.cpp`, `Literal_Number`), so changing `10` to `11` leaves the desugared snippet's content the same and nothing after desugaring runs. Piece 6 has to settle this before a query types a literal.
+- No pointer shared between two outputs. What is passed on is cloned.
+
+**For a changed query**, also:
+
+- The version is bumped, with its history line, when the output or its meaning changes.
+- A newly opened handle is a new way to be run again. Repeat the overlay edits `SemanticAnalysis.md` records for that query and compare with what it says.
+- A changed output struct changes the hash every reader saw. Name the readers.
+
+**Legacy parity.** The query names the Legacy function it follows. A branch Legacy takes that the query does not gives `NotHandled`, never a guess, and has a TODO naming the Legacy code.
+
+## Before submitting
+
+1. **Add the form to SemaCorpus.** What the piece made work goes into `TestProjects/SemaCorpus/Main`, in the file of its kind or a new one:
+   - one definition per form, with a name that says what the form is, under a comment that says what the group covers;
+   - only forms where `legacybuild` has 0 errors and every fact is `same`;
+   - a line is never removed or weakened to make the comparison pass. A line that stops being `same` is a regression, or an accepted difference recorded in `SemanticAnalysis.md`.
+
+2. **Cover every new fact on the Legacy side.** Each line `sema` now prints under a definition is recorded with `AddSemaFact`, and `FLegacyBuild::ListFacts` (`Private/Compiler/LegacyBuild.cpp`) writes the same text from Legacy's objects. A fact Legacy keeps no record of, such as the candidates of a lookup, is listed under "Left out" of "Comparison with Legacy" in `SemanticAnalysis.md`.
+
+3. **Run the corpus:**
+
+   ```
+   Engine\Binaries\Win64\VerseTestIncremental.exe SemaCorpus -run="legacybuild;semacompare Main"
+   ```
+
+   It passes when all of these hold:
+   - the host's exit code is 0 and `legacybuild` says `SUCCEEDED: 0 errors`;
+   - the last line is `N of N Legacy facts are the same, 0 are only from the queries`;
+   - no line says `legacy only`, `queries only` or `not handled`;
+   - N is the baseline's N plus the facts this piece added. It never goes down.
+
+   `semacompare` does not fail the host on a difference: read the last line.
+
+4. **Run the parser comparison** if the change touched anything before semantic analysis (parse, filter, desugar, the Ast or Vst serializers): `testcompare` in `Testing.md`.
+
+5. **Build without unity files**, as `Testing.md` says.
+
+6. **Revert `TestProjects/Minimal`.**
+
+7. **Write it down**: "What is built" in `SemanticAnalysis.md` with the overlay checks, and "Peel order" and "Baseline" here. In the changelist description a bullet per query says what the query does now.
 
 ## Comparing `sema` with `legacyast`
 
@@ -63,13 +179,27 @@ For `Base<public>:int = 10`.
 | 3 | Name lookup from a scope: the module, then what it sees implicitly | done: candidates from a module scope; the definition is chosen when there is only one |
 | 4 | Type of a data definition: resolve `int` | done for a module's data definition whose value domain is a built-in type alias, not `var` or `live`: types are handles (`TypeQueries.h`), the value domain denotes a type (`TypeExpressionQueries.h`), the definition takes it (`DataDefinitionQueries.h`) |
 | 5 | Access level of a definition: resolve `<public>` | done for a module's data definition with at most one access level attribute, a built-in one that is not `private`, `protected` or `scoped`; with none it is the module's default (`AccessLevelQueries.h`) |
-| 6 | Initializer: type `10` against the definition's type | not started |
+| 6 | Initializer: type `10` against the definition's type | not started. First: the value of a number literal is not in the Ast's content, see "Reads the engine does not see" |
 | 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | not started |
 | 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level (`semacompare`). Not the module member lists, and no other kind of definition |
 
 ## Baseline
 
-2026-12-03, exit code 0, `legacybuild` 0 errors.
+### SemaCorpus
+
+2026-12-03, exit code 0, `legacybuild` 0 errors. 13 data definitions: 11 in `Main/DataDefinitions.verse`, 2 in the submodule `Main/Inner`.
+
+```
+65 of 65 Legacy facts are the same, 0 are only from the queries
+```
+
+A clean `sema Main` runs 630 queries. On Minimal, with one definition, it runs 498.
+
+What the corpus has: a module's data definition with `<public>`, `<internal>` or no access level, and each built-in type alias that has a type and can be given a value at module scope as its value domain (`int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable`, `void`); the same in a directory submodule.
+
+### Example: `Base<public>:int = 10`
+
+What the two sides print for the line Minimal has when reverted. 2026-12-03.
 
 Legacy, cut to the facts:
 
@@ -119,7 +249,7 @@ same          5:14  value domain: int  negative int  alias (/Verse.org/Verse:)in
 5 of 5 Legacy facts are the same, 0 are only from the queries
 ```
 
-`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, `Base` has that type, and `Base` is public. The initializer is not looked at. A clean `sema Main` runs 498 queries.
+`int` and `public` resolve to the definitions they mean, the value domain denotes the type `int`, `Base` has that type, and `Base` is public. The initializer is not looked at.
 
 | Legacy fact | `sema` |
 |---|---|

@@ -152,7 +152,7 @@ Next after it, in dependency order: module member list (merge across snippets an
 
 ## What is built
 
-`TestProjects/Minimal` is the project the first end-to-end slice targets: one package, one file, `Base<public>:int = 10`. It grows as more works.
+`TestProjects/Minimal` is the scratch project for the piece being worked on: one package, one file, `Base<public>:int = 10` when reverted. `TestProjects/SemaCorpus` has every form that works, and `semacompare Main` on it is expected to list every fact as `same` (`DoSemaWork.md`, "Before submitting").
 
 **Ast node ids** [V, 2026-12-03]: `SAstNodeId` and `SAstSnippet` in `AstSerializer.h`, `SAstNodeRef` in `DesugarQueries.h`.
 
@@ -298,6 +298,8 @@ Next after it, in dependency order: module member list (merge across snippets an
 - `semacompare <package>` runs `sema`, sorts both lists and prints each fact as `same`, `legacy only` or `queries only`, then the count. It needs a `legacybuild` first, and does not change the host's exit code.
 - Run: Minimal's `Main` 5 of 5. Incremental.A's `Lib` 15 of 15 (three definitions, one in a submodule), `App` and the two Solaris packages have no top-level data definition. `Verse/Verse` 6 of 10: `SecondsSinceEpochClock` has a class as its type, and it and `PiFloat` have an attribute that is not an access level, so the queries print `not handled` where Legacy has `type clock  negative clock` and `access public`.
 - The access level of `Base` is now run on both sides, where it was read from Legacy's code.
+- `TestProjects/SemaCorpus` [V, 2026-12-03]: 13 data definitions, 11 in `Main/DataDefinitions.verse` and 2 in the directory submodule `Main/Inner`: `<public>`, `<internal>` and no access level, and `int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable` and `void` as the value domain. `legacybuild` has 0 errors and `semacompare Main` is 65 of 65. A clean `sema Main` runs 630 queries.
+- [V, 2026-12-03] On Minimal with an overlay, `10` changed to `11` runs 4 queries and `int` changed to `float` runs 14. The first runs so few because the value of a number literal is not saved with the Ast (`AstSerializer.cpp`, `Literal_Number`), so the desugared snippet's content is the same. The "`10` changed to `11`" checks above therefore show that desugaring cuts the edit off, not that the queries after it are isolated from the initializer.
 - Left out: every definition that is not a top-level data definition, module member lists (no walk over `CModule`), lookups (Legacy keeps no record of one), and glitches.
 
 Legacy's Ast for `Base` shows `int` resolved to the alias `(/Verse.org/Verse:)int`, the literal typed `type{10}` inside a `CExprInvokeType` to `int`, and no trace of `<public>`, which lives on the data definition object.
