@@ -875,6 +875,12 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 	return FModuleManager::Get().GetModuleChecked<FSemanticSearchModule>(ModuleName);
 }
 
+FSemanticSearchModule* FSemanticSearchModule::GetIfLoaded()
+{
+	static const FName ModuleName(TEXT("SemanticSearch"));
+	return FModuleManager::GetModulePtr<FSemanticSearchModule>(ModuleName);
+}
+
 TSharedRef<const FAssetVisibilityFilter> FSemanticSearchModule::GetVisibilityFilter()
 {
 	check(IsInGameThread());
@@ -1589,14 +1595,20 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
 						FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 					}
-					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
+					if (FSemanticSearchModule* Module = GetIfLoaded())
+					{
+						Module->OnIndexingFinished(false, CapturedEpoch, Reason);
+					}
 					return;
 				}
 
 				FHybridSearchIndex::Get().AddQuantizedForSession(
 					MoveTemp(Asset), MoveTemp(Result.QuantizedCodes),
 					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
-				FSemanticSearchModule::Get().OnIndexingFinished(true, CapturedEpoch);
+				if (FSemanticSearchModule* Module = GetIfLoaded())
+				{
+					Module->OnIndexingFinished(true, CapturedEpoch);
+				}
 			}, bBuildOnMiss);
 	}
 	else
@@ -1617,14 +1629,20 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 						}
 						FHybridSearchIndex::Get().MarkFailedForSession(Asset, Reason, PackageHash, CurIndexId, Session);
 					}
-					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
+					if (FSemanticSearchModule* Module = GetIfLoaded())
+					{
+						Module->OnIndexingFinished(false, CapturedEpoch, Reason);
+					}
 					return;
 				}
 
 				FHybridSearchIndex::Get().AddForSession(
 					MoveTemp(Asset), MoveTemp(Result.Embedding),
 					MoveTemp(Result.Caption), MoveTemp(Result.Keywords), PackageHash, CurIndexId, Session);
-				FSemanticSearchModule::Get().OnIndexingFinished(true, CapturedEpoch);
+				if (FSemanticSearchModule* Module = GetIfLoaded())
+				{
+					Module->OnIndexingFinished(true, CapturedEpoch);
+				}
 			}, bBuildOnMiss);
 	}
 

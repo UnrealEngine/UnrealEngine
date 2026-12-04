@@ -46,6 +46,12 @@ class FSemanticSearchModule : public ISemanticSearchModule
 public:
 	static FSemanticSearchModule& Get();
 
+	/**
+	 * Returns the module, or nullptr once it has unloaded. Use from completions that can outlive the module, such as
+	 * callbacks the index cancels at shutdown, which run in game thread tasks after ShutdownModule. Any thread.
+	 */
+	static FSemanticSearchModule* GetIfLoaded();
+
 	/** Capture before async work to reject completions from before a feature transition. Any thread. */
 	static uint32 GetEnabledStateRevision();
 
