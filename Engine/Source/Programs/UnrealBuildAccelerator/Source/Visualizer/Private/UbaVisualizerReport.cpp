@@ -201,7 +201,10 @@ namespace uba
 		pair(TCV("Started"), value.Clear().Appendf(TC("%s  (%s)"), TimeToText(process.start, true).str, GetWorldTime(process.start).data));
 		report.durationRow = int(report.rows.size()); pair(TCV("Duration"), {});
 		bool exited = process.stop != ~u64(0);
-		pair(TCV("State"), !exited ? TCV("Running") : (process.exitCode ? TCV("Failed / cancelled") : TCV("Finished")));
+		if (process.killReason)
+			pair(TCV("State"), value.Clear().Appendf(!exited ? TC("Killed (%s), still exiting") : TC("Killed (%s)"), process.killReason));
+		else
+			pair(TCV("State"), !exited ? TCV("Running") : (process.exitCode ? TCV("Failed / cancelled") : TCV("Finished")));
 		report.interactive = true;
 		report.detailsExpanded = m_config.ProcessTooltipDetailsExpanded;
 		report.Add(TooltipReport::Details, TCV("Details"));

@@ -39,6 +39,8 @@ $vfs = @{}
 if ($usesVfs) {
     $msvc = (Resolve-Path "$(Split-Path $Compiler)/../../..").Path
     $vfs['Root'] = Split-Path $engine
+    $vfs['UnrealBuildAccelerator'] = $project
+    $vfs['UnrealBuildAcceleratorIntermediate'] = Split-Path $intermediate
     $vfs['MSVC'] = $msvc
     $sdkVersion = ($linkArgs | Select-String 'Z:/UEVFS/WinSDK/lib/(10\.[0-9.]+)' | Select-Object -First 1).Matches.Groups[1].Value
     $sdkCandidates = @((Join-Path $msvc "../../Windows Kits/$sdkVersion"), (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'))
@@ -47,7 +49,8 @@ if ($usesVfs) {
 }
 function Resolve-VfsPaths([string[]]$lines) {
     foreach ($line in $lines) {
-        foreach ($key in $vfs.Keys) { $line = $line.Replace("Z:/UEVFS/$key", (Resolve-Path $vfs[$key]).Path.Replace('\', '/')) }
+        # The trailing slash keeps UnrealBuildAccelerator from matching the start of UnrealBuildAcceleratorIntermediate
+        foreach ($key in $vfs.Keys) { $line = $line.Replace("Z:/UEVFS/$key/", (Resolve-Path $vfs[$key]).Path.Replace('\', '/') + '/') }
         $line
     }
 }

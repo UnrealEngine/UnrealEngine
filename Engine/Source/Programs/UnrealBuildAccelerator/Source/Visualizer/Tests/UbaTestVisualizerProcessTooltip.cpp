@@ -7,7 +7,9 @@
 struct OutputContext : SelectionContext
 {
 	COLORREF color = 0;
+	BrushHandle lastFill = {};
 	Vector<std::pair<TString, COLORREF>> text;
+	void FillRect(const RECT&, BrushHandle brush) override { lastFill = brush; }
 	void SetTextColor(COLORREF value) override { color = value; }
 	void Text(int x, int y, StringView value, const RECT* clip) override
 	{
@@ -159,6 +161,14 @@ int wmain(int argc, wchar_t** argv)
 	view.m_processSelectedLocation = {0, 0, 0}; view.PaintProcessTooltip(context, MsToTime(1000));
 	Check(!view.m_config.ProcessTooltipDetailsExpanded && FindRow(report, TC("Process resources")) == report.rows.size(), "collapse is shared across processes");
 	Check(report.copyText.find(TC("recorded failure")) != TString::npos, "collapsed copy text still contains process output");
+	auto& killed = processes[1]; killed.stop = ~u64(0); killed.exitCode = ~0u; killed.killReason = TC("mem");
+	view.m_processSelectedLocation = {0, 0, 1}; view.PaintProcessTooltip(context, MsToTime(1000));
+	Check(report.rows[FindRow(report, TC("State"))].value == TC("Killed (mem), still exiting"), "a killed process that has not exited says why it is going away");
+	view.PaintProcessRect(context, killed, {0, 0, 100, 10}, {0, 0, 1100, 2000}, false, false);
+	Check(context.lastFill == view.m_processBrushes[0].returned, "a killed process that has not exited is not drawn as running");
+	killed.killReason = nullptr; view.PaintProcessRect(context, killed, {0, 0, 100, 10}, {0, 0, 1100, 2000}, false, false);
+	Check(context.lastFill == view.m_processBrushes[0].inProgress, "a running process keeps the running color");
+	killed.stop = MsToTime(1000); killed.exitCode = 1; view.m_processSelectedLocation = {0, 0, 0};
 	trace.failedProcesses.push_back({0, 0, 0}); trace.progressErrorCount = 1;
 	TooltipReport errors; view.BuildErrorTooltip(errors);
 	for (bool dark : {true, false})

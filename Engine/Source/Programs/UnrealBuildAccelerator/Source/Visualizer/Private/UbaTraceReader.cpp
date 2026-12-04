@@ -1740,6 +1740,7 @@ namespace uba
 				auto& active = findIt->second;
 				TraceView::Process& process = GetSession(out, active.sessionIndex).processors[active.processorIndex].processes[active.processIndex];
 				process.killReason = killReason;
+				process.bitmapDirty = true;
 			}
 			break;
 		}
