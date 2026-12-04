@@ -466,7 +466,14 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 				// If the reference variable is valid we need to make sure that our GUID matches
 				if (ReturnField != nullptr)
 				{
-					UBlueprint::GetGuidFromClassByFieldName<TFieldType>(TargetScope, MemberName, MemberGuid);
+					// Assigned only on change: another thread may be reading this reference, so an unchanged resolve must not
+					// write it. Starts from the current value because the lookup can leave its output untouched.
+					FGuid ResolvedGuid = MemberGuid;
+					UBlueprint::GetGuidFromClassByFieldName<TFieldType>(TargetScope, MemberName, ResolvedGuid);
+					if (ResolvedGuid != MemberGuid)
+					{
+						MemberGuid = ResolvedGuid;
+					}
 				}
 				// If we have a GUID find the reference variable and make sure the name is up to date and find the field again
 				// For now only variable references will have valid GUIDs.  Will have to deal with finding other names subsequently
