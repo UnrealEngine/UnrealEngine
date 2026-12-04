@@ -692,6 +692,20 @@ static bool SyncAssetRegistryVerseFilesWithDisk(IAssetRegistry& AssetRegistry, c
 	int32 NumAdded = 0;
 	int32 NumRemoved = 0;
 	const TSet<FName> Known(KnownVerseFiles);
+	// The name the asset registry has for a file on disk, or none when the file is not under PackagePath. For a file
+	// outside every mounted content root the conversion (with AllowDots) succeeds and hands back the relative filename,
+	// and VerseCreated asserts on a path that does not start with a slash, so such a file must not reach the registry.
+	const auto ToRegistryName = [&PackagePath](const FString& Filename) -> FName
+	{
+		FString PackageName;
+		FStringView RelativePath;
+		if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, /*OutFailureReason*/ nullptr, FPackageName::EConvertFlags::AllowDots)
+			&& FPathViews::TryMakeChildPathRelativeTo(PackageName, PackagePath, RelativePath))
+		{
+			return FName(*(PackageName + FPaths::GetExtension(Filename, /*bIncludeDot*/ true)));
+		}
+		return NAME_None;
+	};
 	for (const FName& KnownFile : KnownVerseFiles)
 	{
 		const FString KnownFileString = KnownFile.ToString();
@@ -699,7 +713,7 @@ static bool SyncAssetRegistryVerseFilesWithDisk(IAssetRegistry& AssetRegistry, c
 		if (FPathViews::TryMakeChildPathRelativeTo(KnownFileString, PackagePath, RelativePath))
 		{
 			const FString Filename = FPaths::Combine(DirectoryOnDisk, FString(RelativePath));
-			if (!IFileManager::Get().FileExists(*Filename) && AssetRegistry.VerseDeleted(Filename))
+			if (!IFileManager::Get().FileExists(*Filename) && ToRegistryName(Filename) == KnownFile && AssetRegistry.VerseDeleted(Filename))
 			{
 				++NumRemoved;
 			}
@@ -709,10 +723,8 @@ static bool SyncAssetRegistryVerseFilesWithDisk(IAssetRegistry& AssetRegistry, c
 	IFileManager::Get().FindFilesRecursive(FilesOnDisk, *DirectoryOnDisk, TEXT("*.verse"), /*Files*/ true, /*Directories*/ false);
 	for (const FString& Filename : FilesOnDisk)
 	{
-		FString PackageName;
-		if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, /*OutFailureReason*/ nullptr, FPackageName::EConvertFlags::AllowDots)
-			&& !Known.Contains(FName(*(PackageName + FPaths::GetExtension(Filename, /*bIncludeDot*/ true))))
-			&& AssetRegistry.VerseCreated(Filename))
+		const FName RegistryName = ToRegistryName(Filename);
+		if (!RegistryName.IsNone() && !Known.Contains(RegistryName) && AssetRegistry.VerseCreated(Filename))
 		{
 			++NumAdded;
 		}
