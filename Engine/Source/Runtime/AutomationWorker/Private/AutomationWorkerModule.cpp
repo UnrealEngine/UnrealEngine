@@ -7,7 +7,6 @@
 #include "AutomationWorkerMessages.h"
 #include "AutomationTestExcludelist.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformTime.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "JsonObjectConverter.h"
@@ -79,7 +78,6 @@ bool FAutomationWorkerModule::SupportsDynamicReloading()
 void FAutomationWorkerModule::Tick()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationWorker_Tick);
-
 	// Executor-owned tests self-tick via FTSTicker and report completion through
 	// OnExecutorTestComplete. Skip the regular latent/network pump only while an
 	// executor test is actively executing — once the executor reports completion
@@ -121,14 +119,6 @@ void FAutomationWorkerModule::Tick()
 	if (MessageEndpoint.IsValid())
 	{
 		MessageEndpoint->ProcessInbox();
-	}
-
-	const double Now = FPlatformTime::Seconds();
-	if (Now >= NextForgetSeconds)
-	{
-		constexpr double ForgetIntervalSeconds = 60.0;
-		NextForgetSeconds = Now + ForgetIntervalSeconds;
-		ForgetSilentReplies(Now);
 	}
 }
 
@@ -258,61 +248,7 @@ void FAutomationWorkerModule::SendTestResultReply(bool bSuccess, const FAutomati
 		HandleTelemetryData(ExecutionInfo.TelemetryStorage, FullTestPath, ExecutionInfo.TelemetryItems);
 	}
 
-	SendRunTestsReply(Message, TestRequesterAddress, true);
-}
-
-// Every terminal answer to a RunTests goes out through here, so a controller that lost it is answered from the copy without a second run.
-void FAutomationWorkerModule::SendRunTestsReply(FAutomationWorkerRunTestsReply* Reply, const FMessageAddress& ControllerAddress, bool bTestRan)
-{
-	// Only the newest request's reply is kept; an older controller's request carries no id, is never asked about again and leaves no record.
-	if (Reply->DispatchId != 0)
-	{
-		FControllerRecord& Record = FindOrAddControllerRecord(ControllerAddress);
-		if (Reply->DispatchId == Record.LastDispatchId)
-		{
-			Record.bHasReply = true;
-			Record.bTestRan = bTestRan;
-			Record.bReplyForgotten = false;
-			Record.Reply = *Reply;
-		}
-	}
-	SendMessage(Reply, Reply->StaticStruct(), ControllerAddress);
-}
-
-void FAutomationWorkerModule::ReplyWithoutRunning(const FAutomationWorkerRunTests& Message, const FMessageAddress& ControllerAddress,
-	EAutomationState State, EAutomationEventType EventType, const FString& Text)
-{
-	FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
-	OutMessage->TestName = Message.TestName;
-	OutMessage->ExecutionCount = Message.ExecutionCount;
-	OutMessage->DispatchId = Message.DispatchId;
-	OutMessage->State = State;
-	OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EventType, Text)));
-	OutMessage->ErrorTotal = EventType == EAutomationEventType::Error ? 1 : 0;
-	SendRunTestsReply(OutMessage, ControllerAddress, false);
-}
-
-FAutomationWorkerModule::FControllerRecord& FAutomationWorkerModule::FindOrAddControllerRecord(const FMessageAddress& ControllerAddress)
-{
-	FControllerRecord& Record = Controllers.FindOrAdd(ControllerAddress);
-	Record.LastHeardSeconds = FPlatformTime::Seconds();
-	return Record;
-}
-
-void FAutomationWorkerModule::ForgetSilentReplies(double Now)
-{
-	// A waiting controller pings every check interval, so one silent past its retention has moved on. Once a minute, so pings cost no scan.
-	for (TPair<FMessageAddress, FControllerRecord>& Pair : Controllers)
-	{
-		FControllerRecord& Record = Pair.Value;
-		if (Record.bHasReply && Now - Record.LastHeardSeconds > Record.ReplyRetentionSeconds)
-		{
-			Record.Reply = FAutomationWorkerRunTestsReply();
-			Record.bHasReply = false;
-			Record.bTestRan = false;
-			Record.bReplyForgotten = true;
-		}
-	}
+	SendMessage(Message, Message->StaticStruct(), TestRequesterAddress);
 }
 
 // Reset local state
@@ -481,13 +417,6 @@ void FAutomationWorkerModule::HandleNextNetworkCommandReplyMessage( const FAutom
 {
 	UE_LOGF(LogAutomationWorker, Log, "Received NextNetworkCommandReplyMessage from %ls", *Context->GetSender().ToString());
 
-	// A cue for a test that was stopped or finished since, or another controller's with a colliding id, must not advance the one running now.
-	if (Message.DispatchId != 0 && (Message.DispatchId != CurrentDispatchId || Context->GetSender() != TestRequesterAddress))
-	{
-		UE_LOGF(LogAutomationWorker, Log, "Ignoring NextNetworkCommandReplyMessage for request %u, not the one running", Message.DispatchId);
-		return;
-	}
-
 	// Allow the next command to execute
 	bExecuteNextNetworkCommand = true;
 
@@ -498,25 +427,10 @@ void FAutomationWorkerModule::HandleNextNetworkCommandReplyMessage( const FAutom
 
 void FAutomationWorkerModule::HandlePingMessage( const FAutomationWorkerPing& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
-	// The controller's fence rides on every ping, so a fence message that was lost takes effect here; then the pong reports the result.
-	ApplyFence(Context->GetSender(), Message.StopThroughDispatchId);
-
 	// Report what we are running, so the controller can tell a worker that took its request from one that never started it.
 	FAutomationWorkerPong* PongMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerPong>();
 	PongMessage->CurrentDispatchId = CurrentDispatchId;
 	PongMessage->bReportsDispatchId = true;
-	PongMessage->bRunningATest = IsRunningATest();
-	PongMessage->bRunningYourRequest = IsRunningATest() && TestRequesterAddress == Context->GetSender();
-	PongMessage->bAnswersDuplicateRequests = true;
-	// Only the pinging controller's own record: another controller's dispatch ids can collide with its. A ping creates none.
-	if (FControllerRecord* Record = Controllers.Find(Context->GetSender()))
-	{
-		Record->LastHeardSeconds = FPlatformTime::Seconds();
-		PongMessage->LastCompletedDispatchId = (Record->bHasReply && Record->bTestRan) ? Record->Reply.DispatchId : 0;
-		PongMessage->LastReceivedDispatchId = Record->LastDispatchId;
-		PongMessage->bLastReceivedWasResend = Record->bLastRequestResent;
-	}
-	PongMessage->PingSequence = Message.PingSequence;
 	SendMessage(PongMessage, PongMessage->StaticStruct(), Context->GetSender());
 }
 
@@ -533,8 +447,6 @@ void FAutomationWorkerModule::HandleStartTestSession( const FAutomationWorkerSta
 void FAutomationWorkerModule::HandleStopTestSession(const FAutomationWorkerStopTestSession& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	UE_LOGF(LogAutomationWorker, Log, "Received StopTestSession from %ls", *Context->GetSender().ToString());
-
-	ApplyFence(Context->GetSender(), Message.StopThroughDispatchId);
 
 	// Unwind Active Section
 	TriggerSectionNotifications();
@@ -793,77 +705,13 @@ bool FAutomationWorkerModule::IsTestExcluded(const FString& InTestToRun, FString
 	return false;
 }
 
-bool FAutomationWorkerModule::TakeRunTestsRequest(const FAutomationWorkerRunTests& Message, const FMessageAddress& ControllerAddress)
-{
-	// Ids rise per controller: an older one is a late copy of a resolved request, a duplicate of the newest lost the request or its reply.
-	if (Message.DispatchId == 0)
-	{
-		return true;
-	}
-	// The controller's fence rides on every request too; one covering the test running now stops it before the new request is taken.
-	ApplyFence(ControllerAddress, Message.StopThroughDispatchId);
-	FControllerRecord& Record = FindOrAddControllerRecord(ControllerAddress);
-	if (Record.StopThroughDispatchId != 0 && !IsLaterDispatchId(Message.DispatchId, Record.StopThroughDispatchId))
-	{
-		UE_LOGF(LogAutomationWorker, Log, "Ignoring RunTests %ls, this controller has stopped its tests since it was issued",
-			*Message.BeautifiedTestName);
-		return false;
-	}
-	if (Record.LastDispatchId != 0 && IsLaterDispatchId(Record.LastDispatchId, Message.DispatchId))
-	{
-		UE_LOGF(LogAutomationWorker, Log, "Ignoring RunTests %ls, older than the newest request from this controller", *Message.BeautifiedTestName);
-		return false;
-	}
-	if (Message.DispatchId == Record.LastDispatchId)
-	{
-		// Reported in every pong from now on, so the controller knows its re-send got through whatever becomes of it below.
-		Record.bLastRequestResent |= Message.bResend;
-		if (ControllerAddress == TestRequesterAddress && Message.DispatchId == CurrentDispatchId)
-		{
-			UE_LOGF(LogAutomationWorker, Log, "Ignoring re-sent RunTests %ls, already running it", *Message.BeautifiedTestName);
-			return false;
-		}
-		if (Record.bHasReply)
-		{
-			UE_LOGF(LogAutomationWorker, Log, "Answering re-sent RunTests %ls from the reply already sent", *Message.BeautifiedTestName);
-			SendMessage(FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>(Record.Reply), FAutomationWorkerRunTestsReply::StaticStruct(),
-				ControllerAddress);
-			return false;
-		}
-		// Answered once, so long ago that the copy was let go: a verdict, rather than a second run the controller did not ask for.
-		if (Record.bReplyForgotten)
-		{
-			const FString LogMessage = FString::Format(TEXT("'{0}' was answered earlier and the reply is no longer held; it is not run again."),
-				{ *Message.BeautifiedTestName });
-			UE_LOGF(LogAutomationWorker, Warning, "%ls", *LogMessage);
-			ReplyWithoutRunning(Message, ControllerAddress, EAutomationState::Fail, EAutomationEventType::Error, LogMessage);
-			return false;
-		}
-		// Neither running nor answered, and not fenced: it ended without a reply some other way, and its controller still waits, so it runs.
-	}
-	// The newest request from this controller, or the same one taken again; only the word that the re-sent copy arrived is kept for it.
-	Record.bLastRequestResent = (Record.LastDispatchId == Message.DispatchId && Record.bLastRequestResent) || Message.bResend;
-	Record.LastDispatchId = Message.DispatchId;
-	Record.bHasReply = false;
-	Record.bTestRan = false;
-	Record.bReplyForgotten = false;
-	Record.Reply = FAutomationWorkerRunTestsReply();
-	Record.ReplyRetentionSeconds = FMath::Max(DefaultReplyRetentionSeconds, static_cast<double>(Message.ReplyHoldSeconds));
-	return true;
-}
-
 void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunTests& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
 	UE_LOGF(LogAutomationWorker, Log, "Received RunTests %ls from %ls", *Message.BeautifiedTestName, *Context->GetSender().ToString());
 
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Worker"));
 
-	if (!TakeRunTestsRequest(Message, Context->GetSender()))
-	{
-		return;
-	}
-
-	if (IsRunningATest())
+	if (TestRequesterAddress.IsValid() && !TestName.IsEmpty())
 	{
 		// Reply even to the controller already waiting on us. Returning silently leaves it a test that can never start, reply or time out.
 		FString LogMessage = TestRequesterAddress == Context->GetSender()
@@ -874,7 +722,14 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 		UE_LOGF(LogAutomationWorker, Warning, "%ls", *LogMessage);
 
 		// Let the sender know it won't happen
-		ReplyWithoutRunning(Message, Context->GetSender(), EAutomationState::Skipped, EAutomationEventType::Error, LogMessage);
+		FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
+		OutMessage->TestName = Message.TestName;
+		OutMessage->ExecutionCount = Message.ExecutionCount;
+		OutMessage->DispatchId = Message.DispatchId;
+		OutMessage->State = EAutomationState::Skipped;
+		OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Error, LogMessage)));
+		OutMessage->ErrorTotal = 1;
+		SendMessage(OutMessage, OutMessage->StaticStruct(), Context->GetSender());
 
 		return;
 	}
@@ -904,8 +759,6 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 		// accepts a test and never completes it is indistinguishable from a slow one, and every pong will truthfully say we are running it.
 		GIsAutomationTesting = true;
 		CurrentExecutor = Executor;
-		CurrentExecutorOwner = Context->GetSender();
-		CurrentExecutorDispatchId = Message.DispatchId;
 		Executor->ExecuteTest(Message.FullTestPath,
 			FOnExecutorTestComplete::CreateRaw(this, &FAutomationWorkerModule::OnExecutorTestComplete));
 		return;
@@ -930,8 +783,13 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 			UE_LOGF(LogAutomationWorker, Display, "%ls", *SkippingMessage);
 		}
 
-		ReplyWithoutRunning(Message, Context->GetSender(), EAutomationState::Skipped, EAutomationEventType::Info,
-			FString::Printf(TEXT("Skipping test: %s"), *SkipReason));
+		FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
+		OutMessage->TestName = Message.TestName;
+		OutMessage->ExecutionCount = Message.ExecutionCount;
+		OutMessage->DispatchId = Message.DispatchId;
+		OutMessage->State = EAutomationState::Skipped;
+		OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipping test: %s"), *SkipReason))));
+		SendMessage(OutMessage, OutMessage->StaticStruct(), Context->GetSender());
 
 		return;
 	}
@@ -981,7 +839,14 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 		}
 		else
 		{
-			ReplyWithoutRunning(Message, Context->GetSender(), EAutomationState::Fail, EAutomationEventType::Error, LogMessage);
+			FAutomationWorkerRunTestsReply* OutMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
+			OutMessage->TestName = Message.TestName;
+			OutMessage->ExecutionCount = Message.ExecutionCount;
+			OutMessage->DispatchId = Message.DispatchId;
+			OutMessage->State = EAutomationState::Fail;
+			OutMessage->Entries.Add(FAutomationExecutionEntry(FAutomationEvent(EAutomationEventType::Error, LogMessage)));
+			OutMessage->ErrorTotal = 1;
+			SendMessage(OutMessage, OutMessage->StaticStruct(), Context->GetSender());
 		}
 
 		ResetTestState();
@@ -1066,51 +931,10 @@ void FAutomationWorkerModule::HandleStopTestsMessage(const FAutomationWorkerStop
 {
 	UE_LOGF(LogAutomationWorker, Log, "Received StopTests from %ls", *Context->GetSender().ToString());
 
-	if (Message.bOnlyOwnRequests)
-	{
-		// Only the sender's own requests up to its fence; zero means it issued none. When its run is over, an idle executor kept from its own
-		// last test is released as an unscoped stop releases it; mid-run, and for another controller's, the executor's suite stays warm.
-		ApplyFence(Context->GetSender(), Message.StopThroughDispatchId);
-		if (Message.bEndOfRun && !IsRunningATest() && CurrentExecutor.IsValid() && CurrentExecutorOwner == Context->GetSender()
-			&& CurrentExecutorDispatchId != 0 && !IsLaterDispatchId(CurrentExecutorDispatchId, Message.StopThroughDispatchId))
-		{
-			StopRunningTest();
-		}
-		return;
-	}
-
-	// An older controller's StopTests is unscoped.
-	StopRunningTest();
-}
-
-void FAutomationWorkerModule::ApplyFence(const FMessageAddress& ControllerAddress, uint32 ThroughDispatchId)
-{
-	if (ThroughDispatchId == 0)
-	{
-		return;
-	}
-	uint32& Fence = FindOrAddControllerRecord(ControllerAddress).StopThroughDispatchId;
-	if (Fence == 0 || IsLaterDispatchId(ThroughDispatchId, Fence))
-	{
-		Fence = ThroughDispatchId;
-	}
-	// Only a request of the sender's that the fence covers is stopped; a newer one of its own and any other controller's are left alone.
-	if (IsRunningATest() && TestRequesterAddress == ControllerAddress && CurrentDispatchId != 0
-		&& !IsLaterDispatchId(CurrentDispatchId, ThroughDispatchId))
-	{
-		UE_LOGF(LogAutomationWorker, Log, "Stopping %ls, which its controller has given up on", *BeautifiedTestName);
-		StopRunningTest();
-	}
-}
-
-void FAutomationWorkerModule::StopRunningTest()
-{
 	if (CurrentExecutor.IsValid())
 	{
 		CurrentExecutor->Cleanup();
 		CurrentExecutor.Reset();
-		CurrentExecutorOwner.Invalidate();
-		CurrentExecutorDispatchId = 0;
 		ResetTestState();
 		GIsAutomationTesting = false;
 		return;

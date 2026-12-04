@@ -349,18 +349,6 @@ protected:
 	/** Fails the tracked request at Index with Reason, reports and collects the verdict, frees its device and drops the request. */
 	void FailRunningRequest(const int32 Index, const FString& Reason);
 
-	/** Sends a tracked request again, unchanged, after its worker kept reporting it is not running it. Once per request. */
-	void ResendRunningRequest(const int32 Index);
-
-	/** Pings a worker with the next ping sequence, which its pong echoes. */
-	void SendPing(const FMessageAddress& WorkerAddress);
-
-	/** Records the fence for a worker, never lowering it, so every later message to the worker repeats it. Returns the fence in force. */
-	uint32 RaiseFence(const FMessageAddress& WorkerAddress, uint32 ThroughDispatchId);
-
-	/** Sends a worker a StopTests scoped to this controller's requests up to ThroughDispatchId, raising its fence first. */
-	void FenceWorker(const FMessageAddress& WorkerAddress, uint32 ThroughDispatchId, bool bEndOfRun);
-
 	/**
 	 * Removes the test info for a request. Keyed on the request, as the device may be holding a later one by now.
 	 *
@@ -377,9 +365,6 @@ protected:
 
 	/** Finds the running test a DispatchId belongs to, or INDEX_NONE if it has already been dealt with. */
 	int32 FindTestRunningIndex(uint32 InDispatchId) const;
-
-	/** DispatchId of the request tracked on a worker for a report, or zero when none is; a worker can carry an older request still waited on. */
-	uint32 FindDispatchIdForWorker(const FMessageAddress& WorkerAddress, const TSharedPtr<IAutomationReport>& Report) const;
 
 	/** Changes the controller state. */
 	void SetControllerStatus( EAutomationControllerModuleState::Type AutomationTestState );
@@ -496,24 +481,12 @@ private:
 	    worker sending none is never accused */
 	int32 LostResultPongCount = 10;
 
-	/** Check intervals added to the lost-worker timeout for how long a worker should hold a reply this controller may still ask for. */
-	static constexpr float ReplyHoldCheckIntervals = 4.0f;
-
-	/** Workers that declared they answer a duplicate request from their own state, keyed by address; a request is re-sent only to one of them */
-	TSet<FMessageAddress> WorkersAnsweringDuplicates;
-
 	/** Workers that declared they report the request they are running, keyed by address so participants cannot vouch for each other. A
 	    build that cannot report must not have its silence read as a dropped request */
 	TSet<FMessageAddress> WorkersReportingDispatchId;
 
-	/** Supplies FAutomationWorkerRunTests::DispatchId. Pre-incremented and skipping zero, so a real dispatch is never zero */
+	/** Supplies FAutomationWorkerRunTests::DispatchId. Pre-incremented, so a real dispatch is never zero */
 	uint32 NextDispatchId = 0;
-
-	/** Numbers the pings sent, echoed in each pong, so a pong is known to answer a ping sent before or after a re-send */
-	uint32 PingSequence = 0;
-
-	/** The latest fence sent to each worker, repeated on every message to it; it only rises, and is removed only when the worker goes offline */
-	TMap<FMessageAddress, uint32> WorkerFences;
 
 	/** How often to ping retired devices to see whether they are answering again, in seconds */
 	float RetiredDeviceProbeIntervalSeconds = 30.0f;
@@ -566,37 +539,16 @@ private:
 		TSharedPtr<IAutomationReport> OwnerReport;
 		/** Identifies this request, echoed by the worker so its reply and progress can be matched to it */
 		uint32 DispatchId;
-		/** The request as sent, so a re-send is the same request; its ExecutionCount says whether a reply would still be accepted */
-		FAutomationWorkerRunTests SentRequest;
 		/** The cluster dispatched to, so results land in the right place if the device has moved on by then */
 		int32 ClusterIndex;
 		/** True once a pong reported the worker running this request. Only affects how a failure is worded */
 		bool bStartConfirmed;
 		/** Consecutive pongs reporting the worker not running this request. A count, not a latched verdict, so it can be taken back */
 		int32 NotRunningPongCount;
-		/** True once the request was sent a second time. One re-send, then the verdict */
-		bool bRequestResent = false;
-		/** The last pong said the worker runs nothing. A re-send goes only to an idle worker, so it never lands on another request */
-		bool bWorkerReportedIdle = false;
-		/** A pong since the re-send reported the re-sent copy received; until one does, the re-send itself may be the lost copy */
-		bool bResendReceived = false;
-		/** Pongs since the re-send, or since the last pong that said the worker runs it: proof the worker answers */
-		int32 PongsSinceResend = 0;
-		/** Controller time since the same point, so a lost re-send gets at least the original's time before the verdict */
-		double SecondsSinceResend = 0.0;
-		/** PingSequence of the last ping sent before the request; a pong answering it or an earlier one says nothing about the request */
-		uint32 DispatchPingSequence = 0;
-		/** PingSequence of the last ping sent before the re-send; a pong answering it or an earlier one says nothing about the re-send */
-		uint32 ResendPingSequence = 0;
-		/** Highest PingSequence answered so far; a pong overtaken in transit by a later one is ignored, so counts follow ping order */
-		uint32 LastPongPingSequence = 0;
 	};
 
 	/** A array of running tests. */
 	TArray< FTestRunningInfo > TestRunningArray;
-
-	/** Whether a tracked request gets its one re-send, before the verdict on it. */
-	bool ShouldResend(const FTestRunningInfo& RunningInfo) const;
 
 	/** Set of worker instance identifiers for started sessions. */
 	TSet< FGuid > StartedTestSessionWorkerInstanceIdSet;

@@ -9,12 +9,21 @@
 #include "Misc/AutomationTest.h"
 
 #include "IAutomationWorkerModule.h"
-#include "AutomationWorkerMessages.h"
-#include "Containers/Map.h"
 
 class FMessageEndpoint;
 
+struct FAutomationWorkerFindWorkers;
+struct FAutomationWorkerImageComparisonResults;
+struct FAutomationWorkerTestDataResponse;
+struct FAutomationWorkerPerformanceDataResponse;
+struct FAutomationWorkerNextNetworkCommandReply;
+struct FAutomationWorkerPing;
+struct FAutomationWorkerRequestTests;
+struct FAutomationWorkerStartTestSession;
+struct FAutomationWorkerStopTestSession;
+struct FAutomationWorkerRunTests;
 struct FMessageAddress;
+struct FAutomationWorkerMessageBase;
 
 
 /**
@@ -162,55 +171,6 @@ private:
 	/** DispatchId of the request being run, echoed on the reply and reported in each pong. */
 	uint32 CurrentDispatchId = 0;
 
-	/** How long a reply is held for a silent controller, unless its request asked for longer. */
-	static constexpr double DefaultReplyRetentionSeconds = 3600.0;
-
-	struct FControllerRecord
-	{
-		/** The newest request this controller sent; an older id arriving later is a late copy of one already resolved. */
-		uint32 LastDispatchId = 0;
-		/** The re-sent copy of the newest request arrived, whichever copy came first. Reported in pongs. */
-		bool bLastRequestResent = false;
-		bool bHasReply = false;
-		bool bTestRan = false;
-		/** The reply was let go after the retention; a copy of the request arriving now is answered with a failure, not run again. */
-		bool bReplyForgotten = false;
-		FAutomationWorkerRunTestsReply Reply;
-		/** How long the reply is held once the controller falls silent: DefaultReplyRetentionSeconds, or the hold its request asked for. */
-		double ReplyRetentionSeconds = DefaultReplyRetentionSeconds;
-		/** This controller's fence, from its last StopTests; a copy of any request up to it that arrives later is ignored. */
-		uint32 StopThroughDispatchId = 0;
-		double LastHeardSeconds = 0.0;
-	};
-
-	/** Per controller address, kept for the worker's lifetime and never dropped by count or time: a copy of a request can arrive however late. */
-	TMap<FMessageAddress, FControllerRecord> Controllers;
-
-	/** The record of a controller that sent a request or is being replied to, created or found and stamped with the time. */
-	FControllerRecord& FindOrAddControllerRecord(const FMessageAddress& ControllerAddress);
-
-	/** Lets go of the replies held for controllers silent for longer than their retention. */
-	void ForgetSilentReplies(double Now);
-
-	/** Time of the next pass of ForgetSilentReplies. */
-	double NextForgetSeconds = 0.0;
-
-	/** Records a controller's fence, never lowering it, and stops a running request of its that the fence covers. */
-	void ApplyFence(const FMessageAddress& ControllerAddress, uint32 ThroughDispatchId);
-
-	/** Stops whatever runs: the executor's test, or the framework's. The whole of an older controller's StopTests. */
-	void StopRunningTest();
-
-	/** A request is being run, the executor's or the framework's; ResetTestState clears it with the rest. */
-	bool IsRunningATest() const { return TestRequesterAddress.IsValid(); }
-
-	/** Takes a request's id against its controller's record: false when the request is ignored or answered without running. */
-	bool TakeRunTestsRequest(const FAutomationWorkerRunTests& Message, const FMessageAddress& ControllerAddress);
-
-	/** Answers a request this worker will not run, with the state and the one entry that say why. */
-	void ReplyWithoutRunning(const FAutomationWorkerRunTests& Message, const FMessageAddress& ControllerAddress, EAutomationState State,
-		EAutomationEventType EventType, const FString& Text);
-
 	/** Execute one of the tests by request of the controller. */
 	FString TestName;
 
@@ -247,12 +207,7 @@ private:
 	/** Current or most-recent executor. Cleanup() is called on non-executor dispatch, stop, or all-complete. */
 	TSharedPtr<IAutomationTestExecutor> CurrentExecutor;
 
-	/** The controller and request CurrentExecutor last ran, so a scoped stop releases an idle executor only for its own, covered request. */
-	FMessageAddress CurrentExecutorOwner;
-	uint32 CurrentExecutorDispatchId = 0;
-
 	void SendTestResultReply(bool bSuccess, const FAutomationTestExecutionInfo& ExecutionInfo);
-	void SendRunTestsReply(FAutomationWorkerRunTestsReply* Reply, const FMessageAddress& ControllerAddress, bool bTestRan);
 	void ResetTestState();
 	void OnExecutorTestComplete(const FString& InFullTestPath, const FAutomationTestExecutionInfo& Results);
 	void OnAllAutomationTestsComplete();
