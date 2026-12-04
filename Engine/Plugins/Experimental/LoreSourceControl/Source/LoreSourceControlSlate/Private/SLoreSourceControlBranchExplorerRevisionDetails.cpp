@@ -1284,10 +1284,11 @@ void SLoreSourceControlBranchExplorerRevisionDetails::UpdateShownFiles()
 			continue;
 		}
 
-		// The path lets a search reach a folder, like every external actor of a level
+		// The path reaches a folder, like a level's external actors, and the type a class, like every Static Mesh
 		if (!SearchString.IsEmpty()
 			&& !File.Name.Contains(SearchString, ESearchCase::IgnoreCase)
-			&& !File.RelativeFilePath.Contains(SearchString, ESearchCase::IgnoreCase))
+			&& !File.RelativeFilePath.Contains(SearchString, ESearchCase::IgnoreCase)
+			&& !File.AssetType.Contains(SearchString, ESearchCase::IgnoreCase))
 		{
 			continue;
 		}
