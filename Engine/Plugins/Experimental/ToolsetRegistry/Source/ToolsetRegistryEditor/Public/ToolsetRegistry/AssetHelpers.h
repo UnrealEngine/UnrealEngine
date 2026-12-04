@@ -184,9 +184,9 @@ namespace UE::ToolsetRegistry
 	 *
 	 * Subobject paths and asset-name prefixes referring to Object itself are normalized to
 	 * "<self>" so two objects with the same shape produce the same canonical value.
-	 * Unreadable properties (e.g. editor-only properties whose getters are permission-denied)
-	 * are skipped - both sides of a diff hit the same rejections, so omitting them doesn't mask
-	 * changes.
+	 * Properties that are listed but cannot be read (e.g. editor-only properties whose getters
+	 * are permission-denied) are reported with the value "<unreadable>" rather than omitted, so
+	 * a snapshot never silently drops a field and a diff notices when only one side can be read.
 	 */
 	UE_API TSharedRef<FJsonObject> CanonicalProperties(UObject* Object);
 

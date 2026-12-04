@@ -1390,6 +1390,70 @@ void FActorToolsetSpec::Define()
 				NormalizeDiffForComparison(Diff), Expected);
 		});
 
+		It(TEXT("diff reports a changed actor label"), [this]()
+		{
+			AActor* ActorA = SpawnTestActor();
+			AActor* ActorB = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor A"), ActorA) || !TestNotNull(TEXT("Actor B"), ActorB))
+			{
+				return;
+			}
+			ActorA->SetActorLabel(TEXT("DiffLabelOne"));
+			ActorB->SetActorLabel(TEXT("DiffLabelTwo"));
+			const FString Diff = UActorToolset::Diff(ActorA, ActorB);
+			TestTrue(TEXT("Names actorLabel"), Diff.Contains(TEXT("actorLabel")));
+			TestTrue(TEXT("Shows both labels"), Diff.Contains(TEXT("DiffLabelOne")) && Diff.Contains(TEXT("DiffLabelTwo")));
+			TestTrue(TEXT("State includes the label"),
+				UActorToolset::GetCanonicalActorState(ActorA).Contains(TEXT("DiffLabelOne")));
+		});
+
+		It(TEXT("diff reports a changed tag"), [this]()
+		{
+			AActor* ActorA = SpawnTestActor();
+			AActor* ActorB = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor A"), ActorA) || !TestNotNull(TEXT("Actor B"), ActorB))
+			{
+				return;
+			}
+			ActorB->Tags.Add(TEXT("DiffTagValue"));
+			const FString Diff = UActorToolset::Diff(ActorA, ActorB);
+			TestTrue(TEXT("Names the tags and the new tag"),
+				Diff.Contains(TEXT("tags")) && Diff.Contains(TEXT("DiffTagValue")));
+		});
+
+		It(TEXT("diff reports a changed actor transform"), [this]()
+		{
+			AActor* ActorA = SpawnStaticMeshActor();
+			AActor* ActorB = SpawnStaticMeshActor();
+			if (!TestNotNull(TEXT("Actor A"), ActorA) || !TestNotNull(TEXT("Actor B"), ActorB))
+			{
+				return;
+			}
+			ActorA->SetActorLocation(FVector(0, 0, 0));
+			ActorB->SetActorLocation(FVector(1234, 0, 0));
+			ActorB->SetActorRotation(FRotator(0, 45, 0));
+			ActorB->SetActorScale3D(FVector(2, 2, 2));
+			const FString Diff = UActorToolset::Diff(ActorA, ActorB);
+			TestTrue(TEXT("Reports location"), Diff.Contains(TEXT("1234")));
+			TestTrue(TEXT("Reports rotation"), Diff.Contains(TEXT("rootRelativeRotation")) || Diff.Contains(TEXT("relativeRotation")));
+			TestTrue(TEXT("Reports scale"), Diff.Contains(TEXT("rootRelativeScale3D")) || Diff.Contains(TEXT("relativeScale3D")));
+		});
+
+		It(TEXT("diff reports a changed attach parent"), [this]()
+		{
+			AActor* Parent = SpawnTestActor();
+			AActor* ActorA = SpawnTestActor();
+			AActor* ActorB = SpawnTestActor();
+			if (!TestNotNull(TEXT("Parent"), Parent) || !TestNotNull(TEXT("Actor A"), ActorA)
+				|| !TestNotNull(TEXT("Actor B"), ActorB))
+			{
+				return;
+			}
+			ActorB->AttachToActor(Parent, FAttachmentTransformRules::KeepWorldTransform);
+			TestTrue(TEXT("Names attachParentActor"),
+				UActorToolset::Diff(ActorA, ActorB).Contains(TEXT("attachParentActor")));
+		});
+
 		It(TEXT("GetCanonicalActorState returns parseable JSON naming the actor's class"), [this]()
 		{
 			AActor* Actor = SpawnTestActor();

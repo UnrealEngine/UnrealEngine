@@ -13,6 +13,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "BlueprintEditorLibrary.h"
 #include "Components/ActorComponent.h"
+#include "Components/SceneComponent.h"
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
@@ -725,8 +726,9 @@ namespace UE::ToolsetRegistry
 			const FString PropertyName(Pair.Key.ToView());
 
 			// PropertyAccessUtil can reject the read (e.g. editor-only properties whose getters
-			// return PermissionDenied). Skip those - both sides of a diff hit the same
-			// rejections, so omitting the property doesn't mask changes.
+			// return PermissionDenied). The property is listed but cannot be read, so record a
+			// marker rather than omitting it: that way a snapshot never silently drops a field,
+			// and a diff still notices when one side is readable and the other is not.
 			FToolCallExceptionHandler ExceptionHandler;
 			FString Value;
 			ExceptionHandler.CaptureErrorsIn([&]()
@@ -735,6 +737,7 @@ namespace UE::ToolsetRegistry
 			});
 			if (!ExceptionHandler.GetException().IsEmpty())
 			{
+				Result->SetStringField(PropertyName, TEXT("<unreadable>"));
 				continue;
 			}
 
@@ -909,6 +912,47 @@ namespace UE::ToolsetRegistry
 				continue;
 			}
 			NormalizedActorProps->SetStringField(Pair.Key, Normalize(Pair.Value->AsString()));
+		}
+
+		// State that the listable-property snapshot can miss (the label is not a UPROPERTY, and
+		// tags / relative transform / attachment may be hidden by permission lists). Record it
+		// explicitly so Diff and GetCanonicalActorState never silently ignore it. Existing
+		// entries from the property snapshot are left alone.
+		auto SetIfMissing = [](const TSharedRef<FJsonObject>& Object, const FString& Key, const FString& Value)
+		{
+			if (!Object->HasField(Key))
+			{
+				Object->SetStringField(Key, Value);
+			}
+		};
+
+		if (!bIsCdo)
+		{
+			SetIfMissing(NormalizedActorProps, TEXT("actorLabel"), Actor->GetActorLabel(false));
+		}
+		{
+			TArray<FString> TagStrings;
+			for (const FName& Tag : Actor->Tags)
+			{
+				TagStrings.Add(Tag.ToString());
+			}
+			SetIfMissing(NormalizedActorProps, TEXT("tags"), FString::Join(TagStrings, TEXT(",")));
+		}
+		if (const AActor* ParentActor = Actor->GetAttachParentActor())
+		{
+			SetIfMissing(NormalizedActorProps, TEXT("attachParentActor"), Normalize(ParentActor->GetPathName()));
+			SetIfMissing(NormalizedActorProps, TEXT("attachSocketName"), Actor->GetAttachParentSocketName().ToString());
+		}
+		else
+		{
+			SetIfMissing(NormalizedActorProps, TEXT("attachParentActor"), TEXT(""));
+		}
+		if (const USceneComponent* Root = Actor->GetRootComponent())
+		{
+			const FTransform& Relative = Root->GetRelativeTransform();
+			SetIfMissing(NormalizedActorProps, TEXT("rootRelativeLocation"), Relative.GetLocation().ToString());
+			SetIfMissing(NormalizedActorProps, TEXT("rootRelativeRotation"), Relative.Rotator().ToString());
+			SetIfMissing(NormalizedActorProps, TEXT("rootRelativeScale3D"), Relative.GetScale3D().ToString());
 		}
 
 		const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
