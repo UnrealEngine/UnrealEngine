@@ -13,6 +13,7 @@
 class UNiagaraEmitter;
 class UNiagaraSystem;
 
+struct FNiagaraEmitterHandle;
 struct FNiagaraVariable;
 struct FNiagaraVariableBase;
 struct FNiagaraVariant;
@@ -87,11 +88,11 @@ namespace UE::Niagara::AssetOperations
 
 	/**
 	 * Duplicates a handle into a target system, preserving its mode. The two systems may be the same.
-	 * Returns the new handle's id, or an invalid guid for a missing source handle, a target failing CanAddEmitters, a refused requested name or a duplicate that did not register.
+	 * The source is matched to SourceSystem's handles by id. Returns the new handle's id, or an invalid guid for a missing source handle, a target failing CanAddEmitters, a refused requested name or a duplicate that did not register.
 	 * A caller copying several handles passes bFinishListChange false, lets the first copy notify before mutation,
 	 * passes bNotifyPreChange false for later copies, then repairs the graph and notifies once when done.
 	 */
-	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true, bool bNotifyPreChange = true);
+	FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FNiagaraEmitterHandle& SourceEmitterHandle, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact = true, bool bFinishListChange = true, bool bNotifyPreChange = true);
 
 	/** One handle for CopyEmitterHandles to copy: the system holding it and its id there. */
 	struct FEmitterHandleCopySource

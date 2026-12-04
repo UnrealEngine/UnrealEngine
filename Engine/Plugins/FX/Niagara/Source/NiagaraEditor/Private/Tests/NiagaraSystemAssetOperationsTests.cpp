@@ -213,7 +213,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 			TestFalse(FString::Printf(TEXT("'%s' rename is refused"), Refused), RenameEmitter(*System, EmitterId, FName(Refused)));
 		}
 		TestFalse(TEXT("Lightweight add refuses a reserved name"), AddStatelessEmitter(*System, TEXT("Particles")).IsValid());
-		TestFalse(TEXT("Copy refuses a reserved name"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("System")).IsValid());
+		TestFalse(TEXT("Copy refuses a reserved name"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("System")).IsValid());
 		TestEqual(TEXT("Refused renames keep the name"), System->GetEmitterHandle(0).GetName(), OriginalName);
 		TestEqual(TEXT("Refused adds add nothing"), System->GetEmitterHandles().Num(), NumHandles);
 		TestEqual(TEXT("No undo entry for refused names"), Transactions->GetQueueLength(), 0);
@@ -234,7 +234,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TestTrue(TEXT("A maximum-length blank name gets an allowed default"), ValidateEmitterName(MakeAllowedEmitterName(FName(*FString::ChrN(NAME_SIZE - 1, TEXT(' ')))), Reason));
 
 		System->GetEmitterHandles()[0].SetName(TEXT("System"), *System);
-		const FGuid CopiedId = CopyEmitterHandle(*System, EmitterId, *System, NAME_None);
+		const FGuid CopiedId = CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, NAME_None);
 		const FNiagaraEmitterHandle* Copied = System->GetEmitterHandles().FindByPredicate([&CopiedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == CopiedId; });
 		TestTrue(TEXT("Copying a legacy reserved name without a request picks an allowed name"), Copied != nullptr && ValidateEmitterName(Copied->GetName(), Reason));
 
@@ -253,7 +253,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		FText Reason;
 		System->GetEmitterHandles()[0].SetName(TEXT("System001"), *System);
 
-		const FGuid CopiedId = CopyEmitterHandle(*System, EmitterId, *System, TEXT("System001"));
+		const FGuid CopiedId = CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("System001"));
 		const FNiagaraEmitterHandle* Copied = System->GetEmitterHandles().FindByPredicate([&CopiedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == CopiedId; });
 		TestTrue(TEXT("Copy requesting a taken System001 picks an allowed name"), Copied != nullptr && ValidateEmitterName(Copied->GetName(), Reason));
 
@@ -280,10 +280,10 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 
 		const int32 NumHandles = System->GetEmitterHandles().Num();
 		TestFalse(TEXT("Lightweight add refuses System_0"), AddStatelessEmitter(*System, TEXT("System_0")).IsValid());
-		TestFalse(TEXT("Copy refuses None_0"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("None_0")).IsValid());
+		TestFalse(TEXT("Copy refuses None_0"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("None_0")).IsValid());
 		TestFalse(TEXT("Lightweight add refuses a blank name with a number"), AddStatelessEmitter(*System, TEXT("   _0")).IsValid());
 		TestFalse(TEXT("Lightweight add refuses System_0_0"), AddStatelessEmitter(*System, TEXT("System_0_0")).IsValid());
-		TestFalse(TEXT("Copy refuses a blank name with a number"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("   _0")).IsValid());
+		TestFalse(TEXT("Copy refuses a blank name with a number"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("   _0")).IsValid());
 		TestEqual(TEXT("Refused numbered names add nothing"), System->GetEmitterHandles().Num(), NumHandles);
 
 		TStrongObjectPtr<UNiagaraEmitter> NumberedAsset(DuplicateObject<UNiagaraEmitter>(Emitter.Get(), GetTransientPackage(), TEXT("System_0")));

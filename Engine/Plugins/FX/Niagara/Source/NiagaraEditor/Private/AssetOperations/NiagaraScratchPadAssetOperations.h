@@ -14,6 +14,8 @@ class UNiagaraScript;
 class UNiagaraSystem;
 class UObject;
 
+struct FNiagaraEmitterHandle;
+
 /** Scratch pads: module, function and dynamic input scripts a system or emitter owns, edited in place so the calls to them still resolve. */
 namespace UE::Niagara::AssetOperations
 {
@@ -58,16 +60,16 @@ namespace UE::Niagara::AssetOperations
 	TArray<TObjectPtr<UNiagaraScript>>* FindScratchPadList(UNiagaraSystem& System, const UNiagaraScript& Script, UObject*& OutOwner, FGuid& OutEmitterHandleId);
 
 	/**
-	 * Whether Script can become a scratch pad of the emitter, or of System for an invalid handle id, and if not, why. Only the stacks of an
+	 * Whether Script can become a scratch pad of the emitter, or of System for an empty handle, and if not, why. Only the stacks of an
 	 * emitter and its other scratch pads can call a scratch pad of that emitter, so every call to Script has to be in one of those.
 	 */
-	bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGuid TargetEmitterHandleId, FText& OutReason);
+	bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, const FNiagaraEmitterHandle& TargetEmitterHandle, FText& OutReason);
 
 	/**
-	 * Moves Script to the scratch pads of the emitter, or of System for an invalid handle id. The calls to it are kept; it takes a unique name
+	 * Moves Script to the scratch pads of the emitter, or of System for an empty handle. The calls to it are kept; it takes a unique name
 	 * where the target already has its name. Does nothing when CanMoveScratchPad refuses. Broadcasts OnScratchPadListChanged for both owners.
 	 */
-	void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, FGuid TargetEmitterHandleId, bool bShouldTransact = true);
+	void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, const FNiagaraEmitterHandle& TargetEmitterHandle, bool bShouldTransact = true);
 
 	/** Updates every function call to Script for a changed signature and has their graphs recompile, as applying a scratch pad does. */
 	void RefreshScriptCallers(UNiagaraScript& Script, const TCHAR* Reason, bool bShouldTransact = true);

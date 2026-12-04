@@ -672,7 +672,7 @@ bool GetCodeModuleDefinition(const UNiagaraScript& Script, FCodeModuleDefinition
 	return true;
 }
 
-bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version)
+bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version)
 {
 	using namespace CodeModulePrivate;
 
@@ -681,6 +681,7 @@ bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandle
 	{
 		return true;
 	}
+	const FGuid EmitterHandleId = EmitterHandle.GetId();
 	const FNiagaraEmitterHandle* Handle = System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterHandleId; });
 	const FVersionedNiagaraEmitterData* EmitterData = Handle != nullptr ? Handle->GetEmitterData() : nullptr;
 	const UNiagaraSimulationStageBase* Stage = EmitterData != nullptr ? EmitterData->GetSimulationStageById(UsageId) : nullptr;

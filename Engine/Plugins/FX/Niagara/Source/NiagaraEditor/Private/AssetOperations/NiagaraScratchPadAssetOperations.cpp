@@ -187,8 +187,9 @@ TArray<TObjectPtr<UNiagaraScript>>* FindScratchPadList(UNiagaraSystem& System, c
 	return nullptr;
 }
 
-bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGuid TargetEmitterHandleId, FText& OutReason)
+bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, const FNiagaraEmitterHandle& TargetEmitterHandle, FText& OutReason)
 {
+	const FGuid TargetEmitterHandleId = TargetEmitterHandle.GetId();
 	UObject* Owner = nullptr;
 	FGuid EmitterHandleId;
 	if (FindScratchPadList(System, Script, Owner, EmitterHandleId) == nullptr)
@@ -250,13 +251,14 @@ bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGu
 	return true;
 }
 
-void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, FGuid TargetEmitterHandleId, bool bShouldTransact)
+void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, const FNiagaraEmitterHandle& TargetEmitterHandle, bool bShouldTransact)
 {
 	FText Reason;
-	if (!CanMoveScratchPad(System, Script, TargetEmitterHandleId, Reason))
+	if (!CanMoveScratchPad(System, Script, TargetEmitterHandle, Reason))
 	{
 		return;
 	}
+	const FGuid TargetEmitterHandleId = TargetEmitterHandle.GetId();
 	UObject* SourceOwner = nullptr;
 	FGuid SourceEmitterHandleId;
 	TArray<TObjectPtr<UNiagaraScript>>* SourceScripts = FindScratchPadList(System, Script, SourceOwner, SourceEmitterHandleId);

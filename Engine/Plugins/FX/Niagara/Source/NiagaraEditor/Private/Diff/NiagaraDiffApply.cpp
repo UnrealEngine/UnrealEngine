@@ -1709,7 +1709,7 @@ namespace NiagaraDiffApplyPrivate
 		if (!TargetHandleId.IsValid())
 		{
 			// Handle ids can't be kept, so later diffs pair the copy with the source by name.
-			TargetHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(SourceSystem, SourceHandle->GetId(), TargetSystem, SourceHandle->GetName(), false, true);
+			TargetHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(SourceSystem, *SourceHandle, TargetSystem, SourceHandle->GetName(), false, true);
 			if (!TargetHandleId.IsValid())
 			{
 				OutError = LOCTEXT("EmitterCopyFailed", "The emitter couldn't be copied into the target.");

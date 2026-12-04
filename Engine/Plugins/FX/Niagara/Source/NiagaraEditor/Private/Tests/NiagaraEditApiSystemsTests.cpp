@@ -357,10 +357,10 @@ void FNiagaraEditApiSystemsSpec::Define()
 			{
 				ChangingCount += &ChangedSystem == System.Get() ? 1 : 0;
 			});
-			const FGuid CopyId = UE::Niagara::AssetOperations::CopyEmitterHandle(*System, Second.GetId(), *System, NAME_None, false, false);
+			const FGuid CopyId = UE::Niagara::AssetOperations::CopyEmitterHandle(*System, Second, *System, NAME_None, false, false);
 			TestTrue(TEXT("Native copy appended a handle"), CopyId.IsValid());
 			TestNull(TEXT("Live handle is detached before batch completion"), Survivor->GetEmitterHandle());
-			const FGuid SecondCopyId = UE::Niagara::AssetOperations::CopyEmitterHandle(*System, Second.GetId(), *System, NAME_None, false, false, false);
+			const FGuid SecondCopyId = UE::Niagara::AssetOperations::CopyEmitterHandle(*System, Second, *System, NAME_None, false, false, false);
 			TestTrue(TEXT("Second native copy appended a handle"), SecondCopyId.IsValid());
 			TestEqual(TEXT("Batch releases live handles only once"), ChangingCount, 1);
 			UE::Niagara::AssetOperations::FinishEmitterListChange(*System);

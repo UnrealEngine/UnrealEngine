@@ -60,7 +60,8 @@ namespace UE::Niagara::ScratchPadViewModelPrivate
 		TArray<TObjectPtr<UNiagaraScript>>* Scripts = nullptr;
 		/** The emitter whose stacks alone can call these; null for the system's scratch pads, or those of the emitter asset being edited, which every stack can. */
 		UNiagaraEmitter* Emitter = nullptr;
-		FGuid EmitterHandleId;
+		/** That emitter's handle in the system, valid while the lists are in use; null where Emitter is. A pointer, as these lists are rebuilt for UI text and a handle copy carries its delegate. */
+		const FNiagaraEmitterHandle* EmitterHandle = nullptr;
 		/** The emitter's copies of its parent's scratch pads, which are read only. */
 		bool bInherited = false;
 		FVersionedNiagaraEmitter Parent;
@@ -68,11 +69,11 @@ namespace UE::Niagara::ScratchPadViewModelPrivate
 
 	using FScriptLists = TArray<FScriptList, TInlineAllocator<8>>;
 
-	void AddInheritedList(FVersionedNiagaraEmitterData* EmitterData, UNiagaraEmitter* Emitter, FGuid EmitterHandleId, FScriptLists& OutLists)
+	void AddInheritedList(FVersionedNiagaraEmitterData* EmitterData, UNiagaraEmitter* Emitter, const FNiagaraEmitterHandle* EmitterHandle, FScriptLists& OutLists)
 	{
 		if (EmitterData != nullptr && EmitterData->GetParent().Emitter != nullptr && EmitterData->ParentScratchPads != nullptr && EmitterData->ParentScratchPads->Scripts.Num() > 0)
 		{
-			OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Emitter, EmitterHandleId, true, EmitterData->GetParent() });
+			OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Emitter, EmitterHandle, true, EmitterData->GetParent() });
 		}
 	}
 
@@ -85,12 +86,12 @@ namespace UE::Niagara::ScratchPadViewModelPrivate
 			FVersionedNiagaraEmitterData* EmitterData = System.GetEmitterHandles().Num() == 1 ? System.GetEmitterHandles()[0].GetEmitterData() : nullptr;
 			if (EmitterData != nullptr && EmitterData->ScratchPads != nullptr)
 			{
-				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, nullptr, FGuid() });
+				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, nullptr, nullptr });
 			}
-			AddInheritedList(EmitterData, nullptr, FGuid(), OutLists);
+			AddInheritedList(EmitterData, nullptr, nullptr, OutLists);
 			return;
 		}
-		OutLists.Add({ &System, &System.ScratchPadScripts, nullptr, FGuid() });
+		OutLists.Add({ &System, &System.ScratchPadScripts, nullptr, nullptr });
 		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
 		{
 			FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard ? Handle.GetEmitterData() : nullptr;
@@ -100,13 +101,13 @@ namespace UE::Niagara::ScratchPadViewModelPrivate
 			}
 			if (EmitterData->ScratchPads != nullptr)
 			{
-				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, Handle.GetInstance().Emitter, Handle.GetId() });
+				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, Handle.GetInstance().Emitter, &Handle });
 			}
 			if (EmitterData->GetParent().Emitter == nullptr && EmitterData->ParentScratchPads != nullptr)
 			{
-				OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Handle.GetInstance().Emitter, Handle.GetId() });
+				OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Handle.GetInstance().Emitter, &Handle });
 			}
-			AddInheritedList(EmitterData, Handle.GetInstance().Emitter, Handle.GetId(), OutLists);
+			AddInheritedList(EmitterData, Handle.GetInstance().Emitter, &Handle, OutLists);
 		}
 	}
 
@@ -819,7 +820,7 @@ bool UNiagaraScratchPadViewModel::CanMoveActiveScript(const UNiagaraEmitter* InT
 	FScriptLists ScriptLists;
 	GetScriptLists(*SystemViewModel, ScriptLists);
 	const FScriptList* TargetList = FindListForNewScript(ScriptLists, InTargetEmitter);
-	return TargetList != nullptr && UE::Niagara::AssetOperations::CanMoveScratchPad(SystemViewModel->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetList->EmitterHandleId, OutReason);
+	return TargetList != nullptr && UE::Niagara::AssetOperations::CanMoveScratchPad(SystemViewModel->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetList->EmitterHandle != nullptr ? *TargetList->EmitterHandle : FNiagaraEmitterHandle(), OutReason);
 }
 
 void UNiagaraScratchPadViewModel::MoveActiveScript(UNiagaraEmitter* InTargetEmitter)
@@ -832,9 +833,9 @@ void UNiagaraScratchPadViewModel::MoveActiveScript(UNiagaraEmitter* InTargetEmit
 	}
 	FScriptLists ScriptLists;
 	GetScriptLists(*GetSystemViewModel(), ScriptLists);
-	const FGuid TargetEmitterHandleId = FindListForNewScript(ScriptLists, InTargetEmitter)->EmitterHandleId;
+	const FNiagaraEmitterHandle* TargetEmitterHandle = FindListForNewScript(ScriptLists, InTargetEmitter)->EmitterHandle;
 	// Its notification lists the scratch pads again; the view model stays with the script.
-	UE::Niagara::AssetOperations::MoveScratchPad(GetSystemViewModel()->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetEmitterHandleId);
+	UE::Niagara::AssetOperations::MoveScratchPad(GetSystemViewModel()->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetEmitterHandle != nullptr ? *TargetEmitterHandle : FNiagaraEmitterHandle());
 	OnScriptViewModelsChangedDelegate.Broadcast();
 	OnScriptRenamedDelegate.Broadcast();
 }

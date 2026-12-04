@@ -469,9 +469,9 @@ FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bSho
 	return AddedEmitterHandleId;
 }
 
-FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange, bool bNotifyPreChange)
+FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FNiagaraEmitterHandle& SourceEmitterHandle, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange, bool bNotifyPreChange)
 {
-	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandleId);
+	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandle.GetId());
 	FText NameError;
 	if (FoundHandle == nullptr || !CanAddEmitters(TargetSystem) || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
 	{
@@ -512,7 +512,8 @@ TArray<FGuid> CopyEmitterHandles(TConstArrayView<FEmitterHandleCopySource> Sourc
 	bool bEmitterListChangeStarted = false;
 	for (const FEmitterHandleCopySource& Source : Sources)
 	{
-		const FGuid NewEmitterHandleId = CopyEmitterHandle(*Source.System, Source.EmitterHandleId, TargetSystem, NAME_None, false, false, !bEmitterListChangeStarted);
+		const FNiagaraEmitterHandle* SourceHandle = Private::FindHandle(*Source.System, Source.EmitterHandleId);
+		const FGuid NewEmitterHandleId = SourceHandle != nullptr ? CopyEmitterHandle(*Source.System, *SourceHandle, TargetSystem, NAME_None, false, false, !bEmitterListChangeStarted) : FGuid();
 		bEmitterListChangeStarted |= NewEmitterHandleId.IsValid();
 		if (const FNiagaraEmitterHandle* CopiedHandle = Private::FindHandle(TargetSystem, NewEmitterHandleId))
 		{

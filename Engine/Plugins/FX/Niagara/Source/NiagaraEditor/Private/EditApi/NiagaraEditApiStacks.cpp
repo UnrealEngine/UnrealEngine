@@ -381,7 +381,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack), *Reason.ToString()));
 	}
 	TArray<FText> Errors;
-	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, Resolved.EmitterHandle.GetId(), Resolved.Usage, Stack.UsageId, *Script, Errors, Version.GetGuid()))
+	if (!UE::Niagara::AssetOperations::CanWriteCodeModuleOutputs(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, *Script, Errors, Version.GetGuid()))
 	{
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack), *JoinErrors(Errors)));
 	}

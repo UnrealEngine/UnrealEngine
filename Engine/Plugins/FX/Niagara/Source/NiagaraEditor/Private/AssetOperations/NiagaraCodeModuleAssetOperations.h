@@ -15,6 +15,8 @@ class UNiagaraGraph;
 class UNiagaraScript;
 class UNiagaraSystem;
 
+struct FNiagaraEmitterHandle;
+
 /**
  * Code modules: module scripts written as Custom USL, whose graph is generated as MapIn -> Map Get (inputs) -> Custom USL -> Map Set (outputs)
  * -> Output, so the module is edited as its definition and never as a graph. A definition is checked and compiled before anything changes,
@@ -73,7 +75,7 @@ namespace UE::Niagara::AssetOperations
 	 * namespace, only the values of the data interface it iterates over. True for any other stack, and for a script that is not a code module.
 	 * Version is the one the stack would call; invalid checks the exposed version.
 	 */
-	bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, FGuid EmitterHandleId, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version = FGuid());
+	bool CanWriteCodeModuleOutputs(const UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, const UNiagaraScript& Module, TArray<FText>& OutErrors, const FGuid& Version = FGuid());
 
 	/**
 	 * Replaces the graph of a system's scratch pad or of a module asset with the one Definition generates, in place, so modules calling it still

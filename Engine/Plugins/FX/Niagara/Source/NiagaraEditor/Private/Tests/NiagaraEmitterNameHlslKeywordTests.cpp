@@ -95,7 +95,7 @@ void FNiagaraEmitterNameHlslKeywordSpec::Define()
 		TestFalse(TEXT("Rename to unroll is refused"), RenameEmitter(*System, EmitterId, TEXT("unroll"), false));
 		TestEqual(TEXT("Refused rename keeps the name"), System->GetEmitterHandle(0).GetName(), OriginalName);
 		TestFalse(TEXT("Lightweight add refuses branch"), AddStatelessEmitter(*System, TEXT("branch"), false).IsValid());
-		TestFalse(TEXT("Copy refuses flatten"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("flatten"), false).IsValid());
+		TestFalse(TEXT("Copy refuses flatten"), CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, TEXT("flatten"), false).IsValid());
 		TestTrue(TEXT("Rename to Sparks is accepted"), RenameEmitter(*System, EmitterId, TEXT("Sparks"), false));
 	});
 
@@ -108,7 +108,7 @@ void FNiagaraEmitterNameHlslKeywordSpec::Define()
 		TestTrue(TEXT("Adding an emitter asset named loop picks an allowed name"), IsAllowedHandle(AddedId));
 
 		System->GetEmitterHandles()[0].SetName(TEXT("branch"), *System);
-		const FGuid CopiedId = CopyEmitterHandle(*System, EmitterId, *System, NAME_None, false);
+		const FGuid CopiedId = CopyEmitterHandle(*System, System->GetEmitterHandle(0), *System, NAME_None, false);
 		TestTrue(TEXT("Duplicating a legacy keyword-named emitter picks an allowed name"), IsAllowedHandle(CopiedId));
 	});
 }
