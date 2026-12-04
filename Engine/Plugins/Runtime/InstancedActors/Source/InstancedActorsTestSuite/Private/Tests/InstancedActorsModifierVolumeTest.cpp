@@ -126,7 +126,7 @@ namespace UE::InstancedActorsTestSuite::ModifierVolumes
 			UInstancedActorsData& InstanceData = Manager->GetOrCreateActorInstanceData(
 				AInstancedActorsModifierVolumeTestMeshActor::StaticClass(), FInstancedActorsTagSet(), /*bCreateEditorPreviewISMCs*/false);
 			InstanceData.AddInstance(FTransform(Location), /*bWorldSpace*/true);
-			// runtime-created data never gets the PostLoad call, which EndPlay relies on for NumInstances
+			// sets the runtime-built data up the way PostLoad sets up loaded data
 			InstanceData.SetupLoadedInstances();
 			return Manager;
 		}

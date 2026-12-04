@@ -41,6 +41,8 @@
 #include "Misc/Crc.h"
 #include "Misc/ScopeLock.h"
 #include "CoreGlobals.h"
+#include "Logging/MessageLog.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsData)
 
@@ -352,6 +354,34 @@ namespace UE::InstancedActors
 
 		TArray<TSharedPtr<FDeferredDespawnResources>> PendingResources;
 	};
+
+	namespace Private
+	{
+		// only UInstancedActorsVisualizationTrait adds the fragments UInstancedActorsInitializerProcessor queries and binds the trait to its instance data
+		bool IsSupportedVisualizationTraitClass(const UClass* TraitClass)
+		{
+			return TraitClass != nullptr && TraitClass->IsChildOf<UInstancedActorsVisualizationTrait>();
+		}
+
+		// once per world and class, since every instance data of the world reads the same setting
+		void ReportUnsupportedVisualizationTraitClass(const UWorld& World, const UClass* TraitClass)
+		{
+			check(IsInGameThread());
+			static TSet<TPair<FObjectKey, FObjectKey>> Reported;
+			bool bAlreadyReported = false;
+			Reported.Add({ FObjectKey(&World), FObjectKey(TraitClass) }, &bAlreadyReported);
+			if (bAlreadyReported)
+			{
+				return;
+			}
+
+			const FString Message = FString::Printf(TEXT("Instanced Actors setting StationaryVisualizationTraitClass is %s, which is not UInstancedActorsVisualizationTrait or a subclass of it."
+				" Instanced actors in %s spawn no entities and are not displayed. Fix the setting in Project Settings > Instanced Actors or in the Game Feature action overriding it.")
+				, *GetNameSafe(TraitClass), *World.GetName());
+			UE_LOGF(LogInstancedActors, Error, "%ls", *Message);
+			FMessageLog("PIE").SuppressLoggingToOutputLog(true).Error(FText::FromString(Message));
+		}
+	} // namespace Private
 }
 
 //-----------------------------------------------------------------------------
@@ -538,10 +568,19 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 	EntityConfig = bInjectedInstanceData && !GetManagerChecked().HasAuthority() ? FMassEntityConfig() : FMassEntityConfig(*this);
 	EntityConfig.SetOwner(*this);
 
+	const TSubclassOf<UMassStationaryDistanceVisualizationTrait> VisTraitClass = GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass());
+	if (!UE::InstancedActors::Private::IsSupportedVisualizationTraitClass(VisTraitClass))
+	{
+		// no template: SpawnEntities skips this instance data's entities
+		UE::InstancedActors::Private::ReportUnsupportedVisualizationTraitClass(*World, VisTraitClass);
+		EntityTemplateID = FMassEntityTemplateID();
+		return;
+	}
+
 	UMassDistanceLODCollectorTrait* LODCollectorTrait = NewObject<UMassDistanceLODCollectorTrait>(this);
 	EntityConfig.AddTrait(*LODCollectorTrait);
 
-	UMassStationaryDistanceVisualizationTrait* VisTrait = NewObject<UMassStationaryDistanceVisualizationTrait>(this, GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass()));
+	UMassStationaryDistanceVisualizationTrait* VisTrait = NewObject<UMassStationaryDistanceVisualizationTrait>(this, VisTraitClass);
 	if (UInstancedActorsVisualizationTrait* InstancedActorsVisTrait = Cast<UInstancedActorsVisualizationTrait>(VisTrait))
 	{
 		InstancedActorsVisTrait->InitializeFromInstanceData(*this);
@@ -642,6 +681,14 @@ void UInstancedActorsData::SpawnEntities()
 		// entries. Free up now-superfluous invalid instance transforms memory (and satisfy IsEmpty check in EndPlay)
 		InstanceTransforms.Empty();
 
+		return;
+	}
+
+	if (!EntityTemplateID.IsValid()
+		&& !UE::InstancedActors::Private::IsSupportedVisualizationTraitClass(GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass())))
+	{
+		// CreateEntityTemplate reported the class; InstanceTransforms stay the local-space source data, which DespawnEntities keeps,
+		// so persistence and a later spawn still see every instance
 		return;
 	}
 
@@ -1158,6 +1205,8 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 	else
 	{
 		NewInstanceIndex = InstanceTransforms.Add(Transform);
+		// DespawnEntities sizes InstanceTransforms from NumInstances, and data built without PostLoad has no other source for it
+		++NumInstances;
 
 		for (int32 ISMCIndex = 0; ISMCIndex < EditorPreviewISMComponents.Num(); ++ISMCIndex)
 		{

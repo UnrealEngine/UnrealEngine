@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AITestsCommon.h"
+#include "Engine/World.h"
+#include "InstancedActorsData.h"
+#include "InstancedActorsManager.h"
+#include "InstancedActorsModifierVolumeTestTypes.h"
+#include "InstancedActorsSettings.h"
+#include "InstancedActorsVisualizationTrait.h"
+#include "MassStationaryDistanceVisualizationTrait.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
+{
+	const TCHAR* const UnsupportedClassText = TEXT("StationaryVisualizationTraitClass is MassStationaryDistanceVisualizationTrait, which is not UInstancedActorsVisualizationTrait");
+
+	/**
+	 * A game world with two managers holding one instance each, played with StationaryVisualizationTraitClass set the way the settings panel
+	 * sets it. Restores the setting on tear down.
+	 */
+	struct FVisualizationTraitClassTestBase : public FAITestBase
+	{
+		FTestWorldWrapper WorldWrapper;
+		FTestConsoleVariable DeferSpawnEntities;
+		// strong: the test replaces the setting holding this class, and TearDown collects garbage before restoring it
+		TStrongObjectPtr<UClass> SavedTraitClass;
+		TArray<AInstancedActorsManager*> Managers;
+		TArray<UInstancedActorsData*> InstanceDatas;
+
+		FVisualizationTraitClassTestBase()
+			: DeferSpawnEntities(TEXT("IA.DeferSpawnEntities"))
+		{
+		}
+
+		// the settings panel's path: DefaultConfig edited, then PostEditChangeProperty recompiles the active config
+		static void SetTraitClass(TSubclassOf<UMassStationaryDistanceVisualizationTrait> TraitClass)
+		{
+			UInstancedActorsProjectSettings* Settings = GetMutableDefault<UInstancedActorsProjectSettings>();
+			Settings->DefaultConfig.StationaryVisualizationTraitClass = TraitClass;
+			FProperty* DefaultConfigProperty = FindFProperty<FProperty>(UInstancedActorsProjectSettings::StaticClass()
+				, GET_MEMBER_NAME_CHECKED(UInstancedActorsProjectSettings, DefaultConfig));
+			FPropertyChangedEvent ChangedEvent(DefaultConfigProperty, EPropertyChangeType::ValueSet);
+			static_cast<UObject*>(Settings)->PostEditChangeProperty(ChangedEvent);
+		}
+
+		virtual bool SetUp() override
+		{
+			// the test drives no subsystem tick, so managers spawn entities inside BeginPlay
+			DeferSpawnEntities.Set(TEXT("0"));
+			SavedTraitClass.Reset(GetDefault<UInstancedActorsProjectSettings>()->DefaultConfig.StationaryVisualizationTraitClass.Get());
+			return WorldWrapper.CreateTestWorld(EWorldType::Game) && !WorldWrapper.HasFailed();
+		}
+
+		virtual void TearDown() override
+		{
+			// before the setting is restored, so EndPlay despawns the managers under the class they played with
+			if (WorldWrapper.GetTestWorld() != nullptr)
+			{
+				WorldWrapper.DestroyTestWorld(/*bForceGarbageCollect*/true);
+			}
+			SetTraitClass(SavedTraitClass.Get());
+			WorldWrapper.ForwardErrorMessages(&GetTestRunner());
+			FAITestBase::TearDown();
+		}
+
+		bool SpawnManagersAndPlay(TSubclassOf<UMassStationaryDistanceVisualizationTrait> TraitClass)
+		{
+			SetTraitClass(TraitClass);
+			if (GET_INSTANCEDACTORS_CONFIG_VALUE(GetStationaryVisualizationTraitClass()) != TraitClass)
+			{
+				GetTestRunner().AddError(TEXT("A registered config override hides DefaultConfig.StationaryVisualizationTraitClass"));
+				return false;
+			}
+
+			for (const FVector& Location : { FVector::ZeroVector, FVector(100000.0, 0.0, 0.0) })
+			{
+				AInstancedActorsManager* Manager = WorldWrapper.GetTestWorld()->SpawnActor<AInstancedActorsManager>(Location, FRotator::ZeroRotator);
+				if (Manager == nullptr)
+				{
+					GetTestRunner().AddError(TEXT("Failed to spawn an AInstancedActorsManager"));
+					return false;
+				}
+				UInstancedActorsData& InstanceData = Manager->GetOrCreateActorInstanceData(
+					AInstancedActorsModifierVolumeTestMeshActor::StaticClass(), FInstancedActorsTagSet(), /*bCreateEditorPreviewISMCs*/false);
+				InstanceData.AddInstance(FTransform(Location), /*bWorldSpace*/true);
+				Managers.Add(Manager);
+				InstanceDatas.Add(&InstanceData);
+			}
+			return WorldWrapper.BeginPlayInTestWorld() && !WorldWrapper.HasFailed();
+		}
+	};
+
+	/** The base visualization trait class spawns no entities, keeps the instances, reports once for the world, and lets the world play and tear down. */
+	struct FUnsupportedClassSpawnsNothing : public FVisualizationTraitClassTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			GetTestRunner().AddExpectedErrorPlain(UnsupportedClassText, EAutomationExpectedErrorFlags::Contains, 1);
+			AITEST_TRUE("World begun play", SpawnManagersAndPlay(UMassStationaryDistanceVisualizationTrait::StaticClass()));
+			for (int32 Index = 0; Index < Managers.Num(); ++Index)
+			{
+				AITEST_TRUE("Manager registered", Managers[Index]->GetManagerHandle().IsValid());
+				AITEST_FALSE("No entities", InstanceDatas[Index]->HasSpawnedEntities());
+				AITEST_EQUAL("Instance kept as source data", InstanceDatas[Index]->GetNumInstances(), 1);
+				AITEST_EQUAL("Valid instance kept", Managers[Index]->GetNumValidInstances(), 1);
+			}
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FUnsupportedClassSpawnsNothing, "System.Mass.InstancedActors.VisualizationTraitClass.UnsupportedClassSpawnsNothing")
+
+	/** The same world with the default class spawns its entities, so the test above does not pass on a fixture that never spawns. */
+	struct FSupportedClassSpawns : public FVisualizationTraitClassTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			AITEST_TRUE("World begun play", SpawnManagersAndPlay(UInstancedActorsVisualizationTrait::StaticClass()));
+			for (int32 Index = 0; Index < Managers.Num(); ++Index)
+			{
+				AITEST_TRUE("Entities spawned", InstanceDatas[Index]->HasSpawnedEntities());
+				AITEST_EQUAL("Live instances", Managers[Index]->GetNumValidInstances(), 1);
+			}
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSupportedClassSpawns, "System.Mass.InstancedActors.VisualizationTraitClass.SupportedClassSpawns")
+} // namespace UE::InstancedActorsTestSuite::VisualizationTraitClass
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
