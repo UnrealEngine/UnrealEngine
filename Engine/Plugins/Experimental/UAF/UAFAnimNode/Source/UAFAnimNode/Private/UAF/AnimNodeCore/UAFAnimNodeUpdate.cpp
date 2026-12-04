@@ -467,6 +467,11 @@ namespace UE::UAF
 		uint32 NumAnimOpInputs = 0;
 #endif
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// The cluster hysteresis reads the node count of the update, see GetNumNodesVisited.
+		uint32 NumNodesVisited = 0;
+#endif
+
 		// Process every node twice: pre-update and post-update
 		while (NodesPendingUpdateStackTop != nullptr)
 		{
@@ -482,6 +487,9 @@ namespace UE::UAF
 
 			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
 			{
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+				++NumNodesVisited;
+#endif
 #if DO_CHECK
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
@@ -645,6 +653,9 @@ namespace UE::UAF
 
 		Context.CurrentActiveNode = nullptr;
 		Context.AnimOps = PreviousAnimOps;
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		Context.NumNodesVisited = NumNodesVisited;
+#endif
 
 		return AnimOps;
 	}
@@ -744,6 +755,12 @@ namespace UE::UAF
 			, bSkipIdleFrames(bSkipIdleAnimNodeClusterFrames)
 			, bPrefetch(bPrefetchAnimNodeClusterMembers)
 		{
+		}
+
+		// See FUAFAnimGraphUpdateContext::GetNumNodesVisited.
+		uint32 GetNumNodesVisited() const
+		{
+			return NumNodesVisited;
 		}
 
 		void Run(FUAFAnimNode& RootNode)
@@ -972,6 +989,7 @@ namespace UE::UAF
 			const uint16 MemberBit = static_cast<uint16>(1u << MemberIndex);
 
 			BeginNodeUpdate(Node);
+			++NumNodesVisited;
 
 			// A node that overrides neither PreUpdate nor PostUpdate allocates nothing, so it can skip its frame.
 			if (!bSkipIdleFrames || ((Cluster.HasPreUpdateBitset | Cluster.HasPostUpdateBitset) & MemberBit) != 0)
@@ -1194,6 +1212,7 @@ namespace UE::UAF
 			FUAFAnimNode& Node = *Entry.Node;
 
 			BeginNodeUpdate(Node);
+			++NumNodesVisited;
 
 			// The frame holds what this node and its subtree allocate.
 			Entry.Frame = Context.StackAllocator.PushFrame();
@@ -1515,6 +1534,10 @@ namespace UE::UAF
 		const bool bSkipIdleFrames;
 		const bool bPrefetch;
 
+		// The nodes that the traversal visited, see FUAFAnimGraphUpdateContext::GetNumNodesVisited.
+		// It sits in the padding after the settings, so that it moves no field.
+		uint32 NumNodesVisited = 0;
+
 		// The top of the stack of pending entries.
 		FClusterTraversalEntry* StackTop = nullptr;
 
@@ -1546,6 +1569,7 @@ namespace UE::UAF
 		{
 			FUAFAnimNodeClusterUpdater Updater(Context, AnimOps);
 			Updater.Run(RootNode);
+			Context.NumNodesVisited = Updater.GetNumNodesVisited();
 		}
 
 		Context.CurrentActiveNode = nullptr;
@@ -1578,6 +1602,49 @@ namespace UE::UAF
 				AnimNodeStack.Add(ChildNode);
 			}
 		}
+	}
+
+	namespace Private
+	{
+		// Steps the cluster hysteresis of an instance after an update that visited NumNodesVisited nodes.
+		// UpdateGraphOfInstance has a copy of the step for an instance that has no clusters and wants none.
+		static void StepClusterHysteresis(FUAFAnimNodeClusterInstanceState& State, uint32 NumNodesVisited, const FUAFAnimNodeClusterHysteresisSettings& Hysteresis)
+		{
+			// DisableBelowNodes is at most EnableAtNodes, so that the two thresholds never both apply.
+			// A count that does not pass the threshold of the current state breaks the run.
+			const bool bPastThreshold = State.bWantClusters ? NumNodesVisited < Hysteresis.DisableBelowNodes : NumNodesVisited >= Hysteresis.EnableAtNodes;
+			if (!bPastThreshold)
+			{
+				State.NumUpdatesPastThreshold = 0;
+				return;
+			}
+
+			++State.NumUpdatesPastThreshold;
+			if (State.NumUpdatesPastThreshold >= Hysteresis.NumUpdates)
+			{
+				State.bWantClusters = !State.bWantClusters;
+				State.NumUpdatesPastThreshold = 0;
+			}
+		}
+	}
+
+	TArray<FUAFAnimOp*> Private::UpdateGraphOfInstanceWithNodeCount(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode, FUAFAnimNodeClusterInstanceState& State,
+		const FUAFAnimNodeClusterHysteresisSettings& Hysteresis)
+	{
+		check(Hysteresis.EnableAtNodes > 0);
+
+		const bool bUseClusters = bEnableAnimNodeClusters && State.bWantClusters;
+		if (!bUseClusters && State.bUsingClusters)
+		{
+			// A cluster that forms again later starts with no history.
+			DestroyClusters(RootNode);
+		}
+		State.bUsingClusters = bUseClusters;
+
+		// The traversal constructs its result in place, and the return is a move at worst.
+		TArray<FUAFAnimOp*> AnimOps = bUseClusters ? UpdateGraphWithClusters(Context, RootNode) : UpdateGraph(Context, RootNode);
+		Private::StepClusterHysteresis(State, Context.GetNumNodesVisited(), Hysteresis);
+		return AnimOps;
 	}
 #endif
 
