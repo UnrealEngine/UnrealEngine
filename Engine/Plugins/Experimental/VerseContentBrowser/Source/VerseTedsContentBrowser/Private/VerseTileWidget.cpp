@@ -590,7 +590,7 @@ TSharedPtr<SWidget> FVerseFolderThumbnailWidgetConstructor::CreateWidget(
 	const FSlateBrush* FolderImage = FAppStyle::GetBrush(FName(TEXT("ContentBrowser.ListViewFolderIcon")));
 	const FSlateBrush* ShadowFolderImage = FAppStyle::GetBrush(FName(TEXT("ContentBrowser.FolderItem.DropShadow")));
 	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerRow);
-	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground();
+	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->NavigableRowColor : FSlateColor::UseForeground();
 	const TAttribute<FOptionalSize> ThumbnailSize = MakeThumbnailSizeAttribute(DataStorage, WidgetRow, Arguments);
 
 	return SNew(SBox)

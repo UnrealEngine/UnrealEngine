@@ -31,9 +31,11 @@
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
 #include "Widgets/ContentSourceSearch.h"
 #include "Widgets/NavigableContentViewSettings.h"
+#include "Widgets/SContentSourceNavigationTree.h"
 #include "Widgets/SContentSourceSearchBox.h"
 #include "Widgets/SContentSourceSearchPanel.h"
 #include "Widgets/SNavigableContentView.h"
+#include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 
@@ -322,10 +324,50 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 	// The settings name of a test which saves view settings. AfterEach removes them
 	FName SavedSettingsName;
 
-	// Returns the current row of the view, or an invalid row while it has none
+	// Returns the current folder of the view, the folder of its breadcrumb, or an invalid row while it has none
 	static UE::Editor::DataStorage::RowHandle GetCurrentRow(const SNavigableContentView& View)
 	{
-		return View.CurrentPath.IsEmpty() ? UE::Editor::DataStorage::InvalidRowHandle : View.CurrentPath.Last();
+		const TArray<UE::Editor::DataStorage::RowHandle>& CurrentFolders = View.GetCurrentFolders();
+		return CurrentFolders.IsEmpty() ? UE::Editor::DataStorage::InvalidRowHandle : CurrentFolders[0];
+	}
+
+	// Returns true once the table viewer of the view selects Row, within the ticks which the view takes to select a row after a
+	// navigation
+	static bool IsSelectedAfterTicks(const SNavigableContentView& View, UE::Editor::DataStorage::RowHandle Row)
+	{
+		for (int32 Tick = 0; Tick < 30; ++Tick)
+		{
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			if (View.TableViewer && View.TableViewer->IsSelected(Row))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Ticks Widget and each widget inside it, as a window does before it paints, so a list generates the widgets of its rows
+	static void TickWidgetTree(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
+	{
+		Widget->Tick(Geometry, 0.0, 0.f);
+		FArrangedChildren ArrangedChildren(EVisibility::All);
+		Widget->ArrangeChildren(Geometry, ArrangedChildren);
+		for (int32 Index = 0; Index < ArrangedChildren.Num(); ++Index)
+		{
+			TickWidgetTree(ArrangedChildren[Index].Widget, ArrangedChildren[Index].Geometry);
+		}
+	}
+
+	// Returns the navigation tree of View, which the default constructor of the navigation tree purpose built, with its rows updated
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> GetUpdatedNavigationTree(const SNavigableContentView& View)
+	{
+		const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree =
+			StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree>(View.NavigationTreePanel.Pin());
+		if (Tree && Tree->NavigationTreeRows)
+		{
+			UE::Editor::DataStorage::QueryStack::FExplicitUpdateExecutor("NavigableContentViewTestExecutor", Tree->NavigationTreeRows.ToSharedRef()).Update();
+		}
+		return Tree;
 	}
 
 	// Updates the query stack of the view until its search and its name sort end, as UpdateNode of TedsRowSortNodeTests.cpp updates a
@@ -566,6 +608,83 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("SavedSettings", [this]()
 	{
+		It("ExpandsTheFoldersOfThePreviousViewInTheTree", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			Fixture->AddFolder(TEXT("Red"), Fruits);
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree = GetUpdatedNavigationTree(*View);
+				if (!TestTrue(TEXT("The view has a navigation tree"), Tree.IsValid() && Tree->NavigationTree.IsValid()))
+				{
+					return;
+				}
+				Tree->NavigationTree->SetRowExpansion(Fruits, /*bExpanded=*/ true);
+			}
+
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> NextTree = GetUpdatedNavigationTree(*NextView);
+			if (!TestTrue(TEXT("The next view has a navigation tree"), NextTree.IsValid() && NextTree->NavigationTree.IsValid()))
+			{
+				return;
+			}
+			NextTree->OnNavigableRowsChanged();
+			TestTrue(TEXT("The next view expands the folder"), NextTree->NavigationTree->IsRowExpanded(Fruits));
+		});
+
+		It("KeepsAFolderExpandedBeforeTheTreeMadeItsRow", [this]()
+		{
+			Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree = GetUpdatedNavigationTree(*View);
+			if (!TestTrue(TEXT("The view has a navigation tree"), Tree.IsValid() && Tree->NavigationTree.IsValid()))
+			{
+				return;
+			}
+			// The tree makes the UI row of a row when it generates its widget, on a tick with a size
+			const TSharedRef<SWidget> TreeWidget = Tree->NavigationTree->AsWidget();
+			const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(400.f, 400.f), FSlateLayoutTransform());
+			auto TickTree = [&TreeWidget, &Geometry]()
+			{
+				for (int32 Tick = 0; Tick < 4; ++Tick)
+				{
+					FTSTicker::GetCoreTicker().Tick(0.f);
+					TreeWidget->SlatePrepass(1.f);
+					TickWidgetTree(TreeWidget, Geometry);
+				}
+			};
+			TickTree();
+
+			// A folder which comes later, such as while the content source fills its tree, and which the view expands before the tree
+			// shows it, as for the saved expanded folders
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			Fixture->AddFolder(TEXT("Cod"), Fish);
+			GetUpdatedNavigationTree(*View);
+			Tree->NavigationTree->SetRowExpansion(Fish, /*bExpanded=*/ true);
+			TickTree();
+			bool bIsDisplayed = false;
+			Tree->NavigationTree->ForEachDisplayedRow([Fish, &bIsDisplayed](RowHandle Row, int32)
+			{
+				bIsDisplayed = bIsDisplayed || Row == Fish;
+			});
+			TestTrue(TEXT("The tree shows the folder"), bIsDisplayed);
+			TestTrue(TEXT("The folder stays expanded once the tree shows it"), Tree->NavigationTree->IsRowExpanded(Fish));
+		});
+
+		It("OpensAtTheFoldersOfThePreviousView", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const FName SettingsName = MakeSavedSettingsName();
+			Fixture->MakeView(EAssetViewType::Tile, SettingsName)->NavigateToFolders({ Red, Fish });
+
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestEqual(TEXT("The folders of the previous view"), NextView->GetCurrentFolders(), TArray<RowHandle>({ Red, Fish }));
+			TestEqual(TEXT("A view with no settings name opens at the root"), GetCurrentRow(*Fixture->MakeView()), Fixture->Root);
+		});
+
 		It("LoadsTheSavedViewTypeAndThumbnailSizes", [this]()
 		{
 			const FName SettingsName = MakeSavedSettingsName();
@@ -1074,6 +1193,47 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("Navigation", [this]()
 	{
+		It("ShowsTheRowsOfEachSelectedFolder", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const RowHandle Cod = Fixture->AddItem(TEXT("Cod"), Fish);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			View->NavigateToFolders({ Fruits, Fish });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The breadcrumb folder"), GetCurrentRow(*View), Fruits);
+			TestEqual(TEXT("The rows of both folders"), GetShownRows(*View), TArray<RowHandle>({ Apple, Cod }));
+			TestEqual(TEXT("The current folders stay first, in their order"), View->KeepCurrentFoldersFirst({ Fixture->Root, Fish, Fruits }),
+				TArray<RowHandle>({ Fruits, Fish, Fixture->Root }));
+		});
+
+		It("HidesTheFoldersWithTheFoldersSetting", [this]()
+		{
+			Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			View->SetShowSetting(View->bShowFolders, false);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The items only"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+		});
+
+		It("BrowsesToAnItemAndClearsTheSearchWhichHidesIt", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->GetSearch()->CommitSearchText(FText::FromString(TEXT("Beet")));
+
+			View->BrowseToRow(Apple);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The folder of the item"), GetCurrentRow(*View), Fruits);
+			TestTrue(TEXT("No search text"), View->GetSearch()->GetSearchText().IsEmpty());
+			TestTrue(TEXT("The item is selected"), IsSelectedAfterTicks(*View, Apple));
+		});
+
 		It("ShowsNoRowWhileTheRootIsNotMapped", [this]()
 		{
 			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
@@ -1082,9 +1242,11 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The shown rows"), GetShownRows(*View).Num(), 0);
-			const TSharedRef<QueryStack::IRowNode> TreeRows = View->MakeNavigationTreeQueryStack();
-			QueryStack::FExplicitUpdateExecutor("NavigableContentViewTestExecutor", TreeRows).Update();
-			TestEqual(TEXT("The rows of the navigation tree"), TreeRows->GetRows().Num(), 0);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree = GetUpdatedNavigationTree(*View);
+			if (TestTrue(TEXT("The view has a navigation tree"), Tree.IsValid() && Tree->NavigationTreeRows.IsValid()))
+			{
+				TestEqual(TEXT("The rows of the navigation tree"), Tree->NavigationTreeRows->GetRows().Num(), 0);
+			}
 		});
 
 		It("FindsNoPathThroughACycleOfTheHierarchy", [this]()
@@ -1100,6 +1262,155 @@ void FNavigableContentViewSpec::Define()
 			}
 			// The walk stops at its depth limit, as the root is never reached
 			TestEqual(TEXT("No path through the cycle"), View->BuildPathFromRoot(Apples).Num(), 0);
+		});
+	});
+
+	Describe("Paths", [this]()
+	{
+		It("GoesToATypedPath", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			Fixture->AddItem(TEXT("Seed"), Apple);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			View->NavigateToPath(TEXT("/Fruits"));
+			TestEqual(TEXT("The row after a folder path"), GetCurrentRow(*View), Fruits);
+
+			View->NavigateToPath(TEXT("/"));
+			TestEqual(TEXT("The row after the root path"), GetCurrentRow(*View), Fixture->Root);
+
+			View->NavigateToPath(TEXT("/Fruits/"));
+			TestEqual(TEXT("The row after a folder path with a final '/'"), GetCurrentRow(*View), Fruits);
+
+			View->NavigateToPath(TEXT("/"));
+			TestEqual(TEXT("The row after the root path"), GetCurrentRow(*View), Fixture->Root);
+
+			View->NavigateToPath(TEXT("/Fruits/Apple"));
+			TestEqual(TEXT("The row after an item path is the folder of the item"), GetCurrentRow(*View), Fruits);
+
+			View->NavigateToPath(TEXT("/"));
+			View->NavigateToPath(TEXT("/Fruits/Apple/Seed"));
+			TestEqual(TEXT("The row after a path below an item stays, as the view shows no row inside an item"), GetCurrentRow(*View), Fixture->Root);
+
+			View->NavigateToPath(TEXT("/Fruits"));
+			View->NavigateToPath(TEXT("/Missing"));
+			TestEqual(TEXT("The row after a path with no row stays"), GetCurrentRow(*View), Fruits);
+		});
+
+		It("FindsARowByTheLabelsOfItsPath", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle LowerFruits = Fixture->AddFolder(TEXT("fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			Fixture->AddItem(TEXT("Seed"), Apple);
+			const RowHandle DottedFolder = Fixture->AddFolder(TEXT("Verse.org"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			TestEqual(TEXT("The root"), View->FindItemByPath(TEXT("/")), Fixture->Root);
+			TestEqual(TEXT("No row inside an item"), View->FindItemByPath(TEXT("/Fruits/Apple/Seed")), RowHandle(InvalidRowHandle));
+			TestEqual(TEXT("A folder with a '.' in its label"), View->FindItemByPath(TEXT("/Verse.org")), DottedFolder);
+			TestEqual(TEXT("No row for an empty label"), View->FindItemByPath(TEXT("/Fruits//Apple")), RowHandle(InvalidRowHandle));
+			TestEqual(TEXT("An item"), View->FindItemByPath(TEXT("/Fruits/Apple")), Apple);
+			TestEqual(TEXT("A label in another case"), View->FindItemByPath(TEXT("/Fruits/APPLE")), Apple);
+
+			const RowHandle AppleFolder = Fixture->AddFolder(TEXT("Apple"), Fruits);
+			const RowHandle Core = Fixture->AddItem(TEXT("Core"), AppleFolder);
+			TestEqual(TEXT("The folder of a label which an item also has, before a '/'"), View->FindItemByPath(TEXT("/Fruits/Apple/Core")), Core);
+			TestEqual(TEXT("The folder of a label which an item also has, at the end, as a breadcrumb names a folder"), View->FindItemByPath(TEXT("/Fruits/Apple")), AppleFolder);
+			TestEqual(TEXT("The label with the same case"), View->FindItemByPath(TEXT("/fruits")), LowerFruits);
+			TestEqual(TEXT("No row for a missing label"), View->FindItemByPath(TEXT("/Fruits/Pear")), RowHandle(InvalidRowHandle));
+			TestEqual(TEXT("No row for a text which is not a path"), View->FindItemByPath(TEXT("Fruits")), RowHandle(InvalidRowHandle));
+		});
+	});
+
+	Describe("BackAndForward", [this]()
+	{
+		It("GoesBackAndForwardThroughTheVisitedFolders", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			TestFalse(TEXT("No back at the start"), View->CanGoBack());
+
+			View->NavigateTo(Fruits);
+			View->NavigateTo(Red);
+			View->GoBack();
+			TestEqual(TEXT("The row after one back"), GetCurrentRow(*View), Fruits);
+			View->GoBack();
+			TestEqual(TEXT("The row after two backs"), GetCurrentRow(*View), Fixture->Root);
+			TestFalse(TEXT("No back at the first row"), View->CanGoBack());
+
+			View->GoForward();
+			TestEqual(TEXT("The row after a forward"), GetCurrentRow(*View), Fruits);
+
+			View->NavigateTo(Fish);
+			TestFalse(TEXT("A new row is the last entry"), View->CanGoForward());
+			View->GoBack();
+			TestEqual(TEXT("The row after a back from the new row"), GetCurrentRow(*View), Fruits);
+		});
+
+		It("SkipsARemovedFolder", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+			View->NavigateTo(Fish);
+			Storage->RemoveRow(Fruits);
+
+			View->GoBack();
+			TestEqual(TEXT("The row after a back over a removed row"), GetCurrentRow(*View), Fixture->Root);
+		});
+
+		It("OffersNoBackToTheShownFolderAfterTheCurrentFolderIsRemoved", [this]()
+		{
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fish);
+			Storage->RemoveRow(Fish);
+			View->OnNavigableRowsChanged();
+
+			TestEqual(TEXT("The view goes to the root"), GetCurrentRow(*View), Fixture->Root);
+			TestFalse(TEXT("No back to the root which is shown"), View->CanGoBack());
+		});
+
+		It("FollowsTheNewRowsOfTheFoldersAtTheSamePaths", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+			View->NavigateTo(Fish);
+			// A compile replaces the rows of the Verse paths, with a new row at the same path
+			Storage->RemoveRow(Fish);
+			const RowHandle NewFish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			Storage->RemoveRow(Fruits);
+			const RowHandle NewFruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			View->OnNavigableRowsChanged();
+			TestEqual(TEXT("The view stays in the folder at the path of its replaced row"), GetCurrentRow(*View), NewFish);
+
+			View->GoBack();
+			TestEqual(TEXT("The row after a back to a replaced row"), GetCurrentRow(*View), NewFruits);
+		});
+
+		It("GoesBackToAFolderRenamedInPlace", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Fish = Fixture->AddFolder(TEXT("Fish"), Fixture->Root);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->NavigateTo(Fruits);
+			View->NavigateTo(Fish);
+
+			Storage->GetColumn<FTypedElementLabelColumn>(Fruits)->Label = TEXT("Food");
+			ContentSource->OnItemsChanged().Broadcast({ Fruits });
+			Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			View->OnNavigableRowsChanged();
+
+			View->GoBack();
+			TestEqual(TEXT("The row after a back is the renamed folder, not the new folder at its old path"), GetCurrentRow(*View), Fruits);
 		});
 	});
 

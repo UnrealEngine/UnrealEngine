@@ -25,6 +25,12 @@ class UNavigableContentViewPanelFactory : public UEditorDataStorageFactory
 public:
 	~UNavigableContentViewPanelFactory() override = default;
 
+	/** Returns the purpose of the navigation bar above the search panel: the breadcrumb and the editable path */
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetNavigationBarPanelPurpose();
+
+	/** Returns the purpose of the navigation tree of the sources panel */
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetNavigationTreePanelPurpose();
+
 	/** Returns the purpose of the search panel above the table viewer: the search box */
 	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetSearchPanelPurpose();
 
@@ -51,6 +57,40 @@ struct FNavigableContentViewSearchPanelConstructor : public FSimpleWidgetConstru
 
 public:
 	FNavigableContentViewSearchPanelConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+/** The default navigation bar of SNavigableContentView, an SContentSourceNavigationBarPanel */
+USTRUCT()
+struct FNavigableContentViewNavigationBarPanelConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewNavigationBarPanelConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+/** The default navigation tree of SNavigableContentView, an SContentSourceNavigationTree */
+USTRUCT()
+struct FNavigableContentViewNavigationTreePanelConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewNavigationTreePanelConstructor();
 
 	virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,

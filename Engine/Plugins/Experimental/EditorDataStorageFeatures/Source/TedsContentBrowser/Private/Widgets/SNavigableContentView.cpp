@@ -4,13 +4,12 @@
 
 #include "QueryStack/ChangedRowsNode.h"
 #include "QueryStack/RowSearchNode.h"
+#include "ContentBrowserItemWidgets.h"
 #include "ContentBrowserTileViewWidget.h"
 #include "ContentSourceSearch.h"
-#include "HierarchyViewerIntefaces.h"
 #include "ITedsTableViewer.h"
 #include "NavigableContentViewPanels.h"
 #include "NavigableContentViewSettings.h"
-#include "NavigationTreeRowWidget.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
@@ -18,6 +17,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowFilterNode.h"
+#include "TedsRowMergeNode.h"
 #include "TedsRowOrderInversionNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
@@ -25,6 +25,7 @@
 #include "TedsTableViewerUtils.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Compare.h"
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "Containers/Ticker.h"
@@ -43,6 +44,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformTime.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
@@ -51,12 +53,12 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
-#include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/STedsTileViewer.h"
 #include "Widgets/Text/STextBlock.h"
@@ -68,9 +70,15 @@ namespace TedsContentBrowser::Private
 {
 	using namespace UE::Editor::DataStorage;
 
+	// The header padding of SContentBrowserSourceTreeArea
+	const FMargin SourceTreeHeaderPadding(10.f, 4.f);
+
 	// The split used by SContentBrowser between its path tree and its asset view
 	constexpr float NavigationTreeSlotSize = 0.2f;
 	constexpr float TableViewerSlotSize = 0.8f;
+
+	// The most entries NavigationHistory keeps, the limit of FHistoryManager
+	constexpr int32 MaxHistoryEntries = 300;
 
 	// Returns true for a view type which the view shows: Tile, List or Column
 	static bool IsShownViewType(EAssetViewType::Type ViewType)
@@ -93,6 +101,26 @@ namespace TedsContentBrowser::Private
 
 	// The search text which each view kept at its destruction, by SettingsName. It is not saved to disk
 	TMap<FName, FString> KeptSearchTexts;
+
+	// Returns the names of PathKey, a key from MakeItemPathKey, from the root, and sets bOutIsFolder for the key of a folder. Empty for
+	// a text which is no path key
+	TArray<FString> ParsePathKey(FStringView PathKey, bool& bOutIsFolder)
+	{
+		bOutIsFolder = false;
+		if (!PathKey.StartsWith(TEXT('/')))
+		{
+			return {};
+		}
+		TArray<FString> Names;
+		FString(PathKey.RightChop(1)).ParseIntoArray(Names, TEXT("/"), /*InCullEmpty=*/ false);
+		// MakeItemPathKey ends the key of a folder with a '/'
+		if (Names.Num() > 1 && Names.Last().IsEmpty())
+		{
+			Names.Pop();
+			bOutIsFolder = true;
+		}
+		return Names;
+	}
 
 	// Returns the header row of a table viewer of the List or the Column view, which the table viewer does not expose
 	TSharedPtr<SHeaderRow> FindHeaderRow(const TSharedRef<SWidget>& Widget)
@@ -225,7 +253,7 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		{ EAssetViewType::List, MoveTemp(ListHiddenColumnNames) },
 		{ EAssetViewType::Column, MoveTemp(ColumnHiddenColumnNames) } };
 	FindColumnSearchersAndNameSorter();
-	// Without a name, the breadcrumbs are empty and a word of the search matches no row
+	// Without a name, the breadcrumbs and the typed paths are empty, and a word of the search matches no row
 	ensureMsgf(!Hierarchy.IsSet() || !NameSearchers.IsEmpty(), TEXT("SNavigableContentView reads the name of each row through the searchers of NameColumn, so a view with a hierarchy needs a name column, the first of Columns or NameColumn, with a cell constructor which gives a searcher."));
 	TSet<FName> ColumnKeys;
 	ColumnTypesBySearchKey.GetKeys(ColumnKeys);
@@ -269,6 +297,13 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 
 	RootLocation = Storage->LookupMappedRow(Hierarchy->RootLocationDomain, Hierarchy->RootLocationKey);
 	CurrentPath = BuildPathFromRoot(RootLocation);
+	if (!CurrentPath.IsEmpty())
+	{
+		CurrentFolders = { RootLocation };
+		NavigationHistory.Add({ .FolderPaths = GetItemPaths(CurrentFolders), .Folders = CurrentFolders });
+		HistoryIndex = 0;
+		RestoreSavedFolders(GetSavedFolderPaths());
+	}
 	RestoreSessionState();
 
 	TableViewer = MakeTableViewer();
@@ -276,8 +311,6 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	[
 		MakeHierarchyView()
 	];
-
-	RebuildBreadcrumbs();
 }
 
 SNavigableContentView::~SNavigableContentView()
@@ -290,7 +323,12 @@ SNavigableContentView::~SNavigableContentView()
 	{
 		UNavigableContentViewSettings::Get()->SaveConfig();
 	}
-	SaveSessionState();
+	// The data storage can shut down before a Content Browser tab, and the panels read the paths of the rows
+	using namespace UE::Editor::DataStorage;
+	if (GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) == Storage)
+	{
+		SaveSessionState();
+	}
 }
 
 EAssetViewType::Type SNavigableContentView::GetViewType() const
@@ -427,6 +465,8 @@ void SNavigableContentView::LoadSettings()
 
 	// The hidden columns and the Grid sort have no view settings, so a content source with no settings menu keeps its view type
 	// and its sizes, which its user cannot change
+	// The tree area has no view settings: its header collapses it
+	bTreeAreaExpanded = Saved->bTreeAreaExpanded;
 	if (!bShowViewSettings)
 	{
 		for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
@@ -465,6 +505,9 @@ void SNavigableContentView::LoadSettings()
 	}
 	ZoomScale = FMath::Clamp(Saved->ZoomScale, 0.f, 1.f);
 	bSortGridDescending = Saved->bSortGridDescending;
+	bShowFolders = Saved->bShowFolders;
+	bShowSourcesPanel = Saved->bShowSourcesPanel;
+	bShowAllFolder = Saved->bShowAllFolder;
 	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
 }
 
@@ -488,8 +531,16 @@ void SNavigableContentView::SaveSettings()
 	}
 	Saved.ZoomScale = ZoomScale;
 	Saved.bSortGridDescending = bSortGridDescending;
+	Saved.bShowFolders = bShowFolders;
+	Saved.bShowSourcesPanel = bShowSourcesPanel;
+	Saved.bShowAllFolder = bShowAllFolder;
+	Saved.bTreeAreaExpanded = bTreeAreaExpanded;
 	Saved.SearchQueries = Search->GetSearchBadgeQueries();
 	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
+	if (NavigationHistory.IsValidIndex(HistoryIndex))
+	{
+		Saved.CurrentFolderPaths = GetHistoryFolderPaths(HistoryIndex);
+	}
 
 	UNavigableContentViewSettings::Get()->Views.Add(SettingsName, MoveTemp(Saved));
 }
@@ -500,7 +551,35 @@ void SNavigableContentView::SaveSessionState()
 	{
 		return;
 	}
+	OnSaveSessionState.Broadcast(*this);
 	TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, Search->GetSearchText().ToString());
+}
+
+TArray<FString> SNavigableContentView::GetSavedFolderPaths() const
+{
+	const FNavigableContentViewSavedSettings* Saved = SettingsName.IsNone()
+		? nullptr
+		: UNavigableContentViewSettings::Get()->Views.Find(SettingsName);
+	return Saved && Saved->Version == FNavigableContentViewSavedSettings::CurrentVersion ? Saved->CurrentFolderPaths : TArray<FString>();
+}
+
+void SNavigableContentView::RestoreSavedFolders(TArray<FString> SavedFolderPaths)
+{
+	if (SavedFolderPaths.IsEmpty() || !NavigationHistory.IsValidIndex(HistoryIndex))
+	{
+		return;
+	}
+	// The current entry of the history holds the saved paths. A content source can add its rows after the view is made, so
+	// OnNavigableRowsChanged goes to the folders of the entry once the tree has them
+	NavigationHistory[HistoryIndex] = { .FolderPaths = MoveTemp(SavedFolderPaths) };
+	TArray<UE::Editor::DataStorage::RowHandle> Folders = ResolveHistoryFolders(HistoryIndex);
+	if (Folders.IsEmpty())
+	{
+		return;
+	}
+	NavigationHistory[HistoryIndex].Folders = Folders;
+	CurrentPath = BuildPathFromRoot(Folders[0]);
+	CurrentFolders = MoveTemp(Folders);
 }
 
 void SNavigableContentView::RestoreSessionState()
@@ -515,6 +594,36 @@ void SNavigableContentView::RestoreSessionState()
 FName SNavigableContentView::GetSettingsName() const
 {
 	return SettingsName;
+}
+
+UE::Editor::DataStorage::ICoreProvider& SNavigableContentView::GetStorage() const
+{
+	return *Storage;
+}
+
+const TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>& SNavigableContentView::GetHierarchy() const
+{
+	return Hierarchy;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::GetRootLocation() const
+{
+	return RootLocation;
+}
+
+TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface> SNavigableContentView::GetNameSorter() const
+{
+	return NameSorter;
+}
+
+bool SNavigableContentView::ShowsAllFolder() const
+{
+	return bShowAllFolder;
+}
+
+const TArray<UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetCurrentFolders() const
+{
+	return CurrentFolders;
 }
 
 FReply SNavigableContentView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -625,14 +734,309 @@ FString SNavigableContentView::GetItemPath(UE::Editor::DataStorage::RowHandle Ro
 	return FString(PathText);
 }
 
+void SNavigableContentView::StartEditingPath()
+{
+	if (Hierarchy.IsSet() && !CurrentPath.IsEmpty())
+	{
+		OnEditPathRequested.Broadcast();
+	}
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetHistoryFolders() const
+{
+	TArray<UE::Editor::DataStorage::RowHandle> Folders;
+	for (int32 Index = NavigationHistory.Num() - 1; Index >= 0; --Index)
+	{
+		const TArray<UE::Editor::DataStorage::RowHandle> EntryFolders = ResolveHistoryFolders(Index);
+		if (!EntryFolders.IsEmpty())
+		{
+			Folders.AddUnique(EntryFolders[0]);
+		}
+	}
+	return Folders;
+}
+
+void SNavigableContentView::NavigateToPath(FStringView Path)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Hierarchy.IsSet())
+	{
+		return;
+	}
+	// A path typed with a final '/' names the folder before it
+	if (Path.Len() > 1 && Path.EndsWith(TEXT('/')))
+	{
+		Path.LeftChopInline(1);
+	}
+	BrowseToRow(FindItemByPath(Path));
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindItemsByPathKey(TConstArrayView<FString> Keys) const
+{
+	using namespace UE::Editor::DataStorage;
+	using TedsContentBrowser::Private::EChildRowKind;
+
+	TArray<RowHandle> Rows;
+	if (!Hierarchy.IsSet() || !Storage->IsRowAssigned(RootLocation))
+	{
+		return Rows;
+	}
+	for (const FString& Key : Keys)
+	{
+		bool bIsFolder = false;
+		const TArray<FString> Names = TedsContentBrowser::Private::ParsePathKey(Key, bIsFolder);
+		RowHandle Row = Names.IsEmpty() ? InvalidRowHandle : RootLocation;
+		for (int32 Index = 0; Index < Names.Num() && Row != InvalidRowHandle; ++Index)
+		{
+			const bool bIsLast = Index == Names.Num() - 1;
+			Row = FindChildRowByName(Row, Names[Index], !bIsLast || bIsFolder ? EChildRowKind::Folder : EChildRowKind::Item);
+		}
+		// The search of a name also finds a row with another case, which is another item in a content source with case-sensitive names
+		if (Row != InvalidRowHandle && GetItemPathKey(Row).Equals(Key, ESearchCase::CaseSensitive))
+		{
+			Rows.AddUnique(Row);
+		}
+	}
+	return Rows;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindItemByPath(FStringView Path, TedsContentBrowser::Private::EChildRowKind LastNameKind) const
+{
+	using namespace UE::Editor::DataStorage;
+	using TedsContentBrowser::Private::EChildRowKind;
+
+	if (!Hierarchy.IsSet() || !Path.StartsWith(TEXT('/')) || !Storage->IsRowAssigned(RootLocation))
+	{
+		return InvalidRowHandle;
+	}
+	if (Path == TEXTVIEW("/"))
+	{
+		return RootLocation;
+	}
+	TArray<FString> PathLabels;
+	FString(Path.RightChop(1)).ParseIntoArray(PathLabels, TEXT("/"), /*InCullEmpty=*/ false);
+	RowHandle Row = RootLocation;
+	for (int32 LabelIndex = 0; LabelIndex < PathLabels.Num(); ++LabelIndex)
+	{
+		const bool bIsFollowedBySlash = LabelIndex < PathLabels.Num() - 1;
+		const RowHandle Child = FindChildRowByName(Row, PathLabels[LabelIndex], bIsFollowedBySlash ? EChildRowKind::Folder : LastNameKind);
+		if (Child == InvalidRowHandle)
+		{
+			return InvalidRowHandle;
+		}
+		Row = Child;
+	}
+	return Row;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::FindChildRowByName(UE::Editor::DataStorage::RowHandle Row, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const
+{
+	using namespace UE::Editor::DataStorage;
+	using TedsContentBrowser::Private::EChildRowKind;
+
+	if (Name.IsEmpty())
+	{
+		return InvalidRowHandle;
+	}
+	// Verse names can differ by case only, so a name with the same case is chosen over one in another case
+	const TArray<RowHandle> Children = GetChildRows(Row);
+	for (const ESearchCase::Type SearchCase : { ESearchCase::CaseSensitive, ESearchCase::IgnoreCase })
+	{
+		for (const bool bIsFolder : { true, false })
+		{
+			const bool bTakesKind = bIsFolder ? Kind != EChildRowKind::Item : Kind != EChildRowKind::Folder;
+			if (!bTakesKind)
+			{
+				continue;
+			}
+			if (const RowHandle* Child = Children.FindByPredicate([this, &Name, SearchCase, bIsFolder](RowHandle Candidate)
+				{
+					return IsNavigableRow(Candidate) == bIsFolder && GetItemName(Candidate).Equals(Name, SearchCase);
+				}))
+			{
+				return *Child;
+			}
+		}
+	}
+	return InvalidRowHandle;
+}
+
+void SNavigableContentView::BrowseToRow(UE::Editor::DataStorage::RowHandle Row)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Hierarchy.IsSet() || !Storage->IsRowAssigned(Row) || BuildPathFromRoot(Row).IsEmpty())
+	{
+		return;
+	}
+	if (Row == RootLocation || (IsNavigableRow(Row) && IsListedInFolder(Row)))
+	{
+		NavigateTo(Row);
+		return;
+	}
+	if (IsListedInFolder(Row))
+	{
+		TurnOffFiltersHidingRows({ Row });
+		NavigateTo(Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row));
+		SelectRowsOnNextTick({ Row });
+	}
+}
+
+void SNavigableContentView::TurnOffFiltersHidingRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
+{
+	if (const TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch = MakeTextSearch())
+	{
+		const bool bHidesRow = Algo::AnyOf(Rows, [this, &TextSearch](UE::Editor::DataStorage::RowHandle Row)
+		{
+			return !TextSearch->Matches(ReadRowSearchText(Row, *TextSearch));
+		});
+		if (bHidesRow)
+		{
+			Search->CommitSearchText(FText::GetEmpty());
+		}
+	}
+	for (const UE::Editor::DataStorage::RowHandle Row : Rows)
+	{
+		Search->TurnOffSearchBadgesHidingRow(Row);
+	}
+}
+
+FString SNavigableContentView::GetItemPathKey(UE::Editor::DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Two folders or two items of one path share one key: they show the same name and path, so no saved data tells them apart
+	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
+	if (Path.Num() < 2)
+	{
+		return FString();
+	}
+	TArray<FString> FolderNames;
+	FString ItemName;
+	for (int32 Index = 1; Index < Path.Num(); ++Index)
+	{
+		const bool bIsFolder = IsNavigableRow(Path[Index]);
+		FString Name = GetItemName(Path[Index]);
+		// MakeItemPathKey makes the key of a folder for an empty item name
+		if (Name.IsEmpty() || (!bIsFolder && Index < Path.Num() - 1))
+		{
+			return FString();
+		}
+		if (bIsFolder)
+		{
+			FolderNames.Add(MoveTemp(Name));
+		}
+		else
+		{
+			ItemName = MoveTemp(Name);
+		}
+	}
+	return UE::Editor::ContentBrowser::MakeItemPathKey(FolderNames, ItemName);
+}
+
+TArray<FString> SNavigableContentView::GetItemPaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
+{
+	TArray<FString> Paths;
+	for (const UE::Editor::DataStorage::RowHandle Row : Rows)
+	{
+		FString Path = Storage->IsRowAssigned(Row) ? GetItemPath(Row) : FString();
+		if (!Path.IsEmpty())
+		{
+			Paths.Add(MoveTemp(Path));
+		}
+	}
+	return Paths;
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::ResolveHistoryFolders(int32 Index) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FHistoryEntry& Entry = NavigationHistory[Index];
+	TArray<RowHandle> Folders;
+	for (int32 FolderIndex = 0; FolderIndex < Entry.FolderPaths.Num(); ++FolderIndex)
+	{
+		const RowHandle Folder = ResolveHistoryFolder(Index, FolderIndex);
+		if (Folder != InvalidRowHandle)
+		{
+			Folders.AddUnique(Folder);
+		}
+	}
+	return Folders;
+}
+
+UE::Editor::DataStorage::RowHandle SNavigableContentView::ResolveHistoryFolder(int32 Index, int32 FolderIndex) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FHistoryEntry& Entry = NavigationHistory[Index];
+	const FString& Path = Entry.FolderPaths[FolderIndex];
+	// The path tells a row which a compile replaced, or a handle which a new row took, from the row of the entry. The rows of the
+	// entry are in the order of its paths only while it has a row for each path
+	const RowHandle EntryRow = Entry.Folders.Num() == Entry.FolderPaths.Num() ? Entry.Folders[FolderIndex] : InvalidRowHandle;
+	const bool bIsEntryRowAtPath = IsFolderInTree(EntryRow) && GetItemPath(EntryRow).Equals(Path, ESearchCase::CaseSensitive);
+	const RowHandle Folder = bIsEntryRowAtPath ? EntryRow : FindItemByPath(Path);
+	// FindItemByPath also finds a folder with another case, which is another folder in a content source with case-sensitive names
+	if (IsFolderInTree(Folder) && GetItemPath(Folder).Equals(Path, ESearchCase::CaseSensitive))
+	{
+		return Folder;
+	}
+	// A folder which a content source renamed or moved keeps its row
+	return IsFolderInTree(EntryRow) ? EntryRow : InvalidRowHandle;
+}
+
+TArray<FString> SNavigableContentView::GetHistoryFolderPaths(int32 Index) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FHistoryEntry& Entry = NavigationHistory[Index];
+	TArray<FString> Paths;
+	for (int32 FolderIndex = 0; FolderIndex < Entry.FolderPaths.Num(); ++FolderIndex)
+	{
+		const RowHandle Folder = ResolveHistoryFolder(Index, FolderIndex);
+		FString Path = Folder != InvalidRowHandle ? GetItemPath(Folder) : Entry.FolderPaths[FolderIndex];
+		// With the case, as two folders of a content source can have names which differ only by case
+		const bool bIsListed = Paths.ContainsByPredicate([&Path](const FString& ListedPath)
+		{
+			return ListedPath.Equals(Path, ESearchCase::CaseSensitive);
+		});
+		if (!bIsListed)
+		{
+			Paths.Add(MoveTemp(Path));
+		}
+	}
+	return Paths;
+}
+
+FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const bool bIsEditPathChord = (InKeyEvent.GetKey() == EKeys::L && InKeyEvent.IsControlDown())
+		|| (InKeyEvent.GetKey() == EKeys::F4 && !InKeyEvent.IsControlDown());
+	if (bIsEditPathChord && Hierarchy.IsSet())
+	{
+		StartEditingPath();
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
 bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
 
 	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
-	// Path starts with the current path, whose folders the user is in, so only the folders below the current folder can hide the row.
-	// The first entry of Path is RootLocation, which lists the rows below it as a folder does
-	const int32 FirstFolderBelow = FMath::Max(1, CurrentPath.Num());
+	// The user is in the current folders, so only the folders below the deepest current folder above the row can hide it. The first
+	// entry of Path is RootLocation, which lists the rows below it as a folder does
+	int32 FirstFolderBelow = 1;
+	for (int32 Index = Path.Num() - 2; Index > 0; --Index)
+	{
+		if (CurrentFolders.Contains(Path[Index]))
+		{
+			FirstFolderBelow = Index + 1;
+			break;
+		}
+	}
 	return Path.Num() > FirstFolderBelow
 		&& !Storage->HasColumns<FHideRowFromUITag>(Row)
 		&& Algo::AllOf(MakeArrayView(Path).Slice(FirstFolderBelow, Path.Num() - 1 - FirstFolderBelow), [this](RowHandle Folder)
@@ -665,6 +1069,38 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	if (SearchNode)
 	{
 		SearchNode->RetestRows(bCanChangePaths ? TConstArrayView<UE::Editor::DataStorage::RowHandle>() : ChangedItems);
+	}
+	// A folder renamed in place keeps its row, so each entry of the history takes the new path of the folder, and Back does not go to
+	// another folder which takes the old path later. With no named row, a compile can have replaced the rows, and a new row can have
+	// the handle of an entry, so the entries keep their paths
+	if (!ChangedItems.IsEmpty())
+	{
+		for (FHistoryEntry& Entry : NavigationHistory)
+		{
+			for (int32 FolderIndex = 0; FolderIndex < Entry.Folders.Num() && Entry.Folders.Num() == Entry.FolderPaths.Num(); ++FolderIndex)
+			{
+				const UE::Editor::DataStorage::RowHandle Folder = Entry.Folders[FolderIndex];
+				const TArray<UE::Editor::DataStorage::RowHandle> FolderPath = IsFolderInTree(Folder) ? BuildPathFromRoot(Folder) : TArray<UE::Editor::DataStorage::RowHandle>();
+				if (Algo::AnyOf(FolderPath, [ChangedItems](UE::Editor::DataStorage::RowHandle Row) { return ChangedItems.Contains(Row); }))
+				{
+					Entry.FolderPaths[FolderIndex] = GetItemPath(Folder);
+				}
+			}
+		}
+	}
+	// A current folder renamed in place gets its new path saved, as the next view opens it by its path
+	if (NavigationHistory.IsValidIndex(HistoryIndex))
+	{
+		const TArray<FString> SavedFolderPaths = GetSavedFolderPaths();
+		const TArray<FString> FolderPaths = GetHistoryFolderPaths(HistoryIndex);
+		const bool bIsSaved = Algo::Compare(SavedFolderPaths, FolderPaths, [](const FString& A, const FString& B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		});
+		if (!bIsSaved)
+		{
+			SaveSettings();
+		}
 	}
 	OnItemsChanged.Broadcast(ChangedItems);
 }
@@ -867,12 +1303,17 @@ FReply SNavigableContentView::OnPreviewKeyDown(const FGeometry& MyGeometry, cons
 
 FText SNavigableContentView::GetSearchHintText() const
 {
-	if (CurrentPath.IsEmpty())
+	if (CurrentFolders.IsEmpty())
 	{
 		return LOCTEXT("SearchHint", "Search");
 	}
-	// The current folder, as the hint of SContentBrowser for the selected folder of SPathView
-	return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), GetCrumbLabel(CurrentPath.Last()));
+	// Each shown folder, as the hint of SContentBrowser for the selected folders of SPathView
+	TArray<FText> FolderLabels;
+	for (const UE::Editor::DataStorage::RowHandle Folder : CurrentFolders)
+	{
+		FolderLabels.Add(GetCrumbLabel(Folder));
+	}
+	return FText::Format(LOCTEXT("SearchFolderHint", "Search {0}"), FText::Join(LOCTEXT("SearchFolderSeparator", ", "), FolderLabels));
 }
 
 FText SNavigableContentView::FormatItemCountText(int32 ItemCount, int32 SelectedCount)
@@ -1073,9 +1514,9 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	SearchNode.Reset();
 	AllLevelRows.Reset();
 	ChangedRows.Reset();
-	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current row, such as while the
+	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current folder, such as while the
 	// root is not mapped
-	if (Hierarchy.IsSet() && CurrentPath.IsEmpty())
+	if (Hierarchy.IsSet() && CurrentFolders.IsEmpty())
 	{
 		return MakeShared<QueryStack::FRowArrayNode>();
 	}
@@ -1083,8 +1524,8 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	const TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch = MakeTextSearch();
 	bShownRowsSearchPaths = TextSearch && TextSearch->SearchesPaths();
 	TedsContentBrowser::Private::FSearchBadgeFilters BadgeFilters = Search->MakeSearchBadgeFilters(QueryDescription);
-	// A search, or a badge which shows its rows, lists the rows of all the levels below the current folder, as SAssetView does.
-	// Badges which only hide rows keep the rows of the current folder
+	// A search, or a badge which shows its rows, lists the rows of all the levels below the current folders, as SAssetView does.
+	// Badges which only hide rows keep the rows of the current folders
 	const bool bListsAllLevels = Hierarchy.IsSet() && (TextSearch.IsValid() || Search->HasShowingSearchBadge());
 	FQueryDescription Query = QueryDescription;
 	// The badges with conditions filter in the query, so TEDS tests each table once
@@ -1095,22 +1536,41 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 			: BadgeFilters.QueryConditions.GetValue();
 		Query.Conditions->Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 	}
+	// The query runs again on each update, because a row can pass ExcludedItems with no change in its table
+	auto MakeQueryResults = [this](FQueryDescription FolderQuery) -> TSharedPtr<QueryStack::IRowNode>
+	{
+		return MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
+			MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(FolderQuery)),
+			QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
+	};
+	TArray<TSharedPtr<QueryStack::IRowNode>> FolderRows;
 	if (Hierarchy.IsSet())
 	{
-		if (!bListsAllLevels)
+		// The rows of each current folder, as SAssetView shows the items of each selected folder
+		for (const RowHandle Folder : CurrentFolders)
 		{
-			Query.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = CurrentPath.Last() });
-		}
-		else
-		{
-			Query.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = CurrentPath.Last() });
+			FQueryDescription FolderQuery = Query;
+			if (!bListsAllLevels)
+			{
+				FolderQuery.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = Folder });
+			}
+			else
+			{
+				FolderQuery.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = Folder });
+			}
+			FolderRows.Add(MakeQueryResults(MoveTemp(FolderQuery)));
 		}
 	}
-
-	// The query runs again on each update, because a row can pass ExcludedItems with no change in its table
-	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-		MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query)),
-		QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
+	else
+	{
+		FolderRows.Add(MakeQueryResults(MoveTemp(Query)));
+	}
+	TSharedRef<QueryStack::IRowNode> Rows = FolderRows[0].ToSharedRef();
+	if (FolderRows.Num() > 1)
+	{
+		// Unique, because a search in a folder and in a folder inside it finds the rows of the inner folder twice
+		Rows = MakeShared<QueryStack::FRowMergeNode>(FolderRows, QueryStack::FRowMergeNode::EMergeApproach::Unique);
+	}
 	if (ExcludedItems)
 	{
 		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
@@ -1127,6 +1587,16 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		{
 			return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
 		});
+	if (Hierarchy.IsSet() && !bShowFolders)
+	{
+		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
+			Rows,
+			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return !PinnedView || !PinnedView->IsNavigableRow(Context.GetCurrentRow());
+			});
+	}
 	if (bListsAllLevels)
 	{
 		// The rows of all the levels also hold the rows inside an item and the rows of a hidden folder, which no folder of the view
@@ -1187,30 +1657,6 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	return Rows;
 }
 
-TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakeNavigationTreeQueryStack() const
-{
-	using namespace UE::Editor::DataStorage;
-	// IsDescendantOf an invalid row matches every row, so the tree is empty while the root is not mapped
-	if (!Storage->IsRowAvailable(RootLocation))
-	{
-		return MakeShared<QueryStack::FRowArrayNode>();
-	}
-	// RefreshOnUpdate, because ForceRefreshOnUpdate rebuilds the tree and runs OnNavigableRowsChanged every frame
-	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-		MakeShared<QueryStack::FQueryNode>(*Storage,
-			Queries::Select()
-				.Where(Hierarchy->NavigableConditions && Queries::IsDescendantOf(Hierarchy->NavigationHierarchy, RootLocation))
-				.Compile()),
-		QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
-	// The tree is sorted again only when its rows change, because RefreshOnUpdate runs the query again only when a table
-	// of the query gains or loses a row. A folder row which changes its name in place keeps its old position until then
-	if (!NameSorter)
-	{
-		return Rows;
-	}
-	return MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter);
-}
-
 void SNavigableContentView::BindTableViewerDoubleClick(UE::Editor::DataStorage::RowHandle WidgetRow)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1262,71 +1708,68 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 
 TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 {
-	using namespace UE::Editor::DataStorage;
+	const FPanelWidgets NavigationTreeWidgets = MakePanel(UNavigableContentViewPanelFactory::GetNavigationTreePanelPurpose());
+	NavigationTreePanel = NavigationTreeWidgets.Panel;
+	const TSharedRef<SWidget> TreeArea = Hierarchy->TreeTitle.IsEmpty()
+		? NavigationTreeWidgets.Container
+		: MakeSourceTreeArea(Hierarchy->TreeTitle, NavigationTreeWidgets.Container, bTreeAreaExpanded);
 
-	SAssignNew(NavigationTree, SHierarchyViewer, MakeShared<FRelationTypeHierarchyViewerData>(Hierarchy->NavigationHierarchy))
-		.AllNodeProvider(MakeNavigationTreeQueryStack())
-		.HeaderRowVisibility(EVisibility::Collapsed)
-		.ExpanderPlacement(EHierarchyViewerExpanderPlacement::BeforeRowContent)
-		.ExpandNewRows(false)
-		.OnSelectionChanged(this, &SNavigableContentView::OnNavigationTreeSelectionChanged)
-		.OnModelChanged(this, &SNavigableContentView::OnNavigableRowsChanged);
-	Storage->AddColumn(NavigationTree->GetWidgetRowHandle(), MakeViewParamsColumn());
-
-	// The tree shows one widget for each row, as STedsTileViewer shows its tiles, and not a widget for a column, because the
-	// navigable rows of a content source can have any columns
-	if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
-	{
-		StorageUi->CreateWidgetConstructors(
-			StorageUi->FindPurpose(UNavigationTreeRowWidgetFactory::GetWidgetPurpose()),
-			FMetaDataView(),
-			[this](IUiProvider::FWidgetConstructorPtr RowWidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> /*MatchedColumns*/)
-			{
-				NavigationTree->AddCustomRowWidget(MakeShared<FTedsTableViewerColumn>(TEXT("NavigationTreeRow"), RowWidgetConstructor));
-				return false;
-			});
-	}
-
-	TSharedRef<SVerticalBox> TreePanelContent = SNew(SVerticalBox);
-	if (!Hierarchy->TreeTitle.IsEmpty())
-	{
-		TreePanelContent->AddSlot()
-			.AutoHeight()
-			.Padding(8.f, 6.f)
-			[
-				SNew(STextBlock)
-				.Text(Hierarchy->TreeTitle)
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			];
-	}
-	TreePanelContent->AddSlot()
-		.FillHeight(1.f)
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
-			.Padding(2.f)
-			[
-				NavigationTree.ToSharedRef()
-			]
-		];
-
+	// The splitter handle of SContentBrowser between its sources panel and its asset view
 	return SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		.PhysicalSplitterHandleSize(2.f)
 		.Visibility(this, &SNavigableContentView::GetHierarchyViewVisibility)
 		+ SSplitter::Slot()
 		.Value(TedsContentBrowser::Private::NavigationTreeSlotSize)
 		[
+			// The sources panel border of SContentBrowser
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
-			.Padding(0.f)
+			.Padding(2.f)
+			.Visibility_Lambda([this]()
+			{
+				return bShowSourcesPanel ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 			[
-				TreePanelContent
+				TreeArea
 			]
 		]
 		+ SSplitter::Slot()
 		.Value(TedsContentBrowser::Private::TableViewerSlotSize)
 		[
 			MakeContentPanel()
+		];
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded)
+{
+	// The header of SContentBrowserSourceTreeArea is 32 high with its padding
+	constexpr float HeaderHeight = 32.f;
+	return SNew(SExpandableArea)
+		.InitiallyCollapsed(!bExpanded)
+		.OnAreaExpansionChanged_Lambda([this, &bExpanded](bool bIsExpanded)
+		{
+			bExpanded = bIsExpanded;
+			SaveSettings();
+		})
+		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+		.BodyBorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
+		.HeaderPadding(TedsContentBrowser::Private::SourceTreeHeaderPadding)
+		.Padding(FMargin(0.f, 1.f, 0.f, 0.f))
+		.HeaderContent()
+		[
+			SNew(SBox)
+			.HeightOverride(HeaderHeight - TedsContentBrowser::Private::SourceTreeHeaderPadding.GetTotalSpaceAlong<Orient_Vertical>())
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Title)
+				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			]
+		]
+		.BodyContent()
+		[
+			Body
 		];
 }
 
@@ -1379,27 +1822,45 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 		TSharedRef<SHorizontalBox> Toolbar = SNew(SHorizontalBox);
 		if (Hierarchy.IsSet())
 		{
-			Toolbar->AddSlot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SButton)
-					.Text(LOCTEXT("UpButton", "Up"))
-					.IsEnabled(this, &SNavigableContentView::CanNavigateUp)
-					.OnClicked(this, &SNavigableContentView::OnNavigateUpClicked)
-				];
+			// The Back and Forward buttons of SContentBrowser, left of the navigation bar
+			auto AddHistoryButton = [this, &Toolbar](int32 Direction, FName IconName)
+			{
+				Toolbar->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText_Lambda([this, Direction]()
+						{
+							return GetHistoryToolTip(Direction);
+						})
+						.IsEnabled_Lambda([this, Direction]()
+						{
+							return Direction < 0 ? CanGoBack() : CanGoForward();
+						})
+						.OnClicked_Lambda([this, Direction]()
+						{
+							Direction < 0 ? GoBack() : GoForward();
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush(IconName))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					];
+			};
+			AddHistoryButton(-1, TEXT("Icons.CircleArrowLeft"));
+			AddHistoryButton(1, TEXT("Icons.CircleArrowRight"));
+			const FPanelWidgets NavigationBarWidgets = MakePanel(UNavigableContentViewPanelFactory::GetNavigationBarPanelPurpose());
+			NavigationBarPanel = NavigationBarWidgets.Panel;
 			Toolbar->AddSlot()
 				.FillWidth(1.f)
 				.VAlign(VAlign_Center)
 				.Padding(8.f, 0.f, 0.f, 0.f)
 				[
-					SAssignNew(BreadcrumbTrail, SBreadcrumbTrail<RowHandle>)
-					// RebuildBreadcrumbs pushes the whole trail on each navigation, so a click must not
-					// pop the crumbs after the one clicked.
-					.PersistentBreadcrumbs(true)
-					.OnCrumbClicked(this, &SNavigableContentView::OnBreadcrumbClicked)
-					.HasCrumbMenuContent(this, &SNavigableContentView::CrumbHasNavigableChildRows)
-					.GetCrumbMenuContent(this, &SNavigableContentView::MakeCrumbMenu)
+					NavigationBarWidgets.Container
 				];
 		}
 		else
@@ -1625,6 +2086,24 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 		}));
 	MenuBuilder.EndSection();
 
+	if (Hierarchy.IsSet())
+	{
+		// The entries and the texts of the Show section of SAssetView and SContentBrowser, in a section for the sources panel and a section
+		// for the view. The sources panel is the navigation tree, named by its heading when it has one
+		MenuBuilder.BeginSection("SourcesPanelShow", LOCTEXT("ShowInSourcesPanelHeading", "Show in Sources Panel"));
+		AddShowEntry(MenuBuilder, Hierarchy->TreeTitle.IsEmpty() ? LOCTEXT("ShowSourcesPanel", "Sources Panel") : Hierarchy->TreeTitle,
+			LOCTEXT("ShowSourcesPanelToolTip", "Show or hide the sources panel"), bShowSourcesPanel);
+		const FText RootName = GetRootDisplayName();
+		AddShowEntry(MenuBuilder, FText::Format(LOCTEXT("ShowRootFolderFormat", "{0} Folder"), RootName),
+			FText::Format(LOCTEXT("ShowRootFolderToolTipFormat", "Show the {0} folder in the sources panel?"), RootName), bShowAllFolder);
+		MenuBuilder.EndSection();
+
+		MenuBuilder.BeginSection("AssetViewShow", LOCTEXT("ShowInViewHeading", "Show in View"));
+		const FText FoldersName = GetNavigableRowsDisplayName();
+		AddShowEntry(MenuBuilder, FoldersName, FText::Format(LOCTEXT("ShowFoldersToolTipFormat", "Show {0} in the view as well as assets?"), FoldersName), bShowFolders);
+		MenuBuilder.EndSection();
+	}
+
 	// The Search Path entry of SAssetView, which toggles the same setting of the Content Browser. Search Type Names is left out,
 	// because the type is a column of the content source, which its key searches, and Search Collection Names, because a content
 	// source has no collections
@@ -1655,13 +2134,50 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+void SNavigableContentView::AddShowEntry(FMenuBuilder& MenuBuilder, const FText& Label, const FText& ToolTip, bool& bShowSetting)
+{
+	MenuBuilder.AddMenuEntry(
+		Label,
+		ToolTip,
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this, [this, &bShowSetting]()
+			{
+				SetShowSetting(bShowSetting, !bShowSetting);
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSPLambda(this, [&bShowSetting]()
+			{
+				return bShowSetting;
+			})),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton);
+}
+
+void SNavigableContentView::SetShowSetting(bool& bShowSetting, bool bShow)
+{
+	if (bShowSetting == bShow)
+	{
+		return;
+	}
+	bShowSetting = bShow;
+	SaveSettings();
+	if (&bShowSetting == &bShowFolders)
+	{
+		UpdateShownRowsKeepingSelection();
+	}
+	OnShowSettingChanged.Broadcast();
+}
+
 FContentSourceViewParamsColumn SNavigableContentView::MakeViewParamsColumn() const
 {
 	FContentSourceViewParamsColumn ViewParamsColumn;
 	if (Hierarchy.IsSet())
 	{
 		ViewParamsColumn.NavigableConditions = Hierarchy->NavigableConditions;
-		ViewParamsColumn.FolderColor = Hierarchy->FolderColor;
+		ViewParamsColumn.NavigableRowColor = Hierarchy->NavigableRowColor;
+		ViewParamsColumn.RootRow = RootLocation;
+		ViewParamsColumn.RootDisplayName = GetRootDisplayName();
 	}
 	return ViewParamsColumn;
 }
@@ -1679,9 +2195,16 @@ void SNavigableContentView::Tick(const FGeometry& AllottedGeometry, const double
 	const RowHandle MappedRoot = Storage->LookupMappedRow(Hierarchy->RootLocationDomain, Hierarchy->RootLocationKey);
 	if (MappedRoot != RootLocation)
 	{
+		// The first root of a view which was made before its root, read before NavigateTo saves the root as the current folder
+		const TArray<FString> SavedFolderPaths = NavigationHistory.IsEmpty() ? GetSavedFolderPaths() : TArray<FString>();
 		RootLocation = MappedRoot;
-		NavigationTree->SetQueryStack(MakeNavigationTreeQueryStack());
+		OnRootChanged.Broadcast();
 		NavigateTo(RootLocation);
+		if (!SavedFolderPaths.IsEmpty())
+		{
+			RestoreSavedFolders(SavedFolderPaths);
+			UpdateViewsForCurrentPath();
+		}
 	}
 }
 
@@ -1689,48 +2212,174 @@ void SNavigableContentView::OnNavigableRowsChanged()
 {
 	using namespace UE::Editor::DataStorage;
 
-	// The navigable rows have changed: a row can be gone, no longer navigable, or under a new parent. We stay on the
-	// deepest row of CurrentPath that is still navigable, at its new place if it moved. RootLocation stays, even when it
-	// does not match NavigableConditions.
-	for (int32 Index = CurrentPath.Num() - 1; Index > 0; --Index)
+	if (CurrentPath.IsEmpty())
 	{
-		const RowHandle Row = CurrentPath[Index];
-		if (!Storage->IsRowAssigned(Row))
-		{
-			continue;
-		}
+		return;
+	}
 
-		const TArray<RowHandle> Path = BuildPathFromRoot(Row);
-		const bool bIsNavigablePath = !Path.IsEmpty() && Algo::AllOf(MakeArrayView(Path).RightChop(1), [this](RowHandle PathRow)
+	// A compile can replace the rows of the current folders, so the view stays on the folders at the paths of the current entry
+	// of the history
+	if (NavigationHistory.IsValidIndex(HistoryIndex))
+	{
+		TArray<RowHandle> EntryFolders = ResolveHistoryFolders(HistoryIndex);
+		const bool bIsCurrentFolderAtPath = !EntryFolders.IsEmpty()
+			&& GetItemPath(EntryFolders[0]).Equals(NavigationHistory[HistoryIndex].FolderPaths[0], ESearchCase::CaseSensitive);
+		if (bIsCurrentFolderAtPath && EntryFolders != CurrentFolders)
 		{
-			return Storage->IsRowAssigned(PathRow) && IsNavigableRow(PathRow);
-		});
-		if (bIsNavigablePath)
-		{
-			if (Path != CurrentPath)
-			{
-				NavigateTo(Row);
-			}
+			// The entry keeps the new rows, so NavigateToFolders adds no entry for the same folders
+			NavigationHistory[HistoryIndex].Folders = EntryFolders;
+			NavigateToFolders(MoveTemp(EntryFolders));
 			return;
 		}
 	}
 
-	if (CurrentPath.Num() > 1)
+	// The navigable rows have changed: a row can be gone, no longer navigable, or under a new parent. We stay on the
+	// deepest row of CurrentPath that is still navigable, at its new place if it moved. RootLocation stays, even when it
+	// does not match NavigableConditions.
+	TArray<RowHandle> Folders = { RootLocation };
+	for (int32 Index = CurrentPath.Num() - 1; Index > 0; --Index)
 	{
-		NavigateTo(RootLocation);
+		if (IsFolderInTree(CurrentPath[Index]))
+		{
+			Folders[0] = CurrentPath[Index];
+			break;
+		}
 	}
+	for (const RowHandle Folder : MakeArrayView(CurrentFolders).RightChop(1))
+	{
+		if (IsFolderInTree(Folder))
+		{
+			Folders.AddUnique(Folder);
+		}
+	}
+
+	if (Folders != CurrentFolders || BuildPathFromRoot(Folders[0]) != CurrentPath)
+	{
+		NavigateToFolders(MoveTemp(Folders));
+	}
+	else
+	{
+		// A folder can get its first child folder, which gives its crumb a menu
+		OnNavigationTreeChanged.Broadcast();
+	}
+}
+
+bool SNavigableContentView::IsFolderInTree(UE::Editor::DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const TArray<RowHandle> Path = Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
+	return !Path.IsEmpty() && Algo::AllOf(MakeArrayView(Path).RightChop(1), [this](RowHandle PathRow)
+	{
+		return Storage->IsRowAssigned(PathRow) && IsNavigableRow(PathRow);
+	});
 }
 
 void SNavigableContentView::NavigateTo(UE::Editor::DataStorage::RowHandle Row)
 {
-	CurrentPath = BuildPathFromRoot(Row);
+	NavigateToFolders({ Row });
+}
+
+void SNavigableContentView::NavigateToFolders(TArray<UE::Editor::DataStorage::RowHandle> Folders)
+{
+	SaveSelectionInHistory();
+	CurrentPath = Folders.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : BuildPathFromRoot(Folders[0]);
+	CurrentFolders = CurrentPath.IsEmpty() ? TArray<UE::Editor::DataStorage::RowHandle>() : MoveTemp(Folders);
+
+	const bool bIsNewPlace = !CurrentFolders.IsEmpty()
+		&& (!NavigationHistory.IsValidIndex(HistoryIndex) || NavigationHistory[HistoryIndex].Folders != CurrentFolders);
+	if (bIsNewPlace)
+	{
+		// Every step stays in the history, unlike FHistoryManager which drops the entries after the current one: after a
+		// Back, the folders passed on the way back are added again, then the new folder. See GoBack
+		for (int32 Index = NavigationHistory.Num() - 2; Index >= HistoryIndex; --Index)
+		{
+			FHistoryEntry PassedEntry = NavigationHistory[Index];
+			NavigationHistory.Add(MoveTemp(PassedEntry));
+		}
+		NavigationHistory.Add({ .FolderPaths = GetItemPaths(CurrentFolders), .Folders = CurrentFolders });
+		if (NavigationHistory.Num() > TedsContentBrowser::Private::MaxHistoryEntries)
+		{
+			NavigationHistory.RemoveAt(0, NavigationHistory.Num() - TedsContentBrowser::Private::MaxHistoryEntries);
+		}
+		HistoryIndex = NavigationHistory.Num() - 1;
+	}
+	UpdateViewsForCurrentPath();
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::KeepCurrentFoldersFirst(TConstArrayView<UE::Editor::DataStorage::RowHandle> Folders) const
+{
+	TArray<UE::Editor::DataStorage::RowHandle> SortedFolders;
+	for (const UE::Editor::DataStorage::RowHandle CurrentFolder : CurrentFolders)
+	{
+		if (Folders.Contains(CurrentFolder))
+		{
+			SortedFolders.Add(CurrentFolder);
+		}
+	}
+	for (const UE::Editor::DataStorage::RowHandle Folder : Folders)
+	{
+		SortedFolders.AddUnique(Folder);
+	}
+	return SortedFolders;
+}
+
+void SNavigableContentView::NavigateToHistoryIndex(int32 Index)
+{
+	SaveSelectionInHistory();
+	HistoryIndex = Index;
+	// FindHistoryIndex gives an entry with a folder in the navigation tree
+	TArray<UE::Editor::DataStorage::RowHandle> Folders = ResolveHistoryFolders(Index);
+	NavigationHistory[Index].Folders = Folders;
+	CurrentPath = BuildPathFromRoot(Folders[0]);
+	CurrentFolders = MoveTemp(Folders);
+	if (TableViewer)
+	{
+		TableViewer->ClearSelection();
+	}
+	UpdateViewsForCurrentPath();
+	SelectRowsOnNextTick(FindItemsByPathKey(NavigationHistory[Index].SelectedRowKeys));
+}
+
+void SNavigableContentView::SaveSelectionInHistory()
+{
+	if (!TableViewer || !NavigationHistory.IsValidIndex(HistoryIndex))
+	{
+		return;
+	}
+	// A selection which the table viewer has not shown yet is still the selection of the entry
+	TArray<UE::Editor::DataStorage::RowHandle> SelectedRows;
+	if (PendingSelectionTicker.IsValid())
+	{
+		SelectedRows = PendingSelectedRows;
+	}
+	else
+	{
+		TableViewer->ForEachSelectedRow([&SelectedRows](UE::Editor::DataStorage::RowHandle Row)
+		{
+			SelectedRows.Add(Row);
+		});
+	}
+	NavigationHistory[HistoryIndex].SelectedRowKeys.Reset();
+	for (const UE::Editor::DataStorage::RowHandle SelectedRow : SelectedRows)
+	{
+		if (FString Key = GetItemPathKey(SelectedRow); !Key.IsEmpty())
+		{
+			NavigationHistory[HistoryIndex].SelectedRowKeys.Add(MoveTemp(Key));
+		}
+	}
+}
+
+void SNavigableContentView::UpdateViewsForCurrentPath()
+{
 	if (TableViewer)
 	{
 		UpdateShownRows();
 		TableViewer->SetQueryStack(ShownRows);
 	}
-	SelectCurrentRowInTree();
-	RebuildBreadcrumbs();
+	// The next view opens at the current folders, as SContentBrowser opens at its last selected paths
+	SaveSettings();
+	OnCurrentFoldersChanged.Broadcast();
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::BuildPathFromRoot(UE::Editor::DataStorage::RowHandle Row) const
@@ -1772,7 +2421,8 @@ bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHa
 	using namespace UE::Editor::DataStorage;
 	for (const RowHandle Child : GetChildRows(Row))
 	{
-		if (IsNavigableRow(Child))
+		// The navigation tree and the menu of a breadcrumb hide a row with FHideRowFromUITag, as each table viewer does
+		if (IsNavigableRow(Child) && !Storage->HasColumns<FHideRowFromUITag>(Child))
 		{
 			return true;
 		}
@@ -1780,101 +2430,105 @@ bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHa
 	return false;
 }
 
-bool SNavigableContentView::CanNavigateUp() const
+int32 SNavigableContentView::FindHistoryIndex(int32 Direction) const
 {
-	return CurrentPath.Num() > 1;
-}
-
-FReply SNavigableContentView::OnNavigateUpClicked()
-{
-	if (CanNavigateUp())
+	for (int32 Index = HistoryIndex + Direction; NavigationHistory.IsValidIndex(Index); Index += Direction)
 	{
-		NavigateTo(CurrentPath[CurrentPath.Num() - 2]);
-	}
-	return FReply::Handled();
-}
-
-void SNavigableContentView::OnBreadcrumbClicked(const UE::Editor::DataStorage::RowHandle& Row)
-{
-	NavigateTo(Row);
-}
-
-bool SNavigableContentView::CrumbHasNavigableChildRows(const UE::Editor::DataStorage::RowHandle& Row) const
-{
-	return HasNavigableChildRows(Row);
-}
-
-TSharedRef<SWidget> SNavigableContentView::MakeCrumbMenu(const UE::Editor::DataStorage::RowHandle& Row)
-{
-	using namespace UE::Editor::DataStorage;
-	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection*/ true, nullptr);
-	for (const RowHandle Child : GetChildRows(Row))
-	{
-		if (!IsNavigableRow(Child))
+		// After a removal of the current folder, the view goes to another row, which can also be the entry before. An entry with
+		// one of its folders left goes to that folder, as SContentBrowser selects the paths of an entry which still exist
+		const TArray<UE::Editor::DataStorage::RowHandle> Folders = ResolveHistoryFolders(Index);
+		if (!Folders.IsEmpty() && Folders != CurrentFolders)
 		{
-			continue;
+			return Index;
 		}
-		MenuBuilder.AddMenuEntry(
-			FText::FromString(GetItemName(Child)),
-			FText::GetEmpty(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.FolderClosed")),
-			FUIAction(FExecuteAction::CreateSP(this, &SNavigableContentView::NavigateTo, Child)));
 	}
-	return MenuBuilder.MakeWidget();
+	return INDEX_NONE;
 }
 
-void SNavigableContentView::RebuildBreadcrumbs()
+bool SNavigableContentView::CanGoBack() const
 {
-	using namespace UE::Editor::DataStorage;
-	if (!BreadcrumbTrail.IsValid())
-	{
-		return;
-	}
+	return FindHistoryIndex(-1) != INDEX_NONE;
+}
 
-	BreadcrumbTrail->ClearCrumbs();
-	for (const RowHandle Row : CurrentPath)
+bool SNavigableContentView::CanGoForward() const
+{
+	return FindHistoryIndex(1) != INDEX_NONE;
+}
+
+void SNavigableContentView::GoBack()
+{
+	const int32 Index = FindHistoryIndex(-1);
+	if (Index != INDEX_NONE)
 	{
-		BreadcrumbTrail->PushCrumb(TAttribute<FText>::CreateSP(this, &SNavigableContentView::GetCrumbLabel, Row), Row);
+		NavigateToHistoryIndex(Index);
 	}
+}
+
+void SNavigableContentView::GoForward()
+{
+	const int32 Index = FindHistoryIndex(1);
+	if (Index != INDEX_NONE)
+	{
+		NavigateToHistoryIndex(Index);
+	}
+}
+
+FText SNavigableContentView::GetHistoryToolTip(int32 Direction) const
+{
+	const int32 Index = FindHistoryIndex(Direction);
+	if (Index == INDEX_NONE)
+	{
+		return FText::GetEmpty();
+	}
+	const FText Label = GetCrumbLabel(ResolveHistoryFolders(Index)[0]);
+	return Direction < 0
+		? FText::Format(LOCTEXT("HistoryBackTooltipFmt", "Back to {0}"), Label)
+		: FText::Format(LOCTEXT("HistoryForwardTooltipFmt", "Forward to {0}"), Label);
+}
+
+FReply SNavigableContentView::HandleThumbMouseButton(const FPointerEvent& MouseEvent)
+{
+	if (!Hierarchy.IsSet())
+	{
+		return FReply::Unhandled();
+	}
+	if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton)
+	{
+		GoBack();
+		return FReply::Handled();
+	}
+	if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton2)
+	{
+		GoForward();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SNavigableContentView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return HandleThumbMouseButton(MouseEvent);
+}
+
+FReply SNavigableContentView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// A fast second press of a thumb button comes as a double click, as in SContentBrowser
+	return HandleThumbMouseButton(MouseEvent);
 }
 
 FText SNavigableContentView::GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const
 {
-	// The root shows as the All folder of SPathView
-	return Row == RootLocation ? LOCTEXT("RootBreadcrumb", "All") : FText::FromString(GetItemName(Row));
+	return Row == RootLocation ? GetRootDisplayName() : FText::FromString(GetItemName(Row));
 }
 
-void SNavigableContentView::OnNavigationTreeSelectionChanged(UE::Editor::DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo)
+FText SNavigableContentView::GetRootDisplayName() const
 {
-	if (bSuppressTreeSelectionNavigation || Row == UE::Editor::DataStorage::InvalidRowHandle)
-	{
-		return;
-	}
-	NavigateTo(Row);
+	return Hierarchy.IsSet() && !Hierarchy->RootDisplayName.IsEmpty() ? Hierarchy->RootDisplayName : LOCTEXT("AllFolder", "All");
 }
 
-void SNavigableContentView::SelectCurrentRowInTree()
+FText SNavigableContentView::GetNavigableRowsDisplayName() const
 {
-	if (!NavigationTree.IsValid() || CurrentPath.Num() == 0)
-	{
-		return;
-	}
-
-	TGuardValue<bool> SelectionGuard(bSuppressTreeSelectionNavigation, true);
-
-	// RootLocation is not in the tree, so it is never expanded or selected
-	if (CurrentPath.Last() == RootLocation)
-	{
-		NavigationTree->ClearSelection();
-		return;
-	}
-
-	if (CurrentPath.Num() > 2)
-	{
-		NavigationTree->ExpandWithParents(CurrentPath[CurrentPath.Num() - 2]);
-	}
-	NavigationTree->SetSelection(CurrentPath.Last(), true, ESelectInfo::Direct);
-	NavigationTree->ScrollIntoView(CurrentPath.Last());
+	return Hierarchy.IsSet() && !Hierarchy->NavigableRowsDisplayName.IsEmpty() ? Hierarchy->NavigableRowsDisplayName : LOCTEXT("FoldersDisplayName", "Folders");
 }
 
 EVisibility SNavigableContentView::GetHierarchyViewVisibility() const

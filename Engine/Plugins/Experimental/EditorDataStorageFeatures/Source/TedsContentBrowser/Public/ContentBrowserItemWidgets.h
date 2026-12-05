@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementSorter.h"
@@ -41,6 +43,13 @@ namespace UE::Editor::ContentBrowser
 	 * with the conditions of its rows
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
+
+	/**
+	 * Returns the key under which the view saves an item, such as a selection of its history: each name of the folders from the
+	 * root after a '/', then the name of the item, such as "/Verse.org/Colors/Red" for { "Verse.org", "Colors" } and "Red". An
+	 * empty ItemName gives the key of the last folder, with a '/' at the end, such as "/Verse.org/Colors/"
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API FString MakeItemPathKey(TConstArrayView<FString> FolderNames, FStringView ItemName);
 
 	/**
 	 * The file icon of an item which is not a folder, in the Name cell of the List and the Column views at the small sizes. A content

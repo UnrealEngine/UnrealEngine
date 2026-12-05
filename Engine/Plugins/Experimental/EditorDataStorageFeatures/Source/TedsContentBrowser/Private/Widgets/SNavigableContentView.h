@@ -19,15 +19,16 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/Optional.h"
+#include "Styling/SlateColor.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/ColumnSortMode.h"
 
+class FMenuBuilder;
 class FNavigableContentViewSpec;
 class SBox;
 class SWidget;
@@ -40,7 +41,6 @@ namespace UE::Editor::DataStorage
 	class FColumnSorterInterface;
 	class ICoreProvider;
 	class ITableViewer;
-	class SHierarchyViewer;
 
 	namespace QueryStack
 	{
@@ -51,6 +51,15 @@ namespace UE::Editor::DataStorage
 
 namespace TedsContentBrowser::Private
 {
+	/** The kind of row which SNavigableContentView::FindChildRowByName returns */
+	enum class EChildRowKind : uint8
+	{
+		Folder,
+		Item,
+		// A folder, else an item, for the last name of a path, which names a folder and an item of the same name alike
+		FolderFirst,
+	};
+
 	class FChangedRowsNode;
 	class FContentSourceSearch;
 	class FRowSearchNode;
@@ -91,13 +100,16 @@ struct TWidgetTypeTraits<SNavigableContentView>
 
 /**
  * Widget to show the rows of a content source in a table viewer. When the content source has a hierarchy, it also builds
- * a navigation tree on the left, and the table viewer shows the child rows of the current row. The settings menu picks the
+ * a navigation tree on the left, and the table viewer shows the child rows of the current folders. The settings menu picks the
  * view type, as in SAssetView: Grid (tiles), List (larger thumbnails) or Column. The List and the Column views show the columns
- * of the content source, each view with its own hidden columns
+ * of the content source, each view with its own hidden columns. The navigation bar, the navigation tree and the search box are
+ * panels which the view makes through the purposes of UNavigableContentViewPanelFactory
  */
 class SNavigableContentView : public SCompoundWidget
 {
 public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSaveSessionState, const SNavigableContentView& /* View */);
+
 	SLATE_BEGIN_ARGS(SNavigableContentView)
 		: _InitialViewType(EAssetViewType::Column)
 		, _ShowViewSettings(false)
@@ -165,23 +177,140 @@ public:
 	// smooth zoom in the Grid view, a whole size in the List and Column views or with Shift
 	void ZoomThumbnails(int32 WheelDirection, bool bIsShiftDown);
 
+	// Asks the navigation bar to replace the breadcrumb by a text box with the path of the current folder, as SNavigationBar does.
+	// Does nothing without a hierarchy
+	void StartEditingPath();
+
+	// Returns the path of Row from the root, such as "/Fruits/Apple", each name after a '/', or "/" for the root. Empty for a row
+	// outside the tree, or inside an item, which the view does not show
+	FString GetItemPath(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the row at Path, a path such as GetItemPath returns, by a walk from the root through the child rows with each name. Of a
+	// folder and an item with the same name, the walk takes the folder, unless LastNameKind is Item. InvalidRowHandle when no row is
+	// at Path
+	UE::Editor::DataStorage::RowHandle FindItemByPath(FStringView Path,
+		TedsContentBrowser::Private::EChildRowKind LastNameKind = TedsContentBrowser::Private::EChildRowKind::FolderFirst) const;
+
+	// Goes to the row at Path, as BrowseToRow. Does nothing when no row of the navigation tree is at Path
+	void NavigateToPath(FStringView Path);
+
+	// Goes to Row when it is a folder, or to the folder of Row with Row selected, after TurnOffFiltersHidingRows for Row. Does nothing
+	// for a row other than the root which IsListedInFolder rejects, such as a folder with FHideRowFromUITag
+	void BrowseToRow(UE::Editor::DataStorage::RowHandle Row);
+
+	// Clears the search text if it hides one of Rows, and turns off each badge which hides one of them, so the table viewer lists
+	// them, as SContentBrowser clears its filters before it selects an asset
+	void TurnOffFiltersHidingRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows);
+
+	// Goes to the folders before or after the current ones in the navigation history, as the Back and Forward buttons of
+	// SContentBrowser. A folder which left the navigation tree since is skipped. Unlike SContentBrowser, a new folder after a Back
+	// keeps every step: A, A/B, A/B/C, Back to A/B, then A/B/D gives the history A, A/B, A/B/C, A/B, A/B/D
+	void GoBack();
+	void GoForward();
+
+	bool CanGoBack() const;
+	bool CanGoForward() const;
+
+	// The functions below serve the panels of the view, which UNavigableContentViewPanelFactory registers
+
+	UE::Editor::DataStorage::ICoreProvider& GetStorage() const;
+
+	const TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>& GetHierarchy() const;
+
+	// Returns the row mapped to the RootLocationKey of the hierarchy, which the navigation tree shows only as the All folder
+	UE::Editor::DataStorage::RowHandle GetRootLocation() const;
+
 	// Returns the key of the settings of the view in UNavigableContentViewSettings, or None for a view which saves nothing
 	FName GetSettingsName() const;
+
+	// Returns the first sorter of the name column, or null without a sorter for the name column
+	TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface> GetNameSorter() const;
+
+	// Returns true if the navigation tree shows the root as the All folder, a setting of the Settings menu
+	bool ShowsAllFolder() const;
 
 	// The search of the view, its text and its badges, which its search panel shows
 	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
 
-	// Returns the hint of the search box, such as "Search Fruits" for the current folder Fruits
+	// Returns the hint of the search box, such as "Search Colors, Meshes" for the current folders Colors and Meshes
 	FText GetSearchHintText() const;
+
+	// Returns the folders which the table viewer shows the rows of, as the selected folders of SPathView: the current folder first,
+	// then the other folders selected in the navigation tree. Empty without a current folder
+	const TArray<UE::Editor::DataStorage::RowHandle>& GetCurrentFolders() const;
+
+	// Walks up the NavigationHierarchy from the given row. Returns the chain from RootLocation down to that row, both included.
+	// Returns an empty array if the row is outside RootLocation (a row moved out of it), or while the RootLocationKey of Hierarchy is
+	// not mapped
+	TArray<UE::Editor::DataStorage::RowHandle> BuildPathFromRoot(UE::Editor::DataStorage::RowHandle Row) const;
+
+	bool IsNavigableRow(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the name of Row, from the searchers of NameColumn
+	FString GetItemName(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the immediate child rows of the given row, based on the NavigationHierarchy
+	TArray<UE::Editor::DataStorage::RowHandle> GetChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns true if Row has a navigable child row with no FHideRowFromUITag, as the navigation tree shows
+	bool HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the name of the given row, or GetRootDisplayName for RootLocation
+	FText GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the first folder of each entry of the navigation history, the latest first, each folder once
+	TArray<UE::Editor::DataStorage::RowHandle> GetHistoryFolders() const;
+
+	// Makes Folders the current folders and adds them to the navigation history. The first folder is the one of the breadcrumb
+	void NavigateToFolders(TArray<UE::Editor::DataStorage::RowHandle> Folders);
+
+	// Returns Folders with the current folders among them first, in their order, so the breadcrumb stays on its folder while it
+	// stays selected, as SPathView keeps its first selected path
+	TArray<UE::Editor::DataStorage::RowHandle> KeepCurrentFoldersFirst(TConstArrayView<UE::Editor::DataStorage::RowHandle> Folders) const;
+
+	// If a row of the current path is gone, is no longer navigable or has moved, navigates to the deepest row of the path that is
+	// still navigable, at its new place. Drops the other current folders which left the tree. The navigation tree calls it when its
+	// rows change
+	void OnNavigableRowsChanged();
+
+	// Builds the right-click menu of Viewer, the table viewer or the navigation tree, from its selected rows
+	void BindContextMenu(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer);
+
+	// Returns the FContentSourceViewParamsColumn of the widget row of a view, so the widgets of its rows can read it
+	FContentSourceViewParamsColumn MakeViewParamsColumn() const;
 
 	// Broadcasts the rows of IContentSource::OnItemsChanged, after the view tests its search again and sorts its rows again
 	UE::Editor::ContentBrowser::FOnItemsChanged OnItemsChanged;
+
+	// Broadcasts after the current folders change
+	FSimpleMulticastDelegate OnCurrentFoldersChanged;
+
+	// Broadcasts after the rows of the navigation tree change while the current folders stay
+	FSimpleMulticastDelegate OnNavigationTreeChanged;
+
+	// Broadcasts on StartEditingPath, for the navigation bar
+	FSimpleMulticastDelegate OnEditPathRequested;
+
+	// Broadcasts after a setting of the Show section of the Settings menu changes
+	FSimpleMulticastDelegate OnShowSettingChanged;
+
+	// Broadcasts after the RootLocationKey of the hierarchy is mapped to another row, before the view goes to that row
+	FSimpleMulticastDelegate OnRootChanged;
+
+	// Broadcasts in the destructor of the view, so each panel saves its state for the next view of the settings name while the rows
+	// still have their paths. Takes the view as an argument, as a weak pointer to a view cannot be pinned in its destructor
+	FOnSaveSessionState OnSaveSessionState;
 
 protected:
 	//~ Begin SWidget Interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// Ctrl+mouse wheel over the table viewer changes the thumbnail size, as in SAssetView
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	// Ctrl+L or F4 edits the path, as the Edit Path command of the Content Browser
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	// The mouse thumb buttons go back and forward, as in SContentBrowser
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
@@ -197,13 +326,6 @@ private:
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		TConstArrayView<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> Searchers,
 		UE::Editor::DataStorage::RowHandle Row);
-
-	// Returns the name of Row, from the searchers of NameColumn
-	FString GetItemName(UE::Editor::DataStorage::RowHandle Row) const;
-
-	// Returns the path of Row from the root, such as "/Fruits/Apple", each name after a '/', or "/" for the root. Empty for a row
-	// outside the tree, or inside an item, which the view does not show
-	FString GetItemPath(UE::Editor::DataStorage::RowHandle Row) const;
 
 	// Returns true for a row which a folder of the tree lists, for the search of all the levels below the current folder: no
 	// FHideRowFromUITag on the row, and only folders with no FHideRowFromUITag between it and the current folder
@@ -260,11 +382,17 @@ private:
 	// Returns the panel of the view made by the constructor of Purpose, on a widget row with an FNavigableContentViewColumn
 	FPanelWidgets MakePanel(const UE::Editor::DataStorage::IUiProvider::FPurposeID& Purpose);
 
-	// Returns the search panel, the progress bar, the table viewer and the item count, below the Up button and the breadcrumb of a
-	// view with a hierarchy and the Settings menu with ShowViewSettings
+	// Returns the search panel, the progress bar, the table viewer and the item count, below the Back and Forward buttons and the
+	// navigation bar of a view with a hierarchy and the Settings menu with ShowViewSettings
 	TSharedRef<SWidget> MakeContentPanel();
 
 	TSharedRef<SWidget> MakeSettingsMenu();
+
+	// Adds a toggle of the Show section of the Settings menu for bShowSetting, a member of this view
+	void AddShowEntry(FMenuBuilder& MenuBuilder, const FText& Label, const FText& ToolTip, bool& bShowSetting);
+
+	// Sets bShowSetting, a member of this view, saves it, and shows the rows again
+	void SetShowSetting(bool& bShowSetting, bool bShow);
 
 	// Returns the menu of the Sort button of the Grid view, as SAssetView::PopulateSortingButtonMenu
 	TSharedRef<SWidget> MakeSortMenu();
@@ -296,8 +424,15 @@ private:
 	// writes GConfig. The destructor writes them to disk
 	void SaveSettings();
 
-	// Keeps the search text for the next view of SettingsName in this editor session. Not saved to disk
+	// Broadcasts OnSaveSessionState, and keeps the search text for the next view of SettingsName in this editor session. Not saved to
+	// disk
 	void SaveSessionState();
+
+	// Returns the saved current folders of SettingsName, the current folder first
+	TArray<FString> GetSavedFolderPaths() const;
+
+	// Goes to SavedFolderPaths, from the current entry of the history, once the content source has their rows
+	void RestoreSavedFolders(TArray<FString> SavedFolderPaths);
 
 	// Restores the search text which SaveSessionState kept for SettingsName
 	void RestoreSessionState();
@@ -305,64 +440,78 @@ private:
 	// Replaces ShownRows with a new query stack from MakeTableViewerQueryStack
 	void UpdateShownRows();
 
-	// Returns a new query stack for the table viewer: the rows of QueryDescription below the last row of CurrentPath, or every
-	// row of QueryDescription without a hierarchy, without ExcludedItems, sorted by name, in reverse in the Grid view with
+	// Returns a new query stack for the table viewer: the rows of QueryDescription below each current folder, or every row of
+	// QueryDescription without a hierarchy, without ExcludedItems, sorted by name, in reverse in the Grid view with
 	// bSortGridDescending
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeTableViewerQueryStack();
 
-	// Returns a new query stack for the navigation tree: every navigable row below RootLocation
-	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeNavigationTreeQueryStack() const;
-
 	void BindTableViewerDoubleClick(UE::Editor::DataStorage::RowHandle WidgetRow);
-
-	void BindContextMenu(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer);
 
 	// Returns the menu which FillItemContextMenu of the content source fills, or null when it adds no entry
 	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
 
+	// Returns the sources panel with the navigation tree, beside the content panel
 	TSharedRef<SWidget> MakeHierarchyView();
 
-	// Returns the FContentSourceViewParamsColumn of the widget row of a view, so the widgets of its rows can read it
-	FContentSourceViewParamsColumn MakeViewParamsColumn() const;
+	// Returns an area of the sources panel, as SContentBrowserSourceTreeArea: a header above Body, which collapses Body. bExpanded is
+	// a member of this view, which keeps the state of the area
+	TSharedRef<SWidget> MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded);
 
-	// Navigates to the given row and updates the relevant views
+	// Navigates to the given row
 	void NavigateTo(UE::Editor::DataStorage::RowHandle Row);
 
-	// If a row of the current path is gone, is no longer navigable or has moved, navigates to the deepest row of the
-	// path that is still navigable, at its new place
-	void OnNavigableRowsChanged();
+	// Shows the current folders in the table viewer, saves them, and broadcasts OnCurrentFoldersChanged
+	void UpdateViewsForCurrentPath();
 
-	// Walks up the NavigationHierarchy from the given row. Returns the chain from RootLocation down to that row,
-	// both included. Returns an empty array if the row is outside RootLocation (a row moved out of it), or while the
-	// RootLocationKey of Hierarchy is not mapped.
-	TArray<UE::Editor::DataStorage::RowHandle> BuildPathFromRoot(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns true for the root, and for a navigable row with only navigable rows between it and the root
+	bool IsFolderInTree(UE::Editor::DataStorage::RowHandle Row) const;
 
-	bool IsNavigableRow(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns the child row of Row of Kind with Name, with the same case first, then with any case. InvalidRowHandle when none
+	UE::Editor::DataStorage::RowHandle FindChildRowByName(UE::Editor::DataStorage::RowHandle Row, const FString& Name, TedsContentBrowser::Private::EChildRowKind Kind) const;
 
-	// Returns the immediate child rows of the given row, based on the NavigationHierarchy
-	TArray<UE::Editor::DataStorage::RowHandle> GetChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns the key of Row from MakeItemPathKey, which the selections of the history hold. Empty for the root and for a row with no
+	// path
+	FString GetItemPathKey(UE::Editor::DataStorage::RowHandle Row) const;
 
-	bool HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns the rows of Keys from GetItemPathKey, each a folder or an item as its key says, with the case of its key
+	TArray<UE::Editor::DataStorage::RowHandle> FindItemsByPathKey(TConstArrayView<FString> Keys) const;
 
-	bool CanNavigateUp() const;
+	// Returns the index of the nearest entry of NavigationHistory in the Direction (-1 for back, 1 for forward) from HistoryIndex
+	// whose first folder is still in the navigation tree, with other folders than the current ones, or INDEX_NONE
+	int32 FindHistoryIndex(int32 Direction) const;
 
-	FReply OnNavigateUpClicked();
+	// Returns the folders of the entry of NavigationHistory at Index which are in the navigation tree: each row of the entry while it
+	// keeps its path, else the row found by the path
+	TArray<UE::Editor::DataStorage::RowHandle> ResolveHistoryFolders(int32 Index) const;
 
-	void OnBreadcrumbClicked(const UE::Editor::DataStorage::RowHandle& Row);
+	// Returns the folder of the path at FolderIndex of the entry of NavigationHistory at Index, as ResolveHistoryFolders finds it, or an
+	// invalid row
+	UE::Editor::DataStorage::RowHandle ResolveHistoryFolder(int32 Index, int32 FolderIndex) const;
 
-	bool CrumbHasNavigableChildRows(const UE::Editor::DataStorage::RowHandle& Row) const;
+	// Returns the paths of the folders of the entry of NavigationHistory at Index: the path now of each folder which the view finds,
+	// else the saved path, so a folder which the content source did not add yet keeps its place
+	TArray<FString> GetHistoryFolderPaths(int32 Index) const;
 
-	TSharedRef<SWidget> MakeCrumbMenu(const UE::Editor::DataStorage::RowHandle& Row);
+	// Returns the path of each row of Rows which has one
+	TArray<FString> GetItemPaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const;
 
-	// Rebuilds the trail from CurrentPath, one crumb per entry
-	void RebuildBreadcrumbs();
+	// Goes to the entry of NavigationHistory at Index without adding an entry, and selects the rows which were selected there
+	void NavigateToHistoryIndex(int32 Index);
 
-	// Returns the name of the given row, or "All" for RootLocation
-	FText GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const;
+	// Keeps the rows selected in the table viewer in the current entry of the history, for a later Back or Forward
+	void SaveSelectionInHistory();
 
-	void OnNavigationTreeSelectionChanged(UE::Editor::DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
+	// Goes back or forward for a thumb button of the mouse. Returns Unhandled for another button
+	FReply HandleThumbMouseButton(const FPointerEvent& MouseEvent);
 
-	void SelectCurrentRowInTree();
+	// Returns the tooltip of the Back or the Forward button, such as "Back to Colors"
+	FText GetHistoryToolTip(int32 Direction) const;
+
+	// Returns the RootDisplayName of Hierarchy, or "All", the name of the root folder of SPathView
+	FText GetRootDisplayName() const;
+
+	// Returns the NavigableRowsDisplayName of Hierarchy, or "Folders"
+	FText GetNavigableRowsDisplayName() const;
 
 	// Hides the view while RootLocation is not an assigned row, so the user cannot browse the rows of a removed root
 	EVisibility GetHierarchyViewVisibility() const;
@@ -393,6 +542,15 @@ private:
 
 	// The direction of the Sort button of the Grid view. The List and Column views sort by their headers
 	bool bSortGridDescending = false;
+
+	// The settings of the Show section of the Settings menu, as in SAssetView and SContentBrowser
+	bool bShowFolders = true;
+	bool bShowSourcesPanel = true;
+	// Shows the root as the All folder of the navigation tree
+	bool bShowAllFolder = false;
+
+	// The state of the tree area of the sources panel, as in SContentBrowserSourceTree
+	bool bTreeAreaExpanded = true;
 
 	// The place of the Grid thumbnails between the smallest and the largest edge length of the thumbnail size, from 0 to 1, as
 	// SAssetView::ZoomScale
@@ -454,7 +612,9 @@ private:
 	// Holds the widget of TableViewer, which SetViewType replaces
 	TSharedPtr<SBox> TableViewerBox;
 
-	// The search panel, which the tests read
+	// The panels which MakePanel built for the purposes of UNavigableContentViewPanelFactory, which the tests read
+	TWeakPtr<SWidget> NavigationBarPanel;
+	TWeakPtr<SWidget> NavigationTreePanel;
 	TWeakPtr<SWidget> SearchPanel;
 
 	// The rows which SelectRowsOnNextTick selects once the table viewer lists them
@@ -462,14 +622,27 @@ private:
 
 	FTSTicker::FDelegateHandle PendingSelectionTicker;
 
-	// The rows from RootLocation (first entry) down to the current row (last entry). Empty while the
-	// RootLocationKey of Hierarchy is not mapped.
+	// The rows from RootLocation (first entry) down to the current folder (last entry). Empty while the RootLocationKey of Hierarchy
+	// is not mapped
 	TArray<UE::Editor::DataStorage::RowHandle> CurrentPath;
 
-	TSharedPtr<SBreadcrumbTrail<UE::Editor::DataStorage::RowHandle>> BreadcrumbTrail;
+	// The folders which the table viewer shows the rows of, as the selected folders of SPathView: the current folder first, then the
+	// other folders selected in the navigation tree. Empty while CurrentPath is empty
+	TArray<UE::Editor::DataStorage::RowHandle> CurrentFolders;
 
-	TSharedPtr<UE::Editor::DataStorage::SHierarchyViewer> NavigationTree;
+	// An entry of the history keeps paths, because a compile can replace the rows of a content source while the view is open
+	struct FHistoryEntry
+	{
+		// The paths of the current folders of the entry, the folder of the breadcrumb first
+		TArray<FString> FolderPaths;
+		// The rows of FolderPaths when the view went to them, which ResolveHistoryFolders uses while they keep their paths
+		TArray<UE::Editor::DataStorage::RowHandle> Folders;
+		// The path keys (GetItemPathKey) of the last selection of the table viewer, saved while the folders of the entry were the
+		// current folders
+		TArray<FString> SelectedRowKeys;
+	};
 
-	// True while this widget sets the tree selection itself, so the selection change does not navigate again
-	bool bSuppressTreeSelectionNavigation = false;
+	// The folders the view went to, oldest first. HistoryIndex is the entry of the current folders
+	TArray<FHistoryEntry> NavigationHistory;
+	int32 HistoryIndex = INDEX_NONE;
 };

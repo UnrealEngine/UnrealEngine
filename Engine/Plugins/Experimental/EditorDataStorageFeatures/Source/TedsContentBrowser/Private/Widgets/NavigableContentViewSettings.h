@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -53,6 +54,20 @@ struct FNavigableContentViewSavedSettings
 	UPROPERTY()
 	bool bSortGridDescending = false;
 
+	/** The settings of the Show section of the Settings menu */
+	UPROPERTY()
+	bool bShowFolders = true;
+
+	UPROPERTY()
+	bool bShowSourcesPanel = true;
+
+	UPROPERTY()
+	bool bShowAllFolder = false;
+
+	/** The state of the tree area of the sources panel */
+	UPROPERTY()
+	bool bTreeAreaExpanded = true;
+
 	/** The queries of the badges of the search box, in their order, such as "type:mesh" or "not(type:mesh)" */
 	UPROPERTY()
 	TArray<FString> SearchQueries;
@@ -60,6 +75,10 @@ struct FNavigableContentViewSavedSettings
 	/** The queries of SearchQueries of the badges which are off */
 	UPROPERTY()
 	TArray<FString> InactiveSearchQueries;
+
+	/** The paths of the current folders, the current row first, which the next view goes to */
+	UPROPERTY()
+	TArray<FString> CurrentFolderPaths;
 };
 
 /** The saved settings of each SNavigableContentView, in the per-project settings of the user, as UContentBrowserFavoriteProjectSettings */

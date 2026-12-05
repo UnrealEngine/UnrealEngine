@@ -111,7 +111,7 @@ namespace TedsContentBrowser::Private
 				.Image((ContentBrowserStyle ? *ContentBrowserStyle : FAppStyle::Get()).GetBrush("ContentBrowser.ColumnViewFolderIcon"))
 				.ColorAndOpacity(FAttributeBinder(TargetRow, Storage).BindData(
 					&FSlateColorColumn::Color,
-					ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground())))
+					ViewParamsColumn ? ViewParamsColumn->NavigableRowColor : FSlateColor::UseForeground())))
 			: ConstructItemFileIconWidget(*StorageUi, TargetRow);
 		const TAttribute<FOptionalSize> IconSize = TAttribute<FOptionalSize>::CreateLambda([Storage, TableViewerRow]()
 		{
@@ -177,6 +177,17 @@ namespace TedsContentBrowser::Private
 
 namespace UE::Editor::ContentBrowser
 {
+	FString MakeItemPathKey(TConstArrayView<FString> FolderNames, FStringView ItemName)
+	{
+		TStringBuilder<256> PathKey;
+		for (const FString& FolderName : FolderNames)
+		{
+			PathKey << TEXT('/') << FolderName;
+		}
+		PathKey << TEXT('/') << ItemName;
+		return FString(PathKey);
+	}
+
 	DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose()
 	{
 		return DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "Item", "Label").GeneratePurposeID();

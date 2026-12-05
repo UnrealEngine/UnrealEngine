@@ -34,5 +34,11 @@ struct FContentSourceViewParamsColumn : public FEditorDataStorageColumn
 	UE::Editor::DataStorage::Queries::FConditions NavigableConditions;
 
 	// The tint of the folder icon in the navigation tree, for a navigable row without an FSlateColorColumn
-	FSlateColor FolderColor = FSlateColor::UseForeground();
+	FSlateColor NavigableRowColor = FSlateColor::UseForeground();
+
+	// The root row of the navigation tree. Invalid when the content source has no hierarchy
+	UE::Editor::DataStorage::RowHandle RootRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	// The name of the root row
+	FText RootDisplayName;
 };

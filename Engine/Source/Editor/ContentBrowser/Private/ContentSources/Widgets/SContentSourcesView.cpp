@@ -99,20 +99,26 @@ namespace UE::Editor::ContentBrowser
 							return InSection.AddEntry(
 							FToolMenuEntry::InitToolBarButton(
 								ContentSource->GetName(),
+								// Weak, because the garbage collection frees the generated menu only some time after the Content
+								// Browser closes, and the content source keeps its TEDS observers until it is released
 								FUIAction(
-									FExecuteAction::CreateLambda([ContentSource, Context]()
+									FExecuteAction::CreateLambda([WeakContentSource = ContentSource.ToWeakPtr(), Context]()
 									{
-										if (TSharedPtr<SContentSourcesView> ContextContentSourceWidget = Context->ContentSourcesWidget.Pin())
+										const TSharedPtr<IContentSource> PinnedContentSource = WeakContentSource.Pin();
+										const TSharedPtr<SContentSourcesView> ContextContentSourceWidget = Context->ContentSourcesWidget.Pin();
+										if (ContextContentSourceWidget && PinnedContentSource)
 										{
-											ContextContentSourceWidget->ActivateContentSource(ContentSource);
+											ContextContentSourceWidget->ActivateContentSource(PinnedContentSource.ToSharedRef());
 										}
 									}),
 									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([ContentSource, Context]()
+									FIsActionChecked::CreateLambda([WeakContentSource = ContentSource.ToWeakPtr(), Context]()
 									{
-										if (TSharedPtr<SContentSourcesView> ContextContentSourceWidget = Context->ContentSourcesWidget.Pin())
+										const TSharedPtr<IContentSource> PinnedContentSource = WeakContentSource.Pin();
+										const TSharedPtr<SContentSourcesView> ContextContentSourceWidget = Context->ContentSourcesWidget.Pin();
+										if (ContextContentSourceWidget && PinnedContentSource)
 										{
-											return ContextContentSourceWidget->IsContentSourceActive(ContentSource);
+											return ContextContentSourceWidget->IsContentSourceActive(PinnedContentSource.ToSharedRef());
 										}
 										return false;
 									})),

@@ -684,15 +684,14 @@ namespace UE::Editor::DataStorage
 				Storage->AddColumn(UiRow, FTypedElementRowReferenceColumn{ .Row = InItem });
 				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, UiRow);
 
-				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
-				if (bIsItemExpandedInTree != bExpandNewRows)
-				{
-					// Default to bExpandNewRows if not already
-					TreeView->SetItemExpansion(InItem, bExpandNewRows);
-				}
-				else if (bIsItemExpandedInTree && bExpandNewRows)
+				// A row expanded before its UI row, such as by SetRowExpansion or ExpandWithParents, stays expanded. Others take bExpandNewRows
+				if (TreeView->IsItemExpanded(InItem))
 				{
 					Storage->AddColumns<FExpandedInUITag>(UiRow);
+				}
+				else if (bExpandNewRows)
+				{
+					TreeView->SetItemExpansion(InItem, true);
 				}
 
 				// Reused UI rows are kept up to date by model changes and RefreshConditionalUIRowTags, which also deselect

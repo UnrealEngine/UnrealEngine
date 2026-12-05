@@ -3,6 +3,8 @@
 #include "NavigableContentViewPanels.h"
 
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "SContentSourceNavigationBarPanel.h"
+#include "SContentSourceNavigationTree.h"
 #include "SContentSourceSearchPanel.h"
 #include "SNavigableContentView.h"
 #include "Widgets/SNullWidget.h"
@@ -21,6 +23,18 @@ namespace TedsContentBrowser::Private
 	}
 }
 
+UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFactory::GetNavigationBarPanelPurpose()
+{
+	using namespace UE::Editor::DataStorage;
+	return IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "NavigationBar").GeneratePurposeID();
+}
+
+UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFactory::GetNavigationTreePanelPurpose()
+{
+	using namespace UE::Editor::DataStorage;
+	return IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "NavigationTree").GeneratePurposeID();
+}
+
 UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFactory::GetSearchPanelPurpose()
 {
 	using namespace UE::Editor::DataStorage;
@@ -30,6 +44,12 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFacto
 void UNavigableContentViewPanelFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage;
+	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "NavigationBar",
+		IUiProvider::EPurposeType::UniqueByName,
+		LOCTEXT("NavigationBarPanel_PurposeDescription", "The navigation bar of the view of a content source: the breadcrumb and the editable path")));
+	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "NavigationTree",
+		IUiProvider::EPurposeType::UniqueByName,
+		LOCTEXT("NavigationTreePanel_PurposeDescription", "The navigation tree of the view of a content source")));
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "Search",
 		IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("SearchPanel_PurposeDescription", "The search box of the view of a content source")));
@@ -39,7 +59,49 @@ void UNavigableContentViewPanelFactory::RegisterWidgetConstructors(UE::Editor::D
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	// No row conditions, because a panel shows the view, not a row
+	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewNavigationBarPanelConstructor>(DataStorageUi.FindPurpose(GetNavigationBarPanelPurpose()));
+	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewNavigationTreePanelConstructor>(DataStorageUi.FindPurpose(GetNavigationTreePanelPurpose()));
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewSearchPanelConstructor>(DataStorageUi.FindPurpose(GetSearchPanelPurpose()));
+}
+
+FNavigableContentViewNavigationBarPanelConstructor::FNavigableContentViewNavigationBarPanelConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FNavigableContentViewNavigationBarPanelConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	const TSharedPtr<SNavigableContentView> View = TedsContentBrowser::Private::FindPanelView(*DataStorage, WidgetRow);
+	if (!View)
+	{
+		return SNullWidget::NullWidget;
+	}
+	return SNew(TedsContentBrowser::Private::SContentSourceNavigationBarPanel, View.ToSharedRef());
+}
+
+FNavigableContentViewNavigationTreePanelConstructor::FNavigableContentViewNavigationTreePanelConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FNavigableContentViewNavigationTreePanelConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	const TSharedPtr<SNavigableContentView> View = TedsContentBrowser::Private::FindPanelView(*DataStorage, WidgetRow);
+	if (!View)
+	{
+		return SNullWidget::NullWidget;
+	}
+	return SNew(TedsContentBrowser::Private::SContentSourceNavigationTree, View.ToSharedRef());
 }
 
 FNavigableContentViewSearchPanelConstructor::FNavigableContentViewSearchPanelConstructor()

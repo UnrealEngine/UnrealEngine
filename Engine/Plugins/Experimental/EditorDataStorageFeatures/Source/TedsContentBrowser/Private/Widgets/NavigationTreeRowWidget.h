@@ -2,8 +2,12 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 
 #include "NavigationTreeRowWidget.generated.h"
@@ -25,7 +29,17 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-/** A folder icon and the label of the row. The icon shows open while the row is expanded in the tree */
+/** Column added to the widget row of the navigation tree of SNavigableContentView */
+USTRUCT(meta = (DisplayName = "Navigation Tree Folder Open"))
+struct FNavigationTreeFolderOpenColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	/** Returns true for a row which the tree shows expanded, and for a current folder of the view. In a shared pointer so TEDS can move the column */
+	TSharedPtr<const TFunction<bool(UE::Editor::DataStorage::RowHandle)>> IsFolderOpen;
+};
+
+/** A folder icon and the label of the row. The icon shows open while FNavigationTreeFolderOpenColumn::IsFolderOpen returns true */
 USTRUCT()
 struct FNavigationTreeRowWidgetConstructor : public FSimpleWidgetConstructor
 {

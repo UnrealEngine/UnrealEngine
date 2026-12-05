@@ -3,10 +3,10 @@
 #include "NavigationTreeRowWidget.h"
 
 #include "ContentBrowserItemWidgetFactory.h"
+#include "ContentBrowserItemWidgets.h"
 #include "TedsTableViewerUtils.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
-#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Styling/AppStyle.h"
@@ -61,30 +61,39 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 	}
 
 	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-	const RowHandle ItemUiRow = TableViewerUtils::GetTableViewerRowUiRow(DataStorage, WidgetRow);
+	const RowHandle TableViewerRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
 
-	const FContentSourceViewParamsColumn* ViewParamsColumn =
-		DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow));
-	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground();
-	const TSharedPtr<SWidget> Label = DataStorageUi
-		? TedsContentBrowser::Private::ConstructItemLabelWidget(
+	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerRow);
+	const FNavigationTreeFolderOpenColumn* FolderOpenColumn = DataStorage->GetColumn<FNavigationTreeFolderOpenColumn>(TableViewerRow);
+	const TSharedPtr<const TFunction<bool(RowHandle)>> IsFolderOpen = FolderOpenColumn ? FolderOpenColumn->IsFolderOpen : nullptr;
+	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->NavigableRowColor : FSlateColor::UseForeground();
+	// The root is the All folder of SPathView, with the name which the view gives the root
+	TSharedPtr<SWidget> Label;
+	if (ViewParamsColumn && TargetRow == ViewParamsColumn->RootRow)
+	{
+		Label = SNew(STextBlock).Text(ViewParamsColumn->RootDisplayName);
+	}
+	else if (DataStorageUi)
+	{
+		Label = TedsContentBrowser::Private::ConstructItemLabelWidget(
 			*DataStorage,
 			*DataStorageUi,
 			TargetRow,
 			WidgetRow,
-			TedsContentBrowser::Private::FItemLabelLook{ .Font = FAppStyle::GetFontStyle("NormalFont") })
-		: TSharedPtr<SWidget>();
+			TedsContentBrowser::Private::FItemLabelLook{ .Font = FAppStyle::GetFontStyle("NormalFont") });
+	}
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
-		.Padding(0.f, 0.f, 4.f, 0.f)
+		// The padding of the folder icon of SAssetTreeItem
+		.Padding(0.f, 0.f, 2.f, 0.f)
 		[
 			SNew(SImage)
-			.Image_Lambda([DataStorage, ItemUiRow]()
+			.Image_Lambda([IsFolderOpen, TargetRow]()
 			{
-				return FAppStyle::GetBrush(DataStorage->HasColumns<FExpandedInUITag>(ItemUiRow) ? "Icons.FolderOpen" : "Icons.FolderClosed");
+				return FAppStyle::GetBrush((IsFolderOpen && (*IsFolderOpen)(TargetRow)) ? "Icons.FolderOpen" : "Icons.FolderClosed");
 			})
 			.ColorAndOpacity(TargetRowBinder.BindData(&FSlateColorColumn::Color, FolderColor))
 		]

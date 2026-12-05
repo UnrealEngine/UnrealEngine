@@ -343,7 +343,9 @@ void FVerseContentSource::GetAssetViewInitParams(UE::Editor::ContentBrowser::FTa
 			OutInitParams.Hierarchy->NavigableConditions = VerseContentBrowser::MakeFolderConditions();
 			Tie(OutInitParams.Hierarchy->RootLocationDomain, OutInitParams.Hierarchy->RootLocationKey) = GetVersePathRootMapping();
 			OutInitParams.Hierarchy->TreeTitle = LOCTEXT("DomainsHeader", "Domains");
-			OutInitParams.Hierarchy->FolderColor = FStyleColors::AccentBlue;
+			OutInitParams.Hierarchy->NavigableRowColor = FStyleColors::AccentBlue;
+			OutInitParams.Hierarchy->RootDisplayName = LOCTEXT("DomainsHeader", "Domains");
+			OutInitParams.Hierarchy->NavigableRowsDisplayName = LOCTEXT("ModulesName", "Modules");
 		}
 
 		// Hides the functions, the aliases, the fields with no Verse asset and the generated bases of the classes of assets

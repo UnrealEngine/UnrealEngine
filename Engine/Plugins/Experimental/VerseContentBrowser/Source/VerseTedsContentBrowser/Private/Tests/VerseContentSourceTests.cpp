@@ -438,6 +438,17 @@ void FVerseContentSourceSpec::Define()
 			TestEqual(TEXT("The Name cell sorts"), NameCell.ConstructColumnSorters(Storage, nullptr, FMetaDataView()).Num(), 1);
 		});
 
+		It("NamesTheRootDomainsAndTheFoldersModules", [this]()
+		{
+			if (!TestTrue(TEXT("The Verse paths have a hierarchy"), InitParams.Hierarchy.IsSet()))
+			{
+				return;
+			}
+			// The view shows these names in the navigation tree, the breadcrumb and the Show section of the Settings menu
+			TestEqualSensitive(TEXT("The root"), InitParams.Hierarchy->RootDisplayName.ToString(), FString(TEXT("Domains")));
+			TestEqualSensitive(TEXT("The folders"), InitParams.Hierarchy->NavigableRowsDisplayName.ToString(), FString(TEXT("Modules")));
+		});
+
 		It("StartsInTheGridViewWithItsOwnTiles", [this]()
 		{
 			TestEqual(TEXT("The Grid view first"), InitParams.InitialViewMode, EAssetViewType::Tile);
