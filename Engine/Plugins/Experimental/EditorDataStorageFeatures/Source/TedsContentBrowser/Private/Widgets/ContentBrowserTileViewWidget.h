@@ -55,58 +55,81 @@ public:
 
 	virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 
+	/**
+	 * Returns the height of the name area of a tile: two lines of the name font in the view of a content source, else the height of
+	 * SAssetTileItem::GetNameAreaMaxDesiredHeight
+	 */
+	static float GetNameAreaHeight(bool bIsContentSourceView);
+
 private:
 
 	/** Common data needed for various function */
 	struct FTedsTileViewCommonArguments
 	{
-		UE::Editor::DataStorage::ICoreProvider* DataStorage;
-		UE::Editor::DataStorage::IUiProvider* DataStorageUi;
+		UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi = nullptr;
 		UE::Editor::DataStorage::RowHandle TargetRow;
 		UE::Editor::DataStorage::RowHandle WidgetRow;
 		UE::Editor::DataStorage::RowHandle ParentWidgetRowHandle;
-		bool bIsAsset;
+		bool bIsAsset = false;
+		/** True if the tile shows the type line of its row. A folder with a type line has the background and the shadow of an asset */
+		bool bShowsTypeLine = false;
 		TSharedPtr<SWidget> ThumbnailWidget;
-		// Weak, because the widgets of the tile hold these arguments
+		/** The tile, by a weak pointer, because the lambdas of the tile keep a copy of these arguments */
 		TWeakPtr<SWidget> TileItem;
 	};
 
+	/** Returns the content of the tile of TargetRow, in the asset layout or the folder layout */
+	static TSharedRef<SWidget> MakeTileContent(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		bool bIsAsset,
+		const TWeakPtr<SWidget>& TileItem);
+
+	/** Returns true if the mouse is over the tile */
+	static bool IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments);
+
+	/** Returns true if the tile is selected */
+	static bool IsTileSelected(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments);
+
+	/**
+	 * Returns true if the widget with the keyboard focus holds the tile, such as the list view, which gives a selected tile the active
+	 * selection color, as STableRow. A widget with the focus inside the tile, such as a text box, gives false
+	 */
+	static bool IsTileListFocused(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments);
+
 	/** Get the folder shadow image */
-	const FSlateBrush* GetFolderBackgroundShadowImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static const FSlateBrush* GetFolderBackgroundShadowImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Get the folder image slot border */
-	const FSlateBrush* GetFolderSlotBorder(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static const FSlateBrush* GetFolderSlotBorder(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Get the asset thumbnail border to use */
-	const FSlateBrush* GetAssetThumbnailBorderOverride(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static const FSlateBrush* GetAssetThumbnailBorderOverride(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Get the name are background image */
-	const FSlateBrush* GetNameAreaBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static const FSlateBrush* GetNameAreaBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Get the font to use for the thumbnail label */
-	FSlateFontInfo GetThumbnailFont() const;
+	static FSlateFontInfo GetThumbnailFont();
 
 	/** Get the name area text color */
 	static FSlateColor GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
-	/** Returns true while the mouse is over the tile */
-	static bool IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments);
-
-	/** Get the maximum height for the name area */
-	FOptionalSize GetNameAreaMaxDesiredHeight() const;
-
 	/** Gets the visibility of the asset class label in thumbnails */
-	EVisibility GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static EVisibility GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Gets the color and opacity of the asset class type */
-	FSlateColor GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static FSlateColor GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Gets the background image for folders */
-	const FSlateBrush* GetFolderBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
+	static const FSlateBrush* GetFolderBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments);
 
 	/** Create the thumbnail widget through TEDS */
-	TSharedPtr<SWidget> CreateThumbnailWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutThumbnailWidgetRowHandle) const;
+	static TSharedPtr<SWidget> CreateThumbnailWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutThumbnailWidgetRowHandle);
 
 	/** Create the item type widget through TEDS */
-	TSharedPtr<SWidget> CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle) const;
+	static TSharedPtr<SWidget> CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle);
 };

@@ -11,6 +11,7 @@
 #include "Delegates/Delegate.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
+#include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 #include "Styling/SlateColor.h"
@@ -61,6 +62,15 @@ namespace UE::Editor::ContentBrowser
 			// The TEDS column type shown in this column. Its cell constructor in CellWidgetPurpose makes the cell, and gives the sort and
 			// the search of the column
 			TWeakObjectPtr<const UScriptStruct> Type;
+
+			// Hides the column in the Column view until the user shows it
+			bool bHiddenInColumnView = false;
+
+			// Hides the column in the List view until the user shows it
+			bool bHiddenInListView = false;
+
+			// If false, the column is always visible and cannot be hidden
+			bool bCanBeHidden = true;
 		};
 
 		// The defaulted members copy the deprecated members with no deprecation warning
@@ -85,8 +95,8 @@ namespace UE::Editor::ContentBrowser
 		UE_DEPRECATED(6.0, "Use ColumnParams.")
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 
-		// The columns of the List view, in the order they show. Unless NameColumn specifies a column, the first column of this array
-		// is considered the Name Column
+		// The columns of both the List and Column Views, in the order they will show. Unless NameColumn specifies a column, the first
+		// column of this array is considered the Name Column
 		UE_INTERNAL TArray<FColumnParams> ColumnParams;
 
 		// The column which gives the name of each row. The view shows this name in the breadcrumb, and sorts the rows and the
@@ -95,15 +105,24 @@ namespace UE::Editor::ContentBrowser
 		// searcher, and a sorter which puts the navigable rows first
 		UE_INTERNAL TWeakObjectPtr<const UScriptStruct> NameColumn;
 
-		// The widget purpose used by the List view to display the widgets in the cells
+		// The widget purpose used by the List and the Column views to display the widgets in the cells
 		DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
 
-		// The widget purpose used by the Tile view to display the tile of each row. The default purpose, ContentBrowser.TileLabel,
+		// The widget purpose used by the Grid view to display the tile of each row. The default purpose, ContentBrowser.TileLabel,
 		// makes the whole tile, not only its label
 		UE_INTERNAL DataStorage::IUiProvider::FPurposeID TileWidgetPurpose = DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "TileLabel", NAME_None).GeneratePurposeID();
 
 		// The table view type to use, currently only supports list and tile
+		UE_DEPRECATED(6.0, "Use InitialViewMode.")
 		ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;
+
+		// The initial view mode of the table viewer
+		UE_INTERNAL EAssetViewType::Type InitialViewMode = EAssetViewType::Column;
+
+		// Shows the menu of the view settings (view type, thumbnail sizes), and turns on what they control: Ctrl+wheel zoom, the
+		// thumbnail size of the rows of the List and the Column views and their row tooltips. The view saves its view type and sizes
+		// only with it
+		UE_INTERNAL bool bShowViewSettings = false;
 
 		// The navigation tree shown beside the table viewer. The table viewer is flat when this is unset
 		TOptional<FHierarchyParams> Hierarchy;

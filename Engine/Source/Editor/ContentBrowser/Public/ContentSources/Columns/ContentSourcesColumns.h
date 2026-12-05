@@ -16,6 +16,9 @@ struct FContentSourceColumn : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	
 	TWeakPtr<UE::Editor::ContentBrowser::IContentSource> ContentSource;
+
+	// The instance name of the Content Browser which shows the widget, such as ContentBrowserTab1. None outside a Content Browser
+	UE_INTERNAL FName ContentBrowserName;
 };
 
 /**

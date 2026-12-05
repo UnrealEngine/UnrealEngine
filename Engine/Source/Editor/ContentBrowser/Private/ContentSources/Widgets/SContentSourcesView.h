@@ -44,6 +44,9 @@ namespace UE::Editor::ContentBrowser
 		SLATE_EVENT(FOnLegacyContentSourceEnabled, OnLegacyContentSourceEnabled)
 		SLATE_EVENT(FOnLegacyContentSourceDisabled, OnLegacyContentSourceDisabled)
 			
+		// The instance name of the Content Browser which shows this widget, such as ContentBrowserTab1
+		SLATE_ARGUMENT(FName, ContentBrowserName)
+
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs);

@@ -396,6 +396,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 			.LegacyContentSource(LegacyContentSource)
 			.OnLegacyContentSourceEnabled(this, &SContentBrowser::OnLegacyContentSourceEnabled)
 			.OnLegacyContentSourceDisabled(this, &SContentBrowser::OnLegacyContentSourceDisabled)
+			.ContentBrowserName(InstanceName)
 		
 	];
 

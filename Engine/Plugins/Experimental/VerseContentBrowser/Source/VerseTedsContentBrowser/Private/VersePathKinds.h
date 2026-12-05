@@ -6,30 +6,15 @@
 #include "DataStorage/Queries/Conditions.h"
 #include "Internationalization/Text.h"
 #include "TedsVersePathRegistry.h"
+#include "VerseSyntax.h"
 
 namespace VerseContentBrowser
 {
-	/** Returns the display text of the kind of a shown Verse path row, e.g. "module" */
+	/** Returns the word of the kind of a shown Verse path row in Verse code, e.g. "module" */
 	inline FText GetVersePathKindText(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
 	{
-		using namespace UE::Editor::DataStorage;
-
-		switch (GetVersePathKind(DataStorage, Row).GetValueOr(EVersePathKind::Undetermined))
-		{
-		case EVersePathKind::Domain:
-			return NSLOCTEXT("VerseContentBrowser", "DomainKind", "domain");
-		case EVersePathKind::Module:
-			return NSLOCTEXT("VerseContentBrowser", "ModuleKind", "module");
-		case EVersePathKind::Interface:
-			return NSLOCTEXT("VerseContentBrowser", "InterfaceKind", "interface");
-		case EVersePathKind::Field:
-			return HasVersePathFlag(DataStorage, Row, EVersePathFlag::Var).GetValueOr(false)
-				? NSLOCTEXT("VerseContentBrowser", "VariableKind", "variable")
-				: NSLOCTEXT("VerseContentBrowser", "ConstantKind", "constant");
-		default:
-			// A struct registers as a class, and the Verse content source shows no other kind
-			return NSLOCTEXT("VerseContentBrowser", "ClassKind", "class");
-		}
+		// A Verse word, which no culture translates
+		return FText::AsCultureInvariant(Syntax::GetKindWord(Syntax::FindShownKind(DataStorage, Row)));
 	}
 
 	/** Returns the name of a Verse path row, or an empty string for a row which is not a Verse path row */

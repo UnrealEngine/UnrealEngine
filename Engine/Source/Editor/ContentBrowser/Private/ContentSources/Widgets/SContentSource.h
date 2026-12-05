@@ -19,6 +19,9 @@ namespace UE::Editor::ContentBrowser
 	public:
 		SLATE_BEGIN_ARGS(SContentSource) {}
 		
+		// The instance name of the Content Browser which shows this widget, such as ContentBrowserTab1
+		SLATE_ARGUMENT(FName, ContentBrowserName)
+
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs);
@@ -30,6 +33,8 @@ namespace UE::Editor::ContentBrowser
 	private:
 		// The currently active content source
 		TSharedPtr<IContentSource> ContentSource;
+		// The instance name of the Content Browser which shows this widget
+		FName ContentBrowserName;
 		DataStorage::ICoreProvider* DataStorage = nullptr; 
 		DataStorage::IUiProvider* DataStorageUi = nullptr;
 	};

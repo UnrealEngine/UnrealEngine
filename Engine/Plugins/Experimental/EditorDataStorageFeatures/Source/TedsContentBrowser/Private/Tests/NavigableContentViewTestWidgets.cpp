@@ -16,6 +16,20 @@ namespace TedsContentBrowser::Tests::Private
 		return Storage.HasColumns<FFolderTag>(Row);
 	}
 
+	static FString ReadTestPath(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RelationTypeHandle Relation = Storage.FindRelationType(TestRelationName);
+		FString Path;
+		// The root has no parent, and no part of the path
+		for (RowHandle Current = Row; Storage.IsRowAvailable(Storage.GetRelationObject(Relation, Current)); Current = Storage.GetRelationObject(Relation, Current))
+		{
+			Path = TEXT("/") + FContentBrowserItemLabelWidgetConstructor::ReadLabel(Storage, Current) + Path;
+		}
+		return Path;
+	}
+
 	static FString ReadTestType(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
 	{
 		return IsTestFolder(Storage, Row) ? TEXT("folder") : TEXT("item");
@@ -77,6 +91,14 @@ FNavigableContentViewTestCellWidgetConstructor::FNavigableContentViewTestCellWid
 {
 }
 
+TAttribute<FText> FNavigableContentViewTestCellWidgetConstructor::MakeCellText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow) const
+{
+	return TAttribute<FText>::CreateLambda([ReadCellText = ReadCellText, DataStorage, TargetRow]()
+	{
+		return FText::FromString(ReadCellText(*DataStorage, TargetRow));
+	});
+}
+
 TSharedPtr<SWidget> FNavigableContentViewTestCellWidgetConstructor::CreateWidget(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
@@ -84,10 +106,7 @@ TSharedPtr<SWidget> FNavigableContentViewTestCellWidgetConstructor::CreateWidget
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	return UE::Editor::ContentBrowser::MakeTextCellWidget(TAttribute<FText>::CreateLambda([ReadCellText = ReadCellText, DataStorage, TargetRow]()
-	{
-		return FText::FromString(ReadCellText(*DataStorage, TargetRow));
-	}));
+	return UE::Editor::ContentBrowser::MakeTextCellWidget(MakeCellText(DataStorage, TargetRow));
 }
 
 const UE::Editor::DataStorage::Queries::FConditions* FNavigableContentViewTestCellWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
@@ -116,8 +135,29 @@ FNavigableContentViewTestNameCellWidgetConstructor::FNavigableContentViewTestNam
 {
 }
 
+TSharedPtr<SWidget> FNavigableContentViewTestNameCellWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return UE::Editor::ContentBrowser::MakeNameCellWidget(
+		DataStorage,
+		DataStorageUi,
+		TargetRow,
+		WidgetRow,
+		TedsContentBrowser::Tests::Private::IsTestFolder(*DataStorage, TargetRow),
+		MakeCellText(DataStorage, TargetRow));
+}
+
 FNavigableContentViewTestTypeCellWidgetConstructor::FNavigableContentViewTestTypeCellWidgetConstructor()
 	: FNavigableContentViewTestCellWidgetConstructor(StaticStruct(), FNavigableContentViewTestTypeColumnDummyTag::StaticStruct(), &TedsContentBrowser::Tests::Private::ReadTestType)
+{
+}
+
+FNavigableContentViewTestPathCellWidgetConstructor::FNavigableContentViewTestPathCellWidgetConstructor()
+	: FNavigableContentViewTestCellWidgetConstructor(StaticStruct(), FNavigableContentViewTestPathColumnDummyTag::StaticStruct(), &TedsContentBrowser::Tests::Private::ReadTestPath)
 {
 }
 
@@ -144,5 +184,6 @@ namespace TedsContentBrowser::Tests
 		const RowHandle CellPurposeRow = StorageUi.FindPurpose(GetTestCellPurpose());
 		StorageUi.RegisterWidgetFactory<FNavigableContentViewTestNameCellWidgetConstructor>(CellPurposeRow, Queries::TColumn<FNavigableContentViewTestNameColumnDummyTag>());
 		StorageUi.RegisterWidgetFactory<FNavigableContentViewTestTypeCellWidgetConstructor>(CellPurposeRow, Queries::TColumn<FNavigableContentViewTestTypeColumnDummyTag>());
+		StorageUi.RegisterWidgetFactory<FNavigableContentViewTestPathCellWidgetConstructor>(CellPurposeRow, Queries::TColumn<FNavigableContentViewTestPathColumnDummyTag>());
 	}
 }

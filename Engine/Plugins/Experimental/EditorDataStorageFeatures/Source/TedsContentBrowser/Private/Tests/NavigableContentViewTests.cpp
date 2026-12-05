@@ -30,8 +30,10 @@
 #include "QueryStack/RowSearchNode.h"
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
 #include "Widgets/ContentSourceSearch.h"
+#include "Widgets/NavigableContentViewSettings.h"
 #include "Widgets/SNavigableContentView.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 namespace TedsContentBrowser::Tests
 {
@@ -163,7 +165,8 @@ namespace TedsContentBrowser::Tests
 
 		// Returns a view of the rows of the fixture with a navigation tree, as a content source with a hierarchy builds it
 		TSharedRef<SNavigableContentView> MakeView(
-			ETableViewMode::Type TableViewMode = ETableViewMode::Tile,
+			EAssetViewType::Type InitialViewType = EAssetViewType::Tile,
+			FName SettingsName = NAME_None,
 			TSharedPtr<FFixtureContentSource> ContentSource = nullptr) const
 		{
 			Queries::FConditions NavigableConditions = Queries::TColumn<FFolderTag>();
@@ -185,7 +188,9 @@ namespace TedsContentBrowser::Tests
 			// Without a navigation tree, the query alone limits the rows to those of the fixture
 			return SNew(SNavigableContentView)
 				.Storage(&Storage)
-				.TableViewMode(TableViewMode)
+				.InitialViewType(InitialViewType)
+				.ShowViewSettings(true)
+				.SettingsName(SettingsName)
 				.Columns(Columns)
 				.NameColumn(NameColumn)
 				.CellWidgetPurpose(GetTestCellPurpose())
@@ -197,10 +202,11 @@ namespace TedsContentBrowser::Tests
 				.ContentSource(ContentSource.IsValid() ? ContentSource.ToSharedRef() : MakeShared<FFixtureContentSource>());
 		}
 
-		// The columns of the views of MakeView, unless a test sets them
+		// The columns of the views of MakeView, as those of the Verse content source, unless a test sets them
 		TArray<UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams> Columns = {
-			{ FNavigableContentViewTestNameColumnDummyTag::StaticStruct() },
-			{ FNavigableContentViewTestTypeColumnDummyTag::StaticStruct() } };
+			{ .Type = FNavigableContentViewTestNameColumnDummyTag::StaticStruct(), .bCanBeHidden = false },
+			{ FNavigableContentViewTestTypeColumnDummyTag::StaticStruct() },
+			{ .Type = FNavigableContentViewTestPathColumnDummyTag::StaticStruct(), .bHiddenInListView = true } };
 
 		// The NameColumn of the views of MakeView. Unset uses the first column of Columns
 		TWeakObjectPtr<const UScriptStruct> NameColumn;
@@ -252,6 +258,9 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 	UE::Editor::DataStorage::IUiProvider* StorageUi = nullptr;
 	TUniquePtr<TedsContentBrowser::Tests::FContentViewFixture> Fixture;
 
+	// The settings name of a test which saves view settings. AfterEach removes them
+	FName SavedSettingsName;
+
 	// Returns the current row of the view, or an invalid row while it has none
 	static UE::Editor::DataStorage::RowHandle GetCurrentRow(const SNavigableContentView& View)
 	{
@@ -294,6 +303,94 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 		return ShownRows;
 	}
 
+	// Returns a new settings name for a test which saves view settings, and keeps it in SavedSettingsName for AfterEach. Each run
+	// has its own name, so the settings of a run which stopped before AfterEach do not reach the next run
+	FName MakeSavedSettingsName()
+	{
+		SavedSettingsName = FName(*FString::Printf(TEXT("NavigableContentViewTest%s"), *FGuid::NewGuid().ToString()));
+		return SavedSettingsName;
+	}
+
+	// Removes the settings which a view saved under SettingsName
+	void RemoveViewSettings(FName SettingsName) const
+	{
+		UNavigableContentViewSettings* Settings = UNavigableContentViewSettings::Get();
+		Settings->Views.Remove(SettingsName);
+		Settings->SaveConfig();
+	}
+
+	// Returns the header row of the List or the Column view of View
+	static TSharedPtr<SHeaderRow> FindHeaderRow(const SNavigableContentView& View)
+	{
+		TSharedPtr<SHeaderRow> HeaderRow;
+		VisitVisibleWidgets(View.TableViewer ? View.TableViewer->AsWidget() : TSharedPtr<SWidget>(), [&HeaderRow](const TSharedRef<SWidget>& Child)
+		{
+			if (Child->GetType() == FName("SHeaderRow"))
+			{
+				HeaderRow = StaticCastSharedRef<SHeaderRow>(Child);
+			}
+		});
+		return HeaderRow;
+	}
+
+	// Sorts the List or the Column view of View on the column, as a click on its header does. Returns false without the column
+	static bool ClickHeader(const SNavigableContentView& View, FName ColumnId, EColumnSortMode::Type Direction)
+	{
+		const TSharedPtr<SHeaderRow> HeaderRow = FindHeaderRow(View);
+		if (!HeaderRow)
+		{
+			return false;
+		}
+		for (const SHeaderRow::FColumn& Column : HeaderRow->GetColumns())
+		{
+			if (Column.ColumnId == ColumnId)
+			{
+				return Column.OnSortModeChanged.ExecuteIfBound(EColumnSortPriority::Primary, ColumnId, Direction);
+			}
+		}
+		return false;
+	}
+
+	// Returns the sorts of the header of the List or the Column view of View, such as "Type Descending", and whether each shows its
+	// arrow, as "Type Descending arrow"
+	static TArray<FString> GetHeaderSortTexts(const SNavigableContentView& View)
+	{
+		TArray<FString> Texts;
+		const TSharedPtr<SHeaderRow> HeaderRow = FindHeaderRow(View);
+		if (!HeaderRow)
+		{
+			return Texts;
+		}
+		for (const SHeaderRow::FColumn& Column : HeaderRow->GetColumns())
+		{
+			const EColumnSortMode::Type Mode = Column.SortMode.Get();
+			if (Mode != EColumnSortMode::None)
+			{
+				// The header shows the arrow of a sort only while the column says it was sorted by the user
+				const bool bShowsArrow = Column.IsManuallySorted.IsSet() && Column.IsManuallySorted.Get();
+				Texts.Add(FString::Printf(TEXT("%s %s%s"),
+					*Column.ColumnId.ToString(),
+					Mode == EColumnSortMode::Descending ? TEXT("Descending") : TEXT("Ascending"),
+					bShowsArrow ? TEXT(" arrow") : TEXT("")));
+			}
+		}
+		return Texts;
+	}
+
+	static void VisitVisibleWidgets(const TSharedPtr<SWidget>& Widget, const TFunctionRef<void(const TSharedRef<SWidget>&)> Callback)
+	{
+		if (!Widget || !Widget->GetVisibility().IsVisible())
+		{
+			return;
+		}
+		Callback(Widget.ToSharedRef());
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+		{
+			VisitVisibleWidgets(Children->GetChildAt(Index), Callback);
+		}
+	}
+
 END_DEFINE_SPEC(FNavigableContentViewSpec)
 
 void FNavigableContentViewSpec::Define()
@@ -313,6 +410,127 @@ void FNavigableContentViewSpec::Define()
 	AfterEach([this]()
 	{
 		Fixture.Reset();
+		if (!SavedSettingsName.IsNone())
+		{
+			RemoveViewSettings(SavedSettingsName);
+			SavedSettingsName = NAME_None;
+		}
+	});
+
+	Describe("ViewTypes", [this]()
+	{
+		It("ShowsTheColumnsOfTheContentSourceInTheirOrder", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column);
+			const TSharedPtr<SHeaderRow> HeaderRow = FindHeaderRow(*View);
+			if (!TestNotNull(TEXT("The header row of the Column view"), HeaderRow.Get()))
+			{
+				return;
+			}
+			TArray<FName> ColumnNames;
+			for (const SHeaderRow::FColumn& Column : HeaderRow->GetColumns())
+			{
+				ColumnNames.Add(Column.ColumnId);
+			}
+			TestEqual(TEXT("The columns of the Column view"), ColumnNames, TArray<FName>({ "Name", "Type", "Path" }));
+		});
+
+		It("KeepsTheSortOfTheHeadersAcrossTheListAndTheColumnViews", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column);
+			TestTrue(TEXT("The Type header of the Column view sorts"), ClickHeader(*View, "Type", EColumnSortMode::Descending));
+			TestEqual(TEXT("The sort of the Column view"), GetHeaderSortTexts(*View), TArray<FString>({ TEXT("Type Descending arrow") }));
+
+			// The Content Browser keeps the sort of its list, as its sort manager outlives the list of each view type
+			View->SetViewType(EAssetViewType::List);
+			TestEqual(TEXT("The sort of the List view, with its arrow"), GetHeaderSortTexts(*View), TArray<FString>({ TEXT("Type Descending arrow") }));
+			TestTrue(TEXT("The Name header of the List view sorts"), ClickHeader(*View, "Name", EColumnSortMode::Ascending));
+			View->SetViewType(EAssetViewType::Column);
+			TestEqual(TEXT("The new sort of the List view in the Column view"), GetHeaderSortTexts(*View), TArray<FString>({ TEXT("Name Ascending arrow") }));
+
+			View->SetViewType(EAssetViewType::Tile);
+			View->SetViewType(EAssetViewType::List);
+			TestEqual(TEXT("The sort after the Grid view"), GetHeaderSortTexts(*View), TArray<FString>({ TEXT("Name Ascending arrow") }));
+		});
+
+		It("ReversesTheGridWithTheDescendingSortOnly", [this]()
+		{
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile);
+			View->SetSortGridDescending(true);
+			UpdateShownRows(*View);
+			// As SAssetView, the descending sort reverses the whole order, so the folders go last
+			TestEqual(TEXT("The rows of the Grid view in descending order"), GetShownRows(*View), TArray<RowHandle>({ Beet, Apple, Fruits }));
+
+			// The List and the Column views sort by their headers
+			View->SetViewType(EAssetViewType::Column);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the Column view by name"), GetShownRows(*View), TArray<RowHandle>({ Fruits, Apple, Beet }));
+		});
+	});
+
+	Describe("SavedSettings", [this]()
+	{
+		It("LoadsTheSavedViewTypeAndThumbnailSizes", [this]()
+		{
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				View->SetThumbnailSize(EThumbnailSize::Small);
+				View->ZoomThumbnails(1, /*bIsShiftDown=*/ false);
+				View->SetViewType(EAssetViewType::List);
+				View->SetThumbnailSize(EThumbnailSize::XLarge);
+			}
+
+			const TSharedRef<SNavigableContentView> RestoredView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestEqual(TEXT("The saved view type"), RestoredView->GetViewType(), EAssetViewType::List);
+			TestEqual(TEXT("The saved size of List"), RestoredView->GetThumbnailSize(), EThumbnailSize::XLarge);
+			RestoredView->SetViewType(EAssetViewType::Tile);
+			TestEqual(TEXT("The saved size of Grid"), RestoredView->GetThumbnailSize(), EThumbnailSize::Small);
+			TestEqual(TEXT("The saved zoom of Grid"), RestoredView->GetThumbnailSizeValue(), 80.f + 0.4f * 16.f, 0.01f);
+
+			const TSharedRef<SNavigableContentView> UnsavedView = Fixture->MakeView(EAssetViewType::Tile);
+			TestEqual(TEXT("A view without a settings name keeps its initial view type"), UnsavedView->GetViewType(), EAssetViewType::Tile);
+		});
+
+		It("IgnoresTheSettingsOfAnotherVersion", [this]()
+		{
+			// Settings with no version, or from a newer editor, which this view cannot read
+			const FName SettingsName = MakeSavedSettingsName();
+			FNavigableContentViewSavedSettings Saved;
+			Saved.Version = FNavigableContentViewSavedSettings::CurrentVersion + 1;
+			Saved.ViewType = EAssetViewType::List;
+			UNavigableContentViewSettings::Get()->Views.Add(SettingsName, Saved);
+			TestEqual(TEXT("The initial view type"), Fixture->MakeView(EAssetViewType::Tile, SettingsName)->GetViewType(), EAssetViewType::Tile);
+
+			// The view saves its own settings over them
+			Saved.Version = 0;
+			UNavigableContentViewSettings::Get()->Views.Add(SettingsName, Saved);
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				TestEqual(TEXT("The initial view type for settings with no version"), View->GetViewType(), EAssetViewType::Tile);
+				View->SetViewType(EAssetViewType::Column);
+			}
+			const FNavigableContentViewSavedSettings* NewSaved = UNavigableContentViewSettings::Get()->Views.Find(SettingsName);
+			TestTrue(TEXT("The settings of the current version"), NewSaved && NewSaved->Version == FNavigableContentViewSavedSettings::CurrentVersion);
+		});
+
+		It("KeepsTheSearchTextForTheNextViewOfTheSession", [this]()
+		{
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				View->Search->SetSearchText(FText::FromString(TEXT("apple")));
+			}
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestEqualSensitive(TEXT("The search text of the last view"), NextView->Search->GetSearchText().ToString(), FString(TEXT("apple")));
+			const TSharedRef<SNavigableContentView> UnsavedView = Fixture->MakeView(EAssetViewType::Tile);
+			TestTrue(TEXT("No search text for a view without a settings name"), UnsavedView->Search->GetSearchText().IsEmpty());
+		});
 	});
 
 	Describe("Names", [this]()
@@ -349,7 +567,7 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			Fixture->bHasNavigationTree = false;
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile);
 			// The root is a folder with an empty name, so it comes first
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The rows by name"), GetShownRows(*View), TArray<RowHandle>({ Fixture->Root, Apple, Beet }));
@@ -433,7 +651,7 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			View->Search->SetSearchText(FText::FromString(TEXT("Apple")));
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The row which matches the search"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
@@ -578,7 +796,7 @@ void FNavigableContentViewSpec::Define()
 		It("TellsItsPanelsWhenTheContentSourceChangesItsItems", [this]()
 		{
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			TArray<RowHandle> BroadcastRows;
 			View->OnItemsChanged.AddLambda([&BroadcastRows](TConstArrayView<RowHandle> ChangedItems)
@@ -594,7 +812,7 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The rows by name"), GetShownRows(*View), TArray<RowHandle>({ Apple, Beet }));
 
@@ -612,7 +830,7 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			Fixture->AddItem(TEXT("Hidden"), Fixture->Root);
 			Fixture->HiddenLabels.Add(TEXT("Hidden"));
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile);
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The shown rows"), GetShownRows(*View), TArray<RowHandle>({ Fruits, Apple }));
 		});
@@ -622,7 +840,7 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::Tile, ContentSource);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			const FWidgetDoubleClickedColumn* DoubleClicked = Storage->GetColumn<FWidgetDoubleClickedColumn>(View->TableViewer->GetWidgetRowHandle());
 			if (!DoubleClicked || !DoubleClicked->OnMouseButtonDoubleClick)
 			{
@@ -640,7 +858,7 @@ void FNavigableContentViewSpec::Define()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
-			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(ETableViewMode::List, ContentSource);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
 			TestFalse(TEXT("No menu while the content source adds no entry"), View->MakeItemContextMenu({ Apple }).IsValid());
 			TestEqual(TEXT("The content source gets the selected rows"), ContentSource->MenuRows, TArray<RowHandle>({ Apple }));
 			ContentSource->bFillsContextMenu = true;

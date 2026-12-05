@@ -2,12 +2,17 @@
 
 #include "VerseAssetUtils.h"
 
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsVersePathAccess.h"
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
+#include "VersePathKinds.h"
 
 namespace VerseContentBrowser::Private
 {
@@ -99,6 +104,80 @@ FAssetData VerseContentBrowser::FindVerseAssetData(
 	return AssetDataColumn ? AssetDataColumn->AssetData : FAssetData();
 }
 
+namespace VerseContentBrowser::Private
+{
+	/** The most type info rows which FindVerseTypeRow walks up from the class of a value object to a class with a Verse path */
+	constexpr int32 MaxTypeInfoDepth = 64;
+
+	/** The most Verse super classes which FindShownClassRow walks up, so a cycle of the super class relation ends the walk */
+	constexpr int32 MaxSuperClassDepth = 64;
+
+	/** Returns the Verse path row of the class of a TedsTypeInfo row, or InvalidRowHandle for a class with no Verse path */
+	static UE::Editor::DataStorage::RowHandle FindTypeInfoVersePathRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle TypeInfoRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const FTypeInfoVersePathColumn* VersePathColumn = Storage.GetColumn<FTypeInfoVersePathColumn>(TypeInfoRow);
+		const FString VersePath = VersePathColumn ? VersePathColumn->VersePath.ToString() : FString();
+		if (VersePath.IsEmpty())
+		{
+			return InvalidRowHandle;
+		}
+		const RowHandle VersePathRow = Storage.LookupMappedRow(GetVersePathRootMapping().Key, FMapKey(NormalizeVersePathForLookup(VersePath)));
+		return Storage.IsRowAvailable(VersePathRow) ? VersePathRow : InvalidRowHandle;
+	}
+
+	/** Returns the TedsTypeInfo row of the super class of the class of TypeInfoRow, or InvalidRowHandle for a class with no super class */
+	static UE::Editor::DataStorage::RowHandle FindSuperClassTypeInfoRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RelationTypeHandle TypeInheritsFromRelation,
+		UE::Editor::DataStorage::RowHandle TypeInfoRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		// The relation also links a class to each interface which it implements, so only the parent with no interface tag is the super class
+		RowHandle SuperClassRow = InvalidRowHandle;
+		Storage.ForEachRelationObject(TypeInheritsFromRelation, TypeInfoRow, [&Storage, &SuperClassRow](RowHandle ParentRow)
+		{
+			if (SuperClassRow == InvalidRowHandle && !Storage.HasColumns<FTypeInfoInterfaceTag>(ParentRow))
+			{
+				SuperClassRow = ParentRow;
+			}
+		});
+		return SuperClassRow;
+	}
+
+	/** Returns the first of ClassRow and its super classes which IsShownVersePathRow shows, else InvalidRowHandle */
+	static UE::Editor::DataStorage::RowHandle FindShownClassRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ClassRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		for (int32 Depth = 0; Storage.IsRowAvailable(ClassRow) && Depth < MaxSuperClassDepth; ++Depth)
+		{
+			if (IsShownVersePathRow(Storage, ClassRow))
+			{
+				return ClassRow;
+			}
+			ClassRow = GetVersePathSuperClassRow(Storage, ClassRow).GetValueOr(FTedsRowHandle{});
+		}
+		return InvalidRowHandle;
+	}
+} // namespace VerseContentBrowser::Private
+
+FSlateColor VerseContentBrowser::FindVerseAssetColor(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	const FAssetData AssetData = FindVerseAssetData(Storage, VersePathRow);
+	const UAssetDefinitionRegistry* Registry = AssetData.IsValid() ? UAssetDefinitionRegistry::Get() : nullptr;
+	const UAssetDefinition* AssetDefinition = Registry ? Registry->GetAssetDefinitionForAsset(AssetData) : nullptr;
+	return AssetDefinition ? FSlateColor(AssetDefinition->GetAssetColor()) : FSlateColor::UseForeground();
+}
+
 bool VerseContentBrowser::IsShownVersePathRow(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
 {
 	using namespace UE::Editor::DataStorage;
@@ -137,4 +216,68 @@ bool VerseContentBrowser::IsShownVersePathRow(const UE::Editor::DataStorage::ICo
 	}
 	const RowHandle SuperClassRow = GetVersePathSuperClassRow(Storage, Row).GetValueOr(FTedsRowHandle{});
 	return Storage.IsRowAvailable(SuperClassRow) && Private::FindTypeAssetRow(Storage, SuperClassRow) == AssetRow;
+}
+
+UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseTypeRow(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const EVersePathKind Kind = GetVersePathKind(Storage, VersePathRow).GetValueOr(EVersePathKind::Undetermined);
+	if (Kind == EVersePathKind::Class || Kind == EVersePathKind::Interface)
+	{
+		return Private::FindShownClassRow(Storage, GetVersePathSuperClassRow(Storage, VersePathRow).GetValueOr(FTedsRowHandle{}));
+	}
+	if (Kind != EVersePathKind::Field)
+	{
+		return InvalidRowHandle;
+	}
+
+	// The registry keeps no type for a field, so the type is the Verse class of its value object, found through the type info row of
+	// the value row. Each step reads TEDS data only, because the Type column sorts on worker threads. A class made for one asset is
+	// not shown, so the walk up the super classes reaches the asset type, such as texture
+	const RelationTypeHandle FieldValueOfRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(Storage);
+	const RelationTypeHandle TypeInheritsFromRelation = Storage.FindRelationType(UE::Editor::DataStorage::TypeInfo::TypeInheritsFromRelationName);
+	if (!Storage.IsValidRelationType(FieldValueOfRelation) || !Storage.IsValidRelationType(TypeInheritsFromRelation))
+	{
+		return InvalidRowHandle;
+	}
+	// During a recompile a field can have an old and a new value for a moment, so the type can come from the new value while
+	// FindFieldAssetRow gives the asset of the old one. The old value goes with its object, and the type and the asset match again
+	RowHandle TypeInfoRow = InvalidRowHandle;
+	Storage.ForEachRelationSubject(FieldValueOfRelation, VersePathRow, [&Storage, TypeInheritsFromRelation, &TypeInfoRow](RowHandle ValueRow)
+	{
+		const RowHandle ValueTypeInfoRow = Storage.GetRelationObject(TypeInheritsFromRelation, ValueRow);
+		if (Storage.IsRowAvailable(ValueTypeInfoRow))
+		{
+			TypeInfoRow = ValueTypeInfoRow;
+		}
+	});
+	// A class with no Verse path, such as a native class, gives the Verse path of its first super class with one
+	RowHandle ClassRow = InvalidRowHandle;
+	for (int32 Depth = 0; Storage.IsRowAvailable(TypeInfoRow) && Depth < Private::MaxTypeInfoDepth; ++Depth)
+	{
+		ClassRow = Private::FindTypeInfoVersePathRow(Storage, TypeInfoRow);
+		if (Storage.IsRowAvailable(ClassRow))
+		{
+			break;
+		}
+		TypeInfoRow = Private::FindSuperClassTypeInfoRow(Storage, TypeInheritsFromRelation, TypeInfoRow);
+	}
+	return Private::FindShownClassRow(Storage, ClassRow);
+}
+
+FText VerseContentBrowser::GetVersePathTypeText(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (const TValueOrError<FName, UE::UnifiedError::FError> TypeName = GetVersePathName(Storage, FindVerseTypeRow(Storage, VersePathRow));
+		TypeName.HasValue())
+	{
+		return FText::FromName(TypeName.GetValue());
+	}
+	return GetVersePathKindText(Storage, VersePathRow);
 }

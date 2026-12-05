@@ -16,6 +16,7 @@ public class VerseTedsContentBrowser : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetDefinition",
 			"AssetRegistry",
 			"AssetTools",
 			"ContentBrowser",
@@ -27,6 +28,7 @@ public class VerseTedsContentBrowser : ModuleRules
 			"TedsAssetData",
 			"TedsContentBrowser",
 			"TedsTableViewer",
+			"TedsTypeInfo",
 			"TedsVerseEntityFields",
 			"TedsVersePathRegistry",
 			"TypedElementFramework",

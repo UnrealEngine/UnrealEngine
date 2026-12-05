@@ -52,9 +52,11 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 	{
 		if (TSharedPtr<UE::Editor::ContentBrowser::IContentSource> ContentSourcePtr = ContentSourceColumn->ContentSource.Pin())
 		{
+			// Read before the call into the content source, which can add or remove columns and move the column
+			const FName ContentBrowserName = ContentSourceColumn->ContentBrowserName;
 			UE::Editor::ContentBrowser::FTableViewerInitParams InitParams;
 			ContentSourcePtr->GetAssetViewInitParams(InitParams);
-			// Reads the deprecated Columns, which a content source written before ColumnParams sets
+			// Reads the deprecated members, which a content source written before ColumnParams and InitialViewMode sets
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (InitParams.ColumnParams.IsEmpty())
 			{
@@ -63,12 +65,27 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 					InitParams.ColumnParams.Add({ .Type = Column });
 				}
 			}
+			// TableViewMode is the setting of a content source written before InitialViewMode. List is the Column view, the default of
+			// InitialViewMode. Tile takes CellWidgetPurpose for its tiles, but does not match the tile constructor to Columns
+			if (InitParams.TableViewMode == ETableViewMode::Tile)
+			{
+				InitParams.InitialViewMode = EAssetViewType::Tile;
+				InitParams.TileWidgetPurpose = InitParams.CellWidgetPurpose;
+			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+			// Each Content Browser keeps its own settings for each content source, as SContentBrowser saves its settings by
+			// its instance name
+			const FName SettingsName = ContentBrowserName.IsNone()
+				? ContentSourcePtr->GetName()
+				: FName(ContentBrowserName.ToString() + TEXT(".") + ContentSourcePtr->GetName().ToString());
+
 			return SNew(SNavigableContentView)
-				.TableViewMode(InitParams.TableViewMode)
+				.InitialViewType(InitParams.InitialViewMode)
 				.Columns(InitParams.ColumnParams)
 				.NameColumn(InitParams.NameColumn)
+				.ShowViewSettings(InitParams.bShowViewSettings)
+				.SettingsName(SettingsName)
 				.CellWidgetPurpose(InitParams.CellWidgetPurpose)
 				.TileWidgetPurpose(InitParams.TileWidgetPurpose)
 				.Storage(DataStorage)

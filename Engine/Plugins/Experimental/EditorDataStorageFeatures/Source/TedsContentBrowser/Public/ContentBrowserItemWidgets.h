@@ -9,6 +9,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
+#include "Styling/SlateColor.h"
 #include "UObject/NameTypes.h"
 
 #include "ContentBrowserItemWidgets.generated.h"
@@ -42,6 +43,16 @@ namespace UE::Editor::ContentBrowser
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
 
 	/**
+	 * The file icon of an item which is not a folder, in the Name cell of the List and the Column views at the small sizes. A content
+	 * source registers a constructor with the conditions of its rows, which returns MakeFileIconWidget. A row with no constructor shows
+	 * the file icon in the foreground color
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemFileIconPurpose();
+
+	/** Returns the file icon of SAssetListItem in Color */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeFileIconWidget(TAttribute<FSlateColor> Color);
+
+	/**
 	 * Returns a text block with Text, in the look which the columns of the widget row give, as the type line of a tile reads them: the
 	 * font, the color, the visibility and the overflow policy. With the multiline ellipsis overflow policy, the text wraps, also inside a word
 	 */
@@ -59,7 +70,20 @@ namespace UE::Editor::ContentBrowser
 		DataStorage::RowHandle WidgetRow,
 		TAttribute<FText> Label);
 
-	/** Returns the cell of a text column of the List view */
+	/**
+	 * Returns the cell of a name column of the List and the Column views, as SAssetListItem: the thumbnail of the row, or its folder or
+	 * file icon at the small sizes and for a row with no thumbnail constructor, then Name, which highlights the search text. The file
+	 * icon comes from the constructor of GetItemFileIconPurpose
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeNameCellWidget(
+		DataStorage::ICoreProvider* Storage,
+		DataStorage::IUiProvider* StorageUi,
+		DataStorage::RowHandle TargetRow,
+		DataStorage::RowHandle WidgetRow,
+		TAttribute<bool> IsNavigable,
+		TAttribute<FText> Name);
+
+	/** Returns the cell of a text column of the List and the Column views, other than the name column */
 	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeTextCellWidget(TAttribute<FText> Text);
 
 	/**

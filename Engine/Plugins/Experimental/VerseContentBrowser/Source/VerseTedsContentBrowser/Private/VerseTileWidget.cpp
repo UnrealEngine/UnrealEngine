@@ -5,6 +5,7 @@
 #include "VerseAssetUtils.h"
 #include "VerseContentBrowserStyle.h"
 #include "VersePathKinds.h"
+#include "VerseSyntax.h"
 
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -201,20 +202,6 @@ namespace VerseContentBrowser::Private
 			];
 	}
 
-	/** Returns the super class of the row, such as "entity", or the kind of the row when it has no super class, such as "constant" */
-	static FText GetSubtitle(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		const RowHandle SuperClassRow = GetVersePathSuperClassRow(DataStorage, Row).GetValueOr(FTedsRowHandle{});
-		if (const TValueOrError<FName, UE::UnifiedError::FError> SuperClassName = GetVersePathName(DataStorage, SuperClassRow);
-			SuperClassName.HasValue())
-		{
-			return FText::FromName(SuperClassName.GetValue());
-		}
-		return VerseContentBrowser::GetVersePathKindText(DataStorage, Row);
-	}
-
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnMakeThumbnail, const FAssetData& /*VerseAssetData*/);
 
 	/**
@@ -285,7 +272,7 @@ void UVerseTileWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IU
 
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("VerseContentBrowser", "Cell", NAME_None,
 		IUiProvider::EPurposeType::UniqueByNameAndColumn,
-		NSLOCTEXT("VerseContentBrowser", "Cell_PurposeDescription", "The cells of the List view of the Verse content source"),
+		NSLOCTEXT("VerseContentBrowser", "Cell_PurposeDescription", "The cells of the List and the Column views of the Verse content source"),
 		IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID()));
 }
 
@@ -302,12 +289,18 @@ void UVerseTileWidgetFactory::RegisterWidgetConstructors(
 	DataStorageUi.RegisterWidgetFactory<FVerseItemLabelWidgetConstructor>(
 		DataStorageUi.FindPurpose(UE::Editor::ContentBrowser::GetItemLabelPurpose()),
 		FolderConditions || AssetConditions);
-	// The cell matches the column type of the view, because the table viewer picks one constructor for each column
-	DataStorageUi.RegisterWidgetFactory<FVerseNameCellWidgetConstructor>(DataStorageUi.FindPurpose(GetCellPurpose()), TColumn<FVerseNameColumnDummyTag>());
-
-	DataStorageUi.RegisterWidgetFactory<FVerseAssetSubtitleWidgetConstructor>(
+	DataStorageUi.RegisterWidgetFactory<FVerseItemTypeWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None).GeneratePurposeID()),
+		FolderConditions || AssetConditions);
+	DataStorageUi.RegisterWidgetFactory<FVerseItemFileIconWidgetConstructor>(
+		DataStorageUi.FindPurpose(UE::Editor::ContentBrowser::GetItemFileIconPurpose()),
 		AssetConditions);
+
+	// The cells match the column types of the view, because the table viewer picks one constructor for each column
+	const RowHandle CellPurposeRow = DataStorageUi.FindPurpose(GetCellPurpose());
+	DataStorageUi.RegisterWidgetFactory<FVerseNameCellWidgetConstructor>(CellPurposeRow, TColumn<FVerseNameColumnDummyTag>());
+	DataStorageUi.RegisterWidgetFactory<FVerseTypeCellWidgetConstructor>(CellPurposeRow, TColumn<FVerseTypeColumnDummyTag>());
+	DataStorageUi.RegisterWidgetFactory<FVersePathCellWidgetConstructor>(CellPurposeRow, TColumn<FVersePathColumnDummyTag>());
 
 	DataStorageUi.RegisterWidgetFactory<FVerseAssetThumbnailWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID()),
@@ -339,20 +332,76 @@ TSharedPtr<SWidget> FVerseItemLabelWidgetConstructor::CreateWidget(
 		}));
 }
 
+FVerseItemTypeWidgetConstructor::FVerseItemTypeWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseItemTypeWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	// The tile viewer hides the type line of a folder with this column, as SAssetTileItem does. A Verse folder is a definition with a
+	// type, such as a module, so its tile shows the type. The tile reads the column back, and lays out the folder as an asset
+	if (FWidgetVisibilityColumn_Experimental* VisibilityColumn = DataStorage->GetColumn<FWidgetVisibilityColumn_Experimental>(WidgetRow))
+	{
+		VisibilityColumn->Visibility = EVisibility::Visible;
+	}
+	// A recompile can change the parent class and keep the row, so the type is an attribute
+	return UE::Editor::ContentBrowser::MakeItemTextWidget(
+		DataStorage,
+		WidgetRow,
+		TAttribute<FText>::CreateLambda([DataStorage, TargetRow]()
+		{
+			return VerseContentBrowser::GetVersePathTypeText(*DataStorage, TargetRow);
+		}));
+}
+
+FVerseItemFileIconWidgetConstructor::FVerseItemFileIconWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseItemFileIconWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	// The asset registry scan can find the asset of the row while the icon shows, which changes its color
+	return UE::Editor::ContentBrowser::MakeFileIconWidget(TAttribute<FSlateColor>::CreateLambda([DataStorage, TargetRow]()
+	{
+		return VerseContentBrowser::FindVerseAssetColor(*DataStorage, TargetRow);
+	}));
+}
+
 namespace VerseContentBrowser::Private
 {
 	/** Returns true for a domain or a module, which the Verse content source shows as a folder */
 	static bool IsVerseFolder(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
 	{
-		using namespace UE::Editor::DataStorage;
-
-		const EVersePathKind Kind = GetVersePathKind(Storage, Row).GetValueOr(EVersePathKind::Undetermined);
-		return Kind == EVersePathKind::Domain || Kind == EVersePathKind::Module;
+		const Syntax::EShownKind Kind = Syntax::FindShownKind(Storage, Row);
+		return Kind == Syntax::EShownKind::Domain || Kind == Syntax::EShownKind::Module;
 	}
 
 	static FString ReadNameText(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
 	{
 		return GetVersePathNameString(Storage, Row);
+	}
+
+	static FString ReadTypeText(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		return GetVersePathTypeText(Storage, Row).ToString();
+	}
+
+	static FString ReadPathText(const UE::Editor::DataStorage::ICoreProvider& Storage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		// GetVersePathStringForRow only reads the rows, but takes a mutable storage
+		return UE::Editor::DataStorage::GetVersePathStringForRow(const_cast<UE::Editor::DataStorage::ICoreProvider&>(Storage), Row).GetValueOr(FString());
 	}
 
 	/** Sorts the rows by their text in one Verse column, with the domains and the modules first by their name */
@@ -458,36 +507,34 @@ FVerseNameCellWidgetConstructor::FVerseNameCellWidgetConstructor()
 {
 }
 
-FVerseAssetSubtitleWidgetConstructor::FVerseAssetSubtitleWidgetConstructor()
-	: FSimpleWidgetConstructor(StaticStruct())
-{
-}
-
-TSharedPtr<SWidget> FVerseAssetSubtitleWidgetConstructor::CreateWidget(
+TSharedPtr<SWidget> FVerseNameCellWidgetConstructor::CreateWidget(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	using namespace UE::Editor::DataStorage;
-	using namespace VerseContentBrowser::Private;
-
-	// The tile view sets the font and the color of the default type label on the widget row
-	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-	return SNew(STextBlock)
-		.Font(WidgetRowBinder.BindData(
-			&FFontStyleColumn_Experimental::FontInfo,
-			FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewClassNameFont")))
-		.ColorAndOpacity(WidgetRowBinder.BindEventAttribute(
-			&FOnGetWidgetColorAndOpacityColumn_Experimental::OnGetWidgetColorAndOpacity,
-			FSlateColor::UseForeground()))
-		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-		.Text_Lambda([DataStorage, TargetRow]()
+	return UE::Editor::ContentBrowser::MakeNameCellWidget(
+		DataStorage,
+		DataStorageUi,
+		TargetRow,
+		WidgetRow,
+		// A compile can turn a Verse path row into a folder or out of one while its row stays
+		TAttribute<bool>::CreateLambda([DataStorage, TargetRow]()
 		{
-			// A recompile can change the parent class and keep the row, so the subtitle is an attribute
-			return GetSubtitle(*DataStorage, TargetRow);
-		});
+			return VerseContentBrowser::Private::IsVerseFolder(*DataStorage, TargetRow);
+		}),
+		MakeCellText(DataStorage, TargetRow));
+}
+
+FVerseTypeCellWidgetConstructor::FVerseTypeCellWidgetConstructor()
+	: FVerseCellWidgetConstructor(StaticStruct(), FVerseTypeColumnDummyTag::StaticStruct(), &VerseContentBrowser::Private::ReadTypeText)
+{
+}
+
+FVersePathCellWidgetConstructor::FVersePathCellWidgetConstructor()
+	: FVerseCellWidgetConstructor(StaticStruct(), FVersePathColumnDummyTag::StaticStruct(), &VerseContentBrowser::Private::ReadPathText)
+{
 }
 
 FVerseAssetThumbnailWidgetConstructor::FVerseAssetThumbnailWidgetConstructor()

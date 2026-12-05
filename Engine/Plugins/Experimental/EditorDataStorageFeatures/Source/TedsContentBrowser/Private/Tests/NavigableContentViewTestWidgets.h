@@ -38,8 +38,19 @@ struct FNavigableContentViewTestTypeColumnDummyTag final : public FEditorDataSto
 };
 
 /**
- * The cells of a column of the test rows, its sort and its search. The Name cell shows the label of the row, and the Type cell
- * "folder" for a row with FFolderTag, else "item". The rows with FFolderTag sort first, by their label
+ * A dummy tag which no row has, for the Path column of the views of the tests. It only gives the column a TEDS column type:
+ * FNavigableContentViewTestPathCellWidgetConstructor, registered for it, makes the cells, the sort and the search
+ */
+USTRUCT(meta = (DisplayName = "Path"))
+struct FNavigableContentViewTestPathColumnDummyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * The cells of a column of the test rows, its sort and its search. The Name cell shows the label of the row, the Type cell "folder"
+ * for a row with FFolderTag, else "item", and the Path cell the labels of the rows from below the root down to the row, each after
+ * a '/'. The rows with FFolderTag sort first, by their label
  */
 USTRUCT()
 struct FNavigableContentViewTestCellWidgetConstructor : public FSimpleWidgetConstructor
@@ -76,6 +87,9 @@ public:
 protected:
 	FNavigableContentViewTestCellWidgetConstructor(const UScriptStruct* InTypeInfo, const UScriptStruct* InColumnType, FReadCellText InReadCellText);
 
+	/** Returns the text of TargetRow in the column, read again each time the cell shows it */
+	TAttribute<FText> MakeCellText(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow) const;
+
 private:
 	/** The column type of the column */
 	const UScriptStruct* ColumnType = nullptr;
@@ -90,6 +104,13 @@ struct FNavigableContentViewTestNameCellWidgetConstructor : public FNavigableCon
 
 public:
 	FNavigableContentViewTestNameCellWidgetConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 USTRUCT()
@@ -101,13 +122,22 @@ public:
 	FNavigableContentViewTestTypeCellWidgetConstructor();
 };
 
+USTRUCT()
+struct FNavigableContentViewTestPathCellWidgetConstructor : public FNavigableContentViewTestCellWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewTestPathCellWidgetConstructor();
+};
+
 namespace TedsContentBrowser::Tests
 {
 	// The relation which links each test row to its parent row
 	inline const FName TestRelationName = TEXT("TedsContentBrowser.Tests.ChildOf");
 
-	// Returns the cell purpose of the tests, a child of the General.Cell purpose, which holds the Name and the Type cells of the
-	// test rows
+	// Returns the cell purpose of the tests, a child of the General.Cell purpose, which holds the Name, the Type and the Path cells
+	// of the test rows
 	UE::Editor::DataStorage::IUiProvider::FPurposeID GetTestCellPurpose();
 
 	// Registers the test cell purpose and the test constructors, for the rows with FNavigableContentViewTestTag, if they are not

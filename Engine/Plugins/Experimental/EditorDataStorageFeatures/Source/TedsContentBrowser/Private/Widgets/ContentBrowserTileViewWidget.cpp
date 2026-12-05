@@ -2,21 +2,25 @@
 
 #include "ContentBrowserTileViewWidget.h"
 
-#include "ContentBrowserItemWidgetFactory.h"
 #include "AssetThumbnail.h"
 #include "AssetDefinition.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "ITedsTableViewer.h"
+#include "Rendering/SlateRenderer.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "ContentBrowserItemWidgetFactory.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Internationalization/BreakIterator.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
@@ -25,7 +29,6 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserTileViewWidget)
 
@@ -83,208 +86,261 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (DataStorage->IsRowAvailable(TargetRow))
+	if (!DataStorage->IsRowAvailable(TargetRow))
 	{
-		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-		FAttributeBinder RowBinder(TargetRow, DataStorage);
+		return SNullWidget::NullWidget;
+	}
 
-		const RowHandle ParentWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
-		
-		FAttributeBinder ParentWidgetRowBinder(ParentWidgetRowHandle, DataStorage);
-
-		constexpr float BorderPadding = 1.f;
-		constexpr float ShadowLeftTopPadding = 3.f;
-		constexpr float ShadowRightBotPadding = 4.f;
-		constexpr float ThumbnailBorderPadding = 0.f;
-		constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
-		constexpr float NameAreaBoxTopPadding = 6.f;
-		constexpr float ClassNameMaxHeight = 14.f;
-		const FName ItemShadowBorderName = FName(TEXT("ContentBrowser.AssetTileItem.DropShadow"));
-		bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
-
-		const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(ParentWidgetRowHandle);
-		if (ViewParamsColumn && !ViewParamsColumn->NavigableConditions.IsEmpty())
+	TAttribute<bool> IsNavigable = !DataStorage->HasColumns<FAssetTag>(TargetRow);
+	const RowHandle ParentWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(ParentWidgetRowHandle);
+	if (ViewParamsColumn && !ViewParamsColumn->NavigableConditions.IsEmpty())
+	{
+		// With a hierarchy, the navigable rows are the folders and the other rows are the assets. A content source can turn a row into
+		// a folder or out of one while its tile shows, so SNavigableStateContent tests the columns of the row on each frame, as the Name
+		// cell does
+		IsNavigable = TAttribute<bool>::CreateLambda([DataStorage, TargetRow, NavigableConditions = ViewParamsColumn->NavigableConditions]()
 		{
-			// With a hierarchy, the navigable rows are the folders and the other rows are the assets
-			bIsAsset = !DataStorage->MatchesColumns(TargetRow, ViewParamsColumn->NavigableConditions);
-		}
+			return DataStorage->MatchesColumns(TargetRow, NavigableConditions);
+		});
+	}
 
-		// Maybe divide them into Folder and Asset
-		TSharedPtr<SBox> TileItem = SNew(SBox)
-			.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 1.f));
-
-		FTedsTileViewCommonArguments TedsTileViewCommonArguments
+	constexpr float BorderPadding = 1.f;
+	const TSharedRef<SBox> TileItem = SNew(SBox)
+		.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 1.f));
+	TileItem->SetContent(
+		SNew(TedsContentBrowser::Private::SNavigableStateContent)
+		.IsNavigable(MoveTemp(IsNavigable))
+		.OnMakeContent_Lambda([DataStorage, DataStorageUi, TargetRow, WidgetRow, WeakTileItem = TWeakPtr<SWidget>(TileItem)](bool bIsNavigable)
 		{
-			.DataStorage = DataStorage,
-			.DataStorageUi = DataStorageUi,
-			.TargetRow = TargetRow,
-			.WidgetRow = WidgetRow,
-			.ParentWidgetRowHandle = ParentWidgetRowHandle,
-			.bIsAsset = bIsAsset,
-			.ThumbnailWidget = SNullWidget::NullWidget,
-			.TileItem = TileItem
-		};
+			// The old content removes its widget rows when it is destroyed, as ConstructWidget puts each widget in an STedsWidget, which
+			// removes its row
+			return MakeTileContent(DataStorage, DataStorageUi, TargetRow, WidgetRow, /*bIsAsset=*/ !bIsNavigable, WeakTileItem);
+		}));
+	return TileItem;
+}
 
-		// Create the thumbnail widget through teds
-		RowHandle OutThumbnailWidgetRowHandle = InvalidRowHandle;
-		TSharedPtr<SWidget> ThumbnailWidget = CreateThumbnailWidget(TedsTileViewCommonArguments, OutThumbnailWidgetRowHandle);
-		if (!ThumbnailWidget.IsValid())
-		{
-			ThumbnailWidget = SNullWidget::NullWidget;
-		}
+TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	bool bIsAsset,
+	const TWeakPtr<SWidget>& TileItem)
+{
+	using namespace UE::Editor::DataStorage;
 
-		// Create the item type widget through teds
-		RowHandle OutItemTypeWidgetRowHandle = InvalidRowHandle;
-		TSharedPtr<SWidget> ItemTypeWidget = CreateItemTypeWidget(TedsTileViewCommonArguments, OutItemTypeWidgetRowHandle);
-		if (!ItemTypeWidget.IsValid())
-		{
-			ItemTypeWidget = SNullWidget::NullWidget;
-		}
+	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 
-		TedsTileViewCommonArguments.ThumbnailWidget = ThumbnailWidget;
+	const RowHandle ParentWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+	
+	FAttributeBinder ParentWidgetRowBinder(ParentWidgetRowHandle, DataStorage);
 
-		// The label of the row, from the label purpose, so a content source shows its own names. The name area wraps the name
-		// over its lines, and the overlay of a tiny folder shows it on one line. The color reads the tile by a weak pointer, because
-		// the tile holds the label
-		using TedsContentBrowser::Private::FItemLabelLook;
-		const TSharedPtr<SWidget> NameAreaLabel = TedsContentBrowser::Private::ConstructItemLabelWidget(
+	constexpr float ShadowLeftTopPadding = 3.f;
+	constexpr float ShadowRightBotPadding = 4.f;
+	constexpr float ThumbnailBorderPadding = 0.f;
+	constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
+	constexpr float NameAreaBoxTopPadding = 6.f;
+	constexpr float ClassNameMaxHeight = 14.f;
+	const FName ItemShadowBorderName = FName(TEXT("ContentBrowser.AssetTileItem.DropShadow"));
+	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(ParentWidgetRowHandle);
+
+	// The label of the row, from the label purpose, so a content source shows its own names. The name area wraps the name
+	// over its lines, and the overlay of a tiny folder shows it on one line. The color reads the tile by a weak pointer, because
+	// the tile holds the label
+	using TedsContentBrowser::Private::FItemLabelLook;
+	const TSharedPtr<SWidget> NameAreaLabel = TedsContentBrowser::Private::ConstructItemLabelWidget(
+		*DataStorage,
+		*DataStorageUi,
+		TargetRow,
+		WidgetRow,
+		FItemLabelLook{
+			.Font = GetThumbnailFont(),
+			.OverflowPolicy = ETextOverflowPolicy::MultilineEllipsis,
+			.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda(
+				[DataStorage, TargetRow, WidgetRow, ParentWidgetRowHandle, bIsAsset, WeakTileItem = TileItem]()
+				{
+					return GetNameAreaTextColor(FTedsTileViewCommonArguments{
+						.DataStorage = DataStorage,
+						.TargetRow = TargetRow,
+						.WidgetRow = WidgetRow,
+						.ParentWidgetRowHandle = ParentWidgetRowHandle,
+						.bIsAsset = bIsAsset,
+						.TileItem = WeakTileItem });
+				}) });
+	// An asset tile never shows the overlay of a tiny folder
+	const TSharedPtr<SWidget> TinyFolderLabel = bIsAsset
+		? TSharedPtr<SWidget>()
+		: TedsContentBrowser::Private::ConstructItemLabelWidget(
 			*DataStorage,
 			*DataStorageUi,
 			TargetRow,
 			WidgetRow,
 			FItemLabelLook{
-				.Font = GetThumbnailFont(),
-				.OverflowPolicy = ETextOverflowPolicy::MultilineEllipsis,
-				.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda(
-					[DataStorage, TargetRow, WidgetRow, ParentWidgetRowHandle, bIsAsset, WeakTileItem = TWeakPtr<SWidget>(TileItem)]()
-					{
-						return GetNameAreaTextColor(FTedsTileViewCommonArguments{
-							.DataStorage = DataStorage,
-							.TargetRow = TargetRow,
-							.WidgetRow = WidgetRow,
-							.ParentWidgetRowHandle = ParentWidgetRowHandle,
-							.bIsAsset = bIsAsset,
-							.TileItem = WeakTileItem });
-					}) });
-		// An asset tile never shows the overlay of a tiny folder
-		const TSharedPtr<SWidget> TinyFolderLabel = bIsAsset
-			? TSharedPtr<SWidget>()
-			: TedsContentBrowser::Private::ConstructItemLabelWidget(
-				*DataStorage,
-				*DataStorageUi,
-				TargetRow,
-				WidgetRow,
-				FItemLabelLook{
-					.Font = FAppStyle::GetFontStyle("NormalFont"),
-					.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda([]()
-					{
-						return FSlateColor(FStyleColors::White);
-					}) });
+				.Font = FAppStyle::GetFontStyle("NormalFont"),
+				.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda([]()
+				{
+					return FSlateColor(FStyleColors::White);
+				}) });
 
-		TileItem->SetContent(
-				SNew(SBorder)
-				.Padding(FMargin(ShadowLeftTopPadding, ShadowLeftTopPadding, ShadowRightBotPadding, ShadowRightBotPadding))
-				.BorderImage_Lambda([this, ItemShadowBorderName, TedsTileViewCommonArguments] ()
+	FTedsTileViewCommonArguments TedsTileViewCommonArguments
+	{
+		.DataStorage = DataStorage,
+		.DataStorageUi = DataStorageUi,
+		.TargetRow = TargetRow,
+		.WidgetRow = WidgetRow,
+		.ParentWidgetRowHandle = ParentWidgetRowHandle,
+		.bIsAsset = bIsAsset,
+		.ThumbnailWidget = SNullWidget::NullWidget,
+		.TileItem = TileItem
+	};
+
+	// Create the thumbnail widget through teds
+	RowHandle OutThumbnailWidgetRowHandle = InvalidRowHandle;
+	TSharedPtr<SWidget> ThumbnailWidget = CreateThumbnailWidget(TedsTileViewCommonArguments, OutThumbnailWidgetRowHandle);
+	if (!ThumbnailWidget.IsValid())
+	{
+		ThumbnailWidget = SNullWidget::NullWidget;
+	}
+
+	// Create the item type widget through teds
+	RowHandle OutItemTypeWidgetRowHandle = InvalidRowHandle;
+	TSharedPtr<SWidget> ItemTypeWidget = CreateItemTypeWidget(TedsTileViewCommonArguments, OutItemTypeWidgetRowHandle);
+	if (!ItemTypeWidget.IsValid())
+	{
+		ItemTypeWidget = SNullWidget::NullWidget;
+	}
+
+	// The tile collapses the type line of a folder with the visibility column of its widget row, as SAssetTileItem hides it. A
+	// content source which shows the type of its folders sets the column back to visible in its type constructor
+	const FWidgetVisibilityColumn_Experimental* ItemTypeVisibilityColumn = OutItemTypeWidgetRowHandle != InvalidRowHandle
+		? DataStorage->GetColumn<FWidgetVisibilityColumn_Experimental>(OutItemTypeWidgetRowHandle)
+		: nullptr;
+	const bool bShowsTypeLine = ItemTypeVisibilityColumn && ItemTypeVisibilityColumn->Visibility.IsVisible();
+	const bool bHasAssetLayout = bIsAsset || bShowsTypeLine;
+	TedsTileViewCommonArguments.bShowsTypeLine = bShowsTypeLine;
+
+	TedsTileViewCommonArguments.ThumbnailWidget = ThumbnailWidget;
+
+	return SNew(SBorder)
+		.Padding(FMargin(ShadowLeftTopPadding, ShadowLeftTopPadding, ShadowRightBotPadding, ShadowRightBotPadding))
+		.BorderImage_Lambda([ItemShadowBorderName, TedsTileViewCommonArguments] ()
+		{
+			if (TedsTileViewCommonArguments.bIsAsset || TedsTileViewCommonArguments.bShowsTypeLine)
+			{
+				return FAppStyle::GetBrush(ItemShadowBorderName);
+			}
+			return GetFolderBackgroundShadowImage(TedsTileViewCommonArguments);
+		})
+		[
+			SNew(SBorder)
+			.Padding(ThumbnailBorderPadding)
+			.BorderImage_Lambda([TedsTileViewCommonArguments] ()
 				{
 					if (TedsTileViewCommonArguments.bIsAsset)
 					{
-						return FAppStyle::GetBrush(ItemShadowBorderName);
+						return GetNameAreaBackgroundImage(TedsTileViewCommonArguments);
 					}
-					return GetFolderBackgroundShadowImage(TedsTileViewCommonArguments);
+					return GetFolderBackgroundImage(TedsTileViewCommonArguments);
 				})
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					SNew(SBorder)
-					.Padding(ThumbnailBorderPadding)
-					.BorderImage_Lambda([this, TedsTileViewCommonArguments] ()
+					SNew(SOverlay)
+
+					//Thumbnail
+					+ SOverlay::Slot()
+					.Padding(bIsAsset ? 0.f : FMargin(2.f, 2.f, 2.f, 2.f))
+					[
+						SNew(SBorder)
+						.Padding(0.f)
+						.BorderImage_Lambda([TedsTileViewCommonArguments] (){ return GetFolderSlotBorder(TedsTileViewCommonArguments); })
+						[
+							ThumbnailWidget.ToSharedRef()
+						]
+					]
+
+					// Overlay name for tiny folders
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(10.f, 0.f)
+					[
+						SNew(SBorder)
+						.Padding(4.f, 2.f)
+						.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
+						.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [bIsAsset] (EThumbnailSize InThumbnailSize)
 						{
-							if (TedsTileViewCommonArguments.bIsAsset)
-							{
-								return GetNameAreaBackgroundImage(TedsTileViewCommonArguments);
-							}
-							return GetFolderBackgroundImage(TedsTileViewCommonArguments);
-						})
+							return !bIsAsset && InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
+						}))
+						[
+							TinyFolderLabel ? TinyFolderLabel.ToSharedRef() : SNullWidget::NullWidget
+						]
+					]
+
+				]
+
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					SNew(SBox)
+					.Padding(FMargin(NameAreaBoxLeftRightBotPadding, NameAreaBoxTopPadding, NameAreaBoxLeftRightBotPadding, NameAreaBoxLeftRightBotPadding))
+					.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [] (EThumbnailSize InThumbnailSize)
+					{
+						return InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Collapsed : EVisibility::Visible;
+					}))
 					[
 						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						[
+							SNew(SBox)
+							.VAlign(VAlign_Top)
+							.HeightOverride(GetNameAreaHeight(/*bIsContentSourceView=*/ ViewParamsColumn != nullptr))
+							[
+								// TODO: an inline editable label again with the rename logic, synced between the AssetData and TEDS
+								// (OnBeginTextEdit, OnTextCommitted, OnVerifyTextChanged, IsSelected)
+								SNew(SBox)
+								.HAlign(bHasAssetLayout ? HAlign_Fill : HAlign_Center)
+								[
+									NameAreaLabel ? NameAreaLabel.ToSharedRef() : SNullWidget::NullWidget
+								]
+							]
+						]
 
 						+ SVerticalBox::Slot()
 						.AutoHeight()
 						[
-							SNew(SOverlay)
-
-							//Thumbnail
-							+ SOverlay::Slot()
-							.Padding(bIsAsset ? 0.f : FMargin(2.f, 2.f, 2.f, 2.f))
-							[
-								SNew(SBorder)
-								.Padding(0.f)
-								.BorderImage_Lambda([this, TedsTileViewCommonArguments] (){ return GetFolderSlotBorder(TedsTileViewCommonArguments); })
-								[
-									ThumbnailWidget.ToSharedRef()
-								]
-							]
-
-							// Overlay name for tiny folders
-							+ SOverlay::Slot()
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Center)
-							.Padding(10.f, 0.f)
-							[
-								SNew(SBorder)
-								.Padding(4.f, 2.f)
-								.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
-								.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [bIsAsset] (EThumbnailSize InThumbnailSize)
-								{
-									return !bIsAsset && InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
-								}))
-								[
-									TinyFolderLabel ? TinyFolderLabel.ToSharedRef() : SNullWidget::NullWidget
-								]
-							]
-						]
-
-						+ SVerticalBox::Slot()
-						.FillHeight(1.f)
-						[
 							SNew(SBox)
-							.Padding(FMargin(NameAreaBoxLeftRightBotPadding, NameAreaBoxTopPadding, NameAreaBoxLeftRightBotPadding, NameAreaBoxLeftRightBotPadding))
-							.Visibility(ParentWidgetRowBinder.BindData(&FThumbnailSizeColumn_Experimental::ThumbnailSize, [] (EThumbnailSize InThumbnailSize)
-							{
-								return InThumbnailSize == EThumbnailSize::Tiny ? EVisibility::Collapsed : EVisibility::Visible;
-							}))
+							.HeightOverride(ClassNameMaxHeight)
+							.VAlign(VAlign_Bottom)
 							[
-								SNew(SVerticalBox)
-								+ SVerticalBox::Slot()
-								.HAlign(!bIsAsset ? HAlign_Center : HAlign_Fill)
-								[
-									SNew(SBox)
-									.VAlign(VAlign_Top)
-									.HeightOverride(GetNameAreaMaxDesiredHeight())
-									[
-										// TODO: an inline editable label again with the rename logic, synced between the AssetData and TEDS
-										NameAreaLabel ? NameAreaLabel.ToSharedRef() : SNullWidget::NullWidget
-									]
-								]
-
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								[
-									SNew(SBox)
-									.HeightOverride(ClassNameMaxHeight)
-									.VAlign(VAlign_Bottom)
-									[
-										ItemTypeWidget.ToSharedRef()
-									]
-								]
+								ItemTypeWidget.ToSharedRef()
 							]
 						]
 					]
 				]
-			);
+			]
+		];
+}
 
-		return TileItem;
+bool FContentBrowserTileViewWidgetConstructor::IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments)
+{
+	const TSharedPtr<SWidget> TileItem = InTedsTileViewCommonArguments.TileItem.Pin();
+	return TileItem && TileItem->IsHovered();
+}
+
+bool FContentBrowserTileViewWidgetConstructor::IsTileSelected(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments)
+{
+	if (!InTedsTileViewCommonArguments.DataStorage)
+	{
+		return false;
 	}
-
-	return SNullWidget::NullWidget;;
+	UE::Editor::DataStorage::FAttributeBinder WidgetRowBinder(InTedsTileViewCommonArguments.WidgetRow, InTedsTileViewCommonArguments.DataStorage);
+	FIsSelected IsSelected = WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected);
+	return IsSelected.IsBound() && IsSelected.Execute();
 }
 
 TConstArrayView<const UScriptStruct*> FContentBrowserTileViewWidgetConstructor::GetAdditionalColumnsList() const
@@ -293,7 +349,7 @@ TConstArrayView<const UScriptStruct*> FContentBrowserTileViewWidgetConstructor::
 	return Columns;
 }
 
-const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackgroundShadowImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackgroundShadowImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -316,7 +372,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackground
 	return FStyleDefaults::GetNoBrush();
 }
 
-const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderSlotBorder(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderSlotBorder(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -339,7 +395,7 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderSlotBorder
 	return FStyleDefaults::GetNoBrush();
 }
 
-const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetNameAreaBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetNameAreaBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -366,7 +422,13 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetNameAreaBackgrou
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
 	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
-	if (bIsSelected && bIsHoveredOrDraggedOver)
+	if (bIsSelected && !IsTileListFocused(InTedsTileViewCommonArguments))
+	{
+		// The inactive selection color of the "TableView.Row" style, with the shape of AssetContentSelectedBackground
+		static const FSlateRoundedBoxBrush SelectedInactive(FStyleColors::SelectInactive, FVector4(4.f, 4.f, 4.f, 4.f));
+		return &SelectedInactive;
+	}
+	else if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		return FAppStyle::Get().GetBrush(SelectedHover);
 	}
@@ -385,16 +447,10 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetNameAreaBackgrou
 	return FStyleDefaults::GetNoBrush();
 }
 
-FSlateFontInfo FContentBrowserTileViewWidgetConstructor::GetThumbnailFont() const
+FSlateFontInfo FContentBrowserTileViewWidgetConstructor::GetThumbnailFont()
 {
 	const static FLazyName RegularFont("ContentBrowser.AssetTileViewNameFont");
     return FAppStyle::GetFontStyle(RegularFont);
-}
-
-bool FContentBrowserTileViewWidgetConstructor::IsTileHovered(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments)
-{
-	const TSharedPtr<SWidget> TileItem = InTedsTileViewCommonArguments.TileItem.Pin();
-	return TileItem && TileItem->IsHovered();
 }
 
 FSlateColor FContentBrowserTileViewWidgetConstructor::GetNameAreaTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
@@ -419,7 +475,7 @@ FSlateColor FContentBrowserTileViewWidgetConstructor::GetNameAreaTextColor(FTeds
 	return FSlateColor::UseForeground();
 }
 
-const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetAssetThumbnailBorderOverride(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetAssetThumbnailBorderOverride(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -433,7 +489,13 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetAssetThumbnailBo
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	// TODO: ThumbnailWidget is the TedsWidget and not the actual Thumbnail widget, need to check the hovered state of the actual thumbnail widget, needed for the ThumbnailEditMode to keep it hovered
 	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver || (InThumbnailWidget.IsValid() && InThumbnailWidget->IsHovered())*/;
-	if (bIsSelected && bIsHoveredOrDraggedOver)
+	if (bIsSelected && !IsTileListFocused(InTedsTileViewCommonArguments))
+	{
+		// The inactive selection color of the "TableView.Row" style, with the shape of AssetBorderSelectedBackground
+		static const FSlateRoundedBoxBrush SelectedInactive(FStyleColors::Transparent, FVector4(4.f, 4.f, 4.f, 4.f), FStyleColors::SelectInactive, 2.f);
+		return &SelectedInactive;
+	}
+	else if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		static const FLazyName SelectedHover("ContentBrowser.AssetTileItem.AssetBorderSelectedHoverBackground");
 		return FAppStyle::Get().GetBrush(SelectedHover);
@@ -457,18 +519,26 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetAssetThumbnailBo
 	return FStyleDefaults::GetNoBrush();
 }
 
-FOptionalSize FContentBrowserTileViewWidgetConstructor::GetNameAreaMaxDesiredHeight() const
+float FContentBrowserTileViewWidgetConstructor::GetNameAreaHeight(bool bIsContentSourceView)
 {
-	constexpr int32 MaxHeightNameArea = 42;
-	return MaxHeightNameArea;
+	if (!bIsContentSourceView)
+	{
+		constexpr float MaxHeightNameArea = 42.f;
+		return MaxHeightNameArea;
+	}
+	// Two lines of the name font, measured as SAssetTileItem::InitializeAssetNameHeights does. The multiline ellipsis of the name
+	// ends the second line
+	constexpr int32 MaxNameLineCount = 2;
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	return static_cast<float>(MaxNameLineCount * FontMeasure->GetMaxCharacterHeight(GetThumbnailFont()));
 }
 
-EVisibility FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+EVisibility FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	return InTedsTileViewCommonArguments.bIsAsset ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -490,7 +560,7 @@ FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColo
 	return FStyleColors::Hover2;
 }
 
-const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
+const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackgroundImage(FTedsTileViewCommonArguments InTedsTileViewCommonArguments)
 {
 	if (!InTedsTileViewCommonArguments.DataStorage)
 	{
@@ -504,7 +574,13 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackground
 	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
 	const bool bIsHoveredOrDraggedOver = IsTileHovered(InTedsTileViewCommonArguments) /*|| bDraggedOver*/;
 
-	if (bIsSelected && bIsHoveredOrDraggedOver)
+	if (bIsSelected && !IsTileListFocused(InTedsTileViewCommonArguments))
+	{
+		// The inactive selection color of the "TableView.Row" style, with the shape of FolderAreaSelectedBackground
+		static const FSlateRoundedBoxBrush SelectedInactive(FStyleColors::SelectInactive, 4.f);
+		return &SelectedInactive;
+	}
+	else if (bIsSelected && bIsHoveredOrDraggedOver)
 	{
 		static const FName SelectedHoverBackground("ContentBrowser.AssetTileItem.FolderAreaSelectedHoverBackground");
 		return FAppStyle::Get().GetBrush(SelectedHoverBackground);
@@ -519,11 +595,42 @@ const FSlateBrush* FContentBrowserTileViewWidgetConstructor::GetFolderBackground
 		static const FName HoveredBackground("ContentBrowser.AssetTileItem.FolderAreaHoveredBackground");
 		return FAppStyle::Get().GetBrush(HoveredBackground);
 	}
+	else if (InTedsTileViewCommonArguments.bShowsTypeLine)
+	{
+		// The color of the view behind the tiles, so only the shadow outlines the folder, unlike the lighter background of an asset
+		static const FName FolderBackground("ContentBrowser.AssetTileItem.FolderAreaBackground");
+		return FAppStyle::Get().GetBrush(FolderBackground);
+	}
 
 	return FStyleDefaults::GetNoBrush();
 }
 
-TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutThumbnailWidgetRowHandle) const
+bool FContentBrowserTileViewWidgetConstructor::IsTileListFocused(const FTedsTileViewCommonArguments& InTedsTileViewCommonArguments)
+{
+	const FTedsTableViewerReferenceColumn* TableViewerReferenceColumn = InTedsTileViewCommonArguments.DataStorage
+		? InTedsTileViewCommonArguments.DataStorage->GetColumn<FTedsTableViewerReferenceColumn>(InTedsTileViewCommonArguments.ParentWidgetRowHandle)
+		: nullptr;
+	const TSharedPtr<UE::Editor::DataStorage::ITableViewer> TableViewer = TableViewerReferenceColumn ? TableViewerReferenceColumn->TableViewerWeak.Pin() : nullptr;
+	const TSharedPtr<SWidget> TileItem = InTedsTileViewCommonArguments.TileItem.Pin();
+	const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetKeyboardFocusedWidget();
+	if (!TableViewer || !TileItem || !FocusedWidget)
+	{
+		return false;
+	}
+	// STableRow reads the keyboard focus of its list view, which the table viewer holds and which holds the tiles. A widget with the
+	// focus inside a tile, such as a text box, is below the tile, not above it
+	const TSharedRef<SWidget> TableViewerWidget = TableViewer->AsWidget();
+	for (TSharedPtr<SWidget> Parent = TileItem->GetParentWidget(); Parent && Parent != TableViewerWidget; Parent = Parent->GetParentWidget())
+	{
+		if (Parent == FocusedWidget)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutThumbnailWidgetRowHandle)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -588,7 +695,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 			// Used to override the Thumbnail border image
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FOnGetWidgetSlateBrushColumn_Experimental
 			{
-				.OnGetWidgetSlateBrush = MakeShared<FOnGetWidgetSlateBrush>(FOnGetWidgetSlateBrush::CreateLambda([this, InTedsTileViewCommonArguments] () { return GetAssetThumbnailBorderOverride(InTedsTileViewCommonArguments); }))
+				.OnGetWidgetSlateBrush = MakeShared<FOnGetWidgetSlateBrush>(FOnGetWidgetSlateBrush::CreateLambda([InTedsTileViewCommonArguments] () { return GetAssetThumbnailBorderOverride(InTedsTileViewCommonArguments); }))
 			});
 
 			// Used to decide on the actual Thumbnail size
@@ -607,7 +714,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 	return ThumbnailWidget;
 }
 
-TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle) const
+TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -652,7 +759,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 			// Adding the ColorAndOpacity to use
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FOnGetWidgetColorAndOpacityColumn_Experimental
 				{
-					.OnGetWidgetColorAndOpacity = MakeShared<FOnGetWidgetColorAndOpacity>(FOnGetWidgetColorAndOpacity::CreateLambda([this, InTedsTileViewCommonArguments] { return GetAssetClassLabelTextColor(InTedsTileViewCommonArguments); }))
+					.OnGetWidgetColorAndOpacity = MakeShared<FOnGetWidgetColorAndOpacity>(FOnGetWidgetColorAndOpacity::CreateLambda([InTedsTileViewCommonArguments] { return GetAssetClassLabelTextColor(InTedsTileViewCommonArguments); }))
 				});
 
 			UE::Editor::DataStorage::TableViewerUtils::ForwardRowTooltipTag(*InTedsTileViewCommonArguments.DataStorage,

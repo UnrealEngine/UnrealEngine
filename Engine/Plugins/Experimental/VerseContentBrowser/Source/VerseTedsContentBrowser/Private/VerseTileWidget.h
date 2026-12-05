@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ContentBrowserItemWidgets.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -27,6 +28,7 @@ public:
 	virtual void RegisterWidgetConstructors(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+
 	// ~UEditorDataStorageFactory
 };
 
@@ -51,12 +53,74 @@ public:
 	// ~FSimpleWidgetConstructor
 };
 
+/** The type line of the tile of a Verse path row: its Verse type, else its kind, from VerseContentBrowser::GetVersePathTypeText */
+USTRUCT()
+struct FVerseItemTypeWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FVerseItemTypeWidgetConstructor();
+	~FVerseItemTypeWidgetConstructor() override = default;
+
+	// FSimpleWidgetConstructor
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	// ~FSimpleWidgetConstructor
+};
+
+/** The file icon of a Verse asset row, in the color of its asset from VerseContentBrowser::FindVerseAssetColor */
+USTRUCT()
+struct FVerseItemFileIconWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FVerseItemFileIconWidgetConstructor();
+	~FVerseItemFileIconWidgetConstructor() override = default;
+
+	// FSimpleWidgetConstructor
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	// ~FSimpleWidgetConstructor
+};
+
 /**
- * A dummy tag which no row has, for the Name column of the List view. It gives the column a TEDS column type, so
+ * A dummy tag which no row has, for the Name column of the List and the Column views. It gives the column a TEDS column type, so
  * FVerseNameCellWidgetConstructor makes its cells, its sort and its search. The ToolTip metadata is the tooltip of the column header
  */
 USTRUCT(meta = (DisplayName = "Name", ToolTip = "The Verse name of the item"))
 struct FVerseNameColumnDummyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * A dummy tag which no row has, for the Type column of the List and the Column views. It gives the column a TEDS column type, so
+ * FVerseTypeCellWidgetConstructor makes its cells, its sort and its search. The ToolTip metadata is the tooltip of the column header
+ */
+USTRUCT(meta = (DisplayName = "Type", ToolTip = "The Verse type of the item, such as class, or its kind, such as module"))
+struct FVerseTypeColumnDummyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * A dummy tag which no row has, for the Path column of the List and the Column views. It gives the column a TEDS column type, so
+ * FVersePathCellWidgetConstructor makes its cells, its sort and its search. The ToolTip metadata is the tooltip of the column header
+ */
+USTRUCT(meta = (DisplayName = "Path", ToolTip = "The Verse path of the item, such as /Verse.org/Colors"))
+struct FVersePathColumnDummyTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -113,7 +177,7 @@ private:
 	FReadCellText ReadCellText;
 };
 
-/** The Name cell of a Verse path row: its Verse name */
+/** The Name cell of a Verse path row: its Verse name, with an icon in the color of the asset type of its Verse asset */
 USTRUCT()
 struct FVerseNameCellWidgetConstructor : public FVerseCellWidgetConstructor
 {
@@ -122,16 +186,6 @@ struct FVerseNameCellWidgetConstructor : public FVerseCellWidgetConstructor
 public:
 	FVerseNameCellWidgetConstructor();
 	~FVerseNameCellWidgetConstructor() override = default;
-};
-
-USTRUCT()
-struct FVerseAssetSubtitleWidgetConstructor : public FSimpleWidgetConstructor
-{
-	GENERATED_BODY()
-
-public:
-	FVerseAssetSubtitleWidgetConstructor();
-	~FVerseAssetSubtitleWidgetConstructor() override = default;
 
 	// FSimpleWidgetConstructor
 	virtual TSharedPtr<SWidget> CreateWidget(
@@ -140,7 +194,30 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
 	// ~FSimpleWidgetConstructor
+};
+
+/** The Type cell of a Verse path row: its Verse type, else its kind */
+USTRUCT()
+struct FVerseTypeCellWidgetConstructor : public FVerseCellWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FVerseTypeCellWidgetConstructor();
+	~FVerseTypeCellWidgetConstructor() override = default;
+};
+
+/** The Path cell of a Verse path row: its Verse path */
+USTRUCT()
+struct FVersePathCellWidgetConstructor : public FVerseCellWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FVersePathCellWidgetConstructor();
+	~FVersePathCellWidgetConstructor() override = default;
 };
 
 USTRUCT()
@@ -159,6 +236,7 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
 	// ~FSimpleWidgetConstructor
 };
 
@@ -178,5 +256,6 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
 	// ~FSimpleWidgetConstructor
 };

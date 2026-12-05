@@ -4,10 +4,12 @@
 
 #include "QueryStack/ChangedRowsNode.h"
 #include "QueryStack/RowSearchNode.h"
+#include "ContentBrowserTileViewWidget.h"
 #include "ContentSourceSearch.h"
 #include "HierarchyViewerIntefaces.h"
 #include "ITedsTableViewer.h"
 #include "NavigableContentViewPanels.h"
+#include "NavigableContentViewSettings.h"
 #include "NavigationTreeRowWidget.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
@@ -16,6 +18,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowFilterNode.h"
+#include "TedsRowOrderInversionNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
 #include "TedsTableViewerColumn.h"
@@ -23,7 +26,9 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Reverse.h"
+#include "Algo/StableSort.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
@@ -41,9 +46,12 @@
 #include "Styling/SlateTypes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -52,6 +60,7 @@
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/STedsTileViewer.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigableContentView"
 
@@ -63,6 +72,12 @@ namespace TedsContentBrowser::Private
 	constexpr float NavigationTreeSlotSize = 0.2f;
 	constexpr float TableViewerSlotSize = 0.8f;
 
+	// Returns true for a view type which the view shows: Tile, List or Column
+	static bool IsShownViewType(EAssetViewType::Type ViewType)
+	{
+		return ViewType == EAssetViewType::Tile || ViewType == EAssetViewType::List || ViewType == EAssetViewType::Column;
+	}
+
 	// The most rows BuildPathFromRoot walks up, far deeper than a real folder tree. A corrupt hierarchy can hold a cycle, and TEDS
 	// limits its own walks of a hierarchy for the same reason
 	constexpr int32 MaxPathDepth = 1024;
@@ -72,6 +87,31 @@ namespace TedsContentBrowser::Private
 
 	// The longest time a new search keeps the rows of the last one, before it shows its partial rows
 	constexpr double MaxHeldRowsSeconds = 0.5;
+
+	// The largest edge length of a Huge thumbnail in the Grid view, the MaxThumbnailSize of SAssetView for Huge
+	constexpr float HugeTileMaxThumbnailSize = 160.f;
+
+	// The search text which each view kept at its destruction, by SettingsName. It is not saved to disk
+	TMap<FName, FString> KeptSearchTexts;
+
+	// Returns the header row of a table viewer of the List or the Column view, which the table viewer does not expose
+	TSharedPtr<SHeaderRow> FindHeaderRow(const TSharedRef<SWidget>& Widget)
+	{
+		static const FName HeaderRowType(TEXT("SHeaderRow"));
+		if (Widget->GetType() == HeaderRowType)
+		{
+			return StaticCastSharedRef<SHeaderRow>(Widget);
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+		{
+			if (TSharedPtr<SHeaderRow> HeaderRow = FindHeaderRow(Children->GetChildAt(Index)))
+			{
+				return HeaderRow;
+			}
+		}
+		return nullptr;
+	}
 
 	/**
 	 * Passes on the rows of the last query stack until its parent is done searching and sorting, so a change of the search
@@ -158,15 +198,37 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	}
 	ExcludedItems = Arguments._ExcludedItems;
 	Hierarchy = Arguments._Hierarchy;
-	TableViewMode = Arguments._TableViewMode;
+	// Only the Tile, List and Column views have a table viewer, so another type, such as Custom, opens the Column view
+	ViewType = TedsContentBrowser::Private::IsShownViewType(Arguments._InitialViewType) ? Arguments._InitialViewType : EAssetViewType::Column;
+	bShowViewSettings = Arguments._ShowViewSettings;
+	SettingsName = Arguments._SettingsName;
 	Columns = Arguments._Columns;
 	CellWidgetPurpose = Arguments._CellWidgetPurpose;
 	TileWidgetPurpose = Arguments._TileWidgetPurpose;
 	NameColumn = Arguments._NameColumn.IsValid() || Columns.IsEmpty() ? Arguments._NameColumn : Columns[0].Type;
+	TArray<FName> ListHiddenColumnNames;
+	TArray<FName> ColumnHiddenColumnNames;
+	for (const UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams& Column : Columns)
+	{
+		// The saved name of a table viewer column, from FTedsTableViewerColumn::GetSavedName, which matches one column type
+		const FName ColumnName = Column.Type.IsValid() ? FName(Column.Type->GetPathName()) : NAME_None;
+		if (Column.bHiddenInListView)
+		{
+			ListHiddenColumnNames.Add(ColumnName);
+		}
+		if (Column.bHiddenInColumnView)
+		{
+			ColumnHiddenColumnNames.Add(ColumnName);
+		}
+	}
+	HiddenColumnNames = {
+		{ EAssetViewType::List, MoveTemp(ListHiddenColumnNames) },
+		{ EAssetViewType::Column, MoveTemp(ColumnHiddenColumnNames) } };
 	FindColumnSearchersAndNameSorter();
 	// Without a name, the breadcrumbs are empty and a word of the search matches no row
 	ensureMsgf(!Hierarchy.IsSet() || !NameSearchers.IsEmpty(), TEXT("SNavigableContentView reads the name of each row through the searchers of NameColumn, so a view with a hierarchy needs a name column, the first of Columns or NameColumn, with a cell constructor which gives a searcher."));
 	Search = MakeShared<TedsContentBrowser::Private::FContentSourceSearch>();
+	LoadSettings();
 	Search->OnSearchTextChanged.AddSPLambda(this, [this]()
 	{
 		UpdateHighlightText();
@@ -177,6 +239,7 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 
 	if (!Hierarchy.IsSet())
 	{
+		RestoreSessionState();
 		TableViewer = MakeTableViewer();
 		ChildSlot
 		[
@@ -191,6 +254,7 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 
 	RootLocation = Storage->LookupMappedRow(Hierarchy->RootLocationDomain, Hierarchy->RootLocationKey);
 	CurrentPath = BuildPathFromRoot(RootLocation);
+	RestoreSessionState();
 
 	TableViewer = MakeTableViewer();
 	ChildSlot
@@ -207,6 +271,246 @@ SNavigableContentView::~SNavigableContentView()
 	{
 		FTSTicker::RemoveTicker(PendingSelectionTicker);
 	}
+	if (!SettingsName.IsNone() && UObjectInitialized())
+	{
+		UNavigableContentViewSettings::Get()->SaveConfig();
+	}
+	SaveSessionState();
+}
+
+EAssetViewType::Type SNavigableContentView::GetViewType() const
+{
+	return ViewType;
+}
+
+void SNavigableContentView::SetViewType(EAssetViewType::Type InViewType)
+{
+	if (InViewType == ViewType || !TedsContentBrowser::Private::IsShownViewType(InViewType))
+	{
+		return;
+	}
+	TArray<UE::Editor::DataStorage::RowHandle> SelectedRows = GetSelectedAndPendingRows();
+	// The next List or Column view takes the sorts of the headers
+	if (TableViewer && ViewType != EAssetViewType::Tile)
+	{
+		HeaderSorts = ReadHeaderSorts(TableViewer.ToSharedRef());
+	}
+
+	ViewType = InViewType;
+	SaveSettings();
+	TableViewer = MakeTableViewer();
+	TableViewerBox->SetContent(TableViewer ? TableViewer->AsWidget() : SNullWidget::NullWidget);
+
+	// The new table viewer keeps the selection, as SAssetView does
+	SelectRowsOnNextTick(MoveTemp(SelectedRows));
+}
+
+EThumbnailSize SNavigableContentView::GetThumbnailSize() const
+{
+	return ThumbnailSizes.FindChecked(ViewType);
+}
+
+void SNavigableContentView::SetThumbnailSize(EThumbnailSize InThumbnailSize)
+{
+	if (InThumbnailSize == GetThumbnailSize())
+	{
+		return;
+	}
+	ThumbnailSizes.Add(ViewType, InThumbnailSize);
+	SaveSettings();
+	UpdateThumbnailSizeColumns();
+}
+
+void SNavigableContentView::UpdateThumbnailSizeColumns()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!TableViewer)
+	{
+		return;
+	}
+	const RowHandle WidgetRow = TableViewer->GetWidgetRowHandle();
+	if (FThumbnailSizeColumn_Experimental* ThumbnailSizeColumn = Storage->GetColumn<FThumbnailSizeColumn_Experimental>(WidgetRow))
+	{
+		ThumbnailSizeColumn->ThumbnailSize = GetThumbnailSize();
+	}
+	if (FSizeValueColumn_Experimental* SizeValueColumn = Storage->GetColumn<FSizeValueColumn_Experimental>(WidgetRow))
+	{
+		SizeValueColumn->SizeValue = GetThumbnailSizeValue();
+	}
+	// The lists read the item size only on a refresh, so the scroll bars keep the old size until then, as in SAssetView::RefreshList
+	if (ViewType == EAssetViewType::Tile)
+	{
+		StaticCastSharedPtr<STedsTileViewer>(TableViewer)->RequestListRefresh();
+	}
+	else
+	{
+		StaticCastSharedPtr<STedsTableViewer>(TableViewer)->RequestListRefresh();
+	}
+}
+
+void SNavigableContentView::ResizeThumbnails(int32 SizeSteps)
+{
+	const int32 NewThumbnailSize = FMath::Clamp(static_cast<int32>(GetThumbnailSize()) + SizeSteps, 0, static_cast<int32>(EThumbnailSize::MAX) - 1);
+	SetThumbnailSize(static_cast<EThumbnailSize>(NewThumbnailSize));
+}
+
+void SNavigableContentView::ZoomThumbnails(int32 WheelDirection, bool bIsShiftDown)
+{
+	// The steps of SAssetView::OnMouseWheel: a whole size in the List and Column views or with Shift, else a smooth zoom
+	// of the Grid view, which goes to the next size after 0.4 of a size past the end
+	if (bIsShiftDown || ViewType != EAssetViewType::Tile)
+	{
+		ResizeThumbnails(WheelDirection);
+		return;
+	}
+	const float ZoomDelta = static_cast<float>(WheelDirection) * 0.4f;
+	if ((ZoomScale == 1.f && ZoomDelta > 0.f) || (ZoomScale == 0.f && ZoomDelta < 0.f))
+	{
+		const EThumbnailSize OldThumbnailSize = GetThumbnailSize();
+		ResizeThumbnails(ZoomDelta > 0.f ? 1 : -1);
+		if (GetThumbnailSize() != OldThumbnailSize)
+		{
+			ZoomScale = ZoomDelta > 0.f ? 0.f : 1.f;
+		}
+	}
+	else
+	{
+		ZoomScale = FMath::Clamp(ZoomScale + ZoomDelta, 0.f, 1.f);
+	}
+	SaveSettings();
+	UpdateThumbnailSizeColumns();
+}
+
+float SNavigableContentView::GetThumbnailSizeValue() const
+{
+	if (ViewType != EAssetViewType::Tile)
+	{
+		return TedsAssetDataHelper::ThumbnailSizeToBoxSize(GetThumbnailSize(), ETableViewMode::List);
+	}
+	// The size range of each thumbnail size of SAssetView::UpdateThumbnailSizeValue: up to the next size, and up to 160 for Huge
+	const EThumbnailSize ThumbnailSize = GetThumbnailSize();
+	const float MinSize = TedsAssetDataHelper::ThumbnailSizeToBoxSize(ThumbnailSize, ETableViewMode::Tile);
+	const float MaxSize = ThumbnailSize == EThumbnailSize::Huge
+		? TedsContentBrowser::Private::HugeTileMaxThumbnailSize
+		: TedsAssetDataHelper::ThumbnailSizeToBoxSize(static_cast<EThumbnailSize>(static_cast<int32>(ThumbnailSize) + 1), ETableViewMode::Tile);
+	return FMath::Lerp(MinSize, MaxSize, ZoomScale);
+}
+
+void SNavigableContentView::LoadSettings()
+{
+	if (SettingsName.IsNone())
+	{
+		return;
+	}
+	const FNavigableContentViewSavedSettings* Saved = UNavigableContentViewSettings::Get()->Views.Find(SettingsName);
+	// Settings of another version, such as from a newer editor, keep the defaults until the view saves its own
+	if (!Saved || Saved->Version != FNavigableContentViewSavedSettings::CurrentVersion)
+	{
+		return;
+	}
+
+	// The hidden columns and the Grid sort have no view settings, so a content source with no settings menu keeps its view type
+	// and its sizes, which its user cannot change
+	if (!bShowViewSettings)
+	{
+		for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
+		{
+			if (const FNavigableContentViewTypeSettings* SavedViewType = Saved->ViewTypes.Find(ViewTypeColumns.Key))
+			{
+				ViewTypeColumns.Value = SavedViewType->HiddenColumnNames;
+			}
+		}
+		bSortGridDescending = Saved->bSortGridDescending;
+		return;
+	}
+
+	// A value out of range, such as one from a newer editor, keeps the current one, as in SAssetView::LoadSettings
+	if (Saved->ViewType >= EAssetViewType::List && Saved->ViewType <= EAssetViewType::Column)
+	{
+		ViewType = static_cast<EAssetViewType::Type>(Saved->ViewType);
+	}
+	for (TPair<EAssetViewType::Type, EThumbnailSize>& ViewTypeSize : ThumbnailSizes)
+	{
+		const FNavigableContentViewTypeSettings* SavedViewType = Saved->ViewTypes.Find(ViewTypeSize.Key);
+		if (SavedViewType
+			&& SavedViewType->ThumbnailSize >= 0
+			&& SavedViewType->ThumbnailSize < static_cast<int32>(EThumbnailSize::MAX))
+		{
+			ViewTypeSize.Value = static_cast<EThumbnailSize>(SavedViewType->ThumbnailSize);
+		}
+	}
+	for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
+	{
+		if (const FNavigableContentViewTypeSettings* SavedViewType = Saved->ViewTypes.Find(ViewTypeColumns.Key))
+		{
+			ViewTypeColumns.Value = SavedViewType->HiddenColumnNames;
+		}
+	}
+	ZoomScale = FMath::Clamp(Saved->ZoomScale, 0.f, 1.f);
+	bSortGridDescending = Saved->bSortGridDescending;
+}
+
+void SNavigableContentView::SaveSettings()
+{
+	if (SettingsName.IsNone())
+	{
+		return;
+	}
+
+	FNavigableContentViewSavedSettings Saved;
+	Saved.Version = FNavigableContentViewSavedSettings::CurrentVersion;
+	Saved.ViewType = ViewType;
+	for (const TPair<EAssetViewType::Type, EThumbnailSize>& ViewTypeSize : ThumbnailSizes)
+	{
+		Saved.ViewTypes.FindOrAdd(ViewTypeSize.Key).ThumbnailSize = static_cast<int32>(ViewTypeSize.Value);
+	}
+	for (const TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
+	{
+		Saved.ViewTypes.FindOrAdd(ViewTypeColumns.Key).HiddenColumnNames = ViewTypeColumns.Value;
+	}
+	Saved.ZoomScale = ZoomScale;
+	Saved.bSortGridDescending = bSortGridDescending;
+
+	UNavigableContentViewSettings::Get()->Views.Add(SettingsName, MoveTemp(Saved));
+}
+
+void SNavigableContentView::SaveSessionState()
+{
+	if (SettingsName.IsNone())
+	{
+		return;
+	}
+	TedsContentBrowser::Private::KeptSearchTexts.Add(SettingsName, Search->GetSearchText().ToString());
+}
+
+void SNavigableContentView::RestoreSessionState()
+{
+	const FString* SearchText = SettingsName.IsNone() ? nullptr : TedsContentBrowser::Private::KeptSearchTexts.Find(SettingsName);
+	if (SearchText && !SearchText->IsEmpty())
+	{
+		Search->SetSearchText(FText::FromString(*SearchText));
+	}
+}
+
+FName SNavigableContentView::GetSettingsName() const
+{
+	return SettingsName;
+}
+
+FReply SNavigableContentView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// The table viewer scrolls on a wheel without Ctrl only, so a Ctrl+wheel over it comes here
+	if (bShowViewSettings
+		&& MouseEvent.IsControlDown()
+		&& MouseEvent.GetWheelDelta() != 0.f
+		&& TableViewerBox.IsValid()
+		&& TableViewerBox->GetTickSpaceGeometry().IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+	{
+		ZoomThumbnails(MouseEvent.GetWheelDelta() > 0.f ? 1 : -1, MouseEvent.IsShiftDown());
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnMouseWheel(MyGeometry, MouseEvent);
 }
 
 TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> SNavigableContentView::GetSearch() const
@@ -495,9 +799,11 @@ void SNavigableContentView::SelectRowsOnNextTick(TArray<UE::Editor::DataStorage:
 					if (bIsListed)
 					{
 						TableViewer->SetSelection(Row, /*bSelected=*/ true, ESelectInfo::Direct);
-						// As SAssetView scrolls to the first item which it syncs to
+						// As SAssetView scrolls to the first item which it syncs to. The table viewer may have refreshed already, as after
+						// a view switch, and then only the direct scroll reaches the row
 						if (!bIsScrolled)
 						{
+							TableViewer->ScrollIntoView(Row);
 							TableViewer->ScrollIntoViewAfterRefresh(Row);
 							bIsScrolled = true;
 						}
@@ -581,58 +887,158 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 {
 	using namespace UE::Editor::DataStorage;
 
-	UpdateShownRows();
 	TSharedPtr<ITableViewer> NewTableViewer;
-	switch (TableViewMode)
+	switch (ViewType)
 	{
-		case ETableViewMode::Type::List:
-		{
-			TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
-			for (const UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams& Column : Columns)
-			{
-				ColumnTypes.Add(Column.Type);
-			}
-			NewTableViewer = SNew(STedsTableViewer)
-				.QueryStack(ShownRows)
-				.CellWidgetPurpose(CellWidgetPurpose)
-				.Columns(MoveTemp(ColumnTypes))
-				.ListSelectionMode(ESelectionMode::Multi);
+		case EAssetViewType::List:
+		case EAssetViewType::Column:
+			NewTableViewer = MakeListTableViewer();
 			break;
-		}
-		case ETableViewMode::Type::Tile:
+		case EAssetViewType::Tile:
 		{
 			using UE::Editor::ContentBrowser::FTedsContentBrowserViewExtender;
-			const float ThumbnailSizeValue = TedsAssetDataHelper::ThumbnailSizeToBoxSize(EThumbnailSize::Medium, ETableViewMode::Tile);
-
-			TSharedRef<STedsTileViewer> TileViewer = SNew(STedsTileViewer)
+			UpdateShownRows();
+			NewTableViewer = SNew(STedsTileViewer)
 				.QueryStack(ShownRows)
 				.WidgetPurpose(TileWidgetPurpose)
 				.SelectionMode(ESelectionMode::Multi)
 				.ItemAlignment(EListItemAlignment::LeftAligned)
 				.TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ContentBrowser.AssetListView.TileTableRow"))
 				.GenerateRowToolTip(true)
-				.ItemWidth(ThumbnailSizeValue + FTedsContentBrowserViewExtender::TedsTileViewWidthPadding)
-				.ItemHeight(ThumbnailSizeValue + FTedsContentBrowserViewExtender::TedsTileViewTypeNameHeight + FTedsContentBrowserViewExtender::TedsTileViewHeightPadding);
-			NewTableViewer = TileViewer;
-
-			Storage->AddColumn(TileViewer->GetWidgetRowHandle(), FThumbnailSizeColumn_Experimental{ .ThumbnailSize = EThumbnailSize::Medium });
-			Storage->AddColumn(TileViewer->GetWidgetRowHandle(), FSizeValueColumn_Experimental{ .SizeValue = ThumbnailSizeValue });
+				// The arrow cursor, because the tiles of STedsTileViewer have no drag and drop
+				.AllowDragging(false)
+				.ItemWidth(TAttribute<float>::CreateSPLambda(this, [this]()
+				{
+					return GetThumbnailSizeValue() + FTedsContentBrowserViewExtender::TedsTileViewWidthPadding;
+				}))
+				.ItemHeight(TAttribute<float>::CreateSPLambda(this, [this]()
+				{
+					// A tiny tile has no name area, as in FTedsContentBrowserViewExtender. The tile of a content source has a name area of
+					// two lines, in place of the name area of SAssetTileItem
+					const float NameAreaHeight = GetThumbnailSize() == EThumbnailSize::Tiny
+						? 0.f
+						: FTedsContentBrowserViewExtender::TedsTileViewTypeNameHeight
+							- FContentBrowserTileViewWidgetConstructor::GetNameAreaHeight(/*bIsContentSourceView=*/ false)
+							+ FContentBrowserTileViewWidgetConstructor::GetNameAreaHeight(/*bIsContentSourceView=*/ true);
+					return GetThumbnailSizeValue() + NameAreaHeight + FTedsContentBrowserViewExtender::TedsTileViewHeightPadding;
+				}));
 			break;
 		}
-		case ETableViewMode::Type::Tree:
 		default:
-			ensureMsgf(false, TEXT("SNavigableContentView supports only the list and the tile view modes."));
+			ensureMsgf(false, TEXT("SNavigableContentView supports only the Tile, the List and the Column view types."));
 			break;
 	}
 
 	if (NewTableViewer)
 	{
-		Storage->AddColumn(NewTableViewer->GetWidgetRowHandle(), MakeViewParamsColumn());
-		TableViewerUtils::SetHighlightText(Storage, NewTableViewer->GetWidgetRowHandle(), FText::FromString(Search->GetFilteringSearchText()));
-		BindTableViewerDoubleClick(NewTableViewer->GetWidgetRowHandle());
+		const RowHandle WidgetRow = NewTableViewer->GetWidgetRowHandle();
+		Storage->AddColumn(WidgetRow, MakeViewParamsColumn());
+		// The size of the thumbnails of the view. The cells of a list without view settings keep their own size
+		if (ViewType == EAssetViewType::Tile || bShowViewSettings)
+		{
+			Storage->ChangeColumns(WidgetRow)
+				.AddData(FThumbnailSizeColumn_Experimental{ .ThumbnailSize = GetThumbnailSize() },
+					FSizeValueColumn_Experimental{ .SizeValue = GetThumbnailSizeValue() })
+				.Commit();
+		}
+		TableViewerUtils::SetHighlightText(Storage, WidgetRow, FText::FromString(Search->GetFilteringSearchText()));
+		BindTableViewerDoubleClick(WidgetRow);
 		BindContextMenu(NewTableViewer.ToSharedRef());
 	}
 	return NewTableViewer;
+}
+
+TSharedRef<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeListTableViewer()
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
+	TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+	for (const UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams& Column : Columns)
+	{
+		ColumnTypes.Add(Column.Type);
+		if (!Column.bCanBeHidden && Column.Type.IsValid())
+		{
+			const TSharedRef<FColumnMetaData> CannotBeHiddenMetaData = MakeShared<FColumnMetaData>(Column.Type.Get(), FColumnMetaData::EFlags::None);
+			CannotBeHiddenMetaData->AddImmutableData(ColumnCanBeHiddenName, false);
+			ColumnMetaData.Add(CannotBeHiddenMetaData);
+		}
+	}
+
+	// The header shows the arrow of the sort which ApplyHeaderSorts gives a new table viewer only when it reads the sort state of the
+	// column, as a header which was not clicked shows no arrow
+	const TSharedPtr<UE::Editor::DataStorage::FMetaData> GenericMetaData = MakeShared<UE::Editor::DataStorage::FMetaData>();
+	GenericMetaData->AddImmutableData("bPersistManualSort", true);
+
+	UpdateShownRows();
+	const TSharedRef<STedsTableViewer> NewTableViewer = SNew(STedsTableViewer)
+		.QueryStack(ShownRows)
+		.CellWidgetPurpose(CellWidgetPurpose)
+		.Columns(MoveTemp(ColumnTypes))
+		.GenericMetaData(GenericMetaData)
+		.ColumnMetaData(MoveTemp(ColumnMetaData))
+		.ListSelectionMode(ESelectionMode::Multi)
+		// The rows of a content source without view settings keep the height and the tooltips of their own widgets
+		.GenerateRowToolTip(bShowViewSettings)
+		.ItemHeight(bShowViewSettings ? TAttribute<float>::CreateSP(this, &SNavigableContentView::GetThumbnailSizeValue) : TAttribute<float>())
+		.ItemPadding(bShowViewSettings
+			? TAttribute<FMargin>::CreateSPLambda(this, [this]()
+			{
+				return TedsAssetDataHelper::ThumbnailSizeToPadding(GetThumbnailSize());
+			})
+			: TAttribute<FMargin>(FMargin(0.f)))
+		.HiddenColumnNames(HiddenColumnNames.FindRef(ViewType))
+		.OnHiddenColumnsChanged(FSimpleDelegate::CreateSPLambda(this, [this]()
+		{
+			// Only the table viewer of the current view type shows columns to hide
+			HiddenColumnNames.Add(ViewType, StaticCastSharedPtr<STedsTableViewer>(TableViewer)->GetHiddenColumnNames());
+			SaveSettings();
+		}));
+	ApplyHeaderSorts(NewTableViewer, HeaderSorts);
+	return NewTableViewer;
+}
+
+TArray<TedsContentBrowser::Private::FHeaderColumnSort> SNavigableContentView::ReadHeaderSorts(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer)
+{
+	TArray<TedsContentBrowser::Private::FHeaderColumnSort> Sorts;
+	const TSharedPtr<SHeaderRow> HeaderRow = TedsContentBrowser::Private::FindHeaderRow(Viewer->AsWidget());
+	if (!HeaderRow)
+	{
+		return Sorts;
+	}
+	for (const SHeaderRow::FColumn& Column : HeaderRow->GetColumns())
+	{
+		const EColumnSortMode::Type Mode = Column.SortMode.Get();
+		if (Mode != EColumnSortMode::None)
+		{
+			Sorts.Add({ .ColumnId = Column.ColumnId, .Priority = Column.SortPriority.Get(), .Mode = Mode });
+		}
+	}
+	// The primary sort first, as it resets the secondary sort
+	Algo::StableSortBy(Sorts, &TedsContentBrowser::Private::FHeaderColumnSort::Priority);
+	return Sorts;
+}
+
+void SNavigableContentView::ApplyHeaderSorts(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer, TConstArrayView<TedsContentBrowser::Private::FHeaderColumnSort> Sorts)
+{
+	const TSharedPtr<SHeaderRow> HeaderRow = Sorts.IsEmpty() ? nullptr : TedsContentBrowser::Private::FindHeaderRow(Viewer->AsWidget());
+	if (!HeaderRow)
+	{
+		return;
+	}
+	for (const TedsContentBrowser::Private::FHeaderColumnSort& Sort : Sorts)
+	{
+		// The columns of both views come from the same column types, so they have the same ids. A column with several sorters sorts by
+		// its first sorter
+		for (const SHeaderRow::FColumn& Column : HeaderRow->GetColumns())
+		{
+			if (Column.ColumnId == Sort.ColumnId)
+			{
+				Column.OnSortModeChanged.ExecuteIfBound(Sort.Priority, Sort.ColumnId, Sort.Mode);
+				break;
+			}
+		}
+	}
 }
 
 void SNavigableContentView::UpdateShownRows()
@@ -732,6 +1138,11 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	{
 		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter);
 		Rows = NameSortNode.ToSharedRef();
+		// Descending reverses the whole order, the folders last, as SAssetView
+		if (ViewType == EAssetViewType::Tile && bSortGridDescending)
+		{
+			Rows = MakeShared<QueryStack::FRowOrderInversionNode>(Rows, /*bInIsEnabled=*/ true);
+		}
 	}
 	return Rows;
 }
@@ -922,14 +1333,13 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 	];
 
 	TSharedRef<SVerticalBox> ContentPanel = SNew(SVerticalBox);
-	if (Hierarchy.IsSet())
+	const bool bHasToolbar = Hierarchy.IsSet() || bShowViewSettings;
+	if (bHasToolbar)
 	{
-		ContentPanel->AddSlot()
-			.AutoHeight()
-			.Padding(3.f, 4.f, 3.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
+		TSharedRef<SHorizontalBox> Toolbar = SNew(SHorizontalBox);
+		if (Hierarchy.IsSet())
+		{
+			Toolbar->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
@@ -937,8 +1347,8 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 					.Text(LOCTEXT("UpButton", "Up"))
 					.IsEnabled(this, &SNavigableContentView::CanNavigateUp)
 					.OnClicked(this, &SNavigableContentView::OnNavigateUpClicked)
-				]
-				+ SHorizontalBox::Slot()
+				];
+			Toolbar->AddSlot()
 				.FillWidth(1.f)
 				.VAlign(VAlign_Center)
 				.Padding(8.f, 0.f, 0.f, 0.f)
@@ -950,15 +1360,79 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 					.OnCrumbClicked(this, &SNavigableContentView::OnBreadcrumbClicked)
 					.HasCrumbMenuContent(this, &SNavigableContentView::CrumbHasNavigableChildRows)
 					.GetCrumbMenuContent(this, &SNavigableContentView::MakeCrumbMenu)
-				]
+				];
+		}
+		else
+		{
+			Toolbar->AddSlot()
+				.FillWidth(1.f)
+				[
+					SNew(SSpacer)
+				];
+		}
+		if (bShowViewSettings)
+		{
+			Toolbar->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					// The view options button of SContentBrowser: the gear icon only
+					SNew(SComboButton)
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
+					.OnGetMenuContent(this, &SNavigableContentView::MakeSettingsMenu)
+					.HasDownArrow(false)
+					.ToolTipText(LOCTEXT("SettingsButtonToolTip", "View Options"))
+					.ButtonContent()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				];
+		}
+		ContentPanel->AddSlot()
+			.AutoHeight()
+			.Padding(3.f, 4.f, 3.f, 0.f)
+			[
+				Toolbar
 			];
 	}
 	// The paddings of SContentBrowser: its toolbar border (3, 4), the rows of its toolbar 2 apart, and its asset view 2 from the sides
 	ContentPanel->AddSlot()
 		.AutoHeight()
-		.Padding(3.f, Hierarchy.IsSet() ? 2.f : 4.f, 3.f, 4.f)
+		.Padding(3.f, bHasToolbar ? 2.f : 4.f, 3.f, 4.f)
 		[
-			MakePanel(UNavigableContentViewPanelFactory::GetSearchPanelPurpose()).Container
+			SNew(SHorizontalBox)
+			// The filter button and the search box of SContentBrowser
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				MakePanel(UNavigableContentViewPanelFactory::GetSearchPanelPurpose()).Container
+			]
+			// The Sort button of the Content Browser after the search box, only in the Grid view, which has no column headers
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SComboButton)
+				.Visibility_Lambda([this]()
+				{
+					return (NameSorter && ViewType == EAssetViewType::Tile) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+				.ToolTipText(LOCTEXT("SortButtonToolTip", "Sort the items"))
+				.OnGetMenuContent(this, &SNavigableContentView::MakeSortMenu)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image_Lambda([this]()
+					{
+						return FAppStyle::GetBrush(bSortGridDescending ? "Icons.SortUp" : "Icons.SortDown");
+					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 		];
 	// The progress bar of SAssetView above its items, while the search tests the rows
 	ContentPanel->AddSlot()
@@ -1001,6 +1475,142 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 			]
 		];
 	return ContentPanel;
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeSortMenu()
+{
+	// The texts of SAssetView::PopulateSortingButtonMenu. Size is left out, because IContentSource gives no size of a row.
+	// Name is the only option, so its entry only shows that it is selected
+	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+	MenuBuilder.BeginSection("SortBy", LOCTEXT("SortByHeading", "Sort By"));
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SortByOptionLabel_Name", "Name"),
+		FText::Format(LOCTEXT("SortByOptionTooltip", "Sorts the items by {0}"), LOCTEXT("SortByOptionLabel_Name", "Name")),
+		FSlateIcon(),
+		FUIAction(FExecuteAction(), FCanExecuteAction(), FIsActionChecked::CreateLambda([]()
+		{
+			return true;
+		})),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton);
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("SortType", LOCTEXT("SortTypeHeading", "Sort Type"));
+	auto AddSortTypeEntry = [this, &MenuBuilder](bool bDescending, const FText& Label, const FText& ToolTip)
+	{
+		MenuBuilder.AddMenuEntry(
+			Label,
+			ToolTip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SNavigableContentView::SetSortGridDescending, bDescending),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSPLambda(this, [this, bDescending]()
+				{
+					return bSortGridDescending == bDescending;
+				})),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton);
+	};
+	AddSortTypeEntry(false, LOCTEXT("SortTypeAscending", "Ascending"), LOCTEXT("SortTypeAscendingTooltip", "Sort the items in Ascending order"));
+	AddSortTypeEntry(true, LOCTEXT("SortTypeDescending", "Descending"), LOCTEXT("SortTypeDescendingTooltip", "Sort the items in Descending order"));
+	MenuBuilder.EndSection();
+	return MenuBuilder.MakeWidget();
+}
+
+void SNavigableContentView::SetSortGridDescending(bool bDescending)
+{
+	if (bSortGridDescending == bDescending)
+	{
+		return;
+	}
+	bSortGridDescending = bDescending;
+	UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
+	SaveSettings();
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
+{
+	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+
+	// The entries and the texts of the View Type section of the settings menu of SAssetView
+	MenuBuilder.BeginSection("AssetViewType", LOCTEXT("ViewTypeHeading", "View Type"));
+	auto AddViewTypeEntry = [this, &MenuBuilder](EAssetViewType::Type EntryViewType, const FText& Label, const FText& ToolTip)
+	{
+		MenuBuilder.AddMenuEntry(
+			Label,
+			ToolTip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SNavigableContentView::SetViewType, EntryViewType),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSPLambda(this, [this, EntryViewType]()
+				{
+					return ViewType == EntryViewType;
+				})),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton);
+	};
+	AddViewTypeEntry(EAssetViewType::Tile, LOCTEXT("GridViewType", "Grid"), LOCTEXT("GridViewTypeToolTip", "View assets as tiles in a grid."));
+	AddViewTypeEntry(EAssetViewType::List, LOCTEXT("ListViewType", "List"), LOCTEXT("ListViewTypeToolTip", "View assets in a list with thumbnails."));
+	AddViewTypeEntry(EAssetViewType::Column, LOCTEXT("ColumnViewType", "Column"), LOCTEXT("ColumnViewTypeToolTip", "View assets in a list with columns of details."));
+	MenuBuilder.EndSection();
+
+	// The Thumbnails section of the settings menu of SAssetView, with the sizes of the current view type
+	MenuBuilder.BeginSection("AssetThumbnails", LOCTEXT("ThumbnailsHeading", "Thumbnails"));
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("ThumbnailSizeMenu", "Thumbnail Size"),
+		LOCTEXT("ThumbnailSizeMenuToolTip", "Adjust the size of thumbnails."),
+		FNewMenuDelegate::CreateSPLambda(this, [this](FMenuBuilder& SubMenuBuilder)
+		{
+			for (int32 SizeIndex = 0; SizeIndex < static_cast<int32>(EThumbnailSize::MAX); ++SizeIndex)
+			{
+				const EThumbnailSize EntryThumbnailSize = static_cast<EThumbnailSize>(SizeIndex);
+				SubMenuBuilder.AddMenuEntry(
+					TedsAssetDataHelper::ThumbnailSizeToDisplayName(EntryThumbnailSize),
+					FText::GetEmpty(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SNavigableContentView::SetThumbnailSize, EntryThumbnailSize),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSPLambda(this, [this, EntryThumbnailSize]()
+						{
+							return GetThumbnailSize() == EntryThumbnailSize;
+						})),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton);
+			}
+		}));
+	MenuBuilder.EndSection();
+
+	// The Search Path entry of SAssetView, which toggles the same setting of the Content Browser. Search Type Names is left out,
+	// because the type is a column of the content source, which its key searches, and Search Collection Names, because a content
+	// source has no collections
+	if (Hierarchy.IsSet())
+	{
+		MenuBuilder.BeginSection("AssetViewSearch", LOCTEXT("SearchHeading", "Search"));
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("IncludeAssetPathOption", "Search Path"),
+			LOCTEXT("IncludeAssetPathOptionTooltip", "Include entire path in search criteria?"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([]()
+				{
+					UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+					ContentBrowserSettings->SetIncludeAssetPaths(!ContentBrowserSettings->GetIncludeAssetPaths());
+					ContentBrowserSettings->PostEditChange();
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([]()
+				{
+					return GetDefault<UContentBrowserSettings>()->GetIncludeAssetPaths();
+				})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+		MenuBuilder.EndSection();
+	}
+
+	return MenuBuilder.MakeWidget();
 }
 
 FContentSourceViewParamsColumn SNavigableContentView::MakeViewParamsColumn() const

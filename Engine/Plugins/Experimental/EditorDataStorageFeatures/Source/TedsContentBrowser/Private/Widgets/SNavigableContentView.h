@@ -14,7 +14,7 @@
 #include "DataStorage/Queries/Description.h"
 #include "Delegates/Delegate.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "Framework/Views/ITypedTableView.h"
+#include "IContentBrowserSingleton.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
@@ -26,11 +26,13 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/ColumnSortMode.h"
 
 class FNavigableContentViewSpec;
 class SBox;
 class SWidget;
 class UScriptStruct;
+enum class EThumbnailSize : uint8;
 
 namespace UE::Editor::DataStorage
 {
@@ -54,6 +56,14 @@ namespace TedsContentBrowser::Private
 	class FRowSearchNode;
 	class FRowTextSearch;
 	struct FRowSearchText;
+
+	/** The sort of one column of the header of the List or the Column view */
+	struct FHeaderColumnSort
+	{
+		FName ColumnId;
+		EColumnSortPriority::Type Priority = EColumnSortPriority::Primary;
+		EColumnSortMode::Type Mode = EColumnSortMode::Ascending;
+	};
 
 	/** Returns true if the value of one of Rows can have changed with ChangedItems, the rows of IContentSource::OnItemsChanged */
 	inline bool IsAnyRowChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
@@ -81,30 +91,41 @@ struct TWidgetTypeTraits<SNavigableContentView>
 
 /**
  * Widget to show the rows of a content source in a table viewer. When the content source has a hierarchy, it also builds
- * a navigation tree on the left, and the table viewer shows the child rows of the current row.
+ * a navigation tree on the left, and the table viewer shows the child rows of the current row. The settings menu picks the
+ * view type, as in SAssetView: Grid (tiles), List (larger thumbnails) or Column. The List and the Column views show the columns
+ * of the content source, each view with its own hidden columns
  */
 class SNavigableContentView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigableContentView)
-		: _TableViewMode(ETableViewMode::Type::List)
+		: _InitialViewType(EAssetViewType::Column)
+		, _ShowViewSettings(false)
 		, _CellWidgetPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID())
 		, _TileWidgetPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "TileLabel", NAME_None).GeneratePurposeID())
 		, _Storage(nullptr)
 		{}
-		// The table view type to use, currently only supports list and tile
-		SLATE_ARGUMENT(ETableViewMode::Type, TableViewMode)
+		// The view type shown until the user picks another: Tile, List or Column
+		SLATE_ARGUMENT(EAssetViewType::Type, InitialViewType)
 
-		// The columns of the List view, in their order
+		// Adds the Settings menu, which picks the view type and the thumbnail size, and the name column of the List and the
+		// Column views
+		SLATE_ARGUMENT(bool, ShowViewSettings)
+
+		// The key of the settings of the view in UNavigableContentViewSettings, unique to each Content Browser tab and content source. The
+		// view loads its settings on construction and saves them on each change. None saves nothing
+		SLATE_ARGUMENT(FName, SettingsName)
+
+		// The columns shown by the List and the Column views, in their order
 		SLATE_ARGUMENT(TArray<UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams>, Columns)
 
 		// The column whose cell constructor gives the name of each row. Unset uses the first of Columns
 		SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, NameColumn)
 
-		// The widget purpose used by the List view to display the widgets in the cells
+		// The widget purpose used by the List and the Column views to display the widgets in the cells
 		SLATE_ARGUMENT(UE::Editor::DataStorage::IUiProvider::FPurposeID, CellWidgetPurpose)
 
-		// The widget purpose used by the Tile view to display the tile of each row
+		// The widget purpose used by the Grid view to display the tile of each row
 		SLATE_ARGUMENT(UE::Editor::DataStorage::IUiProvider::FPurposeID, TileWidgetPurpose)
 
 		SLATE_ARGUMENT(UE::Editor::DataStorage::ICoreProvider*, Storage)
@@ -127,6 +148,26 @@ public:
 
 	virtual ~SNavigableContentView() override;
 
+	EAssetViewType::Type GetViewType() const;
+
+	// Shows the rows in a new table viewer of the given view type: Tile, List or Column
+	void SetViewType(EAssetViewType::Type InViewType);
+
+	// Returns the thumbnail size of the current view type. Each view type has its own
+	EThumbnailSize GetThumbnailSize() const;
+
+	void SetThumbnailSize(EThumbnailSize InThumbnailSize);
+
+	// Makes the thumbnails SizeSteps sizes larger, or smaller for a negative SizeSteps, from Tiny to Huge
+	void ResizeThumbnails(int32 SizeSteps);
+
+	// Zooms the thumbnails for one notch of Ctrl+mouse wheel, up for a WheelDirection of 1 and down for -1, as SAssetView: a
+	// smooth zoom in the Grid view, a whole size in the List and Column views or with Shift
+	void ZoomThumbnails(int32 WheelDirection, bool bIsShiftDown);
+
+	// Returns the key of the settings of the view in UNavigableContentViewSettings, or None for a view which saves nothing
+	FName GetSettingsName() const;
+
 	// The search of the view, which its search panel shows
 	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
 
@@ -139,6 +180,8 @@ public:
 protected:
 	//~ Begin SWidget Interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	// Ctrl+mouse wheel over the table viewer changes the thumbnail size, as in SAssetView
+	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
@@ -218,17 +261,53 @@ private:
 	FPanelWidgets MakePanel(const UE::Editor::DataStorage::IUiProvider::FPurposeID& Purpose);
 
 	// Returns the search panel, the progress bar, the table viewer and the item count, below the Up button and the breadcrumb of a
-	// view with a hierarchy
+	// view with a hierarchy and the Settings menu with ShowViewSettings
 	TSharedRef<SWidget> MakeContentPanel();
 
-	// Returns a new table viewer, populated by ShownRows
+	TSharedRef<SWidget> MakeSettingsMenu();
+
+	// Returns the menu of the Sort button of the Grid view, as SAssetView::PopulateSortingButtonMenu
+	TSharedRef<SWidget> MakeSortMenu();
+
+	void SetSortGridDescending(bool bDescending);
+
+	// Returns a new table viewer of ViewType, populated by ShownRows
 	TSharedPtr<UE::Editor::DataStorage::ITableViewer> MakeTableViewer();
+
+	// Returns the table viewer of the List view or the Column view, with the columns of the content source
+	TSharedRef<UE::Editor::DataStorage::ITableViewer> MakeListTableViewer();
+
+	// Returns the sorts of the header of a table viewer of the List or the Column view, the primary sort first
+	static TArray<TedsContentBrowser::Private::FHeaderColumnSort> ReadHeaderSorts(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer);
+
+	// Sorts the header of a table viewer of the List or the Column view by Sorts, as a click on each header does
+	static void ApplyHeaderSorts(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer, TConstArrayView<TedsContentBrowser::Private::FHeaderColumnSort> Sorts);
+
+	// Returns the edge length of a thumbnail of the current view type, in slate units
+	float GetThumbnailSizeValue() const;
+
+	// Gives the thumbnail size and its edge length to the widget row of the table viewer, which its thumbnails read
+	void UpdateThumbnailSizeColumns();
+
+	// Reads the settings saved under SettingsName in UNavigableContentViewSettings, and keeps the current ones if none are saved
+	void LoadSettings();
+
+	// Writes the current settings under SettingsName in UNavigableContentViewSettings, in memory only, as SContentBrowser::SaveSettings
+	// writes GConfig. The destructor writes them to disk
+	void SaveSettings();
+
+	// Keeps the search text for the next view of SettingsName in this editor session. Not saved to disk
+	void SaveSessionState();
+
+	// Restores the search text which SaveSessionState kept for SettingsName
+	void RestoreSessionState();
 
 	// Replaces ShownRows with a new query stack from MakeTableViewerQueryStack
 	void UpdateShownRows();
 
 	// Returns a new query stack for the table viewer: the rows of QueryDescription below the last row of CurrentPath, or every
-	// row of QueryDescription without a hierarchy, without ExcludedItems, sorted by name
+	// row of QueryDescription without a hierarchy, without ExcludedItems, sorted by name, in reverse in the Grid view with
+	// bSortGridDescending
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeTableViewerQueryStack();
 
 	// Returns a new query stack for the navigation tree: every navigable row below RootLocation
@@ -293,7 +372,31 @@ private:
 
 	TSharedPtr<UE::Editor::ContentBrowser::IContentSource> ContentSource;
 
-	ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;
+	EAssetViewType::Type ViewType = EAssetViewType::Column;
+
+	bool bShowViewSettings = false;
+
+	FName SettingsName;
+
+	// The thumbnail size of each view type, with the defaults of SAssetView
+	TMap<EAssetViewType::Type, EThumbnailSize> ThumbnailSizes = {
+		{ EAssetViewType::Tile, EThumbnailSize::Medium },
+		{ EAssetViewType::List, EThumbnailSize::Medium },
+		{ EAssetViewType::Column, EThumbnailSize::Tiny } };
+
+	// The hidden columns of the List and the Column views
+	TMap<EAssetViewType::Type, TArray<FName>> HiddenColumnNames;
+
+	// The sorts of the header of the last List or Column view, which the next one takes, as the sort manager of SAssetView outlives
+	// its list
+	TArray<TedsContentBrowser::Private::FHeaderColumnSort> HeaderSorts;
+
+	// The direction of the Sort button of the Grid view. The List and Column views sort by their headers
+	bool bSortGridDescending = false;
+
+	// The place of the Grid thumbnails between the smallest and the largest edge length of the thumbnail size, from 0 to 1, as
+	// SAssetView::ZoomScale
+	float ZoomScale = 0.f;
 
 	TArray<UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams> Columns;
 
@@ -347,7 +450,7 @@ private:
 	// The rows above the name sort of ShownRows, which give the rows a new revision for a value changed in place
 	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> ChangedRows;
 
-	// The box of the table viewer
+	// Holds the widget of TableViewer, which SetViewType replaces
 	TSharedPtr<SBox> TableViewerBox;
 
 	// The rows which SelectRowsOnNextTick selects once the table viewer lists them

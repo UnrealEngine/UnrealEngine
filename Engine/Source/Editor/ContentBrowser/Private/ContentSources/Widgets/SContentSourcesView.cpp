@@ -175,6 +175,7 @@ namespace UE::Editor::ContentBrowser
 				+SWidgetSwitcher::Slot()
 				[
 					SAssignNew(ContentSourceWidget, SContentSource)
+					.ContentBrowserName(InArgs._ContentBrowserName)
 				]
 			]
 		];

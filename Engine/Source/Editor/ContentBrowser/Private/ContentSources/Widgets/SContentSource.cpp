@@ -19,6 +19,7 @@ namespace UE::Editor::ContentBrowser
     {
 		using namespace UE::Editor::DataStorage;
 		
+		ContentBrowserName = InArgs._ContentBrowserName;
 		DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		DataStorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
@@ -44,6 +45,11 @@ namespace UE::Editor::ContentBrowser
 			ContentSource->OnContentSourceEnabled();
 		}
 
+		// The old view saves its session state when it is destroyed, and a new view of a content source with the same name reads it
+		ChildSlot
+		[
+			SNullWidget::NullWidget
+		];
 		ChildSlot
 		[
 			CreateWidget()
@@ -78,7 +84,7 @@ namespace UE::Editor::ContentBrowser
 			RowHandle WidgetRow = DataStorage->AddRow(DataStorage->FindTable(FName("Editor_WidgetTable")));
 
 			// Add FContentSourceColumn so the widget can use it to know which content source is active
-			DataStorage->AddColumn(WidgetRow, FContentSourceColumn{.ContentSource = ContentSource});
+			DataStorage->AddColumn(WidgetRow, FContentSourceColumn{.ContentSource = ContentSource, .ContentBrowserName = ContentBrowserName});
 			
 			AssetViewWidget = DataStorageUi->ConstructWidget(WidgetRow, *AssetViewWidgetConstructor, FMetaDataView());
 		}

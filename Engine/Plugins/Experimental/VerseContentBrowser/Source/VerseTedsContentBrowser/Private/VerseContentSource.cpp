@@ -313,9 +313,14 @@ void FVerseContentSource::GetAssetViewInitParams(UE::Editor::ContentBrowser::FTa
 	using namespace UE::Editor::DataStorage;
 
 	OutInitParams.CellWidgetPurpose = UVerseTileWidgetFactory::GetCellPurpose();
-	OutInitParams.TableViewMode = ETableViewMode::Type::Tile;
-	// No row has the dummy tag: it gives the Name column a TEDS column type, which selects its cell constructor
-	OutInitParams.ColumnParams = { { FVerseNameColumnDummyTag::StaticStruct() } };
+	OutInitParams.InitialViewMode = EAssetViewType::Tile;
+	OutInitParams.bShowViewSettings = true;
+	// The Name, Type and Path columns of SAssetView. The List view hides the path. No row has the dummy tags: each gives its column a
+	// TEDS column type, which selects its cell constructor
+	OutInitParams.ColumnParams = {
+		{ .Type = FVerseNameColumnDummyTag::StaticStruct(), .bCanBeHidden = false },
+		{ FVerseTypeColumnDummyTag::StaticStruct() },
+		{ .Type = FVersePathColumnDummyTag::StaticStruct(), .bHiddenInListView = true } };
 
 	OutInitParams.QueryDescription = Queries::Select()
 		.Where(VerseContentBrowser::MakeFolderConditions() || VerseContentBrowser::MakeAssetConditions())
