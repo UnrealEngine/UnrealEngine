@@ -34,12 +34,12 @@ namespace UE::AIAssistant
 
 	private:
 		TFunction<void(bool)> OnUefnMode;
-		
+		// The mode this subscription last received. Guarded by SubscriptionsLock.
+		bool bLastNotifiedUefnMode = false;
 
 	private:
 		static UE::FMutex SubscriptionsLock;
 		static TDoubleLinkedList<FUefnModeSubscription*> Subscriptions;
-		static bool bPreviousIsUefnModeConsoleVariableValue;
 	};
 
 	// Name of the console variable carrying the identifier of the project the editor

@@ -16,24 +16,48 @@ namespace UE::AIAssistant
 
 	bool bIsUefnModeConsoleVariableValue = bDefaultUefnMode;
 
-	// Currently selected AI assistant profile.
-	FAutoConsoleVariableRef ProfileConsoleVariableRef(
-		*UefnModeConsoleVariableName, bIsUefnModeConsoleVariableValue,
-		TEXT("Controls the currently selected AI assistant profile UE vs. UEFN."));
+	// ReadOnly stops a plain console assignment. The setcvar command skips the ReadOnly check and
+	// assigns at Console priority, or at the priority its -setby argument names. This callback
+	// unsets any priority above Code, so the variable falls back to the value the host set.
+	//
+	// Registration records no Code entry in the variable's history, while a configuration value
+	// that registration rejects still enters it. Without a host, the unset would fall back to that
+	// value, so the callback sets the default at Code instead.
+	static void UnsetHostModeOverride(IConsoleVariable* HostMode)
+	{
+		const EConsoleVariableFlags SetBy = EConsoleVariableFlags(HostMode->GetFlags() & ECVF_SetByMask);
+		if (SetBy > ECVF_SetByCode)
+		{
+			HostMode->Unset(SetBy);
+			if ((HostMode->GetFlags() & ECVF_SetByMask) < ECVF_SetByCode)
+			{
+				HostMode->Set(bDefaultUefnMode, ECVF_SetByCode);
+			}
+		}
+	}
 
-	bool FUefnModeSubscription::bPreviousIsUefnModeConsoleVariableValue = bDefaultUefnMode;
+	// Code priority prevents configuration loaded before registration from overriding the host.
+	FAutoConsoleVariableRef HostModeConsoleVariableRef(
+		*UefnModeConsoleVariableName, bIsUefnModeConsoleVariableValue,
+		TEXT("Reports the editor host mode: false for UE, true for UEFN."),
+		FConsoleVariableDelegate::CreateStatic(&UnsetHostModeOverride),
+		ECVF_ReadOnly | ECVF_SetByCode);
+
 	UE::FMutex FUefnModeSubscription::SubscriptionsLock;
 	TDoubleLinkedList<FUefnModeSubscription*> FUefnModeSubscription::Subscriptions;
 
 	FUefnModeSubscription::FUefnModeSubscription(TFunction<void(bool)>&& OnUefnModeFunction) :
 		OnUefnMode(MoveTemp(OnUefnModeFunction))
 	{
+		InitializeUefnModeConsoleVariableSink();
+		bool bIsUefnMode = bDefaultUefnMode;
 		{
 			UE::TUniqueLock Lock(SubscriptionsLock);
+			bIsUefnMode = bIsUefnModeConsoleVariableValue;
+			bLastNotifiedUefnMode = bIsUefnMode;
 			Subscriptions.AddHead(this);
 		}
-		InitializeUefnModeConsoleVariableSink();
-		OnUefnMode(bIsUefnModeConsoleVariableValue);
+		OnUefnMode(bIsUefnMode);
 	}
 
 	FUefnModeSubscription::~FUefnModeSubscription()
@@ -47,20 +71,22 @@ namespace UE::AIAssistant
 		static FAutoConsoleVariableSink SubscriptionSink(
 			FConsoleCommandDelegate::CreateStatic(NotifyUefnModeConsoleVariableUpdated));
 		(void)SubscriptionSink;
-		bPreviousIsUefnModeConsoleVariableValue = bIsUefnModeConsoleVariableValue;
 	}
 
 	void FUefnModeSubscription::NotifyUefnModeConsoleVariableUpdated()
 	{
+		// Each subscription is compared with the mode it was last given. A subscription created
+		// while a change is pending already has the new mode, and the mode can change back before
+		// the sink runs, so no single shared value describes every subscription.
 		UE::TUniqueLock Lock(SubscriptionsLock);
-		bool bIsUefnMode = bIsUefnModeConsoleVariableValue;
-		if (bPreviousIsUefnModeConsoleVariableValue != bIsUefnMode)
+		const bool bIsUefnMode = bIsUefnModeConsoleVariableValue;
+		for (FUefnModeSubscription* Subscription : Subscriptions)
 		{
-			for (auto& Subscription : Subscriptions)
+			if (Subscription->bLastNotifiedUefnMode != bIsUefnMode)
 			{
-				Subscription->OnUefnMode(bIsUefnModeConsoleVariableValue);
+				Subscription->bLastNotifiedUefnMode = bIsUefnMode;
+				Subscription->OnUefnMode(bIsUefnMode);
 			}
-			bPreviousIsUefnModeConsoleVariableValue = bIsUefnMode;
 		}
 	}
 

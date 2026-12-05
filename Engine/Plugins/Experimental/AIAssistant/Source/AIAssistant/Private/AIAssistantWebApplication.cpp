@@ -745,25 +745,31 @@ namespace UE::AIAssistant
 							This ? "complete" : "aborted");
 						if (!This) return;
 
+						UE::TUniqueLock StateLock(This->StateMutex);
+						// A reset since the update started replaced the page it configured,
+						// so its environment and its failure belong to that page alone.
+						if (This->PageStateGeneration != CheckedPageStateGeneration)
 						{
-							// A reset since the update started replaced the page it configured,
-							// so its environment and its failure belong to that page alone.
-							UE::TUniqueLock StateLock(This->StateMutex);
-							if (This->PageStateGeneration != CheckedPageStateGeneration)
-							{
-								UE_LOGF(
-									LogAIAssistant, Log,
-									"Ignored the agent environment of a page that was replaced");
-								return;
-							}
+							UE_LOGF(
+								LogAIAssistant, Log,
+								"Ignored the agent environment of a page that was replaced");
+							return;
 						}
+						// A later registration increments the generation. This check runs before
+						// HandleErrorResult, so a superseded registration's failure does not put
+						// the page in the error state.
+						if (AgentUpdateGeneration != This->AgentEnvironmentUpdateGeneration)
+						{
+							return;
+						}
+
 						if (This->HandleErrorResult(TEXT("UpdateAgentEnvironment"), Result))
 						{
 							return;
 						}
 						const auto& EnvironmentId = Result.GetValue().Id;
 						if (!This->WithWebApi(
-							[&This, AgentUpdateGeneration, bUseUefnMode, &EnvironmentId](FWebApi& WebApi)
+							[&This, bUseUefnMode, &EnvironmentId](FWebApi& WebApi)
 							{
 								UE_LOGF(
 									LogAIAssistant, Log,
@@ -772,12 +778,8 @@ namespace UE::AIAssistant
 								UE::TUniqueLock StateLock(This->StateMutex);
 								This->bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
 
-								// notify agent configured when all in-flight updates are completed
-								if (AgentUpdateGeneration == This->AgentEnvironmentUpdateGeneration)
-								{
-									This->ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
-									This->SetLoadState(ELoadState::Complete);
-								}
+								This->ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
+								This->SetLoadState(ELoadState::Complete);
 							}))
 						{
 							This->ResetState(ELoadState::Error);
@@ -1673,7 +1675,6 @@ namespace UE::AIAssistant
 				OnCultureChanged.AddSP(SharedThis(this), &FWebApplication::OnCultureChanged));
 		}
 
-		// Subscribe to assistant profile updates.
 		if (!UefnModeSubscription)
 		{
 			UefnModeSubscription = MakeUnique<FUefnModeSubscription>(
@@ -2383,7 +2384,7 @@ namespace UE::AIAssistant
 			ToolCallScheduler.Drain();
 		}
 		ResetConversationState();
-		AgentEnvironmentUpdateGeneration = 0;
+		++AgentEnvironmentUpdateGeneration;
 		ProcessedMessageIds.Empty();
 		ProcessedToolCallIds.Empty();
 		// Kept results are not cleared here, and are not this object's to clear: they live

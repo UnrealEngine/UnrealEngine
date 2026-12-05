@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
+#include "HAL/IConsoleManager.h"
 #include "Internationalization/Culture.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AutomationTest.h"
@@ -2001,6 +2002,96 @@ namespace UE::AIAssistant
 				},
 				ConsoleVariableUpdateDelayInSeconds));
 		return true;
+	}
+
+	BEGIN_DEFINE_SPEC(FAIAssistantWebApplicationHostModeTest,
+		"AIAssistant.Assistant.WebApplication.HostMode", AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationHostModeTest)
+
+	void FAIAssistantWebApplicationHostModeTest::Define()
+	{
+		for (bool bObsoleteCompletesFirst : {true, false})
+		{
+			It(bObsoleteCompletesFirst
+				? TEXT("waits for the requested mode when the obsolete registration completes first")
+				: TEXT("ignores an obsolete registration after the requested mode is configured"),
+				[this, bObsoleteCompletesFirst]
+				{
+					IConsoleVariable* HostMode = FindUefnModeConsoleVariable();
+					if (!TestNotNull(TEXT("Host mode variable"), HostMode)) return;
+					ScopedUefnModeConsoleVariableRestorer Restorer;
+					HostMode->Set(false);
+					IConsoleManager::Get().CallAllConsoleVariableSinks();
+					FWebApplicationWithTracker Tracker(*this);
+					Tracker.NavigateToMainUrl();
+					if (!Tracker.TestExpectIsInitialized() || !Tracker.TestExpectUpdateGlobalLocale()) return;
+					TSharedPtr<FFakeWebApi> WebApi = Tracker.GetWebApi();
+					if (!WebApi) return;
+
+					HostMode->Set(true);
+					IConsoleManager::Get().CallAllConsoleVariableSinks();
+					const auto Registrations = WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+					if (!TestEqual(TEXT("Two environment registrations"), Registrations.Num(), 2)) return;
+					TestEqual(TEXT("Original UE descriptor"), Registrations[0].Arguments,
+						*Tracker.WebApplication->GetAgentEnvironmentForTest(false)->ToJson(false));
+					TestEqual(TEXT("Requested UEFN descriptor"), Registrations[1].Arguments,
+						*Tracker.WebApplication->GetAgentEnvironmentForTest(true)->ToJson(false));
+					FAgentEnvironmentHandle ObsoleteHandle;
+					ObsoleteHandle.Id.Id = TEXT("obsolete-ue");
+					ObsoleteHandle.Hash.Hash = TEXT("obsolete-ue-hash");
+					FAgentEnvironmentHandle RequestedHandle;
+					RequestedHandle.Id.Id = TEXT("requested-uefn");
+					RequestedHandle.Hash.Hash = TEXT("requested-uefn-hash");
+
+					if (bObsoleteCompletesFirst)
+					{
+						WebApi->CompleteAsyncFunction(Registrations[0], *ObsoleteHandle.ToJson(false), false);
+						TestEqual(TEXT("Obsolete mode not selected"),
+							WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAgentEnvironment")).Num(), 0);
+						TestEqual(TEXT("Page awaits requested mode"), Tracker.WebApplication->GetLoadState(), FWebApplication::ELoadState::Available);
+					}
+
+					WebApi->CompleteAsyncFunction(Registrations[1], *RequestedHandle.ToJson(false), false);
+					Tracker.TestExpectSetAgentEnvironment(RequestedHandle.Id);
+					if (!bObsoleteCompletesFirst)
+					{
+						WebApi->CompleteAsyncFunction(Registrations[0], *ObsoleteHandle.ToJson(false), false);
+					}
+					TestEqual(TEXT("No obsolete mode selected"),
+						WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAgentEnvironment")).Num(), 0);
+					TestEqual(TEXT("Requested mode configured"), Tracker.WebApplication->GetLoadState(), FWebApplication::ELoadState::Complete);
+				});
+		}
+
+		It(TEXT("ignores the environment registration that a page reset cancels"), [this]
+			{
+				FWebApplicationWithTracker Tracker(*this);
+				Tracker.NavigateToMainUrl();
+				if (!Tracker.TestExpectIsInitialized() || !Tracker.TestExpectUpdateGlobalLocale()) return;
+				{
+					const TSharedPtr<FFakeWebApi> PreviousWebApi = Tracker.GetWebApi();
+					if (!PreviousWebApi) return;
+					// The page reset would also cancel these registrations. The test completes them
+					// first, because their cancellation errors are not under test.
+					for (const TCHAR* EventRegistration :
+						{TEXT("registerOnConversationUpdate"), TEXT("registerOnNotificationCounts"), TEXT("registerOnPendingFileDecision")})
+					{
+						for (const auto& Call : PreviousWebApi->FindExecutedAsyncFunctions(nullptr, EventRegistration))
+						{
+							PreviousWebApi->CompleteAsyncFunction(Call, TEXT(R"json("handle")json"), false);
+						}
+					}
+					if (!TestEqual(TEXT("Previous page registration"),
+						PreviousWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment")).Num(), 1)) return;
+				}
+
+				// Dropping the tracker's reference leaves the application with the only one, so the
+				// page reset in EnsureInitialized destroys the web API. The web API cancels its
+				// pending calls before the page reset returns.
+				Tracker.WebApiTracker.WebApis.Last()->WebApi.Reset();
+				if (!Tracker.EnsureInitialized()) return;
+				TestEqual(TEXT("Active page configured"), Tracker.WebApplication->GetLoadState(), FWebApplication::ELoadState::Complete);
+			});
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

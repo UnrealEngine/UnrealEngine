@@ -4,10 +4,12 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Misc/StringOutputDevice.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/NameTypes.h"
 
 #include "AIAssistantConsole.h"
 #include "Tests/AIAssistantProjectIdConsoleVar.h"
@@ -165,6 +167,109 @@ void FAIAssistantConsoleSpec::Define()
 							*NumberOfNotifications, ExpectedNumberOfNotifications);
 					},
 					ConsoleVariableUpdateDelayInSeconds));
+		});
+	});
+
+	Describe(TEXT("HostMode"), [this]
+	{
+		It(TEXT("rejects console overrides of the host's value"), [this]
+		{
+			IConsoleVariable* HostMode = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("Host mode variable"), HostMode))
+			{
+				return;
+			}
+
+			ScopedUefnModeConsoleVariableRestorer Restorer;
+			TestTrue(TEXT("Console is read-only"), HostMode->TestFlags(ECVF_ReadOnly));
+			TestEqual(TEXT("Host priority"), HostMode->GetFlags() & ECVF_SetByMask, uint32(ECVF_SetByCode));
+
+			for (bool bHostMode : {false, true})
+			{
+				HostMode->Set(bHostMode, ECVF_SetByCode);
+				TestEqual(TEXT("Native host update"), HostMode->GetBool(), bHostMode);
+				for (const TCHAR* Command : {TEXT("ai.assistant.uefn"), TEXT("setcvar ai.assistant.uefn")})
+				{
+					FStringOutputDevice Output;
+					IConsoleManager::Get().ProcessUserConsoleInput(
+						*FString::Printf(TEXT("%s %d"), Command, bHostMode ? 0 : 1), Output, nullptr);
+					TestEqual(*FString::Printf(TEXT("'%s' cannot override host"), Command), HostMode->GetBool(), bHostMode);
+				}
+			}
+		});
+
+		It(TEXT("restores the default when an override has no host value beneath it"), [this]
+		{
+			IConsoleVariable* HostMode = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("Host mode variable"), HostMode))
+			{
+				return;
+			}
+
+			ScopedUefnModeConsoleVariableRestorer Restorer;
+			// Without a host, the history holds no Code entry but can hold a configuration value. Preview
+			// priority keeps tagged entries apart, so cleanup removes only the entry this test adds. The
+			// Code entry is set first so that the unset removes it even when nothing has set Code yet.
+			const FName Tag(TEXT("OverrideWithoutHostRestoresDefault"));
+			HostMode->Set(HostMode->GetBool(), ECVF_SetByCode);
+			HostMode->Unset(ECVF_SetByCode);
+			HostMode->Set(true, ECVF_SetByPreview, Tag);
+
+			FStringOutputDevice Output;
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("setcvar ai.assistant.uefn 1"), Output, nullptr);
+			TestFalse(TEXT("Override falls back to the UE default"), HostMode->GetBool());
+			TestEqual(TEXT("Default priority"), HostMode->GetFlags() & ECVF_SetByMask, uint32(ECVF_SetByCode));
+
+			HostMode->Unset(ECVF_SetByPreview, Tag);
+		});
+
+		It(TEXT("notifies existing subscribers of a change pending when another subscribes"), [this]
+		{
+			IConsoleVariable* HostMode = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("Host mode variable"), HostMode))
+			{
+				return;
+			}
+
+			ScopedUefnModeConsoleVariableRestorer Restorer;
+			IConsoleManager::Get().CallAllConsoleVariableSinks();
+			const bool bInitialMode = HostMode->GetBool();
+			TArray<bool> FirstValues;
+			FUefnModeSubscription FirstSubscriber([&FirstValues](bool bValue) { FirstValues.Add(bValue); });
+
+			HostMode->Set(!bInitialMode, ECVF_SetByCode);
+			// Subscribing again while the change is pending must not hide it from the first subscriber.
+			TArray<bool> SecondValues;
+			FUefnModeSubscription SecondSubscriber([&SecondValues](bool bValue) { SecondValues.Add(bValue); });
+			IConsoleManager::Get().CallAllConsoleVariableSinks();
+
+			TestEqual(TEXT("First subscriber receives the pending change"), FirstValues, TArray<bool>({bInitialMode, !bInitialMode}));
+			TestEqual(TEXT("Second subscriber receives the pending mode once"), SecondValues, TArray<bool>({!bInitialMode}));
+		});
+
+		It(TEXT("notifies a new subscriber when a pending change reverts"), [this]
+		{
+			IConsoleVariable* HostMode = FindUefnModeConsoleVariable();
+			if (!TestNotNull(TEXT("Host mode variable"), HostMode))
+			{
+				return;
+			}
+
+			ScopedUefnModeConsoleVariableRestorer Restorer;
+			IConsoleManager::Get().CallAllConsoleVariableSinks();
+			const bool bInitialMode = HostMode->GetBool();
+			TArray<bool> ExistingValues;
+			FUefnModeSubscription ExistingSubscriber([&ExistingValues](bool bValue) { ExistingValues.Add(bValue); });
+
+			// The new subscriber starts with the pending mode, which then changes back before the sink runs.
+			HostMode->Set(!bInitialMode, ECVF_SetByCode);
+			TArray<bool> NewValues;
+			FUefnModeSubscription NewSubscriber([&NewValues](bool bValue) { NewValues.Add(bValue); });
+			HostMode->Set(bInitialMode, ECVF_SetByCode);
+			IConsoleManager::Get().CallAllConsoleVariableSinks();
+
+			TestEqual(TEXT("Existing subscriber sees no net change"), ExistingValues, TArray<bool>({bInitialMode}));
+			TestEqual(TEXT("New subscriber returns to the host mode"), NewValues, TArray<bool>({!bInitialMode, bInitialMode}));
 		});
 	});
 }
