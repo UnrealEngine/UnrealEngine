@@ -1257,7 +1257,8 @@ void SSceneOutliner::Rename_Execute()
 	FSceneOutlinerItemSelection ItemSelection(*OutlinerTreeView);
 	FSceneOutlinerTreeItemPtr ItemToRename;
 
-	if (Mode->CanRename())
+	// A mode can allow a rename from the editor selection while the tree has no selected row
+	if (Mode->CanRename() && OutlinerTreeView->GetNumItemsSelected() > 0)
 	{
 		ItemToRename = OutlinerTreeView->GetSelectedItems()[0];
 	}
