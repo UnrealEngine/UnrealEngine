@@ -2123,9 +2123,9 @@ struct FImageViewLongLat
 	FLinearColor LookupFiltered(float X, float Y) const
 	{
 		// X is in (0,SizeX) (exclusive)
-		// Y is in (0,SizeY)
+		// Y is in (0,SizeY], and is SizeY at the bottom pole
 		checkSlow( X > 0.f && X < SizeX );
-		checkSlow( Y > 0.f && Y < SizeY );
+		checkSlow( Y > 0.f && Y <= SizeY );
 
 		int32 X0 = (int32)X;
 		int32 Y0 = (int32)Y;
@@ -2144,8 +2144,11 @@ struct FImageViewLongLat
 		}
 
 		// clamp Y :
-		// clamp should only ever change SizeY to SizeY -1 ?
-		checkSlow( Y0 >= 0 && Y0 < SizeY );
+		checkSlow( Y0 >= 0 && Y0 <= SizeY );
+		if ( Y0 >= SizeY )
+		{
+			Y0 = SizeY-1;
+		}
 		if ( Y1 >= SizeY )
 		{
 			Y1 = SizeY-1;
