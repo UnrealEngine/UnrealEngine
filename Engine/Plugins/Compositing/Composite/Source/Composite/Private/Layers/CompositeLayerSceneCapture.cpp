@@ -4,18 +4,84 @@
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeActor.h"
+#include "CompositeCustomVersion.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "CompositeRenderTargetPool.h"
+#include "CompositeWorldSubsystem.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Passes/CompositePassMasking.h"
 #include "UObject/Package.h"
 
+namespace UE::Composite::Private
+{
+	/** Resolve the scene capture source from the composite actor output mode and preset. */
+	ESceneCaptureSource GetSceneCaptureLayerCaptureSource(const ACompositeActor& CompositeActor, ECompositeSceneCapturePreset Preset)
+	{
+		if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+		{
+			return ESceneCaptureSource::SCS_SceneColorHDR;
+		}
+
+		return CompositeActor.MainRenderOutput == ECompositeMainRenderOutputMode::FinalColorHDR
+			? ESceneCaptureSource::SCS_FinalColorHDR
+			: ESceneCaptureSource::SCS_FinalToneCurveHDR;
+	}
+
+	/**
+	 * Returns true for capture sources whose alpha channel encodes inverted opacity (0 = opaque, 1 = transparent),
+	 * including SCS_SceneColorHDRNoAlpha whose shader outputs alpha = 0 (opaque under inverted-alpha convention).
+	 */
+	bool CaptureSourceUsesInvertedAlpha(ESceneCaptureSource InCaptureSource)
+	{
+		switch (InCaptureSource)
+		{
+		case ESceneCaptureSource::SCS_SceneColorHDR:
+		case ESceneCaptureSource::SCS_SceneColorHDRNoAlpha:
+		case ESceneCaptureSource::SCS_FinalColorLDR:
+		case ESceneCaptureSource::SCS_FinalColorHDR:
+		case ESceneCaptureSource::SCS_FinalToneCurveHDR:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	/** Set or clear all matching show flag overrides on a scene capture component via ShowFlagSettings. */
+	void SetSceneCaptureShowFlagOverride(USceneCaptureComponent& InCaptureComponent, const FString& InFlagName, TOptional<bool> InOverrideValue)
+	{
+		TArray<FEngineShowFlagsSetting> Settings = InCaptureComponent.GetShowFlagSettings();
+		const int32 RemovedCount = Settings.RemoveAll([&InFlagName](const FEngineShowFlagsSetting& Entry)
+		{
+			return Entry.ShowFlagName.Equals(InFlagName, ESearchCase::IgnoreCase);
+		});
+
+		if (InOverrideValue.IsSet())
+		{
+			FEngineShowFlagsSetting NewSetting;
+			NewSetting.ShowFlagName = InFlagName;
+			NewSetting.Enabled = InOverrideValue.GetValue();
+			Settings.Add(MoveTemp(NewSetting));
+		}
+
+		if (RemovedCount > 0 || InOverrideValue.IsSet())
+		{
+			InCaptureComponent.SetShowFlagSettings(Settings);
+		}
+	}
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+#if WITH_EDITORONLY_DATA
+	, bCustomRenderPass_DEPRECATED{ false }
+#endif
 	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bVisibleInSceneCaptureOnly{ true } // By default, registered meshes will no longer be visible in the main render
-	, bCustomRenderPass{ false }
+	, Preset{ ECompositeSceneCapturePreset::Default }
 {
 	Operation = ECompositeCoreMergeOp::Over;
 
@@ -26,9 +92,57 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UCompositeLayerSceneCapture::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(UE::Composite::FCompositeCustomVersion::GUID);
+
+	Super::Serialize(Ar);
+}
+
+void UCompositeLayerSceneCapture::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	MigrateDeprecatedProperties(GetLinkerCustomVersion(UE::Composite::FCompositeCustomVersion::GUID));
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+void UCompositeLayerSceneCapture::MigrateDeprecatedProperties(int32 InCompositeCustomVersion)
+{
+	if (InCompositeCustomVersion < UE::Composite::FCompositeCustomVersion::SceneCapturePreset)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Preset = bCustomRenderPass_DEPRECATED
+			? ECompositeSceneCapturePreset::CustomRenderPass
+			: ECompositeSceneCapturePreset::Default;
+		bCustomRenderPass_DEPRECATED = false;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif
+
+void UCompositeLayerSceneCapture::OnRenderingStateChange(ECompositeStateChangeType ChangeType)
+{
+	if (!bVisibleInSceneCaptureOnly)
+	{
+		return;
+	}
+
+	if (ChangeType == ECompositeStateChangeType::Activate && IsRendering())
+	{
+		UpdatePrimitiveVisibilityState(true);
+	}
+	else
+	{
+		const ACompositeActor* ExcludedOwner = (ChangeType == ECompositeStateChangeType::Release) ? GetTypedOuter<ACompositeActor>() : nullptr;
+		RestorePrimitiveVisibilityState(ERestoreVisibilityMode::IfManaged, ExcludedOwner);
+	}
+}
 
 void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 {
@@ -37,6 +151,8 @@ void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 	{
 		LastOwner->DestroySceneCaptures(this);
 	}
+
+	CachedCaptureComponent.Reset();
 
 	RestorePrimitiveVisibilityState();
 }
@@ -78,9 +194,9 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 		SetActorsInternal(MoveTemp(Actors));
 		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCustomRenderPass))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Preset))
 	{
-		SetCustomRenderPass(bCustomRenderPass);
+		SetPreset(Preset);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
 	{
@@ -109,7 +225,14 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 	// state (primitive visibility, scene capture component setup) that the transaction does not capture.
 	SetActorsInternal(MoveTemp(Actors));
 
-	SetCustomRenderPass(bCustomRenderPass);
+	if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::None))
+	{
+		if (Preset != ECompositeSceneCapturePreset::Custom)
+		{
+			ApplyPresetSettings(*SceneCaptureComponent);
+		}
+		UpdateCaptureSource(*SceneCaptureComponent);
+	}
 }
 
 void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -123,7 +246,7 @@ void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& 
 		* When a resolution change is undone, the previous render targets are deserialized & replaced.
 		* This leaves previous assignments invalid so we make sure to return them to the pool.
 		*/
-		if (UCompositeSceneCapture2DComponent* CaptureComponent = GetSceneCaptureComponent())
+		if (UCompositeSceneCapture2DComponent* CaptureComponent = FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::None))
 		{
 			FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(CaptureComponent);
 		}
@@ -135,7 +258,10 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 {
 	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
 	{
-		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+		if (bVisibleInSceneCaptureOnly && IsRendering())
+		{
+			UpdatePrimitiveVisibilityState(true);
+		}
 	}
 
 	/**
@@ -143,10 +269,29 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
 	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
 	*/
-	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
+	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
+		UpdateCaptureSource(*SceneCaptureComponent);
+		SceneCaptureComponent->ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
+	}
+}
+
+void UCompositeLayerSceneCapture::SetIsEnabled(bool bInEnabled)
+{
+	Super::SetIsEnabled(bInEnabled);
+
+	if (bVisibleInSceneCaptureOnly)
+	{
+		if (IsRendering())
+		{
+			UpdatePrimitiveVisibilityState(true);
+		}
+		else
+		{
+			RestorePrimitiveVisibilityState();
+		}
 	}
 }
 
@@ -154,7 +299,6 @@ bool UCompositeLayerSceneCapture::GetIsActive() const
 {
 	return Super::GetIsActive()
 		&& IsValid(GetTypedOuter<ACompositeActor>())
-		&& IsValid(GetSceneCaptureComponent())
 		&& !Actors.IsEmpty();
 }
 
@@ -162,12 +306,22 @@ FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::Composi
 {
 	using namespace UE::CompositeCore;
 
-	USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent();
+	UCompositeSceneCapture2DComponent* CaptureComponent = FindOrCreateSceneCaptureComponent();
+	if (!ensure(IsValid(CaptureComponent)))
+	{
+		return nullptr;
+	}
+
+	UpdateCaptureSource(*CaptureComponent);
 
 	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
 
 	FResourceMetadata Metadata = {};
-	Metadata.bInvertedAlpha = true;
+	Metadata.bInvertedAlpha = UE::Composite::Private::CaptureSourceUsesInvertedAlpha(CaptureComponent->CaptureSource);
+	if (CaptureComponent->CaptureSource == ESceneCaptureSource::SCS_FinalColorLDR)
+	{
+		Metadata.Encoding = EEncoding::sRGB;
+	}
 	Metadata.bDistorted = CaptureComponent->ShowFlags.As<FPostProcessShowFlags>().LensDistortion;
 	Metadata.DebugName = TEXT("CompositeSceneCaptureTex");
 
@@ -208,9 +362,12 @@ void UCompositeLayerSceneCapture::SetActorsInternal(TArray<TSoftObjectPtr<AActor
 
 	Actors = MoveTemp(InActors);
 
-	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	if (bVisibleInSceneCaptureOnly && IsRendering())
+	{
+		UpdatePrimitiveVisibilityState(true);
+	}
 
-	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
+	USceneCaptureComponent2D* SceneCaptureComponent = FindOrCreateSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
 		// First, we empty show-only actors since our previous logic used them
@@ -222,26 +379,37 @@ void UCompositeLayerSceneCapture::SetActorsInternal(TArray<TSoftObjectPtr<AActor
 
 bool UCompositeLayerSceneCapture::IsCustomRenderPass() const
 {
-	return bCustomRenderPass;
+	return Preset == ECompositeSceneCapturePreset::CustomRenderPass;
 }
 
 void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 {
-	bCustomRenderPass = bInIsFastRenderPass;
+	if (bInIsFastRenderPass)
+	{
+		SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+	}
+	else if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+	{
+		SetPreset(ECompositeSceneCapturePreset::Default);
+	}
+}
 
-	UCompositeSceneCapture2DComponent* SceneCaptureComponent = GetSceneCaptureComponent();
+void UCompositeLayerSceneCapture::SetPreset(ECompositeSceneCapturePreset InPreset)
+{
+	Preset = InPreset;
+
+	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::None);
 	if (IsValid(SceneCaptureComponent))
 	{
-		if (bCustomRenderPass)
+#if WITH_EDITOR
+		SceneCaptureComponent->Modify();
+#endif
+		if (Preset != ECompositeSceneCapturePreset::Custom)
 		{
-			SceneCaptureComponent->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
-			SceneCaptureComponent->bRenderInMainRenderer = true;
+			ApplyPresetSettings(*SceneCaptureComponent);
 		}
-		else
-		{
-			SceneCaptureComponent->CaptureSource = ESceneCaptureSource::SCS_FinalColorHDR;
-			SceneCaptureComponent->bRenderInMainRenderer = false;
-		}
+
+		UpdateCaptureSource(*SceneCaptureComponent);
 	}
 }
 
@@ -254,7 +422,17 @@ void UCompositeLayerSceneCapture::SetVisibleInSceneCaptureOnly(bool bInVisible)
 {
 	bVisibleInSceneCaptureOnly = bInVisible;
 
-	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	if (bVisibleInSceneCaptureOnly)
+	{
+		if (IsRendering())
+		{
+			UpdatePrimitiveVisibilityState(true);
+		}
+	}
+	else
+	{
+		RestorePrimitiveVisibilityState(ERestoreVisibilityMode::Force);
+	}
 }
 
 void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
@@ -263,23 +441,143 @@ void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTa
 	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
-UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const
+UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent()
 {
+	return FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::ApplyPresetIfCreated);
+}
+
+UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode InInitMode) const
+{
+	if (UCompositeSceneCapture2DComponent* Existing = CachedCaptureComponent.Get())
+	{
+		return Existing;
+	}
+
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (IsValid(CompositeActor))
 	{
-		return CompositeActor->FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this);
+		UCompositeSceneCapture2DComponent* CaptureComponent = CompositeActor->FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this);
+		CachedCaptureComponent = CaptureComponent;
+
+		if (IsValid(CaptureComponent) && InInitMode == ESceneCaptureInitMode::ApplyPresetIfCreated)
+		{
+			// Newly created or recreated components start with Default constructor settings; apply non-default presets immediately.
+			if (Preset != ECompositeSceneCapturePreset::Custom && Preset != ECompositeSceneCapturePreset::Default)
+			{
+				ApplyPresetSettings(*CaptureComponent);
+			}
+			UpdateCaptureSource(*CaptureComponent);
+		}
+
+		return CaptureComponent;
 	}
 
 	return nullptr;
 }
 
-void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const
+bool UCompositeLayerSceneCapture::IsRendering() const
 {
+	if (GetIsEnabled())
+	{
+		const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+		return IsValid(CompositeActor)
+			&& CompositeActor->GetCompositeLayers().Contains(this)
+			&& CompositeActor->IsRendering();
+	}
+
+	return false;
+}
+
+void UCompositeLayerSceneCapture::CollectActorsClaimedByOtherLayers(TSet<const AActor*>& OutClaimedActors, const ACompositeActor* InExcludedOwner) const
+{
+	auto CollectFromCompositeActor = [this, &OutClaimedActors, InExcludedOwner](const ACompositeActor* InCompositeActor)
+	{
+		if (!IsValid(InCompositeActor) || InCompositeActor == InExcludedOwner || InCompositeActor->IsActorBeingDestroyed() || !InCompositeActor->IsRendering())
+		{
+			return;
+		}
+
+		for (const TObjectPtr<UCompositeLayerBase>& Layer : InCompositeActor->GetCompositeLayers())
+		{
+			if (!IsValid(Layer) || !Layer->GetIsEnabled())
+			{
+				continue;
+			}
+
+			if (const UCompositeLayerSceneCapture* OtherLayer = Cast<UCompositeLayerSceneCapture>(Layer))
+			{
+				if (OtherLayer != this && OtherLayer->IsVisibleInSceneCaptureOnly())
+				{
+					for (const TSoftObjectPtr<AActor>& OtherSoftActor : OtherLayer->Actors)
+					{
+						if (const AActor* ClaimedActor = OtherSoftActor.Get())
+						{
+							OutClaimedActors.Add(ClaimedActor);
+						}
+					}
+				}
+			}
+
+			for (const TObjectPtr<UCompositePassBase>& SubPass : Layer->LayerPasses)
+			{
+				if (const UCompositePassMasking* MaskPass = Cast<UCompositePassMasking>(SubPass))
+				{
+					if (MaskPass->GetIsEnabled() && MaskPass->GetMaskingMode() == ECompositeMaskingMode::Geometry && MaskPass->IsVisibleInSceneCaptureOnly())
+					{
+						for (const TSoftObjectPtr<AActor>& MaskSoftActor : MaskPass->GetMaskActors())
+						{
+							if (const AActor* ClaimedActor = MaskSoftActor.Get())
+							{
+								OutClaimedActors.Add(ClaimedActor);
+							}
+						}
+					}
+				}
+			}
+		}
+	};
+
+	const ACompositeActor* OwningActor = GetTypedOuter<ACompositeActor>();
+	bool bCheckedOwningActor = false;
+
+	const UWorld* World = GetWorld();
+	if (const UCompositeWorldSubsystem* Subsystem = IsValid(World) ? World->GetSubsystem<UCompositeWorldSubsystem>() : nullptr)
+	{
+		for (const TWeakObjectPtr<ACompositeActor>& WeakActor : Subsystem->GetActors())
+		{
+			const ACompositeActor* RegisteredActor = WeakActor.Get();
+			if (RegisteredActor == OwningActor)
+			{
+				bCheckedOwningActor = true;
+			}
+			CollectFromCompositeActor(RegisteredActor);
+		}
+	}
+
+	if (!bCheckedOwningActor)
+	{
+		CollectFromCompositeActor(OwningActor);
+	}
+}
+
+void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly, const ACompositeActor* InExcludedOwner) const
+{
+	TSet<const AActor*> ClaimedActors;
+	if (!bInVisibleInSceneCaptureOnly)
+	{
+		CollectActorsClaimedByOtherLayers(ClaimedActors, InExcludedOwner);
+	}
+
 	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
 	{
 		if (const AActor* Actor = SoftActor.Get())
 		{
+			if (!bInVisibleInSceneCaptureOnly && ClaimedActors.Contains(Actor))
+			{
+				continue;
+			}
+
 			for (UActorComponent* Component : Actor->GetComponents())
 			{
 				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
@@ -295,11 +593,110 @@ void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState(bool bInVisible
 	}
 }
 
-void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState() const
+void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState(ERestoreVisibilityMode InMode, const ACompositeActor* InExcludedOwner) const
 {
-	// First, we restore current actors to class default, in case they have been deleted.
-	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+	if (InMode == ERestoreVisibilityMode::IfManaged && !bVisibleInSceneCaptureOnly)
+	{
+		return;
+	}
 
-	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
+	// Restore current actors to class default, in case they have been deleted or removed.
+	const UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+
+	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly, InExcludedOwner);
 }
 
+void UCompositeLayerSceneCapture::UpdateCaptureSource(UCompositeSceneCapture2DComponent& InCaptureComponent) const
+{
+	if (Preset == ECompositeSceneCapturePreset::Custom)
+	{
+		return;
+	}
+
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor))
+	{
+		return;
+	}
+
+	InCaptureComponent.bRenderInMainRenderer = (Preset == ECompositeSceneCapturePreset::CustomRenderPass);
+	InCaptureComponent.CaptureSource = UE::Composite::Private::GetSceneCaptureLayerCaptureSource(*CompositeActor, Preset);
+}
+
+void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const
+{
+	FPostProcessSettings& PostProcessSettings = InCaptureComponent.PostProcessSettings;
+
+	switch (Preset)
+	{
+	case ECompositeSceneCapturePreset::CustomRenderPass:
+		InCaptureComponent.bRenderInMainRenderer = true;
+		InCaptureComponent.CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+		break;
+
+	case ECompositeSceneCapturePreset::Performance:
+		InCaptureComponent.bRenderInMainRenderer = false;
+		InCaptureComponent.bUseRayTracingIfEnabled = false;
+		InCaptureComponent.PostProcessBlendWeight = 1.0f;
+
+		PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
+		PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+		PostProcessSettings.bOverride_ReflectionMethod = true;
+		PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
+		PostProcessSettings.bOverride_LumenFinalGatherScreenTraces = false;
+		PostProcessSettings.bOverride_LumenReflectionsScreenTraces = false;
+		PostProcessSettings.bOverride_LumenRayLightingMode = false;
+		PostProcessSettings.bOverride_LumenSurfaceCacheResolution = false;
+
+		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), false);
+		break;
+
+	case ECompositeSceneCapturePreset::Default:
+		InCaptureComponent.bRenderInMainRenderer = false;
+		InCaptureComponent.bUseRayTracingIfEnabled = true;
+		InCaptureComponent.PostProcessBlendWeight = 1.0f;
+
+		PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
+		PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
+		PostProcessSettings.bOverride_ReflectionMethod = true;
+		PostProcessSettings.ReflectionMethod = EReflectionMethod::Lumen;
+		PostProcessSettings.bOverride_LumenFinalGatherScreenTraces = true;
+		PostProcessSettings.LumenFinalGatherScreenTraces = false;
+		PostProcessSettings.bOverride_LumenReflectionsScreenTraces = true;
+		PostProcessSettings.LumenReflectionsScreenTraces = false;
+		PostProcessSettings.bOverride_LumenRayLightingMode = true;
+		PostProcessSettings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
+		PostProcessSettings.bOverride_LumenSurfaceCacheResolution = false;
+
+		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), TOptional<bool>());
+		break;
+
+	case ECompositeSceneCapturePreset::Cinematic:
+		InCaptureComponent.bRenderInMainRenderer = false;
+		InCaptureComponent.bUseRayTracingIfEnabled = true;
+		InCaptureComponent.PostProcessBlendWeight = 1.0f;
+
+		PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
+		PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
+		PostProcessSettings.bOverride_ReflectionMethod = true;
+		PostProcessSettings.ReflectionMethod = EReflectionMethod::Lumen;
+		PostProcessSettings.bOverride_LumenFinalGatherScreenTraces = true;
+		PostProcessSettings.LumenFinalGatherScreenTraces = true;
+		PostProcessSettings.bOverride_LumenReflectionsScreenTraces = true;
+		PostProcessSettings.LumenReflectionsScreenTraces = true;
+		PostProcessSettings.bOverride_LumenRayLightingMode = true;
+		PostProcessSettings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
+		PostProcessSettings.bOverride_LumenSurfaceCacheResolution = true;
+		PostProcessSettings.LumenSurfaceCacheResolution = 1.0f;
+
+		UE::Composite::Private::SetSceneCaptureShowFlagOverride(InCaptureComponent, TEXT("TemporalAA"), TOptional<bool>());
+		break;
+
+	case ECompositeSceneCapturePreset::Custom:
+	default:
+		break;
+	}
+
+	// Enforce recursive-compositing guard regardless of ShowFlagSettings.
+	InCaptureComponent.ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+}

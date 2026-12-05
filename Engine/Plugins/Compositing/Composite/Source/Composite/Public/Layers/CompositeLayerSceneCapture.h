@@ -10,12 +10,24 @@
 #define UE_API COMPOSITE_API
 
 class AActor;
+class UCompositeSceneCapture2DComponent;
 class UPrimitiveComponent;
 class USceneCaptureComponent2D;
 
+/** Preset controlling the managed scene capture component's rendering settings. */
+UENUM(BlueprintType)
+enum class ECompositeSceneCapturePreset : uint8
+{
+	CustomRenderPass UMETA(DisplayName = "Custom Render Pass (Unlit)", ToolTip = "Fastest unlit capture inlined into the main renderer (bRenderInMainRenderer = true, CaptureSource = SceneColor HDR). Shares main view resources; lighting and post-processing are disabled."),
+	Performance UMETA(DisplayName = "Performance", ToolTip = "Lowest-cost lit scene capture: disables Lumen Global Illumination and Reflections, Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
+	Default UMETA(DisplayName = "Default", ToolTip = "Balanced lit scene capture: enables Lumen Global Illumination and Reflections (Hit Lighting, screen traces disabled), Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
+	Cinematic UMETA(DisplayName = "Cinematic", ToolTip = "Highest-fidelity lit scene capture to match the main viewport: enables Lumen Global Illumination and Reflections (Hit Lighting, screen traces enabled, full surface cache resolution), Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
+	Custom UMETA(DisplayName = "Custom", ToolTip = "Reveals Scene Capture Settings below and preserves manual overrides on the managed scene capture component (including Capture Source, Render in Main Renderer, Post Process Settings, and Show Flags)."),
+};
+
 /**
  * Layer that renders selected primitives through a scene capture (or inlined custom render pass) and merges the result.
- * By default, registered primitives are hidden from the main render so they are rendered exclusively into this capture.
+ * By default, registered primitives are hidden from the main render while active so they are rendered exclusively into this capture.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Scene Capture"))
 class UCompositeLayerSceneCapture : public UCompositeLayerBase
@@ -29,9 +41,12 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSceneCapture();
 	
+	UE_API virtual void OnRenderingStateChange(ECompositeStateChangeType ChangeType) override;
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	//~ Begin UObject Interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
@@ -46,24 +61,35 @@ public:
 	/** End-of-frame update callback. */
 	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
 
+	UE_API virtual void SetIsEnabled(bool bInEnabled) override;
 	UE_API virtual bool GetIsActive() const override;
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
-	/** Get reflection & shadow caster actors. */
+	/** Get actors rendered into the scene capture. */
 	UFUNCTION(BlueprintGetter)
 	UE_API const TArray<TSoftObjectPtr<AActor>> GetActors() const;
 
-	/** Set reflection & shadow caster actors. */
+	/** Set actors rendered into the scene capture. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetActors(TArray<TSoftObjectPtr<AActor>> InActors);
 
 	/** Get whether the scene capture is rendered as a custom render pass. */
-	UFUNCTION(BlueprintGetter)
+	UE_DEPRECATED(6.0, "Use GetPreset() == ECompositeSceneCapturePreset::CustomRenderPass instead.")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Composite", meta = (DeprecatedFunction, DeprecationMessage = "Use GetPreset instead."))
 	UE_API bool IsCustomRenderPass() const;
 
 	/** Set whether the scene capture is rendered as a custom render pass. */
-	UFUNCTION(BlueprintSetter)
+	UE_DEPRECATED(6.0, "Use SetPreset(ECompositeSceneCapturePreset::CustomRenderPass) instead.")
+	UFUNCTION(BlueprintCallable, Category = "Composite", meta = (DeprecatedFunction, DeprecationMessage = "Use SetPreset instead."))
 	UE_API void SetCustomRenderPass(bool bInIsFastRenderPass);
+
+	/** Get the preset controlling the managed scene capture component. */
+	UFUNCTION(BlueprintGetter)
+	ECompositeSceneCapturePreset GetPreset() const { return Preset; }
+
+	/** Set the preset controlling the managed scene capture component. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetPreset(ECompositeSceneCapturePreset InPreset);
 
 	/** Get whether registered meshes are marked as visible in scene capture only. */
 	UFUNCTION(BlueprintGetter)
@@ -81,19 +107,47 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetRenderTargetResolution(FIntPoint InRenderTargetResolution);
 
+	/** Access (creating if needed) the actor-managed scene capture component for this layer. */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
+	UE_API UCompositeSceneCapture2DComponent* GetSceneCaptureComponent();
+
 private:
 
-	/** Convenience function to access the actor-managed scene capture component. */
-	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
+	enum class ESceneCaptureInitMode : uint8
+	{
+		None,
+		ApplyPresetIfCreated,
+	};
+
+	enum class ERestoreVisibilityMode : uint8
+	{
+		IfManaged,
+		Force,
+	};
+
+	/** Access the actor-managed scene capture component, optionally applying Preset and CaptureSource on first creation. */
+	UCompositeSceneCapture2DComponent* FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode InInitMode = ESceneCaptureInitMode::ApplyPresetIfCreated) const;
+
+	/** Returns true when this layer is enabled, owned by a valid composite actor, and that actor is actively rendering. */
+	bool IsRendering() const;
+
+	/** Collect actors currently claimed by other active scene capture layers or geometry masking passes. */
+	void CollectActorsClaimedByOtherLayers(TSet<const AActor*>& OutClaimedActors, const ACompositeActor* InExcludedOwner = nullptr) const;
 
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const;
+	void UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly, const ACompositeActor* InExcludedOwner = nullptr) const;
 
 	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState()  const;
+	void RestorePrimitiveVisibilityState(ERestoreVisibilityMode InMode = ERestoreVisibilityMode::IfManaged, const ACompositeActor* InExcludedOwner = nullptr) const;
 
 	/** Apply actor-change side effects (visibility, scene capture update) without touching spawnable bindings. */
 	void SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors);
+
+	/** Synchronize CaptureSource and bRenderInMainRenderer with Preset and the composite actor's MainRenderOutput. */
+	void UpdateCaptureSource(UCompositeSceneCapture2DComponent& InCaptureComponent) const;
+
+	/** Apply the active Preset to the managed scene capture component. */
+	void ApplyPresetSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const;
 
 	/**
 	 * List of actors to be rendered from the scene capture.
@@ -111,25 +165,36 @@ private:
 	UE_DEPRECATED(5.8, "CachedVisibilityInSceneCapture is now deprecated.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture is now deprecated."))
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
+
+	UE_DEPRECATED(6.0, "bCustomRenderPass is now deprecated, use Preset = ECompositeSceneCapturePreset::CustomRenderPass instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bCustomRenderPass is now deprecated, use Preset instead."))
+	bool bCustomRenderPass_DEPRECATED;
 #endif
 
 	/** Render target resolution for the scene capture. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
 	FIntPoint RenderTargetResolution;
 
-	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
+	/** Visibility setting applied to registered actors while the layer and composite actor are active. By default, registered meshes are hidden from the main render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "Composite", meta = (AllowPrivateAccess = true))
 	bool bVisibleInSceneCaptureOnly;
 
-	/**
-	 * Convenience toggle to render the scene capture as a fast/minimal Custom Render Pass, inlined in the main render & without support for lighting.
-	 * 
-	 * Automatically sets the scene capture's CaptureSource, bRenderInMainRenderer & bIgnoreScreenPercentage when updated.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsCustomRenderPass, BlueprintSetter = SetCustomRenderPass, Category = "Composite", meta = (AllowPrivateAccess = true))
-	bool bCustomRenderPass;
+	/** Preset controlling the managed scene capture component's rendering settings. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetPreset, BlueprintSetter = SetPreset, Category = "Composite", meta = (AllowPrivateAccess = true))
+	ECompositeSceneCapturePreset Preset;
+
+	/** Cached weak pointer to the managed scene capture component to detect recreation. */
+	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedCaptureComponent;
+
+#if WITH_EDITORONLY_DATA
+	/** Migrate deprecated serialized properties based on the archive's FCompositeCustomVersion. */
+	void MigrateDeprecatedProperties(int32 InCompositeCustomVersion);
+#endif
 
 	friend class FCompositeLayerSceneCaptureCustomization;
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend struct FCompositeSceneCaptureLayerTests;
+#endif
 };
 
 #undef UE_API

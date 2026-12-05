@@ -707,23 +707,32 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 		if (!bWasNestedContainerChanged)
 		{
-			for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
+			TArray<UCompositeLayerBase*> PreviousLayers = MoveTemp(PreEditCompositeLayers);
+			PreEditCompositeLayers.Reset();
+
+			for (UCompositeLayerBase* PreEditCompositeLayer : PreviousLayers)
 			{
 				// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-				if (PreEditCompositeLayer != nullptr)
+				if (PreEditCompositeLayer != nullptr && !CompositeLayers.Contains(PreEditCompositeLayer))
 				{
-					if (!CompositeLayers.Contains(PreEditCompositeLayer))
-					{
-						PreEditCompositeLayer->OnRemoved(this);
-					}
+					PreEditCompositeLayer->OnRemoved(this);
 				}
 			}
-
-			PreEditCompositeLayers.Reset();
 
 			if (PropertyChangedChainEvent.PropertyChain.Num() <= 1)
 			{
 				UpdatePlateModes();
+			}
+
+			if (IsRendering())
+			{
+				for (UCompositeLayerBase* Layer : CompositeLayers)
+				{
+					if (IsValid(Layer) && !PreviousLayers.Contains(Layer))
+					{
+						Layer->OnRenderingStateChange(ECompositeStateChangeType::Activate);
+					}
+				}
 			}
 		}
 	}
@@ -754,19 +763,17 @@ void ACompositeActor::PreEditUndo()
 
 void ACompositeActor::PostEditUndo()
 {
-	for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
+	TArray<UCompositeLayerBase*> PreviousLayers = MoveTemp(PreEditCompositeLayers);
+	PreEditCompositeLayers.Reset();
+
+	for (UCompositeLayerBase* PreEditCompositeLayer : PreviousLayers)
 	{
 		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-		if (PreEditCompositeLayer != nullptr)
+		if (PreEditCompositeLayer != nullptr && !CompositeLayers.Contains(PreEditCompositeLayer))
 		{
-			if (!CompositeLayers.Contains(PreEditCompositeLayer))
-			{
-				PreEditCompositeLayer->OnRemoved(this);
-			}
+			PreEditCompositeLayer->OnRemoved(this);
 		}
 	}
-
-	PreEditCompositeLayers.Reset();
 
 	// Deactivate the current actor if any other actor is already active
 	// This can a occur when a previously active actor deletion is undone.
@@ -790,6 +797,19 @@ void ACompositeActor::PostEditUndo()
 	{
 		// Manage activation if the vp role has changed
 		SetVPRole(VPRole);
+	}
+
+	UpdatePlateModes();
+
+	if (IsRendering())
+	{
+		for (UCompositeLayerBase* Layer : CompositeLayers)
+		{
+			if (IsValid(Layer) && !PreviousLayers.Contains(Layer))
+			{
+				Layer->OnRenderingStateChange(ECompositeStateChangeType::Activate);
+			}
+		}
 	}
 
 	Super::PostEditUndo();
@@ -928,19 +948,29 @@ const TArray<TObjectPtr<UCompositeLayerBase>>& ACompositeActor::GetCompositeLaye
 
 void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 {
-	for (UCompositeLayerBase* PreviousLayer : CompositeLayers)
+	TArray<TObjectPtr<UCompositeLayerBase>> PreviousLayers = MoveTemp(CompositeLayers);
+	CompositeLayers = MoveTemp(InLayers);
+
+	for (UCompositeLayerBase* PreviousLayer : PreviousLayers)
 	{
-		if (PreviousLayer != nullptr)
+		if (PreviousLayer != nullptr && !CompositeLayers.Contains(PreviousLayer))
 		{
-			if (!InLayers.Contains(PreviousLayer))
-			{
-				PreviousLayer->OnRemoved(this);
-			}
+			PreviousLayer->OnRemoved(this);
 		}
 	}
 
-	CompositeLayers = MoveTemp(InLayers);
 	UpdatePlateModes();
+
+	if (IsRendering())
+	{
+		for (UCompositeLayerBase* Layer : CompositeLayers)
+		{
+			if (IsValid(Layer) && !PreviousLayers.Contains(Layer))
+			{
+				Layer->OnRenderingStateChange(ECompositeStateChangeType::Activate);
+			}
+		}
+	}
 }
 
 void ACompositeActor::UpdatePlateModes()

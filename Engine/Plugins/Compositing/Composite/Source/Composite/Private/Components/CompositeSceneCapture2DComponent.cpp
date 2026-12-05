@@ -58,6 +58,22 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true);
 }
 
+void UCompositeSceneCapture2DComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	// Prevent recursive compositing inside scene captures even if overridden via ShowFlagSettings.
+	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+}
+
+void UCompositeSceneCapture2DComponent::OnRegister()
+{
+	Super::OnRegister();
+
+	// USceneCaptureComponent::OnRegister() re-runs UpdateShowFlags(); keep holdout disabled to prevent recursive compositing.
+	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+}
+
 void UCompositeSceneCapture2DComponent::BeginDestroy()
 {
 	FCompositeRenderTargetPool::Get().ReleaseTarget(TextureTarget);
@@ -69,6 +85,9 @@ void UCompositeSceneCapture2DComponent::BeginDestroy()
 void UCompositeSceneCapture2DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Prevent recursive compositing inside scene captures even if overridden via ShowFlagSettings.
+	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 }
 #endif
 

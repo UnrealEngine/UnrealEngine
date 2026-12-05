@@ -18,4 +18,8 @@ public:
 	//~ Begin FCompositeLayerCustomization
 	virtual void CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout) override;
 	//~ End FCompositeLayerCustomization
+
+private:
+	/** Rebuild details layout when Preset changes so conditional Scene Capture Settings visibility updates. */
+	void OnPresetChanged();
 };

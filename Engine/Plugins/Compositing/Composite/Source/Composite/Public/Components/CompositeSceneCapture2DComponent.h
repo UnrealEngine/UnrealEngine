@@ -17,12 +17,17 @@ class UCompositeSceneCapture2DComponent : public USceneCaptureComponent2D
 public:
 
 	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
 	//~ End UObject Interface
+
+	//~ Begin UActorComponent Interface
+	UE_API virtual void OnRegister() override;
+	//~ End UActorComponent Interface
 
 	//~ Begin USceneCaptureComponent Interface
 	UE_API virtual const AActor* GetViewOwner() const override;
