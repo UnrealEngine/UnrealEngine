@@ -29,7 +29,7 @@ namespace UE::Cook
 
 FCookWorkerServer::FCookWorkerServer(FCookCoordinator& InCoordinator, int32 InProfileId, FWorkerId InWorkerId)
 	: Coordinator(InCoordinator)
-	, COTFS(InCoordinator.COTFS)
+	, Cooker(InCoordinator.Cooker)
 	, ProfileId(InProfileId)
 	, WorkerId(InWorkerId)
 {
@@ -700,7 +700,7 @@ void FCookWorkerServer::SendPendingPackages()
 	TArray<FPackageDataExistenceInfo> ExistenceInfos;
 	ExistenceInfos.Reserve(PackagesToAssignInfoPackages.Num());
 
-	ECookPhase CookPhase = Coordinator.COTFS.GetCookPhase();
+	ECookPhase CookPhase = Coordinator.Cooker.GetCookPhase();
 	// Target Reachability: CookWorkers don't care about which target reachability is used in the packages they are
 	// assigned to save; they just need to save the package and don't do anything to set its TargetStaged reachable bit.
 	// Send TargetCooked rather than TargetAll.
@@ -967,11 +967,11 @@ void FCookWorkerServer::HandleReceivedPackageRuntimeDependencies(FPackageData& P
 	RuntimeDependencies.Reserve(ReplicatedDependencies.Num());
 	for (const FRuntimeReferenceReplication& Reference : ReplicatedDependencies)
 	{
-		FPackageData& ReferenceData = COTFS.PackageDatas->FindOrAddPackageData(
+		FPackageData& ReferenceData = Cooker.PackageDatas->FindOrAddPackageData(
 			Reference.PackageName, Reference.NormalizedFileName);
 		RuntimeDependencies.Emplace(&ReferenceData, Reference.Instigator);
 	}
-	COTFS.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform,
+	Cooker.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform,
 		MoveTemp(RuntimeDependencies));
 }
 
@@ -1085,7 +1085,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 	bool bRetiredAnyPackages = false;
 	for (FPackageRemoteResult& Result : Message.Results)
 	{
-		FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(Result.GetPackageName());
+		FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(Result.GetPackageName());
 		if (!PackageData)
 		{
 			UE_LOGF(LogCook, Warning,
@@ -1100,7 +1100,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				"\n\tState = %ls, WorkerId = %ls, CookResults = { %ls }, Result.GetSuppressCookReason = %ls",
 				ProfileId, *Result.GetPackageName().ToString(),
 				LexToString(PackageData->GetState()), *Coordinator.GetDisplayName(PackageData->GetWorkerAssignment()),
-				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
+				*WriteCookStatus(*PackageData, Cooker.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
 			continue;
 		}
 		int32 NumPlatforms = OrderedSessionPlatforms.Num();
@@ -1173,7 +1173,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 					}
 				}
 			}
-			COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
+			Cooker.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
 		}
 
 		// For generator and generated packages, after we handle all of their save recording above, execute their state
@@ -1204,7 +1204,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
 					if (!bResultIsSaveResult || PlatformResult.WasCommitted())
 					{
-						ParentGenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+						ParentGenerationHelper->MarkPackageSavedRemotely(Cooker, *PackageData, TargetPlatform, GetWorkerId());
 					}
 				}
 				// ReleaseCookedPlatformData will called when we leave the SaveState during PromoteToSaveComplete or
@@ -1213,7 +1213,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				// will be a noop during SaveState. Call with EStateChangeReason::DoneForNow and
 				// EPackageState::AssignedToWorker so that it does the minimum shutdown for leaving the SaveState
 				// and lets us handle the work to return to idle ourselves in our required order.
-				COTFS.ReleaseCookedPlatformData(*PackageData, EStateChangeReason::DoneForNow,
+				Cooker.ReleaseCookedPlatformData(*PackageData, EStateChangeReason::DoneForNow,
 					EPackageState::AssignedToWorker);
 				PackageData->SetParentGenerationHelper(nullptr, StateChangeReason);
 			}
@@ -1230,7 +1230,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
 					if (!bResultIsSaveResult || PlatformResult.WasCommitted())
 					{
-						GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+						GenerationHelper->MarkPackageSavedRemotely(Cooker, *PackageData, TargetPlatform, GetWorkerId());
 					}
 				}
 			}
@@ -1241,7 +1241,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
 		if (bResultIsSaveResult)
 		{
-			ECookPhase CookPhase = COTFS.GetCookPhase();
+			ECookPhase CookPhase = Cooker.GetCookPhase();
 			if (PackageData->GetPlatformsNeedingCommitNumAny(CookPhase) > 0)
 			{
 				TArray<const ITargetPlatform*> Remaining;
@@ -1256,7 +1256,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			}
 			else
 			{
-				COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
+				Cooker.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
 			}
 		}
 		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCoordinator)
@@ -1271,15 +1271,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		}
 		else if (!bTerminalStateChange)
 		{
-			// Non-terminal SuppressCookReasons send it back to request via COTFS.DemoteToRequest. 
+			// Non-terminal SuppressCookReasons send it back to request via Cooker.DemoteToRequest. 
 			// DemoteToRequest will also handle any request data changes indicated by the SuppressCookReason
-			COTFS.DemoteToRequest(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
+			Cooker.DemoteToRequest(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
 		}
 		else
 		{
 			// Terminal SuppressCookReasons send it to idle via DemoteToIdle.
 			// DemoteToIdle will also handle any required logging.
-			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
+			Cooker.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
 		}
 
 		// For generated packages, undefer events and process AllSavesCompleted if necessary.
@@ -1304,7 +1304,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 {
 	check(TickState.TickThread == ECoordinatorThread::SchedulerThread);
 
-	FPackageDatas& PackageDatas = *COTFS.PackageDatas;
+	FPackageDatas& PackageDatas = *Cooker.PackageDatas;
 	FInstigator& Instigator = DiscoveredPackage.Instigator;
 	FDiscoveredPlatformSet& Platforms = DiscoveredPackage.Platforms;
 	FPackageData& PackageData = PackageDatas.FindOrAddPackageData(DiscoveredPackage.PackageName,
@@ -1314,11 +1314,11 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 	// TargetAll rather than TargetCooked: IsReachableAllPlatformsAllReachability below uses EnumHasAllFlags, so the
 	// "the Coordinator already knows about it" early-out only fires when the package already has BOTH target bits.
 	// Without that, a package that is already TargetCooked on the Coordinator would swallow the CookWorker's
-	// report and its target-reachability would never be propagated. See UCookOnTheFlyServer::QueueDiscoveredPackage.
+	// report and its target-reachability would never be propagated. See FCookDirector::QueueDiscoveredPackage.
 	EReachability DiscoveredReachability =
 		Instigator.Category == EInstigator::BuildDependency ? EReachability::Build : EReachability::TargetAll;
 	TConstArrayView<const ITargetPlatform*> DiscoveredPlatforms
-		= Platforms.GetPlatformsAny(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
+		= Platforms.GetPlatformsAny(Cooker, &Instigator, OrderedSessionAndSpecialPlatforms,
 			DiscoveredReachability, BufferPlatforms);
 
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
@@ -1336,7 +1336,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		// The CookWorker thought this package was new (previously unreachable even by editoronly references),
 		// and it is not marked as a known used-in-game or editor-only discovered reference, so it fell back to
 		// reporting it as used-in-game-because-its-not-a-known-reference (see
-		// UCookOnTheFlyServer::ProcessUnsolicitedPackages's use of
+		// FCookDirector::ProcessUnsolicitedPackages's use of
 		// PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(TargetCooked)).
 		// But we only do that fall back for unexpected packages not found by the search of editor-only AssetRegistry
 		// dependencies. And this package was found by that search; the coordinator has already marked it as reachable by
@@ -1373,26 +1373,26 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		{
 			TRefCountPtr<FGenerationHelper> GenerationHelper =
 				GeneratorPackageData->CreateUninitializedGenerationHelper();
-			GenerationHelper->NotifyStartQueueGeneratedPackages(COTFS, WorkerId);
-			GenerationHelper->TrackGeneratedPackageListedRemotely(COTFS, PackageData, DiscoveredPackage.GeneratedPackageHash);
+			GenerationHelper->NotifyStartQueueGeneratedPackages(Cooker, WorkerId);
+			GenerationHelper->TrackGeneratedPackageListedRemotely(Cooker, PackageData, DiscoveredPackage.GeneratedPackageHash);
 		}
 	}
 
 	if (PackageData.IsGenerated()
 		&& (PackageData.DoesGeneratedRequireGenerator() >= ICookPackageSplitter::EGeneratedRequiresGenerator::Save
-				|| COTFS.MPCookGeneratorSplit == EMPCookGeneratorSplit::AllOnSameWorker))
+				|| Cooker.MPCookGeneratorSplit == EMPCookGeneratorSplit::AllOnSameWorker))
 	{
 		PackageData.SetWorkerAssignmentConstraint(GetWorkerId());
 	}
 	Coordinator.ResetFinalIdleHeartbeatFence();
 	Platforms.ConvertFromBitfield(OrderedSessionAndSpecialPlatforms);
-	COTFS.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(Platforms),
+	Cooker.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(Platforms),
 		DiscoveredPackage.Urgency);
 }
 
 void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& GeneratorMessage)
 {
-	FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(GeneratorMessage.PackageName);
+	FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(GeneratorMessage.PackageName);
 	if (!PackageData)
 	{
 		// This error should be impossible because GeneratorMessages are only sent in response to assignment from the server.
@@ -1411,7 +1411,7 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 	switch (GeneratorMessage.Event)
 	{
 	case EGeneratorEvent::QueuedGeneratedPackages:
-		GenerationHelper->EndQueueGeneratedPackagesOnCoordinator(COTFS, GetWorkerId());
+		GenerationHelper->EndQueueGeneratedPackagesOnCoordinator(Cooker, GetWorkerId());
 		break;
 	default:
 		// We do not handle the remaining GeneratorEvents on the server
@@ -1722,23 +1722,23 @@ bool FAbortWorkerMessage::TryRead(FCbObjectView Object)
 
 FGuid FAbortWorkerMessage::MessageType(TEXT("83FD99DFE8DB4A9A8E71684C121BE6F3"));
 
-void FInitialConfigMessage::ReadFromLocal(const UCookOnTheFlyServer& COTFS,
+void FInitialConfigMessage::ReadFromLocal(const FCookDirector& Cooker,
 	const TConstArrayView<const ITargetPlatform*>& InOrderedSessionPlatforms, const FCookByTheBookOptions& InCookByTheBookOptions,
 	const FCookOnTheFlyOptions& InCookOnTheFlyOptions, const FBeginCookContextForWorker& InBeginContext)
 {
-	InitialSettings.CopyFromLocal(COTFS);
-	BeginCookSettings.CopyFromLocal(COTFS);
+	InitialSettings.CopyFromLocal(Cooker);
+	BeginCookSettings.CopyFromLocal(Cooker);
 	BeginCookContext = InBeginContext;
 	OrderedSessionPlatforms.Reset(InOrderedSessionPlatforms.Num());
 	for (const ITargetPlatform* Platform : InOrderedSessionPlatforms)
 	{
 		OrderedSessionPlatforms.Add(const_cast<ITargetPlatform*>(Platform));
 	}
-	CoordinatorCookMode = COTFS.GetCookMode();
-	CookInitializationFlags = COTFS.GetCookFlags();
+	CoordinatorCookMode = Cooker.GetCookMode();
+	CookInitializationFlags = Cooker.GetCookFlags();
 	CookByTheBookOptions = InCookByTheBookOptions;
 	CookOnTheFlyOptions = InCookOnTheFlyOptions;
-	bZenStore = COTFS.IsUsingZenStore();
+	bZenStore = Cooker.IsUsingZenStore();
 }
 
 void FInitialConfigMessage::Write(FCbWriter& Writer) const
@@ -1768,7 +1768,7 @@ bool FInitialConfigMessage::TryRead(FCbObjectView Object)
 	bool bOk = true;
 	int32 LocalCookMode;
 	bOk = LoadFromCompactBinary(Object["CoordinatorCookMode"], LocalCookMode) & bOk;
-	CoordinatorCookMode = static_cast<ECookMode::Type>(LocalCookMode);
+	CoordinatorCookMode = static_cast<ECookMode>(LocalCookMode);
 	int32 LocalCookFlags;
 	bOk = LoadFromCompactBinary(Object["CookInitializationFlags"], LocalCookFlags) & bOk;
 	CookInitializationFlags = static_cast<ECookInitializationFlags>(LocalCookFlags);
@@ -1964,8 +1964,8 @@ FGuid FGeneratorEventMessage::MessageType(TEXT("B6EE94CA70EC4F40B0D2214EDC11ED03
 
 FGuid FLogMessagesMessageHandler::MessageType(TEXT("DB024D28203D4FBAAAF6AAD7080CF277"));
 
-FLogMessagesMessageHandler::FLogMessagesMessageHandler(ILogHandler& InCOTFSLogHandler)
-	: COTFSLogHandler(InCOTFSLogHandler)
+FLogMessagesMessageHandler::FLogMessagesMessageHandler(ILogHandler& InCookerLogHandler)
+	: CookerLogHandler(InCookerLogHandler)
 {
 }
 
@@ -2006,9 +2006,9 @@ void FLogMessagesMessageHandler::ServerReceiveMessage(FMPCollectorServerMessageC
 	int32 CookWorkerProfileId = Context.GetProfileId();
 	for (FReplicatedLogData& LogData : Messages)
 	{
-		COTFSLogHandler.ReplayLogFromCookWorker(MoveTemp(LogData), CookWorkerProfileId);
+		CookerLogHandler.ReplayLogFromCookWorker(MoveTemp(LogData), CookWorkerProfileId);
 	}
-	COTFSLogHandler.ConditionalPruneReplay();
+	CookerLogHandler.ConditionalPruneReplay();
 }
 
 FGuid FHeartbeatMessage::MessageType(TEXT("C08FFAF07BF34DD3A2FFB8A287CDDE83"));
@@ -2028,8 +2028,8 @@ bool FHeartbeatMessage::TryRead(FCbObjectView Object)
 	return LoadFromCompactBinary(Object["H"], HeartbeatNumber);
 }
 
-FPackageWriterMPCollector::FPackageWriterMPCollector(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FPackageWriterMPCollector::FPackageWriterMPCollector(FCookDirector& InCooker)
+	: Cooker(InCooker)
 {
 
 }
@@ -2042,7 +2042,7 @@ void FPackageWriterMPCollector::ClientTickPackage(FMPCollectorClientTickPackageC
 		{
 			continue;
 		}
-		ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(PlatformData.TargetPlatform);
+		ICookedPackageWriter& PackageWriter = Cooker.FindOrCreatePackageWriter(PlatformData.TargetPlatform);
 		TFuture<FCbObject> ObjectFuture = PackageWriter.WriteMPCookMessageForPackage(Context.GetPackageName());
 		Context.AddAsyncPlatformMessage(PlatformData.TargetPlatform, MoveTemp(ObjectFuture));
 	}
@@ -2054,7 +2054,7 @@ void FPackageWriterMPCollector::ServerReceiveMessage(FMPCollectorServerMessageCo
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	check(PackageName.IsValid() && TargetPlatform);
 
-	ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(TargetPlatform);
+	ICookedPackageWriter& PackageWriter = Cooker.FindOrCreatePackageWriter(TargetPlatform);
 	if (!PackageWriter.TryReadMPCookMessageForPackage(PackageName, Message))
 	{
 		UE_LOGF(LogCook, Error,

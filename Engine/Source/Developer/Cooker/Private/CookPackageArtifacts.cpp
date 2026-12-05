@@ -806,7 +806,7 @@ public:
 		{
 			return *Found;
 		}
-		return ObjectRedirectDependencies.Add(Key, UE::Cook::CreateObjectRedirectDependency(PackageName));
+		return ObjectRedirectDependencies.Add(Key, CreateObjectRedirectDependency(PackageName));
 	}
 
 private:
@@ -853,7 +853,7 @@ static bool DoesPackageExistOnDisk(IAssetRegistry& AssetRegistry, FName PackageN
 static FCookDependency GetObjectRedirectDependency(FName PackageName, FPackageRuleCache* RuleCache)
 {
 	return RuleCache ? RuleCache->GetObjectRedirectDependency(PackageName)
-		: UE::Cook::CreateObjectRedirectDependency(PackageName);
+		: CreateObjectRedirectDependency(PackageName);
 }
 
 /** The AssetRegistry's on-disk spelling of PackageName if it has one, otherwise PackageName unchanged. */
@@ -1068,7 +1068,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 					for (FName ResultProjection : ProjectionList.ResultProjections)
 					{
-						if (ResultProjection == UE::Cook::ResultProjection::PackageAndClass)
+						if (ResultProjection == ResultProjection::PackageAndClass)
 						{
 							DefaultResultDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
 						}
@@ -1441,7 +1441,7 @@ FBuildDependencySet FBuildDependencySet::CollectSettingsObject(const UObject* Ob
 	BuildDependencies.Reserve(ConfigDatas.Num() + 1);
 	for (const UE::ConfigAccessTracking::FConfigAccessData& ConfigData : ConfigDatas)
 	{
-		BuildDependencies.Add(UE::Cook::FCookDependency::Config(ConfigData));
+		BuildDependencies.Add(FCookDependency::Config(ConfigData));
 	}
 
 	// In addition to adding the config dependencies, add a dependency on the class schema. If the current class has
@@ -1454,7 +1454,7 @@ FBuildDependencySet FBuildDependencySet::CollectSettingsObject(const UObject* Ob
 	}
 	if (NativeClass)
 	{
-		BuildDependencies.Add(UE::Cook::FCookDependency::NativeClass(NativeClass));
+		BuildDependencies.Add(FCookDependency::NativeClass(NativeClass));
 	}
 
 	Algo::Sort(BuildDependencies);
@@ -1787,11 +1787,11 @@ public:
 	}
 
 private:
-	friend bool LoadFromCompactBinary(FCbFieldView FieldView, UE::Cook::FLogMessagesArray& LogMessages)
+	friend bool LoadFromCompactBinary(FCbFieldView FieldView, FLogMessagesArray& LogMessages)
 	{
 		return LoadFromCompactBinary(FieldView["Logs"], LogMessages.Array);
 	}
-	friend FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FLogMessagesArray& LogMessages)
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FLogMessagesArray& LogMessages)
 	{
 		Writer.BeginObject();
 		Writer << "Logs" << const_cast<FLogMessagesArray&>(LogMessages).Array;
@@ -1808,7 +1808,7 @@ void FIncrementalCookAttachments::Empty()
 }
 
 template <typename WritableType>
-static void AddAttachment(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context,
+static void AddAttachment(Artifact::FAppendPackageMetaDataContext& Context,
 	WritableType&& Writable, FUtf8StringView AttachmentKey)
 {
 	FCbWriter Writer;
@@ -1816,7 +1816,7 @@ static void AddAttachment(UE::Cook::Artifact::FAppendPackageMetaDataContext& Con
 	Context.SetAttachment(FName(AttachmentKey), Writer.Save().AsObject(), Artifact::Attachment);
 }
 
-void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+void FIncrementalCookAttachments::AppendCommitAttachments(Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (Artifacts.IsValid())
 	{
@@ -1909,7 +1909,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(ICookHost& Host
 	const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
 	bool bGenerated, TArray<FName>&& RuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
-	const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+	const FImportsCheckerData& ImportsCheckerData,
 	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 	TConstArrayView<FReplicatedLogData> InLogMessages)
 {

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "CoreTypes.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Stats/Stats.h"
@@ -234,21 +234,21 @@ extern UE_API double TickLoopFlushRenderingCommandsTimeSec;
 extern UE_API double ShaderFlushTimeSec;
 extern double ValidationTimeSec;
 
-// CookOnTheFlyServer.Package.Load
+// Cooker.Package.Load
 extern int32 NumRequestedLoads;
 extern std::atomic<int32> NumDetectedLoads;
 
-// CookOnTheFlyServer.Package.Save
+// Cooker.Package.Save
 extern uint32 NumPackagesIncrementallySkipped;
 
-//"CookOnTheFlyServer.QueueSize"
+//"Cooker.QueueSize"
 extern int32 PeakRequestQueueSize;
 extern int32 PeakLoadQueueSize;
 extern int32 PeakSaveQueueSize;
 
 extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 
-void SendLogCookStats(const UCookOnTheFlyServer& Server);
+void SendLogCookStats(const UE::Cook::FCookDirector& Cooker);
 
 }
 #endif

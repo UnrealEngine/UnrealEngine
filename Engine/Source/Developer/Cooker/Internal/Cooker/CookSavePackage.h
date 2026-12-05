@@ -20,8 +20,8 @@
 
 class FSavePackageContext;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
 namespace UE::Cook { enum class EReachability : uint8; }
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { struct FCookPackageSave; }
 namespace UE::Cook { struct FCookSavePackageContext; }
 namespace UE::Cook { struct FPackageData; }
@@ -36,8 +36,8 @@ namespace UE::Cook
 class FSaveCookedPackageContext
 {
 public:
-	FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
-		TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& StackData,
+	FSaveCookedPackageContext(FCookDirector& InCooker, FPackageData& InPackageData,
+		TArrayView<const ITargetPlatform*> InPlatformsForPackage, FTickStackData& StackData,
 		EReachability InCommitType);
 
 private:
@@ -80,7 +80,7 @@ private:
 	void DebugAnalyzeDependencies();
 
 	// General Package Data
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FPackageData& PackageData;
 	TArray<const ITargetPlatform*> PlatformsForPackage;
 	TMap<FPackageData*, EInstigator> PlatformAgnosticDependencies;
@@ -140,7 +140,7 @@ private:
 	bool bWorldInitializedForPlatform = false;
 	bool bWorldInitializationForPlatformWasForced = false;
 
-	friend class ::UCookOnTheFlyServer;
+	friend class FCookDirector;
 };
 
 } // namespace UE::Cook;

@@ -16,9 +16,9 @@
 
 class FJsonObject;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
 class UPackage;
 struct FBeginCookContext;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FSaveCookedPackageContext; }
 namespace UE::Cook { class ICookArtifactView; }
 namespace UE::Cook { class ICookInfo; }
@@ -95,7 +95,7 @@ private:
 	bool bRequestInvalidate = false;
 	bool bRequestFullRecook = false;
 
-	friend UCookOnTheFlyServer;
+	friend FCookDirector;
 };
 
 /**
@@ -124,7 +124,7 @@ private:
 	bool bIncrementallyCooked = false;
 
 	friend FUpdateOplogPackagesContext;
-	friend UCookOnTheFlyServer;
+	friend FCookDirector;
 };
 
 /** Argument and return value passing structure for ICookArtifact::UpdateOplogPackages. */
@@ -150,7 +150,7 @@ private:
 	ICookInfo& CookInfo;
 	const ITargetPlatform* TargetPlatform = nullptr;
 
-	friend UCookOnTheFlyServer;
+	friend FCookDirector;
 };
 
 /**
@@ -186,7 +186,7 @@ private:
  */
 struct FStoreDataInOplogContext
 {
-	friend UCookOnTheFlyServer;
+	friend FCookDirector;
 public:
 	/** Target platform this oplog is being written for; null in contexts that don't set it. */
 	const ITargetPlatform* TargetPlatform = nullptr;

@@ -21,7 +21,7 @@ namespace UE::Cook
  * A wrapper around FSandboxPlatformFile that provides a similar interface but also handles cook-specific
  * functionality like REMAPPED_PLUGINS
  */
-class FCookSandbox final : public UE::Cook::ICookSandbox
+class FCookSandbox final : public ICookSandbox
 {
 public:
 	UE_API FCookSandbox(FStringView OutputDirectory, TArray<TSharedRef<IPlugin>>& InPluginsToRemap);

@@ -8,7 +8,7 @@
 #include "Templates/UniquePtr.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook
 {
@@ -20,22 +20,22 @@ namespace UE::Cook
 class FGlobalCookArtifact : public ICookArtifact
 {
 public:
-	FGlobalCookArtifact(UCookOnTheFlyServer& InCOTFS);
+	FGlobalCookArtifact(FCookDirector& InCooker);
 
 	FString GetArtifactName() const override;
 	bool RegisterOnCookWorker() const override { return true; };
 	FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
-	void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
-	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
-	void AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context) override;
-	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
+	void CompareSettings(Artifact::FCompareSettingsContext& Context) override;
+	void UpdateOplogPackages(Artifact::FUpdateOplogPackagesContext& Context) override;
+	void AppendPackageMetadata(Artifact::FAppendPackageMetaDataContext& Context) override;
+	void StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context) override;
 
 	TUniquePtr<FAssetRegistryState> DetachAssetRegistry(const ITargetPlatform* TargetPlatform);
 
 private:
-	bool TryLoadPreviousAssetRegistry(UE::Cook::Artifact::FCompareSettingsContext& Context);
+	bool TryLoadPreviousAssetRegistry(Artifact::FCompareSettingsContext& Context);
 
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	/**
 	 * This artifact holds the PreviousAssetRegistries loaded from disk for a short time during StartCookByTheBook
 	 * or StartCookOnTheFly. It relinquishes them to the AssetRegistryGenerator during PopulateCookedPackages.

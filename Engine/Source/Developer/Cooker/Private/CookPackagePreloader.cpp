@@ -6,8 +6,8 @@
 #include "Algo/HeapPush.h"
 #include "Algo/HeapRemoveAt.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookDirector.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/PackageDigest.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformMath.h"
@@ -285,7 +285,7 @@ bool FPackagePreloader::TryPreload(FString* OutFailReason)
 					{
 						if (!LoadedPackage)
 						{
-							// PackageLoad failed, mark the preload as complete; UCookOnTheFlyServer::LoadPackageInQueue will
+							// PackageLoad failed, mark the preload as complete; FCookDirector::LoadPackageInQueue will
 							// call LoadPackage and handle the error.
 							AsyncRequest->SetFailed();
 						}
@@ -293,7 +293,7 @@ bool FPackagePreloader::TryPreload(FString* OutFailReason)
 						{
 							// The PackageName is not the name that we loaded. This can happen due to CoreRedirects.
 							// Do not attempt to handle this here in the preloader; just mark the preload complete.
-							// UCookOnTheFlyServer::LoadPackageInQueue will call LoadPackage and will detect the renamed
+							// FCookDirector::LoadPackageInQueue will call LoadPackage and will detect the renamed
 							// package there and will handle the update of the cooker.
 							AsyncRequest->SetFailed();
 						}
@@ -661,11 +661,11 @@ void FPackagePreloader::SendToState(EPreloaderState NewState, ESendFlags SendFla
 	}
 }
 
-bool FPackagePreloader::PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS)
+bool FPackagePreloader::PumpLoadsTryStartInboxPackage(FCookDirector& Cooker)
 {
 	using namespace UE::Cook;
 
-	TRingBuffer<FPackageData*>& Inbox = COTFS.PackageDatas->GetLoadQueue().Inbox;
+	TRingBuffer<FPackageData*>& Inbox = Cooker.PackageDatas->GetLoadQueue().Inbox;
 	if (Inbox.IsEmpty())
 	{
 		return false;
@@ -687,14 +687,14 @@ bool FPackagePreloader::PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS
 		}
 	};
 
-	if (COTFS.TryCreateRequestCluster(*PoppedPackageData))
+	if (Cooker.TryCreateRequestCluster(*PoppedPackageData))
 	{
 		return true;
 	}
 
 	// If the package is already ready for loading, or we otherwise want to skip preloading for it,
 	// skip the preload containers and put in the ReadyLoads container
-	if (!COTFS.bPreloadingEnabled || Preloader->IsPackageLoaded()
+	if (!Cooker.bPreloadingEnabled || Preloader->IsPackageLoaded()
 		|| PoppedPackageData->GetUrgency() == EUrgency::Blocking)
 	{
 		if (Preloader->GetState() != EPreloaderState::ReadyForLoad)
@@ -744,17 +744,17 @@ bool FPackagePreloader::PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS
 	return true;
 }
 
-bool FPackagePreloader::PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS)
+bool FPackagePreloader::PumpLoadsTryKickPreload(FCookDirector& Cooker)
 {
 	using namespace UE::Cook;
 
-	FPackagePreloaderPriorityQueue& PendingKicks = COTFS.PackageDatas->GetLoadQueue().PendingKicks;
+	FPackagePreloaderPriorityQueue& PendingKicks = Cooker.PackageDatas->GetLoadQueue().PendingKicks;
 	if (PendingKicks.IsEmpty())
 	{
 		return false;
 	}
-	FPackageDataMonitor& Monitor = COTFS.PackageDatas->GetMonitor();
-	if (Monitor.GetNumPreloadAllocated() >= static_cast<int32>(COTFS.MaxPreloadAllocated))
+	FPackageDataMonitor& Monitor = Cooker.PackageDatas->GetMonitor();
+	if (Monitor.GetNumPreloadAllocated() >= static_cast<int32>(Cooker.MaxPreloadAllocated))
 	{
 		return false;
 	}

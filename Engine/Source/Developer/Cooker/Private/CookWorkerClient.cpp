@@ -37,10 +37,10 @@ namespace CookWorkerClient
 constexpr float WaitForConnectReplyTimeout = 20.f * 60.f;
 }
 
-FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FCookWorkerClient::FCookWorkerClient(FCookDirector& InCooker)
+	: Cooker(InCooker)
 {
-	LogMessageHandler = new FLogMessagesMessageHandler(*COTFS.LogHandler);
+	LogMessageHandler = new FLogMessagesMessageHandler(*Cooker.LogHandler);
 	Register(LogMessageHandler);
 	Register(new TMPCollectorClientMessageCallback<FRetractionRequestMessage>([this]
 	(FMPCollectorClientMessageContext& Context, bool bReadSuccessful, FRetractionRequestMessage&& Message)
@@ -62,8 +62,8 @@ FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)
 		{
 			HandleDebugPackagesCommittedMessage(Context, bReadSuccessful, MoveTemp(Message));
 		}));
-	Register(new FAssetRegistryMPCollector(COTFS));
-	Register(new FPackageWriterMPCollector(COTFS));
+	Register(new FAssetRegistryMPCollector(Cooker));
+	Register(new FPackageWriterMPCollector(Cooker));
 }
 
 FCookWorkerClient::~FCookWorkerClient()
@@ -396,7 +396,7 @@ void FCookWorkerClient::HandleCoordinatorMessage(FCoordinatorEventMessage&& Coor
 	switch (CoordinatorMessage.Event)
 	{
 	case ECoordinatorEvent::KickBuildDependencies:
-		COTFS.bKickedBuildDependencies = true;
+		Cooker.bKickedBuildDependencies = true;
 		break;
 	default:
 		checkNoEntry();
@@ -406,7 +406,7 @@ void FCookWorkerClient::HandleCoordinatorMessage(FCoordinatorEventMessage&& Coor
 
 void FCookWorkerClient::HandleGeneratorMessage(FGeneratorEventMessage&& GeneratorMessage)
 {
-	FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(GeneratorMessage.PackageName);
+	FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(GeneratorMessage.PackageName);
 	if (PackageData)
 	{
 		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
@@ -418,10 +418,10 @@ void FCookWorkerClient::HandleGeneratorMessage(FGeneratorEventMessage&& Generato
 				GenerationHelper->OnSkipSaveExistingGenerator();
 				break;
 			case EGeneratorEvent::QueuedGeneratedPackagesFencePassed:
-				GenerationHelper->OnQueuedGeneratedPackagesFencePassed(COTFS);
+				GenerationHelper->OnQueuedGeneratedPackagesFencePassed(Cooker);
 				break;
 			case EGeneratorEvent::AllSavesCompleted:
-				GenerationHelper->OnAllSavesCompleted(COTFS);
+				GenerationHelper->OnAllSavesCompleted(Cooker);
 				break;
 			default:
 				// We do not handle the remaining GeneratorEvents on clients
@@ -899,8 +899,8 @@ void FCookWorkerClient::PumpDisconnect(FTickStackData& StackData)
 		case EConnectStatus::FlushAndAbortFirst:
 		{
 			TickCollectors(StackData, true /* bFlush */);
-			// Add code here for any waiting we need to do for the local CookOnTheFlyServer to gracefully shutdown
-			COTFS.CookAsCookWorkerFinished();
+			// Add code here for any waiting we need to do for the local CookDirector to gracefully shutdown
+			Cooker.CookAsCookWorkerFinished();
 			SendMessage(FAbortWorkerMessage(FAbortWorkerMessage::EType::Abort));
 			SendToState(EConnectStatus::WaitForAbortAcknowledge);
 			break;
@@ -940,7 +940,7 @@ void FCookWorkerClient::PumpDisconnect(FTickStackData& StackData)
 		case EConnectStatus::LostConnection:
 		{
 			StackData.bCookCancelled = true;
-			StackData.ResultFlags |= UCookOnTheFlyServer::COSR_YieldTick;
+			StackData.ResultFlags |= FCookDirector::COSR_YieldTick;
 			return;
 		}
 		default:
@@ -1022,7 +1022,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 	{
 		for (FPackageDataExistenceInfo& ExistenceInfo : Message.ExistenceInfos)
 		{
-			FPackageData& PackageData = COTFS.PackageDatas->FindOrAddPackageData(ExistenceInfo.ConstructData.PackageName,
+			FPackageData& PackageData = Cooker.PackageDatas->FindOrAddPackageData(ExistenceInfo.ConstructData.PackageName,
 				ExistenceInfo.ConstructData.NormalizedFileName);
 			if (!ExistenceInfo.ParentGenerator.IsNone())
 			{
@@ -1035,7 +1035,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> NeedCommitPlatformsBuffer;
 		for (FAssignPackageData& AssignData : Message.PackageDatas)
 		{
-			FPackageData& PackageData = COTFS.PackageDatas->FindOrAddPackageData(AssignData.ConstructData.PackageName,
+			FPackageData& PackageData = Cooker.PackageDatas->FindOrAddPackageData(AssignData.ConstructData.PackageName,
 				AssignData.ConstructData.NormalizedFileName);
 			if (!AssignData.ParentGenerator.IsNone())
 			{
@@ -1060,7 +1060,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 				}
 				if (AssignData.bQueuedGeneratedPackagesFencePassed)
 				{
-					GenerationHelper->OnQueuedGeneratedPackagesFencePassed(COTFS);
+					GenerationHelper->OnQueuedGeneratedPackagesFencePassed(Cooker);
 				}
 			}
 			if (!AssignData.PerPackageCollectorMessages.IsEmpty())
@@ -1078,7 +1078,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 			}
 
 			TConstArrayView<const ITargetPlatform*> NeedCommitPlatforms =
-				AssignData.NeedCommitPlatforms.GetPlatformsAny(COTFS, nullptr, OrderedSessionPlatforms,
+				AssignData.NeedCommitPlatforms.GetPlatformsAny(Cooker, nullptr, OrderedSessionPlatforms,
 					Reachability, NeedCommitPlatformsBuffer);
 			if (PackageData.IsInProgress())
 			{
@@ -1107,23 +1107,23 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 			// did it already. Mark the PackageDatas we get from the Coordinator as already explored.
 			for (const ITargetPlatform* TargetPlatform : NeedCommitPlatforms)
 			{
-				PackageData.FindOrAddPlatformData(TargetPlatform).MarkCommittableForWorker(COTFS, Reachability, *this);
+				PackageData.FindOrAddPlatformData(TargetPlatform).MarkCommittableForWorker(Cooker, Reachability, *this);
 			}
 			if (EnumHasAnyFlags(Reachability, EReachability::TargetAll))
 			{
-				checkf(COTFS.GetCookPhase() == ECookPhase::Cook,
+				checkf(Cooker.GetCookPhase() == ECookPhase::Cook,
 					TEXT("CookCoordinator has assigned a package for runtime cooking after the CookWorker has entered ECookPhase::BuildDependencies.")
 					TEXT(" This would soft-lock the cook so we assert instead.")
 					TEXT(" Package: %s"), *PackageData.GetPackageName().ToString());
 				// Also mark that CookerLoadingPlatformKey is reachable, since we do expect to need to load the package.
 				// Pass the Coordinator's Reachability rather than a hardcoded bit so the CookerLoadingPlatform's
 				// reachability always matches the session platforms'.
-				PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).MarkCommittableForWorker(COTFS, Reachability,
+				PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey).MarkCommittableForWorker(Cooker, Reachability,
 					*this);
 			}
 			else
 			{
-				checkf(COTFS.GetCookPhase() == ECookPhase::BuildDependencies,
+				checkf(Cooker.GetCookPhase() == ECookPhase::BuildDependencies,
 					TEXT("CookCoordinator has assigned a package for EReachability::Build committing before the CookWorker has entered ECookPhase::BuildDependencies.")
 					TEXT(" This would soft-lock the cook so we assert instead.")
 					TEXT(" Package: %s"), *PackageData.GetPackageName().ToString());
@@ -1137,7 +1137,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 
 		// Clear the SoftGC diagnostic ExpectedNeverLoadPackages because we have new assigned packages
 		// that we didn't consider during SoftGC
-		COTFS.PackageTracker->ClearExpectedNeverLoadPackages();
+		Cooker.PackageTracker->ClearExpectedNeverLoadPackages();
 	}
 }
 
@@ -1169,7 +1169,7 @@ void FCookWorkerClient::Unregister(IMPCollector* Collector)
 
 void FCookWorkerClient::FlushLogs()
 {
-	FTickStackData TickData(MAX_flt, ECookTickFlags::None);
+	FTickStackData TickData(MAX_flt, ETickFlags::None);
 	TickCollectors(TickData, true, LogMessageHandler);
 }
 
@@ -1236,10 +1236,10 @@ void FCookWorkerClient::HandleAbortPackagesMessage(FMPCollectorClientMessageCont
 
 	for (FName PackageName : Message.PackageNames)
 	{
-		FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+		FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 		if (PackageData)
 		{
-			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
+			Cooker.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
 				ESuppressCookReason::RetractedByCoordinator);
 		}
 	}
@@ -1258,7 +1258,7 @@ void FCookWorkerClient::HandleDebugPackagesCommittedMessage(FMPCollectorClientMe
 	// dependencies it recorded for them. Drop the data and stop recording more.
 	for (FName PackageName : Message.PackageNames)
 	{
-		COTFS.PackageDatas->FindOrAddDebugPackageData(PackageName,
+		Cooker.PackageDatas->FindOrAddDebugPackageData(PackageName,
 			[](FDebugPackageData& DebugData)
 			{
 				DebugData.bMaybeWillFirstTimeSave = false;
@@ -1277,10 +1277,10 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 	}
 
 	TArray<FName> PackageNames;
-	COTFS.GetPackagesToRetract(Message.RequestedCount, PackageNames);
+	Cooker.GetPackagesToRetract(Message.RequestedCount, PackageNames);
 	for (FName PackageName : PackageNames)
 	{
-		FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+		FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 		check(PackageData);
 		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
 		if (!GenerationHelper)
@@ -1300,7 +1300,7 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 		}
 		else
 		{
-			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
+			Cooker.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
 				ESuppressCookReason::RetractedByCoordinator);
 			PackageData->ResetExploration(EReachability::All);
 		}

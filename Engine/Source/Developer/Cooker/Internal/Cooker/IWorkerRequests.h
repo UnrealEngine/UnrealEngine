@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookRequests.h"
 #include "Cooker/CookTypes.h"
 
@@ -16,7 +16,7 @@ namespace UE::Cook
 
 /**
  * Interface for Requests sent to this processes' Cooker, and for information it needs to send back to its Coordinator.
- * In SingleProcess cooks the functions are passed through to the local CookOnTheFlyServer.
+ * In SingleProcess cooks the functions are passed through to the local CookDirector.
  * In MultiProcess cooks the functions are implemented as interprocess messages to/from the CookCoordinator.
  **/
 class IWorkerRequests
@@ -61,11 +61,11 @@ public:
 		TArray<FFilePlatformRequest>& OutCookRequests) = 0;
 
 	// Writing Packages during Cook
-	virtual void QueueDiscoveredPackage(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	virtual void QueueDiscoveredPackage(FCookDirector& Cooker, FPackageData& PackageData,
 		FInstigator&& Instigator, FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency Urgency,
 		FGenerationHelper* ParentGenerationHelper) = 0;
-	virtual void EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS, FGenerationHelper& GenerationHelper) = 0;
-	virtual void ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	virtual void EndQueueGeneratedPackages(FCookDirector& Cooker, FGenerationHelper& GenerationHelper) = 0;
+	virtual void ReportCookedRuntimeReferences(FCookDirector& Cooker, FPackageData& PackageData,
 		const ITargetPlatform* TargetPlatform,
 		TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences) = 0;
 
@@ -88,16 +88,16 @@ public:
 	virtual void OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatform) = 0;
 
 	// Functions that are written locally for Coordinators but are sent to Coordinator for Workers
-	virtual void ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason) = 0;
-	virtual void ReportPromoteToSaveComplete(UE::Cook::FPackageData& PackageData) = 0;
+	virtual void ReportDemotion(FPackageData& PackageData, ESuppressCookReason Reason) = 0;
+	virtual void ReportPromoteToSaveComplete(FPackageData& PackageData) = 0;
 
 	// Functions that read from local for Coordinators but read from Coordinator for Workers
-	virtual void GetInitializeConfigSettings(UCookOnTheFlyServer& COTFS, const FString& OutputDirectoryOverride,
-		UE::Cook::FInitializeConfigSettings& Settings) = 0;
-	virtual void GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
-		UE::Cook::FBeginCookConfigSettings& Settings) = 0;
-	virtual void GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) = 0;
-	virtual ECookMode::Type GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS) = 0;
+	virtual void GetInitializeConfigSettings(FCookDirector& Cooker, const FString& OutputDirectoryOverride,
+		FInitializeConfigSettings& Settings) = 0;
+	virtual void GetBeginCookConfigSettings(FCookDirector& Cooker, FBeginCookContext& BeginContext,
+		FBeginCookConfigSettings& Settings) = 0;
+	virtual void GetBeginCookIncrementalFlags(FCookDirector& Cooker, FBeginCookContext& BeginContext) = 0;
+	virtual ECookMode GetCoordinatorCookMode(FCookDirector& Cooker) = 0;
 
 	/* Prints a list of all files in the RequestMap to the log */
 	virtual void LogAllRequestedFiles() = 0;

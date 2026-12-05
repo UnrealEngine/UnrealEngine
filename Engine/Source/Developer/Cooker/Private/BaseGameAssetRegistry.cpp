@@ -6,13 +6,13 @@
 #include "Async/ParallelFor.h"
 #include "Async/UniqueLock.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookSavePackageContext.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CookMetadata.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
@@ -253,7 +253,7 @@ void FBaseGameAssetRegistry::ClearStateInnerNoWait()
 	}
 }
 
-void FBaseGameAssetRegistry::LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool bVerifyPackagesExist,
+void FBaseGameAssetRegistry::LoadPackageDatas(FCookDirector& Cooker, bool bVerifyPackagesExist,
 	bool bSkipUncookedPackages, const TSet<FName>* RequestedPackages)
 {
 	if (bPackageDatasLoadAttempted)
@@ -273,7 +273,7 @@ void FBaseGameAssetRegistry::LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool b
 	PackageDatas.Reset();
 	const int32 NumAssets = LocalState->GetNumAssets();
 
-	auto TryAddPackageFromAssetData = [this, &COTFS, bVerifyPackagesExist, bSkipUncookedPackages]
+	auto TryAddPackageFromAssetData = [this, &Cooker, bVerifyPackagesExist, bSkipUncookedPackages]
 	(const FAssetData& RegistryData, FConstructPackageData& OutData)
 		{
 			// bSkipUncookedPackages: callers may want to reevaluate (try cooking again) uncooked packages
@@ -295,7 +295,7 @@ void FBaseGameAssetRegistry::LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool b
 
 			// For any PackageNames that already have PackageDatas, use their already-recorded FileName to finish
 			// populating the ConstructData.
-			FPackageData* ExistingPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+			FPackageData* ExistingPackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 			if (ExistingPackageData)
 			{
 				OutData.PackageName = ExistingPackageData->GetPackageName(); // Might differ in capitalization
@@ -322,7 +322,7 @@ void FBaseGameAssetRegistry::LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool b
 			// Do not report generated packages (eg WorldPartition cells) when creating a patch release.
 			// Doing so results in including those packages in the cook, which is a problem for patches.
 			// But reporting generated packages is required when cooking a DLC; we need to know not to cook them.
-			else if (!bGeneratedPackage || COTFS.IsCookingDLC())
+			else if (!bGeneratedPackage || Cooker.IsCookingDLC())
 			{
 				const bool bContainsMap = !!(RegistryData.PackageFlags & PKG_ContainsMap);
 				PackageFileName = FPackageDatas::LookupFileNameOnDisk(PackageName, false /* bRequireExists */,
@@ -438,7 +438,7 @@ void FBaseGameAssetRegistry::ClearPackageDatas()
 	bPackageDatasLoadAttempted = false;
 }
 
-const TArray<UE::Cook::FConstructPackageData>& FBaseGameAssetRegistry::GetPackageDatas() const
+const TArray<FConstructPackageData>& FBaseGameAssetRegistry::GetPackageDatas() const
 {
 	return PackageDatas;
 }
@@ -509,12 +509,12 @@ FString FBaseGameAssetRegistry::GetReleaseVersionAssetRegistryPath(const FString
 	return (*ReleasesRoot) / ReleaseVersion / PlatformName;
 }
 
-bool FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(UCookOnTheFlyServer& COTFS,
+bool FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(FCookDirector& Cooker,
 	const FString& InPlatformName, FString& OutFileName, TArray<FString>& OutAttemptedNames)
 {
 	OutAttemptedNames.Reset();
 
-	const FString& BasedOnReleaseVersion = COTFS.CookByTheBookOptions->BasedOnReleaseVersion;
+	const FString& BasedOnReleaseVersion = Cooker.CookByTheBookOptions->BasedOnReleaseVersion;
 	if (BasedOnReleaseVersion.IsEmpty())
 	{
 		return false;
@@ -561,12 +561,9 @@ bool FBaseGameAssetRegistry::TryGetBaseGameAssetRegistryFilename(UCookOnTheFlySe
 	return false;
 }
 
-} // namespace UE::Cook
-
-void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
+void FCookDirector::RecordDLCPackagesFromBaseGame(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(RecordDLCPackagesFromBaseGame);
-	using namespace UE::Cook;
 
 	if (!IsCookingDLC())
 	{
@@ -833,11 +830,9 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 	}
 }
 
-void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FName>& PossiblePackages,
+void FCookDirector::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FName>& PossiblePackages,
 	const ITargetPlatform* TargetPlatform)
 {
-	using namespace UE::Cook;
-
 	// We currently only support use with IsCookingDLCPluginOnly, and we only need a subset of the loading
 	// functionality from RecordDLCPackagesFromBaseGame.
 	check(IsCookingDLCPluginOnly());
@@ -871,11 +866,9 @@ void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FN
 		EWhereCooked::BaseGame, false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
 }
 
-void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FName>& PossiblePackages,
+void FCookDirector::RecordDLCPackagesFromPluginDependencies(const TSet<FName>& PossiblePackages,
 	const ITargetPlatform* TargetPlatform)
 {
-	using namespace UE::Cook;
-
 	check(IsCookingDLCPluginOnly());
 
 	FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
@@ -987,6 +980,8 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FNa
 	PackageDatas->AddExistingPackageDatasForPlatform(ConstructDatas, TargetPlatform,
 		EWhereCooked::PluginDependency, false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
 }
+
+} // namespace UE::Cook
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested
 static FDelayedAutoRegisterHelper GPreloadARHelper(EDelayedRegisterRunPhase::EarliestPossiblePluginsLoaded, []()

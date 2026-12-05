@@ -7,7 +7,7 @@
 #include "ProfilingDebugging/CookStats.h"
 
 struct FAssetData;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook
 {
@@ -26,15 +26,15 @@ TArray<FAssetData> GetExternalObjectsForPackageValidation(const FName PackageNam
 class FValidationCookArtifact : public ICookArtifact
 {
 public:
-	explicit FValidationCookArtifact(UCookOnTheFlyServer& InCOTFS);
+	explicit FValidationCookArtifact(FCookDirector& InCooker);
 	virtual ~FValidationCookArtifact();
 
 	virtual FString GetArtifactName() const override;
 	virtual FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
-	virtual void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
+	virtual void CompareSettings(Artifact::FCompareSettingsContext& Context) override;
 	virtual void OnInvalidate(const ITargetPlatform* TargetPlatform) override;
 	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform) override;
-	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
+	virtual void UpdateOplogPackages(Artifact::FUpdateOplogPackagesContext& Context) override;
 
 	/**
 	 * Given the complete set of external packages (external actors and non-external-actor packages) associated with the given package,
@@ -68,14 +68,14 @@ private:
 		FString Filename;
 	};
 
-	bool LoadCookArtifactFile(UE::Cook::Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData);
+	bool LoadCookArtifactFile(Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData);
 	bool SaveCookArtifactFile(FArtifactData& PlatformArtifactData);
 
 #if ENABLE_COOK_STATS
 	void LogCookStats(FCookStatsManager::AddStatFuncRef AddStat) const;
 #endif
 
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FString CurrentBuildVersion;
 	bool bIsIncrementalExternalPackageValidationEnabled = false;
 

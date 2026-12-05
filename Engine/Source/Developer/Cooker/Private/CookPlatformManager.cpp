@@ -5,7 +5,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/SparseArray.h"
 #include "Containers/UnrealString.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformTLS.h"
@@ -121,35 +121,35 @@ bool FPlatformManager::HasSessionPlatform(FPlatformId TargetPlatform) const
 	return SessionPlatforms.Contains(TargetPlatform);
 }
 
-void FPlatformManager::SelectSessionPlatforms(UCookOnTheFlyServer& COTFS,
+void FPlatformManager::SelectSessionPlatforms(FCookDirector& Cooker,
 	const TArrayView<FPlatformId const>& TargetPlatforms)
 {
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
 	for (FPlatformId TargetPlatform : TargetPlatforms)
 	{
-		CreatePlatformData(COTFS, TargetPlatform);
+		CreatePlatformData(Cooker, TargetPlatform);
 	}
 
 	FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_Write);
 	SessionPlatforms.Empty(TargetPlatforms.Num());
 	SessionPlatforms.Append(TargetPlatforms.GetData(), TargetPlatforms.Num());
-	COTFS.bSessionRunning = true;
+	Cooker.bSessionRunning = true;
 	bHasSelectedSessionPlatforms = true;
 }
 
-void FPlatformManager::ClearSessionPlatforms(UCookOnTheFlyServer& COTFS)
+void FPlatformManager::ClearSessionPlatforms(FCookDirector& Cooker)
 {
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
 	FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_Write);
 	SessionPlatforms.Empty();
-	COTFS.bSessionRunning = false;
+	Cooker.bSessionRunning = false;
 	bHasSelectedSessionPlatforms = false;
 }
 
-void FPlatformManager::AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformId TargetPlatform)
+void FPlatformManager::AddSessionPlatform(FCookDirector& Cooker, FPlatformId TargetPlatform)
 {
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
-	CreatePlatformData(COTFS, TargetPlatform);
+	CreatePlatformData(Cooker, TargetPlatform);
 
 	{
 		FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_ReadOnly);
@@ -159,9 +159,9 @@ void FPlatformManager::AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformI
 		}
 	}
 
-	if (COTFS.bSessionRunning)
+	if (Cooker.bSessionRunning)
 	{
-		COTFS.OnBeforePlatformAddedToSession(TargetPlatform);
+		Cooker.OnBeforePlatformAddedToSession(TargetPlatform);
 	}
 
 	{
@@ -171,13 +171,13 @@ void FPlatformManager::AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformI
 			return;
 		}
 		SessionPlatforms.Add(TargetPlatform);
-		COTFS.bSessionRunning = true;
+		Cooker.bSessionRunning = true;
 		bHasSelectedSessionPlatforms = true;
 	}
 
-	if (COTFS.bSessionRunning)
+	if (Cooker.bSessionRunning)
 	{
-		COTFS.OnPlatformAddedToSession(TargetPlatform);
+		Cooker.OnPlatformAddedToSession(TargetPlatform);
 	}
 }
 
@@ -197,7 +197,7 @@ FPlatformData* FPlatformManager::GetPlatformDataByName(FName PlatformName)
 	return Existing ? *Existing : nullptr;
 }
 
-FPlatformData& FPlatformManager::CreatePlatformData(UCookOnTheFlyServer& COTFS, const ITargetPlatform* Platform)
+FPlatformData& FPlatformManager::CreatePlatformData(FCookDirector& Cooker, const ITargetPlatform* Platform)
 {
 	check(Platform != nullptr);
 	FPlatformData** ExistingPlatformData = PlatformDatas.Find(Platform);
@@ -230,7 +230,7 @@ FPlatformData& FPlatformManager::CreatePlatformData(UCookOnTheFlyServer& COTFS, 
 			// FAssetRegistryGenerator::SaveAssetRegistry.
 			UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 		PlatformData->AssetRegistryDevelopmentSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
-		if (COTFS.IsForceNoFilterAssetsFromAssetRegistry())
+		if (Cooker.IsForceNoFilterAssetsFromAssetRegistry())
 		{
 			PlatformData->AssetRegistryDevelopmentSaveOptions.DisableFilters();
 		}
@@ -262,7 +262,7 @@ bool FPlatformManager::GetArePlatformsPrepopulated() const
 	return bArePlatformsPrepopulated;
 }
 
-void FPlatformManager::PruneUnreferencedSessionPlatforms(UCookOnTheFlyServer& CookOnTheFlyServer)
+void FPlatformManager::PruneUnreferencedSessionPlatforms(FCookDirector& Cooker)
 {
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
 	const double SecondsToLive = 5.0 * 60;
@@ -311,12 +311,12 @@ void FPlatformManager::PruneUnreferencedSessionPlatforms(UCookOnTheFlyServer& Co
 				PlatformData->LastReferenceTime = 0.;
 
 				// Remove the SessionPlatform
-				CookOnTheFlyServer.OnRemoveSessionPlatform(TargetPlatform, RemovedIndex);
+				Cooker.OnRemoveSessionPlatform(TargetPlatform, RemovedIndex);
 
 				SessionPlatforms.RemoveAt(RemovedIndex);
 				if (SessionPlatforms.Num() == 0)
 				{
-					CookOnTheFlyServer.bSessionRunning = false;
+					Cooker.bSessionRunning = false;
 					bHasSelectedSessionPlatforms = false;
 				}
 			}
@@ -324,7 +324,7 @@ void FPlatformManager::PruneUnreferencedSessionPlatforms(UCookOnTheFlyServer& Co
 	}
 }
 
-void FPlatformManager::AddRefCookOnTheFlyPlatform(FName PlatformName, UCookOnTheFlyServer& CookOnTheFlyServer)
+void FPlatformManager::AddRefCookOnTheFlyPlatform(FName PlatformName, FCookDirector& Cooker)
 {
 	checkf(IsSchedulerThread() || IsInPlatformsLock(), TEXT("AddRefCookOnTheFlyPlatform is only legal on non-scheduler threads when inside a ReadLockPlatforms scope."));
 
@@ -334,8 +334,8 @@ void FPlatformManager::AddRefCookOnTheFlyPlatform(FName PlatformName, UCookOnThe
 
 	if (!HasSessionPlatform(PlatformData->TargetPlatform))
 	{
-		CookOnTheFlyServer.WorkerRequests->AddCookOnTheFlyCallback([PlatformName,
-			LocalCookOnTheFlyServer = &CookOnTheFlyServer, this]()
+		Cooker.WorkerRequests->AddCookOnTheFlyCallback([PlatformName,
+			LocalCooker = &Cooker, this]()
 			{
 				ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformName.ToString());
 				if (TargetPlatform)
@@ -345,7 +345,7 @@ void FPlatformManager::AddRefCookOnTheFlyPlatform(FName PlatformName, UCookOnThe
 					// has already added the sessionplatform
 					if (!HasSessionPlatform(TargetPlatform))
 					{
-						LocalCookOnTheFlyServer->StartCookOnTheFlySessionFromGameThread(TargetPlatform);
+						LocalCooker->StartCookOnTheFlySessionFromGameThread(TargetPlatform);
 					}
 				}
 			});

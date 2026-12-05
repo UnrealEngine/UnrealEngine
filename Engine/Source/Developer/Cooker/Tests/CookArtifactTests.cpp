@@ -4,9 +4,9 @@
 
 #include "Containers/AnsiString.h"
 #include "Cooker/CookArtifact.h"
-#include "Cooker/CookServerAccess.h"
+#include "Cooker/CookDirector.h"
+#include "Cooker/CookInternalsAccess.h"
 #include "Cooker/DefaultCookHost.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CookTestProject.h"
 #include "Dom/JsonObject.h"
 #include "TestHarness.h"
@@ -44,14 +44,14 @@ public:
 struct FTestArtifacts
 {
 	using FArtifact = TRefCountPtr<ICookArtifact>;
-	FAutoCookArtifact Idle{ [](UCookOnTheFlyServer&) -> FArtifact { return new FTestArtifact(TEXT("Idle"), 0); } };
-	FAutoCookArtifact Busy{ [](UCookOnTheFlyServer&) -> FArtifact { return new FTestArtifact(TEXT("Busy"), 2); } };
-	FAutoCookArtifact Busier{ [](UCookOnTheFlyServer&) -> FArtifact { return new FTestArtifact(TEXT("Busier"), 3); } };
+	FAutoCookArtifact Idle{ [](FCookDirector&) -> FArtifact { return new FTestArtifact(TEXT("Idle"), 0); } };
+	FAutoCookArtifact Busy{ [](FCookDirector&) -> FArtifact { return new FTestArtifact(TEXT("Busy"), 2); } };
+	FAutoCookArtifact Busier{ [](FCookDirector&) -> FArtifact { return new FTestArtifact(TEXT("Busier"), 3); } };
 };
 
-static FTestArtifact* FindTestArtifact(const UCookOnTheFlyServer& Server, const TCHAR* ArtifactName)
+static FTestArtifact* FindTestArtifact(const FCookDirector& Cooker, const TCHAR* ArtifactName)
 {
-	return static_cast<FTestArtifact*>(FCookServerAccess::FindArtifact(Server, ArtifactName));
+	return static_cast<FTestArtifact*>(FCookInternalsAccess::FindArtifact(Cooker, ArtifactName));
 }
 
 TEST_CASE("Cooker::Artifacts::ServerAsksAllOfThem", "[Cooker]")
@@ -59,30 +59,30 @@ TEST_CASE("Cooker::Artifacts::ServerAsksAllOfThem", "[Cooker]")
 	FTestArtifacts Registered;
 	{
 		FDefaultCookHost Host;
-		UCookOnTheFlyServer Server(Host);
-		CHECK(FindTestArtifact(Server, TEXT("CookerTestsBusy")) == nullptr);
-		CHECK(!Server.HasArtifactAsyncWork());
-		CHECK(Server.GetNumRemainingArtifactAsyncJobs() == 0);
+		FCookDirector Cooker(Host);
+		CHECK(FindTestArtifact(Cooker, TEXT("CookerTestsBusy")) == nullptr);
+		CHECK(!Cooker.HasArtifactAsyncWork());
+		CHECK(Cooker.GetNumRemainingArtifactAsyncJobs() == 0);
 
-		Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
-		FTestArtifact* Idle = FindTestArtifact(Server, TEXT("CookerTestsIdle"));
-		FTestArtifact* Busy = FindTestArtifact(Server, TEXT("CookerTestsBusy"));
-		FTestArtifact* Busier = FindTestArtifact(Server, TEXT("CookerTestsBusier"));
+		Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
+		FTestArtifact* Idle = FindTestArtifact(Cooker, TEXT("CookerTestsIdle"));
+		FTestArtifact* Busy = FindTestArtifact(Cooker, TEXT("CookerTestsBusy"));
+		FTestArtifact* Busier = FindTestArtifact(Cooker, TEXT("CookerTestsBusier"));
 		REQUIRE(Idle);
 		REQUIRE(Busy);
 		REQUIRE(Busier);
-		CHECK(FindTestArtifact(Server, TEXT("CookerTestsNotAdded")) == nullptr);
+		CHECK(FindTestArtifact(Cooker, TEXT("CookerTestsNotAdded")) == nullptr);
 		CHECK(GNumTestArtifacts == 3);
 
-		CHECK(Server.HasArtifactAsyncWork());
-		CHECK(Server.GetNumRemainingArtifactAsyncJobs() == 5);
+		CHECK(Cooker.HasArtifactAsyncWork());
+		CHECK(Cooker.GetNumRemainingArtifactAsyncJobs() == 5);
 
 		FJsonObject Stats;
-		Server.GetArtifactCookStats(Stats);
+		Cooker.GetArtifactCookStats(Stats);
 		CHECK(Stats.Values.Num() == 3);
 		CHECK(Stats.GetNumberField(TEXT("Busier")) == 3);
 
-		Server.OnMachineResourcesChanged(8, 16);
+		Cooker.OnMachineResourcesChanged(8, 16);
 		for (const FTestArtifact* Artifact : { Idle, Busy, Busier })
 		{
 			CHECK(Artifact->NumCores == 8);
@@ -91,14 +91,14 @@ TEST_CASE("Cooker::Artifacts::ServerAsksAllOfThem", "[Cooker]")
 
 		// One busy artifact is enough for the server to have work.
 		Busier->NumJobs = 0;
-		CHECK(Server.HasArtifactAsyncWork());
-		CHECK(Server.GetNumRemainingArtifactAsyncJobs() == 2);
+		CHECK(Cooker.HasArtifactAsyncWork());
+		CHECK(Cooker.GetNumRemainingArtifactAsyncJobs() == 2);
 
-		Server.ProcessArtifactAsyncResults(0.5f);
+		Cooker.ProcessArtifactAsyncResults(0.5f);
 		CHECK(Idle->LastTimeSlice == 0.5f);
 		CHECK(Busy->LastTimeSlice == 0.5f);
-		CHECK(!Server.HasArtifactAsyncWork());
-		CHECK(Server.GetNumRemainingArtifactAsyncJobs() == 0);
+		CHECK(!Cooker.HasArtifactAsyncWork());
+		CHECK(Cooker.GetNumRemainingArtifactAsyncJobs() == 0);
 	}
 	CHECK(GNumTestArtifacts == 0);
 }
@@ -108,10 +108,10 @@ TEST_CASE("Cooker::Artifacts::EachServerHasItsOwn", "[Cooker]")
 	FDefaultCookHost Host;
 	{
 		FTestArtifacts Registered;
-		UCookOnTheFlyServer First(Host);
+		FCookDirector First(Host);
 		First.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
 		{
-			UCookOnTheFlyServer Second(Host);
+			FCookDirector Second(Host);
 			Second.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
 			CHECK(GNumTestArtifacts == 6);
 			CHECK(FindTestArtifact(First, TEXT("CookerTestsBusy")) != FindTestArtifact(Second, TEXT("CookerTestsBusy")));
@@ -125,7 +125,7 @@ TEST_CASE("Cooker::Artifacts::EachServerHasItsOwn", "[Cooker]")
 	}
 
 	// A server initialized after the registration is gone does not get the artifacts.
-	UCookOnTheFlyServer Later(Host);
+	FCookDirector Later(Host);
 	Later.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
 	CHECK(GNumTestArtifacts == 0);
 	CHECK(FindTestArtifact(Later, TEXT("CookerTestsBusy")) == nullptr);
@@ -160,7 +160,7 @@ struct FCallRecorder
 		GCalls.Reset();
 	}
 
-	FAutoCookArtifact Artifact{ [](UCookOnTheFlyServer&) -> TRefCountPtr<ICookArtifact> { return new FRecordingArtifact; } };
+	FAutoCookArtifact Artifact{ [](FCookDirector&) -> TRefCountPtr<ICookArtifact> { return new FRecordingArtifact; } };
 };
 
 static const ANSICHAR* const GBeginCookCalls = "SessionPlatformsSelected SettingsLoaded StartAsyncWork "
@@ -193,7 +193,7 @@ TEST_CASE("Cooker::Artifacts::CancelledCookShutsDown", "[Cooker]")
 
 	{
 		FCallRecorder Recorder;
-		Project.OnCookStarted = [](UCookOnTheFlyServer& Server) { Server.CancelCookByTheBook(); };
+		Project.OnCookStarted = [](FCookDirector& Cooker) { Cooker.CancelCookByTheBook(); };
 		CHECK(Project.Cook({ TEXT("A") }).IsEmpty());
 		// What the begin of the cook set for the process is restored, and nothing of the end of a cook is called.
 		CHECK(GCalls == FAnsiString(GBeginCookCalls) + "ShutdownCookByTheBook ");

@@ -50,8 +50,8 @@ void FThreadSafeUnsolicitedPackagesList::Empty()
 	CookedPackages.Empty();
 }
 
-FPackageTracker::FPackageTracker(UCookOnTheFlyServer& InCOTFS)
-	:COTFS(InCOTFS)
+FPackageTracker::FPackageTracker(FCookDirector& InCooker)
+	:Cooker(InCooker)
 {
 	ActiveInstances = new FPackageStreamInstancedPackageContainer(); // RefCounted
 }
@@ -82,7 +82,7 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 
 	FWriteScopeLock ScopeLock(Lock);
 	
-	TMap<FName, UE::Cook::FInstigator> MapOfNewPackages;
+	TMap<FName, FInstigator> MapOfNewPackages;
 	FCookLoadScope::GetCookerStartupPackages(MapOfNewPackages);
 
 	GUObjectArray.AddUObjectDeleteListener(this);
@@ -95,15 +95,15 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 
 	PackageStream.Reserve(MapOfNewPackages.Num());
 	OutStartupPackages.Empty(MapOfNewPackages.Num());
-	for (TPair<FName, UE::Cook::FInstigator>& Pair : MapOfNewPackages)
+	for (TPair<FName, FInstigator>& Pair : MapOfNewPackages)
 	{
 		switch (Pair.Value.Category)
 		{
-		case UE::Cook::EInstigator::StartupPackage:
-		case UE::Cook::EInstigator::StartupPackageCookLoadScope:
+		case EInstigator::StartupPackage:
+		case EInstigator::StartupPackageCookLoadScope:
 			OutStartupPackages.Add(Pair.Key);
 			break;
-		case UE::Cook::EInstigator::EditorOnlyLoad:
+		case EInstigator::EditorOnlyLoad:
 		default:
 			break;
 		}
@@ -173,9 +173,9 @@ void FPackageTracker::OnCreatePackage(FName PackageName)
 	++DetailedCookStats::NumDetectedLoads;
 #endif
 	FInstigator Instigator = GetPackageCreationInstigator();
-	if (COTFS.bRuntimeDependenciesDebug && !Instigator.Referencer.IsNone())
+	if (Cooker.bRuntimeDependenciesDebug && !Instigator.Referencer.IsNone())
 	{
-		COTFS.DebugRecordDiscoveredPackageFromCallstack(PackageName, Instigator.Referencer, Instigator);
+		Cooker.DebugRecordDiscoveredPackageFromCallstack(PackageName, Instigator.Referencer, Instigator);
 	}
 
 	FWriteScopeLock ScopeLock(Lock);
@@ -205,7 +205,7 @@ void FPackageTracker::NotifyUObjectDeleted(const class UObjectBase* ObjectBase, 
 	if (!bCollectingGarbage)
 	{
 		const UObject* Object = static_cast<const UObject*>(ObjectBase);
-		COTFS.PackageDatas->CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(Object);
+		Cooker.PackageDatas->CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(Object);
 	}
 }
 
@@ -253,7 +253,7 @@ void FPackageTracker::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 		}
 
 		TArray<FAssetDependency> PackageDependencies;
-		COTFS.AssetRegistry->GetDependencies(FAssetIdentifier(LoadedName), PackageDependencies,
+		Cooker.AssetRegistry->GetDependencies(FAssetIdentifier(LoadedName), PackageDependencies,
 			EDependencyCategory::Package, EDependencyQuery::Hard);
 
 		FWriteScopeLock ActiveInstancesScopeLock(ActiveInstances->Lock);

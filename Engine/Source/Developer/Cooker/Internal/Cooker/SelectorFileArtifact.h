@@ -21,7 +21,7 @@ class FSelectorFileArtifact : public ICookArtifact
 {
 public:
 	FString GetArtifactName() const override;
-	void StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context) override;
+	void StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context) override;
 
 	/**
 	 * Adds the classes in policies[].searchClasses[] and policies[].filters[].classes[] to OutClasses.

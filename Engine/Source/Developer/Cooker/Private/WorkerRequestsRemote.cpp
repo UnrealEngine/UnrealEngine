@@ -22,8 +22,8 @@ namespace UE::Cook
 struct FInstigator;
 struct FPackageData;
 
-FWorkerRequestsRemote::FWorkerRequestsRemote(UCookOnTheFlyServer& InCOTFS)
-	: CookWorkerClient(*InCOTFS.CookWorkerClient)
+FWorkerRequestsRemote::FWorkerRequestsRemote(FCookDirector& InCooker)
+	: CookWorkerClient(*InCooker.CookWorkerClient)
 {
 }
 
@@ -54,7 +54,7 @@ void FWorkerRequestsRemote::DequeueAllExternal(TArray<FSchedulerCallback>& OutCa
 	ExternalRequests.DequeueAll(OutCallbacks, OutCookRequests);
 }
 
-void FWorkerRequestsRemote::QueueDiscoveredPackage(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+void FWorkerRequestsRemote::QueueDiscoveredPackage(FCookDirector& Cooker, FPackageData& PackageData,
 	FInstigator&& Instigator, FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency Urgency,
 	FGenerationHelper* ParentGenerationHelper)
 {
@@ -62,13 +62,13 @@ void FWorkerRequestsRemote::QueueDiscoveredPackage(UCookOnTheFlyServer& COTFS, F
 		ParentGenerationHelper, Urgency);
 }
 
-void FWorkerRequestsRemote::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS,
+void FWorkerRequestsRemote::EndQueueGeneratedPackages(FCookDirector& Cooker,
 	FGenerationHelper& GenerationHelper)
 {
 	CookWorkerClient.ReportGeneratorQueuedGeneratedPackages(GenerationHelper);
 }
 
-void FWorkerRequestsRemote::ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+void FWorkerRequestsRemote::ReportCookedRuntimeReferences(FCookDirector& Cooker, FPackageData& PackageData,
 	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
 {
 	CookWorkerClient.ReportCookedRuntimeReferences(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
@@ -114,29 +114,29 @@ void FWorkerRequestsRemote::OnRemoveSessionPlatform(const ITargetPlatform* Targe
 	ExternalRequests.OnRemoveSessionPlatform(TargetPlatform);
 }
 
-void FWorkerRequestsRemote::ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason)
+void FWorkerRequestsRemote::ReportDemotion(FPackageData& PackageData, ESuppressCookReason Reason)
 {
 	CookWorkerClient.ReportDemotion(PackageData, Reason);
 }
 
-void FWorkerRequestsRemote::ReportPromoteToSaveComplete(UE::Cook::FPackageData& PackageData)
+void FWorkerRequestsRemote::ReportPromoteToSaveComplete(FPackageData& PackageData)
 {
 	CookWorkerClient.ReportPromoteToSaveComplete(PackageData);
 }
 
-void FWorkerRequestsRemote::GetInitializeConfigSettings(UCookOnTheFlyServer& COTFS,
-	const FString& OutputDirectoryOverride, UE::Cook::FInitializeConfigSettings& Settings)
+void FWorkerRequestsRemote::GetInitializeConfigSettings(FCookDirector& Cooker,
+	const FString& OutputDirectoryOverride, FInitializeConfigSettings& Settings)
 {
 	Settings = CookWorkerClient.ConsumeInitializeConfigSettings();
 }
 
-void FWorkerRequestsRemote::GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
-	UE::Cook::FBeginCookConfigSettings& Settings)
+void FWorkerRequestsRemote::GetBeginCookConfigSettings(FCookDirector& Cooker, FBeginCookContext& BeginContext,
+	FBeginCookConfigSettings& Settings)
 {
 	Settings = CookWorkerClient.ConsumeBeginCookConfigSettings();
 }
 
-void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext)
+void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(FCookDirector& Cooker, FBeginCookContext& BeginContext)
 {
 	const FBeginCookContextForWorker& CoordinatorBeginContext = CookWorkerClient.GetBeginCookContext();
 
@@ -152,7 +152,7 @@ void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& CO
 			TEXT("Coordinator sent TargetPlatform %s, but this platform is not found in the CoordinatorBeginContext."),
 			*TargetPlatform->PlatformName());
 
-		UE::Cook::FPlatformData* PlatformData = PlatformContext.PlatformData;
+		FPlatformData* PlatformData = PlatformContext.PlatformData;
 		PlatformContext.CookArtifactsCurrentSettings.Empty(); // Not needed on CookWorkerClients
 		PlatformContext.bHasMemoryResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bFullBuild = CoordinatorPlatformContext->bFullBuild;
@@ -164,7 +164,7 @@ void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& CO
 	}
 }
 
-ECookMode::Type FWorkerRequestsRemote::GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS)
+ECookMode FWorkerRequestsRemote::GetCoordinatorCookMode(FCookDirector& Cooker)
 {
 	return CookWorkerClient.GetCoordinatorCookMode();
 }
@@ -186,7 +186,7 @@ void FWorkerRequestsRemote::LogCalledPublicInterfaceError(const TCHAR* FunctionN
 {
 	check(FunctionName);
 	UE_LOGF(LogCook, Error,
-		"Calling %ls (a CookOnTheFlyServer public interface function) is not allowed in a CookWorker.",
+		"Calling %ls (a CookDirector public interface function) is not allowed in a CookWorker.",
 		FunctionName);
 }
 

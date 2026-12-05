@@ -29,7 +29,7 @@ class FAssetPackageData;
 class IAssetRegistry;
 class ICookedPackageWriter;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FPackageArtifacts; }
 namespace UE::Cook { class FRequestQueue; }
 namespace UE::Cook { enum class EIncrementallyModifiedReason : uint8; }
@@ -46,27 +46,27 @@ namespace UE::Cook
 {
 
 /**
- * A group of external requests sent to CookOnTheFlyServer's tick loop. Transitive dependencies are found and all of the
+ * A group of external requests sent to CookDirector's tick loop. Transitive dependencies are found and all of the
  * requested or dependent packagenames are added as requests together to the cooking state machine.
  */
 class FRequestCluster
 {
 public:
 	~FRequestCluster();
-	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
-	FRequestCluster(UCookOnTheFlyServer& COTFS, TPackageDataMap<ESuppressCookReason>&& InRequests, EReachability InExploreReachability);
-	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
+	FRequestCluster(FCookDirector& Cooker, TArray<FFilePlatformRequest>&& InRequests);
+	FRequestCluster(FCookDirector& Cooker, TPackageDataMap<ESuppressCookReason>&& InRequests, EReachability InExploreReachability);
+	FRequestCluster(FCookDirector& Cooker, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	enum ETargetStagedQueueConstructorType
 	{
 		TargetStagedQueue
 	};
-	FRequestCluster(UCookOnTheFlyServer& COTFS, ETargetStagedQueueConstructorType,
+	FRequestCluster(FCookDirector& Cooker, ETargetStagedQueueConstructorType,
 		TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	enum EBuildDependencyQueueConstructorType
 	{
 		BuildDependencyQueue
 	};
-	FRequestCluster(UCookOnTheFlyServer& COTFS, EBuildDependencyQueueConstructorType,
+	FRequestCluster(FCookDirector& Cooker, EBuildDependencyQueueConstructorType,
 		TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue);
 	FRequestCluster(FRequestCluster&&) = delete; // Has internal pointers, would have to write manually
 	FRequestCluster(const FRequestCluster&) = delete;
@@ -106,17 +106,17 @@ public:
 	 */
 	int32 GetPackagesToMarkNotInProgress() const;
 
-	static TConstArrayView<FName> GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
-	static TArray<FName> GetAssetManagerReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
+	static TConstArrayView<FName> GetLocalizationReferences(FName PackageName, FCookDirector& InCooker);
+	static TArray<FName> GetAssetManagerReferences(FName PackageName, FCookDirector& InCooker);
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
-		UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
+		FCookDirector& Cooker, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 
 	/**
 	 * Returns the host's ShouldCookForPlatformBeforeLoad for the package's AssetRegistry package flags. Returns
 	 * true for packages without AssetRegistry data. Callers must not pass generated packages.
 	 */
 	static bool ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform,
-		UCookOnTheFlyServer& InCOTFS);
+		FCookDirector& InCooker);
 
 private:
 	struct FGraphSearch;
@@ -177,7 +177,7 @@ private:
 	{
 	public:
 		// Constructor and initialization that occurs before async work on the vertex is possible
-		FVertexData(FName InPackageName, UE::Cook::FPackageData* InPackageData, int32 NumFetchPlatforms);
+		FVertexData(FName InPackageName, FPackageData* InPackageData, int32 NumFetchPlatforms);
 
 
 		// Interface that is readonly once async work on the vertex is possible and is therefore readable from any thread
@@ -237,7 +237,7 @@ private:
 		/**
 		 * Whether this package is owned by the cluster and therefore in progress, but should be subtracted from the
 		 * inprogress count because it will be removed from inprogress when the cluster completes.
-		 * Used by COTFS when displaying number of PackageDatas in each state.
+		 * Used by Cooker when displaying number of PackageDatas in each state.
 		 */
 		bool IsOwnedButNotInProgress() const;
 
@@ -255,7 +255,7 @@ private:
 
 		TArray<FVertexData*> IncrementallyModifiedListeners;
 		TSet<FVertexData*> UnreadyDependencies;
-		UE::Cook::FPackageData* PackageData = nullptr;
+		FPackageData* PackageData = nullptr;
 		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
 		bool bOwnedByCluster = false;
 		bool bHasBeenPulledIntoCluster = false;
@@ -345,7 +345,7 @@ private:
 		 * Mark vertices as skippable only if they have uptodate dependencies and a saveresult. Explore exact
 		 * TargetPlatform-specific dependencies from savepackage and add them to the cluster. Mark packages as
 		 * stageable. Used when traversing packages to save on the cookcoordinator, after the initial kickoff cluster.
-		 * Only used when UCookOnTheFlyServer::RequiredReachability is ERequiredReachability::TargetPlatform.
+		 * Only used when FCookDirector::RequiredReachability is ERequiredReachability::TargetPlatform.
 		 */
 		StagingFollowDependencies,
 	};
@@ -483,7 +483,7 @@ private:
 			EReachability ClusterReachability, FPackagePlatformData& PlatformData,
 			ESuppressCookReason& OutSuppressCookReason);
 		/**
-		 * Allow the external generators of a cookable package (UCookOnTheFlyServer::ExternalGeneratorsForPackages) into
+		 * Allow the external generators of a cookable package (FCookDirector::ExternalGeneratorsForPackages) into
 		 * the cook, make them reachable on the platforms where the package is reachable and queue them for visiting.
 		 */
 		void VisitExternalGenerators(FPackageData& PackageData);
@@ -552,7 +552,7 @@ private:
 	};
 
 private:
-	FRequestCluster(UCookOnTheFlyServer& COTFS, EReachability ExploreReachability);
+	FRequestCluster(FCookDirector& Cooker, EReachability ExploreReachability);
 	void EmptyClusterPackages();
 	void ReserveInitialRequests(int32 RequestNum);
 	void PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
@@ -578,7 +578,7 @@ private:
 	void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
-		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
+		FCookDirector& InCooker, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
 	/** The reachability bit this cluster was created to traverse: Build, TargetCooked, or TargetStaged. */
 	EReachability GetClusterReachability() const;
@@ -598,7 +598,7 @@ private:
 
 	/** Total number of platforms known to the cluster, including the special cases. */
 	int32 GetNumFetchPlatforms() const;
-	/** Total number of non-special-case platforms known to the cluster.Identical to COTFS's session platforms */
+	/** Total number of non-special-case platforms known to the cluster.Identical to Cooker's session platforms */
 	int32 GetNumSessionPlatforms() const;
 
 	/** Find or add a Vertex for PackageName. If PackageData is provided, use it, otherwise look it up. */
@@ -614,7 +614,7 @@ private:
 	TTypedBlockAllocatorFreeList<FVertexData> VertexAllocator;
 	FString DLCPath;
 	FGraphSearch GraphSearch;
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FPackageDatas& PackageDatas;
 	IAssetRegistry& AssetRegistry;
 	FPackageTracker& PackageTracker;

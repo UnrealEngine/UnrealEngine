@@ -35,9 +35,9 @@ class FReferenceCollector;
 class ITargetPlatform;
 class FCbFieldView;
 class FCbWriter;
-class UCookOnTheFlyServer;
 class UObject;
 class UPackage;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { class FPackagePreloader; }
 namespace UE::Cook { class FRequestCluster; }
@@ -224,7 +224,7 @@ struct FPackagePlatformData
 	/** Whether the package is reachable for ANY of the given Reachability bits. */
 	bool IsReachableAny(EReachability InReachability) const;
 	/** Set the reachability bits. Also sets forced-identical bits based on Cook's RequiredReachability setting. */
-	void AddReachability(UCookOnTheFlyServer& COTFS, EReachability InReachability);
+	void AddReachability(FCookDirector& Cooker, EReachability InReachability);
 	/** Clear the given reachability bits. Clearing TargetCooked also clears TargetStaged. */
 	void ClearReachability(EReachability InReachability);
 	/** Assert the TargetStaged-implies-TargetCooked contract. @see UE::Cook::EReachability::TargetStaged. */
@@ -271,7 +271,7 @@ struct FPackagePlatformData
 	 * Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Coordinator, never called on
 	 * Coordinator.
 	 */
-	void MarkCommittableForWorker(UCookOnTheFlyServer& COTFS, EReachability InReachability,
+	void MarkCommittableForWorker(FCookDirector& Cooker, EReachability InReachability,
 		FCookWorkerClient& CookWorkerClient);
 
 	/**
@@ -359,7 +359,7 @@ private:
 
 /**
  * Contains all the information the cooker uses for a package, during request, load, or save.  Once allocated, this
- * structure is never deallocated or moved for a given package; it is deallocated only when the CookOnTheFlyServer
+ * structure is never deallocated or moved for a given package; it is deallocated only when the CookDirector
  * is destroyed.
  *
  * PlatformDatas - Per-platform information about the package's cook state. Whether it has been marked reachable,
@@ -369,19 +369,19 @@ private:
 *    or should call the functions on FPackageData that take a TargetPlatform and handle modifying the state.
 
  * Cooked platforms - Platforms are marked cooked if they have been saved in the lifetime of the 
- *   CookOnTheFlyServer; note this extends outside of the current CookOnTheFlyServer session for in-editor cooks.
+ *   CookDirector; note this extends outside of the current CookDirector session for in-editor cooks.
  *   Cooked platforms also store the CookResults - success,error,other.
  *   Other: cooked platforms can be added to a PackageData for reasons other than normal Save, such as when a Package
  *   is marked not cookable for a Platform and its "Cooked" operation is therefore a noop.
  *   Cooked platforms can be cleared for a PackageData if the Package is modified, e.g. during editor operations
- *   when the CookOnTheFlyServer is run from the editor.
+ *   when the CookDirector is run from the editor.
  *
  * Package - The package pointer corresponding to this PackageData.
  *   Contract for the lifetime of this field is that it is only set after the Package has passed through the load
  *   state, and it is cleared when the package returns to idle or is demoted to an earlier state.
  *   At all other times it is nullptr.
  *
- * State - the state of this PackageData in the CookOnTheFlyServer's current session. See the definition of
+ * State - the state of this PackageData in the CookDirector's current session. See the definition of
  *   EPackageState for a description of each state. Contract for the value of this field includes membership in the
  *   corresponding queue such as SaveQueue, and the presence or absence of state-specific data. Since modifying the
  *   State can put the Package into an invalid state, direct write access is private; SendToState handles enforcing
@@ -392,7 +392,7 @@ private:
  *   saving until all objects have finished their cache. It is also used to block the package from starting new
  *   BeginCacheForCookedPlatformData calls until all pending calls from a previous canceled save have completed.
  *   The lifetime of this counter extends for the lifetime of the PackageData; it is shared across
- *   CookOnTheFlyServer sessions.
+ *   CookDirector sessions.
  *
  * CookedPlatformDataNextIndex - Index for the next Object in CachedObjectsInOuter that needs to have
  *   BeginCacheForCookedPlatformData called on it for the current PackageSave. This field is only >= 0 during
@@ -628,9 +628,9 @@ public:
 	/* Debug-only code to assert that this PackageData is contained by the container matching its current state. */
 	void CheckInContainer() const;
 	/**
-	 * Return true if and only if this PackageData is InProgress in the current CookOnTheFlyServer session.
+	 * Return true if and only if this PackageData is InProgress in the current CookDirector session.
 	 * Some data is allocated/destroyed/verified when moving in and out of InProgress.
-	 * InProgress means the CookOnTheFlyServer will in the future decide to cook, failtocook, or skip the PackageData.
+	 * InProgress means the CookDirector will in the future decide to cook, failtocook, or skip the PackageData.
 	 */
 	bool IsInProgress() const;
 
@@ -835,9 +835,9 @@ public:
 	void SetInstigator(FCookWorkerClient& Client, EReachability InReachability, FInstigator&& InInstigator);
 	void SetInstigator(FGenerationHelper& InHelper, EReachability InReachability, FInstigator&& InInstigator);
 
-	/** Get whether COTFS is keeping this package referenced referenced during GC. */
+	/** Get whether Cooker is keeping this package referenced referenced during GC. */
 	bool IsKeepReferencedDuringGC() const;
-	/** Set whether COTFS is keeping this package referenced referenced during GC. */
+	/** Set whether Cooker is keeping this package referenced referenced during GC. */
 	void SetKeepReferencedDuringGC(bool Value);
 
 	/** Return whether the package was cooked during this session */
@@ -886,20 +886,20 @@ public:
 
 	/**
 	 * Return the platforms for which the given Package has been marked reachable.
-	 * If the package does not exist, return the COTFS's list of Session platforms
+	 * If the package does not exist, return the Cooker's list of Session platforms
 	 */
 	template <typename ArrayType>
-	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, FCookDirector& Cooker,
 		FPackageData* InInstigator, ArrayType& Platforms);
 	template <typename ArrayType>
-	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	static void GetReachablePlatformsForInstigatorAny(EReachability InReachability, FCookDirector& Cooker,
 		FName InInstigator, ArrayType& Platforms);
 private:
-	friend struct UE::Cook::FPackageDatas;
+	friend struct FPackageDatas;
 
 	void UpdateContainerUrgency(EUrgency OldUrgency, EUrgency NewUrgency);
 	void SetInstigatorInternal(EReachability InReachability, FInstigator&& InInstigator);
-	static const TArray<const ITargetPlatform*>& GetSessionPlatformsInternal(UCookOnTheFlyServer& COTFS);
+	static const TArray<const ITargetPlatform*>& GetSessionPlatformsInternal(FCookDirector& Cooker);
 	static void AddReachablePlatformsInternal(FPackageData& PackageData, EReachability InReachability,
 		TConstArrayView<const ITargetPlatform*> Platforms, FInstigator&& InInstigator);
 	static void QueueAsDiscoveredInternal(FPackageData& PackageData, FInstigator&& InInstigator,
@@ -912,7 +912,7 @@ private:
 	void SetFileName(const FName& InFileName);
 
 	/**
-	 * Set the State of this PackageDAta in the CookOnTheFlyServer's session. This member is private because it
+	 * Set the State of this PackageDAta in the CookDirector's session. This member is private because it
 	 * needs to be updated in sync with other contract data.
 	 */
 	void SetState(EPackageState NextState);
@@ -970,7 +970,7 @@ private:
 	FName ParentGenerator;
 
 	TWeakObjectPtr<UPackage> Package;
-	/** The one-per-CookOnTheFlyServer owner of this PackageData. */
+	/** The one-per-CookDirector owner of this PackageData. */
 	FPackageDatas& PackageDatas;
 	FPackagePreloader* PackagePreloader = nullptr;
 	uint32 LeafToRootRank = MAX_uint32;
@@ -1013,7 +1013,7 @@ private:
 struct FPendingCookedPlatformData
 {
 	FPendingCookedPlatformData(UObject* InObject, const ITargetPlatform* InTargetPlatform,
-		FPackageData& InPackageData, bool bInNeedsResourceRelease, UCookOnTheFlyServer& InCookOnTheFlyServer);
+		FPackageData& InPackageData, bool bInNeedsResourceRelease, FCookDirector& InCooker);
 	FPendingCookedPlatformData(FPendingCookedPlatformData&& Other);
 	FPendingCookedPlatformData(const FPendingCookedPlatformData& Other) = delete;
 	~FPendingCookedPlatformData();
@@ -1042,8 +1042,8 @@ struct FPendingCookedPlatformData
 	const ITargetPlatform* TargetPlatform;
 	/** The PackageData that owns the call; the pending count needs to be updated on this PackageData. */
 	FPackageData& PackageData;
-	/** Backpointer to the CookOnTheFlyServer to allow releasing of resources for the pending call. */
-	UCookOnTheFlyServer& CookOnTheFlyServer;
+	/** Backpointer to the CookDirector to allow releasing of resources for the pending call. */
+	FCookDirector& Cooker;
 	/**
 	 * Non-null only in the case of a cancel. Used to synchronize release of shared resources used by all
 	 * FPendingCookedPlatformData for the various TargetPlatforms of a given object.
@@ -1056,7 +1056,7 @@ struct FPendingCookedPlatformData
 	/** Flag for whether we have executed the release. */
 	bool bHasReleased;
 	/**
-	 * Flag for whether the CookOnTheFlyServer requires resource tracking for the object's
+	 * Flag for whether the CookDirector requires resource tracking for the object's
 	 * BeginCacheForCookedPlatformData call.
 	 */
 	bool bNeedsResourceRelease;
@@ -1077,7 +1077,7 @@ struct FPendingCookedPlatformDataCancelManager
 using FPackageDataSortedSet = TFifoSet<FPackageData*>;
 
 /**
- * The container class for PackageData pointers that are InProgress in a CookOnTheFlyServer. These containers
+ * The container class for PackageData pointers that are InProgress in a CookDirector. These containers
  * most frequently do queue push/pop operations, but also commonly need to support iteration.
  */
 class FPackageDataQueue : public TRingBuffer<FPackageData*>
@@ -1094,7 +1094,7 @@ struct FPackageDataMonitor
 public:
 	FPackageDataMonitor();
 
-	/** Report the number of FPackageData that are in any non-idle state and need action by CookOnTheFlyServer. */
+	/** Report the number of FPackageData that are in any non-idle state and need action by CookDirector. */
 	int32 GetNumInProgress() const;
 	int32 GetNumPreloadAllocated() const;
 	/** Report the number of packages that have cooked any platform. Used by CookCommandlet progress reporting. */
@@ -1158,7 +1158,7 @@ struct FDiscoveryQueueElement
 	FPackageData* PackageData;
 	FInstigator Instigator;
 	FDiscoveredPlatformSet ReachablePlatforms;
-	UE::Cook::EUrgency Urgency;
+	EUrgency Urgency;
 };
 
 /**
@@ -1303,9 +1303,9 @@ struct FDebugPackageData
 typedef TArray<FPendingCookedPlatformData> FPendingCookedPlatformDataContainer;
 
 /*
- * Class that manages the list of all PackageDatas for a CookOnTheFlyServer. PackageDatas is an associative
- * array for extra data about a package (e.g. the cook results) that is needed by the CookOnTheFlyServer.
- * FPackageData are allocated once and never destroyed or moved until the CookOnTheFlyServer is destroyed.
+ * Class that manages the list of all PackageDatas for a CookDirector. PackageDatas is an associative
+ * array for extra data about a package (e.g. the cook results) that is needed by the CookDirector.
+ * FPackageData are allocated once and never destroyed or moved until the CookDirector is destroyed.
  * Memory on the FPackageData is allocated and deallocated as necessary for its current state.
  * FPackageData are mapped by PackageName and by FileName.
  * This class also manages all non-temporary references to FPackageData such as the SaveQueue and RequeustQueue.
@@ -1313,7 +1313,7 @@ typedef TArray<FPendingCookedPlatformData> FPendingCookedPlatformDataContainer;
 struct FPackageDatas : public FGCObject
 {
 public:
-	FPackageDatas(UCookOnTheFlyServer& InCookOnTheFlyServer);
+	FPackageDatas(FCookDirector& InCooker);
 	~FPackageDatas();
 	/** Called when the initial AssetRegistry search is done and it can be used to determine package existence. */
 	static void OnAssetRegistryGenerated(IAssetRegistry& InAssetRegistry);
@@ -1322,14 +1322,14 @@ public:
 	virtual FString GetReferencerName() const override;
 	/**
 	 * FGCObject interface function - add the objects referenced by this FGCObject to the ReferenceCollector.
-	 * This class forwards the query on to the CookOnTheFlyServer.
+	 * This class forwards the query on to the CookDirector.
 	 */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 	/** Return the Monitor used to report aggregated information about FPackageDatas. */
 	FPackageDataMonitor& GetMonitor();
-	/** Return the backpointer to the CookOnTheFlyServer */
-	UCookOnTheFlyServer& GetCookOnTheFlyServer();
+	/** Return the backpointer to the CookDirector */
+	FCookDirector& GetCooker();
 
 	/** Return and increment the RoofToLankRank that should be assigned to the next PackageData needing one. */
 	uint32 GetNextLeafToRootRank();
@@ -1337,7 +1337,7 @@ public:
 	void ResetLeafToRootRank();
 
 	/**
-	 * Return the RequestQueue used by the CookOnTheFlyServer. The RequestQueue is the mostly-FIFO list of
+	 * Return the RequestQueue used by the CookDirector. The RequestQueue is the mostly-FIFO list of
 	 * PackageData that need to be cooked.
 	 */
 	FRequestQueue& GetRequestQueue();
@@ -1346,12 +1346,12 @@ public:
 	TSet<FPackageData*>& GetAssignedToWorkerSet();
 
 	/**
-	 * Return the LoadQueue used by CookOnTheFlyServer. Container for packages in the Load state and for various
+	 * Return the LoadQueue used by CookDirector. Container for packages in the Load state and for various
 	 * data that manages their passage through the state.
 	 */
 	FLoadQueue& GetLoadQueue();
 	/**
-	 * Return the SaveQueue used by the CookOnTheFlyServer. The SaveQueue is the performance-sorted list of
+	 * Return the SaveQueue used by the CookDirector. The SaveQueue is the performance-sorted list of
 	 * PackageData that have been loaded and need to start or are only part way through saving.
 	 */
 	FPackageDataQueue& GetSaveQueue();
@@ -1594,7 +1594,7 @@ private:
 	TSet<FPackageData*> SaveStalledSet;
 	FLoadQueue LoadQueue;
 	FPackageDataQueue SaveQueue;
-	UCookOnTheFlyServer& CookOnTheFlyServer;
+	FCookDirector& Cooker;
 	mutable FRWLock ExistenceLock;
 	mutable FCriticalSection DebugPackageDataLock;
 	double LastPollAsyncTime;
@@ -1929,16 +1929,16 @@ inline void FPackageData::GetReachablePlatformsAny(EReachability InReachability,
 }
 
 template <typename ArrayType>
-void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, FCookDirector& Cooker,
 	FName InInstigator, ArrayType& Platforms)
 {
-	return GetReachablePlatformsForInstigatorAny(InReachability, COTFS,
-		COTFS.PackageDatas->TryAddPackageDataByPackageName(InInstigator), Platforms);
+	return GetReachablePlatformsForInstigatorAny(InReachability, Cooker,
+		Cooker.PackageDatas->TryAddPackageDataByPackageName(InInstigator), Platforms);
 }
 
 template <typename ArrayType>
-void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, UCookOnTheFlyServer& COTFS,
-	UE::Cook::FPackageData* InInstigator, ArrayType& Platforms)
+void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachability, FCookDirector& Cooker,
+	FPackageData* InInstigator, ArrayType& Platforms)
 {
 	if (InInstigator)
 	{
@@ -1946,7 +1946,7 @@ void FPackageData::GetReachablePlatformsForInstigatorAny(EReachability InReachab
 	}
 	else
 	{
-		const TArray<const ITargetPlatform*>& SessionPlatforms = GetSessionPlatformsInternal(COTFS);
+		const TArray<const ITargetPlatform*>& SessionPlatforms = GetSessionPlatformsInternal(Cooker);
 		Platforms.Reset(SessionPlatforms.Num() + 1);
 		Platforms.Append(SessionPlatforms);
 	}
@@ -2257,9 +2257,9 @@ inline FPackageDataMonitor& FPackageDatas::GetMonitor()
 	return Monitor;
 }
 
-inline UCookOnTheFlyServer& FPackageDatas::GetCookOnTheFlyServer()
+inline FCookDirector& FPackageDatas::GetCooker()
 {
-	return CookOnTheFlyServer;
+	return Cooker;
 }
 
 inline uint32 FPackageDatas::GetNextLeafToRootRank()

@@ -13,7 +13,7 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook
 {
@@ -63,7 +63,7 @@ public:
 	 *        If non-null, only packages present in RequestedPackages are reported. This is useful for better performance
 	 *        when only a few packages need to be tested for existence.
 	 */
-	void LoadPackageDatas(UCookOnTheFlyServer& COTFS, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
+	void LoadPackageDatas(FCookDirector& Cooker, bool bVerifyPackagesExist, bool bSkipUncookedPackages,
 		const TSet<FName>* RequestedPackages);
 	/** Clears the result of LoadPackageDatas; it can be called again to read them again. */
 	void ClearPackageDatas();
@@ -81,7 +81,7 @@ public:
 	 * Looks for the possible locations that could hold the DevelopmentAssetRegistry for the given platform;
 	 * reports the filename and returns true if found. Sets OutAttemptedNames to all of the searched locations.
 	 */
-	static bool TryGetBaseGameAssetRegistryFilename(UCookOnTheFlyServer& COTFS,
+	static bool TryGetBaseGameAssetRegistryFilename(FCookDirector& Cooker,
 		const FString& InPlatformName, FString& OutFileName, TArray<FString>& OutAttemptedNames);
 	/**
 	 * Returns the root path under which to look for DevelopmentAssetRegistry for the given Release version.

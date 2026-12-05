@@ -12,7 +12,7 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "Cooker/CookInfoStub.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "CookOnTheSide/CookLog.h"
 #include "DerivedDataCache.h"
 #include "DistanceFieldAtlas.h"
 #include "Editor.h"

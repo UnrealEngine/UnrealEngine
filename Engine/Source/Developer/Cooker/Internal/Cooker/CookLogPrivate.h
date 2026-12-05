@@ -13,7 +13,7 @@
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCookList, Log, All);
 
@@ -50,7 +50,7 @@ public:
 	virtual void FlushIncrementalCookLogs() = 0;
 };
 
-ILogHandler* CreateLogHandler(UCookOnTheFlyServer& COTFS);
+ILogHandler* CreateLogHandler(FCookDirector& Cooker);
 
 constexpr FStringView HeartbeatCategoryText(TEXTVIEW("CookWorkerHeartbeat:"));
 

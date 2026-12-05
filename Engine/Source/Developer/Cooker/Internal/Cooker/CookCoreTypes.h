@@ -82,7 +82,7 @@ namespace UE::Cook
 		UrgencyUpdated,
 	};
 	UE_API bool IsTerminalStateChange(EStateChangeReason Reason);
-	UE_API const TCHAR* LexToString(UE::Cook::EStateChangeReason Reason);
+	UE_API const TCHAR* LexToString(EStateChangeReason Reason);
 
 	enum class ESuppressCookReason : uint8
 	{
@@ -109,7 +109,7 @@ namespace UE::Cook
 		Count,
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::ESuppressCookReason Reason);
+	UE_API const TCHAR* LexToString(ESuppressCookReason Reason);
 	UE_API EStateChangeReason ConvertToStateChangeReason(ESuppressCookReason Reason);
 
 	/** The type of callback for External Requests that needs to be executed within the Scheduler's lock. */
@@ -158,7 +158,7 @@ namespace UE::Cook
 		/** Number of bits required to store a valid EPackageState */
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::EPackageState State);
+	UE_API const TCHAR* LexToString(EPackageState State);
 
 	enum class EPackageStateProperty // Bitfield
 	{
@@ -193,7 +193,7 @@ namespace UE::Cook
 		ReadyForLoad,
 		Count,
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::EPreloaderState State);
+	UE_API const TCHAR* LexToString(EPreloaderState State);
 
 	/** SubState when in a Saving state. */
 	enum class ESaveSubState : uint8
@@ -224,7 +224,7 @@ namespace UE::Cook
 		/** Number of bits required to store a valid ESaveSubState */
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::ESaveSubState State);
+	UE_API const TCHAR* LexToString(ESaveSubState State);
 
 	/**
 	 * Which of the cooker's two runtime dependency searches a discovered package is an edge of. Every
@@ -263,7 +263,7 @@ namespace UE::Cook
 		Count = Max + 1,
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::EUrgency Urgency);
+	UE_API const TCHAR* LexToString(EUrgency Urgency);
 
 	/**
 	 * Which phase the cook is in. CookPhases change the rules for how the Cooker follows dependencies and what steps
@@ -288,14 +288,14 @@ namespace UE::Cook
 		BuildDependencies,
 		Count,
 	};
-	UE_API const TCHAR* LexToString(UE::Cook::ECookPhase Phase);
+	UE_API const TCHAR* LexToString(ECookPhase Phase);
 
 	/**
 	 * Parses RequiredReachability from string and returns whether it succeeded.
 	 * Does not modify OutRequiredReachability if parse fails.
 	 */
-	UE_API bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachability& OutRequiredReachability);
-	UE_API const TCHAR* LexToString(UE::Cook::ERequiredReachability RequiredReachability);
+	UE_API bool TryParseRequiredReachability(FStringView Text, ERequiredReachability& OutRequiredReachability);
+	UE_API const TCHAR* LexToString(ERequiredReachability RequiredReachability);
 	UE_API const TCHAR* GetRequiredReachabilityValidValuesDisplayText();
 
 	/** Used as a helper to timeslice cooker functions. */

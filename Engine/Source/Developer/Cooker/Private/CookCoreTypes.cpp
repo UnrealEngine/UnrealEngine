@@ -79,7 +79,7 @@ const TCHAR* LexToString(ESuppressCookReason Reason)
 	}
 }
 
-const TCHAR* LexToString(UE::Cook::EPackageState Reason)
+const TCHAR* LexToString(EPackageState Reason)
 {
 	static_assert(static_cast<int>(EPackageState::Count) == 7);
 	switch (Reason)
@@ -95,7 +95,7 @@ const TCHAR* LexToString(UE::Cook::EPackageState Reason)
 	}
 }
 
-const TCHAR* LexToString(UE::Cook::EPreloaderState State)
+const TCHAR* LexToString(EPreloaderState State)
 {
 	static_assert(static_cast<int>(EPreloaderState::Count) == 4);
 	switch (State)
@@ -108,7 +108,7 @@ const TCHAR* LexToString(UE::Cook::EPreloaderState State)
 	}
 }
 
-const TCHAR* LexToString(UE::Cook::ESaveSubState State)
+const TCHAR* LexToString(ESaveSubState State)
 {
 	static_assert(static_cast<int>(ESaveSubState::Count) == 17);
 	switch (State)
@@ -134,7 +134,7 @@ const TCHAR* LexToString(UE::Cook::ESaveSubState State)
 	}
 }
 
-const TCHAR* LexToString(UE::Cook::EUrgency Urgency)
+const TCHAR* LexToString(EUrgency Urgency)
 {
 	static_assert(static_cast<int>(EUrgency::Count) == 3);
 	switch (Urgency)
@@ -146,7 +146,7 @@ const TCHAR* LexToString(UE::Cook::EUrgency Urgency)
 	}
 }
 
-const TCHAR* LexToString(UE::Cook::ECookPhase Phase)
+const TCHAR* LexToString(ECookPhase Phase)
 {
 	static_assert(static_cast<int>(ECookPhase::Count) == 2);
 	switch (Phase)
@@ -159,42 +159,42 @@ const TCHAR* LexToString(UE::Cook::ECookPhase Phase)
 
 const TCHAR* GetRequiredReachabilityValidValuesDisplayText()
 {
-	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
+	static_assert(static_cast<int>(ERequiredReachability::Count) == 3);
 	return TEXT("\n\tEditor: Packages reachable by any reference, even Editor-Only references, will be cooked.")
 		TEXT("\n\tUsedInGame: Only packages reachable by UsedInGame references will be cooked.")
 		TEXT("\n\tTargetPlatform: Only packages reachable by the references the cooked packages contain will be staged.");
 }
 
-bool TryParseRequiredReachability(FStringView Text, UE::Cook::ERequiredReachability& OutRequiredReachability)
+bool TryParseRequiredReachability(FStringView Text, ERequiredReachability& OutRequiredReachability)
 {
-	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
+	static_assert(static_cast<int>(ERequiredReachability::Count) == 3);
 	Text.TrimStartAndEndInline();
 	if (Text.Equals(TEXT("Editor"), ESearchCase::IgnoreCase))
 	{
-		OutRequiredReachability = UE::Cook::ERequiredReachability::Editor;
+		OutRequiredReachability = ERequiredReachability::Editor;
 		return true;
 	}
 	if (Text.Equals(TEXT("UsedInGame"), ESearchCase::IgnoreCase))
 	{
-		OutRequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
+		OutRequiredReachability = ERequiredReachability::UsedInGame;
 		return true;
 	}
 	if (Text.Equals(TEXT("TargetPlatform"), ESearchCase::IgnoreCase))
 	{
-		OutRequiredReachability = UE::Cook::ERequiredReachability::TargetPlatform;
+		OutRequiredReachability = ERequiredReachability::TargetPlatform;
 		return true;
 	}
 	return false;
 }
 
-const TCHAR* LexToString(UE::Cook::ERequiredReachability RequiredReachability)
+const TCHAR* LexToString(ERequiredReachability RequiredReachability)
 {
-	static_assert(static_cast<int>(UE::Cook::ERequiredReachability::Count) == 3);
+	static_assert(static_cast<int>(ERequiredReachability::Count) == 3);
 	switch (RequiredReachability)
 	{
-	case UE::Cook::ERequiredReachability::Editor: return TEXT("Editor");
-	case UE::Cook::ERequiredReachability::UsedInGame: return TEXT("UsedInGame");
-	case UE::Cook::ERequiredReachability::TargetPlatform: return TEXT("TargetPlatform");
+	case ERequiredReachability::Editor: return TEXT("Editor");
+	case ERequiredReachability::UsedInGame: return TEXT("UsedInGame");
+	case ERequiredReachability::TargetPlatform: return TEXT("TargetPlatform");
 	default: return TEXT("<Invalid>");
 	}
 }

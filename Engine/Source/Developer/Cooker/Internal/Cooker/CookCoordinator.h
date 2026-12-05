@@ -29,7 +29,7 @@
 class FCbObject;
 class FCbWriter;
 class FRunnableThread;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FCookWorkerServer; }
 namespace UE::Cook { struct FAssignPackageExtraData; }
 namespace UE::Cook { struct FCookWorkerProfileData; }
@@ -69,7 +69,7 @@ enum class ECookBroadcastTiming : uint8
 	AfterAssignPackages,
 };
 
-/** Points during UCookOnTheFlyServer::StartCookByTheBook at which the CookCoordinator's StartCook is called. */
+/** Points during FCookDirector::StartCookByTheBook at which the CookCoordinator's StartCook is called. */
 enum class EStartCookByTheBookCheckPoint : uint8
 {
 	/**
@@ -90,14 +90,14 @@ enum class EStartCookByTheBookCheckPoint : uint8
 bool IsProactiveRetractionEnabled();
 
 /**
- * Helper for CookOnTheFlyServer that sends requests to CookWorker processes for load/save and merges
+ * Helper for CookDirector that sends requests to CookWorker processes for load/save and merges
  * their replies into the local process's cook results.
  */
 class FCookCoordinator
 {
 public:
 
-	FCookCoordinator(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
+	FCookCoordinator(FCookDirector& InCooker, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
 	~FCookCoordinator();
 
 	bool IsMultiprocessAvailable() const;
@@ -109,7 +109,7 @@ public:
 	void StartCook(const FBeginCookContext& Context, EStartCookByTheBookCheckPoint Checkpoint);
 
 	/**
-	 * Assign the given requests out to CookWorkers (or keep on local COTFS), return the list of assignments.
+	 * Assign the given requests out to CookWorkers (or keep on local Cooker), return the list of assignments.
 	 * Input requests have been sorted by leaf to root load order.
 	 */
 	void AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
@@ -145,10 +145,10 @@ public:
 
 	/** Periodic tick function. Sends/Receives messages to CookWorkers. */
 	void TickFromSchedulerThread();
-	/** Periodic display function, called from CookOnTheFlyServer.UpdateDisplay. */
+	/** Periodic display function, called from CookDirector.UpdateDisplay. */
 	void UpdateDisplayDiagnostics() const;
 	/**
-	 * Called when the COTFS Server has detected all packages are complete. Tells the CookWorkers to flush messages
+	 * Called when the Cooker has detected all packages are complete. Tells the CookWorkers to flush messages
 	 * and exit.
 	 */
 	void PumpCookComplete(bool& bOutCompleted);
@@ -318,7 +318,7 @@ private:
 
 	/** Move the given worker from active workers to the list of workers shutting down. */
 	void AbortWorker(FWorkerId WorkerId, ECoordinatorThread TickThread);
-	/** Send the given packages from an aborted worker back to the CookOnTheFlyServer for reassignment. */
+	/** Send the given packages from an aborted worker back to the CookDirector for reassignment. */
 	void ReassignAbortedPackages(TArray<FPackageData*>& PackagesToReassign);
 
 	/**
@@ -360,7 +360,7 @@ private:
 	 * single batched broadcast. Only populated when bRuntimeDependenciesDebug. SchedulerThread only.
 	 */
 	TArray<FName> DebugCommittedPackages;
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FMachineResourceValues SavedResources;
 	double WorkersStalledStartTimeSeconds = 0.;
 	double WorkersStalledWarnTimeSeconds = 0.;
@@ -416,7 +416,7 @@ private:
 	// FileTransfers (they have their own critical section to synchronize IO from multiple CookWorkers)
 	mutable FCriticalSection FileTransferLock;
 
-	friend class UE::Cook::FCookWorkerServer;
+	friend class FCookWorkerServer;
 };
 
 /** Parameters parsed from commandline for how a CookWorker connects to the CooKCoordinator. */

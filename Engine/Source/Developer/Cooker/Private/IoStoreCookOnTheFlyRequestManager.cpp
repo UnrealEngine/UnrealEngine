@@ -602,7 +602,7 @@ private:
 		if (TargetPlatform)
 		{
 			IPackageStoreWriter* PackageWriter = CookOnTheFlyServer.GetPackageWriter(TargetPlatform).AsPackageStoreWriter();
-			check(PackageWriter); // This class should not be used except when COTFS is using an IPackageStoreWriter
+			check(PackageWriter); // This class should not be used except when Cooker is using an IPackageStoreWriter
 			FZenStoreWriter* ZenStoreWriter = PackageWriter->AsZenStoreWriter();
 			if (ZenStoreWriter != nullptr)
 			{

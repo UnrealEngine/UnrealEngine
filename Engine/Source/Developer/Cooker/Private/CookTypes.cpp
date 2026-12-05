@@ -296,7 +296,7 @@ void FDiscoveredPlatformSet::ConvertToBitfield(TConstArrayView<const ITargetPlat
 	}
 }
 
-TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatformsAny(UCookOnTheFlyServer& COTFS,
+TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatformsAny(FCookDirector& Cooker,
 	FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>& OutBuffer) const
 {
@@ -331,7 +331,7 @@ TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatformsAny(
 		{
 			Reachability = EReachability::TargetAll;
 		}
-		FPackageData::GetReachablePlatformsForInstigatorAny(Reachability, COTFS, Instigator->Referencer, OutBuffer);
+		FPackageData::GetReachablePlatformsForInstigatorAny(Reachability, Cooker, Instigator->Referencer, OutBuffer);
 		return OutBuffer;
 	default:
 		checkNoEntry();
@@ -661,28 +661,28 @@ void FInitializeConfigSettings::MoveOrCopy(SourceType&& Source, TargetType&& Tar
 	// Make sure new values are added to operator<< and LoadFromCompactBinary
 }
 
-void FInitializeConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
+void FInitializeConfigSettings::CopyFromLocal(const FCookDirector& Cooker)
 {
-	MoveOrCopy(COTFS, *this);
+	MoveOrCopy(Cooker, *this);
 }
 
-void FInitializeConfigSettings::MoveToLocal(UCookOnTheFlyServer& COTFS)
+void FInitializeConfigSettings::MoveToLocal(FCookDirector& Cooker)
 {
-	MoveOrCopy(MoveTemp(*this), COTFS);
+	MoveOrCopy(MoveTemp(*this), Cooker);
 }
 
-void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
+void FBeginCookConfigSettings::CopyFromLocal(const FCookDirector& Cooker)
 {
-	RequiredReachability = COTFS.RequiredReachability;
-	bDependencyTrackingEnabled = COTFS.bDependencyTrackingEnabled;
-	bKeepRuntimeDependencyCache = COTFS.RuntimeDependencyCache ? COTFS.RuntimeDependencyCache->IsKeepingEntries() : false;
-	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
-	bRuntimeDependenciesDebug = COTFS.bRuntimeDependenciesDebug;
-	bCookImportsCheckerEnabled = COTFS.bCookImportsCheckerEnabled;
-	TSet<FName> COTFSNeverCookPackageList;
-	COTFS.PackageTracker->NeverCookPackageList.GetValues(COTFSNeverCookPackageList);
-	NeverCookPackageList = COTFSNeverCookPackageList.Array();
-	PlatformSpecificNeverCookPackages = COTFS.PackageTracker->PlatformSpecificNeverCookPackages;
+	RequiredReachability = Cooker.RequiredReachability;
+	bDependencyTrackingEnabled = Cooker.bDependencyTrackingEnabled;
+	bKeepRuntimeDependencyCache = Cooker.RuntimeDependencyCache ? Cooker.RuntimeDependencyCache->IsKeepingEntries() : false;
+	bCookIncrementalAllowAllClasses = Cooker.bCookIncrementalAllowAllClasses;
+	bRuntimeDependenciesDebug = Cooker.bRuntimeDependenciesDebug;
+	bCookImportsCheckerEnabled = Cooker.bCookImportsCheckerEnabled;
+	TSet<FName> CookerNeverCookPackageList;
+	Cooker.PackageTracker->NeverCookPackageList.GetValues(CookerNeverCookPackageList);
+	NeverCookPackageList = CookerNeverCookPackageList.Array();
+	PlatformSpecificNeverCookPackages = Cooker.PackageTracker->PlatformSpecificNeverCookPackages;
 	// Make sure new values are added to SetBeginCookConfigSettings, operator<<, and LoadFromCompactBinary
 }
 
@@ -818,7 +818,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookByTheBookOptions& 
 
 	int32 LocalStartupOptions;
 	bOk = LoadFromCompactBinary(Field["StartupOptions"], LocalStartupOptions) & bOk;
-	OutValue.StartupOptions = static_cast<ECookByTheBookOptions>(LocalStartupOptions);
+	OutValue.StartupOptions = static_cast<UE::Cook::ECookByTheBookOptions>(LocalStartupOptions);
 	bOk = LoadFromCompactBinary(Field["GenerateStreamingInstallManifests"], OutValue.bGenerateStreamingInstallManifests) & bOk;
 	bOk = LoadFromCompactBinary(Field["ErrorOnEngineContentUse"], OutValue.bErrorOnEngineContentUse) & bOk;
 	bOk = LoadFromCompactBinary(Field["AllowUncookedAssetReferences"], OutValue.bAllowUncookedAssetReferences) & bOk;

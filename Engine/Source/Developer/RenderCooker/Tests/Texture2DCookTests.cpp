@@ -5,8 +5,8 @@
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/DefaultCookHost.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -58,9 +58,9 @@ struct FTextureTestProject
 	void Cook(std::initializer_list<const TCHAR*> Names)
 	{
 		FDefaultCookHost Host;
-		UCookOnTheFlyServer Server(Host);
-		Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, CookedDir);
-		UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+		FCookDirector Cooker(Host);
+		Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, CookedDir);
+		FCookDirector::FCookByTheBookStartupOptions Options;
 		Options.TargetPlatforms.Add(GetTestTargetPlatform());
 		for (const TCHAR* Name : Names)
 		{
@@ -68,11 +68,11 @@ struct FTextureTestProject
 		}
 		Options.CookOptions = ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
 			| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
-		UE::Cook::InitializeCookGlobals();
-		Server.StartCookByTheBook(Options);
-		while (Server.IsCookByTheBookRunning())
+		InitializeCookGlobals();
+		Cooker.StartCookByTheBook(Options);
+		while (Cooker.IsCookByTheBookRunning())
 		{
-			Server.TickCookByTheBook(1.f);
+			Cooker.TickCookByTheBook(1.f);
 		}
 	}
 

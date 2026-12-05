@@ -58,7 +58,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor/Transactor.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "ScopedTransaction.h"
 #include "Algo/Count.h"
 #endif//WITH_EDITOR

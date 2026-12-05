@@ -19,8 +19,8 @@
 class FCbFieldView;
 class FCbWriter;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
 namespace UE { class FLogRecord; }
+namespace UE::Cook { class FCookDirector; }
 namespace UE::SavePackageUtilities { struct FSavePackageImport; }
 struct FCookImportsCheckerThreadState;
 
@@ -133,15 +133,15 @@ struct FCookImportsChecker
 	static FCookImportsChecker AccumulateAndClear();
 
 	/** Get a list of every package that will be reported as referenced by hard or soft import but uncooked. */
-	TSet<FName> GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
+	TSet<FName> GetReferencedUncookedPackages(UE::Cook::FCookDirector& Cooker,
 		const ITargetPlatform* InTargetPlatform) const;
 	/**
 	 * Report ImportPackageName -> MissingPackageName pairs for every Importer package that was cooked but has
 	 * SoftObjectPaths to target packages that were omitted from the cook.
 	 */
-	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
+	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(UE::Cook::FCookDirector& Cooker,
 		const ITargetPlatform* InTargetPlatform) const;
-	void Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
+	void Verify(UE::Cook::FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
 	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
 	static bool AppendFromCompactBinary(FCbFieldView Field);
 
@@ -334,16 +334,16 @@ private:
 	bool CheckForCyclesInner(const FEdgeLists& EdgeLists, TSet<FNodeID>& Visited, TSet<FNodeID>& Stack,
 		const FNodeID& Visit, FNodeID& FailNode);
 	void AddDependency(FNodeID SourceID, FNodeID TargetID);
-	bool IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const;
+	bool IsPackageAvailableAtRuntimeFromAnotherCook(UE::Cook::FCookDirector& Cooker, FName PackageName) const;
 	/**
 	 * Whether the given package will be present at runtime. At ERequiredReachability::TargetPlatform a package can
 	 * be cooked without being staged: an unsatisfied import reported by a package that does not ship is not a
 	 * problem, and an export in a package that does not ship does not satisfy anyone else's import. Always true at
 	 * the other reachabilities, which stage everything they cook.
 	 */
-	bool IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const;
+	bool IsPackageStaged(UE::Cook::FCookDirector& Cooker, FName PackageName) const;
 	/** Whether any of the packages importing the node is staged; @see IsPackageStaged. */
-	bool IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FNodeData& NodeData) const;
+	bool IsImportedByAnyStagedPackage(UE::Cook::FCookDirector& Cooker, const FNodeData& NodeData) const;
 
 	/**
 	 * All the FNodeDatas that have been created for this checker. These are allocated as elements of an array rather than pointers to reduce cputime and

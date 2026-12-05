@@ -7,6 +7,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
@@ -15,7 +16,6 @@
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MemoryMisc.h"
@@ -42,14 +42,14 @@
 namespace UE::Cook
 {
 
-FScopeFindCookReferences::FScopeFindCookReferences(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FScopeFindCookReferences::FScopeFindCookReferences(FCookDirector& InCooker)
+	: Cooker(InCooker)
 	, SoftGCGuard(UPackage::bSupportCookerSoftGC, true)
-	, bNeedsConstructBuffer(COTFS.SoftGCPackageToObjectListBuffer.IsEmpty())
+	, bNeedsConstructBuffer(Cooker.SoftGCPackageToObjectListBuffer.IsEmpty())
 {
 	if (bNeedsConstructBuffer)
 	{
-		ConstructSoftGCPackageToObjectList(COTFS.SoftGCPackageToObjectListBuffer);
+		ConstructSoftGCPackageToObjectList(Cooker.SoftGCPackageToObjectListBuffer);
 	}
 }
 
@@ -58,7 +58,7 @@ FScopeFindCookReferences::~FScopeFindCookReferences()
 	if (bNeedsConstructBuffer)
 	{
 		UPackage::SoftGCPackageToObjectList.Empty();
-		COTFS.SoftGCPackageToObjectListBuffer.Empty();
+		Cooker.SoftGCPackageToObjectListBuffer.Empty();
 	}
 }
 
@@ -101,7 +101,7 @@ bool FCookGCDiagnosticContext::TryRequestFullGC()
 	return true;
 }
 
-void FCookGCDiagnosticContext::OnCookerStartCollectGarbage(UCookOnTheFlyServer& COTFS, uint32& ResultFlagsFromTick)
+void FCookGCDiagnosticContext::OnCookerStartCollectGarbage(FCookDirector& Cooker, uint32& ResultFlagsFromTick)
 {
 	bRequestsAvailable = true;
 
@@ -113,13 +113,13 @@ void FCookGCDiagnosticContext::OnCookerStartCollectGarbage(UCookOnTheFlyServer& 
 #endif
 	if (bRequestFullGC)
 	{
-		COTFS.bGarbageCollectTypeSoft = false;
-		ResultFlagsFromTick = ResultFlagsFromTick & ~UCookOnTheFlyServer::COSR_RequiresGC_Soft;
+		Cooker.bGarbageCollectTypeSoft = false;
+		ResultFlagsFromTick = ResultFlagsFromTick & ~FCookDirector::COSR_RequiresGC_Soft;
 	}
-	bCurrentGCIsFull = !COTFS.bGarbageCollectTypeSoft;
+	bCurrentGCIsFull = !Cooker.bGarbageCollectTypeSoft;
 }
 
-void FCookGCDiagnosticContext::OnCookerEndCollectGarbage(UCookOnTheFlyServer& COTFS, uint32& ResultFlagsFromTick)
+void FCookGCDiagnosticContext::OnCookerEndCollectGarbage(FCookDirector& Cooker, uint32& ResultFlagsFromTick)
 {
 	bGCInProgress = false;
 	bCurrentGCHasHistory = false;
@@ -194,18 +194,18 @@ void FSoftGCHistory::AddDurationMeasurement(float DurationSeconds)
 	}
 }
 
-bool FSoftGCHistory::IsTriggeringWithinBudget(UCookOnTheFlyServer& COTFS, double CurrentTimeSeconds, FString* OutDiagnostics)
+bool FSoftGCHistory::IsTriggeringWithinBudget(FCookDirector& Cooker, double CurrentTimeSeconds, FString* OutDiagnostics)
 {
 	if (OutDiagnostics)
 	{
 		OutDiagnostics->Reset();
 	}
-	if (COTFS.CookedPackageCountSinceLastGC == 0)
+	if (Cooker.CookedPackageCountSinceLastGC == 0)
 	{
 		return false;
 	}
-	float TimeSinceLastGCSeconds = CurrentTimeSeconds - COTFS.LastSoftGCTime;
-	if (TimeSinceLastGCSeconds < COTFS.SoftGCMinimumPeriodSeconds)
+	float TimeSinceLastGCSeconds = CurrentTimeSeconds - Cooker.LastSoftGCTime;
+	if (TimeSinceLastGCSeconds < Cooker.SoftGCMinimumPeriodSeconds)
 	{
 		// Don't allow triggering SoftGC too frequently, even if it is within budget. This prevents spam
 		// from log messages that get printed every time garbage is collected.
@@ -222,25 +222,25 @@ bool FSoftGCHistory::IsTriggeringWithinBudget(UCookOnTheFlyServer& COTFS, double
 	}
 	// TimeBudget/(Time + TimeBudget) == BudgetFraction
 	// TimeBudget == (BudgetFraction/(1 - BudgetFraction))*Time
-	if (COTFS.SoftGCTimeFractionBudget > .99f)
+	if (Cooker.SoftGCTimeFractionBudget > .99f)
 	{
 		if (OutDiagnostics)
 		{
 			*OutDiagnostics = FString::Printf(
 				TEXT("SoftGCTimeFractionBudget == %.3f, above threshold to always trigger"),
-				COTFS.SoftGCTimeFractionBudget);
+				Cooker.SoftGCTimeFractionBudget);
 		}
 		return true;
 	}
 	float CurrentTimeBudget = TimeSinceLastGCSeconds *
-		COTFS.SoftGCTimeFractionBudget / (1 - COTFS.SoftGCTimeFractionBudget);
+		Cooker.SoftGCTimeFractionBudget / (1 - Cooker.SoftGCTimeFractionBudget);
 	if (CurrentTimeBudget >= AverageDurationSeconds)
 	{
 		if (OutDiagnostics)
 		{
 			*OutDiagnostics = FString::Printf(
 				TEXT("SoftGCTimeFractionBudget == %.3f. TimeSinceLastGCSeconds == %.3f. CurrentTimeBudget == %.3f. ExpectedDuration == %.3f"),
-				COTFS.SoftGCTimeFractionBudget, TimeSinceLastGCSeconds, CurrentTimeBudget, AverageDurationSeconds);
+				Cooker.SoftGCTimeFractionBudget, TimeSinceLastGCSeconds, CurrentTimeBudget, AverageDurationSeconds);
 		}
 		return true;
 	}
@@ -387,10 +387,7 @@ static const FPlatformMemoryStats& GetRecentMemoryStats()
 	return CachedMemStats;
 }
 
-} // namespace UE::Cook
-
-
-void UCookOnTheFlyServer::PollGarbageCollection(UE::Cook::FTickStackData& StackData)
+void FCookDirector::PollGarbageCollection(FTickStackData& StackData)
 {
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	NumPackagesHistory.AddInstance(PackageTracker->NumLoadedPackages());
@@ -423,7 +420,7 @@ void UCookOnTheFlyServer::PollGarbageCollection(UE::Cook::FTickStackData& StackD
 	}
 }
 
-bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
+bool FCookDirector::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 {
 	if (GUObjectArray.GetObjectArrayEstimatedAvailable() < MinFreeUObjectIndicesBeforeGC)
 	{
@@ -440,7 +437,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	}
 
 	TStringBuilder<256> TriggerMessages;
-	const FPlatformMemoryStats& MemStats = UE::Cook::GetRecentMemoryStats();
+	const FPlatformMemoryStats& MemStats = GetRecentMemoryStats();
 	
 	bool bMinFreeTriggered = false;
 	if (MemoryMinFreeVirtual > 0 || MemoryMinFreePhysical > 0)
@@ -625,10 +622,8 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	return true;
 }
 
-void UCookOnTheFlyServer::ReleaseMemoryAfterGarbageCollect()
+void FCookDirector::ReleaseMemoryAfterGarbageCollect()
 {
-	using namespace UE::Cook;
-
 	if (!IsInSession() || IsCookOnTheFlyMode())
 	{
 		return;
@@ -666,13 +661,13 @@ void UCookOnTheFlyServer::ReleaseMemoryAfterGarbageCollect()
 	}
 }
 
-void UCookOnTheFlyServer::SetGarbageCollectType(uint32 ResultFlagsFromTick)
+void FCookDirector::SetGarbageCollectType(uint32 ResultFlagsFromTick)
 {
 	bGarbageCollectTypeSoft = (ResultFlagsFromTick & COSR_RequiresGC_Soft);
 	bSaveGCDataForEvaluation = true;
 }
 
-void UCookOnTheFlyServer::ClearGarbageCollectType()
+void FCookDirector::ClearGarbageCollectType()
 {
 	bGarbageCollectTypeSoft = false;
 	bSaveGCDataForEvaluation = false;
@@ -680,10 +675,8 @@ void UCookOnTheFlyServer::ClearGarbageCollectType()
 	ClearGCData();
 }
 
-void UCookOnTheFlyServer::PreGarbageCollect()
+void FCookDirector::PreGarbageCollect()
 {
-	using namespace UE::Cook;
-
 	if (!IsInSession())
 	{
 		PackageTracker->SetCollectingGarbage(true);
@@ -698,7 +691,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 	GCKeepObjects.Reset();
 
 	TArray<UPackage*> GCKeepPackages;
-	TArray<UE::Cook::FPackageData*> GCKeepPackageDatas;
+	TArray<FPackageData*> GCKeepPackageDatas;
 
 #if COOK_CHECKSLOW_PACKAGEDATA
 	// Verify that only packages in the saving states have pointers to objects
@@ -707,7 +700,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 			check(PackageData->IsInStateProperty(EPackageStateProperty::Saving) || !PackageData->HasReferencedObjects());
 		});
 #endif
-	for (UE::Cook::FPackageData* PackageData : SavingPackageData)
+	for (FPackageData* PackageData : SavingPackageData)
 	{
 		check(PackageData->GetPackage());
 		GCKeepObjects.Add(PackageData->GetPackage());
@@ -731,7 +724,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 				{
 					// Demote any Generated/Generator packages we called PreSave on so they call their PostSave before the GC
 					// or prevent them from being garbage collected if the splitter wants to keep them referenced
-					ReleaseCookedPlatformData(*PackageData, UE::Cook::EStateChangeReason::GeneratorPreGarbageCollected,
+					ReleaseCookedPlatformData(*PackageData, EStateChangeReason::GeneratorPreGarbageCollected,
 						EPackageState::Request);
 				}
 			}
@@ -769,7 +762,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 
 	// Prevent GC of any objects on which we are still waiting for IsCachedCookedPlatformData
 	PackageDatas->ForEachPendingCookedPlatformData(
-	[this](UE::Cook::FPendingCookedPlatformData& Pending)
+	[this](FPendingCookedPlatformData& Pending)
 	{
 		if (!Pending.PollIsComplete())
 		{
@@ -885,18 +878,14 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 	PackageTracker->SetCollectingGarbage(true);
 }
 
-void UCookOnTheFlyServer::CookerAddReferencedObjects(FReferenceCollector& Collector)
+void FCookDirector::CookerAddReferencedObjects(FReferenceCollector& Collector)
 {
-	using namespace UE::Cook;
-
 	// GCKeepObjects are the objects that we want to keep loaded but we only have a WeakPtr to
 	Collector.AddReferencedObjects(GCKeepObjects);
 }
 
-void UCookOnTheFlyServer::PostGarbageCollect()
+void FCookDirector::PostGarbageCollect()
 {
-	using namespace UE::Cook;
-
 	PackageTracker->SetCollectingGarbage(false);
 
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
@@ -906,7 +895,7 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 	TSet<UObject*> SaveQueueObjectsThatStillExist;
 
 	// If garbage collection deleted a UPackage WHILE WE WERE SAVING IT, then we have problems.
-	for (UE::Cook::FPackageData* PackageData : SavingPackageData)
+	for (FPackageData* PackageData : SavingPackageData)
 	{
 		check(PackageData->GetPackage() != nullptr);
 	}
@@ -1053,43 +1042,41 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 	bShaderCompilerWasActiveOnPreviousBusyReport = true;
 }
 
-void UCookOnTheFlyServer::ClearGCData()
+void FCookDirector::ClearGCData()
 {
 	GCKeepObjects.Empty();
 	UPackage::SoftGCPackageToObjectList.Empty();
 	SoftGCPackageToObjectListBuffer.Empty();
 }
 
-bool UCookOnTheFlyServer::NeedsDiagnosticSecondGC() const
+bool FCookDirector::NeedsDiagnosticSecondGC() const
 {
 	return GCDiagnosticContext->NeedsDiagnosticSecondGC();
 }
 
-void UCookOnTheFlyServer::OnCookerStartCollectGarbage(uint32& ResultFlagsFromTick)
+void FCookDirector::OnCookerStartCollectGarbage(uint32& ResultFlagsFromTick)
 {
 	GCDiagnosticContext->OnCookerStartCollectGarbage(*this, ResultFlagsFromTick);
 }
 
-void UCookOnTheFlyServer::OnCookerEndCollectGarbage(uint32& ResultFlagsFromTick)
+void FCookDirector::OnCookerEndCollectGarbage(uint32& ResultFlagsFromTick)
 {
 	GCDiagnosticContext->OnCookerEndCollectGarbage(*this, ResultFlagsFromTick);
 	ReleaseMemoryAfterGarbageCollect();
 }
 
-int32 UCookOnTheFlyServer::NumLoadedPackages() const
+int32 FCookDirector::NumLoadedPackages() const
 {
 	return PackageTracker->NumLoadedPackages();
 }
 
-void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bool bWasPartialGC, uint32 ResultFlags,
+void FCookDirector::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bool bWasPartialGC, uint32 ResultFlags,
 	int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC, int32 NumPackagesBeforeGC,
 	const FGenericMemoryStats& AllocatorStatsBeforeGC,
 	int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC, int32 NumPackagesAfterGC,
 	const FGenericMemoryStats& AllocatorStatsAfterGC,
 	float GCDurationSeconds)
 {
-	using namespace UE::Cook;
-
 	ON_SCOPE_EXIT
 	{
 		ExpectedFreedPackageNames.Empty();
@@ -1347,7 +1334,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 		else if (!bWasSoftGC)
 		{
 			UE_LOGF(LogCook, Display, "See log for package info and LLM tag diagnostics.");
-			UE::Cook::DumpPackageReferencers(TEXT("Non-startup Packages"), CookByTheBookOptions->SessionStartupObjects);
+			DumpPackageReferencers(TEXT("Non-startup Packages"), CookByTheBookOptions->SessionStartupObjects);
 			GLog->Logf(TEXT("Memory Analysis: LLM Tags:"));
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			if (FLowLevelMemTracker::Get().IsEnabled())
@@ -1385,9 +1372,11 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 				});
 			if (PackagesReferencedOutsideOfCooker.Num() > 0)
 			{
-				UE::Cook::DumpPackageReferencers(TEXT("SoftGCPackages"),
+				DumpPackageReferencers(TEXT("SoftGCPackages"),
 					CookByTheBookOptions->SessionStartupObjects, PackagesReferencedOutsideOfCooker);
 			}
 		}
 	}
 }
+
+} // namespace UE::Cook

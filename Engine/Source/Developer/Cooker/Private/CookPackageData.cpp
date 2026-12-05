@@ -13,6 +13,7 @@
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookCoordinator.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookLogPrivate.h"
@@ -23,7 +24,6 @@
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/IWorkerRequests.h"
 #include "Cooker/PackageTracker.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -103,9 +103,9 @@ void FPackagePlatformData::MarkAsExplorable()
 	SetExplorableOverride(true);
 }
 
-void FPackagePlatformData::AddReachability(UCookOnTheFlyServer& COTFS, EReachability InReachability)
+void FPackagePlatformData::AddReachability(FCookDirector& Cooker, EReachability InReachability)
 {
-	COTFS.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+	Cooker.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
 	AddReachabilityInternal(InReachability);
 }
 
@@ -119,7 +119,7 @@ void FPackagePlatformData::AddReachabilityInternal(EReachability InReachability)
 	Reachability |= (uint8)InReachability;
 }
 
-void FPackagePlatformData::MarkCommittableForWorker(UCookOnTheFlyServer& COTFS, EReachability InReachability,
+void FPackagePlatformData::MarkCommittableForWorker(FCookDirector& Cooker, EReachability InReachability,
 	FCookWorkerClient& CookWorkerClient)
 {
 	// Clients don't care about TargetStaged vs TargetCooked, they just resave the package. Set the Target bits
@@ -283,9 +283,9 @@ bool FPackageData::AreAllReachablePlatformsVisitedByCluster(EReachability InReac
 	return true;
 }
 
-const TArray<const ITargetPlatform*>& FPackageData::GetSessionPlatformsInternal(UCookOnTheFlyServer& COTFS)
+const TArray<const ITargetPlatform*>& FPackageData::GetSessionPlatformsInternal(FCookDirector& Cooker)
 {
-	return COTFS.PlatformManager->GetSessionPlatforms();
+	return Cooker.PlatformManager->GetSessionPlatforms();
 }
 
 void FPackageData::AddReachablePlatforms(FRequestCluster& RequestCluster, EReachability InReachability,
@@ -299,8 +299,8 @@ void FPackageData::AddReachablePlatformsInternal(FPackageData& PackageData, ERea
 {
 	// This is a static helper function to make it impossible to make a typo and use this->StagedInstigator instead of
 	// InInstigator
-	UCookOnTheFlyServer& COTFS = PackageData.GetPackageDatas().GetCookOnTheFlyServer();
-	COTFS.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+	FCookDirector& Cooker = PackageData.GetPackageDatas().GetCooker();
+	Cooker.ExpandAppliedReachabilityForPermissiveCooks(InReachability);
 
 	bool bSessionPlatformModified = false;
 	for (const ITargetPlatform* Platform : Platforms)
@@ -328,11 +328,11 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 	// InInstigator
 	FPackageDatas& LocalPackageDatas = PackageData.PackageDatas;
 	FRequestQueue& RequestQueue = LocalPackageDatas.GetRequestQueue();
-	UCookOnTheFlyServer& COTFS = LocalPackageDatas.GetCookOnTheFlyServer();
+	FCookDirector& Cooker = LocalPackageDatas.GetCooker();
 	if (InInstigator.Category != EInstigator::BuildDependency)
 	{
 		TRingBuffer<FDiscoveryQueueElement>& Queue = RequestQueue.GetDiscoveryQueue();
-		if (COTFS.GetCookPhase() == ECookPhase::BuildDependencies)
+		if (Cooker.GetCookPhase() == ECookPhase::BuildDependencies)
 		{
 			UE_LOGF(LogCook, Warning,
 				"Package was added to the runtime discovery queue after starting BuildDependencies phase."
@@ -353,7 +353,7 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 		// we need to know whether the package was expected.
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 		TConstArrayView<const ITargetPlatform*> PlatformArray =
-			ReachablePlatforms.GetPlatformsAny(COTFS, &InInstigator, TConstArrayView<const ITargetPlatform*>(),
+			ReachablePlatforms.GetPlatformsAny(Cooker, &InInstigator, TConstArrayView<const ITargetPlatform*>(),
 				EReachability::Build, BufferPlatforms);
 		bool bHasNewPlatforms = !PackageData.HasAllCommittedPlatforms(PlatformArray);
 		if (bHasNewPlatforms)
@@ -362,7 +362,7 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 
 			// If we have already kicked build dependencies, send the package to the discovery queue.
 			// Otherwise it will be added to the discoveryqueue when we kick build dependencies, if it hasn't been committed by then.
-			if (COTFS.GetCookPhase() == ECookPhase::BuildDependencies)
+			if (Cooker.GetCookPhase() == ECookPhase::BuildDependencies)
 			{
 				TRingBuffer<FPackageData*>& Queue = RequestQueue.GetBuildDependencyDiscoveryQueue();
 				Queue.Add(&PackageData);
@@ -420,7 +420,7 @@ void FPackageData::SetInstigator(FGenerationHelper& InHelper, EReachability InRe
 
 void FPackageData::SetInstigatorInternal(EReachability InReachability, FInstigator&& InInstigator)
 {
-	GetPackageDatas().GetCookOnTheFlyServer().ExpandAppliedReachabilityForPermissiveCooks(InReachability);
+	GetPackageDatas().GetCooker().ExpandAppliedReachabilityForPermissiveCooks(InReachability);
 
 	// Setting the StagedInstigator also sets the CookedInstigator.
 	if (EnumHasAnyFlags(InReachability, EReachability::TargetStaged))
@@ -465,7 +465,7 @@ void FPackageData::ClearInProgressData(EStateChangeReason StateChangeReason)
 	SetParentGenerationHelper(nullptr, StateChangeReason);
 
 	// Clear data that is no longer needed when we have comitted all platforms
-	if (HasAllCommittedPlatforms(PackageDatas.GetCookOnTheFlyServer().PlatformManager->GetSessionPlatforms()))
+	if (HasAllCommittedPlatforms(PackageDatas.GetCooker().PlatformManager->GetSessionPlatforms()))
 	{
 		ClearLogMessages();
 	}
@@ -917,7 +917,7 @@ void FPackageData::SendToState(EPackageState NextState, ESendFlags SendFlags, ES
 		// committed. In-progress packages after the request state have a contract that they have a platform
 		// needing commit; give a warning if this contract is broken during a state transition.
 		int32 NumNeedCommitPlatforms = 0;
-		ECookPhase CookPhase = PackageDatas.GetCookOnTheFlyServer().GetCookPhase();
+		ECookPhase CookPhase = PackageDatas.GetCooker().GetCookPhase();
 		for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair : GetPlatformDatas())
 		{
 			if (PlatformPair.Key == CookerLoadingPlatformKey)
@@ -1189,7 +1189,7 @@ void FPackageData::SetWorkerAssignment(FWorkerId InWorkerAssignment, ESendFlags 
 			*GetPackageName().ToString(), WorkerAssignment.GetRemoteIndex(), WorkerAssignment.GetRemoteIndex());
 		if (EnumHasAnyFlags(SendFlags, ESendFlags::QueueRemove))
 		{
-			PackageDatas.GetCookOnTheFlyServer().NotifyRemovedFromWorker(*this);
+			PackageDatas.GetCooker().NotifyRemovedFromWorker(*this);
 		}
 		WorkerAssignment = FWorkerId::Invalid();
 	}
@@ -1262,7 +1262,7 @@ void FPackageData::OnEnterInProgress()
 void FPackageData::OnExitInProgress(EStateChangeReason StateChangeReason)
 {
 	PackageDatas.GetMonitor().OnInProgressChanged(*this, false);
-	UE::Cook::FCompletionCallback LocalCompletionCallback(MoveTemp(GetCompletionCallback()));
+	FCompletionCallback LocalCompletionCallback(MoveTemp(GetCompletionCallback()));
 	if (LocalCompletionCallback)
 	{
 		LocalCompletionCallback(this);
@@ -1282,7 +1282,7 @@ void FPackageData::OnEnterSaving()
 
 void FPackageData::OnExitSaving(EStateChangeReason ReleaseSaveReason, EPackageState NewState)
 {
-	PackageDatas.GetCookOnTheFlyServer().ReleaseCookedPlatformData(*this, ReleaseSaveReason, NewState);
+	PackageDatas.GetCooker().ReleaseCookedPlatformData(*this, ReleaseSaveReason, NewState);
 	ClearObjectCache();
 	SetHasPrepareSaveFailed(false);
 	SetIsPrepareSaveRequiresGC(false);
@@ -1749,7 +1749,7 @@ void FPackageData::UpdateSaveAfterGarbageCollect(bool& bOutDemote)
 	}
 }
 
-TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::GetGenerationHelper() const
+TRefCountPtr<FGenerationHelper> FPackageData::GetGenerationHelper() const
 {
 	return GenerationHelper;
 }
@@ -1860,12 +1860,12 @@ TRefCountPtr<FGenerationHelper> FPackageData::CreateUninitializedGenerationHelpe
 	{
 		return GenerationHelper;
 	}
-	TRefCountPtr<UE::Cook::FGenerationHelper> Result = new UE::Cook::FGenerationHelper(*this);
+	TRefCountPtr<FGenerationHelper> Result = new FGenerationHelper(*this);
 	GenerationHelper = Result.GetReference();
 	return Result;
 }
 
-TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGenerationHelper(
+TRefCountPtr<FGenerationHelper> FPackageData::TryCreateValidGenerationHelper(
 	bool bCookedPlatformDataIsLoaded, bool& bOutNeedWaitForIsLoaded)
 {
 	bOutNeedWaitForIsLoaded = false;
@@ -1887,14 +1887,14 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 		return GenerationHelper;
 	}
 
-	UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
-	UE::Cook::Private::FRegisteredCookPackageSplitter* RegisteredSplitterType = nullptr;
+	FCookDirector& Cooker = PackageDatas.GetCooker();
+	Private::FRegisteredCookPackageSplitter* RegisteredSplitterType = nullptr;
 	TUniquePtr<ICookPackageSplitter> CookPackageSplitterInstance;
 	UObject* SplitDataObject = nullptr;
 	UPackage* LocalPackage = GetPackage();
 	if (!LocalPackage)
 	{
-		LocalPackage = FGenerationHelper::FindOrLoadPackage(COTFS, *this);
+		LocalPackage = FGenerationHelper::FindOrLoadPackage(Cooker, *this);
 	}
 	if (LocalPackage)
 	{
@@ -1903,11 +1903,11 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 		{
 			LocalCachedObjectsInOuter.Emplace(GetCachedObjectsInOuter());
 		}
-		FGenerationHelper::SearchForRegisteredSplitDataObject(COTFS, GetPackageName(),
+		FGenerationHelper::SearchForRegisteredSplitDataObject(Cooker, GetPackageName(),
 			LocalPackage, LocalCachedObjectsInOuter, SplitDataObject, RegisteredSplitterType,
 			CookPackageSplitterInstance, bCookedPlatformDataIsLoaded, bOutNeedWaitForIsLoaded);
 	}
-	TRefCountPtr<UE::Cook::FGenerationHelper> Result = GenerationHelper;
+	TRefCountPtr<FGenerationHelper> Result = GenerationHelper;
 	if (!SplitDataObject || !CookPackageSplitterInstance)
 	{
 		// An incomplete search does not show that the package is not a generator. The caller searches again once the
@@ -1928,7 +1928,7 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 	{
 		if (!Result)
 		{
-			Result = new UE::Cook::FGenerationHelper(*this);
+			Result = new FGenerationHelper(*this);
 			GenerationHelper = Result.GetReference();
 		}
 
@@ -1937,7 +1937,7 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 	}
 }
 
-TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::GetGenerationHelperIfValid()
+TRefCountPtr<FGenerationHelper> FPackageData::GetGenerationHelperIfValid()
 {
 	if (GenerationHelper && GenerationHelper->IsValid())
 	{
@@ -1975,12 +1975,12 @@ void FPackageData::AddDiscoveredDependency(const FDiscoveredPlatformSet& Platfor
 	}
 	else
 	{
-		UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
+		FCookDirector& Cooker = PackageDatas.GetCooker();
 		// DiscoveredDependencies are only relevant to EReachability::TargetCooked; Build and TargetStaged
 		// only follow SavePackage or explicitly declared dependencies.
-		PlatformArray = Platforms.GetPlatformsAny(COTFS, nullptr,
+		PlatformArray = Platforms.GetPlatformsAny(Cooker, nullptr,
 			TConstArrayView<const ITargetPlatform*>(), EReachability::TargetCooked, BufferPlatforms);
-		if (PlatformArray.Num() == COTFS.PlatformManager->GetSessionPlatforms().Num())
+		if (PlatformArray.Num() == Cooker.PlatformManager->GetSessionPlatforms().Num())
 		{
 			BufferPlatforms.SetNum(1, EAllowShrinking::No);
 			BufferPlatforms[0] = nullptr; // PlatformAgnostic platform
@@ -2053,9 +2053,9 @@ namespace UE::Cook
 
 
 FPendingCookedPlatformData::FPendingCookedPlatformData(UObject* InObject, const ITargetPlatform* InTargetPlatform,
-	FPackageData& InPackageData, bool bInNeedsResourceRelease, UCookOnTheFlyServer& InCookOnTheFlyServer)
+	FPackageData& InPackageData, bool bInNeedsResourceRelease, FCookDirector& InCooker)
 	: Object(InObject), TargetPlatform(InTargetPlatform), PackageData(InPackageData)
-	, CookOnTheFlyServer(InCookOnTheFlyServer),	CancelManager(nullptr), ClassName(InObject->GetClass()->GetFName())
+	, Cooker(InCooker),	CancelManager(nullptr), ClassName(InObject->GetClass()->GetFName())
 	, bHasReleased(false), bNeedsResourceRelease(bInNeedsResourceRelease)
 {
 	check(InObject);
@@ -2064,7 +2064,7 @@ FPendingCookedPlatformData::FPendingCookedPlatformData(UObject* InObject, const 
 
 FPendingCookedPlatformData::FPendingCookedPlatformData(FPendingCookedPlatformData&& Other)
 	: Object(Other.Object), TargetPlatform(Other.TargetPlatform), PackageData(Other.PackageData)
-	, CookOnTheFlyServer(Other.CookOnTheFlyServer), CancelManager(Other.CancelManager), ClassName(Other.ClassName)
+	, Cooker(Other.Cooker), CancelManager(Other.CancelManager), ClassName(Other.ClassName)
 	, UpdatePeriodMultiplier(Other.UpdatePeriodMultiplier), bHasReleased(Other.bHasReleased)
 	, bNeedsResourceRelease(Other.bNeedsResourceRelease)
 {
@@ -2090,8 +2090,7 @@ bool FPendingCookedPlatformData::PollIsComplete()
 		Release();
 		return true;
 	}
-	UCookOnTheFlyServer& COTFS = PackageData.GetPackageDatas().GetCookOnTheFlyServer();
-	if (COTFS.RouteIsCachedCookedPlatformDataLoaded(PackageData, LocalObject, TargetPlatform,
+	if (Cooker.RouteIsCachedCookedPlatformDataLoaded(PackageData, LocalObject, TargetPlatform,
 		nullptr /* ExistingEvent */))
 	{
 		Release();
@@ -2150,7 +2149,7 @@ void FPendingCookedPlatformData::Release()
 
 	if (bNeedsResourceRelease)
 	{
-		int32* CurrentAsyncCache = CookOnTheFlyServer.CurrentAsyncCacheForType.Find(ClassName);
+		int32* CurrentAsyncCache = Cooker.CurrentAsyncCacheForType.Find(ClassName);
 		// bNeedsRelease should not have been set if the AsyncCache does not have an entry for the class
 		check(CurrentAsyncCache != nullptr);
 		*CurrentAsyncCache += 1;
@@ -2177,7 +2176,7 @@ void FPendingCookedPlatformData::ClearCachedCookedPlatformData(UObject* Object, 
 	bool bCompletedSuccesfully)
 {
 	FPackageDatas& PackageDatas = PackageData.GetPackageDatas();
-	UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
+	FCookDirector& Cooker = PackageDatas.GetCooker();
 	FMapOfCachedCookedPlatformDataState& CCPDs = PackageDatas.GetCachedCookedPlatformDataObjects();
 
 	uint32 ObjectKeyHash = FMapOfCachedCookedPlatformDataState::KeyFuncsType::GetKeyHash(Object);
@@ -2197,7 +2196,7 @@ void FPendingCookedPlatformData::ClearCachedCookedPlatformData(UObject* Object, 
 		}
 
 		Object->ClearAllCachedCookedPlatformData();
-		if (bCompletedSuccesfully && COTFS.IsCoordinatorCookByTheBook())
+		if (bCompletedSuccesfully && Cooker.IsCoordinatorCookByTheBook())
 		{
 			Object->WillNeverCacheCookedPlatformDataAgain();
 		}
@@ -2403,8 +2402,8 @@ int32 FPackageDataMonitor::GetMPCookRetiredFenceMarker() const
 
 IAssetRegistry* FPackageDatas::AssetRegistry = nullptr;
 
-FPackageDatas::FPackageDatas(UCookOnTheFlyServer& InCookOnTheFlyServer)
-	: CookOnTheFlyServer(InCookOnTheFlyServer)
+FPackageDatas::FPackageDatas(FCookDirector& InCooker)
+	: Cooker(InCooker)
 	, LastPollAsyncTime(0)
 {
 	Allocator.SetMinBlockSize(1024);
@@ -2423,12 +2422,12 @@ void FPackageDatas::OnAssetRegistryGenerated(IAssetRegistry& InAssetRegistry)
 
 FString FPackageDatas::GetReferencerName() const
 {
-	return TEXT("CookOnTheFlyServer");
+	return TEXT("CookDirector");
 }
 
 void FPackageDatas::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	return CookOnTheFlyServer.CookerAddReferencedObjects(Collector);
+	return Cooker.CookerAddReferencedObjects(Collector);
 }
 
 FPackageData& FPackageDatas::FindOrAddPackageData(const FName& PackageName, const FName& NormalizedFileName)
@@ -2470,7 +2469,7 @@ FPackageData& FPackageDatas::FindOrAddPackageData(const FName& PackageName, cons
 					// If we are responsible for saving the package then we need to know which extension is correct, so we are broken.
 					bool bAllPreviouslyCooked = true;
 					for (const ITargetPlatform* TargetPlatform
-						: GetCookOnTheFlyServer().PlatformManager->GetSessionPlatforms())
+						: GetCooker().PlatformManager->GetSessionPlatforms())
 					{
 						if (ExistingPackageData.FindOrAddPlatformData(TargetPlatform).GetWhereCooked()
 							== EWhereCooked::ThisSession)
@@ -2995,13 +2994,13 @@ void FPackageDatas::GetCommittedPackagesForPlatform(const ITargetPlatform* Platf
 void FPackageDatas::Clear()
 {
 	FWriteScopeLock ExistenceWriteLock(ExistenceLock);
-	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
-		CookOnTheFlyServer.RuntimeDependencyCache->Clear();
+		Cooker.RuntimeDependencyCache->Clear();
 	}
 	{
-		FScopeLock ScopeLock(&CookOnTheFlyServer.AsyncCommitCompleteLock);
-		CookOnTheFlyServer.AsyncCommitCompleteReports.Empty();
+		FScopeLock ScopeLock(&Cooker.AsyncCommitCompleteLock);
+		Cooker.AsyncCommitCompleteReports.Empty();
 	}
 	PendingCookedPlatformDataLists.Empty(); // These destructors will read/write PackageDatas
 	RequestQueue.Empty();
@@ -3032,9 +3031,9 @@ void FPackageDatas::ClearCookedPlatforms()
 		PackageData->ResetExploration(EReachability::All);
 		PackageData->ClearCookResults();
 	});
-	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
-		CookOnTheFlyServer.RuntimeDependencyCache->Clear();
+		Cooker.RuntimeDependencyCache->Clear();
 	}
 }
 
@@ -3060,12 +3059,12 @@ void FPackageDatas::ClearCookResultsForPackages(const TSet<FName>& InPackages, c
 				}
 			}
 		});
-	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
 		for (FName PackageName : InPackages)
 		{
 			FPackageData* PackageData = FindPackageDataByPackageName(PackageName);
-			CookOnTheFlyServer.RuntimeDependencyCache->RemoveEntry(PackageData, TargetPlatform);
+			Cooker.RuntimeDependencyCache->RemoveEntry(PackageData, TargetPlatform);
 		}
 	}
 
@@ -3081,9 +3080,9 @@ void FPackageDatas::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatfor
 	{
 		PackageData->OnRemoveSessionPlatform(TargetPlatform);
 	});
-	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
-		CookOnTheFlyServer.RuntimeDependencyCache->OnRemoveSessionPlatform(TargetPlatform);
+		Cooker.RuntimeDependencyCache->OnRemoveSessionPlatform(TargetPlatform);
 	}
 }
 
@@ -3159,16 +3158,16 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 		// When we are forced, because the caller has an urgent package to save, call ProcessAsyncResults
 		// with a small timeslice in case we need to process shaders to unblock the package
 		constexpr float TimeSlice = 0.01f;
-		CookOnTheFlyServer.ProcessArtifactAsyncResults(TimeSlice);
+		Cooker.ProcessArtifactAsyncResults(TimeSlice);
 	}
 
 	// Future proof as each callback thread gets its own thread_local scope so that the thread_local state
 	// (GCookActivePackageName, FInheritedContextExtensionScope) is always manipulated on the correct thread.
 	// The atomic counter tracks the total number of open scopes across all threads so we can assert they are
 	// all closed by the time ProcessAsyncTasks returns.
-	static thread_local TOptional<UE::Cook::FScopedCookActivePackage> ActivePackageScope;
+	static thread_local TOptional<FScopedCookActivePackage> ActivePackageScope;
 	std::atomic<int32> OpenScopeCount{ 0 };
-	CookOnTheFlyServer.Host.ProcessAsyncAssetTasks(
+	Cooker.Host.ProcessAsyncAssetTasks(
 		[&OpenScopeCount](UPackage* Package, bool bEntering)
 		{
 			if (bEntering)
@@ -3196,7 +3195,7 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 	if (LastCookableObjectTickTime + TickCookableObjectsFrameTime <= CurrentTime)
 	{
 		UE_SCOPED_COOKTIMER(TickCookableObjects);
-		CookOnTheFlyServer.Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime),
+		Cooker.Host.TickCookObjects(static_cast<float>(CurrentTime - LastCookableObjectTickTime),
 			false /* bTickComplete */);
 		LastCookableObjectTickTime = CurrentTime;
 	}
@@ -3277,9 +3276,9 @@ void FPackageDatas::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPla
 	{
 		CookedPlatformData.RemapTargetPlatforms(Remap);
 	});
-	if (CookOnTheFlyServer.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
-		CookOnTheFlyServer.RuntimeDependencyCache->RemapTargetPlatforms(Remap);
+		Cooker.RuntimeDependencyCache->RemapTargetPlatforms(Remap);
 	}
 }
 
@@ -3458,7 +3457,7 @@ void FRequestQueue::NotifyRequestFencePassed(FPackageDatas& PackageDatas)
 			TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
 			if (GenerationHelper)
 			{
-				GenerationHelper->OnRequestFencePassed(PackageDatas.GetCookOnTheFlyServer());
+				GenerationHelper->OnRequestFencePassed(PackageDatas.GetCooker());
 			}
 		}
 	}

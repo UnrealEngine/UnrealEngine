@@ -18,8 +18,8 @@
 #include "UObject/SavePackage.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
 struct FArchiveCookContext;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FDeterminismManager; }
 namespace UE::Cook { class ICookArtifactView; }
 
@@ -37,8 +37,8 @@ struct FCookSavePackageContext
 		TUniquePtr<FDeterminismManager>&& InDeterminismManager);
 	~FCookSavePackageContext();
 
-	/** Read PackageWriter's capabilities, plus other settings from COTFS, into PackageWriterCapabilities. */
-	void RefreshCapabilities(const UCookOnTheFlyServer& COTFS);
+	/** Read PackageWriter's capabilities, plus other settings from Cooker, into PackageWriterCapabilities. */
+	void RefreshCapabilities(const FCookDirector& Cooker);
 
 	FSavePackageContext SaveContext;
 	FString WriterDebugName;
@@ -58,7 +58,7 @@ struct FCookSavePackageContext
 /** The save of one package for one platform, as an ICookArtifact sees it. */
 struct FCookPackageSave
 {
-	UCookOnTheFlyServer& Server;
+	FCookDirector& Cooker;
 	FName PackageName;
 	const ITargetPlatform* TargetPlatform;
 	ICookedPackageWriter& PackageWriter;

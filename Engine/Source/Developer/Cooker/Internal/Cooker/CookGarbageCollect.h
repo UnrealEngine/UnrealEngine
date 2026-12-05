@@ -8,8 +8,8 @@
 #include "CoreTypes.h"
 #include "Templates/UnrealTemplate.h"
 
-class UCookOnTheFlyServer;
 class UObject;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook
 {
@@ -40,8 +40,8 @@ public:
 	 */
 	bool TryRequestFullGC();
 
-	void OnCookerStartCollectGarbage(UCookOnTheFlyServer& COTFS, uint32& ResultFlagsFromTick);
-	void OnCookerEndCollectGarbage(UCookOnTheFlyServer& COTFS, uint32& ResultFlagsFromTick);
+	void OnCookerStartCollectGarbage(FCookDirector& Cooker, uint32& ResultFlagsFromTick);
+	void OnCookerEndCollectGarbage(FCookDirector& Cooker, uint32& ResultFlagsFromTick);
 	void OnEvaluateResultsComplete();
 
 private:
@@ -61,7 +61,7 @@ class FSoftGCHistory
 {
 public:
 	void AddDurationMeasurement(float DurationSeconds);
-	bool IsTriggeringWithinBudget(UCookOnTheFlyServer& COTFS, double CurrentTimeSeconds, FString* OutDiagnostics);
+	bool IsTriggeringWithinBudget(FCookDirector& Cooker, double CurrentTimeSeconds, FString* OutDiagnostics);
 
 private:
 	TRingBuffer<float> DurationHistory;
@@ -72,10 +72,10 @@ private:
 /** Scoped type to call Set/Clear SoftGCPackageToObjectListBuffer. */
 struct FScopeFindCookReferences
 {
-	FScopeFindCookReferences(UCookOnTheFlyServer& InCOTFS);
+	FScopeFindCookReferences(FCookDirector& InCooker);
 	~FScopeFindCookReferences();
 
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	TGuardValue<bool> SoftGCGuard;
 	bool bNeedsConstructBuffer;
 };

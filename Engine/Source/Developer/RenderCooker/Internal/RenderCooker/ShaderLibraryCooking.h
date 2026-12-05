@@ -4,9 +4,9 @@
 
 #include "Containers/StringView.h"
 #include "Cooker/CookArtifact.h"
-#include "Cooker/CookServerAccess.h"
+#include "Cooker/CookDirector.h"
+#include "Cooker/CookInternalsAccess.h"
 #include "Cooker/MPCollector.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/RefCounting.h"
@@ -37,7 +37,7 @@ inline constexpr FUtf8StringView ShaderLibraryDescriptionAttachmentKey = UTF8TEX
 class FShaderLibraryCollector : public IMPCollector
 {
 public:
-	explicit FShaderLibraryCollector(UCookOnTheFlyServer& InCOTFS) : COTFS(InCOTFS) {}
+	explicit FShaderLibraryCollector(FCookDirector& InCooker) : Cooker(InCooker) {}
 	virtual FGuid GetMessageType() const override;
 	virtual const TCHAR* GetDebugName() const override;
 
@@ -46,7 +46,7 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 private:
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 public:
 	static FGuid MessageType;
 	static constexpr ANSICHAR RootObjectID[2]{ "S" };
@@ -56,21 +56,21 @@ public:
 class FShaderLibraryCookArtifact : public ICookArtifact
 {
 public:
-	FShaderLibraryCookArtifact(UCookOnTheFlyServer& InCOTFS);
+	FShaderLibraryCookArtifact(FCookDirector& InCooker);
 	virtual ~FShaderLibraryCookArtifact() override;
 	virtual FString GetArtifactName() const override;
 	/** CookWorkers record the shader descriptions of the packages they save in the Zen shader state. */
 	virtual bool RegisterOnCookWorker() const override { return true; }
 	virtual FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
-	virtual void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
+	virtual void CompareSettings(Artifact::FCompareSettingsContext& Context) override;
 	virtual void OnInvalidate(const ITargetPlatform* TargetPlatform) override;
 	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform) override;
-	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context) override;
+	virtual void UpdateOplogPackages(Artifact::FUpdateOplogPackagesContext& Context) override;
 
 	void CleanIntermediateFiles(const ITargetPlatform* TargetPlatform);
 
 	/** The cooker's per-session Zen shader state. Null unless the current cook session selected Zen shader output. */
-	static FZenShaderCookState* GetZenShaderCookState(const UCookOnTheFlyServer& COTFS);
+	static FZenShaderCookState* GetZenShaderCookState(const FCookDirector& Cooker);
 	/**
 	 * The artifact persists across in-process cook sessions but this state does not. Discards the previous
 	 * session's state, and creates empty state if the new session uses Zen shader output.
@@ -78,7 +78,7 @@ public:
 	void ResetZenShaderCookState(bool bZenShaderOutput);
 
 private:
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	TUniquePtr<FZenShaderCookState> ZenShaderCookState;
 };
 
@@ -89,8 +89,8 @@ private:
 class FShaderCooker final : public ICookArtifact
 {
 public:
-	explicit FShaderCooker(UCookOnTheFlyServer& InServer) : Server(InServer) {}
-	UE_API static FShaderCooker& Get(const UCookOnTheFlyServer& Server);
+	explicit FShaderCooker(FCookDirector& InCooker) : Cooker(InCooker) {}
+	UE_API static FShaderCooker& Get(const FCookDirector& Cooker);
 
 	virtual FString GetArtifactName() const override;
 	virtual bool RegisterOnCookWorker() const override { return true; }
@@ -191,13 +191,13 @@ public:
 	void CreatePipelineCache(const ITargetPlatform* TargetPlatform, const FString& LibraryName);
 	void RegisterShaderChunkDataGenerator();
 
-	UCookOnTheFlyServer& Server;
+	FCookDirector& Cooker;
 	FShaderLibraryCookArtifact* ShaderLibraryArtifact = nullptr;
 	/** Resolved once per cook after writer selection and before shader library initialization. */
 	bool bZenChunksShaderOutput = false;
 	/** Map of platform name to scl.csv files we saved out. */
 	TMap<FName, TArray<FString>> OutSCLCSVPaths;
-	TRefCountPtr<FCookServerAccess::FPollable> RecompileRequestsPollable;
+	TRefCountPtr<FCookInternalsAccess::FPollable> RecompileRequestsPollable;
 	/** Orders connection-thread enqueues against CancelPendingRecompileRequests, so a request can never be queued after the drain and wait forever. */
 	FCriticalSection RecompileRequestsAcceptLock;
 	bool bAcceptingRecompileRequests = true;

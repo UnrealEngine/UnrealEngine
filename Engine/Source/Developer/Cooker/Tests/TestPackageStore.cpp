@@ -40,7 +40,7 @@ public:
 		return Result;
 	}
 
-	void RegisterDeterminismHelper(UObject* SourceObject, const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override
+	void RegisterDeterminismHelper(UObject* SourceObject, const TRefCountPtr<IDeterminismHelper>& DeterminismHelper) override
 	{
 		Cooker->RegisterDeterminismHelper(this, SourceObject, DeterminismHelper);
 	}
@@ -67,7 +67,7 @@ public:
 		OutNumOplogPackages = Store.Packages.Num();
 	}
 
-	void UpdateLastReferenceDateAndPruneStaleOps(UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext) override
+	void UpdateLastReferenceDateAndPruneStaleOps(Artifact::FUpdateOplogPackagesContext& OplogContext) override
 	{
 	}
 

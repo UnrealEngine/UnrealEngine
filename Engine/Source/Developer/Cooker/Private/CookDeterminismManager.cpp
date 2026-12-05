@@ -139,7 +139,7 @@ FString FDeterminismManager::GetPackageDiagnosticsAsText(FName PackageName)
 	return FString(*Logger);
 }
 
-void FDeterminismManager::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+void FDeterminismManager::AppendCommitAttachments(Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (!Context.Package)
 	{

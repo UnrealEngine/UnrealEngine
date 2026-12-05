@@ -14,6 +14,7 @@
 #include "Cooker/CookArtifact.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookImportsChecker.h"
@@ -28,7 +29,6 @@
 #include "Cooker/PackageTracker.h"
 #include "Cooker/TargetDomainUtils.h"
 #include "CookerSettings.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/Event.h"
@@ -61,21 +61,21 @@ static FAutoConsoleVariableRef CVarCookIncrementalKeyParallel(
 	TEXT("computed lazily on the scheduler thread."),
 	ECVF_Default);
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability ExploreReachability)
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, EReachability ExploreReachability)
 	: GraphSearch(*this)
-	, COTFS(InCOTFS)
-	, PackageDatas(*InCOTFS.PackageDatas)
+	, Cooker(InCooker)
+	, PackageDatas(*InCooker.PackageDatas)
 	, AssetRegistry(*IAssetRegistry::Get())
-	, PackageTracker(*InCOTFS.PackageTracker)
-	, BuildDefinitions(*InCOTFS.BuildDefinitions)
+	, PackageTracker(*InCooker.PackageTracker)
+	, BuildDefinitions(*InCooker.BuildDefinitions)
 {
-	TConstArrayView<const ITargetPlatform*> SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cooker.PlatformManager->GetSessionPlatforms();
 	check(SessionPlatforms.Num() > 0);
 	NumFetchPlatforms = SessionPlatforms.Num() + 2;
 	VertexAllocator.SetMinBlockSize(1024);
 	VertexAllocator.SetMaxBlockSize(65536);
 
-	if (COTFS.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
 		// We query the oplog asynchronously during VisitVertex calls, and read the asynchronous result in
 		// ExploreEdgesContext.Explore. If the result was not yet present in the oplog, we rely on it still being
@@ -83,14 +83,14 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		// happen in between those two points, resulting in us failing to get the value from the oplog and then not
 		// finding it in the cache as well. To prevent that possibility and make sure the cache covers us in that case,
 		// pause evictions whenever an FRequestCluster is active.
-		COTFS.RuntimeDependencyCache->AddRefEvictionPause();
+		Cooker.RuntimeDependencyCache->AddRefEvictionPause();
 	}
 
 	// CookByTheBookOptions is always available; in other modes it is set to the default values
-	UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+	FCookByTheBookOptions& Options = *Cooker.CookByTheBookOptions;
 	bAllowHardDependencies = !Options.bSkipHardReferences;
 	bAllowSoftDependencies = !Options.bSkipSoftReferences;
-	if (COTFS.IsCookOnTheFlyMode())
+	if (Cooker.IsCookOnTheFlyMode())
 	{
 		// Do not queue soft-dependencies during CookOnTheFly; wait for them to be requested
 		// TODO: Report soft dependencies separately, and mark them as normal priority,
@@ -98,7 +98,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		bAllowSoftDependencies = false;
 	}
 
-	if (COTFS.IsCookWorkerMode())
+	if (Cooker.IsCookWorkerMode())
 	{
 		if (ExploreReachability == EReachability::Build)
 		{
@@ -125,9 +125,9 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		TraversalTier = ETraversalTier::StagingFollowDependencies;
 	}
 
-	if (COTFS.IsCookingDLC())
+	if (Cooker.IsCookingDLC())
 	{
-		DLCPath = FPaths::Combine(*COTFS.GetBaseDirectoryForDLC(), TEXT("Content"));
+		DLCPath = FPaths::Combine(*Cooker.GetBaseDirectoryForDLC(), TEXT("Content"));
 		FPaths::MakeStandardFilename(DLCPath);
 	}
 	if (TraversalMarkCookable())
@@ -142,9 +142,9 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 
 	bAllowIncrementalResults = true;
 	bool bFirst = true;
-	for (const ITargetPlatform* TargetPlatform : COTFS.PlatformManager->GetSessionPlatforms())
+	for (const ITargetPlatform* TargetPlatform : Cooker.PlatformManager->GetSessionPlatforms())
 	{
-		FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+		FPlatformData* PlatformData = Cooker.PlatformManager->GetPlatformData(TargetPlatform);
 		if (bFirst)
 		{
 			bAllowIncrementalResults = PlatformData->bAllowIncrementalResults;
@@ -166,9 +166,9 @@ FRequestCluster::~FRequestCluster()
 {
 	EmptyClusterPackages();
 
-	if (COTFS.RuntimeDependencyCache)
+	if (Cooker.RuntimeDependencyCache)
 	{
-		COTFS.RuntimeDependencyCache->ReleaseEvictionPause();
+		Cooker.RuntimeDependencyCache->ReleaseEvictionPause();
 	}
 }
 
@@ -195,17 +195,17 @@ void FRequestCluster::EmptyClusterPackages()
 	VertexAllocator.Empty();
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TArray<FFilePlatformRequest>&& InRequests)
-	: FRequestCluster(InCOTFS, EReachability::TargetCooked)
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, TArray<FFilePlatformRequest>&& InRequests)
+	: FRequestCluster(InCooker, EReachability::TargetCooked)
 {
 	ReserveInitialRequests(InRequests.Num());
 	FilePlatformRequests = MoveTemp(InRequests);
 	InRequests.Empty();
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<ESuppressCookReason>&& InRequests,
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, TPackageDataMap<ESuppressCookReason>&& InRequests,
 	EReachability InExploreReachability)
-	: FRequestCluster(InCOTFS, InExploreReachability)
+	: FRequestCluster(InCooker, InExploreReachability)
 {
 	ReserveInitialRequests(InRequests.Num());
 	for (TPair<FPackageData*, ESuppressCookReason>& Pair : InRequests)
@@ -229,7 +229,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<E
 			// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
 			// another for a generated package, see the class comment on FGenerationHelper. Therefore if any platform
 			// was found to be reachable, then mark the other platforms as reachable.
-			TConstArrayView<const ITargetPlatform*> SessionPlatforms = InCOTFS.PlatformManager->GetSessionPlatforms();
+			TConstArrayView<const ITargetPlatform*> SessionPlatforms = InCooker.PlatformManager->GetSessionPlatforms();
 			if (PackageData->IsReachableAllPlatformsAllReachability(InExploreReachability, SessionPlatforms))
 			{
 				PackageData->AddReachablePlatforms(*this, InExploreReachability, SessionPlatforms,
@@ -244,15 +244,15 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<E
 	InRequests.Empty();
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue)
-	: FRequestCluster(InCOTFS, EReachability::TargetCooked)
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue)
+	: FRequestCluster(InCooker, EReachability::TargetCooked)
 {
 	PullDiscoveryQueue(DiscoveryQueue);
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, ETargetStagedQueueConstructorType,
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, ETargetStagedQueueConstructorType,
 	TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue)
-	: FRequestCluster(InCOTFS, EReachability::TargetStaged)
+	: FRequestCluster(InCooker, EReachability::TargetStaged)
 {
 	PullDiscoveryQueue(DiscoveryQueue);
 }
@@ -272,16 +272,16 @@ void FRequestCluster::PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& Di
 			DiscoveryQueue.PopFrontNoCheck();
 		};
 		FPackageData& PackageData = *Discovery->PackageData;
-		FPackageData* Referencer = COTFS.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
+		FPackageData* Referencer = Cooker.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
 
 		TConstArrayView<const ITargetPlatform*> NewReachablePlatforms =
-			Discovery->ReachablePlatforms.GetPlatformsAny(COTFS, &Discovery->Instigator,
+			Discovery->ReachablePlatforms.GetPlatformsAny(Cooker, &Discovery->Instigator,
 				TConstArrayView<const ITargetPlatform*>(), ClusterReachability, BufferPlatforms);
 
 		// TargetPlatform RequiredReachability does not need DiscoveredDependencies because it reads the saved edges
 		// from the oplog, but the other RequiredReachability modes do not use those saved edges and need to record
 		// the discovered dependency in case the referencer needs to be graphsearched again later.
-		if (COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+		if (Cooker.RequiredReachability != ERequiredReachability::TargetPlatform)
 		{
 			if (Referencer)
 			{
@@ -423,9 +423,9 @@ void FRequestCluster::PullDiscoveryQueue(TRingBuffer<FDiscoveryQueueElement>& Di
 	}
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EBuildDependencyQueueConstructorType,
+FRequestCluster::FRequestCluster(FCookDirector& InCooker, EBuildDependencyQueueConstructorType,
 	TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue)
-	: FRequestCluster(InCOTFS, EReachability::Build)
+	: FRequestCluster(InCooker, EReachability::Build)
 {
 	while (!BuildDependencyDiscoveryQueue.IsEmpty())
 	{
@@ -562,7 +562,7 @@ EReachability FRequestCluster::GetPropagatingReachability(
 			? EReachability::TargetAll : EReachability::TargetCooked;
 	}
 	if (ClusterReachability == EReachability::TargetCooked
-		&& COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+		&& Cooker.RequiredReachability == ERequiredReachability::TargetPlatform
 		&& ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
 		&& ReferencerPlatformData.IsIncrementallySkipped())
 	{
@@ -600,7 +600,7 @@ void FRequestCluster::CreateExternalRequestPackageDatas(const FCookerTimer& Cook
 	// Packages provided to the cooker as ExternalRequests are source vertices of the cook's graph search
 	// and are automatically TargetCooked (and if applicable to RequiredReachability, TargetStaged) reachable.
 	const EReachability ExternalRequestInputReachability =
-		COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+		Cooker.RequiredReachability == ERequiredReachability::TargetPlatform
 		? EReachability::TargetAll : EReachability::TargetCooked;
 
 	check(TraversalMarkCookable() || FilePlatformRequests.IsEmpty());
@@ -708,7 +708,7 @@ void FRequestCluster::AddToCluster(FVertexData& Vertex, bool bNeedsStateChange)
 		return;
 	}
 	// Only pull the vertex into the cluster if it has not already been pulled into the cluster.
-	// This prevents us from trying to readd a packagedata after COTFS called Cluster->RemovePackageData.
+	// This prevents us from trying to readd a packagedata after Cooker called Cluster->RemovePackageData.
 	if (Vertex.HasBeenPulledIntoCluster())
 	{
 		return;
@@ -723,7 +723,7 @@ void FRequestCluster::AddToCluster(FVertexData& Vertex, bool bNeedsStateChange)
 		// Steal it from wherever it is and send it to Request State. It has already been added to this cluster
 		if (PackageData.GetState() == EPackageState::Request)
 		{
-			COTFS.PackageDatas->GetRequestQueue().RemoveRequestExceptFromCluster(&PackageData, this);
+			Cooker.PackageDatas->GetRequestQueue().RemoveRequestExceptFromCluster(&PackageData, this);
 		}
 		else
 		{
@@ -932,7 +932,7 @@ void FRequestCluster::PumpExploration(const FCookerTimer& CookerTimer, bool& bOu
 
 	ON_SCOPE_EXIT
 	{
-		COTFS.LogHandler->ConditionalPruneReplay();
+		Cooker.LogHandler->ConditionalPruneReplay();
 	};
 	if (!GraphSearch.IsStarted())
 	{
@@ -1030,7 +1030,7 @@ void FRequestCluster::FGraphSearch::Initialize()
 	BatchAllocator.SetMinBlockSize(16);
 	BatchAllocator.SetMaxBlockSize(16);
 
-	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.COTFS.PlatformManager->GetSessionPlatforms();
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.Cooker.PlatformManager->GetSessionPlatforms();
 	check(SessionPlatforms.Num() > 0);
 	check(SessionPlatforms.Num() == Cluster.GetNumSessionPlatforms())
 	FetchPlatforms.SetNum(Cluster.GetNumFetchPlatforms());
@@ -1041,7 +1041,7 @@ void FRequestCluster::FGraphSearch::Initialize()
 	{
 		FFetchPlatformData& FetchPlatform = FetchPlatforms[SessionPlatformIndex + 2];
 		FetchPlatform.Platform = SessionPlatforms[SessionPlatformIndex];
-		FetchPlatform.Writer = &Cluster.COTFS.FindOrCreatePackageWriter(FetchPlatform.Platform);
+		FetchPlatform.Writer = &Cluster.Cooker.FindOrCreatePackageWriter(FetchPlatform.Platform);
 	}
 	Algo::Sort(FetchPlatforms, [](const FFetchPlatformData& A, const FFetchPlatformData& B)
 		{
@@ -1720,7 +1720,7 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			// the package from the previous cook's oplog. Mark that we need to do that fetch based on whether this
 			// cluster needs to answer those questions about the package.
 			const bool bWasCookedThisSessionOrReevaluateRequested = PlatformData.GetWhereCooked() == EWhereCooked::ThisSession
-				|| EnumHasAnyFlags(Cluster.COTFS.CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::DlcReevaluateUncookedAssets);
+				|| EnumHasAnyFlags(Cluster.Cooker.CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::DlcReevaluateUncookedAssets);
 			const bool bShouldExploreDependencies = (Cluster.TraversalExploreRuntimeDependencies()
 				// For simplicity, we assume we need to explore it even if it is only TargetCooked reachable and we
 				// are only exploring TargetStaged reachable. The cost of fetching when we don't need to in those rare
@@ -1742,7 +1742,7 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 	// A cooked package of a plugin-only DLC can need a generator outside of the plugin to be split, e.g. a world that
 	// the package's External Data Layer injects into. Allow the generator into the cook and make it reachable.
 	if (FirstReachableSessionPlatform && SuppressCookReason == ESuppressCookReason::NotSuppressed
-		&& !Cluster.COTFS.ExternalGeneratorsForPackages.IsEmpty())
+		&& !Cluster.Cooker.ExternalGeneratorsForPackages.IsEmpty())
 	{
 		VisitExternalGenerators(PackageData);
 	}
@@ -1752,7 +1752,7 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 	// was found to be reachable, then mark the other platforms as reachable.
 	if (PackageData.GetGenerationHelper() && FirstReachableSessionPlatform != nullptr)
 	{
-		TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.COTFS.PlatformManager->GetSessionPlatforms();
+		TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.Cooker.PlatformManager->GetSessionPlatforms();
 		TArray<EReachability, TInlineAllocator<2>> ReachabilitiesToAdd;
 		if (HandlingReachability == ClusterReachability)
 		{
@@ -1850,7 +1850,7 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 			// TargetCooked regardless of the cluster's own reachability: the CookerLoadingPlatform records
 			// "this package has to be loaded", which is not a per-search property and never contributes to the
 			// referenced set. Every tier marks the same bit on it so the flag has a single meaning.
-			CookerLoadingPlatform->AddReachability(Cluster.COTFS, EReachability::TargetCooked);
+			CookerLoadingPlatform->AddReachability(Cluster.Cooker, EReachability::TargetCooked);
 			if (!CookerLoadingPlatform->IsVisitedByCluster(EReachability::TargetCooked))
 			{
 				// Once reachable due to a SessionPlatform being cookable and reachable, the cooker loading platform
@@ -1921,10 +1921,10 @@ void FRequestCluster::FGraphSearch::VisitExternalGenerators(FPackageData& Packag
 
 	const FName PackageName = PackageData.GetPackageName();
 	for (TMultiMap<FName, FName>::TConstKeyIterator It =
-		Cluster.COTFS.ExternalGeneratorsForPackages.CreateConstKeyIterator(PackageName); It; ++It)
+		Cluster.Cooker.ExternalGeneratorsForPackages.CreateConstKeyIterator(PackageName); It; ++It)
 	{
 		const FName GeneratorPackageName = It.Value();
-		FPackageData* GeneratorPackageData = Cluster.COTFS.PackageDatas->TryAddPackageDataByPackageName(
+		FPackageData* GeneratorPackageData = Cluster.Cooker.PackageDatas->TryAddPackageDataByPackageName(
 			GeneratorPackageName, true /* bRequireExists */);
 		if (!GeneratorPackageData)
 		{
@@ -1973,7 +1973,7 @@ void FRequestCluster::FGraphSearch::VisitExternalGenerators(FPackageData& Packag
 				}
 				if (!GeneratorPlatformData.IsReachable(Reachability))
 				{
-					GeneratorPlatformData.AddReachability(Cluster.COTFS, Reachability);
+					GeneratorPlatformData.AddReachability(Cluster.Cooker, Reachability);
 					if (!GeneratorPackageData->HasInstigatorAny(Reachability))
 					{
 						GeneratorPackageData->SetInstigator(Cluster, Reachability,
@@ -2213,7 +2213,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 		}
 		FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
 
-		UE::Cook::FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
+		FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
 		bool bPreviouslyCooked =
 			(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
 			| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
@@ -2247,7 +2247,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 		// then streamingobject generated packages of the world are also disallowed.
 		FName PackageNameForIncrementalTest = ParentPackageData ? ParentPackageData->GetPackageName() : PackageName;
 		bool bIncrementalCookEnabled = IsIncrementalCookEnabled(PackageNameForIncrementalTest,
-			Cluster.COTFS.bCookIncrementalAllowAllClasses);
+			Cluster.Cooker.bCookIncrementalAllowAllClasses);
 		
 		if (!bIncrementalCookEnabled)
 		{
@@ -2256,7 +2256,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			continue;
 		}
 
-		if (Cluster.COTFS.ForceRecookPackages.Contains(PackageNameForIncrementalTest))
+		if (Cluster.Cooker.ForceRecookPackages.Contains(PackageNameForIncrementalTest))
 		{
 			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
 				EIncrementallyModifiedReason::ForceRecook, SetModifiedArgs);
@@ -2265,7 +2265,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 
 		if (PackagePlatformData.GetWhereCooked() == EWhereCooked::ThisSession
 			&& QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
-			&& !Algo::AllOf(Cluster.COTFS.CookArtifacts, [&](const TRefCountPtr<ICookArtifact>& Artifact)
+			&& !Algo::AllOf(Cluster.Cooker.CookArtifacts, [&](const TRefCountPtr<ICookArtifact>& Artifact)
 				{
 					return Artifact->CanReuseCommittedPackage(TargetPlatform, PackageName,
 						QueryPlatformData.CookAttachments);
@@ -2350,7 +2350,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 		// Check ForceRecookChance only after all other checks; doing it earlier would allow multiple
 		// attempts and alter the probability of forcerecook, since this function can be reentered while
 		// waiting on transitive build dependencies.
-		if (Cluster.COTFS.ForceRecookChance > 0.f && FMath::FRand() < Cluster.COTFS.ForceRecookChance)
+		if (Cluster.Cooker.ForceRecookChance > 0.f && FMath::FRand() < Cluster.Cooker.ForceRecookChance)
 		{
 			SetIncrementallyModified(PlatformIndex, PackagePlatformData, bPreviouslyCooked,
 				EIncrementallyModifiedReason::ForceRecook, SetModifiedArgs);
@@ -2466,7 +2466,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDepen
 		return;
 	}
 
-	if (Cluster.COTFS.RequiredReachability != ERequiredReachability::Editor)
+	if (Cluster.Cooker.RequiredReachability != ERequiredReachability::Editor)
 	{
 		Cluster.AssetRegistry.GetDependencies(PackageName, HardGameDependencies, EDependencyCategory::Package,
 			EDependencyQuery::Game | EDependencyQuery::Hard);
@@ -2509,10 +2509,10 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDeclaredDepen
 		}
 
 		// LocalizationReferences are a source of SoftGameDependencies that are not present in the AssetRegistry
-		SoftGameDependencies.Append(GetLocalizationReferences(PackageName, Cluster.COTFS));
+		SoftGameDependencies.Append(GetLocalizationReferences(PackageName, Cluster.Cooker));
 
 		// The AssetManager can provide additional SoftGameDependencies
-		SoftGameDependencies.Append(GetAssetManagerReferences(PackageName, Cluster.COTFS));
+		SoftGameDependencies.Append(GetAssetManagerReferences(PackageName, Cluster.Cooker));
 	}
 }
 
@@ -2587,7 +2587,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 				PackagePlatformData, QueryPlatformData.CookAttachments, bWasSkipped, bLogRuntimeDependencyCache);
 			if (OplogResult == ETryProcessOplogResult::FailedRead)
 			{
-				Cluster.COTFS.RuntimeDependencyCacheUsedMissingNum += bLogRuntimeDependencyCache ? 1 : 0;
+				Cluster.Cooker.RuntimeDependencyCacheUsedMissingNum += bLogRuntimeDependencyCache ? 1 : 0;
 				if (PackagePlatformData.IsCommitted() || PackagePlatformData.IsIncrementallySkipped())
 				{
 					// The oplog can only supply the dependencies when the fetched artifacts are valid and the commit
@@ -2627,7 +2627,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 			// declared dependencies that are only a guess. In other modes we still try to load the dependencies from
 			// the previous oplog, but we continue on and add to them the current declared dependencies.
 			if (OplogResult != ETryProcessOplogResult::ReadableAndAdded
-				|| Cluster.COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+				|| Cluster.Cooker.RequiredReachability != ERequiredReachability::TargetPlatform)
 			{
 				AddPlatformDependencyRange(HardGameDependencies, PlatformIndex, EInstigator::HardDependency);
 				AddPlatformDependencyRange(HardEditorDependencies, PlatformIndex,
@@ -2776,7 +2776,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
 				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())
 				{
-					Cluster.COTFS.LogHandler->ReplayLogsFromIncrementallySkipped(PackageData->GetPackageName(),
+					Cluster.Cooker.LogHandler->ReplayLogsFromIncrementallySkipped(PackageData->GetPackageName(),
 						LogMessages);
 					PackageData->SetHasReplayedLogMessages(true);
 				}
@@ -2821,16 +2821,16 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 		return ETryProcessOplogResult::ReadableButSkipped;
 	}
 
-	Cluster.COTFS.RuntimeDependencyCacheUsedNum += bLogRuntimeDependencyCache ? 1 : 0;
+	Cluster.Cooker.RuntimeDependencyCacheUsedNum += bLogRuntimeDependencyCache ? 1 : 0;
 
 	// 1) The cache: We may have added the settings from the oplog during the package's save earlier in the session.
 	ETryProcessOplogResult Result = ETryProcessOplogResult::FailedRead;
-	const TArray<FPackageData*>* CachedDependencies = Cluster.COTFS.RuntimeDependencyCache ?
-		Cluster.COTFS.RuntimeDependencyCache->FindEntry(PackageData, TargetPlatform) : nullptr;
+	const TArray<FPackageData*>* CachedDependencies = Cluster.Cooker.RuntimeDependencyCache ?
+		Cluster.Cooker.RuntimeDependencyCache->FindEntry(PackageData, TargetPlatform) : nullptr;
 	if (CachedDependencies)
 	{
 		Result = ETryProcessOplogResult::ReadableAndAdded;
-		Cluster.COTFS.RuntimeDependencyCacheUsedFromCacheNum += bLogRuntimeDependencyCache ? 1 : 0;
+		Cluster.Cooker.RuntimeDependencyCacheUsedFromCacheNum += bLogRuntimeDependencyCache ? 1 : 0;
 		if (Cluster.bAllowSoftDependencies)
 		{
 			for (FPackageData* Dependency : *CachedDependencies)
@@ -2843,7 +2843,7 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 	// 2) The oplog, through the artifacts that the edge fetch retrieved.
 	else if (PlatformAttachments.Artifacts.IsValid() &&
 		(bWasSkipped
-			|| (Cluster.COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+			|| (Cluster.Cooker.RequiredReachability == ERequiredReachability::TargetPlatform
 				&& PackagePlatformData.IsAsyncCommitComplete())))
 	{
 		bool bOplogEntryHasRuntimeDependencies =
@@ -2852,7 +2852,7 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 		if (bWasSkipped || bOplogEntryHasRuntimeDependencies)
 		{
 			Result = ETryProcessOplogResult::ReadableAndAdded;
-			Cluster.COTFS.RuntimeDependencyCacheUsedFromOplogNum += bLogRuntimeDependencyCache ? 1 : 0;
+			Cluster.Cooker.RuntimeDependencyCacheUsedFromOplogNum += bLogRuntimeDependencyCache ? 1 : 0;
 
 			if (Cluster.bAllowSoftDependencies)
 			{
@@ -2864,7 +2864,7 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 				// reachability the stored list holds only SavePackage dependencies, which the full cook follows
 				// unfiltered.
 				if (!ExcludedSoftGameDependencies.IsEmpty()
-					&& Cluster.COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+					&& Cluster.Cooker.RequiredReachability != ERequiredReachability::TargetPlatform)
 				{
 					const bool bLogDrops = PlatformIndex == GraphSearch.PrimarySessionPlatformIndex;
 					RuntimeContentDependencies.RemoveAll([this, bLogDrops](FName DependencyName)
@@ -2908,7 +2908,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessBuildDependenci
 		bool bFoundBuildDefinitions = false;
 		if (Cluster.IsIncrementalCook() && bWasSkipped)
 		{
-			UE::Cook::FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
+			FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
 			if (Artifacts.IsValid())
 			{
 				bFoundBuildDefinitions = true;
@@ -2948,7 +2948,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessBuildDependenci
 	// We queue them as part of save; if we are skipping the save then we have to queue them here at the skip point.
 	if (Cluster.IsIncrementalCook() && bWasSkipped)
 	{
-		UE::Cook::FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
+		FPackageArtifacts& Artifacts = PlatformAttachments.Artifacts;
 		if (Artifacts.IsValid())
 		{
 			TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
@@ -3068,7 +3068,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 					check(ReferencerPlatformData.IsReachable(ReachabilityToQuery));
 					if (!PlatformData.IsReachable(ReachabilityToQuery))
 					{
-						PlatformData.AddReachability(Cluster.COTFS, ReachabilityToQuery);
+						PlatformData.AddReachability(Cluster.Cooker, ReachabilityToQuery);
 						if (InstigatorType != EInstigator::InvalidCategory
 							&& !DependencyPackageData.HasInstigatorAny(ReachabilityToQuery)
 							&& TargetPlatform != CookerLoadingPlatformKey)
@@ -3097,10 +3097,10 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 			{
 				// BuildDependencies from session platforms set the packages build reachability no matter what kind of
 				// cluster we're in, but they only get added to cluster if we're in a EReachability::Build cluster,
-				// Otherwise they will need to get picked up later by UCookOnTheFlyServer::KickBuildDependencies.
+				// Otherwise they will need to get picked up later by FCookDirector::KickBuildDependencies.
 				if (!PlatformData.IsReachable(EReachability::Build))
 				{
-					PlatformData.AddReachability(Cluster.COTFS, EReachability::Build);
+					PlatformData.AddReachability(Cluster.Cooker, EReachability::Build);
 					if (BuildInstigatorType != EInstigator::InvalidCategory
 						&& !DependencyPackageData.HasInstigatorAny(EReachability::Build))
 					{
@@ -3243,12 +3243,12 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyModifi
 
 			++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
 
-			if (Cluster.COTFS.IncrementallyModifiedDiagnostics)
+			if (Cluster.Cooker.IncrementallyModifiedDiagnostics)
 			{
 				Context.PackageData = PackageData;
 				Context.Reason = Reason;
 				Context.AssetClass = AssetClassPath;
-				Cluster.COTFS.IncrementallyModifiedDiagnostics->AddPackage(Context);
+				Cluster.Cooker.IncrementallyModifiedDiagnostics->AddPackage(Context);
 			}
 		}
 #endif
@@ -3262,7 +3262,7 @@ FRequestCluster::FVertexData* FRequestCluster::AllocateVertex(FName PackageName,
 	return VertexAllocator.NewElement(PackageName, PackageData, GetNumFetchPlatforms());
 }
 
-FRequestCluster::FVertexData::FVertexData(FName InPackageName, UE::Cook::FPackageData* InPackageData,
+FRequestCluster::FVertexData::FVertexData(FName InPackageName, FPackageData* InPackageData,
 	int32 NumFetchPlatforms)
 	: PackageName(InPackageName)
 	, PackageData(InPackageData)
@@ -3285,7 +3285,7 @@ FRequestCluster::FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGen
 	PackageName.ToString(NameBuffer);
 	if (!FPackageName::IsScriptPackage(NameBuffer))
 	{
-		PackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		PackageData = Cooker.PackageDatas->TryAddPackageDataByPackageName(PackageName);
 		if (!PackageData && ParentGenerationHelper && ICookPackageSplitter::IsUnderGeneratedPackageSubPath(NameBuffer))
 		{
 			// Look up the AssetPackageData for the generated package, from any previously recorded platform;
@@ -3294,7 +3294,7 @@ FRequestCluster::FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGen
 			if (PreviousPackageData)
 			{
 				bool bIsMap = PreviousPackageData->Extension == EPackageExtension::Map;
-				PackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(PackageName,
+				PackageData = Cooker.PackageDatas->TryAddPackageDataByPackageName(PackageName,
 					false /* bRequireExists */, bIsMap);
 				if (PackageData)
 				{
@@ -3491,7 +3491,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			// Only FetchCookAttachments if our cookmode supports it, otherwise keep them all empty.
 			// But in TargetPlatform mode we always support it.
 			(ThreadSafeOnlyVars.Cluster.IsIncrementalCook()
-				|| ThreadSafeOnlyVars.Cluster.COTFS.RequiredReachability == ERequiredReachability::TargetPlatform)
+				|| ThreadSafeOnlyVars.Cluster.Cooker.RequiredReachability == ERequiredReachability::TargetPlatform)
 			&& !FetchPlatformData.bIsPlatformAgnosticPlatform // The PlatformAgnosticPlatform has no stored
 															// CookAttachments; always use empty
 			&& !FetchPlatformData.bIsCookerLoadingPlatform // The CookerLoadingPlatform has no stored CookAttachments;
@@ -3506,7 +3506,7 @@ void FRequestCluster::FQueryVertexBatch::Send()
 			TArray<FUtf8StringView> AdditionalKeys;
 			if (ThreadSafeOnlyVars.Cluster.IsIncrementalCook())
 			{
-				for (const TRefCountPtr<ICookArtifact>& Artifact : ThreadSafeOnlyVars.Cluster.COTFS.CookArtifacts)
+				for (const TRefCountPtr<ICookArtifact>& Artifact : ThreadSafeOnlyVars.Cluster.Cooker.CookArtifacts)
 				{
 					Artifact->GetIncrementalAttachmentKeys(AdditionalKeys);
 				}
@@ -3590,22 +3590,22 @@ bool FRequestCluster::IsIncrementalCook() const
 }
 
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
-	UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
+	FCookDirector& Cooker, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
 {
 	FString LocalDLCPath;
-	if (COTFS.IsCookingDLC())
+	if (Cooker.IsCookingDLC())
 	{
-		LocalDLCPath = FPaths::Combine(*COTFS.GetBaseDirectoryForDLC(), TEXT("Content"));
+		LocalDLCPath = FPaths::Combine(*Cooker.GetBaseDirectoryForDLC(), TEXT("Content"));
 		FPaths::MakeStandardFilename(LocalDLCPath);
 	}
 
-	IsRequestCookable(Platform, PackageData, COTFS, LocalDLCPath, OutReason, bOutCookable, bOutExplorable);
+	IsRequestCookable(Platform, PackageData, Cooker, LocalDLCPath, OutReason, bOutCookable, bOutExplorable);
 }
 
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
 	ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
 {
-	return IsRequestCookable(Platform, PackageData, COTFS,
+	return IsRequestCookable(Platform, PackageData, Cooker,
 		DLCPath, OutReason, bOutCookable, bOutExplorable);
 }
 
@@ -3619,7 +3619,7 @@ static bool IsRejectedAsOutsideDLC(FStringView FileName, FStringView DLCPath, bo
 }
 
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
-	UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
+	FCookDirector& InCooker, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 	bool& bOutExplorable)
 {
 	// IsRequestCookable should not be called for The CookerLoadingPlatform; it has different rules
@@ -3628,7 +3628,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 
 	TStringBuilder<256> NameBuffer;
 	// We need to reject packagenames from adding themselves or their transitive dependencies using all the same rules
-	// that UCookOnTheFlyServer::ProcessRequest uses. Packages that are rejected from cook do not add their 
+	// that FCookDirector::ProcessRequest uses. Packages that are rejected from cook do not add their 
 	// dependencies to the cook.
 	PackageName.ToString(NameBuffer);
 	if (FPackageName::IsScriptPackage(NameBuffer))
@@ -3649,7 +3649,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	FName FileName = PackageData.GetFileName();
 	const bool bAllowedExternalPackage = PackageData.IsAllowedExternalPackage();
 
-	if (InCOTFS.CookByTheBookOptions->bDlcPluginOnly)
+	if (InCooker.CookByTheBookOptions->bDlcPluginOnly)
 	{
 		FileName.ToString(NameBuffer);
 		if (IsRejectedAsOutsideDLC(NameBuffer, InDLCPath, bAllowedExternalPackage))
@@ -3661,7 +3661,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		}
 	}
 
-	if (InCOTFS.PackageTracker->NeverCookPackageList.Contains(PackageName))
+	if (InCooker.PackageTracker->NeverCookPackageList.Contains(PackageName))
 	{
 		if (INDEX_NONE != UE::String::FindFirst(NameBuffer, FPackagePath::GetExternalActorsFolderName(), 
 			ESearchCase::IgnoreCase) ||
@@ -3693,7 +3693,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		return;
 	}
 
-	if (InCOTFS.CookByTheBookOptions->bErrorOnEngineContentUse)
+	if (InCooker.CookByTheBookOptions->bErrorOnEngineContentUse)
 	{
 		FileName.ToString(NameBuffer);
 		if (IsRejectedAsOutsideDLC(NameBuffer, InDLCPath, bAllowedExternalPackage))
@@ -3722,7 +3722,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 				}
 				if (bIsReferenceAnError)
 				{
-					bIsReferenceAnError = !PackageData.HasCookedPlatform(Platform, true /* bIncludeFailed */) && !InCOTFS.CookByTheBookOptions->bAllowUncookedAssetReferences;
+					bIsReferenceAnError = !PackageData.HasCookedPlatform(Platform, true /* bIncludeFailed */) && !InCooker.CookByTheBookOptions->bAllowUncookedAssetReferences;
 				}
 				if (bIsReferenceAnError)
 				{
@@ -3736,7 +3736,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		}
 	}
 
-	if (!PackageData.IsGenerated() && !ShouldCookForPlatformBeforeLoad(PackageName, Platform, InCOTFS))
+	if (!PackageData.IsGenerated() && !ShouldCookForPlatformBeforeLoad(PackageName, Platform, InCooker))
 	{
 		// Explorable so that the package's AssetRegistry dependencies are still cooked.
 		OutReason = ESuppressCookReason::AssetManagerRejectedBeforeLoad;
@@ -3748,21 +3748,21 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	// The package is ordinarily cookable and explorable. In some cases we filter out for testing
 	// packages that are ordinarily cookable; set bOutCookable to false if so.
 	bOutExplorable = true;
-	if (InCOTFS.bCookFilter)
+	if (InCooker.bCookFilter)
 	{
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		FName PackageNameToTest = PackageName;
 		if (PackageData.IsGenerated())
 		{
 			FName ParentName = PackageData.GetParentGenerator();
-			FPackageData* ParentData = InCOTFS.PackageDatas->FindPackageDataByPackageName(ParentName);
+			FPackageData* ParentData = InCooker.PackageDatas->FindPackageDataByPackageName(ParentName);
 			if (ParentData)
 			{
 				PackageNameToTest = ParentName;
 			}
 		}
 
-		if (!InCOTFS.CookFilterIncludedClasses.IsEmpty())
+		if (!InCooker.CookFilterIncludedClasses.IsEmpty())
 		{
 			TOptional<FAssetPackageData> AssetData = AssetRegistry.GetAssetPackageDataCopy(PackageNameToTest);
 			bool bIncluded = false;
@@ -3770,7 +3770,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 			{
 				for (FName ClassName : AssetData->ImportedClasses)
 				{
-					if (InCOTFS.CookFilterIncludedClasses.Contains(ClassName))
+					if (InCooker.CookFilterIncludedClasses.Contains(ClassName))
 					{
 						bIncluded = true;
 						break;
@@ -3784,14 +3784,14 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 				return;
 			}
 		}
-		if (!InCOTFS.CookFilterIncludedAssetClasses.IsEmpty())
+		if (!InCooker.CookFilterIncludedAssetClasses.IsEmpty())
 		{
 			TArray<FAssetData> AssetDatas;
 			AssetRegistry.GetAssetsByPackageName(PackageNameToTest, AssetDatas, true /* bIncludeOnlyDiskAssets */);
 			bool bIncluded = false;
 			for (FAssetData& AssetData : AssetDatas)
 			{
-				if (InCOTFS.CookFilterIncludedAssetClasses.Contains(FName(*AssetData.AssetClassPath.ToString())))
+				if (InCooker.CookFilterIncludedAssetClasses.Contains(FName(*AssetData.AssetClassPath.ToString())))
 				{
 					bIncluded = true;
 					break;
@@ -3811,7 +3811,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 }
 
 bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const ITargetPlatform* TargetPlatform,
-	UCookOnTheFlyServer& InCOTFS)
+	FCookDirector& InCooker)
 {
 	TArray<FAssetData> Assets;
 	IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */,
@@ -3825,14 +3825,14 @@ bool FRequestCluster::ShouldCookForPlatformBeforeLoad(FName PackageName, const I
 	{
 		PackageFlags |= Asset.PackageFlags;
 	}
-	return InCOTFS.Host.ShouldCookForPlatformBeforeLoad(PackageName, PackageFlags, TargetPlatform);
+	return InCooker.Host.ShouldCookForPlatformBeforeLoad(PackageName, PackageFlags, TargetPlatform);
 }
 
-TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS)
+TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageName, FCookDirector& InCooker)
 {
 	if (!FPackageName::IsLocalizedPackage(WriteToString<256>(PackageName)))
 	{
-		TArray<FName>* Result = InCOTFS.CookByTheBookOptions->SourceToLocalizedPackageVariants.Find(PackageName);
+		TArray<FName>* Result = InCooker.CookByTheBookOptions->SourceToLocalizedPackageVariants.Find(PackageName);
 		if (Result)
 		{
 			return TConstArrayView<FName>(*Result);
@@ -3841,10 +3841,10 @@ TConstArrayView<FName> FRequestCluster::GetLocalizationReferences(FName PackageN
 	return TConstArrayView<FName>();
 }
 
-TArray<FName> FRequestCluster::GetAssetManagerReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS)
+TArray<FName> FRequestCluster::GetAssetManagerReferences(FName PackageName, FCookDirector& InCooker)
 {
 	TArray<FName> Results;
-	InCOTFS.Host.ModifyCookReferences(PackageName, Results);
+	InCooker.Host.ModifyCookReferences(PackageName, Results);
 	return Results;
 }
 

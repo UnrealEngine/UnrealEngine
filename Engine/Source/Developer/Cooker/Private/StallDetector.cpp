@@ -14,7 +14,7 @@ namespace UE::Cook
 	{
 		// First check if the number of cooked package is stalled
 		StalledPackageCooked.Update(NewPackageCooked);
-		if (StalledPackageCooked.StalledIterationCount < UE::Cook::StalledIterationLimitPackageCooked)
+		if (StalledPackageCooked.StalledIterationCount < StalledIterationLimitPackageCooked)
 		{
 			return false;
 		}
@@ -23,7 +23,7 @@ namespace UE::Cook
 		StalledPackageInProgress.Update(NewPackageInProgress);
 
 		// If the number of package in progress is zero, then there is no cook requested so it is not a stall.
-		if (StalledPackageInProgress.StalledIterationCount < UE::Cook::StalledIterationLimitPackageInProgress || StalledPackageInProgress.Value == 0)
+		if (StalledPackageInProgress.StalledIterationCount < StalledIterationLimitPackageInProgress || StalledPackageInProgress.Value == 0)
 		{
 			return false;
 		}

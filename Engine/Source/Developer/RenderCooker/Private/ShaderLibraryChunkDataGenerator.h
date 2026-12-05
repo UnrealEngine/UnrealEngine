@@ -16,7 +16,7 @@
 class FName;
 class FSandboxPlatformFile;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 /**
  * Implementation for splitting shader library into chunks when creating streaming install manifests.
@@ -29,13 +29,13 @@ class FShaderLibraryChunkDataGenerator : public IChunkDataGenerator
 	/** Temporary/transitional - this holds the platform name whose ini we checked for the opt out. */
 	FString PlatformNameUsedForIni;
 
-	UCookOnTheFlyServer& COTFS;
+	UE::Cook::FCookDirector& Cooker;
 	TMap<int32, int64> AdditionalGeneratedBytes;
 
 public:
 
 	/** Target platform passed in MUST match target platform to generate chunks for. This is checked.*/
-	FShaderLibraryChunkDataGenerator(UCookOnTheFlyServer& InCOTFS, const ITargetPlatform* TargetPlatform);
+	FShaderLibraryChunkDataGenerator(UE::Cook::FCookDirector& InCooker, const ITargetPlatform* TargetPlatform);
 	virtual ~FShaderLibraryChunkDataGenerator() = default;
 
 	//~ IChunkDataGenerator

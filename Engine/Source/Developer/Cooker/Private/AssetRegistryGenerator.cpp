@@ -419,10 +419,10 @@ static void AssignLayerChunkDelegate(const TMap<FName, FString>* ChunkManifest, 
 }
 
 bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideChunkSize, const TCHAR* InManifestSubDir,
-	UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS)
+	UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker)
 {
 	const FString Platform = TargetPlatform->PlatformName();
-	FString ChunkManifestDir = GetChunkManifestDirectory(COTFS);
+	FString ChunkManifestDir = GetChunkManifestDirectory(Cooker);
 	if (InManifestSubDir)
 	{
 		ChunkManifestDir /= InManifestSubDir;
@@ -1072,10 +1072,10 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 	}
 }
 
-bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS)
+bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	FString ChunkManifestDir = GetChunkManifestDirectory(COTFS);
+	FString ChunkManifestDir = GetChunkManifestDirectory(Cooker);
 	if (IFileManager::Get().DirectoryExists(*ChunkManifestDir))
 	{
 		if (!IFileManager::Get().DeleteDirectory(*ChunkManifestDir, false, true))
@@ -1175,7 +1175,7 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 		});
 }
 
-bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS,
+bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker,
 	int64 InOverrideChunkSize, const TCHAR* InManifestSubDir)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
@@ -1184,7 +1184,7 @@ bool FAssetRegistryGenerator::SaveManifests(UE::Cook::FCookSandbox& InSandboxFil
 		return true;
 	}
 
-	if (!GenerateStreamingInstallManifest(InOverrideChunkSize, InManifestSubDir, InSandboxFile, COTFS))
+	if (!GenerateStreamingInstallManifest(InOverrideChunkSize, InManifestSubDir, InSandboxFile, Cooker))
 	{
 		return false;
 	}
@@ -1580,9 +1580,9 @@ void FAssetRegistryGenerator::RemoveStalePackages(
 	}
 }
 
-void FAssetRegistryGenerator::AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServer& COTFS)
+void FAssetRegistryGenerator::AddGlobalsToCookedAssetRegistry(UE::Cook::FCookDirector& Cooker)
 {
-	const bool bCookingDLC = COTFS.IsCookingDLC();
+	const bool bCookingDLC = Cooker.IsCookingDLC();
 	TStringBuilder<256> PackageNameStr;
 
 	// Script packages: add Script packages from global assetregistry.
@@ -2608,9 +2608,9 @@ void FAssetRegistryGenerator::AddPackageToChunk(FChunkPackageSet& ThisPackageSet
 	ThisPackageSet.Add(InPkgName, InSandboxFile);
 }
 
-FString FAssetRegistryGenerator::GetChunkManifestDirectory(UCookOnTheFlyServer& COTFS) const
+FString FAssetRegistryGenerator::GetChunkManifestDirectory(UE::Cook::FCookDirector& Cooker) const
 {
-	return COTFS.GetCookMetadataOutputFolder(TargetPlatform) / TEXT("ChunkManifest");
+	return Cooker.GetCookMetadataOutputFolder(TargetPlatform) / TEXT("ChunkManifest");
 }
 
 void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookSandbox& InSandboxFile)
@@ -2813,7 +2813,7 @@ int32 FAssetRegistryGenerator::GetPakchunkIndex(int32 ChunkId) const
 void FAssetRegistryGenerator::UpdateAssetRegistryData(FName PackageName, const UPackage* Package,
 	UE::Cook::ECookResult CookResult, FSavePackageResultStruct* SavePackageResult,
 	TOptional<TArray<FAssetData>>&& AssetDatasFromSave, TOptional<FAssetPackageData>&& OverrideAssetPackageData,
-	TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, UCookOnTheFlyServer& COTFS)
+	TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, UE::Cook::FCookDirector& Cooker)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	UE::Cook::FAssetRegistryPackageMessage Message = RecordUpdateAssetRegistryData(PackageName, TargetPlatform,
@@ -2999,7 +2999,7 @@ void FAssetRegistryGenerator::SetOverridePackageDependencies(FName PackageName, 
 }
 
 void FAssetRegistryGenerator::UpdateAssetRegistryData(UE::Cook::FMPCollectorServerMessageContext& Context,
-	UE::Cook::FAssetRegistryPackageMessage&& Message, UCookOnTheFlyServer& COTFS)
+	UE::Cook::FAssetRegistryPackageMessage&& Message, UE::Cook::FCookDirector& Cooker)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	const FName PackageName = Context.GetPackageName();
@@ -3018,9 +3018,9 @@ FAssetRegistryReporterRemote::FAssetRegistryReporterRemote(FCookWorkerClient& In
 }
 
 void FAssetRegistryReporterRemote::UpdateAssetRegistryData(FName PackageName, const UPackage* Package,
-	UE::Cook::ECookResult CookResult, FSavePackageResultStruct* SavePackageResult,
+	ECookResult CookResult, FSavePackageResultStruct* SavePackageResult,
 	TOptional<TArray<FAssetData>>&& AssetDatasFromSave, TOptional<FAssetPackageData>&& OverrideAssetPackageData,
-	TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, UCookOnTheFlyServer& COTFS)
+	TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, FCookDirector& Cooker)
 {
 	FAssetRegistryPackageMessage Message = FAssetRegistryGenerator::RecordUpdateAssetRegistryData(
 		PackageName, TargetPlatform, CookResult, SavePackageResult,
@@ -3115,8 +3115,8 @@ bool FAssetRegistryPackageMessage::TryRead(FCbObjectView Object)
 
 FGuid FAssetRegistryPackageMessage::MessageType(TEXT("0588DCCEBF1742399EC1E011FC97E4DC"));
 
-FAssetRegistryMPCollector::FAssetRegistryMPCollector(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FAssetRegistryMPCollector::FAssetRegistryMPCollector(FCookDirector& InCooker)
+	: Cooker(InCooker)
 {
 }
 
@@ -3131,7 +3131,7 @@ void FAssetRegistryMPCollector::ClientTickPackage(FMPCollectorClientTickPackageC
 		}
 
 		const ITargetPlatform* TargetPlatform = ContextPlatformData.TargetPlatform;
-		FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+		FPlatformData* PlatformData = Cooker.PlatformManager->GetPlatformData(TargetPlatform);
 		FAssetRegistryReporterRemote& RegistryReporter = static_cast<FAssetRegistryReporterRemote&>(*PlatformData->RegistryReporter);
 		FCbObject Message;
 
@@ -3170,9 +3170,9 @@ void FAssetRegistryMPCollector::ServerReceiveMessage(FMPCollectorServerMessageCo
 	}
 	else
 	{
-		FAssetRegistryGenerator* RegistryGenerator = COTFS.PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator.Get();
+		FAssetRegistryGenerator* RegistryGenerator = Cooker.PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator.Get();
 		check(RegistryGenerator); // The TargetPlatform came from OrderedSessionPlatforms, and the RegistryGenerator should exist for any of those platforms
-		RegistryGenerator->UpdateAssetRegistryData(Context, MoveTemp(ARMessage), COTFS);
+		RegistryGenerator->UpdateAssetRegistryData(Context, MoveTemp(ARMessage), Cooker);
 	}
 }
 

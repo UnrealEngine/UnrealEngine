@@ -45,26 +45,26 @@ void FWorkerRequestsLocal::DequeueAllExternal(TArray<FSchedulerCallback>& OutCal
 	ExternalRequests.DequeueAll(OutCallbacks, OutCookRequests);
 }
 
-void FWorkerRequestsLocal::QueueDiscoveredPackage(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+void FWorkerRequestsLocal::QueueDiscoveredPackage(FCookDirector& Cooker, FPackageData& PackageData,
 	FInstigator&& Instigator, FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency Urgency,
 	FGenerationHelper* ParentGenerationHelper)
 {
 	// FWorkerRequestsRemote needs to send ParentGenerationHelper data to the coordinator, but in the local case we
 	// already consumed the data in FGenerationHelper::StartQueueGeneratedPackages, so we don't use the value here.
 	(void)ParentGenerationHelper;
-	COTFS.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
+	Cooker.QueueDiscoveredPackageOnCoordinator(PackageData, MoveTemp(Instigator), MoveTemp(ReachablePlatforms), Urgency);
 }
 
-void FWorkerRequestsLocal::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS,
+void FWorkerRequestsLocal::EndQueueGeneratedPackages(FCookDirector& Cooker,
 	FGenerationHelper& GenerationHelper)
 {
-	GenerationHelper.EndQueueGeneratedPackagesOnCoordinator(COTFS, FWorkerId::Local());
+	GenerationHelper.EndQueueGeneratedPackagesOnCoordinator(Cooker, FWorkerId::Local());
 }
 
-void FWorkerRequestsLocal::ReportCookedRuntimeReferences(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+void FWorkerRequestsLocal::ReportCookedRuntimeReferences(FCookDirector& Cooker, FPackageData& PackageData,
 	const ITargetPlatform* TargetPlatform, TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences)
 {
-	COTFS.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
+	Cooker.ReportCookedRuntimeReferencesOnCoordinator(PackageData, TargetPlatform, MoveTemp(RuntimeReferences));
 }
 
 void FWorkerRequestsLocal::AddStartCookByTheBookRequest(FFilePlatformRequest&& Request)
@@ -118,34 +118,34 @@ void FWorkerRequestsLocal::OnRemoveSessionPlatform(const ITargetPlatform* Target
 	ExternalRequests.OnRemoveSessionPlatform(TargetPlatform);
 }
 
-void FWorkerRequestsLocal::ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason)
+void FWorkerRequestsLocal::ReportDemotion(FPackageData& PackageData, ESuppressCookReason Reason)
 {
 }
 
-void FWorkerRequestsLocal::ReportPromoteToSaveComplete(UE::Cook::FPackageData& PackageData)
+void FWorkerRequestsLocal::ReportPromoteToSaveComplete(FPackageData& PackageData)
 {
 }
 
-void FWorkerRequestsLocal::GetInitializeConfigSettings(UCookOnTheFlyServer& COTFS,
-	const FString& OutputDirectoryOverride, UE::Cook::FInitializeConfigSettings& Settings)
+void FWorkerRequestsLocal::GetInitializeConfigSettings(FCookDirector& Cooker,
+	const FString& OutputDirectoryOverride, FInitializeConfigSettings& Settings)
 {
 	Settings.LoadLocal(OutputDirectoryOverride);
 }
 
-void FWorkerRequestsLocal::GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
-	UE::Cook::FBeginCookConfigSettings& Settings)
+void FWorkerRequestsLocal::GetBeginCookConfigSettings(FCookDirector& Cooker, FBeginCookContext& BeginContext,
+	FBeginCookConfigSettings& Settings)
 {
 	Settings.LoadLocal(BeginContext);
 }
 
-void FWorkerRequestsLocal::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext)
+void FWorkerRequestsLocal::GetBeginCookIncrementalFlags(FCookDirector& Cooker, FBeginCookContext& BeginContext)
 {
-	BeginContext.COTFS.LoadBeginCookIncrementalFlagsLocal(BeginContext);
+	BeginContext.Cooker.LoadBeginCookIncrementalFlagsLocal(BeginContext);
 }
 
-ECookMode::Type FWorkerRequestsLocal::GetCoordinatorCookMode(UCookOnTheFlyServer& COTFS)
+ECookMode FWorkerRequestsLocal::GetCoordinatorCookMode(FCookDirector& Cooker)
 {
-	return COTFS.GetCookMode();
+	return Cooker.GetCookMode();
 }
 
 void FWorkerRequestsLocal::LogAllRequestedFiles()

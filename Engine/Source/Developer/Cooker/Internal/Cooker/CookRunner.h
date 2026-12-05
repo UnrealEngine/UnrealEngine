@@ -7,7 +7,7 @@
 #include "HAL/Platform.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 #define UE_API COOKER_API
 
@@ -23,7 +23,7 @@ UE_API bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArray
 UE_API bool RunCookWorker(ICookHost& Host, const FString& Params);
 
 /** Collects garbage if the results of a tick of the server ask for it. */
-UE_API void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, bool bPartialGC);
+UE_API void ConditionalCollectGarbage(uint32 TickResults, FCookDirector& Cooker, bool bPartialGC);
 
 } // namespace UE::Cook
 

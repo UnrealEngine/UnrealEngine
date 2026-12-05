@@ -18,7 +18,7 @@
 #define UE_API COOKER_API
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class IAssetRegistryReporter; }
 
 namespace UE::Cook
@@ -52,7 +52,7 @@ namespace UE::Cook
 		* faster refresh path on future sessions.
 		*/
 		TUniquePtr<FAssetRegistryGenerator> RegistryGenerator;
-		TUniquePtr<UE::Cook::IAssetRegistryReporter> RegistryReporter;
+		TUniquePtr<IAssetRegistryReporter> RegistryReporter;
 		FAssetRegistrySerializationOptions AssetRegistryDevelopmentSaveOptions;
 
 		/*
@@ -85,7 +85,7 @@ namespace UE::Cook
 	typedef const ITargetPlatform* FPlatformId;
 
 	/*
-	 * Information about the platforms (a) known and (b) active for the current cook session in the UCookOnTheFlyServer.
+	 * Information about the platforms (a) known and (b) active for the current cook session in the FCookDirector.
 	 * This structure is SingleThreadWrite-ThreadSafe.  All read accesses from threads other than the SchedulerThread
 	 * enter read locks (or require read locks held). 
 	 * Write accesses enter write locks, and assert if not on the SchedulerThread.
@@ -109,16 +109,16 @@ namespace UE::Cook
 		bool HasSessionPlatform(FPlatformId TargetPlatform) const;
 
 		/** Specify the TargetPlatforms to use for the currently CookByTheBook session or CookOnTheFly request. */
-		void SelectSessionPlatforms(UCookOnTheFlyServer& COTFS, const TArrayView<FPlatformId const>& TargetPlatforms);
+		void SelectSessionPlatforms(FCookDirector& Cooker, const TArrayView<FPlatformId const>& TargetPlatforms);
 
 		/**
 		 * Mark that the TargetPlatforms are no longer set; reading them without first calling
 		 * SelectSessionPlatforms is an error.
 		 */
-		void ClearSessionPlatforms(UCookOnTheFlyServer& COTFS);
+		void ClearSessionPlatforms(FCookDirector& Cooker);
 
 		/** Add @param TargetPlatform to the session platforms if not already present. */
-		void AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformId TargetPlatform);
+		void AddSessionPlatform(FCookDirector& Cooker, FPlatformId TargetPlatform);
 
 		/**
 		 * Get The PlatformData for the given Platform.
@@ -133,9 +133,9 @@ namespace UE::Cook
 		FPlatformData* GetPlatformDataByName(FName PlatformName);
 
 		/** Create if not already created the necessary platform-specific data for the given platform. */
-		FPlatformData& CreatePlatformData(UCookOnTheFlyServer& COTFS, const ITargetPlatform* Platform);
+		FPlatformData& CreatePlatformData(FCookDirector& Cooker, const ITargetPlatform* Platform);
 
-		/** Return whether platform-specific setup steps have run in the current UCookOnTheFlyServer. */
+		/** Return whether platform-specific setup steps have run in the current FCookDirector. */
 		bool IsPlatformInitialized(FPlatformId Platform) const;
 
 		/**
@@ -152,19 +152,19 @@ namespace UE::Cook
 		 * same CookOnTheFly server, we prune platforms from the list of active session platforms if they haven't been
 		 * requested in a while.
 		 */
-		void PruneUnreferencedSessionPlatforms(UCookOnTheFlyServer& CookOnTheFlyServer);
+		void PruneUnreferencedSessionPlatforms(FCookDirector& Cooker);
 
 		/**
 		 * Increment the counter indicating the current platform is requested in an active CookOnTheFly request.
 		 * Add it to the SessionPlatforms if not already present.
 		 */
-		void AddRefCookOnTheFlyPlatform(FName PlatformName, UCookOnTheFlyServer& CookOnTheFlyServer);
+		void AddRefCookOnTheFlyPlatform(FName PlatformName, FCookDirector& Cooker);
 
 		/** Decrement the counter indicating the current platform is being used in a CookOnTheFly request. */
 		void ReleaseCookOnTheFlyPlatform(FName TargetPlatform);
 
 		/**
-		 * Called from CookOnTheFlyServer when TargetPlatformManagerModule reports that ITargetPlatform* have been
+		 * Called from CookDirector when TargetPlatformManagerModule reports that ITargetPlatform* have been
 		 * invalided. Constructs a map from the old ITargetPlatform* to the new ITargetPlatform* using the PlatformName
 		 * that we cached from the old ITargetPlatform* to identify the matching new one. Modifies all internal
 		 * ITargetPlatform* values and returns the map to use for other stored copies of ITargetPlatform*.
@@ -229,7 +229,7 @@ namespace UE::Cook
 		bool bArePlatformsPrepopulated = false;
 
 		/**
-		 * Duplicate of COTFS.bSessionRunning. Used for assertions on other threads. It is invalid to attempt to cook
+		 * Duplicate of Cooker.bSessionRunning. Used for assertions on other threads. It is invalid to attempt to cook
 		 * if session platforms have not been selected.
 		 */
 		bool bHasSelectedSessionPlatforms = false;

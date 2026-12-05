@@ -35,7 +35,6 @@
 #include "GameFramework/Actor.h"
 #include "RawIndexBuffer.h"
 #include "Model.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Builders/CubeBuilder.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Settings/LevelEditorMiscSettings.h"

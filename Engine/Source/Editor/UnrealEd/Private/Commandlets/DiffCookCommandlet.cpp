@@ -7,7 +7,6 @@
 #include "Async/ParallelFor.h"
 #include "Containers/RingBuffer.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformFileManager.h"

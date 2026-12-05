@@ -18,7 +18,7 @@
 
 class FSandboxPlatformFile;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 UCLASS(config=Editor)
 class UCookCommandlet
@@ -80,7 +80,7 @@ protected:
 	bool CookAsCookWorker();
 
 	/** Collect garbage if the cooker's TickResults requested it */
-	void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS);
+	void ConditionalCollectGarbage(uint32 TickResults, UE::Cook::FCookDirector& Cooker);
 
 public:
 

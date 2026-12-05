@@ -12,7 +12,7 @@
 
 class FArchive;
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::DiffWriter { struct FAccumulatorGlobals; class FDiffPackageWriterMPCollector; }
 
 /** A CookedPackageWriter that diffs output from the current cook with the file that was saved in the previous cook. */
@@ -25,7 +25,7 @@ public:
 		NoReports // No summary collection or command-line file reports.
 	};
 
-	UE_API FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+	UE_API FDiffPackageWriter(UE::Cook::FCookDirector& InCooker, TUniquePtr<ICookedPackageWriter>&& InInner,
 		UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode, const ITargetPlatform* InTargetPlatform);
 	UE_API virtual ~FDiffPackageWriter();
 
@@ -232,7 +232,7 @@ protected:
 	TUniquePtr<ICookedPackageWriter> Inner;
 	TUniquePtr<UE::DiffWriter::FAccumulatorGlobals> AccumulatorGlobals;
 	UE::Cook::FDeterminismManager* DeterminismManager = nullptr;
-	UCookOnTheFlyServer& COTFS;
+	UE::Cook::FCookDirector& Cooker;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	/** Receives the diff messages instead of the log when -CookDiffLog= is given. */
 	TUniquePtr<FArchive> DiffLogArchive;

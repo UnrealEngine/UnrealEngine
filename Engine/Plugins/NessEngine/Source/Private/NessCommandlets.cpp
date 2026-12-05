@@ -588,7 +588,7 @@ static void InitWorlds()
 
 	UE_LOGFMT(LogNessEngine, Display, "Init worlds...");
 
-	// Code inspired by UCookOnTheFlyServer::ValidateSourcePackage
+	// Code inspired by UE::Cook::FCookDirector::ValidateSourcePackage
 	FWorldInitializationValues IVS;
 	IVS.AllowAudioPlayback(false);
 	IVS.RequiresHitProxies(false);

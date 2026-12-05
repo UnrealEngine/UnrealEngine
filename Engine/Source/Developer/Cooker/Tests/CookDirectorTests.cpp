@@ -2,8 +2,8 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Cooker/CookDirector.h"
 #include "Cooker/DefaultCookHost.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CookTestProject.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -17,36 +17,36 @@
 namespace UE::Cook::Tests
 {
 
-TEST_CASE("Cooker::Server::Initializes", "[Cooker]")
+TEST_CASE("Cooker::Director::Initializes", "[Cooker]")
 {
 	FDefaultCookHost Host;
-	UCookOnTheFlyServer Server(Host);
-	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
-	CHECK(Server.IsCookByTheBookMode());
-	CHECK(!Server.IsInSession());
+	FCookDirector Cooker(Host);
+	Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None);
+	CHECK(Cooker.IsCookByTheBookMode());
+	CHECK(!Cooker.IsInSession());
 }
 
-TEST_CASE("Cooker::Server::CooksNothing", "[Cooker]")
+TEST_CASE("Cooker::Director::CooksNothing", "[Cooker]")
 {
 	ITargetPlatform* Platform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows"));
 	REQUIRE(Platform);
 
 	const FString OutputDir = FPaths::CreateTempFilename(*FPaths::EngineIntermediateDir(), TEXT("CookerTests"), TEXT(""));
 	FDefaultCookHost Host;
-	UCookOnTheFlyServer Server(Host);
-	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
+	FCookDirector Cooker(Host);
+	Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
 
-	UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+	FCookDirector::FCookByTheBookStartupOptions Options;
 	Options.TargetPlatforms.Add(Platform);
 	Options.CookOptions = ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
 		| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
-	UE::Cook::InitializeCookGlobals();
-	Server.StartCookByTheBook(Options);
-	while (Server.IsCookByTheBookRunning())
+	InitializeCookGlobals();
+	Cooker.StartCookByTheBook(Options);
+	while (Cooker.IsCookByTheBookRunning())
 	{
-		Server.TickCookByTheBook(1.f);
+		Cooker.TickCookByTheBook(1.f);
 	}
-	CHECK(!Server.IsInSession());
+	CHECK(!Cooker.IsInSession());
 	IFileManager::Get().DeleteDirectory(*OutputDir, false, true);
 }
 
@@ -60,7 +60,7 @@ static TArray<FName> Names(std::initializer_list<const TCHAR*> PackageNames)
 	return Result;
 }
 
-TEST_CASE("Cooker::Server::CooksIncrementally", "[Cooker]")
+TEST_CASE("Cooker::Director::CooksIncrementally", "[Cooker]")
 {
 	FCookTestProject Project;
 	Project.SaveAsset(TEXT("A"), 1, TEXT("B"));

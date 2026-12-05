@@ -58,7 +58,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Commandlets/CompressAnimationsCommandlet.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Commandlets/CookCommandlet.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Preferences/CurveEdOptions.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Editor/UnrealEdTypes.h"

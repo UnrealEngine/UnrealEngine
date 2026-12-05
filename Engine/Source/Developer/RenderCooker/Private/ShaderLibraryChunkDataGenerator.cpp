@@ -2,9 +2,9 @@
 
 #include "ShaderLibraryChunkDataGenerator.h"
 
+#include "Cooker/CookDirector.h"
 #include "RenderCooker/ShaderLibraryCooking.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -16,8 +16,8 @@
 
 class FName;
 
-FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UCookOnTheFlyServer& InCOTFS, const ITargetPlatform* TargetPlatform)
-	: COTFS(InCOTFS)
+FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UE::Cook::FCookDirector& InCooker, const ITargetPlatform* TargetPlatform)
+	: Cooker(InCooker)
 {
 	// Find out if this platform requires stable shader keys, by reading the platform setting file.
 	bOptedOut = false;
@@ -44,7 +44,7 @@ FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UCookOnTheFly
 
 	// Disable chunking for DLC - this causes problems as the main game can be optionally (for faster iteration) cooked with -fastcook. Fastcook disables chunking,
 	// so the game has no idea about ChunkIDs and cannot find DLC's chunked libs. If DLC lib is monolithic, both monolithic and chunked games will try to open it.
-	if (!bChunkShadersWhenCookingDLC && COTFS.IsCookingDLC())
+	if (!bChunkShadersWhenCookingDLC && Cooker.IsCookingDLC())
 	{
 		bOptedOut = true;
 	}
@@ -56,14 +56,14 @@ void FShaderLibraryChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGenerat
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FString ShaderCodeDir;
 	FString MetaDataPath;
-	UE::Cook::FShaderCooker::Get(COTFS).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
+	UE::Cook::FShaderCooker::Get(Cooker).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 	FShaderLibraryCooker::DeleteShaderLibraryChunks(TargetPlatform, ShaderCodeDir, MetaDataPath);
 }
 
 int64 FShaderLibraryChunkDataGenerator::GetAdditionalGeneratedBytes(int32 ChunkId,
 	const ITargetPlatform* TargetPlatform) const
 {
-	return UE::Cook::FShaderCooker::Get(COTFS).IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
+	return UE::Cook::FShaderCooker::Get(Cooker).IsUsingZenShaderOutput() && PlatformNameUsedForIni == TargetPlatform->IniPlatformName()
 		? AdditionalGeneratedBytes.FindRef(ChunkId) : 0;
 }
 
@@ -78,10 +78,10 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		// get the sandbox content directory here, to relieve shaderlib from including the wrapper
 		FString ShaderCodeDir;
 		FString MetaDataPath;
-		UE::Cook::FShaderCooker::Get(COTFS).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
+		UE::Cook::FShaderCooker::Get(Cooker).GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 
 		bool bHasData;
-		UE::Cook::EPackagingSystem PackagingSystem = COTFS.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
+		UE::Cook::EPackagingSystem PackagingSystem = Cooker.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
 			: UE::Cook::EPackagingSystem::Loose;
 		const bool bSaved = FShaderLibraryCooker::SaveShaderLibraryChunk(InChunkId, InPackagesInChunk,
 			TargetPlatform, ShaderCodeDir, MetaDataPath, PackagingSystem, OutChunkFilenames, bHasData);
@@ -91,9 +91,9 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 				InChunkId, *TargetPlatform->PlatformName());
 			return;
 		}
-		if (UE::Cook::FShaderCooker::Get(COTFS).IsUsingZenShaderOutput())
+		if (UE::Cook::FShaderCooker::Get(Cooker).IsUsingZenShaderOutput())
 		{
-			FString LibraryName = UE::Cook::FShaderCooker::Get(COTFS).GetProjectShaderLibraryName();
+			FString LibraryName = UE::Cook::FShaderCooker::Get(Cooker).GetProjectShaderLibraryName();
 			TArray<FName> ShaderFormats;
 			TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 			int64& AdditionalBytes = AdditionalGeneratedBytes.FindOrAdd(InChunkId);

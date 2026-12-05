@@ -10,11 +10,11 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Cooker/CookArtifactView.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
@@ -29,8 +29,8 @@
 namespace UE::Cook
 {
 
-FGlobalCookArtifact::FGlobalCookArtifact(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FGlobalCookArtifact::FGlobalCookArtifact(FCookDirector& InCooker)
+	: Cooker(InCooker)
 {
 }
 
@@ -52,7 +52,7 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 	const FName NAME_CookMode(TEXT("CookMode"));
 
 	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
-	CookSettingStrings.Add(FName(TEXT("DependencyTrackingEnabled")), ::LexToString(COTFS.bDependencyTrackingEnabled));
+	CookSettingStrings.Add(FName(TEXT("DependencyTrackingEnabled")), ::LexToString(Cooker.bDependencyTrackingEnabled));
 
 	// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
 	// when it changes, in addition to invalidating all cooked packages.
@@ -98,7 +98,7 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 	return ConfigFile;
 }
 
-void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context)
+void FGlobalCookArtifact::CompareSettings(Artifact::FCompareSettingsContext& Context)
 {
 	// For the global settings, we only use RequestFullRecook; we have no files to invalidate.
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
@@ -163,7 +163,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 	}
 }
 
-bool FGlobalCookArtifact::TryLoadPreviousAssetRegistry(UE::Cook::Artifact::FCompareSettingsContext& Context)
+bool FGlobalCookArtifact::TryLoadPreviousAssetRegistry(Artifact::FCompareSettingsContext& Context)
 {
 	// Load the previous asset registry; if we cannot load it then we are missing required data for all packages
 	// and will need to do a full recook. After loading the PreviousAssetRegistry we hand it over during
@@ -204,24 +204,24 @@ TUniquePtr<FAssetRegistryState> FGlobalCookArtifact::DetachAssetRegistry(const I
 	return Result;
 }
 
-void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+void FGlobalCookArtifact::UpdateOplogPackages(Artifact::FUpdateOplogPackagesContext& Context)
 {
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
-	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+	FPlatformData* PlatformData = Cooker.PlatformManager->GetPlatformData(TargetPlatform);
 	check(PlatformData && PlatformData->RegistryGenerator);
 	FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
 
 	Generator.RemoveStalePackages(Context.GetOplogPackages());
-	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
+	Generator.AddGlobalsToCookedAssetRegistry(Cooker);
 }
 
-void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
+void FGlobalCookArtifact::StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context)
 {
-	if (!COTFS.CookByTheBookOptions)
+	if (!Cooker.CookByTheBookOptions)
 	{
 		return;
 	}
-	const TSet<FName>& StartupPackages = COTFS.CookByTheBookOptions->StartupPackages;
+	const TSet<FName>& StartupPackages = Cooker.CookByTheBookOptions->StartupPackages;
 	if (StartupPackages.IsEmpty())
 	{
 		return;
@@ -243,7 +243,7 @@ void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplog
 	Writer.EndObject();
 	Context.AppendOp(TEXT("Cook.StartupPackages"), Writer.Save().AsObject());
 }
-void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+void FGlobalCookArtifact::AppendPackageMetadata(Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (!Context.Package)
 	{
@@ -280,15 +280,11 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 		}
 	}
 	Writer.EndObject();
-	Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
+	Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), Artifact::Inline);
 }
 
-} // namespace UE::Cook
-
-void UCookOnTheFlyServer::ClearCookInProgressFlagFromGlobalCookSettings(const ITargetPlatform* TargetPlatform) const
+void FCookDirector::ClearCookInProgressFlagFromGlobalCookSettings(const ITargetPlatform* TargetPlatform) const
 {
-	using namespace UE::Cook;
-
 	UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 	FConfigFile ConfigFile;
 	check(GlobalArtifact);
@@ -298,3 +294,5 @@ void UCookOnTheFlyServer::ClearCookInProgressFlagFromGlobalCookSettings(const IT
 	ConfigFile.RemoveKeyFromSection(TEXT_CookSettings, TEXT_CookInProgress);
 	SaveCookSettings(ConfigFile, TargetPlatform, ArtifactName);
 }
+
+} // namespace UE::Cook

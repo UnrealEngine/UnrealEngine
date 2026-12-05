@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
@@ -370,7 +370,7 @@ static FString MakeWriterFileName(const FString& InFilename, const FString& Plat
 class FDiffPackageWriterMPCollector : public UE::Cook::IMPCollector
 {
 public:
-	static TRefCountPtr<FDiffPackageWriterMPCollector> AddOwner(UCookOnTheFlyServer& COTFS, FDiffPackageWriter* Owner);
+	static TRefCountPtr<FDiffPackageWriterMPCollector> AddOwner(UE::Cook::FCookDirector& Cooker, FDiffPackageWriter* Owner);
 	void RemoveOwner(FDiffPackageWriter* Owner);
 
 	virtual FGuid GetMessageType() const override { return MessageType; }
@@ -383,10 +383,10 @@ public:
 	static FGuid MessageType;
 
 private:
-	explicit FDiffPackageWriterMPCollector(UCookOnTheFlyServer& InCOTFS) : COTFS(InCOTFS) {}
+	explicit FDiffPackageWriterMPCollector(UE::Cook::FCookDirector& InCooker) : Cooker(InCooker) {}
 	virtual ~FDiffPackageWriterMPCollector();
 
-	UCookOnTheFlyServer& COTFS;
+	UE::Cook::FCookDirector& Cooker;
 	TMap<const ITargetPlatform*, FDiffPackageWriter*> Owners;
 
 	static FDiffPackageWriterMPCollector* Registered;
@@ -395,7 +395,7 @@ private:
 FGuid FDiffPackageWriterMPCollector::MessageType(0x0E2BA390, 0x2D574257, 0xBBD107D7, 0xB5930C79);
 FDiffPackageWriterMPCollector* FDiffPackageWriterMPCollector::Registered = nullptr;
 
-TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOwner(UCookOnTheFlyServer& COTFS,
+TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOwner(UE::Cook::FCookDirector& Cooker,
 	FDiffPackageWriter* Owner)
 {
 	check(Owner->TargetPlatform);
@@ -403,11 +403,11 @@ TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOw
 	if (!Collector)
 	{
 		// RegisterCollector releases a collector nobody holds: a single-process cook has no coordinator or worker to register it with.
-		Collector = new FDiffPackageWriterMPCollector(COTFS);
+		Collector = new FDiffPackageWriterMPCollector(Cooker);
 		Registered = Collector.GetReference();
-		COTFS.RegisterCollector(Registered);
+		Cooker.RegisterCollector(Registered);
 	}
-	check(&Collector->COTFS == &COTFS);
+	check(&Collector->Cooker == &Cooker);
 	Collector->Owners.Add(Owner->TargetPlatform, Owner);
 	return Collector;
 }
@@ -417,7 +417,7 @@ void FDiffPackageWriterMPCollector::RemoveOwner(FDiffPackageWriter* Owner)
 	Owners.Remove(Owner->TargetPlatform);
 	if (Owners.IsEmpty())
 	{
-		COTFS.UnregisterCollector(this);
+		Cooker.UnregisterCollector(this);
 	}
 }
 
@@ -486,10 +486,10 @@ void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 } // namespace UE::DiffWriter
 
 
-FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+FDiffPackageWriter::FDiffPackageWriter(UE::Cook::FCookDirector& InCooker, TUniquePtr<ICookedPackageWriter>&& InInner,
 	UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode, const ITargetPlatform* InTargetPlatform)
 	: Inner(MoveTemp(InInner))
-	, COTFS(InCOTFS)
+	, Cooker(InCooker)
 	, TargetPlatform(InTargetPlatform)
 {
 	AccumulatorGlobals.Reset(new UE::DiffWriter::FAccumulatorGlobals(Inner.Get()));
@@ -541,7 +541,7 @@ FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<
 
 	if (ReportMode == EReportingMode::OutputPackageSummary)
 	{
-		DiffStatCollector = UE::DiffWriter::FDiffPackageWriterMPCollector::AddOwner(COTFS, this);
+		DiffStatCollector = UE::DiffWriter::FDiffPackageWriterMPCollector::AddOwner(Cooker, this);
 		bCollectDiffStats = true;
 	}
 }
@@ -798,7 +798,7 @@ void FDiffPackageWriter::EndCook(const FCookInfo& Info)
 {
 	Inner->EndCook(Info);
 
-	const bool bShouldOutputClassDummary = COTFS.GetCookMode() != ECookMode::CookWorker;	// only the coordinator or single process cook should output summary here
+	const bool bShouldOutputClassDummary = Cooker.GetCookMode() != UE::Cook::ECookMode::CookWorker;	// only the coordinator or single process cook should output summary here
 	if (bShouldOutputClassDummary)
 	{
 		LogAssetClassDiffSummary();
@@ -993,7 +993,7 @@ void FDiffPackageWriter::ConditionallyDumpObjList()
 			TGuardValue GuardLogCategory(GPrintLogCategory, false);
 			TGuardValue GuardPrintLogVerbosity(GPrintLogVerbosity, false);
 
-			COTFS.Host.ExecConsoleCommand(*ObjListExec);
+			Cooker.Host.ExecConsoleCommand(*ObjListExec);
 		}
 	}
 }

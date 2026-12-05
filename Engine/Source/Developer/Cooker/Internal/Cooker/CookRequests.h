@@ -27,7 +27,7 @@ namespace UE::Cook
 struct FFreeFEvent { void operator()(FEvent* Ptr) const { if (Ptr) FPlatformProcess::ReturnSynchEventToPool(Ptr); } };
 
 /**
- * Structure holding the data for a request for the CookOnTheFlyServer to cook a FileName. Includes platform which file is requested for.
+ * Structure holding the data for a request for the CookDirector to cook a FileName. Includes platform which file is requested for.
  * These requests are external to the cooker's scheduler, and do not use the FPackageData the scheduler uses internally.
  */
 struct FFilePlatformRequest

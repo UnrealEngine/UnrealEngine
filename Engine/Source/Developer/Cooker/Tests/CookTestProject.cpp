@@ -5,7 +5,7 @@
 #include "CookTestProject.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/PackageDigest.h"
 #include "CookTestAsset.h"
 #include "HAL/FileManager.h"
@@ -65,10 +65,10 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 {
 	FCookEnvironment Environment;
 	Environment.CreatePackageWriter = [this](const ITargetPlatform*) { return Store.CreateWriter(); };
-	UCookOnTheFlyServer Server(Host, MoveTemp(Environment));
-	Server.Initialize(ECookMode::CookByTheBook, bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
+	FCookDirector Cooker(Host, MoveTemp(Environment));
+	Cooker.Initialize(ECookMode::CookByTheBook, bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
 
-	UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+	FCookDirector::FCookByTheBookStartupOptions Options;
 	Options.TargetPlatforms.Add(GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows")));
 	for (const TCHAR* Name : Names)
 	{
@@ -81,14 +81,14 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 	// A process cooks once outside of tests: digests of the packages saved since the last cook and the startup listener are stale.
 	UE::EditorDomain::IPackageDigestCache::SetDefault();
 	InitializeCookGlobals();
-	Server.StartCookByTheBook(Options);
+	Cooker.StartCookByTheBook(Options);
 	if (OnCookStarted)
 	{
-		OnCookStarted(Server);
+		OnCookStarted(Cooker);
 	}
-	while (Server.IsCookByTheBookRunning())
+	while (Cooker.IsCookByTheBookRunning())
 	{
-		Server.TickCookByTheBook(1.f);
+		Cooker.TickCookByTheBook(1.f);
 	}
 	return Store.TakeCommitted();
 }

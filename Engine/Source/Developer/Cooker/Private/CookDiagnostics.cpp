@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/RingBuffer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -15,7 +16,6 @@
 #include "Cooker/CookSavePackage.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
@@ -216,7 +216,7 @@ static FString GetNotCookedReason(UObject* Object, const ITargetPlatform* Target
 	InOutCache.Add(Object, FString());
 
 	FString Reason;
-	if (UE::Cook::Private::ComputeNeedsCookBaseCase(Object, TargetPlatform) == UE::Cook::ENeedsCook::No)
+	if (Private::ComputeNeedsCookBaseCase(Object, TargetPlatform) == ENeedsCook::No)
 	{
 		// The NeedsCook decision can also come from ECookEvent::NeedsCook handlers; these values show which of the
 		// default inputs to that decision are false.
@@ -313,14 +313,14 @@ static TArray<UClass*> GetClassesInPackageSortedByImportance(UPackage* Package)
 
 void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 {
-	if (!COTFS.bRuntimeDependenciesDebug)
+	if (!Cooker.bRuntimeDependenciesDebug)
 	{
 		return;
 	}
 
 	FName PackageFName = PackageData.GetPackageName();
 	TArray<FName> InDiscoveredRuntimeDependencies;
-	COTFS.PackageDatas->FindDebugPackageData(PackageFName,
+	Cooker.PackageDatas->FindDebugPackageData(PackageFName,
 		[&InDiscoveredRuntimeDependencies](FDebugPackageData& DebugData)
 		{
 			InDiscoveredRuntimeDependencies = MoveTemp(DebugData.DiscoveredRuntimeDependencies);
@@ -341,15 +341,15 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	TSet<FName> ExtraDependenciesForUsedInGame;
 	TArray<FName> AssetRegistryDependencies;
 	TArray<FName> OtherExternalDependencies;
-	COTFS.AssetRegistry->GetDependencies(PackageFName, AssetRegistryDependencies,
+	Cooker.AssetRegistry->GetDependencies(PackageFName, AssetRegistryDependencies,
 		UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
 	// Localization and AssetManager references are UsedInGame soft dependencies that are not declared in the
 	// AssetRegistry; RequestCluster appends them to the declared dependencies, so account for them here as well.
-	for (FName LocalizedPackageName : FRequestCluster::GetLocalizationReferences(PackageFName, COTFS))
+	for (FName LocalizedPackageName : FRequestCluster::GetLocalizationReferences(PackageFName, Cooker))
 	{
 		OtherExternalDependencies.Add(LocalizedPackageName);
 	}
-	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName, COTFS))
+	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName, Cooker))
 	{
 		OtherExternalDependencies.Add(AMPackageName);
 	}
@@ -372,13 +372,13 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	// packages outside the current plugin in DLC cooks.
 	for (TSet<FName>::TIterator Iter(ExtraDependenciesForUsedInGame); Iter; ++Iter)
 	{
-		FPackageData* DependencyData = COTFS.PackageDatas->TryAddPackageDataByPackageName(*Iter);
+		FPackageData* DependencyData = Cooker.PackageDatas->TryAddPackageDataByPackageName(*Iter);
 		bool bCookable = false;
 		if (DependencyData)
 		{
 			ESuppressCookReason SuppressCookReason;
 			bool bExplorable;
-			FRequestCluster::IsRequestCookable(DebugTargetPlatform, *DependencyData, COTFS, SuppressCookReason,
+			FRequestCluster::IsRequestCookable(DebugTargetPlatform, *DependencyData, Cooker, SuppressCookReason,
 				bCookable, bExplorable);
 		}
 		if (!bCookable)
@@ -418,7 +418,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 				| SAVE_Async				// SavePackage support for PackageWriter is only implemented with SAVE_Async
 				;
 			SaveArgs.bSlowTask = false;
-			FMultiPackageReaderResults Resave = GetSaveExportsAndImports(COTFS.Host, Package, nullptr, SaveArgs);
+			FMultiPackageReaderResults Resave = GetSaveExportsAndImports(Cooker.Host, Package, nullptr, SaveArgs);
 
 			TSet<FName> NewDependencies;
 			if (Resave.Realms[0].bValid)
@@ -456,7 +456,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	}
 
 	// No more filtering, we're going to log the dependencies.
-	TOptional<FAssetData> SourceAsset = GetPackageAsset(*COTFS.AssetRegistry, PackageFName);
+	TOptional<FAssetData> SourceAsset = GetPackageAsset(*Cooker.AssetRegistry, PackageFName);
 
 	TStringBuilder<1024> Message;
 	Message << "TargetReferencedOnly: References removed from package " << PackageName;
@@ -467,7 +467,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	TargetAssets.Reserve(ExtraDependenciesForUsedInGame.Num());
 	for (FName TargetPackageName : ExtraDependenciesForUsedInGame)
 	{
-		TOptional<FAssetData> TargetAsset = GetPackageAsset(*COTFS.AssetRegistry, TargetPackageName);
+		TOptional<FAssetData> TargetAsset = GetPackageAsset(*Cooker.AssetRegistry, TargetPackageName);
 		TargetAssets.Emplace(TargetAsset ? GetAssetFullName(*TargetAsset) :
 			FString::Printf(TEXT("/Script/CoreUObject.Package'%s'"), *TargetPackageName.ToString()),
 			TargetPackageName);
@@ -621,7 +621,7 @@ void FSaveCookedPackageContext::DebugAnalyzeDependencies()
 	UE_LOGF(LogCook, Display, "%ls", *Message);
 }
 
-const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason)
+const TCHAR* LexToString(EIncrementallyModifiedReason Reason)
 {
 	static_assert(static_cast<int>(EIncrementallyModifiedReason::Count) == 8);
 	switch (Reason)

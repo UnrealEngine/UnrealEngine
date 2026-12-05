@@ -4,10 +4,10 @@
 
 #include "CompactBinaryTCP.h"
 #include "Containers/Array.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
 #include "Cooker/PackageResultsMessage.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/CriticalSection.h"
 #include "IPAddress.h"
 #include "Misc/Guid.h"
@@ -40,7 +40,7 @@ namespace UE::Cook
 class FCookWorkerClient
 {
 public:
-	FCookWorkerClient(UCookOnTheFlyServer& COTFS);
+	FCookWorkerClient(FCookDirector& Cooker);
 	~FCookWorkerClient();
 
 	/** Blocking operation: open the socket to the Coordinator, send the Connected message, receive the setup message. */
@@ -53,7 +53,7 @@ public:
 	bool IsDisconnectComplete() const;
 
 	/** Reads the cookmode that was sent from the Coordinator. */
-	ECookMode::Type GetCoordinatorCookMode() const { return CoordinatorCookMode; }
+	ECookMode GetCoordinatorCookMode() const { return CoordinatorCookMode; }
 	/** Reads the OrderedSessionPlatforms received from the Coordinator. */
 	const TArray<ITargetPlatform*>& GetTargetPlatforms() const;
 	/** Consumes the initialization settings from the Coordinator. Only available during initialization. */
@@ -193,14 +193,14 @@ private:
 	UE::CompactBinaryTCP::FSendBuffer SendBuffer;
 	UE::CompactBinaryTCP::FReceiveBuffer ReceiveBuffer;
 	FString CoordinatorURI;
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FSocket* ServerSocket = nullptr;
 	double ConnectStartTimeSeconds = 0.;
 	double NextTickCollectorsTimeSeconds = 0.;
 	double LastTimeOfCompleteSocketStatusSeconds = 0.;
 	double LastTimeOfWarningOfSocketStatusSeconds = 0.;
 	EConnectStatus ConnectStatus = EConnectStatus::Uninitialized;
-	ECookMode::Type CoordinatorCookMode = ECookMode::CookByTheBook;
+	ECookMode CoordinatorCookMode = ECookMode::CookByTheBook;
 	bool bHasRunFinished = false;
 
 	// Variables Read/Write only within PendingResultsLock

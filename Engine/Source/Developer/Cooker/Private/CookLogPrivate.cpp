@@ -110,7 +110,7 @@ constexpr int64 StructuredLogNoTimeTicks = 0;
 class FLogHandler : public FOutputDevice, public ILogHandler
 {
 public:
-	explicit FLogHandler(UCookOnTheFlyServer& InCOTFS);
+	explicit FLogHandler(FCookDirector& InCooker);
 	virtual ~FLogHandler();
 
 	virtual void ReplayLogsFromIncrementallySkipped(FName PackageName,
@@ -154,7 +154,7 @@ private:
 	void PruneReplay();
 
 private:
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	bool bRegistered = false;
 
 	FCriticalSection QueuedLogsForIncrementalCookLock;
@@ -166,8 +166,8 @@ private:
 	TArray<FUniqueLogTemplate> TemplateTable;
 };
 
-FLogHandler::FLogHandler(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FLogHandler::FLogHandler(FCookDirector& InCooker)
+	: Cooker(InCooker)
 {
 	check(!bRegistered);
 	check(GLog);
@@ -225,7 +225,7 @@ void FLogHandler::ReplayLogsFromIncrementallySkipped(FName PackageName,
 	// CookRequestCluster traversal. We rely on that, and do not report whether messages from CookWorkers
 	// came from a replay or an active log, we always assume they came from active logs. So we currently forbid
 	// replay on CookWorkers.
-	check(!COTFS.CookWorkerClient);
+	check(!Cooker.CookWorkerClient);
 
 	if (LogMessages.IsEmpty())
 	{
@@ -514,11 +514,11 @@ template <UE::CCharType CharType>
 void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, TStringView<CharType> FormatMessage,
 	ELogVerbosity::Type Verbosity)
 {
-	if (COTFS.CookWorkerClient)
+	if (Cooker.CookWorkerClient)
 	{
-		COTFS.CookWorkerClient->ReportLogMessage(LogData);
+		Cooker.CookWorkerClient->ReportLogMessage(LogData);
 	}
-	else if (COTFS.Coordinator)
+	else if (Cooker.Coordinator)
 	{
 		if (FormatMessage.StartsWith(LITERAL(CharType, "[CookWorker")))
 		{
@@ -543,7 +543,7 @@ static FName GetPackageForIncrementalCookLog()
 {
 	using namespace PackageAccessTracking_Private;
 	const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
-	if (!AccumulatedData || AccumulatedData->CookResultProjection == UE::Cook::ResultProjection::None)
+	if (!AccumulatedData || AccumulatedData->CookResultProjection == ResultProjection::None)
 	{
 		return NAME_None;
 	}
@@ -583,7 +583,7 @@ static void ClearTimeForStorage(FReplicatedLogData& LogData)
 }
 #endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 
-void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& LogData,
+void FLogHandler::RecordLogForIncrementalCook(FReplicatedLogData&& LogData,
 	ELogVerbosity::Type LogVerbosity)
 {
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
@@ -613,14 +613,14 @@ void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& Log
 
 void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePackage, FReplicatedLogData&& LogData)
 {
-	if (!COTFS.IsInSession())
+	if (!Cooker.IsInSession())
 	{
 		// It's illegal to call GetSessionPlatforms below before the cook session has started.
 		// We don't need to record errors before session started for incremental cook, because they come from startup
 		// packages and will be replayed on every cook anyway without our intervention.
 		return;
 	}
-	FPackageData* PackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(ActivePackage);
+	FPackageData* PackageData = Cooker.PackageDatas->TryAddPackageDataByPackageName(ActivePackage);
 	if (!PackageData)
 	{
 		return;
@@ -628,7 +628,7 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 
 	// We want to avoid wasting memory for packages if they have already saved, which we can do because we will not
 	// have an opportunity to save the data for them anyway so it causes no change in behavior.
-	if (PackageData->HasAllCommittedPlatforms(COTFS.PlatformManager->GetSessionPlatforms()))
+	if (PackageData->HasAllCommittedPlatforms(Cooker.PlatformManager->GetSessionPlatforms()))
 	{
 		return;
 	}
@@ -639,11 +639,11 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 
 bool FLogHandler::IsPackageCommitted(FName PackageName, const ITargetPlatform* TargetPlatform)
 {
-	if (!COTFS.IsInSession() || !COTFS.PackageDatas)
+	if (!Cooker.IsInSession() || !Cooker.PackageDatas)
 	{
 		return false;
 	}
-	FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 	if (!PackageData)
 	{
 		return false;
@@ -652,12 +652,12 @@ bool FLogHandler::IsPackageCommitted(FName PackageName, const ITargetPlatform* T
 	{
 		return PackageData->HasAllCommittedPlatforms(TArrayView<const ITargetPlatform* const>(&TargetPlatform, 1));
 	}
-	return PackageData->HasAllCommittedPlatforms(COTFS.PlatformManager->GetSessionPlatforms());
+	return PackageData->HasAllCommittedPlatforms(Cooker.PlatformManager->GetSessionPlatforms());
 }
 
-ILogHandler* CreateLogHandler(UCookOnTheFlyServer& COTFS)
+ILogHandler* CreateLogHandler(FCookDirector& Cooker)
 {
-	return new FLogHandler(COTFS);
+	return new FLogHandler(Cooker);
 }
 
 } // namespace UE::Cook

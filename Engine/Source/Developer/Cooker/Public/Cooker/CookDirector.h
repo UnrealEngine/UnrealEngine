@@ -26,13 +26,10 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 
-#include "CookOnTheFlyServer.generated.h"
-
 #define UE_API COOKER_API
 
 class FAssetRegistryGenerator;
 class FAsyncIODelete;
-class FDiffModeCookServerUtils;
 class FDiffPackageWriter;
 class FIncrementalValidatePackageWriter;
 class FJsonObject;
@@ -54,7 +51,8 @@ struct FCookImportsChecker;
 struct FGenericMemoryStats;
 struct FResourceSizeEx;
 
-
+namespace UE::Cook
+{
 enum class ECookInitializationFlags
 {
 	None =										0x00000000, // No flags
@@ -117,43 +115,36 @@ enum class ECookListOptions
 };
 ENUM_CLASS_FLAGS(ECookListOptions);
 
-UENUM()
-namespace ECookMode
+enum class ECookMode : int
 {
-	enum Type : int
-	{
-		/** Run a server that network machines connect to; cook and return the packages they request. */
-		CookOnTheFly,
-		/** Cook all requested packages and their transitive dependencies and exit. */
-		CookByTheBook,
-		/** Commandlet helper for a separate coordinator process. Coordinator might be in any of the other modes. */
-		CookWorker,
-	};
-}
-inline bool IsCookByTheBookMode(ECookMode::Type CookMode)
+	/** Run a server that network machines connect to; cook and return the packages they request. */
+	CookOnTheFly,
+	/** Cook all requested packages and their transitive dependencies and exit. */
+	CookByTheBook,
+	/** Commandlet helper for a separate coordinator process. Coordinator might be in any of the other modes. */
+	CookWorker,
+};
+inline bool IsCookByTheBookMode(ECookMode CookMode)
 {
 	return CookMode == ECookMode::CookByTheBook;
 }
-inline bool IsCookOnTheFlyMode(ECookMode::Type CookMode)
+inline bool IsCookOnTheFlyMode(ECookMode CookMode)
 {
 	return CookMode == ECookMode::CookOnTheFly;
 }
-inline bool IsCookWorkerMode(ECookMode::Type CookMode)
+inline bool IsCookWorkerMode(ECookMode CookMode)
 {
 	return CookMode == ECookMode::CookWorker;
 }
 
-UENUM()
-enum class ECookTickFlags : uint8
+enum class ETickFlags : uint8
 {
 	None =									0x00000000, /* no flags */
 	MarkupInUsePackages =					0x00000001, /** Markup packages for partial gc */
 	HideProgressDisplay =					0x00000002, /** Hides the progress report */
 };
-ENUM_CLASS_FLAGS(ECookTickFlags);
+ENUM_CLASS_FLAGS(ETickFlags);
 
-namespace UE::Cook
-{
 /** MPCook Behavior set from config/commandline that decides where generatedpackages should be assigned. */
 enum class EMPCookGeneratorSplit : uint8
 {
@@ -163,76 +154,67 @@ enum class EMPCookGeneratorSplit : uint8
 	NoneOnSameWorker,
 };
 
-} // namespace UE::Cook
-
-namespace UE::Cook
-{
-	class FAssetRegistryMPCollector;
-	class FBaseGameAssetRegistry;
-	class FBuildDefinitions;
-	class FCookCoordinator;
-	class FCookServerAccess;
-	class FCookGCDiagnosticContext;
-	class FCookSandbox;
-	class FCookWorkerClient;
-	class FCookWorkerServer;
-	class FIncrementallyModifiedDiagnostics;
-	class FGlobalCookArtifact;
-	class FLogHandler;
-	class FPackagePreloader;
-	class FPackageWriterMPCollector;
-	class FRequestCluster;
-	class FRequestQueue;
-	class FRuntimeDependencyCache;
-	class FSaveCookedPackageContext;
-	class FSoftGCHistory;
-	class FStallDetector;
-	class FValidationCookArtifact;
-	class FWorkerRequestsLocal;
-	class FWorkerRequestsRemote;
-	class ICookOnTheFlyRequestManager;
-	class ICookOnTheFlyNetworkServer;
-	class ILogHandler;
-	class IWorkerRequests;
-	enum class ECachedCookedPlatformDataEvent : uint8;
-	enum class ECookPhase : uint8;
-	enum class EDiscoveredEdgeType : uint8;
-	enum class EPackageState : uint8;
-	enum class EPollStatus : uint8;
-	enum class EReachability : uint8;
-	enum class EStartCookByTheBookCheckPoint : uint8;
-	enum class EStateChangeReason : uint8;
-	enum class ESuppressCookReason : uint8;
-	enum class ESendFlags : uint8;
-	enum class EUrgency : uint8;
-	struct FBeginCookConfigSettings;
-	struct FCachedObjectInOuter;
-	struct FConstructPackageData;
-	struct FCookByTheBookOptions;
-	struct FCookOnTheFlyOptions;
-	struct FCookerTimer;
-	struct FCookGenerationInfo;
-	struct FCookSavePackageContext;
-	struct FDiscoveredPlatformSet;
-	struct FGenerationHelper;
-	struct FIncrementalCookAttachments;
-	struct FInitializeConfigSettings;
-	struct FPackageData;
-	struct FPackageDatas;
-	struct FPackagePlatformData;
-	struct FPackageTracker;
-	struct FPendingCookedPlatformData;
-	struct FPlatformManager;
-	struct FScopeFindCookReferences;
-	struct FTickStackData;
-}
-namespace UE::Cook::Private
-{
-	class FRegisteredCookPackageSplitter;
-}
-
-namespace UE::Cook
-{
+// Cooker internals forward declares
+class FAssetRegistryMPCollector;
+class FBaseGameAssetRegistry;
+class FBuildDefinitions;
+class FCookCoordinator;
+class FCookInternalsAccess;
+class FCookGCDiagnosticContext;
+class FCookSandbox;
+class FCookWorkerClient;
+class FCookWorkerServer;
+class FDiffModeUtils;
+class FIncrementallyModifiedDiagnostics;
+class FGlobalCookArtifact;
+class FLogHandler;
+class FPackagePreloader;
+class FPackageWriterMPCollector;
+class FRequestCluster;
+class FRequestQueue;
+class FRuntimeDependencyCache;
+class FSaveCookedPackageContext;
+class FSoftGCHistory;
+class FStallDetector;
+class FValidationCookArtifact;
+class FWorkerRequestsLocal;
+class FWorkerRequestsRemote;
+class ICookOnTheFlyRequestManager;
+class ICookOnTheFlyNetworkServer;
+class ILogHandler;
+class IWorkerRequests;
+enum class ECachedCookedPlatformDataEvent : uint8;
+enum class ECookPhase : uint8;
+enum class EDiscoveredEdgeType : uint8;
+enum class EPackageState : uint8;
+enum class EPollStatus : uint8;
+enum class EReachability : uint8;
+enum class EStartCookByTheBookCheckPoint : uint8;
+enum class EStateChangeReason : uint8;
+enum class ESuppressCookReason : uint8;
+enum class ESendFlags : uint8;
+enum class EUrgency : uint8;
+namespace Private { class FRegisteredCookPackageSplitter; }
+struct FBeginCookConfigSettings;
+struct FCachedObjectInOuter;
+struct FConstructPackageData;
+struct FCookByTheBookOptions;
+struct FCookOnTheFlyOptions;
+struct FCookerTimer;
+struct FCookGenerationInfo;
+struct FCookSavePackageContext;
+struct FDiscoveredPlatformSet;
+struct FGenerationHelper;
+struct FIncrementalCookAttachments;
+struct FInitializeConfigSettings;
+struct FPackageData;
+struct FPackageDatas;
+struct FPackagePlatformData;
+struct FPackageTracker;
+struct FPendingCookedPlatformData;
+struct FPlatformManager;
+struct FScopeFindCookReferences;
+struct FTickStackData;
 
 struct FStatHistoryInt
 {
@@ -247,18 +229,25 @@ private:
 	int64 Maximum = 0;
 };
 
-}
-class UCookOnTheFlyServer : public UE::Cook::ICookInfo,
+/**
+ * The class that directs the cook. It determines which packages should be cooked and runs their load/transform/save
+ * operations. It caches data and orders cook operations to attempt to optimize performance, and it supports several
+ * modes of operation. It uses many subsystems to manage the searching, caching, and cook operations.
+ *
+ * One supported mode of operation is MultiProcess Cook. In that case, each CookWorker process has its own FCookDirector,
+ * which communicates with the FCookDirector on the CookCoordinator process.
+ */
+class FCookDirector : public ICookInfo,
 	public UE::PackageWriter::Private::ICookerInterface
 {
 public:
-	UE_API explicit UCookOnTheFlyServer(UE::Cook::ICookHost& InHost, UE::Cook::FCookEnvironment InEnvironment = {});
+	UE_API explicit FCookDirector(ICookHost& InHost, FCookEnvironment InEnvironment = {});
 
 private:
-	UE::Cook::ICookHost& Host;
-	UE::Cook::FCookEnvironment Environment;
+	ICookHost& Host;
+	FCookEnvironment Environment;
 
-	using FPollFunction = TUniqueFunction<void(UE::Cook::FTickStackData&)>;
+	using FPollFunction = TUniqueFunction<void(FTickStackData&)>;
 	/**
 	 * Wrapper around a function for cooker tasks that need to be ticked on a schedule.
 	 * Includes data to support calling it on a schedule or triggering it manually.
@@ -272,12 +261,12 @@ private:
 
 	public:
 		/** Trigger the pollable to execute on the next PumpPollables */
-		UE_API void Trigger(UCookOnTheFlyServer& COTFS);
+		UE_API void Trigger(FCookDirector& Cooker);
 		/**
 		 * Run the pollable's callback function now. Note this means running it outside of its normal location which is not valid for all pollables.
 		 * PumpPollables is not thread safe, so this must be called on the scheduler thread.
 		 */
-		void RunNow(UCookOnTheFlyServer& COTFS);
+		void RunNow(FCookDirector& Cooker);
 
 	public:
 		const TCHAR* DebugName = TEXT("");
@@ -289,11 +278,11 @@ private:
 
 	public: // To be called only by PumpPollables
 		/** Run the pollable's callback function, from PumpPollables. Calculate the new time and store it in the output. */
-		void RunDuringPump(UE::Cook::FTickStackData& StackData, double& OutNewCurrentTime, double& OutNextTimeSeconds);
+		void RunDuringPump(FTickStackData& StackData, double& OutNewCurrentTime, double& OutNextTimeSeconds);
 		/** Update the position of this in the Pollables queue, called from Trigger or for a deferred Trigger. */
-		void TriggerInternal(UCookOnTheFlyServer& COTFS);
+		void TriggerInternal(FCookDirector& Cooker);
 		/** Update the position of this in the Pollables queue, called from RunNow or for a deferred RunNow. */
-		void RunNowInternal(UCookOnTheFlyServer& COTFS, double LastTimeRun);
+		void RunNowInternal(FCookDirector& Cooker, double LastTimeRun);
 	};
 	/** A key/value pair for storing Pollables in a priority queue, keyed by next call time. */
 	struct FPollableQueueKey
@@ -323,23 +312,23 @@ private:
 	TUniquePtr<FCookOnTheFlyServerInterface> CookOnTheFlyServerInterface;
 
 	/** Current cook mode the cook on the fly server is running in */
-	ECookMode::Type CurrentCookMode = ECookMode::CookOnTheFly;
+	ECookMode CurrentCookMode = ECookMode::CookOnTheFly;
 	/** CookMode of the Cook Coordinator, equal to CurrentCookMode if not a CookWorker, otherwise equal to Coordinator's CurrentCookMode */
-	ECookMode::Type CoordinatorCookMode = ECookMode::CookOnTheFly;
+	ECookMode CoordinatorCookMode = ECookMode::CookOnTheFly;
 	/** Directory to output to instead of the default should be empty in the case of DLC cooking */
 	FString OutputDirectoryOverride;
 
-	TUniquePtr<UE::Cook::FCookByTheBookOptions> CookByTheBookOptions;
-	TUniquePtr<UE::Cook::FPlatformManager> PlatformManager;
+	TUniquePtr<FCookByTheBookOptions> CookByTheBookOptions;
+	TUniquePtr<FPlatformManager> PlatformManager;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Cook on the fly options
 
-	TUniquePtr<UE::Cook::FCookOnTheFlyOptions> CookOnTheFlyOptions;
+	TUniquePtr<FCookOnTheFlyOptions> CookOnTheFlyOptions;
 	/** Cook on the fly server uses the NetworkFileServer */
 	TArray<class INetworkFileServer*> NetworkFileServers;
-	TUniquePtr<UE::Cook::ICookOnTheFlyRequestManager> CookOnTheFlyRequestManager;
-	TSharedPtr<UE::Cook::ICookOnTheFlyNetworkServer> CookOnTheFlyNetworkServer;
+	TUniquePtr<ICookOnTheFlyRequestManager> CookOnTheFlyRequestManager;
+	TSharedPtr<ICookOnTheFlyNetworkServer> CookOnTheFlyNetworkServer;
 
 	//////////////////////////////////////////////////////////////////////////
 	// General cook options
@@ -376,7 +365,7 @@ private:
 	int32 SoftGCDenominator = 10;
 	float SoftGCTimeFractionBudget = 0.05f;
 	float SoftGCMinimumPeriodSeconds = 30.f;
-	TUniquePtr<UE::Cook::FSoftGCHistory> SoftGCHistory;
+	TUniquePtr<FSoftGCHistory> SoftGCHistory;
 	bool bUseSoftGC = false;
 	bool bWarnedExceededMaxMemoryWithinGCCooldown = false;
 	bool bGarbageCollectTypeSoft = false;
@@ -408,7 +397,7 @@ private:
 	int32 LoadBatchSize;
 
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::None;
-	TUniquePtr<UE::Cook::FCookSandbox> SandboxFile;
+	TUniquePtr<FCookSandbox> SandboxFile;
 	FString SandboxFileOutputDirectory;
 	TUniquePtr<FAsyncIODelete> AsyncIODelete; // Helper for deleting the old cook directory asynchronously
 
@@ -426,7 +415,7 @@ private:
 	/** List of additional plugin directories to remap into the sandbox as needed */
 	TArray<TSharedRef<IPlugin> > PluginsToRemap;
 
-	TMultiMap<UClass*, UE::Cook::Private::FRegisteredCookPackageSplitter*> RegisteredSplitDataClasses;
+	TMultiMap<UClass*, Private::FRegisteredCookPackageSplitter*> RegisteredSplitDataClasses;
 
 	/**
 	 * In DLCPluginOnly cooks, maps packages in the plugin to the generators outside of the plugin that they need, as
@@ -444,7 +433,7 @@ private:
 	/** Cached copy of asset registry */
 	IAssetRegistry* AssetRegistry = nullptr;
 
-	void OnRequestClusterCompleted(const UE::Cook::FRequestCluster& RequestCluster);
+	void OnRequestClusterCompleted(const FRequestCluster& RequestCluster);
 
 	/* Initializing Platforms must be done on the tickloop thread; Platform data is read only on other threads */
 	void AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform* TargetPlatform);
@@ -458,10 +447,10 @@ private:
 	void TickNetwork();
 
 	/** Tick the cook for the current cook mode: request, load, save, finish. */
-	void TickMainCookLoop(UE::Cook::FTickStackData& StackData);
+	void TickMainCookLoop(FTickStackData& StackData);
 
 	/** Execute operations that need to be done after each Scheduler task, such as checking for new external requests. */
-	void TickCookStatus(UE::Cook::FTickStackData& StackData);
+	void TickCookStatus(FTickStackData& StackData);
 	void SetSaveBusy(bool bInSaveBusy, int32 NumAsyncWorkRetired);
 	void SetLoadBusy(bool bInLoadBusy);
 	enum class EIdleStatus
@@ -470,8 +459,8 @@ private:
 		Idle,
 		Done
 	};
-	void SetIdleStatus(UE::Cook::FTickStackData& StackData, EIdleStatus InStatus);
-	void UpdateDisplay(UE::Cook::FTickStackData& StackData, bool bForceDisplay);
+	void SetIdleStatus(FTickStackData& StackData, EIdleStatus InStatus);
+	void UpdateDisplay(FTickStackData& StackData, bool bForceDisplay);
 	FString GetCookSettingsForMemoryLogText() const;
 	enum class ECookAction
 	{
@@ -488,51 +477,51 @@ private:
 		YieldTick,		// Progress is blocked by an async result. Temporarily exit TickMainCookLoop.
 	};
 	/** Inspect all tasks the scheduler could do and return which one it should do. */
-	ECookAction DecideNextCookAction(UE::Cook::FTickStackData& StackData);
-	/** How many packages are assigned to the CookOnTheFlyServer for saving/loading? Returns 0 if the current process is not a CookCoordinator. */
+	ECookAction DecideNextCookAction(FTickStackData& StackData);
+	/** How many packages are assigned to the CookDirector for saving/loading? Returns 0 if the current process is not a CookCoordinator. */
 	int32 NumMultiprocessLocalWorkerAssignments() const;
 	/** Execute any existing external callbacks and push any existing external cook requests into new RequestClusters. */
-	void PumpExternalRequests(const UE::Cook::FCookerTimer& CookerTimer);
+	void PumpExternalRequests(const FCookerTimer& CookerTimer);
 	/** Send the PackageData back to request state to create a request cluster, if it has not yet been explored. */
-	bool TryCreateRequestCluster(UE::Cook::FPackageData& PackageData);
+	bool TryCreateRequestCluster(FPackageData& PackageData);
 	/** Inspect the next package in the RequestQueue and push it on to its next state. Report the number of PackageDatas that were pushed to load. */
-	void PumpRequests(UE::Cook::FTickStackData& StackData, int32& OutNumPushed);
+	void PumpRequests(FTickStackData& StackData, int32& OutNumPushed);
 	/**
 	 * Assign the requests found in PumpRequests; either pushing them to ReadyRequests if SingleProcess Cook or
 	 * to CookWorkers if MultiProcess. Input Requests have been sorted by leaf to root load order.
 	 */
-	void AssignRequests(TArrayView<UE::Cook::FPackageData*> Requests, UE::Cook::FRequestQueue& RequestQueue,
-		TMap<UE::Cook::FPackageData*, TArray<UE::Cook::FPackageData*>>&& RequestGraph);
+	void AssignRequests(TArrayView<FPackageData*> Requests, FRequestQueue& RequestQueue,
+		TMap<FPackageData*, TArray<FPackageData*>>&& RequestGraph);
 	/**
 	 * Multiprocess cook: Notify the CookCoordinator that a package it assigned to a worker was demoted
 	 * due to e.g. cancelled cook and should be removed from the CookWorker.
 	 */
-	void NotifyRemovedFromWorker(UE::Cook::FPackageData& PackageData);
+	void NotifyRemovedFromWorker(FPackageData& PackageData);
 
 	/** Load packages in the LoadQueue until it's time to break. Report the number of loads that were pushed to save. */
-	void PumpLoads(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
+	void PumpLoads(FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy);
 
 	/**
 	 * Load the given PackageData that was in the load queue and send it on to its next state.
 	 * Report the number of PackageDatas that were pushed to save (0 or 1)
 	 */
-	void LoadPackageInQueue(UE::Cook::FPackageData& PackageData, uint32& ResultFlags, int32& OutNumPushed);
+	void LoadPackageInQueue(FPackageData& PackageData, uint32& ResultFlags, int32& OutNumPushed);
 	/** Mark that the given PackageData failed to load and return it to idle. */
-	void RejectPackageToLoad(UE::Cook::FPackageData& PackageData, UE::Cook::ESuppressCookReason Reason);
+	void RejectPackageToLoad(FPackageData& PackageData, ESuppressCookReason Reason);
 
 	/**
 	 * Try to save all packages in the SaveQueue until it's time to break.
 	 * Report the number of requests that were completed (either skipped or successfully saved or failed to save)
 	 */
-	void PumpSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+	void PumpSaves(FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
 		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
-	void PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+	void PumpRuntimeSaves(FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
 		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
-	void PumpBuildDependencySaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
+	void PumpBuildDependencySaves(FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed,
 		bool& bOutBusy, int32& OutNumAsyncWorkRetired);
 
 	/** Find all packages that are build dependencies and request them for cook. */
-	void KickBuildDependencies(UE::Cook::FTickStackData& StackData);
+	void KickBuildDependencies(FTickStackData& StackData);
 
 	/**
 	 * Send a fence to CookWorkers, and record its number for use by PumpPhaseTransitionFence. Noop if not
@@ -553,26 +542,26 @@ private:
 	 * @param EdgeType		Is the reference a guessed edge from e.g. AssetRegistry or a confirmed edge from e.g.
 	 *                      SavePackage? @see UE::Cook::EDiscoveredEdgeType.
 	 */
-	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
-		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EDiscoveredEdgeType EdgeType,
-		UE::Cook::EUrgency Urgency, UE::Cook::FGenerationHelper* ParentGenerationHelper = nullptr);
-	void QueueDiscoveredPackage(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
-		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EDiscoveredEdgeType EdgeType);
-	void QueueDiscoveredPackageOnCoordinator(UE::Cook::FPackageData& PackageData, UE::Cook::FInstigator&& Instigator,
-		UE::Cook::FDiscoveredPlatformSet&& ReachablePlatforms, UE::Cook::EUrgency Urgency);
+	void QueueDiscoveredPackage(FPackageData& PackageData, FInstigator&& Instigator,
+		FDiscoveredPlatformSet&& ReachablePlatforms, EDiscoveredEdgeType EdgeType,
+		EUrgency Urgency, FGenerationHelper* ParentGenerationHelper = nullptr);
+	void QueueDiscoveredPackage(FPackageData& PackageData, FInstigator&& Instigator,
+		FDiscoveredPlatformSet&& ReachablePlatforms, EDiscoveredEdgeType EdgeType);
+	void QueueDiscoveredPackageOnCoordinator(FPackageData& PackageData, FInstigator&& Instigator,
+		FDiscoveredPlatformSet&& ReachablePlatforms, EUrgency Urgency);
 
 	/** Called when a package is cancelled and returned to idle. Notifies CookCoordinator when on a CookWorker. */
-	void DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
+	void DemoteToIdle(FPackageData& PackageData, ESendFlags SendFlags, ESuppressCookReason Reason);
 	/**
 	 * Called when a package is sent back to requestcluster for a change in request data. Notifies CookCoordinator when
 	 * on a CookWorker.
 	 */
-	void DemoteToRequest(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
+	void DemoteToRequest(FPackageData& PackageData, ESendFlags SendFlags, ESuppressCookReason Reason);
 	/** Called when a package completes its save and returns to idle. Notifies the CookCoordinator when on a CookWorker. */
-	void PromoteToSaveComplete(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags);
+	void PromoteToSaveComplete(FPackageData& PackageData, ESendFlags SendFlags);
 
 	/**
-	 * Remove all request data about the given platform from any data in the CookOnTheFlyServer.
+	 * Remove all request data about the given platform from any data in the CookDirector.
 	 * Called when a platform is removed from the list of session platforms e.g. because it has not been recently
 	 * used by CookOnTheFly. Does not modify Cooked platforms.
 	 */
@@ -582,13 +571,13 @@ private:
 	void OnPlatformAddedToSession(const ITargetPlatform* TargetPlatform);
 
 	void InitializePollables();
-	void PumpPollables(UE::Cook::FTickStackData& StackData, bool bIsIdle);
+	void PumpPollables(FTickStackData& StackData, bool bIsIdle);
 	TRefCountPtr<FPollable> CreatePollableLLM();
 	TRefCountPtr<FPollable> CreatePollableLLM_UMR();
 	TRefCountPtr<FPollable> CreatePollableTriggerGC();
-	void PollGarbageCollection(UE::Cook::FTickStackData& StackData);
-	void PollQueuedCancel(UE::Cook::FTickStackData& StackData);
-	void WaitForAsync(UE::Cook::FTickStackData& StackData);
+	void PollGarbageCollection(FTickStackData& StackData);
+	void PollQueuedCancel(FTickStackData& StackData);
+	void WaitForAsync(FTickStackData& StackData);
 
 public:
 
@@ -651,22 +640,22 @@ public:
 		TArray<ITargetPlatform*> TargetPlatforms;
 	};
 
-	UE_API virtual ~UCookOnTheFlyServer();
+	UE_API virtual ~FCookDirector();
 
-	ECookMode::Type GetCookMode() const { return CurrentCookMode; }
+	ECookMode GetCookMode() const { return CurrentCookMode; }
 	ECookInitializationFlags GetCookFlags() const { return CookFlags; }
 
 	// ICookInfo interface
-	UE_API virtual UE::Cook::FInstigator GetInstigator(FName PackageName) const override;
-	UE_API virtual TArray<UE::Cook::FInstigator> GetInstigatorChain(FName PackageName) const override;
-	UE_API virtual UE::Cook::ECookType GetCookType() const override;
-	UE_API virtual UE::Cook::ERequiredReachability GetRequiredReachability() const override;
-	UE_API virtual UE::Cook::ECookingDLC GetCookingDLC() const override;
+	UE_API virtual FInstigator GetInstigator(FName PackageName) const override;
+	UE_API virtual TArray<FInstigator> GetInstigatorChain(FName PackageName) const override;
+	UE_API virtual ECookType GetCookType() const override;
+	UE_API virtual ERequiredReachability GetRequiredReachability() const override;
+	UE_API virtual ECookingDLC GetCookingDLC() const override;
 	UE_API virtual FString GetDLCName() const override;
 	UE_API virtual FString GetBasedOnReleaseVersion() const override;
 	UE_API virtual FString GetCreateReleaseVersion() const override;
-	UE_API virtual UE::Cook::EProcessType GetProcessType() const override;
-	UE_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() const override;
+	UE_API virtual EProcessType GetProcessType() const override;
+	UE_API virtual ECookValidationOptions GetCookValidationOptions() const override;
 	UE_API virtual bool IsIncremental() const override;
 	UE_API virtual TArray<const ITargetPlatform*> GetSessionPlatforms() const override;
 	UE_API virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) const override;
@@ -674,11 +663,11 @@ public:
 	UE_API virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const override;
 	UE_API virtual ICookedPackageWriter::FCookCapabilities GetCookCapabilities(const ITargetPlatform* TargetPlatform) const override;
 
-	UE_API virtual void RegisterCollector(UE::Cook::IMPCollector* Collector,
-		UE::Cook::EProcessType ProcessType = UE::Cook::EProcessType::AllMPCook) override;
-	UE_API virtual void UnregisterCollector(UE::Cook::IMPCollector* Collector) override;
-	UE_API virtual void RegisterArtifact(UE::Cook::ICookArtifact* Artifact) override;
-	UE_API virtual void UnregisterArtifact(UE::Cook::ICookArtifact* Artifact) override;
+	UE_API virtual void RegisterCollector(IMPCollector* Collector,
+		EProcessType ProcessType = EProcessType::AllMPCook) override;
+	UE_API virtual void UnregisterCollector(IMPCollector* Collector) override;
+	UE_API virtual void RegisterArtifact(ICookArtifact* Artifact) override;
+	UE_API virtual void UnregisterArtifact(ICookArtifact* Artifact) override;
 
 	UE_API virtual void GetCulturesToCook(TArray<FString>& OutCulturesToCook) const override;
 	// End ICookInfo interface
@@ -687,12 +676,12 @@ public:
 	UE_API virtual EPackageWriterResult CookerBeginCacheForCookedPlatformData(
 		UE::PackageWriter::Private::FBeginCacheForCookedPlatformDataInfo& Info) override;
 	UE_API virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
-		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
+		const TRefCountPtr<IDeterminismHelper>& DeterminismHelper) override;
 	UE_API virtual bool IsDeterminismDebug() const override;
 	UE_API virtual void WriteFileOnCoordinator(const UE::PackageWriter::Private::FWriteFileData& FileData,
 		FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
 		IPackageWriter::EWriteOptions WriteOptions) override;
-	UE_API virtual UE::Cook::ICookSandbox* GetCookSandbox() override;
+	UE_API virtual ICookSandbox* GetCookSandbox() override;
 	UE_API virtual bool InternalTryReadClassesOfExportsInUnloadedPackage(FName PackageName,
 		TMap<FString, FString>& OutObjectPathToClassPath) const override;
 	// End UE::PackageWriter::Private::ICookerInterface
@@ -704,7 +693,7 @@ public:
 	UE_API void DumpStats();
 
 	/** Initialize *this so that either CookOnTheFly or CookByTheBook can be started and ticked */
-	UE_API void Initialize( ECookMode::Type DesiredCookMode, ECookInitializationFlags InCookInitializationFlags,
+	UE_API void Initialize( ECookMode DesiredCookMode, ECookInitializationFlags InCookInitializationFlags,
 		const FString& OutputDirectoryOverride = FString() );
 
 	/**
@@ -734,7 +723,7 @@ public:
 	/** Cancel the currently running cook by the book (needs to be called from the game thread) */
 	UE_API void CancelCookByTheBook();
 
-	/** Connect to the CookCoordinator host, Initialize this UCOTFS, and start the CookWorker session */
+	/** Connect to the CookCoordinator host, Initialize this FCookDirector, and start the CookWorker session */
 	UE_API bool TryInitializeCookWorker();
 
 	/** Log stats for the CookWorker; this is called before the connection to the coordinator is terminated. */
@@ -744,23 +733,23 @@ public:
 	UE_API void ShutdownCookAsCookWorker();
 
 	/**
-	 * Is the local CookOnTheFlyServer in a cook session in any CookMode?
+	 * Is the local CookDirector in a cook session in any CookMode?
 	 * Used to restrict operations when cooking and reduce cputime when not cooking.
 	 */
 	UE_API bool IsInSession() const;
-	/** Is the local CookOnTheFlyServer in a cook session in CookByTheBook Mode? */
+	/** Is the local CookDirector in a cook session in CookByTheBook Mode? */
 	UE_API bool IsCookByTheBookRunning() const;
 
 	/** Execute class-specific special case cook postloads and reference discovery on a given package. */
-	UE_API void PostLoadPackageFixup(UE::Cook::FPackageData& PackageData, UPackage* Package);
+	UE_API void PostLoadPackageFixup(FPackageData& PackageData, UPackage* Package);
 
 	/** Execute validation on a loaded source package. */
-	UE_API EDataValidationResult ValidateSourcePackage(UE::Cook::FPackageData& PackageData, UPackage* Package);
+	UE_API EDataValidationResult ValidateSourcePackage(FPackageData& PackageData, UPackage* Package);
 
 	/** Tick CBTB until it finishes or needs to yield. Should only be called when in CookByTheBook Mode. */
-	UE_API uint32 TickCookByTheBook(const float TimeSlice, ECookTickFlags TickFlags = ECookTickFlags::None);
+	UE_API uint32 TickCookByTheBook(const float TimeSlice, ETickFlags TickFlags = ETickFlags::None);
 	/** Tick COTF until it finishes or needs to yield. Should only be called when in CookOnTheFly Mode. */
-	UE_API uint32 TickCookOnTheFly(const float TimeSlice, ECookTickFlags TickFlags = ECookTickFlags::None);
+	UE_API uint32 TickCookOnTheFly(const float TimeSlice, ETickFlags TickFlags = ETickFlags::None);
 	/** Tick CookWorker until it finishes or needs to yield. Should only be called when in CookWorker Mode. */
 	UE_API uint32 TickCookWorker();
 	/** Log a list of all of the transitively requested packages. */
@@ -805,16 +794,16 @@ public:
 
 	UE_API uint32 NumConnections() const;
 
-	/** Is the local CookOnTheFlyServer initialized to run CookByTheBook (find all required packages and cook them)? */
+	/** Is the local CookDirector initialized to run CookByTheBook (find all required packages and cook them)? */
 	UE_API bool IsCookByTheBookMode() const;
 	/**
-	 * Is the CookCoordinator (local CookOnTheFlyServer for SPCook or MPCoordinator, or the remote MPCoordinator for a
+	 * Is the CookCoordinator (local CookDirector for SPCook or MPCoordinator, or the remote MPCoordinator for a
 	 * CookWorker) initialized to run CookByTheBook?
 	 */
 	UE_API bool IsCoordinatorCookByTheBook() const;
 
 	/**
-	 * Is the local CookOnTheFlyServer using ZenStore (cooked packages are stored in Zen's Cache storage rather
+	 * Is the local CookDirector using ZenStore (cooked packages are stored in Zen's Cache storage rather
 	 * than as loose files on disk)?
 	 */
 	UE_API bool IsUsingZenStore() const;
@@ -824,18 +813,18 @@ public:
 	UE_API bool IsUsingIoStore() const;
 
 	/**
-	 * Is the local CookOnTheFlyServer initialized to run CookOnTheFly (accept connections from game executables,
+	 * Is the local CookDirector initialized to run CookOnTheFly (accept connections from game executables,
 	 * cook what they ask for)?
 	 */
 	UE_API bool IsCookOnTheFlyMode() const;
 	/**
-	 * Is the CookCoordinator (local CookOnTheFlyServer for SPCook or MPCoordinator, or the remote MPCoordinator for a
+	 * Is the CookCoordinator (local CookDirector for SPCook or MPCoordinator, or the remote MPCoordinator for a
 	 * CookWorker) initialized to run CookOnTheFly?
 	 */
 	UE_API bool IsCoordinatorCookOnTheFly() const;
 
 	/**
-	 * Is the local CookOnTheFlyServer initialized to run as a CookWorker (connect to a Coordinator cooker cooking
+	 * Is the local CookDirector initialized to run as a CookWorker (connect to a Coordinator cooker cooking
 	 * CBTB or COTF, cook what it assigns to us)?
 	 */
 	UE_API bool IsCookWorkerMode() const;
@@ -849,7 +838,7 @@ public:
 	/** Returns the configured amount of idle time before forcing a GC */
 	UE_API double GetIdleTimeToGC() const;
 
-	UE_DEPRECATED(5.2, "UCookOnTheFlyServer now uses a more complicated private GC scheme; HasExceededMaxMemory is no longer used and returns false")
+	UE_DEPRECATED(5.2, "FCookDirector now uses a more complicated private GC scheme; HasExceededMaxMemory is no longer used and returns false")
 	bool HasExceededMaxMemory() { return false; }
 	UE_API void SetGarbageCollectType(uint32 ResultFlagsFromTick);
 	UE_API void ClearGarbageCollectType();
@@ -908,20 +897,20 @@ public:
 	UE_API void OnMachineResourcesChanged(int32 NumCores, int32 NumCoresIncludingHyperthreads);
 	UE_API void GetArtifactCookStats(FJsonObject& Stats) const;
 	/** Calls Function for the registered artifacts, in registration order. */
-	UE_API void ForEachArtifact(TFunctionRef<void(UE::Cook::ICookArtifact&)> Function) const;
+	UE_API void ForEachArtifact(TFunctionRef<void(ICookArtifact&)> Function) const;
 
 	/** Print detailed stats from the cook. */
 	UE_API void PrintDetailedCookStats();
 
-	/** Is the local CookOnTheFlyServer cooking a DLC plugin rather than a Project+Engine+EmbeddedPlugins? */
+	/** Is the local CookDirector cooking a DLC plugin rather than a Project+Engine+EmbeddedPlugins? */
 	UE_API bool IsCookingDLC() const;
 
-	/** Is the local CookOnTheFlyServer ONLY cooking a DLC plugin, ignoring all references outside the plugin path? */
+	/** Is the local CookDirector ONLY cooking a DLC plugin, ignoring all references outside the plugin path? */
 	UE_API bool IsCookingDLCPluginOnly() const;
 
 private:
 
-	UE::Cook::FInstigator GetInstigatorAny(FName PackageName, UE::Cook::EReachability Reachability) const;
+	FInstigator GetInstigatorAny(FName PackageName, EReachability Reachability) const;
 	bool PumpHasExceededMaxMemory(uint32& OutResultFlags);
 	/**
 	 * Called after each cooker garbage collection has finished purging. Frees the loader read buffers of packages
@@ -930,13 +919,13 @@ private:
 	void ReleaseMemoryAfterGarbageCollect();
 
 	/**
-	 * Is the local CookOnTheFlyServer initialized to run in CookOnTheFly AND using the legacy scheduling method
+	 * Is the local CookDirector initialized to run in CookOnTheFly AND using the legacy scheduling method
 	 * that predates COTF2?
 	 */
 	bool IsUsingLegacyCookOnTheFlyScheduling() const;
 
 	void BeginCookPackageWriters(FBeginCookContext& BeginContext);
-	void BeginCookCoordinator(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
+	void BeginCookCoordinator(FBeginCookContext& BeginContext, EStartCookByTheBookCheckPoint Checkpoint);
 	/**
 	 * Initialization for systems that persist across CookSessions but that are not available during Initialize.
 	 * We initialize these as late as possible: at the beginning of the first session, or for CookOnTheFly at the
@@ -989,7 +978,7 @@ private:
 		FCookImportsChecker& CookImportsChecker);
 
 	/** Collect all the files which need to be cooked for a cook by the book session */
-	void CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, UE::Cook::FInstigator>& Instigators,
+	void CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, FInstigator>& Instigators,
 		const TArray<FString>& CookMaps, const TArray<FString>& CookDirectories, 
 		const TArray<FString>& IniMapSections, ECookByTheBookOptions FilesToCookFlags,
 		const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
@@ -1008,11 +997,11 @@ private:
 		= TArrayView<const FString>()) const;
 
 	/** AddFileToCook add file to cook list */
-	void AddFileToCook( TArray<FName>& InOutFilesToCook, TMap<FName, UE::Cook::FInstigator>& InOutInstigators,
-		const FString &InFilename, const UE::Cook::FInstigator& Instigator) const;
+	void AddFileToCook( TArray<FName>& InOutFilesToCook, TMap<FName, FInstigator>& InOutInstigators,
+		const FString &InFilename, const FInstigator& Instigator) const;
 	/** AddFileToCook add file to cook list */
-	void AddFlexPathToCook(TArray<FName>& InOutFilesToCook, TMap<FName, UE::Cook::FInstigator>& InOutInstigators,
-		const FString& InFlexPath, const UE::Cook::FInstigator& Instigator) const;
+	void AddFlexPathToCook(TArray<FName>& InOutFilesToCook, TMap<FName, FInstigator>& InOutInstigators,
+		const FString& InFlexPath, const FInstigator& Instigator) const;
 
 	void RegisterValidationCookArtifact();
 
@@ -1025,7 +1014,7 @@ private:
 	void WriteIncrementallyModifiedDiagnostics();
 	bool IsForceNoFilterAssetsFromAssetRegistry();
 
-	/** Clears session-lifetime data from COTFS and CookPackageDatas. */
+	/** Clears session-lifetime data from Cooker and CookPackageDatas. */
 	void ShutdownCookSession();
 
 	/** Print some stats when finishing or cancelling CookByTheBook */
@@ -1071,7 +1060,7 @@ private:
 
 	/** Perform any special processing for freshly loaded packages */
 	void ProcessUnsolicitedPackages(TArray<FName>* OutDiscoveredPackageNames = nullptr,
-		TMap<FName, UE::Cook::FInstigator>* OutInstigators = nullptr);
+		TMap<FName, FInstigator>* OutInstigators = nullptr);
 
 	/**
 	 * Loads a package and prepares it for cooking
@@ -1084,8 +1073,8 @@ private:
 	 *        we're loading it per se because we need to save it.
 	 * @return Whether LoadPackage was completely successful and the package can be cooked
 	 */
-	bool LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
-		UE::Cook::FPackageData* PreloadReferencer = nullptr);
+	bool LoadPackageForCooking(FPackageData& PackageData, UPackage*& OutPackage,
+		FPackageData* PreloadReferencer = nullptr);
 
 	/**
 	 * Read information about the previous cook from disk and set whether the current cook is incremental based on
@@ -1099,14 +1088,14 @@ private:
 
 	/** Set parameters that rely on config settings from startup and don't depend on StartCook* functions. */
 	void LoadInitializeConfigSettings(const FString& InOutputDirectoryOverride);
-	void SetInitializeConfigSettings(UE::Cook::FInitializeConfigSettings&& Settings);
+	void SetInitializeConfigSettings(FInitializeConfigSettings&& Settings);
 	void ParseCookFilters();
 	void ParseCookFilters(const TCHAR* Parameter, const TCHAR* Message, TSet<FName>& OutFilterClasses);
 
 	/** Set parameters that rely on config and CookByTheBook settings. */
 	void LoadBeginCookConfigSettings(FBeginCookContext& BeginContext);
-	void SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings);
-	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings);
+	void SetBeginCookConfigSettings(FBeginCookContext& BeginContext, FBeginCookConfigSettings&& Settings);
+	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, FBeginCookConfigSettings& Settings);
 
 	/** Finalize the package store. Behaves differently on Coordinator or Worker, and CookImportsChecker is null on worker. */
 	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
@@ -1127,7 +1116,7 @@ private:
 	 */
 	void DiscoverPlatformSpecificNeverCookPackages(
 		const TArrayView<const ITargetPlatform* const>& TargetPlatforms, const TArray<FString>& UBTPlatformStrings,
-		UE::Cook::FBeginCookConfigSettings& Settings) const;
+		FBeginCookConfigSettings& Settings) const;
 
 	/**
 	 * GetDependentPackages
@@ -1171,13 +1160,13 @@ private:
 	 *        handle demotion.
 	 * @return false if time slice was reached, true if all objects have had BeginCacheForCookedPlatformData called
 	 */
-	UE::Cook::EPollStatus PrepareSave(UE::Cook::FPackageData& PackageData, UE::Cook::FCookerTimer& Timer,
-		bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason);
-	UE::Cook::EPollStatus PrepareSaveInternal(UE::Cook::FPackageData& PackageData, UE::Cook::FCookerTimer& Timer,
-		bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason);
+	EPollStatus PrepareSave(FPackageData& PackageData, FCookerTimer& Timer,
+		bool bPrecaching, ESuppressCookReason& OutDemotionRequestedReason);
+	EPollStatus PrepareSaveInternal(FPackageData& PackageData, FCookerTimer& Timer,
+		bool bPrecaching, ESuppressCookReason& OutDemotionRequestedReason);
 	/** Call BeginCacheForCookedPlatformData on all objects currently found in the PackageData. */
-	UE::Cook::EPollStatus CallBeginCacheOnObjects(UE::Cook::FPackageData& PackageData, UPackage* Package,
-		TArray<UE::Cook::FCachedObjectInOuter>& Objects, int32& NextIndex, UE::Cook::FCookerTimer& Timer);
+	EPollStatus CallBeginCacheOnObjects(FPackageData& PackageData, UPackage* Package,
+		TArray<FCachedObjectInOuter>& Objects, int32& NextIndex, FCookerTimer& Timer);
 
 	/**
 	 * Frees all the memory used to call BeginCacheForCookedPlatformData on all the objects in PackageData.
@@ -1188,8 +1177,8 @@ private:
 	 *        the save again. If true, all data will be wiped.
 	 * @param ReleaseSaveReason Why the save data is being released, allows specifying how much to tear down
 	 */
-	void ReleaseCookedPlatformData(UE::Cook::FPackageData& PackageData, UE::Cook::EStateChangeReason ReleaseSaveReason,
-		UE::Cook::EPackageState NewState);
+	void ReleaseCookedPlatformData(FPackageData& PackageData, EStateChangeReason ReleaseSaveReason,
+		EPackageState NewState);
 
 	/** Get the path to the CookSettings file for the given artifact in the output directory for the given platform. */
 	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
@@ -1234,7 +1223,7 @@ private:
 	/* Create the delete-old-cooked-directory helper.*/
 	FAsyncIODelete& GetAsyncIODelete();
 
-	/** Is the local CookOnTheFlyServer cooking a Project+Engine+EmbeddedPlugin Patch based on a previous Release? */
+	/** Is the local CookDirector cooking a Project+Engine+EmbeddedPlugin Patch based on a previous Release? */
 	bool IsCookingAgainstFixedBase() const;
 
 	/** Returns whether or not we should populate the Asset Registry using the main game content */
@@ -1256,29 +1245,29 @@ private:
 	UE_API FString GetMetadataDirectory() const;
 
 	/**
-	 * Is the local CookOnTheFlyServer cooking a Project+Engine+EmbeddedPlugin Release that can be used as a
+	 * Is the local CookDirector cooking a Project+Engine+EmbeddedPlugin Release that can be used as a
 	 * base for future DLC or Patches?
 	 */
 	bool IsCreatingReleaseVersion();
 
-	/** Does the local CookOnTheFlyServer have all flags in InCookFlags set to true? */
+	/** Does the local CookDirector have all flags in InCookFlags set to true? */
 	bool IsCookFlagSet( const ECookInitializationFlags& InCookFlags ) const 
 	{
 		return (CookFlags & InCookFlags) != ECookInitializationFlags::None;
 	}
 
-	void RouteBeginCacheForCookedPlatformData(UE::Cook::FPackageData& PackageData, UObject* Obj,
-		const ITargetPlatform* TargetPlatform, UE::Cook::ECachedCookedPlatformDataEvent* ExistingEvent);
-	bool RouteIsCachedCookedPlatformDataLoaded(UE::Cook::FPackageData& PackageData, UObject* Obj,
-		const ITargetPlatform* TargetPlatform, UE::Cook::ECachedCookedPlatformDataEvent* ExistingEvent);
+	void RouteBeginCacheForCookedPlatformData(FPackageData& PackageData, UObject* Obj,
+		const ITargetPlatform* TargetPlatform, ECachedCookedPlatformDataEvent* ExistingEvent);
+	bool RouteIsCachedCookedPlatformDataLoaded(FPackageData& PackageData, UObject* Obj,
+		const ITargetPlatform* TargetPlatform, ECachedCookedPlatformDataEvent* ExistingEvent);
 	EPackageWriterResult SavePackageBeginCacheForCookedPlatformData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, TConstArrayView<UObject*> SaveableObjects, uint32 SaveFlags);
 
-	UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> SaveCookedPackageAsync(TSharedPtr<UE::Cook::FSaveCookedPackageContext> Context);
+	UE::Tasks::TTask<TSharedPtr<FSaveCookedPackageContext>> SaveCookedPackageAsync(TSharedPtr<FSaveCookedPackageContext> Context);
 
 	/** Cook (save) a package and process the results */
-	void SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
-	void CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
+	void SaveCookedPackage(FSaveCookedPackageContext& Context);
+	void CommitUncookedPackage(FSaveCookedPackageContext& Context);
 	/** Helper for package saves using ExternalActors: record ExternalActors for incremental builds. */
 	void RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies);
 
@@ -1302,66 +1291,66 @@ private:
 	void RefreshPlatformAssetRegistries(const TArrayView<const ITargetPlatform* const>& TargetPlatforms);
 
 	/** Generates long package names for all files to be cooked */
-	void GenerateLongPackageNames(TArray<FName>& FilesInPath, TMap<FName, UE::Cook::FInstigator>& Instigators);
+	void GenerateLongPackageNames(TArray<FName>& FilesInPath, TMap<FName, FInstigator>& Instigators);
 
 	/** Generate the list of cook-time-created packages created by the generator package. */
-	UE::Cook::EPollStatus QueueGeneratedPackages(UE::Cook::FGenerationHelper& GenerationHelper,
-		UE::Cook::FPackageData& PackageData);
+	EPollStatus QueueGeneratedPackages(FGenerationHelper& GenerationHelper,
+		FPackageData& PackageData);
 	/** Run additional steps in PrepareSave required when the package is a Generator or a GeneratedPackage. */
-	UE::Cook::EPollStatus PrepareSaveGenerationPackage(UE::Cook::FGenerationHelper& GenerationHelper,
-		UE::Cook::FPackageData& PackageData, UE::Cook::FCookerTimer& Timer, bool bPrecaching);
+	EPollStatus PrepareSaveGenerationPackage(FGenerationHelper& GenerationHelper,
+		FPackageData& PackageData, FCookerTimer& Timer, bool bPrecaching);
 	/**
 	 * Call BeginCacheForCookedPlatformData on objects the CookPackageSplitter plans to move
 	 * into its main UPackage.
 	 */
-	UE::Cook::EPollStatus BeginCacheObjectsToMove(UE::Cook::FGenerationHelper& GenerationHelper,
-		UE::Cook::FCookGenerationInfo& Info, UE::Cook::FCookerTimer& Timer,
+	EPollStatus BeginCacheObjectsToMove(FGenerationHelper& GenerationHelper,
+		FCookGenerationInfo& Info, FCookerTimer& Timer,
 		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackagesForPopulate);
 	/** Call the CookPackageSplitter's PreSaveGeneratorPackage to create/move objects into its main UPackage. */
-	UE::Cook::EPollStatus PreSaveGeneratorPackage(UE::Cook::FPackageData& PackageData,
-		UE::Cook::FGenerationHelper& GenerationHelper, UE::Cook::FCookGenerationInfo& Info,
+	EPollStatus PreSaveGeneratorPackage(FPackageData& PackageData,
+		FGenerationHelper& GenerationHelper, FCookGenerationInfo& Info,
 		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackagesForPopulate);
 	/** Construct the list of generated packages that is required for some CookPackageSplitter interface calls. */
-	bool TryConstructGeneratedPackagesForPopulate(UE::Cook::FPackageData& PackageData,
-		UE::Cook::FGenerationHelper& GenerationHelper,
+	bool TryConstructGeneratedPackagesForPopulate(FPackageData& PackageData,
+		FGenerationHelper& GenerationHelper,
 		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackagesForPopulate);
 	/**
 	 * Call BeginCacheForCookedPlatformData on any undeclared objects in the CookPackageSplitter's main UPackage
 	 * after the move.
 	 */
-	UE::Cook::EPollStatus BeginCachePostMove(UE::Cook::FGenerationHelper& GenerationHelper,
-		UE::Cook::FCookGenerationInfo& Info, UE::Cook::FCookerTimer& Timer);
+	EPollStatus BeginCachePostMove(FGenerationHelper& GenerationHelper,
+		FCookGenerationInfo& Info, FCookerTimer& Timer);
 
 	/** Try calling the CookPackageSplitter's PreSave hook on the package. */
-	UE::Cook::EPollStatus TryPreSaveGeneratedPackage(UE::Cook::FGenerationHelper& GenerationHelper,
-		UE::Cook::FCookGenerationInfo& GeneratedInfo);
+	EPollStatus TryPreSaveGeneratedPackage(FGenerationHelper& GenerationHelper,
+		FCookGenerationInfo& GeneratedInfo);
 
-	UE::Cook::ICookArtifactView& FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform);
-	const UE::Cook::ICookArtifactView* FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const;
+	ICookArtifactView& FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform);
+	const ICookArtifactView* FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const;
 	UE_API ICookedPackageWriter& FindOrCreatePackageWriter(const ITargetPlatform* TargetPlatform);
 	const ICookedPackageWriter* FindPackageWriter(const ITargetPlatform* TargetPlatform) const;
 	void FindOrCreateSaveContexts(TConstArrayView<const ITargetPlatform*> TargetPlatforms);
-	UE_API UE::Cook::FCookSavePackageContext& FindOrCreateSaveContext(const ITargetPlatform* TargetPlatform);
-	UE_API UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform);
-	UE_API const UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
+	UE_API FCookSavePackageContext& FindOrCreateSaveContext(const ITargetPlatform* TargetPlatform);
+	UE_API FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform);
+	UE_API const FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
 	/** Allocate a new FCookSavePackageContext and ICookedPackageWriter for the given platform. */
-	UE::Cook::FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);
+	FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);
 
 	// Hooks for diagnostics
 	void DebugRecordDiscoveredPackageFromCallstack(FName DependencyName, FName ReferencerName,
-		const UE::Cook::FInstigator& Instigator);
-	void DebugRecordDiscoveredPackage(UE::Cook::FPackageData& DependencyData, UE::Cook::FPackageData& ReferencerData,
-		const UE::Cook::FInstigator& Instigator);
-	void DebugRecordCompletedPackage(UE::Cook::FPackageData& PackageData);
+		const FInstigator& Instigator);
+	void DebugRecordDiscoveredPackage(FPackageData& DependencyData, FPackageData& ReferencerData,
+		const FInstigator& Instigator);
+	void DebugRecordCompletedPackage(FPackageData& PackageData);
 
 	// Hooks for public events
 	void BroadcastCookStarted();
 	void BroadcastCookFinished();
 
 	/** Returns the current Phase of the cook; this is separate axis of behavior from CookMode. @see ECookPhase. */
-	UE::Cook::ECookPhase GetCookPhase() const;
+	ECookPhase GetCookPhase() const;
 	/** Sets the current phase of the cook to the TargetPhase, and updates per-state data. */
-	void SetCookPhase(UE::Cook::ECookPhase TargetPhase);
+	void SetCookPhase(ECookPhase TargetPhase);
 
 	/** Clear temporary data that is allocated during GarbageCollect for use by AddReferencedObjects and PostGC evaluation. */
 	void ClearGCData();
@@ -1373,9 +1362,9 @@ private:
 	 * Queue for discovery/reachability the list of references reported during the cook save of a package, and
 	 * cache them in the RuntimeDependencyCache.
 	 */
-	void ReportCookedRuntimeReferencesOnCoordinator(UE::Cook::FPackageData& Referencer,
+	void ReportCookedRuntimeReferencesOnCoordinator(FPackageData& Referencer,
 		const ITargetPlatform* TargetPlatform,
-		TArray<TPair<UE::Cook::FPackageData*, UE::Cook::EInstigator>>&& RuntimeReferences);
+		TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences);
 	/** Apply the commit completions collected since the last tick to the RuntimeDependencyCache. */
 	void PumpAsyncCommitCompletes();
 
@@ -1383,15 +1372,14 @@ private:
 	 * Modify Reachability that is being applied to a PackageData based on RequiredReachability settings; expand
 	 * it to include bits that are automatically applied for more permissive RequiredReachabilities.
 	 */
-	void ExpandAppliedReachabilityForPermissiveCooks(UE::Cook::EReachability& InOutReachability);
+	void ExpandAppliedReachabilityForPermissiveCooks(EReachability& InOutReachability);
 
-	static UCookOnTheFlyServer* ActiveCOTFS;
 	uint32		StatLoadedPackageCount = 0;
 	uint32		StatSavedPackageCount = 0;
 	int32		PackageDataFromOtherCooksNum = 0;
-	UE::Cook::FStatHistoryInt NumObjectsHistory;
-	UE::Cook::FStatHistoryInt NumPackagesHistory;
-	UE::Cook::FStatHistoryInt VirtualMemoryHistory;
+	FStatHistoryInt NumObjectsHistory;
+	FStatHistoryInt NumPackagesHistory;
+	FStatHistoryInt VirtualMemoryHistory;
 
 	// Diagnostics for ERequiredReachability::TargetPlatform cooks
 	int32 RuntimeDependencyCacheUsedNum = 0;
@@ -1413,12 +1401,12 @@ private:
 
 	ELogVerbosity::Type CookerIdleWarningSeverity = ELogVerbosity::Warning;
 	ELogVerbosity::Type UnexpectedLoadWarningSeverity = ELogVerbosity::Warning;
-	UE::Cook::EMPCookGeneratorSplit MPCookGeneratorSplit = UE::Cook::EMPCookGeneratorSplit::AnyWorker;
+	EMPCookGeneratorSplit MPCookGeneratorSplit = EMPCookGeneratorSplit::AnyWorker;
 	/** Config value that specifies what kind of references are followed to decide what gets cooked. */
-	UE::Cook::ERequiredReachability RequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
-	/** True when PumpLoads has detected it is blocked on async work and CookOnTheFlyServer should do work elsewhere. */
+	ERequiredReachability RequiredReachability = ERequiredReachability::UsedInGame;
+	/** True when PumpLoads has detected it is blocked on async work and CookDirector should do work elsewhere. */
 	bool bLoadBusy = false;
-	/** True when PumpSaves has detected it is blocked on async work and CookOnTheFlyServer should do work elsewhere. */
+	/** True when PumpSaves has detected it is blocked on async work and CookDirector should do work elsewhere. */
 	bool bSaveBusy = false;
 	/** We need to track whether the compiler has been inactive for a long time before issuing a warning about it. */
 	bool bShaderCompilerWasActiveOnPreviousBusyReport = true;
@@ -1498,21 +1486,21 @@ private:
 
 	// These structs are TUniquePtr rather than inline members so we can keep their headers private.
 	// See class header comments for their purpose.
-	TUniquePtr<UE::Cook::FPackageTracker> PackageTracker;
-	TUniquePtr<UE::Cook::FPackageDatas> PackageDatas;
-	TUniquePtr<UE::Cook::IWorkerRequests> WorkerRequests;
-	TUniquePtr<UE::Cook::FBuildDefinitions> BuildDefinitions;
-	TUniquePtr<UE::Cook::FCookCoordinator> Coordinator;
-	TUniquePtr<UE::Cook::FCookWorkerClient> CookWorkerClient;
+	TUniquePtr<FPackageTracker> PackageTracker;
+	TUniquePtr<FPackageDatas> PackageDatas;
+	TUniquePtr<IWorkerRequests> WorkerRequests;
+	TUniquePtr<FBuildDefinitions> BuildDefinitions;
+	TUniquePtr<FCookCoordinator> Coordinator;
+	TUniquePtr<FCookWorkerClient> CookWorkerClient;
 	TUniquePtr<FLayeredCookArtifactView> AllContextArtifactReader;
 	TSharedPtr<FLooseFilesCookArtifactView> SharedLooseFilesCookArtifactReader;
-	TUniquePtr<UE::Cook::FCookGCDiagnosticContext> GCDiagnosticContext;
-	TUniquePtr<UE::Cook::ILogHandler> LogHandler;
+	TUniquePtr<FCookGCDiagnosticContext> GCDiagnosticContext;
+	TUniquePtr<ILogHandler> LogHandler;
 	// These structs are TUniquePtr both for implementation hiding and because they are only sometimes needed.
-	TUniquePtr<UE::Cook::FIncrementallyModifiedDiagnostics> IncrementallyModifiedDiagnostics;
-	TUniquePtr<UE::Cook::FRuntimeDependencyCache> RuntimeDependencyCache;
+	TUniquePtr<FIncrementallyModifiedDiagnostics> IncrementallyModifiedDiagnostics;
+	TUniquePtr<FRuntimeDependencyCache> RuntimeDependencyCache;
 
-	TArray<UE::Cook::FCookSavePackageContext*> SavePackageContexts;
+	TArray<FCookSavePackageContext*> SavePackageContexts;
 	/**
 	 * Objects that were collected during the single-threaded PreGarbageCollect callback and that should be reported
 	 * as referenced in CookerAddReferencedObjects.
@@ -1523,11 +1511,11 @@ private:
 	/** Packages that were expected to be freed by the last Soft GC and we expect not to load again. */
 	TSet<FName> ExpectedFreedPackageNames;
 	/** The set of package data currently being saved and not in the queue. Used by GC. */
-	TSet<UE::Cook::FPackageData*> SavingPackageData;
+	TSet<FPackageData*> SavingPackageData;
 	/** Helper struct for running cooking in diagnostic modes */
-	TUniquePtr<FDiffModeCookServerUtils> DiffModeHelper;
+	TUniquePtr<FDiffModeUtils> DiffModeHelper;
 
-	TRefCountPtr<UE::Cook::IMPCollector> ConfigCollector;
+	TRefCountPtr<IMPCollector> ConfigCollector;
 
 	/** Override for the platform-dependent base device profile used for cooking, parsed from the commandline (-DeviceProfile=) */
 	FName OverrideDeviceProfileName;
@@ -1535,9 +1523,9 @@ private:
 	/** Override for Cook.CVarControl, parsed from the commandline (-CookCVarControl=) */
 	int32 OverrideCookCVarControl = -1;
 
-	TArray<TRefCountPtr<UE::Cook::ICookArtifact>> CookArtifacts;
-	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
-	UE::Cook::FValidationCookArtifact* ValidationArtifact = nullptr;
+	TArray<TRefCountPtr<ICookArtifact>> CookArtifacts;
+	FGlobalCookArtifact* GlobalArtifact = nullptr;
+	FValidationCookArtifact* ValidationArtifact = nullptr;
 
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.
@@ -1564,7 +1552,7 @@ private:
 	int32 PhaseTransitionFence = -1;
 	EIdleStatus IdleStatus = EIdleStatus::Done;
 
-	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
+	TUniquePtr<FStallDetector> StallDetector;
 
 	/** Lock and storage for asynchronous commit completions; these are used to update the RuntimeDependencyCache. */
 	FCriticalSection AsyncCommitCompleteLock;
@@ -1574,38 +1562,35 @@ private:
 	friend FCookImportsChecker;
 	friend FDiffPackageWriter;
 	friend FIncrementalValidatePackageWriter;
-	friend UE::Cook::FAssetRegistryMPCollector;
-	friend UE::Cook::FBaseGameAssetRegistry;
-	friend UE::Cook::FBeginCookConfigSettings;
-	friend UE::Cook::FCookCoordinator;
-	friend UE::Cook::FCookGCDiagnosticContext;
-	friend UE::Cook::FCookGenerationInfo;
-	friend UE::Cook::FCookSavePackageContext;
-	friend UE::Cook::FCookServerAccess;
-	friend UE::Cook::FCookWorkerClient;
-	friend UE::Cook::FCookWorkerServer;
-	friend UE::Cook::FGenerationHelper;
-	friend UE::Cook::FGlobalCookArtifact;
-	friend UE::Cook::FInitializeConfigSettings;
-	friend UE::Cook::FLogHandler;
-	friend UE::Cook::FPackageData;
-	friend UE::Cook::FPackageDatas;
-	friend UE::Cook::FPackagePlatformData;
-	friend UE::Cook::FPackagePreloader;
-	friend UE::Cook::FPackageTracker;
-	friend UE::Cook::FPackageWriterMPCollector;
-	friend UE::Cook::FPendingCookedPlatformData;
-	friend UE::Cook::FPlatformManager;
-	friend UE::Cook::FRequestCluster;
-	friend UE::Cook::FSaveCookedPackageContext;
-	friend UE::Cook::FScopeFindCookReferences;
-	friend UE::Cook::FSoftGCHistory;
-	friend UE::Cook::FWorkerRequestsLocal;
-	friend UE::Cook::FWorkerRequestsRemote;
+	friend FAssetRegistryMPCollector;
+	friend FBaseGameAssetRegistry;
+	friend FBeginCookConfigSettings;
+	friend FCookCoordinator;
+	friend FCookGCDiagnosticContext;
+	friend FCookGenerationInfo;
+	friend FCookInternalsAccess;
+	friend FCookSavePackageContext;
+	friend FCookWorkerClient;
+	friend FCookWorkerServer;
+	friend FGenerationHelper;
+	friend FGlobalCookArtifact;
+	friend FInitializeConfigSettings;
+	friend FLogHandler;
+	friend FPackageData;
+	friend FPackageDatas;
+	friend FPackagePlatformData;
+	friend FPackagePreloader;
+	friend FPackageTracker;
+	friend FPackageWriterMPCollector;
+	friend FPendingCookedPlatformData;
+	friend FPlatformManager;
+	friend FRequestCluster;
+	friend FSaveCookedPackageContext;
+	friend FScopeFindCookReferences;
+	friend FSoftGCHistory;
+	friend FWorkerRequestsLocal;
+	friend FWorkerRequestsRemote;
 };
-
-namespace UE::Cook
-{
 
 /**
  * Public function for systems that track dependencies for the cooker and need to disable the tracking as early as

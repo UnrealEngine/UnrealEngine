@@ -51,7 +51,6 @@
 #include "RigVMBlueprintUtils.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor/Transactor.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "RigVMEditorModule.h"
 #include "ScopedTransaction.h"
 #include "UnrealEdGlobals.h"

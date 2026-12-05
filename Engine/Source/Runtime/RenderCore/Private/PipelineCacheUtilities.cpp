@@ -959,7 +959,7 @@ bool UE::PipelineCacheUtilities::SaveChunkInfo(const FString& ShaderLibraryName,
 	const FString InfoFile = FString::Printf(TEXT("%s_%s_Chunk%d.cacheinfo"), *TargetPlatform->PlatformName(), *ShaderLibraryName, InChunkId);
 	const FString FullPath = PathToSaveTo / InfoFile;
 
-	// Add names for the files that will be bundled with the game - they should be similar to name given to the monolithic file in UCookOnTheFlyServer::CreatePipelineCache.
+	// Add names for the files that will be bundled with the game - they should be similar to name given to the monolithic file in FCookDirector::CreatePipelineCache.
 	// Note that at this point we don't know which formats will actually have the PSO cache, so add all targeted ones
 	TArray<FName> ShaderFormats;
 	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);

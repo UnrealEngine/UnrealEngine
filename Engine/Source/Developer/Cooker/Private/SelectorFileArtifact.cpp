@@ -309,7 +309,7 @@ void FSelectorFileArtifact::GatherSelectorClasses(TSet<FTopLevelAssetPath>& OutC
 	}
 }
 
-void FSelectorFileArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
+void FSelectorFileArtifact::StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context)
 {
 	TSet<FTopLevelAssetPath> SelectorClasses;
 	GatherSelectorClasses(SelectorClasses);

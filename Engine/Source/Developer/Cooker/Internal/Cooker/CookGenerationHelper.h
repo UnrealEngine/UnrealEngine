@@ -27,7 +27,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FCookGCDiagnosticContext; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::EditorDomain { struct FPackageDigest; }
@@ -181,7 +181,7 @@ private:
 	bool bHasCalledPopulate : 1;
 	bool bCopyChunkAssignmentFromGenerator : 1;
 
-	friend UE::Cook::FGenerationHelper;
+	friend FGenerationHelper;
 };
 
 /**
@@ -203,7 +203,7 @@ struct FGenerationHelper : public UE::Private::FQueryableRefCountedObject
 {
 public:
 	/** Store the provided CookPackageSplitter and prepare the packages to generate. */
-	FGenerationHelper(UE::Cook::FPackageData& InOwner);
+	FGenerationHelper(FPackageData& InOwner);
 	~FGenerationHelper();
 
 	/**
@@ -220,7 +220,7 @@ public:
 	 * will be destroyed and the function will early exit.
 	 */
 	void Initialize(const UObject* InSplitDataObject,
-		UE::Cook::Private::FRegisteredCookPackageSplitter* InRegisteredSplitterType,
+		Private::FRegisteredCookPackageSplitter* InRegisteredSplitterType,
 		TUniquePtr<ICookPackageSplitter>&& InSplitter);
 	/** Version of Initialize that sets IsValid=false. */
 	void InitializeAsInvalid();
@@ -271,7 +271,7 @@ public:
 	/** Return CookPackageSplitter. Will return null if !IsValid.*/
 	ICookPackageSplitter* GetCookPackageSplitterInstance() const;
 	/** Return RegisteredSplitterType. Will return null if !IsValid. */
-	UE::Cook::Private::FRegisteredCookPackageSplitter* GetRegisteredSplitterType() const;
+	Private::FRegisteredCookPackageSplitter* GetRegisteredSplitterType() const;
 	/** Return the SplitDataObject's FullObjectPath. Will return NAME_None if !IsValid. */
 	const FName GetSplitDataObjectName() const;
 	/** Return the Splitter's value for virtual bool UseInternalReferenceToAvoidGarbageCollect(). */
@@ -296,7 +296,7 @@ public:
 	/** Find the OwnerPackage in memory, returns null if invalid or not already loaded. Does not call Initialize. */
 	UPackage* GetOwnerPackage();
 	/** Load the OwnerPackage if not already loaded. Can still return null if invalid or package fails to load. */
-	UPackage* FindOrLoadOwnerPackage(UCookOnTheFlyServer& COTFS);
+	UPackage* FindOrLoadOwnerPackage(FCookDirector& Cooker);
 	/**
 	 * Return a reference to ExternalActors that were discovered during save and stored on this.
 	 * Does not call initialize.
@@ -333,29 +333,29 @@ public:
 	 * Call the Splitter's PopulateGeneratedPackage if not yet called. Assumes GenerateList has been called. Logs
 	 * errors and returns false on failure.
 	 */
-	bool TryCallPopulateGeneratedPackage(UE::Cook::FCookGenerationInfo& Info, TArray<UObject*>& OutObjectsToMove);
+	bool TryCallPopulateGeneratedPackage(FCookGenerationInfo& Info, TArray<UObject*>& OutObjectsToMove);
 	/**
 	 * Mark that the SavePackage of the Owner is starting. Keeps a reference to keep the generator alive until save
 	 * is finished.
 	 */
 	void StartOwnerSave();
 	/** Update state before we queue the generated packages, e.g. mark whether packages are incrementally skippable. */
-	void StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS);
+	void StartQueueGeneratedPackages(FCookDirector& Cooker);
 	/**
 	 * Mark that we have started queuing packages. Automatically called from StartQueueGeneratedPackages, but also
 	 * is called on the coordinator in response to a discovered generated package from a CookWorker. It sets the
 	 * WorkerId so that it is available during assignment of the discovered generated packages.
 	 */
-	void NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
+	void NotifyStartQueueGeneratedPackages(FCookDirector& Cooker, FWorkerId SourceWorkerId);
 	/** Update state after we queue generated packages; e.g. register to stay alive until the packages are assigned. */
-	void EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS);
+	void EndQueueGeneratedPackages(FCookDirector& Cooker);
 	/** Does not call Initialize. */
-	void EndQueueGeneratedPackagesOnCoordinator(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
+	void EndQueueGeneratedPackagesOnCoordinator(FCookDirector& Cooker, FWorkerId SourceWorkerId);
 	/**
 	 * Called on Coordinator when the RequestFence added from SetKeepForIncremental or EndQueueGeneratedPackages has passed.
 	 * Calls the proper followup events locally and on all Workers. Does not call Initialize.
 	 */
-	void OnRequestFencePassed(UCookOnTheFlyServer& COTFS);
+	void OnRequestFencePassed(FCookDirector& Cooker);
 	/**
 	 * Called on Coordinators and CookWorkers when we discover that the generator was saved in the basegame and we should
 	 * skip its save in this session but still save any new generatedpackages.
@@ -365,7 +365,7 @@ public:
 	 * Called on Coordinators and Workers when the RequestFence added from EndQueueGeneratedPackages has passed.
 	 * Does not call Initialize.
 	 */
-	void OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer& COTFS);
+	void OnQueuedGeneratedPackagesFencePassed(FCookDirector& Cooker);
 	/** Call CreatePackage and set package header data; or empty it and normalize it if it already exists. */
 	UPackage* TryCreateGeneratedPackage(FCookGenerationInfo& GenerationInfo, bool bResetToEmpty);
 	/**
@@ -480,13 +480,13 @@ public:
 	 * Called for each of the generated packages that were discovered when TryReportGenerationManifest was called on a
 	 * remote CookWorker. Does not call Initialize.
 	 */
-	void TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	void TrackGeneratedPackageListedRemotely(FCookDirector& Cooker, FPackageData& PackageData,
 		const FIoHash& CurrentPackageHash);
 	/**
 	 * Called on the coordinator when the generator or one of the generated packages was saved on a remote worker.
 	 * Used to manage KeepForGCOrAllSaved lifetime. Does not call Initialize.
 	 */
-	void MarkPackageSavedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
+	void MarkPackageSavedRemotely(FCookDirector& Cooker, FPackageData& PackageData,
 		const ITargetPlatform* TargetPlatform, FWorkerId SourceWorkerId);
 	/** Called when a Package is demoted to idle, to update the saved count for it. Does not call Initialize. */
 	void SetAllPlatformsSaved(FPackageData& PackageData, FCookGenerationInfo* Info);
@@ -511,7 +511,7 @@ public:
 	 * Called on the coordinator and every CookWorker when all saves have been completed; this indicates that
 	 * some of our contract points are complete and the splitter can be destroyed. Does not call Initialize.
 	 */
-	void OnAllSavesCompleted(UCookOnTheFlyServer& COTFS);
+	void OnAllSavesCompleted(FCookDirector& Cooker);
 
 	/** Diagnostics for shutdown errors. Report why the GenerationHelper is still referenced. */
 	void DiagnoseWhyNotShutdown();
@@ -527,7 +527,7 @@ public:
 	 * another package). The GenerationHelper will need to coordinate save fences if the object is a child
 	 * of a different generated package owned by the generator than the one it is assigned to.
 	 */
-	void OnAddPendingCookedPlatformData(UCookOnTheFlyServer& COTFS, FPackageData& AssignedPackageData, UObject* Obj);
+	void OnAddPendingCookedPlatformData(FCookDirector& Cooker, FPackageData& AssignedPackageData, UObject* Obj);
 	/**
 	 * Adds the object to a list that is checked before any save-state action of the generator or its generated
 	 * packages. If the object still has an FPendingCookedPlatformData, the action is blocked and the package
@@ -550,15 +550,15 @@ public:
 		FPackageData& AssignedPackage, UObject* Object);
 
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
-	static void SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& COTFS, FName PackageName, UPackage* Package,
+	static void SearchForRegisteredSplitDataObject(FCookDirector& Cooker, FName PackageName, UPackage* Package,
 		TOptional<TConstArrayView<FCachedObjectInOuter>> CachedObjectsInOuter, UObject*& OutSplitDataObject,
-		UE::Cook::Private::FRegisteredCookPackageSplitter*& OutRegisteredSplitterType,
+		Private::FRegisteredCookPackageSplitter*& OutRegisteredSplitterType,
 		TUniquePtr<ICookPackageSplitter>& OutSplitterInstance, bool bCookedPlatformDataIsLoaded,
 		bool& bOutNeedWaitForIsLoaded);
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
-	static UPackage* FindOrLoadPackage(UCookOnTheFlyServer& COTFS, FPackageData& OwnerPackageData);
+	static UPackage* FindOrLoadPackage(FCookDirector& Cooker, FPackageData& OwnerPackageData);
 	/** If PackageData is in a stalled state, verify that its state is valid for CookCoordinator or CookWorker. */
-	static void ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPackageData& PackageData, const TCHAR* Caller);
+	static void ValidateSaveStalledState(FCookDirector& Cooker, FPackageData& PackageData, const TCHAR* Caller);
 
 	/** Initialize settings from commandline and config files. */
 	static void SetBeginCookConfigSettings();
@@ -621,7 +621,7 @@ private:
 	void ModifyNumSaved(const ITargetPlatform* TargetPlatform, int32 Delta);
 	void OnNumSavedUpdated();
 	void VerifyGeneratorPackageGarbageCollected(FCookGCDiagnosticContext& Context);
-	void DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool bFromAllSavesCompleted);
+	void DemoteStalledPackages(FCookDirector& Cooker, bool bFromAllSavesCompleted);
 
 private:
 	// When adding a new variable, add it to Uninitialize as well
@@ -631,7 +631,7 @@ private:
 	FWeakObjectPtr SplitDataObject;
 	/** Name of the object that prompted the splitter creation */
 	FName SplitDataObjectName;
-	UE::Cook::Private::FRegisteredCookPackageSplitter* RegisteredSplitterType = nullptr;
+	Private::FRegisteredCookPackageSplitter* RegisteredSplitterType = nullptr;
 	TUniquePtr<ICookPackageSplitter> CookPackageSplitterInstance;
 	/** Recorded list of packages to generate from the splitter, and data we need about them */
 	TArray<FCookGenerationInfo> PackagesToGenerate;
@@ -860,23 +860,23 @@ inline bool FGenerationHelper::IsSkipSaveExistingGenerator() const
 	return bSkipSaveExistingGenerator;
 }
 
-inline TArrayView<UE::Cook::FCookGenerationInfo> FGenerationHelper::GetPackagesToGenerate()
+inline TArrayView<FCookGenerationInfo> FGenerationHelper::GetPackagesToGenerate()
 {
 	ConditionalInitialize();
 	return PackagesToGenerate;
 }
 
-inline UE::Cook::FCookGenerationInfo& FGenerationHelper::GetOwnerInfo()
+inline FCookGenerationInfo& FGenerationHelper::GetOwnerInfo()
 {
 	return OwnerInfo;
 }
 
-inline const UE::Cook::FCookGenerationInfo& FGenerationHelper::GetOwnerInfo() const
+inline const FCookGenerationInfo& FGenerationHelper::GetOwnerInfo() const
 {
 	return OwnerInfo;
 }
 
-inline UE::Cook::FPackageData& FGenerationHelper::GetOwner()
+inline FPackageData& FGenerationHelper::GetOwner()
 {
 	return *OwnerInfo.PackageData;
 }
@@ -887,7 +887,7 @@ inline ICookPackageSplitter* FGenerationHelper::GetCookPackageSplitterInstance()
 	return CookPackageSplitterInstance.Get();
 }
 
-inline UE::Cook::Private::FRegisteredCookPackageSplitter* FGenerationHelper::GetRegisteredSplitterType() const
+inline Private::FRegisteredCookPackageSplitter* FGenerationHelper::GetRegisteredSplitterType() const
 {
 	ConditionalInitialize();
 	return RegisteredSplitterType;

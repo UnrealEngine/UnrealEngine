@@ -9,9 +9,9 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Cooker/CookCoreTypes.h"
+#include "Cooker/CookDirector.h" // ETickFlags
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/MPCollector.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h" // ECookTickFlags
 #include "DerivedDataRequestOwner.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformMath.h"
@@ -81,12 +81,12 @@ namespace UE::Cook
 		 */
 		FCookerTimer Timer;
 		/** CookFlags describing details of the caller's desired behavior for the current tick. */
-		ECookTickFlags TickFlags;
+		ETickFlags TickFlags;
 
 		bool bCookComplete = false;
 		bool bCookCancelled = false;
 
-		explicit FTickStackData(float TimeSlice, ECookTickFlags InTickFlags)
+		explicit FTickStackData(float TimeSlice, ETickFlags InTickFlags)
 			:Timer(TimeSlice), TickFlags(InTickFlags)
 		{
 		}
@@ -118,8 +118,8 @@ namespace UE::Cook
 	{
 	public:
 		void LoadLocal(const FString& InOutputDirectoryOverride);
-		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
-		void MoveToLocal(UCookOnTheFlyServer& COTFS);
+		void CopyFromLocal(const FCookDirector& Cooker);
+		void MoveToLocal(FCookDirector& Cooker);
 	private:
 		template <typename SourceType, typename TargetType>
 		void MoveOrCopy(SourceType&& Source, TargetType&& Target);
@@ -146,8 +146,8 @@ namespace UE::Cook
 		bool bUseSoftGC = false;
 		bool bRandomizeCookOrder = false;
 
-		friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FInitializeConfigSettings& Value);
-		friend bool ::LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FInitializeConfigSettings& Value);
+		friend FCbWriter& ::operator<<(FCbWriter& Writer, const FInitializeConfigSettings& Value);
+		friend bool ::LoadFromCompactBinary(FCbFieldView Field, FInitializeConfigSettings& Value);
 	};
 
 	struct FBeginCookConfigSettings
@@ -160,8 +160,8 @@ namespace UE::Cook
 		void LoadRequiredReachabilityLocal(FBeginCookContext& BeginContext);
 		/** Helper for LoadLocal: Loads whether the CookImportsChecker is enabled. */
 		void LoadCookImportsCheckerEnabledLocal(FBeginCookContext& BeginContext);
-		/** Helper for FCookWorkerServer: populate *this by copying from COTFS's copy of the settings. */
-		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
+		/** Helper for FCookWorkerServer: populate *this by copying from Cooker's copy of the settings. */
+		void CopyFromLocal(const FCookDirector& Cooker);
 
 		ERequiredReachability RequiredReachability = ERequiredReachability::UsedInGame;
 		bool bDependencyTrackingEnabled = true;
@@ -172,8 +172,8 @@ namespace UE::Cook
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 
-		friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value);
-		friend bool ::LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& Value);
+		friend FCbWriter& ::operator<<(FCbWriter& Writer, const FBeginCookConfigSettings& Value);
+		friend bool ::LoadFromCompactBinary(FCbFieldView Field, FBeginCookConfigSettings& Value);
 	};
 
 	extern FGuid CookIncrementalVersion;
@@ -261,8 +261,8 @@ public:
 		*this = MoveTemp(EmptyOptions);
 	}
 
-	friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FCookByTheBookOptions& Value);
-	friend bool ::LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookByTheBookOptions& Value);
+	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FCookByTheBookOptions& Value);
+	friend bool ::LoadFromCompactBinary(FCbFieldView Field, FCookByTheBookOptions& Value);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -277,8 +277,8 @@ struct FCookOnTheFlyOptions
 	 */
 	bool bPlatformProtocol = false;
 
-	friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FCookOnTheFlyOptions& Value);
-	friend bool ::LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FCookOnTheFlyOptions& Value);
+	friend FCbWriter& ::operator<<(FCbWriter& Writer, const FCookOnTheFlyOptions& Value);
+	friend bool ::LoadFromCompactBinary(FCbFieldView Field, FCookOnTheFlyOptions& Value);
 };
 
 /** Enum used by FDiscoveredPlatformSet to specify what source it will use for the set of platforms. */
@@ -311,7 +311,7 @@ struct FDiscoveredPlatformSet
 	void OnRemoveSessionPlatform(const ITargetPlatform* Platform, int32 RemovedIndex);
 	void OnPlatformAddedToSession(const ITargetPlatform* Platform);
 	/** Returns the platforms specified by this set for ANY of the given Reachability bits. */
-	TConstArrayView<const ITargetPlatform*> GetPlatformsAny(UCookOnTheFlyServer& COTFS,
+	TConstArrayView<const ITargetPlatform*> GetPlatformsAny(FCookDirector& Cooker,
 		FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>& OutBuffer) const;
 	/** If the current type is EmbeddedBitField, change it to EmbeddedList. */
@@ -395,17 +395,17 @@ bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextPlatform& Value)
  */
 struct FBeginCookContext
 {
-	FBeginCookContext(UCookOnTheFlyServer& InCOTFS)
-		: COTFS(InCOTFS)
+	FBeginCookContext(UE::Cook::FCookDirector& InCooker)
+		: Cooker(InCooker)
 	{
 	}
 
-	const UCookOnTheFlyServer::FCookByTheBookStartupOptions* StartupOptions = nullptr;
+	const UE::Cook::FCookDirector::FCookByTheBookStartupOptions* StartupOptions = nullptr;
 	/** List of the platforms we are building, with startup context data about each one */
 	TArray<FBeginCookContextPlatform> PlatformContexts;
 	/** The list of platforms by themselves, for passing to functions that need just a list of platforms */
 	TArray<ITargetPlatform*> TargetPlatforms;
-	UCookOnTheFlyServer& COTFS;
+	UE::Cook::FCookDirector& Cooker;
 	/** Set from -ForceRecook=CommandLine; the packages requested on the commandline are added to ForceRecookPackages. */
 	bool bForceRecookCommandLinePackages = false;
 };
@@ -471,6 +471,9 @@ IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Res
 
 extern int32 GCookProgressDisplay;
 
+namespace UE::Cook
+{
+
 /**
  * Uses the FMessageLog to log a message
  *
@@ -478,5 +481,7 @@ extern int32 GCookProgressDisplay;
  * @param Severity of the message
  */
 UE_API void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
+
+} // namespace UE::Cook
 
 #undef UE_API

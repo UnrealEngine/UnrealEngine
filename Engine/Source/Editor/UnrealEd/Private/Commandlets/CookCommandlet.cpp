@@ -9,7 +9,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "AutoRTFM.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/EditorCookHost.h"
 #include "Cooker/CookProfilingPrivate.h"
@@ -68,28 +68,29 @@ UCookCommandlet::UCookCommandlet( const FObjectInitializer& ObjectInitializer )
 bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout, bool bForceClose, const TArray<ITargetPlatform*>& TargetPlatforms)
 {
 	UE::Cook::FEditorCookHost Host;
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
+	TUniquePtr<UE::Cook::FCookDirector> Cooker = MakeUnique<UE::Cook::FCookDirector>(Host);
 
+	using UE::Cook::ECookInitializationFlags;
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
 	CookFlags |= bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None;
 	CookFlags |= bCookEditorOptional ? ECookInitializationFlags::CookEditorOptional : ECookInitializationFlags::None;
-	CookOnTheFlyServer->Initialize( ECookMode::CookOnTheFly, CookFlags );
+	Cooker->Initialize( UE::Cook::ECookMode::CookOnTheFly, CookFlags );
 
-	UCookOnTheFlyServer::FCookOnTheFlyStartupOptions CookOnTheFlyStartupOptions;
+	UE::Cook::FCookDirector::FCookOnTheFlyStartupOptions CookOnTheFlyStartupOptions;
 	CookOnTheFlyStartupOptions.Port = Port;
 	CookOnTheFlyStartupOptions.bZenStore = Switches.Contains(TEXT("ZenStore"));
 	CookOnTheFlyStartupOptions.bPlatformProtocol = Switches.Contains(TEXT("PlatformProtocol"));
 	CookOnTheFlyStartupOptions.TargetPlatforms = TargetPlatforms;
 
-	if (CookOnTheFlyServer->StartCookOnTheFly(MoveTemp(CookOnTheFlyStartupOptions)) == false)
+	if (Cooker->StartCookOnTheFly(MoveTemp(CookOnTheFlyStartupOptions)) == false)
 	{
 		return false;
 	}
 
 	if ( InstanceId.IsValid() )
 	{
-		if ( CookOnTheFlyServer->BroadcastFileserverPresence(InstanceId) == false )
+		if ( Cooker->BroadcastFileserverPresence(InstanceId) == false )
 		{
 			return false;
 		}
@@ -100,16 +101,16 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 
 	while (!IsEngineExitRequested())
 	{
-		uint32 TickResults = CookOnTheFlyServer->TickCookOnTheFly(/*TimeSlice =*/MAX_flt,
-			ShowProgress ? ECookTickFlags::None : ECookTickFlags::HideProgressDisplay);
-		ConditionalCollectGarbage(TickResults, *CookOnTheFlyServer);
+		uint32 TickResults = Cooker->TickCookOnTheFly(/*TimeSlice =*/MAX_flt,
+			ShowProgress ? UE::Cook::ETickFlags::None : UE::Cook::ETickFlags::HideProgressDisplay);
+		ConditionalCollectGarbage(TickResults, *Cooker);
 
-		if (!CookOnTheFlyServer->HasRemainingWork() && !IsEngineExitRequested())
+		if (!Cooker->HasRemainingWork() && !IsEngineExitRequested())
 		{
 			// handle server timeout
 			if (InstanceId.IsValid() || bForceClose)
 			{
-				if (CookOnTheFlyServer->NumConnections() > 0)
+				if (Cooker->NumConnections() > 0)
 				{
 					bHadConnection = true;
 					LastConnectionTime = FDateTime::UtcNow();
@@ -128,17 +129,17 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 						RequestEngineExit(TEXT("Cook file server idle"));
 					}
 				}
-				else if (bHadConnection && (CookOnTheFlyServer->NumConnections() == 0) && bForceClose) // immediately shut down if we previously had a connection and now do not
+				else if (bHadConnection && (Cooker->NumConnections() == 0) && bForceClose) // immediately shut down if we previously had a connection and now do not
 				{
 					RequestEngineExit(TEXT("Cook file server lost last connection"));
 				}
 			}
 
-			CookOnTheFlyServer->WaitForRequests(100 /* timeoutMs */);
+			Cooker->WaitForRequests(100 /* timeoutMs */);
 		}
 	}
 
-	CookOnTheFlyServer->ShutdownCookOnTheFly();
+	Cooker->ShutdownCookOnTheFly();
 	return true;
 }
 
@@ -218,10 +219,10 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 		FString InstanceIdString;
 		bool bForceClose = Switches.Contains(TEXT("FORCECLOSE"));
 
-		int32 Port = UCookOnTheFlyServer::FCookOnTheFlyStartupOptions::DefaultPort;
+		int32 Port = UE::Cook::FCookDirector::FCookOnTheFlyStartupOptions::DefaultPort;
 		if (!FParse::Value(*Params, TEXT("port="), Port))
 		{
-			Port = UCookOnTheFlyServer::FCookOnTheFlyStartupOptions::DefaultPort;
+			Port = UE::Cook::FCookDirector::FCookOnTheFlyStartupOptions::DefaultPort;
 		}
 
 		FGuid InstanceId;
@@ -229,7 +230,7 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 		{
 			if (FGuid::Parse(InstanceIdString, InstanceId) && InstanceId.IsValid())
 			{
-				Port = UCookOnTheFlyServer::FCookOnTheFlyStartupOptions::AnyPort;
+				Port = UE::Cook::FCookDirector::FCookOnTheFlyStartupOptions::AnyPort;
 			}
 			else
 			{
@@ -268,7 +269,7 @@ bool UCookCommandlet::CookAsCookWorker()
 	return UE::Cook::RunCookWorker(Host, Params);
 }
 
-void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS)
+void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UE::Cook::FCookDirector& Cooker)
 {
-	UE::Cook::ConditionalCollectGarbage(TickResults, COTFS, bPartialGC);
+	UE::Cook::ConditionalCollectGarbage(TickResults, Cooker, bPartialGC);
 }

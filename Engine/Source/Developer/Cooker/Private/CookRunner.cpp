@@ -4,8 +4,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AutoRTFM.h"
+#include "Cooker/CookDirector.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookTypes.h"
@@ -45,16 +45,16 @@ static FAutoConsoleVariableRef AllowContentValidationCVar(
 
 #if ENABLE_COOK_STATS
 
-static void RecordCookStatsTargetPlatforms(const UCookOnTheFlyServer& CookOnTheFlyServer)
+static void RecordCookStatsTargetPlatforms(const FCookDirector& Cooker)
 {
 	// If we aborted before selecting session platforms we record empty TargetPlatforms.
 	DetailedCookStats::TargetPlatforms.Reset();
-	if (!CookOnTheFlyServer.IsInSession())
+	if (!Cooker.IsInSession())
 	{
 		return;
 	}
 
-	for (const ITargetPlatform* TargetPlatform : CookOnTheFlyServer.GetSessionPlatforms())
+	for (const ITargetPlatform* TargetPlatform : Cooker.GetSessionPlatforms())
 	{
 		if (!DetailedCookStats::TargetPlatforms.IsEmpty())
 		{
@@ -65,37 +65,37 @@ static void RecordCookStatsTargetPlatforms(const UCookOnTheFlyServer& CookOnTheF
 }
 #endif
 
-void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, bool bPartialGC)
+void ConditionalCollectGarbage(uint32 TickResults, FCookDirector& Cooker, bool bPartialGC)
 {
-	if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC) == 0)
+	if ((TickResults & FCookDirector::COSR_RequiresGC) == 0)
 	{
 		return;
 	}
 
 	double GCStartTime = FPlatformTime::Seconds();
-	bool bSoft = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Soft) != 0;
-	bool bPeriodic = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Periodic) != 0;
+	bool bSoft = (TickResults & FCookDirector::COSR_RequiresGC_Soft) != 0;
+	bool bPeriodic = (TickResults & FCookDirector::COSR_RequiresGC_Periodic) != 0;
 	FString GCReason;
 	FString GCType = bPartialGC && !bSoft ? TEXT(" partial gc") : TEXT("");
 
-	if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_PackageCount) != 0)
+	if ((TickResults & FCookDirector::COSR_RequiresGC_PackageCount) != 0)
 	{
 		GCReason = TEXT("Exceeded packages per GC");
 	}
-	else if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_OOM) != 0)
+	else if ((TickResults & FCookDirector::COSR_RequiresGC_OOM) != 0)
 	{
 		// this can cause thrashing if the cooker loads the same stuff into memory next tick
 		GCReason = TEXT("Exceeded Max Memory");
 
-		if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Soft) != 0)
+		if ((TickResults & FCookDirector::COSR_RequiresGC_Soft) != 0)
 		{
-			int32 JobsToLogAt = COTFS.GetNumRemainingArtifactAsyncJobs();
+			int32 JobsToLogAt = Cooker.GetNumRemainingArtifactAsyncJobs();
 			double NextFlushMsgSeconds = FPlatformTime::Seconds();
 			UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_ShaderJobFlush, DetailedCookStats::ShaderFlushTimeSec);
 			UE_LOGF(LogCookCommandlet, Display, "Detected max mem exceeded - forcing shader compilation flush");
 			while (true)
 			{
-				int32 NumRemainingJobs = COTFS.GetNumRemainingArtifactAsyncJobs();
+				int32 NumRemainingJobs = Cooker.GetNumRemainingArtifactAsyncJobs();
 				if (NumRemainingJobs < 1000)
 				{
 					UE_LOGF(LogCookCommandlet, Display, "Finished flushing shader jobs at %d", NumRemainingJobs);
@@ -112,7 +112,7 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 					}
 				}
 
-				COTFS.ProcessArtifactAsyncResults(0.f);
+				Cooker.ProcessArtifactAsyncResults(0.f);
 
 				FPlatformProcess::Sleep(0.05f);
 			}
@@ -137,13 +137,13 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 
 	const FPlatformMemoryStats MemStatsBeforeGC = FPlatformMemory::GetStats();
 	int32 NumObjectsBeforeGC = GUObjectArray.GetObjectArrayNumMinusAvailable();
-	int32 NumPackagesBeforeGC = COTFS.NumLoadedPackages();
+	int32 NumPackagesBeforeGC = Cooker.NumLoadedPackages();
 	FGenericMemoryStats AllocatorStatsBeforeGC;
 	UE::Private::GMalloc->GetAllocatorStats(AllocatorStatsBeforeGC);
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
-	COTFS.SetGarbageCollectType(TickResults);
+	Cooker.SetGarbageCollectType(TickResults);
 
 	UE_LOGF(LogCookCommandlet, Display, "GarbageCollection...%ls (%ls)", *GCType, *GCReason);
 	TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
@@ -156,27 +156,27 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 			LogGarbage.SetVerbosity(ELogVerbosity::Warning);
 		}
 #endif
-		COTFS.OnCookerStartCollectGarbage(TickResults);
+		Cooker.OnCookerStartCollectGarbage(TickResults);
 		CollectGarbage(RF_NoFlags);
-		COTFS.OnCookerEndCollectGarbage(TickResults);
+		Cooker.OnCookerEndCollectGarbage(TickResults);
 #if !NO_LOGGING
 		if (bSuppressGCLogs)
 		{
 			LogGarbage.SetVerbosity(SavedVerbosity);
 		}
 #endif
-		if (COTFS.NeedsDiagnosticSecondGC())
+		if (Cooker.NeedsDiagnosticSecondGC())
 		{
 			UE_LOGF(LogCookCommandlet, Display, "Second GarbageCollect requested by cooker...");
-			COTFS.OnCookerStartCollectGarbage(TickResults);
+			Cooker.OnCookerStartCollectGarbage(TickResults);
 			CollectGarbage(RF_NoFlags);
-			COTFS.OnCookerEndCollectGarbage(TickResults);
+			Cooker.OnCookerEndCollectGarbage(TickResults);
 		}
 	}
 
 	FPlatformMemoryStats MemStatsAfterGC = FPlatformMemory::GetStats();
 	int32 NumObjectsAfterGC = GUObjectArray.GetObjectArrayNumMinusAvailable();
-	int32 NumPackagesAfterGC = COTFS.NumLoadedPackages();
+	int32 NumPackagesAfterGC = Cooker.NumLoadedPackages();
 	FGenericMemoryStats AllocatorStatsAfterGC;
 	UE::Private::GMalloc->GetAllocatorStats(AllocatorStatsAfterGC);
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -184,18 +184,18 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 #endif
 
 	float GCDurationSeconds = FPlatformTime::Seconds() - GCStartTime;
-	bool bWasDueToOOM = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_OOM) != 0;
-	COTFS.EvaluateGarbageCollectionResults(bWasDueToOOM, bPartialGC, TickResults,
+	bool bWasDueToOOM = (TickResults & FCookDirector::COSR_RequiresGC_OOM) != 0;
+	Cooker.EvaluateGarbageCollectionResults(bWasDueToOOM, bPartialGC, TickResults,
 		NumObjectsBeforeGC, MemStatsBeforeGC, NumPackagesBeforeGC, AllocatorStatsBeforeGC,
 		NumObjectsAfterGC, MemStatsAfterGC, NumPackagesAfterGC, AllocatorStatsAfterGC, GCDurationSeconds);
 
-	COTFS.ClearGarbageCollectType();
+	Cooker.ClearGarbageCollectType();
 
 	// Only check stalling in this is the coordinator and if garbage collection was triggered by OOM.
-	bool bRunStallDetector = !COTFS.IsCookWorkerMode() && bWasDueToOOM;
+	bool bRunStallDetector = !Cooker.IsCookWorkerMode() && bWasDueToOOM;
 	if (bRunStallDetector)
 	{
-		bool bCookStalled = COTFS.IsStalled();
+		bool bCookStalled = Cooker.IsStalled();
 		if (bCookStalled)
 		{
 			UE_LOGF(LogCook, Fatal, "Cook stalled probably because of memory settings being too restrictive and triggering garbage collection.");
@@ -203,17 +203,17 @@ void ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFlyServer& COTFS, b
 	}
 }
 
-static void RunCookList(UCookOnTheFlyServer& Server, UCookOnTheFlyServer::FCookByTheBookStartupOptions& StartupOptions, bool bShowRejected)
+static void RunCookList(FCookDirector& Cooker, FCookDirector::FCookByTheBookStartupOptions& StartupOptions, bool bShowRejected)
 {
 	StartupOptions.bCookList = true;
-	Server.StartCookByTheBook(StartupOptions);
-	COOK_STAT(RecordCookStatsTargetPlatforms(Server));
-	Server.RunCookList(bShowRejected ? ECookListOptions::ShowRejected : ECookListOptions::None);
+	Cooker.StartCookByTheBook(StartupOptions);
+	COOK_STAT(RecordCookStatsTargetPlatforms(Cooker));
+	Cooker.RunCookList(bShowRejected ? ECookListOptions::ShowRejected : ECookListOptions::None);
 }
 
-static void RunCook(UCookOnTheFlyServer& Server, UCookOnTheFlyServer::FCookByTheBookStartupOptions& StartupOptions, bool bShowProgress, bool bPartialGC)
+static void RunCook(FCookDirector& Cooker, FCookDirector::FCookByTheBookStartupOptions& StartupOptions, bool bShowProgress, bool bPartialGC)
 {
-	bool bTestCook = EnumHasAnyFlags(Server.GetCookFlags(), ECookInitializationFlags::TestCook);
+	bool bTestCook = EnumHasAnyFlags(Cooker.GetCookFlags(), ECookInitializationFlags::TestCook);
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	// Cook commandlet flush callbacks must not be registered from a transaction.
@@ -232,15 +232,15 @@ static void RunCook(UCookOnTheFlyServer& Server, UCookOnTheFlyServer::FCookByThe
 	{
 		{
 			COOK_STAT(FScopedDurationTimer StartCookByTheBookTimer(DetailedCookStats::StartCookByTheBookTimeSec));
-			Server.StartCookByTheBook(StartupOptions);
+			Cooker.StartCookByTheBook(StartupOptions);
 		}
-		COOK_STAT(RecordCookStatsTargetPlatforms(Server));
+		COOK_STAT(RecordCookStatsTargetPlatforms(Cooker));
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CookByTheBook.MainLoop"), STAT_CookByTheBook_MainLoop, STATGROUP_LoadTime);
-		while (Server.IsInSession())
+		while (Cooker.IsInSession())
 		{
-			uint32 TickResults = Server.TickCookByTheBook(MAX_flt,
-				bShowProgress ? ECookTickFlags::None : ECookTickFlags::HideProgressDisplay);
-			ConditionalCollectGarbage(TickResults, Server, bPartialGC);
+			uint32 TickResults = Cooker.TickCookByTheBook(MAX_flt,
+				bShowProgress ? ETickFlags::None : ETickFlags::HideProgressDisplay);
+			ConditionalCollectGarbage(TickResults, Cooker, bPartialGC);
 		}
 	} while (bTestCook);
 
@@ -276,7 +276,7 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 	const bool bPartialGC = Switches.Contains(TEXT("Partialgc"));
 	const bool bShowProgress = !Switches.Contains(TEXT("DIFFONLY"));
 
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
+	TUniquePtr<FCookDirector> Cooker = MakeUnique<FCookDirector>(Host);
 
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 
@@ -356,7 +356,7 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 		CmdLineCultEntries += GetSwitchValueElements(TEXT("COOKCULTURES"));
 	}
 
-	CookOnTheFlyServer->Initialize(ECookMode::CookByTheBook, CookFlags, OutputDirectoryOverride);
+	Cooker->Initialize(ECookMode::CookByTheBook, CookFlags, OutputDirectoryOverride);
 
 	TArray<FString> MapIniSections;
 	FString SectionStr;
@@ -469,7 +469,7 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 		}
 	}
 
-	UCookOnTheFlyServer::FCookByTheBookStartupOptions StartupOptions;
+	FCookDirector::FCookByTheBookStartupOptions StartupOptions;
 
 	// Validate target platforms and add them to StartupOptions
 	for (ITargetPlatform* TargetPlatform : Platforms)
@@ -507,11 +507,11 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 
 	if (bCookList)
 	{
-		RunCookList(*CookOnTheFlyServer, StartupOptions, Switches.Contains(TEXT("showrejected")));
+		RunCookList(*Cooker, StartupOptions, Switches.Contains(TEXT("showrejected")));
 	}
 	else
 	{
-		RunCook(*CookOnTheFlyServer, StartupOptions, bShowProgress, bPartialGC);
+		RunCook(*Cooker, StartupOptions, bShowProgress, bPartialGC);
 	}
 	return true;
 }
@@ -527,9 +527,9 @@ bool RunCookWorker(ICookHost& Host, const FString& Params)
 	FCommandLine::Parse(*Params, Tokens, Switches);
 	const bool bPartialGC = Switches.Contains(TEXT("Partialgc"));
 
-	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
+	TUniquePtr<FCookDirector> Cooker = MakeUnique<FCookDirector>(Host);
 
-	if (!CookOnTheFlyServer->TryInitializeCookWorker())
+	if (!Cooker->TryInitializeCookWorker())
 	{
 		UE_LOGF(LogCook, Display, "CookWorker initialization failed, aborting CookCommandlet.");
 		return false;
@@ -537,13 +537,13 @@ bool RunCookWorker(ICookHost& Host, const FString& Params)
 
 	{
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CookByTheBook.MainLoop"), STAT_CookByTheBook_MainLoop, STATGROUP_LoadTime);
-		while (CookOnTheFlyServer->IsInSession())
+		while (Cooker->IsInSession())
 		{
-			uint32 TickResults = CookOnTheFlyServer->TickCookWorker();
-			ConditionalCollectGarbage(TickResults, *CookOnTheFlyServer, bPartialGC);
+			uint32 TickResults = Cooker->TickCookWorker();
+			ConditionalCollectGarbage(TickResults, *Cooker, bPartialGC);
 		}
 	}
-	CookOnTheFlyServer->ShutdownCookAsCookWorker();
+	Cooker->ShutdownCookAsCookWorker();
 
 	return true;
 }

@@ -5,6 +5,7 @@
 #include "Commandlets/Commandlet.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookFunctionLibraryBlueprint.h"
 #include "Cooker/CookGlobalDependencies.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -12,7 +13,6 @@
 #include "Cooker/EditorCookHost.h"
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Editor/EditorEngine.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -169,11 +169,11 @@ void CookAsset(UObject* Object, const FString& ForPlatform, const FString& Desti
 	}
 
 	// FPackageArtifacts::Collect below includes the global dependencies hash in the package's key. Without a
-	// UCookOnTheFlyServer session nothing else calculates it; use the cooker's default RequiredReachability.
+	// FCookDirector session nothing else calculates it; use the cooker's default RequiredReachability.
 	CalculateGlobalDependenciesHash(TargetPlatform, ERequiredReachability::UsedInGame, bUnversioned,
 		false /* bEnableLogging */);
 
-	// TODO: Create an ICookInfo provider that does not require UCookOnTheFlyServer and pass it in so we can collect
+	// TODO: Create an ICookInfo provider that does not require FCookDirector and pass it in so we can collect
 	// manual BuildDependencies.
 	ICookInfo* CookInfo = nullptr; // TODO: NeedSimpleCookInfoClass
 	FArchiveCookContext ArchiveCookContext(Package,

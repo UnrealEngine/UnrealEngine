@@ -133,7 +133,7 @@ public:
 	UE_API void RecordPackageModified(FName PackageName, UObject* PrimaryAsset);
 	UE_API void RecordExportModified(FName PackageName, const FString& ExportPathName);
 	UE_API FString GetPackageDiagnosticsAsText(FName PackageName);
-	UE_API void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
+	UE_API void AppendCommitAttachments(Artifact::FAppendPackageMetaDataContext& Context);
 	UE_API void EndPackage(UPackage* InPackage);
 
 private:
@@ -145,9 +145,9 @@ private:
 	FCriticalSection PackagesLock;
 	TMap<FName, TSharedPtr<FPackageDeterminismData>> Packages;
 
-	friend UE::Cook::FDeterminismConstructDiagnosticsContext;
-	friend UE::Cook::FExportDeterminismData;
-	friend UE::Cook::FPackageDeterminismData;
+	friend FDeterminismConstructDiagnosticsContext;
+	friend FExportDeterminismData;
+	friend FPackageDeterminismData;
 };
 
 } // namespace UE::Cook

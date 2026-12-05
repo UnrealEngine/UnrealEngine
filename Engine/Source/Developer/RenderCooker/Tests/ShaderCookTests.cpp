@@ -4,9 +4,9 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/DefaultCookHost.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/FileHelper.h"
@@ -25,13 +25,13 @@ struct FTestCook
 	explicit FTestCook(ECookByTheBookOptions ExtraOptions = ECookByTheBookOptions::None, const FString& InOutputDir = MakeTestOutputDirectory())
 		: OutputDir(InOutputDir)
 	{
-		Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
-		UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+		Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
+		FCookDirector::FCookByTheBookStartupOptions Options;
 		Options.TargetPlatforms.Add(GetTestTargetPlatform());
 		Options.CookOptions = ExtraOptions | ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
 			| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
-		UE::Cook::InitializeCookGlobals();
-		Server.StartCookByTheBook(Options);
+		InitializeCookGlobals();
+		Cooker.StartCookByTheBook(Options);
 	}
 
 	~FTestCook()
@@ -42,9 +42,9 @@ struct FTestCook
 
 	void Finish()
 	{
-		while (Server.IsCookByTheBookRunning())
+		while (Cooker.IsCookByTheBookRunning())
 		{
-			Server.TickCookByTheBook(1.f);
+			Cooker.TickCookByTheBook(1.f);
 		}
 	}
 
@@ -59,14 +59,14 @@ struct FTestCook
 
 	const FString OutputDir;
 	FDefaultCookHost Host;
-	UCookOnTheFlyServer Server{ Host };
+	FCookDirector Cooker{ Host };
 };
 
 TEST_CASE("RenderCooker::ShaderCook::WritesGlobalShaders", "[RenderCooker]")
 {
 	FTestCook Cook;
 	Cook.Finish();
-	CHECK(!Cook.Server.IsInSession());
+	CHECK(!Cook.Cooker.IsInSession());
 
 	for (FName Format : GetTestShaderFormats())
 	{
@@ -89,8 +89,8 @@ TEST_CASE("RenderCooker::ShaderCook::WritesGlobalShaders", "[RenderCooker]")
 TEST_CASE("RenderCooker::ShaderCook::ShaderCookerOfTheServer", "[RenderCooker]")
 {
 	FTestCook Cook;
-	FShaderCooker& ShaderCooker = FShaderCooker::Get(Cook.Server);
-	CHECK(&ShaderCooker.Server == &Cook.Server);
+	FShaderCooker& ShaderCooker = FShaderCooker::Get(Cook.Cooker);
+	CHECK(&ShaderCooker.Cooker == &Cook.Cooker);
 	CHECK(ShaderCooker.IsUsingShaderCodeLibrary());
 	CHECK(!ShaderCooker.IsMaterialShaderCompilationDisabled());
 	CHECK(!ShaderCooker.IsUsingZenShaderOutput());
@@ -118,7 +118,7 @@ TEST_CASE("RenderCooker::ShaderCook::ShaderCookerOfTheServer", "[RenderCooker]")
 TEST_CASE("RenderCooker::ShaderCook::NoMaterialShaderCompile", "[RenderCooker]")
 {
 	FTestCook Cook(ECookByTheBookOptions::NoMaterialShaderCompile);
-	CHECK(FShaderCooker::Get(Cook.Server).IsMaterialShaderCompilationDisabled());
+	CHECK(FShaderCooker::Get(Cook.Cooker).IsMaterialShaderCompilationDisabled());
 	Cook.Finish();
 	// The global shaders are not material shaders.
 	CHECK(Cook.FindFiles(TEXT("ShaderArchive-Global-*.ushaderbytecode")).Num() == GetTestShaderFormats().Num());
@@ -220,8 +220,8 @@ TEST_CASE("RenderCooker::ShaderCook::RestoresShaderCompilation", "[RenderCooker]
 	SECTION("A cancelled cook that does not")
 	{
 		FTestCook Cook(ECookByTheBookOptions::NoMaterialShaderCompile);
-		Cook.Server.CancelCookByTheBook();
-		CHECK(!Cook.Server.IsCookByTheBookRunning());
+		Cook.Cooker.CancelCookByTheBook();
+		CHECK(!Cook.Cooker.IsCookByTheBookRunning());
 		CHECK(ShaderHost.SkippedShaderCompilation == TArray<bool>{ true, false });
 	}
 }
@@ -230,8 +230,8 @@ TEST_CASE("RenderCooker::ShaderCook::CooksAfterACancelledCook", "[RenderCooker]"
 {
 	{
 		FTestCook Cancelled;
-		Cancelled.Server.CancelCookByTheBook();
-		CHECK(!Cancelled.Server.IsCookByTheBookRunning());
+		Cancelled.Cooker.CancelCookByTheBook();
+		CHECK(!Cancelled.Cooker.IsCookByTheBookRunning());
 	}
 	FTestCook Cook;
 	Cook.Finish();
@@ -269,13 +269,13 @@ TEST_CASE("RenderCooker::ShaderCook::CooksAgainIntoTheSameDirectory", "[RenderCo
 TEST_CASE("RenderCooker::ShaderCook::EachServerHasItsOwnShaderCooker", "[RenderCooker]")
 {
 	FDefaultCookHost Host;
-	UCookOnTheFlyServer First(Host);
-	UCookOnTheFlyServer Second(Host);
+	FCookDirector First(Host);
+	FCookDirector Second(Host);
 	First.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, MakeTestOutputDirectory());
 	Second.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, MakeTestOutputDirectory());
 	CHECK(&FShaderCooker::Get(First) != &FShaderCooker::Get(Second));
-	CHECK(&FShaderCooker::Get(First).Server == &First);
-	CHECK(&FShaderCooker::Get(Second).Server == &Second);
+	CHECK(&FShaderCooker::Get(First).Cooker == &First);
+	CHECK(&FShaderCooker::Get(Second).Cooker == &Second);
 }
 
 } // namespace UE::Cook::Tests

@@ -26,12 +26,12 @@ class IAssetRegistry;
 class ITargetPlatform;
 class IChunkDataGenerator;
 class UChunkDependencyInfo;
-class UCookOnTheFlyServer;
 struct FChunkDependencyTreeNode;
 struct FSoftObjectPath;
 namespace UE::Cook { class FAssetRegistryMPCollector; }
 namespace UE::Cook { class FAssetRegistryPackageMessage; }
 namespace UE::Cook { class FAssetRegistryReporterRemote; }
+namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { class FCookSandbox; }
 namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { class IAssetRegistryGeneratorHost; }
@@ -86,7 +86,7 @@ public:
 	 * Add or update data in the generated AssetRegistry for non-package data such as management references from
 	 * PrimaryAssets and /Script PackageDatas.
 	 */
-	void AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServer& COTFS);
+	void AddGlobalsToCookedAssetRegistry(UE::Cook::FCookDirector& Cooker);
 
 	/**
 	 * FinalizeChunkIDs 
@@ -147,7 +147,7 @@ public:
 	/**
 	 * Deletes temporary manifest directories.
 	 */
-	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
+	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker);
 
 	/**
 	 * Saves all generated manifests for each target platform.
@@ -157,7 +157,7 @@ public:
 	 * @param InManifestSubDir If non-null, the manifests are written into this subpath
 	 *        of the usual location.
 	 */
-	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS,
+	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker,
 		int64 InOverrideChunkSize = 0, const TCHAR* InManifestSubDir = nullptr);
 
 	/**
@@ -211,9 +211,9 @@ public:
 		TOptional<TArray<FAssetData>>&& AssetDatasFromSave,
 		TOptional<FAssetPackageData>&& OverrideAssetPackageData,
 		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies,
-		UCookOnTheFlyServer& COTFS);
+		UE::Cook::FCookDirector& Cooker);
 	void UpdateAssetRegistryData(UE::Cook::FMPCollectorServerMessageContext& Context,
-		UE::Cook::FAssetRegistryPackageMessage&& Message, UCookOnTheFlyServer& COTFS);
+		UE::Cook::FAssetRegistryPackageMessage&& Message, UE::Cook::FCookDirector& Cooker);
 
 	/**
 	 * Check config to see whether chunk assignments use the AssetManager. If so, run the once-per-process construction
@@ -362,7 +362,7 @@ private:
 		const FString& InSandboxFile, int32 PakchunkIndex, UE::Cook::FCookSandbox& SandboxPlatformFile);
 
 	/** The output path for this generator's platform where chunk manifests are written for use during staging. */
-	FString GetChunkManifestDirectory(UCookOnTheFlyServer& COTFS) const;
+	FString GetChunkManifestDirectory(UE::Cook::FCookDirector& Cooker) const;
 
 	/** Returns the config-driven max size of a chunk for the given platform, or -1 for no limit. */
 	int64 GetMaxChunkSizePerPlatform( const ITargetPlatform* Platform ) const;
@@ -386,7 +386,7 @@ private:
 
 	/** Generates and saves streaming install chunk manifest */
 	bool GenerateStreamingInstallManifest(int64 InOverrideChunkSize, const TCHAR* InManifestSubDir,
-		UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
+		UE::Cook::FCookSandbox& InSandboxFile, UE::Cook::FCookDirector& Cooker);
 
 	/** Gather a list of dependencies required by to completely load this package */
 	bool GatherAllPackageDependencies(FName PackageName, TArray<FName>& DependentPackageNames);
@@ -428,11 +428,11 @@ class IAssetRegistryReporter
 public:
 	virtual ~IAssetRegistryReporter() = default;
 
-	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, UE::Cook::ECookResult CookResult,
+	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,
 		TOptional<TArray<FAssetData>>&& AssetDatasFromSave, TOptional<FAssetPackageData>&& OverrideAssetPackageData,
 		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies,
-		UCookOnTheFlyServer& COTFS) = 0;
+		FCookDirector& Cooker) = 0;
 
 };
 
@@ -444,14 +444,14 @@ public:
 	{
 	}
 
-	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, UE::Cook::ECookResult CookResult,
+	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,
 		TOptional<TArray<FAssetData>>&& AssetDatasFromSave, TOptional<FAssetPackageData>&& OverrideAssetPackageData,
-		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, UCookOnTheFlyServer& COTFS) override
+		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, FCookDirector& Cooker) override
 	{
 		Generator.UpdateAssetRegistryData(PackageName, Package, CookResult, SavePackageResult,
 			MoveTemp(AssetDatasFromSave), MoveTemp(OverrideAssetPackageData), MoveTemp(OverridePackageDependencies),
-			COTFS);
+			Cooker);
 	}
 
 private:
@@ -463,10 +463,10 @@ class FAssetRegistryReporterRemote : public IAssetRegistryReporter
 public:
 	FAssetRegistryReporterRemote(FCookWorkerClient& InClient, const ITargetPlatform* InTargetPlatform);
 
-	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, UE::Cook::ECookResult CookResult,
+	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,
 		TOptional<TArray<FAssetData>>&& AssetDatasFromSave, TOptional<FAssetPackageData>&& OverrideAssetPackageData,
-		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, UCookOnTheFlyServer& COTFS) override;
+		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies, FCookDirector& Cooker) override;
 
 private:
 	FCookWorkerClient& Client;
@@ -496,10 +496,10 @@ public:
 	static FGuid MessageType;
 };
 
-class FAssetRegistryMPCollector : public UE::Cook::IMPCollector
+class FAssetRegistryMPCollector : public IMPCollector
 {
 public:
-	FAssetRegistryMPCollector(UCookOnTheFlyServer& InCOTFS);
+	FAssetRegistryMPCollector(FCookDirector& InCooker);
 
 	virtual FGuid GetMessageType() const override { return FAssetRegistryPackageMessage::MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("AssetRegistry"); }
@@ -508,7 +508,7 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 private:
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 };
 
 

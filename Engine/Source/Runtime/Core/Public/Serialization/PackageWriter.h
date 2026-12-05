@@ -479,7 +479,7 @@ public:
 	virtual void EndCook(const FCookInfo& Info) = 0;
 
 	/**
-	 * Called from UCookOnTheFlyServer::PopulateCookedPackages. Load the oplog of previously cooked packages, if not
+	 * Called from FCookDirector::PopulateCookedPackages. Load the oplog of previously cooked packages, if not
 	 * already done, and return the number of them.
 	 */
 	virtual void PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumPackagesInOplog) = 0;
@@ -593,7 +593,7 @@ public:
 	}
 
 	using FBeginCacheForCookedPlatformDataInfo = UE::PackageWriter::Private::FBeginCacheForCookedPlatformDataInfo;
-	// Helper callback type for Writers that need to send the message on to UCookOnTheFlyServer
+	// Helper callback type for Writers that need to send the message on to FCookDirector
 	UE_DEPRECATED(5.7, "Use ICookedPackageWriterCookerInterface.BeginCacheForCookedPlatformData instead.")
 	typedef TUniqueFunction<EPackageWriterResult(FBeginCacheForCookedPlatformDataInfo& Info)> FBeginCacheCallback;
 	UE_DEPRECATED(5.7, "Use ICookedPackageWriterCookerInterface.RegisterDeterminismHelper instead.")

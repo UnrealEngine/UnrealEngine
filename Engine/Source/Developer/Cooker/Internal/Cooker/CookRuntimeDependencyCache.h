@@ -23,7 +23,7 @@ namespace UE::Cook
  * Values can be evicted from the cache after the oplog commit reports completion; whether that occurs and how soon it
  * occurs is parameterized by cook configuration settings.
  *
- * Only populated when UCookOnTheFlyServer::RequiredReachability is ERequiredReachability::TargetPlatform and only
+ * Only populated when FCookDirector::RequiredReachability is ERequiredReachability::TargetPlatform and only
  * on the CookCoordinator. Not threadsafe: used only from the scheduler thread.
  */
 class FRuntimeDependencyCache

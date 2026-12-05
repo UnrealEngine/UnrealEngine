@@ -247,7 +247,7 @@ struct FPackageStreamEvent
 struct FPackageTracker : public FUObjectArray::FUObjectCreateListener, public FUObjectArray::FUObjectDeleteListener
 {
 public:
-	FPackageTracker(UCookOnTheFlyServer& InCOTFS);
+	FPackageTracker(FCookDirector& InCooker);
 	~FPackageTracker();
 
 	void InitializeTracking(TSet<FName>& OutStartupPackages);
@@ -265,7 +265,7 @@ public:
 	/** Swap all ITargetPlatform* stored on this instance according to the mapping in @param Remap. */
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
 
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 
 	FThreadSafeUnsolicitedPackagesList UnsolicitedCookedPackages;
 	FThreadSafeQueue<FRecompileShaderRequest> RecompileRequests;
@@ -337,7 +337,7 @@ private:
 
 	/** All packages currently loaded by the engine. */
 	TSet<UPackage*> LoadedPackages;
-	/** List of packages from COTFS that we expect will never be loaded again; log a warning if we see them. */
+	/** List of packages from Cooker that we expect will never be loaded again; log a warning if we see them. */
 	TSet<FName> ExpectedNeverLoadPackages;
 	/* Events about UPackages created since the last call to GetPackageStream, plus related data such as the
 	 * end-of-data-lifetime marker for the data we record about instanced package loads.

@@ -4,8 +4,8 @@
 
 #include "Containers/Utf8String.h"
 #include "Cooker/CookArtifact.h"
+#include "Cooker/CookInternalsAccess.h"
 #include "Cooker/CookSavePackageContext.h"
-#include "Cooker/CookServerAccess.h"
 #include "CookTestProject.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -18,7 +18,7 @@ static const FName GSaveAttachmentKey("meta.cookertests.save");
 static const FName GSaveTestPackageA("/CookerTests/A");
 static const FName GSaveTestPackageB("/CookerTests/B");
 
-static TRefCountPtr<ICookArtifact> CreatePackageSaveArtifact(UCookOnTheFlyServer& Server);
+static TRefCountPtr<ICookArtifact> CreatePackageSaveArtifact(FCookDirector& Cooker);
 
 // Registers an artifact with the cook servers created while it exists, and records what a cook asks of that artifact
 // for each package: the call, and whether it comes with the archive context of the save.
@@ -97,7 +97,7 @@ private:
 	FPackageSaveRecorder& Recorder;
 };
 
-static TRefCountPtr<ICookArtifact> CreatePackageSaveArtifact(UCookOnTheFlyServer&)
+static TRefCountPtr<ICookArtifact> CreatePackageSaveArtifact(FCookDirector&)
 {
 	return new FPackageSaveArtifact(*FPackageSaveRecorder::Current);
 }

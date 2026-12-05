@@ -7,7 +7,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookArtifactView.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "JsonUtils/RapidJsonUtils.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -59,13 +59,13 @@ TArray<FAssetData> GetExternalObjectsForPackageValidation(const FName PackageNam
 	return ExternalObjects;
 }
 
-FValidationCookArtifact::FValidationCookArtifact(UCookOnTheFlyServer& InCOTFS)
-	: COTFS(InCOTFS)
+FValidationCookArtifact::FValidationCookArtifact(FCookDirector& InCooker)
+	: Cooker(InCooker)
 	, CurrentBuildVersion(FApp::GetBuildVersion())
 	, bIsIncrementalExternalPackageValidationEnabled(Private::bIncrementalExternalPackageValidationEnabled)
 {
 	// We currently only support incremental external package validation for SP ByTheBook cooks (MP cooks would require a IMPCollector)
-	if (bIsIncrementalExternalPackageValidationEnabled && (COTFS.GetProcessType() != UE::Cook::EProcessType::SingleProcess || COTFS.GetCookType() != UE::Cook::ECookType::ByTheBook))
+	if (bIsIncrementalExternalPackageValidationEnabled && (Cooker.GetProcessType() != EProcessType::SingleProcess || Cooker.GetCookType() != ECookType::ByTheBook))
 	{
 		UE_LOGF(LogCook, Warning, "Incremental external package validation was requested, but it is only supported by single-process cook-by-the-book cooks. Incremental external package validation will be disabled for this cook.");
 		bIsIncrementalExternalPackageValidationEnabled = false;
@@ -103,7 +103,7 @@ FConfigFile FValidationCookArtifact::CalculateCurrentSettings(ICookInfo& CookInf
 	return FConfigFile();
 }
 
-void FValidationCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context)
+void FValidationCookArtifact::CompareSettings(Artifact::FCompareSettingsContext& Context)
 {
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FArtifactData& PlatformArtifactData = PerPlatformData.FindChecked(TargetPlatform);
@@ -142,14 +142,14 @@ void FValidationCookArtifact::OnFullRecook(const ITargetPlatform* TargetPlatform
 	InvalidateCache(TargetPlatform);
 }
 
-void FValidationCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+void FValidationCookArtifact::UpdateOplogPackages(Artifact::FUpdateOplogPackagesContext& Context)
 {
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FArtifactData& PlatformArtifactData = PerPlatformData.FindChecked(TargetPlatform);
 
 	// Remove any stale data from the persistent artifact, and track cook stats if requested
 	{
-		const TMap<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackages = Context.GetOplogPackages();
+		const TMap<FName, Artifact::FOplogPackageData>& OplogPackages = Context.GetOplogPackages();
 		for (auto It = PlatformArtifactData.PackageValidationCache.CreateIterator(); It; ++It)
 		{
 			if (!OplogPackages.Contains(It->Key))
@@ -163,7 +163,7 @@ void FValidationCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOpl
 		if (IsAssetValidationEnabledForCook())
 		{
 			FPackageValidationMetrics& PlatformMetrics = PerPlatformMetrics.FindChecked(TargetPlatform);
-			for (const TTuple<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackagePair : OplogPackages)
+			for (const TTuple<FName, Artifact::FOplogPackageData>& OplogPackagePair : OplogPackages)
 			{
 				// Note: Packages re-saved during cook were already tracked via FilterExternalPackagesToValidate, 
 				//       which is why we only need track packages that were skipped during an incremental cook here
@@ -283,7 +283,7 @@ void FValidationCookArtifact::MarkPackageRequiresFullValidation(const FName Pack
 
 bool FValidationCookArtifact::IsAssetValidationEnabledForCook() const
 {
-	return EnumHasAnyFlags(COTFS.GetCookValidationOptions(), UE::Cook::ECookValidationOptions::RunAssetValidation);
+	return EnumHasAnyFlags(Cooker.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation);
 }
 
 void FValidationCookArtifact::InvalidateCache(const ITargetPlatform* TargetPlatform)
@@ -293,7 +293,7 @@ void FValidationCookArtifact::InvalidateCache(const ITargetPlatform* TargetPlatf
 	PlatformArtifactData.PackageValidationCache.Reset();
 }
 
-bool FValidationCookArtifact::LoadCookArtifactFile(UE::Cook::Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData)
+bool FValidationCookArtifact::LoadCookArtifactFile(Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData)
 {
 	TUniquePtr<FArchive> Reader(Context.GetArtifactReader().CreateFileReader(*PlatformArtifactData.Filename));
 	if (!Reader)

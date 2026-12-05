@@ -10,7 +10,7 @@
 
 #include <atomic>
 
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook
 {
@@ -61,9 +61,9 @@ public:
 	 */
 	void SendToState(EPreloaderState NewState, ESendFlags SendFlags);
 
-	// UCookOnTheFlyServer::PumpLoads helper functions, see comments in PumpLoads.
-	static bool PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS);
-	static bool PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS);
+	// FCookDirector::PumpLoads helper functions, see comments in PumpLoads.
+	static bool PumpLoadsTryStartInboxPackage(FCookDirector& Cooker);
+	static bool PumpLoadsTryKickPreload(FCookDirector& Cooker);
 	bool PumpLoadsIsReadyToLeavePreload(TRefCountPtr<FPackagePreloader>* OutBlocker = nullptr, FString* OutBlockerReason = nullptr);
 	void PumpLoadsMarkLoadAttemptComplete();
 
@@ -217,8 +217,8 @@ private:
 	static bool bConfigInitialized;
 	static bool bAllowPreloadImports;
 
-	friend UE::Cook::FLoadQueue;
-	friend UE::Cook::FPackagePreloaderPriorityWrapper;
+	friend FLoadQueue;
+	friend FPackagePreloaderPriorityWrapper;
 };
 
 }

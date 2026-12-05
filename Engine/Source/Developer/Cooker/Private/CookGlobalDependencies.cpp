@@ -3,9 +3,9 @@
 #include "Cooker/CookGlobalDependencies.h"
 
 #include "Cooker/CookCommandLine.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"

@@ -9,11 +9,11 @@
 #include "Containers/Map.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/Set.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CookPackageSplitter.h"
 #include "HAL/CriticalSection.h"
 #include "IO/IoHash.h"
@@ -102,7 +102,7 @@ public:
 
 	/** Periodic Tick function to send and receive messages to the Client. */
 	void TickCommunication(ECoordinatorThread TickThread);
-	/** Called when the COTFS wants to send a heartbeat message to the Client. */
+	/** Called when the Cooker wants to send a heartbeat message to the Client. */
 	void SignalHeartbeat(ECoordinatorThread TickThread, int32 HeartbeatNumber);
 	/** Called when the Server detects all packages are complete. Tell the CookWorker to flush messages and exit. */
 	void SignalCookComplete(ECoordinatorThread TickThread);
@@ -212,11 +212,11 @@ private:
 	/** Helper for PumpReceiveMessages: dispatch the messages received from the socket. */
 	void HandleReceivedPackagePlatformMessages(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
 		TArray<UE::CompactBinaryTCP::FMarshalledMessage>&& Messages);
-	/** Helper for PumpReceiveMessages: notify COTFS of the dependencies. */
+	/** Helper for PumpReceiveMessages: notify Cooker of the dependencies. */
 	void HandleReceivedPackageRuntimeDependencies(FPackageData& PackageData,
 		const ITargetPlatform* TargetPlatform, TConstArrayView<FRuntimeReferenceReplication> ReplicatedDependencies);
 
-	/** Add results from the client to the local CookOnTheFlyServer. */
+	/** Add results from the client to the local CookDirector. */
 	void RecordResults(FPackageResultsMessage& Message);
 	void LogInvalidMessage(const TCHAR* MessageTypeName);
 	void QueueDiscoveredPackage(FDiscoveredPackageReplication&& DiscoveredPackage);
@@ -238,7 +238,7 @@ private:
 	TRingBuffer<UE::CompactBinaryTCP::FMarshalledMessage> QueuedMessagesToSendAfterPackagesToAssign;
 	FString CrashDiagnosticsError;
 	FCookCoordinator& Coordinator;
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	FSocket* Socket = nullptr;
 	FProcHandle CookWorkerHandle;
 	FTickState TickState;
@@ -379,7 +379,7 @@ public:
 	static FGuid MessageType;
 };
 
-/** Message From Server to Client giving all of the COTFS settings the client needs. */
+/** Message From Server to Client giving all of the Cooker settings the client needs. */
 struct FInitialConfigMessage : public IMPCollectorMessage
 {
 public:
@@ -388,12 +388,12 @@ public:
 	virtual FGuid GetMessageType() const override { return MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("InitialConfigMessage"); }
 
-	void ReadFromLocal(const UCookOnTheFlyServer& COTFS, const TConstArrayView<const ITargetPlatform*>& InOrderedSessionPlatforms,
+	void ReadFromLocal(const FCookDirector& Cooker, const TConstArrayView<const ITargetPlatform*>& InOrderedSessionPlatforms,
 		const FCookByTheBookOptions& InCookByTheBookOptions, const FCookOnTheFlyOptions& InCookOnTheFlyOptions,
 		const FBeginCookContextForWorker& InBeginContext);
 	void AddMessage(UE::CompactBinaryTCP::FMarshalledMessage&& InMarshalledMessage) { MPCollectorMessages.Add(MoveTemp(InMarshalledMessage)); }
 
-	ECookMode::Type GetCoordinatorCookMode() const { return CoordinatorCookMode; }
+	ECookMode GetCoordinatorCookMode() const { return CoordinatorCookMode; }
 	ECookInitializationFlags GetCookInitializationFlags() const { return CookInitializationFlags; }
 	FInitializeConfigSettings&& ConsumeInitializeConfigSettings() { return MoveTemp(InitialSettings); }
 	FBeginCookConfigSettings&& ConsumeBeginCookConfigSettings() { return MoveTemp(BeginCookSettings); }
@@ -415,7 +415,7 @@ private:
 	FCookOnTheFlyOptions CookOnTheFlyOptions;
 	TArray<ITargetPlatform*> OrderedSessionPlatforms;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> MPCollectorMessages;
-	ECookMode::Type CoordinatorCookMode = ECookMode::CookByTheBook;
+	ECookMode CoordinatorCookMode = ECookMode::CookByTheBook;
 	ECookInitializationFlags CookInitializationFlags = ECookInitializationFlags::None;
 	bool bZenStore = false;
 };
@@ -512,7 +512,7 @@ public:
 class FLogMessagesMessageHandler : public IMPCollector
 {
 public:
-	FLogMessagesMessageHandler(ILogHandler& InCOTFSLogHandler);
+	FLogMessagesMessageHandler(ILogHandler& InCookerLogHandler);
 	void ClientReportLogMessage(const FReplicatedLogData& LogData);
 
 	// IMPCollector
@@ -522,7 +522,7 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 private:
-	ILogHandler& COTFSLogHandler;
+	ILogHandler& CookerLogHandler;
 
 	FCriticalSection QueueLock;
 	TArray<FReplicatedLogData> QueuedLogs;
@@ -551,10 +551,10 @@ public:
 	static FGuid MessageType;
 };
 
-class FPackageWriterMPCollector : public UE::Cook::IMPCollector
+class FPackageWriterMPCollector : public IMPCollector
 {
 public:
-	FPackageWriterMPCollector(UCookOnTheFlyServer& InCOTFS);
+	FPackageWriterMPCollector(FCookDirector& InCooker);
 	virtual FGuid GetMessageType() const override { return MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("PackageWriter"); }
 
@@ -562,7 +562,7 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 private:
-	UCookOnTheFlyServer& COTFS;
+	FCookDirector& Cooker;
 	static FGuid MessageType;
 };
 

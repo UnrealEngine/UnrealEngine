@@ -23,7 +23,7 @@ public:
 		Phase1,
 		Phase2,
 	};
-	UE_API FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+	UE_API FIncrementalValidatePackageWriter(UE::Cook::FCookDirector& InCooker, TUniquePtr<ICookedPackageWriter>&& InInner,
 		EPhase InPhase, const FString& ResolvedMetadataPath,
 		UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform,
 		EReportingMode ReportMode = EReportingMode::NoPackageSummary);

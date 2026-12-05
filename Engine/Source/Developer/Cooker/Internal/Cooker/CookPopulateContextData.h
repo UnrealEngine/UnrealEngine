@@ -20,7 +20,7 @@ struct FPopulateContextData
 {
 	TArray<UPackage*> KeepReferencedPackages;
 	TArray<UObject*> ObjectsToMove;
-	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
+	FBuildResultDependenciesMap BuildResultDependencies;
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages;
 	UPackage* OwnerPackage = nullptr;
 	UObject* OwnerObject = nullptr;

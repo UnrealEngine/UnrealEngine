@@ -9,8 +9,8 @@
 #include "TestPackageStore.h"
 #include "UObject/NameTypes.h"
 
-class UCookOnTheFlyServer;
 class UObject;
+namespace UE::Cook { class FCookDirector; }
 
 namespace UE::Cook::Tests
 {
@@ -32,7 +32,7 @@ public:
 	TArray<FName> Cook(std::initializer_list<const TCHAR*> Names);
 
 	// Called by Cook when the cook has started, before its first tick.
-	TFunction<void(UCookOnTheFlyServer&)> OnCookStarted;
+	TFunction<void(FCookDirector&)> OnCookStarted;
 	FTestPackageStore Store;
 	// Cooks save unversioned properties, the way a shipping cook does.
 	bool bUnversioned = false;

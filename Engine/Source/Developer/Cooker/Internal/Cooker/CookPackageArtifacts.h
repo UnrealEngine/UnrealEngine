@@ -175,11 +175,11 @@ public:
 
 	// Hidden friend operators
 private:
-	friend bool LoadFromCompactBinary(FCbFieldView FieldView, UE::Cook::FBuildDependencySet& DependencySet)
+	friend bool LoadFromCompactBinary(FCbFieldView FieldView, FBuildDependencySet& DependencySet)
 	{
 		return DependencySet.TryLoad(FieldView);
 	}
-	friend FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBuildDependencySet& DependencySet)
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FBuildDependencySet& DependencySet)
 	{
 		DependencySet.Save(Writer);
 		return Writer;
@@ -202,7 +202,7 @@ private:
 	 * The dependencies that impact the creation of the BuildResult that owns this set.
 	 * These dependencies are normalized and sorted before storage.
 	 */
-	TArray<UE::Cook::FCookDependency> Dependencies;
+	TArray<FCookDependency> Dependencies;
 	/** The hash of the dependencies that was calculated in the cooksession that created the BuildResult. */
 	FIoHash StoredKey;
 	/** The hash of the dependencies that was calculated during the current cook session. */
@@ -389,7 +389,7 @@ struct FIncrementalCookAttachments
 	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
 	UE_API void Empty();
-	UE_API void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
+	UE_API void AppendCommitAttachments(Artifact::FAppendPackageMetaDataContext& Context);
 
 	/** Fetch caller-specified keys with this-session metadata; only nonempty additional objects are returned. */
 	UE_API static void Fetch(TArrayView<FPackageIncrementalCookId> PackageIds, const ITargetPlatform* TargetPlatform,
@@ -399,7 +399,7 @@ struct FIncrementalCookAttachments
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
 		bool bGenerated, TArray<FName>&& RuntimeDependencies, bool bOnlyReportedRuntimeDependencies,
-		const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+		const FImportsCheckerData& ImportsCheckerData,
 		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 		TConstArrayView<FReplicatedLogData> LogMessages);
 };

@@ -7,6 +7,7 @@
 #include "Algo/StableSort.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
@@ -14,7 +15,6 @@
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
@@ -935,11 +935,11 @@ bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
 
 } // anonymous namespace
 
-bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const
+bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UE::Cook::FCookDirector& Cooker, FName PackageName) const
 {
 	using namespace UE::Cook;
 
-	const FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	const FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 	const FPackagePlatformData* PackagePlatformData =
 		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
 	if (PackagePlatformData && IsAvailableAtRuntimeFromAnotherCook(PackagePlatformData->GetWhereCooked()))
@@ -952,17 +952,17 @@ bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheF
 	return false;
 }
 
-bool FCookImportsChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const
+bool FCookImportsChecker::IsPackageStaged(UE::Cook::FCookDirector& Cooker, FName PackageName) const
 {
 	using namespace UE::Cook;
 
-	if (COTFS.RequiredReachability != ERequiredReachability::TargetPlatform)
+	if (Cooker.RequiredReachability != ERequiredReachability::TargetPlatform)
 	{
 		// The other reachabilities stage every package they cook.
 		return true;
 	}
 
-	const FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	const FPackageData* PackageData = Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 	const FPackagePlatformData* PackagePlatformData =
 		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
 	if (!PackagePlatformData)
@@ -975,11 +975,11 @@ bool FCookImportsChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName Pack
 	return PackagePlatformData->IsReachable(EReachability::TargetStaged);
 }
 
-bool FCookImportsChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FNodeData& NodeData) const
+bool FCookImportsChecker::IsImportedByAnyStagedPackage(UE::Cook::FCookDirector& Cooker, const FNodeData& NodeData) const
 {
 	for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 	{
-		if (IsPackageStaged(COTFS, ImportData.PackageName))
+		if (IsPackageStaged(Cooker, ImportData.PackageName))
 		{
 			return true;
 		}
@@ -987,7 +987,7 @@ bool FCookImportsChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTF
 	return false;
 }
 
-TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
+TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UE::Cook::FCookDirector& Cooker,
 	const ITargetPlatform* InTargetPlatform) const
 {
 	using namespace UE::Cook;
@@ -1010,7 +1010,7 @@ TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServ
 
 		const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
-		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+		bool bTargetPackageStaged = IsPackageStaged(Cooker, TargetPackageName);
 
 		if (NodeData.bIsExport && bTargetPackageStaged)
 		{
@@ -1018,7 +1018,7 @@ TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServ
 			continue;
 		}
 
-		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
+		if (IsPackageAvailableAtRuntimeFromAnotherCook(Cooker, TargetPackageName))
 		{
 			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
 			// available at runtime, and we make the assumption that the export within it will be as well.
@@ -1032,7 +1032,7 @@ TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServ
 			continue;
 		}
 
-		if (!IsImportedByAnyStagedPackage(COTFS, NodeData))
+		if (!IsImportedByAnyStagedPackage(Cooker, NodeData))
 		{
 			// Every package importing the node was cooked but not staged, so nothing that ships refers to it.
 			continue;
@@ -1044,7 +1044,7 @@ TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServ
 	return Result;
 }
 
-TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
+TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UE::Cook::FCookDirector& Cooker,
 	const ITargetPlatform* InTargetPlatform) const
 {
 	LLM_SCOPE_BYTAG(CookImportsChecker);
@@ -1065,7 +1065,7 @@ TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCo
 
 		const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
-		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+		bool bTargetPackageStaged = IsPackageStaged(Cooker, TargetPackageName);
 
 		if (NodeData.bIsExport && bTargetPackageStaged)
 		{
@@ -1073,7 +1073,7 @@ TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCo
 			continue;
 		}
 
-		if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
+		if (IsPackageAvailableAtRuntimeFromAnotherCook(Cooker, TargetPackageName))
 		{
 			// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
 			// available at runtime, and we make the assumption that the export within it will be as well.
@@ -1099,7 +1099,7 @@ TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCo
 				// Verify reports them and we do not record them in the artifact.
 				continue;
 			}
-			if (!IsPackageStaged(COTFS, ImportData.PackageName))
+			if (!IsPackageStaged(Cooker, ImportData.PackageName))
 			{
 				// The referencing package was cooked but not staged, so this is not a reference that ships.
 				continue;
@@ -1113,7 +1113,7 @@ TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCo
 	return Result;
 }
 
-void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
+void FCookImportsChecker::Verify(UE::Cook::FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
 {
 	using namespace UE::Cook;
 
@@ -1135,7 +1135,7 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 		return;
 	}
 
-	TSet<FName>* PlatformSpecificNeverCook = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform);
+	TSet<FName>* PlatformSpecificNeverCook = Cooker.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform);
 
 	double StartTime = FPlatformTime::Seconds();
 #if !NO_LOGGING
@@ -1159,7 +1159,7 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 
 			const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 			FName TargetPackageName = NodeDataOfExportPackage->Name;
-			bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
+			bool bTargetPackageStaged = IsPackageStaged(Cooker, TargetPackageName);
 
 			if (NodeData.bIsExport && bTargetPackageStaged)
 			{
@@ -1167,7 +1167,7 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 				continue;
 			}
 
-			if (IsPackageAvailableAtRuntimeFromAnotherCook(COTFS, TargetPackageName))
+			if (IsPackageAvailableAtRuntimeFromAnotherCook(Cooker, TargetPackageName))
 			{
 				// The node is in a package that was cooked elsewhere, e.g. in the base game. We know the package will be
 				// available at runtime, and we make the assumption that the export within it will be as well.
@@ -1179,7 +1179,7 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 			bool bHasStagedImport = false;
 			for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 			{
-				if (!IsPackageStaged(COTFS, ImportData.PackageName))
+				if (!IsPackageStaged(Cooker, ImportData.PackageName))
 				{
 					continue;
 				}
@@ -1245,13 +1245,13 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 			else
 			{
 				FPackagePath TargetPackagePath;
-				FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
+				FPackageData* TargetPackageData = Cooker.PackageDatas->FindPackageDataByPackageName(
 					TargetPackageName);
 				if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == ECookResult::Failed)
 				{
 					ReasonExportIsMissing = TEXT("the target package failed to cook or contained only types that are not cookable for the target platform");
 				}
-				else if (COTFS.PackageTracker->NeverCookPackageList.Contains(TargetPackageName))
+				else if (Cooker.PackageTracker->NeverCookPackageList.Contains(TargetPackageName))
 				{
 					ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
 				}
@@ -1277,7 +1277,7 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 				{
 					ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
 				}
-				else if (!COTFS.Host.ShouldCookForPlatform(TargetPackage, TargetPlatform))
+				else if (!Cooker.Host.ShouldCookForPlatform(TargetPackage, TargetPlatform))
 				{
 					ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
 				}
@@ -1307,13 +1307,13 @@ void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatfo
 				{
 					continue;
 				}
-				if (!IsPackageStaged(COTFS, ImportData.PackageName))
+				if (!IsPackageStaged(Cooker, ImportData.PackageName))
 				{
 					continue;
 				}
 				FName ReferencerPackageName = ImportData.PackageName;
 				FString SourceInstigator = InstigatorChainToString(
-					COTFS.GetInstigatorChain(ReferencerPackageName), ReferencerPackageName.ToString());
+					Cooker.GetInstigatorChain(ReferencerPackageName), ReferencerPackageName.ToString());
 
 				UE::FLogRecord Record;
 				Record.SetCategoryName(LogCook.GetCategoryName());

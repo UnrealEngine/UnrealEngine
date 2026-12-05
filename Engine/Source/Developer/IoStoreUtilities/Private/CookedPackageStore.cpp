@@ -511,7 +511,7 @@ void FCookedPackageStore::TryLoadReferencesOfUncooked(const FCbObject& OplogObje
 		return;
 	}
 
-	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
+	// NOTE: see FCookDirector::WriteReferencesOfUncooked
 	FIoHash AttachmentHash = FIoHash::Zero;
 	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
 	{
@@ -552,7 +552,7 @@ void FCookedPackageStore::TryLoadReferencesOfUncookedFromMetadataFile()
 {
 	// Loose cooks do not have an oplog to store the op in, so the cooker writes the op's object to a file in the
 	// Metadata folder.
-	// NOTE: see UCookOnTheFlyServer::WriteReferencesOfUncooked
+	// NOTE: see FCookDirector::WriteReferencesOfUncooked
 	const FString& MetadataDir = GetMetadataFilesDir();
 	if (MetadataDir.IsEmpty())
 	{

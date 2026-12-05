@@ -502,7 +502,7 @@ TEST_CASE("RenderCooker::TextureCook::Cooked platform data loads back with the m
 	{
 		FObjectSaveContextData SaveData;
 		FObjectSavePackageSerializeContext SaveContext(SaveData);
-		FArchiveCookContext CookContext(nullptr, UE::Cook::ECookType::ByTheBook, UE::Cook::ECookingDLC::No, Platform, nullptr);
+		FArchiveCookContext CookContext(nullptr, ECookType::ByTheBook, ECookingDLC::No, Platform, nullptr);
 		FArchiveSavePackageData PackageData(SaveContext, Platform, &CookContext);
 		TArray<uint8> Bytes;
 		FMemoryWriter Writer(Bytes, true);

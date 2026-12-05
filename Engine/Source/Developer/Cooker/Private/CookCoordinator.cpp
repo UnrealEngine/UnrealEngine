@@ -5,13 +5,13 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "CompactBinaryTCP.h"
+#include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookWorkerServer.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
 #include "HAL/FileManager.h"
@@ -218,10 +218,10 @@ private:
 	ERetractionState RetractionState = ERetractionState::Idle;
 };
 
-FCookCoordinator::FCookCoordinator(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount,
+FCookCoordinator::FCookCoordinator(FCookDirector& InCooker, int32 CookProcessCount,
 	bool bInCookProcessCountSetByCommandLine)
 	: RunnableShunt(*this) 
-	, COTFS(InCOTFS)
+	, Cooker(InCooker)
 	, bCookProcessCountSetByCommandLine(bInCookProcessCountSetByCommandLine)
 {
 	check(CookProcessCount > 1);
@@ -250,7 +250,7 @@ FCookCoordinator::FCookCoordinator(UCookOnTheFlyServer& InCOTFS, int32 CookProce
 	}
 	bMultiprocessAvailable = true;
 
-	Register(new FLogMessagesMessageHandler(*COTFS.LogHandler));
+	Register(new FLogMessagesMessageHandler(*Cooker.LogHandler));
 	Register(new TMPCollectorServerMessageCallback<FRetractionResultsMessage>([this]
 	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FRetractionResultsMessage&& Message)
 		{
@@ -262,8 +262,8 @@ FCookCoordinator::FCookCoordinator(UCookOnTheFlyServer& InCOTFS, int32 CookProce
 		{
 			HandleHeartbeatMessage(Context, bReadSuccessful, MoveTemp(Message));
 		}));
-	Register(new FAssetRegistryMPCollector(COTFS));
-	Register(new FPackageWriterMPCollector(COTFS));
+	Register(new FAssetRegistryMPCollector(Cooker));
+	Register(new FPackageWriterMPCollector(Cooker));
 
 	LastTickTimeSeconds = FPlatformTime::Seconds();
 
@@ -488,7 +488,7 @@ void FCookCoordinator::VerifyEarlyLaunchCommandLines()
 
 	if (bAnyMismatch)
 	{
-		COTFS.QueueCancelCookByTheBook();
+		Cooker.QueueCancelCookByTheBook();
 	}
 }
 
@@ -539,7 +539,7 @@ void FCookCoordinator::AssignRequests(TArrayView<FPackageData*> Requests, TArray
 TMap<FPackageData*, FAssignPackageExtraData> FCookCoordinator::GetAssignPackageExtraDatas(
 	TConstArrayView<FPackageData*> Requests) const
 {
-	TConstArrayView<const ITargetPlatform*> SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cooker.PlatformManager->GetSessionPlatforms();
 	FMPCollectorServerTickPackageContext Context;
 	Context.Platforms = SessionPlatforms;
 
@@ -599,7 +599,7 @@ TArray<FPackageData*> FCookCoordinator::GetInfoPackagesForRequests(TConstArrayVi
 	{
 		if (!Request->GetParentGenerator().IsNone())
 		{
-			FPackageData* Generator = COTFS.PackageDatas->FindPackageDataByPackageName(Request->GetParentGenerator());
+			FPackageData* Generator = Cooker.PackageDatas->FindPackageDataByPackageName(Request->GetParentGenerator());
 			if (Generator)
 			{
 				InfoPackages.Add(Generator);
@@ -619,7 +619,7 @@ void FCookCoordinator::AssignRequests(TArray<FWorkerId>&& InWorkers,
 	{
 		FWorkerId WorkerId = InWorkers[0];
 		OutAssignments.SetNum(Requests.Num());
-		TArray<UE::Cook::FPackageData*> RemovedRequests;
+		TArray<FPackageData*> RemovedRequests;
 		for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); ++RequestIndex)
 		{
 			FPackageData* Request = Requests[RequestIndex];
@@ -723,7 +723,7 @@ void FCookCoordinator::AssignRequests(TArray<FWorkerId>&& InWorkers,
 				FWorkerId GeneratorWorker = GenerationHelper->GetWorkerIdThatSavedGenerator();
 				if (GeneratorWorker.IsValid())
 				{
-					switch (COTFS.MPCookGeneratorSplit)
+					switch (Cooker.MPCookGeneratorSplit)
 					{
 					default: // fallthrough
 					case EMPCookGeneratorSplit::AnyWorker:
@@ -937,7 +937,7 @@ void FCookCoordinator::TickFromSchedulerThread()
 	TArray<TPair<const FCookWorkerProfileData*, int32>, TInlineAllocator<16>> WorkerLoads;
 	if (bAllowLocalCooks)
 	{
-		BusiestNumAssignments = COTFS.NumMultiprocessLocalWorkerAssignments();
+		BusiestNumAssignments = Cooker.NumMultiprocessLocalWorkerAssignments();
 		bLocalWorkerIdle = BusiestNumAssignments == 0;
 		bAnyIdle = bLocalWorkerIdle;
 		LocalWorkerProfileData->UpdateIdle(bLocalWorkerIdle, DeltaTime);
@@ -1007,12 +1007,12 @@ void FCookCoordinator::TickFromSchedulerThread()
 	{
 		// We are only stalled if we have no local work to do and there is a remote worker with assigned work. If no
 		// worker has assigned work then we are done with the cook rather than stalled.
-		bool bRemoteWorkerHasWork = !COTFS.PackageDatas->GetAssignedToWorkerSet().IsEmpty();
+		bool bRemoteWorkerHasWork = !Cooker.PackageDatas->GetAssignedToWorkerSet().IsEmpty();
 		if (!bRemoteWorkerHasWork)
 		{
 			// Do the slow check to see whether we have a package in the SaveStalledAssignedToWorker state only if
 			// we have to
-			for (FPackageData* PackageData : COTFS.PackageDatas->GetSaveStalledSet())
+			for (FPackageData* PackageData : Cooker.PackageDatas->GetSaveStalledSet())
 			{
 				if (PackageData->IsInStateProperty(EPackageStateProperty::AssignedToWorkerProperty))
 				{
@@ -1055,7 +1055,7 @@ void FCookCoordinator::DisplayRemainingPackages() const
 {
 	constexpr int32 DisplayWidth = 16;
 	UE_LOGF(LogCook, Display, "\t%ls: %d packages remain.", *GetDisplayName(FWorkerId::Local(), DisplayWidth),
-		COTFS.NumMultiprocessLocalWorkerAssignments());
+		Cooker.NumMultiprocessLocalWorkerAssignments());
 	FScopeLock CommunicationScopeLock(&CommunicationLock);
 	for (const TPair<int32, TRefCountPtr<FCookWorkerServer>>& Pair : RemoteWorkers)
 	{
@@ -1296,10 +1296,10 @@ void FCookCoordinator::ShutdownCookSession()
 	// Delete temp directories
 	{
 		FScopeLock FileTransferScopeLock(&FileTransferLock);
-		for (const ITargetPlatform* TargetPlatform : COTFS.PlatformManager->GetSessionPlatforms())
+		for (const ITargetPlatform* TargetPlatform : Cooker.PlatformManager->GetSessionPlatforms())
 		{
-			FString FileTransferRoot = FPaths::Combine(COTFS.GetCookOutputFolder(TargetPlatform),
-				UE::Cook::MPCookTransferRootRelPath);
+			FString FileTransferRoot = FPaths::Combine(Cooker.GetCookOutputFolder(TargetPlatform),
+				MPCookTransferRootRelPath);
 			IFileManager::Get().DeleteDirectory(*FileTransferRoot, false /* bRequireExists */, true /* bTree */);
 		}
 	}
@@ -1543,10 +1543,10 @@ void FCookCoordinator::TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkp
 		// depends on the completed full AssetRegistry scan. With a serialized discovery cache the workers are told to
 		// trust it without invalidation (-AssetRegistryCacheSkipInvalidate); keep the normal launch point in that case
 		// so the workers cannot read the cache before the coordinator has finished its AssetRegistry startup.
-		const UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+		const FCookByTheBookOptions& Options = *Cooker.CookByTheBookOptions;
 		if (Options.bCookList || Options.bSkipHardReferences
 			|| (!bCookProcessCountSetByCommandLine && Options.bSkipSoftReferences)
-			|| !COTFS.ShouldPopulateFullAssetRegistry()
+			|| !Cooker.ShouldPopulateFullAssetRegistry()
 			|| IAssetRegistry::GetChecked().HasSerializedDiscoveryCache())
 		{
 			return;
@@ -1571,9 +1571,9 @@ void FCookCoordinator::TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkp
 	// can apply to an early launch; see the early return above.
 	if (!bWorkersActive)
 	{
-		int32 InitialRequestCount = COTFS.InitialRequestCount;
+		int32 InitialRequestCount = Cooker.InitialRequestCount;
 		constexpr int32 MinRequestsForMPCookWithCookSinglePackage = 100;
-		UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+		FCookByTheBookOptions& Options = *Cooker.CookByTheBookOptions;
 		if (!bCookProcessCountSetByCommandLine
 			&& (Options.bSkipHardReferences
 				|| (Options.bSkipSoftReferences && InitialRequestCount < MinRequestsForMPCookWithCookSinglePackage)))
@@ -1598,7 +1598,7 @@ void FCookCoordinator::TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkp
 	{
 		// The machine resource reduction is applied at PostComplete; launching the workers needs only these now.
 		CoreLimit = CalculateCoreLimit();
-		CommandletExecutablePath = COTFS.Host.GetCookWorkerExecutablePath();
+		CommandletExecutablePath = Cooker.Host.GetCookWorkerExecutablePath();
 	}
 	else
 	{
@@ -1710,21 +1710,21 @@ void FCookCoordinator::ActivateMachineResourceReduction()
 	// When running a multiprocess cook, we remove the Memory triggers and trigger GC based solely on PressureLevel.
 	// But keep the Soft GC settings
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SavedResources.MemoryMaxUsedPhysical = COTFS.MemoryMaxUsedPhysical;
-	SavedResources.MemoryMaxUsedVirtual = COTFS.MemoryMaxUsedVirtual;
-	COTFS.MemoryMaxUsedPhysical = 0;
-	COTFS.MemoryMaxUsedVirtual = 0;
+	SavedResources.MemoryMaxUsedPhysical = Cooker.MemoryMaxUsedPhysical;
+	SavedResources.MemoryMaxUsedVirtual = Cooker.MemoryMaxUsedVirtual;
+	Cooker.MemoryMaxUsedPhysical = 0;
+	Cooker.MemoryMaxUsedVirtual = 0;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	SavedResources.MemoryMinFreeVirtual = COTFS.MemoryMinFreeVirtual;
-	SavedResources.MemoryMinFreePhysical = COTFS.MemoryMinFreePhysical;
-	COTFS.MemoryMinFreeVirtual = 0;
-	COTFS.MemoryMinFreePhysical = 0;
-	SavedResources.MemoryTriggerGCAtPressureLevel = COTFS.MemoryTriggerGCAtPressureLevel;
-	COTFS.MemoryTriggerGCAtPressureLevel = FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical;
+	SavedResources.MemoryMinFreeVirtual = Cooker.MemoryMinFreeVirtual;
+	SavedResources.MemoryMinFreePhysical = Cooker.MemoryMinFreePhysical;
+	Cooker.MemoryMinFreeVirtual = 0;
+	Cooker.MemoryMinFreePhysical = 0;
+	SavedResources.MemoryTriggerGCAtPressureLevel = Cooker.MemoryTriggerGCAtPressureLevel;
+	Cooker.MemoryTriggerGCAtPressureLevel = FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical;
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess changed CookSettings for Memory:%ls",
-		*COTFS.GetCookSettingsForMemoryLogText());
+		*Cooker.GetCookSettingsForMemoryLogText());
 
 	// Set CoreLimit for updating workerthreads in this process and passing to the commandline for workers
 	int32 NumberOfCores = FPlatformMisc::NumberOfCores();
@@ -1737,7 +1737,7 @@ void FCookCoordinator::ActivateMachineResourceReduction()
 	int32 CoreIncludingHyperthreadsLimit = CoreLimit * NumberOfHyperThreadsPerCore;
 
 	// Update the number of ShaderCompilerWorkers that can be launched
-	COTFS.OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
+	Cooker.OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of cores from %d to %d.",
 		NumberOfCores, CoreLimit);
@@ -1787,16 +1787,16 @@ void FCookCoordinator::DeactivateMachineResourceReduction()
 	bHasReducedMachineResources = false;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	COTFS.MemoryMaxUsedPhysical = SavedResources.MemoryMaxUsedPhysical;
-	COTFS.MemoryMaxUsedVirtual = SavedResources.MemoryMaxUsedVirtual;
+	Cooker.MemoryMaxUsedPhysical = SavedResources.MemoryMaxUsedPhysical;
+	Cooker.MemoryMaxUsedVirtual = SavedResources.MemoryMaxUsedVirtual;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	COTFS.MemoryMinFreeVirtual = SavedResources.MemoryMinFreeVirtual;
-	COTFS.MemoryMinFreePhysical = SavedResources.MemoryMinFreePhysical;
-	COTFS.MemoryTriggerGCAtPressureLevel = SavedResources.MemoryTriggerGCAtPressureLevel;
+	Cooker.MemoryMinFreeVirtual = SavedResources.MemoryMinFreeVirtual;
+	Cooker.MemoryMinFreePhysical = SavedResources.MemoryMinFreePhysical;
+	Cooker.MemoryTriggerGCAtPressureLevel = SavedResources.MemoryTriggerGCAtPressureLevel;
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored CookSettings for Memory:%ls",
-		*COTFS.GetCookSettingsForMemoryLogText());
+		*Cooker.GetCookSettingsForMemoryLogText());
 
 	if (bHasReducedTaskThreads)
 	{
@@ -1807,7 +1807,7 @@ void FCookCoordinator::DeactivateMachineResourceReduction()
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
 	}
 
-	COTFS.OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
+	Cooker.OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
 
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of cores to %d.", SavedResources.NumberOfCores);
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of hyperthreads to %d.",
@@ -2184,14 +2184,14 @@ void FCookCoordinator::ReassignAbortedPackages(TArray<FPackageData*>& PackagesTo
 void FCookCoordinator::ConstructReadonlyThreadVariables()
 {
 	IsCookIgnoreTimeouts(); // The global variables are read-only; call them now to initialize them
-	CommandletExecutablePath = COTFS.Host.GetCookWorkerExecutablePath();
+	CommandletExecutablePath = Cooker.Host.GetCookWorkerExecutablePath();
 
 	InitialConfigMessage = MakeUnique<FInitialConfigMessage>();
 	FMPCollectorServerTickContext StartupContext(FMPCollectorServerTickContext::EServerEventType::WorkerStartup);
-	StartupContext.Platforms = COTFS.PlatformManager->GetSessionPlatforms();
+	StartupContext.Platforms = Cooker.PlatformManager->GetSessionPlatforms();
 	check(BeginCookContext.IsInitialized());
-	InitialConfigMessage->ReadFromLocal(COTFS, StartupContext.Platforms,
-		*COTFS.CookByTheBookOptions, *COTFS.CookOnTheFlyOptions, BeginCookContext);
+	InitialConfigMessage->ReadFromLocal(Cooker, StartupContext.Platforms,
+		*Cooker.CookByTheBookOptions, *Cooker.CookOnTheFlyOptions, BeginCookContext);
 
 
 	for (const TPair<FGuid, TRefCountPtr<IMPCollector>>& CollectorPair : Collectors)
@@ -2263,7 +2263,7 @@ FCookCoordinator::FRetractionHandler::ERetractionState FCookCoordinator::FRetrac
 
 	if (Coordinator.bAllowLocalCooks)
 	{
-		int32 NumAssignments = Coordinator.COTFS.NumMultiprocessLocalWorkerAssignments();
+		int32 NumAssignments = Coordinator.Cooker.NumMultiprocessLocalWorkerAssignments();
 		if (NumAssignments > BusiestNumAssignments)
 		{
 			if (IsAvailableForRetraction(FWorkerId::Local()))
@@ -2351,7 +2351,7 @@ FCookCoordinator::FRetractionHandler::ERetractionState FCookCoordinator::FRetrac
 		ExpectedWorker = FWorkerId::Local();
 		WorkerWithResults = ExpectedWorker;
 		TArray<FName> LocalPackagesToRetract;
-		Coordinator.COTFS.GetPackagesToRetract(NumAssignmentsToRetract, LocalPackagesToRetract);
+		Coordinator.Cooker.GetPackagesToRetract(NumAssignmentsToRetract, LocalPackagesToRetract);
 		PackagesToRetract.FindOrAdd(ExpectedWorker).Append(MoveTemp(LocalPackagesToRetract));
 	}
 	else
@@ -2472,7 +2472,7 @@ bool FCookCoordinator::FRetractionHandler::IsAvailableForRetraction(const FWorke
 	int32 CurrentFenceMarker;
 	if (WorkerId.IsLocal())
 	{
-		CurrentFenceMarker = Coordinator.COTFS.PackageDatas->GetMonitor().GetMPCookAssignedFenceMarker();
+		CurrentFenceMarker = Coordinator.Cooker.PackageDatas->GetMonitor().GetMPCookAssignedFenceMarker();
 	}
 	else
 	{
@@ -2550,7 +2550,7 @@ FCookCoordinator::FRetractionHandler::ERetractionState FCookCoordinator::FRetrac
 		WorkerPackageDatas.Reserve(Pair.Value.Num());
 		for (FName PackageName : Pair.Value)
 		{
-			FPackageData* PackageData = Coordinator.COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+			FPackageData* PackageData = Coordinator.Cooker.PackageDatas->FindPackageDataByPackageName(PackageName);
 			if (PackageData)
 			{
 				WorkerPackageDatas.Add(PackageData);
@@ -2577,7 +2577,7 @@ FCookCoordinator::FRetractionHandler::ERetractionState FCookCoordinator::FRetrac
 		if (WorkerWithResults.IsLocal())
 		{
 			Coordinator.LocalWorkerProfileData->RestartCompletionRateSample(
-				Coordinator.COTFS.NumMultiprocessLocalWorkerAssignments(), CurrentTime);
+				Coordinator.Cooker.NumMultiprocessLocalWorkerAssignments(), CurrentTime);
 		}
 		else if (const TRefCountPtr<FCookWorkerServer>* SourceWorker = Coordinator.FindRemoteWorkerInLock(WorkerWithResults))
 		{
@@ -2591,7 +2591,7 @@ FCookCoordinator::FRetractionHandler::ERetractionState FCookCoordinator::FRetrac
 		TOptional<int32> AssignedPackagesFence;
 		if (WorkerWithResults.IsLocal())
 		{
-			AssignedPackagesFence.Emplace(Coordinator.COTFS.PackageDatas->GetMonitor().GetMPCookAssignedFenceMarker());
+			AssignedPackagesFence.Emplace(Coordinator.Cooker.PackageDatas->GetMonitor().GetMPCookAssignedFenceMarker());
 		}
 		else
 		{
@@ -2648,8 +2648,8 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 	TConstArrayView<FPackageData*> Packages)
 {
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = Coordinator.CopyRemoteWorkers();
-	ECookPhase CookPhase = Coordinator.COTFS.GetCookPhase();
-	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Coordinator.COTFS.PlatformManager->GetSessionPlatforms();
+	ECookPhase CookPhase = Coordinator.Cooker.GetCookPhase();
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = Coordinator.Cooker.PlatformManager->GetSessionPlatforms();
 
 	TArray<FWorkerId> WorkersRequiredByConstraint;
 	TArray<FPackageData*> AssignmentPackages;
@@ -2688,7 +2688,7 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 				*PackageData->GetPackageName().ToString(), *Coordinator.GetDisplayName(FromWorker), LexToString(PackageData->GetState()),
 				LexToString(CookPhase), *Coordinator.GetDisplayName(PackageData->GetWorkerAssignment()), *PlatformDataText);
 			PackageData->SetWorkerAssignment(FWorkerId::Invalid());
-			Coordinator.COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::AlreadyCooked);
+			Coordinator.Cooker.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::AlreadyCooked);
 			continue;
 		}
 
@@ -2726,7 +2726,7 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 	if (WorkersToSplitOver.IsEmpty())
 	{
 		// Send the packages back to the Coordinator for reassignment
-		TPackageDataMap<ESuppressCookReason>& RestartedRequests = Coordinator.COTFS.PackageDatas->GetRequestQueue().GetRestartedRequests();
+		TPackageDataMap<ESuppressCookReason>& RestartedRequests = Coordinator.Cooker.PackageDatas->GetRequestQueue().GetRestartedRequests();
 		for (FPackageData* PackageData : AssignmentPackages)
 		{
 			// UnStall the package to handle the case where it was previously in the save state on the LocalWorker
@@ -2790,7 +2790,7 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 	TArray<FWorkerId> Assignments;
 	Coordinator.AssignRequests(MoveTemp(WorkersToSplitOver), LocalRemoteWorkers, AssignmentPackages, Assignments,
 		MoveTemp(RequestGraph), false /* bInitialAssignment */);
-	FRequestQueue& RequestQueue = Coordinator.COTFS.PackageDatas->GetRequestQueue();
+	FRequestQueue& RequestQueue = Coordinator.Cooker.PackageDatas->GetRequestQueue();
 	bool bAssignedToLocal = false;
 	for (int32 Index = 0; Index < AssignmentPackages.Num(); ++Index)
 	{
@@ -2798,7 +2798,7 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 		FWorkerId Assignment = Assignments[Index];
 		if (Assignment.IsInvalid())
 		{
-			Coordinator.COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAdd,
+			Coordinator.Cooker.DemoteToIdle(*PackageData, ESendFlags::QueueAdd,
 				ESuppressCookReason::MultiprocessAssignmentError);
 		}
 		else if (Assignment.IsLocal())
@@ -2848,7 +2848,7 @@ FCookCoordinator::FRetractionHandler::ReassignPackages(const FWorkerId& FromWork
 	{
 		// Clear the SoftGC diagnostic ExpectedNeverLoadPackages because we have new assigned packages
 		// that we didn't consider during SoftGC
-		Coordinator.COTFS.PackageTracker->ClearExpectedNeverLoadPackages();
+		Coordinator.Cooker.PackageTracker->ClearExpectedNeverLoadPackages();
 	}
 
 	return ERetractionResult::Retracted;
@@ -2860,7 +2860,7 @@ TArray<FWorkerId> FCookCoordinator::FRetractionHandler::CalculateWorkersToSplitO
 	TArray<TPair<FWorkerId, int32>> WorkerNumPackages;
 	if (FromWorker != FWorkerId::Local() && Coordinator.bAllowLocalCooks)
 	{
-		WorkerNumPackages.Emplace(FWorkerId::Local(), Coordinator.COTFS.NumMultiprocessLocalWorkerAssignments());
+		WorkerNumPackages.Emplace(FWorkerId::Local(), Coordinator.Cooker.NumMultiprocessLocalWorkerAssignments());
 	}
 	for (const TRefCountPtr<FCookWorkerServer>& RemoteWorker : LocalRemoteWorkers)
 	{

@@ -18,7 +18,7 @@
 #include "DiffCookCommandlet.generated.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
+namespace UE::Cook { class FCookDirector; }
 namespace UE::DiffCook::DiffDepotUtils { struct FDepotData; }
 
 

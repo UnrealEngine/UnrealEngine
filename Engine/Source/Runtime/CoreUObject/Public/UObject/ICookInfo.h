@@ -196,7 +196,7 @@ struct FPackageCookRule
 	EPackageCookRule CookRule = EPackageCookRule::None;
 };
 
-/** Engine interface for information provided by UCookOnTheFlyServer in cook callbacks. */
+/** Engine interface for information provided by FCookDirector in cook callbacks. */
 class ICookInfo
 {
 public:

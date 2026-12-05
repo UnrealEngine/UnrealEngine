@@ -29,7 +29,7 @@ enum class EIncrementallyModifiedReason : uint8
 	GeneratorOtherPlatform,
 	Count,
 };
-const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason);
+const TCHAR* LexToString(EIncrementallyModifiedReason Reason);
 
 /** Diagnostic data passed in from CookRequestCluster for why a package was found IncrementallyModified. */
 struct FIncrementallyModifiedContext

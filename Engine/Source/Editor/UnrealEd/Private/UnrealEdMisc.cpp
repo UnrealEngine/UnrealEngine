@@ -109,7 +109,7 @@
 #include "DeveloperToolSettingsDelegates.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
-#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookDirector.h"
 #include "EditorAxisDisplayInfo.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "Factories/FbxAnimSequenceImportData.h"

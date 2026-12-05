@@ -339,14 +339,14 @@ namespace DetailedCookStats
 	double ShaderFlushTimeSec;
 	double ValidationTimeSec;
 
-	// CookOnTheFlyServer.Package.Load
+	// Cooker.Package.Load
 	int32 NumRequestedLoads = 0;
 	std::atomic<int32> NumDetectedLoads{ 0 };
 	
-	// CookOnTheFlyServer.Package.Save
+	// Cooker.Package.Save
 	uint32 NumPackagesIncrementallySkipped = 0;
 	
-	//"CookOnTheFlyServer.QueueSize"
+	//"Cooker.QueueSize"
 	int32 PeakRequestQueueSize = 0;
 	int32 PeakLoadQueueSize = 0;
 	int32 PeakSaveQueueSize = 0;
@@ -372,7 +372,7 @@ namespace DetailedCookStats
 					)
 			);
 
-			AddStat(TEXT("CookOnTheFlyServer.Package.Load"),
+			AddStat(TEXT("Cooker.Package.Load"),
 				FCookStatsManager::CreateKeyValueArray(
 					TEXT("NumRequestedLoads"), NumRequestedLoads,
 					TEXT("NumPackagesLoaded"), NumDetectedLoads.load(),
@@ -380,13 +380,13 @@ namespace DetailedCookStats
 				)
 			);
 
-			AddStat(TEXT("CookOnTheFlyServer.Package.Save"),
+			AddStat(TEXT("Cooker.Package.Save"),
 				FCookStatsManager::CreateKeyValueArray(
 					TEXT("NumPackagesIncrementallySkipped"), NumPackagesIncrementallySkipped
 				)
 			);
 
-			AddStat(TEXT("CookOnTheFlyServer.QueueSize"),
+			AddStat(TEXT("Cooker.QueueSize"),
 				FCookStatsManager::CreateKeyValueArray(
 					TEXT("PeakRequest"), PeakRequestQueueSize,
 					TEXT("PeakLoad"), PeakLoadQueueSize,
@@ -423,7 +423,7 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 1", WaitOnCommandFileTimeSec);
 		});
 
-	void SendLogCookStats(const UCookOnTheFlyServer& Server)
+	void SendLogCookStats(const UE::Cook::FCookDirector& Cooker)
 	{
 		/** Used to store profile data for custom logging. */
 		struct FCookProfileData
@@ -660,7 +660,7 @@ namespace DetailedCookStats
 		if (CookStatsWriter)
 		{
 			FJsonObject ExtensionStats;
-			Server.GetArtifactCookStats(ExtensionStats);
+			Cooker.GetArtifactCookStats(ExtensionStats);
 			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Stats : ExtensionStats.Values)
 			{
 				FJsonSerializer::Serialize(Stats.Value, FString(Stats.Key), CookStatsWriter.ToSharedRef(), false);
