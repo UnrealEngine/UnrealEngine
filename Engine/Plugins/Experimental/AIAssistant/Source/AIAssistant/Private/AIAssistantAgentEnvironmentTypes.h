@@ -28,6 +28,21 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// What this build supports, serialized onto the environment descriptor. Set by the
+	// build's own code, so a build from before a capability sends nothing for it.
+	struct FAgentCapabilities : public FJsonSerializable
+	{
+		// The build ships the agentic assistant.
+		bool bAgenticAssistant = true;
+		// The host attaches its access token to the assistant service's requests.
+		bool bHostAccessToken = false;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("agenticAssistant", bAgenticAssistant);
+			JSON_SERIALIZE("hostAccessToken", bHostAccessToken);
+		END_JSON_SERIALIZER
+	};
+
 	// High level descriptor of the environment is interacting with.
 	struct FAgentEnvironmentDescriptor : public FJsonSerializable
 	{
@@ -54,6 +69,7 @@ namespace UE::AIAssistant
 		// Empty when the host reports no analytics context.
 		FString SessionId;
 		FUserPreferences UserPreferences;
+		FAgentCapabilities Capabilities;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("environmentName", EnvironmentName);
@@ -63,6 +79,7 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE("appId", AppId);
 			JSON_SERIALIZE("sessionId", SessionId);
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("userPreferences", UserPreferences);
+			JSON_SERIALIZE_OBJECT_SERIALIZABLE("capabilities", Capabilities);
 		END_JSON_SERIALIZER
 	};
 

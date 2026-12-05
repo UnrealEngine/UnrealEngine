@@ -7923,6 +7923,156 @@ void FAIAssistantToolCallToolsetSpec::Define()
 			TestEqual(TEXT("FirstPageConfirmed"), NumConfirmed(*FirstWebApi), 0);
 			TestEqual(TEXT("SecondPageConfirmed"), NumConfirmed(*SecondWebApi), 0);
 		});
+
+		It(TEXT("reports the host access token capability for a host with a sign-in and an access token in either UEFN mode"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			for (const bool bUseUefnMode : {false, true})
+			{
+				TestTrue(
+					*FString::Printf(TEXT("HostAccessToken with bUseUefnMode %s"), bUseUefnMode ? TEXT("true") : TEXT("false")),
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(bUseUefnMode)->Descriptor.Capabilities.bHostAccessToken);
+			}
+		});
+
+		It(TEXT("reports the host access token capability while the host is signed in"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			TestTrue(
+				TEXT("HostAccessToken"),
+				WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true)->Descriptor.Capabilities.bHostAccessToken);
+		});
+
+		It(TEXT("reports no host access token capability for a host with an access token and no sign-in service"), [this]
+		{
+			FWebHostServices HostServices;
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			TestFalse(
+				TEXT("HostAccessToken"),
+				WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true)->Descriptor.Capabilities.bHostAccessToken);
+		});
+
+		It(TEXT("reports no host access token capability for a host with an access token whose sign-in has no account"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			TestFalse(
+				TEXT("HostAccessToken"),
+				WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true)->Descriptor.Capabilities.bHostAccessToken);
+		});
+
+		It(TEXT("reports no host access token capability for a host with a sign-in and no access token"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MakeHostSignInServices(HostSignIn));
+			TestFalse(
+				TEXT("HostAccessToken"),
+				WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true)->Descriptor.Capabilities.bHostAccessToken);
+		});
+
+		It(TEXT("reports no host access token capability for a host with neither"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this);
+			TestFalse(
+				TEXT("HostAccessToken"),
+				WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true)->Descriptor.Capabilities.bHostAccessToken);
+		});
+
+		It(TEXT("resends the environment with the host access token capability when the host's sign-in appears"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+
+			TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			WebApi->RemoveAsyncFunctions(TEXT("addAgentEnvironment"));
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> Adds =
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+			if (!TestEqual(TEXT("Resends"), Adds.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("ReportsHostAccessToken"), Adds[0].Arguments.Contains(TEXT("\"hostAccessToken\":true")));
+		});
+
+		It(TEXT("resends the environment without the host access token capability when the host's sign-in goes away"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+
+			TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			WebApi->RemoveAsyncFunctions(TEXT("addAgentEnvironment"));
+			HostSignIn->SetState(FFakeHostSignIn::EState::None);
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> Adds =
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment"));
+			if (!TestEqual(TEXT("Resends"), Adds.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("ReportsNoHostAccessToken"), Adds[0].Arguments.Contains(TEXT("\"hostAccessToken\":false")));
+		});
+
+		It(TEXT("does not resend the environment when the host signs in"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+
+			TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			WebApi->RemoveAsyncFunctions(TEXT("addAgentEnvironment"));
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			TestEqual(
+				TEXT("Resends"),
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addAgentEnvironment")).Num(), 0);
+		});
+
+		It(TEXT("reports the agentic assistant capability in either UEFN mode"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this);
+			for (const bool bUseUefnMode : {false, true})
+			{
+				TestTrue(
+					*FString::Printf(TEXT("AgenticAssistant with bUseUefnMode %s"), bUseUefnMode ? TEXT("true") : TEXT("false")),
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(bUseUefnMode)->Descriptor.Capabilities.bAgenticAssistant);
+			}
+		});
 	}
 
 }

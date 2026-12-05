@@ -613,7 +613,34 @@ void AIAssistantTypesToolAccessPreference::Define()
 
 BEGIN_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor,
 	"AIAssistant.Assistant.Types.AgentEnvironmentDescriptor", AIAssistantTest::Flags)
+	TSharedPtr<FJsonValue> GetCapability(const FAgentEnvironmentDescriptor& Descriptor, const TCHAR* Field);
 END_DEFINE_SPEC(AIAssistantTypesAgentEnvironmentDescriptor)
+
+TSharedPtr<FJsonValue> AIAssistantTypesAgentEnvironmentDescriptor::GetCapability(
+	const FAgentEnvironmentDescriptor& Descriptor, const TCHAR* Field)
+{
+	TSharedPtr<FJsonObject> Object;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Descriptor.ToJson(false));
+	if (!TestTrue(TEXT("Should parse as valid JSON"),
+		FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FJsonObject>* Capabilities = nullptr;
+	if (!TestTrue(TEXT("capabilities exists"),
+		Object->TryGetObjectField(TEXT("capabilities"), Capabilities)))
+	{
+		return nullptr;
+	}
+	const TSharedPtr<FJsonValue> Value = (*Capabilities)->TryGetField(Field);
+	if (!TestTrue(*FString::Printf(TEXT("%s exists"), Field), Value.IsValid())
+		|| !TestEqual(*FString::Printf(TEXT("%s is a JSON boolean"), Field), Value->Type, EJson::Boolean))
+	{
+		return nullptr;
+	}
+	return Value;
+}
 
 void AIAssistantTypesAgentEnvironmentDescriptor::Define()
 {
@@ -679,6 +706,40 @@ void AIAssistantTypesAgentEnvironmentDescriptor::Define()
 				return;
 			}
 			TestTrue(TEXT("projectId is empty"), ProjectId.IsEmpty());
+		});
+
+		It(TEXT("reports the agentic assistant capability"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UEFN");
+
+			if (const TSharedPtr<FJsonValue> Value = GetCapability(Descriptor, TEXT("agenticAssistant")))
+			{
+				TestTrue(TEXT("agenticAssistant"), Value->AsBool());
+			}
+		});
+
+		It(TEXT("reports no host access token capability by default"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UEFN");
+
+			if (const TSharedPtr<FJsonValue> Value = GetCapability(Descriptor, TEXT("hostAccessToken")))
+			{
+				TestFalse(TEXT("hostAccessToken"), Value->AsBool());
+			}
+		});
+
+		It(TEXT("reports the host access token capability when set"), [this]
+		{
+			FAgentEnvironmentDescriptor Descriptor;
+			Descriptor.EnvironmentName = TEXT("UEFN");
+			Descriptor.Capabilities.bHostAccessToken = true;
+
+			if (const TSharedPtr<FJsonValue> Value = GetCapability(Descriptor, TEXT("hostAccessToken")))
+			{
+				TestTrue(TEXT("hostAccessToken"), Value->AsBool());
+			}
 		});
 	});
 }

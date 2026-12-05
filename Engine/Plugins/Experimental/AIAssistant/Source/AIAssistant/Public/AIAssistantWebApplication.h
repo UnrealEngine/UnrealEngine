@@ -299,6 +299,10 @@ namespace UE::AIAssistant
 		// The host's sign-in, or null while the host has no sign-in of its own.
 		IHostSignIn* GetHostSignIn() const;
 
+		// Whether the host can attach an access token to the page's requests: it has a sign-in of
+		// its own and a token provider.
+		bool HasHostAccessToken() const;
+
 		// Send the host's sign-in state to the frontend and make sure the frontend can ask the
 		// host to sign in. Does nothing when the host does not own the user's sign-in.
 		// While the host is signed in and holds no access token, the state is sent once the host
@@ -593,6 +597,7 @@ namespace UE::AIAssistant
 		// * MaybeWebApi
 		// * bAgentEnvironmentIsUefn
 		// * bRequestedAgentEnvironmentIsUefn
+		// * bAgentEnvironmentHasHostAccessToken
 		// * bLoadedPageIsAssistantPage
 		// * LoadState
 		// * PageStateGeneration
@@ -607,6 +612,8 @@ namespace UE::AIAssistant
 		TOptional<bool> bAgentEnvironmentIsUefn;
 		// Requested agent environment mode.
 		bool bRequestedAgentEnvironmentIsUefn = false;
+		// The host access token capability in the last agent environment sent to the page.
+		bool bAgentEnvironmentHasHostAccessToken = false;
 
 		// Whether the loaded page is under main_url. Valid while HasPageLoaded() is true.
 		bool bLoadedPageIsAssistantPage = false;

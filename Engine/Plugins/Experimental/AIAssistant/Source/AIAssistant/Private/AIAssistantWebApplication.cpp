@@ -736,7 +736,9 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Log, "Update agent environment...");
 				// Configure the agent's environment.
-				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(
+				const TUniquePtr<FAgentEnvironment> Environment = GetAgentEnvironment(bUseUefnMode);
+				bAgentEnvironmentHasHostAccessToken = Environment->Descriptor.Capabilities.bHostAccessToken;
+				WebApi.AddAgentEnvironment(*Environment).Next(
 					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode, AgentUpdateGeneration,
 						CheckedPageStateGeneration](const auto& Result) mutable -> void
 					{
@@ -1725,6 +1727,11 @@ namespace UE::AIAssistant
 
 					UE::TUniqueLock StateLock(This->StateMutex);
 					This->UpdateHostSignIn();
+					// The host's sign-in can appear after the page loaded.
+					if (This->HasHostAccessToken() != This->bAgentEnvironmentHasHostAccessToken)
+					{
+						This->ScheduleAgentEnvironmentUpdate(TEXT("Host access token capability changed"));
+					}
 				}));
 		}
 
@@ -2171,6 +2178,12 @@ namespace UE::AIAssistant
 		return HostSignIn && HostSignIn->HasSignIn() ? HostSignIn : nullptr;
 	}
 
+	bool FWebApplication::HasHostAccessToken() const
+	{
+		// Every editor has a token provider, but only one whose host has a sign-in, as UEFN does, can make a token.
+		return GetHostSignIn() && HostServices.HostAccessToken.IsValid();
+	}
+
 	void FWebApplication::UpdateHostSignIn()
 	{
 		const IHostSignIn* HostSignIn = GetHostSignIn();
@@ -2426,6 +2439,7 @@ namespace UE::AIAssistant
 		MaybeWebApi.Reset();
 		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();
+		bAgentEnvironmentHasHostAccessToken = false;
 		ConversationReadyExecutor->Reset();
 		SetLoadState(ELoadState::NotLoaded);
 	}
@@ -2544,6 +2558,7 @@ namespace UE::AIAssistant
 		Descriptor.ProjectId = bUseUefnMode ? GetHostProjectId() : AnalyticsContext.ProjectId;
 		Descriptor.AppId = AnalyticsContext.AppId;
 		Descriptor.SessionId = AnalyticsContext.SessionId;
+		Descriptor.Capabilities.bHostAccessToken = HasHostAccessToken();
 		Descriptor.UserPreferences.ToolAccessMode = HostServices.GetDefaultToolAccessPreference ? HostServices.GetDefaultToolAccessPreference() : EAIAssistantToolAccessPreference::None;
 		// Logged because without it, "a tool ran without asking" leaves nothing in the log
 		// to say what mode the assistant was handed to begin with.
