@@ -365,6 +365,8 @@ This is revision 7 of `SequencerAnimUSD_Design.md`. It goes into CL 60298056 aft
 
 The plugin's automation tests are named `Plugins.USDCurves.*`, as engine plugins' tests are. Decided with Mike 2026-12-03. Each case goes through `.usda` text and `.usdc` binary as well as in memory.
 
+The C++ tests build on Windows only (`WITH_USDCURVES_TESTS`, set in `USDCurves.Build.cs`). The module needs RTTI for pxr, and with RTTI on, clang needs typeinfo for `FAutomationTestBase`, which Core, built without RTTI, never emits, so the Mac editor didn't link. MSVC emits a base's RTTI wherever it is used. Running them on Mac and Linux would take a test module without RTTI, which the pxr-typed API doesn't allow today.
+
 - **Splines:**
   - Every interpolation, tangent mode and weight mode, with exact round trips.
   - Linear followed by Cubic under both values of `bLinearToCubicIsCurve`.

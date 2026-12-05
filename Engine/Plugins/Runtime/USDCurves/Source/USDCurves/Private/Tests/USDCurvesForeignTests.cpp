@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
 
 #include "Tests/USDCurvesTestUtils.h"
 #include "USDCurvesConversion.h"
@@ -358,4 +358,4 @@ bool FUSDCurvesForeignDiscreteTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS

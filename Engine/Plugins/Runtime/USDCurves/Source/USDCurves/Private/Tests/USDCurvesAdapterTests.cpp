@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
 
 #include "Tests/USDCurvesTestUtils.h"
 #include "USDCurvesAdapters.h"
@@ -299,4 +299,4 @@ bool FUSDCurvesSplinesEvaluateLikeRichCurveTest::RunTest(const FString& Paramete
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS

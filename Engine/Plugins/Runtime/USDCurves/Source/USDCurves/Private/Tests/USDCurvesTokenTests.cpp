@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
 
 #include "Misc/CString.h"
 #include "USDCurvesTokens.h"
@@ -75,4 +75,4 @@ bool FUSDCurvesTokensShapeRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
