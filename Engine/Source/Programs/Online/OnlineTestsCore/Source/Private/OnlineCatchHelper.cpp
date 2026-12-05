@@ -12,6 +12,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Online/OnlineServicesRegistry.h"
 
@@ -85,14 +86,46 @@ bool OnlineTestBase::DeleteAccounts(int32 TestAccountIndex) const
 #endif // ONLINETESTS_USEEXTERNAUTH
 }
 
+namespace OnlineCatchHelperPrivate
+{
+	// LexFromString(EOnlineServices) can't be used where nothing may throw or assert: an empty string matches an unset
+	// services alias (GameDefined_*), and an unknown non-empty one hits its check(). This maps both to None.
+	static EOnlineServices ParseServicesTypeOrNone(const FString& ServicesTypeString)
+	{
+		if (ServicesTypeString.IsEmpty())
+		{
+			return EOnlineServices::None;
+		}
+		for (uint32 Value = (uint32)EOnlineServices::Null; Value <= (uint32)EOnlineServices::GameDefined_3; ++Value)
+		{
+			const EOnlineServices Services = EOnlineServices(Value);
+			// LexToString gives a GameDefined value's registered alias if it has one; LexFromString also takes its plain name.
+			if (ServicesTypeString.Equals(LexToString(Services), ESearchCase::IgnoreCase)
+				|| (Services >= EOnlineServices::GameDefined_0 && ServicesTypeString.Equals(FString::Printf(TEXT("GameDefined_%u"), Value - (uint32)EOnlineServices::GameDefined_0), ESearchCase::IgnoreCase)))
+			{
+				return Services;
+			}
+		}
+		for (const EOnlineServices Services : { EOnlineServices::Platform, EOnlineServices::Default })
+		{
+			if (ServicesTypeString.Equals(LexToString(Services), ESearchCase::IgnoreCase))
+			{
+				return Services;
+			}
+		}
+		return EOnlineServices::None;
+	}
+}
+
 void OnlineTestBase::DestroyCurrentServiceModule() const
 {
-	UE::Online::FOnlineServicesRegistry::Get().DestroyNamedServicesInstance(ServiceType, NAME_None, NAME_None);
+	UE::Online::FOnlineServicesRegistry& Registry = UE::Online::FOnlineServicesRegistry::Get();
+	Registry.DestroyNamedServicesInstance(ServiceType, NAME_None, NAME_None);
 
-	const EOnlineServices ExternalAuthSourceServicesType = GetExternalAuthSourceServicesType();
+	const EOnlineServices ExternalAuthSourceServicesType = TryGetExternalAuthSourceServicesType();
 	if (ExternalAuthSourceServicesType != EOnlineServices::None)
 	{
-		UE::Online::FOnlineServicesRegistry::Get().DestroyNamedServicesInstance(ExternalAuthSourceServicesType, NAME_None, NAME_None);
+		Registry.DestroyNamedServicesInstance(ExternalAuthSourceServicesType, NAME_None, NAME_None);
 	}
 }
 
@@ -207,6 +240,18 @@ FString OnlineTestBase::GetCredentialsService() const
 
 EOnlineServices OnlineTestBase::GetExternalAuthSourceServicesType() const
 {
+	if (GetCredentialsService().Equals(Service, ESearchCase::IgnoreCase))
+	{
+		return EOnlineServices::None;
+	}
+
+	const EOnlineServices ExternalAuthSourceServicesType = TryGetExternalAuthSourceServicesType();
+	REQUIRE(ExternalAuthSourceServicesType != EOnlineServices::None);
+	return ExternalAuthSourceServicesType;
+}
+
+EOnlineServices OnlineTestBase::TryGetExternalAuthSourceServicesType() const
+{
 	const FString CredentialsService = GetCredentialsService();
 	if (CredentialsService.Equals(Service, ESearchCase::IgnoreCase))
 	{
@@ -215,10 +260,7 @@ EOnlineServices OnlineTestBase::GetExternalAuthSourceServicesType() const
 
 	FString ServicesTypeString;
 	GConfig->GetString(*FString::Printf(TEXT("OnlineServicesTests %s"), *CredentialsService), TEXT("ServicesType"), ServicesTypeString, GEngineIni);
-	EOnlineServices ExternalAuthSourceServicesType = EOnlineServices::None;
-	LexFromString(ExternalAuthSourceServicesType, *ServicesTypeString);
-	REQUIRE(ExternalAuthSourceServicesType != EOnlineServices::None);
-	return ExternalAuthSourceServicesType;
+	return OnlineCatchHelperPrivate::ParseServicesTypeOrNone(ServicesTypeString);
 }
 
 void OnlineTestBase::AssignLoginUsers(int32 LocalUserId, FAccountId& OutAccountId) const
@@ -250,23 +292,6 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 	
 	// Make sure input delegates are fired for adding the required user count.
 	EnsureLocalUserCount(NumLocalUsers);
-
-	// A test whose interface this service doesn't have is skipped, or fails if the service's ExpectedInterfaces lists it.
-	if (OnlineAutoReg::TestNeedsAnyInterface())
-	{
-		FString MissingMessage;
-		OnlineAutoReg::EMissingInterfaceVerdict Verdict = OnlineAutoReg::CheckMissingInterfaces(Service, GetServices(), MissingMessage);
-		if (Verdict != OnlineAutoReg::EMissingInterfaceVerdict::None)
-		{
-			// As RunToCompletion would have. A test that holds its own services pointer here gets the registry's "still referenced" log.
-			DestroyCurrentServiceModule();
-			if (Verdict == OnlineAutoReg::EMissingInterfaceVerdict::Fail)
-			{
-				FAIL(TCHAR_TO_UTF8(*MissingMessage));
-			}
-			SKIP(TCHAR_TO_UTF8(*MissingMessage));
-		}
-	}
 
 	if (bUseImplicitLogin)
 	{
@@ -319,6 +344,66 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 	// Return a fresh pipeline so the logins added by GetLoginPipeline don't execute again.
 	Pipeline = MakeShared<FTestPipeline>(Driver.MakePipeline());
 	return *Pipeline;
+}
+
+void OnlineTestBase::invoke() const
+{
+	// Before the test body (not in GetLoginPipeline), so it also covers tests that never take a pipeline, and no test code
+	// holds a services pointer when the instance is destroyed on a skip / fail.
+	RunInterfaceGate(FString(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str())));
+	ON_SCOPE_EXIT { FinishInterfaceGate(); };
+	InvokeTest();
+}
+
+void OnlineTestBase::RunInterfaceGate(const FString& TestTags) const
+{
+	bInterfaceGateCreatedInstance = false;
+	if (!OnlineAutoReg::TestNeedsAnyInterface(TestTags))
+	{
+		return;
+	}
+
+	const bool bWasLoaded = UE::Online::FOnlineServicesRegistry::Get().IsLoaded(ServiceType, NAME_None);
+	FString MissingMessage;
+	const OnlineAutoReg::EMissingInterfaceVerdict Verdict = OnlineAutoReg::CheckMissingInterfaces(Service, GetServices(), TestTags, MissingMessage);
+	if (Verdict != OnlineAutoReg::EMissingInterfaceVerdict::None)
+	{
+		// Destroy the instance (created by the check or left by an earlier test), as RunToCompletion does at test end, so
+		// the next test doesn't get the registry's "still referenced" error.
+		DestroyCurrentServiceModule();
+		if (Verdict == OnlineAutoReg::EMissingInterfaceVerdict::Fail)
+		{
+			UE_LOG_ONLINETESTS(Error, TEXT("FAIL (missing expected interface): %s"), *MissingMessage);
+			FAIL(TCHAR_TO_UTF8(*MissingMessage));
+		}
+		TArray<FString> Expected;
+		UE_LOG_ONLINETESTS(Display, TEXT("SKIP (missing interface): %s%s"), *MissingMessage,
+			OnlineAutoReg::GetExpectedInterfaces(Service, Expected) ? TEXT("") : TEXT("; no ExpectedInterfaces list for this service"));
+		SKIP(TCHAR_TO_UTF8(*MissingMessage));
+	}
+
+	// Kept for the body: one create per test, as without the check (the body's GetServices() / pipeline reuses it).
+	bInterfaceGateCreatedInstance = !bWasLoaded;
+}
+
+void OnlineTestBase::FinishInterfaceGate() const
+{
+	// Runs from invoke()'s scope guard (a destructor): must not throw, so no REQUIRE.
+	// A body that threw in RunToCompletion leaves a pipeline holding the instance, gate-created or not: release it, then
+	// destroy the instance as RunToCompletion would have, with nothing ticking in between: its ops' callbacks into the
+	// released steps are cleared by the destroy, never run, because SecondsToFlushForOutstandingOperations is 0 (the
+	// default); a nonzero flush time would tick them into the released steps during the destroy.
+	const bool bHadPipelines = Driver.HasPipelines();
+	Driver.ReleasePipelines();
+
+	// Also destroy what the gate created, whatever the body did with it (no pipeline, e.g. a TODO body; a pipeline it
+	// finished with RunToCompletion). Destroying an already destroyed instance is a no-op.
+	const bool bDestroy = bInterfaceGateCreatedInstance || bHadPipelines;
+	bInterfaceGateCreatedInstance = false;
+	if (bDestroy)
+	{
+		DestroyCurrentServiceModule();
+	}
 }
 
 FTestPipeline& OnlineTestBase::GetPipeline() const
@@ -661,46 +746,58 @@ bool OnlineAutoReg::GetExpectedInterfaces(const FString& ServiceTag, TArray<FStr
 
 bool OnlineAutoReg::TestNeedsAnyInterface()
 {
-	const FString RunningTags(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str()));
-	return OnlineCatchHelperPrivate::GetSuiteInterfaces().ContainsByPredicate([&RunningTags](const OnlineCatchHelperPrivate::FSuiteInterface& Row)
+	return TestNeedsAnyInterface(FString(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str())));
+}
+
+bool OnlineAutoReg::TestNeedsAnyInterface(const FString& TestTags)
+{
+	return OnlineCatchHelperPrivate::GetSuiteInterfaces().ContainsByPredicate([&TestTags](const OnlineCatchHelperPrivate::FSuiteInterface& Row)
 	{
-		return Row.Tags.ContainsByPredicate([&RunningTags](const TCHAR* Tag) { return RunningTags.Contains(Tag); });
+		return Row.Tags.ContainsByPredicate([&TestTags](const TCHAR* Tag) { return TestTags.Contains(Tag); });
 	});
 }
 
 OnlineAutoReg::EMissingInterfaceVerdict OnlineAutoReg::CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, FString& OutMessage)
 {
+	return CheckMissingInterfaces(ServiceTag, Services, FString(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str())), OutMessage);
+}
+
+OnlineAutoReg::EMissingInterfaceVerdict OnlineAutoReg::CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, const FString& TestTags, FString& OutMessage)
+{
 	OutMessage.Reset();
 	if (!Services)
 	{
-		return EMissingInterfaceVerdict::None; // no services instance at all: the login steps report that
+		return EMissingInterfaceVerdict::None; // no services instance at all: the test's own steps report that
 	}
-	const FString RunningTags(UTF8_TO_TCHAR(Catch::getActiveTestTags().c_str()));
 	TArray<FString> Expected;
-	const bool bHasExpectedList = GetExpectedInterfaces(ServiceTag, Expected);
+	GetExpectedInterfaces(ServiceTag, Expected);
 	TArray<FString> MissingListed;
 	TArray<FString> MissingUnlisted;
 	for (const OnlineCatchHelperPrivate::FSuiteInterface& Row : OnlineCatchHelperPrivate::GetSuiteInterfaces())
 	{
-		const bool bNeeded = Row.Tags.ContainsByPredicate([&RunningTags](const TCHAR* Tag) { return RunningTags.Contains(Tag); });
+		const bool bNeeded = Row.Tags.ContainsByPredicate([&TestTags](const TCHAR* Tag) { return TestTags.Contains(Tag); });
 		if (!bNeeded || Row.Has(*Services))
 		{
 			continue;
 		}
 		const bool bListed = Expected.ContainsByPredicate([&Row](const FString& Name) { return Name.Equals(Row.Interface, ESearchCase::IgnoreCase); });
-		(bListed ? MissingListed : MissingUnlisted).Emplace(Row.Interface);
+		if (bListed)
+		{
+			MissingListed.Emplace(Row.Interface);
+		}
+		else
+		{
+			MissingUnlisted.Emplace(Row.Interface);
+		}
 	}
 	if (!MissingListed.IsEmpty())
 	{
 		OutMessage = FString::Printf(TEXT("%s has no %s interface, but [OnlineServicesTests %s] ExpectedInterfaces lists it"), *ServiceTag, *FString::Join(MissingListed, TEXT(", ")), *ServiceTag);
-		UE_LOG_ONLINETESTS(Error, TEXT("FAIL (missing expected interface): %s"), *OutMessage);
 		return EMissingInterfaceVerdict::Fail;
 	}
 	if (!MissingUnlisted.IsEmpty())
 	{
 		OutMessage = FString::Printf(TEXT("%s has no %s interface"), *ServiceTag, *FString::Join(MissingUnlisted, TEXT(", ")));
-		UE_LOG_ONLINETESTS(Display, TEXT("SKIP (missing interface): %s%s"), *OutMessage,
-			bHasExpectedList ? TEXT("") : TEXT("; no ExpectedInterfaces list for this service"));
 		return EMissingInterfaceVerdict::Skip;
 	}
 	return EMissingInterfaceVerdict::None;

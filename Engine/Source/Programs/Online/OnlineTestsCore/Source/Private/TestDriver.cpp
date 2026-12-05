@@ -149,6 +149,11 @@ void FTestPipeline::EvaluatePlatformTickTime(double&& TickTime)
 
 FTestDriver::~FTestDriver()
 {
+	ReleasePipelines();
+}
+
+void FTestDriver::ReleasePipelines()
+{
 	// Mark all remaining services as complete.
 	ForeachServicesInstance([this](const IOnlineServicesPtr&  OnlineService, FTestPipeline&)
 	{

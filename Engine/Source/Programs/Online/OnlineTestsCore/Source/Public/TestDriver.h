@@ -318,6 +318,12 @@ public:
 
 	void RunToCompletion();
 
+	/** Releases every pipeline still held (e.g. after a step threw out of RunToCompletion), dropping their services references. */
+	void ReleasePipelines();
+
+	/** Whether any pipeline is still held (added and not yet completed or released). */
+	bool HasPipelines() const { return !ServicesInstances.IsEmpty(); }
+
 	void SetDriverTimedOut(bool InValue) { UE_DEBUG_BREAK(); bDidTimeout = InValue; };
 
 	FString TimeoutFailedTestInfo() const;

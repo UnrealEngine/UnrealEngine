@@ -65,7 +65,7 @@ protected:
 	/* Helper function to delete accounts from TestDataService */
 	bool DeleteAccounts(int32 TestAccountIndex = -1) const;
 
-	/* Helper function to destroy the current OnlineService module which stores some state that maybe needs to be reset */
+	/* Destroys the service's instance (resets state between tests) and the external-auth source's, if any. Never throws. */
 	void DestroyCurrentServiceModule() const;
 
 	/* Proxy function to the DestroyCurrentServiceModule() */
@@ -101,13 +101,36 @@ protected:
 	/* Returns the service whose login credentials are used: the configured ExternalAuthSource, else the service under test */
 	FString GetCredentialsService() const;
 
-	/* Returns the services type of the configured ExternalAuthSource, or None when the service logs in directly */
+	/* Services type of the configured ExternalAuthSource, or None when the service logs in directly; REQUIRE-fails when the source's ServicesType is missing or unknown (see TryGetExternalAuthSourceServicesType) */
 	UE::Online::EOnlineServices GetExternalAuthSourceServicesType() const;
+
+	/** The configured ExternalAuthSource's services type; None when the service logs in directly or the source's ServicesType is missing or unknown. Never throws. */
+	UE::Online::EOnlineServices TryGetExternalAuthSourceServicesType() const;
 
 	void RunToCompletion(bool bLogout = true) const;
 
-	/* ITestInvoker */
-	virtual void invoke() const override = 0;
+	/**
+	 * ITestInvoker. Final: runs RunInterfaceGate() with the test's tags before any test code, then the test body,
+	 * InvokeTest(), then FinishInterfaceGate() (also when the body throws). Subclasses implement InvokeTest(), not invoke().
+	 */
+	virtual void invoke() const override final;
+
+	/* The test body; ONLINE_TEST_CASE defines it. */
+	virtual void InvokeTest() const = 0;
+
+	/**
+	 * If TestTags (Catch2 form) name an interface the service doesn't have: SKIP, or FAIL if [OnlineServicesTests <Service>]
+	 * ExpectedInterfaces lists it (services instance destroyed first). Otherwise keeps the services instance for the body,
+	 * creating it if needed (so it exists before the body's own setup), and records whether it created it.
+	 */
+	void RunInterfaceGate(const FString& TestTags) const;
+
+	/**
+	 * After the body (also when it throws): releases the driver's pipelines; if the driver still held one (the body threw
+	 * in RunToCompletion) or the last RunInterfaceGate created the instance, destroys it (DestroyCurrentServiceModule, so
+	 * also the external-auth source's). Never throws.
+	 */
+	void FinishInterfaceGate() const;
 
 private:
 	FString Tags;
@@ -117,6 +140,8 @@ private:
 	mutable FTestDriver Driver;
 	mutable TSharedPtr<FTestPipeline> Pipeline;
 	mutable uint32 NumLocalUsers = -1;
+	/** Set by RunInterfaceGate when it created the services instance; read and cleared by FinishInterfaceGate. */
+	mutable bool bInterfaceGateCreatedInstance = false;
 	mutable uint32 TestAccountID = -1;
 	mutable TArray<FPlatformUserId> LoggedInPlatformUserIds;
 };
@@ -161,14 +186,23 @@ public:
 
 	enum class EMissingInterfaceVerdict : uint8 { None, Skip, Fail };
 
-	/** Whether the running test's tags name any interface (e.g. [suite_sessions] -> Sessions). */
+	/** Whether the running test's tags name any interface. */
+	UE_DEPRECATED(6.0, "Pass the test's tags explicitly")
 	static bool TestNeedsAnyInterface();
 
-	/**
-	 * Checks the interfaces the running test needs (from its tags) against Services. Fail if any missing one is in
-	 * [OnlineServicesTests <Service>] ExpectedInterfaces; else Skip if any is missing; else None. OutMessage says which.
-	 */
+	/** Whether TestTags (Catch2 form, e.g. "[foo][suite_sessions]") name any interface (e.g. [suite_sessions] -> Sessions). */
+	static bool TestNeedsAnyInterface(const FString& TestTags);
+
+	/** As the 4-argument form, using the running test's tags. */
+	UE_DEPRECATED(6.0, "Pass the test's tags explicitly")
 	static EMissingInterfaceVerdict CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, FString& OutMessage);
+
+	/**
+	 * Checks the interfaces TestTags (Catch2 form) need against Services. Fail if any missing one is in
+	 * [OnlineServicesTests <ServiceTag>] ExpectedInterfaces; else Skip if any is missing; else None (also when Services is
+	 * null). OutMessage says which.
+	 */
+	static EMissingInterfaceVerdict CheckMissingInterfaces(const FString& ServiceTag, const UE::Online::IOnlineServicesPtr& Services, const FString& TestTags, FString& OutMessage);
 
 	/** Interface names the check knows (one per IOnlineServices getter), in a fixed order. */
 	static TArray<FString> GetKnownInterfaceNames();
@@ -200,14 +234,14 @@ TArray<TFunction<void()>>* GetGlobalInitalizers();
 namespace {\
 class UE_JOIN(OnlineTest_,RegName) : public OnlineTestBase {\
 protected:\
-	virtual void invoke() const override;\
+	virtual void InvokeTest() const override;\
 };\
 	OnlineTestBase* UE_JOIN(Construct_,RegName) (){\
 		return new UE_JOIN(OnlineTest_,RegName) ();\
 	}\
 	OnlineAutoReg RegName( UE_JOIN(&Construct_,RegName) , CATCH_INTERNAL_LINEINFO , Name, Tags, "");\
 }\
-void UE_JOIN(OnlineTest_,RegName)::invoke() const\
+void UE_JOIN(OnlineTest_,RegName)::InvokeTest() const\
 
 #define ONLINE_TEST_CASE(Name, Tags, ...) \
 	INTERNAL_ONLINE_TEST_CASE_NAMED(INTERNAL_CATCH_UNIQUE_NAME(OnlineRegistrar), Name, Tags, __VA_ARGS__)

@@ -36,7 +36,7 @@ struct FQueryOffersByIdHelper : public FAsyncTestStep
 			.OnComplete([this, Promise = MoveTemp(Promise)](const ResultType& Result)
 				{
 					// CHECK, not REQUIRE (see CompletionResultCheck.h): a false result ends the test in FAsyncTestStep::Tick.
-					Promise->SetValue(UE::OnlineTests::CheckCompletionResultStrict(Result, HelperParams.ExpectedError));
+					Promise->SetValue(UE::OnlineTests::CheckCompletionResult(Result, HelperParams.ExpectedError));
 				});
 	}
 

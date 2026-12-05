@@ -27,8 +27,28 @@ public:
 	}
 	void SetValue(bool Result)
 	{
+		// Once the step is released (Abandon), a ticker or callback still holding this promise may set it late: drop that.
+		// A second set while the step is live still asserts in TPromise (a double completion is a bug to report).
+		if (bAbandoned)
+		{
+			return;
+		}
 		bPromiseCalled = true;
 		Promise.SetValue(Result);
+	}
+	/** Fulfils false if still unset; every later SetValue is then dropped. */
+	void Abandon()
+	{
+		if (!bPromiseCalled)
+		{
+			bPromiseCalled = true;
+			Promise.SetValue(false);
+		}
+		bAbandoned = true;
+	}
+	bool IsSet() const
+	{
+		return bPromiseCalled;
 	}
 	TFuture<bool> GetFuture()
 	{
@@ -37,6 +57,7 @@ public:
 protected:
 	TPromise<bool> Promise;
 	bool bPromiseCalled;
+	bool bAbandoned = false;
 };
 using FAsyncStepResult = TSharedPtr<TestSafePromiseDeleter>;
 
@@ -49,10 +70,10 @@ public:
 	
 	virtual ~FAsyncTestStep() override
 	{
-		// make sure promise is fulfilled at this point
-		if (!bComplete && ResultPromise && FuturePtr && !FuturePtr->IsReady())
+		// make sure promise is fulfilled at this point, and that a late set by whoever still holds it is dropped
+		if (ResultPromise)
 		{
-			ResultPromise->SetValue(false);
+			ResultPromise->Abandon();
 		}
 	}
 	
