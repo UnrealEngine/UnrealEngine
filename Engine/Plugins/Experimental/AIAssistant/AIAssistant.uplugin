@@ -53,6 +53,11 @@
 			"Name": "ModelContextProtocol",
 			"Enabled": true,
 			"TargetAllowList": ["Editor"]
+		},
+		{
+			"Name": "PlatformCrypto",
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }

@@ -8,6 +8,20 @@
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
+/** Options for RequestExchangeCode. */
+struct FEditorAccountExchangeCodeOptions
+{
+	/** The client that will redeem the code. The code works only for this client. Required. */
+	FString ConsumingClientId;
+
+	/**
+	 * PKCE challenge: BASE64URL(SHA256(verifier)), no padding. The method is always S256.
+	 * Leave empty only when the code is redeemed inside the editor process. A code that leaves
+	 * the editor (to a web page or backend) must use PKCE.
+	 */
+	FString CodeChallenge;
+};
+
 /**
  * The user's Epic account, for an application hosting the editor that signs the user in itself.
  * The host registers one implementation as a modular feature, so editor
@@ -54,6 +68,18 @@ public:
 	 *                 empty when the host is not signed in, cannot make a code, or the request fails.
 	 */
 	virtual void RequestExchangeCode(TFunction<void(const FString& ExchangeCode)> Callback)
+	{
+		Callback(FString());
+	}
+
+	/**
+	 * Creates a single-use exchange code bound to a consuming client and, optionally, a PKCE challenge.
+	 * Call on the game thread. Callback is called once on the game thread, possibly before this returns,
+	 * with an empty code on any failure, including an empty ConsumingClientId.
+	 */
+	virtual void RequestExchangeCode(
+		const FEditorAccountExchangeCodeOptions& Options,
+		TFunction<void(const FString& ExchangeCode)> Callback)
 	{
 		Callback(FString());
 	}

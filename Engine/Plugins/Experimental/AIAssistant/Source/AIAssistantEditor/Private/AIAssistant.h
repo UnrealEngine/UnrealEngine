@@ -22,6 +22,8 @@ class FSpawnTabArgs;
 namespace UE::AIAssistant
 {
 	class FConversationNotifications;
+	class FEditorHostAccessToken;
+	class FEditorHostSignIn;
 	class FNotificationPresenter;
 	class FPageNotifications;
 }
@@ -167,6 +169,11 @@ private:
 	FTSTicker::FDelegateHandle NotificationRefreshTickerHandle;
 	// The pop-ups the current page asked for. Valid from startup to shutdown while Slate runs.
 	TSharedPtr<UE::AIAssistant::FPageNotifications> PageNotifications;
+	// The host's sign-in and the access token made from it. Valid from startup to shutdown while
+	// Slate runs, and shared with each web browser widget, so a token made when the host signs in
+	// is ready before the panel opens.
+	TSharedPtr<UE::AIAssistant::FEditorHostSignIn> HostSignIn;
+	TSharedPtr<UE::AIAssistant::FEditorHostAccessToken> HostAccessToken;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
 	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;

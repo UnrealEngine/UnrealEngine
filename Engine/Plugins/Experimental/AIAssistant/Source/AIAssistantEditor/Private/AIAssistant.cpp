@@ -27,6 +27,8 @@
 #include "AIAssistantCommands.h"
 #include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantEditorHostAccessToken.h"
+#include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantExternalAgent.h"
 #include "AIAssistantHostServices.h"
 #include "AIAssistantInputProcessor.h"
@@ -249,6 +251,10 @@ namespace
 				}
 				OnOpenPluginTab(MainWindowPath);
 			});
+
+		HostSignIn = MakeShared<UE::AIAssistant::FEditorHostSignIn>();
+		HostAccessToken = MakeShared<UE::AIAssistant::FEditorHostAccessToken>(HostSignIn.ToSharedRef());
+		HostAccessToken->MintWhenSignedIn();
 	}
 
 	PluginCommands = MakeShareable(new FUICommandList);
@@ -327,6 +333,8 @@ namespace
 	UnregisterStatusBarPanelDrawerSummon();
 	StopNotificationPresenter();
 	PageNotifications.Reset();
+	HostAccessToken.Reset();
+	HostSignIn.Reset();
 	ConversationNotifications.Reset();
 	InputProcessor.Reset();
 
@@ -665,6 +673,12 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 {
 	UE::AIAssistant::FWebHostServices HostServices = UE::AIAssistant::CreateEditorWebApplicationHostServices();
+	if (HostAccessToken.IsValid())
+	{
+		// In place of the ones made for this page alone, which hold no token yet.
+		HostServices.HostSignIn = HostSignIn;
+		HostServices.HostAccessToken = HostAccessToken;
+	}
 	if (PageNotifications.IsValid())
 	{
 		// The pop-ups of a replaced browser's page would act on a page that is gone.

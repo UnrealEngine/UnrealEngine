@@ -33,6 +33,7 @@ namespace UE::ToolsetRegistry
 namespace UE::AIAssistant
 {
 	class FAgentProcessHost;
+	class IHostAccessToken;
 	class IHostSignIn;
 
 	// The host's own analytics identity, sent on the agent environment so the assistant's usage
@@ -90,6 +91,9 @@ namespace UE::AIAssistant
 		FString AgentEnvironmentName;
 		// The host's own sign-in. When unset, the frontend always runs its own sign-in.
 		TSharedPtr<IHostSignIn> HostSignIn;
+		// Access tokens for the assistant service made from the host's sign-in. When unset, the
+		// host makes none.
+		TSharedPtr<IHostAccessToken> HostAccessToken;
 		// Reads the host's analytics identity each time the agent environment is built. An unset
 		// function sends an empty app id, session id and, outside UEFN mode, project id.
 		TFunction<FWebHostAnalyticsContext()> GetAnalyticsContext;

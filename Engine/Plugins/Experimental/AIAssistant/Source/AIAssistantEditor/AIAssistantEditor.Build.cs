@@ -51,6 +51,8 @@ public class AIAssistantEditor : ModuleRules
 				"LevelEditor",
 				"MaterialEditor",
 				"ModelContextProtocol",
+				"PlatformCrypto",
+				"PlatformCryptoContext",
 				"Projects",
 				"PropertyEditor",
 				"PythonScriptPlugin",

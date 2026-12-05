@@ -53,6 +53,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "AIAssistantAgentUndoStagingBackend.h"
+#include "AIAssistantEditorHostAccessToken.h"
 #include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantExternalAgent.h"
 #include "AIAssistantLog.h"
@@ -431,7 +432,9 @@ namespace UE::AIAssistant
 		};
 		HostServices.GetDroppedAssets = GetDroppedAssets;
 		HostServices.RevealAsset = RevealAsset;
-		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
+		const TSharedRef<FEditorHostSignIn> HostSignIn = MakeShared<FEditorHostSignIn>();
+		HostServices.HostSignIn = HostSignIn;
+		HostServices.HostAccessToken = MakeShared<FEditorHostAccessToken>(HostSignIn);
 		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
 		HostServices.RevealFolder = RevealFolder;
 		HostServices.OpenFile = OpenFile;

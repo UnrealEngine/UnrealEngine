@@ -39,6 +39,7 @@
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
 #include "Tests/AIAssistantAgentProcessDelegateAccessor.h"
 #include "Tests/AIAssistantFakeAgentProcess.h"
+#include "Tests/AIAssistantFakeHostAccessToken.h"
 #include "Tests/AIAssistantFakeHostSignIn.h"
 #include "Tests/AIAssistantFakeToolset.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
@@ -7088,6 +7089,25 @@ void FAIAssistantToolCallToolsetSpec::Define()
 				WebApi->TestExpectAsyncFunctionCall(
 					*this, nullptr, TEXT("setHostSignInState"),
 					TEXT(R"json({"isSignedIn":false,"canSignIn":false})json")).IsValid());
+		});
+
+		It(TEXT("requests a host access token for a signed-in host"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			TSharedRef<FFakeHostAccessToken> HostAccessToken = MakeShared<FFakeHostAccessToken>();
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = HostAccessToken;
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			TestEqual(TEXT("RequestTokenCountSignedOut"), HostAccessToken->RequestTokenCount, 0);
+
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
+
+			TestEqual(TEXT("RequestTokenCountSignedIn"), HostAccessToken->RequestTokenCount, 1);
 		});
 
 		It(TEXT("stops following the host's sign-in when destroyed"), [this]

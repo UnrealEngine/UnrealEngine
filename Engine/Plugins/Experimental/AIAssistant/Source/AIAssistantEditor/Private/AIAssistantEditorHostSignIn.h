@@ -35,6 +35,10 @@ namespace UE::AIAssistant
 		virtual FSimpleMulticastDelegate& OnChanged() override;
 		//~ End IHostSignIn interface
 
+		// The account the host registers, or null while it registers none. OnChanged() reports
+		// when it becomes another one. Not to be held on to: the host may unregister it.
+		IEditorAccount* GetAccount() const;
+
 	private:
 		IEditorAccount* FindAccount() const;
 

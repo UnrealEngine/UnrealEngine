@@ -19,6 +19,7 @@
 #include "AIAssistantConsole.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantHostAccessToken.h"
 #include "AIAssistantHostSignIn.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantWebApi.h"
@@ -2205,6 +2206,19 @@ namespace UE::AIAssistant
 		if (bPageAvailable)
 		{
 			RegisterForHostSignInRequests();
+		}
+
+		// Nothing uses the token yet, so this only shows that the host can make one.
+		if (bPageAvailable && State.bIsSignedIn && HostServices.HostAccessToken)
+		{
+			HostServices.HostAccessToken->RequestToken(
+				[](const FString& AccessToken) -> void
+				{
+					if (!AccessToken.IsEmpty())
+					{
+						UE_LOGF(LogAIAssistant, Log, "Host access token ready");
+					}
+				});
 		}
 	}
 

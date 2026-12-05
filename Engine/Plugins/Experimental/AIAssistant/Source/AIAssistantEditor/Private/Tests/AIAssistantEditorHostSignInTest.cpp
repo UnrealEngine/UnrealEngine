@@ -111,6 +111,19 @@ void FAIAssistantEditorHostSignInTest::Define()
 		TestFalse(TEXT("StartSignIn"), HostSignIn.StartSignIn());
 	});
 
+	It(TEXT("gives the account the host registers, and none once it is unregistered"), [this]
+	{
+		FFakeEditorAccount Account;
+		FEditorHostSignIn HostSignIn(TestFeatureName);
+		TestNull(TEXT("AccountBeforeRegister"), HostSignIn.GetAccount());
+
+		Account.Register();
+		TestTrue(TEXT("Account"), HostSignIn.GetAccount() == &Account);
+
+		Account.Unregister();
+		TestNull(TEXT("AccountAfterUnregister"), HostSignIn.GetAccount());
+	});
+
 	It(TEXT("follows a sign-in the host registered before it"), [this]
 	{
 		FFakeEditorAccount Account;

@@ -873,6 +873,12 @@ void FAIAssistantHostServicesTest::Define()
 				HasSettingsSection(TEXT("Launcher"), TEXT("General"), TEXT("Unreal Assistant")));
 		});
 	});
+
+	It(TEXT("makes access tokens from the editor's account sign-in"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		TestTrue(TEXT("HostAccessToken"), HostServices.HostAccessToken.IsValid());
+	});
 }
 
 #endif

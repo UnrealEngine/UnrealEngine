@@ -50,6 +50,11 @@ namespace UE::AIAssistant
 		return ChangedDelegate;
 	}
 
+	IEditorAccount* FEditorHostSignIn::GetAccount() const
+	{
+		return Account;
+	}
+
 	IEditorAccount* FEditorHostSignIn::FindAccount() const
 	{
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
