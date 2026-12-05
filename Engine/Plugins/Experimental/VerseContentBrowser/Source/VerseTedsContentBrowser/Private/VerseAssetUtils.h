@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/ArrayView.h"
 #include "DataStorage/Handles.h"
 #include "Internationalization/Text.h"
 #include "Styling/SlateColor.h"
@@ -32,6 +33,9 @@ namespace VerseContentBrowser
 	UE::Editor::DataStorage::RowHandle FindFieldAssetRow(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle FieldRow);
+
+	/** Opens the asset editor for the Verse asset of each row which has one */
+	void OpenAssetEditorForRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> VersePathRows);
 
 	/** Returns the asset data of the Verse asset of a Verse path row, or empty asset data if it has none */
 	FAssetData FindVerseAssetData(

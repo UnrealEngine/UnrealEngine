@@ -24,6 +24,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "ContentBrowserAssetDataSource",
+			"Enabled": true
+		},
+		{
 			"Name": "EditorDataStorage",
 			"Enabled": true
 		},

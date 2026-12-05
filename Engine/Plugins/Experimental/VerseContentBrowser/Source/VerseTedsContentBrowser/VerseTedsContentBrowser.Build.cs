@@ -16,10 +16,12 @@ public class VerseTedsContentBrowser : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ApplicationCore",
 			"AssetDefinition",
 			"AssetRegistry",
 			"AssetTools",
 			"ContentBrowser",
+			"ContentBrowserAssetDataSource",
 			"ContentBrowserData",
 			"Engine",
 			"Projects",

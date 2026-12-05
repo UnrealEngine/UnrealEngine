@@ -29,6 +29,7 @@ public:
 	virtual void OnContentSourceEnabled() override;
 	virtual void OnContentSourceDisabled() override;
 	virtual bool OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row) override;
+	virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) override;
 	// ~IContentSource
 
 private:

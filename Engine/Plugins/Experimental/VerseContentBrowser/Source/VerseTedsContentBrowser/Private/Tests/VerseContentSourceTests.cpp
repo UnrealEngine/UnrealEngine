@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "VerseContentSource.h"
+#include "VerseContextMenu.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -16,6 +17,8 @@
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/Texture2D.h"
+#include "Framework/MultiBox/MultiBox.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "TedsAssetDataColumns.h"
@@ -118,6 +121,20 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "Editor.VerseContentBrowser.ContentSo
 			Storage->ChangeColumns(AssetRow).AddData(FAssetDataColumn_Experimental{ .AssetData = AssetData }).Commit();
 			TestNotEqual(TEXT("The value is linked to its asset"), Storage->CreateRelation(VerseTypeAssetRelation, ValueRow, AssetRow), InvalidRowHandle);
 		}
+	}
+
+	/** Returns the names of the entries of the menu of MenuBuilder, in their order */
+	static TArray<FName> ReadMenuEntryNames(FMenuBuilder& MenuBuilder)
+	{
+		TArray<FName> Names;
+		for (const TSharedRef<const FMultiBlock>& Block : MenuBuilder.GetMultiBox()->GetBlocks())
+		{
+			if (Block->GetType() == EMultiBlockType::MenuEntry)
+			{
+				Names.Add(Block->GetExtensionHook());
+			}
+		}
+		return Names;
 	}
 
 	/** Returns the asset data of a texture of the engine, which no test loads */
@@ -224,6 +241,54 @@ void FVerseContentSourceSpec::Define()
 			StageFieldValue(NativeClassFieldRow, NativeClassTypeInfoRow, MakeEngineTextureAssetData());
 			TestEqualSensitive(TEXT("The type of a value of a native class"),
 				ReadSearchableText(FVerseTypeCellWidgetConstructor(), NativeClassFieldRow), FString(TEXT("verse_cb_test_texture")));
+		});
+	});
+
+	Describe("ContextMenu", [this]()
+	{
+		It("AddsNoEntryForTheRootOrAnEmptySelection", [this]()
+		{
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+			if (!TestTrue(TEXT("The root row is registered"), Storage->IsRowAssigned(RootRow)))
+			{
+				return;
+			}
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			TestFalse(TEXT("No menu for the root"), ContentSource->FillItemContextMenu(MenuBuilder, { RootRow }));
+			TestFalse(TEXT("No menu for an empty selection"), ContentSource->FillItemContextMenu(MenuBuilder, {}));
+			TestEqual(TEXT("No entry"), ReadMenuEntryNames(MenuBuilder).Num(), 0);
+		});
+
+		It("CopiesTheVersePathsOfTheSelection", [this]()
+		{
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), RootRow);
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/my_class"), ModuleRow);
+
+			// The root in the selection adds no path
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			if (!TestTrue(TEXT("A menu for the selection"), ContentSource->FillItemContextMenu(MenuBuilder, { RootRow, ModuleRow, ClassRow })))
+			{
+				return;
+			}
+			TestEqual(TEXT("Only Copy Verse Path for rows with no asset"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("CopyVersePath") });
+			// The text which Copy Verse Path copies, read without the clipboard, which a test machine may not open
+			TestEqualSensitive(TEXT("The Verse paths, one per line"), VerseContentBrowser::GetVersePathsText(*Storage, { RootRow, ModuleRow, ClassRow }),
+				Domain + TEXT("/Mod") LINE_TERMINATOR + Domain + TEXT("/Mod/my_class"));
+		});
+
+		It("OpensOnlyWhenARowOfTheSelectionHasAnAsset", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			const RowHandle FieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/MyTexture"), ModuleRow);
+			StageFieldValue(FieldRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), MakeEngineTextureAssetData());
+
+			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
+			TestTrue(TEXT("A menu for a module and a field with an asset"), ContentSource->FillItemContextMenu(MenuBuilder, { ModuleRow, FieldRow }));
+			TestEqual(TEXT("Open and Copy Verse Path"), ReadMenuEntryNames(MenuBuilder), TArray<FName>{ TEXT("Open"), TEXT("CopyVersePath") });
 		});
 	});
 

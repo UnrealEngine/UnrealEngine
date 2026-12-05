@@ -4,6 +4,11 @@
 
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
+#include "ContentBrowserAssetDataCore.h"
+#include "ContentBrowserAssetDataPayload.h"
+#include "DataStorage/Features.h"
+#include "Editor.h"
+#include "IAssetTools.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -167,6 +172,43 @@ namespace VerseContentBrowser::Private
 		return InvalidRowHandle;
 	}
 } // namespace VerseContentBrowser::Private
+
+void VerseContentBrowser::OpenAssetEditorForRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> VersePathRows)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage || !GEditor)
+	{
+		return;
+	}
+
+	// The assets open as the Open of the Content Browser opens them: together for each asset type, and read-only when they cannot be
+	// edited
+	IAssetTools* AssetTools = &IAssetTools::Get();
+	TArray<TSharedRef<const FContentBrowserAssetFileItemDataPayload>> EditPayloads;
+	TArray<TSharedRef<const FContentBrowserAssetFileItemDataPayload>> ViewPayloads;
+	for (const RowHandle VersePathRow : VersePathRows)
+	{
+		FAssetData AssetData = Storage->IsRowAssigned(VersePathRow) ? FindVerseAssetData(*Storage, VersePathRow) : FAssetData();
+		if (!AssetData.IsValid())
+		{
+			continue;
+		}
+		const TSharedRef<const FContentBrowserAssetFileItemDataPayload> Payload =
+			MakeShared<const FContentBrowserAssetFileItemDataPayload>(MoveTemp(AssetData));
+		if (ContentBrowserAssetData::CanEditAssetFileItem(AssetTools, *Payload, /*OutErrorMsg=*/ nullptr))
+		{
+			EditPayloads.Add(Payload);
+		}
+		else if (ContentBrowserAssetData::CanViewAssetFileItem(AssetTools, *Payload, /*OutErrorMsg=*/ nullptr))
+		{
+			ViewPayloads.Add(Payload);
+		}
+	}
+	ContentBrowserAssetData::EditAssetFileItems(EditPayloads);
+	ContentBrowserAssetData::ViewAssetFileItems(ViewPayloads);
+}
 
 FSlateColor VerseContentBrowser::FindVerseAssetColor(
 	const UE::Editor::DataStorage::ICoreProvider& Storage,
