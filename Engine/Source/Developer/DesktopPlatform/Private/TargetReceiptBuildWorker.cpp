@@ -109,6 +109,7 @@ private:
 	FString TargetReceiptText;
 	FGuid BuildSystemVersion;
 	TArray<TTuple<FString, FGuid>> Functions;
+	TArray<TTuple<FString, uint32>> Transports;
 	TMap<UE::FSharedString, FFileMetaData> LocalPathToMetaData;
 	TMap<FString, FString> Environment;
 
@@ -336,6 +337,10 @@ TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build
 	for (const TTuple<FString, FGuid>& Function : Functions)
 	{
 		Builder.AddFunction(WriteToUtf8String<64>(Function.Key), Function.Value);
+	}
+	for (const TTuple<FString, uint32>& Transport : Transports)
+	{
+		Builder.AddTransport(WriteToUtf8String<32>(Transport.Key), Transport.Value);
 	}
 	for (const TPair<UE::FSharedString, FFileMetaData>& It : LocalPathToMetaData)
 	{
@@ -626,6 +631,11 @@ bool FTargetReceiptBuildWorkerBuilder::TryLoadWorkerVersions()
 	for (FCbFieldView FunctionField : VersionObject["Functions"])
 	{
 		Functions.Emplace(FunctionField["Name"].AsString(), FunctionField["Version"].AsUuid());
+	}
+
+	for (FCbFieldView TransportField : VersionObject["Transports"])
+	{
+		Transports.Emplace(TransportField["Kind"].AsString(), TransportField["Api"].AsUInt32());
 	}
 
 	return true;

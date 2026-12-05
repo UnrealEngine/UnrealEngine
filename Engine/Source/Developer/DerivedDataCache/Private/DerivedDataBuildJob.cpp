@@ -246,6 +246,7 @@ private:
 	IBuildInputResolver* InputResolver{};
 	/** Worker executor to use for remote execution. Available in [ExecuteRemote, ExecuteRemoteRetryWait]. */
 	IBuildWorkerExecutor* WorkerExecutor{};
+	bool bRemoteCanceled = false;
 	/** Invoked exactly once when the job is complete. */
 	FOnBuildComplete OnComplete;
 
@@ -847,6 +848,11 @@ void FBuildJob::EndExecuteRemote(FBuildWorkerActionCompleteParams&& Params)
 {
 	if (Params.Status == EStatus::Canceled)
 	{
+		if (!Owner.IsCanceled() && EnumHasAnyFlags(BuildPolicy.GetCombinedPolicy() & Context->GetBuildPolicyMask(), EBuildPolicy::BuildLocal))
+		{
+			return AdvanceToState(EBuildJobState::ResolveInputData);
+		}
+		bRemoteCanceled = true;
 		return CompleteWithError(ANSITEXTVIEW("Build was canceled."));
 	}
 	if (Params.Output)
@@ -1132,7 +1138,7 @@ void FBuildJob::ExecuteTransition(EBuildJobState OldState, EBuildJobState NewSta
 		if (OnComplete)
 		{
 			const FCacheKey& CacheKey = Context ? Context->GetCacheKey() : FCacheKey::Empty;
-			const EStatus Status = Owner.IsCanceled() ? EStatus::Canceled : Output.Get().HasError() ? EStatus::Error : EStatus::Ok;
+			const EStatus Status = (Owner.IsCanceled() || bRemoteCanceled) ? EStatus::Canceled : Output.Get().HasError() ? EStatus::Error : EStatus::Ok;
 			OnComplete({CacheKey, FBuildOutput(Output.Get()), BuildStatus, Status});
 			OnComplete = nullptr;
 		}

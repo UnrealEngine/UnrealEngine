@@ -52,6 +52,7 @@ public:
 	virtual void AddFile(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
 	virtual void AddExecutable(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
 	virtual void SetEnvironment(FUtf8StringView Name, FUtf8StringView Value) = 0;
+	virtual void AddTransport(FUtf8StringView Kind, uint32 ApiVersion) = 0;
 	virtual TOptional<FBuildWorker> Build(FStringView PackagePath) = 0;
 };
 
@@ -119,6 +120,13 @@ public:
 	UE_API void IterateFiles(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const;
 	UE_API void IterateExecutables(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const;
 	UE_API void IterateEnvironment(TFunctionRef<void (FUtf8StringView Name, FUtf8StringView Value)> Visitor) const;
+
+	/**
+	 * Iterates the transports through which an executor can serve actions to a running instance of
+	 * the worker, in addition to launching it once per action. For example, Kind "stream" with the
+	 * version of the zencompute-client API that the worker supports.
+	 */
+	UE_API void IterateTransports(TFunctionRef<void (FUtf8StringView Kind, uint32 ApiVersion)> Visitor) const;
 
 	/** Resolves files and executables referenced by this build worker, by raw hash. */
 	UE_API void Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) const;
@@ -211,6 +219,11 @@ public:
 	inline void SetEnvironment(FUtf8StringView Name, FUtf8StringView Value)
 	{
 		Builder->SetEnvironment(Name, Value);
+	}
+
+	inline void AddTransport(FUtf8StringView Kind, uint32 ApiVersion)
+	{
+		Builder->AddTransport(Kind, ApiVersion);
 	}
 
 	/**

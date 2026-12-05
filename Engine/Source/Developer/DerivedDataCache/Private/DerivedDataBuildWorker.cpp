@@ -290,6 +290,14 @@ void FBuildWorker::IterateEnvironment(TFunctionRef<void (FUtf8StringView Name, F
 	}
 }
 
+void FBuildWorker::IterateTransports(TFunctionRef<void (FUtf8StringView Kind, uint32 ApiVersion)> Visitor) const
+{
+	for (FCbFieldView It : Object.FindView(ANSITEXTVIEW("Transports")))
+	{
+		Visitor(It[ANSITEXTVIEW("Kind")].AsString(), It[ANSITEXTVIEW("Api")].AsUInt32());
+	}
+}
+
 void FBuildWorker::Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) const
 {
 	Resolver->Resolve(RawHashes, Owner, MoveTemp(OnResolved));
@@ -571,6 +579,11 @@ public:
 		Environment.Emplace(Name, Value);
 	}
 
+	void AddTransport(FUtf8StringView Kind, uint32 ApiVersion) final
+	{
+		Transports.Emplace(Kind, ApiVersion);
+	}
+
 	TOptional<FBuildWorker> Build(FStringView PackagePath) final;
 
 private:
@@ -583,6 +596,7 @@ private:
 	TArray<TTuple<FUtf8String, FCompressedBuffer>> Files;
 	TArray<TTuple<FUtf8String, FCompressedBuffer>> Executables;
 	TArray<TTuple<FUtf8String, FUtf8String>> Environment;
+	TArray<TTuple<FUtf8String, uint32>> Transports;
 };
 
 TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePath)
@@ -595,6 +609,7 @@ TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePa
 	Algo::SortBy(Files, &TTuple<FUtf8String, FCompressedBuffer>::Key);
 	Algo::SortBy(Executables, &TTuple<FUtf8String, FCompressedBuffer>::Key);
 	Algo::Sort(Environment);
+	Algo::Sort(Transports);
 
 	TCbWriter<4096> Writer;
 	Writer.BeginObject();
@@ -674,6 +689,19 @@ TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePa
 			Writer.BeginObject();
 			Writer.AddString(ANSITEXTVIEW("Name"), Var.Get<0>());
 			Writer.AddString(ANSITEXTVIEW("Value"), Var.Get<1>());
+			Writer.EndObject();
+		}
+		Writer.EndArray();
+	}
+
+	if (!Transports.IsEmpty())
+	{
+		Writer.BeginArray(ANSITEXTVIEW("Transports"));
+		for (const TTuple<FUtf8String, uint32>& Transport : Transports)
+		{
+			Writer.BeginObject();
+			Writer.AddString(ANSITEXTVIEW("Kind"), Transport.Get<0>());
+			Writer.AddInteger(ANSITEXTVIEW("Api"), Transport.Get<1>());
 			Writer.EndObject();
 		}
 		Writer.EndArray();

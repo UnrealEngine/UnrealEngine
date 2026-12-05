@@ -307,7 +307,21 @@ static bool ReadJobOutput(const DerivedData::FBuildOutput& Output, FShaderCompil
 		OutError = "The build has no output.";
 		return false;
 	}
-	return ReadOutput(Data, Job, OutError);
+	if (!ReadOutput(Data, Job, OutError))
+	{
+		return false;
+	}
+
+	// The compile time is in the metadata because it differs on every run, which a value must not.
+	FCbField CompileTime;
+	const bool bHasCompileTime = StageIndex == INDEX_NONE
+		? Output.FindMeta(CompileTimeKey, CompileTime)
+		: Output.FindMeta(MakeStageKey(CompileTimeKey, StageIndex), CompileTime);
+	if (bHasCompileTime)
+	{
+		Job.Output.CompileTime = CompileTime.AsDouble();
+	}
+	return true;
 }
 
 /** Reads the build output into the job. On failure, the job's output is reset and the error is returned. */
@@ -399,12 +413,12 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 
 		FState* LocalState = State.Get();
 		State->Session.Get().Build(Action.Get(), Inputs, EBuildPolicy::BuildRemote, *Owner,
-			[LocalState, Job](FBuildCompleteParams&& Params)
+			[LocalState, Job, Owner](FBuildCompleteParams&& Params)
 			{
 				if (Params.Status == EStatus::Canceled)
 				{
 					TUniqueLock Lock(LocalState->Mutex);
-					LocalState->FinishedJobs.Add({.Job = Job, .bCanceled = true});
+					LocalState->FinishedJobs.Add({.Job = Job, .bCanceled = Owner->IsCanceled()});
 					return;
 				}
 

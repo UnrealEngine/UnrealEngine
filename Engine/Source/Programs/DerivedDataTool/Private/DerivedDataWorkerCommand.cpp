@@ -209,6 +209,14 @@ void DisplayWorker(const FBuildWorker& Worker, bool bListFiles)
 	});
 	UE_CLOGFMT(bHasEnvironment, LogDerivedDataTool, Display, "");
 
+	bool bHasTransports = false;
+	Worker.IterateTransports([&bHasTransports](FUtf8StringView Kind, uint32 ApiVersion)
+	{
+		UE_LOGFMT(LogDerivedDataTool, Display, "Transport {Kind} @ API {ApiVersion}", Kind, ApiVersion);
+		bHasTransports = true;
+	});
+	UE_CLOGFMT(bHasTransports, LogDerivedDataTool, Display, "");
+
 	if (bListFiles)
 	{
 		bool bHasDirectory = false;
