@@ -13,9 +13,11 @@
 #include "DerivedDataBuildInputs.h"
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildSession.h"
+#include "DerivedDataBuildWorkerStreaming.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
@@ -189,6 +191,15 @@ bool FBuildWorkerProgram::ReportVersions()
 		Writer.EndObject();
 		UE_LOGF(LogDerivedDataBuildWorker, Display, "%30ls : '%ls'", *Function.Key, *WriteToString<64>(Function.Value));
 	}
+	Writer.EndArray();
+
+	// The worker can also be launched by a Zen compute runner to serve actions over a stream. This
+	// states what the worker's code supports; the runner provides the library when it launches it.
+	Writer.BeginArray("Transports");
+	Writer.BeginObject();
+	Writer << "Kind" << ANSITEXTVIEW("stream");
+	Writer << "Api" << GetStreamingBuildWorkerApiVersion();
+	Writer.EndObject();
 	Writer.EndArray();
 
 	Writer.EndObject();
@@ -437,7 +448,32 @@ int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, GBuildWorkerMainExtraArgs));
+	const TCHAR* ExtraArgs = GBuildWorkerMainExtraArgs;
+
+	// A Zen compute runner launches a streaming worker with no arguments and its endpoint in the
+	// environment. Arguments alongside an inherited endpoint mean a file mode launch.
+	const FString StreamingEndpoint = ArgC == 1 ? FPlatformMisc::GetEnvironmentVariable(UE::DerivedData::StreamingEndpointVariable) : FString();
+	const bool bStreaming = !StreamingEndpoint.IsEmpty();
+
+	FString StreamingExtraArgs;
+	if (bStreaming)
+	{
+		// Clear the endpoint, which carries a secret token, so that processes started by build functions do not inherit it.
+		FPlatformMisc::SetEnvironmentVar(UE::DerivedData::StreamingEndpointVariable, TEXT(""));
+
+		// A streaming worker serves many actions from one process, so it must not limit its thread
+		// usage the way that a worker launched for a single action can.
+		UE::String::ParseTokens(FStringView(ExtraArgs), TEXT(' '), [&StreamingExtraArgs](FStringView Arg)
+		{
+			if (!Arg.Equals(TEXTVIEW("-ReduceThreadUsage"), ESearchCase::IgnoreCase))
+			{
+				StreamingExtraArgs.Append(Arg).AppendChar(TEXT(' '));
+			}
+		}, UE::String::EParseTokensOptions::SkipEmpty);
+		ExtraArgs = *StreamingExtraArgs;
+	}
+
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, ExtraArgs));
 	FLoop Loop(Context);
 	ON_SCOPE_EXIT
 	{
@@ -451,7 +487,7 @@ int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 
 	UE::DerivedData::FBuildWorkerProgram Program;
 
-	if (!Program.ParseCommandLine(FCommandLine::Get()))
+	if (!bStreaming && !Program.ParseCommandLine(FCommandLine::Get()))
 	{
 		return 1;
 	}
@@ -472,6 +508,11 @@ int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 			ModuleManager.LoadModule(Module);
 		}
 	});
+
+	if (bStreaming)
+	{
+		return UE::DerivedData::RunStreamingBuildWorker(StreamingEndpoint);
+	}
 
 	if (!Program.ReportVersions())
 	{
