@@ -42,15 +42,19 @@ struct FShaderCompilerEnvironment;
  *   ParameterStructures  optional, WriteParameterStructures of the root parameter structure
  *
  * Values:
- *   Output  FShaderCompileJob::SerializeWorkerOutput, which includes the secondary output and bSucceeded
+ *   Output  FShaderCompileJob::SerializeWorkerOutput, which includes the secondary output and bSucceeded.
+ *           The compile time in it is always zero, because a value must depend only on the inputs of the build.
+ *
+ * Meta:
+ *   CompileTime  float  seconds taken to compile, which the host restores into the output of the job
  *
  * A pipeline compiles its stages together and has one object under ConstantsKey:
  *   PipelineName   string   for logs
  *   Stages         array    one object per stage, in the format of the constants above
  *
- * The inputs and values of a pipeline are those above for each stage, with keys from MakeStageKey: Source0,
- * SharedEnvironment0, Output0, Source1, ... Stages that share an environment or parameter structures reference the
- * same input data. The pipeline succeeded if every stage succeeded.
+ * The inputs, values, and meta of a pipeline are those above for each stage, with keys from MakeStageKey: Source0,
+ * SharedEnvironment0, Output0, CompileTime0, Source1, ... Stages that share an environment or parameter structures
+ * reference the same input data. The pipeline succeeded if every stage succeeded.
  */
 namespace UE::ShaderBuild
 {
@@ -79,6 +83,7 @@ inline constexpr FAnsiStringView SecondarySourceKey = ANSITEXTVIEW("SecondarySou
 inline constexpr FAnsiStringView SharedEnvironmentKey = ANSITEXTVIEW("SharedEnvironment");
 inline constexpr FAnsiStringView ParameterStructuresKey = ANSITEXTVIEW("ParameterStructures");
 inline constexpr FAnsiStringView OutputKey = ANSITEXTVIEW("Output");
+inline constexpr FAnsiStringView CompileTimeKey = ANSITEXTVIEW("CompileTime");
 
 enum class EShaderBuildFunction : uint8
 {
