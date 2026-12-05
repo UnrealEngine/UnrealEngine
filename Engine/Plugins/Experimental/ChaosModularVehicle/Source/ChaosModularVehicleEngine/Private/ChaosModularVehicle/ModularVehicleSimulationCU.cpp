@@ -15,6 +15,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/ShapeInstance.h"
 #include "Engine/World.h"
 #include "Engine/HitResult.h"
 #include "ChaosModularVehicle/ModularVehicleDebug.h"
@@ -42,7 +43,7 @@ bool bModularVehicle_ResimRaycastCache_ExactReplay = true;
 FAutoConsoleVariableRef CVarModularVehicleResimRaycastCacheExactReplay(TEXT("p.ModularVehicle.ResimRaycastCache.ExactReplay"), bModularVehicle_ResimRaycastCache_ExactReplay, TEXT("When a resim frame traces from the same endpoints as the cached frame, reuse the cached spring offset instead of the ray-plane intersection."));
 
 bool bModularVehicle_IgnoreQueryOnlyShapesForSuspension = true;
-FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts."));
+FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEXT("p.ModularVehicle.IgnoreQueryOnlyShapesForSuspension"), bModularVehicle_IgnoreQueryOnlyShapesForSuspension, TEXT("Whether to ignore QueryOnly shapes for suspension raycasts. Objects whose shapes are all QueryOnly are left out of the traces, so a wheel finds the ground beneath them. A QueryOnly hit on an object that also has simulated shapes gives the wheel no ground."));
 
 bool bModularVehicle_OutputData_Reuse = true;
 FAutoConsoleVariableRef CVarModularVehicleOutputDataReuse(TEXT("p.ModularVehicle.OutputData.Reuse"), bModularVehicle_OutputData_Reuse, TEXT("Refill the physics thread output data of an earlier step instead of allocating new output data on every step. Applies only to output data types that support reuse."));
@@ -144,6 +145,22 @@ namespace ModularVehicleSuspension
 			Box += Raycast.Trace.End;
 		}
 		return Box;
+	}
+
+	/** Whether every shape of Object that collides is QueryOnly, so the object can never hold a wheel up. */
+	bool HasOnlyQueryOnlyShapes(Chaos::FReadPhysicsObjectInterface_Internal& Interface, const Chaos::FConstPhysicsObjectHandle Object)
+	{
+		bool bHasQueryOnlyShape = false;
+		bool bHasSimShape = false;
+		Interface.VisitEveryShape({ &Object, 1 }, [&bHasQueryOnlyShape, &bHasSimShape](const Chaos::FConstPhysicsObjectHandle, Chaos::FShapeInstance* Shape)
+		{
+			const Chaos::FCollisionData& CollisionData = Shape->GetCollisionData();
+			bHasQueryOnlyShape |= CollisionData.HasQueryOnlyData();
+			bHasSimShape = CollisionData.bSimCollision;
+			// Returning true ends the visit.
+			return bHasSimShape;
+		});
+		return bHasQueryOnlyShape && !bHasSimShape;
 	}
 }
 
@@ -559,6 +576,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		TraceParams.bTraceComplex = true;
 		
 		TArray<FConstPhysicsObjectHandle, TInlineAllocator<8>> BlockingPhysicsObjects;
+		FReadPhysicsObjectInterface_Internal Interface = FPhysicsObjectInternalInterface::GetRead();
+		// A trace stops at the closest shape and a QueryOnly hit gives the wheel no ground, so an object that is only
+		// QueryOnly, such as a visual mesh made queryable for surface reads, would hide the ground beneath it.
+		const bool bSkipQueryOnlyObjects = bModularVehicle_IgnoreQueryOnlyShapesForSuspension;
 		bool bHasOverlap = false;
 		if (InWorld && Box.IsValid && !Box.ContainsNaN() && Box.GetSize().Length() > 0)
 		{
@@ -580,7 +601,8 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 				for (const Chaos::Private::FPhysicsObjectOverlap& Overlap : Overlaps)
 				{
-					if (Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
+					if (Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>()
+						&& !(bSkipQueryOnlyObjects && ModularVehicleSuspension::HasOnlyQueryOnlyShapes(Interface, Overlap.PhysicsObject)))
 					{
 						BlockingPhysicsObjects.Add(Overlap.PhysicsObject);
 					}
@@ -602,14 +624,14 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 
 				for (const FOverlapResult& Overlap : Overlaps)
 				{
-					if (Overlap.PhysicsObject && Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
+					if (Overlap.PhysicsObject && Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>()
+						&& !(bSkipQueryOnlyObjects && ModularVehicleSuspension::HasOnlyQueryOnlyShapes(Interface, Overlap.PhysicsObject)))
 					{
 						BlockingPhysicsObjects.Add(Overlap.PhysicsObject);
 					}
 				}
 			}
 		}
-		FReadPhysicsObjectInterface_Internal Interface = FPhysicsObjectInternalInterface::GetRead();
 		FPhysicsObjectCollisionInterface_Internal CollisionInterface{ Interface };
 		
 		auto GetMaterialFromInternalFaceIndex_InternalHelper = [](const FPhysicsShape& Shape, const Chaos::FGeometryParticleHandle& PTActor, uint32 InternalFaceIndex)-> Chaos::FChaosPhysicsMaterial*
