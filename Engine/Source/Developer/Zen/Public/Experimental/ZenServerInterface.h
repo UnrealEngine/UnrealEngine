@@ -370,7 +370,7 @@ public:
 	};
 
 	FZenServiceEndpoint() = default;
-	FZenServiceEndpoint(FStringView InName, uint16 InPort);
+	UE_API FZenServiceEndpoint(FStringView InName, uint16 InPort);
 	ESocketType GetSocketType() const { return SocketType; }
 	FStringView GetName() const { return Name; }
 	UE_API FStringView GetHostName() const;
