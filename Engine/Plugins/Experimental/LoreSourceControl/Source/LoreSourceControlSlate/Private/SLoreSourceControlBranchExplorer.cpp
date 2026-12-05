@@ -1753,7 +1753,15 @@ private:
 	void OnFocusRequested()
 	{
 		const FString RepositoryRoot = Controller->GetRepositoryRoot();
-		FocusRevisionInGraph(Controller->GetBranchId(RepositoryRoot), Controller->GetRevisionId(RepositoryRoot));
+		const FString BranchId = Controller->GetBranchId(RepositoryRoot);
+		const FString RevisionId = Controller->GetRevisionId(RepositoryRoot);
+
+		// As a click on the revision in the graph, which opens Revision Details; the graph sends no click back for a focus it was told to do
+		if (Controller->IsConsolidatedView() && !RevisionId.IsEmpty())
+		{
+			Controller->SelectInGraph(BranchId, RevisionId);
+		}
+		FocusRevisionInGraph(BranchId, RevisionId);
 	}
 
 	/** Focuses the graph on the given revision, selected for Revision Details without opening them, or highlights the whole branch when empty */
