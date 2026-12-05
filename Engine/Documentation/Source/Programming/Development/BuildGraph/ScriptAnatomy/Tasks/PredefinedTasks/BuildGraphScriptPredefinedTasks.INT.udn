@@ -306,13 +306,14 @@ Spawns an external executable to UpdateDerivedData and waits for it to complete.
 
 Delete a set of files.
 
-|                        |           |          |                                                                                                                     |
-| ---------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
-| Files                  | FileSpec  | Optional | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set |
-| Directories            | String    | Optional | List of directory names                                                                                             |
-| DeleteEmptyDirectories | Boolean   | Optional | Whether to delete empty directories after deleting the files. Defaults to true.                                     |
-| Verbose                | Boolean   | Optional | Whether or not to use verbose logging.                                                                              |
-| If                     | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                   |
+|                        |           |          |                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files                  | FileSpec  | Optional | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set                                                                                                                                                                                                    |
+| Directories            | String    | Optional | List of directory names                                                                                                                                                                                                                                                                                                |
+| DeleteEmptyDirectories | Boolean   | Optional | Whether to delete empty directories after deleting the files. Defaults to true.                                                                                                                                                                                                                                        |
+| Verbose                | Boolean   | Optional | Whether or not to use verbose logging.                                                                                                                                                                                                                                                                                 |
+| Parallel               | Boolean   | Optional | Deletes the files across every available core instead of one at a time. Worthwhile for large file sets (many thousands of files), where deletion is dominated by per-file filesystem overhead. Empty parent directories are still pruned afterwards, serially. Off by default so that graphs can opt in one at a time. |
+| If                     | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                                      |
 
 ### DeployTool
 
@@ -872,16 +873,17 @@ Stages files listed in a build receipt to an output directory.
 
 Strips debugging information from a set of files.
 
-|                |                      |          |                                                                                                                                                    |
-| -------------- | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platform       | UnrealTargetPlatform | Required | The platform toolchain to strip binaries.                                                                                                          |
-| BaseDir        | DirectoryReference   | Optional | The directory to find files in.                                                                                                                    |
-| Files          | FileSpec             | Required | List of file specifications separated by semicolons (for example, Engine/.../*.pdb), or the name of a tag set.                                     |
-| OutputDir      | DirectoryReference   | Optional | Output directory for the stripped files. Defaults to the input path, overwriting the input files.                                                  |
-| Tag            | TagList              | Optional | Tag to be applied to build products of this task.                                                                                                  |
-| StripAll       | Boolean              | Optional | Whether all symbols should be stripped. Not relevant to all platforms.                                                                             |
-| ErrorOnFailure | Boolean              | Optional | Whether a failure to strip a file fails the task. When false, the failure is logged as a warning and the file is left out of the outputs and tags. |
-| If             | Condition            | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                  |
+|                |                      |          |                                                                                                                                                                                                                                    |
+| -------------- | -------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform       | UnrealTargetPlatform | Required | The platform toolchain to strip binaries.                                                                                                                                                                                          |
+| BaseDir        | DirectoryReference   | Optional | The directory to find files in.                                                                                                                                                                                                    |
+| Files          | FileSpec             | Required | List of file specifications separated by semicolons (for example, Engine/.../*.pdb), or the name of a tag set.                                                                                                                     |
+| OutputDir      | DirectoryReference   | Optional | Output directory for the stripped files. Defaults to the input path, overwriting the input files.                                                                                                                                  |
+| Tag            | TagList              | Optional | Tag to be applied to build products of this task.                                                                                                                                                                                  |
+| StripAll       | Boolean              | Optional | Whether all symbols should be stripped. Not relevant to all platforms.                                                                                                                                                             |
+| ErrorOnFailure | Boolean              | Optional | Whether a failure to strip a file fails the task. When false, the failure is logged as a warning and the file is left out of the outputs and tags.                                                                                 |
+| MaxParallelism | Integer              | Optional | Maximum number of files to strip at the same time. 0 (the default) uses every available core, 1 strips one file at a time. Only takes effect for platforms that support parallel stripping; other platforms always strip serially. |
+| If             | Condition            | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                  |
 
 ### Submit
 
