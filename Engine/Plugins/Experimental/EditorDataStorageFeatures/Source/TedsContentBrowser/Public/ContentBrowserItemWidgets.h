@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
+#include "Delegates/Delegate.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -39,10 +41,16 @@ struct UE_INTERNAL FContentBrowserSortScratch
 namespace UE::Editor::ContentBrowser
 {
 	/**
-	 * The label of an item: the text of its name on its tile, in the navigation tree and in the Favorites list. A content source
-	 * registers a constructor with the conditions of its rows
+	 * The label of an item: the text of its name on its tile, in the navigation tree, in the Favorites list and in the details panel.
+	 * A content source registers a constructor with the conditions of its rows
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
+
+	/**
+	 * The details panel of the selected item, on the right of the view. A content source registers a constructor with the conditions
+	 * of its rows, which returns MakeItemDetailsWidget. A row with no constructor shows its name, its path and its column values
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemDetailsPurpose();
 
 	/**
 	 * Returns the key under which the view saves an item, such as a favorite or a selection of its history: each name of the folders from the
@@ -106,6 +114,65 @@ namespace UE::Editor::ContentBrowser
 
 	/** Returns the cell of a text column of the List and the Column views, other than the name column */
 	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeTextCellWidget(TAttribute<FText> Text);
+
+	/** One line of the details of an item: a key on the left and its value on the right */
+	struct UE_INTERNAL FItemDetailsProperty
+	{
+		/** The name of the line in the saved layout of the details, such as "DiskSize" */
+		FName Id;
+
+		FText Label;
+
+		/** The value, read again each time the line paints. The line is hidden while the value is empty */
+		TAttribute<FText> Value;
+
+		/** True if the line shows until the user hides it */
+		bool bShownByDefault = true;
+	};
+
+	/** The data of the details of one item, which MakeItemDetailsWidget lays out */
+	struct UE_INTERNAL FItemDetails
+	{
+		TAttribute<FText> Name;
+
+		/** The lines below the name in the subdued color, such as the path of the item */
+		TArray<TAttribute<FText>> Subtitles;
+
+		/** The asset of the item, for the preview area and the buttons. An invalid asset data for an item with no asset */
+		FAssetData Asset;
+
+		/** The widget of the preview area for an item with no asset, such as its icon */
+		TSharedPtr<SWidget> Preview;
+
+		/**
+		 * The type of the item, such as "material". The shown lines and their order are saved for each type of each content source,
+		 * and two types which differ only in case share them
+		 */
+		FName LayoutType;
+
+		TArray<FItemDetailsProperty> Properties;
+
+		/**
+		 * Opens the item (its asset in the asset editor, or what a double click on the item opens). The Open button shows while it is
+		 * bound and Asset is valid, with the other buttons of the asset
+		 */
+		FSimpleDelegate OnOpen;
+	};
+
+	/**
+	 * Returns the details of an item, as the details panel shows them:
+	 * - a preview area: the asset in the preview world of the details panel, which the mouse orbits and zooms, once the asset is loaded
+	 *   and is a material or an asset which the editor places in a level, else the thumbnail of the asset, with a button which loads
+	 *   such an asset, else Preview;
+	 * - the name and the subtitles;
+	 * - the lines of Properties, which the context menu shows and hides and the mouse drags into a new order;
+	 * - the buttons Open and Reference Viewer of the asset, for an item with an asset.
+	 * Arguments are the arguments of the details constructor, which name the content source, so each content source keeps its own
+	 * lines
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API TSharedRef<SWidget> MakeItemDetailsWidget(
+		FItemDetails Details,
+		const DataStorage::FMetaDataView& Arguments);
 
 	/**
 	 * Sorts the folders before the other rows, the folders by their name and the other rows by their text, as SAssetView sorts the

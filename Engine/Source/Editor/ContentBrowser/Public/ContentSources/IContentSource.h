@@ -131,7 +131,8 @@ namespace UE::Editor::ContentBrowser
 		// column of this array is considered the Name Column
 		UE_INTERNAL TArray<FColumnParams> ColumnParams;
 
-		// The column which gives the name of each row. The view shows this name in the paths and the breadcrumb, and sorts the rows
+		// The column which gives the name of each row. The view shows this name in the paths, the breadcrumb and the default details
+		// panel, and sorts the rows
 		// and the navigation tree by it. The tiles and the tree show the label of the ContentBrowser.Item.Label purpose instead. Leave
 		// unset to use the first column of ColumnParams. The column must be in ColumnParams, and its cell constructor must give a
 		// searcher, and a sorter which puts the navigable rows first. A name must not hold a '/', which the view puts between the
@@ -168,7 +169,9 @@ namespace UE::Editor::ContentBrowser
 	 * layout and widgets
 	 * Content Sources can be registered with IContentBrowserSingleton which will cause them to be displayed in a vertical toolbar next to the
 	 * Content Browser allowing a user to select and activate them.
-	 * 
+	 *
+	 * The view saves the shown lines of the details panel by item type, ignoring case, so two types which differ only in case share them.
+	 *
 	 * NOTE: This API is experimental and subject to change
 	 */
 	class IContentSource
@@ -194,7 +197,9 @@ namespace UE::Editor::ContentBrowser
 		// Called when this content source is swapped out
 		virtual void OnContentSourceDisabled() {}
 
-		// Runs when a non-navigable row is double-clicked. A double-click on a navigable row navigates to it
+		// Runs when a non-navigable row is double-clicked, and on the Open button of the default details of a row. A double-click on a
+		// navigable row navigates to it. Returns true if the content source opened the row, else the Open button opens the asset of
+		// the row in its editor
 		UE_INTERNAL virtual bool OnItemDoubleClicked(DataStorage::RowHandle Row)
 		{
 			return false;
@@ -232,8 +237,9 @@ namespace UE::Editor::ContentBrowser
 
 		// Event to be broadcast on the game thread with the rows which change in place (a value, a tag or the parent), as TEDS doesn't
 		// send events for value change inside a column. For a change of another row which the name of a row, a badge or a sort reads,
-		// such as the type info row of a class, give the row which the view shows. An empty array means that any row can have changed, such as after a compile. The view then tests its search
-		// again and sorts its rows again. Do not broadcast from inside a handler of this event
+		// such as the type info row of a class, give the row which the view shows. An empty array means that any row can have changed,
+		// such as after a compile. The view then tests its search again, sorts its rows again, and builds the details panel again
+		// when it shows one of the rows. Do not broadcast from inside a handler of this event
 		UE_INTERNAL FOnItemsChanged& OnItemsChanged()
 		{
 			return ItemsChangedEvent;

@@ -68,6 +68,9 @@ struct FNavigableContentViewSavedSettings
 	UPROPERTY()
 	bool bShowAllFolder = false;
 
+	UPROPERTY()
+	bool bShowDetailsPanel = false;
+
 	/** The state of the areas of the sources panel, and their shares of the panel */
 	UPROPERTY()
 	bool bTreeAreaExpanded = true;
@@ -94,6 +97,32 @@ struct FNavigableContentViewSavedSettings
 	TArray<FString> CurrentFolderPaths;
 };
 
+/** The lines of the details of one type of item, which the user shows, hides and drags into a new order */
+USTRUCT()
+struct FItemDetailsLayout
+{
+	GENERATED_BODY()
+
+	/** The ids of the lines in the order of the user. A line which is not in the order comes after these lines */
+	UPROPERTY()
+	TArray<FName> Order;
+
+	/** True for a line which the user shows, false for a line which the user hides */
+	UPROPERTY()
+	TMap<FName, bool> ShownLines;
+};
+
+/** The details layouts of one content source */
+USTRUCT()
+struct FContentSourceDetailsLayouts
+{
+	GENERATED_BODY()
+
+	/** The lines of the details of each type of item, by the LayoutType of FItemDetails */
+	UPROPERTY()
+	TMap<FName, FItemDetailsLayout> Layouts;
+};
+
 /** The favorites of one content source in the order of the user */
 USTRUCT()
 struct FNavigableContentViewFavorites
@@ -112,6 +141,7 @@ class UNavigableContentViewSettings : public UObject
 	GENERATED_BODY()
 
 public:
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDetailsLayoutChanged, FName /* ContentSourceName */, FName /* LayoutType */);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFavoritesChanged, FName /* ContentSourceName */);
 
 	/** Returns the class default object, which the engine loads from the per-project settings of the user. A change reaches the file only on SaveConfig */
@@ -120,6 +150,13 @@ public:
 	/** The settings of each view, by the SettingsName of the view */
 	UPROPERTY(Config)
 	TMap<FName, FNavigableContentViewSavedSettings> Views;
+
+	/** The details layouts of each content source, by the name of the content source, for every view */
+	UPROPERTY(Config)
+	TMap<FName, FContentSourceDetailsLayouts> DetailsLayouts;
+
+	/** Broadcasts the name of the content source and the LayoutType of DetailsLayouts after a change of its lines */
+	FOnDetailsLayoutChanged OnDetailsLayoutChanged;
 
 	/** The favorites of each content source, by the name of the content source, for every view */
 	UPROPERTY(Config)

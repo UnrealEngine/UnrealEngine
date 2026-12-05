@@ -80,6 +80,9 @@ namespace TedsContentBrowser::Private
 	constexpr float NavigationTreeSlotSize = 0.2f;
 	constexpr float TableViewerSlotSize = 0.8f;
 
+	// The share of the details panel, beside the two slots above
+	constexpr float DetailsPanelSlotSize = 0.25f;
+
 	// The most entries NavigationHistory keeps, the limit of FHistoryManager
 	constexpr int32 MaxHistoryEntries = 300;
 
@@ -692,6 +695,7 @@ void SNavigableContentView::LoadSettings()
 	bShowFavorites = Saved->bShowFavorites;
 	bShowSourcesPanel = Saved->bShowSourcesPanel;
 	bShowAllFolder = Saved->bShowAllFolder;
+	bShowDetailsPanel = Saved->bShowDetailsPanel;
 	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
 }
 
@@ -719,6 +723,7 @@ void SNavigableContentView::SaveSettings()
 	Saved.bShowFavorites = bShowFavorites;
 	Saved.bShowSourcesPanel = bShowSourcesPanel;
 	Saved.bShowAllFolder = bShowAllFolder;
+	Saved.bShowDetailsPanel = bShowDetailsPanel;
 	Saved.bTreeAreaExpanded = bTreeAreaExpanded;
 	Saved.bFavoritesAreaExpanded = bFavoritesAreaExpanded;
 	Saved.TreeAreaSize = TreeAreaSize;
@@ -804,6 +809,16 @@ TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface> SNavigableCont
 	return NameSorter;
 }
 
+const TSharedPtr<UE::Editor::ContentBrowser::IContentSource>& SNavigableContentView::GetContentSource() const
+{
+	return ContentSource;
+}
+
+bool SNavigableContentView::ShowsDetailsPanel() const
+{
+	return bShowViewSettings && bShowDetailsPanel;
+}
+
 bool SNavigableContentView::ShowsAllFolder() const
 {
 	return bShowAllFolder;
@@ -817,6 +832,19 @@ const TArray<UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetCurr
 FSlateColor SNavigableContentView::GetNavigableRowColor() const
 {
 	return Hierarchy.IsSet() ? Hierarchy->NavigableRowColor : FSlateColor::UseForeground();
+}
+
+TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetSelectedRows() const
+{
+	TArray<UE::Editor::DataStorage::RowHandle> SelectedRows;
+	if (TableViewer)
+	{
+		TableViewer->ForEachSelectedRow([&SelectedRows](UE::Editor::DataStorage::RowHandle Row)
+		{
+			SelectedRows.Add(Row);
+		});
+	}
+	return SelectedRows;
 }
 
 bool SNavigableContentView::IsSelected(UE::Editor::DataStorage::RowHandle Row) const
@@ -913,6 +941,24 @@ FString SNavigableContentView::ReadCellText(
 FString SNavigableContentView::GetItemName(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return ReadCellText(*Storage, NameSearchers, Row);
+}
+
+TArray<SNavigableContentView::FColumnText> SNavigableContentView::GetColumnTexts(UE::Editor::DataStorage::RowHandle Row) const
+{
+	TArray<FColumnText> ColumnTexts;
+	for (const UE::Editor::ContentBrowser::FTableViewerInitParams::FColumnParams& Column : Columns)
+	{
+		if (!Column.Type.IsValid() || Column.Type == NameColumn)
+		{
+			continue;
+		}
+		const TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>* Searchers = ColumnSearchersByType.Find(Column.Type);
+		ColumnTexts.Add({
+			.Id = FName(Column.Type->GetPathName()),
+			.Label = Column.Type->GetDisplayNameText(),
+			.Value = Searchers ? ReadCellText(*Storage, *Searchers, Row) : FString() });
+	}
+	return ColumnTexts;
 }
 
 FString SNavigableContentView::GetItemPath(UE::Editor::DataStorage::RowHandle Row) const
@@ -1451,7 +1497,8 @@ void SNavigableContentView::UpdateShownRowsKeepingSelection(bool bHoldsLastRows)
 
 void SNavigableContentView::SelectRowsOnNextTick(TArray<UE::Editor::DataStorage::RowHandle> Rows)
 {
-	if (PendingSelectionTicker.IsValid())
+	const bool bCancelsPendingSelection = PendingSelectionTicker.IsValid();
+	if (bCancelsPendingSelection)
 	{
 		FTSTicker::RemoveTicker(PendingSelectionTicker);
 		PendingSelectionTicker.Reset();
@@ -1459,6 +1506,11 @@ void SNavigableContentView::SelectRowsOnNextTick(TArray<UE::Editor::DataStorage:
 	PendingSelectedRows = MoveTemp(Rows);
 	if (PendingSelectedRows.IsEmpty())
 	{
+		// The selection changes which the cancelled ticker made, or which it held back, broadcast nothing
+		if (bCancelsPendingSelection)
+		{
+			OnSelectionChanged.Broadcast();
+		}
 		return;
 	}
 	// The ticker tries again on the next ticks until the table viewer lists the rows, for a query which takes more than one
@@ -1735,6 +1787,16 @@ void SNavigableContentView::UpdateShownRows()
 	ShownRows = MakeTableViewerQueryStack();
 }
 
+UE::Editor::DataStorage::FRowHandleArrayView SNavigableContentView::GetShownRows() const
+{
+	return ShownRows ? ShownRows->GetRows() : UE::Editor::DataStorage::FRowHandleArrayView();
+}
+
+uint32 SNavigableContentView::GetShownRowsRevision() const
+{
+	return ShownRows ? ShownRows->GetRevision() : 0;
+}
+
 TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakeTableViewerQueryStack()
 {
 	using namespace UE::Editor::DataStorage;
@@ -1870,7 +1932,10 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	// The query gives its rows a new revision on each update, and a new revision starts the sort again, so a sort which takes more
 	// than one update would never end. The sort runs again only when the rows change, or when OnContentSourceItemsChanged names a
 	// shown row
-	ChangedRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+	ChangedRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
+	{
+		OnShownRowsChanged.Broadcast();
+	}));
 	Rows = ChangedRows.ToSharedRef();
 	// The flat views sort by name too, as SAssetView
 	if (NameSorter)
@@ -1997,6 +2062,8 @@ TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<U
 
 TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 {
+	const FPanelWidgets DetailsWidgets = MakePanel(UNavigableContentViewPanelFactory::GetDetailsPanelPurpose());
+	DetailsPanel = DetailsWidgets.Panel;
 	const FPanelWidgets NavigationTreeWidgets = MakePanel(UNavigableContentViewPanelFactory::GetNavigationTreePanelPurpose());
 	NavigationTreePanel = NavigationTreeWidgets.Panel;
 	const TSharedRef<SWidget> TreeArea = Hierarchy->TreeTitle.IsEmpty()
@@ -2073,6 +2140,23 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 		.Value(TedsContentBrowser::Private::TableViewerSlotSize)
 		[
 			MakeContentPanel()
+		]
+		+ SSplitter::Slot()
+		.Value(TedsContentBrowser::Private::DetailsPanelSlotSize)
+		// The share of the slot can be narrower than the desired width of the panel, which holds its buttons
+		.MinSize_Lambda([DetailsContainer = DetailsWidgets.Container]()
+		{
+			return DetailsContainer->GetDesiredSize().X;
+		})
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]()
+			{
+				return ShowsDetailsPanel() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				DetailsWidgets.Container
+			]
 		];
 }
 
@@ -2449,6 +2533,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 		MenuBuilder.BeginSection("AssetViewShow", LOCTEXT("ShowInViewHeading", "Show in View"));
 		const FText FoldersName = GetNavigableRowsDisplayName();
 		AddShowEntry(MenuBuilder, FoldersName, FText::Format(LOCTEXT("ShowFoldersToolTipFormat", "Show {0} in the view as well as assets?"), FoldersName), bShowFolders);
+		AddShowEntry(MenuBuilder, LOCTEXT("ShowDetailsPanel", "Details Panel"), LOCTEXT("ShowDetailsPanelToolTip", "Show the details of the selected items on the right?"), bShowDetailsPanel);
 		MenuBuilder.EndSection();
 	}
 

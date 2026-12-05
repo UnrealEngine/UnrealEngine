@@ -27,6 +27,7 @@
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseTileWidget.h"
+#include "VerseTooltipWidget.h"
 
 /**
  * Checks the Verse content source on Verse path rows staged under a domain of their own. AfterEach removes the rows
@@ -320,6 +321,39 @@ void FVerseContentSourceSpec::Define()
 			StageFieldValue(NativeClassFieldRow, NativeClassTypeInfoRow, MakeEngineTextureAssetData());
 			TestEqualSensitive(TEXT("The type of a value of a native class"),
 				ReadSearchableText(FVerseTypeCellWidgetConstructor(), NativeClassFieldRow), FString(TEXT("verse_cb_test_texture")));
+		});
+	});
+
+	Describe("Details", [this]()
+	{
+		It("GivesTheVerseLinesOfAFieldThenTheEngineLinesOfItsAsset", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			const RowHandle FieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/MyTexture"), ModuleRow);
+			StageFieldValue(FieldRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), MakeEngineTextureAssetData());
+
+			TMap<FName, FString> VerseValues;
+			for (const UE::Editor::ContentBrowser::FItemDetailsProperty& Property : VerseContentBrowser::MakeVerseInfoProperties(Storage, FieldRow))
+			{
+				VerseValues.Add(Property.Id, Property.Value.Get().ToString());
+			}
+			TestEqualSensitive(TEXT("The Verse type of the field"), VerseValues.FindRef(TEXT("Verse.VerseType")), FString(TEXT("verse_cb_test_texture")));
+			TestTrue(TEXT("The specifiers line"), VerseValues.Contains(TEXT("Verse.Specifiers")));
+			TestFalse(TEXT("No base type for a field"), VerseValues.Contains(TEXT("Verse.BaseType")));
+
+			const TArray<UE::Editor::ContentBrowser::FItemDetailsProperty> EngineLines = VerseContentBrowser::MakeEngineInfoProperties(MakeEngineTextureAssetData());
+			const UE::Editor::ContentBrowser::FItemDetailsProperty* PathLine = EngineLines.FindByPredicate([](const UE::Editor::ContentBrowser::FItemDetailsProperty& Property)
+			{
+				return Property.Id == TEXT("Verse.EnginePath");
+			});
+			if (TestNotNull(TEXT("The package path line"), PathLine))
+			{
+				// "Engine" before a key which a Verse reader could take for Verse data
+				TestEqualSensitive(TEXT("The key of the package path"), PathLine->Label.BuildSourceString(), FString(TEXT("Engine Path")));
+				TestEqualSensitive(TEXT("The package path"), PathLine->Value.Get().ToString(), FString(TEXT("/Engine/EngineResources")));
+			}
 		});
 	});
 

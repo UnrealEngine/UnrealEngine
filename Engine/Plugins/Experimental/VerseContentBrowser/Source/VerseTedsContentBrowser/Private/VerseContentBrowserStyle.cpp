@@ -12,6 +12,7 @@
 TUniquePtr<FVerseContentBrowserStyle> FVerseContentBrowserStyle::Instance;
 
 const FName FVerseContentBrowserStyle::VerseClassThumbnail("VerseContentBrowser.VerseClassThumbnail");
+const FName FVerseContentBrowserStyle::VerseIcon("VerseContentBrowser.VerseIcon");
 
 FName FVerseContentBrowserStyle::GetVerseContentBrowserStyleSetName()
 {
@@ -47,4 +48,5 @@ FVerseContentBrowserStyle::FVerseContentBrowserStyle()
 
 	// Borrows the Verse icon of Solaris. We did not use 'SolarisEditor.VerseIcon' because its size and color are made for a toolbar
 	Set(VerseClassThumbnail, new IMAGE_BRUSH_SVG(TEXT("Icons/Icon_Verse"), FVector2f(64.f, 64.f), FStyleColors::AccentGray));
+	Set(VerseIcon, new IMAGE_BRUSH_SVG(TEXT("Icons/Icon_Verse"), FVector2f(16.f, 16.f)));
 }

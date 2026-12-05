@@ -197,6 +197,11 @@ namespace UE::Editor::ContentBrowser
 		return DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "Item", "Label").GeneratePurposeID();
 	}
 
+	DataStorage::IUiProvider::FPurposeID GetItemDetailsPurpose()
+	{
+		return DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "Item", "Details").GeneratePurposeID();
+	}
+
 	DataStorage::IUiProvider::FPurposeID GetItemFileIconPurpose()
 	{
 		return DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "Item", "FileIcon").GeneratePurposeID();
@@ -512,6 +517,9 @@ void UContentBrowserItemWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataSt
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Item", "Label",
 		IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("ItemLabel_PurposeDescription", "The label of an item in the view of a content source")));
+	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Item", "Details",
+		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("ItemDetails_PurposeDescription", "The details panel of the selected item in the view of a content source")));
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Item", "FileIcon",
 		IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("ItemFileIcon_PurposeDescription", "The file icon of an item which is not a folder in the view of a content source")));

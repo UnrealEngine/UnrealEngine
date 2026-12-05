@@ -25,6 +25,9 @@ class UNavigableContentViewPanelFactory : public UEditorDataStorageFactory
 public:
 	~UNavigableContentViewPanelFactory() override = default;
 
+	/** Returns the purpose of the details panel, on the right of the table viewer, which shows the last selected item */
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetDetailsPanelPurpose();
+
 	/** Returns the purpose of the Favorites list of the sources panel */
 	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetFavoritesPanelPurpose();
 
@@ -50,6 +53,23 @@ struct FNavigableContentViewColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	TWeakPtr<SNavigableContentView> View;
+};
+
+/** The default details panel of SNavigableContentView, an SContentSourceDetailsPanel */
+USTRUCT()
+struct FNavigableContentViewDetailsPanelConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewDetailsPanelConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 /** The default search panel of SNavigableContentView, an SContentSourceSearchPanel */

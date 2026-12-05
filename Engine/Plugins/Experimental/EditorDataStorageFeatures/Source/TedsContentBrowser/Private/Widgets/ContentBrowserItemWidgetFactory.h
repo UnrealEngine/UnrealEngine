@@ -2,21 +2,32 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "ContentBrowserItemWidgets.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Text/TextLayout.h"
+#include "Math/BoxSphereBounds.h"
+#include "Misc/Optional.h"
 #include "Styling/SlateColor.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "Types/ISlateMetaData.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "ContentBrowserItemWidgetFactory.generated.h"
 
+class FPreviewScene;
 class FSlateWindowElementList;
 class FWidgetStyle;
+class UMaterial;
+class UMaterialInterface;
 class SWidget;
+class UPrimitiveComponent;
 struct FGeometry;
 
 UCLASS()
@@ -72,6 +83,75 @@ struct FContentBrowserTileState
 
 namespace TedsContentBrowser::Private
 {
+	// The argument of the details constructor which holds the name of the content source of the view, for MakeItemDetailsWidget
+	inline const FName ItemDetailsContentSourceArgument(TEXT("ContentSourceName"));
+
+	// The preview world of one details panel, in the metadata of the panel, which shows one asset at a time. The preview area of
+	// MakeItemDetailsWidget finds it in its nearest ancestor with this metadata
+	class FItemPreviewWorld final : public ISlateMetaData
+	{
+	public:
+		SLATE_METADATA_TYPE(FItemPreviewWorld, ISlateMetaData)
+
+		FItemPreviewWorld();
+		virtual ~FItemPreviewWorld() override;
+
+		// Returns true if the preview world can show Asset: a surface material on a sphere, or an asset which the editor places in a level,
+		// such as a mesh, an actor Blueprint or an entity prefab. Loads no asset, so it returns true for an unloaded asset
+		static bool CanShowAsset(const FAssetData& Asset);
+
+		// Shows the loaded Asset for Viewer, in place of the shown asset. Returns the bounds of Asset, or unset for an asset with no
+		// visible part, such as a sound
+		TOptional<FBoxSphereBounds> ShowAsset(const FAssetData& Asset, const SWidget& Viewer);
+
+		// Removes the asset which ShowAsset shows for Viewer. Keeps the asset of a later call for another viewer
+		void HideAsset(const SWidget& Viewer);
+
+		FPreviewScene& GetScene();
+
+		// Returns the post process material which paints each pixel with no asset in the color of the panel, for any exposure
+		UMaterialInterface* GetBackgroundMaterial();
+
+	private:
+		void RemoveShownAsset();
+
+		TUniquePtr<FPreviewScene> Scene;
+
+		TStrongObjectPtr<UMaterial> BackgroundMaterial;
+
+		// The sphere of the shown material. The component list of Scene keeps it alive until FPreviewScene::Uninitialize empties the list
+		TObjectPtr<UPrimitiveComponent> MaterialComponent;
+
+		// The viewer of the shown asset, only compared, never read
+		const SWidget* ShownViewer = nullptr;
+	};
+
+	// The camera of the preview world of the details of a details panel
+	struct FItemDetailsCamera
+	{
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		FVector LookAt = FVector::ZeroVector;
+	};
+
+	// The view of the details of one details panel, in the metadata of the panel: the scroll offset of their lines and the camera of
+	// their preview world. The details write it when they go, and the details which the panel builds again for the same rows take it
+	// back, such as after a save of the shown asset
+	class FItemDetailsView final : public ISlateMetaData
+	{
+	public:
+		SLATE_METADATA_TYPE(FItemDetailsView, ISlateMetaData)
+
+		// True while the next details of the panel show the same rows as the last ones
+		bool bShowsSameRows = false;
+
+		// The scroll offset of the lines of the last details, until the next details take it
+		TOptional<float> ScrollOffset;
+
+		// The camera of the preview world of the last details, until the next details take it
+		TOptional<FItemDetailsCamera> Camera;
+	};
+
 	// The look of a label, set on the widget row of the label for MakeItemTextWidget
 	struct FItemLabelLook
 	{
@@ -119,6 +199,10 @@ namespace TedsContentBrowser::Private
 	// the tile is hovered, which fills while the mouse is over the star. The star of a favorite on a selected tile has the selection
 	// color, and the other stars are white. A click on the star calls OnToggleFavorite
 	TSharedRef<SWidget> MakeFavoriteStarWidget(const FContentBrowserTileState& TileState, TAttribute<bool> IsFavorite, FSimpleDelegate OnToggleFavorite);
+
+	// Returns a hidden copy of the buttons at the bottom of the details of an asset in MakeItemDetailsWidget, so the details panel can
+	// read the desired width of the buttons
+	TSharedRef<SWidget> MakeItemDetailsButtonsPlaceholder();
 
 	// Returns the label of Row, made by the constructor of the label purpose which matches the row best, or null when none
 	// matches. The widget row of the label is a child of ParentWidgetRow, so the label highlights the search text of the table

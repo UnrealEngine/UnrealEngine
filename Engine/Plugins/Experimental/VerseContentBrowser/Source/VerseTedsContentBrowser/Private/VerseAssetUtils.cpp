@@ -14,7 +14,9 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "TedsAssetDataColumns.h"
+#include "Misc/VersePath.h"
 #include "TedsVersePathAccess.h"
+#include "UObject/Class.h"
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VersePathKinds.h"
@@ -369,4 +371,25 @@ TArray<FString> VerseContentBrowser::FindVerseSpecifiers(
 		}
 	}
 	return Specifiers;
+}
+
+FString VerseContentBrowser::MakeVerseSpecifiersText(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FString ScopedWord = Syntax::GetAccessLevelWord(EVerseAccessLevel::Scoped);
+	TArray<FString> Specifiers = FindVerseSpecifiers(Storage, VersePathRow);
+	for (FString& Specifier : Specifiers)
+	{
+		if (Specifier == ScopedWord)
+		{
+			// The paths of the modules with access, as the Verse compiler writes them: "scoped{/a, /b}"
+			const TArray<FString> GrantPaths = GetVersePathAccessGrants(Storage, VersePathRow, EVersePathAccessSetting::Read).GetValueOr(TArray<FString>());
+			Specifier += FString::Printf(TEXT("{%s}"), *FString::Join(GrantPaths, TEXT(", ")));
+		}
+		Specifier = Syntax::MakeSpecifierText(Specifier);
+	}
+	return FString::Join(Specifiers, TEXT(" "));
 }

@@ -13,6 +13,9 @@ public:
 	/** The Verse mark, sized and tinted for a Content Browser tile */
 	static const FName VerseClassThumbnail;
 
+	/** The Verse mark, sized for an icon in a line of text */
+	static const FName VerseIcon;
+
 	static FName GetVerseContentBrowserStyleSetName();
 
 	static void Register();

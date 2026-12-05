@@ -79,4 +79,11 @@ namespace VerseContentBrowser
 	TArray<FString> FindVerseSpecifiers(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle VersePathRow);
+	/**
+	 * Returns the Verse specifiers of a Verse path row, as written in Verse, such as "<public> <abstract>", with the modules of a
+	 * scoped access, such as "<scoped{/a, /b}>"
+	 */
+	FString MakeVerseSpecifiersText(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle VersePathRow);
 } // namespace VerseContentBrowser

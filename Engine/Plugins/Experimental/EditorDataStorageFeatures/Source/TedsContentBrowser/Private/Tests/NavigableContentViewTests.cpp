@@ -34,6 +34,7 @@
 #include "Widgets/ContentSourceFavorites.h"
 #include "Widgets/ContentSourceSearch.h"
 #include "Widgets/NavigableContentViewSettings.h"
+#include "Widgets/SContentSourceDetailsPanel.h"
 #include "Widgets/SContentSourceFavoritesList.h"
 #include "Widgets/SContentSourceNavigationTree.h"
 #include "Widgets/SContentSourceSearchBox.h"
@@ -396,6 +397,44 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 	static TSharedPtr<TedsContentBrowser::Private::SContentSourceFavoritesList> GetFavoritesList(const SNavigableContentView& View)
 	{
 		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceFavoritesList>(View.FavoritesPanel.Pin());
+	}
+
+	// Returns the details panel of View, which the default constructor of the details purpose built
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel> GetDetailsPanel(const SNavigableContentView& View)
+	{
+		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel>(View.DetailsPanel.Pin());
+	}
+
+	// Turns on the Details Panel setting of View, as its Show entry does
+	static void ShowDetailsPanel(SNavigableContentView& View)
+	{
+		View.SetShowSetting(View.bShowDetailsPanel, true);
+	}
+
+	// Returns the texts of the visible text blocks inside Widget, after a prepass, which reads the bound visibilities again
+	static TArray<FString> GetVisibleTexts(const TSharedPtr<SWidget>& Widget)
+	{
+		TArray<FString> Texts;
+		if (Widget)
+		{
+			Widget->SlatePrepass(1.f);
+		}
+		VisitVisibleWidgets(Widget, [&Texts](const TSharedRef<SWidget>& Child)
+		{
+			if (Child->GetType() == FName("STextBlock"))
+			{
+				Texts.Add(StaticCastSharedRef<STextBlock>(Child)->GetText().ToString());
+			}
+		});
+		return Texts;
+	}
+
+	// Returns the widget which the details panel of View shows, or null
+	static TSharedPtr<SWidget> GetShownDetails(const SNavigableContentView& View)
+	{
+		const TSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel> Panel = GetDetailsPanel(View);
+		FChildren* Children = Panel && Panel->DetailsBox ? Panel->DetailsBox->GetChildren() : nullptr;
+		return Children && Children->Num() > 0 ? Children->GetChildAt(0).ToSharedPtr() : TSharedPtr<SWidget>();
 	}
 
 	// Ticks Widget and each widget inside it, as a window does before it paints, so a list generates the widgets of its rows
@@ -1612,6 +1651,152 @@ void FNavigableContentViewSpec::Define()
 
 			View->GoBack();
 			TestEqual(TEXT("The row after a back is the renamed folder, not the new folder at its old path"), GetCurrentRow(*View), Fruits);
+		});
+	});
+
+	Describe("Details", [this]()
+	{
+		It("ShowsTheSelectedRowsElseTheCurrentFolderOnceTheSettingIsOn", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel> Panel = GetDetailsPanel(*View);
+			if (!Panel)
+			{
+				AddError(TEXT("The view has no details panel"));
+				return;
+			}
+			View->NavigateToFolders({ Fruits });
+			TestFalse(TEXT("The panel is off by default"), View->ShowsDetailsPanel());
+			TestTrue(TEXT("A hidden panel builds no details"), Panel->DetailsRows.IsEmpty());
+
+			ShowDetailsPanel(*View);
+			TestEqual(TEXT("The current folder with no selection"), Panel->DetailsRows, TArray<RowHandle>({ Fruits }));
+			TestTrue(TEXT("The name of the folder"), GetVisibleTexts(GetShownDetails(*View)).Contains(TEXT("Fruits")));
+
+			UpdateShownRows(*View);
+			View->SelectRowsOnNextTick({ Apple });
+			TestTrue(TEXT("The item is selected"), IsSelectedAfterTicks(*View, Apple));
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestEqual(TEXT("The selected item"), Panel->DetailsRows, TArray<RowHandle>({ Apple }));
+			TestTrue(TEXT("The name of the item"), GetVisibleTexts(GetShownDetails(*View)).Contains(TEXT("Apple")));
+
+			View->SelectRowsOnNextTick({ Apple, Beet });
+			TestTrue(TEXT("Both items are selected"), IsSelectedAfterTicks(*View, Beet));
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestEqual(TEXT("The summary of both items"), Panel->DetailsRows.Num(), 2);
+
+			View->ClearSelection();
+			TestEqual(TEXT("The current folder again"), Panel->DetailsRows, TArray<RowHandle>({ Fruits }));
+
+			View->SetShowSetting(View->bShowDetailsPanel, false);
+			TestTrue(TEXT("A hidden panel keeps no details"), Panel->DetailsRows.IsEmpty());
+			TestFalse(TEXT("A hidden panel keeps no name"), GetVisibleTexts(GetShownDetails(*View)).Contains(TEXT("Fruits")));
+			ShowDetailsPanel(*View);
+			TestEqual(TEXT("The details again once the panel shows"), Panel->DetailsRows, TArray<RowHandle>({ Fruits }));
+		});
+
+		It("SummarizesTheRowsInsideTheRootWithNoSelection", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			ShowDetailsPanel(*View);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel> Panel = GetDetailsPanel(*View);
+			if (!Panel)
+			{
+				AddError(TEXT("The view has no details panel"));
+				return;
+			}
+			UpdateShownRows(*View);
+			TestTrue(TEXT("The root, which has no details constructor, shows a summary"), Panel->bIsRootSummary);
+			TestEqual(TEXT("The root as the details row"), Panel->DetailsRows, TArray<RowHandle>({ Fixture->Root }));
+		});
+
+		It("BuildsTheDetailsAgainWhenTheContentSourceChangesTheirRow", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
+			ShowDetailsPanel(*View);
+			UpdateShownRows(*View);
+			View->SelectRowsOnNextTick({ Apple });
+			TestTrue(TEXT("The item is selected"), IsSelectedAfterTicks(*View, Apple));
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			const TSharedPtr<SWidget> Details = GetShownDetails(*View);
+
+			ContentSource->OnItemsChanged().Broadcast({ Beet });
+			TestTrue(TEXT("Another changed row keeps the details"), GetShownDetails(*View) == Details);
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			TestTrue(TEXT("A change of the shown row builds new details"), GetShownDetails(*View) != Details);
+		});
+
+		It("GivesTheTextOfEachColumnButTheNameColumn", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column);
+			TArray<FName> Ids;
+			for (const SNavigableContentView::FColumnText& ColumnText : View->GetColumnTexts(Apple))
+			{
+				Ids.Add(ColumnText.Id);
+			}
+			TestEqual(TEXT("The Type and the Path columns, in their order"), Ids, TArray<FName>({
+				FName(FNavigableContentViewTestTypeColumnDummyTag::StaticStruct()->GetPathName()),
+				FName(FNavigableContentViewTestPathColumnDummyTag::StaticStruct()->GetPathName()) }));
+		});
+
+		It("SavesTheDetailsPanelSetting", [this]()
+		{
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				ShowDetailsPanel(*View);
+			}
+			TestTrue(TEXT("The next view shows the panel"), Fixture->MakeView(EAssetViewType::Tile, SettingsName)->ShowsDetailsPanel());
+		});
+
+		It("ShowsTheLinesWhichTheLayoutOfTheirTypeShowsForEachContentSource", [this]()
+		{
+			using namespace UE::Editor::ContentBrowser;
+
+			const FName ContentSourceName(*FString::Printf(TEXT("NavigableContentViewTest%s"), *FGuid::NewGuid().ToString()));
+			const FName OtherContentSourceName(*FString::Printf(TEXT("NavigableContentViewTest%s"), *FGuid::NewGuid().ToString()));
+			auto MakeDetails = [](FName InContentSourceName, FName LayoutType)
+			{
+				FItemDetails Details;
+				Details.Name = FText::FromString(TEXT("Apple"));
+				Details.LayoutType = LayoutType;
+				Details.Properties.Add({ .Id = TEXT("Size"), .Label = FText::FromString(TEXT("Size")), .Value = FText::FromString(TEXT("Small")) });
+				Details.Properties.Add({ .Id = TEXT("Color"), .Label = FText::FromString(TEXT("Color")), .Value = FText::FromString(TEXT("Red")), .bShownByDefault = false });
+				Details.Properties.Add({ .Id = TEXT("Taste"), .Label = FText::FromString(TEXT("Taste")), .Value = FText::GetEmpty() });
+				UE::Editor::DataStorage::FMetaData Arguments;
+				Arguments.AddOrSetMutableData(TedsContentBrowser::Private::ItemDetailsContentSourceArgument, InContentSourceName.ToString());
+				return MakeItemDetailsWidget(MoveTemp(Details), FGenericMetaDataView(Arguments));
+			};
+			const TSharedRef<SWidget> Details = MakeDetails(ContentSourceName, TEXT("Fruit"));
+			// Another type in other case, which shares the lines, and the same type of another content source, which does not
+			const TSharedRef<SWidget> OtherCaseDetails = MakeDetails(ContentSourceName, TEXT("fruit"));
+			const TSharedRef<SWidget> OtherSourceDetails = MakeDetails(OtherContentSourceName, TEXT("Fruit"));
+			TArray<FString> Texts = GetVisibleTexts(Details);
+			TestTrue(TEXT("A line shown by default"), Texts.Contains(TEXT("Size")));
+			TestFalse(TEXT("A line hidden by default"), Texts.Contains(TEXT("Color")));
+			TestFalse(TEXT("A line with no value"), Texts.Contains(TEXT("Taste")));
+
+			UNavigableContentViewSettings* Settings = UNavigableContentViewSettings::Get();
+			FItemDetailsLayout& Layout = Settings->DetailsLayouts.FindOrAdd(ContentSourceName).Layouts.FindOrAdd(TEXT("Fruit"));
+			Layout.ShownLines = { { TEXT("Size"), false }, { TEXT("Color"), true } };
+			Settings->OnDetailsLayoutChanged.Broadcast(ContentSourceName, TEXT("Fruit"));
+			for (const TSharedRef<SWidget>& Changed : { Details, OtherCaseDetails })
+			{
+				Texts = GetVisibleTexts(Changed);
+				TestFalse(TEXT("A line which the layout hides"), Texts.Contains(TEXT("Size")));
+				TestTrue(TEXT("A line which the layout shows"), Texts.Contains(TEXT("Color")));
+			}
+			Texts = GetVisibleTexts(OtherSourceDetails);
+			TestTrue(TEXT("The lines of another content source stay"), Texts.Contains(TEXT("Size")) && !Texts.Contains(TEXT("Color")));
+			Settings->DetailsLayouts.Remove(ContentSourceName);
 		});
 	});
 

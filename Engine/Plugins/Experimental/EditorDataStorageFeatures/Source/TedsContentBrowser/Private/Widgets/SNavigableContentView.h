@@ -102,8 +102,8 @@ struct TWidgetTypeTraits<SNavigableContentView>
  * Widget to show the rows of a content source in a table viewer. When the content source has a hierarchy, it also builds
  * a navigation tree on the left, and the table viewer shows the child rows of the current folders. The settings menu picks the
  * view type, as in SAssetView: Grid (tiles), List (larger thumbnails) or Column. The List and the Column views show the columns
- * of the content source, each view with its own hidden columns. The navigation bar, the navigation tree, the Favorites list and the
- * search box are panels which the view makes through the purposes of UNavigableContentViewPanelFactory
+ * of the content source, each view with its own hidden columns. The navigation bar, the navigation tree, the Favorites list, the
+ * details panel and the search box are panels which the view makes through the purposes of UNavigableContentViewPanelFactory
  */
 class SNavigableContentView : public SCompoundWidget
 {
@@ -215,6 +215,8 @@ public:
 
 	UE::Editor::DataStorage::ICoreProvider& GetStorage() const;
 
+	const TSharedPtr<UE::Editor::ContentBrowser::IContentSource>& GetContentSource() const;
+
 	const TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>& GetHierarchy() const;
 
 	// Returns the row mapped to the RootLocationKey of the hierarchy, which the navigation tree shows only as the All folder
@@ -228,6 +230,9 @@ public:
 
 	// Returns true if the navigation tree shows the root as the All folder, a setting of the Settings menu
 	bool ShowsAllFolder() const;
+
+	// Returns true if the view shows the details panel, a setting of the Settings menu
+	bool ShowsDetailsPanel() const;
 
 	// The search of the view, its text and its badges, which its search panel shows
 	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
@@ -249,11 +254,35 @@ public:
 	// Returns the name of Row, from the searchers of NameColumn
 	FString GetItemName(UE::Editor::DataStorage::RowHandle Row) const;
 
+	// The text of a row in one column, as the Column view shows it
+	struct FColumnText
+	{
+		// The path of the TEDS column type of the column, the same in every language
+		FName Id;
+
+		// The display name of the column
+		FText Label;
+
+		FString Value;
+	};
+
+	// Returns the text of Row in each column of Columns but NameColumn, in their order, as the Column view shows them
+	TArray<FColumnText> GetColumnTexts(UE::Editor::DataStorage::RowHandle Row) const;
+
 	// Returns the immediate child rows of the given row, based on the NavigationHierarchy
 	TArray<UE::Editor::DataStorage::RowHandle> GetChildRows(UE::Editor::DataStorage::RowHandle Row) const;
 
 	// Returns true if Row has a navigable child row with no FHideRowFromUITag, as the navigation tree shows
 	bool HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the rows which the table viewer shows, in the order of the table viewer
+	UE::Editor::DataStorage::FRowHandleArrayView GetShownRows() const;
+
+	// Returns the revision of GetShownRows, which also changes when the view replaces the rows which it held during a search
+	uint32 GetShownRowsRevision() const;
+
+	// Returns true while the search tests rows or the name sort runs
+	bool IsSearchingOrSorting() const;
 
 	// Returns the name of the given row, or GetRootDisplayName for RootLocation
 	FText GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const;
@@ -298,6 +327,9 @@ public:
 	// from Favorites. Null for a menu with no entry
 	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
 
+	// Returns the rows selected in the table viewer, in no order
+	TArray<UE::Editor::DataStorage::RowHandle> GetSelectedRows() const;
+
 	bool IsSelected(UE::Editor::DataStorage::RowHandle Row) const;
 
 	void ClearSelection();
@@ -323,6 +355,9 @@ public:
 
 	// Broadcasts after the rows of GetFavoriteRows change
 	FSimpleMulticastDelegate OnFavoritesChanged;
+
+	// Broadcasts after the rows of GetShownRows change
+	FSimpleMulticastDelegate OnShownRowsChanged;
 
 	// Broadcasts after the rows of the navigation tree change while the current folders stay
 	FSimpleMulticastDelegate OnNavigationTreeChanged;
@@ -391,8 +426,6 @@ private:
 	// Returns true while the search tests rows
 	bool IsSearching() const;
 
-	// Returns true while the search tests rows or the name sort runs
-	bool IsSearchingOrSorting() const;
 
 	// Returns the fraction of the rows which the search tested
 	TOptional<float> GetSearchProgress() const;
@@ -602,6 +635,7 @@ private:
 	bool bShowSourcesPanel = true;
 	// Shows the root as the All folder of the navigation tree
 	bool bShowAllFolder = false;
+	bool bShowDetailsPanel = false;
 
 	// The state of the areas of the sources panel, and their sizes, as in SContentBrowserSourceTree
 	bool bTreeAreaExpanded = true;
@@ -670,6 +704,7 @@ private:
 	TSharedPtr<SBox> TableViewerBox;
 
 	// The panels which MakePanel built for the purposes of UNavigableContentViewPanelFactory, which the tests read
+	TWeakPtr<SWidget> DetailsPanel;
 	TWeakPtr<SWidget> FavoritesPanel;
 	TWeakPtr<SWidget> NavigationBarPanel;
 	TWeakPtr<SWidget> NavigationTreePanel;

@@ -28,15 +28,20 @@ public class TedsContentBrowser : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
             	new string[]
             	{
+		            "AssetRegistry",
+		            "Engine",
 		            "Slate",
 		            "TedsTableViewer",
 		            "ContentBrowser",
 		            "ContentBrowserData",
+		            "EditorFramework",
+		            "EditorViewport",
 		            "InputCore",
 					"TedsAlerts",
 		            "TedsAssetData",
 		            "ToolWidgets",
 		            "TedsQueryStack",
+		            "TypedElementRuntime",
 		            "UnrealEd"
             	});
 			
