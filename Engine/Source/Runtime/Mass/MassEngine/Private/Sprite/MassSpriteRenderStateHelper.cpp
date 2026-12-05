@@ -95,32 +95,31 @@ void FMassSpriteRenderStateHelper::InitializeSpriteSceneProxyDescFromFragments(c
 	}
 }
 
-void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
+void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
 {
-	FMassEntityManager& Manager = GetEntityManager();
 	// A component-only removal strips the authored fragment at once and this render state through a deferred command,
 	// so a signal raised before the removal can land in between.
-	const FMassEditorSpriteFragment* SpriteFragmentPtr = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>(EntityHandle);
+	const FMassEditorSpriteFragment* SpriteFragmentPtr = EntityView.GetConstSharedFragmentDataPtr<FMassEditorSpriteFragment>();
 	if (!SpriteFragmentPtr)
 	{
 		return;
 	}
 	const FMassEditorSpriteFragment& SpriteFragment = *SpriteFragmentPtr;
-	const FMassEditorSpriteVisualizationFragment* VisualizationFragment = Manager.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>(EntityHandle);
+	const FMassEditorSpriteVisualizationFragment* VisualizationFragment = EntityView.GetConstSharedFragmentDataPtr<FMassEditorSpriteVisualizationFragment>();
 
 	// Bounds are the one piece of state that lives outside the desc, so a move is the one change needing its own branch.
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
 	{
-		CalculateSpriteBounds(SpriteFragment, GetTransform(), PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
+		CalculateSpriteBounds(SpriteFragment, RenderTransform, PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
 	}
 
 	// Every change this kind hears about feeds the desc, so rewrite it whole rather than mapping each bit to the fields it moved.
 	InitializeSpriteSceneProxyDescFromFragments(SpriteFragment, VisualizationFragment, SpriteSceneProxyDesc);
 }
 
-FTransform FMassSpriteRenderStateHelper::GetTransform() const
+FTransform FMassSpriteRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
 {
-	return UE::MassEngine::RenderPose::GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
+	return UE::MassEngine::RenderPose::GetRenderTransform(EntityView);
 }
 
 bool FMassSpriteRenderStateHelper::IsHiddenInEditor() const

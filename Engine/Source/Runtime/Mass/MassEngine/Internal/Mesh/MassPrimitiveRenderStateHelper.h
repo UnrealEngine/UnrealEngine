@@ -18,6 +18,7 @@
 
 struct FPrimitiveSceneProxyDesc;
 struct FPrimitiveSceneDesc;
+struct FMassEntityView;
 struct FMassRenderPrimitiveFragment;
 class URuntimeVirtualTexture;
 enum EShaderPlatform : uint16;
@@ -60,7 +61,7 @@ public:
 	 * The bounds, visibility and custom data the primitive publishes.
 	 * Lives on the entity for the mesh kinds.
 	 * A kind that must not share the entity's one FMassRenderPrimitiveFragment
-	 * (the editor sprite beside a mesh) owns its copy and overrides both.
+	 * (the editor sprite beside a mesh) owns its copy and overrides both, and the EntityView overload.
 	 */
 	UE_API virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
 	UE_API virtual FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment();
@@ -88,7 +89,8 @@ public:
 	UE_API virtual void MarkPrecachePSOsRequired();
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	UE_API virtual void UpdateVisibility();
-	void UpdateTransform();
+	/** Publishes RenderTransform and the bounds of the primitive fragment to the live render state. */
+	void UpdateTransform(const FMassEntityView& EntityView, const FTransform& RenderTransform);
 	UE_API bool IsRenderStateDelayed() const;
 
 	EComponentMobility::Type GetMobility() const;
@@ -140,7 +142,7 @@ public:
 	UE_API virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	UE_API virtual FString GetName() const override;
 	UE_API virtual FString GetFullName() const override;
-	UE_API virtual FTransform GetTransform() const override;
+	UE_API virtual FTransform GetTransform() const final;
 	/**
 	 * The world bounds last published to the scene, as the component path returns its cached bounds.
 	 * The render asset streamer reads them from its async refresh task, so they must not resolve through the entity manager.
@@ -180,10 +182,20 @@ protected:
 	 * Re-derives the desc, and the bounds where the kind computes them, from the entity's authored fragments for Changes.
 	 * Called by ApplyChangesInPlace before anything is pushed to the proxy,
 	 * so both the in-place updates and a rebuild read a current desc.
-	 * Reads by entity handle: the derived fragments the kind's setup added
+	 * Reads the entity's fragments: the derived fragments the kind's setup added
 	 * are present by the time a signal reaches the entity.
+	 * RenderTransform is GetRenderTransform for EntityView.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes) = 0;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) = 0;
+
+	/**
+	 * The world transform the primitive renders at, read through EntityView.
+	 * GetTransform answers it for the helper's own entity.
+	 */
+	UE_API virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const;
+
+	/** GetRenderPrimitiveFragment read through EntityView, for a caller that already resolved the entity. */
+	UE_API virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const;
 
 	//~ Begin FMassRenderStateHelper interface
 	/**

@@ -39,7 +39,7 @@ public:
 
 	/**
 	 * Derives the bounds and the desc from the fragments the setup pass has at hand.
-	 * Every later refresh reads them by entity handle.
+	 * Every later refresh reads them from the entity.
 	 */
 	FMassSpriteRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassEditorSpriteFragment& SpriteFragment
 		, const FMassEditorSpriteVisualizationFragment* VisualizationFragment, const FTransform& Transform);
@@ -85,6 +85,10 @@ public:
 	{
 		return PrimitiveState;
 	}
+	virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const override
+	{
+		return PrimitiveState;
+	}
 	/**
 	 * Also requires a texture: an icon without one draws nothing, so the entity is tagged out of the create pass
 	 * rather than retried every frame.
@@ -92,7 +96,7 @@ public:
 	virtual bool ShouldCreateRenderState() const override;
 
 	/** The entity's render pose, so the icon sits where the entity is presented. */
-	virtual FTransform GetTransform() const override;
+	virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const override;
 
 	virtual bool IsHiddenInEditor() const override;
 	/** A sprite draws through FPrimitiveDrawInterface::DrawSprite, so it has no material slots at all. */
@@ -107,7 +111,7 @@ protected:
 	 * Bounds refresh for a transform change and the rebuild sweep.
 	 * The desc refreshes every time, since every change this kind hears about feeds it.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) override;
 
 	/**
 	 * The annotation in place of the proxy while annotations are enabled, retried rather than falling back to the proxy when its creation fails.

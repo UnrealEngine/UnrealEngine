@@ -6,6 +6,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Physics/MassEnginePhysicsFragments.h"
@@ -475,7 +476,8 @@ EMassRenderStatePreCreateResult FMassStaticMeshRenderStateHelper::PreCreateRende
 		}
 		// Ahead of Super, which tests the mesh of the desc: a mesh swap left for later makes it differ from the authored one.
 		bRefreshBeforeCreate = false;
-		RefreshFromFragments(EMassRenderStateChange::RenderStateDirty);
+		const FMassEntityView EntityView(GetEntityManager(), EntityHandle);
+		RefreshFromFragments(EMassRenderStateChange::RenderStateDirty, EntityView, GetRenderTransform(EntityView));
 	}
 	return Super::PreCreateRenderState();
 }
@@ -498,38 +500,59 @@ EMassRenderStateApplyResult FMassStaticMeshRenderStateHelper::ApplyChangesInPlac
 }
 #endif // WITH_EDITOR
 
-void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
+void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
 {
 	const bool bRefreshAll = EnumHasAnyFlags(Changes, EMassRenderStateChange::RenderStateDirty);
 	const bool bTransformChanged = bRefreshAll || EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform);
 	const bool bVisualPropertyChanged = bRefreshAll || EnumHasAnyFlags(Changes, EMassRenderStateChange::MeshVisualProperty);
 	const bool bMeshChanged = bRefreshAll || EnumHasAnyFlags(Changes, EMassRenderStateChange::Mesh);
+#if WITH_EDITOR
+	const bool bEditorStateChanged = bVisualPropertyChanged || EnumHasAnyFlags(Changes, EMassRenderStateChange::Selection | EMassRenderStateChange::LevelEditingState);
+#else
+	const bool bEditorStateChanged = false;
+#endif // WITH_EDITOR
+	const bool bDescChanged = bMeshChanged || bVisualPropertyChanged || bEditorStateChanged;
 
-	const FMassEntityManager& Manager = GetEntityManager();
+	if (bTransformChanged && !bDescChanged && IsRenderStateCreated())
+	{
+		// A move alone carries the stored local bounds over and leaves the desc as it is.
+		// An editor change to the mesh asset invalidates a live render state.
+		// The RenderStateDirty change that follows refreshes the local bounds.
+		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
+		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
+		return;
+	}
+
 	// A component-only removal strips the authored fragments at once and this render state through a deferred command,
 	// so a signal raised before the removal can land in between.
-	const FMassStaticMeshFragment* StaticMeshFragmentPtr = Manager.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>(EntityHandle);
-	const FMassVisualizationMeshFragment* MeshFragmentPtr = Manager.GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>(EntityHandle);
+	const FMassStaticMeshFragment* StaticMeshFragmentPtr = EntityView.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>();
+	const FMassVisualizationMeshFragment* MeshFragmentPtr = EntityView.GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>();
 	if (!StaticMeshFragmentPtr || !MeshFragmentPtr)
 	{
 		return;
 	}
 	const FMassStaticMeshFragment& StaticMeshFragment = *StaticMeshFragmentPtr;
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
-	FStaticMeshSceneProxyDesc& Desc = GetStaticMeshSceneProxyDesc();
+	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 
 	// The local bounds come from the mesh asset, so a mesh swap refreshes them as a move does.
 	// Visibility is set at setup and not rewritten here.
 	if (bTransformChanged || bMeshChanged)
 	{
 		RenderPrimitiveFragment.LocalBounds = StaticMeshFragment.Mesh.Get()->GetBounds();
-		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(GetTransform());
+		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
 	}
+
+	if (!bDescChanged)
+	{
+		// A move while no render state exists leaves the desc as it is.
+		return;
+	}
+	FStaticMeshSceneProxyDesc& Desc = GetStaticMeshSceneProxyDesc();
 
 	// Not for a move alone: the live proxy takes the transform in place, and every rebuild trigger refreshes the desc here anyway.
 	if (bMeshChanged || bVisualPropertyChanged)
 	{
-		const FTransformFragment RenderTransformFragment(GetTransform());
+		const FTransformFragment RenderTransformFragment(RenderTransform);
 		UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, *MeshFragmentPtr, RenderTransformFragment, Desc);
 	}
 
@@ -537,14 +560,13 @@ void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderSta
 	// The rebuild that follows the same change consumes it.
 	if (bVisualPropertyChanged)
 	{
-		if (const FMassCustomPrimitiveDataFragment* CustomPrimitiveDataFragment = Manager.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>(EntityHandle))
+		if (const FMassCustomPrimitiveDataFragment* CustomPrimitiveDataFragment = EntityView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>())
 		{
 			RenderPrimitiveFragment.CustomPrimitiveData = CustomPrimitiveDataFragment->Data;
 		}
 	}
 
 #if WITH_EDITOR
-	const bool bEditorStateChanged = bVisualPropertyChanged || EnumHasAnyFlags(Changes, EMassRenderStateChange::Selection | EMassRenderStateChange::LevelEditingState);
 	if (const FMassEditorVisualizationFragment* EditorFragment = bEditorStateChanged ? GetEditorMeshFragment() : nullptr)
 	{
 		UE::MassEngine::Mesh::InitializePrimitiveSceneProxyDescFromEditorFragment(*EditorFragment, Desc);

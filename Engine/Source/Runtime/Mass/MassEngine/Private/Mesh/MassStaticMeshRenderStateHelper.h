@@ -182,7 +182,7 @@ protected:
 	 * and the editor fields for a visual property, selection or level-editing change.
 	 * RenderStateDirty rewrites everything: it carries no information about what moved.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) override;
 #if WITH_EDITOR
 	/**
 	 * Leaves a change for later while the authored mesh compiles and no render state is live, and answers RebuildProxy without refreshing.

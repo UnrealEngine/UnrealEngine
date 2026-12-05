@@ -129,7 +129,12 @@ bool FMassPrimitiveRenderStateHelper::IsHiddenInEditor() const
 }
 #endif // WITH_EDITOR
 
-void FMassPrimitiveRenderStateHelper::UpdateTransform()
+const FMassRenderPrimitiveFragment& FMassPrimitiveRenderStateHelper::GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const
+{
+	return EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
+}
+
+void FMassPrimitiveRenderStateHelper::UpdateTransform(const FMassEntityView& EntityView, const FTransform& RenderTransform)
 {
 	if (!IsRenderStateCreated())
 	{
@@ -139,20 +144,20 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 		return;
 	}
 
-	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
+	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment(EntityView);
 
 	FSceneInterface* Scene = GetScene();
 	checkf(Scene, TEXT("Expecting a scene if this method is called"));
 
-	SceneDesc.RenderMatrix = GetRenderMatrix();
-	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
+	SceneDesc.RenderMatrix = RenderTransform.ToMatrixWithScale();
+	SceneDesc.AttachmentRootPosition = RenderTransform.GetTranslation();
 	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which runs first.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
-	SceneDesc.Bounds = GetFragmentWorldBounds();
+	SceneDesc.Bounds = RenderPrimitiveFragment.WorldBounds;
 
 	// A render-only pose follows a source pose (a socket, replicated movement), which doesn't blend: shown as written, and so is the return
 	// to the simulated transform once it is cleared
-	const bool bPoseOverride = UE::MassEngine::Mesh::HasRenderOnlyPose(FMassEntityView(GetEntityManager(), GetEntityHandle()));
+	const bool bPoseOverride = UE::MassEngine::Mesh::HasRenderOnlyPose(EntityView);
 	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, bPoseOverride || bPoseOverridden);
 	bPoseOverridden = bPoseOverride;
 }
@@ -409,14 +414,17 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::CreatePrimitiveRen
 
 EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
-	RefreshFromFragments(Changes);
+	// One entity resolution for the per-entity fragments a move reads.
+	const FMassEntityView EntityView(GetEntityManager(), EntityHandle);
+	const FTransform RenderTransform = GetRenderTransform(EntityView);
+	RefreshFromFragments(Changes, EntityView, RenderTransform);
 
 	// The changes the live proxy takes in place.
 	// Whatever is left moved fields the proxy copied at construction.
 	EMassRenderStateChange Remaining = Changes;
 	if (EnumHasAnyFlags(Remaining, EMassRenderStateChange::Transform))
 	{
-		UpdateTransform();
+		UpdateTransform(EntityView, RenderTransform);
 		EnumRemoveFlags(Remaining, EMassRenderStateChange::Transform);
 	}
 #if WITH_EDITOR
@@ -579,8 +587,12 @@ void FMassPrimitiveRenderStateHelper::DestroyRenderState()
 
 FTransform FMassPrimitiveRenderStateHelper::GetTransform() const
 {
-	const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-	return TransformFragment.GetTransform();
+	return GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
+}
+
+FTransform FMassPrimitiveRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
+{
+	return EntityView.GetFragmentData<FTransformFragment>().GetTransform();
 }
 
 const FBoxSphereBounds& FMassPrimitiveRenderStateHelper::GetBounds() const

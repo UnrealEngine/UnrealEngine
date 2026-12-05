@@ -114,7 +114,7 @@ protected:
 	 * The slots are stored relative to the group, and the GPU buffer bakes the group's LocalToWorld into them.
 	 * Everything else authored on a group arrives through its instances, via UMassDirtyRenderISMInstanceProcessor.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) override;
 
 	/**
 	 * NothingToPresent for a group with no live instances, ahead of the precache wait.

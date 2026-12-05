@@ -5,6 +5,7 @@
 #include "InstancedStaticMeshComponentHelper.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "NaniteSceneProxy.h"
@@ -295,14 +296,14 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::CreatePrimitiveRenderSta
 	return Super::CreatePrimitiveRenderState(Context);
 }
 
-void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
+void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
 {
 	if (!EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
 	{
 		return;
 	}
 
-	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
+	const FMassRenderISMFragment& RenderISMFragment = EntityView.GetFragmentData<FMassRenderISMFragment>();
 	if (RenderISMFragment.NumLiveInstances == 0)
 	{
 		// An emptied group has its destroy queued, so its bounds no longer matter.
@@ -311,8 +312,8 @@ void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChang
 
 	// Refreshed before UpdateInstances and the base's UpdateTransform, which both publish the bounds from the primitive fragment.
 	// A move leaves the group-local bounds alone, so the world bounds are the local ones carried over rather than a walk of every instance.
-	const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+	const FTransformFragment& TransformFragment = EntityView.GetFragmentData<FTransformFragment>();
+	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 	RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragment.GetTransform());
 
 	// Skipped without a live proxy, as in the base UpdateTransform.

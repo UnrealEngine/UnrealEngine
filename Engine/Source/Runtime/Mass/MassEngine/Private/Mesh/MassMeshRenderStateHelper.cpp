@@ -13,10 +13,9 @@ FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(const FMassEntityHandle I
 {
 }
 
-FTransform FMassMeshRenderStateHelper::GetTransform() const
+FTransform FMassMeshRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
 {
-	// One archetype lookup for the three fragments.
-	return UE::MassEngine::Mesh::GetMeshRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
+	return UE::MassEngine::Mesh::GetMeshRenderTransform(EntityView);
 }
 
 void FMassMeshRenderStateHelper::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const

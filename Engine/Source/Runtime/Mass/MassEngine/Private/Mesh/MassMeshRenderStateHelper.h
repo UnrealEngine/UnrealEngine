@@ -22,7 +22,7 @@ public:
 	virtual ~FMassMeshRenderStateHelper() override = default;
 
 	/** The mesh's render transform override when it has one, else the entity's render pose. */
-	virtual FTransform GetTransform() const override;
+	virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const override;
 
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 
