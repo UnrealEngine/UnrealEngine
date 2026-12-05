@@ -524,12 +524,12 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemParametersPrivate
 		Description.bIsInherited = !InheritedFrom.IsEmpty();
 		Description.InheritedFrom = InheritedFrom;
 
-		// Exported without a delta, so a default value has text too.
+		// Exported against itself, so default and zero values have text too.
 		const uint8* BagMemory = Store.GetConstParameters().GetValue().GetMemory();
 		if (Desc.CachedProperty && BagMemory)
 		{
 			const void* Value = Desc.CachedProperty->ContainerPtrToValuePtr<void>(BagMemory);
-			Desc.CachedProperty->ExportTextItem_Direct(Description.Value, Value, nullptr, nullptr, PPF_None);
+			Desc.CachedProperty->ExportTextItem_Direct(Description.Value, Value, Value, nullptr, PPF_None);
 		}
 	}
 

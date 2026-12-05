@@ -3837,15 +3837,7 @@ namespace UE::Subsonic::Editor
 	void FEventCollectionEditor::SetActionEventViewMode(FName ActionStructName, ESubsonicActionEventViewMode Mode)
 	{
 		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
-		if (Mode == ESubsonicActionEventViewMode::Simple)
-		{
-			Settings->AdvancedActionEventViewStructs.Remove(ActionStructName);
-		}
-		else
-		{
-			Settings->AdvancedActionEventViewStructs.AddUnique(ActionStructName);
-		}
-		Settings->SaveConfig();
+		Settings->SetActionEventViewMode(ActionStructName, Mode);
 
 		// The menu was opened on the selected row, and Advanced hands its editing to the Details tab.
 		if (Mode == ESubsonicActionEventViewMode::Advanced)

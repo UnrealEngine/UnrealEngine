@@ -771,6 +771,13 @@ namespace UE::Subsonic
 		void ClearAuditionParameters();
 
 		/**
+		 * Returns each parameter the running audition overrides, with its value as text in the format SetAuditionParameter
+		 * imports. Raises when no audition runs.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		TMap<FName, FString> GetAuditionParameters();
+
+		/**
 		 * Sets whether a public event, local or inherited, fires when an audition of Collection starts. Transient editor state:
 		 * a save doesn't clear it, but it isn't written to the asset, so a reload loses it.
 		 */

@@ -25,7 +25,7 @@ struct FSubsonicEventFavorite
 
 // How the Copy Existing Event picker groups events: by collection inheritance (Composition) or by the
 // content directory each collection is saved in (Folder).
-UENUM()
+UENUM(meta = (PythonType))
 enum class ESubsonicEventPickerOrganization : uint8
 {
 	Composition,
@@ -34,6 +34,7 @@ enum class ESubsonicEventPickerOrganization : uint8
 
 // How an action row with an event view customization renders: as its inline card (Simple), or as the plain
 // row with the Details tab as its editor (Advanced).
+UENUM(meta = (PythonType))
 enum class ESubsonicActionEventViewMode : uint8
 {
 	Simple,
@@ -63,5 +64,8 @@ namespace UE::Subsonic
 		// action type is Simple.
 		UPROPERTY(config)
 		TArray<FName> AdvancedActionEventViewStructs;
+
+		// Records the mode of the action struct and saves the config.
+		void SetActionEventViewMode(FName ActionStructName, ESubsonicActionEventViewMode Mode);
 	};
 } // namespace UE::Subsonic

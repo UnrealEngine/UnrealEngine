@@ -365,6 +365,8 @@ subsystem.stop_audition()
   a private one (the executor would drop the write), an array or set, a type the value can't set, and a non-finite
   float. `clear_audition_parameter(name)` drops one override, raising when there is none, and
   `clear_audition_parameters()` drops them all.
+- `get_audition_parameters()` returns each overridden parameter's name and value, as text in the format
+  `set_audition_parameter` imports. It raises when no audition runs.
 - `set_event_auto_audition(collection, event_name, auto_audition)` and `get_event_auto_audition` set and read the
   event's audition toggle, for public events, local or inherited. Setting it is one undoable edit. The flag is
   transient editor state: a save doesn't clear it, but it isn't written to the asset.
@@ -416,6 +418,15 @@ Favorites, on `unreal.SubsonicEditorSubsystem`:
 - `get_favorite_events(collection)`, `add_favorite_event(collection, event_name)` and
   `remove_favorite_event(collection, event_name)` read and set the stars of the event rows. An inherited event's
   star belongs to the collection that defines it. Favorites are per-user editor settings, outside undo.
+
+View settings, on `unreal.SubsonicEditorSubsystem`, per-user and outside undo:
+
+- `get_event_picker_organization()` and `set_event_picker_organization(organization)` read and set how the Copy
+  Existing Event menu groups events: `COMPOSITION` (by collection inheritance) or `FOLDER` (by the content folder each
+  collection is saved in). The menu uses it the next time it opens.
+- `get_action_event_view_mode(action_type)` and `set_action_event_view_mode(action_type, mode)` read and set where
+  actions of a type edit: `SIMPLE` is View as Lane Editor, `ADVANCED` is View in Details Panel. Open editors follow
+  at once. An action type with no lane editor always edits in the Details panel.
 
 ## Extending the plugin
 

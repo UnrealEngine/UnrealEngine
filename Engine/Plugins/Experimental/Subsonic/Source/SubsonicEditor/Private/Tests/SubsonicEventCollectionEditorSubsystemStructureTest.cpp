@@ -757,6 +757,45 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(Error.IsEmpty()));
 		}
 
+		TEST_METHOD(ViewSettingsRoundTrip)
+		{
+			using namespace EventCollectionEditorSubsystemStructureTestPrivate;
+
+			USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>();
+			ASSERT_THAT(IsNotNull(EditorSubsystem));
+
+			UScriptStruct* PlaySource = FSubsonicEventAction_GeneratorSourcePlay::StaticStruct();
+			const ESubsonicEventPickerOrganization OrganizationBefore = EditorSubsystem->GetEventPickerOrganization();
+			const ESubsonicActionEventViewMode ViewModeBefore = EditorSubsystem->GetActionEventViewMode(PlaySource);
+			ON_SCOPE_EXIT
+			{
+				EditorSubsystem->SetEventPickerOrganization(OrganizationBefore);
+				EditorSubsystem->SetActionEventViewMode(PlaySource, ViewModeBefore);
+			};
+
+			EditorSubsystem->SetEventPickerOrganization(ESubsonicEventPickerOrganization::Folder);
+			ASSERT_THAT(IsTrue(EditorSubsystem->GetEventPickerOrganization() == ESubsonicEventPickerOrganization::Folder));
+			EditorSubsystem->SetEventPickerOrganization(ESubsonicEventPickerOrganization::Composition);
+			ASSERT_THAT(IsTrue(EditorSubsystem->GetEventPickerOrganization() == ESubsonicEventPickerOrganization::Composition));
+
+			EditorSubsystem->SetActionEventViewMode(PlaySource, ESubsonicActionEventViewMode::Advanced);
+			ASSERT_THAT(IsTrue(EditorSubsystem->GetActionEventViewMode(PlaySource) == ESubsonicActionEventViewMode::Advanced));
+			EditorSubsystem->SetActionEventViewMode(PlaySource, ESubsonicActionEventViewMode::Simple);
+			ASSERT_THAT(IsTrue(EditorSubsystem->GetActionEventViewMode(PlaySource) == ESubsonicActionEventViewMode::Simple));
+
+			FString Error = CaptureError(*TestRunner, TEXT("SetActionEventViewMode: 'None' is not a Subsonic action type"), [EditorSubsystem]()
+			{
+				EditorSubsystem->SetActionEventViewMode(nullptr, ESubsonicActionEventViewMode::Advanced);
+			});
+			ASSERT_THAT(IsTrue(Error.Contains(TEXT("see GetActionTypes"))));
+
+			Error = CaptureError(*TestRunner, TEXT("GetActionEventViewMode: 'Vector' is not a Subsonic action type"), [EditorSubsystem]()
+			{
+				EditorSubsystem->GetActionEventViewMode(TBaseStructure<FVector>::Get());
+			});
+			ASSERT_THAT(IsTrue(Error.Contains(TEXT("see GetActionTypes"))));
+		}
+
 		TEST_METHOD(CopyActionsAcrossCollectionsMatchesPasteOfActions)
 		{
 			using namespace EventCollectionEditorSubsystemStructureTestPrivate;

@@ -39,7 +39,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			if (IsEditableProperty(*Property))
 			{
 				FString Value;
-				Property->ExportText_InContainer(0, Value, Mix, nullptr, nullptr, PPF_None);
+				Property->ExportText_InContainer(0, Value, Mix, Mix, nullptr, PPF_None);
 				OutDescription.InstancedMixProperties.Add(Property->GetFName(), MoveTemp(Value));
 			}
 		}

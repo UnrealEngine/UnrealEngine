@@ -410,6 +410,41 @@ namespace UE::Subsonic
 		}
 	}
 
+	TMap<FName, FString> USubsonicEventCollectionEditorSubsystem::GetAuditionParameters()
+	{
+		using namespace EventCollectionEditorSubsystemAuditionPrivate;
+
+		TMap<FName, FString> Overrides;
+		Editor::FEventCollectionEditor* EventCollectionEditor = FindAuditionEditor(TEXT("GetAuditionParameters"), AuditionedCollection, true /* bRequireRunning */);
+		const USubsonicEventCollectionExecutor* Executor = EventCollectionEditor ? EventCollectionEditor->GetAuditionExecutor() : nullptr;
+		if (!Executor)
+		{
+			return Overrides;
+		}
+
+		const FInstancedPropertyBag& Bag = Executor->GetExecutor().GetParameters().GetConstParameters();
+		const uint8* BagMemory = Bag.GetValue().GetMemory();
+		const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
+		if (!BagMemory || !BagStruct)
+		{
+			return Overrides;
+		}
+
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			if (!Desc.CachedProperty)
+			{
+				continue;
+			}
+
+			FString ValueText;
+			const void* Value = Desc.CachedProperty->ContainerPtrToValuePtr<void>(BagMemory);
+			Desc.CachedProperty->ExportTextItem_Direct(ValueText, Value, Value, nullptr, PPF_None);
+			Overrides.Add(Desc.Name, MoveTemp(ValueText));
+		}
+		return Overrides;
+	}
+
 	void USubsonicEventCollectionEditorSubsystem::SetEventAutoAudition(USubsonicEventCollection* Collection, FName EventName, bool bAutoAudition)
 	{
 		using namespace EventCollectionEditorSubsystemPrivate;

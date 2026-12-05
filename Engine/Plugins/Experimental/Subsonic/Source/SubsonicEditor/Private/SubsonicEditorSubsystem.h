@@ -8,6 +8,7 @@
 #include "EditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "SubsonicAudioHandleTypes.h"
+#include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollectionEdits.h"
 #include "SubsonicSoundContainer.h"
 #include "Templates/Function.h"
@@ -206,6 +207,27 @@ namespace UE::Subsonic
 		/** Removes an event's star. Not undoable. */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		void RemoveFavoriteEvent(USubsonicEventCollection* Collection, FName EventName);
+
+		// View settings
+
+		/** How the Copy Existing Event menu groups events. A per-user editor setting. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		ESubsonicEventPickerOrganization GetEventPickerOrganization() const;
+
+		/** Sets how the Copy Existing Event menu groups events, from the next time it opens. Not undoable. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetEventPickerOrganization(ESubsonicEventPickerOrganization Organization);
+
+		/**
+		 * Where the user chose to edit actions of ActionType: in the lane editor under their row (Simple) or in the Details panel
+		 * (Advanced). A per-user editor setting; an action type with no lane editor always edits in the Details panel.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		ESubsonicActionEventViewMode GetActionEventViewMode(UScriptStruct* ActionType) const;
+
+		/** Sets where actions of ActionType edit, in every open Event Collection Editor. Not undoable. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetActionEventViewMode(UScriptStruct* ActionType, ESubsonicActionEventViewMode Mode);
 
 	private:
 		// Rescans every action struct, the object classes they declare as bindable properties, and the object classes of

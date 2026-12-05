@@ -339,7 +339,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			if (IsEditableProperty(*Property) && !bIsAudioHandle)
 			{
 				FString Value;
-				Property->ExportText_InContainer(0, Value, Memory, nullptr, nullptr, PPF_None);
+				Property->ExportText_InContainer(0, Value, Memory, Memory, nullptr, PPF_None);
 				Description.Properties.Add(Property->GetFName(), MoveTemp(Value));
 			}
 		}

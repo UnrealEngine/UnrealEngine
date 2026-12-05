@@ -396,6 +396,24 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("'NotAMode'"))));
 		}
 
+		TEST_METHOD(DescribeExportsZeroValuedActionProperties)
+		{
+			using namespace EventCollectionEditorSubsystemTestPrivate;
+
+			USubsonicEventCollection* Collection = MakeCollection();
+			Subsystem->AddEvent(Collection, PlayEventName);
+			Subsystem->AddAction(Collection, PlayEventName, FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+			Subsystem->SetActionProperty(Collection, PlayEventName, 0, "TriggerMode", TEXT("Steal"));
+
+			const FSubsonicEventCollectionDescription Description = Subsystem->DescribeEventCollection(Collection);
+			const FSubsonicEventDescription* Play = FindEvent(Description, PlayEventName);
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(1, Play->Actions.Num()));
+			const FString* TriggerMode = Play->Actions[0].Properties.Find("TriggerMode");
+			ASSERT_THAT(IsNotNull(TriggerMode));
+			ASSERT_THAT(AreEqual(FString(TEXT("Steal")), *TriggerMode));
+		}
+
 		TEST_METHOD(SetActionPropertySetsNestedPlaybackValues)
 		{
 			using namespace EventCollectionEditorSubsystemTestPrivate;

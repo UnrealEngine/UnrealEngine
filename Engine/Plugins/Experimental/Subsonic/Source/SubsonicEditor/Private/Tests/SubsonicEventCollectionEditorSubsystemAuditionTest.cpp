@@ -27,6 +27,7 @@
 #include "SubsonicEventCollectionEditorSubsystem.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicSoundContainer.h"
 #include "Tests/SubsonicEditorTestTransactions.h"
 #include "UObject/Package.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -380,7 +381,8 @@ namespace UE::Subsonic::Editor::Test
 				{ TEXT("SetAuditionBoolParameter"), [this]() { Subsystem->SetAuditionBoolParameter(MuteName, true); } },
 				{ TEXT("SetAuditionParameter"), [this]() { Subsystem->SetAuditionParameter(GainName, TEXT("0.5")); } },
 				{ TEXT("ClearAuditionParameter"), [this]() { Subsystem->ClearAuditionParameter(GainName); } },
-				{ TEXT("ClearAuditionParameters"), [this]() { Subsystem->ClearAuditionParameters(); } }
+				{ TEXT("ClearAuditionParameters"), [this]() { Subsystem->ClearAuditionParameters(); } },
+				{ TEXT("GetAuditionParameters"), [this]() { Subsystem->GetAuditionParameters(); } }
 			};
 			for (const FCase& Case : Cases)
 			{
@@ -467,6 +469,8 @@ namespace UE::Subsonic::Editor::Test
 			Parameters.GetParameters().AddProperty("Secret", EPropertyBagPropertyType::Float);
 			Parameters.GetParameters().AddContainerProperty("Gains", EPropertyBagContainerType::Array, EPropertyBagPropertyType::Float);
 			Parameters.SetMemberAccess("Gains", ESubsonicMemberAccess::Public);
+			Parameters.GetParameters().AddProperty("Sounds", EPropertyBagPropertyType::Struct, FSoundContainer::StaticStruct());
+			Parameters.SetMemberAccess("Sounds", ESubsonicMemberAccess::Public);
 			FEventCollectionEditor* Editor = OpenEditor(*Collection);
 			ASSERT_THAT(IsNotNull(Editor));
 			if (!StartWithAudio(Collection))
@@ -486,6 +490,20 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Overrides.HasParameter(MuteName)));
 			ASSERT_THAT(IsTrue(Overrides.HasParameter("Label")));
 
+			const TMap<FName, FString> ReadBack = Subsystem->GetAuditionParameters();
+			ASSERT_THAT(AreEqual(4, ReadBack.Num()));
+			ASSERT_THAT(AreEqual(FString(TEXT("0.500000")), ReadBack.FindRef(GainName)));
+			ASSERT_THAT(AreEqual(FString(TEXT("3")), ReadBack.FindRef(CountName)));
+			ASSERT_THAT(AreEqual(FString(TEXT("True")), ReadBack.FindRef(MuteName)));
+			ASSERT_THAT(AreEqual(FString(TEXT("Loud")), ReadBack.FindRef("Label")));
+
+			// A struct value keeps its zero-valued fields, so the text sets the same value again.
+			Subsystem->SetAuditionParameter("Sounds", TEXT("(LoadBehavior=OnExecution)"));
+			const FString SoundsText = Subsystem->GetAuditionParameters().FindRef("Sounds");
+			ASSERT_THAT(IsTrue(SoundsText.Contains(TEXT("LoadBehavior=OnExecution"))));
+			Subsystem->SetAuditionParameter("Sounds", SoundsText);
+			ASSERT_THAT(AreEqual(SoundsText, Subsystem->GetAuditionParameters().FindRef("Sounds")));
+
 			// Values written as plain decimal text, which the float importer reads, small and large ones included.
 			for (const float Value : { 0.5f, 1.0e-5f, 1.0e10f })
 			{
@@ -501,6 +519,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("set it with a SetAudition function first"))));
 			Subsystem->ClearAuditionParameters();
 			ASSERT_THAT(IsFalse(Executor->GetExecutor().GetParameters().HasParameter(CountName)));
+			ASSERT_THAT(IsTrue(Subsystem->GetAuditionParameters().IsEmpty()));
 
 			struct FRefusedCase
 			{
