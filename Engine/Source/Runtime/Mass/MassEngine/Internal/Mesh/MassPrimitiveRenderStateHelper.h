@@ -9,6 +9,7 @@
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Engine/EngineTypes.h"
 #include "HitProxies.h"
+#include "Math/Transform.h"
 #include "PipelineStateCache.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfoData.h"
@@ -24,6 +25,19 @@ class URuntimeVirtualTexture;
 enum EShaderPlatform : uint16;
 
 #define UE_API MASSENGINE_API
+
+/** Where a primitive is rendered. */
+struct FMassPrimitiveRenderPose
+{
+	/** The world transform the primitive renders at. */
+	FTransform Transform;
+
+	/**
+	 * Whether the entity is presented at a render-only pose: it carries a render offset or a mesh render transform override.
+	 * UpdateTransform snaps a move published with it instead of blending it.
+	 */
+	bool bRenderOnly = false;
+};
 
 /**
  * Helper to handle all the communication to the renderer from Mass for all type of primitives.
@@ -89,8 +103,8 @@ public:
 	UE_API virtual void MarkPrecachePSOsRequired();
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	UE_API virtual void UpdateVisibility();
-	/** Publishes RenderTransform and the bounds of the primitive fragment to the live render state. */
-	void UpdateTransform(const FMassEntityView& EntityView, const FTransform& RenderTransform);
+	/** Publishes RenderPose and the bounds of RenderPrimitiveFragment to the live render state. */
+	void UpdateTransform(const FMassPrimitiveRenderPose& RenderPose, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
 	UE_API bool IsRenderStateDelayed() const;
 
 	EComponentMobility::Type GetMobility() const;
@@ -184,18 +198,20 @@ protected:
 	 * so both the in-place updates and a rebuild read a current desc.
 	 * Reads the entity's fragments: the derived fragments the kind's setup added
 	 * are present by the time a signal reaches the entity.
-	 * RenderTransform is GetRenderTransform for EntityView.
+	 * RenderTransform is the transform of GetRenderPose for EntityView.
+	 * RenderPrimitiveFragment is GetMutableRenderPrimitiveFragment for EntityView.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) = 0;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform
+		, FMassRenderPrimitiveFragment& RenderPrimitiveFragment) = 0;
 
 	/**
-	 * The world transform the primitive renders at, read through EntityView.
-	 * GetTransform answers it for the helper's own entity.
+	 * The pose the primitive renders at, read through EntityView: its world transform and whether it is a render-only pose.
+	 * GetTransform answers the transform for the helper's own entity.
 	 */
-	UE_API virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const;
+	UE_API virtual FMassPrimitiveRenderPose GetRenderPose(const FMassEntityView& EntityView) const;
 
-	/** GetRenderPrimitiveFragment read through EntityView, for a caller that already resolved the entity. */
-	UE_API virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const;
+	/** GetMutableRenderPrimitiveFragment read through EntityView, for a caller that already resolved the entity. */
+	UE_API virtual FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment(const FMassEntityView& EntityView);
 
 	//~ Begin FMassRenderStateHelper interface
 	/**
@@ -350,7 +366,7 @@ protected:
 	bool bCreateGatedOut = false;
 
 	/**
-	 * Whether the last transform CreateRenderState or UpdateTransform published was a render-only pose (UE::MassEngine::Mesh::HasRenderOnlyPose):
+	 * Whether the last transform CreateRenderState or UpdateTransform published was a render-only pose:
 	 * the return to the simulated transform once it is cleared snaps too.
 	 */
 	bool bPoseOverridden = false;

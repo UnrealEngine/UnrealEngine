@@ -85,7 +85,7 @@ public:
 	{
 		return PrimitiveState;
 	}
-	virtual const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const override
+	virtual FMassRenderPrimitiveFragment& GetMutableRenderPrimitiveFragment(const FMassEntityView& EntityView) override
 	{
 		return PrimitiveState;
 	}
@@ -95,8 +95,11 @@ public:
 	 */
 	virtual bool ShouldCreateRenderState() const override;
 
-	/** The entity's render pose, so the icon sits where the entity is presented. */
-	virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const override;
+	/**
+	 * The entity's render pose, so the icon sits where the entity is presented.
+	 * Render-only by the mesh rule, UE::MassEngine::Mesh::HasRenderOnlyPose.
+	 */
+	virtual FMassPrimitiveRenderPose GetRenderPose(const FMassEntityView& EntityView) const override;
 
 	virtual bool IsHiddenInEditor() const override;
 	/** A sprite draws through FPrimitiveDrawInterface::DrawSprite, so it has no material slots at all. */
@@ -111,7 +114,8 @@ protected:
 	 * Bounds refresh for a transform change and the rebuild sweep.
 	 * The desc refreshes every time, since every change this kind hears about feeds it.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform) override;
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform
+		, FMassRenderPrimitiveFragment& RenderPrimitiveFragment) override;
 
 	/**
 	 * The annotation in place of the proxy while annotations are enabled, retried rather than falling back to the proxy when its creation fails.

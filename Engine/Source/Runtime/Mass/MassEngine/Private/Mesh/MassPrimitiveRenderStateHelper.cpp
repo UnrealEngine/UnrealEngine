@@ -129,12 +129,12 @@ bool FMassPrimitiveRenderStateHelper::IsHiddenInEditor() const
 }
 #endif // WITH_EDITOR
 
-const FMassRenderPrimitiveFragment& FMassPrimitiveRenderStateHelper::GetRenderPrimitiveFragment(const FMassEntityView& EntityView) const
+FMassRenderPrimitiveFragment& FMassPrimitiveRenderStateHelper::GetMutableRenderPrimitiveFragment(const FMassEntityView& EntityView)
 {
 	return EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 }
 
-void FMassPrimitiveRenderStateHelper::UpdateTransform(const FMassEntityView& EntityView, const FTransform& RenderTransform)
+void FMassPrimitiveRenderStateHelper::UpdateTransform(const FMassPrimitiveRenderPose& RenderPose, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 {
 	if (!IsRenderStateCreated())
 	{
@@ -144,22 +144,19 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform(const FMassEntityView& Ent
 		return;
 	}
 
-	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment(EntityView);
-
 	FSceneInterface* Scene = GetScene();
 	checkf(Scene, TEXT("Expecting a scene if this method is called"));
 
-	SceneDesc.RenderMatrix = RenderTransform.ToMatrixWithScale();
-	SceneDesc.AttachmentRootPosition = RenderTransform.GetTranslation();
+	SceneDesc.RenderMatrix = RenderPose.Transform.ToMatrixWithScale();
+	SceneDesc.AttachmentRootPosition = RenderPose.Transform.GetTranslation();
 	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which runs first.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = RenderPrimitiveFragment.WorldBounds;
 
 	// A render-only pose follows a source pose (a socket, replicated movement), which doesn't blend: shown as written, and so is the return
 	// to the simulated transform once it is cleared
-	const bool bPoseOverride = UE::MassEngine::Mesh::HasRenderOnlyPose(EntityView);
-	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, bPoseOverride || bPoseOverridden);
-	bPoseOverridden = bPoseOverride;
+	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, RenderPose.bRenderOnly || bPoseOverridden);
+	bPoseOverridden = RenderPose.bRenderOnly;
 }
 
 #if WITH_EDITOR
@@ -416,15 +413,16 @@ EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChangesInPlace
 {
 	// One entity resolution for the per-entity fragments a move reads.
 	const FMassEntityView EntityView(GetEntityManager(), EntityHandle);
-	const FTransform RenderTransform = GetRenderTransform(EntityView);
-	RefreshFromFragments(Changes, EntityView, RenderTransform);
+	const FMassPrimitiveRenderPose RenderPose = GetRenderPose(EntityView);
+	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment(EntityView);
+	RefreshFromFragments(Changes, EntityView, RenderPose.Transform, RenderPrimitiveFragment);
 
 	// The changes the live proxy takes in place.
 	// Whatever is left moved fields the proxy copied at construction.
 	EMassRenderStateChange Remaining = Changes;
 	if (EnumHasAnyFlags(Remaining, EMassRenderStateChange::Transform))
 	{
-		UpdateTransform(EntityView, RenderTransform);
+		UpdateTransform(RenderPose, RenderPrimitiveFragment);
 		EnumRemoveFlags(Remaining, EMassRenderStateChange::Transform);
 	}
 #if WITH_EDITOR
@@ -587,12 +585,16 @@ void FMassPrimitiveRenderStateHelper::DestroyRenderState()
 
 FTransform FMassPrimitiveRenderStateHelper::GetTransform() const
 {
-	return GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
+	return GetRenderPose(FMassEntityView(GetEntityManager(), EntityHandle)).Transform;
 }
 
-FTransform FMassPrimitiveRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
+FMassPrimitiveRenderPose FMassPrimitiveRenderStateHelper::GetRenderPose(const FMassEntityView& EntityView) const
 {
-	return EntityView.GetFragmentData<FTransformFragment>().GetTransform();
+	return FMassPrimitiveRenderPose
+		{
+			.Transform = EntityView.GetFragmentData<FTransformFragment>().GetTransform(),
+			.bRenderOnly = UE::MassEngine::Mesh::HasRenderOnlyPose(EntityView),
+		};
 }
 
 const FBoxSphereBounds& FMassPrimitiveRenderStateHelper::GetBounds() const

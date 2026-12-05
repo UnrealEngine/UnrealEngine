@@ -301,7 +301,8 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::CreatePrimitiveRenderSta
 	return Super::CreatePrimitiveRenderState(Context);
 }
 
-void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
+void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform
+	, FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 {
 	if (!EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
 	{
@@ -317,7 +318,6 @@ void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChang
 
 	// Refreshed before UpdateInstances and the base's UpdateTransform, which both publish the bounds from the primitive fragment.
 	// A move leaves the group-local bounds alone, so the world bounds are the local ones carried over rather than a walk of every instance.
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 	RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
 
 	// Skipped without a live proxy, as in the base UpdateTransform.

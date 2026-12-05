@@ -477,7 +477,7 @@ EMassRenderStatePreCreateResult FMassStaticMeshRenderStateHelper::PreCreateRende
 		// Ahead of Super, which tests the mesh of the desc: a mesh swap left for later makes it differ from the authored one.
 		bRefreshBeforeCreate = false;
 		const FMassEntityView EntityView(GetEntityManager(), EntityHandle);
-		RefreshFromFragments(EMassRenderStateChange::RenderStateDirty, EntityView, GetRenderTransform(EntityView));
+		RefreshFromFragments(EMassRenderStateChange::RenderStateDirty, EntityView, GetRenderPose(EntityView).Transform, GetMutableRenderPrimitiveFragment(EntityView));
 	}
 	return Super::PreCreateRenderState();
 }
@@ -500,7 +500,8 @@ EMassRenderStateApplyResult FMassStaticMeshRenderStateHelper::ApplyChangesInPlac
 }
 #endif // WITH_EDITOR
 
-void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
+void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform
+	, FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 {
 	const bool bRefreshAll = EnumHasAnyFlags(Changes, EMassRenderStateChange::RenderStateDirty);
 	const bool bTransformChanged = bRefreshAll || EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform);
@@ -518,7 +519,6 @@ void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderSta
 		// A move alone carries the stored local bounds over and leaves the desc as it is.
 		// An editor change to the mesh asset invalidates a live render state.
 		// The RenderStateDirty change that follows refreshes the local bounds.
-		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
 		return;
 	}
@@ -532,7 +532,6 @@ void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderSta
 		return;
 	}
 	const FMassStaticMeshFragment& StaticMeshFragment = *StaticMeshFragmentPtr;
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
 
 	// The local bounds come from the mesh asset, so a mesh swap refreshes them as a move does.
 	// Visibility is set at setup and not rewritten here.

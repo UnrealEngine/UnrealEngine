@@ -10,6 +10,7 @@
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "MassEngineRenderPoseFragments.h"
+#include "Mesh/MassEngineMeshRenderPoseUtils.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
@@ -95,7 +96,8 @@ void FMassSpriteRenderStateHelper::InitializeSpriteSceneProxyDescFromFragments(c
 	}
 }
 
-void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform)
+void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes, const FMassEntityView& EntityView, const FTransform& RenderTransform
+	, FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 {
 	// A component-only removal strips the authored fragment at once and this render state through a deferred command,
 	// so a signal raised before the removal can land in between.
@@ -110,16 +112,20 @@ void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateCh
 	// Bounds are the one piece of state that lives outside the desc, so a move is the one change needing its own branch.
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
 	{
-		CalculateSpriteBounds(SpriteFragment, RenderTransform, PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
+		CalculateSpriteBounds(SpriteFragment, RenderTransform, RenderPrimitiveFragment.LocalBounds, RenderPrimitiveFragment.WorldBounds);
 	}
 
 	// Every change this kind hears about feeds the desc, so rewrite it whole rather than mapping each bit to the fields it moved.
 	InitializeSpriteSceneProxyDescFromFragments(SpriteFragment, VisualizationFragment, SpriteSceneProxyDesc);
 }
 
-FTransform FMassSpriteRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
+FMassPrimitiveRenderPose FMassSpriteRenderStateHelper::GetRenderPose(const FMassEntityView& EntityView) const
 {
-	return UE::MassEngine::RenderPose::GetRenderTransform(EntityView);
+	return FMassPrimitiveRenderPose
+		{
+			.Transform = UE::MassEngine::RenderPose::GetRenderTransform(EntityView),
+			.bRenderOnly = UE::MassEngine::Mesh::HasRenderOnlyPose(EntityView),
+		};
 }
 
 bool FMassSpriteRenderStateHelper::IsHiddenInEditor() const

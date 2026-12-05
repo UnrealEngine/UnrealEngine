@@ -2,10 +2,13 @@
 
 #include "Mesh/MassMeshRenderStateHelper.h"
 
+#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "MassEngineRenderPoseFragments.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
-#include "Mesh/MassEngineMeshRenderPoseUtils.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "MeshComponentHelper.h"
 
 FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
@@ -13,9 +16,19 @@ FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(const FMassEntityHandle I
 {
 }
 
-FTransform FMassMeshRenderStateHelper::GetRenderTransform(const FMassEntityView& EntityView) const
+FMassPrimitiveRenderPose FMassMeshRenderStateHelper::GetRenderPose(const FMassEntityView& EntityView) const
 {
-	return UE::MassEngine::Mesh::GetMeshRenderTransform(EntityView);
+	// One read of the override and of the render offset gives the transform and tells whether it is a render-only pose.
+	if (const FMassMeshRenderTransformOverrideFragment* RenderTransformOverrideFragment = EntityView.GetFragmentDataPtr<FMassMeshRenderTransformOverrideFragment>())
+	{
+		return FMassPrimitiveRenderPose{.Transform = RenderTransformOverrideFragment->Transform, .bRenderOnly = true};
+	}
+	const FMassRenderOffsetFragment* RenderOffsetFragment = EntityView.GetFragmentDataPtr<FMassRenderOffsetFragment>();
+	return FMassPrimitiveRenderPose
+		{
+			.Transform = UE::MassEngine::RenderPose::GetRenderTransform(EntityView.GetFragmentData<FTransformFragment>(), RenderOffsetFragment),
+			.bRenderOnly = RenderOffsetFragment != nullptr,
+		};
 }
 
 void FMassMeshRenderStateHelper::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const

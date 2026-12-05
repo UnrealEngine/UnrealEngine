@@ -21,8 +21,11 @@ public:
 	FMassMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment);
 	virtual ~FMassMeshRenderStateHelper() override = default;
 
-	/** The mesh's render transform override when it has one, else the entity's render pose. */
-	virtual FTransform GetRenderTransform(const FMassEntityView& EntityView) const override;
+	/**
+	 * The mesh's render transform override when it has one, else the entity's render pose.
+	 * Render-only when the entity has the override or a render offset.
+	 */
+	virtual FMassPrimitiveRenderPose GetRenderPose(const FMassEntityView& EntityView) const override;
 
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 
