@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
 
 #include "Math/RandomStream.h"
 #include "Tests/USDCurvesTestUtils.h"
@@ -431,4 +431,4 @@ bool FUSDCurvesSplinesVersionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_USDCURVES_TESTS
