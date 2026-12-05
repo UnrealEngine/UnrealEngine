@@ -284,12 +284,17 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::CreatePrimitiveRenderSta
 	// This covers proxy creation only.
 	// UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
 	// A group move refreshes in RefreshFromFragments before the base publishes the transform.
+	// The world bounds sit where the group is rendered.
+	const FTransform RenderTransform = GetTransform();
 	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
-	if (!RenderISMFragment.bBoundsAuthored)
+	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+	if (RenderISMFragment.bBoundsAuthored)
 	{
-		const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
-		UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragment, RenderISMFragment, RenderPrimitiveFragment.LocalBounds
+		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
+	}
+	else
+	{
+		UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(FTransformFragment(RenderTransform), RenderISMFragment, RenderPrimitiveFragment.LocalBounds
 			, RenderPrimitiveFragment.WorldBounds);
 	}
 
@@ -312,9 +317,8 @@ void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChang
 
 	// Refreshed before UpdateInstances and the base's UpdateTransform, which both publish the bounds from the primitive fragment.
 	// A move leaves the group-local bounds alone, so the world bounds are the local ones carried over rather than a walk of every instance.
-	const FTransformFragment& TransformFragment = EntityView.GetFragmentData<FTransformFragment>();
 	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = EntityView.GetFragmentData<FMassRenderPrimitiveFragment>();
-	RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragment.GetTransform());
+	RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransform);
 
 	// Skipped without a live proxy, as in the base UpdateTransform.
 	// The next create pass builds one from the fragments as they stand.

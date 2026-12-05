@@ -131,10 +131,11 @@ namespace UE::MassEngine::Mesh
 	static void RefreshGroupBounds(const FMassEntityView& GroupView)
 	{
 		const FMassRenderISMFragment& ISMDescFragment = GroupView.GetFragmentData<FMassRenderISMFragment>();
-		const FTransformFragment& TransformFragment = GroupView.GetFragmentData<FTransformFragment>();
 		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GroupView.GetFragmentData<FMassRenderPrimitiveFragment>();
 
-		CalculateInstancedStaticMeshBounds(TransformFragment, ISMDescFragment, RenderPrimitiveFragment.LocalBounds, RenderPrimitiveFragment.WorldBounds);
+		// The world bounds sit where the group is rendered.
+		CalculateInstancedStaticMeshBounds(FTransformFragment(GetMeshRenderTransform(GroupView)), ISMDescFragment, RenderPrimitiveFragment.LocalBounds
+			, RenderPrimitiveFragment.WorldBounds);
 	}
 }
 
@@ -533,6 +534,7 @@ void UMassDirtyRenderISMInstanceProcessor::ConfigureQueries(const TSharedRef<FMa
 	EntityQuery.AddLinkedEntityRequirement<FMassPrimitiveRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 	// Declared for the bounds rebuild in the drain below. FMassEntityView bypasses requirement checking, so nothing would assert,
 	// but the write only stays safe while these processors are kept off each other's threads.
+	// The rebuild also reads the group's render offset and mesh render transform override, whose types the render pose requirements above declare.
 	EntityQuery.AddLinkedEntityRequirement<FTransformFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderPrimitiveFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 }

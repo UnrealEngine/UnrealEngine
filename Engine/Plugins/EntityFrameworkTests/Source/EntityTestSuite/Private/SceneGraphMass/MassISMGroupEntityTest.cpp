@@ -12,10 +12,14 @@
 #include "Mass/EntityView.h"
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
+#include "MassEngineRenderPoseFragments.h"
+#include "MassEngineTypes.h"
+#include "MassSignalSubsystem.h"
 #include "Materials/Material.h"
 #include "Mesh/MassEngineISMGroupUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "Misc/App.h"
 #include "SceneGraphTestFixtures.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -665,6 +669,101 @@ bool FMassISMGroupEntityMoveTest::RunTest(const FString& Parameters)
 
 	DestroyISMGroupEntity(*Fixture.EntityManager, Group);
 	UTEST_FALSE(TEXT("Moving a destroyed group reports failure instead of writing"), SetISMGroupTransform(*Fixture.EntityManager, Group, GroupTransform));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A group that carries a render offset is rendered away from its simulated transform.
+// Its world bounds follow the render pose, from the create pass and from the dirty pass after an offset change.
+// Both passes do so for computed bounds and for authored ones.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupEntityRenderOffsetTest, TEST_NAME_ROOT ".RenderOffsetMovesTheBounds", MassISMGroupEntityTests::WorldTestFlags)
+bool FMassISMGroupEntityRenderOffsetTest::RunTest(const FString& Parameters)
+{
+	using namespace MassISMGroupEntityTests;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UStaticMesh* Mesh = LoadCubeMesh(*this);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+
+	// The dirty pass subscribes to its signals during initialization, so it must exist before the offset change raises them.
+	// It is outered to the test world so its initialization can reach the signal subsystem.
+	UMassProcessor* DirtyUpdateProcessor = CreateProcessorByPath(*this, Fixture, DirtyUpdateProcessorClassPath, Fixture.WorldWrapper.GetTestWorld());
+	UMassProcessor* SetupProcessor = CreateProcessorByPath(*this, Fixture, SetupProcessorClassPath);
+	UMassProcessor* CreateProcessor = CreateProcessorByPath(*this, Fixture, CreateProcessorClassPath);
+	if (!DirtyUpdateProcessor || !SetupProcessor || !CreateProcessor)
+	{
+		return false;
+	}
+
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+	const FMassEntityHandle Group = CreateISMGroupEntity(EntityManager, MakeThreeInstanceParams(Mesh));
+	UTEST_TRUE(TEXT("The group is built"), EntityManager.IsEntityBuilt(Group));
+
+	const FBoxSphereBounds AuthoredLocalBounds(FBox(FVector(-500.0), FVector(1500.0)));
+	FMassISMGroupCreationParams AuthoredParams = MakeThreeInstanceParams(Mesh);
+	AuthoredParams.LocalBounds = AuthoredLocalBounds;
+	const FMassEntityHandle AuthoredGroup = CreateISMGroupEntity(EntityManager, MoveTemp(AuthoredParams));
+	UTEST_TRUE(TEXT("The group with authored bounds is built"), EntityManager.IsEntityBuilt(AuthoredGroup));
+
+	// Far enough that bounds at one pose enclose no instance of the other.
+	const FVector CreateOffset(0.0, 0.0, 5000.0);
+	const FTransform CreateRenderTransform(FQuat::Identity, GroupTransform.GetLocation() + CreateOffset);
+	for (const FMassEntityHandle OffsetGroup : {Group, AuthoredGroup})
+	{
+		EntityManager.AddFragmentToEntity(OffsetGroup, FMassRenderOffsetFragment::StaticStruct());
+		EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(OffsetGroup).Translation = CreateOffset;
+	}
+
+	RunProcessor(Fixture, SetupProcessor);
+	RunProcessor(Fixture, CreateProcessor);
+	UTEST_TRUE(TEXT("The group survives the create pass"), EntityManager.IsEntityValid(Group));
+	// The create pass rebuilds the bounds only when it builds a render state, which a process that never renders refuses.
+	if (FApp::CanEverRender())
+	{
+		const FMassEntityView GroupView(EntityManager, Group);
+		UTEST_TRUE(TEXT("The create pass builds the bounds around the instances at the render pose"),
+			BoundsEncloseInstances(GroupView.GetFragmentData<FMassRenderPrimitiveFragment>().WorldBounds, CreateRenderTransform));
+		const FMassEntityView AuthoredGroupView(EntityManager, AuthoredGroup);
+		UTEST_TRUE(TEXT("The create pass places authored bounds at the render pose"),
+			AuthoredGroupView.GetFragmentData<FMassRenderPrimitiveFragment>().WorldBounds.GetBox().Equals(AuthoredLocalBounds.GetBox().TransformBy(CreateRenderTransform)));
+	}
+	else
+	{
+		AddInfo(TEXT("The process never renders, so the create pass builds no render state and its bounds are not checked"));
+	}
+
+	const FVector MovedOffset(0.0, 9000.0, 0.0);
+	const FTransform MovedRenderTransform(FQuat::Identity, GroupTransform.GetLocation() + MovedOffset);
+	for (const FMassEntityHandle MovedGroup : {Group, AuthoredGroup})
+	{
+		EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(MovedGroup).Translation = MovedOffset;
+		SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderTransformChanged, MovedGroup);
+	}
+	RunProcessor(Fixture, DirtyUpdateProcessor);
+	{
+		const FMassEntityView GroupView(EntityManager, Group);
+		UTEST_TRUE(TEXT("The simulated transform is left as authored"), GroupView.GetFragmentData<FTransformFragment>().GetTransform().Equals(GroupTransform));
+		UTEST_TRUE(TEXT("The dirty pass moves the bounds to the new render pose"),
+			BoundsEncloseInstances(GroupView.GetFragmentData<FMassRenderPrimitiveFragment>().WorldBounds, MovedRenderTransform));
+		const FMassRenderPrimitiveFragment& AuthoredPrimitiveFragment = FMassEntityView(EntityManager, AuthoredGroup).GetFragmentData<FMassRenderPrimitiveFragment>();
+		UTEST_TRUE(TEXT("The dirty pass keeps the authored local bounds"), AuthoredPrimitiveFragment.LocalBounds.GetBox().Equals(AuthoredLocalBounds.GetBox()));
+		UTEST_TRUE(TEXT("The dirty pass moves authored bounds to the new render pose"),
+			AuthoredPrimitiveFragment.WorldBounds.GetBox().Equals(AuthoredLocalBounds.GetBox().TransformBy(MovedRenderTransform)));
+	}
+
+	DestroyISMGroupEntity(EntityManager, Group);
+	DestroyISMGroupEntity(EntityManager, AuthoredGroup);
 	return true;
 }
 

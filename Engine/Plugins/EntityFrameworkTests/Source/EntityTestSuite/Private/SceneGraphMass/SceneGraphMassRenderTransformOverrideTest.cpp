@@ -629,6 +629,7 @@ bool FSceneGraphMassRenderTransformOverrideISMSlotTest::RunTest(const FString& P
 // On the auto-ISM path, a render signal that leaves a mesh where it is rendered leaves its group alone.
 // A change of the entity's render offset under a mesh override raises one.
 // The group's bounds stand in for the refresh: the test writes a marker in them, which a refresh overwrites.
+// A refresh places the bounds at the group's render pose.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderTransformOverrideISMUnchangedSlotTest, TEST_NAME_ROOT ".ISMUnchangedSlotSkipsGroupRefresh", WorldTestFlags)
 bool FSceneGraphMassRenderTransformOverrideISMUnchangedSlotTest::RunTest(const FString& Parameters)
@@ -683,6 +684,19 @@ bool FSceneGraphMassRenderTransformOverrideISMUnchangedSlotTest::RunTest(const F
 	MeshComponent->ClearRenderTransformOverride();
 	RunProcessor(Fixture, DirtyProcessor);
 	UTEST_FALSE(TEXT("A slot that moves refreshes the group"), GroupPrimitiveFragment.WorldBounds.Origin.Equals(BoundsMarker));
+
+	// Adding the offset moves the group to another archetype, so its fragments are read again from here on.
+	const FMassEntityHandle GroupHandle = LinkFragment->LinkedEntityHandle;
+	const FVector RefreshedOrigin = GroupPrimitiveFragment.WorldBounds.Origin;
+	const FVector GroupOffset(0.0, 0.0, 5000.0);
+	Fixture.EntityManager->AddFragmentToEntity(GroupHandle, FMassRenderOffsetFragment::StaticStruct());
+	Fixture.EntityManager->GetFragmentDataChecked<FMassRenderOffsetFragment>(GroupHandle).Translation = GroupOffset;
+	MeshComponent->SetRenderTransformOverride(OverrideTransform);
+	RunProcessor(Fixture, DirtyProcessor);
+	MeshComponent->ClearRenderTransformOverride();
+	RunProcessor(Fixture, DirtyProcessor);
+	UTEST_TRUE(TEXT("A refresh places the bounds at the group's render pose"),
+		FMassEntityView(*Fixture.EntityManager, GroupHandle).GetFragmentData<FMassRenderPrimitiveFragment>().WorldBounds.Origin.Equals(RefreshedOrigin + GroupOffset));
 	return true;
 }
 

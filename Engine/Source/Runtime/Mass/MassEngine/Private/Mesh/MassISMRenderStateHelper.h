@@ -127,6 +127,7 @@ protected:
 	/**
 	 * Rebuilds the group bounds right before each proxy build attempt,
 	 * coalescing every instance move and removal since the last proxy into one walk of the group per attempt.
+	 * Authored bounds skip the walk: their local bounds are kept and their world bounds are placed at the group's render transform.
 	 */
 	virtual EMassRenderStateCreateResult CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
