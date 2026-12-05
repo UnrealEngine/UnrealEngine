@@ -626,7 +626,7 @@ bool FSceneGraphMassRenderTransformOverrideISMSlotTest::RunTest(const FString& P
 }
 
 //-----------------------------------------------------------------------------
-// On the auto-ISM path, a render signal that leaves a mesh where it is rendered leaves its group alone.
+// On the auto-ISM path, a render signal that leaves a mesh under an override where it is rendered leaves its group alone.
 // A change of the entity's render offset under a mesh override raises one.
 // The group's bounds stand in for the refresh: the test writes a marker in them, which a refresh overwrites.
 // A refresh places the bounds at the group's render pose.
@@ -679,7 +679,8 @@ bool FSceneGraphMassRenderTransformOverrideISMUnchangedSlotTest::RunTest(const F
 	const FMatrix* UnchangedSlot = FindInstanceSlotMatrix(Fixture, Child);
 	UTEST_NOT_NULL(TEXT("The instance stays in its group"), UnchangedSlot);
 	UTEST_TRUE(TEXT("The slot still holds the override"), UnchangedSlot->Equals(OverrideTransform.ToMatrixWithScale()));
-	UTEST_TRUE(TEXT("A render signal that leaves the slot as it was does not refresh the group"), GroupPrimitiveFragment.WorldBounds.Origin.Equals(BoundsMarker));
+	UTEST_TRUE(TEXT("Under a mesh override, a render signal that leaves the slot as it was does not refresh the group"),
+		GroupPrimitiveFragment.WorldBounds.Origin.Equals(BoundsMarker));
 
 	MeshComponent->ClearRenderTransformOverride();
 	RunProcessor(Fixture, DirtyProcessor);

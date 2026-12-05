@@ -570,8 +570,11 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 			FMassPrimitiveRenderStateFragment* RenderStateFragment = Context.GetLinkedEntityFragmentPtr<FMassPrimitiveRenderStateFragment>();
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
 			const UE::MassEngine::Mesh::FMeshRenderPoseChunkView RenderPoseView(Context);
+			const bool bChunkHasMeshOverride = !RenderPoseView.RenderTransformOverrideFragments.IsEmpty();
 
-			// Either kind of change - a moved slot or a tombstoned one - invalidates the group's cached bounds; a moved slot also needs pushing to the GPU.
+			// Either kind of change - a written slot or a tombstoned one - invalidates the group's cached bounds.
+			// A written slot also needs pushing to the GPU.
+			// A slot written without a mesh override is taken as moved.
 			bool bGroupInstanceDataChanged = false;
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -611,10 +614,11 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				{
 					// Fast path: just update the CPU-side slot.
 					// The group is queued for one UpdateInstances after the signal pass (instances can span chunks), pushing the change to the GPU without tearing the SceneProxy down.
-					// A render pose signal can leave the mesh where it is rendered: a change of the render offset under a mesh override does.
+					// Under a mesh override a signal leaves the mesh where it is rendered: a simulated move or a render offset change does.
 					// The group is then left alone.
+					// The slot is compared only there: reading it before the write is a measurable cost for every instance that moved.
 					const FMatrix InstanceMatrix = RenderTransform.ToMatrixWithScale();
-					if (ISMDescFragment->PerInstanceSMData[InstanceIndex].Transform != InstanceMatrix)
+					if (!bChunkHasMeshOverride || ISMDescFragment->PerInstanceSMData[InstanceIndex].Transform != InstanceMatrix)
 					{
 						ISMDescFragment->PerInstanceSMData[InstanceIndex] = InstanceMatrix;
 						bGroupInstanceDataChanged = true;
