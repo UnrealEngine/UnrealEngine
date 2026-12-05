@@ -364,6 +364,113 @@ bool FTrackInstancePropertyBindingsTests::RunTest(const FString& Parameters)
 		UTEST_VOLATILE_BINDING("", Bindings, *TestActor);
 	}
 
+	// Matching name-convention setter function (SetTestSetterObject(UTestMovieSceneObject*))
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("TestSetterObject"), TEXT("TestSetterObject"));
+		UTEST_NULL("TestSetterObject initial null", TestOwner->TestSetterObject.Get());
+		UTEST_EQUAL("NumSetTestSetterObjectCalls initial 0", TestOwner->NumSetTestSetterObjectCalls, 0);
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("TestSetterObject assigned", TestOwner->TestSetterObject.Get(), TestObject);
+		UTEST_EQUAL("SetTestSetterObject invoked", TestOwner->NumSetTestSetterObjectCalls, 1);
+		UTEST_CACHED_BINDING("TestSetterObject cached", Bindings, *TestOwner);
+	}
+
+	// Soft object property with raw object pointer setter (TSoftObjectPtr<T> + Set*(T*), e.g. UVolumetricCloudComponent::SetMaterial)
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("TestSoftSetterObject"), TEXT("TestSoftSetterObject"));
+		UTEST_NULL("TestSoftSetterObject initial null", TestOwner->TestSoftSetterObject.Get());
+		UTEST_EQUAL("NumSetTestSoftSetterObjectCalls initial 0", TestOwner->NumSetTestSoftSetterObjectCalls, 0);
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("TestSoftSetterObject assigned", TestOwner->TestSoftSetterObject.Get(), TestObject);
+		UTEST_EQUAL("SetTestSoftSetterObject invoked", TestOwner->NumSetTestSoftSetterObjectCalls, 1);
+		UTEST_CACHED_BINDING("TestSoftSetterObject cached", Bindings, *TestOwner);
+	}
+
+	// Soft object property with a soft wrapper setter (TSoftObjectPtr<T> + Set*(TSoftObjectPtr<T>)).
+	// CallFunction<UObject*> passes a raw pointer, which the wrapper parameter cannot receive.
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("TestSoftWrapperSetterObject"), TEXT("TestSoftWrapperSetterObject"));
+		const FTrackInstancePropertyBindings::FResolvedPropertyAndFunction& ResolvedBinding = Bindings.FindOrAdd(*TestOwner);
+		UTEST_NULL("Soft wrapper setter function must not be cached", ResolvedBinding.SetterFunction.Get());
+		UTEST_NULL("TestSoftWrapperSetterObject initial null", TestOwner->TestSoftWrapperSetterObject.Get());
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("TestSoftWrapperSetterObject assigned directly", TestOwner->TestSoftWrapperSetterObject.Get(), TestObject);
+		UTEST_EQUAL("Soft wrapper setter not called", TestOwner->NumSetTestSoftWrapperSetterObjectCalls, 0);
+		UTEST_CACHED_BINDING("TestSoftWrapperSetterObject cached", Bindings, *TestOwner);
+	}
+
+	// Soft class property with a class pointer setter (TSoftClassPtr<T> + Set*(TSubclassOf<T>))
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UClass* TestClass = UTestMovieSceneObject::StaticClass();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("TestSoftClassSetterClass"), TEXT("TestSoftClassSetterClass"));
+		const FTrackInstancePropertyBindings::FResolvedPropertyAndFunction& ResolvedBinding = Bindings.FindOrAdd(*TestOwner);
+		UTEST_NOT_NULL("Soft class setter function must be cached", ResolvedBinding.SetterFunction.Get());
+		UTEST_NULL("TestSoftClassSetterClass initial null", TestOwner->TestSoftClassSetterClass.Get());
+		Bindings.CallFunction<UObject*>(*TestOwner, TestClass);
+		UTEST_EQUAL("TestSoftClassSetterClass assigned", TestOwner->TestSoftClassSetterClass.Get(), TestClass);
+		UTEST_EQUAL("SetTestSoftClassSetterClass invoked", TestOwner->NumSetTestSoftClassSetterClassCalls, 1);
+		UTEST_CACHED_BINDING("TestSoftClassSetterClass cached", Bindings, *TestOwner);
+	}
+
+	// uint32:1 bitfield bool property (4-byte element size) with native bool setter (1-byte element size)
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("bTestBitfieldSetterBool"), TEXT("bTestBitfieldSetterBool"));
+		UTEST_FALSE("bTestBitfieldSetterBool initial false", TestOwner->bTestBitfieldSetterBool != 0);
+		UTEST_EQUAL("NumSetTestBitfieldSetterBoolCalls initial 0", TestOwner->NumSetTestBitfieldSetterBoolCalls, 0);
+		Bindings.CallFunction<bool>(*TestOwner, true);
+		UTEST_TRUE("bTestBitfieldSetterBool assigned true", TestOwner->bTestBitfieldSetterBool != 0);
+		UTEST_EQUAL("SetTestBitfieldSetterBool invoked", TestOwner->NumSetTestBitfieldSetterBoolCalls, 1);
+		UTEST_CACHED_BINDING("bTestBitfieldSetterBool cached", Bindings, *TestOwner);
+	}
+
+	// Mismatched name-convention setter function (SetMismatchedSetterObject(int32, UTestMovieSceneObject*)),
+	// mirroring UImagePlateComponent where Plate.Material collides with UPrimitiveComponent::SetMaterial(int32, UMaterialInterface*).
+	// Must ignore the incompatible setter and assign directly to the property without triggering an ensure.
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("MismatchedSetterObject"), TEXT("SingleStruct.MismatchedSetterObject"));
+		const FTrackInstancePropertyBindings::FResolvedPropertyAndFunction& ResolvedBinding = Bindings.FindOrAdd(*TestOwner);
+		UTEST_NULL("Incompatible setter function must not be cached", ResolvedBinding.SetterFunction.Get());
+		UTEST_NULL("MismatchedSetterObject initial null", TestOwner->SingleStruct.MismatchedSetterObject.Get());
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("MismatchedSetterObject assigned directly", TestOwner->SingleStruct.MismatchedSetterObject.Get(), TestObject);
+		UTEST_EQUAL("Mismatched setter not called", TestOwner->NumSetMismatchedSetterObjectCalls, 0);
+		UTEST_CACHED_BINDING("MismatchedSetterObject cached", Bindings, *TestOwner);
+	}
+
+	// Mismatched name-convention setter with a path that does not resolve at first (index into an empty array).
+	// The unresolved binding must not cache the incompatible setter, so the write succeeds once the array is populated.
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("MismatchedSetterObject"), TEXT("MultipleStructs[0].MismatchedSetterObject"));
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_NULL("Incompatible setter function must not be cached for an unresolved path", Bindings.FindOrAdd(*TestOwner).SetterFunction.Get());
+		UTEST_EQUAL("Mismatched setter not called while unresolved", TestOwner->NumSetMismatchedSetterObjectCalls, 0);
+
+		TestOwner->MultipleStructs.AddDefaulted();
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("MismatchedSetterObject assigned directly once resolved", TestOwner->MultipleStructs[0].MismatchedSetterObject.Get(), TestObject);
+		UTEST_EQUAL("Mismatched setter not called once resolved", TestOwner->NumSetMismatchedSetterObjectCalls, 0);
+		UTEST_VOLATILE_BINDING("MismatchedSetterObject volatile", Bindings, *TestOwner);
+	}
+
 	return true;
 }
 

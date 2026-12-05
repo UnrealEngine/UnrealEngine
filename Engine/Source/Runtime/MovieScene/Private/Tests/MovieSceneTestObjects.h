@@ -15,6 +15,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/Interface.h"
+#include "UObject/SoftObjectPtr.h"
 #include "Variants/MovieSceneNumericVariantGetter.h"
 
 #include "MovieSceneTestObjects.generated.h"
@@ -322,6 +323,9 @@ struct FTestMovieSceneStruct
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
 	TArray<FVector> MultipleVectors;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TObjectPtr<class UTestMovieSceneObject> MismatchedSetterObject;
 };
 
 USTRUCT(BlueprintType)
@@ -397,6 +401,92 @@ public:
 	{
 		TestSetterFloat = InValue;
 		++NumSetTestSetterFloatCalls;
+	}
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class UTestMovieSceneSetterObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TObjectPtr<UTestMovieSceneObject> TestSetterObject;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TSoftObjectPtr<UTestMovieSceneObject> TestSoftSetterObject;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TSoftObjectPtr<UTestMovieSceneObject> TestSoftWrapperSetterObject;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TSoftClassPtr<UTestMovieSceneObject> TestSoftClassSetterClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	uint32 bTestBitfieldSetterBool : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FTestMovieSceneStruct SingleStruct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<FTestMovieSceneStruct> MultipleStructs;
+
+	int32 NumSetTestSetterObjectCalls = 0;
+	int32 NumSetTestSoftSetterObjectCalls = 0;
+	int32 NumSetTestSoftWrapperSetterObjectCalls = 0;
+	int32 NumSetTestSoftClassSetterClassCalls = 0;
+	int32 NumSetTestBitfieldSetterBoolCalls = 0;
+	int32 NumSetMismatchedSetterObjectCalls = 0;
+
+	UTestMovieSceneSetterObject()
+		: bTestBitfieldSetterBool(false)
+	{}
+
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestSetterObject(UTestMovieSceneObject* InValue)
+	{
+		TestSetterObject = InValue;
+		++NumSetTestSetterObjectCalls;
+	}
+
+	/** Mirrors UVolumetricCloudComponent::Material (TSoftObjectPtr) + SetMaterial(UMaterialInterface*). */
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestSoftSetterObject(UTestMovieSceneObject* InValue)
+	{
+		TestSoftSetterObject = InValue;
+		++NumSetTestSoftSetterObjectCalls;
+	}
+
+	/** Takes the soft wrapper rather than a raw pointer, so it cannot receive the raw pointer Sequencer passes. */
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestSoftWrapperSetterObject(TSoftObjectPtr<UTestMovieSceneObject> InValue)
+	{
+		TestSoftWrapperSetterObject = InValue;
+		++NumSetTestSoftWrapperSetterObjectCalls;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestSoftClassSetterClass(TSubclassOf<UTestMovieSceneObject> InValue)
+	{
+		TestSoftClassSetterClass = InValue.Get();
+		++NumSetTestSoftClassSetterClassCalls;
+	}
+
+	/** Mirrors uint32:1 bitfield bool properties (e.g. ULightComponent::bUseTemperature) + Set*(bool). */
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetTestBitfieldSetterBool(bool bInValue)
+	{
+		bTestBitfieldSetterBool = bInValue;
+		++NumSetTestBitfieldSetterBoolCalls;
+	}
+
+	/** Intentionally takes an index first (like UPrimitiveComponent::SetMaterial(int32, UMaterialInterface*)),
+	 *  which must NOT be bound as the setter for SingleStruct.MismatchedSetterObject. */
+	UFUNCTION(BlueprintCallable, Category="Test")
+	void SetMismatchedSetterObject(int32 ElementIndex, UTestMovieSceneObject* InValue)
+	{
+		++NumSetMismatchedSetterObjectCalls;
 	}
 };
 

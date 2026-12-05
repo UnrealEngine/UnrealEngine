@@ -623,29 +623,148 @@ void FTrackInstancePropertyBindings::CallFunctionForEnum(UObject& InRuntimeObjec
 	}
 }
 
+bool FTrackInstancePropertyBindings::IsSetterFunctionValidForProperty(const UFunction* SetterFunction, const FProperty* Property)
+{
+	// An unresolved property (e.g. a path into an empty array) cannot be checked, and FindOrAdd stops
+	// re-resolving a binding once it holds a setter, so leave the setter unbound until the property resolves.
+	if (!SetterFunction || !Property || SetterFunction->NumParms < 1)
+	{
+		return false;
+	}
+
+	const int32 ParmsSize = SetterFunction->ParmsSize;
+	for (const FProperty* ParamProp = SetterFunction->PropertyLink; ParamProp; ParamProp = ParamProp->PropertyLinkNext)
+	{
+		if (ParamProp->IsInContainer(ParmsSize)
+			&& ParamProp->HasAnyPropertyFlags(CPF_Parm)
+			&& !ParamProp->HasAnyPropertyFlags(CPF_ReturnParm))
+		{
+			if (ParamProp->HasAnyPropertyFlags(CPF_OutParm) && !ParamProp->HasAnyPropertyFlags(CPF_ReferenceParm | CPF_ConstParm))
+			{
+				return false;
+			}
+
+			// Bool properties may be stored as bitfields (uint8/uint16/uint32/uint64) whose element size
+			// differs from a UFunction's native bool parameter, while CallFunction<bool> always passes bool.
+			if (const FBoolProperty* ParamBoolProp = CastField<const FBoolProperty>(ParamProp))
+			{
+				return Property->IsA<FBoolProperty>() && ParamBoolProp->GetElementSize() == sizeof(bool);
+			}
+
+			// Object properties of any kind (TObjectPtr, TSoftObjectPtr, TWeakObjectPtr, etc.) are set through
+			// CallFunction<UObject*>, which passes a raw pointer. Only a raw object parameter can receive it:
+			// a soft or weak wrapper parameter would be filled from the raw pointer's bytes. Accept a parameter
+			// whose PropertyClass is the same as or a base of the bound property's PropertyClass
+			// (e.g. UVolumetricCloudComponent::Material is TSoftObjectPtr<UMaterialInterface> with
+			// SetMaterial(UMaterialInterface*), or a UObject* setter for a derived UObject* property).
+			if (const FObjectPropertyBase* TargetObjProp = CastField<const FObjectPropertyBase>(Property))
+			{
+				const FObjectProperty* ParamObjProp = CastField<const FObjectProperty>(ParamProp);
+				if (!ParamObjProp)
+				{
+					return false;
+				}
+
+				if (const FClassProperty* ParamClassProp = CastField<const FClassProperty>(ParamObjProp))
+				{
+					// FSoftClassProperty derives from FSoftObjectProperty rather than FClassProperty, so it carries its own MetaClass
+					const UClass* TargetMetaClass = nullptr;
+					if (const FClassProperty* TargetClassProp = CastField<const FClassProperty>(TargetObjProp))
+					{
+						TargetMetaClass = TargetClassProp->MetaClass;
+					}
+					else if (const FSoftClassProperty* TargetSoftClassProp = CastField<const FSoftClassProperty>(TargetObjProp))
+					{
+						TargetMetaClass = TargetSoftClassProp->MetaClass;
+					}
+
+					return TargetMetaClass && ParamClassProp->MetaClass && TargetMetaClass->IsChildOf(ParamClassProp->MetaClass);
+				}
+
+				return ParamObjProp->PropertyClass && TargetObjProp->PropertyClass
+					&& TargetObjProp->PropertyClass->IsChildOf(ParamObjProp->PropertyClass);
+			}
+
+			// The first input parameter must match the bound property's type and element size.
+			// SameType checks FProperty class and inner/struct/enum class.
+			if (ParamProp->SameType(Property) && ParamProp->GetElementSize() == Property->GetElementSize())
+			{
+				return true;
+			}
+
+			// Also allow byte-backed TEnumAsByte<E> / UENUM properties matched with an FEnumProperty or FByteProperty of the same enum.
+			const UEnum* ParamEnum = nullptr;
+			if (const FEnumProperty* ParamEnumProp = CastField<const FEnumProperty>(ParamProp))
+			{
+				ParamEnum = ParamEnumProp->GetEnum();
+			}
+			else if (const FByteProperty* ParamByteProp = CastField<const FByteProperty>(ParamProp))
+			{
+				ParamEnum = ParamByteProp->Enum;
+			}
+
+			if (ParamEnum)
+			{
+				const UEnum* TargetEnum = nullptr;
+				if (const FEnumProperty* TargetEnumProp = CastField<const FEnumProperty>(Property))
+				{
+					TargetEnum = TargetEnumProp->GetEnum();
+				}
+				else if (const FByteProperty* TargetByteProp = CastField<const FByteProperty>(Property))
+				{
+					TargetEnum = TargetByteProp->Enum;
+				}
+
+				if (TargetEnum == ParamEnum && ParamProp->GetElementSize() == Property->GetElementSize())
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+	}
+
+	return false;
+}
+
+UFunction* FTrackInstancePropertyBindings::FindSetterFunction(const UClass* ObjectClass, FName PropertyName, const FProperty* Property)
+{
+	if (!ObjectClass || !Property || PropertyName.IsNone())
+	{
+		return nullptr;
+	}
+
+	FNameBuilder PropertyNameBuilder(PropertyName);
+	FStringView PropertyNameView(PropertyNameBuilder);
+
+	// If this is a bool property, strip off the 'b' so that the "Set" functions to be
+	// found are, for example, "SetHidden" instead of "SetbHidden"
+	if (Property->IsA<FBoolProperty>() && PropertyNameView.StartsWith(TEXT("b"), ESearchCase::CaseSensitive))
+	{
+		PropertyNameView.RightChopInline(1);
+	}
+
+	// @todo: Constructing FNames from strings is _very_ costly and we really shouldn't be doing this at runtime.
+	//        This is a little better now we use a string builder and an FNAME_Find, but it's still not ideal
+	TStringBuilder<128> SetterName;
+	SetterName.Append(TEXT("Set"));
+	SetterName.Append(PropertyNameView);
+
+	const FName SetterFunctionName(SetterName.ToString(), FNAME_Find);
+	if (SetterFunctionName.IsNone())
+	{
+		return nullptr;
+	}
+
+	UFunction* SetterFunction = ObjectClass->FindFunctionByName(SetterFunctionName);
+	return IsSetterFunctionValidForProperty(SetterFunction, Property) ? SetterFunction : nullptr;
+}
+
 void FTrackInstancePropertyBindings::CacheBinding(const UObject& Object)
 {
 	FResolvedPropertyAndFunction PropAndFunction = FindPropertyAndFunction(&Object, PropertyPath);
-	{
-		FString PropertyVarName = PropertyName.ToString();
-
-		// If this is a bool property, strip off the 'b' so that the "Set" functions to be 
-		// found are, for example, "SetHidden" instead of "SetbHidden"
-		FProperty* Property = PropAndFunction.GetValidProperty();
-		if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
-		{
-			PropertyVarName.RemoveFromStart("b", ESearchCase::CaseSensitive);
-		}
-
-		static const FString Set("Set");
-		const FString FunctionString = Set + PropertyVarName;
-
-		UFunction* SetterFunction = Object.FindFunction(FName(*FunctionString));
-		if (SetterFunction && SetterFunction->NumParms >= 1)
-		{
-			PropAndFunction.SetterFunction = SetterFunction;
-		}
-	}
+	PropAndFunction.SetterFunction = FindSetterFunction(Object.GetClass(), PropertyName, PropAndFunction.GetValidProperty());
 
 	RuntimeObjectToFunctionMap.Add(FObjectKey(&Object), PropAndFunction);
 }
