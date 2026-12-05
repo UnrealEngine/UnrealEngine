@@ -1018,8 +1018,11 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 		LayoutHash = (uint32)FastHasher.Finalize().Hash; // note: decimating 64 bit hash to 32 bits to avoid data format changes & API deprecation
 	}
 
-	if (UseCase == EUseCase::UniformBuffer)
+	// Must match the condition for removal in the destructor. Standalone structs can be created and destroyed on any
+	// thread, and the map is not locked.
+	if (GlobalListLink.IsLinked())
 	{
+		check(UseCase == EUseCase::UniformBuffer);
 		GetLayoutHashStructMap().Emplace(LayoutInitializer.GetHash(), this);
 	}
 
