@@ -11,6 +11,7 @@
 #include "SceneTypes.h"
 #include "UObject/NameTypes.h"
 
+class FMaterialEmitter;
 class UMaterialExpression;
 class UObject;
 enum class EMaterialExpressionPrecision : uint8;
@@ -43,6 +44,11 @@ ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, 
 // functions they call, as the layers expression builds those functions without a call expression of its own that would.
 // Call it before the expression graph is built. Off the game thread it runs the update there and waits for it.
 void UpdateMaterialLayerFunctions(const FMaterialModuleParams& Params);
+
+// Compatibility mode: replaces a primitive that a static switch yielding MaterialAttributes passed through from its active
+// branch with the MaterialAttributes value legacy compiles for it, only BaseColor set. For the MaterialAttributes consumers
+// that otherwise read a primitive as every attribute. Leaves any other value unchanged.
+void ApplyStaticSwitchPrimitive(FMaterialEmitter& Em, MIR::FValueRef& InOutValue);
 
 // The shading path a Shading Path Switch selects on ShaderPlatform.
 ERHIShadingPath::Type GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);

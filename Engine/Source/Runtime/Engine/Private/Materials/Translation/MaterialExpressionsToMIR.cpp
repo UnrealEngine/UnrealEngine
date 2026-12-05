@@ -859,7 +859,8 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 			OutputValue = Em.Subscript(OutputValue, EmissiveColorIndex);
 		}
 
-		if (OutputValue->Type.IsDouble())
+		// A MaterialAttributes input has no primitive type to widen, compatibility mode passes the value through below.
+		if (OutputValue->Type.IsDouble() && Type.IsPrimitive())
 		{
 			// Preserve LWC scalar kind when the input value is LWC.
 			Type = Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
@@ -934,6 +935,49 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 	}
 
 	Em.Output(0, OutputValue);
+}
+
+// Compatibility mode: the primitive values that a static switch yielding MaterialAttributes passed through from its active branch.
+struct FStaticSwitchPrimitives
+{
+	TSet<const MIR::FValue*> Values;
+};
+
+// Returns the MaterialAttributes value with only BaseColor set that legacy compiles for a primitive recorded by
+// CompileStaticSwitchActiveBranch, or an invalid value when Value was not recorded.
+// Looks through precision casts, which the switch output and function outputs wrap around the recorded value.
+static FValueRef MakeStaticSwitchPrimitiveMaterialAttributes(FMaterialEmitter& Em, FValueRef Value)
+{
+	const FStaticSwitchPrimitives* StaticSwitchPrimitives = Em.BuildUserData().Get<FStaticSwitchPrimitives>();
+	if (!StaticSwitchPrimitives || !Value)
+	{
+		return {};
+	}
+
+	MIR::FValue* RecordedValue = Value;
+	while (const MIR::FPrecisionCast* PrecisionCast = MIR::As<MIR::FPrecisionCast>(RecordedValue))
+	{
+		RecordedValue = PrecisionCast->Arg;
+	}
+	if (!StaticSwitchPrimitives->Values.Contains(RecordedValue))
+	{
+		return {};
+	}
+
+	const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), Value };
+	return Em.Aggregate(Em.GetMaterialAttributesAggregate(), {}, MakeArrayView(&BaseColorAssignment, 1));
+}
+
+void MaterialTranslation::ApplyStaticSwitchPrimitive(FMaterialEmitter& Em, MIR::FValueRef& InOutValue)
+{
+	if (!Em.IsCompatibilityMode())
+	{
+		return;
+	}
+	if (const FValueRef StaticSwitchValue = MakeStaticSwitchPrimitiveMaterialAttributes(Em, InOutValue))
+	{
+		InOutValue = InOutValue.To(StaticSwitchValue);
+	}
 }
 
 void UMaterialExpressionFunctionOutput::Build(FMaterialEmitter& Em)
@@ -1125,13 +1169,13 @@ static FValueRef CompileStaticSwitchActiveBranch(FMaterialEmitter& Em, UMaterial
 		return InActiveValue;
 	}
 
-	// Compatibility profile matches legacy CompileStaticSwitchBranch
-	// When a static switch yields MaterialAttributes but its active branch is a non-MaterialAttributes value, 
-	// the value only sets BaseColor and the other attributes keep their defaults.
-	// Passed through, consumers such as BlendMaterialAttributes would broadcast it to every attribute.
-	// So for example a 0 would mark Displacement as used while legacy and the cached expression data see it as unset.
-	const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), InActiveValue };
-	return Em.Aggregate(Em.GetMaterialAttributesAggregate(), {}, MakeArrayView(&BaseColorAssignment, 1));
+	// Compatibility mode matches legacy CompileStaticSwitchBranch.
+	// When a static switch yields MaterialAttributes but its active branch is a non-MaterialAttributes value, legacy compiles the
+	// attribute defaults for everything but BaseColor while a MaterialAttributes consumer compiles it per attribute.
+	// Broadcast instead, a 0 would mark Displacement as used while legacy and the cached expression data see it as unset.
+	// The value is passed through unchanged and only recorded, BroadcastPrimitiveToMaterialAttributes applies the rule.
+	Em.BuildUserData().GetOrSetNew<FStaticSwitchPrimitives>().Values.Add(InActiveValue);
+	return InActiveValue;
 }
 
 void UMaterialExpressionStaticSwitch::Build(FMaterialEmitter& Em)
@@ -4036,6 +4080,8 @@ void UMaterialExpressionBreakMaterialAttributes::Build(FMaterialEmitter& Em)
 		Input = Input.To(Em.Aggregate(Em.GetMaterialAttributesAggregate()));
 	}
 
+	MaterialTranslation::ApplyStaticSwitchPrimitive(Em, Input);
+
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
 	// Allow on compatibility mode, though this is likely never an intentional setup. Error on strict mode.
 	const bool bBroadcastNonAggregate = Em.IsCompatibilityMode() && Input.IsValid() && !Em.IsMaterialAttributes(Input->Type);
@@ -4150,6 +4196,9 @@ void UMaterialExpressionGetMaterialAttributes::Build(FMaterialEmitter& Em)
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
 	// Allow on compatibility mode, though this is likely never an intentional setup. Error on strict mode.
 	const MIR::FAggregate* MIRMaterialAttributes = Em.GetMaterialAttributesAggregate();
+
+	MaterialTranslation::ApplyStaticSwitchPrimitive(Em, Input);
+
 	const bool bBroadcastNonAggregate = Em.IsCompatibilityMode() && Input.IsValid() && !Em.IsMaterialAttributes(Input->Type);
 
 	FValueRef Prototype;
@@ -4349,6 +4398,13 @@ void UMaterialExpressionSetMaterialAttributes::Build(FMaterialEmitter& Em)
 static FValueRef BroadcastPrimitiveToMaterialAttributes(FMaterialEmitter& Em, FValueRef Value)
 {
 	const MIR::FAggregate* MaterialAttributes = Em.GetMaterialAttributesAggregate();
+
+	// A primitive passed through by a static switch yielding MaterialAttributes only sets BaseColor, see CompileStaticSwitchActiveBranch.
+	if (const FValueRef StaticSwitchValue = MakeStaticSwitchPrimitiveMaterialAttributes(Em, Value))
+	{
+		return StaticSwitchValue;
+	}
+
 	MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
 	for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
 	{

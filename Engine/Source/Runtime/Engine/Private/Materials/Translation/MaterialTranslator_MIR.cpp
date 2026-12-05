@@ -706,6 +706,13 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			MaterialAttributesValue = T.DefaultMaterialAggregate;
 		}
 
+		// Compatibility mode: a primitive passed through by a static switch yielding MaterialAttributes only sets BaseColor.
+		{
+			MIR::FValueRef MaterialAttributesRef{ MaterialAttributesValue };
+			MaterialTranslation::ApplyStaticSwitchPrimitive(T.Emitter, MaterialAttributesRef);
+			MaterialAttributesValue = MaterialAttributesRef;
+		}
+
 		// Make sure a valid value is present and it is of the correct type. A poison-typed value
 		// carries its own deferred error, which reports when the root is analyzed: do not pile a
 		// misleading type-mismatch diagnostic on top of it.

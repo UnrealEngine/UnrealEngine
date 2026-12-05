@@ -23,6 +23,7 @@
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/Utility.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRTypes.h"
@@ -1283,6 +1284,9 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(FMaterialEmitt
 	{
 		AttrValue = Em.DefaultMaterialAttributes();
 	}
+
+	// Compatibility mode: a primitive passed through by a static switch yielding MaterialAttributes only sets BaseColor.
+	MaterialTranslation::ApplyStaticSwitchPrimitive(Em, AttrValue);
 
 	AttrValue = Em.CheckIsAggregate(AttrValue, Em.GetMaterialAttributesAggregate());
 	UE_MIR_CHECK(Em, AttrValue);
