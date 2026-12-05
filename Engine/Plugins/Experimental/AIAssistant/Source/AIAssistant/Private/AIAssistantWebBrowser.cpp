@@ -28,6 +28,9 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantExternalAgentMode.h"
+#include "AIAssistantHostAccessToken.h"
+#include "AIAssistantHostAccessTokenUrl.h"
+#include "AIAssistantHostSignIn.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantMessages.h"
 
@@ -269,7 +272,9 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	}
 
 	ResetPageLoadTimer();
-	
+
+	WebBrowserWindow->OnBeforeResourceLoad().BindSP(this, &SAIAssistantWebBrowser::HandleBeforeResourceLoad);
+
 	// Web Browser.
 	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
 #if UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
@@ -416,7 +421,61 @@ void SAIAssistantWebBrowser::LoadMainUrl()
 {
 	// With the bridge, load the page that the navigation policy was built for.
 	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
-	LoadUrl(BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
+	FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->Load()->MainUrl;
+
+	const uint32 LoadGeneration = ++MainUrlLoadGeneration;
+	if (HostServices.HostAccessToken.IsValid() && HostServices.HostSignIn.IsValid() && HostServices.HostSignIn->IsSignedIn())
+	{
+		// Shows the page as loading while it waits. The host answers with no token when it cannot make one, and the
+		// page then loads without it.
+		PageLoadState = EPageLoadState::Loading;
+		HostServices.HostAccessToken->RequestToken(
+			[WeakThis = TWeakPtr<SAIAssistantWebBrowser>(StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared())),
+			LoadGeneration, MainUrl = MoveTemp(MainUrl)](const FString& /*AccessToken*/) -> void
+			{
+				const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin();
+				if (This.IsValid() && This->MainUrlLoadGeneration == LoadGeneration)
+				{
+					This->LoadUrl(MainUrl, EOpenBrowserMode::Embedded);
+				}
+			});
+		return;
+	}
+	LoadUrl(MainUrl, EOpenBrowserMode::Embedded);
+}
+
+void SAIAssistantWebBrowser::HandleBeforeResourceLoad(
+	FString Url,
+	FString /*ResourceType*/,
+	TMap<FString, FString>& AdditionalHeaders,
+	const bool /*bAllowUserCredentials*/)
+{
+	if (!HostServices.HostAccessToken.IsValid())
+	{
+		return;
+	}
+
+	// A released build sends the token only to the service's own host. Its main_url comes from a file the user can
+	// change, so it is trusted only in other builds, which load the assistant from test environments.
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	const FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->GetOrLoad()->MainUrl;
+	if (!IsHostAccessTokenUrl(Url, MainUrl, !UE_BUILD_SHIPPING))
+	{
+		return;
+	}
+
+	// The engine's flag allows credentials on main frame loads only, and the service's requests come from the page.
+	// The engine posts this delegate from CEF's IO thread to its UI thread, which the game thread pumps.
+	const FString AccessToken = HostServices.HostAccessToken->GetToken(); // -BH[threading]
+	if (!AccessToken.IsEmpty())
+	{
+		AdditionalHeaders.Add(TEXT("Authorization"), TEXT("Bearer ") + AccessToken);
+		UE_LOGF(LogAIAssistant, Verbose, "Added the host access token to a request for %ls", *Url);
+	}
+	else
+	{
+		UE_LOGF(LogAIAssistant, Verbose, "No host access token for a request for %ls", *Url);
+	}
 }
 
 bool SAIAssistantWebBrowser::HandleBeforePopup(const FString& Url)

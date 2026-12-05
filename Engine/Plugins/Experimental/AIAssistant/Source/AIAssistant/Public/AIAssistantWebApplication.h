@@ -301,7 +301,12 @@ namespace UE::AIAssistant
 
 		// Send the host's sign-in state to the frontend and make sure the frontend can ask the
 		// host to sign in. Does nothing when the host does not own the user's sign-in.
+		// While the host is signed in and holds no access token, the state is sent once the host
+		// has answered a request for one.
 		void UpdateHostSignIn();
+
+		// Send the host's sign-in state as it is now. See UpdateHostSignIn().
+		void SendHostSignInState();
 
 		// Register for sign-in requests from the frontend, unless registered or registering.
 		void RegisterForHostSignInRequests();

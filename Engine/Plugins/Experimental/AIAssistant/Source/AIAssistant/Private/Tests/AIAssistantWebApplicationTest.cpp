@@ -29,6 +29,7 @@
 #include "AIAssistantAgentProcessDelegate.h"
 #include "AIAssistantAgentProcessHost.h"
 #include "AIAssistantConfig.h"
+#include "AIAssistantHostAccessToken.h"
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantMessages.h"
 #include "AIAssistantToolCallToolset.h"
@@ -39,7 +40,6 @@
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
 #include "Tests/AIAssistantAgentProcessDelegateAccessor.h"
 #include "Tests/AIAssistantFakeAgentProcess.h"
-#include "Tests/AIAssistantFakeHostAccessToken.h"
 #include "Tests/AIAssistantFakeHostSignIn.h"
 #include "Tests/AIAssistantFakeToolset.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
@@ -6872,6 +6872,47 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		return HostServices;
 	}
 
+	// A host access token that holds no token and answers a request only when the test says so.
+	class FWaitingHostAccessToken : public IHostAccessToken
+	{
+	public:
+		// Answer the requests still waiting with no token, as a host that cannot make one does.
+		void AnswerRequests()
+		{
+			TArray<TFunction<void(const FString& AccessToken)>> AnsweredRequests = MoveTemp(Requests);
+			Requests.Reset();
+			for (const TFunction<void(const FString& AccessToken)>& Request : AnsweredRequests)
+			{
+				Request(FString());
+			}
+		}
+
+		//~ Begin IHostAccessToken interface
+		virtual void RequestToken(TFunction<void(const FString& AccessToken)> Callback) override
+		{
+			Requests.Add(MoveTemp(Callback));
+		}
+
+		virtual FString GetToken() const override
+		{
+			return FString();
+		}
+
+		virtual void Invalidate() override
+		{
+		}
+
+		virtual FSimpleMulticastDelegate& OnChanged() override
+		{
+			return ChangedDelegate;
+		}
+		//~ End IHostAccessToken interface
+
+	private:
+		TArray<TFunction<void(const FString& AccessToken)>> Requests;
+		FSimpleMulticastDelegate ChangedDelegate;
+	};
+
 	// Complete the page's registration for host sign-in requests with a handle, returning the
 	// callback's handler ID, or an empty string if the page did not register exactly once.
 	static FString CompleteHostSignInRequestRegistration(
@@ -6974,6 +7015,34 @@ void FAIAssistantToolCallToolsetSpec::Define()
 			TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
 			WebApi->RemoveAsyncFunctions(TEXT("setHostSignInState"));
 			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
+			TestTrue(
+				TEXT("StatePushed"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setHostSignInState"),
+					TEXT(R"json({"isSignedIn":true,"canSignIn":false})json")).IsValid());
+		});
+
+		It(TEXT("holds a sign-in back from the frontend until the host answers a request for its access token"), [this]
+		{
+			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
+			TSharedRef<FWaitingHostAccessToken> HostAccessToken = MakeShared<FWaitingHostAccessToken>();
+			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
+			HostServices.HostAccessToken = HostAccessToken;
+			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+
+			TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			WebApi->RemoveAsyncFunctions(TEXT("setHostSignInState"));
+			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
+			TestEqual(
+				TEXT("StatePushesBeforeAnswer"),
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setHostSignInState")).Num(), 0);
+
+			HostAccessToken->AnswerRequests();
 			TestTrue(
 				TEXT("StatePushed"),
 				WebApi->TestExpectAsyncFunctionCall(
@@ -7089,25 +7158,6 @@ void FAIAssistantToolCallToolsetSpec::Define()
 				WebApi->TestExpectAsyncFunctionCall(
 					*this, nullptr, TEXT("setHostSignInState"),
 					TEXT(R"json({"isSignedIn":false,"canSignIn":false})json")).IsValid());
-		});
-
-		It(TEXT("requests a host access token for a signed-in host"), [this]
-		{
-			TSharedRef<FFakeHostSignIn> HostSignIn = MakeShared<FFakeHostSignIn>();
-			HostSignIn->SetState(FFakeHostSignIn::EState::SignedOut);
-			TSharedRef<FFakeHostAccessToken> HostAccessToken = MakeShared<FFakeHostAccessToken>();
-			FWebHostServices HostServices = MakeHostSignInServices(HostSignIn);
-			HostServices.HostAccessToken = HostAccessToken;
-			FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
-			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
-			{
-				return;
-			}
-			TestEqual(TEXT("RequestTokenCountSignedOut"), HostAccessToken->RequestTokenCount, 0);
-
-			HostSignIn->SetState(FFakeHostSignIn::EState::SignedIn);
-
-			TestEqual(TEXT("RequestTokenCountSignedIn"), HostAccessToken->RequestTokenCount, 1);
 		});
 
 		It(TEXT("stops following the host's sign-in when destroyed"), [this]

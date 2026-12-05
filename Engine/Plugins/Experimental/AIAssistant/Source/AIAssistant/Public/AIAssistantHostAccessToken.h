@@ -26,6 +26,10 @@ namespace UE::AIAssistant
 		// returns, with the token, or with an empty string when the host cannot make one.
 		virtual void RequestToken(TFunction<void(const FString& AccessToken)> Callback) = 0;
 
+		// The token held now, or an empty string when none is held or the one held is about to
+		// expire. Never waits and never makes a token, for a caller that cannot wait for one.
+		virtual FString GetToken() const = 0;
+
 		// Drop the token held now, so the next request makes a new one. For a consumer whose
 		// token the service refused.
 		virtual void Invalidate() = 0;

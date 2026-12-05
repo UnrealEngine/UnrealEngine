@@ -6,6 +6,7 @@
 
 #include "Async/RecursiveMutex.h"
 #include "Async/Future.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Ticker.h"
 #include "Misc/Optional.h"
@@ -239,8 +240,16 @@ private:
 	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplicationForTesting(TFunction<TSharedPtr<UE::AIAssistant::FWebApi>()>&& WebApiFactory);
 #endif
 
-	// Load the main page.
+	// Load the main page. While the host is signed in, the load starts once the host has answered a request for its
+	// access token, so the page's first requests to the assistant service can carry it.
 	void LoadMainUrl();
+
+	// Adds the host's access token to a request for the assistant service's editor API. The page never sees the token.
+	void HandleBeforeResourceLoad(
+		FString Url,
+		FString ResourceType,
+		TMap<FString, FString>& AdditionalHeaders,
+		const bool bAllowUserCredentials);
 
 	// Handle a page load error. A timeout is the expected outcome while the page is unavailable,
 	// such as a redirect to a login page that loads but never reports ready, so it is logged at
@@ -374,4 +383,7 @@ private:
 
 	// Page load state.
 	std::atomic<EPageLoadState> PageLoadState = EPageLoadState::NotLoaded;
+
+	// Counts LoadMainUrl() calls, so a load that waited for the host's access token is dropped when a later one replaced it.
+	uint32 MainUrlLoadGeneration = 0;
 };

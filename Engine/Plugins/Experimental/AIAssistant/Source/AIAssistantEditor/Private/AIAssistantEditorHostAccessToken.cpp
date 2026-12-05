@@ -42,6 +42,18 @@ namespace UE::AIAssistant
 		// A token this close to its expiry is not handed out, so the consumer has time to use it.
 		constexpr double ExpiryMarginSeconds = 5.0 * 60.0;
 
+		// MintIfNeeded() replaces a token this close to its expiry. Longer than
+		// ExpiryMarginSeconds, so the new token arrives while the old one is still handed out.
+		constexpr double RenewMarginSeconds = 10.0 * 60.0;
+
+		// How often MintIfNeeded() runs once MintWhenSignedIn() was called. Also the delay before
+		// a failed mint is tried again.
+		constexpr float MintCheckIntervalSeconds = 60.0f;
+
+		// MintIfNeeded() starts no mint after this many failed in a row, so a fault that lasts
+		// does not send a request each minute from every signed-in editor.
+		constexpr int32 MaxConsecutiveMintFailures = 3;
+
 		constexpr float RedeemTimeoutSeconds = 30.0f;
 
 		// The client's secret, from its data asset, or empty when the build has no such asset, in
@@ -212,6 +224,10 @@ namespace UE::AIAssistant
 	FEditorHostAccessToken::~FEditorHostAccessToken()
 	{
 		HostSignIn->OnChanged().Remove(HostSignInChangedHandle);
+		if (MintTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(MintTickerHandle);
+		}
 
 		// Each request is answered once, and no mint can answer these now.
 		AnswerPendingRequests(FString());
@@ -221,17 +237,51 @@ namespace UE::AIAssistant
 	{
 		check(IsInGameThread());
 		bMintWhenSignedIn = true;
-		OnHostSignInChanged();
+		if (!MintTickerHandle.IsValid())
+		{
+			MintTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				TEXT("AI assistant host access token"),
+				EditorHostAccessTokenPrivate::MintCheckIntervalSeconds,
+				[WeakThis = AsWeak()](float /*DeltaTime*/) -> bool
+				{
+					const TSharedPtr<FEditorHostAccessToken> This = WeakThis.Pin();
+					if (This.IsValid())
+					{
+						This->MintIfNeeded();
+					}
+					return This.IsValid();
+				});
+		}
+		MintIfNeeded();
+	}
+
+	void FEditorHostAccessToken::MintIfNeeded()
+	{
+		check(IsInGameThread());
+		UpdateSignInState();
+
+		const bool bExpiresSoon =
+			FPlatformTime::Seconds() >= CachedTokenExpirySeconds - EditorHostAccessTokenPrivate::RenewMarginSeconds;
+		const bool bGaveUp = ConsecutiveMintFailures >= EditorHostAccessTokenPrivate::MaxConsecutiveMintFailures;
+		if (bIsSignedIn && !bMinting && !bGaveUp && (CachedToken.IsEmpty() || bExpiresSoon))
+		{
+			StartMint();
+		}
 	}
 
 	void FEditorHostAccessToken::OnHostSignInChanged()
 	{
 		UpdateSignInState();
-		if (bMintWhenSignedIn && bIsSignedIn)
+		if (bMintWhenSignedIn)
 		{
-			// Nothing waits for this token: it stays held for the next request.
-			RequestToken([](const FString& /*AccessToken*/) -> void {});
+			MintIfNeeded();
 		}
+	}
+
+	FString FEditorHostAccessToken::GetToken() const
+	{
+		check(IsInGameThread());
+		return !CachedToken.IsEmpty() && !IsTokenExpired() ? CachedToken : FString();
 	}
 
 	void FEditorHostAccessToken::RequestToken(TFunction<void(const FString& AccessToken)> Callback)
@@ -304,6 +354,7 @@ namespace UE::AIAssistant
 	{
 		++Generation;
 		LastLoggedReason = ENoTokenReason::None;
+		ConsecutiveMintFailures = 0;
 
 		const bool bHadToken = !CachedToken.IsEmpty();
 		if (bHadToken)
@@ -333,7 +384,7 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Log, "No host access token: the host has no account to sign in with");
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -343,7 +394,7 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Log, "No host access token: the host is signed out");
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -356,7 +407,7 @@ namespace UE::AIAssistant
 					LogAIAssistant, Log, "No host access token: no client secret in the data asset %ls",
 					HostAccessTokenClientAssetPath);
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -368,7 +419,7 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Warning, "No host access token: could not make a PKCE verifier and challenge");
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -398,7 +449,7 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Warning, "No host access token: the host made no exchange code");
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -440,7 +491,7 @@ namespace UE::AIAssistant
 					"No host access token: redeeming the exchange code failed with HTTP %d, %ls",
 					StatusCode, *DescribeRedeemError(Body));
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
@@ -452,13 +503,14 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(LogAIAssistant, Warning, "No host access token: %ls", Problem);
 			}
-			AnswerPendingRequests(FString());
+			EndFailedMint();
 			return;
 		}
 
 		CachedToken = Token->AccessToken;
 		CachedTokenExpirySeconds = FPlatformTime::Seconds() + Token->ExpiresInSeconds;
 		LastLoggedReason = ENoTokenReason::None;
+		ConsecutiveMintFailures = 0;
 		UE_LOGF(
 			LogAIAssistant, Log, "Host access token made, expiring in %d seconds",
 			static_cast<int32>(Token->ExpiresInSeconds));
@@ -483,6 +535,19 @@ namespace UE::AIAssistant
 		}
 		LastLoggedReason = Reason;
 		return true;
+	}
+
+	void FEditorHostAccessToken::EndFailedMint()
+	{
+		++ConsecutiveMintFailures;
+		if (ConsecutiveMintFailures == EditorHostAccessTokenPrivate::MaxConsecutiveMintFailures)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"No host access token after %d attempts in a row: the next one waits for a request or a change of the host's sign-in",
+				ConsecutiveMintFailures);
+		}
+		AnswerPendingRequests(FString());
 	}
 
 	void FEditorHostAccessToken::AnswerPendingRequests(const FString& InAccessToken)

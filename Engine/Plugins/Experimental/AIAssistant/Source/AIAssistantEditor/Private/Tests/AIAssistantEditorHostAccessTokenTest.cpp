@@ -20,6 +20,7 @@
 #include "AIAssistantEditorHostAccessTokenClient.h"
 #include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantEditorPkce.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -79,6 +80,12 @@ namespace UE::AIAssistant::EditorHostAccessTokenTest::Private
 		// Answer the oldest exchange code request still waiting, as the host does later.
 		void CompleteCodeRequest(const FString& ExchangeCode)
 		{
+			// Logged and not asserted: an assert would end the whole test run.
+			if (CodeCallbacks.IsEmpty())
+			{
+				UE_LOGF(LogAIAssistant, Error, "No exchange code request is waiting");
+				return;
+			}
 			TFunction<void(const FString&)> Callback = MoveTemp(CodeCallbacks[0]);
 			CodeCallbacks.RemoveAt(0);
 			Callback(ExchangeCode);
@@ -140,6 +147,11 @@ namespace UE::AIAssistant::EditorHostAccessTokenTest::Private
 		// Answer the oldest redeem still waiting, as the token service does later.
 		void Complete(int32 StatusCode, const FString& Body)
 		{
+			if (Completions.IsEmpty())
+			{
+				UE_LOGF(LogAIAssistant, Error, "No redeem is waiting");
+				return;
+			}
 			FEditorHostAccessToken::FRedeemComplete OnComplete = MoveTemp(Completions[0]);
 			Completions.RemoveAt(0);
 			OnComplete(StatusCode, Body);
@@ -446,6 +458,106 @@ void FAIAssistantEditorHostAccessTokenTest::Define()
 		Fixture.HostAccessToken->MintWhenSignedIn();
 
 		TestEqual(TEXT("CodeRequests"), Fixture.Account.CodeRequests.Num(), 1);
+	});
+
+	It(TEXT("hands out the token it holds without making one"), [this]
+	{
+		FFixture Fixture;
+		const FString Token = MakeValidToken();
+		TestTrue(TEXT("NoTokenBeforeMint"), Fixture.HostAccessToken->GetToken().IsEmpty());
+		TestEqual(TEXT("CodeRequestsBeforeMint"), Fixture.Account.CodeRequests.Num(), 0);
+
+		Fixture.Request();
+		Fixture.CompleteMint(200, MakeResponse(Token));
+
+		TestTrue(TEXT("Token"), Fixture.HostAccessToken->GetToken().Equals(Token, ESearchCase::CaseSensitive));
+	});
+
+	It(TEXT("hands out no token that is about to expire"), [this]
+	{
+		FFixture Fixture;
+		Fixture.Request();
+
+		// Four minutes left, inside the five the consumer is promised.
+		Fixture.CompleteMint(200, MakeResponse(MakeValidToken(), 240));
+
+		TestTrue(TEXT("NoToken"), Fixture.HostAccessToken->GetToken().IsEmpty());
+	});
+
+	It(TEXT("replaces a token that expires soon, and hands it out until then"), [this]
+	{
+		FFixture Fixture;
+		const FString ExpiringToken = MakeValidToken(1);
+		const FString NewToken = MakeValidToken(2);
+		Fixture.HostAccessToken->MintWhenSignedIn();
+
+		// Eight minutes left: still handed out, but inside the ten in which it is replaced.
+		Fixture.CompleteMint(200, MakeResponse(ExpiringToken, 480));
+		Fixture.HostAccessToken->MintIfNeeded();
+		TestEqual(TEXT("CodeRequests"), Fixture.Account.CodeRequests.Num(), 2);
+		TestTrue(
+			TEXT("ExpiringToken"),
+			Fixture.HostAccessToken->GetToken().Equals(ExpiringToken, ESearchCase::CaseSensitive));
+
+		Fixture.CompleteMint(200, MakeResponse(NewToken));
+		TestTrue(TEXT("NewToken"), Fixture.HostAccessToken->GetToken().Equals(NewToken, ESearchCase::CaseSensitive));
+
+		// The new token has two hours left, so nothing more is made.
+		Fixture.HostAccessToken->MintIfNeeded();
+		TestEqual(TEXT("CodeRequestsAfterRenewal"), Fixture.Account.CodeRequests.Num(), 2);
+	});
+
+	It(TEXT("tries again after a mint that failed"), [this]
+	{
+		// Ignored and not counted: a project's automation settings can drop warnings before they are counted.
+		AddExpectedError(TEXT("No host access token"), EAutomationExpectedErrorFlags::Contains, -1);
+		FFixture Fixture;
+		Fixture.HostAccessToken->MintWhenSignedIn();
+		Fixture.CompleteMint(500, FString());
+
+		Fixture.HostAccessToken->MintIfNeeded();
+
+		TestEqual(TEXT("CodeRequests"), Fixture.Account.CodeRequests.Num(), 2);
+	});
+
+	It(TEXT("stops trying on its own after three mints in a row failed"), [this]
+	{
+		AddExpectedError(TEXT("No host access token"), EAutomationExpectedErrorFlags::Contains, -1);
+		FFixture Fixture;
+		Fixture.HostAccessToken->MintWhenSignedIn();
+		Fixture.CompleteMint(500, FString());
+		Fixture.HostAccessToken->MintIfNeeded();
+		Fixture.CompleteMint(500, FString());
+		Fixture.HostAccessToken->MintIfNeeded();
+		Fixture.CompleteMint(500, FString());
+		TestEqual(TEXT("CodeRequests"), Fixture.Account.CodeRequests.Num(), 3);
+
+		Fixture.HostAccessToken->MintIfNeeded();
+		TestEqual(TEXT("CodeRequestsAfterThreeFailures"), Fixture.Account.CodeRequests.Num(), 3);
+
+		// A request still makes one, and a token it gets starts the count again.
+		Fixture.Request();
+		TestEqual(TEXT("CodeRequestsAfterRequest"), Fixture.Account.CodeRequests.Num(), 4);
+		Fixture.CompleteMint(200, MakeResponse(MakeValidToken(), 480));
+		Fixture.HostAccessToken->MintIfNeeded();
+		TestEqual(TEXT("CodeRequestsAfterToken"), Fixture.Account.CodeRequests.Num(), 5);
+	});
+
+	It(TEXT("tries on its own again after the host signs in again"), [this]
+	{
+		AddExpectedError(TEXT("No host access token"), EAutomationExpectedErrorFlags::Contains, -1);
+		FFixture Fixture;
+		Fixture.HostAccessToken->MintWhenSignedIn();
+		Fixture.CompleteMint(500, FString());
+		Fixture.HostAccessToken->MintIfNeeded();
+		Fixture.CompleteMint(500, FString());
+		Fixture.HostAccessToken->MintIfNeeded();
+		Fixture.CompleteMint(500, FString());
+
+		Fixture.Account.SetSignedIn(false);
+		Fixture.Account.SetSignedIn(true);
+
+		TestEqual(TEXT("CodeRequests"), Fixture.Account.CodeRequests.Num(), 4);
 	});
 
 	It(TEXT("makes no token when the host makes no exchange code"), [this]

@@ -2179,6 +2179,34 @@ namespace UE::AIAssistant
 			return;
 		}
 
+		// A page that hears of a sign-in can ask the assistant service for the user at once, and
+		// that request carries the host's access token, which the host may still be making.
+		IHostAccessToken* HostAccessToken = HostServices.HostAccessToken.Get();
+		if (HostSignIn->IsSignedIn() && HostAccessToken && HostAccessToken->GetToken().IsEmpty())
+		{
+			HostAccessToken->RequestToken(
+				[WeakThis = SharedThis(this).ToWeakPtr()](const FString& /*AccessToken*/) -> void
+				{
+					// Sent without a token too: the host answers with none when it cannot make one.
+					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+					{
+						UE::TUniqueLock StateLock(This->StateMutex);
+						This->SendHostSignInState();
+					}
+				});
+			return;
+		}
+		SendHostSignInState();
+	}
+
+	void FWebApplication::SendHostSignInState()
+	{
+		const IHostSignIn* HostSignIn = GetHostSignIn();
+		if (!HostSignIn)
+		{
+			return;
+		}
+
 		FHostSignInState State;
 		State.bIsSignedIn = HostSignIn->IsSignedIn();
 		State.bCanSignIn = HostSignIn->CanSignIn();
@@ -2206,19 +2234,6 @@ namespace UE::AIAssistant
 		if (bPageAvailable)
 		{
 			RegisterForHostSignInRequests();
-		}
-
-		// Nothing uses the token yet, so this only shows that the host can make one.
-		if (bPageAvailable && State.bIsSignedIn && HostServices.HostAccessToken)
-		{
-			HostServices.HostAccessToken->RequestToken(
-				[](const FString& AccessToken) -> void
-				{
-					if (!AccessToken.IsEmpty())
-					{
-						UE_LOGF(LogAIAssistant, Log, "Host access token ready");
-					}
-				});
 		}
 	}
 

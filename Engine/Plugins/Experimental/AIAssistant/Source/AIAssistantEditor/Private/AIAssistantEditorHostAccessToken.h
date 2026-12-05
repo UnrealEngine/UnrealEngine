@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
@@ -23,7 +24,8 @@ namespace UE::AIAssistant
 	// FEditorHostSignIn it is given.
 	//
 	// The token is held in memory only, until shortly before it expires or the host's sign-in
-	// changes. Nothing renews it: the next request after that makes a new one.
+	// changes. The next request after that makes a new one, unless MintWhenSignedIn() was
+	// called, which keeps a token held while the host is signed in.
 	//
 	// Create with MakeShared: requests in flight hold a weak pointer to this object.
 	class FEditorHostAccessToken : public IHostAccessToken, public TSharedFromThis<FEditorHostAccessToken>
@@ -49,13 +51,20 @@ namespace UE::AIAssistant
 
 		virtual ~FEditorHostAccessToken() override;
 
-		// Make a token as soon as the host is signed in, now and each time its sign-in changes
-		// while it holds none, so that one is ready before anything asks for it. A token that
-		// expires is still only replaced by the next request.
+		// Keep a token held while the host is signed in, so that one is ready before anything
+		// asks for it: calls MintIfNeeded() now, each time the host's sign-in changes, and on a
+		// timer.
 		void MintWhenSignedIn();
+
+		// Start a mint if the host is signed in and no token is held, or the one held expires
+		// soon. A token that expires soon is still handed out until the new one replaces it.
+		// Starts none after three mints in a row failed, until a request makes a token or the
+		// host's sign-in changes.
+		void MintIfNeeded();
 
 		//~ Begin IHostAccessToken interface
 		virtual void RequestToken(TFunction<void(const FString& AccessToken)> Callback) override;
+		virtual FString GetToken() const override;
 		virtual void Invalidate() override;
 		virtual FSimpleMulticastDelegate& OnChanged() override;
 		//~ End IHostAccessToken interface
@@ -90,6 +99,9 @@ namespace UE::AIAssistant
 		// Whether to log Reason, which is when it differs from the last one logged.
 		bool ShouldLog(ENoTokenReason Reason);
 
+		// End the mint in flight without a token, counting the failure.
+		void EndFailedMint();
+
 		// End the mint in flight, answering the requests that waited for it.
 		void AnswerPendingRequests(const FString& AccessToken);
 
@@ -105,12 +117,16 @@ namespace UE::AIAssistant
 		const IEditorAccount* LastAccount = nullptr;
 		bool bIsSignedIn = false;
 		bool bMintWhenSignedIn = false;
+		// Calls MintIfNeeded() once MintWhenSignedIn() was called.
+		FTSTicker::FDelegateHandle MintTickerHandle;
 
 		// Increases each time what a mint in flight would make stops being wanted: the host's
 		// sign-in changed or Invalidate() was called. A mint that completes in a later generation
 		// than it started in is discarded.
 		uint32 Generation = 0;
 		bool bMinting = false;
+		// Mints that failed since the last one that made a token, or since the host's sign-in changed.
+		int32 ConsecutiveMintFailures = 0;
 		TArray<TFunction<void(const FString& AccessToken)>> PendingRequests;
 
 		FString CachedToken;
