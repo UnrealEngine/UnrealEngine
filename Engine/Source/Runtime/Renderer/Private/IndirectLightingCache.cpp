@@ -25,6 +25,12 @@
 #include "RenderTargetPool.h"
 #include "CapsuleShadowRendering.h"
 
+#define VOLUME_LIGHTING_SAMPLES_SHOW_FLAGS(Flag, FixedFlag) \
+	/** Visualize volume lighting samples used for GI on dynamic objects */ \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VolumeLightingSamplesSF", "Volume Lighting Samples"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVolumeLightingSamplesShowFlags, VolumeLightingSamples, SFG_Visualize, VOLUME_LIGHTING_SAMPLES_SHOW_FLAGS)
+
 /** 
  * Primitive bounds size will be rounded up to the next value of Pow(BoundSizeRoundUpBase, N) and N is an integer. 
  * This provides some stability as bounds get larger and smaller, although by adding some waste.
@@ -558,7 +564,7 @@ void FIndirectLightingCache::FinalizeUpdateInternal_RenderThread(FRHICommandList
 		}
 	}	
 
-	if (GCacheDrawLightingSamples || Renderer.ViewFamily.EngineShowFlags.VolumeLightingSamples || GCacheDrawDirectionalShadowing)
+	if (GCacheDrawLightingSamples || Renderer.ViewFamily.EngineShowFlags.As<FVolumeLightingSamplesShowFlags>().Enabled || GCacheDrawDirectionalShadowing)
 	{
 		FViewElementPDI DebugPDI(&Renderer.Views[0], nullptr, &Renderer.Views[0].DynamicPrimitiveCollector);
 

@@ -17,6 +17,7 @@
 #include "SceneViewState.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "VelocityRendering.h"
+#include "Lumen/LumenShowFlags.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(
@@ -264,7 +265,7 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyMaxSecondaryHitEvent
 
 bool LumenReflections::UseScreenTraces(const FViewInfo& View)
 {
-	return GLumenReflectionScreenTraces != 0 && View.Family->EngineShowFlags.LumenScreenTraces && View.FinalPostProcessSettings.LumenReflectionsScreenTraces;
+	return GLumenReflectionScreenTraces != 0 && View.Family->EngineShowFlags.As<FLumenShowFlags>().ScreenTraces && View.FinalPostProcessSettings.LumenReflectionsScreenTraces;
 }
 
 bool LumenReflections::ScreenTracesIncludeTranslucencyDepth()
@@ -800,7 +801,7 @@ class FReflectionTraceVoxelsCS : public FGlobalShader
 	{
 		// If derived from engine show flags then precache request is optional if not set because debug modes may allow those permutations to be used
 		FEngineShowFlags EngineShowFlags(ESFIM_Game);
-		const bool bScreenTraces = GLumenReflectionScreenTraces != 0 && EngineShowFlags.LumenScreenTraces;
+		const bool bScreenTraces = GLumenReflectionScreenTraces != 0 && EngineShowFlags.As<FLumenShowFlags>().ScreenTraces;
 		const bool bSampleSceneColorAtHit = (GLumenReflectionsSampleSceneColorAtHit != 0 && bScreenTraces) || GLumenReflectionsSampleSceneColorAtHit == 2;
 		const bool bDistantScreenTraces = GLumenReflectionsDistantScreenTraces != 0 && bScreenTraces;
 

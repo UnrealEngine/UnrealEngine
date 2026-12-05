@@ -21,6 +21,7 @@
 #include "Lumen/LumenSceneRenderer.h"
 #include "LogRenderer.h"
 #include "LumenDefinitions.h"
+#include "Lumen/LumenShowFlags.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -386,7 +387,7 @@ namespace LumenScreenProbeGather
 
 	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity)
 	{
-		return GLumenShortRangeAmbientOcclusion != 0 && ShowFlags.LumenShortRangeAmbientOcclusion && GLumenScreenProbeGatherReferenceMode == 0 && LumenAmbientOcclusionIntensity > 0.0f;
+		return GLumenShortRangeAmbientOcclusion != 0 && ShowFlags.As<FLumenShowFlags>().ShortRangeAmbientOcclusion && GLumenScreenProbeGatherReferenceMode == 0 && LumenAmbientOcclusionIntensity > 0.0f;
 	}
 
 	uint32 GetRequestedIntegrateDownsampleFactor()

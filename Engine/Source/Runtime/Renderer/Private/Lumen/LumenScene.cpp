@@ -68,6 +68,7 @@
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "SceneViewState.h"
 #include "LogRenderer.h"
+#include "Lumen/LumenShowFlags.h"
 
 int32 GLumenSceneGlobalDFResolution = 252;
 FAutoConsoleVariableRef CVarLumenSceneGlobalDFResolution(
@@ -138,7 +139,7 @@ namespace Lumen
 	bool UseFarField(const FSceneViewFamily& ViewFamily)
 	{
 		return CVarLumenFarField.GetValueOnRenderThread() != 0 
-			&& ViewFamily.EngineShowFlags.LumenFarFieldTraces;
+			&& ViewFamily.EngineShowFlags.As<FLumenShowFlags>().FarFieldTraces;
 	}
 
 	bool UseFarFieldOcclusionOnly()

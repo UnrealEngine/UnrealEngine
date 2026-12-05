@@ -24,6 +24,11 @@
 #include "DynamicPrimitiveDrawing.h"
 #endif
 
+#define DISTANT_VIRTUAL_SHADOW_MAP_LIGHTS_SHOW_FLAGS(Flag, FixedFlag) \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "DebugDrawDistantVirtualSMLightsSF", "Debug Draw Distant VSM Lights"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FDistantVirtualShadowMapLightsShowFlags, DebugDrawDistantVirtualSMLights, SFG_Advanced, DISTANT_VIRTUAL_SHADOW_MAP_LIGHTS_SHOW_FLAGS)
+
 CSV_DECLARE_CATEGORY_EXTERN(VSM);
 
 extern TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming;
@@ -854,7 +859,7 @@ void FShadowSceneRenderer::DispatchVirtualShadowMapViewAndCullingSetup(FRDGBuild
 void FShadowSceneRenderer::PostSetupDebugRender()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if ((ViewFamily->EngineShowFlags.DebugDrawDistantVirtualSMLights) && VirtualShadowMapArray.IsEnabled())
+	if ((ViewFamily->EngineShowFlags.As<FDistantVirtualShadowMapLightsShowFlags>().Enabled) && VirtualShadowMapArray.IsEnabled())
 	{
 		int32 NumFullyCached = 0;
 		int32 NumDistant = 0;

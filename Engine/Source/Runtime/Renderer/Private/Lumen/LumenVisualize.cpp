@@ -25,6 +25,7 @@
 #include "Lumen/LumenSceneRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "UnrealEngine.h"
+#include "Lumen/LumenShowFlags.h"
 
 // Must be in sync with VISUALIZE_MODE_* in LumenVisualize.h
 int32 GLumenVisualize = 0;
@@ -771,7 +772,7 @@ void SetupVisualizeParameters(
 
 	// FLumenVisualizeSceneSoftwareRayTracingParameters
 	{
-		bool bTraceMeshSDF = GVisualizeLumenSceneTraceMeshSDFs != 0 && View.Family->EngineShowFlags.LumenDetailTraces;
+		bool bTraceMeshSDF = GVisualizeLumenSceneTraceMeshSDFs != 0 && View.Family->EngineShowFlags.As<FLumenShowFlags>().DetailTraces;
 		if (!bTraceMeshSDF)
 		{
 			MaxMeshSDFTraceDistance = 0.0f;

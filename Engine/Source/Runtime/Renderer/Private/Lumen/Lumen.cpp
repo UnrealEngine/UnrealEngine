@@ -16,6 +16,9 @@
 #include "Substrate/Substrate.h"
 #include "Quantization.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
+#include "Lumen/LumenShowFlags.h"
+
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FLumenShowFlags, Lumen, SFG_Lumen, LUMEN_SHOW_FLAGS)
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),

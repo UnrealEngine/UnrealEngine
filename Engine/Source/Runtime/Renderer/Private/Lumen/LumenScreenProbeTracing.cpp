@@ -10,6 +10,7 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "HairStrands/HairStrandsData.h"
+#include "Lumen/LumenShowFlags.h"
 
 int32 GLumenScreenProbeGatherScreenTraces = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherScreenTraces(
@@ -725,7 +726,7 @@ void TraceScreenProbes(
 	const bool bTraceScreen = View.PrevViewInfo.ScreenSpaceRayTracingInput.IsValid()
 		&& GLumenScreenProbeGatherScreenTraces != 0
 		&& GLumenVisualizeIndirectDiffuse == 0
-		&& View.Family->EngineShowFlags.LumenScreenTraces
+		&& View.Family->EngineShowFlags.As<FLumenShowFlags>().ScreenTraces
 		&& View.FinalPostProcessSettings.LumenFinalGatherScreenTraces;
 
 	if (bTraceScreen)

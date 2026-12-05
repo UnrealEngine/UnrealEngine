@@ -28,6 +28,12 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "PrecomputedVolumetricLightmap.h"
 
+#define VISUALIZE_VOLUMETRIC_LIGHTMAP_SHOW_FLAGS(Flag, FixedFlag) \
+	/** Visualize volumetric lightmap used for GI on dynamic objects */ \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeVolumetricLightmapSF", "Volumetric Lightmap"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeVolumetricLightmapShowFlags, VisualizeVolumetricLightmap, SFG_Visualize, VISUALIZE_VOLUMETRIC_LIGHTMAP_SHOW_FLAGS)
+
 float GVolumetricLightmapVisualizationRadiusScale = .01f;
 FAutoConsoleVariableRef CVarVolumetricLightmapVisualizationRadiusScale(
 	TEXT("r.VolumetricLightmap.VisualizationRadiusScale"),
@@ -102,7 +108,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 	const FSceneViewFamily& ViewFamily,
 	const FSceneTextures& SceneTextures) const
 {
-	if (!ViewFamily.EngineShowFlags.VisualizeVolumetricLightmap || !ViewFamily.EngineShowFlags.VolumetricLightmap)
+	if (!ViewFamily.EngineShowFlags.As<FVisualizeVolumetricLightmapShowFlags>().Enabled || !ViewFamily.EngineShowFlags.VolumetricLightmap)
 	{
 		return;
 	}

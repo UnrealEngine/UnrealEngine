@@ -40,6 +40,18 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "LogRenderer.h"
 
+#define MEGA_LIGHTS_SHOW_FLAGS(Flag, FixedFlag) \
+	/** Use screen space traces in MegaLights */ \
+	Flag(ScreenTraces, NSLOCTEXT("UnrealEd", "MegaLightsScreenTracesSF", "Screen Traces")) \
+	/** Use world space traces in MegaLights */ \
+	Flag(WorldSpaceTraces, NSLOCTEXT("UnrealEd", "MegaLightsWorldSpaceTracesSF", "World Space Traces")) \
+	/** Use far field traces in MegaLights */ \
+	Flag(FarFieldTraces, NSLOCTEXT("UnrealEd", "MegaLightsFarFieldTracesSF", "Far Field Traces")) \
+	/** Use strand hair voxel traces in MegaLights */ \
+	Flag(HairVoxelTraces, NSLOCTEXT("UnrealEd", "MegaLightsHairVoxelTracesSF", "Hair Voxel Traces"))
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FMegaLightsShowFlags, MegaLights, SFG_MegaLights, MEGA_LIGHTS_SHOW_FLAGS)
+
 static TAutoConsoleVariable<int32> CVarMegaLightsTraceCompactionThreadGroupSize(
 	TEXT("r.MegaLights.TraceCompaction.ThreadGroupSize"),
 	32,
@@ -407,13 +419,13 @@ namespace MegaLights
 
 	bool UseWorldSpaceTraces(const FEngineShowFlags& EngineShowFlags)
 	{
-		return EngineShowFlags.MegaLightsWorldSpaceTraces
+		return EngineShowFlags.As<FMegaLightsShowFlags>().WorldSpaceTraces
 			&& CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread();
 	}
 
 	bool UseHairVoxelTraces(const FViewInfo& View)
 	{
-		return View.Family->EngineShowFlags.MegaLightsHairVoxelTraces
+		return View.Family->EngineShowFlags.As<FMegaLightsShowFlags>().HairVoxelTraces
 			&& HairStrands::HasViewHairStrandsData(View)
 			&& HairStrands::HasViewHairStrandsVoxelData(View)
 			&& CVarMegaLightsHairVoxelTraces.GetValueOnRenderThread() != 0;
@@ -422,7 +434,7 @@ namespace MegaLights
 	bool UseFarField(const FSceneViewFamily& ViewFamily)
 	{
 		// #ml_todo: check if far field has any instances
-		return ViewFamily.EngineShowFlags.MegaLightsFarFieldTraces 
+		return ViewFamily.EngineShowFlags.As<FMegaLightsShowFlags>().FarFieldTraces 
 			&& UseHardwareRayTracing(ViewFamily) 
 			&& CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread();
 	}
@@ -431,7 +443,7 @@ namespace MegaLights
 	{
 		const bool bValidMaxDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
 
-		if (EngineShowFlags.MegaLightsScreenTraces && bValidMaxDistance)
+		if (EngineShowFlags.As<FMegaLightsShowFlags>().ScreenTraces && bValidMaxDistance)
 		{
 			switch (InputType)
 			{
@@ -447,7 +459,7 @@ namespace MegaLights
 
 	bool UseFirstPersonScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
 	{
-		if (EngineShowFlags.MegaLightsScreenTraces)
+		if (EngineShowFlags.As<FMegaLightsShowFlags>().ScreenTraces)
 		{
 			switch (InputType)
 			{
@@ -463,7 +475,7 @@ namespace MegaLights
 
 	bool UseHairScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
 	{
-		if (EngineShowFlags.MegaLightsScreenTraces)
+		if (EngineShowFlags.As<FMegaLightsShowFlags>().ScreenTraces)
 		{
 			switch (InputType)
 			{

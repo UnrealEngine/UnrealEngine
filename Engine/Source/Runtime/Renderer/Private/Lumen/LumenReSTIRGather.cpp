@@ -21,6 +21,7 @@
 #include "DepthCopy.h"
 #include "SceneViewState.h"
 #include "Lumen/LumenSceneRenderer.h"
+#include "Lumen/LumenShowFlags.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"
@@ -1342,7 +1343,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderReSTIRGather(
 	DenoiserOutputs.Textures[1] = SystemTextures.Black;
 	DenoiserOutputs.Textures[2] = RoughSpecularIndirect;
 
-	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily->EngineShowFlags.LumenShortRangeAmbientOcclusion)
+	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily->EngineShowFlags.As<FLumenShowFlags>().ShortRangeAmbientOcclusion)
 	{
 		float MaxScreenTraceFraction = GLumenReSTIRGatherShortRangeAOMaxScreenTraceFraction;
 		const uint32 DownsampleFactor = LumenShortRangeAO::GetRequestedDownsampleFactor();

@@ -41,6 +41,12 @@
 #include "VariableRateShadingImageManager.h"
 #include "SceneViewState.h"
 
+#define VISUALIZE_SSR_SHOW_FLAGS(Flag, FixedFlag) \
+	/** Visualize screen space reflections, for developer (by default off): */ \
+	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeSSR", "Screen Space Reflections"), .DefaultOn = EShowFlagInitModes::None)
+
+UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeSSRShowFlags, VisualizeSSR, SFG_Visualize, VISUALIZE_SSR_SHOW_FLAGS)
+
 static TAutoConsoleVariable<int32> CVarSSRQuality(
 	TEXT("r.SSR.Quality"),
 	3,
@@ -474,7 +480,7 @@ void GetSSRQualityForView(const FViewInfo& View, ESSRQuality* OutQuality, IScree
 	
 	int32 SSRQualityCVar = FMath::Clamp(CVarSSRQuality.GetValueOnRenderThread(), 0, int32(ESSRQuality::MAX) - 1);
 	
-	if (View.Family->EngineShowFlags.VisualizeSSR)
+	if (View.Family->EngineShowFlags.As<FVisualizeSSRShowFlags>().Enabled)
 	{
 		*OutQuality = ESSRQuality::VisualizeSSR;
 		return;

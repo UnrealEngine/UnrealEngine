@@ -14,6 +14,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "LumenViewState.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "Lumen/LumenShowFlags.h"
 
 extern int32 GLumenSceneGlobalSDFSimpleCoverageBasedExpand;
 
@@ -207,12 +208,12 @@ bool Lumen::UseMeshSDFTracing(const FEngineShowFlags& EngineShowFlags)
 {
 	return GLumenTraceMeshSDFs != 0 
 		&& GLumenAllowTracingMeshSDFs != 0
-		&& EngineShowFlags.LumenDetailTraces;
+		&& EngineShowFlags.As<FLumenShowFlags>().DetailTraces;
 }
 
 bool Lumen::UseGlobalSDFTracing(const FEngineShowFlags& EngineShowFlags)
 {
-	return EngineShowFlags.LumenGlobalTraces;
+	return EngineShowFlags.As<FLumenShowFlags>().GlobalTraces;
 }
 
 bool Lumen::UseGlobalSDFSimpleCoverageBasedExpand()

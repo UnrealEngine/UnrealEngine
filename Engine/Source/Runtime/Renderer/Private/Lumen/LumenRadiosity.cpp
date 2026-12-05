@@ -19,6 +19,7 @@
 #include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 #include "TextureFallbacksRDG.h"
+#include "Lumen/LumenShowFlags.h"
 
 int32 GLumenRadiosity = 1;
 FAutoConsoleVariableRef CVarLumenRadiosity(
@@ -235,7 +236,7 @@ namespace LumenRadiosity
 bool LumenRadiosity::IsEnabled(const FSceneViewFamily& ViewFamily)
 {
 	return GLumenRadiosity != 0
-		&& ViewFamily.EngineShowFlags.LumenSecondaryBounces;
+		&& ViewFamily.EngineShowFlags.As<FLumenShowFlags>().SecondaryBounces;
 }
 
 void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap)

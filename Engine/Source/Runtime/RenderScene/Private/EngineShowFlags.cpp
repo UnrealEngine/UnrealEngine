@@ -552,15 +552,12 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetHighResScreenshotMask(false);
 	SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
 	SetVisualizeLightCulling(false);
-	SetVisualizeVolumetricLightmap(false);
-	SetVolumeLightingSamples(false);
 
 	// we enable it manually on the editor view ports
 	SetSnap(false);
 	SetVisualizeMeshDistanceFields(false);
 	SetVisualizeGlobalDistanceField(false);
 	SetVisualizeDistanceFieldAO(false);
-	SetVisualizeSSR(false);
 	SetVisualizeSSS(false);
 	SetPrimitiveDistanceAccuracy(false);
 	SetMeshUVDensityAccuracy(false);
@@ -583,14 +580,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetVisualizePostProcessStack(false);
 	SetVirtualTexturePrimitives(false);
 	SetVisualizeVolumetricCloudConservativeDensity(false);
-	SetDebugDrawDistantVirtualSMLights(false);
-
-	SetLumenScreenTraces(true);
-	SetLumenDetailTraces(true);
-	SetLumenGlobalTraces(true);
-	SetLumenFarFieldTraces(true);
-	SetLumenSecondaryBounces(true);
-	SetLumenShortRangeAmbientOcclusion(true);
 
 	SetClay(false);
 	SetZebra(false);
