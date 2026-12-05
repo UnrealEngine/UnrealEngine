@@ -794,7 +794,10 @@ namespace UnrealGameSync
 
 		public static async Task<string[]?> TryPrintFileUsingCacheAsync(IPerforceConnection perforce, string depotPath, DirectoryReference cacheFolder, string? digest, ILogger logger, CancellationToken cancellationToken)
 		{
-			if (digest == null)
+			// The cache of a workspace is in its .ugs folder, and writing it would create the folder of a p4x virtual workspace
+			// that isn't mounted, which p4x can't mount on then
+			DirectoryReference? workspaceDir = cacheFolder.ParentDirectory?.ParentDirectory;
+			if (digest == null || (workspaceDir != null && P4X.P4XWorkspace.IsOffline(workspaceDir, null)))
 			{
 				PerforceResponse<PrintRecord<string[]>> printLinesResponse = await perforce.TryPrintLinesAsync(depotPath, cancellationToken);
 				if (printLinesResponse.Succeeded)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ using EpicGames.ProjectStore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync.Lore;
+using UnrealGameSync.P4X;
 
 namespace UnrealGameSync
 {
@@ -620,6 +622,7 @@ namespace UnrealGameSync
 			public SyncActionCounts? SyncActions;
 			public int ChangeNumber;
 			public bool SyncCompleted;
+			public bool SyncedByP4X;
 		}
 
 		/// <summary>
@@ -1015,6 +1018,26 @@ namespace UnrealGameSync
 			}
 		}
 
+		/// <summary>
+		/// Whether the workspace is a p4x virtual workspace that went offline during the update, such as when the p4x service
+		/// stopped after it synced. The steps after the sync (archives, snapshots, project files, builds) write to the workspace
+		/// folder, and creating it again would keep p4x from mounting the workspace on it.
+		/// </summary>
+		/// <param name="project">The project being updated</param>
+		/// <param name="perforceSettings">The Perforce settings of the workspace</param>
+		/// <param name="message">What to show when the workspace is offline, null otherwise</param>
+		/// <returns>True when the workspace is offline, false otherwise</returns>
+		static bool IsP4XOffline(ProjectInfo project, IPerforceSettings perforceSettings, [NotNullWhen(true)] out string? message)
+		{
+			if (P4XWorkspace.IsOffline(project.LocalRootPath, perforceSettings.ClientName))
+			{
+				message = $"{P4XWorkspace.GetOfflineMessage(project.LocalRootPath)} The rest of the update didn't run.";
+				return true;
+			}
+			message = null;
+			return false;
+		}
+
 		public async Task<(WorkspaceUpdateResult, string)> ExecuteAsync(IPerforceSettings perforceSettings, ProjectInfo project, WorkspaceStateWrapper stateMgr, ILogger logger, CancellationToken cancellationToken)
 		{
 			_elapsedTimer.Restart();
@@ -1093,6 +1116,9 @@ namespace UnrealGameSync
 			bool loreMode = LoreWorkspace.IsLoreMode(Context.UserWorkspaceSettings);
 			using IPerforceConnection perforce = await CreateConnectionAsync(loreMode, connectionSettings, logger);
 
+			// A p4x virtual workspace is synced by p4x, never by p4 sync: p4 would download every file and write it through the mount
+			P4XWorkspaceInfo? p4x = loreMode ? null : P4XWorkspace.Find(project.LocalRootPath, perforceSettings.ClientName ?? project.ClientName, logger);
+
 			// The GUI's project comes from the Perforce client's stream, which a Lore stream switch only moves during this sync; the CLI's
 			// already comes from the Lore settings
 			if (loreMode && Context.UserWorkspaceSettings is UserWorkspaceSettings switchedSettings && !String.Equals(LoreWorkspace.GetStreamName(switchedSettings, project.StreamName), project.StreamName, StringComparison.OrdinalIgnoreCase))
@@ -1140,7 +1166,7 @@ namespace UnrealGameSync
 					{
 						logger.LogInformation("Syncing to {Change} on {ServerAndPort} as {UserName}...", Context.ChangeNumber, perforceSettings.ServerAndPort, perforceSettings.UserName);
 
-						syncTelemetryStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName, Backend = loreMode ? "Lore" : "Perforce" });
+						syncTelemetryStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName, Backend = loreMode ? "Lore" : (p4x != null) ? "p4x" : "Perforce" });
 
 						// Make sure we're logged in (Lore mode checks its own login when it reads the mirror)
 						if (!loreMode)
@@ -1424,7 +1450,100 @@ namespace UnrealGameSync
 							});
 						}
 
-						if (loreTransfer == null)
+						// p4x virtual workspace: the p4x service moves the tree the mount shows and sets the have list. Its client view is
+						// the p4x.clientview.txt at its root, which UGS writes from its sync paths and sync filter first.
+						P4XSyncResult? p4xTransfer = null;
+						List<string>? p4xVersionFiles = null;
+						if (p4x != null)
+						{
+							if (p4x.Mount == null || p4x.Executable == null)
+							{
+								return (WorkspaceUpdateResult.FailedToSync, p4x.Problem ?? $"{project.LocalRootPath} is a p4x virtual workspace that can't be synced now.");
+							}
+							if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+							{
+								return (WorkspaceUpdateResult.FailedToSync, "This workspace is a p4x virtual workspace, which p4x syncs whole to a changelist: it can't sync the files of a single changelist. Sync the workspace to the changelist instead.");
+							}
+							if (Context.Options.HasFlag(WorkspaceUpdateOptions.ContentOnly))
+							{
+								return (WorkspaceUpdateResult.FailedToSync, "This workspace is a p4x virtual workspace, which p4x syncs whole to a changelist: it can't sync only content. Sync the workspace instead.");
+							}
+							if (!project.LocalRootPath.Equals(p4x.Mount.Root))
+							{
+								// The client view is relative to the root of the mount, the sync paths to the root of the workspace
+								return (WorkspaceUpdateResult.FailedToSync, $"{project.LocalRootPath} is in the p4x virtual workspace mounted on {p4x.Mount.Root}, but isn't its root: open the workspace at {p4x.Mount.Root} in UGS instead.");
+							}
+							logger.LogInformation("{Root} is the p4x virtual workspace {Id}: p4x syncs it.", p4x.Mount.Root, p4x.Mount.Id);
+
+							// The version files UGS writes itself after the sync (see "Update the version files" below), which p4x mustn't
+							// sync over: UGS takes them out of the have list and writes them, as it does in a Perforce workspace. The project
+							// config is read from the synced files after the sync; the files the workspace has now tell which ones it writes,
+							// and the sync checks that the config it syncs still does.
+							ConfigFile projectConfigFile = Context.ProjectConfigFile ?? await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
+							p4xVersionFiles = GetP4XVersionFiles(project, Context.Options, projectConfigFile);
+							List<string> clientView = P4XClientView.Build(relativeSyncPaths, Context.SyncFilter, p4xVersionFiles);
+							FileReference clientViewFile = FileReference.Combine(p4x.Mount.Root, P4XClientView.FileName);
+							bool customClientView = false;
+							try
+							{
+								switch (P4XClientView.Update(p4x.Mount.Root, clientView))
+								{
+									case P4XClientViewUpdate.Created:
+										logger.LogInformation("Wrote the client view of the sync filter to {File}.", clientViewFile);
+										break;
+									case P4XClientViewUpdate.Changed:
+										logger.LogInformation("The client view of the sync filter changed, because the filter or the categories it uses changed (the project config defines the categories): wrote it to {File}, which p4x applies with this sync, listing the files of the whole view again.", clientViewFile);
+										break;
+									case P4XClientViewUpdate.Unchanged:
+										logger.LogInformation("{File} already has the client view of the sync filter.", clientViewFile);
+										break;
+									default:
+										customClientView = true;
+										logger.LogWarning("{File} is a client view of its own, which UGS didn't write: p4x syncs with it, and UGS's sync filter doesn't apply. Delete the file, or make it start with '{Prefix}', for UGS to write it from the sync filter.", clientViewFile, P4XClientView.GeneratedPrefix);
+										break;
+								}
+							}
+							catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+							{
+								return (WorkspaceUpdateResult.FailedToSync, $"UGS couldn't write the client view of the sync filter to {clientViewFile}: {ex.Message}");
+							}
+
+							// Clear the current sync changelist before the workspace changes, in case we cancel or fail
+							int previousP4XChangeNumber = state.CurrentChangeNumber;
+							state = stateMgr.Modify(x =>
+							{
+								x.CurrentChangeNumber = -1;
+								x.AdditionalChangeNumbers.Clear();
+							});
+
+							trackRecorder?.SetStep(SyncTrackSteps.Syncing);
+							Stopwatch p4xTimer = Stopwatch.StartNew();
+							using (PerfTrace.Phase("p4x_sync"))
+							{
+								p4xTransfer = await P4XSync.RunAsync(p4x.Executable, project.LocalRootPath, perforceSettings, Context.ChangeNumber, Progress, logger, cancellationToken);
+							}
+							syncTelemetryStopwatch.AddData(new { P4XExitCode = p4xTransfer.ExitCode, P4XSeconds = p4xTimer.Elapsed.TotalSeconds });
+							if (!p4xTransfer.Succeeded)
+							{
+								return (WorkspaceUpdateResult.FailedToSync, p4xTransfer.Message);
+							}
+							times.Add(new Tuple<string, TimeSpan>("Sync Files Transfer", p4xTimer.Elapsed));
+
+							string p4xSyncFilterHash = ComputeSyncFilterHash(relativeSyncPaths, Context.SyncFilter);
+							state = stateMgr.Modify(x =>
+							{
+								// With a client view of its own, the workspace doesn't have the files of the sync filter: a later sync with
+								// Perforce must look for the files the filter leaves out
+								x.CurrentSyncFilterHash = customClientView ? "INVALID" : p4xSyncFilterHash;
+								if (previousP4XChangeNumber > 0)
+								{
+									// As for the Perforce transfer: keep the previous changelist until the post-sync steps succeed
+									x.CurrentChangeNumber = previousP4XChangeNumber;
+								}
+							});
+						}
+
+						if (loreTransfer == null && p4xTransfer == null)
 						{
 							// Get the user's sync filter
 							FileFilter userFilter = CreateSyncFileFilter(Context.SyncFilter);
@@ -2240,7 +2359,9 @@ namespace UnrealGameSync
 						}
 
 						int versionChangeNumber = -1;
-						if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
+						// A p4x workspace always writes its version files: its client view leaves them out, so p4x took them out of the
+						// workspace, even when only the filter was updated
+						if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && (!Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter) || p4xTransfer != null))
 						{
 							// Read the new config file
 							PerfTraceScope traceConfig = PerfTrace.Phase("post_config");
@@ -2262,6 +2383,13 @@ namespace UnrealGameSync
 							{
 								Context.ProjectConfigFile = await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
 								Context.ProjectStreamFilter = await ReadProjectStreamFilter(perforce, Context.ProjectConfigFile, cancellationToken);
+
+								// The client view of a p4x workspace left out the version files of the config it had before the sync
+								if (p4xVersionFiles != null && !p4xVersionFiles.SequenceEqual(GetP4XVersionFiles(project, Context.Options, Context.ProjectConfigFile), StringComparer.OrdinalIgnoreCase))
+								{
+									traceConfig.Dispose();
+									return (WorkspaceUpdateResult.FailedToSync, "This sync changed which version files the project has UGS write, so the p4x client view left out other ones. Sync again: the client view will leave out the new ones.");
+								}
 
 								// Get the branch name
 								branchOrStreamName = await perforce.GetCurrentStreamAsync(cancellationToken);
@@ -2553,6 +2681,10 @@ namespace UnrealGameSync
 							List<UserPostSyncStep>? userPostSyncSteps = Context.Usersettings?.Global?.PostSyncSteps;
 							bool hasUserSteps = userPostSyncSteps != null && userPostSyncSteps.Count > 0;
 
+							if ((postSyncSteps != null || hasUserSteps) && IsP4XOffline(project, perforce.Settings, out string? postSyncOfflineMessage))
+							{
+								return (WorkspaceUpdateResult.FailedToSync, postSyncOfflineMessage);
+							}
 							if (postSyncSteps != null || hasUserSteps)
 							{
 								trackRecorder?.SetStep(SyncTrackSteps.PostSyncTools);
@@ -2704,8 +2836,10 @@ namespace UnrealGameSync
 
 						// Save the number of files synced (and, if cross-branch reuse is enabled, how many
 						// were instead copied locally from another branch enlistment on this machine)
-						numFilesSynced = summary.NumFilesSynced = (loreTransfer != null) ? loreTransfer.Updated + loreTransfer.Deleted : syncDepotPaths!.Count;
-						numBytesSynced = summary.NumBytesSynced = (loreTransfer != null) ? loreTransfer.Bytes : syncTree!.TotalSize;
+						// (p4x doesn't say how many files a sync changed)
+						numFilesSynced = summary.NumFilesSynced = (loreTransfer != null) ? loreTransfer.Updated + loreTransfer.Deleted : (p4xTransfer != null) ? 0 : syncDepotPaths!.Count;
+						numBytesSynced = summary.NumBytesSynced = (loreTransfer != null) ? loreTransfer.Bytes : (p4xTransfer != null) ? 0 : syncTree!.TotalSize;
+						summary.SyncedByP4X = (p4xTransfer != null);
 						summary.SyncCompleted = true;
 						if (crossBranchSession != null)
 						{
@@ -2732,6 +2866,11 @@ namespace UnrealGameSync
 						}
 					}
 				}
+			}
+
+			if (IsP4XOffline(project, perforce.Settings, out string? syncOfflineMessage))
+			{
+				return (WorkspaceUpdateResult.FailedToSync, syncOfflineMessage);
 			}
 
 			// Extract an archive from the depot path
@@ -2941,6 +3080,11 @@ namespace UnrealGameSync
 					logger.LogInformation("Waiting for other workspaces to finish...");
 					await scope.AcquireAsync(cancellationToken);
 				}
+			}
+
+			if (IsP4XOffline(project, perforce.Settings, out string? buildOfflineMessage))
+			{
+				return (WorkspaceUpdateResult.FailedToSync, buildOfflineMessage);
 			}
 
 			// Generate project files in the workspace
@@ -3330,6 +3474,27 @@ namespace UnrealGameSync
 		/// <summary>
 		/// The files a sync transfers: the user sync filter minus Build.version, which the sync rewrites locally, and minus shader sources on a content-only sync.
 		/// </summary>
+		/// <summary>
+		/// The version files a sync writes itself after the transfer, which the client view of a p4x workspace leaves out: Build.version
+		/// always, as CreateTransferFilter leaves it out, and the version header and object version files unless the project uses
+		/// fast modular versioning V2 or is a UEFN project that doesn't sync its base content, as "Update the version files" does
+		/// </summary>
+		/// <param name="project">The project</param>
+		/// <param name="options">The options of the update</param>
+		/// <param name="projectConfigFile">The config of the project</param>
+		/// <returns>The version files, relative to the root of the workspace</returns>
+		public static List<string> GetP4XVersionFiles(ProjectInfo project, WorkspaceUpdateOptions options, ConfigFile projectConfigFile)
+		{
+			List<string> versionFiles = [BuildVersionFileName];
+			bool writesVersionFiles = !project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) || options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent);
+			if (writesVersionFiles && !projectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
+			{
+				versionFiles.Add(VersionHeaderFileName);
+				versionFiles.Add(ObjectVersionFileName);
+			}
+			return versionFiles;
+		}
+
 		public static FileFilter CreateTransferFilter(FileFilter userFilter, WorkspaceUpdateOptions options)
 		{
 			FileFilter filter = new FileFilter(userFilter);
@@ -4334,6 +4499,11 @@ namespace UnrealGameSync
 				{
 					// An update that didn't sync (building only, say) has nothing to report here
 					return null;
+				}
+				if (d.SyncedByP4X)
+				{
+					// p4x doesn't say how many files a sync changed, so the count of zero doesn't mean the workspace was up to date
+					return $"Synced to changelist {d.ChangeNumber} with p4x in {took}.";
 				}
 				return d.Binaries.Any(x => x.DownloadedBytes > 0)
 					? $"No files to sync at changelist {d.ChangeNumber}; precompiled binaries updated in {took}."

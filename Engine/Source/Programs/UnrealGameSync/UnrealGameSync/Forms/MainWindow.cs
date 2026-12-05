@@ -808,7 +808,29 @@ namespace UnrealGameSync
 			DefaultControl.Set(lines, Enumerable.Empty<StatusLine>(), null, null, null);
 		}
 
-		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, string message)
+		/// <inheritdoc/>
+		public void SetWorkspaceOffline(WorkspaceControl workspace, string message)
+		{
+			int tabIdx = TabControl.FindTabIndex(workspace);
+			if (tabIdx == -1)
+			{
+				return;
+			}
+			// Queued from a timer, so the workspace may have started an operation since, or a modal one may be running (eg. a stream
+			// switch), whose dialog lets this run: the tab is replaced on a later look instead
+			if (workspace.IsBusy() || (IsHandleCreated && !IsWindowEnabled(Handle)))
+			{
+				workspace.RetryP4XOffline();
+				return;
+			}
+			CreateErrorPanel(tabIdx, workspace.SelectedProject, message, TabControl.GetSelectedTabIndex() == tabIdx);
+		}
+
+		[DllImport("user32.dll")]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, string message, bool selectTab = true)
 		{
 			_logger.LogError("{Error}", message ?? "Unknown error");
 
@@ -880,7 +902,10 @@ namespace UnrealGameSync
 			{
 				TabControl.InsertTab(replaceTabIdx + 1, newTabName, errorPanel, errorPanel.TintColor);
 				TabControl.RemoveTab(replaceTabIdx);
-				TabControl.SelectTab(replaceTabIdx);
+				if (selectTab)
+				{
+					TabControl.SelectTab(replaceTabIdx);
+				}
 			}
 
 			BeginReadCachedWorkspaceInfo(project);

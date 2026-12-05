@@ -158,6 +158,12 @@ namespace UnrealGameSync
 		const string FileOnlyPrefix = "[detail] ";
 		FileStream? _logFileStream;
 
+		/// <summary>
+		/// Whether the log file couldn't be opened again after a write failed (<see cref="TryReopenFileAndWrite"/>), so that the
+		/// next write tries again
+		/// </summary>
+		bool _reopenLogFile;
+
 		public LogControl()
 		{
 			BackColor = Color.White;
@@ -328,6 +334,7 @@ namespace UnrealGameSync
 			CloseFile();
 			Clear();
 			_logFileName = newLogFileName;
+			_reopenLogFile = false;
 			try
 			{
 				_logFileStream = FileReference.Open(newLogFileName, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
@@ -374,6 +381,106 @@ namespace UnrealGameSync
 			{
 				_logFileStream.Dispose();
 				_logFileStream = null;
+			}
+		}
+
+		/// <summary>
+		/// Appends text to the log file, opening the file again when a write fails (<see cref="TryReopenFileAndWrite"/>)
+		/// </summary>
+		/// <param name="data">The text to append</param>
+		/// <returns>The line to show when the text couldn't be written, null when it was written, or when the failure to open the
+		/// file again was already shown</returns>
+		private string? WriteToLogFile(byte[] data)
+		{
+			Exception? writeError = null;
+			if (_logFileStream != null)
+			{
+				try
+				{
+					_logFileStream.Write(data, 0, data.Length);
+					_logFileStream.Flush();
+					return null;
+				}
+				catch (Exception ex)
+				{
+					if (ex is not IOException)
+					{
+						return GetWriteFailureLine(ex);
+					}
+					writeError = ex;
+				}
+			}
+			else if (!_reopenLogFile)
+			{
+				return null;
+			}
+
+			// Show the failure once, not for every line while the file can't be opened
+			bool showFailure = !_reopenLogFile;
+			if (TryReopenFileAndWrite(data) || !showFailure)
+			{
+				return null;
+			}
+			return GetWriteFailureLine(writeError);
+		}
+
+		/// <summary>
+		/// The line that says a write to the log file failed
+		/// </summary>
+		/// <param name="ex">The failure, null when it isn't known</param>
+		/// <returns>The line, on a single row: the window draws each entry on one row, so a stack trace would be drawn over the next rows</returns>
+		private string GetWriteFailureLine(Exception? ex)
+		{
+			string message = ex?.Message.ReplaceLineEndings(" ") ?? "the file couldn't be opened";
+			return $"Failed to write to log file ({_logFileName?.FullName}): {message}\n";
+		}
+
+		/// <summary>
+		/// Opens the log file again and appends to it, after a write to the open file failed: the drive of the file may have been
+		/// mounted again under it, such as the virtual drive of a p4x workspace whose service restarted, which leaves the open file
+		/// on a volume that's gone. Opening the file doesn't create its folder, so the folder of a workspace that went offline
+		/// stays gone; the next write tries again.
+		/// </summary>
+		/// <param name="data">The text to append</param>
+		/// <returns>True when the text was written, false when the file couldn't be opened or written again</returns>
+		private bool TryReopenFileAndWrite(byte[] data)
+		{
+			if (_logFileName == null)
+			{
+				return false;
+			}
+			DisposeLogFileStream();
+			try
+			{
+				// Not FileMode.Append, which can't truncate the file as Clear() does
+				_logFileStream = FileReference.Open(_logFileName, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+				_logFileStream.Seek(0, SeekOrigin.End);
+				_logFileStream.Write(data, 0, data.Length);
+				_logFileStream.Flush();
+				_reopenLogFile = false;
+				return true;
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+				DisposeLogFileStream();
+				_reopenLogFile = true;
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Closes the log file after a write failed, ignoring a failure to flush what's left: the volume of the file may be gone
+		/// </summary>
+		private void DisposeLogFileStream()
+		{
+			FileStream? stream = _logFileStream;
+			_logFileStream = null;
+			try
+			{
+				stream?.Dispose();
+			}
+			catch (IOException)
+			{
 			}
 		}
 
@@ -464,18 +571,10 @@ namespace UnrealGameSync
 				if (textToAppendBuilder.Length > 0)
 				{
 					string textToAppend = textToAppendBuilder.ToString();
-					if (_logFileStream != null)
+					string? failureLine = WriteToLogFile(Encoding.UTF8.GetBytes(textToAppend));
+					if (failureLine != null)
 					{
-						byte[] data = Encoding.UTF8.GetBytes(textToAppend);
-						try
-						{
-							_logFileStream.Write(data, 0, data.Length);
-							_logFileStream.Flush();
-						}
-						catch (Exception ex)
-						{
-							newLines.Add(String.Format("Failed to write to log file ({0}): {1}\n", _logFileStream.Name, ex.ToString()));
-						}
+						newLines.Add(failureLine);
 					}
 
 					if (newLines.Count > 0)

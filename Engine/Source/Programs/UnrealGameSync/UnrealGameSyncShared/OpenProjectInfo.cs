@@ -215,6 +215,13 @@ namespace UnrealGameSync
 				string branchPath = (branchIdx == -1) ? String.Empty : branchClientPath.Substring(branchIdx);
 				string projectPath = newSelectedClientFileName.Substring(branchClientPath.Length);
 
+				// The folder of a p4x virtual workspace that isn't mounted doesn't exist: saving the settings would create it, and p4x
+				// couldn't mount the workspace on it then
+				if (P4X.P4XWorkspace.IsOffline(branchDirectoryName, perforceSettings.ClientName))
+				{
+					throw new UserErrorException(P4X.P4XWorkspace.GetOfflineMessage(branchDirectoryName));
+				}
+
 				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, selectedProject.LocalPath ?? String.Empty, logger);
 
 				// Now compute the updated project info

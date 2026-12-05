@@ -249,6 +249,11 @@ namespace UnrealGameSync
 		readonly Func<WorkspaceState> _createNew;
 
 		/// <summary>
+		/// Serializes the changes kept in memory while the workspace is offline, as the exclusive open of the file does otherwise
+		/// </summary>
+		readonly Lock _offlineLock = new Lock();
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public WorkspaceStateWrapper(DirectoryReference rootDir, Func<WorkspaceState> createNew)
@@ -258,7 +263,7 @@ namespace UnrealGameSync
 			DirectoryReference configDir = UserSettings.GetConfigDir(rootDir);
 			File = GetConfigFile(rootDir);
 
-			UserSettings.CreateConfigDir(RootDir);
+			UserSettings.CreateConfigDir(configDir);
 
 			_watcher = new FileSystemWatcher(configDir.FullName, File.GetFileName());
 			_watcher.NotifyFilter = NotifyFilters.LastWrite;
@@ -315,8 +320,27 @@ namespace UnrealGameSync
 				{
 					Thread.Sleep(10);
 				}
+				catch (DirectoryNotFoundException) when (IsOffline())
+				{
+					// Creating the folder again would keep p4x from mounting the workspace on it; the change is kept in memory only,
+					// under a lock in place of the file's
+					lock (_offlineLock)
+					{
+						WorkspaceState state = Current.MutableCopy();
+						action(state);
+						Current = new ReadOnlyWorkspaceState(state);
+						return Current;
+					}
+				}
 			}
 		}
+
+		/// <summary>
+		/// Whether the workspace is a p4x virtual workspace that went offline (<see cref="P4X.P4XWorkspace.IsOffline"/>), which
+		/// took the folder of the state file with it
+		/// </summary>
+		/// <returns>True when the workspace is offline, false otherwise</returns>
+		bool IsOffline() => P4X.P4XWorkspace.IsOffline(RootDir, null);
 
 		void OnModifiedInternal(object sender, FileSystemEventArgs e)
 		{
@@ -341,6 +365,10 @@ namespace UnrealGameSync
 				catch (IOException ex) when ((ex.HResult & 0xffff) == ERROR_SHARING_VIOLATION)
 				{
 					Thread.Sleep(10);
+				}
+				catch (DirectoryNotFoundException) when (Current != null && IsOffline())
+				{
+					return Current;
 				}
 			}
 		}

@@ -502,6 +502,8 @@ namespace UnrealGameSync
 			_syncFilterFileTimer.Tick += SyncFilterFileTimer_Tick;
 			components!.Add(_syncFilterFileTimer);
 
+			StartP4XOfflineChecks();
+
 			UpdateCheckedBuildConfig();
 			
 			UpdateSyncActionCheckboxes();
@@ -979,6 +981,7 @@ namespace UnrealGameSync
 			_cancelLoreMirrorCheck?.Invoke();
 			s_loreMirrorCheckers.Remove(this);
 			_loreMirrorTimer?.Dispose();
+			_p4xOfflineTimer?.Dispose();
 			_loreMenu?.Dispose();
 			_loreLinkMenu?.Dispose();
 			StopBatchFileWatchers();
@@ -3190,6 +3193,10 @@ namespace UnrealGameSync
 		private void SyncFilterFileTimer_Tick(object? sender, EventArgs e)
 		{
 			_syncFilterFileTimer.Interval = SyncFilterFileCheckInterval;
+			if (CheckP4XOffline())
+			{
+				return;
+			}
 			if (!FileReference.Exists(UserSettings.GetSyncFilterFile(_workspaceSettings.RootDir)))
 			{
 				UpdateSyncFilterFile();
@@ -5308,6 +5315,8 @@ namespace UnrealGameSync
 				StatusLine projectLine = new StatusLine();
 				projectLine.AddText(String.Format("Opened "));
 				projectLine.AddLink(SelectedFileName.FullName + " \u25BE", FontStyle.Regular, (p, r) => { SelectRecentProject(r); });
+				projectLine.AddText("  ");
+				AddSyncBackendBadge(projectLine, theme);
 				AddHordeStatus(projectLine);
 				projectLine.AddText("  |  ");
 				projectLine.AddLink("Settings...", FontStyle.Regular, (p, r) => { _owner.EditSelectedProject(this); });
@@ -9976,6 +9985,7 @@ namespace UnrealGameSync
 		void UpdateTintColors();
 		void UpdateTabState();
 		void UpdateSyncFilterFiles();
+		void SetWorkspaceOffline(WorkspaceControl workspace, string message);
 
 		IssueMonitor CreateIssueMonitor(string? apiUrl, string userName);
 		void ReleaseIssueMonitor(IssueMonitor issueMonitor);

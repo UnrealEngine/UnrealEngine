@@ -1204,6 +1204,12 @@ namespace UnrealGameSync
 			DirectoryInfo configDirInfo = configDir.ToDirectoryInfo();
 			if (!configDirInfo.Exists)
 			{
+				// Creating it would create the folder a p4x virtual workspace mounts on, which p4x can't mount on then
+				DirectoryReference? workspaceDir = configDir.ParentDirectory;
+				if (workspaceDir != null && P4X.P4XWorkspace.IsOffline(workspaceDir, null))
+				{
+					throw new DirectoryNotFoundException(P4X.P4XWorkspace.GetOfflineMessage(workspaceDir));
+				}
 				configDirInfo.Create();
 				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				{
