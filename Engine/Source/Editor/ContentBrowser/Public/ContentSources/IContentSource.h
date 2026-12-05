@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Conditions.h"
@@ -13,6 +15,7 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
+#include "Math/Color.h"
 #include "Misc/Optional.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
@@ -25,6 +28,29 @@ class SWidget;
 
 namespace UE::Editor::ContentBrowser
 {
+	// The filter and the look of a badge of the search box of a view, such as the badge "type:material"
+	struct UE_INTERNAL FSearchBadge
+	{
+		// Returns true for a row which matches the badge. A badge in "not(...)" hides the rows which match. Set this or Conditions
+		TFunction<bool(DataStorage::RowHandle Row)> PassesFilter;
+
+		// The conditions of the rows which match the badge, such as the tag of a kind of row. Set this or PassesFilter.
+		// The view adds Conditions to the FConditions of QueryDescription when all are true:
+		// - QueryDescription has no All, Any or None conditions, only FConditions or none
+		// - Each badge of the same key, outside "not(...)", has Conditions
+		// - The FConditions of QueryDescription and of the added badges hold at most 12 columns
+		// Else the view tests Conditions for each row. For the query, Conditions holds no dynamic column with a name and no column
+		// which QueryDescription selects.
+		// The view keeps the result of each row test while the row stays listed, until OnItemsChanged names the row, so broadcast
+		// OnItemsChanged for a change which the test reads, such as a new tag
+		TOptional<DataStorage::Queries::FConditions> Conditions;
+
+		FText ToolTip;
+
+		// The color of the bar at the start of the badge. Unset uses the grey of the view
+		TOptional<FLinearColor> Color;
+	};
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnItemsChanged, TConstArrayView<DataStorage::RowHandle> /*ChangedItems*/);
 
 	/*
@@ -174,9 +200,32 @@ namespace UE::Editor::ContentBrowser
 			return false;
 		}
 
+		// Returns the words which the search box suggests while the user types a query: the query keys for an empty Key, such as
+		// "type", else the values of Key, such as "material"
+		UE_INTERNAL virtual TArray<FString> GetQuerySuggestions(FStringView Key) const
+		{
+			return {};
+		}
+
+		// Returns the filter menu of the search box, or null for no menu. GetSearchBadges returns the badges which are on, such as
+		// "type:material" or "not(type:material)". SetSearchBadges replaces the badges which are on with the given ones
+		UE_INTERNAL virtual TSharedPtr<SWidget> MakeFilterMenu(
+			TFunction<TArray<FString>()> GetSearchBadges,
+			TFunction<void(TConstArrayView<FString> Badges)> SetSearchBadges) const
+		{
+			return nullptr;
+		}
+
+		// Returns the badge of the query Key:Value, such as "type:material" for the key "type" and the value "material", or unset for a
+		// key or a value which the content source does not know. A value can be one which GetQuerySuggestions does not list
+		UE_INTERNAL virtual TOptional<FSearchBadge> MakeSearchBadge(FStringView Key, FStringView Value) const
+		{
+			return {};
+		}
+
 		// Event to be broadcast on the game thread with the rows which change in place (a value, a tag or the parent), as TEDS doesn't
-		// send events for value change inside a column. For a change of another row which the name of a row reads, give the row which
-		// the view shows. An empty array means that any row can have changed, such as after a compile. The view then tests its search
+		// send events for value change inside a column. For a change of another row which the name of a row, a badge or a sort reads,
+		// such as the type info row of a class, give the row which the view shows. An empty array means that any row can have changed, such as after a compile. The view then tests its search
 		// again and sorts its rows again. Do not broadcast from inside a handler of this event
 		UE_INTERNAL FOnItemsChanged& OnItemsChanged()
 		{

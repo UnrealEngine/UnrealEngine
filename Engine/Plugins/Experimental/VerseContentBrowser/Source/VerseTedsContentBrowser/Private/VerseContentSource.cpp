@@ -4,21 +4,33 @@
 
 #include "VerseAssetUtils.h"
 #include "VerseContextMenu.h"
+#include "VerseFilterMenu.h"
 #include "VersePathKinds.h"
+#include "VerseSyntax.h"
 #include "VerseTileWidget.h"
+
+#include "Algo/Find.h"
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
 
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
-#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "TedsVersePathAccess.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsVersePathRegistry.h"
 #include "Templates/Tuple.h"
 #include "Templates/ValueOrError.h"
 #include "Textures/SlateIcon.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "ToolMenuSection.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
 
@@ -53,6 +65,8 @@ FVerseContentSource::~FVerseContentSource()
 
 void FVerseContentSource::OnContentSourceEnabled()
 {
+	// The Verse rows and the assets can change while no view shows the content source
+	ResetTypeCaches();
 	StartObservingItems();
 }
 
@@ -70,26 +84,81 @@ void FVerseContentSource::StartObservingItems()
 	{
 		return;
 	}
-	// A Verse compile changes the Verse rows: their names and their kinds
+	// A Verse compile changes the Verse rows: their kind, their type and their asset
 	VersePathRegistryUpdatedHandle = UE::VersePathRegistry::FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
 		[this](const UE::VersePathRegistry::FRegistryEvents&)
 		{
 			RequestItemsChangedBroadcastForAllItems();
 		});
-	// A rename of an asset, such as of an entity prefab, renames the Verse class of the asset in place, with no update of the Verse
-	// path registry. The views read the name of a row and no other column of the asset yet, so this is the only asset observer
+	// TEDS adds the asset rows over several frames after the asset registry scan, so the observers below see each new asset
 	if (Storage)
 	{
+		auto OnLinkedAssetRowChanged = [this](IQueryContext&, RowHandle Row)
+		{
+			RequestItemsChangedBroadcastForAsset(Row);
+		};
+		// A save changes the tags of an asset
+		AssetObservers.Add(Storage->RegisterQuery(
+			Select(
+				TEXT("VerseContentBrowser: Update the views on a change of the asset data"),
+				FObserver::OnAdd<FUpdatedAssetDataTag>().SetExecutionMode(EExecutionMode::GameThread),
+				OnLinkedAssetRowChanged)
+			.Compile()));
+		// A rename changes the name and the path of an asset, with no FUpdatedAssetDataTag
 		AssetObservers.Add(Storage->RegisterQuery(
 			Select(
 				TEXT("VerseContentBrowser: Update the views on a rename of an asset"),
 				FObserver::OnAdd<FUpdatedPathTag>().SetExecutionMode(EExecutionMode::GameThread),
-				[this](IQueryContext&, RowHandle Row)
-				{
-					RequestItemsChangedBroadcastForAsset(Row);
-				})
+				OnLinkedAssetRowChanged)
 			.Where()
 				.All<FAssetDataColumn_Experimental>()
+			.Compile()));
+		// A new asset can be the value of a Verse field. A Verse row which links to it later updates the views with the observer
+		// of a new link below
+		AssetObservers.Add(Storage->RegisterQuery(
+			Select(
+				TEXT("VerseContentBrowser: Update the views on a new asset"),
+				FObserver::OnAdd<FAssetTag>().SetExecutionMode(EExecutionMode::GameThread),
+				OnLinkedAssetRowChanged)
+			.Compile()));
+		AssetObservers.Add(Storage->RegisterQuery(
+			Select(
+				TEXT("VerseContentBrowser: Update the views on a removed asset"),
+				FObserver::OnRemove<FAssetTag>().SetExecutionMode(EExecutionMode::GameThread),
+				// The links of the Verse rows to the asset row are gone on the next tick, so any Verse row can have changed
+				[this](IQueryContext&, RowHandle)
+				{
+					RequestItemsChangedBroadcastForAllItems();
+				})
+			.Compile()));
+		// The link of a Verse row to its asset can come after the asset row, once the Verse type of the asset is known
+		AssetObservers.Add(Storage->RegisterQuery(
+			Select(
+				TEXT("VerseContentBrowser: Update the views on a new link to an asset"),
+				FObserver::OnRemove<FUnresolvedVerseAssetRelationColumn>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext&, RowHandle LinkRow)
+				{
+					ChangedAssetLinkRows.Add(LinkRow);
+					StartItemsChangedTicker();
+				})
+			.Compile()));
+		// A Verse build or a hot reload makes the type info rows again after the Verse rows, and the specifiers of a class, such as
+		// concrete, come from its type info row. The type of a field also comes from the type info row of the class of its value, or
+		// of a class above it, so any Verse row can have changed. The ticker sends one change for all the type info rows of a build
+		AssetObservers.Add(Storage->RegisterQuery(
+			Select(
+				TEXT("VerseContentBrowser: Update the views on a new type info row of a class"),
+				FObserver::OnAdd<FTypeInfoVersePathColumn>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext&, RowHandle, const FTypeInfoVersePathColumn& VersePathColumn)
+				{
+					// A class with no Verse path, such as a native or Blueprint class, has no Verse row
+					if (!VersePathColumn.VersePath.IsEmpty())
+					{
+						RequestItemsChangedBroadcastForAllItems();
+					}
+				})
+			.Where()
+				.All<FClassTypeInfoTag>()
 			.Compile()));
 	}
 }
@@ -115,12 +184,29 @@ void FVerseContentSource::StopObservingItems()
 		ItemsChangedTicker.Reset();
 	}
 	ChangedAssetRows.Reset();
+	ChangedAssetLinkRows.Reset();
 	ChangedItems.Reset();
 	bAreAllItemsChanged = false;
 }
 
+void FVerseContentSource::ResetTypeCaches()
+{
+	TypeRows->Reset();
+	bAreLastAssetTypesCurrent = false;
+}
+
+void FVerseContentSource::UpdateLastAssetTypes() const
+{
+	if (!bAreLastAssetTypesCurrent)
+	{
+		LastAssetTypes = FindVerseAssetTypes();
+		bAreLastAssetTypesCurrent = true;
+	}
+}
+
 void FVerseContentSource::RequestItemsChangedBroadcastForAllItems()
 {
+	ResetTypeCaches();
 	bAreAllItemsChanged = true;
 	ChangedItems.Reset();
 	StartItemsChangedTicker();
@@ -128,6 +214,7 @@ void FVerseContentSource::RequestItemsChangedBroadcastForAllItems()
 
 void FVerseContentSource::AddChangedItem(UE::Editor::DataStorage::RowHandle VerseRow)
 {
+	ResetTypeCaches();
 	if (!bAreAllItemsChanged)
 	{
 		ChangedItems.Add(VerseRow);
@@ -168,6 +255,7 @@ void FVerseContentSource::AddChangedAssetLink(UE::Editor::DataStorage::RowHandle
 	else
 	{
 		// A hidden base class, such as SM_Chair_reflected, gives its asset to the shown classes below it
+		ResetTypeCaches();
 		bAreAllItemsChanged = true;
 		ChangedItems.Reset();
 	}
@@ -191,7 +279,7 @@ void FVerseContentSource::StartItemsChangedTicker()
 	{
 		ItemsChangedTicker.Reset();
 		// The observers of the asset rows run inside the update of the data storage, so the relations are read on the tick after it.
-		// A rename of an asset with no Verse row, such as an engine asset, changes no view
+		// A save of an asset with no Verse row, such as an engine asset, changes no view
 		const RelationTypeHandle VerseTypeAssetRelation = Storage
 			? Storage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName)
 			: InvalidRelationTypeHandle;
@@ -205,14 +293,16 @@ void FVerseContentSource::StartItemsChangedTicker()
 				{
 					LinkRows.Reset();
 					Storage->GetRelationSubjects(VerseTypeAssetRelation, AssetRow, LinkRows);
-					for (const RowHandle LinkRow : LinkRows)
-					{
-						AddChangedAssetLink(LinkRow);
-					}
+					ChangedAssetLinkRows.Append(LinkRows);
 				}
 			}
 		}
+		for (const RowHandle LinkRow : ChangedAssetLinkRows)
+		{
+			AddChangedAssetLink(LinkRow);
+		}
 		ChangedAssetRows.Reset();
+		ChangedAssetLinkRows.Reset();
 		if (bAreAllItemsChanged || !ChangedItems.IsEmpty())
 		{
 			// An empty array tells the views that any row can have changed
@@ -262,6 +352,401 @@ void FVerseContentSource::GetAssetViewInitParams(UE::Editor::ContentBrowser::FTa
 			return !VerseContentBrowser::IsShownVersePathRow(*Storage, Row);
 		};
 	}
+}
+
+namespace VerseContentBrowser::Private
+{
+	const FStringView KindQueryKey = TEXTVIEW("kind");
+	const FStringView TypeQueryKey = TEXTVIEW("type");
+	const FStringView AccessQueryKey = TEXTVIEW("<access>");
+	const FStringView SpecifierQueryKey = TEXTVIEW("<specifier>");
+	const FStringView QueryKeys[] = { KindQueryKey, TypeQueryKey, AccessQueryKey, SpecifierQueryKey };
+
+	constexpr Syntax::EShownKind QueryKinds[] = {
+		Syntax::EShownKind::Module,
+		Syntax::EShownKind::Class,
+		Syntax::EShownKind::Interface,
+		Syntax::EShownKind::Constant,
+		Syntax::EShownKind::Variable };
+
+	// Returns the kind of QueryKinds named Value, such as "class", or null
+	const Syntax::EShownKind* FindQueryKind(FStringView Value)
+	{
+		return Algo::FindByPredicate(QueryKinds, [Value](Syntax::EShownKind QueryKind)
+		{
+			return Value.Equals(Syntax::GetKindWord(QueryKind), ESearchCase::IgnoreCase);
+		});
+	}
+} // namespace VerseContentBrowser::Private
+
+TArray<FString> FVerseContentSource::GetQuerySuggestions(FStringView Key) const
+{
+	TArray<FString> Suggestions;
+	if (!Storage)
+	{
+		return Suggestions;
+	}
+	if (Key.IsEmpty())
+	{
+		for (const FStringView QueryKey : VerseContentBrowser::Private::QueryKeys)
+		{
+			Suggestions.Add(FString(QueryKey));
+		}
+		return Suggestions;
+	}
+	if (Key.Equals(VerseContentBrowser::Private::TypeQueryKey, ESearchCase::IgnoreCase))
+	{
+		UpdateLastAssetTypes();
+	}
+	for (const FVerseQueryKey& QueryKey : MakeQueryKeys(Key))
+	{
+		for (const FVerseQueryValue& QueryValue : QueryKey.Values)
+		{
+			Suggestions.Add(QueryValue.Value);
+		}
+	}
+	return Suggestions;
+}
+
+TSharedPtr<SWidget> FVerseContentSource::MakeFilterMenu(
+	TFunction<TArray<FString>()> GetSearchBadges,
+	TFunction<void(TConstArrayView<FString> Badges)> SetSearchBadges) const
+{
+	// A tool menu, so other code can extend the menu by its name
+	static const FName FilterMenuName(TEXT("VerseContentBrowser.FilterMenu"));
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus->IsMenuRegistered(FilterMenuName))
+	{
+		ToolMenus->RegisterMenu(FilterMenuName);
+	}
+	UToolMenu* Menu = ToolMenus->GenerateMenu(FilterMenuName, FToolMenuContext());
+	const VerseContentBrowser::FFilterMenuBadges Badges{ .Get = MoveTemp(GetSearchBadges), .Set = MoveTemp(SetSearchBadges) };
+	FToolMenuSection& Section = Menu->AddSection("VerseFilters");
+	UpdateLastAssetTypes();
+	for (FVerseQueryKey& QueryKey : MakeQueryKeys())
+	{
+		QueryKey.Values.StableSort([](const FVerseQueryValue& Left, const FVerseQueryValue& Right)
+		{
+			return Left.Value.Compare(Right.Value, ESearchCase::IgnoreCase) < 0;
+		});
+		const FString Key = QueryKey.Key;
+		const FText ToolTip = QueryKey.ToolTip;
+		VerseContentBrowser::AddFilterSubMenu(
+			Section,
+			Key,
+			ToolTip,
+			FNewToolMenuDelegate::CreateLambda([QueryKey = MoveTemp(QueryKey), Badges](UToolMenu* SubMenu)
+			{
+				FToolMenuSection& SubMenuSection = SubMenu->AddSection(NAME_None);
+				for (const FVerseQueryValue& QueryValue : QueryKey.Values)
+				{
+					VerseContentBrowser::AddFilterMenuEntry(SubMenuSection, Badges, QueryKey.Key, QueryValue.Value, QueryValue.ToolTip, QueryValue.Icon);
+				}
+			}));
+	}
+	return ToolMenus->GenerateWidget(Menu);
+}
+
+TArray<FVerseContentSource::FVerseQueryKey> FVerseContentSource::MakeQueryKeys(FStringView OnlyKey) const
+{
+	using namespace VerseContentBrowser;
+
+	if (!Storage)
+	{
+		return {};
+	}
+	auto ShouldMakeKey = [OnlyKey](FStringView Key)
+	{
+		return OnlyKey.IsEmpty() || OnlyKey.Equals(Key, ESearchCase::IgnoreCase);
+	};
+	TArray<FVerseQueryKey> QueryKeys;
+
+	if (ShouldMakeKey(Private::KindQueryKey))
+	{
+		FVerseQueryKey& KindKey = QueryKeys.Add_GetRef({
+		.Key = FString(Private::KindQueryKey),
+		.ToolTip = LOCTEXT("VerseKindsFilterCategoryToolTip", "The kinds of Verse definitions") });
+		for (const Syntax::EShownKind Kind : Private::QueryKinds)
+		{
+			const FString KindWord = Syntax::GetKindWord(Kind);
+			KindKey.Values.Add({
+				.Value = KindWord,
+				.ToolTip = FText::Format(LOCTEXT("VerseKindFilterToolTip", "Show the {0} definitions"), FText::FromString(KindWord)) });
+		}
+	}
+
+	// One value for each Verse type of the Verse assets, such as mesh or texture, from the last scan of the Verse assets
+	if (ShouldMakeKey(Private::TypeQueryKey))
+	{
+		FVerseQueryKey& TypeKey = QueryKeys.Add_GetRef({
+			.Key = FString(Private::TypeQueryKey),
+			.ToolTip = LOCTEXT("VerseTypesFilterCategoryToolTip", "The Verse types of the Verse assets") });
+		const TArray<FVerseAssetType>& AssetTypes = LastAssetTypes;
+		for (int32 Index = 0; Index < AssetTypes.Num(); ++Index)
+		{
+			// The filter of a type matches its name, so the types of one name in several modules get one value, with each path in its
+			// tooltip
+			const FVerseAssetType& AssetType = AssetTypes[Index];
+			TArray<FString> VersePaths = { AssetType.VersePath };
+			while (AssetTypes.IsValidIndex(Index + 1) && AssetTypes[Index + 1].Name == AssetType.Name)
+			{
+				++Index;
+				VersePaths.Add(AssetTypes[Index].VersePath);
+			}
+			FVerseQueryValue& TypeValue = TypeKey.Values.Add_GetRef({
+				.Value = AssetType.Name.ToString(),
+				.ToolTip = FText::Format(
+					LOCTEXT("VerseTypeFilterToolTip", "Show the Verse assets of the type {0}"),
+					FText::FromString(FString::Join(VersePaths, TEXT(", ")))) });
+			// The color and the icon of the asset class of the type, as the type filters of SAssetFilterBar
+			if (const UClass* AssetClass = FindObject<UClass>(AssetType.AssetClassPath))
+			{
+				if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass))
+				{
+					TypeValue.Color = AssetDefinition->GetAssetColor();
+				}
+				TypeValue.Icon = FSlateIconFinder::FindIconForClass(AssetClass);
+			}
+		}
+	}
+
+	if (ShouldMakeKey(Private::AccessQueryKey))
+	{
+		FVerseQueryKey& AccessKey = QueryKeys.Add_GetRef({
+			.Key = FString(Private::AccessQueryKey),
+			.ToolTip = LOCTEXT("VerseAccessFilterCategoryToolTip", "The access specifiers of the Verse definitions") });
+		const UEnum* AccessEnum = StaticEnum<EVerseAccessLevel>();
+		// UHT adds a MAX entry after the levels
+		for (int32 Index = 0; Index < AccessEnum->NumEnums() - 1; ++Index)
+		{
+			const FString LevelWord = Syntax::GetAccessLevelWord(static_cast<EVerseAccessLevel>(AccessEnum->GetValueByIndex(Index)));
+			AccessKey.Values.Add({
+				.Value = LevelWord,
+				.ToolTip = FText::Format(LOCTEXT("AccessFilterToolTip", "Show the {0} definitions"), FText::FromString(Syntax::MakeSpecifierText(LevelWord))) });
+		}
+	}
+
+	if (ShouldMakeKey(Private::SpecifierQueryKey))
+	{
+		FVerseQueryKey& SpecifierKey = QueryKeys.Add_GetRef({
+			.Key = FString(Private::SpecifierQueryKey),
+			.ToolTip = LOCTEXT("VerseSpecifierFilterCategoryToolTip", "The specifiers of the Verse definitions") });
+		auto AddSpecifier = [&SpecifierKey](const FString& Word)
+		{
+			SpecifierKey.Values.Add({
+				.Value = Word,
+				.ToolTip = FText::Format(LOCTEXT("SpecifierFilterToolTip", "Show the {0} definitions"), FText::FromString(Syntax::MakeSpecifierText(Word))) });
+		};
+		for (const Syntax::FFlagSpecifier& FlagSpecifier : Syntax::FlagSpecifiers)
+		{
+			AddSpecifier(FString(FlagSpecifier.Word));
+		}
+		for (const TCHAR* ClassSpecifier : Syntax::ClassSpecifiers)
+		{
+			AddSpecifier(FString(ClassSpecifier));
+		}
+		// The access levels are specifiers too, so the specifiers list them as well as the access key
+		const UEnum* AccessEnum = StaticEnum<EVerseAccessLevel>();
+		// UHT adds a MAX entry after the levels
+		for (int32 Index = 0; Index < AccessEnum->NumEnums() - 1; ++Index)
+		{
+			AddSpecifier(Syntax::GetAccessLevelWord(static_cast<EVerseAccessLevel>(AccessEnum->GetValueByIndex(Index))));
+		}
+	}
+	return QueryKeys;
+}
+
+TOptional<UE::Editor::ContentBrowser::FSearchBadge> FVerseContentSource::MakeSearchBadge(FStringView Key, FStringView Value) const
+{
+	UE::Editor::ContentBrowser::FSearchBadge Badge{ .Conditions = MakeQueryConditions(Key, Value) };
+	if (!Badge.Conditions.IsSet())
+	{
+		Badge.PassesFilter = MakeQueryTest(Key, Value);
+		if (!Badge.PassesFilter)
+		{
+			return {};
+		}
+	}
+	// The badge has the tooltip and the color of the entry of its value in the filter menu. Only the type key lists the types of
+	// the Verse assets
+	if (Key.Equals(VerseContentBrowser::Private::TypeQueryKey, ESearchCase::IgnoreCase))
+	{
+		UpdateLastAssetTypes();
+	}
+	for (const FVerseQueryKey& QueryKey : MakeQueryKeys(Key))
+	{
+		if (const FVerseQueryValue* QueryValue = QueryKey.Values.FindByPredicate([Value](const FVerseQueryValue& KeyValue)
+			{
+				return Value.Equals(KeyValue.Value, ESearchCase::IgnoreCase);
+			}))
+		{
+			Badge.ToolTip = QueryValue->ToolTip;
+			Badge.Color = QueryValue->Color;
+		}
+	}
+	return Badge;
+}
+
+TOptional<UE::Editor::DataStorage::Queries::FConditions> FVerseContentSource::MakeQueryConditions(FStringView Key, FStringView Value) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Key.Equals(VerseContentBrowser::Private::KindQueryKey, ESearchCase::IgnoreCase))
+	{
+		return {};
+	}
+	const VerseContentBrowser::Syntax::EShownKind* Kind = VerseContentBrowser::Private::FindQueryKind(Value);
+	if (!Kind)
+	{
+		return {};
+	}
+	switch (*Kind)
+	{
+	case VerseContentBrowser::Syntax::EShownKind::Module:
+		return MatchVersePathKind(EVersePathKind::Module);
+	case VerseContentBrowser::Syntax::EShownKind::Class:
+		return MatchVersePathKind(EVersePathKind::Class);
+	case VerseContentBrowser::Syntax::EShownKind::Interface:
+		return MatchVersePathKind(EVersePathKind::Interface);
+	default:
+		// The Var flag of a field is a private column of the registry, so MakeQueryTest tests the constant and the variable
+		return {};
+	}
+}
+
+TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> FVerseContentSource::MakeQueryTest(FStringView Key, FStringView Value) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace VerseContentBrowser;
+
+	if (!Storage)
+	{
+		return {};
+	}
+	if (Key.Equals(VerseContentBrowser::Private::KindQueryKey, ESearchCase::IgnoreCase))
+	{
+		// The Var flag of a field is a private column of the registry, so the constant and the variable use HasVersePathFlag
+		const Syntax::EShownKind* Kind = VerseContentBrowser::Private::FindQueryKind(Value);
+		if (!Kind || (*Kind != Syntax::EShownKind::Constant && *Kind != Syntax::EShownKind::Variable))
+		{
+			return {};
+		}
+		return [Storage = Storage, Kind = *Kind](RowHandle Row)
+		{
+			return Syntax::FindShownKind(*Storage, Row) == Kind;
+		};
+	}
+	if (Key.Equals(VerseContentBrowser::Private::TypeQueryKey, ESearchCase::IgnoreCase))
+	{
+		// The type is found by its name, so a query typed before the asset registry scan finds the type once it comes. The test runs on
+		// the game thread for each row of the search, so it compares names and keeps the type row of each row in TypeRows until the
+		// Verse rows change. FNAME_Find adds no name for a word typed in the search box, so a name which does not exist yet is compared
+		// as text
+		const FName TypeName(Value, FNAME_Find);
+		return [Storage = Storage, TypeRows = TypeRows, TypeName, TypeNameText = FString(Value)](RowHandle Row)
+		{
+			RowHandle TypeRow = InvalidRowHandle;
+			// A known type row can go before the tick which empties TypeRows
+			const RowHandle* KnownTypeRow = TypeRows->Find(Row);
+			if (KnownTypeRow && Storage->IsRowAvailable(*KnownTypeRow))
+			{
+				TypeRow = *KnownTypeRow;
+			}
+			else
+			{
+				TypeRow = FindVerseTypeRow(*Storage, Row);
+				// A row is kept in TypeRows only once its type row has a type info row. Before that, the type link can still come. A
+				// later asset link can hide the type, and AddChangedAssetLink then resets the type caches
+				const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(*Storage, TypeRow).GetValueOr(FTedsRowHandle{});
+				if (Storage->IsRowAvailable(TypeRow) && Storage->IsRowAvailable(TypeInfoRow))
+				{
+					TypeRows->Add(Row, TypeRow);
+				}
+			}
+			if (!Storage->IsRowAvailable(TypeRow))
+			{
+				return false;
+			}
+			return TypeName.IsNone()
+				? GetVersePathNameString(*Storage, TypeRow).Equals(TypeNameText, ESearchCase::IgnoreCase)
+				: GetVersePathName(*Storage, TypeRow).GetValueOr(NAME_None) == TypeName;
+		};
+	}
+	if (Key.Equals(VerseContentBrowser::Private::AccessQueryKey, ESearchCase::IgnoreCase))
+	{
+		const TOptional<EVerseAccessLevel> Level = Syntax::FindAccessLevel(Value);
+		if (!Level.IsSet())
+		{
+			return {};
+		}
+		// A domain has no access level, so GetVersePathAccess gives an error for it, which matches no level
+		return [Storage = Storage, Level = Level.GetValue()](RowHandle Row)
+		{
+			const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Access = GetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read);
+			return Access.HasValue() && Access.GetValue() == Level;
+		};
+	}
+	// Any word gives a filter, also a word which the menu does not list, such as a specifier newer than this content source. That
+	// filter shows no row until FindVerseSpecifiers gives the word
+	if (Key.Equals(VerseContentBrowser::Private::SpecifierQueryKey, ESearchCase::IgnoreCase) && !Value.IsEmpty())
+	{
+		return [Storage = Storage, Specifier = FString(Value)](RowHandle Row)
+		{
+			return FindVerseSpecifiers(*Storage, Row).ContainsByPredicate([&Specifier](const FString& RowSpecifier)
+			{
+				return RowSpecifier.Equals(Specifier, ESearchCase::IgnoreCase);
+			});
+		};
+	}
+	return {};
+}
+
+TArray<FVerseContentSource::FVerseAssetType> FVerseContentSource::FindVerseAssetTypes() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Storage)
+	{
+		return {};
+	}
+	TMap<RowHandle, FVerseAssetType> AssetTypes;
+	const QueryHandle AssetRowsQuery = Storage->RegisterQuery(Queries::Select().Where(VerseContentBrowser::MakeAssetConditions()).Compile());
+	Storage->RunQuery(AssetRowsQuery, Queries::CreateDirectQueryCallbackBinding([this, &AssetTypes](const IDirectQueryContext& Context, const RowHandle* Rows)
+	{
+		for (const RowHandle Row : MakeArrayView(Rows, Context.GetRowCount()))
+		{
+			const FAssetData AssetData = VerseContentBrowser::FindVerseAssetData(*Storage, Row);
+			const RowHandle TypeRow = AssetData.IsValid() ? VerseContentBrowser::FindVerseTypeRow(*Storage, Row) : InvalidRowHandle;
+			if (!Storage->IsRowAvailable(TypeRow))
+			{
+				continue;
+			}
+			FVerseAssetType* AssetType = AssetTypes.Find(TypeRow);
+			if (!AssetType)
+			{
+				AssetType = &AssetTypes.Add(TypeRow, FVerseAssetType{
+					.Name = GetVersePathName(*Storage, TypeRow).GetValueOr(NAME_None),
+					.VersePath = GetVersePathStringForRow(*Storage, TypeRow).GetValueOr(FString()),
+					.AssetClassPath = AssetData.AssetClassPath });
+			}
+			// The filter takes its color and icon from a loaded class, else from the class with the smallest path
+			const bool bIsLoaded = FindObject<UClass>(AssetData.AssetClassPath) != nullptr;
+			const bool bWasLoaded = FindObject<UClass>(AssetType->AssetClassPath) != nullptr;
+			if (bIsLoaded != bWasLoaded ? bIsLoaded : AssetData.AssetClassPath.Compare(AssetType->AssetClassPath) < 0)
+			{
+				AssetType->AssetClassPath = AssetData.AssetClassPath;
+			}
+		}
+	}));
+	Storage->UnregisterQuery(AssetRowsQuery);
+	TArray<FVerseAssetType> SortedAssetTypes;
+	AssetTypes.GenerateValueArray(SortedAssetTypes);
+	SortedAssetTypes.Sort([](const FVerseAssetType& Left, const FVerseAssetType& Right)
+	{
+		const int32 NameOrder = Left.Name.Compare(Right.Name);
+		return NameOrder != 0 ? NameOrder < 0 : Left.VersePath < Right.VersePath;
+	});
+	return SortedAssetTypes;
 }
 
 bool FVerseContentSource::OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row)

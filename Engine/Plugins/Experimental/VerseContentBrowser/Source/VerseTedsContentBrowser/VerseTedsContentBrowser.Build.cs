@@ -33,6 +33,7 @@ public class VerseTedsContentBrowser : ModuleRules
 			"TedsTypeInfo",
 			"TedsVerseEntityFields",
 			"TedsVersePathRegistry",
+			"ToolMenus",
 			"TypedElementFramework",
 			"UnrealEd",
 		});

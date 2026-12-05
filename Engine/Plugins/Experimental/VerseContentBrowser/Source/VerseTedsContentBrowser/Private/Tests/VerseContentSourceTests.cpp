@@ -7,6 +7,7 @@
 #include "VerseContentSource.h"
 #include "VerseContextMenu.h"
 
+#include "Algo/Count.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "ContentSources/IContentSource.h"
@@ -22,6 +23,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsVersePathAccess.h"
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseTileWidget.h"
@@ -41,6 +43,33 @@ BEGIN_DEFINE_SPEC(FVerseContentSourceSpec, "Editor.VerseContentBrowser.ContentSo
 	TArray<UE::Editor::DataStorage::RowHandle> StagedDataRows;
 	UE::Editor::ContentBrowser::FTableViewerInitParams InitParams;
 	TUniquePtr<FVerseContentSource> ContentSource;
+
+	/** Returns true if Badge is set and Row matches its conditions or its PassesFilter, as the view tests a badge */
+	bool MatchesFilter(TOptional<UE::Editor::ContentBrowser::FSearchBadge> Badge, UE::Editor::DataStorage::RowHandle Row) const
+	{
+		if (!Badge.IsSet())
+		{
+			return false;
+		}
+		if (Badge->Conditions.IsSet())
+		{
+			Badge->Conditions->Compile(UE::Editor::DataStorage::Queries::FEditorStorageQueryConditionCompileContext(Storage));
+			return Storage->MatchesColumns(Row, *Badge->Conditions);
+		}
+		return Badge->PassesFilter && Badge->PassesFilter(Row);
+	}
+
+	/** Returns true if Badge has conditions or a PassesFilter and Row fails them, so a missing filter fails the test */
+	bool RejectsRow(TOptional<UE::Editor::ContentBrowser::FSearchBadge> Badge, UE::Editor::DataStorage::RowHandle Row) const
+	{
+		const bool bHasFilter = Badge.IsSet() && (Badge->Conditions.IsSet() || Badge->PassesFilter);
+		return bHasFilter && !MatchesFilter(MoveTemp(Badge), Row);
+	}
+
+	TArray<FString> GetQueryValues(const TCHAR* Key) const
+	{
+		return ContentSource->GetQuerySuggestions(Key);
+	}
 
 	/** Returns the text of Row in the search of the cell constructor Constructor */
 	FString ReadSearchableText(FTypedElementWidgetConstructor&& Constructor, UE::Editor::DataStorage::RowHandle Row) const
@@ -190,6 +219,56 @@ void FVerseContentSourceSpec::Define()
 		StagedPaths.Reset();
 	});
 
+	Describe("Queries", [this]()
+	{
+		It("GivesTheQueryKeysOfTheVerseKindsTypesAccessAndSpecifiers", [this]()
+		{
+			TestEqual(TEXT("The query keys"), ContentSource->GetQuerySuggestions({}), TArray<FString>({ TEXT("kind"), TEXT("type"), TEXT("<access>"), TEXT("<specifier>") }));
+			TestEqual(TEXT("The kinds"), GetQueryValues(TEXT("kind")), TArray<FString>({ TEXT("module"), TEXT("class"), TEXT("interface"), TEXT("constant"), TEXT("variable") }));
+			TestEqual(TEXT("Every access level of Verse"), GetQueryValues(TEXT("<access>")),
+				TArray<FString>({ TEXT("public"), TEXT("internal"), TEXT("protected"), TEXT("private"), TEXT("scoped"), TEXT("epic_internal") }));
+			TestEqual(TEXT("The specifiers of the registry flags, then of the loaded class, then the access levels"), GetQueryValues(TEXT("<specifier>")),
+				TArray<FString>({ TEXT("abstract"), TEXT("final"), TEXT("concrete"), TEXT("castable"), TEXT("native"), TEXT("final_super"), TEXT("public"), TEXT("internal"), TEXT("protected"), TEXT("private"), TEXT("scoped"), TEXT("epic_internal") }));
+		});
+
+		It("MakesTheFilterOfEachQuery", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			const RowHandle ClassRow = AddRow(EVersePathKind::Class, TEXT("/Mod/my_class"), ModuleRow);
+			const RowHandle ConstantRow = AddRow(EVersePathKind::Field, TEXT("/Mod/my_constant"), ModuleRow);
+			const RowHandle VariableRow = AddRow(EVersePathKind::Field, TEXT("/Mod/my_variable"), ModuleRow);
+			SetVersePathFlagForTesting(*Storage, VariableRow, EVersePathFlag::Var, true);
+			SetVersePathFlagForTesting(*Storage, ClassRow, EVersePathFlag::Abstract, true);
+
+			const TOptional<UE::Editor::ContentBrowser::FSearchBadge> ModuleFilter = ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("module"));
+			TestTrue(TEXT("The module filter matches a module"), MatchesFilter(ModuleFilter, ModuleRow));
+			TestTrue(TEXT("The module filter does not match a class"), RejectsRow(ModuleFilter, ClassRow));
+			TestTrue(TEXT("The class filter, in another case, matches a class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("KIND"), TEXT("Class")), ClassRow));
+			TestTrue(TEXT("The variable filter matches a variable"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("variable")), VariableRow));
+			TestTrue(TEXT("The constant filter does not match a variable"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("constant")), VariableRow));
+			TestTrue(TEXT("The constant filter matches a constant"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("constant")), ConstantRow));
+			TestTrue(TEXT("The abstract filter matches an abstract class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("<specifier>"), TEXT("abstract")), ClassRow));
+			TestTrue(TEXT("The final filter does not match the class"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("<specifier>"), TEXT("final")), ClassRow));
+
+			// A domain has no access level, so no access filter matches it
+			TestTrue(TEXT("The internal filter does not match a domain"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("internal")), DomainRow));
+			// The editor cannot set private access, so the test writes it as a compile of a nested class would
+			SetCompiledVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Read, FVerseAccessSpecifier(EVerseAccessLevel::Private));
+			TestTrue(TEXT("The private filter matches a private class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("private")), ClassRow));
+			TestTrue(TEXT("The public filter does not match a private class"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("public")), ClassRow));
+			TestTrue(TEXT("The private specifier matches a private class"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("<specifier>"), TEXT("private")), ClassRow));
+
+			TestFalse(TEXT("No filter for an unknown kind"), ContentSource->MakeSearchBadge(TEXT("kind"), TEXT("struct")).IsSet());
+			TestFalse(TEXT("No filter for an unknown access level"), ContentSource->MakeSearchBadge(TEXT("<access>"), TEXT("open")).IsSet());
+			// Any word of the specifier key gives a filter, which matches no row until a class has that specifier
+			const TOptional<UE::Editor::ContentBrowser::FSearchBadge> UnknownSpecifierFilter = ContentSource->MakeSearchBadge(TEXT("<specifier>"), TEXT("my_specifier"));
+			TestTrue(TEXT("A filter for a specifier which the menu does not list"), UnknownSpecifierFilter.IsSet());
+			TestFalse(TEXT("The filter of an unknown specifier does not match the class"), MatchesFilter(UnknownSpecifierFilter, ClassRow));
+			TestFalse(TEXT("No filter for an unknown key"), ContentSource->MakeSearchBadge(TEXT("color"), TEXT("red")).IsSet());
+		});
+	});
+
 	Describe("ShownRows", [this]()
 	{
 		It("HidesTheFieldsWithNoAssetTheFunctionsAndTheAliases", [this]()
@@ -241,6 +320,41 @@ void FVerseContentSourceSpec::Define()
 			StageFieldValue(NativeClassFieldRow, NativeClassTypeInfoRow, MakeEngineTextureAssetData());
 			TestEqualSensitive(TEXT("The type of a value of a native class"),
 				ReadSearchableText(FVerseTypeCellWidgetConstructor(), NativeClassFieldRow), FString(TEXT("verse_cb_test_texture")));
+		});
+	});
+
+	Describe("Filters", [this]()
+	{
+		It("ListsTheVerseTypesOfTheAssetsAndNoEngineClass", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			const RowHandle TextureRow = AddRow(EVersePathKind::Field, TEXT("/Mod/TextureValue"), ModuleRow);
+			StageFieldValue(TextureRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")), MakeEngineTextureAssetData());
+
+			const TArray<FString> TypeNames = GetQueryValues(TEXT("type"));
+			TestTrue(TEXT("The Verse type of the texture is a value"), TypeNames.Contains(TEXT("verse_cb_test_texture")));
+			// The test uses the staged row, so a Verse type named Texture2D on another asset does not change the result
+			TestTrue(TEXT("The filter of the engine class does not match the texture"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("type"), TEXT("Texture2D")), TextureRow));
+			TestTrue(TEXT("The filter of the type, in another case, matches the texture"), MatchesFilter(ContentSource->MakeSearchBadge(TEXT("type"), TEXT("Verse_CB_Test_Texture")), TextureRow));
+			TestTrue(TEXT("The material filter does not match the texture"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("type"), TEXT("material")), TextureRow));
+		});
+
+		It("ListsOneValueForTheTypesOfOneNameInTwoModules", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			for (const TCHAR* ModulePath : { TEXT("/ModA"), TEXT("/ModB") })
+			{
+				const RowHandle ModuleRow = AddRow(EVersePathKind::Module, ModulePath, DomainRow);
+				const FString TypePath = FString(ModulePath) + TEXT("/verse_cb_test_texture");
+				AddRow(EVersePathKind::Class, *TypePath, ModuleRow);
+				const RowHandle TextureRow = AddRow(EVersePathKind::Field, *(FString(ModulePath) + TEXT("/TextureValue")), ModuleRow);
+				StageFieldValue(TextureRow, AddTypeInfoRow(*TypePath), MakeEngineTextureAssetData());
+			}
+
+			const TArray<FString> TypeNames = GetQueryValues(TEXT("type"));
+			TestEqual(TEXT("The two types of one name are one value"), static_cast<int32>(Algo::Count(TypeNames, TEXT("verse_cb_test_texture"))), 1);
 		});
 	});
 

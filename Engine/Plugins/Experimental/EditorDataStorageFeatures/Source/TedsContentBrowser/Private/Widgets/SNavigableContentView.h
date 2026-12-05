@@ -168,7 +168,7 @@ public:
 	// Returns the key of the settings of the view in UNavigableContentViewSettings, or None for a view which saves nothing
 	FName GetSettingsName() const;
 
-	// The search of the view, which its search panel shows
+	// The search of the view, its text and its badges, which its search panel shows
 	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
 
 	// Returns the hint of the search box, such as "Search Fruits" for the current folder Fruits
@@ -415,6 +415,7 @@ private:
 	// The searchers of the cell constructor of each column
 	TMap<TWeakObjectPtr<const UScriptStruct>, TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>> ColumnSearchersByType;
 
+	// The search text and the badges. Shared, because the filter menu of the search panel binds to it
 	TSharedPtr<TedsContentBrowser::Private::FContentSourceSearch> Search;
 
 	// The sorter of the cell constructor of NameColumn, which sorts the rows by name. Null when the constructor has none
@@ -441,7 +442,7 @@ private:
 	// True if the search of ShownRows tests the paths, from the Content Browser setting
 	bool bShownRowsSearchPaths = false;
 
-	// The search of ShownRows. Null while the search text is empty
+	// The node of ShownRows which tests the search text and the badges. Null while neither filters the rows
 	TSharedPtr<TedsContentBrowser::Private::FRowSearchNode> SearchNode;
 
 	// The rows of all the levels below the current folder, while a search lists them. Null otherwise
@@ -452,6 +453,9 @@ private:
 
 	// Holds the widget of TableViewer, which SetViewType replaces
 	TSharedPtr<SBox> TableViewerBox;
+
+	// The search panel, which the tests read
+	TWeakPtr<SWidget> SearchPanel;
 
 	// The rows which SelectRowsOnNextTick selects once the table viewer lists them
 	TArray<UE::Editor::DataStorage::RowHandle> PendingSelectedRows;

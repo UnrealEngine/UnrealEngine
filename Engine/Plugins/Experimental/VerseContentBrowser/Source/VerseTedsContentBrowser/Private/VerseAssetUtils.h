@@ -3,7 +3,9 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
 #include "Internationalization/Text.h"
 #include "Styling/SlateColor.h"
@@ -67,5 +69,14 @@ namespace VerseContentBrowser
 	/** Returns the name of the Verse type of a Verse path row, else its kind, such as "module" or "constant" */
 	FText GetVersePathTypeText(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle VersePathRow);
+
+	/**
+	 * Returns the words of the Verse specifiers of a Verse path row, such as "public" and "abstract": the access level, the abstract
+	 * and final flags of the registry, and the concrete, castable, native and final_super flags of the class once it is
+	 * loaded
+	 */
+	TArray<FString> FindVerseSpecifiers(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle VersePathRow);
 } // namespace VerseContentBrowser

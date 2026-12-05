@@ -8,13 +8,16 @@
 
 class FNavigableContentViewSpec;
 class SNavigableContentView;
-class SSearchBox;
 
 namespace TedsContentBrowser::Private
 {
 	class FContentSourceSearch;
+	class SContentSourceSearchBox;
 
-	/** The search panel of SNavigableContentView, above the table viewer: the search box, which shows the search text of the view */
+	/**
+	 * The search panel of SNavigableContentView, above the table viewer: the filter menu button and the search box, which show the
+	 * search of the view, its text and its badges
+	 */
 	class SContentSourceSearchPanel final : public SCompoundWidget
 	{
 	public:
@@ -23,16 +26,23 @@ namespace TedsContentBrowser::Private
 
 		void Construct(const FArguments& InArgs, const TSharedRef<SNavigableContentView>& InView);
 
+		// SWidget
+		virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
+		// ~SWidget
+
 	private:
 		// The tests read the search box
 		friend class ::FNavigableContentViewSpec;
+
+		// Shows the badges of the search in the search box, with the color and the tooltip of the value of each query
+		void ShowSearchBadges();
 
 		// Shows the search text and its error in the search box
 		void ShowSearchText();
 
 		TWeakPtr<FContentSourceSearch> Search;
 
-		TSharedPtr<SSearchBox> SearchBox;
+		TSharedPtr<SContentSourceSearchBox> SearchBox;
 	};
 }
 

@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ContentSourceItemFilter.h"
+
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
+#include "SContentSourceSearchBox.h"
+
+namespace TedsContentBrowser::Private
+{
+	FContentSourceItemFilter::FContentSourceItemFilter(
+		const FString& Query,
+		UE::Editor::ContentBrowser::FSearchBadge InBadge,
+		const UE::Editor::DataStorage::ICoreProvider& InStorage)
+		: FTedsFilterBase(
+			// One name for every badge, as an FName stays until the editor closes, and a user can type any value
+			"ContentSourceSearchBadge",
+			FText::FromString(Query),
+			InBadge.ToolTip,
+			NAME_None,
+			nullptr,
+			// FTedsFilterBase needs a query function, and only FTedsFilter::ActiveStateChanged runs one. The view tests a badge with
+			// PassesFilter and GetConditions
+			UE::Editor::DataStorage::Queries::BuildConstQueryFunction<bool>(
+				[](UE::Editor::DataStorage::Queries::TConstQueryContext<UE::Editor::DataStorage::Queries::CurrentRowInfo>)
+				{
+					return true;
+				}))
+		, Badge(MoveTemp(InBadge))
+		, Storage(InStorage)
+	{
+		checkf(Badge.PassesFilter || (Badge.Conditions.IsSet() && Badge.Conditions->IsCompiled()), TEXT("A search badge needs a PassesFilter test or compiled Conditions."));
+	}
+
+	FLinearColor FContentSourceItemFilter::GetColor() const
+	{
+		return Badge.Color.Get(DefaultSearchBadgeColor);
+	}
+
+	void FContentSourceItemFilter::ActiveStateChanged(bool bActive)
+	{
+	}
+
+	bool FContentSourceItemFilter::PassesFilter(UE::Editor::DataStorage::RowHandle Row) const
+	{
+		return Badge.Conditions.IsSet() ? Storage.MatchesColumns(Row, *Badge.Conditions) : Badge.PassesFilter(Row);
+	}
+
+	const UE::Editor::DataStorage::Queries::FConditions* FContentSourceItemFilter::GetConditions() const
+	{
+		return Badge.Conditions.GetPtrOrNull();
+	}
+}

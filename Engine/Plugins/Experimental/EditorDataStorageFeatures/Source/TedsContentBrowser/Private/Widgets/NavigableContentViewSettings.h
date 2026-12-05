@@ -52,6 +52,14 @@ struct FNavigableContentViewSavedSettings
 	/** The direction of the Sort button of the Grid view */
 	UPROPERTY()
 	bool bSortGridDescending = false;
+
+	/** The queries of the badges of the search box, in their order, such as "type:mesh" or "not(type:mesh)" */
+	UPROPERTY()
+	TArray<FString> SearchQueries;
+
+	/** The queries of SearchQueries of the badges which are off */
+	UPROPERTY()
+	TArray<FString> InactiveSearchQueries;
 };
 
 /** The saved settings of each SNavigableContentView, in the per-project settings of the user, as UContentBrowserFavoriteProjectSettings */

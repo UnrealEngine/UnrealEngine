@@ -3,11 +3,13 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "ContentSources/IContentSource.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/IDelegateInstance.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::Editor::DataStorage { class ICoreProvider; }
 
@@ -30,24 +32,82 @@ public:
 	virtual void OnContentSourceDisabled() override;
 	virtual bool OnItemDoubleClicked(UE::Editor::DataStorage::RowHandle Row) override;
 	virtual bool FillItemContextMenu(FMenuBuilder& MenuBuilder, TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) override;
+	/**
+	 * Returns the keys kind, type, <access> and <specifier>, as in "kind:module", "type:mesh", "<access>:public" and
+	 * "<specifier>:abstract", or the values of Key
+	 */
+	virtual TArray<FString> GetQuerySuggestions(FStringView Key) const override;
+	/** Returns a menu with a submenu for each query key, with an entry for each of its values */
+	virtual TSharedPtr<SWidget> MakeFilterMenu(
+		TFunction<TArray<FString>()> GetSearchBadges,
+		TFunction<void(TConstArrayView<FString> Badges)> SetSearchBadges) const override;
+	virtual TOptional<UE::Editor::ContentBrowser::FSearchBadge> MakeSearchBadge(FStringView Key, FStringView Value) const override;
 	// ~IContentSource
 
 private:
+	/** A value of a query key, such as "mesh" for the key "type", which the filter menu and the suggestions list */
+	struct FVerseQueryValue
+	{
+		FString Value;
+
+		/** The tooltip of the entry of the filter menu and of the badge */
+		FText ToolTip;
+
+		/** The color of the badge. Unset uses the grey of the view */
+		TOptional<FLinearColor> Color;
+
+		/** The icon of the entry of the filter menu */
+		FSlateIcon Icon;
+	};
+
+	/** A query key, such as "type", which the filter menu lists as a submenu */
+	struct FVerseQueryKey
+	{
+		FString Key;
+
+		FText ToolTip;
+
+		TArray<FVerseQueryValue> Values;
+	};
+
+	/** Returns the query keys with their values, or only the key OnlyKey when it is not empty */
+	TArray<FVerseQueryKey> MakeQueryKeys(FStringView OnlyKey = FStringView()) const;
+
+	/** Returns the query conditions of the rows which match Key with Value, or unset for a query which MakeQueryTest tests */
+	TOptional<UE::Editor::DataStorage::Queries::FConditions> MakeQueryConditions(FStringView Key, FStringView Value) const;
+
 	/**
-	 * Binds OnRegistryUpdated of the Verse path registry, and registers the observer of a renamed asset, which update the views. Does
-	 * nothing if they are registered
+	 * Returns the test of the rows which match Key with Value, or an unset test for a key or a value which the content source does not
+	 * know, or which MakeQueryConditions gives
+	 */
+	TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> MakeQueryTest(FStringView Key, FStringView Value) const;
+
+	struct FVerseAssetType
+	{
+		FName Name;
+		FString VersePath;
+		/** The engine class of an asset of the type, for the color and the icon of its filter: the first loaded one by path */
+		FTopLevelAssetPath AssetClassPath;
+	};
+
+	/** Returns the Verse types of the Verse assets, sorted by name, then by Verse path */
+	TArray<FVerseAssetType> FindVerseAssetTypes() const;
+
+	/**
+	 * Binds OnRegistryUpdated of the Verse path registry, and registers the observers of the asset, link and type info rows, which
+	 * update the views. Does nothing if they are registered
 	 */
 	void StartObservingItems();
 
 	void StopObservingItems();
 
-	/** Broadcasts OnItemsChanged for every Verse row on the next tick, once for all the changes of a frame */
+	/** Empties TypeRows, and broadcasts OnItemsChanged for every Verse row on the next tick, once for all the changes of a frame */
 	void RequestItemsChangedBroadcastForAllItems();
 
 	/** Broadcasts OnItemsChanged on the next tick for each Verse row which links to AssetRow then, as the views show no other asset */
 	void RequestItemsChangedBroadcastForAsset(UE::Editor::DataStorage::RowHandle AssetRow);
 
-	/** Adds VerseRow to ChangedItems */
+	/** Empties TypeRows, and adds VerseRow to ChangedItems */
 	void AddChangedItem(UE::Editor::DataStorage::RowHandle VerseRow);
 
 	/**
@@ -59,10 +119,25 @@ private:
 	/** Starts ItemsChangedTicker, which broadcasts OnItemsChanged for the requests of the frame */
 	void StartItemsChangedTicker();
 
+	/** Empties TypeRows, and marks LastAssetTypes as old */
+	void ResetTypeCaches();
+
+	/** Scans the Verse assets for LastAssetTypes, unless no Verse row changed since the last scan */
+	void UpdateLastAssetTypes() const;
+
+	/**
+	 * The Verse types of the Verse assets from the last scan of UpdateLastAssetTypes. A badge of the type key takes its tooltip and
+	 * color from them
+	 */
+	mutable TArray<FVerseAssetType> LastAssetTypes;
+
+	/** True while LastAssetTypes holds the types of the Verse assets now, until a request of an OnItemsChanged broadcast */
+	mutable bool bAreLastAssetTypesCurrent = false;
+
 	/** Null when the data storage is not available */
 	UE::Editor::DataStorage::ICoreProvider* Storage = nullptr;
 
-	/** The observer of the renamed assets, which requests an OnItemsChanged broadcast */
+	/** The observers of the asset rows and of the type info rows, which request an OnItemsChanged broadcast */
 	TArray<UE::Editor::DataStorage::QueryHandle> AssetObservers;
 
 	FDelegateHandle VersePathRegistryUpdatedHandle;
@@ -77,4 +152,11 @@ private:
 
 	/** The asset rows of RequestItemsChangedBroadcastForAsset, which ItemsChangedTicker checks for a link to a Verse row */
 	TSet<UE::Editor::DataStorage::RowHandle> ChangedAssetRows;
+
+	/** The rows with a new link to an asset, which ItemsChangedTicker gives to AddChangedAssetLink */
+	TSet<UE::Editor::DataStorage::RowHandle> ChangedAssetLinkRows;
+
+	/** The Verse type row of each row which a type filter tested, until the Verse rows or the assets change */
+	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeRows
+		= MakeShared<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>>();
 };

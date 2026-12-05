@@ -227,11 +227,26 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	FindColumnSearchersAndNameSorter();
 	// Without a name, the breadcrumbs are empty and a word of the search matches no row
 	ensureMsgf(!Hierarchy.IsSet() || !NameSearchers.IsEmpty(), TEXT("SNavigableContentView reads the name of each row through the searchers of NameColumn, so a view with a hierarchy needs a name column, the first of Columns or NameColumn, with a cell constructor which gives a searcher."));
-	Search = MakeShared<TedsContentBrowser::Private::FContentSourceSearch>();
+	TSet<FName> ColumnKeys;
+	ColumnTypesBySearchKey.GetKeys(ColumnKeys);
+	// The text search tests the name of the row for the Name key, whatever the name of the name column
+	ColumnKeys.Add(FName(TEXT("Name")));
+	// The path of the view, for a content source with no Path column, as the Path key of SAssetView
+	if (Hierarchy.IsSet())
+	{
+		ColumnKeys.Add(TedsContentBrowser::Private::PathSearchKey);
+	}
+	Search = MakeShared<TedsContentBrowser::Private::FContentSourceSearch>(ContentSource.ToSharedRef(), MoveTemp(ColumnKeys), *Storage);
+	// Before OnSearchBadgesChanged has a handler, so the saved badges do not save the settings again
 	LoadSettings();
 	Search->OnSearchTextChanged.AddSPLambda(this, [this]()
 	{
 		UpdateHighlightText();
+		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
+	});
+	Search->OnSearchBadgesChanged.AddSPLambda(this, [this]()
+	{
+		SaveSettings();
 		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
 	});
 	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SNavigableContentView::OnContentBrowserSettingChanged);
@@ -422,6 +437,7 @@ void SNavigableContentView::LoadSettings()
 			}
 		}
 		bSortGridDescending = Saved->bSortGridDescending;
+		Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
 		return;
 	}
 
@@ -449,6 +465,7 @@ void SNavigableContentView::LoadSettings()
 	}
 	ZoomScale = FMath::Clamp(Saved->ZoomScale, 0.f, 1.f);
 	bSortGridDescending = Saved->bSortGridDescending;
+	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
 }
 
 void SNavigableContentView::SaveSettings()
@@ -471,6 +488,8 @@ void SNavigableContentView::SaveSettings()
 	}
 	Saved.ZoomScale = ZoomScale;
 	Saved.bSortGridDescending = bSortGridDescending;
+	Saved.SearchQueries = Search->GetSearchBadgeQueries();
+	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
 
 	UNavigableContentViewSettings::Get()->Views.Add(SettingsName, MoveTemp(Saved));
 }
@@ -1063,9 +1082,19 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 
 	const TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> TextSearch = MakeTextSearch();
 	bShownRowsSearchPaths = TextSearch && TextSearch->SearchesPaths();
-	// A search lists the rows of all the levels below the current folder, as SAssetView does
-	const bool bListsAllLevels = Hierarchy.IsSet() && TextSearch.IsValid();
+	TedsContentBrowser::Private::FSearchBadgeFilters BadgeFilters = Search->MakeSearchBadgeFilters(QueryDescription);
+	// A search, or a badge which shows its rows, lists the rows of all the levels below the current folder, as SAssetView does.
+	// Badges which only hide rows keep the rows of the current folder
+	const bool bListsAllLevels = Hierarchy.IsSet() && (TextSearch.IsValid() || Search->HasShowingSearchBadge());
 	FQueryDescription Query = QueryDescription;
+	// The badges with conditions filter in the query, so TEDS tests each table once
+	if (BadgeFilters.QueryConditions.IsSet())
+	{
+		Query.Conditions = Query.Conditions.IsSet()
+			? Query.Conditions.GetValue() && BadgeFilters.QueryConditions.GetValue()
+			: BadgeFilters.QueryConditions.GetValue();
+		Query.Conditions->Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
+	}
 	if (Hierarchy.IsSet())
 	{
 		if (!bListsAllLevels)
@@ -1113,19 +1142,30 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 				return !PinnedView || PinnedView->IsListedInFolder(Context.GetCurrentRow());
 			});
 	}
-	if (TextSearch)
+	if (TextSearch || BadgeFilters.HasRowFilters())
 	{
 		// The search keeps the result of each row while the row stays in the rows above it, so it tests only new rows, and the rows
-		// which OnContentSourceItemsChanged names. The search node reads the text on the game thread, in the updates of the table
-		// viewer of this view
+		// which OnContentSourceItemsChanged names
 		Rows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
-		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(Rows, *Storage, TextSearch,
-			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
+		TFunction<bool(RowHandle)> PassesBadges;
+		if (BadgeFilters.HasRowFilters())
+		{
+			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
+			{
+				return BadgeFilters.PassesFilters(Row);
+			};
+		}
+		TFunction<TedsContentBrowser::Private::FRowSearchText(RowHandle)> ReadSearchedText;
+		if (TextSearch)
+		{
+			// The search node calls it on the game thread, in the updates of the table viewer of this view
+			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
 			{
 				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
 				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
-			},
-			TFunction<bool(RowHandle)>());
+			};
+		}
+		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(Rows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
 		Rows = SearchNode.ToSharedRef();
 	}
 	// The query gives its rows a new revision on each update, and a new revision starts the sort again, so a sort which takes more
@@ -1397,6 +1437,8 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 				Toolbar
 			];
 	}
+	const FPanelWidgets SearchWidgets = MakePanel(UNavigableContentViewPanelFactory::GetSearchPanelPurpose());
+	SearchPanel = SearchWidgets.Panel;
 	// The paddings of SContentBrowser: its toolbar border (3, 4), the rows of its toolbar 2 apart, and its asset view 2 from the sides
 	ContentPanel->AddSlot()
 		.AutoHeight()
@@ -1407,7 +1449,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeContentPanel()
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
-				MakePanel(UNavigableContentViewPanelFactory::GetSearchPanelPurpose()).Container
+				SearchWidgets.Container
 			]
 			// The Sort button of the Content Browser after the search box, only in the Grid view, which has no column headers
 			+ SHorizontalBox::Slot()

@@ -31,6 +31,8 @@
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
 #include "Widgets/ContentSourceSearch.h"
 #include "Widgets/NavigableContentViewSettings.h"
+#include "Widgets/SContentSourceSearchBox.h"
+#include "Widgets/SContentSourceSearchPanel.h"
 #include "Widgets/SNavigableContentView.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -39,10 +41,18 @@ namespace TedsContentBrowser::Tests
 {
 	using namespace UE::Editor::DataStorage;
 
-	/** A content source for the rows of FContentViewFixture, which records the double-clicks and fills the context menu */
+	/**
+	 * A content source for the rows of FContentViewFixture, which records the double-clicks and fills the context menu, with the query
+	 * keys "food", which matches the label, and "kind", which matches the folders by a condition and the items by a test
+	 */
 	class FFixtureContentSource final : public UE::Editor::ContentBrowser::IContentSource
 	{
 	public:
+		explicit FFixtureContentSource(const ICoreProvider& InStorage)
+			: Storage(InStorage)
+		{
+		}
+
 		virtual FName GetName() override
 		{
 			return TEXT("TedsContentBrowser.Tests");
@@ -60,6 +70,54 @@ namespace TedsContentBrowser::Tests
 
 		virtual void GetAssetViewInitParams(UE::Editor::ContentBrowser::FTableViewerInitParams& OutInitParams) override
 		{
+		}
+
+		virtual TArray<FString> GetQuerySuggestions(FStringView Key) const override
+		{
+			if (Key.IsEmpty())
+			{
+				// "type" has the name of the Type column, and "<size>" starts with an operator of the search, as the access key of Verse
+				return { TEXT("food"), TEXT("kind"), TEXT("type"), TEXT("<size>") };
+			}
+			if (Key.Equals(TEXT("food")))
+			{
+				return { TEXT("Apple"), TEXT("Beet"), TEXT("Corn") };
+			}
+			// The values out of alphabetical order, which the search sorts
+			if (Key.Equals(TEXT("kind")))
+			{
+				return { TEXT("item"), TEXT("folder") };
+			}
+			if (Key.Equals(TEXT("type")))
+			{
+				return { TEXT("item") };
+			}
+			return {};
+		}
+
+		virtual TOptional<UE::Editor::ContentBrowser::FSearchBadge> MakeSearchBadge(FStringView Key, FStringView Value) const override
+		{
+			if (Key.Equals(TEXT("food"), ESearchCase::IgnoreCase))
+			{
+				return UE::Editor::ContentBrowser::FSearchBadge{
+					.PassesFilter = [&Storage = Storage, Label = FString(Value)](RowHandle Row)
+					{
+						return FContentBrowserItemLabelWidgetConstructor::ReadLabel(Storage, Row).Equals(Label, ESearchCase::IgnoreCase);
+					},
+					.Color = Value.Equals(TEXT("Apple"), ESearchCase::IgnoreCase) ? TOptional<FLinearColor>(FLinearColor::Green) : NullOpt };
+			}
+			if (Key.Equals(TEXT("kind"), ESearchCase::IgnoreCase) && Value.Equals(TEXT("folder"), ESearchCase::IgnoreCase))
+			{
+				return UE::Editor::ContentBrowser::FSearchBadge{ .Conditions = Queries::FConditions(Queries::TColumn<FFolderTag>()) };
+			}
+			if ((Key.Equals(TEXT("kind"), ESearchCase::IgnoreCase) || Key.Equals(TEXT("type"), ESearchCase::IgnoreCase)) && Value.Equals(TEXT("item"), ESearchCase::IgnoreCase))
+			{
+				return UE::Editor::ContentBrowser::FSearchBadge{ .PassesFilter = [&Storage = Storage](RowHandle Row)
+				{
+					return !Storage.HasColumns<FFolderTag>(Row);
+				} };
+			}
+			return {};
 		}
 
 		virtual bool OnItemDoubleClicked(RowHandle Row) override
@@ -87,6 +145,9 @@ namespace TedsContentBrowser::Tests
 
 		// True if FillItemContextMenu adds an entry
 		bool bFillsContextMenu = false;
+
+	private:
+		const ICoreProvider& Storage;
 	};
 
 	/**
@@ -199,7 +260,7 @@ namespace TedsContentBrowser::Tests
 					: Queries::Select().Where(Queries::TColumn<FNavigableContentViewTestTag>()).Compile())
 				.ExcludedItems(MoveTemp(ExcludedItems))
 				.Hierarchy(bHasNavigationTree ? TOptional<UE::Editor::ContentBrowser::FTableViewerInitParams::FHierarchyParams>(Hierarchy) : NullOpt)
-				.ContentSource(ContentSource.IsValid() ? ContentSource.ToSharedRef() : MakeShared<FFixtureContentSource>());
+				.ContentSource(ContentSource.IsValid() ? ContentSource.ToSharedRef() : MakeShared<FFixtureContentSource>(Storage));
 		}
 
 		// The columns of the views of MakeView, as those of the Verse content source, unless a test sets them
@@ -309,6 +370,36 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 	{
 		SavedSettingsName = FName(*FString::Printf(TEXT("NavigableContentViewTest%s"), *FGuid::NewGuid().ToString()));
 		return SavedSettingsName;
+	}
+
+	// Returns an array of the settings which a view saved under SettingsName, or an empty array
+	TArray<FString> GetSavedArray(FName SettingsName, TArray<FString> FNavigableContentViewSavedSettings::* Setting) const
+	{
+		const FNavigableContentViewSavedSettings* Saved = UNavigableContentViewSettings::Get()->Views.Find(SettingsName);
+		return Saved ? Saved->*Setting : TArray<FString>();
+	}
+
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchBox> GetSearchBox(const SNavigableContentView& View)
+	{
+		const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel> SearchPanel = StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel>(View.SearchPanel.Pin());
+		return SearchPanel ? SearchPanel->SearchBox : nullptr;
+	}
+
+	// Returns the queries of the badges which the search box of View shows
+	TArray<FString> GetBadgeQueries(const SNavigableContentView& View)
+	{
+		TArray<FString> Queries;
+		const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchBox> SearchBox = GetSearchBox(View);
+		if (!SearchBox)
+		{
+			AddError(TEXT("The view has no search box"));
+			return Queries;
+		}
+		for (const TedsContentBrowser::Private::FSearchBoxBadge& Badge : SearchBox->GetBadges())
+		{
+			Queries.Add(Badge.Query);
+		}
+		return Queries;
 	}
 
 	// Removes the settings which a view saved under SettingsName
@@ -650,7 +741,7 @@ void FNavigableContentViewSpec::Define()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
-			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			View->Search->SetSearchText(FText::FromString(TEXT("Apple")));
 			UpdateShownRows(*View);
@@ -760,6 +851,227 @@ void FNavigableContentViewSpec::Define()
 		});
 	});
 
+	Describe("SearchBadges", [this]()
+	{
+		It("ShowsTheRowsWhichPassOneBadgeOfEachKey", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const RowHandle Corn = Fixture->AddItem(TEXT("Corn"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the root with no badge"), GetShownRows(*View), TArray<RowHandle>({ Fruits, Beet, Corn }));
+
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("food:Beet"));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of one badge of the key or the other, from every level"), GetShownRows(*View), TArray<RowHandle>({ Apple, Beet }));
+
+			View->Search->AddSearchBadge(TEXT("kind:folder"));
+			UpdateShownRows(*View);
+			TestTrue(TEXT("No row passes a badge of each key"), GetShownRows(*View).IsEmpty());
+		});
+
+		It("ReplacesTheBadgesWhichAreOnAndKeepsTheBadgesWhichAreOff", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("food:Beet"));
+			View->Search->AddSearchBadge(TEXT("kind:item"));
+			View->Search->ToggleSearchBadge(1);
+			TestEqual(TEXT("The badges which are on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+
+			// The filter menu of a content source sets the badges which are on, as GetActiveSearchBadgeQueries gives them
+			View->Search->SetActiveSearchBadges(TArray<FString>({ TEXT("not(food:Apple)"), TEXT("food:Corn") }));
+			TestEqual(TEXT("A changed badge keeps its place, a badge which is off stays, and a new badge comes last"), GetBadgeQueries(*View),
+				TArray<FString>({ TEXT("not(food:Apple)"), TEXT("food:Beet"), TEXT("food:Corn") }));
+			TestTrue(TEXT("The badge which is off stays off"), View->Search->GetSearchBadges().IsValidIndex(1) && !View->Search->GetSearchBadges()[1].bIsActive);
+
+			View->Search->SetActiveSearchBadges(TArray<FString>({ TEXT("food:Beet") }));
+			TestEqual(TEXT("A query of a badge which is off turns the badge on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Beet") }));
+		});
+
+		It("HidesTheRowsOfANotBadgeInTheCurrentFolderOnly", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const RowHandle Corn = Fixture->AddItem(TEXT("Corn"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+
+			// A badge which only hides rows keeps the rows of the current folder
+			View->Search->AddSearchBadge(TEXT("not(food:Beet)"));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the root without Beet"), GetShownRows(*View), TArray<RowHandle>({ Fruits, Corn }));
+
+			// A badge which shows rows lists the rows of every level, and the hiding badge applies to them
+			View->Search->AddSearchBadge(TEXT("kind:item"));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The items of every level without Beet"), GetShownRows(*View), TArray<RowHandle>({ Apple, Corn }));
+		});
+
+		It("ShowsTheRowsOfTheBadgesWhichAreOnOnly", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("not(food:Beet)"));
+			View->Search->ToggleSearchBadge(0);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("A hiding badge which is on keeps the rows of the current folder"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+			View->Search->ToggleSearchBadge(1);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("No badge is on"), GetShownRows(*View), TArray<RowHandle>({ Apple, Beet }));
+
+			// A typed query of a badge which is off turns the badge on
+			View->Search->SetSearchText(FText::FromString(TEXT("food:apple ")));
+			TestTrue(TEXT("The typed badge is on"), View->Search->GetSearchBadges().IsValidIndex(0) && View->Search->GetSearchBadges()[0].bIsActive);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the typed badge"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+		});
+
+		It("TurnsABadgeIntoANotBadgeWhenTheNotQueryIsTyped", [this]()
+		{
+			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->SetSearchText(FText::FromString(TEXT("not(food:Apple) ")));
+			TestEqual(TEXT("The badge which hides its rows"), GetBadgeQueries(*View), TArray<FString>({ TEXT("not(food:Apple)") }));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows without Apple"), GetShownRows(*View), TArray<RowHandle>({ Beet }));
+		});
+
+		It("ShowsEachEqualSignAsAColonAndEachNotEqualSignAsANotBadge", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("food=Apple food==Beet kind!=folder food!:Corn ")));
+			TestEqual(TEXT("The badges of the signs of the Content Browser"), GetBadgeQueries(*View),
+				TArray<FString>({ TEXT("food:Apple"), TEXT("food:Beet"), TEXT("not(kind:folder)"), TEXT("not(food:Corn)") }));
+			View->Search->SetSearchText(FText::FromString(TEXT("not(kind!=folder) ")));
+			TestEqual(TEXT("The badge of a not query with a not equal sign"), GetBadgeQueries(*View),
+				TArray<FString>({ TEXT("food:Apple"), TEXT("food:Beet"), TEXT("kind:folder"), TEXT("not(food:Corn)") }));
+		});
+
+		It("GivesTheColonToTheQueryKeyAndTheEqualSignToTheColumnOfTheSameName", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("Type=item ")));
+			TestTrue(TEXT("No badge for an equal sign after the name of a column"), GetBadgeQueries(*View).IsEmpty());
+			TestEqual(TEXT("The test of the Type column stays in the search text"), View->Search->GetSearchText().ToString(), FString(TEXT("Type=item ")));
+			View->Search->SetSearchText(FText::FromString(TEXT("Type:item ")));
+			TestEqual(TEXT("The badge of the query key for a colon"), GetBadgeQueries(*View), TArray<FString>({ TEXT("type:item") }));
+		});
+
+		It("KeepsAQueryOfNoKeyAsSearchText", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("color:red ")));
+			TestEqual(TEXT("A query of no key of the content source stays in the search text"), View->Search->GetSearchText().ToString(), FString(TEXT("color:red ")));
+			TestTrue(TEXT("No badge"), GetBadgeQueries(*View).IsEmpty());
+		});
+
+		It("KeepsAQueryInQuotesAsSearchText", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("\"red kind:item apple\" food:Beet ")));
+			TestEqual(TEXT("The badge of the query after the quotes"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Beet") }));
+			TestEqual(TEXT("The query in quotes stays in the search text"), View->Search->GetSearchText().ToString(), FString(TEXT("\"red kind:item apple\" ")));
+		});
+
+		It("KeepsAQueryInParenthesesAsSearchText", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("(apple OR kind:item OR beet) not(food:Corn) ")));
+			TestEqual(TEXT("Only the badge outside the group"), GetBadgeQueries(*View), TArray<FString>({ TEXT("not(food:Corn)") }));
+			TestEqual(TEXT("The group stays in the search text"), View->Search->GetSearchText().ToString(), FString(TEXT("(apple OR kind:item OR beet) ")));
+		});
+
+		It("KeepsTheSpacesOfTheSearchTextAndDropsTheOperatorOfABadge", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("\"red  apple\" food:Beet OR kind:item ")));
+			TestEqual(TEXT("The badges of both queries"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Beet"), TEXT("kind:item") }));
+			TestEqual(TEXT("The quoted text keeps its two spaces, and the OR before a badge goes"),
+				View->Search->GetSearchText().ToString(),
+				FString(TEXT("\"red  apple\" ")));
+			View->Search->SetSearchText(FText::FromString(TEXT("apple | kind:item ")));
+			TestEqual(TEXT("The | before a badge goes, as the OR does"), View->Search->GetSearchText().ToString(), FString(TEXT("apple ")));
+			View->Search->SetSearchText(FText::FromString(TEXT("apple or food:Beet ")));
+			TestEqual(TEXT("A lower case or is a word of the search text"), View->Search->GetSearchText().ToString(), FString(TEXT("apple or ")));
+		});
+
+		It("MakesAHidingBadgeOfANotBeforeAQuery", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("apple NOT food:Beet ")));
+			TestEqual(TEXT("The badge hides the rows of its query"), GetBadgeQueries(*View), TArray<FString>({ TEXT("not(food:Beet)") }));
+			TestEqual(TEXT("The NOT leaves with the query"), View->Search->GetSearchText().ToString(), FString(TEXT("apple ")));
+		});
+
+		It("ShowsNoErrorForATextBeforeAnOperatorAndAQueryBeingTyped", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("apple AND kind:")));
+			TestTrue(TEXT("The search text has no error while the query is typed"), View->Search->GetSearchError().IsEmpty());
+		});
+
+		It("SavesTheBadgesAndShowsThemInTheNextView", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				View->Search->AddSearchBadge(TEXT("food:Apple"));
+				View->Search->AddSearchBadge(TEXT("not(kind:folder)"));
+				TestEqual(TEXT("The saved badges"), GetSavedArray(SettingsName, &FNavigableContentViewSavedSettings::SearchQueries),
+					TArray<FString>({ TEXT("food:Apple"), TEXT("not(kind:folder)") }));
+			}
+			// A saved query of a key which the content source no longer has is dropped
+			UNavigableContentViewSettings::Get()->Views.FindChecked(SettingsName).SearchQueries.Add(TEXT("color:red"));
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestEqual(TEXT("The badges of the next view"), GetBadgeQueries(*NextView), TArray<FString>({ TEXT("food:Apple"), TEXT("not(kind:folder)") }));
+			UpdateShownRows(*NextView);
+			TestEqual(TEXT("The rows of the badges of the next view"), GetShownRows(*NextView), TArray<RowHandle>({ Apple }));
+		});
+
+		It("SavesWhichBadgesAreOffAndShowsThemOffInTheNextView", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				View->Search->AddSearchBadge(TEXT("food:Apple"));
+				View->Search->AddSearchBadge(TEXT("food:Beet"));
+				View->Search->ToggleSearchBadge(1);
+				TestEqual(TEXT("All the saved badges"), GetSavedArray(SettingsName, &FNavigableContentViewSavedSettings::SearchQueries),
+					TArray<FString>({ TEXT("food:Apple"), TEXT("food:Beet") }));
+				TestEqual(TEXT("The saved badges which are off"), GetSavedArray(SettingsName, &FNavigableContentViewSavedSettings::InactiveSearchQueries),
+					TArray<FString>({ TEXT("food:Beet") }));
+			}
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchBox> SearchBox = GetSearchBox(*NextView);
+			const TConstArrayView<TedsContentBrowser::Private::FSearchBoxBadge> Badges = SearchBox ? SearchBox->GetBadges() : TConstArrayView<TedsContentBrowser::Private::FSearchBoxBadge>();
+			if (TestEqual(TEXT("The badges of the next view"), Badges.Num(), 2))
+			{
+				TestTrue(TEXT("The first badge is on"), Badges[0].bIsActive);
+				TestFalse(TEXT("The second badge is off"), Badges[1].bIsActive);
+			}
+			UpdateShownRows(*NextView);
+			TestEqual(TEXT("The rows of the badge which is on"), GetShownRows(*NextView), TArray<RowHandle>({ Apple }));
+
+			// With no InactiveSearchQueries, each badge is on
+			UNavigableContentViewSettings::Get()->Views.FindChecked(SettingsName).InactiveSearchQueries.Reset();
+			const TSharedRef<SNavigableContentView> OlderSettingsView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			UpdateShownRows(*OlderSettingsView);
+			TestEqual(TEXT("The rows of both badges"), GetShownRows(*OlderSettingsView), TArray<RowHandle>({ Apple, Beet }));
+		});
+	});
+
 	Describe("Navigation", [this]()
 	{
 		It("ShowsNoRowWhileTheRootIsNotMapped", [this]()
@@ -795,7 +1107,7 @@ void FNavigableContentViewSpec::Define()
 	{
 		It("TellsItsPanelsWhenTheContentSourceChangesItsItems", [this]()
 		{
-			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			TArray<RowHandle> BroadcastRows;
@@ -811,7 +1123,7 @@ void FNavigableContentViewSpec::Define()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const RowHandle Beet = Fixture->AddItem(TEXT("Beet"), Fixture->Root);
-			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The rows by name"), GetShownRows(*View), TArray<RowHandle>({ Apple, Beet }));
@@ -839,7 +1151,7 @@ void FNavigableContentViewSpec::Define()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
-			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
 			const FWidgetDoubleClickedColumn* DoubleClicked = Storage->GetColumn<FWidgetDoubleClickedColumn>(View->TableViewer->GetWidgetRowHandle());
 			if (!DoubleClicked || !DoubleClicked->OnMouseButtonDoubleClick)
@@ -857,7 +1169,7 @@ void FNavigableContentViewSpec::Define()
 		It("ShowsTheContextMenuWhichTheContentSourceFills", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
-			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>();
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
 			TestFalse(TEXT("No menu while the content source adds no entry"), View->MakeItemContextMenu({ Apple }).IsValid());
 			TestEqual(TEXT("The content source gets the selected rows"), ContentSource->MenuRows, TArray<RowHandle>({ Apple }));

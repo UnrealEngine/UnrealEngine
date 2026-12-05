@@ -18,6 +18,8 @@
 #include "TedsVersePathRegistry.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VersePathKinds.h"
+#include "VerseSyntax.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace VerseContentBrowser::Private
 {
@@ -322,4 +324,49 @@ FText VerseContentBrowser::GetVersePathTypeText(
 		return FText::FromName(TypeName.GetValue());
 	}
 	return GetVersePathKindText(Storage, VersePathRow);
+}
+
+TArray<FString> VerseContentBrowser::FindVerseSpecifiers(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<FString> Specifiers;
+	if (const TValueOrError<EVerseAccessLevel, UE::UnifiedError::FError> Access = GetVersePathAccess(Storage, VersePathRow, EVersePathAccessSetting::Read);
+		Access.HasValue())
+	{
+		Specifiers.Add(Syntax::GetAccessLevelWord(Access.GetValue()));
+	}
+	for (const Syntax::FFlagSpecifier& FlagSpecifier : Syntax::FlagSpecifiers)
+	{
+		if (HasVersePathFlag(Storage, VersePathRow, FlagSpecifier.Flag).GetValueOr(false))
+		{
+			Specifiers.Emplace(FlagSpecifier.Word);
+		}
+	}
+	const RowHandle TypeInfoRow = GetVersePathTypeInfoRow(Storage, VersePathRow).GetValueOr(FTedsRowHandle{});
+	const FTypedElementClassTypeInfoColumn* TypeInfoColumn = Storage.IsRowAvailable(TypeInfoRow)
+		? Storage.GetColumn<FTypedElementClassTypeInfoColumn>(TypeInfoRow)
+		: nullptr;
+	if (const UVerseClass* VerseClass = TypeInfoColumn ? Cast<UVerseClass>(TypeInfoColumn->TypeInfo.Get()) : nullptr)
+	{
+		if (VerseClass->IsConcrete())
+		{
+			Specifiers.Emplace(Syntax::ConcreteSpecifier);
+		}
+		if (VerseClass->IsCastable())
+		{
+			Specifiers.Emplace(Syntax::CastableSpecifier);
+		}
+		if (VerseClass->IsNativeBound())
+		{
+			Specifiers.Emplace(Syntax::NativeSpecifier);
+		}
+		if (VerseClass->IsFinalSuper())
+		{
+			Specifiers.Emplace(Syntax::FinalSuperSpecifier);
+		}
+	}
+	return Specifiers;
 }
