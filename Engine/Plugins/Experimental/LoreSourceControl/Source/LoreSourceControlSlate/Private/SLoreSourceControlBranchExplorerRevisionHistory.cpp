@@ -23,6 +23,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STableRow.h"
@@ -66,6 +67,19 @@ namespace BranchExplorerRevisionHistoryDefs
 		const uint8 S = 128 + ((HashValue >> 8) & 0x7F);
 		const uint8 V = 128 + ((HashValue >> 16) & 0x7F) / 2;
 		return FLinearColor::FromSRGBColor(FLinearColor::MakeFromHSV8(H, S, V).QuantizeRound());
+	}
+
+	/** Header label at the design's height, as a default label gets a fixed shorter one */
+	TSharedRef<SWidget> MakeHeaderLabel(const FText& InLabel)
+	{
+		return SNew(SBox)
+			.HeightOverride(31.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "NormalText")
+				.Text(InLabel)
+			];
 	}
 
 	/** The branch color in the lanes; personal branches share one */
@@ -415,6 +429,8 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments
 	HeaderRowStyle.SetBackgroundBrush(FSlateColorBrush(FStyleColors::Panel));
 	HeaderRowStyle.SetColumnStyle(HeaderColumnStyle);
 	HeaderRowStyle.SetLastColumnStyle(HeaderColumnStyle);
+	// With the 31px labels, makes the 32px header of the design
+	HeaderRowStyle.SetHorizontalSeparatorThickness(1.f);
 
 	// One selection color, with or without keyboard focus
 	RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
@@ -454,20 +470,35 @@ void SLoreSourceControlBranchExplorerRevisionHistory::Construct(const FArguments
 						SNew(SHeaderRow)
 						.Style(&HeaderRowStyle)
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Graph)
-						.DefaultLabel(LOCTEXT("ColumnLabel_Graph", "Graph"))
 						.FixedWidth(121.f)
+						.HeaderContent()
+						[
+							BranchExplorerRevisionHistoryDefs::MakeHeaderLabel(LOCTEXT("ColumnLabel_Graph", "Graph"))
+						]
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Revision)
-						.DefaultLabel(LOCTEXT("ColumnLabel_Revision", "Revision No."))
 						.FixedWidth(100.f)
+						.HeaderContent()
+						[
+							BranchExplorerRevisionHistoryDefs::MakeHeaderLabel(LOCTEXT("ColumnLabel_Revision", "Revision No."))
+						]
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Comment)
-						.DefaultLabel(LOCTEXT("ColumnLabel_Comment", "Comment"))
 						.FillWidth(1.f)
+						.HeaderContent()
+						[
+							BranchExplorerRevisionHistoryDefs::MakeHeaderLabel(LOCTEXT("ColumnLabel_Comment", "Comment"))
+						]
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Author)
-						.DefaultLabel(LOCTEXT("ColumnLabel_Author", "Author"))
 						.FixedWidth(160.f)
+						.HeaderContent()
+						[
+							BranchExplorerRevisionHistoryDefs::MakeHeaderLabel(LOCTEXT("ColumnLabel_Author", "Author"))
+						]
 						+ SHeaderRow::Column(BranchExplorerRevisionHistoryDefs::ColumnID_Date)
-						.DefaultLabel(LOCTEXT("ColumnLabel_Date", "Date"))
 						.FixedWidth(160.f)
+						.HeaderContent()
+						[
+							BranchExplorerRevisionHistoryDefs::MakeHeaderLabel(LOCTEXT("ColumnLabel_Date", "Date"))
+						]
 					)
 				]
 				+ SOverlay::Slot()
