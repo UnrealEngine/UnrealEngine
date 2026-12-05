@@ -88,7 +88,7 @@ namespace VerseLegacy::VerseFN
         inline bool FirstIsAlwaysFallible(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         AUTORTFM_ENABLE inline bool ReflectPublicSceneGraphUIWidget(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnforceSceneGraphUIModuleGate(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
-		
+        AUTORTFM_ENABLE inline bool EnableAdditionalRedirectorAliases(const uint32_t CurrentVersion) { return CurrentVersion >= 4500; }
         AUTORTFM_ENABLE inline bool PreserveMaterialColorAlpha(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnableVerseExternalParentReflection(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnableRootModuleScopes(const uint32_t CurrentVersion) { return CurrentVersion >= 4410; }

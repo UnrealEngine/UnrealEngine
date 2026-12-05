@@ -216,7 +216,6 @@ public:
     UE_API bool SelfHasPredictsExternAttribute() const;
     UE_API bool HasPredictsAttribute() const;
     UE_API bool HasPredictsExternAttribute() const;
-    UE_API bool CanBeAccessedFromPredicts() const;
 
     UE_API void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const override;
     UE_API void CreateNegativeDefinition(CScope& NegativeScope) const override;

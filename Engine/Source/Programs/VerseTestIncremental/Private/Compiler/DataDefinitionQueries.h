@@ -43,12 +43,16 @@ void DataDefinitionTypeQuery(IQueryContext& Context, TOutputHandle<FDataDefiniti
 
 enum class EDataDefinitionValueKind : uint8
 {
-	// A form that is not analyzed yet, or a value that is an error. Nothing is reported for either.
+	// A form that is not analyzed yet. Nothing is reported.
 	NotHandled,
+
+	// The value is an error, or there is none. The query reported it: a reader reports nothing more of the value.
+	// As a CExprError in place of the value in the legacy compiler.
+	Error,
 
 	NumberLiteral,
 };
-NESS_REFLECT_ENUM(, EDataDefinitionValueKind, NotHandled, NumberLiteral);
+NESS_REFLECT_ENUM(, EDataDefinitionValueKind, NotHandled, Error, NumberLiteral);
 
 // The value a data definition is initialized with
 struct FDataDefinitionValue
@@ -60,7 +64,7 @@ struct FDataDefinitionValue
 	int64 IntValue = 0;
 	double FloatValue = 0.0;
 
-	// The value's own type, `type{10}` for `10`, before the definition's type is applied to it. Null if NotHandled.
+	// The value's own type, `type{10}` for `10`, before the definition's type is applied to it. Null unless NumberLiteral.
 	TQueryHandle<FType> Type;
 
 	// TODO: a typed tree, once a value is more than one literal.
@@ -69,4 +73,5 @@ NESS_REFLECT_STRUCT(, FDataDefinitionValue, void, Kind, bFloat, IntValue, FloatV
 
 // The value Definition is initialized with, a data definition of a module.
 // So far only a number literal, with or without a `-`, not `var` or `live`.
+// Its glitches are the output's metadata, an FGlitchList: those of a number literal and that of a definition with no value.
 void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinitionValue> OutHandle, TQueryHandle<FDeclaration> Definition);

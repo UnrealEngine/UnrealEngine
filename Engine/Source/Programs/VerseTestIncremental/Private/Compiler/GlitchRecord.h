@@ -17,6 +17,7 @@ struct FGlitchRecord
 	// A VerseLegacy::EDiagnostic
 	uint16 Id = 0;
 
+	// Empty for the diagnostic's own text
 	uLang::CUTF8String Message;
 	uLang::CUTF8String SnippetPath;
 

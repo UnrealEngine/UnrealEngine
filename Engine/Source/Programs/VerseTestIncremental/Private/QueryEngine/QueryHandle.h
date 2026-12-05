@@ -24,12 +24,29 @@ extern IQuerySession* GCurrentQuerySession;
 /** Identity of the Index'th handle of a query. Index 0 is the query's output. */
 FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index);
 
+/**
+ * Identity of the metadata of a handle: a second slot, which the handle's query fills in when it finalizes the handle.
+ * It has its own content hash, so a query that reads only one of the two does not depend on the other.
+ */
+FIoHash MakeMetadataIdentity(const FIoHash& HandleIdentity);
+
+template <typename T>
+class TQueryHandle;
+
 /** Reads a slot as raw bytes. */
 class TQueryHandleUntyped
 {
 public:
 	/** See MakeHandleIdentity. Zero for a null handle. */
 	FIoHash Identity;
+
+	/**
+	 * The handle of this handle's metadata, null for a null handle. Getting it reads nothing.
+	 * It is empty if the handle was finalized with no metadata. TMetadata is the type the metadata was finalized as.
+	 * Not for a handle that is itself metadata, which has none.
+	 */
+	template <typename TMetadata>
+	TQueryHandle<TMetadata> GetMetadataHandle() const;
 
 	/** ReaderType is the type the caller reads the value as. */
 	const void* GetUntyped(const FDataItemType* ReaderType) const;
@@ -99,18 +116,28 @@ inline const FDataItemType TDataItemType = {
 class FOutputHandleUntyped : public TQueryHandleUntyped
 {
 public:
-	/** Publishes the bytes as the handle's value. A handle is finalized once. */
+	/** Publishes the bytes as the handle's value, with no metadata. A handle is finalized once. */
 	void FinalizeBytes(TArray64<uint8>&& Bytes) const;
 
-	/** Publishes the handle with no value. */
+	/** Publishes the handle with no value and no metadata. */
 	void FinalizeEmpty() const;
 
-	/** Instead of finalizing: readers of this handle read Target. Target does not need to be finalized. */
+	/**
+	 * Instead of finalizing: readers of this handle read Target. Target does not need to be finalized.
+	 * This handle has no metadata: Target's is not passed on.
+	 */
 	void FinalizeForward(const TQueryHandleUntyped& Target) const;
 
+	/** As FinalizeForward, and readers of this handle's metadata read Target's. */
+	void FinalizeForwardWithMetadata(const TQueryHandleUntyped& Target) const;
+
 protected:
-	/** The session takes ownership of Object, which must be allocated with FMemory::Malloc. */
+	// Each of these fills in one of the handle's two slots. A public function fills in both.
+	// The session takes ownership of Object, which must be allocated with FMemory::Malloc.
 	void FinalizeUntyped(void* Object, const FDataItemType* Type) const;
+	void FinalizeForwardUntyped(const TQueryHandleUntyped& Target) const;
+	void FinalizeMetadataUntyped(void* Object, const FDataItemType* Type) const;
+	void FinalizeMetadataEmpty() const;
 };
 
 template <typename T>
@@ -145,15 +172,36 @@ class TOutputHandle : public FOutputHandleUntyped
 {
 public:
 	/**
-	 * Publishes the value. A handle is finalized once.
+	 * Publishes the value, with no metadata. A handle is finalized once.
 	 * T must be reflected for Ness, or have a custom Ness binding.
 	 */
 	void Finalize(T Value) const;
 
+	/** As Finalize, and publishes Metadata as the handle's metadata, see GetMetadataHandle. TMetadata as T. */
+	template <typename TMetadata>
+	void FinalizeWithMetadata(T Value, TMetadata Metadata) const;
+
 	void FinalizeForward(const TQueryHandle<T>& Target) const;
+
+	void FinalizeForwardWithMetadata(const TQueryHandle<T>& Target) const;
+
+	/** As FinalizeForward, and publishes Metadata as this handle's metadata. Target's is not passed on. */
+	template <typename TMetadata>
+	void FinalizeForwardWithMetadata(const TQueryHandle<T>& Target, TMetadata Metadata) const;
 
 	void FinalizeBytes(TArray64<uint8>&& Bytes) const = delete;
 };
+
+template <typename TMetadata>
+TQueryHandle<TMetadata> TQueryHandleUntyped::GetMetadataHandle() const
+{
+	TQueryHandle<TMetadata> Metadata;
+	if (!Identity.IsZero())
+	{
+		Metadata.Identity = MakeMetadataIdentity(Identity);
+	}
+	return Metadata;
+}
 
 template <typename T>
 TQueryHandle<T>::TQueryHandle(const TOutputHandle<T>& OutputHandle)
@@ -200,6 +248,13 @@ inline constexpr bool TIsLazyQueryHandle = false;
 template <typename T>
 inline constexpr bool TIsLazyQueryHandle<TLazyQueryHandle<T>> = true;
 
+// A value for the session to own
+template <typename T>
+T* NewDataItem(T&& Value)
+{
+	return new (FMemory::Malloc(sizeof(T), alignof(T))) T(MoveTemp(Value));
+}
+
 template <typename T>
 const T* TQueryHandle<T>::Get() const
 {
@@ -213,8 +268,30 @@ void TOutputHandle<T>::FinalizeForward(const TQueryHandle<T>& Target) const
 }
 
 template <typename T>
+void TOutputHandle<T>::FinalizeForwardWithMetadata(const TQueryHandle<T>& Target) const
+{
+	FOutputHandleUntyped::FinalizeForwardWithMetadata(Target);
+}
+
+template <typename T>
+template <typename TMetadata>
+void TOutputHandle<T>::FinalizeForwardWithMetadata(const TQueryHandle<T>& Target, TMetadata Metadata) const
+{
+	FinalizeForwardUntyped(Target);
+	FinalizeMetadataUntyped(NewDataItem(MoveTemp(Metadata)), &TDataItemType<TMetadata>);
+}
+
+template <typename T>
 void TOutputHandle<T>::Finalize(T Value) const
 {
-	void* Memory = FMemory::Malloc(sizeof(T), alignof(T));
-	FinalizeUntyped(new (Memory) T(MoveTemp(Value)), &TDataItemType<T>);
+	FinalizeUntyped(NewDataItem(MoveTemp(Value)), &TDataItemType<T>);
+	FinalizeMetadataEmpty();
+}
+
+template <typename T>
+template <typename TMetadata>
+void TOutputHandle<T>::FinalizeWithMetadata(T Value, TMetadata Metadata) const
+{
+	FinalizeUntyped(NewDataItem(MoveTemp(Value)), &TDataItemType<T>);
+	FinalizeMetadataUntyped(NewDataItem(MoveTemp(Metadata)), &TDataItemType<TMetadata>);
 }

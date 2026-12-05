@@ -116,8 +116,8 @@ enum class EDiagnosticSeverity : uint8_t
     v(3512, Error,   ErrSemantic_EffectNotAllowed,                  "This effect is not allowed in this context.") \
     v(3513, Error,   ErrSemantic_ExpectedFallibleExpression,        "Expected an expression that can fail.") \
     v(3514, Error,   ErrSemantic_RedefinitionOfReservedIdentifier,  "Cannot use reserved identifier `%s` as definition name.") \
-    v(3515, Error,   ErrSemantic_MutableMissingType,                "Missing type for `^` or `var` definition.") \
-    v(3516, Error,   ErrSemantic_ExpectedPointerType,               "Expected pointer type.") \
+    v(3515, Error,   ErrSemantic_MutableMissingType,                "Missing type annotation for `^` or `var` definition. Specify the type after the name.") \
+    v(3516, Error,   ErrSemantic_ExpectedPointerType,               "The operand of `^` must be a pointer. Remove the trailing `^` to use the value directly, or apply `^` to a pointer.") \
     v(3518, Error,   ErrSemantic_AmbiguousOverload,                 "Ambiguous function overload") \
     v(3519, Error,   ErrSemantic_ConcreteClassDataMemberLacksValue, "") \
     v(3520, Error,   ErrSemantic_ExpectedIterationIterable,         "The right hand side of an iteration mapping (lhs:rhs) must be something such as an array that can be iterated.") \
@@ -130,20 +130,20 @@ enum class EDiagnosticSeverity : uint8_t
     v(3528, Error,   ErrSemantic_BinaryOpNoOperands,                "Binary operation without operands.") \
     v(3529, Error,   ErrSemantic_BinaryOpExpectedTwoOperands,       "Binary operation requires two operands.") \
     v(3532, Error,   ErrSemantic_AmbiguousDefinition,               "This symbol conflicts with another definition in scope.") \
-    v(3534, Error,   ErrSemantic_InvalidPositionForReturn,          "Invalid position for return; return must not occur as a subexpression of another return") \
-    v(3535, Error,   ErrSemantic_ReturnInFailureContext,            "Explicit return out of a failure context is not allowed") \
+    v(3534, Error,   ErrSemantic_InvalidPositionForReturn,          "A `return` cannot occur inside an expression supplying another return value. Restructure the enclosing expression so `return` is not nested inside a return value.") \
+    v(3535, Error,   ErrSemantic_ReturnInFailureContext,            "Explicit `return` cannot exit this failure context; use the function's final expression to provide its result instead of returning early.") \
     v(3536, Error,   ErrSemantic_TupleElementIdxRange,              "Tuple element access expected an integer literal within the range 0-%i and got %s.") \
     v(3537, Error,   ErrSemantic_InvalidContextForUsing,            "'using' macro may only specify modules at module scope and local variables at local scope.") \
     v(3538, Error,   ErrSemantic_ExpectedAsyncExprs,                "Expected async expression") \
     v(3539, Error,   ErrSemantic_ExpectedAsyncExprNumber,           "Expected correct number of async expressions") \
-    v(3540, Error,   ErrSemantic_MalformedParameter,                "Parameter must be a type spec.") \
+    v(3540, Error,   ErrSemantic_MalformedParameter,                "A parameter must declare a name and type (for example, `Value:int`).") \
     v(3541, Error,   ErrSemantic_MultipleReturnValuesUnsupported,   "Multiple return values are not supported") \
     v(3542, Error,   ErrSemantic_InvalidReturnType,                 "Return type is not valid") \
     v(3543, Error,   ErrSemantic_AccessLevelConflict,               "Conflicting access levels: [access levels]. Only one access level may be used or omit for default access.") \
     v(3544, Error,   ErrSemantic_MalformedMacro,                    "") \
     v(3545, Error,   ErrSemantic_UnrecognizedMacro,                 "") \
     v(3546, Error,   ErrSemantic_ExpectedIdentifier,                "Expected identifier") \
-    v(3547, Error,   ErrSemantic_ExpectedType,                      "Expected type") \
+    v(3547, Error,   ErrSemantic_ExpectedType,                      "Expected a type in this position, not a value.") \
     v(3548, Error,   ErrSemantic_UnexpectedIdentifier,              "Unexpected identifier") \
     v(3549, Error,   ErrSemantic_LhsNotDefineable,                  "The left hand side of this definition is an expression that cannot be defined.") \
     v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "`return` and `break` are disallowed in `spawn`.") \
@@ -176,31 +176,31 @@ enum class EDiagnosticSeverity : uint8_t
     v(3581, Error,   ErrSemantic_BreakNotInBreakableContext,        "This `break` is not in a breakable context. `break` may currently only be used inside a `loop`.") \
     v(3582, Error,   ErrSemantic_CannotInitDataMemberWithSideEffect,"Expressions with potential side effects cannot be used when defining data-members.") \
     v(3583, Error,   ErrSemantic_StructContainsItself,              "Structs may not contain themselves.") \
-    v(3585, Error,   ErrSemantic_FunctionSignatureMustDeclareReturn,"Function declaration must declare return type or body.") \
+    v(3585, Error,   ErrSemantic_FunctionSignatureMustDeclareReturn,"Function declarations must specify a return type (and a body outside an interface, abstract class, or `<native>` declaration).") \
     v(3587, Error,   ErrSemantic_InvalidScopePath,                  "Invalid scope path") \
     v(3588, Error,   ErrSemantic_AmbiguousIdentifier,               "") \
     v(3589, Error,   ErrSemantic_MultipleSuperClasses,              "Classes may only inherit from a single class") \
-    v(3590, Error,   ErrSemantic_ExpectedInterfaceOrClass,          "Expected interface or class") \
-    v(3591, Error,   ErrSemantic_AbstractFunctionInNonAbstractClass,"Non-abstract class inherits abstract function `%s` from `%s` but does not provide an implementation.") \
+    v(3590, Error,   ErrSemantic_ExpectedInterfaceOrClass,          "A class base must be a class or interface type. Replace or remove the invalid base.") \
+    v(3591, Error,   ErrSemantic_AbstractFunctionInNonAbstractClass,"This non-abstract class inherits abstract function `%s` from `%s` without implementing it. Implement the method with `<override>` and a body, or make the derived class `class<abstract>`.") \
     v(3592, Error,   ErrSemantic_RedundantInterfaceInheritance,     "Redundant interface inheritance") \
     v(3593, Error,   ErrSemantic_Inaccessible,                      "") \
     v(3594, Error,   ErrSemantic_InvalidAccessLevel,                "Access levels protected and private are only allowed inside classes.") \
-    v(3595, Error,   ErrSemantic_StructSuperType,                   "Structs may not inherit from any other types.") \
+    v(3595, Error,   ErrSemantic_StructSuperType,                   "A `struct` cannot inherit from another type. Remove the base list, or use a `class` if inheritance is intended.") \
     v(3596, Error,   ErrSemantic_InvalidAttributeScope,             "Attribute does not have the right attribute scope.") \
     v(3597, Error,   ErrSemantic_NativeWithBody,                    "Functions declared native must not have a body or empty assignment.") \
     v(3598, Error,   ErrSemantic_UnexpectedAbstractFunction,        "Unexpected abstract function outside class or interface.") \
-    v(3599, Error,   ErrSemantic_ExpectedInterface,                 "Expected interface.") \
+    v(3599, Error,   ErrSemantic_ExpectedInterface,                 "An interface base must be an interface type. Replace or remove the invalid base.") \
     v(3600, Error,   ErrSemantic_MissingDataMemberInitializer,      "Archetype must initialize data member `%s`.") \
     v(3601, Error,   ErrSemantic_MissingValueInitializer,           "`%s` must be initialized with a default value.") \
     v(3602, Error,   ErrSemantic_OverrideSignatureMismatch,         "Signature of overriding function must match the signature of the overridden function.") \
     v(3603, Error,   ErrSemantic_StructFunction,                    "Structs may not contain functions.") \
     v(3604, Error,   ErrSemantic_AttributeNotAllowed,               "Valid attribute, but not allowed here.") \
-    v(3605, Error,   ErrSemantic_NotEnoughMacroClauses,             "Not enough macro clauses") \
-    v(3606, Error,   ErrSemantic_NominalTypeInAnonymousContext,     "Nominal type in anonymous context") \
+    v(3605, Error,   ErrSemantic_NotEnoughMacroClauses,             "This macro is missing one or more required clauses.") \
+    v(3606, Error,   ErrSemantic_NominalTypeInAnonymousContext,     "A nominal type must be the direct value of a named definition. Define the type with a name and reference that name here.") \
     v(3607, Error,   ErrSemantic_StructMutable,                     "Structs may not contain mutable members.") \
     v(3608, Error,   ErrSemantic_ExpectedFunction,                  "Expected function") \
     v(3609, Error,   ErrSemantic_AmbiguousOverride,                 "Ambiguous function or data member override") \
-    v(3610, Error,   ErrSemantic_InvalidContextForBlock,            "'block' macro may only be used at class or function scope.") \
+    v(3610, Error,   ErrSemantic_InvalidContextForBlock,            "`block{...}` is only allowed inside a class or function body.") \
     v(3611, Error,   ErrSemantic_UnexpectedQualifier,               "Qualifier is unexpected in this context") \
     v(3612, Error,   ErrSemantic_InvalidQualifier,                  "Invalid qualifier") \
     v(3613, Error,   ErrSemantic_ConflictingAttributeScope,         "Conflicting attribute scopes") \
@@ -212,7 +212,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3619, Error,   ErrSemantic_EmptyValueClause,                  "Case expression must have a value.") \
     v(3620, Error,   ErrSemantic_BadCasePattern,                    "Case patterns must be of the form `a => b`.") \
     v(3621, Error,   ErrSemantic_SquareBracketFuncDefsDisallowed,   "Function definitions with `[` and `]` are disallowed; did you mean `(...)<decides>`?") \
-    v(3622, Error,   ErrSemantic_EmptyOption,                       "option{} requires an argument; did you mean `false`?") \
+    v(3622, Error,   ErrSemantic_EmptyOption,                       "An empty `option{}` requires a value expression. Use `false` for an unset option, or provide a value inside the braces.") \
     v(3623, Error,   ErrSemantic_MismatchedPartialAttributes,       "Attributes of partial module definition differ from attributes of related other partial definition.") \
     v(3624, Error,   ErrSemantic_MalformedImplicitParameter,        "Implicit parameter #%d is malformed.") \
     v(3625, Error,   ErrSemantic_DefaultMustBeNamed,                "Parameter #%d should be `?%s`. Default parameters must be prefixed with a question mark `?` to indicate that their name is required.") \
@@ -247,7 +247,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3656, Error,   ErrSemantic_MutuallyExclusiveEffects,          "") \
     v(3657, Error,   ErrSemantic_NonNativeTypeInNativeMember,       "") \
     v(3658, Error,   ErrSemantic_BreakInFailureContext,             "`break` may not be used in a failure context.") \
-    v(3660, Error,   ErrSemantic_LogicWithoutExpression,            "Empty logic{} is not allowed, need at least one expression.") \
+    v(3660, Error,   ErrSemantic_LogicWithoutExpression,            "An empty `logic{}` requires at least one expression. Use `true` or `false` directly, or place a failable expression inside the braces.") \
     v(3661, Error,   ErrSemantic_AccessSpecifierNotAllowedOnLocal,  "Function local data definition '%s' is not allowed to use access level attributes (e.g. <public>, <internal>)") \
     v(3662, Error,   ErrSemantic_PersistableClassDataMemberNotPersistable, "") \
     v(3663, Error,   ErrSemantic_PersistableClassMustBeFinal,       "`persistable` class must be `final`.") \

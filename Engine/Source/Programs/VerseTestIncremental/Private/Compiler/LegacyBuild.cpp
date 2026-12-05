@@ -28,7 +28,23 @@ struct FLegacyBuild::FImpl
 {
 	uLang::TSPtr<VerseLegacy::CProgramBuildManager> BuildManager;
 	uLang::TSPtr<VerseLegacy::CSourceFileProject> Project;
+
+	// Of the last build
+	TArray<FGlitchRecord> Glitches;
 };
+
+FSemaFact MakeGlitchFact(const FGlitchRecord& Glitch)
+{
+	const VerseLegacy::SGlitchResult& Result = MakeGlitch(Glitch)->_Result;
+
+	FSemaFact Fact;
+	Fact.Path = Glitch.SnippetPath;
+	Fact.Row = static_cast<int32>(Glitch.BeginRow) + 1;
+	Fact.Column = static_cast<int32>(Glitch.BeginColumn) + 1;
+	Fact.Text = uLang::CUTF8String("glitch %u to %u:%u  %s",
+		VerseLegacy::GetDiagnosticInfo(Result._Id).ReferenceCode, Glitch.EndRow + 1, Glitch.EndColumn + 1, Result._Message.AsCString());
+	return Fact;
+}
 
 FLegacyBuild::FLegacyBuild()
 	: Impl(MakeUnique<FImpl>())
@@ -84,6 +100,7 @@ FBuildRecord FLegacyBuild::Build(const uLang::CUTF8String& ProjectPath, const FB
 	{
 		Record.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
+	Impl->Glitches = Record.Glitches;
 	return Record;
 }
 
@@ -91,6 +108,7 @@ void FLegacyBuild::Reset()
 {
 	Impl->BuildManager.Reset();
 	Impl->Project.Reset();
+	Impl->Glitches.Empty();
 }
 
 bool FLegacyBuild::HasProgram() const
@@ -193,20 +211,25 @@ static void ListDataDefinitionFacts(const VerseLegacy::CSemanticProgram& Program
 			? uLang::CUTF8String("number %.17g  type %s", Number.GetFloatValue(), Type.AsCString())
 			: uLang::CUTF8String("number %" PRId64 "  type %s", Number.GetIntValue(), Type.AsCString()));
 	}
+	else if (Value != nullptr && Value->GetNodeType() == VerseLegacy::EAstNodeType::Error_)
+	{
+		AddFact(*Value, "value: error");
+	}
 }
 
-// The top-level members of the snippets under Members: of a package, or of a directory module of one
-static void ListMemberFacts(const VerseLegacy::CSemanticProgram& Program, const VerseLegacy::CMemberDefinitions& Members, TArray<FSemaFact>& OutFacts)
+// The top-level members of the snippets under Members: of a package, or of a directory module of one. OutSnippetPaths gets the path of each snippet.
+static void ListMemberFacts(const VerseLegacy::CSemanticProgram& Program, const VerseLegacy::CMemberDefinitions& Members, TArray<FSemaFact>& OutFacts, TArray<uLang::CUTF8String>& OutSnippetPaths)
 {
 	for (const uLang::TSRef<VerseLegacy::CExpressionBase>& Member : Members.Members())
 	{
 		if (Member->GetNodeType() == VerseLegacy::EAstNodeType::Definition_Module)
 		{
-			ListMemberFacts(Program, static_cast<const VerseLegacy::CExprModuleDefinition&>(*Member), OutFacts);
+			ListMemberFacts(Program, static_cast<const VerseLegacy::CExprModuleDefinition&>(*Member), OutFacts, OutSnippetPaths);
 		}
 		else if (Member->GetNodeType() == VerseLegacy::EAstNodeType::Context_Snippet)
 		{
 			const VerseLegacy::CExprSnippet& Snippet = static_cast<const VerseLegacy::CExprSnippet&>(*Member);
+			OutSnippetPaths.Add(Snippet._Path);
 			for (const uLang::TSRef<VerseLegacy::CExpressionBase>& SnippetMember : Snippet.Members())
 			{
 				if (SnippetMember->GetNodeType() == VerseLegacy::EAstNodeType::Definition_Data)
@@ -232,6 +255,15 @@ bool FLegacyBuild::ListFacts(const uLang::CUTF8String& PackageName, TArray<FSema
 		return false;
 	}
 
-	ListMemberFacts(Program, *Package, OutFacts);
+	TArray<uLang::CUTF8String> SnippetPaths;
+	ListMemberFacts(Program, *Package, OutFacts, SnippetPaths);
+
+	for (const FGlitchRecord& Glitch : Impl->Glitches)
+	{
+		if (SnippetPaths.Contains(Glitch.SnippetPath))
+		{
+			OutFacts.Add(MakeGlitchFact(Glitch));
+		}
+	}
 	return true;
 }

@@ -324,7 +324,76 @@ Next after it, in dependency order: module member list (merge across snippets an
 
   `0xA` is the same Ast content as `10`, so nothing after desugaring runs. The edit of the value domain does not reach the value: the query does not open the definition's type.
 - Not run: `08` at Verse version 1, and a literal that is out of range, which is an error in Legacy.
-- Left out, each with a TODO in the query: the definition's type applied to the value (the constraint and the `CExprInvokeType`), which is the next piece; the four glitches (`ErrSemantic_IntegerLiteralOutOfRange`, `WarnSemantic_DeprecatedOctalLiteral`, `ErrSemantic_Unsupported` for a rational literal or a float that is not f64, `ErrSemantic_FloatLiteralOutOfRange`), where the errors give `NotHandled`; `var` and `live`; every other expression, a `-` on one included; a definition with no value; the value's effects, `ErrSemantic_ExpectedExternal` and `ValidateControlFlow`.
+- Left out, each with a TODO in the query: the definition's type applied to the value (the constraint and the `CExprInvokeType`), which is the next piece; `var` and `live`; every other expression, a `-` on one included; the value's effects, `ErrSemantic_ExpectedExternal` and `ValidateControlFlow`. The glitches of a number literal and of a definition with no value are reported since version 2 (see Glitches), and such a value has the kind `Error`.
+
+**Glitches** [V, 2026-12-04]: `GlitchQueries.h/.cpp`.
+
+- [D] Where they go, decided with Mike on 2026-12-04:
+  - A query's glitches are an `FGlitchList` that is the metadata of its output handle (Mike's design). A handle has a second slot for metadata, with its own content hash, so a reader opens the result or the glitches and depends only on the one it opened. A query that reported nothing leaves the metadata empty.
+  - Not a handle inside the output struct, which was built first: a glitch that appears or goes away then changes the result's hash, and a reader of the glitches has to open the result to find the list.
+  - Not in the output struct itself: a reader of the result would run again for a changed message, and a root that is finalized early could not hold a list that is complete only at the end.
+  - Not on the engine's `FQueryResult`: that is a second output beside handles, with its own saving and comparing, and a walk of the graph would miss a query that was asked for and never opened.
+  - A glitch names its node, not a place in the text. An `FGlitch` has the diagnostic, the message, and the `SVstNodeRef` the Ast node carries, copied and not opened. Legacy's `SGlitchLocus(const CAstNode*)` is that node too (`LegacyGlitch.cpp:98`).
+  - The query whose key names the node reports. A query shared by many uses, such as `ResolveIdentifierQuery` (scope and name), has no node: it says `Nothing` in its result and the query that asked reports.
+  - A list reaches the root through the program's structure, not through which query used which. A snippet's collecting query asks for the analysis of each of its declarations, used or not. A query that reads the result of another definition does not pass on that definition's list, so a glitch is listed once.
+  - A build with no change prints the glitches because the handles are still in the cache. Nothing is replayed.
+  - The order is not Legacy's (stage, then task) and is not meant to be. `assert_semantic_error` may be relaxed for this compiler.
+- The metadata slot in the engine (`QueryHandle.h`):
+  - Its identity is `MakeMetadataIdentity` of the handle's. The session makes it with the handle, and it is one more handle entry: content hash, forward, what a query opened and the stale check have no rule of their own for it. A query's result records the content hash and forward of each (`MetadataContentHashes`, `MetadataForwards`).
+  - Every finalize call fills in both slots:
+
+    | Call | The value | The metadata |
+    |---|---|---|
+    | `Finalize(Value)`, `FinalizeBytes`, `FinalizeEmpty` | as before | empty |
+    | `FinalizeWithMetadata(Value, Metadata)` | the value | the metadata |
+    | `FinalizeForward(Target)` | forwards | empty: the target's is not passed on |
+    | `FinalizeForwardWithMetadata(Target)` | forwards | forwards to the target's |
+    | `FinalizeForwardWithMetadata(Target, Metadata)` | forwards | the metadata, in place of the target's |
+
+  - `Handle.GetMetadataHandle<T>()` gives the metadata's handle and reads nothing. The reader opens it or stores it. `T` is not checked against what was finalized.
+  - A forward of the value says the result is the same as the target's. Passing glitches on is a separate choice: only for syntax inside the query's own node.
+  - Checked with a query that was then removed, forwarding to the value of a data definition in each of the three ways: no metadata, the target's list (none once the literal is not octal), its own list. Each read the value through the forward, also after the target was reused without running.
+- `ReportGlitch(List, Node, Id, Message)` adds a glitch; with no message it has the diagnostic's own text. `FinalizeWithGlitches(Handle, Value, List)` finalizes with the list as the metadata, or with none for an empty list.
+- A message that is the diagnostic's own text is left empty, and `MakeGlitch` in `GlitchRecord.cpp` fills it in for the host. A query does not read Legacy's diagnostic table, which is a global.
+- `DataDefinitionValueQuery` (version 2) reports, as `AnalyzeNumberLiteral` (`LSA:12375`) and `AnalyzeDataDefinition` (`LSA:21669`):
+
+  | Diagnostic | On | When |
+  |---|---|---|
+  | `WarnSemantic_DeprecatedOctalLiteral` | the literal | an octal int, before the range check |
+  | `ErrSemantic_IntegerLiteralOutOfRange` | the literal | an int outside int64, the sign counted |
+  | `ErrSemantic_Unsupported` | the literal | a float of format f16 or f32 |
+  | `ErrSemantic_FloatLiteralOutOfRange` | the literal | an f64 float that overflows |
+  | `ErrSemantic_MissingValueInitializer` | the definition | no value |
+
+  Legacy's other message of `ErrSemantic_Unsupported`, for a rational literal, is not reached: the parser gives every float literal a format (`LegacyParserPass.cpp:438-488`). The query asserts that.
+- `SnippetGlitchesQuery(TQueryHandle<FDesugaredSnippet>, TLazyQueryHandle<FModuleParts>)` outputs the snippet's glitches as `FGlitchRecord`s with path and range: those of `FDesugaredSnippet::Glitches` (parse, filter, desugar), then those of the value of each data definition, in source order. It opens the snippet, its declarations, each declaration and the metadata of each data definition's value, not the value. It opens the Vst only for a list that is not empty.
+- `sema` prints a line per glitch after a snippet's declarations, with the content hash of the snippet's glitches: `5:20  glitch 2307 to 5:23  <text>`. `semacompare` has Legacy's side: the glitches the last `legacybuild` reported in the package's snippets (`MakeGlitchFact`).
+- Checked on Minimal with `Base<public>:int = 010` and `"verseVersion": 1` on the package: `legacybuild` has 0 errors and 1 warning, and `semacompare Main` is 7 of 7, the glitch `same` in code, range and text. A clean `sema Main` runs 503 queries.
+- Checked with overlays, in one process:
+
+  | Edit | The glitch line | `number` line | Queries run |
+  |---|---|---|---|
+  | none, `sema Main` again | same hash | same hash | 0 |
+  | an empty line above `Base` | `6:20 .. to 6:23`, hash changes | same hash | 5 |
+  | `Other:int = 5` added below | same hash | same hash | 22 |
+  | `010` to `011` | same hash | `number 9`, hash changes | 16 |
+  | `010` to `10` | no line | `number 10`, hash changes | 12 |
+  | `010` to `8` | no line | same hash | 11 |
+  | `Other:int = 017` added below | two lines, hash changes | same hash | 21 |
+
+  With the empty line the value is reused after the check: only the snippet's query reads a position. With `8` the value has the hash it had with `010`: the glitch is not part of it.
+- Checked on Minimal with a definition for each glitch [V, 2026-12-04]: `TooBig:int = 9223372036854775808`, `TooSmall:int = -9223372036854775809`, an int that overflows 64 bits, an octal one that does, `F32:float = 1.0f32`, `F16:float = 2f16`, `Huge:float = 1.0e999`, `NoValue:int`, and `Edge:int = -9223372036854775808`, which has none. `legacybuild` has 8 errors and 1 warning, and `semacompare Main` is 68 of 68 with no `queries only` line, each glitch `same` in code, range and text. A second `sema Main` runs 0 queries and prints the 9 glitches.
+- A value the query reports an error of has the kind `Error`, apart from `NotHandled`, which is a form that is not analyzed yet. A definition with no value has it too. A reader of the result reports nothing more of such a value. Legacy has a `CExprError` in place of the literal. `sema` prints `value: error` at the literal, and `semacompare` has the same line for a `CExprError` that is the value of a data definition: the 7 on Minimal are `same`.
+- SemaCorpus [V, 2026-12-04]: 418 of 418, no glitch. A clean `sema Main` runs 1141 queries, 54 more than before: the 4 snippet queries, and the value of the 50 data definitions whose value is not a number literal, which `sema` did not ask for.
+- Left out:
+  - every glitch of another query, each still a TODO there;
+  - the glitches of parsing, filtering and desugaring, which are still `FGlitchRecord`s inside `FParsedSnippet` and `FDesugaredSnippet`. `FilterSnippetQuery` forwards to the parsed snippet with `FinalizeForward`, which is right while they are inside the struct. Once they are metadata it has to pass them on, and it needs to know of errors without opening the list;
+  - the list of a sub-query for syntax inside a query's own node: `FGlitchList` has no handles of other lists yet, as no query that reports has such a sub-query;
+  - the type and access level of a data definition, which have no list and which the snippet's query does not ask for, and every other kind of declaration;
+  - the package and project levels above a snippet, and so a root for a build;
+  - a glitch on something that is not syntax, such as two definitions of one name in a module;
+  - `FDesugaredSnippet::Glitches` still has rows and columns inside the snippet's content;
+  - the corpus has no glitch: an octal literal needs a package at Verse version 1, and an error cannot be in it while a passing run needs `legacybuild` with 0 errors.
 
 **Comparison with Legacy** [V, 2026-12-03]: `FLegacyBuild::ListFacts` in `LegacyBuild.h/.cpp`, `semacompare` in the host.
 
@@ -335,7 +404,7 @@ Next after it, in dependency order: module member list (merge across snippets an
 - The access level of `Base` is now run on both sides, where it was read from Legacy's code.
 - `TestProjects/SemaCorpus` [V, 2026-12-04]: 78 data definitions. 58 in `Main/DataDefinitions.verse`: `<public>`, `<internal>` and no access level; `int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable` and `void` as the value domain; arrays, maps, `string` and `type`, options and tuples as the value domain, nested in each other. 4 in `Main/AccessLevels.verse`: `scoped{..}` with module paths. 14 in `Main/NumberLiterals.verse`: int and float literals as the value, with and without `-`. 2 in the directory submodule `Main/Inner`. `legacybuild` has 0 errors and `semacompare Main` is 418 of 418. A clean `sema Main` runs 1087 queries.
 - The "`10` changed to `11`" checks of 2026-12-03 in the sections above ran 4 queries: the value of a number literal was not in the Ast then, so the desugared snippet's content was the same and the edit ended there. It is in the Ast now, the edit runs 11 queries, and the type and access lines still keep their hashes (the table under Value of a data definition).
-- Left out: every definition that is not a top-level data definition, module member lists (no walk over `CModule`), lookups (Legacy keeps no record of one), and glitches.
+- Left out: every definition that is not a top-level data definition, module member lists (no walk over `CModule`), and lookups (Legacy keeps no record of one). Glitches are compared since 2026-12-04, see Glitches.
 
 Legacy's Ast for `Base` shows `int` resolved to the alias `(/Verse.org/Verse:)int`, the literal typed `type{10}` inside a `CExprInvokeType` to `int`, and no trace of `<public>`, which lives on the data definition object.
 
@@ -425,6 +494,15 @@ The parser asserts through the queries [V, 2026-12-03]:
 - Not on the query side: asserts inside `toggle_compile_features` (no file has a parser assert there), the locus validation the Legacy runner applies to every parsed snippet, and the errors it reports for a malformed test macro.
 - The target VM matters to a script: `Roundtrip/KnownBugs.versetest` has an assert inside `bp_vm_only{}`. Both sides target the Verse VM, with no switch: the Legacy copy is compiled for it and `TestScriptQuery` filters for it.
 
+The semantic asserts through the queries [V, 2026-12-04]:
+
+- `testcompare -sema <path>` runs the Legacy runner through semantic analysis and has `TestScriptQuery` run each `assert_semantic_error` too. It is given the open project's `FDesugaredProject` as the environment.
+- `TestSemanticAssertQuery(Script, MacroIndex, Environment, bDependsOnLibrary)` does what `AnalyzeAssertValidOrInvalid` of the Legacy runner does (`VTSC:2382`). It copies the body clause into a snippet at the script's path, desugars it, and makes by hand the module, package, compilation unit and project around it: `InvalidPackage` at `/Verse.org/VerseTests`, newest Verse version, depending on `Solaris/VerseNative`, or on every package of the environment for `<depends_on_library>`. Its output is `SnippetGlitchesQuery` of the snippet, forwarded.
+- An assert passes if its codes are the expected ones in any order (Legacy compares them in reported order). `testcompare` counts it only if the glitches are also Legacy's, in any order.
+- Not run: a body with a `vpackage`, `vmodule`, `snippet` or `script` macro, which the Legacy runner makes packages and modules of (`ProcessTopLevelModules`, `VTSC:2190`), and asserts inside `toggle_compile_features`.
+- On the 946 files: 22 of 4179 pass, 863 are not run, in about 100 seconds and 33130 queries. No query asserted on any body. Of the 22, three have a glitch of `DataDefinitionValueQuery` and 19 one of the desugarer.
+- `assert_valid` is left out on purpose: with nothing reported for code that is not analyzed yet, it would pass.
+
 What follows for the clone [D]:
 
 - Static asserts (`assert_valid`, `assert_valid_syntax`, `assert_syntax_error`, `assert_semantic_error`) need no code generation and are the bulk of the cases. They can run as soon as the clone builds projects through the queries.
@@ -442,6 +520,6 @@ Not decided: where the comparison is driven from (a host command that lives as l
 
 ## Open questions
 
-- ~~Do tests or hosts depend on glitch order?~~ Yes [V]: `assert_semantic_error` compares reference codes in reported order, 582 of its uses list more than one code, and in 393 of those the codes are not all the same, so their order is checked. A query-based analyzer needs a defined order for diagnostics (by position, or by the order of the queries that assemble them) that reproduces these.
+- ~~Do tests or hosts depend on glitch order?~~ Yes [V]: `assert_semantic_error` compares reference codes in reported order, 582 of its uses list more than one code, and in 393 of those the codes are not all the same, so their order is checked. A query-based analyzer needs a defined order for diagnostics (by position, or by the order of the queries that assemble them) that reproduces these. Decided 2026-12-04 (Mike): Legacy's order is not mirrored, as that may not be possible without significant work, and `assert_semantic_error` may be relaxed for this compiler. Revisit once glitches work.
 - Which of the stage-dependent answers (problem 3) are visible in programs that compile, and which only in error cases?
 - Is symbol interning still per-snippet name lists, or does it move behind a handle now that the analyzer is the consumer?

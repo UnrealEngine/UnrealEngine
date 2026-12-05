@@ -10,16 +10,28 @@
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
 
-static void ClearHandles(const FExecutionRecord& Record, TMap<FIoHash, FHandleEntry>& Handles)
+// Calls Visit with the identity of each slot the query produced: its handles, and the metadata of each.
+template <typename TVisit>
+static void ForEachProducedSlot(const FExecutionRecord& Record, TVisit&& Visit)
 {
 	for (uint32 Index = 0; Index < Record.Result.NumHandles; ++Index)
 	{
-		FHandleEntry& Handle = Handles.FindChecked(MakeHandleIdentity(Record.Request.Identity, Index));
+		const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, Index);
+		Visit(Identity);
+		Visit(MakeMetadataIdentity(Identity));
+	}
+}
+
+static void ClearHandles(const FExecutionRecord& Record, TMap<FIoHash, FHandleEntry>& Handles)
+{
+	ForEachProducedSlot(Record, [&Handles](const FIoHash& Identity)
+	{
+		FHandleEntry& Handle = Handles.FindChecked(Identity);
 		check(Handle.Object == nullptr);
 		Handle.State = EDataItemState::Pending;
 		Handle.ContentHash = FIoHash();
 		Handle.ForwardedTo = FIoHash();
-	}
+	});
 }
 
 // True if every type the query opened a handle as still has the schema hash the query recorded.
@@ -39,15 +51,16 @@ static bool AreOpenedSchemasCurrent(const FExecutionRecord& Record, const TMap<F
 // True if every typed value the query produced was saved with the schema hash its type has now.
 static bool AreProducedSchemasCurrent(const FExecutionRecord& Record, const TMap<FIoHash, FHandleEntry>& Handles)
 {
-	for (uint32 Index = 0; Index < Record.Result.NumHandles; ++Index)
+	bool bCurrent = true;
+	ForEachProducedSlot(Record, [&Handles, &bCurrent](const FIoHash& Identity)
 	{
-		const FHandleEntry& Handle = Handles.FindChecked(MakeHandleIdentity(Record.Request.Identity, Index));
+		const FHandleEntry& Handle = Handles.FindChecked(Identity);
 		if (Handle.Type != nullptr && !Handle.ContentHash.IsZero() && Handle.SchemaHash != Handle.Type->GetSchemaHash())
 		{
-			return false;
+			bCurrent = false;
 		}
-	}
-	return true;
+	});
+	return bCurrent;
 }
 
 // True if the query's registration has the ReuseResult the result was stamped with.
@@ -107,12 +120,12 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 	{
 		FExecutionRecord& Record = *ToSpread.Pop();
 
-		for (uint32 Index = 0; Index < Record.Result.NumHandles; ++Index)
+		ForEachProducedSlot(Record, [&Openers, &ToSpread](const FIoHash& Identity)
 		{
-			const TArray<FExecutionRecord*>* HandleOpeners = Openers.Find(MakeHandleIdentity(Record.Request.Identity, Index));
+			const TArray<FExecutionRecord*>* HandleOpeners = Openers.Find(Identity);
 			if (HandleOpeners == nullptr)
 			{
-				continue;
+				return;
 			}
 
 			for (FExecutionRecord* Opener : *HandleOpeners)
@@ -123,7 +136,7 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 					ToSpread.Add(Opener);
 				}
 			}
-		}
+		});
 
 		ClearHandles(Record, Handles);
 

@@ -615,6 +615,7 @@ public:
     CFunction* _Getter{nullptr};
     CFunction* _Setter{nullptr};
     CFunction* _UnsafeCast{nullptr};
+    CFunction* _InitializerSelf{nullptr};
 
     // Quick access names
     CIntrinsicSymbols _IntrinsicSymbols;

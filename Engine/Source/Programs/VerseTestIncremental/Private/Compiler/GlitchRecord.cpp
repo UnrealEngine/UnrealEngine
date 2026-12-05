@@ -19,7 +19,8 @@ FGlitchRecord MakeGlitchRecord(const VerseLegacy::SGlitch& Glitch)
 
 uLang::TSRef<VerseLegacy::SGlitch> MakeGlitch(const FGlitchRecord& Record)
 {
+	const VerseLegacy::EDiagnostic Id = static_cast<VerseLegacy::EDiagnostic>(Record.Id);
 	return uLang::TSRef<VerseLegacy::SGlitch>::New(
-		VerseLegacy::SGlitchResult(static_cast<VerseLegacy::EDiagnostic>(Record.Id), uLang::CUTF8String(Record.Message)),
+		Record.Message.IsEmpty() ? VerseLegacy::SGlitchResult(Id) : VerseLegacy::SGlitchResult(Id, uLang::CUTF8String(Record.Message)),
 		VerseLegacy::SGlitchLocus(Record.SnippetPath, uLang::STextRange(Record.BeginRow, Record.BeginColumn, Record.EndRow, Record.EndColumn)));
 }

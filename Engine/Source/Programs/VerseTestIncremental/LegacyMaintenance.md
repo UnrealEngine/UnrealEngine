@@ -7,10 +7,15 @@ This host has two copies of mainline code that mainline keeps changing:
 | `Private/Compiler/Legacy/` | `Engine/Source/Runtime/VerseCompiler/{Private,Public}/uLang/`, and `VerseProgramHostServices` for `HostServices/` | Namespace `VerseLegacy`, includes of `Compiler/Legacy/...`, no export macros. A `.cpp` is named `Legacy<Name>.cpp`; headers keep their names. |
 | `Private/TestScript/LegacyVerseTestScriptCmd.cpp` | `Engine/Source/Programs/VerseTestScriptCmd/Private/VerseTestScriptCmd.cpp` | The same, plus everything that needs code generation, the Verse runtime or the engine is inside `#if VERSE_TEST_SCRIPT_RUNTIME`, which is 0. |
 
+State on 2026-12-04: mainline moved the runner to `Engine/Plugins/Tests/VerseTestScript/Source/VerseTestScriptCore/Private/VerseTestScriptCore.cpp` (CL 61341466). The runner copy is still from `VerseTestScriptCmd.cpp` before the move, and `GenerateLegacyTestScript.py` has not been run against the new file. The copy passes every test as it is.
+
 Both go stale on a sync. The signs:
 
 - The host does not compile, because mainline changed or deleted something in uLangCore that the compiler copy uses.
 - `test` reports errors in `.versetest` files that are newer than the compiler copy.
+
+- `test` reports unknown identifiers in most files: the Verse natives the tests use have moved. They are a package of `TestProjects/VerseTestScript/VerseTestScript.vproject`, which names their directory.
+- `test` reports that a language feature is unknown: mainline put it behind a console variable that the mainline runner turns on. `RunTestScripts` in `LegacyTestScriptHost.inl` turns on map removal, unions and reactive programming.
 
 The two scripts in `Scripts/` bring the copies back level. Both work against the revisions the workspace has, not head, and need `p4` and Python 3 on the path. Run them from anywhere in the workspace.
 

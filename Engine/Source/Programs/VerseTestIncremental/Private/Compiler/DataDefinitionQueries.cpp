@@ -3,6 +3,7 @@
 #include "Compiler/DataDefinitionQueries.h"
 
 #include "Compiler/Ast/Expression.h"
+#include "Compiler/GlitchQueries.h"
 #include "QueryEngine/QueryRegistry.h"
 
 #include "Misc/AssertionMacros.h"
@@ -12,7 +13,9 @@
 static constexpr uint32 GDataDefinitionTypeQueryVersion = 1;
 
 // 1 - initial version
-static constexpr uint32 GDataDefinitionValueQueryVersion = 1;
+// 2 - reports the glitches of a number literal and of a definition with no value, in a glitch list that is the output's metadata.
+//     A value it reports an error of has the kind Error.
+static constexpr uint32 GDataDefinitionValueQueryVersion = 2;
 
 static void RegisterDataDefinitionQueries(IQuerySession& Session)
 {
@@ -108,9 +111,13 @@ void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinit
 	}
 
 	FDataDefinitionValue Result;
+	FGlitchList Glitches;
 	if (Value == nullptr)
 	{
-		// TODO: ErrSemantic_MissingValueInitializer in a module or control scope, ErrSemantic_MissingFinalFieldInitializer (LSA:21669-21691)
+		// TODO: in a type scope there is no glitch, but ErrSemantic_MissingFinalFieldInitializer for a final data member (LSA:21669-21691)
+		ReportGlitch(Glitches, *Node, VerseLegacy::EDiagnostic::ErrSemantic_MissingValueInitializer,
+			"Data definitions at this scope must be initialized with a value.");
+		Result.Kind = EDataDefinitionValueKind::Error;
 	}
 	else if (Declaration.bVar || Declaration.bLive)
 	{
@@ -125,15 +132,22 @@ void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinit
 		const VerseInc::CExprNumber& Number = static_cast<const VerseInc::CExprNumber&>(*Value);
 		if (!Number._bIsFloat)
 		{
+			// Before the range check, as AnalyzeNumberLiteral
+			if (Number._bLegacyOctalUsed)
+			{
+				ReportGlitch(Glitches, Number, VerseLegacy::EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
+			}
+
 			// The negative side has one more
 			const uint64 MaxMagnitude = static_cast<uint64>(MAX_int64) + (bNegative ? 1 : 0);
 			if (Number._bOverflowed || Number._Magnitude > MaxMagnitude)
 			{
-				// TODO: ErrSemantic_IntegerLiteralOutOfRange
+				ReportGlitch(Glitches, Number, VerseLegacy::EDiagnostic::ErrSemantic_IntegerLiteralOutOfRange,
+					uLang::CUTF8String("Integer literal must be in the range %lld to %lld.", static_cast<long long>(MIN_int64), static_cast<long long>(MAX_int64)));
+				Result.Kind = EDataDefinitionValueKind::Error;
 			}
 			else
 			{
-				// TODO: WarnSemantic_DeprecatedOctalLiteral if _bLegacyOctalUsed
 				const FIntBound Bound{true, static_cast<int64>(bNegative ? ~Number._Magnitude + 1 : Number._Magnitude)};
 				Result.Kind = EDataDefinitionValueKind::NumberLiteral;
 				Result.IntValue = Bound.Value;
@@ -142,11 +156,17 @@ void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinit
 		}
 		else if (Number._FloatFormat != VerseInc::CExprNumber::EFloatFormat::F64)
 		{
-			// TODO: ErrSemantic_Unsupported: a rational literal, or a float format that is not f64
+			// AnalyzeNumberLiteral has another message for a float with no format, a rational. The parser makes none.
+			check(Number._FloatFormat != VerseInc::CExprNumber::EFloatFormat::Unspecified);
+			ReportGlitch(Glitches, Number, VerseLegacy::EDiagnostic::ErrSemantic_Unsupported,
+				"Unsupported float format, only 'f64' is supported");
+			Result.Kind = EDataDefinitionValueKind::Error;
 		}
 		else if (Number._bFloatOutOfRange)
 		{
-			// TODO: ErrSemantic_FloatLiteralOutOfRange
+			ReportGlitch(Glitches, Number, VerseLegacy::EDiagnostic::ErrSemantic_FloatLiteralOutOfRange,
+				"Float literal must be smaller than 1.7976931348623158e+308.");
+			Result.Kind = EDataDefinitionValueKind::Error;
 		}
 		else
 		{
@@ -160,5 +180,5 @@ void DataDefinitionValueQuery(IQueryContext& Context, TOutputHandle<FDataDefinit
 	// TODO: the definition's type applied to the value: the constraint and the CExprInvokeType (ApplyTypeToExpression, LSA:21641)
 	// TODO: the effects of the value (RequireEffects), ErrSemantic_ExpectedExternal in an external package, ValidateControlFlow
 
-	OutHandle.Finalize(MoveTemp(Result));
+	FinalizeWithGlitches(OutHandle, MoveTemp(Result), MoveTemp(Glitches));
 }

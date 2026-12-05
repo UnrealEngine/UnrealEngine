@@ -43,7 +43,7 @@ PROJECT = 'VerseTestScript'
 # (title, column heading, the asserts that end at this phase, whether the queries run it)
 PHASES = [
     ('Parse', 'Parse', ['assert_valid_syntax', 'assert_syntax_error', 'assert_roundtrip'], True),
-    ('Semantic analysis', 'Sema', ['assert_semantic_error'], False),
+    ('Semantic analysis', 'Sema', ['assert_semantic_error'], True),
     ('IR generation', 'IR', ['assert_valid', 'assert_auto_qualification', 'assert_ir_error'], False),
     ('Codegen and link', 'Codegen', ['assert_bytecode', 'assert_link_error', 'assert_link_valid'], False),
     ('Execute', 'Execute', ['assert', 'assert_runtime_error', 'assert_success_or_runtime_error'], False),
@@ -214,7 +214,7 @@ def draw_summary(totals, width):
 
 
 def run_host(results_path):
-    command = [os.path.join(ROOT, HOST), PROJECT, '-run=testcompare -results=%s %s' % (results_path, TESTS)]
+    command = [os.path.join(ROOT, HOST), PROJECT, '-run=testcompare -sema -results=%s %s' % (results_path, TESTS)]
     print('Running', ' '.join(command))
     # The exit code is 1 when an assert fails or the two sides differ. The matrix is what shows that.
     exit_code = subprocess.run(command, cwd=ROOT, stdout=subprocess.DEVNULL).returncode
@@ -288,6 +288,7 @@ def build_page(num_files, totals, directories, blob_ids):
         'The `.versetest` files of `%s`, run through the queries of VerseTestIncremental. Generated %s by `Scripts/TestMatrix.py`, which replaces this whole page on every run.' % (TESTS, now),
         '',
         '- A green and red bar: the share of the asserts for the phase that pass, green from the left. An assert passes if the queries pass it and agree with the Legacy compiler on it.',
+        '- A semantic assert passes if the queries report the glitches the Legacy compiler does, in any order. One the queries do not run yet counts as not passing: its body makes packages or modules, or it is inside `toggle_compile_features`.',
         '- A grey bar: there are asserts for the phase, but the queries cannot run it yet.',
         '- No bar: the file has no asserts for the phase.',
         '',

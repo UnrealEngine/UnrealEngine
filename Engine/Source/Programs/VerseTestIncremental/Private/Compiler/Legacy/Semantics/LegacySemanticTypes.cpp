@@ -2728,6 +2728,19 @@ namespace {
         SConstrainState& _State;
     };
 
+    // Returns a copy of `FlowType`'s flow edges. Iterate over this rather than
+    // `FlowEdges()` when the loop body merges into flow types, because merging
+    // can add edges to `FlowType` and invalidate an iterator over its set.
+    TArrayG<const CFlowType*, TInlineElementAllocator<8>> CopyFlowEdges(const CFlowType& FlowType)
+    {
+        TArrayG<const CFlowType*, TInlineElementAllocator<8>> Result;
+        for (const CFlowType* Edge : FlowType.FlowEdges())
+        {
+            Result.Add(Edge);
+        }
+        return Result;
+    }
+
     // Do the constraints of `Type1`, of polarity `Type1Polarity`, include those
     // of the flow type `FlowType2` (see `CFlowType::Constraints`)?
     bool MatchFlowConstraints(const CTypeBase& Type1, ETypePolarity Type1Polarity, const CFlowType& FlowType2, const uint32_t UploadedAtFnVersion)
@@ -2780,11 +2793,11 @@ namespace {
                 }
                 SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
                 SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
-                for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
+                for (const CFlowType* NegativeFlowType1 : CopyFlowEdges(*FlowType1))
                 {
                     MergeNegative(*NegativeFlowType1, *FlowType2, Transform, UploadedAtFnVersion);
                 }
-                for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
+                for (const CFlowType* PositiveFlowType2 : CopyFlowEdges(*FlowType2))
                 {
                     MergePositive(*PositiveFlowType2, *FlowType1, Transform, UploadedAtFnVersion);
                 }
@@ -2795,7 +2808,7 @@ namespace {
                 return false;
             }
             SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType1, ETypePolarity::Positive, UploadedAtFnVersion);
-            for (const CFlowType* NegativeFlowType1 : FlowType1->FlowEdges())
+            for (const CFlowType* NegativeFlowType1 : CopyFlowEdges(*FlowType1))
             {
                 MergeNegativeChild(*NegativeFlowType1, &Type2, Transform, UploadedAtFnVersion);
             }
@@ -2813,7 +2826,7 @@ namespace {
                 return false;
             }
             SemanticTypeUtils::RemoveAdmissableFlowEdges(*FlowType2, ETypePolarity::Negative, UploadedAtFnVersion);
-            for (const CFlowType* PositiveFlowType2 : FlowType2->FlowEdges())
+            for (const CFlowType* PositiveFlowType2 : CopyFlowEdges(*FlowType2))
             {
                 MergePositiveChild(*PositiveFlowType2, &Type1, Transform, UploadedAtFnVersion);
             }

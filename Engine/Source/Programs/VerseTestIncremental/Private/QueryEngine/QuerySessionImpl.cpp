@@ -157,11 +157,9 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 			Result.NumHandles = Executing->Context.NumHandles;
 			Result.ReuseResult = Executing->Registration.GetReuseResult();
 
-			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
+			const auto RecordSlot = [this, &Executing](const FIoHash& OwnIdentity, uint32 Index, const ANSICHAR* What, TArray<FIoHash>& OutForwards, TArray<FIoHash>& OutContentHashes)
 			{
-				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
-
-				// The handle's own state: one that was forwarded may not have a value yet.
+				// The slot's own state: one that was forwarded may not have a value yet.
 				const FHandleEntry& OwnHandle = GetHandleEntry(OwnIdentity);
 				const FIoHash ForwardedTo = OwnHandle.ForwardedTo;
 				const bool bFinalized = OwnHandle.State == EDataItemState::Finalized;
@@ -169,14 +167,21 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 				{
 					// Logged first: a failed check prints nothing in this host.
 					const FQueryRegistration* Registration = &Executing->Registration;
-					UE_LOGF(LogVerseQuerySession, Error, "Query %hs returned without finalizing its handle %u, %ls.",
-						Registration != nullptr ? Registration->Name : "<unregistered>", Index, *LexToString(OwnIdentity));
+					UE_LOGF(LogVerseQuerySession, Error, "Query %hs returned without finalizing %hs %u, %ls.",
+						Registration != nullptr ? Registration->Name : "<unregistered>", What, Index, *LexToString(OwnIdentity));
 				}
 				check(bFinalized);
 
-				Result.HandleForwards.Add(ForwardedTo);
-				Result.HandleContentHashes.Add(ForwardedTo.IsZero() ? GetDataItemContentHash(OwnIdentity) : FIoHash());
+				OutForwards.Add(ForwardedTo);
+				OutContentHashes.Add(ForwardedTo.IsZero() ? GetDataItemContentHash(OwnIdentity) : FIoHash());
 				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
+			};
+
+			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
+			{
+				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
+				RecordSlot(OwnIdentity, Index, "its handle", Result.HandleForwards, Result.HandleContentHashes);
+				RecordSlot(MakeMetadataIdentity(OwnIdentity), Index, "the metadata of its handle", Result.MetadataForwards, Result.MetadataContentHashes);
 			}
 			Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
 
@@ -271,7 +276,8 @@ void FQuerySession::CreateHandle(const FIoHash& Identity, const FIoHash& Produci
 
 	FHandleEntry Handle;
 	Handle.ProducingQuery = ProducingQuery;
-	Handles.Add(Identity, MoveTemp(Handle));
+	Handles.Add(Identity, Handle);
+	Handles.Add(MakeMetadataIdentity(Identity), Handle);
 }
 
 void FQuerySession::CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery)
@@ -574,16 +580,22 @@ void FQuerySession::AdvanceSuspectChecks()
 
 			// Nothing is loaded: the handles are bound to content that is already stored, or forwarded as they were.
 			TArray<FIoHash> BoundIdentities;
-			for (uint32 HandleIndex = 0; HandleIndex < Result.NumHandles; ++HandleIndex)
+			const auto BindSlot = [this, &BoundIdentities](const FIoHash& Identity, const FIoHash& ContentHash, const FIoHash& ForwardedTo)
 			{
-				const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, HandleIndex);
 				FHandleEntry& Handle = GetHandleEntry(Identity);
 				check(Handle.State == EDataItemState::Pending);
 
-				Handle.ContentHash = Result.HandleContentHashes[HandleIndex];
-				Handle.ForwardedTo = Result.HandleForwards[HandleIndex];
+				Handle.ContentHash = ContentHash;
+				Handle.ForwardedTo = ForwardedTo;
 				Handle.State = EDataItemState::Finalized;
 				BoundIdentities.Add(Identity);
+			};
+
+			for (uint32 HandleIndex = 0; HandleIndex < Result.NumHandles; ++HandleIndex)
+			{
+				const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, HandleIndex);
+				BindSlot(Identity, Result.HandleContentHashes[HandleIndex], Result.HandleForwards[HandleIndex]);
+				BindSlot(MakeMetadataIdentity(Identity), Result.MetadataContentHashes[HandleIndex], Result.MetadataForwards[HandleIndex]);
 			}
 
 			Record.State = EQueryExecutionState::Completed;

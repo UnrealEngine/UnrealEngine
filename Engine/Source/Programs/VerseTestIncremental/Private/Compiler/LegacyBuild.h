@@ -21,6 +21,9 @@ struct FSemaFact
 	uLang::CUTF8String Text;
 };
 
+// A glitch as a fact: at where it starts, its reference code, where it ends and its text
+FSemaFact MakeGlitchFact(const FGlitchRecord& Glitch);
+
 // The Legacy compiler copy on a whole project, front end only: what the queries are compared with.
 // It reads the project from disk itself. No query runs, and the host's overlay is not seen.
 class FLegacyBuild
@@ -44,8 +47,8 @@ public:
 	// The Ast the analyzer left of one package of the last build. False if it has no such package.
 	bool PrintAst(const uLang::CUTF8String& PackageName, uLang::CUTF8String& OutText) const;
 
-	// What the analyzer found of each top-level data definition of one package of the last build, as the facts `sema` has of it.
-	// False if it has no such package.
+	// What the analyzer found of each top-level data definition of one package of the last build, as the facts `sema` has of it,
+	// and each glitch the build reported in a snippet of the package. False if it has no such package.
 	bool ListFacts(const uLang::CUTF8String& PackageName, TArray<FSemaFact>& OutFacts) const;
 
 private:

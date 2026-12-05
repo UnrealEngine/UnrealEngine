@@ -63,6 +63,8 @@ struct FQueryResult
 	uint32 NumHandles = 0;
 	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index. Zero for a forwarded one.
 	TArray<FIoHash> HandleForwards; // Handle each was forwarded to, by index. Zero if it was finalized.
+	TArray<FIoHash> MetadataContentHashes; // As HandleContentHashes, of the metadata of each handle. Zero for none.
+	TArray<FIoHash> MetadataForwards; // As HandleForwards, of the metadata of each handle
 	TArray<FOpenedHandle> OpenedHandles;
 	TArray<FOpenedSchema> OpenedSchemas;
 	FIoHash ReuseResult; // FQueryRegistration::GetReuseResult when the query ran
@@ -203,7 +205,10 @@ public:
 	/** A request found a query that was asked for before. */
 	virtual void CountReusedRequest(const FIoHash& QueryIdentity) = 0;
 
-	/** Makes a pending slot that the query fills in. The slot may be left from an earlier run of the query. */
+	/**
+	 * Makes a pending slot that the query fills in, and the one of its metadata, see MakeMetadataIdentity.
+	 * The slots may be left from an earlier run of the query.
+	 */
 	virtual void CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery) = 0;
 
 	/** Pending to finalized, with a typed value. Takes ownership of Object, which must be allocated with FMemory::Malloc. */

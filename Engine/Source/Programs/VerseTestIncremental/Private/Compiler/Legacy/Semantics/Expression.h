@@ -2590,6 +2590,11 @@ public:
         Visitor.VisitImmediate("BodyAstForm", MacroClauseFormAsCString(_BodyAst.Form()));
     }
 
+    // The scope containing the definitions introduced by the arguments. Subexpressions can own references
+    // to those definitions, and attribute expressions can outlive the parent scope's reference to this
+    // control scope. It is declared before the subexpressions so that it is destroyed after them.
+    TSPtr<CControlScope> _AssociatedScope;
+
     TSRef<CExpressionBase> _ClassAst;
     CExprMacroCall::CClause _BodyAst;
     const bool _bIsDynamicConcreteType;

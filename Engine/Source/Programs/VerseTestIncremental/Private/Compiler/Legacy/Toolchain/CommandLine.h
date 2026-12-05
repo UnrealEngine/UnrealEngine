@@ -12,6 +12,7 @@ namespace CommandLine
 {
     void Init(int ArgC, char* ArgV[]);
     void Init(const SCommandLine& Rhs);
+    void Reset();
 
     bool IsSet();
     const SCommandLine& Get();

@@ -140,6 +140,20 @@ bool RunTestScripts(const CUTF8String& EnvironmentProjectPath,
         EnableUnions->Set(bUnionsWereEnabled);
     };
 
+    // The same for reactive programming: live variables and the `await`, `when`, `upon` and `batch` macros.
+    IConsoleVariable* EnableReactiveProgramming = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableReactiveProgramming"));
+    if (!EnableReactiveProgramming)
+    {
+        EnableReactiveProgramming = IConsoleManager::Get().RegisterConsoleVariable(
+            TEXT("verse.EnableReactiveProgramming"), false, TEXT("Whether reactive programming is available to every Verse program."));
+    }
+    const bool bReactiveProgrammingWasEnabled = EnableReactiveProgramming->GetBool();
+    EnableReactiveProgramming->Set(true);
+    ON_SCOPE_EXIT
+    {
+        EnableReactiveProgramming->Set(bReactiveProgrammingWasEnabled);
+    };
+
     // The asserts make their own build managers, which take their passes from the registered features.
     TModularFeatureRegHandle<CParserPass> ParserRegistration;
     TModularFeatureRegHandle<CSemanticAnalyzerPass> SemanticAnalyzerRegistration;

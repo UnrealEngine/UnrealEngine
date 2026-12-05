@@ -109,7 +109,7 @@ How the engine decides, in four lines:
 **Reads the engine does not see.** A query's output may depend only on its arguments, the handles it opened and its registered data.
 
 - No globals: `AddData` and `GetQueryData`.
-- No Vst read through `GetMappedVstNode()`: a Vst node is not part of the Ast's content. What a query needs of the source text, the desugarer puts in the Ast node and the serializer saves (`AstSerializer.cpp`), as it does for a number literal. Otherwise an edit of that text leaves the desugared snippet's content the same and nothing after desugaring runs.
+- No Vst read through `GetMappedVstNode()`: a Vst node is not part of the Ast's content. Copying the ref into a glitch (`ReportGlitch`) opens nothing and is fine. What a query needs of the source text, the desugarer puts in the Ast node and the serializer saves (`AstSerializer.cpp`), as it does for a number literal. Otherwise an edit of that text leaves the desugared snippet's content the same and nothing after desugaring runs.
 - No pointer shared between two outputs. What is passed on is cloned.
 
 **For a changed query**, also:
@@ -145,6 +145,8 @@ How the engine decides, in four lines:
 
 4. **Run the parser comparison** if the change touched anything before semantic analysis (parse, filter, desugar, the Ast or Vst serializers): `testcompare` in `Testing.md`.
 
+   For a piece that reports glitches, also run `testcompare -sema` on the whole suite: the count of passing `assert_semantic_error` asserts in its last line never goes down, and the host must not stop on an assert.
+
 5. **Build without unity files**, as `Testing.md` says.
 
 6. **Revert `TestProjects/Minimal`.**
@@ -162,7 +164,8 @@ How the engine decides, in four lines:
 - **List Legacy's facts** for each definition: the node class, and each field analysis filled in (`ResultType`, `DataMember`, `TypeAlias`, `NegativeType`, `bIsFallible`, and the same for the nodes under `ValueDomain` and `Value`).
 - **Mark each fact**: `sema` prints the same value, a different value, or nothing. A different value is a bug, or an accepted difference recorded in `SemanticAnalysis.md`.
 - **Progress** is how many of Legacy's facts `sema` prints with the same value.
-- **Not in the Ast**: access level, lookup candidates, glitches of a program that compiles. Read the Legacy source for these (a data definition starts at `AnalyzeDataDefinition` in `Private/Compiler/Legacy/SemanticAnalyzer/LegacySemanticAnalyzer.cpp`) and report them as read, not run.
+- **Glitches** are compared by `semacompare`: a `glitch` line per glitch of the package's snippets, with code, range and text. So far the queries report those of a number literal and of a data definition with no value. A query's glitches are the metadata of its output (`FinalizeWithGlitches`).
+- **Not in the Ast**: access level, lookup candidates. Read the Legacy source for these (a data definition starts at `AnalyzeDataDefinition` in `Private/Compiler/Legacy/SemanticAnalyzer/LegacySemanticAnalyzer.cpp`) and report them as read, not run.
 - **New `sema` output uses Legacy's form**: a type as `int` or `type{10}`, a definition as `(/Verse.org/Verse:)int`.
 
 `legacybuild` reads the project from disk (`Private/Compiler/LegacyBuild.cpp`): no query runs and the `overlay` is not seen.
@@ -180,25 +183,25 @@ For `Base<public>:int = 10`.
 | 4 | Type of a data definition: resolve `int` | done for a module's data definition whose value domain is a built-in type alias, not `var` or `live`: types are handles (`TypeQueries.h`), the value domain denotes a type (`TypeExpressionQueries.h`), the definition takes it (`DataDefinitionQueries.h`) |
 | 5 | Access level of a definition: resolve `<public>` | done for a module's data definition with at most one access level attribute, a built-in one that is not `private`, `protected` or `scoped`; with none it is the module's default (`AccessLevelQueries.h`) |
 | 6 | Initializer: type `10` against the definition's type | done for the value itself: a number literal, with or without `-`, has its value and its own type `type{10}` (`DataDefinitionValueQuery`). Not started: the definition's type applied to it, the constraint of `type{10}` against `int` and Legacy's `CExprInvokeType` (`ApplyTypeToExpression`) |
-| 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | not started |
+| 7 | Glitches of the declaration, then the identifier, ambiguity, attribute and initializer checks | started: where glitches go is decided and built (`GlitchQueries.h`, "Glitches" in `SemanticAnalysis.md`), as the metadata of a query's output. `DataDefinitionValueQuery` reports its five. Every other glitch is not started |
 | 8 | A walker over the Legacy program, so the comparison is run and not done by eye | done for the facts of a top-level data definition: kind and name, qualified name, type, value domain, access level, and a number literal as its value (`semacompare`). Not the module member lists, and no other kind of definition |
 
 ## Baseline
 
 ### SemaCorpus
 
-2026-12-04, exit code 0, `legacybuild` 0 errors. 27 data definitions: 11 in `Main/DataDefinitions.verse`, 14 in `Main/NumberLiterals.verse`, 2 in the submodule `Main/Inner`.
+2026-12-04, exit code 0, `legacybuild` 0 errors. 78 data definitions: 58 in `Main/DataDefinitions.verse`, 4 in `Main/AccessLevels.verse`, 14 in `Main/NumberLiterals.verse`, 2 in the submodule `Main/Inner`.
 
 ```
-159 of 159 Legacy facts are the same, 0 are only from the queries
+418 of 418 Legacy facts are the same, 0 are only from the queries
 ```
 
-A clean `sema Main` runs 751 queries. On Minimal, with one definition, it runs 500.
+A clean `sema Main` runs 1141 queries. On Minimal, with one definition, it runs 503.
 
 What the corpus has:
 
 - A module's data definition with `<public>`, `<internal>` or no access level, and each built-in type alias that has a type and can be given a value at module scope as its value domain (`int`, `float`, `logic`, `char`, `char32`, `rational`, `any`, `comparable`, `void`); the same in a directory submodule.
-- A number literal as the value: decimal and hex ints up to the int64 limits, floats, one `-` on each, and two and three `-`. No octal literal: at Verse version 1 Legacy warns of one, and the queries report no glitches yet.
+- A number literal as the value: decimal and hex ints up to the int64 limits, floats, one `-` on each, and two and three `-`. No octal literal: one needs a package at Verse version 1, and the corpus has none. The queries report its warning (checked on Minimal).
 
 ### Example: `Base<public>:int = 10`
 

@@ -18,6 +18,17 @@ FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
 	return Builder.Finalize();
 }
 
+FIoHash MakeMetadataIdentity(const FIoHash& HandleIdentity)
+{
+	// Longer than what MakeHandleIdentity hashes, so the two never give the same identity.
+	static const ANSICHAR Tag[] = "Metadata";
+
+	FIoHashBuilder Builder;
+	Builder.Update(HandleIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(Tag, sizeof(Tag));
+	return Builder.Finalize();
+}
+
 // The handle at the end of the forwarding chain, which is the one that gets the value.
 static TQueryHandleUntyped FollowForwards(const TQueryHandleUntyped& Handle)
 {
@@ -97,6 +108,7 @@ void FOutputHandleUntyped::FinalizeBytes(TArray64<uint8>&& Bytes) const
 	check(!Identity.IsZero());
 	check(GCurrentQueryContext != nullptr);
 	GCurrentQueryContext->FinalizeHandleBytes(Identity, MoveTemp(Bytes));
+	FinalizeMetadataEmpty();
 }
 
 void FOutputHandleUntyped::FinalizeEmpty() const
@@ -104,13 +116,40 @@ void FOutputHandleUntyped::FinalizeEmpty() const
 	check(!Identity.IsZero());
 	check(GCurrentQueryContext != nullptr);
 	GCurrentQueryContext->FinalizeHandleEmpty(Identity);
+	FinalizeMetadataEmpty();
 }
 
 void FOutputHandleUntyped::FinalizeForward(const TQueryHandleUntyped& Target) const
 {
+	FinalizeForwardUntyped(Target);
+	FinalizeMetadataEmpty();
+}
+
+void FOutputHandleUntyped::FinalizeForwardWithMetadata(const TQueryHandleUntyped& Target) const
+{
+	FinalizeForwardUntyped(Target);
+	GCurrentQueryContext->FinalizeHandleForward(MakeMetadataIdentity(Identity), MakeMetadataIdentity(Target.Identity));
+}
+
+void FOutputHandleUntyped::FinalizeForwardUntyped(const TQueryHandleUntyped& Target) const
+{
 	check(!Identity.IsZero() && !Target.Identity.IsZero());
 	check(GCurrentQueryContext != nullptr);
 	GCurrentQueryContext->FinalizeHandleForward(Identity, Target.Identity);
+}
+
+void FOutputHandleUntyped::FinalizeMetadataUntyped(void* Object, const FDataItemType* Type) const
+{
+	check(!Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandle(MakeMetadataIdentity(Identity), Object, Type);
+}
+
+void FOutputHandleUntyped::FinalizeMetadataEmpty() const
+{
+	check(!Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandleEmpty(MakeMetadataIdentity(Identity));
 }
 
 void FOutputHandleUntyped::FinalizeUntyped(void* Object, const FDataItemType* Type) const

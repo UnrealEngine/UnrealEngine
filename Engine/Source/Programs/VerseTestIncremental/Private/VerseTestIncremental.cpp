@@ -8,6 +8,7 @@
 #include "Compiler/DeclarationQueries.h"
 #include "Compiler/DesugarQueries.h"
 #include "Compiler/FilterQueries.h"
+#include "Compiler/GlitchQueries.h"
 #include "Compiler/GlitchRecord.h"
 #include "Compiler/LegacyBuild.h"
 #include "Compiler/LookupQueries.h"
@@ -225,22 +226,26 @@ public:
 		else if (Command == TEXT("testcompare"))
 		{
 			FString ResultsPath;
+			bool bSema = false;
 			FString Path = Arguments;
-			if (Path.StartsWith(TEXT("-results=")))
+			while (Path.StartsWith(TEXT("-sema")) || Path.StartsWith(TEXT("-results=")))
 			{
-				int32 PathStart = Path.Len();
-				for (int32 Index = 9; Index < Path.Len(); ++Index)
+				int32 OptionEnd = 0;
+				while (OptionEnd < Path.Len() && !FChar::IsWhitespace(Path[OptionEnd]))
 				{
-					if (FChar::IsWhitespace(Path[Index]))
-					{
-						PathStart = Index;
-						break;
-					}
+					++OptionEnd;
 				}
-				ResultsPath = Path.Mid(9, PathStart - 9);
-				Path = Path.Mid(PathStart).TrimStartAndEnd();
+				if (Path.StartsWith(TEXT("-results=")))
+				{
+					ResultsPath = Path.Mid(9, OptionEnd - 9);
+				}
+				else
+				{
+					bSema = true;
+				}
+				Path = Path.Mid(OptionEnd).TrimStartAndEnd();
 			}
-			TestCompare(Path.TrimQuotes(), ResultsPath);
+			TestCompare(Path.TrimQuotes(), ResultsPath, bSema);
 		}
 		else if (Command == TEXT("files"))
 		{
@@ -863,6 +868,10 @@ private:
 				? uLang::CUTF8String("number %.17g  type %s", Result.FloatValue, Type.AsCString())
 				: uLang::CUTF8String("number %lld  type %s", static_cast<long long>(Result.IntValue), Type.AsCString());
 		}
+		else if (Result.Kind == EDataDefinitionValueKind::Error)
+		{
+			Text = "value: error";
+		}
 		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %d:%d  %s", *Hash, Place.Row, Place.Column, Text.AsCString());
 		AddSemaFact(Place, Text);
 	}
@@ -901,8 +910,22 @@ private:
 		AddSemaFact(Place, Text);
 	}
 
+	// One line per glitch of the snippet, each with the content hash of the snippet's glitches
+	void PrintSnippetGlitches(const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
+	{
+		const TQueryHandle<FSnippetGlitches> GlitchesHandle = QuerySession.RequestQuery(&SnippetGlitchesQuery, SnippetHandle, TLazyQueryHandle<FModuleParts>(ModuleHandle));
+		const FString Hash = LexToString(GlitchesHandle.GetContentHash()).Left(8);
+		for (const FGlitchRecord& Glitch : GlitchesHandle.Get()->Glitches)
+		{
+			const FSemaFact Fact = MakeGlitchFact(Glitch);
+			UE_LOGF(LogVerseTestIncremental, Display, "    %ls  %d:%d  %s", *Hash, Fact.Row, Fact.Column, Fact.Text.AsCString());
+			SemaFacts.Add(Fact);
+		}
+	}
+
 	// One line for the snippet, then one per top-level member: where it is, what it declares, and its name.
 	// Under a data definition, its type and the type its value domain denotes, its access level, the number it is initialized with, then what each name of its attributes and type is found to be from the module.
+	// Then the snippet's glitches.
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
 	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
@@ -910,6 +933,7 @@ private:
 		if (Root == nullptr)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "  A snippet with errors, which has no Ast");
+			PrintSnippetGlitches(SnippetHandle, ModuleHandle);
 			return;
 		}
 
@@ -954,6 +978,8 @@ private:
 				}
 			}
 		}
+
+		PrintSnippetGlitches(SnippetHandle, ModuleHandle);
 	}
 
 	static const char* GetPackageName(const TQueryHandle<FDesugaredPackage>& PackageHandle)
@@ -1185,23 +1211,66 @@ private:
 		return Glitches.IsEmpty() ? FString(TEXT(" none")) : Text;
 	}
 
-	static bool SameGlitches(const TArray<FGlitchRecord>& A, const TArray<FGlitchRecord>& B)
+	static bool IsSameGlitch(const FGlitchRecord& A, const FGlitchRecord& B)
+	{
+		return A.Id == B.Id && A.Message == B.Message && A.SnippetPath == B.SnippetPath
+			&& A.BeginRow == B.BeginRow && A.BeginColumn == B.BeginColumn
+			&& A.EndRow == B.EndRow && A.EndColumn == B.EndColumn;
+	}
+
+	// If bAnyOrder, each glitch of A is matched with one of B wherever it is.
+	static bool SameGlitches(const TArray<FGlitchRecord>& A, const TArray<FGlitchRecord>& B, bool bAnyOrder = false)
 	{
 		if (A.Num() != B.Num())
 		{
 			return false;
 		}
-		for (int32 Index = 0; Index < A.Num(); ++Index)
+		if (!bAnyOrder)
 		{
-			if (A[Index].Id != B[Index].Id || A[Index].Message != B[Index].Message || A[Index].SnippetPath != B[Index].SnippetPath
-				|| A[Index].BeginRow != B[Index].BeginRow || A[Index].BeginColumn != B[Index].BeginColumn
-				|| A[Index].EndRow != B[Index].EndRow || A[Index].EndColumn != B[Index].EndColumn)
+			for (int32 Index = 0; Index < A.Num(); ++Index)
+			{
+				if (!IsSameGlitch(A[Index], B[Index]))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		TArray<const FGlitchRecord*> Unmatched;
+		for (const FGlitchRecord& Glitch : B)
+		{
+			Unmatched.Add(&Glitch);
+		}
+		for (const FGlitchRecord& Glitch : A)
+		{
+			const int32 Index = Unmatched.IndexOfByPredicate([&Glitch](const FGlitchRecord* Other) { return IsSameGlitch(Glitch, *Other); });
+			if (Index == INDEX_NONE)
 			{
 				return false;
 			}
+			Unmatched.RemoveAtSwap(Index);
 		}
 		return true;
 	}
+
+	static bool IsParserAssert(const uLang::CUTF8String& Macro)
+	{
+		return Macro == "assert_valid_syntax" || Macro == "assert_syntax_error" || Macro == "assert_roundtrip";
+	}
+
+	// The assert_semantic_error asserts of a run
+	struct FSemanticAssertCounts
+	{
+		// Run by the Legacy runner
+		int32 NumLegacy = 0;
+
+		// Of those, run by the queries
+		int32 NumRun = 0;
+
+		// Of those, passed by the queries with the glitches Legacy has, in any order
+		int32 NumPassed = 0;
+	};
 
 	static void PrintAssertSide(const TCHAR* Side, const FTestAssertResult* Assert)
 	{
@@ -1228,9 +1297,12 @@ private:
 		*OutResults += FString::Printf(TEXT("A\t%s\t%u\t%u\t%s\t%s\t%d\n"), *ToFString(Assert.Macro), Assert.Row + 1, Assert.Column + 1, Describe(LegacyAssert), Describe(QueryAssert), bSame ? 1 : 0);
 	}
 
-	// Prints where the two runs of one script differ, and returns how many places that is.
+	// Prints where the two runs of one script differ in what the parser decides, and returns how many places that is.
 	// OutResults, if given, gets a line for the script and one for each assert.
-	static int32 CompareScript(const FTestScriptResult& Legacy, const FTestScriptResult& Queries, FString* OutResults)
+	// OutSemantic is given if Legacy ran the script through semantic analysis. It counts the assert_semantic_error asserts,
+	// which are not differences. One the two sides differ on is printed if bPrintSemantic. The script's own glitches are
+	// not compared: Legacy's are those of the whole build.
+	static int32 CompareScript(const FTestScriptResult& Legacy, const FTestScriptResult& Queries, FString* OutResults, FSemanticAssertCounts* OutSemantic, bool bPrintSemantic)
 	{
 		int32 NumMismatches = 0;
 
@@ -1239,7 +1311,7 @@ private:
 			*OutResults += FString::Printf(TEXT("F\t%s\n"), *ToFString(Legacy.Path));
 		}
 
-		if (!SameGlitches(Legacy.Glitches, Queries.Glitches))
+		if (OutSemantic == nullptr && !SameGlitches(Legacy.Glitches, Queries.Glitches))
 		{
 			++NumMismatches;
 			UE_LOGF(LogVerseTestIncremental, Error, "  %s: the script's own glitches differ", Legacy.Path.AsCString());
@@ -1262,13 +1334,29 @@ private:
 		for (const FTestAssertResult& LegacyAssert : Legacy.Asserts)
 		{
 			const FTestAssertResult* QueryAssert = Queries.Asserts.FindByPredicate([&](const FTestAssertResult& Other) { return IsSameAssert(LegacyAssert, Other); });
+			const bool bParser = IsParserAssert(LegacyAssert.Macro);
 			const bool bSame = QueryAssert != nullptr
 				&& LegacyAssert.bPassed == QueryAssert->bPassed
 				&& LegacyAssert.Printed == QueryAssert->Printed
-				&& SameGlitches(LegacyAssert.Glitches, QueryAssert->Glitches);
-			if (!bSame)
+				&& SameGlitches(LegacyAssert.Glitches, QueryAssert->Glitches, /*bAnyOrder =*/!bParser);
+			if (bParser)
 			{
-				PrintMismatch(LegacyAssert, &LegacyAssert, QueryAssert);
+				if (!bSame)
+				{
+					PrintMismatch(LegacyAssert, &LegacyAssert, QueryAssert);
+				}
+			}
+			else if (OutSemantic != nullptr && LegacyAssert.Macro == "assert_semantic_error")
+			{
+				++OutSemantic->NumLegacy;
+				OutSemantic->NumRun += QueryAssert != nullptr ? 1 : 0;
+				OutSemantic->NumPassed += bSame && QueryAssert->bPassed ? 1 : 0;
+				if (bPrintSemantic && !(bSame && QueryAssert->bPassed))
+				{
+					UE_LOGF(LogVerseTestIncremental, Display, "  %s(%u,%u): %s", Legacy.Path.AsCString(), LegacyAssert.Row + 1, LegacyAssert.Column + 1, LegacyAssert.Macro.AsCString());
+					PrintAssertSide(TEXT("Legacy: "), &LegacyAssert);
+					PrintAssertSide(TEXT("Queries:"), QueryAssert);
+				}
 			}
 			AppendAssertResult(OutResults, LegacyAssert, &LegacyAssert, QueryAssert, bSame);
 		}
@@ -1283,39 +1371,63 @@ private:
 		return NumMismatches;
 	}
 
-	// Runs .versetest files with the Legacy test runner and through the queries, as far as the queries go: parsing.
-	// Reports each assert the two do not agree on. If ResultsPath is not empty, what every assert did is written there.
-	void TestCompare(const FString& Path, const FString& ResultsPath)
+	// Runs .versetest files with the Legacy test runner and through the queries, and reports each assert the parser
+	// decides that the two do not agree on. If ResultsPath is not empty, what every assert did is written there.
+	// If bSema, both also run semantic analysis, and the assert_semantic_error asserts are counted for each script.
+	// For a single script each one that does not pass is printed.
+	void TestCompare(const FString& Path, const FString& ResultsPath, bool bSema)
 	{
 		uLang::CUTF8String FullPath;
-		if (!FindTests(Path, TEXT("testcompare [-results=<file>] <file or directory>"), FullPath))
+		if (!FindTests(Path, TEXT("testcompare [-sema] [-results=<file>] <file or directory>"), FullPath))
 		{
 			return;
 		}
 
 		TArray<FTestScriptResult> LegacyResults;
-		bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, FullPath, /*bVerbose =*/false, /*bParseOnly =*/true, &LegacyResults);
+		bTestFailed |= !VerseLegacy::RunTestScripts(ProjectFilePath, FullPath, /*bVerbose =*/false, /*bParseOnly =*/!bSema, &LegacyResults);
 
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
 		BeginQuerySession();
 
+		// The packages the asserts are analyzed against
+		TLazyQueryHandle<FDesugaredProject> Environment;
+		if (bSema)
+		{
+			const FVstFilterSettings FilterSettings{BuildSettings.bTargetVerseVM, BuildSettings.bUObjectLeniency, BuildSettings.bQualifyIdentifiers};
+			Environment = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, BuildSettings.UploadedAtFNVersion, BuildSettings.Dialect, FilterSettings);
+		}
+
 		int32 NumAsserts = 0;
 		int32 NumFailed = 0;
 		int32 NumMismatches = 0;
+		FSemanticAssertCounts Semantic;
 		FString Results;
 		for (const FTestScriptResult& Legacy : LegacyResults)
 		{
-			const TQueryHandle<FTestScriptResult> Handle = QuerySession.RequestQuery(&TestScriptQuery, Legacy.Path);
+			const TQueryHandle<FTestScriptResult> Handle = QuerySession.RequestQuery(&TestScriptQuery, Legacy.Path, Environment);
 			QuerySession.Execute(Handle);
 			const FTestScriptResult* Queries = Handle.Get();
 
-			NumAsserts += Queries->Asserts.Num();
 			for (const FTestAssertResult& Assert : Queries->Asserts)
 			{
-				NumFailed += Assert.bPassed ? 0 : 1;
+				if (IsParserAssert(Assert.Macro))
+				{
+					++NumAsserts;
+					NumFailed += Assert.bPassed ? 0 : 1;
+				}
 			}
-			NumMismatches += CompareScript(Legacy, *Queries, ResultsPath.IsEmpty() ? nullptr : &Results);
+
+			FSemanticAssertCounts ScriptSemantic;
+			NumMismatches += CompareScript(Legacy, *Queries, ResultsPath.IsEmpty() ? nullptr : &Results, bSema ? &ScriptSemantic : nullptr, /*bPrintSemantic =*/LegacyResults.Num() == 1);
+			if (ScriptSemantic.NumLegacy != 0)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %s: %d of %d assert_semantic_error pass, %d not run by the queries",
+					Legacy.Path.AsCString(), ScriptSemantic.NumPassed, ScriptSemantic.NumLegacy, ScriptSemantic.NumLegacy - ScriptSemantic.NumRun);
+			}
+			Semantic.NumLegacy += ScriptSemantic.NumLegacy;
+			Semantic.NumRun += ScriptSemantic.NumRun;
+			Semantic.NumPassed += ScriptSemantic.NumPassed;
 		}
 
 		if (!ResultsPath.IsEmpty())
@@ -1335,7 +1447,12 @@ private:
 		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
 		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
 		UE_LOGF(LogVerseTestIncremental, Display, "%d differences between Legacy and the queries.", NumMismatches);
-		bTestFailed |= NumMismatches != 0 || NumFailed != 0;
+		if (bSema)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "assert_semantic_error: %d of %d pass through the queries with the glitches Legacy has, %d not run by the queries.",
+				Semantic.NumPassed, Semantic.NumLegacy, Semantic.NumLegacy - Semantic.NumRun);
+		}
+		bTestFailed |= NumMismatches != 0 || NumFailed != 0 || Semantic.NumPassed != Semantic.NumLegacy;
 	}
 
 	void Overlay(const FString& Path)
@@ -1592,9 +1709,11 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Run a .versetest file, or every one under a directory, with the Legacy test runner.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Front end only. The tests compile against the packages of the open project.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With -parse, nothing is analyzed and only the asserts the parser alone decides are run.");
-		UE_LOGF(LogVerseTestIncremental, Display, "  testcompare [-results=<file>] <path>");
+		UE_LOGF(LogVerseTestIncremental, Display, "  testcompare [-sema] [-results=<file>] <path>");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Run the same files as `test -parse`, with the Legacy test runner and through the queries,");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 and list each assert the two do not agree on.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 With -sema, run them as `test` does, and also count the assert_semantic_error asserts that");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 pass through the queries with the glitches Legacy has. For one file, list those that do not.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With -results, also write what every assert did to that file, for Scripts/TestMatrix.py.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");

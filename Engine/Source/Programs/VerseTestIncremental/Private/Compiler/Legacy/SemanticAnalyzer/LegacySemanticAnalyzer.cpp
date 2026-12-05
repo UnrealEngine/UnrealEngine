@@ -71,6 +71,12 @@ bool AreVerseUnionsGloballyEnabled()
     return CVar != nullptr && CVar->GetBool();
 }
 
+bool IsReactiveProgrammingGloballyEnabled()
+{
+    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableReactiveProgramming"));
+    return CVar != nullptr && CVar->GetBool();
+}
+
 bool AreRootModuleScopesEnabled()
 {
     // Defined by Solaris; root module scopes stay enabled in processes that don't load it.
@@ -1192,6 +1198,7 @@ public:
         EAnalysisContext AnalysisContext = EAnalysisContext::Default;
         EReadWriteContext ReadWriteContext = EReadWriteContext::Complete;
         bool bIsValidLeaderboard = false;
+        bool bIsSoleCodeBlockExpression = false;
     };
 
     enum class EDefinitionElementAnalysisResult
@@ -5392,9 +5399,17 @@ private:
         // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
         // As a function body that means a parametric type, which elides its return type; explicitly typed
         // bodies are analyzed with open-world function bodies, too late to define a type.
-        if (!ExprArgs.MacroCallDefinitionContext || ExprArgs.MacroCallDefinitionContext->_bIsExplicitlyTypedFunctionBody)
+        if (!ExprArgs.MacroCallDefinitionContext)
         {
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+            return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+        }
+        if (ExprArgs.MacroCallDefinitionContext->_bIsExplicitlyTypedFunctionBody)
+        {
+            AppendGlitch(
+                MacroCallAst,
+                EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext,
+                "A nominal type cannot be defined as the body of a function with an explicit return type. Omit the return type to define a parametric type, or define the type separately and reference it here.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -8650,6 +8665,13 @@ private:
         }
     }
 
+    // Reactive programming (live variables and the `await`, `when`, `upon` and `batch` macros) is not shipped yet. It
+    // needs the Verse VM and verse.EnableReactiveProgramming, which the test and benchmark programs and VerseCmd turn on.
+    bool IsReactiveProgrammingEnabled() const
+    {
+        return _BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM && IsReactiveProgrammingGloballyEnabled();
+    }
+
     // User code (anything that cannot access <epic_internal>) gets a reduced <predicts> feature set.
     bool IsUserPredictsContext(const SAllowedEffects& AllowedEffects) const
     {
@@ -10844,8 +10866,6 @@ private:
     void AnalyzeAttributes(TArray<SAttribute>& Attributes)
     {
         SExprCtx ExprCtx = SExprCtx::Default().WithResultIsUsedAsAttribute(_Program->_attributeClass);
-        // Subexpressions may change ResultContext, but must not introduce definitions in the attributed scope.
-        TGuardValue<bool> AttributeContextGuard(_Context._bIsAnalyzingAttribute, true);
 
         for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
@@ -10885,6 +10905,8 @@ private:
 
             TGuardValue<CScope*> AttributeScopeGuard(_Context._Scope, AttributeScope);
             TGuardValue<const CTypeBase*> AttributeSelfGuard(_Context._Self, AttributeSelf);
+            // Subexpressions may change ResultContext, but must not introduce definitions in the attributed scope.
+            TGuardValue<const CScope*> AttributeContextGuard(_Context._AttributeScope, AttributeScope);
 
             // Analyze the attribute.
             if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.WithCompileTimeOnlyEffects()))
@@ -11497,7 +11519,7 @@ private:
             case EAstNodeType::Flow_CodeBlock: AnalyzeCodeBlock(static_cast<CExprCodeBlock&>(*AstNode), ExprCtx); return nullptr;
             case EAstNodeType::Flow_Let: goto analysis_error;
             case EAstNodeType::Flow_Defer: goto analysis_error;
-            case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx, ExprArgs);
             case EAstNodeType::Flow_If: return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
             case EAstNodeType::Flow_First: goto analysis_error;
             case EAstNodeType::Flow_Iteration: goto analysis_error;
@@ -11587,12 +11609,16 @@ private:
             : ExprCtx;
 
         // Analyze the statements in the code block.
-        for (int32_t StatementIndex = 0; StatementIndex < CodeBlock.GetSubExprs().Num(); ++StatementIndex)
+        const int32_t NumStatements = CodeBlock.GetSubExprs().Num();
+        SExprArgs StatementExprArgs;
+        StatementExprArgs.bIsSoleCodeBlockExpression = (NumStatements == 1);
+        for (int32_t StatementIndex = 0; StatementIndex < NumStatements; ++StatementIndex)
         {
-            const bool bIsLastExpression = StatementIndex == CodeBlock.GetSubExprs().Num() - 1;
+            const bool bIsLastExpression = StatementIndex == NumStatements - 1;
             if (TSPtr<CExpressionBase> NewStatement = AnalyzeExpressionAst(
                 CodeBlock.GetSubExprs()[StatementIndex],
-                bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx))
+                bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx,
+                StatementExprArgs))
             {
                 CodeBlock.ReplaceSubExpr(Move(NewStatement.AsRef()), StatementIndex);
             }
@@ -11870,7 +11896,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!_Context._Function)
         {
@@ -11887,11 +11913,31 @@ private:
         }
         Return.SetFunction(_Context._Function);
 
+        const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
+        const bool bExpectedReturnTypeIsVoid = NegativeReturnType.GetNormalType().IsA<CVoidType>();
+
         if (ExprCtx.ResultContext != ResultIsReturned)
         {
             if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToFailureContext)
             {
-                AppendGlitch(Return, EDiagnostic::ErrSemantic_ReturnInFailureContext);
+                constexpr EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_ReturnInFailureContext;
+                if (bExpectedReturnTypeIsVoid && !Return.Result())
+                {
+                    const char* Edit = ExprArgs.bIsSoleCodeBlockExpression
+                        ? "replace `{return}` with `{}`"
+                        : "remove the redundant `return`";
+                    AppendGlitch(
+                        Return,
+                        Diagnostic,
+                        CUTF8String(
+                            "%s If there is no remaining work to skip, %s.",
+                            GetDiagnosticInfo(Diagnostic).Description,
+                            Edit));
+                }
+                else
+                {
+                    AppendGlitch(Return, Diagnostic);
+                }
             }
             else if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToSubexpressionOfAnotherReturn)
             {
@@ -11906,9 +11952,6 @@ private:
         ValidateReturnContext(Return);
 
         // Analyze the result subexpression.
-        const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
-        const CTypeBase* PositiveReturnType = _Context._Function->_Signature.GetReturnType();
-        const bool bExpectedReturnTypeIsVoid = NegativeReturnType.GetNormalType().IsA<CVoidType>();
         if (Return.Result())
         {
             const EReturnContext ResultReturnContext = ExprCtx.ReturnContext | ReturnIsDisallowedDueToSubexpressionOfAnotherReturn;
@@ -11928,6 +11971,7 @@ private:
             }
 
             // Validate the result subexpression's type, and apply the return functor/type.
+            const CTypeBase* PositiveReturnType = _Context._Function->_Signature.GetReturnType();
             if (TSPtr<CExpressionBase> NewResult = ApplyTypeToExpression(
                 NegativeReturnType,
                 PositiveReturnType,
@@ -13680,6 +13724,7 @@ private:
             {
                 MaybeAddSuperCapture();
             }
+            ValidateInitializerSelfUse(*Function, VstNode);
             MaybeAddCapture(*Function);
 
             if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
@@ -13835,16 +13880,12 @@ private:
                 Context,
                 Move(Qualifier)));
 
-            if (DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class
-                && !DataDefinition->_EnclosingScope.AsClass()->IsStruct()
-                && ExprCtx.SetContext == NotInSetContext)
+            // Clients only receive <predicts> fields; module-scoped vars are per-process and never replicated.
+            // Reads and writes (including `set` targets and compound assignments) are checked here alike.
+            if (DataDefinition->IsModuleScopedVar()
+                || (DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class && !DataDefinition->HasPredictsAttribute()))
             {
-                SEffectSet RequiredEffects = EffectSets::Dictates;
-                if (DataDefinition->HasPredictsAttribute() || IsLocalVar(*DataDefinition))
-                {
-                    RequiredEffects &= ~EffectSets::Dictates;
-                }
-                RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "data read");
+                RequireEffects(*Result, EffectSets::Dictates, ExprCtx.AllowedEffects, "data access");
             }
 
             if (DataDefinition->IsVar())
@@ -13884,16 +13925,6 @@ private:
                         AppendGlitch(*Result, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
                     }
                 });
-
-                if (!DataDefinition->HasPredictsAttribute()
-                    && DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class)
-                {
-                    const CClass& EnclosingClass = static_cast<const CClass&>(DataDefinition->_EnclosingScope);
-                    if (EnclosingClass.IsStruct())
-                    {
-                        RequireEffects(*Result, EEffect::dictates, ExprCtx.AllowedEffects, "struct member read");
-                    }
-                }
             }
 
             // Explicit `Move` required because conversion constructor is required.
@@ -15573,7 +15604,7 @@ private:
     {
         if (Set->_bIsLive)
         {
-            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+            if (!IsReactiveProgrammingEnabled())
             {
                 AppendGlitch(
                     *Set,
@@ -15889,6 +15920,74 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // InitializerSelf stands in for Self where Self cannot be used yet: an instance data member initializer.
+    // Structs are values with no object to return, so their data members do not count.
+    void ValidateInitializerSelfUse(const CFunction& Function, const Vst::Node* VstNode)
+    {
+        if (&Function != _Program->_InitializerSelf)
+        {
+            return;
+        }
+
+        if (!IsInObjectMemberInitializer())
+        {
+            AppendGlitch(
+                VstNode,
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("`%s` can only be used in the initializer of a class or interface instance data member.", Function.AsNameCString()));
+        }
+        else if (_Context._Self && _Context._Self->GetNormalType().IsPersistable())
+        {
+            // The BPVM does not build a persistable object as a subobject of the CDO it initializes, so every copy of
+            // that CDO would share the object, and its back pointer would lead to the CDO.
+            AppendGlitch(
+                VstNode,
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("`%s` cannot be used in a `persistable` class.", Function.AsNameCString()));
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    bool IsInObjectMemberInitializer() const
+    {
+        return AnyOf(_Context._DataMembers, [](const CDataDefinition* DataMember)
+        {
+            return DataMember->IsInstanceMember() && !DataMember->_EnclosingScope.AsClass(EClassKind::Struct);
+        });
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // The backends return Self as the type argument with no runtime check, so Self must be a subtype of it.
+    void ValidateInitializerSelfType(const CExprInvocation& Invocation)
+    {
+        const CExprIdentifierFunction* Callee = AsNullable<CExprIdentifierFunction>(Invocation.GetCallee());
+        // ValidateInitializerSelfUse reports a use outside an object member initializer.
+        if (!Callee || &Callee->_Function != _Program->_InitializerSelf || !_Context._Self || !IsInObjectMemberInitializer())
+        {
+            return;
+        }
+
+        const CTypeBase* ArgumentType = Invocation.GetArgument()->GetResultType(*_Program);
+        if (SemanticTypeUtils::IsUnknownType(ArgumentType))
+        {
+            return;
+        }
+        const CTypeType* TypeType = ArgumentType->GetNormalType().AsNullable<CTypeType>();
+        const CTypeBase* Type = TypeType ? TypeType->PositiveType() : nullptr;
+        const CClass* Class = Type ? Type->GetNormalType().AsNullable<CClass>() : nullptr;
+        if (!Class || Class->IsStruct() || !IsSubtype(_Context._Self, Type))
+        {
+            AppendGlitch(
+                Invocation,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
+                CUTF8String(
+                    "The type argument of `%s` must be a class or interface type that `%s` is a subtype of.",
+                    Callee->_Function.AsNameCString(),
+                    _Context._Self->AsCode().AsCString()));
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     const CFunctionType* ResolveOverloadedCallee(
         CExprInvocation& Invocation,
         CExprIdentifierOverloadedFunction& OverloadedCallee,
@@ -15918,6 +16017,8 @@ private:
             }
 
             ValidateDefinitionUseOrOverride(*Function, Invocation.GetMappedVstNode());
+
+            ValidateInitializerSelfUse(*Function, Invocation.GetMappedVstNode());
 
             MaybeAddCapture(*Function);
 
@@ -16574,6 +16675,7 @@ private:
             }
         }
         Invocation->SetResultType(ResultType);
+        ValidateInitializerSelfType(*Invocation);
 
         if (VerseLegacy::VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion) &&
             ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&
@@ -16657,14 +16759,17 @@ private:
         }
 
         {
-            CUTF8String InvocationDesc("invocation calls a function that");
             const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
-            if (CalleeFunctionExpr)
+            // The description only appears in RequireEffects' diagnostics, which need an effect that isn't allowed.
+            CUTF8String QualifiedInvocationDesc;
+            const char* InvocationDesc = "invocation calls a function that";
+            if (CalleeFunctionExpr && !AllowedEffects.HasAll(FunctionType->GetEffects()))
             {
-                InvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
+                QualifiedInvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
                     GetQualifiedNameString(CalleeFunctionExpr->_Function).AsCString());
+                InvocationDesc = QualifiedInvocationDesc.AsCString();
             }
-            RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc.AsCString());
+            RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc);
             if (CalleeFunctionExpr
                 && !FunctionType->GetEffects()[EEffect::dictates]
                 && CalleeFunctionExpr->_Function.GetPrototypeDefinition()->IsConstructor()
@@ -19053,6 +19158,7 @@ private:
 
         // Scope used by any argument `let`s.
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
+        InstantiationAst._AssociatedScope = ControlScope;
         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
         if (!InstantiationAst._bIsDynamicConcreteType && Class == nullptr)
@@ -19720,7 +19826,7 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -19758,7 +19864,7 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Batch(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -19802,7 +19908,7 @@ private:
         char const* EffectErrorMessage,
         TTransformRangeResultType TransformRangeResultType)
     {
-        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        if (!IsReactiveProgrammingEnabled())
         {
             AppendGlitch(
                 MacroCall,
@@ -20930,7 +21036,9 @@ private:
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
     {
-        if (_Context._bIsAnalyzingAttribute && !_Context._Scope->IsControlScope())
+        // A definition directly in an attribute expression would land in the attributed scope, which outlives the
+        // attribute's AST. Only definitions in control scopes that the attribute expression itself opens are allowed.
+        if (_Context._AttributeScope && (_Context._Scope == _Context._AttributeScope || !_Context._Scope->IsControlScope()))
         {
             AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidAttribute, "Definitions are not allowed directly in attribute expressions.");
             // Keep the children alive: TryAnalyzeDefinitionLhs may have queued a deferred attribute
@@ -21316,7 +21424,7 @@ private:
 
         if (ElementAnalysis.bIsLive)
         {
-            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+            if (!IsReactiveProgrammingEnabled())
             {
                 AppendGlitch(
                     DefinitionAst,
@@ -22633,82 +22741,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------
-    bool IsLocalVar(const CDataDefinition& Def)
-    {
-        if (!Def.IsVar())
-        {
-            return false;
-        }
-
-        for (CScope* Scope = &Def._EnclosingScope; Scope; Scope = Scope->GetParentScope())
-        {
-            const CScope::EKind Kind = Scope->GetKind();
-            if (Kind == CScope::EKind::ControlScope)
-            {
-                continue;
-            }
-            else if (Kind == CScope::EKind::Function)
-            {
-                return true;
-            }
-
-            break;
-        }
-
-        return false;
-    }
-
-    bool IsLocalVarAssignmentLhs(const CExprAssignment& Assignment)
-    {
-        // nb: this function is currently too strict (eg. if we support first-class var references,
-        //     it will return `false` for locally-decidable references-to-locals, passed-in
-        //     references to locals from outer scopes, etc.), but its strictness can be relaxed over
-        //     time without breaking backcompat
-
-        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
-        if (!SetExpr)
-        {
-            return false;
-        }
-
-        const CExpressionBase* Operand = RemoveSubscripts(SetExpr->Operand(), *_Program);
-
-        auto PtrToRef = AsNullable<CExprPointerToReference>(Operand);
-        if (!PtrToRef)
-        {
-            return false;
-        }
-
-        auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
-        if (!IdentifierData)
-        {
-            return false;
-        }
-
-        return IsLocalVar(IdentifierData->_DataDefinition);
-    }
-
-    bool IsPredictsVarLhs(const CExprAssignment& Assignment)
-    {
-        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
-        if (!SetExpr)
-        {
-            return false;
-        }
-
-        auto Deref = AsNullable<CExprPointerToReference>(SetExpr->Operand());
-        if (!Deref)
-        {
-            return false;
-        }
-
-        auto IdentifierData = AsNullable<CExprIdentifierData>(Deref->Operand());
-        ULANG_ASSERT(IdentifierData);
-
-        return IdentifierData->_DataDefinition.GetPrototypeDefinition()->CanBeAccessedFromPredicts();
-    }
-    
-    //-------------------------------------------------------------------------------------------
     struct SCustomAccessorClassVarLhs
     {
         TSPtr<CExprPointerToReference> PointerToReference;
@@ -23083,12 +23115,8 @@ private:
                 Assignment.SetRhs(Move(NewRhs.AsRef()));
             }
 
-            SEffectSet RequiredEffects = EffectSets::Transacts;
-            if (IsPredictsVarLhs(Assignment) || IsLocalVarAssignmentLhs(Assignment))
-            {
-                RequiredEffects &= ~EffectSets::Dictates;
-            }
-            RequireEffects(Assignment, RequiredEffects, ExprCtx.AllowedEffects, "assignment");
+            // The assigned data definition's <dictates> requirement is checked when its identifier is resolved.
+            RequireEffects(Assignment, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, "assignment");
 
             Assignment.SetResultType(LhsReferenceType->PositiveValueType());
             return nullptr;
@@ -24395,7 +24423,8 @@ private:
         const Vst::Node* _VstNode{nullptr};
         CAstPackage* _Package{nullptr};
         bool _bIsAnalyzingArgumentsInInvocation{false};
-        bool _bIsAnalyzingAttribute{false};
+        // The scope that the attribute expression being analyzed starts in, or null outside attribute analysis.
+        const CScope* _AttributeScope{nullptr};
         TDefinitionStack _EnclosingDefinitions;
     } _Context;
 

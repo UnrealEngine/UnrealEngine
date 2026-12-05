@@ -42,6 +42,7 @@ struct SVstNodeRef
 	// Opens _Snippet. Null for a null ref.
 	const VerseLegacy::Verse::Vst::Node* Get() const;
 };
+NESS_REFLECT_STRUCT(, SVstNodeRef, void, _Snippet, _Index);
 
 // Text, parsed as the snippet at Path. Text is raw bytes: a file's, as IQueryContext::ReadFile gives them, or any other.
 // An empty handle is text that could not be read, which is an error, as is UTF-16. A handle with no bytes is empty text.

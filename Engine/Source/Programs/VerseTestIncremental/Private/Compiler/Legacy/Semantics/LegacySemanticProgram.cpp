@@ -2065,6 +2065,34 @@ void CSemanticProgram::PopulateCoreAPI()
         _UnsafeCast->AddAttributeClass(_intrinsicClass);
     }
 
+    {
+        // InitializerSelf(t:type):t = intrinsic{}
+        // The object whose instance data member initializer is running, so a subobject can store a back pointer to it.
+        // Neither rule below is fully enforced:
+        // - Only store it. The object is still being constructed, so its fields may not be initialized yet.
+        // - Store it in a field Unreal remaps when copying a CDO or archetype: @allow_self_reference (native object
+        //   fields only), or a field whose class uses dynamic subobject instancing.
+        _InitializerSelf = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("InitializerSelf"));
+        auto [ExplicitType, ResultType, NegativeResultType] = CreateExplicitTypeParam(
+            _InitializerSelf,
+            _Symbols->AddChecked("T"),
+            _Symbols->AddChecked("t"),
+            _Symbols->AddChecked("u"),
+            _typeType
+        );
+
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            *ExplicitType->GetType(),
+            *ResultType,
+            ConvergesEffectSet,
+            /*bClosed*/ false,
+            {ResultType, NegativeResultType});
+        _InitializerSelf->_NegativeType = &FunctionType;
+        _InitializerSelf->_Signature = SSignature(FunctionType, {ExplicitType});
+        _InitializerSelf->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
+        _InitializerSelf->AddAttributeClass(_intrinsicClass);
+    }
+
     //
     // Intrinsic data definitions
     // 
