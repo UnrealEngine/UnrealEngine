@@ -19,10 +19,16 @@ assert_digest_generated
 
             plain_base<public> := class<epic_internal> {}
 
-    expected_digest(Package := Base, ?Variant := PublicOnly):
+    expected_digest(Package := Base):
         # Verse path: /Verse.org/VerseTests/IgnoreCtor/Base
         using {/Verse.org/Native}
         @ignore_constructor_access_specifier
+        waived_base<public> := class<epic_internal>:
+
+        plain_base<public> := class<epic_internal>:
+
+    expected_filtered_digest(Package := Base, Scope := ""):
+        # Verse path: /Verse.org/VerseTests/IgnoreCtor/Base
         waived_base<public> := class<epic_internal>:
 
         plain_base<public> := class<epic_internal>:

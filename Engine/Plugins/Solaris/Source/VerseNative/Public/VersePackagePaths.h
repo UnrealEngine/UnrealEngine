@@ -28,6 +28,7 @@ public:
 	static UE_API FString GetDefaultVerseSnapshotSavedDir(const TCHAR* ProjectName);
 	static UE_API FString GetDefaultVerseDigestsDir(const TCHAR* ProjectName);
 	static UE_API FString GetDefaultBuiltInVerseDigestsDir(const TCHAR* ProjectName);
+	static UE_API FString GetDefaultPrivateVerseDigestsDir(const TCHAR* ProjectName);
 	static UE_API FString GetDefaultVerseDigestFilePath(const TOptional<FString> AmalgamatedPath, const TCHAR* ProjectName, const FString& VersePackageName);
 	
 	static UE_API FString GetDefaultVerseAssetManifestFilePath(const TCHAR* ProjectName, const FString& PluginName);

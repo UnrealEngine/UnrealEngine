@@ -36,6 +36,8 @@
 #include "VerseEditorSettingsDetails.h"
 #include "Verse/VerseUObjectBinding.h"
 
+#include "uLang/Semantics/SemanticProgram.h"
+
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
@@ -105,7 +107,9 @@
 #include "uLangVplModule.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
+#include "uLang/Digests/DigestSourceMap.h"
 #include "uLang/Digests/DigestUtils.h"
+#include "VerseDigestSourceMap.h"
 
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -174,8 +178,6 @@ static FAutoConsoleVariableRef CVarVerseAssetDigestAutoUpdateEnabled(TEXT("Valky
 
 static bool bIncludeCDOsInDeadClassesReferenceTraversal = true;
 static FAutoConsoleVariableRef CVarIncludeCDOsInDeadClassesReferenceTraversal(TEXT("Valkyrie.IncludeCDOsInDeadClassesReferenceTraversal"), bIncludeCDOsInDeadClassesReferenceTraversal, TEXT("If true we include references to CDOs when warning about references to dead classes."));
-
-static FAutoConsoleVariable CVarDebugWriteInternalDigests(TEXT("sol.DebugWriteInternalDigests"), false, TEXT("When generating a VSCode project, write an additional VSCode project with internal digests."), EConsoleVariableFlags::ECVF_Default);
 
 static IConsoleVariable* CVarCheckVSCodePrerequisites = IConsoleManager::Get().RegisterConsoleVariable(TEXT("sol.CheckVSCodePrerequisites"), true, TEXT("Enables/disables checking if VS Code is installed and showing the prompt to do so."));
 
@@ -582,8 +584,27 @@ public:
 	TWeakPtr<SNotificationItem> ActiveErrNotification;
 	TStrongObjectPtr<UContentBrowserFileDataSource> VerseFileDataSource;
 
-	// Name of current project. If empty, use FApp::GetProjectName()
-	FString CurrentProjectName;
+	/// The digest files written for one package
+	struct FPackageDigestSettings
+	{
+		FString UnfilteredDigestFilePath;
+		FString FilteredDigestFilePath;
+	};
+	/// The current project, and what was last written for it to skip rewriting files that are up to date and to map digest locations to the files
+	struct FCurrentProjectInfo
+	{
+		/// Name of the project. If empty, use FApp::GetProjectName()
+		FString Name;
+		/// Verse path of the project's root plugin
+		FString VersePath;
+		FString FilterVersePath;
+		TMap<FString, TArray<uLang::FSolFingerprint>> OutputFingerprints;
+		TMap<FString, FPackageDigestSettings> DigestSettingsByPackage;
+	};
+	FCurrentProjectInfo CurrentProjectInfo;
+
+	/// Maps a location in a package's in-memory unfiltered digest to the location in the digest files written for it, preferring the filtered digest
+	void FindWrittenDigestLocation(const Verse::Vst::Node& Node, FString& InOutFilePath, int32& InOutRow, int32& InOutColumn) const;
 
 	// Content directories where Verse files can be edited
 	TArray<uLang::CUTF8String> ProjectContentDirs;
@@ -629,9 +650,9 @@ public:
 
 	void EditVerseFileInVisualVerse(const uLang::CUTF8String FilePath);
 	
-	bool SerializeSourceProject(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::DigestUtils::EDigestWriteFlags WriteFlags, const TCHAR* ProjectNameOverride = nullptr);
+	bool SerializeSourceProject(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::DigestUtils::EDigestWriteFlags WriteFlags, uLang::CUTF8String FilterVersePath, const TSharedPtr<ISolarisIde>& AssetDigestIde = nullptr);
 
-	bool GenerateProjectFiles();
+	bool GenerateProjectFiles(const TSharedPtr<ISolarisIde>& AssetDigestIde = nullptr);
 	uLang::CUTF8String GenerateProjectFilePath();
 
 	void BindRebuildDelegate()
@@ -752,7 +773,7 @@ FSolarisEditor::FSolarisEditor()
 	// Seed the uproject workspace before a host can select its own Verse project.
 	if (UE::Private::GIsVerseUObjectBindingActive && FApp::HasProjectName())
 	{
-		CurrentProjectName = FApp::GetProjectName();
+		CurrentProjectInfo.Name = FApp::GetProjectName();
 		ProjectContentDirs.Add(FULangConversionUtils::FStringToULangStr(
 			FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir())));
 	}
@@ -849,7 +870,7 @@ void FSolarisEditor::EditVerseFileInVisualVerse(const uLang::CUTF8String FilePat
 
 uLang::CUTF8String FSolarisEditor::GenerateProjectFilePath() 
 {
-	const TCHAR* ProjectName = CurrentProjectName.IsEmpty() ? FApp::GetProjectName() : *CurrentProjectName;
+	const TCHAR* ProjectName = CurrentProjectInfo.Name.IsEmpty() ? FApp::GetProjectName() : *CurrentProjectInfo.Name;
 	const FString VerseProjectFilePath = FVersePackagePaths::GetDefaultVerseProjectFilePath(ProjectName);
 	UE_LOGF(LogSolarisEditor, Verbose, "Project file path regenerated: %ls", *VerseProjectFilePath);
 	return FULangConversionUtils::FStringToULangStr(VerseProjectFilePath);
@@ -906,6 +927,8 @@ AUTORTFM_DISABLE bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const 
 		// We do not want the average end-user editing the automatically-generated `.vproject`. People who know what they're doing
 		// can just navigate to the file directly.
 		FilesExcludeValue.AddMember("**/*.vproject", true, Allocator);
+		// NOTE: (yiliang.siew) We don't want source maps to be visible to the end-user
+		FilesExcludeValue.AddMember("**/*.digest.verse.map", true, Allocator);
 
 		uLang::JSONValue ExternalActorsFolderName;
 		ExternalActorsFolderName.SetString(*FULangConversionUtils::TCharToULangStr(FPackagePath::GetExternalActorsFolderName()), Allocator);
@@ -1010,6 +1033,152 @@ AUTORTFM_DISABLE bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const 
 	return true;
 }
 
+namespace
+{
+/// Gets the semantic program from the last build of an IDE, if there is one
+AUTORTFM_DISABLE uLang::TSPtr<uLang::CSemanticProgram> GetSemanticProgram(const TSharedPtr<ISolarisIde>& Ide)
+{
+	if (Ide.IsValid())
+	{
+		if (const uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = Ide->GetBuildManager())
+		{
+			return BuildManager->GetProgramContext()._Program;
+		}
+	}
+	return uLang::TSPtr<uLang::CSemanticProgram>();
+}
+
+/// Checks whether the fingerprints that a file was last written from are the same as the current ones
+AUTORTFM_DISABLE bool AreFingerprintsUnchanged(const TArray<uLang::FSolFingerprint>* WrittenFingerprints, const TArray<uLang::FSolFingerprint>& Fingerprints)
+{
+	return WrittenFingerprints && *WrittenFingerprints == Fingerprints;
+}
+
+/// Gets the package's fingerprint if its digest was built at that fingerprint, otherwise Zero
+AUTORTFM_DISABLE uLang::FSolFingerprint GetFingerprintForPackageWithDigest(const uLang::CSourcePackage& Package)
+{
+	const FName PackageName = FULangConversionUtils::ULangStrToFName(Package.GetName());
+	const TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
+	const uLang::FSolFingerprint& Fingerprint = Package.GetFingerprint();
+	if (Runtime->IsCompiled(PackageName) == Verse::EVersePackageCompiled::Loaded
+		|| Runtime->GetLastBuildFingerprint(PackageName, uLang::SBuildParams{._bGenerateDigests = true, ._bGenerateCode = false}) == Fingerprint)
+	{
+		return Fingerprint;
+	}
+	return uLang::FSolFingerprint::Zero;
+}
+
+/// Gets the asset manifest that an Assets package is compiled from, if the package is an Assets package
+AUTORTFM_DISABLE uLang::TOptional<uLang::CUTF8String> GetAssetManifestText(const uLang::CSourcePackage& Package)
+{
+	if (Verse::FPackageName::GetPackageType(UTF8_TO_TCHAR(*Package.GetName())) != EVersePackageType::Assets || Package._RootModule->_SourceSnippets.Num() != 1)
+	{
+		return uLang::EResult::Unspecified;
+	}
+	return Package._RootModule->_SourceSnippets[0]->GetText();
+}
+
+AUTORTFM_DISABLE FString GetAssetManifestFilePath(const FString& ProjectName, const uLang::CSourcePackage& Package)
+{
+	return FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultVerseAssetManifestFilePath(*ProjectName, Verse::FPackageName::GetMountPointName(UTF8_TO_TCHAR(*Package.GetName()))));
+}
+
+/// Writes a digest file and marks it read-only
+AUTORTFM_DISABLE bool WriteDigestFile(uLang::IFileSystem& Filesystem, const FString& DigestFilePath, const uLang::CUTF8String& DigestText)
+{
+	const FString DigestDirectory = FPaths::GetPath(DigestFilePath);
+	if (!IFileManager::Get().MakeDirectory(*DigestDirectory, true))
+	{
+		UE_LOGF(LogSolarisEditor, Error, "Failed to create directory for digest: %ls!", *DigestDirectory);
+		return false;
+	}
+
+	// Save digest as single file inside that directory
+	if (!FFileHelper::SaveStringToFile(
+			*FULangConversionUtils::ULangStrToFString(DigestText),
+			*DigestFilePath,
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+			&IFileManager::Get(),
+			EFileWrite::FILEWRITE_EvenIfReadOnly))
+	{
+		UE_LOGF(LogSolarisEditor, Error, "Failed to save digest code: %ls!", *DigestFilePath);
+		return false;
+	}
+
+	// Mark the digest file as read-only so that users are discouraged from editing it.
+	ensureMsgf(Filesystem.SetReadOnly(FULangConversionUtils::FStringToULangStr(DigestFilePath).AsCString(), true), TEXT("Failed to set the digest file: %s as read-only!"), *DigestFilePath);
+	return true;
+}
+
+/// Writes the source map that maps a filtered digest back to the unfiltered digests/asset manifest sources.
+AUTORTFM_DISABLE void WriteDigestSourceMap(
+	uLang::IFileSystem& Filesystem,
+	const FString& FilteredDigestFilePath,
+	const uLang::CUTF8String& FilteredDigestText,
+	const uLang::CUTF8String& FilteredVersePath,
+	TArray<FVerseDigestSourceMapSource> Sources)
+{
+	const FString SourceMapDirectory = FPaths::GetPath(FilteredDigestFilePath) / TEXT("");
+	for (FVerseDigestSourceMapSource& Source : Sources)
+	{
+		FPaths::MakePathRelativeTo(Source.Path, *SourceMapDirectory);
+	}
+
+	const FString SourceMapFilePath = FilteredDigestFilePath + UTF8_TO_TCHAR(uLang::DigestUtils::DigestSourceMapExt);
+	FString SourceMap;
+	if (!GenerateVerseDigestSourceMap(
+			FPaths::GetCleanFilename(FilteredDigestFilePath),
+			FilteredDigestText,
+			FilteredVersePath,
+			Sources,
+			SourceMap))
+	{
+		IFileManager::Get().Delete(*SourceMapFilePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		return;
+	}
+	if (!FFileHelper::SaveStringToFile(
+			SourceMap,
+			*SourceMapFilePath,
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+			&IFileManager::Get(),
+			EFileWrite::FILEWRITE_EvenIfReadOnly))
+	{
+		UE_LOGF(LogSolarisEditor, Warning, "Failed to save digest source map: %ls!", *SourceMapFilePath);
+		return;
+	}
+	Filesystem.SetReadOnly(FULangConversionUtils::FStringToULangStr(SourceMapFilePath).AsCString(), true);
+}
+
+/// Deletes the files under a directory that are not in FilesToKeep, then the directories left empty
+AUTORTFM_DISABLE void DeleteStaleFiles(const FString& Directory, const TSet<FString>& FilesToKeep)
+{
+	IFileManager& FileManager = IFileManager::Get();
+	TArray<FString> StaleFiles;
+	TArray<FString> Directories;
+	FileManager.IterateDirectoryRecursively(*Directory, [&StaleFiles, &Directories, &FilesToKeep] AUTORTFM_DISABLE (const TCHAR* Path, bool bIsDirectory)
+	{
+		if (bIsDirectory)
+		{
+			Directories.Add(Path);
+		}
+		else if (!FilesToKeep.Contains(FPaths::ConvertRelativePathToFull(Path)))
+		{
+			StaleFiles.Add(Path);
+		}
+		return true;
+	});
+	for (const FString& StaleFile : StaleFiles)
+	{
+		FileManager.Delete(*StaleFile, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+	}
+	Directories.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+	for (const FString& EmptyDirectory : Directories)
+	{
+		FileManager.DeleteDirectory(*EmptyDirectory, /*RequireExists*/ false, /*Tree*/ false);
+	}
+}
+}	 // namespace
+
 // Writes out three artifacts based on the in-memory source project:
 //   - .digest.verse files
 //   - .vproject (the compiler/LSP graph of packages)
@@ -1023,26 +1192,26 @@ AUTORTFM_DISABLE bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const 
 //     - .code-workspace:  same as .vproject
 //
 //   !bShowBuiltInSource + amalgamated:
-//     - .digest(s):       amalgamated VRI digests
-//     - .vproject:        amalgamated VRI packages
-//     - .code-workspace:  same as .vproject
+//     - .digest(s):       unfiltered per-API digests, and filtered amalgamated VRI digests
+//     - .vproject:        individual API entries pointing at their unfiltered digest dirs
+//     - .code-workspace:  the filtered amalgamated VRI digests under 'Built-in Digests'
 //
 //   !bShowBuiltInSource + non-amalgamated:
-//     - .digest(s):       per-API .digest.verse files written, and PackageRef._DirPath is
-//                         rewritten to the digest directory. Individuals must stay in .vproject
-//                         so the compiler can find them
-//     - .vproject:        individual API entries pointing at digest dirs (rewritten _DirPath)
-//     - .code-workspace:  individual digests grouped by VRI under 'Built-in Digests', ie the bShouldCull
-//                         loop drops their per-package folders so only the VRI grouping appears
-bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::DigestUtils::EDigestWriteFlags WriteFlags, const TCHAR* ProjectNameOverride)
+//     - .digest(s):       unfiltered per-API digests, and filtered per-API digests
+//     - .vproject:        individual API entries pointing at their unfiltered digest dirs
+//     - .code-workspace:  the filtered per-API digests grouped by VRI under 'Built-in Digests', ie the workspace
+//                         folder loop drops their per-package folders so only the VRI grouping appears
+bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::DigestUtils::EDigestWriteFlags WriteFlags, uLang::CUTF8String FilterVersePath, const TSharedPtr<ISolarisIde>& AssetDigestIde)
 {
 	AutoRTFM::UnreachableIfClosed();
 
-	const FString ProjectName = ProjectNameOverride ? ProjectNameOverride : SourceProject->GetProjectName();
+	const FString ProjectName = SourceProject->GetProjectName();
 	const FString VerseProjectFilePath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultVerseProjectFilePath(*ProjectName));
 	VSCodeWorkspaceFilePath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultVSCodeWorkspaceFilePath(*ProjectName));
 	const FString ProjectDirectoryPath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultVerseProjectSavedDir(*ProjectName));
 	const FString BuiltInDigestsPath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultBuiltInVerseDigestsDir(*ProjectName));
+	// NOTE: (yiliang.siew) We call the unfiltered digests "private" digests in what end-users can see.
+	const FString UnfilteredDigestsPath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultPrivateVerseDigestsDir(*ProjectName));
 	const uLang::CUTF8String ProjectNameUtf8 = FULangConversionUtils::FStringToULangStr(ProjectName);
 	const uLang::CUTF8String VerseProjectFilePathUtf8 = FULangConversionUtils::FStringToULangStr(VerseProjectFilePath);
 	const uLang::CUTF8String VSCodeWorkspaceFilePathUtf8 = FULangConversionUtils::FStringToULangStr(VSCodeWorkspaceFilePath);
@@ -1050,12 +1219,41 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 
 	const bool bWriteVerseProjectFile = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WriteVerseProjectFile);
 	const bool bWriteVSCodeWorkspaceFile = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WriteVSCodeWorkspaceFile);
-	const bool bWritePublicAPIOnly = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WritePublicAPIOnly);
 	const bool bShouldAmalgamateDigests = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests);
 	const bool bWriteOnlyUserAssetDigests = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::OnlyUserAssetDigests);
+	const bool bWriteUnfilteredDigests = bWriteVerseProjectFile || bWriteOnlyUserAssetDigests;
 
 	uLang::TSRef<FSolFileSystemBroker> Filesystem = uLang::TSRef<FSolFileSystemBroker>::New();
 	const uLang::TSRef<uLang::CSourceProject> Project = SourceProject->GetProject();
+
+	// NOTE: (yiliang.siew) Filtered digests are generated from the semantic programs of the last builds, as seen from the module at FilterVersePath
+	const uLang::TSPtr<uLang::CSemanticProgram> Program = GetSemanticProgram(ISolarisLoadCompilerModule::Get().GetEditorIde());
+	const uLang::TSPtr<uLang::CSemanticProgram> AssetDigestProgram = GetSemanticProgram(AssetDigestIde);
+	const uLang::CModule* FilterModule = FilterVersePath.IsFilled() && Program ? Program->FindDefinitionByVersePath<uLang::CModule>(FilterVersePath) : nullptr;
+	if (FilterVersePath.IsFilled() && (!FilterModule || !FilterModule->GetPackage()))
+	{
+		UE_LOGF(LogSolarisEditor, Warning, "The Verse path `%ls` that the digests are filtered by does not resolve to a module; the digests are filtered as if by a blank Verse path instead.", *FULangConversionUtils::ULangStrToFString(FilterVersePath));
+		FilterVersePath = uLang::CUTF8String();
+		FilterModule = nullptr;
+	}
+	// NOTE: (yiliang.siew) Packages that only Epic-internal code can use are hidden unless the filter module is Epic-internal
+	const bool bCullInternalAPIPackages = !FilterModule || !FilterModule->CanAccessEpicInternal();
+
+	// NOTE: (yiliang.siew) Everything written for a different filter Verse path is stale, so forget the fingerprints of what was written
+	const FString FilterVersePathString = FULangConversionUtils::ULangStrToFString(FilterVersePath);
+	if (!CurrentProjectInfo.FilterVersePath.Equals(FilterVersePathString, ESearchCase::CaseSensitive))
+	{
+		CurrentProjectInfo.OutputFingerprints.Reset();
+		CurrentProjectInfo.FilterVersePath = FilterVersePathString;
+	}
+
+	// NOTE: (yiliang.siew) Digest files that are written or already up to date; any other files under the Digests directory are deleted at the end
+	TSet<FString> DigestFilesToKeep;
+	auto KeepDigestFiles = [&DigestFilesToKeep] AUTORTFM_DISABLE (const FString& DigestFilePath)
+	{
+		DigestFilesToKeep.Add(FPaths::ConvertRelativePathToFull(DigestFilePath));
+		DigestFilesToKeep.Add(FPaths::ConvertRelativePathToFull(DigestFilePath + UTF8_TO_TCHAR(uLang::DigestUtils::DigestSourceMapExt)));
+	};
 	uLang::SProjectDesc ProjectDesc = uLang::CSourceProjectWriter::GetProjectDesc(*Project);
 	ProjectDesc._MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread();
 	uLang::SWorkspaceDesc WorkspaceDesc = uLang::CSourceProjectWriter::GetWorkspaceDesc(*Project, VerseProjectFilePathUtf8, uLang::CUTF8String(), ProjectContentDirs);
@@ -1079,12 +1277,10 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 		return !PackageRef._ReadOnly && uLang::DigestUtils::DoesPackageHaveSourceAvailable(SourcePackage, *Filesystem.Get());
 	};
 
-	// If to cull a package away based on public API visibility or whether the package has source available.
-	auto ShouldCull = [bShouldAmalgamateDigests, WriteFlags, &Filesystem, &IsWritableSourcePackage] AUTORTFM_DISABLE (const uLang::SPackageRef& PackageRef, const uLang::CSourcePackage& SourcePackage)
+	// If to hide a package based on public API visibility or whether the package has source available.
+	auto ShouldHide = [bShouldAmalgamateDigests, bCullInternalAPIPackages, &Filesystem, &IsWritableSourcePackage] AUTORTFM_DISABLE (const uLang::SPackageRef& PackageRef, const uLang::CSourcePackage& SourcePackage)
 	{
-		// NOTE: (yiliang.siew) Even if we say "write the public API only", if a package has source available, this flag is ignored.
-		// This could be more flexible in the future, but for now we are assuming that "if source is available, don't amalgamate it and thus
-		// don't cull it, because I want to see it being editable".
+		// NOTE: (yiliang.siew) If a package has source available, don't amalgamate or hide it.
 		if (!bShouldAmalgamateDigests && IsWritableSourcePackage(PackageRef, SourcePackage))
 		{
 			return false;
@@ -1104,8 +1300,8 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 			return false;
 		}
 
-		// Cull internal packages if only public ones should be written
-		if (EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WritePublicAPIOnly) && Desc._Settings._VerseScope == uLang::EVerseScope::InternalAPI)
+		// NOTE: (yiliang.siew) Hide internal packages if they are inaccessible from the filter scope
+		if (bCullInternalAPIPackages && Desc._Settings._VerseScope == uLang::EVerseScope::InternalAPI)
 		{
 			return true;
 		}
@@ -1113,16 +1309,16 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 		return false;
 	};
 
-	// Build a fast lookup table for packages that are culled
-	// Maps from unamalgamated package name to amalgamated package name, empty string means it should be culled
-	uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ObsoletePackageNames;
+	// Build a fast lookup table for packages that are hidden
+	// Maps from unamalgamated package name to amalgamated package name, empty string means it should be hidden
+	uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> HiddenPackageNames;
 	for (int32_t Index = 0; Index < ProjectDesc._Packages.Num(); ++Index)
 	{
 		const uLang::CSourcePackage& Package = *Project->_Packages[Index]._Package;
 		uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
-		if (ShouldCull(PackageRef, Package))
+		if (ShouldHide(PackageRef, Package))
 		{
-			ObsoletePackageNames.Insert(Package.GetName().ToStringView(), "");  // Empty string means to cull
+			HiddenPackageNames.Insert(Package.GetName().ToStringView(), "");
 		}
 	}
 
@@ -1134,26 +1330,70 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	}
 
 	const uLang::VRIToAmalgamate* VRIsToAmalgamate = uLang::GetVRIsToAmalgamate();
-	uLang::TArray<uLang::SPackageRef> NewAmalgamatedDigestPackages;
-	NewAmalgamatedDigestPackages.Reserve(uLang::NumVRIsToAmalgamate());
 	uLang::CUTF8String AmalgamatedDigestVRI;
 
 	// NOTE: (yiliang.siew) Prefix the digest text with boilerplate.
 	const uLang::CUTF8String BuildVersionId = FULangConversionUtils::FStringToULangStr(FString(FApp::GetBuildVersion()));
-	const uLang::CUTF8String HeaderText(EPIC_COPYRIGHT_HEADER_COMMENT, BuildVersionId.AsCString());
+	const uLang::CUTF8String ViewingAsVersePath = FilterVersePath.IsFilled() ? FilterVersePath : uLang::CUTF8String("(Only universally-public definitions are shown)");
+	const uLang::CUTF8String HeaderText(EPIC_FILTERED_DIGEST_HEADER_COMMENT, ViewingAsVersePath.AsCString(), BuildVersionId.AsCString());
 
-	// NOTE: (yiliang.siew) Clear out the digests directory that we are writing out since we could have
-	// stray directories or digest files left behind from switching between amalgamated/non-amalgamated/older framework versions
-	// and we don't want those to get included inadvertently in the project workspace descriptor.
-	// Make an exception for when writing out just the asset digest(s), because we're not going to be re-writing the
-	// framework digests in that case.
-	IFileManager& FileManager = IFileManager::Get();
-	const FString DefaultDigestsDirectory = FVersePackagePaths::GetDefaultVerseDigestsDir(*ProjectName);
-	if (!bWriteOnlyUserAssetDigests && !FileManager.DeleteDirectory(*DefaultDigestsDirectory, /*RequireExists*/ false, /*Tree*/ true))
+	if (bWriteUnfilteredDigests)
 	{
-		UE_LOGF(LogSolarisEditor, Warning, "Failed to delete existing digests directory at: %ls! The Verse project workspace written might not work as expected.", *BuiltInDigestsPath);
+		const FString NoticeFilePath = UnfilteredDigestsPath / TEXT("DO_NOT_MODIFY.txt");
+		const uLang::CUTF8String NoticeText(EPIC_PRIVATE_DIGESTS_NOTICE, BuildVersionId.AsCString());
+		if (FFileHelper::SaveStringToFile(
+				*FULangConversionUtils::ULangStrToFString(NoticeText),
+				*NoticeFilePath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+				&IFileManager::Get(),
+				EFileWrite::FILEWRITE_EvenIfReadOnly))
+		{
+			Filesystem->SetReadOnly(FULangConversionUtils::FStringToULangStr(NoticeFilePath).AsCString(), true);
+		}
+		else
+		{
+			UE_LOGF(LogSolarisEditor, Warning, "Failed to save the private digests notice: %ls!", *NoticeFilePath);
+		}
+		DigestFilesToKeep.Add(FPaths::ConvertRelativePathToFull(NoticeFilePath));
+		if (!bWriteOnlyUserAssetDigests)
+		{
+			CurrentProjectInfo.DigestSettingsByPackage.Reset();
+		}
 	}
 
+	IFileManager& FileManager = IFileManager::Get();
+	const FString DefaultDigestsDirectory = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultVerseDigestsDir(*ProjectName));
+
+	auto GetPackageDigestFilePath = [&BuiltInDigestsPath] AUTORTFM_DISABLE (const uLang::CSourcePackage& Package)
+	{
+		// NOTE: (yiliang.siew) The snippet path was baked at digest-generation time using
+		// `FApp::GetProjectName()` for any engine/plugin/built-in package (see
+		// `SolarisBpVmAssembler.cpp::GenerateDigestForPackage`). For UEFN-opened projects (e.g. `MyProjectG`)
+		// that resolves to "FortniteGame", which doesn't match the per-project `BuiltInDigestsPath` the
+		// workspace points at. Recompute against the current `ProjectName` so each project gets its own copy of
+		// the per-package built-in digests under its own `Digests/BuiltIn` folder.
+		const FString BakedBuiltInDigestsPath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultBuiltInVerseDigestsDir(FApp::GetProjectName()));
+		FString PackageDigestFilePath = FULangConversionUtils::ULangStrToFString(Package._Digest->_Snippet->GetPath());
+		PackageDigestFilePath.ReplaceInline(*BakedBuiltInDigestsPath, *BuiltInDigestsPath);
+		return PackageDigestFilePath;
+	};
+
+	auto GetUnfilteredDigestFilePath = [&UnfilteredDigestsPath, &GetPackageDigestFilePath] AUTORTFM_DISABLE (const uLang::CSourcePackage& Package)
+	{
+		return UnfilteredDigestsPath
+			/ FULangConversionUtils::ULangStrToFString(Package.GetName()).Replace(TEXT("/"), TEXT("-"))
+			/ FPaths::GetCleanFilename(GetPackageDigestFilePath(Package));
+	};
+
+	auto MakeUnfilteredDigestSource = [&GetUnfilteredDigestFilePath] AUTORTFM_DISABLE (const uLang::CSourcePackage& Package, const uLang::CUTF8String& UnfilteredDigestCode)
+	{
+		return FVerseDigestSourceMapSource{
+			.Path = GetUnfilteredDigestFilePath(Package),
+			.Text = UnfilteredDigestCode,
+			.VersePath = Package.GetSettings()._VersePath};
+	};
+
+	// NOTE: (yiliang.siew) Write one filtered digest per VRI and Verse version that amalgamates all the packages under that VRI
 	if (EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests) 
 		&& !bWriteOnlyUserAssetDigests)
 	{
@@ -1168,21 +1408,51 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 				uLang::CUTF8String AmalgamatedDigestText;
 				const int32_t NumPackagesAmalgamated = uLang::DigestUtils::CreateAmalgamatedDigestsPackages(
 					Project,
+					Program,
+					FilterVersePath,
 					FULangConversionUtils::FStringToULangStr(BuiltInDigestsPath),
 					VRI.RootVRI,
 					VRI.DigestBaseName,
 					VerseVersion,
-					WriteFlags,
 					bShouldAmalgamateDigests,
 					HeaderText,
-					ObsoletePackageNames,
-					NewAmalgamatedDigestPackages,
+					HiddenPackageNames,
 					AmalgamatedDigestFilePath,
 					AmalgamatedDigestText,
 					*Filesystem.Get());
 				if (NumPackagesAmalgamated)
 				{
 					bFoundAnyPackagesToAmalgamate = true;
+				}
+
+				if (!AmalgamatedDigestFilePath.IsEmpty())
+				{
+					const FString AmalgamatedFilePath = FULangConversionUtils::ULangStrToFString(AmalgamatedDigestFilePath);
+					KeepDigestFiles(AmalgamatedFilePath);
+
+					// NOTE: (yiliang.siew) Write the source map from the amalgamated digest to the unfiltered digests of the packages it amalgamates
+					if (bWriteUnfilteredDigests)
+					{
+						FString AmalgamatedPackageName = FPaths::GetCleanFilename(AmalgamatedFilePath);
+						AmalgamatedPackageName.RemoveFromEnd(TEXT(".digest.verse"));
+						TArray<FVerseDigestSourceMapSource> Sources;
+						for (const uLang::CSourceProject::SPackage& ProjectPackage : Project->_Packages)
+						{
+							const uLang::CSourcePackage& Package = *ProjectPackage._Package;
+							const uLang::CUTF8String* AmalgamatedInto = HiddenPackageNames.Find(Package.GetName());
+							if (!AmalgamatedInto
+								|| FULangConversionUtils::ULangStrToFString(*AmalgamatedInto) != AmalgamatedPackageName
+								|| !Package._Digest.IsSet())
+							{
+								continue;
+							}
+							if (const uLang::TOptional<uLang::CUTF8String> UnfilteredDigestCode = Package._Digest->_Snippet->GetText())
+							{
+								Sources.Add(MakeUnfilteredDigestSource(Package, *UnfilteredDigestCode));
+							}
+						}
+						WriteDigestSourceMap(*Filesystem.Get(), AmalgamatedFilePath, AmalgamatedDigestText, VRI.RootVRI, MoveTemp(Sources));
+					}
 				}
 			}
 
@@ -1199,39 +1469,25 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 		for (int32_t Index = 0; Index < ProjectDesc._Packages.Num(); ++Index)
 		{
 			const uLang::CSourcePackage& Package = *Project->_Packages[Index]._Package;
-
-			// Do not write digests for packages that will be culled
-			if (ObsoletePackageNames.Contains(Package.GetName()))
-			{
-				continue;
-			}
-
 			uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
 			const bool bShouldIncludePackageSource = bShowBuiltInSource && IsWritableSourcePackage(PackageRef, Package);
-			const uLang::ISourceSnippet* MaybePublicDigest = Package._PublicDigest.IsSet() ? Package._PublicDigest->_Snippet.Get() : nullptr;
-			const uLang::ISourceSnippet* MaybeDigest = Package._Digest.IsSet() ? Package._Digest->_Snippet.Get() : nullptr;
-			const uLang::ISourceSnippet* DigestToWrite = bWritePublicAPIOnly ? MaybePublicDigest : MaybeDigest;
-			uLang::TOptional<uLang::CUTF8String> DigestCode = DigestToWrite ? DigestToWrite->GetText() : uLang::EResult::Unspecified;
-
-			// User source packages may not have a digest generated (i.e. if they have semantic errors, digest generation for the package is skipped), so don't prune them unnecessarily.
-			if (!DigestCode
-				&& PackageRef._Desc->_Settings._VerseScope != uLang::EVerseScope::PublicUser
-				&& PackageRef._Desc->_Settings._VerseScope != uLang::EVerseScope::InternalUser)
-			{
-				// No digest, means we cannot do anything
-				// Add to obsolete package names to remember we killed this package
-				if (!bShouldIncludePackageSource)
-				{
-					ObsoletePackageNames.Insert(Package.GetName().ToStringView(), "");  // Empty string means to cull
-				}
-				continue;
-			}
+			const uLang::ISourceSnippet* UnfilteredDigest = Package._Digest.IsSet() ? Package._Digest->_Snippet.Get() : nullptr;
+			const uLang::TOptional<uLang::CUTF8String> UnfilteredDigestCode = UnfilteredDigest ? UnfilteredDigest->GetText() : uLang::EResult::Unspecified;
 
 			if (!PackageRef._Desc)
 			{
 				// This package is defined via a vpackage file which is currently not supported
 				// This is an error since we cannot do the right thing here
 				return false;
+			}
+
+			// User source packages may not have a digest generated (i.e. if they have semantic errors, digest generation for the package is skipped), so don't prune them unnecessarily.
+			if (!UnfilteredDigestCode
+				&& PackageRef._Desc->_Settings._VerseScope != uLang::EVerseScope::PublicUser
+				&& PackageRef._Desc->_Settings._VerseScope != uLang::EVerseScope::InternalUser)
+			{
+				// No digest, means we cannot do anything
+				continue;
 			}
 
 			EVersePackageType PackageType = Verse::FPackageName::GetPackageType(UTF8_TO_TCHAR(*Package.GetName()));
@@ -1288,77 +1544,158 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 				}
 			}
 
-			// Create directory for digest in default location
-			if (DigestToWrite)
+			if (!UnfilteredDigestCode)
 			{
-				// NOTE: (yiliang.siew) The snippet path was baked at digest-generation time using
-				// `FApp::GetProjectName()` for any engine/plugin/built-in package (see
-				// `SolarisBpVmAssembler.cpp::GenerateDigestForPackage`). For UEFN-opened projects (e.g. `MyProjectG`)
-				// that resolves to "FortniteGame", which doesn't match the per-project `BuiltInDigestsPath` the
-				// workspace points at. Recompute against the current `ProjectName` so each project gets its own copy of
-				// the per-package built-in digests under its own `Digests/BuiltIn` folder.
-				const FString BakedBuiltInDigestsPath = FPaths::ConvertRelativePathToFull(FVersePackagePaths::GetDefaultBuiltInVerseDigestsDir(FApp::GetProjectName()));
-				FString PackageDigestFilePath = FULangConversionUtils::ULangStrToFString(DigestToWrite->GetPath());
-				PackageDigestFilePath.ReplaceInline(*BakedBuiltInDigestsPath, *BuiltInDigestsPath);
-				const FString PackageDigestDirectory = FPaths::GetPath(PackageDigestFilePath);
-				if (!FileManager.MakeDirectory(*PackageDigestDirectory, true))
+				continue;
+			}
+
+			const FString PackageDigestFilePath = GetPackageDigestFilePath(Package);
+			const FString PackageDigestDirectory = FPaths::GetPath(PackageDigestFilePath);
+			const FString UnfilteredDigestFilePath = GetUnfilteredDigestFilePath(Package);
+			const bool bShowsFilteredDigest = !HiddenPackageNames.Contains(Package.GetName());
+
+			// NOTE: (yiliang.siew) The digest files are up to date if the package has the same fingerprint as when they were written and they still exist
+			const FString PackageKey = FULangConversionUtils::ULangStrToFString(Package.GetName());
+			const uLang::TOptional<uLang::CUTF8String> AssetManifestText = bWriteUnfilteredDigests ? GetAssetManifestText(Package) : uLang::EResult::Unspecified;
+			TArray<uLang::FSolFingerprint> PackageFingerprints{GetFingerprintForPackageWithDigest(Package)};
+			const bool bUpToDate = AreFingerprintsUnchanged(CurrentProjectInfo.OutputFingerprints.Find(PackageKey), PackageFingerprints)
+				&& (!bWriteUnfilteredDigests || FileManager.FileExists(*UnfilteredDigestFilePath))
+				&& (!bShowsFilteredDigest || FileManager.FileExists(*PackageDigestFilePath));
+
+			bool bWroteFilteredDigest = false;
+			if (bUpToDate)
+			{
+				bWroteFilteredDigest = bShowsFilteredDigest;
+			}
+			else
+			{
+				CurrentProjectInfo.OutputFingerprints.Remove(PackageKey);
+
+				// NOTE: (yiliang.siew) Generate and write the filtered digest, from the asset digest build for Assets packages
+				uLang::CUTF8String FilteredDigestText;
+				if (bShowsFilteredDigest)
 				{
-					UE_LOGF(LogSolarisEditor, Error, "Failed to create directory for digest: %ls!", *PackageDigestDirectory);
-					return false;
-				}
-				
-				if (DigestCode.IsSet())
-				{
-					// Save digest as single file inside that directory
-					const uLang::CUTF8String DigestCodeToWrite("%s\n%s", HeaderText.AsCString(), DigestCode->AsCString());
-					if (!FFileHelper::SaveStringToFile(
-							*FULangConversionUtils::ULangStrToFString(DigestCodeToWrite),
-							*PackageDigestFilePath,
-							FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-							&IFileManager::Get(),
-							EFileWrite::FILEWRITE_EvenIfReadOnly))
+					const bool bUseAssetDigestProgram = PackageType == EVersePackageType::Assets
+						&& AssetDigestProgram.IsValid()
+						&& AssetDigestProgram->GetIrProject().IsValid()
+						&& AssetDigestProgram->GetIrProject()->FindPackageByName(Package.GetName());
+					const uLang::CUTF8String* DigestNotes = PackageType == EVersePackageType::Assets ? ISolarisModule::Get().GetRuntime()->GetDigestNotes(FULangConversionUtils::ULangStrToFName(Package.GetName())) : nullptr;
+					const uLang::TOptional<uLang::CSourcePackage::SVersionedDigest> FilteredDigest = uLang::DigestUtils::GetDigestToWrite(Package, bUseAssetDigestProgram ? AssetDigestProgram : Program, FilterVersePath, DigestNotes);
+					const uLang::TOptional<uLang::CUTF8String> MaybeFilteredDigestCode = FilteredDigest.IsSet() ? FilteredDigest->_Snippet->GetText() : uLang::EResult::Unspecified;
+					if (MaybeFilteredDigestCode)
 					{
-						UE_LOGF(LogSolarisEditor, Error, "Failed to save digest code: %ls!", *PackageDigestFilePath);
-						return false;
+						FilteredDigestText = uLang::CUTF8String("%s\n%s", HeaderText.AsCString(), MaybeFilteredDigestCode->AsCString());
+						if (!WriteDigestFile(*Filesystem.Get(), PackageDigestFilePath, FilteredDigestText))
+						{
+							return false;
+						}
+						bWroteFilteredDigest = true;
 					}
 				}
-				else
+				// NOTE: (yiliang.siew) Delete a filtered digest left behind by an earlier write
+				if (!bWroteFilteredDigest)
+				{
+					FileManager.Delete(*PackageDigestFilePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+					FileManager.Delete(*(PackageDigestFilePath + UTF8_TO_TCHAR(uLang::DigestUtils::DigestSourceMapExt)), /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+				}
+
+				// NOTE: (yiliang.siew) Write the unfiltered digest, and the source map from the filtered digest to it and to the asset manifest
+				if (bWriteUnfilteredDigests)
+				{
+					if (!WriteDigestFile(*Filesystem.Get(), UnfilteredDigestFilePath, *UnfilteredDigestCode))
+					{
+						return false;
+					}
+					if (bWroteFilteredDigest)
+					{
+						TArray<FVerseDigestSourceMapSource> Sources;
+						Sources.Add(MakeUnfilteredDigestSource(Package, *UnfilteredDigestCode));
+						if (AssetManifestText)
+						{
+							Sources.Add({.Path = GetAssetManifestFilePath(ProjectName, Package), .Text = *AssetManifestText, .VersePath = Package.GetSettings()._VersePath});
+						}
+						WriteDigestSourceMap(
+							*Filesystem.Get(),
+							PackageDigestFilePath,
+							FilteredDigestText,
+							Package.GetSettings()._VersePath,
+							MoveTemp(Sources));
+					}
+				}
+				if (!PackageFingerprints.Contains(uLang::FSolFingerprint::Zero))
+				{
+					CurrentProjectInfo.OutputFingerprints.Add(PackageKey, MoveTemp(PackageFingerprints));
+				}
+			}
+
+			if (bWroteFilteredDigest)
+			{
+				KeepDigestFiles(PackageDigestFilePath);
+			}
+
+			// NOTE: (yiliang.siew) Compile against the unfiltered digest, and remember where the filtered digest that navigation should land in is
+			FString CompiledDigestDirectory = PackageDigestDirectory;
+			if (bWriteUnfilteredDigests)
+			{
+				DigestFilesToKeep.Add(FPaths::ConvertRelativePathToFull(UnfilteredDigestFilePath));
+				CompiledDigestDirectory = FPaths::GetPath(UnfilteredDigestFilePath);
+
+				FString FilteredDigestFilePath;
+				if (bWroteFilteredDigest)
+				{
+					FilteredDigestFilePath = PackageDigestFilePath;
+				}
+				else if (const uLang::CUTF8String* AmalgamatedName = HiddenPackageNames.Find(Package.GetName()); AmalgamatedName && AmalgamatedName->IsFilled())
+				{
+					const FString AmalgamatedNameString = FULangConversionUtils::ULangStrToFString(*AmalgamatedName);
+					FilteredDigestFilePath = BuiltInDigestsPath / AmalgamatedNameString / (AmalgamatedNameString + TEXT(".digest.verse"));
+				}
+				CurrentProjectInfo.DigestSettingsByPackage.Add(PackageKey, {.UnfilteredDigestFilePath = UnfilteredDigestFilePath, .FilteredDigestFilePath = MoveTemp(FilteredDigestFilePath)});
+			}
+			else if (!bWroteFilteredDigest)
+			{
+				continue;
+			}
+
+			// If there is no source code present, or this is a cooked build
+			// point the file and directory of this package to the digest location instead
+			if (!bShouldIncludePackageSource)
+			{
+				PackageRef._Desc->_DirPath = FULangConversionUtils::FStringToULangStr(CompiledDigestDirectory);
+				PackageRef._Desc->_Settings._Role = uLang::EPackageRole::External;
+				if (!bWroteFilteredDigest)
 				{
 					continue;
 				}
-
-				// Mark the digest file as read-only so that users are discouraged from editing it.
-				ensureMsgf(Filesystem->SetReadOnly(FULangConversionUtils::FStringToULangStr(PackageDigestFilePath).AsCString(), true), TEXT("Failed to set the digest file: %s as read-only!"), *PackageDigestFilePath);
-
-				// If there is no source code present, or this is a cooked build
-				// point the file and directory of this package to the digest location instead
-				if (!bShouldIncludePackageSource)
+				Package._Digest->_Snippet->SetPath(FULangConversionUtils::FStringToULangStr(PackageDigestFilePath));
+				int32 WorkspaceIndex = ProjectWorkspaceIndexMap[Index];
+				if (WorkspaceIndex >= 0)
 				{
-					PackageRef._Desc->_DirPath = FULangConversionUtils::FStringToULangStr(PackageDigestDirectory);
-					Package._Digest->_Snippet->SetPath(FULangConversionUtils::FStringToULangStr(PackageDigestFilePath));
-					int32 WorkspaceIndex = ProjectWorkspaceIndexMap[Index];
-					if (WorkspaceIndex >= 0)
+					const uLang::CUTF8String* DigestBaseName = nullptr;
+					for (int IndexVRI = 0; IndexVRI < uLang::NumVRIsToAmalgamate(); ++IndexVRI)
 					{
-						const uLang::CUTF8String* DigestBaseName = nullptr;
-						for (int IndexVRI = 0; IndexVRI < uLang::NumVRIsToAmalgamate(); ++IndexVRI)
+						const uLang::VRIToAmalgamate& VRI = VRIsToAmalgamate[IndexVRI];
+						const uLang::CUTF8String VersePath = PackageRef._Desc->_Settings._VersePath;
+						if (VersePath.ToStringView().StartsWith(VRI.RootVRI))
 						{
-							const uLang::VRIToAmalgamate& VRI = VRIsToAmalgamate[IndexVRI];
-							const uLang::CUTF8String VersePath = PackageRef._Desc->_Settings._VersePath;
-							if (VersePath.ToStringView().StartsWith(VRI.RootVRI))
-							{
-								DigestBaseName = &VRI.DigestBaseName;
-								break;
-							}
+							DigestBaseName = &VRI.DigestBaseName;
+							break;
 						}
+					}
 
-						WorkspaceDesc._Folders[WorkspaceIndex]._DirPath = DigestBaseName ? FULangConversionUtils::FStringToULangStr(FPaths::GetPath(PackageDigestDirectory)) : PackageRef._Desc->_DirPath;
-						if (DigestBaseName)
-						{
-							WorkspaceDesc._Folders[WorkspaceIndex]._VersePath = *DigestBaseName;
-						}
+					WorkspaceDesc._Folders[WorkspaceIndex]._DirPath = FULangConversionUtils::FStringToULangStr(DigestBaseName ? FPaths::GetPath(PackageDigestDirectory) : PackageDigestDirectory);
+					if (DigestBaseName)
+					{
+						WorkspaceDesc._Folders[WorkspaceIndex]._VersePath = *DigestBaseName;
 					}
 				}
 			}
+		}
+
+		// NOTE: (yiliang.siew) Delete the digest files that were not written or kept this time
+		if (!bWriteOnlyUserAssetDigests)
+		{
+			DeleteStaleFiles(DefaultDigestsDirectory, DigestFilesToKeep);
 		}
 	}
 
@@ -1376,108 +1713,106 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 				continue;
 			}
 
-			// Do not write digests for packages that will be culled
-			if (ObsoletePackageNames.Contains(Package.GetName()))
-			{
-				continue;
-			}
-
 			if (Package._Digest)
 			{
 				// Since we don't have write access to the Epic API source, we force the package
-				// to be external. This prevents the case where dynamic asset packages 
+				// to be external. This prevents the case where dynamic asset packages
 				// get stuck in an in-between state with on-disk code, but then also a
 				// digest. When that happens, the compiler accepts the code normally, but
 				// the LSP can't resolve the asset symbols (see SOL-3880)
 				uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
 				PackageRef._Desc->_Settings._Role = uLang::EPackageRole::External;
 			}
-			else
-			{
-				// No source and no digest - probably a compile error occurred
-				// Remove this package or else we end up with a malformed vproject
-				ObsoletePackageNames.Insert(uLang::CUTF8String(Package.GetName()), "");
-			}
 		}
 	}
 
-	// Cull obsolete packages from ProjectDesc, and additionally hide API-scope packages from the
-	// workspace when their source isn't on disk so they're surfaced via "Built-in Digests" instead.
+	// NOTE: (yiliang.siew) Write the asset manifest of each Assets package whose owner package is compiled from source, and compile the
+	// Assets package from it too so that the two packages have the same role
 	TArray<int32> WorkspaceFoldersToRemove;
-	for (int32_t Index = ProjectDesc._Packages.Num() - 1; Index >= 0; --Index)
+	if (bWriteUnfilteredDigests)
+	{
+		TSet<FString> AssetManifestFilesToKeep;
+		for (int32_t Index = 0; Index < ProjectDesc._Packages.Num(); ++Index)
+		{
+			const uLang::CSourcePackage& Package = *Project->_Packages[Index]._Package;
+			uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
+			const uLang::TOptional<uLang::CUTF8String> AssetManifestText = GetAssetManifestText(Package);
+			if (!PackageRef._Desc || !AssetManifestText)
+			{
+				continue;
+			}
+
+			// NOTE: (yiliang.siew) Skip Assets packages whose owner package stays external; they stay external too
+			// Asset-only writes don't have the owner package, so they update the asset manifests that the last full write wrote
+			const FString AssetManifestFilePath = GetAssetManifestFilePath(ProjectName, Package);
+			const uLang::CUTF8String OwnerName = FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetMountPointName(UTF8_TO_TCHAR(*Package.GetName())));
+			const uLang::SPackageRef* OwnerRef = ProjectDesc._Packages.FindByPredicate([&OwnerName](const uLang::SPackageRef& Ref) { return Ref._Desc && Ref._Desc->_Name == OwnerName; });
+			const bool bOwnerIsSource = OwnerRef
+				? OwnerRef->_Desc->_Settings._Role == uLang::EPackageRole::Source
+				: bWriteOnlyUserAssetDigests && FileManager.FileExists(*AssetManifestFilePath);
+			if (!bOwnerIsSource)
+			{
+				continue;
+			}
+
+			// NOTE: (yiliang.siew) Write the asset manifest unless the one on disk is already up to date
+			const FString AssetManifestKey = FPaths::ConvertRelativePathToFull(AssetManifestFilePath);
+			TArray<uLang::FSolFingerprint> AssetManifestFingerprints{Package.GetFingerprint()};
+			if (!AreFingerprintsUnchanged(CurrentProjectInfo.OutputFingerprints.Find(AssetManifestKey), AssetManifestFingerprints) || !FileManager.FileExists(*AssetManifestFilePath))
+			{
+				CurrentProjectInfo.OutputFingerprints.Remove(AssetManifestKey);
+				if (!FFileHelper::SaveStringToFile(
+						*FULangConversionUtils::ULangStrToFString(*AssetManifestText),
+						*AssetManifestFilePath,
+						FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+						&FileManager,
+						EFileWrite::FILEWRITE_EvenIfReadOnly))
+				{
+					UE_LOGF(LogSolarisEditor, Error, "Failed to save asset manifest: %ls!", *AssetManifestFilePath);
+					continue;
+				}
+				Filesystem->SetReadOnly(FULangConversionUtils::FStringToULangStr(AssetManifestFilePath).AsCString(), true);
+				if (!AssetManifestFingerprints.Contains(uLang::FSolFingerprint::Zero))
+				{
+					CurrentProjectInfo.OutputFingerprints.Add(AssetManifestKey, MoveTemp(AssetManifestFingerprints));
+				}
+			}
+			AssetManifestFilesToKeep.Add(AssetManifestKey);
+
+			// NOTE: (yiliang.siew) Point the package at the asset manifest as source
+			PackageRef._Desc->_DirPath = FULangConversionUtils::FStringToULangStr(FPaths::GetPath(AssetManifestFilePath));
+			PackageRef._Desc->_Settings._Role = uLang::EPackageRole::Source;
+		}
+
+		// NOTE: (yiliang.siew) Delete the asset manifests of packages that are no longer compiled from them
+		if (!bWriteOnlyUserAssetDigests)
+		{
+			DeleteStaleFiles(ProjectDirectoryPath / TEXT("Assets"), AssetManifestFilesToKeep);
+		}
+	}
+
+	// NOTE: (yiliang.siew) Hide hidden packages from the workspace, and API-scope packages when their source isn't on disk
+	// so they're surfaced via "Built-in Digests" instead.
+	for (int32_t Index = 0; Index < ProjectDesc._Packages.Num(); ++Index)
 	{
 		const uLang::SPackageRef& PackageRef = ProjectDesc._Packages[Index];
 		const int32 WorkspaceIndex = ProjectWorkspaceIndexMap[Index];
-		const bool bShouldCull = !PackageRef._Desc || ObsoletePackageNames.Contains(PackageRef._Desc->_Name);
+		const uLang::CUTF8String* HiddenAmalgamatedName = PackageRef._Desc ? HiddenPackageNames.Find(PackageRef._Desc->_Name) : nullptr;
+		const bool bIsHidden = HiddenAmalgamatedName && HiddenAmalgamatedName->IsEmpty();
 		const bool bIsApiScope = PackageRef._Desc
 			&& (PackageRef._Desc->_Settings._VerseScope == uLang::EVerseScope::PublicAPI
 				|| PackageRef._Desc->_Settings._VerseScope == uLang::EVerseScope::InternalAPI);
 
-		if ((bShouldCull || (!bShowBuiltInSource && bIsApiScope)) && WorkspaceIndex >= 0)
+		if ((bIsHidden || (!bShowBuiltInSource && bIsApiScope)) && WorkspaceIndex >= 0)
 		{
 			WorkspaceFoldersToRemove.AddUnique(WorkspaceIndex);
 		}
-		if (bShouldCull)
-		{
-			ProjectDesc._Packages.RemoveAt(Index);
-		}
 	}
-	// ProjectWorkspaceIndexMap is no longer valid after this loop since indices might have changed
-	ProjectWorkspaceIndexMap.Reset();
 
 	WorkspaceFoldersToRemove.Sort([](int32 A, int32 B) { return A > B; });
 	for (const int32 FolderIndex : WorkspaceFoldersToRemove)
 	{
 		WorkspaceDesc._Folders.RemoveAt(FolderIndex);
-	}
-
-	// Add amalgamated packages
-	for (const uLang::SPackageRef& NewAmalgamatedDigestPackage : NewAmalgamatedDigestPackages)
-	{
-		if (NewAmalgamatedDigestPackage._Desc.IsSet())
-		{
-			const uLang::SPackageDesc& PackageDesc = NewAmalgamatedDigestPackage._Desc.GetValue();
-			ProjectDesc._Packages.Add(NewAmalgamatedDigestPackage);
-			// NOTE: (yiliang.siew) For any user package, we must also specify our new amalgamated package as
-			// dependencies in there so that they can actually be used.
-			// TODO: (yiliang.siew) This isn't good enough, because it just adds the dependencies regardless of
-			// whether they're being used or not. What we need to do is actually check the _actual_ dependencies
-			// of the user package here at this point (i.e. analyze the snippets within and check the `using` statements
-			// to see what they bring in) and then we can check if the amalgamated package brings in that dependency.
-			// We should just get rid of this altogether and have the base digest generator be responsible for
-			// any amalgamation functionality in general and also calculate the dependencies that way more accurately.
-			for (int32_t PackageIndex = 0; PackageIndex < ProjectDesc._Packages.Num(); ++PackageIndex)
-			{
-				uLang::SPackageRef& Package = ProjectDesc._Packages[PackageIndex];
-				if (Package._Desc->_Settings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
-				{
-					Package._Desc->_Settings._DependencyPackages.Add(NewAmalgamatedDigestPackage._Desc->_Name);
-				}
-			}
-		}
-	}
-
-	// Remove dependencies on culled packages and remap amalgamated dependencies
-	for (int32_t PackageIndex = 0; PackageIndex < ProjectDesc._Packages.Num(); ++PackageIndex)
-	{
-		uLang::SPackageRef& PackageRef = ProjectDesc._Packages[PackageIndex];
-		uLang::TArray<uLang::CUTF8String>& DependencyPackages = PackageRef._Desc->_Settings._DependencyPackages;
-		for (int32_t DependencyIndex = DependencyPackages.Num() - 1; DependencyIndex >= 0; --DependencyIndex)
-		{
-			if (const uLang::CUTF8String* AmalgamatedName = ObsoletePackageNames.Find(DependencyPackages[DependencyIndex]))
-			{
-				if (AmalgamatedName->IsFilled()
-					&& *AmalgamatedName != PackageRef._Desc->_Name
-					&& !DependencyPackages.Contains(*AmalgamatedName))
-				{
-					DependencyPackages[DependencyIndex] = *AmalgamatedName;
-				}
-				else
-				{
-					DependencyPackages.RemoveAt(DependencyIndex);
-				}
-			}
-		}
 	}
 
 	// Extract workspace folders for the VerseExplorer v2.0
@@ -1534,6 +1869,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 			if (!bWritten)
 			{
 				UE_LOGF(LogSolarisEditor, Warning, "Failed to write the VS Code workspace file: %ls!", *VSCodeWorkspaceFilePath);
+				return false;
 			}
 			else
 			{
@@ -1545,7 +1881,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	return true;
 }
 
-bool FSolarisEditor::GenerateProjectFiles()
+bool FSolarisEditor::GenerateProjectFiles(const TSharedPtr<ISolarisIde>& AssetDigestIde)
 {
 	VERSE_ITERATION_SCOPE(SolarisEditor_GenerateProjectFiles);
 	const TSharedPtr<ISolIdeSourceProject>& SourceProject = ISolarisLoadCompilerModule::Get().GetSourceProject();
@@ -1565,12 +1901,8 @@ bool FSolarisEditor::GenerateProjectFiles()
 		uLang::DigestUtils::EDigestWriteFlags::WriteMemoryPackages |
 		uLang::DigestUtils::EDigestWriteFlags::WriteVerseProjectFile |
 		uLang::DigestUtils::EDigestWriteFlags::WriteVSCodeWorkspaceFile;
-	if (!SourceProject->RequiresInternalAPI())
-	{
-		WriteFlags |= uLang::DigestUtils::EDigestWriteFlags::WritePublicAPIOnly;
-	}
 
-	const bool bWriteSuccess = SerializeSourceProject(SourceProjectRef, WriteFlags);
+	const bool bWriteSuccess = SerializeSourceProject(SourceProjectRef, WriteFlags, FULangConversionUtils::FStringToULangStr(CurrentProjectInfo.VersePath), AssetDigestIde);
 	if (bWriteSuccess)
 	{
 		VSCodeWorkspaceFilePath = FVersePackagePaths::GetDefaultVSCodeWorkspaceFilePath(*SourceProject->GetProjectName());
@@ -1582,23 +1914,73 @@ bool FSolarisEditor::GenerateProjectFiles()
 		UE_LOGF(LogSolarisEditor, Warning, "Failed to generate project files at: %ls", *VerseProjectDirPath);
 	}
 
-	// If desired, generate an additional set of project files for the internal digests
-	if (CVarDebugWriteInternalDigests->GetBool())
-	{
-		uLang::DigestUtils::EDigestWriteFlags InternalWriteFlags =
-			uLang::DigestUtils::EDigestWriteFlags::WriteDigests |
-			uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests;
+	return bWriteSuccess;
+}
 
-		const FString InternalProjectName = SourceProject->GetProjectName() + TEXT("-Internal");
-		const bool bInternalWriteSuccess = SerializeSourceProject(SourceProjectRef, InternalWriteFlags, *InternalProjectName);
-		if (!bInternalWriteSuccess)
+void FSolarisEditor::FindWrittenDigestLocation(const Verse::Vst::Node& Node, FString& InOutFilePath, int32& InOutRow, int32& InOutColumn) const
+{
+	AutoRTFM::UnreachableIfClosed();
+
+	// NOTE: (yiliang.siew) Find the digest files written for the package the node is in
+	const Verse::Vst::Package* VstPackage = Node.GetParentOfType<Verse::Vst::Package>();
+	if (!VstPackage)
+	{
+		return;
+	}
+	const FPackageDigestSettings* PackageDigestSettings = CurrentProjectInfo.DigestSettingsByPackage.Find(FULangConversionUtils::ULangStrToFString(VstPackage->_Name));
+	if (!PackageDigestSettings)
+	{
+		return;
+	}
+
+	// NOTE: (yiliang.siew) Only nodes in the asset manifest file or in the in-memory unfiltered digest are remapped
+	const Verse::Vst::Snippet* VstSnippet = Node.GetParentOfType<Verse::Vst::Snippet>();
+	const bool bIsAssetManifest = VstSnippet && VstSnippet->_Path.ToStringView().EndsWith(".assets.verse");
+	const bool bIsDigest = VstSnippet && VstSnippet->_Path.ToStringView().EndsWith(".digest.verse");
+	if (!bIsAssetManifest && !bIsDigest)
+	{
+		return;
+	}
+	const uLang::CUTF8String OriginalFilePath = bIsAssetManifest ? VstSnippet->_Path : FULangConversionUtils::FStringToULangStr(PackageDigestSettings->UnfilteredDigestFilePath);
+
+	// NOTE: (yiliang.siew) Prefer the location in the filtered digest that the source map maps it to
+	if (!PackageDigestSettings->FilteredDigestFilePath.IsEmpty())
+	{
+		uLang::TSRef<FSolFileSystemBroker> Filesystem = uLang::TSRef<FSolFileSystemBroker>::New();
+		const uLang::CUTF8String FilteredDigestFilePath = FULangConversionUtils::FStringToULangStr(PackageDigestSettings->FilteredDigestFilePath);
+		const uLang::CUTF8String SourceMapFilePath("%s%s", FilteredDigestFilePath.AsCString(), uLang::DigestUtils::DigestSourceMapExt);
+		uint32 OriginalColumn = static_cast<uint32>(InOutColumn);
+		TArray<uint8> OriginalFileBytes;
+		if (FFileHelper::LoadFileToArray(OriginalFileBytes, *FULangConversionUtils::ULangStrToFString(OriginalFilePath), FILEREAD_Silent))
 		{
-			const FString InternalVerseProjectDirPath = FVersePackagePaths::GetDefaultVerseProjectSavedDir(*InternalProjectName);
-			UE_LOGF(LogSolarisEditor, Warning, "Failed to generate project files at: %ls", *InternalVerseProjectDirPath);
+			const uLang::UTF8Char* OriginalText = reinterpret_cast<const uLang::UTF8Char*>(OriginalFileBytes.GetData());
+			OriginalColumn = ConvertToUTF16Column(uLang::CUTF8StringView(OriginalText, OriginalText + OriginalFileBytes.Num()), static_cast<uint32>(InOutRow), OriginalColumn);
+		}
+		if (const uLang::TOptional<uLang::STextPosition> FilteredPosition = uLang::DigestUtils::FindFilteredDigestPosition(
+				*Filesystem.Get(),
+				SourceMapFilePath,
+				FilteredDigestFilePath,
+				OriginalFilePath,
+				uLang::STextPosition{._Row = static_cast<uint32_t>(InOutRow), ._Column = OriginalColumn}))
+		{
+			InOutFilePath = PackageDigestSettings->FilteredDigestFilePath;
+			InOutRow = static_cast<int32>(FilteredPosition->_Row);
+			InOutColumn = static_cast<int32>(FilteredPosition->_Column);
+			return;
 		}
 	}
 
-	return bWriteSuccess;
+	// NOTE: (yiliang.siew) Otherwise fall back to the location in the unfiltered digest, or to the top of a digest if the asset manifest was not written
+	if (!bIsAssetManifest)
+	{
+		InOutFilePath = PackageDigestSettings->UnfilteredDigestFilePath;
+	}
+	else if (!FPaths::FileExists(FULangConversionUtils::ULangStrToFString(OriginalFilePath)))
+	{
+		InOutFilePath = PackageDigestSettings->FilteredDigestFilePath.IsEmpty() ? PackageDigestSettings->UnfilteredDigestFilePath : PackageDigestSettings->FilteredDigestFilePath;
+		InOutRow = 0;
+		InOutColumn = 0;
+	}
 }
 
 void FSolarisEditor::InitTopToolbar(UToolMenu* InNewToolMenu)
@@ -1989,7 +2371,7 @@ void FSolarisEditor::UpdateVerseExplorerV2()
 			continue;
 		}
 
-		Explorer->SetProjectName(CurrentProjectName);
+		Explorer->SetProjectName(CurrentProjectInfo.Name);
 		Explorer->SetWorkspaceFolders(CachedWorkspaceFolders, ContentDirStrings);
 	}
 }
@@ -2035,8 +2417,8 @@ private:
 	virtual void SetCurrentProject(const FVerseEditorProjectInfo& ProjectInfo) override;
 	virtual const FVerseEditorProjectInfo& GetCurrentProject() const override { return CurrentProject; }
 	virtual FOnCurrentProjectChanged& OnCurrentProjectChanged() override { return OnCurrentProjectChangedEvent; }
-	virtual void UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs) override;
-	virtual FString GetProjectName() const override { return ensure(SolarisEditor) ? SolarisEditor->CurrentProjectName : ""; }
+	virtual void UpdateVerseIde(const FString& ProjectName, const FString& ProjectVersePath, TArray<uLang::CUTF8String> ProjectContentDirs) override;
+	virtual FString GetProjectName() const override { return ensure(SolarisEditor) ? SolarisEditor->CurrentProjectInfo.Name : ""; }
 	virtual uLang::CUTF8String GetProjectFilePath() const override { return ensure(SolarisEditor) ? SolarisEditor->GenerateProjectFilePath() : ""; }
 	virtual TConstArrayView<uLang::CUTF8String> GetProjectContentDirs() const override { return ensure(SolarisEditor) ? SolarisEditor->ProjectContentDirs : TConstArrayView<uLang::CUTF8String>(); }
 	virtual FString GetVSCodeWorkspaceFilePath() const override { return ensure(SolarisEditor) ? SolarisEditor->VSCodeWorkspaceFilePath : FString(); }
@@ -2575,7 +2957,15 @@ void FSolarisEditorModule::SetCurrentProject(const FVerseEditorProjectInfo& Proj
 
 	if (ensureAlways(SolarisEditor))
 	{
-		SolarisEditor->CurrentProjectName = ProjectInfo.Name;
+		if (!SolarisEditor->CurrentProjectInfo.Name.Equals(ProjectInfo.Name))
+		{
+			SolarisEditor->CurrentProjectInfo = {.Name = ProjectInfo.Name};
+		}
+		if (!SolarisEditor->CurrentProjectInfo.VersePath.Equals(ProjectInfo.VersePath, ESearchCase::CaseSensitive))
+		{
+			SolarisEditor->CurrentProjectInfo.VersePath = ProjectInfo.VersePath;
+			bGeneratedProjectFilesStale = true;
+		}
 		SolarisEditor->ResetBuildScriptsIcon();
 	}
 
@@ -2588,11 +2978,15 @@ void FSolarisEditorModule::SetCurrentProject(const FVerseEditorProjectInfo& Proj
 	}
 }
 
-void FSolarisEditorModule::UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs)
+void FSolarisEditorModule::UpdateVerseIde(const FString& ProjectName, const FString& ProjectVersePath, TArray<uLang::CUTF8String> ProjectContentDirs)
 {
 	if (ensureAlways(SolarisEditor))
 	{
-		SolarisEditor->CurrentProjectName = ProjectName;
+		if (!SolarisEditor->CurrentProjectInfo.Name.Equals(ProjectName))
+		{
+			SolarisEditor->CurrentProjectInfo = {.Name = ProjectName};
+		}
+		SolarisEditor->CurrentProjectInfo.VersePath = ProjectVersePath;
 		SolarisEditor->ProjectContentDirs = MoveTemp(ProjectContentDirs);
 		if (SolarisEditor->ProjectContentDirs.IsEmpty())
 		{
@@ -3391,7 +3785,13 @@ void FSolarisEditorModule::OpenVerseClassInCurrentProject(const UClass* VerseCla
 		FString OutPath;
 		if (FindVerseClassLocationInCurrentProject(VerseClass, OutNode, OutPath))
 		{
-			ISolarisEditorModule::Get().EditVerseFile(OutPath, OutNode->Whence().BeginRow() + 1, OutNode->Whence().BeginColumn() + 1); //(jcotton) it seems node locuses are 0 indexed whereas file-lines are not. Thus, add 1.
+			int32 Row = static_cast<int32>(OutNode->Whence().BeginRow());
+			int32 Column = static_cast<int32>(OutNode->Whence().BeginColumn());
+			if (SolarisEditor)
+			{
+				SolarisEditor->FindWrittenDigestLocation(*OutNode, OutPath, Row, Column);
+			}
+			ISolarisEditorModule::Get().EditVerseFile(OutPath, Row + 1, Column + 1); //(jcotton) it seems node locuses are 0 indexed whereas file-lines are not. Thus, add 1.
 		}
 	}
 }
@@ -4589,7 +4989,7 @@ void FSolarisEditorModule::OnScriptBuildComplete(const TSharedRef<FSolBuildResul
 	// used by the editor, there are automation scenarios that generate them for testing purposes.
 	if (!IsRunningCookCommandlet())
 	{
-		SolarisEditor->GenerateProjectFiles();
+		bGeneratedProjectFilesStale = !SolarisEditor->GenerateProjectFiles(BuildResults->AssetDigestIde);
 	}
 
 	// Since we have re-instanced old classes and possibly created new classes, ask the class viewer module to repopulate its cache
@@ -4639,9 +5039,8 @@ void FSolarisEditorModule::OnAssetDigestBuildComplete(const TSharedRef<FSolBuild
 	if (Project.IsValid())
 	{
 		uLang::DigestUtils::EDigestWriteFlags WriteFlags = uLang::DigestUtils::EDigestWriteFlags::WriteDigests
-			| uLang::DigestUtils::EDigestWriteFlags::WritePublicAPIOnly
 			| uLang::DigestUtils::EDigestWriteFlags::OnlyUserAssetDigests;
-		ensureMsgf(SolarisEditor->SerializeSourceProject(Project.ToSharedRef(), WriteFlags), TEXT("Failed to write out source project %s!"), *Project->GetProjectName());
+		ensureMsgf(SolarisEditor->SerializeSourceProject(Project.ToSharedRef(), WriteFlags, FULangConversionUtils::FStringToULangStr(SolarisEditor->CurrentProjectInfo.VersePath), BuildResults->AssetDigestIde), TEXT("Failed to write out source project %s!"), *Project->GetProjectName());
 	}
 }
 
@@ -4747,7 +5146,7 @@ void FSolarisEditor::Tick(float DeltaTime)
 	{
 		bReflectedAssetsMightHaveChangedSinceLastBuild = false;
 		// For now, only trigger a build while a project is open
-		if (!CurrentProjectName.IsEmpty() && bVerseAssetDigestAutoUpdateEnabled)
+		if (!CurrentProjectInfo.Name.IsEmpty() && bVerseAssetDigestAutoUpdateEnabled)
 		{
 			ISolarisEditorModule::Get().BuildAssetsDigest();
 		}
@@ -4855,15 +5254,15 @@ bool FSolarisEditor::IsRelevantAsset(const struct FAssetData& AssetData, FString
 	}
 
 	// For now, only handle this callback while a project is open
-	if (CurrentProjectName.IsEmpty())
+	if (CurrentProjectInfo.Name.IsEmpty())
 	{
 		return false;
 	}
 
-	const bool bValidPath = ObjectPath.Len() > CurrentProjectName.Len() + 2
+	const bool bValidPath = ObjectPath.Len() > CurrentProjectInfo.Name.Len() + 2
 		&& ObjectPath[0] == '/'
-		&& ObjectPath[CurrentProjectName.Len() + 1] == '/'
-		&& ObjectPath.Mid(1, CurrentProjectName.Len()) == CurrentProjectName;
+		&& ObjectPath[CurrentProjectInfo.Name.Len() + 1] == '/'
+		&& ObjectPath.Mid(1, CurrentProjectInfo.Name.Len()) == CurrentProjectInfo.Name;
 
 	return bValidPath;
 }
@@ -4875,7 +5274,7 @@ void FSolarisEditor::OnAssetChange(const FAssetData& AssetData, FStringView Obje
 
 void ISolarisEditorModule::UpdateVisualVerseProjectContentPath(const FString& VerseContentPath, const FString& ProjectName)
 {
-	UpdateVerseIde(ProjectName, { FULangConversionUtils::FStringToULangStr(VerseContentPath) });
+	UpdateVerseIde(ProjectName, FString(), { FULangConversionUtils::FStringToULangStr(VerseContentPath) });
 }
 
 #undef LOCTEXT_NAMESPACE

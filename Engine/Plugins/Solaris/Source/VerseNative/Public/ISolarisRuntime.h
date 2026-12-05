@@ -111,7 +111,6 @@ public:
 	 * @return Digest code for the provided package name
 	 */
 	virtual TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName) const = 0;
-	virtual TOptional<FVersionedDigestCode> GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const = 0;
 	virtual UObject* GetDebugDataForPackage(FName VersePackageName) const = 0;
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ResetDebugDatabase() = 0;
 	virtual bool HasDebugDatabase() const = 0;
@@ -125,7 +124,11 @@ public:
 	// Copies an assets package's manifest out of a cooked digest into storage that survives the package being unloaded
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest) = 0;
 
+	/// Gets the notes that asset reflection reported for an assets package, to be prepended to its digests
+	virtual const uLang::CUTF8String* GetDigestNotes(FName VersePackageName) const = 0;
+
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const = 0;
+	virtual const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) = 0;
 
 	virtual UObject* GetInstantiationOuter() const = 0;
 	virtual EObjectFlags GetInstantiationFlags() const = 0;

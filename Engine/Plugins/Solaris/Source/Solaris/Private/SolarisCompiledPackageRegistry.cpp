@@ -23,16 +23,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisCompiledPackageRegistry, Log, All);
 
-constexpr static int GetDigestVariantIndex(EVerseDigestVariant Variant)
-{
-	switch (Variant)
-	{
-	case EVerseDigestVariant::PublicOnly: return 0;
-	case EVerseDigestVariant::PublicAndEpicInternal: return 1;
-	default: ULANG_UNREACHABLE();
-	}
-}
-
 FCompiledPackageRegistry::FCompiledPackageRegistry()
 {
 	Packages.Reserve(32);
@@ -104,7 +94,7 @@ void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage
 
 	UVerseDigest* Digest = Cast<UVerseDigest>(GeneratedType);
 	// A package can be added again without having been released, re-registering digests that already contributed.
-	const bool bNewDigest = Digest && CompiledPackage.Digests[GetDigestVariantIndex(Digest->Variant)] != Digest;
+	const bool bNewDigest = Digest && CompiledPackage.Digest != Digest;
 	CompiledPackage.Register(GeneratedType);
 
 	if (Digest)
@@ -311,7 +301,7 @@ void FCompiledPackageRegistry::FCompiledPackage::Register(UObject* GeneratedType
 	// If it's a digest, store it in a special place
 	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
 	{
-		Digests[GetDigestVariantIndex(NewDigest->Variant)] = NewDigest;
+		Digest = NewDigest;
 		return;
 	}
 
@@ -457,9 +447,7 @@ Verse::EVersePackageCompiled FCompiledPackageRegistry::IsCompiled(FName VersePac
 	// package whose only export is its digest (SOL-7873), which should be considered compiled. Restricted to entries whose
 	// UPackages were registered from cooked output, so a digest added in-process (eg a reset manifest, or the
 	// compile-failure digest fallback) does not by itself make an otherwise empty entry report as compiled
-	const bool bHasLoadedDigest = CompiledPackage->bWasLoaded
-		&& (CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicOnly)] != nullptr
-			|| CompiledPackage->Digests[GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal)] != nullptr);
+	const bool bHasLoadedDigest = CompiledPackage->bWasLoaded && CompiledPackage->Digest != nullptr;
 	if (CompiledPackage->RetainedObjects.IsEmpty() && !bHasLoadedDigest)
 	{
 		return Verse::EVersePackageCompiled::None;
@@ -535,63 +523,54 @@ void FCompiledPackageRegistry::GatherAllEditableClasses(TArray<UVerseClass*>& Ou
 #endif // WITH_VERSE_BPVM
 #endif // WITH_EDITORONLY_DATA
 
-void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
+void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
 {
 	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
-	TObjectPtr<UVerseDigest>& VariantDigest = CompiledPackage.Digests[GetDigestVariantIndex(Variant)];
-	if (!VariantDigest)
+	TObjectPtr<UVerseDigest>& PackageDigest = CompiledPackage.Digest;
+	if (!PackageDigest)
 	{
 		FString VersePackageNameStr = VersePackageName.ToString();
-		TCHAR const* VariantDigestName = FSolarisRuntime::GetVariantDigestName(Variant);
-		FString DigestObjectName;
-		UPackage* DigestPackage; 
-
-		const FString VerseMountPoint = Verse::FPackageName::GetMountPointName(*VersePackageNameStr);
-		DigestPackage = FSolarisRuntime::FindOrCreateMetadataPackage(*VersePackageNameStr, VariantDigestName);
-		DigestObjectName = VariantDigestName;
-		VariantDigest = NewObject<UVerseDigest>(DigestPackage, UVerseDigest::StaticClass(), *DigestObjectName, RF_Public);
-		VariantDigest->Variant = Variant;
+		UPackage* DigestPackage = FSolarisRuntime::FindOrCreateMetadataPackage(*VersePackageNameStr, FSolarisRuntime::DigestName);
+		PackageDigest = NewObject<UVerseDigest>(DigestPackage, UVerseDigest::StaticClass(), FSolarisRuntime::DigestName, RF_Public);
 	}
-	VariantDigest->DigestCode.SetNumUninitialized(DigestCode.ByteLen());
-	FMemory::Memcpy(VariantDigest->DigestCode.GetData(), DigestCode.AsUTF8(), DigestCode.ByteLen());
-	VariantDigest->ProjectName = PackageProjectName;
-	VariantDigest->VerseVersion = VerseVersion;
-	VariantDigest->DigestDependencyPackageNames = DigestDependencyPackageNames;
+	PackageDigest->DigestCode.SetNumUninitialized(DigestCode.ByteLen());
+	FMemory::Memcpy(PackageDigest->DigestCode.GetData(), DigestCode.AsUTF8(), DigestCode.ByteLen());
+	PackageDigest->ProjectName = PackageProjectName;
+	PackageDigest->VerseVersion = VerseVersion;
+	PackageDigest->DigestDependencyPackageNames = DigestDependencyPackageNames;
 
 	TSet<uLang::CUTF8String> Dependencies;
 	TSet<FSoftObjectPath> ClassImports;
 
 	if (const uLang::CUTF8String* ManifestCode = GetManifest(VersePackageName, &Dependencies, &ClassImports))
 	{
-		VariantDigest->ManifestCode.SetNumUninitialized(ManifestCode->ByteLen());
-		FMemory::Memcpy(VariantDigest->ManifestCode.GetData(), ManifestCode->AsUTF8(), ManifestCode->ByteLen());
+		PackageDigest->ManifestCode.SetNumUninitialized(ManifestCode->ByteLen());
+		FMemory::Memcpy(PackageDigest->ManifestCode.GetData(), ManifestCode->AsUTF8(), ManifestCode->ByteLen());
 
 		for (const uLang::CUTF8String& Dep : Dependencies)
 		{
-			FManifestDependency& DepCopy = VariantDigest->DependencyPackages.AddDefaulted_GetRef();
+			FManifestDependency& DepCopy = PackageDigest->DependencyPackages.AddDefaulted_GetRef();
 			DepCopy.Dependency.SetNumUninitialized(Dep.ByteLen());
 			FMemory::Memcpy(DepCopy.Dependency.GetData(), Dep.AsUTF8(), Dep.ByteLen());
 		}
 
-		VariantDigest->ClassImports = ClassImports;
+		PackageDigest->ClassImports = ClassImports;
 	}
 }
 
-void FCompiledPackageRegistry::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant)
+void FCompiledPackageRegistry::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes)
 {
 	FCompiledPackage& CompiledPackage = Packages.FindOrAdd(VersePackageName);
-	CompiledPackage.DigestNotes[GetDigestVariantIndex(Variant)] = DigestNotes;
+	CompiledPackage.DigestNotes = DigestNotes;
 }
 
-const uLang::CUTF8String* FCompiledPackageRegistry::GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const
+const uLang::CUTF8String* FCompiledPackageRegistry::GetDigestNotes(FName VersePackageName) const
 {
 	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
 	{
-		int VariantIndex = GetDigestVariantIndex(Variant);
-
-		if (!CompiledPackage->DigestNotes[VariantIndex].IsEmpty())
+		if (!CompiledPackage->DigestNotes.IsEmpty())
 		{
-			return &CompiledPackage->DigestNotes[VariantIndex];
+			return &CompiledPackage->DigestNotes;
 		}
 	}
 
@@ -602,12 +581,8 @@ void FCompiledPackageRegistry::ResetDigests(FName VersePackageName)
 {
 	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
 	{
-		constexpr int PublicIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicOnly);
-		constexpr int PublicAndEpicInternalIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal);
-		CompiledPackage->Digests[PublicIndex] = nullptr;
-		CompiledPackage->DigestNotes[PublicIndex].Reset();
-		CompiledPackage->Digests[PublicAndEpicInternalIndex] = nullptr;
-		CompiledPackage->DigestNotes[PublicAndEpicInternalIndex].Reset();
+		CompiledPackage->Digest = nullptr;
+		CompiledPackage->DigestNotes.Reset();
 	}
 }
 
@@ -1432,26 +1407,14 @@ void FCompiledPackageRegistry::ResetManifest(FName VersePackageName)
 }
 
 #if WITH_VERSE_COMPILER
-UVerseDigest* FCompiledPackageRegistry::FindDigestObject(FName VersePackageName, EVerseDigestVariant Variant) const
+UVerseDigest* FCompiledPackageRegistry::FindDigestObject(FName VersePackageName) const
 {
 	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
 	if (!CompiledPackage)
 	{
 		return nullptr;
 	}
-	return CompiledPackage->Digests[GetDigestVariantIndex(Variant)];
-}
-
-void FCompiledPackageRegistry::AllowCookedEpicInternalDigestForPackage(FName VersePackageName)
-{
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	int DigestVariantIndex = GetDigestVariantIndex(EVerseDigestVariant::PublicAndEpicInternal);
-	if (ensure(CompiledPackage && CompiledPackage->Digests[DigestVariantIndex]))
-	{
-		ensure(Verse::FPackageName::GetPackageType(*VersePackageName.ToString()) == EVersePackageType::VNI); // This works only for VNI packages
-		UVerseDigest* Digest = CompiledPackage->Digests[DigestVariantIndex];
-		Digest->ClearFlags(RF_Transient);
-	}
+	return CompiledPackage->Digest;
 }
 #endif // WITH_VERSE_COMPILER
 
@@ -1460,10 +1423,7 @@ void FCompiledPackageRegistry::AddReferencedObjects(FReferenceCollector& Collect
 	for (TPair<FName,FCompiledPackage>& Package : Packages)
 	{
 		Collector.AddReferencedObjects(Package.Value.RetainedObjects);
-		for (TObjectPtr<UVerseDigest>& Digest : Package.Value.Digests)
-		{
-			Collector.AddReferencedObject(Digest);
-		}
+		Collector.AddReferencedObject(Package.Value.Digest);
 	}
 }
 

@@ -1393,7 +1393,18 @@ assert_digest_generated
             Module<public> := module:
                 u<public> := union{N : int, V : void}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            u<public> := union:
+                N : int
+                V : void
+
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:
@@ -1410,13 +1421,29 @@ assert_digest_generated:
                 shape<internal> := union{Square : int, Circle : float, Name : string, Empty : void}
                 tree<public> := union{Leaf : int, Node : tree}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:
             tree<public> := union:
                 Leaf : int
                 Node : tree
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            shape<internal> := union:
+                Square:int
+                Circle:float
+                Name:string
+                Empty:void
+            tree<public> := union:
+                Leaf:int
+                Node:tree
 
 # Digest generation - omit epic_internal unions from public digest
 assert_digest_generated:
@@ -1426,13 +1453,29 @@ assert_digest_generated:
                 shape<epic_internal> := union{Square : int, Circle : float, Name : string, Empty : void}
                 tree<public> := union{Leaf : int, Node : tree}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:
             tree<public> := union:
                 Leaf : int
                 Node : tree
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            shape<epic_internal> := union:
+                Square:int
+                Circle:float
+                Name:string
+                Empty:void
+            tree<public> := union:
+                Leaf:int
+                Node:tree
 
 # Digest generation - include epic_internal unions in public and epic internal digest
 assert_digest_generated:
@@ -1442,7 +1485,20 @@ assert_digest_generated:
                 shape<epic_internal> := union{Square : int, Circle : float, Name : string, Empty : void}
                 tree<public> := union{Leaf : int, Node : tree}
 
-    expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            shape<epic_internal> := union:
+                Square : int
+                Circle : float
+                Name : string
+                Empty : void
+            tree<public> := union:
+                Leaf : int
+                Node : tree
+
+    expected_filtered_digest(Package := P0, Scope := /Verse.org/Test):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:
@@ -1463,7 +1519,24 @@ assert_digest_generated:
                 shape<public> := union{Square : int, Circle : float, Name : string, Empty : void}
                 tree<public> := union{Leaf : int, Node : tree}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            shape<public> := union:
+                Square : int
+                Circle : float
+                Name : string
+                Empty : void
+
+            tree<public> := union:
+                Leaf : int
+                Node : tree
+
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:
@@ -1485,7 +1558,17 @@ assert_digest_generated:
             Module<public> := module:
                 u<public> := union<computes>{N : int}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/Test
+        # Module import path: /Verse.org/Test/Module
+        Module<public> := module:
+            u<public> := union<computes>:
+                N : int
+
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/Test
         # Module import path: /Verse.org/Test/Module
         Module<public> := module:

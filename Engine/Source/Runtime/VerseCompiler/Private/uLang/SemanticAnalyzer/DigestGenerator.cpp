@@ -2,7 +2,6 @@
 
 #include "uLang/SemanticAnalyzer/DigestGenerator.h"
 
-#include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Algo/Sort.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Attributable.h"
@@ -34,8 +33,6 @@ class CDigestGeneratorImpl
 {
     static constexpr int32_t NumNewLinesForSpacing = 2;
     static constexpr char LocalHostString[] = "/localhost";
-    static constexpr char ExportMetadataAttributePath[] = "(/Verse.org/Diagnostics:)export_metadata";
-    static constexpr char IgnoreConstructorAccessSpecifierAttributePath[] = "(/Verse.org/Native:)ignore_constructor_access_specifier";
 public:
 
     CDigestGeneratorImpl(
@@ -43,13 +40,13 @@ public:
         const CAstPackage& Package,
         const TSRef<CDiagnostics>& Diagnostics,
         const CUTF8String* Notes,
-        bool bIncludeInternalDefinitions,
-        bool bIncludeEpicInternalDefinitions)
+        const bool bFiltered,
+        const CScope* FilterScope)
         : _Program(Program)
         , _Package(Package)
         , _Diagnostics(Diagnostics)
-        , _bIncludeInternalDefinitions(bIncludeInternalDefinitions)
-        , _bIncludeEpicInternalDefinitions(bIncludeEpicInternalDefinitions)
+        , _bFiltered(bFiltered)
+        , _FilterScope(FilterScope)
         , _CurrentModule(Package._RootModule->GetModule())
         , _CurrentScope(Package._RootModule)
         , _CurrentGlitchAst(nullptr)
@@ -1513,48 +1510,15 @@ private:
         }
     }
 
-    bool IsEpicInternalOnlyAttributeClass(const CClass& AttributeClass) const
+    bool IsFilteredOutAttributeClass(const CClass& AttributeClass) const
     {
-        // Allow the built-in attributes so the attribute scope attributes used to define attributes
-        // that *aren't* epic_internal are preserved.
-        if (AttributeClass.IsBuiltIn())
+        // NOTE: (yiliang.siew) Filtered digests filter out attributes that aren't visible to the current scope
+        if (!_bFiltered || AttributeClass.IsBuiltIn())
         {
             return false;
         }
 
-        // Also make an exception for the import_as attribute until we can link against a digest without it.
-        if (&AttributeClass == _Program._import_as_attribute.Get())
-        {
-            return false;
-        }
-
-        // Keep @export_metadata and @ignore_constructor_access_specifier uses. Without this the class declaration digests
-        // but every use of the attribute on an annotated definition is stripped.
-        const CUTF8String AttributeClassPath = GetQualifiedNameString(AttributeClass);
-        if (AttributeClassPath == ExportMetadataAttributePath || AttributeClassPath == IgnoreConstructorAccessSpecifierAttributePath)
-        {
-            return false;
-        }
-
-        const CDefinition* WorkingDefinition = &AttributeClass;
-        while (WorkingDefinition)
-        {
-            if (WorkingDefinition->DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal)
-            {
-                return true;
-            }
-
-            for (const CScope* Scope = &WorkingDefinition->_EnclosingScope; Scope; Scope = Scope->GetParentScope())
-            {
-                WorkingDefinition = Scope->ScopeAsDefinition();
-                if (WorkingDefinition)
-                {
-                    break;
-                }
-            }
-        };
-
-        return false;
+        return !IsAccessibleFromFilterScope(AttributeClass);
     }
 
     TArray<CUTF8String> ReformatDocCommentAsComments(const CUTF8String& TextValue) const
@@ -1698,9 +1662,7 @@ private:
                             // find a need to include those, we can write that logic.
                             continue;
                         }
-                        if (!_bIncludeEpicInternalDefinitions
-                            && AttribArgIdentData->_DataDefinition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal
-                            && !IsEpicInternalSpecialException(AttribArgIdentData->_DataDefinition))
+                        if (_bFiltered && !AttributeClass->IsBuiltIn() && !IsAccessibleFromFilterScope(AttribArgIdentData->_DataDefinition))
                         {
                             // The field is stripped from this digest, so naming it would make the digest fail to compile
                             continue;
@@ -1853,18 +1815,31 @@ private:
         case EAstNodeType::Invoke_MakeArray:
         {
             const CArrayType& ArrayNormalType = TypeBase->GetNormalType().AsChecked<CArrayType>();
-            const CTypeBase* InnerType = ArrayNormalType.GetInnerType();
-            if (InnerType == &_Program._char8Type)
+            TSPtr<CExprMakeArray> MakeArrayExpr = ExprValue.As<CExprMakeArray>();
+            // NOTE: (yiliang.siew) supports both `a:string = "MyString"` and `a:string = array{'m', 's'}`
+            bool bIsCharString = &ArrayNormalType.GetElementType()->GetNormalType() == &_Program._char8Type;
+            CUTF8StringBuilder CharString;
+            if (bIsCharString)
             {
-                // string
-                TSPtr<CExprString> StringValue = ExprValue.As<CExprString>();
-                ResultValue = TNodeRef<StringLiteral>::New(NullWhence(), StringValue->_String).As<Node>();
+                for (const TSRef<CExpressionBase>& SubExpr : MakeArrayExpr->GetSubExprs())
+                {
+                    if (SubExpr->GetNodeType() != EAstNodeType::Literal_Char
+                        || static_cast<const CExprChar&>(*SubExpr)._Type != CExprChar::EType::UTF8CodeUnit)
+                    {
+                        bIsCharString = false;
+                        break;
+                    }
+                    CharString.Append(static_cast<UTF8Char>(static_cast<const CExprChar&>(*SubExpr)._CodePoint));
+                }
+            }
+            if (bIsCharString)
+            {
+                ResultValue = TNodeRef<StringLiteral>::New(NullWhence(), CharString.MoveToString()).As<Node>();
             }
             else
             {
                 TNodeRef<Clause> ArrayElementClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Braces);
 
-                TSPtr<CExprMakeArray> MakeArrayExpr = ExprValue.As<CExprMakeArray>();
                 for (TSPtr<CExpressionBase> SubExpr : MakeArrayExpr->GetSubExprs())
                 {
                     ArrayElementClause->AppendChild(GenerateForExpression(SubExpr));
@@ -2016,9 +1991,9 @@ private:
         // Determine which attributable to put the attribute on
         Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
 
-        if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass))
+        if (IsFilteredOutAttributeClass(*AttributeClass))
         {
-            // Filter out Epic-internal attributes from public-only digests.
+            // NOTE: (yiliang.siew) Filter out attributes that are inaccessible from the filter scope.
             return;
         }
 
@@ -2043,9 +2018,9 @@ private:
 
         // Determine which attributable to put the attribute on
         Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
-        if (AttributeClass == _Program._doc_attribute.Get() && TextValue.IsSet())
+        if (_bFiltered && AttributeClass == _Program._doc_attribute.Get() && TextValue.IsSet())
         {
-            // Replace doc comments with line comments in the digest, regardless of whether it includes epic_internal definitions.
+            // Replace doc comments with line comments in the filtered digest, regardless of whether it includes epic_internal definitions.
             for (const CUTF8String& CommentString : ReformatDocCommentAsComments(TextValue.GetValue()))
             {
                 Verse::Vst::TNodeRef<Verse::Vst::Comment> NewComment = Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::line, CommentString, NullWhence());
@@ -2064,9 +2039,9 @@ private:
             }
             return;
         }
-        else if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass))
+        else if (IsFilteredOutAttributeClass(*AttributeClass))
         {
-            // Filter out Epic-internal attributes from public-only digests.
+            // NOTE: (yiliang.siew) Filter out attributes that are inaccessible from the filter scope.
             return;
         }
         else if (AttributeClass == _Program._getterClass || AttributeClass == _Program._setterClass)
@@ -2104,7 +2079,11 @@ private:
             TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
             Call->AppendChild(Name);
             Call->AppendChild(ValueClause);
-            Call->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
+            // For digest purposes, we force newlines after prefix attributes on the definition itself so that it looks neater.
+            if (Attributable->IsA<Definition>() || Attributable->IsA<TypeSpec>())
+            {
+                Call->SetNewLineAfter(true);
+            }
             // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
             TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(Call.As<Node>(), NullWhence(), GetAttributeClauseForm(*AttributeClass));
             Attributable->AppendAux(WrapperClause);
@@ -2214,44 +2193,58 @@ private:
             ClauseArray{TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline)});
     }
 
-    bool IsUsable(const CDefinition& Definition) const
+    bool IsAccessibleFromFilterScope(const CDefinition& Definition) const
     {
-        SAccessLevel AccessLevel;
+        ULANG_ASSERTF(_bFiltered, "Accessibility can only be checked against a filter scope when generating a filtered digest.");
+
         if (Definition._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
-            AccessLevel = static_cast<const CFunction&>(Definition._EnclosingScope).DerivedAccessLevel();
-        }
-        else
-        {
-            AccessLevel = Definition.DerivedAccessLevel();
-        }
-
-        if (AccessLevel._Kind == Cases<SAccessLevel::EKind::Private, SAccessLevel::EKind::Internal>)
-        {
-            return false;
-        }
-
-        bool bSpecialException = false;
-        bSpecialException |= IsEpicInternalSpecialException(Definition);
-
-        if (AccessLevel._Kind == SAccessLevel::EKind::EpicInternal
-            && !_bIncludeEpicInternalDefinitions
-            // Don't cull inheriting from epic_internal definitions in the intrinsically defined
-            // built-in snippet (e.g.attribute).
-            && !Definition.IsBuiltIn()
-            && !bSpecialException)
-        {
-            return false;
+            return IsAccessibleFromFilterScope(static_cast<const CFunction&>(Definition._EnclosingScope));
         }
 
         const CAstPackage* DefinitionPackage = Definition._EnclosingScope.GetPackage();
-        if (!_bIncludeEpicInternalDefinitions &&
-            DefinitionPackage && DefinitionPackage->_VerseScope == EVerseScope::InternalAPI)
+        if (DefinitionPackage
+            && DefinitionPackage->_VerseScope == EVerseScope::InternalAPI
+            && !FilterScopeCanAccessEpicInternal())
         {
             return false;
         }
 
-        return true;
+        const CDefinition& AccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
+        if (AccessibilityRoot.DerivedAccessLevel()._Kind == SAccessLevel::EKind::Protected)
+        {
+            const CDefinition* EnclosingDefinition = AccessibilityRoot.GetEnclosingDefinition();
+            return !EnclosingDefinition || IsAccessibleFromFilterScope(*EnclosingDefinition);
+        }
+
+        return _FilterScope ? Definition.IsAccessibleFrom(*_FilterScope) : IsAccessibleFromBlankScope(Definition);
+    }
+
+    bool IsAccessibleFromBlankScope(const CDefinition& Definition) const
+    {
+        const CDefinition& AccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
+        if (AccessibilityRoot.DerivedAccessLevel()._Kind != SAccessLevel::EKind::Public)
+        {
+            return false;
+        }
+        const CDefinition* EnclosingDefinition = AccessibilityRoot.GetEnclosingDefinition();
+        return !EnclosingDefinition || IsAccessibleFromBlankScope(*EnclosingDefinition);
+    }
+
+    bool FilterScopeCanAccessEpicInternal() const
+    {
+        return _FilterScope && _FilterScope->CanAccessEpicInternal();
+    }
+
+    bool IsUsable(const CDefinition& Definition) const
+    {
+        if (!_bFiltered)
+        {
+            return true;
+        }
+
+        // Don't cull inheriting from definitions in the intrinsically defined built-in snippet (e.g. attribute).
+        return Definition.IsBuiltIn() || IsAccessibleFromFilterScope(Definition);
     }
 
     // For a given single interface, find the set of nearest ancestors that are all public
@@ -2337,32 +2330,8 @@ private:
         return Publified;
     }
 
-    bool DefinitionSubjectToScopedAccess(const CDefinition& Definition) const
-    {
-        if (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::Scoped)
-        {
-            return true;
-        }
-
-        for (const CScope* Scope = &Definition._EnclosingScope; Scope != nullptr; Scope = Scope->GetParentScope())
-        {
-            if (const CDefinition* ScopeDefinition = Scope->ScopeAsDefinition())
-            {
-                if (ScopeDefinition->DerivedAccessLevel()._Kind == SAccessLevel::EKind::Scoped)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     bool ShouldGenerate(const CDefinition& Definition, const bool bCheckPackage = true) const
     {
-        // We generate the digest for the current user access context - for a "general" public digest, this would be
-        // equivalent to stripping out anything that isn't universally accessible.
-
         // NOTE: (yiliang.siew) Don't generate for definitions that are auto-generated and are not meant to be
         // user-visible.  E.g. the special data definitions we create in the IR for interface fields with default values
         // (members that get a special `_def` suffix appended to their names).
@@ -2399,39 +2368,7 @@ private:
             return false;
         }
 
-        bool bSpecialException = false;
-
-        // Make an exception for the import_as attribute until we can link against a digest without it.
-        bSpecialException |= &Definition == _Program._import_as_attribute.Get();
-        bSpecialException |= &Definition == _Program._import_as.Get();
-
-        // Make a special exception for localization related functionality that 
-        // is epic_internal and needs to be visible to user code
-        bSpecialException |= IsEpicInternalSpecialException(Definition);
-
-        // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 These fields were accidentally marked <public> in 36.00 but should have been <private>.
-        if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Package._UploadedAtFNVersion))
-        {
-            if (Definition._EnclosingScope.GetScopePath('/', EPathMode::Default) == "Verse.org/SceneGraph/transform_component")
-            {
-                const CUTF8StringView DefString = Definition.GetName().AsStringView();
-                if (DefString == "GlobalTransformInternal" || DefString == "LocalTransformInternal" || DefString == "OriginInternal")
-                {
-                    bSpecialException = true;
-                }
-            }
-        }
-
-        // If this definition is living under a scoped access level, then we can't be sure it's not being accessed from elsewhere
-        // TODO: (yiliang.siew) This is not-quite correct; we should be emitting only these definitions based on the actual accessibility context.
-        const bool bWithinAScopedScope = DefinitionSubjectToScopedAccess(Definition);
-
-        const SAccessLevel& DefinitionAccessLevel = Definition.DerivedAccessLevel();
-        return DefinitionAccessLevel._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>
-            || (_bIncludeInternalDefinitions && DefinitionAccessLevel._Kind == SAccessLevel::EKind::Internal)
-            || (_bIncludeEpicInternalDefinitions && DefinitionAccessLevel._Kind == SAccessLevel::EKind::EpicInternal)
-            || bSpecialException
-            || (bWithinAScopedScope && DefinitionAccessLevel._Kind != SAccessLevel::EKind::EpicInternal);
+        return !_bFiltered || IsAccessibleFromFilterScope(Definition);
     }
 
     void DeclareDependencyOnScope(const CScope& Scope) const
@@ -2473,7 +2410,7 @@ private:
             if (_Usings.Find(UsingVersePath) == IndexNone)
             {
                 const CAstPackage* UsingPackage = Scope.GetPackage();
-                if (!_bIncludeEpicInternalDefinitions && UsingPackage->_VerseScope == EVerseScope::InternalAPI)
+                if (_bFiltered && !FilterScopeCanAccessEpicInternal() && UsingPackage->_VerseScope == EVerseScope::InternalAPI)
                 {
                     _Diagnostics->AppendGlitch(
                         SGlitchResult(
@@ -2715,57 +2652,11 @@ private:
         return GenerateIdentifierWithQualifierIfNeeded(IntrinsicName, _Program.GetSymbols()->AddChecked(IntrinsicName), SQualifier::NominalType(_Program._VerseModule), _CurrentScope);
     }
 
-    // Temporary helper function for identifying definitions that are EpicInternal but are required
-    // to appear in the digest for user code to see.
-    bool IsEpicInternalSpecialException(const CDefinition& Definition) const
-    {
-        if (Definition.DerivedAccessLevel()._Kind != SAccessLevel::EKind::EpicInternal)
-        {
-            return false;
-        }
-
-        bool Result = false;
-        const CUTF8String Path = GetQualifiedNameString(Definition);
-
-        // localization
-        {
-            Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
-            Result |= Path == "(/Verse.org/Verse:)MakeMessageLiteral";
-            Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
-            Result |= Path == "(/Verse.org/Simulation:)MakeLocalizableValue";
-            Result |= Path == "(/Verse.org/Verse:)LocalizeValue";
-            // TODO: (yiliang.siew) This is a HACK since `MakeLocalizableValue` references `llm_string`, which is
-            // `<epic_internal>` and thus needs to be exposed in the digests.
-            Result |= Path == "(/Verse.org/Verse:)llm_string";
-            Result |= Path.ToStringView().StartsWith("(/Verse.org/Verse:)localizable_");
-        }
-
-        // <predicts>
-        {
-            Result |= Path == "(/Verse.org/Predicts:)PredictsServerRegisterObject";
-            Result |= Path == "(/Verse.org/Predicts:)PredictsIsRunningOnServer";
-        }
-
-        // @export_metadata
-        {
-            // Tooling reads this attribute off annotated definitions in packages that are compiled from their
-            // public-only digest, so the class and its uses must survive the epic_internal cull.
-            Result |= Path == ExportMetadataAttributePath;
-        }
-
-        // @ignore_constructor_access_specifier
-        {
-            Result |= Path == IgnoreConstructorAccessSpecifierAttributePath;
-        }
-
-        return Result;
-    }
-
     CSemanticProgram& _Program;
     const CAstPackage& _Package;
     TSRef<CDiagnostics> _Diagnostics;
-    bool _bIncludeInternalDefinitions;
-    bool _bIncludeEpicInternalDefinitions;
+    const bool _bFiltered;
+    const CScope* _FilterScope;
     mutable TArray<CUTF8String> _Usings;
     // The entries of `_Usings` whose module is deprecated, emitted with @deprecated so the digest acknowledges the deprecation.
     mutable TArray<CUTF8String> _DeprecatedUsings;
@@ -2787,14 +2678,33 @@ namespace DigestGenerator
 bool Generate(
     CSemanticProgram& Program, 
     const CAstPackage& Package,
-    bool bIncludeInternalDefinitions,
-    bool bIncludeEpicInternalDefinitions,
+    const EDigestGenerationMode Mode,
+    const TOptional<CUTF8String>& FilterVersePath,
     const TSRef<CDiagnostics>& Diagnostics,
     const CUTF8String* Notes,
     CUTF8String& OutDigestCode,
     TArray<const CAstPackage*>& OutDigestPackageDependencies)
 {
-    CDigestGeneratorImpl Generator(Program, Package, Diagnostics, Notes, bIncludeInternalDefinitions, bIncludeEpicInternalDefinitions);
+    const bool bFiltered = Mode == EDigestGenerationMode::Filtered;
+    const CScope* FilterScope = nullptr;
+    if (bFiltered && FilterVersePath.IsSet() && FilterVersePath.GetValue().IsFilled())
+    {
+        const CModule* FilterModule = Program.FindDefinitionByVersePath<CModule>(FilterVersePath.GetValue());
+        if (!FilterModule || !FilterModule->GetPackage())
+        {
+            Diagnostics->AppendGlitch(
+                SGlitchResult(
+                    EDiagnostic::ErrDigest_InvalidFilterScope,
+                    CUTF8String("Unable to generate a filtered digest for package `%s`: `%s` does not resolve to a module in a package.",
+                        *Package._Name,
+                        *FilterVersePath.GetValue())),
+                SGlitchLocus());
+            return false;
+        }
+        FilterScope = FilterModule;
+    }
+
+    CDigestGeneratorImpl Generator(Program, Package, Diagnostics, Notes, bFiltered, FilterScope);
     return Generator.Generate(OutDigestCode, OutDigestPackageDependencies);
 }
 

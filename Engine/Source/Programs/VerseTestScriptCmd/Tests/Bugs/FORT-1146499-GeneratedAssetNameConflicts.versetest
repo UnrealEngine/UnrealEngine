@@ -123,7 +123,14 @@ assert_digest_generated:
       snippet:
         DespawnData<public> := struct:
           Ball:ball_component
-  expected_digest(Package:=P0, ?Variant:=PublicAndEpicInternal):
+  expected_digest(Package:=P0):
+    # Verse path: /A
+    ball_component<public> := int
+    # Module import path: /A/Sub
+    Sub<public> := module:
+      DespawnData<public> := struct:
+        Ball:ball_component
+  expected_filtered_digest(Package:=P0, Scope:=/A):
     # Verse path: /A
     ball_component<public> := int
     # Module import path: /A/Sub

@@ -5,6 +5,7 @@
 #include "Templates/SharedPointer.h"
 #include "SolBuildDiagnostic.h"
 
+class ISolarisIde;
 class ISolarisRuntime;
 class ISolarisLoadCompilerModule;
 struct ISolarisIdeDiagnostics;
@@ -68,6 +69,9 @@ struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 
 	// Runtime object which owns the generated script objects (controls their lifetimes), and tracks dynamic-linking.
 	TSharedPtr<ISolarisRuntime> Runtime;
+
+	/// This is a separate compiler for asset-digest only builds.
+	TSharedPtr<ISolarisIde> AssetDigestIde;
 
 	const int32 BuildId = VERSE_INVALID_BUILD_ID;
 	uint32 NumPackagesCompiled = 0;

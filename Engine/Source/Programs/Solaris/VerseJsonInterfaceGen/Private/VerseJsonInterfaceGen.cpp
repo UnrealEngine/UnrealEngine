@@ -31,10 +31,8 @@
 namespace {
 namespace Private {
 // Returns true if CommentText is the digest boilerplate header.
-static bool IsEpicCopyrightHeaderComment(const char* CommentText)
+static bool MatchesDigestHeaderFormat(const char* CommentText, const char* Format)
 {
-	static const char* const Format = EPIC_COPYRIGHT_HEADER_COMMENT;
-
 	const char* FormatSpecifier = std::strstr(Format, "%s");
 
 	if (FormatSpecifier == nullptr)
@@ -45,6 +43,24 @@ static bool IsEpicCopyrightHeaderComment(const char* CommentText)
 	const size_t PrefixLen = static_cast<size_t>(FormatSpecifier - Format);
 
 	return std::strncmp(CommentText, Format, PrefixLen) == 0;
+}
+
+static bool IsEpicCopyrightHeaderComment(const char* CommentText)
+{
+	static const char* const Formats[] =
+	{
+		EPIC_COPYRIGHT_HEADER_COMMENT,
+		EPIC_FILTERED_DIGEST_HEADER_COMMENT,
+	};
+
+	for (const char* Format : Formats)
+	{
+		if (MatchesDigestHeaderFormat(CommentText, Format))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 struct CUTF8StringOutputStream

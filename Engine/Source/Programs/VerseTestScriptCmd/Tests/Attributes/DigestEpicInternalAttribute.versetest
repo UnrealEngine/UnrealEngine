@@ -18,14 +18,14 @@ assert_digest_generated
                     @hidden_attr{Value := true}
                     Field<protected>:int = 0
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    expected_filtered_digest(Package := P0, Scope := ""):
         # Verse path: /Verse.org/A
         # Module import path: /Verse.org/A/Module
         Module<public> := module:
             Class<public> := class:
                 Field<protected>:int = external {}
 
-    expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/A
         # Module import path: /Verse.org/A/Module
         Module<public> := module:

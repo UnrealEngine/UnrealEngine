@@ -18,7 +18,7 @@ assert_digest_generated
                 # I is reached both through J and directly.
                 D<public> := class(J, I):
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    expected_filtered_digest(Package := P0, Scope := ""):
         # Verse path: /A
         # Module import path: /A/Module
         Module<public> := module:
@@ -27,4 +27,18 @@ assert_digest_generated
             C<public> := class(I):
 
             D<public> := class(I):
+
+    expected_digest(Package := P0):
+        # Verse path: /A
+        # Module import path: /A/Module
+        Module<public> := module:
+            I<public> := interface:
+
+            J := interface(I):
+
+            K := interface(J):
+
+            C<public> := class(K):
+
+            D<public> := class(J, I):
 }

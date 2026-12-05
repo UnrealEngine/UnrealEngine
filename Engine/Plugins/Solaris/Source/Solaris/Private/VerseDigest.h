@@ -44,8 +44,9 @@ public:
 	UPROPERTY()
 	FString ProjectName;
 
+	/// With unfiltered digests this field is only kept around for cooking compatibility purposes. Will be removed in a future release.
 	UPROPERTY()
-	EVerseDigestVariant Variant;
+	EVerseDigestVariant Variant_DEPRECATED;
 
 	UPROPERTY()
 	uint32 VerseVersion;

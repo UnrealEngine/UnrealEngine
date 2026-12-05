@@ -563,7 +563,16 @@ assert_digest_generated
             base<public> := class<castable>{}
             castable_base<public> := castable_subtype(base)
             PickAlias<public>(X:base):castable_base = base
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/A
+        base<public> := class<castable>:
+        castable_base<public> := castable_subtype(base)
+        PickAlias<public>(X:base):castable_base = external {}
+
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/A
         base<public> := class<castable>:
         castable_base<public> := castable_subtype(base)
@@ -831,7 +840,19 @@ assert_digest_generated
             Pick<public>(X:base):castable_subtype(base) = base
             Keep<public>(X:base):concrete_subtype(base) = base
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/A
+
+        base<public> := class<castable>:
+
+        Pick<public>(X:base):castable_subtype(base) = external {}
+
+        Keep<public>(X:base):concrete_subtype(base) = external {}
+
+    expected_digest(Package := P0):
         # Verse path: /Verse.org/A
 
         base<public> := class<castable>:

@@ -206,7 +206,7 @@ assert_valid:
             using { /Verse.org/Decl }
             UseFoo<public>:?Foo = false
 
-# The public-only digest keeps @export_metadata on the definitions it annotates. UEFN compiles
+# The digest keeps @export_metadata on the definitions it annotates. UEFN compiles
 # engine packages from this digest, so stripping it there would hide the export from the injection.
 assert_digest_generated
 {
@@ -217,7 +217,15 @@ assert_digest_generated
             Exported<public> := class:
                 X<public>:int = 0
 
-    expected_digest(Package := PDigest, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := PDigest, Scope := /user@fortnite.com):
+        # Verse path: /Verse.org/DigestDecl
+        Exported<public> := class:
+            X<public>:int = external{}
+
+    expected_digest(Package := PDigest):
         # Verse path: /Verse.org/DigestDecl
         using {/Verse.org/Diagnostics}
         @export_metadata {Category := "PublishingMutators"; Key := "TestKey"; Value := "args=track:t1;"}

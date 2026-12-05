@@ -301,6 +301,7 @@ enum class EDiagnosticSeverity : uint8_t
     /* Digest generator errors */ \
     v(9101, Error,   ErrDigest_DisallowedUsing,                     "") \
     v(9102, Error,   ErrDigest_Unimplemented,                       "") \
+    v(9103, Error,   ErrDigest_InvalidFilterScope,                  "") \
     /* Toolchain errors */ \
     v(9200, Error,   ErrToolchain_Internal,                         "Toolchain encountered an internal error") \
     v(9201, Error,   ErrToolchain_Injection,                        "") \

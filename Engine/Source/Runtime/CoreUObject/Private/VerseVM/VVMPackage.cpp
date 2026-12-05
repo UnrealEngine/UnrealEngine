@@ -53,13 +53,9 @@ void VPackage::RecordCells(FAllocationContext Context)
 template <typename TVisitor>
 void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 {
-	if (FVersionedDigest* DigestVariant = DigestVariants[(int)EDigestVariant::PublicAndEpicInternal].GetPtrOrNull())
+	if (FVersionedDigest* VersionedDigest = Digest.GetPtrOrNull())
 	{
-		Visitor.Visit(DigestVariant->Code, TEXT("PublicAndEpicInternalDigest.Code"));
-	}
-	if (FVersionedDigest* DigestVariant = DigestVariants[(int)EDigestVariant::PublicOnly].GetPtrOrNull())
-	{
-		Visitor.Visit(DigestVariant->Code, TEXT("PublicOnlyDigest.Code"));
+		Visitor.Visit(VersionedDigest->Code, TEXT("Digest.Code"));
 	}
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(RootPath, TEXT("RootPath"));

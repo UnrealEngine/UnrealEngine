@@ -30,7 +30,10 @@ assert_digest_generated
                 Field2<public>:int = 0
 
     # Docstrings get turned into comments by digest generation
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /Verse.org/Test
         using {/Verse.org/Native}
         C<public> := class:
@@ -40,6 +43,18 @@ assert_digest_generated
 
             @available {MinUploadedAtFNVersion := 1000}
             # Field2
+            Field2<public>:int = external{}
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        using {/Verse.org/Native}
+        C<public> := class:
+            @deprecated {Message := "Use Field2 instead."}
+            @doc("Field1")
+            Field1<public>:int = external{}
+
+            @available {MinUploadedAtFNVersion := 1000}
+            @doc("Field2")
             Field2<public>:int = external{}
 }
 assert_roundtrip{
@@ -97,13 +112,23 @@ assert_digest_generated
                 V2<doc("Suffix two")>
 
     # Docstrings get turned into comments by digest generation
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /Verse.org/Test
         e1<public> := enum<open>:
             # Suffix one
             V1
             # Suffix two
             V2
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        using {/Verse.org/Native}
+        e1<public> := enum<open>:
+            V1<doc("Suffix one")>
+            V2<doc("Suffix two")>
 }
 assert_roundtrip{
 using {/Verse.org/Native}
@@ -151,7 +176,10 @@ assert_digest_generated
                 V1<doc("Suffix one")>
                 V2<doc("Suffix two")>
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /Verse.org/Test
         using {/Verse.org/Native}
         C<public> := class<final>:
@@ -167,6 +195,21 @@ assert_digest_generated
             V1
             # Suffix two
             V2
+
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Test
+        using {/Verse.org/Native}
+        @cpp_name("bla")
+        C<public> := class<final>:
+            @doc("Func 1")
+            Func1<public>()<reads>:void = external {}
+            @available {MinUploadedAtFNVersion := 1000}
+            @doc("Func 2")
+            @experimental
+            Func2<public>():void = external {}
+        e<public> := enum:
+            V1<doc("Suffix one")>
+            V2<doc("Suffix two")>
 }
 
 assert_roundtrip{

@@ -281,11 +281,6 @@ TOptional<TSRef<CSourceFileSnippet>> CSourceFilePackage::FindSnippetByFilePath(c
         return _Digest->_Snippet.As<CSourceFileSnippet>();
     }
 
-    if (_PublicDigest.IsSet() && _PublicDigest->_Snippet.As<CSourceFileSnippet>()->GetFilePath().IsEqualCaseIndependent(FilePath))
-    {
-        return _PublicDigest->_Snippet.As<CSourceFileSnippet>();
-    }
-
     return EResult::Unspecified;
 }
 

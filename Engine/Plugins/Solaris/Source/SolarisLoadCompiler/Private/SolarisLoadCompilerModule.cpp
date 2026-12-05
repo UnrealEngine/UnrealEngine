@@ -344,6 +344,7 @@ struct AUTORTFM_DISABLE FSolBuildResultsFactory
 				VERSE_ITERATION_SCOPE(BuildComplete_Broadcast);
 				Compiler.BuildComplete_Delegate.Broadcast(Get());
 			}
+			BuildResults->AssetDigestIde.Reset();
 			Compiler.ActiveResults.Reset();
 		}
 	}
@@ -746,8 +747,7 @@ void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResu
 			const FName AssetsPackageName(GetVersePackageNameForAssets(FStringView(UserPackage.Name)));
 			TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
 			ULANG_ASSERT(Runtime);
-			if (TOptional<FVersionedDigestCode> DigestCode =
-				Runtime->GetPublicAndEpicInternalDigestCodeForPackage(AssetsPackageName))
+			if (TOptional<FVersionedDigestCode> DigestCode = Runtime->GetDigestCodeForPackage(AssetsPackageName))
 			{
 				if (!FFileHelper::SaveArrayToFile(DigestCode->Code, *AssetDigestFileName))
 				{
@@ -1411,7 +1411,10 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 			BuildParams._bGenerateCode = false;
 
 			TSharedRef<ISolarisIdeDiagnostics> IdeAssetDiagnostics = BuildResults->MakeBuildAssetDiagnostics(true);
-			TempIde->BuildAll(BuildSettings, IdeAssetDiagnostics);
+			if (TempIde->BuildAll(BuildSettings, IdeAssetDiagnostics))
+			{
+				BuildResults->AssetDigestIde = TempIde;
+			}
 		}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -1593,9 +1596,15 @@ void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolB
 
 		// Update the project and populate with latest digests
 		SolarisModule.IncrementalizeProjectSource(AssetDigestProject, BuildParams, BuildMode);
+
+		if (BuildResults->bSuccess)
+		{
+			BuildResults->AssetDigestIde = TempIde;
+		}
 	}
 
 	BuildAssetDigestComplete_Delegate.Broadcast(BuildResults, AssetDigestProject);
+	BuildResults->AssetDigestIde.Reset();
 
 	return;
 }

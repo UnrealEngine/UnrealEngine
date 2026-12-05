@@ -685,7 +685,18 @@ assert_digest_generated
                 Mixed<scoped{/A/Module/Sibling, /Missing/Verse/Path}> := class:
                     h<public>():void = {}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
+        # Verse path: /A
+        # Module import path: /A/Module
+        Module<public> := module:
+            # Module import path: /A/Module/Sibling
+            Sibling<public> := module:
+                f<public>():void = external {}
+
+    expected_digest(Package := P0):
         # Verse path: /A
         # Module import path: /A/Module
         Module<public> := module:

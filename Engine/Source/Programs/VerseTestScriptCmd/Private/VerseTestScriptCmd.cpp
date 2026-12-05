@@ -51,6 +51,7 @@
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/CompilerPasses/IPostSemanticAnalysisFilter.h"
 #include "uLang/CompilerPasses/IPostVstFilter.h"
+#include "uLang/SemanticAnalyzer/DigestGenerator.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
 #include "uLang/Semantics/AstPrinter.h"
 #include "uLang/Semantics/DeprecatedUsageTelemetryInjection.h"
@@ -3016,38 +3017,15 @@ AUTORTFM_DISABLE bool ContainsIdentifier(const Verse::Vst::Node& NodeToScan, con
     return false;
 }
 
-// NOTE: (yiliang.siew) This is a clone of the enum defined in `VerseDigest.h`. There's no other reason for this other
-// than the face that `VerseDigest.h` is a private implementation detail.
-enum class EVerseDigestVariant : uint8
-{
-    PublicAndEpicInternal = 0,
-    PublicOnly = 1,
-};
-
 struct SExpectedDigestArguments
 {
     uLang::CUTF8String PackageName;
-    EVerseDigestVariant Variant;
+    uLang::TOptional<uLang::CUTF8String> Scope;
 };
 
 AUTORTFM_DISABLE SExpectedDigestArguments ParseExpectedDigestArguments(
     const Verse::Vst::TNodeRef<Verse::Vst::Clause> ExpectedDigestArguments, const uLang::SBuildContext& BuildContext)
 {
-    auto IsLiteralCheck = [&BuildContext,
-                           &ExpectedDigestArguments](const Verse::Vst::TNodeRef<Verse::Vst::Node> Operand) {
-        if (!Operand->IsA<Verse::Vst::Clause>() || Operand->GetChildCount() != 1)
-        {
-            ++GState.NumErrors;
-            BuildContext._Diagnostics->AppendGlitch(
-                SGlitchResult(
-                    EDiagnostic::ErrSyntax_ExpectedExpression,
-                    CUTF8String("Unsupported expression for digest variant %s. Only literals should be specified.")),
-                SGlitchLocus(ExpectedDigestArguments));
-            return false;
-        }
-        return true;
-    };
-
     SExpectedDigestArguments Result = {};
 
     for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : ExpectedDigestArguments->GetChildren())
@@ -3091,63 +3069,38 @@ AUTORTFM_DISABLE SExpectedDigestArguments ParseExpectedDigestArguments(
                         continue;
                     }
                 }
-            }
-            else if (LeftOperand->IsA<Verse::Vst::PrePostCall>())
-            {
-                const Verse::Vst::PrePostCall& PrePostCall = LeftOperand->As<Verse::Vst::PrePostCall>();
-                if (PrePostCall.GetChildCount() == 2 &&
-                    PrePostCall.GetChildren()[0]->GetTag<Verse::Vst::PrePostCall::Op>() ==
-                        Verse::Vst::PrePostCall::Op::Option)
+                else if (ArgumentName == "Scope")
                 {
-                    if (const Verse::Vst::Identifier* OptionalArgumentIdentifier =
-                            PrePostCall.GetRightmostChild()->AsNullable<Verse::Vst::Identifier>();
-                        OptionalArgumentIdentifier)
+                    const Verse::Vst::TNodeRef<Verse::Vst::Node> RightOperand =
+                        Child->As<Verse::Vst::Definition>().GetOperandRight();
+                    const Verse::Vst::Node* ScopeNode =
+                        RightOperand->IsA<Verse::Vst::Clause>() && RightOperand->GetChildCount() == 1
+                            ? RightOperand->GetChildren()[0].Get()
+                            : nullptr;
+                    const Verse::Vst::PathLiteral* ScopePath = ScopeNode ? ScopeNode->AsNullable<Verse::Vst::PathLiteral>() : nullptr;
+                    const Verse::Vst::StringLiteral* BlankScope = ScopeNode ? ScopeNode->AsNullable<Verse::Vst::StringLiteral>() : nullptr;
+                    if (!ScopePath && !(BlankScope && BlankScope->GetSourceText().IsEmpty()))
                     {
-                        const uLang::CUTF8String ArgumentName = OptionalArgumentIdentifier->GetSourceText();
-                        if (ArgumentName == "Variant")
-                        {
-                            const Verse::Vst::TNodeRef<Verse::Vst::Node> RightOperand =
-                                Child->As<Verse::Vst::Definition>().GetOperandRight();
-                            if (!RightOperand->IsA<Verse::Vst::Clause>() || RightOperand->GetChildCount() != 1)
-                            {
-                                ++GState.NumErrors;
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(
-                                        EDiagnostic::ErrSyntax_ExpectedExpression,
-                                        CUTF8String("Unsupported expression for digest variant %s. Only literals "
-                                                    "should be specified.")),
-                                    SGlitchLocus(ExpectedDigestArguments));
-                                continue;
-                            }
-                            const Verse::Vst::Clause& VariantClause = RightOperand->As<Verse::Vst::Clause>();
-                            if (const Verse::Vst::Identifier* VariantIdentifier =
-                                    VariantClause.GetChildren()[0]->AsNullable<Verse::Vst::Identifier>();
-                                VariantIdentifier)
-                            {
-                                const uLang::CUTF8String VariantText = VariantIdentifier->GetSourceText();
-                                if (VariantText == "PublicOnly")
-                                {
-                                    Result.Variant = EVerseDigestVariant::PublicOnly;
-                                }
-                                else if (VariantText == "PublicAndEpicInternal")
-                                {
-                                    Result.Variant = EVerseDigestVariant::PublicAndEpicInternal;
-                                }
-                                else
-                                {
-                                    ++GState.NumErrors;
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrSyntax_ExpectedExpression,
-                                            CUTF8String("Invalid digest variant %s specified. Acceptable values are: "
-                                                        "`PublicOnly`/`PublicAndEpicInternal`.",
-                                                        VariantText.AsCString())),
-                                        SGlitchLocus(ExpectedDigestArguments));
-                                    continue;
-                                }
-                            }
-                        }
+                        ++GState.NumErrors;
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression,
+                                          CUTF8String("Unsupported expression for the digest scope. Only Verse path "
+                                                      "literals or \"\" (a blank Verse path) should be specified.")),
+                            SGlitchLocus(ExpectedDigestArguments));
+                        continue;
                     }
+                    Result.Scope = ScopePath ? CUTF8String(ScopePath->GetSourceText()) : CUTF8String();
+                }
+                else
+                {
+                    ++GState.NumErrors;
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression,
+                                      CUTF8String("Unsupported argument `%s`. Acceptable arguments are: "
+                                                  "`Package`/`Scope`.",
+                                                  ArgumentName.AsCString())),
+                        SGlitchLocus(ExpectedDigestArguments));
+                    continue;
                 }
             }
             else
@@ -5990,11 +5943,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
             }
             else if (MacroName == "assert_digest_generated")
             {
-                const char* UsageMessage = "Invalid usage. Correct usage is: `assert_digest_generated( "
-                                           "<input> ) { <expected output> }`.";
-                // TODO: (yiliang.siew) Extend this macro to allow validating against different variants of the
-                // digest. Afterwards, remove the special implementation-specific macro from the top-level
-                // scope.
+                const char* UsageMessage =
+                    "Invalid usage. Correct usage is: `assert_digest_generated { <vpackage>... "
+                    "expected_digest(Package := <name>) { <expected unfiltered output> } "
+                    "expected_filtered_digest(Package := <name>, Scope := <Verse path or \"\">) { <expected filtered output> } }`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumAssertDigestGeneratedCommands;
 
@@ -6002,11 +5954,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                  * Expected usage of this macro is:
                  * ```
                  * assert_digest_generated { vpackage(P0, /A, ?Scope := PublicUser) { snippet {
-                 * input_source_text }} expected_digest(P0, Variant := PublicOnly) { expected_output_text} ... }
+                 * input_source_text }} expected_digest(Package := P0) { expected_unfiltered_output_text }
+                 * expected_filtered_digest(Package := P0, Scope := /B) { expected_filtered_output_text } ... }
                  * ```
-                 */// Identifier and two clauses
-                // TODO: (yiliang.siew) Allow for also requesting a digest variant based on a given set of Verse
-                // paths that the current user has access to.
+                 */
 
                 // The `assert_digest_generated` macro should have just the name identifier and one argument.
                 if (MacroNode.GetChildCount() != 2)
@@ -6024,7 +5975,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     return;
                 }
 
-                // Count the leading `vpackage` macros; everything after them must be `expected_digest` macros.
+                // Count the leading `vpackage` macros; everything after them must be `expected_digest` or
+                // `expected_filtered_digest` macros.
                 int32_t NumVPackageMacros = 0;
                 for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : ArgClause->GetChildren())
                 {
@@ -6150,8 +6102,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ArgClauseChildren =
                     ArgClause->GetChildren();
                 bool bError = false;
+                bool bHasExpectedDigest = false;
+                bool bHasExpectedFilteredDigest = false;
                 // NOTE: (yiliang.siew) The `vpackage` clause was already transferred out above,
-                // so we can iterate over all the remaining `expected_digest` clauses here.
+                // so we can iterate over all the remaining `expected_digest`/`expected_filtered_digest` clauses here.
                 for (uint32 Index = 0; Index < NumMacros; ++Index)
                 {
                     if (bError)
@@ -6160,10 +6114,16 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     }
                     const Verse::Vst::Macro* ExpectedDigestMacro =
                         ArgClauseChildren[Index]->AsNullable<Verse::Vst::Macro>();
-                    // Should have the `expected_digest` identifier, the scope argument, and the actual expected
-                    // digest text as the last argument.
-                    if (ExpectedDigestMacro->GetChildCount() != 3 ||
-                        !IsMacroIdentifier(*ExpectedDigestMacro, "expected_digest"))
+                    // Should have the `expected_digest`/`expected_filtered_digest` identifier, the arguments, and the
+                    // actual expected digest text as the last argument.
+                    if (!ExpectedDigestMacro || ExpectedDigestMacro->GetChildCount() != 3)
+                    {
+                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ArgClauseChildren[Index]);
+                        bError = true;
+                        break;
+                    }
+                    const bool bIsFilteredDigest = IsMacroIdentifier(*ExpectedDigestMacro, "expected_filtered_digest");
+                    if (!bIsFilteredDigest && !IsMacroIdentifier(*ExpectedDigestMacro, "expected_digest"))
                     {
                         ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ExpectedDigestMacro);
                         bError = true;
@@ -6173,6 +6133,14 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectedDigestMacro->GetClause(0);
                     const SExpectedDigestArguments ExpectedDigestSettings =
                         ParseExpectedDigestArguments(ExpectedDigestSettingsClause, BuildContext);
+                    if (bIsFilteredDigest != ExpectedDigestSettings.Scope.IsSet())
+                    {
+                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ExpectedDigestMacro);
+                        bError = true;
+                        break;
+                    }
+                    bHasExpectedDigest |= !bIsFilteredDigest;
+                    bHasExpectedFilteredDigest |= bIsFilteredDigest;
                     const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestTextClause =
                         ExpectedDigestMacro->GetClause(1);
                     const CUTF8String* CurrentSourceText = GState.PathToSource.Find(GState.CurrentSourceFilePath);
@@ -6184,35 +6152,53 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                 ExpectedDigestTextClause, 0, ExpectedDigestStringResult.bBracedClause ? "; " : ""))
                             .Replace(TEXT("\r\n"), TEXT("\n")));
 
-                    ::TOptional<FVersionedDigestCode> MaybeDigest;
-                    switch (ExpectedDigestSettings.Variant)
+                    uLang::TOptional<uLang::CUTF8String> MaybeDigestText;
+                    if (bIsFilteredDigest)
                     {
-                    case EVerseDigestVariant::PublicAndEpicInternal:
-                        MaybeDigest = SolarisRuntime->GetPublicAndEpicInternalDigestCodeForPackage(
-                            FName{ExpectedDigestSettings.PackageName.AsCString()});
-                        break;
-                    case EVerseDigestVariant::PublicOnly:
-                        MaybeDigest = SolarisRuntime->GetDigestCodeForPackage(
-                            FName{ExpectedDigestSettings.PackageName.AsCString()});
-                        break;
-                    default:
-                        ULANG_UNREACHABLE();
+                        if (const uLang::CAstPackage* AstPackage =
+                                (*Program)->GetIrProject()->FindPackageByName(ExpectedDigestSettings.PackageName))
+                        {
+                            const uLang::TSRef<uLang::CDiagnostics> FilteredDigestDiagnostics =
+                                uLang::TSRef<uLang::CDiagnostics>::New();
+                            uLang::CUTF8String FilteredDigestCode;
+                            uLang::TArray<const uLang::CAstPackage*> FilteredDigestPackageDependencies;
+                            if (uLang::DigestGenerator::Generate(**Program,
+                                                                 *AstPackage,
+                                                                 uLang::DigestGenerator::EDigestGenerationMode::Filtered,
+                                                                 ExpectedDigestSettings.Scope,
+                                                                 FilteredDigestDiagnostics,
+                                                                 nullptr,
+                                                                 FilteredDigestCode,
+                                                                 FilteredDigestPackageDependencies))
+                            {
+                                MaybeDigestText = Move(FilteredDigestCode);
+                            }
+                            for (const TSRef<SGlitch>& Glitch : FilteredDigestDiagnostics->GetGlitches())
+                            {
+                                ReportGlitch(Glitch);
+                            }
+                        }
                     }
-                    if (!MaybeDigest)
+                    else if (::TOptional<FVersionedDigestCode> MaybeDigest = SolarisRuntime->GetDigestCodeForPackage(
+                                 FName{ExpectedDigestSettings.PackageName.AsCString()}))
+                    {
+                        MaybeDigestText = uLang::CUTF8String{uLang::CUTF8StringView{
+                            reinterpret_cast<const char*>(MaybeDigest->Code.GetData()),
+                            static_cast<size_t>(MaybeDigest->Code.Num())}};
+                    }
+                    if (!MaybeDigestText)
                     {
                         ++GState.NumErrors;
                         BuildContext._Diagnostics->AppendGlitch(
                             SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                                           CUTF8String("`assert_digest_generated` failed to generate the "
-                                                      "requested digest variant.")),
+                                                      "requested digest.")),
                             SGlitchLocus(ExpectedDigestMacro));
                         bError = true;
                     }
                     else
                     {
-                        const uLang::CUTF8StringView DigestText{
-                            reinterpret_cast<const char*>(MaybeDigest->Code.GetData()),
-                            static_cast<size_t>(MaybeDigest->Code.Num())};
+                        const uLang::CUTF8StringView DigestText = MaybeDigestText->ToStringView();
 
                         // NOTE: (yiliang.siew) As an artifact of how the pretty printer works, it'll introduce
                         // stray newlines after the digest clause, and also introduce additional newlines in
@@ -6236,6 +6222,15 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                                 SGlitchLocus(ExpectedDigestMacro));
                         }
                     }
+                }
+                if (!bError && (!bHasExpectedDigest || !bHasExpectedFilteredDigest))
+                {
+                    ++GState.NumErrors;
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("`assert_digest_generated` requires both an `expected_digest` and an "
+                                                  "`expected_filtered_digest`.")),
+                        SGlitchLocus(&MacroNode));
                 }
                 if (bError)
                 {
@@ -8496,7 +8491,7 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
     const int32_t VRIsToAmalgamateNum = VRIsToAmalgamate.Num();
     uLang::TArray<uLang::TSRef<uLang::CSourcePackage>> PackagesAmalgamated;
     PackagesAmalgamated.Reserve(VRIsToAmalgamateNum);
-    uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ObsoletePackageNames;
+    uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> HiddenPackageNames;
     uLang::CUTF8String AmalgamatedDigestText;
     // Store a map of package names that have been amalgamated to the name of the new package that contains them.
     uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> MapOfPackagesAmalgamated;
@@ -8505,19 +8500,18 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
         bool bFoundAnyPackagesToAmalgamate = false;
         for (uint32_t VerseVersion = Verse::Version::Minimum; VerseVersion <= Verse::Version::Maximum; ++VerseVersion)
         {
-            const uLang::DigestUtils::EDigestWriteFlags WriteFlags =
-                uLang::DigestUtils::EDigestWriteFlags::WriteDigests |
-                uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests;
-
+            uLang::TArray<uLang::CUTF8String> AmalgamatedDependencyPackages;
             const int32_t NumPackagesAmalgamated = uLang::DigestUtils::AmalgamateDigestsUnderRoot(
                 SourceProject,
+                nullptr,
+                {},
                 VRI.RootVRI,
                 VerseVersion,
-                WriteFlags,
                 /* bAmalgamatePackagesWithSource */ true, // Because source code _is_ available
-                ObsoletePackageNames,
+                HiddenPackageNames,
                 AmalgamatedDigestText,
                 PackagesAmalgamated,
+                AmalgamatedDependencyPackages,
                 *Filesystem.Get());
             if (!NumPackagesAmalgamated)
             {
@@ -8534,14 +8528,10 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
                 "", // No directory needed since this package is in-memory only; the amalgamated digest is not written
                     // to disk
                 VRI.RootVRI,
-                WriteFlags,
                 VRI.DigestBaseName,
-                PackagesAmalgamated);
+                AmalgamatedDependencyPackages);
 
             // Construct the `CSourcePackage` that will hold our newly-amalgamated digest.
-            const uLang::TSRef<uLang::CSourceDataSnippet> NewDigestSnippet =
-                uLang::TSRef<uLang::CSourceDataSnippet>::New("" /* In-memory only, so no path */,
-                                                             Move(AmalgamatedDigestText));
             const uLang::TSRef<uLang::CSourceModule> NewDigestModule = uLang::TSRef<uLang::CSourceModule>::New(
                 uLang::CUTF8String("%s_DigestModule", VRI.DigestBaseName.AsCString()));
             // Amalgamated digests by definition have no dependencies; they're just "header files".
@@ -8553,10 +8543,6 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
                     OutNewDigestPackageRef._FilePath.IsSet() ? *OutNewDigestPackageRef._FilePath : "",
                     NewDigestPackageSettings);
             NewDigestPackage->_RootModule = NewDigestModule;
-            // Need to semantically analyze this as a public digest since otherwise the dependencies will trip up the
-            // semantic analyzer.
-            NewDigestPackage->_PublicDigest.Emplace(
-                uLang::CSourcePackage::SVersionedDigest{NewDigestSnippet, VerseVersion, {}});
             ProjectWithAmalgamatedPackage->_Packages.Add({NewDigestPackage, true});
         }
 

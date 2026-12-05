@@ -31,10 +31,18 @@ struct FVerseEditorProjectInfo
 	 */
 	uint32 VerseVersion = Verse::Version::Default;
 
+	/**
+	 * Verse path of the project's root plugin, used to filter the digests written for the project.
+	 * If empty, digests are filtered as if by a blank Verse path, leaving only definitions accessible from anywhere.
+	 */
+	FString VersePath;
+
 	// Case-sensitive, unlike FString's operator==, so a rename that only changes case still counts as a change
 	bool operator==(const FVerseEditorProjectInfo& Other) const
 	{
-		return Name.Equals(Other.Name, ESearchCase::CaseSensitive) && VerseVersion == Other.VerseVersion;
+		return Name.Equals(Other.Name, ESearchCase::CaseSensitive)
+			&& VerseVersion == Other.VerseVersion
+			&& VersePath.Equals(Other.VersePath, ESearchCase::CaseSensitive);
 	}
 };
 
@@ -78,9 +86,10 @@ public:
 	/**
 	 * Update the Verse IDE
 	 * @param ProjectName Name of the Verse project the IDE must 
+	 * @param ProjectVersePath Verse path of the project's root plugin, used to filter the digests written for the project. If empty, digests are filtered as if by a blank Verse path, leaving only definitions accessible from anywhere.
 	 * @param ProjectContentDirs Working directories in which Verse files can be edited
 	 */
-	virtual void UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs) = 0;
+	virtual void UpdateVerseIde(const FString& ProjectName, const FString& ProjectVersePath, TArray<uLang::CUTF8String> ProjectContentDirs) = 0;
 
 	/**
 	* Gets the current Verse project name for the editor's Verse compiler

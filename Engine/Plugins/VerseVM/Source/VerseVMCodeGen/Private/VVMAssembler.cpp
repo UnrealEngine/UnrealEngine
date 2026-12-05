@@ -461,45 +461,24 @@ void FVerseVmAssembler::GenerateDigestForPackage(const Verse::FVmCodeGeneratorCo
 {
 	using namespace Verse;
 
-	const bool bIncludeInternalDefinitionsInDigest = false; // TODO, for asset digests
-	const bool bMayHaveEpicInternalDefinitions = Package._VerseScope != uLang::EVerseScope::PublicUser;
-	const bool bMayHaveUserAccessibleDefinitions = Package._VerseScope != uLang::EVerseScope::InternalAPI;
+	// Generate the digest code
+	const uLang::CUTF8String* DigestNotes = nullptr; // TODO, asset reflection produces this
+	uLang::CUTF8String DigestCode;
+	uLang::TArray<const uLang::CAstPackage*> DigestPackageDependencies;
+	uLang::DigestGenerator::Generate(Config.InProgram, Package, uLang::DigestGenerator::EDigestGenerationMode::Unfiltered, {}, Config.Diagnostics, DigestNotes, DigestCode, DigestPackageDependencies);
 
-	for (EDigestVariant DigestVariant : {EDigestVariant::PublicOnly, EDigestVariant::PublicAndEpicInternal})
+	TArray<FName> DigestPackageDependencyNames;
+	for (const uLang::CAstPackage* DependencyPackage : DigestPackageDependencies)
 	{
-		const bool bIncludeEpicInternalDefinitionsInDigest = DigestVariant == EDigestVariant::PublicAndEpicInternal;
-
-		// Don't generate public+epic_internal digests for packages that can't contain Epic-internal definitions.
-		if (bIncludeEpicInternalDefinitionsInDigest && !bMayHaveEpicInternalDefinitions)
-		{
-			continue;
-		}
-
-		// Don't generate public-only digests for packages that aren't user-visible.
-		if (!bIncludeEpicInternalDefinitionsInDigest && !bMayHaveUserAccessibleDefinitions)
-		{
-			continue;
-		}
-
-		// Generate the digest code
-		const uLang::CUTF8String* DigestNotes = nullptr; // TODO, asset reflection produces this
-		uLang::CUTF8String DigestCode;
-		uLang::TArray<const uLang::CAstPackage*> DigestPackageDependencies;
-		uLang::DigestGenerator::Generate(Config.InProgram, Package, bIncludeInternalDefinitionsInDigest, bIncludeEpicInternalDefinitionsInDigest, Config.Diagnostics, DigestNotes, DigestCode, DigestPackageDependencies);
-
-		TArray<FName> DigestPackageDependencyNames;
-		for (const uLang::CAstPackage* DependencyPackage : DigestPackageDependencies)
-		{
-			DigestPackageDependencyNames.Add(FULangConversionUtils::ULangStrToFName(DependencyPackage->_Name));
-		}
-
-		// And store it
-		Scope.DigestVariants[uint32(DigestVariant)].Emplace(FVersionedDigest{
-			.Code = TWriteBarrier<VArray>{Config.Context, VArray::New(Config.Context, FULangConversionUtils::ULangStrToFUtf8StringView(DigestCode))},
-			.EffectiveVerseVersion = Package._EffectiveVerseVersion,
-			.DependencyPackageNames = MoveTemp(DigestPackageDependencyNames)
-        });
+		DigestPackageDependencyNames.Add(FULangConversionUtils::ULangStrToFName(DependencyPackage->_Name));
 	}
+
+	// And store it
+	Scope.Digest.Emplace(FVersionedDigest{
+		.Code = TWriteBarrier<VArray>{Config.Context, VArray::New(Config.Context, FULangConversionUtils::ULangStrToFUtf8StringView(DigestCode))},
+		.EffectiveVerseVersion = Package._EffectiveVerseVersion,
+		.DependencyPackageNames = MoveTemp(DigestPackageDependencyNames)
+    });
 }
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

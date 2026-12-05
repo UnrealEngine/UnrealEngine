@@ -138,9 +138,9 @@ public:
 	AUTORTFM_DISABLE const uLang::TSRef<FSolFileSystemBroker>& GetVerseFileHandler() const;
 
 	/**
-	 * Look up digests for a given package in the compiled package registry, favoring an Epic-internal digest.
+	 * Look up the digest for a given package in the compiled package registry.
 	 */
-	AUTORTFM_DISABLE void FindDigestsForPackage(uLang::CSourcePackage& Package, const bool bProjectRequiresInternalAPI) const;
+	AUTORTFM_DISABLE void FindDigestsForPackage(uLang::CSourcePackage& Package) const;
 
 	/**
 	* Sets the fingerprints for a successfully compiled project's packages in the compiled package registry. These

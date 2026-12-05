@@ -27,7 +27,6 @@ class UVerseDebugData;
 class UVerseDigest;
 struct FCompiledPackageRegistry;
 class FSolarisDebugDatabase;
-enum class EVerseDigestVariant : uint8;
 struct FCoreRedirect;
 
 namespace Verse
@@ -63,7 +62,6 @@ public:
 	virtual void DeleteAllLinkTasks() override;
 	virtual void GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const override;
 	virtual TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName) const override;
-	virtual TOptional<FVersionedDigestCode> GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const override;
 	virtual UObject* GetDebugDataForPackage(FName VersePackageName) const override;
 #if WITH_EDITORONLY_DATA
 	virtual void AddActiveDeadClass(UVerseClass* MissingClass) override;
@@ -131,14 +129,13 @@ public:
 	static UPackage* FindOrCreateMetadataPackage(const TCHAR* VersePackageName, const TCHAR* MetadataName);
 
 	void AddEmptyPackage(FName VersePackageName);
-	void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
-	void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant);
+	void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
+	void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes);
 	void AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports);
 	void ResetDigests(FName VersePackageName);
 	void ResetManifest(FName VersePackageName);
-	const uLang::CUTF8String* GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const;
 	const uLang::CUTF8String* GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports);
-	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams);
+	virtual const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) override;
 	void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
 	void SetLastBuildPackageFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint);
 
@@ -146,8 +143,6 @@ public:
 	void ReleaseAllCompiledPackages();
 
 #if WITH_VERSE_COMPILER
-	TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName, EVerseDigestVariant Variant) const;
-	void AllowCookedEpicInternalDigestForPackage(FName VersePackageName);
 
 	/*
 	* Searches Asset Registry for Verse digests and generated types and adds their UPackages to CookedVersePackagesForHotReload
@@ -172,6 +167,7 @@ public:
 	AUTORTFM_DISABLE void AllowDebugging(bool bAllow);
 	AUTORTFM_DISABLE virtual void DebugDataLoaded(FName VersePackageName, UVerseDebugData* DebugData) override;
 	AUTORTFM_DISABLE virtual void CacheManifestFromDigest(FName VersePackageName, const UVerseDigest* Digest) override;
+	virtual const uLang::CUTF8String* GetDigestNotes(FName VersePackageName) const override;
 #if WITH_VERSE_COMPILER
 	AUTORTFM_DISABLE virtual void ResetDebugDatabase() override;
 	virtual bool HasDebugDatabase() const override;
@@ -221,8 +217,6 @@ private:
 
 	// Digests
 	static TCHAR const* const DigestName;
-	static TCHAR const* const EpicInternalDigestName;
-	static TCHAR const* GetVariantDigestName(EVerseDigestVariant Variant);
 
 	// Diagnostic debug-data support
 	static TCHAR const* const DebugDataName;

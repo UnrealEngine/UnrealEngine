@@ -847,7 +847,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0xFEC4B24E, 0xB47D88A7, 0x9C2A550A, 0x007F06E5);
+static constexpr FGuid GAssetManifestCacheVersion(0x0E04879E, 0xA198404C, 0x90A509B0, 0x446A5248);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -1171,25 +1171,6 @@ void FKnownAssetTypesImpl::Refresh(FSolarisRuntime& Runtime)
 		}
 	}
 
-#if WITH_VERSE_BPVM || defined(__INTELLISENSE__)
-	// Tell runtime to keep base asset package and dependencies around during cook
-	if (BaseAssetType)
-	{
-		// Find dependencies
-		const FVniPackageDesc* PackageDesc = BaseAssetType->ClassDesc.VersePackageDesc;
-		if (ensure(PackageDesc))
-		{
-			Runtime.AllowCookedEpicInternalDigestForPackage(BaseAssetType->ClassDesc.VersePackageName);
-			for (int32 Index = 0; Index < PackageDesc->NumDependencies; ++Index)
-			{
-				const FVniPackageName& Dependency = PackageDesc->Dependencies[Index];
-				Runtime.AllowCookedEpicInternalDigestForPackage(FName(GetVersePackageNameForVni(
-					FStringView(Dependency.MountPointName), FStringView(Dependency.CppModuleName))));
-			}
-		}
-	}
-#endif
-
 	// HACK remove support for umaps and blueprints for now since it can lead to ambiguous definitions
 	TranslationMap.Remove({ "/Script/Engine", "World" });
 	TranslationMap.Remove({ "/Script/Engine", "Blueprint" });
@@ -1240,12 +1221,12 @@ const FVniTypeDesc* FKnownAssetTypesImpl::GetPublifiedType(IVerseNativeModule& N
 
 TOptional<Verse::AssetReflection::FAssetType> FKnownAssetTypesImpl::MakeAssetType(FSolarisRuntime& Runtime, IVerseNativeModule& NativeModule, UVerseClass* VerseClass, const FVniTypeDesc* ClassDesc)
 {
-	// Make sure the package this type is declared in is either public, or the internal digest is present
+	// Make sure the package this type is declared in is either public, or its digest is present
 	const FVniPackageDesc* PackageDesc = ClassDesc->VersePackageDesc;
 	if (ensure(PackageDesc))
 	{
 		const bool bIsInternal = PackageDesc->VerseScope == ::EVerseScope::InternalAPI || VerseClass->IsEpicInternal();
-		if (!bIsInternal || Runtime.GetDigestCodeForPackage(ClassDesc->VersePackageName, EVerseDigestVariant::PublicAndEpicInternal))
+		if (!bIsInternal || Runtime.GetDigestCodeForPackage(ClassDesc->VersePackageName))
 		{
 			const FVniTypeDesc* PublifiedType = bIsInternal ? GetPublifiedType(NativeModule, VerseClass) : nullptr;
 			return FAssetType

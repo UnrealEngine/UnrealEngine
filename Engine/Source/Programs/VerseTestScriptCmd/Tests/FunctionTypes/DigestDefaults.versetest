@@ -11,7 +11,11 @@ assert_digest_generated
         snippet:
             Foo<public>(Bar:type{_(?Baz:int = 1):void}):void = {}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    expected_filtered_digest(Package := P0, Scope := ""):
+        # Verse path: /Qux
+        Foo<public>(Bar:type{_(?Baz:int = external {}):void}):void = external {}
+
+    expected_digest(Package := P0):
         # Verse path: /Qux
         Foo<public>(Bar:type{_(?Baz:int = external {}):void}):void = external {}
 }

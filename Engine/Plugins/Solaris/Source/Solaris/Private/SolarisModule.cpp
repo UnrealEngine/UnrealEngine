@@ -830,7 +830,6 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 
 	TSharedRef<FSolIdeSourceProject> ResolvedProject = Solaris_Private::ResolveIdeSourceProject(SourceProject);
 	uLang::TSRef<uLang::CSourceProject> Project = ResolvedProject->GetProject();
-	const bool bProjectRequiresInternalAPI = SourceProject->RequiresInternalAPI();
 	int NumPackagesToCompile = 0;
 	TArray<FName> SkippedPackageNames;
 #if WITH_VERSE_VM
@@ -849,8 +848,8 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 	{
 		const uLang::TSPtr<uLang::CSourcePackage>& SourcePackage = Project->_Packages[PackageIndex]._Package;
 
-		// If there's no digest try to find one.
-		FindDigestsForPackage(*SourcePackage, bProjectRequiresInternalAPI);
+		// NOTE: (yiliang.siew) Refresh the digest from the compiled package registry.
+		FindDigestsForPackage(*SourcePackage);
 
 		FName PackageName(*SourcePackage->GetName());
 		bool bNeedRebuild = true;
@@ -3428,8 +3427,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					uLang::CUTF8String("Found spurious digest file `%s` in source directory of package `%s`.", *Package._Digest->_Snippet->GetPath(), *Package.GetName()) });
 			}
 
-			// Now check if there's an in-memory digest present for this package, favoring an Epic-internal digest.
-			FindDigestsForPackage(Package, bProjectRequiresInternalAPI);
+			// Now check if there's an in-memory digest present for this package.
+			FindDigestsForPackage(Package);
 
 			// Should we run asset reflection on this package?
 			bool bEnableAssetRedirectorReflection = false;
@@ -3584,7 +3583,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 						if (!UseFingerprintsValue)
 						{
 							SolRuntime->ResetDigests(AssetPackageFName);
-							SolRuntime->AddDigestNotes(AssetPackageFName, MoveTemp(AssetManifestContext.AssetDigestNotes), EVerseDigestVariant::PublicOnly);
+							SolRuntime->AddDigestNotes(AssetPackageFName, MoveTemp(AssetManifestContext.AssetDigestNotes));
 							SolRuntime->AddManifest(AssetPackageFName, MoveTemp(AssetManifestContext.AssetManifest), MoveTemp(AssetManifestContext.DependencyPackages), MoveTemp(AssetManifestContext.ClassImports));
 						}
 					}
@@ -3635,7 +3634,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					// let the source asset package's fingerprint be generated from the snippet text exclusively
 					if(AssetPackageRole != uLang::EPackageRole::Source)
 					{
-						FindDigestsForPackage(*AssetPackage._Package, bProjectRequiresInternalAPI);
+						FindDigestsForPackage(*AssetPackage._Package);
 					}
 				}
 			}
@@ -3717,7 +3716,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 				if (AssetPackageFingerprint != LastBuildAssetPackageFingerprint)
 				{
 					SolRuntime->ResetDigests(AssetPackageFName);
-					SolRuntime->AddDigestNotes(AssetPackageFName, MoveTemp(AssetManifestContext.AssetDigestNotes), EVerseDigestVariant::PublicOnly);
+					SolRuntime->AddDigestNotes(AssetPackageFName, MoveTemp(AssetManifestContext.AssetDigestNotes));
 					SolRuntime->AddManifest(AssetPackageFName, MoveTemp(AssetManifestContext.AssetManifest), MoveTemp(AssetManifestContext.DependencyPackages), MoveTemp(AssetManifestContext.ClassImports));
 				}
 			}
@@ -3757,7 +3756,7 @@ static uLang::TArray<uLang::CUTF8String> MakeDependencyPackageArrayFromNames(con
 	return DependencyPackages;
 }
 
-void FSolarisModule::FindDigestsForPackage(uLang::CSourcePackage& Package, const bool bProjectRequiresInternalAPI) const
+void FSolarisModule::FindDigestsForPackage(uLang::CSourcePackage& Package) const
 {
 	const FName PackageName = *Package.GetName();
 	const FName PublicName(*Package.GetPublicName());
@@ -3769,32 +3768,12 @@ void FSolarisModule::FindDigestsForPackage(uLang::CSourcePackage& Package, const
 	{
 		DigestName = bIsVNIPackage ? *FString::Printf(TEXT("%s-vni"), *PublicName.ToString()) : PublicName;
 	}
-	if (!Package._PublicDigest)
+	if (TOptional<FVersionedDigestCode> DigestCode = SolRuntime->GetDigestCodeForPackage(PackageName))
 	{
-		if (TOptional<FVersionedDigestCode> PublicDigestCode = SolRuntime->GetDigestCodeForPackage(PackageName, EVerseDigestVariant::PublicOnly))
-		{
-			Package._PublicDigest.Emplace(uLang::CSourcePackage::SVersionedDigest{
-				MakeDigestSnippet(Package.GetSettings()._VersePath, PublicDigestCode->ProjectName, PublicDigestCode->Code, DigestName),
-				PublicDigestCode->EffectiveVerseVersion,
-				MakeDependencyPackageArrayFromNames(PublicDigestCode->DependencyPackageNames)});
-		}
-	}
-	if (!Package._Digest)
-	{
-		if (TOptional<FVersionedDigestCode> PublicAndEpicInternalDigestCode = SolRuntime->GetDigestCodeForPackage(PackageName, EVerseDigestVariant::PublicAndEpicInternal))
-		{
-			Package._Digest.Emplace(uLang::CSourcePackage::SVersionedDigest{
-				MakeDigestSnippet(Package.GetSettings()._VersePath, PublicAndEpicInternalDigestCode->ProjectName, PublicAndEpicInternalDigestCode->Code, DigestName),
-				PublicAndEpicInternalDigestCode->EffectiveVerseVersion,
-				MakeDependencyPackageArrayFromNames(PublicAndEpicInternalDigestCode->DependencyPackageNames)});
-		}
-	}
-	// Favour the public digest if we are an asset reflection package, which sets the `_bTreatModulesAsImplicit` flag.
-	// But only do so if we can determine that we are not an Epic "internal" user.
-	if (Package._PublicDigest.IsSet()
-		&& (!Package._Digest.IsSet() || (!bProjectRequiresInternalAPI && Package.GetSettings()._bTreatModulesAsImplicit)))
-	{
-		Package._Digest = Package._PublicDigest;
+		Package._Digest.Emplace(uLang::CSourcePackage::SVersionedDigest{
+			MakeDigestSnippet(Package.GetSettings()._VersePath, DigestCode->ProjectName, DigestCode->Code, DigestName),
+			DigestCode->EffectiveVerseVersion,
+			MakeDependencyPackageArrayFromNames(DigestCode->DependencyPackageNames)});
 	}
 }
 

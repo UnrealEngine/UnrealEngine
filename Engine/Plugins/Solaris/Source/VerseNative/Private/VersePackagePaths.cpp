@@ -45,6 +45,11 @@ FString FVersePackagePaths::GetDefaultBuiltInVerseDigestsDir(const TCHAR* Projec
 	return GetDefaultVerseDigestsDir(ProjectName) / TEXT("BuiltIn");
 }
 
+FString FVersePackagePaths::GetDefaultPrivateVerseDigestsDir(const TCHAR* ProjectName)
+{
+	return GetDefaultVerseDigestsDir(ProjectName) / TEXT("Private");
+}
+
 FString FVersePackagePaths::GetDefaultVerseDigestFilePath(const TOptional<FString> BaseName, const TCHAR* ProjectName, const FString& VersePackageName)
 {
 	// NOTE: (yiliang.siew) For built-in digests - don't have an extra intermediate folder that nests between the digests folder and the individual digest files.

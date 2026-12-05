@@ -21,12 +21,6 @@ struct VTupleType;
 struct VMutableArray;
 struct VWeakCellMap;
 
-enum class EDigestVariant : uint8
-{
-	PublicAndEpicInternal = 0,
-	PublicOnly = 1,
-};
-
 struct AUTORTFM_DISABLE FVersionedDigest
 {
 	TWriteBarrier<VArray> Code;
@@ -39,7 +33,7 @@ struct AUTORTFM_DISABLE VPackage : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	TOptional<FVersionedDigest> DigestVariants[2]; // One for each variant
+	TOptional<FVersionedDigest> Digest;
 
 	VUniqueString& GetName() const { return *Name; }
 	AUTORTFM_ENABLE VUniqueString& GetRootPath() const { return *RootPath; }

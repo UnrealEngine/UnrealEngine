@@ -1401,7 +1401,28 @@ assert_digest_generated
                 @available{MinUploadedAtFNVersion := 0}
                 ContainsTag<override>()<decides>:void = {}
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/Simulation/Tags
+
+        using {/Verse.org/Native}
+
+        @available {MinUploadedAtFNVersion := 4500}
+
+        read_tags<public> := interface<internal>:
+
+            @available {MinUploadedAtFNVersion := 0}
+
+            ContainsTag<public>()<decides>:void
+
+        has_tags<public> := interface<epic_internal>(read_tags):
+
+        some_device<public> := class<epic_internal>(read_tags):
+
+            @available {MinUploadedAtFNVersion := 0}
+
+            ContainsTag<override>()<decides>:void = external {}
+
+    expected_filtered_digest(Package := P0, Scope := ""):
         # Verse path: /Verse.org/Simulation/Tags
 
         using {/Verse.org/Native}

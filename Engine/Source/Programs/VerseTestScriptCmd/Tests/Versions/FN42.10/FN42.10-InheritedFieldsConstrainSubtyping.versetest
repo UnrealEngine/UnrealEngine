@@ -127,7 +127,10 @@ assert_digest_generated
             public_interface<public>(t:type) := interface(internal_interface(t)):
                 Data2<private>:?(t->void)=false
 
-    expected_digest(Package := P0, ?Variant := PublicOnly):
+    vpackage(User, /user@fortnite.com, ?Scope := PublicUser):
+        snippet:
+
+    expected_filtered_digest(Package := P0, Scope := /user@fortnite.com):
         # Verse path: /A
         using {/Verse.org/Native}
         public_interface<public>(t:type) := interface:
@@ -135,6 +138,18 @@ assert_digest_generated
             (/A/public_interface:)public_interface_Variance_Inherited<private>():tuple(t) = external {}
 
             (/A/public_interface:)public_interface_Variance<private>(:t):tuple() = external {}
+
+    expected_digest(Package := P0):
+        # Verse path: /A
+        using {/Verse.org/Native}
+        internal_interface(t:type) := interface:
+            (/A/internal_interface:)internal_interface_Variance<private>():tuple(t) = external {}
+            Data<private>:?t = external {}
+        public_interface<public>(t:type) := interface(internal_interface(t)):
+            @available {MinUploadedAtFNVersion := 4210}
+            (/A/public_interface:)public_interface_Variance_Inherited<private>():tuple(t) = external {}
+            (/A/public_interface:)public_interface_Variance<private>(:t):tuple() = external {}
+            Data2<private>:?type {_(:t):void} = external {}
 }
 
 # Test that @available fields only constrain variance for subtyping checks from packages that meet the @available criteria.

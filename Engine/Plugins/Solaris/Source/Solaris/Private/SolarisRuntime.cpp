@@ -67,18 +67,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogSolarisRuntime, Log, All);
  *****************************************************************************/
 
 TCHAR const* const FSolarisRuntime::DigestName = TEXT("$Digest");
-TCHAR const* const FSolarisRuntime::EpicInternalDigestName = TEXT("$EpicInternalDigest");
 TCHAR const* const FSolarisRuntime::DebugDataName = TEXT("$DebugData");
-
-TCHAR const* FSolarisRuntime::GetVariantDigestName(EVerseDigestVariant Variant)
-{
-	switch(Variant)
-	{
-	case EVerseDigestVariant::PublicOnly: return DigestName;
-	case EVerseDigestVariant::PublicAndEpicInternal: return EpicInternalDigestName;
-	default: ULANG_UNREACHABLE();
-	}
-}
 
 FSolarisRuntime::FSolarisRuntime()
 {
@@ -407,18 +396,18 @@ void FSolarisRuntime::AddEmptyPackage(FName VersePackageName)
 	CompiledPackageRegistry->AddEmptyPackage(VersePackageName);
 }
 
-void FSolarisRuntime::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
+void FSolarisRuntime::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	CompiledPackageRegistry->AddDigest(VersePackageName, DigestCode, PackageProjectName, Variant, VerseVersion, DigestDependencyPackageNames);
+	CompiledPackageRegistry->AddDigest(VersePackageName, DigestCode, PackageProjectName, VerseVersion, DigestDependencyPackageNames);
 }
 
-void FSolarisRuntime::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant)
+void FSolarisRuntime::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	CompiledPackageRegistry->AddDigestNotes(VersePackageName, DigestNotes, Variant);
+	CompiledPackageRegistry->AddDigestNotes(VersePackageName, DigestNotes);
 }
 
 void FSolarisRuntime::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencies, const TSet<FSoftObjectPath>& InClassImports)
@@ -428,9 +417,9 @@ void FSolarisRuntime::AddManifest(FName VersePackageName, const uLang::CUTF8Stri
 	CompiledPackageRegistry->AddManifest(VersePackageName, Manifest, InDependencies, InClassImports);
 }
 
-const uLang::CUTF8String* FSolarisRuntime::GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const
+const uLang::CUTF8String* FSolarisRuntime::GetDigestNotes(FName VersePackageName) const
 {
-	return CompiledPackageRegistry ? CompiledPackageRegistry->GetDigestNotes(VersePackageName, Variant) : nullptr;
+	return CompiledPackageRegistry ? CompiledPackageRegistry->GetDigestNotes(VersePackageName) : nullptr;
 }
 
 const uLang::FSolFingerprint& FSolarisRuntime::GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams)
@@ -745,10 +734,10 @@ void FSolarisRuntime::ResetManifest(FName VersePackageName)
 
 #if WITH_VERSE_COMPILER
 
-TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName VersePackageName, EVerseDigestVariant Variant) const
+TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName VersePackageName) const
 {
 #if WITH_VERSE_BPVM
-	if (UVerseDigest* DigestObject = CompiledPackageRegistry ? CompiledPackageRegistry->FindDigestObject(VersePackageName, Variant) : nullptr)
+	if (UVerseDigest* DigestObject = CompiledPackageRegistry ? CompiledPackageRegistry->FindDigestObject(VersePackageName) : nullptr)
 	{
 		if (DigestObject->DigestCode.IsEmpty())
 		{
@@ -759,39 +748,28 @@ TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName V
 		return FVersionedDigestCode{DigestObject->ProjectName, DigestObject->DigestCode, DigestObject->VerseVersion, DigestObject->DigestDependencyPackageNames };
 	}
 #else
-	// Sanity check that these can be converted simply by a cast
-	static_assert((int)EVerseDigestVariant::PublicAndEpicInternal == (int)Verse::EDigestVariant::PublicAndEpicInternal, "");
-	static_assert((int)EVerseDigestVariant::PublicOnly == (int)Verse::EDigestVariant::PublicOnly, "");
-
 	AutoRTFM::UnreachableIfClosed();
 	if (Verse::GlobalProgram)
 	{
 		Verse::VPackage* Package = Verse::GlobalProgram->LookupPackageByFName(VersePackageName);
 		if (Package)
 		{
-			const TOptional<Verse::FVersionedDigest>& DigestVariant = Package->DigestVariants[(int)Variant];
-			if (DigestVariant.IsSet())
+			const TOptional<Verse::FVersionedDigest>& Digest = Package->Digest;
+			if (Digest.IsSet())
 			{
-				const Verse::VArray* DigestCode = DigestVariant->Code.Get();
+				const Verse::VArray* DigestCode = Digest->Code.Get();
 				check(DigestCode);
 				// TODO: Pick project name based on package (UEFN project name for UEFN user packages)
 				return FVersionedDigestCode{
 					FApp::GetProjectName(),
 					TArray<uint8>(DigestCode->GetData<uint8>(), DigestCode->ByteLength()),
-					DigestVariant->EffectiveVerseVersion,
-					DigestVariant->DependencyPackageNames};
+					Digest->EffectiveVerseVersion,
+					Digest->DependencyPackageNames};
 			}
 		}
 	}
 #endif
 	return {};
-}
-
-void FSolarisRuntime::AllowCookedEpicInternalDigestForPackage(FName VersePackageName)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	CompiledPackageRegistry->AllowCookedEpicInternalDigestForPackage(VersePackageName);
 }
 
 void FSolarisRuntime::LoadCookedVersePackagesForHotReload()
@@ -840,22 +818,6 @@ void FSolarisRuntime::LoadCookedVersePackagesForHotReload()
 	// For now, just rely on the framework having been compiled on server startup and kept around.
 	check(Verse::CVarForceCompileFramework.GetValueOnAnyThread());
 #endif
-}
-
-TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName VersePackageName) const
-{
-	TOptional<FVersionedDigestCode> VersionedDigest;
-	VersionedDigest = GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicOnly);
-	if (!VersionedDigest.IsSet())
-	{
-		VersionedDigest = GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicAndEpicInternal);
-	}
-	return VersionedDigest;
-}
-
-TOptional<FVersionedDigestCode> FSolarisRuntime::GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const
-{
-	return GetDigestCodeForPackage(VersePackageName, EVerseDigestVariant::PublicAndEpicInternal);
 }
 
 // TODO: Are there meaningful differences between WITH_EDITORONLY_DATA and WITH_EDITOR definitions here?

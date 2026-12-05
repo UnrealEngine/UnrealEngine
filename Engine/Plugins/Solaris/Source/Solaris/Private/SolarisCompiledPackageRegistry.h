@@ -18,7 +18,6 @@ class UVerseClass;
 class UVerseDigest;
 class FSolarisRuntime;
 struct FPreloadAssetSet;
-enum class EVerseDigestVariant : uint8;
 enum class EVersePackageCompiled : uint8;
 
 struct FCompiledPackageRegistry : FGCObject
@@ -36,7 +35,7 @@ struct FCompiledPackageRegistry : FGCObject
 
 	// Records digests and types for uncooked packages.
 	AUTORTFM_DISABLE void SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects);
-	AUTORTFM_DISABLE void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
+	AUTORTFM_DISABLE void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
 
 	// Records fingerprint for compiled packages
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) const;
@@ -174,8 +173,8 @@ struct FCompiledPackageRegistry : FGCObject
 	AUTORTFM_DISABLE void ReleasePackage(FName VersePackageName);
 
 	// DigestNotes are generated alongside an asset manifest, stored here, and retrieved to be prepended to the generated asset digest.
-	AUTORTFM_DISABLE void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant);
-	const uLang::CUTF8String* GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const;
+	AUTORTFM_DISABLE void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes);
+	const uLang::CUTF8String* GetDigestNotes(FName VersePackageName) const;
 	void ResetDigests(FName VersePackageName);
 
 	// VHR currently relies on full (non-digest) asset manifests being saved in cooked packages, rather than regenerating them itself.
@@ -189,8 +188,7 @@ struct FCompiledPackageRegistry : FGCObject
 	AUTORTFM_DISABLE void ResetManifest(FName VersePackageName);
 
 #if WITH_VERSE_COMPILER
-	void AllowCookedEpicInternalDigestForPackage(FName VersePackageName);
-	UVerseDigest* FindDigestObject(FName VersePackageName, EVerseDigestVariant Variant) const;
+	UVerseDigest* FindDigestObject(FName VersePackageName) const;
 #endif // WITH_VERSE_COMPILER
 	void GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const;
 #if WITH_EDITORONLY_DATA
@@ -245,8 +243,8 @@ private:
 		uLang::TArray<uLang::SExportedMetadata> PackageExportedMetadataMap;
 
 		// Optional Verse source code for the digest representing this package
-		TObjectPtr<UVerseDigest> Digests[2] = {nullptr, nullptr};
-		uLang::CUTF8String DigestNotes[2];
+		TObjectPtr<UVerseDigest> Digest = nullptr;
+		uLang::CUTF8String DigestNotes;
 
 		// Fingerprint of the package when built with SBuildParams::_bGenerateDigests=true
 		uLang::FSolFingerprint DigestGenerationFingerprint;

@@ -213,7 +213,6 @@ void UVerseDigest::PostLoad()
 	// Verse Hot Reload's recompile needs this digests cooked asset manifest after asset packages have been unloaded 
 	// so pin the manifest into the compiled package registry which survives the unload
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)
-		|| Variant != EVerseDigestVariant::PublicOnly
 		|| ManifestCode.IsEmpty())
 	{
 		return;

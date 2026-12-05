@@ -534,42 +534,20 @@ void FSolarisBlueprintAssembler::GenerateDigestForPackage(uLang::CSemanticProgra
 	// just not bake it in at all and write out the digests on-demand always in `SerializeSourceProject`.
 	const TCHAR* PackageProjectName = IsEngineOrProjectPackage ? FApp::GetProjectName() : *ProjectName;
 
-	const EVersePackageType PackageType = Verse::FPackageName::GetPackageType(UTF8_TO_TCHAR(*Package._Name));
-	const bool bIncludeInternalDefinitionsInDigest = (PackageType == EVersePackageType::Assets);
-	const bool bMayHaveEpicInternalDefinitions = Package._VerseScope != uLang::EVerseScope::PublicUser;
-	const bool bMayHaveUserAccessibleDefinitions = Package._VerseScope != uLang::EVerseScope::InternalAPI;
+	// Generate the digest code
+	const uLang::CUTF8String* DigestNotes = TargetRuntime->GetDigestNotes(FName(*Package._Name));
+	uLang::CUTF8String DigestCode;
+	uLang::TArray<const uLang::CAstPackage*> DigestPackageDependencies;
+	uLang::DigestGenerator::Generate(SemanticResult, Package, uLang::DigestGenerator::EDigestGenerationMode::Unfiltered, {}, BuildContext._Diagnostics, DigestNotes, DigestCode, DigestPackageDependencies);
 
-	for (EVerseDigestVariant DigestVariant : {EVerseDigestVariant::PublicOnly, EVerseDigestVariant::PublicAndEpicInternal})
+	TArray<FName> DigestPackageDependencyNames;
+	for (const uLang::CAstPackage* DependencyPackage : DigestPackageDependencies)
 	{
-		const bool bIncludeEpicInternalDefinitionsInDigest = DigestVariant == EVerseDigestVariant::PublicAndEpicInternal;
-
-		// Don't generate public+epic_internal digests for packages that can't contain Epic-internal definitions.
-		if (bIncludeEpicInternalDefinitionsInDigest && !bMayHaveEpicInternalDefinitions)
-		{
-			continue;
-		}
-
-		// Don't generate public-only digests for packages that aren't user-visible.
-		if (!bIncludeEpicInternalDefinitionsInDigest && !bMayHaveUserAccessibleDefinitions)
-		{
-			continue;
-		}
-
-		// Generate the digest code
-		const uLang::CUTF8String* DigestNotes = TargetRuntime->GetDigestNotes(FName(*Package._Name), DigestVariant);
-		uLang::CUTF8String DigestCode;
-		uLang::TArray<const uLang::CAstPackage*> DigestPackageDependencies;
-		uLang::DigestGenerator::Generate(SemanticResult, Package, bIncludeInternalDefinitionsInDigest, bIncludeEpicInternalDefinitionsInDigest, BuildContext._Diagnostics, DigestNotes, DigestCode, DigestPackageDependencies);
-
-		TArray<FName> DigestPackageDependencyNames;
-		for (const uLang::CAstPackage* DependencyPackage : DigestPackageDependencies)
-		{
-			DigestPackageDependencyNames.Add(FULangConversionUtils::ULangStrToFName(DependencyPackage->_Name));
-		}
-
-		// And store it in the runtime
-		TargetRuntime->AddDigest(FULangConversionUtils::ULangStrToFName(*Package._Name), DigestCode, PackageProjectName, DigestVariant, Package._EffectiveVerseVersion, DigestPackageDependencyNames);
+		DigestPackageDependencyNames.Add(FULangConversionUtils::ULangStrToFName(DependencyPackage->_Name));
 	}
+
+	// And store it in the runtime
+	TargetRuntime->AddDigest(FULangConversionUtils::ULangStrToFName(*Package._Name), DigestCode, PackageProjectName, Package._EffectiveVerseVersion, DigestPackageDependencyNames);
 }
 
 void FSolarisBlueprintAssembler::TranslateExpressions_JustDigest(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult, const uLang::SBuildContext& BuildContext, const uLang::SProgramContext& ProgramContext) const

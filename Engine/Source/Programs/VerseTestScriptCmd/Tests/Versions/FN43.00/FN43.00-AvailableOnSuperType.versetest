@@ -28,7 +28,31 @@ assert_digest_generated
                     @available{MinUploadedAtFNVersion:=4300}
                     Subscribe<override>():void = {}
 
-    expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
+    expected_digest(Package := P0):
+        # Verse path: /A
+        # Module import path: /A/Module
+        Module<public> := module:
+            using {/Verse.org/Native}
+
+            test_base<public> := interface:
+
+                Ping<public>():void
+
+            test_subscribable<public>(t:type) := interface:
+
+                Subscribe<public>():void
+
+            test_listenable<public>(t:type) := interface(test_subscribable(t)):
+
+            test_event<public>(t:type) := class(@available {MinUploadedAtFNVersion := 4300} test_base, @available {MinUploadedAtFNVersion := 4300} test_listenable(t)):
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Ping<override>():void = external {}
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Subscribe<override>():void = external {}
+
+    expected_filtered_digest(Package := P0, Scope := /A):
         # Verse path: /A
         # Module import path: /A/Module
         Module<public> := module:
@@ -77,7 +101,31 @@ assert_digest_generated
                     @available{MinUploadedAtFNVersion:=4300}
                     Subscribe<override>():void = {}
 
-    expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
+    expected_digest(Package := P0):
+        # Verse path: /Verse.org/A
+        # Module import path: /Verse.org/A/Module
+        Module<public> := module:
+            using {/Verse.org/Native}
+
+            test_base<public> := interface:
+
+                Ping<public>():void
+
+            test_subscribable<public>(t:type) := interface:
+
+                Subscribe<public>():void
+
+            test_listenable<public>(t:type) := interface(@available {MinUploadedAtFNVersion := 4300} test_subscribable(t)):
+
+            test_event<public>(t:type) := class(@available {MinUploadedAtFNVersion := 4300} test_base, @available {MinUploadedAtFNVersion := 4300} test_listenable(t)):
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Ping<override>():void = external {}
+
+                @available {MinUploadedAtFNVersion := 4300}
+                Subscribe<override>():void = external {}
+
+    expected_filtered_digest(Package := P0, Scope := /Verse.org/A):
         # Verse path: /Verse.org/A
         # Module import path: /Verse.org/A/Module
         Module<public> := module:
