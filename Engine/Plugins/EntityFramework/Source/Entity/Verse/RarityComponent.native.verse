@@ -27,17 +27,14 @@ rarity_component<public><native> := class<final_super>(component):
     var<private> HasChangedFields<epic_internal><native>:logic = false
     
     @replicated("RepNotify")
-    @transient
     var RarityValue<private><native>:int = -1
     OnRep_RarityValue<private><native>():void
 
     @replicated("RepNotify")
-    @transient
     var RarityColor<private><native>:color = color{}
     OnRep_RarityColor<private><native>():void
 
     @replicated("RepNotify")
-    @transient
     var IsCustomRarity<private><native>:logic = false
     OnRep_IsCustomRarity<private><native>():void
 
