@@ -17,6 +17,8 @@
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterBagSchema.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicPlayActionEventViewCustomization.h"
+#include "SubsonicSoundContainer.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -575,6 +577,17 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemParametersPrivate
 
 namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 {
+	void ConformSoundContainerValue(const FProperty& Property, void* Value)
+	{
+		const bool bIsSoundContainer = GetStructType(&Property) == FSoundContainer::StaticStruct();
+		const FSoundContainerRules* SoundRules = Editor::PlayActionCardModel::GetConsumerWithoutAction().Rules;
+		if (bIsSoundContainer && SoundRules)
+		{
+			FSoundContainer* Sounds = static_cast<FSoundContainer*>(Value);
+			Sounds->Conform(*SoundRules);
+		}
+	}
+
 	void AppendRemovedBindings(USubsonicEventCollection& Collection, const Core::BindingUtils::FStaleBindingsMap& StaleBindings, TArray<FSubsonicRemovedBinding>& OutRemoved)
 	{
 		for (const TPair<FName, TArray<Core::BindingUtils::FStalePropertyHandle>>& Pair : StaleBindings)
@@ -864,6 +877,8 @@ namespace UE::Subsonic
 			RaiseError(TEXT("SetParameterValue"), FString::Printf(TEXT("'%s' is not a valid %s for parameter '%s'; '%s' was left over"), *Value, *TypeName, *ParameterName, ValueEnd));
 			return;
 		}
+
+		ConformSoundContainerValue(Property, EditedValue);
 
 		if (!ValidateReferencedAssetsReadable(TEXT("SetParameterValue"), Property, EditedValue, CurrentValue, ParameterName))
 		{

@@ -271,7 +271,7 @@ namespace UE::Subsonic::Editor::Test
 			Subsystem->AddAction(Collection, PlayEventName, FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
 			// A transient MetaSound has no graph to register, which MetaSound reports.
 			TestRunner->AddExpectedMessagePlain(TEXT("Registration failed for MetaSound node class"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
-			Subsystem->SetPlaySourceSound(Collection, PlayEventName, 2, NewObject<UMetaSoundSource>(GetTransientPackage()));
+			Subsystem->SetContainerSound(Collection, PlayEventName, 2, NewObject<UMetaSoundSource>(GetTransientPackage()));
 			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
 			const Core::FEventHandle EventHandle { .Collection = Collection->GetHandle(), .EventName = PlayEventName };
 			Core::FSubsonicEventActionDefinition* SoundsAction = Definition.FindMutableAction({ .Event = EventHandle, .Index = 1 });

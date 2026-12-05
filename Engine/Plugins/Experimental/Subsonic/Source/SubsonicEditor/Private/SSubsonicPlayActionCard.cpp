@@ -281,30 +281,6 @@ namespace UE::Subsonic::Editor
 			return Found;
 		}
 
-		// Reads an entry binding path, "<ContainerPath>.SoundData[N]" and what follows it: the entry's index, and the rest,
-		// such as ".SoundWave" or ".EntryData.Volume". False for any other path.
-		bool ParseEntryBindingPath(FName ContainerPath, FName Path, int32& OutEntryIndex, FString& OutRest)
-		{
-			const FString Prefix = FString::Printf(TEXT("%s.%s["), *ContainerPath.ToString(), *GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData).ToString());
-
-			const FString PathString = Path.ToString();
-			if (!PathString.StartsWith(Prefix, ESearchCase::CaseSensitive))
-			{
-				return false;
-			}
-
-			const int32 CloseIndex = PathString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Prefix.Len());
-			const FString Digits = CloseIndex == INDEX_NONE ? FString() : PathString.Mid(Prefix.Len(), CloseIndex - Prefix.Len());
-			if (Digits.IsEmpty() || !Digits.IsNumeric())
-			{
-				return false;
-			}
-
-			OutEntryIndex = FCString::Atoi(*Digits);
-			OutRest = PathString.RightChop(CloseIndex + 1);
-			return true;
-		}
-
 		// Drops the parameters the action holds for a MetaSound its sound no longer offers, for an action that holds them.
 		void RemoveStaleParameters(const FMutableCardSounds& Action)
 		{
@@ -312,15 +288,6 @@ namespace UE::Subsonic::Editor
 			{
 				Action.Consumer->RemoveStaleParameters(*Action.Action);
 			}
-		}
-
-		// Gives Action a new mode of ModeType (see PlayActionCardModel::SwitchMode), then drops the parameters no sound offers
-		// any longer, so a MetaSound cleared on the way into Selector mode takes its graph inputs, and any assets they hold,
-		// with it.
-		void SwitchToMode(const FMutableCardSounds& Action, const UScriptStruct& ModeType)
-		{
-			PlayActionCardModel::SwitchMode(Action.AsCardAction(), *Action.Sounds, ModeType);
-			RemoveStaleParameters(Action);
 		}
 
 		// The binding path of the knob's value in the context's action; None while it has no card.
@@ -368,7 +335,7 @@ namespace UE::Subsonic::Editor
 			// it stays at its default while the wave can be any wave.
 			int32 EntryIndex = INDEX_NONE;
 			FString Rest;
-			return !ParseEntryBindingPath(Action->Consumer.ContainerPath, BindingPath, EntryIndex, Rest)
+			return !PlayActionCardModel::ParseEntryBindingPath(Action->Consumer.ContainerPath, BindingPath, EntryIndex, Rest)
 				|| !Rest.StartsWith(FString(TEXT(".")) + GET_MEMBER_NAME_STRING_CHECKED(FSoundContainerEntry, EntryData), ESearchCase::CaseSensitive)
 				|| Action->Action->GetBoundParameterForProperty(SoundContainer::MakeWavePropertyPath(Action->Consumer.ContainerPath, EntryIndex)).IsNone();
 		}
@@ -647,7 +614,7 @@ namespace UE::Subsonic::Editor
 			FScopedActionEdit Edit(Context, Description, EActionEventViewMutation::Structural);
 			if (const FMutableCardSounds MutableAction = FindMutableCardSounds(Edit, Context))
 			{
-				MutableAction.Action->RemovePropertyBinding(BindingPath);
+				EventCollectionEdits::UnbindActionProperty(*MutableAction.Action, BindingPath);
 			}
 		}
 
@@ -698,7 +665,7 @@ namespace UE::Subsonic::Editor
 			FScopedActionEdit Edit(Context, Description, EActionEventViewMutation::Value);
 			if (const FMutableCardSounds MutableAction = FindMutableCardSounds(Edit, Context))
 			{
-				MutableAction.Action->RemovePropertyBinding(BindingPath);
+				EventCollectionEdits::UnbindActionProperty(*MutableAction.Action, BindingPath);
 			}
 		}
 
@@ -1144,7 +1111,7 @@ namespace UE::Subsonic::Editor
 		const bool bIsContainer = BindingPath == ContainerPath;
 		int32 EntryIndex = INDEX_NONE;
 		FString Rest;
-		const bool bIsWave = !bIsContainer && PlayActionCardPrivate::ParseEntryBindingPath(ContainerPath, BindingPath, EntryIndex, Rest)
+		const bool bIsWave = !bIsContainer && PlayActionCardModel::ParseEntryBindingPath(ContainerPath, BindingPath, EntryIndex, Rest)
 			&& BindingPath == SoundContainer::MakeWavePropertyPath(ContainerPath, EntryIndex);
 		const TArray<FName> ReplacedPaths = bIsContainer ? SoundContainer::FindBindingsInContainer(*Action->Action, ContainerPath)
 			: bIsWave ? SoundContainer::FindEntryValueBindings(*Action->Action, ContainerPath, EntryIndex)
@@ -1309,29 +1276,14 @@ namespace UE::Subsonic::Editor
 
 	void SSubsonicPlayActionCard::AddWaves(const FActionEventViewContext& Context, TConstArrayView<USoundWave*> Waves)
 	{
-		using namespace PlayActionCardModel;
-
 		// A selector made from a bound Sound would keep the binding on its first entry, where the card no longer shows it.
 		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
-		if (!Action || PlayActionCardModel::IsContainerBound(*Action) || (!Action->Sounds.IsMode<FSoundContainerMode_Selector>() && IsSoundBound(*Action)))
+		if (!Action || PlayActionCardModel::IsContainerBound(*Action) || (!Action->Sounds.IsMode<FSoundContainerMode_Selector>() && PlayActionCardModel::IsSoundBound(*Action)))
 		{
 			return;
 		}
 
-		TArray<USoundWave*> NewWaves;
-		for (USoundWave* Wave : Waves)
-		{
-			// By the loaded object too, which a redirect from a renamed asset leads to where the stored path does not.
-			const bool bIsHeld = Algo::AnyOf(Action->Sounds.SoundData, [Wave](const FSoundContainerEntry& Entry)
-			{
-				return Entry.SoundWave.Get() == Wave || Entry.SoundWave.ToSoftObjectPath() == FSoftObjectPath(Wave);
-			});
-			if (ResolveSoundKind(Wave) == ESoundKind::Wave && !bIsHeld && !NewWaves.Contains(Wave))
-			{
-				NewWaves.Add(Wave);
-			}
-		}
-
+		const TArray<USoundWave*> NewWaves = PlayActionCardModel::FindNewWaves(*Action, Waves);
 		if (NewWaves.IsEmpty() && Action->Sounds.IsMode<FSoundContainerMode_Selector>())
 		{
 			return;
@@ -1340,41 +1292,7 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("AddWavesTransaction", "Add Waves"), EActionEventViewMutation::Structural);
 		if (const PlayActionCardPrivate::FMutableCardSounds MutableAction = PlayActionCardPrivate::FindMutableCardSounds(Edit, Context))
 		{
-			const UScriptStruct* SelectorType = MutableAction.Sounds->IsMode<FSoundContainerMode_Selector>()
-				? MutableAction.Sounds->Mode.GetScriptStruct()
-				: FSoundContainerMode_Random::StaticStruct();
-			PlayActionCardPrivate::SwitchToMode(MutableAction, *SelectorType);
-
-			// An empty entry, which no play picks, takes a new wave before any is appended, keeping its values and any binding
-			// on them, as Sound mode's empty entry a knob was bound on does. One whose wave a binding supplies keeps it.
-			TArray<FSoundContainerEntry>& Entries = MutableAction.Sounds->SoundData;
-			const auto IsOpenEntry = [&MutableAction, &Entries](int32 Index)
-			{
-				return Entries[Index].SoundWave.IsNull() && FindBoundParameter(MutableAction.AsCardAction(), SoundContainer::MakeWavePropertyPath(MutableAction.Consumer->ContainerPath, Index)).IsNone();
-			};
-			int32 NextOpen = 0;
-			for (USoundWave* Wave : NewWaves)
-			{
-				while (NextOpen < Entries.Num() && !IsOpenEntry(NextOpen))
-				{
-					++NextOpen;
-				}
-
-				// An empty entry's values stay where they were on its knobs, which spanned the default limit with no wave.
-				if (NextOpen < Entries.Num())
-				{
-					Entries[NextOpen].SoundWave = Wave;
-					ScaleEntryTimeValues(MutableAction.AsCardAction(), *MutableAction.Sounds, NextOpen, GetWaveTimeLimit(nullptr), Wave->Duration);
-					++NextOpen;
-				}
-				else
-				{
-					Entries.AddDefaulted_GetRef().SoundWave = Wave;
-				}
-			}
-
-			// Each new entry takes the playback values the action reads.
-			MutableAction.Sounds->Conform(*MutableAction.Consumer->Rules);
+			PlayActionCardModel::AddWaves(*MutableAction.Action, *MutableAction.ActionStruct, NewWaves);
 		}
 	}
 
@@ -1456,45 +1374,7 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("RemoveWaveTransaction", "Remove Wave"), EActionEventViewMutation::Structural);
 		if (const PlayActionCardPrivate::FMutableCardSounds MutableAction = PlayActionCardPrivate::FindMutableCardSounds(Edit, Context))
 		{
-			// A binding names its entry by index, so the removed entry's bindings go with it and each later entry's move down
-			// with it, in index order, so a move never lands on a binding still to move.
-			struct FEntryBinding
-			{
-				FName Parameter;
-				FName Path;
-				int32 EntryIndex = INDEX_NONE;
-				FString Rest;
-			};
-
-			TArray<FEntryBinding> EntryBindings;
-			for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : MutableAction.Action->GetBindings())
-			{
-				for (const FName& Path : Binding.Value.Properties)
-				{
-					FEntryBinding EntryBinding{ .Parameter = Binding.Key, .Path = Path };
-					if (PlayActionCardPrivate::ParseEntryBindingPath(MutableAction.Consumer->ContainerPath, Path, EntryBinding.EntryIndex, EntryBinding.Rest) && EntryBinding.EntryIndex >= Index)
-					{
-						EntryBindings.Add(MoveTemp(EntryBinding));
-					}
-				}
-			}
-
-			EntryBindings.Sort([](const FEntryBinding& A, const FEntryBinding& B)
-			{
-				return A.EntryIndex < B.EntryIndex;
-			});
-
-			for (const FEntryBinding& EntryBinding : EntryBindings)
-			{
-				MutableAction.Action->RemovePropertyBinding(EntryBinding.Path);
-				if (EntryBinding.EntryIndex > Index)
-				{
-					const FString MovedPath = SoundContainer::MakeEntryPropertyPath(MutableAction.Consumer->ContainerPath, EntryBinding.EntryIndex - 1).ToString() + EntryBinding.Rest;
-					MutableAction.Action->AddPropertyBinding(EntryBinding.Parameter, FName(*MovedPath));
-				}
-			}
-
-			MutableAction.Sounds->SoundData.RemoveAt(Index);
+			PlayActionCardModel::RemoveWave(*MutableAction.Action, *MutableAction.ActionStruct, Index);
 		}
 	}
 
@@ -1686,7 +1566,7 @@ namespace UE::Subsonic::Editor
 			bIsRuleChange ? EActionEventViewMutation::Value : EActionEventViewMutation::Structural);
 		if (const PlayActionCardPrivate::FMutableCardSounds MutableAction = PlayActionCardPrivate::FindMutableCardSounds(Edit, Context))
 		{
-			PlayActionCardPrivate::SwitchToMode(MutableAction, ModeType);
+			PlayActionCardModel::SwitchSoundMode(*MutableAction.Action, *MutableAction.ActionStruct, ModeType);
 		}
 	}
 

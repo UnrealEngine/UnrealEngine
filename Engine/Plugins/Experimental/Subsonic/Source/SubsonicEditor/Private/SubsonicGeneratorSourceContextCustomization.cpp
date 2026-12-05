@@ -26,6 +26,7 @@
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSoundContainer.h"
+#include "SubsonicSourceParameterEdits.h"
 #include "SubsonicSourceParameterRows.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -404,7 +405,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		return SNew(SGeneratorSourceParameterMenu)
-			.GroupedCandidates(SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Views[0].Store->GetAvailableParameters(Views[0].Sound)))
+			.GroupedCandidates(SourceParameterEdits::GetCandidates(*Views[0].Store, { .bIsContextStore = true, .Sound = Views[0].Sound }, SourceParameterRows::GetHiddenParameterNames(StructPropertyHandle)))
 			.OnParameterSelected(SGeneratorSourceParameterMenu::FOnParameterSelected::CreateSP(
 				this, &FGeneratorSourceContextCustomization::OnSetParameter));
 	}
@@ -696,37 +697,9 @@ namespace UE::Subsonic::Editor
 		bool bAdded = false;
 		for (const FContextView& View : GetContextViews())
 		{
-			// Locate the candidate within this instance's available set (metadata + descriptor).
-			const TMap<FName, TArray<FAvailableSourceParameter>> Available = View.Store->GetAvailableParameters(View.Sound);
-			const FAvailableSourceParameter* Found = nullptr;
-			for (const TPair<FName, TArray<FAvailableSourceParameter>>& Pair : Available)
-			{
-				for (const FAvailableSourceParameter& Entry : Pair.Value)
-				{
-					if (Entry.Info.ParameterName == ParamName)
-					{
-						Found = &Entry;
-						break;
-					}
-				}
-				if (Found)
-				{
-					break;
-				}
-			}
-			if (!Found)
-			{
-				continue;
-			}
-
-			// Snapshot the default: prefer the resolved live default, fall back to the candidate's InitValue.
-			FAudioParameter DefaultValue;
-			if (!FGeneratorSourceParameterStore::ResolveDefaultValue(View.Sound, ParamName, DefaultValue))
-			{
-				DefaultValue = Found->InitValue;
-			}
-
-			bAdded |= View.Store->AddParameter(ParamName, Found->Info, Found->BagDesc, DefaultValue);
+			// The candidate, at the sound's resolved default where there is one.
+			const SourceParameterEdits::FStoreSound StoreSound { .bIsContextStore = true, .Sound = View.Sound };
+			bAdded |= SourceParameterEdits::SetParameter(*View.Store, StoreSound, ParamName);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -749,7 +722,7 @@ namespace UE::Subsonic::Editor
 		bool bRemoved = false;
 		for (const FContextView& View : GetContextViews())
 		{
-			bRemoved |= View.Store->RemoveParameter(SanitizedBagName);
+			bRemoved |= SourceParameterEdits::RemoveParameter(*View.Store, SanitizedBagName);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);

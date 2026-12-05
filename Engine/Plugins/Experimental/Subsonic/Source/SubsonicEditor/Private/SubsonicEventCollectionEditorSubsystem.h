@@ -11,10 +11,12 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "SubsonicEventCollectionEditorSubsystem.generated.h"
 
 class UScriptStruct;
+class USoundControlBusMix;
 class USoundWave;
 
 namespace UE::Subsonic
@@ -164,6 +166,10 @@ namespace UE::Subsonic
 		/** The audio objects the action addresses, such as the Source a Play Source plays on. */
 		UPROPERTY(meta = (PythonReadOnly))
 		TArray<FSubsonicAudioHandleSlotDescription> AudioHandles;
+
+		/** An Activate Mix's instanced mix (see GetInstancedMix): its editable properties, such as MixStages, exported as text. Empty for any other action. */
+		UPROPERTY(meta = (PythonReadOnly))
+		TMap<FName, FString> InstancedMixProperties;
 	};
 
 	USTRUCT(meta = (PythonType))
@@ -252,6 +258,18 @@ namespace UE::Subsonic
 		/** Local and inherited events, sorted by name. */
 		UPROPERTY(meta = (PythonReadOnly))
 		TArray<FSubsonicEventDescription> Events;
+
+		/** The event the Content Browser's play button plays, or None (see SetBrowserPreviewEvent). */
+		UPROPERTY(meta = (PythonReadOnly))
+		FName BrowserPreviewEvent;
+
+		/** Whether the Content Browser preview stops by itself after BrowserPreviewTimeout seconds. */
+		UPROPERTY(meta = (PythonReadOnly))
+		bool bBrowserPreviewTimeoutEnabled = false;
+
+		/** How long the Content Browser preview plays while bBrowserPreviewTimeoutEnabled is set; zero never stops it. */
+		UPROPERTY(meta = (PythonReadOnly))
+		float BrowserPreviewTimeout = 0.0f;
 	};
 
 	/** How serious a validation finding is. */
@@ -290,6 +308,30 @@ namespace UE::Subsonic
 		/** Names the check that made the finding, such as "StaleBinding", so a script can filter without matching messages. */
 		UPROPERTY(meta = (PythonReadOnly))
 		FName ProducerId;
+	};
+
+	/** A parameter a source parameter store can set: one of the sound's inputs or a built-in, not set yet. */
+	USTRUCT(meta = (PythonType))
+	struct FSubsonicSourceParameterCandidate
+	{
+		GENERATED_BODY()
+
+		UPROPERTY(meta = (PythonReadOnly))
+		FName Name;
+
+		/** The menu group it is listed under, such as Default for a built-in. */
+		UPROPERTY(meta = (PythonReadOnly))
+		FName Group;
+
+		UPROPERTY(meta = (PythonReadOnly))
+		EPropertyBagPropertyType Type = EPropertyBagPropertyType::None;
+
+		UPROPERTY(meta = (PythonReadOnly))
+		EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+
+		/** The path of the class an object type holds. Empty for other types. */
+		UPROPERTY(meta = (PythonReadOnly))
+		FString TypeObject;
 	};
 
 	/**
@@ -348,7 +390,8 @@ namespace UE::Subsonic
 
 		/**
 		 * Returns a copy of an action of a local or inherited event, including its bindings. An instanced object it holds, such
-		 * as an instanced mix, is the collection's own, not a copy; change it through SetAction, which copies it.
+		 * as an instanced mix, is the collection's own, not a copy; change it through SetAction, which copies it, or edit an
+		 * instanced mix through GetInstancedMix.
 		 */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		FInstancedStruct GetAction(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex);
@@ -360,7 +403,8 @@ namespace UE::Subsonic
 		/**
 		 * Sets one property of an action of a local event from text, in the format DescribeEventCollection exports. PropertyPath is
 		 * dot-qualified and may index arrays, as in "MaxCount" or "Context.Sounds.SoundData[0].EntryData.Volume".
-		 * To change which sound a Play Source plays, use SetPlaySourceSound; to change the audio object, SetActionAudioHandle.
+		 * To change which sound a Play Source or a Play Sound plays, use SetContainerSound and the other Sound functions; to
+		 * change the audio object, SetActionAudioHandle.
 		 * A path a binding supplies is refused, as is an entry's playback value while a binding supplies the entry's wave, which
 		 * holds the entry's values at their defaults.
 		 */
@@ -379,10 +423,6 @@ namespace UE::Subsonic
 		/** Returns the names of the collection's audio objects of HandleType, its own and inherited ones, so actions can share them. */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		TArray<FName> GetAudioHandleNames(USubsonicEventCollection* Collection, UScriptStruct* HandleType);
-
-		/** Makes Sound, a Sound Wave or a MetaSound, the one sound a Play Source action plays, as dropping it on the action does. Null clears it. */
-		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
-		void SetPlaySourceSound(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, USoundWave* Sound);
 
 		/** Moves an action so it ends up at TargetIndex in TargetEventName, a local event that may be the one it is in. */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
@@ -566,5 +606,200 @@ namespace UE::Subsonic
 		 */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		void RenameAudioHandle(USubsonicEventCollection* Collection, UScriptStruct* HandleType, FName OldName, const FString& NewName);
+
+		// Sound and mixes
+
+		/**
+		 * Makes Sound, a Sound Wave or a MetaSound, the one sound of a Play Source or a Play Sound in Sound mode. Null clears
+		 * it. Refused while a binding supplies the sound or the whole container.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetContainerSound(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, USoundWave* Sound);
+
+		/**
+		 * Returns the selector rules SetContainerSoundMode takes, such as Random and Shuffle. Sound mode isn't one;
+		 * SetContainerSound sets it.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		TArray<UScriptStruct*> GetContainerSoundModes();
+
+		/**
+		 * Switches the sounds of a Play Source or a Play Sound to Mode, a selector rule of GetContainerSoundModes. A selector
+		 * keeps a Sound Wave and drops a MetaSound. Each entry
+		 * keeps its playback values. Refused while a binding supplies the whole container, or, from Sound mode, its sound.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetContainerSoundMode(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, UScriptStruct* Mode);
+
+		/**
+		 * Adds Sound Waves to the selector of a Play Source or a Play Sound. A Sound mode action becomes a Random selector that
+		 * keeps its wave. Waves it holds already are skipped. Refused while a binding
+		 * supplies the whole container, or Sound mode's sound.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void AddContainerSounds(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, const TArray<USoundWave*>& Sounds);
+
+		/**
+		 * Removes the wave at SoundIndex from the selector of a Play Source or a Play Sound.
+		 * The wave's bindings go with it, and bindings on later waves move with them. Refused while a binding supplies the
+		 * whole container.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void RemoveContainerSound(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, int32 SoundIndex);
+
+		/**
+		 * Returns the instanced mix an Activate Mix action of a local event owns, to edit its stages through its properties, so
+		 * the collection must be writable. Edit it inside a transaction and through set_editor_property, which calls Modify on
+		 * it, so the edit can be undone.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		USoundControlBusMix* GetInstancedMix(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex);
+
+		/**
+		 * Switches an Activate Mix or a Deactivate Mix between an asset mix and an instanced mix. An Activate's new instanced
+		 * mix starts as a copy of the asset it replaces, and switching back drops its stages. A Deactivate keeps the instanced
+		 * mix name it has, or takes the collection's only one. An action left without a name stays unnamed; name it with
+		 * SetActionAudioHandle.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetMixInstanced(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, bool bInstanced);
+
+		/** Replaces the Duration, Retrigger and stages of an Activate Mix's instanced mix with Asset's. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void CopyInstancedMixFromAsset(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, USoundControlBusMix* Asset);
+
+		/**
+		 * Saves a copy of an Activate Mix's instanced mix as a new Control Bus Mix asset at PackagePath/AssetName and returns
+		 * it. The action keeps its instanced mix. Refused for an existing asset or a folder the
+		 * user can't write.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		USoundControlBusMix* SaveInstancedMixAsAsset(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, const FString& PackagePath, const FString& AssetName);
+
+		// Source parameters
+
+		/**
+		 * Returns the parameters a source parameter store can set: the inputs of the sound it plays,
+		 * such as a MetaSound's, and the built-ins, less those it sets already and those its action hides. StorePath names the
+		 * store on the action of a local or inherited event, as SetActionProperty paths do, such as "Context.SourceParameters".
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		TArray<FSubsonicSourceParameterCandidate> GetSourceParameterCandidates(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName StorePath);
+
+		/** Returns the names of the parameters a source parameter store sets, unsanitized. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		TArray<FName> GetSourceParameterNames(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName StorePath);
+
+		/**
+		 * Sets ParameterName, one of GetSourceParameterCandidates, on a source parameter store at its default value.
+		 * SetActionProperty sets its value at "<StorePath>.Parameters.<bag name>", the name sanitized as a property name.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetSourceParameter(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName StorePath, FName ParameterName);
+
+		/**
+		 * Adds a custom parameter to a source parameter store outside a sound context, such as Set Parameters'. Type is Bool,
+		 * Int32, Float or String, or Object with TypeObject a class the store supports; ContainerType is None or Array. Refused
+		 * for a context store, and for a built-in name, a hidden one or one the store sets already.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void AddCustomSourceParameter(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName StorePath, FName ParameterName, EPropertyBagPropertyType Type, UObject* TypeObject = nullptr, EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None);
+
+		/** Removes a parameter a source parameter store sets. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void RemoveSourceParameter(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName StorePath, FName ParameterName);
+
+		// Audition
+
+		/**
+		 * Starts the audition of the Event Collection Editor open on Collection, firing each public event, local or inherited,
+		 * whose auto-audition is on. A running audition keeps running. Raises when no
+		 * editor is open for it, and when the editor's preview scene has no audio device. The other Audition functions act on
+		 * the audition of the collection last passed here.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void StartAudition(USubsonicEventCollection* Collection);
+
+		/**
+		 * Stops the audition StartAudition started, if it runs, and forgets it:
+		 * the other Audition functions then raise until StartAudition is called again.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void StopAudition();
+
+		/** Returns whether the audition StartAudition started runs in its editor. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		bool IsAuditioning();
+
+		/**
+		 * Fires EventName in the audition, starting it without its auto-audition events when the editor stopped it; after
+		 * StopAudition, call StartAudition first. Raises when the auditioned collection has no public event of that name, and
+		 * when its editor was closed.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void FireAuditionEvent(FName EventName);
+
+		/**
+		 * Overrides a public collection parameter, the collection's own or inherited, for the events the running audition fires
+		 * after. The parameter must be a single float or double; Value is a float either way. Raises when no audition runs, when
+		 * no level holds Name as a public parameter, for another type or an array, and for a non-finite Value.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetAuditionFloatParameter(FName Name, float Value);
+
+		/** As SetAuditionFloatParameter, for a single int32 or int64 parameter; Value is an int32 either way. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetAuditionIntParameter(FName Name, int32 Value);
+
+		/** As SetAuditionFloatParameter, for a single bool parameter. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetAuditionBoolParameter(FName Name, bool bValue);
+
+		/**
+		 * As SetAuditionFloatParameter, for a single parameter of any type, from text in the format SetParameterValue imports,
+		 * such as an object's path or a sound container's export text.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetAuditionParameter(FName Name, const FString& ValueText);
+
+		/** Drops the audition's override of Name, so the collection's value applies again to the events fired after. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void ClearAuditionParameter(FName Name);
+
+		/** Drops every override the audition holds. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void ClearAuditionParameters();
+
+		/**
+		 * Sets whether a public event, local or inherited, fires when an audition of Collection starts. Transient editor state:
+		 * a save doesn't clear it, but it isn't written to the asset, so a reload loses it.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetEventAutoAudition(USubsonicEventCollection* Collection, FName EventName, bool bAutoAudition);
+
+		/** Returns whether an event fires when an audition of Collection starts. Always false for a private event. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		bool GetEventAutoAudition(USubsonicEventCollection* Collection, FName EventName);
+
+		// Content Browser preview
+
+		/**
+		 * Sets the event the Content Browser's play button plays: a public event, local or inherited, or None to hide the
+		 * button. Saved with the collection; USubsonicEditorSubsystem's
+		 * PlayEventCollectionPreview plays it.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetBrowserPreviewEvent(USubsonicEventCollection* Collection, FName EventName);
+
+		/**
+		 * Sets whether the Content Browser preview stops by itself after Seconds; without it the preview plays until stopped.
+		 * Seconds must be zero or more; zero never stops it.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void SetBrowserPreviewTimeout(USubsonicEventCollection* Collection, bool bEnableTimeout, float Seconds = 0.0f);
+
+	private:
+		// The collection StartAudition last started, whose open editor the other audition functions drive.
+		TWeakObjectPtr<USubsonicEventCollection> AuditionedCollection;
 	};
 } // namespace UE::Subsonic

@@ -17,6 +17,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicSourceParameterEdits.h"
 #include "SubsonicSourceParameterRows.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -35,14 +36,6 @@ namespace UE::Subsonic::Editor
 {
 	namespace StoreCustomizationPrivate
 	{
-		static const EPropertyBagPropertyType CustomScalarTypes[] =
-		{
-			EPropertyBagPropertyType::Float,
-			EPropertyBagPropertyType::Int32,
-			EPropertyBagPropertyType::Bool,
-			EPropertyBagPropertyType::String
-		};
-
 		static FText CustomTypeLabel(EPropertyBagPropertyType Type)
 		{
 			using namespace Metasound;
@@ -158,7 +151,7 @@ namespace UE::Subsonic::Editor
 			State->TypeOptions.Add(MoveTemp(Option));
 		};
 
-		for (const EPropertyBagPropertyType ScalarType : CustomScalarTypes)
+		for (const EPropertyBagPropertyType ScalarType : SourceParameterEdits::GetCustomScalarTypes())
 		{
 			FCustomTypeChoice Choice;
 			Choice.DisplayName = CustomTypeLabel(ScalarType);
@@ -231,7 +224,7 @@ namespace UE::Subsonic::Editor
 
 		const FGeneratorSourceParameterStore* Store = static_cast<FGeneratorSourceParameterStore*>(RawPtr);
 		return SNew(SGeneratorSourceParameterMenu)
-			.GroupedCandidates(SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Store->GetBuiltInAvailableParameters()))
+			.GroupedCandidates(SourceParameterEdits::GetCandidates(*Store, SourceParameterEdits::FStoreSound(), SourceParameterRows::GetHiddenParameterNames(StructPropertyHandle)))
 			.OnParameterSelected(SGeneratorSourceParameterMenu::FOnParameterSelected::CreateSP(
 				this, &FSubsonicGeneratorSourceParameterStoreCustomization::OnSetParameter));
 	}
@@ -431,53 +424,16 @@ namespace UE::Subsonic::Editor
 			return FText::GetEmpty();
 		}
 
-		const FString Trimmed = TrimmedParameterString(CustomState->PendingName);
-		if (Trimmed.IsEmpty())
-		{
-			return FText::GetEmpty();
-		}
-
-		// FName folds "None" to NAME_None, which every downstream guard reads as "no name supplied", so the
-		// add would refuse it with no visible reason.
-		const FName ParamName(*Trimmed);
-		if (ParamName.IsNone())
-		{
-			return FText::Format(
-				LOCTEXT("CustomNameReserved", "'{0}' is a reserved name and cannot be used for a parameter."),
-				FText::FromString(Trimmed));
-		}
-
-		// A name the owning property withholds is off-limits to the free-form flow as well. Filtering only
-		// the candidate menu would leave "HiddenSourceParameters" advisory: the same parameter could be
-		// authored by hand and would reach the sound identically at runtime.
-		if (CustomState->HiddenNames.Contains(ParamName))
-		{
-			return FText::Format(
-				LOCTEXT("CustomNameHidden", "'{0}' is not available on this action."),
-				FText::FromName(ParamName));
-		}
-
-		// Built-ins carry group, sort-order, and description metadata the free-form flow cannot supply, so
-		// authoring one by hand would produce a mis-grouped duplicate of a parameter the list already offers.
-		if (FGeneratorSourceParameterStore::IsBuiltInParameterName(ParamName))
-		{
-			return FText::Format(
-				LOCTEXT("CustomNameBuiltIn", "'{0}' is a built-in parameter. Add it from the parameter list instead."),
-				FText::FromName(ParamName));
-		}
-
-		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(ParamName);
-
+		// Every selected store must take the name.
 		TArray<const void*> RawData;
 		StructPropertyHandle->AccessRawData(RawData);
 		for (const void* RawPtr : RawData)
 		{
 			const FGeneratorSourceParameterStore* Store = static_cast<const FGeneratorSourceParameterStore*>(RawPtr);
-			if (Store && Store->FindParameterInfo(SanitizedName) != nullptr)
+			const FText Error = Store ? SourceParameterEdits::GetCustomParameterNameError(*Store, CustomState->PendingName.ToString(), CustomState->HiddenNames) : FText::GetEmpty();
+			if (!Error.IsEmpty())
 			{
-				return FText::Format(
-					LOCTEXT("CustomNameInUse", "'{0}' is already set. Remove it first to change its type."),
-					FText::FromName(ParamName));
+				return Error;
 			}
 		}
 
@@ -523,7 +479,7 @@ namespace UE::Subsonic::Editor
 		{
 			if (FGeneratorSourceParameterStore* Store = static_cast<FGeneratorSourceParameterStore*>(RawPtr))
 			{
-				bAdded |= Store->AddCustomParameter(ParamName, CustomState->SelectedChoice.Type, Container, ValueTypeObject, ObjectDataType);
+				bAdded |= SourceParameterEdits::AddCustomParameter(*Store, ParamName, CustomState->SelectedChoice.Type, Container, ValueTypeObject, ObjectDataType);
 			}
 		}
 
@@ -559,28 +515,8 @@ namespace UE::Subsonic::Editor
 				continue;
 			}
 
-			const TMap<FName, TArray<FAvailableSourceParameter>> Available = Store->GetBuiltInAvailableParameters();
-			auto FindParam = [&Available](FName ParamName) -> const FAvailableSourceParameter*
-			{
-				for (const TPair<FName, TArray<FAvailableSourceParameter>>& Pair : Available)
-				{
-					auto MatchesName = [&ParamName](const FAvailableSourceParameter& Entry)
-					{
-						return Entry.Info.ParameterName == ParamName;
-					};
-					if (const FAvailableSourceParameter* Found = Pair.Value.FindByPredicate(MatchesName))
-					{
-						return Found;
-					}
-				}
-
-				return nullptr;
-			};
-
-			if (const FAvailableSourceParameter* Found = FindParam(ParamName))
-			{
-				bAdded |= Store->AddParameter(ParamName, Found->Info, Found->BagDesc, Found->InitValue);
-			}
+			// A bare store, which offers the built-ins alone.
+			bAdded |= SourceParameterEdits::SetParameter(*Store, SourceParameterEdits::FStoreSound(), ParamName);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -607,7 +543,7 @@ namespace UE::Subsonic::Editor
 		{
 			if (FGeneratorSourceParameterStore* Store = static_cast<FGeneratorSourceParameterStore*>(RawPtr))
 			{
-				bRemoved |= Store->RemoveParameter(SanitizedBagName);
+				bRemoved |= SourceParameterEdits::RemoveParameter(*Store, SanitizedBagName);
 			}
 		}
 

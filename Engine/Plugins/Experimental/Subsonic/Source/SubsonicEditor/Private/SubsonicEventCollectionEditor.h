@@ -153,6 +153,25 @@ namespace UE::Subsonic
 			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged) override;
 
+			// Audition
+
+			// Starts the audition, firing the auto-audition events, unless one runs.
+			void StartAudition();
+
+			void StopAudition();
+
+			bool IsAuditioning() const;
+
+			// Fires the event, starting the audition without auto-audition events when none runs.
+			void ExecutePreviewEvent(const Core::FEventHandle& EventHandle);
+
+			// The running audition's executor, or null.
+			USubsonicEventCollectionExecutor* GetAuditionExecutor() const;
+
+			// Sends a local action's authored values to the running audition, through the hook its consumer registration
+			// names (see FSoundContainerConsumer::PushAuditionValues).
+			void PushActionParametersToAudition(const Core::FActionHandle& ActionHandle);
+
 		private:
 			void TransactEvent(const Core::FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
 			void TransactEventCollection(FText Description, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc) const;
@@ -378,11 +397,6 @@ namespace UE::Subsonic
 			// transaction, so everything it touches lands in the same undo entry.
 			void HandleActionEventViewMutated(const Core::FActionHandle& ActionHandle, EActionEventViewMutation Mutation);
 
-			// Sends a local action's authored values to the running audition, through the hook its consumer registration
-			// names (see FSoundContainerConsumer::PushAuditionValues): Play Source's shared values to whatever its source
-			// plays and a sound's own values only while the source plays that sound, and Play Sound's to the
-			// sound its handle names while it plays one of the action's waves.
-			void PushActionParametersToAudition(const Core::FActionHandle& ActionHandle);
 
 			// Runs the edited local action's OnPostEditChange, rebuilding its rows when the action asks.
 			void NotifyActionEdited(const Core::FActionHandle& ActionHandle, bool bIsInteractive);
@@ -444,8 +458,6 @@ namespace UE::Subsonic
 
 			// The Preview Event drop-down's menu, after the separator past the auto-audition drop-down.
 			TSharedRef<SWidget> BuildPreviewEventMenu();
-
-			void ExecutePreviewEvent(const Core::FEventHandle& EventHandle);
 
 			void InitBindings();
 
@@ -542,8 +554,6 @@ namespace UE::Subsonic
 			bool IsEventPromotionBlocked(FName EventName) const;
 
 			void RestartAudition(bool bAutoEventsEnabled = true);
-			void StartAudition();
-			void StopAudition();
 			void ToggleAudition();
 
 			// Called before a parameter binding is added, changed or removed. While an audition is running, asks

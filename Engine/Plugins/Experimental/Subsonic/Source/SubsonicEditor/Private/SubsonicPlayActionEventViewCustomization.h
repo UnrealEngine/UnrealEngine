@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Math/Vector2D.h"
@@ -432,6 +433,26 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// to Wave's length from its old wave's, or from the knobs' default span for an entry with none (see
 	// ScaleEntryTimeValues). Action is the card action of Sounds, whose bindings keep the values they drive.
 	void WriteEntryWave(const FCardAction& Action, FSoundContainer& Sounds, int32 Index, USoundWave* Wave);
+
+	// Reads an entry binding path, "<ContainerPath>.SoundData[N]" and what follows it: the entry's index, and the rest,
+	// such as ".SoundWave" or ".EntryData.Volume". False for any other path.
+	bool ParseEntryBindingPath(FName ContainerPath, FName Path, int32& OutEntryIndex, FString& OutRest);
+
+	// The plain waves among Waves that Action's entries do not hold yet, in order and without repeats. Matches a held wave
+	// by its loaded object too, which a redirect from a renamed asset leads to where the stored path does not.
+	TArray<USoundWave*> FindNewWaves(const FCardAction& Action, TConstArrayView<USoundWave*> Waves);
+
+	// Adds NewWaves (see FindNewWaves) to Action's sounds: a selector keeps its rule, another mode becomes Random, an unbound
+	// empty entry takes a wave first (see ScaleEntryTimeValues), and the entries conform.
+	void AddWaves(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, TConstArrayView<USoundWave*> NewWaves);
+
+	// Removes the entry at Index of the sounds of Action, of the type ActionStruct. The entry's bindings go with it, and each
+	// later entry's move down with it. Does nothing past the entries.
+	void RemoveWave(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, int32 Index);
+
+	// Gives Action's sounds a mode of ModeType, keeping one they have; the entries conform and the parameters no sound offers
+	// go. Sound mode's empty entry goes on the way into a selector unless a binding names it.
+	void SwitchSoundMode(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const UScriptStruct& ModeType);
 
 	// Stores whether the knob's value randomizes, and its random offset, floored at zero, as WriteKnobValue stores the
 	// value, giving the container or the entry its playback data first if it holds none. Stopping randomizing

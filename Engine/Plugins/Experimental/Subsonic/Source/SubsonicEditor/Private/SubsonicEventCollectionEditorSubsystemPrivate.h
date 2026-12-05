@@ -18,6 +18,7 @@ namespace UE::Subsonic
 	class USubsonicEditorSubsystem;
 	class USubsonicEventCollection;
 	struct FSubsonicAudioHandleDescription;
+	struct FSubsonicActionDescription;
 	struct FSubsonicParameterDescription;
 	struct FSubsonicRemovedBinding;
 }
@@ -61,7 +62,11 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 
 	bool IsEditableProperty(const FProperty& Property);
 
-	// Events, collection parameters and audio objects share one namespace, as the editor's event rename enforces.
+	// Fills OutDescription's InstancedMixProperties from an Activate Mix's instanced mix; leaves it empty for any other action.
+	// Defined in SubsonicEventCollectionEditorSubsystem_Sound.cpp.
+	void DescribeInstancedMix(const Core::FSubsonicEventActionDefinition& ActionDefinition, FSubsonicActionDescription& OutDescription);
+
+	// Raises when a collection parameter or audio object holds EventName, as they share one namespace with events.
 	bool ValidateEventNameIsFree(const TCHAR* FunctionName, const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName);
 
 	// Parameters, bindings and sound. Defined in SubsonicEventCollectionEditorSubsystem.cpp.
@@ -100,6 +105,13 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 
 	// The parameters of Event, which comes from InheritedFrom when it is set, sorted by name.
 	void DescribeEventParameters(const Core::FSubsonicEvent& Event, const FString& InheritedFrom, TArray<FSubsonicParameterDescription>& OutParameters);
+
+	// Conforms Value, a sound container Property holds, so it holds only what its mode plays. Leaves any other value as it is.
+	void ConformSoundContainerValue(const FProperty& Property, void* Value);
+
+	// Sends the edited action's values to the audition of the Event Collection Editor open on Collection, if it runs.
+	// Defined in SubsonicEventCollectionEditorSubsystem_Audition.cpp.
+	void PushActionToOpenAudition(const USubsonicEventCollection& Collection, const Core::FActionHandle& ActionHandle);
 
 	// Adds a removed binding of Collection to OutRemoved for each entry of StaleBindings.
 	void AppendRemovedBindings(USubsonicEventCollection& Collection, const Core::BindingUtils::FStaleBindingsMap& StaleBindings, TArray<FSubsonicRemovedBinding>& OutRemoved);

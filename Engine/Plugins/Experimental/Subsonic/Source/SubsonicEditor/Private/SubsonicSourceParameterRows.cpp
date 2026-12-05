@@ -19,6 +19,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "Styling/AppStyle.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicSourceParameterEdits.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Input/SComboButton.h"
@@ -300,51 +301,16 @@ namespace UE::Subsonic::Editor::SourceParameterRows
 
 	TMap<FName, TArray<FAvailableSourceParameter>> FilterHiddenParameters(const TSharedPtr<IPropertyHandle>& StructHandle, TMap<FName, TArray<FAvailableSourceParameter>> Available)
 	{
-		const TSet<FName> Hidden = GetHiddenParameterNames(StructHandle);
-		if (Hidden.IsEmpty())
-		{
-			return Available;
-		}
-
-		for (TMap<FName, TArray<FAvailableSourceParameter>>::TIterator GroupIt = Available.CreateIterator(); GroupIt; ++GroupIt)
-		{
-			GroupIt->Value.RemoveAll([&Hidden](const FAvailableSourceParameter& Candidate)
-			{
-				return Hidden.Contains(Candidate.Info.ParameterName);
-			});
-
-			if (GroupIt->Value.IsEmpty())
-			{
-				GroupIt.RemoveCurrent();
-			}
-		}
-
-		return Available;
+		return SourceParameterEdits::FilterHidden(MoveTemp(Available), GetHiddenParameterNames(StructHandle));
 	}
 
 	TSet<FName> GetHiddenParameterNames(const TSharedPtr<IPropertyHandle>& StructHandle)
 	{
-		TSet<FName> Hidden;
 		if (!StructHandle.IsValid())
 		{
-			return Hidden;
+			return TSet<FName>();
 		}
-
-		const FString HiddenMeta = StructHandle->GetMetaData(TEXT("HiddenSourceParameters"));
-		if (HiddenMeta.IsEmpty())
-		{
-			return Hidden;
-		}
-
-		TArray<FString> HiddenNames;
-		HiddenMeta.ParseIntoArray(HiddenNames, TEXT(","));
-
-		Hidden.Reserve(HiddenNames.Num());
-		for (const FString& HiddenName : HiddenNames)
-		{
-			Hidden.Add(FName(*HiddenName.TrimStartAndEnd()));
-		}
-		return Hidden;
+		return SourceParameterEdits::ParseHiddenParameterNames(StructHandle->GetMetaData(TEXT("HiddenSourceParameters")));
 	}
 
 	bool IsBagValueDifferentFromDefault(const FInstancedPropertyBag& Bag, FName SanitizedBagName, const FAudioParameter& DefaultValue)

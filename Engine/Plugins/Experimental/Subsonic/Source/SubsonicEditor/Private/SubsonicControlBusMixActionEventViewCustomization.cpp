@@ -233,6 +233,40 @@ namespace UE::Subsonic::Editor::ControlBusMixCardModel
 		return Mix;
 	}
 
+	void SetMixInstanced(USubsonicEventCollection& Collection, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, bool bInstanced)
+	{
+		const bool bIsActivate = ActionStruct.IsChildOf(FSubsonicEventAction_ControlBusMixActivate::StaticStruct());
+		const bool bIsDeactivate = ActionStruct.IsChildOf(FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct());
+		if (!bIsActivate && !bIsDeactivate)
+		{
+			return;
+		}
+
+		FSubsonicEventAction_ControlBusMixBase& MixAction = static_cast<FSubsonicEventAction_ControlBusMixBase&>(Action);
+		const USoundControlBusMix* PreviousMix = MixAction.GetMix();
+		const UScriptStruct* SourceStruct = bInstanced ? FControlBusMixSource_Instanced::StaticStruct() : FControlBusMixSource_Asset::StaticStruct();
+		MixAction.MixSource.InitializeAsScriptStruct(SourceStruct);
+
+		// The new instanced mix starts as a copy of the asset it replaces.
+		if (bInstanced && bIsActivate)
+		{
+			FSubsonicEventAction_ControlBusMixActivate& Activate = static_cast<FSubsonicEventAction_ControlBusMixActivate&>(Action);
+			Activate.EnsureInstancedMix(Collection, PreviousMix);
+		}
+
+		// A Deactivate keeps a name an instanced mix has, takes the only one, or is left unnamed.
+		if (bInstanced && bIsDeactivate)
+		{
+			FSubsonicEventAction_ControlBusMixDeactivate& Deactivate = static_cast<FSubsonicEventAction_ControlBusMixDeactivate&>(Action);
+			const TArray<FName> InstancedMixNames = ControlBusMixAction::GetInstancedMixNames(Collection.GetDefinition());
+			const bool bKeepsName = InstancedMixNames.Contains(Deactivate.GetMixHandleName());
+			if (!bKeepsName)
+			{
+				Deactivate.SetMixHandleName(InstancedMixNames.Num() == 1 ? InstancedMixNames[0] : NAME_None);
+			}
+		}
+	}
+
 	bool IsSubobjectMix(const USoundControlBusMix& Mix)
 	{
 		return !Cast<UPackage>(Mix.GetOuter());
@@ -1248,27 +1282,10 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			const UScriptStruct* SourceStruct = bInstanced ? FControlBusMixSource_Instanced::StaticStruct() : FControlBusMixSource_Asset::StaticStruct();
-			Action->MixSource.InitializeAsScriptStruct(SourceStruct);
-
-			// The new instanced mix starts as a copy of the asset it replaces.
-			FSubsonicEventAction_ControlBusMixActivate* Activate = Edit.GetMutableAction<FSubsonicEventAction_ControlBusMixActivate>();
-			if (bInstanced && Activate)
-			{
-				Activate->EnsureInstancedMix(*Collection, PreviousMix);
-			}
-
-			// A Deactivate keeps a name an instanced mix has, takes the only one, or is asked for one.
-			FSubsonicEventAction_ControlBusMixDeactivate* Deactivate = Edit.GetMutableAction<FSubsonicEventAction_ControlBusMixDeactivate>();
-			if (bInstanced && Deactivate)
-			{
-				const TArray<FName> InstancedMixNames = ControlBusMixAction::GetInstancedMixNames(Collection->GetDefinition());
-				const bool bKeepsName = InstancedMixNames.Contains(Deactivate->GetMixHandleName());
-				if (!bKeepsName)
-				{
-					Deactivate->SetMixHandleName(InstancedMixNames.Num() == 1 ? InstancedMixNames[0] : NAME_None);
-				}
-			}
+			const UScriptStruct* ActionStruct = Edit.GetMutableAction<FSubsonicEventAction_ControlBusMixActivate>()
+				? FSubsonicEventAction_ControlBusMixActivate::StaticStruct()
+				: FSubsonicEventAction_ControlBusMixDeactivate::StaticStruct();
+			ControlBusMixCardModel::SetMixInstanced(*Collection, *Action, *ActionStruct, bInstanced);
 		}
 
 		if (bDiscardsInstancedStages)

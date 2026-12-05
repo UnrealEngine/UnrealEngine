@@ -5086,6 +5086,18 @@ namespace UE::Subsonic::Editor
 
 		bIsSelectionRestorePending = true;
 		RequestRefreshAllViews();
+
+		// An edit made outside the editor, such as a script's, can change any collection parameter's default, so the audition is
+		// told of every one.
+		if (PreviewExecutor.IsValid())
+		{
+			TArray<FName> EditedNames;
+			EditedCollection.GetDefinition().GetParameters().ForEachParameter([&EditedNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /*Access*/)
+			{
+				EditedNames.Add(Desc.Name);
+			});
+			PreviewExecutor->GetExecutor().NotifyCollectionParametersEdited(EditedNames);
+		}
 	}
 
 	void FEventCollectionEditor::RequestRefreshAllViews()
@@ -5252,6 +5264,16 @@ namespace UE::Subsonic::Editor
 
 		PreviewScene->ResetAudioState();
 		PreviewScene->SetAuditioning(false);
+	}
+
+	bool FEventCollectionEditor::IsAuditioning() const
+	{
+		return PreviewExecutor.IsValid();
+	}
+
+	USubsonicEventCollectionExecutor* FEventCollectionEditor::GetAuditionExecutor() const
+	{
+		return PreviewExecutor.Get();
 	}
 
 	void FEventCollectionEditor::ToggleAudition()

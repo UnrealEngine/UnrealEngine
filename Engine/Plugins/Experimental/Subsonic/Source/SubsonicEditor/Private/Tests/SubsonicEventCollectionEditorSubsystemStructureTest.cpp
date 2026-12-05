@@ -654,11 +654,13 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNull(Play->Actions[1].Type.Get()));
 
 			// Each edit to the action raises the same error.
-			TestRunner->AddExpectedMessagePlain(TEXT("action 1 of event 'Play' failed to load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			TestRunner->AddExpectedMessagePlain(TEXT("action 1 of event 'Play' failed to load"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
 			FString Error = CaptureRaisedError([this, Collection]() { Subsystem->SetActionProperty(Collection, PlayEventName, 1, "Access", TEXT("Public")); });
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("replace it with SetAction or remove it with RemoveAction"))));
 			Error = CaptureRaisedError([this, Collection]() { Subsystem->SetActionAudioHandle(Collection, PlayEventName, 1, FootstepsName.ToString()); });
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("SetActionAudioHandle"))));
+			Error = CaptureRaisedError([this, Collection]() { Subsystem->SetContainerSound(Collection, PlayEventName, 1, nullptr); });
+			ASSERT_THAT(IsTrue(Error.Contains(TEXT("SetContainerSound"))));
 
 			// Disabling, moving and replacing it still work.
 			Subsystem->SetActionEnabled(Collection, PlayEventName, 1, false);

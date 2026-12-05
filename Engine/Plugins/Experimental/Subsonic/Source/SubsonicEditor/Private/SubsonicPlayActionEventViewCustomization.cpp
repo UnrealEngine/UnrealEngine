@@ -2,6 +2,7 @@
 
 #include "SubsonicPlayActionEventViewCustomization.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -1315,6 +1316,163 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		if (Wave && ResolveSoundKind(Wave) == ESoundKind::Wave && (!OldWave || ResolveSoundKind(OldWave) == ESoundKind::Wave))
 		{
 			ScaleEntryTimeValues(Action, Sounds, Index, GetWaveTimeLimit(OldWave), Wave->Duration);
+		}
+	}
+
+	bool ParseEntryBindingPath(FName ContainerPath, FName Path, int32& OutEntryIndex, FString& OutRest)
+	{
+		const FString Prefix = FString::Printf(TEXT("%s.%s["), *ContainerPath.ToString(), *GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData).ToString());
+
+		const FString PathString = Path.ToString();
+		if (!PathString.StartsWith(Prefix, ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+
+		const int32 CloseIndex = PathString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Prefix.Len());
+		const FString Digits = CloseIndex == INDEX_NONE ? FString() : PathString.Mid(Prefix.Len(), CloseIndex - Prefix.Len());
+		if (Digits.IsEmpty() || !Digits.IsNumeric())
+		{
+			return false;
+		}
+
+		OutEntryIndex = FCString::Atoi(*Digits);
+		OutRest = PathString.RightChop(CloseIndex + 1);
+		return true;
+	}
+
+	TArray<USoundWave*> FindNewWaves(const FCardAction& Action, TConstArrayView<USoundWave*> Waves)
+	{
+		TArray<USoundWave*> NewWaves;
+		for (USoundWave* Wave : Waves)
+		{
+			// By the loaded object too, which a redirect from a renamed asset leads to where the stored path does not.
+			const bool bIsHeld = Algo::AnyOf(Action.Sounds.SoundData, [Wave](const FSoundContainerEntry& Entry)
+			{
+				return Entry.SoundWave.Get() == Wave || Entry.SoundWave.ToSoftObjectPath() == FSoftObjectPath(Wave);
+			});
+			if (ResolveSoundKind(Wave) == ESoundKind::Wave && !bIsHeld && !NewWaves.Contains(Wave))
+			{
+				NewWaves.Add(Wave);
+			}
+		}
+		return NewWaves;
+	}
+
+	void AddWaves(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, TConstArrayView<USoundWave*> NewWaves)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer || !Consumer->Rules)
+		{
+			return;
+		}
+
+		const UScriptStruct* SelectorType = Sounds->IsMode<FSoundContainerMode_Selector>()
+			? Sounds->Mode.GetScriptStruct()
+			: FSoundContainerMode_Random::StaticStruct();
+		SwitchSoundMode(Action, ActionStruct, *SelectorType);
+
+		// An empty entry, which no play picks, takes a new wave before any is appended, keeping its values and any binding
+		// on them. One whose wave a binding supplies keeps it.
+		const FCardAction CardAction(Action, ActionStruct, *Sounds, *Consumer);
+		TArray<FSoundContainerEntry>& Entries = Sounds->SoundData;
+		const auto IsOpenEntry = [&CardAction, &Entries, Consumer](int32 Index)
+		{
+			const FName WavePath = SoundContainer::MakeWavePropertyPath(Consumer->ContainerPath, Index);
+			const FName BoundParameter = FindBoundParameter(CardAction, WavePath);
+			return Entries[Index].SoundWave.IsNull() && BoundParameter.IsNone();
+		};
+		int32 NextOpen = 0;
+		for (USoundWave* Wave : NewWaves)
+		{
+			while (NextOpen < Entries.Num() && !IsOpenEntry(NextOpen))
+			{
+				++NextOpen;
+			}
+
+			// An empty entry's values stay where they were on its knobs, which spanned the default limit with no wave.
+			if (NextOpen < Entries.Num())
+			{
+				WriteEntryWave(CardAction, *Sounds, NextOpen, Wave);
+				++NextOpen;
+			}
+			else
+			{
+				Entries.AddDefaulted_GetRef().SoundWave = Wave;
+			}
+		}
+
+		// Each new entry takes the playback values the action reads.
+		Sounds->Conform(*Consumer->Rules);
+	}
+
+	void RemoveWave(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, int32 Index)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer || !Sounds->SoundData.IsValidIndex(Index))
+		{
+			return;
+		}
+
+		// A binding names its entry by index, so the removed entry's bindings go with it and each later entry's move down
+		// with it, in index order, so a move never lands on a binding still to move.
+		struct FEntryBinding
+		{
+			FName Parameter;
+			FName Path;
+			int32 EntryIndex = INDEX_NONE;
+			FString Rest;
+		};
+
+		TArray<FEntryBinding> EntryBindings;
+		for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : Action.GetBindings())
+		{
+			for (const FName& Path : Binding.Value.Properties)
+			{
+				FEntryBinding EntryBinding{ .Parameter = Binding.Key, .Path = Path };
+				if (ParseEntryBindingPath(Consumer->ContainerPath, Path, EntryBinding.EntryIndex, EntryBinding.Rest) && EntryBinding.EntryIndex >= Index)
+				{
+					EntryBindings.Add(MoveTemp(EntryBinding));
+				}
+			}
+		}
+
+		EntryBindings.Sort([](const FEntryBinding& A, const FEntryBinding& B)
+		{
+			return A.EntryIndex < B.EntryIndex;
+		});
+
+		for (const FEntryBinding& EntryBinding : EntryBindings)
+		{
+			Action.RemovePropertyBinding(EntryBinding.Path);
+			if (EntryBinding.EntryIndex > Index)
+			{
+				const FString MovedPath = SoundContainer::MakeEntryPropertyPath(Consumer->ContainerPath, EntryBinding.EntryIndex - 1).ToString() + EntryBinding.Rest;
+				Action.AddPropertyBinding(EntryBinding.Parameter, FName(*MovedPath));
+			}
+		}
+
+		Sounds->SoundData.RemoveAt(Index);
+	}
+
+	void SwitchSoundMode(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const UScriptStruct& ModeType)
+	{
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds || !Consumer)
+		{
+			return;
+		}
+
+		const FCardAction CardAction(Action, ActionStruct, *Sounds, *Consumer);
+		SwitchMode(CardAction, *Sounds, ModeType);
+
+		// So a MetaSound cleared on the way into Selector mode takes its graph inputs, and any assets they hold, with it.
+		if (Consumer->RemoveStaleParameters)
+		{
+			Consumer->RemoveStaleParameters(Action);
 		}
 	}
 

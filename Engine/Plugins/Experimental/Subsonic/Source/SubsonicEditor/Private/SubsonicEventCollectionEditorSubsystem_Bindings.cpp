@@ -77,7 +77,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemBindingsPrivate
 
 		if (!Action.Get().IsPropertyVisible(RootProperty->GetFName()))
 		{
-			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is hidden while the action is set up as it is, so the editor offers no binding for it; change what hides it first, such as the sound with SetPlaySourceSound"), *RootName));
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is hidden while the action is set up as it is, so the editor offers no binding for it; change what hides it first, such as the sound with SetContainerSound"), *RootName));
 			return nullptr;
 		}
 

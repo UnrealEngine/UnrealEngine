@@ -86,6 +86,10 @@ namespace UE::Subsonic::Editor::ControlBusMixCardModel
 	// Null when the package already holds an object of that name.
 	USoundControlBusMix* CreateMixAsset(const USoundControlBusMix& Source, const FString& PackageName);
 
+	// Switches an Activate Mix or a Deactivate Mix between an asset and an instanced mix, inside the edit's transaction: an
+	// Activate's new mix copies the asset; a Deactivate keeps its mix name or takes the only one.
+	void SetMixInstanced(USubsonicEventCollection& Collection, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, bool bInstanced);
+
 	// Whether Mix is a subobject, as an instanced mix is, rather than an asset.
 	bool IsSubobjectMix(const USoundControlBusMix& Mix);
 

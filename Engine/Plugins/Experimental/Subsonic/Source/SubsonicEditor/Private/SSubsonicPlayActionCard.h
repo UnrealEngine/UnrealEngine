@@ -99,8 +99,8 @@ namespace UE::Subsonic::Editor
 		// Adds the plain waves among Waves that the entries do not hold yet, in one Structural edit, each with its own
 		// playback values. An empty entry takes a wave before any is appended, its time values scaled to the wave's length
 		// from the knobs' default span (see PlayActionCardModel::ScaleEntryTimeValues). A selector keeps its rule; any other
-		// mode becomes a Random selector, as SetSoundMode would set it. Writes nothing for a selector when no wave is new,
-		// nor for a Sound mode action whose Sound a binding drives.
+		// mode becomes a Random selector (see PlayActionCardModel::AddWaves). Writes nothing for
+		// a selector when no wave is new, nor for a Sound mode action whose Sound a binding drives.
 		static void AddWaves(const FActionEventViewContext& Context, TConstArrayView<USoundWave*> Waves);
 
 		// Whether the drag carries assets the context's action takes (see PlayActionCardModel::ResolveSoundDrop).
@@ -115,7 +115,7 @@ namespace UE::Subsonic::Editor
 		static void RemoveKnobBinding(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target);
 
 		// Removes the entry at Index in one Structural edit. The entry's bindings, on its wave and its values, go with it,
-		// and each later entry's move down with it.
+		// and each later entry's move down with it (see PlayActionCardModel::RemoveWave).
 		static void RemoveWave(const FActionEventViewContext& Context, int32 Index);
 
 		// Returns the knob's value to its default, as SetKnobValue sets it, and the randomizing of a value that can randomize
@@ -152,10 +152,10 @@ namespace UE::Subsonic::Editor
 		static void SetSound(const FActionEventViewContext& Context, USoundWave* Sound);
 
 		// Gives the action a new mode of ModeType, a concrete FSoundContainerMode subtype such as a selection rule, in one
-		// edit: the entries are conformed to it under the action's rules (see FSoundContainer::SetMode), and the parameter
-		// store pruned. One selection rule for another is a Value edit, unless conforming empties entries the card has rows
-		// for; any other change is Structural. A mode of that type already set writes nothing, nor does a selector for a
-		// Sound mode action whose Sound a binding drives, and an abstract one, with an ensure, nothing either.
+		// edit: the entries are conformed to it under the action's rules (see PlayActionCardModel::SwitchSoundMode), and the
+		// parameter store pruned. One selection rule for another is a Value edit, unless conforming empties entries the card
+		// has rows for; any other change is Structural. A mode of that type already set writes nothing, nor does a selector
+		// for a Sound mode action whose Sound a binding drives, and an abstract one, with an ensure, nothing either.
 		static void SetSoundMode(const FActionEventViewContext& Context, const UScriptStruct& ModeType);
 
 		// Puts Wave in place of the wave of a selector's entry at Index, as a drop on its row does, in one Structural edit.

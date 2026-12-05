@@ -381,7 +381,7 @@ namespace UE::Subsonic::Editor::Test
 			{
 				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.Mode", TEXT("()"));
 			});
-			ASSERT_THAT(IsTrue(Error.Contains(TEXT("SetPlaySourceSound sets a Play Source"))));
+			ASSERT_THAT(IsTrue(Error.Contains(TEXT("SetContainerSound sets a Play Source's or Play Sound's one sound"))));
 
 			Error = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData' changes which sound plays"), [this, Collection]()
 			{
@@ -442,7 +442,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("not a Vector"))));
 		}
 
-		TEST_METHOD(SetPlaySourceSoundSetsOnlyPlaySourcesAndPlayableSounds)
+		TEST_METHOD(SetContainerSoundSetsOnlyContainerConsumersAndPlayableSounds)
 		{
 			using namespace EventCollectionEditorSubsystemTestPrivate;
 
@@ -456,7 +456,7 @@ namespace UE::Subsonic::Editor::Test
 			Subsystem->AddAction(Collection, PlayEventName, FSubsonicEventAction_GeneratorSourceStop::StaticStruct());
 
 			USoundWave* Sound = NewObject<USoundWave>(GetTransientPackage());
-			Subsystem->SetPlaySourceSound(Collection, PlayEventName, 0, Sound);
+			Subsystem->SetContainerSound(Collection, PlayEventName, 0, Sound);
 			const FInstancedStruct Action = Subsystem->GetAction(Collection, PlayEventName, 0);
 			const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = Action.GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(PlayAction));
@@ -464,19 +464,19 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(PlayAction->Context.Sounds.SoundData[0].SoundWave.Get() == Sound));
 
 			const int32 TransactionCount = TransactionBuffer->GetUndoableTransactionCount();
-			Subsystem->SetPlaySourceSound(Collection, PlayEventName, 0, Sound);
+			Subsystem->SetContainerSound(Collection, PlayEventName, 0, Sound);
 			ASSERT_THAT(AreEqual(TransactionCount, TransactionBuffer->GetUndoableTransactionCount()));
 
-			FString Error = CaptureError(*TestRunner, TEXT("not a Play Source"), [this, Collection, Sound]()
+			FString Error = CaptureError(*TestRunner, TEXT("which plays no sounds of its own"), [this, Collection, Sound]()
 			{
-				Subsystem->SetPlaySourceSound(Collection, PlayEventName, 1, Sound);
+				Subsystem->SetContainerSound(Collection, PlayEventName, 1, Sound);
 			});
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("action 1 of event 'Play' is a Stop Source"))));
 
 			USoundWaveProcedural* ProceduralSound = NewObject<USoundWaveProcedural>(GetTransientPackage());
-			Error = CaptureError(*TestRunner, TEXT("which Play Source can't play"), [this, Collection, ProceduralSound]()
+			Error = CaptureError(*TestRunner, TEXT("which a Play Source can't play"), [this, Collection, ProceduralSound]()
 			{
-				Subsystem->SetPlaySourceSound(Collection, PlayEventName, 0, ProceduralSound);
+				Subsystem->SetContainerSound(Collection, PlayEventName, 0, ProceduralSound);
 			});
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("use a Sound Wave or a MetaSound"))));
 		}

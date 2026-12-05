@@ -182,7 +182,14 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			// The editor makes every collection it opens transactional; a script may edit one no editor has opened.
 			Collection.SetFlags(RF_Transactional);
 			Collection.Modify();
+			const FName TaggedPreviewEventBefore = Editor::EventCollectionEdits::GetTaggedBrowserPreviewEvent(Collection.GetDefinition());
 			Edit(Collection.GetMutableDefinition());
+
+			// Tells the Content Browser when the preview event it shows changes.
+			if (Editor::EventCollectionEdits::GetTaggedBrowserPreviewEvent(Collection.GetDefinition()) != TaggedPreviewEventBefore)
+			{
+				Editor::EventCollectionEdits::UpdateBrowserPreviewTag(Collection);
+			}
 
 			// An edit that adds, removes or retypes actions changes which audio handles the collection declares.
 			Collection.GetMutableDefinition().SyncAudioHandles();
@@ -236,6 +243,9 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			RemoveAndLogStaleBindings(Collection, Definition);
 			Definition.BindAllParameters();
 		}
+
+		// Only the edited action reaches the audition.
+		PushActionToOpenAudition(Collection, ActionHandle);
 	}
 
 	// A local audio handle entry's type, tags and description, kept across an edit that frees its name.
@@ -364,6 +374,8 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 				Description.BindingLevels.Add(PropertyPath, ToParameterLevel(Level));
 			}
 		}
+
+		DescribeInstancedMix(ActionDefinition, Description);
 		return Description;
 	}
 
@@ -577,7 +589,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 
 	void RaiseSoundEditError(const TCHAR* FunctionName, const FString& Path)
 	{
-		RaiseError(FunctionName, FString::Printf(TEXT("'%s' changes which sound plays; SetPlaySourceSound sets a Play Source's one sound, and the Event Collection Editor does the rest"), *Path));
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' changes which sound plays; SetContainerSound sets a Play Source's or Play Sound's one sound, AddContainerSounds and RemoveContainerSound a selector's waves, SetContainerSoundMode the mode, and the Event Collection Editor does the rest"), *Path));
 	}
 
 	// Events, collection parameters and audio objects share one namespace, as the editor's event rename enforces.
@@ -1019,6 +1031,11 @@ namespace UE::Subsonic
 		DescribeCollectionParameters(*Collection, Description.Parameters);
 		DescribeAudioHandles(*Collection, Description.AudioHandles);
 
+		const Core::FSubsonicBrowserPreviewSettings& PreviewSettings = Definition.GetBrowserPreviewSettings();
+		Description.BrowserPreviewEvent = PreviewSettings.EventName;
+		Description.bBrowserPreviewTimeoutEnabled = PreviewSettings.bEnableTimeout;
+		Description.BrowserPreviewTimeout = PreviewSettings.Timeout;
+
 		const TArray<const Core::FSubsonicEventCollectionDefinition*> Ancestors = Definition.GetEffectiveAncestors();
 		Definition.ForEachEffectiveEvent([&Description, &Definition, &Ancestors](FName EventName, const Core::FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
 		{
@@ -1367,13 +1384,25 @@ namespace UE::Subsonic
 			}
 		}
 
-		const FSubsonicEventAction_GeneratorSourcePlay* SuppliedPlay = Action.GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
-		const bool bIsSoundMode = SuppliedPlay && SuppliedPlay->Context.IsSoundMode<FSoundContainerMode_Sound>() && !SuppliedPlay->Context.Sounds.SoundData.IsEmpty();
-		const USoundWave* SuppliedSound = bIsSoundMode ? SuppliedPlay->Context.Sounds.SoundData[0].SoundWave.LoadSynchronous() : nullptr;
-		if (SuppliedSound && !Editor::PlayActionCardModel::CanPlaySound(SuppliedSound))
+		// A sound container consumer's Sound mode sound must pass CanPlaySound and the consumer's CanPlayAlone rule.
+		const Core::FSubsonicEventActionBase* SuppliedAction = Action.GetPtr<Core::FSubsonicEventActionBase>();
+		const UScriptStruct* SuppliedStruct = Action.GetScriptStruct();
+		if (SuppliedAction && SuppliedStruct)
 		{
-			RaiseError(TEXT("SetAction"), FString::Printf(TEXT("'%s' is a %s, which Play Source can't play; use a Sound Wave or a MetaSound"), *ToDisplayPath(SuppliedSound), *SuppliedSound->GetClass()->GetName()));
-			return;
+			const TOptional<Editor::PlayActionCardModel::FCardAction> SuppliedCard = Editor::PlayActionCardModel::FindCardAction(*SuppliedAction, *SuppliedStruct);
+			const bool bIsSoundMode = SuppliedCard && SuppliedCard->Sounds.IsMode<FSoundContainerMode_Sound>() && !SuppliedCard->Sounds.SoundData.IsEmpty();
+			const USoundWave* SuppliedSound = bIsSoundMode ? SuppliedCard->Sounds.SoundData[0].SoundWave.LoadSynchronous() : nullptr;
+			if (SuppliedSound)
+			{
+				const FSoundContainerRules* Rules = SuppliedCard->Consumer.Rules;
+				const bool bConsumerPlaysAlone = !Rules || !Rules->CanPlayAlone || Rules->CanPlayAlone(*SuppliedSound);
+				if (!Editor::PlayActionCardModel::CanPlaySound(SuppliedSound) || !bConsumerPlaysAlone)
+				{
+					RaiseError(TEXT("SetAction"), FString::Printf(TEXT("'%s' is a %s, which a %s can't play; use a Sound Wave or a MetaSound"),
+						*ToDisplayPath(SuppliedSound), *SuppliedSound->GetClass()->GetName(), *SuppliedStruct->GetDisplayNameText().ToString()));
+					return;
+				}
+			}
 		}
 
 		const Core::FActionHandle ActionHandle { .Event = MakeEventHandle(*Collection, EventName), .Index = ActionIndex };
@@ -1525,78 +1554,6 @@ namespace UE::Subsonic
 		Names = Editor::AudioHandleTypes::CollectNames(Collection->GetDefinition(), *HandleType);
 		Names.Sort(FNameLexicalLess());
 		return Names;
-	}
-
-	void USubsonicEventCollectionEditorSubsystem::SetPlaySourceSound(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, USoundWave* Sound)
-	{
-		using namespace EventCollectionEditorSubsystemPrivate;
-
-		if (!ValidateCollection(TEXT("SetPlaySourceSound"), Collection, EAssetAccess::Write))
-		{
-			return;
-		}
-
-		if (Sound && !CheckCanReadAsset(TEXT("SetPlaySourceSound"), Sound))
-		{
-			return;
-		}
-
-		const Core::FSubsonicEvent* Event = FindLocalEvent(TEXT("SetPlaySourceSound"), *Collection, EventName);
-		if (!Event || !ValidateActionIndex(TEXT("SetPlaySourceSound"), *Event, EventName, ActionIndex))
-		{
-			return;
-		}
-
-		const TInstancedStruct<Core::FSubsonicEventActionBase>& Action = Event->GetActionCollection()[ActionIndex].GetAction();
-		const UScriptStruct* ActionType = Action.GetScriptStruct();
-		if (ActionType != FSubsonicEventAction_GeneratorSourcePlay::StaticStruct())
-		{
-			const FString ActionTypeName = ActionType ? ActionType->GetDisplayNameText().ToString() : TEXT("empty action");
-			RaiseError(TEXT("SetPlaySourceSound"), FString::Printf(TEXT("action %d of event '%s' is a %s, not a Play Source"),
-				ActionIndex, *EventName.ToString(), *ActionTypeName));
-			return;
-		}
-
-		if (Sound && !Editor::PlayActionCardModel::CanPlaySound(Sound))
-		{
-			RaiseError(TEXT("SetPlaySourceSound"), FString::Printf(TEXT("'%s' is a %s, which Play Source can't play; use a Sound Wave or a MetaSound"),
-				*ToDisplayPath(Sound), *Sound->GetClass()->GetName()));
-			return;
-		}
-
-		static const FString SoundWavePath = FString::Printf(TEXT("%s.%s.%s[0].%s"),
-			GET_MEMBER_NAME_STRING_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
-			GET_MEMBER_NAME_STRING_CHECKED(FGeneratorSourcePlayContext, Sounds),
-			GET_MEMBER_NAME_STRING_CHECKED(FSoundContainer, SoundData),
-			GET_MEMBER_NAME_STRING_CHECKED(FSoundContainerEntry, SoundWave));
-		FName BoundParameter;
-		FString BoundPath;
-		if (FindOverlappingBinding(Action.Get(), SoundWavePath, BoundParameter, BoundPath))
-		{
-			RaiseError(TEXT("SetPlaySourceSound"), FString::Printf(TEXT("the sound is bound to parameter '%s' (at '%s'); change the parameter's value instead"),
-				*BoundParameter.ToString(), *BoundPath));
-			return;
-		}
-
-		const FSubsonicEventAction_GeneratorSourcePlay& PlayAction = static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(Action.Get());
-		const bool bIsSoundMode = PlayAction.Context.IsSoundMode<FSoundContainerMode_Sound>();
-		// By path, so a sound that fails to load can still be cleared.
-		const TArray<FSoundContainerEntry>& Entries = PlayAction.Context.Sounds.SoundData;
-		const FSoftObjectPath HeldPath = Entries.IsEmpty() ? FSoftObjectPath() : Entries[0].SoundWave.ToSoftObjectPath();
-		const bool bIsHeld = bIsSoundMode && Entries.Num() <= 1 && HeldPath == FSoftObjectPath(Sound);
-		if (bIsHeld)
-		{
-			return;
-		}
-
-		const Core::FActionHandle ActionHandle { .Event = MakeEventHandle(*Collection, EventName), .Index = ActionIndex };
-		TransactCollection(*Collection, LOCTEXT("SetPlaySourceSound", "Set Play Source Sound"), [Collection, &ActionHandle, Sound](Core::FSubsonicEventCollectionDefinition& Definition)
-		{
-			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction(ActionHandle);
-			FSubsonicEventAction_GeneratorSourcePlay* PlayAction = static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(ActionDefinition->GetMutableActionBase());
-			Editor::PlayActionCardModel::ApplySound(*PlayAction, *FSubsonicEventAction_GeneratorSourcePlay::StaticStruct(), Sound);
-			FinishActionEdit(*Collection, Definition, ActionHandle);
-		});
 	}
 
 	void USubsonicEventCollectionEditorSubsystem::SetActionProperty(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName PropertyPath, const FString& Value)

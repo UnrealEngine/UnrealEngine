@@ -42,11 +42,11 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	UE_API void CopyParameterInto(FSubsonicParameterStore& OutStore, const FSubsonicParameterStore& SourceStore, FName SanitizedBagName);
 
 	// Whether Store holds Name as a Public parameter: one script can write and a binding can observe. An audio handle never is.
-	UE_API bool HoldsPublicParameter(const FSubsonicParameterStore& Store, FName Name);
+	UE_INTERNAL UE_API bool HoldsPublicParameter(const FSubsonicParameterStore& Store, FName Name);
 
 	// Whether a level of Definition, its own or an ancestor's, holds Name as a Public parameter, which script can write on an
 	// executor (see FSubsonicExecutor::SetParameters).
-	UE_API bool HoldsPublicCollectionParameter(const FSubsonicEventCollectionDefinition& Definition, FName Name);
+	bool HoldsPublicCollectionParameter(const FSubsonicEventCollectionDefinition& Definition, FName Name);
 
 #if WITH_EDITOR
 	// What holds a name in a collection's one namespace of events and collection parameters, names included (see
