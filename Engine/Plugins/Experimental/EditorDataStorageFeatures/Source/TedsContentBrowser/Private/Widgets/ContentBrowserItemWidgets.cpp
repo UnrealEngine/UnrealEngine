@@ -12,13 +12,17 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/BreakIterator.h"
 #include "Misc/ComparisonUtility.h"
+#include "Rendering/DrawElements.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "TedsTableViewerUtils.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
@@ -382,6 +386,73 @@ namespace TedsContentBrowser::Private
 			});
 	}
 
+	TSharedRef<SWidget> MakeFavoriteStarWidget(const FContentBrowserTileState& TileState, TAttribute<bool> IsFavorite, FSimpleDelegate OnToggleFavorite)
+	{
+		const TSharedRef<SImage> StarImage = SNew(SImage);
+		const TSharedRef<SButton> StarButton = SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+			.ContentPadding(0.f)
+			// The arrow cursor, also on a tile with the grab hand
+			.Cursor(EMouseCursor::Default)
+			// The table viewer keeps the keyboard focus, which gives the selection of its tiles the active color
+			.IsFocusable(false)
+			.Visibility_Lambda([IsFavorite, IsTileHovered = TileState.IsTileHovered]()
+			{
+				return (IsFavorite.Get() || (IsTileHovered && IsTileHovered())) ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.ToolTipText_Lambda([IsFavorite]()
+			{
+				return IsFavorite.Get()
+					? LOCTEXT("RemoveFavoriteToolTip", "Remove from Favorites")
+					: LOCTEXT("AddFavoriteToolTip", "Add to Favorites");
+			})
+			.OnClicked_Lambda([OnToggleFavorite = MoveTemp(OnToggleFavorite)]()
+			{
+				OnToggleFavorite.ExecuteIfBound();
+				return FReply::Handled();
+			})
+			[
+				StarImage
+			];
+
+		const TWeakPtr<SButton> WeakStarButton = StarButton;
+		StarImage->SetImage(TAttribute<const FSlateBrush*>::CreateLambda([IsFavorite, WeakStarButton]()
+		{
+			const TSharedPtr<SButton> PinnedStarButton = WeakStarButton.Pin();
+			const bool bIsStarHovered = PinnedStarButton && PinnedStarButton->IsHovered();
+			return FAppStyle::GetBrush((IsFavorite.Get() || bIsStarHovered) ? "Icons.Star" : "Icons.Star.Outline");
+		}));
+		// The star of a favorite on a selected tile has the selection color, with a hovered and a pressed shade, and the other stars are
+		// white. The unshaded selection color is the inactive one while the list view which holds the tile does not have the keyboard
+		// focus, as the border of the tile
+		StarImage->SetColorAndOpacity(TAttribute<FSlateColor>::CreateLambda(
+			[IsFavorite, WeakStarButton, IsTileSelected = TileState.IsTileSelected, IsTileListFocused = TileState.IsTileListFocused]()
+		{
+			const TSharedPtr<SButton> PinnedStarButton = WeakStarButton.Pin();
+			const bool bIsStarPressed = PinnedStarButton && PinnedStarButton->IsPressed();
+			const bool bIsStarHovered = PinnedStarButton && PinnedStarButton->IsHovered();
+			if (IsFavorite.Get() && IsTileSelected && IsTileSelected())
+			{
+				if (bIsStarPressed)
+				{
+					return FStyleColors::PrimaryPress;
+				}
+				if (bIsStarHovered)
+				{
+					return FStyleColors::PrimaryHover;
+				}
+				return (IsTileListFocused && !IsTileListFocused()) ? FStyleColors::SelectInactive : FStyleColors::Select;
+			}
+			if (bIsStarPressed)
+			{
+				constexpr float PressedOpacity = 0.5f;
+				return FSlateColor(FStyleColors::White.GetSpecifiedColor().CopyWithNewOpacity(PressedOpacity));
+			}
+			return FStyleColors::White;
+		}));
+		return StarButton;
+	}
+
 	TSharedRef<SWidget> ConstructItemFileIconWidget(
 		UE::Editor::DataStorage::IUiProvider& StorageUi,
 		UE::Editor::DataStorage::RowHandle Row)
@@ -394,6 +465,43 @@ namespace TedsContentBrowser::Private
 			Row,
 			FMetaDataView());
 		return FileIcon ? FileIcon.ToSharedRef() : UE::Editor::ContentBrowser::MakeFileIconWidget(FSlateColor::UseForeground());
+	}
+
+	TSharedRef<SWidget> ConstructItemIconWidget(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::IUiProvider& StorageUi,
+		UE::Editor::DataStorage::RowHandle Row,
+		bool bIsNavigable,
+		const FSlateColor& NavigableRowColor)
+	{
+		if (bIsNavigable)
+		{
+			return SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.FolderClosed"))
+				.ColorAndOpacity(UE::Editor::DataStorage::FAttributeBinder(Row, &Storage).BindData(&FSlateColorColumn::Color, NavigableRowColor));
+		}
+		return ConstructItemFileIconWidget(StorageUi, Row);
+	}
+
+	int32 PaintDropLine(
+		const FGeometry& Geometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& WidgetStyle,
+		bool bBelow)
+	{
+		constexpr float LineThickness = 2.f;
+		const FVector2f Size = Geometry.GetLocalSize();
+		const FTableRowStyle& RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+		const FSlateBrush* LineBrush = FAppStyle::GetBrush("WhiteBrush");
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId + 1,
+			Geometry.ToPaintGeometry(FVector2f(Size.X, LineThickness), FSlateLayoutTransform(FVector2f(0.f, bBelow ? Size.Y - LineThickness : 0.f))),
+			LineBrush,
+			ESlateDrawEffect::None,
+			RowStyle.DropIndicator_Above.GetTint(WidgetStyle) * WidgetStyle.GetColorAndOpacityTint());
+		return LayerId + 1;
 	}
 }
 

@@ -33,28 +33,40 @@ struct UE_INTERNAL FContentBrowserSortScratch
 };
 
 /**
- * The widget purposes of the view of a content source, and the parts of the Content Browser look which a widget constructor of a
- * content source uses. A content source shows its own data with a constructor registered under a purpose
+ * The widget purposes of the view of a content source, the parts of the Content Browser look which a widget constructor of a content
+ * source uses, and the favorites of a content source. A content source shows its own data with a constructor registered under a purpose
  */
 namespace UE::Editor::ContentBrowser
 {
 	/**
-	 * The label of an item: the text of its name on its tile and in the navigation tree. A content source registers a constructor
-	 * with the conditions of its rows
+	 * The label of an item: the text of its name on its tile, in the navigation tree and in the Favorites list. A content source
+	 * registers a constructor with the conditions of its rows
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemLabelPurpose();
 
 	/**
-	 * Returns the key under which the view saves an item, such as a selection of its history: each name of the folders from the
+	 * Returns the key under which the view saves an item, such as a favorite or a selection of its history: each name of the folders from the
 	 * root after a '/', then the name of the item, such as "/Verse.org/Colors/Red" for { "Verse.org", "Colors" } and "Red". An
 	 * empty ItemName gives the key of the last folder, with a '/' at the end, such as "/Verse.org/Colors/"
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API FString MakeItemPathKey(TConstArrayView<FString> FolderNames, FStringView ItemName);
 
 	/**
-	 * The file icon of an item which is not a folder, in the Name cell of the List and the Column views at the small sizes. A content
-	 * source registers a constructor with the conditions of its rows, which returns MakeFileIconWidget. A row with no constructor shows
-	 * the file icon in the foreground color
+	 * Moves each favorite of the content source named ContentSourceName at OldPathKey, or below it, to the same place below NewPathKey,
+	 * for an item or a folder which a rename gives a new row. Both keys come from MakeItemPathKey, and name the same kind of row.
+	 * The keys compare with their case, as two names of a content source can differ by case only, so give each name in the case which
+	 * the view shows. A moved favorite keeps its place in the order of the user. The view finds a rename which keeps the row by itself
+	 */
+	UE_INTERNAL TEDSCONTENTBROWSER_API void RenameFavorites(
+		DataStorage::ICoreProvider& Storage,
+		FName ContentSourceName,
+		FStringView OldPathKey,
+		FStringView NewPathKey);
+
+	/**
+	 * The file icon of an item which is not a folder: in the Name cell of the List and the Column views at the small sizes, and in the
+	 * Favorites list. A content source registers a constructor with the conditions of its rows, which returns MakeFileIconWidget. A row
+	 * with no constructor shows the file icon in the foreground color
 	 */
 	UE_INTERNAL TEDSCONTENTBROWSER_API DataStorage::IUiProvider::FPurposeID GetItemFileIconPurpose();
 

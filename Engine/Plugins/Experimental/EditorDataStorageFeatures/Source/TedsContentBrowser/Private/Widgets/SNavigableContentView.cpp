@@ -6,6 +6,7 @@
 #include "QueryStack/RowSearchNode.h"
 #include "ContentBrowserItemWidgets.h"
 #include "ContentBrowserTileViewWidget.h"
+#include "ContentSourceFavorites.h"
 #include "ContentSourceSearch.h"
 #include "ITedsTableViewer.h"
 #include "NavigableContentViewPanels.h"
@@ -23,6 +24,7 @@
 #include "TedsRowSortNode.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
@@ -34,6 +36,7 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -101,26 +104,6 @@ namespace TedsContentBrowser::Private
 
 	// The search text which each view kept at its destruction, by SettingsName. It is not saved to disk
 	TMap<FName, FString> KeptSearchTexts;
-
-	// Returns the names of PathKey, a key from MakeItemPathKey, from the root, and sets bOutIsFolder for the key of a folder. Empty for
-	// a text which is no path key
-	TArray<FString> ParsePathKey(FStringView PathKey, bool& bOutIsFolder)
-	{
-		bOutIsFolder = false;
-		if (!PathKey.StartsWith(TEXT('/')))
-		{
-			return {};
-		}
-		TArray<FString> Names;
-		FString(PathKey.RightChop(1)).ParseIntoArray(Names, TEXT("/"), /*InCullEmpty=*/ false);
-		// MakeItemPathKey ends the key of a folder with a '/'
-		if (Names.Num() > 1 && Names.Last().IsEmpty())
-		{
-			Names.Pop();
-			bOutIsFolder = true;
-		}
-		return Names;
-	}
 
 	// Returns the header row of a table viewer of the List or the Column view, which the table viewer does not expose
 	TSharedPtr<SHeaderRow> FindHeaderRow(const TSharedRef<SWidget>& Widget)
@@ -278,6 +261,13 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		UpdateShownRowsKeepingSelection(/*bHoldsLastRows=*/ true);
 	});
 	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SNavigableContentView::OnContentBrowserSettingChanged);
+	UNavigableContentViewSettings::Get()->OnFavoritesChanged.AddSPLambda(this, [this](FName ContentSourceName)
+	{
+		if (ContentSourceName == ContentSource->GetName())
+		{
+			UpdateFavoriteRows();
+		}
+	});
 	ContentSource->OnItemsChanged().AddSP(this, &SNavigableContentView::OnContentSourceItemsChanged);
 
 	if (!Hierarchy.IsSet())
@@ -305,6 +295,8 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 		RestoreSavedFolders(GetSavedFolderPaths());
 	}
 	RestoreSessionState();
+	RegisterFavoriteObserver();
+	UpdateFavoriteRows();
 
 	TableViewer = MakeTableViewer();
 	ChildSlot
@@ -319,6 +311,10 @@ SNavigableContentView::~SNavigableContentView()
 	{
 		FTSTicker::RemoveTicker(PendingSelectionTicker);
 	}
+	if (FavoriteRowsUpdateTicker.IsValid())
+	{
+		FTSTicker::RemoveTicker(FavoriteRowsUpdateTicker);
+	}
 	if (!SettingsName.IsNone() && UObjectInitialized())
 	{
 		UNavigableContentViewSettings::Get()->SaveConfig();
@@ -328,6 +324,190 @@ SNavigableContentView::~SNavigableContentView()
 	if (GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) == Storage)
 	{
 		SaveSessionState();
+		if (FavoriteObserver != InvalidQueryHandle)
+		{
+			Storage->UnregisterQuery(FavoriteObserver);
+		}
+	}
+}
+
+void SNavigableContentView::RegisterFavoriteObserver()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// The processor of UContentSourceFavoritesFactory removes the tag once the item row of a favorite is gone. UpdateFavoriteRows adds
+	// the tag itself, so the addition needs no observer
+	FavoriteObserver = Storage->RegisterQuery(
+		Select(
+			TEXT("SNavigableContentView: Hide a favorite whose item row is gone"),
+			FObserver(FObserver::EEvent::Remove, FFavoriteTag::StaticStruct()).SetExecutionMode(EExecutionMode::GameThread),
+			[this, ContentSourceName = ContentSource->GetName()](IQueryContext&, RowHandle, const FContentSourceFavoriteColumn& Favorite)
+			{
+				if (Favorite.ContentSourceName == ContentSourceName)
+				{
+					RequestFavoriteRowsUpdate();
+				}
+			})
+		.Compile());
+}
+
+const TArray<UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetFavoriteRows() const
+{
+	return FavoriteRows;
+}
+
+bool SNavigableContentView::IsFavorite(UE::Editor::DataStorage::RowHandle Row) const
+{
+	return FavoriteRows.Contains(Row);
+}
+
+void SNavigableContentView::ToggleFavorite(UE::Editor::DataStorage::RowHandle Row)
+{
+	using namespace TedsContentBrowser::Private;
+
+	const TArray<FString> PathKeys = GetFavoritePathKeys({ Row });
+	if (PathKeys.IsEmpty())
+	{
+		return;
+	}
+	const FName ContentSourceName = ContentSource->GetName();
+	// The click acts on the state which the star shows
+	if (IsFavorite(Row))
+	{
+		Favorites::RemoveFavorites(*Storage, ContentSourceName, PathKeys);
+	}
+	else
+	{
+		Favorites::AddFavorites(ContentSourceName, PathKeys);
+	}
+}
+
+void SNavigableContentView::MoveFavorite(UE::Editor::DataStorage::RowHandle DroppedRow, UE::Editor::DataStorage::RowHandle TargetRow, bool bBelow)
+{
+	using namespace TedsContentBrowser::Private;
+
+	if (DroppedRow == TargetRow || !FavoriteRows.Contains(DroppedRow) || !FavoriteRows.Contains(TargetRow))
+	{
+		return;
+	}
+	const FName ContentSourceName = ContentSource->GetName();
+	TArray<FString> PathKeys = Favorites::GetPathKeys(ContentSourceName);
+	// A favorite which got a new path since the last update is not found, and the next update gives it its new path
+	const FString DroppedPathKey = GetItemPathKey(DroppedRow);
+	const int32 DroppedIndex = Favorites::FindPathKey(PathKeys, DroppedPathKey);
+	if (DroppedIndex == INDEX_NONE)
+	{
+		return;
+	}
+	PathKeys.RemoveAt(DroppedIndex);
+	const int32 TargetIndex = Favorites::FindPathKey(PathKeys, GetItemPathKey(TargetRow));
+	if (TargetIndex == INDEX_NONE)
+	{
+		return;
+	}
+	PathKeys.Insert(DroppedPathKey, TargetIndex + (bBelow ? 1 : 0));
+	Favorites::SetPathKeys(ContentSourceName, MoveTemp(PathKeys));
+}
+
+void SNavigableContentView::UpdateFavoriteRows()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace TedsContentBrowser::Private;
+
+	// A view with no hierarchy has no paths and no Favorites list
+	if (!Hierarchy.IsSet())
+	{
+		return;
+	}
+	const FName ContentSourceName = ContentSource->GetName();
+	const TArray<FString> OldPathKeys = Favorites::GetPathKeys(ContentSourceName);
+	TArray<FString> PathKeys = OldPathKeys;
+	TArray<RowHandle> NewFavoriteRows;
+	for (FString& PathKey : PathKeys)
+	{
+		const RowHandle FavoriteRow = Favorites::FindOrAddFavoriteRow(*Storage, ContentSourceName, PathKey);
+		FTypedElementRowReferenceColumn* Reference = Storage->GetColumn<FTypedElementRowReferenceColumn>(FavoriteRow);
+		if (!Reference)
+		{
+			continue;
+		}
+		const FString ItemPathKey = Storage->IsRowAvailable(Reference->Row) ? GetItemPathKey(Reference->Row) : FString();
+		const bool bIsRenamed = !ItemPathKey.IsEmpty()
+			&& !ItemPathKey.Equals(PathKey, ESearchCase::CaseSensitive)
+			&& Favorites::FindPathKey(PathKeys, ItemPathKey) == INDEX_NONE;
+		if (bIsRenamed)
+		{
+			// A row renamed or moved in place keeps its favorite, at its place in the order of the user
+			Favorites::SetFavoriteRowPathKey(*Storage, ContentSourceName, PathKey, ItemPathKey);
+			PathKey = ItemPathKey;
+		}
+		else if (!ItemPathKey.Equals(PathKey, ESearchCase::CaseSensitive))
+		{
+			// The row of the favorite is gone, such as after a compile which replaced the rows of the content source, or has the path of
+			// another favorite. The row of the path takes its place, once the content source has one
+			const TArray<RowHandle> ItemRows = FindItemsByPathKey({ PathKey });
+			Reference->Row = ItemRows.IsEmpty() ? InvalidRowHandle : ItemRows[0];
+		}
+		// The change of the columns of the favorite row moves its columns, so the item row is read before it
+		const RowHandle ItemRow = Reference->Row;
+		// A favorite row has the tag only while its item row exists, so a query of the favorites by the tag finds no missing item
+		if (Storage->IsRowAvailable(ItemRow))
+		{
+			Storage->ChangeColumns(FavoriteRow).AddZeroed<FFavoriteTag>().Commit();
+			// The Favorites list shows only a row which the view lists, as each table viewer hides a row with FHideRowFromUITag
+			if (IsListedInFolder(ItemRow) && !(ExcludedItems && ExcludedItems(ItemRow)))
+			{
+				NewFavoriteRows.AddUnique(ItemRow);
+			}
+		}
+		else
+		{
+			Storage->ChangeColumns(FavoriteRow).Remove<FFavoriteTag>().Commit();
+		}
+	}
+
+	if (NewFavoriteRows != FavoriteRows)
+	{
+		FavoriteRows = MoveTemp(NewFavoriteRows);
+		OnFavoritesChanged.Broadcast();
+	}
+	const bool bIsAnyRenamed = !Algo::Compare(PathKeys, OldPathKeys, [](const FString& A, const FString& B)
+	{
+		return A.Equals(B, ESearchCase::CaseSensitive);
+	});
+	if (bIsAnyRenamed)
+	{
+		// Each view of the content source updates its favorites again, this one included, and finds the renames done
+		Favorites::SetPathKeys(ContentSourceName, MoveTemp(PathKeys));
+	}
+}
+
+TArray<FString> SNavigableContentView::GetFavoritePathKeys(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const
+{
+	TArray<FString> PathKeys;
+	for (const UE::Editor::DataStorage::RowHandle Row : Rows)
+	{
+		FString PathKey = Row == RootLocation ? FString() : GetItemPathKey(Row);
+		if (PathKey.IsEmpty())
+		{
+			return {};
+		}
+		PathKeys.Add(MoveTemp(PathKey));
+	}
+	return PathKeys;
+}
+
+void SNavigableContentView::RequestFavoriteRowsUpdate()
+{
+	if (!FavoriteRowsUpdateTicker.IsValid())
+	{
+		FavoriteRowsUpdateTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float)
+		{
+			FavoriteRowsUpdateTicker.Reset();
+			UpdateFavoriteRows();
+			return false;
+		}));
 	}
 }
 
@@ -465,8 +645,11 @@ void SNavigableContentView::LoadSettings()
 
 	// The hidden columns and the Grid sort have no view settings, so a content source with no settings menu keeps its view type
 	// and its sizes, which its user cannot change
-	// The tree area has no view settings: its header collapses it
+	// The areas of the sources panel have no view settings: their headers collapse them, and the splitter sizes them
 	bTreeAreaExpanded = Saved->bTreeAreaExpanded;
+	bFavoritesAreaExpanded = Saved->bFavoritesAreaExpanded;
+	TreeAreaSize = Saved->TreeAreaSize;
+	FavoritesAreaSize = Saved->FavoritesAreaSize;
 	if (!bShowViewSettings)
 	{
 		for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
@@ -506,6 +689,7 @@ void SNavigableContentView::LoadSettings()
 	ZoomScale = FMath::Clamp(Saved->ZoomScale, 0.f, 1.f);
 	bSortGridDescending = Saved->bSortGridDescending;
 	bShowFolders = Saved->bShowFolders;
+	bShowFavorites = Saved->bShowFavorites;
 	bShowSourcesPanel = Saved->bShowSourcesPanel;
 	bShowAllFolder = Saved->bShowAllFolder;
 	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
@@ -532,9 +716,13 @@ void SNavigableContentView::SaveSettings()
 	Saved.ZoomScale = ZoomScale;
 	Saved.bSortGridDescending = bSortGridDescending;
 	Saved.bShowFolders = bShowFolders;
+	Saved.bShowFavorites = bShowFavorites;
 	Saved.bShowSourcesPanel = bShowSourcesPanel;
 	Saved.bShowAllFolder = bShowAllFolder;
 	Saved.bTreeAreaExpanded = bTreeAreaExpanded;
+	Saved.bFavoritesAreaExpanded = bFavoritesAreaExpanded;
+	Saved.TreeAreaSize = TreeAreaSize;
+	Saved.FavoritesAreaSize = FavoritesAreaSize;
 	Saved.SearchQueries = Search->GetSearchBadgeQueries();
 	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
 	if (NavigationHistory.IsValidIndex(HistoryIndex))
@@ -624,6 +812,24 @@ bool SNavigableContentView::ShowsAllFolder() const
 const TArray<UE::Editor::DataStorage::RowHandle>& SNavigableContentView::GetCurrentFolders() const
 {
 	return CurrentFolders;
+}
+
+FSlateColor SNavigableContentView::GetNavigableRowColor() const
+{
+	return Hierarchy.IsSet() ? Hierarchy->NavigableRowColor : FSlateColor::UseForeground();
+}
+
+bool SNavigableContentView::IsSelected(UE::Editor::DataStorage::RowHandle Row) const
+{
+	return TableViewer && TableViewer->IsSelected(Row);
+}
+
+void SNavigableContentView::ClearSelection()
+{
+	if (TableViewer)
+	{
+		TableViewer->ClearSelection();
+	}
 }
 
 FReply SNavigableContentView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -785,7 +991,7 @@ TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::FindItemsByPat
 	for (const FString& Key : Keys)
 	{
 		bool bIsFolder = false;
-		const TArray<FString> Names = TedsContentBrowser::Private::ParsePathKey(Key, bIsFolder);
+		const TArray<FString> Names = TedsContentBrowser::Private::Favorites::ParsePathKey(Key, bIsFolder);
 		RowHandle Row = Names.IsEmpty() ? InvalidRowHandle : RootLocation;
 		for (int32 Index = 0; Index < Names.Num() && Row != InvalidRowHandle; ++Index)
 		{
@@ -1021,7 +1227,7 @@ FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
-bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const
+bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -1040,6 +1246,20 @@ bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle 
 	return Path.Num() > FirstFolderBelow
 		&& !Storage->HasColumns<FHideRowFromUITag>(Row)
 		&& Algo::AllOf(MakeArrayView(Path).Slice(FirstFolderBelow, Path.Num() - 1 - FirstFolderBelow), [this](RowHandle Folder)
+		{
+			return IsNavigableRow(Folder) && !Storage->HasColumns<FHideRowFromUITag>(Folder);
+		});
+}
+
+bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
+	// The first entry of Path is RootLocation, which lists the rows below it as a folder does
+	return Path.Num() > 1
+		&& !Storage->HasColumns<FHideRowFromUITag>(Row)
+		&& Algo::AllOf(MakeArrayView(Path).Slice(1, Path.Num() - 2), [this](RowHandle Folder)
 		{
 			return IsNavigableRow(Folder) && !Storage->HasColumns<FHideRowFromUITag>(Folder);
 		});
@@ -1070,6 +1290,11 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	{
 		SearchNode->RetestRows(bCanChangePaths ? TConstArrayView<UE::Editor::DataStorage::RowHandle>() : ChangedItems);
 	}
+	// A content source can rename a favorite item or a folder above it in place, which changes its path with no change of the
+	// navigation tree, replace all its rows, such as with a compile, which gives the favorite of a missing row its row back, or give a
+	// hidden favorite the value which shows it. The favorites are a few rows of the user, so each change updates all of them, on the
+	// next tick, as the update writes the favorite rows and a handler of OnItemsChanged writes nothing to TEDS
+	RequestFavoriteRowsUpdate();
 	// A folder renamed in place keeps its row, so each entry of the history takes the new path of the folder, and Back does not go to
 	// another folder which takes the old path later. With no named row, a compile can have replaced the rows, and a new row can have
 	// the handle of an entry, so the entries keep their paths
@@ -1277,6 +1502,8 @@ void SNavigableContentView::SelectRowsOnNextTick(TArray<UE::Editor::DataStorage:
 		{
 			PendingSelectedRows.Reset();
 			PendingSelectionTicker.Reset();
+			// The selection changes which the ticker made broadcast nothing, so the panels learn the selection now
+			OnSelectionChanged.Broadcast();
 		}
 		return bTryAgain;
 	}));
@@ -1392,7 +1619,8 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 	if (NewTableViewer)
 	{
 		const RowHandle WidgetRow = NewTableViewer->GetWidgetRowHandle();
-		Storage->AddColumn(WidgetRow, MakeViewParamsColumn());
+		// The favorite star of a tile reads and toggles the favorites of the view
+		Storage->ChangeColumns(WidgetRow).AddData(MakeViewParamsColumn(), FNavigableContentViewColumn{ .View = SharedThis(this) }).Commit();
 		// The size of the thumbnails of the view. The cells of a list without view settings keep their own size
 		if (ViewType == EAssetViewType::Tile || bShowViewSettings)
 		{
@@ -1403,6 +1631,7 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 		}
 		TableViewerUtils::SetHighlightText(Storage, WidgetRow, FText::FromString(Search->GetFilteringSearchText()));
 		BindTableViewerDoubleClick(WidgetRow);
+		BindTableViewerSelectionChanged(WidgetRow);
 		BindContextMenu(NewTableViewer.ToSharedRef());
 	}
 	return NewTableViewer;
@@ -1609,7 +1838,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
 			{
 				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
-				return !PinnedView || PinnedView->IsListedInFolder(Context.GetCurrentRow());
+				return !PinnedView || PinnedView->IsListedBelowCurrentFolders(Context.GetCurrentRow());
 			});
 	}
 	if (TextSearch || BadgeFilters.HasRowFilters())
@@ -1677,6 +1906,27 @@ void SNavigableContentView::BindTableViewerDoubleClick(UE::Editor::DataStorage::
 	}
 }
 
+void SNavigableContentView::BindTableViewerSelectionChanged(UE::Editor::DataStorage::RowHandle WidgetRow)
+{
+	using namespace UE::Editor::DataStorage;
+	if (FTableViewerSelectionChangedColumn* SelectionChangedColumn = Storage->GetColumn<FTableViewerSelectionChangedColumn>(WidgetRow))
+	{
+		if (!SelectionChangedColumn->OnSelectionChanged)
+		{
+			SelectionChangedColumn->OnSelectionChanged = MakeShared<FSimpleMulticastDelegate>();
+		}
+		SelectionChangedColumn->OnSelectionChanged->AddSPLambda(this, [this]()
+		{
+			// The selection of the table viewer changes on each row which SelectRowsOnNextTick selects, so the panels wait for
+			// the last one
+			if (!PendingSelectionTicker.IsValid())
+			{
+				OnSelectionChanged.Broadcast();
+			}
+		});
+	}
+}
+
 void SNavigableContentView::BindContextMenu(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1702,8 +1952,47 @@ void SNavigableContentView::BindContextMenu(const TSharedRef<UE::Editor::DataSto
 
 TSharedPtr<SWidget> SNavigableContentView::MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const
 {
+	using namespace TedsContentBrowser::Private;
+
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ true, /*InCommandList=*/ nullptr);
-	return ContentSource->FillItemContextMenu(MenuBuilder, SelectedRows) ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
+	bool bHasEntry = ContentSource->FillItemContextMenu(MenuBuilder, SelectedRows);
+	const TArray<FString> PathKeys = GetFavoritePathKeys(SelectedRows);
+	if (!PathKeys.IsEmpty())
+	{
+		// One entry, as in the folder menu of the Content Browser: Remove when every selected row shows its star, else Add, which adds the
+		// rows which are no favorite yet. The entry keeps the paths, because a compile can replace the rows while the menu is open
+		const FName ContentSourceName = ContentSource->GetName();
+		const bool bAreAllFavorites = Algo::AllOf(SelectedRows, [this](UE::Editor::DataStorage::RowHandle Row)
+		{
+			return IsFavorite(Row);
+		});
+		MenuBuilder.BeginSection("Favorites", LOCTEXT("FavoritesSection", "Favorites"));
+		MenuBuilder.AddMenuEntry(
+			bAreAllFavorites ? LOCTEXT("RemoveFromFavorites", "Remove from Favorites") : LOCTEXT("AddToFavorites", "Add to Favorites"),
+			bAreAllFavorites
+				? LOCTEXT("RemoveFromFavoritesToolTip", "Removes the selection from the favorites.")
+				: LOCTEXT("AddToFavoritesToolTip", "Adds the selection to the favorites."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Star"),
+			FUIAction(FExecuteAction::CreateLambda([ContentSourceName, PathKeys, bAreAllFavorites]()
+			{
+				if (bAreAllFavorites)
+				{
+					// The data storage can shut down while the menu is open
+					if (UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName))
+					{
+						Favorites::RemoveFavorites(*Storage, ContentSourceName, PathKeys);
+					}
+				}
+				else
+				{
+					Favorites::AddFavorites(ContentSourceName, PathKeys);
+				}
+			})),
+			bAreAllFavorites ? FName("RemoveFromFavorites") : FName("AddToFavorites"));
+		MenuBuilder.EndSection();
+		bHasEntry = true;
+	}
+	return bHasEntry ? MenuBuilder.MakeWidget() : TSharedPtr<SWidget>();
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
@@ -1713,6 +2002,52 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 	const TSharedRef<SWidget> TreeArea = Hierarchy->TreeTitle.IsEmpty()
 		? NavigationTreeWidgets.Container
 		: MakeSourceTreeArea(Hierarchy->TreeTitle, NavigationTreeWidgets.Container, bTreeAreaExpanded);
+
+	// The splitter of SContentBrowserSourceTree between its areas, with the Favorites below the tree. A collapsed area takes the height
+	// of its header
+	const ISlateStyle* ContentBrowserStyle = FSlateStyleRegistry::FindSlateStyle("ContentBrowser");
+	auto MakeAreaSizeRule = [](const bool& bAreaExpanded)
+	{
+		return TAttribute<SSplitter::ESizeRule>::CreateLambda([&bAreaExpanded]()
+		{
+			return bAreaExpanded ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
+		});
+	};
+	const TSharedRef<SWidget> SourcesPanel = SNew(SSplitter)
+		.Orientation(Orient_Vertical)
+		.Style(ContentBrowserStyle ? &ContentBrowserStyle->GetWidgetStyle<FSplitterStyle>("ContentBrowser.Splitter") : &FAppStyle::Get().GetWidgetStyle<FSplitterStyle>("Splitter"))
+		.PhysicalSplitterHandleSize(2.f)
+		.HitDetectionSplitterHandleSize(8.f)
+		.MinimumSlotHeight(32.f)
+		// The sizes are saved once at the end of a drag, as OnSlotResized runs on each move of the mouse
+		.OnSplitterFinishedResizing(this, &SNavigableContentView::SaveSettings)
+		+ SSplitter::Slot()
+		// The splitter gives the new size only to OnSlotResized while it is bound
+		.Value_Lambda([this]()
+		{
+			return TreeAreaSize;
+		})
+		.SizeRule(MakeAreaSizeRule(bTreeAreaExpanded))
+		.OnSlotResized_Lambda([this](float NewSize)
+		{
+			TreeAreaSize = NewSize;
+		})
+		[
+			TreeArea
+		]
+		+ SSplitter::Slot()
+		.Value_Lambda([this]()
+		{
+			return FavoritesAreaSize;
+		})
+		.SizeRule(MakeAreaSizeRule(bFavoritesAreaExpanded))
+		.OnSlotResized_Lambda([this](float NewSize)
+		{
+			FavoritesAreaSize = NewSize;
+		})
+		[
+			MakeFavoritesArea()
+		];
 
 	// The splitter handle of SContentBrowser between its sources panel and its asset view
 	return SNew(SSplitter)
@@ -1731,7 +2066,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 				return bShowSourcesPanel ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			[
-				TreeArea
+				SourcesPanel
 			]
 		]
 		+ SSplitter::Slot()
@@ -1739,6 +2074,18 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 		[
 			MakeContentPanel()
 		];
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeFavoritesArea()
+{
+	const FPanelWidgets FavoritesWidgets = MakePanel(UNavigableContentViewPanelFactory::GetFavoritesPanelPurpose());
+	FavoritesPanel = FavoritesWidgets.Panel;
+	const TSharedRef<SWidget> FavoritesArea = MakeSourceTreeArea(LOCTEXT("FavoritesHeader", "Favorites"), FavoritesWidgets.Container, bFavoritesAreaExpanded);
+	FavoritesArea->SetVisibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
+	{
+		return bShowFavorites ? EVisibility::Visible : EVisibility::Collapsed;
+	}));
+	return FavoritesArea;
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded)
@@ -2093,6 +2440,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 		MenuBuilder.BeginSection("SourcesPanelShow", LOCTEXT("ShowInSourcesPanelHeading", "Show in Sources Panel"));
 		AddShowEntry(MenuBuilder, Hierarchy->TreeTitle.IsEmpty() ? LOCTEXT("ShowSourcesPanel", "Sources Panel") : Hierarchy->TreeTitle,
 			LOCTEXT("ShowSourcesPanelToolTip", "Show or hide the sources panel"), bShowSourcesPanel);
+		AddShowEntry(MenuBuilder, LOCTEXT("ShowFavorites", "Favorites"), LOCTEXT("ShowFavoritesToolTip", "Show the favorite folders in the view?"), bShowFavorites);
 		const FText RootName = GetRootDisplayName();
 		AddShowEntry(MenuBuilder, FText::Format(LOCTEXT("ShowRootFolderFormat", "{0} Folder"), RootName),
 			FText::Format(LOCTEXT("ShowRootFolderToolTipFormat", "Show the {0} folder in the sources panel?"), RootName), bShowAllFolder);
@@ -2205,12 +2553,16 @@ void SNavigableContentView::Tick(const FGeometry& AllottedGeometry, const double
 			RestoreSavedFolders(SavedFolderPaths);
 			UpdateViewsForCurrentPath();
 		}
+		UpdateFavoriteRows();
 	}
 }
 
 void SNavigableContentView::OnNavigableRowsChanged()
 {
 	using namespace UE::Editor::DataStorage;
+
+	// The path of a favorite can change with no change of its tag, such as a favorite which references a row moved to a new folder
+	UpdateFavoriteRows();
 
 	if (CurrentPath.IsEmpty())
 	{

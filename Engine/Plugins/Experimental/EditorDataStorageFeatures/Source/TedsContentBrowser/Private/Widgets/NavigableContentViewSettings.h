@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Delegates/Delegate.h"
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -59,14 +60,26 @@ struct FNavigableContentViewSavedSettings
 	bool bShowFolders = true;
 
 	UPROPERTY()
+	bool bShowFavorites = true;
+
+	UPROPERTY()
 	bool bShowSourcesPanel = true;
 
 	UPROPERTY()
 	bool bShowAllFolder = false;
 
-	/** The state of the tree area of the sources panel */
+	/** The state of the areas of the sources panel, and their shares of the panel */
 	UPROPERTY()
 	bool bTreeAreaExpanded = true;
+
+	UPROPERTY()
+	bool bFavoritesAreaExpanded = true;
+
+	UPROPERTY()
+	float TreeAreaSize = 0.8f;
+
+	UPROPERTY()
+	float FavoritesAreaSize = 0.2f;
 
 	/** The queries of the badges of the search box, in their order, such as "type:mesh" or "not(type:mesh)" */
 	UPROPERTY()
@@ -81,6 +94,17 @@ struct FNavigableContentViewSavedSettings
 	TArray<FString> CurrentFolderPaths;
 };
 
+/** The favorites of one content source in the order of the user */
+USTRUCT()
+struct FNavigableContentViewFavorites
+{
+	GENERATED_BODY()
+
+	/** The paths of the favorites in the view, with a '/' at the end for a folder */
+	UPROPERTY()
+	TArray<FString> PathKeys;
+};
+
 /** The saved settings of each SNavigableContentView, in the per-project settings of the user, as UContentBrowserFavoriteProjectSettings */
 UCLASS(Config = EditorPerProjectUserSettings)
 class UNavigableContentViewSettings : public UObject
@@ -88,10 +112,19 @@ class UNavigableContentViewSettings : public UObject
 	GENERATED_BODY()
 
 public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFavoritesChanged, FName /* ContentSourceName */);
+
 	/** Returns the class default object, which the engine loads from the per-project settings of the user. A change reaches the file only on SaveConfig */
 	static UNavigableContentViewSettings* Get();
 
 	/** The settings of each view, by the SettingsName of the view */
 	UPROPERTY(Config)
 	TMap<FName, FNavigableContentViewSavedSettings> Views;
+
+	/** The favorites of each content source, by the name of the content source, for every view */
+	UPROPERTY(Config)
+	TMap<FName, FNavigableContentViewFavorites> Favorites;
+
+	/** Broadcasts the name of the content source of Favorites after a change of its favorites or of their order */
+	FOnFavoritesChanged OnFavoritesChanged;
 };

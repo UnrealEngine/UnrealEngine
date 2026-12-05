@@ -102,8 +102,8 @@ struct TWidgetTypeTraits<SNavigableContentView>
  * Widget to show the rows of a content source in a table viewer. When the content source has a hierarchy, it also builds
  * a navigation tree on the left, and the table viewer shows the child rows of the current folders. The settings menu picks the
  * view type, as in SAssetView: Grid (tiles), List (larger thumbnails) or Column. The List and the Column views show the columns
- * of the content source, each view with its own hidden columns. The navigation bar, the navigation tree and the search box are
- * panels which the view makes through the purposes of UNavigableContentViewPanelFactory
+ * of the content source, each view with its own hidden columns. The navigation bar, the navigation tree, the Favorites list and the
+ * search box are panels which the view makes through the purposes of UNavigableContentViewPanelFactory
  */
 class SNavigableContentView : public SCompoundWidget
 {
@@ -273,6 +273,39 @@ public:
 	// rows change
 	void OnNavigableRowsChanged();
 
+	// Returns the NavigableRowColor of the hierarchy, or the foreground color without a hierarchy
+	FSlateColor GetNavigableRowColor() const;
+
+	// Returns true for a row which a folder of the navigation tree lists: Row and each row between the root and Row have no
+	// FHideRowFromUITag, and each row between them is a folder. False for the root, for a row outside the navigation tree and for a
+	// row inside an item
+	bool IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns the item rows of the favorites of the content source which the view shows, in the order of the user. Every view of the
+	// content source shares its favorites
+	const TArray<UE::Editor::DataStorage::RowHandle>& GetFavoriteRows() const;
+
+	bool IsFavorite(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Adds Row to the favorites of the content source, or removes it when it is a favorite. Does nothing for the root and for a row
+	// outside the navigation tree
+	void ToggleFavorite(UE::Editor::DataStorage::RowHandle Row);
+
+	// Moves the favorite DroppedRow above TargetRow, or below it when bBelow is true, and saves the new order of the favorites
+	void MoveFavorite(UE::Editor::DataStorage::RowHandle DroppedRow, UE::Editor::DataStorage::RowHandle TargetRow, bool bBelow);
+
+	// Returns the right-click menu of SelectedRows: the entries of IContentSource::FillItemContextMenu, then Add to Favorites or Remove
+	// from Favorites. Null for a menu with no entry
+	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
+
+	bool IsSelected(UE::Editor::DataStorage::RowHandle Row) const;
+
+	void ClearSelection();
+
+	// Selects Rows in the table viewer once it lists them, over the next ticks. A table viewer gets its rows on a tick after a new
+	// query stack, and drops a selection made before
+	void SelectRowsOnNextTick(TArray<UE::Editor::DataStorage::RowHandle> Rows);
+
 	// Builds the right-click menu of Viewer, the table viewer or the navigation tree, from its selected rows
 	void BindContextMenu(const TSharedRef<UE::Editor::DataStorage::ITableViewer>& Viewer);
 
@@ -282,8 +315,14 @@ public:
 	// Broadcasts the rows of IContentSource::OnItemsChanged, after the view tests its search again and sorts its rows again
 	UE::Editor::ContentBrowser::FOnItemsChanged OnItemsChanged;
 
+	// Broadcasts after the selection of the table viewer changes, once SelectRowsOnNextTick selected all its rows
+	FSimpleMulticastDelegate OnSelectionChanged;
+
 	// Broadcasts after the current folders change
 	FSimpleMulticastDelegate OnCurrentFoldersChanged;
+
+	// Broadcasts after the rows of GetFavoriteRows change
+	FSimpleMulticastDelegate OnFavoritesChanged;
 
 	// Broadcasts after the rows of the navigation tree change while the current folders stay
 	FSimpleMulticastDelegate OnNavigationTreeChanged;
@@ -327,9 +366,9 @@ private:
 		TConstArrayView<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> Searchers,
 		UE::Editor::DataStorage::RowHandle Row);
 
-	// Returns true for a row which a folder of the tree lists, for the search of all the levels below the current folder: no
-	// FHideRowFromUITag on the row, and only folders with no FHideRowFromUITag between it and the current folder
-	bool IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const;
+	// Returns true for a row which the search of all the levels below the current folders lists: no FHideRowFromUITag on the row, and
+	// only folders with no FHideRowFromUITag between it and the deepest current folder above it
+	bool IsListedBelowCurrentFolders(UE::Editor::DataStorage::RowHandle Row) const;
 
 	// Updates the search on a change of the content source, and broadcasts OnItemsChanged
 	void OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems);
@@ -361,9 +400,6 @@ private:
 	// Updates ShownRows and keeps the selected rows selected once the new rows list them. With bHoldsLastRows, as for a change of the
 	// search, it shows the last rows until the new search and sort end
 	void UpdateShownRowsKeepingSelection(bool bHoldsLastRows = false);
-
-	// Selects Rows once the table viewer lists them, over the next ticks
-	void SelectRowsOnNextTick(TArray<UE::Editor::DataStorage::RowHandle> Rows);
 
 	// Returns the selected rows of the table viewer, and the rows which wait for SelectRowsOnNextTick
 	TArray<UE::Editor::DataStorage::RowHandle> GetSelectedAndPendingRows() const;
@@ -447,11 +483,28 @@ private:
 
 	void BindTableViewerDoubleClick(UE::Editor::DataStorage::RowHandle WidgetRow);
 
-	// Returns the menu which FillItemContextMenu of the content source fills, or null when it adds no entry
-	TSharedPtr<SWidget> MakeItemContextMenu(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows) const;
+	// Broadcasts OnSelectionChanged for each change of the selection of the table viewer which SelectRowsOnNextTick does not make
+	void BindTableViewerSelectionChanged(UE::Editor::DataStorage::RowHandle WidgetRow);
 
-	// Returns the sources panel with the navigation tree, beside the content panel
+	// Returns the sources panel with the navigation tree and the Favorites list, beside the content panel
 	TSharedRef<SWidget> MakeHierarchyView();
+
+	// Returns the Favorites area of the sources panel, which holds the Favorites panel and is collapsed while the Favorites show setting
+	// is off
+	TSharedRef<SWidget> MakeFavoritesArea();
+
+	// Registers the observer of the removal of FFavoriteTag from a favorite row, once its item row is gone
+	void RegisterFavoriteObserver();
+
+	// Points each favorite row of the content source at the row of its path, renames the favorite of a row which got a new path, tags
+	// the favorite rows whose item row exists, and broadcasts OnFavoritesChanged when the shown favorites changed
+	void UpdateFavoriteRows();
+
+	// Returns the path key of each of Rows, or an empty array when one of Rows cannot be a favorite: the root, or a row with no path
+	TArray<FString> GetFavoritePathKeys(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) const;
+
+	// Runs UpdateFavoriteRows on the next tick of the core ticker, once for all the changes of a frame
+	void RequestFavoriteRowsUpdate();
 
 	// Returns an area of the sources panel, as SContentBrowserSourceTreeArea: a header above Body, which collapses Body. bExpanded is
 	// a member of this view, which keeps the state of the area
@@ -545,12 +598,16 @@ private:
 
 	// The settings of the Show section of the Settings menu, as in SAssetView and SContentBrowser
 	bool bShowFolders = true;
+	bool bShowFavorites = true;
 	bool bShowSourcesPanel = true;
 	// Shows the root as the All folder of the navigation tree
 	bool bShowAllFolder = false;
 
-	// The state of the tree area of the sources panel, as in SContentBrowserSourceTree
+	// The state of the areas of the sources panel, and their sizes, as in SContentBrowserSourceTree
 	bool bTreeAreaExpanded = true;
+	bool bFavoritesAreaExpanded = true;
+	float TreeAreaSize = 0.8f;
+	float FavoritesAreaSize = 0.2f;
 
 	// The place of the Grid thumbnails between the smallest and the largest edge length of the thumbnail size, from 0 to 1, as
 	// SAssetView::ZoomScale
@@ -613,6 +670,7 @@ private:
 	TSharedPtr<SBox> TableViewerBox;
 
 	// The panels which MakePanel built for the purposes of UNavigableContentViewPanelFactory, which the tests read
+	TWeakPtr<SWidget> FavoritesPanel;
 	TWeakPtr<SWidget> NavigationBarPanel;
 	TWeakPtr<SWidget> NavigationTreePanel;
 	TWeakPtr<SWidget> SearchPanel;
@@ -621,6 +679,15 @@ private:
 	TArray<UE::Editor::DataStorage::RowHandle> PendingSelectedRows;
 
 	FTSTicker::FDelegateHandle PendingSelectionTicker;
+
+	// The rows of GetFavoriteRows
+	TArray<UE::Editor::DataStorage::RowHandle> FavoriteRows;
+
+	// The observer of RegisterFavoriteObserver
+	UE::Editor::DataStorage::QueryHandle FavoriteObserver = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	// The ticker of RequestFavoriteRowsUpdate, while an update waits
+	FTSTicker::FDelegateHandle FavoriteRowsUpdateTicker;
 
 	// The rows from RootLocation (first entry) down to the current folder (last entry). Empty while the RootLocationKey of Hierarchy
 	// is not mapped

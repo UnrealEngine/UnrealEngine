@@ -25,6 +25,9 @@ class UNavigableContentViewPanelFactory : public UEditorDataStorageFactory
 public:
 	~UNavigableContentViewPanelFactory() override = default;
 
+	/** Returns the purpose of the Favorites list of the sources panel */
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetFavoritesPanelPurpose();
+
 	/** Returns the purpose of the navigation bar above the search panel: the breadcrumb and the editable path */
 	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetNavigationBarPanelPurpose();
 
@@ -40,7 +43,7 @@ public:
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
-/** Column added to the widget row of each panel of SNavigableContentView, with the view */
+/** Column added to the widget row of each panel of SNavigableContentView and of its table viewer, with the view */
 USTRUCT(meta = (DisplayName = "Navigable Content View"))
 struct FNavigableContentViewColumn final : public FEditorDataStorageColumn
 {
@@ -57,6 +60,23 @@ struct FNavigableContentViewSearchPanelConstructor : public FSimpleWidgetConstru
 
 public:
 	FNavigableContentViewSearchPanelConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+/** The default Favorites list of SNavigableContentView, an SContentSourceFavoritesList */
+USTRUCT()
+struct FNavigableContentViewFavoritesPanelConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewFavoritesPanelConstructor();
 
 	virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,

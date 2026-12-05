@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Compare.h"
 #include "Containers/Array.h"
 #include "ContentBrowserItemWidgets.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
@@ -14,6 +15,7 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -29,8 +31,10 @@
 #include "NavigableContentViewTestWidgets.h"
 #include "QueryStack/RowSearchNode.h"
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
+#include "Widgets/ContentSourceFavorites.h"
 #include "Widgets/ContentSourceSearch.h"
 #include "Widgets/NavigableContentViewSettings.h"
+#include "Widgets/SContentSourceFavoritesList.h"
 #include "Widgets/SContentSourceNavigationTree.h"
 #include "Widgets/SContentSourceSearchBox.h"
 #include "Widgets/SContentSourceSearchPanel.h"
@@ -346,6 +350,54 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 		return false;
 	}
 
+	int32 CountColumns(UE::Editor::DataStorage::RowHandle Row) const
+	{
+		int32 Count = 0;
+		Storage->ListColumns(Row, [&Count](const UScriptStruct&)
+		{
+			++Count;
+			return true;
+		});
+		return Count;
+	}
+
+	// Tests that the saved favorites of ContentSourceName are Expected, with the case, as two path keys which differ only by case
+	// name two rows. TestEqual compares FString values without the case
+	void TestSavedFavorites(const TCHAR* What, FName ContentSourceName, const TArray<FString>& Expected)
+	{
+		const TArray<FString> PathKeys = TedsContentBrowser::Private::Favorites::GetPathKeys(ContentSourceName);
+		const bool bAreSame = Algo::Compare(PathKeys, Expected, [](const FString& Left, const FString& Right)
+		{
+			return Left.Equals(Right, ESearchCase::CaseSensitive);
+		});
+		TestTrue(FString::Printf(TEXT("%s (saved: %s)"), What, *FString::Join(PathKeys, TEXT(", "))), bAreSame);
+	}
+
+	// Returns true if a row with an FFavoriteTag references Row with its FTypedElementRowReferenceColumn, as a query of the favorites
+	// by the tag finds them
+	bool IsTaggedFavorite(UE::Editor::DataStorage::RowHandle Row) const
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const QueryHandle Query = Storage->RegisterQuery(Queries::Select().ReadOnly<FTypedElementRowReferenceColumn>().Where().All<FFavoriteTag>().Compile());
+		bool bIsTagged = false;
+		Storage->RunQuery(Query, Queries::CreateDirectQueryCallbackBinding([&bIsTagged, Row](const IDirectQueryContext& Context, const FTypedElementRowReferenceColumn* References)
+		{
+			for (const FTypedElementRowReferenceColumn& Reference : MakeArrayView(References, Context.GetRowCount()))
+			{
+				bIsTagged = bIsTagged || Reference.Row == Row;
+			}
+		}));
+		Storage->UnregisterQuery(Query);
+		return bIsTagged;
+	}
+
+	// Returns the Favorites list of View, which the default constructor of the Favorites purpose built
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceFavoritesList> GetFavoritesList(const SNavigableContentView& View)
+	{
+		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceFavoritesList>(View.FavoritesPanel.Pin());
+	}
+
 	// Ticks Widget and each widget inside it, as a window does before it paints, so a list generates the widgets of its rows
 	static void TickWidgetTree(const TSharedRef<SWidget>& Widget, const FGeometry& Geometry)
 	{
@@ -526,6 +578,13 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 
 END_DEFINE_SPEC(FNavigableContentViewSpec)
 
+// Removes the saved favorites of the content source of the fixture
+static void RemoveFixtureFavorites(UE::Editor::DataStorage::ICoreProvider& Storage)
+{
+	const FName FavoritesName = TedsContentBrowser::Tests::FFixtureContentSource(Storage).GetName();
+	TedsContentBrowser::Private::Favorites::RemoveFavorites(Storage, FavoritesName, TedsContentBrowser::Private::Favorites::GetPathKeys(FavoritesName));
+}
+
 void FNavigableContentViewSpec::Define()
 {
 	using namespace UE::Editor::DataStorage;
@@ -537,11 +596,15 @@ void FNavigableContentViewSpec::Define()
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		check(Storage && StorageUi);
 		TedsContentBrowser::Tests::RegisterTestWidgetConstructors(*StorageUi);
+		// A run which stopped before AfterEach can leave its favorites
+		RemoveFixtureFavorites(*Storage);
 		Fixture = MakeUnique<TedsContentBrowser::Tests::FContentViewFixture>(*Storage);
 	});
 
 	AfterEach([this]()
 	{
+		// The favorites which the views of the test saved
+		RemoveFixtureFavorites(*Storage);
 		Fixture.Reset();
 		if (!SavedSettingsName.IsNone())
 		{
@@ -1324,6 +1387,144 @@ void FNavigableContentViewSpec::Define()
 		});
 	});
 
+	Describe("Favorites", [this]()
+	{
+		It("ListsTheFavoritesOfItsRowsAndGoesToThem", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Red = Fixture->AddFolder(TEXT("Red"), Fruits);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Red);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const int32 AppleColumnCount = CountColumns(Apple);
+			View->ToggleFavorite(Red);
+			View->ToggleFavorite(Apple);
+			TestEqual(TEXT("The favorites in the order of the clicks"), View->GetFavoriteRows(), TArray<RowHandle>({ Red, Apple }));
+			TestEqual(TEXT("The Favorites list"), GetFavoritesList(*View)->FavoriteRows, TArray<RowHandle>({ Red, Apple }));
+			TestEqual(TEXT("The favorite adds no column to its row"), CountColumns(Apple), AppleColumnCount);
+			TestTrue(TEXT("A query of the favorites by the tag finds the favorite"), IsTaggedFavorite(Apple));
+
+			GetFavoritesList(*View)->FavoritesList->SetItemSelection(Red, true, ESelectInfo::OnMouseClick);
+			TestEqual(TEXT("The row after a click on a favorite folder"), GetCurrentRow(*View), Red);
+			GetFavoritesList(*View)->FavoritesList->ClearSelection();
+			GetFavoritesList(*View)->FavoritesList->SetItemSelection(Apple, true, ESelectInfo::OnMouseClick);
+			TestEqual(TEXT("The row after a click on a favorite item is its folder"), GetCurrentRow(*View), Red);
+			UpdateShownRows(*View);
+			TestTrue(TEXT("The table viewer selects the item on a later tick"), IsSelectedAfterTicks(*View, Apple));
+
+			View->ToggleFavorite(Red);
+			View->ToggleFavorite(Apple);
+			TestTrue(TEXT("No favorite after a second click on each"), View->GetFavoriteRows().IsEmpty());
+			TestFalse(TEXT("No tag after the removal"), IsTaggedFavorite(Apple));
+		});
+
+		It("SharesTheFavoritesWithEachViewOfTheContentSource", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedRef<SNavigableContentView> OtherView = Fixture->MakeView();
+			View->ToggleFavorite(Fruits);
+			TestEqual(TEXT("The other view lists the new favorite"), OtherView->GetFavoriteRows(), TArray<RowHandle>({ Fruits }));
+			View->ToggleFavorite(Fixture->Root);
+			TestEqual(TEXT("The root cannot be a favorite"), View->GetFavoriteRows(), TArray<RowHandle>({ Fruits }));
+		});
+
+		It("KeepsTheFavoriteOfARenamedRowAtItsPlace", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->ToggleFavorite(Apple);
+			View->ToggleFavorite(Pear);
+
+			Storage->GetColumn<FTypedElementLabelColumn>(Apple)->Label = TEXT("Quince");
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			// The view updates its favorites on the next tick
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestSavedFavorites(TEXT("The renamed favorite keeps its place"), ContentSource->GetName(),
+				{ TEXT("/Fruits/Quince"), TEXT("/Fruits/Pear") });
+			TestEqual(TEXT("The renamed row is still a favorite"), View->GetFavoriteRows(), TArray<RowHandle>({ Apple, Pear }));
+		});
+
+		It("MovesAFavoriteAboveOrBelowAnother", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fruits);
+			const RowHandle Plum = Fixture->AddItem(TEXT("Plum"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->ToggleFavorite(Apple);
+			View->ToggleFavorite(Pear);
+			View->ToggleFavorite(Plum);
+
+			View->MoveFavorite(Apple, Plum, /*bBelow=*/ true);
+			TestEqual(TEXT("The first favorite below the last"), View->GetFavoriteRows(), TArray<RowHandle>({ Pear, Plum, Apple }));
+			View->MoveFavorite(Apple, Pear, /*bBelow=*/ false);
+			TestEqual(TEXT("The last favorite above the first"), View->GetFavoriteRows(), TArray<RowHandle>({ Apple, Pear, Plum }));
+		});
+
+		It("MovesTheFavoritesOfARenamedPath", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->ToggleFavorite(Fruits);
+			View->ToggleFavorite(Apple);
+			View->ToggleFavorite(Pear);
+
+			// As a rename of an asset, which gives its item a new row at the new path
+			UE::Editor::ContentBrowser::RenameFavorites(*Storage, ContentSource->GetName(), TEXT("/Fruits/"), TEXT("/Food/"));
+			TestSavedFavorites(TEXT("The folder and the rows below it move, each at its place"), ContentSource->GetName(),
+				{ TEXT("/Food/"), TEXT("/Food/Apple"), TEXT("/Food/Pear") });
+		});
+
+		It("MovesOnlyTheFavoritesOfARenamedItem", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle AppleFolder = Fixture->AddFolder(TEXT("Apple"), Fruits);
+			const RowHandle Core = Fixture->AddItem(TEXT("Core"), AppleFolder);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->ToggleFavorite(AppleFolder);
+			View->ToggleFavorite(Core);
+			View->ToggleFavorite(Apple);
+
+			UE::Editor::ContentBrowser::RenameFavorites(*Storage, ContentSource->GetName(), TEXT("/Fruits/Apple"), TEXT("/Fruits/Pear"));
+			TestSavedFavorites(TEXT("The folder of the same name and the rows below it keep their paths"), ContentSource->GetName(),
+				{ TEXT("/Fruits/Apple/"), TEXT("/Fruits/Apple/Core"), TEXT("/Fruits/Pear") });
+		});
+
+		It("GivesAFavoriteTheNewRowOfItsPath", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->ToggleFavorite(Apple);
+
+			// As a compile which replaces the rows of the content source
+			Storage->RemoveRow(Apple);
+			ContentSource->OnItemsChanged().Broadcast({});
+			// The view updates its favorites on the next tick
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestTrue(TEXT("No favorite while the row of its path is gone"), View->GetFavoriteRows().IsEmpty());
+			TestFalse(TEXT("No tag while the row of its path is gone"), IsTaggedFavorite(Apple));
+			TestSavedFavorites(TEXT("The favorite stays saved"), ContentSource->GetName(),
+				{ TEXT("/Fruits/Apple") });
+
+			const RowHandle NewApple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			ContentSource->OnItemsChanged().Broadcast({});
+			// The view updates its favorites on the next tick
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestEqual(TEXT("The new row of the path is the favorite"), View->GetFavoriteRows(), TArray<RowHandle>({ NewApple }));
+			TestTrue(TEXT("The favorite of the new row has the tag"), IsTaggedFavorite(NewApple));
+		});
+	});
+
 	Describe("BackAndForward", [this]()
 	{
 		It("GoesBackAndForwardThroughTheVisitedFolders", [this]()
@@ -1477,12 +1678,30 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("The content source opens no folder"), ContentSource->DoubleClickedRows.Num(), 1);
 		});
 
+		It("TellsItsPanelsOnceAPendingSelectionIsMade", [this]()
+		{
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			int32 SelectionChanges = 0;
+			View->OnSelectionChanged.AddLambda([&SelectionChanges]()
+			{
+				++SelectionChanges;
+			});
+			UpdateShownRows(*View);
+			View->SelectRowsOnNextTick({ Apple });
+			TestTrue(TEXT("The row is selected"), IsSelectedAfterTicks(*View, Apple));
+			FTSTicker::GetCoreTicker().Tick(0.f);
+			TestTrue(TEXT("The panels learn the selection"), SelectionChanges > 0);
+		});
+
 		It("ShowsTheContextMenuWhichTheContentSourceFills", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Column, NAME_None, ContentSource);
-			TestFalse(TEXT("No menu while the content source adds no entry"), View->MakeItemContextMenu({ Apple }).IsValid());
+			// The root can be no favorite, so it has no Favorites entry either
+			TestFalse(TEXT("No menu for the root while the content source adds no entry"), View->MakeItemContextMenu({ Fixture->Root }).IsValid());
+			TestTrue(TEXT("The Favorites entry of an item"), View->MakeItemContextMenu({ Apple }).IsValid());
 			TestEqual(TEXT("The content source gets the selected rows"), ContentSource->MenuRows, TArray<RowHandle>({ Apple }));
 			ContentSource->bFillsContextMenu = true;
 			TestTrue(TEXT("A menu with the entries of the content source"), View->MakeItemContextMenu({ Apple }).IsValid());

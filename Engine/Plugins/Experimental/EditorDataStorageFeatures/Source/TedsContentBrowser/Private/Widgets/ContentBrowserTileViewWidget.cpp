@@ -17,6 +17,8 @@
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentBrowserItemWidgetFactory.h"
+#include "NavigableContentViewPanels.h"
+#include "SNavigableContentView.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -142,6 +144,7 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 	constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
 	constexpr float NameAreaBoxTopPadding = 6.f;
 	constexpr float ClassNameMaxHeight = 14.f;
+	constexpr float FavoriteStarPadding = 4.f;
 	const FName ItemShadowBorderName = FName(TEXT("ContentBrowser.AssetTileItem.DropShadow"));
 	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(ParentWidgetRowHandle);
 
@@ -220,6 +223,41 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 	const bool bHasAssetLayout = bIsAsset || bShowsTypeLine;
 	TedsTileViewCommonArguments.bShowsTypeLine = bShowsTypeLine;
 
+	// The view of a content source with folders keeps the favorites by their path, so a flat view has no star
+	const FNavigableContentViewColumn* ViewColumn = DataStorage->GetColumn<FNavigableContentViewColumn>(ParentWidgetRowHandle);
+	const TSharedPtr<SNavigableContentView> View = ViewColumn ? ViewColumn->View.Pin() : nullptr;
+	TSharedPtr<SWidget> FavoriteStar;
+	if (View && View->GetHierarchy().IsSet())
+	{
+		const TWeakPtr<SNavigableContentView> WeakView = View;
+		FavoriteStar = TedsContentBrowser::Private::MakeFavoriteStarWidget(
+			FContentBrowserTileState{
+				.IsTileHovered = [TedsTileViewCommonArguments]()
+				{
+					return IsTileHovered(TedsTileViewCommonArguments);
+				},
+				.IsTileSelected = [TedsTileViewCommonArguments]()
+				{
+					return IsTileSelected(TedsTileViewCommonArguments);
+				},
+				.IsTileListFocused = [TedsTileViewCommonArguments]()
+				{
+					return IsTileListFocused(TedsTileViewCommonArguments);
+				} },
+			TAttribute<bool>::CreateLambda([WeakView, TargetRow]()
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return PinnedView && PinnedView->IsFavorite(TargetRow);
+			}),
+			FSimpleDelegate::CreateLambda([WeakView, TargetRow]()
+			{
+				if (const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin())
+				{
+					PinnedView->ToggleFavorite(TargetRow);
+				}
+			}));
+	}
+
 	TedsTileViewCommonArguments.ThumbnailWidget = ThumbnailWidget;
 
 	return SNew(SBorder)
@@ -281,6 +319,14 @@ TSharedRef<SWidget> FContentBrowserTileViewWidgetConstructor::MakeTileContent(
 						]
 					]
 
+					// The favorite star is at the top right, because the folder icon fills the left of a folder tile
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Top)
+					.Padding(FavoriteStarPadding)
+					[
+						FavoriteStar ? FavoriteStar.ToSharedRef() : SNullWidget::NullWidget
+					]
 				]
 
 				+ SVerticalBox::Slot()

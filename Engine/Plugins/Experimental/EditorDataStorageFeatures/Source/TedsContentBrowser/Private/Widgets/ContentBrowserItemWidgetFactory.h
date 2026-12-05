@@ -8,12 +8,16 @@
 #include "Framework/Text/TextLayout.h"
 #include "Styling/SlateColor.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "ContentBrowserItemWidgetFactory.generated.h"
 
+class FSlateWindowElementList;
+class FWidgetStyle;
 class SWidget;
+struct FGeometry;
 
 UCLASS()
 class UContentBrowserItemWidgetFactory : public UEditorDataStorageFactory
@@ -51,6 +55,19 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 	// ~FSimpleWidgetConstructor
+};
+
+/** The hover, selection and focus state of a tile */
+struct FContentBrowserTileState
+{
+	/** Returns true while the mouse is over the tile */
+	TFunction<bool()> IsTileHovered;
+
+	/** Returns true while the tile is selected */
+	TFunction<bool()> IsTileSelected;
+
+	/** Returns true while the list view which holds the tile has the keyboard focus */
+	TFunction<bool()> IsTileListFocused;
 };
 
 namespace TedsContentBrowser::Private
@@ -98,6 +115,11 @@ namespace TedsContentBrowser::Private
 	// SAssetListItem::GetWidgetSwitcherIndex: a folder below Medium, an asset at Tiny
 	bool ShowsIconInNameCell(bool bIsNavigable, EThumbnailSize ThumbnailSize);
 
+	// Returns the favorite star of a tile in the state TileState: a filled star while IsFavorite is true, else an outline star while
+	// the tile is hovered, which fills while the mouse is over the star. The star of a favorite on a selected tile has the selection
+	// color, and the other stars are white. A click on the star calls OnToggleFavorite
+	TSharedRef<SWidget> MakeFavoriteStarWidget(const FContentBrowserTileState& TileState, TAttribute<bool> IsFavorite, FSimpleDelegate OnToggleFavorite);
+
 	// Returns the label of Row, made by the constructor of the label purpose which matches the row best, or null when none
 	// matches. The widget row of the label is a child of ParentWidgetRow, so the label highlights the search text of the table
 	// viewer of ParentWidgetRow. An invalid ParentWidgetRow gives a label with no highlight
@@ -113,6 +135,24 @@ namespace TedsContentBrowser::Private
 	TSharedRef<SWidget> ConstructItemFileIconWidget(
 		UE::Editor::DataStorage::IUiProvider& StorageUi,
 		UE::Editor::DataStorage::RowHandle Row);
+
+	// Returns the closed folder icon for a navigable row, in the color of its FSlateColorColumn, else in NavigableRowColor, as the
+	// navigation tree tints it. Returns the file icon of Row from ConstructItemFileIconWidget for another row
+	TSharedRef<SWidget> ConstructItemIconWidget(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::IUiProvider& StorageUi,
+		UE::Editor::DataStorage::RowHandle Row,
+		bool bIsNavigable,
+		const FSlateColor& NavigableRowColor);
+
+	// Paints the drop line of a dragged row at the top of Geometry, or at its bottom when bBelow is true: the line of the drop indicator
+	// of STableRow, with no arrows. Returns the layer of the line
+	int32 PaintDropLine(
+		const FGeometry& Geometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& WidgetStyle,
+		bool bBelow);
 }
 
 template <>
