@@ -407,8 +407,11 @@ TArray<TSharedRef<FInternetAddr>> FNetConnectionAddressResolution::SelectRaceAdd
 	// per-interface copies after the cap: they are one server, not several.
 	TArray<TSharedRef<FInternetAddr>> Addresses;
 	int32 NumPerFamily[2] = { 0, 0 };
-	for (const TSharedRef<FInternetAddr>& Address : InAddresses)
+	for (const TSharedRef<FInternetAddr>& InAddress : InAddresses)
 	{
+		// Convert IPv4-mapped IPv6 addresses to IPv4. The client's IPv6 socket can be restricted to IPv6, and such a socket cannot send to an
+		// IPv4-mapped address.
+		const TSharedRef<FInternetAddr> Address = UE::Net::AddressSelection::UnmapIPv4(SocketSubsystem, InAddress);
 		int32& Count = NumPerFamily[Address->GetProtocolType() == FNetworkProtocolTypes::IPv6 ? 1 : 0];
 		if (!FindBindSocket(Address->GetProtocolType()).IsValid())
 		{
@@ -453,13 +456,15 @@ bool FNetConnectionAddressResolution::StartRace(UIpConnection* Connection, TArra
 	}
 	if (!Connection->StatelessConnectComponent.IsValid())
 	{
-		return ConnectWithoutHandshake(Connection, Addresses, HostLabel);
+		// Without a handshake (-NoPacketHandler, non-shipping builds) a race has no packet to send to each address.
+		UE_LOGF(LogNet, Log, "AddressSelection: no stateless handshake, not racing %ls", *HostLabel);
+		return ConnectWithoutRace(Connection, Addresses, HostLabel, Now);
 	}
 	if (bFixedPort && bDriverReadsBindSockets)
 	{
 		// A receive thread reads the driver's sockets, so a race needs sockets of its own, which a fixed port does not offer.
 		UE_LOGF(LogNet, Log, "AddressSelection: fixed client port with a receive thread, not racing %ls", *HostLabel);
-		return ConnectWithoutHandshake(Connection, Addresses, HostLabel);
+		return ConnectWithoutRace(Connection, Addresses, HostLabel, Now);
 	}
 
 	for (const TSharedRef<FInternetAddr>& Address : Addresses)
@@ -534,14 +539,24 @@ bool FNetConnectionAddressResolution::StartRace(UIpConnection* Connection, TArra
 	return true;
 }
 
-bool FNetConnectionAddressResolution::ConnectWithoutHandshake(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel)
+bool FNetConnectionAddressResolution::ConnectWithoutRace(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses,
+	const FString& HostLabel, const double Now)
 {
-	// Without a handshake (-NoPacketHandler, non-shipping builds) the race has nothing to fan out, so the connection takes the first
-	// address as it is.
-	RemoteAddr = Addresses[0];
+	using namespace UE::Net::AddressSelection;
+
+	const int32 ChosenId = ChooseUnracedAddress(Addresses, FAddressRttTable::Get(), Now);
+	// Remember the address for demotion only when there was a choice. Demoting a lone address gives the next connection no other address to
+	// start with.
+	if (Addresses.Num() > 1)
+	{
+		UnracedAddress = Addresses[ChosenId];
+		UnracedAt = Now;
+	}
+	RemoteAddr = Addresses[ChosenId];
 	ResolutionSocket = FindBindSocket(RemoteAddr->GetProtocolType());
 	ResolutionState = EAddressResolutionState::Done;
-	UE_LOGF(LogNet, Log, "AddressSelection: no stateless handshake to race, connecting to %ls for %ls", *RemoteAddr->ToString(true), *HostLabel);
+	UE_LOGF(LogNet, Log, "AddressSelection: connecting to %ls for %ls, one of %d address(es)", *RemoteAddr->ToString(true), *HostLabel,
+		Addresses.Num());
 	// AdoptResolutionSocket ends reads on the bind sockets left over, which a receive thread may still wait on, and releases them.
 	Connection->AdoptResolutionSocket();
 	return true;
@@ -678,8 +693,21 @@ void FNetConnectionAddressResolution::ReceiveFromCandidates(const double Now)
 	}
 }
 
-void FNetConnectionAddressResolution::AbandonRace(UIpConnection* Connection)
+void FNetConnectionAddressResolution::EndAddressSelection(UIpConnection* Connection)
 {
+	using namespace UE::Net::AddressSelection;
+
+	if (UnracedAddress.IsValid())
+	{
+		// Demote the address so that the next connection to this server starts with another. Only a timeout demotes: a socket error can come
+		// from an ICMP error, which is a datagram anyone who knows the ports can send.
+		if (bConnectionTimedOut && bPacketSent && Connection->GetInTotalHandlerPackets() == 0)
+		{
+			FAddressRttTable::Get().Demote(*UnracedAddress, UnracedAt, RaceClockNow());
+			IncrementMetric(Connection, EMetric::Demotions);
+		}
+		UnracedAddress.Reset();
+	}
 	if (!Race.IsValid())
 	{
 		return;

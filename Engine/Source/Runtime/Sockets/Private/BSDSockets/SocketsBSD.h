@@ -124,7 +124,7 @@ public:
 	virtual bool RecvFromWithPktInfo(uint8* Data, int32 BufferSize, int32& BytesRead, FInternetAddr& Source, FInternetAddr& Destination, ESocketReceiveFlags::Type Flags = ESocketReceiveFlags::None) override;
 	[[nodiscard]] virtual UPTRINT ReleaseNativeSocket() override;
 
-	bool SetIPv6Only(bool bIPv6Only);
+	virtual bool SetIPv6Only(bool bIPv6Only) override;
 	bool GetIPv6Only() const;
 
 protected:

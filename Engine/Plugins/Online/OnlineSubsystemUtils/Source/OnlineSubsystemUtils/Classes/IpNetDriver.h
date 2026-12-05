@@ -271,6 +271,9 @@ public:
 	void ResetTotalPacketsConsideredForDeadline() { TotalPacketsConsideredForDeadline = 0; }
 
 private:
+	/** Whether CreateAndBindSocket restricts IPv6 sockets to IPv6. False leaves them as created: dual-stack when net.ipv6.BindV6Only=0. */
+	bool bBindIPv6SocketsAsIPv6Only = false;
+
 	/**
 	 * Whether or not a socket receive failure Error indicates a blocking error, which should 'break;' the receive loop
 	 */

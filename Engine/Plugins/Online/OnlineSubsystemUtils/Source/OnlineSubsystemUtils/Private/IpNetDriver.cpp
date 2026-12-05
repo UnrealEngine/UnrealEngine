@@ -944,6 +944,11 @@ FUniqueSocket UIpNetDriver::CreateAndBindSocket(TSharedRef<FInternetAddr> BindAd
 		UE_LOGF(LogNet, Log, "setsockopt with SO_REUSEADDR failed");
 	}
 
+	if (bBindIPv6SocketsAsIPv6Only && BindAddr->GetProtocolType() == FNetworkProtocolTypes::IPv6 && NewSocket->SetIPv6Only(true) == false)
+	{
+		UE_LOGF(LogNet, Log, "setsockopt with IPV6_V6ONLY failed");
+	}
+
 	if (NewSocket->SetRecvErr() == false)
 	{
 		UE_LOGF(LogNet, Log, "setsockopt with IP_RECVERR failed");
@@ -1041,6 +1046,13 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 	// A fixed client port leaves a race no port range for extra sockets.
 	const EInitBindSocketsFlags InitBindFlags = (bInitAsClient ? EInitBindSocketsFlags::Client : EInitBindSocketsFlags::Server)
 		| (bInitAsClient && BindPort != 0 ? EInitBindSocketsFlags::FixedPort : EInitBindSocketsFlags(0));
+	// Restrict the IPv6 sockets of a fixed-port client to IPv6. The client binds a socket per local bind address, and address resolution sends
+	// to each address through the socket of its family, IPv4 through the IPv4 socket on the same port number. Linux refuses that IPv4 bind
+	// while a dual-stack IPv6 socket holds the port.
+	// Leave the sockets dual-stack when address resolution is disabled. The connection then sends through its first socket, the IPv6 one, to
+	// an IPv4 server at the server's IPv4-mapped address.
+	bBindIPv6SocketsAsIPv6Only = EnumHasAnyFlags(InitBindFlags, EInitBindSocketsFlags::FixedPort)
+		&& UE::Net::Private::IsAddressResolutionEnabledByDefault();
 	FCreateAndBindSocketFunc CreateAndBindSocketsFunc = [this, BindPort, bReuseAddressAndPort, DesiredRecvSize, DesiredSendSize]
 									(TSharedRef<FInternetAddr> BindAddr, FString& Error) -> FUniqueSocket
 		{
@@ -2036,8 +2048,8 @@ void UIpNetDriver::LowLevelDestroy()
 		SocketReceiveThread->WaitForCompletion();
 	}
 
-	// Close the socket. A connection still racing has none of its own yet: AbandonRace closes its candidates' sockets, and the bind socket the
-	// driver itself reads closes below.
+	// Close the socket. A connection still racing has none of its own yet: EndAddressSelection closes its candidates' sockets, and the bind socket
+	// the driver itself reads closes below.
 	FSocket* CurrentSocket = GetSocket();
 	if (CurrentSocket != nullptr && !CurrentSocket->Close())
 	{
@@ -2046,7 +2058,7 @@ void UIpNetDriver::LowLevelDestroy()
 
 	if (ConnResolver != nullptr && ConnResolver->IsAddressResolutionEnabled())
 	{
-		ConnResolver->AbandonRace(IpServerConnection);
+		ConnResolver->EndAddressSelection(IpServerConnection);
 		ConnResolver->CleanupResolutionSockets();
 	}
 	const bool bHadSocket = CurrentSocket != nullptr || SocketPrivate.IsValid();

@@ -30,19 +30,16 @@ namespace UE::Net::AddressSelection
 		return EMetric::WinnerRttBandOver120;
 	}
 
-	namespace
+	/** The address bytes: viewed in place, or copied into Storage for an implementation without bytes to view. */
+	static TConstArrayView<uint8> RawAddressBytes(const FInternetAddr& Address, TArray<uint8>& Storage)
 	{
-		/** The address bytes: viewed in place, or copied into Storage for an implementation without bytes to view. */
-		TConstArrayView<uint8> RawAddressBytes(const FInternetAddr& Address, TArray<uint8>& Storage)
+		const TConstArrayView<uint8> Viewed = Address.ViewRawAddress();
+		if (!Viewed.IsEmpty())
 		{
-			const TConstArrayView<uint8> Viewed = Address.ViewRawAddress();
-			if (!Viewed.IsEmpty())
-			{
-				return Viewed;
-			}
-			Storage = Address.GetRawIp();
-			return Storage;
+			return Viewed;
 		}
+		Storage = Address.GetRawIp();
+		return Storage;
 	}
 
 	EAddressFamily FamilyOf(const FInternetAddr& Address)
@@ -52,6 +49,20 @@ namespace UE::Net::AddressSelection
 		return Address.GetProtocolType() == FNetworkProtocolTypes::IPv6 && !FInternetAddr::IsIPv4Mapped(RawAddressBytes(Address, Copied))
 			? EAddressFamily::IPv6
 			: EAddressFamily::IPv4;
+	}
+
+	TSharedRef<FInternetAddr> UnmapIPv4(ISocketSubsystem& SocketSubsystem, const TSharedRef<FInternetAddr>& Address)
+	{
+		TArray<uint8> Copied;
+		const TConstArrayView<uint8> Raw = RawAddressBytes(*Address, Copied);
+		if (!FInternetAddr::IsIPv4Mapped(Raw))
+		{
+			return Address;
+		}
+		TSharedRef<FInternetAddr> IPv4 = SocketSubsystem.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		IPv4->SetRawIp(TArray<uint8>(Raw.GetData() + 12, 4));
+		IPv4->SetPort(Address->GetPort());
+		return IPv4;
 	}
 
 	const TCHAR* LexToString(const EAddressFamily Family)
@@ -164,7 +175,18 @@ namespace UE::Net::AddressSelection
 		return Order;
 	}
 
-	void ExpandLinkLocalScopes(const TArray<TSharedPtr<FInternetAddr>>& LocalAddresses, TArray<TSharedRef<FInternetAddr>>& Addresses)
+	bool NeedsZone(const FInternetAddr& Address)
+	{
+		return Address.GetProtocolType() == FNetworkProtocolTypes::IPv6 && Address.IsLinkLocal() && Address.GetScopeId() == 0;
+	}
+
+	/**
+	 * Returns the zone indices of the local link-local IPv6 addresses, at most MaxLinkLocalScopesPerAddress. Returns fewer, down to one, to
+	 * keep the expanded list within MaxHostListEntries. The list holds one copy per returned index of each of NumNeedingZone addresses, plus
+	 * NumOthers entries.
+	 */
+	static TArray<uint32> ChooseLinkLocalScopes(const TArray<TSharedPtr<FInternetAddr>>& LocalAddresses, const int32 NumNeedingZone,
+		const int32 NumOthers)
 	{
 		TArray<uint32> Scopes;
 		for (const TSharedPtr<FInternetAddr>& Local : LocalAddresses)
@@ -174,6 +196,21 @@ namespace UE::Net::AddressSelection
 				Scopes.AddUnique(Local->GetScopeId());
 			}
 		}
+		// Every address gets the same number of copies. The slots a remainder leaves stay unused.
+		const int32 MaxCopies = FMath::Max((MaxHostListEntries - NumOthers) / FMath::Max(NumNeedingZone, 1), 1);
+		Scopes.SetNum(FMath::Min(Scopes.Num(), MaxCopies));
+		return Scopes;
+	}
+
+	void ExpandLinkLocalScopes(const TArray<TSharedPtr<FInternetAddr>>& LocalAddresses, TArray<TSharedRef<FInternetAddr>>& Addresses)
+	{
+		const int32 NumNeedingZone = static_cast<int32>(
+			Algo::CountIf(Addresses, [](const TSharedRef<FInternetAddr>& Address) { return NeedsZone(*Address); }));
+		if (NumNeedingZone == 0)
+		{
+			return;
+		}
+		const TArray<uint32> Scopes = ChooseLinkLocalScopes(LocalAddresses, NumNeedingZone, Addresses.Num() - NumNeedingZone);
 		if (Scopes.IsEmpty())
 		{
 			// Nothing to choose between; the address is tried as given and fails like any unreachable one.
@@ -181,7 +218,7 @@ namespace UE::Net::AddressSelection
 		}
 
 		TArray<TSharedRef<FInternetAddr>> Expanded;
-		Expanded.Reserve(Addresses.Num() + Scopes.Num());
+		Expanded.Reserve(Addresses.Num() + NumNeedingZone * (Scopes.Num() - 1));
 		for (const TSharedRef<FInternetAddr>& Address : Addresses)
 		{
 			if (!NeedsZone(*Address))
@@ -199,23 +236,6 @@ namespace UE::Net::AddressSelection
 		Addresses = MoveTemp(Expanded);
 	}
 
-	bool FAddressRace::HasAnswered(const int32 CandidateId) const
-	{
-		const FCandidateState* State = Find(CandidateId);
-		return State != nullptr && State->State == EState::Answered;
-	}
-
-	bool FAddressRace::HasFailed(const int32 CandidateId) const
-	{
-		const FCandidateState* State = Find(CandidateId);
-		return State != nullptr && State->State == EState::Failed;
-	}
-
-	bool NeedsZone(const FInternetAddr& Address)
-	{
-		return Address.GetProtocolType() == FNetworkProtocolTypes::IPv6 && Address.IsLinkLocal() && Address.GetScopeId() == 0;
-	}
-
 	void ExpandLinkLocalScopes(ISocketSubsystem& SocketSubsystem, TArray<TSharedRef<FInternetAddr>>& Addresses)
 	{
 		if (Addresses.ContainsByPredicate([](const TSharedRef<FInternetAddr>& Address) { return NeedsZone(*Address); }))
@@ -226,29 +246,51 @@ namespace UE::Net::AddressSelection
 		}
 	}
 
-	void ExpandLinkLocalScopes(ISocketSubsystem& SocketSubsystem, TArray<FHostPort>& Entries)
+	/** Returns the parsed address of each entry that is a link-local IPv6 literal without a zone index, and null for every other entry. */
+	static TArray<TSharedPtr<FInternetAddr>> ParseEntriesNeedingZone(ISocketSubsystem& SocketSubsystem, const TArray<FHostPort>& Entries)
 	{
-		TOptional<TArray<TSharedPtr<FInternetAddr>>> LocalAddresses;
-		TArray<FHostPort> Expanded;
-		Expanded.Reserve(Entries.Num());
+		TArray<TSharedPtr<FInternetAddr>> NeedingZone;
+		NeedingZone.Reserve(Entries.Num());
 		for (const FHostPort& Entry : Entries)
 		{
 			// Parse only entries with a colon: a hostname would cost a failed parse and a warning.
-			const TSharedPtr<FInternetAddr> Address = Entry.Host.Contains(TEXT(":")) ? SocketSubsystem.GetAddressFromString(Entry.Host) : nullptr;
-			if (!Address.IsValid() || !NeedsZone(*Address))
+			TSharedPtr<FInternetAddr> Address = Entry.Host.Contains(TEXT(":")) ? SocketSubsystem.GetAddressFromString(Entry.Host) : nullptr;
+			NeedingZone.Add(Address.IsValid() && NeedsZone(*Address) ? MoveTemp(Address) : nullptr);
+		}
+		return NeedingZone;
+	}
+
+	void ExpandLinkLocalScopes(ISocketSubsystem& SocketSubsystem, TArray<FHostPort>& Entries)
+	{
+		// The loop below sets each zone index in turn on a parsed address and writes the address out as text.
+		TArray<TSharedPtr<FInternetAddr>> NeedingZone = ParseEntriesNeedingZone(SocketSubsystem, Entries);
+		const int32 NumNeedingZone = static_cast<int32>(
+			Algo::CountIf(NeedingZone, [](const TSharedPtr<FInternetAddr>& Address) { return Address.IsValid(); }));
+		if (NumNeedingZone == 0)
+		{
+			return;
+		}
+		TArray<TSharedPtr<FInternetAddr>> LocalAddresses;
+		SocketSubsystem.GetLocalAdapterAddresses(LocalAddresses);
+		const TArray<uint32> Scopes = ChooseLinkLocalScopes(LocalAddresses, NumNeedingZone, Entries.Num() - NumNeedingZone);
+		if (Scopes.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<FHostPort> Expanded;
+		Expanded.Reserve(Entries.Num() + NumNeedingZone * (Scopes.Num() - 1));
+		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		{
+			if (!NeedingZone[Index].IsValid())
 			{
-				Expanded.Add(Entry);
+				Expanded.Add(MoveTemp(Entries[Index]));
 				continue;
 			}
-			if (!LocalAddresses.IsSet())
+			for (const uint32 Scope : Scopes)
 			{
-				SocketSubsystem.GetLocalAdapterAddresses(LocalAddresses.Emplace());
-			}
-			TArray<TSharedRef<FInternetAddr>> Copies = { Address.ToSharedRef() };
-			ExpandLinkLocalScopes(LocalAddresses.GetValue(), Copies);
-			for (const TSharedRef<FInternetAddr>& Copy : Copies)
-			{
-				Expanded.Add(FHostPort{ Copy->ToStringWithZone(), Entry.Port });
+				NeedingZone[Index]->SetScopeId(Scope);
+				Expanded.Add(FHostPort{ NeedingZone[Index]->ToStringWithZone(), Entries[Index].Port });
 			}
 		}
 		Entries = MoveTemp(Expanded);
@@ -295,6 +337,18 @@ namespace UE::Net::AddressSelection
 		const bool bEveryCandidateKnown = !Candidates.IsEmpty() && !Candidates.ContainsByPredicate(
 			[](const FRaceCandidate& Candidate) { return !Candidate.TableMinRttSeconds.IsSet() && !Candidate.bDemoted; });
 		return bEveryCandidateKnown ? ERaceMode::Table : ERaceMode::Handshake;
+	}
+
+	bool FAddressRace::HasAnswered(const int32 CandidateId) const
+	{
+		const FCandidateState* State = Find(CandidateId);
+		return State != nullptr && State->State == EState::Answered;
+	}
+
+	bool FAddressRace::HasFailed(const int32 CandidateId) const
+	{
+		const FCandidateState* State = Find(CandidateId);
+		return State != nullptr && State->State == EState::Failed;
 	}
 
 	TOptional<double> FAddressRace::GetFirstSendTime() const
@@ -476,71 +530,68 @@ namespace UE::Net::AddressSelection
 		return State->AnswerTime - State->FirstSendTime;
 	}
 
-	namespace
+	static FString KeyOf(const FInternetAddr& Address)
 	{
-		FString KeyOf(const FInternetAddr& Address)
-		{
-			// A link-local address is a different endpoint on each interface.
-			return Address.ToStringWithZone();
-		}
+		// A link-local address is a different endpoint on each interface. Leave the port out. Servers on one host share one network path.
+		return Address.ToStringWithZone();
+	}
 
-		bool IsLive(const double At, const double Now, const double Expiry)
-		{
-			return At >= 0.0 && (Now - At) < Expiry;
-		}
+	static bool IsLive(const double At, const double Now, const double Expiry)
+	{
+		return At >= 0.0 && (Now - At) < Expiry;
+	}
 
-		bool IsGlobalIPv4(const uint8 A, const uint8 B)
+	static bool IsGlobalIPv4(const uint8 A, const uint8 B)
+	{
+		return
+			// Loopback
+			A != 127
+			// Private (RFC 1918)
+			&& A != 10
+			&& !(A == 172 && (B & 0xf0) == 16)
+			&& !(A == 192 && B == 168)
+			// Carrier-grade NAT (RFC 6598)
+			&& !(A == 100 && (B & 0xc0) == 64)
+			// Link-local
+			&& !(A == 169 && B == 254);
+	}
+
+	/** Whether the address is of an IP family; a platform relay's address reports its own protocol name. */
+	static bool IsIPAddress(const FInternetAddr& Address)
+	{
+		const FName Protocol = Address.GetProtocolType();
+		return Protocol == FNetworkProtocolTypes::IPv4 || Protocol == FNetworkProtocolTypes::IPv6;
+	}
+
+	static bool IsIPv6Loopback(const TConstArrayView<uint8> Raw)
+	{
+		static constexpr uint8 Loopback[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+		return Raw.Num() == 16 && FMemory::Memcmp(Raw.GetData(), Loopback, 16) == 0;
+	}
+
+	static bool IsGlobalUnicast(const FInternetAddr& Address)
+	{
+		TArray<uint8> Copied;
+		const TConstArrayView<uint8> Raw = RawAddressBytes(Address, Copied);
+		if (Raw.Num() == 4)
 		{
+			return IsGlobalIPv4(Raw[0], Raw[1]);
+		}
+		if (Raw.Num() == 16)
+		{
+			if (FInternetAddr::IsIPv4Mapped(Raw))
+			{
+				return IsGlobalIPv4(Raw[12], Raw[13]);
+			}
 			return
-				// Loopback
-				A != 127
-				// Private (RFC 1918)
-				&& A != 10
-				&& !(A == 172 && (B & 0xf0) == 16)
-				&& !(A == 192 && B == 168)
-				// Carrier-grade NAT (RFC 6598)
-				&& !(A == 100 && (B & 0xc0) == 64)
-				// Link-local
-				&& !(A == 169 && B == 254);
+				!IsIPv6Loopback(Raw)
+				// Unique local (ULA; fc00::/7)
+				&& (Raw[0] & 0xfe) != 0xfc
+				// Link-local (fe80::/10)
+				&& !(Raw[0] == 0xfe && (Raw[1] & 0xc0) == 0x80);
 		}
-
-		/** Whether the address is of an IP family; a platform relay's address reports its own protocol name. */
-		bool IsIPAddress(const FInternetAddr& Address)
-		{
-			const FName Protocol = Address.GetProtocolType();
-			return Protocol == FNetworkProtocolTypes::IPv4 || Protocol == FNetworkProtocolTypes::IPv6;
-		}
-
-		bool IsIPv6Loopback(const TConstArrayView<uint8> Raw)
-		{
-			static constexpr uint8 Loopback[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
-			return Raw.Num() == 16 && FMemory::Memcmp(Raw.GetData(), Loopback, 16) == 0;
-		}
-
-		bool IsGlobalUnicast(const FInternetAddr& Address)
-		{
-			TArray<uint8> Copied;
-			const TConstArrayView<uint8> Raw = RawAddressBytes(Address, Copied);
-			if (Raw.Num() == 4)
-			{
-				return IsGlobalIPv4(Raw[0], Raw[1]);
-			}
-			if (Raw.Num() == 16)
-			{
-				if (FInternetAddr::IsIPv4Mapped(Raw))
-				{
-					return IsGlobalIPv4(Raw[12], Raw[13]);
-				}
-				return
-					!IsIPv6Loopback(Raw)
-					// Unique local (ULA; fc00::/7)
-					&& (Raw[0] & 0xfe) != 0xfc
-					// Link-local (fe80::/10)
-					&& !(Raw[0] == 0xfe && (Raw[1] & 0xc0) == 0x80);
-			}
-			// No address bytes to rule out.
-			return true;
-		}
+		// No address bytes to rule out.
+		return true;
 	}
 
 	FAddressRttTable& FAddressRttTable::Get()
@@ -719,4 +770,26 @@ namespace UE::Net::AddressSelection
 		FlushedAt = Now;
 	}
 
+	int32 ChooseUnracedAddress(const TArray<TSharedRef<FInternetAddr>>& Addresses, const FAddressRttTable& Table, const double Now)
+	{
+		// Take unmeasured addresses in the caller's order. The table's preferred family is a guess, and this connection has no second attempt
+		// to correct it.
+		int32 ChosenId = INDEX_NONE;
+		TOptional<double> ChosenRtt;
+		for (int32 Id = 0; Id < Addresses.Num(); ++Id)
+		{
+			if (Table.IsDemoted(*Addresses[Id], Now))
+			{
+				continue;
+			}
+			const TOptional<double> Rtt = Table.GetMinRtt(*Addresses[Id], Now);
+			if (ChosenId == INDEX_NONE || (Rtt.IsSet() && (!ChosenRtt.IsSet() || Rtt.GetValue() < ChosenRtt.GetValue())))
+			{
+				ChosenId = Id;
+				ChosenRtt = Rtt;
+			}
+		}
+		// Return the first address when every address is demoted.
+		return ChosenId != INDEX_NONE ? ChosenId : 0;
+	}
 }

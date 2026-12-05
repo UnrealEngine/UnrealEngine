@@ -374,6 +374,17 @@ public:
 	virtual bool SetReuseAddr(bool bAllowReuse = true) = 0;
 
 	/**
+	 * Sets whether an IPv6 socket carries IPv6 traffic alone or IPv4 traffic as well. Call before binding the socket.
+	 *
+	 * @param bIPv6Only Whether to restrict the socket to IPv6.
+	 * @return true if the call succeeded, false otherwise, including when the socket does not support the option.
+	 */
+	virtual bool SetIPv6Only(bool bIPv6Only)
+	{
+		return false;
+	}
+
+	/**
 	 * Sets whether and how long a socket will linger after closing.
 	 *
 	 * @param bShouldLinger Whether to have the socket remain open for a time period after closing or not.

@@ -45,12 +45,16 @@ TAutoConsoleVariable<int32> CVarNetIpConnectionUseSendTasks(
 	0,
 	TEXT("If true, the IpConnection will call the socket's SendTo function in a task graph task so that it can run off the game thread."));
 
-TAutoConsoleVariable<int32> CVarNetIpConnectionDisableResolution(
+static TAutoConsoleVariable<int32> CVarNetIpConnectionDisableResolution(
 	TEXT("net.IpConnectionDisableResolution"),
 	0,
 	TEXT("If enabled, any future ip connections will not use resolution methods."),
 	ECVF_Default);
 
+bool UE::Net::Private::IsAddressResolutionEnabledByDefault()
+{
+	return CVarNetIpConnectionDisableResolution.GetValueOnAnyThread() == 0;
+}
 
 namespace UE::Net::Private
 {
@@ -109,7 +113,7 @@ UIpConnection::UIpConnection(const FObjectInitializer& ObjectInitializer) :
 	Resolver(MakePimpl<UE::Net::Private::FNetConnectionAddressResolution>())
 {
 	// Auto add address resolution disable flags if the cvar is set.
-	if (!!CVarNetIpConnectionDisableResolution.GetValueOnAnyThread())
+	if (!UE::Net::Private::IsAddressResolutionEnabledByDefault())
 	{
 		DisableAddressResolution();
 	}
@@ -291,12 +295,23 @@ void UIpConnection::PushMinRttToTable(const double Now)
 	}
 }
 
+void UIpConnection::HandleConnectionTimeout(const FString& Error)
+{
+	// Record the timeout only for a connection that is still open. A connection closed earlier, by a socket error for example, keeps ticking
+	// until it times out, and that timeout does not show that its address is unreachable.
+	if (GetConnectionState() != USOCK_Closed)
+	{
+		Resolver->NotifyConnectionTimeout();
+	}
+	Super::HandleConnectionTimeout(Error);
+}
+
 void UIpConnection::CleanUp()
 {
 	using namespace UE::Net::Private;
 
 	PushMinRttToTable(FPlatformTime::Seconds());
-	Resolver->AbandonRace(this);
+	Resolver->EndAddressSelection(this);
 
 	Super::CleanUp();
 
@@ -421,6 +436,8 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 	{
 		return;
 	}
+
+	Resolver->NotifyPacketSent();
 
 	if (AutoRTFM::IsTransactional() && Driver->ShouldDeferTransactionalSend())
 	{

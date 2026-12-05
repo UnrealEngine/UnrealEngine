@@ -508,8 +508,8 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	if (bAbandonWithWinner)
 	{
 		// The connection has its address once the race has a winner, while the IPv6 candidate stays in flight for the grace period. Destroying the
-		// client then records the winner, with no grace period for the loser to miss (NetAddressResolution.cpp AbandonRace). The IPv4 candidate
-		// goes out a stagger in and answers two legs later.
+		// client then records the winner, with no grace period for the loser to miss. The IPv4 candidate goes out a stagger in and answers two
+		// legs later.
 		const int32 WinTicks = TickUntil(TicksFor(0.010 + 2.0 * (IPv4DelaySeconds + LegOverheadSeconds)) + MarginTicks,
 			[ClientConnection]() { return ClientConnection->GetRemoteAddr().IsValid(); });
 		AddInfo(FString::Printf(TEXT("Winner after %d ticks"), WinTicks));

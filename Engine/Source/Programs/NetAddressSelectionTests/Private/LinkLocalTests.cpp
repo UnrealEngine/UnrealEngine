@@ -161,6 +161,146 @@ TEST_CASE("Net::AddressSelection::LinkLocal::ExpansionStopsAtMaxScopesPerAddress
 	CHECK(Addresses.Last()->GetScopeId() == MaxLinkLocalScopesPerAddress);
 }
 
+TEST_CASE("Net::AddressSelection::LinkLocal::ExpansionLeavesRoomForTheOtherAddresses", "[Net][AddressSelection]")
+{
+	TArray<TSharedPtr<FInternetAddr>> Local;
+	for (uint32 Scope = 1; Scope <= MaxLinkLocalScopesPerAddress; ++Scope)
+	{
+		Local.Add(Addr(TEXT("fe80::aaaa"), 0, Scope));
+	}
+	// Eight copies of each of the four addresses would make 32 entries. Three copies each keep the list, with its IPv4 address, within
+	// MaxHostListEntries.
+	TArray<TSharedRef<FInternetAddr>> Addresses = { Addr(TEXT("fe80::1")), Addr(TEXT("fe80::2")), Addr(TEXT("fe80::3")), Addr(TEXT("fe80::4")),
+		Addr(TEXT("203.0.113.5")) };
+	ExpandLinkLocalScopes(Local, Addresses);
+	REQUIRE(Addresses.Num() == 13);
+	REQUIRE(Addresses.Num() <= UE::Net::MaxHostListEntries);
+	CHECK(Addresses[0]->GetScopeId() == 1);
+	CHECK(Addresses[2]->GetScopeId() == 3);
+	CHECK(Addresses[3]->ToString(true) == TEXT("[fe80::2]:7777"));
+	CHECK(Addresses.Last()->ToString(true) == TEXT("203.0.113.5:7777"));
+}
+
+TEST_CASE("Net::AddressSelection::LinkLocal::EveryAddressKeepsOneCopyWhenTheListIsFull", "[Net][AddressSelection]")
+{
+	const TArray<TSharedPtr<FInternetAddr>> Local = { Addr(TEXT("fe80::aaaa"), 0, 3), Addr(TEXT("fe80::bbbb"), 0, 7) };
+	TArray<TSharedRef<FInternetAddr>> Addresses;
+	for (int32 Index = 0; Index < UE::Net::MaxHostListEntries; ++Index)
+	{
+		Addresses.Add(Addr(*FString::Printf(TEXT("fe80::%x"), Index + 1)));
+	}
+	ExpandLinkLocalScopes(Local, Addresses);
+	REQUIRE(Addresses.Num() == UE::Net::MaxHostListEntries);
+	CHECK(Addresses[0]->GetScopeId() == 3);
+	CHECK(Addresses.Last()->GetScopeId() == 3);
+	CHECK(Addresses.Last()->ToString(true) == TEXT("[fe80::10]:7777"));
+}
+
+TEST_CASE("Net::AddressSelection::LinkLocal::ExpansionMakesOneCopyWhenTheOthersAlreadyOverfillTheList", "[Net][AddressSelection]")
+{
+	const TArray<TSharedPtr<FInternetAddr>> Local = { Addr(TEXT("fe80::aaaa"), 0, 3), Addr(TEXT("fe80::bbbb"), 0, 7) };
+	TArray<TSharedRef<FInternetAddr>> Addresses;
+	for (int32 Index = 0; Index <= UE::Net::MaxHostListEntries; ++Index)
+	{
+		Addresses.Add(Addr(*FString::Printf(TEXT("203.0.113.%d"), Index + 1)));
+	}
+	Addresses.Add(Addr(TEXT("fe80::1")));
+	ExpandLinkLocalScopes(Local, Addresses);
+	REQUIRE(Addresses.Num() == UE::Net::MaxHostListEntries + 2);
+	CHECK(Addresses.Last()->GetScopeId() == 3);
+}
+
+TEST_CASE("Net::AddressSelection::LinkLocal::HostEntriesThatNeedNoZoneStayAsGiven", "[Net][AddressSelection]")
+{
+	const TArray<UE::Net::FHostPort> Given = { { TEXT("203.0.113.5"), 7777 }, { TEXT("server.example"), 7778 }, { TEXT("2001:db8::1"), 7779 },
+		{ TEXT("fe80::1%3"), 7780 } };
+	TArray<UE::Net::FHostPort> Entries = Given;
+	ExpandLinkLocalScopes(*ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM), Entries);
+	REQUIRE(Entries.Num() == Given.Num());
+	for (int32 Index = 0; Index < Given.Num(); ++Index)
+	{
+		CHECK(Entries[Index].Host == Given[Index].Host);
+		CHECK(Entries[Index].Port == Given[Index].Port);
+	}
+}
+
+TEST_CASE("Net::AddressSelection::LinkLocal::AHostEntryWithoutAZoneBecomesOneEntryPerLocalInterface", "[Net][AddressSelection]")
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	TArray<TSharedPtr<FInternetAddr>> Adapters;
+	SocketSubsystem->GetLocalAdapterAddresses(Adapters);
+	TArray<uint32> Scopes;
+	for (const TSharedPtr<FInternetAddr>& Adapter : Adapters)
+	{
+		if (Adapter->GetProtocolType() == FNetworkProtocolTypes::IPv6 && Adapter->IsLinkLocal() && Adapter->GetScopeId() != 0)
+		{
+			Scopes.AddUnique(Adapter->GetScopeId());
+		}
+	}
+	const int32 NumCopies = FMath::Max(FMath::Min(Scopes.Num(), MaxLinkLocalScopesPerAddress), 1);
+
+	TArray<UE::Net::FHostPort> Entries = { { TEXT("203.0.113.5"), 7777 }, { TEXT("fe80::1"), 7778 }, { TEXT("server.example"), 7779 } };
+	ExpandLinkLocalScopes(*SocketSubsystem, Entries);
+	REQUIRE(Entries.Num() == 2 + NumCopies);
+	CHECK(Entries[0].Host == TEXT("203.0.113.5"));
+	CHECK(Entries.Last().Host == TEXT("server.example"));
+	CHECK(Entries.Last().Port == 7779);
+	for (int32 Index = 1; Index <= NumCopies; ++Index)
+	{
+		CHECK(Entries[Index].Port == 7778);
+		// With no link-local interface on this host the entry stays as given.
+		CHECK(Entries[Index].Host.Contains(TEXT("%")) == !Scopes.IsEmpty());
+	}
+}
+
+TEST_CASE("Net::AddressSelection::Sockets::AnIPv4MappedAddressUnmapsToIPv4", "[Net][AddressSelection]")
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	const TSharedRef<FInternetAddr> Unmapped = UnmapIPv4(*SocketSubsystem, Addr(TEXT("::ffff:203.0.113.5"), 7777));
+	CHECK(Unmapped->GetProtocolType() == FNetworkProtocolTypes::IPv4);
+	CHECK(Unmapped->ToString(true) == TEXT("203.0.113.5:7777"));
+	CHECK(Unmapped->CompareEndpoints(*Addr(TEXT("203.0.113.5"), 7777)));
+
+	// Every other address comes back as the same object.
+	const TSharedRef<FInternetAddr> IPv6 = Addr(TEXT("2001:db8::1"), 7777);
+	const TSharedRef<FInternetAddr> IPv4 = Addr(TEXT("203.0.113.5"), 7777);
+	CHECK(UnmapIPv4(*SocketSubsystem, IPv6) == IPv6);
+	CHECK(UnmapIPv4(*SocketSubsystem, IPv4) == IPv4);
+}
+
+TEST_CASE("Net::AddressSelection::Sockets::AnIPv6OnlySocketSharesItsPortWithAnIPv4Socket", "[Net][AddressSelection]")
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	// Try a few ports. Another process may hold the IPv4 side of the port the system picks.
+	bool bShared = false;
+	for (int32 Attempt = 0; Attempt < 8 && !bShared; ++Attempt)
+	{
+		FUniqueSocket IPv6Socket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("IPv6OnlyTest"), FNetworkProtocolTypes::IPv6);
+		if (!IPv6Socket.IsValid())
+		{
+			WARN("no IPv6 sockets on this host");
+			return;
+		}
+		REQUIRE(IPv6Socket->SetIPv6Only(true));
+		const TSharedRef<FInternetAddr> AnyIPv6 = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		AnyIPv6->SetAnyAddress();
+		AnyIPv6->SetPort(0);
+		if (!IPv6Socket->Bind(*AnyIPv6))
+		{
+			WARN("the IPv6 any-address does not bind on this host");
+			return;
+		}
+
+		FUniqueSocket IPv4Socket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("IPv6OnlyTest"), FNetworkProtocolTypes::IPv4);
+		REQUIRE(IPv4Socket.IsValid());
+		const TSharedRef<FInternetAddr> AnyIPv4 = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		AnyIPv4->SetAnyAddress();
+		AnyIPv4->SetPort(IPv6Socket->GetPortNo());
+		bShared = IPv4Socket->Bind(*AnyIPv4);
+	}
+	CHECK(bShared);
+}
+
 TEST_CASE("Net::AddressSelection::Sockets::ViewRawAddressIsTheAddressBytes", "[Net][AddressSelection]")
 {
 	const TSharedRef<FInternetAddr> IPv4 = Addr(TEXT("203.0.113.5"), 7777);

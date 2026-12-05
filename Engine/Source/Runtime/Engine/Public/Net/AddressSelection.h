@@ -75,6 +75,8 @@ namespace UE::Net::AddressSelection
 	// The WinnerRttBand counter a winner's handshake RTT falls in.
 	[[nodiscard]] ENGINE_API EMetric WinnerRttBandMetric(double RttSeconds);
 	[[nodiscard]] ENGINE_API EAddressFamily FamilyOf(const FInternetAddr& Address);
+	/** Returns the IPv4 address that an IPv4-mapped IPv6 address (::ffff:a.b.c.d) stands for, with its port, and any other address unchanged. */
+	[[nodiscard]] ENGINE_API TSharedRef<FInternetAddr> UnmapIPv4(ISocketSubsystem& SocketSubsystem, const TSharedRef<FInternetAddr>& Address);
 
 	struct FRaceEvents
 	{
@@ -100,7 +102,8 @@ namespace UE::Net::AddressSelection
 
 	/**
 	 * Replaces a link-local IPv6 address without a zone index with one copy per local interface that has a link-local address (LocalAddresses), the
-	 * first MaxLinkLocalScopesPerAddress of them; scoped and non-link-local addresses stay as given.
+	 * first MaxLinkLocalScopesPerAddress of them; scoped and non-link-local addresses stay as given. Makes fewer copies of each replaced
+	 * address, down to one, when more would take the list past MaxHostListEntries.
 	 */
 	ENGINE_API void ExpandLinkLocalScopes(const TArray<TSharedPtr<FInternetAddr>>& LocalAddresses, TArray<TSharedRef<FInternetAddr>>& Addresses);
 	/** The same, enumerating the local adapters itself, and only when some address needs a zone. */
@@ -252,4 +255,11 @@ namespace UE::Net::AddressSelection
 		FTableConfig Config;
 		FDelegateHandle NetworkChangeHandle;
 	};
+
+	/**
+	 * Returns the index of the address for a connection that cannot race: the measured address with the lowest round-trip time among those not
+	 * demoted, else the first not demoted, else the first. Addresses holds at least one.
+	 */
+	[[nodiscard]] ENGINE_API int32 ChooseUnracedAddress(const TArray<TSharedRef<FInternetAddr>>& Addresses, const FAddressRttTable& Table,
+		double Now);
 }

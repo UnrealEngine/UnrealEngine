@@ -42,6 +42,7 @@ public:
 	UE_API FString LowLevelDescribe() override;
 	UE_API virtual void Tick(float DeltaSeconds) override;
 	UE_API virtual void CleanUp() override;
+	UE_API virtual void HandleConnectionTimeout(const FString& Error) override;
 	UE_API virtual void ReceivedRawPacket(void* Data, int32 Count) override;
 	UE_API virtual float GetTimeoutValue() override;
 	//~ End NetConnection Interface

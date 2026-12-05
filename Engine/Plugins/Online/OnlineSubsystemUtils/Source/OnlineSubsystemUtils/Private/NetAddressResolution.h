@@ -24,6 +24,9 @@ class UIpNetDriver;
 namespace UE::Net::Private
 {
 
+/** Whether new connections start with address resolution enabled. */
+bool IsAddressResolutionEnabledByDefault();
+
 class FNetConnectionAddressResolution;
 
 
@@ -153,7 +156,7 @@ enum class EAddressResolutionState : uint8
 	None,					// Undefined
 	Disabled,				// Address resolution is explicitly disabled
 	Racing,					// The server's addresses have handshake attempts in flight; see FAddressRace
-	Done,					// The connection has its address: the race's winner, or the first address when there is no handshake to race
+	Done,					// The connection has its address: the race's winner, or one chosen without a race
 	Error					// The lookup or the address selection failed, or no candidate answered
 };
 
@@ -191,10 +194,11 @@ public:
 	}
 
 	/**
-	 * Ends a race in flight for a connection that is going away: records the winner when one is known, else a race without one, and closes the
-	 * candidates' sockets at once.
+	 * Ends address selection when the connection is cleaned up. Records the outcome of a race still in flight, with its winner when one is
+	 * known, and closes the candidates' sockets. Demotes the address ConnectWithoutRace chose when the connection tried to send to it,
+	 * received nothing and timed out.
 	 */
-	void AbandonRace(UIpConnection* Connection);
+	void EndAddressSelection(UIpConnection* Connection);
 
 	/** Whether the candidate addresses currently have handshake attempts in flight. */
 	bool IsRacing() const
@@ -211,6 +215,22 @@ public:
 	void OnSocketAdopted() { BindSockets.Reset(); }
 
 private:
+	/** Records that the connection timed out, for EndAddressSelection. */
+	void NotifyConnectionTimeout()
+	{
+		bConnectionTimedOut = true;
+	}
+
+	/** Records that the connection tried to send a packet, for EndAddressSelection. */
+	void NotifyPacketSent()
+	{
+		// LowLevelSend calls this for each packet. Test before writing, which keeps the calls after the first read-only.
+		if (!bPacketSent)
+		{
+			bPacketSent = true;
+		}
+	}
+
 	/**
 	 * Initializes Address resolution for clients connecting to a server.
 	 *
@@ -286,6 +306,9 @@ private:
 	 */
 	EAddressResolutionState ResolutionState = EAddressResolutionState::None;
 
+	/** Whether the connection has tried to send a packet. Kept beside ResolutionState, which each send reads as well. */
+	bool bPacketSent = false;
+
 	/** Socket-level state of one race candidate. */
 	struct FRaceCandidateIo
 	{
@@ -298,11 +321,12 @@ private:
 	TSharedPtr<FSocket> FindBindSocket(FName Protocol) const;
 	/**
 	 * Returns the addresses a race runs on: those of a family with a bind socket, at most net.AddressSelection.MaxAddressesPerFamily of each,
-	 * link-local ones expanded to their per-interface copies, at most MaxHostListEntries in all.
+	 * link-local ones expanded to their per-interface copies, at most MaxHostListEntries in all. Converts IPv4-mapped IPv6 addresses to IPv4
+	 * before it counts them.
 	 */
 	TArray<TSharedRef<FInternetAddr>> SelectRaceAddresses(ISocketSubsystem& SocketSubsystem, const TArray<TSharedRef<FInternetAddr>>& InAddresses) const;
-	/** Takes the first address on the driver's bind socket of its family when there is no stateless handshake to race (-NoPacketHandler). */
-	bool ConnectWithoutHandshake(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel);
+	/** Connects to the address ChooseUnracedAddress picks, on the driver's bind socket of that address's family. */
+	bool ConnectWithoutRace(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel, double Now);
 	void SendInitialPacketTo(int32 CandidateId);
 	void ReceiveFromCandidates(double Now);
 	/** Writes the race's demotions to the RTT table and the driver's counters. */
@@ -326,6 +350,10 @@ private:
 	/** When the first attempt went out and when the winner answered, on the race clock; FinishRace reports the time to the winner from them. */
 	TOptional<double> FirstSendAt;
 	TOptional<double> WonAt;
+	/** The address ConnectWithoutRace chose from several, and when, on the race clock. */
+	TSharedPtr<FInternetAddr> UnracedAddress;
+	double UnracedAt = 0.0;
+	bool bConnectionTimedOut = false;
 	/** Whether a receive thread reads the bind sockets; then the race runs on sockets of its own. */
 	bool bDriverReadsBindSockets = false;
 };
