@@ -176,14 +176,14 @@ struct FEnumeratorIndexSet
 // Temporary format used to access individual enum members during Op execution
 union FEnumIndexData
 {
-	FEnumeratorIndex	Flat = {};			// Enumerator index from NameEnumerators order
-	FEnumeratorIndexSet	Flags;				// Bitset of flag indices from NameFlags order
+	FEnumeratorIndex	Flat = {};			// Enumerator index from ListEnumerators order
+	FEnumeratorIndexSet	Flags;				// Bitset of flag indices from ListFlags order
 };
 
 union FEnumLooseData
 {
 	FEnumeratorData		Enumerator = {};	// FEnumeratorId::Idx order from FEnumeratorIndexer
-	FEnumIndexData		Decomposed;			// Index order from NameEnumerators/NameFlags
+	FEnumIndexData		Decomposed;			// Index order from ListEnumerators/ListFlags
 };
 
 union FEnumData
@@ -196,7 +196,7 @@ union FEnumData
 
 union FEnumRange
 {
-	const void*			Source = nullptr;	// Integers source values matching the innermost enum schema
+	const void*			Source = nullptr;	// Integer source values matching the innermost enum schema
 	FEnumLooseData*		Loose;				
 };
 
@@ -232,7 +232,7 @@ using FLooseRange = FLooseNestedRange;
 
 union FStructData
 {
-	const uint8*		Source = nullptr;	// Skippable slice from a source FStructView
+	const uint8*		Source = nullptr;	// Values of a source FStructView, past the size that starts its skippable slice. FLooseMetadata::Num is their checkable size.
 	FLooseMember*		Loose;
 };
 
@@ -248,14 +248,28 @@ union FLooseData
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EMismatch : uint8 { No, Inners, Remains, Type, Duplicate, Surplus, Unlisted, Missing  };
+enum class EMismatch : uint8
+{
+	No,
+	Inners,		// Some member of the struct, or struct of the range, is mismatched
+	Remains,	// Some member that remains of a decomposed struct is mismatched
+	Type,		// Member type differs from the declaration
+	Duplicate,	// Member or op input got a second value
+	Surplus,	// Member isn't declared
+	Unlisted,	// Member wasn't listed by an op that lists all members
+	Missing,	// Required op input, listed member, declared member or struct of a range is absent
+	Stranded,	// Op input that arrived, but the op never ran since a required input was missing
+	Outdated,	// Struct version is older than the oldest version that can still be upgraded
+	Future,		// Struct version is newer than the latest known version
+	Unknown		// Struct is neither declared nor renamed by its upgrades
+};
 
 struct FLooseMetadata
 {
 	uint8				IsSet = 0;
 	uint8				IsSourceRange : 1 = 0;
 	uint8				IsFullyUpgraded : 1 = 0;
-	EMismatch			Mismatch : 6 = EMismatch::No;	// Only need 3-4 bits but want all bits initialized
+	EMismatch			Mismatch : 6 = EMismatch::No;	// Only need 4 bits but want all bits initialized
 	FParameterId		Name;
 	FOptionalSchemaId	InnermostSchema;				// Set if innermost is source struct/enum
 	uint64				Num = 0;						// Range items, loose struct members or inner members / enumerators during op execution

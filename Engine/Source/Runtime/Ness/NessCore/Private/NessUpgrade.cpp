@@ -18,6 +18,7 @@
 #include "Algo/StableSort.h"
 #include "Containers/BitArray.h"
 #include "Misc/StringBuilder.h"
+#include "Templates/ValueOrError.h"
 #include <type_traits>
 
 namespace Ness
@@ -189,6 +190,8 @@ static F64BitIndexIterator		end(FEnumeratorIndexSet)			{ return {0}; }
 namespace Upgrade
 {
 
+static bool FlagMissing(const IDeclarations& Declarations, const FStructDeclaration* Declared, TArrayView<FLooseMember> Members);
+
 inline uint32 HashMix(uint64 I)
 {
 	return HashCombineFast(static_cast<uint32>(I >> 32), static_cast<uint32>(I));
@@ -286,7 +289,7 @@ static FMemoryView ViewSkippableSlice(const void* Slice)
 
 static FStructView AsSourceStruct(FLooseValue Value, FSchemaBatchId Batch)
 {
-	return {{FStructSchemaId(Value.Meta.InnermostSchema.Get()), Batch}, FByteReader(ViewSkippableSlice(Value.Data.Struct.Source))};
+	return {{FStructSchemaId(Value.Meta.InnermostSchema.Get()), Batch}, FByteReader(Value.Data.Struct.Source, Value.Meta.Num)};
 }
 
 class FSourceStructRangeReader
@@ -296,16 +299,6 @@ public:
 
 	bool			HasMore() const							{ return NumLeft > 0; }
 	FStructView		GrabView(FStructSchemaHandle Schema)	{ return {Schema, FByteReader(GrabSlice())}; }	
-	FStructData		GrabData()
-	{
-		FStructData Out = { .Source = static_cast<const uint8*>(SourceIt) };
-		(void)GrabSlice(); // Advance
-		return Out;
-	}
-private:
-	const void*		SourceIt;
-	uint64			NumLeft;
-
 	FMemoryView		GrabSlice()
 	{
 		check(NumLeft);
@@ -314,6 +307,10 @@ private:
 		SourceIt = Out.GetDataEnd();
 		return Out;
 	}
+
+private:
+	const void*		SourceIt;
+	uint64			NumLeft;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -349,13 +346,6 @@ FEnumeratorIdSet NewOutlined(FScratchAllocator& Scratch, uint16 NumEnumeratorIds
 	uint64* Words = Scratch.AllocateArray<uint64>(Align(NumEnumeratorIds, 64) / 64);
 	uint64 Bits = OutlinedHiBit | (reinterpret_cast<uint64>(Words) >> 1);
 	return { Bits };
-}
-
-// todo: this will be used by TranslateOutValue
-static void SetLooseFlag(FEnumeratorIdSet& Out, FEnumeratorId Name, bool bValue)
-{
-	uint64& Word = IsOutlined(Out) ? AsOutlined(Out)[Name.Idx/64] : Out.Bits;
-	SetBit(Word, Name.Idx % 64, bValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -508,8 +498,8 @@ FOut::FOut(FOutParameter Param)
 	check(Param.NumInners == 0 || Param.Type.InnermostType.Kind == EInnermostKind::Enum);
 }
 
-FOut::FOut(FOutParameter Param, FOut* Members)
-: FLooseMember(Param.Type, FLooseValue{{.IsSet = 1, .Name = Param.Name, .Num = Param.NumInners}, {.Struct = {.Loose = Members}}})
+FOut::FOut(FOutParameter Param, FOut* Members, bool bSet)
+: FLooseMember(Param.Type, FLooseValue{{.IsSet = bSet, .Name = Param.Name, .Num = Param.NumInners}, {.Struct = {.Loose = Members}}})
 {
 	check(Param.NumInners > 0);
 }
@@ -530,14 +520,41 @@ FOutStruct FOut::Struct()
 	return FOutStruct(Type, Value);
 }
 
+// Undo what the op assigned to the members, also in the structs listed inside
+static void UnsetMembers(FLooseValue& Struct)
+{
+	for (FLooseMember& Member : MakeArrayView64(Struct.Data.Struct.Loose, Struct.Meta.Num))
+	{
+		const FLooseType Type = Member.GetType();
+		FLooseValue& Value = Member.EditTypechecked();
+		if (Type.IsStruct() && IsDecomposed(Type.InnermostType))
+		{
+			// Keeps its list. An injected list is always set.
+			UnsetMembers(Value);
+			Value.Meta = {.IsSet = IsInjection(Type), .Name = Value.Meta.Name, .Num = Value.Meta.Num};
+		}
+		else
+		{
+			// An enum with listed enumerators keeps their count
+			const bool bListed = !Type.IsRange() && Type.InnermostIsEnum() && IsDecomposed(Type.InnermostType);
+			Value = {{.Name = Value.Meta.Name, .Num = bListed ? Value.Meta.Num : 0}, {}};
+		}
+	}
+}
+
+void FOutMembers::operator=(FEmptyStruct)
+{
+	UnsetMembers(Value);
+	Value.Meta.IsSet = 1;
+}
+
 FOutMembers FOut::StructMembers()
 {
 	check(Type.IsStruct());
 	check(Type.InnermostType == InnermostDecomposedStruct);
 	check(!Value.Meta.InnermostSchema);
 	check(Value.Meta.Num > 0);
-	check(Value);
-	check(Value.Data.Struct.Loose);
+	check(Value.Data.Struct.Loose); // Allocated up front, also while the struct is unset
 	return FOutMembers(Type, Value);
 }
 
@@ -633,9 +650,9 @@ void FOutRange::Set(const FInRange& In)
 
 void FOutRange::Set(FLooseNestedRange In)
 {
+	// Forget a range that was assigned before, e.g. that it was saved or fully upgraded
 	FLooseValue& Value = Out.EditTypechecked();
-	Value.Meta.IsSet = 1;
-	Value.Meta.Num = In.Num;
+	Value.Meta = {.IsSet = 1, .Name = Value.Meta.Name, .Num = In.Num};
 	Value.Data.Range = In.Data;
 }
 
@@ -929,16 +946,23 @@ FOutputStack::FOutputStack(FScratchAllocator& InScratch)
 , Scratch(InScratch)
 {}
 
-static FOut AllocateStructMembers(FOutParameter Param, TConstArrayView<FOutParameter>& InOutParams, FScratchAllocator& Scratch)
+// @param bInjected	the output injects, its member lists are always set
+static FOut AllocateStructMembers(FOutParameter Param, TConstArrayView<FOutParameter>& InOutParams, FScratchAllocator& Scratch, bool bInjected)
 {
+	// A member list inside a struct emitted whole never injects, however it was listed
+	if (!bInjected)
+	{
+		Param.Type.SomeMembersParameter = 0;
+	}
+
 	uint32 Num = Param.NumInners;
 	FOut* Members = static_cast<FOut*>(Scratch.Allocate(sizeof(FOut) * Num, alignof(FOut)));
 	for (uint8 Idx = 0; Idx < Num; ++Idx)
 	{
 		FOutParameter Member = PopFirst(InOutParams);
-		new (Members + Idx) FOut(Member.NumInners && Member.Type.IsStruct() ? AllocateStructMembers(Member, InOutParams, Scratch) : MoveTemp(Member));
+		new (Members + Idx) FOut(Member.NumInners && Member.Type.IsStruct() ? AllocateStructMembers(Member, InOutParams, Scratch, bInjected) : MoveTemp(Member));
 	}
-	return FOut(Param, Members);
+	return FOut(Param, Members, bInjected);
 }
 
 FOuts FOutputStack::Push(TConstArrayView<FOutParameter> Params)
@@ -960,7 +984,7 @@ FOuts FOutputStack::Push(TConstArrayView<FOutParameter> Params)
 	while (!Params.IsEmpty())
 	{
 		FOutParameter Param = PopFirst(/* in-out */ Params);
-		new (Data + Num) FOut(Param.NumInners && Param.Type.IsStruct() ? AllocateStructMembers(Param, /* in-out */ Params, Scratch) : FOut(Param));
+		new (Data + Num) FOut(Param.NumInners && Param.Type.IsStruct() ? AllocateStructMembers(Param, /* in-out */ Params, Scratch, IsInjection(Param.Type)) : FOut(Param));
 		++Num;
 	}
 	
@@ -998,11 +1022,164 @@ inline const FVersionUpgrades* GetVersion(const FStructUpgrades& Struct, uint16 
 	return Struct.Versions[Version - Struct.FirstVersion];
 }
 
-static TConstArrayView<const FVersionUpgrades*> ViewVersionsFrom(const FStructUpgrades& Struct, uint16 FromVersion)
+using FStepOrMismatch = TValueOrError<FStep, EMismatch>; // Outdated, Future or Unknown if the version can't be upgraded
+
+// @param Upgrades	null if the struct has no chronicle
+// @param Declared	version that the struct is declared as, unset if it isn't declared
+static FStepOrMismatch FindStep(const FStructUpgrades* Upgrades, FOptionalVersion Declared, FDeclId Id, uint16 Version)
 {
-	int32 Skip = FromVersion - Struct.FirstVersion;
-	check(Skip >= 0 && Skip <= Struct.NumVersions);
-	return MakeArrayView(Struct.Versions + Skip, Struct.NumVersions - Skip);
+	if (!Upgrades && !Declared)
+	{
+		return MakeError(EMismatch::Unknown);
+	}
+
+	// A renamed struct has no version after the renamed one
+	const bool bRenamed = Upgrades && Upgrades->RenamedTo;
+	const int32 Last = Upgrades ? Upgrades->FirstVersion + Upgrades->NumVersions - 1 : Declared.Get();
+	const int32 First = Upgrades ? Upgrades->FirstVersion : Last;
+	const int32 Latest = Upgrades && !bRenamed ? Upgrades->FinalVersion : Last;
+	if (Version < First || Version > Latest)
+	{
+		return MakeError(Version < First ? EMismatch::Outdated : EMismatch::Future);
+	}
+
+	const FVersionUpgrades* Ops = Upgrades ? FindVersion(*Upgrades, Version) : nullptr;
+	if (bRenamed && Version == Last)
+	{
+		return MakeValue(FStep{Ops, Upgrades->RenamedTo.Get(), Upgrades->FinalVersion, false});
+	}
+	else if (Version < Latest)
+	{
+		return MakeValue(FStep{Ops, Id, static_cast<uint16>(Version + 1), false});
+	}
+	else if (!Declared)
+	{
+		// The final step types its outcome by the declaration
+		return MakeError(EMismatch::Unknown);
+	}
+
+	return MakeValue(FStep{Ops, Id, Version, true});
+}
+
+// Link-time step lookup
+struct FSteps
+{
+	const TMap<FDeclId, FStructUpgradesPtr>&	Upgrades;
+	const IDeclarations&						Declarations;
+};
+
+static FSteps GetSteps(const FHistory& History)
+{
+	return {History.CompiledUpgrades, History.Latest};
+}
+
+static FStepOrMismatch FindStep(FSteps Steps, FDeclId Id, uint16 Version)
+{
+	const FStructUpgradesPtr* Upgrades = Steps.Upgrades.Find(Id);
+	const FStructDeclaration* Declared = Steps.Declarations.Find(Id);
+	return FindStep(Upgrades ? Upgrades->Get() : nullptr, Declared ? FOptionalVersion(Declared->Version) : FOptionalVersion(), Id, Version);
+}
+
+// Run-time lookup, the batch has an entry for every struct that is saved or that ops name
+static FStepOrMismatch FindStep(const FTransformations& Xforms, FDeclId Id, uint16 Version)
+{
+	const int32 Idx = Xforms.StructLookup.FindId(Id).AsInteger();
+	return FindStep(Xforms.Structs[Idx].Upgrades, Xforms.DeclaredVersions[Idx], Id, Version);
+}
+
+// @param Steps	FSteps of the history or the transformations of a batch
+// @return whether upgrading a struct, or the structs of a range, step by step gives it another type
+template<class StepsType>
+static bool CanBecome(const StepsType& Steps, FLooseType From, FLooseType To)
+{
+	// A decomposed type marks where an outer writes members into the struct, it isn't a value
+	if (From.NumRanges != To.NumRanges || !From.InnermostIsStruct() || !To.InnermostIsStruct() || !From.InnermostId || !To.InnermostId ||
+		IsDecomposed(From.InnermostType) || IsDecomposed(To.InnermostType))
+	{
+		return false;
+	}
+
+	// Renames don't form a cycle
+	const FDeclId ToId = To.InnermostId.Get().AsStructDeclId();
+	FDeclId Id = From.InnermostId.Get().AsStructDeclId();
+	uint16 Version = From.InnermostVersion;
+	for (FStepOrMismatch Step = FindStep(Steps, Id, Version); Step.HasValue() && !Step.GetValue().bFinal; Step = FindStep(Steps, Id, Version))
+	{
+		Id = Step.GetValue().NextId;
+		Version = Step.GetValue().NextVersion;
+		if (Id == ToId && Version == To.InnermostVersion)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+template<class StepsType>
+static bool Reaches(const StepsType& Steps, FLooseType From, FLooseType To)
+{
+	return From.Compare(To) || CanBecome(Steps, From, To);
+}
+
+template<class StepsType>
+static FStepOrMismatch FindStep(const StepsType& Steps, FLooseType Type)
+{
+	return FindStep(Steps, Type.InnermostId.Get().AsStructDeclId(), Type.InnermostVersion);
+}
+
+static const FLooseSchema* ObtainTargetSchema(FBatchContext& Ctx, FDeclId Id)
+{
+	const FLooseSchema*& Cache = Ctx.Transformations[Id].TargetSchema;
+	if (!Cache)
+	{
+		Cache = Ctx.TargetSchemas.Obtain(Id, Ctx.Declarations, Ctx.LooseIds.Get(Id));
+	}
+	return Cache;
+}
+
+static FLooseType GetNextType(FLooseType Type, FStep Step)
+{
+	Type.InnermostId = FInnerId(Step.NextId);
+	Type.InnermostVersion = Step.NextVersion;
+	return Type;
+}
+
+template<class StepsType>
+static FLooseType FindLastType(const StepsType& Steps, FLooseType Type)
+{
+	if (Type.InnermostIsStruct() && Type.InnermostId)
+	{
+		// Renames don't form a cycle
+		for (FStepOrMismatch Step = FindStep(Steps, Type); Step.HasValue() && !Step.GetValue().bFinal; Step = FindStep(Steps, Type))
+		{
+			Type = GetNextType(Type, Step.GetValue());
+		}
+	}
+	return Type;
+}
+
+// @return whether two whole values are the same struct at some stage of its upgrades
+template<class StepsType>
+static bool SameChain(const StepsType& Steps, FLooseType A, FLooseType B)
+{
+	return !IsDecomposed(A.InnermostType) && !IsDecomposed(B.InnermostType) && FindLastType(Steps, A).Compare(FindLastType(Steps, B));
+}
+
+// @return whether a whole member that an outer injects replaces a value that reaches its mark. It replaces the member at the
+//		   stage of its upgrades that is injected and at later stages. An earlier stage is first upgraded for the matches before the mark.
+template<class StepsType>
+static bool Replaces(const StepsType& Steps, FLooseType Mark, FLooseType Value)
+{
+	return !IsDecomposed(Mark.InnermostType) && Reaches(Steps, Mark, Value);
+}
+
+// @return the type of what remains of a decomposed struct member, which the ops of its version have upgraded a step
+template<class StepsType>
+static FLooseType GetRemainsType(const StepsType& Steps, FLooseType Type)
+{
+	// A struct that can't be upgraded keeps its type
+	const FStepOrMismatch Step = FindStep(Steps, Type);
+	return Step.HasValue() ? GetNextType(Type, Step.GetValue()) : Type;
 }
 
 inline TConstArrayView<FMiniSlice> ViewNameMatches(const FVersionUpgrades& Version)
@@ -1161,19 +1338,9 @@ static TArrayView<uint64> AllocateCompleteInputs(FScratchAllocator& Scratch, int
 	return MakeArrayView(NumWords ? Scratch.AllocateArray<uint64>(NumWords, uint64(0)) : nullptr, NumWords);
 }
 
-static int32 GetMaxOps(TConstArrayView<const FVersionUpgrades*> Versions)
-{
-	int32 Out = 0;
-	for (const FVersionUpgrades* Version : Versions)
-	{
-		Out = FMath::Max<int32>(Out, Version->NumOps);
-	}
-	return Out;
-}
-
 static bool HasPolyaryOps(const FVersionUpgrades& Version)
 {
-	for (FOp Op : ViewOps(Version))	
+	for (FOp Op : ViewOps(Version))
 	{
 		if (Op.NumInputs() > 1)
 		{
@@ -1183,21 +1350,6 @@ static bool HasPolyaryOps(const FVersionUpgrades& Version)
 	return false;
 }
 
-// Dependencies are reused between all FVersionUpgrades that need them, i.e. has any multi-input op
-static TArrayView<FInputDependencies*> AllocateRequiredPartialInputs(FScratchAllocator& Scratch, TConstArrayView<const FVersionUpgrades*> Versions)
-{
-	uint16 MaxOps = 0;
-	for (const FVersionUpgrades* Version : Versions)
-	{
-		if (HasPolyaryOps(*Version))
-		{
-			MaxOps = FMath::Max(MaxOps, Version->NumOps);
-		}
-	}
-
-	return AllocatePartialInputs(Scratch, MaxOps);
-}
-
 // Only versions that inject into inner structs, or might forward what an outer injects, need to keep track of them
 static TArrayView<FParkedInner> AllocateParked(FScratchAllocator& Scratch, const FVersionUpgrades& Version)
 {
@@ -1205,28 +1357,43 @@ static TArrayView<FParkedInner> AllocateParked(FScratchAllocator& Scratch, const
 	return MakeArrayView(Num ? Scratch.AllocateArray<FParkedInner>(Num, FParkedInner{}) : nullptr, Num);
 }
 
-FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades& InStruct, uint16 Version)
-: Ctx(InCtx)
-, Struct(&InStruct)
-, Info({InStruct.Id, Version})
-, Current(GetVersion(InStruct, Version))
-, NumNames(InStruct.Versions[0]->NumNames)
-, PartialInputs(AllocateRequiredPartialInputs(Ctx.Scratch, ViewVersionsFrom(InStruct, Version)))
-, CompleteInputs(AllocateCompleteInputs(Ctx.Scratch, GetMaxOps(ViewVersionsFrom(InStruct, Version))))
-, Parked(AllocateParked(Ctx.Scratch, *Current))
-{}
+// Versions without ops of their own share this
+static const FVersionUpgrades NoOps = {};
 
-FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, const FVersionUpgrades& Upgrades, FInstanceInfo Nfo, IExtractor* Outer)
+FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, FStep InStep, FInstanceInfo Nfo)
 : Ctx(InCtx)
+, Step(InStep)
 , Info(Nfo)
-, Current(&Upgrades)
-, NumNames(Upgrades.NumNames)
-, PartialInputs(AllocatePartialInputs(Ctx.Scratch, HasPolyaryOps(Upgrades) ? Upgrades.NumOps : 0))
-, CompleteInputs(AllocateCompleteInputs(Ctx.Scratch, Upgrades.NumOps))
-, Parked(AllocateParked(Ctx.Scratch, Upgrades))
-, Routes(Outer ? CreateRoutes(Ctx.Scratch, Upgrades, *Outer) : nullptr)
+, Current(InStep.Ops ? InStep.Ops : &NoOps)
+, NumNames(Current->NumNames)
+, PartialInputs(AllocatePartialInputs(Ctx.Scratch, HasPolyaryOps(*Current) ? Current->NumOps : 0))
+, CompleteInputs(AllocateCompleteInputs(Ctx.Scratch, Current->NumOps))
+, Parked(AllocateParked(Ctx.Scratch, *Current))
 {
-	check(!!Outer == !!(Upgrades.Split.NumTargets + Upgrades.Split.NumInjectors));
+}
+
+FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, FStep InStep, const FVersionUpgrades& Linked, FInstanceInfo Nfo, IExtractor& Outer)
+: Ctx(InCtx)
+, Step(InStep)
+, Info(Nfo)
+, Current(&Linked)
+, NumNames(Linked.NumNames)
+, PartialInputs(AllocatePartialInputs(Ctx.Scratch, HasPolyaryOps(Linked) ? Linked.NumOps : 0))
+, CompleteInputs(AllocateCompleteInputs(Ctx.Scratch, Linked.NumOps))
+, Parked(AllocateParked(Ctx.Scratch, Linked))
+, Routes(CreateRoutes(Ctx.Scratch, Linked, Outer))
+{
+	check(Linked.Split.NumTargets + Linked.Split.NumInjectors > 0);
+}
+
+// @return the step of a decomposed member, which only finishes the member if this step finishes its own struct
+FStep FInstanceUpgrader::FindMemberStep(FDeclId Id, uint16 Version) const
+{
+	// A member that can't be upgraded is still decomposed. What remains keeps its type and is flagged when it's finished.
+	const FStepOrMismatch Found = FindStep(Ctx.Transformations, Id, Version);
+	FStep Out = Found.HasValue() ? Found.GetValue() : FStep{nullptr, Id, Version, false};
+	Out.bFinal &= Step.bFinal;
+	return Out;
 }
 
 FInstanceUpgrader::~FInstanceUpgrader()
@@ -1252,14 +1419,11 @@ static TArrayView<FLooseMember> CreateUntypedMembers(uint16 Num, FBatchContext& 
 
 static TArrayView<FLooseMember> CreateMembersInNameOrder(TConstArrayView<FLooseParameter> Params, FBatchContext& Ctx)
 {
-	check(Params.Num() > 0);
-
-	uint16 MaxNameIdx = 0;
+	int32 Num = 0;
 	for (FLooseParameter Param : Params)
 	{
-		MaxNameIdx = FMath::Max(MaxNameIdx, Param.Name.Idx);
+		Num = FMath::Max(Num, Param.Name.Idx + 1);
 	}
-	const int32 Num = MaxNameIdx + 1;
 
 	TArrayView<FLooseMember> Out = CreateUntypedMembers(IntCastChecked<uint16>(Num), Ctx);
 	for (FLooseParameter Param : Params)
@@ -1271,12 +1435,12 @@ static TArrayView<FLooseMember> CreateMembersInNameOrder(TConstArrayView<FLooseP
 	return Out;
 }
 
-void FInstanceUpgrader::Expect(const FLooseSchema* Target)
+void FInstanceUpgrader::Expect()
 {
-	check(!Target || Target->NumMembers <= NumNames);
-	Outcome = Target ? CreateMembersInNameOrder(Target->GetMembers(), Ctx) 
+	const FLooseSchema* Target = Step.bFinal ? ObtainTargetSchema(Ctx, Info.Id) : nullptr;
+	check(Target || !Step.bFinal);
+	Outcome = Target ? CreateMembersInNameOrder(Target->GetMembers(), Ctx)
 					 : CreateUntypedMembers(IntCastChecked<uint16>(Ctx.LooseIds.Get(Info.Id).Num()), Ctx);
-	bUntypedOutcome = !Target;
 }
 
 struct FMatchHelper
@@ -1330,7 +1494,7 @@ void FInstanceUpgrader::Feed(FStructMember In)
 			break;
 		}
 		case ELooseState::Loose:
-		case ELooseState::UpgradedLoose: // E.g. what remained of the struct after another decomposition. Its ops run again, like on remains of renamed structs.
+		case ELooseState::UpgradedLoose: // E.g. moved whole to a member that is decomposed, the ops of its final version run again
 			Feed(MakeArrayView(In.Data.Loose, IntCastChecked<int32>(In.Num)));
 			break;
 		default:
@@ -1339,53 +1503,37 @@ void FInstanceUpgrader::Feed(FStructMember In)
 	}
 }
 
-static const FTransformation& Lookup(const FTransformations& Xforms, FOptionalStructSchemaId Schema, FOptionalDeclId Id)
+// @return whether an unmatched struct, or range of structs, must be upgraded to become what is declared.
+//		   Saved structs only if their schema doesn't match the declaration.
+static bool NeedsStep(FLooseType Type, FLooseMetadata Meta, FBatchContext& Ctx)
 {
-	return Schema ? Xforms[Schema.Get()] : Xforms[Id.Get()];
+	if (!Type.InnermostId || Type.InnermostType != InnermostStaticStruct) // todo: enums and dynamic structs
+	{
+		return false;
+	}
+	return Meta.IsSet && !Meta.IsFullyUpgraded && (!Meta.InnermostSchema || Ctx.Transformations.UnmatchedStructs[FStructSchemaId(Meta.InnermostSchema.Get()).Idx]);
 }
 
-static const FTransformation* FindUpgrade(FLooseType Type, FLooseMetadata Meta, FBatchContext& Ctx)
+FORCENOINLINE static FLooseMember RunStep(FLooseType Type, FLooseValue Value, FStep Step, FBatchContext& Ctx)
 {
-	if (!Meta.IsSet || Meta.IsFullyUpgraded || !Type.InnermostId)
-	{
-		return nullptr;
-	}
-	else if (Type.InnermostType.Kind == EInnermostKind::Struct)
-	{
-		const FTransformation& Xform = Lookup(Ctx.Transformations, ToOptionalStruct(Meta.InnermostSchema), ToOptionalDeclId(Type.InnermostId));
-		return Xform.Upgrades ? &Xform : nullptr;
-	}
-	else
-	{
-		check(Type.InnermostType.Kind == EInnermostKind::Enum);
-		return nullptr; // todo: enum upgrades
-	}
-}
-
-static bool IsLastVersion(const FStructUpgrades& Struct, const FVersionUpgrades* Version)
-{
-	return Struct.Versions[Struct.NumVersions - 1] == Version;
-}
-
-FORCENOINLINE static FLooseMember UpgradeUnmatchedMember(FLooseType Type, FLooseValue Value, const FTransformation& Xform, FBatchContext& Ctx)
-{
-	checkf(Type.IsStruct(), TEXT("TODO: Upgrade outdated [nested] struct and enum ranges"));
-
 	FStructMember In = AsStruct(Type, Value.Meta, Value.Data.Struct);
-	const FVersionUpgrades* VersionUpgrades = GetVersion(*Xform.Upgrades, In.Version);
+	FInstanceUpgrader Upgrader(Ctx, Step, {In.Id, In.Version, In.Name});
+	return AsMember(Upgrader.Upgrade(In));
+}
 
-	FStructMember Out;
-	if (IsLastVersion(*Xform.Upgrades, VersionUpgrades))
+// @return whether a match that follows doesn't take the struct as it is but takes it once it has been upgraded further
+bool FInstanceUpgrader::IsWanted(FLooseType Type, FParameterId Name, uint8 MatchFrom) const
+{
+	for (FMemberMatch Match : Name.Idx < NumNames ? ViewTimeline(*Current, Name).RightChop(MatchFrom) : TConstArrayView<FMemberMatch>())
 	{
-		FInstanceUpgrader Upgrader(Ctx, *Xform.Upgrades, In.Version);
-		Out = Upgrader.Upgrade(In, Xform.TargetSchema);
+		// A mark replaces every later stage, also of a struct that is renamed into a later stage
+		if (Match.What == EMatch::Inject	? SameChain(Ctx.Transformations, Match.Type, Type) && !Replaces(Ctx.Transformations, Match.Type, Type)
+											: CanBecome(Ctx.Transformations, Type, Match.Type))
+		{
+			return true;
+		}
 	}
-	else // Upgrade single version
-	{
-		FInstanceUpgrader Upgrader(Ctx, *VersionUpgrades, {In.Id, In.Version, In.Name}, nullptr);
-		Out = Upgrader.Upgrade(In, nullptr);
-	}
-	return AsMember(Out);
+	return false;
 }
 
 // Source range of source structs -> loose range of source structs
@@ -1395,7 +1543,9 @@ static FStructRange LoosenStructRangeOnly(FLooseNestedRange Range, FSchemaId Sch
 	FSourceStructRangeReader SourceIt(Range.Data.Structs, Range.Num);
 	for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
 	{
-		Out[Idx].Data.Struct = SourceIt.GrabData();
+		const FMemoryView Bytes = SourceIt.GrabSlice();
+		Out[Idx].Meta.Num = Bytes.GetSize();
+		Out[Idx].Data.Struct.Source = static_cast<const uint8*>(Bytes.GetData());
 	}
 	return { .Loose = Out };
 }
@@ -1454,12 +1604,13 @@ static FRangeData LoosenRangeForInput(FLooseType Type, FLooseNestedRange Value, 
 	FLooseType ItemType = ItemOf(Type);
 	if (ItemType.IsRange())
 	{
-		// Converts the items in place, see LoosenItemsForDecomposition()
-		for (FLooseNestedRange& Range : MakeArrayView64(Value.Data.Ranges, Value.Num))
+		FLooseNestedRange* Out = Ctx.Scratch.AllocateArray<FLooseNestedRange>(Value.Num);
+		for (uint64 Idx = 0; Idx < Value.Num; ++Idx)
 		{
-			Range.Data = Range.Num ? LoosenRangeForInput(ItemType, Range, SchemaId, Ctx) : Range.Data;
+			const FLooseNestedRange Range = Value.Data.Ranges[Idx];
+			Out[Idx] = {Range.Num, Range.Num ? LoosenRangeForInput(ItemType, Range, SchemaId, Ctx) : Range.Data};
 		}
-		return Value.Data;
+		return {.Ranges = Out};
 	}
 	else if (ItemType.IsStruct())
 	{
@@ -1497,6 +1648,56 @@ static FLooseValue LoosenForInput(FLooseType Type, FLooseValue Value, FSchemaId 
 	return Value;
 }
 
+static FRangeData StepItems(FLooseType Type, FLooseRange Range, FStep Step, FBatchContext& Ctx, bool& bOutMismatch)
+{
+	const FLooseType ItemType = ItemOf(Type);
+	if (ItemType.IsRange())
+	{
+		FLooseRange* Out = Ctx.Scratch.AllocateArray<FLooseRange>(Range.Num);
+		for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
+		{
+			const FLooseRange Nested = Range.Data.Ranges[Idx];
+			Out[Idx] = {Nested.Num, StepItems(ItemType, Nested, Step, Ctx, /* out */ bOutMismatch)};
+		}
+		return {.Ranges = Out};
+	}
+
+	FLooseValue* Out = Ctx.Scratch.AllocateArray<FLooseValue>(Range.Num);
+	for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
+	{
+		FLooseValue Item = Range.Data.Structs.Loose[Idx];
+		if (NeedsStep(ItemType, Item.Meta, Ctx))
+		{
+			Item = RunStep(ItemType, Item, Step, Ctx).GetValue();
+			bOutMismatch |= Item.IsMismatch();
+		}
+		Out[Idx] = Item;
+	}
+	return {.Structs = {.Loose = Out}};
+}
+
+// The structs of a range share its type, which gets the next type also when the range is empty
+static FLooseMember StepRange(FLooseType Type, FLooseValue Value, FStep Step, FBatchContext& Ctx)
+{
+	if (Value.Meta.InnermostSchema)
+	{
+		Value = LoosenForInput(Type, Value, Value.Meta.InnermostSchema.Get(), Ctx);
+	}
+
+	bool bMismatch = false;
+	Value.Data.Range = StepItems(Type, {Value.Meta.Num, Value.Data.Range}, Step, Ctx, /* out */ bMismatch);
+	Value.Meta.IsFullyUpgraded = Step.bFinal;
+	Value.Meta.Mismatch = bMismatch ? EMismatch::Inners : EMismatch::No;
+	return FLooseMember(GetNextType(Type, Step), Value);
+}
+
+// Ops get saved enums and ranges as loose values
+static FLooseValue LoosenForOp(FLooseType Type, FLooseValue Value, FBatchContext& Ctx)
+{
+	const bool bSaved = Value.Meta.InnermostSchema && (Type.InnermostIsEnum() || Type.IsRange());
+	return bSaved ? LoosenForInput(Type, Value, Value.Meta.InnermostSchema.Get(), Ctx) : Value;
+}
+
 // @param MatchFrom	first match on the name's timeline that can get the value. Fed values start at 0. Op outputs skip the matches of
 //					their own and earlier ops, injected and released values skip the matches up to and including their mark.
 void FInstanceUpgrader::Dispatch(FLooseType Type, FLooseValue Value, uint8 MatchFrom, FMatchHelper Helper)
@@ -1509,7 +1710,7 @@ Rematch:
 		for (uint32 Idx = MatchFrom; Idx < NameMatches.Num; ++Idx)
 		{
 			const FMemberMatch Match = Helper.AllMatches[NameMatches.Idx + Idx];
-			if (!Match.Type.Compare(Type)) // todo: check code-gen and change WithoutMetadata impl if needed
+			if (Match.What == EMatch::Inject ? !Replaces(Ctx.Transformations, Match.Type, Type) : !Match.Type.Compare(Type))
 			{
 				continue;
 			}
@@ -1517,23 +1718,19 @@ Rematch:
 			switch (Match.What)
 			{
 			case EMatch::Op:
-			{
-				bool bLoosenSource = Value.Meta.InnermostSchema && (Type.InnermostIsEnum() || Type.IsRange());
-				Value = bLoosenSource ? LoosenForInput(Type, Value, Value.Meta.InnermostSchema.Get(), Ctx) : Value;
-				Input(Match, Value);
+				Input(Match, LoosenForOp(Type, Value, Ctx));
 				return;
-			}
 			case EMatch::Decomp:
 				Decompose(Type, Value, Match.Dest.Decomp, /* MatchRemainsFrom */ static_cast<uint8>(Idx + 1));
 				return;
 			case EMatch::Extract:
-				if (Extract(Match, Value))
+				if (Extract(Match, LoosenForOp(Type, Value, Ctx)))
 				{
 					return;
 				}
 				break; // Extracted a copy or got a duplicate, travel on
 			case EMatch::Inject:
-				if (Withhold(Match, Value))
+				if (Withhold(Match, Type, Value))
 				{
 					return;
 				}
@@ -1541,23 +1738,33 @@ Rematch:
 			}
 		}
 
-		// Unmatched - upgrade to next version?
-
-		if (const FTransformation* Xform = FindUpgrade(Type, Value.Meta, Ctx))
+		// Unmatched. Upgrade a struct, or the structs of a range, a step and offer it to the matches as its next type.
+		// Only the final step upgrades what no match wants as a later type, ops of later steps might want it as it is.
+		if (NeedsStep(Type, Value.Meta, Ctx))
 		{
-			// Todo: Only upgrade to next matching version, e.g. upgrading V1 -> V2 -> V3 would miss a V2 match.
-			//		 Determine next version by looking at matches
-			FLooseMember Upgraded = UpgradeUnmatchedMember(Type, Value, *Xform, Ctx);
-			checkSlow(Name.Idx == Upgraded.GetName().Idx);
-
-			bool bVersionUpdated = !Upgraded.GetType().Compare(Type);
-			Type = Upgraded.GetType();
-			Value = Upgraded.GetValue();
-
-			// Still only scan the matches that follow the writer, e.g. the upgraded remains of a decomposed struct can't reach earlier ops
-			if (bVersionUpdated && !Value.IsMismatch())
+			const FStepOrMismatch Next = FindStep(Ctx.Transformations, Type);
+			if (Next.HasError())
 			{
-				goto Rematch;
+				// Too old, too new or unknown. Ops of later steps can still take it as it is, so only the final step gives up.
+				if (Step.bFinal)
+				{
+					Value.Meta.Mismatch = Next.GetError();
+				}
+			}
+			else if (Step.bFinal || IsWanted(Type, Name, MatchFrom))
+			{
+				const FLooseMember Upgraded = Type.IsRange() ? StepRange(Type, Value, Next.GetValue(), Ctx) : RunStep(Type, Value, Next.GetValue(), Ctx);
+				checkSlow(Name.Idx == Upgraded.GetName().Idx);
+
+				Type = Upgraded.GetType();
+				Value = Upgraded.GetValue();
+
+				// It has its next type unless the step was final. Still only scan the matches that follow the writer,
+				// e.g. the upgraded remains of a decomposed struct can't reach earlier ops.
+				if (!Next.GetValue().bFinal && !Value.IsMismatch())
+				{
+					goto Rematch;
+				}
 			}
 		}
 	}
@@ -1575,6 +1782,15 @@ void FInstanceUpgrader::Stash(FLooseType Type, FLooseValue Value)
 {
 	EMismatch Mismatch = Value.Meta.Mismatch;
 	FParameterId Name = Value.Meta.Name;
+	if (Mismatch == EMismatch::No && !Step.bFinal && Name.Idx >= static_cast<uint32>(Outcome.Num()))
+	{
+		// An untyped outcome fits any name, also one indexed after the outcome was created, e.g. when another struct was renamed into this one
+		const TArrayView<FLooseMember> Grown = CreateUntypedMembers(IntCastChecked<uint16>(Ctx.LooseIds.Get(Info.Id).Num()), Ctx);
+		check(Name.Idx < static_cast<uint32>(Grown.Num()));
+		MemcpyView(Grown.GetData(), MakeConstArrayView(Outcome));
+		Outcome = Grown;
+	}
+
 	if (Mismatch != EMismatch::No)
 	{}
 	else if (Name.Idx >= static_cast<uint32>(Outcome.Num()))
@@ -1586,7 +1802,7 @@ void FInstanceUpgrader::Stash(FLooseType Type, FLooseValue Value)
 		Mismatch = EMismatch::Duplicate;
 		Out.EditTypechecked().SetFirstMismatch(EMismatch::Duplicate);
 	}
-	else if (bUntypedOutcome)
+	else if (!Step.bFinal) // Untyped outcome
 	{
 		Out = FLooseMember(Type, Value);
 		return;
@@ -1616,12 +1832,24 @@ static FLooseValue ToValue(FLooseRange Range, FParameterId Name)
 	return {{.IsSet = 1, .Name = Name, .Num = Range.Num}, {.Range = Range.Data}};
 }
 
-// Helps decompose [nested] range of structs, collects extracted struct members into a flat lists and reassembles nested range hierarchy at the end
+static FLooseMember* GetTargetMembers(FRoutes& Routes, TConstArrayView<FDecomposedTarget> Targets, uint8 TargetIdx)
+{
+	FLooseMember* Out = Routes.Members;
+	for (FDecomposedTarget Skip : Targets.Left(TargetIdx))
+	{
+		Out += Skip.NumMembers;
+	}
+	check(Out + Targets[TargetIdx].NumMembers <= Routes.Members + Routes.Split.TotalMembers);
+	return Out;
+}
+
+// Helps decompose [nested] range of structs, collects extracted struct members into flat lists and reassembles nested range hierarchy at the end
 class FItemExtractor : public IExtractor
 {
 public:
 	FItemExtractor(const FVersionUpgrades& Decomp, uint8 NumRanges, FLooseRange Range, FScratchAllocator& InScratch)
-	: Original(Range)
+	: Upgrades(Decomp)
+	, Original(Range)
 	, Depth(NumRanges)
 	, Split(Decomp.Split)
 	, Targets(Decomp.GetDecompTargets())
@@ -1629,12 +1857,14 @@ public:
 	, Scratch(InScratch)
 	{
 		FlatParts.Init(nullptr, Split.NumTargets);
+		NumTaken.Init(0, Split.NumTargets);
 	}
 
 	virtual void Take(FDecomposedTarget Target, uint8 TargetIdx, FInstanceInfo Inner, FLooseMember* Members) override
 	{
 		check(TargetIdx < Split.NumTargets);
 		check(FlatIdx < NumFlat);
+		++NumTaken[TargetIdx];
 
 		uint16 NumMembers = Targets[TargetIdx].NumMembers;
 		FLooseMetadata Meta = {.IsSet = 1, .Num = NumMembers};
@@ -1652,6 +1882,7 @@ public:
 	{
 		if (Remains)
 		{
+			bMismatch |= Remains.IsMismatch();
 			if (!FlatRemains)
 			{
 				FlatRemains = CreateUnsetFlatArray(Remains.Data.Struct.Loose, IntCastChecked<uint16>(Remains.Meta.Num));
@@ -1672,24 +1903,41 @@ public:
 		FLooseMetadata Meta = { .IsSet = 1, .Name = Name, .Num = Original.Num };
 		for (uint8 Idx = 0, Num = Split.NumTargets; Idx < Num; ++Idx)
 		{
-			if (FLooseValue* FlatPart = FlatParts[Idx])
+			// A range without structs gives every target an empty range. A struct without the listed members is as good as
+			// one with them if all are optional. Otherwise the target gets nothing if no struct has them, like from a single
+			// struct, and if only some have them the target can't get a range, which stops them here.
+			FLooseValue* FlatPart = FlatParts[Idx];
+			bool bGetsRange = NumTaken[Idx] == NumFlat;
+			if (!bGetsRange)
 			{
-				FRangeData RangePart = UnflattenItems(FlatPart);
-				Out.Take(Targets[Idx], Type, { Meta, { .Range = RangePart } });
+				if (!FlatPart)
+				{
+					// No struct has the listed members, make the unset members that such a struct gives
+					FRoutes* Routes = CreateRoutes(Scratch, Upgrades, *this);
+					FlatPart = CreateUnsetFlatArray(GetTargetMembers(*Routes, MakeArrayView(Targets, Split.NumTargets), Idx), Targets[Idx].NumMembers);
+				}
+				bGetsRange = IsAllOptional(FlatPart[0]);
+			}
+
+			const FLooseValue Part = { Meta, { .Range = UnflattenItems(FlatPart) } };
+			if (bGetsRange)
+			{
+				Out.Take(Targets[Idx], Type, Part);
+			}
+			else if (NumTaken[Idx] > 0)
+			{
+				FLooseValue Stranded = Part;
+				Stranded.Meta.Mismatch = EMismatch::Missing;
+				Out.Stash(Type, Stranded);
 			}
 		}
 
-		// Reconstruct [nested] ranges from potential flat remains
-
-		if (Split.LeaveSome && !FlatRemains && NumFlat)
+		// Reconstruct [nested] ranges from potential flat remains. When members can be left every struct leaves a struct,
+		// and a range without structs is still a range.
+		if (FlatRemains || Split.LeaveSome)
 		{
-			FLooseValue ZeroMembers = { {.IsSet = 1}, {} };
-			FlatRemains = Scratch.AllocateArray<FLooseValue>(NumFlat, ZeroMembers);
-		}
-
-		if (FlatRemains)
-		{
-			Meta.Mismatch = Split.LeaveSome ? EMismatch::No : EMismatch::Unlisted;
+			// Without LeaveSome only mismatched structs remain, e.g. ones with members that weren't listed
+			Meta.Mismatch = bMismatch ? EMismatch::Inners : EMismatch::No;
 			return { Meta, {.Range = UnflattenItems(FlatRemains)} };
 		}
 		
@@ -1697,6 +1945,7 @@ public:
 	}
 
 private:
+	const FVersionUpgrades&						Upgrades;
 	const FLooseRange							Original;
 	const uint8									Depth;
 	const FDecomposedSplit						Split;
@@ -1704,15 +1953,21 @@ private:
 	const uint64								NumFlat;
 	uint64										FlatIdx = 0;
 	TArray<FLooseValue*, TInlineAllocator<2>>	FlatParts;
+	TArray<uint64, TInlineAllocator<2>>			NumTaken;			// Structs that gave their listed members to each target
 	FLooseValue*								FlatRemains = nullptr;
+	bool										bMismatch = false;	// Some item that remains is mismatched
 	FScratchAllocator&							Scratch;
+
+	static bool IsAllOptional(FLooseValue MemberList)
+	{
+		return !Algo::AnyOf(MakeArrayView64(MemberList.Data.Struct.Loose, MemberList.Meta.Num), [](const FLooseMember& Member) { return !Member.IsOptional(); });
+	}
 
 	FLooseValue CloneUnset(const FLooseMember* Members, uint16 Num)
 	{
 		FLooseMember* UnsetMembers = Scratch.AllocateUninitialized<FLooseMember>(Num);
 		for (uint32 Idx = 0; Idx < Num; ++Idx)
 		{
-			check(Members[Idx].GetName() != FParameterId());
 			new (UnsetMembers + Idx) FLooseMember(Members[Idx].GetType(), {{.Name = Members[Idx].GetName()}});
 		}
 		return { {.IsSet = 1, .Num = Num }, {.Struct = {.Loose = UnsetMembers}} };
@@ -1766,17 +2021,6 @@ private:
 		return Range.Num;
 	}
 };
-
-static FLooseMember* GetTargetMembers(FRoutes& Routes, TConstArrayView<FDecomposedTarget> Targets, uint8 TargetIdx)
-{
-	FLooseMember* Out = Routes.Members;
-	for (FDecomposedTarget Skip : Targets.Left(TargetIdx))
-	{
-		Out += Skip.NumMembers;
-	}
-	check(Out + Targets[TargetIdx].NumMembers <= Routes.Members + Routes.Split.TotalMembers);
-	return Out;
-}
 
 // @return false if Value should travel on, i.e. it was copied or the member was already extracted
 bool FInstanceUpgrader::Extract(FMemberMatch Match, FLooseValue Value)
@@ -1886,7 +2130,6 @@ void FInstanceUpgrader::Input(FMemberMatch Match, FLooseValue Value)
 
 		Deps->Inputs[Match.Part.Input] = In;
 
-		// Decrement dependency count
 		int32& NumMissing = Match.Type.OptionalParameter ? Deps->MissingOptional : Deps->MissingRequired;
 		check(NumMissing > 0);
 		--NumMissing;
@@ -1896,7 +2139,7 @@ void FInstanceUpgrader::Input(FMemberMatch Match, FLooseValue Value)
 			CompleteWord |= CompleteBit;
 			Run(Op, Deps->Inputs);
 
-			// Let Flush know Op has executed and prepare reuse by later FVersionUpgrades
+			// Let Flush know Op has executed
 			Deps = nullptr;
 		}
 	}
@@ -1923,14 +2166,15 @@ FRangeData LoosenItemsForDecomposition(FLooseType ItemType, FSchemaId SchemaId, 
 {
 	if (ItemType.IsRange())
 	{
+		// Makes new ranges. Other values can share the saved ones, e.g. when an op copied the struct that has the range.
 		FLooseType InnerItemType = ItemOf(ItemType);
-		// Converts the items in place. A copy that an outer extracted with ListMembersToCopy() shares them and would see converted
-		// items in a range it believes is unconverted. Can't happen yet, outers can't read unconverted ranges of ranges.
-		for (FLooseNestedRange& Item : MakeArrayView64(Range.Data.Ranges, Range.Num))
+		FLooseNestedRange* Out = Ctx.Scratch.AllocateArray<FLooseNestedRange>(Range.Num);
+		for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
 		{
-			Item.Data = LoosenItemsForDecomposition<bInnermostStruct>(InnerItemType, SchemaId, Item, Ctx);
+			const FLooseNestedRange Item = Range.Data.Ranges[Idx];
+			Out[Idx] = {Item.Num, LoosenItemsForDecomposition<bInnermostStruct>(InnerItemType, SchemaId, Item, Ctx)};
 		}
-		return {.Ranges = Range.Data.Ranges};
+		return {.Ranges = Out};
 	}
 	else if constexpr (bInnermostStruct)
 	{
@@ -2016,6 +2260,38 @@ void FInstanceUpgrader::Decompose(FLooseType Type, FLooseValue Value, const FEnu
 	//Redispatch(Type, Result.Remains);
 }
 
+static bool IsAnySet(TConstArrayView<FLooseMember> Members)
+{
+	for (const FLooseMember& Member : Members)
+	{
+		if (Member)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static FLooseValue ToRemains(FStructMember Remains, bool bLeaveSome)
+{
+	FLooseValue Out = { {.IsSet = 1, .IsFullyUpgraded = Remains.State == ELooseState::UpgradedLoose, .Mismatch = Remains.Mismatch, .Name = Remains.Name, .Num = Remains.Num}, {.Struct = Remains.Data} };
+
+	if (!bLeaveSome)
+	{
+		if (IsAnySet(MakeArrayView(Remains.Data.Loose, IntCastChecked<int32>(Remains.Num))))
+		{
+			// ListMembers failed to list all members (EAccess::AllMembers)
+			Out.SetFirstMismatch(EMismatch::Unlisted);
+		}
+		else
+		{
+			Out.Meta.IsSet = Out.IsMismatch();
+		}
+	}
+
+	return Out;
+}
+
 // @param MatchFrom first match that follows the decomposition of the whole value
 void FInstanceUpgrader::Redispatch(FLooseType Type, FLooseValue Remains, uint8 MatchFrom)
 {
@@ -2039,7 +2315,6 @@ void FInstanceUpgrader::Decompose(const FLooseType Type, FLooseValue Value, cons
 	check(!Type.InnermostType.Struct.IsDecomposed);
 
 	FParameterId Name = Value.Meta.Name;
-	FLooseValue Remains;
 	if (Decomp.Split.NumInjectors)
 	{
 		// Feed an inner upgrader that stays parked until all injectors have closed
@@ -2060,29 +2335,31 @@ void FInstanceUpgrader::Decompose(const FLooseType Type, FLooseValue Value, cons
 		Visit(Inner, [In](FInstanceUpgrader& Upgrader) { Upgrader.Feed(In); });
 		return;
 	}
-	else if (Type.IsRange())
-	{
-		// Loosen source ranges if needed
-		FLooseRange Original = LoosenRangeForDecomposition<true>(Type, Value, Ctx);
 
-		// Set up temp item extractor
+	// The ops of the decomposed version run, so what remains has the next type
+	const FStep MemberStep = FindMemberStep(Type.InnermostId.Get().AsStructDeclId(), Type.InnermostVersion);
+	FLooseValue Remains;
+	if (Type.IsRange())
+	{
+		FLooseRange Original = LoosenRangeForDecomposition<true>(Type, Value, Ctx);
 		FItemExtractor RangeSplitter(Decomp, Type.NumRanges, Original, Ctx.Scratch);
 
-		// Decompose range into parts and remains collected by Extractor
-		Decompose(ItemOf(Type), Original, Decomp, /* out */ RangeSplitter);
+		// Decompose range into parts and remains collected by RangeSplitter
+		Decompose(ItemOf(Type), Original, Decomp, MemberStep, /* out */ RangeSplitter);
 
-		// Unflatten collected structs into struct ranges 
+		// Unflatten collected structs into struct ranges
 		Remains = RangeSplitter.Finalize(/* out */ *this, Type, Name);
+		Remains.Meta.IsFullyUpgraded = MemberStep.bFinal;
 	}
 	else
 	{
-		Remains = Decompose(AsStruct(Type, Value.Meta, Value.Data.Struct), Decomp, /* out */ *this);
+		Remains = ToRemains(Decompose(AsStruct(Type, Value.Meta, Value.Data.Struct), Decomp, MemberStep, /* out */ *this), Decomp.Split.LeaveSome);
 	}
 
-	Redispatch(Type, Remains, MatchRemainsFrom);
+	Redispatch(GetNextType(Type.WithoutMetadata(), MemberStep), Remains, MatchRemainsFrom);
 }
 
-void FInstanceUpgrader::Decompose(FLooseType ItemType, FLooseRange Range, const FVersionUpgrades& Decomp, FItemExtractor& OutSplitter)
+void FInstanceUpgrader::Decompose(FLooseType ItemType, FLooseRange Range, const FVersionUpgrades& Decomp, FStep MemberStep, FItemExtractor& OutSplitter)
 {
 	if (Range.Num == 0)
 	{}
@@ -2090,7 +2367,7 @@ void FInstanceUpgrader::Decompose(FLooseType ItemType, FLooseRange Range, const 
 	{
 		for (uint64 Idx = 0; Idx < Range.Num; ++Idx) 
 		{
-			Decompose(ItemOf(ItemType), Range.Data.Ranges[Idx], Decomp, OutSplitter);
+			Decompose(ItemOf(ItemType), Range.Data.Ranges[Idx], Decomp, MemberStep, OutSplitter);
 		}
 	}
 	else
@@ -2098,8 +2375,15 @@ void FInstanceUpgrader::Decompose(FLooseType ItemType, FLooseRange Range, const 
 		for (uint64 Idx = 0; Idx < Range.Num; ++Idx) 
 		{
 			FLooseValue Item = Range.Data.Structs.Loose[Idx];
-			FLooseValue Remains = Decompose(AsStruct(ItemType, Item.Meta, Item.Data.Struct), Decomp, OutSplitter);
-			OutSplitter.Advance(Remains);
+			if (!Item.Meta.IsSet)
+			{
+				// A range can't have a struct that isn't there. It gives no members and stops the range.
+				OutSplitter.Advance({{.IsSet = 1, .Mismatch = EMismatch::Missing}, {}});
+				continue;
+			}
+
+			const FStructMember Decomposed = Decompose(AsStruct(ItemType, Item.Meta, Item.Data.Struct), Decomp, MemberStep, OutSplitter);
+			OutSplitter.Advance(ToRemains(Decomposed, Decomp.Split.LeaveSome));
 		}
 	}
 }
@@ -2184,6 +2468,24 @@ FEnumIndexData FInstanceUpgrader::Reorder(FEnumeratorIdSet Flags, const TSet<FEn
 	return { .Flags { .Bits = Indices } };
 }
 
+inline TConstArrayView<FLooseMember> ViewInjectedMembers(const FLooseMember& Injection)
+{
+	return MakeArrayView(Injection.GetValue().Data.Struct.Loose, IntCastChecked<int32>(Injection.GetValue().Meta.Num));
+}
+
+// @return if any member is set, looks into nested injections since they're always set
+static bool IsAnyInjected(TConstArrayView<FLooseMember> Members)
+{
+	for (const FLooseMember& Member : Members)
+	{
+		if (Member && (!IsInjection(Member.GetType()) || IsAnyInjected(ViewInjectedMembers(Member))))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static TArrayView<FLooseMember> Fuse(TArrayView<FLooseMember> As, TConstArrayView<FLooseMember> Bs, FScratchAllocator& Scratch)
 {
 	// Compact As
@@ -2213,69 +2515,12 @@ static TArrayView<FLooseMember> Fuse(TArrayView<FLooseMember> As, TConstArrayVie
 	return Out;
 }
 
-inline TConstArrayView<FLooseMember> ViewInjectedMembers(const FLooseMember& Injection)
-{
-	return MakeArrayView(Injection.GetValue().Data.Struct.Loose, IntCastChecked<int32>(Injection.GetValue().Meta.Num));
-}
 
-// @return if any member is set, looks into nested injections since they're always set
-static bool IsAnyInjected(TConstArrayView<FLooseMember> Members)
-{
-	for (const FLooseMember& Member : Members)
-	{
-		if (Member && (!IsInjection(Member.GetType()) || IsAnyInjected(ViewInjectedMembers(Member))))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool IsAnySet(TConstArrayView<FLooseMember> Members)
-{
-	for (const FLooseMember& Member : Members)
-	{
-		if (Member)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-// Remains of a decomposed struct keep the decomposed version, they're only typed if that is the latest version
-static const FLooseSchema* FindRemainsSchema(FBatchContext& Ctx, FDeclId Id, uint16 Version)
-{
-	const FLooseSchema* LatestSchema = Ctx.Transformations[Id].TargetSchema;
-	return LatestSchema && LatestSchema->Version == Version ? LatestSchema : nullptr;
-}
-
-static FLooseValue ToRemains(FStructMember Remains, bool bLeaveSome)
-{
-	FLooseValue Out = { {.IsSet = 1, .IsFullyUpgraded = Remains.State == ELooseState::UpgradedLoose, .Mismatch = Remains.Mismatch, .Name = Remains.Name, .Num = Remains.Num}, {.Struct = Remains.Data} };
-
-	if (!bLeaveSome)
-	{
-		if (IsAnySet(MakeArrayView(Remains.Data.Loose, IntCastChecked<int32>(Remains.Num))))
-		{
-			// ListMembers/Enumerators/FLags failed to list all members (EAccess::AllMembers)
-			Out.SetFirstMismatch(EMismatch::Unlisted);
-		}
-		else
-		{
-			Out.Meta.IsSet = Out.IsMismatch();
-		}
-	}
-
-	return Out;
-}
-
-FLooseValue FInstanceUpgrader::Decompose(FStructMember In, const FVersionUpgrades& Decomp, IExtractor& To)
+FStructMember FInstanceUpgrader::Decompose(FStructMember In, const FVersionUpgrades& Decomp, FStep MemberStep, IExtractor& To)
 {
 	check(!Decomp.Split.NumInjectors);
-	FInstanceUpgrader Upgrader(Ctx, Decomp, {In.Id, In.Version, In.Name}, &To);
-	FStructMember Remains = Upgrader.Upgrade(In, FindRemainsSchema(Ctx, In.Id, In.Version));
-	return ToRemains(Remains, Decomp.Split.LeaveSome);
+	FInstanceUpgrader Upgrader(Ctx, MemberStep, Decomp, {In.Id, In.Version, In.Name}, To);
+	return Upgrader.Upgrade(In);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2303,8 +2548,8 @@ void FInstanceUpgrader::Spawn(uint16 DecompIdx, FInstanceInfo InnerInfo)
 	FParkedInner& Inner = Parked[DecompIdx];
 	check(!Inner.Upgrader && !Inner.VisitDepth);
 	const FVersionUpgrades& Decomp = *Current->GetDecompositions()[DecompIdx].Struct;
-	FInstanceUpgrader* Upgrader = new (Ctx.Scratch) FInstanceUpgrader(Ctx, Decomp, InnerInfo, this);
-	Upgrader->Expect(FindRemainsSchema(Ctx, InnerInfo.Id, InnerInfo.Version));
+	FInstanceUpgrader* Upgrader = new (Ctx.Scratch) FInstanceUpgrader(Ctx, FindMemberStep(InnerInfo.Id, InnerInfo.Version), Decomp, InnerInfo, *this);
+	Upgrader->Expect();
 	Inner.Upgrader = Upgrader;
 	++NumParked;
 	Upgrader->bFedOrAbsent = CantArrive(Inner);
@@ -2364,29 +2609,52 @@ bool FInstanceUpgrader::CantArrive(const FParkedInner& Inner) const
 	// Like when ops are ordered, the struct only gets here if no op or extraction in between takes it.
 	const TConstArrayView<FMemberMatch> Timeline = ViewTimeline(*Current, Inner.Upgrader->Info.Name);
 	const uint8 DecompMatch = FindMatch(*Current, Inner.Upgrader->Info.Name, EMatch::Decomp, IntCastChecked<uint16>(&Inner - Parked.GetData()));
+	const FLooseType Type = Timeline[DecompMatch].Type;
 	for (int32 Idx = DecompMatch; Idx-- > 0;)
 	{
 		const FMemberMatch Earlier = Timeline[Idx];
-		if (!Earlier.Type.Compare(Timeline[DecompMatch].Type))
+		if (Earlier.What == EMatch::Inject)
+		{
+			if (Routes->GetInjection(Earlier.Dest.Inject) == EInjection::Open && SameChain(Ctx.Transformations, Earlier.Type, Type))
+			{
+				return false;
+			}
+		}
+		else if (Earlier.What == EMatch::Decomp && Earlier.Type.InnermostIsStruct())
+		{
+			// What remains of the struct decomposed as an earlier type, if anything can, gets here once its parked upgrader retires
+			const bool bLeaves = Current->GetDecompositions()[Earlier.Dest.Decomp].Struct->Split.LeaveSome;
+			if (bLeaves && (Parked[Earlier.Dest.Decomp].Upgrader || CanSpawn(Earlier.Dest.Decomp)) && Reaches(Ctx.Transformations, GetRemainsType(Ctx.Transformations, Earlier.Type), Type))
+			{
+				return false;
+			}
+		}
+		else if (!Earlier.Type.Compare(Type))
 		{}
 		else if (Earlier.What == EMatch::Op)
 		{
 			break;
 		}
-		else if (Earlier.What == EMatch::Extract)
+		// An extraction takes one value
+		else if (!Routes->Members[Earlier.Dest.Extract] && Current->GetDecompTargets()[Earlier.Part.Target].Access != EAccess::CopySomeMembers)
 		{
-			// An extraction takes one value
-			if (!Routes->Members[Earlier.Dest.Extract] && Current->GetDecompTargets()[Earlier.Part.Target].Access != EAccess::CopySomeMembers)
-			{
-				break;
-			}
-		}
-		else if (Earlier.What == EMatch::Inject && Routes->GetInjection(Earlier.Dest.Inject) == EInjection::Open)
-		{
-			return false;
+			break;
 		}
 	}
 	return true;
+}
+
+// @return whether an op or an outer can still inject into a decomposed inner struct, which creates the struct if it's absent
+bool FInstanceUpgrader::CanSpawn(uint16 DecompIdx) const
+{
+	for (FDecomposedTarget Injector : ViewInjectors(*Current->GetDecompositions()[DecompIdx].Struct))
+	{
+		if (Injector.What == EMatch::Op ? !IsPassed(Injector.Dest.Op) : Routes->GetInjection(Injector.Dest.Inject) == EInjection::Open)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // Finish an inner upgrader that has received everything and dispatch what remains of the inner struct
@@ -2395,18 +2663,21 @@ void FInstanceUpgrader::Retire(FParkedInner& Inner)
 	FInstanceUpgrader* Upgrader = Inner.Upgrader;
 	check(Upgrader->bFedOrAbsent && !Upgrader->Routes->OpenInjectors && !Inner.VisitDepth);
 
-	// Unpark first, finishing might run ops in both upgraders
+	// Unpark first, finishing might run ops in both upgraders. What remains is on its way until it's dispatched,
+	// which tells upgraders parked for a later type that they might get it.
 	Inner.Upgrader = nullptr;
 	--NumParked;
+	++NumInFlight;
 
 	const FParameterId Name = Upgrader->Info.Name;
+	const FStep MemberStep = Upgrader->Step;
 	const FLooseValue Remains = ToRemains(Upgrader->Finish(Name), Upgrader->Routes->Split.LeaveSome);
 	Upgrader->~FInstanceUpgrader();
 
-	// Let the matches that follow the decomposition have the remains
+	// Let the matches that follow the decomposition have the remains, which have the next type
 	const uint8 MatchIdx = FindMatch(*Current, Name, EMatch::Decomp, IntCastChecked<uint16>(&Inner - Parked.GetData()));
-	const FMemberMatch Match = ViewTimeline(*Current, Name)[MatchIdx];
-	Redispatch(Match.Type.WithoutMetadata(), Remains, MatchIdx + 1);
+	Redispatch(GetNextType(ViewTimeline(*Current, Name)[MatchIdx].Type.WithoutMetadata(), MemberStep), Remains, MatchIdx + 1);
+	--NumInFlight;
 }
 
 // Give the members that an op or an outer injects to the inner upgrader, creating a new inner struct if needed
@@ -2552,14 +2823,14 @@ void FInstanceUpgrader::Close(uint8 Injector)
 
 // Keep a value that reached the mark of an open injector until we know if the injector replaces it
 // @return whether the value stopped at the mark, it travels on if the injector closed without injecting
-bool FInstanceUpgrader::Withhold(FMemberMatch Mark, FLooseValue Value)
+bool FInstanceUpgrader::Withhold(FMemberMatch Mark, FLooseType Type, FLooseValue Value)
 {
 	const EInjection Injection = Routes->GetInjection(Mark.Dest.Inject);
 	if (Injection == EInjection::Open)
 	{
 		if (FLooseMember& Withheld = Routes->GetWithheld()[Mark.Dest.Inject]; !Withheld)
 		{
-			Withheld.SetTypechecked(Value);
+			Withheld = FLooseMember(Type, Value); // Might be a later stage of the member than the mark is for
 		}
 		else
 		{
@@ -2663,6 +2934,26 @@ static TConstArrayView<FEnumeratorId> GetRecompOrder(const FVersionUpgrades& Ver
 	return MakeArrayView(reinterpret_cast<const FEnumeratorId*>(&Jump + Jump), Output.NumInners);
 }
 
+// A struct that an op built from listed members is a whole struct, and so are the structs that it built inside it.
+// It is emitted if the op assigned one of its members or EmptyStruct.
+static void RecomposeStruct(FLooseMember& Struct)
+{
+	Struct.MarkStructRecomposed();
+	bool bAnySet = false;
+	for (FLooseMember& Member : MakeArrayView64(Struct.GetValue().Data.Struct.Loose, Struct.GetValue().Meta.Num))
+	{
+		if (Member.GetType().IsStruct() && IsDecomposed(Member.GetType().InnermostType))
+		{
+			RecomposeStruct(Member);
+		}
+		bAnySet |= !!Member;
+	}
+	if (bAnySet)
+	{
+		Struct.EditTypechecked().Meta.IsSet = 1;
+	}
+}
+
 void FInstanceUpgrader::Recompose(FOuts Outputs, TConstArrayView<FOutParameter> Params)
 {
 	checkSlow(Outputs.Num() <= Params.Num());
@@ -2671,14 +2962,17 @@ void FInstanceUpgrader::Recompose(FOuts Outputs, TConstArrayView<FOutParameter> 
 		FOutParameter Param = PopOutput(/* in-out */ Params);
 
 		check(Output.GetType().CompareAll(Param.Type));
-		checkf(Output || Param.Type.OptionalParameter, TEXT("Required output '%s' missing while upgrading %s"),
-			*Print(Output.GetName()), *Ctx.Debug.Print(Info.Id));
 
 		// Injections stay decomposed, their members are given to an inner upgrader instead of being dispatched as a struct
 		if (Param.NumInners && !IsInjection(Param.Type))
 		{
-			if (Param.Type.InnermostType.Kind == EInnermostKind::Enum)
+			if (Param.Type.InnermostType.Kind == EInnermostKind::Struct)
 			{
+				RecomposeStruct(Output);
+			}
+			else if (Output) // An enum output that the op left unset has no enumerators to recompose
+			{
+				check(Param.Type.InnermostType.Kind == EInnermostKind::Enum);
 				TConstArrayView<FEnumeratorId> Order = GetRecompOrder(*Current, Param);
 				FLooseValue& OutValue = Output.EditTypechecked();
 				if (Param.Type.IsRange())
@@ -2694,12 +2988,10 @@ void FInstanceUpgrader::Recompose(FOuts Outputs, TConstArrayView<FOutParameter> 
 				}
 				Output.MarkEnumRecomposed();
 			}
-			else
-			{
-				check(Param.Type.InnermostType.Kind == EInnermostKind::Struct);
-				Output.MarkStructRecomposed();
-			}
 		}
+
+		checkf(Output || Param.Type.OptionalParameter, TEXT("Required output '%s' missing while upgrading %s"),
+			*Print(Output.GetName()), *Ctx.Debug.Print(Info.Id));
 	}
 }
 
@@ -2812,6 +3104,55 @@ void FInstanceUpgrader::Settle(uint8 TargetIdx)
 	TargetCounter = 0;
 }
 
+FLooseParameter FInstanceUpgrader::FindInput(uint16 OpIdx, uint8 InputIdx) const
+{
+	for (uint32 NameIdx = 0; NameIdx < Current->NumNames; ++NameIdx)
+	{
+		const FParameterId Name = {static_cast<uint16>(NameIdx)};
+		for (FMemberMatch Match : ViewTimeline(*Current, Name))
+		{
+			if (Match.What == EMatch::Op && Match.Dest.Op == OpIdx && Match.Part.Input == InputIdx)
+			{
+				return {Name, Match.Type};
+			}
+			else if (Match.What == EMatch::Decomp)
+			{
+				for (FDecomposedTarget Target : ViewDecompTargets(Current->GetDecompositions()[Match.Dest.Decomp], Match.Type))
+				{
+					if (Target.What == EMatch::Op && Target.Dest.Op == OpIdx && Target.Part.Input == InputIdx)
+					{
+						FLooseType Type = MarkDecomposed(Match.Type);
+						Type.OptionalParameter = Target.Optional;
+						Type.SomeMembersParameter = Target.Access == EAccess::SomeMembers;
+						return {Name, Type};
+					}
+				}
+			}
+		}
+	}
+	checkNoEntry();
+	return {};
+}
+
+// An op that lacks a required input never runs, the inputs it got stop here as mismatches instead of travelling on
+void FInstanceUpgrader::Strand(uint16 OpIdx, FInputDependencies& Deps)
+{
+	const FOp Op = Current->GetOps()[OpIdx];
+	for (uint8 Idx = 0; Idx < Op.NumInputs(); ++Idx)
+	{
+		FLooseMember Input = FFriend::Edit(Deps.Inputs[Idx]);
+		if (Input)
+		{
+			Input.EditTypechecked().Meta.Mismatch = EMismatch::Stranded;
+			Mismatches.Add(Input);
+		}
+		else if (const FLooseParameter Param = FindInput(OpIdx, Idx); !Param.Type.OptionalParameter)
+		{
+			Mismatches.Add_GetRef(MakeMember(Param)).EditTypechecked().Meta.Mismatch = EMismatch::Missing;
+		}
+	}
+}
+
 // Flush ops in flush order, they run if they received some but not all of their optional inputs
 // @param NumOps	total number of flushed ops to reach
 void FInstanceUpgrader::Flush(uint16 NumOps)
@@ -2834,21 +3175,25 @@ void FInstanceUpgrader::Flush(uint16 NumOps)
 
 		++NumFlushed;
 
-		// Empty or shorter than this version's ops if only later versions have polyary ops
+		// Empty unless some op is polyary
 		if (FInputDependencies* Deps = PartialInputs.IsValidIndex(OpIdx) ? PartialInputs[OpIdx] : nullptr)
 		{
 			PartialInputs[OpIdx] = nullptr;
 
-			// todo: recoverable error handling via mismatches like Settle()
-			checkf(Deps->MissingRequired == 0, TEXT("Required input missing for op %d when upgrading version %d of %s"),
-												OpIdx, Info.Version, *Ctx.Debug.Print(Info.Id));
-			check(Deps->MissingOptional > 0);
 			FOp Op =  Current->GetOps()[OpIdx];
-			check(Deps->MissingOptional < Op.NumOptionalInputs + (Op.NumRequiredInputs > 0));
-			MakeMissingInputs(/* out */ MakeArrayView(Deps->Inputs, Op.NumInputs()), MakeArrayView(Current->GetOptionalInputs() + Op.OptionalInputIdx, Op.NumOptionalInputs));
-			FlushingOp = OpIdx;
-			Run(Op, Deps->Inputs);
-			FlushingOp = NoOp;
+			if (Deps->MissingRequired > 0)
+			{
+				Strand(OpIdx, *Deps);
+			}
+			else
+			{
+				check(Deps->MissingOptional > 0);
+				check(Deps->MissingOptional < Op.NumOptionalInputs + (Op.NumRequiredInputs > 0));
+				MakeMissingInputs(/* out */ MakeArrayView(Deps->Inputs, Op.NumInputs()), MakeArrayView(Current->GetOptionalInputs() + Op.OptionalInputIdx, Op.NumOptionalInputs));
+				FlushingOp = OpIdx;
+				Run(Op, Deps->Inputs);
+				FlushingOp = NoOp;
+			}
 		}
 
 		if (Parked.Num())
@@ -2879,8 +3224,12 @@ FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 {
 	Flush(FlushAllOps);
 
-	// Inner structs that haven't arrived by now never will, which lets their upgraders retire
-	Visit([](FInstanceUpgrader&) {});
+	// Inner structs that haven't arrived by now never will, which lets their upgraders retire. One can wait for what remains of another.
+	for (uint16 NumLeft = MAX_uint16; NumParked && NumParked < NumLeft;)
+	{
+		NumLeft = NumParked;
+		Visit([](FInstanceUpgrader&) {});
+	}
 	checkf(NumParked == 0, TEXT("Inner upgrader still parked when finishing '%s'"), *Ctx.Debug.Print(Info.Id));
 
 	if (Routes)
@@ -2898,14 +3247,13 @@ FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 		Outcome = Fuse(Outcome, Mismatches, Ctx.Scratch);
 	}
 
-	FDeclId OutId = Struct ? Struct->FinalId : Info.Id;
-	uint16 OutVersion = Struct ? Struct->FinalVersion : Info.Version;
-	if (Info.Id != OutId)
+	// A bump or rename gives the struct its next type, a rename also moves the members to the names of the new struct
+	if (Step.NextId != Info.Id)
 	{
-		RenameMembers(Outcome, Ctx.LooseIds.Get(Info.Id), Ctx.LooseIds.Get(OutId));
+		RenameMembers(Outcome, Ctx.LooseIds.Get(Info.Id), Ctx.LooseIds.Get(Step.NextId));
 	}
 
-	return { OutId, OutVersion, IntCastChecked<uint16>(Outcome.Num()), Outcome.GetData() };
+	return { Step.NextId, Step.NextVersion, IntCastChecked<uint16>(Outcome.Num()), Outcome.GetData() };
 }
 
 FString FInstanceUpgrader::Print(FParameterId Parameter) const
@@ -2918,18 +3266,18 @@ FString FInstanceUpgrader::Print(FLooseType Type) const
 	return Ctx.Debug.Print(Type);
 }
 
-FLooseStruct FInstanceUpgrader::Upgrade(FStructView In, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch)
+FLooseStruct FInstanceUpgrader::Upgrade(FStructView In, const FLooseSchema& From, EMismatch& OutMismatch)
 {
 	check(Info.Version == From.Version);
-	Expect(To);
+	Expect();
 	Feed(FLooseMemberReader(From, In, ViewLooseners(Ctx), Ctx.Scratch));
 	return Finish(OutMismatch);
 }
 
-FLooseStruct FInstanceUpgrader::Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch)
+FLooseStruct FInstanceUpgrader::Upgrade(FLooseStruct In, EMismatch& OutMismatch)
 {
 	check(Info.Version == In.Version);
-	Expect(To);
+	Expect();
 	Feed(MakeArrayView(In.Members, In.Num));
 	return Finish(OutMismatch);
 }
@@ -2938,17 +3286,14 @@ FStructMember FInstanceUpgrader::Finish(FParameterId Name)
 {
 	EMismatch Mismatch = EMismatch::No;
 	FLooseStruct Out = Finish(/* out */ Mismatch);
-	// A struct is fully upgraded once the ops of its final version ran, unless it's renamed. That includes what remains
-	// of a decomposed struct, which mustn't be upgraded again by the ops that already ran while it was decomposed.
-	const FStructUpgrades* Upgrades = Struct ? Struct : Ctx.Transformations[Info.Id].Upgrades;
-	const bool bFinal = Struct || (!bUntypedOutcome && (!Upgrades || Upgrades->FinalVersion == Info.Version));
-	ELooseState State = bFinal && (!Upgrades || Upgrades->FinalId == Info.Id) ? ELooseState::UpgradedLoose : ELooseState::Loose;
+	// A finished struct keeps its type, so it is marked to not be upgraded again
+	ELooseState State = Step.bFinal ? ELooseState::UpgradedLoose : ELooseState::Loose;
 	return { Out.Id, NoId, Name, Out.Version, State, Mismatch, Out.Num, { .Loose = Out.Members } };
 }
 
-FStructMember FInstanceUpgrader::Upgrade(FStructMember In, const FLooseSchema* To)
+FStructMember FInstanceUpgrader::Upgrade(FStructMember In)
 {
-	Expect(To);
+	Expect();
 	Feed(In);
 	return Finish(In.Name);
 }
@@ -3186,6 +3531,12 @@ static bool MatchMember(FMemberType SchemaType, FMemberType DeclType, FMemberMat
 
 static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema& Schema, FInnerIds RuntimeIds, const IDeclarations& Declarations)
 {
+	// A sparse save can lack members, which the declaration now requires
+	if (Schema.Version != Decl.Version || !Schema.IsDense)
+	{
+		return false;
+	}
+
 	const FNamedSchemaView Named = MakeNamedSchemaView(Schema);
 
 	// A struct type referenced only through empty ranges (e.g. an empty TArray<FVector>) is noted as an inner
@@ -3201,8 +3552,7 @@ static bool	MatchDenseStruct(const FStructDeclaration& Decl, const FStructSchema
 	// side when the batch stored a single observed type (RequiresDynamicStructSchema). Allow NumInnerSchemas
 	// to exceed NumInnerIds by up to that many; the per-member walk below reconciles exactly which members
 	// concretized.
-	if (Schema.Version != Decl.Version ||
-		Named.Types.Num() != Decl.NumMembers ||
+	if (Named.Types.Num() != Decl.NumMembers ||
 		Schema.NumRangeTypes != Decl.NumInnerRanges ||
 		Named.NumInnerSchemas < Decl.NumInnerIds ||
 		Named.NumInnerSchemas > Decl.NumInnerIds + CountDynamicStructMembers(Decl))
@@ -3289,7 +3639,7 @@ static bool	MatchSparseStruct(const FStructDeclaration& Decl, const FStructSchem
 		++DeclIdx;
 	}
 
-	// Make sure every saved inner schema must have been consumed.
+	// Every saved inner schema must have been consumed
 	check(State.SchemaInnerIdx == Named.NumInnerSchemas);
 
 	return true;
@@ -3300,13 +3650,11 @@ static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Sch
 {
 	bool bAllowSparse = (Decl.Occupancy == EMemberPresence::AllowSparse);
 
-	// Dense: names and the contiguous [member types | range types] block must match exactly.
 	if (!bAllowSparse)
 	{
 		return MatchDenseStruct(Decl, Schema, RuntimeIds, Declarations);
 	}
 
-	// Sparse
 	return MatchSparseStruct(Decl, Schema, RuntimeIds, Declarations);
 }
 
@@ -3554,7 +3902,7 @@ struct FBatchRun
 
 	void							CreateTransformations(const TBitArray<>& MatchingSchemas, const FSchemaBatch& Batch);
 	FUpgradedInstance				UpgradeOrRebuild(FStructView Source);
-	FUpgradedInstance				UpgradeStruct(FStructView Source, FTransformation Xform) const;
+	FUpgradedInstance				UpgradeStruct(FStructView Source, FDeclId Id, const FLooseSchema& SourceSchema) const;
 	FBuiltStruct*					RebuildStruct(FStructView Source) const;
 	FBuiltStruct*					RebuildStruct(FStructView Source, FDeclId Id) const;
 	void							RebuildMembers(FMemberBuilder& Out, FStructView Source, FDeclId Id) const;
@@ -3569,14 +3917,14 @@ struct FBatchRun
 	FBuiltRange*					RebuildStructs(FStructRangeView Structs, FDeclId Id) const;
 	FBuiltStruct*					FastenStruct(FLooseStruct Loose) const;
 	void							FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember> Members, const FParameterIndexer& Names, const FStructDeclaration& Declaration) const;
-	FBuiltValue						FastenMember(FLooseMember Member) const;
+	FBuiltValue						FastenMember(FLooseMember Member, FMemberType Declared) const;
 	uint64							FastenEnum(FEnumMember Enum) const;
 	FBuiltStruct*					FastenStruct(FStructMember Struct) const;
-	FBuiltRange*					FastenRange(FRangeMember Range) const;
-	FBuiltRange*					FastenRange(FLooseType Type, FLooseMetadata Meta, FRangeData Data) const;
-	FBuiltRange*					FastenRanges(FLooseType Type, FLooseMetadata Meta, TConstArrayView64<FLooseNestedRange> Ranges) const;
+	FBuiltRange*					FastenRange(FRangeMember Range, FMemberType Declared) const;
+	FBuiltRange*					FastenRange(FLooseType Type, FLooseMetadata Meta, FRangeData Data, FMemberType Declared) const;
+	FBuiltRange*					FastenRanges(FLooseType Type, FLooseMetadata Meta, TConstArrayView64<FLooseNestedRange> Ranges, FMemberType Declared) const;
 	FBuiltRange*					FastenStructs(FDeclId Id, FLooseMetadata Meta, FStructRange Structs) const;
-	FBuiltRange*					FastenEnums(FEnumId Id, FInnermostEnumType Type, FLooseMetadata Meta, FRangeData Data) const;
+	FBuiltRange*					FastenEnums(FEnumId Id, FLooseMetadata Meta, FRangeData Data, ELeafWidth Width) const;
 	FBuiltRange*					FastenArithmetics(EInnermostKind Kind, uint64 Num, const void* Data) const;
 	FBuiltRange*					FastenLeaves(uint64 Num, FMemoryView Data) const;
 };
@@ -3681,8 +4029,8 @@ static void AddInputSchemas(TBitArray<>& OutEnums, TBitArray<>& OutStructs, cons
 	}
 }
 
-// @param OutEmittedSchemas	the struct schemas of the batch that ops emit
-static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums, TBitArray<>& OutEmittedSchemas, const FVersionUpgrades& Version)
+// Add the structs that ops take, decompose and emit and the enums that they emit
+static void AddNamedIds(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums, const FVersionUpgrades& Version)
 {
 	const FOutParameter* Outputs = Version.GetOutputs();
 	for (FOp Op : MakeArrayView(Version.GetOps(), Version.NumOps))
@@ -3694,11 +4042,7 @@ static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums
 				FInnerId Inner = Output.Type.InnermostId.Get();
 				if (Output.Type.InnermostIsStruct())
 				{
-					const int32 Idx = OutStructs.Emplace(Inner.AsStruct()).AsInteger();
-					if (Idx < OutEmittedSchemas.Num())
-					{
-						OutEmittedSchemas[Idx] = true;
-					}
+					OutStructs.Emplace(Inner.AsStruct());
 				}
 				else
 				{
@@ -3709,12 +4053,17 @@ static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums
 		}
 	}
 
-	// Decomposed members run their own ops
 	for (FMemberMatch Match : ViewMatches(Version))
 	{
+		if (Match.Type.InnermostIsStruct() && Match.Type.InnermostId)
+		{
+			OutStructs.Emplace(Match.Type.InnermostId.Get().AsStruct());
+		}
+
+		// Decomposed members run their own ops
 		if (Match.What == EMatch::Decomp && Match.Type.InnermostIsStruct())
 		{
-			AddInnerIdOutputs(/* out */ OutStructs, /* out */ OutEnums, /* out */ OutEmittedSchemas, *Version.GetDecompositions()[Match.Dest.Decomp].Struct);
+			AddNamedIds(/* out */ OutStructs, /* out */ OutEnums, *Version.GetDecompositions()[Match.Dest.Decomp].Struct);
 		}
 	}
 }
@@ -3842,7 +4191,6 @@ static FEnumFastener CreateEnumFastener(const FEnumDeclaration* Decl, FScratchAl
 static const FLooseSchema& ObtainSourceSchema(FBatchContext& Ctx, FDeclId Id, FStructSchemaId SchemaId)
 {
 	const FTransformation& Xform = Ctx.Transformations[Id];
-	check(!Xform.Upgrades);
 	const FLooseSchema*& Cache = Xform.SourceSchema;
 	if (!Cache)
 	{
@@ -3868,6 +4216,7 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 	TArray<FEnumTransformation>& EnumXforms = Transformations.Enums;
 	TSet<FEnumId>& EnumLookup = Transformations.EnumLookup;
 	StructXforms.SetNum(StructSchemas.Num());
+	Transformations.UnmatchedStructs.Init(false, StructSchemas.Num());
 	StructLookup.Reserve(StructSchemas.Num());
 	EnumXforms.SetNum(EnumSchemas.Num());
 	EnumLookup.Reserve(EnumSchemas.Num());
@@ -3876,13 +4225,15 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 	for (uint32 Idx = 0; int32(Idx) < StructSchemas.Num(); ++Idx)
 	{
 		FDeclId Id = RuntimeIds[FStructSchemaId{Idx}];
+		FTransformation& Xform = StructXforms[Idx];
+		// Also needed if the saved schema matches, ops can emit earlier versions of the struct
+		const FStructUpgradesPtr* Upgrades = CompiledUpgrades.Find(Id);
+		Xform.Upgrades = Upgrades ? Upgrades->Get() : nullptr;
 		if (!MatchingSchemas[Idx])
 		{
 			FParameterIndexer& Ids = LooseIds.Get(Id);
-			FTransformation& Xform = StructXforms[Idx];
+			Transformations.UnmatchedStructs[Idx] = true;
 			Xform.SourceSchema = CreateSourceSchema(StructSchemas[Idx], Transformations.Schemas, Ids, Scratch);
-			Xform.Upgrades = CompiledUpgrades.FindChecked(Id).Get();
-			Xform.TargetSchema = History.LatestSchemas.Obtain(Id, Declarations, Ids);
 		}
 
 		// Ensure lookup add order follow source schema id index
@@ -3893,10 +4244,11 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 	for (uint32 Idx = StructSchemas.Num(); const FEnumSchema& Schema : EnumSchemas)
 	{
 		FEnumId Id = RuntimeIds[FEnumSchemaId{Idx}];
-		if (!MatchingSchemas[Idx])
+		FEnumTransformation& Xform = EnumXforms[EnumLookup.Num()];
+		Xform.bMatched = MatchingSchemas[Idx];
+		if (!Xform.bMatched)
 		{
 			FEnumeratorIndexer& Ids = LooseIds.Get(Id);
-			FEnumTransformation& Xform = EnumXforms[EnumLookup.Num()];
 			Xform.Source = CreateEnumLoosener(Schema, /* bNeeded */ true, Ids, Scratch);
 			Xform.Loose = CreateEnumFastener(Declarations.Find(Id), Scratch);
 		}
@@ -3906,11 +4258,10 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		++Idx;
 	}
 	
-	// Find renames and inner types outputted by upgrade ops,
-	// which aren't part of schema batch
+	// Find renames and the types that upgrade ops name, which might not be part of the schema batch
+	TSet<FDeclId> Named;
 	TBitArray<> EnumInputSchemas(false, EnumSchemas.Num());
 	TBitArray<> StructDecompSchemas(false, StructSchemas.Num());
-	TBitArray<> StructEmittedSchemas(false, StructSchemas.Num());
 	TArrayView<FTransformation> Unscanned = StructXforms;
 	while (Unscanned.Num() > 0)
 	{
@@ -3918,32 +4269,31 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		{
 			if (const FStructUpgrades* Upgrades = Xform.Upgrades)
 			{
-				// todo: opt - no need to scan older versions
-				// uint16 FirstVersion = Xform.SourceSchema->Version;
-				// for (const FVersionUpgrades* Version : ViewVersionsFrom(*Upgrades, FirstVersion))
 				for (const FVersionUpgrades* Version : ViewVersions(*Upgrades))
 				{
 					AddInputSchemas(/* out */ EnumInputSchemas, /* out */ StructDecompSchemas, Transformations, *Version);
-					AddInnerIdOutputs(/* out */ StructLookup, /* out */ EnumLookup, /* out */ StructEmittedSchemas, *Version);
+					AddNamedIds(/* out */ Named, /* out */ EnumLookup, *Version);
 				}
 
-				if (Upgrades->Id != Upgrades->FinalId)
+				if (Upgrades->RenamedTo)
 				{
-					const int32 FinalIdx = StructLookup.Add(Upgrades->FinalId).AsInteger();
+					const FDeclId RenamedTo = Upgrades->RenamedTo.Get();
+					Named.Add(RenamedTo);
+					const int32 FinalIdx = StructLookup.Add(RenamedTo).AsInteger();
 					if (FinalIdx < StructSchemas.Num())
 					{
 						// Fine if ops emit the old struct, which is then renamed into a struct of the batch
-						const bool bSaved = &Xform - StructXforms.GetData() < StructSchemas.Num();
+						const FSetElementId Idx = FSetElementId::FromInteger(static_cast<int32>(&Xform - StructXforms.GetData()));
+						const bool bSaved = Idx.AsInteger() < StructSchemas.Num();
 						checkf(!bSaved, TEXT("Batch contains both '%s' and '%s' that it was renamed to. All structs in a batch must be saved with the same declarations."),
-							*Debug.Print(Upgrades->Id), *Debug.Print(Upgrades->FinalId));
-						StructEmittedSchemas[FinalIdx] = true;
+							*Debug.Print(StructLookup.Get(Idx)), *Debug.Print(RenamedTo));
 					}
 				}
 			}
 		}
 
-		// Create FTransformations and target schemas for missing structs,
-		// regardless if upgrades exist so operator[](FDeclId) can return a reference
+		// Add an FTransformation for the named structs that lack one, with or without upgrades, so operator[](FDeclId) can return a reference
+		StructLookup.Append(Named);
 		int32 Idx = StructXforms.Num();
 		StructXforms.SetNum(StructLookup.Num());
 		Unscanned = MakeArrayView(StructXforms).RightChop(Idx);
@@ -3952,30 +4302,29 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 			FDeclId Id = StructLookup.Get(FSetElementId::FromInteger(Idx));			
 			const FStructUpgradesPtr* Upgrades = CompiledUpgrades.Find(Id);
 			Xform.Upgrades = Upgrades ? Upgrades->Get() : nullptr;
-			Xform.TargetSchema = History.LatestSchemas.Obtain(Id, Declarations, LooseIds.Get(Id));
 			++Idx;
 		}
 	}
 
-	// Create target schemas for up-to-date structs that ops emit
-	for (TConstSetBitIterator<> It(StructEmittedSchemas); It; ++It)
+	Transformations.DeclaredVersions.SetNum(StructXforms.Num());
+	for (int32 Idx = 0; Idx < StructXforms.Num(); ++Idx)
 	{
-		FDeclId Id = StructLookup.Get(FSetElementId::FromInteger(It.GetIndex()));
-		FTransformation& Xform = Transformations.Structs[It.GetIndex()];
-		Xform.TargetSchema = Xform.TargetSchema ? Xform.TargetSchema : History.LatestSchemas.Obtain(Id, Declarations, LooseIds.Get(Id));
+		if (const FStructDeclaration* Declared = Declarations.Find(StructLookup.Get(FSetElementId::FromInteger(Idx))))
+		{
+			Transformations.DeclaredVersions[Idx] = Declared->Version;
+		}
 	}
 
-	// Create source/target schemas for decomposed structs that are up to date
+	// Create source schemas for decomposed structs that are up to date
 	for (int32 Idx = StructDecompSchemas.FindFrom(true, 0); Idx != INDEX_NONE; Idx = StructDecompSchemas.FindFrom(true, Idx + 1))
 	{
 		FDeclId Id = StructLookup.Get(FSetElementId::FromInteger(Idx));	
 		FTransformation& Xform = Transformations.Structs[Idx];
-		Xform.TargetSchema = Xform.TargetSchema ? Xform.TargetSchema : History.LatestSchemas.Obtain(Id, Declarations, LooseIds.Get(Id));
 		// A saved struct can lack members that are declared, e.g. members that had their default value.
 		// CreateSourceSchema() doesn't handle super structs yet, such structs must match their declaration.
 		const bool bHasSuper = StructSchemas[Idx].Inheritance != ESuper::No;
 		Xform.SourceSchema = Xform.SourceSchema	? Xform.SourceSchema
-								: bHasSuper				? Xform.TargetSchema
+								: bHasSuper				? History.LatestSchemas.Obtain(Id, Declarations, LooseIds.Get(Id))
 														: CreateSourceSchema(StructSchemas[Idx], Transformations.Schemas, LooseIds.Get(Id), Scratch);
 	}
 
@@ -4055,40 +4404,107 @@ static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& De
 	return { In.Id, In.Version, IntCastChecked<uint16>(Out.Num()), Out.GetData() };
 }
 
-FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FTransformation Xform) const
+static bool FlagMissingItems(const IDeclarations& Declarations, const FStructDeclaration* Declared, FRangeData Range, uint64 Num, uint8 Depth)
 {
-	FBatchContext Ctx = { Transformations, Scratch, History.Ids, History.LooseIds, UnknownType, Source.Schema.Batch, {Scratch}, FContext(Scratch), Debug };
-	FInstanceUpgrader SourceUpgrader(Ctx, *Xform.Upgrades, Xform.SourceSchema->Version);
-	EMismatch Mismatch = EMismatch::No;
-	FLooseStruct Upgraded = SourceUpgrader.Upgrade(Source, *Xform.SourceSchema, Xform.TargetSchema, /* out */ Mismatch);
-
-	// Handle renamed structs
-	while (Upgraded.Id != Xform.Upgrades->Id && Mismatch == EMismatch::No)
+	bool bOut = false;
+	if (Depth > 1)
 	{
-		Xform = Transformations[Upgraded.Id];
-		if (Xform.Upgrades)
+		for (FLooseNestedRange& Inner : MakeArrayView64(Range.Ranges, Num))
 		{
-			FInstanceUpgrader Upgrader(Ctx, *Xform.Upgrades, Upgraded.Version);
-			Upgraded = Upgrader.Upgrade(Upgraded, Xform.TargetSchema, /* out */ Mismatch);
+			bOut |= FlagMissingItems(Declarations, Declared, Inner.Data, Inner.Num, Depth - 1);
 		}
-		else
+	}
+	else
+	{
+		for (FLooseValue& Item : MakeArrayView64(Range.Structs.Loose, Num))
 		{
-			Upgraded = ReorderAsDeclaration(Upgraded, *Xform.TargetSchema, /* out */ Mismatch, Scratch, Ctx.Debug);
+			if (!Item.Meta.IsSet)
+			{
+				// A range can't have a struct that isn't there, e.g. an op put an absent optional struct into the range it made
+				Item.SetFirstMismatch(EMismatch::Missing);
+				bOut = true;
+			}
+			else if (!Item.Meta.InnermostSchema && FlagMissing(Declarations, Declared, MakeArrayView(Item.Data.Struct.Loose, IntCastChecked<int32>(Item.Meta.Num))))
+			{
+				Item.SetFirstMismatch(EMismatch::Inners);
+				bOut = true;
+			}
+		}
+	}
+	return bOut;
+}
+
+// Flag the members that an upgraded struct, or a loose struct inside it, lacks although its declaration requires all members.
+// Saved structs have them all, but ops might not produce one, and the builder can't fasten such a struct.
+static bool FlagMissing(const IDeclarations& Declarations, const FStructDeclaration* Declared, TArrayView<FLooseMember> Members)
+{
+	const bool bRequireAll = Declared && Declared->Occupancy == EMemberPresence::RequireAll;
+	bool bOut = false;
+	for (FLooseMember& Member : Members)
+	{
+		const FLooseType Type = Member.GetType();
+		FLooseValue& Value = Member.EditTypechecked();
+		if (!Value.Meta.IsSet)
+		{
+			if (bRequireAll) // Also when an earlier visit flagged it, structs can share members
+			{
+				Value.SetFirstMismatch(EMismatch::Missing);
+				bOut = true;
+			}
+		}
+		else if (Type.InnermostType == InnermostStaticStruct && Type.InnermostId && !Value.Meta.InnermostSchema)
+		{
+			const FStructDeclaration* Inner = Declarations.Find(Type.InnermostId.Get().AsStructDeclId());
+			if (Type.IsRange()	? FlagMissingItems(Declarations, Inner, Value.Data.Range, Value.Meta.Num, Type.NumRanges)
+								: FlagMissing(Declarations, Inner, MakeArrayView(Value.Data.Struct.Loose, IntCastChecked<int32>(Value.Meta.Num))))
+			{
+				Value.SetFirstMismatch(EMismatch::Inners);
+				bOut = true;
+			}
+		}
+	}
+	return bOut;
+}
+
+FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FDeclId Id, const FLooseSchema& SourceSchema) const
+{
+	FBatchContext Ctx = { Transformations, History.LatestSchemas, History.Latest, Scratch, History.Ids, History.LooseIds, UnknownType, Source.Schema.Batch, {Scratch}, FContext(Scratch), Debug };
+	FStepOrMismatch Step = FindStep(Transformations, Id, SourceSchema.Version);
+	if (Step.HasError())
+	{
+		// Too old, too new or unknown, return the saved members as they are
+		const FLooseValue Saved = LoosenStruct(SourceSchema, Source, ViewLooseners(Ctx), Scratch);
+		return { Id, MakeArrayView(Saved.Data.Struct.Loose, IntCastChecked<int32>(Saved.Meta.Num)), nullptr, Step.GetError() };
+	}
+
+	EMismatch Mismatch = EMismatch::No;
+	FLooseStruct Upgraded = FInstanceUpgrader(Ctx, Step.GetValue(), {Id, SourceSchema.Version}).Upgrade(Source, SourceSchema, /* out */ Mismatch);
+	while (Mismatch == EMismatch::No && !Step.GetValue().bFinal)
+	{
+		Step = FindStep(Transformations, Upgraded.Id, Upgraded.Version);
+		if (Step.HasError())
+		{
+			Mismatch = Step.GetError();
 			break;
 		}
+		Upgraded = FInstanceUpgrader(Ctx, Step.GetValue(), {Upgraded.Id, Upgraded.Version}).Upgrade(Upgraded, /* out */ Mismatch);
+	}
+
+	if (Mismatch == EMismatch::No && FlagMissing(History.Latest, History.Latest.Find(Upgraded.Id), MakeArrayView(Upgraded.Members, Upgraded.Num)))
+	{
+		Mismatch = EMismatch::Inners;
 	}
 
 	const FBuiltStruct* Fixed = Mismatch == EMismatch::No ? FastenStruct(Upgraded) : nullptr;
-	return { Upgraded.Id, MakeArrayView(Upgraded.Members, Upgraded.Num), Fixed };
+	return { Upgraded.Id, MakeArrayView(Upgraded.Members, Upgraded.Num), Fixed, Mismatch };
 }
 
 FUpgradedInstance FBatchRun::UpgradeOrRebuild(FStructView Source)
 {
 	SourceBatch = Source.Schema.Batch;
-	FStructSchemaId SchemaId = Source.Schema.Id;
-	FDeclId Id = RuntimeIds[SchemaId];
-	FTransformation Xform = Transformations[Source.Schema.Id];
-	return Xform.Upgrades ? UpgradeStruct(Source, Xform) : FUpgradedInstance{ Id, {}, RebuildStruct(Source, Id) };
+	FDeclId Id = RuntimeIds[Source.Schema.Id];
+	const FTransformation& Xform = Transformations[Source.Schema.Id];
+	return Transformations.UnmatchedStructs[Source.Schema.Id.Idx] ? UpgradeStruct(Source, Id, *Xform.SourceSchema) : FUpgradedInstance{ Id, {}, RebuildStruct(Source, Id) };
 }
 
 static bool CompareLeaf(ELeafType Expected, EInnermostKind Actual)
@@ -4163,9 +4579,7 @@ void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember>
 		if (Member)
 		{
 			CheckSchema(Declared, Member.GetType());
-			// todo: decide pass down Declared.GetInnermostType() to get enum width or not
-			// maybe pass down innermost leaf size, 0 if not leaf
-			FBuiltValue Value = FastenMember(Member /*, Declared.GetInnermostType()*/);
+			FBuiltValue Value = FastenMember(Member, Declared.GetInnermostType());
 			FMemberId Name = Names.Resolve(Member.GetName()).Get();
 			Out.Add(Name, {Declared, Value});
 		}
@@ -4176,12 +4590,12 @@ void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember>
 	}
 }
 
-FBuiltValue FBatchRun::FastenMember(FLooseMember Member) const
+FBuiltValue FBatchRun::FastenMember(FLooseMember Member, FMemberType Declared) const
 {
 	FLooseType Type = Member.GetType();
 	if (Type.IsRange())
 	{
-		return { .Range = FastenRange(AsRange(Member)) };
+		return { .Range = FastenRange(AsRange(Member), Declared) };
 	}
 	else if (Type.IsStruct())
 	{
@@ -4209,10 +4623,9 @@ FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
 	FLooseStruct Loose = { .Id = Struct.Id, .Version = Struct.Version, .Num = IntCastChecked<uint16>(Struct.Num), .Members = Struct.Data.Loose };
 	if (Struct.State == ELooseState::Loose)
 	{
-		FTransformation Xform = Transformations[Struct.Id];
-		checkf(!Xform.Upgrades, TEXT("Struct should've been upgraded already"));
-		check(Xform.TargetSchema);
-		Loose = ReorderAsDeclaration(Loose, *Xform.TargetSchema, /* out */ Struct.Mismatch, Scratch, Debug);
+		const FLooseSchema* Declared = History.LatestSchemas.Obtain(Struct.Id, History.Latest, History.LooseIds.Get(Struct.Id));
+		check(Declared);
+		Loose = ReorderAsDeclaration(Loose, *Declared, /* out */ Struct.Mismatch, Scratch, Debug);
 		check(Struct.Mismatch == EMismatch::No);
 	}
 		
@@ -4223,7 +4636,12 @@ uint64 FBatchRun::FastenEnum(FEnumMember Enum) const
 {
 	if (Enum.State == ELooseState::Source)
 	{
-		return Enum.Data.Source;
+		const FEnumTransformation& Xform = Transformations[Enum.Schema.Get()];
+		if (Xform.bMatched)
+		{
+			return Enum.Data.Source;
+		}
+		Enum.Data.Loose.Enumerator = Loosen(Xform.Source, Enum.Data.Source);
 	}
 	//checkf(Enum.State == ELooseState::UpgradedLoose, TEXT("Enum not fully upgraded"));
 	FEnumFastener Fastener = Transformations[Enum.Id].Loose;
@@ -4232,26 +4650,24 @@ uint64 FBatchRun::FastenEnum(FEnumMember Enum) const
 						 : Fasten(Fastener, Enum.Data.Loose.Enumerator.Flat, Indexer);
 }
 
-FBuiltRange* FBatchRun::FastenRange(FRangeMember Range) const
+FBuiltRange* FBatchRun::FastenRange(FRangeMember Range, FMemberType Declared) const
 {
-	return FastenRange(Range.Type, Range.Meta, Range.Data);
+	return FastenRange(Range.Type, Range.Meta, Range.Data, Declared);
 }
 
-FBuiltRange* FBatchRun::FastenRange(FLooseType Type, FLooseMetadata Meta, FRangeData Data) const
+FBuiltRange* FBatchRun::FastenRange(FLooseType Type, FLooseMetadata Meta, FRangeData Data, FMemberType Declared) const
 {
 	if (Type.NumRanges > 1)
 	{
-		return FastenRanges(Type, Meta, MakeArrayView64(Data.Ranges, Meta.Num));
+		return FastenRanges(Type, Meta, MakeArrayView64(Data.Ranges, Meta.Num), Declared);
 	}
 	else if (Type.InnermostIsStruct())
 	{
-		check(!Meta.IsSourceRange); // todo: call RebuildRanges. Should only matter for enums/structs
 		return FastenStructs(Type.InnermostId.Get().AsStructDeclId(), Meta, Data.Structs);
 	}
 	else if (Type.InnermostIsEnum())
 	{
-		check(!Meta.IsSourceRange); // todo: call RebuildRanges. Should only matter for enums/structs
-		return FastenEnums(Type.InnermostId.Get().AsEnum(), Type.InnermostType.Enum, Meta, Data);
+		return FastenEnums(Type.InnermostId.Get().AsEnum(), Meta, Data, Declared.AsLeaf().Width);
 	}
 	else
 	{
@@ -4259,7 +4675,7 @@ FBuiltRange* FBatchRun::FastenRange(FLooseType Type, FLooseMetadata Meta, FRange
 	}
 }
 
-FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TConstArrayView64<FLooseNestedRange> Ranges) const
+FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TConstArrayView64<FLooseNestedRange> Ranges, FMemberType Declared) const
 {
 	if (Ranges.IsEmpty())
 	{
@@ -4269,39 +4685,11 @@ FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TCons
 	FBuiltRange* Out = FBuiltRange::Create(Scratch, Ranges.Num(), sizeof(FBuiltRange*));
 	FBuiltRange** OutIt = reinterpret_cast<FBuiltRange**>(Out->Data);
 
-	FLooseType ItemType = ItemOf(Type);
-	if (ItemType.IsRange())
+	const FLooseType ItemType = ItemOf(Type);
+	for (FLooseNestedRange Range : Ranges)
 	{
-		for (FLooseNestedRange Range : Ranges)
-		{
-			*OutIt++ = FastenRanges(ItemType, Meta, MakeArrayView64(Range.Data.Ranges, Range.Num));
-		}
-	}
-	else if (ItemType.IsStruct())
-	{
-		FDeclId Id = ItemType.InnermostId.Get().AsStructDeclId();
-		for (FLooseNestedRange Range : Ranges)
-		{
-			Meta.Num = Range.Num;
-			*OutIt++ = FastenStructs(Id, Meta, Range.Data.Structs);
-		}
-	}
-	else if (ItemType.IsEnum())
-	{
-		FEnumId Id = ItemType.InnermostId.Get().AsEnum();
-		FInnermostEnumType InnermostType = ItemType.InnermostType.Enum;
-		for (FLooseNestedRange Range : Ranges)
-		{
-			Meta.Num = Range.Num;
-			*OutIt++ = FastenEnums(Id, InnermostType, Meta, Range.Data);
-		}
-	}
-	else
-	{
-		for (FLooseNestedRange Range : Ranges)
-		{
-			*OutIt++ = FastenArithmetics(ItemType.InnermostType.Kind, Range.Num, Range.Data.Arithmetics.Source);
-		}
+		Meta.Num = Range.Num;
+		*OutIt++ = FastenRange(ItemType, Meta, Range.Data, Declared);
 	}
 
 	return Out;
@@ -4381,23 +4769,31 @@ FBuiltRange* FastenLooseEnums(TConstArrayView64<FEnumLooseData> Ins, FEnumFasten
 	return Out;
 }
 
-FBuiltRange* FBatchRun::FastenEnums(FEnumId Id, FInnermostEnumType Type, FLooseMetadata Meta, FRangeData Data) const
+FBuiltRange* FBatchRun::FastenEnums(FEnumId Id, FLooseMetadata Meta, FRangeData Data, ELeafWidth Width) const
 {
 	if (Meta.Num == 0)
 	{
 		return nullptr;
 	}
-	else if (Meta.InnermostSchema)
+
+	if (Meta.InnermostSchema)
 	{
-		const FEnumSchema& Schema = ResolveEnumSchema(SourceBatch, FEnumSchemaId(Meta.InnermostSchema.Get()));
-		return FBuiltRange::Create(Scratch, Meta.Num, SizeOf(Schema.Width), Data.Enums.Source); 
+		// Saved constants are copied if the enum matches its declaration and the member kept its width
+		const FEnumSchemaId SchemaId(Meta.InnermostSchema.Get());
+		const FEnumSchema& Schema = ResolveEnumSchema(SourceBatch, SchemaId);
+		const FEnumTransformation& Xform = Transformations[SchemaId];
+		if (Xform.bMatched && Schema.Width == Width)
+		{
+			return FBuiltRange::Create(Scratch, Meta.Num, SizeOf(Schema.Width), Data.Enums.Source);
+		}
+
+		Data.Enums = LoosenEnums(Schema.Width, {Meta.Num, Data}, Xform.Source, Scratch);
 	}
 
 	TArrayView64<FEnumLooseData> Enums(Data.Enums.Loose, Meta.Num);
 	FEnumFastener Fastener = Transformations[Id].Loose;
 	const FEnumeratorIndexer& Indexer = History.LooseIds.Get(Id);
-	const FEnumDeclaration& Declaration = History.Latest.Get(Id);
-	switch (Declaration.Width)
+	switch (Width)
 	{
 		case ELeafWidth::B8:		return FastenLooseEnums<uint8 >(Enums, Fastener, Indexer, Scratch);
 		case ELeafWidth::B16:		return FastenLooseEnums<uint16>(Enums, Fastener, Indexer, Scratch);
@@ -4781,8 +5177,9 @@ enum class ELinking : uint8 { No, Ongoing, Done };
 
 struct FOps final : IOps
 {
-	FOps(FDeclId Id, uint16 Ver, FHistory& History)
+	FOps(FDeclId Id, uint16 Ver, FHistory& History, FStructId InRecorder)
 	: Owner(Id)
+	, Recorder(InRecorder)
 	, Version(Ver)
 	, Ids(History.Ids)
 	, OwnerIndexer(History.LooseIds.Get(Id))
@@ -4790,6 +5187,7 @@ struct FOps final : IOps
 	{}
 
 	const FDeclId								Owner;
+	const FStructId								Recorder;		// Struct whose chronicles recorded this, which can be another than Owner
 	const uint16								Version;
 	FOptionalVersion							NextVersion;
 	FLiteralIndexerBase&						Ids;
@@ -4924,6 +5322,7 @@ struct FOps final : IOps
 	virtual void Bump(uint16 Next) override
 	{
 		check(IsOpen());
+		checkf(Next == Version + 1, TEXT("Version %d must be bumped to version %d"), Version, Version + 1);
 		NextVersion = Next;
 	}
 
@@ -4931,6 +5330,7 @@ struct FOps final : IOps
 	{
 		check(IsOpen());
 		Redirect = FDeclId(IndexStructId(Ids, To));
+		checkf(Redirect.Get() != Owner, TEXT("A struct can't be renamed to itself, bump its version instead"));
 		NextVersion = ToVersion;
 	}
 
@@ -5113,7 +5513,7 @@ static const FOutParameter* GetOutputsEnd(const FVersionUpgrades& In)
 
 static int32 CompileRecomposition(uint16& OutJump, FEnumeratorId* Dst, TConstArrayView<FEnumeratorId> Src)
 {				
-	// The same FNamedEnumerators/FNamedFlags slice can be reused for multiple outputs -- copy enumerators once
+	// The same FEnumeratorList can be reused for multiple outputs -- copy enumerators once
 	if (OutJump)
 	{
 		return 0;
@@ -5242,7 +5642,7 @@ static void CompileOps(FVersionUpgrades& Out, const FOps& In)
 
 		// Copy FMidOp -> FOp
 		OutOps[OpIdx] = {	.Function = Op.Function,
-							.Outputs = { OutputIdx, IntCastChecked<uint8>(NumOutputsFlat) }, // OutputIdx needed even if empty, see GetOutputsEnd
+							.Outputs = { OutputIdx, IntCastChecked<uint8>(NumOutputsFlat) }, // OutputIdx needed even if empty
 							.NumOptionalInputs = Op.NumOptionalInputs,
 							.NumRequiredInputs = Op.NumRequiredInputs,
 							.OptionalInputIdx = IntCastChecked<uint16>(OptionalInputIdx - Op.NumOptionalInputs) };
@@ -5277,7 +5677,7 @@ static void CopyOpsWithoutMatches(FVersionUpgrades& New, const FVersionUpgrades&
 	MemcpyView(const_cast<FOp*>(New.GetOps()), ViewOps(Old));
 	MemcpyView(const_cast<FDecompositionPtr*>(New.GetDecompositions()), ViewDecompositions(Old));
 	MemcpyView(const_cast<FLooseParameter*>(New.GetOptionalInputs()), MakeArrayView(Old.GetOptionalInputs(), Old.NumOptionalInputs));
-	// Jumps are relative and enumerators follow the jumps, see CompileOps()
+	// Jumps are relative and enumerators follow the jumps
 	MemcpyView(const_cast<uint16*>(New.GetRecompJumps()), MakeArrayView(Old.GetRecompJumps(), Old.NumRecompositions + Old.NumRecompositionIds));
 
 	// Copy outputs, which come after decomp targets
@@ -5295,7 +5695,7 @@ static uint32 CalculateOutputsOffset(const FVersionUpgrades& In)
 {
 	check(IsAligned(&In, VersionAlignment));
 	const FEnumeratorId* RecompIds = AlignPtr<FEnumeratorId>(In.GetRecompJumps() + In.NumRecompositions);
-	// DecompTargets are aligned to Outputs so padding bytes might be placed at PossibleDecompTargets
+	// DecompTargets are aligned to Outputs so padding bytes might be placed at EarliestDecompTargets
 	const FDecomposedTarget* EarliestDecompTargets = AlignPtr<FDecomposedTarget>(RecompIds + In.NumRecompositionIds);
 	const FOutParameter* Outputs = AlignPtr<FOutParameter>(EarliestDecompTargets + In.Split.NumTargets + In.Split.NumInjectors);
 	return IntCastChecked<uint32>((const uint8*)Outputs - (uint8*)&In);
@@ -5312,7 +5712,6 @@ static void CompileVersion(FVersionUpgrades& Out, const FOps& In)
 	Out.NumOptionalInputs = IntCastChecked<uint16>(In.NumOptionalInputs);
 	Out.NumInjections = IntCastChecked<uint16>(In.NumInjections);
 	Out.OutputsOffset = CalculateOutputsOffset(Out);
-	Out.NextVersion = In.NextVersion ? In.NextVersion.Get() : In.Version;
 
 	CompileOps(Out, In);
 }
@@ -5345,10 +5744,30 @@ void FHistory::CompileStruct(TArrayView<FOpsPtr> AllOps)
 		VersionOffset += CalculateVersionUpgradesSize(*Ops);
 	}
 
-	FOptionalDeclId Redirect = AllOps.Last()->Redirect;
-	FOptionalVersion RedirectVersion = AllOps.Last()->NextVersion;
-	FStructUpgrades Header = { .Id = Id, .FinalId = Redirect.GetOr(Id), .FirstVersion = AllOps[0]->Version, .NumVersions = IntCastChecked<uint16>(AllOps.Num()) };
-	Header.FinalVersion = RedirectVersion ? RedirectVersion.Get() : Header.FirstVersion + Header.NumVersions - 1;
+	const FDebugPrinter Debug(Ids, LooseIds);
+	checkf(!CompiledUpgrades.Contains(Id), TEXT("Upgrades of '%s' were recorded after its earlier upgrades were used. Record all versions of a struct before the first upgrade or erase its chronicles first."),
+		*Debug.Print(Id));
+	for (int32 Idx = 1; Idx < AllOps.Num(); ++Idx)
+	{
+		const FOps& Prior = *AllOps[Idx - 1];
+		checkf(Prior.Version + 1 == AllOps[Idx]->Version, TEXT("Upgrades of '%s' have version %d and %d. Versions must be contiguous and recorded once."),
+			*Debug.Print(Id), Prior.Version, AllOps[Idx]->Version);
+		checkf(Prior.NextVersion && !Prior.Redirect, TEXT("Version %d of '%s' must end with a bump since version %d exists. Only the last version can be renamed."),
+			Prior.Version, *Debug.Print(Id), Prior.Version + 1);
+		checkf(Prior.Recorder == AllOps[Idx]->Recorder, TEXT("Versions of '%s' are recorded by the chronicles of both '%s' and '%s'. Record all versions of a struct in one place."),
+			*Debug.Print(Id), *Debug.Print(FDeclId(Prior.Recorder)), *Debug.Print(FDeclId(AllOps[Idx]->Recorder)));
+	}
+
+	const FOps& Last = *AllOps.Last();
+	const bool bRenamed = Last.Redirect && Last.Redirect.Get() != Id;
+	FStructUpgrades Header = { .RenamedTo = bRenamed ? Last.Redirect : FOptionalDeclId(), .Recorder = Last.Recorder, .FirstVersion = AllOps[0]->Version, .NumVersions = IntCastChecked<uint16>(AllOps.Num()) };
+	Header.FinalVersion = Last.NextVersion ? Last.NextVersion.Get() : Last.Version;
+	if (const FStructDeclaration* Declared = Latest.Find(Id))
+	{
+		checkf(!Last.Redirect, TEXT("'%s' is renamed to '%s' but is still declared"), *Debug.Print(Id), *Debug.Print(Last.Redirect.Get()));
+		checkf(Declared->Version == Header.FinalVersion, TEXT("'%s' is declared as version %d but its upgrades end at version %d"),
+			*Debug.Print(Id), Declared->Version, Header.FinalVersion);
+	}
 	// Zeroed memory expected by CompileRecomposition
 	static_assert(alignof(FStructUpgrades) == VersionAlignment);
 	FStructUpgrades* Out = new (FMemory::MallocZeroed(IntCastChecked<uint32>(VersionOffset), alignof(FStructUpgrades))) FStructUpgrades(Header);
@@ -5365,12 +5784,9 @@ void FHistory::CompileStruct(TArrayView<FOpsPtr> AllOps)
 
 static TArrayView<FOpsPtr> GrabOwnerRange(FOpsPtr*& It, FOpsPtr* End)
 {
-	check(*It != nullptr);
 	FOpsPtr* First = It++;
-	for (FStructId Owner = (**First).Owner; It != End && *It && (**It).Owner == Owner; ++It);
-	int32 Num = static_cast<int32>(It - First);
-	for (; It != End && *It == nullptr; ++It);
-	return MakeArrayView(First, Num);
+	for (FStructId Owner = (**First).Owner; It != End && (**It).Owner == Owner; ++It);
+	return MakeArrayView(First, static_cast<int32>(It - First));
 }
 
 // Compiled ops that are being linked. Inner structs are linked before the structs that extract from or inject into them.
@@ -5386,28 +5802,67 @@ struct FPendingOps
 	}
 };
 
+// Chroniclers commit versions in any order. Group the versions of each struct, in the order structs were first committed, and sort them.
+void FHistory::SortCommits()
+{
+	TMap<FDeclId, int32> OwnerOrder;
+	for (const FOpsPtr& Ops : CommitQueue)
+	{
+		OwnerOrder.FindOrAdd(Ops->Owner, OwnerOrder.Num());
+	}
+
+	Algo::StableSort(CommitQueue, [&](const FOpsPtr& A, const FOpsPtr& B)
+	{
+		const int32 OrderA = OwnerOrder.FindChecked(A->Owner);
+		const int32 OrderB = OwnerOrder.FindChecked(B->Owner);
+		return OrderA != OrderB ? OrderA < OrderB : A->Version < B->Version;
+	});
+}
+
+// A rename must lead to a version that can be upgraded and following renames must end
+void FHistory::CheckRenames(const FPendingOps& Pending) const
+{
+	// A struct is compiled once, so new renames and the cycles they complete start at a pending struct
+	const FDebugPrinter Debug(Ids, LooseIds);
+	for (const TPair<FDeclId, TConstArrayView<FOpsPtr>>& Pair : Pending.Structs)
+	{
+		const FStructUpgrades& Renamed = *CompiledUpgrades.FindChecked(Pair.Key);
+		const bool bLeadsSomewhere = !Renamed.RenamedTo || FindStep(GetSteps(*this), Renamed.RenamedTo.Get(), Renamed.FinalVersion).HasValue();
+		checkf(bLeadsSomewhere, TEXT("'%s' is renamed to version %d of '%s', which is unknown or isn't among the versions of that struct"),
+			*Debug.Print(Pair.Key), Renamed.FinalVersion, *Debug.Print(Renamed.RenamedTo.Get()));
+
+		TArray<FDeclId, TInlineAllocator<8>> Visited = {Pair.Key};
+		for (const FStructUpgrades* It = &Renamed; It && It->RenamedTo;)
+		{
+			const FDeclId To = It->RenamedTo.Get();
+			checkf(!Visited.Contains(To), TEXT("Upgrades rename '%s' back to itself"), *Debug.Print(To));
+			Visited.Add(To);
+			const FStructUpgradesPtr* Next = CompiledUpgrades.Find(To);
+			It = Next ? Next->Get() : nullptr;
+		}
+	}
+}
+
 void FHistory::Compile()
 {
+	SortCommits();
 	if (CommitQueue.IsEmpty())
 	{
 		return;
 	}
 
 	FPendingOps Pending;
-	FOpsPtr* It = CommitQueue.FindByPredicate([=](FOpsPtr& Ops){ return Ops != nullptr; });
-	for (FOpsPtr* End = GetEnd(CommitQueue); It != End;)
+	for (FOpsPtr* It = CommitQueue.GetData(), *End = GetEnd(CommitQueue); It != End;)
 	{
 		TArrayView<FOpsPtr> AllVersions = GrabOwnerRange(/* in-out */ It, End);
 		CompileStruct(AllVersions);
 		Pending.Structs.Emplace(FDeclId(AllVersions[0]->Owner), AllVersions);
 	}
+	CheckRenames(Pending);
 
 	for (FOpsPtr& Ops : CommitQueue)
 	{
-		if (Ops)
-		{
-			Link(*Ops, Pending);
-		}
+		Link(*Ops, Pending);
 	}
 
 	CommitQueue.Empty();
@@ -5416,36 +5871,23 @@ void FHistory::Compile()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Erase what the chronicles of a struct recorded, which can include upgrades of other structs, e.g. those renamed into it
 void FHistory::Erase(FStructId Owner)
 {
 	// todo: track inverse link dependencies and drop/disable/whatever compiled upgrades linked against owner
 
 	LatestSchemas.Cache.Remove(FDeclId(Owner));
 
-	if (CompiledUpgrades.Remove(FDeclId(Owner)) ||
-		CommitQueue.IsEmpty())
+	for (TMap<FDeclId, FStructUpgradesPtr>::TIterator It(CompiledUpgrades); It; ++It)
 	{
-		return;
-	}
-
-	// Don't reorder, CompileStruct requires Ops to be sorted by version
-	if (FOpsPtr* It = CommitQueue.FindByPredicate([=](FOpsPtr& Ops){ return Ops && Ops->Owner == Owner; }))
-	{
-		for (FOpsPtr* End = GetEnd(CommitQueue); It != End && *It && (**It).Owner == Owner; ++It)
+		if (It->Value->Recorder == Owner)
 		{
-			It->Reset();
+			It.RemoveCurrent();
 		}
 	}
-	
-	while (!CommitQueue.IsEmpty() && CommitQueue.Last() == nullptr)
-	{
-		CommitQueue.Pop(EAllowShrinking::No);
-	}
 
-	if (CommitQueue.IsEmpty())
-	{
-		CommitScratch.Reset();
-	}
+	// Their memory is reused after the next compile, an open chronicler can have uncommitted ops in the same scratch memory
+	CommitQueue.RemoveAll([Owner](const FOpsPtr& Ops) { return Ops->Recorder == Owner; });
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5647,7 +6089,7 @@ FLinkPlan FHistory::PlanLink(const FPendingOps& Pending, FLooseParameter Member,
 	for (const FNamedMatch& Nested : Out.Matches)
 	{
 		const bool bAlsoWhole = Nested.bNestedAccess && Nested.bInjects && Out.Matches.ContainsByPredicate([&](const FNamedMatch& Mark)
-			{ return Mark.Match.What == EMatch::Inject && Mark.OuterOp == Nested.OuterOp && Mark.Name == Nested.Name && Mark.Match.Type.Compare(Nested.Match.Type); });
+			{ return Mark.Match.What == EMatch::Inject && Mark.OuterOp == Nested.OuterOp && Mark.Name == Nested.Name && SameChain(GetSteps(*this), Mark.Match.Type, Nested.Match.Type); });
 		checkf(!bAlsoWhole, TEXT("An op of '%s' both injects a whole '%s' and injects into it. Inject the members as part of the whole struct."),
 			*FDebugPrinter(Ids, LooseIds).Print(Ops.Owner), *FDebugPrinter(Ids, LooseIds).Print(Out.GetId(), Nested.Name));
 	}
@@ -5680,7 +6122,6 @@ FLinkPlan FHistory::PlanLink(const FPendingOps& Pending, FLooseParameter Member,
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Type of the value that an op output is dispatched as
 static FLooseType GetDispatchedType(FOutParameter Output)
 {
 	return IsDecomposed(Output.Type.InnermostType) ? ClearDecomposed(Output.Type) : Output.Type;
@@ -5728,28 +6169,27 @@ void VisitOutputs(const FVersionUpgrades& Version, VisitType&& Visit)
 		TConstArrayView<FOutParameter> Outputs = ViewOutputs(Version, Version.GetOps()[OpIdx]);
 		while (Outputs.Num())
 		{
-			const FOutParameter& Output = Outputs[0]; // Not a copy, ShiftMatchFrom() updates it in place
+			const FOutParameter& Output = Outputs[0]; // Not a copy, it is updated in place
 			(void)PopOutput(/* in-out */ Outputs);
 			Visit(OpIdx, Output);
 		}
 	}
 }
 
-// @return whether an op output is dispatched as a member with a name and type, as opposed to injected into such a member
-static bool Emits(const FOutParameter& Output, FParameterId Name, FLooseType Type)
+static bool Emits(FSteps Steps, const FOutParameter& Output, FParameterId Name, FLooseType Type)
 {
-	return Output.Name == Name && !IsInjection(Output.Type) && GetDispatchedType(Output).Compare(Type);
+	return Output.Name == Name && !IsInjection(Output.Type) && Reaches(Steps, GetDispatchedType(Output), Type);
 }
 
 // @return the last op whose output can reach the decomposition of a struct member, i.e. emit the whole struct. NoOp if none.
-static uint16 FindLastEmitter(const FVersionUpgrades& Outer, FParameterId Name, uint16 DecompIdx)
+static uint16 FindLastEmitter(FSteps Steps, const FVersionUpgrades& Outer, FParameterId Name, uint16 DecompIdx)
 {
 	const uint8 MatchIdx = FindMatch(Outer, Name, EMatch::Decomp, DecompIdx);
 	const FLooseType Type = ViewTimeline(Outer, Name)[MatchIdx].Type;
 	uint16 Out = NoOp;
 	VisitOutputs(Outer, [&](uint16 Op, const FOutParameter& Output)
 	{
-		if (Emits(Output, Name, Type) && Output.MatchFrom <= MatchIdx)
+		if (Emits(Steps, Output, Name, Type) && Output.MatchFrom <= MatchIdx)
 		{
 			Out = Op;
 		}
@@ -5975,7 +6415,6 @@ struct FOrderedLinks
 		}
 	}
 
-	// @return the injector that injects a member
 	static FDecomposedTarget GetInjectorOf(const FLinkPlan& Plan, uint16 InjectIdx)
 	{
 		uint16 NumSkipped = 0;
@@ -6058,6 +6497,8 @@ struct FMatchReader
 	bool								bTravelsOn;		// The value, or what remains of it, also reaches the next reader
 };
 
+using FMatchReaderArray = TArray<FMatchReader, TInlineAllocator<8>>;
+
 // @return whether something remains of a member that an inner match decomposes, for the matches that follow.
 //		   The outermost ops can take all of a member that only had some of its members extracted.
 static bool LeavesSome(const FLinkPlan& Plan, FMemberMatch Decomp)
@@ -6071,9 +6512,10 @@ static bool LeavesSome(const FLinkPlan& Plan, FMemberMatch Decomp)
 	return Nested ? Nested->Split.LeaveSome : Plan.Inner->GetDecompositions()[Decomp.Dest.Decomp].Struct->Split.LeaveSome;
 }
 
-static TArray<FMatchReader, TInlineAllocator<8>> FindReaders(const FOrderedLinks& Ordered, int32 LinkIdx, FParameterId Name, FLooseType Type)
+// Find the matches that a value of a type can be given to, as it is or once it has been upgraded into a later type
+static void FindReaders(FMatchReaderArray& Out, FSteps Steps, const FOrderedLinks& Ordered, int32 LinkIdx, FParameterId Name, FLooseType Type)
 {
-	TArray<FMatchReader, TInlineAllocator<8>> Out;
+	Out.Reset();
 	const FLinkPlan& Plan = *Ordered.Links[LinkIdx].Plan;
 	const FVersionUpgrades* Inner = Plan.Inner;
 	if (Inner && Name.Idx < Inner->NumNames)
@@ -6082,14 +6524,13 @@ static TArray<FMatchReader, TInlineAllocator<8>> FindReaders(const FOrderedLinks
 		for (int32 Idx = 0; Idx < Timeline.Num(); ++Idx)
 		{
 			const FMemberMatch Match = Timeline[Idx];
-			if (Match.What != EMatch::Inject && Match.Type.Compare(Type))
+			if (Match.What != EMatch::Inject && Reaches(Steps, Type, Match.Type))
 			{
 				const bool bCopies = Match.What == EMatch::Extract && Plan.Targets[Match.Part.Target].Access == EAccess::CopySomeMembers;
 				Out.Add({static_cast<uint8>(Idx), Ordered.GetReaders(LinkIdx, Match), Ordered.GetWriters(LinkIdx, Match), bCopies || LeavesSome(Plan, Match)});
 			}
 		}
 	}
-	return Out;
 }
 
 // The readers that a value travels to wait for the op that writes it
@@ -6115,24 +6556,28 @@ static void OrderReaders(FLinkedOpOrder& Out, TConstArrayView<FMatchReader> Read
 // An extracting op waits for the inner ops whose output can reach the extraction
 // @param MatchUntil	index of the name's match that the extraction precedes or is, MAX_uint8 if it follows all matches.
 //					Reached by op outputs that start scanning at or before it and by remains of structs decomposed before it.
-static void OrderWriters(FLinkedOpOrder& Out, const FVersionUpgrades& Inner, int32 FirstInnerOp, FParameterId Name, FLooseType Type, uint8 MatchUntil, int32 OuterOp)
+static void OrderWriters(FLinkedOpOrder& Out, FSteps Steps, const FOrderedLink& Link, FLooseParameter Extracted, uint8 MatchUntil, int32 OuterOp)
 {
+	const FVersionUpgrades& Inner = *Link.Plan->Inner;
 	VisitOutputs(Inner, [&](uint16 InnerOp, const FOutParameter& Output)
 	{
 		// What remains of an inner struct is dispatched to the matches that follow its decomposition once all injectors have closed
-		if (Output.Name == Name && GetDispatchedType(Output).Compare(Type) &&
-			(IsInjection(Output.Type) ? FindMatch(Inner, Name, EMatch::Decomp, Output.Decomp) < MatchUntil : Output.MatchFrom <= MatchUntil))
+		const bool bInjects = IsInjection(Output.Type);
+		const FLooseType Written = bInjects ? GetRemainsType(Steps, GetDispatchedType(Output)) : GetDispatchedType(Output);
+		if (Output.Name == Extracted.Name && Reaches(Steps, Written, Extracted.Type) &&
+			(bInjects ? FindMatch(Inner, Extracted.Name, EMatch::Decomp, Output.Decomp) < MatchUntil : Output.MatchFrom <= MatchUntil))
 		{
-			Out.Add(FirstInnerOp + InnerOp, OuterOp);
+			Out.Add(Link.FirstOp + InnerOp, OuterOp);
 		}
 	});
 }
 
 // Order inner ops and the ops of the outers that a lower outer already linked them with
-static void OrderLinked(FLinkedOpOrder& Out, const FOrderedLinks& Ordered, int32 LinkIdx)
+static void OrderLinked(FLinkedOpOrder& Out, FSteps Steps, const FOrderedLinks& Ordered, int32 LinkIdx)
 {
 	const FOrderedLink& Link = Ordered.Links[LinkIdx];
 	const FVersionUpgrades& Inner = *Link.Plan->Inner;
+	FMatchReaderArray Readers;
 	for (uint32 NameIdx = 0; NameIdx < Inner.NumNames; ++NameIdx)
 	{
 		const FParameterId Name = {static_cast<uint16>(NameIdx)};
@@ -6143,12 +6588,12 @@ static void OrderLinked(FLinkedOpOrder& Out, const FOrderedLinks& Ordered, int32
 			if (Match.What == EMatch::Extract)
 			{
 				const int32 OuterOp = Ordered.GetOuterOp(LinkIdx, Link.Plan->Targets[Match.Part.Target]);
-				OrderWriters(/* out */ Out, Inner, Link.FirstOp, Name, Match.Type, static_cast<uint8>(Idx), OuterOp);
+				OrderWriters(/* out */ Out, Steps, Link, {Name, Match.Type}, static_cast<uint8>(Idx), OuterOp);
 			}
 			else if (Match.What == EMatch::Inject)
 			{
 				const int32 OuterOp = Ordered.GetOuterOp(LinkIdx, Link.Plan->GetInjectors()[Match.Part.Target]);
-				const TArray<FMatchReader, TInlineAllocator<8>> Readers = FindReaders(Ordered, LinkIdx, Name, Match.Type);
+				FindReaders(/* out */ Readers, Steps, Ordered, LinkIdx, Name, Match.Type);
 				const int32 NumEarlier = static_cast<int32>(Algo::CountIf(Readers, [Idx](const FMatchReader& Reader) { return Reader.MatchIdx < Idx; }));
 				OrderReaders(/* out */ Out, MakeArrayView(Readers).RightChop(NumEarlier), OuterOp);
 			}
@@ -6162,16 +6607,16 @@ static void OrderLinked(FLinkedOpOrder& Out, const FOrderedLinks& Ordered, int32
 					if (Target.What == EMatch::Extract)
 					{
 						const int32 OuterOp = Ordered.GetOuterOp(LinkIdx, Link.Plan->Targets[Target.Part.Target]);
-						OrderWriters(/* out */ Out, Inner, Link.FirstOp, Name, Match.Type, static_cast<uint8>(Idx), OuterOp);
+						OrderWriters(/* out */ Out, Steps, Link, {Name, Match.Type}, static_cast<uint8>(Idx), OuterOp);
 					}
 				}
-				// Later readers only get what remains if something does
+				// Later readers only get what remains if something does, as its next type
 				for (FDecomposedTarget Injector : LeavesSome(*Link.Plan, Match) ? ViewInjectors(*Decomp.Struct) : TConstArrayView<FDecomposedTarget>())
 				{
 					if (Injector.What == EMatch::Inject)
 					{
 						const int32 OuterOp = Ordered.GetOuterOp(LinkIdx, FOrderedLinks::GetInjectorOf(*Link.Plan, Injector.Dest.Inject));
-						const TArray<FMatchReader, TInlineAllocator<8>> Readers = FindReaders(Ordered, LinkIdx, Name, Match.Type);
+						FindReaders(/* out */ Readers, Steps, Ordered, LinkIdx, Name, GetRemainsType(Steps, Match.Type));
 						const int32 NumUntil = static_cast<int32>(Algo::CountIf(Readers, [Idx](const FMatchReader& Reader) { return Reader.MatchIdx <= Idx; }));
 						OrderReaders(/* out */ Out, MakeArrayView(Readers).RightChop(NumUntil), OuterOp);
 					}
@@ -6195,13 +6640,14 @@ static FString DescribeOp(int32 Op, const FOrderedLinks& Ordered, const FOps& Ou
 
 // Decide where on a member's timeline an outermost op extracts or injects and order the op against the ops that
 // write what it extracts and read what it injects
-static void PlaceAccess(FLinkedOpOrder& Order, const FOrderedLinks& Ordered, int32 LinkIdx, FNamedMatch& Match, const FOps& Outermost, const FDebugPrinter& Debug)
+static void PlaceAccess(FLinkedOpOrder& Order, FSteps Steps, const FOrderedLinks& Ordered, int32 LinkIdx, FNamedMatch& Match, const FOps& Outermost, const FDebugPrinter& Debug)
 {
 	const FOrderedLink& Link = Ordered.Links[LinkIdx];
 	const FVersionUpgrades* Inner = Link.Plan->Inner;
 	const int32 OuterOp = Ordered.FirstOutermostOp + Match.OuterOp;
 	const TConstArrayView<FMemberMatch> Timeline = Inner && Match.Name.Idx < Inner->NumNames ? ViewTimeline(*Inner, Match.Name) : TConstArrayView<FMemberMatch>();
-	const TArray<FMatchReader, TInlineAllocator<8>> Readers = FindReaders(Ordered, LinkIdx, Match.Name, Match.Match.Type);
+	FMatchReaderArray Readers;
+	FindReaders(/* out */ Readers, Steps, Ordered, LinkIdx, Match.Name, Match.Match.Type);
 
 	// Find the first reader that follows the access and the last match that writers reach the access via
 	int32 Reader = 0;
@@ -6245,13 +6691,23 @@ static void PlaceAccess(FLinkedOpOrder& Order, const FOrderedLinks& Ordered, int
 
 	if (Match.bExtracts && Inner)
 	{
-		OrderWriters(/* out */ Order, *Inner, Link.FirstOp, Match.Name, Match.Match.Type, MatchUntil, OuterOp);
+		OrderWriters(/* out */ Order, Steps, Link, {Match.Name, Match.Match.Type}, MatchUntil, OuterOp);
 
-		// The extraction also waits for lower outers that inject values it can steal
-		for (int32 Idx = 0; Idx < Timeline.Num() && Idx < MatchUntil; ++Idx)
+		// The extraction also waits for lower outers that inject values it can steal. What a lower outer injects into
+		// a member of the member is part of what remains of that member, if anything does.
+		for (int32 Idx = 0; Idx < Timeline.Num(); ++Idx)
 		{
 			const FMemberMatch Old = Timeline[Idx];
-			if (Old.What == EMatch::Inject && Old.Type.Compare(Match.Match.Type))
+			if (Old.What != EMatch::Inject)
+			{
+				continue;
+			}
+
+			const bool bForwards = IsInjection(Old.Type);
+			const FLooseType Forwarded = bForwards ? ClearDecomposed(Old.Type) : Old.Type;
+			const int32 Source = bForwards ? Timeline.IndexOfByPredicate([&](FMemberMatch Decomp) { return Decomp.What == EMatch::Decomp && Decomp.Type.Compare(Forwarded); }) : Idx;
+			const bool bLeaves = Source != INDEX_NONE && Source < MatchUntil && (!bForwards || LeavesSome(*Link.Plan, Timeline[Source]));
+			if (bLeaves && Reaches(Steps, bForwards ? GetRemainsType(Steps, Forwarded) : Forwarded, Match.Match.Type))
 			{
 				Order.Add(Ordered.GetOuterOp(LinkIdx, Link.Plan->GetInjectors()[Old.Part.Target]), OuterOp);
 			}
@@ -6273,28 +6729,38 @@ static void PlaceAccess(FLinkedOpOrder& Order, const FOrderedLinks& Ordered, int
 		for (int32 Idx = Placed ? Placed->OldIdx : MatchUntil + 1, End = Taker ? Taker->MatchIdx : Timeline.Num(); Idx < End; ++Idx)
 		{
 			const FMemberMatch Old = Timeline[Idx];
-			checkf(Old.What != EMatch::Inject || !Old.Type.Compare(Match.Match.Type), TEXT("%s injects into a '%s' that %s replaces afterwards. Inject the members as part of the replacing struct."),
+			checkf(Old.What != EMatch::Inject || !SameChain(Steps, Old.Type, Match.Match.Type), TEXT("%s injects into a '%s' that %s replaces afterwards. Inject the members as part of the replacing struct."),
 				*DescribeOp(OuterOp, Ordered, Outermost, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name),
 				*DescribeOp(Ordered.GetOuterOp(LinkIdx, Link.Plan->GetInjectors()[Old.Part.Target]), Ordered, Outermost, Debug));
 		}
 	}
 
-	// So must an outermost op that takes what remains of a member that this op injects into. An outermost op that replaces
+	// An outermost op that takes what remains of a member that this op injects into must wait for this op. An outermost op that replaces
 	// the member waits for the ops that extract from it too. Later ops already wait, an earlier op can't, nor can this op
 	// take what remains of what it injects into.
 	for (const FNamedMatch& New : Link.Plan->Matches)
 	{
-		const bool bWhole = Match.bNestedAccess && !New.bNestedAccess && New.Name == Match.Name && New.Match.Type.Compare(Match.Match.Type);
-		const bool bFollows = Placed ? ComesFirst(*Placed, New) : New.OldIdx > MatchUntil;
-		if (bWhole && bFollows)
+		if (New.Name != Match.Name)
 		{
-			checkf(New.Match.What != EMatch::Extract || !bLeaves || New.OuterOp > Match.OuterOp,
-				TEXT("%s takes what remains of a '%s' that %s injects into. Take what remains in a later op."),
-				*DescribeOp(Outermost, New.OuterOp, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name), *DescribeOp(Outermost, Match.OuterOp, Debug));
-			checkf(New.Match.What != EMatch::Inject || New.OuterOp >= Match.OuterOp,
-				TEXT("%s replaces a '%s' that %s extracts from or injects into afterwards. Replace it in a later op or inject the members as part of the struct."),
-				*DescribeOp(Outermost, New.OuterOp, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name), *DescribeOp(Outermost, Match.OuterOp, Debug));
+			continue;
 		}
+
+		// Outermost ops access the member in add order and an op reads before it writes. Like a struct's own ops they must
+		// access it as an earlier type first, what becomes of the member could otherwise reach an op that has already run.
+		const bool bEarlier = New.OuterOp < Match.OuterOp || (New.OuterOp == Match.OuterOp && New.bExtracts && Match.bInjects);
+		checkf(!bEarlier || !CanBecome(Steps, Match.Match.Type, New.Match.Type),
+			TEXT("%s accesses '%s' as '%s' after %s accessed it as '%s', which the former is upgraded into. Access the earlier type first."),
+			*DescribeOp(Outermost, Match.OuterOp, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name), *Debug.Print(Match.Match.Type.WithoutMetadata()),
+			*DescribeOp(Outermost, New.OuterOp, Debug), *Debug.Print(New.Match.Type.WithoutMetadata()));
+
+		const bool bWhole = Match.bNestedAccess && !New.bNestedAccess && SameChain(Steps, New.Match.Type, Match.Match.Type);
+		const bool bFollows = bWhole && (Placed ? ComesFirst(*Placed, New) : New.OldIdx > MatchUntil);
+		checkf(!bFollows || New.Match.What != EMatch::Extract || !bLeaves || New.OuterOp > Match.OuterOp,
+			TEXT("%s takes what remains of a '%s' that %s injects into. Take what remains in a later op."),
+			*DescribeOp(Outermost, New.OuterOp, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name), *DescribeOp(Outermost, Match.OuterOp, Debug));
+		checkf(!bFollows || New.Match.What != EMatch::Inject || New.OuterOp >= Match.OuterOp,
+			TEXT("%s replaces a '%s' that %s extracts from or injects into afterwards. Replace it in a later op or inject the members as part of the struct."),
+			*DescribeOp(Outermost, New.OuterOp, Debug), *Debug.Print(Link.Plan->GetId(), Match.Name), *DescribeOp(Outermost, Match.OuterOp, Debug));
 	}
 }
 
@@ -6320,7 +6786,7 @@ static FString DescribeUnsorted(TConstArrayView<int32> Sorted, const FOrderedLin
 // Outer ops that inject into inner structs make inner ops wait for outer ops, while extractions make outer ops wait
 // for inner ops. All ops are sorted into one order that the outer and inner upgraders follow when flushing,
 // which guarantees that no op waits on a later op. Inner ops are flushed out of add order when needed.
-static void OrderOps(TArrayView<FLinkPlan> Plans, const FOps& Outermost, const FDebugPrinter& Debug)
+static void OrderOps(TArrayView<FLinkPlan> Plans, FSteps Steps, const FOps& Outermost, const FDebugPrinter& Debug)
 {
 	// Number all ops, the ops of inner structs first so they sort before the outermost ops they don't wait for
 	FOrderedLinks Ordered;
@@ -6355,7 +6821,7 @@ static void OrderOps(TArrayView<FLinkPlan> Plans, const FOps& Outermost, const F
 			OrderNamesakes(/* out */ Order, *Link.Plan->Inner, Link.FirstOp);
 			if (Link.Plan->IsLayered())
 			{
-				OrderLinked(/* out */ Order, Ordered, LinkIdx);
+				OrderLinked(/* out */ Order, Steps, Ordered, LinkIdx);
 			}
 		}
 
@@ -6372,7 +6838,7 @@ static void OrderOps(TArrayView<FLinkPlan> Plans, const FOps& Outermost, const F
 	{
 		FNamedMatch& Match = Ordered.Links[Access.LinkIdx].Plan->Matches[Access.MatchIdx];
 		const uint8 OldIdx = Match.OldIdx;
-		PlaceAccess(/* out */ Order, Ordered, Access.LinkIdx, /* in-out */ Match, Outermost, Debug);
+		PlaceAccess(/* out */ Order, Steps, Ordered, Access.LinkIdx, /* in-out */ Match, Outermost, Debug);
 		return Match.OldIdx != OldIdx;
 	};
 	for (int32 Idx = 0, Num = Accesses.Num(); Idx < Num;)
@@ -6436,29 +6902,44 @@ static void OrderOps(TArrayView<FLinkPlan> Plans, const FOps& Outermost, const F
 }
 
 // Check that outer ops only extract from and inject into an inner struct while it can be upgraded,
-// which is after outer ops that emit the whole struct and before outer ops that take what remains of it
-static void CheckRoutes(const FLinkPlan& Plan, const FVersionUpgrades& Outer, const FOps& Ops, const FDebugPrinter& Debug)
+// which is after outer ops that emit the whole struct and before outer ops that take what remains of it.
+// What remains has the next type and can be decomposed again as that type, which continues the same struct.
+static void CheckRoutes(FSteps Steps, const FLinkPlan& Plan, TConstArrayView<FLinkPlan> Plans, const FVersionUpgrades& Outer, const FOps& Ops, const FDebugPrinter& Debug)
 {
 	check(!Plan.IsLayered()); // Only nested plans are layered. Plan.Inner is the member's own upgrades, so all targets belong to ops of Outer.
 	const FParameterId Name = Plan.Member.Name;
 	const FLooseType Type = ClearDecomposed(Plan.Member.Type);
+	auto Continues = [&](const FLinkPlan& Earlier, const FLinkPlan& Later)
+	{
+		return &Earlier != &Later && Earlier.Member.Name == Later.Member.Name && Earlier.Split.LeaveSome &&
+			Reaches(Steps, GetRemainsType(Steps, ClearDecomposed(Earlier.Member.Type)), ClearDecomposed(Later.Member.Type));
+	};
 
-	// Find the ops that extract and inject, and the first op that takes all of the struct or what remains of it
+	// Find the ops that extract and inject, also as earlier types, and the first op that takes all or what remains, also as later types
 	uint16 FirstRoute = NoOp;
 	uint16 LastRoute = 0;
 	uint16 FirstTaker = NoOp;
-	for (FDecomposedTarget Target : Plan.Targets)
+	for (const FLinkPlan& Other : Plans)
 	{
-		FirstRoute = FMath::Min(FirstRoute, Target.Dest.Op);
-		LastRoute = FMath::Max(LastRoute, Target.Dest.Op);
-		FirstTaker = Target.Access == EAccess::AllMembers ? FMath::Min(FirstTaker, Target.Dest.Op) : FirstTaker;
+		for (FDecomposedTarget Target : &Other == &Plan || Continues(Other, Plan) ? MakeArrayView(Other.Targets) : TConstArrayView<FDecomposedTarget>())
+		{
+			FirstRoute = FMath::Min(FirstRoute, Target.Dest.Op);
+			LastRoute = FMath::Max(LastRoute, Target.Dest.Op);
+		}
+		// Listing all members takes the struct, and so does extracting from what remains of it as a later type
+		const bool bSame = &Other == &Plan;
+		for (FDecomposedTarget Target : bSame ? MakeArrayView(Other.Targets) : Continues(Plan, Other) ? Other.GetExtractions() : TConstArrayView<FDecomposedTarget>())
+		{
+			FirstTaker = !bSame || Target.Access == EAccess::AllMembers ? FMath::Min(FirstTaker, Target.Dest.Op) : FirstTaker;
+		}
 	}
 
 	const uint8 DecompMatch = FindMatch(Outer, Name, EMatch::Decomp, Plan.DecompIdx);
+	const FLooseType RemainsType = GetRemainsType(Steps, Type);
 	for (FMemberMatch Match : Plan.Split.LeaveSome ? ViewTimeline(Outer, Name).RightChop(DecompMatch + 1) : TConstArrayView<FMemberMatch>())
 	{
 		// What remains, if anything, reaches the ops that take the whole member
-		if (Match.What == EMatch::Op && Match.Type.Compare(Type))
+		if (Match.What == EMatch::Op && Reaches(Steps, RemainsType, Match.Type))
 		{
 			FirstTaker = FMath::Min(FirstTaker, Match.Dest.Op);
 		}
@@ -6472,7 +6953,16 @@ static void CheckRoutes(const FLinkPlan& Plan, const FVersionUpgrades& Outer, co
 
 	VisitOutputs(Outer, [&](uint16 Op, const FOutParameter& Output)
 	{
-		if (Emits(Output, Name, Type) && Op >= FirstRoute)
+		if (Output.Name != Name || IsInjection(Output.Type))
+		{}
+		else if (!Emits(Steps, Output, Name, Type))
+		{
+			// Not decomposed here. As a later stage of the same struct it ends up beside what remains.
+			checkf(!Plan.Split.LeaveSome || FirstTaker <= Op || !SameChain(Steps, GetDispatchedType(Output), Type),
+				TEXT("%s emits a whole '%s' as '%s' while other ops extract from or inject into it as '%s' and no earlier op takes what remains. Inject the members or take what remains first."),
+				*DescribeOp(Ops, Op, Debug), *Debug.Print(Ops.Owner, Name), *Debug.Print(GetDispatchedType(Output).WithoutMetadata()), *Debug.Print(Type.WithoutMetadata()));
+		}
+		else if (Op >= FirstRoute)
 		{
 			checkf(Op >= LastRoute,
 				TEXT("%s emits a whole '%s' between ops that extract from or inject into it. Inject the members, use another member name or bump the version."),
@@ -6501,6 +6991,57 @@ const FVersionUpgrades* FHistory::FindLinked(FStructId Id, uint16 Version, const
 	return Out;
 }
 
+void FHistory::CheckTypes(const FOps& Ops, const FVersionUpgrades& Version) const
+{
+	const FDebugPrinter Debug(Ids, LooseIds);
+	auto CheckKnown = [&](FLooseType Type)
+	{
+		if (Type.InnermostIsStruct() && Type.InnermostId)
+		{
+			const FStepOrMismatch Step = FindStep(GetSteps(*this), Type);
+			checkf(Step.HasValue() || Step.GetError() != EMismatch::Future, TEXT("Upgrades of '%s' name '%s', which is later than the latest version of the struct"),
+				*Debug.Print(Ops.Owner), *Debug.Print(Type.WithoutMetadata()));
+		}
+	};
+	for (FMidParam Param : Ops.Parameters)
+	{
+		CheckKnown(Param.Type);
+	}
+	for (FMidParam Param : Ops.InnerMembers.Items)
+	{
+		CheckKnown(Param.Type);
+	}
+}
+
+// Values only travel forward along the matches of a name, so a member must be accessed as an earlier type first.
+// What remains of a member whose members were listed has the next type, so it can't be accessed as the listed type afterwards.
+// @param Version is linked with its decomposed members
+void FHistory::CheckTypeOrder(FDeclId Id, const FVersionUpgrades& Version) const
+{
+	const FDebugPrinter Debug(Ids, LooseIds);
+	for (uint32 NameIdx = 0; NameIdx < Version.NumNames; ++NameIdx)
+	{
+		const FParameterId Name = {static_cast<uint16>(NameIdx)};
+		const TConstArrayView<FMemberMatch> Timeline = ViewTimeline(Version, Name);
+		for (int32 Later = 1; Later < Timeline.Num(); ++Later)
+		{
+			for (FMemberMatch Earlier : Timeline.Left(Later))
+			{
+				checkf(!CanBecome(GetSteps(*this), Timeline[Later].Type, Earlier.Type),
+					TEXT("Ops access '%s' of '%s' as '%s' before they access it as '%s', which is upgraded into the former. Access the earlier type first."),
+					*Debug.Print(Id, Name), *Debug.Print(Id), *Debug.Print(Earlier.Type.WithoutMetadata()), *Debug.Print(Timeline[Later].Type.WithoutMetadata()));
+
+				// An injected whole member is fine, it replaces what remains
+				const bool bListed = Earlier.What == EMatch::Decomp && Earlier.Type.InnermostIsStruct() && Timeline[Later].What != EMatch::Inject && Timeline[Later].Type.Compare(Earlier.Type);
+				const FLooseType RemainsType = bListed ? GetRemainsType(GetSteps(*this), Earlier.Type) : Earlier.Type;
+				checkf(!bListed || RemainsType.Compare(Earlier.Type) || !Version.GetDecompositions()[Earlier.Dest.Decomp].Struct->Split.LeaveSome,
+					TEXT("Ops access '%s' of '%s' as '%s' after ops listed its members as that type. What remains of it has been upgraded, access it as '%s'."),
+					*Debug.Print(Id, Name), *Debug.Print(Id), *Debug.Print(Earlier.Type.WithoutMetadata()), *Debug.Print(RemainsType.WithoutMetadata()));
+			}
+		}
+	}
+}
+
 void FHistory::Link(const FOps& Ops, const FPendingOps& Pending)
 {
 	if (Ops.Linking == ELinking::Done)
@@ -6516,6 +7057,8 @@ void FHistory::Link(const FOps& Ops, const FPendingOps& Pending)
 	const FVersionUpgrades& Outer = *GetVersion(CompiledVersions, Ops.Version);
 	check(Outer.NumDecompositions == Ops.Links.Num());
 
+	CheckTypes(Ops, Outer);
+
 	TArray<FLinkPlan, TInlineAllocator<4>> StructPlans;
 	for (const TPair<FLooseParameter, FMidDecomposition>& Pair : Ops.Links)
 	{
@@ -6523,14 +7066,18 @@ void FHistory::Link(const FOps& Ops, const FPendingOps& Pending)
 		{
 			const FStructId Id = Pair.Key.Type.InnermostId.Get().AsStruct();
 			const uint16 DecompIdx = IntCastChecked<uint16>(Ops.Links.FindId(Pair.Key).AsInteger());
-			const FLinkPlan& Plan = StructPlans.Add_GetRef(PlanLink(Pending, Pair.Key, Pair.Value, Ops, FindLinked(Id, Pair.Key.Type.InnermostVersion, Pending), DecompIdx));
-			CheckRoutes(Plan, Outer, Ops, Debug);
+			StructPlans.Add(PlanLink(Pending, Pair.Key, Pair.Value, Ops, FindLinked(Id, Pair.Key.Type.InnermostVersion, Pending), DecompIdx));
 		}
+	}
+
+	for (const FLinkPlan& Plan : StructPlans)
+	{
+		CheckRoutes(GetSteps(*this), Plan, StructPlans, Outer, Ops, Debug);
 	}
 
 	if (!StructPlans.IsEmpty())
 	{
-		OrderOps(StructPlans, Ops, Debug);
+		OrderOps(StructPlans, GetSteps(*this), Ops, Debug);
 	}
 
 	FDecompositionPtr* DecompIt = const_cast<FDecompositionPtr*>(Outer.GetDecompositions());
@@ -6541,6 +7088,7 @@ void FHistory::Link(const FOps& Ops, const FPendingOps& Pending)
 														: FDecompositionPtr{ .Enum = Link(Pair.Key.Type.InnermostId.Get().AsEnum(), Pair.Value.Extractions, Ops) };
 	}
 
+	CheckTypeOrder(Ops.Owner, Outer);
 	Ops.Linking = ELinking::Done;
 }
 
@@ -6589,7 +7137,7 @@ struct FMatchWriter
 		}
 		Algo::StableSort(Sorted, [](const FNamedMatch* A, const FNamedMatch* B) { return ComesFirst(*A, *B); });
 
-		// Place each new match before the old match that PlaceAccess() decided on
+		// Place each new match before the old match that was chosen for it
 		int32 OldIdx = 0;
 		for (const FNamedMatch* New : Sorted)
 		{
@@ -6688,10 +7236,9 @@ const FVersionUpgrades* FHistory::Link(const FLinkPlan& Plan, const FOps& Ops, c
 	Header.NumMatches += Matches.Num();
 	Header.NumDecompositions = Plan.NumDecompositions;
 	Header.Split = Plan.Split;
-	Header.Split.LastEmitter = FindLastEmitter(Outer, Plan.Member.Name, Plan.DecompIdx);
-	Header.NextVersion = Plan.Member.Type.InnermostVersion; // Decomposition upgrades don't bump version, another match might want rename remains @ same version
+	Header.Split.LastEmitter = FindLastEmitter(GetSteps(*this), Outer, Plan.Member.Name, Plan.DecompIdx);
 
-	const TConstArrayView<uint16> FlushOrder = Plan.FlushOrder; // OrderOps() ordered the ops anew, also those that a lower outer ordered
+	const TConstArrayView<uint16> FlushOrder = Plan.FlushOrder; // The ops were ordered anew, also those that a lower outer ordered
 	const uint32 NumOutputs = Old ? IntCastChecked<uint32>(GetOutputsEnd(*Old) - Old->GetOutputs()) : 0;
 	FVersionUpgrades* New = NewVersionUpgrades(Header, NumOutputs, FlushOrder.Num() > 0);
 
@@ -6720,6 +7267,8 @@ const FVersionUpgrades* FHistory::Link(const FLinkPlan& Plan, const FOps& Ops, c
 	{
 		Decomps[Nested.DecompIdx] = { .Enum = Link(Nested.Id, Nested.Routes.Extractions, Ops) };
 	}
+
+	CheckTypeOrder(Plan.GetId(), *New);
 
 	// Todo: Ownership / memory leak
 	return New;
@@ -6756,18 +7305,12 @@ void EraseChroniclesOf(FHistory& History, FStructId Owner)
 IOps* FChronicles::CreateVersion(FTypename Struct, uint16 Ver)
 {
 	FDeclId Id(IndexStructId(History.Ids, Struct));
-	return new (History.CommitScratch) FOps(Id, Ver, History);
+	return new (History.CommitScratch) FOps(Id, Ver, History, Owner);
 }
 
 void FChronicles::CommitVersion(IOps* InOps)
 {
-	FOps* Ops = static_cast<FOps*>(InOps);
-	checkf(uint16(PriorVersion + uint16(1)) == Ops->Version, TEXT("Commit versions in contiguous order")); // Overflows first time
-	checkf(!bFinalVersion, TEXT("Final version already committed, version %d failed to Bump()"), PriorVersion);
-	PriorVersion = Ops->Version;
-	bFinalVersion = Ops->Redirect || !Ops->NextVersion;
-
-	History.CommitQueue.Emplace(Ops);
+	History.CommitQueue.Emplace(static_cast<FOps*>(InOps));
 }
 
 }} // namespace Ness::Upgrade

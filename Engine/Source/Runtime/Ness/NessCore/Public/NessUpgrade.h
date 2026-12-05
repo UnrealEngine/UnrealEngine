@@ -286,8 +286,6 @@ struct FDestructureLiteral : FMemberLiteral
 	template<uint16 N>
 	TStaticArray<FParameter, N> operator()(TMemberList<N> Members, uint16 Version = 0) const
 	{
-		// Encode destructuring indices in FParameter and mid/compiled representation and 
-		// let FInstanceUpgrader::Obtain feed directly into op input dependencies
 		unimplemented();
 		TStaticArray<FParameter, N> Out(InPlace, MakeParam(0, InnermostDecomposedStruct, {FInnerId(Members.Id), Version, Members.Slice, Members.Access}));
 		uint16 Idx = 0; // Might be limited to uint8, we'll see
@@ -313,8 +311,8 @@ inline FLooseType ItemOf(FLooseType Type)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Used to allocate new out ranges during op execution
 // Will allow logging errors/warnings, wont provide any global access to outside world
-// Might also be used to allocate new out ranges during op execution
 class FContext
 {
 	friend FFriend;
@@ -603,7 +601,7 @@ public:
 
 // Enum value represented as enumerator index in ListEnumerators() order
 // * Conceptually a string
-// * Not assignable to FOutEnumerator, which might use different NameEnumerators() indices
+// * Not assignable to FOutEnumerator, which might use different ListEnumerators() indices
 // * Not convertible to FInEnum nor assignable to FOutEnum either
 class FInEnumerator
 {
@@ -629,9 +627,9 @@ public:
 	FInEnumerator		Get() const			{ return FInEnumerator(Name, 0xFFFF); }
 };
 
-// Bitset of enumerator indices in NameEnumFlags() order
+// Bitset of enumerator indices in ListFlags() order
 // * Conceptually a string set
-// * Not assignable to FOutEnumerator, which might use different NameEnumerators() indices
+// * Not assignable to FOutFlags, which might use different ListFlags() indices
 class FInFlags
 {
 	FEnumeratorIndexSet	Flags;
@@ -675,7 +673,7 @@ public:
 	FOut(FOut&&) = default;
 	FOut(const FOut&) = delete;
 	FOut(FOutParameter Parameter);
-	FOut(FOutParameter Parameter, FOut* StructMembers);
+	FOut(FOutParameter Parameter, FOut* StructMembers, bool bSet);
 	FOut& operator=(FOut&&) = default;
 	FOut& operator=(const FOut&) = delete;
 
@@ -740,9 +738,14 @@ public:
 	UE_API void operator=(FInStruct In);
 };
 
+// Assign to the member list of a struct output to emit it without members, it's otherwise only emitted if a member is assigned
+struct FEmptyStruct {};
+inline constexpr FEmptyStruct EmptyStruct;
+
 struct FOutMembers : protected FOutMember
 {
 	FOutMembers(FLooseType Type, FLooseValue& Out) : FOutMember{Type, Out} {}
+	UE_API void operator=(FEmptyStruct);
 	FOut& operator[](uint32 Idx) { check(Idx < Value.Meta.Num);	return static_cast<FOut&>(Value.Data.Struct.Loose[Idx]); }
 };
 
@@ -771,9 +774,9 @@ public:
 struct FOutFlags : protected FOutMember
 {
 	FOutFlags(FLooseType Type, FLooseValue& Out) : FOutMember{Type, Out} {}
-	// @param Index in NameFlags order
+	// @param Idx in ListFlags order
 	FOutFlag operator[](uint32 Idx) { return FOutFlag(Value, Idx); }
-	// @param Indices bitset in NameFlags order
+	// @param Indices bitset in ListFlags order
 	UE_API void operator=(uint64 Indices);
 };
 
@@ -821,9 +824,9 @@ class FOutFlagsItem
 	const uint32			Max;
 public:
 	FOutFlagsItem(FEnumeratorIndexSet& Flags, uint32 InMax) : Out(Flags), Max(InMax) {}
-	// @param Index in NameFlags order
+	// @param Index in ListFlags order
 	FOutFlagItem operator[](uint32 Index) { check(Index < Max); return FOutFlagItem(Out, Index); }
-	// @param Indices bitset in NameFlags order
+	// @param Indices bitset in ListFlags order
 	UE_API void operator=(uint64 Indices);
 };
 
@@ -1060,6 +1063,7 @@ struct IOps
 	virtual void					Add(TConstArrayView<FParameter> Ins, TConstArrayView<FParameter> Outs, Op Upgrade) = 0;
 	
 	// Only one version bump or rename is allowed and must happen last
+	// @param NextVersion must be the version that follows this one
 	virtual void					Bump(uint16 NextVersion) = 0;
 
 	// Only one version bump or rename is allowed and must happen last
@@ -1087,8 +1091,6 @@ class FChronicles
 {
 	FHistory&					History;
 	FStructId					Owner;
-	uint16						PriorVersion = 0xFFFF;
-	bool						bFinalVersion = false;
 
 public:
 	FChronicles(FHistory& Out, FStructId InOwner) : History(Out), Owner(InOwner) {}
@@ -1173,8 +1175,9 @@ UE_API TArray<FNameId>		ResolveFlags(const FLooseMember& FlagEnum, const FHistor
 struct FUpgradedInstance
 {
 	FDeclId										Type;
-	TConstArrayView<FLooseMember>				Loose; // Owned by scratch, empty if no upgraders ran
-	const FBuiltStruct*							Fixed; // Owned by scratch, null if Loose has any mismatches
+	TConstArrayView<FLooseMember>				Loose; // Owned by scratch, empty if the saved schema matches the declaration
+	const FBuiltStruct*							Fixed; // Owned by scratch, null if Mismatch is set
+	EMismatch									Mismatch = EMismatch::No; // Why Fixed is null, e.g. Inners if some member is mismatched
 };
 
 class FBatchUpgrader

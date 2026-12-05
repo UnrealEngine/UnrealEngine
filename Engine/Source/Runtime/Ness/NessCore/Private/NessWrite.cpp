@@ -411,6 +411,7 @@ static void WriteSchema(TArray64<uint8>& Out, const FBuiltStructSchema& Struct, 
 	BinaryHeader.Type = NewIds.HasStableNames() ? NewIds.Remap(Struct.Type) : Struct.Type;
 	BinaryHeader.Inheritance = Inheritance;
 	BinaryHeader.IsDense = Struct.bDense;
+	BinaryHeader.Version = Struct.Version;
 	BinaryHeader.NumMembers = IntCastChecked<uint16>(MemberTypes.Num());
 	BinaryHeader.NumRangeTypes = IntCastChecked<uint16>(InnerRangeTypes.Num());
 	BinaryHeader.NumInnerSchemas = IntCastChecked<uint16>(InnerSchemas.Num());

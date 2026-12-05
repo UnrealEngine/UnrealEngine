@@ -23,6 +23,7 @@ struct FBuiltStructSchema
 	FStructId							Id;
 	FOptionalStructId					Super;
 	bool								bDense = false;
+	uint16								Version = 0;
 	TArray<FMemberId>					MemberNames;
 	TArray<const FDeepMemberType*>		MemberDeepTypes; // Innermost struct ids are FDeclId for ESchemaFormat::StableNames and FBindId otherwise
 };

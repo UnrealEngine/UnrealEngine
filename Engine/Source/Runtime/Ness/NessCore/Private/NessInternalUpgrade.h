@@ -23,6 +23,7 @@ struct FMidDecomposedTarget;
 struct FMidDecomposition;
 struct FOps;
 struct FPendingOps;
+struct FSchemaCache;
 class FItemExtractor;
 struct FVersionUpgrades;
 
@@ -255,7 +256,7 @@ union FPartIdx
 
 struct FMemberMatch
 {
-	FLooseType	Type;		// With Innermost.IsDecomposed == 0
+	FLooseType	Type;		// IsDecomposed is only set for an Inject mark that forwards members into an inner struct
 	FMatchIdx	Dest;
 	FPartIdx	Part;
 	EMatch		What;
@@ -313,11 +314,11 @@ struct FStructUpgrades
 {
 	//~FStructUpgrades(); // todo destroy Versions
 
-	FDeclId						Id;				// Skip now that Versions contain this info?
-	FDeclId						FinalId;		// Potentially renamed struct name
-	uint16						FinalVersion;	// Potentially renamed struct version
+	FOptionalDeclId				RenamedTo;		// Struct that the last version is renamed to
+	FStructId					Recorder;		// Struct whose chronicles recorded the versions, they are erased with it
+	uint16						FinalVersion;	// Version in the struct it is renamed to, otherwise the version that isn't upgraded further
 	uint16						FirstVersion;	// First Relevant version
- 	uint16						NumVersions;	// Versions are contiguous but can start at >0
+ 	uint16						NumVersions;	// Versions with ops, bump or rename. Contiguous but can start at >0.
 	const FVersionUpgrades*		Versions[0];	// Indexed by Version - FirstVersion
 };
 
@@ -330,14 +331,13 @@ struct FVersionUpgrades
 	uint32						NumNames;				// Declared and renamed members, duplicated across versions for simplicity
 	uint32						NumMatches;
 	uint16						NumOps;
-	uint16						NumDecompositions;		// Struct / enum inputs with named members / enumerators / flags
+	uint16						NumDecompositions;		// Struct / enum inputs with named members / enumerators / flags and struct members that outputs inject into
 	uint16						NumRecompositions;		// Enum outputs with named enumerators / flags
 	uint16						NumRecompositionIds;	
 	uint16						NumOptionalInputs;		// Total optional inputs, enables type-checking missing optional inputs
 	uint16						NumInjections;			// Total op outputs that inject members into inner structs
 	uint32						FlushOrderOffset;		// 0 if ops are flushed in add order
 	FDecomposedSplit			Split;					// Describes how members are split into decomposed parts
-	uint16						NextVersion;			// Next version for this OR renamed struct
 	FMiniSlice					NameMatches[0];			// #NumNames
 	
 	template<class T>
@@ -407,14 +407,15 @@ struct FEnumTransformation
 	FEnumLoosener				Source;
 	//const FEnumUpgrades*		Upgrades; // todo
 	FEnumFastener				Loose;
+	bool						bMatched = false;	// Source schema matches the declaration
 };
 
 // Cached info for upgrading a struct
 struct FTransformation
 {
 	mutable const FLooseSchema*	SourceSchema = nullptr;
-	const FStructUpgrades*		Upgrades = nullptr;
-	const FLooseSchema*			TargetSchema = nullptr;
+	const FStructUpgrades*		Upgrades = nullptr;		// Null if the struct has no chronicle
+	mutable const FLooseSchema*	TargetSchema = nullptr;	// Declared schema, obtained when an upgrader finishes the struct
 };
 
 // Cached derived schema metadata from a source batch
@@ -432,14 +433,16 @@ struct FTransformations
 {
 	TArray<FTransformation>		Structs;
 	TSet<FDeclId>				StructLookup;		// If we start removing, switch to TSparseSet for FSetElementId stability
+	TBitArray<>					UnmatchedStructs;	// Source schemas that don't match their declaration, their structs must be upgraded
+	TArray<FOptionalVersion>	DeclaredVersions;	// Per struct, unset if the struct isn't declared
 	TArray<FEnumTransformation>	Enums;
 	TSet<FEnumId>				EnumLookup;			// If we start removing, switch to TSparseSet for FSetElementId stability
 	FSourceSchemas				Schemas;
 
 	const FTransformation&		operator[](FStructSchemaId Id) const	{ return Structs[Id.Idx]; }
-	const FTransformation&		operator[](FDeclId Id) const			{ return Structs[StructLookup.FindId(Id).AsInteger()]; }	// TArrayView::RangeCheck checks invalid FSetElementId
+	const FTransformation&		operator[](FDeclId Id) const			{ return Structs[StructLookup.FindId(Id).AsInteger()]; }	// TArray::RangeCheck checks invalid FSetElementId
 	const FEnumTransformation&	operator[](FEnumSchemaId Id) const		{ return Enums[Id.Idx - Schemas.NumStructs]; }
-	const FEnumTransformation&	operator[](FEnumId Id) const			{ return Enums[EnumLookup.FindId(Id).AsInteger()]; }		// TArrayView::RangeCheck checks invalid FSetElementId
+	const FEnumTransformation&	operator[](FEnumId Id) const			{ return Enums[EnumLookup.FindId(Id).AsInteger()]; }		// TArray::RangeCheck checks invalid FSetElementId
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -465,7 +468,7 @@ struct FInstanceInfo
 {
 	FDeclId						Id;
 	uint16						Version;
-	FParameterId				Name;		// Only set when decomposing / extracting members from an FInstanceUpgrader
+	FParameterId				Name;		// Member name, unset for a root struct
 };
 
 struct IExtractor
@@ -521,6 +524,8 @@ struct FBatchContext
 {
 	// todo: add loose transformations for redirected and rename to source transformations
 	const FTransformations&		Transformations;
+	FSchemaCache&				TargetSchemas;
+	const IDeclarations&		Declarations;
 	FScratchAllocator&			Scratch;
 	const FIdIndexerBase&		Ids;
 	FLooseIndexers&				LooseIds; // RenameMembers can index new names
@@ -569,33 +574,41 @@ struct FInjectorRef
 	uint8						Injector = 0;			// Indexes the inner's FVersionUpgrades::GetInjectors()
 };
 
-// Upgrades a single struct instance
+// How one version of a struct is upgraded and which type that gives it
+struct FStep
+{
+	const FVersionUpgrades*			Ops;			// The version's own ops, null if it has none
+	FDeclId							NextId;			// Type of the upgraded struct, a bump changes the version and a rename the id too
+	uint16							NextVersion;
+	bool							bFinal;			// Finishes the struct: typed outcome, all members upgraded. Cleared for a decomposed member whose outer isn't finished.
+};
+
+// Upgrades a single struct instance a single step
 class FInstanceUpgrader final : public IExtractor
 {
 	UE_NONCOPYABLE(FInstanceUpgrader);
 	friend FItemExtractor;
 
 	FBatchContext&					Ctx;
-	const FStructUpgrades*			Struct = nullptr;			// Null for decompositions
-	FInstanceInfo					Info;						// This could be in a union with Struct
-	const FVersionUpgrades*			Current = nullptr;			// Never null
+	const FStep						Step;						// Of Info.Id and Info.Version
+	FInstanceInfo					Info;
+	const FVersionUpgrades*			Current = nullptr;			// Never null. The step's own ops or what an outer linked them into.
 	const uint32					NumNames;
-	bool							bUntypedOutcome = false;	// Unknown types and intermediate versions lack known schema
 	bool							bFedOrAbsent = false;		// Feed() is done, or the outer of a parked upgrader knows that its struct never arrives
 	bool							bAnyPartialInputs = false;	// Some "polyary" (>1 inputs) op got an input, Flush() opt
 	uint16							NumFlushed = 0;				// Ops, in flush order, that Flush() has reached. Inputs that reach them are late.
 	uint16							FlushingOp = NoOp;			// Op that Flush() is running, unlike other flushed ops it might still output
 	uint16							NumParked = 0;				// Entries of Parked with an inner upgrader
 	uint16							NumInFlight = 0;			// Structs being dispatched from an injection mark, parked inner upgraders might still get them
-	TArrayView<FInputDependencies*>	PartialInputs;				// #Max(NumOps) for versions with polyary ops
+	TArrayView<FInputDependencies*>	PartialInputs;				// #NumOps if any op is polyary
 	TArrayView<uint64>				CompleteInputs;				// Bit per op that got all its inputs and ran, it takes no more inputs
 	TArrayView<FParkedInner>		Parked;						// #NumDecompositions for versions that inject or forward injections
-	TArrayView<FLooseMember>		Outcome;					// #NumNames, initialized by Expect()
+	TArrayView<FLooseMember>		Outcome;					// Indexed by member name. Declared members for the final step, otherwise untyped.
 	TArray<FLooseMember>			Mismatches;
 
 	FRoutes*						Routes = nullptr;			// Null unless an outer extracts from or injects into this
 
-	void							Expect(const FLooseSchema* Target);
+	void							Expect();
 	void							Feed(FLooseMemberReader&& SourceMembers);
 	void							Feed(TConstArrayView<FLooseMember> LooseMembers);
 	void							Feed(FStructMember In);
@@ -607,8 +620,8 @@ class FInstanceUpgrader final : public IExtractor
 	FRangeData						Decompose(FLooseType Type, FLooseRange Value, const FEnumDecomposition& Decomp);
 	FEnumIndexData					Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
 	void							Decompose(FLooseType Type, FLooseValue Value, const FVersionUpgrades& Decomp, uint16 DecompIdx, uint8 MatchRemainsFrom);
-	void							Decompose(FLooseType Type, FLooseRange Value, const FVersionUpgrades& Decomp, FItemExtractor& To);
-	FLooseValue						Decompose(FStructMember Input, const FVersionUpgrades& Decomp, IExtractor& To);
+	void							Decompose(FLooseType Type, FLooseRange Value, const FVersionUpgrades& Decomp, FStep MemberStep, FItemExtractor& To);
+	FStructMember					Decompose(FStructMember Input, const FVersionUpgrades& Decomp, FStep MemberStep, IExtractor& To);
 
 	void							Redispatch(FLooseType Type, FLooseValue Remains, uint8 MatchFrom);
 
@@ -624,13 +637,18 @@ class FInstanceUpgrader final : public IExtractor
 	// Inner side of injection
 	void							Inject(uint8 Injector, TConstArrayView<FLooseMember> Members);
 	void							Close(uint8 Injector);
-	bool							Withhold(FMemberMatch Mark, FLooseValue Value);
+	bool							Withhold(FMemberMatch Mark, FLooseType Type, FLooseValue Value);
 	void							Release(uint16 InjectIdx);
 	void							Supply(EMatch By, uint16 OuterIdx);
 	void							Settle(uint8 TargetIdx);
 
 	FInjectorRef					FindInnerInjector(uint16 InjectIdx) const;
 	bool							CantArrive(const FParkedInner& Inner) const;
+	bool							CanSpawn(uint16 DecompIdx) const;
+	FStep							FindMemberStep(FDeclId Id, uint16 Version) const;
+	bool							IsWanted(FLooseType Type, FParameterId Name, uint8 MatchFrom) const;
+	FLooseParameter					FindInput(uint16 OpIdx, uint8 InputIdx) const;
+	void							Strand(uint16 OpIdx, FInputDependencies& Deps);
 	
 	FEnumIndexData					Reorder(FEnumeratorData Input, const TSet<FEnumeratorId>& Order, bool bFlagMode);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
@@ -655,16 +673,13 @@ class FInstanceUpgrader final : public IExtractor
 	template<class T> FString		Print(T Item) const { return Ctx.Debug.Print(Item); }
 	
 public:
-	FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades& Upgrades, uint16 Version);
-	FInstanceUpgrader(FBatchContext& InCtx, const FVersionUpgrades& Upgrades, FInstanceInfo Nfo, IExtractor* Outer);
+	FInstanceUpgrader(FBatchContext& InCtx, FStep InStep, FInstanceInfo Nfo);
+	FInstanceUpgrader(FBatchContext& InCtx, FStep InStep, const FVersionUpgrades& Linked, FInstanceInfo Nfo, IExtractor& Outer);
 	~FInstanceUpgrader();
 	
-	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch);
-	FLooseStruct					Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch);
-	FLooseStruct					Upgrade(FStructMember In);
-	FStructMember					Upgrade(FStructMember In, const FLooseSchema* To);
-
-	void							Reuse(); // Todo: Optimization for upgrading range-of-structs
+	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, EMismatch& OutMismatch);
+	FLooseStruct					Upgrade(FLooseStruct In, EMismatch& OutMismatch);
+	FStructMember					Upgrade(FStructMember In);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -712,7 +727,11 @@ struct FHistory
 	void								Erase(FStructId Id);
 
 private:
+	void								SortCommits();
 	void								CompileStruct(TArrayView<FOpsPtr> AllVersions);
+	void								CheckRenames(const FPendingOps& Pending) const;
+	void								CheckTypes(const FOps& Ops, const FVersionUpgrades& Version) const;
+	void								CheckTypeOrder(FDeclId Id, const FVersionUpgrades& Version) const;
 	const FVersionUpgrades*				FindLinked(FStructId Id, uint16 Version, const FPendingOps& Pending);
 	FLinkPlan							PlanLink(const FPendingOps& Pending, FLooseParameter Member, const FMidDecomposition& Routes, const FOps& Ops, const FVersionUpgrades* Inner, uint16 DecompIdx);
 	void								Link(const FOps& Version, const FPendingOps& Pending);

@@ -363,7 +363,7 @@ void FStructSchemaBuilder::NoteRangeRecursively(ESizeType NumType, TConstArrayVi
 FBuiltStructSchema FStructSchemaBuilder::Build() const
 {
 	FType Type = AllSchemas.GetIds().Resolve(Id);
-	FBuiltStructSchema Out = { Type, Id, ToOptionalStruct(Declaration.Super), /* dense */ true };
+	FBuiltStructSchema Out = { Type, Id, ToOptionalStruct(Declaration.Super), /* dense */ true, Declaration.Version };
 	
 	if (int32 Num = NotedMembers.CountSetBits())
 	{
