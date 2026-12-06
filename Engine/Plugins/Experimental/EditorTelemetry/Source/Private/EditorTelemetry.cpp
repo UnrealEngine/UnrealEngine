@@ -203,7 +203,7 @@ void FEditorTelemetry::RecordEvent_Cooking(const FString& Context, const TArray<
 			const FString& KeyName = (*it).Key;
 
 			// Filter the Cook attributes to the ones we want to send in the summary event
-			if ( KeyName.Find("Cook_Profile_") != INDEX_NONE || KeyName.Find("CookOnTheFlyServer_") != INDEX_NONE || KeyName.Find("Package_") != INDEX_NONE || KeyName.Find("UnversionedProperties_") != INDEX_NONE )
+			if ( KeyName.Find("Cook_Profile_") != INDEX_NONE || KeyName.Find("Cooker_") != INDEX_NONE || KeyName.Find("Package_") != INDEX_NONE || KeyName.Find("UnversionedProperties_") != INDEX_NONE )
 			{
 				SummaryEventAttributes.Emplace((*it).Value);
 			}

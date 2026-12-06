@@ -326,7 +326,7 @@ namespace GameFeatureVersePathMapper
 	}
 
 	/**
-	 * ReferencedSet.txt v1 contract (written by UCookOnTheFlyServer::WriteReferencedSet / JoinCookOutputs):
+	 * ReferencedSet.txt v1 contract (written by UE::Cook::FCookDirector::WriteReferencedSet / JoinCookOutputs):
 	 *   - Line 1: # Version 1 header.
 	 *   - Subsequent lines: one package path per line; comments may begin with `#`; blank lines are ignored.
 	 * FName comparison is case-insensitive, so package names stored in the set match AssetData.PackageName
