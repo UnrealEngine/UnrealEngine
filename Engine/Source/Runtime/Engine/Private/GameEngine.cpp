@@ -134,7 +134,6 @@ static FAutoConsoleVariableRef CVarMinimizedSyncDrawToGPU(
 	TEXT("True means we will wait for GPU idle when minimized. Prevents mem leaks due to CPU issuing draws faster than GPU processes when minimized.")
 );
 
-bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY, int32& WindowMode);
 
 /** Benchmark results to the log */
 static void RunSynthBenchmark(const TArray<FString>& Args)
@@ -361,13 +360,13 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 	{
 		uint32 ResX = 0;
 		uint32 ResY = 0;
-		int32 WinMode = EWindowMode::Windowed;
+		EWindowMode::Type WinMode = EWindowMode::Windowed;
 
-		if (ParseResolution(*ResolutionStr, ResX, ResY, WinMode))
+		if (FSystemResolution::ParseResolution(*ResolutionStr, ResX, ResY, WinMode))
 		{
 			ResolutionX = ResX;
 			ResolutionY = ResY;
-			WindowMode = EWindowMode::ConvertIntToWindowMode(WinMode);
+			WindowMode = WinMode;
 		}
 	}
 	else

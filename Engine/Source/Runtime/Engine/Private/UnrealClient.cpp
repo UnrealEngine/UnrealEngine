@@ -67,170 +67,6 @@ static FAutoConsoleVariableRef CVarShowTimeStampsInStatUnit(
 bool FViewport::bIsGameRenderingEnabled = true;
 int32 FViewport::PresentAndStopMovieDelay = 0;
 
-bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
-{
-	if(InSrcRect == FIntRect(0, 0, 0, 0))
-	{
-		InSrcRect = FIntRect(0, 0, GetSizeXY().X, GetSizeXY().Y);
-	}
-
-	OutImageData.Reset();
-
-	// Read the render target surface data back.	
-	ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(
-		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
-		{
-			FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
-			if (!Texture)
-			{
-				// No target (e.g. NullRHI viewport), OutImageData stays empty and ReadPixels returns false
-				return;
-			}
-
-			// Viewport screenshots read the target before EnqueueEndRenderFrame, while it is still a render target, so the previous state is not known here.
-			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-			RHICmdList.ReadSurfaceData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
-			RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-		});
-	FlushRenderingCommands();
-
-	return OutImageData.Num() > 0;
-}
-
-bool FRenderTarget::ReadPixelsPtr(FColor* OutImageBytes, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
-{
-	TArray<FColor> SurfaceData;
-
-	bool bResult = ReadPixels( SurfaceData, InFlags, InSrcRect);
-	if( bResult )
-	{
-		FMemory::Memcpy( OutImageBytes, &SurfaceData[ 0 ], SurfaceData.Num() * sizeof(FColor) );
-	}
-
-	return bResult;
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FRenderTarget::ReadFloat16Pixels(TArray<FFloat16Color>& OutImageData, ECubeFace CubeFace)
-{
-	return ReadFloat16Pixels(OutImageData, FReadSurfaceDataFlags(RCM_UNorm, CubeFace));
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-bool FRenderTarget::ReadFloat16Pixels(TArray<FFloat16Color>& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
-{
-	// if the RenderTarget is not EXACTLY PF_FloatRGBA , this will check down in the RHI
-	// (eg. PF_FloatRGB will fail)
-	// this check is correct, but you can't use GetShaderResourceTexture() except from render thread (could be a race)
-	//check( GetShaderResourceTexture()->GetDesc().Format == PF_FloatRGBA );
-
-	if (InSrcRect == FIntRect(0, 0, 0, 0))
-	{
-		InSrcRect = FIntRect(0, 0, GetSizeXY().X, GetSizeXY().Y);
-	}
-
-	OutImageData.Reset();
-
-	// Read the render target surface data back.	
-	ENQUEUE_RENDER_COMMAND(ReadSurfaceFloatCommand)(
-		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
-	{
-		FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
-		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
-		RHICmdList.ReadSurfaceFloatData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
-		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-	});
-	FlushRenderingCommands();
-
-	return OutImageData.Num() > 0;
-}
-
-bool FRenderTarget::ReadLinearColorPixels(TArray<FLinearColor> &OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
-{
-	if (InSrcRect == FIntRect(0, 0, 0, 0))
-	{
-		InSrcRect = FIntRect(0, 0, GetSizeXY().X, GetSizeXY().Y);
-	}
-
-	OutImageData.Reset();
-
-	// Read the render target surface data back.	
-	ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(
-		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
-	{
-		FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
-		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
-		RHICmdList.ReadSurfaceData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
-		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-	});
-	FlushRenderingCommands();
-
-	return OutImageData.Num() > 0;
-}
-
-bool FRenderTarget::ReadLinearColorPixelsPtr(FLinearColor* OutImageBytes, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
-{
-	TArray<FLinearColor> SurfaceData;
-
-	bool bResult = ReadLinearColorPixels(SurfaceData, InFlags, InSrcRect);
-	if (bResult)
-	{
-		check(SurfaceData.Num() != 0);
-		FMemory::Memcpy(OutImageBytes, &SurfaceData[0], SurfaceData.Num() * sizeof(FLinearColor));
-	}
-
-	return bResult;
-}
-
-float FRenderTarget::GetDisplayGamma() const
-{
-	return GetEngineDisplayGamma();
-}
-
-float FRenderTarget::GetEngineDisplayGamma() // static
-{
-	// when we say we want a 2.2 gamma, what we actually mean is that we want SRGB conversion in most cases
-
-	if (GEngine == NULL)
-	{
-		return 2.2f;
-	}
-	else
-	{
-		if (FMath::Abs(GEngine->DisplayGamma) <= 0.0f)
-		{
-			UE_LOGF(LogClient, Error, "Invalid DisplayGamma! Resetting to the default of 2.2");
-			GEngine->DisplayGamma = 2.2f;
-		}
-		return GEngine->DisplayGamma;
-	}
-}
-
-const UE::Color::FColorSpace& FRenderTarget::GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
-
-FRenderTarget::FRenderTarget() = default;
-FRenderTarget::~FRenderTarget() = default;
-
-const FTextureRHIRef& FRenderTarget::GetRenderTargetTexture() const
-{
-	return RenderTargetTextureRHI;
-}
-
-FRDGTextureRef FRenderTarget::GetRenderTargetTexture(FRDGBuilder& GraphBuilder) const
-{
-	return RegisterExternalTexture(GraphBuilder, GetRenderTargetTexture(), TEXT("RenderTarget"));
-}
-
-FUnorderedAccessViewRHIRef FRenderTarget::GetRenderTargetUAV() const
-{
-	return FUnorderedAccessViewRHIRef();
-}
-
-const FTextureRHIRef& FRenderTarget::GetShaderResourceTexture() const
-{
-	return GetRenderTargetTexture();
-}
-
 void FScreenshotRequest::RequestScreenshot(bool bInShowUI, const bool bInRestrictToGameViewport)
 {
 	// empty string means we'll later pick the name
@@ -2776,8 +2612,6 @@ ENGINE_API void DrawHDRViewportDebugInfo(const FViewport& InViewport, FCanvas& C
 
 #endif // !UE_BUILD_SHIPPING
 
-extern bool ParseResolution( const TCHAR* InResolution, uint32& OutX, uint32& OutY, int32& WindowMode );
-
 ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName)
 {
 	TArray<FString> Arguments;
@@ -2805,8 +2639,8 @@ ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, u
 
 	if (NumArguments >= 1)
 	{
-		int32 WindowModeDummy;
-		if( !ParseResolution( *Arguments[0], OutXRes, OutYRes, WindowModeDummy ) )
+		EWindowMode::Type WindowModeDummy = EWindowMode::Windowed;
+		if( !FSystemResolution::ParseResolution( *Arguments[0], OutXRes, OutYRes, WindowModeDummy ) )
 		{
 			//If Cmd is valid and it's not a resolution then the input must be a multiplier.
 			float Mult = FCString::Atof(*Arguments[0]);

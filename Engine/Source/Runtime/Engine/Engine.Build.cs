@@ -116,6 +116,7 @@ public class Engine : ModuleRules
 		PublicLinkDependencyModuleNames.AddRange([
 			"EngineCore",
 			"RenderAssets",
+			"RenderCore", // FRenderTarget
 			"RenderScene",
 			"ShaderCompiling",
 		]);
@@ -123,6 +124,8 @@ public class Engine : ModuleRules
 		if (Target.bCompileAgainstApplicationCore)
 		{
 			PublicDependencyModuleNames.Add("ApplicationCore");
+			// Dependents of Engine keep linking FSystemResolution, which moved there
+			PublicLinkDependencyModuleNames.Add("ApplicationCore");
 		}
 
 		if (Target.bCompileIoStoreOnDemand)

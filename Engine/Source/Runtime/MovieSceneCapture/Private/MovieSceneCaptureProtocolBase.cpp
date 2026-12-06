@@ -6,7 +6,7 @@
 #include "Slate/SceneViewport.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformFileManager.h"
-#include "UnrealEngine.h"
+#include "SystemResolution.h"
 #include "ViewportClient.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCaptureProtocolBase)

@@ -518,26 +518,7 @@ static TAutoConsoleVariable<float> CVarForceDynamicResScreenPercentage(
 	ECVF_Default | ECVF_RenderThreadSafe);
 #endif
 
-/** System resolution instance */
-FSystemResolution GSystemResolution;
-
 ENGINE_API int32 GUnbuiltHLODCount = 0;
-
-static FAutoConsoleVariable CVarSystemResolution(
-	TEXT("r.SetRes"),
-	TEXT("1280x720w"),
-	TEXT("Set the display resolution for the current game view. Has no effect in the editor.\n")
-	TEXT("e.g. 1280x720w for windowed\n")
-	TEXT("     1920x1080f for fullscreen\n")
-	TEXT("     1920x1080wf for windowed fullscreen\n")
-);
-
-static FAutoConsoleVariable CVarMonitorIndex(
-	TEXT("r.SetRes.MonitorIndex"),
-	-1,
-	TEXT("Set the monitor to be used by r.SetRes. Has no effect in the editor.\n")
-	TEXT("-1 for legacy behavior")
-);
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarSetOverrideFPS(
@@ -1052,74 +1033,6 @@ void ScalabilityCVarsSinkCallback()
 	}
 }
 
-bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY, int32& OutWindowMode)
-{
-	if(*InResolution)
-	{
-		FString CmdString(InResolution);
-		CmdString = CmdString.TrimStartAndEnd().ToLower();
-
-		//Retrieve the X dimensional value
-		const uint32 X = FMath::Max(FCString::Atof(*CmdString), 0.0f);
-
-		// Determine whether the user has entered a resolution and extract the Y dimension.
-		FString YString;
-
-		// Find separator between values (Example of expected format: 1280x768)
-		const TCHAR* YValue = NULL;
-		if(FCString::Strchr(*CmdString,'x'))
-		{
-			YValue = const_cast<TCHAR*> (FCString::Strchr(*CmdString,'x')+1);
-			YString = YValue;
-			// Remove any whitespace from the end of the string
-			YString = YString.TrimStartAndEnd();
-		}
-
-		// If the Y dimensional value exists then setup to use the specified resolution.
-		uint32 Y = 0;
-		if ( YValue && YString.Len() > 0 )
-		{
-			// See if there is a fullscreen flag on the end
-			FString FullScreenChar = YString.Mid(YString.Len() - 1);
-			FString WindowFullScreenChars = YString.Mid(YString.Len() - 2);
-			int32 WindowMode = OutWindowMode;
-			if (!FullScreenChar.IsNumeric())
-			{
-				int StringTripLen = 0;
-
-				if (WindowFullScreenChars == TEXT("wf"))
-				{
-					WindowMode = EWindowMode::WindowedFullscreen;
-					StringTripLen = 2;
-				}
-				else if (FullScreenChar == TEXT("f"))
-				{
-					WindowMode = EWindowMode::Fullscreen;
-					StringTripLen = 1;
-				}
-				else if (FullScreenChar == TEXT("w"))
-				{
-					WindowMode = EWindowMode::Windowed;
-					StringTripLen = 1;
-				}
-
-				YString.LeftInline(YString.Len() - StringTripLen, EAllowShrinking::No);
-				YString.TrimStartAndEndInline();
-			}
-
-			if (YString.IsNumeric())
-			{
-				Y = FMath::Max(FCString::Atof(YValue), 0.0f);
-				OutX = X;
-				OutY = Y;
-				OutWindowMode = WindowMode;
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 void ENGINE_API HDRSettingChangedSinkCallback()
 {
 	static const auto CVarHDROutputEnabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.EnableHDROutput"));
@@ -1204,16 +1117,12 @@ void SystemResolutionSinkCallback()
 		return;
 	}
 
-	const FString ResString = CVarSystemResolution->GetString();
-
 	uint32 ResX, ResY;
-	int32 WindowModeInt = GSystemResolution.WindowMode;
+	EWindowMode::Type WindowMode = GSystemResolution.WindowMode;
+	int32 MonitorIndex = -1;
 
-	if (ParseResolution(*ResString, ResX, ResY, WindowModeInt))
+	if (FSystemResolution::GetRequestedResolution(ResX, ResY, WindowMode, MonitorIndex))
 	{
-		EWindowMode::Type WindowMode = EWindowMode::ConvertIntToWindowMode(WindowModeInt);
-		const int32 MonitorIndex = CVarMonitorIndex->GetInt();
-
 		if( GSystemResolution.ResX != ResX ||
 			GSystemResolution.ResY != ResY ||
 			GSystemResolution.WindowMode != WindowMode ||
@@ -2675,6 +2584,8 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 		DisplayGamma = 1.0f;
 	}
 
+	FRenderTarget::SetDefaultDisplayGammaSource(&DisplayGamma);
+
 #if WITH_EDITOR
 	FModuleManager::Get().LoadModule("WorldPartitionEditor");
 #endif
@@ -2899,6 +2810,7 @@ void UEngine::PreExit()
 	UTextRenderComponent::ShutdownMIDCache();
 
 	ShutdownRenderingCVarsCaching();
+	FRenderTarget::SetDefaultDisplayGammaSource(nullptr);
 	const bool bIsEngineShutdown = true;
 	FEngineAnalytics::Shutdown(bIsEngineShutdown);
 
@@ -19252,47 +19164,6 @@ bool AllowHighQualityLightmaps(const FStaticFeatureLevel FeatureLevel)
 		&& (FeatureLevel > ERHIFeatureLevel::ES3_1)
 		&& (CVarAllowHighQualityLightMaps.GetValueOnAnyThread() != 0)
 		&& !IsMobilePlatform(GShaderPlatformForFeatureLevel[FeatureLevel]);
-}
-
-void FSystemResolution::SetMonitorIndex(int32 MonitorIndex)
-{
-	CVarMonitorIndex->Set(MonitorIndex);
-}
-
-// Helper function for changing system resolution via the r.setres console command
-void FSystemResolution::RequestResolutionChange(int32 InResX, int32 InResY, EWindowMode::Type InWindowMode)
-{
-	if (FPlatformMisc::FullscreenSameAsWindowedFullscreen() && (InWindowMode == EWindowMode::Fullscreen))
-	{
-		InWindowMode = EWindowMode::WindowedFullscreen;
-	}
-
-	FString WindowModeSuffix;
-	switch (InWindowMode)
-	{
-	case EWindowMode::Windowed:
-	{
-		WindowModeSuffix = TEXT("w");
-	} break;
-	case EWindowMode::WindowedFullscreen:
-	{
-		WindowModeSuffix = TEXT("wf");
-	} break;
-	case EWindowMode::Fullscreen:
-	{
-		WindowModeSuffix = TEXT("f");
-	} break;
-	}
-
-	FString NewValue = FString::Printf(TEXT("%dx%d%s"), InResX, InResY, *WindowModeSuffix);
-	CVarSystemResolution->SetWithCurrentPriority(*NewValue);
-}
-
-void FSystemResolution::ForceRefresh()
-{
-	SetMonitorIndex(MonitorIndex);
-	RequestResolutionChange(ResX, ResY, WindowMode);
-	bForceRefresh = true;
 }
 
 //////////////////////////////////////////////////////////////////////////
