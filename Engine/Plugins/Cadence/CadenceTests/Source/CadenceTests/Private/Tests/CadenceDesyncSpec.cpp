@@ -3,6 +3,8 @@
 #include "CadenceTestPawn.h"
 #include "CadenceTestWorlds.h"
 
+#include "Cadence/CadenceInputSubsystem.h"
+#include "Cadence/CadenceNetInput.h"
 #include "Cadence/CadenceReports.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
@@ -217,6 +219,31 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 		return FCString::Strcmp(Pacing.BlockMode, TEXT("2")) == 0;
 	}
 
+	/** The press-after-hitch scenario: frames between the hitch frame and the press, and frames the stick is then held. */
+	static constexpr int32 FramesPastHitch = 3;
+	static constexpr int32 HeldFramesAfterHitch = 30;
+
+	/** The tap-in-hitch scenario: frames the stick is held, then rested, before the tap, so the server has applied frames of the player's input. */
+	static constexpr int32 FramesOfEarlierInput = 10;
+
+	/** The cases that land an entry on the server themselves: steps late inside and past cadence.Input.MaxHeldForwardFrames (8), and frames that outlast a level held forward that long (a step is two Fixed frames). */
+	static constexpr int32 LateStepsInsideBound = 3;
+	/** A client hitch frame longer than the one second of input history the worlds run with. */
+	static constexpr float LongHitchSeconds = 1.5f;
+	static constexpr int32 LateStepsPastBound = 12;
+	static constexpr int32 FramesPastHoldForward = 24;
+	/** Frames in a row the server may fire no event of a stick that is held, after a client hitch. */
+	static constexpr int32 MaxIdleFramesAfterHitch = 12;
+	/** Frames enough for the server to run more steps than its input rings hold. */
+	static constexpr int32 FramesPastInputHistory = 150;
+	static const TPair<const TCHAR*, const TCHAR*> HoldForwardBoundCVars[] = { { TEXT("cadence.Input.MaxHeldForwardFrames"), TEXT("8") } };
+
+	/** The stick level of the press that follows the late release, apart from the full stick held before it. */
+	static constexpr double RepressedStick = 0.5;
+
+	/** How far a stopped pawn may still move, and the two sides stand apart, in cm. */
+	static constexpr double StoppedCm = 1.0;
+
 	/** One ceilings row of the pacing scenarios, keyed by scenario, pacing and frame mode. */
 	struct FPacingCeilingsRow
 	{
@@ -230,7 +257,10 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 	static const FPacingCeilingsRow PacingCeilingsRows[] = {
 		{ TEXT("ConstantSlow"), TEXT("Blocking"), TEXT("ConstantSlow"), { 0.05, 107.96, 0.05, 149.91 } },
 		{ TEXT("ConstantSlow"), TEXT("DoNoBlock3"), TEXT("ConstantSlow"), { 0.05, 180.05, 0.05, 180.07 } },
-		{ TEXT("HitchRelease"), TEXT("Default"), TEXT("HitchClient"), { 0.06, 0.11, 371.09, 0.05 } },
+		{ TEXT("HitchRelease"), TEXT("Blocking"), TEXT("HitchClient"), { 0.11, 0.10, 370.98, 0.05 } },
+		{ TEXT("HitchRelease"), TEXT("Default"), TEXT("HitchClient"), { 0.11, 0.10, 370.98, 0.05 } },
+		{ TEXT("HitchRelease"), TEXT("DoNoBlock3"), TEXT("HitchClient"), { 0.11, 0.10, 190.53, 0.05 } },
+		{ TEXT("HitchRelease"), TEXT("DoNoBlock6"), TEXT("HitchClient"), { 0.11, 0.10, 190.98, 0.05 } },
 		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("Fixed"), { 0.18, 0.05, 0.05, 0.05 } },
 		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchClient"), { 0.06, 0.11, 0.18, 0.05 } },
 		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchServer"), { 0.06, 0.11, 0.05, 0.05 } },
@@ -497,6 +527,8 @@ BEGIN_DEFINE_SPEC(FCadenceDesyncSpec, "Cadence.Tests.VariableFrame.Desync", EAut
 	UEnhancedInputLocalPlayerSubsystem* ClientInput = nullptr;
 	/** The stick the client injects before every frame; zero injects nothing, which releases the action. */
 	FVector2D Stick = FVector2D::ZeroVector;
+	/** The button is pressed for the next Run frame only: a tap. */
+	bool bButtonTap = false;
 	FString ScenarioName;
 	FString VariantName;
 	FString ModeLabel;
@@ -509,6 +541,15 @@ BEGIN_DEFINE_SPEC(FCadenceDesyncSpec, "Cadence.Tests.VariableFrame.Desync", EAut
 	/** Cvars, worlds, Cadence engaged and a pawn possessed and enrolled on both sides; false (with an error) if any fails. */
 	/** Judges a phase's head correction against its ceiling, or only reports it in a matrix run. */
 	void Judge(const TCHAR* What, double HeadCm, double CeilingCm);
+
+	/** Tests that the stick is released on both sides, that the server pawn has not moved since ServerXAtStop and that the owner stands where it does. */
+	void JudgeStopped(double ServerXAtStop);
+
+	/** Server: lands an entry of the client's stamped Frame as its input message would, so a case chooses exactly how late the entry is. */
+	void ArriveOnServer(const UInputAction* Action, uint64 Frame, ETriggerEvent Events, const FVector& Value);
+
+	/** The physics step the server is at. */
+	uint64 ServerStep() const;
 
 	bool SetUpScenario(const TCHAR* Scenario, const UE::Cadence::Tests::Private::DesyncSpec::FCVarSet& Variant, UE::Cadence::Tests::FFrameTimes::EMode Mode, const FCadenceTestPawnParams& Params, TConstArrayView<TPair<const TCHAR*, const TCHAR*>> ExtraCVars = {});
 
@@ -542,6 +583,7 @@ bool FCadenceDesyncSpec::SetUpScenario(const TCHAR* Scenario, const UE::Cadence:
 	PawnParams.bPushOpaque = Variant.bPushOpaque;
 	ACadenceTestPawn::NextParams = PawnParams;
 	Stick = FVector2D::ZeroVector;
+	bButtonTap = false;
 	Timeline.Reset();
 	NumDumps = 0;
 
@@ -620,6 +662,11 @@ void FCadenceDesyncSpec::Run(int32 NumFrames)
 		if (ClientInput != nullptr && !Stick.IsNearlyZero())
 		{
 			ClientInput->InjectInputForAction(ACadenceTestPawn::GetMoveAction(), FInputActionValue(Stick), TArray<UInputModifier*>(), TArray<UInputTrigger*>());
+		}
+		if (ClientInput != nullptr && bButtonTap)
+		{
+			ClientInput->InjectInputForAction(ACadenceTestPawn::GetButtonAction(), FInputActionValue(true), TArray<UInputModifier*>(), TArray<UInputTrigger*>());
+			bButtonTap = false;
 		}
 		Fixture.Tick(1);
 
@@ -734,6 +781,41 @@ void FCadenceDesyncSpec::Judge(const TCHAR* What, double HeadCm, double CeilingC
 		return;
 	}
 	TestTrue(FString::Printf(TEXT("%s is corrected by under %.2f cm (%.3f)"), What, CeilingCm, HeadCm), HeadCm < CeilingCm);
+}
+
+void FCadenceDesyncSpec::ArriveOnServer(const UInputAction* Action, uint64 Frame, ETriggerEvent Events, const FVector& Value)
+{
+	FCadenceNetInputEntry Entry;
+	Entry.Frame = static_cast<uint32>(Frame);
+	Entry.ValueType = static_cast<uint8>(Action->ValueType);
+	Entry.Value = Value;
+	Entry.TriggerEventMask = static_cast<uint8>(Events);
+	UCadenceInputSubsystem::IngestReplicatedServerInput(Fixture.TestWorld->GetServerPlayerControllerOfClient(Fixture.ClientId), Action, Frame, Entry);
+}
+
+uint64 FCadenceDesyncSpec::ServerStep() const
+{
+	return UCadenceSubsystem::GetCadenceServerFrameNumber(Fixture.ServerContext.World);
+}
+
+void FCadenceDesyncSpec::JudgeStopped(double ServerXAtStop)
+{
+	using namespace UE::Cadence::Tests::Private::DesyncSpec;
+	if (!ServerPawn.IsValid() || !ClientPawn.IsValid())
+	{
+		AddError(TEXT("A pawn went away before it could be judged as stopped"));
+		return;
+	}
+	const double ServerX = ServerPawn->GetActorLocation().X;
+	const double ClientX = ClientPawn->GetActorLocation().X;
+	const double ServerMovedCm = FMath::Abs(ServerX - ServerXAtStop);
+	const double ApartCm = FMath::Abs(ClientX - ServerX);
+	AddInfo(FString::Printf(TEXT("STOPPED|scenario=%s|variant=%s|mode=%s|phase=%s|serverMoved=%.3f|apart=%.3f|serverStick=%.2f|clientStick=%.2f"),
+		*ScenarioName, *VariantName, *ModeLabel, *PhaseLabel, ServerMovedCm, ApartCm, ServerPawn->HeldInput.X, ClientPawn->HeldInput.X));
+	TestTrue(FString::Printf(TEXT("the server's stick is released (%.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.IsNearlyZero());
+	TestTrue(FString::Printf(TEXT("the owner's stick is released (%.2f)"), ClientPawn->HeldInput.X), ClientPawn->HeldInput.IsNearlyZero());
+	TestTrue(FString::Printf(TEXT("the server pawn stood still once the stick was released (moved %.1f cm)"), ServerMovedCm), ServerMovedCm < StoppedCm);
+	TestTrue(FString::Printf(TEXT("the owner stands where the server stopped (%.1f cm apart)"), ApartCm), ApartCm < StoppedCm);
 }
 
 void FCadenceDesyncSpec::Define()
@@ -1029,51 +1111,694 @@ void FCadenceDesyncSpec::Define()
 			});
 		}
 
-		/**
-		 * A release inside a client hitch frame: the client sends the frame's input after the frame, so the release reaches the server a hitch late,
-		 * past the hold-forward bound (cadence.Input.ReplicationWindow), and the server drops the edge and holds the stick; the owner is corrected
-		 * by the server's travel during the hitch and then follows the held level. The row is the cost of that today, judged so it cannot grow.
-		 */
-		It(TEXT("a release inside a client hitch frame: the server drops the late edge past the send window and holds the stick, the owner follows (HitchClient)"), [this]()
+		/** A release inside a client hitch frame reaches the server a hitch late and must still end the stick there; a null pacing is the engine's own p.AsyncPhysicsBlockMode 0. */
+		const auto DefineReleaseInHitch = [this](const FPacing* Pacing)
+		{
+			const FString TestName = (Pacing != nullptr)
+				? FString::Printf(TEXT("a release inside a client hitch frame stops the pawn on the server and on the owner (%s pacing, HitchClient)"), Pacing->Name)
+				: FString(TEXT("a release inside a client hitch frame stops the pawn on the server and on the owner (HitchClient)"));
+			It(*TestName, [this, Pacing]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				TArray<TPair<const TCHAR*, const TCHAR*>> PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), TEXT("0") } };
+				if (Pacing != nullptr)
+				{
+					PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing->BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing->MaxSteps } };
+				}
+				if (!SetUpScenario(TEXT("HitchRelease"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params, PacingCVars))
+				{
+					return;
+				}
+				if (Pacing != nullptr)
+				{
+					VariantName = Pacing->Name;
+				}
+				Run(30);
+				BeginPhase(TEXT("press"));
+				Stick = FVector2D(1.0, 0.0);
+				Run(30);
+				Report(30);
+
+				/** The next hitch frame takes the release: the steady phase runs to the frame before it. */
+				BeginPhase(TEXT("steady"));
+				int32 SteadyFrames = 0;
+				while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && SteadyFrames < FFrameTimes::HitchEveryFrames)
+				{
+					Run(1);
+					++SteadyFrames;
+				}
+				const double SteadyHead = Report(SteadyFrames);
+				TestTrue(TEXT("the client resimulated frames while the stick was held"), Probe.NumReplayedFrames() > 0);
+				TestEqual(TEXT("the next frame is the client's hitch frame"), Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames, FFrameTimes::HitchEveryFrames - 1);
+				TestTrue(TEXT("the server holds the stick before the release"), ServerPawn.IsValid() && ServerPawn->HeldInput.X > 0.5);
+
+				BeginPhase(TEXT("release"));
+				Stick = FVector2D::ZeroVector;
+				Run(30);
+				const double ReleaseHead = Report(30);
+				TestTrue(TEXT("the release in the hitch frame was resimulated"), Probe.NumReplayedFrames() > 0);
+				if (Pacing != nullptr && IsCappedPacing(*Pacing))
+				{
+					const FDriverCounters ClientRelease = CountersDelta(false);
+					TestTrue(FString::Printf(TEXT("the hitch frame dropped client steps (%llu)"), static_cast<unsigned long long>(ClientRelease.DroppedSteps)), ClientRelease.DroppedSteps > 0);
+				}
+				if (!ServerPawn.IsValid() || !ClientPawn.IsValid())
+				{
+					AddError(TEXT("A pawn went away during the release"));
+					return;
+				}
+				TestTrue(FString::Printf(TEXT("the server ended the stick within 30 frames of the release (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.IsNearlyZero());
+				const double ServerXAfterRelease = ServerPawn->GetActorLocation().X;
+
+				BeginPhase(TEXT("tail"));
+				Run(90);
+				const double TailHead = Report(90);
+				JudgeStopped(ServerXAfterRelease);
+
+				const FHeadCeilings Ceilings = PacingCeilingsFor(TEXT("HitchRelease"), (Pacing != nullptr) ? Pacing->Name : TEXT("Default"), FFrameTimes::EMode::HitchClient);
+				Judge(TEXT("Steady motion"), SteadyHead, Ceilings.Steady);
+				Judge(TEXT("The release in the hitch frame"), ReleaseHead, Ceilings.Release);
+				Judge(TEXT("The tail"), TailHead, Ceilings.Tail);
+			});
+		};
+		DefineReleaseInHitch(nullptr);
+		for (const FPacing& Pacing : GetPacings())
+		{
+			DefineReleaseInHitch(&Pacing);
+		}
+
+		It(TEXT("a stick held through a client hitch keeps firing on the server after the hitch (HitchClient)"), [this]()
 		{
 			FCadenceTestPawnParams Params;
 			Params.Model = ECadenceTestPawnModel::Linear;
-			if (!SetUpScenario(TEXT("HitchRelease"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params))
+			const TPair<const TCHAR*, const TCHAR*> PacingCVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), TEXT("0") } };
+			if (!SetUpScenario(TEXT("HeldThroughHitch"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params, PacingCVars))
 			{
 				return;
 			}
 			Run(30);
-			BeginPhase(TEXT("press"));
 			Stick = FVector2D(1.0, 0.0);
-			Run(30);
-			Report(30);
-
-			/** The next hitch frame takes the release: the steady phase runs to the frame before it. */
-			BeginPhase(TEXT("steady"));
+			Run(10);
+			/** Frames in a row in which the server fired no stick event, and how many frames had none: once over the steady frames before the hitch, once over the frames after it. */
+			const auto CountIdleFrames = [this](int32 NumFrames, int32& OutLongestRun)
+			{
+				int32 NumIdle = 0;
+				int32 IdleRun = 0;
+				OutLongestRun = 0;
+				for (int32 Frame = 0; Frame < NumFrames && ServerPawn.IsValid(); ++Frame)
+				{
+					const int32 Before = ServerPawn->NumInputEvents;
+					Run(1);
+					const bool bIdle = ServerPawn.IsValid() && ServerPawn->NumInputEvents == Before;
+					IdleRun = bIdle ? IdleRun + 1 : 0;
+					NumIdle += bIdle ? 1 : 0;
+					OutLongestRun = FMath::Max(OutLongestRun, IdleRun);
+				}
+				return NumIdle;
+			};
 			int32 SteadyFrames = 0;
-			while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && SteadyFrames < FFrameTimes::HitchEveryFrames)
+			while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 41 && SteadyFrames < 2 * FFrameTimes::HitchEveryFrames)
 			{
 				Run(1);
 				++SteadyFrames;
 			}
-			const double SteadyHead = Report(SteadyFrames);
-			TestTrue(TEXT("the client resimulated frames while the stick was held"), Probe.NumReplayedFrames() > 0);
+			int32 SteadyLongest = 0;
+			const int32 SteadyIdle = CountIdleFrames(40, SteadyLongest);
 			TestEqual(TEXT("the next frame is the client's hitch frame"), Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames, FFrameTimes::HitchEveryFrames - 1);
+			Run(1);
+			int32 AfterLongest = 0;
+			const int32 AfterIdle = CountIdleFrames(80, AfterLongest);
+			AddInfo(FString::Printf(TEXT("HELDHITCH|steadyIdle=%d of 40|steadyLongestRun=%d|afterIdle=%d of 80|afterLongestRun=%d"), SteadyIdle, SteadyLongest, AfterIdle, AfterLongest));
+			/** The hitch costs the held stick a few frames once (7 measured); a level that lapses at the hold-forward bound and comes back, over and over, would show runs about twice that. */
+			TestTrue(FString::Printf(TEXT("the server never went %d frames in a row without the held stick after the hitch (longest %d)"), MaxIdleFramesAfterHitch, AfterLongest), AfterLongest < MaxIdleFramesAfterHitch);
+		});
 
-			BeginPhase(TEXT("release"));
-			Stick = FVector2D::ZeroVector;
+		It(TEXT("a release inside a client hitch longer than the input history stops the pawn on the server and on the owner (HitchClient)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			const TPair<const TCHAR*, const TCHAR*> PacingCVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), TEXT("0") } };
+			if (!SetUpScenario(TEXT("LongHitchRelease"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params, PacingCVars))
+			{
+				return;
+			}
 			Run(30);
-			const double ReleaseHead = Report(30);
-			TestTrue(TEXT("the release in the hitch frame was resimulated"), Probe.NumReplayedFrames() > 0);
+			Stick = FVector2D(1.0, 0.0);
+			int32 HeldFrames = 0;
+			while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && HeldFrames < 2 * FFrameTimes::HitchEveryFrames)
+			{
+				Run(1);
+				++HeldFrames;
+			}
+			TestEqual(TEXT("the next frame is the client's hitch frame"), Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames, FFrameTimes::HitchEveryFrames - 1);
+			TestTrue(TEXT("the server holds the stick before the release"), ServerPawn.IsValid() && ServerPawn->HeldInput.X > 0.5);
 
-			BeginPhase(TEXT("tail"));
+			/** One client frame of a second and a half, in which the server runs past its whole input history: the release of that frame is stamped for a step older than any ring holds. */
+			Stick = FVector2D::ZeroVector;
+			{
+				TGuardValue<float> LongHitch(FFrameTimes::HitchOverrideSeconds, LongHitchSeconds);
+				Run(1);
+			}
+			Run(60);
+			if (!ServerPawn.IsValid() || !ClientPawn.IsValid())
+			{
+				AddError(TEXT("A pawn went away during the release"));
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the server ended the stick within 60 frames of the release (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.IsNearlyZero());
+			const double ServerXAfterRelease = ServerPawn->GetActorLocation().X;
 			Run(90);
-			const double TailHead = Report(90);
+			JudgeStopped(ServerXAfterRelease);
+		});
 
-			const FHeadCeilings Ceilings = PacingCeilingsFor(TEXT("HitchRelease"), TEXT("Default"), FFrameTimes::EMode::HitchClient);
-			Judge(TEXT("Steady motion"), SteadyHead, Ceilings.Steady);
-			Judge(TEXT("The release in the hitch frame"), ReleaseHead, Ceilings.Release);
-			Judge(TEXT("The tail"), TailHead, Ceilings.Tail);
+		/** A stick pressed just after a client hitch: under a capped pacing the hitch left the client steps behind, so its input reaches the server late and must still move the pawn there. */
+		const auto DefinePressAfterHitch = [this](const FPacing* Pacing)
+		{
+			const FString TestName = (Pacing != nullptr)
+				? FString::Printf(TEXT("a stick pressed after a client hitch moves the pawn on the server and its release stops it (%s pacing, HitchClient)"), Pacing->Name)
+				: FString(TEXT("a stick pressed after a client hitch moves the pawn on the server and its release stops it (HitchClient)"));
+			It(*TestName, [this, Pacing]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				TArray<TPair<const TCHAR*, const TCHAR*>> PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), TEXT("0") } };
+				if (Pacing != nullptr)
+				{
+					PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing->BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing->MaxSteps } };
+				}
+				if (!SetUpScenario(TEXT("HitchPress"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params, PacingCVars))
+				{
+					return;
+				}
+				if (Pacing != nullptr)
+				{
+					VariantName = Pacing->Name;
+				}
+				Run(30);
+
+				/** Idle through the client's next hitch frame and a few frames past it. */
+				BeginPhase(TEXT("hitch"));
+				int32 IdleFrames = 0;
+				while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && IdleFrames < FFrameTimes::HitchEveryFrames)
+				{
+					Run(1);
+					++IdleFrames;
+				}
+				Run(1 + FramesPastHitch);
+				Report(IdleFrames + 1 + FramesPastHitch);
+				ReportPacing();
+				if (!ServerPawn.IsValid() || !ClientPawn.IsValid())
+				{
+					AddError(TEXT("A pawn went away during the hitch"));
+					return;
+				}
+				const double ServerXBeforePress = ServerPawn->GetActorLocation().X;
+				const double ClientXBeforePress = ClientPawn->GetActorLocation().X;
+
+				BeginPhase(TEXT("press"));
+				Stick = FVector2D(1.0, 0.0);
+				Run(HeldFramesAfterHitch);
+				Report(HeldFramesAfterHitch);
+				ReportPacing();
+				const double ServerTravelCm = ServerPawn->GetActorLocation().X - ServerXBeforePress;
+				const double ClientTravelCm = ClientPawn->GetActorLocation().X - ClientXBeforePress;
+				TestTrue(FString::Printf(TEXT("the server pawn moved while the stick was held (%.1f cm, the owner %.1f cm)"), ServerTravelCm, ClientTravelCm), ServerTravelCm > 0.5 * Params.MaxSpeed * HeldFramesAfterHitch * FFrameTimes::MinSeconds);
+
+				BeginPhase(TEXT("release"));
+				Stick = FVector2D::ZeroVector;
+				Run(30);
+				Report(30);
+				TestTrue(FString::Printf(TEXT("the server ended the stick within 30 frames of the release (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.IsNearlyZero());
+				const double ServerXAfterRelease = ServerPawn->GetActorLocation().X;
+
+				BeginPhase(TEXT("tail"));
+				Run(60);
+				Report(60);
+				JudgeStopped(ServerXAfterRelease);
+			});
+		};
+		DefinePressAfterHitch(nullptr);
+		for (const FPacing& Pacing : GetPacings())
+		{
+			DefinePressAfterHitch(&Pacing);
+		}
+
+		/** A button tapped inside a client hitch frame: its press reaches the server a hitch late and must still fire there, as a jump would; as the player's first input the server has applied no frame of theirs to be late against. */
+		const auto DefineTapInHitch = [this](const FPacing* Pacing, bool bFirstInput)
+		{
+			const TCHAR* What = bFirstInput ? TEXT("a button tapped inside a client hitch frame as the player's first input is pressed on the server") : TEXT("a button tapped inside a client hitch frame is pressed on the server");
+			const FString TestName = (Pacing != nullptr) ? FString::Printf(TEXT("%s (%s pacing, HitchClient)"), What, Pacing->Name) : FString::Printf(TEXT("%s (HitchClient)"), What);
+			It(*TestName, [this, Pacing, bFirstInput]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				TArray<TPair<const TCHAR*, const TCHAR*>> PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), TEXT("0") } };
+				if (Pacing != nullptr)
+				{
+					PacingCVars = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing->BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing->MaxSteps } };
+				}
+				if (!SetUpScenario(TEXT("HitchTap"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params, PacingCVars))
+				{
+					return;
+				}
+				if (Pacing != nullptr)
+				{
+					VariantName = Pacing->Name;
+				}
+				Run(30);
+				if (!bFirstInput)
+				{
+					Stick = FVector2D(1.0, 0.0);
+					Run(FramesOfEarlierInput);
+					Stick = FVector2D::ZeroVector;
+					Run(FramesOfEarlierInput);
+				}
+
+				BeginPhase(TEXT("idle"));
+				int32 IdleFrames = 0;
+				while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && IdleFrames < FFrameTimes::HitchEveryFrames)
+				{
+					Run(1);
+					++IdleFrames;
+				}
+				Report(IdleFrames);
+				if (!ServerPawn.IsValid() || !ClientPawn.IsValid())
+				{
+					AddError(TEXT("A pawn went away before the tap"));
+					return;
+				}
+				TestEqual(TEXT("the next frame is the client's hitch frame"), Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames, FFrameTimes::HitchEveryFrames - 1);
+				/** What the case is named for: the server has, or has not, applied input of this player before the tap. */
+				TestEqual(TEXT("whether the server applied stick input of the player before the tap"), ServerPawn->NumInputEvents > 0, !bFirstInput);
+				const int32 ServerPressesBefore = ServerPawn->NumButtonEvents;
+				const int32 ServerStartsBefore = ServerPawn->NumButtonStarts;
+				const int32 ServerEndsBefore = ServerPawn->NumButtonEnds;
+				const int32 ClientPressesBefore = ClientPawn->NumButtonEvents;
+
+				BeginPhase(TEXT("tap"));
+				bButtonTap = true;
+				Run(30);
+				Report(30);
+				const int32 ServerPresses = ServerPawn->NumButtonEvents - ServerPressesBefore;
+				const int32 ClientPresses = ClientPawn->NumButtonEvents - ClientPressesBefore;
+				TestTrue(FString::Printf(TEXT("the owner pressed the button in the hitch frame (%d press event(s))"), ClientPresses), ClientPresses > 0);
+				/** The level fires once a server step while it is held, so only the edges are counted exactly. */
+				TestTrue(FString::Printf(TEXT("the server pressed the button within 30 frames of the tap (%d press event(s))"), ServerPresses), ServerPresses > 0);
+				TestEqual(TEXT("presses started on the server by the one tap"), ServerPawn->NumButtonStarts - ServerStartsBefore, 1);
+				TestEqual(TEXT("releases on the server by the one tap"), ServerPawn->NumButtonEnds - ServerEndsBefore, 1);
+			});
+		};
+		DefineTapInHitch(nullptr, /*bFirstInput*/ false);
+		DefineTapInHitch(nullptr, /*bFirstInput*/ true);
+		for (const FPacing& Pacing : GetPacings())
+		{
+			DefineTapInHitch(&Pacing, /*bFirstInput*/ false);
+			DefineTapInHitch(&Pacing, /*bFirstInput*/ true);
+		}
+
+		/** Entries landed on the server under a chosen stamp: how late input is applied, judged by exact event counts with the re-sends a client makes. */
+		const auto DefineLateTapOnServer = [this](int32 LateSteps, bool bFirstInput, bool bResendsInsideBound)
+		{
+			It(*FString::Printf(TEXT("a button tap that reaches the server %d steps late%s fires one press and one release there, %s (Fixed)"), LateSteps, bFirstInput ? TEXT(" as the player's first input") : TEXT(""), bResendsInsideBound ? TEXT("re-sent or not") : TEXT("re-sent only past the hold-forward bound")), [this, LateSteps, bFirstInput, bResendsInsideBound]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				if (!SetUpScenario(TEXT("LateTap"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+				{
+					return;
+				}
+				Run(30);
+				if (!bFirstInput)
+				{
+					Stick = FVector2D(1.0, 0.0);
+					Run(FramesOfEarlierInput);
+					Stick = FVector2D::ZeroVector;
+					Run(FramesOfEarlierInput);
+				}
+				if (!ServerPawn.IsValid())
+				{
+					AddError(TEXT("The server pawn went away before the tap"));
+					return;
+				}
+				TestEqual(TEXT("whether the server applied stick input of the player before the tap"), ServerPawn->NumInputEvents > 0, !bFirstInput);
+				const int32 StartsBefore = ServerPawn->NumButtonStarts;
+				const int32 PressesBefore = ServerPawn->NumButtonEvents;
+				const int32 EndsBefore = ServerPawn->NumButtonEnds;
+
+				const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+				const ETriggerEvent Tap = ETriggerEvent::Started | ETriggerEvent::Triggered | ETriggerEvent::Completed;
+				const uint64 Stamp = ServerStep() - static_cast<uint64>(LateSteps);
+				ArriveOnServer(Button, Stamp, Tap, FVector(1.0, 0.0, 0.0));
+				Run(4);
+				TestEqual(TEXT("presses started on the server once the tap arrived"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+				TestEqual(TEXT("releases on the server once the tap arrived"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+
+				/** A client sends its recent frames again with every send: the same entry twice more, then past the hold-forward bound. */
+				if (bResendsInsideBound)
+				{
+					ArriveOnServer(Button, Stamp, Tap, FVector(1.0, 0.0, 0.0));
+					Run(2);
+					ArriveOnServer(Button, Stamp, Tap, FVector(1.0, 0.0, 0.0));
+				}
+				Run(FramesPastHoldForward);
+				/** And once more now that the stamp is past the bound whatever it was at first: an entry whose edges were carried must not be taken for new. */
+				ArriveOnServer(Button, Stamp, Tap, FVector(1.0, 0.0, 0.0));
+				Run(FramesPastHoldForward);
+				TestEqual(TEXT("presses started on the server after the re-sends"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+				TestEqual(TEXT("releases on the server after the re-sends"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+				/** Past the hold-forward bound the tap is applied whole, level included; inside it only its edges are carried, as before this case existed. */
+				const int32 Presses = ServerPawn->NumButtonEvents - PressesBefore;
+				AddInfo(FString::Printf(TEXT("LATETAP|lateSteps=%d|firstInput=%d|levelEvents=%d"), LateSteps, bFirstInput ? 1 : 0, Presses));
+				if (LateSteps > LateStepsInsideBound)
+				{
+					TestEqual(TEXT("level events of the tap on the server, re-sends included"), Presses, 1);
+				}
+				/** A re-send taken for new input lands as a held level and fires on every step it is held for. */
+				TestTrue(TEXT("the tap fires no more level events on the server than its one frame, re-sends included"), Presses <= 1);
+			});
+		};
+		for (const int32 LateSteps : { LateStepsInsideBound, LateStepsPastBound })
+		{
+			DefineLateTapOnServer(LateSteps, /*bFirstInput*/ false, /*bResendsInsideBound*/ true);
+			DefineLateTapOnServer(LateSteps, /*bFirstInput*/ true, /*bResendsInsideBound*/ true);
+		}
+		/** The button's first entry makes its ring inside the bound: the re-send that comes only once the stamp is past the bound must still be known. */
+		DefineLateTapOnServer(LateStepsInsideBound, /*bFirstInput*/ false, /*bResendsInsideBound*/ false);
+		DefineLateTapOnServer(LateStepsInsideBound, /*bFirstInput*/ true, /*bResendsInsideBound*/ false);
+
+		It(TEXT("a late button press whose release joins its stamp with the next send fires no second level event on the server (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("LateSplitTap"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(30);
+			if (!ServerPawn.IsValid())
+			{
+				AddError(TEXT("The server pawn went away before the tap"));
+				return;
+			}
+			const int32 StartsBefore = ServerPawn->NumButtonStarts;
+			const int32 PressesBefore = ServerPawn->NumButtonEvents;
+			const int32 EndsBefore = ServerPawn->NumButtonEnds;
+
+			/** Two client frames of one server step: the press is sent, lands, and only then the send that has the release merged into the same stamp arrives. */
+			const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+			const uint64 Stamp = ServerStep() - static_cast<uint64>(LateStepsPastBound);
+			ArriveOnServer(Button, Stamp, ETriggerEvent::Started | ETriggerEvent::Triggered, FVector(1.0, 0.0, 0.0));
+			Run(2);
+			TestEqual(TEXT("presses started on the server once the press arrived"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			const int32 PressesOfThePress = ServerPawn->NumButtonEvents - PressesBefore;
+			TestTrue(TEXT("the press fired its level on the server once it arrived"), PressesOfThePress > 0);
+			ArriveOnServer(Button, Stamp, ETriggerEvent::Started | ETriggerEvent::Triggered | ETriggerEvent::Completed, FVector(1.0, 0.0, 0.0));
+			Run(FramesPastHoldForward);
+			TestEqual(TEXT("presses started on the server after the release joined"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			TestEqual(TEXT("releases on the server after the release joined"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+			/** The level of the stamp was taken with the press: the send that adds the release must bring the release alone. */
+			TestEqual(TEXT("level events on the server after the release joined, against those the press alone fired"), ServerPawn->NumButtonEvents - PressesBefore, PressesOfThePress);
+		});
+
+		It(TEXT("a press applied in time whose release joins its stamp with a send that arrives late fires no second level event on the server (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("InTimeSplitTap"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(30);
+			if (!ServerPawn.IsValid())
+			{
+				AddError(TEXT("The server pawn went away before the press"));
+				return;
+			}
+			const int32 StartsBefore = ServerPawn->NumButtonStarts;
+			const int32 PressesBefore = ServerPawn->NumButtonEvents;
+			const int32 EndsBefore = ServerPawn->NumButtonEnds;
+			const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+			const ETriggerEvent Press = ETriggerEvent::Started | ETriggerEvent::Triggered;
+
+			/** The press reaches the server in time and is applied at its stamp; the server then runs past the hold-forward bound before the send that has the release merged into that stamp arrives. */
+			const uint64 Stamp = ServerStep() + 2;
+			ArriveOnServer(Button, Stamp, Press, FVector(1.0, 0.0, 0.0));
+			Run(2 * FramesPastHoldForward);
+			TestEqual(TEXT("presses started on the server by the press in time"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			const int32 PressesOfThePress = ServerPawn->NumButtonEvents - PressesBefore;
+			TestTrue(TEXT("the press fired its level on the server"), PressesOfThePress > 0);
+			ArriveOnServer(Button, Stamp, Press | ETriggerEvent::Completed, FVector(1.0, 0.0, 0.0));
+			Run(FramesPastHoldForward);
+			TestEqual(TEXT("presses started on the server after the release joined"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			TestEqual(TEXT("releases on the server after the release joined"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+			/** The server fired the level of the stamp when it applied it: the late send brings the release alone. */
+			TestEqual(TEXT("level events on the server after the release joined, against those the press fired"), ServerPawn->NumButtonEvents - PressesBefore, PressesOfThePress);
+		});
+
+		/** Two late entries of one action in one server step that cannot share a frame: each has to fire, in the order the player made them. */
+		const auto DefineTwoLateEntriesInOneStep = [this](bool bSecondTap)
+		{
+			It(bSecondTap ? TEXT("two late button taps that reach the server in one step fire two presses and two releases there (Fixed)") : TEXT("a late button release and a later late press that reach the server in one step fire the release and then the press (Fixed)"), [this, bSecondTap]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				if (!SetUpScenario(TEXT("LateTwoEntries"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+				{
+					return;
+				}
+				Run(30);
+				if (!ServerPawn.IsValid())
+				{
+					AddError(TEXT("The server pawn went away before the input"));
+					return;
+				}
+				const int32 StartsBefore = ServerPawn->NumButtonStarts;
+				const int32 EndsBefore = ServerPawn->NumButtonEnds;
+				const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+				const ETriggerEvent Press = ETriggerEvent::Started | ETriggerEvent::Triggered;
+				const ETriggerEvent Tap = Press | ETriggerEvent::Completed;
+
+				/** For the release: a press that lands late and is held first, which also makes the server take the late entries after it inside the hold-forward bound. */
+				if (!bSecondTap)
+				{
+					ArriveOnServer(Button, ServerStep() - static_cast<uint64>(LateStepsPastBound), Press, FVector(1.0, 0.0, 0.0));
+					Run(2);
+					TestEqual(TEXT("presses started on the server once the held press arrived"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+				}
+
+				/** Both between two server steps, as a client with more frames than the server has steps sends them, or a burst after a stall delivers them. */
+				const uint64 Step = ServerStep();
+				const uint64 LateSteps = static_cast<uint64>(bSecondTap ? LateStepsPastBound : LateStepsInsideBound);
+				ArriveOnServer(Button, Step - LateSteps - 1, bSecondTap ? Tap : ETriggerEvent::Completed, bSecondTap ? FVector(1.0, 0.0, 0.0) : FVector::ZeroVector);
+				ArriveOnServer(Button, Step - LateSteps, bSecondTap ? Tap : Press, FVector(1.0, 0.0, 0.0));
+				Run(FramesPastHoldForward);
+				const int32 Starts = ServerPawn->NumButtonStarts - StartsBefore;
+				const int32 Ends = ServerPawn->NumButtonEnds - EndsBefore;
+				AddInfo(FString::Printf(TEXT("LATETWO|secondTap=%d|starts=%d|ends=%d"), bSecondTap ? 1 : 0, Starts, Ends));
+				/** Two whole taps, or the held press, its release and the new press. */
+				TestEqual(TEXT("presses started on the server"), Starts, 2);
+				TestEqual(TEXT("releases on the server"), Ends, bSecondTap ? 2 : 1);
+			});
+		};
+		DefineTwoLateEntriesInOneStep(/*bSecondTap*/ false);
+		DefineTwoLateEntriesInOneStep(/*bSecondTap*/ true);
+
+		/** One late tap, or two with the second waiting for a frame of its own: neither may end, or press again after, the newer press that is in time. */
+		const auto DefineLateBeforeOwnEntry = [this](bool bTwoLateTaps)
+		{
+			It(bTwoLateTaps ? TEXT("two late button taps kept while a press in time arrives for the step they would land in leave that press held on the server (Fixed)") : TEXT("a late button tap kept while a press in time arrives for the step it would land in leaves that press held on the server (Fixed)"), [this, bTwoLateTaps]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				if (!SetUpScenario(TEXT("LateBeforeOwnEntry"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+				{
+					return;
+				}
+				Run(30);
+				if (!ServerPawn.IsValid())
+				{
+					AddError(TEXT("The server pawn went away before the input"));
+					return;
+				}
+				const int32 StartsBefore = ServerPawn->NumButtonStarts;
+				const int32 PressesBefore = ServerPawn->NumButtonEvents;
+				const int32 EndsBefore = ServerPawn->NumButtonEnds;
+				const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+				const ETriggerEvent Press = ETriggerEvent::Started | ETriggerEvent::Triggered;
+
+				/** The frame the late tap would land in has the player's own newer entry: that entry's level stands, and the tap's end must not end the press it holds. */
+				const uint64 Step = ServerStep();
+				ArriveOnServer(Button, Step - static_cast<uint64>(LateStepsPastBound), Press | ETriggerEvent::Completed, FVector(1.0, 0.0, 0.0));
+				if (bTwoLateTaps)
+				{
+					ArriveOnServer(Button, Step - static_cast<uint64>(LateStepsPastBound) + 1, Press | ETriggerEvent::Completed, FVector(1.0, 0.0, 0.0));
+				}
+				ArriveOnServer(Button, Step + 1, Press, FVector(1.0, 0.0, 0.0));
+				Run(3);
+				const int32 PressesEarly = ServerPawn->NumButtonEvents - PressesBefore;
+				Run(3);
+				const int32 PressesLater = ServerPawn->NumButtonEvents - PressesBefore;
+				AddInfo(FString::Printf(TEXT("LATEOWN|starts=%d|ends=%d|levelEvents=%d then %d"), ServerPawn->NumButtonStarts - StartsBefore, ServerPawn->NumButtonEnds - EndsBefore, PressesEarly, PressesLater));
+				TestTrue(TEXT("a press started on the server"), ServerPawn->NumButtonStarts - StartsBefore >= 1);
+				TestTrue(FString::Printf(TEXT("the press in time is still held, its level keeps firing (%d level events, then %d)"), PressesEarly, PressesLater), PressesLater > PressesEarly);
+				TestEqual(TEXT("releases on the server while the press in time is held"), ServerPawn->NumButtonEnds - EndsBefore, 0);
+			});
+		};
+		DefineLateBeforeOwnEntry(/*bTwoLateTaps*/ false);
+		DefineLateBeforeOwnEntry(/*bTwoLateTaps*/ true);
+
+		It(TEXT("a press the server applied in time is not fired again when its stamp arrives again after a stall longer than the input rings (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("OverAgeResend"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(30);
+			UCadenceInputSubsystem* ServerInput = Fixture.ServerContext.World->GetSubsystem<UCadenceInputSubsystem>();
+			if (!ServerPawn.IsValid() || ServerInput == nullptr)
+			{
+				AddError(TEXT("The server pawn or its input subsystem went away before the press"));
+				return;
+			}
+			const int32 StartsBefore = ServerPawn->NumButtonStarts;
+			const int32 EndsBefore = ServerPawn->NumButtonEnds;
+			const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+			const ETriggerEvent Press = ETriggerEvent::Started | ETriggerEvent::Triggered;
+
+			/** The player's last frame before a stall: a press that reaches the server in time and is applied there. */
+			const uint64 Stamp = ServerStep() + 2;
+			ArriveOnServer(Button, Stamp, Press, FVector(1.0, 0.0, 0.0));
+			Run(8);
+			TestEqual(TEXT("presses started on the server by the press in time"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+
+			/** The server runs on past all its input rings hold, so no applied record of that stamp is left; then the client's window arrives with the stamp again. */
+			Run(2 * FramesPastInputHistory);
+			if (!TestTrue(TEXT("the server ran more steps than twice its input lead since the press"), ServerStep() > Stamp + 2 * static_cast<uint64>(ServerInput->GetMaxInputFrameLead()) + 4))
+			{
+				return;
+			}
+			FCadenceNetInputEntry Entry;
+			Entry.Frame = static_cast<uint32>(Stamp);
+			Entry.ValueType = static_cast<uint8>(Button->ValueType);
+			Entry.Value = FVector(1.0, 0.0, 0.0);
+			Entry.TriggerEventMask = static_cast<uint8>(Press);
+			APlayerController* ServerController = Fixture.TestWorld->GetServerPlayerControllerOfClient(Fixture.ClientId);
+			UCadenceInputSubsystem::IngestOverAgeServerInput(ServerController, Button, Stamp, Entry);
+			Run(4);
+			TestEqual(TEXT("presses started on the server after the stamp arrived again"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			TestEqual(TEXT("releases on the server before the release arrived"), ServerPawn->NumButtonEnds - EndsBefore, 0);
+
+			/** The release made in the stall joins the same stamp: it is new and has to end the press, once. */
+			Entry.TriggerEventMask = static_cast<uint8>(Press | ETriggerEvent::Completed);
+			UCadenceInputSubsystem::IngestOverAgeServerInput(ServerController, Button, Stamp, Entry);
+			Run(2);
+			UCadenceInputSubsystem::IngestOverAgeServerInput(ServerController, Button, Stamp, Entry);
+			Run(FramesPastHoldForward);
+			TestEqual(TEXT("presses started on the server in all"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			TestEqual(TEXT("releases on the server in all"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+		});
+
+		It(TEXT("a button tap stamped older than the input history fires one press and one release on the server, re-sent or not (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("OverAgeTap"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(FramesPastInputHistory);
+			UCadenceInputSubsystem* ServerInput = Fixture.ServerContext.World->GetSubsystem<UCadenceInputSubsystem>();
+			if (!ServerPawn.IsValid() || ServerInput == nullptr)
+			{
+				AddError(TEXT("The server pawn or its input subsystem went away before the tap"));
+				return;
+			}
+			const int32 StartsBefore = ServerPawn->NumButtonStarts;
+			const int32 EndsBefore = ServerPawn->NumButtonEnds;
+			const UInputAction* Button = ACadenceTestPawn::GetButtonAction();
+			const uint64 OverAgeSteps = static_cast<uint64>(ServerInput->GetMaxInputFrameLead()) + 4;
+			if (!TestTrue(TEXT("the server has run more steps than the input history holds"), ServerStep() > OverAgeSteps + 4))
+			{
+				return;
+			}
+
+			/** As the server's receive hands on an entry behind its stamp bound: the press, then the send that has the release merged into the stamp, each twice. */
+			FCadenceNetInputEntry Entry;
+			Entry.Frame = static_cast<uint32>(ServerStep() - OverAgeSteps);
+			Entry.ValueType = static_cast<uint8>(Button->ValueType);
+			Entry.Value = FVector(1.0, 0.0, 0.0);
+			APlayerController* ServerController = Fixture.TestWorld->GetServerPlayerControllerOfClient(Fixture.ClientId);
+			for (const ETriggerEvent Events : { ETriggerEvent::Started | ETriggerEvent::Triggered, ETriggerEvent::Started | ETriggerEvent::Triggered | ETriggerEvent::Completed })
+			{
+				Entry.TriggerEventMask = static_cast<uint8>(Events);
+				TestTrue(TEXT("the server takes an entry older than its rings"), UCadenceInputSubsystem::IngestOverAgeServerInput(ServerController, Button, Entry.Frame, Entry));
+				Run(2);
+				UCadenceInputSubsystem::IngestOverAgeServerInput(ServerController, Button, Entry.Frame, Entry);
+				Run(2);
+			}
+			Run(FramesPastHoldForward);
+			TestEqual(TEXT("presses started on the server by the one tap"), ServerPawn->NumButtonStarts - StartsBefore, 1);
+			TestEqual(TEXT("releases on the server by the one tap"), ServerPawn->NumButtonEnds - EndsBefore, 1);
+		});
+
+		It(TEXT("a release that reaches the server late, after a held level that landed late, ends the stick and it stays ended (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("LateRelease"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(30);
+			if (!ServerPawn.IsValid())
+			{
+				AddError(TEXT("The server pawn went away before the input"));
+				return;
+			}
+			const UInputAction* Move = ACadenceTestPawn::GetMoveAction();
+			ArriveOnServer(Move, ServerStep() - static_cast<uint64>(LateStepsPastBound), ETriggerEvent::Triggered, FVector(1.0, 0.0, 0.0));
+			Run(4);
+			TestTrue(FString::Printf(TEXT("the held level that arrived late is held on the server (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.X > 0.5);
+
+			/** The client catches up: its release is late by less than the hold-forward bound, while the level before it was late by more. */
+			ArriveOnServer(Move, ServerStep() - static_cast<uint64>(LateStepsInsideBound), ETriggerEvent::Completed, FVector::ZeroVector);
+			Run(4);
+			TestTrue(FString::Printf(TEXT("the release ended the stick on the server (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.IsNearlyZero());
+			const double ServerXAfterRelease = ServerPawn->GetActorLocation().X;
+			Run(FramesPastHoldForward);
+			const double ServerMovedCm = FMath::Abs(ServerPawn->GetActorLocation().X - ServerXAfterRelease);
+			TestTrue(FString::Printf(TEXT("the stick stays ended once the level held forward before it has run out (stick %.2f, moved %.1f cm)"), ServerPawn->HeldInput.X, ServerMovedCm), ServerPawn->HeldInput.IsNearlyZero() && ServerMovedCm < StoppedCm);
+		});
+
+		It(TEXT("a late release followed by a later late press leaves the stick held on the server (Fixed)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("LateRepress"), GetVariants()[0], FFrameTimes::EMode::Fixed, Params, HoldForwardBoundCVars))
+			{
+				return;
+			}
+			Run(30);
+			if (!ServerPawn.IsValid())
+			{
+				AddError(TEXT("The server pawn went away before the input"));
+				return;
+			}
+			const UInputAction* Move = ACadenceTestPawn::GetMoveAction();
+			ArriveOnServer(Move, ServerStep() - static_cast<uint64>(LateStepsPastBound), ETriggerEvent::Triggered, FVector(1.0, 0.0, 0.0));
+			Run(4);
+			TestTrue(FString::Printf(TEXT("the held level that arrived late is held on the server (stick %.2f)"), ServerPawn->HeldInput.X), ServerPawn->HeldInput.X > 0.5);
+
+			/** Both in one packet, oldest first: the release, then the press of the step after it. */
+			const uint64 Step = ServerStep();
+			ArriveOnServer(Move, Step - static_cast<uint64>(LateStepsInsideBound) - 1, ETriggerEvent::Completed, FVector::ZeroVector);
+			ArriveOnServer(Move, Step - static_cast<uint64>(LateStepsInsideBound), ETriggerEvent::Started | ETriggerEvent::Triggered, FVector(RepressedStick, 0.0, 0.0));
+			Run(4);
+			/** The new press at its own level: neither the level held before the release nor a released stick. */
+			TestTrue(FString::Printf(TEXT("the stick is held on the server at the level of the new press (stick %.2f of %.2f)"), ServerPawn->HeldInput.X, RepressedStick), FMath::IsNearlyEqual(ServerPawn->HeldInput.X, RepressedStick, 0.01));
 		});
 
 		/** The resim guards: an expensive resim defers the next ones by its excess, a cooldown spaces them, and cheap resims run freely. */

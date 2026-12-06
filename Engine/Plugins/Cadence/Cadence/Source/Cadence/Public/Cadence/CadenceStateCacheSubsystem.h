@@ -1073,6 +1073,8 @@ private:
 		 * This does not.
 		 */
 		int32 SummaryServerFrame = INDEX_NONE;
+		/** The server frame the opaque state arrived under, as the wire carried it, INDEX_NONE when the landing did not say: the order the server sent its states in, which a move of the tick offset leaves alone. */
+		int32 OpaqueServerFrame = INDEX_NONE;
 		/** The order the summary's server state arrived in among all of them (0 = none): what tells a later write of one stamp from an earlier one. */
 		uint64 SummaryArrivalSerial = 0;
 	};
@@ -1123,8 +1125,12 @@ private:
 		/** The newest server summary and opaque state known for this source, with the slots they landed in: the last received, and before any, at frame 0, the state the source held before predicted code first wrote it, where the source says the server sends its state (SeedServerState); unset otherwise. */
 		TOptional<FCadenceBodyState> LastRealSummary;
 		uint64 LastRealSummaryFrame = TNumericLimits<uint64>::Max();
+		/** The server frame LastRealSummary arrived under; INDEX_NONE when its landing did not say. */
+		int32 LastRealSummaryServerFrame = INDEX_NONE;
 		TArray<uint8> LastRealOpaque;
 		uint64 LastRealOpaqueFrame = TNumericLimits<uint64>::Max();
+		/** The server stamp LastRealOpaque arrived under, whole, since a source can stay silent for longer than 32 bits of it span; INDEX_NONE when its landing did not say. */
+		int64 LastRealOpaqueServerFrame = INDEX_NONE;
 
 		/** Eased maxima, in seconds of capture instants, of the newest capture minus the landing capture at arrival and of the time between two arrivals (capped, a longer gap is silence, not an interval): the delivery lag and interval as this client sees them, per channel. */
 		struct FArrivalStats
@@ -1543,8 +1549,20 @@ private:
 	uint64 HeardFrameMapped = TNumericLimits<uint64>::Max();
 	uint64 HeardLocalFrame = TNumericLimits<uint64>::Max();
 
-	/** A real summary, or with bOpaque a real opaque state, landed in LocalFrame for Reg: its lag and gap statistics, that channel's coverage clock, and every timeout-corrected slot newer than LocalFrame forgotten. */
-	uint64 NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque);
+	/** A real summary, or with bOpaque a real opaque state, landed in LocalFrame for Reg: its lag and gap statistics, that channel's coverage clock, and every timeout-corrected slot newer than LocalFrame forgotten; a state with a ServerStamp, the server frame for a summary, also takes back the later slots that hold a state of its channel the server sent before it. */
+	uint64 NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque, int64 ServerStamp = INDEX_NONE);
+
+	/** Puts the slots after LocalFrame back on their prediction where they hold, of one channel, a state the server sent before ServerStamp, and with bTimeoutCorrections a timeout correction; returns the oldest frame it did, Max when none. */
+	uint64 TakeBackStatesAfter(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque, int64 ServerStamp, bool bTimeoutCorrections);
+
+	/** Whether a summary landing in LocalFrame under ServerFrame is the newest the server sent Reg: by its slot, or by the server's own order where a move of the tick offset put it in an earlier slot. */
+	bool IsNewestRealSummary(const FRegisteredSource& Reg, uint64 LocalFrame, int32 ServerFrame) const;
+
+	/** Whether an opaque state landing in LocalFrame under ServerStamp is the newest the server sent Reg: by its slot, or by the server's own order where a move of the tick offset put it in an earlier slot. */
+	bool IsNewestRealOpaque(const FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp) const;
+
+	/** Records Bytes, landed in LocalFrame under ServerStamp, as Reg's newest real opaque state when IsNewestRealOpaque says it is. */
+	void NoteNewestRealOpaque(FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp, TConstArrayView<uint8> Bytes);
 
 	/** Whether Summary lies past the compare thresholds from Baseline on the fields Source is judged on. */
 	static bool SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline);

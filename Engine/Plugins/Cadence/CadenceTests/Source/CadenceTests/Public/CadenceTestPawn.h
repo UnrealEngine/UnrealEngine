@@ -125,6 +125,10 @@ public:
 	int32 NumInputEvents = 0;
 	int32 NumButtonEvents = 0;
 
+	/** The button's Started and Completed events since spawn: a press and its release fire one of each, however late they arrive. */
+	int32 NumButtonStarts = 0;
+	int32 NumButtonEnds = 0;
+
 	/** Set by a spec to follow every input event and tick: frame, whether a replay, the stick, the pose after. */
 	TFunction<void(const ACadenceTestPawn&, const TCHAR* What, float DeltaTime)> Trace;
 
@@ -164,6 +168,8 @@ private:
 	void HandleMove(const FInputActionInstance& Instance);
 	void HandleMoveStopped(const FInputActionInstance& Instance);
 	void HandleButton(const FInputActionInstance& Instance);
+	void HandleButtonStarted(const FInputActionInstance& Instance);
+	void HandleButtonCompleted(const FInputActionInstance& Instance);
 
 	/** Server, after the frame's predicted step: its state to the owner, stamped like a replicated transform. */
 	UFUNCTION(Client, Unreliable)

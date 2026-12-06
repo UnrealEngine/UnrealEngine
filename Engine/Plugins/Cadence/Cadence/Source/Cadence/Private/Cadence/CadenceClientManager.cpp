@@ -708,7 +708,9 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 		/** Security: bound frame stamp (exclusive, so the oldest and newest accepted stamps never share a ring slot) before it can poison other clients' sim-proxies via the fan-out. */
 		const int64 Lead = static_cast<int64>(ReceivedEntry.Frame) - static_cast<int64>(ServerNow);
 		const int64 MaxLead = InputSubsystem ? InputSubsystem->GetMaxInputFrameLead() : UE::Cadence::MaxInputFrameLead;
-		if (Lead >= MaxLead || Lead <= -MaxLead)
+		/** A stamp older than the rings hold is a stalled client's input: sanitised like any other, its edges still reach the game through a path that stores nothing at the stamp. */
+		const bool bTakesOverAge = Lead <= -MaxLead && UCadenceInputSubsystem::TakesOverAgeServerInput();
+		if (Lead >= MaxLead || (Lead <= -MaxLead && !bTakesOverAge))
 		{
 			if (InputSubsystem != nullptr)
 			{
@@ -734,6 +736,12 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 				UE_CADENCE_LOG(Warning, "[server] reject input %ls sf=%u: non-finite value or implausible elapsed time",
 					*Action->GetName(), ReceivedEntry.Frame);
 			}
+			continue;
+		}
+
+		if (bTakesOverAge)
+		{
+			UCadenceInputSubsystem::IngestOverAgeServerInput(PC, Action, static_cast<uint64>(Entry.Frame), Entry);
 			continue;
 		}
 

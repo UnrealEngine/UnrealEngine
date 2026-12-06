@@ -502,6 +502,16 @@ void ACadenceTestPawn::HandleButton(const FInputActionInstance& Instance)
 	}
 }
 
+void ACadenceTestPawn::HandleButtonStarted(const FInputActionInstance& Instance)
+{
+	++NumButtonStarts;
+}
+
+void ACadenceTestPawn::HandleButtonCompleted(const FInputActionInstance& Instance)
+{
+	++NumButtonEnds;
+}
+
 void ACadenceTestPawn::EnsureEnrolled()
 {
 	UWorld* World = GetWorld();
@@ -548,6 +558,8 @@ void ACadenceTestPawn::EnsureEnrolled()
 		Receiver->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ACadenceTestPawn::HandleMove);
 		Receiver->BindAction(MoveAction, ETriggerEvent::Completed, this, &ACadenceTestPawn::HandleMoveStopped);
 		Receiver->BindAction(GetButtonAction(), ETriggerEvent::Triggered, this, &ACadenceTestPawn::HandleButton);
+		Receiver->BindAction(GetButtonAction(), ETriggerEvent::Started, this, &ACadenceTestPawn::HandleButtonStarted);
+		Receiver->BindAction(GetButtonAction(), ETriggerEvent::Completed, this, &ACadenceTestPawn::HandleButtonCompleted);
 	}
 
 	/** Where the player is local its input stack drives the receiver; elsewhere Cadence fires the player's input into it. */

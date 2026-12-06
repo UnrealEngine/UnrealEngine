@@ -11,6 +11,7 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "IVersePredictsModule.h"
@@ -75,6 +76,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 	static constexpr int32 TicksPastFirstCorrection = 60;
 	/** What the probe's MoveOnClient moves the entity by in every client run of its handler. */
 	static constexpr double ProbeMoveCmPerRun = 10.0;
+	/** Steps the offset-move case moves the client's network physics tick offset by: more than the server's next state is sent after the one the client took (the lag both ways plus a <predicts> send interval, about 6 steps), and well inside the history. */
+	static constexpr int32 OffsetMoveSteps = 12;
 
 	virtual bool SetUpWorlds() override
 	{
@@ -255,6 +258,30 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 		return Value;
 	}
 
+	/** Whether this stream's probe has the server-only var: where it has not, the helpers below do nothing and the case that needs the var is not defined. */
+	template <typename ProbeType>
+	static constexpr bool bProbeHasServerOnlyVar = requires(ProbeType* Probe) { Probe->BumpServerOnly(verse::FExecutionContext::GetActiveContext()); Probe->ReadServerOnly(verse::FExecutionContext::GetActiveContext()); };
+
+	template <typename ProbeType>
+	int64 ReadServerOnly(UWorld* World, ProbeType* Probe)
+	{
+		int64 Value = 0;
+		if constexpr (bProbeHasServerOnlyVar<ProbeType>)
+		{
+			CallOn(World, [Probe, &Value]() { Value = Probe->ReadServerOnly(verse::FExecutionContext::GetActiveContext()).Get(0); });
+		}
+		return Value;
+	}
+
+	template <typename ProbeType>
+	void BumpServerOnly(UWorld* World, ProbeType* Probe)
+	{
+		if constexpr (bProbeHasServerOnlyVar<ProbeType>)
+		{
+			CallOn(World, [Probe]() { Probe->BumpServerOnly(verse::FExecutionContext::GetActiveContext()); });
+		}
+	}
+
 	int64 ReadHeartbeat(UWorld* World, verse::predicts_timeout_probe* Probe)
 	{
 		int64 Value = 0;
@@ -316,6 +343,36 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 	TArray<FTimeoutLanding> TimeoutLandingsFor(const UObject* Object) const
 	{
 		return ClientTimeoutLandings.FilterByPredicate([Object](const FTimeoutLanding& Landing) { return Landing.Object == Object; });
+	}
+
+	/** The slot each state the server sent for Object landed in, in the order the client's state cache reported them, from report FirstReport on: a misprediction-timeout correction is not one. */
+	TArray<uint64> ReceivedOpaqueLandingsFor(const UObject* Object, int32 FirstReport) const
+	{
+		TArray<uint64> Landings;
+		for (int32 Index = FirstReport; Index < ClientCorrections.Num(); ++Index)
+		{
+			const FCadenceCorrectionReport& Report = ClientCorrections[Index];
+			if (Report.Object == Object && Report.bOpaque && !Report.bTimeoutCorrected)
+			{
+				Landings.Add(Report.LocalFrame);
+			}
+		}
+		return Landings;
+	}
+
+	/** The slot each transform the server sent for Object landed in, in the order the client's state cache reported them, from report FirstReport on: a dropped arrival and a misprediction-timeout correction are not one. */
+	TArray<uint64> ReceivedTransformLandingsFor(const UObject* Object, int32 FirstReport) const
+	{
+		TArray<uint64> Landings;
+		for (int32 Index = FirstReport; Index < ClientCorrections.Num(); ++Index)
+		{
+			const FCadenceCorrectionReport& Report = ClientCorrections[Index];
+			if (Report.Object == Object && !Report.bOpaque && !Report.bTimeoutCorrected && Report.Dropped == ECadenceDroppedArrival::None)
+			{
+				Landings.Add(Report.LocalFrame);
+			}
+		}
+		return Landings;
 	}
 
 	/** Corrections that landed past the head they were judged at: in the live slot, which the drive restores into the object with nothing to resim. */
@@ -1731,17 +1788,11 @@ void FMispredictTimeoutTest::Define()
 		{
 			ClientCorrections.Reset();
 			ClientTimeoutLandings.Reset();
-			auto ReadServerOnly = [this](UWorld* World, verse::predicts_timeout_probe* Probe)
-			{
-				int64 Value = 0;
-				CallOn(World, [Probe, &Value]() { Value = Probe->ReadServerOnly(verse::FExecutionContext::GetActiveContext()).Get(0); });
-				return Value;
-			};
 			const int64 Before = ReadServerOnly(Fixture.ClientContext.World, ClientStill);
 			/** With the switch off the stock path applies the server's payloads and the cache lands none: the still probe's baseline is a seed, and has to follow them all the same. */
 			Fixture.CVars.SetInt(TEXT("cadence.StateReplication.Enable"), 0);
 			CallOn(Fixture.ServerContext.World, [this]() { ServerStill->BumpServerOnly(verse::FExecutionContext::GetActiveContext()); });
-			const bool bArrived = Fixture.TickUntil([this, &ReadServerOnly, Before]() { return ReadServerOnly(Fixture.ClientContext.World, ClientStill) == Before + 1; }, 60);
+			const bool bArrived = Fixture.TickUntil([this, Before]() { return ReadServerOnly(Fixture.ClientContext.World, ClientStill) == Before + 1; }, 60);
 			Fixture.CVars.SetInt(TEXT("cadence.StateReplication.Enable"), 1);
 			Fixture.Tick(MaxCorrectionTicks);
 			const int64 After = ReadServerOnly(Fixture.ClientContext.World, ClientStill);
@@ -2311,6 +2362,246 @@ void FMispredictTimeoutTest::Define()
 			TestTrue(FString::Printf(TEXT("the cache took the late transform into the correction's own slot (lf=%lld, the correction at lf=%llu)"), (RealSlot != TNumericLimits<uint64>::Max()) ? static_cast<long long>(RealSlot) : -1ll, static_cast<unsigned long long>(CorrectionSlot)), bTaken && RealSlot == CorrectionSlot);
 			TestTrue(FString::Printf(TEXT("three ticks later the entity stands where that transform put it (%.1f of %.1f cm): the correction was resimulated off it, not left on it because the transform agreed with the prediction kept from before the correction"), EndCm, MovedCm), FMath::Abs(EndCm - MovedCm) < 1.0);
 		});
+	});
+
+	/** Variable tick only: a move of the tick offset shifts the held frame clocks but leaves landed states in their slots, so the server's next state can map before the last one, and the client must still end on it. */
+	DefineForCadenceMode(UE::Cadence::Tests::ECadenceMode::VariableTick, [this]()
+	{
+		if constexpr (bProbeHasServerOnlyVar<verse::predicts_timeout_probe>)
+		{
+			It("the server's newest state of a var stays the client's when it lands before an older one after the tick offset moved", [this]()
+			{
+				APlayerController* ClientController = Fixture.ClientContext.World->GetFirstPlayerController();
+				CADENCE_TEST_NOT_NULL(TEXT("The client's player controller"), ClientController);
+				const UCadenceSubsystem* ClientDriver = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				CADENCE_TEST_NOT_NULL(TEXT("The client's Cadence"), ClientDriver);
+				/** The move is past the input send window on purpose, which Cadence warns of. */
+				AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+				/** One state the client takes, then a move of the offset by more steps than the server sends its next state apart from it, then that next state, and no more. */
+				const int64 Landed = ReadServerOnly(Fixture.ServerContext.World, ServerSilent) + 1;
+				BumpServerOnly(Fixture.ServerContext.World, ServerSilent);
+				const bool bLanded = Fixture.TickUntil([this, Landed]() { return ReadServerOnly(Fixture.ClientContext.World, ClientSilent) == Landed; }, MaxSetupTicks);
+				if (!TestTrue(FString::Printf(TEXT("the client took the server's var %lld"), static_cast<long long>(Landed)), bLanded))
+				{
+					return;
+				}
+				const uint64 MovesBefore = ClientDriver->GetDriverStats().TotalOffsetMoves;
+				const int32 ReportsBeforeMove = ClientCorrections.Num();
+				const int32 TimeoutsBeforeMove = TimeoutLandingsFor(ClientSilent).Num();
+				const TArray<uint64> OlderLandings = ReceivedOpaqueLandingsFor(ClientSilent, 0);
+				ClientController->SetNetworkPhysicsTickOffset(ClientController->GetNetworkPhysicsTickOffset() + OffsetMoveSteps, true, ClientController->GetNetworkPhysicsTickOffsetLastAssignedTime());
+				BumpServerOnly(Fixture.ServerContext.World, ServerSilent);
+				const int64 Newest = ReadServerOnly(Fixture.ServerContext.World, ServerSilent);
+				Fixture.Tick(MaxCorrectionTicks);
+
+				const TArray<uint64> NewerLandings = ReceivedOpaqueLandingsFor(ClientSilent, ReportsBeforeMove);
+				const int64 OlderSlot = OlderLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(OlderLandings.Last());
+				const int64 NewerSlot = NewerLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(NewerLandings[0]);
+				const int64 Ended = ReadServerOnly(Fixture.ClientContext.World, ClientSilent);
+				AddInfo(FString::Printf(TEXT("OFFSET|newer state before an older one|%llu offset move(s), the largest %d step(s); state %lld landed at lf=%lld before the move, state %lld at lf=%lld after it; the client ends on %lld"),
+					static_cast<unsigned long long>(ClientDriver->GetDriverStats().TotalOffsetMoves - MovesBefore), ClientDriver->GetDriverStats().MaxOffsetMoveSteps,
+					static_cast<long long>(Landed), static_cast<long long>(OlderSlot), static_cast<long long>(Newest), static_cast<long long>(NewerSlot), static_cast<long long>(Ended)));
+				TestTrue(FString::Printf(TEXT("the client's Cadence saw the offset move by %d steps"), OffsetMoveSteps), ClientDriver->GetDriverStats().TotalOffsetMoves > MovesBefore && ClientDriver->GetDriverStats().MaxOffsetMoveSteps >= OffsetMoveSteps);
+				TestFalse(TEXT("the server's newest state reached the client's state cache after the move"), NewerLandings.IsEmpty());
+				/** The case is only the one it names while the move puts the newer state first; a change that lands it elsewhere has to restate this, not pass by missing it. */
+				TestTrue(FString::Printf(TEXT("the newer state landed in an earlier slot than the older one (lf=%lld before lf=%lld)"), static_cast<long long>(NewerSlot), static_cast<long long>(OlderSlot)), NewerSlot != INDEX_NONE && OlderSlot != INDEX_NONE && NewerSlot < OlderSlot);
+				TestEqual(TEXT("the client's copy of the var ends on the server's newest state"), Ended, Newest);
+				/** The resim has to leave the newest state there by itself: a misprediction timeout that put it back would hide a resim that replayed the older one. */
+				TestEqual(TEXT("misprediction timeouts the var needed after the move"), TimeoutLandingsFor(ClientSilent).Num() - TimeoutsBeforeMove, 0);
+			});
+		}
+
+		/** For a transform only replication carries, and for one that also travels with a <predicts> payload and so waits for the payload stream and lands in its slots. */
+		const auto DefineNewestPositionWins = [this](bool bTravelsWithPayload)
+		{
+			It(bTravelsWithPayload ? "the server's newest position of an entity whose transform travels with a <predicts> payload stays the client's when it lands before an older one after the tick offset moved" : "the server's newest position of an entity stays the client's when it lands before an older one after the tick offset moved", [this, bTravelsWithPayload]()
+			{
+				APlayerController* ClientController = Fixture.ClientContext.World->GetFirstPlayerController();
+				CADENCE_TEST_NOT_NULL(TEXT("The client's player controller"), ClientController);
+				const UCadenceSubsystem* ClientDriver = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				CADENCE_TEST_NOT_NULL(TEXT("The client's Cadence"), ClientDriver);
+				const UCadenceStateCacheSubsystem* ClientStateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				const verse::transform_component* ServerTransform = ServerMover->GetEntity()->GetComponentByType<verse::transform_component>();
+				const verse::transform_component* ClientTransform = ClientMover->GetEntity()->GetComponentByType<verse::transform_component>();
+				if (!TestTrue(TEXT("the client tracks the mover's transform"), ClientStateCache != nullptr && ClientStateCache->IsTracked(ClientTransform)))
+				{
+					return;
+				}
+				/** The move is past the input send window on purpose, which Cadence warns of. */
+				AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+				/** A predicted move first, which makes the transform the replay's so the server's moves land against a prediction; it ends well before the frames those land in. */
+				static constexpr int32 TicksPastOwnMove = 20;
+				if (bTravelsWithPayload)
+				{
+					/** Made by both sides from the handler, its transform reaches the client in the payload too: from here on a replicated transform of the entity waits for the payload stream. */
+					CallOn(Fixture.ServerContext.World, [this]() { ServerMover->SetMoveOnBoth(verse::FExecutionContext::GetActiveContext(), true); });
+					Fixture.Tick(40);
+					CallOn(Fixture.ServerContext.World, [this]() { ServerMover->SetMoveOnBoth(verse::FExecutionContext::GetActiveContext(), false); });
+				}
+				else
+				{
+					MakeMoveThatEnds(ServerMover, ClientMover, EntityX(ServerMover));
+				}
+				Fixture.Tick(TicksPastOwnMove);
+
+				/** One move of the server's the client takes, then a move of the offset by more steps than the server makes its next move apart from it, then that next move, and no more. */
+				CallOn(Fixture.ServerContext.World, [this]() { ServerMover->NudgeServer(verse::FExecutionContext::GetActiveContext()); });
+				const FVector OlderAt = ServerTransform->GetGlobalFTransform().GetLocation();
+				const bool bLanded = Fixture.TickUntil([ClientTransform, OlderAt]() { return FVector::Dist(ClientTransform->GetGlobalFTransform().GetLocation(), OlderAt) < 0.01; }, MaxSetupTicks);
+				if (!TestTrue(TEXT("the client took the server's first move"), bLanded))
+				{
+					return;
+				}
+				const uint64 MovesBefore = ClientDriver->GetDriverStats().TotalOffsetMoves;
+				const int32 ReportsBeforeMove = ClientCorrections.Num();
+				const int32 TimeoutsBeforeMove = TimeoutLandingsFor(ClientTransform).Num();
+				const TArray<uint64> OlderLandings = ReceivedTransformLandingsFor(ClientTransform, 0);
+				ClientController->SetNetworkPhysicsTickOffset(ClientController->GetNetworkPhysicsTickOffset() + OffsetMoveSteps, true, ClientController->GetNetworkPhysicsTickOffsetLastAssignedTime());
+				CallOn(Fixture.ServerContext.World, [this]() { ServerMover->NudgeServer(verse::FExecutionContext::GetActiveContext()); });
+				const FVector NewestAt = ServerTransform->GetGlobalFTransform().GetLocation();
+				Fixture.Tick(MaxCorrectionTicks);
+
+				const TArray<uint64> NewerLandings = ReceivedTransformLandingsFor(ClientTransform, ReportsBeforeMove);
+				const int64 OlderSlot = OlderLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(OlderLandings.Last());
+				const int64 NewerSlot = NewerLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(NewerLandings[0]);
+				const double EndedCm = FVector::Dist(ClientTransform->GetGlobalFTransform().GetLocation(), NewestAt);
+				AddInfo(FString::Printf(TEXT("OFFSET|newer transform before an older one|travels with a payload: %d|%llu offset move(s), the largest %d step(s); the first move landed at lf=%lld before the offset moved, the second, %.1f cm on, at lf=%lld after it; the client ends %.2f cm from the server's newest position"),
+					bTravelsWithPayload ? 1 : 0, static_cast<unsigned long long>(ClientDriver->GetDriverStats().TotalOffsetMoves - MovesBefore), ClientDriver->GetDriverStats().MaxOffsetMoveSteps,
+					static_cast<long long>(OlderSlot), FVector::Dist(NewestAt, OlderAt), static_cast<long long>(NewerSlot), EndedCm));
+				TestTrue(FString::Printf(TEXT("the client's Cadence saw the offset move by %d steps"), OffsetMoveSteps), ClientDriver->GetDriverStats().TotalOffsetMoves > MovesBefore && ClientDriver->GetDriverStats().MaxOffsetMoveSteps >= OffsetMoveSteps);
+				TestTrue(FString::Printf(TEXT("the server's two moves are apart (%.1f cm)"), FVector::Dist(NewestAt, OlderAt)), FVector::Dist(NewestAt, OlderAt) > 0.5);
+				TestFalse(TEXT("the server's newest position reached the client's state cache after the move"), NewerLandings.IsEmpty());
+				/** The case is only the one it names while the move puts the newer position first; a change that lands it elsewhere has to restate this, not pass by missing it. */
+				TestTrue(FString::Printf(TEXT("the newer position landed in an earlier slot than the older one (lf=%lld before lf=%lld)"), static_cast<long long>(NewerSlot), static_cast<long long>(OlderSlot)), NewerSlot != INDEX_NONE && OlderSlot != INDEX_NONE && NewerSlot < OlderSlot);
+				TestTrue(FString::Printf(TEXT("the client's entity ends on the server's newest position (%.2f cm from it)"), EndedCm), EndedCm < 0.1);
+				/** The resim has to leave the newest position there by itself: a misprediction timeout that put it back would hide a resim that replayed the older one. */
+				TestEqual(TEXT("misprediction timeouts the transform needed after the move"), TimeoutLandingsFor(ClientTransform).Num() - TimeoutsBeforeMove, 0);
+			});
+		};
+		DefineNewestPositionWins(/*bTravelsWithPayload*/ false);
+		DefineNewestPositionWins(/*bTravelsWithPayload*/ true);
+
+		It("the server's newest position of an entity stays the client's when it matches the prediction in the earlier slot it lands in after the tick offset moved", [this]()
+		{
+			APlayerController* ClientController = Fixture.ClientContext.World->GetFirstPlayerController();
+			CADENCE_TEST_NOT_NULL(TEXT("The client's player controller"), ClientController);
+			const UCadenceSubsystem* ClientDriver = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			CADENCE_TEST_NOT_NULL(TEXT("The client's Cadence"), ClientDriver);
+			const UCadenceStateCacheSubsystem* ClientStateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			verse::transform_component* ServerTransform = ServerMover->GetEntity()->GetComponentByType<verse::transform_component>();
+			const verse::transform_component* ClientTransform = ClientMover->GetEntity()->GetComponentByType<verse::transform_component>();
+			if (!TestTrue(TEXT("the client tracks the mover's transform"), ClientStateCache != nullptr && ClientStateCache->IsTracked(ClientTransform)))
+			{
+				return;
+			}
+			AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+			/** Only a state past the thresholds resims by itself here: the newer state, which matches its slot's prediction, starts none of its own. */
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 0);
+
+			static constexpr int32 TicksPastOwnMove = 20;
+			static constexpr double PushedCm = 40.0;
+			MakeMoveThatEnds(ServerMover, ClientMover, EntityX(ServerMover));
+			Fixture.Tick(TicksPastOwnMove);
+			/** Where the client's own move left its copy: what its captures of these frames predict. */
+			const FVector PredictedAt = ClientTransform->GetGlobalFTransform().GetLocation();
+
+			/** The server moves the entity elsewhere and the client takes that; the offset moves; then the server puts the entity exactly where the client had predicted it. */
+			CallOn(Fixture.ServerContext.World, [ServerTransform]()
+			{
+				FTransform Pushed = ServerTransform->GetLocalFTransformUntracked();
+				Pushed.AddToTranslation(FVector(0.0, PushedCm, 0.0));
+				ServerTransform->SetLocalFTransform(Pushed);
+			});
+			const FVector OlderAt = ServerTransform->GetGlobalFTransform().GetLocation();
+			const bool bLanded = Fixture.TickUntil([ClientTransform, OlderAt]() { return FVector::Dist(ClientTransform->GetGlobalFTransform().GetLocation(), OlderAt) < 0.01; }, MaxSetupTicks);
+			if (!TestTrue(TEXT("the client took the server's first move"), bLanded))
+			{
+				return;
+			}
+			const uint64 MovesBefore = ClientDriver->GetDriverStats().TotalOffsetMoves;
+			const int32 ReportsBeforeMove = ClientCorrections.Num();
+			const int32 TimeoutsBeforeMove = TimeoutLandingsFor(ClientTransform).Num();
+			const TArray<uint64> OlderLandings = ReceivedTransformLandingsFor(ClientTransform, 0);
+			ClientController->SetNetworkPhysicsTickOffset(ClientController->GetNetworkPhysicsTickOffset() + OffsetMoveSteps, true, ClientController->GetNetworkPhysicsTickOffsetLastAssignedTime());
+			CallOn(Fixture.ServerContext.World, [ServerTransform, PredictedAt]()
+			{
+				FTransform Back = ServerTransform->GetLocalFTransformUntracked();
+				Back.SetTranslation(PredictedAt);
+				ServerTransform->SetLocalFTransform(Back);
+			});
+			const FVector NewestAt = ServerTransform->GetGlobalFTransform().GetLocation();
+			Fixture.Tick(MaxCorrectionTicks);
+
+			const TArray<uint64> NewerLandings = ReceivedTransformLandingsFor(ClientTransform, ReportsBeforeMove);
+			const int64 OlderSlot = OlderLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(OlderLandings.Last());
+			const int64 NewerSlot = NewerLandings.IsEmpty() ? INDEX_NONE : static_cast<int64>(NewerLandings[0]);
+			/** How far the newer state stood from the prediction of the slot it landed in: the first report of it after the move. */
+			double NewerErrCm = -1.0;
+			for (int32 Index = ReportsBeforeMove; Index < ClientCorrections.Num() && NewerErrCm < 0.0; ++Index)
+			{
+				const FCadenceCorrectionReport& Report = ClientCorrections[Index];
+				NewerErrCm = (Report.Object == ClientTransform && !Report.bOpaque && !Report.bTimeoutCorrected && Report.Dropped == ECadenceDroppedArrival::None) ? Report.PosErrCm : NewerErrCm;
+			}
+			const double EndedCm = FVector::Dist(ClientTransform->GetGlobalFTransform().GetLocation(), NewestAt);
+			AddInfo(FString::Printf(TEXT("OFFSET|newer transform that matches its slot|%llu offset move(s); the first move landed at lf=%lld before the offset moved, the second at lf=%lld after it, %.3f cm from that slot's prediction; the client ends %.2f cm from the server's newest position"),
+				static_cast<unsigned long long>(ClientDriver->GetDriverStats().TotalOffsetMoves - MovesBefore), static_cast<long long>(OlderSlot), static_cast<long long>(NewerSlot), NewerErrCm, EndedCm));
+			TestTrue(FString::Printf(TEXT("the server put the entity where the client had predicted it (%.2f cm from it), away from its first move (%.1f cm)"), FVector::Dist(NewestAt, PredictedAt), FVector::Dist(NewestAt, OlderAt)), FVector::Dist(NewestAt, PredictedAt) < 0.01 && FVector::Dist(NewestAt, OlderAt) > 1.0);
+			TestTrue(FString::Printf(TEXT("the newer position landed in an earlier slot than the older one (lf=%lld before lf=%lld)"), static_cast<long long>(NewerSlot), static_cast<long long>(OlderSlot)), NewerSlot != INDEX_NONE && OlderSlot != INDEX_NONE && NewerSlot < OlderSlot);
+			/** The case is only the one it names while the newer state matches: one that differed would resim by itself. */
+			TestTrue(FString::Printf(TEXT("the newer position matched the prediction of the slot it landed in (%.3f cm from it)"), NewerErrCm), NewerErrCm >= 0.0 && NewerErrCm < 0.01);
+			TestTrue(FString::Printf(TEXT("the client's entity ends on the server's newest position (%.2f cm from it)"), EndedCm), EndedCm < 0.1);
+			TestEqual(TEXT("misprediction timeouts the transform needed after the move"), TimeoutLandingsFor(ClientTransform).Num() - TimeoutsBeforeMove, 0);
+		});
+
+		/** With and without the move of the offset: the case without it is what the one with it is held against. */
+		const auto DefineConfirmedMoveStops = [this](bool bMovesOffset)
+		{
+			It(bMovesOffset ? "an entity both sides move from a <predicts> handler stops where it does with no move of the tick offset when the offset moves as the move stops" : "an entity both sides move from a <predicts> handler stops its lead from the server's position", [this, bMovesOffset]()
+			{
+				APlayerController* ClientController = Fixture.ClientContext.World->GetFirstPlayerController();
+				CADENCE_TEST_NOT_NULL(TEXT("The client's player controller"), ClientController);
+				const UCadenceSubsystem* ClientDriver = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				CADENCE_TEST_NOT_NULL(TEXT("The client's Cadence"), ClientDriver);
+				const UCadenceStateCacheSubsystem* ClientStateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				const verse::transform_component* ServerTransform = ServerMover->GetEntity()->GetComponentByType<verse::transform_component>();
+				const verse::transform_component* ClientTransform = ClientMover->GetEntity()->GetComponentByType<verse::transform_component>();
+				if (!TestTrue(TEXT("the client tracks the mover's transform"), ClientStateCache != nullptr && ClientStateCache->IsTracked(ClientTransform)))
+				{
+					return;
+				}
+				AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+				const int32 OffsetSteps = bMovesOffset ? OffsetMoveSteps : 0;
+
+				/** The transform travels with the vars of the handler that writes it here: its last states before the stop were sent under the old offset and the ones after under the new. */
+				const FVector StartedAt = ServerTransform->GetGlobalFTransform().GetLocation();
+				CallOn(Fixture.ServerContext.World, [this]() { ServerMover->SetMoveOnBoth(verse::FExecutionContext::GetActiveContext(), true); });
+				Fixture.Tick(60);
+				const uint64 MovesBefore = ClientDriver->GetDriverStats().TotalOffsetMoves;
+				const int32 TimeoutsBeforeMove = TimeoutLandingsFor(ClientTransform).Num();
+				if (bMovesOffset)
+				{
+					ClientController->SetNetworkPhysicsTickOffset(ClientController->GetNetworkPhysicsTickOffset() + OffsetSteps, true, ClientController->GetNetworkPhysicsTickOffsetLastAssignedTime());
+				}
+				CallOn(Fixture.ServerContext.World, [this]() { ServerMover->SetMoveOnBoth(verse::FExecutionContext::GetActiveContext(), false); });
+				Fixture.Tick(MaxCorrectionTicks);
+
+				const FVector ServerAt = ServerTransform->GetGlobalFTransform().GetLocation();
+				const double EndedCm = FVector::Dist(ClientTransform->GetGlobalFTransform().GetLocation(), ServerAt);
+				const int32 TimeoutsAfterMove = TimeoutLandingsFor(ClientTransform).Num() - TimeoutsBeforeMove;
+				AddInfo(FString::Printf(TEXT("OFFSET|a confirmed move stops|%llu offset move(s), the largest %d step(s); the server moved the entity %.1f cm; the client ends %.2f cm from the server's position (%.2f cm along X) after %d misprediction timeout(s)"),
+					static_cast<unsigned long long>(ClientDriver->GetDriverStats().TotalOffsetMoves - MovesBefore), ClientDriver->GetDriverStats().MaxOffsetMoveSteps, FVector::Dist(ServerAt, StartedAt), EndedCm, EntityX(ClientMover) - EntityX(ServerMover), TimeoutsAfterMove));
+				TestTrue(FString::Printf(TEXT("the client's Cadence saw the offset move by %d steps"), OffsetSteps), !bMovesOffset || (ClientDriver->GetDriverStats().TotalOffsetMoves > MovesBefore && ClientDriver->GetDriverStats().MaxOffsetMoveSteps >= OffsetSteps));
+				TestTrue(FString::Printf(TEXT("the server moved the entity (%.1f cm)"), FVector::Dist(ServerAt, StartedAt)), FVector::Dist(ServerAt, StartedAt) > ProbeMoveCmPerRun);
+				/** The client's copy stands its lead ahead when a move both sides make stops in this fixture, whether the offset moved or not: a state replayed out of order leaves it further off. */
+				static constexpr double StoppedLeadCm = 2.0;
+				TestTrue(FString::Printf(TEXT("the client's entity ends no further from the server's position than it does with no move of the offset (%.2f cm, against %.1f cm)"), EndedCm, StoppedLeadCm), EndedCm < StoppedLeadCm + 0.1);
+				TestEqual(TEXT("misprediction timeouts the transform needed after the move"), TimeoutsAfterMove, 0);
+			});
+		};
+		DefineConfirmedMoveStops(/*bMovesOffset*/ false);
+		DefineConfirmedMoveStops(/*bMovesOffset*/ true);
 	});
 }
 

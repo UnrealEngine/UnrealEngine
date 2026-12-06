@@ -293,6 +293,12 @@ public:
 	/** SERVER: land a sanitised C->S entry at the server frame the client stamped; the validation hook runs first, and a stamp at or before the source's last applied frame is rejected (its unapplied edges are carried once to the next applied frame). */
 	static CADENCE_API void IngestReplicatedServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
 
+	/** SERVER: a sanitised C->S entry stamped older than the input rings hold, as a client sends after a stall longer than the history: nothing is stored at its stamp, and its edges fire once with the next applied frame; false when cadence.Input.ApplyLateInput is off and the caller rejects it. */
+	static CADENCE_API bool IngestOverAgeServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
+
+	/** SERVER: whether IngestOverAgeServerInput takes entries (cadence.Input.ApplyLateInput), for the receive bound to turn them away as before when it does not. */
+	static CADENCE_API bool TakesOverAgeServerInput();
+
 	/** CLIENT: land replicated S->C entry (the owner's applied echo or another player's applied input for sim-proxy); routes by SourcePlayerId; source identity as PlayerId not PlayerController (client has no remote PC for other players). */
 	static CADENCE_API void IngestReplicatedClientInput(UWorld* World, int32 SourcePlayerId, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
 
@@ -428,7 +434,7 @@ private:
 		uint64 Frame = TNumericLimits<uint64>::Max();
 		FCadenceInputEntry Entry;
 
-		/** Server applied slots only: late edges already carried out of this frame, so a re-sent late entry carries them once. */
+		/** Server applied slots only: late edges already carried out of this frame, and the level events a late entry of it was taken with, so a re-sent late entry brings each once. */
 		ETriggerEvent CarriedLateEdges = ETriggerEvent::None;
 
 		/** Server applied slots only: the previous frame's level carried into this one before any raise landed; the frame's first raise replaces it. */
@@ -452,6 +458,22 @@ private:
 		/** Server: edges that arrived after their frame was applied, fired with the next applied frame. */
 		ETriggerEvent PendingLateEdges = ETriggerEvent::None;
 
+		/** Server: the owner's newest input for the action, arrived after its frame was applied; the next applied frame takes it as its entry. */
+		TOptional<FCadenceInputEntry> LateOwnerInput;
+
+		/** Server: a late entry that starts the action again after LateOwnerInput ended it, a press after its release or a second tap: it lands the applied frame after that one, so both fire. */
+		TOptional<FCadenceInputEntry> LateOwnerInputAfter;
+
+		/** Server: the last applied frame when LateOwnerInput was first kept; one not landed within the hold-forward bound of it is dropped as stale. */
+		uint64 LateOwnerInputKeptAt = TNumericLimits<uint64>::Max();
+
+		/** Server: the ring's newest entry is late input that was applied, not one that arrived in time: newer late entries are applied as well, or its level would be held over them. */
+		bool bLateInputIsNewest = false;
+
+		/** Server: the newest stamp an entry of the owner's arrived under, in time or late (Max = none), and the events that stamp has brought so far: a re-send of it older than the rings brings none of them again. */
+		uint64 NewestOwnerStamp = TNumericLimits<uint64>::Max();
+		ETriggerEvent NewestOwnerEvents = ETriggerEvent::None;
+
 		/** Client: forwarded events that arrived after the forward pass ran their frame and that it did not predict: a level or start no resim replays, and any end edge. The next forward sim-proxy apply raises them once. */
 		TOptional<FCadenceInputEntry> PendingLateInput;
 
@@ -473,6 +495,9 @@ private:
 
 		/** Server: the newest frame this source's input was applied at (Max = none); C->S stamps at or before it are late. */
 		uint64 LastAppliedFrame = TNumericLimits<uint64>::Max();
+
+		/** Server: one of the rings may hold late input to land (LateOwnerInput), so the applied frame only walks them when it has to. */
+		bool bMayHoldLateOwnerInput = false;
 
 		/** Server: the slack this source's C->S input arrives with against LastAppliedFrame: a stream per action's re-sent window, capped as the rings are (FindOrAddWindowArrivalSlack), and one for the events that arrive once. */
 		TMap<TObjectKey<const UInputAction>, FCadenceInputArrivalSlack> WindowArrivalSlack;
@@ -670,8 +695,23 @@ private:
 	/** Server ingest after sanitisation: validation hook, late-stamp rejection with edge carry, ring write. */
 	void IngestServerEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, FCadenceInputEntry Entry);
 
-	/** Server: a late entry's edges that its applied frame did not fire become pending for the next applied frame, once, within cadence.Input.MaxHeldForwardFrames. */
-	void CarryLateEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+	/** Server: a late entry's edges that its applied frame did not fire become pending for the next applied frame, once, within cadence.Input.MaxHeldForwardFrames of LastAppliedFrame. */
+	void CarryLateEdges(int32 SourcePlayerId, uint64 ServerFrame, uint64 LastAppliedFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server: a late entry that is the owner's newest for its action, past cadence.Input.MaxHeldForwardFrames or behind late input already applied, is kept for the next applied frame, level and the edges not yet fired (cadence.Input.ApplyLateInput); false leaves the entry to the caller. */
+	bool CarryLateInput(int32 SourcePlayerId, uint64 ServerFrame, uint64 LastAppliedFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server: the edges of an entry older than the rings hold, deduplicated by its stamp, are kept for the next applied frame; a press brings its level, a bare level is ignored. */
+	void CarryOverAgeInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server: records that an entry of the owner's stamped ServerFrame brought Events: the newest stamp moves up to it, and its events add to an equal one's. */
+	static void NoteOwnerStamp(FActionRing& Ring, uint64 ServerFrame, ETriggerEvent Events);
+
+	/** Server: queues Late for Ring behind what is already kept: merged where one frame can fire both, else for the applied frame after it. */
+	void KeepLateOwnerInput(int32 SourcePlayerId, FActionRing& Ring, FCadenceInputEntry&& Late, uint64 KeptAtFrame);
+
+	/** Server: the late input kept for SourcePlayerId becomes ServerFrame's entry; where that frame has its own, newer entry, only the late edges join it. */
+	void LandLateOwnerInput(int32 SourcePlayerId, uint64 ServerFrame);
 
 	/** Server: resolve and record what SourcePlayerId applies at ServerFrame for every action in its ring. */
 	void ResolveServerAppliedInput(int32 SourcePlayerId, uint64 ServerFrame);

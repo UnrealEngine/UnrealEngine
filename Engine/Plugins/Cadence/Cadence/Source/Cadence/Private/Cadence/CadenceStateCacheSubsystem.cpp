@@ -23,6 +23,19 @@
 
 namespace
 {
+	/** Whether the server sent the state stamped Stamp after the one stamped Than: the 32 bits a slot keeps of a stamp are compared as serial numbers, so the order holds when the stamp grows past them. */
+	static bool IsServerStampAfter(int32 Stamp, int32 Than)
+	{
+		return static_cast<int32>(static_cast<uint32>(Stamp) - static_cast<uint32>(Than)) > 0;
+	}
+
+	/** The 32 bits a slot keeps of a server stamp, INDEX_NONE for a landing that named none; a stamp whose low bits spell INDEX_NONE is kept one lower, which costs its order nothing. */
+	static int32 ToStoredServerStamp(int64 ServerStamp)
+	{
+		const int32 Stored = static_cast<int32>(ServerStamp);
+		return (ServerStamp <= 0) ? static_cast<int32>(INDEX_NONE) : ((Stored == INDEX_NONE) ? Stored - 1 : Stored);
+	}
+
 	int32 GCadenceStateReplicationEnable = 1;
 	/** Receive gate only; capture runs always to build cache independently. */
 	FAutoConsoleVariableRef CVarCadenceStateReplicationEnable(
@@ -125,6 +138,15 @@ namespace
 		TEXT("cadence.StateCache.MispredictTimeout.MaxGapMs"),
 		GCadenceStateMispredictTimeoutMaxGapMs,
 		TEXT("Misprediction timeout: cap, in milliseconds, on a measured interval between two arrivals; a longer one is a silence the source came back from, not how often it sends. Default 500."),
+		ECVF_Default);
+
+	int32 GCadenceStateNewestServerStateWins = 1;
+	FAutoConsoleVariableRef CVarCadenceStateNewestServerStateWins(
+		TEXT("cadence.StateCache.NewestServerStateWins"),
+		GCadenceStateNewestServerStateWins,
+		TEXT("Client: 1 (default) = a transform or <predicts> state the server sent later than one already landed in a later capture, as happens after a move of the\n")
+		TEXT("network physics tick offset, takes that capture back to its prediction and becomes the source's newest real state, so the client ends on\n")
+		TEXT("what the server sent last. 0 = states stand where they landed, whatever order the server sent them in."),
 		ECVF_Default);
 
 	int32 GCadenceStateMispredictTimeoutIntervalsWaited = 2;
@@ -345,8 +367,10 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 		{
 			Pair.Value.LastRealSummary.Reset();
 			Pair.Value.LastRealSummaryFrame = TNumericLimits<uint64>::Max();
+			Pair.Value.LastRealSummaryServerFrame = INDEX_NONE;
 			Pair.Value.LastRealOpaque.Reset();
 			Pair.Value.LastRealOpaqueFrame = TNumericLimits<uint64>::Max();
+			Pair.Value.LastRealOpaqueServerFrame = INDEX_NONE;
 			Pair.Value.LastTimeoutCorrectionSummaryFrame = TNumericLimits<uint64>::Max();
 			Pair.Value.LastTimeoutCorrectionOpaqueFrame = TNumericLimits<uint64>::Max();
 			Pair.Value.TimeoutCorrections = 0;
@@ -657,11 +681,13 @@ void UCadenceStateCacheSubsystem::SeedServerState(int32 SourceId, const FPredict
 		{
 			Current->LastRealSummary = Summary;
 			Current->LastRealSummaryFrame = 0;
+			Current->LastRealSummaryServerFrame = INDEX_NONE;
 		}
 		if (!Opaque.IsEmpty() && Current->LastRealOpaque.IsEmpty())
 		{
 			Current->LastRealOpaque = MoveTemp(Opaque);
 			Current->LastRealOpaqueFrame = 0;
+			Current->LastRealOpaqueServerFrame = INDEX_NONE;
 		}
 	}
 }
@@ -1137,6 +1163,7 @@ void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Or
 	Slot.bOpaqueMatched = true;
 	Slot.AuthoritativeStamp = INDEX_NONE;
 	Slot.SummaryServerFrame = INDEX_NONE;
+	Slot.OpaqueServerFrame = INDEX_NONE;
 }
 
 void UCadenceStateCacheSubsystem::WriteDependentTransform(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceDependentTransform* Dependent)
@@ -1315,6 +1342,7 @@ UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::Writ
 		Slot.FoldedJudgeOpaque.Reset();
 		Slot.AuthoritativeStamp = INDEX_NONE;
 		Slot.SummaryServerFrame = INDEX_NONE;
+		Slot.OpaqueServerFrame = INDEX_NONE;
 		Slot.bSummaryDiverged = false;
 		Slot.Frame = Frame;
 	}
@@ -2515,18 +2543,22 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		NoteAuthoritativeStamp(LocalFrame, ServerFrame);
 	}
 	/** A transform that waited was counted as an arrival when it came. */
-	const uint64 OldestClearedTimeoutCorrection = KeptPayloadFrame.IsSet() ? TNumericLimits<uint64>::Max() : NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
+	const FStateFrameEntry* PredictedSlot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
+	/** With no slot to resim from, taking back a later slot's older state would replay its prediction over the state the stock path applies now. */
+	const int64 TakeBackFrame = (PredictedSlot != nullptr) ? static_cast<int64>(ServerFrame) : static_cast<int64>(INDEX_NONE);
+	/** A transform that waited was counted as an arrival when it came: only the states the server sent before it are taken back now. */
+	const uint64 OldestClearedTimeoutCorrection = KeptPayloadFrame.IsSet() ? TakeBackStatesAfter(*Reg, LocalFrame, /*bOpaque*/ false, TakeBackFrame, /*bTimeoutCorrections*/ false) : NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false, TakeBackFrame);
 	const bool bClearedTimeoutCorrection = OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max();
 
-	const FStateFrameEntry* PredictedSlot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
 	const FCadenceSourceState* PredictedEntry = PredictedSlot ? &PredictedSlot->State : nullptr;
 	if (PredictedEntry == nullptr)
 	{
 		/** No cached prediction (warm-up or evicted): do not suppress; stock path snaps (visible correction, not drift). The state is still the newest real one a later silence is judged against. */
-		if (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealSummaryFrame)
+		if (IsNewestRealSummary(*Reg, LocalFrame, ServerFrame))
 		{
 			Reg->LastRealSummary = ArrivedOver(Reg->LastRealSummary.Get(FCadenceBodyState()));
 			Reg->LastRealSummaryFrame = LocalFrame;
+			Reg->LastRealSummaryServerFrame = ServerFrame;
 		}
 		/** A timeout correction this state cleared had moved the object onto the baseline; with no slot of this frame to resim from, the resim starts at the oldest restored prediction, and no aligned compare may skip it. */
 		if (bClearedTimeoutCorrection)
@@ -2566,10 +2598,11 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	const FCadenceBodyState Target = ArrivedOver(Merge);
 
 	/** The baseline a later silence is judged against: the newest real state, whatever slot it landed in; not a copy behind a frame the object already received. */
-	if (!bOlderThanReceived && (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealSummaryFrame))
+	if (!bOlderThanReceived && IsNewestRealSummary(*Reg, LocalFrame, ServerFrame))
 	{
 		Reg->LastRealSummary = Target;
 		Reg->LastRealSummaryFrame = LocalFrame;
+		Reg->LastRealSummaryServerFrame = ServerFrame;
 	}
 
 	/** Thresholded only on fields the source declares meaningful AND the channel carried: a source is not judged on data nobody sent. */
@@ -2800,16 +2833,15 @@ bool UCadenceStateCacheSubsystem::CorrectPastHistory(int32 SourceId, FRegistered
 {
 	const bool bOpaque = (Summary == nullptr);
 	NoteRealArrival(Reg, LocalFrame, bOpaque);
-	if (!bOpaque && (Reg.LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg.LastRealSummaryFrame))
+	if (!bOpaque && IsNewestRealSummary(Reg, LocalFrame, static_cast<int32>(ServerStamp)))
 	{
 		Reg.LastRealSummary = *Summary;
 		Reg.LastRealSummaryFrame = LocalFrame;
+		Reg.LastRealSummaryServerFrame = (ServerStamp > 0) ? static_cast<int32>(ServerStamp) : static_cast<int32>(INDEX_NONE);
 	}
-	else if (bOpaque && (Reg.LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg.LastRealOpaqueFrame))
+	else if (bOpaque)
 	{
-		Reg.LastRealOpaque.Reset();
-		Reg.LastRealOpaque.Append(Opaque.GetData(), Opaque.Num());
-		Reg.LastRealOpaqueFrame = LocalFrame;
+		NoteNewestRealOpaque(Reg, LocalFrame, ServerStamp, Opaque);
 	}
 	/** The newest capture is the head the drive restores at the frame's end: the frame's own while a state arrives during the tick, the next frame's once it was captured. */
 	const uint64 HeadSlot = CapturePoints.NewestFrame();
@@ -2939,7 +2971,48 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 	return TooOld.Num();
 }
 
-uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque)
+bool UCadenceStateCacheSubsystem::IsNewestRealSummary(const FRegisteredSource& Reg, uint64 LocalFrame, int32 ServerFrame) const
+{
+	if (Reg.LastRealSummaryFrame == TNumericLimits<uint64>::Max())
+	{
+		return true;
+	}
+	/** With both frames known the server's own order decides, whichever slots the tick offset put the two states in. */
+	if (GCadenceStateNewestServerStateWins != 0 && ServerFrame > 0 && Reg.LastRealSummaryServerFrame != INDEX_NONE)
+	{
+		return ServerFrame >= Reg.LastRealSummaryServerFrame;
+	}
+	return LocalFrame >= Reg.LastRealSummaryFrame;
+}
+
+bool UCadenceStateCacheSubsystem::IsNewestRealOpaque(const FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp) const
+{
+	if (Reg.LastRealOpaqueFrame == TNumericLimits<uint64>::Max())
+	{
+		return true;
+	}
+	/** With both stamps known the server's own order decides, whichever slots the tick offset put the two states in. */
+	if (GCadenceStateNewestServerStateWins != 0 && ServerStamp > 0 && Reg.LastRealOpaqueServerFrame != INDEX_NONE)
+	{
+		return ServerStamp >= Reg.LastRealOpaqueServerFrame;
+	}
+	return LocalFrame >= Reg.LastRealOpaqueFrame;
+}
+
+void UCadenceStateCacheSubsystem::NoteNewestRealOpaque(FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp, TConstArrayView<uint8> Bytes)
+{
+	if (!IsNewestRealOpaque(Reg, LocalFrame, ServerStamp))
+	{
+		return;
+	}
+	Reg.LastRealOpaque.Reset();
+	Reg.LastRealOpaque.Append(Bytes.GetData(), Bytes.Num());
+	/** The slot the newest state sits in, also where a move of the tick offset put it before the one it replaces: the timeout judges predictions from there. */
+	Reg.LastRealOpaqueFrame = LocalFrame;
+	Reg.LastRealOpaqueServerFrame = (ServerStamp > 0) ? ServerStamp : static_cast<int64>(INDEX_NONE);
+}
+
+uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque, int64 ServerStamp)
 {
 	/** A maximum that eases towards smaller samples by an eighth of the difference: a hitch widens the window, a run of regular arrivals narrows it back within a few. */
 	auto EaseMaximum = [](double Estimate, double Sample) -> double
@@ -2980,17 +3053,33 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 	{
 		LastTimeoutCorrection = TNumericLimits<uint64>::Max();
 	}
+	return TakeBackStatesAfter(Reg, LocalFrame, bOpaque, ServerStamp, /*bTimeoutCorrections*/ true);
+}
+
+uint64 UCadenceStateCacheSubsystem::TakeBackStatesAfter(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque, int64 ServerStamp, bool bTimeoutCorrections)
+{
 	uint64 OldestCleared = TNumericLimits<uint64>::Max();
 	if (!CapturePoints.HasAny())
 	{
 		return OldestCleared;
 	}
+	/** A move of the tick offset can put a state the server sent later in an earlier slot than one it sent before: the later slots holding such an older state go back to their prediction too. */
+	const bool bTakesBackOlderStates = GCadenceStateNewestServerStateWins != 0 && ServerStamp > 0;
 	/** The captures after the arrival, oldest first; an arrival older than the ring starts at the oldest capture still held. */
 	for (int64 Ordinal = CapturePoints.FindOrdinalAtOrPast(LocalFrame + 1); Ordinal != INDEX_NONE && Ordinal <= CapturePoints.Newest(); ++Ordinal)
 	{
 		const uint64 Frame = CapturePoints.PointAt(Ordinal)->Frame;
 		FStateFrameEntry* Slot = SlotAtOrdinal(Reg.Ring, Ordinal, Frame);
-		if (Slot == nullptr || (bOpaque ? Slot->OpaqueProvenance : Slot->SummaryProvenance) != ECadenceProvenance::TimeoutCorrected)
+		if (Slot == nullptr)
+		{
+			continue;
+		}
+		const bool bOlderOpaque = bOpaque && Slot->OpaqueProvenance == ECadenceProvenance::Payload && Slot->OpaqueServerFrame != INDEX_NONE && IsServerStampAfter(ToStoredServerStamp(ServerStamp), Slot->OpaqueServerFrame);
+		/** By the frame the state itself carries, whichever slot holds it: a transform in a payload's slot is older than that slot, and still newer than one sent before it. */
+		const bool bOlderSummary = !bOpaque && IsLandedSlot(*Slot) && Slot->SummaryServerFrame != INDEX_NONE && static_cast<int64>(Slot->SummaryServerFrame) < ServerStamp;
+		const bool bOlderState = bTakesBackOlderStates && (bOlderOpaque || bOlderSummary);
+		const bool bTimeoutCorrection = bTimeoutCorrections && (bOpaque ? Slot->OpaqueProvenance : Slot->SummaryProvenance) == ECadenceProvenance::TimeoutCorrected;
+		if (!bTimeoutCorrection && !bOlderState)
 		{
 			continue;
 		}
@@ -3005,6 +3094,8 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 			}
 			Slot->OpaqueProvenance = ECadenceProvenance::Predicted;
 			Slot->bOpaqueMatched = true;
+			Slot->bPredictedOpaqueCorrected = bOlderState ? false : Slot->bPredictedOpaqueCorrected;
+			Slot->OpaqueServerFrame = INDEX_NONE;
 		}
 		else
 		{
@@ -3014,6 +3105,7 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 				Slot->PredictedSummary.Reset();
 			}
 			Slot->SummaryProvenance = ECadenceProvenance::Predicted;
+			Slot->bPredictedSummaryCorrected = bOlderState ? false : Slot->bPredictedSummaryCorrected;
 			Slot->SummaryCarried = ECadenceStateFields::None;
 			Slot->bSummaryBeforeSpan = false;
 			Slot->bSummaryDiverged = false;
@@ -3170,6 +3262,7 @@ void UCadenceStateCacheSubsystem::NoteUnlandedServerSummary(const UObject* Objec
 		}
 		Reg->LastRealSummary = ArrivedOver(Reg->LastRealSummary.Get(FCadenceBodyState()));
 		Reg->LastRealSummaryFrame = bHasState ? Reg->LastRealSummaryFrame : 0;
+		Reg->LastRealSummaryServerFrame = INDEX_NONE;
 		Reg->LastTimeoutCorrectionSummaryFrame = UnlandedKnownThroughFrame(Reg->LastTimeoutCorrectionSummaryFrame);
 	}
 	else if (FPredictedWriteBeforeRegistration* Kept = PredictedWritesBeforeRegistration.Find(TObjectKey<const UObject>(Object)); Kept != nullptr && Kept->StateBefore.IsSet())
@@ -3196,6 +3289,7 @@ void UCadenceStateCacheSubsystem::NoteUnlandedServerState(const UObject* Object,
 	Reg->LastRealOpaque.Reset();
 	Reg->LastRealOpaque.Append(Opaque.GetData(), Opaque.Num());
 	Reg->LastRealOpaqueFrame = bHasState ? Reg->LastRealOpaqueFrame : 0;
+	Reg->LastRealOpaqueServerFrame = INDEX_NONE;
 	Reg->LastTimeoutCorrectionOpaqueFrame = UnlandedKnownThroughFrame(Reg->LastTimeoutCorrectionOpaqueFrame);
 }
 
@@ -3691,12 +3785,8 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	{
 		/** No cached prediction (warm-up or evicted): the stock path applies it, and it is still the newest real state a later silence is judged against. */
 		const uint64 OldestClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true);
-		if (Reg->LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealOpaqueFrame)
-		{
-			Reg->LastRealOpaque.Reset();
-			Reg->LastRealOpaque.Append(Bytes.GetData(), Bytes.Num());
-			Reg->LastRealOpaqueFrame = LocalFrame;
-		}
+		/** The arrival above names no stamp: with no slot to resim from, taking back a later slot's older state would replay its prediction over the bytes the stock path applies now. */
+		NoteNewestRealOpaque(*Reg, LocalFrame, ServerStamp, Bytes);
 		/** A timeout correction this state cleared had moved the object onto the baseline; with no slot of this frame to resim from, the resim starts at the oldest restored prediction. */
 		if (OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max())
 		{
@@ -3718,13 +3808,8 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 		++Counters.NumOpaqueCompares;
 		Counters.NumOpaqueMismatches += bMatches ? 0 : 1;
 	}
-	const bool bClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true) != TNumericLimits<uint64>::Max();
-	if (Reg->LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealOpaqueFrame)
-	{
-		Reg->LastRealOpaque.Reset();
-		Reg->LastRealOpaque.Append(Bytes.GetData(), Bytes.Num());
-		Reg->LastRealOpaqueFrame = LocalFrame;
-	}
+	const bool bClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true, ServerStamp) != TNumericLimits<uint64>::Max();
+	NoteNewestRealOpaque(*Reg, LocalFrame, ServerStamp, Bytes);
 	/** Broadcast once this function is done with Reg and Slot, so a listener may change the registry. */
 	TOptional<FCadenceCorrectionReport> Report;
 	if (UE::Cadence::Reports::IsEnabled())
@@ -3762,6 +3847,7 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	Slot->State.Opaque.Append(Bytes.GetData(), Bytes.Num());
 	/** The opaque state reaches a client with the <predicts> payload alone. */
 	Slot->OpaqueProvenance = ECadenceProvenance::Payload;
+	Slot->OpaqueServerFrame = ToStoredServerStamp(ServerStamp);
 	Slot->bOpaqueMatched = bMatches && !bMismatchStands;
 	/** The payload stream's position, for a replicated transform waiting on the payload's copy of its write. */
 	NotePayloadServerFrame(ServerStamp);

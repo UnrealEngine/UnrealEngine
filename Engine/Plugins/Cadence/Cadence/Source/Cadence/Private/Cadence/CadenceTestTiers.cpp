@@ -19,7 +19,7 @@ namespace UE::Cadence::Private
 		bool bOptional;
 	};
 
-	/** Columns are tiers 1-6: stock async physics, blocking async physics pacing, fixed tick, fixed tick with Cadence input, full Cadence resimulation, variable frame over blocking async physics pacing. */
+	/** Columns are tiers 1-6: stock async physics, blocking async physics pacing, fixed tick, fixed tick with Cadence input, full Cadence resimulation, variable frame over the async physics pacing UEFN ships (p.AsyncPhysicsBlockMode 2, steps past p.MaxPhysicsStepsPerGameTick dropped). */
 	static const FHasDynamicsTierCVar HasDynamicsTierCVars[] =
 	{
 		{ TEXT("cadence.Enable"),                              { TEXT("0"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
@@ -31,12 +31,12 @@ namespace UE::Cadence::Private
 		{ TEXT("cadence.GTResim.Enable"),                      { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("1") },  false },
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"),       { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
 		{ TEXT("cadence.Resim.AlwaysStepPhysics"),             { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("1"), TEXT("0") },  false },
-		{ TEXT("p.AsyncPhysicsBlockMode"),                     { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
-		{ TEXT("p.AsyncInterpolationMultiplier"),              { TEXT("2"), TEXT("1"),  TEXT("2"), TEXT("2"), TEXT("2"), TEXT("1") },  false },
-		{ TEXT("p.Resim.RewindBeforeAdvance"),                 { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
-		{ TEXT("p.Resim.OnlyRewindIsNotBlockingIfLastStep"),   { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("1") },  false },
-		{ TEXT("p.Resim.ResimulateOnSpecifiedStep"),           { TEXT("1"), TEXT("-1"), TEXT("1"), TEXT("1"), TEXT("1"), TEXT("-1") }, false },
-		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
+		{ TEXT("p.AsyncPhysicsBlockMode"),                     { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("2") },  false },
+		{ TEXT("p.AsyncInterpolationMultiplier"),              { TEXT("2"), TEXT("1"),  TEXT("2"), TEXT("2"), TEXT("2"), TEXT("2") },  false },
+		{ TEXT("p.Resim.RewindBeforeAdvance"),                 { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("p.Resim.OnlyRewindIsNotBlockingIfLastStep"),   { TEXT("0"), TEXT("1"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  false },
+		{ TEXT("p.Resim.ResimulateOnSpecifiedStep"),           { TEXT("1"), TEXT("-1"), TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
+		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  false },
 		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
 		/** verse.input.simproxy.Forward follows cadence.Enable and cadence.Input.ScheduleForwardedInput in CadenceSceneGraph. */
 	};
@@ -117,7 +117,7 @@ namespace UE::Cadence::Private
 		TEXT("3 = Cadence fixed tick with FixedSync physics, no Cadence input, stock physics resim from recorded push data.\n")
 		TEXT("4 = tier 3 plus frame-stamped Cadence input (needs UCadencePlayerInput).\n")
 		TEXT("5 = tier 4 plus the game-thread rewind and replay of tracked objects and <predicts> vars, interleaved with the physics resim.\n")
-		TEXT("6 = tier 2 physics plus Cadence's variable frame: per-frame prediction of tracked objects and <predicts> vars, stamped with the physics frame,\n")
+		TEXT("6 = UEFN's async physics pacing (p.AsyncPhysicsBlockMode 2: the game thread never waits, steps past p.MaxPhysicsStepsPerGameTick are dropped) plus Cadence's variable frame: per-frame prediction of tracked objects and <predicts> vars, stamped with the physics frame,\n")
 		TEXT("    replayed with the recorded dts and the local input (needs UCadencePlayerInput); physics resimulates on its own. Cadence input carries every\n")
 		TEXT("    player's input by physics step to the server and to every client, so <predicts> handlers on a player's input_events predict sim proxies, with held input decaying in a resim."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)

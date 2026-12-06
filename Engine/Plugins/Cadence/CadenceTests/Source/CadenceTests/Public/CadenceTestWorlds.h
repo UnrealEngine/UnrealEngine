@@ -120,6 +120,12 @@ struct FFrameTimes
 		return (ConstantSlowOverrideSeconds > 0.0f) ? ConstantSlowOverrideSeconds : ConstantSlowSeconds;
 	}
 	static constexpr float HitchSeconds = 0.4f;
+	/** A spec's own hitch frame time, in seconds; 0 leaves HitchSeconds. Reset it once the hitch frame has run. */
+	CADENCETESTS_API static float HitchOverrideSeconds;
+	static float HitchFrameSeconds()
+	{
+		return (HitchOverrideSeconds > 0.0f) ? HitchOverrideSeconds : HitchSeconds;
+	}
 	static constexpr int32 HitchEveryFrames = 90;
 	/** ServerAtStep: the server's frame time, the physics step a spec's worlds run; the default is the testbed's. */
 	float ServerStepSeconds = 1.0f / 30.0f;

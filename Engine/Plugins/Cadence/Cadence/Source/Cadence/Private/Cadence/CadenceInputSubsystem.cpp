@@ -130,6 +130,36 @@ namespace
 		return Held;
 	}
 
+	/** Folds a later stamp's late entry into an earlier one kept for the same frame: the edges of both fire, and the level is what the later one leaves the action in. */
+	static void MergeLaterOwnerEntry(FCadenceInputEntry& Into, const FCadenceInputEntry& Later)
+	{
+		if (EnumHasAnyFlags(Later.TriggerEventMask, EndEvents))
+		{
+			/** Ends released: a press before it keeps its value, as a tap inside one step does. */
+			CadenceMergeInputEntry(Into, Later, /*bCumulative*/ false);
+		}
+		else if (EnumHasAnyFlags(Later.TriggerEventMask, ETriggerEvent::Started | LevelEvents))
+		{
+			/** Ends held: an end before it is not the last word, and fired after the press in one frame it would leave the action released. */
+			Into.TriggerEventMask = (Into.TriggerEventMask & ~EndEvents) | Later.TriggerEventMask;
+			Into.Value = Later.Value;
+			Into.ElapsedProcessedTime = Later.ElapsedProcessedTime;
+			Into.ElapsedTriggeredTime = Later.ElapsedTriggeredTime;
+		}
+		else
+		{
+			/** An idle frame: whatever level was kept has ended by it. */
+			Into.TriggerEventMask &= ~LevelEvents;
+			Into.Value = FInputActionValue(Into.Value.GetValueType(), FVector::ZeroVector);
+		}
+	}
+
+	/** Whether a later late entry starts the action again after the kept one ended it: one frame fires each edge once and its end last, so the two need a frame each. */
+	static bool NeedsOwnFrameAfter(const FCadenceInputEntry& Kept, const FCadenceInputEntry& Later)
+	{
+		return EnumHasAnyFlags(Kept.TriggerEventMask, EndEvents) && EnumHasAnyFlags(Later.TriggerEventMask, ETriggerEvent::Started);
+	}
+
 	/** cadence.Input.CumulativeActions parsed once per change: IsCumulativeAction runs per action every frame. */
 	TSet<FName> GCadenceCumulativeActionNames;
 
@@ -428,6 +458,27 @@ namespace
 		TEXT("proxies stand still on forward frames while resim frames still worked. See ECadenceInputExtrapolation."),
 		ECVF_Default);
 
+	int32 GCadenceInputApplyLateInput = 1;
+	FAutoConsoleVariableRef CVarCadenceInputApplyLateInput(
+		TEXT("cadence.Input.ApplyLateInput"),
+		GCadenceInputApplyLateInput,
+		TEXT("Server: 1 (default) = an entry that arrives more than cadence.Input.MaxHeldForwardFrames after its frame was applied, and is the\n")
+		TEXT("newest the player sent for that action, is applied with the next frame, its level and the edges not yet fired: a stick released, a\n")
+		TEXT("button tapped or a press made inside a client hitch still reaches the game, late. Newer late entries behind it are applied the same\n")
+		TEXT("way until the player's input arrives in time again, so its level is not held over them. Where the next frame has an entry of its\n")
+		TEXT("own, that entry's level stands and the late edges join it.\n")
+		TEXT("An entry that brings no new edge and the level the server already ran at its frame is not applied again: the server's held level\n")
+		TEXT("guessed it, or the owner is sending back the level the server's echo corrected its record to.\n")
+		TEXT("0 = a late entry's level is never applied, and its edges are dropped past MaxHeldForwardFrames, so a release inside a long client\n")
+		TEXT("frame never ends what the player held. Either way an entry at most MaxHeldForwardFrames late with no late input applied before it\n")
+		TEXT("has its edges carried and its level left to the level held forward, an entry older than a newer one that already arrived keeps the\n")
+		TEXT("old rule, and cumulative actions (cadence.Input.CumulativeActions) are not applied late.\n")
+		TEXT("Also with 1: a player's first input counts as late against the server's own last applied frame, for Cadence input and for input a\n")
+		TEXT("component raises through Cadence (Verse input) alike: Cadence input past the bound is applied with the next frame and inside it has\n")
+		TEXT("its edges carried, raised input is raised on arrival. With 0 a first input stamped for a frame already run is stored there and its\n")
+		TEXT("edges never fire. An action such a component raises for the player is left to that path, which raises its late input on arrival."),
+		ECVF_Default);
+
 	FAutoConsoleCommand GCadenceInputDumpStateCommand(
 		TEXT("cadence.Input.DumpState"),
 		TEXT("Print the Cadence input buffer's counters since the last dump and reset them. All four count only real "
@@ -636,6 +687,42 @@ void UCadenceInputSubsystem::IngestReplicatedServerInput(APlayerController* PC, 
 	{
 		Buffer->IngestServerEntry(PS->GetPlayerId(), ServerFrame, InputAction, MakeBufferEntry(NetEntry));
 	}
+}
+
+bool UCadenceInputSubsystem::TakesOverAgeServerInput()
+{
+	return GCadenceInputApplyLateInput != 0;
+}
+
+void UCadenceInputSubsystem::NoteOwnerStamp(FActionRing& Ring, uint64 ServerFrame, ETriggerEvent Events)
+{
+	if (Ring.NewestOwnerStamp == TNumericLimits<uint64>::Max() || ServerFrame > Ring.NewestOwnerStamp)
+	{
+		Ring.NewestOwnerStamp = ServerFrame;
+		Ring.NewestOwnerEvents = Events;
+	}
+	else if (ServerFrame == Ring.NewestOwnerStamp)
+	{
+		Ring.NewestOwnerEvents |= Events;
+	}
+}
+
+bool UCadenceInputSubsystem::IngestOverAgeServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry)
+{
+	const UInputAction* InputAction = Cast<UInputAction>(Action);
+	UWorld* World = PC ? PC->GetWorld() : nullptr;
+	const APlayerState* PS = PC ? PC->PlayerState : nullptr;
+	UCadenceInputSubsystem* Buffer = World ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
+	if (GCadenceInputApplyLateInput == 0 || InputAction == nullptr || PS == nullptr || Buffer == nullptr)
+	{
+		return false;
+	}
+	FCadenceInputEntry Entry = MakeBufferEntry(NetEntry);
+	if (UE::Cadence::IsAssignedPlayerId(PS->GetPlayerId()) && Buffer->ValidateServerInput(PS->GetPlayerId(), InputAction, ServerFrame, Entry))
+	{
+		Buffer->CarryOverAgeInput(PS->GetPlayerId(), ServerFrame, InputAction, Entry);
+	}
+	return true;
 }
 
 double UCadenceInputSubsystem::GetBooleanLevel(const FVector& Value)
@@ -2041,6 +2128,7 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 		const int32 SourcePlayerId = PS->GetPlayerId();
 
 		/** Decided once per action before any dispatch, so every component and the fan-out see the same applied input. */
+		LandLateOwnerInput(SourcePlayerId, CadenceFrame);
 		ResolveServerAppliedInput(SourcePlayerId, CadenceFrame);
 
 		/** Sub-step input, variable frame only: the step's input fires in parts at their instants (FireDueSubStepInput), which only the variable frame drains. */
@@ -2729,8 +2817,35 @@ void UCadenceInputSubsystem::IngestServerEntry(int32 SourcePlayerId, uint64 Serv
 	/** A frame already applied cannot change: storing it would make the fan-out report input the server never ran. */
 	if (SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame)
 	{
-		CarryLateEdges(SourcePlayerId, ServerFrame, Action, Entry);
+		/** An action a component raises (Verse input) has its late input raised by that path when it arrives: an edge of it carried from here as well is raised a second time, with no hold time. */
+		const bool bRaisedByItsOwnPath = GCadenceInputApplyLateInput != 0 && IsOwnerRaised(FSubStepLevelKey{ SourcePlayerId, Action });
+		if (bRaisedByItsOwnPath)
+		{
+			/** The stamp counts as seen all the same: its re-send must not look like new input once the component is gone. */
+			if (FActionRing* RaisedRing = SourceBuffer->Actions.Find(Action))
+			{
+				NoteOwnerStamp(*RaisedRing, ServerFrame, Entry.TriggerEventMask);
+			}
+		}
+		else if (!CarryLateInput(SourcePlayerId, ServerFrame, SourceBuffer->LastAppliedFrame, Action, Entry))
+		{
+			CarryLateEdges(SourcePlayerId, ServerFrame, SourceBuffer->LastAppliedFrame, Action, Entry);
+		}
 		return;
+	}
+	/** A player's first entry has no applied frame of its own to be late against: stored at a frame the server already ran, the frames after it hold its level but none fires its edges. */
+	const bool bSourceNeverApplied = SourceBuffer == nullptr || SourceBuffer->LastAppliedFrame == TNumericLimits<uint64>::Max();
+	if (GCadenceInputApplyLateInput != 0 && bSourceNeverApplied && LastServerAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= LastServerAppliedFrame)
+	{
+		if (CarryLateInput(SourcePlayerId, ServerFrame, LastServerAppliedFrame, Action, Entry))
+		{
+			return;
+		}
+		/** Inside the bound it is stored at its stamp as before, for the frames after it to hold; its edges are carried, unless a component raises the action and with it its late input. */
+		if (!IsOwnerRaised(FSubStepLevelKey{ SourcePlayerId, Action }))
+		{
+			CarryLateEdges(SourcePlayerId, ServerFrame, LastServerAppliedFrame, Action, Entry);
+		}
 	}
 
 	/** Forward on accept: a frame the ring did not hold at this level and events is news for the other clients; the redundant re-send of a frame is not. */
@@ -2746,6 +2861,220 @@ void UCadenceInputSubsystem::IngestServerEntry(int32 SourcePlayerId, uint64 Serv
 		Accepting.NewestAcceptedOwnerFrame = (Accepting.NewestAcceptedOwnerFrame == TNumericLimits<uint64>::Max()) ? ServerFrame : FMath::Max(Accepting.NewestAcceptedOwnerFrame, ServerFrame);
 	}
 	IngestEntry(SourcePlayerId, ServerFrame, Action, Entry);
+	/** The ring the ingest just wrote, looked up without the cap and capacity checks of FindOrAddRing: this runs for every entry in time. */
+	FSourceBuffer* Ingested = (GCadenceInputApplyLateInput != 0) ? SourceBuffers.Find(SourcePlayerId) : nullptr;
+	if (FActionRing* Ring = Ingested ? Ingested->Actions.Find(Action) : nullptr)
+	{
+		NoteOwnerStamp(*Ring, ServerFrame, Entry.TriggerEventMask);
+		/** The owner's input is in time again: a late entry after this one is judged by the hold-forward bound afresh. */
+		Ring->bLateInputIsNewest = false;
+	}
+}
+
+bool UCadenceInputSubsystem::CarryLateInput(int32 SourcePlayerId, uint64 ServerFrame, uint64 LastAppliedFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
+{
+	/** An action a component raises for this player (Verse input) has its late input raised by that path on arrival: applied here too it would fire twice. */
+	if (GCadenceInputApplyLateInput == 0 || IsCumulativeAction(Action) || IsOwnerRaised(FSubStepLevelKey{ SourcePlayerId, Action }))
+	{
+		return false;
+	}
+	/** A stamp older than the applied records reach would share its record with a recent frame: the receive bound keeps such a stamp out, and this holds without it. */
+	const uint64 LateDepth = static_cast<uint64>(FMath::Max<int64>(1, static_cast<int64>(RemoteRingCapacity()) - GetMaxInputFrameLead()));
+	if (LastAppliedFrame >= ServerFrame + LateDepth)
+	{
+		return false;
+	}
+	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	FActionRing* Ring = SourceBuffer != nullptr ? SourceBuffer->Actions.Find(Action) : nullptr;
+
+	/** An older stamp than the newest that arrived is not the owner's last word: its level is superseded, and its edges go on through CarryLateEdges. */
+	const uint64 NewestOwnerStamp = Ring != nullptr ? Ring->NewestOwnerStamp : TNumericLimits<uint64>::Max();
+	const bool bFirstArrival = NewestOwnerStamp == TNumericLimits<uint64>::Max() || ServerFrame > NewestOwnerStamp;
+	if (!bFirstArrival && ServerFrame != NewestOwnerStamp)
+	{
+		return false;
+	}
+	if (Ring != nullptr)
+	{
+		NoteOwnerStamp(*Ring, ServerFrame, Entry.TriggerEventMask);
+	}
+
+	/** Inside the hold-forward bound the held level stands in for the entry and CarryLateEdges brings its edges, as it always did; past it nothing of the entry would reach the game, and once a late entry was taken the newer late ones are too, until the owner's input is in time again. */
+	const int32 MaxHeldForward = GCadenceInputMaxHeldForwardFrames;
+	const bool bPastBound = MaxHeldForward >= 0 && LastAppliedFrame >= ServerFrame && (LastAppliedFrame - ServerFrame) > static_cast<uint64>(MaxHeldForward);
+	const bool bFollowsLateInput = Ring != nullptr && (Ring->bLateInputIsNewest || Ring->LateOwnerInput.IsSet());
+	if (!bPastBound && !bFollowsLateInput)
+	{
+		return false;
+	}
+
+	/** Only an entry the server takes gets a ring: one left to CarryLateEdges must not use up a place under the action cap. */
+	Ring = FindOrAddRing(SourcePlayerId, Action);
+	if (Ring == nullptr)
+	{
+		return false;
+	}
+	NoteOwnerStamp(*Ring, ServerFrame, Entry.TriggerEventMask);
+
+	/** The record CarryLateEdges keeps per late frame, so that either path fires an edge of the frame once however often it is re-sent. */
+	EnsureAppliedSlots(*Ring);
+	FFrameEntry& Slot = Ring->AppliedSlots[ServerFrame % Ring->AppliedSlots.Num()];
+	if (Slot.Frame != ServerFrame)
+	{
+		Slot.Frame = ServerFrame;
+		Slot.Entry = MakeIdleEntry(Action);
+		Slot.CarriedLateEdges = ETriggerEvent::None;
+	}
+	const ETriggerEvent NewEdges = Entry.TriggerEventMask & EdgeEvents & ~(Slot.Entry.TriggerEventMask | Slot.CarriedLateEdges);
+	Slot.CarriedLateEdges |= NewEdges;
+
+	/** No news without a new edge: a re-send of the stamp, or a level the server already ran at that frame, as its held level guessed it or as the owner sends back what the server's echo corrected its record to. */
+	if (NewEdges == ETriggerEvent::None && (!bFirstArrival || IsSameInputLevel(Slot.Entry, Entry)))
+	{
+		return true;
+	}
+
+	/** The level events of a stamp are taken once too, with its applied frame or with a late entry: a re-send that adds an edge brings that edge alone, or a handler bound to the level fires twice for one frame of input. */
+	const ETriggerEvent AppliedLevelEvents = bFirstArrival ? ETriggerEvent::None : (Slot.Entry.TriggerEventMask & ~EdgeEvents);
+	const ETriggerEvent NewLevelEvents = Entry.TriggerEventMask & ~EdgeEvents & ~(Slot.CarriedLateEdges | AppliedLevelEvents);
+	Slot.CarriedLateEdges |= NewLevelEvents;
+	FCadenceInputEntry Late = Entry;
+	Late.TriggerEventMask = NewLevelEvents | NewEdges;
+	KeepLateOwnerInput(SourcePlayerId, *Ring, MoveTemp(Late), LastAppliedFrame);
+
+	if (GCadenceDebugLogServerInput != 0)
+	{
+		UE_CADENCE_LOG(Log, "[server] late input %ls pid=%d sf=%llu lastApplied=%llu events=%ls -> kept for the next applied frame",
+			*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame, (unsigned long long)LastAppliedFrame, *UE::Input::LexToString(Entry.TriggerEventMask));
+	}
+	return true;
+}
+
+void UCadenceInputSubsystem::KeepLateOwnerInput(int32 SourcePlayerId, FActionRing& Ring, FCadenceInputEntry&& Late, uint64 KeptAtFrame)
+{
+	Late.SubStepFraction = 0.0f;
+	Late.SubStepParts.Reset();
+	if (Ring.LateOwnerInputAfter.IsSet())
+	{
+		MergeLaterOwnerEntry(Ring.LateOwnerInputAfter.GetValue(), Late);
+	}
+	else if (Ring.LateOwnerInput.IsSet() && NeedsOwnFrameAfter(Ring.LateOwnerInput.GetValue(), Late))
+	{
+		Ring.LateOwnerInputAfter = MoveTemp(Late);
+	}
+	else if (Ring.LateOwnerInput.IsSet())
+	{
+		MergeLaterOwnerEntry(Ring.LateOwnerInput.GetValue(), Late);
+	}
+	else
+	{
+		Ring.LateOwnerInput = MoveTemp(Late);
+		Ring.LateOwnerInputKeptAt = KeptAtFrame;
+		SourceBuffers.FindChecked(SourcePlayerId).bMayHoldLateOwnerInput = true;
+	}
+}
+
+void UCadenceInputSubsystem::CarryOverAgeInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
+{
+	/** Edges only: with no applied record that old to hold a level against, the server's own held level sent back by the owner would count as a press. */
+	const ETriggerEvent Edges = Entry.TriggerEventMask & EdgeEvents;
+	if (Edges == ETriggerEvent::None || LastServerAppliedFrame == TNumericLimits<uint64>::Max() || IsCumulativeAction(Action) || IsOwnerRaised(FSubStepLevelKey{ SourcePlayerId, Action }))
+	{
+		return;
+	}
+	FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action);
+	if (Ring == nullptr)
+	{
+		return;
+	}
+	/** The owner's window arrives oldest stamp first: a stamp before the newest seen is a re-send, whose edges were taken while it was the newest. */
+	if (Ring->NewestOwnerStamp != TNumericLimits<uint64>::Max() && ServerFrame < Ring->NewestOwnerStamp)
+	{
+		return;
+	}
+	/** What the stamp already brought, in time or late, by whichever path it arrived: the applied records cannot say for a stamp this old, their slot is another frame's by now. */
+	const ETriggerEvent Taken = (ServerFrame == Ring->NewestOwnerStamp) ? Ring->NewestOwnerEvents : ETriggerEvent::None;
+	NoteOwnerStamp(*Ring, ServerFrame, Entry.TriggerEventMask);
+	const ETriggerEvent NewEdges = Edges & ~Taken;
+	if (NewEdges == ETriggerEvent::None)
+	{
+		return;
+	}
+	/** A press brings its level along; an end alone leaves the action idle. */
+	const bool bStarts = EnumHasAnyFlags(NewEdges, ETriggerEvent::Started);
+	const ETriggerEvent NewLevelEvents = bStarts ? (Entry.TriggerEventMask & LevelEvents & ~Taken) : ETriggerEvent::None;
+	FCadenceInputEntry Late = bStarts ? Entry : MakeIdleEntry(Action);
+	Late.TriggerEventMask = NewEdges | NewLevelEvents;
+	KeepLateOwnerInput(SourcePlayerId, *Ring, MoveTemp(Late), LastServerAppliedFrame);
+
+	if (GCadenceDebugLogServerInput != 0)
+	{
+		UE_CADENCE_LOG(Log, "[server] input older than the rings %ls pid=%d sf=%llu lastApplied=%llu edges=%ls -> kept for the next applied frame",
+			*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame, (unsigned long long)LastServerAppliedFrame, *UE::Input::LexToString(NewEdges));
+	}
+}
+
+void UCadenceInputSubsystem::LandLateOwnerInput(int32 SourcePlayerId, uint64 ServerFrame)
+{
+	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	if (SourceBuffer == nullptr || !SourceBuffer->bMayHoldLateOwnerInput)
+	{
+		return;
+	}
+	SourceBuffer->bMayHoldLateOwnerInput = false;
+
+	TArray<TPair<const UInputAction*, FCadenceInputEntry>, TInlineAllocator<4>> Landing;
+	for (TPair<TObjectKey<const UInputAction>, FActionRing>& ActionPair : SourceBuffer->Actions)
+	{
+		FActionRing& Ring = ActionPair.Value;
+		if (!Ring.LateOwnerInput.IsSet())
+		{
+			continue;
+		}
+		const UInputAction* Action = ActionPair.Key.ResolveObjectPtr();
+		/** Kept while the player's input was not applied (no controller for a while): by now it is old news, not the player's input. */
+		const int32 MaxHeldForward = GCadenceInputMaxHeldForwardFrames;
+		const bool bStale = MaxHeldForward >= 0 && Ring.LateOwnerInputKeptAt != TNumericLimits<uint64>::Max() && ServerFrame > Ring.LateOwnerInputKeptAt + 1 + static_cast<uint64>(MaxHeldForward);
+		/** The frame's own entry is the newer word: its level stands and the late edges fire with it, except an end before a press it starts or holds, which fired after that press would end it. */
+		const FCadenceInputEntry* Own = (Action != nullptr && !bStale) ? ReadEntry(SourcePlayerId, ServerFrame, Action) : nullptr;
+		if (Own != nullptr)
+		{
+			const bool bOwnHolds = EnumHasAnyFlags(Own->TriggerEventMask, ETriggerEvent::Started | LevelEvents) && !EnumHasAnyFlags(Own->TriggerEventMask, EndEvents);
+			const ETriggerEvent Joining = bOwnHolds ? (EdgeEvents & ~EndEvents) : EdgeEvents;
+			Ring.PendingLateEdges |= Ring.LateOwnerInput.GetValue().TriggerEventMask & Joining;
+			/** What waited behind it is older than the frame's own entry as well: its edges join the same way, and it takes no later frame. */
+			if (Ring.LateOwnerInputAfter.IsSet())
+			{
+				Ring.PendingLateEdges |= Ring.LateOwnerInputAfter.GetValue().TriggerEventMask & Joining;
+				Ring.LateOwnerInputAfter.Reset();
+			}
+		}
+		else if (Action != nullptr && !bStale)
+		{
+			Landing.Emplace(Action, MoveTemp(Ring.LateOwnerInput.GetValue()));
+			Ring.bLateInputIsNewest = true;
+		}
+		Ring.LateOwnerInput.Reset();
+		Ring.LateOwnerInputKeptAt = TNumericLimits<uint64>::Max();
+		/** The entry that needed a frame of its own takes the next applied frame. */
+		if (Ring.LateOwnerInputAfter.IsSet() && Action != nullptr && !bStale)
+		{
+			Ring.LateOwnerInput = MoveTemp(Ring.LateOwnerInputAfter);
+			Ring.LateOwnerInputKeptAt = ServerFrame;
+			SourceBuffer->bMayHoldLateOwnerInput = true;
+		}
+		Ring.LateOwnerInputAfter.Reset();
+	}
+
+	for (const TPair<const UInputAction*, FCadenceInputEntry>& Landed : Landing)
+	{
+		if (ForwardsOnAccept())
+		{
+			SourceBuffer->PendingAcceptForwards.Add(Landed.Key);
+			SourceBuffer->NewestAcceptedOwnerFrame = (SourceBuffer->NewestAcceptedOwnerFrame == TNumericLimits<uint64>::Max()) ? ServerFrame : FMath::Max(SourceBuffer->NewestAcceptedOwnerFrame, ServerFrame);
+		}
+		IngestEntry(SourcePlayerId, ServerFrame, Landed.Key, Landed.Value);
+	}
 }
 
 void UCadenceInputSubsystem::ForwardAcceptedInput(APlayerController* PC, int32 SourcePlayerId)
@@ -2827,18 +3156,16 @@ void UCadenceInputSubsystem::FlushAcceptForwards(int32 SourcePlayerId, const ACa
 	}
 }
 
-void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
+void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerFrame, uint64 LastAppliedFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {
 	const ETriggerEvent Edges = Entry.TriggerEventMask & EdgeEvents;
-	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
-	if (Edges == ETriggerEvent::None || SourceBuffer == nullptr)
+	if (Edges == ETriggerEvent::None || LastAppliedFrame == TNumericLimits<uint64>::Max() || ServerFrame > LastAppliedFrame)
 	{
 		return;
 	}
 
 	/** An edge older than the hold-forward bound is dropped rather than fired long after the fact. */
 	const int32 MaxHeldForward = GCadenceInputMaxHeldForwardFrames;
-	const uint64 LastAppliedFrame = SourceBuffer->LastAppliedFrame;
 	if (MaxHeldForward >= 0 && (LastAppliedFrame - ServerFrame) > static_cast<uint64>(MaxHeldForward))
 	{
 		return;
@@ -2851,6 +3178,8 @@ void UCadenceInputSubsystem::CarryLateEdges(int32 SourcePlayerId, uint64 ServerF
 	}
 	LLM_SCOPE_BYTAG(Cadence_Input);
 	EnsureAppliedSlots(*Ring);
+	/** A ring this entry made has seen no stamp yet: its re-send past the hold-forward bound has to find the stamp known, or CarryLateInput takes it for new input. */
+	NoteOwnerStamp(*Ring, ServerFrame, Entry.TriggerEventMask);
 
 	/** No applied record means the action was new: that frame applied it as idle. */
 	FFrameEntry& Slot = Ring->AppliedSlots[ServerFrame % Ring->AppliedSlots.Num()];
@@ -3551,6 +3880,17 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	Accepted.TriggerEvent = static_cast<ETriggerEvent>(TriggerMask);
 	FOwnerRaiser& Owner = OwnerRaisers.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
 	Owner.Component = &Raiser;
+	/** This path raises the action's late input itself: what Cadence's own window kept or carried of it for the next frame, having arrived before this path first spoke for the action, would raise it a second time. */
+	if (FSourceBuffer* WireBuffer = SourceBuffers.Find(SourcePlayerId))
+	{
+		if (FActionRing* WireRing = WireBuffer->Actions.Find(&InputAction))
+		{
+			WireRing->LateOwnerInput.Reset();
+			WireRing->LateOwnerInputAfter.Reset();
+			WireRing->LateOwnerInputKeptAt = TNumericLimits<uint64>::Max();
+			WireRing->PendingLateEdges = (GCadenceInputApplyLateInput != 0) ? ETriggerEvent::None : WireRing->PendingLateEdges;
+		}
+	}
 	const uint64 StampedFrame = static_cast<uint64>(Accepted.ServerFrame);
 	const uint8 StampedFraction = Accepted.ServerFrameFraction;
 	const bool bHoldsToInstant = GCadenceInputHoldOwnerInputToInstant != 0;
@@ -3615,7 +3955,10 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	/** The ring holds a lead of steps ahead of the server's step and the rest of its capacity behind it, the boundary excluded so the oldest late frame and the furthest lead never share a slot; an older frame is raised whole instead. */
 	const uint64 LateDepth = static_cast<uint64>(FMath::Max<int64>(1, static_cast<int64>(RemoteRingCapacity()) - GetMaxInputFrameLead()));
 	const bool bOverAge = CurrentStep >= ServerFrame + LateDepth;
-	const bool bStepApplied = SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame;
+	/** A player's first input has no applied frame of its own: the server's last applied frame stands in, or an input stamped for a step already run would be stored where no step reads it. */
+	const bool bSourceApplied = SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max();
+	const uint64 LastAppliedFrame = bSourceApplied ? SourceBuffer->LastAppliedFrame : ((GCadenceInputApplyLateInput != 0) ? LastServerAppliedFrame : TNumericLimits<uint64>::Max());
+	const bool bStepApplied = LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= LastAppliedFrame;
 	/** A step is applied before the frame that only starts it: an instant past what that frame drained to is still ahead, and is raised there rather than now. */
 	const bool bInstantAhead = SubStepDrainedStep != INDEX_NONE && !CadenceSubStepIsDue(static_cast<int64>(ServerFrame), Fraction, SubStepDrainedStep, SubStepDrainedFraction);
 	/** A cumulative entry with every part it can hold folds a further client frame's amount into its last one, which no longer bounds a part queued for that frame. */
@@ -3623,7 +3966,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	const bool bSameClientFrame = Owner.bHasFrame && Owner.FrameNumber == ServerFrame && Owner.FrameFraction == Accepted.ServerFrameFraction;
 	const bool bEntryFull = bCumulative && Existing != nullptr && Existing->SubStepParts.Num() >= UE::Cadence::MaxSubStepPartsPerEntry && !(bSameClientFrame && Owner.bFrameHeld);
 	/** Such a frame, and an action the cap leaves without a ring and so without an entry, is raised at once under the late bound. */
-	const bool bHeld = bHoldsToInstant && !bOverAge && bStepApplied && bInstantAhead && !bEntryFull && !SourceBuffer->IsRefusedByActionCap(&InputAction);
+	const bool bHeld = bHoldsToInstant && !bOverAge && bStepApplied && bInstantAhead && !bEntryFull && (SourceBuffer == nullptr || !SourceBuffer->IsRefusedByActionCap(&InputAction));
 	const bool bLate = bOverAge || (bStepApplied && !bHeld);
 	TOptional<FVector> LateUsedBefore;
 	if (bCumulative && bLate)

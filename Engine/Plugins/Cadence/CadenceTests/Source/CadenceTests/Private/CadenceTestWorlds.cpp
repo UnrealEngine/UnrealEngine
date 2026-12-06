@@ -260,12 +260,12 @@ FFrameTimes::FFrameSet FFrameTimes::NextSet()
 	{
 		if (Mode == EMode::HitchClient)
 		{
-			Set.Client = HitchSeconds;
-			Set.Observer = HitchSeconds;
+			Set.Client = HitchFrameSeconds();
+			Set.Observer = HitchFrameSeconds();
 		}
 		else if (Mode == EMode::HitchServer)
 		{
-			Set.Server = HitchSeconds;
+			Set.Server = HitchFrameSeconds();
 		}
 	}
 	return Set;
@@ -304,6 +304,7 @@ float FFrameTimes::NextServerFrame()
 }
 
 float FFrameTimes::ConstantSlowOverrideSeconds = 0.0f;
+float FFrameTimes::HitchOverrideSeconds = 0.0f;
 
 float FFrameTimes::NextClientFrame()
 {
