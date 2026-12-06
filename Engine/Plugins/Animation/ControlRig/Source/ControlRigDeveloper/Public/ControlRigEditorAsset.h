@@ -222,6 +222,23 @@ public:
 #endif
 	
 	FRigVMDrawContainer& GetDrawContainer() const { return GetRigVMAssetInterface()->GetDrawContainer(); }
+
+	/**
+	 * Resolves a connector to a target using the editor's connector assignment path.
+	 * For standalone modules this sets the preview connection; for modular rigs it updates the model.
+	 * An invalid target key clears the connection. Returns false if the same target is already assigned.
+	 */
+	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
+	UE_API virtual bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+
+	/**
+	 * Resolves a connector to an ordered array of targets using the editor's connector assignment path.
+	 * Invalid target keys are removed; an empty array clears the connection.
+	 * Returns false if the same non-empty target array is already assigned.
+	 * Callers must supply a valid connector and compatible targets, as the preview path does not validate them.
+	 */
+	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
+	UE_API virtual bool ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
 	
 protected:
 
@@ -231,9 +248,6 @@ protected:
 
 	FOnRigTypeChanged OnRigTypeChangedDelegate;
 	
-	UE_API bool ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
-	UE_API bool ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
-
 	void UpdateConnectionMapFromModel();
 
 	virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
