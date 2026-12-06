@@ -39,6 +39,10 @@ namespace AutomationScripts
 			{
 				CommandletParams += " -zenstore";
 			}
+			if (Params.SkipZenStore)
+			{
+				CommandletParams += " -skipzenstore";
+			}
 			if (Params.HasDDCGraph)
 			{
 				CommandletParams += " -ddc=" + Params.DDCGraph;
@@ -295,8 +299,14 @@ namespace AutomationScripts
 				}
 
 				string COTFCommandLine = GetGenericCookCommandletParams(Params);
-				if (Params.ZenStore)
+				// The server needs -messaging when it cooks to the Zen store, so the store is named here whenever it is not
+				// skipped, and the commandlet's own default is never relied on.
+				if (!Params.SkipZenStore)
 				{
+					if (!Params.ZenStore)
+					{
+						COTFCommandLine += " -zenstore";
+					}
 					COTFCommandLine += " -messaging";
 				}
 

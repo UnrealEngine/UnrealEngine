@@ -9966,6 +9966,25 @@ FCookSavePackageContext* FCookDirector::CreateSaveContext(const ITargetPlatform*
 	}
 	else
 	{
+		// CookWorkers use the writer that their director already validated.
+		if (!IsCookWorkerMode())
+		{
+			bool bAllowLooseCookedPackageWriter = false;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("AllowLooseCookedPackageWriter"), bAllowLooseCookedPackageWriter, GEditorIni);
+			FParse::Bool(FCommandLine::Get(), TEXT("-Cook.AllowLooseCookedPackageWriter="), bAllowLooseCookedPackageWriter);
+			if (!bAllowLooseCookedPackageWriter)
+			{
+				UE_LOGF(LogCook, Verbose,
+					"This cook is configured to write loose files with LooseCookedPackageWriter rather than writing to ZenStore. "
+					"LooseCookedPackageWriter is soft-deprecated and will be removed in a future release. "
+					"To cook to ZenStore, remove -SkipZenStore from the commandline and either pass -ZenStore or set bUseZenStore=true and "
+					"bUseIoStore=true in Game.ini:[/Script/UnrealEd.ProjectPackagingSettings]. "
+					"To continue using LooseCookedPackageWriter until it is removed, set "
+					"Editor.ini:[CookSettings]:AllowLooseCookedPackageWriter=true or pass -Cook.AllowLooseCookedPackageWriter=true "
+					"on the commandline.");
+			}
+		}
+
 		CookArtifactReader = SharedLooseFilesCookArtifactReader;
 		PackageWriter = new FLooseCookedPackageWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform,
 			GetAsyncIODelete(), *SandboxFile, SharedLooseFilesCookArtifactReader.ToSharedRef());

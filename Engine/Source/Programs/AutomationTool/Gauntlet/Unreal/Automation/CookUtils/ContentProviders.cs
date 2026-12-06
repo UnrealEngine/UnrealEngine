@@ -16,7 +16,6 @@ namespace Gauntlet
 		public UnrealTargetPlatform TargetPlatform { get; set; }
 		public string TargetPlatformName { get; set; }
 		public string ProjectName { get; set; }
-		public bool IsZenStoreUsed { get; set; }
 	}
 
 	internal class BaseCookedContentProvider(ContentProviderConfig Config) : ICookedContentProvider
@@ -48,17 +47,8 @@ namespace Gauntlet
 				]
 			};
 
-			if (Config.IsZenStoreUsed)
-			{
-				CookedContent.Files.Add("ue.projectstore");
-			}
-			else
-			{
-				foreach (ContentFolder Folder in CookedContent.SubFolders)
-				{
-					Folder.SubFolders.Add(new("Plugins"));
-				}
-			}
+			// The cooked packages are in the Zen store; the cooked directory holds the project store that points at them.
+			CookedContent.Files.Add("ue.projectstore");
 
 			return CookedContent;
 		}

@@ -418,8 +418,9 @@ private:
 	{
 		using namespace UE::Cook;
 
+		// A platform protocol server listens on no address, so it has no port to announce.
 		TArray<TSharedPtr<FInternetAddr>> ListenAddresses;
-		if (MessageEndpoint.IsValid() && ConnectionServer->GetAddressList(ListenAddresses))
+		if (MessageEndpoint.IsValid() && ConnectionServer->GetAddressList(ListenAddresses) && !ListenAddresses.IsEmpty())
 		{
 			FZenCookOnTheFlyRegisterServiceMessage* RegisterServiceMessage = FMessageEndpoint::MakeMessage<FZenCookOnTheFlyRegisterServiceMessage>();
 			RegisterServiceMessage->ServiceId = ServiceId;

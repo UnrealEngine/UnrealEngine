@@ -136,10 +136,9 @@ namespace UE
 		protected void SetEditorRole(UnrealTestConfiguration Config, bool IsDeferred, CookRunConfig RunConfig)
 		{
 			string TargetPlatformName = GetTargetPlatformName();
-			string ZenStoreArg = RunConfig.IsZenStoreUsed ? "-zenstore" : "-skipzenstore";
 			string IncrementalCookArg = RunConfig.IsIncrementalCook ? " -cookincremental" : "";
 			UnrealTestRole EditorRole = CookHelpers.AddRequiredRole(Config, UnrealTargetRole.Editor);
-			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName} {ZenStoreArg} {IncrementalCookArg}";
+			EditorRole.CommandLine += $@" {BaseEditorCommandLine} -targetplatform={TargetPlatformName}{IncrementalCookArg}";
 			EditorRole.DeferredLaunch = IsDeferred;
 		}
 
@@ -149,8 +148,7 @@ namespace UE
 			{
 				TargetPlatform = GetTargetPlatform(),
 				TargetPlatformName = GetTargetPlatformName(),
-				ProjectName = Context.Options.Project,
-				IsZenStoreUsed = CurrentCookRun.IsZenStoreUsed
+				ProjectName = Context.Options.Project
 			};
 
 			CookedContentProviderFactory ContentProviderFactory = new CookedContentProviderFactory(Config);
@@ -204,43 +202,7 @@ namespace UE
 				return false;
 			}
 
-			// A Zen store cook keeps its packages in Zen, so only loose cooks are expected to fill these folders
-			if (CurrentCookRun.IsZenStoreUsed)
-			{
-				ReportInfo("Skipping the check that the cooked content folders hold files: this cook writes its packages to the Zen store");
-				return true;
-			}
-
-			string[] FoldersWithoutFiles = FindFoldersWithoutFiles(GetSavedCookedPlatformPath(), ExpectedCookedContent.SubFolders).ToArray();
-
-			if (FoldersWithoutFiles.Any())
-			{
-				ReportError($"The cooked content folders hold no files: {string.Join(", ", FoldersWithoutFiles)}");
-				CompleteTest(TestResult.Failed);
-				return false;
-			}
-
 			return true;
-		}
-
-		private static IEnumerable<string> FindFoldersWithoutFiles(string ParentPath, IEnumerable<ContentFolder> ExpectedFolders)
-		{
-			foreach (ContentFolder ExpectedFolder in ExpectedFolders)
-			{
-				string FolderPath = Path.Combine(ParentPath, ExpectedFolder.Name);
-
-				if (ExpectedFolder.SubFolders.Any())
-				{
-					foreach (string FolderWithoutFiles in FindFoldersWithoutFiles(FolderPath, ExpectedFolder.SubFolders))
-					{
-						yield return FolderWithoutFiles;
-					}
-				}
-				else if (!Directory.EnumerateFiles(FolderPath, "*", SearchOption.AllDirectories).Any())
-				{
-					yield return FolderPath;
-				}
-			}
 		}
 
 		protected ContentFolder GetActualCookedContent()
@@ -369,7 +331,6 @@ namespace UE
 
 		protected class CookRunConfig
 		{
-			public bool IsZenStoreUsed { get; init; }
 			public bool IsIncrementalCook { get; init; }
 		}
 	}

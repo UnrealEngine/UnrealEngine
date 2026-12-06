@@ -29,6 +29,7 @@ namespace AutomationTool
 	[ParamHelp("stage", "Put this build in a stage director", ParamType = typeof(bool))]
 	[ParamHelp("run", "Run the game after it is built (including server, if -server)", ParamType = typeof(bool))]
 	[ParamHelp("zenstore", "Save cooked output data to the Zen storage server", ParamType = typeof(bool))]
+	[ParamHelp("skipzenstore", "Save cooked output data to loose files rather than the Zen storage server", ParamType = typeof(bool))]
 	[ParamHelp("iterate", "Uses the iterative cooking/deploy", ParamType = typeof(bool))]
 	[ParamHelp("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -forcerecook=false)", ParamType = typeof(bool))]
 	[ParamHelp("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base", ParamType = typeof(bool))]
@@ -446,6 +447,7 @@ namespace AutomationTool
 			this.IoStoreFile = InParams.IoStoreFile;
 			this.IoStoreFileWithPak = InParams.IoStoreFileWithPak;
 			this.ZenStore = InParams.ZenStore;
+			this.SkipZenStore = InParams.SkipZenStore;
 			this.NoZenAutoLaunch = InParams.NoZenAutoLaunch;
 			this.GenerateOptimizationData = InParams.GenerateOptimizationData;
 			this.SignPak = InParams.SignPak;
@@ -921,7 +923,9 @@ namespace AutomationTool
 				this.IoStoreFile = false;
 				this.IoStoreFileWithPak = false;
 			}
-			this.ZenStore = GetParamValueIfNotSpecified(Command, ZenStore, this.ZenStore, "zenstore");
+			this.SkipZenStore = GetParamValueIfNotSpecified(Command, null /* SpecifiedValue */, this.SkipZenStore, "skipzenstore");
+			// The cook commandlet lets -skipzenstore win over -zenstore; staging has to agree with it about where the cooked files are.
+			this.ZenStore = !this.SkipZenStore && GetParamValueIfNotSpecified(Command, ZenStore, this.ZenStore, "zenstore");
 			if (this.ZenStore && this.Cook && !this.SkipCook)
 			{
 				this.AdditionalCookerOptions += " -ZenStore";
@@ -1657,6 +1661,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("zenstore", "save cooked output data to the Zen storage server")]
 		public bool ZenStore { private set; get; }
+
+		/// <summary>
+		/// Shared: True if the cooker should store the cooked output in loose files rather than on the Zen storage server
+		/// </summary>
+		[Help("skipzenstore", "save cooked output data to loose files rather than the Zen storage server")]
+		public bool SkipZenStore { private set; get; }
 
 		/// <summary>
 		/// Shared: URL to a running Zen server
@@ -3696,6 +3706,7 @@ namespace AutomationTool
 				Logger.LogDebug("IoStoreFileWithPak={IoStoreFileWithPak}", IoStoreFileWithPak);
 				Logger.LogDebug("SkipIoStore={SkipIoStore}", SkipIoStore);
 				Logger.LogDebug("ZenStore={ZenStore}", ZenStore);
+				Logger.LogDebug("SkipZenStore={SkipZenStore}", SkipZenStore);
 				Logger.LogDebug("NoZenAutoLaunch={NoZenAutoLaunch}", NoZenAutoLaunch);
 				Logger.LogDebug("SkipEncryption={SkipEncryption}", SkipEncryption);
 				Logger.LogDebug("GenerateOptimizationData={GenerateOptimizationData}", GenerateOptimizationData);

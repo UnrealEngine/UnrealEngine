@@ -36,8 +36,8 @@ namespace UE
 		public IncrementalCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
 			CookRuns = [
-				new CookRunConfig { IsZenStoreUsed = true, IsIncrementalCook = true },
-				new CookRunConfig { IsZenStoreUsed = true, IsIncrementalCook = true }
+				new CookRunConfig { IsIncrementalCook = true },
+				new CookRunConfig { IsIncrementalCook = true }
 			];
 			BaseEditorCommandLine += $" -userdir={Context.Options.ProjectPath.Directory.FullName} -CookIncrementalAllowAllClasses -CookIncrementallyModifiedDiagnostics";
 		}

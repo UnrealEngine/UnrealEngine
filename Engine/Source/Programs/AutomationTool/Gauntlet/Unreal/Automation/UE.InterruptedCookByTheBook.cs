@@ -9,8 +9,8 @@ namespace UE
 		public InterruptedCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
 			CookRuns = [
-				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false },
-				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false }
+				new CookRunConfig { IsIncrementalCook = false },
+				new CookRunConfig { IsIncrementalCook = false }
 			];
 		}
 

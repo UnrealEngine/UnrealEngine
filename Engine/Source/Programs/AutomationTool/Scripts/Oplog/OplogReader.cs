@@ -25,9 +25,7 @@ namespace AutomationScripts.Oplog
 	public sealed class OplogReader
 	{
 		private readonly string _socketHostNameAndPort;
-		private readonly string _httpHostNameAndPort;
-		private readonly string _projectId;
-		private readonly string _oplogId;
+		private readonly ZenOplogReader _zenOplog;
 		private readonly Dictionary<string, OplogEntry> _keyToOplogEntry = new Dictionary<string, OplogEntry>();
 		// Prefix-style entries (IsStartsWithKey()): each parses every op whose key starts with Prefix. Consulted
 		// only when an op key has no exact match in _keyToOplogEntry, exact-key path stays preferred.
@@ -42,9 +40,6 @@ namespace AutomationScripts.Oplog
 		public OplogReader(string SocketHostNameAndPort, string HttpHostNameAndPort, string projectId, string oplogId, ConfigHierarchy? gameIni)
 		{
 			_socketHostNameAndPort = SocketHostNameAndPort;
-			_httpHostNameAndPort = HttpHostNameAndPort;
-			_projectId = projectId;
-			_oplogId   = oplogId;
 
 			if (gameIni != null)
 			{
@@ -116,6 +111,7 @@ namespace AutomationScripts.Oplog
 
 			HttpClient = ZenUtils.CreateHttpClient(_socketHostNameAndPort);
 			HttpClient.Timeout = TimeSpan.FromMinutes(20);
+			_zenOplog = new ZenOplogReader(HttpClient, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
 		}
 
 		/// <summary>
@@ -134,7 +130,7 @@ namespace AutomationScripts.Oplog
 			}
 
 			PackageOplogEntry.ReadRuntimeDependencies = ReadRuntimeDependencies;
-			List<CbField> entryList = FetchOplogEntries();
+			List<CbField> entryList = _zenOplog.ReadEntries(bTrimByReferencedSet: true);
 			IReadOnlyList<OplogEntry> Entries = ParseEntries(entryList);
 			PackageOplogEntry.ReadRuntimeDependencies = false;
 			return Entries;
@@ -163,107 +159,8 @@ namespace AutomationScripts.Oplog
 
 		public string GetBaseOplogURL()
 		{
-			return $"http://{_httpHostNameAndPort}/prj/{_projectId}/oplog/{_oplogId}";
+			return _zenOplog.BaseUrl;
 		}
-		// Ops per /entries request. A full Fortnite oplog is ~2M ops at ~1 KB each, more than one response
-		// can hold: HttpClient and CbField both need the whole response in one buffer of at most 2 GiB.
-		// 100,000 ops is ~100 MB per page.
-		private const int EntriesPageSize = 100_000;
-
-		/// <summary>
-		/// Reads every op of the oplog, trimmed by its ReferencedSet, one page at a time. Zen applies
-		/// start/count to the untrimmed ops and trims within each page, so a page can come back short or empty
-		/// before the end; the pages run until start reaches the oplog's op count instead.
-		/// </summary>
-		private List<CbField> FetchOplogEntries()
-		{
-			string baseUri = $"{GetBaseOplogURL()}/entries?trim_by_referencedset=true";
-			ulong opCount = ReadOpCount();
-
-			Log.Logger.LogInformation("Reading oplog from {Uri} ({OpCount} ops, {PageSize} per request)", baseUri, opCount, EntriesPageSize);
-
-			var entryList = new List<CbField>();
-			long totalBytes = 0;
-			int pageCount = 0;
-			for (ulong start = 0; start < opCount; start += EntriesPageSize)
-			{
-				byte[] page = SendOplogRequest($"{baseUri}&start={start}&count={EntriesPageSize}");
-				totalBytes += page.Length;
-				pageCount++;
-
-				CbArray entriesArray = new CbField(page).AsObject()["entries"].AsArray();
-				if (entriesArray.Count > EntriesPageSize)
-				{
-					// A server that ignores start/count returns the whole oplog for every request.
-					if (start != 0)
-					{
-						throw new AutomationTool.AutomationException(
-							$"Zen at {_socketHostNameAndPort} returned {entriesArray.Count} ops for a request of {EntriesPageSize} at offset {start} of {_projectId}.{_oplogId}.");
-					}
-					entryList.AddRange(entriesArray);
-					break;
-				}
-				entryList.AddRange(entriesArray);
-			}
-
-			ulong opCountAfter = ReadOpCount();
-			if (opCountAfter != opCount)
-			{
-				throw new AutomationTool.AutomationException(
-					$"Oplog {_projectId}.{_oplogId} changed from {opCount} to {opCountAfter} ops while it was being read; the pages would not cover it.");
-			}
-
-			Log.Logger.LogInformation("Read {EntryCount} ops in {PageCount} requests ({MiB:F0} MiB).", entryList.Count, pageCount, totalBytes / (1024.0 * 1024.0));
-			return entryList;
-		}
-
-		/// <summary>Returns the number of ops in the oplog, the latest op of each key, from the oplog's info.</summary>
-		private ulong ReadOpCount()
-		{
-			CbObject info = new CbField(SendOplogRequest(GetBaseOplogURL())).AsObject();
-			CbField opCountField = info["opcount"];
-			if (!opCountField.HasValue())
-			{
-				throw new AutomationTool.AutomationException(
-					$"Zen at {_socketHostNameAndPort} returned no op count for {_projectId}.{_oplogId}.");
-			}
-			return opCountField.AsUInt64();
-		}
-
-		private byte[] SendOplogRequest(string uri)
-		{
-			using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-			request.Headers.Add("Accept", "application/x-ue-cb");
-
-			if (HttpClient is null)
-			{
-				throw new AutomationTool.AutomationException($"Failed to create HTTP Client during OplogReader constructor");
-			}
-
-			HttpResponseMessage response;
-			try
-			{
-				response = HttpClient.Send(request);
-			}
-			catch (Exception ex)
-			{
-				throw new AutomationTool.AutomationException(
-					$"Failed to send oplog request to Zen at {_socketHostNameAndPort}: {ex.Message}");
-			}
-
-			if (!response.IsSuccessStatusCode)
-			{
-				throw new AutomationTool.AutomationException(
-					$"Failed to read oplog from Zen at {_socketHostNameAndPort} for " +
-					$"{_projectId}.{_oplogId}: HTTP {response.StatusCode}. " +
-					"Ensure that cooking was successful.");
-			}
-
-			Task<byte[]> readTask = response.Content.ReadAsByteArrayAsync();
-			readTask.Wait();
-			return readTask.Result;
-		}
-
 		private IReadOnlyList<OplogEntry> ParseEntries(List<CbField> entryList)
 		{
 			Log.Logger.LogInformation("Parsing entries from oplog...");

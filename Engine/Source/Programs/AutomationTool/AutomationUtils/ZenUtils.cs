@@ -597,6 +597,155 @@ namespace AutomationUtils
 		}
 	}
 
+	/// <summary>
+	/// Reads the ops of one oplog from a zenserver over HTTP. The ops are served as CompactBinary (application/x-ue-cb).
+	/// </summary>
+	public sealed class ZenOplogReader
+	{
+		// Ops per /entries request. A full Fortnite oplog is ~2M ops at ~1 KB each, more than one response
+		// can hold: HttpClient and CbField both need the whole response in one buffer of at most 2 GiB.
+		// 100,000 ops is ~100 MB per page.
+		private const int EntriesPageSize = 100_000;
+
+		private readonly HttpClient Client;
+
+		/// <summary>"HostName:HostPort", or the unix socket path, that the zenserver is reached through.</summary>
+		public string SocketHostNameAndPort { get; }
+		public string ProjectId { get; }
+		public string OplogId { get; }
+		/// <summary>The URL of the oplog; its queries are paths below it.</summary>
+		public string BaseUrl { get; }
+
+		public static ILogger Logger => Log.Logger;
+
+		/// <param name="Client">Sends the requests; create it with ZenUtils.CreateHttpClient for SocketHostNameAndPort.</param>
+		/// <param name="SocketHostNameAndPort">See ZenRunContext.GetRobustHostNameAndPortStrings.</param>
+		/// <param name="HttpHostNameAndPort">See ZenRunContext.GetRobustHostNameAndPortStrings.</param>
+		public ZenOplogReader(HttpClient Client, string SocketHostNameAndPort, string HttpHostNameAndPort, string ProjectId, string OplogId)
+		{
+			this.Client = Client;
+			this.SocketHostNameAndPort = SocketHostNameAndPort;
+			this.ProjectId = ProjectId;
+			this.OplogId = OplogId;
+			BaseUrl = $"http://{HttpHostNameAndPort}/prj/{ProjectId}/oplog/{OplogId}";
+		}
+
+		/// <summary>
+		/// Creates a reader for the oplog named by a ue.projectstore file, which a cook to the Zen store writes to its
+		/// output directory.
+		/// </summary>
+		public static ZenOplogReader FromProjectStore(FileReference ProjectStoreFile)
+		{
+			JsonSerializerOptions JsonOptions = ZenUtils.GetDefaultJsonSerializerOptions();
+			JsonOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+			ProjectStoreData ProjectStore = JsonSerializer.Deserialize<ProjectStoreData>(FileReference.ReadAllBytes(ProjectStoreFile), JsonOptions);
+			ZenServerStoreData ZenServer = ProjectStore?.ZenServer;
+			if (ZenServer == null)
+			{
+				throw new AutomationException($"{ProjectStoreFile} does not name a zenserver.");
+			}
+
+			ZenRunContext.GetRobustHostNameAndPortStrings(ZenServer.HostName, ZenServer.HostPort,
+				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
+			return new ZenOplogReader(ZenUtils.CreateHttpClient(SocketHostNameAndPort), SocketHostNameAndPort, HttpHostNameAndPort,
+				ZenServer.ProjectId, ZenServer.OplogId);
+		}
+
+		/// <summary>
+		/// Reads every op of the oplog, one page at a time.
+		/// </summary>
+		/// <param name="bTrimByReferencedSet">Leave out the ops that the oplog's ReferencedSet does not reference.</param>
+		/// <param name="FieldFilter">Comma-separated names of the op fields to return; every field if null.</param>
+		/// <exception cref="AutomationException">The zenserver is unreachable or returns an error.</exception>
+		public List<CbField> ReadEntries(bool bTrimByReferencedSet, string FieldFilter = null)
+		{
+			string EntriesUri = $"{BaseUrl}/entries?trim_by_referencedset={(bTrimByReferencedSet ? "true" : "false")}";
+			if (!string.IsNullOrEmpty(FieldFilter))
+			{
+				EntriesUri += $"&fieldfilter={FieldFilter}";
+			}
+			ulong OpCount = ReadOpCount();
+
+			Logger.LogInformation("Reading oplog from {Uri} ({OpCount} ops, {PageSize} per request)", EntriesUri, OpCount, EntriesPageSize);
+
+			// Zen applies start/count to the untrimmed ops and trims within each page, so a page can come back short or
+			// empty before the end; the pages run until start reaches the oplog's op count instead.
+			List<CbField> Entries = new List<CbField>();
+			long TotalBytes = 0;
+			int PageCount = 0;
+			for (ulong Start = 0; Start < OpCount; Start += EntriesPageSize)
+			{
+				byte[] Page = SendRequest($"{EntriesUri}&start={Start}&count={EntriesPageSize}");
+				TotalBytes += Page.Length;
+				PageCount++;
+
+				CbArray EntriesArray = new CbField(Page).AsObject()["entries"].AsArray();
+				if (EntriesArray.Count > EntriesPageSize)
+				{
+					// A server that ignores start/count returns the whole oplog for every request.
+					if (Start != 0)
+					{
+						throw new AutomationException(
+							$"Zen at {SocketHostNameAndPort} returned {EntriesArray.Count} ops for a request of {EntriesPageSize} at offset {Start} of {ProjectId}.{OplogId}.");
+					}
+					Entries.AddRange(EntriesArray);
+					break;
+				}
+				Entries.AddRange(EntriesArray);
+			}
+
+			ulong OpCountAfter = ReadOpCount();
+			if (OpCountAfter != OpCount)
+			{
+				throw new AutomationException(
+					$"Oplog {ProjectId}.{OplogId} changed from {OpCount} to {OpCountAfter} ops while it was being read; the pages would not cover it.");
+			}
+
+			Logger.LogInformation("Read {EntryCount} ops in {PageCount} requests ({MiB:F0} MiB).", Entries.Count, PageCount, TotalBytes / (1024.0 * 1024.0));
+			return Entries;
+		}
+
+		/// <summary>Returns the number of ops in the oplog, the latest op of each key, from the oplog's info.</summary>
+		public ulong ReadOpCount()
+		{
+			CbObject Info = new CbField(SendRequest(BaseUrl)).AsObject();
+			CbField OpCountField = Info["opcount"];
+			if (!OpCountField.HasValue())
+			{
+				throw new AutomationException($"Zen at {SocketHostNameAndPort} returned no op count for {ProjectId}.{OplogId}.");
+			}
+			return OpCountField.AsUInt64();
+		}
+
+		private byte[] SendRequest(string Uri)
+		{
+			using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Uri);
+			Request.Headers.Add("Accept", "application/x-ue-cb");
+
+			HttpResponseMessage Response;
+			try
+			{
+				Response = Client.Send(Request);
+			}
+			catch (Exception Ex)
+			{
+				throw new AutomationException($"Failed to send oplog request to Zen at {SocketHostNameAndPort}: {Ex.Message}");
+			}
+
+			if (!Response.IsSuccessStatusCode)
+			{
+				throw new AutomationException(
+					$"Failed to read oplog from Zen at {SocketHostNameAndPort} for " +
+					$"{ProjectId}.{OplogId}: HTTP {Response.StatusCode}. " +
+					"Ensure that cooking was successful.");
+			}
+
+			Task<byte[]> ReadTask = Response.Content.ReadAsByteArrayAsync();
+			ReadTask.Wait();
+			return ReadTask.Result;
+		}
+	}
+
 	public static class ZenUtils
 	{
 		// Matches the engine's GetLocalZenRootPath: FPlatformProcess::UserSettingsDir()/UnrealEngine/Common, where the engine installs zenserver and writes zenserver.runcontext.

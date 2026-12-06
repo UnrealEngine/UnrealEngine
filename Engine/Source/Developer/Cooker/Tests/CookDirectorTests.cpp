@@ -3,6 +3,7 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "Cooker/CookDirector.h"
+#include "Cooker/CookEnvironment.h"
 #include "Cooker/DefaultCookHost.h"
 #include "CookTestProject.h"
 #include "HAL/FileManager.h"
@@ -10,6 +11,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "TestHarness.h"
+#include "TestPackageStore.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -33,7 +35,10 @@ TEST_CASE("Cooker::Director::CooksNothing", "[Cooker]")
 
 	const FString OutputDir = FPaths::CreateTempFilename(*FPaths::EngineIntermediateDir(), TEXT("CookerTests"), TEXT(""));
 	FDefaultCookHost Host;
-	FCookDirector Cooker(Host);
+	FTestPackageStore Store;
+	FCookEnvironment Environment;
+	Environment.CreatePackageWriter = [&Store](const ITargetPlatform*) { return Store.CreateWriter(); };
+	FCookDirector Cooker(Host, MoveTemp(Environment));
 	Cooker.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, OutputDir);
 
 	FCookDirector::FCookByTheBookStartupOptions Options;
@@ -47,6 +52,7 @@ TEST_CASE("Cooker::Director::CooksNothing", "[Cooker]")
 		Cooker.TickCookByTheBook(1.f);
 	}
 	CHECK(!Cooker.IsInSession());
+	CHECK(Store.TakeCommitted().IsEmpty());
 	IFileManager::Get().DeleteDirectory(*OutputDir, false, true);
 }
 

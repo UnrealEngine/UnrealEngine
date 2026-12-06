@@ -79,7 +79,7 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 
 	UE::Cook::FCookDirector::FCookOnTheFlyStartupOptions CookOnTheFlyStartupOptions;
 	CookOnTheFlyStartupOptions.Port = Port;
-	CookOnTheFlyStartupOptions.bZenStore = Switches.Contains(TEXT("ZenStore"));
+	CookOnTheFlyStartupOptions.bZenStore = !Switches.Contains(TEXT("SkipZenStore"));
 	CookOnTheFlyStartupOptions.bPlatformProtocol = Switches.Contains(TEXT("PlatformProtocol"));
 	CookOnTheFlyStartupOptions.TargetPlatforms = TargetPlatforms;
 
