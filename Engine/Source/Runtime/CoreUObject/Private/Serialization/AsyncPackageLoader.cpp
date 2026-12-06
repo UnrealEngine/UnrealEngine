@@ -728,6 +728,22 @@ void ResetAsyncLoadingStats()
 	GSyncLoadCount = 0;
 }
 
+float GAsyncLoadingTimeLimit = 5.0f;
+static FAutoConsoleVariableRef CVarAsyncLoadingTimeLimit(
+	TEXT("s.AsyncLoadingTimeLimit"),
+	GAsyncLoadingTimeLimit,
+	TEXT("Maximum amount of time to spend doing asynchronous asset loading (ms per frame)."),
+	ECVF_Default
+);
+
+int32 GAsyncLoadingUseFullTimeLimit = 0;
+static FAutoConsoleVariableRef CVarAsyncLoadingUseFullTimeLimit(
+	TEXT("s.AsyncLoadingUseFullTimeLimit"),
+	GAsyncLoadingUseFullTimeLimit,
+	TEXT("Whether to use the entire time limit for async asset loading even if blocked on I/O."),
+	ECVF_Default
+);
+
 int32 GWarnIfTimeLimitExceeded = 0;
 static FAutoConsoleVariableRef CVarWarnIfTimeLimitExceeded(
 	TEXT("s.WarnIfTimeLimitExceeded"),

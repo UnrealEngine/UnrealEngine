@@ -14,6 +14,8 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 
+#define UE_API COREUOBJECT_API
+
 class FLinkerInstancingContext;
 class FPackageObjectIndex;
 class FPackagePath;
@@ -76,7 +78,7 @@ struct FAsyncLoadingThreadSettings
 	FAsyncLoadingThreadSettings();
 
 	/** Gets the ALT settigns from ini (or command line). */
-	COREUOBJECT_API static FAsyncLoadingThreadSettings& Get();
+	UE_API static FAsyncLoadingThreadSettings& Get();
 };
 
 /**
@@ -252,16 +254,20 @@ private:
 };
 
 // Stats for ChartCreation.cpp
-extern COREUOBJECT_API double GFlushAsyncLoadingTime;
-extern COREUOBJECT_API uint32 GFlushAsyncLoadingCount;
-extern COREUOBJECT_API uint32 GSyncLoadCount;
+extern UE_API double GFlushAsyncLoadingTime;
+extern UE_API uint32 GFlushAsyncLoadingCount;
+extern UE_API uint32 GSyncLoadCount;
 
-extern COREUOBJECT_API void ResetAsyncLoadingStats();
+extern UE_API void ResetAsyncLoadingStats();
 
 // Time limit
-extern COREUOBJECT_API int32 GWarnIfTimeLimitExceeded;
-extern COREUOBJECT_API float GTimeLimitExceededMultiplier;
-extern COREUOBJECT_API float GTimeLimitExceededMinTime;
+/** Maximum amount of time to spend doing asynchronous loading (ms per frame). Console variable s.AsyncLoadingTimeLimit. */
+extern UE_API float GAsyncLoadingTimeLimit;
+/** Whether to use the entire time limit even if blocked on I/O. Console variable s.AsyncLoadingUseFullTimeLimit. */
+extern UE_API int32 GAsyncLoadingUseFullTimeLimit;
+extern UE_API int32 GWarnIfTimeLimitExceeded;
+extern UE_API float GTimeLimitExceededMultiplier;
+extern UE_API float GTimeLimitExceededMinTime;
 
 void IsTimeLimitExceededPrint(
 	double InTickStartTime,
@@ -270,4 +276,6 @@ void IsTimeLimitExceededPrint(
 	double InTimeLimit,
 	const TCHAR* InLastTypeOfWorkPerformed = nullptr,
 	UObject* InLastObjectWorkWasPerformedOn = nullptr);
+
+#undef UE_API
 

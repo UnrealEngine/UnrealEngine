@@ -3,8 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
 #include "Engine/DeveloperSettings.h"
+#include "Serialization/AsyncPackageLoader.h" // GAsyncLoadingTimeLimit and GAsyncLoadingUseFullTimeLimit, which the settings below edit
+#include "UObject/ObjectMacros.h"
 
 #include "CoreSettings.generated.h"
 
@@ -125,10 +126,6 @@ protected:
 extern ENGINE_API int32 GUseUnifiedTimeBudgetForStreaming;
 /** Whether to allow background level streaming. */
 extern ENGINE_API int32 GUseBackgroundLevelStreaming;
-/** Maximum amount of time to spend doing asynchronous loading (ms per frame). */
-extern ENGINE_API float GAsyncLoadingTimeLimit;
-/** Whether to use the entire time limit even if blocked on I/O. */
-extern ENGINE_API int32 GAsyncLoadingUseFullTimeLimit;
 /** Additional time to spend asynchronous loading during a high priority load. */
 extern ENGINE_API float GPriorityAsyncLoadingExtraTime;
 /** Maximum allowed time to spend for actor registration steps during level streaming (ms per frame). */

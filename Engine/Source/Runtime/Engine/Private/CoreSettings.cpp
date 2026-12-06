@@ -11,8 +11,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogCoreSettings, Log, All);
 
 int32 GUseUnifiedTimeBudgetForStreaming = 0;
 int32 GUseBackgroundLevelStreaming = 1;
-float GAsyncLoadingTimeLimit = 5.0f;
-int32 GAsyncLoadingUseFullTimeLimit = 0;
 float GPriorityAsyncLoadingExtraTime = 15.0f;
 float GLevelStreamingActorsUpdateTimeLimit = 5.0f;
 float GPriorityLevelStreamingActorsUpdateExtraTime = 5.0f;
@@ -45,20 +43,6 @@ static FAutoConsoleVariableRef CVarUseBackgroundLevelStreaming(
 	TEXT("s.UseBackgroundLevelStreaming"),
 	GUseBackgroundLevelStreaming,
 	TEXT("Whether to allow background level streaming. If this is 0, all level loading will block the game thread until it completes."),
-	ECVF_Default
-	);
-
-static FAutoConsoleVariableRef CVarAsyncLoadingTimeLimit(
-	TEXT("s.AsyncLoadingTimeLimit"),
-	GAsyncLoadingTimeLimit,
-	TEXT("Maximum amount of time to spend doing asynchronous asset loading (ms per frame)."),
-	ECVF_Default
-	);
-
-static FAutoConsoleVariableRef CVarAsyncLoadingUseFullTimeLimit(
-	TEXT("s.AsyncLoadingUseFullTimeLimit"),
-	GAsyncLoadingUseFullTimeLimit,
-	TEXT("Whether to use the entire time limit for async asset loading even if blocked on I/O."),
 	ECVF_Default
 	);
 
