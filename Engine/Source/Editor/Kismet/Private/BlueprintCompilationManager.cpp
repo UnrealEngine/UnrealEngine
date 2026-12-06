@@ -1112,6 +1112,17 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		BlueprintsToRecompile.Empty();
 		QueuedRequests.Empty();
 
+		// The game thread saves and reads blueprints that have finished loading while another thread compiles, so a
+		// batch compiled off the game thread may only contain blueprints that are still loading.
+		if (!IsInGameThread())
+		{
+			for (const FCompilerData& CompilerData : CurrentlyCompilingBPs)
+			{
+				ensureMsgf(CompilerData.BP->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading),
+					TEXT("%s has finished loading and is being compiled off the game thread"), *CompilerData.BP->GetPathName());
+			}
+		}
+
 #if CPUPROFILERTRACE_ENABLED
 		const FString& FirstBlueprintName = 
 			(CurrentlyCompilingBPs.Num() > 0) ? CurrentlyCompilingBPs[0].BP->GetFullName() : TEXT("<No Blueprints to compile>");
