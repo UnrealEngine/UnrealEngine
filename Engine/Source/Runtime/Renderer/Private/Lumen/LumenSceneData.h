@@ -1223,7 +1223,7 @@ public:
 	FRHIGPUMask ViewSpecificMask;
 #endif
 
-	FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld);
+	FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, bool bIsEditorPreview, bool bAllowTrackAllPrimitivesInPreviewWorld);
 	FLumenSceneData(FScene& InScene, bool bInTrackAllPrimitives);
 	~FLumenSceneData();
 

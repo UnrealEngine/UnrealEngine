@@ -856,7 +856,7 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUplo
 	}
 }
 
-FLumenSceneData::FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld) 
+FLumenSceneData::FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform, bool bIsEditorPreview, bool bAllowTrackAllPrimitivesInPreviewWorld) 
 	: bFinalLightingAtlasContentsValid(false)
 	, Scene(InScene)
 {
@@ -864,7 +864,7 @@ FLumenSceneData::FLumenSceneData(FScene& InScene, EShaderPlatform ShaderPlatform
 
 	bTrackAllPrimitives = (DoesPlatformSupportLumenGI(ShaderPlatform)) 
 		&& MeshCardCVar->GetValueOnGameThread() != 0
-		&& ((WorldType != EWorldType::EditorPreview) || bAllowTrackAllPrimitivesInPreviewWorld);
+		&& (!bIsEditorPreview || bAllowTrackAllPrimitivesInPreviewWorld);
 }
 
 FLumenSceneData::FLumenSceneData(FScene& InScene, bool bInTrackAllPrimitives) 

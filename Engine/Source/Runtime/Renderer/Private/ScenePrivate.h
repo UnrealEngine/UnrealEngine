@@ -463,6 +463,12 @@ public:
 	/** Whether this is an editor scene. */
 	bool bIsEditorScene;
 
+	/** The scene is an editor preview (asset editor or thumbnail) rather than a level. Fixed at creation; false without a world. */
+	const bool bIsEditorPreview;
+
+	/** Lumen tracks every primitive even in an editor preview. Fixed at creation; false without a world. */
+	const bool bAllowLumenPrimitiveTrackingInPreview;
+
 	/** Set by the rendering thread to signal to the game thread that the scene needs a static lighting build. */
 	volatile mutable int32 NumUncachedStaticLightingInteractions;
 
@@ -481,7 +487,7 @@ public:
 	/** List of all the custom render passes that will run the next time the scene is rendered. */
 	TArray<FCustomRenderPassRendererInput> CustomRenderPassRendererInputs;
 
-	/** Initialization constructor. */
+	/** Initialization constructor. InWorld may be null: the scene then has no FX system, skin cache or parameter collection instances. */
 	FScene(UWorld* InWorld, bool bInRequiresHitProxies,bool bInIsEditorScene, bool bCreateFXSystem);
 
 	virtual ~FScene();

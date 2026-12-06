@@ -52,7 +52,8 @@ private:
 	TArray<SceneData::FPrimitiveId> DynamicIndirectCasterPrimitives;
 	bool bTrackingCasters = false;
 
-	float DynamicIndirectShadowsSelfShadowingIntensity = 1.0f;
+	// The value of the AWorldSettings constructor, kept by a scene created without a world.
+	float DynamicIndirectShadowsSelfShadowingIntensity = 0.8f;
 };
 
 /** Renders capsule shadows for the scene renderer it is attached to. */

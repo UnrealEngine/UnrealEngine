@@ -276,6 +276,12 @@ FNullScene::FNullScene(UWorld* InWorld, bool bCreateFXSystem)
 	, World(InWorld)
 	, FXSystem(nullptr)
 {
+	// A scene can be created without a world; then there is nothing to hook up.
+	if (!World)
+	{
+		return;
+	}
+
 	World->Scene = this;
 
 	if (bCreateFXSystem)

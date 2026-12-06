@@ -399,8 +399,9 @@ public:
 	bool bCanUse16BitObjectIndices;
 
 private:
-	float DefaultMaxDistanceFieldOcclusionDistance = 0.0f;
-	float GlobalDistanceFieldViewDistance = 0.0f;
+	// The values of the AWorldSettings constructor, kept by a scene created without a world.
+	float DefaultMaxDistanceFieldOcclusionDistance = 600.0f;
+	float GlobalDistanceFieldViewDistance = 20000.0f;
 
 	void ProcessStreamingRequestsFromGPU(
 		TArray<FDistanceFieldReadRequest>& NewReadRequests,

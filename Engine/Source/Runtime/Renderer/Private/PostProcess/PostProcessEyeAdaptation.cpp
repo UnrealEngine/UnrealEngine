@@ -15,7 +15,6 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/Scene.h"
 #include "Engine/Texture2D.h"
-#include "Engine/World.h"
 #include "GameTime.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
@@ -258,7 +257,7 @@ namespace EyeAdaptation
 
 		// This warning only makes scene if scene is lit, has Lumen and it's the main view
 		if (Scene
-			&& Scene->GetWorld()->WorldType != EWorldType::EditorPreview
+			&& !Scene->bIsEditorPreview
 			&& Scene->LightSceneData.Num() > 0
 			&& View.ViewState
 			&& IsPreExposureRelevant(View)

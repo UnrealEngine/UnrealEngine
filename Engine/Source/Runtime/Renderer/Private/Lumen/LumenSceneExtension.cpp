@@ -3,7 +3,6 @@
 #include "Lumen/LumenSceneExtension.h"
 
 #include "Lumen/LumenSceneRenderer.h"
-#include "Engine/World.h"
 #include "Lumen/LumenSceneData.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
@@ -32,7 +31,7 @@ FLumenSceneExtension::FLumenSceneExtension(FScene& InScene)
 	: ISceneExtension(InScene)
 	, PrimitiveGroupIndices(InScene.PrimitiveData)
 {
-	DefaultLumenSceneData = new FLumenSceneData(InScene, InScene.GetShaderPlatform(), InScene.GetWorld()->WorldType, InScene.GetWorld()->AllowLumenPrimitiveTrackingInPreviewWorld());
+	DefaultLumenSceneData = new FLumenSceneData(InScene, InScene.GetShaderPlatform(), InScene.bIsEditorPreview, InScene.bAllowLumenPrimitiveTrackingInPreview);
 }
 
 FLumenSceneExtension::~FLumenSceneExtension()

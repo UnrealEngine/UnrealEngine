@@ -652,7 +652,7 @@ void FRendererModule::RegisterPersistentViewUniformBufferExtension(IPersistentVi
 }
 
 FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScene, bool bCreateFXSystem)
-:	FSceneInterface(InWorld->GetShaderPlatform())
+:	FSceneInterface(InWorld ? InWorld->GetShaderPlatform() : GMaxRHIShaderPlatform)
 ,	World(InWorld)
 ,	FXSystem(nullptr)
 ,	SceneDataImpl(MakePimpl<FSceneDataImpl>())
@@ -663,6 +663,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	PrecomputedVisibilityHandler(NULL)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
 ,	bIsEditorScene(bInIsEditorScene)
+,	bIsEditorPreview(InWorld && InWorld->WorldType == EWorldType::EditorPreview)
+,	bAllowLumenPrimitiveTrackingInPreview(InWorld && InWorld->AllowLumenPrimitiveTrackingInPreviewWorld())
 ,	NumUncachedStaticLightingInteractions(0)
 ,	NumUnbuiltReflectionCaptures(0)
 ,	GPUSkinCache(nullptr)
@@ -671,40 +673,52 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	NumVisibleLights_AnyThread(0)
 ,	SceneFrameNumber(0)
 ,	SceneFrameNumberRenderThread(0)
-,	bForceNoPrecomputedLighting(InWorld->GetWorldSettings()->bForceNoPrecomputedLighting)
+,	bForceNoPrecomputedLighting(InWorld && InWorld->GetWorldSettings()->bForceNoPrecomputedLighting)
 {
 	// Populate the FSceneInterface exposed FScenePrimitiveDataEngine pointer to allow access outside the Renderer 
 	InitializeScenePrimitiveDataEngineImpl(&PrimitiveData);
 
-	FullWorldName = World->GetFullName();
-
-	check(World);
-	World->Scene = this;
-
-	FeatureLevel = World->GetFeatureLevel();
-	ShaderPlatform = World->GetShaderPlatform();
+	// A scene can be created without a world, by a game that owns its scene directly. Then whatever the world would supply
+	// below (FX system, skin cache, parameter collection instances, world settings) is left out or keeps its default.
+	if (World)
+	{
+		FullWorldName = World->GetFullName();
+		World->Scene = this;
+		FeatureLevel = World->GetFeatureLevel();
+		ShaderPlatform = World->GetShaderPlatform();
+	}
+	else
+	{
+		FullWorldName = TEXT("None");
+		FeatureLevel = GMaxRHIFeatureLevel;
+		ShaderPlatform = GMaxRHIShaderPlatform;
+	}
 
 	checkf((uint32)FeatureLevel < (uint32)ERHIFeatureLevel::Num, TEXT("World provided an invalid feature level (%d) to FScene."), FeatureLevel);
 	checkf(ShaderPlatform != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
 
 	InstanceCullingOcclusionQueryRenderer = new FInstanceCullingOcclusionQueryRenderer;
 
-	if (World->FXSystem)
+	if (World)
 	{
-		FFXSystemInterface::MarkPendingKill(World->FXSystem.Get());
+		if (World->FXSystem)
+		{
+			FFXSystemInterface::MarkPendingKill(World->FXSystem.Get());
+		}
+
+		if (bCreateFXSystem)
+		{
+			World->CreateFXSystem();
+		}
+		else
+		{
+			World->FXSystem = NULL;
+			SetFXSystem(NULL);
+		}
 	}
 
-	if (bCreateFXSystem)
-	{
-		World->CreateFXSystem();
-	}
-	else
-	{
-		World->FXSystem = NULL;
-		SetFXSystem(NULL);
-	}
-
-	if (IsGPUSkinCacheAvailable(GetShaderPlatform()))
+	// Skinned meshes reach the skin cache through components, which a scene without a world never has.
+	if (World && IsGPUSkinCacheAvailable(GetShaderPlatform()))
 	{
 		GPUSkinCache = new FGPUSkinCache(GetShaderPlatform(), World);
 	}
@@ -713,7 +727,10 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	ParameterCollections = new FMaterialParameterCollectionBufferStore();
 
-	World->UpdateParameterCollectionInstances(false, false);
+	if (World)
+	{
+		World->UpdateParameterCollectionInstances(false, false);
+	}
 
 	FPersistentUniformBuffers* PersistentUniformBuffers = &UniformBuffers;
 	ENQUEUE_RENDER_COMMAND(InitializeUniformBuffers)(
@@ -730,7 +747,11 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	SceneExtensions.Init(*this);
 
 	// Seeds the extensions' world settings; the enqueued updates run before any render command for this scene.
-	UpdateSceneSettings(InWorld->GetWorldSettings());
+	// Without a world the extensions keep their defaults, the values of the AWorldSettings constructor.
+	if (World)
+	{
+		UpdateSceneSettings(World->GetWorldSettings());
+	}
 
 	// Every data array and TResource, including the extensions', is registered by now; anything registering later asserts.
 	SceneDataImpl->LifetimeDomain.FinalizeRegistration();
@@ -2138,7 +2159,7 @@ void FScene::Release()
 			if ( !ensureMsgf(!ActorComponent->IsRegistered() || bFollowsSceneRecreate || ActorComponent->GetScene() != this,
 					TEXT("Component Name: %s World Name: %s Component Asset: %s"),
 										*ActorComponent->GetFullName(),
-										*GetWorld()->GetFullName(),
+										*FullWorldName,
 										*ActorComponent->AdditionalStatObject()->GetPathName()) )
 			{
 				bTriggeredOnce = true;

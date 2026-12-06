@@ -1319,10 +1319,12 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			}
 		}
 
+		// Parameter collection instances belong to the component's world; a scene created without a world has none.
 		UMaterialParameterCollection* CollectionTransformTarget = CaptureComponent->CollectionTransform.Get();
-		if (CollectionTransformTarget)
+		UWorld* CaptureWorld = CaptureComponent->GetWorld();
+		if (CollectionTransformTarget && CaptureWorld)
 		{
-			UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = World->GetParameterCollectionInstance(CollectionTransformTarget);
+			UMaterialParameterCollectionInstance* MaterialParameterCollectionInstance = CaptureWorld->GetParameterCollectionInstance(CollectionTransformTarget);
 			bool bCollectionModified = false;
 
 			// Find the parameters in the vector array
