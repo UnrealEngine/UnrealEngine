@@ -621,6 +621,8 @@ namespace AutomationUtils
 		/// <param name="Client">Sends the requests; create it with ZenUtils.CreateHttpClient for SocketHostNameAndPort.</param>
 		/// <param name="SocketHostNameAndPort">See ZenRunContext.GetRobustHostNameAndPortStrings.</param>
 		/// <param name="HttpHostNameAndPort">See ZenRunContext.GetRobustHostNameAndPortStrings.</param>
+		/// <param name="ProjectId">The zenserver project that holds the oplog.</param>
+		/// <param name="OplogId">The oplog to read within ProjectId.</param>
 		public ZenOplogReader(HttpClient Client, string SocketHostNameAndPort, string HttpHostNameAndPort, string ProjectId, string OplogId)
 		{
 			this.Client = Client;
