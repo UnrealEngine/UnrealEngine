@@ -40,6 +40,7 @@ Anti-goals:
   - UncookedOnly, PlatformAllowList Win64, Mac and Linux (as `UnrealUSDWrapper`), like UsdAnimSequence's Format module.
   - Public dependencies Core, CoreUObject, Engine and UnrealUSDWrapper, since the public headers take pxr types.
   - `bUseRTTI = true` and `UnrealUSDWrapper.CheckAndSetupUsdSdk(Target, this)`.
+  - `bIgnoreUnresolvedSymbols` on Linux, as `USDUtilities`: the pxr headers reference CPython symbols (through `VtValue`), which resolve at load time from the interpreter the Python plugin loads. Linux links report unresolved symbols otherwise.
 - **pxr code:** inside `#if USE_USD_SDK`, with pxr headers between `USDIncludesStart.h` and `USDIncludesEnd.h`. Callers hold an `FScopedUsdAllocs` scope.
 - **Pure data:** the conversions take and return pxr values (`TsSpline`, `SdfTimeSampleMap`, `VtDictionary`, `VtValue`) and touch no stage and no UObject. Callers can run them in ParallelFor tasks and author serially, as SequencerAnimUSD does.
 - **USD 26.03** (`PXR_VERSION 2603`). Other tools need USD 25.05 or later for splines.
