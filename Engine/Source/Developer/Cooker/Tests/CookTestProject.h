@@ -36,11 +36,15 @@ public:
 	FTestPackageStore Store;
 	// Cooks save unversioned properties, the way a shipping cook does.
 	bool bUnversioned = false;
+	// Cooks add the game default and input packages the host names, without NoDefaultMaps and NoInputPackages.
+	bool bAddGameDefaults = false;
+	// The host cooks run with, if not the default host. Not owned.
+	ICookHost* Host = &DefaultHost;
 
 private:
 	FString RootDir;
 	FString ContentDir;
-	FDefaultCookHost Host;
+	FDefaultCookHost DefaultHost;
 };
 
 }

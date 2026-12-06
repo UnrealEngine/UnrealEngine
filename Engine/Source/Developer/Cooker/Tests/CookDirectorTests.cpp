@@ -77,6 +77,57 @@ TEST_CASE("Cooker::Director::CooksIncrementally", "[Cooker]")
 	CHECK(Project.Cook({ TEXT("A"), TEXT("C") }) == Names({ TEXT("/CookerTests/A"), TEXT("/CookerTests/B") }));
 }
 
+namespace
+{
+
+// Names game default and input packages, as the editor host does from GameMapsSettings and InputSettings.
+class FGameDefaultsCookHost final : public FDefaultCookHost
+{
+public:
+	void GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const override
+	{
+		OutGameDefaultObjects.FindOrAdd(TEXT("GameDefaultMap")).Add(TEXT("/CookerTests/Map"));
+		OutGameDefaultObjects.FindOrAdd(TEXT("ServerDefaultMap")).Add(TEXT("/CookerTests/ServerMap"));
+	}
+
+	void GetInputPackages(TArray<FString>& OutPackages) const override
+	{
+		OutPackages.Add(TEXT("/CookerTests/Touch"));
+	}
+};
+
+} // namespace
+
+TEST_CASE("Cooker::Director::CooksTheGameDefaultsTheHostNames", "[Cooker]")
+{
+	FCookTestProject Project;
+	for (const TCHAR* Name : { TEXT("A"), TEXT("Map"), TEXT("ServerMap"), TEXT("Touch") })
+	{
+		Project.SaveAsset(Name, 1);
+	}
+	Project.bAddGameDefaults = true;
+
+	SECTION("The default host names none, whatever the engine config says")
+	{
+		CHECK(Project.Cook({ TEXT("A") }) == Names({ TEXT("/CookerTests/A") }));
+	}
+
+	SECTION("What the host names, without server maps unless IncludeServerMaps")
+	{
+		FGameDefaultsCookHost Host;
+		Project.Host = &Host;
+		CHECK(Project.Cook({ TEXT("A") }) == Names({ TEXT("/CookerTests/A"), TEXT("/CookerTests/Map"), TEXT("/CookerTests/Touch") }));
+	}
+
+	SECTION("None with NoDefaultMaps and NoInputPackages")
+	{
+		FGameDefaultsCookHost Host;
+		Project.Host = &Host;
+		Project.bAddGameDefaults = false;
+		CHECK(Project.Cook({ TEXT("A") }) == Names({ TEXT("/CookerTests/A") }));
+	}
+}
+
 } // namespace UE::Cook::Tests
 
 #endif // WITH_LOW_LEVEL_TESTS

@@ -5,6 +5,7 @@
 #include "Cooker/DefaultCookHost.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -51,6 +52,23 @@ TEST_CASE("Cooker::DefaultHost::FindsThePackagesOfMountedContent", "[Cooker]")
 	FPackageName::UnRegisterMountPoint(MountPoint, RootDir + TEXT("/"));
 	CHECK(FindPackagesUnder(RootDir, TEXT("*.uasset"), false, false).IsEmpty());
 	IFileManager::Get().DeleteDirectory(*RootDir, false, true);
+}
+
+// The engine's GameMapsSettings and InputSettings name packages a runtime with Engine loads (BaseEngine.ini: the OpenWorld
+// map; BaseInput.ini: the virtual joysticks). A cooker without Engine must not cook them.
+TEST_CASE("Cooker::DefaultHost::NamesNoGameDefaultOrInputPackages", "[Cooker]")
+{
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows"));
+	REQUIRE(Platform);
+
+	FDefaultCookHost Host;
+	TMap<FName, TArray<FName>> GameDefaultObjects;
+	Host.GetGameDefaultObjects({ Platform }, GameDefaultObjects);
+	CHECK(GameDefaultObjects.IsEmpty());
+
+	TArray<FString> InputPackages;
+	Host.GetInputPackages(InputPackages);
+	CHECK(InputPackages.IsEmpty());
 }
 
 TEST_CASE("Cooker::DefaultHost::AssignsChunkLayersWithTheGivenFunction", "[Cooker]")

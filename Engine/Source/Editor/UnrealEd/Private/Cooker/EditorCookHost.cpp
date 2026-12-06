@@ -14,9 +14,11 @@
 #include "Engine/World.h"
 #include "Engine/WorldComposition.h"
 #include "GameDelegates.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Kismet2/BlueprintGraphBridge.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
 #include "ObjectTools.h"
 #include "PackageHelperFunctions.h"
@@ -29,6 +31,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
 #include "UnrealEdMisc.h"
@@ -224,6 +227,68 @@ bool FEditorCookHost::BroadcastModifyCookDelegate(TConstArrayView<const ITargetP
 	}
 	Delegate.Broadcast(TargetPlatforms, InOutPackagesToCook, InOutPackagesToNeverCook);
 	return true;
+}
+
+// The default maps, game modes and game instance named by the GameMapsSettings of each platform's engine config.
+void FEditorCookHost::GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const
+{
+	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
+	{
+		// load the platform specific ini to get its DefaultMap
+		FConfigFile PlatformEngineIni;
+		FConfigCacheIni::LoadLocalIniFile(PlatformEngineIni, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
+
+		const FConfigSection* MapSettingsSection = PlatformEngineIni.FindSection(TEXT("/Script/EngineSettings.GameMapsSettings"));
+		if (MapSettingsSection == nullptr)
+		{
+			continue;
+		}
+
+		auto AddDefaultObject = [&OutGameDefaultObjects, MapSettingsSection](FName PropertyName)
+		{
+			const FConfigValue* PairString = MapSettingsSection->Find(PropertyName);
+			if (PairString == nullptr)
+			{
+				return;
+			}
+			FString ObjectPath = PairString->GetValue();
+			if (ObjectPath.IsEmpty())
+			{
+				return;
+			}
+
+			FSoftObjectPath Path(ObjectPath);
+			FName PackageName = Path.GetLongPackageFName();
+			if (PackageName.IsNone())
+			{
+				return;
+			}
+			OutGameDefaultObjects.FindOrAdd(PropertyName).AddUnique(PackageName);
+		};
+
+		// get the server and game default maps/modes and cook them
+		AddDefaultObject(FName(TEXT("GameDefaultMap")));
+		AddDefaultObject(FName(TEXT("ServerDefaultMap")));
+		AddDefaultObject(FName(TEXT("GlobalDefaultGameMode")));
+		AddDefaultObject(FName(TEXT("GlobalDefaultServerGameMode")));
+		AddDefaultObject(FName(TEXT("GameInstanceClass")));
+	}
+}
+
+// The default touch interface named by the input settings.
+void FEditorCookHost::GetInputPackages(TArray<FString>& OutPackages) const
+{
+	// @todo need a better approach to cooking assets which are dynamically loaded by engine code based on settings
+	FConfigFile InputIni;
+	FString InterfaceFile;
+	FConfigCacheIni::LoadLocalIniFile(InputIni, TEXT("Input"), true);
+	if (InputIni.GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultTouchInterface"), InterfaceFile))
+	{
+		if (InterfaceFile != TEXT("None") && InterfaceFile != TEXT(""))
+		{
+			OutPackages.Add(MoveTemp(InterfaceFile));
+		}
+	}
 }
 
 bool FEditorCookHost::FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames)

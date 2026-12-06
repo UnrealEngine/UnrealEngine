@@ -197,6 +197,14 @@ void FDefaultCookHost::AddBlueprintCompileDependencies(const UPackage* Package, 
 {
 }
 
+void FDefaultCookHost::GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const
+{
+}
+
+void FDefaultCookHost::GetInputPackages(TArray<FString>& OutPackages) const
+{
+}
+
 // The packages of every mounted content root outside the engine, without localized variants.
 bool FDefaultCookHost::FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames)
 {

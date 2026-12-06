@@ -43,6 +43,9 @@ public:
 
 	virtual void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies) override;
 
+	virtual void GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const override;
+	virtual void GetInputPackages(TArray<FString>& OutPackages) const override;
+
 	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) override;
 
 	virtual const FString& GetCachedEditorThumbnailsFilename() const override;

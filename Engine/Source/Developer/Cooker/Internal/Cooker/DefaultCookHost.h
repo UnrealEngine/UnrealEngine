@@ -39,7 +39,8 @@ private:
 
 /**
  * Cook host of a process without maps, an asset manager or an editor: packages are saved as they are, and the workers of
- * a multiprocess cook run the executable of the process.
+ * a multiprocess cook run the executable of the process. It adds no game default or input packages: the engine settings
+ * that name them belong to a runtime with Engine, and a game without Engine lists what it cooks.
  */
 class FDefaultCookHost : public ICookHost
 {
@@ -68,6 +69,8 @@ public:
 	UE_API bool HandleCookCommand(FStringView Token) override;
 	UE_API bool BroadcastModifyCookDelegate(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& InOutPackagesToCook, TArray<FName>& InOutPackagesToNeverCook) override;
 	UE_API void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies) override;
+	UE_API void GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const override;
+	UE_API void GetInputPackages(TArray<FString>& OutPackages) const override;
 	UE_API bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) override;
 	UE_API const FString& GetCachedEditorThumbnailsFilename() const override;
 	UE_API void SaveEditorThumbnails(const FString& Filename, TArray<FAssetData>& Assets) override;

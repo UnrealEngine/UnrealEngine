@@ -65,7 +65,7 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 {
 	FCookEnvironment Environment;
 	Environment.CreatePackageWriter = [this](const ITargetPlatform*) { return Store.CreateWriter(); };
-	FCookDirector Cooker(Host, MoveTemp(Environment));
+	FCookDirector Cooker(*Host, MoveTemp(Environment));
 	Cooker.Initialize(ECookMode::CookByTheBook, bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
 
 	FCookDirector::FCookByTheBookStartupOptions Options;
@@ -75,7 +75,11 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 		Options.CookMaps.Add(FString(MountPoint) + Name);
 	}
 	Options.CookOptions = ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
-		| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
+		| ECookByTheBookOptions::NoStartupPackages;
+	if (!bAddGameDefaults)
+	{
+		Options.CookOptions |= ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoInputPackages;
+	}
 
 	Store.TakeCommitted();
 	// A process cooks once outside of tests: digests of the packages saved since the last cook and the startup listener are stale.

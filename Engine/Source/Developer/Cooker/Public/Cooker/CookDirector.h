@@ -984,10 +984,6 @@ private:
 		const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
 		const TMap<FName, TArray<FName>>& GameDefaultObjects);
 
-	/** Gets all game default objects for all platforms. */
-	static void GetGameDefaultObjects(const TArray<ITargetPlatform*>& TargetPlatforms, TMap<FName,
-		TArray<FName>>& GameDefaultObjectsOut);
-
 	/*
 	 * Collect filespackages that should not be cooked from ini settings and commandline.
 	 * Does not include checking UAssetManager, which has to be queried later

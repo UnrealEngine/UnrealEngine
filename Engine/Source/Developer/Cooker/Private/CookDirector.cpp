@@ -7624,17 +7624,11 @@ void FCookDirector::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, F
 
 	if (!(FilesToCookFlags & ECookByTheBookOptions::NoInputPackages))
 	{
-		// make sure we cook any extra assets for the default touch interface
-		// @todo need a better approach to cooking assets which are dynamically loaded by engine code based on settings
-		FConfigFile InputIni;
-		FString InterfaceFile;
-		FConfigCacheIni::LoadLocalIniFile(InputIni, TEXT("Input"), true);
-		if (InputIni.GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultTouchInterface"), InterfaceFile))
+		TArray<FString> InputPackages;
+		Host.GetInputPackages(InputPackages);
+		for (const FString& InputPackage : InputPackages)
 		{
-			if (InterfaceFile != TEXT("None") && InterfaceFile != TEXT(""))
-			{
-				AddFileToCook(FilesInPath, Instigators, InterfaceFile, EInstigator::InputSettingsIni);
-			}
+			AddFileToCook(FilesInPath, Instigators, InputPackage, EInstigator::InputSettingsIni);
 		}
 	}
 
@@ -7794,53 +7788,6 @@ void FCookDirector::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, F
 				TEXT("Set the flag 'Edit->Project Settings->Project/Packaging->Packaging/Advanced->Cook Everything in the Project Content Directory'. ")
 				TEXT("Or launch 'UnrealEditor -run=cook -helpcookusage' to see all package request options."), EMessageSeverity::Warning);
 		}
-	}
-}
-
-void FCookDirector::GetGameDefaultObjects(const TArray<ITargetPlatform*>& TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects)
-{
-	// Collect all default objects from all cooked platforms engine configurations.
-	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
-	{
-		// load the platform specific ini to get its DefaultMap
-		FConfigFile PlatformEngineIni;
-		FConfigCacheIni::LoadLocalIniFile(PlatformEngineIni, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
-
-		const FConfigSection* MapSettingsSection = PlatformEngineIni.FindSection(TEXT("/Script/EngineSettings.GameMapsSettings"));
-
-		if (MapSettingsSection == nullptr)
-		{
-			continue;
-		}
-
-		auto AddDefaultObject = [&OutGameDefaultObjects, &PlatformEngineIni, MapSettingsSection](FName PropertyName)
-		{
-			const FConfigValue* PairString = MapSettingsSection->Find(PropertyName);
-			if (PairString == nullptr)
-			{
-				return;
-			}
-			FString ObjectPath = PairString->GetValue();
-			if (ObjectPath.IsEmpty())
-			{
-				return;
-			}
-
-			FSoftObjectPath Path(ObjectPath);
-			FName PackageName = Path.GetLongPackageFName();
-			if (PackageName.IsNone())
-			{
-				return;
-			}
-			OutGameDefaultObjects.FindOrAdd(PropertyName).AddUnique(PackageName);
-		};
-
-		// get the server and game default maps/modes and cook them
-		AddDefaultObject(FName(TEXT("GameDefaultMap")));
-		AddDefaultObject(FName(TEXT("ServerDefaultMap")));
-		AddDefaultObject(FName(TEXT("GlobalDefaultGameMode")));
-		AddDefaultObject(FName(TEXT("GlobalDefaultServerGameMode")));
-		AddDefaultObject(FName(TEXT("GameInstanceClass")));
 	}
 }
 
@@ -11238,7 +11185,7 @@ void FCookDirector::GenerateInitialRequests(FBeginCookContext& BeginContext)
 	GRedirectCollector.OnStartupPackageLoadComplete();
 
 	TMap<FName, TArray<FName>> GameDefaultObjects;
-	GetGameDefaultObjects(TargetPlatforms, GameDefaultObjects);
+	Host.GetGameDefaultObjects(TargetPlatforms, GameDefaultObjects);
 
 	// Strip out the default maps from SoftObjectPaths collected from startup packages. They will be added to the cook if necessary by CollectFilesToCook.
 	for (const TTuple<FName, TArray<FName>>& GameDefaultSet : GameDefaultObjects)

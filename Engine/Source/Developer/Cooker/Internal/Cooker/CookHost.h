@@ -84,6 +84,15 @@ public:
 	/** Declares the packages that compiling the blueprints in Package depends on. Game thread only. */
 	virtual void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies) = 0;
 
+	/**
+	 * The packages the game's runtime loads because its config names them, keyed by the setting that names them. The cook
+	 * adds them unless NoDefaultMaps is set, and ServerDefaultMap only with IncludeServerMaps. The editor reads the default
+	 * maps, game modes and game instance from each platform's GameMapsSettings.
+	 */
+	virtual void GetGameDefaultObjects(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TMap<FName, TArray<FName>>& OutGameDefaultObjects) const = 0;
+	/** The packages the game's input code loads because its config names them. The cook adds them unless NoInputPackages is set. */
+	virtual void GetInputPackages(TArray<FString>& OutPackages) const = 0;
+
 	/** Finds the project's packages matching a filename wildcard, without engine and localized packages. */
 	virtual bool FindProjectPackages(const FString& Wildcard, bool bMapsOnly, bool bNoDeveloperPackages, TArray<FString>& OutFilenames) = 0;
 
