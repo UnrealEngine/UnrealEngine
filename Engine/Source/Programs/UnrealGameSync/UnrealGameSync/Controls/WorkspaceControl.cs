@@ -551,6 +551,9 @@ namespace UnrealGameSync
 			_workspace.OnStateChanged += StateChangedCallback;
 			_workspace.OnUpdateComplete += UpdateCompleteCallback;
 
+			_syncHistory = WorkspaceSyncHistory.Load(openProjectInfo.WorkspaceStateWrapper.RootDir);
+			AddToSyncHistory(_workspace.CurrentChangeNumber);
+
 			FileReference projectLogBaseName = FileReference.Combine(_workspaceDataFolder, "sync.log");
 
 			_perforceMonitor = new PerforceMonitor(
@@ -2297,10 +2300,29 @@ namespace UnrealGameSync
 			return false;
 		}
 
+		/// <summary>
+		/// The changes this workspace was synced to (<see cref="WorkspaceSyncHistory"/>), which the build list marks: read when the
+		/// tab opens, then kept up to date from the state of the workspace, so that drawing the list doesn't read the file
+		/// </summary>
+		readonly HashSet<int> _syncHistory = [];
+
+		/// <summary>
+		/// Adds the change the workspace is synced to to <see cref="_syncHistory"/>; a sync writes it to the file of the history
+		/// </summary>
+		/// <param name="changeNumber">The change, which isn't added when it's not positive</param>
+		void AddToSyncHistory(int changeNumber)
+		{
+			if (changeNumber > 0)
+			{
+				_syncHistory.Add(changeNumber);
+			}
+		}
+
 		void StateChangedCallback(ReadOnlyWorkspaceState state)
 		{
 			if (!_isDisposing)
 			{
+				AddToSyncHistory(state.CurrentChangeNumber);
 				_changeNumberToLayoutInfo.Clear();
 				UpdateBuildList();
 				UpdateSelectedArchivesLabel();
@@ -3916,13 +3938,18 @@ namespace UnrealGameSync
 				EventSummary? summary = _eventMonitor.GetSummaryForChange(change.Number);
 
 				float minX = 4 * dpiScaleX;
-				if ((summary != null && _eventMonitor.WasSyncedByCurrentUser(summary.ChangeNumber)) || (_workspace != null && _workspace.CurrentChangeNumber == change.Number))
+				if (_workspace != null && _workspace.CurrentChangeNumber == change.Number)
 				{
 					DrawBuildListIcon(e.Graphics, minX, iconY, PreviousSyncIcon);
 				}
 				else if (_workspaceSettings != null && _workspace != null && _workspace.State.AdditionalChangeNumbers.Contains(change.Number))
 				{
+					// Before the history: a change synced on its own now keeps its mark, even when the workspace was synced to it before
 					DrawBuildListIcon(e.Graphics, minX, iconY, AdditionalSyncIcon);
+				}
+				else if (_syncHistory.Contains(change.Number))
+				{
+					DrawBuildListIcon(e.Graphics, minX, iconY, PreviousSyncIcon);
 				}
 				else if (allowSync && ((summary != null && summary.LastStarReview != null && summary.LastStarReview.Type == EventType.Starred) || _promotedChangeNumbers.Contains(change.Number)))
 				{

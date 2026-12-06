@@ -1080,12 +1080,6 @@ namespace UnrealGameSync
 			return type == EventType.DoesNotCompile || type == EventType.Bad;
 		}
 
-		public bool WasSyncedByCurrentUser(int changeNumber)
-		{
-			EventSummary? summary = GetSummaryForChange(changeNumber);
-			return (summary != null && summary.SyncEvents.Any(x => x.Type == EventType.Syncing && String.Equals(x.UserName, _currentUserName, StringComparison.OrdinalIgnoreCase)));
-		}
-
 		public void StartInvestigating(int changeNumber)
 		{
 			PostEvent(changeNumber, EventType.Investigating);

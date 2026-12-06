@@ -302,10 +302,10 @@ function applySyncMarker(slot, change) {
 		slot.classList.add("plus");
 		slot.textContent = "+";
 		slot.title = "Synced on its own";
-	} else if (change.syncedByMe || state.syncedChangeNumbers.has(change.number)) {
+	} else if (state.syncedChangeNumbers.has(change.number)) {
 		slot.classList.add("arrow");
 		slot.textContent = "▶";
-		slot.title = "Previously synced by you";
+		slot.title = "Previously synced in this workspace";
 	} else if (change.starred) {
 		slot.textContent = "★";
 		slot.title = "Starred";

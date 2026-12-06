@@ -213,7 +213,7 @@ namespace UnrealGameSyncUi
 					additionalChanges.AddRange(state.AdditionalChangeNumbers);
 				}
 
-				List<int> syncedChanges = UpdateSyncHistory(settings, currentChange, additionalChanges);
+				List<int> syncedChanges = UpdateSyncHistory(settings, currentChange);
 
 				// The monitor already has the stream from its last pass; asking Perforce again here would put
 				// a connection in front of every poll for no new information. Null until the first pass lands,
@@ -916,47 +916,16 @@ namespace UnrealGameSyncUi
 		}
 
 		/// <summary>
-		/// Every changelist this workspace has been synced to, so the build list can mark them the way the
-		/// WinForms client does. WorkspaceState only keeps the latest one and the shared Horde metadata only
-		/// knows about syncs that were posted to it, so they are accumulated here as they are observed.
+		/// Every changelist this workspace has been synced to (<see cref="WorkspaceSyncHistory"/>), so the build list can mark
+		/// them the way the WinForms client does. Syncs add their change themselves; the change the workspace is synced to is
+		/// added here too, for a sync from before the history was kept. Changes synced on their own have a mark of their own.
 		/// </summary>
-		private static List<int> UpdateSyncHistory(UserWorkspaceSettings settings, int currentChange, List<int> additionalChanges)
+		/// <param name="settings">The settings of the workspace</param>
+		/// <param name="currentChange">The change the workspace is synced to, -1 when it's not known</param>
+		/// <returns>The changes of the history, oldest first</returns>
+		private static List<int> UpdateSyncHistory(UserWorkspaceSettings settings, int currentChange)
 		{
-			FileReference file = FileReference.Combine(settings.RootDir, ".ugs", "sync-history.json");
-
-			SortedSet<int> changes = new SortedSet<int>();
-			try
-			{
-				if (Utility.TryLoadJson(file, out SyncHistory? loaded) && loaded.Changes != null)
-				{
-					changes.UnionWith(loaded.Changes);
-				}
-			}
-			catch (Exception)
-			{
-				// A damaged history file is not worth failing the view over; it gets rewritten below.
-			}
-
-			int knownCount = changes.Count;
-			if (currentChange > 0)
-			{
-				changes.Add(currentChange);
-			}
-			changes.UnionWith(additionalChanges);
-
-			if (changes.Count != knownCount)
-			{
-				try
-				{
-					Utility.SaveJson(file, new SyncHistory { Changes = changes.ToList() });
-				}
-				catch (Exception)
-				{
-					// Read-only workspace root: markers just will not survive a restart.
-				}
-			}
-
-			return changes.ToList();
+			return WorkspaceSyncHistory.Add(settings.RootDir, [currentChange]);
 		}
 
 
@@ -1609,11 +1578,6 @@ namespace UnrealGameSyncUi
 			}
 		}
 
-
-		private sealed class SyncHistory
-		{
-			public List<int>? Changes { get; set; }
-		}
 
 		private sealed record FilterCategory(string Id, string Name, bool Enabled, string Scope);
 		private sealed record CommandResult(int ExitCode, string Output);

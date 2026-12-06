@@ -548,7 +548,7 @@ namespace UnrealGameSyncUi
 				Dictionary<int, ChangeMetadata> updates = response.Items
 					.Where(x => String.IsNullOrEmpty(x.Project) || String.Equals(x.Project, projectName, StringComparison.OrdinalIgnoreCase))
 					.GroupBy(x => x.Change)
-					.ToDictionary(x => x.Key, x => ChangeMetadata.FromItems(x, _settings.UserName));
+					.ToDictionary(x => x.Key, x => ChangeMetadata.FromItems(x));
 				foreach (int number in _metadata.Keys.Where(x => x >= minChange && x <= maxChange && !updates.ContainsKey(x)).ToArray())
 				{
 					_metadata.Remove(number);
@@ -761,7 +761,6 @@ namespace UnrealGameSyncUi
 			public string? Verdict { get; private set; }
 			public bool Investigating { get; private set; }
 			public bool Starred { get; private set; }
-			public bool SyncedByMe { get; private set; }
 
 			/// <summary>
 			/// Everything above, flattened, so two polls can be compared without walking the lists.
@@ -771,7 +770,7 @@ namespace UnrealGameSyncUi
 			// The fetch comes from the shared UgsMetadataClient, but the merge below and the verdict in FromItem are
 			// still this UI's own. UgsMetadataUtils.MergeByChange and GetVerdict are the shared equivalents; moving
 			// this (and the WinForms EventMonitor) onto them is a follow-up so the front ends stop drifting.
-			public static ChangeMetadata FromItems(IEnumerable<GetUgsMetadataResponse> items, string? currentUser)
+			public static ChangeMetadata FromItems(IEnumerable<GetUgsMetadataResponse> items)
 			{
 				Dictionary<string, GetUgsBadgeResponse> badges = new Dictionary<string, GetUgsBadgeResponse>(StringComparer.OrdinalIgnoreCase);
 				Dictionary<string, GetUgsUserResponse> users = new Dictionary<string, GetUgsUserResponse>(StringComparer.OrdinalIgnoreCase);
@@ -799,10 +798,10 @@ namespace UnrealGameSyncUi
 				{
 					Badges = badges.Values.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(),
 					Users = users.Values.OrderBy(x => x.User, StringComparer.OrdinalIgnoreCase).ToList()
-				}, currentUser);
+				});
 			}
 
-			public static ChangeMetadata FromItem(GetUgsMetadataResponse item, string? currentUser)
+			public static ChangeMetadata FromItem(GetUgsMetadataResponse item)
 			{
 				ChangeMetadata metadata = new ChangeMetadata();
 				if (item.Badges != null)
@@ -825,12 +824,6 @@ namespace UnrealGameSyncUi
 							// WorkspaceControl.UpdateBuildListItem. The raw name is still what the checks
 							// below compare against.
 							metadata.Users.Add(Utility.FormatUserName(user.User));
-						}
-						// EventMonitor.WasSyncedByCurrentUser: a SyncTime is a Syncing event, and one of the
-						// current user's own marks the change as previously synced.
-						if (user.SyncTime != null && String.Equals(user.User, currentUser, StringComparison.OrdinalIgnoreCase))
-						{
-							metadata.SyncedByMe = true;
 						}
 						if (user.Investigating == true)
 						{
@@ -860,8 +853,7 @@ namespace UnrealGameSyncUi
 				StringBuilder signature = new StringBuilder();
 				signature.Append(metadata.Verdict).Append('|')
 					.Append(metadata.Investigating ? '1' : '0')
-					.Append(metadata.Starred ? '1' : '0')
-					.Append(metadata.SyncedByMe ? '1' : '0');
+					.Append(metadata.Starred ? '1' : '0');
 				foreach (BadgeRow badge in metadata.Badges)
 				{
 					signature.Append('|').Append(badge.Name).Append('=').Append(badge.State).Append('@').Append(badge.Url);
@@ -893,7 +885,6 @@ namespace UnrealGameSyncUi
 			public string? Verdict { get; private set; }
 			public bool Investigating { get; private set; }
 			public bool Starred { get; private set; }
-			public bool SyncedByMe { get; private set; }
 
 			public ChangeRow(ChangesRecord change)
 			{
@@ -911,7 +902,6 @@ namespace UnrealGameSyncUi
 				Verdict = metadata.Verdict;
 				Investigating = metadata.Investigating;
 				Starred = metadata.Starred;
-				SyncedByMe = metadata.SyncedByMe;
 			}
 		}
 

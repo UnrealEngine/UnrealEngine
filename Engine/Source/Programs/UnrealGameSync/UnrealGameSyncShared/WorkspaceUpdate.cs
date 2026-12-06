@@ -1092,6 +1092,9 @@ namespace UnrealGameSync
 
 		async Task<(WorkspaceUpdateResult, string)> ExecuteInternalAsync(IPerforceSettings perforceSettings, ProjectInfo project, WorkspaceStateWrapper stateMgr, ILogger logger, CancellationToken cancellationToken)
 		{
+			// The sync clears the current change while it changes the workspace; the history keeps the one it was synced to before
+			int changeNumberBeforeUpdate = stateMgr.Current.CurrentChangeNumber;
+
 			using PerfTraceScope traceUpdate = PerfTrace.Phase("update",
 				("change", Context.ChangeNumber),
 				("prev_change", stateMgr.Current.CurrentChangeNumber),
@@ -2815,6 +2818,13 @@ namespace UnrealGameSync
 						if (hasUnresolvedFiles)
 						{
 							return (WorkspaceUpdateResult.FilesToResolve, "Files need resolving.");
+						}
+
+						// A change synced on its own keeps its own mark in the build list, so it isn't added to the history. The change
+						// the workspace was synced to before is, for a workspace synced before the history was kept.
+						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+						{
+							WorkspaceSyncHistory.Add(stateMgr.RootDir, [changeNumberBeforeUpdate, Context.ChangeNumber]);
 						}
 
 						// Update the current state
