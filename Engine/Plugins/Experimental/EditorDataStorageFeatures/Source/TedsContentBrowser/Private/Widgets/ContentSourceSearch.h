@@ -188,6 +188,18 @@ namespace TedsContentBrowser::Private
 		/** Returns the filter menu of the search box, which the content source makes, or an empty widget for a content source with no menu */
 		TSharedRef<SWidget> MakeFilterMenu();
 
+		/** Returns the filter menu of the content source over another list of queries than the badges, such as the pinned filters */
+		TSharedRef<SWidget> MakeFilterMenu(TFunction<TArray<FString>()> GetQueries, TFunction<void(TConstArrayView<FString>)> SetQueries);
+
+		/**
+		 * Returns the query of Query with no "not(...)", such as "type:mesh", or unset for a text which is not a query of the content
+		 * source. bOutHidesRows tells whether Query hides its rows
+		 */
+		TOptional<FString> GetQueryText(FStringView Query, bool* bOutHidesRows = nullptr) const;
+
+		/** Returns the index of the badge of Query in GetSearchBadges, which shows or hides its rows, on or off, or INDEX_NONE */
+		int32 FindSearchBadge(FStringView Query) const;
+
 		/** Returns the text of each badge which is on, in their order */
 		TArray<FString> GetActiveSearchBadgeQueries() const;
 

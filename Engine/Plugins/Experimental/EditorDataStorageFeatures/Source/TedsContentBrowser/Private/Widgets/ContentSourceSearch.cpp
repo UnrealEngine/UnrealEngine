@@ -497,6 +497,31 @@ namespace TedsContentBrowser::Private
 		return Menu.IsValid() ? Menu.ToSharedRef() : SNullWidget::NullWidget;
 	}
 
+	TSharedRef<SWidget> FContentSourceSearch::MakeFilterMenu(
+		TFunction<TArray<FString>()> GetQueries,
+		TFunction<void(TConstArrayView<FString>)> SetQueries)
+	{
+		UpdateQueryKeys();
+		const TSharedPtr<SWidget> Menu = ContentSource->MakeFilterMenu(MoveTemp(GetQueries), MoveTemp(SetQueries));
+		return Menu.IsValid() ? Menu.ToSharedRef() : SNullWidget::NullWidget;
+	}
+
+	TOptional<FString> FContentSourceSearch::GetQueryText(FStringView Query, bool* bOutHidesRows) const
+	{
+		const TOptional<FSearchBadgeQuery> Badge = ParseSearchBadge(Query);
+		if (bOutHidesRows)
+		{
+			*bOutHidesRows = Badge && Badge->bHidesRows;
+		}
+		return Badge ? TOptional<FString>(Badge->GetQueryText()) : TOptional<FString>();
+	}
+
+	int32 FContentSourceSearch::FindSearchBadge(FStringView Query) const
+	{
+		const TOptional<FSearchBadgeQuery> Badge = ParseSearchBadge(Query);
+		return Badge ? IndexOfSearchBadge(Badge->Key, Badge->Value) : INDEX_NONE;
+	}
+
 	TArray<FString> FContentSourceSearch::GetActiveSearchBadgeQueries() const
 	{
 		TArray<FString> Queries;

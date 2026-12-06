@@ -234,6 +234,30 @@ public:
 	// Returns true if the view shows the details panel, a setting of the Settings menu
 	bool ShowsDetailsPanel() const;
 
+	// Returns true if the Filters panel shows the filters of the search: the sources panel is shown and its Filters area is expanded.
+	// The search box then shows no badge
+	bool ShowsFiltersPanel() const;
+
+	// The queries pinned to the Filters panel, such as "type:mesh", with no "not(...)"
+	TConstArrayView<FString> GetPinnedQueries() const;
+
+	bool IsQueryPinned(FStringView Query) const;
+
+	// Pins Query, on or off as it is
+	void PinFilter(FStringView Query);
+
+	// Unpins Query and removes its badge
+	void UnpinFilter(FStringView Query);
+
+	// Pins Queries in place of the pinned queries, turning on the newly pinned ones and removing the badges of the unpinned ones
+	void SetPinnedFilters(TConstArrayView<FString> Queries);
+
+	// The filter menu of the content source over the pinned queries: checking pins, unchecking unpins
+	TSharedRef<SWidget> MakePinnedFilterMenu();
+
+	// Pins Queries from the filter menu, which turns a checked entry into its hiding query on a second click. A hiding query unpins
+	void SetPinnedFiltersFromMenu(TConstArrayView<FString> Queries);
+
 	// The search of the view, its text and its badges, which its search panel shows
 	TSharedRef<TedsContentBrowser::Private::FContentSourceSearch> GetSearch() const;
 
@@ -367,6 +391,12 @@ public:
 
 	// Broadcasts after a setting of the Show section of the Settings menu changes
 	FSimpleMulticastDelegate OnShowSettingChanged;
+
+	// Broadcasts after ShowsFiltersPanel may have changed
+	FSimpleMulticastDelegate OnFiltersPanelShownChanged;
+
+	// Broadcasts after the pinned queries change
+	FSimpleMulticastDelegate OnPinnedQueriesChanged;
 
 	// Broadcasts after the RootLocationKey of the hierarchy is mapped to another row, before the view goes to that row
 	FSimpleMulticastDelegate OnRootChanged;
@@ -519,8 +549,17 @@ private:
 	// Broadcasts OnSelectionChanged for each change of the selection of the table viewer which SelectRowsOnNextTick does not make
 	void BindTableViewerSelectionChanged(UE::Editor::DataStorage::RowHandle WidgetRow);
 
-	// Returns the sources panel with the navigation tree and the Favorites list, beside the content panel
+	// Returns the sources panel with the navigation tree, the Favorites list and the Filters panel, beside the content panel
 	TSharedRef<SWidget> MakeHierarchyView();
+
+	// Returns the Filters area of the sources panel, which holds the Filters panel
+	TSharedRef<SWidget> MakeFiltersArea();
+
+	// Sets bExpanded, the state of an area of the sources panel, and saves it
+	void SetAreaExpanded(bool& bExpanded, bool bIsExpanded);
+
+	// Replaces the pinned queries, each as its query text, with no duplicate, and saves them
+	void SetPinnedQueries(TConstArrayView<FString> Queries);
 
 	// Returns the Favorites area of the sources panel, which holds the Favorites panel and is collapsed while the Favorites show setting
 	// is off
@@ -640,8 +679,13 @@ private:
 	// The state of the areas of the sources panel, and their sizes, as in SContentBrowserSourceTree
 	bool bTreeAreaExpanded = true;
 	bool bFavoritesAreaExpanded = true;
+	bool bFiltersAreaExpanded = false;
 	float TreeAreaSize = 0.8f;
 	float FavoritesAreaSize = 0.2f;
+	float FiltersAreaSize = 0.3f;
+
+	// See GetPinnedQueries
+	TArray<FString> PinnedQueries;
 
 	// The place of the Grid thumbnails between the smallest and the largest edge length of the thumbnail size, from 0 to 1, as
 	// SAssetView::ZoomScale
@@ -706,6 +750,7 @@ private:
 	// The panels which MakePanel built for the purposes of UNavigableContentViewPanelFactory, which the tests read
 	TWeakPtr<SWidget> DetailsPanel;
 	TWeakPtr<SWidget> FavoritesPanel;
+	TWeakPtr<SWidget> FiltersPanel;
 	TWeakPtr<SWidget> NavigationBarPanel;
 	TWeakPtr<SWidget> NavigationTreePanel;
 	TWeakPtr<SWidget> SearchPanel;

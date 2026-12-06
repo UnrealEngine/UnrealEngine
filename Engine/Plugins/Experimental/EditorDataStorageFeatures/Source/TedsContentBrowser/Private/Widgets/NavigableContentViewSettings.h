@@ -84,6 +84,13 @@ struct FNavigableContentViewSavedSettings
 	UPROPERTY()
 	float FavoritesAreaSize = 0.2f;
 
+	/** Collapsed by default, so the filters show as badges until the user expands the area */
+	UPROPERTY()
+	bool bFiltersAreaExpanded = false;
+
+	UPROPERTY()
+	float FiltersAreaSize = 0.3f;
+
 	/** The queries of the badges of the search box, in their order, such as "type:mesh" or "not(type:mesh)" */
 	UPROPERTY()
 	TArray<FString> SearchQueries;
@@ -91,6 +98,10 @@ struct FNavigableContentViewSavedSettings
 	/** The queries of SearchQueries of the badges which are off */
 	UPROPERTY()
 	TArray<FString> InactiveSearchQueries;
+
+	/** The queries pinned to the Filters panel, such as "type:mesh", in their order */
+	UPROPERTY()
+	TArray<FString> PinnedQueries;
 
 	/** The paths of the current folders, the current row first, which the next view goes to */
 	UPROPERTY()

@@ -5,6 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "SContentSourceDetailsPanel.h"
 #include "SContentSourceFavoritesList.h"
+#include "SContentSourceFiltersPanel.h"
 #include "SContentSourceNavigationBarPanel.h"
 #include "SContentSourceNavigationTree.h"
 #include "SContentSourceSearchPanel.h"
@@ -37,6 +38,12 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFacto
 	return IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "Favorites").GeneratePurposeID();
 }
 
+UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFactory::GetFiltersPanelPurpose()
+{
+	using namespace UE::Editor::DataStorage;
+	return IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "Filters").GeneratePurposeID();
+}
+
 UE::Editor::DataStorage::IUiProvider::FPurposeID UNavigableContentViewPanelFactory::GetNavigationBarPanelPurpose()
 {
 	using namespace UE::Editor::DataStorage;
@@ -64,6 +71,9 @@ void UNavigableContentViewPanelFactory::RegisterWidgetPurposes(UE::Editor::DataS
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "Favorites",
 		IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("FavoritesPanel_PurposeDescription", "The Favorites list of the view of a content source")));
+	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "Filters",
+		IUiProvider::EPurposeType::UniqueByName,
+		LOCTEXT("FiltersPanel_PurposeDescription", "The Filters panel of the view of a content source")));
 	DataStorageUi.RegisterWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "NavigableView", "NavigationBar",
 		IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("NavigationBarPanel_PurposeDescription", "The navigation bar of the view of a content source: the breadcrumb and the editable path")));
@@ -81,6 +91,7 @@ void UNavigableContentViewPanelFactory::RegisterWidgetConstructors(UE::Editor::D
 	// No row conditions, because a panel shows the view, not a row
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewDetailsPanelConstructor>(DataStorageUi.FindPurpose(GetDetailsPanelPurpose()));
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewFavoritesPanelConstructor>(DataStorageUi.FindPurpose(GetFavoritesPanelPurpose()));
+	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewFiltersPanelConstructor>(DataStorageUi.FindPurpose(GetFiltersPanelPurpose()));
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewNavigationBarPanelConstructor>(DataStorageUi.FindPurpose(GetNavigationBarPanelPurpose()));
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewNavigationTreePanelConstructor>(DataStorageUi.FindPurpose(GetNavigationTreePanelPurpose()));
 	DataStorageUi.RegisterWidgetFactory<FNavigableContentViewSearchPanelConstructor>(DataStorageUi.FindPurpose(GetSearchPanelPurpose()));
@@ -124,6 +135,26 @@ TSharedPtr<SWidget> FNavigableContentViewFavoritesPanelConstructor::CreateWidget
 		return SNullWidget::NullWidget;
 	}
 	return SNew(TedsContentBrowser::Private::SContentSourceFavoritesList, View.ToSharedRef());
+}
+
+FNavigableContentViewFiltersPanelConstructor::FNavigableContentViewFiltersPanelConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FNavigableContentViewFiltersPanelConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	const TSharedPtr<SNavigableContentView> View = TedsContentBrowser::Private::FindPanelView(*DataStorage, WidgetRow);
+	if (!View)
+	{
+		return SNullWidget::NullWidget;
+	}
+	return SNew(TedsContentBrowser::Private::SContentSourceFiltersPanel, View.ToSharedRef());
 }
 
 FNavigableContentViewNavigationBarPanelConstructor::FNavigableContentViewNavigationBarPanelConstructor()

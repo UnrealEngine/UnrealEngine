@@ -38,6 +38,7 @@
 #include "Widgets/SContentSourceFavoritesList.h"
 #include "Widgets/SContentSourceNavigationTree.h"
 #include "Widgets/SContentSourceSearchBox.h"
+#include "Widgets/SContentSourceFiltersPanel.h"
 #include "Widgets/SContentSourceSearchPanel.h"
 #include "Widgets/SNavigableContentView.h"
 #include "Widgets/STedsHierarchyViewer.h"
@@ -403,6 +404,16 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 	static TSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel> GetDetailsPanel(const SNavigableContentView& View)
 	{
 		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceDetailsPanel>(View.DetailsPanel.Pin());
+	}
+
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> GetFiltersPanel(const SNavigableContentView& View)
+	{
+		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel>(View.FiltersPanel.Pin());
+	}
+
+	static TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel> GetSearchPanel(const SNavigableContentView& View)
+	{
+		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel>(View.SearchPanel.Pin());
 	}
 
 	// Turns on the Details Panel setting of View, as its Show entry does
@@ -1105,7 +1116,7 @@ void FNavigableContentViewSpec::Define()
 
 			// The filter menu of a content source sets the badges which are on, as GetActiveSearchBadgeQueries gives them
 			View->Search->SetActiveSearchBadges(TArray<FString>({ TEXT("not(food:Apple)"), TEXT("food:Corn") }));
-			TestEqual(TEXT("A changed badge keeps its place, a badge which is off stays, and a new badge comes last"), GetBadgeQueries(*View),
+			TestEqual(TEXT("A changed badge keeps its place, a badge which is off stays, and a new badge comes last"), View->Search->GetSearchBadgeQueries(),
 				TArray<FString>({ TEXT("not(food:Apple)"), TEXT("food:Beet"), TEXT("food:Corn") }));
 			TestTrue(TEXT("The badge which is off stays off"), View->Search->GetSearchBadges().IsValidIndex(1) && !View->Search->GetSearchBadges()[1].bIsActive);
 
@@ -1275,13 +1286,13 @@ void FNavigableContentViewSpec::Define()
 					TArray<FString>({ TEXT("food:Beet") }));
 			}
 			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
-			const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchBox> SearchBox = GetSearchBox(*NextView);
-			const TConstArrayView<TedsContentBrowser::Private::FSearchBoxBadge> Badges = SearchBox ? SearchBox->GetBadges() : TConstArrayView<TedsContentBrowser::Private::FSearchBoxBadge>();
+			const TConstArrayView<TedsContentBrowser::Private::FSearchBadgeQuery> Badges = NextView->Search->GetSearchBadges();
 			if (TestEqual(TEXT("The badges of the next view"), Badges.Num(), 2))
 			{
 				TestTrue(TEXT("The first badge is on"), Badges[0].bIsActive);
 				TestFalse(TEXT("The second badge is off"), Badges[1].bIsActive);
 			}
+			TestEqual(TEXT("The search box shows only the badge which is on"), GetBadgeQueries(*NextView), TArray<FString>({ TEXT("food:Apple") }));
 			UpdateShownRows(*NextView);
 			TestEqual(TEXT("The rows of the badge which is on"), GetShownRows(*NextView), TArray<RowHandle>({ Apple }));
 
@@ -1290,6 +1301,131 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> OlderSettingsView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
 			UpdateShownRows(*OlderSettingsView);
 			TestEqual(TEXT("The rows of both badges"), GetShownRows(*OlderSettingsView), TArray<RowHandle>({ Apple, Beet }));
+		});
+	});
+
+	Describe("FiltersPanel", [this]()
+	{
+		It("ShowsTheFiltersInThePanelInsteadOfAsBadges", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("kind:item"));
+			TestFalse(TEXT("The Filters area is collapsed by default"), View->ShowsFiltersPanel());
+			TestEqual(TEXT("The badges while the panel is hidden"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+
+			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			TestTrue(TEXT("The Filters panel shows"), View->ShowsFiltersPanel());
+			TestTrue(TEXT("No badge while the panel shows the filters"), GetBadgeQueries(*View).IsEmpty());
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
+			if (TestTrue(TEXT("The view has a Filters panel"), FiltersPanel.IsValid()))
+			{
+				TestEqual(TEXT("The filters of the panel"), FiltersPanel->GetFilterQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			}
+
+			// A hidden sources panel hides the Filters panel, and so does its collapsed area
+			View->SetShowSetting(View->bShowSourcesPanel, false);
+			TestEqual(TEXT("The badges come back with the sources panel hidden"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			View->SetShowSetting(View->bShowSourcesPanel, true);
+			TestTrue(TEXT("No badge with the sources panel back"), GetBadgeQueries(*View).IsEmpty());
+			View->SetAreaExpanded(View->bFiltersAreaExpanded, false);
+			TestEqual(TEXT("The badges come back with the area collapsed"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+		});
+
+		It("ShowsOnlyTheBadgesWhichAreOnAndActsOnTheRightBadge", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("food:Beet"));
+			View->Search->AddSearchBadge(TEXT("kind:item"));
+			View->Search->ToggleSearchBadge(0);
+			TestEqual(TEXT("The badges which are on"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Beet"), TEXT("kind:item") }));
+
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel> SearchPanel = GetSearchPanel(*View);
+			if (!TestTrue(TEXT("The view has a search panel"), SearchPanel.IsValid()))
+			{
+				return;
+			}
+			// The second badge of the box is the third of the search
+			SearchPanel->OnBoxBadgeAction(1, &TedsContentBrowser::Private::FContentSourceSearch::ToggleSearchBadge);
+			TestEqual(TEXT("The badge turned off leaves the box"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Beet") }));
+			TestEqual(TEXT("It stays in the search, off"), View->Search->GetInactiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			SearchPanel->OnBoxBadgeAction(0, &TedsContentBrowser::Private::FContentSourceSearch::RemoveSearchBadge);
+			TestEqual(TEXT("The removed badge is the one the box showed"), View->Search->GetSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+		});
+
+		It("ListsThePinnedFiltersThenTheOtherBadges", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
+			if (!TestTrue(TEXT("The view has a Filters panel"), FiltersPanel.IsValid()))
+			{
+				return;
+			}
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->PinFilter(TEXT("not(kind:item)"));
+			TestEqual(TEXT("The pinned query has no not()"), TArray<FString>(View->GetPinnedQueries()), TArray<FString>({ TEXT("kind:item") }));
+			TestEqual(TEXT("The pinned filter first, then the other badge"), FiltersPanel->GetFilterQueries(), TArray<FString>({ TEXT("kind:item"), TEXT("food:Apple") }));
+			TestEqual(TEXT("Pinning doesn't turn the filter on"), View->Search->GetSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple") }));
+
+			FiltersPanel->ToggleFilter(TEXT("kind:item"));
+			FiltersPanel->ToggleFilter(TEXT("food:Apple"));
+			TestEqual(TEXT("A click turns the pinned filter on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("kind:item") }));
+			TestEqual(TEXT("A filter turned off stays in the panel"), FiltersPanel->GetFilterQueries(), TArray<FString>({ TEXT("kind:item"), TEXT("food:Apple") }));
+
+			View->UnpinFilter(TEXT("kind:item"));
+			TestTrue(TEXT("Nothing is pinned"), View->GetPinnedQueries().IsEmpty());
+			TestEqual(TEXT("Unpinning removes the badge"), FiltersPanel->GetFilterQueries(), TArray<FString>({ TEXT("food:Apple") }));
+		});
+
+		It("PinsAndUnpinsFromTheFilterMenu", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->AddSearchBadge(TEXT("food:Beet"));
+			View->Search->ToggleSearchBadge(0);
+			// The queries which the filter menu gives on a click of an entry
+			View->SetPinnedFiltersFromMenu(TArray<FString>({ TEXT("food:Beet"), TEXT("kind:item") }));
+			TestEqual(TEXT("The newly pinned filters are on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Beet"), TEXT("kind:item") }));
+			// A second click of a checked entry gives its hiding query
+			View->SetPinnedFiltersFromMenu(TArray<FString>({ TEXT("not(food:Beet)"), TEXT("kind:item") }));
+			TestEqual(TEXT("The hiding query unpins"), TArray<FString>(View->GetPinnedQueries()), TArray<FString>({ TEXT("kind:item") }));
+			TestEqual(TEXT("An unpinned filter leaves the search"), View->Search->GetSearchBadgeQueries(), TArray<FString>({ TEXT("kind:item") }));
+		});
+
+		It("ShowsOnlyOneFilterAndInvertsAFilter", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
+			if (!TestTrue(TEXT("The view has a Filters panel"), FiltersPanel.IsValid()))
+			{
+				return;
+			}
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("food:Beet"));
+			View->PinFilter(TEXT("kind:item"));
+			FiltersPanel->ShowOnlyFilter(TEXT("kind:item"));
+			TestEqual(TEXT("Only this filter is on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("kind:item") }));
+			TestEqual(TEXT("The others stay off"), View->Search->GetInactiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("food:Beet") }));
+
+			FiltersPanel->InvertFilter(TEXT("food:Apple"));
+			TestEqual(TEXT("Inverting turns the filter on, hiding its items"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("not(food:Apple)"), TEXT("kind:item") }));
+			FiltersPanel->TurnOffAllFilters();
+			TestTrue(TEXT("Every filter is off"), View->Search->GetActiveSearchBadgeQueries().IsEmpty());
+		});
+
+		It("SavesThePinnedFiltersAndTheFiltersArea", [this]()
+		{
+			const FName SettingsName = MakeSavedSettingsName();
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+				View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+				View->PinFilter(TEXT("kind:item"));
+			}
+			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestTrue(TEXT("The next view shows the Filters panel"), NextView->ShowsFiltersPanel());
+			TestEqual(TEXT("The pinned filters of the next view"), TArray<FString>(NextView->GetPinnedQueries()), TArray<FString>({ TEXT("kind:item") }));
 		});
 	});
 

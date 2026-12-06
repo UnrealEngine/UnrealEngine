@@ -651,8 +651,11 @@ void SNavigableContentView::LoadSettings()
 	// The areas of the sources panel have no view settings: their headers collapse them, and the splitter sizes them
 	bTreeAreaExpanded = Saved->bTreeAreaExpanded;
 	bFavoritesAreaExpanded = Saved->bFavoritesAreaExpanded;
+	bFiltersAreaExpanded = Saved->bFiltersAreaExpanded;
 	TreeAreaSize = Saved->TreeAreaSize;
 	FavoritesAreaSize = Saved->FavoritesAreaSize;
+	FiltersAreaSize = Saved->FiltersAreaSize;
+	PinnedQueries = Saved->PinnedQueries;
 	if (!bShowViewSettings)
 	{
 		for (TPair<EAssetViewType::Type, TArray<FName>>& ViewTypeColumns : HiddenColumnNames)
@@ -726,10 +729,13 @@ void SNavigableContentView::SaveSettings()
 	Saved.bShowDetailsPanel = bShowDetailsPanel;
 	Saved.bTreeAreaExpanded = bTreeAreaExpanded;
 	Saved.bFavoritesAreaExpanded = bFavoritesAreaExpanded;
+	Saved.bFiltersAreaExpanded = bFiltersAreaExpanded;
 	Saved.TreeAreaSize = TreeAreaSize;
 	Saved.FavoritesAreaSize = FavoritesAreaSize;
+	Saved.FiltersAreaSize = FiltersAreaSize;
 	Saved.SearchQueries = Search->GetSearchBadgeQueries();
 	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
+	Saved.PinnedQueries = PinnedQueries;
 	if (NavigationHistory.IsValidIndex(HistoryIndex))
 	{
 		Saved.CurrentFolderPaths = GetHistoryFolderPaths(HistoryIndex);
@@ -817,6 +823,119 @@ const TSharedPtr<UE::Editor::ContentBrowser::IContentSource>& SNavigableContentV
 bool SNavigableContentView::ShowsDetailsPanel() const
 {
 	return bShowViewSettings && bShowDetailsPanel;
+}
+
+bool SNavigableContentView::ShowsFiltersPanel() const
+{
+	return Hierarchy.IsSet() && bShowSourcesPanel && bFiltersAreaExpanded;
+}
+
+TConstArrayView<FString> SNavigableContentView::GetPinnedQueries() const
+{
+	return PinnedQueries;
+}
+
+bool SNavigableContentView::IsQueryPinned(FStringView Query) const
+{
+	const FString QueryText = Search->GetQueryText(Query).Get(FString(Query));
+	return PinnedQueries.ContainsByPredicate([&QueryText](const FString& Pinned) { return Pinned.Equals(QueryText, ESearchCase::IgnoreCase); });
+}
+
+void SNavigableContentView::SetPinnedQueries(TConstArrayView<FString> Queries)
+{
+	TArray<FString> NewQueries;
+	for (const FString& Query : Queries)
+	{
+		// "not(type:mesh)" pins "type:mesh", and a text which is no query is dropped
+		const TOptional<FString> QueryText = Search->GetQueryText(Query);
+		if (QueryText && !NewQueries.ContainsByPredicate([&QueryText](const FString& Other) { return Other.Equals(*QueryText, ESearchCase::IgnoreCase); }))
+		{
+			NewQueries.Add(*QueryText);
+		}
+	}
+	if (NewQueries == PinnedQueries)
+	{
+		return;
+	}
+	PinnedQueries = MoveTemp(NewQueries);
+	SaveSettings();
+	OnPinnedQueriesChanged.Broadcast();
+}
+
+void SNavigableContentView::PinFilter(FStringView Query)
+{
+	TArray<FString> Queries = PinnedQueries;
+	Queries.Add(FString(Query));
+	SetPinnedQueries(Queries);
+}
+
+void SNavigableContentView::UnpinFilter(FStringView Query)
+{
+	const FString QueryText = Search->GetQueryText(Query).Get(FString(Query));
+	TArray<FString> Queries = PinnedQueries;
+	Queries.RemoveAll([&QueryText](const FString& Pinned) { return Pinned.Equals(QueryText, ESearchCase::IgnoreCase); });
+	SetPinnedFilters(Queries);
+}
+
+void SNavigableContentView::SetPinnedFilters(TConstArrayView<FString> Queries)
+{
+	const TArray<FString> OldQueries = PinnedQueries;
+	SetPinnedQueries(Queries);
+	for (const FString& Old : OldQueries)
+	{
+		if (!IsQueryPinned(Old))
+		{
+			Search->RemoveSearchBadge(Search->FindSearchBadge(Old));
+		}
+	}
+	for (const FString& New : PinnedQueries)
+	{
+		if (OldQueries.ContainsByPredicate([&New](const FString& Old) { return Old.Equals(New, ESearchCase::IgnoreCase); }))
+		{
+			continue;
+		}
+		const int32 BadgeIndex = Search->FindSearchBadge(New);
+		if (BadgeIndex == INDEX_NONE)
+		{
+			Search->AddSearchBadge(New);
+		}
+		else if (!Search->GetSearchBadges()[BadgeIndex].bIsActive)
+		{
+			Search->ToggleSearchBadge(BadgeIndex);
+		}
+	}
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakePinnedFilterMenu()
+{
+	const TWeakPtr<SNavigableContentView> WeakView = SharedThis(this);
+	return Search->MakeFilterMenu(
+		[WeakView]()
+		{
+			const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+			return PinnedView ? TArray<FString>(PinnedView->GetPinnedQueries()) : TArray<FString>();
+		},
+		[WeakView](TConstArrayView<FString> Queries)
+		{
+			if (const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin())
+			{
+				PinnedView->SetPinnedFiltersFromMenu(Queries);
+			}
+		});
+}
+
+void SNavigableContentView::SetPinnedFiltersFromMenu(TConstArrayView<FString> Queries)
+{
+	TArray<FString> ShowingQueries;
+	for (const FString& Query : Queries)
+	{
+		bool bHidesRows = false;
+		if (Search->GetQueryText(Query, &bHidesRows) && !bHidesRows)
+		{
+			ShowingQueries.Add(Query);
+		}
+	}
+	SetPinnedFilters(ShowingQueries);
 }
 
 bool SNavigableContentView::ShowsAllFolder() const
@@ -2114,6 +2233,19 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 		})
 		[
 			MakeFavoritesArea()
+		]
+		+ SSplitter::Slot()
+		.Value_Lambda([this]()
+		{
+			return FiltersAreaSize;
+		})
+		.SizeRule(MakeAreaSizeRule(bFiltersAreaExpanded))
+		.OnSlotResized_Lambda([this](float NewSize)
+		{
+			FiltersAreaSize = NewSize;
+		})
+		[
+			MakeFiltersArea()
 		];
 
 	// The splitter handle of SContentBrowser between its sources panel and its asset view
@@ -2172,6 +2304,23 @@ TSharedRef<SWidget> SNavigableContentView::MakeFavoritesArea()
 	return FavoritesArea;
 }
 
+TSharedRef<SWidget> SNavigableContentView::MakeFiltersArea()
+{
+	const FPanelWidgets FiltersWidgets = MakePanel(UNavigableContentViewPanelFactory::GetFiltersPanelPurpose());
+	FiltersPanel = FiltersWidgets.Panel;
+	return MakeSourceTreeArea(LOCTEXT("FiltersHeader", "Filters"), FiltersWidgets.Container, bFiltersAreaExpanded);
+}
+
+void SNavigableContentView::SetAreaExpanded(bool& bExpanded, bool bIsExpanded)
+{
+	bExpanded = bIsExpanded;
+	SaveSettings();
+	if (&bExpanded == &bFiltersAreaExpanded)
+	{
+		OnFiltersPanelShownChanged.Broadcast();
+	}
+}
+
 TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded)
 {
 	// The header of SContentBrowserSourceTreeArea is 32 high with its padding
@@ -2180,8 +2329,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title
 		.InitiallyCollapsed(!bExpanded)
 		.OnAreaExpansionChanged_Lambda([this, &bExpanded](bool bIsExpanded)
 		{
-			bExpanded = bIsExpanded;
-			SaveSettings();
+			SetAreaExpanded(bExpanded, bIsExpanded);
 		})
 		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 		.BodyBorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
@@ -2600,6 +2748,10 @@ void SNavigableContentView::SetShowSetting(bool& bShowSetting, bool bShow)
 		UpdateShownRowsKeepingSelection();
 	}
 	OnShowSettingChanged.Broadcast();
+	if (&bShowSetting == &bShowSourcesPanel)
+	{
+		OnFiltersPanelShownChanged.Broadcast();
+	}
 }
 
 FContentSourceViewParamsColumn SNavigableContentView::MakeViewParamsColumn() const

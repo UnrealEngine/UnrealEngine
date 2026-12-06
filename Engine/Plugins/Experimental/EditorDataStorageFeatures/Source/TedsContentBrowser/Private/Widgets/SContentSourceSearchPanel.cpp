@@ -20,7 +20,9 @@ namespace TedsContentBrowser::Private
 	{
 		const TSharedRef<FContentSourceSearch> InSearch = InView->GetSearch();
 		Search = InSearch;
+		View = InView;
 		InSearch->OnSearchBadgesChanged.AddSP(this, &SContentSourceSearchPanel::ShowSearchBadges);
+		InView->OnFiltersPanelShownChanged.AddSP(this, &SContentSourceSearchPanel::ShowSearchBadges);
 		InSearch->OnSearchTextChanged.AddSP(this, &SContentSourceSearchPanel::ShowSearchText);
 
 		ChildSlot
@@ -80,24 +82,23 @@ namespace TedsContentBrowser::Private
 					}
 				})
 				.OnGetSuggestions(InSearch, &FContentSourceSearch::GetSearchSuggestions)
-				.OnBadgeRemoved(InSearch, &FContentSourceSearch::RemoveSearchBadge)
-				.OnBadgeToggled(InSearch, &FContentSourceSearch::ToggleSearchBadge)
-				.OnBadgeInverted(InSearch, &FContentSourceSearch::InvertSearchBadge)
+				.OnBadgeRemoved(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::RemoveSearchBadge)
+				.OnBadgeToggled(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::ToggleSearchBadge)
+				.OnBadgeInverted(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::InvertSearchBadge)
 				.OnRecentSearchChosen_Lambda([this](const FRecentSearch& RecentSearch)
 				{
-					if (const TSharedPtr<FContentSourceSearch> PinnedSearch = Search.Pin())
+					const TSharedPtr<FContentSourceSearch> PinnedSearch = Search.Pin();
+					const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
+					// While the Filters panel shows the filters, the box records no badge, so a recent search with no badge keeps the filters
+					if (PinnedSearch && PinnedView && !PinnedView->ShowsFiltersPanel() && !RecentSearch.Badges.IsEmpty())
 					{
 						TArray<FString> Queries;
-						TArray<FString> InactiveQueries;
 						for (const FSearchBoxBadge& Badge : RecentSearch.Badges)
 						{
 							Queries.Add(Badge.Query);
-							if (!Badge.bIsActive)
-							{
-								InactiveQueries.Add(Badge.Query);
-							}
 						}
-						PinnedSearch->SetSearchBadges(Queries, InactiveQueries);
+						// The badges which are off stay, as the box doesn't show them
+						PinnedSearch->SetActiveSearchBadges(Queries);
 					}
 				})
 			]
@@ -127,15 +128,36 @@ namespace TedsContentBrowser::Private
 			return;
 		}
 		TArray<FSearchBoxBadge> Badges;
-		for (const FSearchBadgeQuery& SearchBadge : PinnedSearch->GetSearchBadges())
+		ShownBadgeIndices.Reset();
+		const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
+		if (!PinnedView || !PinnedView->ShowsFiltersPanel())
 		{
-			Badges.Add({
-				.Query = SearchBadge.ToString(),
-				.bIsActive = SearchBadge.bIsActive,
-				.ToolTip = SearchBadge.Filter->GetToolTipText(),
-				.Color = SearchBadge.Filter->GetColor() });
+			const TConstArrayView<FSearchBadgeQuery> SearchBadges = PinnedSearch->GetSearchBadges();
+			for (int32 BadgeIndex = 0; BadgeIndex < SearchBadges.Num(); ++BadgeIndex)
+			{
+				const FSearchBadgeQuery& SearchBadge = SearchBadges[BadgeIndex];
+				if (!SearchBadge.bIsActive)
+				{
+					continue;
+				}
+				ShownBadgeIndices.Add(BadgeIndex);
+				Badges.Add({
+					.Query = SearchBadge.ToString(),
+					.bIsActive = true,
+					.ToolTip = SearchBadge.Filter->GetToolTipText(),
+					.Color = SearchBadge.Filter->GetColor() });
+			}
 		}
 		SearchBox->SetBadges(MoveTemp(Badges));
+	}
+
+	void SContentSourceSearchPanel::OnBoxBadgeAction(int32 BoxBadgeIndex, void (FContentSourceSearch::*Action)(int32))
+	{
+		const TSharedPtr<FContentSourceSearch> PinnedSearch = Search.Pin();
+		if (PinnedSearch && ShownBadgeIndices.IsValidIndex(BoxBadgeIndex))
+		{
+			(PinnedSearch.Get()->*Action)(ShownBadgeIndices[BoxBadgeIndex]);
+		}
 	}
 
 	void SContentSourceSearchPanel::ShowSearchText()

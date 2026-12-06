@@ -16,7 +16,8 @@ namespace TedsContentBrowser::Private
 
 	/**
 	 * The search panel of SNavigableContentView, above the table viewer: the filter menu button and the search box, which show the
-	 * search of the view, its text and its badges
+	 * search of the view, its text and its badges. The box shows only the badges which are on, and none while the Filters panel of
+	 * the view shows them
 	 */
 	class SContentSourceSearchPanel final : public SCompoundWidget
 	{
@@ -37,10 +38,18 @@ namespace TedsContentBrowser::Private
 		// Shows the badges of the search in the search box, with the color and the tooltip of the value of each query
 		void ShowSearchBadges();
 
+		// Runs Action on the badge of the search shown at BoxBadgeIndex in the search box
+		void OnBoxBadgeAction(int32 BoxBadgeIndex, void (FContentSourceSearch::*Action)(int32));
+
 		// Shows the search text and its error in the search box
 		void ShowSearchText();
 
 		TWeakPtr<FContentSourceSearch> Search;
+
+		TWeakPtr<SNavigableContentView> View;
+
+		// The index in the badges of the search of each badge of the search box
+		TArray<int32> ShownBadgeIndices;
 
 		TSharedPtr<SContentSourceSearchBox> SearchBox;
 	};

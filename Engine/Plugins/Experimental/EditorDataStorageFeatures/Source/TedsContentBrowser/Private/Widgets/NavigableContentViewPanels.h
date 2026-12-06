@@ -31,6 +31,9 @@ public:
 	/** Returns the purpose of the Favorites list of the sources panel */
 	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetFavoritesPanelPurpose();
 
+	/** Returns the purpose of the Filters panel of the sources panel */
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetFiltersPanelPurpose();
+
 	/** Returns the purpose of the navigation bar above the search panel: the breadcrumb and the editable path */
 	static UE::Editor::DataStorage::IUiProvider::FPurposeID GetNavigationBarPanelPurpose();
 
@@ -97,6 +100,23 @@ struct FNavigableContentViewFavoritesPanelConstructor : public FSimpleWidgetCons
 
 public:
 	FNavigableContentViewFavoritesPanelConstructor();
+
+	virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+/** The default Filters panel of SNavigableContentView, an SContentSourceFiltersPanel */
+USTRUCT()
+struct FNavigableContentViewFiltersPanelConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	FNavigableContentViewFiltersPanelConstructor();
 
 	virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
