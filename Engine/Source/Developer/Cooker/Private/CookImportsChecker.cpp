@@ -41,6 +41,9 @@
 
 LLM_DEFINE_TAG(CookImportsChecker);
 
+namespace UE::Cook
+{
+
 FCookImportsChecker::FNodeHash::FNodeHash()
 	: ObjectTypeData { nullptr }
 	, NodeHashType(ENodeHashType::Object)
@@ -358,7 +361,7 @@ class FCookImportsChecker::FAsyncAddQueue
 public:
 	FAsyncAddQueue();
 
-	void Add(const ITargetPlatform* InTargetPlatform, UE::Cook::FImportsCheckerData&& ImportsCheckerData,
+	void Add(const ITargetPlatform* InTargetPlatform, FImportsCheckerData&& ImportsCheckerData,
 		FName PackageName);
 	/**
 	 * Wait until everything given to Add is in the checker. The tasks lock CookCheckerInstanceCritical, so the caller
@@ -371,7 +374,7 @@ private:
 	{
 		const ITargetPlatform* TargetPlatform = nullptr;
 		FName PackageName;
-		UE::Cook::FImportsCheckerData ImportsCheckerData;
+		FImportsCheckerData ImportsCheckerData;
 	};
 
 	/** Caller must hold PendingCritical. */
@@ -402,7 +405,7 @@ FCookImportsChecker::FAsyncAddQueue::FAsyncAddQueue()
 }
 
 void FCookImportsChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform,
-	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
+	FImportsCheckerData&& ImportsCheckerData, FName PackageName)
 {
 	FScopeLock PendingLock(&PendingCritical);
 	Pending.Add(FPendingAdd{ InTargetPlatform, PackageName, MoveTemp(ImportsCheckerData) });
@@ -449,7 +452,7 @@ void FCookImportsChecker::FlushAsyncAdds()
 }
 
 void FCookImportsCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPlatform,
-	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
+	FImportsCheckerData&& ImportsCheckerData, FName PackageName)
 {
 	// The test FCookImportsChecker::Add makes, so that data it would ignore is not queued.
 	if (!Checker.TargetPlatform || !Checker.HasTargetPlatform(InTargetPlatform) || ImportsCheckerData.IsEmpty())
@@ -496,7 +499,7 @@ void FCookImportsChecker::RecordImportFromPackage(FNodeID NodeId, FName Importin
 }
 
 template <typename AddNodeType>
-void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode)
+void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode)
 {
 	// See the comment in FImportsCheckerData::ObjectListToNodeList, this is the same algorithm. Recursively
 	// calculate and cache nodes for parent nodes.
@@ -517,7 +520,7 @@ void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImp
 			FNodeID& CurrentNodeID = NodeIDForExternalIndex[CurrentExternalIndex];
 			if (CurrentNodeID == NodeIDInvalid)
 			{
-				const UE::Cook::FImportExportNode& Node = NodeList[CurrentExternalIndex];
+				const FImportExportNode& Node = NodeList[CurrentExternalIndex];
 				if (Node.ParentId != -1 && ParentNodeID == NodeIDInvalid)
 				{
 					Stack.Push(CurrentExternalIndex);
@@ -538,7 +541,7 @@ void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImp
 }
 
 void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
-	const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+	const FImportsCheckerData& ImportsCheckerData, FName PackageName)
 {
 	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
@@ -547,7 +550,7 @@ void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
 	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	AddImportExportNodeList(ImportsCheckerData.Exports,
-		[this](const UE::Cook::FImportExportNode& ExportNode, FNodeID SerializeID, FNodeID ParentNodeID)
+		[this](const FImportExportNode& ExportNode, FNodeID SerializeID, FNodeID ParentNodeID)
 		{
 			// AddImportExportNodeList added the Serialize node for us, we also need to add the Create node
 			FNodeID CreateID = FindOrAddNode(FNodeHash(&Nodes, ParentNodeID,
@@ -563,14 +566,14 @@ void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
 
 	AddImportExportNodeList(ImportsCheckerData.Imports,
 		[PackageName, this]
-		(const UE::Cook::FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
+		(const FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
 		{
 			RecordImportFromPackage(NodeID, PackageName, true /* bHard */);
 		});
 
 	AddImportExportNodeList(ImportsCheckerData.SoftImports,
 		[PackageName, this]
-		(const UE::Cook::FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
+		(const FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
 		{
 			RecordImportFromPackage(NodeID, PackageName, false /* bHard */);
 		});
@@ -913,7 +916,7 @@ FCookImportsChecker FCookImportsChecker::AccumulateAndClear()
 namespace
 {
 
-bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
+bool IsAvailableAtRuntimeFromAnotherCook(EWhereCooked WhereCooked)
 {
 	using namespace UE::Cook;
 	static_assert((int32)EWhereCooked::Count == 4, "Need to update this function for the new value");
@@ -935,7 +938,7 @@ bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
 
 } // anonymous namespace
 
-bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UE::Cook::FCookDirector& Cooker, FName PackageName) const
+bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(FCookDirector& Cooker, FName PackageName) const
 {
 	using namespace UE::Cook;
 
@@ -952,7 +955,7 @@ bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UE::Cook::F
 	return false;
 }
 
-bool FCookImportsChecker::IsPackageStaged(UE::Cook::FCookDirector& Cooker, FName PackageName) const
+bool FCookImportsChecker::IsPackageStaged(FCookDirector& Cooker, FName PackageName) const
 {
 	using namespace UE::Cook;
 
@@ -975,7 +978,7 @@ bool FCookImportsChecker::IsPackageStaged(UE::Cook::FCookDirector& Cooker, FName
 	return PackagePlatformData->IsReachable(EReachability::TargetStaged);
 }
 
-bool FCookImportsChecker::IsImportedByAnyStagedPackage(UE::Cook::FCookDirector& Cooker, const FNodeData& NodeData) const
+bool FCookImportsChecker::IsImportedByAnyStagedPackage(FCookDirector& Cooker, const FNodeData& NodeData) const
 {
 	for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 	{
@@ -987,7 +990,7 @@ bool FCookImportsChecker::IsImportedByAnyStagedPackage(UE::Cook::FCookDirector& 
 	return false;
 }
 
-TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UE::Cook::FCookDirector& Cooker,
+TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(FCookDirector& Cooker,
 	const ITargetPlatform* InTargetPlatform) const
 {
 	using namespace UE::Cook;
@@ -1044,7 +1047,7 @@ TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UE::Cook::FCookDi
 	return Result;
 }
 
-TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UE::Cook::FCookDirector& Cooker,
+TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(FCookDirector& Cooker,
 	const ITargetPlatform* InTargetPlatform) const
 {
 	LLM_SCOPE_BYTAG(CookImportsChecker);
@@ -1113,7 +1116,7 @@ TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UE:
 	return Result;
 }
 
-void FCookImportsChecker::Verify(UE::Cook::FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
+void FCookImportsChecker::Verify(FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
 {
 	using namespace UE::Cook;
 
@@ -1373,7 +1376,7 @@ void FCookImportsChecker::Verify(UE::Cook::FCookDirector& Cooker, const ITargetP
 						// If the class claims its cook-need is uniform across instances (it does not report
 						// ENeedsCook::NeedsInstanceData without a target object) but the verdict actually differs between
 						// this instance and the class, a soft reference to an unloaded instance of it is misclassified.
-						if (UE::Cook::Private::DoesNeedsCookVaryForInstance(ClosestNativeClass, Object, TargetPlatform))
+						if (Private::DoesNeedsCookVaryForInstance(ClosestNativeClass, Object, TargetPlatform))
 						{
 							NeedsCookReportedClasses.Add(ClassPath);
 							UE::FLogRecord Record;
@@ -1625,9 +1628,6 @@ FCriticalSection FCookImportsChecker::CookCheckerInstanceCritical;
 TArray<FCookImportsChecker*> FCookImportsChecker::CookCheckerInstances;
 const ITargetPlatform* FCookImportsChecker::GlobalTargetPlatform = nullptr;
 FCookImportsChecker::FAsyncAddQueue* FCookImportsChecker::AsyncAddQueue = nullptr;
-
-namespace UE::Cook
-{
 
 void FImportExportNode::Save(FCbWriter& Writer) const
 {

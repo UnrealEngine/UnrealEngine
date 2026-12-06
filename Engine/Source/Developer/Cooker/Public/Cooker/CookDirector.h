@@ -47,7 +47,6 @@ namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 namespace UE::PackageStoreWriter { struct FCommitEventArgs; }
 struct FBeginCookContext;
 struct FCrashContextExtendedWriter;
-struct FCookImportsChecker;
 struct FGenericMemoryStats;
 struct FResourceSizeEx;
 
@@ -199,6 +198,7 @@ struct FBeginCookConfigSettings;
 struct FCachedObjectInOuter;
 struct FConstructPackageData;
 struct FCookByTheBookOptions;
+struct FCookImportsChecker;
 struct FCookOnTheFlyOptions;
 struct FCookerTimer;
 struct FCookGenerationInfo;

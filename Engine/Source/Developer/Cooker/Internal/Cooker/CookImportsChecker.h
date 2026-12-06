@@ -21,8 +21,8 @@ class FCbWriter;
 class ITargetPlatform;
 namespace UE { class FLogRecord; }
 namespace UE::Cook { class FCookDirector; }
+namespace UE::Cook { struct FCookImportsCheckerThreadState; }
 namespace UE::SavePackageUtilities { struct FSavePackageImport; }
-struct FCookImportsCheckerThreadState;
 
 namespace UE::Cook
 {
@@ -105,8 +105,6 @@ private:
 	}
 };
 
-} // namespace UE::Cook
-
 /**
  * Collects import/export data during cooking to validate objects requested for import were cook-saved as exports,
  * and do other validations related to import/export relationships.
@@ -117,7 +115,7 @@ struct FCookImportsChecker
 
 	void Reset();
 
-	void Add(const ITargetPlatform* InTargetPlatform, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
+	void Add(const ITargetPlatform* InTargetPlatform, const FImportsCheckerData& ImportsCheckerData,
 		FName PackageName);
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
 		UObject* Export, bool bExportIsSerialize);
@@ -133,15 +131,15 @@ struct FCookImportsChecker
 	static FCookImportsChecker AccumulateAndClear();
 
 	/** Get a list of every package that will be reported as referenced by hard or soft import but uncooked. */
-	TSet<FName> GetReferencedUncookedPackages(UE::Cook::FCookDirector& Cooker,
+	TSet<FName> GetReferencedUncookedPackages(FCookDirector& Cooker,
 		const ITargetPlatform* InTargetPlatform) const;
 	/**
 	 * Report ImportPackageName -> MissingPackageName pairs for every Importer package that was cooked but has
 	 * SoftObjectPaths to target packages that were omitted from the cook.
 	 */
-	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(UE::Cook::FCookDirector& Cooker,
+	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(FCookDirector& Cooker,
 		const ITargetPlatform* InTargetPlatform) const;
-	void Verify(UE::Cook::FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
+	void Verify(FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
 	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
 	static bool AppendFromCompactBinary(FCbFieldView Field);
 
@@ -314,7 +312,7 @@ private:
 	FNodeID FindOrAddNode(FNodeData&& NodeData, const FCookImportsChecker& OldOwnerOfNode, FNodeID ParentIDInThis, bool& bNew);
 	FNodeID FindNodeByHash(uint32 TypeHash, const FNodeHash& NodeHash) const;
 	template <typename AddNodeType>
-	void AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode);
+	void AddImportExportNodeList(TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode);
 	void RecordImportFromPackage(FNodeID NodeId, FName ImportingPackageName, bool bHard);
 	void Merge(FCookImportsChecker&& Other);
 
@@ -334,16 +332,16 @@ private:
 	bool CheckForCyclesInner(const FEdgeLists& EdgeLists, TSet<FNodeID>& Visited, TSet<FNodeID>& Stack,
 		const FNodeID& Visit, FNodeID& FailNode);
 	void AddDependency(FNodeID SourceID, FNodeID TargetID);
-	bool IsPackageAvailableAtRuntimeFromAnotherCook(UE::Cook::FCookDirector& Cooker, FName PackageName) const;
+	bool IsPackageAvailableAtRuntimeFromAnotherCook(FCookDirector& Cooker, FName PackageName) const;
 	/**
 	 * Whether the given package will be present at runtime. At ERequiredReachability::TargetPlatform a package can
 	 * be cooked without being staged: an unsatisfied import reported by a package that does not ship is not a
 	 * problem, and an export in a package that does not ship does not satisfy anyone else's import. Always true at
 	 * the other reachabilities, which stage everything they cook.
 	 */
-	bool IsPackageStaged(UE::Cook::FCookDirector& Cooker, FName PackageName) const;
+	bool IsPackageStaged(FCookDirector& Cooker, FName PackageName) const;
 	/** Whether any of the packages importing the node is staged; @see IsPackageStaged. */
-	bool IsImportedByAnyStagedPackage(UE::Cook::FCookDirector& Cooker, const FNodeData& NodeData) const;
+	bool IsImportedByAnyStagedPackage(FCookDirector& Cooker, const FNodeData& NodeData) const;
 
 	/**
 	 * All the FNodeDatas that have been created for this checker. These are allocated as elements of an array rather than pointers to reduce cputime and
@@ -388,7 +386,7 @@ struct FCookImportsCheckerThreadState : public TThreadSingleton<FCookImportsChec
 {
 	FCookImportsCheckerThreadState();
 
-	void Add(const ITargetPlatform* InTargetPlatform, const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+	void Add(const ITargetPlatform* InTargetPlatform, const FImportsCheckerData& ImportsCheckerData, FName PackageName)
 	{
 		Checker.Add(InTargetPlatform, ImportsCheckerData, PackageName);
 	}
@@ -396,7 +394,7 @@ struct FCookImportsCheckerThreadState : public TThreadSingleton<FCookImportsChec
 	 * Add that returns before the data is recorded; AccumulateAndClear includes it. Takes ImportsCheckerData only
 	 * when this checker records InTargetPlatform. Call from one thread at a time.
 	 */
-	void AddAsync(const ITargetPlatform* InTargetPlatform, UE::Cook::FImportsCheckerData&& ImportsCheckerData,
+	void AddAsync(const ITargetPlatform* InTargetPlatform, FImportsCheckerData&& ImportsCheckerData,
 		FName PackageName);
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
 	{
@@ -408,6 +406,8 @@ private:
 	friend TThreadSingleton<FCookImportsCheckerThreadState>;
 	friend FCookImportsChecker;
 };
+
+} // namespace UE::Cook
 
 
 ///////////////////////////////////////////////////////
