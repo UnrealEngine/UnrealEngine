@@ -3,11 +3,13 @@
 #if WITH_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Sidebar/SidebarButtonMenuContext.h"
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "ToolMenus.h"
 
 namespace UE::ToolWidgets::Sidebar::Private
 {
@@ -258,6 +260,87 @@ void FSidebarMultiDockSpec::Define()
 			DockedSlot.OnSlotResized().ExecuteIfBound(0.01f);
 			TestTrue("A, at the edge, stays docked", Sidebar->IsDrawerDocked("A"));
 			TestFalse("B, next to the content, undocks", Sidebar->IsDrawerDocked("B"));
+		});
+	});
+
+	Describe("MinDrawerSize", [this]()
+	{
+		It("keeps the docked side at the minimum size of the sidebar", [this]()
+		{
+			Container = SNew(SSidebarContainer);
+			MainContent = SNew(SBox);
+			Sidebar = SNew(SSidebar, Container.ToSharedRef())
+				.TabLocation(ESidebarTabLocation::Right)
+				.InitialDrawerSize(0.2f)
+				.MinDrawerSize(250.f)
+				.OnGetContent(FOnGetContent::CreateLambda([this]()
+				{
+					return MainContent.ToSharedRef();
+				}));
+			Container->RebuildSidebar(Sidebar.ToSharedRef(), FSidebarState());
+			RegisterDrawer("A", 0.f, /*bDocked*/ true);
+
+			const TSharedPtr<SWidget> MainSplitter = FindMainSplitter();
+			if (!TestTrue("A splitter holds the docked drawer", MainSplitter.IsValid()))
+			{
+				return;
+			}
+			// The minimum is a bound attribute, which Slate updates on its prepass. The content is first, the docked drawer second
+			Container->SlatePrepass(1.f);
+			TestEqual("The docked side has the minimum of the sidebar", StaticCastSharedPtr<SSplitter>(MainSplitter)->SlotAt(1).GetMinSize(), 250.f);
+		});
+	});
+
+	Describe("Lifetime and menu", [this]()
+	{
+		It("destroys the content of its drawers with the sidebar", [this]()
+		{
+			MakeSidebar(ESidebarTabLocation::Left, /*bAllowMultipleDocked*/ true);
+			RegisterDrawer("A", 0.f, /*bDocked*/ true);
+			RegisterDrawer("B", 1.f);
+			const TWeakPtr<SWidget> WeakDockedContent = DrawerContents.FindChecked("A");
+			const TWeakPtr<SWidget> WeakContent = DrawerContents.FindChecked("B");
+			const TWeakPtr<SSidebar> WeakSidebar = Sidebar;
+			Sidebar.Reset();
+			Container.Reset();
+			DrawerContents.Reset();
+			TestFalse("The sidebar is destroyed", WeakSidebar.IsValid());
+			TestFalse("The content of the docked drawer is destroyed", WeakDockedContent.IsValid());
+			TestFalse("The content of the other drawer is destroyed", WeakContent.IsValid());
+		});
+
+		It("builds the entries of the tab menu for the sidebar of the clicked tab", [this]()
+		{
+			// The first sidebar opens the shared menu first, then goes away
+			MakeSidebar(ESidebarTabLocation::Left, /*bAllowMultipleDocked*/ true);
+			RegisterDrawer("A", 0.f);
+			Sidebar->OnGetTabDrawerContextMenuWidget(Sidebar->FindDrawer("A"));
+			Sidebar.Reset();
+			Container.Reset();
+			DrawerContents.Reset();
+
+			const TSharedRef<SSidebarContainer> OtherContainer = SNew(SSidebarContainer);
+			const TSharedRef<SSidebar> OtherSidebar = SNew(SSidebar, OtherContainer)
+				.TabLocation(ESidebarTabLocation::Right)
+				.InitialDrawerSize(0.2f)
+				.DisablePin(true)
+				.OnGetContent(FOnGetContent::CreateLambda([]()
+				{
+					return SNew(SBox);
+				}));
+			OtherContainer->RebuildSidebar(OtherSidebar, FSidebarState());
+			FSidebarDrawerConfig Config;
+			Config.UniqueId = "B";
+			Config.ButtonText = INVTEXT("B");
+			Config.OverrideContentWidget = SNew(SBox);
+			OtherSidebar->RegisterDrawer(MoveTemp(Config));
+
+			// The menu which the tab of B opens
+			USidebarButtonMenuContext* const Context = NewObject<USidebarButtonMenuContext>();
+			Context->Init(OtherSidebar, OtherSidebar->FindDrawer("B"));
+			UToolMenu* const Menu = UToolMenus::Get()->GenerateMenu(TEXT("SidebarTabMenu"), FToolMenuContext(nullptr, nullptr, Context));
+			FToolMenuSection* const Section = Menu ? Menu->FindSection(TEXT("Options")) : nullptr;
+			TestTrue("The menu of the second sidebar has its Dock entry", Section && Section->FindEntry(TEXT("Dock")) != nullptr);
 		});
 	});
 

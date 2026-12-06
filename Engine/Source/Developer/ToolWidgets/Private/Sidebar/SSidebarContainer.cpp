@@ -236,6 +236,7 @@ void SSidebarContainer::AddSidebarDockSlot(const FName InDockDrawerId)
 	MainSplitter->AddSlot()
 		.SizeRule(bDrawerDocked ? SSplitter::FractionOfParent : SSplitter::SizeToContent)
 		.Value(SidebarSlotSize)
+		.MinSize(TAttribute<float>::CreateSP(SidebarWidget.Get(), &SSidebar::GetMinDrawerSize))
 		.OnSlotResized(this, &SSidebarContainer::OnSidebarSlotResizing)
 		[
 			SidebarWidget->AllowsMultipleDocked()
@@ -472,9 +473,19 @@ void SSidebarContainer::OpenDrawerNextFrame(const TSharedRef<FSidebarDrawer>& In
 FMargin SSidebarContainer::CalculateSlotMargin() const
 {
 	const FGeometry SidebarGeometry = SidebarWidget->GetTickSpaceGeometry();
-	const float MinDrawerSize = SidebarGeometry.GetLocalSize().X - 4.f; // overlap with sidebar border slightly
 	const FVector2D ShadowOffset(8.f, 8.f);
 	const ESidebarTabLocation TabLocation = SidebarWidget->GetTabLocation();
+	if (SidebarWidget->IsHorizontal())
+	{
+		// A top or bottom sidebar is as wide as its container, so the drawer starts past its height
+		const float MinDrawerSize = SidebarGeometry.GetLocalSize().Y - 4.f; // overlap with sidebar border slightly
+		return FMargin(
+			-ShadowOffset.X,
+			TabLocation == ESidebarTabLocation::Top ? MinDrawerSize : 0.f,
+			-ShadowOffset.X,
+			TabLocation == ESidebarTabLocation::Bottom ? MinDrawerSize : 0.f);
+	}
+	const float MinDrawerSize = SidebarGeometry.GetLocalSize().X - 4.f; // overlap with sidebar border slightly
 	return FMargin(
 		TabLocation == ESidebarTabLocation::Left ? MinDrawerSize : 0.f,
 		-ShadowOffset.Y,
@@ -485,16 +496,23 @@ FMargin SSidebarContainer::CalculateSlotMargin() const
 void SSidebarContainer::CreateDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer)
 {
 	// Calculate padding for the drawer itself
-	const FGeometry SidebarGeometry = SidebarWidget->GetTickSpaceGeometry();
-	const float MinDrawerSize = SidebarGeometry.GetLocalSize().X - 4.f; // overlap with sidebar border slightly
+	// The sizes along the axis which the drawer opens on: the width for a left or right sidebar, the height for a top or bottom one
+	const bool bIsHorizontal = SidebarWidget->IsHorizontal();
+	const FVector2f SidebarSize = SidebarWidget->GetTickSpaceGeometry().GetLocalSize();
+	const float MinDrawerSize = (bIsHorizontal ? SidebarSize.Y : SidebarSize.X) - 4.f; // overlap with sidebar border slightly
 	const FMargin SlotPadding = CalculateSlotMargin();
-	const float AvailableSize = GetOverlaySize().X - SlotPadding.GetTotalSpaceAlong<Orient_Horizontal>();
+	const float AvailableSize = bIsHorizontal
+		? GetOverlaySize().Y - SlotPadding.GetTotalSpaceAlong<Orient_Vertical>()
+		: GetOverlaySize().X - SlotPadding.GetTotalSpaceAlong<Orient_Horizontal>();
 	const float MaxDrawerSize = AvailableSize * 0.5f; // max 50% of width or height
 	const float TargetDrawerSize = AvailableSize * SidebarSizePercent;
 
 	InDrawer->DrawerWidget =
 		SNew(SSidebarDrawer, InDrawer, SidebarWidget->GetTabLocation())
 		.MinDrawerSize(MinDrawerSize)
+		// The minimum of the sidebar limits the size and the resize, within the room of the drawer, and the open animation still
+		// starts at the tab well
+		.MinTargetDrawerSize(FMath::Min(SidebarWidget->GetMinDrawerSize(), AvailableSize))
 		.MaxDrawerSize(MaxDrawerSize)
 		.TargetDrawerSize(TargetDrawerSize)
 		.OnDrawerFocusLost(this, &SSidebarContainer::OnTabDrawerFocusLost)
@@ -647,8 +665,8 @@ FName SSidebarContainer::GetOpenedDrawerId() const
 		return NAME_None;
 	}
 	
-	const TSharedRef<SSidebarDrawer> LastOpenDrawerWidget = OpenDrawerWidgets.Last();
-	return LastOpenDrawerWidget->GetDrawer()->GetUniqueId();
+	const TSharedPtr<FSidebarDrawer> LastOpenDrawer = OpenDrawerWidgets.Last()->GetDrawer();
+	return LastOpenDrawer.IsValid() ? LastOpenDrawer->GetUniqueId() : NAME_None;
 }
 
 TSharedPtr<FSidebarDrawer> SSidebarContainer::GetForegroundDrawer() const
@@ -686,7 +704,11 @@ void SSidebarContainer::OnOpenAnimationFinish(const TSharedRef<SSidebarDrawer>& 
 
 void SSidebarContainer::OnCloseAnimationFinish(const TSharedRef<SSidebarDrawer>& InDrawerWidget)
 {
-	RemoveDrawerOverlaySlot(InDrawerWidget->GetDrawer().ToSharedRef(), false);
+	// The widget holds its drawer weakly, and the drawer can be unregistered while it closes
+	if (const TSharedPtr<FSidebarDrawer> Drawer = InDrawerWidget->GetDrawer())
+	{
+		RemoveDrawerOverlaySlot(Drawer.ToSharedRef(), false);
+	}
 }
 
 void SSidebarContainer::OnDrawerSizeChanged(const TSharedRef<SSidebarDrawer>& InDrawerWidget, const float InNewPixelSize)
@@ -702,8 +724,16 @@ void SSidebarContainer::OnDrawerSizeChanged(const TSharedRef<SSidebarDrawer>& In
 		return;
 	}
 
-	const float DrawerOverlayWidth = GetOverlaySize().X;
-	const float FillPercent = InNewPixelSize / DrawerOverlayWidth;
+	// The share of the room which CreateDrawerWidget gives the drawer: the overlay less the sidebar
+	const FMargin SlotPadding = CalculateSlotMargin();
+	const float AvailableSize = SidebarWidget->IsHorizontal()
+		? GetOverlaySize().Y - SlotPadding.GetTotalSpaceAlong<Orient_Vertical>()
+		: GetOverlaySize().X - SlotPadding.GetTotalSpaceAlong<Orient_Horizontal>();
+	if (AvailableSize <= 0.f)
+	{
+		return;
+	}
+	const float FillPercent = InNewPixelSize / AvailableSize;
 	SidebarSizePercent = FillPercent;
 
 	SidebarWidget->OnStateChanged.ExecuteIfBound(SidebarWidget->GetState());

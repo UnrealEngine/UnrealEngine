@@ -34,6 +34,7 @@ void SSidebar::Construct(const FArguments& InArgs, const TSharedRef<SSidebarCont
 	bDisablePin = InArgs._DisablePin;
 	bDisableDock = InArgs._DisableDock;
 	bAllowMultipleDocked = InArgs._AllowMultipleDocked;
+	MinDrawerSize = InArgs._MinDrawerSize;
 	OnStateChanged = InArgs._OnStateChanged;
 
 	check(OnGetContent.IsBound());
@@ -206,7 +207,8 @@ void SSidebar::RecreateDrawerWidgets()
 				.OnPressed(this, &SSidebar::OnTabDrawerButtonPressed)
 				.OnPinToggled(this, &SSidebar::OnDrawerTabPinToggled)
 				.OnDockToggled(this, &SSidebar::OnDrawerTabDockToggled)
-				.OnGetContextMenuContent(this, &SSidebar::OnGetTabDrawerContextMenuWidget, Drawer)
+				// The button holds the drawer weakly, as the drawer holds the button
+				.OnGetContextMenuContent(this, &SSidebar::OnGetTabDrawerContextMenuWidget, WeakDrawer)
 			];
 	}
 }
@@ -330,10 +332,11 @@ void SSidebar::OnDrawerTabDockToggled(const TSharedRef<FSidebarDrawer>& InDrawer
 	}
 }
 
-TSharedRef<SWidget> SSidebar::OnGetTabDrawerContextMenuWidget(TSharedRef<FSidebarDrawer> InDrawer)
+TSharedRef<SWidget> SSidebar::OnGetTabDrawerContextMenuWidget(TWeakPtr<FSidebarDrawer> InDrawerWeak)
 {
 	UToolMenus* const ToolMenus = UToolMenus::Get();
-	if (!IsValid(ToolMenus))
+	const TSharedPtr<FSidebarDrawer> InDrawer = InDrawerWeak.Pin();
+	if (!IsValid(ToolMenus) || !InDrawer.IsValid())
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -345,11 +348,19 @@ TSharedRef<SWidget> SSidebar::OnGetTabDrawerContextMenuWidget(TSharedRef<FSideba
 		UToolMenu* const NewMenu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
 		check(IsValid(NewMenu));
 		
-		NewMenu->AddDynamicSection(TEXT("Options"), FNewToolMenuDelegate::CreateSP(this, &SSidebar::BuildOptionsMenu));
+		// The menu is shared by every sidebar, so the section builds the entries of the sidebar of its context
+		NewMenu->AddDynamicSection(TEXT("Options"), FNewToolMenuDelegate::CreateLambda([](UToolMenu* const InMenu)
+		{
+			const USidebarButtonMenuContext* const Context = IsValid(InMenu) ? InMenu->FindContext<USidebarButtonMenuContext>() : nullptr;
+			if (const TSharedPtr<SSidebar> Sidebar = IsValid(Context) ? Context->GetSidebarWidget() : nullptr)
+			{
+				Sidebar->BuildOptionsMenu(InMenu);
+			}
+		}));
 	}
 
 	USidebarButtonMenuContext* const ContextObject = NewObject<USidebarButtonMenuContext>();
-	ContextObject->Init(SharedThis(this), InDrawer);
+	ContextObject->Init(SharedThis(this), InDrawerWeak);
 
 	const FToolMenuContext MenuContext(nullptr, nullptr, ContextObject);
 	return ToolMenus->GenerateWidget(MenuName, MenuContext);

@@ -17,6 +17,7 @@ class SBox;
 class SOverlay;
 class SScrollBox;
 class SSidebarButton;
+class FSidebarMultiDockSpec;
 class SSidebarContainer;
 class SSidebarDrawer;
 class STabDrawer;
@@ -61,6 +62,7 @@ class SSidebar : public SCompoundWidget
 {
 public:
 	friend class SSidebarContainer;
+	friend class ::FSidebarMultiDockSpec;
 
 	static constexpr float MinTabButtonSize = 100.f;
 	static constexpr float MaxTabButtonSize = 200.f;
@@ -89,6 +91,8 @@ public:
 		SLATE_ARGUMENT(bool, DisableDock)
 		/** Lets several drawers dock at once. Docking one no longer undocks the others. */
 		SLATE_ARGUMENT(bool, AllowMultipleDocked)
+		/** The smallest size of an open drawer, and of the docked side, along the axis which they open on. A drag stops at it. 0 for none. */
+		SLATE_ATTRIBUTE(float, MinDrawerSize)
 		/** Event triggered when the sidebar state changes. */
 		SLATE_EVENT(FOnSidebarStateChanged, OnStateChanged)
 	SLATE_END_ARGS()
@@ -234,6 +238,9 @@ public:
 	/** @return True if several drawers can be docked at once. */
 	bool AllowsMultipleDocked() const { return bAllowMultipleDocked; }
 
+	/** @return The smallest size of a drawer, open or docked, along the axis which it opens on. */
+	float GetMinDrawerSize() const { return MinDrawerSize.Get(0.f); }
+
 	/** Undocks any drawers that are docked. */
 	UE_API void UndockAllDrawers();
 
@@ -266,7 +273,7 @@ private:
 	UE_API void OnDrawerTabPinToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsPinned);
 	UE_API void OnDrawerTabDockToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsDocked);
 
-	UE_API TSharedRef<SWidget> OnGetTabDrawerContextMenuWidget(TSharedRef<FSidebarDrawer> InDrawer);
+	UE_API TSharedRef<SWidget> OnGetTabDrawerContextMenuWidget(TWeakPtr<FSidebarDrawer> InDrawerWeak);
 	UE_API void BuildOptionsMenu(UToolMenu* const InMenu);
 
 	/** Removes a single drawer for a specified tab from this sidebar. Removal is done instantly not waiting for any close animation. */
@@ -292,6 +299,7 @@ private:
 	bool bDisablePin = false;
 	bool bDisableDock = false;
 	bool bAllowMultipleDocked = false;
+	TAttribute<float> MinDrawerSize;
 	FOnSidebarStateChanged OnStateChanged;
 
 	TSharedPtr<SScrollBox> TabButtonContainer;

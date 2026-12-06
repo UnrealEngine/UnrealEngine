@@ -23,8 +23,9 @@ void SSidebarDrawer::Construct(const FArguments& InArgs, const TSharedRef<FSideb
 	TabLocation = InTabLocation;
 
 	MinDrawerSize = InArgs._MinDrawerSize;
-	MaxDrawerSize = InArgs._MaxDrawerSize;
-	TargetDrawerSize = FMath::Clamp(InArgs._TargetDrawerSize, MinDrawerSize, MaxDrawerSize);
+	MinTargetDrawerSize = FMath::Max(InArgs._MinTargetDrawerSize, MinDrawerSize);
+	MaxDrawerSize = FMath::Max(InArgs._MaxDrawerSize, MinTargetDrawerSize);
+	TargetDrawerSize = FMath::Clamp(InArgs._TargetDrawerSize, MinTargetDrawerSize, MaxDrawerSize);
 	ShadowOffset = InArgs._ShadowOffset;
 	ExpanderHandleSize = InArgs._ExpanderHandleSize;
 	
@@ -231,8 +232,8 @@ FReply SSidebarDrawer::OnMouseMove(const FGeometry& InAllottedGeometry, const FP
 			break;
 		}
 
-		TargetDrawerSize = FMath::Clamp(InitialSizeAtResize + DeltaSize, MinDrawerSize, MaxDrawerSize);
-		SetCurrentSize(InitialSizeAtResize + DeltaSize);
+		TargetDrawerSize = FMath::Clamp(InitialSizeAtResize + DeltaSize, MinTargetDrawerSize, MaxDrawerSize);
+		SetCurrentSize(TargetDrawerSize);
 
 		return FReply::Handled();
 	}
