@@ -8,6 +8,7 @@
 #include "MeshDrawShaderBindings.h"
 #include "PipelineStateCache.h"
 #include "RHIStaticStates.h"
+#include "PipelineStateCache.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SceneManagement.h"
 #include "VectorField/VectorFieldResource.h"

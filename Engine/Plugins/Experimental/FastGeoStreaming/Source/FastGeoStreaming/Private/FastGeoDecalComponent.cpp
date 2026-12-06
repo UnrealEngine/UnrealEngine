@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
+#include "PSOPrecacheParams.h"
 #include "TimerManager.h"
 #include "Decals/DecalLifespan.h"
 #include "SceneInterface.h"

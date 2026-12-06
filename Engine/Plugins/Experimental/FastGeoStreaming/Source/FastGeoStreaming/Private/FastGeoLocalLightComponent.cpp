@@ -8,6 +8,7 @@
 #include "PointLightSceneProxy.h"
 #include "PointLightSceneProxyDesc.h"
 #include "LightComponentId.h"
+#include "PSOPrecacheParams.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "StateStream/StateStreamLightUtils.h"

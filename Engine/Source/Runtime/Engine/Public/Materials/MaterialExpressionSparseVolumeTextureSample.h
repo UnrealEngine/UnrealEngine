@@ -11,6 +11,7 @@
 #include "MaterialExpressionSparseVolumeTextureSample.generated.h"
 
 class USparseVolumeTexture;
+enum ETextureMipValueMode : int;
 struct FMaterialParameterMetadata;
 
 /** Material expression for sampling from a runtime virtual texture. */

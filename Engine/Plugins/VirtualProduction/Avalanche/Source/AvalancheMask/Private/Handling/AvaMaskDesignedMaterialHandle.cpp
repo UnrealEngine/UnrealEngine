@@ -7,6 +7,7 @@
 #include "Engine/Texture.h"
 #include "Material/DynamicMaterialInstance.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialFunctionInterface.h"
 
 #if WITH_EDITOR
 #include "Components/DMMaterialProperty.h"

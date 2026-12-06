@@ -4,6 +4,7 @@
 
 #include "TG_Graph.h"
 #include "2D/TextureHelper.h"
+#include "Misc/Paths.h"
 #include "Model/StaticImageResource.h"
 #include "HAL/FileManagerGeneric.h"
 
